@@ -227,7 +227,7 @@ citizenchain/
 │   ├── guard/                  # Hiến pháp và chuỗi vệ binh nhà nước
 │   └── src/                    # Lưu trữ nút, RPC, khởi động và vòng đời
 ├── runtime/
-│   ├── primitives/             # Loại chia sẻ, dữ liệu quốc gia, danh tính, phí và các quy tắc khác
+│   ├── genesis/             # Loại chia sẻ, dữ liệu quốc gia, danh tính, phí và các quy tắc khác
 │   ├── transaction/crosschain/ # Giao thức truyền tải và thích ứng mỏng AMM ngược dòng
 │   ├── votingengine/           # Công cụ bỏ phiếu được chia sẻ
 │   ├── entity/                 # Các tổ chức công cộng và tư nhân

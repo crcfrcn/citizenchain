@@ -29,7 +29,7 @@ pub(crate) fn fetch_referendum_tally_at(
     pid: u128,
     at: &str,
 ) -> Result<ReferendumVoteTally, String> {
-    let key = nodeclient::query::map_key("JointVote", "ReferendumTallies", &pid.to_le_bytes());
+    let key = nodeclient::query::map_key("CitizenVote", "ReferendumTallies", &pid.to_le_bytes());
     let Some(raw) = nodeclient::query::fetch_storage_at(&key, at)? else {
         return Ok(ReferendumVoteTally { yes: 0, no: 0 });
     };

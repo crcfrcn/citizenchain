@@ -1,9 +1,0 @@
-{
-  "p": "QR_V1",
-  "k": 3,
-  "b": {
-    "c": "CN001-CTZN-000000001-2026",
-    "chain_id": "citizenchain-cn",
-    "genesis_hash": "0xabababababababababababababababababababababababababababababababab"
-  }
-}

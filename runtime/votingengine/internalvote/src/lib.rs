@@ -12,7 +12,7 @@ use scale_info::TypeInfo;
 use sp_runtime::traits::{SaturatedConversion, Saturating};
 use sp_runtime::{Debug, DispatchError};
 
-use primitives::count_const::VOTING_DURATION_BLOCKS;
+use genesis::core_const::VOTING_DURATION_BLOCKS;
 
 use engingcore::{
     pallet::Proposals,

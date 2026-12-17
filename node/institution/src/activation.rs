@@ -50,7 +50,7 @@ fn save(app: &AppHandle, accesses: Vec<RoleAccess>) -> Result<(), String> {
 }
 fn check_code(state: &InstitutionRolesState, expected: Option<&str>) -> Result<(), String> {
     if expected.is_some_and(|s| {
-        primitives::cid::code::institution_code_from_str(s) != Some(state.institution_code)
+        genesis::cid::code::institution_code_from_str(s) != Some(state.institution_code)
     }) {
         return Err("机构码与任职所属机构不一致".into());
     }
@@ -101,8 +101,8 @@ pub async fn build_role_access_request(
         .map_err(|e| e.to_string())?
         .try_into()
         .map_err(|_| "钱包持有证明公钥长度无效")?;
-    // 此处消费所属primitives现有固定协议，不另造二维码字段、签名域或钱包解码合同。 / The existing fixed agreement of primitives is consumed here, and no QR code fields, signature domains or wallet decoding contracts are not created separately.
-    let payload = primitives::sign::role_access_payload(
+    // 复用 genesis 导出的岗位签名协议，二维码字段、签名域和钱包解码使用同一规则。 / Use the role-signing protocol exported by genesis for the QR fields, signing domain, and wallet decoding.
+    let payload = genesis::sign::role_access_payload(
         state.cid_number.as_bytes(),
         &state.institution_code,
         state.kind,
@@ -124,7 +124,7 @@ pub async fn build_role_access_request(
         id: request_id.clone(),
         expires_at,
         body: nodeclient::signing::SignRequestBody {
-            action: primitives::sign::QR_ACTION_ROLE_ACCESS,
+            action: genesis::sign::QR_ACTION_ROLE_ACCESS,
             sig_alg: 0,
             signer_public_key: nodeclient::signing::public_key_b64(&bytes)?,
             payload: nodeclient::signing::payload_b64(&payload),

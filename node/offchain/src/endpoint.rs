@@ -13,13 +13,13 @@ use sp_runtime::BoundedVec;
 /// 字段编码:`Compact<u32>(len)` + `bytes`。 / Field code: `Compact<u32>(len)` + `bytes`.
 fn encode_cid_key_data(cid_number: &str) -> Result<Vec<u8>, String> {
     let raw = cid_number.as_bytes();
-    if raw.is_empty() || raw.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize {
+    if raw.is_empty() || raw.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize {
         return Err(format!(
             "cid_number 长度必须在链上 CID_NUMBER_MAX_BYTES 范围内,实际:{}",
             raw.len()
         ));
     }
-    let bv: BoundedVec<u8, ConstU32<{ primitives::core_const::CID_NUMBER_MAX_BYTES }>> = raw
+    let bv: BoundedVec<u8, ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>> = raw
         .to_vec()
         .try_into()
         .map_err(|_| "cid_number 超出链上 CID_NUMBER_MAX_BYTES".to_string())?;

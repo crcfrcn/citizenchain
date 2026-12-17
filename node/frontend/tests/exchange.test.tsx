@@ -10,8 +10,11 @@ import {resolve} from 'node:path';
 import {QrSession} from '@gmb/protocol';
 import {units,display,type ChainState,type Prepared} from '../exchange/types';
 import {changeLanguage,countryChainLabel} from '../client/format';
-import accountCode from '../../../crates/protocol/test/account_id_code.json';
+import qrFixtures from '../../../crates/protocol/test/qr.json';
 import {accountIdToCc58,ADDRESS_INPUT_PLACEHOLDER} from '../client/cc58';
+
+const { account_id_code: accountCode } = qrFixtures;
+
 const api=vi.hoisted(()=>({prepare:vi.fn(),quote:vi.fn(),hot:vi.fn(),cold:vi.fn(),submitCold:vi.fn(),state:vi.fn(),wallets:vi.fn()}));
 vi.mock('../exchange/api',()=>({exchangeApi:api}));
 vi.mock('../onchain/api',()=>({transactionApi:{getWallets:api.wallets}}));
@@ -111,7 +114,7 @@ it('冷签沿用原二维码会话并明确离线绿色不证明链上结果',as
 // 显式现场复用本轮节点/钱包实际生成的公开记录；普通单测沿用协议所有者的固定响应。 / Explicit sessions reuse actual node/wallet records; normal tests use the protocol owner's existing response fixture.
 it('真实面板经UR响应回传原会话，重复扫描不重复提交，节点拒绝如实展示',async()=>{
  const root=process.env.CITIZENCHAIN_COLD_TEST_DIR;
- const records=root?readdirSync(root).filter(name=>name.endsWith('.session.json')).map(name=>({session:JSON.parse(readFileSync(resolve(root,name),'utf8')),prepared:JSON.parse(readFileSync(resolve(root,name.replace('.session.json','.prepared.json')),'utf8')),response:readFileSync(resolve(root,name.replace('.session.json','.response.json')),'utf8')})):[{session:{requestJson:JSON.stringify({p:'QR_V1',k:1,i:'cold-ui',e:Math.floor(Date.now()/1000)+120,b:{a:0x1d03,g:0,u:'',d:''}}),requestId:'cold-ui',expectedPayloadHash:'0x01',callDataHex:'0x1d03',signNonce:0,signBlockNumber:0},prepared:request,response:JSON.stringify({...JSON.parse(readFileSync(resolve(process.cwd(),'../../crates/protocol/test/sign_response.json'),'utf8')),i:'cold-ui',e:Math.floor(Date.now()/1000)+120})}];
+ const records=root?readdirSync(root).filter(name=>name.endsWith('.session.json')).map(name=>({session:JSON.parse(readFileSync(resolve(root,name),'utf8')),prepared:JSON.parse(readFileSync(resolve(root,name.replace('.session.json','.prepared.json')),'utf8')),response:readFileSync(resolve(root,name.replace('.session.json','.response.json')),'utf8')})):[{session:{requestJson:JSON.stringify({p:'QR_V1',k:1,i:'cold-ui',e:Math.floor(Date.now()/1000)+120,b:{a:0x1d03,g:0,u:'',d:''}}),requestId:'cold-ui',expectedPayloadHash:'0x01',callDataHex:'0x1d03',signNonce:0,signBlockNumber:0},prepared:request,response:JSON.stringify({...JSON.parse(qrFixtures.sign_response),i:'cold-ui',e:Math.floor(Date.now()/1000)+120})}];
  expect(records.length).toBeGreaterThan(0);
  const sourceFor=(row:typeof records[number])=>({...chain,genesis:row.prepared.genesis,peers:chain.peers.map(peer=>({...peer,genesis:row.prepared.review.destination??peer.genesis})),assets:chain.assets.map(asset=>({...asset,id:asset.id===null?null:(row.prepared.review.input??row.prepared.review.output??42),origin:asset.id===null?row.prepared.genesis:(row.prepared.review.assetOrigin??asset.origin)}))});
  for(const row of records) {

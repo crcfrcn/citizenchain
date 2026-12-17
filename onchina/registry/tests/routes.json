@@ -12,17 +12,6 @@
   },
   {
     "group": "admin",
-    "path": "/api/admin/institution/roles/register/prepare",
-    "methods": [
-      "post"
-    ],
-    "handlers": [
-      "institutions::roles::prepare_register_institution_roles"
-    ],
-    "owner": "registry"
-  },
-  {
-    "group": "admin",
     "path": "/api/institutions/check-cid-full-name",
     "methods": [
       "get"
@@ -343,34 +332,63 @@
   },
   {
     "group": "admin",
-    "path": "/api/admin/address/names",
-    "methods": [
-      "get"
-    ],
-    "handlers": [
-      "address::handler::list_address_names"
-    ],
-    "owner": "registry"
-  },
-  {
-    "group": "admin",
     "path": "/api/admin/address/items",
     "methods": [
       "get"
     ],
     "handlers": [
-      "address::handler::list_addresses"
+      "address::handler::list"
     ],
     "owner": "registry"
   },
   {
     "group": "admin",
-    "path": "/api/admin/address/chain-call",
+    "path": "/api/admin/address/sync",
     "methods": [
       "post"
     ],
     "handlers": [
-      "address::handler::prepare_chain_call"
+      "address::handler::synchronize"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "admin",
+    "path": "/api/admin/address/edit",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "address::handler::edit"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "public",
+    "path": "/api/public/address/changes",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "address::handler::changes"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "public",
+    "path": "/api/public/address/snapshot",
+    "methods": ["get"],
+    "handlers": ["address::handler::city_snapshot"],
+    "owner": "registry"
+  },
+  {
+    "group": "public",
+    "path": "/api/public/address/edit",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "address::handler::peer_edit"
     ],
     "owner": "registry"
   },

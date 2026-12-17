@@ -28,37 +28,36 @@ members = [
     "crates/harness",             # 区块链真实验收与坏块构造测试工具（非生产路径） / Blockchain real acceptance and bad block construction test tool (non-production path)
     "crates/private",             # 节点与链上中国共用的私密文件写入 / Private file writing shared by the node and China on the chain
     "runtime",                               # 链上运行时 / On-chain runtime
-    "runtime/primitives",                    # 运行时共享常量与基础类型 / Runtime sharing constants and basic types
 
-    "runtime/governance/grandpakey",         # 治理-GRANDPA 密钥治理模块 pallet / Governance-GRANDPA Key Governance Module pallet
-    "runtime/governance/destroy",   # 治理-决议销毁模块 pallet / Governance - Resolution to destroy the module pallet
-    "runtime/governance/upgrade",    # 治理-协议升级模块 pallet / Governance-Protocol Upgrade Module pallet
+
+    "runtime/govern/manage",
+    "runtime/govern/destroy",   # 治理-决议销毁模块 pallet / Governance - Resolution to destroy the module pallet
+    "runtime/govern/upgrade",    # 治理-协议升级模块 pallet / Governance-Protocol Upgrade Module pallet
     "runtime/public/legislation",       # 公权模组-立法院模块 pallet(法律结构化上链,立法与宪法协议) / Public Power Module - Legislative Yuan Module Pallet (Legal Structured Chain, Legislative and Constitutional Agreement)
     "runtime/public/election",       # 公权模组-公民选举模块 pallet（当前仅占位） / Public Power Module - Citizen Election Module pallet (currently only occupied)
     "runtime/votingengine/engingcore",    # 投票引擎核心(共用基础设施:Proposals/反向索引/状态机/快照/锁/清理) / Voting engine core (shared infrastructure: Proposals/reverse index/state machine/snapshot/lock/cleanup)
     "runtime/votingengine/internalvote",  # 内部投票 pallet（岗位人员票据与个人成员票据） / Internal voting pallet (post personnel bills and individual member bills)
     "runtime/votingengine/jointvote",     # 联合投票 pallet（机构岗位投票与全民公投） / Joint voting pallet (institutional post voting and referendum)
-    "runtime/votingengine/electionvote",   # 选举投票 pallet(普选+互选,Phase 3) / Election voting pallet (general election + mutual election, Phase 3)
-    "runtime/votingengine/legislationvote",  # 立法投票 pallet(立法机构专属:单院/两院/特别案公投,立法与宪法协议) / Legislative voting pallet (exclusive to the legislative body: single house/two houses/special case referendum, legislative and constitutional agreement)
+    "runtime/votingengine/citizenvote",   # 公民投票。 / Citizen voting.
+    "runtime/votingengine/legislatevote",  # 立法投票 pallet(立法机构专属:单院/两院/特别案公投,立法与宪法协议) / Legislative voting pallet (exclusive to the legislative body: single house/two houses/special case referendum, legislative and constitutional agreement)
 
     "runtime/issuance/citizenissue", # 发行-公民发行模块 pallet / Distribution - Citizen Distribution Module pallet
     "runtime/issuance/fullnodeissue",        # 发行-全节点发行模块 pallet / Distribution - Full Node Distribution Module pallet
     "runtime/issuance/resolutionissue",        # 发行-决议发行完整流程模块 pallet / Release-Resolution to issue the complete process module pallet
     "runtime/issuance/prbbankissue",   # 发行-省储行利息模块 pallet / Issuance - Provincial Reserve Bank Interest Module pallet
-    "runtime/misc/identity",    # 其他-链上公民身份模块 pallet / Other-on-chain citizenship module pallet
-    "runtime/misc/difficulty",   # 其他-PoW 动态难度调整模块 pallet / Other-PoW Dynamic Difficulty Adjustment Module pallet
-    "runtime/misc/address",   # 其他-地址变更上链模块 pallet / Other-Address change on-chain module pallet
+    "runtime/other/identity",    # 其他-链上公民身份模块 pallet / Other-on-chain citizenship module pallet
+    "runtime/other/difficulty",   # 其他-PoW 动态难度调整模块 pallet / Other-PoW Dynamic Difficulty Adjustment Module pallet
+
     "runtime/genesis",                           # 创世模块 pallet / Genesis module pallet
 
     "runtime/transaction/offchain", # 交易-链下交易手续费模块 pallet / Transaction-off-chain transaction fee module pallet
-    "runtime/transaction/mldsa",   # 统一ML-DSA-65密码学与交易认证 / Unified ML-DSA-65 cryptography and transaction authentication
     "runtime/transaction/crosschain",
     "runtime/transaction/citizenpay",
     "runtime/transaction/onchain",  # 交易-链上交易手续费模块 pallet / Transaction-on-chain transaction fee module pallet
     "runtime/entity/entitybase",          # 实体模组-生命周期共用类型与 trait / Entity module - lifecycle shared type and trait
     "runtime/entity/publicentity",              # 实体模组-公权机构生命周期 / Entity Module - Public Power Agency lifecycle
     "runtime/entity/privateentity",             # 实体模组-私权机构生命周期 / Entity Module - Private Rights Organization lifecycle
-    "runtime/misc/personal",            # misc 模组-个人多签生命周期与成员治理 / Misc module - personal multi-sign lifecycle and member governance
+    "runtime/other/personal",            # other 模组-个人多签生命周期与成员治理 / Other module - personal multi-sign lifecycle and member governance
     "runtime/transaction/multisig",     # 交易-机构多签名地址转账模块 pallet / Transaction-Institutional multi-signature address transfer module pallet
 
 ]
@@ -91,7 +90,7 @@ bp-runtime = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd
 # 属性测试复用原锁唯一版本，仅由包的dev-dependencies消费。 / The attribute test reuses the unique version of the original lockfile, which is only consumed by the dev-dependencies of the package.
 proptest = "=1.11.0"
 # 本地 / This locality
-runtime = { path = "runtime" }
+runtime = { path = "runtime", features = ["chain-runtime"] }
 
 # 工具 / Tool
 codec      = { package = "parity-scale-codec", version = "3.6.1", default-features = false, features = ["derive"] }

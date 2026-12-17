@@ -397,6 +397,12 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
         ),
         modules::model::ModuleRoute::new(
             "admin",
+            "/api/admin/institution/presidential-configuration/prepare",
+            &["POST"],
+            post(institutions::prepare_presidential_configuration),
+        ),
+        modules::model::ModuleRoute::new(
+            "admin",
             "/api/institutions/legal-representative/photo/{photo_id}",
             &["GET"],
             get(institutions::read_legal_representative_photo),
@@ -415,12 +421,14 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
                 // 详情页只更新机构资料;私权类型由创建时身份编码锁定,不可在此改。 / The details page only updates the institutional information; the type of private rights is pinned by the identity code at the time of creation, which cannot be changed here.
                 .patch(institutions::update_institution),
         ),
+        modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/names/prepare", &["POST"], post(institutions::prepare_institution_names)),
         modules::model::ModuleRoute::new(
             "admin",
             "/api/institutions/{cid_number}/accounts",
             &["GET"],
             get(institutions::list_accounts),
         ),
+        modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/account-operations", &["GET"], get(institutions::list_account_operations)),
         modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds", &["GET"], get(institutions::get_funds)),
         modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/quote", &["POST"], post(institutions::quote_funds)),
         modules::model::ModuleRoute::new("admin", "/api/institutions/{cid_number}/funds/prepare", &["POST"], post(institutions::prepare_funds)),
@@ -463,19 +471,19 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
             "admin",
             "/api/admin/cid/meta",
             &["GET"],
-            get(crate::codes::admin::admin_cid_meta),
+            get(crate::cid::admin::admin_cid_meta),
         ),
         modules::model::ModuleRoute::new(
             "admin",
             "/api/admin/cid/china/cities",
             &["GET"],
-            get(crate::codes::china::admin::admin_china_cities),
+            get(crate::cid::china::admin::admin_china_cities),
         ),
         modules::model::ModuleRoute::new(
             "admin",
             "/api/admin/cid/china/towns",
             &["GET"],
-            get(crate::codes::china::admin::admin_china_towns),
+            get(crate::cid::china::admin::admin_china_towns),
         ),
         modules::model::ModuleRoute::new("public", "/api/health", &["GET"], get(health)),
         modules::model::ModuleRoute::new(
@@ -489,7 +497,7 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
             "public",
             "/api/public/cid/labels",
             &["GET"],
-            get(crate::codes::admin::public_cid_labels),
+            get(crate::cid::admin::public_cid_labels),
         ),
         modules::model::ModuleRoute::new(
             "app",

@@ -1,41 +1,24 @@
-// 调用GRANDPA更换准备、签名提交和状态查询命令。 / Call GRANDPA replacement preparation, signature submission and status query commands.
-
+// 节点准备换钥、逐岗位收签，再构造最终交易。 / Prepare the key change, collect role approvals and construct the final transaction.
 import { invoke } from "../client/tauri";
-import type { GrandpaKeyChangeRequest, GrandpaKeyChangeStatus, GrandpaKeyChangeSubmitResult } from "./types";
-
+import type { GrandpaApprovalRequest, GrandpaApprovalSigner, GrandpaGovernanceMode, GrandpaKeyChangeRequest, GrandpaKeyChangeStatus, GrandpaKeyChangeSubmitResult } from "./types";
+import type { VoteSignRequestResult } from "../client/signing";
 
 export const grandpaKeyChangeApi = {
-  // 前端只调用节点暴露的三段式换钥命令，不在浏览器生成或持久化 GRANDPA 私钥。 / The front-end only calls the three-segment key replacement command exposed by the node, and does not generate or persist the GRANDPA private key in the browser.
-  getStatus: () =>
-    invoke<GrandpaKeyChangeStatus>('get_grandpa_key_change_status'),
-
-  buildRequest: (
-    actorCidNumber: string,
-    signerPublicKey: string,
-    emergencyRecovery: boolean,
-    unlockPassword: string,
-  ) =>
+  getStatus: () => invoke<GrandpaKeyChangeStatus>('get_grandpa_key_change_status'),
+  buildRequest: (actorCidNumber: string, signerPublicKey: string, submitterRole: string, emergencyRecovery: boolean, mode: GrandpaGovernanceMode, unlockPassword: string) =>
     invoke<GrandpaKeyChangeRequest>('build_grandpa_key_change_request', {
-      actorCidNumber: actorCidNumber,
-      signerPublicKey,
-      emergencyRecovery: emergencyRecovery,
-      unlockPassword: unlockPassword,
+      actorCidNumber, signerPublicKey, submitterRole, emergencyRecovery,
+      allAdministrators: mode === 'all_administrators', unlockPassword,
     }),
-
-  submit: (
-    requestId: string,
-    expectedPublicKey: string,
-    expectedPayloadHash: string,
-    signNonce: number,
-    signBlockNumber: number,
-    responseJson: string,
-  ) =>
+  approval: (draftId: string, signer: GrandpaApprovalSigner) =>
+    invoke<GrandpaApprovalRequest>('build_grandpa_key_approval', { draftId, role: signer.role, person: signer.person }),
+  accept: (draftId: string, requestId: string, responseJson: string) =>
+    invoke<boolean>('accept_grandpa_key_approval', { draftId, requestId, responseJson }),
+  prepareSubmission: (draftId: string) =>
+    invoke<VoteSignRequestResult>('prepare_grandpa_key_submission', { draftId }),
+  submit: (request: VoteSignRequestResult, expectedPublicKey: string, responseJson: string) =>
     invoke<GrandpaKeyChangeSubmitResult>('submit_grandpa_key_change', {
-      requestId: requestId,
-      expectedPublicKey,
-      expectedPayloadHash: expectedPayloadHash,
-      signNonce: signNonce,
-      signBlockNumber: signBlockNumber,
-      responseJson: responseJson,
+      requestId: request.requestId, expectedPublicKey, expectedPayloadHash: request.expectedPayloadHash,
+      signNonce: request.signNonce, signBlockNumber: request.signBlockNumber, responseJson,
     }),
 };

@@ -227,7 +227,7 @@ citizenchain/
 │   ├── guard/                  # Konstitusi dan rantai penjaga negara
 │   └── src/                    # Hosting node, RPC, startup, dan siklus hidup
 ├── runtime/
-│   ├── primitives/             # Jenis berbagi, data negara, identitas, biaya dan aturan lainnya
+│   ├── genesis/             # Jenis berbagi, data negara, identitas, biaya dan aturan lainnya
 │   ├── transaction/crosschain/ # Protokol transfer dan adaptasi tipis AMM hulu
 │   ├── votingengine/           # Mesin pemungutan suara bersama
 │   ├── entity/                 # Institusi publik dan swasta

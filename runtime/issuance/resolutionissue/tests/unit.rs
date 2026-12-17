@@ -133,7 +133,7 @@ fn approved_callback_executes_issuance() {
                     subject,
                     entitybase::AuthorizationSubject::Institution(role)
                         if role.role_code.as_slice()
-                            == primitives::governance_skeleton::ROLE_CODE_DIRECTOR
+                            == entitybase::roles::ROLE_CODE_DIRECTOR
                 ))
                 .count(),
             43

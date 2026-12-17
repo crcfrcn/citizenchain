@@ -2,6 +2,127 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
+    "path": "/api/citizenpay/payout/quote",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::payout_quote"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/payout/review",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::payout_review"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/payout/prepare",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::payout_prepare"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/payout/pack",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::payout_pack"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/payout/submit",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::payout_submit"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/payout/status",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::payout_status"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/orgout/prepare",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::orgout_prepare"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/orgout/pack",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::orgout_pack"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/orgout/submit",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::orgout_submit"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/orgout/status",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::orgout_status"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
+    "path": "/api/citizenpay/orgout/proposal",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "chain::orgout_proposal"
+    ]
+  },
+  {
+    "owner": "citizenpay",
+    "group": "recipient",
     "path": "/api/citizenpay/context",
     "methods": [
       "get"

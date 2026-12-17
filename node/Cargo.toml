@@ -42,10 +42,10 @@ crosschain = { path = "../runtime/transaction/crosschain" }
 frame-system = { workspace = true, default-features = true }
 fullnodeissue = { path = "../runtime/issuance/fullnodeissue", default-features = true }
 futures = { workspace = true }
-genesis = { path = "../runtime/genesis" }
-grandpakey = { path = "../runtime/governance/grandpakey", default-features = true }
+genesis = { path = "../runtime/genesis", features = ["chain-spec"] }
+manage = { path = "../runtime/govern/manage", default-features = true }
 hex = "=0.4.3"
-identity = { path = "../runtime/misc/identity", default-features = true }
+identity = { path = "../runtime/other/identity", default-features = true }
 jsonrpsee = { workspace = true }
 libp2p-identity = { version = "0.2", features = ["ed25519", "peerid"] }
 log = { workspace = true, default-features = true }
@@ -69,7 +69,6 @@ pallet-revive-eth-rpc = { workspace = true }
 pallet-staking = { workspace = true, optional = true }
 pallet-transaction-payment = { workspace = true, default-features = true }
 pallet-transaction-payment-rpc = { workspace = true, default-features = true }
-primitives = { path = "../runtime/primitives" }
 reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 runtime = { workspace = true }
 sc-basic-authorship = { workspace = true, default-features = true }

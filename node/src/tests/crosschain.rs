@@ -525,7 +525,7 @@ impl Chain {
         let parent = partial.client.info().best_hash;
         let timestamp = 1_782_950_406_000
             + u64::from(partial.client.info().best_number)
-                * primitives::pow_const::POW_TARGET_BLOCK_TIME_MS;
+                * genesis::pow_const::POW_TARGET_BLOCK_TIME_MS;
         let block = proposal(&partial.client, parent, vec![xt], timestamp);
         let hash = block.post_hash();
         let header = x::proof::ChainHeader::decode_all(&mut &block.header.encode()[..]).unwrap();
@@ -653,7 +653,7 @@ fn cold_swaps(
             )
             .unwrap();
         let nonce = value.as_u64().unwrap() as u32;
-        let tx = runtime::transaction::build_signed_extrinsic_local(
+        let tx = runtime::Transaction::build_signed_extrinsic_local(
             runtime::RuntimeCall::AssetConversion(call),
             local,
             nonce,
@@ -851,14 +851,14 @@ fn safe_rpc_submission_checks_pool_and_finalized_events() {
                 }),
             ).unwrap();
             assert_eq!(request.genesis, genesis);
-            let material = runtime::transaction::build_signing_material(
+            let material = runtime::Transaction::build_signing_material(
                 &hex::decode(&request.call_hex[2..]).unwrap(),
                 request.genesis.as_fixed_bytes(),
                 request.nonce,
                 request.spec_version,
                 request.transaction_version,
             ).unwrap();
-            let signature = runtime::transaction::sign_material_with_pair(&material, &Sr25519Keyring::Alice.pair());
+            let signature = runtime::Transaction::sign_material_with_pair(&material, &Sr25519Keyring::Alice.pair());
             let bad = format!("0x{}", "00".repeat(64));
             assert!(tx::submit_signed("https://isolated-0", &request, &bad).unwrap_err().contains("signature rejected"));
             assert_eq!(chain.borrow().finalized_number(), 1);
@@ -957,7 +957,7 @@ fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
                     if let Some(cold) = &cold {
                         return cold.submit(&chains, &handle, index, &request).unwrap();
                     }
-                    let material = runtime::transaction::build_signing_material(
+                    let material = runtime::Transaction::build_signing_material(
                         &hex::decode(&request.call_hex[2..]).unwrap(),
                         request.genesis.as_fixed_bytes(),
                         request.nonce,
@@ -965,7 +965,7 @@ fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
                         request.transaction_version,
                     )
                     .unwrap();
-                    let signature = runtime::transaction::sign_material_with_pair(
+                    let signature = runtime::Transaction::sign_material_with_pair(
                         &material,
                         &Sr25519Keyring::Alice.pair(),
                     );
@@ -1044,7 +1044,7 @@ fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
             if let Some(cold) = &cold {
                 cold.submit(&chains, &handle, 2, &local).unwrap();
             } else {
-                let material = runtime::transaction::build_signing_material(
+                let material = runtime::Transaction::build_signing_material(
                     &hex::decode(&local.call_hex[2..]).unwrap(),
                     local.genesis.as_fixed_bytes(),
                     local.nonce,
@@ -1052,7 +1052,7 @@ fn three_wasm_chains_relay_user_transfers_sender_fees_and_restart() {
                     local.transaction_version,
                 )
                 .unwrap();
-                let signature = runtime::transaction::sign_material_with_pair(
+                let signature = runtime::Transaction::sign_material_with_pair(
                     &material,
                     &Sr25519Keyring::Alice.pair(),
                 );

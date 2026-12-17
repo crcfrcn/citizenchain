@@ -71,10 +71,10 @@ fn rejected_upgrade_pool_removal_preserves_dependents_and_other_senders() {
     use sp_core::crypto::{Cc58Codec, Cc58AddressFormat};
     let rt = tokio::runtime::Runtime::new().unwrap();
     let mut config = super::p2p_bad_block_tests::test_config("upgrade-pool", rt.handle().clone());
-    let mut patch = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
+    let mut patch = genesis::chain::genesis_config::<runtime::RuntimeGenesisConfig>();
     for seed in ["//Alice", "//Bob"] {
         let account = runtime::AccountId::from(sp_core::sr25519::Pair::from_string(seed, None).unwrap().public());
-        let address = account.to_cc58check_with_version(Cc58AddressFormat::custom(primitives::core_const::CC58_FORMAT));
+        let address = account.to_cc58check_with_version(Cc58AddressFormat::custom(genesis::core_const::CC58_FORMAT));
         patch["balances"]["balances"].as_array_mut().unwrap().push(serde_json::json!([address, 1_000_000_000_000u128]));
     }
     config.chain_spec = Box::new(crate::chain::ChainSpec::builder(runtime::WASM_BINARY.expect("显式测试WASM"), Default::default())
@@ -84,7 +84,7 @@ fn rejected_upgrade_pool_removal_preserves_dependents_and_other_senders() {
     let at = partial.client.info().best_hash;
     let version = partial.client.runtime_api().version(at).unwrap();
     let signed = |seed, nonce, remark| -> sp_runtime::OpaqueExtrinsic {
-        runtime::transaction::build_signed_extrinsic_with_pair(
+        runtime::Transaction::build_signed_extrinsic_with_pair(
             runtime::RuntimeCall::System(runtime::SystemCall::remark { remark }), at, nonce,
             version.spec_version, version.transaction_version, &sp_core::sr25519::Pair::from_string(seed, None).unwrap(),
         ).into()
@@ -686,7 +686,7 @@ fn guard_startup_failure_keeps_service_rpc_alive_and_imports_closed() {
     let imports = inner.imports.clone();
     assert_ne!(
         partial.client.info().genesis_hash,
-        sp_core::H256::from(primitives::genesis::GENESIS_HASH)
+        sp_core::H256::from(genesis::genesis::GENESIS_HASH)
     );
     // 直接覆盖旧生产构造器的身份硬拒绝分支：输入是真正冻结基准，客户端属于隔离测试链。 / Directly overwrite the identity of the old production constructor and hard reject the branch: the input is the real frozen benchmark, and the client belongs to the isolated test chain.
     let guard = nodeguard::guard::NodeGuard::new(
@@ -896,7 +896,7 @@ fn pending_maintenance_requires_exact_known_transaction_and_snapshot() {
 
 #[test]
 fn country_chain_headers_preserve_frozen_genesis_identity() {
-    use primitives::core_const::{CHAIN_ID, CHAIN_NAME};
+    use genesis::core_const::{CHAIN_ID, CHAIN_NAME};
     use sc_chain_spec::ChainSpec as _;
     use sc_cli::SubstrateCli;
 
@@ -978,7 +978,7 @@ fn national_chain_rejects_invalid_metadata_instead_of_rewriting_it() {
 fn national_chain_runtime_registration_uses_cc58_metadata() {
     use frame_support::traits::Get;
     use sc_chain_spec::ChainSpec as _;
-    let entry = primitives::cid::code::COUNTRY_ENTRY;
+    let entry = genesis::cid::code::COUNTRY_ENTRY;
     let registered = crosschain::RegisteredNetwork::from_entry(entry).unwrap();
     assert_eq!(
         <runtime::configs::CrossChainRegistrationMetadata as Get<sp_core::H256>>::get(),
@@ -1062,10 +1062,10 @@ fn national_files_have_exact_country_set_and_fail_closed() {
 #[test]
 fn crosschain_index_and_runtime_fee_routes_charge_only_sending_calls() {
     use onchain::CallFeeRoute;
-    use primitives::fee_policy::{FeeRoute, FeeTiming};
+    use genesis::core_const::{FeeRoute, FeeTiming};
     sp_io::TestExternalities::default().execute_with(|| {
         // 本币报价从测试存储读取同一块0身份。 / Native fee quotes read the same block-zero identity from test storage.
-        let local = sp_core::H256::from(primitives::genesis::GENESIS_HASH);
+        let local = sp_core::H256::from(genesis::genesis::GENESIS_HASH);
         frame_system::BlockHash::<runtime::Runtime>::insert(0u32, local);
         let who = runtime::AccountId::new([1; 32]);
         let call = runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::send {
@@ -1120,7 +1120,7 @@ fn crosschain_bootstrap_accepts_actual_frozen_china_genesis_proof() {
     );
     assert_eq!(
         header.hash(),
-        sp_core::H256::from(primitives::genesis::GENESIS_HASH)
+        sp_core::H256::from(genesis::genesis::GENESIS_HASH)
     );
     let keys = [
         runtime::crosschain::proof::storage_key(b"Grandpa", b"Authorities"),
@@ -1205,7 +1205,7 @@ fn crosschain_general_transaction_uses_sdk_authorization_without_nonce_or_balanc
         let extrinsic =
             runtime::UncheckedExtrinsic(sp_runtime::generic::UncheckedExtrinsic::new_transaction(
                 call,
-                runtime::transaction::build_tx_extension(0),
+                runtime::Transaction::build_tx_extension(0),
             ));
         let result = runtime::Executive::validate_transaction(
             TransactionSource::External,
@@ -1239,6 +1239,7 @@ fn crosschain_max_authority_header_batch_fits_normal_transaction_budget() {
         authorities: data::authorities(proof::MAX_AUTHORITIES),
         set_id: 0,
         pending: None,
+        rule: genesis::core_const::FinalityRule::Standard,
     };
     let headers = data::headers(
         &state.header,

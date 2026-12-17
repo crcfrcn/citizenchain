@@ -32,7 +32,7 @@ pub fn person_allowed(cid: &[u8], owner: EntityPallet) -> bool {
     if !std::str::from_utf8(cid).is_ok_and(|s| s.trim() == s) {
         return false;
     }
-    primitives::cid::number::parse_cid_number_parts_bytes(cid).is_ok_and(|p| {
+    genesis::cid::number::parse_cid_number_parts_bytes(cid).is_ok_and(|p| {
         p.institution == *b"CTZN" || owner == EntityPallet::Private && p.institution == *b"NATP"
     })
 }
@@ -66,7 +66,7 @@ pub fn person_binding(
     if person.trim() != person {
         return Err("人员CID不是规范原值".into());
     }
-    let parts = primitives::cid::number::parse_cid_number_parts_bytes(person.as_bytes())
+    let parts = genesis::cid::number::parse_cid_number_parts_bytes(person.as_bytes())
         .map_err(|_| "人员CID无效")?;
     if parts.institution != *b"CTZN" && parts.institution != *b"NATP" {
         return Err("非人员CID不能解析签名绑定".into());
@@ -120,22 +120,23 @@ fn person_name(
             utf8(profile.given_name.to_vec())?,
         ));
     }
-    use primitives::cid::country::{country_zf::COUNTRY_ZF, citizenchain};
-    if person != citizenchain::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER {
+    use genesis::cid::country::country_zf::COUNTRY_ZF;
+    use genesis::genesis::{CITIZENCHAIN_FOUNDATION, LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER};
+    if person != LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER {
         return Ok((String::new(), String::new()));
     }
     let security = COUNTRY_ZF
         .iter()
         .find(|entry| {
-            primitives::cid::code::institution_code_from_cid_number(entry.cid_number)
-                == Some(primitives::cid::code::FSC)
+            genesis::cid::code::institution_code_from_cid_number(entry.cid_number)
+                == Some(genesis::cid::code::FSC)
         })
         .ok_or("联邦安全局身份缺失")?;
     let mut name = None;
     for (owner, cid) in [
         (
             EntityPallet::Private,
-            citizenchain::CITIZENCHAIN_FOUNDATION.cid_number,
+            CITIZENCHAIN_FOUNDATION.cid_number,
         ),
         (EntityPallet::Public, security.cid_number),
     ] {
@@ -147,7 +148,7 @@ fn person_name(
         let Some(raw) = read(&key)? else { continue };
         let info: entitybase::InstitutionInfo<u32, Vec<u8>, Vec<u8>> =
             decode_exact(&raw, "Institutions")?;
-        if primitives::cid::code::institution_code_from_cid_number(cid)
+        if genesis::cid::code::institution_code_from_cid_number(cid)
             != Some(info.institution_code)
         {
             return Err("姓名来源机构码不一致".into());
@@ -237,7 +238,7 @@ pub fn entity_at(
     if cid.trim() != cid {
         return Err("机构CID不是规范原值".into());
     }
-    let parts = primitives::cid::number::parse_cid_number_parts_bytes(cid.as_bytes())
+    let parts = genesis::cid::number::parse_cid_number_parts_bytes(cid.as_bytes())
         .map_err(|_| "机构CID无效")?;
     let mut found = None;
     for owner in [EntityPallet::Public, EntityPallet::Private] {
@@ -250,9 +251,9 @@ pub fn entity_at(
             if found.is_some() || info.institution_code != parts.institution {
                 return Err("机构CID命名空间或机构码不唯一".into());
             }
-            if !primitives::cid::code::is_unincorporated_code(&parts.institution)
+            if !genesis::cid::code::is_unincorporated_code(&parts.institution)
                 && (owner == EntityPallet::Private)
-                    != primitives::cid::code::is_private_legal_code(&parts.institution)
+                    != genesis::cid::code::is_private_legal_code(&parts.institution)
             {
                 return Err("机构所属实体不匹配".into());
             }
@@ -295,14 +296,14 @@ pub fn fetch_roles_at(cid: &str, at: &str) -> Result<Option<InstitutionRolesStat
     let api = format!("0x{}", hex::encode(sp_crypto_hashing::blake2_64(b"InstitutionApi")));
     if apis.iter().any(|entry| entry[0].as_str() == Some(api.as_str())) {
         let fixed = nodeclient::signing::rpc_post("state_call", serde_json::json!([
-            primitives::institution_constraints::SYSTEM_ADMINISTRATOR_API,
+            entitybase::roles::SYSTEM_ADMINISTRATOR_API,
             format!("0x{}", hex::encode(cid.as_bytes().encode())),
             at
         ]))?;
         let fixed = fixed.as_str().ok_or("系统管理员岗位读取格式无效")?;
         let fixed: Option<RawRole> = decode_exact(fixed, "系统管理员岗位")?;
         let fixed = fixed.ok_or("已登记机构的系统管理员岗位缺失")?;
-        if fixed.role_code != primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR {
+        if fixed.role_code != entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR {
             return Err("系统管理员岗位码无效".into());
         }
         definitions.push(fixed);
@@ -312,7 +313,7 @@ pub fn fetch_roles_at(cid: &str, at: &str) -> Result<Option<InstitutionRolesStat
     for role in definitions {
         if role.cid_number != cid.as_bytes()
             || role.seats == 0
-            || primitives::institution_constraints::is_legal_representative_role(&role.role_code)
+            || entitybase::roles::is_legal_representative_role(&role.role_code)
                 && role.seats != 1
         {
             return Err("岗位主体或席位无效".into());
@@ -371,6 +372,9 @@ pub fn fetch_roles_at(cid: &str, at: &str) -> Result<Option<InstitutionRolesStat
             role_name: utf8(role.role_name)?,
             term_required: role.term_required,
             seats: role.seats,
+            minimum_assignments: entitybase::roles::reserve_appointment_role(info.institution_code, cid.as_bytes())
+                .filter(|spec| spec.role_code.as_bytes() == role_key.as_slice())
+                .map(|spec| spec.seats.min),
             active: role.role_status == InstitutionRoleStatus::Active,
             permissions: perms
                 .into_iter()

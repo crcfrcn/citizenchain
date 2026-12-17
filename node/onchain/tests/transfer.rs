@@ -231,7 +231,7 @@ fn ordinary_transfer_remark_adds_the_shared_fee_once() {
         (100_000, 100),
         (
             u128::MAX,
-            primitives::fee_policy::calculate_onchain_fee(u128::MAX),
+            genesis::core_const::calculate_onchain_fee(u128::MAX),
         ),
     ] {
         assert_eq!(calculate_transfer_fee(amount, ""), base);
@@ -244,7 +244,7 @@ fn ordinary_transfer_remark_adds_the_shared_fee_once() {
         ] {
             assert_eq!(
                 calculate_transfer_fee(amount, &remark),
-                base + primitives::fee_policy::FLAT_FEE
+                base + genesis::core_const::FLAT_FEE
             );
         }
     }

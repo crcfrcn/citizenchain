@@ -1,4 +1,5 @@
 use super::*;
+use entitybase::payment::{InstitutionPaymentKind, PaymentRemark};
 use frame_support::{assert_noop, assert_ok, derive_impl};
 use sp_runtime::{BuildStorage, DispatchError, DispatchResult};
 
@@ -57,6 +58,8 @@ impl InstitutionPaymentPolicy<u64> for Policy {
         })
     }
 
+    fn source_revision(_: &InstitutionPayment<u64>) -> Option<[u8; 32]> { Some([1; 32]) }
+
     fn check(payment: &InstitutionPayment<u64>) -> DispatchResult {
         ensure!(
             payment.source == 90 && payment.institution == person(90),
@@ -79,11 +82,9 @@ impl InstitutionPaymentPolicy<u64> for Policy {
 impl Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
-    type MaxRemarkLen = ConstU32<256>;
     type PaymentPolicy = Policy;
     #[cfg(feature = "runtime-benchmarks")]
     type BenchmarkSetup = Policy;
-    type WeightInfo = ();
 }
 
 #[cfg(feature = "runtime-benchmarks")]
@@ -197,7 +198,7 @@ fn failed_settlement_does_not_consume_the_last_signature() {
                 .is_err()
         );
         assert_eq!(
-            InstitutionPaymentRequests::<Test>::get(person(90), FIRST_PAYMENT_ID)
+            TransferRequests::<Test>::get(person(90), FIRST_PAYMENT_ID)
                 .unwrap()
                 .signers
                 .len(),

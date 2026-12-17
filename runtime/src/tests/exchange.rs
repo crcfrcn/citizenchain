@@ -1,4 +1,4 @@
-//! 资产兑换、资金和同账户安全约束。
+//! 资产兑换和同账户约束。 / Asset exchange and same-account restrictions.
 
 use super::*;
 
@@ -81,7 +81,7 @@ fn exchange_upstream_swaps_preserve_issuance_reserves_and_charge_no_transfer_fee
         );
         assert!(matches!(
             RuntimeFeeRouter::fee_route(&who, &call),
-            primitives::fee_policy::FeeRoute::Free
+            genesis::core_const::FeeRoute::Free
         ));
         assert_ok!(call.dispatch(RuntimeOrigin::signed(who.clone())));
         assert_eq!(Balances::free_balance(&who), before.0 - 10_000);
@@ -304,7 +304,7 @@ fn exchange_signed_executive_enforces_same_wallet_without_extra_fee() {
     new_test_ext().execute_with(|| {
         let (_, foreign) = exchange_fixture();
         let child = [0x6b; 32];
-        let wallet = AccountId::new(mldsa::account_id(&mldsa::public_key(&child)));
+        let wallet = AccountId::new(crate::mldsa::account_id(&crate::mldsa::public_key(&child)));
         let _ = Balances::deposit_creating(&wallet, 100_000);
         assert_ok!(<Assets as Mutate<AccountId>>::mint_into(
             42, &wallet, 100_000
@@ -322,7 +322,7 @@ fn exchange_signed_executive_enforces_same_wallet_without_extra_fee() {
             let implicit = TransactionExtension::<RuntimeCall>::implicit(&checks).unwrap();
             let review = (call.clone(), checks.clone(), implicit).encode();
             let raw =
-                mldsa::sign_transaction(&child, &review, false, &checks.encode(), &call.encode())
+                crate::extrinsic::sign_transaction(&child, &review, false, &checks.encode(), &call.encode())
                     .unwrap();
             UncheckedExtrinsic::decode_all(&mut raw.as_slice()).unwrap()
         };
@@ -557,11 +557,11 @@ fn exchange_rejects_third_party_recipients_in_real_signature_and_fee_validation(
         for (valid, invalid) in make(who.clone()).into_iter().zip(make(other)) {
             assert!(matches!(
                 RuntimeFeeRouter::fee_route(&who, &valid),
-                primitives::fee_policy::FeeRoute::Free
+                genesis::core_const::FeeRoute::Free
             ));
             assert!(matches!(
                 RuntimeFeeRouter::fee_route(&who, &invalid),
-                primitives::fee_policy::FeeRoute::Reject
+                genesis::core_const::FeeRoute::Reject
             ));
             let validate = |call: &RuntimeCall| {
                 CheckNonStakeSender.validate(

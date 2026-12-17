@@ -194,14 +194,14 @@ impl crate::bank_check::CidAccountQuery<AccountId32> for MockCid {
 /// 测试用链上费执行器:真取整(`calculate_onchain_fee`)+ 从公民付账户扣款; / Test on-chain fee actuator: real whole (`calculate_onchain_fee`) + deduct money from Citizen Pay account;
 /// 把公民付账户 seed 成不足即可验证 fail-closed 整批回滚。 / If the Citizen Pay account seed is insufficient, you can verify the fail-closed whole batch of rollback.
 pub struct MockOnchainFeeCharger;
-impl primitives::fee_policy::OnchainFeeCharger<AccountId32, u128> for MockOnchainFeeCharger {
+impl genesis::core_const::OnchainFeeCharger<AccountId32, u128> for MockOnchainFeeCharger {
     fn charge(
         payer_account_id: &AccountId32,
         transaction_amount: u128,
         has_remark: bool,
     ) -> Result<u128, sp_runtime::DispatchError> {
-        let fee = primitives::fee_policy::calculate_onchain_fee(transaction_amount)
-            .saturating_add(if has_remark { primitives::fee_policy::FLAT_FEE } else { 0 });
+        let fee = genesis::core_const::calculate_onchain_fee(transaction_amount)
+            .saturating_add(if has_remark { genesis::core_const::FLAT_FEE } else { 0 });
         // 扣下的 NegativeImbalance 直接丢弃(等额销毁);真实分账由 runtime 的 / The deducted NegativeImbalance is directly discarded (eval destruction); the real account is divided by runtime
         // OnchainExecutionFeeCharger 走 80/10/10,测试桩只验证公民付账户被扣。 / OnchainExecutionFeeCharger goes 80/10/10, and the test pile only verifies that the Citizen Pay account is deducted.
         let _imbalance = <Balances as Currency<AccountId32>>::withdraw(

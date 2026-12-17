@@ -191,8 +191,9 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const citizen = { id: 1, cidNumber: options.cidNumber ?? 'fixture-citizen', accountId: account('22'), citizenBirthDate: options.underAge ? '2015-01-01' : '1990-01-01', citizenStatus: 'NORMAL', identityStatus: 'NORMAL', votingEligible: true };
     const onUpdated = vi.fn();
     const { createRoot } = await import('react-dom/client');
-    const listAuth = { ...auth, scopeProvinceName: '贵州省', scopeProvinceNames: ['贵州省'],
-      occupyRoles: [{ code: 'REGISTRAR', province: '贵州省' }] };
+    const role = 'FEDERAL_REGISTRY_COMMISSIONER';
+    const listAuth = { ...auth, roleCodes: [role], scopeProvinceNames: [],
+      occupyRoles: [{ code: role, province: '' }] };
     if (options.listView) vi.doMock('@gmb/onchina-platform/authentication/useAuth', () => ({
       useAuth: () => ({ auth: listAuth, capabilities: { canBusinessWrite: options.canWrite !== false } }),
     }));

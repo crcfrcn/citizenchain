@@ -15,16 +15,13 @@ crate-type = ["rlib"]
 default = ["registry", "transport"]
 registry = ["dep:base64", "dep:hex", "dep:serde", "dep:serde_json", "dep:serde_yaml", "dep:thiserror"]
 signing = ["dep:sp-crypto-hashing"]
+native-transaction = ["signing", "dep:hex", "dep:parity-scale-codec"]
 transport = ["dep:ur", "dep:minicbor", "dep:crc"]
 wasm = ["transport"]
 
 [[test]]
 name = "codec"
 path = "test/codec.rs"
-
-[[test]]
-name = "golden_fixtures"
-path = "test/golden_fixtures.rs"
 
 [[test]]
 name = "registry_consistency"
@@ -52,6 +49,7 @@ serde_json = { workspace = true, optional = true }
 serde_yaml = { version = "0.9", optional = true }
 thiserror = { workspace = true, optional = true }
 sp-crypto-hashing = { git = "https://github.com/crcfrcn/polkadot-sdk.git", rev = "f2efd5448683ac0c3ca875f12e1e44417b7d24e6", default-features = false, optional = true }
+parity-scale-codec = { version = "3.7.5", optional = true }
 ur = { package = "keystone-ur", version = "=0.1.1", default-features = false, optional = true }
 minicbor = { version = "=0.19.1", features = ["alloc"], optional = true }
 crc = { version = "=3.3.0", optional = true }

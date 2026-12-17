@@ -2,7 +2,7 @@
 
 use codec::Decode;
 use codec::Encode;
-use primitives::count_const::IMMUTABLE_CONSTITUTION_ARTICLES;
+use genesis::core_const::IMMUTABLE_CONSTITUTION_ARTICLES;
 use runtime::opaque::Block;
 use sc_client_api::backend::Backend as _;
 use sc_client_api::backend::TrieCacheContext;
@@ -642,7 +642,7 @@ where
 /// 修宪版本(生效/待生效,`version > 创世`)必须挂一份**通过口径**的永久护宪终审凭据 / The constitutional amendment version (effective/to be effective, `version > Genesis`) must hang a permanent constitutional protection final trial credentials that **pass the caliber**
 /// `ConstitutionGuardVoteProof[version]`(第21条 node 背书:一切修宪须经护宪大法官 4/7 终审,含一般章)。 / `ConstitutionGuardVoteProof[version]` (Article 21 node endorsement: All constitutional amendments shall be finalized by the Constitutional Protection Judge 4/7, including the general chapter).
 /// 凭据是 legislation **永久存储**(不受 engingcore 90 天清理影响),故可对任意修宪版本随时校验。 / The credentials are legislation **permanent storage** (not affected by the 90-day cleaning of engingcore), so any constitutional version can be verified at any time.
-/// 口径复用 `primitives::constitution::guard_review_passed`(与链端结算共用单源)。 / Caliber reuse `primitives::constitution::guard_review_passed` (share single source with chain-end settlement).
+/// 口径复用 `genesis::constitution::guard_review_passed`(与链端结算共用单源)。 / Caliber reuse `genesis::constitution::guard_review_passed` (share single source with chain-end settlement).
 ///
 /// 信任上限：当前值只是 runtime 写入的赞成票计数，不含节点可独立验签的成员签名集合。 / Trust limit: The current value is only the count of votes in favor written by runtime, and does not include the member signature collection that can be independently signed by the node.
 /// 本守卫能冻结凭据存在性、编码和阈值口径，但不能把恶意 runtime 伪造的计数转化为密码学证明。 / This guard can freeze the existence, coding and threshold caliber of credentials, but cannot convert the count of malicious runtime forgery into cryptographic proof.
@@ -654,7 +654,7 @@ where
         .ok_or(crate::constitution::GuardError::GuardReviewMissing(version))?;
     let approve = crate::constitution::decode_full_exact::<u32>(&bytes)
         .map_err(|_| crate::constitution::GuardError::GuardReviewMissing(version))?;
-    if !primitives::constitution::guard_review_passed(approve) {
+    if !genesis::constitution::guard_review_passed(approve) {
         return Err(crate::constitution::GuardError::GuardReviewNotPassed(
             version,
         ));
@@ -702,7 +702,7 @@ fn check_core_chapter_tier(
 /// 核心章有改动的版本必须挂一份**通过口径**的强制公投凭据 `ConstitutionAmendmentProof[version]` / The modified version of the core chapter must hang a copy of the mandatory referendum credentials `ConstitutionAmendmentProof[version]` of **pass the caliber**
 /// (第十九条 node 背书的公投凭据层:不止记录 `vote_type=Special`,还须有过公投口径的计票)。 / (Article 19 Node endorsement of the referendum credentials layer: not only record `vote_type=Special`, but also have the vote count of the referendum caliber).
 /// 凭据是 legislation **永久存储**(不受 engingcore 90 天清理影响),故可对生效/待生效版本随时校验, / The credentials are legislation **permanent storage** (not affected by engingcore 90-day cleaning), so the effective/to-effective version can be verified at any time,
-/// 无转移块检测。口径复用 `primitives::constitution::referendum_passed`(与链端结算共用单源)。 / No transfer block detection. Caliber reuse `primitives::constitution::referendum_passed` (share a single source with chain-end settlement).
+/// 无转移块检测。口径复用 `genesis::constitution::referendum_passed`(与链端结算共用单源)。 / No transfer block detection. Caliber reuse `genesis::constitution::referendum_passed` (share a single source with chain-end settlement).
 /// 当前三元组不携带公民签名或人口快照证明，节点只背书记录与阈值口径的一致性，不宣称独立验票。 / At present, the triplet does not carry a citizen's signature or population snapshot certificate. The node only records the consistency of the threshold caliber and does not claim independent ticket inspection.
 fn check_core_referendum_proof<F>(read_raw: &F, version: u32) -> Result<(), GuardError>
 where
@@ -712,7 +712,7 @@ where
         .ok_or(crate::constitution::GuardError::CoreClauseReferendumMissing(version))?;
     let (eligible, yes, no) = crate::constitution::decode_full_exact::<(u64, u64, u64)>(&bytes)
         .map_err(|_| crate::constitution::GuardError::CoreClauseReferendumMissing(version))?;
-    if !primitives::constitution::referendum_passed(eligible, yes, no) {
+    if !genesis::constitution::referendum_passed(eligible, yes, no) {
         return Err(crate::constitution::GuardError::CoreClauseReferendumNotPassed(version));
     }
     Ok(())

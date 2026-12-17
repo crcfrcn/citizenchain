@@ -34,7 +34,7 @@ pub(crate) fn validate_pow_params(
     has_pending: bool,
 ) -> Result<(), String> {
     proposed.validate().map_err(str::to_string)?;
-    if proposed.algorithm_version != primitives::pow_const::POW_ALGORITHM_VERSION {
+    if proposed.algorithm_version != genesis::pow_const::POW_ALGORITHM_VERSION {
         return Err("当前 Runtime 不支持该 PoW 算法版本".to_string());
     }
     if has_pending {
@@ -74,7 +74,7 @@ pub(crate) fn propose_runtime_upgrade(
     pow_params: difficulty::PowDifficultyParams,
 ) -> Result<Vec<u8>, String> {
     if actor_cid_number.is_empty()
-        || actor_cid_number.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize
+        || actor_cid_number.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize
     {
         return Err("actor_cid_number 超出链上协议范围".to_string());
     }

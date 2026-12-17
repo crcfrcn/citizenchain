@@ -10,7 +10,7 @@
 //! 3. 本模块不属于治理参数范畴，不接受链上治理修改； / 3. This module does not belong to the category of governance parameters and does not accept on-chain governance modification;
 //! 4. 本模块只保留发奖资格、奖励账户绑定与节点守卫审计所需的最小 Runtime Storage；发行金额与高度规则完全由编译期常量决定。 / 4. This module only retains the minimum Runtime Storage required for award qualification, reward account binding and node guard audit; the issuance amount and height rules are completely determined by the compilation period constant.
 //!
-//! 二、发行规则（写死于 primitives::pow_const） / II. Distribution rules (written to die in primitives::pow_const)
+//! 二、发行规则（写死于 genesis::pow_const） / II. Distribution rules (written to die in genesis::pow_const)
 //! ---------------------------------------------------------------------------
 //! 1. 单块奖励金额：每成功铸造 1 个新区块，系统铸造并发放：9999.00 元数字公民币（即 999,900 分）； / 1. Single reward amount: for each successful minting of 1 new block, the system mints and issues: 9999.00 yuan of digital citizen coins (i.e. 999,900 points);
 //! 2. 奖励区块高度区间（含首尾）：起始区块高度：1 ，结束区块高度：9,999,999； / 2. Reward block height range (including beginning and end): starting block height: 1, ending block height: 9,999,999;
@@ -51,8 +51,8 @@ pub mod pallet {
     };
     use frame_system::pallet_prelude::*;
     use sp_runtime::traits::{SaturatedConversion, Saturating};
-    // 全节点 PoW 发行制度常量（来自 primitives） / Full-node PoW issuance system constant (from primitives)
-    use primitives::pow_const::{
+    // 全节点 PoW 发行制度常量（来自 genesis） / Full-node PoW issuance system constant (from genesis)
+    use genesis::pow_const::{
         FULLNODE_BLOCK_REWARD, FULLNODE_REWARD_END_BLOCK, FULLNODE_REWARD_START_BLOCK,
     };
 

@@ -33,7 +33,7 @@ const markdown = `# **《公民链白皮书》**<br><span class="whitepaper-titl
 这里是实际章节，不能因标题包含白皮书而删除。
 `;
 
-it('迁移后的真实白皮书保留配图、目录展开和5.2协议基础库跳转', () => {
+it('真实白皮书保留配图、目录展开和5.1创世模块跳转', () => {
   const root = resolve(process.cwd(), '../..');
   let source = readFileSync(resolve(root, 'CitizenChainWhitepaper.md'), 'utf8');
   const originals: string[] = [];
@@ -53,9 +53,10 @@ it('迁移后的真实白皮书保留配图、目录展开和5.2协议基础库�
     expect([...article.querySelectorAll('img')].map(img => decodeURIComponent(img.src.split(',')[1]))).toEqual(originals);
     const toc = within(view.container.querySelector('aside')!);
     fireEvent.click(toc.getByRole('button', { name: /5\.公民协议/ }));
-    fireEvent.click(toc.getByRole('link', { name: /5\.2\.协议基础库/ }));
+    fireEvent.click(toc.getByRole('link', { name: /5\.1\.创世模块/ }));
     expect(scroll).toHaveBeenCalled();
-    expect(article.querySelector('[id="52协议基础库"]')?.textContent).toContain('5.2. primitives');
+    expect(article.querySelector('[id="51创世模块"]')?.textContent).toContain('5.1. Genesis');
+    expect(toc.queryByRole('link', { name: /协议基础库/ })).toBeNull();
   } finally {
     if (descriptor) Object.defineProperty(Element.prototype, 'scrollIntoView', descriptor);
     else delete (Element.prototype as unknown as {scrollIntoView?: unknown}).scrollIntoView;

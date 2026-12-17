@@ -19,7 +19,6 @@ mod benchmarks;
 mod tests;
 
 pub use authorization::{agreement_id, cid_payment_id, AccountPolicy};
-pub use institution::{check_org_payment, settle_org_payment};
 pub use pallet::*;
 pub use types::*;
 
@@ -32,7 +31,7 @@ pub mod pallet {
         transactional,
     };
     use frame_system::pallet_prelude::*;
-    use primitives::fee_policy::OnchainFeeCharger;
+    use genesis::core_const::OnchainFeeCharger;
 
     pub type PayoutOf<T> = Payout<<T as frame_system::Config>::Hash, <T as frame_system::Config>::AccountId>;
     pub type OrgPayoutOf<T> = OrgPayout<<T as frame_system::Config>::AccountId>;
@@ -51,7 +50,6 @@ pub mod pallet {
         type AccountPolicy: crate::AccountPolicy<Self::AccountId>;
         type FeeCharger: OnchainFeeCharger<Self::AccountId, u128>;
         type WeightInfo: WeightInfo;
-        type InstitutionPayments: entitybase::payment::InstitutionPayments<Self::AccountId>;
         #[pallet::constant]
         type MaxWorkPerBlock: Get<u32>;
         type MaintenanceBudget: Get<Weight>;
@@ -113,10 +111,26 @@ pub mod pallet {
     pub type Retries<T: Config> =
         StorageDoubleMap<_, Identity, [u8; 8], Blake2_128Concat, AgreementId, ()>;
 
-    /// 机构出款回执直接使用内部投票的全链提案编号。
     #[pallet::storage]
-    pub type OrgPayouts<T: Config> = StorageMap<
-        _, Blake2_128Concat, u128, OrgPayoutReceipt<T::AccountId, BlockNumberFor<T>>,
+    pub type NextOrgPayoutId<T: Config> = StorageValue<_, u128, ValueQuery>;
+
+    #[pallet::storage]
+    pub type OrgPayoutRequests<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, RecipientCid, Twox64Concat, u128,
+        OrgPayoutRequest<T::AccountId, BlockNumberFor<T>>,
+    >;
+
+    #[pallet::storage]
+    pub type OrgPayoutCount<T: Config> = StorageMap<_, Blake2_128Concat, RecipientCid, u64, ValueQuery>;
+
+    #[pallet::storage]
+    pub type OrgPayoutByNumber<T: Config> =
+        StorageDoubleMap<_, Blake2_128Concat, RecipientCid, Twox64Concat, u64, u128>;
+
+    #[pallet::storage]
+    pub type OrgPayoutReceipts<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, RecipientCid, Twox64Concat, u128,
+        OrgPayoutReceipt<T::AccountId, BlockNumberFor<T>>,
     >;
 
     /// 出款成功后保存回执，同时消费该来源的唯一编号。
@@ -152,9 +166,11 @@ pub mod pallet {
             receipt: PayoutReceipt<T::AccountId, BlockNumberFor<T>>,
         },
         #[codec(index = 5)]
-        OrgPayoutProposed { proposal_id: u128 },
+        OrgPayoutRequested { institution: RecipientCid, payout_id: u128, person: RecipientCid, required: u32 },
         #[codec(index = 6)]
-        OrgPayoutExecuted { proposal_id: u128, receipt: OrgPayoutReceipt<T::AccountId, BlockNumberFor<T>> },
+        OrgPayoutExecuted { institution: RecipientCid, payout_id: u128, receipt: OrgPayoutReceipt<T::AccountId, BlockNumberFor<T>> },
+        #[codec(index = 7)]
+        OrgPayoutSigned { institution: RecipientCid, payout_id: u128, person: RecipientCid, signed: u32 },
     }
 
     #[pallet::error]
@@ -178,6 +194,12 @@ pub mod pallet {
         InvalidPayoutSignature,
         PayoutFeeLimit,
         PayoutChainMismatch,
+        InvalidAdministratorRoster,
+        AdministratorRosterChanged,
+        OrgPayoutMissing,
+        OrgPayoutMismatch,
+        OrgPayoutAlreadyExecuted,
+        OrgPayoutIdExhausted,
     }
 
     #[pallet::hooks]
@@ -363,7 +385,7 @@ pub mod pallet {
 
         /// 发起机构公民付逐笔签署。
         #[pallet::call_index(4)]
-        #[pallet::weight(T::WeightInfo::orgout(1, 1989))]
+        #[pallet::weight(Pallet::<T>::org_payout_weight())]
         #[transactional]
         pub fn citizenpay_orgout(
             origin: OriginFor<T>,
@@ -371,7 +393,19 @@ pub mod pallet {
             payout: OrgPayoutOf<T>,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
-            institution::propose::<T>(who, actor, payout)
+            Self::start_org_payout(who, actor, payout)
+        }
+        /// 签署完整的机构公民付出款请求，达到门槛后在本模块结算。
+        #[pallet::call_index(5)]
+        #[pallet::weight(Pallet::<T>::org_payout_weight())]
+        #[transactional]
+        pub fn sign_org_payout(
+            origin: OriginFor<T>,
+            institution: RecipientCid,
+            payout_id: u128,
+            payout: OrgPayoutOf<T>,
+        ) -> DispatchResult {
+            Self::approve_org_payout(ensure_signed(origin)?, institution, payout_id, payout)
         }
     }
 

@@ -20,7 +20,7 @@ struct TestClient {
 
 impl TestClient {
     fn canonical() -> Self {
-        let recorded_hash = H256::from(primitives::genesis::GENESIS_HASH);
+        let recorded_hash = H256::from(genesis::genesis::GENESIS_HASH);
         Self {
             recorded_hash,
             indexed_hash: Some(recorded_hash),
@@ -30,7 +30,7 @@ impl TestClient {
                 H256::from(hex_literal::hex!(
                     "03170a2e7597b7b7e3d84c05391d139a62b157e78786d8c082f29dcf4c111314"
                 )),
-                H256::from(primitives::genesis::GENESIS_STATE_ROOT),
+                H256::from(genesis::genesis::GENESIS_STATE_ROOT),
                 H256::zero(),
                 Default::default(),
             )),

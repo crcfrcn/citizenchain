@@ -7,11 +7,11 @@ use crate::unlock::list_clearing_decrypt;
 use crate::unlock::lock_clearing_decrypt;
 use crate::unlock::validate_challenge_payload;
 use crate::unlock::MemoryEntry;
-use primitives::sign::binary_domain_prefix;
-use primitives::sign::BINARY_PREFIX_LEN;
-use primitives::sign::CLEARING_DECRYPT_CID_LEN;
-use primitives::sign::CLEARING_DECRYPT_PAYLOAD_LEN;
-use primitives::sign::OP_SIGN_CLEARING_DECRYPT;
+use genesis::sign::binary_domain_prefix;
+use genesis::sign::BINARY_PREFIX_LEN;
+use genesis::sign::CLEARING_DECRYPT_CID_LEN;
+use genesis::sign::CLEARING_DECRYPT_PAYLOAD_LEN;
+use genesis::sign::OP_SIGN_CLEARING_DECRYPT;
 
 #[test]
 fn challenge_payload_layout_uses_shared_protocol_length() {
@@ -95,9 +95,9 @@ fn clearing_decrypt_accepts_existing_wallet_algorithms_and_consumes_each_request
         let (pair, _) = sp_core::sr25519::Pair::generate();
         let child: [u8; 32] = rand::random();
         let (public, _) =
-            runtime::transaction::mldsa::sign_with_public(&child, b"public derivation").unwrap();
+            runtime::mldsa::sign_with_public(&child, b"public derivation").unwrap();
         let account = if pq {
-            runtime::transaction::mldsa::account_id(&public)
+            runtime::mldsa::account_id(&public)
         } else {
             pair.public().0
         };
@@ -107,13 +107,13 @@ fn clearing_decrypt_accepts_existing_wallet_algorithms_and_consumes_each_request
         let envelope: serde_json::Value = serde_json::from_str(&request.request_json).unwrap();
         assert_eq!(
             envelope["b"]["a"],
-            primitives::sign::QR_ACTION_CLEARING_DECRYPT
+            genesis::sign::QR_ACTION_CLEARING_DECRYPT
         );
         assert_eq!(envelope["b"]["g"], 0);
         let context = pending_map().lock().unwrap()[&request.request_id].clone();
         let (signature, q) = if pq {
             let (public, signature) =
-                runtime::transaction::mldsa::sign_with_public(&child, &context.payload).unwrap();
+                runtime::mldsa::sign_with_public(&child, &context.payload).unwrap();
             (signature.0.to_vec(), Some(payload_b64(&public.0)))
         } else {
             (pair.sign(&context.payload).0.to_vec(), None)

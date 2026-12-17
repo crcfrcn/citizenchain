@@ -11,12 +11,12 @@ use nodeclient::signing::SignRequestBody;
 use nodeclient::signing::QR_KIND_SIGN_REQUEST;
 use nodeclient::signing::QR_KIND_SIGN_RESPONSE;
 use nodeclient::signing::QR_V1;
-use primitives::sign::binary_domain_prefix;
-use primitives::sign::clearing_decrypt_payload;
-use primitives::sign::BINARY_PREFIX_LEN;
-use primitives::sign::CLEARING_DECRYPT_CID_LEN;
-use primitives::sign::CLEARING_DECRYPT_PAYLOAD_LEN;
-use primitives::sign::OP_SIGN_CLEARING_DECRYPT;
+use genesis::sign::binary_domain_prefix;
+use genesis::sign::clearing_decrypt_payload;
+use genesis::sign::BINARY_PREFIX_LEN;
+use genesis::sign::CLEARING_DECRYPT_CID_LEN;
+use genesis::sign::CLEARING_DECRYPT_PAYLOAD_LEN;
+use genesis::sign::OP_SIGN_CLEARING_DECRYPT;
 use rand::Rng;
 use serde::Deserialize;
 use serde::Serialize;
@@ -28,7 +28,7 @@ use std::sync::OnceLock;
 use std::time::SystemTime;
 use std::time::UNIX_EPOCH;
 
-const DEFAULT_TTL_SECS: u64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
+const DEFAULT_TTL_SECS: u64 = genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
 
 /// 当前正在内存中"已解密"的清算行授权表(节点重启清空)。 / The clearing line authorization table that is currently being "decrypted" in the memory (node restarted and cleared).
 ///
@@ -76,7 +76,7 @@ fn now_ms() -> u64 {
         .as_millis() as u64
 }
 
-/// 复用 primitives 唯一原语拼装固定 92B challenge payload。 / Reuse primitives unique primitive assembly fixed 92B challenge payload.
+/// 使用 genesis 导出的签名规则构造固定 92 字节的挑战载荷。 / Build the 92-byte challenge payload using the signing rules exported by genesis.
 fn build_challenge_payload(
     public_key_bytes: &[u8; 32],
     cid_number: &str,
@@ -136,7 +136,7 @@ pub(crate) fn build_clearing_decrypt_request(
         id: request_id.clone(),
         expires_at: now + DEFAULT_TTL_SECS,
         body: SignRequestBody {
-            action: primitives::sign::QR_ACTION_CLEARING_DECRYPT,
+            action: genesis::sign::QR_ACTION_CLEARING_DECRYPT,
             sig_alg: 0,
             signer_public_key: public_key_b64(&public_key_bytes)?,
             payload: payload_b64(&payload),

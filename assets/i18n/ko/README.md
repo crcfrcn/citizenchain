@@ -227,7 +227,7 @@ citizenchain/
 │   ├── guard/                  # 헌법 및 체인 주 경비원
 │   └── src/                    # 노드 호스팅, RPC, 시작 및 수명주기
 ├── runtime/
-│   ├── primitives/             # 공유 유형, 국가 데이터, 신원, 수수료 및 기타 규칙
+│   ├── genesis/             # 공유 유형, 국가 데이터, 신원, 수수료 및 기타 규칙
 │   ├── transaction/crosschain/ # 전송 프로토콜 및 업스트림 AMM 씬 적응
 │   ├── votingengine/           # 공유 투표 엔진
 │   ├── entity/                 # 공공 및 민간 기관

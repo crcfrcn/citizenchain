@@ -1,5 +1,5 @@
 //! 机构岗位是任职和权限的唯一组织方式，不保存独立人员或钱包名单。 / Institutional positions are the only organizational way of serving and authority, and do not keep independent personnel or wallet lists.
-use primitives::cid::code::InstitutionCode;
+use genesis::cid::code::InstitutionCode;
 use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +31,8 @@ pub struct InstitutionRoleInfo {
     pub role_name: String,
     pub term_required: bool,
     pub seats: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimum_assignments: Option<u32>,
     pub active: bool,
     pub permissions: Vec<InstitutionRolePermissionInfo>,
     pub assignments: Vec<InstitutionAssignmentInfo>,

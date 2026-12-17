@@ -104,10 +104,10 @@ pub fn alice_system_remark_extrinsic_hex(
 ) -> Result<String, String> {
     let genesis_hash = parse_h256(genesis_hash_hex)?;
     let call_data = system_remark_call_data(remark);
-    let call = runtime::transaction::decode_runtime_call(&call_data)?;
+    let call = runtime::Transaction::decode_runtime_call(&call_data)?;
     let pair = sr25519::Pair::from_string("//Alice", None)
         .map_err(|e| format!("构造 Alice 测试密钥失败: {e}"))?;
-    let extrinsic = runtime::transaction::build_signed_extrinsic_with_pair(
+    let extrinsic = runtime::Transaction::build_signed_extrinsic_with_pair(
         call,
         genesis_hash,
         nonce,
@@ -115,7 +115,7 @@ pub fn alice_system_remark_extrinsic_hex(
         tx_version,
         &pair,
     );
-    Ok(runtime::transaction::signed_extrinsic_hex(&extrinsic))
+    Ok(runtime::Transaction::signed_extrinsic_hex(&extrinsic))
 }
 
 /// 解析 0x 前缀可选的 32 字节哈希。 / Parse the 32-byte hash with the optional 0x prefix.

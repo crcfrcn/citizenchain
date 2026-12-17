@@ -8,7 +8,7 @@ fn system_remark_call_data_uses_runtime_system_remark_indices() {
     let call_data = system_remark_call_data(b"ok");
 
     assert_eq!(call_data, vec![0, 0, 8, b'o', b'k']);
-    runtime::transaction::decode_runtime_call(&call_data)
+    runtime::Transaction::decode_runtime_call(&call_data)
         .expect("System::remark call data must decode with current runtime");
 }
 
@@ -100,7 +100,7 @@ fn remark_compact_length_boundaries_decode_as_current_runtime_calls() {
         assert_eq!(&encoded[..2], &[0, 0]);
         assert_eq!(&encoded[2..2 + prefix.len()], prefix);
         assert_eq!(&encoded[2 + prefix.len()..], remark);
-        assert!(runtime::transaction::decode_runtime_call(&encoded).is_ok());
+        assert!(runtime::Transaction::decode_runtime_call(&encoded).is_ok());
     }
     assert!(parse_h256(&"ab".repeat(32)).is_ok());
     assert!(parse_h256(&format!("0x{}", "ab".repeat(32))).is_ok());

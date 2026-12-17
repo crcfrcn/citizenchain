@@ -10,6 +10,7 @@ use bp_runtime::StorageProofChecker;
 use codec::{Decode, DecodeAll, DecodeWithMemTracking, Encode};
 use frame_support::{pallet_prelude::ConstU32, BoundedVec};
 use scale_info::TypeInfo;
+use genesis::core_const::FinalityRule;
 use sp_consensus_grandpa::ConsensusLog;
 pub use sp_consensus_grandpa::GRANDPA_ENGINE_ID;
 use sp_core::H256;
@@ -34,6 +35,7 @@ pub type Authorities =
 pub struct PendingChange {
     pub activate_at: u32,
     pub authorities: Authorities,
+    pub rule: FinalityRule,
 }
 
 #[derive(Clone, Encode, Decode, DecodeWithMemTracking, PartialEq, Eq, Debug, TypeInfo)]
@@ -42,6 +44,7 @@ pub struct ClientState {
     pub authorities: Authorities,
     pub set_id: u64,
     pub pending: Option<PendingChange>,
+    pub rule: FinalityRule,
 }
 
 pub fn storage_key(pallet: &[u8], item: &[u8]) -> Vec<u8> {
@@ -91,6 +94,7 @@ pub fn bootstrap(header: ChainHeader, proof: &EncodedProof) -> Result<ClientStat
         authorities,
         set_id: 0,
         pending: None,
+        rule: FinalityRule::Standard,
     })
 }
 
@@ -131,6 +135,8 @@ pub fn advance(
         {
             return Err("authority transition requires finality proof");
         }
+        let announced = FinalityRule::announced(header.digest())?;
+        let mut changes_rule = false;
         for log in header.digest().logs() {
             let Some((engine, value)) = log.as_consensus() else {
                 continue;
@@ -150,18 +156,29 @@ pub fn advance(
                         .try_into()
                         .map_err(|_| "too many authorities")?;
                     validate_authorities(&authorities)?;
+                    let rule = announced.unwrap_or(next.rule);
+                    if announced.is_some() {
+                        if !next.rule.successors(rule) || change.delay != 0 || authorities.len() != 44
+                            || authorities.iter().any(|(_, weight)| *weight != 1)
+                        {
+                            return Err("invalid finality rule transition");
+                        }
+                        changes_rule = true;
+                    }
                     next.pending = Some(PendingChange {
                         activate_at: header
                             .number()
                             .checked_add(change.delay)
                             .ok_or("height overflow")?,
                         authorities,
+                        rule,
                     });
                 }
                 ConsensusLog::ForcedChange(_, _) => return Err("unsupported forced change"),
                 _ => {}
             }
         }
+        if announced.is_some() && !changes_rule { return Err("finality rule without authority transition"); }
         next.header = header.clone();
     }
     if headers.is_empty() {
@@ -176,8 +193,22 @@ pub fn advance(
     if !input.is_empty() {
         return Err("trailing justification bytes");
     }
+    let authorities = if next.rule == FinalityRule::Single {
+        let [signed] = justification.commit.precommits.as_slice() else { return Err("expected one precommit"); };
+        if next.authorities.len() != 44
+            || !next.authorities.iter().any(|(key, _)| key == &signed.id)
+            || signed.precommit.target_hash != next.header.hash()
+            || signed.precommit.target_number != *next.header.number()
+            || !justification.votes_ancestries.is_empty()
+        {
+            return Err("invalid single-authority finality proof");
+        }
+        alloc::vec![(signed.id.clone(), 1)]
+    } else {
+        next.authorities.to_vec()
+    };
     let context = JustificationVerificationContext::try_from(AuthoritySet::new(
-        next.authorities.to_vec(),
+        authorities,
         next.set_id,
     ))
     .map_err(|_| "invalid authority set")?;
@@ -192,7 +223,9 @@ pub fn advance(
         .as_ref()
         .is_some_and(|change| *next.header.number() == change.activate_at)
     {
-        next.authorities = next.pending.take().ok_or("missing transition")?.authorities;
+        let change = next.pending.take().ok_or("missing transition")?;
+        next.authorities = change.authorities;
+        next.rule = change.rule;
         next.set_id = next.set_id.checked_add(1).ok_or("set id overflow")?;
     }
     Ok(next)

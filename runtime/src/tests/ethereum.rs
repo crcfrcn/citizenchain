@@ -13,7 +13,7 @@ const GAS: u64 = 100_000_000;
 // 测试预算同时覆盖最低资源额度与金额对应费用，价格仍由真实 Runtime 报价。 / The test budget also covers the minimum resource amount and the corresponding cost of the amount, and the price is still quoted by the real Runtime.
 fn fee_gas(amount: Balance) -> u64 {
     pallet_revive::evm::fees::native_fee_to_gas::<Runtime>(
-        primitives::fee_policy::calculate_onchain_fee(amount),
+        genesis::core_const::calculate_onchain_fee(amount),
     )
     .expect("测试金额的费用 gas 必须可准确表达")
 }
@@ -23,8 +23,8 @@ fn signer() -> AccountId {
 fn pay_accounts() -> [AccountId; 3] {
     [
         AccountId::new([0x73; 32]),
-        AccountId::new(primitives::cid::country::country_cb::COUNTRY_CB[0].pay_account),
-        AccountId::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT),
+        AccountId::new(genesis::cid::country::country_cb::COUNTRY_CB[0].pay_account),
+        AccountId::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT),
     ]
 }
 fn ext() -> sp_io::TestExternalities {
@@ -63,11 +63,11 @@ fn tx(to: Option<H160>, input: Vec<u8>, amount: Balance) -> pallet_revive::evm::
         from: Some(pallet_revive::evm::Account::default().address()),
         to,
         input: pallet_revive::evm::Bytes(input).into(),
-        chain_id: Some(primitives::core_const::ETHEREUM_CHAIN_ID.into()),
+        chain_id: Some(genesis::core_const::ETHEREUM_CHAIN_ID.into()),
         nonce: Some(System::account_nonce(signer()).into()),
         gas: Some(GAS.max(fee_gas(amount)).into()),
         gas_price: Some(Revive::evm_base_fee()),
-        value: Some(U256::from(amount) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)),
+        value: Some(U256::from(amount) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)),
         r#type: Some(pallet_revive::evm::TYPE_LEGACY.into()),
         ..Default::default()
     }
@@ -184,7 +184,7 @@ fn standard_precompiles_execute_with_native_fees_and_read_only_simulation() {
                 let before = Balances::free_balance(signer());
                 System::reset_events();
                 apply(transaction);
-                let fee = primitives::fee_policy::calculate_onchain_fee(0);
+                let fee = genesis::core_const::calculate_onchain_fee(0);
                 assert_eq!(Balances::free_balance(signer()), before - fee);
                 assert_eq!(paid_fees(), vec![(signer(), fee)]);
             }
@@ -231,13 +231,13 @@ fn signed_eoa_transfers_keep_existing_amount_fee_payer_and_distribution() {
         ] {
             System::reset_events();
             let amount = 20_000;
-            let fee = primitives::fee_policy::calculate_onchain_fee(amount);
+            let fee = genesis::core_const::calculate_onchain_fee(amount);
             let before = Balances::free_balance(signer());
             let receiver_before = Balances::free_balance(&receiver);
             let shares = pay_accounts().map(|account| Balances::free_balance(account));
             let mut transaction = tx(Some(dest), vec![], amount);
             transaction.r#type = Some(kind.into());
-            transaction.max_fee_per_gas = Some(primitives::core_const::NATIVE_TO_ETH_RATIO.into());
+            transaction.max_fee_per_gas = Some(genesis::core_const::NATIVE_TO_ETH_RATIO.into());
             transaction.max_priority_fee_per_gas = Some(U256::zero());
             apply(transaction);
             assert_eq!(Balances::free_balance(signer()), before - amount - fee);
@@ -255,7 +255,7 @@ fn signed_eoa_transfers_keep_existing_amount_fee_payer_and_distribution() {
 #[test]
 fn receive_address_vectors_match_the_sdk_golden_fixture() {
     let fixture: serde_json::Value =
-        serde_json::from_str(include_str!("fixtures/evm-account-mapping-v1.json")).unwrap();
+        serde_json::from_str(include_str!("../gold/ethereum.json")).unwrap();
     for row in fixture["vectors"].as_array().unwrap() {
         let bytes =
             hex::decode(row["account_id"].as_str().unwrap().trim_start_matches("0x")).unwrap();
@@ -423,11 +423,11 @@ fn signed_deployment_storage_logs_and_internal_call_charge_outer_transaction_onc
         assert_eq!(Revive::get_storage(child, [0; 32]).unwrap(), Some(value));
         assert_eq!(
             Balances::free_balance(signer()),
-            before - primitives::fee_policy::calculate_onchain_fee(0)
+            before - genesis::core_const::calculate_onchain_fee(0)
         );
         assert_eq!(
             paid_fees(),
-            vec![(signer(), primitives::fee_policy::calculate_onchain_fee(0))]
+            vec![(signer(), genesis::core_const::calculate_onchain_fee(0))]
         );
         // 父、子合约分别写真实日志。 / The parent and child contracts are logged separately.
         assert_eq!(
@@ -455,7 +455,7 @@ fn simulation_and_quote_are_read_only_and_ignore_resource_price_for_actual_fee()
                 .unwrap();
             assert_eq!(
                 RuntimeNativeFee::quote(&signer(), &checked.function),
-                Ok(primitives::fee_policy::calculate_onchain_fee(0))
+                Ok(genesis::core_const::calculate_onchain_fee(0))
             );
             assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
             let result = Revive::dry_run_eth_transact(
@@ -514,7 +514,7 @@ fn wallet_quotes_and_signed_transfers_cover_minimum_rounding_and_percentage_fees
                 assert!(
                     U256::from(quote.eth_gas) * price
                         >= U256::from(fee)
-                            * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
+                            * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)
                 );
                 assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
                 System::reset_events();
@@ -585,7 +585,7 @@ fn revert_and_out_of_gas_roll_back_value_storage_and_keep_one_original_fee() {
                 System::reset_events();
                 let transaction = tx(Some(dest),vec![],20_000);
                 apply(transaction);
-                let fee = primitives::fee_policy::calculate_onchain_fee(20_000);
+                let fee = genesis::core_const::calculate_onchain_fee(20_000);
                 assert_eq!(Balances::free_balance(signer()),before-fee);
                 assert_eq!(Balances::free_balance(pallet_revive::AccountId32Mapper::<Runtime>::to_account_id(&dest)),contract_before);
                 assert_eq!(Revive::get_storage(dest,[0;32]).unwrap(),storage_before);
@@ -742,7 +742,7 @@ fn evm_account_creation_weights_cover_fee_rewards_and_background_payouts() {
         prbbankissue::weights::WeightInfo,
         prbbankissue::weights::SubstrateWeight<Runtime>,
         on_finalize_settlement,
-        primitives::cid::country::country_ch::COUNTRY_CH.len()
+        genesis::cid::country::country_ch::COUNTRY_CH.len()
     );
     budget!(
         personal::Config,
@@ -756,16 +756,6 @@ fn evm_account_creation_weights_cover_fee_rewards_and_background_payouts() {
         <personal::weights::SubstrateWeight<Runtime> as personal::weights::WeightInfo>::propose_create(3)
             .saturating_add(mapping.saturating_mul(4)),
     );
-    for (method, actual, original) in [
-        ("multisig transfer", <RuntimeMultisigWeights as multisig::weights::WeightInfo>::propose_transfer(),
-            <multisig::weights::SubstrateWeight<Runtime> as multisig::weights::WeightInfo>::propose_transfer()
-                .saturating_add(Weight::from_parts(10_000_000, 3_000))
-                .saturating_add(<Runtime as frame_system::Config>::DbWeight::get().reads(1))),
-        ("safety fund", <RuntimeMultisigWeights as multisig::weights::WeightInfo>::propose_safety_fund_transfer(),
-            <multisig::weights::SubstrateWeight<Runtime> as multisig::weights::WeightInfo>::propose_safety_fund_transfer()),
-    ] {
-        assert_eq!(actual, original.saturating_add(mapping.saturating_mul(4)), "{method}");
-    }
     let original_joint = <upgrade::weights::SubstrateWeight<Runtime> as upgrade::weights::WeightInfo>::propose_runtime_upgrade()
         .max(<resolutionissue::weights::SubstrateWeight<Runtime> as resolutionissue::weights::WeightInfo>::propose_issuance());
     let allocation_budget = mapping.saturating_mul(ResolutionIssuanceMaxAllocations::get() as u64);

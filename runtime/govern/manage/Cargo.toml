@@ -1,0 +1,28 @@
+[package]
+name = "manage"
+edition.workspace = true
+version.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "MIT"
+
+[dependencies]
+codec = { workspace = true }
+scale-info = { workspace = true }
+frame-support = { workspace = true }
+frame-benchmarking = { workspace = true, optional = true }
+frame-system = { workspace = true }
+sp-runtime = { workspace = true }
+sp-core = { workspace = true }
+sp-io = { workspace = true }
+sp-consensus-grandpa = { workspace = true }
+pallet-grandpa = { workspace = true }
+curve25519-dalek = { version = "4.1.3", default-features = false, features = ["alloc"] }
+genesis = { path = "../../genesis", default-features = false }
+entitybase = { path = "../../entity/entitybase", default-features = false }
+
+[features]
+default = ["std"]
+std = ["frame-benchmarking?/std", "codec/std", "scale-info/std", "frame-support/std", "frame-system/std", "sp-runtime/std", "sp-core/std", "sp-io/std", "sp-consensus-grandpa/std", "pallet-grandpa/std", "genesis/std", "entitybase/std"]
+try-runtime = ["frame-support/try-runtime", "frame-system/try-runtime", "pallet-grandpa/try-runtime", "sp-runtime/try-runtime"]
+runtime-benchmarks = ["dep:frame-benchmarking", "frame-benchmarking/runtime-benchmarks", "frame-support/runtime-benchmarks", "frame-system/runtime-benchmarks", "sp-runtime/runtime-benchmarks"]

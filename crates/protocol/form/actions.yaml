@@ -1,0 +1,1891 @@
+# QR_V1 动作注册表是各端生成的真源。 / QR_V1 actions are generated from this registry.
+
+- action_key: login
+  action_code: 1
+  action_label_zh: 登录确认
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: login
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - system
+
+# 签署完整充值授权后生成订单，外部钱包付款。 / Sign the full top-up authorization to create the order. Pay with an external wallet.
+- action_key: topup
+  action_code: 18
+  action_label_zh: 充值信息确认
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: topup
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - service_origin
+    - chain_genesis_hash
+    - account_id
+    - package_id
+    - token
+    - network
+    - asset
+    - recv_address
+    - pay_amount
+    - coin_fen
+    - config_hash
+    - recovery_hash
+
+- action_key: citizen_real_name
+  action_code: 21
+  action_label_zh: 人员实名授权
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: citizen_real_name
+  hash_only_allowed: false
+  signing_category: citizen_identity
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - account_id
+    - actor_cid_number
+    - archive_commitment
+    - residence
+    - authorization_expires_at
+
+- action_key: citizen_identity
+  action_code: 2
+  action_label_zh: 公民签名确认
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: citizen_identity
+  hash_only_allowed: false
+  signing_category: citizen_identity
+  required_fields:
+    - cid_number
+    - account_id
+    - valid_range
+    - citizen_status
+    - residence
+
+# 三个已指定的钱包分别签署同一份占号授权。
+- action_key: citizen_occupy
+  action_code: 10
+  action_label_zh: 注册局占号绑定确认
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: citizen_occupy
+  hash_only_allowed: false
+  signing_category: citizen_occupy
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - account_id
+    - backup_accounts
+    - expires_at
+
+# 注册局换绑授权锁定钱包名单、目标位置和截止时间。
+- action_key: citizen_rebind
+  action_code: 11
+  action_label_zh: 注册局换绑账户确认
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: citizen_rebind
+  hash_only_allowed: false
+  signing_category: citizen_rebind
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - current_account_id
+    - new_account_id
+    - slot
+    - expires_at
+
+# 自助换绑由旧账户按 GMB+0x11 域签署完整授权。 / The old account signs the full self-rebinding authorization under GMB+0x11.
+- action_key: cid_rebind
+  action_code: 19
+  action_label_zh: 公民号自助换绑授权
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: cid_rebind
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - current_account_id
+    - new_account_id
+    - slot
+    - expires_at
+
+# CID 绑定钱包签署整批删除，其他设备只同步结果。 / The CID-bound wallet signs the deletion batch once. Other devices sync the result.
+- action_key: contacts_delete
+  action_code: 20
+  action_label_zh: 删除联系人
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: contacts_delete
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - cid_number
+    - account_id
+    - batch_id
+    - contact_list
+
+# CID 绑定账户按 0x1C 域登记同一 MLS 公钥。冷热钱包签相同字节。 / The CID-bound account registers the same MLS key under 0x1C. Both wallet modes sign the same bytes.
+- action_key: mls_device_bind
+  action_code: 13
+  action_label_zh: MLS设备登记
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: mls_device_bind
+  hash_only_allowed: false
+  signing_category: mls_device_bind
+  required_fields:
+    - cid_number
+    - chain_id
+    - genesis_hash
+    - account_id
+    - public_key
+    - service_origin
+    - expires_at
+
+# 发布签名绑定产品、平台、版本、产物、回滚锚点和一次性挑战。 / Bind the product, platform, release, artifact, rollback anchor, and one-time challenge.
+- action_key: publish
+  action_code: 15
+  action_label_zh: 生产发布授权
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: publish
+  hash_only_allowed: false
+  signing_category: publish
+  required_fields:
+    - product_id
+    - platform
+    - version_tag
+    - source_sha
+    - artifact_sha256
+    - previous_deployment_id
+    - expires_at
+    - nonce
+
+# 动作码 16 已退役，保留编号。
+
+# 公民服务端发布签名同时绑定 Wrangler 配置和产物。 / CitizenServe release approval binds the Wrangler configuration and artifact.
+- action_key: citizenserve_cloudflare_publish
+  action_code: 17
+  action_label_zh: 公民服务端 Cloudflare 发布授权
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: citizenserve_cloudflare_publish
+  hash_only_allowed: false
+  signing_category: publish
+  required_fields:
+    - product_id
+    - platform
+    - version_tag
+    - source_sha
+    - artifact_sha256
+    - config_sha256
+    - previous_deployment_id
+    - expires_at
+    - nonce
+
+- action_key: onchina_confirm
+  action_code: 3
+  action_label_zh: 链上中国操作确认
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: onchina_confirm
+  hash_only_allowed: false
+  signing_category: onchina_confirm
+  required_fields:
+    - action_type
+    - actor_cid_number
+    - actor_province_name
+    - account_id
+    - target
+    - before_hash
+    - after_hash
+
+- action_key: role_access
+  action_code: 5
+  action_label_zh: 本机岗位授权
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: role_access
+  hash_only_allowed: false
+  signing_category: role_access
+  required_fields:
+    - signer_public_key
+
+- action_key: clearing_decrypt
+  action_code: 6
+  action_label_zh: 清算行解密授权
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: clearing_decrypt
+  hash_only_allowed: false
+  signing_category: clearing_decrypt
+  required_fields:
+    - signer_public_key
+
+- action_key: runtime_upgrade_hash
+  action_code: 7
+  action_label_zh: Runtime 升级签名
+  kind: hash_only
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: runtime_upgrade_hash
+  hash_only_allowed: true
+  signing_category: runtime_upgrade
+  required_fields:
+    - wasm_hash
+
+- action_key: square_account_action
+  action_code: 9
+  action_label_zh: 广场账户动作签名
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: square_account_action
+  hash_only_allowed: false
+  signing_category: square_account
+  required_fields:
+    - action_type
+    - account_id
+    - challenge_id
+    - expires_at
+
+- action_key: citizenpay_once
+  action_code: 0x1700
+  action_label_zh: 公民付按次付款
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenPay
+  call: pay_once
+  decoder: citizenpay_once
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - payer_account_id
+    - recipient_account_id
+    - citizenpay_recipient_kind
+    - recipient_cid_number
+    - amount_yuan
+    - authorization_expires_at
+
+- action_key: citizenpay_start
+  action_code: 0x1701
+  action_label_zh: 公民付续费签约
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenPay
+  call: start_recurring
+  decoder: citizenpay_start
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - payer_account_id
+    - recipient_account_id
+    - citizenpay_recipient_kind
+    - recipient_cid_number
+    - amount_yuan
+    - authorization_expires_at
+    - citizenpay_interval
+
+- action_key: citizenpay_terminate
+  action_code: 0x1702
+  action_label_zh: 终止公民付合约
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenPay
+  call: terminate
+  decoder: citizenpay_terminate
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - payer_account_id
+    - recipient_account_id
+    - citizenpay_agreement_id
+    - citizenpay_party
+
+- action_key: citizenpay_payout_approval
+  action_code: 22
+  action_label_zh: 公民付出款批准
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: citizenpay_payout_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - source_cid
+    - source_account_id
+    - recipient_account_id
+    - amount_yuan
+    - max_fee_yuan
+    - authorization_expires_at
+    - payout_id
+
+- action_key: institution_configuration_approval
+  action_code: 23
+  action_label_zh: 签署机构配置
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: institution_configuration_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_role_code
+    - signing_person_cid
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: institution_appointment_approval
+  action_code: 24
+  action_label_zh: 签署机构任免
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: institution_appointment_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_role_code
+    - signing_person_cid
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: local_role_approval
+  action_code: 25
+  action_label_zh: 签署本节点岗位配置
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: local_role_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_role_code
+    - signing_person_cid
+    - governance_detail
+    - authorization_expires_at
+
+- action_key: presidential_configuration_approval
+  action_code: 26
+  action_label_zh: 签署总统府对外岗位配置
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: presidential_configuration_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_role_code
+    - signing_person_cid
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: federal_registry_appointment_approval
+  action_code: 27
+  action_label_zh: 签署联邦注册局机构任免
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: federal_registry_appointment_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_role_code
+    - signing_person_cid
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: city_registry_appointment_approval
+  action_code: 28
+  action_label_zh: 签署市注册局机构任免
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: city_registry_appointment_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - cid_number
+    - actor_cid_number
+    - actor_role_code
+    - signing_person_cid
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: system_appointment_approval
+  action_code: 29
+  action_label_zh: 签署系统岗位任免
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: system_appointment_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - signing_person_cid
+    - cid_number
+    - actor_role_code
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: grandpa_key_approval
+  action_code: 30
+  action_label_zh: 签署 GRANDPA 密钥更换
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: grandpa_key_approval
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - signing_person_cid
+    - actor_cid_number
+    - actor_role_code
+    - new_public_key
+    - proof_nonce
+    - proof_expires_at
+    - governance_detail
+
+- action_key: citizenpay_perout
+  action_code: 0x1703
+  action_label_zh: 个人公民付出款
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenPay
+  call: citizenpay_perout
+  decoder: citizenpay_perout
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - genesis_hash
+    - source_cid
+    - source_account_id
+    - recipient_account_id
+    - amount_yuan
+    - max_fee_yuan
+    - authorization_expires_at
+    - payout_id
+
+- action_key: citizenpay_orgout
+  action_code: 0x1704
+  action_label_zh: 发起机构公民付出款
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenPay
+  call: citizenpay_orgout
+  decoder: citizenpay_orgout
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - source_account_id
+    - recipient_account_id
+    - amount_yuan
+    - max_fee_yuan
+    - authorization_expires_at
+
+- action_key: sign_org_payout
+  action_code: 0x1705
+  action_label_zh: 签署机构公民付出款
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenPay
+  call: sign_org_payout
+  decoder: citizenpay_orgout
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - proposal_id
+    - source_account_id
+    - recipient_account_id
+    - amount_yuan
+    - max_fee_yuan
+    - authorization_expires_at
+
+- action_key: transfer
+  action_code: 0x0400
+  action_label_zh: 转账
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Onchain
+  call: transfer_with_remark
+  decoder: transfer
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - recipient_account_id
+    - amount_yuan
+    - remark
+    - fee_yuan
+    - fee_policy
+
+# 冷钱包离线审阅授权，链状态和费率由链端核验。 / The cold wallet reviews offline. The chain verifies state and fees.
+- action_key: crosschain_send
+  action_code: 0x1c02
+  action_label_zh: 跨链转账
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CrossChain
+  call: send
+  decoder: crosschain_send
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - execution_chain
+    - destination_chain
+    - asset_origin
+    - asset_description
+    - transfer_amount
+    - recipient_account_id
+    - expires_at
+    - transfer_fee_notice
+    - offline_scope
+
+- action_key: transfer_foreign
+  action_code: 0x1c06
+  action_label_zh: 外来资产本链转账
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CrossChain
+  call: transfer_foreign
+  decoder: transfer_foreign
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - execution_chain
+    - asset_origin
+    - asset_description
+    - transfer_amount
+    - recipient_account_id
+    - transfer_fee_notice
+    - offline_scope
+
+- action_key: swap_exact_in
+  action_code: 0x1d03
+  action_label_zh: 固定支付数量兑换
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: AssetConversion
+  call: swap_exact_tokens_for_tokens
+  decoder: swap_exact_in
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - execution_chain
+    - input_asset
+    - output_asset
+    - amount_in
+    - amount_out_min
+    - recipient_account_id
+    - account_preservation
+    - swap_fee_notice
+    - offline_scope
+
+- action_key: swap_exact_out
+  action_code: 0x1d04
+  action_label_zh: 固定到账数量兑换
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: AssetConversion
+  call: swap_tokens_for_exact_tokens
+  decoder: swap_exact_out
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - execution_chain
+    - input_asset
+    - output_asset
+    - amount_out
+    - amount_in_max
+    - recipient_account_id
+    - account_preservation
+    - swap_fee_notice
+    - offline_scope
+
+- action_key: propose_create_personal
+  action_code: 0x0700
+  action_label_zh: 发起创建个人多签
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: create
+  decoder: propose_create_personal
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - account_name
+    - admins
+    - admins_len
+    - regular_threshold
+    - create_threshold
+    - amount_yuan
+    - operation_fee_yuan
+
+- action_key: propose_personal_admin_set_change
+  action_code: 0x0701
+  action_label_zh: 发起个人多签管理员变更
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: change_members
+  decoder: propose_personal_admin_set_change
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - account_id
+    - admins
+    - new_threshold
+    - operation_fee_yuan
+
+- action_key: personal_transfer
+  action_code: 0x0702
+  action_label_zh: 个人多签转账
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: transfer
+  decoder: personal_transfer
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - personal_account_id
+    - beneficiary_account_id
+    - amount_yuan
+    - remark
+    - execution_fee_yuan
+    - operation_fee_yuan
+
+- action_key: propose_close_personal
+  action_code: 0x0703
+  action_label_zh: 发起关闭个人多签
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: close
+  decoder: propose_close_personal
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - account_id
+    - beneficiary_account_id
+    - operation_fee_yuan
+
+- action_key: personal_confirm
+  action_code: 0x0704
+  action_label_zh: 签署个人多签操作
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: confirm
+  decoder: personal_confirm
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - approve
+    - operation_summary
+    - operation_fee_yuan
+
+- action_key: personal_finalize_expired
+  action_code: 0x0705
+  action_label_zh: 结算到期个人多签操作
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: finalize_expired
+  decoder: personal_finalize_expired
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - operation_fee_yuan
+
+- action_key: personal_retry
+  action_code: 0x0706
+  action_label_zh: 重试个人多签操作
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: retry_execution
+  decoder: personal_retry
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - operation_summary
+    - operation_fee_yuan
+
+- action_key: personal_cancel
+  action_code: 0x0707
+  action_label_zh: 取消个人多签执行
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Personal
+  call: cancel_execution
+  decoder: personal_cancel
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - reason
+    - operation_fee_yuan
+
+- action_key: propose_issuance
+  action_code: 0x0800
+  action_label_zh: 发起决议发行
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: ResolutionIssue
+  call: propose_issuance
+  decoder: propose_issuance
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - proposer_role_code
+    - reason
+    - amount_yuan
+    - allocation_count
+    - eligible_total
+    - province_name
+    - signer_public_key
+
+- action_key: finalize_proposal
+  action_code: 0x0903
+  action_label_zh: 终结提案
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: VotingEngine
+  call: finalize_proposal
+  decoder: finalize_proposal
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+
+- action_key: retry_passed_proposal
+  action_code: 0x0904
+  action_label_zh: 重试已通过提案
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: VotingEngine
+  call: retry_passed_proposal
+  decoder: retry_passed_proposal
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+
+- action_key: cancel_passed_proposal
+  action_code: 0x0905
+  action_label_zh: 取消已通过提案
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: VotingEngine
+  call: cancel_passed_proposal
+  decoder: cancel_passed_proposal
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - reason
+
+- action_key: register_voting_identity
+  action_code: 0x0a00
+  action_label_zh: 登记投票身份
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: register_voting_identity
+  decoder: register_voting_identity
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - cid_number
+    - account_id
+    - valid_range
+    - citizen_status
+    - residence
+
+- action_key: propose_runtime_upgrade
+  action_code: 0x0c00
+  action_label_zh: 发起 Runtime 升级
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Upgrade
+  call: propose_runtime_upgrade
+  decoder: propose_runtime_upgrade
+  hash_only_allowed: true
+  signing_category: runtime_upgrade
+  required_fields:
+    - wasm_hash
+
+- action_key: developer_direct_upgrade
+  action_code: 0x0c02
+  action_label_zh: 开发者直升 Runtime
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Upgrade
+  call: developer_direct_upgrade
+  decoder: developer_direct_upgrade
+  hash_only_allowed: true
+  signing_category: runtime_upgrade
+  required_fields:
+    - wasm_hash
+
+- action_key: propose_destroy
+  action_code: 0x0d00
+  action_label_zh: 发起决议销毁
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: ResolutionDestro
+  call: propose_destroy
+  decoder: propose_destroy
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - proposer_role_code
+    - institution_account_id
+    - operation_fee_payer_description
+    - execution_fee_payer_description
+    - amount_yuan
+
+- action_key: lr_administrators
+  action_code: 0x0f00
+  action_label_zh: 法代参与的系统岗位任免
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: manage
+  call: lr_administrators
+  decoder: lr_administrators
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - actor_role_code
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: all_administrators
+  action_code: 0x0f01
+  action_label_zh: 全体系统管理员签署任免
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: manage
+  call: all_administrators
+  decoder: all_administrators
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - actor_role_code
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: grandpakey_change
+  action_code: 0x0f02
+  action_label_zh: 正常更换 GRANDPA 密钥
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: manage
+  call: grandpakey_change
+  decoder: grandpakey_change
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - new_public_key
+    - proof_nonce
+    - proof_expires_at
+    - governance_detail
+
+- action_key: emergency_grandpakey_change
+  action_code: 0x0f03
+  action_label_zh: 紧急更换 GRANDPA 密钥
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: manage
+  call: emergency_grandpakey_change
+  decoder: emergency_grandpakey_change
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - new_public_key
+    - proof_nonce
+    - proof_expires_at
+    - governance_detail
+
+- action_key: propose_close_public_institution
+  action_code: 0x1e06
+  action_label_zh: 注销公权机构自定义账户
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PublicEntity
+  call: close_institution_account
+  decoder: propose_close_public_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - institution_account_id
+
+- action_key: update_public_institution_info
+  action_code: 0x1e01
+  action_label_zh: 更新公权机构信息
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PublicEntity
+  call: update_institution
+  decoder: update_public_institution_info
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - full_name
+    - short_name
+    - full_name_zh
+    - short_name_zh
+    - full_name_en
+    - short_name_en
+    - actor_cid_number
+    - actor_role_code
+
+- action_key: add_public_institution_account
+  action_code: 0x1e05
+  action_label_zh: 新增公权机构账户
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PublicEntity
+  call: add_institution_account
+  decoder: add_public_institution_account
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - account_names
+    - account_count
+    - actor_cid_number
+
+- action_key: propose_public_institution_governance
+  action_code: 0x1e04
+  action_label_zh: 发起公权机构治理
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PublicEntity
+  call: institution_governance
+  decoder: propose_public_institution_governance
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - governance_action
+    - governance_detail
+    - actor_cid_number
+    - proposer_role_code
+    - fee_payer_description
+
+- action_key: appoint_public_institution
+  action_code: 0x1e02
+  action_label_zh: 提交机构任免
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PublicEntity
+  call: appoint_institution
+  decoder: appoint_public_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - actor_cid_number
+    - actor_role_code
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: configure_public_institution
+  action_code: 0x1e03
+  action_label_zh: 提交公权机构配置
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PublicEntity
+  call: configure_institution
+  decoder: configure_public_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - governance_detail
+    - actor_role_code
+    - expected_state_hash
+    - authorization_expires_at
+    - fee_payer_description
+
+- action_key: configure_presidential_institution
+  action_code: 0x1e07
+  action_label_zh: 提交总统府对外岗位配置
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PublicEntity
+  call: presidential_institution
+  decoder: configure_presidential_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - governance_detail
+    - actor_role_code
+    - expected_state_hash
+    - authorization_expires_at
+    - fee_payer_description
+
+- action_key: register_public_institution
+  action_code: 0x1e00
+  action_label_zh: 登记公权机构
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PublicEntity
+  call: register_institution
+  decoder: register_public_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - full_name
+    - short_name
+    - full_name_zh
+    - short_name_zh
+    - full_name_en
+    - short_name_en
+    - representative_family_name
+    - representative_given_name
+    - representative_person_cid
+    - governance_detail
+    - actor_cid_number
+    - actor_role_code
+    - fee_payer_description
+
+- action_key: propose_close_private_institution
+  action_code: 0x1f06
+  action_label_zh: 注销私权机构自定义账户
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: close_institution_account
+  decoder: propose_close_private_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - institution_account_id
+
+- action_key: update_private_institution_info
+  action_code: 0x1f01
+  action_label_zh: 更新私权机构信息
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: update_institution
+  decoder: update_private_institution_info
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - full_name
+    - short_name
+    - full_name_zh
+    - short_name_zh
+    - full_name_en
+    - short_name_en
+    - actor_cid_number
+    - actor_role_code
+
+- action_key: add_private_institution_account
+  action_code: 0x1f05
+  action_label_zh: 新增私权机构账户
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: add_institution_account
+  decoder: add_private_institution_account
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - account_names
+    - account_count
+    - actor_cid_number
+
+- action_key: propose_private_institution_governance
+  action_code: 0x1f04
+  action_label_zh: 发起私权机构治理
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: institution_governance
+  decoder: propose_private_institution_governance
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - governance_action
+    - governance_detail
+    - actor_cid_number
+    - proposer_role_code
+    - fee_payer_description
+
+- action_key: appoint_private_institution
+  action_code: 0x1f02
+  action_label_zh: 提交机构任免
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: appoint_institution
+  decoder: appoint_private_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - actor_cid_number
+    - actor_role_code
+    - governance_detail
+    - expected_state_hash
+    - authorization_expires_at
+
+- action_key: configure_private_institution
+  action_code: 0x1f03
+  action_label_zh: 提交私权机构配置
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: configure_institution
+  decoder: configure_private_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - governance_detail
+    - actor_role_code
+    - expected_state_hash
+    - authorization_expires_at
+    - fee_payer_description
+
+- action_key: register_private_institution
+  action_code: 0x1f00
+  action_label_zh: 登记私权机构
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: register_institution
+  decoder: register_private_institution
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - full_name
+    - short_name
+    - full_name_zh
+    - short_name_zh
+    - full_name_en
+    - short_name_en
+    - representative_family_name
+    - representative_given_name
+    - representative_person_cid
+    - governance_detail
+    - actor_cid_number
+    - actor_role_code
+    - fee_payer_description
+
+- action_key: start_institution_payment
+  action_code: 0x1100
+  action_label_zh: 发起机构付款
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Multisig
+  call: start_payment
+  decoder: institution_payment
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - institution_account_id
+    - beneficiary_account_id
+    - amount_yuan
+    - remark
+
+- action_key: sign_institution_payment
+  action_code: 0x1101
+  action_label_zh: 签署机构付款
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Multisig
+  call: sign_payment
+  decoder: institution_payment
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - actor_cid_number
+    - institution_account_id
+    - beneficiary_account_id
+    - amount_yuan
+    - remark
+
+- action_key: register_clearing_bank
+  action_code: 0x1332
+  action_label_zh: 登记清算行
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Offchain
+  call: register_clearing_bank
+  decoder: register_clearing_bank
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - peer_id
+    - rpc_domain
+    - rpc_port
+
+- action_key: update_clearing_bank_endpoint
+  action_code: 0x1333
+  action_label_zh: 更新清算行端点
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Offchain
+  call: update_clearing_bank_endpoint
+  decoder: update_clearing_bank_endpoint
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - new_domain
+    - new_port
+
+- action_key: unregister_clearing_bank
+  action_code: 0x1334
+  action_label_zh: 注销清算行
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Offchain
+  call: unregister_clearing_bank
+  decoder: unregister_clearing_bank
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+
+- action_key: internal_vote
+  action_code: 0x1400
+  action_label_zh: 内部投票
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: InternalVote
+  call: cast
+  decoder: internal_vote
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - ticket_claim
+    - approve
+
+- action_key: joint_vote
+  action_code: 0x1500
+  action_label_zh: 联合岗位投票
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: JointVote
+  call: cast_role_vote
+  decoder: joint_vote
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - cid_number
+    - voter_role_code
+    - approve
+
+- action_key: cast_referendum
+  action_code: 0x1604
+  action_label_zh: 联合公民投票
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenVote
+  call: cast_referendum
+  decoder: cast_referendum
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - approve
+
+- action_key: cast_popular_vote
+  action_code: 0x1602
+  action_label_zh: 公民普选投票
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenVote
+  call: cast_popular_vote
+  decoder: cast_popular_vote
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - cid_number
+    - account_id
+
+- action_key: cast_mutual_vote
+  action_code: 0x1603
+  action_label_zh: 机构岗位互选投票
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: CitizenVote
+  call: cast_mutual_vote
+  decoder: cast_mutual_vote
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - voter_role_code
+    - cid_number
+    - account_id
+
+- action_key: upgrade_to_candidate_identity
+  action_code: 0x0a01
+  action_label_zh: 注册公民参选身份
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: upgrade_to_candidate_identity
+  decoder: upgrade_to_candidate_identity
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - identity_level
+    - cid_number
+    - account_id
+    - valid_range
+    - citizen_status
+    - residence
+    - birth_place
+    - family_name
+    - given_name
+    - citizen_sex
+
+- action_key: update_voting_identity
+  action_code: 0x0a02
+  action_label_zh: 更新公民链上身份
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: update_voting_identity
+  decoder: update_voting_identity
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - cid_number
+    - account_id
+    - valid_range
+    - citizen_status
+    - residence
+
+- action_key: update_candidate_identity
+  action_code: 0x0a03
+  action_label_zh: 更新公民参选身份
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: update_candidate_identity
+  decoder: update_candidate_identity
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - identity_level
+    - cid_number
+    - account_id
+    - valid_range
+    - citizen_status
+    - residence
+    - birth_place
+    - family_name
+    - given_name
+    - citizen_sex
+
+- action_key: revoke_identity
+  action_code: 0x0a04
+  action_label_zh: 吊销公民链上身份
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: revoke_identity
+  decoder: revoke_identity
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - cid_number
+
+# 自助占号由绑定账户签署完整交易。 / The binding account signs the full self-reservation transaction.
+- action_key: self_occupy_cid
+  action_code: 0x0a05
+  action_label_zh: 自助注册CID
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: self_occupy_cid
+  decoder: self_occupy_cid
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+
+- action_key: occupy_cid
+  action_code: 0x0a06
+  action_label_zh: 注册局占用CID
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: occupy_cid
+  decoder: occupy_cid
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - cid_number
+    - account_id
+    - expires_at
+
+# 调用 7 专用于注册局换绑。 / Call 7 is reserved for registrar rebinding.
+- action_key: registrar_rebind_cid
+  action_code: 0x0a07
+  action_label_zh: 注册局换绑CID钱包账户
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: registrar_rebind_cid
+  decoder: registrar_rebind_cid
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - cid_number
+    - new_account_id
+    - expires_at
+
+- action_key: revoke_cid
+  action_code: 0x0a08
+  action_label_zh: 注册局吊销CID
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: revoke_cid
+  decoder: revoke_cid
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - cid_number
+
+# 新账户签署自助换绑交易，调用 9 沿用原 ABI。 / The new account signs self-rebinding with the existing call-9 ABI.
+- action_key: self_rebind_cid_account_id
+  action_code: 0x0a09
+  action_label_zh: 公民号自助换绑交易
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: self_rebind_cid_account_id
+  decoder: self_rebind_cid_account_id
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - slot
+    - expires_at
+
+- action_key: dual_rebind_cid_account_id
+  action_code: 0x0a0a
+  action_label_zh: 双签更换绑定账户
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: dual_rebind_cid_account_id
+  decoder: dual_rebind_cid_account_id
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - slot
+    - new_account_id
+    - expires_at
+
+- action_key: bind_backups
+  action_code: 0x0a0b
+  action_label_zh: 绑定两个副账户
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: bind_backups
+  decoder: bind_backups
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - backup_accounts
+    - expires_at
+
+- action_key: register_real_name_identity
+  action_code: 0x0a0c
+  action_label_zh: 登记实名身份
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Identity
+  call: register_real_name_identity
+  decoder: register_real_name_identity
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - cid_number
+    - account_id
+    - archive_commitment
+    - residence
+    - authorization_expires_at
+
+- action_key: bind_clearing_bank
+  action_code: 0x131e
+  action_label_zh: 绑定清算行
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Offchain
+  call: bind_clearing_bank
+  decoder: bind_clearing_bank
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - bank_cid_number
+
+- action_key: deposit_clearing_bank
+  action_code: 0x131f
+  action_label_zh: 充值到清算行
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Offchain
+  call: deposit
+  decoder: deposit_clearing_bank
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - amount_yuan
+
+- action_key: withdraw_clearing_bank
+  action_code: 0x1320
+  action_label_zh: 从清算行提现
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Offchain
+  call: withdraw
+  decoder: withdraw_clearing_bank
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - amount_yuan
+
+- action_key: switch_clearing_bank
+  action_code: 0x1321
+  action_label_zh: 切换清算行
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Offchain
+  call: switch_bank
+  decoder: switch_clearing_bank
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - new_bank_cid_number
+
+- action_key: propose_l2_fee_rate
+  action_code: 0x1328
+  action_label_zh: 提案调整链下费率
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Offchain
+  call: propose_l2_fee_rate
+  decoder: propose_l2_fee_rate
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - actor_cid_number
+    - actor_role_code
+    - institution_account_id
+    - new_rate_bp
+
+- action_key: propose_enact_law
+  action_code: 0x1900
+  action_label_zh: 发起立法
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Legislation
+  call: propose_enact_law
+  decoder: propose_enact_law
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - title
+    - tier
+    - vote_type
+    - scope_code
+    - houses
+    - proposer_role_code
+    - chapter_count
+    - article_count
+    - effective_at
+
+- action_key: propose_amend_law
+  action_code: 0x1901
+  action_label_zh: 发起修法
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Legislation
+  call: propose_amend_law
+  decoder: propose_amend_law
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - law_id
+    - title
+    - tier
+    - vote_type
+    - scope_code
+    - houses
+    - proposer_role_code
+    - chapter_count
+    - article_count
+    - effective_at
+
+- action_key: propose_repeal_law
+  action_code: 0x1902
+  action_label_zh: 发起废法
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Legislation
+  call: propose_repeal_law
+  decoder: propose_repeal_law
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - law_id
+    - proposer_role_code
+    - vote_type
+
+- action_key: cast_representative_vote
+  action_code: 0x1a01
+  action_label_zh: 代表机构表决
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: LegislateVote
+  call: cast_representative_vote
+  decoder: cast_representative_vote
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - voter_role_code
+    - approve
+
+- action_key: cast_referendum_vote
+  action_code: 0x1a02
+  action_label_zh: 特别案公投
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: LegislateVote
+  call: cast_referendum_vote
+  decoder: cast_referendum_vote
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - approve
+
+- action_key: executive_sign
+  action_code: 0x1a03
+  action_label_zh: 行政签署
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: LegislateVote
+  call: executive_sign
+  decoder: executive_sign
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - approve
+
+- action_key: override_sign
+  action_code: 0x1a04
+  action_label_zh: 三人会签
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: LegislateVote
+  call: override_sign
+  decoder: override_sign
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - approve
+
+- action_key: guard_vote
+  action_code: 0x1a05
+  action_label_zh: 护宪终审
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: LegislateVote
+  call: guard_vote
+  decoder: guard_vote
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - proposal_id
+    - approve
+
+- action_key: batch
+  action_code: 0x1b00
+  action_label_zh: 遇错停止
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Utility
+  call: batch
+  decoder: batch
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - transfers
+    - transfer_count
+    - amount_yuan
+    - fee_yuan
+    - fee_policy
+
+- action_key: batch_all
+  action_code: 0x1b02
+  action_label_zh: 整批成功
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Utility
+  call: batch_all
+  decoder: batch_all
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - transfers
+    - transfer_count
+    - amount_yuan
+    - fee_yuan
+    - fee_policy
+
+- action_key: force_batch
+  action_code: 0x1b04
+  action_label_zh: 逐笔成功
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Utility
+  call: force_batch
+  decoder: force_batch
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - transfers
+    - transfer_count
+    - amount_yuan
+    - fee_yuan
+    - fee_policy

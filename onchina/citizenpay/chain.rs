@@ -88,15 +88,15 @@ pub async fn institution_account(
     cid: &str,
     code: &str,
 ) -> Result<Hash, String> {
-    let code = primitives::cid::code::institution_code_from_str(code).ok_or("无效的机构类型")?;
+    let code = genesis::cid::code::institution_code_from_str(code).ok_or("无效的机构类型")?;
     let accounts = onchina::chain_runtime::institution_accounts_lookup_at(&code, cid, view).await?;
     let mut matches = accounts.iter().filter(|row| {
-        row.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_PAY
+        row.account_name.as_slice() == genesis::accounts::RESERVED_NAME_PAY
             && row.cid_number == cid.as_bytes()
-            && primitives::account_derive::is_institution_pay_account(
+            && genesis::accounts::is_institution_pay_account(
                 cid.as_bytes(),
                 &row.account_id,
-                primitives::core_const::CC58_FORMAT,
+                genesis::core_const::CC58_FORMAT,
             )
     });
     let account = matches.next().ok_or("本机构链上公民付账户缺失")?.account_id;
@@ -137,7 +137,7 @@ async fn owner_index(
                 return Err("机构账户在两套登记中重复".into());
             }
             found = true;
-            if record.account_name.as_slice() == primitives::account_derive::RESERVED_NAME_PAY {
+            if record.account_name.as_slice() == genesis::accounts::RESERVED_NAME_PAY {
                 let cid = String::from_utf8(record.cid_number).map_err(|e| e.to_string())?;
                 owner = Some((cid, pallet.name().to_owned()));
             }
@@ -153,10 +153,10 @@ pub async fn verified_institution_owner(
     let Some((cid, pallet)) = owner_index(view, account).await? else {
         return Ok(None);
     };
-    if !primitives::account_derive::is_institution_pay_account(
+    if !genesis::accounts::is_institution_pay_account(
         cid.as_bytes(),
         &account,
-        primitives::core_const::CC58_FORMAT,
+        genesis::core_const::CC58_FORMAT,
     ) {
         return Err("账户地址与机构公民付派生规则不符".into());
     }
@@ -179,7 +179,7 @@ pub async fn verified_institution_owner(
             "InstitutionAccounts",
             vec![
                 Value::from_bytes(cid.as_bytes()),
-                Value::from_bytes(primitives::account_derive::RESERVED_NAME_PAY),
+                Value::from_bytes(genesis::accounts::RESERVED_NAME_PAY),
             ],
         ))
         .await
@@ -386,7 +386,7 @@ async fn approve_qr(
     let expires_at = (payout.valid_until_ms / 1000) as i64;
     let request = onchina::qr::build_sign_request_bytes(
         &request_id, (payout_ms()? / 1000) as i64, expires_at, &hex_id(&account), &payout.encode(),
-        primitives::sign::QR_ACTION_CITIZENPAY_PAYOUT_APPROVAL,
+        genesis::sign::QR_ACTION_CITIZENPAY_PAYOUT_APPROVAL,
     )?;
     Ok(json!({ "requestId": request_id, "signRequest": request, "expiresAt": expires_at }))
 }
@@ -400,7 +400,7 @@ pub async fn payout_quote(
     let amount = input.amount.parse::<u128>().ok().filter(|amount| *amount > 0)
         .ok_or_else(|| invalid("出款金额无效"))?;
     let recipient = parse_id(&input.recipient).map_err(invalid)?;
-    let fee = primitives::fee_policy::calculate_onchain_fee(amount);
+    let fee = genesis::core_const::calculate_onchain_fee(amount);
     let free = onchina::chain_runtime::account_free_balance_at(&merchant.view, &merchant.account)
         .await.map_err(crate::access::chain_error)?;
     if amount.checked_add(fee).and_then(|debit| debit.checked_add(runtime::EXISTENTIAL_DEPOSIT))
@@ -603,13 +603,13 @@ async fn proposal_value<T: DecodeAll>(
 
 async fn orgout_payment(
     merchant: &crate::access::Merchant, id: u128,
-) -> Result<runtime::InstitutionPaymentRequest<runtime::AccountId, u32>, Response> {
-    let request = onchina::chain_runtime::institution_payment(&merchant.view, &merchant.cid, id)
-        .await.map_err(crate::access::chain_error)?
-        .ok_or_else(|| invalid("未找到该出款请求"))?;
-    if request.payment.source != runtime::AccountId::new(merchant.account)
-        || !matches!(request.payment.kind, entitybase::payment::InstitutionPaymentKind::CitizenPay { .. }) {
-        return Err(invalid("该付款不属于本机构公民付账户"));
+) -> Result<citizenpay::OrgPayoutRequest<runtime::AccountId, u32>, Response> {
+    let request = proposal_value::<citizenpay::OrgPayoutRequest<runtime::AccountId, u32>>(
+        &merchant.view, PALLET, "OrgPayoutRequests",
+        vec![Value::from_bytes(merchant.cid.as_bytes()), Value::u128(id)],
+    ).await?.ok_or_else(|| invalid("未找到该出款请求"))?;
+    if request.payout.source_account_id != runtime::AccountId::new(merchant.account) {
+        return Err(invalid("该出款不属于本机构公民付账户"));
     }
     Ok(request)
 }
@@ -620,32 +620,30 @@ async fn orgout_details(
     id: u128,
 ) -> Result<JsonValue, Response> {
     let request = orgout_payment(merchant, id).await?;
-    let payment = &request.payment;
-    let entitybase::payment::InstitutionPaymentKind::CitizenPay { max_fee, valid_until_ms } = payment.kind else {
-        return Err(invalid("公民付出款条款无效"));
-    };
+    let payout = &request.payout;
     let status = if request.executed_at.is_some() { 3 }
-        else if merchant.view.block_height() >= request.expires_at || payout_ms()? >= valid_until_ms { 2 } else { 0 };
+        else if payout_ms()? >= payout.valid_until_ms { 2 } else { 0 };
     let can_sign = if status == 0 {
-        onchina::chain_runtime::can_sign_institution_payment(&merchant.view, &merchant.cid, id,
+        onchina::chain_runtime::can_sign_org_payout(&merchant.view, &merchant.cid, id,
             parse_id(&actor.account_id).map_err(invalid)?).await.map_err(crate::access::chain_error)?
     } else { false };
     let receipt = proposal_value::<citizenpay::OrgPayoutReceipt<Hash, u32>>(
-        &merchant.view, PALLET, "OrgPayouts", vec![Value::u128(id)],
+        &merchant.view, PALLET, "OrgPayoutReceipts",
+        vec![Value::from_bytes(merchant.cid.as_bytes()), Value::u128(id)],
     ).await?.filter(|receipt| receipt.source_account_id == merchant.account)
         .map(|receipt| json!({ "amount": receipt.payout.amount.to_string(),
             "fee": receipt.payout.fee.to_string(), "blockNumber": receipt.payout.block_number }));
     Ok(json!({
-        "proposalId": id.to_string(), "state": status, "endBlock": request.expires_at,
+        "proposalId": id.to_string(), "state": status,
         "signed": request.signers.len(), "required": request.required, "canSign": can_sign, "receipt": receipt,
         "source": hex_id(&merchant.account),
-        "recipient": format!("0x{}", hex::encode(payment.recipient.as_ref() as &[u8])),
-        "amount": payment.amount.to_string(), "maxFee": max_fee.to_string(), "validUntilMs": valid_until_ms,
+        "recipient": format!("0x{}", hex::encode(payout.recipient_account_id.as_ref() as &[u8])),
+        "amount": payout.amount.to_string(), "maxFee": payout.max_fee.to_string(), "validUntilMs": payout.valid_until_ms,
     }))
 }
 
 fn require_role(actor: &onchina::authentication::login::AdminAuthContext, role: &str) -> Result<(), Response> {
-    if role.as_bytes() == primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR
+    if role.as_bytes() == entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR
         && actor.roles.iter().any(|assignment| assignment.code == role) {
         Ok(())
     } else {
@@ -680,7 +678,7 @@ pub async fn orgout_prepare(
                 source_account_id: merchant.account.into(),
                 recipient_account_id: target.into(),
                 amount,
-                max_fee: primitives::fee_policy::calculate_onchain_fee(amount),
+                max_fee: genesis::core_const::calculate_onchain_fee(amount),
                 valid_until_ms,
             };
             (runtime::RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout { actor, payout }).encode(), 0x1704)
@@ -691,8 +689,11 @@ pub async fn orgout_prepare(
                 return Err(invalid("当前账户管理员不能签署该出款"));
             }
             let request = orgout_payment(&merchant, id).await?;
-            let (action, call) = onchina::chain_runtime::institution_payment_call(&request.payment, Some(id));
-            (call, action)
+            let institution = merchant.cid.as_bytes().to_vec().try_into().map_err(|_| invalid("机构 CID 无效"))?;
+            let call = runtime::RuntimeCall::CitizenPay(citizenpay::Call::sign_org_payout {
+                institution, payout_id: id, payout: request.payout,
+            });
+            (call.encode(), 0x1705)
         }
 
     };
@@ -727,12 +728,11 @@ async fn signed_orgout_call(
             }
             require_role(who, std::str::from_utf8(&actor.role).map_err(invalid)?)?;
         }
-        runtime::RuntimeCall::Multisig(_) if bytes.starts_with(&[17, 3]) => {
-            let (id, payment): (u128, entitybase::payment::InstitutionPayment<runtime::AccountId>) =
-                DecodeAll::decode_all(&mut &bytes[2..]).map_err(invalid)?;
-            let request = orgout_payment(&merchant, id).await?;
-            if request.payment != payment || orgout_details(&merchant, who, id).await?["canSign"] != true {
-                return Err(invalid("该付款不再接受当前签名"));
+        runtime::RuntimeCall::CitizenPay(citizenpay::Call::sign_org_payout { institution, payout_id, payout }) => {
+            let request = orgout_payment(&merchant, payout_id).await?;
+            if institution.as_slice() != merchant.cid.as_bytes() || request.payout != payout
+                || orgout_details(&merchant, who, payout_id).await?["canSign"] != true {
+                return Err(invalid("该出款不再接受当前签名"));
             }
         }
         _ => return Err(invalid("仅接受本机构的公民付出款及逐笔签名")),

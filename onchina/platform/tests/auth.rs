@@ -246,7 +246,7 @@ macro_rules! auth_tests {
             let now = Utc::now();
             let institution = format!(
                 "GZ018-CREG{}-000000001-2026",
-                primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
             let binding = NodeInstitutionBinding {
                 binding_id: "binding-test".into(),
@@ -356,7 +356,7 @@ macro_rules! auth_tests {
             let now = Utc::now();
             let institution = format!(
                 "GZ018-CREG{}-000000001-2026",
-                primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
             let binding = NodeInstitutionBinding {
                 binding_id: "binding-test".into(),
@@ -1324,7 +1324,7 @@ macro_rules! auth_tests {
 
         #[test]
         fn private_cid_has_scope_and_person_cid_does_not() {
-            use primitives::cid::number::cid_scope_codes;
+            use genesis::cid::number::cid_scope_codes;
             let (province, city) = cid_scope_codes(b"GZ018-SFGYR-201206100-2026").unwrap();
             assert_eq!(&province, b"GZ");
             assert_eq!(&city, b"018");
@@ -1443,7 +1443,7 @@ macro_rules! auth_tests {
                     assert_eq!(challenge.account_id, format!("0x{}", "22".repeat(32)));
                     assert_eq!(
                         challenge.expires_at.timestamp_millis() - challenge.issued_at.timestamp_millis(),
-                        primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64 * 1_000
+                        genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64 * 1_000
                     );
                     assert!(!challenge.consumed);
                 }
@@ -1640,7 +1640,7 @@ macro_rules! auth_tests {
             use tower::ServiceExt;
             let sandbox = crate::database::IsolatedTestDb::new();
             let (state, _, session) = crate::testing::session_fixture(&sandbox.db, false);
-            let official_role = primitives::roles::FEDERAL_REGISTRY_COMMISSIONER.role_code;
+            let official_role = entitybase::roles::FEDERAL_REGISTRY_COMMISSIONER.role_code;
             let mut current = sandbox.db.role_snapshot.lock().unwrap().clone().unwrap();
             current.roles[0] = crate::authentication::login::AdminRole {
                 code: official_role.into(), province: None, city: None, town: None,

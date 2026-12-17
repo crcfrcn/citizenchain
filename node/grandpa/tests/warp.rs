@@ -128,8 +128,8 @@ fn warp_sync_proof_generate_verify() {
         WarpSyncProof::generate(&*backend, genesis_hash, &authority_set_changes).unwrap();
 
     // verifying the proof should yield the last set id and authorities
-    let (new_set_id, new_authorities) = warp_sync_proof
-        .verify(0, genesis_authorities, &Default::default())
+    let (new_set_id, new_authorities, _) = warp_sync_proof
+        .verify(0, genesis_authorities, genesis::core_const::FinalityRule::Standard, &Default::default())
         .unwrap();
 
     let expected_authorities = current_authorities
@@ -139,4 +139,70 @@ fn warp_sync_proof_generate_verify() {
 
     assert_eq!(new_set_id, current_set_id);
     assert_eq!(new_authorities, expected_authorities);
+}
+
+#[test]
+fn warp_sync_uses_the_finalized_rule_at_each_boundary() {
+    use sp_runtime::traits::Header as _;
+    use substrate_test_runtime_client::runtime::{Block, Header};
+    use genesis::core_const::{FinalityRule, FINALITY_RULE_ENGINE};
+    use sp_consensus_grandpa::{AuthorityId, ConsensusLog, ScheduledChange};
+    use sp_core::{ed25519, Pair};
+    use sp_runtime::{Digest, DigestItem};
+
+    let keys = (1..=44).map(|index| ed25519::Pair::from_seed(&[index; 32])).collect::<Vec<_>>();
+    let authorities: Vec<_> = keys.iter().map(|pair| (AuthorityId::from(pair.public()), 1)).collect();
+    let boundary = |number, parent, rule: FinalityRule| {
+        Header::new(number, Default::default(), Default::default(), parent, Digest {
+            logs: vec![
+                DigestItem::Consensus(GRANDPA_ENGINE_ID, ConsensusLog::ScheduledChange(
+                    ScheduledChange { next_authorities: authorities.clone(), delay: 0u64 },
+                ).encode()),
+                DigestItem::Consensus(FINALITY_RULE_ENGINE, rule.encode()),
+            ],
+        })
+    };
+    let fragment = |header: Header, set_id, first_signer: usize, count: usize| {
+        let target_hash = header.hash();
+        let target_number = *header.number();
+        let precommit = finality_grandpa::Precommit { target_hash, target_number };
+        let payload = sp_consensus_grandpa::localized_payload(
+            target_number, set_id, &finality_grandpa::Message::Precommit(precommit.clone()),
+        );
+        super::WarpSyncFragment {
+            header,
+            justification: sp_consensus_grandpa::GrandpaJustification {
+                round: target_number,
+                commit: finality_grandpa::Commit {
+                    target_hash, target_number,
+                    precommits: keys[first_signer..first_signer + count].iter().map(|pair| {
+                        finality_grandpa::SignedPrecommit {
+                            precommit: precommit.clone(),
+                            signature: pair.sign(&payload).into(),
+                            id: pair.public().into(),
+                        }
+                    }).collect(),
+                },
+                votes_ancestries: Vec::new(),
+            }.into(),
+        }
+    };
+
+    let first = boundary(1, Default::default(), FinalityRule::Single);
+    let second = boundary(2, first.hash(), FinalityRule::Operation);
+    let third = Header::new(3, Default::default(), Default::default(), second.hash(), Digest::default());
+    let proof = |last_count| WarpSyncProof::<Block> {
+        proofs: vec![
+            fragment(first.clone(), 0, 0, 1),
+            fragment(second.clone(), 1, 1, 1),
+            fragment(third.clone(), 2, 0, last_count),
+        ],
+        is_finished: true,
+    };
+    let base = authorities[..1].to_vec();
+    assert!(proof(29).verify(0, base.clone(), FinalityRule::Standard, &Default::default()).is_err());
+    let (set, active, rule) = proof(30).verify(0, base, FinalityRule::Standard, &Default::default()).unwrap();
+    assert_eq!(set, 2);
+    assert_eq!(active, authorities);
+    assert_eq!(rule, FinalityRule::Operation);
 }

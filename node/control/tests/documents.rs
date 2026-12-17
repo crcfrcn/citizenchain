@@ -55,68 +55,77 @@ fn chapter_five_matches_current_module_groups() {
         .lines()
         .filter(|line| line.starts_with("## 5."))
         .collect();
-    let names = [
-        "genesis",
-        "primitives",
-        "votingengine",
-        "governance",
-        "public",
-        "entity",
-        "issuance",
-        "transaction",
-        "misc",
+    let groups = [
+        "Genesis", "votingengine", "govern", "public", "entity", "issuance", "transaction", "other",
     ];
-    assert_eq!(headings.len(), names.len());
-    for (index, (heading, name)) in headings.iter().zip(names).enumerate() {
-        assert!(heading.starts_with(&format!("## 5.{}.", index + 1)));
-        assert!(heading.contains(&format!(">5.{}. {name}</span>", index + 1)));
+    assert_eq!(headings.len(), groups.len());
+    for (index, (heading, name)) in headings.iter().zip(groups).enumerate() {
+        let number = index + 1;
+        assert!(heading.starts_with(&format!("## 5.{number}.")));
+        assert!(heading.contains(&format!(">5.{number}. {name}</span>")));
     }
+    for line in source.lines().map(str::trim).filter(|line| line.starts_with('#') || line.starts_with('[')) {
+        for title in ["协议基础库", "量子签名", "链上兑换"] {
+            assert!(!line.contains(title), "旧目录或标题残留：{line}");
+        }
+    }
+    assert!(source.contains("[7.7. 公民付](#77公民付)"));
+    let exchange = source
+        .split_once("### 5.7.4.跨链交易")
+        .unwrap().1
+        .split_once("### 5.7.5.公民付")
+        .unwrap().0;
+    assert!(exchange.contains("AssetConversion（29号）"));
 }
 
 #[test]
-fn personal_belongs_to_misc_and_entitybase_has_no_independent_state() {
+fn personal_belongs_to_other_and_entitybase_has_no_independent_state() {
     let source = include_str!("../../../CitizenChainWhitepaper.md");
     let manifest = include_str!("../../../runtime/Cargo.toml");
     // 白皮书归属同时核对真实模块声明，防止个人多签重新进入实体模组。 / The white paper belongs to and checks the real module statement at the same time to prevent individuals from re-entering the entity module.
     for (name, path, heading) in [
-        ("entitybase", "entity/entitybase", "5.6.1.实体基础库"),
-        ("personal", "misc/personal", "5.9.5.个人多签"),
+        ("entitybase", "entity/entitybase", "5.5.1.实体基础库"),
+        ("personal", "other/personal", "5.8.3.个人多签"),
     ] {
-        assert!(manifest.contains(&format!("{name} = {{ path = \"{path}\"")));
+        let declaration = manifest
+            .lines()
+            .find(|line| line.starts_with(&format!("{name} = {{")))
+            .unwrap();
+        assert!(declaration.contains(&format!("path = \"{path}\"")));
         assert!(source.contains(&format!("### {heading}<br>")));
     }
     let entity = source
-        .split("## 5.6.实体模组")
+        .split("## 5.5.实体模组")
         .nth(1)
         .unwrap()
-        .split("## 5.7.发行模组")
+        .split("## 5.6.发行模组")
         .next()
         .unwrap();
     assert!(!entity.contains("personal"));
     assert!(entity.contains("不独立保存链上业务状态，也不提供独立交易入口"));
-    let misc = source
-        .split("## 5.9.其他模组")
+    let other = source
+        .split("## 5.8.其他模组")
         .nth(1)
         .unwrap()
         .split("# 6.节点程序")
         .next()
         .unwrap();
-    assert!(misc.contains("### 5.9.5.个人多签"));
-    assert!(misc.contains("不以取得公民 CID 为创建或参与条件"));
-    assert!(misc.contains("neither creation nor participation requires a citizen CID"));
+    assert!(other.contains("### 5.8.3.个人多签"));
+    assert!(other.contains("不以取得公民 CID 为创建或参与条件"));
+    assert!(other.contains("neither creation nor participation requires a citizen CID"));
 }
 
 #[test]
-fn retired_modules_and_institution_administrator_titles_do_not_return() {
+fn whitepaper_keeps_current_fixed_offices_and_excludes_retired_groups() {
     let source = include_str!("../../../CitizenChainWhitepaper.md");
     for retired in [
-        "管理员",
+        "省专员",
         "admins",
         "personaladmin",
         "privateadmin",
         "publicadmin",
         "personalentity",
-        "administrator",
+        "PROVINCE_COMMISSIONER_",
     ] {
         assert!(!source.contains(retired), "旧名称残留：{retired}");
     }
@@ -124,7 +133,10 @@ fn retired_modules_and_institution_administrator_titles_do_not_return() {
         "国家储委会委员",
         "省储委会委员",
         "省储行董事",
-        "省专员",
+        "联邦注册局专员",
+        "市注册局专员",
+        "系统管理员",
+        "账户管理员",
         "首席大法官",
         "护宪大法官",
     ] {

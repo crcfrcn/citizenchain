@@ -1,6 +1,6 @@
 //! 定义机构概览、清算行候选和带余额账户的公开模型。 / Define the institutional overview, clearing bank candidates and public models of accounts with balances.
 
-use primitives::cid::code::InstitutionCode;
+use genesis::cid::code::InstitutionCode;
 use serde::Serialize;
 
 /// 节点桌面"添加清算行"页用的候选机构记录(序列化给 Tauri 前端)。 / Candidate institution records for the "Add Clearing Line" page on the node desktop (serialized to the Tauri front-end).

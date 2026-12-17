@@ -160,7 +160,7 @@ pub(crate) mod chain_read_proposal {
         }
     }
 
-    /// legislationvote `RepresentativeMeta<T>` 完整解码镜像。 / Legislationvote `RepresentativeMeta<T>` complete decoding mirror image.
+    /// legislatevote `RepresentativeMeta<T>` 完整解码镜像。 / Legislatevote `RepresentativeMeta<T>` complete decoding mirror image.
     #[derive(Debug, Decode)]
     pub struct OnChainRepresentativeMeta {
         pub route: OnChainRepresentativeRoute,
@@ -314,7 +314,7 @@ pub(crate) mod chain_read_proposal {
             return Ok(None);
         };
         let Some(representative_meta) = fetch_value::<OnChainRepresentativeMeta>(
-            "LegislationVote",
+            "LegislateVote",
             "RepresentativeMetas",
             proposal_key(),
             at,
@@ -325,7 +325,7 @@ pub(crate) mod chain_read_proposal {
         };
         // 本接口只投影法律提案；纯代表表决没有 LegislationMetas，直接跳过。 / This interface only projects legal proposals; there is no LegislationMetas for pure representative voting, skip directly.
         let Some(legislation_meta) = fetch_value::<OnChainLegislationMeta>(
-            "LegislationVote",
+            "LegislateVote",
             "LegislationMetas",
             proposal_key(),
             at,
@@ -335,7 +335,7 @@ pub(crate) mod chain_read_proposal {
             return Ok(None);
         };
         let representative_tally = fetch_value::<OnChainVoteCount32>(
-            "LegislationVote",
+            "LegislateVote",
             "RepresentativeTallies",
             vec![
                 dynamic::Value::u128(proposal_id as u128),
@@ -346,7 +346,7 @@ pub(crate) mod chain_read_proposal {
         .await?
         .unwrap_or_default();
         let referendum_tally = fetch_value::<OnChainVoteCount64>(
-            "LegislationVote",
+            "LegislateVote",
             "LegReferendumTally",
             proposal_key(),
             at,
@@ -369,7 +369,7 @@ pub(crate) mod chain_read_proposal {
         at: [u8; 32],
     ) -> Result<Vec<RepresentativeBody>, String> {
         Ok(fetch_value::<OnChainRepresentativeMeta>(
-            "LegislationVote",
+            "LegislateVote",
             "RepresentativeMetas",
             vec![dynamic::Value::u128(proposal_id)],
             at,
@@ -392,7 +392,7 @@ pub(crate) mod chain_read_proposal {
             return Ok(None);
         }
         let Some(meta) = fetch_value::<OnChainRepresentativeMeta>(
-            "LegislationVote", "RepresentativeMetas", proposal_key(), at,
+            "LegislateVote", "RepresentativeMetas", proposal_key(), at,
         ).await? else { return Ok(None) };
         let index = u32::from(meta.current_body);
         Ok(meta.route.bodies().get(index as usize).cloned().map(|body| (index, body)))
@@ -423,9 +423,9 @@ pub(crate) mod handler {
     use super::model::ProposalCategory;
     use crate::{api_error, AppState};
     use onchina::authentication::login::{require_admin_any, AdminAuthContext};
-    use onchina::codes::china::{city_code_by_name, province_code_by_name};
+    use onchina::cid::china::{city_code_by_name, province_code_by_name};
     use onchina::response::ApiResponse;
-    use primitives::cid::code::institution_code_from_str;
+    use genesis::cid::code::institution_code_from_str;
 
     /// 法律列表查询参数；地域由已验证会话派生。 / Legal list query parameters; the region is derived from the verified session.
     #[derive(Debug, Deserialize)]
@@ -498,11 +498,11 @@ pub(crate) mod handler {
         let scope = law_scope(ctx, input.tier)?;
         match input.law_action {
             LawActionInput::Enact => {
-                let region = primitives::genesis::LawRegion::from_cid(
+                let region = genesis::genesis::LawRegion::from_cid(
                     input.tier,
                     ctx.institution_cid_number.as_bytes(),
                 )?;
-                let expected = primitives::genesis::LawRegion::from_codes(
+                let expected = genesis::genesis::LawRegion::from_codes(
                     input.tier,
                     scope.province_code.as_bytes(),
                     scope.city_code.as_bytes(),

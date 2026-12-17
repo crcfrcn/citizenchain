@@ -5,12 +5,8 @@
 extern crate alloc;
 
 use codec::{Decode, Encode, MaxEncodedLen};
-use engingcore::InstitutionCode;
-use entitybase::payment::{
-    InstitutionPayment, InstitutionPaymentKind, InstitutionPaymentPolicy, InstitutionPayments,
-    PaymentCid as CidNumber, PaymentRemark,
-};
-use frame_support::{ensure, pallet_prelude::*, traits::Currency, BoundedVec};
+use entitybase::payment::{InstitutionPayment, InstitutionPaymentPolicy, PaymentCid as CidNumber};
+use frame_support::{BoundedVec, ensure, pallet_prelude::*, traits::Currency};
 use frame_system::pallet_prelude::*;
 use scale_info::TypeInfo;
 use sp_runtime::traits::{BlakeTwo256, Hash, SaturatedConversion, Saturating};
@@ -24,7 +20,7 @@ const MAX_SIGNERS: u32 = 1_989;
 #[cfg(feature = "runtime-benchmarks")]
 #[path = "../tests/benchmarks.rs"]
 mod benchmarks;
-pub mod weights;
+pub mod payment;
 
 #[cfg(feature = "runtime-benchmarks")]
 pub trait BenchmarkSetup<AccountId> {
@@ -38,67 +34,35 @@ type BalanceOf<T> =
 pub struct PaymentRequest<AccountId, BlockNumber> {
     pub payment: InstitutionPayment<AccountId>,
     pub roster_hash: [u8; 32],
+    pub source_revision: [u8; 32],
     pub required: u32,
     pub expires_at: BlockNumber,
     pub signers: BoundedVec<CidNumber, ConstU32<MAX_SIGNERS>>,
     pub executed_at: Option<BlockNumber>,
 }
 
-/// 安全基金转账动作：从国家储委会安全基金账户向指定收款地址转账。 / Safety fund transfer action: transfer money from the safety fund account of the National Reserve Board to the designated collection address.
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, TypeInfo, MaxEncodedLen)]
-#[scale_info(skip_type_params(MaxRemarkLen))]
-pub struct SafetyFundAction<AccountId, Balance, MaxRemarkLen: Get<u32>> {
-    /// 国家储委会唯一 CID。 / The only CID of the National Reserve Committee.
-    pub actor_cid_number: CidNumber,
-    /// 国家储委会安全基金账户。 / National Reserve Committee safety fund account.
-    pub institution_account_id: AccountId,
-    /// 收款地址 / Receiving address
-    pub beneficiary_account_id: AccountId,
-    /// 转账金额 / Transfer amount
-    pub amount: Balance,
-    /// 备注 / Remarks
-    pub remark: BoundedVec<u8, MaxRemarkLen>,
-    /// 发起管理员 / Initiate the administrator
-    pub proposer_account_id: AccountId,
-}
-
 #[frame_support::pallet]
 pub mod pallet {
     use super::*;
-    use crate::weights::WeightInfo;
 
     #[pallet::config]
     pub trait Config: frame_system::Config {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
         type Currency: Currency<Self::AccountId>;
-        #[pallet::constant]
-        type MaxRemarkLen: Get<u32>;
         type PaymentPolicy: InstitutionPaymentPolicy<Self::AccountId>;
         #[cfg(feature = "runtime-benchmarks")]
         type BenchmarkSetup: crate::BenchmarkSetup<Self::AccountId>;
-        type WeightInfo: crate::weights::WeightInfo;
     }
 
     #[pallet::pallet]
     pub struct Pallet<T>(_);
 
-    /// 旧安全基金提案历史，由归档读取。 / Archived proposals used by historical reads.
     #[pallet::storage]
-    #[pallet::getter(fn funds_safety_action)]
-    pub type SafetyFundProposalActions<T: Config> = StorageMap<
-        _,
-        Blake2_128Concat,
-        u128,
-        SafetyFundAction<T::AccountId, BalanceOf<T>, T::MaxRemarkLen>,
-        OptionQuery,
-    >;
+    pub type NextTransferId<T: Config> = StorageValue<_, u128>;
 
     #[pallet::storage]
-    pub type NextPaymentId<T: Config> = StorageValue<_, u128>;
-
-    #[pallet::storage]
-    pub type InstitutionPaymentRequests<T: Config> = StorageDoubleMap<
+    pub type TransferRequests<T: Config> = StorageDoubleMap<
         _,
         Blake2_128Concat,
         CidNumber,
@@ -109,35 +73,15 @@ pub mod pallet {
     >;
 
     #[pallet::storage]
-    pub type InstitutionPaymentCount<T: Config> =
-        StorageMap<_, Blake2_128Concat, CidNumber, u64, ValueQuery>;
+    pub type TransferCount<T: Config> = StorageMap<_, Blake2_128Concat, CidNumber, u64, ValueQuery>;
 
     #[pallet::storage]
-    pub type InstitutionPaymentByNumber<T: Config> =
+    pub type TransferByNumber<T: Config> =
         StorageDoubleMap<_, Blake2_128Concat, CidNumber, Twox64Concat, u64, u128>;
 
     #[pallet::event]
     #[pallet::generate_deposit(pub(super) fn deposit_event)]
     pub enum Event<T: Config> {
-        /// 旧版转账提案事件，供历史区块解码。 / Legacy transfer proposal event for decoding historical blocks.
-        TransferProposed {
-            proposal_id: u128,
-            institution_code: InstitutionCode,
-            actor_cid_number: Option<CidNumber>,
-            proposer_account_id: T::AccountId,
-            funding_account_id: T::AccountId,
-            beneficiary_account_id: T::AccountId,
-            amount: BalanceOf<T>,
-            /// 原文 remark,供管理员投票前核对。 / The original remark is for the administrator to check before voting.
-            remark: BoundedVec<u8, T::MaxRemarkLen>,
-            /// 投票引擎分配的超时区块,供 citizenapp 倒计时 / The timeout block assigned by the voting engine is for citizenapp to count down
-            expires_at: BlockNumberFor<T>,
-        },
-        /// 投票通过但执行失败（投票已记录，提案数据保留，可通过 VotingEngine 统一入口手动重试） / The vote was passed but the execution failed (the vote has been recorded, the proposal data is retained, and you can try again manually through the unified entrance of VotingEngine)
-        TransferExecutionFailed {
-            proposal_id: u128,
-            funding_account_id: T::AccountId,
-        },
         /// 付款已执行，含手续费。 / The payment settled, including its fee.
         TransferExecuted {
             proposal_id: u128,
@@ -147,28 +91,6 @@ pub mod pallet {
             amount: BalanceOf<T>,
             fee: BalanceOf<T>,
         },
-        /// 旧版安全基金提案事件，供历史区块解码。 / Legacy safety fund proposal event for decoding historical blocks.
-        SafetyFundTransferProposed {
-            proposal_id: u128,
-            actor_cid_number: CidNumber,
-            proposer_account_id: T::AccountId,
-            institution_account_id: T::AccountId,
-            beneficiary_account_id: T::AccountId,
-            amount: BalanceOf<T>,
-            /// 原文 remark,供管理员投票前核对。 / The original remark is for the administrator to check before voting.
-            remark: BoundedVec<u8, T::MaxRemarkLen>,
-            expires_at: BlockNumberFor<T>,
-        },
-        /// 安全基金转账已执行 / Safety fund transfer has been executed
-        SafetyFundTransferExecuted {
-            proposal_id: u128,
-            fee_payer: T::AccountId,
-            beneficiary_account_id: T::AccountId,
-            amount: BalanceOf<T>,
-            fee: BalanceOf<T>,
-        },
-        /// 旧版安全基金执行失败事件，供历史区块解码。 / Legacy safety fund settlement failure event for decoding historical blocks.
-        SafetyFundExecutionFailed { proposal_id: u128 },
         PaymentRequested {
             institution: CidNumber,
             payment_id: u128,
@@ -197,77 +119,13 @@ pub mod pallet {
         InvalidExpiry,
         PaymentIdExhausted,
         InvalidAmount,
-        InvalidRemark,
+        SourceChanged,
     }
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
-        /// 发起普通机构付款。 / Start a native institution payment.
-        #[pallet::call_index(0)]
-        #[pallet::weight(T::WeightInfo::propose_transfer().max(Pallet::<T>::payment_weight()))]
-        #[frame_support::transactional]
-        pub fn propose_transfer(
-            origin: OriginFor<T>,
-            actor_cid_number: Option<CidNumber>,
-            proposer_role_code: Option<engingcore::RoleCode>,
-            funding_account_id: T::AccountId,
-            beneficiary_account_id: T::AccountId,
-            amount: BalanceOf<T>,
-            remark: BoundedVec<u8, T::MaxRemarkLen>,
-        ) -> DispatchResult {
-            let who = ensure_signed(origin)?;
-            ensure!(
-                proposer_role_code
-                    .as_ref()
-                    .is_some_and(|role| role.as_slice()
-                        == primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR),
-                Error::<T>::UnauthorizedAdmin
-            );
-            let institution = actor_cid_number.ok_or(Error::<T>::InvalidInstitution)?;
-            let payment = InstitutionPayment {
-                kind: InstitutionPaymentKind::Native,
-                institution,
-                source: funding_account_id,
-                recipient: beneficiary_account_id,
-                amount: amount.saturated_into(),
-                remark: PaymentRemark::try_from(remark.into_inner())
-                    .map_err(|_| Error::<T>::InvalidRemark)?,
-            };
-            <Self as InstitutionPayments<T::AccountId>>::start(who, payment).map(|_| ())
-        }
-
-        /// 发起安全基金付款。 / Start a safety fund payment.
-        #[pallet::call_index(1)]
-        #[pallet::weight(T::WeightInfo::propose_safety_fund_transfer().max(Pallet::<T>::payment_weight()))]
-        #[frame_support::transactional]
-        pub fn propose_safety_fund_transfer(
-            origin: OriginFor<T>,
-            actor_cid_number: CidNumber,
-            proposer_role_code: engingcore::RoleCode,
-            institution_account_id: T::AccountId,
-            beneficiary_account_id: T::AccountId,
-            amount: BalanceOf<T>,
-            remark: BoundedVec<u8, T::MaxRemarkLen>,
-        ) -> DispatchResult {
-            let who = ensure_signed(origin)?;
-            ensure!(
-                proposer_role_code.as_slice() == primitives::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR,
-                Error::<T>::UnauthorizedAdmin
-            );
-            let payment = InstitutionPayment {
-                kind: InstitutionPaymentKind::SafetyFund,
-                institution: actor_cid_number,
-                source: institution_account_id,
-                recipient: beneficiary_account_id,
-                amount: amount.saturated_into(),
-                remark: PaymentRemark::try_from(remark.into_inner())
-                    .map_err(|_| Error::<T>::InvalidRemark)?,
-            };
-            <Self as InstitutionPayments<T::AccountId>>::start(who, payment).map(|_| ())
-        }
-
         /// 发起付款并记录第一位账户管理员的签名。 / Start a payment and record the first signature.
-        #[pallet::call_index(2)]
+        #[pallet::call_index(0)]
         #[pallet::weight(Pallet::<T>::payment_weight())]
         #[frame_support::transactional]
         pub fn start_payment(
@@ -275,11 +133,11 @@ pub mod pallet {
             payment: InstitutionPayment<T::AccountId>,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
-            <Self as InstitutionPayments<T::AccountId>>::start(who, payment).map(|_| ())
+            Self::open_payment(who, payment).map(|_| ())
         }
 
         /// 独立确认完整付款对象。达到门槛的签名与划款在同一事务中执行。 / Confirm the exact payment and settle atomically at quorum.
-        #[pallet::call_index(3)]
+        #[pallet::call_index(1)]
         #[pallet::weight(Pallet::<T>::payment_weight())]
         #[frame_support::transactional]
         pub fn sign_payment(
@@ -289,7 +147,7 @@ pub mod pallet {
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
             let institution = &payment.institution;
-            InstitutionPaymentRequests::<T>::try_mutate(institution, payment_id, |stored| {
+            TransferRequests::<T>::try_mutate(institution, payment_id, |stored| {
                 let request = stored.as_mut().ok_or(Error::<T>::PaymentMissing)?;
                 ensure!(request.payment == payment, Error::<T>::PaymentMismatch);
                 ensure!(request.executed_at.is_none(), Error::<T>::AlreadyExecuted);
@@ -303,6 +161,10 @@ pub mod pallet {
                 ensure!(
                     !request.signers.contains(&person),
                     Error::<T>::AlreadySigned
+                );
+                ensure!(
+                    T::PaymentPolicy::source_revision(&payment) == Some(request.source_revision),
+                    Error::<T>::SourceChanged
                 );
                 T::PaymentPolicy::check(&payment)?;
                 request
@@ -350,7 +212,10 @@ pub mod pallet {
                 roster.len() <= MAX_SIGNERS as usize,
                 Error::<T>::InvalidRoster
             );
-            ensure!(roster.len() >= 3, Error::<T>::TooFewAccountAdministrators);
+            ensure!(
+                roster.len() >= entitybase::roles::ACCOUNT_ADMINISTRATOR.seats.min as usize,
+                Error::<T>::TooFewAccountAdministrators
+            );
             roster.sort_unstable_by(|left, right| left.0.cmp(&right.0));
             ensure!(
                 roster.windows(2).all(|pair| pair[0].0 != pair[1].0),
@@ -369,10 +234,10 @@ pub mod pallet {
         fn open_payment(
             who: T::AccountId,
             payment: InstitutionPayment<T::AccountId>,
-            expires_at: BlockNumberFor<T>,
-        ) -> DispatchResult {
+        ) -> Result<u128, sp_runtime::DispatchError> {
             use sp_runtime::traits::Zero;
             let now = frame_system::Pallet::<T>::block_number();
+            let expires_at = now.saturating_add(DEFAULT_LIFETIME.saturated_into());
             ensure!(expires_at > now, Error::<T>::InvalidExpiry);
             let amount: BalanceOf<T> = payment.amount.saturated_into();
             ensure!(
@@ -382,42 +247,45 @@ pub mod pallet {
             let (person, roster_hash, required) =
                 Self::signer_and_roster(&who, &payment.institution)?;
             T::PaymentPolicy::check(&payment)?;
-            let id = NextPaymentId::<T>::get().unwrap_or(FIRST_PAYMENT_ID);
+            let source_revision =
+                T::PaymentPolicy::source_revision(&payment).ok_or(Error::<T>::SourceChanged)?;
+            let id = NextTransferId::<T>::get().unwrap_or(FIRST_PAYMENT_ID);
             let next = id.checked_add(1).ok_or(Error::<T>::PaymentIdExhausted)?;
             let institution = payment.institution.clone();
             let mut signers = BoundedVec::default();
             signers
                 .try_push(person.clone())
                 .map_err(|_| Error::<T>::InvalidRoster)?;
-            let number = InstitutionPaymentCount::<T>::get(&institution)
+            let number = TransferCount::<T>::get(&institution)
                 .checked_add(1)
                 .ok_or(Error::<T>::PaymentIdExhausted)?;
-            InstitutionPaymentRequests::<T>::insert(
+            TransferRequests::<T>::insert(
                 &institution,
                 id,
                 PaymentRequest {
                     payment,
                     roster_hash,
+                    source_revision,
                     required,
                     expires_at,
                     signers,
                     executed_at: None,
                 },
             );
-            InstitutionPaymentCount::<T>::insert(&institution, number);
-            InstitutionPaymentByNumber::<T>::insert(&institution, number, id);
-            NextPaymentId::<T>::put(next);
+            TransferCount::<T>::insert(&institution, number);
+            TransferByNumber::<T>::insert(&institution, number, id);
+            NextTransferId::<T>::put(next);
             Self::deposit_event(Event::PaymentRequested {
                 institution,
                 payment_id: id,
                 person,
                 required,
             });
-            Ok(())
+            Ok(id)
         }
 
         pub fn can_sign_payment(who: &T::AccountId, institution: &CidNumber, id: u128) -> bool {
-            let Some(request) = InstitutionPaymentRequests::<T>::get(institution, id) else {
+            let Some(request) = TransferRequests::<T>::get(institution, id) else {
                 return false;
             };
             request.executed_at.is_none()
@@ -429,23 +297,9 @@ pub mod pallet {
                             && !request.signers.contains(&person)
                     },
                 )
+                && T::PaymentPolicy::source_revision(&request.payment)
+                    == Some(request.source_revision)
                 && T::PaymentPolicy::check(&request.payment).is_ok()
-        }
-    }
-
-    impl<T: Config> InstitutionPayments<T::AccountId> for Pallet<T> {
-        fn start(
-            who: T::AccountId,
-            payment: InstitutionPayment<T::AccountId>,
-        ) -> Result<u128, sp_runtime::DispatchError> {
-            let now = frame_system::Pallet::<T>::block_number();
-            let id = NextPaymentId::<T>::get().unwrap_or(FIRST_PAYMENT_ID);
-            Self::open_payment(
-                who,
-                payment,
-                now.saturating_add(DEFAULT_LIFETIME.saturated_into()),
-            )?;
-            Ok(id)
         }
     }
 }

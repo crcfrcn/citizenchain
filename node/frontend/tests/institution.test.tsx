@@ -207,17 +207,24 @@ function mockTransferInstitution(orgType: number) {
           payAccountId: orgType === 2 ? payAccountId : null,
           fundAccountId: orgType === 0 ? safetyFundAccountId : null,
           heAccountId: orgType === 0 ? heAccountId : null,
-          roles:[{roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:'委员',seats:19,active:true,termRequired:false,permissions:[{moduleTag:'gra-key',actionCode:1,operation:0},{moduleTag:'rt-upg',actionCode:0,operation:0}],assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00'}]}, {
+          roles:[{roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:'委员',seats:19,active:true,termRequired:false,permissions:[{moduleTag:'rt-upg',actionCode:0,operation:0}],assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00'}]}, {
               roleCode:'ACCOUNT_ADMINISTRATOR',roleName:'账户管理员',seats:3,active:true,termRequired:false,permissions:[],
               assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,
                 assignmentSource:0,assignmentSourceLabel:'机构治理',assignmentSourceRef:'0x00'}],
+          }, {
+            roleCode:'SYSTEM_ADINISTRATOR', roleName:'系统管理员', seats:4, active:true, termRequired:false, permissions:[],
+            assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'机构治理',assignmentSourceRef:'0x00'}],
           }],
         };
-      case 'get_role_access':return[{cidNumber:transferCid,personCid:'fixture-person',roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',accountId:signerAccountId,activatedAtMs:1000}, {cidNumber:transferCid,personCid:'fixture-person',roleCode:'ACCOUNT_ADMINISTRATOR',accountId:signerAccountId,activatedAtMs:1000}];
+      case 'get_role_access':return[{cidNumber:transferCid,personCid:'fixture-person',roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',accountId:signerAccountId,activatedAtMs:1000}, {cidNumber:transferCid,personCid:'fixture-person',roleCode:'ACCOUNT_ADMINISTRATOR',accountId:signerAccountId,activatedAtMs:1000}, {cidNumber:transferCid,personCid:'fixture-person',roleCode:'SYSTEM_ADINISTRATOR',accountId:signerAccountId,activatedAtMs:1000}];
       case 'get_institution_proposal_page': return { items: [], hasMore: false };
       case 'get_grandpa_key_change_status': return { pending: false };
       case 'get_pow_difficulty_params': return powParams;
-      case 'build_grandpa_key_change_request':
+      case 'build_grandpa_key_change_request': return { draftId: 'grandpa-draft', newPublicKey: accountId('08'),
+        signers: [{ role: 'SYSTEM_ADINISTRATOR', person: 'fixture-person', account: signerAccountId }] };
+      case 'build_grandpa_key_approval': return { requestId: 'approval', requestJson: JSON.stringify({e:Math.floor(Date.now()/1000)+300}) };
+      case 'accept_grandpa_key_approval': return true;
+      case 'prepare_grandpa_key_submission':
       case 'build_propose_upgrade_request':
         return { requestId: 'governance-request', requestJson: JSON.stringify({e:Math.floor(Date.now()/1000)+300}), expectedPayloadHash: 'hash',
           signNonce: 1, signBlockNumber: 2, newPublicKey: accountId('08') };
@@ -446,6 +453,12 @@ it.each([
       await panel.findByText('fixture-runtime.wasm');
     }
     fireEvent.click(panel.getByRole('button', { name: '签名' }));
+    if (title === '验证密钥') {
+      fireEvent.click(await panel.findByRole('button', { name: /收签/ }));
+      fireEvent.click(await panel.findByRole('button', { name: '扫描签名响应' }));
+      await panel.findByRole('button', { name: /已签署/ });
+      fireEvent.click(panel.getByRole('button', { name: '签名' }));
+    }
     fireEvent.click(await panel.findByRole('button', { name: '扫描签名响应' }));
     expect(screen.getByRole('dialog', { name: title })).toBe(dialog);
     expect(mocks.invoke).toHaveBeenCalledWith(build, expect.objectContaining({
@@ -672,6 +685,65 @@ function assignmentState(orgType=0){
 function mockAssignmentCalls(implementation:(command:string,args:{cidNumber:string})=>unknown){
  mocks.invoke.mockImplementation(async(c,args)=>c==='get_account_balances'?{}:implementation(c,args));
 }
+it('储备机构名册达到本机构联署门槛后才生成交易签名并提交', async () => {
+ const state=assignmentState(1);
+ const memberRole=state.roles[0];
+ const representative=state.roles[1];
+ Object.assign(memberRole,{minimumAssignments:7,seats:9,assignments:[]});
+ const administrators=Array.from({length:4},(_,index)=>({
+  ...representative.assignments[0],personCid:`admin-${index}`,accountId:accountId(`0${index+2}`),
+ }));
+ state.roles.push({...representative,roleCode:'SYSTEM_ADINISTRATOR',assignments:administrators});
+ const roster=state.roles.slice(1).flatMap(role=>role.assignments.map(person=>({
+  role:role.roleCode,person:person.personCid,account:person.accountId,
+ })));
+ const transaction={requestId:'tx-request',requestJson:'transaction-qr',expectedPayloadHash:'hash',signNonce:3};
+ const people=Array.from({length:7},(_,index)=>`member-${index}`);
+ const proofs=['approval-1','approval-2','approval-3'];
+ let signingCount=0;
+ mockAssignmentCalls(command=>{
+  switch(command){
+   case 'get_institution_roles': return state;
+   case 'get_role_access': return [];
+   case 'review_reserve_appointment': return {requestHex:'full-roster',expiresAt:Date.now()/1000+300,signers:roster};
+   case 'build_reserve_appointment_approval': return 'approval-qr';
+   case 'verify_reserve_appointment_approval': return proofs[signingCount++];
+   case 'prepare_reserve_appointment': return transaction;
+   case 'submit_reserve_appointment': return {txHash:'0xabc'};
+   default: throw new Error(`未预期的调用 ${command}`);
+  }
+ });
+ const view=render(<AssignmentsPage orgType={1} cidNumber="role-test" accountRef={{cidNumber:'role-test'}} onBack={()=>{}}/>);
+ try {
+  fireEvent.click(await screen.findByRole('button',{name:'调整任职名册'}));
+  const panel=within(screen.getByRole('region',{name:'任职联署'}));
+  const review=panel.getByRole('button',{name:'审阅名册'}) as HTMLButtonElement;
+  expect(review.disabled).toBe(true);
+  fireEvent.change(panel.getByRole('textbox',{name:/目标名册/}),{target:{value:people.join('\n')}});
+  fireEvent.click(review);
+  expect(mocks.invoke).toHaveBeenCalledWith('review_reserve_appointment',{
+   cid:'role-test',role:'LR',account:signerAccountId,people,
+  });
+  const submit=await panel.findByRole('button',{name:'签名并提交'}) as HTMLButtonElement;
+  for(const person of [roster[0].person,'admin-0','admin-1']){
+   expect(submit.disabled).toBe(true);
+   fireEvent.click(panel.getByRole('button',{name:new RegExp(`${person} 收签`)}));
+   fireEvent.click(await panel.findByRole('button',{name:'扫描激活响应'}));
+   await panel.findByRole('button',{name:new RegExp(`${person} 已签署`)});
+  }
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
+  fireEvent.click(await panel.findByRole('button',{name:'扫描激活响应'}));
+  expect((await screen.findByRole('status')).textContent).toContain('0xabc');
+  expect(mocks.invoke).toHaveBeenCalledWith('submit_reserve_appointment',{
+   cid:'role-test',role:'LR',account:signerAccountId,requestHex:'full-roster',proofs,
+   requestId:'tx-request',expectedPayloadHash:'hash',signNonce:3,responseJson:'模拟签名响应',
+  });
+ } finally {
+  view.unmount();
+ }
+});
+
 it('同人多岗位的激活固定所选人员岗位，取消不消费证明',async()=>{
  mockAssignmentCalls(async c=>c==='get_institution_roles'?assignmentState():c==='get_role_access'?[]:c==='build_role_access_request'?activationRequest():null);
  const view=render(<AssignmentsPage orgType={0} cidNumber="role-test" accountRef={{cidNumber:'role-test'}} onBack={()=>{}}/>);

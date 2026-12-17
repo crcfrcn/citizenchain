@@ -160,3 +160,44 @@ pub async fn submit_multisig_safety_fund(
     .await
     .map_err(|e| format!("submit multisig safety fund task failed: {e}"))?
 }
+
+
+#[tauri::command]
+pub async fn build_multisig_confirmation(
+    app: AppHandle,
+    signer_public_key: String,
+    cid: String,
+    payment_id: String,
+) -> Result<nodeclient::signing::VoteSignRequestResult, String> {
+    if !nodecontrol::identity::current_status(&app)?.running {
+        return Err("节点未运行".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let signer = nodedesktop::validation::normalize_public_key(&signer_public_key)?;
+        let bytes = hex::decode(signer.trim_start_matches("0x")).map_err(|error| error.to_string())?;
+        let call = crate::signing::build_confirm_transfer_call(&cid, &payment_id)?;
+        nodeclient::signing::build_sign_request_from_call_data(&signer, &bytes, &call)
+    }).await.map_err(|error| error.to_string())?
+}
+
+#[tauri::command]
+pub async fn submit_multisig_confirmation(
+    app: AppHandle,
+    request_id: String,
+    expected_public_key: String,
+    expected_payload_hash: String,
+    cid: String,
+    payment_id: String,
+    sign_nonce: u32,
+    sign_block_number: u64,
+    response_json: String,
+) -> Result<nodeclient::signing::VoteSubmitResult, String> {
+    if !nodecontrol::identity::current_status(&app)?.running {
+        return Err("节点未运行".into());
+    }
+    tauri::async_runtime::spawn_blocking(move || {
+        let call = crate::signing::build_confirm_transfer_call(&cid, &payment_id)?;
+        nodeclient::signing::verify_and_submit(&request_id, &expected_public_key,
+            &expected_payload_hash, &call, sign_nonce, sign_block_number, &response_json)
+    }).await.map_err(|error| error.to_string())?
+}

@@ -227,7 +227,7 @@ citizenchain/
 │   ├── guard/                  # 憲法と鎖状国家警備隊
 │   └── src/                    # ノードホスト、RPC、起動、ライフサイクル
 ├── runtime/
-│   ├── primitives/             # 共有タイプ、国データ、ID、料金、その他のルール
+│   ├── genesis/             # 共有タイプ、国データ、ID、料金、その他のルール
 │   ├── transaction/crosschain/ # 転送プロトコルは、アップストリームのAMMシートと互換性があります
 │   ├── votingengine/           # 共有投票エンジン
 │   ├── entity/                 # 公的機関と民間機関

@@ -1,7 +1,7 @@
 //! 定义链下支付意图及批次项，构造付款人和清算行签名摘要。 / Define the payment intention and batch items under the chain, and construct the signature summary of the payer and the clearing bank.
 
 use codec::{Decode, Encode, MaxEncodedLen};
-use primitives::sign::{signing_message, OP_SIGN_L3_PAY, OP_SIGN_OFFCHAIN_BATCH};
+use genesis::sign::{signing_message, OP_SIGN_L3_PAY, OP_SIGN_OFFCHAIN_BATCH};
 use scale_info::TypeInfo;
 use sp_core::H256;
 use sp_std::vec::Vec;

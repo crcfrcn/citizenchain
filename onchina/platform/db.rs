@@ -1,6 +1,6 @@
 //! 管理PostgreSQL连接池、短事务及最终结构的初始化和核验。 / Manage the initialization and verification of PostgreSQL connection pools, short transactions and final structures.
 
-use crate::codes::canonical_search_cid;
+use crate::cid::canonical_search_cid;
 use crate::*;
 
 #[cfg(test)]
@@ -924,7 +924,7 @@ impl Db {
             )
         })?;
 
-        for province in crate::codes::china::provinces() {
+        for province in crate::cid::china::provinces() {
             Self::create_subject_partitions(conn, province.province_code)?;
         }
         Ok(())
@@ -1019,7 +1019,7 @@ pub(crate) mod embedded {
         {
             return Ok(PathBuf::from(dir));
         }
-        Ok(private::national_data_dir(primitives::core_const::CHAIN_ID)?.join("pgdata"))
+        Ok(private::national_data_dir(genesis::core_const::CHAIN_ID)?.join("pgdata"))
     }
 
     /// 解析某个 PG 可执行文件(带平台后缀)。 / Parse a PG executable file (with platform suffix).
@@ -1365,10 +1365,10 @@ impl Db {
     pub(crate) fn update_institution_parent(
         &self,
         expected: &crate::institutions::Institution,
-        parent_cid_number: Option<&str>,
+        parent_cid_number: Option<Option<&str>>,
     ) -> Result<Option<crate::institutions::Institution>, String> {
         let expected = expected.clone();
-        let parent = parent_cid_number.map(str::to_string);
+        let parent = parent_cid_number.map(|parent| parent.map(str::to_string));
         self.with_client(move |conn| {
             let mut tx = conn.transaction().map_err(|e| e.to_string())?;
             crate::authentication::repo::lock_node_binding_conn(&mut tx)?;
@@ -1579,8 +1579,8 @@ impl Db {
         inst: &crate::institutions::Institution,
     ) -> Result<(), String> {
         let kind = match inst.category {
-            crate::codes::InstitutionCategory::PrivateInstitution => "PRIVATE",
-            crate::codes::InstitutionCategory::GovInstitution => "PUBLIC",
+            crate::cid::InstitutionCategory::PrivateInstitution => "PRIVATE",
+            crate::cid::InstitutionCategory::GovInstitution => "PUBLIC",
         };
         let province_code = inst.province_code.clone();
         let city_code = if inst.city_code == "000" || inst.city_code.is_empty() {
@@ -1642,7 +1642,7 @@ impl Db {
         )
         .map_err(|e| format!("upsert subjects failed: {e}"))?;
 
-        if inst.category == crate::codes::InstitutionCategory::PrivateInstitution {
+        if inst.category == crate::cid::InstitutionCategory::PrivateInstitution {
             // 私权事实唯一保存于subject；类别切换仍清理公权扩展。 / The fact of private rights is only stored in the subject; category switching still cleans up the expansion of public rights.
             conn.execute(
                 "DELETE FROM government WHERE cid_number = $1",
@@ -1677,11 +1677,11 @@ impl Db {
         Ok(())
     }
 
-    /// 机构文档(InstitutionDocument)按其机构 CID 的省/市分区。复用 primitives 权威单源 / Institution Document (InstitutionDocument) according to the provincial/municial subdivision of its institution CID. Reuse primitives authoritative single source
+    /// 机构文档(InstitutionDocument)按其机构 CID 的省/市分区。复用 genesis 的 CID 规则 / Institution Document (InstitutionDocument) according to the provincial/municial subdivision of its institution CID. Reuse genesis CID single source
     /// `cid_scope_codes`(机构 CID R5 = 省2 + 市3;人主体 CID 去地域化 → Err)。 / `cid_scope_codes` (institution CID R5 = province 2 + city 3; human body CID de-regionalization → Err).
     /// 仅收机构 CID;人主体 CID 或畸形号落兜底 "ZS"/None,不把号段误读成区划码。 / Accept only institution CIDs; personal-subject CIDs or malformed numbers fall back to ZS/None instead of misreading number segments as administrative codes.
     pub(crate) fn scope_codes_from_cid(cid_number: &str) -> (String, Option<String>) {
-        let Ok((province, city)) = primitives::cid::number::cid_scope_codes(cid_number.as_bytes())
+        let Ok((province, city)) = genesis::cid::number::cid_scope_codes(cid_number.as_bytes())
         else {
             return ("ZS".to_string(), None);
         };
@@ -1695,7 +1695,7 @@ impl Db {
     }
 
     // 删除所有不合规 CID 号在各号承载表里的行。判定唯一标准 = / Delete all rows of non-compliant CID numbers in the carrier table of each number. The only criterion for judging =
-    // 过不了 `crate::codes::validate_cid_number_format`。 / Can't pass `crate::codes::validate_cid_number_format`.
+    // 过不了 `crate::cid::validate_cid_number_format`。 / Can't pass `crate::cid::validate_cid_number_format`.
     // dry_run 时在事务内删完即回滚,只回报计数,不改库。 / For dry_run, perform the deletions inside a transaction and then roll it back; report only the count and leave the database unchanged.
     pub(crate) fn purge_legacy_cid_rows(&self, dry_run: bool) -> Result<PurgeReport, String> {
         // 号承载表清单,无外键约束,删除顺序无关;主登记表 ids 放最后。 / The number carries the list of tables, no foreign key constraints, and the deletion order is irrelevant; the main registration form ids is placed at the end.
@@ -1728,7 +1728,7 @@ impl Db {
             // 2. 筛旧号:过不了新格式校验的即旧号。 / 2. Screening the old number: If it cannot pass the new format verification, it is the old account.
             let legacy: Vec<String> = kind_by_cid
                 .keys()
-                .filter(|cid| crate::codes::validate_cid_number_format(cid).is_err())
+                .filter(|cid| crate::cid::validate_cid_number_format(cid).is_err())
                 .cloned()
                 .collect();
             let private_count = legacy
@@ -1783,7 +1783,7 @@ impl Db {
     // 扫出"孤儿机构"——subjects 中 town_code 非空、但该 / Scan out the "orphan institution" - the town_code in the subjects is not empty, but should
     // (province_code,city_code,town_code) 三元组在行政区划真源 china.sqlite 里不存在 / (province_code,city_code,town_code) The triplet does not exist in the administrative division true source china.sqlite
     // (town_code 指向已退役的镇)。判定只走 / (town_code points to the retired town). Judged to just go
-    // 进程内内存树(crate::codes::china::town_exists),不在 PG 里 join china 数据(PG 无 towns 表)。 / The in-process memory tree (crate::codes::china::town_exists) does not join china data in PG (PG does not have towns table).
+    // 进程内内存树(crate::cid::china::town_exists),不在 PG 里 join china 数据(PG 无 towns 表)。 / The in-process memory tree (crate::cid::china::town_exists) does not join china data in PG (PG does not have towns table).
     // 白名单:town_code 为空/NULL 的行(市级机构/储委会/部委合法态)永远不是孤儿,直接跳过。 / Whitelist: town_code is empty/NULL line (municipal institutions/preservative committee/ministrial legal state) is never an orphan, skip it directly.
     // 只读扫描,不改库;删除由调用方拿到 cid 列表后逐省级联删。 / Read-only scan, do not change the library; deletion is deleted by provincial level after the caller gets the cid list.
     pub(crate) fn scan_orphan_institutions(&self) -> Result<Vec<OrphanInstitution>, String> {
@@ -1815,7 +1815,7 @@ impl Db {
                 let category: String = row.get(6);
                 let institution_code: String = row.get(7);
                 // 白名单:空 town_code 已在 SQL 过滤;此处再调 town_exists 内存树判定。 / Whitelist: empty town_code has been filtered in SQL; then adjust the town_exists memory tree judgment here.
-                if crate::codes::china::town_exists(&province_code, &city_code, &town_code) {
+                if crate::cid::china::town_exists(&province_code, &city_code, &town_code) {
                     continue;
                 }
                 orphans.push(OrphanInstitution {
@@ -1985,7 +1985,7 @@ impl Db {
             } else {
                 (None, cursor)
             };
-            crate::codes::validate_cid_number_format(cid).map_err(|_| "invalid page cursor")?;
+            crate::cid::validate_cid_number_format(cid).map_err(|_| "invalid page cursor")?;
             Ok::<_, &str>((time, cid.to_owned()))
         }).transpose()?;
         let private_type = private_type

@@ -16,7 +16,7 @@ frame-system = { workspace = true }
 frame-benchmarking = { workspace = true, optional = true }
 sp-runtime = { workspace = true }
 
-primitives = { path = "../../primitives", default-features = false }
+genesis = { path = "../../genesis", default-features = false }
 
 [features]
 default = ["std"]
@@ -35,7 +35,7 @@ std = [
     "frame-support/std",
     "frame-system/std",
     "sp-runtime/std",
-    "primitives/std",
+    "genesis/std",
 ]
 
 [dev-dependencies]

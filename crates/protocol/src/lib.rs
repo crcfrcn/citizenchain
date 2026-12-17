@@ -1,6 +1,6 @@
-//! 签名与 QR_V1 协议。 / Signing and QR_V1 protocol.
+//! 公共签名域、交易审阅与组装、QR_V1 编解码及传输。 / Shared signing domains, transaction review and assembly, QR_V1 codecs and transport.
 
-#![cfg_attr(not(any(feature = "registry", feature = "transport")), no_std)]
+#![cfg_attr(not(any(feature = "registry", feature = "transport", feature = "native-transaction")), no_std)]
 
 #[cfg(feature = "signing")]
 extern crate alloc;
@@ -11,6 +11,8 @@ pub mod qr;
 pub mod registry;
 #[cfg(any(feature = "registry", feature = "signing", feature = "transport"))]
 pub mod sign;
+#[cfg(feature = "native-transaction")]
+pub mod transaction;
 #[cfg(feature = "transport")]
 pub mod transport;
 

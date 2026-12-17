@@ -60,8 +60,8 @@ fn monitor_once(app: &AppHandle) -> Result<(), String> {
             );
         }
         Action::Discard => {
-            // 用户未提交且证明窗口已过期时清理候选新私钥；已提交的内部投票可能持续更久， / Clean up the new candidate private key when the user has not submitted it and the proof window has expired; the submitted internal voting may last longer,
-            // 不能按证明提交期限误删仍待治理通过的新私钥。 / The new private key that is still pending approval cannot be deleted by mistake according to the certification deadline.
+            // 未提交且证明过期才清理候选钥，已提交的候选钥等待最终链状态。
+            // Discard an expired unsubmitted candidate; submitted candidates wait for finalized state.
             crate::key::local::discard_rotation_candidate(app, &new_public_key)?;
             clear_pending(app)?;
         }

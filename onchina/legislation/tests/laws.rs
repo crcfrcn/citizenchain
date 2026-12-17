@@ -24,14 +24,14 @@ macro_rules! legislation_laws_tests {
 
         #[test]
         fn region_view_serializes_original_letters_without_numeric_province() {
-            let region = primitives::genesis::LawRegion::from_codes(3, b"GD", b"001").expect("city region");
+            let region = genesis::genesis::LawRegion::from_codes(3, b"GD", b"001").expect("city region");
             assert_eq!(
                 serde_json::to_value(LawRegionView::from(region)).expect("serialize"),
                 serde_json::json!({"provinceCode":"GD", "cityNumber":1})
             );
             assert_eq!(
                 serde_json::to_value(LawRegionView::from(
-                    primitives::genesis::LawRegion::NATIONAL
+                    genesis::genesis::LawRegion::NATIONAL
                 ))
                 .expect("serialize"),
                 serde_json::json!({"provinceCode":"", "cityNumber":0})
@@ -348,8 +348,8 @@ macro_rules! legislation_laws_tests {
 
         /// 范围夹具复用既有 CID 生成规则，只用于法律地域读取回归。 / Scope fixtures reuses existing CID generation rules and is only used for legal geographical reading regression testing.
         fn scoped_law(tier: u8, province: &str, city: &str) -> OnChainLaw {
-            let cid = primitives::cid::generator::generate_cid_number(
-                primitives::cid::generator::GenerateCidNumberInput {
+            let cid = genesis::cid::generator::generate_cid_number(
+                genesis::cid::generator::GenerateCidNumberInput {
                     public_key: "0x1234",
                     p1: "0",
                     province_code: province,
@@ -413,7 +413,7 @@ macro_rules! legislation_laws_tests {
 
         #[test]
         fn constitution_scope_keeps_national_legislature_ownership() {
-            let nlg = primitives::cid::country::country_lf::COUNTRY_LF[0]
+            let nlg = genesis::cid::country::country_lf::COUNTRY_LF[0]
                 .cid_number
                 .as_bytes()
                 .to_vec();
@@ -434,7 +434,7 @@ macro_rules! legislation_laws_tests {
             };
             assert!(law_matches_scope(&law, &scope));
             assert_eq!(law.houses, vec![nlg]);
-            assert_eq!(primitives::cid::code::COUNTRY_CODE, *b"CN");
+            assert_eq!(genesis::cid::code::COUNTRY_CODE, *b"CN");
         }
 
         #[test]
@@ -628,8 +628,8 @@ macro_rules! legislation_laws_tests {
         use codec::Decode;
 
         fn fixture_cid(code: &[u8; 4]) -> String {
-            primitives::cid::generator::generate_cid_number(
-                primitives::cid::generator::GenerateCidNumberInput {
+            genesis::cid::generator::generate_cid_number(
+                genesis::cid::generator::GenerateCidNumberInput {
                     public_key: "0x1234",
                     p1: "0",
                     province_code: "GD",
@@ -681,8 +681,8 @@ macro_rules! legislation_laws_tests {
             let mut bytes = &call.call_data[2..];
             assert_eq!(u8::decode(&mut bytes).unwrap(), 1);
             assert_eq!(
-                primitives::genesis::LawRegion::decode(&mut bytes).unwrap(),
-                primitives::genesis::LawRegion::NATIONAL
+                genesis::genesis::LawRegion::decode(&mut bytes).unwrap(),
+                genesis::genesis::LawRegion::NATIONAL
             );
             let houses = Vec::<Vec<u8>>::decode(&mut bytes).unwrap();
             assert_eq!(
@@ -714,8 +714,8 @@ macro_rules! legislation_laws_tests {
             let mut bytes = &call.call_data[2..];
             let _ = u8::decode(&mut bytes).unwrap();
             assert_eq!(
-                primitives::genesis::LawRegion::decode(&mut bytes).unwrap(),
-                primitives::genesis::LawRegion::from_codes(3, b"GD", b"001").unwrap()
+                genesis::genesis::LawRegion::decode(&mut bytes).unwrap(),
+                genesis::genesis::LawRegion::from_codes(3, b"GD", b"001").unwrap()
             );
             assert_eq!(
                 Vec::<Vec<u8>>::decode(&mut bytes).unwrap(),
@@ -797,7 +797,7 @@ macro_rules! legislation_laws_tests {
         }
 
         #[test]
-        fn representative_vote_call_targets_legislation_vote_pallet() {
+        fn representative_vote_call_targets_legislate_vote_pallet() {
             let call = build_representative_vote_call(42, "REPRESENTATIVE", true);
             assert_eq!(&call.call_data[..2], &[26, 1]);
         }
@@ -840,13 +840,13 @@ macro_rules! legislation_laws_tests {
                 (encode_guard_vote(5, false), GUARD_VOTE_CALL_INDEX),
             ];
             for (chain, call_index) in cases {
-                assert_eq!(chain.call_data[0], LEGISLATION_VOTE_PALLET_INDEX);
+                assert_eq!(chain.call_data[0], LEGISLATE_VOTE_PALLET_INDEX);
                 assert_eq!(chain.call_data[1], call_index);
                 assert_eq!(chain.call_data.len(), 2 + 16 + 1); // 前缀 + u128 + bool / Prefix + u128 + bool
                 assert_eq!(*chain.call_data.last().unwrap(), 0x00); // approve=false
             }
             let representative = encode_cast_representative_vote(1, "REPRESENTATIVE", false);
-            assert_eq!(representative.call_data[0], LEGISLATION_VOTE_PALLET_INDEX);
+            assert_eq!(representative.call_data[0], LEGISLATE_VOTE_PALLET_INDEX);
             assert_eq!(
                 representative.call_data[1],
                 CAST_REPRESENTATIVE_VOTE_CALL_INDEX

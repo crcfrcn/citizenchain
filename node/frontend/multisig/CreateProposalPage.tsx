@@ -37,6 +37,8 @@ export function CreateMultisigTransferPage({
     roleSigners.length === 1 ? roleSigners[0] : null
   );
   const [beneficiary, setBeneficiary] = useState('');
+  const [paymentId, setPaymentId] = useState('');
+  const confirmId = useRef('');
   const [amountYuan, setAmountYuan] = useState('');
   const [remark, setRemark] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
@@ -69,7 +71,8 @@ export function CreateMultisigTransferPage({
   }, [step, countdown, requestJson]);
 
   const validateForm = (): string | null => {
-    if (!selectedSigner) return '请选择人员岗位';
+    if (!selectedSigner) return '请选择账户管理员';
+    if (paymentId.trim()) return /^(0|[1-9][0-9]{0,38})$/.test(paymentId.trim()) ? null : '转账请求编号无效';
     if (!beneficiary.trim()) return ADDRESS_INPUT_PLACEHOLDER;
     const amount = parseFloat(amountYuan.replace(/,/g, ''));
     if (isNaN(amount) || amount < 1.11) return '转账金额不能低于 1.11 元';
@@ -88,7 +91,10 @@ export function CreateMultisigTransferPage({
       const amount = parseFloat(amountYuan.replace(/,/g, ''));
       formValuesRef.current = { beneficiary: beneficiary.trim(), amountYuan: amount, remark };
 
-      const result = await api.buildMultisigTransferRequest(
+      confirmId.current = paymentId.trim();
+      const result = confirmId.current
+        ? await api.buildMultisigConfirmation(selectedSigner!.accountId, cidNumber, confirmId.current)
+        : await api.buildMultisigTransferRequest(
         selectedSigner!.accountId, cidNumber, selectedSigner!.roleCode,institutionAccountId,
         beneficiary.trim(), amount, remark,
       );
@@ -118,7 +124,10 @@ export function CreateMultisigTransferPage({
     setStep('submit');
     try {
       const { beneficiary: ben, amountYuan: amt, remark: rmk } = formValuesRef.current;
-      const result = await api.submitMultisigTransfer(
+      const result = confirmId.current
+        ? await api.submitMultisigConfirmation(req.requestId, wallet.accountId, req.expectedPayloadHash,
+            cidNumber, confirmId.current, req.signNonce, req.signBlockNumber, responseText)
+        : await api.submitMultisigTransfer(
         req.requestId, wallet.accountId, req.expectedPayloadHash,
         cidNumber, wallet.roleCode,institutionAccountId, ben, amt, rmk,
         req.signNonce, req.signBlockNumber, responseText,
@@ -137,7 +146,7 @@ export function CreateMultisigTransferPage({
       institutionName={fullName}
       step={step}
       generating={submitting}
-      signDisabled={!selectedSigner || !beneficiary.trim() || !amountYuan}
+      signDisabled={!selectedSigner || (!paymentId.trim() && (!beneficiary.trim() || !amountYuan))}
       onCancel={() => { signRequestRef.current = null; onBack(); }}
       onSign={handleSubmit}
       onComplete={onSuccess}
@@ -179,6 +188,12 @@ export function CreateMultisigTransferPage({
                 </>
               )}
             </select>
+          </div>
+
+          <div className="wallet-form-field">
+            <label htmlFor="transfer-payment-id">待签转账编号</label>
+            <input id="transfer-payment-id" type="text" inputMode="numeric" value={paymentId}
+              onChange={event => setPaymentId(event.target.value)} placeholder="留空时发起转账" />
           </div>
 
           <div className="wallet-form-field">

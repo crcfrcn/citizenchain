@@ -11,13 +11,10 @@ use core::marker::PhantomData;
 /// FRAME实测权重接口。 / FRAME actual measurement weight interface.
 pub trait WeightInfo {
     fn cast_role_vote() -> Weight;
-    fn cast_referendum() -> Weight;
     fn finalize_joint_timeout() -> Weight;
-    fn finalize_jointreferendum_timeout() -> Weight;
     fn cleanup_votes(n: u32,) -> Weight;
     fn cleanup_institutions(n: u32,) -> Weight;
     fn cleanup_tallies(n: u32,) -> Weight;
-    fn cleanup_referendum(n: u32,) -> Weight;
     fn cleanup_terminal() -> Weight;
 }
 pub struct SubstrateWeight<T>(PhantomData<T>);
@@ -52,44 +49,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(9))
 			.saturating_add(T::DbWeight::get().writes(4))
 	}
-	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
-	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalPopulationSnapshots` (r:1 w:0)
-	/// Proof: `VotingEngine::ProposalPopulationSnapshots` (`max_values`: None, `max_size`: Some(100), added: 2575, mode: `MaxEncodedLen`)
-	/// Storage: `Identity::CidByAccountId` (r:1 w:0)
-	/// Proof: `Identity::CidByAccountId` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
-	/// Storage: `Identity::AccountIdByCid` (r:1 w:0)
-	/// Proof: `Identity::AccountIdByCid` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
-	/// Storage: `Identity::VotingEligibilityVersionCount` (r:1 w:0)
-	/// Proof: `Identity::VotingEligibilityVersionCount` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
-	/// Storage: `Identity::VotingEligibilityVersions` (r:1 w:0)
-	/// Proof: `Identity::VotingEligibilityVersions` (`max_values`: None, `max_size`: Some(154), added: 2629, mode: `MaxEncodedLen`)
-	/// Storage: `JointVote::ReferendumVotesByCid` (r:1 w:1)
-	/// Proof: `JointVote::ReferendumVotesByCid` (`max_values`: None, `max_size`: Some(139), added: 2614, mode: `MaxEncodedLen`)
-	/// Storage: `JointVote::ReferendumTallies` (r:1 w:1)
-	/// Proof: `JointVote::ReferendumTallies` (`max_values`: None, `max_size`: Some(40), added: 2515, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalMeta` (r:1 w:1)
-	/// Proof: `VotingEngine::ProposalMeta` (`max_values`: None, `max_size`: Some(33), added: 2508, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ActiveProposalsBySubject` (r:1 w:1)
-	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(131), added: 2606, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::PendingProposalExecutions` (r:0 w:1)
-	/// Proof: `VotingEngine::PendingProposalExecutions` (`max_values`: None, `max_size`: Some(29), added: 2504, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::AutoFinalizeRetryStates` (r:0 w:1)
-	/// Proof: `VotingEngine::AutoFinalizeRetryStates` (`max_values`: None, `max_size`: Some(29), added: 2504, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::AutoFinalizeDeadLetters` (r:0 w:1)
-	/// Proof: `VotingEngine::AutoFinalizeDeadLetters` (`max_values`: None, `max_size`: Some(25), added: 2500, mode: `MaxEncodedLen`)
-	fn cast_referendum() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `962`
-		//  Estimated: `12022`
-		// Minimum execution time: 40_000_000 picoseconds.
-		Weight::from_parts(41_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
-            .saturating_add(Weight::from_parts(0, 144))
-			.saturating_add(Weight::from_parts(0, 12022))
-			.saturating_add(T::DbWeight::get().reads(10))
-			.saturating_add(T::DbWeight::get().writes(8))
-	}
 	/// Storage: `JointVote::JointTallies` (r:1 w:0)
 	/// Proof: `JointVote::JointTallies` (`max_values`: None, `max_size`: Some(32), added: 2507, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalPopulationSnapshots` (r:1 w:0)
@@ -111,44 +70,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(Weight::from_parts(0, 38752))
 			.saturating_add(T::DbWeight::get().reads(6))
 			.saturating_add(T::DbWeight::get().writes(3))
-	}
-	/// Storage: `JointVote::ReferendumTallies` (r:1 w:0)
-	/// Proof: `JointVote::ReferendumTallies` (`max_values`: None, `max_size`: Some(40), added: 2515, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalPopulationSnapshots` (r:1 w:0)
-	/// Proof: `VotingEngine::ProposalPopulationSnapshots` (`max_values`: None, `max_size`: Some(100), added: 2575, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
-	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ActiveProposalsBySubject` (r:1 w:1)
-	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(131), added: 2606, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ScheduledCleanupTail` (r:1 w:1)
-	/// Proof: `VotingEngine::ScheduledCleanupTail` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalMutexBindings` (r:1 w:0)
-	/// Proof: `VotingEngine::ProposalMutexBindings` (`max_values`: None, `max_size`: Some(8986), added: 11461, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ScheduledCleanups` (r:0 w:1)
-	/// Proof: `VotingEngine::ScheduledCleanups` (`max_values`: None, `max_size`: Some(28), added: 2503, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::AutoFinalizeRetryStates` (r:0 w:1)
-	/// Proof: `VotingEngine::AutoFinalizeRetryStates` (`max_values`: None, `max_size`: Some(29), added: 2504, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::AutoFinalizeDeadLetters` (r:0 w:1)
-	/// Proof: `VotingEngine::AutoFinalizeDeadLetters` (`max_values`: None, `max_size`: Some(25), added: 2500, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::CallbackExecutionScopes` (r:0 w:1)
-	/// Proof: `VotingEngine::CallbackExecutionScopes` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::PendingExecutionRetryExpirations` (r:0 w:1)
-	/// Proof: `VotingEngine::PendingExecutionRetryExpirations` (`max_values`: None, `max_size`: Some(28), added: 2503, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalExecutionRetryStates` (r:0 w:1)
-	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::PendingTerminalCleanups` (r:0 w:1)
-	/// Proof: `VotingEngine::PendingTerminalCleanups` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	fn finalize_jointreferendum_timeout() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `282`
-		//  Estimated: `12451`
-		// Minimum execution time: 21_000_000 picoseconds.
-		Weight::from_parts(22_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
-            .saturating_add(Weight::from_parts(0, 168))
-			.saturating_add(Weight::from_parts(0, 12451))
-			.saturating_add(T::DbWeight::get().reads(6))
-			.saturating_add(T::DbWeight::get().writes(10))
 	}
 	/// Storage: `JointVote::JointVotesByTicket` (r:257 w:256)
 	/// Proof: `JointVote::JointVotesByTicket` (`max_values`: None, `max_size`: Some(172), added: 2647, mode: `MaxEncodedLen`)
@@ -207,29 +128,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(n.into())))
 			.saturating_add(Weight::from_parts(0, 2556).saturating_mul(n.into()))
 	}
-	/// Storage: `JointVote::ReferendumVotesByCid` (r:257 w:256)
-	/// Proof: `JointVote::ReferendumVotesByCid` (`max_values`: None, `max_size`: Some(139), added: 2614, mode: `MaxEncodedLen`)
-	/// The range of component `n` is `[1, 256]`.
-	fn cleanup_referendum(n: u32, ) -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `199 + n * (86 ±0)`
-		//  Estimated: `3604 + n * (2614 ±0)`
-		// Minimum execution time: 8_000_000 picoseconds.
-		Weight::from_parts(5_523_076, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
-            .saturating_add(Weight::from_parts(0, 2056))
-			.saturating_add(Weight::from_parts(0, 3604))
-			// Standard Error: 2_184
-			.saturating_add(Weight::from_parts(591_863, 0).saturating_mul(n.into()))
-			.saturating_add(T::DbWeight::get().reads(1))
-			.saturating_add(T::DbWeight::get().reads((1_u64).saturating_mul(n.into())))
-			.saturating_add(T::DbWeight::get().writes((1_u64).saturating_mul(n.into())))
-			.saturating_add(Weight::from_parts(0, 2614).saturating_mul(n.into()))
-	}
 	/// Storage: `JointVote::JointTallies` (r:0 w:1)
 	/// Proof: `JointVote::JointTallies` (`max_values`: None, `max_size`: Some(32), added: 2507, mode: `MaxEncodedLen`)
-	/// Storage: `JointVote::ReferendumTallies` (r:0 w:1)
-	/// Proof: `JointVote::ReferendumTallies` (`max_values`: None, `max_size`: Some(40), added: 2515, mode: `MaxEncodedLen`)
 	fn cleanup_terminal() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`
@@ -273,44 +173,6 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(9))
 			.saturating_add(RocksDbWeight::get().writes(4))
 	}
-	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
-	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalPopulationSnapshots` (r:1 w:0)
-	/// Proof: `VotingEngine::ProposalPopulationSnapshots` (`max_values`: None, `max_size`: Some(100), added: 2575, mode: `MaxEncodedLen`)
-	/// Storage: `Identity::CidByAccountId` (r:1 w:0)
-	/// Proof: `Identity::CidByAccountId` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
-	/// Storage: `Identity::AccountIdByCid` (r:1 w:0)
-	/// Proof: `Identity::AccountIdByCid` (`max_values`: None, `max_size`: Some(81), added: 2556, mode: `MaxEncodedLen`)
-	/// Storage: `Identity::VotingEligibilityVersionCount` (r:1 w:0)
-	/// Proof: `Identity::VotingEligibilityVersionCount` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
-	/// Storage: `Identity::VotingEligibilityVersions` (r:1 w:0)
-	/// Proof: `Identity::VotingEligibilityVersions` (`max_values`: None, `max_size`: Some(154), added: 2629, mode: `MaxEncodedLen`)
-	/// Storage: `JointVote::ReferendumVotesByCid` (r:1 w:1)
-	/// Proof: `JointVote::ReferendumVotesByCid` (`max_values`: None, `max_size`: Some(139), added: 2614, mode: `MaxEncodedLen`)
-	/// Storage: `JointVote::ReferendumTallies` (r:1 w:1)
-	/// Proof: `JointVote::ReferendumTallies` (`max_values`: None, `max_size`: Some(40), added: 2515, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalMeta` (r:1 w:1)
-	/// Proof: `VotingEngine::ProposalMeta` (`max_values`: None, `max_size`: Some(33), added: 2508, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ActiveProposalsBySubject` (r:1 w:1)
-	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(131), added: 2606, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::PendingProposalExecutions` (r:0 w:1)
-	/// Proof: `VotingEngine::PendingProposalExecutions` (`max_values`: None, `max_size`: Some(29), added: 2504, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::AutoFinalizeRetryStates` (r:0 w:1)
-	/// Proof: `VotingEngine::AutoFinalizeRetryStates` (`max_values`: None, `max_size`: Some(29), added: 2504, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::AutoFinalizeDeadLetters` (r:0 w:1)
-	/// Proof: `VotingEngine::AutoFinalizeDeadLetters` (`max_values`: None, `max_size`: Some(25), added: 2500, mode: `MaxEncodedLen`)
-	fn cast_referendum() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `962`
-		//  Estimated: `12022`
-		// Minimum execution time: 40_000_000 picoseconds.
-		Weight::from_parts(41_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
-            .saturating_add(Weight::from_parts(0, 144))
-			.saturating_add(Weight::from_parts(0, 12022))
-			.saturating_add(RocksDbWeight::get().reads(10))
-			.saturating_add(RocksDbWeight::get().writes(8))
-	}
 	/// Storage: `JointVote::JointTallies` (r:1 w:0)
 	/// Proof: `JointVote::JointTallies` (`max_values`: None, `max_size`: Some(32), added: 2507, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalPopulationSnapshots` (r:1 w:0)
@@ -332,44 +194,6 @@ impl WeightInfo for () {
 			.saturating_add(Weight::from_parts(0, 38752))
 			.saturating_add(RocksDbWeight::get().reads(6))
 			.saturating_add(RocksDbWeight::get().writes(3))
-	}
-	/// Storage: `JointVote::ReferendumTallies` (r:1 w:0)
-	/// Proof: `JointVote::ReferendumTallies` (`max_values`: None, `max_size`: Some(40), added: 2515, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalPopulationSnapshots` (r:1 w:0)
-	/// Proof: `VotingEngine::ProposalPopulationSnapshots` (`max_values`: None, `max_size`: Some(100), added: 2575, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
-	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ActiveProposalsBySubject` (r:1 w:1)
-	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(131), added: 2606, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ScheduledCleanupTail` (r:1 w:1)
-	/// Proof: `VotingEngine::ScheduledCleanupTail` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalMutexBindings` (r:1 w:0)
-	/// Proof: `VotingEngine::ProposalMutexBindings` (`max_values`: None, `max_size`: Some(8986), added: 11461, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ScheduledCleanups` (r:0 w:1)
-	/// Proof: `VotingEngine::ScheduledCleanups` (`max_values`: None, `max_size`: Some(28), added: 2503, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::AutoFinalizeRetryStates` (r:0 w:1)
-	/// Proof: `VotingEngine::AutoFinalizeRetryStates` (`max_values`: None, `max_size`: Some(29), added: 2504, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::AutoFinalizeDeadLetters` (r:0 w:1)
-	/// Proof: `VotingEngine::AutoFinalizeDeadLetters` (`max_values`: None, `max_size`: Some(25), added: 2500, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::CallbackExecutionScopes` (r:0 w:1)
-	/// Proof: `VotingEngine::CallbackExecutionScopes` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::PendingExecutionRetryExpirations` (r:0 w:1)
-	/// Proof: `VotingEngine::PendingExecutionRetryExpirations` (`max_values`: None, `max_size`: Some(28), added: 2503, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::ProposalExecutionRetryStates` (r:0 w:1)
-	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
-	/// Storage: `VotingEngine::PendingTerminalCleanups` (r:0 w:1)
-	/// Proof: `VotingEngine::PendingTerminalCleanups` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	fn finalize_jointreferendum_timeout() -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `282`
-		//  Estimated: `12451`
-		// Minimum execution time: 21_000_000 picoseconds.
-		Weight::from_parts(22_000_000, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
-            .saturating_add(Weight::from_parts(0, 168))
-			.saturating_add(Weight::from_parts(0, 12451))
-			.saturating_add(RocksDbWeight::get().reads(6))
-			.saturating_add(RocksDbWeight::get().writes(10))
 	}
 	/// Storage: `JointVote::JointVotesByTicket` (r:257 w:256)
 	/// Proof: `JointVote::JointVotesByTicket` (`max_values`: None, `max_size`: Some(172), added: 2647, mode: `MaxEncodedLen`)
@@ -428,29 +252,8 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().writes((1_u64).saturating_mul(n.into())))
 			.saturating_add(Weight::from_parts(0, 2556).saturating_mul(n.into()))
 	}
-	/// Storage: `JointVote::ReferendumVotesByCid` (r:257 w:256)
-	/// Proof: `JointVote::ReferendumVotesByCid` (`max_values`: None, `max_size`: Some(139), added: 2614, mode: `MaxEncodedLen`)
-	/// The range of component `n` is `[1, 256]`.
-	fn cleanup_referendum(n: u32, ) -> Weight {
-		// Proof Size summary in bytes:
-		//  Measured:  `199 + n * (86 ±0)`
-		//  Estimated: `3604 + n * (2614 ±0)`
-		// Minimum execution time: 8_000_000 picoseconds.
-		Weight::from_parts(5_523_076, 0)
-            // 提案 ID 扩宽的存储证明补差；保留原基准耗时及读写次数。 / The expansion of the proposal ID expands the storage certificate to make up for the difference; retain the time consumption and number of readings and writings of the original benchmark.
-            .saturating_add(Weight::from_parts(0, 2056))
-			.saturating_add(Weight::from_parts(0, 3604))
-			// Standard Error: 2_184
-			.saturating_add(Weight::from_parts(591_863, 0).saturating_mul(n.into()))
-			.saturating_add(RocksDbWeight::get().reads(1))
-			.saturating_add(RocksDbWeight::get().reads((1_u64).saturating_mul(n.into())))
-			.saturating_add(RocksDbWeight::get().writes((1_u64).saturating_mul(n.into())))
-			.saturating_add(Weight::from_parts(0, 2614).saturating_mul(n.into()))
-	}
 	/// Storage: `JointVote::JointTallies` (r:0 w:1)
 	/// Proof: `JointVote::JointTallies` (`max_values`: None, `max_size`: Some(32), added: 2507, mode: `MaxEncodedLen`)
-	/// Storage: `JointVote::ReferendumTallies` (r:0 w:1)
-	/// Proof: `JointVote::ReferendumTallies` (`max_values`: None, `max_size`: Some(40), added: 2515, mode: `MaxEncodedLen`)
 	fn cleanup_terminal() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `0`

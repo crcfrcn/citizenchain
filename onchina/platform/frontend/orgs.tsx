@@ -171,6 +171,7 @@ export interface PageResult<T> {
 
 export interface InstitutionDetail {
   institution: Institution;
+  canUpdateNames?: boolean;
   accounts: InstitutionAccount[];
   /** 创建该机构的登录管理员姓、名；页面只在展示时合并。 / Create the surname and first name of the login administrator of the institution; the page is only merged when displayed. */
   creatorFamilyName?: string | null;
@@ -233,6 +234,9 @@ export interface CreateInstitutionInput {
   parentCidNumber?: string;
   privateType?: PrivateType;
   partnershipKind?: PartnershipKind;
+  initialSystemAdministrators?: string[];
+  initialAccountAdministrators?: string[];
+  initialRoles?: InstitutionGovernanceRoleMutationInput[];
 }
 
 export interface InstitutionCreatePayload {
@@ -255,6 +259,9 @@ export interface InstitutionCreatePayload {
   parentCidNumber: string | null;
   privateType: PrivateType | null;
   partnershipKind: PartnershipKind | null;
+  initialSystemAdministrators?: string[];
+  initialAccountAdministrators?: string[];
+  initialRoles?: InstitutionGovernanceRoleMutationInput[];
 }
 
 function nullableTrim(value?: string | null): string | null {
@@ -290,6 +297,9 @@ export function buildInstitutionCreatePayload(input: CreateInstitutionInput): In
     parentCidNumber: nullableTrim(input.parentCidNumber),
     privateType: nullableTrim(input.privateType) as PrivateType | null,
     partnershipKind: nullableTrim(input.partnershipKind) as PartnershipKind | null,
+    initialSystemAdministrators: input.initialSystemAdministrators,
+    initialAccountAdministrators: input.initialAccountAdministrators,
+    initialRoles: input.initialRoles,
   };
 }
 
@@ -306,14 +316,8 @@ export interface CreateInstitutionOutput {
 
 /** 机构详情页可编辑字段。私权类型创建后不可改。 / The fields on the institutional details page can be edited. The type of private rights cannot be changed after it is created. */
 export interface UpdateInstitutionInput {
-  fullName?: string | null;
-  shortName?: string | null;
-  fullNameZh?: string | null;
-  shortNameZh?: string | null;
-  fullNameEn?: string | null;
-  shortNameEn?: string | null;
-  /** 所属法人 cid_number(仅 F;传空串后端会拒) / Affiliated legal person cid_number (only F; the back-end of the empty string will be rejected) */
   parentCidNumber?: string;
+  clearParent?: boolean;
 }
 
 /** 法人机构搜索结果项(非法人新增弹窗 + F 详情页"所属法人"选择器用) / Legal person search results item (unincorporated new pop-up window + F for "legal person" selector on the detail page) */
@@ -511,7 +515,7 @@ export const SUBJECT_PROPERTY_LABEL: Record<string, string> = {
   N: '智能人',
 };
 
-// 机构代码中文映射已删除:改由后端 /api/public/cid/labels 单源下发(primitives code.rs)。 / The Chinese mapping of the institution code has been deleted: it is sent by the back-end /api/public/cid/labels single source (primitives code.rs).
+// 机构代码中文映射已删除:改由后端 /api/public/cid/labels 单源下发(genesis/cid/code.rs)。 / The Chinese mapping of the institution code has been deleted: it is sent by the back-end /api/public/cid/labels single source (genesis/cid/code.rs).
 // 消费方改用 `useInstitutionCodeLabels()`(见 onchina/platformweb/institutions/institutionLabels.ts)。 / The consumer side uses `useInstitutionCodeLabels()` (see onchina/platformweb/institutions/institutionLabels.ts).
 
 export const EDUCATION_TYPE_LABEL: Record<EducationType, string> = {
@@ -574,7 +578,7 @@ const GOV_UNINORG_INSTITUTION_ONLY: ChoiceItem[] = [
 export const EDUCATION_UNIVERSITY_TYPE: EducationType = 'UNIVERSITY';
 
 /**
- * 教育入口提交前派生 institution_code（与 runtime/primitives/cid/code.rs 及 onchina/platform/orgs.rs 同源）。 / Derive institution_code before submitting an education form, aligned with runtime/primitives/cid/code.rs and onchina/platform/orgs.rs.
+ * 教育入口提交前派生 institution_code（与 runtime/genesis/cid/code.rs 及 onchina/platform/orgs.rs 同源）。 / Derive institution_code before submitting an education form, aligned with runtime/genesis/cid/code.rs and onchina/platform/orgs.rs.
  * @param subjectProperty UI 导航属性 G(公立)/S(私立)/F(分校) / @Param subjectProperty UI Navigation Attribute G(Public)/S(Private)/F(Branch School)
  * @param educationType   本部教育级别(大学走 GUN/SUN,中小初学走 GSCH/SFSC);分校忽略 / @Param educationType Education level of this department (university goes GUN/SUN, primary and secondary school goes GSCH/SFSC); branch ignores
  */
@@ -801,10 +805,8 @@ type GovernmentOffice = {
     pending: { previous?: string | null; member?: InstitutionGovernanceAssignmentTargetInput | null } | null;
     approved: boolean;
 };
-export type GovernanceState = { governmentOffices?: GovernmentOffice[]; configurationReview?: ConfigurationState | null; cidNumber: string; blockHash: string; blockNumber: number; currentDay: number; moduleTag: string; legalRoleCode: string; maxSeats: number; roles: GovernanceRole[]; representative: { familyName: string; givenName: string; personCid: string } | null; registrationStateHash: string; governanceThreshold: number | null; registrationRoles: RoleChoice[]; proposerRoles: RoleChoice[] };
+export type GovernanceState = { governmentOffices?: GovernmentOffice[]; registryAppointment?: boolean; configurationReview?: ConfigurationState | null; presidentialReview?: ConfigurationState | null; cidNumber: string; blockHash: string; blockNumber: number; currentDay: number; moduleTag: string; legalRoleCode: string; maxSeats: number; roles: GovernanceRole[]; representative: { familyName: string; givenName: string; personCid: string } | null; registrationStateHash: string; governanceThreshold: number | null; proposerRoles: RoleChoice[] };
 export type GovernanceChanges = Omit<PrepareInstitutionGovernanceInput, 'cidNumber' | 'proposerRoleCode'>;
-export type InstitutionRegistrationInput = { cidNumber: string; expectedStateHash: string; actorRoleCode: string; assignmentChanges?: InstitutionGovernanceAssignmentChangeInput[] };
-export type InstitutionRegistrationDraft = { assignments?: InstitutionGovernanceAssignmentChangeInput[] };
 export async function getOwnInstitution(auth: AdminAuth): Promise<InstitutionDetail> { return request('/api/admin/own-institution', { method: 'GET', headers: adminHeaders(auth) }); }
 const requests = new Map<string, Promise<GovernanceState>>();
 export function getGovernanceState(auth: AdminAuth, cidNumber: string): Promise<GovernanceState> {
@@ -892,7 +894,7 @@ export function buildGovernance(state: GovernanceState, changes: GovernanceChang
     const config = changes.roleMutations?.find(m => m.mutation === 'CONFIGURE' && m.roleCode === c.roleCode);
     if (!role || (!role.active && !config) || changed.has(c.roleCode) || changes.roleMutations?.some(m => m.mutation === 'DELETE' && m.roleCode === c.roleCode)) throw new Error('任职岗位无效或重复');
     changed.add(c.roleCode);
-    if (c.roleCode === 'ACCOUNT_ADMINISTRATOR' && (!state.configurationReview || (c.assignments.length > 0 && c.assignments.length < 3))) throw new Error('账户管理员由本机构联署任免，任职名单至少三人');
+    if (c.roleCode === 'ACCOUNT_ADMINISTRATOR' && (!state.configurationReview || c.assignments.length < 3)) throw new Error('账户管理员由本机构联署任免，任职名单至少三人');
     if (role.assignmentLocked && !(c.roleCode === state.legalRoleCode && (changes.representativeCid || changes.clearLegalRepresentative))) throw new Error('专属任职须使用所属业务入口');
     validateAssignments(state, config ? { termRequired: !!config.termRequired, minAssignments: 0, maxAssignments: config.seats! } : role, c.assignments);
   }
@@ -906,30 +908,8 @@ export function representativeChanges(state: GovernanceState, personCid: string 
   if (!familyName.trim() || !givenName.trim()) throw new Error('法代姓和名不能为空');
   return { representativeCid: personCid, representativeFamilyName: familyName.trim(), representativeGivenName: givenName.trim(), assignmentChanges: [{ roleCode: role.roleCode, assignments: rows }] };
 }
-const registrationActions: [string, string, number][] = [['机构登记', 'ins-reg', 0], ['公民投票资格', 'cit-id', 0], ['公民参选资格', 'cit-id', 1], ['更新投票资格', 'cit-id', 2], ['更新参选资格', 'cit-id', 3], ['撤销资格', 'cit-id', 4], ['公民CID占号', 'cit-id', 6], ['换绑钱包', 'cit-id', 7], ['吊销CID', 'cit-id', 8], ['设置地址名称', 'addr-reg', 1], ['移除地址名称', 'addr-reg', 2], ['设置地址', 'addr-reg', 3], ['移除地址', 'addr-reg', 4]];
+const registrationActions: [string, string, number][] = [['机构登记', 'ins-reg', 0], ['公民投票资格', 'cit-id', 0], ['公民参选资格', 'cit-id', 1], ['更新投票资格', 'cit-id', 2], ['更新参选资格', 'cit-id', 3], ['撤销资格', 'cit-id', 4], ['公民CID占号', 'cit-id', 6], ['换绑钱包', 'cit-id', 7], ['吊销CID', 'cit-id', 8]];
 export function permissionLabel(p: GovernancePermission): string { const funds: Record<number, string> = { 0: '转账', 1: '安全基金转账' }; const name = p.moduleTag === 'citizenpay' && p.actionCode === 4 ? '机构公民付出款' : p.moduleTag === 'multisig' ? funds[p.actionCode] ?? `multisig / ${p.actionCode}` : p.actionCode === 3 && ['pub-mgmt', 'pri-mgmt'].includes(p.moduleTag) ? '机构治理' : registrationActions.find(([, tag, action]) => tag === p.moduleTag && action === p.actionCode)?.[0] ?? `${p.moduleTag} / ${p.actionCode}`; return `${name} · ${p.operation === 'PROPOSE' ? '发起' : '表决'}`; }
-export function registrationActorRole(state: GovernanceState, selected?: string): string {
-  const choice = selected
-    ? state.registrationRoles.find(role => role.roleCode === selected)
-    : [...state.registrationRoles].sort((a, b) => a.roleCode.localeCompare(b.roleCode))[0];
-  if (!choice) throw new Error('请选择当前有效的办理岗位');
-  return choice.roleCode;
-}
-export function institutionRegistrationMatches(state: GovernanceState, input: InstitutionRegistrationInput): boolean {
-  if (state.cidNumber !== input.cidNumber || 'admins' in input || 'walletChanges' in input) return false;
-  const same = (actual: GovernanceAssignment[], expected: InstitutionGovernanceAssignmentTargetInput[]) => actual.length === expected.length && actual.every(a => a.active && expected.some(e => e.personCid === a.personCid && e.termStart === a.termStart && e.termEnd === a.termEnd));
-  for (const change of input.assignmentChanges ?? []) { const role = state.roles.find(r => r.roleCode === change.roleCode); if (!role || !same(role.assignments, change.assignments)) return false; }
-  return true;
-}
-export function buildInstitutionRoleGovernance(auth: AdminAuth, state: GovernanceState, draft: InstitutionRegistrationDraft, selected?: string): InstitutionRegistrationInput {
-  if (auth.institutionCidNumber !== state.cidNumber) throw new Error('只能发起本机构治理');
-  if (Object.keys(draft).some(key=>key!=='assignments')) throw new Error('岗位任职不接收其他变更');
-  const role = selected ?? governanceProposers(auth, state)[0]?.roleCode;
-  if (!role) throw new Error('没有有效治理岗位');
-  buildGovernance(state, { assignmentChanges: draft.assignments }, role);
-  return { cidNumber: state.cidNumber, actorRoleCode: role, expectedStateHash: state.registrationStateHash, assignmentChanges: draft.assignments };
-}
-
 // 复用受权限保护的照片读取，在法代详情中显示证件照并支持放大。
 
 
@@ -1178,23 +1158,28 @@ export type GovernanceViewProps = {
 type AppointmentChange =
     | { kind: 'representative'; personCid?: string; familyName?: string; givenName?: string }
     | { kind: 'administrator'; previous?: string; person?: string }
+    | { kind: 'accountAdministrators'; people: string[] }
+    | { kind: 'registryCommissioners'; members: { personCid: string; termStart: number; termEnd: number }[] }
     | { kind: 'governmentOffice'; roleCode: string; previous?: string; member?: InstitutionGovernanceAssignmentTargetInput; action: 'nominate' | 'apply' }
     | { kind: 'governmentResidence'; person: string; province?: string; completedYears: number };
 
 const systemAdministrator = 'SYSTEM_ADINISTRATOR';
+const federalCommissioner = 'FEDERAL_REGISTRY_COMMISSIONER';
+const cityRegistryCommissioner = 'CITY_REGISTRY_COMMISSIONER';
 
 function presidentialRoles(auth: AdminAuth): string[] {
     return /-PRS[A-Z0-9]-/.test(auth.institutionCidNumber)
         ? auth.roleCodes.filter(role => role === 'LR' || role === 'PRESIDENT') : [];
 }
 
-function appointmentRoles(auth: AdminAuth, target: string): string[] {
-    const own = target === auth.institutionCidNumber;
-    if (own || (auth.institutionCode === 'FRG' && /-CREG[A-Z0-9]-/.test(target))) {
+function appointmentRoles(auth: AdminAuth, target: GovernanceState): string[] {
+    const own = target.cidNumber === auth.institutionCidNumber;
+    if (own) {
         return auth.roleCodes.filter(role => role === 'LR' || role === systemAdministrator);
     }
     const presidential = presidentialRoles(auth);
-    if (presidential.length && !/-CREG[A-Z0-9]-/.test(target)) return presidential;
+    if (presidential.length && target.presidentialReview) return presidential;
+    if (!target.registryAppointment) return [];
     return auth.roleCodes.filter(role => role === 'CITY_REGISTRY_COMMISSIONER' || role === 'FEDERAL_REGISTRY_COMMISSIONER');
 }
 
@@ -1219,8 +1204,9 @@ function GovernanceTarget({ props, render }: {
     </>;
 }
 
-type AppointmentReviewState = ConfigurationState & { actorRoleCode: string };
+type AppointmentReviewState = ConfigurationState & { actorRoleCode: string; mode?: 0 | 1 };
 const appointmentPath = '/api/admin/institution/appointment/prepare';
+const presidentialConfigurationPath = '/api/admin/institution/presidential-configuration/prepare';
 
 export type GovernanceDraft = {
     title: string;
@@ -1274,6 +1260,7 @@ export function configurationCanSubmit(
     signers: readonly ConfigurationSigner[],
     approvals: readonly ConfigurationSigner[],
     submitter: ConfigurationSigner | undefined,
+    mode?: 0 | 1,
 ): boolean {
     const key = (signer: ConfigurationSigner) => JSON.stringify([signer.roleCode, signer.personCid]);
     const eligible = new Set(signers.map(key));
@@ -1284,13 +1271,14 @@ export function configurationCanSubmit(
         && administrators.length + representatives.length === signers.length
         && !!submitter && signed.has(key(submitter)) && signed.size === approvals.length
         && approvals.every(signer => eligible.has(key(signer)))
-        && (administrators.every(signer => signed.has(key(signer)))
-            || signed.size * 2 > eligible.size && representatives.some(signer => signed.has(key(signer))));
+        && ((mode !== 0 && administrators.every(signer => signed.has(key(signer)))
+                && (mode !== 1 || approvals.every(signer => signer.roleCode === systemAdministrator)))
+            || mode !== 1 && signed.size * 2 > eligible.size && representatives.some(signer => signed.has(key(signer))));
 }
 
 function configurationDraft(state: GovernanceState, changes: GovernanceChanges): boolean {
     return !!(changes.roleMutations?.length || changes.policy ||
-        changes.assignmentChanges?.some(change => state.roles.some(role => role.roleCode === change.roleCode && (!role.fixed || ['CITY_REGISTRY_COMMISSIONER', 'ACCOUNT_ADMINISTRATOR'].includes(role.roleCode)))));
+        changes.assignmentChanges?.some(change => state.roles.some(role => role.roleCode === change.roleCode && !role.fixed)));
 }
 
 function ConfigurationReview({ auth, state, draft, onClose, onSubmitted, appointment }: {
@@ -1311,14 +1299,24 @@ function ConfigurationReview({ auth, state, draft, onClose, onSubmitted, appoint
     const finalized = useRef<{ blockNumber: number } | null>(null);
     const operation = useRef<AbortController | null>(null);
     const { signChain, chainSignModal } = useChainSign('机构配置签名');
-    const review = appointment ?? state.configurationReview;
+    const presidential = !appointment && !!state.presidentialReview;
+    const review = appointment ?? state.presidentialReview ?? state.configurationReview;
     const signers = review?.signers ?? [];
     const ownRoles = signers.filter(signer => signer.personCid === auth.personCid && auth.roleCodes.includes(signer.roleCode));
     const selectedRole = appointment?.actorRoleCode ?? submitRole;
+    const commissionerRole = appointment && signers.find(
+        signer => signer.roleCode === federalCommissioner || signer.roleCode === cityRegistryCommissioner,
+    )?.roleCode;
+    const commissioners = proofs.filter(proof => proof.roleCode === commissionerRole).length;
+    const administrators = proofs.filter(proof => proof.roleCode === systemAdministrator).length;
+    const registryReady = new Set(proofs.map(proof => proof.personCid)).size === proofs.length &&
+        ((proofs.length === 2 && commissioners === 1 && administrators === 1) ||
+         (proofs.length === 3 && commissioners === 3));
     const ready = appointment && signers.length === 0 ? true
-        : appointment && signers.some(signer => signer.roleCode === 'PRESIDENT')
+        : commissionerRole ? registryReady
+        : presidential || (appointment && signers.some(signer => signer.roleCode === 'PRESIDENT'))
             ? proofs.length === 2 && ['LR', 'PRESIDENT'].every(role => proofs.some(proof => proof.roleCode === role))
-            : configurationCanSubmit(signers, proofs, ownRoles.find(signer => signer.roleCode === selectedRole));
+            : configurationCanSubmit(signers, proofs, ownRoles.find(signer => signer.roleCode === selectedRole), appointment?.mode);
     const canSubmit = ready && (signers.length === 0 ||
         proofs.some(proof => proof.roleCode === selectedRole && proof.accountId === auth.accountId));
     useEffect(() => () => { operation.current?.abort(); }, []);
@@ -1334,23 +1332,25 @@ function ConfigurationReview({ auth, state, draft, onClose, onSubmitted, appoint
             return adminRequest<PrepareInstitutionChainOutput & { verified?: boolean }>(appointmentPath, auth, {
                 method: 'POST', headers, signal,
                 body: JSON.stringify({ cidNumber: state.cidNumber, change: draft.appointment,
-                    actorRoleCode: appointment.actorRoleCode, expectedStateHash: appointment.stateHash, expiresAt: expires, signing }),
+                    actorRoleCode: appointment.actorRoleCode, mode: appointment.mode, expectedStateHash: appointment.stateHash, expiresAt: expires, signing }),
             });
         }
         if (!review) throw new Error('当前链尚未开放配置签署');
         const fresh = await getGovernanceState(auth, state.cidNumber);
         signal.throwIfAborted();
-        if (fresh.configurationReview?.stateHash !== review.stateHash) {
+        const freshReview = presidential ? fresh.presidentialReview : fresh.configurationReview;
+        if (freshReview?.stateHash !== review.stateHash) {
             throw new Error('配置或任职已变化，请关闭后重新审阅');
         }
-        buildGovernance(fresh, draft.changes, ownRoles[0]?.roleCode ?? '');
+        if (!presidential) buildGovernance(fresh, draft.changes, ownRoles[0]?.roleCode ?? '');
         const changes = draft.changes;
         const policy = changes.policy && { permissionChanges: changes.policy.permissionChanges, threshold: changes.policy.threshold };
         const headers = signing.phase === 'transaction'
             ? await passkeySubmitHeaders(auth, { 'content-type': 'application/json' })
             : { 'content-type': 'application/json' };
         signal.throwIfAborted();
-        return adminRequest<PrepareInstitutionChainOutput & { verified?: boolean }>('/api/admin/institution/configuration/prepare', auth, {
+        return adminRequest<PrepareInstitutionChainOutput & { verified?: boolean }>(
+            presidential ? presidentialConfigurationPath : '/api/admin/institution/configuration/prepare', auth, {
             method: 'POST', headers, signal,
             body: JSON.stringify({ cidNumber: state.cidNumber, expectedStateHash: review.stateHash, expiresAt: expires,
                 roleMutations: changes.roleMutations, assignmentChanges: changes.assignmentChanges,
@@ -1410,8 +1410,9 @@ function ConfigurationReview({ auth, state, draft, onClose, onSubmitted, appoint
             finalized.current = { blockNumber: receipt.blockNumber };
         }
         const applied = await getGovernanceState(auth, state.cidNumber);
-        if (applied.blockNumber < finalized.current.blockNumber || (!appointment && (!applied.configurationReview ||
-            applied.configurationReview.stateHash === review?.stateHash))) {
+        const appliedReview = presidential ? applied.presidentialReview : applied.configurationReview;
+        if (applied.blockNumber < finalized.current.blockNumber || (!appointment && (!appliedReview ||
+            appliedReview.stateHash === review?.stateHash))) {
             throw new Error('交易已最终确认，链上配置读取尚未更新');
         }
         signal.throwIfAborted();
@@ -1429,13 +1430,13 @@ function ConfigurationReview({ auth, state, draft, onClose, onSubmitted, appoint
           <Descriptions.Item key={index} label={row.label}><div>变更前 <IdentityCidText value={row.before || '无'} /></div>
             <div>变更后 <IdentityCidText value={row.after || '无'} /></div></Descriptions.Item>)}</Descriptions>
         {review && ownRoles.length > 0 ? <Space direction="vertical" style={{ width: '100%', marginTop: 16 }}>
-          <Typography.Text role="status">已签 {proofs.length}/{signers.length}，法定代表人{proofs.some(proof => proof.roleCode === 'LR') ? '已签' : '待签'}</Typography.Text>
+          <Typography.Text role="status">已签 {proofs.length}/{signers.length}</Typography.Text>
           <Select aria-label="选择签署岗位和人员" placeholder="选择签署岗位和人员" style={{ width: '100%' }}
             value={target} onChange={setTarget} disabled={busy} options={signers.map((signer, index) => ({
               value: index, label: `${signer.roleCode} · ${signer.personCid}${proofs.some(proof => proof.roleCode === signer.roleCode && proof.personCid === signer.personCid) ? ' · 已签' : ''}`,
             }))}/>
           <Input aria-label="签署钱包" placeholder="签署钱包（可选）" disabled={busy || !!pending.current} value={account} onChange={event => setAccount(event.target.value)}/>
-          <Button disabled={busy || !!pending.current || target === undefined || !signers.some(signer => signer.roleCode === 'LR')} onClick={() => void collect()}>扫码签署所选岗位</Button>
+          <Button disabled={busy || !!pending.current || target === undefined} onClick={() => void collect()}>扫码签署所选岗位</Button>
           {!appointment && ownRoles.length > 1 && <Select aria-label="提交岗位" placeholder="提交岗位" value={submitRole}
             disabled={busy} onChange={setSubmitRole} options={ownRoles.map(signer => ({ value: signer.roleCode, label: signer.roleCode }))}/>}
         </Space> : !appointment && <Alert type="info" message="当前身份没有可用的配置签署岗位"/>}
@@ -1448,10 +1449,15 @@ function ProtectedAppointmentReview({ auth, state, draft, onClose, onSubmitted }
     auth: AdminAuth; state: GovernanceState; draft: GovernanceDraft;
     onClose: () => void; onSubmitted: () => void;
 }) {
-    const roles = draft.appointment?.kind === 'governmentOffice' ? governmentAppointmentRoles(auth)
-        : draft.appointment?.kind === 'governmentResidence' ? auth.roleCodes.filter(role => role === 'FEDERAL_REGISTRY_COMMISSIONER')
-        : appointmentRoles(auth, state.cidNumber);
-    const [role, setRole] = useState(roles[0]);
+    const ownSystem = auth.institutionCidNumber === state.cidNumber &&
+        ['representative', 'administrator', 'accountAdministrators', 'registryCommissioners'].includes(draft.appointment?.kind ?? '');
+    const [mode, setMode] = useState<0 | 1>(() => state.configurationReview?.signers.some(signer => signer.roleCode === 'LR') ? 0 : 1);
+    const appointmentRoleCodes = draft.appointment?.kind === 'governmentOffice' ? governmentAppointmentRoles(auth)
+        : draft.appointment?.kind === 'governmentResidence' ? auth.roleCodes.filter(role => role === federalCommissioner)
+        : appointmentRoles(auth, state);
+    const roles = ownSystem && mode === 1 ? appointmentRoleCodes.filter(role => role === systemAdministrator) : appointmentRoleCodes;
+    const [selectedRole, setRole] = useState(roles[0]);
+    const role = roles.includes(selectedRole) ? selectedRole : roles[0];
     const [busy, setBusy] = useState(false);
     const [review, setReview] = useState<AppointmentReviewState>();
     const controller = useRef<AbortController | null>(null);
@@ -1462,11 +1468,11 @@ function ProtectedAppointmentReview({ auth, state, draft, onClose, onSubmitted }
         controller.current = check;
         setBusy(true);
         try {
-            const stateAt = await adminRequest<ConfigurationState>(appointmentPath, auth, {
+            const stateAt = await adminRequest<{ expectedStateHash: string; signers: ConfigurationSigner[] }>(appointmentPath, auth, {
                 method: 'POST', headers: {'content-type': 'application/json'}, signal: check.signal,
-                body: JSON.stringify({ cidNumber: state.cidNumber, actorRoleCode: role, change: draft.appointment }),
+                body: JSON.stringify({ cidNumber: state.cidNumber, actorRoleCode: role, change: draft.appointment, mode: ownSystem ? mode : undefined }),
             });
-            if (!check.signal.aborted) setReview({ ...stateAt, actorRoleCode: role });
+            if (!check.signal.aborted) setReview({ stateHash: stateAt.expectedStateHash, signers: stateAt.signers, actorRoleCode: role, mode: ownSystem ? mode : undefined });
         } catch (error) {
             if (!check.signal.aborted) notice.error(error, '任免审阅失败');
         } finally {
@@ -1479,6 +1485,8 @@ function ProtectedAppointmentReview({ auth, state, draft, onClose, onSubmitted }
         <Descriptions column={1} bordered size="small">{draft.rows.map((row, index) =>
             <Descriptions.Item key={index} label={row.label}><div>变更前 <IdentityCidText value={row.before || '无'}/></div>
                 <div>变更后 <IdentityCidText value={row.after || '无'}/></div></Descriptions.Item>)}</Descriptions>
+        {ownSystem && <Select aria-label="系统联署方式" value={mode} onChange={setMode} disabled={busy}
+            options={[{value: 0, label: '法代参与的严格多数'}, {value: 1, label: '全体系统管理员签署'}]}/>}
         <Select aria-label="任免发起岗位" value={role} onChange={setRole} disabled={busy}
             options={roles.map(code => ({value: code, label: code}))}/>
     </Modal>;
@@ -1608,9 +1616,13 @@ function AssignmentsPanel(props: GovernanceViewProps) {
     const writable = props.canWrite !== false && (governanceProposers(props.auth, state).length > 0 ||
         (props.auth.institutionCidNumber === state.cidNumber && !!state.configurationReview?.signers.some(
             signer => signer.personCid === props.auth.personCid && props.auth.roleCodes.includes(signer.roleCode))));
-    const protectedWritable = props.canWrite !== false && role?.roleCode === systemAdministrator
-        && appointmentRoles(props.auth, state.cidNumber).length > 0;
-    const cityCommissioner = role?.roleCode === 'CITY_REGISTRY_COMMISSIONER' && props.auth.institutionCidNumber === state.cidNumber;
+    const own = props.auth.institutionCidNumber === state.cidNumber;
+    const actingRegistry = props.auth.institutionCode === 'FRG' || props.auth.institutionCode === 'CREG';
+    const registrarEligible = !actingRegistry || own || !!state.registryAppointment;
+    const commissionerRole = role?.roleCode === cityRegistryCommissioner || role?.roleCode === federalCommissioner;
+    const protectedWritable = props.canWrite !== false && registrarEligible &&
+        (role?.roleCode === systemAdministrator || (role?.roleCode === 'ACCOUNT_ADMINISTRATOR' && (own || state.registryAppointment))
+            || (own && commissionerRole)) && appointmentRoles(props.auth, state).length > 0;
     const governmentOffice = state.governmentOffices?.find(office => office.roleCode === role?.roleCode);
     const canCertifyResidence = props.canWrite !== false
         && props.auth.institutionCidNumber === state.cidNumber
@@ -1619,7 +1631,8 @@ function AssignmentsPanel(props: GovernanceViewProps) {
         if (!role)
             return;
         try {
-            const assignments = assignmentRows(state, protectedWritable ? { ...role, minAssignments: 0 } : role, rows);
+            const assignments = assignmentRows(state, protectedWritable &&
+                role.roleCode === systemAdministrator ? { ...role, minAssignments: 0 } : role, rows);
             let appointment: AppointmentChange | undefined;
             if (protectedWritable && role.roleCode === systemAdministrator) {
                 const before = role.assignments.map(a => a.personCid);
@@ -1630,6 +1643,12 @@ function AssignmentsPanel(props: GovernanceViewProps) {
                     throw new Error('每次增加、移除或替换一名系统管理员');
                 appointment = {kind: 'administrator', previous: removed[0], person: added[0]};
             }
+            if (protectedWritable && role.roleCode === 'ACCOUNT_ADMINISTRATOR') {
+                appointment = { kind: 'accountAdministrators', people: assignments.map(row => row.personCid) };
+            }
+            if (protectedWritable && commissionerRole) {
+                appointment = { kind: 'registryCommissioners', members: assignments.map(({personCid, termStart, termEnd}) => ({personCid, termStart, termEnd})) };
+            }
             setDraft({ title: '确认岗位任职变更', appointment,
                 changes: { assignmentChanges: [{ roleCode: role.roleCode, assignments }] },
                 rows: [{ label: role.roleName, before: assignmentSummary(state, role.termRequired, role.assignments), after: assignmentSummary(state, role.termRequired, assignments) }] });
@@ -1639,12 +1658,12 @@ function AssignmentsPanel(props: GovernanceViewProps) {
             notice.error(e, '任职校验失败');
         }
     };
-    return <DirectoryCard title="任职管理" actions={<Space><Button onClick={reload}>刷新</Button><Button type="primary" disabled={!role?.active || !!governmentOffice || !(protectedWritable || (writable && (!role.assignmentLocked || cityCommissioner)))} onClick={() => { setRows(role.assignments.map(a => ({ personCid: a.personCid, start: dateFromDay(a.termStart), end: dateFromDay(a.termEnd) }))); setEdit(true); }}>发起任职变更</Button></Space>}>
+    return <DirectoryCard title="任职管理" actions={<Space><Button onClick={reload}>刷新</Button><Button type="primary" disabled={!role?.active || !!governmentOffice || !(protectedWritable || (writable && !role.assignmentLocked))} onClick={() => { setRows(role.assignments.map(a => ({ personCid: a.personCid, start: dateFromDay(a.termStart), end: dateFromDay(a.termEnd) }))); setEdit(true); }}>发起任职变更</Button></Space>}>
     <Space style={{ marginBottom: 16 }}><Typography.Text>岗位</Typography.Text><Select aria-label="所选岗位" style={{ minWidth: 240 }} value={role?.roleCode} onChange={setRoleCode} options={state.roles.map(r => ({ value: r.roleCode, label: r.roleName }))}/></Space>
     {role && governmentOffice && <GovernmentOfficePanel key={role.roleCode} office={governmentOffice}
         role={role} auth={props.auth} canWrite={props.canWrite !== false} onDraft={setDraft}/>}
     {canCertifyResidence && <GovernmentResidencePanel onDraft={setDraft}/>}
-    {role?.assignmentLocked && !governmentOffice && !protectedWritable && !cityCommissioner && <Alert style={{ marginTop: 16 }} type="info" message={role.roleCode === state.legalRoleCode ? '法定代表人专属任职请在法定代表人页面办理' : '该岗位涉及专属治理或专属人员任免，本页只读'}/>}
+    {role?.assignmentLocked && !governmentOffice && !protectedWritable && <Alert style={{ marginTop: 16 }} type="info" message={role.roleCode === state.legalRoleCode ? '法定代表人专属任职请在法定代表人页面办理' : '该岗位涉及专属治理或专属人员任免，本页只读'}/>}
     <Table className="onchina-list-surface" rowKey="personCid" pagination={false} dataSource={role?.assignments ?? []} columns={[
             { title: '任职人员', render: (_, a) => a.personCid },
             { title: '任期开始', render: (_, a) => role?.termRequired ? dateFromDay(a.termStart) || '-' : '无任期' },
@@ -1820,14 +1839,17 @@ function RolesPanel(props: GovernanceViewProps) {
     const [permissionDetails, setPermissionDetails] = useState<GovernanceRole | null>(null);
     if (!state)
         return <GovernanceStatus loading={loading} error={error} reload={reload}/>;
-    const writable = props.canWrite !== false && props.auth.institutionCidNumber === state.cidNumber &&
-        !!state.configurationReview?.signers.some(signer => signer.personCid === props.auth.personCid && props.auth.roleCodes.includes(signer.roleCode));
+    const own = props.auth.institutionCidNumber === state.cidNumber;
+    const presidential = !own && !!state.presidentialReview;
+    const writeReview = own ? state.configurationReview : state.presidentialReview;
+    const writable = props.canWrite !== false &&
+        !!writeReview?.signers.some(signer => signer.personCid === props.auth.personCid && props.auth.roleCodes.includes(signer.roleCode));
     const createDraft = () => {
         try {
             if (!name.trim() || !permissions.length || !Number.isInteger(seats) || seats! < 1 || seats! > state.maxSeats)
                 throw new Error('请填写岗位名称并添加权限');
-            const targets = assignmentRows(state, { termRequired: term, minAssignments: 0, maxAssignments: seats ?? 0 }, assignments);
-            setDraft({ title: '确认岗位创建', changes: { roleMutations: [{ mutation: 'CREATE', roleName: name.trim(), termRequired: term, seats, permissions, assignments: targets }] }, rows: [{ label: '席位容量', before: '未创建', after: String(seats) }, { label: '岗位名称', before: '未创建', after: name.trim() }, { label: '岗位权限', before: '无', after: permissions.map(permissionLabel).join('；') }, { label: '任期规则', before: '无', after: term ? '要求任期' : '无任期' }, { label: '初始任职', before: '无', after: assignmentSummary(state, term, targets) }] });
+            const targets = presidential ? [] : assignmentRows(state, { termRequired: term, minAssignments: 0, maxAssignments: seats ?? 0 }, assignments);
+            setDraft({ title: '确认岗位创建', changes: { roleMutations: [{ mutation: 'CREATE', roleName: name.trim(), termRequired: term, seats, permissions, assignments: targets }] }, rows: [{ label: '席位容量', before: '未创建', after: String(seats) }, { label: '岗位名称', before: '未创建', after: name.trim() }, { label: '岗位权限', before: '无', after: permissions.map(permissionLabel).join('；') }, { label: '任期规则', before: '无', after: term ? '要求任期' : '无任期' }, ...(presidential ? [] : [{ label: '初始任职', before: '无', after: assignmentSummary(state, term, targets) }])] });
             setCreating(false);
         }
         catch (e) {
@@ -1851,13 +1873,13 @@ function RolesPanel(props: GovernanceViewProps) {
                     changes: { policy: { permissionChanges: [{ roleCode: role.roleCode, permissions }] } }, rows: [{ label: role.roleName, before: role.permissions.map(permissionLabel).join('；'), after: permissions.map(permissionLabel).join('；') }] });
             } else {
                 if (!Number.isInteger(seats) || seats! < 1 || seats! > state.maxSeats) throw new Error('岗位席位无效');
-                const targets = assignmentRows(state, { termRequired: term, minAssignments: 0, maxAssignments: seats! }, assignments);
-                if (!enabled && targets.length) throw new Error('停用岗位必须同案清空任职');
-                setDraft({ title: '确认岗位属性及任职变更', changes: { roleMutations: [{ mutation: 'CONFIGURE', roleCode: role.roleCode, seats, termRequired: term, active: enabled }], assignmentChanges: [{ roleCode: role.roleCode, assignments: targets }] }, rows: [
+                const targets = presidential ? role.assignments : assignmentRows(state, { termRequired: term, minAssignments: 0, maxAssignments: seats! }, assignments);
+                if (!enabled && targets.length) throw new Error(presidential ? '该岗位仍有任职，请先由目标机构处理' : '停用岗位必须同案清空任职');
+                setDraft({ title: presidential ? '确认岗位属性变更' : '确认岗位属性及任职变更', changes: { roleMutations: [{ mutation: 'CONFIGURE', roleCode: role.roleCode, seats, termRequired: term, active: enabled }], assignmentChanges: presidential ? undefined : [{ roleCode: role.roleCode, assignments: targets }] }, rows: [
                     { label: '席位', before: String(role.seats), after: String(seats) },
                     { label: '任期', before: role.termRequired ? '要求任期' : '无任期', after: term ? '要求任期' : '无任期' },
                     { label: '状态', before: role.active ? '启用' : '停用', after: enabled ? '启用' : '停用' },
-                    { label: '任职', before: assignmentSummary(state, role.termRequired, role.assignments), after: assignmentSummary(state, term, targets) },
+                    ...(presidential ? [] : [{ label: '任职', before: assignmentSummary(state, role.termRequired, role.assignments), after: assignmentSummary(state, term, targets) }]),
                 ] });
             }
             setEditing(null);
@@ -1874,15 +1896,19 @@ function RolesPanel(props: GovernanceViewProps) {
       <Input.Search aria-label="搜索岗位名称" placeholder="搜索岗位名称" value={query} onChange={e => setQuery(e.target.value)} style={{ maxWidth: 360 }}/>
       <Button onClick={() => { setPermissionDetails(null); reload(); }}>刷新</Button>
 
-      {state.configurationReview && <Button disabled={!writable} onClick={() => { setThreshold(state.governanceThreshold ?? undefined); setThresholdEditing(true); }}>治理阈值</Button>}
-      <Button type="primary" disabled={!writable} onClick={() => setChoosingKind(true)}>新增岗位</Button>
+      {own && state.configurationReview && <Button disabled={!writable} onClick={() => { setThreshold(state.governanceThreshold ?? undefined); setThresholdEditing(true); }}>治理阈值</Button>}
+      <Button type="primary" disabled={!writable} onClick={() => {
+          if (presidential) {
+              setName(''); setTerm(false); setSeats(undefined); setPermissions([]); setAssignments([]); setStep(0); setCreating(true);
+          } else setChoosingKind(true);
+      }}>新增岗位</Button>
     </Space>}>
     <Table className="onchina-list-surface" rowKey="roleCode" pagination={false} tableLayout="fixed" scroll={{ x: 960 }} dataSource={state.roles.filter(r => r.roleName.includes(query))} columns={[
             { title: '岗位名称', dataIndex: 'roleName', width: 160 }, { title: '席位容量', dataIndex: 'seats', width: 88 }, { title: '岗位类型', width: 100, render: (_, r) => r.fixed ? '固定岗位' : '自定义' },
             { title: '权限摘要', render: (_, r) => <PermissionSummary role={r} onMore={() => setPermissionDetails(r)}/> },
             { title: '有效任职', width: 88, render: (_, r) => `${r.assignments.filter(a => a.effective).length} 人` },
             { title: '任期规则', width: 100, render: (_, r) => r.termRequired ? '有任期' : '无任期' },
-            { title: '操作', width: 200, render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{(writable && state.configurationReview) && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button></>}{(writable && state.configurationReview) && !r.fixed && r.roleCode.startsWith('R_') && <Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button>}{writable && r.active && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
+            { title: '操作', width: 200, render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button></>}{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button>}{writable && (r.active || presidential) && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
         ]}/>
     <Modal title="全部权限" open={!!permissionDetails} onCancel={() => setPermissionDetails(null)} zIndex={CID_MODAL_Z_INDEX.business}
       footer={<Button onClick={() => setPermissionDetails(null)}>关闭</Button>}>
@@ -1902,14 +1928,14 @@ function RolesPanel(props: GovernanceViewProps) {
         }}>链下岗位</Button>}
       </Space>
     </Modal>
-    <Modal cancelText="取消" title="创建岗位" open={creating} onCancel={() => setCreating(false)} width={820} zIndex={CID_MODAL_Z_INDEX.business} footer={<Space><Button onClick={() => setCreating(false)}>取消</Button><Button disabled={step === 0} onClick={() => setStep(step - 1)}>上一步</Button>{step < 2 ? <Button onClick={() => {
+    <Modal cancelText="取消" title="创建岗位" open={creating} onCancel={() => setCreating(false)} width={820} zIndex={CID_MODAL_Z_INDEX.business} footer={<Space><Button onClick={() => setCreating(false)}>取消</Button><Button disabled={step === 0} onClick={() => setStep(step - 1)}>上一步</Button>{step < (presidential ? 1 : 2) ? <Button onClick={() => {
                     if (step === 0 && !name.trim()) {
                         notice.error(new Error('请填写岗位名称'));
                         return;
                     }
                     setStep(step + 1);
                 }}>下一步</Button> : <Button type="primary" onClick={createDraft}>核对变更</Button>}</Space>}>
-      <Steps size="small" current={step} items={[{ title: '基本信息' }, { title: '权限与任期' }, { title: '可选初始任职' }]}/>
+      <Steps size="small" current={step} items={[{ title: '基本信息' }, { title: '权限与任期' }, ...(presidential ? [] : [{ title: '可选初始任职' }])]}/>
       {step === 0 && <Form layout="vertical"><Form.Item label="岗位名称"><Input aria-label="新岗位名称" maxLength={128} value={name} onChange={e => setName(e.target.value)}/></Form.Item><Form.Item label="席位数量"><InputNumber aria-label="新岗位席位数量" min={1} max={state.maxSeats} precision={0} value={seats} onChange={v => setSeats(v ?? undefined)}/></Form.Item><Typography.Text type="secondary">岗位码由链端生成。</Typography.Text></Form>}
       {step === 1 && <Space direction="vertical" style={{ width: '100%', marginTop: 16 }}><Checkbox checked={term} onChange={e => setTerm(e.target.checked)}>要求任期</Checkbox>
         <PermissionEditor permissions={permissions} onChange={setPermissions} moduleTag={state.moduleTag}/>
@@ -1932,13 +1958,15 @@ function RolesPanel(props: GovernanceViewProps) {
         }} okText={mode === 'view' ? '关闭' : '核对变更'}>
       {mode === 'view' ? <><p>岗位码：{selected?.roleCode}</p><p>岗位名称：{selected?.roleName}</p><p>权限：{selected?.permissions.map(permissionLabel).join('；') || '无'}</p></> : <Input aria-label="新岗位名称" value={name} onChange={e => setName(e.target.value)} maxLength={128}/>}
     </Modal>
-    <Modal cancelText="取消" open={!!editing} title={editing?.kind === 'permissions' ? '原生权限政策' : '岗位属性及任职'} onCancel={() => setEditing(null)} onOk={finishEdit} okText="核对变更" width={820} zIndex={CID_MODAL_Z_INDEX.business}>
+    <Modal cancelText="取消" open={!!editing} title={editing?.kind === 'permissions' ? '原生权限政策' : presidential ? '岗位属性' : '岗位属性及任职'} onCancel={() => setEditing(null)} onOk={finishEdit} okText="核对变更" width={820} zIndex={CID_MODAL_Z_INDEX.business}>
       {editing?.kind === 'permissions' ? <PermissionEditor permissions={permissions} onChange={setPermissions} moduleTag={state.moduleTag}/> : <Space direction="vertical" style={{ width: '100%' }}>
         <Form.Item label="目标席位"><InputNumber aria-label="目标席位" min={1} max={state.maxSeats} precision={0} value={seats} onChange={value => setSeats(value ?? undefined)}/></Form.Item>
         <Checkbox checked={term} onChange={event => setTerm(event.target.checked)}>要求任期</Checkbox>
         <Checkbox checked={enabled} onChange={event => setEnabled(event.target.checked)}>启用岗位</Checkbox>
-        <AssignmentEditor state={state} termRequired={term} rows={assignments} onChange={setAssignments}/>
-        <Button danger onClick={() => setAssignments([])}>清空本次目标任职</Button>
+        {!presidential && <>
+          <AssignmentEditor state={state} termRequired={term} rows={assignments} onChange={setAssignments}/>
+          <Button danger onClick={() => setAssignments([])}>清空本次目标任职</Button>
+        </>}
       </Space>}
     </Modal>
     <Modal cancelText="取消" title="共同治理阈值" open={thresholdEditing} onCancel={() => setThresholdEditing(false)} zIndex={CID_MODAL_Z_INDEX.business} onOk={() => {
@@ -1999,7 +2027,10 @@ function RepresentativePanel(props: RepresentativeProps) {
   }, [representativeCid, state?.blockHash, props.institution, props.cidNumber, props.auth.accessToken, photoRevision]);
   if (!state) return <GovernanceStatus loading={loading} error={error} reload={reload}/>;
   const role = state.roles.find(r => r.roleCode === state.legalRoleCode && r.active);
-  const writable = role?.seats === 1 && appointmentRoles(props.auth, state.cidNumber).length > 0;
+  const writable = role?.seats === 1 &&
+      ((props.auth.institutionCode !== 'FRG' && props.auth.institutionCode !== 'CREG')
+          || props.auth.institutionCidNumber === state.cidNumber || !!state.registryAppointment) &&
+      appointmentRoles(props.auth, state).length > 0;
   const current = state.representative;
   const institution = props.institution ?? photoInstitution;
   const photo = current && institution?.cidNumber === props.cidNumber && institution.legalRepresentative?.cid_number === current.personCid

@@ -1,0 +1,120 @@
+{
+  "cases": [
+    {
+      "encoded_hex": "684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d424552",
+      "expected": {
+        "cid_number": "LN001-NRC0G-944805165-2026",
+        "role_code": "COMMITTEE_MEMBER"
+      },
+      "name": "role_subject_nrc_committee",
+      "type": "RoleSubject"
+    },
+    {
+      "encoded_hex": "1c7265732d69737300000000",
+      "expected": {
+        "action_code": 0,
+        "module_tag": "res-iss"
+      },
+      "name": "business_action_resolution_issuance",
+      "type": "BusinessActionId"
+    },
+    {
+      "encoded_hex": "684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245521c7265732d6973730000000000",
+      "expected": {
+        "action_code": 0,
+        "cid_number": "LN001-NRC0G-944805165-2026",
+        "module_tag": "res-iss",
+        "operation": "propose",
+        "role_code": "COMMITTEE_MEMBER"
+      },
+      "name": "permission_resolution_issuance_propose",
+      "type": "RoleBusinessPermission"
+    },
+    {
+      "encoded_hex": "010707070707070707070707070707070707070707070707070707070707070707",
+      "expected": {
+        "account_hex": "0707070707070707070707070707070707070707070707070707070707070707",
+        "kind": "personal_multisig"
+      },
+      "name": "authorization_personal_multisig",
+      "type": "AuthorizationSubject"
+    },
+    {
+      "encoded_hex": "1c7265732d697373000000001c7265732d69737300684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245520c00684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d42455200685a533030312d50524330452d3031363937343037352d3230323640434f4d4d49545445455f4d454d42455200685a533030312d50524230382d3233333338343637372d32303236204449524543544f5201abababababababababababababababababababababababababababababababab",
+      "expected": {
+        "action_code": 0,
+        "business_object_hash": "abababababababababababababababababababababababababababababababab",
+        "module_tag": "res-iss",
+        "proposal_owner": "res-iss",
+        "proposer": {
+          "cid_number": "LN001-NRC0G-944805165-2026",
+          "kind": "institution",
+          "role_code": "COMMITTEE_MEMBER"
+        },
+        "voters": [
+          {
+            "cid_number": "LN001-NRC0G-944805165-2026",
+            "kind": "institution",
+            "role_code": "COMMITTEE_MEMBER"
+          },
+          {
+            "cid_number": "ZS001-PRC0E-016974075-2026",
+            "kind": "institution",
+            "role_code": "COMMITTEE_MEMBER"
+          },
+          {
+            "cid_number": "ZS001-PRB08-233384677-2026",
+            "kind": "institution",
+            "role_code": "DIRECTOR"
+          }
+        ],
+        "voting_engine": "joint"
+      },
+      "name": "vote_plan_resolution_issuance_joint",
+      "type": "VotePlan"
+    }
+  ],
+  "description": "机构岗位权限与 VotePlan SCALE 金标",
+  "discriminants": {
+    "authorization_subject": {
+      "institution": 0,
+      "personal_multisig": 1
+    },
+    "role_permission_operation": {
+      "propose": 0,
+      "vote": 1
+    },
+    "voting_engine_kind": {
+      "election": 2,
+      "internal": 0,
+      "joint": 1,
+      "legislation": 3
+    }
+  },
+  "frozen_institution_voters": {
+    "cid_number": "LN001-NRC0G-944805165-2026",
+    "original_ticket_hex": "0x684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d4245521111111111111111111111111111111111111111111111111111111111111111",
+    "revisions": [
+      0,
+      6
+    ],
+    "role_code": "COMMITTEE_MEMBER",
+    "versions_hex": "0x081111111111111111111111111111111111111111111111111111111111111111000000000000000022222222222222222222222222222222222222222222222222222222222222220600000000000000",
+    "voters_hex": "0x0811111111111111111111111111111111111111111111111111111111111111112222222222222222222222222222222222222222222222222222222222222222",
+    "wallets": [
+      "0x1111111111111111111111111111111111111111111111111111111111111111",
+      "0x2222222222222222222222222222222222222222222222222222222222222222"
+    ]
+  },
+  "generated_by": "runtime/src/tests/metadata.rs: runtime_fixture_contracts",
+  "role_voters": {
+    "cid_number": "LN001-NRC0G-944805165-2026",
+    "role_code": "COMMITTEE_MEMBER",
+    "person_cids": [
+      "CN220-CTZN2-198805200-2026",
+      "CN951-CTZN1-539598435-2026"
+    ],
+    "voters_hex": "0x0868434e3232302d43545a4e322d3139383830353230302d3230323668434e3935312d43545a4e312d3533393539383433352d32303236",
+    "original_ticket_hex": "0x684c4e3030312d4e524330472d3934343830353136352d3230323640434f4d4d49545445455f4d454d42455268434e3232302d43545a4e322d3139383830353230302d32303236"
+  }
+}

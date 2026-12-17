@@ -141,7 +141,7 @@ fn verified_prefix_move_is_not_an_immutable_write_but_ordinary_same_value_write_
     let after = RuntimeStorage::from_metadata(original.as_slice()).unwrap();
     let old = nodedesktop::storage::prefix(b"GenesisPallet", b"CitizensDeclaration");
     let key = nodedesktop::storage::prefix(b"Genesis", b"CitizensDeclaration");
-    let value = primitives::genesis::CITIZENS.as_bytes().to_vec().encode();
+    let value = genesis::genesis::CITIZENS.as_bytes().to_vec().encode();
     let state = BTreeMap::from([(old.clone(), value.clone())]);
     let read = |k: &[u8]| Ok(state.get(k).cloned());
     let moved = BTreeMap::from([(old.clone(), None), (key.clone(), Some(value.clone()))]);

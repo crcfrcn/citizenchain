@@ -16,13 +16,13 @@ mod kind {
         if let Some(workspace) = catalog.workspace(institution_code) {
             return workspace.kind;
         }
-        let Some(code) = primitives::cid::code::institution_code_from_str(institution_code) else {
+        let Some(code) = genesis::cid::code::institution_code_from_str(institution_code) else {
             return WorkspaceKind::Public;
         };
-        if primitives::cid::code::is_private_legal_code(&code) {
+        if genesis::cid::code::is_private_legal_code(&code) {
             return WorkspaceKind::Private;
         }
-        if primitives::cid::code::is_unincorporated_code(&code) {
+        if genesis::cid::code::is_unincorporated_code(&code) {
             return WorkspaceKind::Unincorporated;
         }
         WorkspaceKind::Public

@@ -1,0 +1,44 @@
+{
+  "sign_request": {
+    "p": "QR_V1",
+    "k": 1,
+    "i": "developer-upgrade-public-fixture",
+    "e": 1800000000,
+    "b": {
+      "a": 3074,
+      "g": 1,
+      "u": "1DWTxxX90xxhFBq9BKmf1oIshViFTM3jmlaE56Vton0",
+      "d": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8"
+    }
+  },
+  "sign_response": "{\n  \"p\": \"QR_V1\",\n  \"k\": 2,\n  \"i\": \"req_01HXYZ4VQK8NRPM2G7FJD9TBC3\",\n  \"e\": 1712650090,\n  \"b\": {\n    \"u\": \"1DWTxxX90xxhFBq9BKmf1oIshViFTM3jmlaE56Vton0\",\n    \"s\": \"qqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqqg\"\n  }\n}\n",
+  "user_contact": {
+    "p": "QR_V1",
+    "k": 3,
+    "b": {
+      "c": "CN001-CTZN-000000001-2026",
+      "chain_id": "citizenchain-cn",
+      "genesis_hash": "0xabababababababababababababababababababababababababababababababab"
+    }
+  },
+  "user_transfer": {
+    "p": "QR_V1",
+    "k": 4,
+    "i": "pay_01HXYZ4VQK8NRPM2G7FJD9TBC3",
+    "e": 1712650090,
+    "b": {
+      "n": "0x1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809",
+      "v": "12.34",
+      "t": "GMB",
+      "m": "午餐",
+      "l": "CN001-SFGF-000000001-2026"
+    }
+  },
+  "account_id_code": {
+    "p": "QR_V1",
+    "k": 5,
+    "b": {
+      "n": "0x1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f809"
+    }
+  }
+}

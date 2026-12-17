@@ -1,8 +1,9 @@
 //! 读取准确最终块上下文并构造GRANDPA更换持钥证明。 / Read the exact final block context and construct the GRANDPA replacement key holding certificate.
 
-use crate::key::request::COMMITTEE_ROLE_CODE;
 use codec::DecodeAll;
 use codec::Encode;
+use entitybase::configuration::{ConfigurationState, RoleApproval};
+use manage::grandpakey::{GrandpaKeyChange, GrandpaKeyProofPayload};
 
 use serde_json::Value;
 
@@ -35,7 +36,7 @@ pub fn finalized_context() -> Result<(String, u64), String> {
 
 fn cid_scale(actor_cid_number: &str) -> Result<Vec<u8>, String> {
     if actor_cid_number.is_empty()
-        || actor_cid_number.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize
+        || actor_cid_number.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize
     {
         return Err("actor_cid_number 超出链上 CID 范围".to_string());
     }
@@ -48,7 +49,7 @@ pub fn fetch_current_public_key(
     finalized_hash: &str,
 ) -> Result<[u8; 32], String> {
     let key = nodeclient::query::map_key(
-        "GrandpaKey",
+        "manage",
         "CurrentGrandpaKeys",
         &cid_scale(actor_cid_number)?,
     );
@@ -65,7 +66,7 @@ pub(crate) fn fetch_proof_nonce(
     finalized_hash: &str,
 ) -> Result<u64, String> {
     let key = nodeclient::query::map_key(
-        "GrandpaKey",
+        "manage",
         "NextGrandpaKeyProofNonce",
         &cid_scale(actor_cid_number)?,
     );
@@ -109,49 +110,38 @@ pub(crate) fn signer_account_id(signer_public_key: &str) -> Result<AccountId32, 
     )?))
 }
 
+pub(crate) fn governance_state(cid: &str, at: &str) -> Result<ConfigurationState, String> {
+    let response = nodeclient::signing::rpc_post(
+        "state_call",
+        serde_json::json!([
+            "InstitutionApi_system_management_state",
+            format!("0x{}", hex::encode(cid.as_bytes().encode())),
+            at,
+        ]),
+    )?;
+    let raw = response.as_str().ok_or("系统管理名册返回无效")?;
+    let bytes = hex::decode(raw.trim_start_matches("0x")).map_err(|e| e.to_string())?;
+    Option::<ConfigurationState>::decode_all(&mut bytes.as_slice())
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "找不到机构系统管理名册".into())
+}
+
 pub(crate) fn build_runtime_call(
-    actor_cid_number: &str,
-    new_public_key: [u8; 32],
-    proof_nonce: u64,
-    proof_expires_at: u32,
-    new_key_signature: [u8; 64],
+    proof: &GrandpaKeyProofPayload<AccountId32, u32, sp_core::H256>,
+    change: &GrandpaKeyChange<u32>,
     old_key_signature: Option<[u8; 64]>,
-) -> Result<Vec<u8>, String> {
-    let actor_cid_number = actor_cid_number
-        .as_bytes()
-        .to_vec()
-        .try_into()
-        .map_err(|_| "actor_cid_number 超出链上 CID 范围".to_string())?;
-    let actor_role_code = COMMITTEE_ROLE_CODE
-        .to_vec()
-        .try_into()
-        .map_err(|_| "委员岗位码超出链上范围".to_string())?;
-    let call = match old_key_signature {
-        Some(old_key_signature) => runtime::RuntimeCall::GrandpaKey(
-            grandpakey::Call::<runtime::Runtime>::schedule_grandpa_key_rotation {
-                actor_cid_number,
-                actor_role_code,
-                new_public_key,
-                proof_nonce,
-                proof_expires_at,
-                old_public_key_signature: old_key_signature,
-                new_public_key_signature: new_key_signature,
-            },
-        ),
-        None => runtime::RuntimeCall::GrandpaKey(
-            grandpakey::Call::<runtime::Runtime>::propose_emergency_grandpa_key_recovery {
-                actor_cid_number,
-                actor_role_code,
-                new_public_key,
-                proof_nonce,
-                proof_expires_at,
-                new_public_key_signature: new_key_signature,
-            },
-        ),
-    };
-    Ok(call.encode())
+    new_key_signature: [u8; 64],
+    approvals: &[RoleApproval<AccountId32>],
+) -> Vec<u8> {
+    let mut bytes = vec![15, if old_key_signature.is_some() { 2 } else { 3 }];
+    (&proof.actor_cid_number, &proof.actor_role_code, change).encode_to(&mut bytes);
+    if let Some(signature) = old_key_signature {
+        signature.encode_to(&mut bytes);
+    }
+    new_key_signature.encode_to(&mut bytes);
+    approvals.encode_to(&mut bytes);
+    bytes
 }
 
 #[cfg(test)]
-#[path = "../tests/key/unit.rs"]
-mod unit_tests;
+mod unit_tests { test_key_proof!(); }

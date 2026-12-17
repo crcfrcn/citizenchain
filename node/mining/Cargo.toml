@@ -19,13 +19,13 @@ codec = { workspace = true, default-features = true }
 frame-metadata = "=23.0.1"
 futures = { workspace = true }
 hex = "=0.4.3"
-identity = { path = "../../runtime/misc/identity", default-features = true }
+identity = { path = "../../runtime/other/identity", default-features = true }
 log = { workspace = true, default-features = true }
 nodeclient = { path = "../client" }
 nodecontrol = { path = "../control" }
 nodedesktop = { path = "../desktop" }
 ocl = { version = "0.19", optional = true }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 runtime = { workspace = true }
 sc-client-api = { workspace = true, default-features = true }
 sc-consensus-pow = { workspace = true, default-features = true }

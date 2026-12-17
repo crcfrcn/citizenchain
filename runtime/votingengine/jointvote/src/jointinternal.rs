@@ -8,26 +8,26 @@ use frame_support::{
 use sp_runtime::traits::{SaturatedConversion, Saturating};
 use sp_runtime::DispatchError;
 
-use primitives::cid::country::country_cb::COUNTRY_CB;
-use primitives::cid::country::country_ch::COUNTRY_CH;
-use primitives::count_const::{
+use genesis::cid::country::country_cb::COUNTRY_CB;
+use genesis::cid::country::country_ch::COUNTRY_CH;
+use genesis::core_const::{
     JOINT_VOTE_TOTAL, NRC_JOINT_VOTE_WEIGHT, PRB_JOINT_VOTE_WEIGHT, PRC_JOINT_VOTE_WEIGHT,
     VOTING_DURATION_BLOCKS,
 };
 
 use engingcore::{
-    pallet::{Proposals, ProposalsByExpiry},
+    pallet::Proposals,
     types::{
         fixed_governance_pass_threshold, AuthorizationSubject, CidNumber, InstitutionCode,
         InstitutionVoteTicket, ProposalSubjectCidNumbers, RoleCode, RoleSubject, VotePlanOf,
         VotingEngineKind, NRC, PRB, PRC,
     },
-    InstitutionRoleProvider, InternalProposalMutexKind, PopulationScope, Proposal,
+    InstitutionRoleProvider, InternalProposalMutexKind, Proposal,
     PROPOSAL_KIND_JOINT, STAGE_JOINT, STATUS_PASSED,
 };
 
 use super::pallet::{
-    Config, Error, Event, JointInstitutionTallies, JointTallies, JointVotesByInstitution,
+    Config, Event, JointInstitutionTallies, JointTallies, JointVotesByInstitution,
     JointVotesByTicket, Pallet,
 };
 use super::{institution_info, is_joint_unanimous};
@@ -133,10 +133,6 @@ impl<T: Config> Pallet<T> {
         (VOTING_DURATION_BLOCKS as u64).saturated_into()
     }
 
-    pub(super) fn referendum_stage_duration() -> frame_system::pallet_prelude::BlockNumberFor<T> {
-        (VOTING_DURATION_BLOCKS as u64).saturated_into()
-    }
-
     /// 创建联合投票提案。锁定全部参与机构（NRC + 43 PRC 委员、43 PRB 董事） / Create a joint voting proposal. Pinned All participating institutions (NRC + 43 PRC members, 43 PRB directors)
     /// 岗位有效选民快照， / Snapshot of valid voters in the position,
     /// 同一事务内创建并绑定全国人口快照，后续阶段切换不再改写。 / Create and bind national population snapshots in the same transaction, and the subsequent stage switch will not be rewritten.
@@ -209,17 +205,10 @@ impl<T: Config> Pallet<T> {
                 return TransactionOutcome::Rollback(Err(err));
             }
             // 联合治理协议固定使用全国人口。投票引擎只读取 identity 已维护的 / The joint governance agreement fixes the use of the national population. The voting engine only reads the maintained identity.
-            // 人口数据并在本提案下生成快照；后续失败由外层事务整体回滚。 / Demographic data and generate snapshots under this proposal; subsequent failures are rolled back by the external transaction as a whole.
-            match <engingcore::Pallet<T>>::create_population_snapshot(
-                id,
-                &PopulationScope::Country) {
-                Ok(0) => {
-                    return TransactionOutcome::Rollback(Err(
-                        Error::<T>::CitizenEligibleTotalNotSet.into(),
-                    ))
-                }
-                Ok(_) => {}
-                Err(err) => return TransactionOutcome::Rollback(Err(err)),
+            if let Err(err) = <T::TrackHandlers as engingcore::ProposalTracks<_, _>>::prepare_referendum(id)
+                .unwrap_or(Err(DispatchError::Other("CitizenVoteTrackNotConfigured")))
+            {
+                return TransactionOutcome::Rollback(Err(err));
             }
             if let Err(err) = <engingcore::Pallet<T>>::schedule_proposal_expiry(id, end) {
                 return TransactionOutcome::Rollback(Err(err));
@@ -389,53 +378,7 @@ impl<T: Config> Pallet<T> {
     }
 
     fn advance_joint_to_referendum(proposal_id: u128) -> DispatchResult {
-        let now = <frame_system::Pallet<T>>::block_number();
-        let referendum_end = now.saturating_add(Self::referendum_stage_duration());
-        with_transaction(|| {
-            let eligible_total =
-                match <engingcore::Pallet<T>>::population_eligible_total_of(proposal_id) {
-                    Some(total) => total,
-                    None => {
-                        return TransactionOutcome::Rollback(Err(
-                            Error::<T>::CitizenEligibleTotalNotSet.into(),
-                        ))
-                    }
-                };
-            let old_end = match Proposals::<T>::try_mutate(
-                proposal_id,
-                |maybe| -> Result<frame_system::pallet_prelude::BlockNumberFor<T>, DispatchError> {
-                    let proposal = maybe
-                        .as_mut()
-                        .ok_or(engingcore::Error::<T>::ProposalNotFound)?;
-                    let old_end = proposal.end;
-                    proposal.stage = engingcore::STAGE_REFERENDUM;
-                    proposal.start = now;
-                    proposal.end = referendum_end;
-                    Ok(old_end)
-                },
-            ) {
-                Ok(v) => v,
-                Err(err) => return TransactionOutcome::Rollback(Err(err)),
-            };
-
-            let old_expiry = old_end.saturating_add(sp_runtime::traits::One::one());
-            ProposalsByExpiry::<T>::mutate(old_expiry, |ids| {
-                ids.retain(|&id| id != proposal_id);
-            });
-
-            if let Err(err) =
-                <engingcore::Pallet<T>>::schedule_proposal_expiry(proposal_id, referendum_end)
-            {
-                return TransactionOutcome::Rollback(Err(err));
-            }
-            <engingcore::Pallet<T>>::release_internal_proposal_mutexes(proposal_id);
-
-            <engingcore::Pallet<T>>::emit_proposal_advanced_to_referendum(
-                proposal_id,
-                referendum_end,
-                eligible_total,
-            );
-            TransactionOutcome::Commit(Ok(()))
-        })
+        <T::TrackHandlers as engingcore::ProposalTracks<_, _>>::start_referendum(proposal_id)
+            .unwrap_or(Err(DispatchError::Other("CitizenVoteTrackNotConfigured")))
     }
 }

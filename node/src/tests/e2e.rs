@@ -43,7 +43,7 @@ console.log('隔离节点的原创世与真实System健康RPC通过');
         .env("CITIZENCHAIN_TEST_CERTIFICATE",
             std::env::var("CITIZENCHAIN_TEST_CERTIFICATE").expect("缺少公开测试证书"))
         .env("CITIZENCHAIN_RUNTIME_SCRIPT", concat!(env!("CARGO_MANIFEST_DIR"), "/../scripts/runtime.mjs"))
-        .env("CITIZENCHAIN_TEST_GENESIS", format!("0x{}", hex::encode(primitives::genesis::GENESIS_HASH)))
+        .env("CITIZENCHAIN_TEST_GENESIS", format!("0x{}", hex::encode(genesis::genesis::GENESIS_HASH)))
         .status().expect("执行公开HTTPS只读客户端");
     assert!(status.success(), "隔离节点HTTPS只读验收失败");
 }

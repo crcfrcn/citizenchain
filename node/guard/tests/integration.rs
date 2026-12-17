@@ -73,15 +73,15 @@ fn runtime_storage_uses_executing_metadata_and_preserves_immutable_guards() {
     let mut state = BTreeMap::from([
         (
             key(b"CitizensDeclaration"),
-            primitives::genesis::CITIZENS.as_bytes().to_vec().encode(),
+            genesis::genesis::CITIZENS.as_bytes().to_vec().encode(),
         ),
         (
             key(b"CountryDeclaration"),
-            primitives::genesis::COUNTRY.as_bytes().to_vec().encode(),
+            genesis::genesis::COUNTRY.as_bytes().to_vec().encode(),
         ),
         (
             key(b"CitizenMax"),
-            primitives::genesis::GENESIS_CITIZEN_MAX.encode(),
+            genesis::genesis::GENESIS_CITIZEN_MAX.encode(),
         ),
     ]);
     let untouched = state.clone();
@@ -111,7 +111,7 @@ fn runtime_storage_uses_executing_metadata_and_preserves_immutable_guards() {
     // 候选名称下的同值记录不能冒充执行 Runtime 的真实存储。 / The same value record under the candidate name cannot pretend to be the real storage of running Runtime.
     state.insert(
         immutable.clone(),
-        primitives::genesis::CITIZENS.as_bytes().to_vec().encode(),
+        genesis::genesis::CITIZENS.as_bytes().to_vec().encode(),
     );
     assert_eq!(
         genesis_pallet::check_full_state(|k| state.get(&storage.key(k, true)).cloned()),
@@ -785,11 +785,11 @@ impl BlockImport<Block> for CountingImport {
 
 fn test_chain_spec() -> node::chain::ChainSpec {
     let wasm = runtime::WASM_BINARY.expect("test requires embedded runtime WASM");
-    let mut genesis_patch = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
+    let mut genesis_patch = genesis::chain::genesis_config::<runtime::RuntimeGenesisConfig>();
     let alice = Sr25519Keyring::Alice
         .to_account_id()
         .to_cc58check_with_version(Cc58AddressFormat::custom(
-            primitives::core_const::CC58_FORMAT,
+            genesis::core_const::CC58_FORMAT,
         ));
     genesis_patch["balances"]["balances"]
         .as_array_mut()
@@ -799,7 +799,7 @@ fn test_chain_spec() -> node::chain::ChainSpec {
     let mut properties = Properties::new();
     properties.insert(
         "cc58Format".into(),
-        serde_json::json!(primitives::core_const::CC58_FORMAT),
+        serde_json::json!(genesis::core_const::CC58_FORMAT),
     );
     properties.insert("tokenDecimals".into(), serde_json::json!(2));
     properties.insert("tokenSymbol".into(), serde_json::json!("GMB"));
@@ -903,7 +903,7 @@ fn remark_extrinsic(
     let mut body = raw.as_slice();
     let length = <codec::Compact<u32> as codec::Decode>::decode(&mut body).unwrap();
     assert_eq!(length.0 as usize, body.len());
-    assert_eq!(&body[..2], &[0x45, runtime::transaction::mldsa::EXTENSION_VERSION]);
+    assert_eq!(&body[..2], &[0x45, runtime::extrinsic::EXTENSION_VERSION]);
     sp_runtime::OpaqueExtrinsic::try_from_encoded_extrinsic(&raw)
         .expect("decode opaque remark extrinsic")
 }
@@ -1044,7 +1044,7 @@ fn wasm_upgrade_call(code: Vec<u8>) -> runtime::RuntimeCall {
 
 fn signed_test_call(call: runtime::RuntimeCall, nonce: u32) -> sp_runtime::OpaqueExtrinsic {
     let alice = sr25519::Pair::from_string("//Alice", None).unwrap();
-    let extrinsic = runtime::transaction::build_signed_extrinsic_with_pair(
+    let extrinsic = runtime::Transaction::build_signed_extrinsic_with_pair(
         call, sp_core::H256::repeat_byte(1), nonce,
         runtime::VERSION.spec_version, runtime::VERSION.transaction_version, &alice,
     );
@@ -1079,7 +1079,7 @@ fn upgrade_test_config(handle: tokio::runtime::Handle) -> (Configuration, Vec<u8
         let (cid, _) = publicentity::Institutions::<runtime::Runtime>::iter()
             .find(|(_, info)| info.institution_code == engingcore::types::NRC).expect("隔离创世NRC");
         let (role, definition) = publicentity::InstitutionRoles::<runtime::Runtime>::iter_prefix(&cid)
-            .find(|(role, _)| role.as_slice() == primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER)
+            .find(|(role, _)| role.as_slice() == entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER)
             .expect("隔离创世NRC委员岗位");
         let (person, previous) = identity::AccountIdByCid::<runtime::Runtime>::iter().next().expect("隔离创世已有公民");
         let alice = Sr25519Keyring::Alice.to_account_id();
@@ -1116,7 +1116,7 @@ fn upgrade_test_config(handle: tokio::runtime::Handle) -> (Configuration, Vec<u8
         publicentity::InstitutionRoleAssignments::<runtime::Runtime>::insert(&cid, &role, assignments);
         publicentity::Pallet::<runtime::Runtime>::store_genesis_fixed_role_permissions(&cid, &role).unwrap();
         let (_, fee) = publicentity::InstitutionAccounts::<runtime::Runtime>::iter_prefix(&cid)
-            .find(|(name, _)| name.as_slice() == primitives::account_derive::RESERVED_NAME_PAY).expect("NRC公民付账户");
+            .find(|(name, _)| name.as_slice() == genesis::accounts::RESERVED_NAME_PAY).expect("NRC公民付账户");
         runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(), sp_runtime::MultiAddress::Id(fee.account_id), 1_000_000).unwrap();
         (cid.to_vec(), role.to_vec())
     });
@@ -1203,7 +1203,7 @@ fn rejected_wasm_is_attributed_without_committing_or_removing_legal_upgrades() {
     let params = sp_state_machine::BasicExternalities::new(config.chain_spec.as_storage_builder().build_storage().unwrap())
         .execute_with(|| runtime::Difficulty::active_params().encode());
     let signed = |code: Vec<u8>, nonce| -> sp_runtime::OpaqueExtrinsic {
-        runtime::transaction::build_signed_extrinsic_with_pair(decoded_upgrade_call(cid.clone(), role.clone(), code, &params),
+        runtime::Transaction::build_signed_extrinsic_with_pair(decoded_upgrade_call(cid.clone(), role.clone(), code, &params),
             parent, nonce, version.spec_version, version.transaction_version,
             &sr25519::Pair::from_string("//Alice", None).unwrap()).into()
     };
@@ -1301,7 +1301,7 @@ fn candidate_runtime_interface_rules_are_enforced() {
 fn candidate_wasm_renames_pay_account_during_normal_blocks() {
     use crate::guard::cid_lifecycle::{check_transition, storage_key, GenesisReference, Namespace};
     use codec::DecodeAll;
-    use primitives::account_derive::{AccountKind, RESERVED_NAME_MAIN, RESERVED_NAME_PAY};
+    use genesis::accounts::{AccountKind, RESERVED_NAME_MAIN, RESERVED_NAME_PAY};
     use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
     use sp_runtime::traits::{BlakeTwo256, Header as _};
 
@@ -1310,7 +1310,7 @@ fn candidate_wasm_renames_pay_account_during_normal_blocks() {
     let cid: publicentity::CidNumberOf<runtime::Runtime> = byte_cid.to_vec().try_into().unwrap();
     let namespace = Namespace::Public;
     let old_name = "费用账户".as_bytes();
-    let address = AccountKind::InstitutionPay { cid_number: byte_cid }.derive(primitives::core_const::CC58_FORMAT);
+    let address = AccountKind::InstitutionPay { cid_number: byte_cid }.derive(genesis::core_const::CC58_FORMAT);
     let pay = sp_runtime::AccountId32::new(address);
     let alice = Sr25519Keyring::Alice.to_account_id();
     let genesis = sp_core::H256::repeat_byte(17);
@@ -1344,7 +1344,7 @@ fn candidate_wasm_renames_pay_account_during_normal_blocks() {
     };
     top.insert(publicentity::Institutions::<runtime::Runtime>::hashed_key_for(&cid), info.encode());
     for (name, account_id) in [(old_name, pay.clone()), (RESERVED_NAME_MAIN,
-        sp_runtime::AccountId32::new(AccountKind::InstitutionMain { cid_number: byte_cid }.derive(primitives::core_const::CC58_FORMAT)))] {
+        sp_runtime::AccountId32::new(AccountKind::InstitutionMain { cid_number: byte_cid }.derive(genesis::core_const::CC58_FORMAT)))] {
         let name: publicentity::AccountNameOf<runtime::Runtime> = name.to_vec().try_into().unwrap();
         let record = publicentity::InstitutionAccountInfoOf::<runtime::Runtime> { account_id: account_id.clone(), initial_balance: 123, created_at: 0 };
         top.insert(publicentity::InstitutionAccounts::<runtime::Runtime>::hashed_key_for(&cid, &name), record.encode());
@@ -1807,13 +1807,13 @@ fn candidate_citizenpay_renews_without_a_payer_extrinsic() {
 
     let wasm = std::fs::read(std::env::var_os("WASM_FILE").expect("candidate WASM_FILE"))
         .expect("candidate Wasm");
-    let patch = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
+    let patch = genesis::chain::genesis_config::<runtime::RuntimeGenesisConfig>();
     let genesis: runtime::RuntimeGenesisConfig = serde_json::from_value(patch).unwrap();
     let mut state = sp_state_machine::BasicExternalities::new(genesis.build_storage().unwrap());
     let payer = sp_runtime::AccountId32::new([0x51; 32]);
     let recipient_cid = b"CN220-CTZN2-198805200-2026".as_slice();
     let payee = sp_runtime::AccountId32::new(
-        primitives::account_derive::derive_personal_pay_account(recipient_cid, primitives::core_const::CC58_FORMAT)
+        genesis::accounts::derive_personal_pay_account(recipient_cid, genesis::core_const::CC58_FORMAT)
             .expect("personal CitizenPay account"),
     );
     let auth = [0x7cu8; 32];
@@ -1872,7 +1872,7 @@ fn candidate_citizenpay_renews_without_a_payer_extrinsic() {
     let receipt = changes.main_storage_changes.iter().find_map(|(changed, value)| {
         (changed == &key).then_some(value.as_deref()).flatten()
     }).expect("validated payment receipt in block initialization");
-    let fee = primitives::fee_policy::calculate_onchain_fee(amount);
+    let fee = genesis::core_const::calculate_onchain_fee(amount);
     assert_eq!(receipt, (&payer, &payee, amount, 0u8, fee, 1u8, 2u64, subject, Some(&payee)).encode());
     if let Some(path) = std::env::var_os("CITIZENPAY_TEST_RECEIPT") {
         std::fs::write(path, receipt).expect("export isolated Wasm payment receipt");

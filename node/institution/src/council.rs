@@ -6,8 +6,8 @@ use serde::Serialize;
 use tauri::AppHandle;
 
 fn internal_threshold(org_type: InstitutionType) -> u32 {
-    // 阈值单一真源 = primitives::count_const，桌面端不再硬编码。 / Threshleshle true source = primitives::count_const, and the desktop is no longer hard-coded.
-    use primitives::count_const::{
+    // 阈值单一真源 = genesis::core_const，桌面端不再硬编码。 / Threshleshle true source = genesis::core_const, and the desktop is no longer hard-coded.
+    use genesis::core_const::{
         NRC_INTERNAL_THRESHOLD, PRB_INTERNAL_THRESHOLD, PRC_INTERNAL_THRESHOLD,
     };
     match org_type {
@@ -18,8 +18,8 @@ fn internal_threshold(org_type: InstitutionType) -> u32 {
 }
 
 fn joint_vote_weight(org_type: InstitutionType) -> u32 {
-    // 联合投票票数单一真源 = primitives::count_const。 / Joint vote number single true source = primitives::count_const.
-    use primitives::count_const::{
+    // 联合投票票数单一真源 = genesis::core_const。 / Joint vote number single true source = genesis::core_const.
+    use genesis::core_const::{
         NRC_JOINT_VOTE_WEIGHT, PRB_JOINT_VOTE_WEIGHT, PRC_JOINT_VOTE_WEIGHT,
     };
     match org_type {

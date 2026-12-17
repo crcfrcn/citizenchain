@@ -311,7 +311,8 @@ export function readCachedInstitutionDetail(key: string): InstitutionDetail | nu
 }
 
 export function writeCachedInstitutionDetail(key: string, detail: InstitutionDetail) {
-  writeCache(key, INSTITUTION_DETAIL_CACHE_ID, detail);
+  // 每次打开详情重新取得登记归属和经办资格。 / Obtain registrar authority again when opening an institution.
+  writeCache(key, INSTITUTION_DETAIL_CACHE_ID, { ...detail, canUpdateNames: false });
 }
 
 // 编解码公民链CC58展示地址及固定前缀。 / Coding and decoding CitizenChain CC58 display address and fixed prefix.

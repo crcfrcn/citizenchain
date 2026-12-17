@@ -1,17 +1,15 @@
-import {t} from 'i18next';
-import {useTranslation} from 'react-i18next';
-// 展示GRANDPA轮换或紧急恢复，协调冷签及生效状态读取。 / Show GRANDPA rotation or emergency recovery, and coordinate cold signature and effective status reading.
-
+import { t } from 'i18next';
+import { useTranslation } from 'react-i18next';
+import { useEffect, useRef, useState } from 'react';
 import { signatureSecondsRemaining } from '../client/citizenQr';
-
-import { sanitizeError } from "../client/tauri";
-import { accountIdToCc58 } from "../client/cc58";
-import { CitizenSignaturePanel } from "../desktop/signing";
-import { TransferProposalDialog, type TransferProposalStep } from "../multisig/TransferProposalDialog";
-import type { RoleSigner } from "../institution/council";
-import { grandpaKeyChangeApi as api } from "./api";
-import type { GrandpaChangeKind, GrandpaKeyChangeRequest, GrandpaKeyChangeStatus } from "./types";
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { sanitizeError } from '../client/tauri';
+import { accountIdToCc58 } from '../client/cc58';
+import type { VoteSignRequestResult } from '../client/signing';
+import { CitizenSignaturePanel } from '../desktop/signing';
+import { TransferProposalDialog, type TransferProposalStep } from '../multisig/TransferProposalDialog';
+import type { RoleSigner } from '../institution/council';
+import { grandpaKeyChangeApi as api } from './api';
+import type { GrandpaApprovalRequest, GrandpaApprovalSigner, GrandpaChangeKind, GrandpaGovernanceMode, GrandpaKeyChangeRequest, GrandpaKeyChangeStatus } from './types';
 
 type Props = {
   actorCidNumber: string;
@@ -21,225 +19,165 @@ type Props = {
   onSuccess: () => void;
 };
 
-function kindLabel(kind: GrandpaChangeKind | null): string {
-  return kind === 'emergency_recovery' ? '紧急恢复（本机构内部投票）' : '正常更换（单个委员）';
-}
+type Scan = { approval: GrandpaApprovalRequest; signer: GrandpaApprovalSigner }
+  | { transaction: VoteSignRequestResult };
 
-export function GrandpaKeyChangePage({
-  actorCidNumber,
-  institutionName,
-  roleSigners,
-  onBack,
-  onSuccess,
-}: Props) {
+const admin = 'SYSTEM_ADINISTRATOR';
+const roleLabel = (role: string) => role === 'LR' ? t("法定代表人") : t("系统管理员");
+const signerKey = (role: string, person: string) => `${role}:${person}`;
+
+export function GrandpaKeyChangePage({ actorCidNumber, institutionName, roleSigners, onBack, onSuccess }: Props) {
   useTranslation();
-  // 正常轮换与紧急恢复共用一次管理员二维码签名流程，差异只由链端操作类型决定。 / Normal rotation and emergency recovery share the administrator QR code signature process, and the difference is only determined by the chain operation type.
   const [changeKind, setChangeKind] = useState<GrandpaChangeKind>('routine_rotation');
-  const [selectedSignerAccountId, setSelectedSignerAccountId] = useState(
-    roleSigners.length === 1 ? roleSigners[0].accountId : '',
-  );
+  const [mode, setMode] = useState<GrandpaGovernanceMode>('lr_administrators');
+  const [selectedKey, setSelectedKey] = useState(roleSigners.length === 1
+    ? signerKey(roleSigners[0].roleCode, roleSigners[0].personCid) : '');
   const [unlockPassword, setUnlockPassword] = useState('');
   const [step, setStep] = useState<TransferProposalStep>('form');
-  const [request, setRequest] = useState<GrandpaKeyChangeRequest | null>(null);
+  const [draft, setDraft] = useState<GrandpaKeyChangeRequest>();
+  const [approved, setApproved] = useState<string[]>([]);
+  const [ready, setReady] = useState(false);
+  const [scan, setScan] = useState<Scan>();
   const [countdown, setCountdown] = useState(0);
-  const [txHash, setTxHash] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [building, setBuilding] = useState(false);
-  const [status, setStatus] = useState<GrandpaKeyChangeStatus | null>(null);
-
-  const requestRef = useRef(request);
-  const signerRef = useRef(selectedSignerAccountId);
-  requestRef.current = request;
-  signerRef.current = selectedSignerAccountId;
+  const [txHash, setTxHash] = useState<string>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [status, setStatus] = useState<GrandpaKeyChangeStatus>();
+  const lock = useRef(false);
+  const actors = roleSigners.filter(signer => mode === 'lr_administrators' || signer.roleCode === admin);
+  const actor = actors.find(signer => signerKey(signer.roleCode, signer.personCid) === selectedKey);
+  const qr = scan && ('approval' in scan ? scan.approval.requestJson : scan.transaction.requestJson);
+  const showingPending = status?.pending && !draft && step === 'form';
 
   useEffect(() => {
-    api.getStatus().then(setStatus).catch((cause) => setError(sanitizeError(cause)));
+    api.getStatus().then(setStatus).catch(cause => setError(sanitizeError(cause)));
   }, []);
 
   useEffect(() => {
-    if (step !== 'qr' || !request) return;
-    if (countdown <= 0) {
-      setError('管理员交易签名请求已过期；候选新私钥会在证明窗口过期后自动清理。');
-      setStep('error');
-      return;
-    }
-    const timer = window.setTimeout(() => setCountdown(signatureSecondsRemaining(request!.requestJson)), 1000);
-    return () => window.clearTimeout(timer);
-  }, [step, countdown, request]);
+    if (!qr) return;
+    const tick = () => setCountdown(signatureSecondsRemaining(qr));
+    tick();
+    const timer = window.setInterval(tick, 1000);
+    return () => window.clearInterval(timer);
+  }, [qr]);
 
-  const buildRequest = useCallback(async () => {
-    if (!selectedSignerAccountId || !unlockPassword) return;
-    setBuilding(true);
-    setError(null);
-    try {
-      const built = await api.buildRequest(
-        actorCidNumber,
-        selectedSignerAccountId,
-        changeKind === 'emergency_recovery',
-        unlockPassword,
-      );
+  async function run(action: () => Promise<void>) {
+    if (lock.current) return;
+    lock.current = true;
+    setBusy(true);
+    setError('');
+    try { await action(); }
+    catch (cause) { setError(sanitizeError(cause)); }
+    finally { lock.current = false; setBusy(false); }
+  }
+
+  function prepare() {
+    return run(async () => {
+      if (draft) {
+        if (!ready) return;
+        const transaction = await api.prepareSubmission(draft.draftId);
+        setScan({ transaction });
+        setStep('qr');
+        return;
+      }
+      if (!actor || !unlockPassword) return;
+      const result = await api.buildRequest(actorCidNumber, actor.accountId, actor.roleCode,
+        changeKind === 'emergency_recovery', mode, unlockPassword);
       setUnlockPassword('');
-      setRequest(built);
-      setCountdown(signatureSecondsRemaining(built.requestJson));
+      setDraft(result);
+    });
+  }
+
+  function requestApproval(signer: GrandpaApprovalSigner) {
+    return run(async () => {
+      if (!draft) return;
+      setScan({ signer, approval: await api.approval(draft.draftId, signer) });
       setStep('qr');
-    } catch (cause) {
-      setError(sanitizeError(cause));
-      setStep('error');
-    } finally {
-      setBuilding(false);
-    }
-  }, [actorCidNumber, selectedSignerAccountId, changeKind, unlockPassword]);
+    });
+  }
 
-  const submit = useCallback(async (responseJson: string) => {
-    const currentRequest = requestRef.current;
-    const signer = signerRef.current;
-    if (!currentRequest || !signer) {
-      setError('换钥签名请求数据丢失，请重新操作。');
-      setStep('error');
-      return;
-    }
-    setStep('submit');
-    try {
-      const result = await api.submit(
-        currentRequest.requestId,
-        signer,
-        currentRequest.expectedPayloadHash,
-        currentRequest.signNonce,
-        currentRequest.signBlockNumber,
-        responseJson,
-      );
-      setTxHash(result.txHash);
-      setStep('done');
-      setStatus(await api.getStatus());
-    } catch (cause) {
-      setError(sanitizeError(cause));
-      setStep('error');
-    }
-  }, []);
-
-  const showingPending = status?.pending && step === 'form';
+  function scanned(response: string) {
+    return run(async () => {
+      if (!draft || !scan || countdown <= 0) return;
+      if ('approval' in scan) {
+        const enough = await api.accept(draft.draftId, scan.approval.requestId, response);
+        setApproved(values => [...values, signerKey(scan.signer.role, scan.signer.person)]);
+        setReady(enough);
+        setScan(undefined);
+        setStep('form');
+        return;
+      }
+      if (!actor) return;
+      setStep('submit');
+      try {
+        const result = await api.submit(scan.transaction, actor.accountId, response);
+        setTxHash(result.txHash);
+        setScan(undefined);
+        setStep('done');
+      } catch (cause) {
+        setStep('qr');
+        throw cause;
+      }
+    });
+  }
 
   return (
-    <TransferProposalDialog
-      title={t("验证密钥")}
-      institutionName={institutionName}
-      step={showingPending ? 'done' : step}
-      generating={building}
-      signDisabled={!selectedSignerAccountId || !unlockPassword}
-      onCancel={onBack}
-      onSign={buildRequest}
-      onComplete={showingPending ? onBack : onSuccess}
-      completeLabel={showingPending ? t("关闭") : undefined}
-    >
-      {showingPending && status ? (
-        <>
-          <div className="warning">
-            {t("本机已有")}{t(kindLabel(status.changeKind) ?? '')}{t("流程，旧、新私钥正在同时保留。 finalized 确认新 authority 生效后，节点会自动删除旧私钥并重启。")}</div>
-          <div className="institution-detail-grid">
-            <div className="metric-card">
-              <div className="metric-label">{t("旧 GRANDPA 公钥")}</div>
-              <code>{status.oldPublicKey ?? '—'}</code>
-            </div>
-            <div className="metric-card">
-              <div className="metric-label">{t("新 GRANDPA 公钥")}</div>
-              <code>{status.newPublicKey ?? '—'}</code>
-            </div>
-          </div>
-          {status.txHash ? <code className="tx-hash">{t("交易哈希: ")}{status.txHash}</code> : (
-            <p className="no-data">{t("管理员交易尚未提交；请在当前签名会话中继续完成。")}</p>
-          )}
-        </>
-      ) : (
-        <>
-          <p className="upgrade-proposal-hint">
-            {t("正常更换由单个委员发起并要求旧、新 GRANDPA 私钥共同签名；旧私钥不可用时， 才选择紧急恢复并进入本机构委员内部投票。这里不使用联合投票。")}</p>
-
-          {step === 'form' && (
-            <div className="create-proposal-form">
-              {error && <div className="error">{t(error ?? '')}</div>}
-              <div className="wallet-form-field">
-                <label htmlFor="grandpa-change-kind">{t("更换路径")}</label>
-                <select
-                  id="grandpa-change-kind"
-                  value={changeKind}
-                  onChange={(event) => setChangeKind(event.target.value as GrandpaChangeKind)}
-                  disabled={building}
-                >
-                  <option value="routine_rotation">{t("正常更换：单个委员 + 旧/新私钥签名")}</option>
-                  <option value="emergency_recovery">{t("紧急恢复：旧私钥不可用 + 本机构内部投票")}</option>
-                </select>
-              </div>
-
-              {changeKind === 'emergency_recovery' && (
-                <div className="warning">
-                  {t("仅在旧私钥已经丢失或无法签名时使用。NRC 只由 NRC 委员内部投票； 各 PRC 只由本 PRC 委员内部投票。")}</div>
-              )}
-
-              <div className="wallet-form-field">
-                <label htmlFor="grandpa-change-signer">{t("发起委员")}</label>
-                <select
-                  id="grandpa-change-signer"
-                  value={selectedSignerAccountId}
-                  onChange={(event) => setSelectedSignerAccountId(event.target.value)}
-                  disabled={roleSigners.length <= 1 || building}
-                >
-                  {roleSigners.length !== 1 && <option value="">{t("请选择…")}</option>}
-                  {roleSigners.map((admin) => (
-                    <option key={admin.accountId} value={admin.accountId}>
-                      {accountIdToCc58(admin.accountId)}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="wallet-form-field">
-                <label htmlFor="grandpa-change-password">{t("本机解锁密码")}</label>
-                <input
-                  id="grandpa-change-password"
-                  type="password"
-                  value={unlockPassword}
-                  onChange={(event) => setUnlockPassword(event.target.value)}
-                  autoComplete="current-password"
-                  disabled={building}
-                />
-              </div>
-            </div>
-          )}
-
-          {step === 'qr' && request && (
-            <div className="vote-signing-body">
-              <div className="warning">
-                {t("新私钥已写入本机 keystore，旧私钥仍保留。新公钥：")}{request.newPublicKey}
-              </div>
-              <CitizenSignaturePanel
-                qrValue={request.requestJson}
-                countdownSeconds={countdown}
-                onScan={submit}
-                onScanError={(message) => {
-                  setError(message);
-                  setStep('error');
-                }}
-              />
-            </div>
-          )}
-
-          {step === 'submit' && <p className="qr-instruction">{t("正在验签并提交换钥交易…")}</p>}
-
-          {step === 'done' && (
-            <div className="vote-success">
-              <p>{changeKind === 'emergency_recovery' ? t("紧急恢复提案已进入本机构内部投票。") : t("正常更换已调度延迟生效。")}</p>
-              {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
-              <p>{t("finalized 确认新 authority 后，本机将自动删除旧私钥并重启节点。")}</p>
-            </div>
-          )}
-
-          {step === 'error' && (
-            <div className="vote-signing-body">
-              <div className="error">{t(error ?? '')}</div>
-            </div>
-          )}
-        </>
-      )}
+    <TransferProposalDialog title={t("验证密钥")} institutionName={institutionName}
+      step={showingPending ? 'done' : step} generating={busy}
+      signDisabled={draft ? !ready : !actor || !unlockPassword}
+      onCancel={onBack} onSign={prepare} onComplete={showingPending ? onBack : onSuccess}
+      completeLabel={showingPending ? t("关闭") : undefined}>
+      {error && <div role="alert" className="error">{t(error)}</div>}
+      {showingPending && status && <section>
+        <p>{t("本机已有待生效换钥")}</p>
+        <code>{status.newPublicKey}</code>
+        {status.txHash && <code>{status.txHash}</code>}
+      </section>}
+      {!showingPending && step === 'form' && !draft && <div className="create-proposal-form">
+        <label>{t("更换路径")}
+          <select value={changeKind} onChange={event => setChangeKind(event.target.value as GrandpaChangeKind)} disabled={busy}>
+            <option value="routine_rotation">{t("正常更换")}</option>
+            <option value="emergency_recovery">{t("紧急恢复")}</option>
+          </select>
+        </label>
+        <label>{t("机构联署方式")}
+          <select value={mode} disabled={busy} onChange={event => { setMode(event.target.value as GrandpaGovernanceMode); setSelectedKey(''); }}>
+            <option value="lr_administrators">{t("法定代表人与系统管理员")}</option>
+            <option value="all_administrators">{t("全部系统管理员")}</option>
+          </select>
+        </label>
+        <label>{t("提交人")}
+          <select value={selectedKey} disabled={busy} onChange={event => setSelectedKey(event.target.value)}>
+            <option value="">{t("请选择…")}</option>
+            {actors.map(signer => <option key={signerKey(signer.roleCode, signer.personCid)} value={signerKey(signer.roleCode, signer.personCid)}>
+              {roleLabel(signer.roleCode)} {accountIdToCc58(signer.accountId)}
+            </option>)}
+          </select>
+        </label>
+        <label>{t("本机解锁密码")}
+          <input type="password" value={unlockPassword} autoComplete="current-password"
+            onChange={event => setUnlockPassword(event.target.value)} disabled={busy} />
+        </label>
+      </div>}
+      {step === 'form' && draft && <section>
+        <code>{draft.newPublicKey}</code>
+        <p>{t("已签署")} {approved.length}/{draft.signers.length}</p>
+        {draft.signers.map(signer => {
+          const key = signerKey(signer.role, signer.person);
+          return <button key={key} disabled={busy || approved.includes(key)} onClick={() => void requestApproval(signer)}>
+            {roleLabel(signer.role)} {signer.person} {t(approved.includes(key) ? "已签署" : "收签")}
+          </button>;
+        })}
+      </section>}
+      {step === 'qr' && qr && <section className="vote-signing-body">
+        <CitizenSignaturePanel qrValue={qr} countdownSeconds={countdown} onScan={scanned} onScanError={setError} />
+        <button disabled={busy} onClick={() => { setScan(undefined); setStep('form'); }}>{t("返回联署")}</button>
+      </section>}
+      {step === 'submit' && <p className="qr-instruction">{t("正在验签并提交换钥交易…")}</p>}
+      {step === 'done' && <div className="vote-success">
+        <p>{t("换钥已调度延迟生效")}</p>
+        {txHash && <code className="tx-hash">{txHash}</code>}
+      </div>}
     </TransferProposalDialog>
   );
 }

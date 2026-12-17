@@ -58,7 +58,7 @@ impl<T: Config> Pallet<T> {
     }
 
     /// 读取提案人口快照的公投选民总数；没有人口快照时返回 `None`。 / Read the total number of referendum voters in the population snapshot of the proposal; return `None` when there is no population snapshot.
-    /// 供立法业务壳在写入核心修宪版本时取永久公投凭据(见 legislationvote `referendum_result`)。 / For the legislative business shell to take the permanent referendum credentials when writing to the core constitutional amendment version (see legislationvote `referendum_result`).
+    /// 供立法业务壳在写入核心修宪版本时取永久公投凭据(见 legislatevote `referendum_result`)。 / For the legislative business shell to take the permanent referendum credentials when writing to the core constitutional amendment version (see legislatevote `referendum_result`).
     /// 读已终结提案亦可(不校验 open 状态),故与 `ensure_open_proposal` 分开。 / It is also possible to read the finished proposal (do not check the open status), so it is separated from `ensure_open_proposal`.
     pub fn population_eligible_total_of(proposal_id: u128) -> Option<u64> {
         ProposalPopulationSnapshots::<T>::get(proposal_id)
@@ -231,13 +231,13 @@ impl<T: Config> Pallet<T> {
                 T::JointVoteResultCallback::on_joint_vote_finalized(proposal_id, approved)
             }
             PROPOSAL_KIND_LEGISLATION => {
-                T::LegislationVoteResultCallback::on_legislation_vote_finalized(
+                T::LegislateVoteResultCallback::on_legislation_vote_finalized(
                     proposal_id,
                     approved,
                 )
             }
             PROPOSAL_KIND_ELECTION => {
-                T::ElectionVoteResultCallback::on_election_vote_finalized(proposal_id, approved)
+                T::CitizenVoteResultCallback::on_election_vote_finalized(proposal_id, approved)
             }
             _ => Err(Error::<T>::InvalidProposalKind.into()),
         }
@@ -255,10 +255,10 @@ impl<T: Config> Pallet<T> {
                 T::JointVoteResultCallback::can_cancel_passed_proposal(proposal_id)
             }
             PROPOSAL_KIND_LEGISLATION => {
-                T::LegislationVoteResultCallback::can_cancel_passed_proposal(proposal_id)
+                T::LegislateVoteResultCallback::can_cancel_passed_proposal(proposal_id)
             }
             PROPOSAL_KIND_ELECTION => {
-                T::ElectionVoteResultCallback::can_cancel_passed_proposal(proposal_id)
+                T::CitizenVoteResultCallback::can_cancel_passed_proposal(proposal_id)
             }
             _ => Err(Error::<T>::InvalidProposalKind.into()),
         }?;
@@ -278,10 +278,10 @@ impl<T: Config> Pallet<T> {
                 T::JointVoteResultCallback::on_execution_failed_terminal(proposal_id)
             }
             PROPOSAL_KIND_LEGISLATION => {
-                T::LegislationVoteResultCallback::on_execution_failed_terminal(proposal_id)
+                T::LegislateVoteResultCallback::on_execution_failed_terminal(proposal_id)
             }
             PROPOSAL_KIND_ELECTION => {
-                T::ElectionVoteResultCallback::on_execution_failed_terminal(proposal_id)
+                T::CitizenVoteResultCallback::on_execution_failed_terminal(proposal_id)
             }
             _ => Err(Error::<T>::InvalidProposalKind.into()),
         }

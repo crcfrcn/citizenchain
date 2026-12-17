@@ -37,7 +37,7 @@ fn observer_work_polls_underlying_network_bridge() {
     let voters = vec![(sp_keyring::Ed25519Keyring::Alice.public().into(), 1)];
 
     let persistent_data =
-        aux_schema::load_persistent(&*backend, client.info().genesis_hash, 0, || Ok(voters))
+        schema::load_persistent(&*backend, client.info().genesis_hash, 0, || Ok(voters))
             .unwrap();
 
     let (_tx, voter_command_rx) = tracing_unbounded("test_mpsc_voter_command", 100_000);

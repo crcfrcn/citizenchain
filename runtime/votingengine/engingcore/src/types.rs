@@ -17,11 +17,11 @@ pub const PROPOSAL_KIND_JOINT: u8 = 1;
 pub const PROPOSAL_KIND_LEGISLATION: u8 = 2;
 /// 选举投票 pallet 的提案类型。只承载选举流程,职位规则由业务模块/选举法解释后传入快照。 / The type of proposal of the election voting pallet. It only carries the election process, and the position rules are interpreted by the business module/election method and then sent into the snapshot.
 pub const PROPOSAL_KIND_ELECTION: u8 = 3;
-// 机构码治理分类(全链唯一真源 = primitives::cid::code,见铁律) / Classification of institutional code governance (the only true source of the whole chain = primitives::cid::code, see Iron Law)
+// 机构码治理分类(全链唯一真源 = genesis::cid::code,见铁律) / Classification of institutional code governance (the only true source of the whole chain = genesis::cid::code, see Iron Law)
 // 治理统一用 CID 机构码 [u8; 4]。 / Governance unified use CID institution code [u8; 4].
 // 这里整体 re-export,使 internalvote / jointvote / 业务 pallet 仍可写 / Here as a whole re-export, so that internalvote / jointvote / business pallet can still be written
 // `engingcore::types::{InstitutionCode, NRC, fixed_governance_pass_threshold, ...}`。
-pub use primitives::cid::code::{
+pub use genesis::cid::code::{
     code_bytes, fixed_governance_pass_threshold, institution_code_from_cid_number,
     is_fixed_governance_code, is_institution_code, is_personal_code, is_public_legal_code,
     is_registered_multisig_code, is_valid_governance_code, InstitutionCode, FRG, NJD, NRC, PMUL,
@@ -29,7 +29,7 @@ pub use primitives::cid::code::{
 };
 
 /// 机构 CID 号链上固定上限。所有机构类主体以 CID 作为唯一身份真源。 / Fixed upper limit on the CID chain of the institution. All institutional subjects take CID as the only identity source.
-pub type CidNumber = BoundedVec<u8, ConstU32<{ primitives::core_const::CID_NUMBER_MAX_BYTES }>>;
+pub type CidNumber = BoundedVec<u8, ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>>;
 
 /// 机构岗位码。上限与 entity 岗位 storage 契约一致。 / Institutional position code. The upper limit is consistent with the entity position storage contract.
 pub type RoleCode =
@@ -100,9 +100,9 @@ pub enum VotingEngineKind {
     /// 多个机构岗位主体参与的联合投票。 / Joint voting with the participation of the main body of multiple institutions.
     Joint,
     /// 普选或机构岗位互选。 / Universal susute or mutual election of institutional positions.
-    Election,
+    Citizen,
     /// 代表机构、签署、公投及护宪终审组成的立法投票。 / Legislative voting composed of representative bodies, signatures, referendums and constitutional protection final judgment.
-    Legislation,
+    Legislate,
 }
 
 /// 投票计划字段或主体组合不合法。 / The voting plan field or the main combination is illegal.
@@ -150,7 +150,7 @@ where
     pub proposer_subject: AuthorizationSubject<CidNumber, RoleCode, AccountId>,
     /// 有资格投票的机构岗位主体。 / The institutional roles eligible to vote.
     /// 普选的选民来自提案人口快照，因此 `Election` 普选计划允许为空；互选仍由 / The voters of the general election come from the proposed population snapshot, so the `Election` universal sufrage plan is allowed to be empty; mutual election is still
-    /// electionvote 强制要求至少一个机构岗位主体。 / Electionvote requires at least one institutional position.
+    /// citizenvote 强制要求至少一个机构岗位主体。 / CitizenVote requires at least one institutional position.
     pub voter_subjects: BoundedVec<
         AuthorizationSubject<CidNumber, RoleCode, AccountId>,
         ConstU32<MAX_VOTE_PLAN_SUBJECTS>,
@@ -178,7 +178,7 @@ where
         if business_action_id.module_tag != proposal_owner {
             return Err(VotePlanValidationError::ProposalOwnerMismatch);
         }
-        if voter_subjects.is_empty() && voting_engine != VotingEngineKind::Election {
+        if voter_subjects.is_empty() && voting_engine != VotingEngineKind::Citizen {
             return Err(VotePlanValidationError::VoterSubjectsEmpty);
         }
         for (index, subject) in voter_subjects.iter().enumerate() {
@@ -217,19 +217,16 @@ pub type ProposalSubjectCidNumbers = BoundedVec<CidNumber, ConstU32<MAX_PROPOSAL
 pub const STAGE_INTERNAL: u8 = 0;
 /// 联合投票 pallet 的内部投票阶段(jointinternal):国家储委会/省储委会/省储行管理员加权投票。 / Joint internal voting stage of the joint voting pallet: Weighted voting by the administrator of the National Reserve Board/Provincial Reserve Bank.
 pub const STAGE_JOINT: u8 = 1;
-/// 联合投票 pallet 的联合公投阶段(jointreferendum):内部投票阶段未全票通过或超时进入, / The joint referendum stage of the joint voting pallet (jointreferendum): the internal voting stage is not passed by a unimina unim or timeout,
-/// 由 CID 持有者按 >50% 严格多数投票。 / Voted by CID holders by a strict majority of >50%.
-///
-/// 注意:这是联合投票的第二阶段,与独立的 electionvote pallet(pallet_index=22) / Note: This is the second stage of joint voting, with independent electionvote pallet (pallet_index=22)
-/// 是两个不同概念。electionvote pallet 用于选举公职人员(普选 + 机构成员互选)。 / It's two different concepts. Electionvote pallet is used to elect public officials (general suffrage + mutual election of institutional members).
+/// 联合提案转入公民投票的阶段。 / Citizen voting stage of a joint proposal.
+/// 由 citizenvote 按公民 CID 去重，并以冻结资格人数的严格过半判定通过。 / CitizenVote deduplicates by citizen CID and requires a strict majority of the frozen eligible population.
 pub const STAGE_REFERENDUM: u8 = 2;
 
 /// 立法机关代表表决阶段：单机构一段，顺序机构按 `current_body` 逐段推进。 / The voting stage of the representatives of the legislative organs: a single section, and the sequential institutions are promoted paragraph by section according to `current_body`.
 pub const STAGE_LEG_REPRESENTATIVE: u8 = 10;
-/// 立法投票强制公投阶段(legislationvote,特别案/核心修宪):内部全过后强制进入。 / Legislative voting compulsory referendum stage (legislationvote, special case/core constitutional amendment): forced entry after all internal entry.
+/// 立法投票强制公投阶段(legislatevote,特别案/核心修宪):内部全过后强制进入。 / Legislative voting compulsory referendum stage (legislatevote, special case/core constitutional amendment): forced entry after all internal entry.
 /// 与联合投票 `STAGE_REFERENDUM` 区分,阈值为宪法 ≥70% 参与 + ≥70% 赞成。 / Distinguished from the joint vote `STAGE_REFERENDUM`, the threshold is ≥70% participation in the Constitution + ≥70% in favor.
 pub const STAGE_LEG_REFERENDUM: u8 = 11;
-/// 立法投票行政签署阶段(legislationvote,立法与宪法协议,宪法第45/46/100/106条): / Legislative voting administrative signing stage (legislationvote, legislative and constitutional agreement, Article 45/46/100/106 of the Constitution):
+/// 立法投票行政签署阶段(legislatevote,立法与宪法协议,宪法第45/46/100/106条): / Legislative voting administrative signing stage (legislatevote, legislative and constitutional agreement, Article 45/46/100/106 of the Constitution):
 /// 非特别案内部全过后,由机构法定代表人签署——市长(市)/省长(省)/总统(国)。 / After the non-special case is complete, it shall be signed by the legal representative of the institution - the mayor (city)/governor (provincial)/president (country).
 /// 市行政区单院无救济;省行政区/国家否决或超时进入 `STAGE_LEG_OVERRIDE`。特别案不经此阶段。 / There is no relief in the single court of the municipal administrative district; the provincial administrative district/state veto or timeout to enter `STAGE_LEG_OVERRIDE`. Special cases do not get through this stage.
 pub const STAGE_LEG_SIGN: u8 = 12;
@@ -243,9 +240,9 @@ pub const STAGE_LEG_CONSTITUTION_GUARD: u8 = 14;
 /// 总统席位空缺，等候总统签署，不触发会签或终局。 / Wait for a president without triggering an override or a final outcome.
 pub const STAGE_LEG_WAIT_PRESIDENT: u8 = 15;
 
-/// 选举投票普选阶段(electionvote):公民按行政区/机构范围投票选人。 / Election voting universal suffrage stage (electionvote): citizens vote according to the administrative district/institutional scope.
+/// 选举投票普选阶段(citizenvote):公民按行政区/机构范围投票选人。 / Election voting universal suffrage stage (citizenvote): citizens vote according to the administrative district/institutional scope.
 pub const STAGE_ELECTION_POPULAR: u8 = 20;
-/// 选举投票互选阶段(electionvote):机构现任成员/管理员在成员快照内互选。 / Election voting inter-election stage (electionvote): the current members/administrators of the institution are mutually elected in the member snapshot.
+/// 选举投票互选阶段(citizenvote):机构现任成员/管理员在成员快照内互选。 / Election voting inter-election stage (citizenvote): the current members/administrators of the institution are mutually elected in the member snapshot.
 pub const STAGE_ELECTION_MUTUAL: u8 = 21;
 
 pub const STATUS_VOTING: u8 = 0;
@@ -420,6 +417,8 @@ pub enum PendingCleanupStage {
     FinalCleanup,
     /// 清理到期的历史钱包快照原始字节，仅供清理状态机使用。 / Clean up the original bytes of expired historical wallet snapshots, which are only for cleaning the status machine.
     HistoricalVoterSnapshots,
+    /// 清理联合提案转入公民投票阶段的票据。 / Clear citizen ballots for a proposal advanced from joint voting.
+    CitizenReferendum,
 }
 
 /// 延迟清理 FIFO 中的单个任务。 / Delay cleaning up a single task in FIFO.

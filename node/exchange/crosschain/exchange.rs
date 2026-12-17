@@ -81,7 +81,7 @@ pub(crate) fn review(call: &runtime::RuntimeCall) -> Result<Value, String> {
         ExchangeAsset::WithId(id) => Some(*id),
     };
     Ok(
-        json!({"action":"swap","input":id(&path[0]),"output":id(&path[1]),"path":path,"amount":amount.to_string(),"limit":limit.to_string(),"recipient":format!("0x{}",hex::encode(to.as_ref() as &[u8])),"exactOutput":exact_output,"lpFeeParts":primitives::fee_policy::EXCHANGE_LP_FEE.deconstruct()}),
+        json!({"action":"swap","input":id(&path[0]),"output":id(&path[1]),"path":path,"amount":amount.to_string(),"limit":limit.to_string(),"recipient":format!("0x{}",hex::encode(to.as_ref() as &[u8])),"exactOutput":exact_output,"lpFeeParts":genesis::core_const::EXCHANGE_LP_FEE.deconstruct()}),
     )
 }
 

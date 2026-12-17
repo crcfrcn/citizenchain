@@ -96,7 +96,7 @@ fn task_manager_runtime_shutdown_releases_database_before_reopen() {
         "--base-path",
         path.to_str().unwrap(),
         "--chain",
-        primitives::core_const::CHAIN_ID,
+        genesis::core_const::CHAIN_ID,
         "--database",
         "rocksdb",
         "--no-prometheus",
@@ -236,14 +236,14 @@ fn desktop_arguments_preserve_identity_and_archive_with_official_listen_ports() 
 
     for explicit_key in [false, true] {
         let key_file = path
-            .join(primitives::core_const::CHAIN_ID)
+            .join(genesis::core_const::CHAIN_ID)
             .join("network/secret_ed25519");
         if explicit_key {
             std::fs::create_dir_all(key_file.parent().unwrap()).unwrap();
             // 只验证原CLI的文件引用，不生成或读取任何实际节点私钥。 / Only verify the file reference of the original CLI, and do not generate or read any actual node private key.
             std::fs::write(&key_file, b"synthetic identity path fixture").unwrap();
             std::fs::write(
-                path.join(primitives::core_const::CHAIN_ID)
+                path.join(genesis::core_const::CHAIN_ID)
                     .join("bootnode-meta.json"),
                 b"synthetic boot identity metadata",
             )
@@ -288,7 +288,7 @@ fn desktop_arguments_preserve_identity_and_archive_with_official_listen_ports() 
             if explicit_key {
                 key_file
             } else {
-                path.join(primitives::core_const::CHAIN_ID)
+                path.join(genesis::core_const::CHAIN_ID)
                     .join("network/secret_ed25519")
             }
         );
@@ -413,7 +413,7 @@ fn national_layout_and_purge_preserve_keys_p2p_and_other_countries() {
         "--base-path",
         root.to_str().unwrap(),
         "--chain",
-        primitives::core_const::CHAIN_ID,
+        genesis::core_const::CHAIN_ID,
         "--database",
         "rocksdb",
         "--no-prometheus",
@@ -424,7 +424,7 @@ fn national_layout_and_purge_preserve_keys_p2p_and_other_countries() {
         .create_configuration(&cli, rt.handle().clone())
         .unwrap();
     crate::cli::apply_chain_paths(&mut config).unwrap();
-    let country = root.join(primitives::core_const::CHAIN_ID);
+    let country = root.join(genesis::core_const::CHAIN_ID);
     assert_eq!(config.base_path.path(), country);
     assert_eq!(config.database.path().unwrap(), country.join("canon"));
     assert_eq!(config.keystore.path().unwrap(), country.join("keystore"));
@@ -492,13 +492,13 @@ fn p2p_generation_and_authority_precheck_share_the_national_path() {
         "--base-path",
         root.to_str().unwrap(),
         "--chain",
-        primitives::core_const::CHAIN_ID,
+        genesis::core_const::CHAIN_ID,
     ];
     let generator = crate::cli::Cli::parse_archive_from(args).unwrap();
     let output = generator.node_key_output.as_ref().unwrap();
     assert_eq!(
         output.path,
-        root.join(primitives::core_const::CHAIN_ID)
+        root.join(genesis::core_const::CHAIN_ID)
             .join("network/secret_ed25519")
     );
     crate::cli::generate_node_key(output).unwrap();
@@ -597,7 +597,7 @@ fn blocking_shutdown_keeps_the_real_database_and_country_lock_beyond_the_old_tim
     use sc_cli::CliConfiguration;
     let root=std::path::PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap())
         .join(format!("blocking-stop-{}",std::process::id()));
-    let country=root.join(primitives::core_const::CHAIN_ID);
+    let country=root.join(genesis::core_const::CHAIN_ID);
     let (ready_tx,ready_rx)=std::sync::mpsc::channel();
     let (finish_tx,finish_rx)=std::sync::mpsc::channel();
     let worker_country=country.clone(); let worker_root=root.clone();
@@ -684,7 +684,7 @@ fn desktop_pruned_mode_uses_sdk_128_and_its_own_database() {
     let cli = crate::cli::Cli::parse_archive_from(args).unwrap();
     let mut config = cli.run.create_configuration(&cli,runtime.handle().clone()).unwrap();
     crate::cli::apply_chain_paths(&mut config).unwrap();
-    let country=root.join(primitives::core_const::CHAIN_ID);
+    let country=root.join(genesis::core_const::CHAIN_ID);
     assert_eq!(config.database.path().unwrap(),country.join("pruned"));
     assert_eq!(config.state_pruning,Some(sc_service::PruningMode::blocks_pruning(128)));
     assert_eq!(config.blocks_pruning,sc_service::BlocksPruning::Some(128));

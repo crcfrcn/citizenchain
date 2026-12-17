@@ -1,6 +1,6 @@
 //! 构造普通多签转账、安全基金和归集提案的冷签请求。 / Construct ordinary multi-sign transfer, safety fund and cold sign request for collection proposals.
 
-/// 构建 propose_transfer 签名请求（创建转账提案：pallet=17, call=0）。 / Build a proposal_transfer signature request (create a transfer proposal: pallet=17, call=0).
+/// 构建机构多签发起签名请求。
 
 pub(crate) fn build_propose_transfer_sign_request(
     signer_public_key: &str,
@@ -106,29 +106,8 @@ pub(crate) fn build_safety_fund_call_data(
         nodeclient::signing::resolve_recipient_account_id(beneficiary_cc58_address)?;
     let institution_account_id =
         crate::account::institution_account_from_id(institution_account_id)?;
-    let actor_cid = encode_actor_cid(actor_cid_number)?;
-    let proposer_role = encode_proposer_role_code(proposer_role_code)?;
-    let remark_compact = nodeclient::signing::encode_compact_u32_pub(remark_bytes.len() as u32);
-
-    let mut call_data = Vec::with_capacity(
-        2 + actor_cid.len()
-            + proposer_role.len()
-            + 32
-            + 32
-            + 16
-            + remark_compact.len()
-            + remark_bytes.len(),
-    );
-    call_data.push(17u8);
-    call_data.push(1u8);
-    call_data.extend_from_slice(&actor_cid);
-    call_data.extend_from_slice(&proposer_role);
-    call_data.extend_from_slice(&institution_account_id);
-    call_data.extend_from_slice(&beneficiary_bytes);
-    call_data.extend_from_slice(&amount_fen.to_le_bytes());
-    call_data.extend_from_slice(&remark_compact);
-    call_data.extend_from_slice(remark_bytes);
-    Ok(call_data)
+    encode_start_transfer(1, actor_cid_number, proposer_role_code, &institution_account_id,
+        &beneficiary_bytes, amount_fen, remark_bytes)
 }
 
 /// 普通机构多签转账 call_data，供签名构造和签名响应提交复用。 / Ordinary institutions sign multiple transfers call_data for signature construction and signature response submission and reuse.
@@ -140,46 +119,36 @@ pub(crate) fn build_transfer_call_data(
     amount_fen: u128,
     remark_bytes: &[u8],
 ) -> Result<Vec<u8>, String> {
-    if remark_bytes.len() > 256 {
-        return Err(format!(
-            "备注长度不能超过 256 字节，当前 {} 字节",
-            remark_bytes.len()
-        ));
+    encode_start_transfer(0, actor_cid_number, proposer_role_code, institution_account_id,
+        beneficiary_bytes, amount_fen, remark_bytes)
+}
+
+fn encode_start_transfer(
+    kind: u8,
+    actor_cid_number: &str,
+    proposer_role_code: &str,
+    source: &[u8; 32],
+    recipient: &[u8; 32],
+    amount: u128,
+    remark: &[u8],
+) -> Result<Vec<u8>, String> {
+    if proposer_role_code != "ACCOUNT_ADMINISTRATOR" || source == recipient || amount == 0 || remark.len() > 256 {
+        return Err("机构转账签署岗位、账户、金额或备注无效".into());
     }
-    let actor_cid = encode_actor_cid(actor_cid_number)?;
-    let proposer_role = encode_proposer_role_code(proposer_role_code)?;
-    let remark_compact = nodeclient::signing::encode_compact_u32_pub(remark_bytes.len() as u32);
-    let mut call_data = Vec::with_capacity(
-        2 + 1
-            + actor_cid.len()
-            + 1
-            + proposer_role.len()
-            + 32
-            + 32
-            + 16
-            + remark_compact.len()
-            + remark_bytes.len(),
-    );
-    call_data.push(17u8);
-    call_data.push(0u8);
-    // Option<CidNumber>::Some 判别值 + CID，再跟明确的资金账户。 / Option<CidNumber>::Some distinguish the value + CID, and then follow the clear fund account.
-    call_data.push(1u8);
-    call_data.extend_from_slice(&actor_cid);
-    // 机构转账必须同时携带 Option<RoleCode>::Some。 / Institutional transfers must also carry Option<RoleCode>::Some.
-    call_data.push(1u8);
-    call_data.extend_from_slice(&proposer_role);
-    call_data.extend_from_slice(institution_account_id);
-    call_data.extend_from_slice(beneficiary_bytes);
-    call_data.extend_from_slice(&amount_fen.to_le_bytes());
-    call_data.extend_from_slice(&remark_compact);
-    call_data.extend_from_slice(remark_bytes);
-    Ok(call_data)
+    let mut data = vec![17, 0, kind];
+    data.extend(encode_actor_cid(actor_cid_number)?);
+    data.extend_from_slice(source);
+    data.extend_from_slice(recipient);
+    data.extend_from_slice(&amount.to_le_bytes());
+    data.extend(nodeclient::signing::encode_compact_u32_pub(remark.len() as u32));
+    data.extend_from_slice(remark);
+    Ok(data)
 }
 
 /// 按链上 `CID_NUMBER_MAX_BYTES` 约束 SCALE 编码机构交易唯一主键。 / PRESS THE `CID_NUMBER_MAX_BYTES` ON THE CHAIN TO CONSTRAIN THE SCALE ENCODING AGENCY TO TRADE THE UNIQUE PRIMARY KEY.
 fn encode_actor_cid(actor_cid_number: &str) -> Result<Vec<u8>, String> {
     if actor_cid_number.is_empty()
-        || actor_cid_number.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize
+        || actor_cid_number.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize
     {
         return Err("actor_cid_number 长度必须在链上 CID_NUMBER_MAX_BYTES 范围内".to_string());
     }
@@ -188,17 +157,32 @@ fn encode_actor_cid(actor_cid_number: &str) -> Result<Vec<u8>, String> {
     Ok(encoded)
 }
 
-/// 按链上 `RoleCode` 上限编码岗位码；管理员账户本身不代表业务权限。 / Code the post code according to the upper limit of `RoleCode` on the chain; the administrator account itself does not represent business authority.
-fn encode_proposer_role_code(proposer_role_code: &str) -> Result<Vec<u8>, String> {
-    let proposer_role_code = proposer_role_code.trim();
-    if proposer_role_code.is_empty() || proposer_role_code.len() > 64 {
-        return Err("proposer_role_code 长度必须为 1 到 64 字节".to_string());
-    }
-    let mut encoded = nodeclient::signing::encode_compact_u32_pub(proposer_role_code.len() as u32);
-    encoded.extend_from_slice(proposer_role_code.as_bytes());
-    Ok(encoded)
-}
-
 fn normalize_signer_public_key(signer_public_key: &str) -> Result<String, String> {
     nodedesktop::validation::normalize_public_key(signer_public_key)
+}
+
+
+pub(crate) fn build_confirm_transfer_call(cid: &str, request_id: &str) -> Result<Vec<u8>, String> {
+    use codec::{DecodeAll, Encode};
+    let id = request_id.parse::<u128>().map_err(|_| "转账编号无效")?;
+    if id.to_string() != request_id {
+        return Err("转账编号必须使用规范十进制".into());
+    }
+    let mut key = nodedesktop::storage::blake2_map(
+        b"Multisig", b"TransferRequests", &encode_actor_cid(cid)?,
+    );
+    key.extend(sp_crypto_hashing::twox_64(&id.to_le_bytes()));
+    key.extend(id.to_le_bytes());
+    let raw = nodeclient::query::fetch_finalized_storage(&nodedesktop::storage::to_hex(&key))?
+        .ok_or("找不到本机构的转账请求")?;
+    let raw = hex::decode(raw.trim_start_matches("0x")).map_err(|error| error.to_string())?;
+    let request = multisig::PaymentRequest::<[u8; 32], u32>::decode_all(&mut raw.as_slice())
+        .map_err(|error| error.to_string())?;
+    if request.payment.institution.as_slice() != cid.as_bytes() || request.executed_at.is_some() {
+        return Err("该转账请求已结算或机构不匹配".into());
+    }
+    let mut call = vec![17, 1];
+    id.encode_to(&mut call);
+    request.payment.encode_to(&mut call);
+    Ok(call)
 }

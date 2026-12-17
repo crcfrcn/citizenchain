@@ -1,68 +1,64 @@
 [package]
-# 根tests统一存放单元测试，独立集成目标仅显式注册，避免重复发现。 / Root tests store unit tests uniformly, and independent integration targets are only explicitly registered to avoid duplicate discovery.
+# 在同一目录显式注册单元和集成测试。 / Use one directory with explicit test targets.
 autotests = false
-name = "genesis"  # 创世模块：创世期/运行期切换 + 创世常量存储 / Genesis Module: Genesis/Running Switching + Genesis constant storage
-edition.workspace = true
-version.workspace = true
-authors.workspace = true
-repository.workspace = true
-license = "MIT"
+name = "genesis" # 创世与全链共享协议基础 / Genesis and shared chain foundations
+edition.workspace = true # Rust 版次 / Rust edition
+version.workspace = true # 包版本 / Package version
+authors.workspace = true # 作者 / Authors
+repository.workspace = true  #项目仓库 / Project repository
+license = "MIT" # 许可证 / License
 
 [dependencies]
-codec = { workspace = true }
-scale-info = { workspace = true }
-frame-support = { workspace = true }
-frame-system = { workspace = true }
-sp-io = { workspace = true }
+# 使用 CC58 登记的国家身份。 / Use the national identity registered in CC58.
+cc58 = { version = "1", default-features = false }
+qr-protocol = { path = "../../crates/protocol", default-features = false, features = ["signing"] }
+# SCALE 编解码 / SCALE codec
+codec = { workspace = true, default-features = false, features = ["derive"] }
+scale-info = { workspace = true, default-features = false, features = ["derive"] }
+hex-literal = "0.4"
+sp-api = { workspace = true }
+
+# Substrate 原语 / Substrate primitives
+sp-core = { workspace = true }
+sp-crypto-hashing = { workspace = true }
 sp-runtime = { workspace = true }
-serde_json = { workspace = true }
+sp-std = { workspace = true }
+frame-support = { workspace = true }
+frame-system = { workspace = true, optional = true }
+sp-genesis-builder = { workspace = true, optional = true }
 sc-chain-spec = { workspace = true, optional = true }
-sp-core = { workspace = true, features = ["serde"] }
-sp-consensus-grandpa = { workspace = true }
-sp-genesis-builder = { workspace = true }
+serde_json = { workspace = true, optional = true }
+sp-io = { workspace = true, optional = true }
 
-primitives = { path = "../primitives", default-features = false }
-entitybase = { path = "../entity/entitybase", default-features = false }
-engingcore = { path = "../votingengine/engingcore", default-features = false }
-
-publicentity = { path = "../entity/publicentity", default-features = false }
-
-privateentity = { path = "../entity/privateentity", default-features = false }
-
+# 金标测试依赖标准库。 / Golden tests require std.
+[dev-dependencies]
+proptest = { workspace = true }
+sp-io = { workspace = true }
+serde_json = { workspace = true, default-features = false, features = ["std"] }
 
 [features]
 default = ["std"]
-runtime-benchmarks = [
-    "frame-support/runtime-benchmarks",
-    "frame-system/runtime-benchmarks",
+phase = ["dep:frame-system", "dep:sp-genesis-builder"]
+chain-spec = ["std", "phase", "dep:sc-chain-spec", "dep:serde_json", "dep:sp-io", "sp-core/serde"]
+runtime-benchmarks = ["phase", "frame-support/runtime-benchmarks", "frame-system/runtime-benchmarks"]
+try-runtime = ["phase"]
 
-    "publicentity/runtime-benchmarks",
-
-    "privateentity/runtime-benchmarks",
-]
-try-runtime = []
 std = [
+    "cc58/std",
     "codec/std",
     "scale-info/std",
-    "frame-support/std",
-    "frame-system/std",
-    "sp-io/std",
-    "sp-runtime/std",
-    "serde_json/std",
-    "dep:sc-chain-spec",
+    "sp-api/std",
     "sp-core/std",
-    "sp-consensus-grandpa/std",
-    "sp-genesis-builder/std",
-    "primitives/std",
-    "entitybase/std",
-    "engingcore/std",
-
-    "publicentity/std",
-
-    "privateentity/std",
-
+    "sp-crypto-hashing/std",
+    "sp-runtime/std",
+    "sp-std/std",
+    "frame-support/std",
+    "frame-system?/std",
+    "sp-genesis-builder?/std",
+    "serde_json?/std",
+    "sp-io?/std",
 ]
 
-[dev-dependencies]
-sp-io = { workspace = true }
-sp-runtime = { workspace = true }
+[[test]]
+name = "vectors"
+path = "tests/vectors.rs"

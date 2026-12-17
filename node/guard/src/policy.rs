@@ -116,19 +116,19 @@ fn protected_fee(
     let vote = matches!(
         (pallet, name),
         ("InternalVote", "cast")
+            | ("JointVote", "cast_role_vote" | "cast_admin")
+            // 旧名称仅用于按历史区块的元数据验证收费。 / Legacy names verify fees against historical block metadata.
+            | ("JointVote", "cast_referendum")
+            | ("ElectionVote", "cast_popular_vote" | "cast_mutual_vote")
             | (
-                "JointVote",
-                "cast_role_vote" | "cast_admin" | "cast_referendum"
-            )
-            | (
-                "LegislationVote",
+                "LegislateVote" | "LegislationVote",
                 "cast_representative_vote"
                     | "cast_referendum_vote"
                     | "executive_sign"
                     | "override_sign"
                     | "guard_vote"
             )
-            | ("ElectionVote", "cast_popular_vote" | "cast_mutual_vote")
+            | ("CitizenVote", "cast_referendum" | "cast_popular_vote" | "cast_mutual_vote")
     );
     if !transfer && !vote {
         return Ok(None);
@@ -178,17 +178,17 @@ fn expected_fee(rule: ProtectedFee) -> ([u8; 32], u128) {
             has_remark,
         } => (
             payer_account_id,
-            primitives::fee_policy::calculate_onchain_fee(amount).saturating_add(if has_remark {
-                primitives::fee_policy::FLAT_FEE
+            genesis::core_const::calculate_onchain_fee(amount).saturating_add(if has_remark {
+                genesis::core_const::FLAT_FEE
             } else {
                 0
             }),
         ),
         ProtectedFee::Personal { payer_account_id, .. } => {
-            (payer_account_id, primitives::fee_policy::ONCHAIN_MIN_FEE)
+            (payer_account_id, genesis::core_const::ONCHAIN_MIN_FEE)
         }
         crate::guard::runtime_policy::ProtectedFee::Vote { payer_account_id } => {
-            (payer_account_id, primitives::fee_policy::FLAT_FEE)
+            (payer_account_id, genesis::core_const::FLAT_FEE)
         }
     }
 }
@@ -427,7 +427,7 @@ pub(crate) fn check_exchange_metadata(raw: &[u8]) -> Result<(), String> {
         if name == "AssetConversion" {
             let raw = constants.get("LPFee").ok_or("兑换LP费率缺失")?;
             if decode_exact::<u32>(raw, "LP费率")?
-                != primitives::fee_policy::EXCHANGE_LP_FEE.deconstruct()
+                != genesis::core_const::EXCHANGE_LP_FEE.deconstruct()
             {
                 return Err("兑换LP费率不符".into());
             }
@@ -500,7 +500,7 @@ fn remark_fee_enabled(
             _ => continue,
         };
         if policy.is_some()
-            || decode_exact::<u128>(raw, "定额费")? != primitives::fee_policy::FLAT_FEE
+            || decode_exact::<u128>(raw, "定额费")? != genesis::core_const::FLAT_FEE
         {
             return Err("metadata 定额费重复或不等于 FLAT_FEE".into());
         }
@@ -693,7 +693,7 @@ impl ExtrinsicSchema {
                 .ok_or("父 Runtime 未声明该交易扩展版本")?;
             for (identifier, ty) in pipeline {
                 let value = self.decode(&mut input, *ty)?;
-                if identifier == <runtime::transaction::mldsa::Authenticate<runtime::Runtime> as
+                if identifier == <runtime::extrinsic::Authenticate as
                     sp_runtime::traits::TransactionExtension<runtime::RuntimeCall>>::IDENTIFIER {
                     if payer.is_some() {
                         return Err("交易重复声明付款认证".into());
@@ -763,7 +763,7 @@ fn offchain_fee(amount: u128, rate_units: u32) -> u128 {
         .saturating_add(5_000)
         .checked_div(10_000)
         .unwrap_or_default()
-        .max(primitives::fee_policy::OFFCHAIN_MIN_FEE)
+        .max(genesis::core_const::OFFCHAIN_MIN_FEE)
 }
 
 fn check_rate_value(rate: u32) -> Result<(), String> {
@@ -823,15 +823,15 @@ fn crosschain_fee(issuer:[u8;32],amount:u128,read:&impl Fn(&[u8])->Option<Vec<u8
     let old=match meta {RuntimeMetadata::V14(m)=>old_fee!(m),RuntimeMetadata::V15(m)=>old_fee!(m),RuntimeMetadata::V16(m)=>old_fee!(m),_=>None};
     if let Some(raw)=old{return decode_exact(&raw,"历史跨链定额费");}
     let local:sp_core::H256=decode_exact(&read(&frame_system::BlockHash::<runtime::Runtime>::hashed_key_for(0u32)).ok_or("缺少实际块0身份")?,"块0身份")?;
-    let native=primitives::core_const::TOKEN_DECIMALS as u8;
+    let native=genesis::core_const::TOKEN_DECIMALS as u8;
     let decimals=if local.as_bytes()==issuer {native} else {
         let genesis=sp_core::H256::from(issuer);
         let peer:runtime::crosschain::Descriptor=decode_exact(&read(&runtime::crosschain::Peers::<runtime::Runtime>::hashed_key_for(genesis)).ok_or("缺少发行链精度")?,"发行链精度")?;
         if read(&runtime::crosschain::VerifiedRegistrations::<runtime::Runtime>::hashed_key_for(genesis)).is_none(){return Err("发行链未验收".into());}
         peer.decimals
     };
-    let base=primitives::fee_policy::transfer_fee_base(amount,decimals,native).ok_or("跨链计费金额溢出")?;
-    Ok(primitives::fee_policy::calculate_transfer_fee(base,false))
+    let base=genesis::core_const::transfer_fee_base(amount,decimals,native).ok_or("跨链计费金额溢出")?;
+    Ok(genesis::core_const::calculate_transfer_fee(base,false))
 }
 
 pub(crate) fn check_block<F>(
@@ -1232,7 +1232,7 @@ fn execution_fee_enabled(metadata: &RuntimeMetadata) -> Result<bool, String> {
     let values = match metadata { RuntimeMetadata::V14(m) => find!(m), RuntimeMetadata::V15(m) => find!(m), RuntimeMetadata::V16(m) => find!(m), _ => return Err("费用metadata版本非法".into()) };
     match values.as_slice() {
         [] => Ok(false),
-        [raw] if decode_exact::<primitives::fee_policy::FeeTiming>(raw, "转账收费时点")? == primitives::fee_policy::FeeTiming::Execution => Ok(true),
+        [raw] if decode_exact::<genesis::core_const::FeeTiming>(raw, "转账收费时点")? == genesis::core_const::FeeTiming::Execution => Ok(true),
         _ => Err("普通转账收费时点重复或非法".into()),
     }
 }
@@ -1349,9 +1349,9 @@ fn inspect_transfers(payer: [u8; 32], mode: &str, items: &[TransferSpec], values
     }
     if status.len() != items.len() { return Err("子项数量不符".into()); }
     let expected = items.iter().zip(&status).filter(|(_,s)| **s == "success").map(|(i,_)| i.clone()).collect::<Vec<_>>();
-    let fees = expected.iter().map(|i| primitives::fee_policy::calculate_transfer_fee(i.amount,!i.remark.is_empty())).collect::<Vec<_>>();
+    let fees = expected.iter().map(|i| genesis::core_const::calculate_transfer_fee(i.amount,!i.remark.is_empty())).collect::<Vec<_>>();
     if (fees.is_empty() && burn_count!=0) || principals != expected || paid != fees { return Err("成功项本金或逐笔手续费缺失、重复或不符".into()); }
-    let all_fees = items.iter().zip(&status).map(|(i,s)| if *s == "success" { primitives::fee_policy::calculate_transfer_fee(i.amount,!i.remark.is_empty()) } else {0}).collect();
+    let all_fees = items.iter().zip(&status).map(|(i,s)| if *s == "success" { genesis::core_const::calculate_transfer_fee(i.amount,!i.remark.is_empty()) } else {0}).collect();
     Ok(TransferOutcome { state: if status.iter().all(|s| *s == "success") {"success"} else if status.contains(&"success") {"partial"} else {"failed"}, fees: all_fees, items: status, error: None })
 }
 

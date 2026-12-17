@@ -76,7 +76,7 @@ fn reader_model(unavailable: bool) -> (RpcModule<()>, Arc<std::sync::Mutex<Vec<H
     let current: Vec<u8> = runtime::Runtime::metadata_at_version(16).unwrap().to_vec();
     let reads = Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut module = RpcModule::new(());
-    let genesis = H256::from(primitives::genesis::GENESIS_HASH);
+    let genesis = H256::from(genesis::genesis::GENESIS_HASH);
     let hash = move |n: u32| {
         if n == 0 {
             genesis
@@ -164,11 +164,11 @@ fn reader_model(unavailable: bool) -> (RpcModule<()>, Arc<std::sync::Mutex<Vec<H
         if n==80 {body.push(format!("0x{historical}"));}
         if n==81 {
             let call=runtime::RuntimeCall::System(frame_system::Call::remark{remark:b"reader".to_vec()});
-            let xt=runtime::transaction::build_signed_extrinsic_with_pair(call.clone(),genesis,0,5,4,&Sr25519Keyring::Alice.pair());
+            let xt=runtime::Transaction::build_signed_extrinsic_with_pair(call.clone(),genesis,0,5,4,&Sr25519Keyring::Alice.pair());
             body.push(format!("0x{}",hex::encode(xt.encode())));
             // 公开固定测试种子；只验证读取First/Stored布局，不触达链上状态。 / Open fixed test seeds; only verify and read the First/Stored layout, and do not touch the status on the chain.
             for (nonce,first) in [(0,true),(1,false)] {
-                let xt=runtime::transaction::build_pq_signed_extrinsic(call.clone(),genesis,nonce,5,4,&[7;32],first);
+                let xt=runtime::Transaction::build_pq_signed_extrinsic(call.clone(),genesis,nonce,5,4,&[7;32],first);
                 body.push(format!("0x{}",hex::encode(xt.encode())));
             }
         }
@@ -322,7 +322,7 @@ async fn initialized_reader(
 async fn ethereum_reader_binds_history_to_parent_and_keeps_contexts_independent() {
     let (module, reads) = reader_model(false);
     let rpc = RpcClient::new(Native(Arc::new(module)));
-    let genesis = H256::from(primitives::genesis::GENESIS_HASH);
+    let genesis = H256::from(genesis::genesis::GENESIS_HASH);
     let old = Blocks::bind(&rpc, genesis, H256::from_low_u64_be(80))
         .await
         .unwrap();
@@ -376,7 +376,7 @@ async fn ethereum_reader_binds_history_to_parent_and_keeps_contexts_independent(
 async fn ethereum_reader_decodes_extension_one_without_stale_global_metadata() {
     let (module, _) = reader_model(false);
     let rpc = RpcClient::new(Native(Arc::new(module)));
-    let genesis = H256::from(primitives::genesis::GENESIS_HASH);
+    let genesis = H256::from(genesis::genesis::GENESIS_HASH);
     // V15只有扩展版本0；长驻旧上下文必须准确复现现网的版本1解码错误。 / V15 only has extended version 0; the long-term old context must accurately reproduce the version 1 decoding error of the network.
     let old: Vec<u8> = runtime::Runtime::metadata().into();
     let stale = OnlineClient::<SrcChainConfig>::from_rpc_client_with(
@@ -562,7 +562,7 @@ async fn ethereum_reader_rejects_missing_parent_metadata_without_retrying_latest
     let rpc = RpcClient::new(Native(Arc::new(module)));
     assert!(Blocks::bind(
         &rpc,
-        H256::from(primitives::genesis::GENESIS_HASH),
+        H256::from(genesis::genesis::GENESIS_HASH),
         H256::from_low_u64_be(80)
     )
     .await
@@ -683,7 +683,7 @@ async fn ethereum_balance_uses_total_at_same_block_and_propagates_errors() {
         })
         .unwrap();
     let (module, task) = initialized_reader(native).await;
-    let ratio = U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO);
+    let ratio = U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO);
     for (block, number, total) in [
         (serde_json::json!("latest"), 80, 1_200),
         (serde_json::json!("pending"), 80, 1_200),
@@ -803,7 +803,7 @@ async fn ethereum_reader_keeps_all_rpc_methods_and_standard_newheads_subscriptio
             )
             .await
             .unwrap(),
-        U256::from(300_311u128) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
+        U256::from(300_311u128) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)
     );
     let storage: Bytes = module
         .call(
@@ -826,7 +826,7 @@ async fn ethereum_reader_keeps_all_rpc_methods_and_standard_newheads_subscriptio
         .unwrap();
     assert_eq!(
         balance,
-        U256::from(300_311u128) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO),
+        U256::from(300_311u128) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO),
         "Ethereum哈希必须先映射到原生块"
     );
     assert!(module
@@ -917,7 +917,7 @@ async fn ethereum_reader_keeps_all_rpc_methods_and_standard_newheads_subscriptio
             let n: u32 = params.one()?;
             let hash = if n == 0 {
                 if reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 0 {
-                    H256::from(primitives::genesis::GENESIS_HASH)
+                    H256::from(genesis::genesis::GENESIS_HASH)
                 } else {
                     H256::repeat_byte(8)
                 }
@@ -942,13 +942,13 @@ fn chain_spec_with_accounts(
     accounts: &[(sp_runtime::AccountId32, u128)],
 ) -> crate::chain::ChainSpec {
     let wasm = runtime::WASM_BINARY.expect("必须执行真实源码 WASM，禁止跳过");
-    let mut genesis = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
+    let mut genesis = genesis::chain::genesis_config::<runtime::RuntimeGenesisConfig>();
     // 仅替换隔离夹具的 GRANDPA 权威，使用公开测试密钥完成真实投票。 / Only replace the GRANDPA authority of isolated fixtures, and use the public test key to complete the real vote.
     // 正式创世、链身份和 Runtime 源码不从此测试配置取得。 / The official creation, chain identity and Runtime source code are not obtained from this test configuration.
     let authority = sp_consensus_grandpa::AuthorityId::from(Ed25519Keyring::Alice.public());
     genesis["grandpa"]["authorities"] = serde_json::json!([[
         authority.to_cc58check_with_version(Cc58AddressFormat::custom(
-            primitives::core_const::CC58_FORMAT
+            genesis::core_const::CC58_FORMAT
         )),
         1,
     ]]);
@@ -963,14 +963,14 @@ fn chain_spec_with_accounts(
             .unwrap()
             .push(serde_json::json!([
                 account.to_cc58check_with_version(Cc58AddressFormat::custom(
-                    primitives::core_const::CC58_FORMAT
+                    genesis::core_const::CC58_FORMAT
                 )),
                 1_000_000_000_000u128,
             ]));
     }
     for (account, balance) in accounts {
         let address = account.to_cc58check_with_version(Cc58AddressFormat::custom(
-            primitives::core_const::CC58_FORMAT,
+            genesis::core_const::CC58_FORMAT,
         ));
         let balances = genesis["balances"]["balances"].as_array_mut().unwrap();
         balances.retain(|entry| entry[0] != address);
@@ -979,7 +979,7 @@ fn chain_spec_with_accounts(
     let mut properties = Properties::new();
     properties.insert(
         "cc58Format".into(),
-        serde_json::json!(primitives::core_const::CC58_FORMAT),
+        serde_json::json!(genesis::core_const::CC58_FORMAT),
     );
     properties.insert("tokenDecimals".into(), serde_json::json!(2));
     properties.insert("tokenSymbol".into(), serde_json::json!("GMB"));
@@ -1292,7 +1292,7 @@ async fn isolated_real_name_candidate_serves_cid_state_on_loopback() {
         Box::new(spec),
     );
     let partial = crate::service::testing::new_partial_for_test(&config).unwrap();
-    assert_ne!(partial.client.info().genesis_hash, sp_core::H256::from(primitives::genesis::GENESIS_HASH));
+    assert_ne!(partial.client.info().genesis_hash, sp_core::H256::from(genesis::genesis::GENESIS_HASH));
     let credentials = rcgen::generate_simple_self_signed(vec!["localhost".into(), "127.0.0.1".into()]).unwrap();
     let http = reqwest::Client::builder().https_only(true).no_proxy()
         .add_root_certificate(reqwest::Certificate::from_der(credentials.cert.der().as_ref()).unwrap())
@@ -1380,18 +1380,18 @@ fn transaction_from(
     value: u128,
 ) -> (String, OpaqueExtrinsic) {
     let fee_gas = pallet_revive::evm::fees::native_fee_to_gas::<runtime::Runtime>(
-        primitives::fee_policy::calculate_onchain_fee(value),
+        genesis::core_const::calculate_onchain_fee(value),
     )
     .expect("测试金额必须有可表达的费用 gas");
     let tx = GenericTransaction {
         from: Some(account.address()),
         to,
         nonce: Some(nonce.into()),
-        chain_id: Some(primitives::core_const::ETHEREUM_CHAIN_ID.into()),
+        chain_id: Some(genesis::core_const::ETHEREUM_CHAIN_ID.into()),
         gas: Some(100_000_000u64.max(fee_gas).into()),
         // 测试签名复用已消费 SDK 的钱包报价，不能手填旧的一分 gas 价格掩盖问题。 / Test the signature reuses the wallet quotation of the consumed SDK, and can't hand fill in the old one-point gas price to cover up the problem.
         gas_price: Some(pallet_revive::Pallet::<runtime::Runtime>::evm_base_fee()),
-        value: Some(U256::from(value) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)),
+        value: Some(U256::from(value) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)),
         input: Bytes(input).into(),
         r#type: Some(pallet_revive::evm::TYPE_LEGACY.into()),
         ..Default::default()
@@ -1636,7 +1636,7 @@ async fn replay_checkpoint_serves_exact_candidate_over_verified_https() {
     assert_eq!(report["passed"], true);
     assert_eq!(report["spec_version"], 8);
     assert_eq!(report["transaction_version"], 7);
-    let genesis = H256::from(primitives::genesis::GENESIS_HASH);
+    let genesis = H256::from(genesis::genesis::GENESIS_HASH);
     assert_eq!(headers["genesis"], serde_json::json!(genesis));
     let mut lines =
         std::io::BufReader::new(std::fs::File::open(input("CITIZENCHAIN_REPLAY_ARCHIVE")).unwrap())
@@ -2488,7 +2488,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
             .unwrap();
             assert_eq!(
                 balance,
-                U256::from(initial) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
+                U256::from(initial) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)
             );
             assert_eq!(
                 rpc(
@@ -2619,7 +2619,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
         };
         let mut request = serde_json::json!({"from":accounts[sender].address(),
                 "to":accounts[recipient].address(),
-                "value":U256::from(value) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)});
+                "value":U256::from(value) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)});
         if eip1559 {
             request["maxFeePerGas"] = serde_json::to_value(price * U256::from(2)).unwrap();
             request["maxPriorityFeePerGas"] = serde_json::to_value(priority).unwrap();
@@ -2632,13 +2632,13 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
         .unwrap();
         assert!(
             estimate * price
-                >= U256::from(fee) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
+                >= U256::from(fee) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)
         );
         // 真实钱包按报价增加 gas 缓冲；Legacy 与 EIP-1559 均不能改变实际业务费。 / The real wallet adds gas buffer according to the quotation; Legacy and EIP-1559 cannot change the actual business fee.
         let tx = GenericTransaction {
             from: Some(accounts[sender].address()),
             to: Some(accounts[recipient].address()),
-            chain_id: Some(primitives::core_const::ETHEREUM_CHAIN_ID.into()),
+            chain_id: Some(genesis::core_const::ETHEREUM_CHAIN_ID.into()),
             nonce: Some(nonces[sender].into()),
             gas: Some(estimate * U256::from(2)),
             gas_price: if eip1559 {
@@ -2653,7 +2653,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
             },
             max_priority_fee_per_gas: if eip1559 { Some(priority) } else { None },
             value: Some(
-                U256::from(value) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO),
+                U256::from(value) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO),
             ),
             r#type: Some(
                 if eip1559 {
@@ -2735,7 +2735,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
         assert_eq!(effective, price);
         assert_eq!(
             used * effective,
-            U256::from(fee) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
+            U256::from(fee) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)
         );
         assert_eq!(
             ethereum_block["baseFeePerGas"],
@@ -2781,7 +2781,7 @@ async fn metamask_three_node_session_uses_pool_pow_tls_and_grandpa() {
             assert_eq!(
                 balance,
                 U256::from(expected[index])
-                    * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
+                    * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)
             );
             assert_eq!(
                 rpc(
@@ -3109,14 +3109,14 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
     assert_eq!(
         balance - after,
         U256::from(
-            200 + runtime::EXISTENTIAL_DEPOSIT + primitives::fee_policy::calculate_onchain_fee(200)
-        ) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
+            200 + runtime::EXISTENTIAL_DEPOSIT + genesis::core_const::calculate_onchain_fee(200)
+        ) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)
     );
     assert_eq!(
         paid_fees(&partial.client, hash1),
         vec![(
             Account::default().substrate_account(),
-            primitives::fee_policy::calculate_onchain_fee(200)
+            genesis::core_const::calculate_onchain_fee(200)
         )]
     );
     assert_eq!(
@@ -3131,7 +3131,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
         )
         .unwrap(),
         U256::from(200 + runtime::EXISTENTIAL_DEPOSIT)
-            * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO),
+            * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO),
         "合约展示总余额包含转入金额和原生账户保留金"
     );
     let native_contract =
@@ -3158,7 +3158,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
     let spendable = U256::decode_all(&mut execution.0.as_slice()).unwrap();
     assert_eq!(
         spendable,
-        U256::from(200) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO),
+        U256::from(200) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO),
         "合约执行余额仍排除账户保留金"
     );
     let storage = rpc(
@@ -3428,9 +3428,9 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
     assert_eq!(
         after - after_calls,
         U256::from(
-            primitives::fee_policy::calculate_onchain_fee(0)
-                + primitives::fee_policy::calculate_onchain_fee(200)
-        ) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
+            genesis::core_const::calculate_onchain_fee(0)
+                + genesis::core_const::calculate_onchain_fee(200)
+        ) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)
     );
     assert_eq!(
         paid_fees(&partial.client, hash3)
@@ -3440,11 +3440,11 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
         vec![
             (
                 Account::default().substrate_account(),
-                primitives::fee_policy::calculate_onchain_fee(0)
+                genesis::core_const::calculate_onchain_fee(0)
             ),
             (
                 Account::default().substrate_account(),
-                primitives::fee_policy::calculate_onchain_fee(200)
+                genesis::core_const::calculate_onchain_fee(200)
             ),
         ],
         "成功调用和失败部署均只收一次既有原生费用"
@@ -3542,7 +3542,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
         paid_fees(&peer.client, hash4),
         vec![(
             Account::default().substrate_account(),
-            primitives::fee_policy::calculate_onchain_fee(0),
+            genesis::core_const::calculate_onchain_fee(0),
         )],
         "同步重放不产生第二份费用事件"
     );
@@ -3558,8 +3558,8 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
     .unwrap();
     assert_eq!(
         after_calls - after_offline,
-        U256::from(primitives::fee_policy::calculate_onchain_fee(0))
-            * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO)
+        U256::from(genesis::core_const::calculate_onchain_fee(0))
+            * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO)
     );
     // 使用真实已签名 Ethereum 交易，通过原生账户的 Ethereum 别名收款。所有对等节点上该 CC58/AccountId 的余额都必须随之变化。
     // Receive through a native account's Ethereum alias, using a real signed
@@ -3607,7 +3607,7 @@ async fn signed_transactions_receipts_logs_finality_reorg_and_restart_over_real_
         paid_fees(&partial.client, alias_block_hash),
         vec![(
             Account::default().substrate_account(),
-            primitives::fee_policy::calculate_onchain_fee(500),
+            genesis::core_const::calculate_onchain_fee(500),
         )]
     );
 
@@ -4181,12 +4181,12 @@ async fn citizen_wallet_rebindings_finalize_over_real_node_consensus() {
             accounts: [Some(accounts[0].clone()), Some(accounts[old].clone()), Some(accounts[2].clone())],
             expires_at,
         };
-        let message = primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_REBIND, &authorization.encode());
+        let message = genesis::sign::signing_message(genesis::sign::OP_SIGN_CID_REBIND, &authorization.encode());
         let call = runtime::RuntimeCall::Identity(identity::Call::self_rebind_cid_account_id {
             cid_number: cid.clone(), slot, expires_at,
             current_account_signature: wallets[old].sign(&message).0.to_vec().try_into().unwrap(),
         });
-        let tx = runtime::transaction::build_signed_extrinsic_with_pair(
+        let tx = runtime::Transaction::build_signed_extrinsic_with_pair(
             call, genesis, 0, runtime::VERSION.spec_version, runtime::VERSION.transaction_version,
             &wallets[new],
         );

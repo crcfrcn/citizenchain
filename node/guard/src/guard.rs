@@ -206,8 +206,8 @@ impl GenesisState {
     ) -> Result<Self, String> {
         let state = Self::from_storage(storage, version);
         state.verify(
-            primitives::genesis::GENESIS_HASH.into(),
-            primitives::genesis::GENESIS_STATE_ROOT.into(),
+            genesis::genesis::GENESIS_HASH.into(),
+            genesis::genesis::GENESIS_STATE_ROOT.into(),
         )?;
         Ok(state)
     }
@@ -224,8 +224,8 @@ impl GenesisState {
     }
 
     pub(crate) fn is_frozen(&self) -> bool {
-        self.hash == sp_core::H256::from(primitives::genesis::GENESIS_HASH)
-            && self.state_root == sp_core::H256::from(primitives::genesis::GENESIS_STATE_ROOT)
+        self.hash == sp_core::H256::from(genesis::genesis::GENESIS_HASH)
+            && self.state_root == sp_core::H256::from(genesis::genesis::GENESIS_STATE_ROOT)
     }
 
     // 仅解释已验证冻结块0的原始存储命名；这些值的SCALE布局没有改变。 / ONLY EXPLAIN THE ORIGINAL STORAGE NAME OF BLOCK 0 THAT HAS BEEN VERIFIED; THE SCALE LAYOUT OF THESE VALUES HAS NOT CHANGED.
@@ -290,8 +290,8 @@ impl GenesisState {
 /// 只读取数据库中的真实块 0 头，不使用创世 storage 中的 BlockHash(0) 占位值。 / Read the actual block-0 header from the database, not the placeholder BlockHash(0) in genesis storage.
 #[cfg(test)]
 fn verify_genesis_identity<C: HeaderBackend<Block>>(client: &C) -> Result<(), String> {
-    let expected_hash = sp_core::H256::from(primitives::genesis::GENESIS_HASH);
-    let expected_root = sp_core::H256::from(primitives::genesis::GENESIS_STATE_ROOT);
+    let expected_hash = sp_core::H256::from(genesis::genesis::GENESIS_HASH);
+    let expected_root = sp_core::H256::from(genesis::genesis::GENESIS_STATE_ROOT);
     verify_genesis_identity_against(client, expected_hash, expected_root)
 }
 
@@ -488,8 +488,8 @@ impl<I> NodeGuard<I> {
             client,
             backend,
             genesis,
-            primitives::genesis::GENESIS_HASH.into(),
-            primitives::genesis::GENESIS_STATE_ROOT.into(),
+            genesis::genesis::GENESIS_HASH.into(),
+            genesis::genesis::GENESIS_STATE_ROOT.into(),
         )
     }
 

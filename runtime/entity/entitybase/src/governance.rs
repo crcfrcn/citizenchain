@@ -1,4 +1,4 @@
-//! 定义机构治理结果、注册状态指纹和原子登记的共用协议。 / Define the shared protocol for institution-governance outcomes, registration-state fingerprints, and atomic registration.
+//! 治理提案、业务动作及状态摘要。 / Governance proposals, business actions and state digests.
 
 extern crate alloc;
 
@@ -6,7 +6,7 @@ use alloc::vec::Vec;
 use codec::{Decode, Encode};
 use frame_support::dispatch::DispatchResult;
 use frame_support::pallet_prelude::DecodeWithMemTracking;
-use primitives::cid::code::InstitutionCode;
+use genesis::cid::code::InstitutionCode;
 use scale_info::TypeInfo;
 use sp_runtime::{
     traits::{BlakeTwo256, Hash},
@@ -18,10 +18,7 @@ use crate::{
     InstitutionRoleStatus, RolePermissionOperation,
 };
 
-/// 普通机构政策扫描上限；任职总量另受实体的 MaxRoleEntries 限制。 / The upper limit of policy scanning of ordinary institutions; the total number of positions is also limited by the MaxRoleEntries of the entity.
-pub const MAX_POLICY_ROLES: u32 = 64;
-/// 单个机构的原生权限总量上限。 / Maximum number of native permissions across one institution.
-pub const MAX_POLICY_PERMISSIONS: u32 = 256;
+pub use crate::{appointments::*, configuration::*, registration::NewInstitutionRegistration};
 
 /// Runtime与登记客户端共用的授权状态指纹；snapshot只含机构授权事实，余额不参与。 / The authorization status fingerprint shared by Runtime and the registration client; snapshot only contains the fact of institutional authorization, and the balance does not participate.
 /// 各方必须使用相同字段顺序和有序岗位集合，不读取或创建任何storage。 / All parties must use the same field sequence and orderly post collection, and do not read or create any storage.
@@ -115,21 +112,6 @@ pub struct InstitutionPolicyAction {
     pub threshold: Option<u32>,
 }
 
-/// 法定代表人公开信息目标变更。 / The objective of the legal representative's disclosure of information has been changed.
-///
-/// 姓、名和人员 CID 一起登记或更换，并与法定代表人岗位任职一致。 / Names and person CID are recorded or replaced together and match the representative appointment.
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub enum InstitutionLegalRepresentativeChange {
-    /// 任命或更换法定代表人，完整公开人员字段必须同时写入。 / When appointing or replacing a legal representative, the full public personnel field must be written at the same time.
-    Set {
-        family_name: Vec<u8>,
-        given_name: Vec<u8>,
-        person_cid: Vec<u8>,
-    },
-    /// 保留原编码以解码历史调用；当前有法定代表人时必须整体更换。 / Retained for historical decoding; an appointed representative must be replaced atomically.
-    Clear,
-}
-
 /// 业务模块交给 entity 的机构治理最终结果。 / The final result of the institutional governance of the business module handed over to the entity.
 ///
 /// 一个结果可以同时调整多个岗位、多个岗位任职及法定代表人；entity 必须在同一 / One result can adjust multiple positions, multiple positions and legal representatives at the same time; entity must be in the same
@@ -158,7 +140,12 @@ pub struct InstitutionGovernanceAction {
 
 impl InstitutionGovernanceAction {
     /// 宪制岗位的独立任职流程。 / Independent appointment workflow for constitutional roles.
-    pub fn is_independent_appointment(&self, code: InstitutionCode, cid: &[u8], private: bool) -> bool {
+    pub fn is_independent_appointment(
+        &self,
+        code: InstitutionCode,
+        cid: &[u8],
+        private: bool,
+    ) -> bool {
         if !self.role_mutations.is_empty()
             || self.legal_representative_change.is_some()
             || self.assignment_changes.is_empty()
@@ -168,245 +155,18 @@ impl InstitutionGovernanceAction {
         self.assignment_changes.iter().all(|change| {
             let role = change.role_code.as_slice();
             if private {
-                use primitives::cid::country::citizenchain::{fixed_role, is_citizenchain_foundation_identity};
+                use crate::roles::fixed_role;
+                use genesis::genesis::is_citizenchain_foundation_identity;
                 is_citizenchain_foundation_identity(code, cid) && fixed_role(role).is_some()
             } else {
-                primitives::roles::fixed_role_range_by_identity(code, cid, role).is_some()
-                    || primitives::institution_constraints::member_composition_by_identity(code, cid)
-                        .is_some_and(|spec| spec.role_code == role)
+                let reserve_appointment = crate::roles::reserve_appointment_role(code, cid)
+                    .is_some_and(|spec| spec.role_code.as_bytes() == role);
+                !reserve_appointment
+                    && (crate::roles::fixed_role_range_by_identity(code, cid, role).is_some()
+                        || crate::roles::member_composition_by_identity(code, cid)
+                            .is_some_and(|spec| spec.role_code == role))
             }
         })
-    }
-}
-
-
-/// 注册局登记的现有岗位任职变更。 / Registry changes to appointments for existing roles.
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct InstitutionRoleRegistration {
-    pub assignment_changes: Vec<InstitutionRoleAssignmentChange>,
-}
-
-impl InstitutionRoleRegistration {
-    /// 按编码长度和任职记录数计算登记工作量。 / Count registration work from encoded size and appointment rows.
-    pub fn registration_work(&self) -> (u32, u32, u32, u32) {
-        let encoded_units =
-            u32::try_from(self.encoded_size().saturating_add(255) / 256).unwrap_or(u32::MAX);
-        let assignments = self.assignment_changes.iter().fold(0u32, |count, change| {
-            count.saturating_add(change.assignments.len() as u32)
-        });
-        (encoded_units, self.assignment_changes.len() as u32, 0, assignments)
-    }
-}
-
-/// 全国统一的受保护任职变更。 / Protected institution appointments.
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub enum InstitutionAppointment {
-    Representative(InstitutionLegalRepresentativeChange),
-    Administrator { previous: Option<Vec<u8>>, person: Option<Vec<u8>> },
-    Commissioners { role: Vec<u8>, members: Vec<CommissionerAppointment> },
-    Government {
-        role: Vec<u8>,
-        members: Option<Vec<CommissionerAppointment>>,
-        permissions: Option<Vec<RolePermissionSpec>>,
-    },
-    GovernmentRoleMutation(Vec<InstitutionRoleMutation>, Vec<InstitutionRoleAssignmentChange>),
-    GovernmentOffice {
-        change: GovernmentOfficeChange,
-        action: GovernmentOfficeAction,
-    },
-    GovernmentResidence {
-        person: Vec<u8>,
-        province: Option<[u8; 2]>,
-        completed_years: u8,
-    },
-}
-
-/// 对一个政府职位做一次任免。 / One change to a government office.
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct GovernmentOfficeChange {
-    pub role: Vec<u8>,
-    pub previous: Option<Vec<u8>>,
-    pub member: Option<CommissionerAppointment>,
-}
-
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Copy, Debug, TypeInfo, PartialEq, Eq)]
-pub enum GovernmentOfficeAction {
-    Nominate,
-    Apply,
-}
-
-#[derive(Encode, Decode, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub enum GovernmentOfficeProcedure {
-    Direct,
-    Nomination,
-    Legislature,
-}
-
-/// 任免审阅所需的链上进度。 / On-chain progress used to review a government appointment.
-#[derive(Encode, Decode, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct GovernmentOfficeStatus {
-    pub role: Vec<u8>,
-    pub procedure: GovernmentOfficeProcedure,
-    pub regular_rejections: u8,
-    pub major_rejections: u8,
-    pub vote: Option<u128>,
-    pub pending: Option<GovernmentOfficeChange>,
-    pub approved: bool,
-}
-
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct CommissionerAppointment {
-    pub person: Vec<u8>,
-    pub term_start: u32,
-    pub term_end: u32,
-}
-
-/// 姓名以外的签署资格来自当前人员 CID 与钱包绑定。 / An approval binds the acting role to its current wallet.
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct RoleApproval<AccountId> {
-    pub role: Vec<u8>,
-    pub signer: AccountId,
-    pub signature: Vec<u8>,
-}
-
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct AppointmentRequest {
-    pub change: InstitutionAppointment,
-    pub expected: [u8; 32],
-    pub expires_at: u64,
-}
-
-pub fn appointment_message<Hash: Encode>(
-    genesis: &Hash,
-    cid: &[u8],
-    request: &AppointmentRequest,
-    role: &[u8],
-    person: &[u8],
-) -> [u8; 32] {
-    BlakeTwo256::hash_of(&(primitives::sign::INSTITUTION_APPOINTMENT_DOMAIN, genesis, cid, request, role, person)).into()
-}
-
-/// 机构配置的一次签署和原子写入目标。 / One signed target for an atomic institutional configuration.
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct InstitutionConfiguration {
-    pub role_mutations: Vec<InstitutionRoleMutation>,
-    pub assignment_changes: Vec<InstitutionRoleAssignmentChange>,
-    pub policy: Option<InstitutionPolicyAction>,
-}
-
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct ConfigurationRequest {
-    pub change: InstitutionConfiguration,
-    pub expected: [u8; 32],
-    pub expires_at: u64,
-}
-
-/// 同一机构内的签署主体，按岗位与人员 CID 去重。 / A signer identified by role and person within the target institution.
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq, PartialOrd, Ord)]
-pub struct ConfigurationSigner {
-    pub role: Vec<u8>,
-    pub person: Vec<u8>,
-}
-
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct ConfigurationState {
-    pub hash: [u8; 32],
-    pub signers: Vec<ConfigurationSigner>,
-}
-
-pub fn configuration_message<Hash: Encode>(
-    genesis: &Hash,
-    cid: &[u8],
-    request: &ConfigurationRequest,
-    signer: &ConfigurationSigner,
-) -> [u8; 32] {
-    BlakeTwo256::hash_of(&(primitives::sign::INSTITUTION_CONFIGURATION_DOMAIN, genesis, cid, request, signer)).into()
-}
-
-/// 最低有效行政名册。法代空缺时仍可采用管理员全员签署。
-pub fn configuration_threshold(signers: &[ConfigurationSigner]) -> Option<usize> {
-    use primitives::institution_constraints::{
-        MIN_CONFIGURATION_ADMINISTRATORS, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR,
-    };
-    let representatives = signers.iter().filter(|s| s.role == ROLE_CODE_LEGAL_REPRESENTATIVE).count();
-    let administrators = signers.iter().filter(|s| s.role == ROLE_CODE_SYSTEM_ADMINISTRATOR).count();
-    (representatives <= 1 && administrators >= MIN_CONFIGURATION_ADMINISTRATORS
-        && representatives + administrators == signers.len()).then_some(signers.len() / 2 + 1)
-}
-
-pub fn configuration_quorum(
-    signers: &[ConfigurationSigner],
-    signed: &alloc::collections::BTreeSet<ConfigurationSigner>,
-) -> bool {
-    use primitives::institution_constraints::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
-    let Some(threshold) = configuration_threshold(signers) else { return false };
-    let all_administrators = signers.iter().filter(|s| s.role == ROLE_CODE_SYSTEM_ADMINISTRATOR)
-        .all(|s| signed.contains(s));
-    all_administrators || (signed.len() >= threshold
-        && signed.iter().any(|s| s.role == ROLE_CODE_LEGAL_REPRESENTATIVE))
-}
-
-pub fn approval_signers<AccountId: PartialEq>(
-    signers: &[ConfigurationSigner],
-    approvals: &[RoleApproval<AccountId>],
-    submitter: &AccountId,
-    submitter_role: &[u8],
-    person_of: impl Fn(&AccountId) -> Option<Vec<u8>>,
-    verify: impl Fn(&AccountId, &ConfigurationSigner, &[u8]) -> bool,
-) -> Option<alloc::collections::BTreeSet<ConfigurationSigner>> {
-    let mut signed = alloc::collections::BTreeSet::new();
-    if approvals.len() > signers.len() {
-        return None;
-    }
-    let mut has_submitter = false;
-    for approval in approvals {
-        let signer = ConfigurationSigner { role: approval.role.clone(), person: person_of(&approval.signer)? };
-        if !signers.contains(&signer)
-            || approval.signature.len() > 8192
-            || !verify(&approval.signer, &signer, &approval.signature)
-            || !signed.insert(signer)
-        {
-            return None;
-        }
-        has_submitter |= &approval.signer == submitter && approval.role == submitter_role;
-    }
-    has_submitter.then_some(signed)
-}
-
-pub fn configuration_approved<AccountId: PartialEq, Hash: Encode>(
-    genesis: &Hash,
-    cid: &[u8],
-    request: &ConfigurationRequest,
-    signers: &[ConfigurationSigner],
-    approvals: &[RoleApproval<AccountId>],
-    submitter: &AccountId,
-    submitter_role: &[u8],
-    person_of: impl Fn(&AccountId) -> Option<Vec<u8>>,
-    verify: impl Fn(&AccountId, &[u8; 32], &[u8]) -> bool,
-) -> bool {
-    approval_signers(signers, approvals, submitter, submitter_role, person_of,
-        |wallet, signer, signature| verify(wallet, &configuration_message(genesis, cid, request, signer), signature))
-        .is_some_and(|signed| configuration_quorum(signers, &signed))
-}
-
-pub fn appointment_review_hash(
-    target_hash: [u8; 32],
-    actor: &[u8],
-    signers: &[ConfigurationSigner],
-) -> [u8; 32] {
-    if signers.is_empty() { target_hash } else {
-        BlakeTwo256::hash_of(&(target_hash, actor, signers)).into()
-    }
-}
-
-pub fn appointment_quorum(
-    signers: &[ConfigurationSigner],
-    signed: &alloc::collections::BTreeSet<ConfigurationSigner>,
-) -> bool {
-    if signers.iter().any(|s| s.role == primitives::roles::ROLE_CODE_PRESIDENT) {
-        signers.len() == 2 && signed.len() == 2
-    } else {
-        configuration_quorum(signers, signed)
     }
 }
 
@@ -420,27 +180,231 @@ pub struct InstitutionGovernanceProposal {
 
 /// 已完成业务结果写入 entity 的唯一跨模块入口。 / The only cross-module entrance for the completed business results to be written to entity.
 pub trait InstitutionGovernanceResultHandler {
-    fn apply_institution_governance_result(
-        result: InstitutionGovernanceResult,
-    ) -> DispatchResult;
+    fn apply_institution_governance_result(result: InstitutionGovernanceResult) -> DispatchResult;
 }
 
 impl InstitutionGovernanceResultHandler for () {
-    fn apply_institution_governance_result(
-        _result: InstitutionGovernanceResult,
-    ) -> DispatchResult {
+    fn apply_institution_governance_result(_result: InstitutionGovernanceResult) -> DispatchResult {
         Err(sp_runtime::DispatchError::Other(
             "InstitutionGovernanceResultHandlerNotConfigured",
         ))
     }
 }
 
+/// 根据岗位权限生成投票计划并核算快照权重。 / Build the vote plan and charge for its snapshot.
+#[macro_export]
+macro_rules! impl_vote_plan {
+    () => {
+        impl<T: Config> Pallet<T> {
+            pub fn governance_weight(cid: &CidNumberOf<T>, action: &InstitutionGovernanceAction) -> Weight {
+                if Institutions::<T>::get(cid).is_some_and(|info| {
+                    entitybase::business_action::is_ordinary_institution(info.institution_code, cid)
+                }) {
+                    return <T as Config>::WeightInfo::institution_governance()
+                        .saturating_add(Self::policy_state_weight(cid, action.encoded_size() as u32));
+                }
+                let business = BusinessActionId {
+                    module_tag: crate::MODULE_TAG.to_vec(),
+                    action_code: entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE,
+                };
+                let subjects = <Self as entitybase::InstitutionRoleAuthorizationQuery<T::AccountId>>
+                    ::role_subjects_with_permission(cid, &business, RolePermissionOperation::Vote).len() as u32;
+                <T as Config>::WeightInfo::institution_governance()
+                    .max(<T as Config>::WeightInfo::governance_names())
+                    .saturating_add(engingcore::Pallet::<T>::frozen_snapshot_weight(
+                        T::MaxRoleEntries::get(),
+                        subjects,
+                    ))
+            }
 
-/// 注册局直接登记机构时提交的名称、属地、上级机构和法定代表人。 / Names, locality, parent institution, and legal representative submitted for direct registration.
-#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
-pub struct NewInstitutionRegistration {
-    pub names: [Vec<u8>; 6],
-    pub town_code: Vec<u8>,
-    pub parent_cid: Option<Vec<u8>>,
-    pub representative: crate::LegalRepresentative<Vec<u8>, Vec<u8>>,
+            fn ensure_governance_action_valid(action: &InstitutionGovernanceAction) -> DispatchResult {
+                ensure!(
+                    action.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
+                    Error::<T>::TooManyGovernanceChanges
+                );
+                let InstitutionGovernanceAction {
+                    role_mutations,
+                    assignment_changes,
+                    legal_representative_change,
+                } = action;
+                ensure!(
+                    !role_mutations.is_empty()
+                        || !assignment_changes.is_empty()
+                        || legal_representative_change.is_some(),
+                    Error::<T>::GovernanceResultEmpty
+                );
+                use entitybase::roles::{
+                    ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT, ROLE_CODE_SYSTEM_ADMINISTRATOR,
+                };
+                ensure!(
+                    legal_representative_change.is_none()
+                        && assignment_changes.iter().all(|change| !matches!(
+                            change.role_code.as_slice(),
+                            ROLE_CODE_LEGAL_REPRESENTATIVE
+                                | ROLE_CODE_PRESIDENT
+                                | ROLE_CODE_SYSTEM_ADMINISTRATOR
+                        )),
+                    Error::<T>::RegistrationRoleChangeDenied
+                );
+                let people = role_mutations
+                    .iter()
+                    .filter_map(|mutation| match mutation {
+                        InstitutionRoleMutation::Create { assignments, .. } => Some(assignments),
+                        _ => None,
+                    })
+                    .chain(assignment_changes.iter().map(|change| &change.assignments))
+                    .flatten();
+                for target in people {
+                    ensure!(
+                        target.assignment_source == InstitutionAssignmentSource::InstitutionGovernance,
+                        Error::<T>::InvalidAssignmentSource
+                    );
+                    ensure!(
+                        Self::has_person_binding(&target.person_cid),
+                        Error::<T>::InvalidAssignmentPerson
+                    );
+                }
+                Ok(())
+            }
+
+            #[allow(clippy::too_many_arguments)]
+            #[frame_support::transactional]
+            pub(crate) fn build_institution_vote_plan(
+                who: &T::AccountId,
+                cid_number: &[u8],
+                proposer_role_code: &[u8],
+                action_code: u32,
+                business_data: &[u8],
+            ) -> Result<VotePlanOf<T::AccountId>, sp_runtime::DispatchError> {
+                let business_action_id = BusinessActionId {
+                    module_tag: crate::MODULE_TAG.to_vec(),
+                    action_code,
+                };
+                let proposer_subject = entitybase::RoleSubject {
+                    cid_number: cid_number.to_vec(),
+                    role_code: proposer_role_code.to_vec(),
+                };
+                ensure!(
+                    <Self as InstitutionRoleAuthorizationQuery<T::AccountId>>::is_authorized(
+                        who,
+                        &proposer_subject,
+                        &business_action_id,
+                        RolePermissionOperation::Propose,
+                    ),
+                    Error::<T>::PermissionDenied
+                );
+                let voter_roles =
+                    <Self as InstitutionRoleAuthorizationQuery<T::AccountId>>::role_subjects_with_permission(
+                        cid_number,
+                        &business_action_id,
+                        RolePermissionOperation::Vote,
+                    );
+                let voter_roles = if Institutions::<T>::get(
+                    CidNumberOf::<T>::try_from(cid_number.to_vec())
+                        .map_err(|_| Error::<T>::InvalidCidNumber)?,
+                )
+                .is_some_and(|info| {
+                    entitybase::business_action::is_ordinary_institution(info.institution_code, cid_number)
+                }) {
+                    voter_roles
+                        .into_iter()
+                        .filter(|role| !Self::snapshot_role_persons(cid_number, &role.role_code).is_empty())
+                        .collect()
+                } else {
+                    voter_roles
+                };
+
+                let owner: BoundedVec<
+                    u8,
+                    frame_support::traits::ConstU32<{ entitybase::BUSINESS_MODULE_TAG_MAX_BYTES }>,
+                > = crate::MODULE_TAG
+                    .to_vec()
+                    .try_into()
+                    .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
+                let proposer_cid = CidNumber::try_from(cid_number.to_vec())
+                    .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
+                let proposer_role = RoleCode::try_from(proposer_role_code.to_vec())
+                    .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
+                let voter_subjects = voter_roles
+                    .into_iter()
+                    .map(|role| {
+                        Ok(AuthorizationSubject::Institution(RoleSubject {
+                            cid_number: CidNumber::try_from(role.cid_number)
+                                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
+                            role_code: RoleCode::try_from(role.role_code)
+                                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
+                        }))
+                    })
+                    .collect::<Result<Vec<_>, sp_runtime::DispatchError>>()?;
+                VotePlanOf::<T::AccountId>::try_new(
+                    BusinessActionId {
+                        module_tag: owner.clone(),
+                        action_code,
+                    },
+                    owner,
+                    AuthorizationSubject::Institution(RoleSubject {
+                        cid_number: proposer_cid,
+                        role_code: proposer_role,
+                    }),
+                    voter_subjects,
+                    VotingEngineKind::Internal,
+                    sp_io::hashing::blake2_256(business_data),
+                )
+                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan.into())
+            }
+        }
+    };
+}
+
+/// 按机构模块和业务动作分发专门任职的投票结果。
+#[macro_export]
+macro_rules! impl_vote_callback {
+    () => {
+        pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
+
+        impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
+            fn on_internal_vote_finalized(
+                proposal_id: u128,
+                approved: bool,
+            ) -> Result<ProposalExecutionOutcome, sp_runtime::DispatchError> {
+                use frame_support::storage::{with_transaction, TransactionOutcome};
+                let Some(raw) = engingcore::Pallet::<T>::get_proposal_data(proposal_id) else {
+                    return Ok(ProposalExecutionOutcome::Ignored);
+                };
+                let Some(data) = raw.strip_prefix(crate::MODULE_TAG) else {
+                    return Ok(ProposalExecutionOutcome::Ignored);
+                };
+                let Some((&ACTION_GOVERNANCE, payload)) = data.split_first() else {
+                    return Ok(ProposalExecutionOutcome::FatalFailed);
+                };
+                if !approved {
+                    return Ok(ProposalExecutionOutcome::Executed);
+                }
+                let Ok(proposal) = InstitutionGovernanceProposal::decode_all(&mut &payload[..]) else {
+                    return Ok(ProposalExecutionOutcome::FatalFailed);
+                };
+                let result = with_transaction(|| match Pallet::<T>::execute_governance_proposal(proposal_id, proposal) {
+                    Ok(()) => TransactionOutcome::Commit(Ok(())),
+                    Err(error) => TransactionOutcome::Rollback(Err(error)),
+                });
+                Ok(match result {
+                    Ok(()) => ProposalExecutionOutcome::Executed,
+                    Err(error) if error == Error::<T>::InstitutionPolicyDenied.into() => ProposalExecutionOutcome::FatalFailed,
+                    Err(_) => ProposalExecutionOutcome::RetryableFailed,
+                })
+            }
+
+            fn execution_weight() -> frame_support::weights::Weight {
+                use crate::weights::WeightInfo;
+                <T as crate::pallet::Config>::WeightInfo::policy_state(
+                    entitybase::institution_governance::MAX_POLICY_ROLES,
+                    entitybase::institution_governance::MAX_POLICY_PERMISSIONS,
+                    T::MaxRoleEntries::get(),
+                    <T as engingcore::Config>::MaxProposalDataLen::get().saturating_add(255) / 256,
+                )
+                .max(<T as crate::pallet::Config>::WeightInfo::institution_governance())
+                .max(<T as crate::pallet::Config>::WeightInfo::governance_names())
+            }
+        }
+    };
 }

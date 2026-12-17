@@ -5,10 +5,10 @@ use frame_support::{
     storage::with_storage_layer,
     traits::{Currency, ExistenceRequirement::KeepAlive},
 };
-use primitives::{
-    fee_policy::{calculate_transfer_fee, OnchainFeeCharger},
-    institution_asset::{InstitutionAsset, InstitutionAssetAction},
+use genesis::{
+    core_const::{calculate_transfer_fee, OnchainFeeCharger},
 };
+use entitybase::accounts::{InstitutionAsset, InstitutionAssetAction};
 use sp_runtime::{traits::SaturatedConversion, DispatchError, DispatchResult};
 
 use crate::{

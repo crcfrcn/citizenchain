@@ -1,0 +1,110 @@
+{
+  "_comment": "跨端金标唯一真源。有效签名域由现行 SIGN_OP_TAGS 定义；已撤销域单列为拒绝及摘要原语覆盖，不重新登记。签名域由 runtime/genesis/tests/sign.rs 验证，二进制载荷及Runtime调用由 runtime/src/tests/metadata.rs 通过真实类型生成和验证。App与钱包副本必须同名且内容完整一致；所属产品原测试入口直接检查，缺失或漂移立即失败。",
+  "domain": "GMB",
+  "rejected_vectors": [
+    {
+      "message_hex": "13377a0b08652a43a2bd6485de40e741baf59e75bec33ce6c97aa6d97c6e803a",
+      "name": "OP_SIGN_INSTITUTION_WALLET",
+      "op_tag": "0x25",
+      "scale_payload_hex": "696e737469747574696f6e2d77616c6c6574"
+    }
+  ],
+  "vectors": [
+    {
+      "message_hex": "19e050b3476dfd7db0aae9d527e205da44b8f9d00e5ddf4f81f4830ab0c00568",
+      "name": "OP_SIGN_CITIZEN_IDENTITY",
+      "op_tag": "0x10",
+      "scale_payload_hex": "0102030405060708"
+    },
+    {
+      "message_hex": "d477515eb1cb4ec972e7a3635f895ecd7f12e34b525cfdcc283fbd3a0f8f3270",
+      "name": "cid_rebind",
+      "op_tag": "0x11",
+      "scale_payload_hex": "0011223344556677"
+    },
+    {
+      "message_hex": "6611a18d502a601be15c46ae57d88d364901d4f8836dca6912c21e6234614a3e",
+      "name": "cid_occupy",
+      "op_tag": "0x12",
+      "scale_payload_hex": "8899aabbccddeeff"
+    },
+    {
+      "message_hex": "d33919e352038d7bd62172b0530362fb6ef0da3990e27b56ea9325195fc6b1a6",
+      "name": "OP_SIGN_INST",
+      "op_tag": "0x13",
+      "scale_payload_hex": "3132333435363738"
+    },
+    {
+      "message_hex": "501d0b85cf1ac826d58c974337b824b202d105dd9928a79c423052b8bd976274",
+      "name": "OP_SIGN_DEREGISTER",
+      "op_tag": "0x14",
+      "scale_payload_hex": "4142434445464748"
+    },
+    {
+      "message_hex": "4e4aece62f76d1e6e198cb6382f6bbe49d3d858d9c263d96662bf064c6fc36f0",
+      "name": "OP_SIGN_L3_PAY",
+      "op_tag": "0x15",
+      "scale_payload_hex": "5152535455565758"
+    },
+    {
+      "message_hex": "49f4eb5bdc4ce83b738568504e1df83e9ce08b39debee48977041da8f17b4af2",
+      "name": "OP_SIGN_OFFCHAIN_BATCH",
+      "op_tag": "0x16",
+      "scale_payload_hex": "6162636465666768"
+    },
+    {
+      "message_hex": "8942b83ce5d46d2e1ca865fe4fbd699c86733551c83c771189aabf65978269da",
+      "name": "OP_SIGN_L2_ACK",
+      "op_tag": "0x17",
+      "scale_payload_hex": "7172737475767778"
+    },
+    {
+      "message_hex": "6ba60be1df51dbf63ff00a9f2ef838b44492b42933009fb2b48ec9cdd0c32ebc",
+      "name": "OP_SIGN_MLS_DEVICE_BIND",
+      "op_tag": "0x1c",
+      "scale_payload_hex": "73712d62696e64696e67"
+    },
+    {
+      "message_hex": "88a1c979a2018717db6313ae6ce8f5766cabd9760158317a557fded0c0119f6a",
+      "name": "OP_SIGN_SQUARE_ACTION",
+      "op_tag": "0x1d",
+      "scale_payload_hex": "73712d616374696f6e"
+    },
+    {
+      "message_hex": "b8f4a33924ded16f83713cdf1ac5e107eee6fa2b935b966fa960f24f497b78cc",
+      "name": "OP_SIGN_GRANDPA_KEY_CHANGE",
+      "op_tag": "0x1e",
+      "scale_payload_hex": "6772616e6470612d6b65792d6368616e6765"
+    },
+    {
+      "message_hex": "c8d1bf2d1f5a3c4e36aaa7d40eecaede9831639ce042f070ec0c27dd5342fc0c",
+      "name": "cid_registrar_rebind",
+      "op_tag": "0x1f",
+      "scale_payload_hex": "c0ffee00c0ffee11"
+    },
+    {
+      "message_hex": "466ec54a3b9e92db537733a0ee4c386c8968d8b4d54ac7ae2b18bdb192028c6b",
+      "name": "OP_SIGN_ONCHINA_CONFIRM",
+      "op_tag": "0x20",
+      "scale_payload_hex": "0102030405060708"
+    },
+    {
+      "message_hex": "a43124707701534a723c5518c2395f6f09c5e6af5d528be8c3e09af47c48d306",
+      "name": "OP_SIGN_WALLET_MODE",
+      "op_tag": "0x23",
+      "scale_payload_hex": "77616c6c65742d6d6f6465"
+    },
+    {
+      "message_hex": "c698c3288feaabf27dc27ff237173dea1799e6b15927e25579f636e2de2c2d2c",
+      "name": "OP_SIGN_PUBLISH",
+      "op_tag": "0x24",
+      "scale_payload_hex": "7075626c697368"
+    },
+    {
+      "message_hex": "0cec0b1c658351fe39077c33eda8f846fb3774bce203248e44c6026630c24431",
+      "name": "OP_SIGN_CITIZENPAY_PAYOUT",
+      "op_tag": "0x26",
+      "scale_payload_hex": "11111111111111111111111111111111111111111111111111111111111111110168434e3232302d43545a4e322d3139383830353230302d3230323622222222222222222222222222222222222222222222222222222222222222223333333333333333333333333333333333333333333333333333333333333333e80300000000000000000000000000000a00000000000000000000000000000000bcd05c8d0100004444444444444444444444444444444444444444444444444444444444444444"
+    }
+  ]
+}

@@ -130,7 +130,7 @@ pub(crate) mod chain_read {
         let storage = client.storage().at(subxt::utils::H256(at));
         // 部分键为 proposal_id，二级键保留院次与完整机构岗位票据。 / Part of the key is proposal_id, and the second key is reserved for the position of the institute and the complete institutional position.
         let query = dynamic::storage(
-            "LegislationVote",
+            "LegislateVote",
             "RepresentativeVotesByTicket",
             vec![dynamic::Value::u128(proposal_id as u128)],
         );
@@ -234,7 +234,7 @@ pub(crate) mod chain_read {
             .unwrap_or_else(|| role.to_string());
         let mut seats = Vec::new();
         for person in persons {
-            if !primitives::cid::number::parse_cid_number_parts_bytes(&person)
+            if !genesis::cid::number::parse_cid_number_parts_bytes(&person)
                 .is_ok_and(|p| p.institution == *b"CTZN")
             {
                 return Err("代表冻结人员不是规范公民CID".into());

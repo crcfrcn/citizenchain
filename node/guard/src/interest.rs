@@ -4,11 +4,11 @@ use crate::guard::FinalizeIssuancePlan;
 use crate::guard::MAccountInfo;
 use codec::Decode;
 use codec::Encode;
-use primitives::cid::country::country_ch::COUNTRY_CH;
-use primitives::core_const::PROVINCIALBANK_INITIAL_INTEREST_BP;
-use primitives::core_const::PROVINCIALBANK_INTEREST_DECREASE_BP;
-use primitives::core_const::PROVINCIALBANK_INTEREST_DURATION_YEARS;
-use primitives::pow_const::BLOCKS_PER_YEAR;
+use genesis::cid::country::country_ch::COUNTRY_CH;
+use genesis::core_const::PROVINCIALBANK_INITIAL_INTEREST_BP;
+use genesis::core_const::PROVINCIALBANK_INTEREST_DECREASE_BP;
+use genesis::core_const::PROVINCIALBANK_INTEREST_DURATION_YEARS;
+use genesis::pow_const::BLOCKS_PER_YEAR;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;

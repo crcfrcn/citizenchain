@@ -1,7 +1,7 @@
 // 实体岗位及人员CID任职；钱包只表达identity当前绑定。 / CID positions of physical positions and personnel; the wallet only expresses the current binding of identity.
 export type RolePermission={moduleTag:string;actionCode:number;operation:number;operationLabel:string};
 export type InstitutionAssignmentInfo={personCid:string;accountId:string|null;familyName:string;givenName:string;termStart:number;termEnd:number;assignmentSource:number;assignmentSourceLabel:string;assignmentSourceRef:string;active:boolean;effective:boolean};
-export type InstitutionRoleInfo={roleCode:string;roleName:string;termRequired:boolean;seats:number;active:boolean;permissions:RolePermission[];assignments:InstitutionAssignmentInfo[]};
+export type InstitutionRoleInfo={roleCode:string;roleName:string;termRequired:boolean;seats:number;minimumAssignments?:number;active:boolean;permissions:RolePermission[];assignments:InstitutionAssignmentInfo[]};
 export type InstitutionRolesState={cidNumber:string;institutionCode:number[];kind:number;blockHash:string;roles:InstitutionRoleInfo[]};
 export type InstitutionRef={cidNumber:string;institutionCode?:string|null};
 export type RoleAccess={cidNumber:string;roleCode:string;personCid:string;accountId:string;activatedAtMs:number};

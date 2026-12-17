@@ -170,7 +170,7 @@ macro_rules! indexer_tests {
                             account,
                             format!(
                                 "CN000-CTZN{}-100000000-2026",
-                                primitives::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
+                                genesis::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
                             )
                             .into_bytes(),
                             123u128,

@@ -15,27 +15,27 @@ autotests = false
 workspace = true
 
 [dependencies]
+citizenissue = { path = "../../runtime/issuance/citizenissue" }
 sc-service = { workspace = true, default-features = true, optional = true }
 async-trait = { workspace = true }
 codec = { workspace = true, default-features = true }
-electionvote = { path = "../../runtime/votingengine/electionvote", default-features = true }
+citizenvote = { path = "../../runtime/votingengine/citizenvote", default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase", default-features = true }
 frame-benchmarking = { workspace = true, default-features = true }
 frame-metadata = "=23.0.1"
 frame-system = { workspace = true, default-features = true }
-genesis = { path = "../../runtime/genesis" }
+genesis = { path = "../../runtime/genesis", features = ["chain-spec"] }
 hex = "=0.4.3"
-identity = { path = "../../runtime/misc/identity", default-features = true }
+identity = { path = "../../runtime/other/identity", default-features = true }
 internalvote = { path = "../../runtime/votingengine/internalvote", default-features = true }
 jointvote = { path = "../../runtime/votingengine/jointvote", default-features = true }
-legislationvote = { path = "../../runtime/votingengine/legislationvote", default-features = true }
+legislatevote = { path = "../../runtime/votingengine/legislatevote", default-features = true }
 log = { workspace = true, default-features = true }
 nodeclient = { path = "../client" }
 nodedesktop = { path = "../desktop" }
 offchain = { path = "../../runtime/transaction/offchain", default-features = true }
 onchain = { path = "../../runtime/transaction/onchain", default-features = true }
 pallet-timestamp = { workspace = true, default-features = true }
-primitives = { path = "../../runtime/primitives" }
 publicentity = { path = "../../runtime/entity/publicentity", default-features = true }
 runtime = { workspace = true }
 sc-client-api = { workspace = true, default-features = true }

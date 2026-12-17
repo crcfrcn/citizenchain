@@ -317,6 +317,9 @@ pub mod handler {
         ctx: &AdminAuthContext,
         session: &ChainSignSession,
     ) -> Result<(), axum::response::Response> {
+        if session.purpose == crate::institutions::PURPOSE_INSTITUTION_NAMES {
+            return crate::institutions::recheck_names_update(ctx, &session.call_data).await;
+        }
         if let Some(owner) = state.modules.owner_of_purpose(&session.purpose) {
             if state.modules.local_owns(&owner) {
                 return state
@@ -347,18 +350,22 @@ pub mod handler {
             if session.purpose == crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION {
                 return crate::institutions::recheck_configuration(ctx, &session.call_data).await;
             }
+            if session.purpose == crate::institutions::PURPOSE_PRESIDENTIAL_CONFIGURATION {
+                return crate::institutions::recheck_presidential_configuration(ctx, &session.call_data).await;
+            }
+            match session.purpose.as_str() {
+                crate::institutions::PURPOSE_INSTITUTION_ADD_ACCOUNT => {
+                    return crate::institutions::recheck_account_operation(ctx, &session.call_data, 5).await;
+                }
+                crate::institutions::PURPOSE_INSTITUTION_CLOSE_ACCOUNT => {
+                    return crate::institutions::recheck_account_operation(ctx, &session.call_data, 6).await;
+                }
+                _ => {}
+            }
             let (matches_call, action) = match session.purpose.as_str() {
                 crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE => (
-                    session.call_data.get(1) == Some(&8),
+                    session.call_data.get(1) == Some(&4),
                     entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE,
-                ),
-                crate::institutions::PURPOSE_INSTITUTION_ADD_ACCOUNT => (
-                    session.call_data.get(1) == Some(&7),
-                    entitybase::business_action::ACTION_INSTITUTION_CLOSE,
-                ),
-                crate::institutions::PURPOSE_INSTITUTION_CLOSE_ACCOUNT => (
-                    session.call_data.get(1) == Some(&1),
-                    entitybase::business_action::ACTION_INSTITUTION_CLOSE,
                 ),
                 _ => return Err(api_error(StatusCode::GONE, 1005, "未知机构业务")),
             };
@@ -830,11 +837,13 @@ pub mod handler {
 
     pub(crate) fn builtin_purposes() -> Vec<&'static str> {
         vec![
+            crate::institutions::PURPOSE_INSTITUTION_NAMES,
             crate::institutions::PURPOSE_FUNDS_TRANSFER,
             crate::institutions::PURPOSE_FUNDS_FUND,
             crate::institutions::PURPOSE_FUNDS_SIGN,
             crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT,
             crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION,
+            crate::institutions::PURPOSE_PRESIDENTIAL_CONFIGURATION,
             crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE,
             crate::institutions::PURPOSE_INSTITUTION_ADD_ACCOUNT,
             crate::institutions::PURPOSE_INSTITUTION_CLOSE_ACCOUNT,
@@ -935,7 +944,7 @@ pub mod handler {
         tx_tests!(transactions_support);
     }
 
-    /// 仅接受现行机构ABI；旧钱包操作及旧枚举布局不能广播或重提。 / Only the current institutional ABI is accepted; the operation of the old wallet and the layout of the old enumeration cannot be broadcasted or re-re-relised.
+    /// 解码机构调用并提取办理主体。 / Decode the entity call and extract the signing authority.
     pub(super) fn validate_institution_write(call: &[u8]) -> Result<Option<(Vec<u8>, Vec<u8>)>, &'static str> {
         use codec::DecodeAll;
         if !matches!(call.first(), Some(30) | Some(31)) {
@@ -943,29 +952,31 @@ pub mod handler {
         }
         let payload = call.get(2..).ok_or("机构调用损坏")?;
         let claim = match call.get(1) {
-            Some(12) => {
+            Some(0) => {
                 let (_, _, actor, role): (Vec<u8>, entitybase::institution_governance::NewInstitutionRegistration, Vec<u8>, Vec<u8>) =
                     DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构登记调用损坏")?;
                 Some((actor, role))
             }
-            Some(13) | Some(15) if matches!(call.get(..2), Some([30, 13] | [31, 15])) => {
+            Some(1) => {
+                let (_, _, actor, role): (Vec<u8>, [Vec<u8>; 6], Vec<u8>, Vec<u8>) =
+                    DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构资料调用损坏")?;
+                Some((actor, role))
+            }
+            Some(2) => {
                 use entitybase::institution_governance::{AppointmentRequest, RoleApproval};
                 let (_, actor, role, _, _): (Vec<u8>, Vec<u8>, Vec<u8>, AppointmentRequest, Vec<RoleApproval<[u8;32]>>) =
                     DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构联署任免调用损坏")?;
                 Some((actor, role))
             }
-            Some(13) if call[0] == 31 => {
-                use entitybase::institution_governance::AppointmentRequest;
-                let (_, actor, role, _): (Vec<u8>, Vec<u8>, Vec<u8>, AppointmentRequest) =
-                    DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构任免调用损坏")?;
-                Some((actor, role))
-            }
-            Some(14) => {
+            Some(3) => {
                 let (cid, role, _, _) = crate::institutions::decode_configuration_call(call)?;
                 Some((cid, role))
             }
-            Some(11) => return Err("旧机构政策调用已停用"),
-            Some(8) => {
+            Some(7) if call[0] == 30 => {
+                let (_, role, _, _) = crate::institutions::decode_presidential_configuration_call(call)?;
+                Some((entitybase::institution::presidential_office_cid().to_vec(), role))
+            }
+            Some(4) => {
                 let (cid, action, actor, role): (
                     Vec<u8>,
                     entitybase::InstitutionGovernanceAction,
@@ -973,38 +984,24 @@ pub mod handler {
                     Vec<u8>,
                 ) = DecodeAll::decode_all(&mut &*payload).map_err(|_| "机构治理调用损坏")?;
                 let code = std::str::from_utf8(&cid).ok()
-                    .and_then(primitives::cid::code::institution_code_from_cid_number)
+                    .and_then(genesis::cid::code::institution_code_from_cid_number)
                     .ok_or("机构 CID 无效")?;
                 if cid != actor || !action.is_independent_appointment(code, &cid, call[0] == 31) {
                     return Err("该入口只办理有独立制度的岗位任职");
                 }
                 Some((actor, role))
             }
-            Some(9) => {
-                let (_, action, actor, role, _): (
-                    Vec<u8>,
-                    entitybase::InstitutionRoleRegistration,
-                    Vec<u8>,
-                    Vec<u8>,
-                    [u8; 32],
-                ) = DecodeAll::decode_all(&mut &*payload).map_err(|_| "岗位登记调用损坏")?;
-                if action.assignment_changes.is_empty() {
-                    return Err("岗位登记内容为空");
-                }
-                Some((actor, role))
-            }
-            Some(7) => {
+            Some(5) => {
                 let (cid, _, role): (Vec<u8>, Vec<Vec<u8>>, Vec<u8>) =
                     DecodeAll::decode_all(&mut &*payload).map_err(|_| "新增账户调用损坏")?;
                 Some((cid, role))
             }
-            Some(1) => {
+            Some(6) => {
                 let (cid, role, _, _): (Vec<u8>, Vec<u8>, [u8; 32], [u8; 32]) =
                     DecodeAll::decode_all(&mut &*payload).map_err(|_| "关闭账户调用损坏")?;
                 Some((cid, role))
             }
-            Some(10) => return Err("机构管理员钱包调用已删除"),
-            _ => None,
+            _ => return Err("未知机构调用"),
         };
         Ok(claim)
     }
@@ -1014,7 +1011,7 @@ pub mod session {
     use crate::Db;
     use chrono::{DateTime, Utc};
     /// 冷签会话有效期(秒)，沿用现有值。 / The validity period (seconds) of the cold signature session, using the existing value.
-    pub const SESSION_TTL_SECS: i64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
+    pub const SESSION_TTL_SECS: i64 = genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
 
     /// 链冷签会话:prepare 只保存短期签名 payload。 / Chain cold signature session: prepare only save short-term signature payload.
     ///
@@ -1446,7 +1443,7 @@ pub mod chain_submit {
     }
 
     fn public_key_to_cc58(account_id: &str) -> Result<String, String> {
-        let public = runtime::transaction::parse_sr25519_public_key(account_id)?;
+        let public = runtime::Transaction::parse_sr25519_public_key(account_id)?;
         Ok(public.to_cc58check_with_version(sp_core::crypto::Cc58AddressFormat::custom(2027)))
     }
 
@@ -1472,7 +1469,7 @@ pub mod chain_submit {
         let nonce = fetch_nonce(account_id).await?;
         let (spec_version, tx_version) = fetch_runtime_version().await?;
         let genesis_hash = fetch_genesis_hash().await?;
-        let material = runtime::transaction::build_signing_material(
+        let material = runtime::Transaction::build_signing_material(
             call_data,
             &genesis_hash,
             nonce,
@@ -1481,8 +1478,8 @@ pub mod chain_submit {
         )?;
         Ok(PreparedChainSign {
             nonce,
-            signing_hash_hex: runtime::transaction::sha256_hex(
-                &material.signing_message(&runtime::transaction::parse_sr25519_public_key(account_id)?.0),
+            signing_hash_hex: runtime::Transaction::sha256_hex(
+                &material.signing_message(&runtime::Transaction::parse_sr25519_public_key(account_id)?.0),
             ),
             payload: material.payload,
         })
@@ -1494,7 +1491,7 @@ pub mod chain_submit {
     ) -> Result<Vec<u8>, ChainSubmitError> {
         let (spec_version, tx_version) = fetch_runtime_version().await?;
         let genesis_hash = fetch_genesis_hash().await?;
-        let material = runtime::transaction::build_signing_material(
+        let material = runtime::Transaction::build_signing_material(
             call_data,
             &genesis_hash,
             nonce,
@@ -1502,8 +1499,8 @@ pub mod chain_submit {
             tx_version,
         )?;
         // 会话期间 runtime 版本/创世哈希不得漂移,否则签名对不上载荷。 / During the session, the runtime version/Genesis hash must not drift, otherwise the signature will not match the load.
-        if runtime::transaction::sha256_hex(
-            &material.signing_message(&runtime::transaction::parse_sr25519_public_key(account_id)?.0),
+        if runtime::Transaction::sha256_hex(
+            &material.signing_message(&runtime::Transaction::parse_sr25519_public_key(account_id)?.0),
         ) != expected_signing_hash
         {
             return Err(
@@ -1513,14 +1510,14 @@ pub mod chain_submit {
             );
         }
 
-        let account = runtime::transaction::parse_sr25519_public_key(account_id)?.0;
+        let account = runtime::Transaction::parse_sr25519_public_key(account_id)?.0;
         let signature = hex::decode(signature_hex.strip_prefix("0x").unwrap_or(signature_hex))
             .map_err(|e| e.to_string())?;
-        let registered = if runtime::transaction::mldsa::signature_parts(&signature).map_err(str::to_string)?
+        let registered = if runtime::extrinsic::signature_parts(&signature).map_err(str::to_string)?
             .0
             .is_some()
         {
-            let key = runtime::transaction::mldsa::PqPublicKey::<runtime::Runtime>::hashed_key_for(
+            let key = runtime::extrinsic::PqPublicKey::hashed_key_for(
                 runtime::AccountId::new(account),
             );
             let head = rpc_post("chain_getFinalizedHead", Value::Array(vec![])).await?;
@@ -1533,7 +1530,7 @@ pub mod chain_submit {
         } else {
             false
         };
-        let extrinsic = runtime::transaction::assemble_account_signed_extrinsic(
+        let extrinsic = runtime::Transaction::assemble_account_signed_extrinsic(
             material, account, &signature, registered,
         )?;
         Ok(extrinsic.encode())
@@ -1554,8 +1551,7 @@ pub mod chain_submit {
     fn ensure_orgout_call(call: &[u8]) -> Result<(), String> {
         use codec::DecodeAll;
         match runtime::RuntimeCall::decode_all(&mut &call[..]) {
-            Ok(runtime::RuntimeCall::CitizenPay(_)) if call.starts_with(&[23, 4]) => Ok(()),
-            Ok(runtime::RuntimeCall::Multisig(_)) if call.starts_with(&[17, 3]) => Ok(()),
+            Ok(runtime::RuntimeCall::CitizenPay(_)) if matches!(call.get(1), Some(4 | 5)) => Ok(()),
             _ => Err("机构出款接口只接受发起付款或单笔签名".into()),
         }
     }
@@ -1628,7 +1624,7 @@ pub mod chain_submit {
         }
     }
 
-    /// 只读取原建案交易发出的全链提案编号。
+    /// 只从对应交易读取公民付出款编号。
     pub async fn orgout_proposal_id(tx_hash: &str, block_hash: [u8; 32]) -> Result<Option<u128>, String> {
         use codec::DecodeAll;
         let client = online_client(chain_ws_url()?.as_str()).await.map_err(|error| error.to_string())?;
@@ -1641,8 +1637,11 @@ pub mod chain_submit {
             let events = extrinsic.events().await.map_err(|error| error.to_string())?;
             for event in events.iter() {
                 let event = event.map_err(|error| error.to_string())?;
-                if event.pallet_name() == "CitizenPay" && event.variant_name() == "OrgPayoutProposed" {
-                    return u128::decode_all(&mut event.field_bytes()).map(Some).map_err(|error| error.to_string());
+                if event.pallet_name() == "CitizenPay" && event.variant_name() == "OrgPayoutRequested" {
+                    let (_, id, _, _) = <(Vec<u8>, u128, Vec<u8>, u32)>::decode_all(
+                        &mut event.field_bytes(),
+                    ).map_err(|error| error.to_string())?;
+                    return Ok(Some(id));
                 }
             }
         }

@@ -12,7 +12,7 @@ use sp_runtime::{traits::Zero, DispatchResult};
 impl<T: Config> Pallet<T> {
     /// 所有签名者对同一个 SCALE 出款载荷签名。
     pub fn payout_message(payout: &PayoutOf<T>) -> [u8; 32] {
-        use primitives::sign::{signing_message, OP_SIGN_CITIZENPAY_PAYOUT};
+        use genesis::sign::{signing_message, OP_SIGN_CITIZENPAY_PAYOUT};
         signing_message(OP_SIGN_CITIZENPAY_PAYOUT, &payout.encode())
     }
 }

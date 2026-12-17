@@ -75,9 +75,9 @@ fn test_metadata(country: [u8; 2]) -> H256 {
     )
 }
 pub struct Charge;
-impl primitives::fee_policy::OnchainFeeCharger<AccountId32, u128> for Charge {
+impl genesis::core_const::OnchainFeeCharger<AccountId32, u128> for Charge {
     fn charge(who: &AccountId32, amount: u128, has_remark: bool) -> Result<u128, DispatchError> {
-        let amount = primitives::fee_policy::calculate_transfer_fee(amount, has_remark);
+        let amount = genesis::core_const::calculate_transfer_fee(amount, has_remark);
         <Balances as Currency<AccountId32>>::transfer(
             who,
             &account(99),
@@ -572,6 +572,7 @@ fn delayed_authority_change_is_finalized_before_new_keys_can_be_used() {
         authorities: vec![(a.public().into(), 1)].try_into().unwrap(),
         set_id: 0,
         pending: None,
+        rule: genesis::core_const::FinalityRule::Standard,
     };
     let change = sp_consensus_grandpa::ConsensusLog::<u32>::ScheduledChange(
         sp_consensus_grandpa::ScheduledChange {
@@ -762,6 +763,7 @@ fn sdk_optimizer_accepts_authentic_nonminimal_node_justification() {
         authorities: vec![(pair.public().into(), 1)].try_into().unwrap(),
         set_id: 0,
         pending: None,
+        rule: genesis::core_const::FinalityRule::Standard,
     };
     let encoded = signed(&next, &pair, 0);
     let mut justification =
@@ -1062,7 +1064,46 @@ fn nominal_fees_use_issuer_precision_and_only_charge_sending_native_currency() {
         );
         assert_eq!(
             CrossChain::quote_fee(a_id, u128::MAX).unwrap(),
-            primitives::fee_policy::calculate_transfer_fee(u128::MAX / 10u128.pow(16), false)
+            genesis::core_const::calculate_transfer_fee(u128::MAX / 10u128.pow(16), false)
         );
     });
+}
+
+#[test]
+fn authenticated_finality_rule_changes_only_after_the_boundary_proof() {
+    use genesis::core_const::{FinalityRule, FINALITY_RULE_ENGINE};
+    use sp_consensus_grandpa::{AuthorityId, ConsensusLog, ScheduledChange};
+
+    let keys = (1..=44).map(|index| ed25519::Pair::from_seed(&[index; 32])).collect::<Vec<_>>();
+    let roster = keys.iter().map(|pair| (AuthorityId::from(pair.public()), 1)).collect::<Vec<_>>();
+    let genesis = ChainHeader::new(0, H256::zero(), H256::zero(), H256::zero(), Digest::default());
+    let initial = ClientState {
+        header: genesis.clone(),
+        authorities: vec![roster[0].clone()].try_into().unwrap(),
+        set_id: 0,
+        pending: None,
+        rule: FinalityRule::Standard,
+    };
+    let change = |parent: &ChainHeader, rule: FinalityRule| {
+        let authority_change = ConsensusLog::<u32>::ScheduledChange(ScheduledChange {
+            next_authorities: roster.clone(), delay: 0,
+        });
+        ChainHeader::new(parent.number() + 1, H256::zero(), H256::zero(), parent.hash(),
+            Digest { logs: vec![
+                sp_runtime::DigestItem::Consensus(sp_consensus_grandpa::GRANDPA_ENGINE_ID, authority_change.encode()),
+                sp_runtime::DigestItem::Consensus(FINALITY_RULE_ENGINE, rule.encode()),
+            ] })
+    };
+    let activation = change(&genesis, FinalityRule::Single);
+    let headers = vec![activation.clone()].try_into().unwrap();
+    assert!(proof::advance(&initial, &headers, &signed(&activation, &keys[1], 0)).is_err());
+    let single = proof::advance(&initial, &headers, &signed(&activation, &keys[0], 0)).unwrap();
+    assert_eq!(single.rule, FinalityRule::Single);
+    let operation = change(&activation, FinalityRule::Operation);
+    let headers = vec![operation.clone()].try_into().unwrap();
+    let standard = proof::advance(&single, &headers, &signed(&operation, &keys[1], 1)).unwrap();
+    assert_eq!(standard.rule, FinalityRule::Operation);
+    let next = ChainHeader::new(3, H256::zero(), H256::zero(), operation.hash(), Digest::default());
+    let headers = vec![next.clone()].try_into().unwrap();
+    assert!(proof::advance(&standard, &headers, &signed(&next, &keys[1], 2)).is_err());
 }

@@ -1,4 +1,4 @@
-//! 基准测量联合投票机构终票、公投写票和两类超时。 / Benchmark measurement of the final vote of the joint voting body, referendum writing and two types of timeout.
+//! 测量联合机构终票、阶段移交和账本清理。 / Benchmark final institutional votes, stage handoff, and ledger cleanup.
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -15,7 +15,7 @@ use sp_runtime::traits::SaturatedConversion;
 use engingcore::CitizenIdentityReader;
 
 use crate::pallet::{
-    Config, JointInstitutionTallies, JointVotesByInstitution, Pallet, ReferendumVotesByCid,
+    Config, JointInstitutionTallies, JointVotesByInstitution, Pallet,
 };
 use crate::Call;
 
@@ -28,7 +28,7 @@ fn setup_proposal<T: Config>(
     engingcore::Proposal<frame_system::pallet_prelude::BlockNumberFor<T>, T::AccountId>,
 ) {
     let proposal_id = 0u128;
-    let nrc = &primitives::cid::country::country_cb::COUNTRY_CB[0];
+    let nrc = &genesis::cid::country::country_cb::COUNTRY_CB[0];
     let now = 1u32.saturated_into();
     frame_system::Pallet::<T>::set_block_number(now);
     let proposal = engingcore::Proposal {
@@ -59,7 +59,7 @@ mod benchmarks {
     #[benchmark]
     fn cast_role_vote() {
         let (proposal_id, _) = setup_proposal::<T>(engingcore::STAGE_JOINT);
-        let entry = &primitives::cid::country::country_cb::COUNTRY_CB[0];
+        let entry = &genesis::cid::country::country_cb::COUNTRY_CB[0];
         let actor_cid_number: engingcore::CidNumber = entry
             .cid_number
             .as_bytes()
@@ -68,7 +68,7 @@ mod benchmarks {
             .expect("NRC CID fits runtime bound");
         let voter: T::AccountId = frame_benchmarking::account(entry.cid_number, 0, 0);
         let voter_role_code: engingcore::RoleCode =
-            primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+            entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
                 .to_vec()
                 .try_into()
                 .expect("committee role fits");
@@ -78,7 +78,7 @@ mod benchmarks {
                 cid_number: actor_cid_number.clone(),
                 role_code: voter_role_code.clone(),
             }),
-            (0..primitives::count_const::NRC_COMMITTEE_SEATS).map(|index| {
+            (0..entitybase::roles::NRC_COMMITTEE_SEATS).map(|index| {
                 let voter: T::AccountId = frame_benchmarking::account(entry.cid_number, index, 0);
                 T::CitizenIdentityReader::benchmark_seed_identity(&voter, &engingcore::PopulationScope::Country);
                 T::CitizenIdentityReader::person_cid(&voter).expect("基准选民身份").into_inner()
@@ -111,26 +111,6 @@ mod benchmarks {
         ));
     }
 
-    #[benchmark]
-    fn cast_referendum() {
-        let (proposal_id, _) = setup_proposal::<T>(engingcore::STAGE_REFERENDUM);
-        let voter: T::AccountId = account("citizen", 0, 0);
-        let scope = engingcore::PopulationScope::Country;
-        <T as engingcore::Config>::CitizenIdentityReader::benchmark_seed_identity(&voter, &scope);
-        let voter_subject =
-            <T as engingcore::Config>::CitizenIdentityReader::voting_subject(&voter, &scope)
-                .expect("benchmark citizen subject should exist");
-        engingcore::Pallet::<T>::create_population_snapshot(proposal_id, &scope)
-            .expect("benchmark proposal should create population snapshot");
-
-        #[extrinsic_call]
-        _(RawOrigin::Signed(voter.clone()), proposal_id, true);
-
-        assert!(ReferendumVotesByCid::<T>::contains_key(
-            proposal_id,
-            voter_subject.cid_number
-        ));
-    }
 
     #[benchmark]
     fn finalize_joint_timeout() {
@@ -159,32 +139,6 @@ mod benchmarks {
         );
     }
 
-    #[benchmark]
-    fn finalize_jointreferendum_timeout() {
-        let (proposal_id, proposal) = setup_proposal::<T>(engingcore::STAGE_REFERENDUM);
-        let population_seed: T::AccountId = account("population", 0, 0);
-        <T as engingcore::Config>::CitizenIdentityReader::benchmark_seed_identity(
-            &population_seed,
-            &engingcore::PopulationScope::Country,
-        );
-        engingcore::Pallet::<T>::create_population_snapshot(
-            proposal_id,
-            &engingcore::PopulationScope::Country,
-        )
-        .expect("joint proposal population snapshot");
-        frame_system::Pallet::<T>::set_block_number(3u32.saturated_into());
-
-        #[block]
-        {
-            Pallet::<T>::do_finalize_jointreferendum_timeout(&proposal, proposal_id)
-                .expect("expired referendum finalizes");
-        }
-
-        assert_eq!(
-            engingcore::pallet::Proposals::<T>::get(proposal_id).map(|item| item.status),
-            Some(engingcore::STATUS_REJECTED)
-        );
-    }
     #[benchmark]
     fn cleanup_votes(n: Linear<1, 256>) {
         for i in 0..=n {
@@ -267,40 +221,10 @@ mod benchmarks {
         assert_eq!(result.expect("清理类型必须被认领").0, n);
     }
 
-    #[benchmark]
-    fn cleanup_referendum(n: Linear<1, 256>) {
-        for i in 0..=n {
-            let mut bytes = sp_runtime::sp_std::vec![b'C';32];
-            bytes[..4].copy_from_slice(&i.to_le_bytes());
-            let cid: engingcore::CidNumber = bytes.try_into().unwrap();
-            let _ticket = engingcore::InstitutionVoteTicket {
-                role_subject: engingcore::RoleSubject {
-                    cid_number: cid.clone(),
-                    role_code: sp_runtime::sp_std::vec![b'R';64].try_into().unwrap(),
-                },
-                person_cid: cleanup_cid(i),
-            };
-            crate::ReferendumVotesByCid::<T>::insert(
-                0u128,
-                cid,
-                benchmark_value::<engingcore::CitizenReferendumTicket<T::AccountId>>(),
-            );
-        }
-        let result;
-        #[block]
-        {
-            result = <Pallet<T> as engingcore::ProposalTrackHandler<
-                frame_system::pallet_prelude::BlockNumberFor<T>,
-                T::AccountId,
-            >>::cleanup_chunk(engingcore::PROPOSAL_KIND_JOINT, 0, n);
-        }
-        assert_eq!(result.expect("清理类型必须被认领").0, n);
-    }
 
     #[benchmark]
     fn cleanup_terminal() {
         crate::JointTallies::<T>::insert(0u128, engingcore::VoteCountU32 { yes: 1, no: 0 });
-        crate::ReferendumTallies::<T>::insert(0u128, engingcore::VoteCountU64 { yes: 1, no: 0 });
         #[block]
         {
             assert!(<Pallet<T> as engingcore::ProposalTrackHandler<

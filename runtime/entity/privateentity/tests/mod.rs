@@ -1,11 +1,13 @@
-//! 装配私权实体测试Runtime、余额、登记和治理夹具。 / Assemble private rights entities to test Runtime, balance, registration and governance fixtures.
+//! 私权测试环境与共用数据。 / Private institution test environment and fixtures.
 
 #![cfg(test)]
 
 extern crate alloc;
 
 use super::*;
+use engingcore::types::code_bytes;
 use engingcore::types::InstitutionCode;
+use frame_support::{assert_noop, assert_ok};
 use frame_support::{
     derive_impl,
     traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Hooks, WithdrawReasons},
@@ -76,31 +78,31 @@ impl pallet_balances::Config for Test {
 }
 
 pub struct TestAccountValidator;
-impl primitives::multisig::AccountValidator<AccountId32> for TestAccountValidator {
+impl genesis::accounts::AccountValidator<AccountId32> for TestAccountValidator {
     fn is_valid(account_id: &AccountId32) -> bool {
         account_id != &AccountId32::new([0u8; 32])
     }
 }
 
 pub struct TestReservedAccountChecker;
-impl primitives::multisig::ReservedAccountGuard<AccountId32> for TestReservedAccountChecker {
+impl genesis::accounts::ReservedAccountGuard<AccountId32> for TestReservedAccountChecker {
     fn is_reserved(account_id: &AccountId32) -> bool {
         *account_id == AccountId32::new([0xAA; 32])
     }
 }
 
 pub struct TestProtectedSourceChecker;
-impl primitives::multisig::ProtectedSourceChecker<AccountId32> for TestProtectedSourceChecker {
+impl genesis::accounts::ProtectedSourceChecker<AccountId32> for TestProtectedSourceChecker {
     fn is_protected(_address: &AccountId32) -> bool {
         false
     }
 }
 
 pub struct TestInstitutionAsset;
-impl primitives::institution_asset::InstitutionAsset<AccountId32> for TestInstitutionAsset {
+impl entitybase::accounts::InstitutionAsset<AccountId32> for TestInstitutionAsset {
     fn can_spend(
         _source: &AccountId32,
-        _action: primitives::institution_asset::InstitutionAssetAction,
+        _action: entitybase::accounts::InstitutionAssetAction,
     ) -> bool {
         true
     }
@@ -139,7 +141,6 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
         <PrivateEntity as entitybase::InstitutionMultisigQuery<AccountId32>>::lookup_org(addr)
     }
 
-
     fn account_exists(addr: &AccountId32) -> bool {
         addr == &registry_funding_account()
             || <PrivateEntity as entitybase::InstitutionMultisigQuery<AccountId32>>::account_exists(
@@ -150,14 +151,18 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
 
 /// 回调执行测试按生产链上费公式从明确的机构公民付账户扣款。 / The callback execution test deducts money from the clear institutional Citizen Pay account according to the production chain fee formula.
 pub struct TestOnchainFeeCharger;
-impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
+impl genesis::core_const::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(
         payer_account_id: &AccountId32,
         transaction_amount: Balance,
         has_remark: bool,
     ) -> Result<Balance, sp_runtime::DispatchError> {
-        let fee = primitives::fee_policy::calculate_onchain_fee(transaction_amount)
-            .saturating_add(if has_remark { primitives::fee_policy::FLAT_FEE } else { 0 },
+        let fee = genesis::core_const::calculate_onchain_fee(transaction_amount).saturating_add(
+            if has_remark {
+                genesis::core_const::FLAT_FEE
+            } else {
+                0
+            },
         );
         let imbalance = Balances::withdraw(
             payer_account_id,
@@ -172,7 +177,7 @@ impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnc
 
 /// 这里只验证 pallet 边界；注册局辖区规则由 runtime 配置层测试负责。 / Only the pallet boundary is verified here; the rules under the jurisdiction of the registry are the responsibility of the runtime configuration layer test.
 pub struct TestRegistryAuthority;
-impl crate::traits::RegistryAuthority<AccountId32> for TestRegistryAuthority {
+impl entitybase::RegistryAuthority<AccountId32> for TestRegistryAuthority {
     fn can_register_institution_origin(
         registrar_account_id: &AccountId32,
         actor_cid_number: &[u8],
@@ -186,9 +191,8 @@ impl crate::traits::RegistryAuthority<AccountId32> for TestRegistryAuthority {
             && !target_cid_number.is_empty()
     }
 
-    fn can_appoint(who: &AccountId32, actor: &[u8], role: &[u8], target: &[u8], code: InstitutionCode) -> bool {
-        Self::can_register_institution_origin(who, actor, role, target, code)
-    }
+
+    fn can_initialize_registration_roles(_actor: &[u8]) -> bool { true }
 
     fn verify_role_signature(_who: &AccountId32, message: &[u8; 32], signature: &[u8]) -> bool {
         signature == message
@@ -198,7 +202,13 @@ impl crate::traits::RegistryAuthority<AccountId32> for TestRegistryAuthority {
 pub struct TestCitizenIdentityReader;
 impl engingcore::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
     fn person_cid(who: &AccountId32) -> Option<engingcore::CidNumber> {
-        PEOPLE.with(|people| people.borrow().iter().find(|(_, wallet)| *wallet == who).map(|(cid, _)| cid.clone()))
+        PEOPLE.with(|people| {
+            people
+                .borrow()
+                .iter()
+                .find(|(_, wallet)| *wallet == who)
+                .map(|(cid, _)| cid.clone())
+        })
     }
     fn person_account(cid: &engingcore::CidNumber) -> Option<AccountId32> {
         PEOPLE.with(|people| people.borrow().get(cid).cloned())
@@ -235,8 +245,6 @@ fn test_citizen_subject(who: &AccountId32) -> engingcore::CitizenSubject<Account
 /// 投票引擎只按机构 CID 查询管理员；机构账户不参与授权寻址。 / The voting engine only queries the administrator according to the institutional CID; the institutional account does not participate in authorized addressing.
 pub struct TestInternalVoteProvider;
 impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
-
-
     fn institution_threshold(_institution_code: InstitutionCode, cid_number: &[u8]) -> Option<u32> {
         let cid = pallet::CidNumberOf::<Test>::try_from(cid_number.to_vec()).ok()?;
         pallet::InstitutionGovernanceThresholds::<Test>::get(cid)
@@ -282,8 +290,8 @@ impl engingcore::Config for Test {
     type TimeProvider = TestTimeProvider;
     type WeightInfo = ();
     type TrackHandlers = (InternalVote, ());
-    type LegislationVoteResultCallback = ();
-    type ElectionVoteResultCallback = ();
+    type LegislateVoteResultCallback = ();
+    type CitizenVoteResultCallback = ();
 }
 
 impl internalvote::Config for Test {
@@ -336,8 +344,7 @@ pub fn grant_close_role(cid_number: &pallet::CidNumberOf<Test>) -> crate::RoleCo
     pallet::InstitutionRoleAssignments::<Test>::insert(
         cid_number,
         &role_code,
-        crate::institution::role::RoleAssignmentsOf::<Test>::try_from(assignments)
-            .expect("assignments fit"),
+        crate::roles::RoleAssignmentsOf::<Test>::try_from(assignments).expect("assignments fit"),
     );
     let permissions = [
         entitybase::business_action::ACTION_INSTITUTION_CLOSE,
@@ -375,8 +382,6 @@ pub fn grant_close_role(cid_number: &pallet::CidNumberOf<Test>) -> crate::RoleCo
     role_code
 }
 
-
-
 /// 岗位生命周期单测只验证 entity 约束，允许测试 CID 持有提交的业务动作权限。 / The single test of the position lifecycle only verifies the entity constraint, and allows the test CID to hold the submitted business action authority.
 pub struct TestInstitutionCapabilityPolicy;
 impl entitybase::InstitutionCapabilityPolicy for TestInstitutionCapabilityPolicy {
@@ -411,15 +416,17 @@ pub fn set_operation_phase(is_operation: bool) {
 pub struct RecordAccountRegistration;
 impl frame_support::traits::OnNewAccount<AccountId32> for RecordAccountRegistration {
     fn on_new_account(account: &AccountId32) {
-        sp_io::storage::set(&codec::Encode::encode(&(b"evm-receive-registration", account)), &[1],
+        sp_io::storage::set(
+            &codec::Encode::encode(&(b"evm-receive-registration", account)),
+            &[1],
         );
     }
 }
 impl frame_support::traits::Get<frame_support::weights::Weight> for RecordAccountRegistration {
-    fn get() -> frame_support::weights::Weight { frame_support::weights::Weight::zero() }
+    fn get() -> frame_support::weights::Weight {
+        frame_support::weights::Weight::zero()
+    }
 }
-
-
 
 impl pallet::Config for Test {
     type OnAccountRegistered = RecordAccountRegistration;
@@ -437,7 +444,7 @@ impl pallet::Config for Test {
     type OnchainFeeCharger = TestOnchainFeeCharger;
     type RegistryAuthority = TestRegistryAuthority;
     type MaxRoleEntries = ConstU32<10>;
-    type MaxCidNumberLength = ConstU32<{ primitives::core_const::CID_NUMBER_MAX_BYTES }>;
+    type MaxCidNumberLength = ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>;
     type MaxAccountNameLength = ConstU32<128>;
     type MaxInstitutionAccounts = ConstU32<8>;
     type WeightInfo = ();
@@ -465,8 +472,8 @@ pub fn beneficiary_account_id() -> AccountId32 {
 }
 
 pub fn generated_cid(tag: &str, institution: &str) -> pallet::CidNumberOf<Test> {
-    let number = primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    let number = genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: tag,
             p1: "0",
             province_code: "GD",
@@ -485,101 +492,44 @@ pub fn account_name(value: &[u8]) -> pallet::AccountNameOf<Test> {
     value.to_vec().try_into().expect("账户名必须受界")
 }
 
-
-pub fn initial_accounts(items: &[(&[u8], Balance)]) -> pallet::InstitutionInitialAccountsOf<Test> {
+// 测试余额仅在登记后设置，不进入机构交易载荷。 / Seed test balances only after registration.
+pub fn initial_accounts(items: &[(&[u8], Balance)]) -> Vec<(pallet::AccountNameOf<Test>, Balance)> {
     items
         .iter()
-        .map(|(name, amount)| crate::InstitutionInitialAccount {
-            account_name: account_name(name),
-            amount: *amount,
-        })
-        .collect::<alloc::vec::Vec<_>>()
-        .try_into()
-        .expect("初始账户列表必须受界")
+        .map(|(name, amount)| (account_name(name), *amount))
+        .collect()
 }
 
 pub fn create_institution(
     cid_number: pallet::CidNumberOf<Test>,
     institution_code: InstitutionCode,
-    accounts: pallet::InstitutionInitialAccountsOf<Test>,
+    accounts: Vec<(pallet::AccountNameOf<Test>, Balance)>,
 ) -> sp_runtime::DispatchResult {
-    // 测试机构均非 UNIN，无父级可传。 / The test institutions are not UNIN, and there is no parent to pass on.
-    let protocol_accounts =
-        crate::tests::accounts::build_required_protocol_accounts::<Test>(&cid_number, None)?;
-    let (created_accounts, _, _, _) = crate::tests::accounts::validate_initial_accounts::<Test>(
-        &cid_number,
-        &protocol_accounts,
-        None,
-    )?;
-    PrivateEntity::store_default_legal_representative_role(&cid_number)?;
-    pallet::Institutions::<Test>::insert(
-        &cid_number,
-        crate::InstitutionInfo {
-            full_name: account_name("测试私权机构".as_bytes()),
-            short_name: account_name("测试机构".as_bytes()),
-            full_name_zh: account_name("测试私权机构".as_bytes()),
-            short_name_zh: account_name("测试机构".as_bytes()),
-            full_name_en: account_name("Test Institution".as_bytes()),
-            short_name_en: account_name("Test Institution".as_bytes()),
-            town_code: BoundedVec::new(),
-            legal_representative: None,
-            institution_code,
-            created_at: System::block_number(),
-        },
+    accounts::register(&cid_number)?;
+    assert_eq!(
+        pallet::Institutions::<Test>::get(&cid_number)
+            .unwrap()
+            .institution_code,
+        institution_code
     );
-    for account_id in created_accounts {
-        pallet::InstitutionAccounts::<Test>::insert(
-            &cid_number,
-            &account_id.account_name,
-            crate::InstitutionAccountInfo {
-                account_id: account_id.account_id.clone(),
-                initial_balance: account_id.amount,
-                created_at: System::block_number(),
-            },
-        );
-        pallet::AccountRegisteredCid::<Test>::insert(
-            &account_id.account_id,
-            crate::RegisteredInstitution {
-                cid_number: cid_number.clone(),
-                account_name: account_id.account_name,
-            },
-        );
-    }
+    // 后续任免和治理场景需要空缺的法代席位。 / Appointment and governance scenarios start with a vacant seat.
+    PrivateEntity::appoint_representative(
+        &cid_number,
+        entitybase::InstitutionLegalRepresentativeChange::Clear,
+        [1; 32],
+    )?;
     pallet::InstitutionGovernanceThresholds::<Test>::insert(&cid_number, 2);
     grant_close_role(&cid_number);
 
-    // 创建 call 不再接收账户清单或初始入金。新增账户已改为机构自身提案+内部投票流程; / Create a call to no longer receive the account list or initial deposit. The new account has been changed to the institution's own proposal + internal voting process;
-    // 测试 setup 直接落库命名账户,不再依赖新增账户投票路径(新增流程由 cases.rs 的 / Test setup directly drop the library to name the account, no longer rely on the voting path of the new account (the new process is by cases.rs
-    // add_account_* 用例独立覆盖);余额注入只用于构造后续操作场景。 / add_account_* Use case independent coverage); balance injection is only used to construct subsequent operation scenarios.
-    for item in accounts.iter().filter(|item| {
-        item.account_name.as_slice() != crate::RESERVED_NAME_MAIN
-            && item.account_name.as_slice() != crate::RESERVED_NAME_PAY
-    }) {
-        let (account_id, _) = PrivateEntity::derive_institution_account(
-            cid_number.as_slice(),
-            item.account_name.as_slice(),
-        )
-        .expect("命名账户必须可派生");
-        pallet::InstitutionAccounts::<Test>::insert(
-            &cid_number,
-            &item.account_name,
-            crate::InstitutionAccountInfo {
-                account_id: account_id.clone(),
-                initial_balance: 0,
-                created_at: System::block_number(),
-            },
-        );
-        pallet::AccountRegisteredCid::<Test>::insert(
-            &account_id,
-            crate::RegisteredInstitution {
-                cid_number: cid_number.clone(),
-                account_name: item.account_name.clone(),
-            },
-        );
-    }
-    for item in accounts.iter().filter(|item| item.amount > 0) {
-        let account_id = account_of(&cid_number, item.account_name.as_slice());
-        let _ = Balances::deposit_creating(&account_id, item.amount);
+    use entitybase::accounts::AccountRegistry;
+    for (name, amount) in accounts {
+        if !pallet::InstitutionAccounts::<Test>::contains_key(&cid_number, &name) {
+            let (id, _) = PrivateEntity::derive_institution_account(&cid_number, &name)?;
+            PrivateEntity::record_account(&cid_number, name.clone(), &id, System::block_number());
+        }
+        if amount > 0 {
+            let _ = Balances::deposit_creating(&account_of(&cid_number, &name), amount);
+        }
     }
     Ok(())
 }
@@ -592,26 +542,7 @@ pub fn account_of(cid_number: &pallet::CidNumberOf<Test>, name: &[u8]) -> Accoun
 
 /// 测试用:以本机构任职管理员账户 + `TEST_CLOSE_ROLE` 岗位发起新增账户提案。 / For testing: Initiate a new account proposal with the administrator account of the institution + `TEST_CLOSE_ROLE` position.
 /// 新增与关闭复用同一账户生命周期能力(`ACTION_INSTITUTION_CLOSE`),故同岗位即可提案。 / Add and close the lifecycle capability of the same account (`ACTION_INSTITUTION_CLOSE`), so the same position can be proposed.
-pub fn propose_add_custom_account(
-    origin: RuntimeOrigin,
-    cid_number: pallet::CidNumberOf<Test>,
-    names: &[&[u8]],
-) -> sp_runtime::DispatchResult {
-    let proposer_role_code: crate::RoleCodeOf =
-        b"TEST_CLOSE_ROLE".to_vec().try_into().expect("role fits");
-    let account_names = names
-        .iter()
-        .map(|name| account_name(name))
-        .collect::<alloc::vec::Vec<_>>()
-        .try_into()
-        .expect("account_id names fit");
-    PrivateEntity::propose_add_institution_account(
-        origin,
-        cid_number,
-        account_names,
-        proposer_role_code,
-    )
-}
+
 
 pub fn cast_yes_votes(proposal_id: u128) -> sp_runtime::DispatchResult {
     // 创建提案时发起人 admin(1) 已由引擎自动投赞成票，只需第二名管理员补票。 / When creating a proposal, the promoter admin(1) has been automatically voted in favor by the engine, and only the second administrator needs to make up the vote.
@@ -656,11 +587,12 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
     ext
 }
 
-mod cases;
+mod appointments;
+mod configuration;
+mod registration;
+mod roles;
 
-// 原仅供测试的账户构造，统一归所属测试目录。 / The account structure, which was originally for testing only, belongs to the test directory.
 mod accounts;
-
 
 thread_local! {
     static PEOPLE: core::cell::RefCell<std::collections::BTreeMap<engingcore::CidNumber, AccountId32>> =
@@ -683,4 +615,210 @@ fn bind_test_wallet(person_cid: &engingcore::CidNumber, wallet: AccountId32) {
         people.retain(|_, bound| *bound != wallet);
         people.insert(person_cid.clone(), wallet);
     });
+}
+
+fn governance_assignment(account_id: AccountId32) -> entitybase::InstitutionAssignmentTarget {
+    entitybase::InstitutionAssignmentTarget {
+        person_cid: fixture_person(&account_id, "CTZN").to_vec(),
+        term_start: 0,
+        term_end: 0,
+        assignment_source: entitybase::InstitutionAssignmentSource::InstitutionGovernance,
+        assignment_source_ref: b"proposal-result".to_vec(),
+        assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+    }
+}
+
+// 原生政策回归：真实建案、原阈值投票、回调执行和失败终态。 / Native policy regression testing: real case construction, original threshold voting, callback execution and failure final state.
+fn policy_fixture(tag: &str) -> (pallet::CidNumberOf<Test>, crate::RoleCodeOf) {
+    let cid = generated_cid(tag, "SFLP");
+    assert_ok!(create_institution(
+        cid.clone(),
+        code_bytes("SFLP"),
+        initial_accounts(&[
+            (crate::RESERVED_NAME_MAIN, 0),
+            (crate::RESERVED_NAME_PAY, 0)
+        ])
+    ));
+    for (existing, mut permissions) in pallet::InstitutionRolePermissions::<Test>::iter_prefix(&cid)
+    {
+        permissions.retain(|permission| {
+            permission.business_action_id.module_tag.as_slice() != crate::MODULE_TAG
+                || permission.business_action_id.action_code
+                    != entitybase::business_action::ACTION_INSTITUTION_CLOSE
+        });
+        pallet::InstitutionRolePermissions::<Test>::insert(&cid, existing, permissions);
+    }
+    let nonce = pallet::InstitutionRoleNonce::<Test>::get(&cid);
+    let raw = entitybase::generate_dynamic_role_code(crate::MODULE_TAG, &cid, nonce, 900);
+    let role: crate::RoleCodeOf = raw.clone().try_into().unwrap();
+    assert_ok!(PrivateEntity::apply_institution_governance_result(
+        entitybase::InstitutionGovernanceResult {
+            institution_code: code_bytes("SFLP"),
+            cid_number: cid.to_vec(),
+            proposal_id: 900,
+            role_mutations: vec![entitybase::InstitutionRoleMutation::Create {
+                role_name: b"Native treasury".to_vec(),
+                term_required: false,
+                seats: 5,
+                permissions: policy_permissions(false),
+                assignments: (0..3).map(|n| policy_assignment(admin(n))).collect(),
+            }],
+            assignment_changes: vec![],
+            legal_representative_change: None,
+            result_source_ref: b"proposal-900".to_vec(),
+        }
+    ));
+    (cid, role)
+}
+
+fn policy_assignment(wallet: AccountId32) -> entitybase::InstitutionAssignmentTarget {
+    entitybase::InstitutionAssignmentTarget {
+        person_cid: fixture_person(&wallet, "CTZN").to_vec(),
+        term_start: 0,
+        term_end: 0,
+        assignment_source: entitybase::InstitutionAssignmentSource::InstitutionGovernance,
+        assignment_source_ref: b"policy-result".to_vec(),
+        assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+    }
+}
+
+fn policy_permissions(propose_governance: bool) -> Vec<entitybase::RolePermissionSpec> {
+    let mut permissions = [
+        entitybase::RolePermissionOperation::Propose,
+        entitybase::RolePermissionOperation::Vote,
+    ]
+    .into_iter()
+    .map(|operation| entitybase::RolePermissionSpec {
+        business_action_id: entitybase::BusinessActionId {
+            module_tag: crate::MODULE_TAG.to_vec(),
+            action_code: entitybase::business_action::ACTION_INSTITUTION_CLOSE,
+        },
+        operation,
+    })
+    .collect::<Vec<_>>();
+    if propose_governance {
+        permissions.push(entitybase::RolePermissionSpec {
+            business_action_id: entitybase::BusinessActionId {
+                module_tag: crate::MODULE_TAG.to_vec(),
+                action_code: 3,
+            },
+            operation: entitybase::RolePermissionOperation::Propose,
+        });
+    }
+    permissions
+}
+
+fn policy_action(role: &crate::RoleCodeOf) -> entitybase::InstitutionPolicyAction {
+    entitybase::InstitutionPolicyAction {
+        permission_changes: vec![entitybase::RolePermissionChange {
+            role_code: role.to_vec(),
+            permissions: policy_permissions(true),
+        }],
+        threshold: None,
+    }
+}
+
+fn configuration_signers(cid: &pallet::CidNumberOf<Test>) {
+    use entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR;
+    let legal = fixture_person(&admin(1), "CTZN");
+
+    assert_ok!(PrivateEntity::appoint_representative(
+        cid,
+        entitybase::InstitutionLegalRepresentativeChange::Set {
+            family_name: b"Li".to_vec(),
+            given_name: b"Ming".to_vec(),
+            person_cid: legal.to_vec(),
+        },
+        [1; 32]
+    ));
+    let role = crate::RoleCodeOf::try_from(ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec()).unwrap();
+    let rows: crate::roles::RoleAssignmentsOf<Test> = [
+        legal,
+        fixture_person(&admin(2), "CTZN"),
+        fixture_person(&admin(3), "CTZN"),
+        fixture_person(&admin(4), "CTZN"),
+    ]
+    .into_iter()
+    .map(|person_cid| InstitutionAssignment {
+        cid_number: cid.clone(),
+        person_cid,
+        role_code: role.clone(),
+        term_start: 0,
+        term_end: 0,
+        assignment_status: InstitutionAssignmentStatus::Active,
+        assignment_source: InstitutionAssignmentSource::NominationAppointment,
+        assignment_source_ref: vec![1].try_into().unwrap(),
+    })
+    .collect::<Vec<_>>()
+    .try_into()
+    .unwrap();
+    pallet::InstitutionRoleAssignments::<Test>::insert(cid, role, rows);
+}
+
+fn configuration_request(
+    cid: &pallet::CidNumberOf<Test>,
+    policy: entitybase::InstitutionPolicyAction,
+) -> entitybase::institution_governance::ConfigurationRequest {
+    use entitybase::institution_governance::{ConfigurationRequest, InstitutionConfiguration};
+    ConfigurationRequest {
+        change: InstitutionConfiguration {
+            role_mutations: vec![],
+            assignment_changes: vec![],
+            policy: Some(policy),
+        },
+        expected: PrivateEntity::configuration_state(cid).unwrap().hash,
+        expires_at: u64::MAX,
+    }
+}
+
+fn configuration_proof(
+    cid: &pallet::CidNumberOf<Test>,
+    request: &entitybase::institution_governance::ConfigurationRequest,
+    index: u8,
+    role: &[u8],
+) -> entitybase::institution_governance::RoleApproval<AccountId32> {
+    use entitybase::institution_governance::{
+        configuration_message, ConfigurationSigner, RoleApproval,
+    };
+    let signer = admin(index);
+    let occupant = ConfigurationSigner {
+        role: role.to_vec(),
+        person: fixture_person(&signer, "CTZN").to_vec(),
+    };
+    let digest = configuration_message(&System::block_hash(0), cid, request, &occupant);
+    let signature = { digest.to_vec() };
+    RoleApproval {
+        role: role.to_vec(),
+        signer,
+        signature,
+    }
+}
+
+fn configure_policy(
+    cid: &pallet::CidNumberOf<Test>,
+    policy: entitybase::InstitutionPolicyAction,
+) -> sp_runtime::DispatchResult {
+    let request = configuration_request(cid, policy);
+    let approvals = vec![
+        configuration_proof(cid, &request, 1, b"LR"),
+        configuration_proof(
+            cid,
+            &request,
+            1,
+            entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR,
+        ),
+        configuration_proof(
+            cid,
+            &request,
+            2,
+            entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR,
+        ),
+    ];
+    PrivateEntity::configure_institution(
+        RuntimeOrigin::signed(admin(1)),
+        cid.clone(),
+        b"LR".to_vec().try_into().unwrap(),
+        request,
+        approvals,
+    )
 }

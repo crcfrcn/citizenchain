@@ -12,17 +12,17 @@ use crate::{Config, Error, Event, L2FeeRateBp, L2FeeRateProposed, MaxL2FeeRateBp
 /// 因此 `bp = Perbill.deconstruct() / 100_000`。 / Therefore `bp = Perbill.deconstruct() / 100_000`.
 const PERBILL_PARTS_PER_BP: u32 = 100_000;
 
-/// 费率下限(bp),由 `primitives::fee_policy::OFFCHAIN_FEE_RATE_MIN`(0.01%)推导。 / The lower rate limit (bp) is derived from `primitives::fee_policy::OFFCHAIN_FEE_RATE_MIN`(0.01%).
+/// 费率下限(bp),由 `genesis::core_const::OFFCHAIN_FEE_RATE_MIN`(0.01%)推导。 / The lower rate limit (bp) is derived from `genesis::core_const::OFFCHAIN_FEE_RATE_MIN`(0.01%).
 pub const L2_FEE_RATE_BP_MIN: u32 =
-    primitives::fee_policy::OFFCHAIN_FEE_RATE_MIN.deconstruct() / PERBILL_PARTS_PER_BP;
+    genesis::core_const::OFFCHAIN_FEE_RATE_MIN.deconstruct() / PERBILL_PARTS_PER_BP;
 
-/// 费率上限(bp),由 `primitives::fee_policy::OFFCHAIN_FEE_RATE_MAX`(0.1%)推导,对应白皮书 5.4.2。 / The upper rate limit (bp), derived from `primitives::fee_policy::OFFCHAIN_FEE_RATE_MAX`(0.1%), corresponds to white paper 5.4.2.
+/// 费率上限（bp）由 `genesis::core_const::OFFCHAIN_FEE_RATE_MAX`（0.1%）推导，见白皮书 5.7.2 节。 / The upper rate limit in basis points is derived from `genesis::core_const::OFFCHAIN_FEE_RATE_MAX` (0.1%). See whitepaper section 5.7.2.
 pub const L2_FEE_RATE_BP_MAX: u32 =
-    primitives::fee_policy::OFFCHAIN_FEE_RATE_MAX.deconstruct() / PERBILL_PARTS_PER_BP;
+    genesis::core_const::OFFCHAIN_FEE_RATE_MAX.deconstruct() / PERBILL_PARTS_PER_BP;
 
 /// 费率变更延迟生效期：按 PoW 固定平均六分钟口径换算为七天。 / Delayed effective period of rate change: converted to seven days according to PoW fixed average of six minutes.
 /// 该值是制度上的固定区块数，不承诺七个自然日内必然产生足够区块。 / The value is the fixed number of blocks in the system, and it is not promised that enough blocks will be generated within seven natural days.
-pub const RATE_CHANGE_DELAY_BLOCKS: u64 = 7 * primitives::pow_const::BLOCKS_PER_DAY;
+pub const RATE_CHANGE_DELAY_BLOCKS: u64 = 7 * genesis::pow_const::BLOCKS_PER_DAY;
 
 /// 提案新费率:清算行管理员发起,延迟 `RATE_CHANGE_DELAY_BLOCKS` 后生效。 / Proposed new rate: initiated by the administrator of the clearing bank, and it will take effect after delaying `RATE_CHANGE_DELAY_BLOCKS`.
 ///

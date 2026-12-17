@@ -241,7 +241,7 @@ export function RegistryWorkspace({
   ) : activeView === 'education' && capabilities.canViewEducation ? (
     <EducationView key={`education-${viewResetToken}`} auth={auth} cidMeta={cidMeta} />
   ) : activeView === 'address' && capabilities.canViewInstitutions ? (
-    <AddressManageView key={`address-${viewResetToken}`} auth={auth} />
+    <AddressManageView key={`address-${viewResetToken}`} auth={auth} canWrite={capabilities.canBusinessWrite} />
 
   ) : activeView === 'city-registry' && capabilities.canViewCityRegistry ? (
     <RegistryView key={`city-registry-${viewResetToken}`} auth={auth} mode="city-registry" />

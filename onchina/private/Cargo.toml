@@ -31,7 +31,7 @@ chrono = { version = "0.4", features = ["serde"] }
 uuid = { version = "1", features = ["v4", "v5"] }
 tracing = "0.1"
 async-trait = "=0.1.92"
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 codec = { workspace = true, default-features = true }
 
 [dev-dependencies]

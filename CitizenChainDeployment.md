@@ -37,7 +37,7 @@
 
 ### 第3条　国家代码与链标识<br>Article 3. Country Code and Chain Identity
 
-- [ ] 在 `runtime/primitives/cid/code.rs` 的现有 `COUNTRY_CODE` 选择本国两位大写代码，例如 `*b"US"`。这是本Fork唯一的国家选择值；`COUNTRY_INFO` 自动引用该国CC58登记的六字段国家名称，不再手工维护另一套名称。<br>Select the national two-letter uppercase `COUNTRY_CODE`, for example `*b"US"`, in `runtime/primitives/cid/code.rs`. This is the fork’s only country selector. `COUNTRY_INFO` references the six registered CC58 name fields instead of maintaining another set of names.
+- [ ] 在 `runtime/genesis/cid/code.rs` 的现有 `COUNTRY_CODE` 选择本国两位大写代码，例如 `*b"US"`。这是本Fork唯一的国家选择值；`COUNTRY_INFO` 自动引用该国CC58登记的六字段国家名称，不再手工维护另一套名称。<br>Select the national two-letter uppercase `COUNTRY_CODE`, for example `*b"US"`, in `runtime/genesis/cid/code.rs`. This is the fork’s only country selector. `COUNTRY_INFO` references the six registered CC58 name fields instead of maintaining another set of names.
 
 - [ ] 在CC58登记本国链名、链ID、协议ID、链类型、国家名称、地址前缀、币种符号、精度、官网、签名算法及创世哈希。现有 `COUNTRY_ENTRY` 及 `core.rs` 直接读取所选条目，不在消费者重复填写。链规是登记资料的交付副本，生成时整体复用登记字段、加载时核对；实际算法能力与实际块0哈希仍须验收。介绍及网站不参与跨链准入。<br>Register the national name, chain ID, protocol ID, chain type, country names, address prefix, currency symbol, precision, website, signature algorithms and genesis hash in CC58. Existing `COUNTRY_ENTRY` and `core.rs` read that entry directly without duplicate consumer settings. The specification delivers registered metadata: generation reuses the registered fields and loading validates them. Actual algorithm support and the actual block-0 hash still require verification. Description and website remain outside cross-chain admission.
 
@@ -50,14 +50,14 @@
 | 类型 / Type | 必查文件 / Required file | 本国处理 / National action |
 |---|---|---|
 | 必改 / Required | `chains/citizenchain-xx.json`；核对 `node/src/chain.rs` / Verify `node/src/chain.rs` | 在本国冻结链规设置本国 `bootNodes`；同步本国properties及公开机构目录；加载器严格核对链规与本国登记派生身份及协议参数。 / Set national bootNodes in the national frozen specification. The generator copies all registered properties from CC58, and the loader checks national properties against that registration and actual protocol support. |
-| 核对 / Verify | `runtime/primitives/cid/generator.rs`、`node/guard/src/lifecycle.rs` | 人主体CID生成和校验均复用COUNTRY_CODE所选国码，无需再次替换CN字符串；本国身份数据仍按制度准备。 / Person-CID generation and validation use the selected COUNTRY_CODE without another CN-string edit; prepare national identity data under national rules. |
-| 必改 / Required | `runtime/genesis/src/config.rs` | 按第14条提供并读取本国初始化资料。 / Supply and load national initialization data under Article 14. |
+| 核对 / Verify | `runtime/genesis/cid/generator.rs`、`node/guard/src/lifecycle.rs` | 人主体CID生成和校验均复用COUNTRY_CODE所选国码，无需再次替换CN字符串；本国身份数据仍按制度准备。 / Person-CID generation and validation use the selected COUNTRY_CODE without another CN-string edit; prepare national identity data under national rules. |
+| 必改 / Required | `runtime/genesis/src/chain.rs` | 按第14条提供并读取本国初始化资料。 / Supply and load national initialization data under Article 14. |
 | 必改 / Required | `CitizenChainWhitepaper.md`、`runtime/public/legislation/src/constitution.scale` | 按第9条根据本国现状修订白皮书和公民宪法，采用本国语言为主、中文为辅的双语内容，并同步实际实现与展示。 / Under Article 9, adapt the whitepaper and Citizen Constitution to national conditions, using the national language as primary and Chinese as supplementary, and align the implementation and presentation. |
-| 必改 / Required | `runtime/src/apis.rs`、`runtime/primitives/src/genesis.rs` | 处理新链创世哈希自引用并冻结本国哈希、状态根。 / Resolve the new-chain genesis-hash self-reference and freeze the national hash and state root. |
+| 必改 / Required | `runtime/src/apis.rs`、`runtime/genesis/src/genesis.rs` | 处理新链创世哈希自引用并冻结本国哈希、状态根。 / Resolve the new-chain genesis-hash self-reference and freeze the national hash and state root. |
 | 必改 / Required | `node/guard/src/guard.rs` | `baseline_key`、`read_baseline`、`baseline_entries` 按本国创世真实存储名读取基准。 / Read baselines from actual national genesis storage names in `baseline_key`, `read_baseline`, and `baseline_entries`. |
-| 制度变更时改 / Change with national rules | `runtime/primitives/src/genesis.rs`、`node/guard/src/constitution.rs` | 设置本国修宪公投比例、护宪人数、核心章范围和宪法记录格式。 / Set national referendum ratios, constitutional-review thresholds, core-chapter scope, and constitutional record formats. |
-| 地址变更时改 / Change with address settings | `node/desktop/src/validation.rs`、`runtime/primitives/src/account.rs` | 核对客户端提示与协议账户派生；国别和地址前缀变化后重新生成并核对本国账户表。 / Check client messages and protocol-account derivation; regenerate and verify national account tables after country or prefix changes. |
-| 配套修改 / Supporting changes | `runtime/primitives/tests/`、`runtime/src/tests/`、`node/src/tests/` | 更新国别、地址、机构、创世和制度测试样本，审查金标差异并保留协议兼容断言。 / Update country, address, institution, genesis, and governance fixtures; review golden changes and retain protocol-compatibility assertions. |
+| 制度变更时改 / Change with national rules | `runtime/genesis/src/genesis.rs`、`node/guard/src/constitution.rs` | 设置本国修宪公投比例、护宪人数、核心章范围和宪法记录格式。 / Set national referendum ratios, constitutional-review thresholds, core-chapter scope, and constitutional record formats. |
+| 地址变更时改 / Change with address settings | `node/desktop/src/validation.rs`、`runtime/genesis/src/accounts.rs` | 核对客户端提示与协议账户派生；国别和地址前缀变化后重新生成并核对本国账户表。 / Check client messages and protocol-account derivation; regenerate and verify national account tables after country or prefix changes. |
+| 配套修改 / Supporting changes | `runtime/genesis/tests/`、`runtime/src/tests/`、`node/src/tests/` | 更新国别、地址、机构、创世和制度测试样本，审查金标差异并保留协议兼容断言。 / Update country, address, institution, genesis, and governance fixtures; review golden changes and retain protocol-compatibility assertions. |
 
 ### 第4条　本币与地址<br>Article 4. Native Currency and Addresses
 
@@ -65,27 +65,27 @@
 
 ### 第5条　行政区与身份目录<br>Article 5. Administrative Regions and Identity Directories
 
-- [ ] 替换 `runtime/primitives/cid/code.rs`、`runtime/primitives/country/`、`runtime/primitives/cid/official.rs` 中的本国区划、机构目录和 CID 规则，核对数组长度、地区数量及派生结果。<br>Replace administrative regions, institution directories, and CID rules in `runtime/primitives/cid/code.rs`, `runtime/primitives/country/`, `runtime/primitives/cid/official.rs`, and `runtime/primitives/cid/official.rs`. Verify array lengths, region counts, and derived results.
+- [ ] 替换 `runtime/genesis/cid/code.rs`、`runtime/genesis/country/`、`runtime/genesis/cid/official.rs` 中的本国区划、机构目录和 CID 规则，核对数组长度、地区数量及派生结果。<br>Replace administrative regions, institution directories, and CID rules in `runtime/genesis/cid/code.rs`, `runtime/genesis/country/`, `runtime/genesis/cid/official.rs`, and `runtime/genesis/cid/official.rs`. Verify array lengths, region counts, and derived results.
 
-- [ ] 部署机构服务时，替换 `onchina/platform/codes/china.sqlite`、`onchina/platform/codes/mod.rs` 及注册局相关区划调用点，核对链上地址目录哈希和机构辖区规则。<br>When deploying institution services, replace `onchina/platform/codes/china.sqlite`, `onchina/platform/codes/mod.rs`, and related registry region consumers. Verify the on-chain address-directory hash and institutional jurisdiction rules.
+- [ ] 部署机构服务时，替换 `onchina/registry/address/china.sqlite`、`onchina/platform/cid.rs` 及注册局相关区划调用点，核对链上地址目录哈希和机构辖区规则。<br>When deploying institution services, replace `onchina/registry/address/china.sqlite`, `onchina/platform/cid.rs`, and related registry region consumers. Verify the on-chain address-directory hash and institutional jurisdiction rules.
 
 ### 第6条　机构、岗位与初始人员<br>Article 6. Institutions, Positions, and Initial Personnel
 
-- [ ] 在 `runtime/genesis/src/institution.rs`、`runtime/genesis/src/roles.rs`、`runtime/primitives/src/institution.rs` 设置本国机构、协议账户、岗位、初始任职和权限。核对机构 CID 与派生账户一致。<br>Configure national institutions, protocol accounts, positions, initial appointments, and permissions in `runtime/genesis/src/institution.rs`, `runtime/genesis/src/roles.rs`, and `runtime/primitives/src/institution.rs`. Verify that institutional CIDs match their derived accounts.
+- [ ] 在 `runtime/entity/publicentity/src/registration.rs`、`runtime/entity/privateentity/src/registration.rs`、`runtime/entity/entitybase/src/institution.rs`、`runtime/genesis/gold/roles.json` 设置本国机构、协议账户、岗位、初始任职和权限。核对机构 CID 与派生账户一致。<br>Configure national institutions, protocol accounts, positions, initial appointments, and permissions in `runtime/entity/publicentity/src/registration.rs`, `runtime/entity/privateentity/src/registration.rs`, `runtime/entity/entitybase/src/institution.rs`, and `runtime/genesis/gold/roles.json`. Verify that institutional CIDs match their derived accounts.
 
 ### 第7条　席位、阈值与升级权限<br>Article 7. Seats, Thresholds, and Upgrade Authority
 
-- [ ] 在 `runtime/primitives/src/count.rs`、`runtime/primitives/src/institution.rs`、`runtime/votingengine/`、`runtime/src/configs.rs` 设置本国席位、内部阈值、联合票重、通过条件和时限，同步投票及权限消费点。<br>Configure national seats, internal thresholds, joint voting weights, approval conditions, and time limits in `runtime/primitives/src/count.rs`, `runtime/primitives/src/institution.rs`, `runtime/votingengine/`, and `runtime/src/configs.rs`. Update the voting and permission consumers accordingly.
+- [ ] 在 `runtime/genesis/src/core.rs`、`runtime/entity/entitybase/src/institution.rs`、`runtime/votingengine/`、`runtime/src/configs.rs` 设置本国席位、内部阈值、联合票重、通过条件和时限，同步投票及权限消费点。<br>Configure national seats, internal thresholds, joint voting weights, approval conditions, and time limits in `runtime/genesis/src/core.rs`, `runtime/entity/entitybase/src/institution.rs`, `runtime/votingengine/`, and `runtime/src/configs.rs`. Update the voting and permission consumers accordingly.
 
-- [ ] 在 `runtime/genesis/src/lib.rs`、`runtime/governance/upgrade/src/lib.rs` 确认开发期和运行期阶段设置、开发升级权限及正式升级流程。<br>Confirm development and operational phase settings, development upgrade authority, and the formal upgrade procedure in `runtime/genesis/src/lib.rs` and `runtime/governance/upgrade/src/lib.rs`.
+- [ ] 在 `runtime/genesis/src/lib.rs`、`runtime/govern/upgrade/src/lib.rs` 确认开发期和运行期阶段设置、开发升级权限及正式升级流程。<br>Confirm development and operational phase settings, development upgrade authority, and the formal upgrade procedure in `runtime/genesis/src/lib.rs` and `runtime/govern/upgrade/src/lib.rs`.
 
-修宪规则沿用 `runtime/primitives/src/genesis.rs` 中的 `referendum_passed` 和 `CONSTITUTION_GUARD_APPROVAL_THRESHOLD` 等现有定义；各国按本国制度设置参与比例、通过比例及护宪人数，并同步宪法正文、席位和测试。<br>Use existing definitions such as referendum_passed and CONSTITUTION_GUARD_APPROVAL_THRESHOLD in runtime/primitives/src/genesis.rs. Each country sets participation, approval, and constitutional-review thresholds under its own rules and aligns constitutional text, seats, and tests.
+修宪规则沿用 `runtime/genesis/src/genesis.rs` 中的 `referendum_passed` 和 `CONSTITUTION_GUARD_APPROVAL_THRESHOLD` 等现有定义；各国按本国制度设置参与比例、通过比例及护宪人数，并同步宪法正文、席位和测试。<br>Use existing definitions such as referendum_passed and CONSTITUTION_GUARD_APPROVAL_THRESHOLD in runtime/genesis/src/genesis.rs. Each country sets participation, approval, and constitutional-review thresholds under its own rules and aligns constitutional text, seats, and tests.
 
 ### 第8条　发行、销毁与费用<br>Article 8. Issuance, Destruction, and Fees
 
-- [ ] 在 `runtime/primitives/src/genesis.rs`、`runtime/primitives/src/citizen.rs`、`runtime/primitives/src/pow.rs`、`runtime/issuance/`、`runtime/governance/destroy/` 设置初始分配、认证奖励、出块奖励、质押利息、决议发行和销毁规则。<br>Configure initial allocations, certification rewards, block rewards, staking interest, resolution-based issuance, and destruction rules in `runtime/primitives/src/genesis.rs`, `runtime/primitives/src/citizen.rs`, `runtime/primitives/src/pow.rs`, `runtime/issuance/`, and `runtime/governance/destroy/`.
+- [ ] 在 `runtime/genesis/src/genesis.rs`、`runtime/issuance/citizenissue/src/citizen.rs`、`runtime/genesis/src/pow.rs`、`runtime/issuance/`、`runtime/govern/destroy/` 设置初始分配、认证奖励、出块奖励、质押利息、决议发行和销毁规则。<br>Configure initial allocations, certification rewards, block rewards, staking interest, resolution-based issuance, and destruction rules in `runtime/genesis/src/genesis.rs`, `runtime/issuance/citizenissue/src/citizen.rs`, `runtime/genesis/src/pow.rs`, `runtime/issuance/`, and `runtime/govern/destroy/`.
 
-- [ ] 在 `runtime/primitives/src/fee.rs`、`runtime/src/configs.rs` 设置本国既有链上转账费率、最低费、取整、分账及收款账户。28号跨链发送和外来资产本链转账直接复用同一规则，只扣发起链本币，不另设跨链费率或定额。外来资产以已验收发行精度对齐同面额计费，不依赖市场汇率或兑换池。<br>Set national transfer rates, minimums, rounding, allocations, and recipient accounts in runtime/primitives/src/fee.rs and runtime/src/configs.rs. Index-28 sends and local foreign-asset transfers reuse this policy and pay only initiating-chain native currency, without a separate cross-chain rate or flat fee. Verified issuer precision aligns nominal billing amounts without a market rate or liquidity pool.
+- [ ] 在 `runtime/genesis/src/core.rs`、`runtime/src/configs.rs` 设置本国既有链上转账费率、最低费、取整、分账及收款账户。28号跨链发送和外来资产本链转账直接复用同一规则，只扣发起链本币，不另设跨链费率或定额。外来资产以已验收发行精度对齐同面额计费，不依赖市场汇率或兑换池。<br>Set national transfer rates, minimums, rounding, allocations, and recipient accounts in runtime/genesis/src/core.rs and runtime/src/configs.rs. Index-28 sends and local foreign-asset transfers reuse this policy and pay only initiating-chain native currency, without a separate cross-chain rate or flat fee. Verified issuer precision aligns nominal billing amounts without a market rate or liquidity pool.
 
 ### 第9条　白皮书、公民宪法与立法<br>Article 9. Whitepaper, Citizen Constitution, and Legislation
 
@@ -93,15 +93,15 @@
 
 - [ ] 白皮书和公民宪法均采用双语：本国语言为主要语言，中文为辅助语言；按章节和条款对应呈现，本国语言在前、中文在后，确保两种语言的含义、条款编号和参数一致。<br>Provide both the whitepaper and Citizen Constitution in two languages: the national language as the primary language and Chinese as the supplementary language. Present corresponding chapters and articles with the national language first and Chinese second, keeping meanings, article numbers, and parameters consistent.
 
-- [ ] 在 `runtime/public/legislation/src/constitution.scale`、`runtime/public/legislation/src/lib.rs`、`runtime/primitives/src/count.rs` 设置本国宪法、不可修改条款、立法机构及审批流程。<br>Configure the national constitution, immutable articles, legislative bodies, and approval procedures in `runtime/public/legislation/src/constitution.scale`, `runtime/public/legislation/src/lib.rs`, and `runtime/primitives/src/count.rs`.
+- [ ] 在 `runtime/public/legislation/src/constitution.scale`、`runtime/public/legislation/src/lib.rs`、`runtime/genesis/src/core.rs` 设置本国宪法、不可修改条款、立法机构及审批流程。<br>Configure the national constitution, immutable articles, legislative bodies, and approval procedures in `runtime/public/legislation/src/constitution.scale`, `runtime/public/legislation/src/lib.rs`, and `runtime/genesis/src/core.rs`.
 
 - [ ] 同步本国链上宪法资料与客户端展示，核对双语白皮书、公民宪法、实际代码和链规中的制度及参数一致；本国制度调整涉及的共享规则、守卫和测试按第7、10条同步处理。<br>Update the national on-chain constitutional data and client presentation together. Verify that the bilingual whitepaper, Citizen Constitution, actual code, and chain specification agree on rules and parameters. Update shared rules, guards, and tests affected by national governance changes under Articles 7 and 10.
 
 ### 第10条　创世资料与状态守卫<br>Article 10. Genesis Data and State Guards
 
-- [ ] 在 `runtime/genesis/src/config.rs` 和本国链规中准备本国余额、身份绑定、GRANDPA 权威、机构公钥登记、决议发行名单及引导节点，使宿主预设读取本国完整初始化资料。<br>Prepare national balances, identity bindings, GRANDPA authorities, institution public-key registrations, resolution-issuance lists, and boot nodes in runtime/genesis/src/config.rs and the national specification. Make the host preset load the complete national initialization data.
+- [ ] 在 `runtime/genesis/src/chain.rs` 和本国链规中准备本国余额、身份绑定、GRANDPA 权威、机构公钥登记、决议发行名单及引导节点，使宿主预设读取本国完整初始化资料。<br>Prepare national balances, identity bindings, GRANDPA authorities, institution public-key registrations, resolution-issuance lists, and boot nodes in runtime/genesis/src/chain.rs and the national specification. Make the host preset load the complete national initialization data.
 
-- [ ] 核对 `runtime/primitives/src/genesis.rs`、`runtime/src/apis.rs`、`node/guard/src/` 的本国创世哈希、状态根及人口、机构、利息、宪法和费用守卫。确认完整状态和后续合法交易能通过检查；创世构建顺序见第 14—15 条。<br>Check the national genesis hash, state root, and population, institution, interest, constitution, and fee guards in `runtime/primitives/src/genesis.rs`, `runtime/src/apis.rs`, and `node/guard/src/`. Confirm that full state and subsequent valid transactions pass validation. Follow Articles 14–15 for the genesis build order.
+- [ ] 核对 `runtime/genesis/src/genesis.rs`、`runtime/src/apis.rs`、`node/guard/src/` 的本国创世哈希、状态根及人口、机构、利息、宪法和费用守卫。确认完整状态和后续合法交易能通过检查；创世构建顺序见第 14—15 条。<br>Check the national genesis hash, state root, and population, institution, interest, constitution, and fee guards in `runtime/genesis/src/genesis.rs`, `runtime/src/apis.rs`, and `node/guard/src/`. Confirm that full state and subsequent valid transactions pass validation. Follow Articles 14–15 for the genesis build order.
 
 ### 第11条　客户端、发布与残留检查<br>Article 11. Clients, Releases, and Remaining References
 
@@ -132,11 +132,11 @@ rg -n 'baseline_key|read_baseline|baseline_entries|referendum_passed|CONSTITUTIO
 
 协议兼容检查逐项完成：①保留 `Header<u32, BlakeTwo256>`；②保留 `CrossChain` 消息及证明存储键、`Timestamp.Now` 和初始 GRANDPA 权威证明位置；③保留公共证明调用的 V5 general 外层及 `TxExtension` 编码、顺序、授权语义；④保留公共证明免费路由，以及用户发送在业务执行期收取一次费用的约定。各国席位、阈值、收费数额与分配可独立设置。<br>Complete these compatibility checks: (1) retain `Header<u32, BlakeTwo256>`; (2) retain CrossChain message and proof storage keys, `Timestamp.Now`, and the initial GRANDPA authority-proof locations; (3) retain the V5 general envelope and the encoding, order, and authorization semantics of `TxExtension` for public proof calls; (4) retain free public-proof routing and one execution-time fee for user sends. National seats, thresholds, fee amounts, and allocations remain independent.
 
-核对入口为 `runtime/transaction/crosschain/src/proof.rs`、`runtime/src/lib.rs`、`runtime/src/configs.rs`、`runtime/src/transaction.rs/src/material.rs` 和 `node/exchange/src/relay.rs`。当前转发器按编译期交易类型组装公共证明交易，改变这些编码后不能仅凭协议版本仍为1就声称兼容。<br>Check `runtime/transaction/crosschain/src/proof.rs`, `runtime/src/lib.rs`, `runtime/src/configs.rs`, `runtime/src/transaction.rs/src/material.rs`, and `node/exchange/src/relay.rs`. The relay constructs public-proof transactions using compiled transaction types. Keeping protocol version 1 alone does not establish compatibility after changing those encodings.
+核对入口为 `runtime/transaction/crosschain/src/proof.rs`、`runtime/src/lib.rs`、`runtime/src/configs.rs`、`crates/protocol/src/transaction.rs` 和 `node/exchange/src/relay.rs`。当前转发器按编译期交易类型组装公共证明交易，改变这些编码后不能仅凭协议版本仍为1就声称兼容。<br>Check `runtime/transaction/crosschain/src/proof.rs`, `runtime/src/lib.rs`, `runtime/src/configs.rs`, `crates/protocol/src/transaction.rs`, and `node/exchange/src/relay.rs`. The relay constructs public-proof transactions using compiled transaction types. Keeping protocol version 1 alone does not establish compatibility after changing those encodings.
 
 兑换兼容检查：保留29号 `AssetConversion` 和37号 `PoolAssets`，与24号外来资产实例分离；0至37号完整连续，禁止复用已有编号。`runtime/src/configs.rs` 复用上游资金池、LP和报价实现，外来资产继续按已有跨链登记识别，不新增币种表。<br>Exchange compatibility: retain AssetConversion at index 29 and PoolAssets at index 37, separate from foreign assets at index 24. Indices 0 through 37 are contiguous; do not reuse assigned indices. runtime/src/configs.rs reuses upstream pools, LP accounting, and quotes. Foreign assets use existing cross-chain registrations, without a second currency registry.
 
-- [ ] 核对 `runtime/primitives/src/fee.rs` 的 `EXCHANGE_LP_FEE` 为0.1%；`runtime/src/configs.rs` 的建池费和撤资费为零，同账户兑换不额外收转账费或通用交易费。LP费留在池内，不进入发送链转账手续费分配。<br>Verify EXCHANGE_LP_FEE is 0.1% in runtime/primitives/src/fee.rs. Pool setup and withdrawal fees in runtime/src/configs.rs are zero; same-account swaps have no additional transfer or general transaction fee. LP fees remain in the pool and do not enter transfer-fee distribution.
+- [ ] 核对 `runtime/genesis/src/core.rs` 的 `EXCHANGE_LP_FEE` 为0.1%；`runtime/src/configs.rs` 的建池费和撤资费为零，同账户兑换不额外收转账费或通用交易费。LP费留在池内，不进入发送链转账手续费分配。<br>Verify EXCHANGE_LP_FEE is 0.1% in runtime/genesis/src/core.rs. Pool setup and withdrawal fees in runtime/src/configs.rs are zero; same-account swaps have no additional transfer or general transaction fee. LP fees remain in the pool and do not enter transfer-fee distribution.
 
 - [ ] 本国流动性提供者以实际持有的本币和已验收外来资产建池，领取本账户LP份额；先验收报价、滑点、储备、同账户收款、增减流动性及失败回滚。增减流动性不收LP兑换费；资金池最低余额可能限制全额撤资，按上游结果执行。金额按各币种最小单位传入，不假设精度相同。<br>National liquidity providers fund pools with their actual native and verified foreign holdings and receive LP shares in their own accounts. Verify quotes, slippage, reserves, same-account receipt, liquidity provision/withdrawal, and rollback before use. Liquidity operations do not charge a swap LP fee; upstream minimum reserve balances can limit full withdrawal. Pass each asset's smallest units without assuming matching precision.
 
@@ -173,7 +173,7 @@ rg -n 'baseline_key|read_baseline|baseline_entries|referendum_passed|CONSTITUTIO
 | `balances.balances` | 本国真实32字节账户及最小单位余额，含初始业务和费用所需资金。 / Actual national 32-byte accounts and smallest-unit balances, including funds for initial operations and fees. |
 | `identity.initialCidBindings` | 每项为 `(cid_number, account_id, registrar_cid_number)`，核对初始人员、登记机构及岗位对应。 / Each entry is `(cid_number, account_id, registrar_cid_number)`; match initial personnel, registering institutions, and positions. |
 | `grandpa.authorities` | 本国初始权威公钥及权重，去重，实际运行者持有对应私钥。 / National initial authority public keys and weights, deduplicated, with matching private keys held by operators. |
-| `grandpaKey.registeredKeys` | 本国机构 CID 的字节与对应32字节权威公钥；与权威集合及机构目录一致。 / Institution CID bytes and corresponding 32-byte authority public keys, consistent with the authority set and institution directory. |
+| `manage.registeredKeys` | 本国机构 CID 的字节与对应32字节权威公钥；与权威集合及机构目录一致。 / Institution CID bytes and corresponding 32-byte authority public keys, consistent with the authority set and institution directory. |
 | `resolutionIssue.allowedRecipients` | 本国决议发行合法收款账户。 / National accounts eligible for resolution-based issuance. |
 | `genesis` | 本国宣言字节与人口等现有字段，机构和岗位仍由本国 seeder 写入。 / Existing fields for national declaration bytes and population; the national seeder still initializes institutions and positions. |
 
@@ -230,7 +230,7 @@ assert spec['chainType'] == 'Live'
 assert spec['id'] == spec['protocolId']
 assert bytes.fromhex(spec['genesis']['runtimeGenesis']['code'][2:]) == pathlib.Path(sys.argv[2]).read_bytes()
 patch = spec['genesis']['runtimeGenesis']['patch']
-assert all(k in patch for k in ('balances', 'grandpa', 'identity', 'grandpaKey', 'genesis'))
+assert all(k in patch for k in ('balances', 'grandpa', 'identity', 'manage', 'genesis'))
 print(json.dumps({k: spec[k] for k in ('name', 'id', 'protocolId', 'properties', 'bootNodes')}, indent=2))
 PYCODE
 ```
@@ -300,7 +300,7 @@ python3 -m json.tool "$CITIZENCHAIN_WORK_DIR/genesis.expected.json"
 python3 - "$CC_CANDIDATE" "$CITIZENCHAIN_WORK_DIR/genesis.expected.json" <<'PYCODE'
 import json, pathlib, re, shutil, sys
 result = json.loads(pathlib.Path(sys.argv[2]).read_text())
-p = pathlib.Path('runtime/primitives/src/genesis.rs')
+p = pathlib.Path('runtime/genesis/src/genesis.rs')
 text = p.read_text()
 for name, key in (('GENESIS_HASH','genesisHash'), ('GENESIS_STATE_ROOT','stateRoot')):
     digest = result[key].removeprefix('0x')
@@ -352,7 +352,7 @@ PYCODE
 操作顺序 6：在同一构建环境运行本国修改后的回归；按本国制度核对实现、样本、金标及协议兼容结果，全部通过后发布。<br>Step 6: run the national regression checks in the same build environment. Verify implementation, fixtures, goldens, and protocol compatibility against national rules, and release after all checks pass.
 
 ```sh
-cargo --config config.toml test --locked --release -p primitives --all-targets
+cargo --config config.toml test --locked --release -p genesis --features chain-spec --all-targets
 cargo --config config.toml test --locked --release -p crosschain -p onchain -p nodeclient -p node --all-targets
 cargo --config config.toml test --locked --release -p runtime --all-targets
 cargo --config config.toml check --locked --release -p runtime \
@@ -587,14 +587,14 @@ let call = runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::send {
     destination, asset_origin: issuer, recipient, amount, expires_at,
 });
 // genesis_hash, nonce, spec_version and transaction_version come from the sending chain.
-let material = runtime::transaction::build_signing_material_from_call(
+let material = runtime::Transaction::build_signing_material_from_call(
     call, genesis_hash, nonce, spec_version, transaction_version,
 );
 // Use the existing national wallet signing flow and selected account algorithm.
-let extrinsic = runtime::transaction::assemble_account_signed_extrinsic(
+let extrinsic = runtime::Transaction::assemble_account_signed_extrinsic(
     material, account_id, &wallet_signature, pq_registered,
 )?;
-let signed_hex = runtime::transaction::signed_extrinsic_hex(&extrinsic);
+let signed_hex = runtime::Transaction::signed_extrinsic_hex(&extrinsic);
 ```
 
 通用 CLI 顺序：`prepare` 查询发送链版本、nonce、链上本币费用报价及登记信息，输出可审阅材料；`sign` 在离线机器读取用户指定的既有密钥文件，复用现有 sr25519 或 ML-DSA；`submit` 校验创世身份、版本、费用和签名，提交至交易池并按原交易哈希等待最终确认。`assemble` 可单独输出完整交易hex。文件输出使用新建模式，重复操作请换文件名。<br>Common CLI sequence: `prepare` reads the initiating chain’s versions, nonce, flat fee, and registrations and writes reviewable material. `sign` reads an existing user-specified key file offline and reuses sr25519 or ML-DSA. `submit` checks genesis identity, versions, fee, and signature, submits to the pool, and waits for finalization of the original hash. `assemble` can separately output the full transaction hex. Output files use create-new mode; choose new filenames for repeated operations.

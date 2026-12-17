@@ -28,7 +28,7 @@ pub mod pallet {
     use entitybase::InstitutionRoleAuthorizationQuery;
     use frame_support::{pallet_prelude::*, traits::Currency};
     use frame_system::pallet_prelude::*;
-    use primitives::cid::country::country_cb::COUNTRY_CB;
+    use genesis::cid::country::country_cb::COUNTRY_CB;
     #[cfg(feature = "std")]
     use sp_runtime::traits::Zero;
     use sp_std::vec::Vec;

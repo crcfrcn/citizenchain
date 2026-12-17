@@ -104,7 +104,7 @@ pub(crate) mod module_diagnostics {
             return crate::api_error(StatusCode::BAD_REQUEST, 1001, "模块诊断字段无效");
         }
         let result = tokio::task::spawn_blocking(move || {
-            let base = private::national_data_dir(primitives::core_const::CHAIN_ID)?;
+            let base = private::national_data_dir(genesis::core_const::CHAIN_ID)?;
             append_at(&base, &event)
         }).await.map_err(|e| e.to_string()).and_then(|result| result);
         match result {
@@ -988,7 +988,7 @@ pub(crate) mod tls {
         if let Some(value) = std::env::var_os("ONCHINA_TLS_DIR").filter(|value| !value.is_empty()) {
             return Ok(PathBuf::from(value));
         }
-        Ok(private::national_data_dir(primitives::core_const::CHAIN_ID)?.join("onchina-tls"))
+        Ok(private::national_data_dir(genesis::core_const::CHAIN_ID)?.join("onchina-tls"))
     }
     fn public_roots() -> Arc<RootCertStore> {
         let mut roots = RootCertStore::empty();
@@ -1966,6 +1966,7 @@ pub fn run_backend(local: Option<Arc<dyn modules::model::ModuleBusiness>>) {
         return;
     }
     if let Some(module) = &local {
+        let _runtime_guard = runtime.enter();
         module
             .startup(&state)
             .unwrap_or_else(|e| panic!("module startup failed: {e}"));

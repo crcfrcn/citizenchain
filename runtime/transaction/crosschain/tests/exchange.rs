@@ -68,7 +68,7 @@ parameter_types! {
     pub const Registration: H256 = H256::repeat_byte(11);
     pub const ConversionId: PalletId = PalletId(*b"py/ascon");
     pub const Native: exchange::Asset = exchange::Asset::Native;
-    pub const LpFee: sp_runtime::Permill = primitives::fee_policy::EXCHANGE_LP_FEE;
+    pub const LpFee: sp_runtime::Permill = genesis::core_const::EXCHANGE_LP_FEE;
     pub const WithdrawalFee: sp_runtime::Permill = sp_runtime::Permill::zero();
 }
 
@@ -81,7 +81,7 @@ impl frame_support::traits::Time for Clock {
 }
 
 pub struct NoTransferCharge;
-impl primitives::fee_policy::OnchainFeeCharger<AccountId32, u128> for NoTransferCharge {
+impl genesis::core_const::OnchainFeeCharger<AccountId32, u128> for NoTransferCharge {
     fn charge(_: &AccountId32, _: u128, _: bool) -> Result<u128, sp_runtime::DispatchError> {
         Err(sp_runtime::DispatchError::Other(
             "swap invoked transfer charging",

@@ -15,12 +15,16 @@ autotests = false
 workspace = true
 
 [dependencies]
+codec = { workspace = true, default-features = true }
+entitybase = { path = "../../runtime/entity/entitybase" }
+multisig = { path = "../../runtime/transaction/multisig" }
+sp-crypto-hashing = { workspace = true }
 hex = "=0.4.3"
-identity = { path = "../../runtime/misc/identity", default-features = true }
+identity = { path = "../../runtime/other/identity", default-features = true }
 nodeclient = { path = "../client" }
 nodecontrol = { path = "../control" }
 nodedesktop = { path = "../desktop" }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 serde = { workspace = true, features = ["derive"] }
 tauri = { version = "=2.11.5", features = [] }
 

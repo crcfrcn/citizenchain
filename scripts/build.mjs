@@ -22,6 +22,13 @@ const copy = (from, to) => {mkdirSync(dirname(to), {recursive: true}); cpSync(fr
 for (const name of ['bin', 'lib', 'share']) copy(join(pg, name), join(pgOut, name));
 copy(join(target, 'release', binary('onchina')), join(resources, 'onchina-bin', binary('onchina')));
 copy(join(work, 'onchina-modules'), join(resources, 'onchina-bin/modules'));
+// 安装包只交付行政区。本地地址副本按市下载。 / Bundle only administrative divisions; local address replicas are downloaded by city.
+const {DatabaseSync}=await import('node:sqlite');
+const addressAsset=join(resources,'china.sqlite');
+const sourceAddress=new DatabaseSync(join(root,'onchina/registry/address/china.sqlite'),{readOnly:true});
+try { sourceAddress.prepare('VACUUM INTO ?').run(addressAsset); } finally { sourceAddress.close(); }
+const areasOnly=new DatabaseSync(addressAsset);
+try { areasOnly.exec("DROP TABLE addresses; DELETE FROM metadata WHERE key GLOB 'address_*'; VACUUM;"); } finally { areasOnly.close(); }
 copy(join(work, 'onchina-frontend'), join(resources, 'onchina-frontend')); mkdirSync(installer, {recursive: true}); if (os === 'linux') run('cc', ['node/desktop/installer/linux.c', '-o', join(installer, 'citizenchain-install'), ...run('pkg-config', ['--cflags', '--libs', 'gtk+-3.0', 'gio-2.0'], root, 'pipe').trim().split(/\s+/u)]);
 if (os === 'linux') for (const file of readdirSync(join(pgOut, 'bin')).map(name => join(pgOut, 'bin', name))) run('patchelf', ['--set-rpath', '$ORIGIN/../lib', file]);
 const version = env.CITIZENCHAIN_RELEASE_VERSION || JSON.parse(readFileSync(join(root, 'node/tauri.conf.json'), 'utf8')).version; env.CITIZENCHAIN_RELEASE_VERSION = version;

@@ -21,8 +21,8 @@ mod module {
         onchina::workspace::model::WorkspaceKind,
         Vec<onchina::workspace::model::WorkspaceSection>,
     )> {
-        let bytes = primitives::cid::code::institution_code_from_str(code)?;
-        if !primitives::cid::code::is_private_legal_code(&bytes) {
+        let bytes = genesis::cid::code::institution_code_from_str(code)?;
+        if !genesis::cid::code::is_private_legal_code(&bytes) {
             return None;
         }
         let caps = modules::capability::base_capabilities(code);

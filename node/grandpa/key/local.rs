@@ -114,8 +114,8 @@ fn parse_institution_catalog() -> Result<Vec<InstitutionCatalogEntry>, String> {
 fn parse_institution_catalog_from_spec(source: &str) -> Result<Vec<InstitutionCatalogEntry>, String> {
     let document: Value = serde_json::from_str(source)
         .map_err(|error| format!("国家链规JSON无效: {error}"))?;
-    if document["properties"]["enabled"] != true || document["id"] != primitives::core_const::CHAIN_ID
-        || document["properties"]["countryCode"] != primitives::core_const::CHAIN_ID.strip_prefix("citizenchain-").ok_or("编译链ID无效")?.to_ascii_uppercase() {
+    if document["properties"]["enabled"] != true || document["id"] != genesis::core_const::CHAIN_ID
+        || document["properties"]["countryCode"] != genesis::core_const::CHAIN_ID.strip_prefix("citizenchain-").ok_or("编译链ID无效")?.to_ascii_uppercase() {
         return Err("国家链规未启用或身份不一致".into());
     }
     let entries: Vec<StoredInstitutionCatalogEntry> = serde_json::from_value(
@@ -147,7 +147,7 @@ fn parse_institution_catalog_from_spec(source: &str) -> Result<Vec<InstitutionCa
             return Err("节点目录机构CID重复".into());
         }
         // 节点运行参数只按稳定机构CID关联名称，不保存或匹配静态公钥副本。 / The node running parameters only follow the CID associated name of the stable mechanism, and do not save or match the static public key copy.
-        let institution = primitives::cid::country::country_cb::COUNTRY_CB
+        let institution = genesis::cid::country::country_cb::COUNTRY_CB
             .iter()
             .find(|i| i.cid_number == entry.cid_number)
             .ok_or_else(|| format!("节点目录第{line}项机构CID未匹配固定储委会"))?;
@@ -416,7 +416,7 @@ fn has_grandpa_key_in_keystore(app: &AppHandle, public_key: &str) -> Result<bool
     ))
 }
 
-/// 公钥唯一归属只从同一最终块的GrandpaKey正反索引闭环读取。 / The unique attribution of public key is only read in a closed loop from the GrandpaKey positive and negative index of the same final block.
+/// 公钥唯一归属只从同一最终块的Manage正反索引闭环读取。 / The unique attribution of public key is only read in a closed loop from the Manage forward and reverse indexes of the same final block.
 fn registered_owner(
     public_key: &str,
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,
@@ -427,7 +427,7 @@ fn registered_owner(
         .try_into()
         .map_err(|_| "GRANDPA公钥长度无效")?;
     let key = nodedesktop::storage::to_hex(&nodedesktop::storage::blake2_map(
-        b"GrandpaKey",
+        b"manage",
         b"GrandpaKeyOwnerByKey",
         &public.encode(),
     ));
@@ -440,15 +440,15 @@ fn registered_owner(
         Vec::<u8>::decode_all(&mut raw.as_slice()).map_err(|e| format!("公钥反向索引损坏:{e}"))?;
     let cid = String::from_utf8(cid).map_err(|_| "公钥所属CID非UTF-8")?;
     if cid.trim() != cid
-        || !primitives::cid::number::parse_cid_number_parts_bytes(cid.as_bytes()).is_ok_and(|p| {
-            p.institution == primitives::cid::code::NRC
-                || p.institution == primitives::cid::code::PRC
+        || !genesis::cid::number::parse_cid_number_parts_bytes(cid.as_bytes()).is_ok_and(|p| {
+            p.institution == genesis::cid::code::NRC
+                || p.institution == genesis::cid::code::PRC
         })
     {
         return Err("公钥所属机构CID无效".into());
     }
     let key = nodedesktop::storage::to_hex(&nodedesktop::storage::blake2_map(
-        b"GrandpaKey",
+        b"manage",
         b"CurrentGrandpaKeys",
         &cid.as_bytes().to_vec().encode(),
     ));
@@ -609,5 +609,4 @@ pub fn get_grandpa_key(app: AppHandle) -> Result<GrandpaKey, String> {
     })
 }
 #[cfg(test)]
-#[path = "../tests/key/local.rs"]
-mod tests;
+mod tests { test_key_local!(); }

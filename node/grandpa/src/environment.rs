@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+//! 提供投票所需的链环境并写入已确认区块。
+
 use std::{
     collections::{BTreeMap, HashMap},
     marker::PhantomData,
@@ -52,11 +54,11 @@ use sp_runtime::traits::{Block as BlockT, Header as HeaderT, NumberFor, Zero};
 use crate::{
     authorities::{AuthoritySet, SharedAuthoritySet},
     communication::{Network as NetworkT, Syncing as SyncingT},
-    justification::GrandpaJustification,
+    proof::GrandpaJustification,
     local_authority_id,
-    notification::GrandpaJustificationSender,
-    until_imported::UntilVoteTargetImported,
-    voting_rule::VotingRule as VotingRuleT,
+    proof::GrandpaJustificationSender,
+    imported::UntilVoteTargetImported,
+    voting::VotingRule as VotingRuleT,
     ClientForGrandpa, CommandOrError, Commit, Config, Error, NewAuthoritySet, Precommit, Prevote,
     PrimaryPropose, SignedMessage, VoterCommand, LOG_TARGET,
 };
@@ -870,7 +872,7 @@ where
                 current_rounds,
             };
 
-            crate::aux_schema::write_voter_set_state(&*self.client, &set_state)?;
+            crate::schema::write_voter_set_state(&*self.client, &set_state)?;
 
             Ok(Some(set_state))
         })?;
@@ -933,7 +935,7 @@ where
                 current_rounds,
             };
 
-            crate::aux_schema::write_voter_set_state(&*self.client, &set_state)?;
+            crate::schema::write_voter_set_state(&*self.client, &set_state)?;
 
             Ok(Some(set_state))
         })?;
@@ -1006,7 +1008,7 @@ where
                 current_rounds,
             };
 
-            crate::aux_schema::write_voter_set_state(&*self.client, &set_state)?;
+            crate::schema::write_voter_set_state(&*self.client, &set_state)?;
 
             Ok(Some(set_state))
         })?;
@@ -1071,7 +1073,7 @@ where
                 current_rounds,
             };
 
-            crate::aux_schema::write_voter_set_state(&*self.client, &set_state)?;
+            crate::schema::write_voter_set_state(&*self.client, &set_state)?;
 
             Ok(Some(set_state))
         })?;
@@ -1132,7 +1134,7 @@ where
                         .cloned(),
                 );
                 already_completed.state = state;
-                crate::aux_schema::write_concluded_round(&*self.client, already_completed)?;
+                crate::schema::write_concluded_round(&*self.client, already_completed)?;
             }
 
             let set_state = VoterSetState::<Block>::Live {
@@ -1140,7 +1142,7 @@ where
                 current_rounds: current_rounds.clone(),
             };
 
-            crate::aux_schema::write_voter_set_state(&*self.client, &set_state)?;
+            crate::schema::write_voter_set_state(&*self.client, &set_state)?;
 
             Ok(Some(set_state))
         })?;
@@ -1216,6 +1218,7 @@ where
 
 pub(crate) enum JustificationOrCommit<Block: BlockT> {
     Justification(GrandpaJustification<Block>),
+    Single(GrandpaJustification<Block>, SetId),
     Commit((RoundNumber, Commit<Block::Header>)),
 }
 
@@ -1449,6 +1452,16 @@ where
         return Ok(());
     }
 
+    if let JustificationOrCommit::Single(_, expected_set_id) = &justification_or_commit {
+        if authority_set.set_id != *expected_set_id
+            || crate::finality_rule(&*client, status.finalized_hash)? != genesis::core_const::FinalityRule::Single
+            || authority_set.current_limit(status.finalized_number + sp_runtime::traits::One::one()).is_some_and(|limit| number > limit)
+            || ancestry::<Block, _>(&client, status.finalized_hash, hash).is_err()
+        {
+            return Err(Error::Safety("GRANDPA 单签证明已离开当前最终状态".into()).into());
+        }
+    }
+
     // FIXME #1483: clone only when changed
     let old_authority_set = authority_set.clone();
 
@@ -1485,7 +1498,7 @@ where
         // justifications for transition blocks which will be requested by
         // syncing clients.
         let (justification_required, justification) = match justification_or_commit {
-            JustificationOrCommit::Justification(justification) => (true, justification),
+            JustificationOrCommit::Justification(justification) | JustificationOrCommit::Single(justification, _) => (true, justification),
             JustificationOrCommit::Commit((round_number, commit)) => {
                 let enacts_change = status.new_set_block.is_some();
 
@@ -1533,7 +1546,7 @@ where
             "number" => ?number, "hash" => ?hash,
         );
 
-        crate::aux_schema::update_best_justification(&justification, |insert| {
+        crate::schema::update_best_justification(&justification, |insert| {
             apply_aux(import_op, insert, &[])
         })?;
 
@@ -1574,7 +1587,7 @@ where
         };
 
         if status.changed {
-            let write_result = crate::aux_schema::update_authority_set::<Block, _, _>(
+            let write_result = crate::schema::update_authority_set::<Block, _, _>(
                 &authority_set,
                 new_authorities.as_ref(),
                 |insert| apply_aux(import_op, insert, &[]),

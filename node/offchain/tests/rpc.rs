@@ -117,7 +117,7 @@ fn calc_fee_matches_runtime_rounding() {
     assert_eq!(calc_fee(10_000, 5).unwrap(), 5);
     assert_eq!(
         calc_fee(1, 1).unwrap(),
-        primitives::fee_policy::OFFCHAIN_MIN_FEE
+        genesis::core_const::OFFCHAIN_MIN_FEE
     );
     assert_eq!(calc_fee(15_000, 1).unwrap(), 2);
     assert!(calc_fee(u128::MAX, 10_000).is_err());

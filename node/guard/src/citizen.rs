@@ -3,10 +3,10 @@
 use crate::guard::FinalizeIssuancePlan;
 use codec::Decode;
 use codec::Encode;
-use primitives::citizen_const::CITIZEN_ISSUANCE_HIGH_REWARD;
-use primitives::citizen_const::CITIZEN_ISSUANCE_HIGH_REWARD_COUNT;
-use primitives::citizen_const::CITIZEN_ISSUANCE_MAX_COUNT;
-use primitives::citizen_const::CITIZEN_ISSUANCE_NORMAL_REWARD;
+use citizenissue::CITIZEN_ISSUANCE_HIGH_REWARD;
+use citizenissue::CITIZEN_ISSUANCE_HIGH_REWARD_COUNT;
+use citizenissue::CITIZEN_ISSUANCE_MAX_COUNT;
+use citizenissue::CITIZEN_ISSUANCE_NORMAL_REWARD;
 
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;

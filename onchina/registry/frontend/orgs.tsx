@@ -1,17 +1,13 @@
 import React from 'react';
 import type { AdminAuth } from '@gmb/onchina-platform/authentication/types';
-import { adminRequest, ApiError } from '@gmb/onchina-platform/http';
+import { adminRequest } from '@gmb/onchina-platform/http';
 import { passkeySubmitHeaders } from '@gmb/onchina-platform/authentication/security';
-import { getGovernanceState, governanceProposers, institutionRegistrationMatches, registrationActorRole, prepareInstitutionGovernance, dateFromDay, dayFromDate, validateAssignments } from '@gmb/onchina-platform/institutions/governance';
-import type { GovernanceState, InstitutionRegistrationInput, PrepareInstitutionChainOutput, InstitutionGovernanceAssignmentTargetInput } from '@gmb/onchina-platform/institutions/governance';
 import { submitChainSign, useChainSign } from '@gmb/onchina-platform/qr/useChainSign';
-import type { ChainSignResult } from '@gmb/onchina-platform/qr/useChainSign';
 import { IdentityCidInput } from '@gmb/onchina-platform/controls/IdentityCidInput';
 import { IdentityCidText } from '@gmb/onchina-platform/codes/identityCid';
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
-import { Alert, Button, Descriptions, Form, Input, Modal, Select, Space, Spin, Typography, AutoComplete, Col, Row, Card, Tag, Table } from 'antd';
+import { Alert, Button, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Spin, Typography, AutoComplete, Col, Row, Card, Tag, Table } from 'antd';
 import { notice, normalizeNoticeText } from '@gmb/onchina-platform/controls/notice';
-import { CID_MODAL_Z_INDEX } from '@gmb/onchina-platform/controls/modalStack';
 import { InstitutionAccounts, InstitutionCitizenPay, InstitutionFundsPanel } from '@gmb/onchina-platform/accounts/AccountManageSection';
 import { SearchOutlined } from '@ant-design/icons';
 import { getCidMeta, listCidTowns } from '@gmb/onchina-platform/codes/api';
@@ -32,109 +28,6 @@ import { useScope } from '@gmb/onchina-platform/authorization/useScope';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onchina-platform/controls/cardStyles';
 import type { InstitutionCodeLabelMap } from '@gmb/onchina-platform/institutions/institutionLabels';
 import { tryEncodeCc58 } from '@gmb/onchina-platform/codes/cc58';
-
-// 读取注册局链上资料，准备正常岗位配置并关联原签名回执。 / Read the information on the chain of the registry, prepare the normal job configuration and link the original signature receipt.
-
-
-/** 岗位入口拒绝退休的钱包载荷，包含已签回执；拒绝发生在认证和广播之前。 / The wallet load that refuses to retire at the entrance of the post includes the receipt that has been signed back; the refusal occurs before certification and broadcasting. */
-function ensureRoleInput(input: InstitutionRegistrationInput): void {
-  const assignments = (input?.assignmentChanges ?? []).flatMap(change => change.assignments);
-  if (assignments.some(row => !row.personCid || 'accountId' in row)) throw new Error('岗位登记只接受人员CID任职');
-  const fields = ['cidNumber', 'expectedStateHash', 'actorRoleCode', 'assignmentChanges'];
-  if (!input || typeof input !== 'object' || Object.keys(input).some(key => !fields.includes(key)) ||
-      !input.assignmentChanges?.length) throw new Error('岗位配置不接收管理员钱包或名单变更');
-}
-
-/** 正常岗位配置沿用一次Passkey认证和原链签名提交流程。 / The normal job configuration follows the password authentication and the original chain signature submission process. */
-export async function prepareRegisterInstitutionRoles(
-  auth: AdminAuth,
-  input: InstitutionRegistrationInput,
-  signal?: AbortSignal,
-): Promise<PrepareInstitutionChainOutput> {
-  ensureRoleInput(input);
-  if (!/^0x[0-9a-f]{64}$/.test(input.expectedStateHash ?? '')) throw new Error('请刷新并核对机构岗位配置状态');
-  const headers = await passkeySubmitHeaders(auth, { 'content-type': 'application/json' });
-  signal?.throwIfAborted();
-  return adminRequest<PrepareInstitutionChainOutput>('/api/admin/institution/roles/register/prepare', auth, {
-    method: 'POST', headers, signal,
-    body: JSON.stringify(input),
-  });
-}
-
-/** 只保存已签名会话的恢复所需字段；重试使用同一请求和签名，不重新prepare。 / Only save the fields required to restore the signed session; try to use the same request and signature again without re-prepare. */
-export type InstitutionRegistrationMode = 'registration' | 'governance';
-export type PendingInstitutionRegistration = { mode: InstitutionRegistrationMode; personCid:string; walletEpoch:string; actorInstitutionCid:string; requestId: string; cidNumber: string; accountId: string; signature: string; expected: InstitutionRegistrationInput; reviewedBlockNumber: number };
-function receiptKey(auth: AdminAuth, cid: string, mode: InstitutionRegistrationMode): string {
-  return `institution-registration:${auth.personCid}:${auth.institutionCidNumber}:${cid}:${mode}`;
-}
-export function readRegistrationReceipt(auth: AdminAuth, cid: string, mode: InstitutionRegistrationMode = 'registration'): PendingInstitutionRegistration | null {
-  try {
-    const value = JSON.parse(sessionStorage.getItem(receiptKey(auth, cid, mode)) ?? 'null') as PendingInstitutionRegistration | null;
-    if (value) ensureRoleInput(value.expected);
-    if (!value || value.mode !== mode || value.cidNumber !== cid || value.expected?.cidNumber !== cid || !Number.isSafeInteger(value.reviewedBlockNumber) || value.personCid !== auth.personCid || value.actorInstitutionCid !== auth.institutionCidNumber || !value.walletEpoch ||
-      !/^institution-governance-[a-zA-Z0-9-]+$/.test(value.requestId) || !/^0x[0-9a-fA-F]{128}$/.test(value.signature)) return null;
-    return value;
-  } catch { return null; }
-}
-export function saveRegistrationReceipt(auth: AdminAuth, cid: string, value: PendingInstitutionRegistration | null, mode: InstitutionRegistrationMode = 'registration'): void {
-  if (value) ensureRoleInput(value.expected);
-  // 缓存失败不改变链签会话和内存中的原签名；服务端仍保留可恢复的提交记录。 / Caching failure does not change the original signature in the chain signature session and memory; the server still retains the recoverable submission record.
-  try { if (value) sessionStorage.setItem(receiptKey(auth, cid, mode), JSON.stringify(value)); else sessionStorage.removeItem(receiptKey(auth, cid, mode)); } catch { /* 浏览器可禁用存储。 / The browser can disable storage. */ }
-}
-
-
-/** 统一机构登记提交和恢复；UI只负责收集明确变更及展示钱包二维码。 / Unified institutional registration, submission and recovery; UI is only responsible for collecting and displaying the QR code of the wallet for clear changes. */
-export async function runInstitutionRegistration({ auth, cidNumber, input, pending, sign, remember, check, signal, mode = 'registration' }: {
-  auth: AdminAuth; cidNumber: string; input: InstitutionRegistrationInput | null;
-  pending: PendingInstitutionRegistration | null;
-  sign: (requestId: string, request: string) => Promise<ChainSignResult>;
-  remember: (receipt: PendingInstitutionRegistration | null) => void;
-  check: () => void; signal?: AbortSignal; mode?: InstitutionRegistrationMode;
-}): Promise<{ recovered: boolean; state: GovernanceState }> {
-  check();
-  if (input) ensureRoleInput(input);
-  if (pending) ensureRoleInput(pending.expected);
-  let receipt = pending;
-  if (!receipt) {
-    if (!input || input.cidNumber !== cidNumber) throw new Error('登记目标与当前页面不一致');
-    const fresh = await getGovernanceState(auth, cidNumber); check();
-    if (fresh.cidNumber !== cidNumber || fresh.registrationStateHash !== input.expectedStateHash) throw new Error('机构状态已变化，请刷新后重新核对签名');
-    registrationActorRole(mode === 'governance' ? { ...fresh, registrationRoles: governanceProposers(auth, fresh).map(role => ({ roleCode: role.roleCode, roleName: role.roleName })) } : fresh, input.actorRoleCode);
-    if (mode === 'governance' && auth.institutionCidNumber !== cidNumber) throw new Error('只能发起本机构治理');
-    const prepared = mode === 'registration' ? await prepareRegisterInstitutionRoles(auth, input, signal) : await prepareInstitutionGovernance(auth, {
-      cidNumber, proposerRoleCode: input.actorRoleCode!,
-      assignmentChanges: input.assignmentChanges,
-    }, signal); check();
-    if (prepared.cidNumber !== cidNumber || !Number.isFinite(prepared.expiresAt) || !prepared.requestId || !prepared.signRequest || prepared.expiresAt * 1000 <= Date.now()) throw new Error('签名请求目标不匹配或已过期');
-    const signed = await sign(prepared.requestId, prepared.signRequest); check();
-    if (signed.accountId.toLowerCase() !== auth.accountId.toLowerCase() || !/^0x[0-9a-fA-F]{128}$/.test(signed.signature)) throw new Error('签名钱包或签名格式与当前管理员不一致');
-    receipt = { mode, personCid:auth.personCid,walletEpoch:auth.walletEpoch,actorInstitutionCid:auth.institutionCidNumber, requestId: prepared.requestId, cidNumber, accountId: signed.accountId, signature: signed.signature,
-      expected: structuredClone(input), reviewedBlockNumber: fresh.blockNumber };
-    remember(receipt);
-  }
-  if (receipt.mode !== mode || receipt.cidNumber !== cidNumber || receipt.expected.cidNumber !== cidNumber || receipt.personCid !== auth.personCid || receipt.actorInstitutionCid !== auth.institutionCidNumber) throw new Error('原签名会话不属于当前身份或目标');
-  check();
-  let result;
-  try { result = await submitChainSign(auth, receipt.requestId, receipt.accountId, receipt.signature); }
-  catch (error) {
-    check();
-    // 已完成会话可能已消费/清理。只有链上目标结果完全吻合才恢复为成功。 / The completed session may have been consumed/cleaned up. Only when the results of the on-chain target are completely consistent can they be restored to success.
-    if (error instanceof ApiError && [404, 409].includes(error.status)) {
-      const settled = await getGovernanceState(auth, cidNumber); check();
-      if (settled.blockNumber > receipt.reviewedBlockNumber && institutionRegistrationMatches(settled, receipt.expected)) {
-        remember(null); return { recovered: true, state: settled };
-      }
-    }
-    if (error instanceof ApiError && [400, 403, 410, 422].includes(error.status)) remember(null);
-    throw error;
-  }
-  check();
-  // prepare已统一目标键；返回的目标必须与冻结载荷一致，空字段也拒绝。 / Prepare has unified the target key; the returned target must be consistent with the frozen load, and the empty field is also rejected.
-  if (result.purpose !== (mode === 'governance' ? 'INSTITUTION_GOVERNANCE' : 'INSTITUTION_REGISTER_ROLES') || result.cidNumber !== cidNumber || !result.txHash || !Number.isSafeInteger(result.blockNumber) || result.blockNumber! < 0) throw new Error('提交结果尚未确认，请恢复原会话');
-  const settled = await getGovernanceState(auth, cidNumber); check();
-  if (settled.blockNumber < result.blockNumber! || settled.blockNumber <= receipt.reviewedBlockNumber || (mode === 'registration' && !institutionRegistrationMatches(settled, receipt.expected))) throw new Error('链上登记结果尚未核对，请恢复原会话');
-  remember(null); return { recovered: false, state: settled };
-}
 
 export type NameField = 'fullName' | 'fullNameZh' | 'fullNameEn';
 
@@ -172,170 +65,17 @@ export function lookupRegistrationPerson(
   return adminRequest(`/api/admin/institutions/registration/person?${params}`, auth, { signal });
 }
 
-// 首次岗位治理配置；不提供管理员钱包维护或名单编辑。 / First-time job governance configuration; administrator wallet maintenance or list editing is not provided.
-
-
-const cityCommissionerRole = 'CITY_REGISTRY_COMMISSIONER';
-
-export function CommissionerRegistrationModal({ auth, cidNumber, open, onClose, onSubmitted }: {
-  auth: AdminAuth; cidNumber: string; open: boolean; onClose: () => void; onSubmitted: () => void | Promise<void>;
+// 本机构的岗位任免由专用配置页面办理。 / Appointments use the institution configuration views.
+export function InstitutionConfigurationPanel({ auth, cidNumber, canWrite }: {
+  auth: AdminAuth; cidNumber: string; canWrite: boolean;
 }) {
-  const [snapshot, setSnapshot] = useState<GovernanceState | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
-  const [assignments, setAssignments] = useState<InstitutionGovernanceAssignmentTargetInput[]>([]);
-  const [actorRole, setActorRole] = useState<string>();
-  const [review, setReview] = useState<InstitutionRegistrationInput | null>(null);
-  const [pending, setPending] = useState<PendingInstitutionRegistration | null>(null);
-  const pendingRef = useRef<PendingInstitutionRegistration | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [closedRecovery, setClosedRecovery] = useState(false);
-  const context = `${auth.accessToken}|${auth.personCid}|${auth.walletEpoch}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCodes.join()}|${cidNumber}|${open}`;
-  const current = useRef(context); current.current = context;
-  const operation = useRef<AbortController | null>(null);
-  const { signChain, chainSignModal } = useChainSign('市注册局专员任职签名');
-  const reload = () => { setReview(null); setRevision(r => r + 1); };
-
-  useEffect(() => {
-    setAssignments([]); setActorRole(undefined); setReview(null); setBusy(false); setClosedRecovery(false);
-    const receipt = open ? readRegistrationReceipt(auth, cidNumber) : null;
-    pendingRef.current = receipt; setPending(receipt);
-    return () => { operation.current?.abort(); };
-  }, [context]);
-  useEffect(() => {
-    setSnapshot(null); setError(null);
-    if (!open) { setLoading(false); return; }
-    let cancelled = false; setLoading(true);
-    getGovernanceState(auth, cidNumber).then(value => {
-      if (cancelled) return;
-      if (value.cidNumber !== cidNumber || !value.registrationStateHash || !value.registrationRoles) throw new Error('岗位配置链状态未就绪');
-      setSnapshot(value);
-      const role = value.roles.find(row => row.roleCode === cityCommissionerRole);
-      setAssignments((role?.assignments ?? []).filter(row => row.active).map(
-        ({ personCid, termStart, termEnd }) => ({ personCid, termStart, termEnd }),
-      ));
-    }).catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [context, revision]);
-
-  const candidates = snapshot?.registrationRoles ?? [];
-  const remember = (receipt: PendingInstitutionRegistration | null) => {
-    pendingRef.current = receipt; setPending(receipt); saveRegistrationReceipt(auth, cidNumber, receipt);
-  };
-  const buildReview = () => {
-    if (!snapshot || snapshot.cidNumber !== cidNumber) return;
-    try {
-      validateAssignments(snapshot, { termRequired: true, minAssignments: 0, maxAssignments: snapshot.maxSeats }, assignments);
-      setReview({
-        cidNumber, expectedStateHash: snapshot.registrationStateHash,
-        actorRoleCode: registrationActorRole(snapshot, actorRole),
-        assignmentChanges: [{ roleCode: cityCommissionerRole, assignments }],
-      });
-    } catch (failure) { notice.error(failure, '岗位配置校验失败'); }
-  };
-  const submit = async () => {
-    if (busy || (operation.current && !operation.current.signal.aborted) || (!review && !pendingRef.current)) return;
-    const owner = context; const controller = new AbortController(); operation.current = controller;
-    const check = () => { controller.signal.throwIfAborted(); if (current.current !== owner) throw new Error('办理身份或页面目标已变化'); };
-    setBusy(true);
-    try {
-      const result = await runInstitutionRegistration({ auth, cidNumber, input: review, pending: pendingRef.current, sign: signChain, remember, check, signal: controller.signal });
-      check(); setReview(null); notice.success(result.recovered ? '岗位配置结果已恢复核对' : '市注册局专员任职已确认');
-      onClose(); await onSubmitted();
-    } catch (failure) {
-      if (controller.signal.aborted || current.current !== owner) return;
-      if (!pendingRef.current) reload();
-      if (pendingRef.current && failure instanceof ApiError && (failure.status === 404 || failure.status === 409 && failure.message.includes('已被消费'))) setClosedRecovery(true);
-      notice.error(failure, pendingRef.current ? '结果未确认，保留原签名供恢复' : '岗位配置未完成');
-    } finally { if (operation.current === controller) { operation.current = null; if (current.current === owner) setBusy(false); } }
-  };
-  // 已签的正常岗位配置只恢复原会话；页面切换或冲突不会自动重签。 / The signed normal job configuration only restores the original session; page switching or conflict will not be automatically re-signed.
-  const recheck = async () => {
-    if (busy) return;
-    const owner = context; setBusy(true);
-    try {
-      const fresh = await getGovernanceState(auth, cidNumber);
-      if (current.current !== owner || fresh.cidNumber !== cidNumber) return;
-      remember(null); setClosedRecovery(false); setReview(null); setSnapshot(fresh);
-      setAssignments([]); setActorRole(undefined); onClose(); await onSubmitted();
-    } catch (failure) { if (current.current === owner) notice.error(failure, '读取当前岗位配置失败'); }
-    finally { if (current.current === owner) setBusy(false); }
-  };
-  const renderAssignments = () => <Space direction="vertical" style={{ width: '100%' }}>
-    {assignments.map((row, index) => {
-      const update = (patch: Partial<InstitutionGovernanceAssignmentTargetInput>) =>
-        setAssignments(rows => rows.map((current, n) => n === index ? { ...current, ...patch } : current));
-      return <Space key={index} wrap>
-        <IdentityCidInput aria-label={`任职人员${index + 1}`} placeholder="完整人员CID" style={{ minWidth: 320 }} value={row.personCid} onChange={e => update({personCid:e.target.value})}/>
-        <Input aria-label={`任期开始${index + 1}`} type="date" value={dateFromDay(row.termStart)} onChange={e => { try { update({ termStart: e.target.value ? dayFromDate(e.target.value) : 0 }); } catch (failure) { notice.error(failure); } }}/>
-        <Input aria-label={`任期结束${index + 1}`} type="date" value={dateFromDay(row.termEnd)} onChange={e => { try { update({ termEnd: e.target.value ? dayFromDate(e.target.value) : 0 }); } catch (failure) { notice.error(failure); } }}/>
-        <Button danger onClick={() => setAssignments(rows => rows.filter((_, n) => n !== index))}>移除此任职</Button>
-      </Space>;
-    })}
-    <Button onClick={() => setAssignments(rows => [...rows, { personCid: '', termStart: 0, termEnd: 0 }])}>添加任职人员</Button>
-  </Space>;
-  return <>
-    <Modal title="市注册局专员任职" open={open} width={900} destroyOnClose
-      onCancel={() => { if (!busy) onClose(); }} closable={!busy} maskClosable={!busy} zIndex={CID_MODAL_Z_INDEX.business}
-      footer={<Space><Button disabled={busy} onClick={onClose}>关闭</Button>
-        {pending ? <>{closedRecovery && <Button disabled={busy} onClick={() => void recheck()}>重新核对当前岗位</Button>}<Button type="primary" loading={busy} onClick={() => void submit()}>恢复原会话结果</Button></> : review ? <>
-          <Button disabled={busy} onClick={() => setReview(null)}>返回修改</Button><Button type="primary" loading={busy} onClick={() => void submit()}>确认并签名上链</Button>
-        </> : <Button type="primary" disabled={!snapshot || loading || !!error || !candidates.length} onClick={buildReview}>核对岗位配置</Button>}
-      </Space>}>
-      <Typography.Paragraph>目标机构身份CID号：<IdentityCidText value={cidNumber}/></Typography.Paragraph>
-      {pending ? <Alert type="info" showIcon message="已有岗位配置签名会话待恢复" description="恢复使用原请求和原签名，不重新准备或重复签名。"/> : <>
-        {loading && <Spin tip="读取岗位配置"><div style={{ minHeight: 60 }}/></Spin>}
-        {error && <Alert type="error" message="岗位配置读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>}
-        {snapshot && !loading && <>
-          {candidates.length === 1 ? <Typography.Paragraph>办理岗位：{candidates[0].roleName}</Typography.Paragraph> : <Form.Item label="办理岗位">
-            <Select aria-label="办理岗位" placeholder="请选择办理岗位名称" value={actorRole ?? [...candidates].sort((a, b) => a.roleCode.localeCompare(b.roleCode))[0]?.roleCode} disabled={!!review} onChange={setActorRole} options={candidates.map(r => ({ value: r.roleCode, label: r.roleName }))}/></Form.Item>}
-          {!candidates.length && <Alert type="warning" message="当前身份没有有效的登记办理岗位"/>}
-          {review ? <>
-            {(review.assignmentChanges?.[0]?.assignments ?? []).map(row => <Typography.Paragraph key={row.personCid}>
-              <IdentityCidText value={row.personCid} />　{dateFromDay(row.termStart)} 至 {dateFromDay(row.termEnd)}
-            </Typography.Paragraph>)}
-            {!review.assignmentChanges?.[0]?.assignments.length && <Typography.Paragraph>本次登记后该岗位空缺。</Typography.Paragraph>}
-          </> : renderAssignments()}
-        </>}
-      </>}
-    </Modal>{chainSignModal}
-  </>;
-}
-
-export function InstitutionConfigurationPanel({ auth, cidNumber, canWrite, onSubmitted }: {
-  auth: AdminAuth; cidNumber: string; canWrite: boolean; onSubmitted: () => void;
-}) {
-  const [snapshot, setSnapshot] = useState<GovernanceState | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [revision, setRevision] = useState(0);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    let cancelled = false; setSnapshot(null); setError(null); setOpen(false);
-    getGovernanceState(auth, cidNumber).then(value => { if (!cancelled) setSnapshot(value); })
-      .catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure)); });
-    return () => { cancelled = true; };
-  }, [auth.accessToken, auth.accountId, auth.institutionCidNumber, cidNumber, revision]);
-  return <>
-    <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite} layout="governance">
-      {canWrite && cidNumber.split('-')[1]?.slice(0, 4) === 'CREG' && !!snapshot?.registrationRoles?.length
-        && <Button onClick={() => setOpen(true)}>登记市注册局专员</Button>}
-      {error && <Alert type="error" message="岗位链状态读取失败" description={error} action={<Button onClick={() => setRevision(r => r + 1)}>重试</Button>}/>}
-    </InstitutionFundsPanel>
-    {open && <CommissionerRegistrationModal key={`${auth.accessToken}|${auth.personCid}|${auth.walletEpoch}|${auth.accountId}|${auth.institutionCidNumber}|${auth.roleCodes.join()}|${cidNumber}`} auth={auth} cidNumber={cidNumber} open
-      onClose={() => setOpen(false)} onSubmitted={() => { setRevision(r => r + 1); onSubmitted(); }}/>}
-  </>;
+  return <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite} layout="governance" />;
 }
 
 // 提供机构登记共用表单，处理名称、属主及法定代表人输入。 / Provide the shared form for institutional registration, and process the input of the name, owner and legal representative.
 
 
 // 机构新增弹窗共享表单(私权/公权/教育三入口共用)。 / Institutions add pop-up window sharing forms (private rights/public rights/education three entrances shared).
-// 当前只保留待第 6 步复用的资料录入界面；提交按钮固定关闭，任何入口都不能生成 / At present, only the data entry interface to be reused in step 6 is reserved; the submit button is fixedly closed, and any entrance cannot be generated.
-// 已删除的 PublicEntity/PrivateEntity call 5。新业务模块接入时必须同时提交岗位、权限、 / Deleted PublicEntity/PrivateEntity call 5. When accessing the new business module, you must submit the position, permission,
-// 任职和投票规则，再重新开放提交。 / The appointment and voting rules will be reopened for submission.
-//
 // 主体属性统一联动(与后端号码生成器/subjects/unincorporated_org 同源): / Unified linkage of main attributes (same source as the back-end number generator/subjects/unincorporated_org):
 //   G → 盈利属性锁死非盈利;公权入口建公权机构(ZF/LF/SF/JC)、教育入口建公立学校(JY),全称必填 / G → Profit attributes lock non-profit; public power entrance to build public power institutions (ZF/LF/SF/JC), education entrance to build public schools (JY), full name required
 //   S → 私权类型规则锁定 T2/P1;教育私立学校全称必填 / S → Private rights type rules pinned T2/P1; Education private school full name required
@@ -347,6 +87,14 @@ interface FormValues {
   representativeFamilyName: string;
   representativeGivenName: string;
   representativePersonCid: string;
+  initialSystemAdministrators?: string[];
+  initialAccountAdministrators?: string[];
+  initialRoles?: {
+    roleName: string;
+    seats: number;
+    permissions: NonNullable<NonNullable<CreateInstitutionInput['initialRoles']>[number]['permissions']>;
+    people?: string[];
+  }[];
 
   subjectProperty: string;
   p1: string;
@@ -893,6 +641,14 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       const result = await createInstitution(auth, {
         representativeFamilyName: values.representativeFamilyName.trim(),
         representativeGivenName: values.representativeGivenName.trim(),
+        initialSystemAdministrators: values.initialSystemAdministrators?.map(person => person.trim()),
+        initialAccountAdministrators: values.initialAccountAdministrators?.map(person => person.trim()),
+        initialRoles: values.initialRoles?.map(role => ({
+          mutation: 'CREATE', roleName: role.roleName.trim(), seats: role.seats,
+          permissions: role.permissions, assignments: role.people?.map(person => ({
+            personCid: person.trim(), termStart: 0, termEnd: 0,
+          })),
+        })),
         representativePersonCid: values.representativePersonCid.trim(),
         subjectProperty: values.subjectProperty.trim(),
         p1: values.p1?.trim(),
@@ -977,6 +733,53 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       destroyOnClose
     >
       <Form form={form} layout="vertical" onFinish={onSubmit}>
+        {(auth.institutionCode === 'FRG' || auth.institutionCode === 'CREG') && <>
+          <Form.Item name="initialSystemAdministrators" label="首任系统管理员">
+            <Select mode="tags" tokenSeparators={[' ', ',']} placeholder="人员 CID"/>
+          </Form.Item>
+          <Form.Item name="initialAccountAdministrators" label="首任账户管理员"
+            rules={[{ validator: async (_, people: string[] = []) => {
+              if (new Set(people.map(person => person.trim())).size < 3) throw new Error('须填写至少三名不同的账户管理员');
+            }}]}>
+            <Select mode="tags" tokenSeparators={[' ', ',']} placeholder="人员 CID，任职名单至少三人"/>
+          </Form.Item>
+          <Form.List name="initialRoles">
+            {(roles, actions) => <>
+              {roles.map(({ key, name, ...field }) => <Card key={key} size="small" title="初始自建岗位"
+                extra={<Button type="link" danger onClick={() => actions.remove(name)}>删除岗位</Button>}
+                style={{ marginBottom: 16 }}>
+                <Form.Item {...field} name={[name, 'roleName']} label="岗位名称" rules={[{ required: true }]}>
+                  <Input maxLength={128}/>
+                </Form.Item>
+                <Form.Item {...field} name={[name, 'seats']} label="席位" rules={[{ required: true, type: 'integer', min: 1 }]}>
+                  <InputNumber min={1} precision={0}/>
+                </Form.Item>
+                <Form.Item {...field} name={[name, 'people']} label="首任人员">
+                  <Select mode="tags" tokenSeparators={[' ', ',']} placeholder="人员 CID"/>
+                </Form.Item>
+                <Form.List name={[name, 'permissions']}>
+                  {(permissions, operations) => <>
+                    {permissions.map(({ key: permissionKey, name: permissionName, ...permissionField }) =>
+                      <Space key={permissionKey} align="baseline" wrap>
+                        <Form.Item {...permissionField} name={[permissionName, 'moduleTag']} label="权限模块" rules={[{ required: true }]}>
+                          <Input/>
+                        </Form.Item>
+                        <Form.Item {...permissionField} name={[permissionName, 'actionCode']} label="业务动作" rules={[{ required: true, type: 'integer', min: 0 }]}>
+                          <InputNumber min={0} precision={0}/>
+                        </Form.Item>
+                        <Form.Item {...permissionField} name={[permissionName, 'operation']} label="操作" rules={[{ required: true }]}>
+                          <Select options={[{ value: 'PROPOSE', label: '发起' }, { value: 'VOTE', label: '表决' }]}/>
+                        </Form.Item>
+                        <Button danger onClick={() => operations.remove(permissionName)}>删除权限</Button>
+                      </Space>)}
+                    <Button onClick={() => operations.add({ operation: 'PROPOSE' })}>新增权限</Button>
+                  </>}
+                </Form.List>
+              </Card>)}
+              <Button style={{ marginBottom: 16 }} onClick={() => actions.add({ seats: 1, permissions: [{ operation: 'PROPOSE' }] })}>新增初始岗位</Button>
+            </>}
+          </Form.List>
+        </>}
         <Row gutter={16}>
           <Col xs={24} sm={8}>
             <Form.Item label="主体属性" name="subjectProperty" rules={[{ required: true }]}>
@@ -1712,6 +1515,49 @@ export function InstitutionInfoTable({ detail, parentName, showParent = false }:
   </>;
 }
 
+const registrationNames = [
+  ['fullName', '全称'], ['shortName', '简称'], ['fullNameZh', '中文全称'], ['shortNameZh', '中文简称'],
+  ['fullNameEn', '英文全称'], ['shortNameEn', '英文简称'],
+] as const;
+
+function InstitutionNamesEditor({ auth, institution, onReload }: { auth: AdminAuth; institution: Institution; onReload: () => void }) {
+  const [names, setNames] = useState<string[]>();
+  const [busy, setBusy] = useState(false);
+  const { signChain, chainSignModal } = useChainSign('机构名称链交易签名');
+  const submit = async () => {
+    if (!names || names.some(name => !name.trim())) return;
+    setBusy(true);
+    try {
+      const headers = await passkeySubmitHeaders(auth, { 'content-type': 'application/json' });
+      const prepared = await adminRequest<{ requestId: string; signRequest: string }>(
+        `/api/institutions/${encodeURIComponent(institution.cidNumber)}/names/prepare`, auth,
+        { method: 'POST', headers, body: JSON.stringify({ names: names.map(name => name.trim()) }) },
+      );
+      const signed = await signChain(prepared.requestId, prepared.signRequest);
+      await submitChainSign(auth, prepared.requestId, signed.accountId, signed.signature);
+      notice.success('机构名称修改已确认');
+      setNames(undefined);
+      onReload();
+    } catch (error) {
+      notice.error(error, '机构名称修改失败');
+    } finally { setBusy(false); }
+  };
+  return <>
+    <Button onClick={() => setNames(registrationNames.map(([field]) => institution[field] ?? ''))}>修改名称</Button>
+    <Modal title="修改机构名称" open={!!names} onCancel={() => setNames(undefined)} onOk={() => void submit()}
+      confirmLoading={busy} maskClosable={!busy} closable={!busy} cancelButtonProps={{disabled: busy}}
+      okText="签名提交" okButtonProps={{ disabled: !names || names.some(name => !name.trim()) }}>
+      <Space direction="vertical" style={{ width: '100%' }}>
+        {registrationNames.map(([field, label], index) => <label key={field}>{label}
+          <Input value={names?.[index] ?? ''} aria-label={label} disabled={busy}
+            onChange={event => setNames(old => old?.map((name, item) => item === index ? event.target.value : name))}/>
+        </label>)}
+      </Space>
+    </Modal>
+    {chainSignModal}
+  </>;
+}
+
 export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
   auth,
   detail,
@@ -1856,7 +1702,15 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
   ) : null;
 
   const institutionInfoSection = (
-    <Card title={<span style={{ fontSize: 18, fontWeight: 600 }}>机构信息</span>} extra={rightExtra}>
+    <Card title={<span style={{ fontSize: 18, fontWeight: 600 }}>机构信息</span>} extra={<Space>{rightExtra}
+      {canWrite && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} onReload={onReload}/>}
+      {canWrite && !requiresParent && inst.parentCidNumber && <Button onClick={() => {
+        Modal.confirm({title:'清除所属法人', onOk: async () => {
+          try { await updateInstitution(auth, inst.cidNumber, { clearParent: true }); onReload(); }
+          catch (error) { notice.error(error, '清除所属法人失败'); }
+        }});
+      }}>清除所属法人</Button>}
+    </Space>}>
       <InstitutionInfoTable detail={detail} parentName={selectedParent?.fullName} showParent={requiresParent} />
       {needsCompletion && canWrite && !editing && <Alert type="warning" showIcon message="请完善所属法人" style={{ marginTop: 12 }} />}
       {editing && <Form<InfoFormValues> form={form} layout="vertical" onFinish={onSaveInfo}
@@ -1904,7 +1758,7 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
     </Card>
   );
 
-  const governanceSection = <InstitutionConfigurationPanel auth={auth} cidNumber={inst.cidNumber} canWrite={canWrite} onSubmitted={onReload} />;
+  const governanceSection = <InstitutionConfigurationPanel auth={auth} cidNumber={inst.cidNumber} canWrite={canWrite} />;
 
   return (
     <>
@@ -2024,6 +1878,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
             机构信息
           </span>
         }
+        extra={canWriteGovernance && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} onReload={load}/>}
       >
         <InstitutionInfoTable detail={detail} />
       </Card>
@@ -2051,7 +1906,6 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
                       auth={auth}
                       cidNumber={inst.cidNumber}
                       canWrite={governanceWritable}
-                      onSubmitted={load}
                     />
                   ),
                 }]

@@ -14,7 +14,7 @@ const host = process.env.TAURI_DEV_HOST;
 
 // 开发及预览必须显式提供证书和私钥；构建静态资源不启动TLS服务。 / Certificates and private keys must be explicitly provided for development and preview; building static resources does not start TLS services.
 const root = fileURLToPath(new URL('../..', import.meta.url));
-const FLAT_FEE = Number(readFileSync(join(root, 'runtime/primitives/src/fee.rs'), 'utf8').match(/^pub const FLAT_FEE: u128 = ([0-9_]+);$/m)![1].replace(/_/g, ''));
+const FLAT_FEE = Number(readFileSync(join(root, 'runtime/genesis/src/core.rs'), 'utf8').match(/^pub const FLAT_FEE: u128 = ([0-9_]+);$/m)![1].replace(/_/g, ''));
 
 export function developmentTLS(cert: string | undefined, key: string | undefined) {
   if (!cert || !key) throw Error('开发 HTTPS 需要证书和私钥');
@@ -56,7 +56,7 @@ export default defineConfig(async ({ command }): Promise<UserConfig> => {
   clearScreen: false,
   preview: { https, host: host ?? "127.0.0.1", port: 5173, strictPort: true },
   server: {
-    fs: {allow: [fileURLToPath(new URL('.',import.meta.url)),fileURLToPath(new URL('../../chains',import.meta.url)),fileURLToPath(new URL('../../assets/icons',import.meta.url)),fileURLToPath(new URL('../../crates/protocol',import.meta.url)),fileURLToPath(new URL('../../crates/language',import.meta.url)),fileURLToPath(new URL('../../runtime/transaction/mldsa',import.meta.url))]},
+    fs: {allow: [fileURLToPath(new URL('.',import.meta.url)),fileURLToPath(new URL('../../chains',import.meta.url)),fileURLToPath(new URL('../../assets/icons',import.meta.url)),fileURLToPath(new URL('../../crates/protocol',import.meta.url)),fileURLToPath(new URL('../../crates/language',import.meta.url))]},
     https,
     host: host ?? '127.0.0.1',
     port: 5173,

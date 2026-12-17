@@ -147,11 +147,11 @@ test('仓库消费者不再引用退役输入，Runtime继续使用既有冻结�
   const text=readFileSync(file,'utf8');
   for(const pattern of layout.consumerPatterns)assert.doesNotMatch(text,new RegExp(pattern,'u'),relative(root,file));
  }
- const area=readFileSync(join(root,'runtime/primitives/country/area.rs'),'utf8');
+ const area=readFileSync(join(root,'runtime/genesis/country/area.rs'),'utf8');
  assert.match(area,/include_bytes!\("area_data\.bin"\)/u);
- assert.ok(statSync(join(root,'runtime/primitives/country/area_data.bin')).size>0);
+ assert.ok(statSync(join(root,'runtime/genesis/country/area_data.bin')).size>0);
  // 只断言退役工具不存在，不重建或改写冻结产物。 / Only assertions decommissioned tools do not exist, and do not rebuild or rewrite frozen artifacts.
- for(const name of ['gen_area_data.py','rederive_accounts.py'])assert.equal(existsSync(join(root,'runtime/primitives',name)),false);
+ for(const name of ['gen_area_data.py','rederive_accounts.py'])assert.equal(existsSync(join(root,'runtime/genesis',name)),false);
 });
 
 test('十二项修复保留统一分配、上传约束与真实路由语法',()=>{

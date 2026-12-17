@@ -19,7 +19,7 @@ use onchina::chain_runtime::{
     read_chain_citizen_detail_at, OnChainCitizenDetail,
 };
 #[cfg(test)]
-use onchina::codes::InstitutionCategory;
+use onchina::cid::InstitutionCategory;
 use onchina::database::Db;
 #[cfg(test)]
 use onchina::institutions::LegalRepresentative;
@@ -501,7 +501,7 @@ pub(crate) async fn drill_in_project_scope(
     for cid in citizen_cids {
         let snapshot = onchina::chain_identity::read_finalized_citizen_identity(&cid).await?;
         if snapshot.registrar_cid_number.as_deref()
-            == Some(primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes())
+            == Some(genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes())
             && project_citizen_by_cid_at(db, &cid, scope, Some(snapshot.finalized_block_hash)).await?
         {
             citizens += 1;
@@ -565,11 +565,11 @@ pub(crate) async fn drill_in_project_city(
         return response;
     }
     let Some(province_code) =
-        onchina::codes::china::province_code_by_name(query.province_name.as_str())
+        onchina::cid::china::province_code_by_name(query.province_name.as_str())
     else {
         return onchina::api_error(StatusCode::BAD_REQUEST, 1001, "未知省名");
     };
-    let Some(city_code) = onchina::codes::china::city_code_by_name(
+    let Some(city_code) = onchina::cid::china::city_code_by_name(
         query.province_name.as_str(),
         query.city_name.as_str(),
     ) else {
@@ -613,18 +613,18 @@ pub(crate) mod genesis {
     use onchina::authentication::repo::active_node_binding;
     use onchina::chain_identity::{read_finalized_citizen_identity, FinalizedCidStatus};
     use onchina::chain_runtime::{institution_lookup, is_tier1_registry};
-    use onchina::codes::InstitutionCategory;
+    use onchina::cid::InstitutionCategory;
     use onchina::database::Db;
     use onchina::institutions::Institution;
     use onchina::institutions::LegalRepresentative;
 
-    use primitives::cid::country::citizenchain::{
+    use genesis::genesis::{
         CITIZENCHAIN_FOUNDATION, LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER,
         LEGAL_REPRESENTATIVE_FAMILY_NAME, LEGAL_REPRESENTATIVE_GIVEN_NAME,
     };
-    use primitives::cid::number::{cid_scope_codes, parse_cid_number_parts};
+    use genesis::cid::number::{cid_scope_codes, parse_cid_number_parts};
 
-    /// 从机构 CID 唯一解析 (province_code, city_code)。复用 primitives 权威单源 / Unique analysis from the agency CID (province_code, city_code). Reuse primitives authoritative single source
+    /// 从机构 CID 唯一解析 (province_code, city_code)。复用 genesis 的 CID 规则 / Unique analysis from the agency CID (province_code, city_code). Reuse genesis CID single source
     /// `cid_scope_codes`:机构 CID 的 R5 = 省2 + 市3;人主体 CID 去地域化、R5 不载省市, / `cid_scope_codes`: R5 of institutional CID = province 2 + city 3; human body CID de-regionalization, R5 does not contain provinces and cities,
     /// 传入即 fail-closed 返回 Err(杜绝把号段误读成区划码,不自建第二真源)。 / Incoming is fail-closed to return Err (end to misread the number segment as a zoning code, and do not build the second real source by yourself).
     fn split_province_city(cid_number: &str) -> Result<(String, String), String> {

@@ -5,7 +5,10 @@
 #[cfg(feature = "runtime-benchmarks")]
 #[path = "../tests/benchmarks.rs"]
 mod benchmarks;
+mod citizen;
 pub mod weights;
+
+pub use citizen::*;
 
 pub use pallet::*;
 
@@ -24,7 +27,7 @@ pub mod pallet {
     use sp_runtime::Debug;
 
     use crate::weights::WeightInfo;
-    use primitives::citizen_const::{
+    use crate::citizen::{
         CITIZEN_ISSUANCE_HIGH_REWARD, CITIZEN_ISSUANCE_HIGH_REWARD_COUNT,
         CITIZEN_ISSUANCE_MAX_COUNT, CITIZEN_ISSUANCE_NORMAL_REWARD, CITIZEN_ISSUANCE_ONE_TIME_ONLY,
     };

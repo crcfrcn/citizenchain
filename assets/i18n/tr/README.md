@@ -227,7 +227,7 @@ citizenchain/
 │   ├── guard/                  # Anayasa ve devlet muhafızlarını zincirleme
 │   └── src/                    # Düğüm ana bilgisayarı, RPC, başlatma ve yaşam döngüsü
 ├── runtime/
-│   ├── primitives/             # Paylaşım türleri, ülke profilleri, kimlik, ücretler ve daha fazlası için kurallar
+│   ├── genesis/             # Paylaşım türleri, ülke profilleri, kimlik, ücretler ve daha fazlası için kurallar
 │   ├── transaction/crosschain/ # Transfer protokolleri, yukarı akış AMM levhalarıyla uyumludur
 │   ├── votingengine/           # Paylaşılan oy verme motoru
 │   ├── entity/                 # Kamu ve özel otorite kurumları

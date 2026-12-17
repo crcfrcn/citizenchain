@@ -80,7 +80,7 @@ pub fn chain_data_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
 }
 /// 本国目录使用国码所选登记的链ID，加载器保持同国校验。 / National directories use the chain ID selected by the country code; loading enforces that identity.
 pub fn national_data_dir(_app: &AppHandle) -> Result<PathBuf, String> {
-    let path = chain_data_dir(&default_data_root()?, primitives::core_const::CHAIN_ID)?;
+    let path = chain_data_dir(&default_data_root()?, genesis::core_const::CHAIN_ID)?;
     private::Directory::open(&path, true)?;
     Ok(path)
 }
@@ -205,7 +205,7 @@ pub fn append_audit_log_at(base: &Path, action: &str, status: &str) -> Result<()
 }
 
 pub(crate) fn append_rpc_diagnostic(details: &serde_json::Value) -> Result<(), String> {
-    let base = chain_data_dir(&default_data_root()?, primitives::core_const::CHAIN_ID)?;
+    let base = chain_data_dir(&default_data_root()?, genesis::core_const::CHAIN_ID)?;
     append_rpc_diagnostic_at(&base, details)
 }
 

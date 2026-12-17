@@ -15,7 +15,7 @@ fn cc58_prefix_is_2027() {
 
 #[test]
 fn desktop_prefix_uses_national_protocol_constant() {
-    assert_eq!(CC58_PREFIX, primitives::core_const::CC58_FORMAT);
+    assert_eq!(CC58_PREFIX, genesis::core_const::CC58_FORMAT);
 }
 
 #[test]

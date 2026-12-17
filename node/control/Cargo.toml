@@ -21,12 +21,12 @@ bs58 = "=0.5.1"
 codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase", default-features = true }
 hex = "=0.4.3"
-identity = { path = "../../runtime/misc/identity", default-features = true }
+identity = { path = "../../runtime/other/identity", default-features = true }
 libc = "0.2"
 libp2p-identity = { version = "0.2", features = ["ed25519", "peerid"] }
 nodeclient = { path = "../client" }
 nodedesktop = { path = "../desktop" }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, default-features = true }

@@ -17,8 +17,8 @@ frame-benchmarking = { workspace = true, optional = true }
 sp-runtime = { workspace = true }
 sp-std = { workspace = true }
 
-primitives = { path = "../../primitives", default-features = false }
-identity = { path = "../../misc/identity", default-features = false }
+genesis = { path = "../../genesis", default-features = false }
+identity = { path = "../../other/identity", default-features = false }
 entitybase = { path = "../../entity/entitybase", default-features = false }
 
 [features]
@@ -31,7 +31,7 @@ std = [
     "frame-benchmarking?/std",
     "sp-runtime/std",
     "sp-std/std",
-    "primitives/std",
+    "genesis/std",
     "identity/std",
     "entitybase/std",
 ]

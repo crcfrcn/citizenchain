@@ -222,10 +222,10 @@ pub(crate) mod handler {
             }
         };
         let province_name =
-            onchina::codes::china::area_name_by_codes(record.province_code.as_str(), None, None)
+            onchina::cid::china::area_name_by_codes(record.province_code.as_str(), None, None)
                 .map(|(province, _, _)| province.to_string())
                 .unwrap_or_default();
-        let city_name = onchina::codes::china::area_name_by_codes(
+        let city_name = onchina::cid::china::area_name_by_codes(
             record.province_code.as_str(),
             Some(record.city_code.as_str()),
             None,
@@ -359,7 +359,7 @@ pub(crate) mod handler {
         hasher.update(&file_data);
         let file_hash = format!("0x{}", hex::encode(hasher.finalize()));
         #[cfg(not(test))]
-        let data_root = || private::national_data_dir(primitives::core_const::CHAIN_ID);
+        let data_root = || private::national_data_dir(genesis::core_const::CHAIN_ID);
         #[cfg(test)]
         let data_root = || data_root.map(|axum::Extension(root)| root)
             .ok_or_else(|| "document test data directory required".to_string());
@@ -574,10 +574,10 @@ pub(crate) mod handler {
             let cid = onchina::testing::person_for("CTZN", "registry-photo-fixture");
             let institution = format!(
                 "GD001-CREG{}-000000001-2026",
-                primitives::cid::number::checksum_char_m1("GD001CREG0000000012026", false),
+                genesis::cid::number::checksum_char_m1("GD001CREG0000000012026", false),
             );
             let institution_for_db = institution.clone();
-            let (_, city_name, _) = onchina::codes::china::area_name_by_codes("GD", Some("001"), None).unwrap();
+            let (_, city_name, _) = onchina::cid::china::area_name_by_codes("GD", Some("001"), None).unwrap();
             let person = onchina::testing::person_cid();
             let account = format!("0x{}", "51".repeat(32));
             let token = "registry-photo-fixture-session";
@@ -728,7 +728,7 @@ pub(crate) mod handler {
                     builder.body(Body::empty()).unwrap()
                 };
                 let mut foreign = snapshot.clone();
-                foreign.registrar_cid_number = Some(primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes().to_vec());
+                foreign.registrar_cid_number = Some(genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes().to_vec());
                 let denied = TEST_CITIZEN_REGISTRAR.scope(
                     (cid.clone(), foreign),
                     router.clone().oneshot(request("GET", &path, None)),

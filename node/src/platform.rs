@@ -211,6 +211,7 @@ fn apply_onchina_env(app: &AppHandle, cmd: &mut Command) -> Result<(), String> {
 /// 数据目录派生的环境变量:PG 数据目录 / TLS 证书目录 / WAL 归档目录(与节点数据同根)。 / Environment variables derived from the data directory: PG data directory / TLS certificate directory / WAL archive directory (the same root as the node data).
 fn apply_data_dir_env(base: &Path, cmd: &mut Command) {
     cmd.env("ONCHINA_PG_DATA_DIR", base.join("pgdata"));
+    cmd.env("ONCHINA_ADDRESS_DIR", base.join("address"));
     apply_tls_dir_env(base, cmd);
     // 默认归档到节点数据目录；机房部署可由运维将归档目录指向 NAS。 / By default, the archive is to the node data directory; the computer room deployment can point the archive directory to NAS by operation and maintenance.
     cmd.env("ONCHINA_PG_WAL_ARCHIVE_DIR", base.join("pg-wal-archive"));

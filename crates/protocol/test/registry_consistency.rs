@@ -26,7 +26,9 @@ const DECODER_ONLY_FIELDS: &[&str] = &[
     "personal_account_id",
     "spec_version",
     "transaction_version",
+    "town_code", // 公民身份变更仍解码镇码。
     "institution_code", // 本地岗位授权从已签原文读取机构码。
+    "valid_until_ms", // 公民付机构出款在钱包解码时显示执行期限。
 ];
 
 const REMOVED_AMBIGUOUS_ACCOUNT_FIELDS: &[&str] = &[
@@ -275,7 +277,7 @@ fn field_and_reject_reason_keys_are_unique_and_chinese() {
         );
     }
 
-    let reasons = reject_reasons().expect("reject_reasons.yaml 必须可解析");
+    let reasons = reject_reasons().expect("reject.yaml 必须可解析");
     let mut reason_keys = HashSet::new();
     for reason in reasons {
         assert!(
@@ -399,9 +401,36 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "6e3498d6200af7642398ce77b99fd3afaa35b72a6b90190c9aa6ed3c4866be06",
+        "b73a2f84723153dd0dd93e9a51cbf1a3961db706f99e45f71c7c5b2cbc536080",
         "Dart 动作登记表必须与当前注册表一致"
     );
+}
+
+#[test]
+fn voting_actions_use_current_coordinates_and_review_fields() {
+    let rows = actions().expect("投票签名注册表可解析");
+    assert!(rows.iter().all(|row| row.action_code != 0x1501));
+    let decision = &["proposal_id", "approve"][..];
+    let with_role = &["proposal_id", "voter_role_code", "approve"][..];
+    for (code, pallet, call, fields) in [
+        (0x1604, "CitizenVote", "cast_referendum", decision),
+        (0x1a01, "LegislateVote", "cast_representative_vote", with_role),
+        (0x1a02, "LegislateVote", "cast_referendum_vote", decision),
+        (0x1a03, "LegislateVote", "executive_sign", decision),
+        (0x1a04, "LegislateVote", "override_sign", decision),
+        (0x1a05, "LegislateVote", "guard_vote", decision),
+    ] {
+        let action = rows.iter().find(|row| row.action_code == code).unwrap();
+        assert_eq!(action.pallet.as_deref(), Some(pallet));
+        assert_eq!(action.call.as_deref(), Some(call));
+        assert_eq!(action.required_fields, fields, "{pallet}.{call}");
+    }
+}
+
+#[test]
+fn retired_address_actions_keep_their_codes_reserved() {
+    let rows = actions().expect("registered actions");
+    assert!(rows.iter().all(|row| !(0x2100..=0x2104).contains(&row.action_code)));
 }
 
 /// 名称更新仍须保持动作码、调用坐标和解码字段。 / Renaming preserves action codes, call coordinates, and decoded fields.
@@ -439,47 +468,36 @@ fn role_and_registrar_names_preserve_action_coordinates() {
 
 /// GRANDPA 保留动作码和解码器。 / GRANDPA keeps its action codes and decoder.
 #[test]
-fn grandpa_key_registry_keeps_pallet_and_call_coordinates() {
+fn manage_registry_keeps_pallet_and_call_coordinates() {
     let actions = actions().unwrap();
     for (code, call) in [
-        (0x0f00, "propose_emergency_grandpa_key_recovery"),
-        (0x0f01, "schedule_grandpa_key_rotation"),
+        (0x0f00, "lr_administrators"),
+        (0x0f01, "all_administrators"),
+        (0x0f02, "grandpakey_change"),
+        (0x0f03, "emergency_grandpakey_change"),
     ] {
         let actual = actions.iter().find(|row| row.action_code == code).unwrap();
-        assert_eq!(actual.pallet.as_deref(), Some("GrandpaKey"));
+        assert_eq!(actual.pallet.as_deref(), Some("manage"));
         assert_eq!(actual.call.as_deref(), Some(call));
         assert_eq!(actual.decoder, call);
     }
 }
 
-/// 公私权注册动作保留原调用坐标。 / Public and private registration retain their call coordinates.
+/// 公私权实体调用按各自模块连续编号。 / Entity calls use consecutive coordinates within each pallet.
 #[test]
-fn institution_registry_uses_entity_names_and_preserves_coordinates() {
-    let rows = actions().expect("actions.yaml 必须可解析");
-    for (pallet, index, close) in [
-        ("PublicEntity", 30u16, "propose_close_public_institution"),
-        ("PrivateEntity", 31u16, "propose_close_private_institution"),
-    ] {
-        let actual: Vec<_> = rows
-            .iter()
+fn institution_registry_uses_the_current_consecutive_coordinates() {
+    let rows = actions().unwrap();
+    for (pallet, index) in [("PublicEntity", 30u16), ("PrivateEntity", 31u16)] {
+        let mut actual: Vec<_> = rows.iter()
             .filter(|row| row.pallet.as_deref() == Some(pallet))
-            .map(|row| (row.action_code, row.call.as_deref().unwrap()))
-            .collect();
-        let mut expected = vec![
-            (1, close),
-            (6, "update_institution_info"),
-            (7, "propose_add_institution_account"),
-            (8, "propose_institution_governance"),
-            (9, "register_institution_roles"),
-            (13, "appoint_institution"),
-            (14, "configure_institution"),
-            (12, "register_institution"),
-        ];
-        if pallet == "PrivateEntity" {
-            expected.insert(6, (15, "appoint_institution_with_approvals"));
-        }
-        let expected: Vec<_> = expected.into_iter().map(|(call, name)| ((index << 8) | call, name)).collect();
-        assert_eq!(actual, expected);
+            .map(|row| (row.action_code, row.call.as_deref().unwrap())).collect();
+        actual.sort_unstable();
+        let mut expected = vec!["register_institution", "update_institution", "appoint_institution",
+            "configure_institution", "institution_governance", "add_institution_account",
+            "close_institution_account"];
+        if index == 30 { expected.push("presidential_institution"); }
+        assert_eq!(actual, expected.into_iter().enumerate()
+            .map(|(call, name)| ((index << 8) | call as u16, name)).collect::<Vec<_>>());
     }
 }
 
@@ -644,11 +662,11 @@ fn topup_is_registered_full_offchain_authorization() {
 }
 
 #[test]
-fn unified_registration_requires_appointment_details_and_state_hash() {
+fn registration_requires_initial_appointment_details() {
     let actions = actions().expect("registry");
     for key in [
-        "register_public_institution_roles",
-        "register_private_institution_roles",
+        "register_public_institution",
+        "register_private_institution",
     ] {
         let action = actions
             .iter()
@@ -658,7 +676,6 @@ fn unified_registration_requires_appointment_details_and_state_hash() {
         for required in [
             "cid_number",
             "governance_detail",
-            "expected_state_hash",
             "actor_cid_number",
             "actor_role_code",
             "fee_payer_description",

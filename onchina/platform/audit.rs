@@ -72,7 +72,7 @@ pub async fn admin_list_audit_logs(
     let keyword = query.keyword.unwrap_or_default().trim().to_lowercase();
     let scope = crate::authorization::get_visible_scope(&ctx);
     let province_codes = scope.provinces.iter()
-        .map(|name| crate::codes::china::province_code_by_name(name))
+        .map(|name| crate::cid::china::province_code_by_name(name))
         .collect::<Option<Vec<_>>>();
     let Some(province_codes) = province_codes.filter(|codes| scope.nationwide || !codes.is_empty()) else {
         return api_error(StatusCode::FORBIDDEN, 1003, "audit scope unavailable");
@@ -81,7 +81,7 @@ pub async fn admin_list_audit_logs(
         ctx.scope_province_name.as_deref(),
         ctx.scope_city_name.as_deref(),
     ) {
-        (Some(province), Some(city)) => crate::codes::china::city_code_by_name(province, city),
+        (Some(province), Some(city)) => crate::cid::china::city_code_by_name(province, city),
         _ => None,
     };
     let result = state.db.with_client(move |conn| {
@@ -232,14 +232,14 @@ pub mod audit_runtime {
         }
 
         /// 本国296个公权静态机构的六字段名称；不在此维护独立名称表。
-        pub fn constant_institutions() -> BTreeMap<String, primitives::cid::official_template::InstitutionName> {
-            use primitives::cid::country::{
+        pub fn constant_institutions() -> BTreeMap<String, genesis::cid::official_template::InstitutionName> {
+            use genesis::cid::country::{
                 country_cb::COUNTRY_CB, country_ch::COUNTRY_CH, country_jc::COUNTRY_JC, country_jy::COUNTRY_JY,
                 country_lf::COUNTRY_LF, country_sf::COUNTRY_SF, country_zf::COUNTRY_ZF,
             };
             let mut out = BTreeMap::new();
             let mut push = |cid: &str| {
-                out.insert(cid.to_string(), primitives::cid::official_derive::builtin_institution_name(cid.as_bytes()).expect("static institution names"));
+                out.insert(cid.to_string(), genesis::cid::official_derive::builtin_institution_name(cid.as_bytes()).expect("static institution names"));
             };
             for n in COUNTRY_ZF.iter() {
                 push(n.cid_number);
@@ -265,7 +265,7 @@ pub mod audit_runtime {
             out
         }
 
-        pub async fn audit_one(cid: &str, names: &primitives::cid::official_template::InstitutionName) -> Result<(), AuditError> {
+        pub async fn audit_one(cid: &str, names: &genesis::cid::official_template::InstitutionName) -> Result<(), AuditError> {
             let on = chain_runtime::institution_lookup(cid)
                 .await
                 .map_err(AuditError::Unreachable)?
@@ -276,7 +276,7 @@ pub mod audit_runtime {
             Ok(())
         }
 
-        pub fn names_match(on: &chain_runtime::OnChainInstitution, names: &primitives::cid::official_template::InstitutionName) -> bool {
+        pub fn names_match(on: &chain_runtime::OnChainInstitution, names: &genesis::cid::official_template::InstitutionName) -> bool {
             on.full_name == names.full_name.as_bytes() && on.short_name == names.short_name.as_bytes()
                 && on.full_name_zh == names.full_name_zh.as_bytes() && on.short_name_zh == names.short_name_zh.as_bytes()
                 && on.full_name_en == names.full_name_en.as_bytes() && on.short_name_en == names.short_name_en.as_bytes()
@@ -284,28 +284,28 @@ pub mod audit_runtime {
 
         /// 单轮抽样：覆盖公权派生全域，并固定核验私权创世公民链基金会。 / Single-round sampling: covers the whole area derived from public power and fixes the CitizenChain Foundation for the creation of private rights.
         async fn sample_audit_once() -> Result<usize, AuditError> {
-            let total = primitives::cid::official_derive::public_institution_derived_count();
+            let total = genesis::cid::official_derive::public_institution_derived_count();
             let salt = (chrono::Utc::now().timestamp().unsigned_abs() as usize) % total;
             let step = (total / SAMPLE_SIZE).max(1);
             let picks: BTreeSet<usize> = (0..SAMPLE_SIZE)
                 .map(|i| (salt + i * step) % total)
                 .collect();
 
-            let mut expected: Vec<(String, primitives::cid::official_template::InstitutionName)> = Vec::with_capacity(picks.len() + 1);
+            let mut expected: Vec<(String, genesis::cid::official_template::InstitutionName)> = Vec::with_capacity(picks.len() + 1);
             let mut idx = 0usize;
-            primitives::cid::official_derive::for_each_public_institution(|item| {
+            genesis::cid::official_derive::for_each_public_institution(|item| {
                 if picks.contains(&idx) {
-                    expected.push((item.cid_number.to_string(), primitives::cid::official_derive::builtin_institution_name(item.cid_number.as_bytes()).expect("derived institution names")));
+                    expected.push((item.cid_number.to_string(), genesis::cid::official_derive::builtin_institution_name(item.cid_number.as_bytes()).expect("derived institution names")));
                 }
                 idx += 1;
             });
             if let Some((cid, names)) = constant_institutions().into_iter().next() {
                 expected.push((cid, names));
             }
-            let foundation = primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
+            let foundation = genesis::genesis::CITIZENCHAIN_FOUNDATION;
             expected.push((
                 foundation.cid_number.to_string(),
-                primitives::cid::official_derive::builtin_institution_name(foundation.cid_number.as_bytes()).expect("foundation names"),
+                genesis::cid::official_derive::builtin_institution_name(foundation.cid_number.as_bytes()).expect("foundation names"),
             ));
             for (cid, names) in &expected {
                 audit_one(cid, names).await?;

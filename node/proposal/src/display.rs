@@ -80,14 +80,6 @@ pub(crate) fn fetch_proposal_display(
     let action = resolve_proposal_action(proposal_id, meta)?;
     let card = proposal_card_content(&action);
     let (summary, status, status_label_s) = match action {
-        crate::types::ProposalAction::Business(action) => (
-            crate::business::format_summary(&action, |actor_cid_number| {
-                nodeinstitution::registry::find_institution(actor_cid_number)
-                    .map(|item| item.full_name().to_string())
-            }),
-            meta.status,
-            status_label(meta.status).to_string(),
-        ),
         crate::types::ProposalAction::RuntimeUpgrade(d) => (
             format_runtime_upgrade_summary(&d),
             meta.status,
@@ -123,22 +115,7 @@ pub(crate) fn fetch_proposal_display(
 }
 
 fn proposal_card_content(action: &ProposalAction) -> Option<ProposalCardContent> {
-    use crate::business::ProposalAction::TransferModule;
-    use nodemultisig::types::ProposalAction as TransferAction;
-
     let (action_label, amount, remark) = match action {
-        ProposalAction::Business(action) => match action.as_ref() {
-            TransferModule(transfer) => match transfer.as_ref() {
-                TransferAction::Transfer(detail) => {
-                    ("转账", Some(&detail.amount_fen), Some(&detail.remark))
-                }
-                TransferAction::SafetyFund(detail) => (
-                    "安全基金转账",
-                    Some(&detail.amount_fen),
-                    Some(&detail.remark),
-                ),
-            },
-        },
         ProposalAction::RuntimeUpgrade(_) => ("协议升级", None, None),
         ProposalAction::ResolutionIssuance(detail) => {
             ("决议发行", Some(&detail.total_amount_fen), None)
@@ -151,33 +128,8 @@ fn proposal_card_content(action: &ProposalAction) -> Option<ProposalCardContent>
     Some(ProposalCardContent {
         action_label,
         amount_fen: amount.cloned(),
-        remark: remark.cloned(),
+        remark,
     })
-}
-
-#[cfg(test)]
-#[test]
-fn transfer_card_preserves_the_complete_remark() {
-    use nodemultisig::types::{ProposalAction as TransferAction, TransferProposalDetail};
-
-    let remark = "这是备注中的机构名称，由提案人填写。\n".repeat(4);
-    let action =
-        ProposalAction::Business(Box::new(crate::business::ProposalAction::TransferModule(
-            Box::new(TransferAction::Transfer(Box::new(TransferProposalDetail {
-                proposal_id: 0,
-                actor_cid_number: Some("FIXTURE-CID".into()),
-                funding_account_id: String::new(),
-                beneficiary_account_id: String::new(),
-                amount_fen: "100000".into(),
-                remark: remark.clone(),
-                proposer_account_id: String::new(),
-            }))),
-        )));
-    let card = proposal_card_content(&action).unwrap();
-    assert_eq!(
-        serde_json::to_value(card).unwrap(),
-        serde_json::json!({"actionLabel": "转账", "amountFen": "100000", "remark": remark})
-    );
 }
 
 pub(crate) fn format_fee_rate_summary(d: &FeeRateProposalDetail) -> String {

@@ -14,6 +14,11 @@ pub trait AccountPolicy<AccountId> {
     fn can_manage(who: &AccountId, account: &AccountId, actor: Option<&InstitutionActor>) -> bool;
     fn can_spend(account: &AccountId) -> bool;
     fn person_cid(wallet: &AccountId) -> Option<RecipientCid>;
+    fn account_administrator_roster(
+        _cid: &RecipientCid,
+    ) -> alloc::vec::Vec<(RecipientCid, [u8; 32])> {
+        alloc::vec::Vec::new()
+    }
     fn person_wallets(cid: &RecipientCid) -> Option<[AccountId; 3]>;
     fn verify_payout_signature(account: &AccountId, message: &[u8; 32], signature: &[u8]) -> bool;
 

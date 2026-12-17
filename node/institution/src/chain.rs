@@ -6,10 +6,10 @@ use crate::types::InstitutionProposalPage;
 use codec::DecodeAll;
 use codec::Encode;
 use nodedesktop::constants::RPC_RESPONSE_LIMIT_SMALL;
-use primitives::account_derive::institution_kind_by_name;
-use primitives::account_derive::AccountKind;
-use primitives::account_derive::InstitutionProtocolAccountKind;
-use primitives::core_const::CC58_FORMAT;
+use genesis::accounts::institution_kind_by_name;
+use genesis::accounts::AccountKind;
+use genesis::accounts::InstitutionProtocolAccountKind;
+use genesis::core_const::CC58_FORMAT;
 use serde_json::Value;
 use sp_core::ConstU32;
 use sp_runtime::AccountId32;
@@ -268,10 +268,10 @@ fn fetch_institution_accounts(
             Some(finalized_hash),
         )?
         .unwrap_or(0);
-        let (acc_name, account_kind) = if primitives::account_derive::is_institution_pay_account(
-            cid_number.as_bytes(), &account_id_bytes, primitives::core_const::CC58_FORMAT,
+        let (acc_name, account_kind) = if genesis::accounts::is_institution_pay_account(
+            cid_number.as_bytes(), &account_id_bytes, genesis::core_const::CC58_FORMAT,
         ) {
-            (primitives::account_derive::RESERVED_NAME_PAY_STR.to_owned(), AccountKind::InstitutionPay { cid_number: cid_number.as_bytes() })
+            (genesis::accounts::RESERVED_NAME_PAY_STR.to_owned(), AccountKind::InstitutionPay { cid_number: cid_number.as_bytes() })
         } else {
             let kind = institution_kind_by_name(cid_number.as_bytes(), acc_name.as_bytes())
                 .ok_or_else(|| "机构账户名为空".to_string())?;

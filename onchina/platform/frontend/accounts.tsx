@@ -19,13 +19,11 @@ import { getGovernanceState, getOwnInstitution } from './orgs';
 
 export type { InstitutionAccount, MultisigChainStatus } from './orgs';
 
-// 新增机构自定义账户 = 发起本机构「新增账户」内部投票提案(runtime call 7)。 / New institution custom account = initiate the internal voting proposal of the institution's "new account" (runtime call 7).
-// 返回 sign_request,交由 useChainSign 扫码/钱包签名后提交 /api/admin/chain/submit。 / Return sign_request, submit to useChainSign to scan the code/wallet signature and submit /api/admin/chain/submit.
 export async function createAccount(
   auth: AdminAuth,
   cidNumber: string,
   accountName: string,
-  proposerRoleCode: string,
+  requestId?: string,
 ): Promise<PrepareInstitutionChainOutput> {
   return adminRequest<PrepareInstitutionChainOutput>(
     `/api/institutions/${encodeURIComponent(cidNumber)}/account/create`,
@@ -33,7 +31,7 @@ export async function createAccount(
     {
       method: 'POST',
       headers: await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }),
-      body: JSON.stringify({ accountName: accountName, proposerRoleCode: proposerRoleCode }),
+      body: JSON.stringify({ accountName, requestId }),
     },
   );
 }
@@ -48,23 +46,28 @@ export async function listAccounts(
   );
 }
 
-// 关闭机构自定义账户 = 发起本机构「关闭账户」内部投票提案(runtime call 1)。 / Close the institution's custom account = initiate the institution's "close the account" internal voting proposal (runtime call 1).
-// DELETE 带 Json body 传岗位码;同样返回 sign_request 走 useChainSign 冷签提交。 / DELETE with Json body to pass the post code; also return to sign_request to useChainSign cold signature submission.
 export async function deleteAccount(
   auth: AdminAuth,
   cidNumber: string,
   accountName: string,
-  proposerRoleCode: string,
+  requestId?: string,
 ): Promise<PrepareInstitutionChainOutput> {
   return adminRequest<PrepareInstitutionChainOutput>(
     `/api/institutions/${encodeURIComponent(cidNumber)}/account/${encodeURIComponent(accountName)}`,
     auth,
     {
       method: 'DELETE',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ proposerRoleCode: proposerRoleCode }),
+      headers: await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }),
+      body: JSON.stringify({ requestId }),
     },
   );
+}
+
+type AccountOperation = { id: string; kind: 'open' | 'close'; names: string[]; signed: number; required: number; executed: boolean; canSign: boolean };
+type AccountOperationPage = { items: AccountOperation[]; nextCursor?: string };
+function getAccountOperations(auth: AdminAuth, cid: string, cursor?: string) {
+  const query = cursor ? '?' + new URLSearchParams({ cursor }) : '';
+  return adminRequest<AccountOperationPage>(`/api/institutions/${encodeURIComponent(cid)}/account-operations${query}`, auth);
 }
 
 export type FundsKind = 'transfer' | 'fund' | 'close';
@@ -74,7 +77,7 @@ export type FundsState = {
   minimumBalanceFen: string; blockHash: string;
 };
 export type FundsQuote = {
-  executionFeeFen: string; operationFeeFen: string; sourceBalanceFen: string; payBalanceFen: string; minimumBalanceFen: string;
+  executionFeeFen: string; operationFeeFen: string; sourceBalanceFen: string; minimumBalanceFen: string;
   beneficiaryAccountId: string; blockHash: string;
 };
 export type FundsSign = { proposalId: string };
@@ -214,15 +217,15 @@ export const AccountList: React.FC<Props> = ({
     columns.push({
       title: '操作', width: 160, align: 'center',
       render: (_value, row) => row.canDelete && row.balanceFen && row.balanceFen !== '0' ? (
-        <Typography.Text type="secondary">在机构资金中发起销户付款</Typography.Text>
+        <Typography.Text type="secondary">先在机构资金转出账户余额</Typography.Text>
       ) : row.canDelete ? (
         <Popconfirm
-          title={`确认发起关闭账户 "${row.accountName}" 提案?`}
-          description="空账户通过本机构生命周期治理关闭"
+          title={`发起注销账户 "${row.accountName}"？`}
+          description="零余额账户须经本机构账户管理员严格过半签署后注销"
           onConfirm={() => onDelete?.(row.accountName)}
           okText="发起提案" okButtonProps={{ danger: true }} cancelText="取消"
         >
-          <Button size="small" danger type="link">发起关闭提案</Button>
+          <Button size="small" danger type="link">发起注销联署</Button>
         </Popconfirm>
       ) : <span style={{ color: '#999', fontSize: 12 }}>-</span>,
     });
@@ -244,19 +247,6 @@ export const AccountList: React.FC<Props> = ({
 };
 
 // 采集自定义账户名称并发起机构账户创建提案。 / Collect custom account names and initiate institutional account creation proposals.
-
-
-// 新建账户弹窗。 / A new account pop-up window.
-//
-// 新增机构自定义账户 = 发起本机构「新增账户」内部投票提案: / New institutional custom account = initiate the internal voting proposal of the institution's "new account":
-//   - 提交后不立即上链,而是由发起管理员使用签名钱包冷签一笔普通 extrinsic, / - It is not immediately on the chain after submission, but the initiating administrator uses the signature wallet to cold sign an ordinary extrinsic,
-//     机构内部投票通过后账户才在链上生效 / The account will only take effect on the chain after the internal vote of the institution is passed.
-//   - 授权由 runtime 在 origin 处以 is_institution_admin + 岗位码(proposer_role_code)校验 / - Authorization is verified by runtime at origin with is_institution_admin + job code (proposer_role_code)
-//   - 链上派生公式由链端按 account_name 路由,前端不做地址预览(避免与链端公式漂移) / - The derived formula on the chain is routed by the chain end according to account_name, and the front end does not do the address preview (to avoid drifting with the chain end formula)
-//
-// 约束: / Constraint:
-//   - 同一 cid_number 下 account_name 唯一(后端硬校验,前端做一次即时预校验) / - The account_name under the same cid_number is unique (back-end hard verification, front-end one instant pre-check)
-//   - 协议保留名(主/费用/两和基金/安全基金/永久质押/清算)不能作为自定义账户名 / - Protocol-reserved names for main, fee, Reconciliation Fund, safety fund, permanent staking, and clearing cannot be used as custom account names.
 
 
 interface CreateAccountModalProps {
@@ -315,10 +305,10 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
     }
     setSubmitting(true);
     try {
-      const prepared = await createAccount(auth, cidNumber, name, roleCode);
+      const prepared = await createAccount(auth, cidNumber, name);
       const signed = await signChain(prepared.requestId, prepared.signRequest);
       await submitChainSign(auth, prepared.requestId, signed.accountId, signed.signature);
-      notice.success('新增账户提案已提交,机构内部投票通过后生效');
+      notice.success('开户签名已提交，超过半数后生效');
       onCreated();
     } catch (err) {
       notice.error(err, '发起新增账户提案失败');
@@ -358,7 +348,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
               { required: true, message: '请输入账户名称' },
               { max: 30, message: '最多 30 个字' },
             ]}
-            extra={'发起提案,机构内部投票通过后账户才在链上生效。'}
+            extra={'开户须由本机构账户管理员严格过半签署。'}
           >
             <Input placeholder="如:办案账户、工资账户、采购账户..." maxLength={30} />
           </Form.Item>
@@ -411,10 +401,10 @@ function useAccountProposers(auth: AdminAuth, cidNumber: string) {
     let current = true;
     void getGovernanceState(auth, cidNumber).then(state => {
       if (!current || state.cidNumber !== cidNumber) return;
-      // 新增账户沿用链端机构账户生命周期的发起权限。
-      const choices = state.roles.filter(role => role.active && auth.roleCodes.includes(role.roleCode)
-        && role.permissions.some(permission => permission.moduleTag === state.moduleTag
-          && permission.actionCode === 2 && permission.operation === 'PROPOSE'))
+      const choices = state.roles.filter(role => role.active && role.roleCode === 'ACCOUNT_ADMINISTRATOR'
+        && auth.roleCodes.includes(role.roleCode)
+        && role.assignments.some(assignment => assignment.effective && assignment.personCid === auth.personCid)
+        && new Set(role.assignments.filter(assignment => assignment.effective).map(assignment => assignment.personCid)).size >= 3)
         .map(role => ({ value: role.roleCode, label: role.roleName }));
       setRoles({ auth, cid: cidNumber, choices });
     }).catch(() => {
@@ -451,12 +441,11 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
   const [loading, setLoading] = useState(false);
   const [createOpen, setCreateOpen] = useState(false);
   const proposerRoles = useAccountProposers(auth, cidNumber);
-  // 删除账户提案的发起岗位码;runtime 据此校验发起提案权限。 / Delete the initiating position code of the account proposal; runtime will verify the authority to initiate the proposal accordingly.
-  const [proposerRoleCode, setProposerRoleCode] = useState('');
-  // refreshKey 自增触发本机构账户重载(增删成功后调用 reload)。 / refreshKey self-increment triggers the reload of the institution's account (call reload after successful addition and deletion).
+  const [operations, setOperations] = useState<AccountOperation[]>([]);
+  const [operationCursor, setOperationCursor] = useState<string>();
+  const [busy, setBusy] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
-  // 增/删都是发起内部投票提案,复用统一冷签扫码 hook。 / The addition/deletion is to initiate an internal voting proposal, and reuse the unified cold sign to scan the code hook.
-  const { signChain, chainSignModal } = useChainSign('账户提案签名');
+  const { signChain, chainSignModal } = useChainSign('账户操作签名');
 
   useEffect(() => {
     let cancelled = false;
@@ -468,8 +457,12 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
         setCidNumber(cid);
         setFullName(detail.institution.fullName ?? '');
         // 账户明细一律从链上真源读取(/accounts 后端已改链读)。 / All account details are read from the real source on the chain (/accounts back-end has been changed to chain reading).
-        const list = await listAccounts(auth, cid);
-        if (!cancelled) setAccounts(list);
+        const [list, pending] = await Promise.all([listAccounts(auth, cid), getAccountOperations(auth, cid)]);
+        if (!cancelled) {
+          setAccounts(list);
+          setOperations(pending.items);
+          setOperationCursor(pending.nextCursor);
+        }
       })
       .catch((err) => {
         if (!cancelled) notice.error(err, '加载本机构账户失败');
@@ -484,38 +477,52 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
 
   const reload = () => setRefreshKey((v) => v + 1);
 
-  const onDeleteAccount = async (accountName: string) => {
-    const roleCode = proposerRoleCode.trim();
+  const signOperation = async (kind: 'open' | 'close', name: string, requestId?: string) => {
+    if (busy || proposerRoles.length === 0) return;
+    setBusy(true);
     try {
-      const prepared = await deleteAccount(auth, cidNumber, accountName, roleCode);
+      const prepared = kind === 'open'
+        ? await createAccount(auth, cidNumber, name, requestId)
+        : await deleteAccount(auth, cidNumber, name, requestId);
       const signed = await signChain(prepared.requestId, prepared.signRequest);
       await submitChainSign(auth, prepared.requestId, signed.accountId, signed.signature);
-      notice.success(`账户 "${accountName}" 关闭提案已提交,机构内部投票通过后生效`);
+      notice.success('账户操作签名已提交');
       reload();
     } catch (err) {
-      notice.error(err, '');
+      notice.error(err, '账户操作签署失败');
+    } finally {
+      setBusy(false);
     }
   };
 
+  async function loadMoreOperations() {
+    if (!operationCursor || busy) return;
+    setBusy(true);
+    try {
+      const next = await getAccountOperations(auth, cidNumber, operationCursor);
+      setOperations(rows => [...rows, ...next.items]);
+      setOperationCursor(next.nextCursor);
+    } catch (err) {
+      notice.error(err, '读取账户联署失败');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return (
     <>
-      <AccountList accounts={accounts} loading={loading} canDelete onDelete={onDeleteAccount}
-        onCreate={() => setCreateOpen(true)} createDisabled={proposerRoles.length === 0}
-        beforeList={<Space direction="vertical" size={12} style={{ width: '100%', marginBottom: 16 }}>
-        <Alert
-          type="info"
-          showIcon
-          message="账户增删都是发起本机构内部投票提案,不会立即生效"
-          description="管理员公民钱包扫码后只签名一次并显示响应二维码;链上中国回扫响应后统一验签、预检并提交链上。机构内部投票通过后账户才在链上生效。"
-        />
-        <Input
-          placeholder="发起岗位码"
-          value={proposerRoleCode}
-          onChange={(e) => setProposerRoleCode(e.target.value)}
-          maxLength={64}
-          style={{ maxWidth: 320 }}
-        />
-      </Space>} />
+      <AccountList accounts={accounts} loading={loading} canDelete={proposerRoles.length > 0}
+        onDelete={name => signOperation('close', name)}
+        onCreate={() => setCreateOpen(true)} createDisabled={proposerRoles.length === 0 || busy} />
+      {operations.length > 0 && <Table aria-label="账户操作联署" rowKey="id" pagination={false}
+        dataSource={operations} columns={[
+          { title: '操作', render: (_, row) => row.kind === 'open' ? '开户' : '注销' },
+          { title: '账户', render: (_, row) => row.names.join('、') },
+          { title: '签名', render: (_, row) => row.executed ? '已执行' : `${row.signed}/${row.required}` },
+          { title: '办理', render: (_, row) => row.canSign &&
+            <Button disabled={busy} onClick={() => void signOperation(row.kind, row.names[0], row.id)}>签署</Button> },
+        ]} />}
+      {operationCursor && <Button disabled={busy} onClick={() => void loadMoreOperations()}>更多账户联署</Button>}
       <CreateAccountModal
         auth={auth}
         cidNumber={cidNumber}
@@ -679,9 +686,9 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
     <Space wrap size={isGovernance ? 12 : undefined} style={isGovernance ? undefined : { marginBottom: 16, marginTop: error ? 12 : 0 }}>
       {actionButton('转账', <SwapOutlined/>, locked || !own || !model?.canTransfer || !first?.accountId,
         () => open({ kind: 'transfer', source: first?.accountId ?? '', title: '转账' }))}
-      {actionButton('带余额销户', <BankOutlined/>, locked || !own || !model?.canTransfer
+      {actionButton('转出账户全部余额', <BankOutlined/>, locked || !own || !model?.canTransfer
         || !model.accounts.some(account => account.accountKind === 'named' && account.canClose),
-        () => open({ kind: 'close', source: model?.accounts.find(account => account.accountKind === 'named' && account.canClose)?.accountId ?? '', title: '带余额销户' }))}
+        () => open({ kind: 'close', source: model?.accounts.find(account => account.accountKind === 'named' && account.canClose)?.accountId ?? '', title: '转出账户全部余额' }))}
       {funds.map(account => <Fragment key={account.accountId ?? account.accountName}>
         {actionButton(`${account.accountName}转账`, <BankOutlined/>,
           locked || !own || !(account.accountKind === 'safety_fund' ? model?.canSafety : model?.canTransfer),
@@ -716,7 +723,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
       {key:'remark',label:'备注',children:row.remark || '无'},
     ]}/>}} scroll={{ x: 860 }} columns={[
       { title: '付款编号', dataIndex: 'proposalId' },
-      { title: '类型', render: (_, row) => fundKinds.has(model?.accounts.find(account => account.accountId === row.sourceAccountId)?.accountKind ?? '') || row.kind === 'fund' ? '基金转账' : row.kind === 'close' ? '带余额销户' : row.kind === 'citizenpay' ? '公民付出款' : '转账' },
+      { title: '类型', render: (_, row) => fundKinds.has(model?.accounts.find(account => account.accountId === row.sourceAccountId)?.accountKind ?? '') || row.kind === 'fund' ? '基金转账' : row.kind === 'close' ? '转出账户全部余额' : '转账' },
       { title: '金额', render: (_, row) => fundsMoney(row.amountFen) },
       { title: '状态', render: (_, row) => stateLabel(row.status) },
       { title: '签署进度', render: (_, row) => `已签 ${row.signed}／所需 ${row.required}` },
@@ -745,8 +752,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
         {quoted && <Descriptions column={1} size="small" bordered>
           <Descriptions.Item label="执行手续费">{fundsMoney(quoted.executionFeeFen)}</Descriptions.Item>
           <Descriptions.Item label="转出账户余额">{fundsMoney(quoted.sourceBalanceFen)}</Descriptions.Item>
-          <Descriptions.Item label="提案操作费">{fundsMoney(quoted.operationFeeFen)}</Descriptions.Item>
-          <Descriptions.Item label="公民付账户余额">{fundsMoney(quoted.payBalanceFen)}</Descriptions.Item>
+          <Descriptions.Item label="签名操作费">{fundsMoney(quoted.operationFeeFen)}</Descriptions.Item>
           <Descriptions.Item label="最低保留余额">{fundsMoney(quoted.minimumBalanceFen)}</Descriptions.Item>
         </Descriptions>}
       </Space>

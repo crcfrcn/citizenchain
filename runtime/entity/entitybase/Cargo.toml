@@ -13,9 +13,13 @@ codec = { workspace = true }
 scale-info = { workspace = true }
 frame-support = { workspace = true }
 sp-runtime = { workspace = true }
-primitives = { path = "../../primitives", default-features = false }
+genesis = { path = "../../genesis", default-features = false }
 
 sp-std = { workspace = true }
+
+[build-dependencies]
+serde = { workspace = true, features = ["std"] }
+serde_json = { workspace = true, features = ["std"] }
 
 [features]
 default = ["std"]
@@ -24,7 +28,7 @@ std = [
     "scale-info/std",
     "frame-support/std",
     "sp-runtime/std",
-    "primitives/std",
+    "genesis/std",
 
     "sp-std/std",
 ]

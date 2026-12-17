@@ -27,7 +27,7 @@ impl<BlockNumber, AccountId> InternalProposalFinalizer<BlockNumber, AccountId> f
 
 /// 联合投票超时结算入口。jointvote sub-pallet 实现。 / Joint voting timeout settlement entrance. Jointvote sub-pallet implementation.
 ///
-/// 联合投票分两阶段:内部投票阶段(STAGE_JOINT)+ 联合公投阶段(STAGE_REFERENDUM)。 / Joint voting is divided into two stages: internal voting stage (STAGE_JOINT) + joint referendum stage (STAGE_REFERENDUM).
+/// 结算机构联合投票阶段。 / Finalize the institutional joint voting stage.
 /// engingcore 主 crate 的 finalize 路径根据 stage 选择派发到这两个 fn。 / The finalize path of engingcore main crate is distributed to these two fn according to the stage selection.
 pub trait JointProposalFinalizer<BlockNumber, AccountId> {
     fn finalize_joint_timeout(
@@ -35,10 +35,6 @@ pub trait JointProposalFinalizer<BlockNumber, AccountId> {
         proposal_id: u128,
     ) -> DispatchResult;
 
-    fn finalize_jointreferendum_timeout(
-        proposal: &crate::Proposal<BlockNumber, AccountId>,
-        proposal_id: u128,
-    ) -> DispatchResult;
 }
 
 impl<BlockNumber, AccountId> JointProposalFinalizer<BlockNumber, AccountId> for () {
@@ -49,18 +45,12 @@ impl<BlockNumber, AccountId> JointProposalFinalizer<BlockNumber, AccountId> for 
         Err(DispatchError::Other("JointProposalFinalizerNotConfigured"))
     }
 
-    fn finalize_jointreferendum_timeout(
-        _proposal: &crate::Proposal<BlockNumber, AccountId>,
-        _proposal_id: u128,
-    ) -> DispatchResult {
-        Err(DispatchError::Other("JointProposalFinalizerNotConfigured"))
-    }
 }
 
-// 立法投票(legislationvote)mode trait(立法与宪法协议) / Legislative vote (legislationvote) mode trait (legislation and constitutional agreement)
+// 立法投票(legislatevote)mode trait(立法与宪法协议) / Legislative vote (legislatevote) mode trait (legislation and constitutional agreement)
 // 核心 engingcore 按 PROPOSAL_KIND_LEGISLATION / STAGE_LEG_* 分发到这些 trait。 / The core engingcore is distributed to these traits according to PROPOSAL_KIND_LEGISLATION / STAGE_LEG_*.
 // 内部/联合/选举投票 sub-pallet 逻辑零改动。 / Internal/joint/election voting sub-pallet logic zero change.
-/// 立法投票超时结算入口。legislationvote sub-pallet 实现。 / Legislative voting timeout settlement entrance. Legislationvote sub-pallet realization.
+/// 立法投票超时结算入口。legislatevote sub-pallet 实现。 / Legislative voting timeout settlement entrance. Legislatevote sub-pallet realization.
 /// 代表机构表决阶段支持单机构和多机构顺序推进，法律专属阶段继续处理公投、签署和护宪终审。 / The voting stage of the representative body supports the sequential promotion of single institutions and multiple institutions, and the legal exclusive stage continues to handle the referendum, signing and the final judgment of constitutional protection.
 /// + 强制公投(STAGE_LEG_REFERENDUM)+ 行政签署(STAGE_LEG_SIGN)+ 三人会签(STAGE_LEG_OVERRIDE)。 / + COMPULSORY REFERENDUM (STAGE_LEG_REFERENDUM) + ADMINISTRATIVE SIGNATURE (STAGE_LEG_SIGN) + THREE-PERSON SIGNATURE (STAGE_LEG_OVERRIDE).
 pub trait LegislationProposalFinalizer<BlockNumber, AccountId> {
@@ -119,10 +109,10 @@ impl<BlockNumber, AccountId> LegislationProposalFinalizer<BlockNumber, AccountId
     }
 }
 
-// 选举投票(electionvote)mode trait / Election vote mode trait
+// 选举投票(citizenvote)mode trait / Election vote mode trait
 // 核心 engingcore 按 PROPOSAL_KIND_ELECTION / STAGE_ELECTION_* 分发到这些 trait。 / The core engingcore is distributed to these traits according to PROPOSAL_KIND_ELECTION / STAGE_ELECTION_*.
-// 职位、任期、候选来源等规则不放在核心,只由 electionvote 保存运行态快照。 / Rules such as position, term of office, candidate source, etc. are not placed in the core, and only the running state snapshot is saved by electionvote.
-/// 选举投票超时结算入口。electionvote sub-pallet 实现。 / Election voting timeout settlement entrance. Electionvote sub-pallet realization.
+// 职位、任期、候选来源等规则不放在核心,只由 citizenvote 保存运行态快照。 / Rules such as position, term of office, candidate source, etc. are not placed in the core, and only the running state snapshot is saved by citizenvote.
+/// 选举投票超时结算入口。citizenvote sub-pallet 实现。 / Election voting timeout settlement entrance. CitizenVote sub-pallet realization.
 pub trait ElectionProposalFinalizer<BlockNumber, AccountId> {
     fn finalize_election_popular_timeout(
         proposal: &crate::Proposal<BlockNumber, AccountId>,

@@ -28,8 +28,8 @@ mod chain;
 pub use chain::{chain_identity, chain_runtime, chain_url};
 #[path = "client.rs"]
 mod citizenapp;
-pub mod codes;
-pub use codes::citizen_region_names;
+pub mod cid;
+pub use cid::citizen_region_names;
 #[path = "db.rs"]
 pub mod database;
 pub(crate) use database::embedded as database_embedded;
@@ -56,7 +56,7 @@ pub mod transactions;
 pub use transactions::chain_submit;
 pub mod workspace;
 
-use crate::codes::model::*;
+use crate::cid::model::*;
 pub use crate::database::Db;
 pub use crate::response::*;
 pub use crate::security_http::*;

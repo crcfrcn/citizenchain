@@ -47,7 +47,7 @@ use super::{
 };
 
 sp_api::decl_runtime_apis! {
-    #[api_version(4)]
+    #[api_version(6)]
     pub trait InstitutionApi {
         /// 按当前区块查询已登记机构的固定系统管理员岗位。 / Query the fixed system administrator role for a registered institution at this block.
         fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>>;
@@ -58,12 +58,19 @@ sp_api::decl_runtime_apis! {
             cid: Vec<u8>, actor: Vec<u8>, role: Vec<u8>, who: crate::AccountId,
             change: entitybase::institution_governance::InstitutionAppointment,
         ) -> Option<entitybase::institution_governance::ConfigurationState>;
+        /// 审阅总统府对外岗位配置。 / Review external role configuration by the Presidential Office.
+        fn presidential_configuration_review(
+            cid: Vec<u8>, actor: Vec<u8>, role: Vec<u8>, who: crate::AccountId,
+        ) -> Option<entitybase::institution_governance::ConfigurationState>;
         /// 当前配置摘要和具有签署资格的岗位人员。 / Reviewed configuration hash and eligible role occupants.
         fn configuration_state(cid: Vec<u8>) -> Option<entitybase::institution_governance::ConfigurationState>;
+        /// 读取系统管理联署状态。 / Read the institutional system management snapshot.
+        fn system_management_state(cid: Vec<u8>) -> Option<entitybase::configuration::ConfigurationState>;
         /// 已登记机构的固定岗位，以及岗位当前最少和最多任职人数。
         fn fixed_role_catalog(cid: Vec<u8>) -> Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>;
         fn government_office_status(cid: Vec<u8>) -> Vec<entitybase::institution_governance::GovernmentOfficeStatus>;
         fn can_sign_payment(cid: Vec<u8>, id: u128, who: crate::AccountId) -> bool;
+        fn can_sign_org_payout(cid: Vec<u8>, id: u128, who: crate::AccountId) -> bool;
     }
 }
 
@@ -108,6 +115,11 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
                 .is_some_and(|cid| crate::Multisig::can_sign_payment(&who, &cid, id))
         }
 
+        fn can_sign_org_payout(cid: Vec<u8>, id: u128, who: crate::AccountId) -> bool {
+            citizenpay::RecipientCid::try_from(cid).ok()
+                .is_some_and(|cid| crate::CitizenPay::can_sign_org_payout(&who, &cid, id))
+        }
+
         fn government_office_status(cid: Vec<u8>) -> Vec<entitybase::institution_governance::GovernmentOfficeStatus> {
             let Ok(cid) = publicentity::CidNumberOf::<Runtime>::try_from(cid) else { return Vec::new() };
             crate::PublicEntity::government_office_status(&cid)
@@ -123,11 +135,11 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
                 (false, true) => <<Runtime as privateentity::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get(),
                 _ => return None,
             };
-            Some(primitives::roles::for_institution(&cid).map(|role| (
+            Some(entitybase::roles::for_institution(&cid).map(|role| (
                 role.role_code.as_bytes().to_vec(),
                 role.role_name.as_bytes().to_vec(),
                 if role.seats.allow_vacancy { 0 } else { role.seats.min },
-                role.capacity(capacity),
+                entitybase::roles::capacity(role, capacity),
             )).collect())
         }
 
@@ -189,6 +201,18 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
                 signers,
             })
         }
+        fn presidential_configuration_review(
+            cid: Vec<u8>, actor: Vec<u8>, role: Vec<u8>, who: crate::AccountId,
+        ) -> Option<entitybase::institution_governance::ConfigurationState> {
+            let cid = publicentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;
+            let actor = publicentity::CidNumberOf::<Runtime>::try_from(actor).ok()?;
+            let role = publicentity::RoleCodeOf::try_from(role).ok()?;
+            crate::PublicEntity::presidential_configuration_review(&who, &cid, &actor, &role)
+        }
+        fn system_management_state(cid: Vec<u8>) -> Option<entitybase::configuration::ConfigurationState> {
+            crate::manage::governance_state(&cid)
+        }
+
         fn configuration_state(cid: Vec<u8>) -> Option<entitybase::institution_governance::ConfigurationState> {
             let cid = publicentity::CidNumberOf::<Runtime>::try_from(cid).ok()?;
             match (
@@ -396,8 +420,8 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
         }
     }
 
-    impl primitives::genesis::LegislationApi<Block> for Runtime {
-        fn list_laws(tier: u8, region: primitives::genesis::LawRegion) -> Vec<u64> {
+    impl genesis::genesis::LegislationApi<Block> for Runtime {
+        fn list_laws(tier: u8, region: genesis::genesis::LawRegion) -> Vec<u64> {
             if !region.matches_tier(tier) { return Vec::new(); }
             let tier = match tier {
                 0 => legislation::Tier::Constitution,
@@ -439,13 +463,13 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
         }
     }
 
-    impl primitives::fee_policy::CrossChainFeeApi<Block> for Runtime {
+    impl genesis::core_const::CrossChainFeeApi<Block> for Runtime {
         fn quote_fee(asset_origin: sp_core::H256, amount: u128) -> Result<u128, sp_runtime::DispatchError> {
             crate::CrossChain::quote_fee(asset_origin, amount)
         }
     }
 
-    impl primitives::genesis::ChainIdentityApi<Block> for Runtime {
+    impl genesis::genesis::ChainIdentityApi<Block> for Runtime {
         fn genesis_hash() -> [u8; 32] {
             // ValueQuery 缺键会返回零值，必须先确认实际链状态确实保存了块 0。 / The missing key of ValueQuery will return a zero value. You must first confirm that the actual chain status does save block 0.
             assert!(
@@ -457,16 +481,16 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
             // 只验证历史块 0 的哈希；当前状态根随运行变化，不能当作创世状态根。 / Only verify the hash of historical block 0; the current state root changes with the operation and cannot be regarded as the creation state root.
             assert_eq!(
                 genesis_hash,
-                primitives::genesis::GENESIS_HASH,
+                genesis::genesis::GENESIS_HASH,
                 "创世区块哈希与冻结身份不一致"
             );
             genesis_hash
         }
     }
 
-    impl primitives::cid::country::BuiltinInstitutionNameApi<Block> for Runtime {
+    impl genesis::cid::country::BuiltinInstitutionNameApi<Block> for Runtime {
         fn builtin_institution_name_digest() -> [u8; 32] {
-            primitives::cid::country::builtin_institution_name_digest()
+            genesis::cid::country::builtin_institution_name_digest()
         }
     }
 
@@ -487,11 +511,11 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
         }
 
         fn get_preset(id: &Option<sp_genesis_builder::PresetId>) -> Option<Vec<u8>> {
-            get_preset::<RuntimeGenesisConfig>(id, ::genesis::config::get_preset::<RuntimeGenesisConfig>)
+            get_preset::<RuntimeGenesisConfig>(id, ::genesis::chain::get_preset::<RuntimeGenesisConfig>)
         }
 
         fn preset_names() -> Vec<sp_genesis_builder::PresetId> {
-            ::genesis::config::preset_names()
+            ::genesis::chain::preset_names()
         }
     }
 );

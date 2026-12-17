@@ -6,6 +6,12 @@ import type { VoteSignRequestResult, VoteSubmitResult } from "./types";
 
 // 多签转账模块专用 Tauri API，对齐后端 src/transaction/multisig_transfer。 / Tauri API dedicated to the multi-sign transfer module, align the back-end src/transaction/multisig_transfer.
 export const multisigTransferApi = {
+  buildMultisigConfirmation: (signerPublicKey: string, cid: string, paymentId: string) =>
+    invoke<VoteSignRequestResult>('build_multisig_confirmation', { signerPublicKey, cid, paymentId }),
+  submitMultisigConfirmation: (requestId: string, expectedPublicKey: string, expectedPayloadHash: string,
+    cid: string, paymentId: string, signNonce: number, signBlockNumber: number, responseJson: string) =>
+    invoke<VoteSubmitResult>('submit_multisig_confirmation', { requestId, expectedPublicKey,
+      expectedPayloadHash, cid, paymentId, signNonce, signBlockNumber, responseJson }),
   buildMultisigTransferRequest: (
     signerPublicKey: string,
     actorCidNumber: string,

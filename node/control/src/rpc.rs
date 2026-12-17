@@ -5,7 +5,7 @@ use codec::{Decode, Encode};
 use entitybase::RegisteredInstitution;
 use nodedesktop::constants::EXPECTED_CC58_PREFIX;
 use nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE;
-use primitives::cid::country::country_ch::COUNTRY_CH;
+use genesis::cid::country::country_ch::COUNTRY_CH;
 use serde::Serialize;
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -461,10 +461,10 @@ fn total_frozen_at(
             let raw = accounts[key].as_deref().ok_or("冻结金额账户登记缺失")?;
             let account: RegisteredInstitution<Vec<u8>, Vec<u8>> =
                 decode_frozen_storage(raw, "公权机构账户登记")?;
-            if account.account_name != primitives::account_derive::RESERVED_NAME_MAIN {
+            if account.account_name != genesis::accounts::RESERVED_NAME_MAIN {
                 continue;
             }
-            let cid = primitives::cid::number::parse_cid_number_parts_bytes(&account.cid_number)
+            let cid = genesis::cid::number::parse_cid_number_parts_bytes(&account.cid_number)
                 .map_err(|_| "冻结金额账户 CID 无效")?;
             if cid.institution != *b"CREG" {
                 continue;

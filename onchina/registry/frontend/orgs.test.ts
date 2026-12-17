@@ -1,14 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { dirname, join, normalize } from 'node:path';
-import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, securityGrantSubmitHeaders, commitAdminAction, rustConst } from '@gmb/onchina-platform/testing';
-import type { GovernanceState, InstitutionRegistrationInput } from '@gmb/onchina-platform/institutions/governance';
+import { join } from 'node:path';
+import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER } from '@gmb/onchina-platform/testing';
+import type { GovernanceState } from '@gmb/onchina-platform/institutions/governance';
 
 // 验证注册局管理员登记请求和提交状态的准确传递。 / Verify the accurate transmission of the registration request and submission status of the administrator of the registry.
 
 
 const regPerson=(n:number)=>`CN220-CTZN2-${String(198805200+n).padStart(9,'0')}-2026`;
-const regIdentity={personCid:regPerson(8),walletEpoch:'1',roleCodes:['R_REGISTRAR'],scopeProvinceNames:['贵州省'],actorInstitutionCid:'ZS001-FRG07-249474503-2026'};
+const regIdentity={personCid:regPerson(8),walletEpoch:'1',roleCodes:['FEDERAL_REGISTRY_COMMISSIONER'],scopeProvinceNames:['贵州省'],actorInstitutionCid:'ZS001-FRG07-249474503-2026'};
 
 describe('机构本地资料与照片写入', () => {
   it('保存资料和上传照片只取一次Passkey，不请求冷签prepare或commit', async () => {
@@ -17,7 +17,7 @@ describe('机构本地资料与照片写入', () => {
     const auth = { setupRequired: false, accessToken: 'fixture-session' } as never;
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ code: 0, data: {} })));
     try {
-      for (const run of [() => updateInstitution(auth, 'fixture', { fullName: 'fixture' }), () => uploadLegalRepresentativePhoto(auth, new File(['photo'], 'photo.png', { type: 'image/png' }))]) {
+      for (const run of [() => updateInstitution(auth, 'fixture', { clearParent: true }), () => uploadLegalRepresentativePhoto(auth, new File(['photo'], 'photo.png', { type: 'image/png' }))]) {
         fetcher.mockClear(); vi.mocked(assertPasskey).mockClear();
         await run();
         expect(assertPasskey).toHaveBeenCalledTimes(1);
@@ -112,9 +112,12 @@ describe('机构信息通用字段与法代分离', () => {
     assertion.mockClear();
     vi.doMock('@gmb/onchina-platform/controls/notice', async original => ({ ...await original<typeof import('@gmb/onchina-platform/controls/notice')>(), notice: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
     vi.doMock('@gmb/onchina-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@gmb/onchina-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({ UNIN: '非法人组织' }) }));
-    vi.doMock('@gmb/onchina-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@gmb/onchina-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain: vi.fn(), chainSignModal: null }), submitChainSign: vi.fn() }));
+    const signChain = vi.fn().mockResolvedValue({ accountId: regAccount(8), signature: 'fixture-signature' });
+    const submitChainSign = vi.fn().mockResolvedValue({});
+    vi.doMock('@gmb/onchina-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@gmb/onchina-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain, chainSignModal: null }), submitChainSign }));
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       if (String(url).includes('search-parents')) return new Response(JSON.stringify({ code: 0, data: [] }));
+      if (String(url).endsWith('/names/prepare')) return new Response(JSON.stringify({ code: 0, data: { requestId: 'names', signRequest: 'fixture-qr' } }));
       if (init?.method === 'PATCH') return new Response(JSON.stringify({ code: 0, data: detail().institution }));
       throw new Error('unexpected request: ' + String(url));
     });
@@ -124,7 +127,7 @@ describe('机构信息通用字段与法代分离', () => {
     const root = createRoot(document.getElementById('root')!);
     const auth = { ...regIdentity, setupRequired: false, accessToken: 'fixture-session', institutionCode: 'FRG' };
     const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
-    const render = (canWrite = true, patch: Record<string, unknown> = {}) => React.act(async () => root.render(React.createElement(PrivateDetailLayout, { auth: auth as never, detail: detail(patch) as never, canWrite, loading: false, onReload })));
+    const render = (canWrite = true, patch: Record<string, unknown> = {}, canUpdateNames = false) => React.act(async () => root.render(React.createElement(PrivateDetailLayout, { auth: auth as never, detail: { ...detail(patch), canUpdateNames } as never, canWrite, loading: false, onReload })));
     const button = (text: string) => [...document.querySelectorAll('button')].find(node => node.textContent?.replace(/\s/g, '') === text)!;
     const click = async (text: string) => { expect(button(text)).toBeTruthy(); await React.act(async () => button(text).click()); await flush(); };
     try {
@@ -143,6 +146,21 @@ describe('机构信息通用字段与法代分离', () => {
       expect(assertion).toHaveBeenCalledTimes(1); expect(onReload).toHaveBeenCalledTimes(1);
       await render(false); await flush(); expect(button('编辑')).toBeUndefined();
       await render(true, { institutionCode: 'SFGT' }); await flush(); expect(button('编辑')).toBeUndefined();
+      expect(button('修改名称')).toBeUndefined();
+      await render(true, { institutionCode: 'SFGT' }, true); await flush();
+      await click('修改名称');
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="全称"]')!;
+      await React.act(async () => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, '更新全称');
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await click('签名提交');
+      const prepared = fetcher.mock.calls.find(([url]) => String(url).endsWith('/names/prepare'))!;
+      expect(JSON.parse(String(prepared[1]?.body))).toEqual({ names: ['更新全称', '合成简称', '合成中文全称', '合成中文简称', 'Synthetic Full', 'Synthetic'] });
+      expect(assertion).toHaveBeenCalledTimes(2);
+      expect(signChain).toHaveBeenCalledWith('names', 'fixture-qr');
+      expect(submitChainSign).toHaveBeenCalledWith(auth, 'names', regAccount(8), 'fixture-signature');
+      expect(onReload).toHaveBeenCalledTimes(2);
     } finally {
       await React.act(async () => root.unmount()); fetcher.mockRestore(); dom.window.close(); vi.unstubAllGlobals();
       for (const path of ['@gmb/onchina-platform/institutions/institutionLabels', '@gmb/onchina-platform/qr/useChainSign', '@gmb/onchina-platform/controls/notice']) vi.doUnmock(path);
@@ -217,15 +235,15 @@ describe('机构操作记录读取', () => {
   });
 });
 
-describe('注册局登记真实请求', () => {
-const auth = { ...regIdentity, accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
-it('注册局登记准备等待一次Passkey，保留请求且失败不重试', async () => {
+describe('机构治理真实请求', () => {
+const auth = { ...regIdentity, institutionCidNumber: 'NX013-CREGN-937676656-2026', roleCodes:['R_GOV'], accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
+it('机构治理准备等待一次Passkey，保留请求且失败不重试', async () => {
     const { assertPasskey } = await import('@gmb/onchina-platform/authentication/passkeyClient');
     const { prepareInstitutionGovernance } = await import('@gmb/onchina-platform/institutions/governance');
-    const { prepareRegisterInstitutionRoles } = await import('./orgs');
-    const governance = { cidNumber: 'fixture-institution', proposerRoleCode: 'REPRESENTATIVE' };
-    const registration = { expectedStateHash: '0x' + 'ab'.repeat(32), cidNumber: 'fixture-institution', actorRoleCode: 'REGISTRY-ROLE', assignmentChanges: [{ roleCode: 'REGISTRY-ROLE', assignments: [{ personCid: regPerson(1), termStart: 0, termEnd: 0 }] }] };
-    const operations = [{ path: '/api/admin/institution/roles/register/prepare', payload: registration, run: () => prepareRegisterInstitutionRoles(auth, registration) }];
+    const governance = { cidNumber: regCid, proposerRoleCode: 'R_GOV',
+      assignmentChanges: [{roleCode:'R_BUSINESS',assignments:[{personCid:regPerson(2),termStart:0,termEnd:0}]}] };
+    const operations = [{ path: '/api/admin/institution/governance/prepare', payload: governance,
+      run: () => prepareInstitutionGovernance(auth, governance) }];
     const assertion = vi.mocked(assertPasskey);
     const fetcher = vi.spyOn(globalThis, 'fetch');
     const prepared = { requestId: 'fixture-request', signRequest: 'fixture-sign-request' };
@@ -272,29 +290,6 @@ it('注册局登记准备等待一次Passkey，保留请求且失败不重试', 
     }
   });
 });
-describe('正常岗位配置请求参数衔接', () => {
-  it('正常配置保留原URL和Bearer，透传岗位码与任职载荷', async () => {
-    const { prepareRegisterInstitutionRoles } = await import('./orgs');
-    const { assertPasskey } = await import('@gmb/onchina-platform/authentication/passkeyClient');
-    const auth = { ...regIdentity, accessToken: 'test-session' } as never;
-    const input = { expectedStateHash: '0x' + 'ab'.repeat(32), cidNumber: 'target-fixture-cid', actorRoleCode: 'REGISTRY-ROLE', assignmentChanges: [{ roleCode: 'REGISTRY-ROLE', assignments: [{ personCid: regPerson(1), termStart: 0, termEnd: 0 }] }] };
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 0, data: {} })));
-    try {
-      vi.mocked(assertPasskey).mockClear();
-      await prepareRegisterInstitutionRoles(auth, input);
-      expect(assertPasskey).toHaveBeenCalledTimes(1);
-      expect(fetcher).toHaveBeenCalledTimes(1);
-      const [path, init] = fetcher.mock.calls[0];
-      expect(path).toBe('/api/admin/institution/roles/register/prepare');
-      expect(init?.method).toBe('POST');
-      expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-session');
-      expect(new Headers(init?.headers).get(PASSKEY_ASSERTION_HEADER)).toBe('fake-passkey-assertion');
-      expect(JSON.parse(String(init?.body))).toEqual(input);
-    } finally { fetcher.mockRestore(); }
-  });
-});
-
-// 正常机构浏览与详情拆页共用岗位、任职、法代页面。 / Normal institutions browse and share the pages of positions, positions and legal representations with detailed pages.
 describe('机构详情非管理员治理入口', () => {
   it('公权和私权详情保留正常治理页面，删除钱包维护入口', async () => {
     vi.resetModules();
@@ -337,14 +332,13 @@ describe('机构详情非管理员治理入口', () => {
 });
 
 
-// 第4步使用原真实HTTP包装器、Passkey和提交入口；无需新建JSON夹具或DOM配置。 / Step 4 Use the original real HTTP wrapper, Password and submission entrance; no need to create new JSON fixtures or DOM configuration.
 
 const regAccount = (n: number) => '0x' + n.toString(16).padStart(2, '0').repeat(32);
 const regCid = 'NX013-CREGN-937676656-2026';
 function registrationState(): GovernanceState {
   const target = (n: number) => ({ personCid: regPerson(n), termStart: 0, termEnd: 0, active: true, effective: true, sourceLabel: '机构内部治理', sourceRef: '0xff0080' });
   return { cidNumber: regCid, blockHash: '0x' + '10'.repeat(32), blockNumber: 10, currentDay: 20000, moduleTag: 'pub-mgmt', legalRoleCode: 'LR', representative: null,maxSeats:64,proposerRoles:[{roleCode:"R_GOV",roleName:"机构治理岗"}],
-    registrationStateHash: '0x' + 'ab'.repeat(32), governanceThreshold: 2, registrationRoles: [{ roleCode: 'R_REGISTRAR', roleName: '登记办理岗' }],
+    registrationStateHash: '0x' + 'ab'.repeat(32), governanceThreshold: 2,
     roles: [
       { seats:1,roleCode: 'LR', roleName: '法定代表人', active: true, fixed: true, assignmentLocked: true, termRequired: false, minAssignments: 0, maxAssignments: 1, permissions: [], assignments: [] },
       { seats:2,roleCode: 'R_GOV', roleName: '机构治理岗', active: true, fixed: false, assignmentLocked: false, termRequired: false, minAssignments: 0, maxAssignments: 2,
@@ -353,229 +347,25 @@ function registrationState(): GovernanceState {
         permissions: [{ moduleTag: 'cit-id', actionCode: 0, operation: 'PROPOSE' }], assignments: [target(3)] },
     ] };
 }
-function roleRegistration(state: GovernanceState): InstitutionRegistrationInput {
-  return { cidNumber: state.cidNumber, expectedStateHash: state.registrationStateHash!, actorRoleCode: 'R_REGISTRAR',
-    assignmentChanges: [{ roleCode: 'R_BUSINESS', assignments: [{ personCid: regPerson(2), termStart: 0, termEnd: 0 }] }] };
-}
-function registrationAfter(before: GovernanceState): GovernanceState {
-  const state = structuredClone(before); state.blockNumber++; state.registrationStateHash = '0x' + 'cd'.repeat(32);
-  state.roles[2].assignments = [{ personCid: regPerson(2), termStart: 0, termEnd: 0, active: true, effective: true, sourceLabel: '注册局', sourceRef: '0x' + '12'.repeat(32) }];
-  return state;
-}
-
-describe('登记冷签提交与原会话恢复', () => {
-  const auth = { ...regIdentity, accessToken: 'registration-session', accountId: regAccount(8), institutionCidNumber: 'ZS001-FRG07-249474503-2026' } as never;
-  it('真实请求只取一次Passkey和钱包签名；响应丢失后原会话恢复，不重签不重建', async () => {
-    vi.resetModules();
-    const { runInstitutionRegistration } = await import('./orgs');
+describe('机构治理只使用本机构当前岗位', () => {
+  it('岗位与机构不匹配时在验证和发请求前拒绝', async () => {
+    const { prepareInstitutionGovernance } = await import('@gmb/onchina-platform/institutions/governance');
     const { assertPasskey } = await import('@gmb/onchina-platform/authentication/passkeyClient');
-    const before = registrationState(), after = registrationAfter(before);
-    const input = roleRegistration(before);
-    let receipt: import('./orgs').PendingInstitutionRegistration | null = null;
-    const signature = '0x' + '55'.repeat(64), requestId = 'institution-governance-11111111-1111-1111-1111-111111111111';
-    const sign = vi.fn(async () => ({ accountId: regAccount(8), signature }));
-    let submissions = 0;
-    const bodies: unknown[] = [];
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
-      if (String(path).endsWith('/governance')) return new Response(JSON.stringify({ code: 0, data: submissions ? after : before }));
-      if (String(path).endsWith('/prepare')) { bodies.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ code: 0, data: { requestId, cidNumber: regCid, signRequest: 'fixture-qr', expiresAt: Math.floor(Date.now() / 1000) + 60 } })); }
-      if (String(path).endsWith('/submit')) { submissions++; bodies.push(JSON.parse(String(init?.body))); return new Response(JSON.stringify({ code: 2004, message: submissions === 1 ? '已提交，结果待确认' : '冷签会话不存在' }), { status: submissions === 1 ? 502 : 404 }); }
-      throw new Error('unexpected request');
-    });
-    try {
-      vi.mocked(assertPasskey).mockClear();
-      const run = () => runInstitutionRegistration({ auth, cidNumber: regCid, input: receipt ? null : input, pending: receipt, sign, remember: r => { receipt = r; }, check: () => {} });
-      await expect(run()).rejects.toThrow('待确认');
-      expect(receipt).not.toBeNull();
-      expect(sign).toHaveBeenCalledTimes(1); expect(assertPasskey).toHaveBeenCalledTimes(1);
-      const result = await run();
-      expect(result.recovered).toBe(true); expect(receipt).toBeNull();
-      expect(sign).toHaveBeenCalledTimes(1); expect(assertPasskey).toHaveBeenCalledTimes(1);
-      expect(bodies).toEqual([input, { requestId, accountId: regAccount(8), signature }, { requestId, accountId: regAccount(8), signature }]);
-    } finally { fetcher.mockRestore(); vi.resetModules(); }
-  });
-  it('指纹冲突在认证前拒绝，身份切换后的签名不发送提交', async () => {
-    vi.resetModules();
-    const { runInstitutionRegistration } = await import('./orgs');
-    const { assertPasskey } = await import('@gmb/onchina-platform/authentication/passkeyClient');
-    const before = registrationState(), input = roleRegistration(before);
-    let stale = true, changed = false;
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => new Response(JSON.stringify({ code: 0, data: String(path).endsWith('/prepare')
-      ? { requestId: 'institution-governance-context', cidNumber: regCid, expiresAt: Math.floor(Date.now() / 1000) + 60, signRequest: 'qr' }
-      : stale ? { ...before, registrationStateHash: '0x' + 'ff'.repeat(32) } : before })));
-    const sign = vi.fn(async () => { changed = true; return { accountId: regAccount(8), signature: '0x' + '55'.repeat(64) }; });
-    const remember = vi.fn();
-    try {
-      vi.mocked(assertPasskey).mockClear();
-      const run = () => runInstitutionRegistration({ auth, cidNumber: regCid, input, pending: null, sign, remember, check: () => { if (changed) throw new Error('页面目标已变化'); } });
-      await expect(run()).rejects.toThrow('状态已变化');
-      expect(assertPasskey).not.toHaveBeenCalled(); expect(sign).not.toHaveBeenCalled();
-      stale = false; fetcher.mockClear();
-      await expect(run()).rejects.toThrow('页面目标已变化');
-      expect(remember).not.toHaveBeenCalled();
-      expect(fetcher.mock.calls.every(([path]) => !String(path).endsWith('/submit'))).toBe(true);
-    } finally { fetcher.mockRestore(); vi.resetModules(); }
-  });
-  it('提交成功仍回读真实岗位；保留已签名目标，不以空元数据或HTTP成功代替链上结果', async () => {
-    vi.resetModules();
-    const { runInstitutionRegistration } = await import('./orgs');
-    const before = registrationState(), after = registrationAfter(before), input = roleRegistration(before);
-    const signature = '0x' + '55'.repeat(64);
-    const pending = {mode:'registration' as const,...regIdentity, requestId: 'institution-governance-success', cidNumber: regCid, accountId: regAccount(8), signature, expected: input, reviewedBlockNumber: before.blockNumber };
-    const sign = vi.fn(), remember = vi.fn();
-    let correct = false, missingTarget = false;
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => new Response(JSON.stringify({ code: 0, data: String(path).endsWith('/submit')
-      ? { cidNumber: missingTarget ? '' : regCid, purpose: 'INSTITUTION_REGISTER_ROLES', txHash: '0x' + '44'.repeat(32), blockNumber: 11 } : correct ? after : before })));
-    try {
-      const run = () => runInstitutionRegistration({ auth, cidNumber: regCid, input: null, pending, sign, remember, check: () => {} });
-      await expect(run()).rejects.toThrow('尚未核对'); expect(remember).not.toHaveBeenCalled();
-      correct = true; missingTarget = true; await expect(run()).rejects.toThrow('尚未确认'); expect(remember).not.toHaveBeenCalled();
-      missingTarget = false; expect((await run()).state.roles[2].assignments).toMatchObject([{ personCid: regPerson(2) }]); expect(remember).toHaveBeenCalledWith(null);
-      expect(sign).not.toHaveBeenCalled();
-    } finally { fetcher.mockRestore(); vi.resetModules(); }
-  });
-  it('缺少审阅状态的岗位配置在Passkey前失败', async () => {
-    const { prepareRegisterInstitutionRoles } = await import('./orgs');
-    const { assertPasskey } = await import('@gmb/onchina-platform/authentication/passkeyClient');
+    vi.mocked(assertPasskey).mockClear();
     const fetcher = vi.spyOn(globalThis, 'fetch');
+    const auth = { ...regIdentity, institutionCidNumber: regCid, roleCodes: ['R_GOV'] } as never;
+    const input = { cidNumber: regCid, proposerRoleCode: 'R_GOV' };
     try {
-      vi.mocked(assertPasskey).mockClear();
-      await expect(prepareRegisterInstitutionRoles(auth, { cidNumber: regCid, assignmentChanges: roleRegistration(registrationState()).assignmentChanges } as never)).rejects.toThrow('核对');
-      expect(assertPasskey).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled();
+      for (const bad of [{...input,cidNumber:'other'}, {...input,proposerRoleCode:'R_OTHER'}, {...input,admins:[]}]) {
+        await expect(prepareInstitutionGovernance(auth, bad)).rejects.toThrow();
+      }
+      expect(assertPasskey).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
     } finally { fetcher.mockRestore(); }
   });
 });
 
-
-describe('登记恢复记录与最终拒绝', () => {
-  it('钱包维护载荷和已签回执在认证或提交前拒绝，浏览器旧记录不被恢复', async () => {
-    const { prepareRegisterInstitutionRoles, runInstitutionRegistration, readRegistrationReceipt } = await import('./orgs');
-    const { assertPasskey } = await import('@gmb/onchina-platform/authentication/passkeyClient');
-    const auth = { ...regIdentity, accessToken: 'retired-wallet-input', accountId: regAccount(8), institutionCidNumber: regCid } as never;
-    const sign = vi.fn(), remember = vi.fn();
-    const fetcher = vi.spyOn(globalThis, 'fetch');
-    let stored = '';
-    vi.stubGlobal('sessionStorage', { getItem: () => stored, setItem: vi.fn(), removeItem: vi.fn() });
-    try {
-      vi.mocked(assertPasskey).mockClear();
-      for (const retired of [{ admins: [] }, { walletChanges: { added: [], removed: [], replaced: [] } }, { mode: 'SELF', newWallet: regAccount(7) }]) {
-        const expected = { ...roleRegistration(registrationState()), ...retired };
-        const pending = {mode:'registration' as const,...regIdentity, requestId: 'institution-governance-retired-wallet', cidNumber: regCid, accountId: regAccount(8), signature: '0x' + '55'.repeat(64), reviewedBlockNumber: 10, expected };
-        stored = JSON.stringify(pending);
-        expect(readRegistrationReceipt(auth, regCid)).toBeNull();
-        await expect(prepareRegisterInstitutionRoles(auth, expected as never)).rejects.toThrow('不接收');
-        await expect(runInstitutionRegistration({ auth, cidNumber: regCid, input: null, pending: pending as never, sign, remember, check: () => {} })).rejects.toThrow('不接收');
-      }
-      expect(fetcher).not.toHaveBeenCalled(); expect(assertPasskey).not.toHaveBeenCalled();
-      expect(sign).not.toHaveBeenCalled(); expect(remember).not.toHaveBeenCalled();
-      expect(sessionStorage.removeItem).not.toHaveBeenCalled();
-    } finally { fetcher.mockRestore(); vi.unstubAllGlobals(); }
-  });
-
-  it('停用名单输入和原签名在认证或广播前拒绝', async () => {
-    vi.resetModules();
-    const { prepareRegisterInstitutionRoles, runInstitutionRegistration, saveRegistrationReceipt, readRegistrationReceipt } = await import('./orgs');
-    const { assertPasskey } = await import('@gmb/onchina-platform/authentication/passkeyClient');
-    const auth = {accessToken:'retired-input',accountId:regAccount(8),institutionCidNumber:regCid} as never;
-    const expected = {cidNumber:regCid,expectedStateHash:'0x'+'ab'.repeat(32),admins:[{accountId:regAccount(2)}]};
-    const pending = {requestId:'institution-governance-retired',cidNumber:regCid,accountId:regAccount(8),signature:'0x'+'55'.repeat(64),expected,reviewedBlockNumber:10};
-    const fetcher=vi.spyOn(globalThis,'fetch').mockResolvedValue(new Response(JSON.stringify({code:2004,message:'旧名单动作停用'}),{status:409}));
-    const sign=vi.fn(),remember=vi.fn();
-    try {
-      vi.mocked(assertPasskey).mockClear();
-      await expect(prepareRegisterInstitutionRoles(auth,expected as never)).rejects.toThrow('不接收');
-      expect(assertPasskey).not.toHaveBeenCalled();expect(fetcher).not.toHaveBeenCalled();
-      await expect(runInstitutionRegistration({auth,cidNumber:regCid,input:null,pending:pending as never,sign,remember,check:()=>{}})).rejects.toThrow('不接收');
-      expect(fetcher).not.toHaveBeenCalled();
-      expect(sign).not.toHaveBeenCalled();expect(remember).not.toHaveBeenCalled();
-    } finally {fetcher.mockRestore();vi.resetModules();}
-  });
-
-  it('正常岗位配置回执按签名账户、办理机构和目标隔离', async () => {
-    vi.resetModules();
-    const { saveRegistrationReceipt, readRegistrationReceipt } = await import('./orgs');
-    const storage = new Map<string, string>();
-    vi.stubGlobal('sessionStorage', { getItem: (key: string) => storage.get(key) ?? null, setItem: (key: string, value: string) => storage.set(key, value), removeItem: (key: string) => storage.delete(key) });
-    const auth = { ...regIdentity, accountId: regAccount(8), institutionCidNumber: 'ZS001-FRG07-249474503-2026' } as never;
-    const receipt = {mode:'registration' as const,...regIdentity, requestId: 'institution-governance-stored', cidNumber: regCid, accountId: regAccount(8), signature: '0x' + '55'.repeat(64), reviewedBlockNumber: 10,
-      expected: roleRegistration(registrationState()) };
-    try {
-      saveRegistrationReceipt(auth, regCid, receipt);
-      expect(readRegistrationReceipt(auth, regCid)).toEqual(receipt);
-      const pure={...receipt,expected:roleRegistration(registrationState())};
-      saveRegistrationReceipt(auth,regCid,pure);
-      expect(readRegistrationReceipt(auth,regCid)).toEqual(pure);
-      expect(readRegistrationReceipt({ ...auth as object, personCid: regPerson(7) } as never, regCid)).toBeNull();
-      expect(readRegistrationReceipt(auth, 'different-target')).toBeNull();
-      saveRegistrationReceipt(auth, regCid, null); expect(readRegistrationReceipt(auth, regCid)).toBeNull();
-    } finally { vi.unstubAllGlobals(); vi.resetModules(); }
-  });
-  it('链端明确拒绝后清理原签名；结果不确定或回读不符时保持恢复记录', async () => {
-    vi.resetModules();
-    const { runInstitutionRegistration } = await import('./orgs');
-    const before = registrationState();
-    const pending = {mode:'registration' as const,...regIdentity, requestId: 'institution-governance-rejected', cidNumber: regCid, accountId: regAccount(8), signature: '0x' + '55'.repeat(64), reviewedBlockNumber: 10,
-      expected: roleRegistration(before) };
-    const remember = vi.fn(), sign = vi.fn();
-    const auth = { ...regIdentity, accessToken: 'fixture-session', accountId: regAccount(8),institutionCidNumber:regIdentity.actorInstitutionCid } as never;
-    let rejected = false;
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => String(path).endsWith('/submit')
-      ? new Response(JSON.stringify({ code: 2004, message: rejected ? '链端拒绝' : '会话已消费' }), { status: rejected ? 422 : 409 })
-      : new Response(JSON.stringify({ code: 0, data: before })));
-    try {
-      const run = () => runInstitutionRegistration({ auth, cidNumber: regCid, input: null, pending, sign, remember, check: () => {} });
-      await expect(run()).rejects.toThrow('已消费'); expect(remember).not.toHaveBeenCalled();
-      rejected = true; await expect(run()).rejects.toThrow('链端拒绝'); expect(remember).toHaveBeenCalledWith(null);
-      expect(sign).not.toHaveBeenCalled();
-    } finally { fetcher.mockRestore(); vi.resetModules(); }
-  });
-});
-
-
-describe('第5步通用页面与原投票语义', () => {
-  it('公权私权详情共用中文岗位表单，旧岗位码与文本任职入口消失', async () => {
-    const { buildInstitutionRoleGovernance } = await import('@gmb/onchina-platform/institutions/governance');
-    const state = registrationState();
-    const auth = { ...regIdentity,roleCodes:['R_GOV'], accountId: regAccount(9), institutionCidNumber: state.cidNumber } as never;
-    const input = buildInstitutionRoleGovernance(auth, state, { assignments: [{roleCode:'R_BUSINESS',assignments:[{personCid:regPerson(2),termStart:0,termEnd:0}]}] });
-    expect(input.actorRoleCode).toBe('R_GOV');
-    expect(input).not.toHaveProperty('admins');
-    expect(() => buildInstitutionRoleGovernance(auth, state, { addedAdmins: [] } as never)).toThrow('不接收');
-    expect(() => buildInstitutionRoleGovernance({ ...auth as object, institutionCidNumber: 'other' } as never, state, { addedAdmins: [] } as never)).toThrow('本机构');
-    expect(() => buildInstitutionRoleGovernance(auth, { ...state, moduleTag: 'pri-mgmt' }, { addedAdmins: [] } as never)).toThrow('不接收');
-  });
-  it('治理使用原call 8接口，不把提案上链误认作名册已生效', async () => {
-    vi.resetModules();
-    const { runInstitutionRegistration } = await import('./orgs');
-    const { buildInstitutionRoleGovernance } = await import('@gmb/onchina-platform/institutions/governance');
-    const state = registrationState();
-    const auth = { ...regIdentity,roleCodes:['R_GOV'], accessToken: 'self-governance', accountId: regAccount(9), institutionCidNumber: state.cidNumber } as never;
-    const input = buildInstitutionRoleGovernance(auth, state, { assignments: [{roleCode:'R_BUSINESS',assignments:[{personCid:regPerson(2),termStart:0,termEnd:0}]}] });
-    let submitted = false;
-    const bodies: { path: string; body: unknown }[] = [];
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
-      if (String(path).endsWith('/governance')) return new Response(JSON.stringify({ code: 0, data: { ...state, blockNumber: submitted ? 11 : 10 } }));
-      bodies.push({ path: String(path), body: JSON.parse(String(init?.body)) });
-      if (String(path).endsWith('/prepare')) return new Response(JSON.stringify({ code: 0, data: { cidNumber: regCid, requestId: 'institution-governance-proposal', signRequest: 'qr', expiresAt: Math.floor(Date.now()/1000)+60 } }));
-      submitted = true;
-      return new Response(JSON.stringify({ code: 0, data: { purpose: 'INSTITUTION_GOVERNANCE', cidNumber: regCid, txHash: '0x' + '77'.repeat(32), blockNumber: 11 } }));
-    });
-    const sign = vi.fn(async () => ({ accountId: regAccount(9), signature: '0x' + '55'.repeat(64) }));
-    try {
-      const result = await runInstitutionRegistration({ auth, cidNumber: regCid, input, pending: null, sign, remember: () => {}, check: () => {}, mode: 'governance' });
-      expect(result.state.roles[2].assignments[0].personCid).toBe(regPerson(3)); // 仅提案上链，名单尚未变化。 / Only the proposal is on the chain, and the list has not changed.
-      expect(bodies[0].path).toBe('/api/admin/institution/governance/prepare');
-      expect(bodies[0].body).toMatchObject({ cidNumber: regCid, proposerRoleCode: 'R_GOV', assignmentChanges: input.assignmentChanges });
-      expect(bodies[0].body).not.toHaveProperty('admins');
-      expect(bodies[0].body).not.toHaveProperty('actorRoleCode');
-      expect(bodies[0].body).not.toHaveProperty('expectedStateHash');
-      expect(sign).toHaveBeenCalledTimes(1);
-    } finally { fetcher.mockRestore(); vi.resetModules(); }
-  });
-});
-
-
-(process.env.ONCHINA_TEST_DOM ? it : it.skip)('治理操作区只打开市注册局专员任职表单',async()=>{
+(process.env.ONCHINA_TEST_DOM ? it : it.skip)('治理操作区不再提供退役的注册局任职入口',async()=>{
   vi.resetModules();
   const {createRequire}=await import('node:module');
   const {JSDOM}=createRequire(import.meta.url)(process.env.ONCHINA_TEST_DOM!);
@@ -598,21 +388,15 @@ describe('第5步通用页面与原投票语义', () => {
     return new Response(JSON.stringify({code:0,data}));
   });
   const root=createRoot(document.getElementById('wallet-root')!);
-  const props={auth:{...regIdentity,accessToken:'wallet-form',accountId:regAccount(8),institutionCidNumber:'ZS001-FRG07-249474503-2026'} as never,cidNumber:regCid,canWrite:true,onSubmitted:vi.fn()};
+  const props={auth:{...regIdentity,accessToken:'wallet-form',accountId:regAccount(8),institutionCidNumber:'ZS001-FRG07-249474503-2026'} as never,cidNumber:regCid,canWrite:true};
   try{
     await React.act(async()=>{root.render(React.createElement(InstitutionConfigurationPanel,props));});
     await React.act(async()=>{await new Promise(r=>setTimeout(r,30));});
     const buttons=[...document.querySelectorAll<HTMLButtonElement>('.ant-card-head button')];
     expect(buttons.map(button=>(button.textContent??'').replace(/\s/g,''))).toContain('转账');
     expect(document.body.textContent).not.toContain('首次治理配置');
-    const register = [...document.querySelectorAll<HTMLButtonElement>('button')]
-      .find(button => button.textContent?.replace(/\s/g, '') === '登记市注册局专员')!;
-    await React.act(async () => { register.click(); });
-    await React.act(async () => { await new Promise(r => setTimeout(r, 30)); });
-    const dialog = document.querySelector('[role="dialog"] .ant-modal-body')!;
-    expect(dialog.textContent).toContain('添加任职人员');
-    expect(dialog.textContent).not.toContain('业务权限');
-    expect(dialog.querySelector('[aria-label="初始治理阈值"]')).toBeNull();
+    expect(document.body.textContent).not.toContain('登记市注册局专员');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(fetcher.mock.calls.every(([,init])=>init?.method!=='POST')).toBe(true);
   }finally{await React.act(async()=>root.unmount());fetcher.mockRestore();dom.window.close();vi.unstubAllGlobals();vi.doUnmock('@gmb/onchina-platform/qr/useChainSign');}
 },15000);
@@ -737,10 +521,50 @@ describe('注册局机构浏览与读取失败', () => {
       });
       await c.flush();
       const query = new URL(String(fetcher.mock.calls[0]?.[0]), document.location.origin);
-      expect(query.pathname).toBe('/api/admin/address/names');
+      expect(query.pathname).toBe('/api/admin/address/items');
       expect(query.searchParams.get('provinceCode')).toBe('GZ');
       expect(query.searchParams.get('cityCode')).toBe('018');
       expect(query.searchParams.get('townCode')).toBe('013');
+    } finally {
+      fetcher.mockRestore();
+      await c.dispose();
+    }
+  });
+
+  browserTest('地址库切换辖区立即清除旧结果，失败后可重试', async () => {
+    const c = await browser();
+    const { AddressManageView } = await import('./address');
+    const page = (items: unknown[]) => new Response(JSON.stringify({ code: 0, data: { items, pageSize: 20 } }));
+    const row = { townCode: '013', addressCode: 1, addressName: '旧市地址', addressNumber: '', addressDetail: '', postalCode: '', recordVersion: 1 };
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>(resolve => { finish = resolve; });
+    const fetcher = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async () => page([row]))
+      .mockImplementationOnce(() => waiting)
+      .mockImplementationOnce(async () => page([]));
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement(AddressManageView, { auth: c.auth })));
+      const form = document.querySelector<HTMLFormElement>('.ant-card-extra form')!;
+      const inputs = [...form.querySelectorAll('input')];
+      const submit = async (values: string[]) => {
+        await c.React.act(async () => {
+          values.forEach((value, index) => {
+            const input = inputs[index];
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+            input.dispatchEvent(new window.Event('input', { bubbles: true }));
+          });
+          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await c.flush();
+      };
+      await submit(['GZ', '018', '013']);
+      expect(document.body.textContent).toContain('旧市地址');
+      await submit(['GZ', '027', '019']);
+      expect(document.body.textContent).not.toContain('旧市地址');
+      await c.React.act(async () => finish(new Response('{}', { status: 503 })));
+      await c.click('查询失败，重试');
+      expect(document.body.textContent).not.toContain('查询失败');
+      expect(new URL(String(fetcher.mock.calls[2][0]), document.location.origin).searchParams.get('cityCode')).toBe('027');
     } finally {
       fetcher.mockRestore();
       await c.dispose();
@@ -856,7 +680,7 @@ describe('注册局机构浏览与读取失败', () => {
     });
     try {
       await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }))); await c.flush();
-      const own = { ...c.auth as object, accessToken: 'city-session', institutionCode: 'CREG', institutionCidNumber: regCid, adminLevel: 'CITY', scopeCityName: '贵阳市' } as never;
+      const own = { ...c.auth as object, accessToken: 'city-session', institutionCode: 'CREG', institutionCidNumber: regCid, roleCodes: ['CITY_REGISTRY_COMMISSIONER'], adminLevel: 'CITY', scopeCityName: '贵阳市' } as never;
       await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: own, mode: 'city-registry' })));
       await c.React.act(async () => resolve(new Response(JSON.stringify({ code: 0, data: { items: [{ cidNumber: 'late-foreign', institutionCode: 'CREG' }], has_more: false } })))); await c.flush();
       expect(document.querySelector('.ant-card-head-title')?.textContent).toBe('市注册局列表');

@@ -155,10 +155,10 @@ pub mod pallet {
 
         /// 立法投票终态业务回调(立法与宪法协议),由 legislation 业务壳实现。 / Legislative voting final business callback (legislation and constitutional agreement), which is realized by the legislation business shell.
         /// 核心在 PROPOSAL_KIND_LEGISLATION 提案达终态时按 kind 广播。第1步装 `()`。 / The core broadcasts by kind when the PROPOSAL_KIND_LEGISLATION proposal reaches the final state. Step 1 Install `()`.
-        type LegislationVoteResultCallback: LegislationVoteResultCallback;
+        type LegislateVoteResultCallback: LegislateVoteResultCallback;
 
-        /// 选举投票终态业务回调。当前可接 electionvote 自身生成结果快照,后续接 admins 写入器。 / The final business of election voting is adjusted back. At present, you can receive the electionvote self-generated result snapshot, followed by the admins writer.
-        type ElectionVoteResultCallback: ElectionVoteResultCallback;
+        /// 选举投票终态业务回调。当前可接 citizenvote 自身生成结果快照,后续接 admins 写入器。 / The final business of election voting is adjusted back. At present, you can receive the citizenvote self-generated result snapshot, followed by the admins writer.
+        type CitizenVoteResultCallback: CitizenVoteResultCallback;
     }
 
     use crate::weights::WeightInfo;
@@ -241,9 +241,8 @@ pub mod pallet {
     pub type PendingProposalCleanups<T: Config> =
         StorageMap<_, Blake2_128Concat, u128, PendingCleanupStage, OptionQuery>;
 
-    /// 个人多签管理员快照。 / Individual multi-sign administrator snapshot.
-    /// 机构内部/联合提案不得写入或读取本 storage，必须使用岗位投票人快照； / The internal/joint proposal of the institution shall not be written or read to this storage, and the snapshot of the post voter must be used;
-    /// 个人多签仍以个人账户为 key。 / Personal account is still the key for multiple signatures.
+    /// 历史个人多签快照按原来的 64 人上限解码和清理。 / Historical personal multisig snapshots retain the original 64-member decoding and cleanup.
+    /// 机构投票使用岗位快照，当前个人多签由个人模块冻结名单。 / Institutional votes use role snapshots; current personal multisig freezes members in its pallet.
     #[pallet::storage]
     pub type AdminSnapshot<T: Config> = StorageDoubleMap<
         _,
@@ -251,7 +250,7 @@ pub mod pallet {
         u128,
         Blake2_128Concat,
         ProposalSubject<T::AccountId>,
-        BoundedVec<T::AccountId, ConstU32<{ primitives::multisig::MAX_PERSONAL_ADMINS }>>,
+        BoundedVec<T::AccountId, ConstU32<64>>,
         OptionQuery,
     >;
 
@@ -715,7 +714,7 @@ pub mod pallet {
         // mode-specific 投票 extrinsic 由各 sub-pallet 提供: / Mode-specific voting extrinsic is provided by each sub-pallet:
         //   - InternalVote::cast(20.0)
         //   - JointVote::cast_role_vote(21.0)
-        //   - JointVote::cast_referendum(23.1)
+        //   - CitizenVote::cast_referendum(22.4)
         // call_index 从 3 起,0/1/2 留空。 / call_index from 3, 0/1/2 left blank.
 
         #[pallet::call_index(3)]
@@ -818,8 +817,8 @@ impl<T: Config> Pallet<T> {
     pub(crate) fn execution_peak() -> Weight {
         T::InternalVoteResultCallback::execution_weight()
             .max(T::JointVoteResultCallback::execution_weight())
-            .max(T::LegislationVoteResultCallback::execution_weight())
-            .max(T::ElectionVoteResultCallback::execution_weight())
+            .max(T::LegislateVoteResultCallback::execution_weight())
+            .max(T::CitizenVoteResultCallback::execution_weight())
     }
     pub(crate) fn retry_bound() -> Weight {
         T::WeightInfo::retry_passed_proposal().max(Self::execution_peak())
@@ -830,8 +829,8 @@ impl<T: Config> Pallet<T> {
         match kind {
             PROPOSAL_KIND_INTERNAL => T::InternalVoteResultCallback::terminal_weight(),
             PROPOSAL_KIND_JOINT => T::JointVoteResultCallback::terminal_weight(),
-            PROPOSAL_KIND_LEGISLATION => T::LegislationVoteResultCallback::terminal_weight(),
-            PROPOSAL_KIND_ELECTION => T::ElectionVoteResultCallback::terminal_weight(),
+            PROPOSAL_KIND_LEGISLATION => T::LegislateVoteResultCallback::terminal_weight(),
+            PROPOSAL_KIND_ELECTION => T::CitizenVoteResultCallback::terminal_weight(),
             _ => Weight::zero(),
         }
     }
@@ -850,8 +849,8 @@ impl<T: Config> Pallet<T> {
     pub(crate) fn terminal_peak() -> Weight {
         T::InternalVoteResultCallback::terminal_weight()
             .max(T::JointVoteResultCallback::terminal_weight())
-            .max(T::LegislationVoteResultCallback::terminal_weight())
-            .max(T::ElectionVoteResultCallback::terminal_weight())
+            .max(T::LegislateVoteResultCallback::terminal_weight())
+            .max(T::CitizenVoteResultCallback::terminal_weight())
     }
     pub(crate) fn budget_items(limit: u32, budget: Weight, base: Weight, per: Weight) -> usize {
         let remaining = budget.saturating_sub(base);

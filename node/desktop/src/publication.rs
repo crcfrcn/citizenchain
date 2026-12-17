@@ -123,7 +123,7 @@ pub fn publish_desktop_rpc_certificate(app: &tauri::AppHandle) -> Result<(), Str
     }
     let directory = crate::security::chain_data_dir(
         &crate::security::default_data_root()?,
-        primitives::core_const::CHAIN_ID,
+        genesis::core_const::CHAIN_ID,
     )?;
     // 在既有目录工具创建/设权之前检查，避免顺着异常链接修改其它位置的权限。 / Check before creating/positioning the existing directory tool to avoid modifying the permissions of other locations along the abnormal link.
     match std::fs::symlink_metadata(&directory) {

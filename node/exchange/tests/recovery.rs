@@ -66,7 +66,7 @@ impl Fixture {
                 expires_at: 100_000,
             })
         };
-        let m = runtime::transaction::build_signing_material_from_call(call.clone(), genesis, 0, 1, 1);
+        let m = runtime::Transaction::build_signing_material_from_call(call.clone(), genesis, 0, 1, 1);
         let request = Prepared {
             genesis,
             account,
@@ -83,7 +83,7 @@ impl Fixture {
             fee: if swap { "0" } else { "10" }.into(),
             pq_registered: false,
         };
-        let signature = runtime::transaction::sign_material_with_pair(&m, &pair);
+        let signature = runtime::Transaction::sign_material_with_pair(&m, &pair);
         let encoded = assemble(&request, &format!("0x{}", hex::encode(signature.0))).unwrap();
         Self {
             root,

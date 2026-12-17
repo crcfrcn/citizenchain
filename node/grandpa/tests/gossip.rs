@@ -1,4 +1,5 @@
-use super::{super::NEIGHBOR_REBROADCAST_PERIOD, environment::SharedVoterSetState, *};
+use super::*;
+use crate::{communication::NEIGHBOR_REBROADCAST_PERIOD, environment::SharedVoterSetState};
 use crate::communication;
 use sc_network::config::Role;
 use sc_network_gossip::Validator as GossipValidatorT;
@@ -909,8 +910,8 @@ fn never_gossips_round_messages_to_light_clients() {
             auth_data: Vec::new(),
         };
 
-        communication::gossip::GossipMessage::<Block>::Commit(
-            communication::gossip::FullCommitMessage {
+        crate::gossip::GossipMessage::<Block>::Commit(
+            crate::gossip::FullCommitMessage {
                 round: Round(2),
                 set_id: SetId(0),
                 message: commit,
@@ -973,8 +974,8 @@ fn only_gossip_commits_to_peers_on_same_set() {
             auth_data: Vec::new(),
         };
 
-        communication::gossip::GossipMessage::<Block>::Commit(
-            communication::gossip::FullCommitMessage {
+        crate::gossip::GossipMessage::<Block>::Commit(
+            crate::gossip::FullCommitMessage {
                 round: Round(1),
                 set_id: SetId(1),
                 message: commit,
@@ -1018,8 +1019,8 @@ fn expire_commits_from_older_rounds() {
             auth_data: Vec::new(),
         };
 
-        communication::gossip::GossipMessage::<Block>::Commit(
-            communication::gossip::FullCommitMessage {
+        crate::gossip::GossipMessage::<Block>::Commit(
+            crate::gossip::FullCommitMessage {
                 round: Round(round),
                 set_id: SetId(set_id),
                 message: commit,

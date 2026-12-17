@@ -47,8 +47,7 @@
   "bundle": {
     "active": true,
     "resources": {
-      "../assets/icons/": "icons/",
-      "../onchina/platform/codes/china.sqlite": "china.sqlite"
+      "../assets/icons/": "icons/"
     },
     "icon": [
       "../assets/icons/32x32.png",

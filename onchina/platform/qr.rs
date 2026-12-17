@@ -400,7 +400,7 @@ pub fn parse_sign_response(raw: &str) -> Result<SignResponseEnvelope, QrParseErr
     };
     let public = body.q.as_deref().map(decode).transpose()?;
     let raw_signature = decode(&body.s)?;
-    let signature = runtime::transaction::mldsa::join_signature_parts(public.as_deref(), &raw_signature)
+    let signature = runtime::extrinsic::join_signature_parts(public.as_deref(), &raw_signature)
         .map_err(|error| QrParseError::BadField(error.into()))?;
     let signature = format!("0x{}", hex::encode(signature));
     if body.o.is_some() != body.r.is_some() {

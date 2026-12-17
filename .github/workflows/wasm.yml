@@ -8,6 +8,7 @@ run-name: 公民链·WASM·v${{ inputs.version }}
       version: {description: '读取链上spec_version后加1的目标整数版本', required: true, type: string}
       transaction_version: {description: '读取链上transaction_version后加1的目标整数版本', required: true, type: string}
       runtime_base: {description: '本机节点读取的Runtime基线JSON，仅属于本轮任务', required: true, type: string}
+      operation: {description: '构建进入运行期并切换 GRANDPA 按标准门槛的候选', required: false, default: false, type: boolean}
 concurrency:
   group: "${{ github.repository }}-wasm-${{ github.event_name }}"
   cancel-in-progress: false
@@ -18,6 +19,7 @@ env:
   CITIZENCHAIN_RELEASE_VERSION: "${{ inputs.version }}"
   CITIZENCHAIN_RUNTIME_TRANSACTION_VERSION: "${{ inputs.transaction_version }}"
   CITIZENCHAIN_RUNTIME_BASE: "${{ inputs.runtime_base }}"
+  CITIZENCHAIN_RUNTIME_OPERATION: "${{ inputs.operation && '1' || '0' }}"
   CITIZENCHAIN_SOURCE_SHA: "${{ github.sha }}"
 jobs:
   prepare:
@@ -74,8 +76,8 @@ jobs:
           target/build/wasm/cargo-target/release/deps
           target/build/wasm/cargo-target/release/incremental
           target/cache/wasm/npm
-        key: &cacheKey citizenchain-wasm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/package-lock.json', 'node/frontend/package-lock.json', 'onchina/platform/frontend/package-lock.json', 'onchina/registry/frontend/package-lock.json', 'onchina/legislation/frontend/package-lock.json', 'onchina/private/frontend/package-lock.json', 'onchina/judicial/frontend/package-lock.json', 'onchina/personal/frontend/package-lock.json', 'onchina/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: 'citizenchain-wasm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/package-lock.json'', ''node/frontend/package-lock.json'', ''onchina/platform/frontend/package-lock.json'', ''onchina/registry/frontend/package-lock.json'', ''onchina/legislation/frontend/package-lock.json'', ''onchina/private/frontend/package-lock.json'', ''onchina/judicial/frontend/package-lock.json'', ''onchina/personal/frontend/package-lock.json'', ''onchina/citizenpay/frontend/package-lock.json'') }}-'
+        key: &cacheKey citizenchain-wasm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onchina/platform/frontend/package-lock.json', 'onchina/registry/frontend/package-lock.json', 'onchina/legislation/frontend/package-lock.json', 'onchina/private/frontend/package-lock.json', 'onchina/judicial/frontend/package-lock.json', 'onchina/personal/frontend/package-lock.json', 'onchina/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: 'citizenchain-wasm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onchina/platform/frontend/package-lock.json'', ''onchina/registry/frontend/package-lock.json'', ''onchina/legislation/frontend/package-lock.json'', ''onchina/private/frontend/package-lock.json'', ''onchina/judicial/frontend/package-lock.json'', ''onchina/personal/frontend/package-lock.json'', ''onchina/citizenpay/frontend/package-lock.json'') }}-'
     - name: 执行锁定源码测试
       run: |
         cargo --config config.toml test --locked --release -p runtime --all-targets

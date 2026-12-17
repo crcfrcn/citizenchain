@@ -688,11 +688,11 @@ impl EthRpcServer for Ethereum {
     }
     async fn chain_id(&self) -> RpcResult<U256> {
         self.ensure_ready()?;
-        Ok(primitives::core_const::ETHEREUM_CHAIN_ID.into())
+        Ok(genesis::core_const::ETHEREUM_CHAIN_ID.into())
     }
     async fn net_version(&self) -> RpcResult<String> {
         self.ensure_ready()?;
-        Ok(primitives::core_const::ETHEREUM_CHAIN_ID.to_string())
+        Ok(genesis::core_const::ETHEREUM_CHAIN_ID.to_string())
     }
     async fn web3_client_version(&self) -> RpcResult<String> {
         self.ensure_ready()?;
@@ -781,7 +781,7 @@ impl EthRpcServer for Ethereum {
             }
             None => 0,
         };
-        Ok(U256::from(total) * U256::from(primitives::core_const::NATIVE_TO_ETH_RATIO))
+        Ok(U256::from(total) * U256::from(genesis::core_const::NATIVE_TO_ETH_RATIO))
     }
     async fn get_code(&self, address: H160, at: BlockNumberOrTagOrHash) -> RpcResult<Bytes> {
         self.ensure_ready()?;
@@ -1283,7 +1283,7 @@ pub(crate) async fn initialize(
             .revive()
             .chain_id()
             .unvalidated())?;
-    if id != primitives::core_const::ETHEREUM_CHAIN_ID {
+    if id != genesis::core_const::ETHEREUM_CHAIN_ID {
         return Err(ClientError::ChainMismatch.into());
     }
     let pool = sqlx::sqlite::SqlitePoolOptions::new()

@@ -9,7 +9,7 @@ use identity::{
     CandidateIdentityPayload, CidNumberBound, CitizenIdentityAuthority, CitizenIdentityLevel,
     CitizenSex, CitizenStatus, VotingIdentityPayload,
 };
-use primitives::citizen_const::{CITIZEN_ISSUANCE_HIGH_REWARD, CITIZEN_ISSUANCE_MAX_COUNT};
+use citizenissue::{CITIZEN_ISSUANCE_HIGH_REWARD, CITIZEN_ISSUANCE_MAX_COUNT};
 use sp_runtime::{traits::IdentityLookup, BuildStorage};
 
 type Block = frame_system::mocking::MockBlock<Test>;
@@ -218,8 +218,8 @@ fn new_test_ext() -> sp_io::TestExternalities {
 
 /// 按 tag 生成真实规则公民 CID 号(格式/校验和/机构码全合规)。 / Generate the real rule citizen CID number by tag (format/checksum/institution code fully compliant).
 fn citizen_cid_number(tag: &str) -> Vec<u8> {
-    primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: tag,
             p1: "1",
             province_code: "GD",
@@ -236,7 +236,7 @@ fn citizen_cid_number(tag: &str) -> Vec<u8> {
 
 /// 测试注册局机构 CID；管理员账户 100 只作为外层签名 origin。 / Test registry agency CID; 100 administrator accounts can only be used as the outer signature origin.
 fn registrar_cid_number() -> CidNumberBound {
-    primitives::cid::country::country_zf::COUNTRY_ZF[5]
+    genesis::cid::country::country_zf::COUNTRY_ZF[5]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -244,9 +244,9 @@ fn registrar_cid_number() -> CidNumberBound {
         .expect("registrar cid number should fit")
 }
 
-/// 测试管理员只有任职注册局省专员岗位后才能执行占号和身份登记。 / The test administrator can only carry out number occupation and identity registration after serving as the provincial commissioner of the registration bureau.
+/// 测试经办人须在任联邦注册局专员才能占号和登记身份。 / The test registrar must hold an active Federal Registry Commissioner appointment to reserve a CID and register an identity.
 fn registrar_role_code() -> identity::RoleCodeBound {
-    primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER
+    entitybase::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER
         .to_vec()
         .try_into()
         .expect("registrar role code should fit")

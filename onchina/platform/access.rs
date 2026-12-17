@@ -181,7 +181,7 @@ pub mod rules {
 
     fn has_commissioner_role(ctx: &AdminAuthContext) -> bool {
         is_registry_context(ctx) && ctx.roles.iter().any(|role| {
-            primitives::roles::is_registry_commissioner_role(
+            entitybase::roles::is_registry_commissioner_role(
                 ctx.institution_cid_number.as_bytes(), role.code.as_bytes(),
             )
         })

@@ -226,7 +226,7 @@ pub fn describe_module(
 ) -> ModuleDescription {
     let mut capabilities = BTreeMap::new();
     let mut workspaces = BTreeMap::new();
-    for info in primitives::cid::code::INSTITUTION_CODE_INFOS {
+    for info in genesis::cid::code::INSTITUTION_CODE_INFOS {
         let code = info.institution_code_text;
         if let Some((caps, kind, sections)) = declaration(code) {
             capabilities.insert(code.into(), caps);
@@ -926,7 +926,7 @@ pub(crate) fn module_directory() -> Result<PathBuf, String> {
         }
         return Ok(path);
     }
-    Ok(private::national_data_dir(primitives::core_const::CHAIN_ID)?.join("modules"))
+    Ok(private::national_data_dir(genesis::core_const::CHAIN_ID)?.join("modules"))
 }
 pub(crate) fn valid_id(id: &str) -> bool {
     !id.is_empty()
@@ -979,7 +979,7 @@ pub(crate) fn validate_description(value: &ModuleDescription) -> Result<(), Stri
         .capabilities
         .keys()
         .chain(value.workspaces.keys())
-        .any(|code| primitives::cid::code::institution_code_from_str(code).is_none())
+        .any(|code| genesis::cid::code::institution_code_from_str(code).is_none())
     {
         return Err("unknown institution capability code".into());
     }

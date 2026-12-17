@@ -186,8 +186,8 @@ impl TestInternalVoteProvider {
         who: &AccountId32,
     ) -> bool {
         let expected_cid = match institution_code {
-            engingcore::types::NRC => primitives::cid::country::country_cb::COUNTRY_CB[0].cid_number,
-            engingcore::types::PRC => primitives::cid::country::country_cb::COUNTRY_CB[1].cid_number,
+            engingcore::types::NRC => genesis::cid::country::country_cb::COUNTRY_CB[0].cid_number,
+            engingcore::types::PRC => genesis::cid::country::country_cb::COUNTRY_CB[1].cid_number,
             _ => return false,
         };
         cid_number == expected_cid.as_bytes() && who == &AccountId32::new([1u8; 32])
@@ -204,7 +204,7 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
         business_action_id: &entitybase::BusinessActionId<Vec<u8>>,
         operation: entitybase::RolePermissionOperation,
     ) -> bool {
-        role_subject.role_code == primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+        role_subject.role_code == entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
             && business_action_id.module_tag == crate::MODULE_TAG
             && business_action_id.action_code
                 == entitybase::business_action::ACTION_RESOLUTION_ISSUANCE
@@ -218,10 +218,10 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
         operation: entitybase::RolePermissionOperation,
     ) -> bool {
         let valid_cid = [
-            primitives::cid::country::country_cb::COUNTRY_CB[0]
+            genesis::cid::country::country_cb::COUNTRY_CB[0]
                 .cid_number
                 .as_bytes(),
-            primitives::cid::country::country_cb::COUNTRY_CB[1]
+            genesis::cid::country::country_cb::COUNTRY_CB[1]
                 .cid_number
                 .as_bytes(),
         ]
@@ -238,7 +238,7 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
     ) -> Vec<entitybase::RoleSubject<Vec<u8>, Vec<u8>>> {
         let role_subject = entitybase::RoleSubject {
             cid_number: cid_number.to_vec(),
-            role_code: primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER.to_vec(),
+            role_code: entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER.to_vec(),
         };
         Self::role_has_permission(&role_subject, business_action_id, operation)
             .then_some(role_subject)
@@ -249,7 +249,7 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
 
 impl engingcore::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleAuthorization {
     fn is_active_assignment(cid_number: &[u8], who: &AccountId32, role_code: &[u8]) -> bool {
-        role_code == primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+        role_code == entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
             && [engingcore::types::NRC, engingcore::types::PRC]
                 .into_iter()
                 .any(|code| {
@@ -350,8 +350,8 @@ impl engingcore::Config for Test {
     type TimeProvider = TestTimeProvider;
     type WeightInfo = ();
     type TrackHandlers = (InternalVote, ());
-    type LegislationVoteResultCallback = ();
-    type ElectionVoteResultCallback = ();
+    type LegislateVoteResultCallback = ();
+    type CitizenVoteResultCallback = ();
 }
 
 impl internalvote::Config for Test {
@@ -465,7 +465,7 @@ fn reason_ok() -> pallet::ReasonOf<Test> {
 }
 
 fn actor_cid_number() -> engingcore::types::CidNumber {
-    primitives::cid::country::country_cb::COUNTRY_CB[0]
+    genesis::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -474,21 +474,21 @@ fn actor_cid_number() -> engingcore::types::CidNumber {
 }
 
 fn committee_role_code() -> engingcore::types::RoleCode {
-    primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+    entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
         .to_vec()
         .try_into()
         .expect("committee role code should fit")
 }
 
 fn director_role_code() -> engingcore::types::RoleCode {
-    primitives::governance_skeleton::ROLE_CODE_DIRECTOR
+    entitybase::roles::ROLE_CODE_DIRECTOR
         .to_vec()
         .try_into()
         .expect("director role code should fit")
 }
 
 fn reserve_council_accounts() -> Vec<AccountId32> {
-    primitives::cid::country::country_cb::COUNTRY_CB
+    genesis::cid::country::country_cb::COUNTRY_CB
         .iter()
         .skip(1)
         .map(|n| AccountId32::new(n.main_account))

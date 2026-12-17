@@ -2,8 +2,8 @@
 use super::*;
 use codec::{DecodeAll, Encode};
 fn person(kind: &str, seed: &str) -> String {
-    primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: seed,
             p1: "1",
             province_code: "GD",
@@ -35,6 +35,7 @@ fn fixture() -> InstitutionRolesState {
         role_name: "岗位一".into(),
         term_required: false,
         seats: 2,
+        minimum_assignments: None,
         active: true,
         permissions: vec![InstitutionRolePermissionInfo {
             module_tag: "multisig".into(),

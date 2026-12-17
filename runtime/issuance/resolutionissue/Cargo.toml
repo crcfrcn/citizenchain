@@ -20,7 +20,7 @@ sp-io = { workspace = true }
 sp-std = { workspace = true }
 engingcore = { path = "../../votingengine/engingcore", default-features = false }
 jointvote = { path = "../../votingengine/jointvote", default-features = false }
-primitives = { path = "../../primitives", default-features = false }
+genesis = { path = "../../genesis", default-features = false }
 entitybase = { path = "../../entity/entitybase", default-features = false }
 
 [features]
@@ -37,7 +37,7 @@ std = [
     "sp-std/std",
     "engingcore/std",
     "jointvote/std",
-    "primitives/std",
+    "genesis/std",
     "entitybase/std",
 ]
 runtime-benchmarks = [

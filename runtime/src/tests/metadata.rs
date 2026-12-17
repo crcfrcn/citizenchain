@@ -1,328 +1,1355 @@
-//! Runtime 元数据、模块索引和公开调用约定。
+//! Runtime 元数据及协议金标。 / Runtime metadata and protocol vectors.
 
 use super::*;
+use codec::{DecodeAll, Encode};
+use entitybase::{
+    InstitutionGovernanceAction, InstitutionPolicyAction, InstitutionRoleMutation,
+    InstitutionRoleStatus, RolePermissionChange, RolePermissionSpec,
+};
+use serde_json::{json, Value};
 
-#[test]
-fn engine_core_package_keeps_voting_engine_chain_contract() {
-    use codec::Encode;
+const CID: &str = "LN001-NRC0G-944805165-2026";
+const PEOPLE: [&str; 2] = ["CN220-CTZN2-198805200-2026", "CN951-CTZN1-539598435-2026"];
 
-    let metadata = serde_json::to_value(Runtime::metadata().1).expect("真实Runtime元数据");
-    let metadata = &metadata["V14"];
-    let pallet = metadata["pallets"]
-        .as_array()
-        .expect("pallets")
-        .iter()
-        .find(|pallet| pallet["name"] == "VotingEngine")
-        .expect("包名改变不能更改链上VotingEngine名称");
-    assert_eq!(pallet["index"], 9);
-    assert_eq!(pallet["storage"]["prefix"], "VotingEngine");
-    let types = metadata["types"]["types"].as_array().expect("types");
-    let call = &types
-        .iter()
-        .find(|ty| ty["id"] == pallet["calls"]["ty"])
-        .expect("VotingEngine调用类型")["type"];
-    assert_eq!(call["path"][0], "engingcore");
-    let calls = call["def"]["variant"]["variants"]
-        .as_array()
-        .expect("calls");
-    assert_eq!(
-        calls
-            .iter()
-            .map(|call| (
-                call["name"].as_str().expect("call name"),
-                call["index"].as_u64().expect("call index"),
-            ))
-            .collect::<Vec<_>>(),
+fn fixture_path(name: &str) -> std::path::PathBuf {
+    std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("genesis/gold")
+        .join(name)
+}
+
+fn hex(bytes: impl AsRef<[u8]>) -> String {
+    format!("0x{}", hex::encode(bytes))
+}
+
+fn permission(module: &[u8]) -> RolePermissionSpec {
+    RolePermissionSpec {
+        business_action_id: entitybase::BusinessActionId {
+            module_tag: module.to_vec(),
+            action_code: 0,
+        },
+        operation: entitybase::RolePermissionOperation::Propose,
+    }
+}
+
+const INSTITUTION_NAMES: [(&str, &str); 6] = [
+    ("full_name", "合成机构全称"),
+    ("short_name", "合成机构"),
+    ("full_name_zh", "合成机构中文全称"),
+    ("short_name_zh", "合成机构中文简称"),
+    ("full_name_en", "Synthetic Institution Full Name"),
+    ("short_name_en", "Synthetic Inst."),
+];
+
+fn initial_admin_people() -> Vec<Vec<u8>> {
+    PEOPLE.into_iter().chain(["CN221-CTZN2-198805200-2026"])
+        .map(|person| person.as_bytes().to_vec()).collect()
+}
+
+fn institution_call(name: &str) -> RuntimeCall {
+    let private = name.contains("private");
+    let base = if private {
+        "LN001-CCOR0-944805165-2026"
+    } else {
+        "LN001-CGOV0-944805165-2026"
+    };
+    let cid = if name.starts_with("configure_")
+        || name.contains("_policy")
+        || name.starts_with("add_")
+        || name.starts_with("update_")
+    {
+        base
+    } else {
+        CID
+    };
+    let (governance_cid, governance_role) = if private {
+        (genesis::genesis::CITIZENCHAIN_FOUNDATION.cid_number,
+            b"GENESIS_PROGRAMMER".as_slice())
+    } else {
+        use genesis::cid::{code::{institution_code_from_cid_number, NJD}, country::country_sf::COUNTRY_SF};
+        let court = COUNTRY_SF.iter().find(|item| institution_code_from_cid_number(item.cid_number) == Some(NJD)).unwrap();
+        (court.cid_number, b"CHIEF_JUSTICE".as_slice())
+    };
+    let action = InstitutionGovernanceAction {
+        role_mutations: vec![],
+        assignment_changes: vec![entitybase::InstitutionRoleAssignmentChange {
+            role_code: governance_role.to_vec(),
+            assignments: vec![entitybase::InstitutionAssignmentTarget {
+                person_cid: PEOPLE[0].as_bytes().to_vec(), term_start: 0, term_end: 0,
+                assignment_source: entitybase::InstitutionAssignmentSource::InstitutionGovernance,
+                assignment_source_ref: vec![], assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+            }],
+        }],
+        legal_representative_change: None,
+    };
+    let policy = InstitutionPolicyAction {
+        permission_changes: vec![RolePermissionChange {
+            role_code: b"R_POLICY".to_vec(),
+            permissions: vec![permission(b"multisig")],
+        }],
+        threshold: Some(2),
+    };
+    macro_rules! build {
+        ($module:ident, $variant:ident) => {{
+            let call = if matches!(
+                name,
+                "register_public_institution" | "register_private_institution"
+            ) {
+                $module::Call::<Runtime>::register_institution {
+                    cid_number: base.as_bytes().to_vec().try_into().unwrap(),
+                    registration: entitybase::institution_governance::NewInstitutionRegistration {
+                        initial: if name == "register_public_institution" {
+                            entitybase::registration::InitialInstitutionRoles {
+                                system_administrators: vec![PEOPLE[0].as_bytes().to_vec()],
+                                account_administrators: initial_admin_people(),
+                                roles: vec![InstitutionRoleMutation::Create {
+                                    role_name: b"Payment operator".to_vec(),
+                                    term_required: false,
+                                    seats: 2,
+                                    permissions: vec![permission(b"citizenpay")],
+                                    assignments: vec![],
+                                }],
+                            }
+                        } else {
+                            entitybase::registration::InitialInstitutionRoles { account_administrators: initial_admin_people(), ..Default::default() }
+                        },
+                        names: INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec()),
+                        town_code: vec![],
+                        parent_cid: None,
+                        representative: entitybase::LegalRepresentative {
+                            family_name: "李".as_bytes().to_vec(),
+                            given_name: "明".as_bytes().to_vec(),
+                            person_cid: PEOPLE[0].as_bytes().to_vec(),
+                        },
+                    },
+                    actor_cid_number: b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap(),
+                    actor_role_code: b"RCHAIR".to_vec().try_into().unwrap(),
+                }
+            } else if name.starts_with("update_") {
+                $module::Call::<Runtime>::update_institution {
+                    cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
+                    full_name: INSTITUTION_NAMES[0]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    short_name: INSTITUTION_NAMES[1]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    full_name_zh: INSTITUTION_NAMES[2]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    short_name_zh: INSTITUTION_NAMES[3]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    full_name_en: INSTITUTION_NAMES[4]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    short_name_en: INSTITUTION_NAMES[5]
+                        .1
+                        .as_bytes()
+                        .to_vec()
+                        .try_into()
+                        .unwrap(),
+                    actor_cid_number: b"ZS001-FRG07-249474503-2026".to_vec(),
+                    actor_role_code: b"RCHAIR".to_vec(),
+                }
+            } else if name.starts_with("configure_") {
+                let is_policy = name.ends_with("_policy");
+                $module::Call::<Runtime>::configure_institution {
+                    cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
+                    role_code: b"LR".to_vec().try_into().unwrap(),
+                    request: entitybase::institution_governance::ConfigurationRequest {
+                        change: entitybase::institution_governance::InstitutionConfiguration {
+                            role_mutations: if is_policy {
+                                vec![]
+                            } else {
+                                vec![InstitutionRoleMutation::Configure {
+                                    role_code: b"R_POLICY".to_vec(), term_required: true,
+                                    seats: 2, role_status: InstitutionRoleStatus::Active,
+                                }]
+                            },
+                            assignment_changes: vec![],
+                            policy: is_policy.then_some(policy),
+                        },
+                        expected: [9; 32],
+                        expires_at: 2_000_000_000,
+                    },
+                    approvals: vec![],
+                }
+            } else if name.starts_with("add_") {
+                $module::Call::<Runtime>::add_institution_account {
+                    cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
+                    account_names: vec!["业务账户".as_bytes().to_vec().try_into().unwrap()]
+                        .try_into()
+                        .unwrap(),
+                    request_id: None,
+                }
+            } else {
+                $module::Call::<Runtime>::institution_governance {
+                    cid_number: governance_cid.as_bytes().to_vec().try_into().unwrap(),
+                    action,
+                    actor_cid_number: governance_cid.as_bytes().to_vec(),
+                    proposer_role_code: governance_role.to_vec().try_into().unwrap(),
+                }
+            };
+            RuntimeCall::$variant(call)
+        }};
+    }
+    if private {
+        build!(privateentity, PrivateEntity)
+    } else {
+        build!(publicentity, PublicEntity)
+    }
+}
+
+pub(super) fn call_for(name: &str) -> RuntimeCall {
+    match name {
+        "cast_referendum" => RuntimeCall::CitizenVote(citizenvote::Call::cast_referendum {
+            proposal_id: 99,
+            approve: true,
+        }),
+        "propose_issuance" => {
+            RuntimeCall::ResolutionIssue(resolutionissue::Call::propose_issuance {
+                actor_cid_number: CID.as_bytes().to_vec().try_into().unwrap(),
+                proposer_role_code: b"COMMITTEE_MEMBER".to_vec().try_into().unwrap(),
+                reason: "紧急救灾".as_bytes().to_vec().try_into().unwrap(),
+                total_amount: 50_000_000,
+                allocations: [0xa1, 0xa2]
+                    .into_iter()
+                    .map(|byte| resolutionissue::proposal::RecipientAmount {
+                        recipient_account_id: AccountId::from([byte; 32]),
+                        amount: 0,
+                    })
+                    .collect::<Vec<_>>()
+                    .try_into()
+                    .unwrap(),
+            })
+        }
+        "batch" | "batch_all" | "force_batch" => {
+            let calls = (0..8)
+                .map(|_| {
+                    RuntimeCall::Onchain(onchain::pallet::Call::transfer_with_remark {
+                        beneficiary_account_id: AccountId::from([0xaa; 32]),
+                        amount: 10_500,
+                        remark: "转账".as_bytes().to_vec().try_into().unwrap(),
+                    })
+                })
+                .collect();
+            RuntimeCall::Utility(match name {
+                "batch" => pallet_utility::Call::batch { calls },
+                "batch_all" => pallet_utility::Call::batch_all { calls },
+                _ => pallet_utility::Call::force_batch { calls },
+            })
+        }
+        "register_public_institution"
+        | "register_private_institution"
+        | "update_public_institution_info"
+        | "update_private_institution_info"
+        | "propose_public_institution_governance"
+        | "propose_private_institution_governance"
+        | "configure_public_institution_policy"
+        | "configure_public_institution_role"
+        | "add_public_institution_account"
+        | "configure_private_institution_policy"
+        | "configure_private_institution_role"
+        | "add_private_institution_account" => institution_call(name),
+        _ => panic!("未登记的调用金标场景：{name}"),
+    }
+}
+
+fn encode_calls(value: &mut Value) {
+    assert_eq!(value["cases"].as_array().unwrap().len(), 7);
+    assert_eq!(value["institution_extensions"].as_array().unwrap().len(), 6);
+    value["institution_names"] = Value::Array(
         [
-            ("finalize_proposal", 3),
-            ("retry_passed_proposal", 4),
-            ("cancel_passed_proposal", 5),
+            ("update_public_institution_info", 30),
+            ("update_private_institution_info", 31),
         ]
-    );
-
-    // 固定既有链上调用字节；不使用更名后的类型自行生成期望值。 / Fixed the existing on-chain call bytes; do not use the renamed type to generate the expected value by itself.
-    assert_eq!(
-        RuntimeCall::VotingEngine(engingcore::Call::finalize_proposal { proposal_id: 42 }).encode(),
-        [9, 3, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    );
-    assert_eq!(
-        RuntimeCall::VotingEngine(engingcore::Call::retry_passed_proposal { proposal_id: 42 })
-            .encode(),
-        [9, 4, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
-    );
-    assert_eq!(
-        RuntimeCall::VotingEngine(engingcore::Call::cancel_passed_proposal {
-            proposal_id: 42,
-            reason: Default::default(),
+        .into_iter()
+        .map(|(name, pallet)| {
+            let mut fields: serde_json::Map<String, Value> = INSTITUTION_NAMES
+                .into_iter()
+                .map(|(key, value)| (key.into(), json!(value)))
+                .collect();
+            fields.insert(
+                "cid_number".into(),
+                json!(if pallet == 30 {
+                    "LN001-CGOV0-944805165-2026"
+                } else {
+                    "LN001-CCOR0-944805165-2026"
+                }),
+            );
+            fields.insert(
+                "actor_cid_number".into(),
+                json!("ZS001-FRG07-249474503-2026"),
+            );
+            fields.insert("actor_role_code".into(), json!("RCHAIR"));
+            json!({"name": name, "pallet_index": pallet, "call_index": 1, "fields": fields})
         })
-        .encode(),
-        [9, 5, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        .collect(),
     );
-
-    // RPC查询键必须继续使用原pallet前缀、存储名称和Blake2_128Concat编码。 / The RPC query key must continue to use the original pallet prefix, storage name and Blake2_128Concat encoding.
-    for (name, actual) in [
-        (
-            "Proposals",
-            engingcore::Proposals::<Runtime>::hashed_key_for(42u128),
-        ),
-        (
-            "ProposalVotePlans",
-            engingcore::ProposalVotePlans::<Runtime>::hashed_key_for(42u128),
-        ),
+    value["institution_registrations"] = Value::Array(
+        [
+            ("register_public_institution", 30),
+            ("register_private_institution", 31),
+        ]
+        .into_iter()
+        .map(|(name, pallet)| {
+            let mut fields: serde_json::Map<String, Value> = INSTITUTION_NAMES
+                .into_iter()
+                .map(|(key, value)| (key.into(), json!(value)))
+                .collect();
+            fields.insert(
+                "cid_number".into(),
+                json!(if pallet == 30 {
+                    "LN001-CGOV0-944805165-2026"
+                } else {
+                    "LN001-CCOR0-944805165-2026"
+                }),
+            );
+            fields.insert(
+                "actor_cid_number".into(),
+                json!("ZS001-FRG07-249474503-2026"),
+            );
+            fields.insert("actor_role_code".into(), json!("RCHAIR"));
+            fields.insert("representative_family_name".into(), json!("李"));
+            fields.insert("representative_given_name".into(), json!("明"));
+            fields.insert("representative_person_cid".into(), json!(PEOPLE[0]));
+            json!({"name": name, "pallet_index": pallet, "call_index": 0, "fields": fields})
+        })
+        .collect(),
+    );
+    use entitybase::institution_governance::{
+        configuration_message, ConfigurationRequest, ConfigurationSigner, InstitutionConfiguration,
+    };
+    let genesis: [u8; 32] =
+        hex::decode("18847a5dfd263272f2e7727836fe6582f8c4463ff48609df7b96d5e4d9dd24dd")
+            .unwrap()
+            .try_into()
+            .unwrap();
+    let cid = b"LN001-CGOV0-944805165-2026".as_slice();
+    let role = b"R_POLICY".to_vec();
+    let request = ConfigurationRequest {
+        change: InstitutionConfiguration {
+            role_mutations: vec![InstitutionRoleMutation::Configure {
+                role_code: role.clone(),
+                term_required: true,
+                seats: 2,
+                role_status: InstitutionRoleStatus::Active,
+            }],
+            assignment_changes: vec![],
+            policy: Some(InstitutionPolicyAction {
+                permission_changes: vec![RolePermissionChange {
+                    role_code: role.clone(),
+                    permissions: vec![permission(b"multisig")],
+                }],
+                threshold: Some(2),
+            }),
+        },
+        expected: [9; 32],
+        expires_at: 2_000_000_000,
+    };
+    let signer = ConfigurationSigner {
+        role: b"LR".to_vec(),
+        person: PEOPLE[0].as_bytes().to_vec(),
+    };
+    value["institution_configuration_approval"] = json!({
+        "expected_payload_hex": hex(&(genesis, cid, &request, &signer).encode()),
+        "expected_digest_hex": hex(&configuration_message(&genesis, cid, &request, &signer)),
+    });
+    {
+        use entitybase::institution_governance::{
+            appointment_message, AppointmentRequest, CommissionerAppointment, GovernmentOfficeAction,
+            GovernmentOfficeChange, InstitutionAppointment,
+        };
+        let bureau = genesis::cid::country::country_zf::COUNTRY_ZF.iter().find(|entry| {
+            genesis::cid::code::institution_code_from_cid_number(entry.cid_number) == Some(*b"FIB\0")
+        }).unwrap();
+        let target = test_cid_number(bureau.cid_number.as_bytes());
+        let request = AppointmentRequest {
+            change: InstitutionAppointment::GovernmentOffice {
+                change: GovernmentOfficeChange {
+                    role: b"DIRECTOR".to_vec(),
+                    previous: None,
+                    member: Some(CommissionerAppointment {
+                        person: PEOPLE[0].as_bytes().to_vec(),
+                        term_start: 0,
+                        term_end: 0,
+                    }),
+                },
+                action: GovernmentOfficeAction::Apply,
+            },
+            expected: [9; 32],
+            expires_at: 2_000_000_000,
+        };
+        let signer = ConfigurationSigner {
+            role: b"PRESIDENT".to_vec(),
+            person: PEOPLE[0].as_bytes().to_vec(),
+        };
+        value["institution_appointment_approval"] = json!({
+            "expected_payload_hex": hex((genesis, &target, &request, &signer).encode()),
+            "expected_digest_hex": hex(appointment_message(
+                &genesis, &target, &request, &signer.role, &signer.person,
+            )),
+        });
+    }
+    let target_cid = genesis::cid::country::country_cb::COUNTRY_CB[1].cid_number;
+    let target = test_cid_number(target_cid.as_bytes());
+    let members = (0..7).map(|index| real_cid_number(&format!("reserve-appointment-gold-{index}"), "CTZN", "0")).collect();
+    let request = entitybase::institution_governance::AppointmentRequest {
+        change: entitybase::institution_governance::InstitutionAppointment::ReserveMembers(members),
+        expected: [8; 32],
+        expires_at: 2_000_000_000,
+    };
+    let call = RuntimeCall::PublicEntity(publicentity::Call::appoint_institution {
+        cid_number: target.clone(),
+        actor_cid_number: target.clone(),
+        actor_role_code: b"LR".to_vec().try_into().unwrap(),
+        request: request.clone(),
+        approvals: vec![
+            entitybase::institution_governance::RoleApproval {
+                role: b"LR".to_vec(), signer: AccountId::new([1; 32]), signature: vec![0; 64],
+            },
+            entitybase::institution_governance::RoleApproval {
+                role: b"SYSTEM_ADINISTRATOR".to_vec(), signer: AccountId::new([2; 32]), signature: vec![0; 64],
+            },
+            entitybase::institution_governance::RoleApproval {
+                role: b"SYSTEM_ADINISTRATOR".to_vec(), signer: AccountId::new([3; 32]), signature: vec![0; 64],
+            },
+        ],
+    }).encode();
+    assert_eq!(RuntimeCall::decode_all(&mut call.as_slice()).unwrap().encode(), call);
+    value["reserve_appointment_approval"] = json!({
+        "cid_number": target_cid,
+        "expected_call_data_hex": hex(call),
+        "expected_payload_hex": hex((genesis, &target, &request, &signer).encode()),
+        "expected_digest_hex": hex(entitybase::institution_governance::appointment_message(
+            &genesis, &target, &request, &signer.role, &signer.person,
+        )),
+    });
+    {
+        use ::manage::{GrandpaKeyChange, GrandpaKeyChangeKind, GrandpaKeyProofPayload};
+        use entitybase::appointments::{system_appointment_message, SystemAppointment, SystemAppointmentRequest};
+        use entitybase::configuration::{ConfigurationSigner, GovernanceMode, RoleApproval};
+        use GovernanceMode::{AllAdministrators, LrAdministrators};
+        let cid = test_cid_number(COUNTRY_CB[0].cid_number.as_bytes());
+        let lr = entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE;
+        let admin = entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR;
+        let approvals = |mode| (0..if mode == LrAdministrators { 3 } else { 4 })
+            .map(|i| RoleApproval { role: if i == 0 && mode == LrAdministrators { lr } else { admin }.to_vec(),
+                signer: AccountId::new([i + 1; 32]), signature: vec![0; 64] }).collect::<Vec<_>>();
+        let signer = |mode| ConfigurationSigner { role: if mode == LrAdministrators { lr } else { admin }.to_vec(), person: PEOPLE[0].as_bytes().to_vec() };
+        let request = SystemAppointmentRequest { change: SystemAppointment::AccountAdministrators(
+            (0..3).map(|index| real_cid_number(&format!("manage-gold-{index}"), "CTZN", "0")).collect()),
+            expected: [8;32], expires_at: 2_000_000_000 };
+        let mut rows = Vec::new();
+        for mode in [LrAdministrators, AllAdministrators] {
+            let pairs = (cid.clone(), signer(mode).role.try_into().unwrap(), request.clone(), approvals(mode));
+            let call = if mode == LrAdministrators {
+                ::manage::Call::lr_administrators { cid: pairs.0, role: pairs.1, request: pairs.2, approvals: pairs.3 }
+            } else {
+                ::manage::Call::all_administrators { cid: pairs.0, role: pairs.1, request: pairs.2, approvals: pairs.3 }
+            };
+            let signer = signer(mode);
+            let bytes = RuntimeCall::manage(call).encode();
+            assert_eq!(RuntimeCall::decode_all(&mut bytes.as_slice()).unwrap().encode(), bytes);
+            rows.push(json!({"call_index": bytes[1], "expected_call_data_hex": hex(bytes),
+                "expected_payload_hex": hex((genesis, mode, &cid, &request, &signer).encode()),
+                "expected_digest_hex": hex(system_appointment_message(&genesis, mode, &cid, &request, &signer))}));
+        }
+        for (mode, kind) in [(LrAdministrators, GrandpaKeyChangeKind::RoutineRotation), (AllAdministrators, GrandpaKeyChangeKind::EmergencyRecovery)] {
+            let proof = GrandpaKeyProofPayload { genesis_hash: genesis, actor_cid_number: cid.clone(), actor_role_code: signer(mode).role.try_into().unwrap(),
+                initiator_account_id: AccountId::new([1;32]), old_public_key: [9;32], new_public_key: [10;32], current_set_id: 1, proof_nonce: 7,
+                proof_expires_at: 1234u32, change_kind: kind };
+            let change = GrandpaKeyChange { mode, expected: [8;32], new_public_key: proof.new_public_key, proof_nonce: proof.proof_nonce, proof_expires_at: proof.proof_expires_at };
+            let call = if kind == GrandpaKeyChangeKind::RoutineRotation {
+                ::manage::Call::grandpakey_change { cid: cid.clone(), role: proof.actor_role_code.clone(), change, old_signature: [0;64], new_signature: [0;64], approvals: approvals(mode) }
+            } else {
+                ::manage::Call::emergency_grandpakey_change { cid: cid.clone(), role: proof.actor_role_code.clone(), change, new_signature: [0;64], approvals: approvals(mode) }
+            };
+            let signer = signer(mode);
+            let bytes = RuntimeCall::manage(call).encode();
+            assert_eq!(RuntimeCall::decode_all(&mut bytes.as_slice()).unwrap().encode(), bytes);
+            rows.push(json!({"call_index": bytes[1], "expected_call_data_hex": hex(bytes),
+                "expected_payload_hex": hex((&proof, mode, [8u8;32], &signer).encode()),
+                "expected_digest_hex": hex(::manage::grandpakey::approval_signing_digest(&proof, &mode, &[8;32], &signer))}));
+        }
+        value["manage"] = json!(rows);
+    }
+    let mut names = std::collections::BTreeSet::new();
+    for group in [
+        "cases",
+        "institution_extensions",
+        "institution_names",
+        "institution_registrations",
     ] {
-        let mut expected = sp_io::hashing::twox_128(b"VotingEngine").to_vec();
-        expected.extend_from_slice(&sp_io::hashing::twox_128(name.as_bytes()));
-        expected.extend_from_slice(&sp_io::hashing::blake2_128(&42u128.to_le_bytes()));
-        expected.extend_from_slice(&42u128.to_le_bytes());
-        assert_eq!(actual, expected, "{name}");
+        for row in value[group].as_array_mut().unwrap() {
+            assert!(names.insert(row["name"].as_str().unwrap().to_owned()));
+            let bytes = call_for(row["name"].as_str().unwrap()).encode();
+            assert_eq!(u64::from(bytes[0]), row["pallet_index"].as_u64().unwrap());
+            assert_eq!(u64::from(bytes[1]), row["call_index"].as_u64().unwrap());
+            assert_eq!(
+                RuntimeCall::decode_all(&mut bytes.as_slice())
+                    .unwrap()
+                    .encode(),
+                bytes
+            );
+            row["expected_call_data_hex"] = json!(hex(&bytes));
+            row["expected_byte_length"] = json!(bytes.len());
+        }
+    }
+    let institution = CID.as_bytes().to_vec().try_into().unwrap();
+    let payment = entitybase::payment::InstitutionPayment {
+        institution, kind: entitybase::payment::InstitutionPaymentKind::Native,
+        source: AccountId::new([17; 32]), recipient: AccountId::new([18; 32]),
+        amount: 500, remark: Default::default(),
+    };
+    let payout = citizenpay::OrgPayout {
+        source_account_id: AccountId::new([19; 32]), recipient_account_id: AccountId::new([18; 32]),
+        amount: 500, max_fee: 10, valid_until_ms: 2_000_000_000_000,
+    };
+    let institution = CID.as_bytes().to_vec().try_into().unwrap();
+    let actor = citizenpay::OrgPayoutActor { cid: institution, role: b"ACCOUNT_ADMINISTRATOR".to_vec().try_into().unwrap() };
+    let calls = [
+        ("start_institution_payment", RuntimeCall::Multisig(multisig::Call::start_payment {payment: payment.clone()})),
+        ("sign_institution_payment", RuntimeCall::Multisig(multisig::Call::sign_payment {payment, payment_id: 7})),
+        ("citizenpay_orgout", RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout {actor: actor.clone(), payout: payout.clone()})),
+        ("sign_org_payout", RuntimeCall::CitizenPay(citizenpay::Call::sign_org_payout {institution: actor.cid, payout_id: 7, payout})),
+    ];
+    value["institution_payments"] = json!(calls.into_iter().map(|(name, call)| {
+        let bytes = call.encode();
+        assert_eq!(RuntimeCall::decode_all(&mut bytes.as_slice()).unwrap().encode(), bytes);
+        json!({"name": name, "pallet_index": bytes[0], "call_index": bytes[1], "expected_byte_length": bytes.len(), "expected_call_data_hex": hex(bytes)})
+    }).collect::<Vec<_>>());
+    for row in value["rejected_calls"].as_array().unwrap() {
+        let raw = row["expected_call_data_hex"]
+            .as_str()
+            .unwrap()
+            .trim_start_matches("0x");
+        assert!(
+            RuntimeCall::decode_all(&mut hex::decode(raw).unwrap().as_slice()).is_err(),
+            "retired call layout accepted"
+        );
+    }
+}
+
+fn encode_permissions(value: &mut Value) {
+    use engingcore::types::{
+        AuthorizationSubject, BusinessActionId, CidNumber, InstitutionVoteTicket, RoleCode,
+        RoleSubject, VotePlanOf, VotingEngineKind,
+    };
+    let subject = |cid: &str, role: &[u8]| RoleSubject::<CidNumber, RoleCode> {
+        cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
+        role_code: role.to_vec().try_into().unwrap(),
+    };
+    let role = subject(CID, b"COMMITTEE_MEMBER");
+    let action = BusinessActionId {
+        module_tag: b"res-iss".to_vec().try_into().unwrap(),
+        action_code: 0,
+    };
+    let permission = entitybase::RoleBusinessPermission {
+        role_subject: role.clone(),
+        business_action_id: action.clone(),
+        operation: entitybase::RolePermissionOperation::Propose,
+    };
+    let personal = AuthorizationSubject::<CidNumber, RoleCode, AccountId>::PersonalMultisig(
+        AccountId::from([7; 32]),
+    );
+    let plan = VotePlanOf::<AccountId> {
+        business_action_id: action.clone(),
+        proposal_owner: b"res-iss".to_vec().try_into().unwrap(),
+        proposer_subject: AuthorizationSubject::Institution(role.clone()),
+        voter_subjects: vec![
+            AuthorizationSubject::Institution(role.clone()),
+            AuthorizationSubject::Institution(subject(
+                "ZS001-PRC0E-016974075-2026",
+                b"COMMITTEE_MEMBER",
+            )),
+            AuthorizationSubject::Institution(subject("ZS001-PRB08-233384677-2026", b"DIRECTOR")),
+        ]
+        .try_into()
+        .unwrap(),
+        voting_engine: VotingEngineKind::Joint,
+        business_object_hash: [0xab; 32],
+    };
+    let bytes = [
+        role.encode(),
+        action.encode(),
+        permission.encode(),
+        personal.encode(),
+        plan.encode(),
+    ];
+    assert_eq!(value["cases"].as_array().unwrap().len(), bytes.len());
+    for (row, encoded) in value["cases"].as_array_mut().unwrap().iter_mut().zip(bytes) {
+        row["encoded_hex"] = json!(hex::encode(encoded));
+    }
+    let voters: frame_support::BoundedVec<
+        CidNumber,
+        <Runtime as engingcore::Config>::MaxSnapshotVoters,
+    > = PEOPLE
+        .iter()
+        .map(|person| person.as_bytes().to_vec().try_into().unwrap())
+        .collect::<Vec<_>>()
+        .try_into()
+        .unwrap();
+    let ticket = InstitutionVoteTicket {
+        role_subject: role,
+        person_cid: voters[0].clone(),
+    };
+    value["role_voters"] = json!({"cid_number":CID,"role_code":"COMMITTEE_MEMBER", "person_cids":PEOPLE,
+        "voters_hex":hex(voters.encode()), "original_ticket_hex":hex(ticket.encode())});
+
+}
+
+fn encode_binary(value: &mut Value) {
+    use genesis::sign::{binary_domain_prefix, clearing_decrypt_payload, role_access_payload};
+    assert_eq!(value["domain"].as_str(), Some("GMB"));
+    let tags: std::collections::BTreeSet<_> = value["vectors"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| row["op_tag"].as_str().unwrap())
+        .collect();
+    assert_eq!(value["vectors"].as_array().unwrap().len(), 2);
+    assert_eq!(tags, ["0x18", "0x19"].into_iter().collect());
+    for row in value["vectors"].as_array_mut().unwrap() {
+        let input = &row["sample_inputs"];
+        let cid = input["cid_number"].as_str().unwrap().as_bytes();
+        let public: [u8; 32] = hex::decode(input["pubkey_hex"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let nonce: [u8; 16] = hex::decode(input["nonce_hex"].as_str().unwrap())
+            .unwrap()
+            .try_into()
+            .unwrap();
+        let timestamp = input["timestamp"].as_u64().unwrap();
+        let tag = u8::from_str_radix(row["op_tag"].as_str().unwrap().trim_start_matches("0x"), 16)
+            .unwrap();
+        let payload = match tag {
+            0x18 => {
+                let code: [u8; 4] = hex::decode(input["institution_code_hex"].as_str().unwrap())
+                    .unwrap()
+                    .try_into()
+                    .unwrap();
+                role_access_payload(
+                    cid,
+                    &code,
+                    input["kind"].as_u64().unwrap() as u8,
+                    &public,
+                    timestamp,
+                    &nonce,
+                )
+                .unwrap()
+            }
+            0x19 => clearing_decrypt_payload(cid, &public, timestamp, &nonce).unwrap(),
+            _ => panic!("unregistered binary fixture"),
+        };
+        row["prefix_hex"] = json!(hex::encode(binary_domain_prefix(tag)));
+        row["total_len"] = json!(payload.len());
+        row["payload_hex"] = json!(hex::encode(payload));
     }
 }
 
 #[test]
-fn first_party_metadata_keeps_registered_indices_and_signed_calls() {
-    use scale_info::{TypeDef, TypeInfo};
+fn citizen_vote_uses_new_referendum_call_and_retires_joint_selector() {
+    let mut encoded = call_for("cast_referendum").encode();
+    assert_eq!(&encoded[..2], &[22, 4]);
+    assert!(matches!(
+        RuntimeCall::decode_all(&mut encoded.as_slice()).unwrap(),
+        RuntimeCall::CitizenVote(citizenvote::Call::cast_referendum {
+            proposal_id: 99,
+            approve: true,
+        })
+    ));
+    encoded[..2].copy_from_slice(&[21, 1]);
+    assert!(RuntimeCall::decode_all(&mut encoded.as_slice()).is_err());
+}
 
-    let mut actual: Vec<_> = Runtime::metadata_ir()
-        .pallets
-        .iter()
-        .map(|pallet| (pallet.index, pallet.name))
+#[test]
+fn runtime_fixture_contracts() {
+    let mut names: Vec<_> = std::fs::read_dir(fixture_path(""))
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.ends_with(".json"))
         .collect();
-    actual.sort_unstable();
+    names.sort();
     assert_eq!(
-        actual,
+        names,
         [
-            (0, "System"),
-            (1, "Timestamp"),
-            (2, "Balances"),
-            (3, "TransactionPayment"),
-            (4, "Onchain"),
-            (5, "PrbBankIssue"),
-            (6, "FullnodeIssue"),
-            (7, "Personal"),
-            (8, "ResolutionIssue"),
-            (9, "VotingEngine"),
-            (10, "Identity"),
-            (11, "CitizenIssue"),
-            (12, "Upgrade"),
-            (13, "Destroy"),
-            (14, "Grandpa"),
-            (15, "GrandpaKey"),
-            (16, "Difficulty"),
-            (17, "Multisig"),
-            (18, "Genesis"),
-            (19, "Offchain"),
-            (20, "InternalVote"),
-            (21, "JointVote"),
-            (22, "ElectionVote"),
-            (23, "CitizenPay"),
-            (24, "Assets"),
-            (25, "Legislation"),
-            (26, "LegislationVote"),
-            (27, "Utility"),
-            (28, "CrossChain"),
-            (29, "AssetConversion"),
-            (30, "PublicEntity"),
-            (31, "PrivateEntity"),
-            (32, "Election"),
-            (33, "Address"),
-            (35, "Revive"),
-            (36, "Mldsa"),
-            (37, "PoolAssets"),
+            "account.json",
+            "binary.json",
+            "call.json",
+            "domain.json",
+            "permission.json",
+            "roles.json",
+            "scale.json"
         ]
     );
-
-    let metadata = Runtime::metadata_ir();
-    for (_, name) in crate::migrations::history::renamed_pallets() {
-        let pallet = metadata
-            .pallets
-            .iter()
-            .find(|pallet| pallet.name == name)
-            .unwrap();
-        if let Some(storage) = &pallet.storage {
-            assert_eq!(storage.prefix, name);
+    let regenerate = std::env::var("RUNTIME_GOLDEN_UPDATE").as_deref() == Ok("1");
+    for (name, generate) in [
+        ("call.json", encode_calls as fn(&mut Value)),
+        ("permission.json", encode_permissions),
+        ("binary.json", encode_binary),
+    ] {
+        let path = fixture_path(name);
+        let before: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let mut actual = before.clone();
+        match name {
+            "call.json" => actual["generated_by"] = json!("runtime/src/tests/metadata.rs: runtime_fixture_contracts; exchange_call_golden_contracts; runtime/genesis/tests/fees.rs: crosschain_fee_fixture_contracts"),
+            "permission.json" => actual["generated_by"] = json!("runtime/src/tests/metadata.rs: runtime_fixture_contracts"),
+            _ => {}
+        }
+        generate(&mut actual);
+        if regenerate {
+            std::fs::write(&path, serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
+        } else {
+            assert_eq!(
+                actual, before,
+                "canonical fixture differs from actual Runtime types: {name}"
+            );
         }
     }
+}
 
-    for (definition, name, index) in [
+/// 独立SCALE字节金标固定29号上游调用，不改既有钱包组。 / Independent SCALE vectors pin upstream index-29 calls without changing existing wallet groups.
+#[test]
+fn exchange_call_golden_contracts() {
+    use crate::configs::ExchangeAsset;
+    let pair = || {
         (
-            identity::Call::<Runtime>::type_info(),
-            "registrar_rebind_cid",
-            7,
-        ),
-        (jointvote::Call::<Runtime>::type_info(), "cast_role_vote", 0),
-    ] {
-        let TypeDef::Variant(calls) = definition.type_def else {
-            panic!("调用必须是枚举")
-        };
+            Box::new(ExchangeAsset::Native),
+            Box::new(ExchangeAsset::WithId(42)),
+        )
+    };
+    let recipient = AccountId::new([0xab; 32]);
+    let (a, b) = pair();
+    let calls = [
+        pallet_asset_conversion::Call::create_pool {
+            asset1: a,
+            asset2: b,
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::add_liquidity {
+                asset1: a,
+                asset2: b,
+                amount1_desired: 10_000,
+                amount2_desired: 20_000,
+                amount1_min: 9_000,
+                amount2_min: 18_000,
+                mint_to: recipient.clone(),
+            }
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::remove_liquidity {
+                asset1: a,
+                asset2: b,
+                lp_token_burn: 1_000,
+                amount1_min_receive: 1,
+                amount2_min_receive: 1,
+                withdraw_to: recipient.clone(),
+            }
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::swap_exact_tokens_for_tokens {
+                path: vec![a, b],
+                amount_in: 10_000,
+                amount_out_min: 1,
+                send_to: recipient.clone(),
+                keep_alive: true,
+            }
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::swap_tokens_for_exact_tokens {
+                path: vec![b, a],
+                amount_out: 1_000,
+                amount_in_max: 10_000,
+                send_to: recipient,
+                keep_alive: true,
+            }
+        },
+        {
+            let (a, b) = pair();
+            pallet_asset_conversion::Call::touch {
+                asset1: a,
+                asset2: b,
+            }
+        },
+    ];
+    let fixture: Value =
+        serde_json::from_str(&std::fs::read_to_string(fixture_path("call.json")).unwrap()).unwrap();
+    let rows = fixture["exchange"].as_array().unwrap();
+    assert_eq!(rows.len(), calls.len());
+    for (call, row) in calls.into_iter().zip(rows) {
+        let call = RuntimeCall::AssetConversion(call);
+        let raw = call.encode();
+        assert_eq!(hex(&raw), row["expected_call_data_hex"]);
         assert_eq!(
-            calls
-                .variants
-                .iter()
-                .find(|call| call.name == name)
+            raw.len(),
+            row["expected_byte_length"].as_u64().unwrap() as usize
+        );
+        assert_eq!(raw[0] as u64, row["pallet_index"]);
+        assert_eq!(raw[1] as u64, row["call_index"]);
+        assert_eq!(
+            RuntimeCall::decode_all(&mut raw.as_slice())
                 .unwrap()
-                .index,
-            index
+                .encode(),
+            raw
         );
     }
 }
 
 #[test]
-fn personal_metadata_exposes_eight_ordered_calls() {
-    use scale_info::{TypeDef, TypeInfo};
-
-    let TypeDef::Variant(calls) = personal::Call::<Runtime>::type_info().type_def else {
-        panic!("个人多签调用必须是枚举");
+fn citizenpay_calls_match_shared_review_vectors() {
+    use citizenpay::{Call, InstitutionActor, Interval, Party, RecipientSubject};
+    let scale_info::TypeDef::Variant(calls) =
+        <Call<Runtime> as scale_info::TypeInfo>::type_info().type_def
+    else {
+        panic!("CitizenPay calls must have variant metadata");
     };
-    let actual: Vec<_> = calls.variants.iter().map(|call| (call.index, call.name)).collect();
-    assert_eq!(actual, [
-        (0, "create"),
-        (1, "change_members"),
-        (2, "transfer"),
-        (3, "close"),
-        (4, "confirm"),
-        (5, "finalize_expired"),
-        (6, "retry_execution"),
-        (7, "cancel_execution"),
-    ]);
-}
-
-#[test]
-fn grandpa_key_metadata_keeps_pallet_15_and_call_coordinates() {
-    use scale_info::{TypeDef, TypeInfo};
-
-    let metadata = Runtime::metadata_ir();
-    let pallet = metadata
-        .pallets
-        .iter()
-        .find(|pallet| pallet.index == 15)
-        .unwrap();
-    assert_eq!(pallet.name, "GrandpaKey");
-    assert_eq!(pallet.storage.as_ref().unwrap().prefix, "GrandpaKey");
-    let TypeDef::Variant(calls) = grandpakey::Call::<Runtime>::type_info().type_def else {
-        panic!("换钥调用需要枚举元数据");
-    };
-    let actual: Vec<_> = calls
+    assert!(calls
         .variants
         .iter()
-        .map(|call| (call.index, call.name))
-        .collect();
-    assert_eq!(
-        actual,
-        [
-            (0, "propose_emergency_grandpa_key_recovery"),
-            (1, "schedule_grandpa_key_rotation"),
-        ]
-    );
+        .any(|call| call.index == 3 && call.name == "citizenpay_perout"));
+    assert!(calls
+        .variants
+        .iter()
+        .any(|call| call.index == 4 && call.name == "citizenpay_orgout"));
+    let payer = AccountId::new([0x11; 32]);
+    let authorization = [0x33; 32];
+    let actor = Some(InstitutionActor {
+        cid: b"LN001-NRC0G-944805165-2026".to_vec().try_into().unwrap(),
+        role: b"RCHAIR".to_vec().try_into().unwrap(),
+    });
+    let fixture: Value =
+        serde_json::from_str(include_str!("../../genesis/gold/call.json")).unwrap();
+    let rows = fixture["citizenpay"].as_array().unwrap();
+    assert_eq!(rows.len(), 6);
+    for row in rows {
+        let cid = row["recipient_cid"].as_str().unwrap().as_bytes();
+        let raw_recipient = if row["recipient_kind"] == "person" {
+            genesis::accounts::derive_personal_pay_account(
+                cid,
+                genesis::core_const::CC58_FORMAT,
+            )
+            .unwrap()
+        } else {
+            genesis::accounts::AccountKind::InstitutionPay { cid_number: cid }
+                .derive(genesis::core_const::CC58_FORMAT)
+        };
+        let recipient = AccountId::new(raw_recipient);
+        let subject = if row["recipient_kind"] == "person" {
+            RecipientSubject::Person(cid.to_vec().try_into().unwrap())
+        } else {
+            RecipientSubject::Institution(cid.to_vec().try_into().unwrap())
+        };
+        let payer_cid = row["payer_cid"]
+            .as_str()
+            .map(|cid| cid.as_bytes().to_vec().try_into().unwrap());
+        if let Some(cid) = &payer_cid {
+            assert_eq!(
+                hex(&citizenpay::cid_payment_id(cid, authorization)),
+                row["cid_payment_id_hex"]
+            );
+        }
+        let call = match row["call_index"].as_u64().unwrap() {
+            0 => Call::pay_once {
+                payer_account_id: payer.clone(),
+                recipient_account_id: recipient,
+                recipient_subject: subject,
+                amount: 10_000,
+                authorization_id: authorization,
+                valid_until_ms: 1_800_000_000_000,
+                actor: None,
+                payer_cid,
+            },
+            1 => Call::start_recurring {
+                payer_account_id: payer.clone(),
+                recipient_account_id: recipient,
+                recipient_subject: subject,
+                amount: 10_000,
+                interval: Interval::Yearly,
+                authorization_id: authorization,
+                valid_until_ms: 1_800_000_000_000,
+                actor: if row["recipient_kind"] == "institution" {
+                    actor.clone()
+                } else {
+                    None
+                },
+            },
+            2 => Call::terminate {
+                agreement_id: citizenpay::agreement_id(&payer, authorization),
+                payer_account_id: payer.clone(),
+                recipient_account_id: recipient,
+                party: Party::Recipient,
+                actor: actor.clone(),
+            },
+            _ => panic!("unexpected CitizenPay vector"),
+        };
+        let raw = RuntimeCall::CitizenPay(call).encode();
+        assert_eq!(&raw[..2], &[23, row["call_index"].as_u64().unwrap() as u8]);
+        assert_eq!(hex(&raw), row["expected_call_data_hex"]);
+        assert_eq!(
+            RuntimeCall::decode_all(&mut raw.as_slice())
+                .unwrap()
+                .encode(),
+            raw
+        );
+    }
 }
 
-#[test]
-fn entity_metadata_preserves_pallet_and_call_indices() {
-    use scale_info::{TypeDef, TypeInfo};
+mod layout {
+    // 核对模块编号、交易和存储约定。 / Verify pallet indices, calls and storage contracts.
 
-    let metadata = Runtime::metadata_ir();
-    for (name, index) in [("PublicEntity", 30), ("PrivateEntity", 31)] {
+    use super::*;
+
+    #[test]
+    fn engine_core_package_keeps_voting_engine_chain_contract() {
+        use codec::Encode;
+
+        let metadata = serde_json::to_value(Runtime::metadata().1).expect("真实Runtime元数据");
+        let metadata = &metadata["V14"];
+        let pallet = metadata["pallets"]
+            .as_array()
+            .expect("pallets")
+            .iter()
+            .find(|pallet| pallet["name"] == "VotingEngine")
+            .expect("包名改变不能更改链上VotingEngine名称");
+        assert_eq!(pallet["index"], 9);
+        assert_eq!(pallet["storage"]["prefix"], "VotingEngine");
+        let types = metadata["types"]["types"].as_array().expect("types");
+        let call = &types
+            .iter()
+            .find(|ty| ty["id"] == pallet["calls"]["ty"])
+            .expect("VotingEngine调用类型")["type"];
+        assert_eq!(call["path"][0], "engingcore");
+        let calls = call["def"]["variant"]["variants"]
+            .as_array()
+            .expect("calls");
+        assert_eq!(
+            calls
+                .iter()
+                .map(|call| (
+                    call["name"].as_str().expect("call name"),
+                    call["index"].as_u64().expect("call index"),
+                ))
+                .collect::<Vec<_>>(),
+            [
+                ("finalize_proposal", 3),
+                ("retry_passed_proposal", 4),
+                ("cancel_passed_proposal", 5),
+            ]
+        );
+
+        // 固定既有链上调用字节；不使用更名后的类型自行生成期望值。 / Fixed the existing on-chain call bytes; do not use the renamed type to generate the expected value by itself.
+        assert_eq!(
+            RuntimeCall::VotingEngine(engingcore::Call::finalize_proposal { proposal_id: 42 }).encode(),
+            [9, 3, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            RuntimeCall::VotingEngine(engingcore::Call::retry_passed_proposal { proposal_id: 42 })
+                .encode(),
+            [9, 4, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+        assert_eq!(
+            RuntimeCall::VotingEngine(engingcore::Call::cancel_passed_proposal {
+                proposal_id: 42,
+                reason: Default::default(),
+            })
+            .encode(),
+            [9, 5, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
+        );
+
+        // RPC查询键必须继续使用原pallet前缀、存储名称和Blake2_128Concat编码。 / The RPC query key must continue to use the original pallet prefix, storage name and Blake2_128Concat encoding.
+        for (name, actual) in [
+            (
+                "Proposals",
+                engingcore::Proposals::<Runtime>::hashed_key_for(42u128),
+            ),
+            (
+                "ProposalVotePlans",
+                engingcore::ProposalVotePlans::<Runtime>::hashed_key_for(42u128),
+            ),
+        ] {
+            let mut expected = sp_io::hashing::twox_128(b"VotingEngine").to_vec();
+            expected.extend_from_slice(&sp_io::hashing::twox_128(name.as_bytes()));
+            expected.extend_from_slice(&sp_io::hashing::blake2_128(&42u128.to_le_bytes()));
+            expected.extend_from_slice(&42u128.to_le_bytes());
+            assert_eq!(actual, expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn first_party_metadata_keeps_registered_indices_and_signed_calls() {
+        use scale_info::{TypeDef, TypeInfo};
+
+        let mut actual: Vec<_> = Runtime::metadata_ir()
+            .pallets
+            .iter()
+            .map(|pallet| (pallet.index, pallet.name))
+            .collect();
+        actual.sort_unstable();
+        assert_eq!(
+            actual,
+            [
+                (0, "System"),
+                (1, "Timestamp"),
+                (2, "Balances"),
+                (3, "TransactionPayment"),
+                (4, "Onchain"),
+                (5, "PrbBankIssue"),
+                (6, "FullnodeIssue"),
+                (7, "Personal"),
+                (8, "ResolutionIssue"),
+                (9, "VotingEngine"),
+                (10, "Identity"),
+                (11, "CitizenIssue"),
+                (12, "Upgrade"),
+                (13, "Destroy"),
+                (14, "Grandpa"),
+                (15, "manage"),
+                (16, "Difficulty"),
+                (17, "Multisig"),
+                (18, "Genesis"),
+                (19, "Offchain"),
+                (20, "InternalVote"),
+                (21, "JointVote"),
+                (22, "CitizenVote"),
+                (23, "CitizenPay"),
+                (24, "Assets"),
+                (25, "Legislation"),
+                (26, "LegislateVote"),
+                (27, "Utility"),
+                (28, "CrossChain"),
+                (29, "AssetConversion"),
+                (30, "PublicEntity"),
+                (31, "PrivateEntity"),
+                (32, "Election"),
+                (35, "Revive"),
+                    (37, "PoolAssets"),
+            ]
+        );
+
+        let metadata = Runtime::metadata_ir();
+        let voting_storage = ["CitizenVote", "LegislateVote"];
+        for name in crate::migrations::history::renamed_pallets()
+            .into_iter()
+            .map(|(_, name)| name)
+            .chain(voting_storage)
+        {
+            let pallet = metadata
+                .pallets
+                .iter()
+                .find(|pallet| pallet.name == name)
+                .unwrap();
+            if let Some(storage) = &pallet.storage {
+                assert_eq!(storage.prefix, name);
+            }
+        }
+
+        for (definition, expected) in [
+            (legislatevote::Call::<Runtime>::type_info(), vec![
+                (1, "cast_representative_vote"),
+                (2, "cast_referendum_vote"),
+                (3, "executive_sign"),
+                (4, "override_sign"),
+                (5, "guard_vote"),
+            ]),
+            (multisig::Call::<Runtime>::type_info(), vec![(0, "start_payment"), (1, "sign_payment")]),
+            (citizenpay::Call::<Runtime>::type_info(), vec![(0, "pay_once"), (1, "start_recurring"),
+                (2, "terminate"), (3, "citizenpay_perout"), (4, "citizenpay_orgout"), (5, "sign_org_payout")]),
+        ] {
+            let TypeDef::Variant(calls) = definition.type_def else { panic!("交易入口必须为枚举") };
+            assert_eq!(calls.variants.iter().map(|call| (call.index, call.name)).collect::<Vec<_>>(), expected);
+        }
+
+        for (definition, name, index) in [
+            (
+                identity::Call::<Runtime>::type_info(),
+                "registrar_rebind_cid",
+                7,
+            ),
+            (jointvote::Call::<Runtime>::type_info(), "cast_role_vote", 0),
+        ] {
+            let TypeDef::Variant(calls) = definition.type_def else {
+                panic!("调用必须是枚举")
+            };
+            assert_eq!(
+                calls
+                    .variants
+                    .iter()
+                    .find(|call| call.name == name)
+                    .unwrap()
+                    .index,
+                index
+            );
+        }
+    }
+
+    #[test]
+    fn personal_metadata_exposes_eight_ordered_calls() {
+        use scale_info::{TypeDef, TypeInfo};
+
+        let TypeDef::Variant(calls) = personal::Call::<Runtime>::type_info().type_def else {
+            panic!("个人多签调用必须是枚举");
+        };
+        let actual: Vec<_> = calls
+            .variants
+            .iter()
+            .map(|call| (call.index, call.name))
+            .collect();
+        assert_eq!(
+            actual,
+            [
+                (0, "create"),
+                (1, "change_members"),
+                (2, "transfer"),
+                (3, "close"),
+                (4, "confirm"),
+                (5, "finalize_expired"),
+                (6, "retry_execution"),
+                (7, "cancel_execution"),
+            ]
+        );
+    }
+
+    #[test]
+    fn manage_metadata_keeps_pallet_15_and_call_coordinates() {
+        use scale_info::{TypeDef, TypeInfo};
+
+        let metadata = Runtime::metadata_ir();
         let pallet = metadata
             .pallets
             .iter()
-            .find(|pallet| pallet.name == name)
+            .find(|pallet| pallet.index == 15)
             .unwrap();
-        assert_eq!(pallet.index, index);
-        assert_eq!(pallet.storage.as_ref().unwrap().prefix, name);
-        for (name, value) in [("MaxPolicyRoles", 64u32), ("MaxPolicyPermissions", 256u32)] {
-            let constant = pallet
-                .constants
-                .iter()
-                .find(|constant| constant.name == name)
-                .unwrap();
-            assert_eq!(constant.value, codec::Encode::encode(&value));
-        }
-    }
-    let crosschain: Vec<_> = metadata
-        .pallets
-        .iter()
-        .filter(|pallet| pallet.index == 28)
-        .collect();
-    assert_eq!(crosschain.len(), 1);
-    assert_eq!(crosschain[0].name, "CrossChain");
-    assert_eq!(crosschain[0].storage.as_ref().unwrap().prefix, "CrossChain");
-    for (index, name) in [(29, "AssetConversion"), (37, "PoolAssets")] {
-        let pallet = metadata.pallets.iter().find(|p| p.index == index).unwrap();
-        assert_eq!(pallet.name, name);
-        assert_eq!(pallet.storage.as_ref().unwrap().prefix, name);
-    }
-    for (call, private) in [
-        (publicentity::Call::<Runtime>::type_info(), false),
-        (privateentity::Call::<Runtime>::type_info(), true),
-    ] {
-        let TypeDef::Variant(def) = call.type_def else {
-            panic!("机构调用必须是枚举")
+        assert_eq!(pallet.name, "manage");
+        assert_eq!(pallet.storage.as_ref().unwrap().prefix, "manage");
+        let TypeDef::Variant(calls) = ::manage::Call::<Runtime>::type_info().type_def else {
+            panic!("换钥调用需要枚举元数据");
         };
-        let mut indices: Vec<_> = def.variants.iter().map(|variant| variant.index).collect();
-        indices.sort_unstable();
-        let mut expected = vec![1, 6, 7, 8, 9, 12, 13, 14];
-        if private {
-            expected.push(15);
-            let joint = def.variants.iter().find(|item| item.index == 15).unwrap();
-            assert_eq!(joint.name, "appoint_institution_with_approvals");
-            assert_eq!(joint.fields.last().unwrap().name, Some("approvals"));
-        }
-        assert_eq!(indices, expected);
-        assert_eq!(def.variants.iter().find(|item| item.index == 13).unwrap().name, "appoint_institution");
-        let registration = def
+        let actual: Vec<_> = calls
             .variants
             .iter()
-            .find(|variant| variant.index == 12)
-            .unwrap();
-        assert_eq!(registration.name, "register_institution");
+            .map(|call| (call.index, call.name))
+            .collect();
         assert_eq!(
-            registration.fields.iter().map(|field| field.name.unwrap()).collect::<Vec<_>>(),
-            ["cid_number", "registration", "actor_cid_number", "actor_role_code"]
-        );
-        let configuration = def
-            .variants
-            .iter()
-            .find(|variant| variant.index == 14)
-            .unwrap();
-        assert_eq!(configuration.name, "configure_institution");
-        assert_eq!(
-            configuration.fields.iter().map(|field| field.name.unwrap()).collect::<Vec<_>>(),
-            ["cid_number", "role_code", "request", "approvals"]
-        );
-        assert_eq!(
-            def.variants
-                .iter()
-                .find(|variant| variant.index == 9)
-                .unwrap()
-                .name,
-            "register_institution_roles"
+            actual,
+            [
+                (0, "lr_administrators"),
+                (1, "all_administrators"),
+                (2, "grandpakey_change"),
+                (3, "emergency_grandpakey_change"),
+            ]
         );
     }
-}
 
-#[test]
-fn citizen_election_reserves_index_32_without_business_entries() {
-    let metadata = Runtime::metadata_ir();
-    let pallet = metadata
-        .pallets
-        .iter()
-        .find(|pallet| pallet.name == "Election")
-        .expect("公民选举占位模块必须注册到 Runtime");
+    #[test]
+    fn entity_metadata_preserves_pallet_and_call_indices() {
+        use scale_info::{TypeDef, TypeInfo};
 
-    assert_eq!(pallet.index, 32);
-    assert!(pallet.calls.is_none());
-    assert!(pallet.event.is_none());
-    assert!(pallet.storage.is_none());
-}
+        let metadata = Runtime::metadata_ir();
+        for (name, index) in [("PublicEntity", 30), ("PrivateEntity", 31)] {
+            let pallet = metadata
+                .pallets
+                .iter()
+                .find(|pallet| pallet.name == name)
+                .unwrap();
+            assert_eq!(pallet.index, index);
+            assert_eq!(pallet.storage.as_ref().unwrap().prefix, name);
+            for (name, value) in [("MaxPolicyRoles", 64u32), ("MaxPolicyPermissions", 256u32)] {
+                let constant = pallet
+                    .constants
+                    .iter()
+                    .find(|constant| constant.name == name)
+                    .unwrap();
+                assert_eq!(constant.value, codec::Encode::encode(&value));
+            }
+        }
+        let crosschain: Vec<_> = metadata
+            .pallets
+            .iter()
+            .filter(|pallet| pallet.index == 28)
+            .collect();
+        assert_eq!(crosschain.len(), 1);
+        assert_eq!(crosschain[0].name, "CrossChain");
+        assert_eq!(crosschain[0].storage.as_ref().unwrap().prefix, "CrossChain");
+        for (index, name) in [(29, "AssetConversion"), (37, "PoolAssets")] {
+            let pallet = metadata.pallets.iter().find(|p| p.index == index).unwrap();
+            assert_eq!(pallet.name, name);
+            assert_eq!(pallet.storage.as_ref().unwrap().prefix, name);
+        }
+        for (call, private) in [
+            (publicentity::Call::<Runtime>::type_info(), false),
+            (privateentity::Call::<Runtime>::type_info(), true),
+        ] {
+            let TypeDef::Variant(def) = call.type_def else {
+                panic!("机构调用必须是枚举")
+            };
+            let mut expected = vec![
+                "register_institution", "update_institution", "appoint_institution",
+                "configure_institution", "institution_governance", "add_institution_account",
+                "close_institution_account",
+            ];
+            if !private {
+                expected.push("presidential_institution");
+            }
+            let actual: Vec<_> = def.variants.iter()
+                .map(|variant| (variant.index, variant.name)).collect();
+            assert_eq!(actual, expected.into_iter().enumerate()
+                .map(|(index, name)| (index as u8, name)).collect::<Vec<_>>());
+            assert_eq!(def.variants[2].fields.last().unwrap().name, Some("approvals"));
+            let registration = def
+                .variants
+                .iter()
+                .find(|variant| variant.index == 0)
+                .unwrap();
+            assert_eq!(registration.name, "register_institution");
+            assert_eq!(
+                registration
+                    .fields
+                    .iter()
+                    .map(|field| field.name.unwrap())
+                    .collect::<Vec<_>>(),
+                [
+                    "cid_number",
+                    "registration",
+                    "actor_cid_number",
+                    "actor_role_code"
+                ]
+            );
+            let configuration = def
+                .variants
+                .iter()
+                .find(|variant| variant.index == 3)
+                .unwrap();
+            assert_eq!(configuration.name, "configure_institution");
+            assert_eq!(
+                configuration
+                    .fields
+                    .iter()
+                    .map(|field| field.name.unwrap())
+                    .collect::<Vec<_>>(),
+                ["cid_number", "role_code", "request", "approvals"]
+            );
+        }
+    }
 
-// 簇 1:Runtime 整体自检(4 个用例) / Cluster 1: Runtime Overall Self-Examination (4 Use Cases)
 
-/// 当前Runtime公开metadata直接导出给SDK测试；不手工改写call9布局。 / At present, Runtime public metadata is directly exported to SDK for testing; do not manually rewrite the call9 layout.
-#[test]
-fn export_self_rebind_runtime_metadata() {
-    let metadata = Runtime::metadata_at_version(15).expect("Runtime supports metadata v15");
-    assert_eq!(&metadata[..5], b"meta\x0f");
-    if let Some(path) = std::env::var_os("CITIZENSDK_METADATA_OUTPUT") {
-        std::fs::write(path, format!("0x{}\n", hex::encode(metadata.as_slice())))
-            .expect("write current SDK metadata fixture");
+
+    #[test]
+    fn private_account_keys_and_proposal_encoding_are_stable() {
+        use codec::DecodeAll;
+        type Cid = privateentity::CidNumberOf<Runtime>;
+        type Name = privateentity::AccountNameOf<Runtime>;
+        let cid = Cid::truncate_from(b"private-fixture".to_vec());
+        let name = Name::truncate_from(b"fixture-account".to_vec());
+        let address = AccountId::new([17; 32]);
+        let expected_key = |storage: &[u8], parts: &[Vec<u8>]| {
+            let mut key = frame_support::storage::storage_prefix(b"PrivateEntity", storage).to_vec();
+            for part in parts {
+                key.extend_from_slice(&sp_io::hashing::blake2_128(part));
+                key.extend_from_slice(part);
+            }
+            key
+        };
+        assert_eq!(
+            privateentity::InstitutionAccounts::<Runtime>::hashed_key_for(&cid, &name),
+            expected_key(b"InstitutionAccounts", &[cid.encode(), name.encode()])
+        );
+        assert_eq!(
+            privateentity::AccountRegisteredCid::<Runtime>::hashed_key_for(&address),
+            expected_key(b"AccountRegisteredCid", &[address.encode()])
+        );
+        let call = RuntimeCall::PrivateEntity(privateentity::Call::add_institution_account {
+            cid_number: cid, request_id: Some(12), account_names: vec![name].try_into().unwrap(),
+        });
+        let encoded = call.encode();
+        assert_eq!(&encoded[..2], &[31, 5]);
+        assert_eq!(RuntimeCall::decode_all(&mut encoded.as_slice()).unwrap().encode(), encoded);
+
+    }
+
+    #[test]
+    fn relocated_public_entity_records_keep_storage_key_and_scale_encoding() {
+        use codec::{DecodeAll, Encode};
+        use entitybase::institution_governance::GovernmentOfficeChange;
+
+        let cid = publicentity::CidNumberOf::<Runtime>::truncate_from(b"fixture-institution".to_vec());
+        let role = publicentity::RoleCodeOf::truncate_from(b"BUREAU_DIRECTOR".to_vec());
+        let mut storage_key =
+            frame_support::storage::storage_prefix(b"PublicEntity", b"GovernmentOfficeCases").to_vec();
+        for key in [cid.encode(), role.encode()] {
+            storage_key.extend_from_slice(&sp_io::hashing::blake2_128(&key));
+            storage_key.extend_from_slice(&key);
+        }
+        assert_eq!(
+            publicentity::GovernmentOfficeCases::<Runtime>::hashed_key_for(&cid, &role),
+            storage_key
+        );
+
+        let original = (
+            Some(b"former-person".to_vec()),
+            2u8,
+            1u8,
+            vec![b"rejected-person".to_vec()],
+            Some(GovernmentOfficeChange {
+                role: role.to_vec(),
+                previous: None,
+                member: None,
+            }),
+            Some(42u128),
+        )
+            .encode();
+        let case =
+            publicentity::appointments::OfficeCase::decode_all(&mut original.as_slice()).unwrap();
+        assert_eq!(case.encode(), original);
+
+
+    }
+
+    #[test]
+    fn citizen_election_reserves_index_32_without_business_entries() {
+        let metadata = Runtime::metadata_ir();
+        let pallet = metadata
+            .pallets
+            .iter()
+            .find(|pallet| pallet.name == "Election")
+            .expect("公民选举占位模块必须注册到 Runtime");
+
+        assert_eq!(pallet.index, 32);
+        assert!(pallet.calls.is_none());
+        assert!(pallet.event.is_none());
+        assert!(pallet.storage.is_none());
+    }
+
+    // 簇 1:Runtime 整体自检(4 个用例) / Cluster 1: Runtime Overall Self-Examination (4 Use Cases)
+
+    /// 当前Runtime公开metadata直接导出给SDK测试；不手工改写call9布局。 / At present, Runtime public metadata is directly exported to SDK for testing; do not manually rewrite the call9 layout.
+    #[test]
+    fn export_self_rebind_runtime_metadata() {
+        let metadata = Runtime::metadata_at_version(15).expect("Runtime supports metadata v15");
+        assert_eq!(&metadata[..5], b"meta\x0f");
+        if let Some(path) = std::env::var_os("CITIZENSDK_METADATA_OUTPUT") {
+            std::fs::write(path, format!("0x{}\n", hex::encode(metadata.as_slice())))
+                .expect("write current SDK metadata fixture");
+        }
     }
 }

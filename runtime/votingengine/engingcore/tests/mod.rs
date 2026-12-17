@@ -150,8 +150,8 @@ impl Config for Test {
     type TimeProvider = Clock;
     type WeightInfo = ();
     type TrackHandlers = (Track, ());
-    type LegislationVoteResultCallback = ();
-    type ElectionVoteResultCallback = ();
+    type LegislateVoteResultCallback = ();
+    type CitizenVoteResultCallback = ();
 }
 fn ext() -> sp_io::TestExternalities {
     FIRST_PERSON_WALLET.with(|wallet| wallet.set(1));

@@ -513,7 +513,7 @@ macro_rules! module_process_tests {
         #[test]
         #[ignore = "isolated child for national default-path verification"]
         fn national_defaults_child() {
-            let expected = private::country_dir(&private::data_root().unwrap(),primitives::core_const::CHAIN_ID).unwrap();
+            let expected = private::country_dir(&private::data_root().unwrap(),genesis::core_const::CHAIN_ID).unwrap();
             assert_eq!(module_directory().unwrap(),expected.join("modules"));
             assert_eq!(crate::tls::tls_dir().unwrap(),expected.join("onchina-tls"));
             assert_eq!(crate::database_embedded::pg_data_dir().unwrap(),expected.join("pgdata"));

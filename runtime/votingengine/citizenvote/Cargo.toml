@@ -1,0 +1,47 @@
+[package]
+# 测试源统一归tests；独立目标只显式注册，避免重复发现。 / The test source is unified to tests; independent targets are only explicitly registered to avoid duplicate discovery.
+autotests = false
+name = "citizenvote" # 公民公投和选举投票。 / Citizen referendums and election ballots.
+edition.workspace = true
+version.workspace = true
+authors.workspace = true
+repository.workspace = true
+license = "MIT"
+
+[dependencies]
+codec = { workspace = true }
+scale-info = { workspace = true }
+frame-support = { workspace = true }
+frame-system = { workspace = true }
+frame-benchmarking = { workspace = true, optional = true }
+sp-runtime = { workspace = true }
+sp-std = { workspace = true }
+sp-io = { workspace = true }
+
+genesis = { path = "../../genesis", default-features = false }
+entitybase = { path = "../../entity/entitybase", default-features = false }
+engingcore = { path = "../engingcore", default-features = false }
+
+[features]
+default = ["std"]
+std = [
+    "codec/std",
+    "scale-info/std",
+    "frame-support/std",
+    "frame-system/std",
+    "frame-benchmarking?/std",
+    "sp-runtime/std",
+    "sp-std/std",
+    "sp-io/std",
+    "genesis/std",
+    "entitybase/std",
+    "engingcore/std",
+]
+runtime-benchmarks = [
+    "frame-benchmarking/runtime-benchmarks",
+    "frame-support/runtime-benchmarks",
+    "frame-system/runtime-benchmarks",
+    "sp-runtime/runtime-benchmarks",
+    "engingcore/runtime-benchmarks",
+]
+try-runtime = ["engingcore/try-runtime"]

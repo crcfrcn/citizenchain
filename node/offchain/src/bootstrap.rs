@@ -18,8 +18,8 @@ use crate::rpc::OffchainClearingRpcImpl;
 use crate::submitter::TxPool;
 use codec::Decode;
 use codec::Encode;
-use primitives::account_derive::AccountKind;
-use primitives::core_const::CC58_FORMAT;
+use genesis::accounts::AccountKind;
+use genesis::core_const::CC58_FORMAT;
 use sc_client_api::StorageProvider;
 use sc_service::TaskManager;
 use sp_blockchain::HeaderBackend;
@@ -189,7 +189,7 @@ pub fn start_from_cli(
 ) -> Option<Arc<OffchainClearingRpcImpl>> {
     let raw_cid_number = bank_cid?;
 
-    let actor_cid_number = match primitives::cid::number::validate_cid_number_format(raw_cid_number)
+    let actor_cid_number = match genesis::cid::number::validate_cid_number_format(raw_cid_number)
     {
         Ok(cid_number) => cid_number,
         Err(e) => {

@@ -5,14 +5,249 @@ use crate::migrations::history::prefix;
 use codec::Encode;
 
 #[test]
+fn manage_upgrade_moves_keys_and_clears_old_committee_permissions_once() {
+    use frame_support::traits::OnRuntimeUpgrade;
+    let cid = test_cid_number(COUNTRY_CB[0].cid_number.as_bytes());
+    let role = publicentity::RoleCodeOf::truncate_from(entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER.to_vec());
+    new_test_ext().execute_with(|| {
+        let new_key = ::manage::CurrentGrandpaKeys::<Runtime>::hashed_key_for(&cid);
+        let old_key = [
+            sp_io::hashing::twox_128(b"GrandpaKey").as_slice(),
+            &new_key[16..],
+        ].concat();
+        let pubkey = [63u8; 32];
+        sp_io::storage::set(&old_key, &pubkey.encode());
+        let original = publicentity::InstitutionRolePermissions::<Runtime>::get(&cid, &role);
+        let mut with_legacy = original.clone();
+        let mut permission = with_legacy[0].clone();
+        permission.business_action_id.module_tag = b"gra-key".to_vec().try_into().unwrap();
+        with_legacy.try_push(permission).unwrap();
+        publicentity::InstitutionRolePermissions::<Runtime>::insert(&cid, &role, with_legacy);
+        <crate::migrations::MoveGrandpaKeys as OnRuntimeUpgrade>::on_runtime_upgrade();
+        assert!(!sp_io::storage::exists(&old_key));
+        assert_eq!(::manage::CurrentGrandpaKeys::<Runtime>::get(&cid), Some(pubkey));
+        assert_eq!(publicentity::InstitutionRolePermissions::<Runtime>::get(&cid, &role), original);
+        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        <crate::migrations::MoveGrandpaKeys as OnRuntimeUpgrade>::on_runtime_upgrade();
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
+    });
+}
+
+#[test]
+fn retire_address_registry_rejects_active_rows_and_clears_retired_prefixes() {
+    use crate::migrations::RetireAddressRegistry;
+    use frame_support::weights::Weight;
+    sp_io::TestExternalities::default().execute_with(|| {
+        let mut live = prefix(b"Address", b"AddressNameHashes").to_vec();
+        live.push(1);
+        let metadata = prefix(b"Address", b"CatalogVersion");
+        let legacy = prefix(b"AddressRegistry", b"CatalogHash");
+        for key in [live.as_slice(), metadata.as_slice(), legacy.as_slice()] {
+            sp_io::storage::set(key, b"fixture");
+        }
+        assert!(RetireAddressRegistry::migrate(Weight::MAX).is_err());
+        assert!(sp_io::storage::exists(&metadata));
+        assert!(sp_io::storage::exists(&legacy));
+        sp_io::storage::clear(&live);
+        let (_, removed, _) = RetireAddressRegistry::migrate(Weight::MAX).unwrap();
+        assert_eq!(removed, 2);
+        assert!(!sp_io::storage::exists(&metadata));
+        assert!(!sp_io::storage::exists(&legacy));
+        assert_eq!(RetireAddressRegistry::migrate(Weight::MAX).unwrap().1, 0);
+    });
+}
+
+#[test]
+fn local_registrar_migration_rejects_missing_city_registry_without_writes() {
+    use publicentity::{InstitutionRegistrarByCid as Registrars, Institutions};
+    new_test_ext().execute_with(|| {
+        let city = test_cid_number(b"NX013-CREGN-937676656-2026");
+        Registrars::<Runtime>::remove(&city);
+        Institutions::<Runtime>::remove(&city);
+        let before = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        assert_eq!(crate::migrations::ReassignLocalPublicRegistrars::migrate(frame_support::weights::Weight::MAX),
+            Err(sp_runtime::DispatchError::Other("市镇公权机构缺少属地市注册局")));
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), before);
+    });
+}
+
+#[test]
+fn local_registrar_migration_recovers_proven_ownership_and_preserves_ordinary_registration() {
+    use crate::migrations::ReassignLocalPublicRegistrars;
+    use publicentity::{InstitutionRegistrarByCid as Registrars, Institutions};
+    use frame_support::weights::Weight;
+    new_test_ext().execute_with(|| {
+        let federal = test_cid_number(genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes());
+        let city = test_cid_number(b"NX013-CREGN-937676656-2026");
+        let target = Institutions::<Runtime>::iter().find(|(cid, info)| {
+            entitybase::roles::requires_municipal_registrar(info.institution_code)
+                && genesis::cid::number::cid_scope_codes(cid) == Ok((*b"NX", *b"013"))
+        }).unwrap().0;
+        let ordinary = test_cid_number(&real_cid_number("registrar-proven-ordinary", "GUN", "0"));
+        let mut info = Institutions::<Runtime>::get(&federal).unwrap();
+        info.institution_code = *b"GUN\0";
+        Institutions::<Runtime>::insert(&ordinary, info);
+        let foundation = test_cid_number(genesis::genesis::CITIZENCHAIN_FOUNDATION.cid_number.as_bytes());
+        Registrars::<Runtime>::remove(&city);
+        Registrars::<Runtime>::insert(&target, &federal);
+        privateentity::InstitutionRegistrarByCid::<Runtime>::remove(&foundation);
+        let before = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        assert_eq!(ReassignLocalPublicRegistrars::migrate(Weight::MAX),
+            Err(sp_runtime::DispatchError::Other("普通公权机构缺少可验证的登记归属")));
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), before);
+        Registrars::<Runtime>::insert(&ordinary, &federal);
+        assert_eq!(ReassignLocalPublicRegistrars::migrate(Weight::MAX).unwrap().1, 3);
+        assert_eq!(Registrars::<Runtime>::get(city.clone()), Some(federal.clone()));
+        assert_eq!(Registrars::<Runtime>::get(target), Some(city));
+        assert_eq!(Registrars::<Runtime>::get(ordinary), Some(federal.clone()));
+        assert_eq!(privateentity::InstitutionRegistrarByCid::<Runtime>::get(foundation), Some(federal));
+        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        assert_eq!(ReassignLocalPublicRegistrars::migrate(Weight::MAX).unwrap().1, 0);
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
+    });
+}
+
+#[test]
+fn genesis_catalog_registrar_recovery_fits_one_upgrade() {
+    use crate::migrations::ReassignLocalPublicRegistrars;
+    use privateentity::InstitutionRegistrarByCid as PrivateRegistrars;
+    use publicentity::InstitutionRegistrarByCid as PublicRegistrars;
+
+    new_test_ext().execute_with(|| {
+        let public: Vec<_> = PublicRegistrars::<Runtime>::iter().collect();
+        let private: Vec<_> = PrivateRegistrars::<Runtime>::iter().collect();
+        assert_eq!(public.len(), publicentity::Institutions::<Runtime>::iter_keys().count());
+        assert_eq!(private.len(), privateentity::Institutions::<Runtime>::iter_keys().count());
+        for (cid, _) in &public {
+            PublicRegistrars::<Runtime>::remove(cid);
+        }
+        for (cid, _) in &private {
+            PrivateRegistrars::<Runtime>::remove(cid);
+        }
+        let limits = RuntimeBlockWeights::get();
+        let budget = limits.max_block.saturating_sub(limits.base_block);
+        let (used, written) = ReassignLocalPublicRegistrars::migrate(budget).unwrap();
+        assert!(used.all_lte(budget));
+        assert_eq!(written, public.len() + private.len());
+        assert_eq!(PublicRegistrars::<Runtime>::iter().collect::<Vec<_>>(), public);
+        assert_eq!(PrivateRegistrars::<Runtime>::iter().collect::<Vec<_>>(), private);
+    });
+}
+
+#[test]
+#[ignore = "requires the local finalized raw state export"]
+fn local_finalized_registrar_migration_fits_one_upgrade() {
+    use genesis::cid::{
+        code::{admin_level, AdminLevel},
+        country::country_zf::FEDERAL_REGISTRY_CID,
+        number::{cid_scope_codes, parse_cid_number_parts_bytes},
+    };
+    use publicentity::InstitutionRegistrarByCid as Registrars;
+
+    let file = std::path::PathBuf::from(
+        std::env::var_os("CITIZENCHAIN_TEST_REGISTRAR_SNAPSHOT").expect("raw finalized snapshot")
+    );
+    let spec: serde_json::Value = serde_json::from_reader(std::fs::File::open(&file).unwrap()).unwrap();
+    let block: serde_json::Value = serde_json::from_reader(
+        std::fs::File::open(file.with_file_name("header.json")).expect("exported finalized block")
+    ).unwrap();
+    let decode = |text: &str| hex::decode(text.strip_prefix("0x").unwrap()).unwrap();
+    let storage = sp_runtime::Storage {
+        top: spec["genesis"]["raw"]["top"].as_object().expect("raw state export").iter()
+            .map(|(key, value)| (decode(key), decode(value.as_str().unwrap()))).collect(),
+        ..Default::default()
+    };
+    let code = storage.top[b":code".as_slice()].clone();
+    let expected_root = block["block"]["header"]["stateRoot"].as_str()
+        .or_else(|| block["header"]["stateRoot"].as_str()).unwrap();
+    let mut state_version = sp_runtime::StateVersion::V0;
+    let mut ext = sp_io::TestExternalities::new_with_code_and_state(&code, storage.clone(), state_version);
+    if format!("{:#x}", ext.backend.root()) != expected_root {
+        state_version = sp_runtime::StateVersion::V1;
+        ext = sp_io::TestExternalities::new_with_code_and_state(&code, storage, state_version);
+    }
+    let root = *ext.backend.root();
+    assert_eq!(format!("{root:#x}"), expected_root);
+    ext.execute_with(|| {
+        use entitybase::roles::{ROLE_CODE_LEGAL_REPRESENTATIVE as LR, ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN};
+        let mut majority_ready = 0;
+        let mut unanimous_ready = 0;
+        let mut below_minimum = Vec::new();
+        for institution in COUNTRY_CB.iter() {
+            let cid = institution.cid_number.as_bytes();
+            let state = crate::manage::governance_state(cid).expect("reserve institution exists in finalized state");
+            if ::manage::approval::configuration_threshold(&state.signers).is_some() {
+                unanimous_ready += 1;
+                majority_ready += usize::from(state.signers.iter().any(|signer| signer.role == LR));
+            } else {
+                let administrators = state.signers.iter().filter(|signer| signer.role == ADMIN).count();
+                below_minimum.push((institution.cid_number, administrators));
+            }
+        }
+        println!("GRANDPA governance at {root:?}: {majority_ready} LR majority, {unanimous_ready} all administrators, below threshold {below_minimum:?}");
+    });
+    let (before, private_before) = ext.execute_with(|| (
+        Registrars::<Runtime>::iter().collect::<Vec<_>>(),
+        privateentity::InstitutionRegistrarByCid::<Runtime>::iter().collect::<Vec<_>>(),
+    ));
+    let mut cities = alloc::collections::BTreeMap::new();
+    for (cid, _) in &before {
+        let code = parse_cid_number_parts_bytes(cid.as_slice()).unwrap().institution;
+        if code == *b"CREG" {
+            assert!(cities.insert(cid_scope_codes(cid.as_slice()).unwrap(), cid).is_none());
+        }
+    }
+    let expected = |cid: &publicentity::CidNumberOf<Runtime>, owner: &publicentity::CidNumberOf<Runtime>| {
+        let code = parse_cid_number_parts_bytes(cid.as_slice()).unwrap().institution;
+        if code != *b"CREG" && owner.as_slice() == FEDERAL_REGISTRY_CID.as_bytes()
+            && matches!(admin_level(&code), Some(AdminLevel::City | AdminLevel::Town))
+        {
+            cities[&cid_scope_codes(cid.as_slice()).unwrap()].clone()
+        } else {
+            owner.clone()
+        }
+    };
+    let count = before.iter().filter(|(cid, owner)| expected(cid, owner) != *owner).count();
+    assert!(count > 0);
+    let limits = RuntimeBlockWeights::get();
+    let budget = limits.max_block.saturating_sub(limits.base_block);
+    let (used, proof) = ext.execute_and_prove(|| {
+        let used = Executive::execute_on_runtime_upgrade();
+        let _ = sp_io::storage::root(state_version);
+        used
+    });
+    let compact = proof.encoded_compact_size::<sp_core::Blake2Hasher>(root).unwrap();
+    println!("state root {root:?}; reassigned {count}; declared {used:?}; compact proof {compact}; budget {budget:?}");
+    ext.execute_with(|| {
+        assert_eq!(Registrars::<Runtime>::iter_keys().count(), before.len());
+        for (cid, owner) in &before {
+            assert_eq!(Registrars::<Runtime>::get(cid).as_ref(), Some(&expected(cid, owner)), "{cid:?}");
+        }
+        assert_eq!(privateentity::InstitutionRegistrarByCid::<Runtime>::iter().collect::<Vec<_>>(), private_before);
+        assert_eq!(crate::migrations::ReassignLocalPublicRegistrars::migrate(budget).unwrap().1, 0);
+        for pallet in [b"Address".as_slice(), b"AddressRegistry".as_slice()] {
+            let prefix = sp_io::hashing::twox_128(pallet);
+            assert!(!sp_io::storage::next_key(&prefix).is_some_and(|key| key.starts_with(&prefix)));
+        }
+        assert!(publicentity::InstitutionRolePermissions::<Runtime>::iter_values()
+            .flatten().all(|grant| grant.business_action_id.module_tag.as_slice() != b"addr-reg"));
+        assert!(privateentity::InstitutionRolePermissions::<Runtime>::iter_values()
+            .flatten().all(|grant| grant.business_action_id.module_tag.as_slice() != b"addr-reg"));
+    });
+    assert!(used.all_lte(budget));
+    assert!(compact as u64 <= budget.proof_size());
+}
+
+#[test]
 fn bureau_director_role_rename_preserves_assignments_and_permissions() {
     use crate::migrations::RenameFederalSecurityBureauDirector;
-    use primitives::{cid::{code::FSC, country::country_zf::COUNTRY_ZF}, roles::ROLE_CODE_BUREAU_DIRECTOR};
+    use genesis::cid::{code::FSC, country::country_zf::COUNTRY_ZF};
+    use entitybase::roles::ROLE_CODE_BUREAU_DIRECTOR;
     use publicentity::{InstitutionRoleAssignments, InstitutionRolePermissions, InstitutionRoles, RoleCodeOf};
 
     sp_io::TestExternalities::default().execute_with(|| {
         let cid = test_cid_number(COUNTRY_ZF.iter().find(|entry| {
-            primitives::cid::code::institution_code_from_cid_number(entry.cid_number) == Some(FSC)
+            genesis::cid::code::institution_code_from_cid_number(entry.cid_number) == Some(FSC)
         }).unwrap().cid_number.as_bytes());
         let old = RoleCodeOf::truncate_from(b"DIRECTOR".to_vec());
         let new = RoleCodeOf::truncate_from(ROLE_CODE_BUREAU_DIRECTOR.to_vec());
@@ -26,14 +261,14 @@ fn bureau_director_role_rename_preserves_assignments_and_permissions() {
             assignment_source_ref: vec![1u8; 32].try_into().unwrap(),
             assignment_status: entitybase::InstitutionAssignmentStatus::Active,
         };
-        let permissions: publicentity::institution::role::RolePermissionsOf<Runtime> = vec![entitybase::RoleBusinessPermission {
+        let permissions: publicentity::roles::RolePermissionsOf<Runtime> = vec![entitybase::RoleBusinessPermission {
             role_subject: entitybase::RoleSubject { cid_number: cid.clone(), role_code: old.clone() },
             business_action_id: entitybase::BusinessActionId {
                 module_tag: b"multisig".to_vec().try_into().unwrap(), action_code: 0,
             },
             operation: entitybase::RolePermissionOperation::Propose,
         }].try_into().unwrap();
-        let members: publicentity::institution::role::RoleAssignmentsOf<Runtime> = vec![member.clone()].try_into().unwrap();
+        let members: publicentity::roles::RoleAssignmentsOf<Runtime> = vec![member.clone()].try_into().unwrap();
         InstitutionRoles::<Runtime>::insert(&cid, &old, role.clone());
         InstitutionRoleAssignments::<Runtime>::insert(&cid, &old, members);
         InstitutionRolePermissions::<Runtime>::insert(&cid, &old, &permissions);
@@ -205,8 +440,8 @@ mod institution_pay_rename {
     use super::*;
     use crate::migrations::{RENAME_ENTRY_PROOF_BYTES, RenameInstitutionPayAccounts};
     use frame_support::traits::OnRuntimeUpgrade;
-    use primitives::account_derive::{AccountKind, RESERVED_NAME_PAY};
-    use primitives::core_const::CC58_FORMAT;
+    use genesis::accounts::{AccountKind, RESERVED_NAME_PAY};
+    use genesis::core_const::CC58_FORMAT;
 
     type Name = publicentity::AccountNameOf<Runtime>;
     type Cid = publicentity::CidNumberOf<Runtime>;
@@ -240,11 +475,11 @@ mod institution_pay_rename {
         let weights = RuntimeBlockWeights::get();
         let normal = weights.get(DispatchClass::Normal).max_total.unwrap();
         let operational = weights.get(DispatchClass::Operational);
-        assert_eq!(weights.max_block.proof_size(), 28 * 1024 * 1024);
+        assert_eq!(weights.max_block.proof_size(), 64 * 1024 * 1024);
         assert_eq!(normal.proof_size(), 12 * 1024 * 1024);
         assert_eq!(normal.ref_time(), 45 * WEIGHT_REF_TIME_PER_SECOND);
         assert_eq!(operational.max_total, Some(weights.max_block));
-        assert_eq!(operational.reserved.unwrap().proof_size(), 7 * 1024 * 1024);
+        assert_eq!(operational.reserved.unwrap().proof_size(), 16 * 1024 * 1024);
     }
 
     fn institution_fixture() -> publicentity::InstitutionInfoOf<Runtime> {
@@ -459,7 +694,7 @@ mod institution_pay_rename {
             frame_system::BlockSize::<Runtime>::kill();
             System::register_extra_weight_unchecked(weights.base_block.saturating_add(used), DispatchClass::Mandatory);
             let sender = sp_core::sr25519::Pair::from_seed(&[42; 32]);
-            let tx = crate::transaction::build_signed_extrinsic_local(
+            let tx = crate::Transaction::build_signed_extrinsic_local(
                 RuntimeCall::System(frame_system::Call::remark { remark: b"upgrade replay".to_vec() }),
                 System::block_hash(0), 0, &sender,
             );
@@ -474,9 +709,32 @@ mod institution_pay_rename {
 }
 
 #[test]
+fn federal_registry_threshold_migration_is_idempotent_and_removes_only_frg() {
+    use crate::migrations::RemoveFederalRegistryGovernanceThreshold;
+    use frame_support::traits::OnRuntimeUpgrade;
+    use genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
+    use publicentity::InstitutionGovernanceThresholds;
+
+    new_test_ext().execute_with(|| {
+        let federal = test_cid_number(FEDERAL_REGISTRY_CID.as_bytes());
+        let city = test_cid_number(b"NX013-CREGN-937676656-2026");
+        InstitutionGovernanceThresholds::<Runtime>::insert(&city, 2);
+        let expected: Vec<_> = InstitutionGovernanceThresholds::<Runtime>::iter().collect();
+        assert!(expected.iter().all(|(cid, _)| cid != &federal));
+        InstitutionGovernanceThresholds::<Runtime>::insert(&federal, 3);
+
+        for _ in 0..2 {
+            RemoveFederalRegistryGovernanceThreshold::on_runtime_upgrade();
+            assert_eq!(InstitutionGovernanceThresholds::<Runtime>::get(&federal), None);
+            assert_eq!(InstitutionGovernanceThresholds::<Runtime>::iter().collect::<Vec<_>>(), expected);
+        }
+    });
+}
+
+#[test]
 fn federal_commissioner_consolidation_only_changes_retired_federal_roles() {
     use frame_support::traits::OnRuntimeUpgrade;
-    use primitives::cid::code::PROVINCE_CODE_INFOS;
+    use genesis::cid::code::PROVINCE_CODE_INFOS;
     use publicentity::{
         InstitutionGovernanceThresholds, InstitutionRoleAssignments, InstitutionRolePermissions,
         InstitutionRoles, Institutions, RoleCodeOf, UsedRoleCodes,
@@ -529,5 +787,30 @@ fn federal_commissioner_consolidation_only_changes_retired_federal_roles() {
         InstitutionRoleAssignments::<Runtime>::insert(&federal, &role, &assignments);
         <crate::migrations::ConsolidateFederalRegistryCommissioners as OnRuntimeUpgrade>::on_runtime_upgrade();
         assert_eq!(InstitutionRoleAssignments::<Runtime>::get(&federal, &role), assignments);
+    });
+}
+
+#[test]
+fn account_auth_moves_registered_pq_key_and_rejects_conflicting_destination() {
+    use crate::{extrinsic::{pq_public_key_storage_key, PqPublicKey}, migrations::MoveAccountKeys};
+    sp_io::TestExternalities::default().execute_with(|| {
+        let public = crate::mldsa::public_key(&[0x72; 32]);
+        let account = AccountId::new(crate::mldsa::account_id(&public));
+        let key = PqPublicKey::hashed_key_for(&account);
+        assert_eq!(key, pq_public_key_storage_key(account.as_ref()));
+        let mut old = frame_support::storage::storage_prefix(b"Mldsa", b"PqPublicKey").to_vec();
+        old.extend_from_slice(<AccountId as AsRef<[u8; 32]>>::as_ref(&account));
+        sp_io::storage::set(&old, &public.encode());
+        PqPublicKey::insert(&account, crate::mldsa::public_key(&[0x73; 32]));
+        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        assert!(MoveAccountKeys::migrate(Weight::MAX).is_err());
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
+        PqPublicKey::remove(&account);
+        assert_ok!(MoveAccountKeys::migrate(Weight::MAX));
+        assert_eq!(PqPublicKey::get(&account), Some(public));
+        assert!(!sp_io::storage::exists(&old));
+        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        assert_ok!(MoveAccountKeys::migrate(Weight::MAX));
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
     });
 }

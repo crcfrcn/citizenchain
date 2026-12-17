@@ -117,7 +117,7 @@ macro_rules! codes_tests {
                 city_name: "荔湾市", institution: "CTZN",
             }).unwrap();
             let after = u32::try_from(Utc::now().year()).unwrap();
-            let parts = primitives::cid::number::parse_cid_number_parts(&cid).unwrap();
+            let parts = genesis::cid::number::parse_cid_number_parts(&cid).unwrap();
             assert!((before..=after).contains(&parts.year));
             assert_eq!(cid.rsplit('-').next().unwrap(), format!("{:04}", parts.year));
             assert!(cid.len() <= 32);
@@ -129,9 +129,9 @@ macro_rules! codes_tests {
                 let cid = generate_cid_number(GenerateCidInput {
                     seed, p1: "1", province_name: "广东省", city_name: "荔湾市", institution: "CTZN",
                 }).unwrap();
-                let year = primitives::cid::number::parse_cid_number_parts(&cid).unwrap().year;
-                let expected = primitives::cid::generator::generate_cid_number(
-                    primitives::cid::generator::GenerateCidNumberInput {
+                let year = genesis::cid::number::parse_cid_number_parts(&cid).unwrap().year;
+                let expected = genesis::cid::generator::generate_cid_number(
+                    genesis::cid::generator::GenerateCidNumberInput {
                         public_key: seed, p1: "1", province_code: "GD", province_name: "广东省",
                         city_code: "000", city_name: "荔湾市", year, institution: "CTZN",
                     },

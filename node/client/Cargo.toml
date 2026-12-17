@@ -25,7 +25,7 @@ futures = { workspace = true }
 hex = "=0.4.3"
 jsonrpsee = { workspace = true }
 nodedesktop = { path = "../desktop" }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 qr-protocol = { path = "../../crates/protocol" }
 rand = { workspace = true, default-features = true }
 runtime = { workspace = true }

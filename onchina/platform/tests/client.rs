@@ -10,7 +10,7 @@ macro_rules! client_tests {
             PublicInstitutionRow {
                 cid_number: format!(
                     "AH001-PGV0{}-123456789-2026",
-                    primitives::cid::number::checksum_char_mod36("AH001PGV01234567892026")
+                    genesis::cid::number::checksum_char_mod36("AH001PGV01234567892026")
                 ),
                 full_name: Some("安徽省人民政府".to_string()),
                 short_name: Some("皖府".to_string()),
@@ -30,7 +30,7 @@ macro_rules! client_tests {
                     given_name: "三".to_string(),
                     cid_number: format!(
                         "CN000-CTZN{}-100000000-2026",
-                        primitives::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
+                        genesis::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
                     ),
                     account_id: Some(format!("0x{}", "11".repeat(32))),
                 }),
@@ -49,7 +49,7 @@ macro_rules! client_tests {
             let representative = row.legal_representative.as_ref().unwrap();
             let other = format!(
                 "AH001-PGV0{}-123456790-2026",
-                primitives::cid::number::checksum_char_mod36("AH001PGV01234567902026")
+                genesis::cid::number::checksum_char_mod36("AH001PGV01234567902026")
             );
             sandbox.db.with_client(|conn| {
                     for cid in [&row.cid_number, &other] {
@@ -58,6 +58,11 @@ macro_rules! client_tests {
                         conn.execute("INSERT INTO government(cid_number,province_code,city_code,institution_code) VALUES($1,'AH','001','PGV')", &[cid]).map_err(|e| e.to_string())?;
                     }
                     conn.execute("INSERT INTO account(cid_number,province_code,city_code,account_name,created_at) VALUES($1,'AH','001','测试专户',now())", &[&row.cid_number]).map_err(|e| e.to_string())?;
+                    for reserved in genesis::accounts::RESERVED_ACCOUNT_NAMES {
+                        let name = std::str::from_utf8(reserved).unwrap();
+                        conn.execute("INSERT INTO account(cid_number,province_code,city_code,account_name,created_at) VALUES($1,'AH','001',$2,now())",
+                            &[&row.cid_number, &name]).map_err(|e| e.to_string())?;
+                    }
                     conn.execute("INSERT INTO projection(projection_key,genesis_hash,block_hash,block_number,item_count,account_count,state_code) VALUES('public-gov','synthetic-genesis','synthetic-block',1,2,1,'OK')", &[]).map_err(|e| e.to_string())?;
                     Ok(())
                 }).unwrap();
@@ -133,8 +138,8 @@ macro_rules! client_tests {
         #[test]
         fn public_dto_keeps_directory_fields() {
             let row = sample_row();
-            assert!(crate::codes::validate_cid_number_format(&row.cid_number).is_ok());
-            assert!(crate::codes::validate_cid_number_format(
+            assert!(crate::cid::validate_cid_number_format(&row.cid_number).is_ok());
+            assert!(crate::cid::validate_cid_number_format(
                 &row.legal_representative.as_ref().unwrap().cid_number
             )
             .is_ok());

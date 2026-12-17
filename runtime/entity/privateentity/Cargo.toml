@@ -21,8 +21,9 @@ sp-std = { workspace = true }
 
 engingcore = { path = "../../votingengine/engingcore", default-features = false }
 onchain = { path = "../../transaction/onchain", default-features = false }
-primitives = { path = "../../primitives", default-features = false }
+genesis = { path = "../../genesis", default-features = false }
 entitybase = { path = "../entitybase", default-features = false }
+manage = { path = "../../govern/manage", default-features = false }
 
 [features]
 default = ["std"]
@@ -47,8 +48,9 @@ std = [
 
     "engingcore/std",
     "onchain/std",
-    "primitives/std",
+    "genesis/std",
     "entitybase/std",
+    "manage/std",
 ]
 
 [dev-dependencies]

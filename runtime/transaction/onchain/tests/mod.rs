@@ -111,23 +111,23 @@ impl crate::pallet::Config for Test {
     type TransferFeeTiming = TestTransferTiming;
     type Currency = Balances;
     type MaxTransferRemarkLen = frame_support::traits::ConstU32<99>;
-    // 与 runtime 同口径：只转发 `primitives::fee_policy`，测试也不另立数字。 / Same caliber as runtime: only forward `primitives::fee_policy`, and the test does not set another number.
+    // 与 runtime 同口径：只转发 `genesis::core_const`，测试也不另立数字。 / Same caliber as runtime: only forward `genesis::core_const`, and the test does not set another number.
     type OnchainMinFee =
-        frame_support::traits::ConstU128<{ primitives::fee_policy::ONCHAIN_MIN_FEE }>;
+        frame_support::traits::ConstU128<{ genesis::core_const::ONCHAIN_MIN_FEE }>;
     type OnchainFeeRate = TestOnchainFeeRate;
-    type FLAT_FEE = frame_support::traits::ConstU128<{ primitives::fee_policy::FLAT_FEE }>;
+    type FLAT_FEE = frame_support::traits::ConstU128<{ genesis::core_const::FLAT_FEE }>;
 }
 
 frame_support::parameter_types! {
-    pub const TestTransferTiming: primitives::fee_policy::FeeTiming = primitives::fee_policy::TRANSFER_FEE_TIMING;
-    pub const TestOnchainFeeRate: sp_runtime::Perbill = primitives::fee_policy::ONCHAIN_FEE_RATE;
+    pub const TestTransferTiming: genesis::core_const::FeeTiming = genesis::core_const::TRANSFER_FEE_TIMING;
+    pub const TestOnchainFeeRate: sp_runtime::Perbill = genesis::core_const::ONCHAIN_FEE_RATE;
 }
 
 struct MockNrcAccountProvider;
 impl NrcAccountProvider<AccountId32> for MockNrcAccountProvider {
     fn nrc_account() -> Option<AccountId32> {
         Some(AccountId32::new(
-            primitives::cid::country::country_cb::COUNTRY_CB[0].main_account,
+            genesis::cid::country::country_cb::COUNTRY_CB[0].main_account,
         ))
     }
 }
@@ -142,7 +142,7 @@ impl NrcAccountProvider<AccountId32> for MockNrcAccountProviderNone {
 struct MockSafetyFundAccountProvider;
 impl SafetyFundAccountProvider<AccountId32> for MockSafetyFundAccountProvider {
     fn safety_fund_account() -> AccountId32 {
-        AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT)
+        AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT)
     }
 }
 
@@ -171,10 +171,10 @@ impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteOnchain {
     fn fee_route(
         who: &AccountId32,
         _call: &RuntimeCall,
-    ) -> primitives::fee_policy::FeeRoute<AccountId32, Balance> {
-        primitives::fee_policy::FeeRoute::Onchain {
-            fee_amount: primitives::fee_policy::calculate_transfer_fee(50_000, matches!(_call, RuntimeCall::Onchain(crate::pallet::Call::transfer_with_remark { remark, .. }) if !remark.is_empty())),
-            timing: primitives::fee_policy::FeeTiming::Outer,
+    ) -> genesis::core_const::FeeRoute<AccountId32, Balance> {
+        genesis::core_const::FeeRoute::Onchain {
+            fee_amount: genesis::core_const::calculate_transfer_fee(50_000, matches!(_call, RuntimeCall::Onchain(crate::pallet::Call::transfer_with_remark { remark, .. }) if !remark.is_empty())),
+            timing: genesis::core_const::FeeTiming::Outer,
             payer_account_id: who.clone(),
         }
     }
@@ -185,8 +185,8 @@ impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteVote {
     fn fee_route(
         who: &AccountId32,
         _call: &RuntimeCall,
-    ) -> primitives::fee_policy::FeeRoute<AccountId32, Balance> {
-        primitives::fee_policy::FeeRoute::Vote {
+    ) -> genesis::core_const::FeeRoute<AccountId32, Balance> {
+        genesis::core_const::FeeRoute::Vote {
             payer_account_id: who.clone(),
         }
     }
@@ -197,10 +197,10 @@ impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteOffchain {
     fn fee_route(
         _who: &AccountId32,
         _call: &RuntimeCall,
-    ) -> primitives::fee_policy::FeeRoute<AccountId32, Balance> {
-        primitives::fee_policy::FeeRoute::Offchain {
+    ) -> genesis::core_const::FeeRoute<AccountId32, Balance> {
+        genesis::core_const::FeeRoute::Offchain {
             fee_amount: 88,
-            payer_account_id: primitives::fee_policy::OffchainFeePayer::BatchItemPayers,
+            payer_account_id: genesis::core_const::OffchainFeePayer::BatchItemPayers,
         }
     }
 }
@@ -210,8 +210,8 @@ impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteFree {
     fn fee_route(
         _who: &AccountId32,
         _call: &RuntimeCall,
-    ) -> primitives::fee_policy::FeeRoute<AccountId32, Balance> {
-        primitives::fee_policy::FeeRoute::Free
+    ) -> genesis::core_const::FeeRoute<AccountId32, Balance> {
+        genesis::core_const::FeeRoute::Free
     }
 }
 
@@ -220,8 +220,8 @@ impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteReject {
     fn fee_route(
         _who: &AccountId32,
         _call: &RuntimeCall,
-    ) -> primitives::fee_policy::FeeRoute<AccountId32, Balance> {
-        primitives::fee_policy::FeeRoute::Reject
+    ) -> genesis::core_const::FeeRoute<AccountId32, Balance> {
+        genesis::core_const::FeeRoute::Reject
     }
 }
 
@@ -230,10 +230,10 @@ impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteTinyOnchain {
     fn fee_route(
         who: &AccountId32,
         _call: &RuntimeCall,
-    ) -> primitives::fee_policy::FeeRoute<AccountId32, Balance> {
-        primitives::fee_policy::FeeRoute::Onchain {
-            fee_amount: primitives::fee_policy::calculate_transfer_fee(1, matches!(_call, RuntimeCall::Onchain(crate::pallet::Call::transfer_with_remark { remark, .. }) if !remark.is_empty())),
-            timing: primitives::fee_policy::FeeTiming::Outer,
+    ) -> genesis::core_const::FeeRoute<AccountId32, Balance> {
+        genesis::core_const::FeeRoute::Onchain {
+            fee_amount: genesis::core_const::calculate_transfer_fee(1, matches!(_call, RuntimeCall::Onchain(crate::pallet::Call::transfer_with_remark { remark, .. }) if !remark.is_empty())),
+            timing: genesis::core_const::FeeTiming::Outer,
             payer_account_id: who.clone(),
         }
     }
@@ -244,10 +244,10 @@ impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteTinyAccount2 {
     fn fee_route(
         _who: &AccountId32,
         _call: &RuntimeCall,
-    ) -> primitives::fee_policy::FeeRoute<AccountId32, Balance> {
-        primitives::fee_policy::FeeRoute::Onchain {
-            fee_amount: primitives::fee_policy::calculate_transfer_fee(1, matches!(_call, RuntimeCall::Onchain(crate::pallet::Call::transfer_with_remark { remark, .. }) if !remark.is_empty())),
-            timing: primitives::fee_policy::FeeTiming::Outer,
+    ) -> genesis::core_const::FeeRoute<AccountId32, Balance> {
+        genesis::core_const::FeeRoute::Onchain {
+            fee_amount: genesis::core_const::calculate_transfer_fee(1, matches!(_call, RuntimeCall::Onchain(crate::pallet::Call::transfer_with_remark { remark, .. }) if !remark.is_empty())),
+            timing: genesis::core_const::FeeTiming::Outer,
             payer_account_id: account(2),
         }
     }

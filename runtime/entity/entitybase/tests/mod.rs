@@ -1,5 +1,8 @@
-//! 挂载实体共用协议的字段布局和规则测试。 / Field layout and rule test of mounting entity shared protocol.
+//! 挂载实体共用测试。 / Register shared entity tests.
 
-mod unit;
-
-mod contract;
+mod accounts;
+mod codec;
+mod governance;
+mod institution;
+mod name;
+mod roles;

@@ -10,7 +10,7 @@ const GENESIS_STATE_ENV: &str = "CITIZENCHAIN_GENESIS_STATE_DIR";
 
 const GENESIS_STATE_RESOURCE_DIR: &str = "genesis-state";
 
-use primitives::core_const::CHAIN_ID;
+use genesis::core_const::CHAIN_ID;
 
 fn local_chain_db_dir(base_path: &std::path::Path, mode: nodecontrol::mode::NodeMode) -> PathBuf {
     base_path.join(CHAIN_ID).join(mode.directory())

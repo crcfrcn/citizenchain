@@ -77,12 +77,12 @@ fn reward_issued_within_range_when_bound() {
         <FullnodeIssue as Hooks<u32>>::on_finalize(1);
         assert_eq!(
             Balances::free_balance(reward_account_id.clone()),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD
+            genesis::pow_const::FULLNODE_BLOCK_REWARD
         );
         assert_eq!(RewardedBlockCount::<Test>::get(), 1);
         assert_eq!(
             TotalFullnodeIssued::<Test>::get(),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD
+            genesis::pow_const::FULLNODE_BLOCK_REWARD
         );
         assert_eq!(
             LastRewardAudit::<Test>::get(),
@@ -90,7 +90,7 @@ fn reward_issued_within_range_when_bound() {
                 1,
                 miner.clone(),
                 reward_account_id.clone(),
-                primitives::pow_const::FULLNODE_BLOCK_REWARD,
+                genesis::pow_const::FULLNODE_BLOCK_REWARD,
             ))
         );
 
@@ -114,7 +114,7 @@ fn reward_to_miner_when_not_bound() {
         // 未绑定账户时，奖励默认发到矿工自身账户 / When the account is not bound, the reward will be sent to the miner's own account by default.
         assert_eq!(
             Balances::free_balance(miner),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD
+            genesis::pow_const::FULLNODE_BLOCK_REWARD
         );
     });
 }
@@ -146,7 +146,7 @@ fn no_reward_outside_reward_range() {
 
         // 超出结束高度不发放 / If it exceeds the end height, it will not be issued.
         <FullnodeIssue as Hooks<u32>>::on_finalize(
-            primitives::pow_const::FULLNODE_REWARD_END_BLOCK + 1,
+            genesis::pow_const::FULLNODE_REWARD_END_BLOCK + 1,
         );
         assert_eq!(Balances::free_balance(reward_account_id), 0);
         assert_eq!(RewardedBlockCount::<Test>::get(), 0);
@@ -165,18 +165,18 @@ fn reward_issued_on_end_boundary_block() {
         ));
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = Some(miner));
 
-        let end = primitives::pow_const::FULLNODE_REWARD_END_BLOCK;
+        let end = genesis::pow_const::FULLNODE_REWARD_END_BLOCK;
         <FullnodeIssue as Hooks<u32>>::on_finalize(end);
 
         assert_eq!(
             Balances::free_balance(reward_account_id.clone()),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD
+            genesis::pow_const::FULLNODE_BLOCK_REWARD
         );
         let has_event = System::events().iter().any(|r| {
             matches!(
                 r.event,
                 RuntimeEvent::FullnodeIssue(Event::FullnodeIssuanceIssued { block, .. })
-                if block == primitives::pow_const::FULLNODE_REWARD_END_BLOCK
+                if block == genesis::pow_const::FULLNODE_REWARD_END_BLOCK
             )
         });
         assert!(has_event);
@@ -200,12 +200,12 @@ fn reward_accumulates_across_multiple_blocks() {
 
         assert_eq!(
             Balances::free_balance(reward_account_id),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD * 3
+            genesis::pow_const::FULLNODE_BLOCK_REWARD * 3
         );
         assert_eq!(RewardedBlockCount::<Test>::get(), 3);
         assert_eq!(
             TotalFullnodeIssued::<Test>::get(),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD * 3
+            genesis::pow_const::FULLNODE_BLOCK_REWARD * 3
         );
         assert_eq!(LastRewardAudit::<Test>::get().map(|audit| audit.0), Some(3));
     });
@@ -243,7 +243,7 @@ fn reward_issued_to_miner_when_reward_account_not_bound() {
         // 未绑定时奖励发到矿工，并 emit FullnodeIssuanceIssued（reward_account_id = miner） / When not bound, the reward is sent to the miner, and emit FullnodeIssuanceIssued (reward_account_id = miner)
         assert_eq!(
             Balances::free_balance(miner.clone()),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD
+            genesis::pow_const::FULLNODE_BLOCK_REWARD
         );
         assert_eq!(LastAuthoredBlockByMiner::<Test>::get(&miner), Some(1));
         let has_event = System::events().iter().any(|r| {
@@ -278,7 +278,7 @@ fn prebound_reward_account_receives_first_authored_block_reward() {
         assert_eq!(Balances::free_balance(miner.clone()), 0);
         assert_eq!(
             Balances::free_balance(reward_account_id),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD
+            genesis::pow_const::FULLNODE_BLOCK_REWARD
         );
         assert_eq!(LastAuthoredBlockByMiner::<Test>::get(&miner), Some(1));
     });
@@ -397,7 +397,7 @@ fn reward_goes_to_new_reward_account_id_after_rebind() {
         <FullnodeIssue as Hooks<u32>>::on_finalize(1);
         assert_eq!(
             Balances::free_balance(reward_account_id_1.clone()),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD
+            genesis::pow_const::FULLNODE_BLOCK_REWARD
         );
 
         // 重绑到 reward_account_id_2 / Rebind to reward_account_id_2
@@ -410,11 +410,11 @@ fn reward_goes_to_new_reward_account_id_after_rebind() {
         <FullnodeIssue as Hooks<u32>>::on_finalize(2);
         assert_eq!(
             Balances::free_balance(reward_account_id_1),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD
+            genesis::pow_const::FULLNODE_BLOCK_REWARD
         );
         assert_eq!(
             Balances::free_balance(reward_account_id_2),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD
+            genesis::pow_const::FULLNODE_BLOCK_REWARD
         );
     });
 }
@@ -429,7 +429,7 @@ fn on_initialize_declares_weight_only_within_reward_range() {
         assert_ne!(w1, Weight::zero());
 
         let w_after = <FullnodeIssue as Hooks<u32>>::on_initialize(
-            primitives::pow_const::FULLNODE_REWARD_END_BLOCK + 1,
+            genesis::pow_const::FULLNODE_REWARD_END_BLOCK + 1,
         );
         assert_eq!(w_after, Weight::zero());
     });
@@ -445,7 +445,7 @@ fn reward_audit_scale_contract_matches_node_guard() {
         7u32,
         miner.clone(),
         reward_account_id.clone(),
-        primitives::pow_const::FULLNODE_BLOCK_REWARD,
+        genesis::pow_const::FULLNODE_BLOCK_REWARD,
     );
     let encoded = value.encode();
     let decoded = <(u32, AccountId32, AccountId32, u128)>::decode(&mut &encoded[..])

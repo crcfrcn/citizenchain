@@ -126,9 +126,6 @@ fn merge_cancel_decision(
 // 立即短路返回,后续成员不再调用；外层 storage transaction 只回滚本次 / Immediately short-circuited and returned, and subsequent members will no longer call; the outer storage transaction only rolls back this time.
 // 异步执行尝试，投票判定保持 PASSED 并等待后续重试。 / The attempt is executed asynchronously, and the voting judgment is maintained as PASSED and waits for the subsequent retry.
 //
-// 注:注册 5 个业务模块(multisig / / Note: Register 5 business modules (multisig /
-// publicentity/privateentity / personal / destroy /
-// grandpakey),留 6 元组余量。如未来业务模块增加,补对应元组 impl。 / Grandpakey), leave 6 yuan group margin. If there is an increase in business modules in the future, supplement the corresponding tuple impl.
 impl<A: InternalVoteResultCallback> InternalVoteResultCallback for (A,) {
     fn execution_weight() -> Weight {
         Weight::zero().max(A::execution_weight())
@@ -470,7 +467,7 @@ impl<
 
 /// 立法投票终态业务回调(对称于 `JointVoteResultCallback`)。 / Legislative voting end-state business callback (symmetrical to `JointVoteResultCallback`).
 /// 核心在立法提案进入 PASSED/REJECTED/EXECUTION_FAILED 时按 kind 广播到业务壳 legislation。 / The core broadcasts to the business shell legislation by kind when the legislative proposal enters PASSED/REJECTED/EXECUTION_FAILED.
-pub trait LegislationVoteResultCallback {
+pub trait LegislateVoteResultCallback {
     /// 业务执行的附加预算；维护还预留公共引擎及系统换码成本。 / Additional budget for business execution; maintenance also reserves the cost of public engine and system code replacement.
     fn execution_weight() -> Weight {
         Weight::zero()
@@ -497,7 +494,7 @@ pub trait LegislationVoteResultCallback {
     }
 }
 
-impl LegislationVoteResultCallback for () {
+impl LegislateVoteResultCallback for () {
     fn on_legislation_vote_finalized(
         _vote_proposal_id: u128,
         _approved: bool,
@@ -508,7 +505,7 @@ impl LegislationVoteResultCallback for () {
 
 // 立法投票模块同时承载法律、任免和预算等业务的代表表决；各业务回调必须先以 / The legislative voting module also carries the voting of representatives for law, appointment and dismissal, budget and other business; each business callback must first
 // ProposalOwner/MODULE_TAG 认领提案。元组只负责聚合，不在投票引擎中理解业务载荷。 / ProposalOwner/MODULE_TAG Claim the proposal. The tupling is only responsible for aggregation and does not understand the business load in the voting engine.
-impl<A: LegislationVoteResultCallback> LegislationVoteResultCallback for (A,) {
+impl<A: LegislateVoteResultCallback> LegislateVoteResultCallback for (A,) {
     fn execution_weight() -> Weight {
         Weight::zero().max(A::execution_weight())
     }
@@ -535,8 +532,8 @@ impl<A: LegislationVoteResultCallback> LegislationVoteResultCallback for (A,) {
     }
 }
 
-impl<A: LegislationVoteResultCallback, B: LegislationVoteResultCallback>
-    LegislationVoteResultCallback for (A, B)
+impl<A: LegislateVoteResultCallback, B: LegislateVoteResultCallback>
+    LegislateVoteResultCallback for (A, B)
 {
     fn execution_weight() -> Weight {
         Weight::zero()
@@ -574,10 +571,10 @@ impl<A: LegislationVoteResultCallback, B: LegislationVoteResultCallback>
 }
 
 impl<
-        A: LegislationVoteResultCallback,
-        B: LegislationVoteResultCallback,
-        C: LegislationVoteResultCallback,
-    > LegislationVoteResultCallback for (A, B, C)
+        A: LegislateVoteResultCallback,
+        B: LegislateVoteResultCallback,
+        C: LegislateVoteResultCallback,
+    > LegislateVoteResultCallback for (A, B, C)
 {
     fn execution_weight() -> Weight {
         Weight::zero()
@@ -627,9 +624,9 @@ impl<
 
 /// 选举投票终态业务回调。 / The final business of election voting is adjusted back.
 ///
-/// 当前 electionvote 自己返回 Executed 表示“当选结果快照已生成”； / The current electionvote itself returns Executed to indicate that "the snapshot of the election result has been generated";
+/// 当前 citizenvote 自己返回 Executed 表示“当选结果快照已生成”； / The current citizenvote itself returns Executed to indicate that "the snapshot of the election result has been generated";
 /// 后续 admins/法定代表人接入后,这里可改为真正的结果写入器。 / After the subsequent admins/legal representative access, it can be changed to the real result writer.
-pub trait ElectionVoteResultCallback {
+pub trait CitizenVoteResultCallback {
     /// 业务执行的附加预算；维护还预留公共引擎及系统换码成本。 / Additional budget for business execution; maintenance also reserves the cost of public engine and system code replacement.
     fn execution_weight() -> Weight {
         Weight::zero()
@@ -656,7 +653,7 @@ pub trait ElectionVoteResultCallback {
     }
 }
 
-impl ElectionVoteResultCallback for () {
+impl CitizenVoteResultCallback for () {
     fn on_election_vote_finalized(
         _vote_proposal_id: u128,
         _approved: bool,

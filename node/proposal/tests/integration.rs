@@ -1,34 +1,9 @@
 //! 验证多签提案的摘要及详情变体保持一致。 / Verify that the summary and detailed variants of the multi-sign proposal are consistent.
 
-use crate::business::{format_summary, ProposalAction};
-
-#[test]
-fn proposal_adapter_keeps_multisig_summary_and_detail_variants_together() {
-    let action =
-        ProposalAction::TransferModule(Box::new(nodemultisig::types::ProposalAction::Transfer(
-            Box::new(nodemultisig::types::TransferProposalDetail {
-                proposal_id: 7,
-                actor_cid_number: Some("CHN-ORG-001".into()),
-                funding_account_id: String::new(),
-                beneficiary_account_id: String::new(),
-                amount_fen: "111".into(),
-                remark: "公开备注".into(),
-                proposer_account_id: String::new(),
-            }),
-        )));
-    assert_eq!(
-        format_summary(&action, |_| None),
-        "CHN-ORG-001转账 1.11 元：公开备注"
-    );
-    let details = action.into_details();
-    assert_eq!(details.transfer_detail.unwrap().proposal_id, 7);
-    assert!(details.safety_fund_detail.is_none());
-}
-
 // 合成finalized状态只经注入读取器验证，不连接运行链。 / The synthetic finalized state is only verified by the injection reader and is not connected to the running chain.
 fn person(index: u8) -> String {
-    primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: &format!("proposal-person-{index}"),
             p1: "1",
             province_code: "GD",
@@ -51,7 +26,7 @@ fn fixture_map(
 ) {
     use codec::{DecodeAll, Encode};
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../runtime/primitives/tests/fixtures/permission.json"
+        "../../../runtime/genesis/gold/permission.json"
     ))
     .unwrap();
     let frozen = &fixture["frozen_institution_voters"];

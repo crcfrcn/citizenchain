@@ -32,7 +32,7 @@ pub(crate) fn build_register_call_data(
     rpc_port: u16,
 ) -> Result<Vec<u8>, String> {
     if actor_cid_number.is_empty()
-        || actor_cid_number.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize
+        || actor_cid_number.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize
     {
         return Err("actor_cid_number 长度必须在链上 CID_NUMBER_MAX_BYTES 范围内".to_string());
     }
@@ -78,7 +78,7 @@ pub(crate) fn build_update_endpoint_call_data(
     new_port: u16,
 ) -> Result<Vec<u8>, String> {
     if actor_cid_number.is_empty()
-        || actor_cid_number.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize
+        || actor_cid_number.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize
     {
         return Err("actor_cid_number 长度必须在链上 CID_NUMBER_MAX_BYTES 范围内".to_string());
     }
@@ -113,7 +113,7 @@ pub(crate) fn build_unregister_call_data(
     actor_role_code: &str,
 ) -> Result<Vec<u8>, String> {
     if actor_cid_number.is_empty()
-        || actor_cid_number.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize
+        || actor_cid_number.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize
     {
         return Err("actor_cid_number 长度必须在链上 CID_NUMBER_MAX_BYTES 范围内".to_string());
     }

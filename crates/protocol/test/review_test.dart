@@ -1,8 +1,17 @@
-// 审阅通过、拒签、边界和签名域回归。 / Review approval, rejection, boundaries, and signing domains.
+// 验证公共签名审阅及各业务载荷。 / Verify shared signature review and business payloads.
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
+
 import 'package:citizen_protocol/review.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  group('通用签名审阅', reviewCommon);
+  group('公民身份登记', reviewCitizenRegistration);
+  group('机构登记及任免', reviewInstitutionRegistration);
+  group('公民付', reviewCitizenPay);
+}
 
 Uint8List transfer({String remark = ''}) {
   final note = utf8.encode(remark);
@@ -33,7 +42,7 @@ Uint8List transfer({String remark = ''}) {
   ]);
 }
 
-void main() {
+void reviewCommon() {
   final context = ReviewContext(
     networkByGenesis: (_) => null,
     encodeAddress: (_, _) => throw StateError('No registered prefix'),
@@ -43,7 +52,7 @@ void main() {
   test('机构逐笔签名审阅完整付款对象和大整数请求号', () {
     final cid = utf8.encode('ZS001-FRG07-249474503-2026');
     final payload = Uint8List.fromList([
-      17, 3,
+      17, 1,
       ...List.filled(15, 0), 128, // 2^127
       0, cid.length << 2, ...cid, // 普通支付
       ...List.filled(32, 1), ...List.filled(32, 2),
@@ -52,7 +61,7 @@ void main() {
       ...transfer().sublist(51),
     ]);
     final result = service.verifyPayload(SignReviewRequest(
-      action: 0x1103, payloadBytes: payload, signerAccountId: account,
+      action: 0x1101, payloadBytes: payload, signerAccountId: account,
       expiresAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60,
     ));
     expect(result.canSign, isTrue);
@@ -192,5 +201,388 @@ void main() {
       () => qrSigningBytes(input, accountId: '0x${'03' * 32}'),
       throwsFormatException,
     );
+  });
+}
+
+List<int> compact(int value) =>
+    value < 64 ? [value << 2] : [((value << 2) | 1) & 255, value >> 6];
+
+List<int> text(String value) {
+  final bytes = utf8.encode(value);
+  return [...compact(bytes.length), ...bytes];
+}
+
+List<int> u32(int value) =>
+    (ByteData(4)..setUint32(0, value, Endian.little)).buffer.asUint8List();
+
+String hex(List<int> bytes) =>
+    '0x${bytes.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join()}';
+
+ReviewNetwork? _noNetwork(String? _) => null;
+String _unusedAddress(List<int> _, int __) => '';
+
+void reviewCitizenRegistration() {
+  const context = ReviewContext(
+    networkByGenesis: _noNetwork,
+    encodeAddress: _unusedAddress,
+  );
+  final service = QrReviewService(context: context);
+  final genesis = List<int>.filled(32, 0x11);
+  final signer = hex(List<int>.filled(32, 0x33));
+  OfflineSignVerification review(
+    int action,
+    List<int> bytes, {
+    String? activeAccount,
+    String? requestedAccount,
+  }) => service.verifyPayload(
+    SignReviewRequest(
+      action: action,
+      payloadBytes: Uint8List.fromList(bytes),
+      signerAccountId: requestedAccount ?? signer,
+      expiresAt: 1800000000,
+    ),
+    accountId: activeAccount ?? requestedAccount ?? signer,
+  );
+  test('real-name authorization and admin call review the signed registry and archive', () {
+    const cid = 'CN220-NATP1-100000001-2026';
+    const registrar = 'ZS001-FRG07-249474503-2026';
+    final commitment = List<int>.filled(32, 0x77);
+    final payload = [
+      ...text(cid),
+      ...List<int>.filled(32, 0x33),
+      ...text(registrar),
+      ...commitment,
+      ...text('43'),
+      ...text('4301'),
+      ...List<int>.filled(8, 0),
+      ...u32(1800000000),
+      ...u32(0),
+    ];
+    final authorization = [...utf8.encode('CID_REAL_NAME_V1'), ...genesis, ...payload];
+    final realNameAction = GeneratedQrActionRegistry.actionCodeForKey('citizen_real_name')!;
+    final authorized = review(realNameAction, authorization);
+    expect(authorized.canSign, isTrue, reason: authorized.rejectReason);
+    expect(authorized.decoded?.reviewFields['actor_cid_number'], registrar);
+    expect(authorized.decoded?.reviewFields['archive_commitment'], hex(commitment));
+    expect(review(QrActions.citizenIdentity, authorization).canSign, isFalse);
+    for (final byte in [0x66, 0x77]) {
+      final backup = List<int>.filled(32, byte);
+      final backupAuthorization = [...authorization];
+      final accountOffset = utf8.encode('CID_REAL_NAME_V1').length + genesis.length + text(cid).length;
+      backupAuthorization.setRange(accountOffset, accountOffset + 32, backup);
+      final decoded = review(realNameAction, backupAuthorization, requestedAccount: hex(backup));
+      expect(decoded.canSign, isTrue, reason: decoded.rejectReason);
+      expect(decoded.decoded?.reviewFields['account_id'], hex(backup));
+      expect(review(realNameAction, backupAuthorization).canSign, isFalse);
+    }
+
+    List<int> call(String actor) => [
+      10, 12, ...text(actor), ...text('registry'), ...payload,
+      ...compact(64), ...List<int>.filled(64, 0x42),
+      0, 4, 0, 0, ...u32(12), ...u32(11), ...genesis, ...genesis, 0,
+    ];
+    final admin = review(0x0a0c, call(registrar));
+    expect(admin.canSign, isTrue, reason: admin.rejectReason);
+    expect(admin.decoded?.reviewFields['actor_cid_number'], registrar);
+    expect(review(0x0a0c, call('NX013-CREGN-937676656-2026')).canSign, isFalse);
+  });
+
+  for (final candidate in [false, true]) {
+    final action = candidate
+        ? 'upgrade_to_candidate_identity'
+        : 'register_voting_identity';
+    final identity = [
+      ...text('CTZN-430100-0001'),
+      ...List<int>.filled(32, 0x22),
+      ...u32(20260630),
+      ...u32(20360630),
+      0,
+      ...text('43'),
+      ...text('0100'),
+      ...text('001'),
+      if (candidate) ...[
+        ...text('43'),
+        ...text('0100'),
+        ...text('002'),
+        ...text('测'),
+        ...text('试公民'),
+        1,
+        ...u32(20000101),
+      ],
+      ...List<int>.filled(8, 0),
+      ...u32(1800000000),
+      ...u32(0),
+    ];
+    test('$action citizen QR passes review with a different bound signer', () {
+      final authorization = [...genesis, ...identity];
+      final result = review(QrActions.citizenIdentity, authorization);
+      expect(result.canSign, isTrue, reason: result.rejectReason);
+      expect(
+        result.decoded?.action,
+        candidate ? 'citizen_candidate_identity' : 'citizen_identity',
+      );
+      expect(
+        result.decoded?.reviewFields['authorization_expires_at'],
+        isNotEmpty,
+      );
+      expect(
+        review(
+          QrActions.citizenIdentity,
+          authorization,
+          activeAccount: hex(List<int>.filled(32, 0x44)),
+        ).canSign,
+        isFalse,
+      );
+    });
+
+    test('$action admin QR reviews sr25519 and ML-DSA envelopes', () {
+      final callAction = candidate
+          ? QrActions.upgradeToCandidateIdentity
+          : QrActions.registerVotingIdentity;
+      final otherCallAction = candidate
+          ? QrActions.registerVotingIdentity
+          : QrActions.upgradeToCandidateIdentity;
+      final tail = [
+        0,
+        4,
+        0,
+        0,
+        ...u32(12),
+        ...u32(11),
+        ...genesis,
+        ...genesis,
+        0,
+      ];
+      for (final size in [64, 5261]) {
+        final call = [
+          10,
+          candidate ? 1 : 0,
+          ...text('ZS001-FRG07-249474503-2026'),
+          ...text('REGISTRAR'),
+          ...identity,
+          ...compact(size),
+          ...List<int>.filled(size, 0xaa),
+        ];
+        final full = [...call, ...tail];
+        final reviewed = review(callAction, full);
+        expect(reviewed.canSign, isTrue, reason: reviewed.rejectReason);
+        expect(reviewed.decoded?.action, action);
+        expect(reviewed.decoded?.fields['citizen_signature_len'], '$size');
+        expect(
+          reviewed.decoded?.reviewFields['authorization_expires_at'],
+          isNotEmpty,
+        );
+        expect(review(otherCallAction, full).canSign, isFalse);
+        expect(review(callAction, call).canSign, isFalse);
+        expect(
+          review(callAction, [...call.take(call.length - 1), ...tail]).canSign,
+          isFalse,
+        );
+      }
+    });
+  }
+}
+
+void reviewInstitutionRegistration() {
+  test('federal registry approval reviews the officer and protected appointment', () {
+    final fixture = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
+    final payload = (fixture['federal_registry_appointment_approval'] as Map)['expected_payload_hex'] as String;
+    const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
+    final review = PayloadDecoder.decode(payload, expectedAction: 'federal_registry_appointment_approval', context: context);
+    expect(review?.fields['cid_number'], 'NX013-CREGN-937676656-2026');
+    expect(review?.fields['actor_role_code'], 'FEDERAL_REGISTRY_COMMISSIONER');
+    expect(review?.fields['governance_detail'], contains('任命系统管理员'));
+    expect(PayloadDecoder.decode(payload, expectedAction: 'institution_appointment_approval', context: context), isNull);
+  });
+
+  test('Presidential Office configuration uses its own call and approval digest', () {
+    final fixture = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
+    final vector = fixture['presidential_configuration_approval'] as Map;
+    final payloadHex = vector['expected_payload_hex'] as String;
+    final payload = Uint8List.fromList([
+      for (var i = 2; i < payloadHex.length; i += 2) int.parse(payloadHex.substring(i, i + 2), radix: 16),
+    ]);
+    const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
+    final approval = PayloadDecoder.decode(payloadHex, expectedAction: 'presidential_configuration_approval', context: context);
+    expect(approval?.fields['cid_number'], 'ZS001-FRG07-249474503-2026');
+    expect(approval?.fields['actor_role_code'], 'PRESIDENT');
+    expect(approval?.fields['governance_detail'], contains('Payment operator'));
+    expect(PayloadDecoder.decode(payloadHex, expectedAction: 'institution_configuration_approval', context: context), isNull);
+    final genesis = payloadHex.substring(2, 66);
+    final call = PayloadDecoder.decode(
+      '${vector['expected_call_data_hex']}000400000100000008000000$genesis${genesis}00',
+      expectedAction: 'configure_presidential_institution',
+      context: context,
+    );
+    expect(call?.fields['actor_role_code'], 'LR');
+    expect(call?.fields['governance_detail'], contains('Payment operator'));
+    expect(payload.length, greaterThan(32));
+  });
+
+  test('protected appointment review distinguishes both pallets and both signed roles', () {
+    final fixture = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
+    final text = (fixture['institution_appointment_approval'] as Map)['expected_payload_hex'] as String;
+    final payload = [for (var i = 2; i < text.length; i += 2) int.parse(text.substring(i, i + 2), radix: 16)];
+    final genesis = payload.sublist(0, 32);
+    List<int> scale(String value) => [value.length * 4, ...ascii.encode(value)];
+    String hex(List<int> bytes) => '0x${bytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join()}';
+    const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
+    final target = scale('ZS001-FRG07-249474503-2026');
+    final actor = scale('ZS001-PRS0W-803866330-2026');
+    final person = scale('CN220-CTZN2-198805200-2026');
+    final request = payload.sublist(32 + target.length, payload.length - scale('PRESIDENT').length - person.length);
+    final tail = [0, 4, 0, 0, 1, 0, 0, 0, 8, 0, 0, 0, ...genesis, ...genesis, 0];
+    List<int> proof(String role) => [...scale(role), ...List<int>.filled(32, 4), 1, 1, ...List<int>.filled(64, 7)];
+    final governance = [...target, ...actor, ...scale('LR'), ...request];
+    final public = PayloadDecoder.decode(hex([30, 2, ...governance, 8, ...proof('LR'), ...proof('PRESIDENT'), ...tail]),
+        expectedAction: 'appoint_public_institution', context: context);
+    expect(public?.fields['governance_detail'], contains('DIRECTOR'));
+    expect(PayloadDecoder.decode(hex([30, 2, ...governance, 8, ...proof('LR'), ...proof('LR'), ...tail]),
+        expectedAction: 'appoint_public_institution', context: context), isNull);
+    expect(PayloadDecoder.decode(hex([31, 2, ...governance, ...tail]),
+        expectedAction: 'appoint_private_institution', context: context), isNull);
+    final private = PayloadDecoder.decode(hex([31, 2, ...scale('NX013-SFLPQ-000000001-2026'), ...scale('NX013-CREGN-937676656-2026'),
+        ...scale('CITY_REGISTRY_COMMISSIONER'), 1, 0, 1, ...person, ...request.sublist(request.length - 40), 0, ...tail]),
+        expectedAction: 'appoint_private_institution', context: context);
+    expect(private, isNull);
+  });
+
+  test('city registry approval binds the acting city registry and displays it in the wallet', () {
+    final fixture = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
+    final vector = fixture['city_registry_appointment_approval'] as Map;
+    final payload = vector['expected_payload_hex'] as String;
+    const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
+    final reviewed = PayloadDecoder.decode(payload, expectedAction: 'city_registry_appointment_approval', context: context);
+    expect(reviewed?.fields['actor_cid_number'], 'NX013-CREGN-937676656-2026');
+    expect(reviewed?.fields['actor_role_code'], 'CITY_REGISTRY_COMMISSIONER');
+    expect(reviewed?.fields['governance_detail'], contains('任命系统管理员'));
+    expect(PayloadDecoder.decode(payload, expectedAction: 'federal_registry_appointment_approval', context: context), isNull);
+    final genesis = payload.substring(2, 66);
+    final call = PayloadDecoder.decode(
+      '${vector['expected_call_data_hex']}000400000100000008000000$genesis${genesis}00',
+      expectedAction: 'appoint_public_institution', context: context,
+    );
+    expect(call?.fields['actor_cid_number'], reviewed?.fields['actor_cid_number']);
+    expect(call?.fields['governance_detail'], reviewed?.fields['governance_detail']);
+  });
+
+  test('direct registry registration reviews the Rust call fixtures', () {
+    final file = File('../../runtime/genesis/gold/call.json');
+    final fixture = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
+    const context = ReviewContext(
+      networkByGenesis: _noNetwork,
+      encodeAddress: _unusedAddress,
+    );
+    final genesis = List<int>.generate(32, (index) => 0x49 ^ index);
+    final tail = <int>[
+      0, 4, 0, 0, // 永续期、nonce、零小费、元数据模式 / Immortal era, nonce, zero tip, metadata mode
+      1, 0, 0, 0, 8, 0, 0, 0, // 规范版本、交易版本 / Spec version, transaction version
+      ...genesis, ...genesis, 0,
+    ];
+    final suffix = tail.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+    final rows = (fixture['institution_registrations'] as List)
+        .cast<Map<String, dynamic>>();
+    expect(rows, hasLength(2));
+    for (final row in rows) {
+      final action = row['name'] as String;
+      final call = row['expected_call_data_hex'] as String;
+      final decoded = PayloadDecoder.decode(
+        '$call$suffix', expectedAction: action, context: context,
+      );
+      expect(decoded?.action, action);
+      for (final field in (row['fields'] as Map<String, dynamic>).entries) {
+        expect(decoded?.fields[field.key], field.value, reason: field.key);
+      }
+      expect(decoded?.fields['fee_payer_description'], isNotEmpty);
+      if (action == 'register_public_institution') {
+        expect(decoded?.fields['governance_detail'], contains('Payment operator'));
+        expect(decoded?.fields['governance_detail'], contains('CN220-CTZN2-198805200-2026'));
+      }
+
+      expect(PayloadDecoder.decode(
+        '${call}ff$suffix', expectedAction: action, context: context,
+      ), isNull);
+    }
+
+  });
+}
+
+void reviewCitizenPay() {
+  final context = ReviewContext(
+    networkByGenesis: (_) => null,
+    encodeAddress: (_, _) => '',
+  );
+  test('CitizenPay reviews all Runtime call coordinates', () {
+    final source = File('../../runtime/genesis/gold/call.json');
+    final rows =
+        (jsonDecode(source.readAsStringSync()) as Map)['citizenpay'] as List;
+    final genesis = List<int>.generate(32, (index) => 0x49 ^ index);
+    final tail = [
+      0,
+      4,
+      0,
+      0,
+      13,
+      0,
+      0,
+      0,
+      12,
+      0,
+      0,
+      0,
+      ...genesis,
+      ...genesis,
+      0,
+    ];
+    final suffix = tail
+        .map((value) => value.toRadixString(16).padLeft(2, '0'))
+        .join();
+    for (final row in rows) {
+      final payload = row['expected_call_data_hex'] as String;
+      final action = row['action'] as String;
+      final decoded = PayloadDecoder.decode(
+        payload + suffix,
+        expectedAction: action,
+        context: context,
+      );
+      expect(decoded?.action, action);
+      expect(decoded?.fields['payer_account_id'], '0x${'11' * 32}');
+      expect(decoded?.fields['recipient_account_id'], row['recipient_account_id']);
+      expect(decoded?.fields['payer_cid'], row['payer_cid']);
+      if (row['payer_cid'] != null) {
+        expect(PayloadDecoder.decode(
+          payload.substring(0, payload.length - 2) + suffix,
+          expectedAction: action,
+          context: context,
+        ), isNull);
+      }
+      if (action != 'citizenpay_terminate') {
+        expect(decoded?.fields['recipient_cid_number'], row['recipient_cid']);
+      }
+      expect(
+        PayloadDecoder.decode(
+          payload + 'ff' + suffix,
+          expectedAction: action,
+          context: context,
+        ),
+        isNull,
+      );
+      final accountOffset = action == 'citizenpay_terminate'
+          ? 2 + 2 * 34
+          : 2 + 2 * 2;
+      final same = payload.replaceRange(
+        accountOffset + 64,
+        accountOffset + 128,
+        '11' * 32,
+      );
+      expect(
+        PayloadDecoder.decode(
+          same + suffix,
+          expectedAction: action,
+          context: context,
+        ),
+        isNull,
+      );
+    }
   });
 }

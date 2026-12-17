@@ -307,8 +307,8 @@ fn local_message_proofs_support_both_wallet_algorithms_and_reject_substitution()
     assert!(verify_message_signature(&pair.public().0, message, &body).unwrap());
     assert!(!verify_message_signature(&pair.public().0, b"changed", &body).unwrap());
     let child: [u8; 32] = rand::random();
-    let (public, signature) = runtime::transaction::mldsa::sign_with_public(&child, message).unwrap();
-    let account = runtime::transaction::mldsa::account_id(&public);
+    let (public, signature) = runtime::mldsa::sign_with_public(&child, message).unwrap();
+    let account = runtime::mldsa::account_id(&public);
     let mut body = SignResponseBody {
         signer_public_key: format!("0x{}", hex::encode(account)),
         signature: format!("0x{}", hex::encode(signature.0)),
@@ -327,7 +327,7 @@ fn national_cc58_matches_protocol_and_rejects_foreign_network() {
     use sp_core::crypto::{Cc58AddressFormat, Cc58Codec};
     let bytes = [19u8; 32];
     let account = sp_core::crypto::AccountId32::new(bytes);
-    let prefix = primitives::core_const::CC58_FORMAT;
+    let prefix = genesis::core_const::CC58_FORMAT;
     let address = account_id_to_cc58(&bytes).unwrap();
     assert_eq!(address, account.to_cc58check_with_version(Cc58AddressFormat::custom(prefix)));
     assert_eq!(crate::signing::account_id_from_cc58_address(&address).unwrap(), bytes);

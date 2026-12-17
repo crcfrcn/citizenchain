@@ -44,6 +44,6 @@ pub fn quote(
     Ok(Quote {
         amount_in: if exact_output { result } else { amount }.to_string(),
         amount_out: if exact_output { amount } else { result }.to_string(),
-        lp_fee_parts: primitives::fee_policy::EXCHANGE_LP_FEE.deconstruct(),
+        lp_fee_parts: genesis::core_const::EXCHANGE_LP_FEE.deconstruct(),
     })
 }

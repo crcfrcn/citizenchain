@@ -37,7 +37,7 @@ fn setup<T: Config>(status: u8) -> (u128, T::AccountId) {
     let proposal_id = 0u128;
     let institution: T::AccountId = account("institution", 0, 0);
     let who: T::AccountId = account("admin", 0, 0);
-    let actor_cid_number: crate::types::CidNumber = primitives::cid::country::country_cb::COUNTRY_CB[0]
+    let actor_cid_number: crate::types::CidNumber = genesis::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
         .to_vec()
@@ -121,8 +121,8 @@ fn cleanup_cids() -> sp_std::vec::Vec<sp_std::vec::Vec<u8>> {
             key[8] = hex[((index >> 8) & 15) as usize];
             key[9] = hex[((index >> 4) & 15) as usize];
             key[10] = hex[(index & 15) as usize];
-            primitives::cid::generator::generate_cid_number(
-                primitives::cid::generator::GenerateCidNumberInput {
+            genesis::cid::generator::generate_cid_number(
+                genesis::cid::generator::GenerateCidNumberInput {
                     public_key: core::str::from_utf8(&key).unwrap(),
                     p1: "0",
                     province_code: "ZS",

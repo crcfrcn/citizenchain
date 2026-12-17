@@ -1,5 +1,8 @@
 //! 组织节点GRANDPA密钥轮换、持钥证明和待生效状态。 / Organization node GRANDPA key rotation, key holding certificate and pending effective status.
 
+#[cfg(test)]
+include!("../tests/keys.rs");
+
 pub mod commands;
 pub mod local;
 pub mod proof;

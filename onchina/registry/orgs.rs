@@ -15,24 +15,24 @@ pub(crate) mod government {
         pub(crate) fn full_audit_blocking() -> Result<(), String> {
             let rt = tokio::runtime::Runtime::new().map_err(|e| format!("audit runtime: {e}"))?;
             rt.block_on(async {
-                let foundation = primitives::cid::country::citizenchain::CITIZENCHAIN_FOUNDATION;
+                let foundation = genesis::genesis::CITIZENCHAIN_FOUNDATION;
                 audit_one(
                     foundation.cid_number,
-                    &primitives::cid::official_derive::builtin_institution_name(foundation.cid_number.as_bytes()).expect("foundation names"),
+                    &genesis::cid::official_derive::builtin_institution_name(foundation.cid_number.as_bytes()).expect("foundation names"),
                 )
                 .await
                 .map_err(|error| match error {
                     AuditError::Mismatch(message) | AuditError::Unreachable(message) => message,
                 })?;
-                let mut local: BTreeMap<Vec<u8>, primitives::cid::official_template::InstitutionName> = constant_institutions()
+                let mut local: BTreeMap<Vec<u8>, genesis::cid::official_template::InstitutionName> = constant_institutions()
                     .into_iter()
                     .map(|(cid, names)| (cid.into_bytes(), names))
                     .collect();
-                primitives::cid::official_derive::for_each_public_institution(|item| {
+                genesis::cid::official_derive::for_each_public_institution(|item| {
                     let cid = item.cid_number;
                     local.insert(
                         cid.as_bytes().to_vec(),
-                        primitives::cid::official_derive::builtin_institution_name(cid.as_bytes()).expect("derived institution names"),
+                        genesis::cid::official_derive::builtin_institution_name(cid.as_bytes()).expect("derived institution names"),
                     );
                 });
                 let local_total = local.len();
@@ -91,7 +91,7 @@ pub(crate) mod government {
         use crate::*;
         use onchina::authentication::login::require_admin_any;
         use onchina::authorization::get_visible_scope;
-        use onchina::codes::china::{city_code_by_name, province_code_by_name, town_code_by_name};
+        use onchina::cid::china::{city_code_by_name, province_code_by_name, town_code_by_name};
         use onchina::institutions::InstitutionListRow;
         use onchina::response::ApiResponse;
 
@@ -185,7 +185,7 @@ pub(crate) mod government {
             let province = scope.select_province(query.province_name.as_deref());
             let province_names: Vec<_> = match province {
                 Some(name) => vec![name],
-                None if scope.nationwide => onchina::codes::china::provinces().iter().map(|province| province.province_name).collect(),
+                None if scope.nationwide => onchina::cid::china::provinces().iter().map(|province| province.province_name).collect(),
                 None => scope.provinces.iter().map(String::as_str).collect(),
             };
             let Some(province_codes) = province_names.iter().map(|name| province_code_by_name(name))
@@ -1057,9 +1057,9 @@ pub(crate) mod registration {
     use onchina::authentication::login::{AdminAuthContext, require_admin_any};
     use onchina::authorization::get_visible_scope;
     use onchina::chain_runtime::InstitutionNameConflicts;
-    use onchina::codes::china::{city_code_by_name, province_code_by_name};
+    use onchina::cid::china::{city_code_by_name, province_code_by_name};
     use onchina::institutions::{CreateInstitutionInput, InstitutionListFilter, InstitutionListRow};
-    use primitives::cid::{code, number};
+    use genesis::cid::{code, number};
 
     pub(crate) async fn create_institution(
         State(state): State<AppState>,
@@ -1078,7 +1078,7 @@ pub(crate) mod registration {
     }
 
     pub(crate) const PURPOSE: &str = "registry_create_institution";
-    const REGISTER_CALL: u8 = 12;
+    const REGISTER_CALL: u8 = 0;
 
     async fn create_institution_inner(
         state: AppState,
@@ -1117,7 +1117,7 @@ pub(crate) mod registration {
     ) -> Result<AdminAuthContext, Response> {
         let candidates = onchina::authentication::login::registry_commissioner_context(state, ctx, None).await?;
         candidates.roles.iter().find_map(|role| {
-            primitives::institution_constraints::registry_role_in_scope(
+            entitybase::roles::registry_role_in_scope(
                 ctx.institution_cid_number.as_bytes(), role.code.as_bytes(), target.as_bytes(), institution,
             ).then(|| candidates.for_role(&role.code)).flatten()
         }).ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前专员不能登记该机构"))
@@ -1273,8 +1273,8 @@ pub(crate) mod registration {
             let (code, is_private) = registration_kind(&query.institution, parent)?;
             let code_text =
                 code::institution_code_text(&code).ok_or_else(|| registration_error("机构类型无效"))?;
-            let target = onchina::codes::generator::generate_cid_number(
-                onchina::codes::generator::GenerateCidInput {
+            let target = onchina::cid::generator::generate_cid_number(
+                onchina::cid::generator::GenerateCidInput {
                     seed: "registration-person-lookup",
                     p1: if is_private { "1" } else { "0" },
                     province_name: province,
@@ -1285,7 +1285,7 @@ pub(crate) mod registration {
             .map_err(registration_error)?;
             registration_actor(&state, &ctx, &target, code).await?;
             if parent.is_some_and(|cid| {
-                !primitives::institution_constraints::institution_parent_covers(
+                !entitybase::institution::institution_parent_covers(
                     cid.as_bytes(),
                     target.as_bytes(),
                 )
@@ -1372,7 +1372,7 @@ pub(crate) mod registration {
                             "机构所在地不在当前岗位辖区",
                         ));
                     }
-                    let province_code = onchina::codes::china::province_code_by_name(province)
+                    let province_code = onchina::cid::china::province_code_by_name(province)
                         .and_then(|value| value.as_bytes().try_into().ok())
                         .ok_or_else(|| registration_error("所在省无效"))?;
                     let city_code = city_code_by_name(province, city)
@@ -1420,7 +1420,7 @@ pub(crate) mod registration {
     ) -> Result<serde_json::Value, Response> {
         use codec::Encode;
         use onchina::authentication::passkey;
-        use onchina::codes::generator::{GenerateCidInput, generate_cid_number};
+        use onchina::cid::generator::{GenerateCidInput, generate_cid_number};
         use onchina::institutions::{
             InstitutionChainSignRequest, build_chain_sign_output, chain_action_code,
         };
@@ -1493,7 +1493,7 @@ pub(crate) mod registration {
         })
         .map_err(registration_error)?;
         if parent.is_some_and(|parent| {
-            !primitives::institution_constraints::institution_parent_covers(
+            !entitybase::institution::institution_parent_covers(
                 parent.as_bytes(),
                 cid.as_bytes(),
             )
@@ -1576,7 +1576,7 @@ pub(crate) mod registration {
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .map(|name| {
-                onchina::codes::china::town_code_by_name(province, city, name)
+                onchina::cid::china::town_code_by_name(province, city, name)
                     .ok_or_else(|| registration_error("所在镇无效"))
             })
             .transpose()?
@@ -1586,7 +1586,16 @@ pub(crate) mod registration {
                 "镇级机构必须选择所在镇，其他机构无需填写镇",
             ));
         }
+        if entitybase::roles::requires_municipal_registrar(code)
+            && ctx.institution_code != "CREG" {
+            return Err(registration_error("市镇公权机构须由属地市注册局登记"));
+        }
         let registration = entitybase::institution_governance::NewInstitutionRegistration {
+            initial: onchina::institutions::initial_institution_roles(
+                input.initial_system_administrators,
+                input.initial_account_administrators,
+                input.initial_roles,
+            ).map_err(|error| registration_error(&error))?,
             names,
             town_code: town.as_bytes().to_vec(),
             parent_cid: parent.map(|value| value.as_bytes().to_vec()),
@@ -1831,7 +1840,7 @@ pub(crate) mod registration {
         let province = scope.select_province(query.province_name.as_deref());
         let province_names: Vec<_> = match province {
             Some(name) => vec![name],
-            None if scope.nationwide => onchina::codes::china::provinces().iter().map(|province| province.province_name).collect(),
+            None if scope.nationwide => onchina::cid::china::provinces().iter().map(|province| province.province_name).collect(),
             None => scope.provinces.iter().map(String::as_str).collect(),
         };
         let Some(province_codes) = province_names.iter().map(|name| province_code_by_name(name))
@@ -1901,7 +1910,7 @@ pub(crate) mod registration {
         }
         let mut chain_available = super::directory::available();
         if !keyword.is_empty() {
-            let (matches, available) = if onchina::codes::validate_cid_number_format(keyword).is_ok() {
+            let (matches, available) = if onchina::cid::validate_cid_number_format(keyword).is_ok() {
                 match onchina::chain_runtime::read_institution_directory_entry(keyword).await {
                     Ok(entry) => (entry.into_iter().collect(), true),
                     Err(error) => {
@@ -1981,8 +1990,8 @@ pub(crate) mod registration {
         filter: InstitutionListFilter,
         private_type: Option<&str>,
     ) -> Option<serde_json::Value> {
-        let code = primitives::cid::code::institution_code_from_str(&entry.code)?;
-        let education = primitives::cid::code::is_education_institution_code(&code)
+        let code = genesis::cid::code::institution_code_from_str(&entry.code)?;
+        let education = genesis::cid::code::is_education_institution_code(&code)
             || matches!(entry.code.as_str(), "NED" | "CEDU");
         let subtype = onchina::institutions::private_type_code_from_institution_code(&entry.code);
         let category = match filter {
@@ -1997,8 +2006,8 @@ pub(crate) mod registration {
             }
             _ => return None,
         };
-        let (province, city) = primitives::cid::number::cid_scope_codes(entry.cid.as_bytes()).ok()?;
-        let (province_name, city_name, _) = onchina::codes::china::area_display_names(
+        let (province, city) = genesis::cid::number::cid_scope_codes(entry.cid.as_bytes()).ok()?;
+        let (province_name, city_name, _) = onchina::cid::china::area_display_names(
             std::str::from_utf8(&province).ok()?,
             Some(std::str::from_utf8(&city).ok()?),
             None,
@@ -2062,35 +2071,6 @@ pub(crate) mod registration {
     #[cfg(test)]
     mod naming_tests {
         registry_orgs_tests!(institutions_registration_naming_tests);
-    }
-}
-
-pub(crate) mod roles {
-    //! 注册局正常岗位登记；业务权限、当前人员任职和辖区均在同一最终块复核。 / The registration of the normal position of the registry; the business authority, current personnel position and jurisdiction are all reviewed in the same final block.
-    use crate::*;
-    use axum::{
-        extract::State,
-        http::{HeaderMap, StatusCode},
-        response::IntoResponse,
-        Json,
-    };
-    use onchina::authentication::login::AdminAuthContext;
-
-    pub(crate) const PURPOSE_INSTITUTION_REGISTER_ROLES: &str = "INSTITUTION_REGISTER_ROLES";
-    pub(crate) async fn prepare_register_institution_roles(
-        State(state): State<AppState>,
-        headers: HeaderMap,
-    ) -> axum::response::Response {
-        if let Err(response) = require_admin_any(&state, &headers) { return response }
-        api_error(StatusCode::FORBIDDEN, 1003, "机构岗位任职须走机构配置或专用任免入口")
-    }
-
-    pub(crate) async fn recheck_registration(
-        _state: &AppState,
-        _ctx: &AdminAuthContext,
-        _session: &transactions::session::ChainSignSession,
-    ) -> Result<(), axum::response::Response> {
-        Err(api_error(StatusCode::FORBIDDEN, 1003, "机构岗位任职须重新审阅并使用现有任免入口"))
     }
 }
 
@@ -2243,14 +2223,6 @@ pub(crate) mod directory {
         SNAPSHOT.read().is_ok_and(|snapshot| snapshot.available)
     }
 
-    pub(crate) async fn require_registrar(
-        ctx: &onchina::authentication::login::AdminAuthContext,
-        cid: &str,
-        block_hash: Option<[u8; 32]>,
-    ) -> Result<(), axum::response::Response> {
-        onchina::chain_runtime::require_institution_registrar(ctx, cid, block_hash).await
-    }
-
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -2302,8 +2274,8 @@ pub(crate) mod directory {
 
         #[test]
         fn registration_names_match_only_the_selected_field_and_scope() {
-            let cid = primitives::cid::generator::generate_cid_number(
-                primitives::cid::generator::GenerateCidNumberInput {
+            let cid = genesis::cid::generator::generate_cid_number(
+                genesis::cid::generator::GenerateCidNumberInput {
                     public_key: "registration-name-test",
                     p1: "0",
                     province_code: "GD",

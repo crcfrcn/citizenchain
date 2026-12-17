@@ -728,7 +728,7 @@ pub mod chain_runtime {
         }
     }
     fn console_entity_pallets(code: &[u8; 4]) -> Result<Vec<EntityPallet>, String> {
-        use primitives::cid::code::*;
+        use genesis::cid::code::*;
         if let Some(reason) = console_login_block_reason(code) {
             return Err(reason.into());
         }
@@ -744,7 +744,7 @@ pub mod chain_runtime {
     }
 
     fn console_login_block_reason(code: &[u8; 4]) -> Option<&'static str> {
-        use primitives::cid::code::is_personal_code;
+        use genesis::cid::code::is_personal_code;
 
         if is_personal_code(code) {
             return Some(PERSONAL_MULTISIG_LOGIN_UNSUPPORTED);
@@ -756,7 +756,7 @@ pub mod chain_runtime {
         institution_code: &str,
         institution_cid_number: Option<&str>,
     ) -> Result<NodeInstitutionIdentity, String> {
-        let code = primitives::cid::code::institution_code_from_str(institution_code)
+        let code = genesis::cid::code::institution_code_from_str(institution_code)
             .ok_or_else(|| "binding institution_code is invalid".to_string())?;
         let entity_pallets = console_entity_pallets(&code)?;
         let cid_number = institution_cid_number
@@ -764,7 +764,7 @@ pub mod chain_runtime {
             .filter(|v| !v.is_empty())
             .map(str::to_string)
             .ok_or_else(|| "binding institution_cid_number is required".to_string())?;
-        if primitives::cid::code::institution_code_from_cid_number(&cid_number) != Some(code) {
+        if genesis::cid::code::institution_code_from_cid_number(&cid_number) != Some(code) {
             return Err("binding institution_cid_number does not match institution_code".to_string());
         }
         Ok(NodeInstitutionIdentity {
@@ -775,15 +775,15 @@ pub mod chain_runtime {
 
     /// 机构码字节转 3/4 字符文本(供会话/DTO 存储)。 / Organization code byte to 3/4 character text (for session/DTO storage).
     pub(crate) fn institution_code_label(code: &[u8; 4]) -> String {
-        primitives::cid::code::institution_code_text(code)
+        genesis::cid::code::institution_code_text(code)
             .unwrap_or("")
             .to_string()
     }
 
     /// 机构码行政层级标签(NATIONAL/PROVINCE/CITY/TOWN);私权法人/非法人无层级返回 None。 / Agency code administrative hierarchy label (NATIONAL/PROVINCE/CITY/TOWN); private legal person/unincorporated person no hierarchy return None.
     pub(crate) fn admin_level_label(code: &[u8; 4]) -> Option<String> {
-        use primitives::cid::code::AdminLevel;
-        primitives::cid::code::admin_level(code).map(|level| {
+        use genesis::cid::code::AdminLevel;
+        genesis::cid::code::admin_level(code).map(|level| {
             match level {
                 AdminLevel::National => "NATIONAL",
                 AdminLevel::Province => "PROVINCE",
@@ -796,7 +796,7 @@ pub mod chain_runtime {
 
     /// 由机构码文本派生行政层级标签(供 DTO 构造)。无法解析或无层级返回 None。 / Administrative hierarchical labels derived from the institution code text (for DTO construction). Unable to parse or return None without hierarchy.
     pub(crate) fn admin_level_label_for(institution_code: &str) -> Option<String> {
-        let bytes = primitives::cid::code::institution_code_from_str(institution_code)?;
+        let bytes = genesis::cid::code::institution_code_from_str(institution_code)?;
         admin_level_label(&bytes)
     }
 
@@ -824,13 +824,13 @@ pub mod chain_runtime {
         institution_code == TIER2_REGISTRY_CODE
     }
 
-    /// 省名 → 链上省码([u8;2]),单源 `primitives::cid::code::PROVINCE_CODE_INFOS`。 / Province name → on-chain province code ([u8;2]), single source `primitives::cid::code::PROVINCE_CODE_INFOS`.
+    /// 省名 → 链上省码([u8;2]),单源 `genesis::cid::code::PROVINCE_CODE_INFOS`。 / Province name → on-chain province code ([u8;2]), single source `genesis::cid::code::PROVINCE_CODE_INFOS`.
     ///
     /// 此为链上 `ProvinceCode`(FRG 省级组 storage 键),与 china.sqlite 行政区编码 / This is the on-chain `ProvinceCode` (FRG provincial group storage key), and china.sqlite administrative code
-    /// (`crate::codes::china::province_code_by_name`)是两套不同口径,勿混用。 / (`crate::codes::china::province_code_by_name`) are two sets of different calibers, do not mix them.
+    /// (`crate::cid::china::province_code_by_name`)是两套不同口径,勿混用。 / (`crate::cid::china::province_code_by_name`) are two sets of different calibers, do not mix them.
     pub fn chain_province_code_by_name(province_name: &str) -> Option<[u8; 2]> {
         let trimmed = province_name.trim();
-        primitives::cid::code::PROVINCE_CODE_INFOS
+        genesis::cid::code::PROVINCE_CODE_INFOS
             .iter()
             .find(|info| info.province_name == trimmed)
             .map(|info| info.province_code)
@@ -959,6 +959,13 @@ pub mod chain_runtime {
         block_hash: Option<[u8; 32]>,
     ) -> Result<Option<String>, String> {
         let view = FinalizedChainView::connect_at(block_hash).await?;
+        institution_registrar_in_view(cid, &view).await
+    }
+
+    async fn institution_registrar_in_view(
+        cid: &str,
+        view: &FinalizedChainView,
+    ) -> Result<Option<String>, String> {
         let storage = view.storage();
         let mut registrar = None;
         for index in [30, 31] {
@@ -991,16 +998,25 @@ pub mod chain_runtime {
     ) -> Result<(), axum::response::Response> {
         crate::authorization::rules::ensure_registry_admin(ctx)?;
         if !is_tier1_registry(&ctx.institution_code) {
-            let scope = primitives::cid::number::cid_scope_codes(ctx.institution_cid_number.as_bytes()).ok();
-            if scope.is_none() || scope != primitives::cid::number::cid_scope_codes(cid.as_bytes()).ok() {
+            let scope = genesis::cid::number::cid_scope_codes(ctx.institution_cid_number.as_bytes()).ok();
+            if scope.is_none() || scope != genesis::cid::number::cid_scope_codes(cid.as_bytes()).ok() {
                 return Err(crate::api_error(axum::http::StatusCode::FORBIDDEN, 1003, "机构不在本市"));
             }
         }
-        let registrar = institution_registrar_at(cid, block_hash).await.map_err(|error| {
+        let unavailable = |error: String| {
             tracing::warn!(%error, "institution registrar lookup failed");
             crate::api_error(axum::http::StatusCode::BAD_GATEWAY, 5002, "登记注册局链上查询失败")
-        })?;
-        if registrar.as_deref() != Some(ctx.institution_cid_number.as_str()) {
+        };
+        let view = FinalizedChainView::connect_at(block_hash).await.map_err(unavailable)?;
+        let actor = &ctx.institution_cid_number;
+        if !is_tier1_registry(&ctx.institution_code)
+            && institution_registrar_in_view(actor, &view).await.map_err(unavailable)?.as_deref()
+                != Some(genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID)
+        {
+            return Err(crate::api_error(axum::http::StatusCode::FORBIDDEN, 1003, "市注册局登记归属无效"));
+        }
+        let registrar = institution_registrar_in_view(cid, &view).await.map_err(unavailable)?;
+        if registrar.as_deref() != Some(actor.as_str()) {
             return Err(crate::api_error(axum::http::StatusCode::FORBIDDEN, 1003, "只有登记注册局可以办理该机构"));
         }
         Ok(())
@@ -1027,7 +1043,7 @@ pub mod chain_runtime {
         let metadata = view.client.metadata();
         let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
         Ok(metadata.runtime_api_trait_by_name("InstitutionApi").is_some()
-            && pallet.call_variant_by_index(12).is_some_and(|call| call.name == "register_institution"))
+            && pallet.call_variant_by_index(0).is_some_and(|call| call.name == "register_institution"))
     }
 
     pub async fn read_finalized_registration_accounts(
@@ -1332,7 +1348,7 @@ pub mod chain_runtime {
         let storage = finalized.storage();
         // 前缀迭代:首键锁定本机构 cid,只返回该机构名下账户。 / Prefix iteration: the first key pinned the institution cid, and only returns the account under the name of the institution.
         let query = dynamic::storage(
-            pallet,
+            &pallet,
             "InstitutionAccounts",
             vec![dynamic::Value::from_bytes(cid_number.as_bytes())],
         );
@@ -1359,6 +1375,26 @@ pub mod chain_runtime {
             let mut raw = kv.value.encoded();
             let info = RawInstitutionAccountInfo::decode(&mut raw)
                 .map_err(|e| format!("decode institution account info failed: {e}"))?;
+            core::str::from_utf8(&account_name).map_err(|_| "invalid account name UTF-8")?;
+            let kind = genesis::accounts::institution_kind_by_name(&cid, &account_name)
+                .ok_or("invalid institution account name in chain registration")?;
+            if cid.as_slice() != cid_number.as_bytes()
+                || kind.derive(genesis::core_const::CC58_FORMAT) != info.address
+                || kind.institution_protocol_kind().is_some_and(|kind| {
+                    !entitybase::accounts::allowed_protocol_account_kinds(*institution_code, &cid)
+                        .is_some_and(|allowed| allowed.contains(&kind))
+                }) {
+                return Err("invalid institution account derivation or kind".into());
+            }
+            let reverse_query = dynamic::storage(&pallet, "AccountRegisteredCid",
+                vec![dynamic::Value::from_bytes(info.address)]);
+            let reverse = storage.fetch(&reverse_query).await.map_err(|error| error.to_string())?
+                .ok_or("institution account reverse index missing")?;
+            let (owner, name) = <(Vec<u8>, Vec<u8>)>::decode_all(&mut reverse.encoded())
+                .map_err(|error| error.to_string())?;
+            if owner != cid || name != account_name {
+                return Err("inconsistent institution account indexes".into());
+            }
             out.push(OnChainInstitutionAccount {
                 cid_number: cid,
                 account_name,
@@ -1638,7 +1674,7 @@ pub mod chain_runtime {
         let mut result = Vec::new();
         let signer = format!("0x{}", hex::encode(account));
         for (cid, owner) in candidates {
-            let code = primitives::cid::code::institution_code_from_cid_number(&cid)
+            let code = genesis::cid::code::institution_code_from_cid_number(&cid)
                 .ok_or("invalid institution code")?;
             if console_login_block_reason(&code).is_some() {
                 continue;
@@ -1683,8 +1719,8 @@ pub mod chain_runtime {
         if *code == FRG_CODE {
             return Ok((None, None, None));
         }
-        let (province, city) = primitives::cid::number::cid_scope_codes(cid.as_bytes())?;
-        let (p, c, t) = crate::codes::china::area_display_names(
+        let (province, city) = genesis::cid::number::cid_scope_codes(cid.as_bytes())?;
+        let (p, c, t) = crate::cid::china::area_display_names(
             std::str::from_utf8(&province).map_err(|_| "province invalid")?,
             Some(std::str::from_utf8(&city).map_err(|_| "city invalid")?),
             Some(std::str::from_utf8(town).map_err(|_| "town invalid")?),
@@ -1754,11 +1790,36 @@ pub mod chain_runtime {
         u128::decode_all(&mut constant.encoded()).map_err(|error| error.to_string())
     }
 
+    pub(crate) type AccountOperation = entitybase::accounts::AccountOperation<Vec<Vec<u8>>, runtime::AccountId>;
+    pub(crate) type AccountOperationRequest = entitybase::accounts::AccountOperationRequest<
+        entitybase::payment::PaymentCid, AccountOperation, u32,
+    >;
+
+    pub(crate) async fn account_operations(
+        view: &FinalizedChainView, cid: &str, owner: EntityPallet, cursor: Option<u128>,
+    ) -> Result<(Vec<(u128, AccountOperationRequest)>, Option<u128>), String> {
+        let pallet = owner.pallet_name(&view.client.metadata())?;
+        let cid = dynamic::Value::from_bytes(cid.as_bytes());
+        let next = funds_value::<u128>(view, &pallet, "NextAccountOperationId", vec![cid.clone()])
+            .await?.unwrap_or_default();
+        let end = cursor.unwrap_or(next);
+        if end > next { return Err("账户联署分页无效".into()); }
+        let start = end.saturating_sub(20);
+        let mut rows = Vec::new();
+        for id in (start..end).rev() {
+            let request = funds_value::<AccountOperationRequest>(view, &pallet, "AccountOperationRequests",
+                vec![cid.clone(), dynamic::Value::u128(id)])
+                .await?.ok_or("账户联署索引缺失")?;
+            rows.push((id, request));
+        }
+        Ok((rows, (start != 0).then_some(start)))
+    }
+
     pub fn institution_payment_call(
         payment: &entitybase::payment::InstitutionPayment<runtime::AccountId>,
         id: Option<u128>,
     ) -> (u16, Vec<u8>) {
-        let index = if id.is_some() { 3 } else { 2 };
+        let index = if id.is_some() { 1 } else { 0 };
         let mut call = vec![17, index];
         if let Some(id) = id { id.encode_to(&mut call); }
         payment.encode_to(&mut call);
@@ -1769,7 +1830,7 @@ pub mod chain_runtime {
         view: &FinalizedChainView, cid: &str, id: u128,
     ) -> Result<Option<runtime::InstitutionPaymentRequest<runtime::AccountId, u32>>, String> {
         let request = funds_value::<runtime::InstitutionPaymentRequest<runtime::AccountId, u32>>(
-            view, "Multisig", "InstitutionPaymentRequests",
+            view, "Multisig", "TransferRequests",
             vec![dynamic::Value::from_bytes(cid.as_bytes()), dynamic::Value::u128(id)],
         ).await?;
         if request.as_ref().is_some_and(|row| row.payment.institution.as_slice() != cid.as_bytes()) {
@@ -1787,10 +1848,19 @@ pub mod chain_runtime {
         bool::decode_all(&mut raw.as_slice()).map_err(|e| e.to_string())
     }
 
+    pub async fn can_sign_org_payout(
+        view: &FinalizedChainView, cid: &str, id: u128, wallet: [u8; 32],
+    ) -> Result<bool, String> {
+        let payload = (cid.as_bytes(), id, runtime::AccountId::new(wallet)).encode();
+        let raw = view.rpc.state_call("InstitutionApi_can_sign_org_payout", Some(&payload), Some(view.block_hash))
+            .await.map_err(|error| error.to_string())?;
+        bool::decode_all(&mut raw.as_slice()).map_err(|error| error.to_string())
+    }
+
     pub(crate) async fn funds_page(
         view: &FinalizedChainView, cid: &str, signer: Option<([u8; 32], &str)>, cursor: Option<&str>,
     ) -> Result<FundsPage, String> {
-        let count = funds_value::<u64>(view, "Multisig", "InstitutionPaymentCount",
+        let count = funds_value::<u64>(view, "Multisig", "TransferCount",
             vec![dynamic::Value::from_bytes(cid.as_bytes())]).await?.unwrap_or(0);
         let start = match cursor {
             Some(cursor) => cursor.parse::<u64>().ok().filter(|start| *start <= count).ok_or("分页游标无效")?,
@@ -1798,7 +1868,7 @@ pub mod chain_runtime {
         };
         let mut items = Vec::new();
         for number in ((start.saturating_sub(20) + 1)..=start).rev() {
-            let id = funds_value::<u128>(view, "Multisig", "InstitutionPaymentByNumber",
+            let id = funds_value::<u128>(view, "Multisig", "TransferByNumber",
                 vec![dynamic::Value::from_bytes(cid.as_bytes()), dynamic::Value::u128(number.into())])
                 .await?.ok_or("付款索引缺失")?;
             let request = institution_payment(view, cid, id).await?.ok_or("付款记录缺失")?;
@@ -1812,8 +1882,7 @@ pub mod chain_runtime {
             let kind = match payment.kind {
                 entitybase::payment::InstitutionPaymentKind::Native => "transfer",
                 entitybase::payment::InstitutionPaymentKind::SafetyFund => "fund",
-                entitybase::payment::InstitutionPaymentKind::CitizenPay { .. } => "citizenpay",
-                entitybase::payment::InstitutionPaymentKind::CloseAccount => "close",
+                entitybase::payment::InstitutionPaymentKind::SweepNamedAccount { .. } => "close",
             };
             items.push(FundsProposal {
                 proposal_id: id.to_string(), kind: kind.into(), status, end_block: request.expires_at,
@@ -1913,14 +1982,14 @@ pub mod chain_identity {
             (self.cid_status == FinalizedCidStatus::Active).then_some(self.account_id).flatten()
         }
 
-        pub fn identity_stage(&self) -> primitives::citizen_const::IdentityStage {
-            primitives::citizen_const::IdentityStage::from_records(
+        pub fn identity_stage(&self) -> identity::IdentityStage {
+            identity::IdentityStage::from_records(
                 self.real_name.is_some(), self.voting.is_some(), self.candidate.is_some(),
             )
         }
 
         pub fn identity_level(&self) -> Option<&'static str> {
-            use primitives::citizen_const::IdentityStage;
+            use identity::IdentityStage;
             if self.cid_status != FinalizedCidStatus::Active {
                 return None;
             }
@@ -2035,7 +2104,7 @@ pub mod chain_identity {
             .await.map_err(|error| error.to_string())? else { return Ok(None) };
         let cid = decode_all::<Vec<u8>>(reverse.encoded(), "CidByAccountId")?;
         let cid_text = std::str::from_utf8(&cid).map_err(|error| error.to_string())?;
-        if !primitives::cid::number::parse_cid_number_parts(cid_text).is_ok_and(|parts|
+        if !genesis::cid::number::parse_cid_number_parts(cid_text).is_ok_and(|parts|
             matches!(&parts.institution, b"CTZN" | b"NATP"))
             || !read_cid_record(storage, cid_text).await?.is_some_and(|record| record.status == 0 && record._revoked_at.is_none())
         {

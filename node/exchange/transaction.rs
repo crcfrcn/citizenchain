@@ -35,8 +35,8 @@ pub(crate) fn review(call: &runtime::RuntimeCall) -> Result<Value, String> {
         _ => Err("只允许跨链转账或上游兑换调用".into()),
     }
 }
-pub(crate) fn material(request: &Prepared) -> Result<runtime::transaction::SigningMaterial, String> {
-    let call = runtime::transaction::decode_runtime_call(&hex_bytes(&request.call_hex)?)?;
+pub(crate) fn material(request: &Prepared) -> Result<runtime::SigningMaterial, String> {
+    let call = runtime::Transaction::decode_runtime_call(&hex_bytes(&request.call_hex)?)?;
     if review(&call)? != request.review
         || !runtime::configs::exchange_same_account(
             &sp_runtime::AccountId32::new(*request.account.as_fixed_bytes()),
@@ -45,7 +45,7 @@ pub(crate) fn material(request: &Prepared) -> Result<runtime::transaction::Signi
     {
         return Err("审阅字段与调用不一致".into());
     }
-    let result = runtime::transaction::build_signing_material_from_call(
+    let result = runtime::Transaction::build_signing_material_from_call(
         call,
         request.genesis,
         request.nonce,
@@ -127,13 +127,13 @@ pub fn prepare_call(
     let fee = quote_call(url, at, &call)?.to_string();
     let pq_registered = !storage(
         url,
-        &runtime::transaction::mldsa::PqPublicKey::<runtime::Runtime>::hashed_key_for(AccountId32::new(
+        &runtime::extrinsic::PqPublicKey::hashed_key_for(AccountId32::new(
             *account.as_fixed_bytes(),
         )),
         at,
     )?
     .is_null();
-    let m = runtime::transaction::build_signing_material_from_call(
+    let m = runtime::Transaction::build_signing_material_from_call(
         call.clone(),
         endpoint.genesis,
         nonce,
@@ -161,7 +161,7 @@ pub fn prepare_call(
 /// 宿主提供已验证快照，避免RPC处理器再同步调用自身HTTPS。 / Hosts supply a verified snapshot instead of synchronously calling their own HTTPS RPC.
 pub fn decode_request(request: &Prepared) -> Result<runtime::RuntimeCall, String> {
     material(request)?;
-    runtime::transaction::decode_runtime_call(&hex_bytes(&request.call_hex)?)
+    runtime::Transaction::decode_runtime_call(&hex_bytes(&request.call_hex)?)
 }
 /// 冷签会话必须签署制备时的同一份材料，避免刷新nonce后错记恢复任务。 / A cold session must sign the exact prepared material, including its nonce.
 pub(crate) fn validate_cold_context(
@@ -212,7 +212,7 @@ pub fn validate_request(url: &str, request: &Prepared) -> Result<runtime::Runtim
         return Err("账户nonce已变化，请重新制备".into());
     }
     let at = finalized(url)?;
-    let call = runtime::transaction::decode_runtime_call(&hex_bytes(&request.call_hex)?)?;
+    let call = runtime::Transaction::decode_runtime_call(&hex_bytes(&request.call_hex)?)?;
     if version(url, at)? != (request.spec_version, request.transaction_version)
         || quote_call(url, at, &call)?.to_string() != request.fee
     {
@@ -231,7 +231,7 @@ pub fn sign(request: &Prepared, scheme: &str, key_file: &Path) -> Result<String,
             if pair.public().0 != *request.account.as_fixed_bytes() {
                 return Err("签名密钥与发送账户不匹配".into());
             }
-            runtime::transaction::sign_material_with_pair(&m, &pair).0.to_vec()
+            runtime::Transaction::sign_material_with_pair(&m, &pair).0.to_vec()
         }
         "mldsa65" => {
             let mut seed = Zeroizing::new([0u8; 32]);
@@ -240,27 +240,27 @@ pub fn sign(request: &Prepared, scheme: &str, key_file: &Path) -> Result<String,
                 seed.as_mut(),
             )
             .map_err(|_| "ML-DSA账户child须为32字节hex")?;
-            let (public, signature) = runtime::transaction::mldsa::sign_with_public(
+            let (public, signature) = runtime::mldsa::sign_with_public(
                 &seed,
                 &m.signing_message(request.account.as_fixed_bytes()),
             )?;
-            if runtime::transaction::mldsa::account_id(&public) != *request.account.as_fixed_bytes() {
+            if runtime::mldsa::account_id(&public) != *request.account.as_fixed_bytes() {
                 return Err("签名密钥与发送账户不匹配".into());
             }
-            runtime::transaction::mldsa::encode_pq_signature(&public, &signature)
+            runtime::mldsa::encode_pq_signature(&public, &signature)
         }
         _ => return Err("签名算法须为sr25519或mldsa65".into()),
     };
     Ok(format!("0x{}", hex::encode(wire)))
 }
 pub fn assemble(request: &Prepared, signature: &str) -> Result<String, String> {
-    let extrinsic = runtime::transaction::assemble_account_signed_extrinsic(
+    let extrinsic = runtime::Transaction::assemble_account_signed_extrinsic(
         material(request)?,
         *request.account.as_fixed_bytes(),
         &hex_bytes(signature)?,
         request.pq_registered,
     )?;
-    Ok(runtime::transaction::signed_extrinsic_hex(&extrinsic))
+    Ok(runtime::Transaction::signed_extrinsic_hex(&extrinsic))
 }
 pub fn submit_signed(url: &str, request: &Prepared, signature: &str) -> Result<Value, String> {
     let endpoint = Endpoint::new(url)?;
@@ -970,9 +970,9 @@ impl Service {
         let extrinsic =
             runtime::UncheckedExtrinsic(sp_runtime::generic::UncheckedExtrinsic::new_transaction(
                 call.clone(),
-                runtime::transaction::build_tx_extension(0),
+                runtime::Transaction::build_tx_extension(0),
             ));
-        let encoded = runtime::transaction::signed_extrinsic_hex(&extrinsic);
+        let encoded = runtime::Transaction::signed_extrinsic_hex(&extrinsic);
         let mut pending = fresh_pending(encoded, from)?;
         pending.next_submit = 0;
         {

@@ -46,6 +46,16 @@ pub const QR_ACTION_CITIZENPAY_PAYOUT_APPROVAL: u16 = 22;
 pub const QR_ACTION_INSTITUTION_CONFIGURATION_APPROVAL: u16 = 23;
 pub const QR_ACTION_INSTITUTION_APPOINTMENT_APPROVAL: u16 = 24;
 pub const QR_ACTION_LOCAL_ROLE_APPROVAL: u16 = 25;
+pub const QR_ACTION_PRESIDENTIAL_CONFIGURATION_APPROVAL: u16 = 26;
+pub const QR_ACTION_FEDERAL_REGISTRY_APPROVAL: u16 = 27;
+pub const QR_ACTION_CITY_REGISTRY_APPROVAL: u16 = 28;
+pub const QR_ACTION_SYSTEM_APPOINTMENT_APPROVAL: u16 = 29;
+pub const QR_ACTION_GRANDPA_KEY_APPROVAL: u16 = 30;
+pub const SYSTEM_APPOINTMENT_DOMAIN: &[u8; 18] = b"manage-appointment";
+pub const GRANDPA_KEY_APPROVAL_DOMAIN: &[u8; 27] = b"manage-grandpa-key-approval";
+pub const CITY_REGISTRY_APPOINTMENT_DOMAIN: &[u8; 25] = b"city-registry-appointment";
+pub const FEDERAL_REGISTRY_APPOINTMENT_DOMAIN: &[u8; 28] = b"federal-registry-appointment";
+pub const PRESIDENTIAL_CONFIGURATION_DOMAIN: &[u8; 26] = b"presidential-configuration";
 pub const INSTITUTION_APPOINTMENT_DOMAIN: &[u8; 23] = b"institution-appointment";
 /// 已由机构 Runtime 配置签名合同固定的原文前缀。 / Preimage prefix fixed by the institution Runtime.
 pub const INSTITUTION_CONFIGURATION_DOMAIN: &[u8; 25] = b"institution-configuration";

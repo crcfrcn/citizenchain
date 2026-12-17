@@ -27,7 +27,7 @@ fn setup<T: Config>() -> (
     let proposal_id = engingcore::Pallet::<T>::allocate_proposal_id().expect("基准提案编号已分配");
     let institution: T::AccountId = account("institution", 0, 0);
     let voter: T::AccountId = account("voter", 0, 0);
-    let actor_cid_number: engingcore::types::CidNumber = primitives::cid::country::country_lf::COUNTRY_LF
+    let actor_cid_number: engingcore::types::CidNumber = genesis::cid::country::country_lf::COUNTRY_LF
         [1]
     .cid_number
     .as_bytes()

@@ -28,7 +28,7 @@ fn unique_temp_dir(label: &str) -> PathBuf {
 fn ensure_directory_secure_creates_path() {
     let path = unique_temp_dir("create")
         .join("chains")
-        .join(primitives::core_const::CHAIN_ID)
+        .join(genesis::core_const::CHAIN_ID)
         .join("keystore");
     ensure_directory_secure(&path).unwrap();
     assert!(path.is_dir());
@@ -40,7 +40,7 @@ fn ensure_directory_secure_creates_path() {
 fn ensure_directory_secure_sets_permissions_to_0700() {
     let path = unique_temp_dir("mode")
         .join("chains")
-        .join(primitives::core_const::CHAIN_ID)
+        .join(genesis::core_const::CHAIN_ID)
         .join("keystore");
     ensure_directory_secure(&path).unwrap();
     let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
@@ -53,7 +53,7 @@ fn grandpa_rotation_preserves_both_keys_then_removes_only_old_key() {
     let root = unique_temp_dir("grandpa-rotation");
     let keystore = root
         .join("chains")
-        .join(primitives::core_const::CHAIN_ID)
+        .join(genesis::core_const::CHAIN_ID)
         .join("keystore");
     ensure_directory_secure(&keystore).unwrap();
     let dirs = vec![keystore];

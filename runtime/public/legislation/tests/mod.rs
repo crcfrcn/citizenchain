@@ -5,9 +5,9 @@
 //! 立法院模块第1步单测的 mock runtime。 / The mock runtime of the Legislative Yuan module step 1 single test.
 //!
 //! legislation 业务壳通过 `engingcore::Config` 复用投票引擎核心, / Legislation business shell reuses the voting engine core through `engingcore::Config`,
-//! 通过自身 `Config::LegislationVoteEngine` 接立法投票引擎(第1步装 `()`)。 / Through its own `Config::LegislationVoteEngine` to connect the legislative voting engine (step 1 install `()`).
+//! 通过自身 `Config::LegislateVoteEngine` 接立法投票引擎(第1步装 `()`)。 / Through its own `Config::LegislateVoteEngine` to connect the legislative voting engine (step 1 install `()`).
 //! mock 里:System + VotingEngine + InternalVote(供引擎 finalizer)+ Legislation, / In mock: System + VotingEngine + InternalVote (for engine finalizer) + Legislation,
-//! LegislationVoteEngine 装 `()`,InternalVoteProvider 用 TestInternalVoteProvider。 / LegislationVoteEngine install `()`, InternalVoteProvider with TestInternalVoteProvider.
+//! LegislateVoteEngine 装 `()`,InternalVoteProvider 用 TestInternalVoteProvider。 / LegislateVoteEngine install `()`, InternalVoteProvider with TestInternalVoteProvider.
 
 use super::*;
 use crate::pallet::{Article, Chapter, ChaptersOf, Houses, LawProposalSummary, Section};
@@ -17,7 +17,7 @@ use frame_support::{
     BoundedVec,
 };
 use frame_system as system;
-use primitives::cid::code::InstitutionCode;
+use genesis::cid::code::InstitutionCode;
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
 
 type Block = frame_system::mocking::MockBlock<Test>;
@@ -155,9 +155,9 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
             && operation == entitybase::RolePermissionOperation::Vote
             && (role_subject.role_code == VOTER_ROLE
                 || role_subject.role_code
-                    == primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE
+                    == entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE
                 || role_subject.role_code
-                    == primitives::governance_skeleton::ROLE_CODE_CONSTITUTION_GUARD)
+                    == entitybase::roles::ROLE_CODE_CONSTITUTION_GUARD)
     }
 
     fn is_authorized(
@@ -197,7 +197,7 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
             },
             entitybase::RoleSubject {
                 cid_number: cid_number.to_vec(),
-                role_code: primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE
+                role_code: entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE
                     .to_vec(),
             },
         ]
@@ -210,11 +210,11 @@ pub struct TestInstitutionCidQuery;
 impl TestInstitutionCidQuery {
     fn cid(code: InstitutionCode) -> Vec<u8> {
         let code_text =
-            primitives::cid::code::institution_code_text(&code).expect("test institution code");
+            genesis::cid::code::institution_code_text(&code).expect("test institution code");
         let regional =
             matches!(code, c if c == *b"CSLF" || c == *b"CLEG" || c == *b"CGOV" || c == *b"CEDU");
-        primitives::cid::generator::generate_cid_number(
-            primitives::cid::generator::GenerateCidNumberInput {
+        genesis::cid::generator::generate_cid_number(
+            genesis::cid::generator::GenerateCidNumberInput {
                 public_key: "0x1234",
                 p1: "0",
                 province_code: if regional { "GD" } else { "ZS" },
@@ -287,8 +287,8 @@ impl engingcore::Config for Test {
     type TimeProvider = TestTimeProvider;
     type WeightInfo = ();
     type TrackHandlers = (InternalVote, ());
-    type LegislationVoteResultCallback = ();
-    type ElectionVoteResultCallback = ();
+    type LegislateVoteResultCallback = ();
+    type CitizenVoteResultCallback = ();
 }
 
 impl internalvote::Config for Test {
@@ -311,8 +311,8 @@ parameter_types! {
 impl crate::pallet::Config for Test {
     type ActivationWeightBudget = ActivationBudget;
     type RuntimeEvent = RuntimeEvent;
-    // 立法投票引擎单测装配为 ()(NotConfigured);端到端见 legislationvote 测试。 / The single test assembly of the legislative voting engine is () (Not Configured); see the legislationvote test end-to-end.
-    type LegislationVoteEngine = ();
+    // 立法投票引擎单测装配为 ()(NotConfigured);端到端见 legislatevote 测试。 / The single test assembly of the legislative voting engine is () (Not Configured); see the legislatevote test end-to-end.
+    type LegislateVoteEngine = ();
     type InstitutionCidQuery = TestInstitutionCidQuery;
     type InstitutionRoleAuthorization = TestInstitutionRoleAuthorization;
     type MaxTitleLen = MaxTitleLen;

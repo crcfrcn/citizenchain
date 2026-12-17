@@ -169,7 +169,7 @@ macro_rules! tx_tests {
             );
             let mut builtin = chain_session_with_context(serde_json::json!({}));
             builtin.purpose = crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE.into();
-            builtin.call_data = vec![30, 8];
+            builtin.call_data = vec![30, 4];
             *host.db.role_snapshot.lock().unwrap() = Some(ctx.clone());
             assert_eq!(
                 recheck_business_submit_authorization(&host, &ctx, &builtin)
@@ -193,7 +193,7 @@ macro_rules! tx_tests {
             assert!(recheck_business_submit_authorization(&host, &ctx, &builtin)
                 .await
                 .is_ok());
-            builtin.call_data = vec![30, 11];
+            builtin.call_data = vec![30, 8];
             assert_eq!(
                 recheck_business_submit_authorization(&host, &ctx, &builtin)
                     .await
@@ -201,7 +201,7 @@ macro_rules! tx_tests {
                     .status(),
                 StatusCode::GONE
             );
-            builtin.call_data = vec![30, 8];
+            builtin.call_data = vec![30, 4];
             host.db.role_permissions.lock().unwrap()[0]
                 .role_subject
                 .role_code = b"OTHER".to_vec();
@@ -256,61 +256,36 @@ macro_rules! tx_tests {
         fn institution_write_allowlist_requires_exact_current_encoding_and_actor() {
             use codec::Encode;
             for pallet in [30, 31] {
-                // 退役钱包操作call 10始终拒绝，空治理动作也不能通过写入门。 / The retired wallet operation call 10 has always been rejected, and the empty governance action cannot be written through the introduction.
+                // 未知调用与空治理载荷均被拒绝。 / Reject unknown coordinates and empty governance payloads.
                 assert!(validate_institution_write(&[pallet, 10, 0]).is_err());
                 let empty = entitybase::InstitutionGovernanceAction {
                     role_mutations: vec![],
                     assignment_changes: vec![],
                     legal_representative_change: None,
                 };
-                let mut call = vec![pallet, 8];
+                let mut call = vec![pallet, 4];
                 call.extend((b"CID".to_vec(), empty, b"ACTOR".to_vec(), b"ROLE".to_vec()).encode());
                 assert!(validate_institution_write(&call).is_err());
-                let action = entitybase::InstitutionRoleRegistration {
-                    assignment_changes: vec![entitybase::InstitutionRoleAssignmentChange {
-                        role_code: b"R1".to_vec(),
-                        assignments: vec![],
-                    }],
-                };
-                let mut call = vec![pallet, 9];
-                call.extend(
-                    (
-                        b"CID".to_vec(),
-                        action,
-                        b"ACTOR".to_vec(),
-                        b"ROLE".to_vec(),
-                        [0u8; 32],
-                    )
-                        .encode(),
-                );
-                assert_eq!(
-                    validate_institution_write(&call).unwrap(),
-                    Some((b"ACTOR".to_vec(), b"ROLE".to_vec()))
-                );
-                call.push(0);
-                assert!(validate_institution_write(&call).is_err());
             }
-            assert_eq!(validate_institution_write(&[48, 9, 0]).unwrap(), None);
+            assert_eq!(validate_institution_write(&[48, 4, 0]).unwrap(), None);
         }
 
         #[test]
-        fn legacy_policy_write_rejects_even_formerly_valid_payloads() {
-            use codec::Encode;
-            let action = entitybase::InstitutionPolicyAction {
-                permission_changes: vec![],
-                threshold: Some(2),
-            };
-            for pallet in [30, 31] {
-                let mut call = vec![pallet, 11];
-                call.extend((
-                    b"institution".to_vec(),
-                    &action,
-                    b"R_GOV".to_vec(),
-                    [7u8; 32],
-                ).encode());
-                assert!(validate_institution_write(&call).is_err());
-            }
+        fn presidential_configuration_claims_the_presidential_office_as_signing_actor() {
+            let fixtures: serde_json::Value = serde_json::from_str(include_str!(concat!(
+                env!("CARGO_MANIFEST_DIR"), "/../../runtime/genesis/gold/call.json"
+            ))).unwrap();
+            let raw = fixtures["presidential_configuration_approval"]["expected_call_data_hex"].as_str().unwrap();
+            let mut call = hex::decode(raw.trim_start_matches("0x")).unwrap();
+            assert_eq!(
+                validate_institution_write(&call).unwrap(),
+                Some((entitybase::institution::presidential_office_cid().to_vec(), b"LR".to_vec())),
+            );
+            call.push(0);
+            assert!(validate_institution_write(&call).is_err());
         }
+
+
 
         #[test]
         fn funds_completed_receipt_is_read_only_and_bound_to_original_person_and_institution() {
@@ -352,19 +327,19 @@ macro_rules! tx_tests {
             });
             let call_data = call.encode();
             let genesis = [9u8; 32];
-            let m = runtime::transaction::build_signing_material(&call_data, &genesis, 5, 1, 1).expect("material");
+            let m = runtime::Transaction::build_signing_material(&call_data, &genesis, 5, 1, 1).expect("material");
             assert_eq!(m.call.encode(), call_data);
             // 小载荷也签署账户绑定的 V5 摘要，QR 保留完整审阅材料。 / The small load also signed the V5 summary of the account binding, and the QR kept the complete review materials.
             assert!(m.payload.len() <= 256);
             assert_eq!(
                 m.signing_message(&[1; 32]),
-                runtime::transaction::mldsa::review_message(&[1; 32], &m.payload)
+                runtime::extrinsic::review_message(&[1; 32], &m.payload)
             );
 
             let big_call = runtime::RuntimeCall::System(frame_system::Call::remark {
                 remark: vec![7u8; 400],
             });
-            let big = runtime::transaction::build_signing_material(&big_call.encode(), &genesis, 5, 1, 1)
+            let big = runtime::Transaction::build_signing_material(&big_call.encode(), &genesis, 5, 1, 1)
                 .expect("material");
             // 大载荷:QR 仍必须拿到完整审阅 payload；只有实际签名输入是 32 字节 blake2_256。 / Large load: QR must still get a complete review payload; only the actual signature input is 32-byte blake2_256.
             assert!(big.payload.len() > 256);
@@ -380,7 +355,7 @@ macro_rules! tx_tests {
             let call = runtime::RuntimeCall::System(frame_system::Call::remark { remark: vec![] });
             let mut data = call.encode();
             data.push(0xff);
-            assert!(runtime::transaction::decode_runtime_call(&data).is_err());
+            assert!(runtime::Transaction::decode_runtime_call(&data).is_err());
         }
 
         #[test]

@@ -101,7 +101,7 @@ pub struct SubmitPaymentResp {
 pub struct FeeRateResp {
     /// 清算行当前生效费率(万分之一)。runtime 未配置时为 0,调用方应拒绝提交。 / The current effective rate of the clearing bank (one in ten thousand). When the runtime is not configured, it is 0, and the caller should refuse to submit.
     pub rate_bp: u32,
-    /// 最低手续费(分),= `primitives::fee_policy::OFFCHAIN_MIN_FEE`(当前 1 分 = 0.01 元)。 / Minimum handling fee (points), = `primitives::fee_policy::OFFCHAIN_MIN_FEE` (current 1 point = 0.01 yuan).
+    /// 最低手续费(分),= `genesis::core_const::OFFCHAIN_MIN_FEE`(当前 1 分 = 0.01 元)。 / Minimum handling fee (points), = `genesis::core_const::OFFCHAIN_MIN_FEE` (current 1 point = 0.01 yuan).
     pub min_fee_fen: u128,
 }
 
@@ -328,12 +328,12 @@ impl OffchainClearingRpcServer for OffchainClearingRpcImpl {
         let rate_bp = self.read_fee_rate(bank_cid.as_bytes())?;
         Ok(FeeRateResp {
             rate_bp,
-            min_fee_fen: primitives::fee_policy::OFFCHAIN_MIN_FEE,
+            min_fee_fen: genesis::core_const::OFFCHAIN_MIN_FEE,
         })
     }
 }
 
-/// 与 runtime `settlement::calc_fee` 保持一致:按万分比四舍五入,最低取 `primitives::fee_policy::OFFCHAIN_MIN_FEE`。 / Be consistent with runtime `settlement::calc_fee`: round by ten thousand, and take the lowest `primitives::fee_policy::OFFCHAIN_MIN_FEE`.
+/// 与 runtime `settlement::calc_fee` 保持一致:按万分比四舍五入,最低取 `genesis::core_const::OFFCHAIN_MIN_FEE`。 / Be consistent with runtime `settlement::calc_fee`: round by ten thousand, and take the lowest `genesis::core_const::OFFCHAIN_MIN_FEE`.
 fn calc_fee(transfer_amount: u128, rate_bp: u32) -> Result<u128, &'static str> {
     let numerator = transfer_amount
         .checked_mul(rate_bp as u128)
@@ -347,7 +347,7 @@ fn calc_fee(transfer_amount: u128, rate_bp: u32) -> Result<u128, &'static str> {
     };
     Ok(std::cmp::max(
         rounded,
-        primitives::fee_policy::OFFCHAIN_MIN_FEE,
+        genesis::core_const::OFFCHAIN_MIN_FEE,
     ))
 }
 
@@ -369,7 +369,7 @@ fn l2_ack_signing_message(
     scale_payload.extend_from_slice(&intent_bytes);
     scale_payload.extend_from_slice(payer_sig);
     scale_payload.extend_from_slice(&accepted_at.to_le_bytes());
-    primitives::sign::signing_message(primitives::sign::OP_SIGN_L2_ACK, &scale_payload)
+    genesis::sign::signing_message(genesis::sign::OP_SIGN_L2_ACK, &scale_payload)
 }
 
 /// 构造 `UserBank[user]` 的 storage key(键 = AccountId,值 = InstitutionCidNumber CID)。 / Construct the storage key of `UserBank[user]` (key = AccountId, value = InstitutionCidNumber CID).

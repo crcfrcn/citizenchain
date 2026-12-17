@@ -112,11 +112,11 @@ fn skip_without_wasm_binary(test_name: &str) -> bool {
 
 fn test_chain_spec() -> crate::chain::ChainSpec {
     let wasm = runtime::WASM_BINARY.expect("test requires runtime wasm binary");
-    let mut genesis_patch = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
+    let mut genesis_patch = genesis::chain::genesis_config::<runtime::RuntimeGenesisConfig>();
     let alice = Sr25519Keyring::Alice
         .to_account_id()
         .to_cc58check_with_version(Cc58AddressFormat::custom(
-            primitives::core_const::CC58_FORMAT,
+            genesis::core_const::CC58_FORMAT,
         ));
     genesis_patch["balances"]["balances"]
         .as_array_mut()
@@ -125,7 +125,7 @@ fn test_chain_spec() -> crate::chain::ChainSpec {
     let mut properties = Properties::new();
     properties.insert(
         "cc58Format".into(),
-        serde_json::json!(primitives::core_const::CC58_FORMAT),
+        serde_json::json!(genesis::core_const::CC58_FORMAT),
     );
     properties.insert("tokenDecimals".into(), serde_json::json!(2));
     properties.insert("tokenSymbol".into(), serde_json::json!("GMB"));
@@ -271,7 +271,7 @@ pub(super) fn legal_remark_block_params(client: &Arc<FullClient>) -> BlockImport
     builder
         .push(timestamp_extrinsic(
             1_782_950_406_000
-                + u64::from(parent_number) * primitives::pow_const::POW_TARGET_BLOCK_TIME_MS,
+                + u64::from(parent_number) * genesis::pow_const::POW_TARGET_BLOCK_TIME_MS,
         ))
         .expect("push timestamp inherent");
     builder

@@ -13,7 +13,8 @@ fn upstream_vector_is_not_generated_by_the_implementation_under_test() {
 #[test]
 fn static_sr_sized_message_retains_exact_bytes_and_configuration() {
     assert_eq!((FRAGMENT_BYTES, INTERVAL_MS, FOREGROUND), (400, 800, "#007A74"));
-    let text = include_str!("sign_response.json").trim();
+    let fixtures: serde_json::Value = serde_json::from_str(include_str!("qr.json")).unwrap();
+    let text = fixtures["sign_response"].as_str().unwrap().trim();
     let mut encoder = Encoder::new(text).unwrap();
     assert!(!encoder.animated());
     let first = encoder.next_frame().unwrap();

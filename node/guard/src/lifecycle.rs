@@ -2,22 +2,22 @@
 
 use codec::Decode;
 use codec::Encode;
-use primitives::account_derive::institution_kind_by_name;
-use primitives::account_derive::institution_protocol_account_name;
-use primitives::account_derive::institution_protocol_kind_by_name;
-use primitives::account_derive::InstitutionProtocolAccountKind;
-use primitives::cid::code::institution_code_from_str;
-use primitives::cid::code::is_fixed_governance_code;
-use primitives::cid::code::is_person_code;
-use primitives::cid::code::is_private_legal_code;
-use primitives::cid::code::is_public_legal_code;
-use primitives::cid::code::is_three_char_code;
-use primitives::cid::code::is_unincorporated_code;
-use primitives::cid::code::profit_policy;
-use primitives::cid::code::province_code_text;
-use primitives::cid::code::InstitutionCode;
-use primitives::cid::code::ProfitPolicy;
-use primitives::core_const::CC58_FORMAT;
+use genesis::accounts::institution_kind_by_name;
+use genesis::accounts::institution_protocol_account_name;
+use genesis::accounts::institution_protocol_kind_by_name;
+use genesis::accounts::InstitutionProtocolAccountKind;
+use genesis::cid::code::institution_code_from_str;
+use genesis::cid::code::is_fixed_governance_code;
+use genesis::cid::code::is_person_code;
+use genesis::cid::code::is_private_legal_code;
+use genesis::cid::code::is_public_legal_code;
+use genesis::cid::code::is_three_char_code;
+use genesis::cid::code::is_unincorporated_code;
+use genesis::cid::code::profit_policy;
+use genesis::cid::code::province_code_text;
+use genesis::cid::code::InstitutionCode;
+use genesis::cid::code::ProfitPolicy;
+use genesis::core_const::CC58_FORMAT;
 use sp_crypto_hashing::blake2_128;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
@@ -274,7 +274,7 @@ fn valid_province_city(code: InstitutionCode, r5: &[u8]) -> bool {
     // 人主体(公民/居民/智能人)去地域化:R5 = 本国国家码 + 号码高 3 位(数字),不承载省/市码。 / Human subject (citizen/resident/smart person) de-regionalization: R5 = the selected national code plus three high digits (number), does not carry the provincial/city code.
     if is_person_code(&code) {
         return r5.len() == 5
-            && &r5[..2] == &primitives::cid::code::COUNTRY_CODE
+            && &r5[..2] == &genesis::cid::code::COUNTRY_CODE
             && r5[2..].iter().all(u8::is_ascii_digit);
     }
     // 机构:省码 + 市码必须都命中区划真源。 / Organization: Provincial code + city code must be the real source of the zoning.
@@ -286,8 +286,8 @@ fn valid_province_city(code: InstitutionCode, r5: &[u8]) -> bool {
     }
     let city = &r5[2..];
     let mut found = false;
-    primitives::cid::country::area::for_each_area(|item| {
-        if let primitives::cid::country::area::AreaItem::City(candidate) = item {
+    genesis::cid::country::area::for_each_area(|item| {
+        if let genesis::cid::country::area::AreaItem::City(candidate) = item {
             if candidate.province_code.as_bytes() == province
                 && candidate.city_code.as_bytes() == city
             {
@@ -379,13 +379,13 @@ fn validate_cid_namespace(cid: &[u8], namespace: Namespace) -> Result<Institutio
         return Err(crate::guard::cid_lifecycle::GuardError::InvalidCidNamespace);
     }
     if is_fixed_governance_code(&code)
-        && primitives::governance_skeleton::fixed_institution_by_cid(cid)
+        && entitybase::institution::fixed_institution_by_cid(cid)
             .is_none_or(|institution| institution.code != code)
     {
         return Err(crate::guard::cid_lifecycle::GuardError::InstitutionIdentityChanged);
     }
-    if primitives::institution_constraints::is_permanent_singleton_code(&code)
-        && primitives::institution_constraints::singleton_by_cid(cid)
+    if entitybase::institution::is_permanent_singleton_code(&code)
+        && entitybase::institution::singleton_by_cid(cid)
             .is_none_or(|institution| institution.code != code)
     {
         return Err(crate::guard::cid_lifecycle::GuardError::SingletonInstitutionIdentityMismatch);
@@ -412,7 +412,7 @@ fn validate_institution_record(
         if representative.family_name.is_empty()
             || representative.given_name.is_empty()
             || !std::str::from_utf8(&representative.person_cid).is_ok_and(|s| s.trim() == s)
-            || !primitives::cid::number::parse_cid_number_parts_bytes(&representative.person_cid)
+            || !genesis::cid::number::parse_cid_number_parts_bytes(&representative.person_cid)
                 .is_ok_and(|p| {
                     p.institution == *b"CTZN"
                         || namespace == Namespace::Private && p.institution == *b"NATP"
@@ -431,8 +431,8 @@ fn validate_account_record(
     name: &[u8],
     record: &InstitutionAccountRecord,
 ) -> Result<(), GuardError> {
-    let kind = if primitives::account_derive::is_institution_pay_account(cid, &record.address, CC58_FORMAT) {
-        primitives::account_derive::AccountKind::InstitutionPay { cid_number: cid }
+    let kind = if genesis::accounts::is_institution_pay_account(cid, &record.address, CC58_FORMAT) {
+        genesis::accounts::AccountKind::InstitutionPay { cid_number: cid }
     } else {
         institution_kind_by_name(cid, name)
             .ok_or(crate::guard::cid_lifecycle::GuardError::AccountAddressMismatch)?
@@ -506,7 +506,7 @@ where
     // 这里校验「必备账户是否都在」：主账户、公民付账户等恒必备项与父级无关，故传 None。 / Check here to check whether the required account is available: the main/cost and other permanent essential items have nothing to do with the parent level, so it is passed on.
     // UNIN 的清算账户是否必备取决于父级（链上不保存），不算必备项；它的合法性 / Whether the clearing account of UNIN is required depends on the parent level (not saved on the chain), which is not a must; its legality
     // 由「允许集」`allowed_protocol_account_kinds` 兜住。 / Pocketed by "allowed set" `allowed_protocol_account_kinds`.
-    let required = primitives::institution_constraints::required_protocol_account_kinds(
+    let required = entitybase::accounts::required_protocol_account_kinds(
         record.institution_code,
         cid,
         None,
@@ -514,7 +514,7 @@ where
     .ok_or(crate::guard::cid_lifecycle::GuardError::InstitutionIdentityChanged)?;
     for kind in required {
         let pay_address = (*kind == InstitutionProtocolAccountKind::Pay).then(|| {
-            primitives::account_derive::AccountKind::InstitutionPay { cid_number: cid }
+            genesis::accounts::AccountKind::InstitutionPay { cid_number: cid }
                 .derive(CC58_FORMAT)
         });
         let registered_name;
@@ -747,7 +747,7 @@ where
                         );
                     }
                 } else if is_fixed_governance_code(&post_record.institution_code)
-                    || primitives::institution_constraints::is_permanent_singleton_code(
+                    || entitybase::institution::is_permanent_singleton_code(
                         &post_record.institution_code,
                     )
                 {
@@ -787,7 +787,7 @@ where
                         let account: InstitutionAccountRecord =
                             decode_exact(&before, "InstitutionAccounts")?;
                         if institution.is_some()
-                            && primitives::account_derive::is_institution_pay_account(&cid, &account.address, CC58_FORMAT)
+                            && genesis::accounts::is_institution_pay_account(&cid, &account.address, CC58_FORMAT)
                         {
                             validate_retained_pay_account(namespace, &cid, &name, &before, &account, &parent, &post)?;
                             touched_institutions.insert((namespace_id, cid));
@@ -825,7 +825,7 @@ where
                             // 用「允许集」而非「必备集」：链上不保存 UNIN 的父级，守卫 / Use "Allowed Set" instead of "Required Set": do not save the parent level of UNIN on the chain, guard
                             // 无从判定它是不是股份公司分支，故其清算账户必须可有可无。 / There is no reason to determine whether it is a branch of a joint-stock company, so its liquidation account must be dis dissable.
                             let allowed =
-                                primitives::institution_constraints::allowed_protocol_account_kinds(
+                                entitybase::accounts::allowed_protocol_account_kinds(
                                     institution.institution_code,
                                     &cid,
                                 )
@@ -850,7 +850,7 @@ where
                     .transpose()?;
                 if let Some(raw) = parent(key) {
                     let previous: RegisteredInstitution = decode_exact(&raw, "AccountRegisteredCid")?;
-                    if primitives::account_derive::is_institution_pay_account(&previous.cid_number, &account, CC58_FORMAT)
+                    if genesis::accounts::is_institution_pay_account(&previous.cid_number, &account, CC58_FORMAT)
                         && post(&storage_key::institution(namespace, &previous.cid_number)).is_some()
                     {
                         let retained = registered.as_ref().ok_or(GuardError::ProtocolAccountDeleted)?;
@@ -974,7 +974,7 @@ where
                 let institution: InstitutionRecord =
                     decode_exact(&institution_raw, "Institutions")?;
                 // 同上：用「允许集」，否则会把带清算账户的合法银行分支行判成非法。 / Same as above: Use "allow set", otherwise the legal bank branch with a clearing account will be judged as illegal.
-                let allowed = primitives::institution_constraints::allowed_protocol_account_kinds(
+                let allowed = entitybase::accounts::allowed_protocol_account_kinds(
                     institution.institution_code,
                     &cid,
                 )
@@ -1042,7 +1042,7 @@ where
         }
     }
 
-    for singleton in primitives::institution_constraints::singleton_institutions() {
+    for singleton in entitybase::institution::singleton_institutions() {
         let cid = singleton.cid_number.as_bytes();
         let raw = read(&crate::guard::cid_lifecycle::storage_key::institution(
             crate::guard::cid_lifecycle::Namespace::Public,

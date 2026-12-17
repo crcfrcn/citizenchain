@@ -32,8 +32,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ActiveProposalsBySubject` (r:1 w:1)
 	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(131), added: 2606, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:1)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalData` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
@@ -84,8 +82,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalExecutionRetryStates` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalOwner` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:3 w:3)
@@ -176,8 +172,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::PendingTerminalCleanups` (r:0 w:1)
 	/// Proof: `VotingEngine::PendingTerminalCleanups` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:0 w:1)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	fn cancel_passed_proposal() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `7428`
@@ -196,8 +190,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::ProposalObjectMeta` (`max_values`: None, `max_size`: Some(61), added: 2536, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalOwner` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:3 w:3)
@@ -266,8 +258,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::CallbackExecutionScopes` (r:0 w:1)
 	/// Proof: `VotingEngine::CallbackExecutionScopes` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:0 w:1)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	fn terminal_item() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `102677`
@@ -533,8 +523,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ActiveProposalsBySubject` (r:1 w:1)
 	/// Proof: `VotingEngine::ActiveProposalsBySubject` (`max_values`: None, `max_size`: Some(131), added: 2606, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:1)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalData` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
@@ -585,8 +573,6 @@ impl WeightInfo for () {
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalExecutionRetryStates` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalOwner` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:3 w:3)
@@ -677,8 +663,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::ProposalExecutionRetryStates` (`max_values`: None, `max_size`: Some(38), added: 2513, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::PendingTerminalCleanups` (r:0 w:1)
 	/// Proof: `VotingEngine::PendingTerminalCleanups` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:0 w:1)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	fn cancel_passed_proposal() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `7428`
@@ -697,8 +681,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::ProposalObjectMeta` (`max_values`: None, `max_size`: Some(61), added: 2536, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::Proposals` (r:1 w:1)
 	/// Proof: `VotingEngine::Proposals` (`max_values`: None, `max_size`: Some(8557), added: 11032, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:1 w:0)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalOwner` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalOwner` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:3 w:3)
@@ -767,8 +749,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::CallbackExecutionScopes` (r:0 w:1)
 	/// Proof: `VotingEngine::CallbackExecutionScopes` (`max_values`: None, `max_size`: Some(24), added: 2499, mode: `MaxEncodedLen`)
-	/// Storage: `Multisig::SafetyFundProposalActions` (r:0 w:1)
-	/// Proof: `Multisig::SafetyFundProposalActions` (`max_values`: None, `max_size`: Some(427), added: 2902, mode: `MaxEncodedLen`)
 	fn terminal_item() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `102677`

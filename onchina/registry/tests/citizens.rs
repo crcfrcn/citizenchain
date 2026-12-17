@@ -40,11 +40,11 @@ macro_rules! registry_citizens_tests {
             let sandbox = onchina::database::IsolatedTestDb::new();
             let owner = format!(
                 "GZ018-CREG{}-000000001-2026",
-                primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
             let citizen = format!(
                 "CN000-CTZN{}-100000000-2026",
-                primitives::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
+                genesis::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
             );
             let binding = NodeInstitutionBinding {
                 binding_id: "original".into(),
@@ -205,7 +205,7 @@ macro_rules! registry_citizens_tests {
             assert!(normalize_account_id(&seed).is_none());
             for nonce in [0u32, 1, 2, 999] {
                 let cid = generate_citizen_cid_candidate(&input, &seed, nonce).unwrap();
-                let year = primitives::cid::number::parse_cid_number_parts(&cid)
+                let year = genesis::cid::number::parse_cid_number_parts(&cid)
                     .unwrap()
                     .year;
                 let seeded = if nonce == 0 {
@@ -213,8 +213,8 @@ macro_rules! registry_citizens_tests {
                 } else {
                     format!("{seed}|n{nonce}")
                 };
-                let expected = primitives::cid::generator::generate_cid_number(
-                    primitives::cid::generator::GenerateCidNumberInput {
+                let expected = genesis::cid::generator::generate_cid_number(
+                    genesis::cid::generator::GenerateCidNumberInput {
                         public_key: &seeded,
                         p1: "1",
                         province_code: "GD",
@@ -285,7 +285,7 @@ macro_rules! registry_citizens_tests {
                 id: 1,
                 cid_number: format!(
                     "CN000-CTZN{}-100000000-2026",
-                    primitives::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
+                    genesis::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
                 ),
                 passport_no: String::new(),
                 family_name: String::new(),
@@ -353,7 +353,7 @@ macro_rules! registry_citizens_tests {
             let mut newer = base_record();
             newer.cid_number = format!(
                 "CN000-CTZN{}-100000001-2026",
-                primitives::cid::number::checksum_char_m1("CN000CTZN1000000012026", true)
+                genesis::cid::number::checksum_char_m1("CN000CTZN1000000012026", true)
             );
             newer.updater_account_id = Some(format!("0x{}", "23".repeat(32)));
             older.id = sandbox.db.upsert_citizen_row(&older).unwrap();
@@ -402,7 +402,7 @@ macro_rules! registry_citizens_tests {
             let sandbox = onchina::database::IsolatedTestDb::new();
             let owner = format!(
                 "GZ018-CREG{}-000000001-2026",
-                primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
             let ctx = onchina::authentication::login::AdminAuthContext {
                 wallet_epoch: "1".into(),
@@ -437,7 +437,7 @@ macro_rules! registry_citizens_tests {
                 .unwrap();
             let initial_cid = format!(
                 "CN000-CTZN{}-100000001-2026",
-                primitives::cid::number::checksum_char_m1("CN000CTZN1000000012026", true),
+                genesis::cid::number::checksum_char_m1("CN000CTZN1000000012026", true),
             );
             let initial_fields = validate_citizen_input(&ctx, &AdminCreateCitizenInput {
                 province_name: None,
@@ -674,7 +674,7 @@ macro_rules! registry_citizens_tests {
         #[test]
         fn only_the_registered_commissioner_role_is_recognized() {
             let cid = b"NX013-CREGN-937676656-2026";
-            let role = primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+            let role = entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
             assert!(role_in_scope(cid, role, Some((b"NX", b"013"))));
             assert!(!role_in_scope(cid, role, Some((b"NX", b"014"))));
             assert!(!role_in_scope(cid, b"LR", Some((b"NX", b"013"))));
@@ -682,9 +682,9 @@ macro_rules! registry_citizens_tests {
 
         #[test]
         fn federal_commissioner_has_nationwide_business_scope() {
-            let registry = primitives::governance_skeleton::federal_registry_institution();
+            let registry = entitybase::institution::federal_registry_institution();
             let cid = registry.cid_number.as_bytes();
-            let role = primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER;
+            let role = entitybase::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER;
             assert!(role_in_scope(cid, role, None));
             assert!(role_in_scope(cid, role, Some((b"GD", b"001"))));
             assert!(role_in_scope(cid, role, Some((b"GZ", b"001"))));
@@ -725,24 +725,24 @@ macro_rules! registry_citizens_tests {
         fn city_registry_scope_cannot_cross_city_or_province() {
             let cid = format!(
                 "GZ018-CREG{}-000000001-2026",
-                primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
             assert!(role_in_scope(
                 cid.as_bytes(),
-                primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
+                entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
                 Some((b"GZ", b"018"))
             ));
             assert!(!role_in_scope(
                 cid.as_bytes(),
-                primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
+                entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
                 Some((b"GZ", b"019"))
             ));
             assert!(!role_in_scope(
                 cid.as_bytes(),
-                primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
+                entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
                 Some((b"GD", b"018"))
             ));
-            assert!(role_in_scope(cid.as_bytes(), primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER, None));
+            assert!(role_in_scope(cid.as_bytes(), entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER, None));
         }
 
         #[tokio::test]
@@ -831,7 +831,7 @@ macro_rules! registry_citizens_tests {
                 id: 1,
                 cid_number: format!(
                     "CN000-CTZN{}-100000000-2026",
-                    primitives::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
+                    genesis::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
                 ),
                 passport_no: "GD12345678A".to_string(),
                 family_name: "测".to_string(),
@@ -1143,7 +1143,7 @@ macro_rules! registry_citizens_tests {
             let genesis_hash = [0xabu8; 32];
             let expires_at = 1_800_000_000;
             let payload = encode_cid_occupy_authorization(&genesis_hash, cid, &accounts, expires_at);
-            let msg = primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_OCCUPY, &payload);
+            let msg = genesis::sign::signing_message(genesis::sign::OP_SIGN_CID_OCCUPY, &payload);
             let sig_hex = format!("0x{}", hex::encode(pair.sign(&msg).0));
 
             assert!(verify_occupy_signature(
@@ -1205,7 +1205,7 @@ macro_rules! registry_citizens_tests {
                 expires_at,
             );
             let msg =
-                primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_REGISTRAR_REBIND, &payload);
+                genesis::sign::signing_message(genesis::sign::OP_SIGN_CID_REGISTRAR_REBIND, &payload);
             let sig_hex = format!("0x{}", hex::encode(pair.sign(&msg).0));
 
             assert!(verify_registrar_rebind_signature(
@@ -1282,7 +1282,7 @@ macro_rules! registry_citizens_tests {
                 1_800_000_000,
             );
             let current_message =
-                primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_REBIND, &payload);
+                genesis::sign::signing_message(genesis::sign::OP_SIGN_CID_REBIND, &payload);
             let current_account_signature =
                 format!("0x{}", hex::encode(current_pair.sign(&current_message).0));
 

@@ -20,7 +20,7 @@ entitybase = { path = "../../runtime/entity/entitybase", default-features = true
 hex = "=0.4.3"
 nodeclient = { path = "../client" }
 nodeinstitution = { path = "../institution" }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]

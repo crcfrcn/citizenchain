@@ -9,7 +9,7 @@ use frame_support::{
     BoundedVec,
 };
 use frame_system::RawOrigin;
-use primitives::genesis::LawRegion;
+use genesis::genesis::LawRegion;
 use sp_runtime::sp_std::{vec, vec::Vec};
 
 pub struct Authority<AccountId> {

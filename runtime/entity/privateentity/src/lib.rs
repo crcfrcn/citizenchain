@@ -1,4 +1,4 @@
-//! 维护私权机构实体和账户，提供注册局登记及机构治理提案入口。 / Maintain the entities and accounts of private rights institutions, and provide the entrance to the registry registration and institutional governance proposals.
+//! 私权机构存储、事件与链上调用。 / Private institution storage, events and calls.
 
 #![cfg_attr(not(feature = "std"), no_std)]
 
@@ -7,38 +7,32 @@
 pub const MODULE_TAG: &[u8] = b"pri-mgmt";
 
 pub use pallet::*;
-pub mod add;
+pub mod accounts;
+pub mod appointments;
 #[cfg(feature = "runtime-benchmarks")]
 #[path = "../tests/benchmarks.rs"]
 pub mod benchmarks;
-pub mod close;
-pub mod institution;
-mod name_index;
+mod configuration;
+mod governance;
 mod registration;
-pub mod traits;
+pub mod roles;
 pub mod weights;
+pub use governance::InternalVoteExecutor;
 
 #[cfg(test)]
 #[path = "../tests/mod.rs"]
 mod tests;
 
-use codec::{Decode, DecodeAll, Encode};
-use engingcore::{
-    types::{
-        AuthorizationSubject, BusinessActionId, CidNumber, InstitutionCode, RoleCode, RoleSubject,
-        VotePlanOf, VotingEngineKind,
-    },
-    CitizenIdentityReader as _, InternalVoteEngine, InternalVoteResultCallback, ProposalExecutionOutcome,
-};
+use codec::Encode;
+use engingcore::types::InstitutionCode;
 use frame_support::{
-    ensure,
     pallet_prelude::*,
     traits::{Currency, ReservableCurrency},
     BoundedVec,
 };
 use frame_system::pallet_prelude::*;
 use sp_std::prelude::*;
-pub use traits::{
+pub use entitybase::{
     AccountValidator, InstitutionCidQuery, InstitutionMultisigQuery, ProtectedSourceChecker,
     RegistryAuthority, ReservedAccountGuard,
 };
@@ -47,18 +41,17 @@ pub use entitybase::{
     InstitutionAssignment, InstitutionAssignmentSource, InstitutionAssignmentStatus,
     InstitutionGovernanceAction, InstitutionGovernanceProposal, InstitutionGovernanceResult,
     InstitutionPolicyAction, InstitutionRole,
-    InstitutionRoleAuthorizationQuery, InstitutionRoleMutation, InstitutionRoleRegistration,
+    InstitutionRoleAuthorizationQuery, InstitutionRoleMutation,
     InstitutionRoleStatus, RolePermissionOperation, RolePermissionSpec,
 };
-pub use institution::role::{
-    InstitutionAssignmentOf, InstitutionAssignmentsOf, InstitutionRoleOf,
+pub use roles::{
+    InstitutionAssignmentOf, RoleAssignmentsOf, InstitutionRoleOf,
     InstitutionRolesOf, ModuleTagOf, RoleCodeOf, RolePermissionsOf,
 };
-pub use institution::types::{
-    AddInstitutionAccountAction, CloseInstitutionAction, CreateInstitutionAccount,
-    InstitutionAccountInfo, InstitutionInfo, InstitutionInitialAccount, RegisteredInstitution,
+pub use entitybase::{
+    InstitutionAccountInfo, InstitutionInfo, RegisteredInstitution,
 };
-pub use primitives::account_derive::{AccountKind, RESERVED_NAME_PAY, RESERVED_NAME_MAIN};
+pub use genesis::accounts::{AccountKind, RESERVED_NAME_PAY, RESERVED_NAME_MAIN};
 
 pub(crate) type BalanceOf<T> =
     <<T as pallet::Config>::Currency as Currency<<T as frame_system::Config>::AccountId>>::Balance;
@@ -93,11 +86,11 @@ pub mod pallet {
         type AccountValidator: AccountValidator<Self::AccountId>;
         type ReservedAccountChecker: ReservedAccountGuard<Self::AccountId>;
         type ProtectedSourceChecker: ProtectedSourceChecker<Self::AccountId>;
-        type InstitutionAsset: primitives::institution_asset::InstitutionAsset<Self::AccountId>;
+        type InstitutionAsset: entitybase::accounts::InstitutionAsset<Self::AccountId>;
         /// 操作机构账户关系查询；非零初始余额只能由同一 actor CID 的明确账户出资。 / Account relationship inquiry of operating institutions; non-zero initial balance can only be funded by a clear account of the same actor CID.
         type InstitutionQuery: entitybase::InstitutionMultisigQuery<Self::AccountId>;
         /// 投票回调中的链上交易费统一执行器。 / The on-chain transaction fee unified actuator in the voting callback.
-        type OnchainFeeCharger: primitives::fee_policy::OnchainFeeCharger<
+        type OnchainFeeCharger: genesis::core_const::OnchainFeeCharger<
             Self::AccountId,
             BalanceOf<Self>,
         >;
@@ -128,24 +121,9 @@ pub mod pallet {
 
     pub type CidNumberOf<T> = BoundedVec<u8, <T as Config>::MaxCidNumberLength>;
     pub type AccountNameOf<T> = BoundedVec<u8, <T as Config>::MaxAccountNameLength>;
-    /// 「新增机构自定义命名账户」提案(call 7 `propose_add_institution_account`)的待新增账户名列表。 / A list of account names to be added in the proposal of "New Institution Custom Named Account" (call 7 `propose_add_institution_account`).
+    /// 「新增机构自定义命名账户」提案(call 7 `add_institution_account`)的待新增账户名列表。 / A list of account names to be added in the proposal of "New Institution Custom Named Account" (call 7 `add_institution_account`).
     pub type InstitutionAccountNamesOf<T> =
         BoundedVec<AccountNameOf<T>, <T as Config>::MaxInstitutionAccounts>;
-    /// 机构创建时用户输入的账户初始余额列表项。 / The list of the initial balance of the account entered by the user when the institution was created.
-    pub type InstitutionInitialAccountOf<T> =
-        InstitutionInitialAccount<AccountNameOf<T>, BalanceOf<T>>;
-    /// 机构创建时用户输入的账户初始余额列表。 / The list of account initial balance entered by the user when the institution was created.
-    pub type InstitutionInitialAccountsOf<T> =
-        BoundedVec<InstitutionInitialAccountOf<T>, <T as Config>::MaxInstitutionAccounts>;
-    /// 机构注册交易中保存的已派生账户项。 / Derived account items saved in institutional registration transactions.
-    pub type CreateInstitutionAccountOf<T> = CreateInstitutionAccount<
-        AccountNameOf<T>,
-        <T as frame_system::Config>::AccountId,
-        BalanceOf<T>,
-    >;
-    /// 机构注册交易中保存的已派生账户列表。 / A list of derived accounts saved in institutional registration transactions.
-    pub type CreateInstitutionAccountsOf<T> =
-        BoundedVec<CreateInstitutionAccountOf<T>, <T as Config>::MaxInstitutionAccounts>;
     /// 机构级信息(链上最小集)。 / Institution-level information (the smallest set on the chain).
     pub type InstitutionInfoOf<T> = InstitutionInfo<
         BlockNumberFor<T>,
@@ -225,8 +203,8 @@ pub mod pallet {
         Blake2_128Concat,
         CidNumberOf<T>,
         Blake2_128Concat,
-        crate::institution::role::RoleCodeOf,
-        crate::institution::role::InstitutionRoleOf<T>,
+        crate::roles::RoleCodeOf,
+        crate::roles::InstitutionRoleOf<T>,
         OptionQuery,
     >;
 
@@ -238,8 +216,8 @@ pub mod pallet {
         Blake2_128Concat,
         CidNumberOf<T>,
         Blake2_128Concat,
-        crate::institution::role::RoleCodeOf,
-        crate::institution::role::RoleAssignmentsOf<T>,
+        crate::roles::RoleCodeOf,
+        crate::roles::RoleAssignmentsOf<T>,
         ValueQuery,
     >;
 
@@ -251,8 +229,8 @@ pub mod pallet {
         Blake2_128Concat,
         CidNumberOf<T>,
         Blake2_128Concat,
-        crate::institution::role::RoleCodeOf,
-        crate::institution::role::RolePermissionsOf<T>,
+        crate::roles::RoleCodeOf,
+        crate::roles::RolePermissionsOf<T>,
         ValueQuery,
     >;
 
@@ -263,7 +241,7 @@ pub mod pallet {
     pub type InstitutionRoleNonce<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, u64, ValueQuery>;
 
-    /// 机构内全部历史已用岗位码；岗位删除后永久保留。 / All history in the institution has used the job code; the position will be permanently retained after it is deleted.
+    /// 已分配岗位码索引。 / Index of allocated role codes.
     #[pallet::storage]
     #[pallet::getter(fn used_role_code)]
     pub type UsedRoleCodes<T: Config> = StorageDoubleMap<
@@ -271,7 +249,7 @@ pub mod pallet {
         Blake2_128Concat,
         CidNumberOf<T>,
         Blake2_128Concat,
-        crate::institution::role::RoleCodeOf,
+        crate::roles::RoleCodeOf,
         bool,
         ValueQuery,
     >;
@@ -289,23 +267,22 @@ pub mod pallet {
         OptionQuery,
     >;
 
-    /// 私权机构自定义账户当前进行中的关闭提案 ID（防止并发关闭提案）。 / The active proposal ID for closing a private institution's custom account, preventing concurrent closure proposals.
-    /// 发起 propose_close 时写入，execute_close 成功或执行失败后清除。 / Write when initiating propose_close, and clear after execution_close is successful or failed.
-    /// PendingCloseProposal 分两份:个人侧在 personal 自持, / PendingCloseProposal is divided into two copies: personal side in personal self-holding,
-    /// 机构侧由本表按待关闭的自定义账户地址锁定。 / The institution side is pinned by this table according to the custom account address to be closed.
     #[pallet::storage]
-    #[pallet::getter(fn institution_pending_close)]
-    pub type InstitutionPendingClose<T: Config> =
-        StorageMap<_, Blake2_128Concat, T::AccountId, u128, OptionQuery>;
+    pub type AccountRegistrationEpoch<T: Config> =
+        StorageMap<_, Blake2_128Concat, T::AccountId, u64, ValueQuery>;
 
-    /// 私权机构当前进行中的新增账户提案 ID（防止并发新增提案）。 / The active account-addition proposal ID for a private institution, preventing concurrent addition proposals.
-    /// 与关闭账户的 `InstitutionPendingClose` 对称,但新增账户在落库前无账户地址可作键, / It is symmetrical with the `InstitutionPendingClose` of the closed account, but there is no account address to be used as a key before the new account is settled.
-    /// 故按机构 CID 号锁定:同一机构同一时刻只允许一笔进行中的新增账户提案。 / Therefore, according to the CID number of the institution pinned: only one new account proposal in progress is allowed at the same time in the same institution.
-    /// 发起 propose_add 时写入,执行成功、否决或执行失败终态后清除。 / Write when initiating propose_add, and clear after successful execution, veto or failure of execution.
+    pub type AccountOperationOf<T> = entitybase::accounts::AccountOperation<
+        InstitutionAccountNamesOf<T>, <T as frame_system::Config>::AccountId,
+    >;
+
     #[pallet::storage]
-    #[pallet::getter(fn institution_pending_add)]
-    pub type InstitutionPendingAdd<T: Config> =
-        StorageMap<_, Blake2_128Concat, CidNumberOf<T>, u128, OptionQuery>;
+    pub type NextAccountOperationId<T: Config> = StorageMap<_, Blake2_128Concat, CidNumberOf<T>, u128, ValueQuery>;
+
+    #[pallet::storage]
+    pub type AccountOperationRequests<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, CidNumberOf<T>, Twox64Concat, u128,
+        entitybase::accounts::AccountOperationRequest<CidNumberOf<T>, AccountOperationOf<T>, BlockNumberFor<T>>,
+    >;
 
     #[pallet::genesis_config]
     pub struct GenesisConfig<T: Config> {
@@ -328,33 +305,9 @@ pub mod pallet {
     #[pallet::event]
     #[pallet::generate_deposit(pub(super) fn deposit_event)]
     pub enum Event<T: Config> {
-        /// 机构关闭提案已发起。 / The proposal to close the institution has been launched.
-        InstitutionCloseProposed {
-            proposal_id: u128,
-            account_id: T::AccountId,
-            proposer_account_id: T::AccountId,
-            beneficiary_account_id: T::AccountId,
-        },
-        /// 机构关闭投票已提交。 / The institutional closure vote has been submitted.
-        InstitutionCloseVoteSubmitted {
-            proposal_id: u128,
-            who: T::AccountId,
-            approve: bool,
-        },
-        /// 机构关闭成功(投票通过,余额转出)。 / The institution was successfully closed (the vote was passed, and the balance was transferred out).
-        InstitutionClosed {
-            proposal_id: u128,
-            account_id: T::AccountId,
-            fee_payer: T::AccountId,
-            beneficiary_account_id: T::AccountId,
-            amount: BalanceOf<T>,
-            fee: BalanceOf<T>,
-        },
-        /// 机构关闭执行失败。 / The execution of the institution shutdown failed.
-        InstitutionCloseExecutionFailed {
-            proposal_id: u128,
-            account_id: T::AccountId,
-        },
+        AccountOperationRequested { cid_number: CidNumberOf<T>, request_id: u128, person: CidNumberOf<T>, required: u32 },
+        AccountOperationSigned { cid_number: CidNumberOf<T>, request_id: u128, person: CidNumberOf<T>, signed: u32 },
+        AccountOperationExecuted { cid_number: CidNumberOf<T>, request_id: u128 },
         /// 机构注册创建成功：机构和账户已登记。 / The institution registration has been created successfully: the institution and account have been registered.
         InstitutionCreated {
             cid_number: CidNumberOf<T>,
@@ -369,7 +322,7 @@ pub mod pallet {
             role_mutations: u32,
             assignment_changes: u32,
             legal_representative_updated: bool,
-            result_source_ref: crate::institution::role::AssignmentSourceRefOf,
+            result_source_ref: crate::roles::AssignmentSourceRefOf,
         },
         /// 机构内部治理提案已创建，后续由内部投票引擎计票和回调执行。 / The internal governance proposal of the institution has been created, and the follow-up will be counted and implemented by the internal voting engine.
         InstitutionGovernanceProposed {
@@ -377,7 +330,7 @@ pub mod pallet {
             cid_number: CidNumberOf<T>,
             proposer_account_id: T::AccountId,
         },
-        /// 注册局已原子登记机构岗位及人员任职。 / The registrar has atomically registered institution roles and personnel appointments.
+        /// 已更新机构任职。 / Institution appointments applied.
         InstitutionRolesRegistered {
             cid_number: CidNumberOf<T>,
             submitter: T::AccountId,
@@ -399,24 +352,6 @@ pub mod pallet {
             full_name_en: AccountNameOf<T>,
             short_name_en: AccountNameOf<T>,
             submitter: T::AccountId,
-        },
-        /// 机构新增账户提案已发起,后续由内部投票引擎计票和回调执行。 / The agency's new account proposal has been launched, followed by the internal voting engine counting and callback.
-        InstitutionAccountAddProposed {
-            proposal_id: u128,
-            cid_number: CidNumberOf<T>,
-            proposer_account_id: T::AccountId,
-        },
-        /// 已给存量机构新增账户(投票通过,finalizer 落库)。 / An account has been added to the inventory institution (voted, finalizer is deposited).
-        InstitutionAccountAdded {
-            cid_number: CidNumberOf<T>,
-            account_name: AccountNameOf<T>,
-            account_id: T::AccountId,
-            submitter: T::AccountId,
-        },
-        /// 机构新增账户执行失败。 / The execution of the new account of the institution failed.
-        InstitutionAddAccountExecutionFailed {
-            proposal_id: u128,
-            cid_number: CidNumberOf<T>,
         },
         /// 政策已建案，不代表表决通过或执行完成。 / The policy has been established, but it does not mean that the vote is passed or the implementation is completed.
         InstitutionPolicyProposed {
@@ -446,18 +381,15 @@ pub mod pallet {
 
     #[pallet::error]
     pub enum Error<T> {
+        InvalidAccountAdministratorRoster,
+        AccountOperationMissing,
+        AccountOperationChanged,
         /// 账户非法 / The account is illegal
         InvalidAccount,
         /// 账户为制度保留账户，不允许注册 / The account is reserved for the system, and registration is not allowed.
         AccountReserved,
         /// 账户已存在（已初始化） / The account already exists (initialized)
         AccountAlreadyExists,
-        /// 保留已退役错误的编码位置。 / Keep the wrong coding position that has been retired.
-        Reserved3,
-        /// 保留已退役错误的编码位置。 / Keep the wrong coding position that has been retired.
-        Reserved4,
-        /// 保留已退役错误的编码位置。 / Keep the wrong coding position that has been retired.
-        Reserved5,
         /// 阈值不合法 / The threshold is illegal.
         InvalidThreshold,
         /// 金额不足 / Insufficient amount
@@ -474,8 +406,6 @@ pub mod pallet {
         PermissionDenied,
         /// 注册局无权登记目标机构 / The Registry has no authority to register the target institution.
         RegistryAuthorityDenied,
-        /// 保留已退役错误的编码位置。 / Keep the wrong coding position that has been retired.
-        Reserved14,
         /// 机构账户须使用支持的公权或私权法人机构码。 / The institutional account must use the supported public or private legal institution code.
         /// 非法人必须由 CID 上层按所属法人归属显式路由。 / The unincorporated person must be explicitly routed by the upper layer of CID according to the affiliation of the legal person to which they belong.
         InvalidInstitutionCode,
@@ -609,10 +539,7 @@ pub mod pallet {
         RoleCodeGenerationExhausted,
         /// 签名前读取的机构状态已变化，须刷新后重签。 / The institution state read before signing has changed; refresh it and sign again.
         StaleRegistrationState,
-        /// 保留退役登记动作的错误编码；现行登记直接使用岗位与任职载荷。 / Retain the error code of the retirement registration action; the current registration directly uses the post and service payload.
         InvalidRegistrationAction,
-        /// 保留退役登记错误编号。 / Reserved former registration error index.
-        ReservedRegistrationError,
         /// 当前机构业务尚未配置投票阈值。 / The institution has no voting threshold for the current business action.
         MissingInitialConfiguration,
         /// 成立后的岗位定义和权限变化须走机构自身治理。 / Changes in job definition and authority after establishment shall be governed by the institution itself.
@@ -628,18 +555,15 @@ pub mod pallet {
     }
 
     /// 提案操作类型标记：存储在 ProposalData 的第一个字节。 / Proposal operation type tag: the first byte stored in ProposalData.
-    /// ACTION = 1 永久保留空位,不复用。 / ACTION = 1 Keep the empty space permanently and will not be reused.
-    pub const ACTION_CLOSE: u8 = 2;
     pub const ACTION_GOVERNANCE: u8 = 3;
     /// 新增账户提案:仅用于 ProposalData 内部 finalizer 路由,与投票授权用的 / New account proposal: only used for ProposalData internal finalizer routing, and voting authorization
     /// BusinessActionId(复用 `ACTION_INSTITUTION_CLOSE` 账户生命周期能力)相互正交。 / BusinessActionId (reuse `ACTION_INSTITUTION_CLOSE` account lifecycle capability) is orthogonal to each other.
-    pub const ACTION_ADD_ACCOUNT: u8 = 4;
     /// 普通原生政策业务载荷，旧分支编码保持不变。 / Ordinary native policy business load, the old branch code remains unchanged.
 
     #[pallet::hooks]
     impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
         fn on_idle(_: BlockNumberFor<T>, remaining_weight: Weight) -> Weight {
-            Self::backfill_names(remaining_weight)
+            <Self as entitybase::institution_name::NameIndex>::backfill_names(remaining_weight)
         }
     }
 
@@ -659,40 +583,32 @@ pub mod pallet {
 
     #[pallet::call]
     impl<T: Config> Pallet<T> {
-        // 注意：call_index 取值属于链上 ABI，必须保持稳定。 / NOTE: `call_index` values are the on-chain ABI and must remain stable.
-
-        // call_index = 0 永久保留空位,不复用 / call_index = 0 Permanently keep the empty space and do not reuse
-
-        // call_index = 5 永久关闭旧普通机构直写创建入口；恢复创建时必须使用新的 / call_index = 5 Permanently close the direct writing creation entrance of the old ordinary institution; a new one must be used when restoring creation.
-        // 新登记使用 call 12，保留旧调用索引。 / Direct registration uses call 12 and preserves the old call index.
-
-        /// 注册局专员直接登记机构，初始化状态在同一笔交易提交。 / A registry officer directly registers the institution and its initial state.
-        #[pallet::call_index(12)]
+        /// 登记机构和初始配置。 / Register an institution and its initial configuration.
+        #[pallet::call_index(0)]
         #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution()
             .saturating_add(T::DbWeight::get().reads_writes(16, 6))
-            .saturating_add(Weight::from_parts(50_000_000, 80_000)))]
+            .saturating_add(Weight::from_parts(50_000_000, 80_000))
+            .saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(registration.initial.work())))]
         #[frame_support::transactional]
         pub fn register_institution(
             origin: OriginFor<T>,
             cid_number: CidNumberOf<T>,
             registration: entitybase::institution_governance::NewInstitutionRegistration,
             actor_cid_number: CidNumberOf<T>,
-            actor_role_code: super::institution::role::RoleCodeOf,
+            actor_role_code: super::roles::RoleCodeOf,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
             Self::register_new_institution(registrar, cid_number, registration, actor_cid_number, actor_role_code)
         }
 
-        /// 注册局更新机构全称/简称(链是机构信息唯一真源)。 / The full name/abbreviated name of the registry update agency (the chain is the only true source of institutional information).
-        /// 机构码/CID/省市码物理编码在 CID 里,不可改故不作为参数。 / The physical code of the institution code/CID/provincial code is in CID and cannot be changed, so it is not used as a parameter.
-        // 原机构钱包轮换调用 10 已退役。 / The original institutional wallet rotation call 10 has been retired.
-        #[pallet::call_index(6)]
-        #[pallet::weight(<T as pallet::Config>::WeightInfo::update_institution_info()
+        /// 维护已登记机构的普通资料。 / Update ordinary records of a registered institution.
+        #[pallet::call_index(1)]
+        #[pallet::weight(<T as pallet::Config>::WeightInfo::update_institution()
             .saturating_add(T::DbWeight::get().reads_writes(27, 12))
             .saturating_add(Weight::from_parts(50_000_000, 80_000)))]
         #[frame_support::transactional]
         #[allow(clippy::too_many_arguments)]
-        pub fn update_institution_info(
+        pub fn update_institution(
             origin: OriginFor<T>,
             cid_number: CidNumberOf<T>,
             full_name: AccountNameOf<T>,
@@ -705,7 +621,7 @@ pub mod pallet {
             actor_role_code: Vec<u8>,
         ) -> DispatchResult {
             let submitter = ensure_signed(origin)?;
-            crate::institution::maintain::do_update_institution_info::<T>(
+            crate::registration::do_update_institution_info::<T>(
                 submitter,
                 cid_number,
                 full_name,
@@ -719,35 +635,45 @@ pub mod pallet {
             )
         }
 
-        /// 发起"给已存在机构新增自定义命名账户"提案。 / Launch the proposal of "adding custom named accounts to existing institutions".
-        ///
-        /// 与关闭账户完全对称:授权改为本机构自身(`build_institution_vote_plan` 校验 / Completely symmetrical with the closed account: the authorization is changed to the institution itself (`build_institution_vote_plan` verification
-        /// 人员 CID 的有效任职与岗位业务权限),发起时派生+校验并冻结进提案载荷, / The effective position and job business authority of personnel CID), derive + verify and freeze the proposal load at the time of initiation,
-        /// 内部投票通过后由 `add::execute_institution_add_account_with_finalizer` 落库。 / After the internal vote is passed, it will be released by `add::execute_institution_add_account_with_finalizer`.
-        #[pallet::call_index(7)]
-        #[pallet::weight(<T as pallet::Config>::WeightInfo::add_institution_account())]
-        pub fn propose_add_institution_account(
+        /// 变更机构受保护任职。 / Change protected institution appointments.
+        #[pallet::call_index(2)]
+        #[pallet::weight(Weight::from_parts(400_000_000, 800_000)
+            .saturating_add(T::DbWeight::get().reads_writes(12, 8))
+            .saturating_add(T::DbWeight::get().reads(8).saturating_mul(request.encoded_size().div_ceil(25) as u64))
+            .saturating_add(Weight::from_parts(1_000_000_000, 100_000).saturating_mul(approvals.len() as u64))
+            .saturating_add(T::RegistryAuthority::registry_appointment_weight(&actor_cid_number, &cid_number)))]
+        #[frame_support::transactional]
+        pub fn appoint_institution(
             origin: OriginFor<T>,
             cid_number: CidNumberOf<T>,
-            account_names: InstitutionAccountNamesOf<T>,
-            proposer_role_code: RoleCodeOf,
+            actor_cid_number: CidNumberOf<T>,
+            actor_role_code: super::roles::RoleCodeOf,
+            request: entitybase::institution_governance::AppointmentRequest,
+            approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
-            crate::add::do_propose_add_institution_account::<T>(
-                who,
-                cid_number,
-                account_names,
-                proposer_role_code,
-            )
+            Self::apply_appointment(who, cid_number, actor_cid_number, actor_role_code, request, approvals)
         }
 
-        /// 本机构指定岗位任职人发起机构内部治理提案。 / The person in the designated position of the institution initiates the internal governance proposal of the institution.
-        ///
-        /// 本入口只允许治理 `actor_cid_number == cid_number` 的本机构；注册局替 / This entrance only allows the institution that governs `actor_cid_number == cid_number`; the registry replaces
-        #[pallet::call_index(8)]
+        /// 本机构联署配置岗位和权限。 / Configure roles and permissions with institutional approval.
+        #[pallet::call_index(3)]
+        #[pallet::weight(Pallet::<T>::configuration_weight(&cid_number, &request, approvals.len()))]
+        #[frame_support::transactional]
+        pub fn configure_institution(
+            origin: OriginFor<T>,
+            cid_number: CidNumberOf<T>,
+            role_code: RoleCodeOf,
+            request: entitybase::institution_governance::ConfigurationRequest,
+            approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
+        ) -> DispatchResult {
+            Self::apply_configuration(ensure_signed(origin)?, cid_number, role_code, request, approvals)
+        }
+
+        /// 办理机构内部治理。 / Propose an internal institutional decision.
+        #[pallet::call_index(4)]
         #[pallet::weight(Pallet::<T>::governance_weight(&cid_number, &action))]
         #[allow(clippy::too_many_arguments)]
-        pub fn propose_institution_governance(
+        pub fn institution_governance(
             origin: OriginFor<T>,
             cid_number: CidNumberOf<T>,
             action: InstitutionGovernanceAction,
@@ -764,673 +690,32 @@ pub mod pallet {
             )
         }
 
-        /// 注册局按岗位权限和辖区原子登记机构人员任职。 / The registrar atomically registers institution roles and personnel appointments within role permissions and jurisdiction.
-        #[pallet::call_index(9)]
-        #[pallet::weight(Pallet::<T>::registration_weight(&cid_number, &action))]
-        #[allow(clippy::too_many_arguments)]
-        pub fn register_institution_roles(
-            origin: OriginFor<T>,
-            cid_number: CidNumberOf<T>,
-            action: InstitutionRoleRegistration,
-            actor_cid_number: Vec<u8>,
-            actor_role_code: Vec<u8>,
-            expected_state_hash: [u8; 32],
-        ) -> DispatchResult {
-            let who = ensure_signed(origin)?;
-            Self::do_register_institution_roles(
-                who,
-                cid_number,
-                action,
-                actor_cid_number,
-                actor_role_code,
-                expected_state_hash,
-            )
-        }
-
-        /// 变更机构受保护任职。 / Change protected institution appointments.
-        #[pallet::call_index(13)]
-        #[pallet::weight(Weight::from_parts(400_000_000, 800_000)
-            .saturating_add(T::DbWeight::get().reads_writes(12, 8))
-            .saturating_add(T::DbWeight::get().reads(8).saturating_mul(request.encoded_size().div_ceil(25) as u64)))]
+        /// 新增机构自定义账户。 / Propose adding a named institution account.
+        #[pallet::call_index(5)]
+        #[pallet::weight(<T as pallet::Config>::WeightInfo::add_institution_account())]
         #[frame_support::transactional]
-        pub fn appoint_institution(
+        pub fn add_institution_account(
             origin: OriginFor<T>,
             cid_number: CidNumberOf<T>,
-            actor_cid_number: CidNumberOf<T>,
-            actor_role_code: super::institution::role::RoleCodeOf,
-            request: entitybase::institution_governance::AppointmentRequest,
+            request_id: Option<u128>,
+            account_names: InstitutionAccountNamesOf<T>,
         ) -> DispatchResult {
-            let who = ensure_signed(origin)?;
-            Self::apply_appointment(who, cid_number, actor_cid_number, actor_role_code, request, Vec::new())
+            Self::apply_account_operation(ensure_signed(origin)?, cid_number, request_id,
+                entitybase::accounts::AccountOperation::Open(account_names))
         }
 
-        #[pallet::call_index(15)]
-        #[pallet::weight(Weight::from_parts(400_000_000, 800_000)
-            .saturating_add(T::DbWeight::get().reads_writes(12, 8))
-            .saturating_add(Weight::from_parts(1_000_000_000, 100_000).saturating_mul(approvals.len() as u64)))]
+        /// 签署自定义账户注销。 / Approve removing a named account registration.
+        #[pallet::call_index(6)]
+        #[pallet::weight(<T as pallet::Config>::WeightInfo::close_institution_account())]
         #[frame_support::transactional]
-        pub fn appoint_institution_with_approvals(
+        pub fn close_institution_account(
             origin: OriginFor<T>,
             cid_number: CidNumberOf<T>,
-            actor_cid_number: CidNumberOf<T>,
-            actor_role_code: super::institution::role::RoleCodeOf,
-            request: entitybase::institution_governance::AppointmentRequest,
-            approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
-        ) -> DispatchResult {
-            let who = ensure_signed(origin)?;
-            Self::apply_appointment(who, cid_number, actor_cid_number, actor_role_code, request, approvals)
-        }
-
-        /// 发起“关闭私权机构自定义命名账户”提案。 / Launch the proposal of "Closing Custom Named Accounts for Private Institutions".
-        ///
-        /// 仅服务于 CID 注册机构地址(`AccountRegisteredCid` 命中); / Only serving the address of the CID registrar (`AccountRegisteredCid` hit);
-        /// 个人多签关闭走 personal::propose_close 入口, / Personal multi-sign close go personal::propose_close entrance,
-        /// 输入个人地址会返回 `Error::NotInstitutionAccount`。 / Entering a personal address will return `Error::NotInstitutionAccount`.
-        #[pallet::call_index(1)]
-        #[pallet::weight(<T as pallet::Config>::WeightInfo::propose_close_private_institution())]
-        pub fn propose_close_private_institution(
-            origin: OriginFor<T>,
-            actor_cid_number: CidNumberOf<T>,
-            proposer_role_code: RoleCodeOf,
+            request_id: Option<u128>,
             institution_account_id: T::AccountId,
-            beneficiary_account_id: T::AccountId,
         ) -> DispatchResult {
-            let who = ensure_signed(origin)?;
-            crate::close::do_propose_institution_close::<T>(
-                who,
-                actor_cid_number,
-                proposer_role_code,
-                institution_account_id,
-                beneficiary_account_id,
-            )
+            Self::apply_account_operation(ensure_signed(origin)?, cid_number, request_id,
+                entitybase::accounts::AccountOperation::Close(institution_account_id))
         }
-
-        // 旧的阈值投票配置入口 11 已退役。 / The previous threshold-vote configuration call 11 is retired.
-        /// 法代与系统管理员共同签署后，原子应用配置。 / Apply an approved configuration atomically.
-        #[pallet::call_index(14)]
-        #[pallet::weight(Pallet::<T>::configuration_weight(&cid_number, &request, approvals.len()))]
-        #[frame_support::transactional]
-        pub fn configure_institution(
-            origin: OriginFor<T>,
-            cid_number: CidNumberOf<T>,
-            role_code: RoleCodeOf,
-            request: entitybase::institution_governance::ConfigurationRequest,
-            approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
-        ) -> DispatchResult {
-            Self::apply_configuration(ensure_signed(origin)?, cid_number, role_code, request, approvals)
-        }
-
-        // call_index(4) 已永久废弃：拒绝和执行失败清理由 engingcore 终态回调完成。 / call_index(4) is permanently retired; engingcore's terminal-state callback handles rejection and execution-failure cleanup.
-    }
-
-    impl<T: Config> Pallet<T> {
-        /// 由 (cid_number, account_name) 派生机构账户地址 + 返回其 `AccountKind`。 / Derive the institutional account address from (cid_number, account_name) + return its `AccountKind`.
-        ///
-        /// 唯一真源 = `primitives::account_derive`(op_tag/保留名/路由/payload/派生入口)。 / The only true source = `primitives::account_derive`(op_tag/reserved name/route/payload/derivation entrance).
-        /// 本函数仅做薄适配:把 `account_derive` 的派生结果 + 注册策略翻译成本 pallet 的 / This function only does thin adaptation: translate the derived result of `account_derive` + registration strategy into the cost pallet
-        /// `DispatchError`,并把 32 字节 digest 解码为 `T::AccountId`: / `DispatchError`, and decode the 32-byte digest to `T::AccountId`:
-        /// - 空 account_name → `EmptyAccountName` / - Empty account_name → `EmptyAccountName`
-        /// - `永久质押`/`安全基金`/`两和基金`(制度专属)→ `ReservedAccountName`(普通机构禁止注册) / - Protocol-reserved permanent-staking, safety-fund, and Reconciliation Fund names return `ReservedAccountName`; ordinary institutions cannot register them.
-        /// - `主账户`/`公民付账户` → `InstitutionMain`/`InstitutionPay`(强制默认路由) / - ` main account `/` Citizen Pay account ` → `InstitutionMain`/`InstitutionPay` (forced default routing)
-        /// - 其他非空 → `InstitutionNamed` / - Other non-empty → `InstitutionNamed`
-        ///
-        /// 这是机构创建、账户新增和自定义账户关闭等入口的唯一派生入口。 / This is the only derivative entrance for institutional creation, account addition and custom account closure.
-        ///
-        /// 返回的 `AccountKind` 借用入参 `cid_number`/`account_name`，供调用方判断 / The returned `AccountKind` borrows the input parameter `cid_number`/`account_name` for the caller to judge.
-        /// 协议账户或自定义命名账户。 / Protocol account or custom named account.
-        pub fn derive_institution_account<'a>(
-            cid_number: &'a [u8],
-            account_name: &'a [u8],
-        ) -> Result<(T::AccountId, AccountKind<'a>), DispatchError> {
-            ensure!(!account_name.is_empty(), Error::<T>::EmptyAccountName);
-            // institution_kind_by_name 对非空名必返回 Some(空名已在上面拦截)。 / institution_kind_by_name must return Some for non-empty names (empty names have been intercepted on it).
-            // 命中保留名 → Main/Fee;否则 → Named。质押/安全/两和已被 forbidden 拦下, / Reserved names map to Main/Fee; other names map to Named. Staking, safety-fund, and Reconciliation Fund names have already been rejected by forbidden,
-            // 故此处只可能得到 Main/Fee/Named 三种机构种类。 / Therefore, only three types of institutions can be obtained here: Main/Fee/Named.
-            let kind =
-                primitives::account_derive::institution_kind_by_name(cid_number, account_name)
-                    .ok_or(Error::<T>::EmptyAccountName)?;
-            let digest = kind.derive(T::CC58Prefix::get());
-            let account_id = T::AccountId::decode(&mut &digest[..])
-                .map_err(|_| Error::<T>::DerivedAccountDecodeFailed)?;
-            Ok((account_id, kind))
-        }
-
-        // derive_personal_account 在 personal::Pallet; / derive_personal_account in personal::Pallet;
-        // privateentity 的机构地址只走 derive_institution_account。 / The institutional address of privateentity only goes to derive_institution_account.
-
-        /// 按最大岗位选民数与本案投票岗位数预留建案权重。 / Reserve the weight of the case according to the maximum number of voters and the number of voting positions in this case.
-        pub fn governance_weight(
-            cid: &CidNumberOf<T>,
-            action: &InstitutionGovernanceAction,
-        ) -> Weight {
-            if Institutions::<T>::get(cid).is_some_and(|info| {
-                entitybase::business_action::is_ordinary_institution(info.institution_code, cid)
-            }) {
-                return <T as Config>::WeightInfo::propose_institution_governance()
-                    .saturating_add(Self::policy_state_weight(cid, action.encoded_size() as u32));
-            }
-            let business = BusinessActionId {
-                module_tag: crate::MODULE_TAG.to_vec(),
-                action_code: entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE,
-            };
-            let subjects = <Self as entitybase::InstitutionRoleAuthorizationQuery<T::AccountId>>
-                ::role_subjects_with_permission(cid, &business, RolePermissionOperation::Vote).len() as u32;
-            <T as Config>::WeightInfo::propose_institution_governance()
-                .max(<T as Config>::WeightInfo::governance_names())
-                .saturating_add(engingcore::Pallet::<T>::frozen_snapshot_weight(T::MaxRoleEntries::get(), subjects))
-        }
-
-        fn ensure_governance_action_valid(action: &InstitutionGovernanceAction) -> DispatchResult {
-            ensure!(
-                action.encoded_size()
-                    <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
-                Error::<T>::TooManyGovernanceChanges
-            );
-            let InstitutionGovernanceAction {
-                role_mutations,
-                assignment_changes,
-                legal_representative_change,
-            } = action;
-            ensure!(
-                !role_mutations.is_empty()
-                    || !assignment_changes.is_empty()
-                    || legal_representative_change.is_some(),
-                Error::<T>::GovernanceResultEmpty
-            );
-            use primitives::institution_constraints::{
-                ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT, ROLE_CODE_SYSTEM_ADMINISTRATOR,
-            };
-            ensure!(
-                legal_representative_change.is_none()
-                    && assignment_changes.iter().all(|change| !matches!(
-                        change.role_code.as_slice(),
-                        ROLE_CODE_LEGAL_REPRESENTATIVE | ROLE_CODE_PRESIDENT | ROLE_CODE_SYSTEM_ADMINISTRATOR
-                    )),
-                Error::<T>::RegistrationRoleChangeDenied
-            );
-            let people = role_mutations
-                .iter()
-                .filter_map(|mutation| match mutation {
-                    InstitutionRoleMutation::Create { assignments, .. } => Some(assignments),
-                    _ => None,
-                })
-                .chain(assignment_changes.iter().map(|change| &change.assignments))
-                .flatten();
-            for target in people {
-                ensure!(target.assignment_source == InstitutionAssignmentSource::InstitutionGovernance, Error::<T>::InvalidAssignmentSource);
-                ensure!(Self::has_person_binding(&target.person_cid), Error::<T>::InvalidAssignmentPerson);
-            }
-            Ok(())
-        }
-
-        #[allow(clippy::too_many_arguments)]
-        #[frame_support::transactional]
-        pub(crate) fn do_propose_institution_governance(
-            who: T::AccountId,
-            cid_number: CidNumberOf<T>,
-            action: InstitutionGovernanceAction,
-            actor_cid_number: Vec<u8>,
-            proposer_role_code: RoleCodeOf,
-        ) -> DispatchResult {
-            ensure!(!cid_number.is_empty(), Error::<T>::EmptyCidNumber);
-            ensure!(
-                actor_cid_number.as_slice() == cid_number.as_slice(),
-                Error::<T>::RegistryAuthorityDenied
-            );
-            let info =
-                Institutions::<T>::get(&cid_number).ok_or(Error::<T>::InstitutionNotFound)?;
-            Self::ensure_lifecycle_institution_code(&info.institution_code)?;
-            ensure!(action.is_independent_appointment(info.institution_code, &cid_number, true),
-                Error::<T>::InstitutionPolicyDenied);
-            Self::ensure_governance_action_valid(&action)?;
-            let proposal = InstitutionGovernanceProposal {
-                institution_code: info.institution_code,
-                cid_number: cid_number.to_vec(),
-                action,
-            };
-            let mut data = Vec::from(crate::MODULE_TAG);
-            data.push(ACTION_GOVERNANCE);
-            data.extend_from_slice(&proposal.encode());
-            let vote_plan = Self::build_institution_vote_plan(
-                &who,
-                cid_number.as_slice(),
-                proposer_role_code.as_slice(),
-                entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE,
-                &data,
-            )?;
-            let proposal_id = T::InternalVoteEngine::create_institution_proposal_with_data(
-                who.clone(),
-                info.institution_code,
-                cid_number.to_vec(),
-                None,
-                Vec::new(),
-                vote_plan,
-                data,
-            )?;
-            Self::deposit_event(Event::<T>::InstitutionGovernanceProposed {
-                proposal_id,
-                cid_number,
-                proposer_account_id: who,
-            });
-            Ok(())
-        }
-
-        /// 业务模块唯一构造机构内部投票计划的入口。 / The business module is the only entrance to the internal voting plan of the construction agency.
-        pub(crate) fn build_institution_vote_plan(
-            who: &T::AccountId,
-            cid_number: &[u8],
-            proposer_role_code: &[u8],
-            action_code: u32,
-            business_data: &[u8],
-        ) -> Result<VotePlanOf<T::AccountId>, sp_runtime::DispatchError> {
-            let business_action_id = BusinessActionId {
-                module_tag: crate::MODULE_TAG.to_vec(),
-                action_code,
-            };
-            let proposer_subject = entitybase::RoleSubject {
-                cid_number: cid_number.to_vec(),
-                role_code: proposer_role_code.to_vec(),
-            };
-            ensure!(
-                <Self as InstitutionRoleAuthorizationQuery<T::AccountId>>::is_authorized(
-                    who,
-                    &proposer_subject,
-                    &business_action_id,
-                    RolePermissionOperation::Propose,
-                ),
-                Error::<T>::PermissionDenied
-            );
-            let voter_roles =
-                <Self as InstitutionRoleAuthorizationQuery<T::AccountId>>::role_subjects_with_permission(
-                    cid_number,
-                    &business_action_id,
-                    RolePermissionOperation::Vote,
-                );
-            let voter_roles = if Institutions::<T>::get(
-                CidNumberOf::<T>::try_from(cid_number.to_vec())
-                    .map_err(|_| Error::<T>::InvalidCidNumber)?,
-            )
-            .is_some_and(|info| {
-                entitybase::business_action::is_ordinary_institution(
-                    info.institution_code,
-                    cid_number,
-                )
-            }) {
-                voter_roles
-                    .into_iter()
-                    .filter(|role| {
-                        !Self::snapshot_role_persons(cid_number, &role.role_code).is_empty()
-                    })
-                    .collect()
-            } else {
-                voter_roles
-            };
-
-            let owner: BoundedVec<
-                u8,
-                frame_support::traits::ConstU32<{ entitybase::BUSINESS_MODULE_TAG_MAX_BYTES }>,
-            > = crate::MODULE_TAG
-                .to_vec()
-                .try_into()
-                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
-            let proposer_cid = CidNumber::try_from(cid_number.to_vec())
-                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
-            let proposer_role = RoleCode::try_from(proposer_role_code.to_vec())
-                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
-            let voter_subjects = voter_roles
-                .into_iter()
-                .map(|role| {
-                    Ok(AuthorizationSubject::Institution(RoleSubject {
-                        cid_number: CidNumber::try_from(role.cid_number)
-                            .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
-                        role_code: RoleCode::try_from(role.role_code)
-                            .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
-                    }))
-                })
-                .collect::<Result<Vec<_>, sp_runtime::DispatchError>>()?;
-            VotePlanOf::<T::AccountId>::try_new(
-                BusinessActionId {
-                    module_tag: owner.clone(),
-                    action_code,
-                },
-                owner,
-                AuthorizationSubject::Institution(RoleSubject {
-                    cid_number: proposer_cid,
-                    role_code: proposer_role,
-                }),
-                voter_subjects,
-                VotingEngineKind::Internal,
-                sp_io::hashing::blake2_256(business_data),
-            )
-            .map_err(|_| engingcore::Error::<T>::InvalidVotePlan.into())
-        }
-
-        #[allow(clippy::too_many_arguments)]
-        pub(crate) fn do_register_institution_roles(
-            who: T::AccountId,
-            cid_number: CidNumberOf<T>,
-            action: InstitutionRoleRegistration,
-            actor_cid_number: Vec<u8>,
-            actor_role_code: Vec<u8>,
-            expected_state_hash: [u8; 32],
-        ) -> DispatchResult {
-            let _ = (who, cid_number, action, actor_cid_number, actor_role_code, expected_state_hash);
-            Err(Error::<T>::RegistrationRoleChangeDenied.into())
-        }
-
-        pub(crate) fn execute_governance_proposal(
-            proposal_id: u128,
-            proposal: InstitutionGovernanceProposal,
-        ) -> DispatchResult {
-            // 历史动作也不兼容执行：拒绝发生在FRG分流和任何业务写入之前。 / Historical actions are not executed through compatibility paths either; reject them before FRG routing or any business write.
-            ensure!(
-                engingcore::Pallet::<T>::is_callback_execution_scope(proposal_id),
-                Error::<T>::PermissionDenied
-            );
-            ensure!(proposal.action.is_independent_appointment(proposal.institution_code, &proposal.cid_number, true),
-                Error::<T>::InstitutionPolicyDenied);
-            let result_source_ref = proposal_id.to_le_bytes().to_vec();
-            let InstitutionGovernanceAction { role_mutations, assignment_changes, legal_representative_change } = proposal.action;
-            Self::apply_institution_governance_result(InstitutionGovernanceResult {
-                institution_code: proposal.institution_code,
-                cid_number: proposal.cid_number,
-                proposal_id,
-                role_mutations,
-                assignment_changes,
-                legal_representative_change,
-                result_source_ref,
-            })
-        }
-
-        /// 私权机构生命周期模块只接受私权法人机构码。 / The lifecycle module of the private power institution only accepts the code of the private power legal person.
-        pub(crate) fn ensure_lifecycle_institution_code(
-            institution_code: &InstitutionCode,
-        ) -> DispatchResult {
-            ensure!(
-                primitives::cid::code::is_private_legal_code(institution_code)
-                    || primitives::cid::code::is_unincorporated_code(institution_code),
-                Error::<T>::InvalidInstitutionCode
-            );
-            Ok(())
-        }
-
-        /// 从任意机构账户反查管理员更换机构码。 / Reverse check the administrator from any institutional account to change the institutional code.
-        ///
-        /// 机构账户必须使用公权/私权法人机构码；PMUL 只属于个人多签。 / Institutional accounts must use the public/private legal entity code; PMUL only belongs to individuals.
-        pub fn resolve_institution_code_for_account(
-            account_id: &T::AccountId,
-        ) -> Option<InstitutionCode> {
-            let registered = AccountRegisteredCid::<T>::get(account_id)?;
-            Institutions::<T>::get(&registered.cid_number).map(|inst| inst.institution_code)
-        }
-
-        // 投票回调执行体: / Voting callback execution body:
-        // - ACTION_CLOSE → crate::close::execute_institution_close_with_finalizer
-        // (ACTION_CREATE_PERSONAL 在 personal 独立 pallet) / (ACTION_CREATE_PERSONAL in personal independent pallet)
-    }
-}
-
-// ──── InstitutionMultisigQuery 实现:对 multisig-transfer / runtime config 暴露查询 ──── / ──── InstitutionMultisigQuery implementation: exposure query to multisig-transfer / runtime config ────
-//
-// 输入机构账户，通过实体账户正反向索引解析唯一机构CID。 / Enter the institutional account and parse the unique institutional CID through the positive and reverse index of the entity account.
-// 再按 Institutions[cid_number].institution_code 读取机构码。这条路径保证 / Then read the institution code by pressing Institutions[cid_number].institution_code. This path guarantees
-// 机构账户只使用公权/私权法人机构码,不再把机构账户错误塞到 PMUL。 / The institutional account only uses the public/private legal person institutional code, and the institutional account will no longer be mistakenly stuffed into PMUL.
-
-impl<T: pallet::Config> traits::InstitutionMultisigQuery<T::AccountId> for pallet::Pallet<T> {
-    fn lookup_institution_account(cid_number: &[u8], account_name: &[u8]) -> Option<T::AccountId> {
-        if account_name == RESERVED_NAME_PAY {
-            let (address, _) = Self::derive_institution_account(cid_number, account_name).ok()?;
-            return Self::account_belongs_to(cid_number, &address).then_some(address);
-        }
-        let cid_number = pallet::CidNumberOf::<T>::try_from(cid_number.to_vec()).ok()?;
-        let account_name = pallet::AccountNameOf::<T>::try_from(account_name.to_vec()).ok()?;
-        let stored = pallet::InstitutionAccounts::<T>::get(&cid_number, &account_name)?;
-        let reverse = pallet::AccountRegisteredCid::<T>::get(&stored.account_id)?;
-        let (derived, _) = Self::derive_institution_account(&cid_number, &account_name).ok()?;
-        (reverse.cid_number == cid_number
-            && reverse.account_name == account_name
-            && stored.account_id == derived)
-            .then_some(stored.account_id)
-    }
-
-    fn account_belongs_to(cid_number: &[u8], addr: &T::AccountId) -> bool {
-        let Some(registered) = pallet::AccountRegisteredCid::<T>::get(addr) else {
-            return false;
-        };
-        registered.cid_number.as_slice() == cid_number
-            && pallet::InstitutionAccounts::<T>::get(
-                &registered.cid_number,
-                &registered.account_name,
-            )
-            .is_some_and(|stored| stored.account_id == *addr)
-    }
-
-    fn lookup_cid(addr: &T::AccountId) -> Option<Vec<u8>> {
-        pallet::AccountRegisteredCid::<T>::get(addr)
-            .map(|registered| registered.cid_number.to_vec())
-    }
-
-    fn lookup_org(addr: &T::AccountId) -> Option<InstitutionCode> {
-        pallet::Pallet::<T>::resolve_institution_code_for_account(addr)
-    }
-
-    fn account_exists(addr: &T::AccountId) -> bool {
-        let Some(registered) = pallet::AccountRegisteredCid::<T>::get(addr) else {
-            return false;
-        };
-        pallet::InstitutionAccounts::<T>::get(&registered.cid_number, &registered.account_name)
-            .map(|account_id| account_id.account_id == *addr)
-            .unwrap_or(false)
-    }
-}
-
-impl<T: pallet::Config> traits::InstitutionCidQuery<pallet::CidNumberOf<T>> for pallet::Pallet<T> {
-    fn cid_exists(cid_number: &pallet::CidNumberOf<T>) -> bool {
-        pallet::Institutions::<T>::contains_key(cid_number)
-    }
-    fn institution_names_ready() -> bool {
-        pallet::InstitutionNameIndex::<T>::get().ready
-    }
-
-    fn institution_name_count(key: &entitybase::institution_name::NameKey) -> u32 {
-        pallet::InstitutionNameCounts::<T>::get(key)
-    }
-}
-
-impl<T: pallet::Config> traits::InstitutionLegalRepresentativeQuery<T::AccountId>
-    for pallet::Pallet<T>
-{
-    fn legal_representative(cid_number: &[u8]) -> Option<T::AccountId> {
-        let cid_number = pallet::CidNumberOf::<T>::try_from(cid_number.to_vec()).ok()?;
-        let representative = pallet::Institutions::<T>::get(cid_number)?.legal_representative?;
-        let person_cid = CidNumber::try_from(representative.person_cid.into_inner()).ok()?;
-        T::CitizenIdentityReader::person_account(&person_cid)
-    }
-
-    fn legal_representative_cid(cid_number: &[u8]) -> Option<Vec<u8>> {
-        let cid_number = pallet::CidNumberOf::<T>::try_from(cid_number.to_vec()).ok()?;
-        pallet::Institutions::<T>::get(cid_number)?
-            .legal_representative
-            .map(|representative| representative.person_cid.to_vec())
-    }
-}
-
-// ──── 投票终态回调:把已通过的机构账户新增/关闭提案落地到链上 ──── / ──—— Voting final callback: add/close the approved institutional account proposal to the chain ────
-//
-// 投票统一由投票引擎承担,提案通过(或否决)经 / The voting is unified by the voting engine, and the proposal is approved (or rejected) after
-// [`engingcore::InternalVoteResultCallback`] 广播回来。 / [`engingcore::InternalVoteResultCallback`] Broadcast back.
-// 本 Executor(机构侧)按 `MODULE_TAG + ACTION 字节` 认领机构管理提案: / This Executor (on the institutional side) claims the institutional management proposal according to `MODULE_TAG + ACTION byte`:
-// - `ACTION_ADD_ACCOUNT` + approved → 分派到 `add::execute_institution_add_account_with_finalizer`; / - `ACTION_ADD_ACCOUNT` + approved → assigned to `add::execute_institution_add_account_with_finalizer`;
-// - `ACTION_CLOSE` + approved → 分派到 `close::execute_institution_close_with_finalizer`; / - `ACTION_CLOSE` + approved → assigned to `close::execute_institution_close_with_finalizer`;
-// - `approved = false` → 清理对应 Pending(新增按 CID、关闭按账户),释放占用。 / - `approved = false` → Clean up the corresponding Pending (add by CID, close by account), release the occupation.
-pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
-
-impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
-    fn on_internal_vote_finalized(
-        proposal_id: u128,
-        approved: bool,
-    ) -> Result<ProposalExecutionOutcome, sp_runtime::DispatchError> {
-        use frame_support::storage::{with_transaction, TransactionOutcome};
-        let raw = match engingcore::Pallet::<T>::get_proposal_data(proposal_id) {
-            Some(raw) if raw.starts_with(crate::MODULE_TAG) => raw,
-            _ => return Ok(ProposalExecutionOutcome::Ignored),
-        };
-        let tag = crate::MODULE_TAG;
-        if raw.len() <= tag.len() {
-            return Ok(ProposalExecutionOutcome::Ignored);
-        }
-        let action_byte = raw[tag.len()];
-
-        if approved {
-            match action_byte {
-                ACTION_ADD_ACCOUNT => {
-                    let action = AddInstitutionAccountAction::<
-                        T::AccountId,
-                        CidNumberOf<T>,
-                        AccountNameOf<T>,
-                    >::decode(&mut &raw[tag.len() + 1..])
-                    .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-                    let exec_result = with_transaction(|| {
-                        match crate::add::execute_institution_add_account_with_finalizer::<T>(
-                            proposal_id,
-                            &action,
-                        ) {
-                            Ok(()) => TransactionOutcome::Commit(Ok(())),
-                            Err(e) => TransactionOutcome::Rollback(Err(e)),
-                        }
-                    });
-                    if exec_result.is_err() {
-                        pallet::Pallet::<T>::deposit_event(
-                            pallet::Event::<T>::InstitutionAddAccountExecutionFailed {
-                                proposal_id,
-                                cid_number: action.actor_cid_number,
-                            },
-                        );
-                        return Ok(ProposalExecutionOutcome::RetryableFailed);
-                    }
-                    return Ok(ProposalExecutionOutcome::Executed);
-                }
-                ACTION_CLOSE => {
-                    let action = CloseInstitutionAction::<T::AccountId, CidNumberOf<T>>::decode(
-                        &mut &raw[tag.len() + 1..],
-                    )
-                    .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-                    let exec_result = with_transaction(|| {
-                        match crate::close::execute_institution_close_with_finalizer::<T>(
-                            proposal_id,
-                            &action,
-                        ) {
-                            Ok(()) => TransactionOutcome::Commit(Ok(())),
-                            Err(e) => TransactionOutcome::Rollback(Err(e)),
-                        }
-                    });
-                    if exec_result.is_err() {
-                        pallet::Pallet::<T>::deposit_event(
-                            pallet::Event::<T>::InstitutionCloseExecutionFailed {
-                                proposal_id,
-                                account_id: action.institution_account_id,
-                            },
-                        );
-                        return Ok(ProposalExecutionOutcome::RetryableFailed);
-                    }
-                    return Ok(ProposalExecutionOutcome::Executed);
-                }
-                // 已退役的配置提案只结束，不能执行旧授权。 / Retired configuration proposals cannot execute.
-                5 => return Ok(ProposalExecutionOutcome::FatalFailed),
-                ACTION_GOVERNANCE => {
-                    let Ok(proposal) = InstitutionGovernanceProposal::decode_all(&mut &raw[tag.len() + 1..]) else {
-                        return Ok(ProposalExecutionOutcome::FatalFailed);
-                    };
-                    let exec_result =
-                        with_transaction(
-                            || match pallet::Pallet::<T>::execute_governance_proposal(
-                                proposal_id,
-                                proposal,
-                            ) {
-                                Ok(()) => TransactionOutcome::Commit(Ok(())),
-                                Err(e) => TransactionOutcome::Rollback(Err(e)),
-                            },
-                        );
-                    return Ok(match exec_result {
-                        Ok(()) => ProposalExecutionOutcome::Executed,
-                        Err(error) if error == Error::<T>::InstitutionPolicyDenied.into() => ProposalExecutionOutcome::FatalFailed,
-                        Err(_) => ProposalExecutionOutcome::RetryableFailed,
-                    });
-                }
-                _ => return Ok(ProposalExecutionOutcome::Ignored),
-            }
-        } else {
-            // 否决:清理对应 Pending 记录,释放占用(新增按 CID、关闭按账户)。 / Veto: clean up the corresponding Pending record and release the occupation (add by CID, close by account).
-            if action_byte == ACTION_ADD_ACCOUNT {
-                if let Ok(action) = AddInstitutionAccountAction::<
-                    T::AccountId,
-                    CidNumberOf<T>,
-                    AccountNameOf<T>,
-                >::decode(&mut &raw[tag.len() + 1..])
-                {
-                    InstitutionPendingAdd::<T>::remove(&action.actor_cid_number);
-                }
-            } else if action_byte == ACTION_CLOSE {
-                if let Ok(action) = CloseInstitutionAction::<T::AccountId, CidNumberOf<T>>::decode(
-                    &mut &raw[tag.len() + 1..],
-                ) {
-                    InstitutionPendingClose::<T>::remove(&action.institution_account_id);
-                }
-            }
-        }
-        Ok(ProposalExecutionOutcome::Executed)
-    }
-
-    fn execution_weight() -> frame_support::weights::Weight {
-        use crate::weights::WeightInfo;
-        <T as crate::pallet::Config>::WeightInfo::policy_state(
-            entitybase::institution_governance::MAX_POLICY_ROLES,
-            entitybase::institution_governance::MAX_POLICY_PERMISSIONS,
-            T::MaxRoleEntries::get(),
-            <T as engingcore::Config>::MaxProposalDataLen::get().saturating_add(255) / 256,
-        )
-        .max(<T as crate::pallet::Config>::WeightInfo::propose_institution_governance())
-        .max(<T as crate::pallet::Config>::WeightInfo::governance_names())
-        .max(<T as crate::pallet::Config>::WeightInfo::add_institution_account())
-        .max(<T as crate::pallet::Config>::WeightInfo::propose_close_private_institution())
-        // 执行过程可能一次声明整批零余额账户。 / Execution may declare an entire zero-balance account batch.
-        .saturating_add(
-            <T::OnAccountRegistered as Get<Weight>>::get()
-                .saturating_mul(T::MaxInstitutionAccounts::get() as u64),
-        )
-    }
-
-    fn terminal_weight() -> frame_support::weights::Weight {
-        use crate::weights::WeightInfo;
-        <T as crate::pallet::Config>::WeightInfo::terminal_callback()
-            .max(<T as crate::pallet::Config>::WeightInfo::terminal_callback_ignored())
-    }
-
-    fn on_execution_failed_terminal(proposal_id: u128) -> DispatchResult {
-        let raw = match engingcore::Pallet::<T>::get_proposal_data(proposal_id) {
-            Some(raw) if raw.starts_with(crate::MODULE_TAG) => raw,
-            _ => return Ok(()),
-        };
-        let tag = crate::MODULE_TAG;
-        ensure!(
-            raw.len() > tag.len(),
-            pallet::Error::<T>::ProposalActionNotFound
-        );
-        if raw[tag.len()] == ACTION_ADD_ACCOUNT {
-            let action = AddInstitutionAccountAction::<
-                T::AccountId,
-                CidNumberOf<T>,
-                AccountNameOf<T>,
-            >::decode(&mut &raw[tag.len() + 1..])
-            .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-            InstitutionPendingAdd::<T>::remove(&action.actor_cid_number);
-        } else if raw[tag.len()] == ACTION_CLOSE {
-            let action = CloseInstitutionAction::<T::AccountId, CidNumberOf<T>>::decode(
-                &mut &raw[tag.len() + 1..],
-            )
-            .map_err(|_| pallet::Error::<T>::ProposalActionNotFound)?;
-            InstitutionPendingClose::<T>::remove(&action.institution_account_id);
-        }
-        Ok(())
     }
 }

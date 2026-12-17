@@ -31,7 +31,7 @@ use crate::constitution::LAW_STATUS_PENDING;
 use crate::constitution::LAW_STATUS_REPEALED;
 use crate::constitution::LAW_VOTE_TYPE_SPECIAL;
 use crate::constitution::TIER_CONSTITUTION;
-use primitives::count_const::IMMUTABLE_CONSTITUTION_ARTICLES;
+use genesis::core_const::IMMUTABLE_CONSTITUTION_ARTICLES;
 use runtime::opaque::Block;
 use sc_client_api::backend::Backend as _;
 use std::collections::BTreeMap;

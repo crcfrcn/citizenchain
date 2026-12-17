@@ -10,8 +10,8 @@ use frame_benchmarking_cli::BenchmarkCmd;
 use frame_benchmarking_cli::ExtrinsicFactory;
 #[cfg(feature = "runtime-benchmarks")]
 use frame_benchmarking_cli::SUBSTRATE_REFERENCE_HARDWARE;
-use primitives::core_const::WEBSITE;
-use primitives::core_const::{CC58_FORMAT, CHAIN_ID};
+use genesis::core_const::WEBSITE;
+use genesis::core_const::{CC58_FORMAT, CHAIN_ID};
 use runtime::Block;
 #[cfg(feature = "runtime-benchmarks")]
 use runtime::EXISTENTIAL_DEPOSIT;
@@ -140,8 +140,8 @@ pub fn run() -> sc_cli::Result<()> {
             if !cmd.raw && cmd.chain != "citizenchain-fresh" {
                 // 正式导出原样交付唯一JSON，包含创世code及同步锚。 / Export the complete original canonical document.
                 let bytes = match cmd.chain.as_str() {
-                    "" | "dev" | "local" | "staging" => chains::country_bytes(primitives::cid::code::country_code_text(&primitives::cid::code::COUNTRY_CODE).ok_or_else(||sc_cli::Error::Input("编译国家代码无效".into()))?).map_err(sc_cli::Error::Input)?.to_vec(),
-                    id if id == CHAIN_ID => chains::country_bytes(primitives::cid::code::country_code_text(&primitives::cid::code::COUNTRY_CODE).ok_or_else(||sc_cli::Error::Input("编译国家代码无效".into()))?).map_err(sc_cli::Error::Input)?.to_vec(),
+                    "" | "dev" | "local" | "staging" => chains::country_bytes(genesis::cid::code::country_code_text(&genesis::cid::code::COUNTRY_CODE).ok_or_else(||sc_cli::Error::Input("编译国家代码无效".into()))?).map_err(sc_cli::Error::Input)?.to_vec(),
+                    id if id == CHAIN_ID => chains::country_bytes(genesis::cid::code::country_code_text(&genesis::cid::code::COUNTRY_CODE).ok_or_else(||sc_cli::Error::Input("编译国家代码无效".into()))?).map_err(sc_cli::Error::Input)?.to_vec(),
                     path => std::fs::read(path)?,
                 };
                 if let Some(path) = &cmd.output { std::fs::write(path, bytes)?; }

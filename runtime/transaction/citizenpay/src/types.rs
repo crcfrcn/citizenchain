@@ -76,6 +76,17 @@ pub struct OrgPayoutReceipt<AccountId, BlockNumber> {
     pub payout: PayoutReceipt<AccountId, BlockNumber>,
 }
 
+pub const MAX_ORG_PAYOUT_SIGNERS: u32 = 1989;
+
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, MaxEncodedLen, TypeInfo)]
+pub struct OrgPayoutRequest<AccountId, BlockNumber> {
+    pub payout: OrgPayout<AccountId>,
+    pub roster_hash: [u8; 32],
+    pub required: u32,
+    pub signers: BoundedVec<RecipientCid, ConstU32<MAX_ORG_PAYOUT_SIGNERS>>,
+    pub executed_at: Option<BlockNumber>,
+}
+
 /// 公民付资金收款主体。地址单独签署，并由 Runtime 核对。
 #[derive(
     Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,

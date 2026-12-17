@@ -25,7 +25,7 @@ nodeclient = { path = "../client" }
 nodecontrol = { path = "../control" }
 nodedesktop = { path = "../desktop" }
 nodeinstitution = { path = "../institution" }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, default-features = true }
 tauri = { version = "=2.11.5", features = [] }

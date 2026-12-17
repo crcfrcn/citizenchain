@@ -29,7 +29,7 @@ nodeclient = { path = "../client" }
 nodeonchain = { path = "../onchain" }
 nodedesktop = { path = "../desktop" }
 nodecontrol = { path = "../control" }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 runtime = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, default-features = true }

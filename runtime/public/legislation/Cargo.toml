@@ -18,9 +18,9 @@ pallet-timestamp = { workspace = true }
 sp-runtime = { workspace = true }
 sp-io = { workspace = true }
 
-primitives = { path = "../../primitives", default-features = false }
+genesis = { path = "../../genesis", default-features = false }
 engingcore = { path = "../../votingengine/engingcore", default-features = false }
-legislationvote = { path = "../../votingengine/legislationvote", default-features = false }
+legislatevote = { path = "../../votingengine/legislatevote", default-features = false }
 entitybase = { path = "../../entity/entitybase", default-features = false }
 
 [features]
@@ -34,12 +34,12 @@ std = [
     "pallet-timestamp/std",
     "sp-runtime/std",
     "sp-io/std",
-    "primitives/std",
+    "genesis/std",
     "engingcore/std",
-    "legislationvote/std",
+    "legislatevote/std",
     "entitybase/std",
 ]
-runtime-benchmarks = ["frame-benchmarking/runtime-benchmarks", "frame-support/runtime-benchmarks", "frame-system/runtime-benchmarks", "engingcore/runtime-benchmarks", "legislationvote/runtime-benchmarks"]
+runtime-benchmarks = ["frame-benchmarking/runtime-benchmarks", "frame-support/runtime-benchmarks", "frame-system/runtime-benchmarks", "engingcore/runtime-benchmarks", "legislatevote/runtime-benchmarks"]
 try-runtime = []
 
 [dev-dependencies]

@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+//! 跟踪网络最终性并推进观察节点的已确认块。
+
 use std::{
     marker::{PhantomData, Unpin},
     pin::Pin,
@@ -39,17 +41,17 @@ use sp_runtime::traits::{Block as BlockT, NumberFor};
 
 use crate::{
     authorities::SharedAuthoritySet,
-    aux_schema::PersistentData,
+    schema::PersistentData,
     communication::{Network as NetworkT, NetworkBridge, Syncing as SyncingT},
     environment, global_communication,
-    notification::GrandpaJustificationSender,
+    proof::GrandpaJustificationSender,
     ClientForGrandpa, CommandOrError, CommunicationIn, Config, Error, LinkHalf, VoterCommand,
     VoterSetState, LOG_TARGET,
 };
 
-struct ObserverChain<'a, Block: BlockT, Client> {
-    client: &'a Arc<Client>,
-    _phantom: PhantomData<Block>,
+pub(crate) struct ObserverChain<'a, Block: BlockT, Client> {
+    pub(crate) client: &'a Arc<Client>,
+    pub(crate) _phantom: PhantomData<Block>,
 }
 
 impl<'a, Block, Client> finality_grandpa::Chain<Block::Hash, NumberFor<Block>>
@@ -77,6 +79,7 @@ fn grandpa_observer<BE, Block: BlockT, Client, S, F>(
     commits: S,
     note_round: F,
     telemetry: Option<TelemetryHandle>,
+    rule: genesis::core_const::FinalityRule,
 ) -> impl Future<Output = Result<(), CommandOrError<Block::Hash, NumberFor<Block>>>>
 where
     NumberFor<Block>: BlockNumberOps,
@@ -100,14 +103,21 @@ where
                 }
                 voter::CommunicationIn::CatchUp(..) => {
                     // ignore catch up messages
-                    return future::ok(last_finalized_number);
+                    return future::ready(Ok(last_finalized_number));
                 }
             };
 
             // if the commit we've received targets a block lower or equal to the last
             // finalized, ignore it and continue with the current state
             if commit.target_number <= last_finalized_number {
-                return future::ok(last_finalized_number);
+                return future::ready(Ok(last_finalized_number));
+            }
+
+            if rule == genesis::core_const::FinalityRule::Single {
+                return future::ready(crate::finalize_single_commit(
+                    &client, &authority_set, &justification_sender, round, commit, callback,
+                    telemetry.clone(),
+                ).map(|number| number.max(last_finalized_number)));
             }
 
             let validation_result = match finality_grandpa::validate_commit(
@@ -119,7 +129,7 @@ where
                 },
             ) {
                 Ok(r) => r,
-                Err(e) => return future::err(e.into()),
+                Err(e) => return future::ready(Err(e.into())),
             };
 
             if validation_result.is_valid() {
@@ -139,7 +149,7 @@ where
                     telemetry.clone(),
                 ) {
                     Ok(_) => {}
-                    Err(e) => return future::err(e),
+                    Err(e) => return future::ready(Err(e)),
                 };
 
                 // note that we've observed completion of this round through the commit,
@@ -149,14 +159,14 @@ where
                 finality_grandpa::process_commit_validation_result(validation_result, callback);
 
                 // proceed processing with new finalized block number
-                future::ok(finalized_number)
+                future::ready(Ok(finalized_number))
             } else {
                 debug!(target: LOG_TARGET, "Received invalid commit: ({:?}, {:?})", round, commit);
 
                 finality_grandpa::process_commit_validation_result(validation_result, callback);
 
                 // commit is invalid, continue processing commits with the current state
-                future::ok(last_finalized_number)
+                future::ready(Ok(last_finalized_number))
             }
         },
     );
@@ -279,6 +289,13 @@ where
         let voters = Arc::new(self.persistent_data.authority_set.current_authorities());
 
         // start global communication stream for the current set
+        let rule = match crate::finality_rule(&*self.client, self.client.info().finalized_hash) {
+            Ok(rule) => rule,
+            Err(error) => {
+                self.observer = Box::pin(future::err(error.into()));
+                return;
+            }
+        };
         let (global_in, _) = global_communication(
             set_id,
             &voters,
@@ -286,6 +303,7 @@ where
             &self.network,
             self.keystore.as_ref(),
             None,
+            rule,
         );
 
         let last_finalized_number = self.client.info().finalized_number;
@@ -317,6 +335,7 @@ where
             global_in,
             note_round,
             self.telemetry.clone(),
+            rule,
         );
 
         self.observer = Box::pin(observer);
@@ -335,7 +354,7 @@ where
                 let completed_rounds = self.persistent_data.set_state.read().completed_rounds();
                 let set_state = VoterSetState::Paused { completed_rounds };
 
-                crate::aux_schema::write_voter_set_state(&*self.client, &set_state)?;
+                crate::schema::write_voter_set_state(&*self.client, &set_state)?;
 
                 set_state
             }
@@ -348,7 +367,7 @@ where
                     (new.canon_hash, new.canon_number),
                 );
 
-                crate::aux_schema::write_voter_set_state(&*self.client, &set_state)?;
+                crate::schema::write_voter_set_state(&*self.client, &set_state)?;
 
                 set_state
             }

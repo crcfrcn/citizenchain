@@ -31,9 +31,10 @@ it('新增自定义账户提案使用现有 Passkey 断言', async () => {
   const passkey = vi.spyOn(session, 'passkeySubmitHeaders').mockResolvedValue({ 'x-passkey-assertion': 'mock-proof' });
   const request = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 0, data: { requestId: 'mock-request' } })));
   try {
-    await createAccount(auth, account('主账户').cidNumber, '测试账户', 'ACCOUNT_ROLE');
+    await createAccount(auth, account('主账户').cidNumber, '测试账户', '7');
     expect(passkey).toHaveBeenCalledWith(auth, { 'content-type': 'application/json' });
     expect(request).toHaveBeenCalledOnce();
+    expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ accountName: '测试账户', requestId: '7' });
     expect(new Headers(request.mock.calls[0][1]?.headers).get('x-passkey-assertion')).toBe('mock-proof');
   } finally { passkey.mockRestore(); request.mockRestore(); }
 });
@@ -86,10 +87,10 @@ browserTest('balance column is between the complete account address and chain st
     expect(create().disabled).toBe(true);
     expect(document.querySelector('[role="tablist"]')).toBeNull();
 
-    const own = { ...auth as object, accessToken: 'own-session', institutionCidNumber: pay.cidNumber, roleCodes: ['ACCOUNT_ROLE'] } as never;
+    const own = { ...auth as object, accessToken: 'own-session', institutionCidNumber: pay.cidNumber, personCid: 'PERSON_1', roleCodes: ['ACCOUNT_ADMINISTRATOR'] } as never;
     const lookup = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 0, data: {
       cidNumber: pay.cidNumber, moduleTag: 'pub-mgmt', roles: [
-        { active: true, roleCode: 'ACCOUNT_ROLE', roleName: '账户办理员', permissions: [{ moduleTag: 'pub-mgmt', actionCode: 2, operation: 'PROPOSE' }] },
+        { active: true, roleCode: 'ACCOUNT_ADMINISTRATOR', roleName: '账户管理员', assignments: ['PERSON_1', 'PERSON_2', 'PERSON_3'].map(personCid => ({personCid, effective: true})) },
       ],
     } })));
     try {

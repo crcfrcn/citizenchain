@@ -16,9 +16,9 @@ frame-system = { workspace = true }
 frame-benchmarking = { workspace = true, optional = true }
 pallet-balances = { workspace = true }
 sp-runtime = { workspace = true }
-identity = { path = "../../misc/identity", default-features = false }
+identity = { path = "../../other/identity", default-features = false }
 
-primitives = { path = "../../primitives", default-features = false }
+genesis = { path = "../../genesis", default-features = false }
 
 [features]
 default = ["std"]
@@ -40,10 +40,11 @@ std = [
     "pallet-balances/std",
     "sp-runtime/std",
     "identity/std",
-    "primitives/std",
+    "genesis/std",
 ]
 
 [dev-dependencies]
+entitybase = { path = "../../entity/entitybase" }
 # 集成夹具的基准签名类型直接使用同一SDK锁内的sp-core，仅限测试。 / The benchmark signature type of integrated fixtures directly uses the sp-core in the same SDK lock, which is only for testing.
 sp-core = { workspace = true }
 sp-io = { workspace = true }

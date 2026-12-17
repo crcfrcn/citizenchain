@@ -1,6 +1,5 @@
 //! 验证转账地址预检及多签详情的字段和属主保持。 / Verify the pre-checking of the transfer address and the field of the multi-sign details and the main maintenance.
 
-use crate::proposal::decode_proposal_data_action;
 use crate::signing::{build_propose_transfer_sign_request, build_safety_fund_call_data};
 
 #[test]
@@ -25,27 +24,4 @@ fn institution_transfer_entry_points_validate_ethereum_before_accessing_rpc() {
             .expect_err("安全基金签名和提交应拒绝无效以太坊地址");
         assert_eq!(safety_error, expected);
     }
-}
-
-#[test]
-fn multisig_payload_to_public_details_keeps_flattened_ownership() {
-    let mut data = b"multisig".to_vec();
-    data.push(0);
-    data.extend([17u8; 32]);
-    data.extend([34u8; 32]);
-    data.extend(111u128.to_le_bytes());
-    data.push(0);
-    data.extend([51u8; 32]);
-    let details = decode_proposal_data_action(7, &data)
-        .unwrap()
-        .into_details();
-    let json = serde_json::to_value(details).unwrap();
-    assert_eq!(json["transferDetail"]["proposalId"], "7");
-    assert_eq!(json["transferDetail"]["amountFen"], "111");
-    assert!(json["safetyFundDetail"].is_null());
-    assert_eq!(
-        json["transferDetail"]["beneficiaryAccountId"],
-        format!("0x{}", "22".repeat(32))
-    );
-    assert!(decode_proposal_data_action(7, b"res-iss").is_none());
 }

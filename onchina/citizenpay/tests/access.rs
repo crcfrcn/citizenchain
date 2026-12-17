@@ -25,7 +25,7 @@ fn personal_receives_to_cid_and_rejects_stale_wallet_binding() {
 #[test]
 fn personal_pay_matches_citizen_and_resident_protocol_vectors() {
     let vectors: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../runtime/primitives/tests/fixtures/account.json"
+        "../../../runtime/genesis/gold/account.json"
     )).unwrap();
     let cases = vectors["vectors"].as_array().unwrap().iter().filter(|row| row["kind"] == "PersonalPay");
     let mut count = 0;

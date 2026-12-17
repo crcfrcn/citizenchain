@@ -140,7 +140,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   const roleSigners=selectedRoleSigners(detail?.roles??[],roleAccess);
   const accountSigners = roleSigners.filter(signer => signer.roleCode === 'ACCOUNT_ADMINISTRATOR');
   const upgradeRoleSigners = roleSigners.filter(signer => signer.permissions.some(permission => permission.moduleTag === 'rt-upg' && permission.operation === 0));
-  const grandpaRoleSigners=roleSigners.filter(s=>s.roleCode==='COMMITTEE_MEMBER'&&s.permissions.some(p=>p.moduleTag==='gra-key'&&p.operation===0));
+  const grandpaRoleSigners=roleSigners.filter(s=>s.roleCode==='LR'||s.roleCode==='SYSTEM_ADINISTRATOR');
 
   const refreshProposals = useCallback(async () => {
     const generation = ++proposalPageGeneration.current;

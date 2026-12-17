@@ -25,7 +25,7 @@ pub(crate) mod admin_entry {
     };
     use crate::*;
     use onchina::chain_identity::FinalizedCitizenIdentity;
-    use onchina::codes::{generate_cid_number, GenerateCidInput};
+    use onchina::cid::{generate_cid_number, GenerateCidInput};
     use onchina::crypto::pubkey::normalize_account_id;
 
     /// 直接录入公民请求 DTO。 / Directly enter the citizen request DTO.
@@ -129,14 +129,14 @@ pub(crate) mod admin_entry {
                 "请选择居住省",
             ));
         };
-        let Some(province_code) = onchina::codes::china::province_code_by_name(province_name.as_str())
+        let Some(province_code) = onchina::cid::china::province_code_by_name(province_name.as_str())
         else {
             return Err(api_error(StatusCode::BAD_REQUEST, 1001, "未知的办理省份"));
         };
         let province_code = province_code.to_string();
         let (city_name, city_code) = match scope.locked_city_name.clone() {
             Some(city_name) => {
-                let Some(city_code) = onchina::codes::china::city_code_by_name(
+                let Some(city_code) = onchina::cid::china::city_code_by_name(
                     province_name.as_str(),
                     city_name.as_str(),
                 ) else {
@@ -205,7 +205,7 @@ pub(crate) mod admin_entry {
             let detail = format!("公民身份CID生成失败: {err}");
             api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, detail.as_str())
         })?;
-        if onchina::codes::validate_cid_number_format(cid_number.as_str()).is_err() {
+        if onchina::cid::validate_cid_number_format(cid_number.as_str()).is_err() {
             return Err(api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 1004,
@@ -410,12 +410,6 @@ pub(crate) mod admin_entry {
     pub(crate) trait CitizenQueries {
         fn find_citizen_by_account_id(&self, account_id: &str)
             -> Result<Option<CitizenRecord>, String>;
-        fn allocate_passport_no(
-            &self,
-            province_code: &str,
-            city_code: &str,
-            cid_number: &str,
-        ) -> Result<String, String>;
     }
 
     impl CitizenQueries for Db {
@@ -448,20 +442,6 @@ pub(crate) mod admin_entry {
                     )
                     .map_err(|e| format!("query citizen failed: {e}"))?;
                 Ok(row.as_ref().map(citizen_record_from_row))
-            })
-        }
-
-        fn allocate_passport_no(
-            &self,
-            province_code: &str,
-            city_code: &str,
-            cid_number: &str,
-        ) -> Result<String, String> {
-            let province_code = province_code.to_string();
-            let city_code = city_code.to_string();
-            let cid_number = cid_number.to_string();
-            self.with_client(move |conn| {
-                generate_passport_no_with_retry(conn, &province_code, &city_code, &cid_number)
             })
         }
     }
@@ -534,8 +514,7 @@ pub(crate) mod admin_entry {
 
     /// 编辑公民资料输入。 / Edit the input of citizen information.
     ///
-    /// 护照号与护照有效期由服务端确定性签发(与建档同源:`allocate_passport_no` + / The passport number and the validity period of the passport are issued by the server (the same source as the file building: `allocate_passport_no` +
-    /// 出生日期派生年限),绝不接受前端直填,避免破坏护照号唯一性与有效期口径。 / Date of birth derived age), never accept direct filling at the front end, so as to avoid destroying the uniqueness and validity of the passport number.
+    /// 服务端在资料事务内签发护照号码并计算有效期。 / The server assigns passport numbers and validity within the profile transaction.
     /// 居住省与身份 CID 不在本入口变更。 / The province of residence and identity CID will not be changed at this entrance.
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -662,7 +641,7 @@ pub(crate) mod admin_entry {
             if birth_filled != 3 {
                 return Err("出生地必须省市镇一并填写".to_string());
             }
-            let ok = onchina::codes::china::area_name_by_codes(
+            let ok = onchina::cid::china::area_name_by_codes(
                 locked.birth_province_code.as_str(),
                 Some(locked.birth_city_code.as_str()),
                 Some(locked.birth_town_code.as_str()),
@@ -681,7 +660,7 @@ pub(crate) mod admin_entry {
         }
         if !residence_city.is_empty() {
             let town_arg = (!residence_town.is_empty()).then_some(residence_town);
-            let (city_ok, town_ok) = onchina::codes::china::area_name_by_codes(
+            let (city_ok, town_ok) = onchina::cid::china::area_name_by_codes(
                 existing.province_code.as_str(),
                 Some(residence_city),
                 town_arg,
@@ -739,7 +718,7 @@ pub(crate) mod admin_entry {
         let ctx = onchina::authentication::login::select_citizen_occupy_role(
             state, ctx, actor_role_code,
         ).await?;
-        let Some(canonical) = onchina::codes::canonical_person_search_cid(cid) else {
+        let Some(canonical) = onchina::cid::canonical_person_search_cid(cid) else {
             return Err(api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号"));
         };
         if cid != canonical {
@@ -751,13 +730,13 @@ pub(crate) mod admin_entry {
         })?;
         if snapshot.active_binding().is_none()
             || !snapshot.registrar_cid_number.as_deref().is_some_and(|registry|
-                primitives::roles::registry_can_handle_person(ctx.institution_cid_number.as_bytes(), registry, crate::citizens::chain_identity::is_first_identity(&snapshot)))
+                entitybase::roles::registry_can_handle_person(ctx.institution_cid_number.as_bytes(), registry, crate::citizens::chain_identity::is_first_identity(&snapshot)))
         {
             return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 无法由本局建档"));
         }
         let profile = super::chain_identity::ChainCitizenProfile::from_snapshot(&snapshot);
         let known_province = profile.province_code.as_deref().and_then(|code|
-            onchina::codes::china::area_name_by_codes(code, None, None).map(|(name, _, _)| name));
+            onchina::cid::china::area_name_by_codes(code, None, None).map(|(name, _, _)| name));
         let mut validated = validate_citizen_input(&ctx, &AdminCreateCitizenInput {
             province_name: known_province.map(str::to_owned).or_else(|| province_name.map(str::to_owned)),
             cid_type: cid[6..10].to_string(),
@@ -1366,7 +1345,6 @@ pub(crate) mod admin_entry {
                         crate::projection::queue_real_name(tx, &cid_number, snapshot)?;
                     }
                 }
-                crate::institutions::roles::PURPOSE_INSTITUTION_REGISTER_ROLES => {}
                 _ => return Err("unknown chain sign purpose".into()),
             }
             Ok(citizen_output)
@@ -1394,7 +1372,6 @@ pub(crate) mod chain_identity {
     #![allow(clippy::result_large_err)]
 
     use super::authorization::{resolve_operation_role, CitizenOperation};
-    use crate::citizens::admin_entry::CitizenQueries;
 
     use axum::{
         extract::{Path, State},
@@ -1418,7 +1395,7 @@ pub(crate) mod chain_identity {
 
     /// 身份授权从首次签发起使用统一扫码期限。 / Identity authorization uses the shared QR window from first issuance.
     const CITIZEN_IDENTITY_AUTHORIZATION_LIFETIME_SECS: u64 =
-        primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
+        genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
 
     const CITIZEN_IDENTITY_PALLET_INDEX: u8 = 10;
     const REGISTER_VOTING_IDENTITY_CALL_INDEX: u8 = 0;
@@ -1593,7 +1570,7 @@ pub(crate) mod chain_identity {
             return response;
         }
         let cid_number = cid_number.trim().to_string();
-        if onchina::codes::validate_cid_number_format(cid_number.as_str()).is_err() {
+        if onchina::cid::validate_cid_number_format(cid_number.as_str()).is_err() {
             return api_error(StatusCode::BAD_REQUEST, 1001, "CID 格式错误");
         }
         let snapshot = match onchina::chain_identity::read_finalized_citizen_identity(
@@ -2251,7 +2228,7 @@ pub(crate) mod chain_identity {
         };
         if snapshot.cid_status == onchina::chain_identity::FinalizedCidStatus::Active
             && snapshot.registrar_cid_number.as_deref().is_some_and(|registrar|
-                primitives::roles::registry_can_handle_person(
+                entitybase::roles::registry_can_handle_person(
                     ctx.institution_cid_number.as_bytes(), registrar, first_registration && is_first_identity(&snapshot),
                 ))
         {
@@ -2268,10 +2245,10 @@ pub(crate) mod chain_identity {
         onchina::authorization::rules::ensure_registry_admin(ctx)?;
         let scope = onchina::authorization::get_visible_scope(ctx);
         let province_name =
-            onchina::codes::china::area_name_by_codes(record.province_code.as_str(), None, None)
+            onchina::cid::china::area_name_by_codes(record.province_code.as_str(), None, None)
                 .map(|(province, _, _)| province.to_string())
                 .unwrap_or_default();
-        let city_name = onchina::codes::china::area_name_by_codes(
+        let city_name = onchina::cid::china::area_name_by_codes(
             record.province_code.as_str(),
             Some(record.city_code.as_str()),
             None,
@@ -2549,7 +2526,7 @@ pub(crate) mod chain_identity {
         signature_hex: &str,
     ) -> bool {
         let message =
-            primitives::sign::signing_message(primitives::sign::OP_SIGN_CITIZEN_IDENTITY, payload);
+            genesis::sign::signing_message(genesis::sign::OP_SIGN_CITIZEN_IDENTITY, payload);
         verify_admin_signature_bytes(citizen_account_id, &message, signature_hex)
     }
 
@@ -2568,7 +2545,7 @@ pub(crate) mod chain_identity {
             .map(|binding| binding.institution_cid_number)
             .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "当前注册局缺少机构 CID 绑定"))?;
         if cid_number.is_empty()
-            || cid_number.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize
+            || cid_number.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize
         {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
@@ -2863,7 +2840,7 @@ pub(crate) mod handler {
         let canonical_cid = if raw_cid.is_empty() {
             String::new()
         } else {
-            let Some(cid) = onchina::codes::canonical_person_search_cid(raw_cid) else {
+            let Some(cid) = onchina::cid::canonical_person_search_cid(raw_cid) else {
                 return api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号");
             };
             cid
@@ -2933,7 +2910,7 @@ pub(crate) mod handler {
                     "identityLevel": snapshot.identity_level(),
                     "availableForRealName": snapshot.active_binding().is_some()
                         && snapshot.registrar_cid_number.as_deref().is_some_and(|registry|
-                            primitives::roles::registry_can_handle_person(auth_ctx.institution_cid_number.as_bytes(), registry, crate::citizens::chain_identity::is_first_identity(&snapshot))),
+                            entitybase::roles::registry_can_handle_person(auth_ctx.institution_cid_number.as_bytes(), registry, crate::citizens::chain_identity::is_first_identity(&snapshot))),
                 }));
             }
             Some(Err(error)) => {
@@ -2986,16 +2963,16 @@ pub(crate) mod handler {
             return Ok((None, None, None));
         }
         let invalid_scope = || api_error(StatusCode::FORBIDDEN, 1003, "当前岗位辖区无效");
-        let provinces = scope.provinces.iter().map(|name| onchina::codes::china::province_code_by_name(name))
+        let provinces = scope.provinces.iter().map(|name| onchina::cid::china::province_code_by_name(name))
             .collect::<Option<Vec<_>>>().filter(|codes| !codes.is_empty()).ok_or_else(invalid_scope)?;
         let Some(city) = scope.locked_city_name.as_deref() else {
             return Ok((Some(provinces), None, None));
         };
         let province = scope.locked_province_name.as_deref().ok_or_else(invalid_scope)?;
-        let city_code = onchina::codes::china::city_code_by_name(province, city)
+        let city_code = onchina::cid::china::city_code_by_name(province, city)
             .ok_or_else(invalid_scope)?;
         let town_code = scope.locked_town_name.as_deref()
-            .map(|town| onchina::codes::china::town_code_by_name(province, city, town)
+            .map(|town| onchina::cid::china::town_code_by_name(province, city, town)
                 .ok_or_else(invalid_scope))
             .transpose()?;
         Ok((Some(provinces), Some(city_code), town_code))
@@ -3101,14 +3078,14 @@ pub(crate) mod handler {
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "institution is required"))?;
-        let Some(province_code) = onchina::codes::china::province_code_by_name(province_name) else {
+        let Some(province_code) = onchina::cid::china::province_code_by_name(province_name) else {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
                 1001,
                 "unknown province_name",
             ));
         };
-        let Some(city_code) = onchina::codes::china::city_code_by_name(province_name, city_name) else {
+        let Some(city_code) = onchina::cid::china::city_code_by_name(province_name, city_name) else {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
                 1001,
@@ -3577,7 +3554,7 @@ pub(crate) mod occupy {
     /// 发号碰撞重试上限(对齐 n9 桶 1000 次重试死规则)。 / The upper limit of the collision retry (align the n9 barrel 1000 times retry rule).
     const CID_GENERATE_MAX_RETRY: u32 = 1000;
     /// 占号与换绑授权的统一扫码期限。 / Shared QR window for occupancy and rebinding authorization.
-    const AUTHORIZATION_TTL_SECS: u64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
+    const AUTHORIZATION_TTL_SECS: u64 = genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
 
     pub(crate) const PURPOSE_CITIZEN_OCCUPY: &str = "CITIZEN_OCCUPY";
     /// 占号 pending:发号后、用户占号签名收集前的占位会话(call_data 尚未构建)。 / Pending: The placeholding session after the number is issued and before the user's signature is collected (call_data has not been built yet).
@@ -3828,7 +3805,7 @@ pub(crate) mod occupy {
     /// 验证首次绑定签名，授权绑定创世哈希、三钱包和截止时间。
     fn verify_occupy_signature(account_id: &str, authorization: &[u8], signature_hex: &str) -> bool {
         let message =
-            primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_OCCUPY, authorization);
+            genesis::sign::signing_message(genesis::sign::OP_SIGN_CID_OCCUPY, authorization);
         onchina::authentication::login::verify_admin_signature_bytes(account_id, &message, signature_hex)
     }
 
@@ -3838,7 +3815,7 @@ pub(crate) mod occupy {
             return parse_account_id_bytes(&normalized);
         }
         let (account, format) = AccountId32::from_cc58check_with_version(account.trim()).ok()?;
-        (format.prefix() == primitives::core_const::CC58_FORMAT)
+        (format.prefix() == genesis::core_const::CC58_FORMAT)
             .then(|| *<AccountId32 as AsRef<[u8; 32]>>::as_ref(&account))
     }
 
@@ -3874,8 +3851,8 @@ pub(crate) mod occupy {
         authorization: &[u8],
         signature_hex: &str,
     ) -> bool {
-        let message = primitives::sign::signing_message(
-            primitives::sign::OP_SIGN_CID_REGISTRAR_REBIND,
+        let message = genesis::sign::signing_message(
+            genesis::sign::OP_SIGN_CID_REGISTRAR_REBIND,
             authorization,
         );
         onchina::authentication::login::verify_admin_signature_bytes(account_id, &message, signature_hex)
@@ -3895,7 +3872,7 @@ pub(crate) mod occupy {
             return false;
         };
         let message =
-            primitives::sign::signing_message(primitives::sign::OP_SIGN_CID_REBIND, authorization);
+            genesis::sign::signing_message(genesis::sign::OP_SIGN_CID_REBIND, authorization);
         let public = sr25519::Public::from_raw(account_id_bytes);
         let signature = sr25519::Signature::from_raw(signature);
         sr25519::Pair::verify(&signature, message, &public)
@@ -5463,7 +5440,7 @@ pub(crate) mod authorization {
     }
 
     fn role_in_scope(actor_cid: &[u8], role_code: &[u8], scope: Option<(&[u8], &[u8])>) -> bool {
-        if !primitives::institution_constraints::is_registry_commissioner_role(actor_cid, role_code) {
+        if !entitybase::roles::is_registry_commissioner_role(actor_cid, role_code) {
             return false;
         }
         let Some((province, city)) = scope else {
@@ -5472,16 +5449,16 @@ pub(crate) mod authorization {
         if province.is_empty() || city.is_empty() {
             return false;
         }
-        let Ok(parts) = primitives::cid::number::parse_cid_number_parts_bytes(actor_cid) else {
+        let Ok(parts) = genesis::cid::number::parse_cid_number_parts_bytes(actor_cid) else {
             return false;
         };
-        if parts.institution == primitives::cid::code::FRG {
+        if parts.institution == genesis::cid::code::FRG {
             return true;
         }
         if parts.institution != *b"CREG" {
             return false;
         }
-        primitives::cid::number::cid_scope_codes(actor_cid).is_ok_and(|(actor_province, actor_city)| {
+        genesis::cid::number::cid_scope_codes(actor_cid).is_ok_and(|(actor_province, actor_city)| {
             actor_province.as_ref() == province && actor_city.as_ref() == city
         })
     }
@@ -5544,7 +5521,7 @@ pub(crate) mod authorization {
             .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前管理员无此业务办理权限"))
     }
 
-    use primitives::citizen_const::IdentityStage;
+    use identity::IdentityStage;
 
     fn ensure_identity_transition(
         operation: CitizenOperation,
@@ -5577,7 +5554,7 @@ pub(crate) mod authorization {
         frozen: Option<&str>,
     ) -> Result<(String, FinalizedCitizenIdentity), Response> {
         onchina::authorization::rules::ensure_registry_admin(ctx)?;
-        onchina::codes::validate_cid_number_format(cid)
+        onchina::cid::validate_cid_number_format(cid)
             .map_err(|_| api_error(StatusCode::BAD_REQUEST, 1001, "公民CID号格式错误"))?;
         let snapshot = read_finalized_citizen_identity(cid)
             .await
@@ -5601,7 +5578,7 @@ pub(crate) mod authorization {
         }
         let registered_by = snapshot.registrar_cid_number.as_deref();
         let own_registry = Some(ctx.institution_cid_number.as_bytes());
-        let can_register = registered_by.is_some_and(|registrar| primitives::roles::registry_can_handle_person(
+        let can_register = registered_by.is_some_and(|registrar| entitybase::roles::registry_can_handle_person(
             ctx.institution_cid_number.as_bytes(), registrar, super::chain_identity::is_first_identity(&snapshot),
         ));
         match operation {

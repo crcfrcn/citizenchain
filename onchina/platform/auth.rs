@@ -64,7 +64,7 @@ pub mod action_sign {
     use crate::*;
 
     /// 敏感动作挑战有效期(秒)。 / Sensitive action challenge validity period (seconds).
-    pub(crate) const OPERATION_TTL_SECONDS: i64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
+    pub(crate) const OPERATION_TTL_SECONDS: i64 = genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
 
     /// 冷钱包扫码签名的结构化 payload(序列化为 JSON 文本后冷签)。 / The structured payload for cold-wallet QR signing, serialized as JSON text before cold signing.
     #[derive(Serialize)]
@@ -126,8 +126,8 @@ pub mod action_sign {
         // 治理动作走统一哈希域:signing_message(OP_SIGN_ONCHINA_CONFIRM, payload) / Governance action to unify hash domain: signing_message(OP_SIGN_ONCHINA_CONFIRM, payload)
         // = blake2_256(GMB || 0x20 || payload)。此前对裸 JSON 文本直签,无 GMB 前缀、 / = blake2_256(GMB || 0x20 || payload). Previously, the naked JSON text was signed directly, without GMB prefix,
         // 无 op_tag、不进 SIGN_OP_TAGS,域分离只靠 JSON 里一个 domain 字符串字段。 / No op_tag, no SIGN_OP_TAGS, domain separation only depends on a domain string field in JSON.
-        let signing_bytes = primitives::sign::signing_message(
-            primitives::sign::OP_SIGN_ONCHINA_CONFIRM,
+        let signing_bytes = genesis::sign::signing_message(
+            genesis::sign::OP_SIGN_ONCHINA_CONFIRM,
             payload_text.as_bytes(),
         );
         if !crate::authentication::login::verify_admin_signature_bytes(
@@ -1292,7 +1292,7 @@ pub mod login {
             let roles: Vec<_> = current.roles.iter().filter(|role| {
                 requested.is_none_or(|code| code == role.code)
                     && ctx.roles.iter().any(|candidate| candidate.code == role.code)
-                    && primitives::institution_constraints::is_registry_commissioner_role(
+                    && entitybase::roles::is_registry_commissioner_role(
                         ctx.institution_cid_number.as_bytes(), role.code.as_bytes(),
                     )
             }).cloned().collect();
@@ -2090,7 +2090,7 @@ pub mod login {
                 let epoch = observe_at(db, genesis, from, &cid, None, unchanged).await.unwrap().unwrap();
                 let token_hash = "42".repeat(32);
                 let payload = serde_json::json!({"accountId":format!("0x{}", "11".repeat(32)),
-                    "personCid":cid,"institutionCode":"CREG","candidateId":"synthetic",
+                    "personCid":cid,"institutionCode":"CREG","institutionCidNumber":"NX013-CREGN-937676656-2026",
                     "walletEpoch":epoch,"expiresAt":2_000_000_000_000i64,"lastActiveAt":1});
                 db.with_client(|conn| conn.execute(
                     "INSERT INTO session(token_hash,payload_json) VALUES($1,$2)", &[&token_hash,&payload],
@@ -3090,9 +3090,9 @@ pub mod login {
         ) -> bool {
             // 当前绑定钱包首次登录也可携带ML-DSA公钥信封；签名原文不变。 / The currently bound wallet may include an ML-DSA public-key envelope on its first login; the signed text remains unchanged.
             if let Ok(wire) = hex::decode(signature_text.trim_start_matches("0x")) {
-                if let Ok((public, signature)) = runtime::transaction::mldsa::decode_pq_signature(&wire) {
+                if let Ok((public, signature)) = runtime::mldsa::decode_pq_signature(&wire) {
                     if let Some(account) = parse_account_id_bytes(account_id) {
-                        return runtime::transaction::mldsa::verify_account_signature(
+                        return runtime::mldsa::verify_account_signature(
                             &account, &public, message, &signature,
                         );
                     }
@@ -3176,7 +3176,7 @@ pub mod login {
         }
     }
 
-    const LOGIN_SIGN_REQUEST_TTL_SECONDS: i64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
+    const LOGIN_SIGN_REQUEST_TTL_SECONDS: i64 = genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
 
     pub(crate) use guards::{
         admin_session, bearer_token, current_context, validate_current_assignment,
@@ -4588,9 +4588,9 @@ pub mod repo {
     ) -> Result<BindingInstitutionView, String> {
         let metadata = resolve_binding_candidate_metadata_conn(conn, &binding.institution_cid_number)?;
         let (province, city) =
-            primitives::cid::number::cid_scope_codes(binding.institution_cid_number.as_bytes())?;
+            genesis::cid::number::cid_scope_codes(binding.institution_cid_number.as_bytes())?;
         let town = metadata.as_ref().map(|m| m.5.as_str());
-        let (p, c, t) = crate::codes::china::area_display_names(
+        let (p, c, t) = crate::cid::china::area_display_names(
             std::str::from_utf8(&province).map_err(|_| "province invalid")?,
             Some(std::str::from_utf8(&city).map_err(|_| "city invalid")?),
             town,

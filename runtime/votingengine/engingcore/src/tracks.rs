@@ -9,6 +9,27 @@ pub trait ProposalTrackHandler<BlockNumber, AccountId> {
     /// 当前处理器是否认领该提案类型。 / The current processor is denying the type of proposal.
     fn handles(kind: u8) -> bool;
 
+    /// 识别可由本模块结算的阶段。 / Identify stages that this track can finalize.
+    fn handles_timeout(kind: u8, _stage: u8) -> bool {
+        Self::handles(kind)
+    }
+
+    fn prepare_referendum(_proposal_id: u128) -> Option<DispatchResult> {
+        None
+    }
+
+    fn start_referendum(_proposal_id: u128) -> Option<DispatchResult> {
+        None
+    }
+
+    fn cleanup_citizen_referendum(_proposal_id: u128, _limit: u32) -> Option<bool> {
+        None
+    }
+
+    fn citizen_referendum_cleanup_weight(_limit: u32) -> Weight {
+        Weight::zero()
+    }
+
     /// 终结当前类型的超时阶段。 / End the timeout stage of the current type.
     ///
     /// `None` 表示不认领该类型；`Some(Err(_))` 表示已认领但阶段或状态非法。 / `None` means that the type is not claimed; `Some(Err(_))` means that it has been claimed but the stage or state is illegal.
@@ -45,6 +66,11 @@ pub trait ProposalTrackHandler<BlockNumber, AccountId> {
 
 /// Runtime 注册的 Track tuple 统一派发接口。 / Runtime registered Track tuple unified distribution interface.
 pub trait ProposalTracks<BlockNumber, AccountId> {
+    fn prepare_referendum(proposal_id: u128) -> Option<DispatchResult>;
+    fn start_referendum(proposal_id: u128) -> Option<DispatchResult>;
+    fn cleanup_citizen_referendum(proposal_id: u128, limit: u32) -> Option<bool>;
+    fn citizen_referendum_cleanup_weight(limit: u32) -> Weight;
+
     fn finalize_timeout(
         proposal: &Proposal<BlockNumber, AccountId>,
         proposal_id: u128,
@@ -72,6 +98,22 @@ pub trait ProposalTracks<BlockNumber, AccountId> {
 }
 
 impl<BlockNumber, AccountId> ProposalTracks<BlockNumber, AccountId> for () {
+    fn prepare_referendum(_proposal_id: u128) -> Option<DispatchResult> {
+        None
+    }
+
+    fn start_referendum(_proposal_id: u128) -> Option<DispatchResult> {
+        None
+    }
+
+    fn cleanup_citizen_referendum(_proposal_id: u128, _limit: u32) -> Option<bool> {
+        None
+    }
+
+    fn citizen_referendum_cleanup_weight(_limit: u32) -> Weight {
+        Weight::zero()
+    }
+
     fn finalize_timeout(
         _proposal: &Proposal<BlockNumber, AccountId>,
         _proposal_id: u128,
@@ -126,6 +168,24 @@ where
     Head: ProposalTrackHandler<BlockNumber, AccountId>,
     Tail: ProposalTracks<BlockNumber, AccountId>,
 {
+    fn prepare_referendum(proposal_id: u128) -> Option<DispatchResult> {
+        Head::prepare_referendum(proposal_id).or_else(|| Tail::prepare_referendum(proposal_id))
+    }
+
+    fn start_referendum(proposal_id: u128) -> Option<DispatchResult> {
+        Head::start_referendum(proposal_id).or_else(|| Tail::start_referendum(proposal_id))
+    }
+
+    fn cleanup_citizen_referendum(proposal_id: u128, limit: u32) -> Option<bool> {
+        Head::cleanup_citizen_referendum(proposal_id, limit)
+            .or_else(|| Tail::cleanup_citizen_referendum(proposal_id, limit))
+    }
+
+    fn citizen_referendum_cleanup_weight(limit: u32) -> Weight {
+        Head::citizen_referendum_cleanup_weight(limit)
+            .max(Tail::citizen_referendum_cleanup_weight(limit))
+    }
+
     fn finalize_timeout(
         proposal: &Proposal<BlockNumber, AccountId>,
         proposal_id: u128,
@@ -148,7 +208,7 @@ where
     }
 
     fn timeout_weight(kind: u8, stage: u8) -> Option<Weight> {
-        if Head::handles(kind) {
+        if Head::handles_timeout(kind, stage) {
             Head::timeout_weight(stage)
         } else {
             Tail::timeout_weight(kind, stage)

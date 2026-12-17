@@ -99,7 +99,7 @@ fn delayed_cleanup_waits_for_retention_and_respects_zero_budget() {
         let task = ScheduledCleanups::<Test>::get(0).unwrap();
         assert_eq!(
             task.cleanup_at,
-            1 + 90 * u64::from(primitives::pow_const::BLOCKS_PER_DAY)
+            1 + 90 * u64::from(genesis::pow_const::BLOCKS_PER_DAY)
         );
         cleanup::process_scheduled_cleanups::<Test>(task.cleanup_at - 1, Weight::MAX);
         assert_eq!(ScheduledCleanupHead::<Test>::get(), 0);

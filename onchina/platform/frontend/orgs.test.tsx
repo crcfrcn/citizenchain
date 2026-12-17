@@ -7,7 +7,7 @@ const role = { roleCode: 'GOV', roleName: '财务岗位', active: true, fixed: f
     permissions: [{ moduleTag: 'pri-mgmt', actionCode: 3, operation: 'PROPOSE' as const }],
     assignments: [{ personCid: anchor, termStart: 0, termEnd: 0, active: true, effective: true, sourceLabel: '机构内部治理', sourceRef: '0x01' }] };
 const state: GovernanceState = { cidNumber: 'fixture-institution', blockHash: '0x01', blockNumber: 1, currentDay: 20000, moduleTag: 'pri-mgmt', legalRoleCode: 'LR',maxSeats: 64,
-    proposerRoles:[{roleCode:'GOV',roleName:'财务岗位'}],registrationRoles:[],registrationStateHash:'0x'+'ab'.repeat(32),governanceThreshold:2,
+    proposerRoles:[{roleCode:'GOV',roleName:'财务岗位'}],registrationStateHash:'0x'+'ab'.repeat(32),governanceThreshold:2,
     roles: [role, { ...role, roleCode: 'LR', roleName: '法定代表人', fixed: true, assignmentLocked: true, seats:1,maxAssignments: 1 }],
     representative: { familyName: '测', givenName: '试', personCid: anchor } };
 const auth = { walletEpoch:'1', personCid:anchor,roleCodes:['GOV'],scopeProvinceNames:['贵州省'],setupRequired: false, accessToken: 'fixture-session', accountId: signer, institutionCidNumber: state.cidNumber, institutionCode: 'SFGY', familyName: '测', givenName: '试' };
@@ -38,6 +38,11 @@ it('配置允许法代与总名册过半或管理员全签，提交岗位必签�
     expect(configurationCanSubmit(configurationSigners, allAdministrators, admin)).toBe(true);
     expect(configurationCanSubmit(allAdministrators, allAdministrators, admin)).toBe(true);
     expect(configurationCanSubmit(configurationSigners, allAdministrators.slice(0, 3), admin)).toBe(false);
+    expect(configurationCanSubmit(configurationSigners, allAdministrators, admin, 0)).toBe(false);
+    expect(configurationCanSubmit(configurationSigners, [legal, admin, other], legal, 1)).toBe(false);
+    expect(configurationCanSubmit(configurationSigners, [legal, admin, other], legal, 0)).toBe(true);
+    expect(configurationCanSubmit(allAdministrators, allAdministrators, admin, 1)).toBe(true);
+    expect(configurationCanSubmit(configurationSigners, configurationSigners, admin, 1)).toBe(false);
 });
 
 describe('独立治理页载荷及身份边界', () => {
@@ -129,6 +134,7 @@ describe('治理独立页面真实DOM交互', () => {
         passkeyRegistered?: boolean;
         failedPhotoMetadata?: boolean;
         commissioner?: boolean;
+        cityCommissioner?: boolean;
         presidential?: boolean;
     } = {}) {
         vi.doUnmock('./controls');
@@ -156,6 +162,8 @@ describe('治理独立页面真实DOM交互', () => {
             }));
         }
         let releaseKey!: (value: string) => void;
+        const commissionerRole = options.cityCommissioner ? 'CITY_REGISTRY_COMMISSIONER'
+            : options.commissioner ? 'FEDERAL_REGISTRY_COMMISSIONER' : undefined;
         const assertion = vi.fn(() => options.delayedPasskey ? new Promise<string>(resolve => { releaseKey = resolve; }) : Promise.resolve('fixture-assertion'));
         const signChain = vi.fn(async () => ({ accountId: signer, signature: 'fixture-signature' }));
         let configurationApplied = false;
@@ -181,26 +189,33 @@ describe('治理独立页面真实DOM交互', () => {
             if (String(path).endsWith('/accounts')) return new Response(JSON.stringify({code:0,data:[]}));
             if (String(path).endsWith('/funds')) return new Response(JSON.stringify({code:0,data: options.funds}));
             if (String(path).includes('/funds/proposals')) return new Response(JSON.stringify({code:0,data:{items:options.fundsProposals??[],nextCursor:null,blockHash:'0x01'}}));
-            if (String(path).endsWith('/funds/quote')) return new Response(JSON.stringify({code:0,data:{executionFeeFen:'10',operationFeeFen:'10',sourceBalanceFen:'10000',payBalanceFen:'10000',minimumBalanceFen:'1',beneficiaryAccountId:signer,blockHash:'0x01'}}));
+            if (String(path).endsWith('/funds/quote')) return new Response(JSON.stringify({code:0,data:{executionFeeFen:'10',operationFeeFen:'10',sourceBalanceFen:'10000',minimumBalanceFen:'1',beneficiaryAccountId:signer,blockHash:'0x01'}}));
             if (String(path).endsWith('/governance')) {
                 if (fail) {
                     fail = false;
                     return new Response('unavailable', { status: 503 });
                 }
-                const current = options.state ?? (options.view ? state : configurationState);
+                const base = options.state ?? (options.view ? state : configurationState);
+                const current = commissionerRole ? { registryAppointment: true, ...base } : base;
                 const data = configurationApplied
-                    ? { ...current, blockNumber: 2, configurationReview: current.configurationReview &&
-                        { ...current.configurationReview, stateHash: '0x' + 'cd'.repeat(32) } }
+                    ? { ...current, blockNumber: 2,
+                        configurationReview: current.configurationReview && { ...current.configurationReview, stateHash: '0x' + 'cd'.repeat(32) },
+                        presidentialReview: current.presidentialReview && { ...current.presidentialReview, stateHash: '0x' + 'cd'.repeat(32) } }
                     : current;
                 return new Response(JSON.stringify({ code: 0, data }));
             }
             if (String(path).endsWith('/appointment/prepare')) {
                 const body = JSON.parse(String(init?.body));
-                return new Response(JSON.stringify({code:0,data:body.signing
-                    ? {requestId:'fixture-appointment',signRequest:'fixture-appointment-qr'}
-                    : {expectedStateHash:state.registrationStateHash,signers:[],blockNumber:1}}));
+                const signers = commissionerRole ? [
+                    { roleCode: commissionerRole, personCid: anchor },
+                    configurationSigners[2],
+                ] : [];
+                return new Response(JSON.stringify({code:0,data:body.signing?.phase === 'verify' ? { verified: true }
+                    : body.signing ? {requestId:'fixture-appointment',signRequest:'fixture-appointment-qr'}
+                    : {expectedStateHash:state.registrationStateHash,signers,blockNumber:1}}));
             }
-            if (String(path).endsWith('/configuration/prepare') && JSON.parse(String(init?.body)).signing.phase === 'verify')
+            if ((String(path).endsWith('/configuration/prepare') || String(path).endsWith('/presidential-configuration/prepare')) &&
+                JSON.parse(String(init?.body)).signing.phase === 'verify')
                 return new Response(JSON.stringify({ code: 0, data: { verified: true } }));
             if (String(path).endsWith('/prepare'))
                 return new Response(JSON.stringify({ code: 0, data: { requestId: 'fixture-request', signRequest: 'fixture-request-code' } }));
@@ -234,6 +249,7 @@ describe('治理独立页面真实DOM交互', () => {
             ? { ...auth, institutionCode: 'PRS', institutionCidNumber: 'ZS001-PRS0W-803866330-2026', roleCodes: ['PRESIDENT'] }
             : options.view === 'generic' ? {...auth,workspace:{workspace_title:'测试机构',workspace_sections:[]}} as never
             : options.readonly ? { ...auth, institutionCidNumber: 'other' }
+            : options.cityCommissioner ? { ...auth, institutionCode: 'CREG', institutionCidNumber: 'NX013-CREGN-937676656-2026', roleCodes: ['CITY_REGISTRY_COMMISSIONER'] }
             : options.commissioner ? { ...auth, institutionCode: 'FRG', institutionCidNumber: 'ZS001-FRG07-249474503-2026', roleCodes: ['FEDERAL_REGISTRY_COMMISSIONER'] }
             : options.view ? auth : configurationAuth;
         await React.act(async () => { root.render(React.createElement(View, { auth: actor, cidNumber: state.cidNumber, ...representativeProps })); });
@@ -249,18 +265,18 @@ describe('治理独立页面真实DOM交互', () => {
             });
             await flush();
         };
+        const collect = async (value: string) => {
+            const selector = document.querySelector('[aria-label="选择签署岗位和人员"]')!.closest('.ant-select')!.querySelector('.ant-select-selector')!;
+            await React.act(async () => selector.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
+            await flush();
+            const option = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].find(element => element.title === value);
+            expect(option).toBeTruthy();
+            await React.act(async () => option!.click());
+            await flush();
+            await click('扫码签署所选岗位');
+        };
         const confirm = async () => {
             await click('删除');
-            const collect = async (value: string) => {
-                const selector = document.querySelector('[aria-label="选择签署岗位和人员"]')!.closest('.ant-select')!.querySelector('.ant-select-selector')!;
-                await React.act(async () => selector.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
-                await flush();
-                const option = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].find(element => element.title === value);
-                expect(option).toBeTruthy();
-                await React.act(async () => option!.click());
-                await flush();
-                await click('扫码签署所选岗位');
-            };
             expect(button('签名提交配置').disabled).toBe(true);
             await collect(`LR · ${anchor}`);
             expect(button('签名提交配置').disabled).toBe(true);
@@ -274,7 +290,7 @@ describe('治理独立页面真实DOM交互', () => {
         const changeSession = () => React.act(async () => root.render(React.createElement(View, { auth: { ...auth, accessToken: 'another-session' }, cidNumber: state.cidNumber, ...representativeProps })));
         const changeRole = () => React.act(async () => root.render(React.createElement(View, { auth: {...auth,roleCodes:["OTHER"]},cidNumber:state.cidNumber, ...representativeProps })));
         const finalize = async () => { expect(releaseFinalization).toBeDefined(); releaseFinalization!(); await flush(); };
-        return { finalize, changeRole, changeSession, registerPasskey, assertion, signChain, submit, fetcher, click, fill, confirm, button, flush, unmount, releaseKey: () => releaseKey('fixture-assertion'), dispose: async () => { await unmount(); fetcher.mockRestore(); passkey.mockRestore(); for (const measurement of measurements) measurement.mockRestore(); vi.doUnmock('./auth'); vi.doUnmock('./qr'); vi.doUnmock('./controls'); dom.window.close(); vi.unstubAllGlobals(); } };
+        return { finalize, changeRole, changeSession, registerPasskey, assertion, signChain, submit, fetcher, click, fill, collect, confirm, button, flush, unmount, releaseKey: () => releaseKey('fixture-assertion'), dispose: async () => { await unmount(); fetcher.mockRestore(); passkey.mockRestore(); for (const measurement of measurements) measurement.mockRestore(); vi.doUnmock('./auth'); vi.doUnmock('./qr'); vi.doUnmock('./controls'); dom.window.close(); vi.unstubAllGlobals(); } };
     }
 
     const fundsAccount=(accountKind:string,index:number)=>({cidNumber:state.cidNumber,accountName:({main:'主账户',pay:'公民付账户',named:'经营账户',stake:'永久质押账户',clearing:'清算账户',safety_fund:'安全基金',he:'和基金',federal_citizen_security_fund:'联邦安全基金'} as Record<string,string>)[accountKind],accountKind:accountKind as import('./accounts').InstitutionAccount['accountKind'],accountId:'0x'+index.toString(16).padStart(2,'0').repeat(32),balanceFen:'10000',canClose:accountKind==='named',canDelete:accountKind==='named',chainStatus:'ACTIVE_ON_CHAIN' as const,chainTxHash:null,chainBlockNumber:null,creatorAccountId:null,createdAt:null,txHash:null,blockNumber:null});
@@ -334,7 +350,8 @@ describe('治理独立页面真实DOM交互', () => {
             const request=c.fetcher.mock.calls.find(([p])=>String(p).endsWith('/funds/quote'))!;
             expect(JSON.parse(String(request[1]?.body))).toMatchObject({sourceAccountId:fundsModel.accounts[2].accountId,amountFen:'1234'});
             expect(new Headers(request[1]?.headers).has('x-passkey-assertion')).toBe(false);
-            for (const label of ['执行手续费', '转出账户余额', '提案操作费', '公民付账户余额']) {
+            expect(document.body.textContent).not.toContain('公民付账户余额');
+            for (const label of ['执行手续费', '转出账户余额', '签名操作费', '最低保留余额']) {
                 expect(document.body.textContent).toContain(label);
             }
             expect(c.assertion).not.toHaveBeenCalled();expect(c.signChain).not.toHaveBeenCalled();
@@ -349,7 +366,7 @@ describe('治理独立页面真实DOM交互', () => {
             await c.click('估算费用');
             c.fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: {
                 executionFeeFen: '10', operationFeeFen: '11', sourceBalanceFen: '10000',
-                payBalanceFen: '10000', minimumBalanceFen: '1', beneficiaryAccountId: signer, blockHash: '0x02',
+                minimumBalanceFen: '1', beneficiaryAccountId: signer, blockHash: '0x02',
             } })));
             await c.click('签名发起付款');
             expect(c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/funds/quote'))).toHaveLength(2);
@@ -420,6 +437,57 @@ describe('治理独立页面真实DOM交互', () => {
         finally {
             await c.dispose();
         }
+    }, 15000);
+    browserTest('总统府跨机构只显示链上岗位配置，由链上审阅决定能否写入', async () => {
+        const actor = { personCid: configurationSigners[0].personCid, roleCode: 'PRESIDENT' };
+        const c = await mount({ view: 'roles', presidential: true, state: {
+            ...state, presidentialReview: { stateHash: state.registrationStateHash,
+                signers: [actor, { personCid: configurationSigners[1].personCid, roleCode: 'LR' }] },
+        } });
+        try {
+            expect(c.button('新增岗位').disabled).toBe(false);
+            expect(c.button('治理阈值')).toBeUndefined();
+            await c.click('新增岗位');
+            expect(document.body.textContent).toContain('创建岗位');
+            expect(document.body.textContent).not.toContain('可选初始任职');
+            expect(c.button('链下岗位')).toBeUndefined();
+        } finally { await c.dispose(); }
+    }, 15000);
+    browserTest('总统府跨机构配置须两个岗位都签署后才能提交', async () => {
+        const c = await mount({ view: 'roles', presidential: true, state: {
+            ...state, presidentialReview: { stateHash: state.registrationStateHash,
+                signers: [{ personCid: anchor, roleCode: 'PRESIDENT' }, { personCid: anchor, roleCode: 'LR' }] },
+        } });
+        try {
+            await c.click('删除');
+            await c.collect(`PRESIDENT · ${anchor}`);
+            expect(c.button('签名提交配置').disabled).toBe(true);
+            await c.collect(`LR · ${anchor}`);
+            expect(c.button('签名提交配置').disabled).toBe(false);
+            await c.click('签名提交配置');
+            const inputs = c.fetcher.mock.calls.filter(([path]) => String(path).endsWith('/presidential-configuration/prepare'))
+                .map(([, init]) => JSON.parse(String(init?.body)));
+            expect(inputs.map(input => input.signing.phase)).toEqual(['approval', 'verify', 'approval', 'verify', 'transaction']);
+            expect(inputs.every(input => input.expectedStateHash === state.registrationStateHash)).toBe(true);
+            expect(inputs.at(-1).signing.approvals.map((proof: { roleCode: string }) => proof.roleCode))
+                .toEqual(['PRESIDENT', 'LR']);
+            expect(c.submit).toHaveBeenCalledTimes(1);
+        } finally { await c.dispose(); }
+    }, 15000);
+
+    browserTest('本机构法代空缺时四名管理员仍可逐岗扫码并提交', async () => {
+        const administrators = configurationSigners.slice(1);
+        const c = await mount({ state: { ...configurationState, representative: null,
+            configurationReview: { stateHash: state.registrationStateHash, signers: administrators } } });
+        try {
+            await c.click('删除');
+            for (const [index, member] of administrators.entries()) {
+                await c.collect(`${administrator} · ${member.personCid}`);
+                expect(c.button('签名提交配置').disabled).toBe(index < administrators.length - 1);
+            }
+            await c.click('签名提交配置');
+            expect(c.submit).toHaveBeenCalledTimes(1);
+        } finally { await c.dispose(); }
     }, 15000);
     browserTest('取消创建不发提案、不认证、不弹钱包', async () => {
         const c = await mount();
@@ -529,16 +597,52 @@ describe('治理独立页面真实DOM交互', () => {
             await c.fill('法定代表人名', '三');
             await c.click('核对变更');
             await c.click('审阅任免');
+            await c.collect(`FEDERAL_REGISTRY_COMMISSIONER · ${anchor}`);
+            expect(c.button('签名提交任免').disabled).toBe(true);
+            await c.collect(`${administrator} · ${configurationSigners[2].personCid}`);
             await c.click('签名提交任免');
             const inputs = c.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/appointment/prepare'))
                 .map(([, init]) => JSON.parse(String(init?.body)));
-            expect(inputs).toHaveLength(2);
+            expect(inputs).toHaveLength(6);
             expect(inputs[0].actorRoleCode).toBe('FEDERAL_REGISTRY_COMMISSIONER');
             expect(inputs[0].change).toEqual({kind:'representative',personCid:configurationSigners[2].personCid,familyName:'张',givenName:'三'});
-            expect(inputs[1].signing).toEqual({phase:'transaction',roleCode:'FEDERAL_REGISTRY_COMMISSIONER',approvals:[]});
+            expect(inputs.at(-1).signing.roleCode).toBe('FEDERAL_REGISTRY_COMMISSIONER');
+            expect(inputs.at(-1).signing.approvals.map((proof: { roleCode: string }) => proof.roleCode))
+                .toEqual(['FEDERAL_REGISTRY_COMMISSIONER', administrator]);
+            expect(inputs.slice(1).every(input => input.expectedStateHash === state.registrationStateHash)).toBe(true);
             expect(c.submit).toHaveBeenCalledTimes(1);
         } finally { await c.dispose(); }
     },15000);
+    browserTest('市注册局只有在本局有权时才能办理，并须等两岗签署', async () => {
+        const c = await mount({ view: 'representative', cityCommissioner: true });
+        try {
+            await c.click('更换');
+            await c.fill('新法定代表人身份CID号', configurationSigners[2].personCid);
+            await c.fill('法定代表人姓', '张');
+            await c.fill('法定代表人名', '三');
+            await c.click('核对变更');
+            await c.click('审阅任免');
+            await c.collect(`CITY_REGISTRY_COMMISSIONER · ${anchor}`);
+            expect(c.button('签名提交任免').disabled).toBe(true);
+            await c.collect(`${administrator} · ${configurationSigners[2].personCid}`);
+            expect(c.button('签名提交任免').disabled).toBe(false);
+            await c.click('签名提交任免');
+            const requests = c.fetcher.mock.calls.filter(([url]) => String(url).endsWith('/appointment/prepare'))
+                .map(([, init]) => JSON.parse(String(init?.body)));
+            expect(requests.at(-1).signing.approvals.map((proof: { roleCode: string }) => proof.roleCode))
+                .toEqual(['CITY_REGISTRY_COMMISSIONER', administrator]);
+            expect(c.submit).toHaveBeenCalledTimes(1);
+        } finally { await c.dispose(); }
+
+        const outside = await mount({ view: 'representative', cityCommissioner: true, state: {
+            ...state, registryAppointment: false,
+        } });
+        try {
+            expect(outside.button('更换').disabled).toBe(true);
+            expect(outside.button('解除任职')).toBeUndefined();
+            expect(outside.signChain).not.toHaveBeenCalled();
+        } finally { await outside.dispose(); }
+    }, 15000);
     browserTest('授权专员可从法代页面办理任免，更换取消不认证', async () => {
         const c = await mount({ view: 'representative', commissioner: true });
         try {

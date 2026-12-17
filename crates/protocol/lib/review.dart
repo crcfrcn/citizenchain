@@ -117,10 +117,16 @@ class QrActions {
   static int get login => _code('login');
   static int get topup => _code('topup');
   static int get localRoleApproval => _code('local_role_approval');
+  static int get systemAppointmentApproval => _code('system_appointment_approval');
+  static int get grandpaKeyApproval => _code('grandpa_key_approval');
   static int get institutionAppointmentApproval => _code('institution_appointment_approval');
+  static int get federalRegistryAppointmentApproval => _code('federal_registry_appointment_approval');
+  static int get cityRegistryAppointmentApproval => _code('city_registry_appointment_approval');
   static int get publicInstitutionAppointment => _code('appoint_public_institution');
   static int get privateInstitutionAppointment => _code('appoint_private_institution');
   static int get institutionConfigurationApproval => _code('institution_configuration_approval');
+  static int get presidentialConfigurationApproval => _code('presidential_configuration_approval');
+  static int get presidentialInstitutionConfiguration => _code('configure_presidential_institution');
   static int get citizenPayPayoutApproval => _code('citizenpay_payout_approval');
   static int get citizenIdentity => _code('citizen_identity');
   static int get citizenRealName => _code('citizen_real_name');
@@ -164,8 +170,8 @@ class QrActions {
   static int get proposeRuntimeUpgrade => _code('propose_runtime_upgrade');
   static int get developerDirectUpgrade => _code('developer_direct_upgrade');
   static int get resolutionDestroy => _code('propose_destroy');
-  static int get grandpaKeyChange =>
-      _code('propose_emergency_grandpa_key_recovery');
+  static int get grandpaKeyChange => _code('grandpakey_change');
+  static int get emergencyGrandpaKeyChange => _code('emergency_grandpakey_change');
   static int get publicInstitutionClose =>
       _code('propose_close_public_institution');
   static int get publicInstitutionUpdateInfo =>
@@ -176,8 +182,6 @@ class QrActions {
       _code('propose_public_institution_governance');
   static int get publicInstitutionConfiguration =>
       _code('configure_public_institution');
-  static int get publicInstitutionRegisterRoles =>
-      _code('register_public_institution_roles');
   static int get privateInstitutionClose =>
       _code('propose_close_private_institution');
   static int get privateInstitutionUpdateInfo =>
@@ -188,10 +192,6 @@ class QrActions {
       _code('propose_private_institution_governance');
   static int get privateInstitutionConfiguration =>
       _code('configure_private_institution');
-  static int get privateInstitutionRegisterRoles =>
-      _code('register_private_institution_roles');
-  static int get multisigTransfer => _code('propose_transfer');
-  static int get safetyFundTransfer => _code('propose_safety_fund_transfer');
   static int get bindClearingBank => _code('bind_clearing_bank');
   static int get depositClearingBank => _code('deposit_clearing_bank');
   static int get withdrawClearingBank => _code('withdraw_clearing_bank');
@@ -206,14 +206,6 @@ class QrActions {
   static int get castReferendum => _code('cast_referendum');
   static int get castPopularVote => _code('cast_popular_vote');
   static int get castMutualVote => _code('cast_mutual_vote');
-
-  // 地址目录模块 33。 / Address directory pallet 33.
-  static int get setAddressCatalogVersion =>
-      _code('set_address_catalog_version');
-  static int get setAddressName => _code('set_address_name');
-  static int get removeAddressName => _code('remove_address_name');
-  static int get setAddress => _code('set_address');
-  static int get removeAddress => _code('remove_address');
 
   // 立法院模块 25。 / Legislation pallet 25.
   static int get proposeEnactLaw => _code('propose_enact_law');
@@ -320,19 +312,19 @@ class PalletRegistry {
   /// 投出内部表决票。 / Cast an internal vote.
   static const int internalVoteCall = 0;
 
-  // 联合投票模块 21，含岗位表决和公投。 / JointVote pallet 21 covers role voting and referendums.
+  // 联合投票模块 21，负责机构岗位表决。 / JointVote pallet 21 covers institutional role voting.
   static const int jointVotePallet = 21;
 
   /// 按机构岗位参与联合投票。 / Cast a joint role vote.
   static const int jointVoteCall = 0;
 
   /// 公投以签名账户查询公民身份。 / Resolve referendum citizenship by signer account.
-  static const int castReferendumCall = 1;
+  static const int castReferendumCall = 4;
 
   // 人口快照随提案创建，保留调用号 2。 / Creation captures the population snapshot. Call 2 stays reserved.
 
-  // 选举模块 22，负责普选和互选。 / ElectionVote pallet 22 handles popular and mutual elections.
-  static const int electionVotePallet = 22;
+  // 公民投票模块 22，负责公投、普选和互选。 / CitizenVote pallet 22 handles referendums, popular elections and mutual elections.
+  static const int citizenVotePallet = 22;
 
   /// 投出公民普选票。 / Cast a popular-election vote.
   static const int castPopularVoteCall = 2;
@@ -344,8 +336,6 @@ class PalletRegistry {
 
   // 多签转账模块 17，保留调用号 3、4、5。 / Multisig pallet 17 reserves calls 3, 4, and 5.
   static const int multisigPallet = 17;
-  static const int proposeTransferCall = 0;
-  static const int proposeSafetyFundCall = 1;
 
   // 协议升级模块 12。 / Upgrade pallet 12.
   static const int upgradePallet = 12;
@@ -355,17 +345,14 @@ class PalletRegistry {
   // 公权与私权实体分别使用模块 30 和 31。 / Public and private entities use pallets 30 and 31.
   static const int publicEntityPallet = 30;
   static const int privateEntityPallet = 31;
-  static const int proposeCloseInstitutionCall = 1;
-  // 投票回调清理待处理状态，调用号 4 保留。 / Vote callbacks clear pending state. Call 4 stays reserved.
+  static const int proposeCloseInstitutionCall = 6;
 
-  // 调用号 5 已停用，附初始治理配置的机构创建由业务模块负责。 / Call 5 is retired. Business modules create institutions with their initial governance configuration.
-  static const int updateInstitutionInfoCall = 6;
-  static const int addInstitutionAccountCall = 7;
-  static const int proposeInstitutionGovernanceCall = 8;
-  static const int registerInstitutionRolesCall = 9;
+  static const int updateInstitutionInfoCall = 1;
+  static const int addInstitutionAccountCall = 5;
+  static const int proposeInstitutionGovernanceCall = 4;
 
   /// 普通机构的权限与阈值规则。 / Authority and threshold rules for ordinary institutions.
-  static const int configureInstitutionCall = 14;
+  static const int configureInstitutionCall = 3;
 
   // 个人多签模块 7。普通阈值为 1 至成员数，开户须全员通过。 / Personal multisig pallet 7 allows thresholds from one to the member count and requires unanimity to open.
   static const int personalPallet = 7;
@@ -384,10 +371,8 @@ class PalletRegistry {
         callIndex == proposePersonalAdminSetChangeCall;
   }
 
-  // GRANDPA 密钥模块 15。 / GrandpaKey pallet 15.
-  static const int grandpaKeyPallet = 15;
-  static const int proposeEmergencyGrandpaKeyRecoveryCall = 0;
-  static const int scheduleGrandpaKeyRotationCall = 1;
+  // 系统岗位及 GRANDPA 密钥管理。 / System-role and GRANDPA key management.
+  static const int managePallet = 15;
 
   // 矿工用 PoW 热钥绑定奖励账户，冷钱包拒签模块 6 的绑定请求。 / Miners bind reward accounts with their PoW hot key. Cold wallets reject pallet 6 binding requests.
 
@@ -401,8 +386,8 @@ class PalletRegistry {
   static const int proposeAmendLawCall = 1;
   static const int proposeRepealLawCall = 2;
 
-  // 立法投票模块 26，负责表决、公投、签署、会签和护宪终审。 / LegislationVote pallet 26 handles votes, referendums, signatures, cosignatures, and review.
-  static const int legislationVotePallet = 26;
+  // 立法投票模块 26，负责表决、公投、签署、会签和护宪终审。 / LegislateVote pallet 26 handles votes, referendums, signatures, cosignatures, and review.
+  static const int legislateVotePallet = 26;
   // 特别案创建时生成快照，调用号 0 保留。 / Special proposals capture a snapshot at creation. Call 0 stays reserved.
   static const int castRepresentativeVoteCall = 1;
   static const int castLegislationReferendumCall = 2;
@@ -422,14 +407,6 @@ class PalletRegistry {
   static const int registerClearingBankCall = 50;
   static const int updateClearingBankEndpointCall = 51;
   static const int unregisterClearingBankCall = 52;
-
-  // 地址目录模块 33。 / Address directory pallet 33.
-  static const int addressPallet = 33;
-  static const int setAddressCatalogVersionCall = 0;
-  static const int setAddressNameCall = 1;
-  static const int removeAddressNameCall = 2;
-  static const int setAddressCall = 3;
-  static const int removeAddressCall = 4;
 
   // 冷钱包拒签未登记的 Revive 请求。 / Cold wallets reject unregistered Revive requests.
 
@@ -821,14 +798,29 @@ class PayloadDecoder {
           return squareAction;
         }
       }
+      if (expectedAction == 'system_appointment_approval') {
+        return _decodeSystemAppointment(raw, approval: true);
+      }
+      if (expectedAction == 'grandpa_key_approval') {
+        return _decodeGrandpaApproval(raw);
+      }
       if (expectedAction == 'institution_appointment_approval') {
         return _decodeInstitutionAppointment(raw, approval: true);
+      }
+      if (expectedAction == 'federal_registry_appointment_approval') {
+        return _decodeInstitutionAppointment(raw, approval: true, federal: true);
+      }
+      if (expectedAction == 'city_registry_appointment_approval') {
+        return _decodeInstitutionAppointment(raw, approval: true, municipal: true);
       }
       if (expectedAction == 'local_role_approval') {
         return _decodeLocalRoleApproval(raw);
       }
       if (expectedAction == 'institution_configuration_approval') {
         return _decodeInstitutionConfiguration(raw, approval: true);
+      }
+      if (expectedAction == 'presidential_configuration_approval') {
+        return _decodeInstitutionConfiguration(raw, approval: true, isPublic: true, presidential: true);
       }
       if (expectedAction == 'citizenpay_payout_approval') {
         return _decodeCitizenPayPayout(raw, approval: true);
@@ -895,8 +887,8 @@ class PayloadDecoder {
           registeredAction == 'sign_institution_payment') {
         return _decodeInstitutionPayment(bytes, registeredAction!);
       }
-      if (registeredAction == 'citizenpay_orgout') {
-        return _decodeCitizenPayOrgout(bytes);
+      if (registeredAction == 'citizenpay_orgout' || registeredAction == 'sign_org_payout') {
+        return _decodeCitizenPayOrgout(bytes, signing: registeredAction == 'sign_org_payout');
       }
       if (registeredAction == 'citizenpay_perout') {
         return _decodeCitizenPayPayout(bytes, approval: false);
@@ -927,18 +919,18 @@ class PayloadDecoder {
         return _decodeInternalVote(bytes);
       }
 
-      // 联合表决与公投。 / Joint role vote and referendum.
+      // 联合机构表决。 / Joint institutional voting.
       if (palletIndex == PalletRegistry.jointVotePallet) {
         if (callIndex == PalletRegistry.jointVoteCall) {
           return _decodeJointVote(bytes);
         }
+      }
+
+      // 公民公投、普选及岗位互选。 / Citizen referendums, popular elections and mutual elections.
+      if (palletIndex == PalletRegistry.citizenVotePallet) {
         if (callIndex == PalletRegistry.castReferendumCall) {
           return _decodeCastReferendum(bytes);
         }
-      }
-
-      // 公民普选及岗位互选。 / Popular and mutual elections.
-      if (palletIndex == PalletRegistry.electionVotePallet) {
         if (callIndex == PalletRegistry.castPopularVoteCall) {
           return _decodeCastPopularVote(bytes);
         }
@@ -1001,15 +993,7 @@ class PayloadDecoder {
         }
       }
 
-      // 多签转账和安全基金提案。表决和重试由投票引擎负责。 / Multisig transfer and safety fund proposals. Voting and retry belong to the engine.
-      if (palletIndex == PalletRegistry.multisigPallet) {
-        if (callIndex == PalletRegistry.proposeTransferCall) {
-          return _decodeProposeTransfer(bytes);
-        }
-        if (callIndex == PalletRegistry.proposeSafetyFundCall) {
-          return _decodeProposeSafetyFund(bytes);
-        }
-      }
+
 
       // 升级二维码只接受 32 字节待签摘要。用户须核对摘要。 / Upgrade QR accepts only a 32-byte digest. The user must verify it.
 
@@ -1057,12 +1041,14 @@ class PayloadDecoder {
             isPublic: isPublic,
           );
         }
-        if (callIndex == 13 || (!isPublic && callIndex == 15)) {
-          final jointPrivate = callIndex == 15;
-          final action = isPublic ? 'appoint_public_institution'
-              : jointPrivate ? 'appoint_private_institution_with_approvals' : 'appoint_private_institution';
+        if (callIndex == 2) {
+          final action = isPublic ? 'appoint_public_institution' : 'appoint_private_institution';
           if (expectedAction != null && expectedAction != action) return null;
-          return _decodeInstitutionAppointment(bytes, approval: false, isPublic: isPublic, jointPrivate: jointPrivate);
+          return _decodeInstitutionAppointment(bytes, approval: false, isPublic: isPublic);
+        }
+        if (isPublic && callIndex == 7) {
+          if (expectedAction != null && expectedAction != 'configure_presidential_institution') return null;
+          return _decodeInstitutionConfiguration(bytes, approval: false, isPublic: true, presidential: true);
         }
         if (callIndex == PalletRegistry.configureInstitutionCall) {
           final action = isPublic
@@ -1073,24 +1059,10 @@ class PayloadDecoder {
           }
           return _decodeInstitutionConfiguration(bytes, approval: false, isPublic: isPublic);
         }
-        if (callIndex == 12) {
+        if (callIndex == 0) {
           final action = isPublic ? 'register_public_institution' : 'register_private_institution';
           if (expectedAction != null && expectedAction != action) return null;
-          return _decodeInstitutionRegistration(bytes, action);
-        }
-        if (callIndex == PalletRegistry.registerInstitutionRolesCall) {
-          final registrationAction = isPublic
-              ? 'register_public_institution_roles'
-              : 'register_private_institution_roles';
-          if (expectedAction != null && expectedAction != registrationAction) {
-            return null;
-          }
-          return _decodeRegisterInstitutionRoles(
-            bytes,
-            action: registrationAction,
-            entityLabel: entityLabel,
-            isPublic: isPublic,
-          );
+          return _decodeInstitutionRegistration(bytes, action, isPublic: isPublic);
         }
       }
 
@@ -1129,15 +1101,13 @@ class PayloadDecoder {
         }
       }
 
-      // 调用 0 投票恢复，调用 1 由旧密钥和新密钥共同证明。 / Call 0 recovers by vote. Call 1 requires proofs from both keys.
-      if (palletIndex == PalletRegistry.grandpaKeyPallet) {
-        if (callIndex ==
-            PalletRegistry.proposeEmergencyGrandpaKeyRecoveryCall) {
-          return _decodeGrandpaKeyChange(bytes, emergencyRecovery: true);
-        }
-        if (callIndex == PalletRegistry.scheduleGrandpaKeyRotationCall) {
-          return _decodeGrandpaKeyChange(bytes, emergencyRecovery: false);
-        }
+      if (palletIndex == PalletRegistry.managePallet) {
+        return switch (callIndex) {
+          0 || 1 => _decodeSystemAppointment(bytes, approval: false),
+          2 => _decodeGrandpaKeyChange(bytes, emergencyRecovery: false),
+          3 => _decodeGrandpaKeyChange(bytes, emergencyRecovery: true),
+          _ => null,
+        };
       }
 
       // L2 清算调用。 / L2 clearing calls.
@@ -1187,9 +1157,6 @@ class PayloadDecoder {
       }
 
       // 注册局地址调用。 / Registry address calls.
-      if (palletIndex == PalletRegistry.addressPallet) {
-        return _decodeAddressRegistryCall(bytes, callIndex);
-      }
 
       // 审阅立法、修法和废法的 SCALE 载荷。 / Review SCALE payloads for legislation, amendments, and repeals.
       if (palletIndex == PalletRegistry.legislationPallet) {
@@ -1205,7 +1172,7 @@ class PayloadDecoder {
       }
 
       // 立法表决使用提案号和赞成标记，人口范围由引擎推导。 / Legislative votes use a proposal ID and approval flag. The engine derives voter scope.
-      if (palletIndex == PalletRegistry.legislationVotePallet) {
+      if (palletIndex == PalletRegistry.legislateVotePallet) {
         if (callIndex == PalletRegistry.castRepresentativeVoteCall) {
           return _decodeCastRepresentativeVote(bytes);
         }
@@ -1963,14 +1930,15 @@ class PayloadDecoder {
     );
   }
 
-  // 机构出款提案只包含本次出款条款，投票由 20:0 独立提交。
-  static DecodedPayload? _decodeCitizenPayOrgout(Uint8List bytes) {
+  // 发起和签署均审阅完整的机构公民付出款条款。
+  static DecodedPayload? _decodeCitizenPayOrgout(Uint8List bytes, {required bool signing}) {
     final cid = _readStrictBoundedUtf8(bytes, 2, maxLength: 32);
     if (cid == null || !_isStructuredInstitutionCid(cid.$1) ||
         const ['CTZN', 'NATP'].contains(cid.$1.split('-')[1].substring(0, 4))) return null;
-    final role = _readRoleCode(bytes, cid.$2);
-    if (role == null) return null;
-    final offset = role.$2;
+    final role = signing ? null : _readRoleCode(bytes, cid.$2);
+    if (!signing && role?.$1 != 'ACCOUNT_ADMINISTRATOR') return null;
+    if (signing && bytes.length < cid.$2 + 16) return null;
+    final offset = signing ? cid.$2 + 16 : role!.$2;
     if (bytes.length < offset + 104 || !_hasValidSigningTail(bytes, offset + 104)) return null;
     final source = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
     final recipient = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
@@ -1980,7 +1948,8 @@ class PayloadDecoder {
     if (source == recipient || amount <= BigInt.zero || expiry <= 0 || expiry > 253402300799999) return null;
     final fields = {
       'actor_cid_number': cid.$1,
-      'actor_role_code': role.$1,
+      if (role != null) 'actor_role_code': role.$1,
+      if (signing) 'proposal_id': _readU128Le(bytes, cid.$2).toString(),
       'source_account_id': source,
       'recipient_account_id': recipient,
       'amount_yuan': '${_fenToYuan(amount)} $_unit',
@@ -1988,8 +1957,8 @@ class PayloadDecoder {
       'authorization_expires_at': expiry.toString(),
     };
     return DecodedPayload(
-      action: 'citizenpay_orgout',
-      summary: _text('发起机构公民付出款提案'),
+      action: signing ? 'sign_org_payout' : 'citizenpay_orgout',
+      summary: _text(signing ? '签署机构公民付出款' : '发起机构公民付出款'),
       fields: fields,
       reviewFields: {...fields, 'authorization_expires_at': _formatUnixSeconds(expiry ~/ 1000)},
     );
@@ -2159,14 +2128,12 @@ class PayloadDecoder {
     var offset = signing ? 18 : 2;
     if (offset >= bytes.length) return null;
     final kind = bytes[offset++];
-    if (kind > 3) return null;
-    BigInt? fee;
-    int? validUntil;
-    if (kind == 2) {
-      if (offset + 24 > bytes.length) return null;
-      fee = _readU128Le(bytes, offset);
-      validUntil = _readU64Le(bytes, offset + 16);
-      offset += 24;
+    if (kind != 0 && kind != 1 && kind != 4) return null;
+    BigInt? gross;
+    if (kind == 4) {
+      if (offset + 16 > bytes.length) return null;
+      gross = _readU128Le(bytes, offset);
+      offset += 16;
     }
     final cid = _readCidNumber(bytes, offset);
     if (cid == null || !_isStructuredInstitutionCid(cid.$1) || cid.$2 + 80 > bytes.length) return null;
@@ -2178,11 +2145,12 @@ class PayloadDecoder {
     offset += 80;
     final (length, size) = _decodeCompactU32(bytes, offset);
     if (size == 0 || length > 256 || offset + size + length > bytes.length ||
-        (kind >= 2 && length != 0)) return null;
+        (kind == 4 && length != 0)) return null;
     offset += size;
     final remark = utf8.decode(bytes.sublist(offset, offset + length), allowMalformed: true);
     if (!_hasValidSigningTail(bytes, offset + length)) return null;
-    final type = ['转账', '专项基金转账', '公民付出款', '带余额销户'][kind];
+    if (gross != null && gross <= amount) return null;
+    final type = kind == 0 ? '转账' : kind == 1 ? '专项基金转账' : '转出账户全部余额';
     final amountYuan = _fenToYuan(amount);
     return DecodedPayload(
       action: action,
@@ -2194,28 +2162,15 @@ class PayloadDecoder {
         'beneficiary_account_id': recipient,
         'amount_yuan': '$amountYuan $_unit',
         'remark': remark,
-        if (fee != null) 'max_fee_yuan': '${_fenToYuan(fee)} $_unit',
-        if (validUntil != null) 'valid_until_ms': validUntil.toString(),
+        if (gross != null) 'fee_yuan': '${_fenToYuan(gross - amount)} $_unit',
       },
     );
   }
 
-  // 多签转账 17.0 含可选机构 CID 和岗位、资金及收款账户、金额和备注。 / Multisig 17.0 encodes optional institution CID and role, funding and recipient accounts, amount, and remark.
-  // 有 CID 为机构交易，无 CID 为个人多签。 / A CID denotes an institution transfer. None denotes personal multisig.
-  static DecodedPayload? _decodeProposeTransfer(Uint8List bytes, {bool personal = false}) {
+  // 个人多签转账载荷包含资金账户、收款账户、金额和备注。 / Personal payment encodes the funding account, recipient, amount and remark.
+  static DecodedPayload? _decodePersonalTransfer(Uint8List bytes) {
     if (bytes.length < 2 + 32 + 32 + 16 + 1) return null;
     var offset = 2;
-    String? actorCidNumber;
-    String? proposerRoleCode;
-    if (!personal) {
-      final actor = _readOptionalCidNumber(bytes, offset);
-      if (actor == null || actor.$1 == null) return null;
-      final role = _readOptionalRoleCode(bytes, actor.$2);
-      if (role == null || role.$1 == null) return null;
-      actorCidNumber = actor.$1;
-      proposerRoleCode = role.$1;
-      offset = role.$2;
-    }
     if (offset + 32 + 32 + 16 > bytes.length) {
       return null;
     }
@@ -2256,27 +2211,21 @@ class PayloadDecoder {
     }
 
     return DecodedPayload(
-      action: personal ? 'personal_transfer' : 'propose_transfer',
+      action: 'personal_transfer',
       summary: _text("{arg0}提案转账 {arg1} {arg2} 给 {arg3}", [
-        (actorCidNumber == null
-                ? _text("个人多签")
-                : _text("机构 {arg0}", [(actorCidNumber).toString()]))
-            .toString(),
+        _text("个人多签"),
         (amountYuan).toString(),
         (_unit).toString(),
         (_truncateAddress(beneficiary)).toString(),
       ]),
       fields: <String, String>{
-        'actor_cid_number': ?actorCidNumber,
-        'proposer_role_code': ?proposerRoleCode,
-        if (actorCidNumber != null) 'institution_account_id': fundingAccount,
-        if (actorCidNumber == null) 'personal_account_id': fundingAccount,
+        'personal_account_id': fundingAccount,
         'operation_fee_payer_description': _text("签名管理员钱包"),
         'execution_fee_payer_description': fundingAccount,
         'beneficiary_account_id': beneficiary,
         'amount_yuan': '$amountYuan $_unit',
         'remark': remark,
-        if (personal) 'execution_fee_yuan': '${_fenToYuan(_transferFee(amountFen, remarkLen > 0))} $_unit',
+        'execution_fee_yuan': '${_fenToYuan(_transferFee(amountFen, remarkLen > 0))} $_unit',
       },
     );
   }
@@ -2284,7 +2233,7 @@ class PayloadDecoder {
   static DecodedPayload? _decodePersonalOperation(Uint8List bytes) => switch (bytes[1]) {
     0 => _decodeProposeCreatePersonal(bytes),
     1 => _decodeProposeAdminSetChange(bytes),
-    2 => _decodeProposeTransfer(bytes, personal: true),
+    2 => _decodePersonalTransfer(bytes),
     3 => _decodeProposeClose(bytes, action: 'propose_close_personal', summaryLabel: _text("个人多签")),
     _ => null,
   };
@@ -2469,7 +2418,7 @@ class PayloadDecoder {
     );
   }
 
-  // 联合公投 21.1 读取提案号和赞成位。 / Joint referendum 21.1 reads proposal ID and approval.
+  // 公民公投 22.4 读取提案号和赞成位。 / Citizen referendum 22.4 reads proposal ID and approval.
   static DecodedPayload? _decodeCastReferendum(Uint8List bytes) {
     if (bytes.length < 19 || !_hasValidSigningTail(bytes, 19)) {
       return null;
@@ -2679,7 +2628,7 @@ class PayloadDecoder {
   // 调用 30.6 或 31.6 读取机构 CID、六字段名称、操作人 CID 和岗位码。 / Call 30.6 or 31.6 reads institution CID, six name fields, actor CID, and role code.
   static DecodedPayload? _decodeInstitutionRegistration(
     Uint8List bytes,
-    String action,
+    String action, {required bool isPublic}
   ) {
     final cid = _readCidNumber(bytes, 2);
     if (cid == null) return null;
@@ -2717,6 +2666,23 @@ class PayloadDecoder {
     if (representative == null) return null;
     fields['representative_person_cid'] = representative.$1;
     offset = representative.$2;
+    final details = <String>[];
+    for (final label in ['系统管理员', '账户管理员']) {
+      final (count, size) = _decodeCompactU32(bytes, offset);
+      if (size == 0 || count > 1989 || (label == '账户管理员' && count < 3)) return null;
+      offset += size;
+      final people = <String>{};
+      for (var i = 0; i < count; i++) {
+        final person = _readCidNumber(bytes, offset);
+        if (person == null || !_isConfigurationPerson(person.$1) || !people.add(person.$1)) return null;
+        offset = person.$2;
+      }
+      details.add('$label：${people.isEmpty ? '空缺' : people.join('、')}');
+    }
+    final roles = _readRoleMutations(bytes, offset, isPublic: isPublic, details: details, creationOnly: true);
+    if (roles == null) return null;
+    fields['governance_detail'] = details.join('；');
+    offset = roles.$2;
     final actor = _readCidNumber(bytes, offset);
     if (actor == null) return null;
     final role = _readRoleCode(bytes, actor.$2);
@@ -2807,58 +2773,40 @@ class PayloadDecoder {
     );
   }
 
-  // 调用 30.7 或 31.7 读取机构 CID、账户名列表和提案岗位。 / Call 30.7 or 31.7 reads institution CID, account names, and proposer role.
+  // 开户联署绑定机构 CID、请求编号和账户名称。
+  static (BigInt?, int)? _readAccountOperationId(Uint8List bytes, int offset) {
+    if (offset >= bytes.length) return null;
+    final tag = bytes[offset++];
+    if (tag == 0) return (null, offset);
+    if (tag != 1 || offset + 16 > bytes.length) return null;
+    return (_readU128Le(bytes, offset), offset + 16);
+  }
+
   static DecodedPayload? _decodeAddInstitutionAccount(
-    Uint8List bytes, {
-    required String action,
-    required String entityLabel,
-  }) {
-    var offset = 2;
-    final cidRead = _readCidNumber(bytes, offset);
-    if (cidRead == null) {
-      return null;
+    Uint8List bytes, {required String action, required String entityLabel}
+  ) {
+    final cid = _readCidNumber(bytes, 2);
+    if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
+    final request = _readAccountOperationId(bytes, cid.$2);
+    if (request == null) return null;
+    final (count, size) = _decodeCompactU32(bytes, request.$2);
+    if (size == 0 || count == 0 || count > 16) return null;
+    var offset = request.$2 + size;
+    final names = <String>[];
+    for (var index = 0; index < count; index++) {
+      final name = _readStrictBoundedUtf8(bytes, offset, maxLength: 128);
+      if (name == null || name.$1.trim().isEmpty || names.contains(name.$1)) return null;
+      names.add(name.$1);
+      offset = name.$2;
     }
-    final cidNumber = cidRead.$1;
-    offset = cidRead.$2;
-    final (accountCount, countSize) = _decodeCompactU32(bytes, offset);
-    if (countSize == 0 || accountCount == 0) {
-      return null;
-    }
-    offset += countSize;
-    final accountNames = <String>[];
-    for (var index = 0; index < accountCount; index++) {
-      final accountNameRead = _readBoundedUtf8(bytes, offset);
-      if (accountNameRead == null ||
-          accountNameRead.$1.isEmpty ||
-          accountNames.contains(accountNameRead.$1)) {
-        return null;
-      }
-      accountNames.add(accountNameRead.$1);
-      offset = accountNameRead.$2;
-    }
-    final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) {
-      return null;
-    }
-    offset = roleRead.$2;
-    if (!_hasValidSigningTail(bytes, offset)) {
-      return null;
-    }
-    return DecodedPayload(
-      action: action,
-      summary: _text("为{arg0} {arg1} 新增 {arg2} 个机构账户", [
-        (entityLabel).toString(),
-        (cidNumber).toString(),
-        (accountCount).toString(),
-      ]),
+    if (!_hasValidSigningTail(bytes, offset)) return null;
+    return DecodedPayload(action: action,
+      summary: '${request.$1 == null ? '发起' : '签署'}$entityLabel开户',
       fields: {
-        'cid_number': cidNumber,
-        'account_names': accountNames.join('、'),
-        'account_count': accountCount.toString(),
-        'actor_cid_number': cidNumber,
-        'actor_role_code': roleRead.$1,
-      },
-    );
+        'cid_number': cid.$1, 'account_names': names.join('、'),
+        'account_count': count.toString(), 'actor_cid_number': cid.$1,
+        if (request.$1 != null) 'proposal_id': request.$1.toString(),
+      });
   }
 
   // 公权或私权机构治理提案。 / Public or private institution governance proposal.
@@ -2872,10 +2820,13 @@ class PayloadDecoder {
     if (cid == null) {
       return null;
     }
-    final governance = _readRoleGovernance(bytes, cid.$2, isPublic: isPublic);
-    if (governance == null) {
-      return null;
-    }
+    final detail = <String>[];
+    if (cid.$2 >= bytes.length || bytes[cid.$2] != 0) return null;
+    final changes = _readAssignmentChanges(bytes, cid.$2 + 1, isPublic: isPublic, details: detail,
+      blockedRoles: isPublic && const {'NRC', 'PRC', 'PRB'}.any((code) => RegExp('-${code}[A-Z0-9]{2}-').hasMatch(cid.$1))
+          ? const {'COMMITTEE_MEMBER', 'DIRECTOR'} : const {});
+    if (changes == null || changes.$1 == 0 || changes.$2 >= bytes.length || bytes[changes.$2] != 0) return null;
+    final governance = (detail.join('；'), changes.$2 + 1);
     final actor = _readCidNumber(bytes, governance.$2);
     if (actor == null) {
       return null;
@@ -2906,17 +2857,27 @@ class PayloadDecoder {
 
   // SCALE 任免请求，审阅员必须看到所有目标人员和权限。 / Decode every target person and permission of the appointment.
   static DecodedPayload? _decodeInstitutionAppointment(
-    Uint8List bytes, {required bool approval, bool isPublic = false, bool jointPrivate = false}
+    Uint8List bytes, {required bool approval, bool isPublic = false, bool federal = false, bool municipal = false}
   ) {
-    final cid = _readCidNumber(bytes, approval ? 32 : 2);
-    if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
-    var offset = cid.$2;
+    var offset = approval ? 32 : 2;
     String? actorCid;
     String? actorRole;
+    if (approval && municipal) {
+      final actor = _readCidNumber(bytes, offset);
+      if (actor == null || !_isStructuredInstitutionCid(actor.$1) ||
+          !RegExp(r'-CREG[A-Z0-9]-').hasMatch(actor.$1)) return null;
+      actorCid = actor.$1;
+      offset = actor.$2;
+    }
+    final cid = _readCidNumber(bytes, offset);
+    if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
+    offset = cid.$2;
     if (!approval) {
       final actor = _readCidNumber(bytes, offset);
       if (actor == null || !_isStructuredInstitutionCid(actor.$1)) return null;
       actorCid = actor.$1;
+      federal = actorCid == 'ZS001-FRG07-249474503-2026' && actorCid != cid.$1;
+      municipal = actorCid != cid.$1 && RegExp(r'-CREG[A-Z0-9]-').hasMatch(actorCid);
       final role = _readRoleCode(bytes, actor.$2);
       if (role == null) return null;
       actorRole = role.$1;
@@ -2924,7 +2885,21 @@ class PayloadDecoder {
     }
     if (offset >= bytes.length) return null;
     final kind = bytes[offset++];
-    if (!approval && !isPublic && kind > 1) return null;
+    if (kind == 2 || kind == 3 || kind == 4) return null;
+    if (!approval && !isPublic && kind > 1 && kind != 7) return null;
+    if (municipal && (actorCid == null || actorCid == cid.$1 ||
+        actorCid.split('-').first != cid.$1.split('-').first ||
+        RegExp(r'-CREG[A-Z0-9]-').hasMatch(cid.$1))) return null;
+    final commissioner = municipal ? 'CITY_REGISTRY_COMMISSIONER'
+        : federal ? 'FEDERAL_REGISTRY_COMMISSIONER' : null;
+    if (commissioner != null && kind != 0 && kind != 1 && kind != 7) return null;
+    if (kind == 7 && commissioner == null) return null;
+    if (kind == 8 && (federal || municipal || (!approval && actorCid != cid.$1))) return null;
+    if (!approval && commissioner != null && actorRole != commissioner) return null;
+    bool eligible(String role) => commissioner != null
+        ? role == commissioner || role == 'SYSTEM_ADINISTRATOR'
+        : _isConfigurationRole(role) || (kind != 8 && role == 'PRESIDENT');
+    if (kind == 8 && !approval && !_isConfigurationRole(actorRole!)) return null;
     final details = <String>[];
     if (kind == 0) {
       if (offset >= bytes.length) return null;
@@ -2954,48 +2929,6 @@ class PayloadDecoder {
         details.add('$label ${person.$1}');
         offset = person.$2;
       }
-    } else if (kind == 2 || kind == 3) {
-      final role = _readRoleCode(bytes, offset);
-      if (role == null) return null;
-      details.add('目标岗位 ${role.$1}');
-      offset = role.$2;
-      if (offset >= bytes.length) return null;
-      final members = kind == 2 ? 1 : bytes[offset++];
-      if (members > 1) return null;
-      var changed = members == 1;
-      if (members == 1) {
-        final (count, size) = _decodeCompactU32(bytes, offset);
-        if (size == 0 || count > 1989) return null;
-        offset += size;
-        details.add(count == 0 ? '清空岗位任职' : '将任职替换为以下人员');
-        for (var i = 0; i < count; i++) {
-          final person = _readCidNumber(bytes, offset);
-          if (person == null || !_isConfigurationPerson(person.$1) || person.$2 + 8 > bytes.length) return null;
-          details.add('${person.$1}  任期 ${_readU32Le(bytes, person.$2)}–${_readU32Le(bytes, person.$2 + 4)}');
-          offset = person.$2 + 8;
-        }
-      }
-      if (kind == 3) {
-        if (offset >= bytes.length) return null;
-        final permissions = bytes[offset++];
-        if (permissions == 1) {
-          changed = true;
-          details.add('替换业务权限');
-          final spec = _skipRolePermissionSpecs(bytes, offset, details: details);
-          if (spec == null) return null;
-          if (spec.$1 == 0) details.add('清空业务权限');
-          offset = spec.$2;
-        } else if (permissions != 0) {
-          return null;
-        }
-      }
-      if (!changed) return null;
-    } else if (kind == 4) {
-      final changes = _readRoleMutations(bytes, offset, isPublic: true, details: details);
-      if (changes == null || changes.$1 != 1) return null;
-      final assignments = _readAssignmentChanges(bytes, changes.$2, isPublic: true, details: details);
-      if (assignments == null) return null;
-      offset = assignments.$2;
     } else if (kind == 5) {
       final office = _readRoleCode(bytes, offset);
       if (office == null) return null;
@@ -3033,6 +2966,26 @@ class PayloadDecoder {
       if (years > 125) return null;
       details.add(years == 0 ? '撤回居住年限核验 ${person.$1} · $area'
           : '核验居住年限 ${person.$1} · $area · $years 年');
+    } else if (kind == 7) {
+      final entries = _readAssignmentTargets(bytes, offset, isPublic: isPublic, details: details, termRequired: false);
+      if (entries == null || entries.$1 < 3) return null;
+      details.insert(0, '账户管理员调整为以下人员');
+      offset = entries.$2;
+    } else if (kind == 8) {
+      final code = cid.$1.split('-')[1].substring(0, 3);
+      if (code != 'NRC' && code != 'PRC' && code != 'PRB') return null;
+      final (count, size) = _decodeCompactU32(bytes, offset);
+      if (size == 0 || count < (code == 'NRC' ? 15 : 7) ||
+          count > (code == 'NRC' ? 19 : 9)) return null;
+      offset += size;
+      final people = <String>{};
+      for (var i = 0; i < count; i++) {
+        final person = _readCidNumber(bytes, offset);
+        if (person == null || !_isConfigurationPerson(person.$1) ||
+            !person.$1.split('-')[1].startsWith('CTZN') || !people.add(person.$1)) return null;
+        offset = person.$2;
+      }
+      details.add('${code == 'PRB' ? '董事' : '委员'}完整目标名册（$count 人）：${people.join('、')}');
     } else {
       return null;
     }
@@ -3044,27 +2997,35 @@ class PayloadDecoder {
     String? person;
     if (approval) {
       final role = _readRoleCode(bytes, offset);
-      if (role == null || (!_isConfigurationRole(role.$1) && role.$1 != 'PRESIDENT')) return null;
+      if (role == null || !eligible(role.$1)) return null;
       final signer = _readCidNumber(bytes, role.$2);
       if (signer == null || !_isConfigurationPerson(signer.$1) || signer.$2 != bytes.length) return null;
       actorRole = role.$1;
       person = signer.$1;
     } else {
-      if (isPublic || jointPrivate) {
+      {
         final (count, size) = _decodeCompactU32(bytes, offset);
         if (size == 0 || count > 1990) return null;
         offset += size;
         final roles = <String>{};
+        final accounts = <String>{};
+        var commissioners = 0;
+        var admins = 0;
         for (var i = 0; i < count; i++) {
           final role = _readRoleCode(bytes, offset);
-          if (role == null || (!_isConfigurationRole(role.$1) && role.$1 != 'PRESIDENT') ||
+          if (role == null || !eligible(role.$1) ||
               role.$2 + 32 > bytes.length) return null;
           final account = _bytesToLowerHex(bytes.sublist(role.$2, role.$2 + 32));
           if (!roles.add('${role.$1}:$account')) return null;
+          if (commissioner != null && !accounts.add(account)) return null;
           final (length, lengthSize) = _decodeCompactU32(bytes, role.$2 + 32);
           if (lengthSize == 0 || !const [64, 3309, 5261].contains(length)) return null;
           offset = role.$2 + 32 + lengthSize + length;
+          if (role.$1 == commissioner) commissioners++;
+          if (role.$1 == 'SYSTEM_ADINISTRATOR') admins++;
         }
+        if (commissioner != null && !((commissioners == 1 && admins == 1) ||
+            (commissioners == 3 && admins == 0))) return null;
       }
       if (!_hasValidSigningTail(bytes, offset)) return null;
     }
@@ -3079,8 +3040,9 @@ class PayloadDecoder {
       if (approval) 'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
     };
     return DecodedPayload(
-      action: approval ? 'institution_appointment_approval' :
-          (isPublic ? 'appoint_public_institution' : jointPrivate ? 'appoint_private_institution_with_approvals' : 'appoint_private_institution'),
+      action: approval ? (municipal ? 'city_registry_appointment_approval'
+          : federal ? 'federal_registry_appointment_approval' : 'institution_appointment_approval') :
+          (isPublic ? 'appoint_public_institution' : 'appoint_private_institution'),
       summary: _text(approval ? '签署机构任免' : '提交机构任免'),
       fields: fields,
       reviewFields: {...fields, 'authorization_expires_at': _formatUnixSeconds(expires)},
@@ -3114,6 +3076,7 @@ class PayloadDecoder {
     Uint8List bytes, {
     required bool approval,
     bool isPublic = false,
+    bool presidential = false,
   }) {
     final cid = _readCidNumber(bytes, approval ? 32 : 2);
     if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
@@ -3125,11 +3088,13 @@ class PayloadDecoder {
       role = actor.$1;
       offset = actor.$2;
     }
+    bool allowedRole(String role) =>
+        presidential ? role == 'LR' || role == 'PRESIDENT' : _isConfigurationRole(role);
     final details = <String>[];
-    final mutations = _readRoleMutations(bytes, offset, isPublic: isPublic, details: details);
+    final mutations = _readRoleMutations(bytes, offset, isPublic: isPublic, details: details, presidential: presidential);
     if (mutations == null) return null;
     final assignments = _readAssignmentChanges(bytes, mutations.$2, isPublic: isPublic, details: details);
-    if (assignments == null || assignments.$2 >= bytes.length) return null;
+    if (assignments == null || assignments.$2 >= bytes.length || (presidential && assignments.$1 != 0)) return null;
     offset = assignments.$2;
     final policy = bytes[offset++];
     if (policy > 1) return null;
@@ -3150,7 +3115,7 @@ class PayloadDecoder {
       if (offset >= bytes.length) return null;
       final threshold = bytes[offset++];
       if (threshold == 1) {
-        if (offset + 4 > bytes.length) return null;
+        if (presidential || offset + 4 > bytes.length) return null;
         details.add('治理阈值改为 ${_readU32Le(bytes, offset)}');
         offset += 4;
       } else if (threshold != 0 || count == 0) {
@@ -3174,23 +3139,25 @@ class PayloadDecoder {
       person = target.$1;
     } else {
       final (count, size) = _decodeCompactU32(bytes, offset);
-      if (size == 0 || count > 1989) return null;
+      if (size == 0 || count > 1989 || (presidential && count != 2)) return null;
       offset += size;
       final proofs = <String>{};
+      final roles = <String>{};
       for (var i = 0; i < count; i++) {
         final signerRole = _readRoleCode(bytes, offset);
-        if (signerRole == null || !_isConfigurationRole(signerRole.$1) ||
+        if (signerRole == null || !allowedRole(signerRole.$1) ||
             signerRole.$2 + 32 > bytes.length) return null;
         final end = signerRole.$2 + 32;
         final signer = _bytesToLowerHex(bytes.sublist(signerRole.$2, end));
         if (!proofs.add('${signerRole.$1}:$signer')) return null;
+        if (presidential && !roles.add(signerRole.$1)) return null;
         final (length, lengthSize) = _decodeCompactU32(bytes, end);
         if (lengthSize == 0 || !const [64, 3309, 5261].contains(length)) return null;
         offset = end + lengthSize + length;
       }
       if (!_hasValidSigningTail(bytes, offset)) return null;
     }
-    if (!_isConfigurationRole(role!)) return null;
+    if (!allowedRole(role!)) return null;
     final fields = {
       'cid_number': cid.$1,
       'governance_detail': details.join('；'),
@@ -3199,12 +3166,18 @@ class PayloadDecoder {
       'authorization_expires_at': expires.toString(),
       if (person != null) 'signing_person_cid': person,
       if (approval) 'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
-      if (!approval) 'fee_payer_description': _reviewValue('fee_payer_description', {'actor_cid_number': cid.$1}),
+      if (!approval) 'fee_payer_description': presidential
+          ? _text('提交签名钱包')
+          : _reviewValue('fee_payer_description', {'actor_cid_number': cid.$1}),
     };
     return DecodedPayload(
-      action: approval ? 'institution_configuration_approval' :
-          (isPublic ? 'configure_public_institution' : 'configure_private_institution'),
-      summary: _text(approval ? '签署机构配置' : '提交机构配置'),
+      action: presidential
+          ? (approval ? 'presidential_configuration_approval' : 'configure_presidential_institution')
+          : (approval ? 'institution_configuration_approval' :
+              (isPublic ? 'configure_public_institution' : 'configure_private_institution')),
+      summary: _text(presidential
+          ? (approval ? '签署总统府对外岗位配置' : '提交总统府对外岗位配置')
+          : (approval ? '签署机构配置' : '提交机构配置')),
       fields: fields,
       reviewFields: {...fields, 'authorization_expires_at': _formatUnixSeconds(expires)},
     );
@@ -3218,51 +3191,7 @@ class PayloadDecoder {
   static bool _isConfigurationRole(String role) =>
       role == 'LR' || role == 'SYSTEM_ADINISTRATOR';
 
-  static DecodedPayload? _decodeRegisterInstitutionRoles(
-    Uint8List bytes, {
-    required String action,
-    required String entityLabel,
-    required bool isPublic,
-  }) {
-    final cid = _readCidNumber(bytes, 2);
-    if (cid == null) return null;
-    final details = <String>[];
-    final changes = _readAssignmentChanges(
-      bytes,
-      cid.$2,
-      registration: true,
-      isPublic: isPublic,
-      details: details,
-    );
-    if (changes == null || changes.$1 == 0) return null;
-    final actor = _readCidNumber(bytes, changes.$2);
-    if (actor == null) return null;
-    final role = _readRoleCode(bytes, actor.$2);
-    if (role == null) return null;
-    final hashEnd = role.$2 + 32;
-    if (hashEnd > bytes.length || !_hasValidSigningTail(bytes, hashEnd)) {
-      return null;
-    }
-    final fields = <String, String>{
-      'cid_number': cid.$1,
-      'governance_action': '岗位任职配置',
-      'governance_detail': details.join('；'),
-      'actor_cid_number': actor.$1,
-      'actor_role_code': role.$1,
-      'expected_state_hash': _bytesToLowerHex(bytes.sublist(role.$2, hashEnd)),
-      'fee_payer_description': _reviewValue('fee_payer_description', {
-        'actor_cid_number': actor.$1,
-      }),
-    };
-    return DecodedPayload(
-      action: action,
-      summary: _text("注册局配置{arg0} {arg1} 的岗位任职", [entityLabel, cid.$1]),
-      fields: fields,
-    );
-  }
 
-  // 决议发行 8.0 读取操作人、岗位、理由、总额和分配向量。 / Issuance 8.0 reads actor, role, reason, total, and allocations.
-  // 人口快照由投票引擎在建案时生成。 / The voting engine creates the population snapshot with the proposal.
   static DecodedPayload? _decodeProposeResolutionIssuance(Uint8List bytes) {
     if (bytes.length < 3) {
       return null;
@@ -3426,50 +3355,20 @@ class PayloadDecoder {
     );
   }
 
-  /// 机构关闭 30.1 或 31.1 读取操作人、岗位、机构账户和收款账户。 / Institution closure 30.1 or 31.1 reads actor, role, institution account, and recipient.
+  /// 注销联署绑定机构 CID、请求编号和自定义账户地址。
   static DecodedPayload? _decodeProposeCloseInstitution(
-    Uint8List bytes, {
-    required String action,
-    required String entityLabel,
-  }) {
-    var offset = 2;
-    final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) {
-      return null;
-    }
-    final actorCidNumber = actorRead.$1;
-    offset = actorRead.$2;
-    final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) {
-      return null;
-    }
-    offset = roleRead.$2;
-    if (bytes.length < offset + 64) {
-      return null;
-    }
-    final accountId = bytes.sublist(offset, offset + 32);
-    offset += 32;
-    final beneficiaryId = bytes.sublist(offset, offset + 32);
-    offset += 32;
-    if (!_hasValidSigningTail(bytes, offset)) {
-      return null;
-    }
-    final account = _bytesToLowerHex(Uint8List.fromList(accountId));
-    final beneficiary = _bytesToLowerHex(Uint8List.fromList(beneficiaryId));
-    return DecodedPayload(
-      action: action,
-      summary: _text("提案关闭{arg0}账户 {arg1}(余额转 {arg2})", [
-        (entityLabel).toString(),
-        (_truncateAddress(account)).toString(),
-        (_truncateAddress(beneficiary)).toString(),
-      ]),
-      fields: {
-        'actor_cid_number': actorCidNumber,
-        'proposer_role_code': roleRead.$1,
-        'institution_account_id': account,
-        'beneficiary_account_id': beneficiary,
-      },
-    );
+    Uint8List bytes, {required String action, required String entityLabel}
+  ) {
+    final cid = _readCidNumber(bytes, 2);
+    if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
+    final request = _readAccountOperationId(bytes, cid.$2);
+    if (request == null || bytes.length < request.$2 + 32 ||
+        !_hasValidSigningTail(bytes, request.$2 + 32)) return null;
+    final account = _bytesToLowerHex(bytes.sublist(request.$2, request.$2 + 32));
+    return DecodedPayload(action: action,
+      summary: '${request.$1 == null ? '发起' : '签署'}$entityLabel账户注销',
+      fields: {'actor_cid_number': cid.$1, 'institution_account_id': account,
+        if (request.$1 != null) 'proposal_id': request.$1.toString()});
   }
 
   static DecodedPayload? _decodeProposeClose(
@@ -3492,70 +3391,6 @@ class PayloadDecoder {
         (_truncateAddress(multisig)).toString(),
       ]),
       fields: {'account_id': multisig, 'beneficiary_account_id': beneficiary},
-    );
-  }
-
-  // 安全基金转账 17.1 读取操作人、岗位、基金账户、收款账户、金额和备注。 / Safety fund transfer 17.1 reads actor, role, fund account, recipient, amount, and remark.
-  static DecodedPayload? _decodeProposeSafetyFund(Uint8List bytes) {
-    var offset = 2;
-    final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) {
-      return null;
-    }
-    offset = actorRead.$2;
-    final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) {
-      return null;
-    }
-    offset = roleRead.$2;
-    if (offset + 32 + 32 + 16 > bytes.length) {
-      return null;
-    }
-    final institutionAccount = bytes.sublist(offset, offset + 32);
-    offset += 32;
-    final beneficiaryId = bytes.sublist(offset, offset + 32);
-    offset += 32;
-    final beneficiary = _bytesToLowerHex(Uint8List.fromList(beneficiaryId));
-    final amountFen = _readU128Le(bytes, offset);
-    offset += 16;
-    final amountYuan = _fenToYuan(amountFen);
-    final (remarkLen, remarkLenSize) = _decodeCompactU32(bytes, offset);
-    if (remarkLenSize == 0) {
-      return null;
-    }
-    offset += remarkLenSize;
-    if (offset + remarkLen > bytes.length) {
-      return null;
-    }
-    if (!_hasValidSigningTail(bytes, offset + remarkLen)) {
-      return null;
-    }
-    var remark = '';
-    if (remarkLen > 0) {
-      remark = utf8.decode(
-        bytes.sublist(offset, offset + remarkLen),
-        allowMalformed: true,
-      );
-    }
-    return DecodedPayload(
-      action: 'propose_safety_fund_transfer',
-      summary: _text("安全基金转账 {arg0} {arg1} 给 {arg2}", [
-        (amountYuan).toString(),
-        (_unit).toString(),
-        (_truncateAddress(beneficiary)).toString(),
-      ]),
-      fields: {
-        'actor_cid_number': actorRead.$1,
-        'proposer_role_code': roleRead.$1,
-        'institution_account_id': _bytesToLowerHex(
-          Uint8List.fromList(institutionAccount),
-        ),
-        'operation_fee_payer_description': _text("签名管理员钱包"),
-        'execution_fee_payer_description': _bytesToLowerHex(Uint8List.fromList(institutionAccount)),
-        'beneficiary_account_id': beneficiary,
-        'amount_yuan': '$amountYuan $_unit',
-        'remark': remark,
-      },
     );
   }
 
@@ -3663,63 +3498,181 @@ class PayloadDecoder {
     );
   }
 
-  // GRANDPA 恢复和换钥都绑定 CID、岗位、新公钥、序号与期限。 / GRANDPA recovery and rotation bind CID, role, new key, nonce, and expiry.
-  // 调用 0 验新钥签名，调用 1 另验旧钥签名。 / Call 0 carries the new-key proof. Call 1 also carries the old-key proof.
-  static DecodedPayload? _decodeGrandpaKeyChange(
-    Uint8List bytes, {
-    required bool emergencyRecovery,
-  }) {
-    var offset = 2;
-    final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) {
+  static bool _isSystemSigner(String role, int mode) =>
+      role == 'SYSTEM_ADINISTRATOR' || (mode == 0 && role == 'LR');
+
+  static String _systemModeLabel(int mode) =>
+      mode == 0 ? '法定代表人参与的严格多数' : '全体系统管理员签署';
+
+  static bool _systemSigningTail(Uint8List bytes, int offset, int mode) {
+    if (offset >= bytes.length) return false;
+    final (count, size) = _decodeCompactU32(bytes, offset);
+    if (size == 0 || count < (mode == 0 ? 3 : 4) || count > 1990) return false;
+    offset += size;
+    final approvals = <String>{};
+    var representatives = 0;
+    for (var i = 0; i < count; i++) {
+      final role = _readRoleCode(bytes, offset);
+      if (role == null || !_isSystemSigner(role.$1, mode) || role.$2 + 32 > bytes.length) return false;
+      final account = _bytesToLowerHex(bytes.sublist(role.$2, role.$2 + 32));
+      if (!approvals.add('${role.$1}:$account')) return false;
+      if (role.$1 == 'LR') representatives++;
+      final (length, prefix) = _decodeCompactU32(bytes, role.$2 + 32);
+      if (prefix == 0 || !const [64, 3309, 5261].contains(length)) return false;
+      offset = role.$2 + 32 + prefix + length;
+    }
+    return (mode == 0 ? representatives == 1 : representatives == 0) && _hasValidSigningTail(bytes, offset);
+  }
+
+  static DecodedPayload? _decodeSystemAppointment(Uint8List bytes, {required bool approval}) {
+    if (bytes.length <= (approval ? 32 : 2)) return null;
+    final mode = approval ? bytes[32] : bytes[1];
+    if (mode > 1) return null;
+    final cid = _readCidNumber(bytes, approval ? 33 : 2);
+    if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
+    var offset = cid.$2;
+    String? role;
+    String? person;
+    if (!approval) {
+      final actor = _readRoleCode(bytes, offset);
+      if (actor == null || !_isSystemSigner(actor.$1, mode)) return null;
+      role = actor.$1;
+      offset = actor.$2;
+    }
+    if (offset >= bytes.length) return null;
+    final kind = bytes[offset++];
+    final details = <String>[_systemModeLabel(mode)];
+    if (kind == 0) {
+      details.add('法定代表人');
+      if (offset >= bytes.length) return null;
+      final change = bytes[offset++];
+      if (change == 0) {
+        final family = _readBoundedUtf8(bytes, offset);
+        if (family == null) return null;
+        final given = _readBoundedUtf8(bytes, family.$2);
+        if (given == null) return null;
+        final target = _readCidNumber(bytes, given.$2);
+        if (target == null || !_isConfigurationPerson(target.$1)) return null;
+        details.add('任命 ${family.$1}${given.$1} ${target.$1}');
+        offset = target.$2;
+      } else if (change == 1) {
+        details.add('解除现任法定代表人');
+      } else {
+        return null;
+      }
+    } else if (kind == 1) {
+      details.add('系统管理员');
+      for (final label in ['解除', '任命']) {
+        if (offset >= bytes.length) return null;
+        final present = bytes[offset++];
+        if (present > 1) return null;
+        if (present == 1) {
+          final target = _readCidNumber(bytes, offset);
+          if (target == null || !_isConfigurationPerson(target.$1)) return null;
+          details.add('$label ${target.$1}');
+          offset = target.$2;
+        }
+      }
+      if (details.length == 2) return null;
+    } else if (kind == 2 || kind == 3) {
+      final federal = cid.$1 == 'ZS001-FRG07-249474503-2026';
+      final city = RegExp(r'-CREG[A-Z0-9]-').hasMatch(cid.$1);
+      if (kind == 3 && !federal && !city) return null;
+      final (count, size) = _decodeCompactU32(bytes, offset);
+      if (size == 0 || count > 1989 || (kind == 2 && count < 3)) return null;
+      offset += size;
+      details.add(kind == 2 ? '账户管理员完整名册' : '本局注册专员完整名册');
+      final people = <String>{};
+      if (count == 0) details.add('清空名册');
+      for (var i = 0; i < count; i++) {
+        final target = _readCidNumber(bytes, offset);
+        if (target == null || !_isConfigurationPerson(target.$1) || !people.add(target.$1)) return null;
+        offset = target.$2;
+        if (kind == 3) {
+          if (!target.$1.split('-')[1].startsWith('CTZN') || offset + 8 > bytes.length) return null;
+          final start = _readU32Le(bytes, offset);
+          final end = _readU32Le(bytes, offset + 4);
+          offset += 8;
+          if (city ? start <= 0 || end < start : start != 0 || end != 0) return null;
+          details.add(city ? '${target.$1} · 任期 $start–$end' : target.$1);
+        } else {
+          details.add(target.$1);
+        }
+      }
+    } else {
       return null;
     }
-    offset = actorRead.$2;
-    final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) {
+    if (offset + 40 > bytes.length) return null;
+    final state = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    final expiry = _readU64Le(bytes, offset + 32);
+    if (expiry <= 0 || expiry > 253402300799) return null;
+    offset += 40;
+    if (approval) {
+      final signer = _readRoleCode(bytes, offset);
+      if (signer == null || !_isSystemSigner(signer.$1, mode)) return null;
+      final cid = _readCidNumber(bytes, signer.$2);
+      if (cid == null || !_isConfigurationPerson(cid.$1) || cid.$2 != bytes.length) return null;
+      role = signer.$1;
+      person = cid.$1;
+    } else if (!_systemSigningTail(bytes, offset, mode)) {
       return null;
     }
-    offset = roleRead.$2;
-    if (offset + 32 > bytes.length) {
-      return null;
-    }
-    final keyBytes = bytes.sublist(offset, offset + 32);
-    offset += 32;
-    if (offset + 12 > bytes.length) {
-      return null;
-    }
-    final proofNonce = _readU64Le(bytes, offset);
-    offset += 8;
-    final proofExpiresAt = _readU32Le(bytes, offset);
-    offset += 4;
-    final proofSignatureBytes = emergencyRecovery ? 64 : 128;
-    if (offset + proofSignatureBytes > bytes.length) {
-      return null;
-    }
-    offset += proofSignatureBytes;
-    if (!_hasValidSigningTail(bytes, offset)) {
-      return null;
-    }
-    final keyHex = keyBytes
-        .map((b) => b.toRadixString(16).padLeft(2, '0'))
-        .join();
+    final action = approval ? 'system_appointment_approval' : (mode == 0 ? 'lr_administrators' : 'all_administrators');
+    return DecodedPayload(action: action, summary: '系统岗位任免 ${cid.$1}', fields: {
+      'cid_number': cid.$1, 'actor_cid_number': cid.$1, 'actor_role_code': role!,
+      'governance_detail': details.join('；'), 'expected_state_hash': state,
+      'authorization_expires_at': expiry.toString(),
+      if (person != null) 'signing_person_cid': person,
+      if (approval) 'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
+    });
+  }
+
+  static bool _isGrandpaInstitution(String cid) => RegExp(r'-(?:NRC|PRC)[A-Z0-9]{2}-').hasMatch(cid);
+
+  static DecodedPayload? _decodeGrandpaKeyChange(Uint8List bytes, {required bool emergencyRecovery}) {
+    final actor = _readCidNumber(bytes, 2);
+    if (actor == null || !_isGrandpaInstitution(actor.$1)) return null;
+    final role = _readRoleCode(bytes, actor.$2);
+    if (role == null || role.$2 + 77 > bytes.length) return null;
+    final offset = role.$2;
+    final mode = bytes[offset];
+    if (mode > 1 || !_isSystemSigner(role.$1, mode)) return null;
+    final key = _bytesToLowerHex(bytes.sublist(offset + 33, offset + 65));
+    final nonce = _readU64Le(bytes, offset + 65);
+    final expiry = _readU32Le(bytes, offset + 73);
+    if (expiry == 0 || !_systemSigningTail(bytes, offset + 77 + (emergencyRecovery ? 64 : 128), mode)) return null;
     return DecodedPayload(
-      action: emergencyRecovery
-          ? 'propose_emergency_grandpa_key_recovery'
-          : 'schedule_grandpa_key_rotation',
-      summary: emergencyRecovery
-          ? _text("机构 {arg0} GRANDPA 密钥紧急恢复（本机构内部投票）", [
-              (actorRead.$1).toString(),
-            ])
-          : _text("机构 {arg0} GRANDPA 密钥正常更换", [(actorRead.$1).toString()]),
-      fields: {
-        'actor_cid_number': actorRead.$1,
-        'actor_role_code': roleRead.$1,
-        'new_public_key': '0x$keyHex',
-        'proof_nonce': proofNonce.toString(),
-        'proof_expires_at': proofExpiresAt.toString(),
-      },
+      action: emergencyRecovery ? 'emergency_grandpakey_change' : 'grandpakey_change',
+      summary: '机构 ${actor.$1} GRANDPA 密钥${emergencyRecovery ? '紧急更换' : '正常更换'}',
+      fields: {'actor_cid_number': actor.$1, 'actor_role_code': role.$1, 'new_public_key': key,
+        'proof_nonce': nonce.toString(), 'proof_expires_at': expiry.toString(), 'governance_detail': _systemModeLabel(mode)},
     );
+  }
+
+  static DecodedPayload? _decodeGrandpaApproval(Uint8List bytes) {
+    final actor = _readCidNumber(bytes, 32);
+    if (actor == null || !_isGrandpaInstitution(actor.$1)) return null;
+    final submitter = _readRoleCode(bytes, actor.$2);
+    if (submitter == null || submitter.$2 + 150 > bytes.length) return null;
+    final offset = submitter.$2;
+    final oldKey = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
+    final newKey = _bytesToLowerHex(bytes.sublist(offset + 64, offset + 96));
+    final set = _readU64Le(bytes, offset + 96);
+    final nonce = _readU64Le(bytes, offset + 104);
+    final expiry = _readU32Le(bytes, offset + 112);
+    final kind = bytes[offset + 116];
+    final mode = bytes[offset + 117];
+    if (kind > 1 || mode > 1 || expiry == 0 || oldKey == newKey || !_isSystemSigner(submitter.$1, mode)) return null;
+    final role = _readRoleCode(bytes, offset + 150);
+    if (role == null || !_isSystemSigner(role.$1, mode)) return null;
+    final signer = _readCidNumber(bytes, role.$2);
+    if (signer == null || !_isConfigurationPerson(signer.$1) || signer.$2 != bytes.length) return null;
+    return DecodedPayload(action: 'grandpa_key_approval', summary: '批准 GRANDPA 密钥${kind == 1 ? '紧急更换' : '正常更换'}', fields: {
+      'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)), 'actor_cid_number': actor.$1,
+      'actor_role_code': role.$1, 'signing_person_cid': signer.$1, 'new_public_key': newKey,
+      'proof_nonce': nonce.toString(), 'proof_expires_at': expiry.toString(),
+      'governance_detail': '${_systemModeLabel(mode)}；原公钥 $oldKey；权威集 $set',
+    });
   }
 
   // 按链端 SCALE 顺序遍历章、节、条和款，统计章数和条数。 / Walk chapters, sections, articles, and clauses in SCALE order to count chapters and articles.
@@ -5391,118 +5344,6 @@ class PayloadDecoder {
     );
   }
 
-  // 地址目录模块 33。 / Address directory pallet 33.
-  static DecodedPayload? _decodeAddressRegistryCall(
-    Uint8List bytes,
-    int callIndex,
-  ) {
-    var offset = 2;
-    final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) {
-      return null;
-    }
-    offset = actorRead.$2;
-    final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) {
-      return null;
-    }
-    offset = roleRead.$2;
-    if (callIndex == PalletRegistry.setAddressCatalogVersionCall) {
-      final (catalogVersion, afterVersion) = _readUtf8Vec(bytes, offset);
-      if (catalogVersion == null || catalogVersion.isEmpty) {
-        return null;
-      }
-      offset = afterVersion;
-      if (offset + 32 > bytes.length) {
-        return null;
-      }
-      final catalogHash = bytes.sublist(offset, offset + 32);
-      offset += 32;
-      if (!_hasValidSigningTail(bytes, offset)) {
-        return null;
-      }
-      return DecodedPayload(
-        action: 'set_address_catalog_version',
-        summary: _text("设置地址库版本 {arg0}", [(catalogVersion).toString()]),
-        fields: {
-          'actor_cid_number': actorRead.$1,
-          'actor_role_code': roleRead.$1,
-          'catalog_version': catalogVersion,
-          'catalog_hash': _bytesToLowerHex(catalogHash),
-        },
-      );
-    }
-
-    final fieldNames = switch (callIndex) {
-      PalletRegistry.setAddressNameCall => const [
-        'province_code',
-        'city_code',
-        'town_code',
-        'address_name_code',
-        'address_name',
-      ],
-      PalletRegistry.removeAddressNameCall => const [
-        'province_code',
-        'city_code',
-        'town_code',
-        'address_name_code',
-      ],
-      PalletRegistry.setAddressCall ||
-      PalletRegistry.removeAddressCall => const [
-        'province_code',
-        'city_code',
-        'town_code',
-        'address_name_code',
-        'address_local_no',
-        'address_detail',
-      ],
-      _ => null,
-    };
-    if (fieldNames == null) {
-      return null;
-    }
-    final fields = <String, String>{
-      'actor_cid_number': actorRead.$1,
-      'actor_role_code': roleRead.$1,
-    };
-    for (final fieldName in fieldNames) {
-      final (value, next) = _readUtf8Vec(bytes, offset);
-      if (value == null) {
-        return null;
-      }
-      final canBeEmpty =
-          fieldName == 'address_local_no' || fieldName == 'address_detail';
-      if (!canBeEmpty && value.isEmpty) {
-        return null;
-      }
-      fields[fieldName] = value;
-      offset = next;
-    }
-    if (!_hasValidSigningTail(bytes, offset)) {
-      return null;
-    }
-    final action = switch (callIndex) {
-      PalletRegistry.setAddressNameCall => 'set_address_name',
-      PalletRegistry.removeAddressNameCall => 'remove_address_name',
-      PalletRegistry.setAddressCall => 'set_address',
-      PalletRegistry.removeAddressCall => 'remove_address',
-      _ => '',
-    };
-    final actionText = switch (callIndex) {
-      PalletRegistry.setAddressNameCall => '设置地址名称',
-      PalletRegistry.removeAddressNameCall => '删除地址名称',
-      PalletRegistry.setAddressCall => _text("设置完整地址"),
-      PalletRegistry.removeAddressCall => _text("删除完整地址"),
-      _ => '',
-    };
-    return DecodedPayload(
-      action: action,
-      summary:
-          '$actionText ${fields['province_code']}/${fields['city_code']}/${fields['town_code']}',
-      fields: fields,
-    );
-  }
-
   /// 签名载荷固定尾部含两个版本、创世哈希、出生块哈希和元数据哈希空值。 / The signing tail contains two versions, genesis and birth hashes, and a None metadata hash.
   static const int _signingTailFixedLen = 73;
 
@@ -6038,6 +5879,8 @@ class PayloadDecoder {
     int offset, {
     required bool isPublic,
     required List<String> details,
+    bool presidential = false,
+    bool creationOnly = false,
   }) {
     final (count, countSize) = _decodeCompactU32(bytes, offset);
     if (countSize == 0 || count > 1989) {
@@ -6050,6 +5893,7 @@ class PayloadDecoder {
         return null;
       }
       final variant = bytes[offset++];
+      if (creationOnly && variant != 0) return null;
       if (variant == 0) {
         final name = _readStrictBoundedUtf8(bytes, offset, maxLength: 128);
         if (name == null || name.$1.isEmpty) {
@@ -6081,7 +5925,7 @@ class PayloadDecoder {
           details: details,
           termRequired: termRequired,
         );
-        if (assignments == null || assignments.$1 > seats) {
+        if (assignments == null || assignments.$1 > seats || (presidential && assignments.$1 != 0)) {
           return null;
         }
         offset = assignments.$2;
@@ -6106,7 +5950,7 @@ class PayloadDecoder {
         );
       } else if (variant == 1 || variant == 2) {
         final code = _readRoleCode(bytes, offset);
-        if (code == null || !seen.add(code.$1)) {
+        if (code == null || !seen.add(code.$1) || (presidential && !code.$1.startsWith('R_'))) {
           return null;
         }
         offset = code.$2;
@@ -6118,7 +5962,7 @@ class PayloadDecoder {
           offset = name.$2;
           details.add('岗位${code.$1}改名为${name.$1}');
         } else {
-          details.add('删除岗位${code.$1}');
+          details.add(presidential ? '删除岗位${code.$1}并解除该岗任职' : '删除岗位${code.$1}');
         }
       } else {
         return null;
@@ -6231,6 +6075,7 @@ class PayloadDecoder {
     Uint8List bytes,
     int offset, {
     bool registration = false,
+    Set<String> blockedRoles = const {},
     required bool isPublic,
     required List<String> details,
   }) {
@@ -6242,7 +6087,7 @@ class PayloadDecoder {
     final seen = <String>{};
     for (var index = 0; index < count; index++) {
       final role = _readRoleCode(bytes, offset);
-      if (role == null || !seen.add(role.$1)) {
+      if (role == null || blockedRoles.contains(role.$1) || !seen.add(role.$1)) {
         return null;
       }
       final roleDetails = <String>[];
@@ -6253,7 +6098,7 @@ class PayloadDecoder {
         isPublic: isPublic,
         details: roleDetails,
       );
-      if (assignments == null) {
+      if (assignments == null || (role.$1 == 'ACCOUNT_ADMINISTRATOR' && assignments.$1 < 3)) {
         return null;
       }
       offset = assignments.$2;
@@ -6609,12 +6454,13 @@ class QrReviewService {
 
     if (const {'institution_configuration_approval', 'configure_public_institution',
         'configure_private_institution', 'institution_appointment_approval',
+        'presidential_configuration_approval', 'configure_presidential_institution',
         'appoint_public_institution', 'appoint_private_institution',
-        'appoint_private_institution_with_approvals', 'local_role_approval'}.contains(decoded.action)) {
+        'federal_registry_appointment_approval', 'city_registry_appointment_approval', 'local_role_approval'}.contains(decoded.action)) {
       final expiry = int.tryParse(decoded.fields['authorization_expires_at'] ?? '');
       if (network == null || expiry == null ||
           expiry <= DateTime.now().millisecondsSinceEpoch ~/ 1000 ||
-          ((decoded.action == 'institution_configuration_approval' || decoded.action == 'institution_appointment_approval' || decoded.action == 'local_role_approval') &&
+          ((decoded.action == 'institution_configuration_approval' || decoded.action == 'institution_appointment_approval' || decoded.action == 'local_role_approval' || decoded.action == 'presidential_configuration_approval' || decoded.action == 'federal_registry_appointment_approval' || decoded.action == 'city_registry_appointment_approval') &&
               (body.expiresAt == null || body.expiresAt! > expiry))) {
         return OfflineSignVerification(
           decoded: decoded,
@@ -6627,12 +6473,12 @@ class QrReviewService {
 
     if (decoded.action.startsWith('citizenpay_')) {
       final expected = decoded.fields['citizenpay_expected_signer'];
-      final payout = decoded.action == 'citizenpay_orgout' || decoded.action == 'citizenpay_perout' ||
+      final payout = decoded.action == 'citizenpay_orgout' || decoded.action == 'sign_org_payout' || decoded.action == 'citizenpay_perout' ||
           decoded.action == 'citizenpay_payout_approval';
       final expiry = int.tryParse(decoded.fields['authorization_expires_at'] ?? '');
       final invalidPayout = payout &&
           (expiry == null || expiry <= DateTime.now().millisecondsSinceEpoch ||
-              (decoded.action != 'citizenpay_orgout' && payloadContext != null && payloadContext.genesisHash != domainGenesis));
+              (decoded.action != 'citizenpay_orgout' && decoded.action != 'sign_org_payout' && payloadContext != null && payloadContext.genesisHash != domainGenesis));
       if (network == null || invalidPayout ||
           (expected != null && expected != body.signerAccountId)) {
         return OfflineSignVerification(
@@ -6954,11 +6800,26 @@ Uint8List qrSigningBytes(
   if (action == QrActions.localRoleApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('onchina-local-role'), ...payload]));
   }
+  if (action == QrActions.cityRegistryAppointmentApproval) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('city-registry-appointment'), ...payload]));
+  }
+  if (action == QrActions.federalRegistryAppointmentApproval) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('federal-registry-appointment'), ...payload]));
+  }
+  if (action == QrActions.systemAppointmentApproval) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('manage-appointment'), ...payload]));
+  }
+  if (action == QrActions.grandpaKeyApproval) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('manage-grandpa-key-approval'), ...payload]));
+  }
   if (action == QrActions.institutionAppointmentApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('institution-appointment'), ...payload]));
   }
   if (action == QrActions.institutionConfigurationApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('institution-configuration'), ...payload]));
+  }
+  if (action == QrActions.presidentialConfigurationApproval) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('presidential-configuration'), ...payload]));
   }
   if (action == QrActions.citizenPayPayoutApproval) {
     return message(0x26, payload);

@@ -1,233 +1,192 @@
-//! 注册局直接登记与初始机构状态。 / Direct institution registration and initialization.
+//! 登记公权机构，更新资料和名称。 / Register public institutions and update their records and names.
 
 use super::*;
-use crate::institution::role::RoleCodeOf;
+use entitybase::institution_name::NameIndex;
+
+use entitybase::accounts::AccountRegistry;
 use entitybase::institution_governance::{self, NewInstitutionRegistration};
-use entitybase::RegistryAuthority as _;
+use entitybase::registration::Registration;
 use frame_support::pallet_prelude::*;
-use frame_support::traits::OnNewAccount;
-use primitives::{
-    cid::{code, number},
-    institution_constraints,
-};
-use sp_runtime::traits::Zero;
+
+entitybase::impl_institution_registration!(private = false);
 
 impl<T: Config> Pallet<T> {
-    pub(crate) fn register_new_institution(
-        registrar: T::AccountId,
-        cid: CidNumberOf<T>,
-        registration: NewInstitutionRegistration,
-        actor: CidNumberOf<T>,
-        role: RoleCodeOf,
-    ) -> DispatchResult {
-        // Bound decoded input before checking text or hashing the registration.
-        let max_name = T::MaxAccountNameLength::get() as usize;
-        let max_cid = primitives::core_const::CID_NUMBER_MAX_BYTES as usize;
-        let representative = &registration.representative;
-        ensure!(
-            registration.names.iter().all(|name| name.len() <= max_name),
-            Error::<T>::EmptyAccountName
-        );
-        ensure!(
-            representative.family_name.len() <= max_name
-                && representative.given_name.len() <= max_name,
-            Error::<T>::EmptyLegalRepresentativeName
-        );
-        ensure!(
-            representative.person_cid.len() <= max_cid,
-            Error::<T>::InvalidAssignmentPerson
-        );
-        ensure!(
-            registration.town_code.len() <= max_name
-                && registration
-                    .parent_cid
-                    .as_ref()
-                    .is_none_or(|parent| parent.len() <= max_cid),
-            Error::<T>::InvalidInstitutionCode
-        );
-        let parts = number::parse_cid_number_parts_bytes(&cid)
-            .map_err(|_| Error::<T>::InvalidInstitutionCode)?;
-        let code = parts.institution;
-        let needs_town = code::admin_level(&code) == Some(code::AdminLevel::Town);
-        ensure!(
-            needs_town != registration.town_code.is_empty(),
-            Error::<T>::InvalidInstitutionCode
-        );
-        let ordinary = entitybase::business_action::is_ordinary_institution(code, &cid);
-        let parent = registration.parent_cid.as_deref();
-        ensure!(
-            ordinary || code == code::UNIN,
-            Error::<T>::InvalidInstitutionCode
-        );
-        ensure!(
-            !code::is_private_legal_code(&code),
-            Error::<T>::InvalidInstitutionCode
-        );
-        ensure!(
-            !Institutions::<T>::contains_key(&cid) && !T::SiblingInstitutionQuery::cid_exists(&cid),
-            Error::<T>::CidAlreadyRegistered
-        );
-        ensure!(
-            T::RegistryAuthority::can_register_institution_origin(
-                &registrar, &actor, &role, &cid, code
-            ),
-            Error::<T>::RegistryAuthorityDenied
-        );
-        if code == code::UNIN {
-            let parent = parent.ok_or(Error::<T>::InvalidInstitutionCode)?;
-            ensure!(
-                institution_constraints::institution_parent_covers(parent, &cid),
-                Error::<T>::InvalidInstitutionCode
-            );
-            let parent_parts = number::parse_cid_number_parts_bytes(parent)
-                .map_err(|_| Error::<T>::InvalidInstitutionCode)?;
-            ensure!(
-                !code::is_private_legal_code(&parent_parts.institution),
-                Error::<T>::InvalidInstitutionCode
-            );
-            ensure!(
-                T::InstitutionQuery::lookup_institution_account(
-                    parent,
-                    primitives::account_derive::RESERVED_NAME_MAIN,
+    /// 构造注册局专员和系统管理员的有效名册。 / Resolve both current approval roles.
+    pub(crate) fn registry_approval_roster(
+        actor: &[u8],
+        commissioner: &[u8],
+    ) -> Vec<entitybase::configuration::ConfigurationSigner> {
+        let mut signers: Vec<_> = [
+            commissioner,
+            entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR,
+        ]
+        .into_iter()
+        .flat_map(|role| {
+            Self::snapshot_role_persons(actor, role)
+                .into_iter()
+                .filter(|person| Self::has_person_binding(person))
+                .map(
+                    move |person| entitybase::configuration::ConfigurationSigner {
+                        role: role.to_vec(),
+                        person,
+                    },
                 )
-                .is_some(),
-                Error::<T>::InstitutionNotFound
-            );
-            ensure!(
-                parts.profit == parent_parts.profit,
-                Error::<T>::InvalidInstitutionCode
-            );
-        } else {
-            ensure!(parent.is_none(), Error::<T>::InvalidInstitutionCode);
-        }
-        ensure!(
-            entitybase::valid_legal_representative_name(&representative.family_name)
-                && entitybase::valid_legal_representative_name(&representative.given_name),
-            Error::<T>::EmptyLegalRepresentativeName
-        );
-        ensure!(
-            Self::has_person_binding(&representative.person_cid),
-            Error::<T>::InvalidAssignmentPerson
-        );
-        let name = |bytes: &[u8]| -> Result<AccountNameOf<T>, DispatchError> {
-            ensure!(
-                entitybase::valid_legal_representative_name(bytes),
-                Error::<T>::EmptyAccountName
-            );
-            bytes
-                .to_vec()
-                .try_into()
-                .map_err(|_| Error::<T>::EmptyAccountName.into())
+        })
+        .collect();
+        signers.sort_unstable();
+        signers.dedup();
+        signers
+    }
+
+    pub fn registry_appointment_weight(
+        actor: &[u8],
+        target: &[u8],
+    ) -> frame_support::weights::Weight {
+        use entitybase::institution_governance::RegistryAppointmentAuthority;
+        use frame_support::weights::Weight;
+        let Some(authority) = RegistryAppointmentAuthority::for_actor(actor, target) else {
+            return Weight::zero();
         };
-        let [
-            full_name,
-            short_name,
-            full_name_zh,
-            short_name_zh,
-            full_name_en,
-            short_name_en,
-        ] = &registration.names;
-        let now = frame_system::Pallet::<T>::block_number();
-        let person_cid: CidNumberOf<T> = representative
-            .person_cid
-            .clone()
-            .try_into()
-            .map_err(|_| Error::<T>::InvalidAssignmentPerson)?;
-        let info = InstitutionInfo {
-            full_name: name(full_name)?,
-            short_name: name(short_name)?,
-            full_name_zh: name(full_name_zh)?,
-            short_name_zh: name(short_name_zh)?,
-            full_name_en: name(full_name_en)?,
-            short_name_en: name(short_name_en)?,
-            town_code: registration
-                .town_code
-                .clone()
-                .try_into()
-                .map_err(|_| Error::<T>::InvalidInstitutionCode)?,
-            legal_representative: Some(entitybase::LegalRepresentative {
-                family_name: name(&representative.family_name)?,
-                given_name: name(&representative.given_name)?,
-                person_cid: person_cid.clone(),
-            }),
+        let cid = CidNumberOf::<T>::truncate_from(actor.to_vec());
+        let people = [
+            authority.commissioner_role(),
+            entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR,
+        ]
+        .into_iter()
+        .map(|role| {
+            InstitutionRoleAssignments::<T>::decode_len(
+                &cid,
+                RoleCodeOf::truncate_from(role.to_vec()),
+            )
+            .unwrap_or(0) as u64
+        })
+        .sum::<u64>();
+        T::DbWeight::get()
+            .reads(10u64.saturating_add(people.saturating_mul(10)))
+            .saturating_add(Weight::from_parts(60_000_000, 18_000).saturating_mul(people))
+    }
+
+    /// 校验公权机构生命周期允许的机构码。 / Check the institutional code allowed by the public authority lifecycle.
+    pub(crate) fn ensure_lifecycle_institution_code(
+        institution_code: &InstitutionCode,
+    ) -> DispatchResult {
+        ensure!(
+            genesis::cid::code::is_public_legal_code(institution_code)
+                || genesis::cid::code::is_fixed_governance_code(institution_code)
+                || genesis::cid::code::is_unincorporated_code(institution_code),
+            Error::<T>::InvalidInstitutionCode
+        );
+        Ok(())
+    }
+}
+
+
+// The Runtime genesis builder calls this after citizen identities have been bound.
+impl<T: Config> Pallet<T> {
+    pub fn seed_genesis_institutions() {
+        use genesis::cid::country::{
+            country_cb::COUNTRY_CB, country_ch::COUNTRY_CH, country_jc::COUNTRY_JC,
+            country_jy::COUNTRY_JY, country_lf::COUNTRY_LF, country_sf::COUNTRY_SF,
+            country_zf::COUNTRY_ZF,
+        };
+        for node in COUNTRY_CB.iter() {
+            let cid = Self::seed_genesis_institution(node.cid_number, [
+                node.full_name, node.short_name, node.full_name_zh,
+                node.short_name_zh, node.full_name_en, node.short_name_en,
+            ], Some((node.main_account, node.pay_account)));
+            Self::seed_fixed_roles(&cid).expect("genesis reserve committee roles");
+        }
+        for node in COUNTRY_CH.iter() {
+            let cid = Self::seed_genesis_institution(node.cid_number, [
+                node.full_name, node.short_name, node.full_name_zh,
+                node.short_name_zh, node.full_name_en, node.short_name_en,
+            ], Some((node.main_account, node.pay_account)));
+            Self::seed_fixed_roles(&cid).expect("genesis reserve bank roles");
+        }
+        // These catalogs deliberately retain their existing genesis write order.
+        macro_rules! seed_catalog {
+            ($catalog:expr) => {
+                for node in $catalog.iter() {
+                    Self::seed_genesis_institution(node.cid_number, [
+                        node.full_name, node.short_name, node.full_name_zh,
+                        node.short_name_zh, node.full_name_en, node.short_name_en,
+                    ], Some((node.main_account, node.pay_account)));
+                }
+            }
+        }
+        seed_catalog!(COUNTRY_ZF);
+        seed_catalog!(COUNTRY_JC);
+        seed_catalog!(COUNTRY_SF);
+        seed_catalog!(COUNTRY_LF);
+        seed_catalog!(COUNTRY_JY);
+
+        let njd = COUNTRY_SF.iter().find(|node| {
+            genesis::cid::code::institution_code_from_cid_number(node.cid_number)
+                == Some(genesis::cid::code::NJD)
+        }).expect("genesis judicial institution");
+        let cid = njd.cid_number.as_bytes().to_vec().try_into().expect("genesis judicial CID");
+        Self::seed_fixed_roles(&cid).expect("genesis judicial roles");
+        Self::seed_federal_registry_roles();
+        Self::seed_security_office_appointments();
+        genesis::cid::official_derive::for_each_public_institution(|item| {
+            Self::seed_genesis_institution(item.cid_number, [
+                item.full_name, item.short_name, item.full_name_zh,
+                item.short_name_zh, item.full_name_en, item.short_name_en,
+            ], None);
+        });
+        Self::seed_genesis_registrars();
+    }
+
+    /// 只对创世目录写入归属，市镇公权机构使用目录中对应的市注册局。 / Seed registrar ownership from the genesis directory.
+    fn seed_genesis_registrars() {
+        use entitybase::roles::requires_municipal_registrar;
+        use genesis::cid::{country::country_zf::FEDERAL_REGISTRY_CID, number::cid_scope_codes};
+        let federal: CidNumberOf<T> = FEDERAL_REGISTRY_CID.as_bytes().to_vec().try_into()
+            .expect("genesis federal registrar CID");
+        let cities: sp_std::collections::btree_map::BTreeMap<_, _> = Institutions::<T>::iter()
+            .filter(|(_, info)| info.institution_code == *b"CREG")
+            .map(|(cid, _)| (cid_scope_codes(&cid).expect("genesis municipal registry jurisdiction"), cid))
+            .collect();
+        for (cid, info) in Institutions::<T>::iter() {
+            let registrar = if requires_municipal_registrar(info.institution_code) {
+                let scope = cid_scope_codes(&cid).expect("genesis institution jurisdiction");
+                cities.get(&scope).expect("genesis institution has a municipal registry")
+            } else {
+                &federal
+            };
+            if !InstitutionRegistrarByCid::<T>::contains_key(&cid) {
+                InstitutionRegistrarByCid::<T>::insert(&cid, registrar);
+            }
+        }
+    }
+
+    fn seed_genesis_institution(
+        cid_text: &str,
+        names: [&str; 6],
+        main_and_pay: Option<([u8; 32], [u8; 32])>,
+    ) -> CidNumberOf<T> {
+        use genesis::cid::{code, number};
+        let parts = number::parse_cid_number_parts(cid_text).expect("genesis institution CID");
+        let code = parts.institution;
+        if main_and_pay.is_none() {
+            assert!(code::is_public_legal_code(&code), "genesis template must be public");
+        }
+        let cid: CidNumberOf<T> = cid_text.as_bytes().to_vec().try_into().expect("genesis CID fits");
+        let [full_name, short_name, full_name_zh, short_name_zh, full_name_en, short_name_en] =
+            names.map(|name| AccountNameOf::<T>::try_from(name.as_bytes().to_vec()).expect("genesis institution name fits"));
+        let now = BlockNumberFor::<T>::default();
+        Institutions::<T>::insert(&cid, InstitutionInfo {
+            full_name, short_name, full_name_zh, short_name_zh, full_name_en, short_name_en,
+            town_code: Default::default(),
+            legal_representative: None,
             institution_code: code,
             created_at: now,
-        };
-        Self::update_name_index(
-            &cid,
-            [b""; 3],
-            [&info.full_name, &info.full_name_zh, &info.full_name_en],
-        )?;
-        let reference = institution_governance::registration_reference(
-            crate::MODULE_TAG,
-            &(&cid, &actor, &role, &registration),
-        );
-        Institutions::<T>::insert(&cid, info);
-        InstitutionRegistrarByCid::<T>::insert(&cid, &actor);
-        Self::store_default_legal_representative_role(&cid)?;
-        let legal_role: RoleCodeOf = institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE
-            .to_vec()
-            .try_into()
-            .map_err(|_| Error::<T>::InvalidRoleCode)?;
-        let assignment = InstitutionAssignment {
-            cid_number: cid.clone(),
-            person_cid,
-            role_code: legal_role.clone(),
-            term_start: 0,
-            term_end: 0,
-            assignment_source: InstitutionAssignmentSource::Registry,
-            assignment_source_ref: reference
-                .to_vec()
-                .try_into()
-                .map_err(|_| Error::<T>::AssignmentSourceRefEmpty)?,
-            assignment_status: InstitutionAssignmentStatus::Active,
-        };
-        InstitutionRoleAssignments::<T>::try_mutate(&cid, &legal_role, |rows| {
-            rows.try_push(assignment)
-                .map_err(|_| Error::<T>::TooManyInstitutionAssignments)
-        })?;
-
-        let kinds = institution_constraints::required_protocol_account_kinds(code, &cid, parent)
-            .ok_or(Error::<T>::InvalidInstitutionCode)?;
-        for kind in kinds {
-            let name = primitives::account_derive::institution_protocol_account_name(*kind);
-            let (account_id, _) = Self::derive_institution_account(&cid, name)?;
-            ensure!(
-                !AccountRegisteredCid::<T>::contains_key(&account_id),
-                Error::<T>::AccountAlreadyExists
-            );
-            ensure!(
-                !T::InstitutionQuery::account_exists(&account_id),
-                Error::<T>::AccountAlreadyExists
-            );
-            let account_name: AccountNameOf<T> = name
-                .to_vec()
-                .try_into()
-                .map_err(|_| Error::<T>::EmptyAccountName)?;
-            InstitutionAccounts::<T>::insert(
-                &cid,
-                &account_name,
-                InstitutionAccountInfo {
-                    account_id: account_id.clone(),
-                    initial_balance: BalanceOf::<T>::zero(),
-                    created_at: now,
-                },
-            );
-            AccountRegisteredCid::<T>::insert(
-                &account_id,
-                RegisteredInstitution {
-                    cid_number: cid.clone(),
-                    account_name,
-                },
-            );
-            <T::OnAccountRegistered as OnNewAccount<T::AccountId>>::on_new_account(&account_id);
-        }
-
-        Self::deposit_event(Event::<T>::InstitutionRegistered {
-            cid_number: cid,
-            registrar_cid_number: actor,
-            submitter: registrar,
         });
-        Ok(())
+        Self::store_default_legal_representative_role(&cid).expect("genesis legal representative role");
+        if code == code::FSC && main_and_pay.is_some() {
+            Self::store_genesis_director_role(&cid).expect("genesis security office director role");
+        }
+        Self::seed_protocol_accounts(&cid, code, main_and_pay, now);
+        cid
     }
 }

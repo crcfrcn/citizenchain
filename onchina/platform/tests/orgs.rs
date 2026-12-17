@@ -10,7 +10,7 @@ macro_rules! orgs_tests {
                 person_cid: crate::testing::person_cid(),
                 roles: vec![crate::authentication::login::AdminRole { code: "FEDERAL_REGISTRY_COMMISSIONER".into(), province: None, city: None, town: None }],
                 account_id: format!("0x{}", "11".repeat(32)),
-                institution_cid_number: primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID.into(),
+                institution_cid_number: genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.into(),
                 institution_code: "FRG".into(),
                 admin_level: Some("NATIONAL".into()),
                 family_name: "测试".into(),
@@ -223,7 +223,7 @@ macro_rules! orgs_tests {
         #[test]
         fn funds_quote_checks_execution_and_operation_against_their_own_balances() {
             let insufficient_source = "转出账户余额不足以支付本金和执行手续费，须保留链上最低余额";
-            let insufficient_pay = "本机构公民付账户余额不足以支付提案操作费";
+            let insufficient_pay = "签署钱包余额不足以支付操作费";
             assert_eq!(super::funds_fees(1_000, true, 111, 1_221, 121), Ok((110, 10)));
             assert_eq!(super::funds_fees(1_000, false, 111, 1_121, 121), Ok((10, 10)));
             assert_eq!(super::funds_fees(1_000, true, 111, 1_220, 1_000), Err(insufficient_source));
@@ -273,35 +273,9 @@ macro_rules! orgs_tests {
                     proposer_role_code: b"R1".to_vec(),
                 };
                 let call = encode_propose_institution_governance(&args);
-                assert_eq!(call.call_data[..2], [if is_private { 31 } else { 30 }, 8]);
+                assert_eq!(call.call_data[..2], [if is_private { 31 } else { 30 }, 4]);
                 let decoded = runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
                 assert_eq!(decoded.encode(), call.call_data);
-            }
-        }
-        #[test]
-        fn registration_action_only_encodes_appointments() {
-            for is_private in [false, true] {
-                let args = RegisterInstitutionRolesArgs {
-                    is_private,
-                    cid_number: b"target".to_vec(),
-                    action: entitybase::InstitutionRoleRegistration {
-                        assignment_changes: action().assignment_changes,
-                    },
-                    institution_code: *b"CREG",
-                    actor_cid_number: b"actor".to_vec(),
-                    actor_role_code: b"R1".to_vec(),
-                    expected_state_hash: [7; 32],
-                };
-                let call = encode_register_institution_roles(&args);
-                let decoded = runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
-                assert_eq!(decoded.encode(), call.call_data);
-                assert_eq!(
-                    call.action,
-                    chain_action_code(if is_private { 31 } else { 30 }, 9)
-                );
-                let mut broken = call.call_data;
-                broken.push(0);
-                assert!(runtime::RuntimeCall::decode_all(&mut broken.as_slice()).is_err());
             }
         }
         #[test]
@@ -318,40 +292,29 @@ macro_rules! orgs_tests {
             assert_eq!(decoded, mutation);
         }
         #[test]
-        fn account_lifecycle_calls_preserve_original_indices_and_values() {
+        fn account_lifecycle_calls_use_current_indices_and_values() {
             let add = encode_propose_add_institution_account(&ProposeAddInstitutionAccountArgs {
                 is_private: false,
                 cid_number: b"fixture".to_vec(),
                 account_names: vec!["账户".as_bytes().to_vec()],
-                proposer_role_code: b"R1".to_vec(),
+                request_id: Some(7),
             });
-            assert_eq!(add.call_data[..2], [30, 7]);
+            assert_eq!(add.call_data[..2], [30, 5]);
             let decoded = runtime::RuntimeCall::decode_all(&mut add.call_data.as_slice()).unwrap();
             assert_eq!(decoded.encode(), add.call_data);
             let close = encode_propose_close_institution(&ProposeCloseInstitutionArgs {
                 is_private: true,
                 actor_cid_number: b"fixture".to_vec(),
-                proposer_role_code: b"R1".to_vec(),
+                request_id: Some(7),
                 institution_account_id: [1; 32],
-                beneficiary_account_id: [2; 32],
             });
-            assert_eq!(close.call_data[..2], [31, 1]);
+            assert_eq!(close.call_data[..2], [31, 6]);
             assert!(runtime::RuntimeCall::decode_all(&mut close.call_data.as_slice()).is_ok());
         }
 
         #[test]
         fn funds_calls_decode_with_exact_existing_runtime_arguments_and_no_tail() {
             let source=[41;32]; let target=[42;32];
-            for safety in [false,true] {
-                let call=encode_funds_transfer(b"institution",b"TREASURY",source,target,u128::MAX,b"memo",safety);
-                let decoded=runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
-                assert_eq!(decoded.encode(),call.call_data);
-                assert!(matches!(decoded,runtime::RuntimeCall::Multisig(_)));
-                assert_eq!(call.call_data[..2],[17,u8::from(safety)]);
-                let args=&call.call_data[2..];
-                let prefix=if safety {(b"institution".to_vec(),b"TREASURY".to_vec()).encode()}else{(Some(b"institution".to_vec()),Some(b"TREASURY".to_vec())).encode()};
-                assert_eq!(args,[prefix,(source,target,u128::MAX,b"memo".to_vec()).encode()].concat());
-            }
             {
                 let payment = entitybase::payment::InstitutionPayment {
                     kind: entitybase::payment::InstitutionPaymentKind::Native,
@@ -360,7 +323,7 @@ macro_rules! orgs_tests {
                     amount: u128::MAX, remark: b"memo".to_vec().try_into().unwrap(),
                 };
                 let (action, call_data) = crate::chain_runtime::institution_payment_call(&payment, Some(u128::MAX));
-                assert_eq!(action, 0x1103);
+                assert_eq!(action, 0x1101);
                 let call = ChainCall { action, call_data };
                 let decoded=runtime::RuntimeCall::decode_all(&mut call.call_data.as_slice()).unwrap();
                 assert_eq!(decoded.encode(),call.call_data);
@@ -398,8 +361,8 @@ macro_rules! orgs_tests {
         use super::*;
         use codec::{DecodeAll, Encode};
         fn fixture() -> RegistrationSnapshot {
-            let cid = primitives::cid::generator::generate_cid_number(
-                primitives::cid::generator::GenerateCidNumberInput {
+            let cid = genesis::cid::generator::generate_cid_number(
+                genesis::cid::generator::GenerateCidNumberInput {
                     public_key: "role-fixture",
                     p1: "1",
                     province_code: "GD",
@@ -580,7 +543,7 @@ macro_rules! orgs_tests {
         }
         #[test]
         fn unassigned_roles_and_unique_legal_seat_are_visible_without_member_list() {
-            use primitives::institution_constraints::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
+            use entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
 
             let s = fixture();
             let state = s.governance_state(&[]).unwrap();
@@ -598,6 +561,7 @@ macro_rules! orgs_tests {
             assert!(json.get("members").is_none());
             assert!(json.get("walletRevision").is_none());
             assert!(json.get("registrationStateHash").is_some());
+            assert!(json.get("registrationRoles").is_none());
         }
         #[test]
         fn retained_assignments_preserve_real_provenance_and_do_not_infer_a_wallet() {
@@ -630,7 +594,7 @@ macro_rules! orgs_tests {
                 role_code: "R_EDIT".into(),
                 assignments: vec![target(person.clone()), target(person)],
             };
-            assert!(crate::institutions::parse_role_action(&s, &[], &[c], true).is_err());
+            assert!(crate::institutions::parse_role_action(&s, &[], &[c]).is_err());
         }
         #[test]
         fn same_person_may_hold_different_roles_while_legal_seat_cannot_overfill() {
@@ -646,12 +610,12 @@ macro_rules! orgs_tests {
                     assignments: vec![target(person.clone())],
                 },
             ];
-            assert!(crate::institutions::parse_role_action(&s, &[], &changes, false).is_ok());
+            assert!(crate::institutions::parse_role_action(&s, &[], &changes).is_ok());
             let mut changes = changes;
             changes[1]
                 .assignments
                 .push(target(crate::testing::person_for("CTZN", "second")));
-            assert!(crate::institutions::parse_role_action(&s, &[], &changes, false).is_err());
+            assert!(crate::institutions::parse_role_action(&s, &[], &changes).is_err());
         }
         #[test]
         fn public_rejects_residents_private_accepts_them_without_preregistering_members() {
@@ -660,9 +624,9 @@ macro_rules! orgs_tests {
                 role_code: "R_EDIT".into(),
                 assignments: vec![target(crate::testing::person_for("NATP", "resident"))],
             };
-            assert!(crate::institutions::parse_role_action(&s, &[], &[change.clone()], true).is_err());
+            assert!(crate::institutions::parse_role_action(&s, &[], &[change.clone()]).is_err());
             s.owner = EntityPallet::Private;
-            assert!(crate::institutions::parse_role_action(&s, &[], &[change], true).is_ok());
+            assert!(crate::institutions::parse_role_action(&s, &[], &[change]).is_ok());
         }
         #[test]
         fn new_roles_require_positive_bounded_seats_and_exact_permission_operations() {
@@ -681,14 +645,14 @@ macro_rules! orgs_tests {
                 }],
                 assignments: vec![target(crate::testing::person_cid())],
             };
-            assert!(crate::institutions::parse_role_action(&s, &[create.clone()], &[], true).is_ok());
+            assert!(crate::institutions::parse_role_action(&s, &[create.clone()], &[]).is_ok());
             for seats in [None, Some(0), Some(4)] {
                 create.seats = seats;
-                assert!(crate::institutions::parse_role_action(&s, &[create.clone()], &[], true).is_err());
+                assert!(crate::institutions::parse_role_action(&s, &[create.clone()], &[]).is_err());
             }
             create.seats = Some(1);
             create.role_code = Some("CLIENT_CODE".into());
-            assert!(crate::institutions::parse_role_action(&s, &[create], &[], true).is_err());
+            assert!(crate::institutions::parse_role_action(&s, &[create], &[]).is_err());
         }
         #[test]
         fn rename_cannot_change_capacity_permissions_or_fixed_legal_role() {
@@ -703,30 +667,13 @@ macro_rules! orgs_tests {
                 permissions: vec![],
                 assignments: vec![],
             };
-            assert!(crate::institutions::parse_role_action(&s, &[mutation.clone()], &[], false).is_ok());
+            assert!(crate::institutions::parse_role_action(&s, &[mutation.clone()], &[]).is_ok());
             mutation.seats = Some(3);
-            assert!(crate::institutions::parse_role_action(&s, &[mutation.clone()], &[], false).is_err());
+            assert!(crate::institutions::parse_role_action(&s, &[mutation.clone()], &[]).is_err());
             mutation.seats = None;
             mutation.role_code = Some("LR".into());
-            assert!(crate::institutions::parse_role_action(&s, &[mutation], &[], false).is_err());
+            assert!(crate::institutions::parse_role_action(&s, &[mutation], &[]).is_err());
         }
-        #[test]
-        fn registration_selection_never_silently_chooses_another_role() {
-            let roles = [
-                RegistrationRoleChoice {
-                    role_code: "R1".into(),
-                    role_name: "岗位一".into(),
-                },
-                RegistrationRoleChoice {
-                    role_code: "R2".into(),
-                    role_name: "岗位二".into(),
-                },
-            ];
-            assert!(select_registration_role(&roles, None).is_err());
-            assert_eq!(select_registration_role(&roles, Some("R2")).unwrap(), "R2");
-            assert!(select_registration_role(&roles, Some("R3")).is_err());
-        }
-
         #[test]
         fn configuration_qr_round_trips_runtime_payload_and_verifies_wallet_signature() {
             use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
@@ -735,7 +682,7 @@ macro_rules! orgs_tests {
             };
             use sp_core::{sr25519, Pair as _};
             let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"), "/../../runtime/primitives/tests/fixtures/call.json"
+                env!("CARGO_MANIFEST_DIR"), "/../../runtime/genesis/gold/call.json"
             ))).unwrap();
             let vector = &fixture["institution_configuration_approval"];
             let bytes = |key: &str| hex::decode(vector[key].as_str().unwrap().trim_start_matches("0x")).unwrap();
@@ -744,7 +691,7 @@ macro_rules! orgs_tests {
             let account = format!("0x{}", hex::encode(pair.public().0));
             let qr = crate::qr::build_sign_request_bytes(
                 "institution-approval-fixture", 1_900_000_000, 1_900_000_300, &account, &raw,
-                primitives::sign::QR_ACTION_INSTITUTION_CONFIGURATION_APPROVAL,
+                genesis::sign::QR_ACTION_INSTITUTION_CONFIGURATION_APPROVAL,
             ).unwrap();
             let qr: serde_json::Value = serde_json::from_str(&qr).unwrap();
             let raw = URL_SAFE_NO_PAD.decode(qr["b"]["d"].as_str().unwrap()).unwrap();
@@ -765,7 +712,7 @@ macro_rules! orgs_tests {
         #[test]
         fn configuration_review_preserves_both_roles_for_one_person() {
             use entitybase::institution_governance::{ConfigurationSigner, ConfigurationState};
-            use primitives::institution_constraints::ROLE_CODE_SYSTEM_ADMINISTRATOR;
+            use entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR;
             let person = crate::testing::person_cid();
             let mut encoded = Some(ConfigurationState {
                 hash: [7; 32],
@@ -785,17 +732,6 @@ macro_rules! orgs_tests {
         }
 
         #[test]
-        fn registration_cannot_replace_protected_legal_assignments() {
-            let s = fixture();
-            let changes = [crate::institutions::InstitutionAssignmentChangeInput {
-                role_code: "LR".into(),
-                assignments: vec![target(crate::testing::person_cid())],
-            }];
-            assert!(crate::institutions::parse_role_action(&s, &[], &changes, true).is_err());
-            assert!(crate::institutions::parse_role_action(&s, &[], &changes, false).is_ok());
-        }
-
-        #[test]
         fn ordinary_configure_preserves_or_explicitly_replaces_assignments() {
             let s = fixture();
             let mut configure = crate::institutions::InstitutionRoleMutationInput {
@@ -808,18 +744,17 @@ macro_rules! orgs_tests {
                 permissions: vec![],
                 assignments: vec![],
             };
-            assert!(crate::institutions::parse_role_action(&s, &[configure.clone()], &[], false).is_err());
+            assert!(crate::institutions::parse_role_action(&s, &[configure.clone()], &[]).is_err());
             let clear = crate::institutions::InstitutionAssignmentChangeInput {
                 role_code: "R_EDIT".into(),
                 assignments: vec![],
             };
             assert!(
-                crate::institutions::parse_role_action(&s, &[configure.clone()], &[clear], false).is_ok()
+                crate::institutions::parse_role_action(&s, &[configure.clone()], &[clear]).is_ok()
             );
-            assert!(crate::institutions::parse_role_action(&s, &[configure.clone()], &[], true).is_err());
             configure.active = Some(true);
             configure.role_code = Some("LR".into());
-            assert!(crate::institutions::parse_role_action(&s, &[configure], &[], false).is_err());
+            assert!(crate::institutions::parse_role_action(&s, &[configure], &[]).is_err());
         }
     };
 
@@ -836,7 +771,7 @@ macro_rules! orgs_tests {
             let actor = format!("0x{}", "11".repeat(32));
             let cid = format!(
                 "GZ018-CREG{}-000000001-2026",
-                primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
             let mut inst: Institution = serde_json::from_value(serde_json::json!({
                 "status":"ACTIVE", "subjectProperty":"G", "chainStatus":"ACTIVE_ON_CHAIN",
@@ -937,8 +872,12 @@ macro_rules! orgs_tests {
             let input: crate::institutions::UpdateInstitutionInput =
                 serde_json::from_value(serde_json::json!({ "parentCidNumber": "fixture-parent" })).unwrap();
             assert_eq!(input.parent_cid_number.as_deref(), Some("fixture-parent"));
+            let clear: crate::institutions::UpdateInstitutionInput =
+                serde_json::from_value(serde_json::json!({ "clearParent": true })).unwrap();
+            assert!(clear.clear_parent);
+            assert!(clear.parent_cid_number.is_none());
             assert!(serde_json::from_value::<crate::institutions::UpdateInstitutionInput>(serde_json::json!({})).is_ok());
-            for field in ["familyName", "givenName", "representativeCid", "photoPath", "photoName", "photoMime", "photoSize"] {
+            for field in ["fullName", "familyName", "givenName", "representativeCid", "photoPath", "photoName", "photoMime", "photoSize"] {
                 let value = serde_json::json!({field: "forbidden"});
                 assert!(serde_json::from_value::<crate::institutions::UpdateInstitutionInput>(value).is_err(), "{field}");
             }
@@ -946,7 +885,7 @@ macro_rules! orgs_tests {
 
         fn information_fixture(number: u32) -> Institution {
             let digits = format!("{number:09}");
-            let check = primitives::cid::number::checksum_char_m1(&format!("GZ018UNIN{digits}2026"), false);
+            let check = genesis::cid::number::checksum_char_m1(&format!("GZ018UNIN{digits}2026"), false);
             serde_json::from_value(serde_json::json!({
                 "status":"ACTIVE", "subjectProperty":"F", "chainStatus":"ACTIVE_ON_CHAIN",
                 "cidNumber":format!("GZ018-UNIN{check}-{digits}-2026"),
@@ -989,7 +928,7 @@ macro_rules! orgs_tests {
             });
             db.upsert_institution_row(&latest).unwrap();
             let before = db.get_institution_with_accounts(&original.cid_number).unwrap().unwrap();
-            let saved = db.update_institution_parent(&original, Some("fixture-new-parent")).unwrap().unwrap();
+            let saved = db.update_institution_parent(&original, Some(Some("fixture-new-parent"))).unwrap().unwrap();
             let mut expected = serde_json::to_value(&before.0).unwrap();
             expected["parentCidNumber"] = serde_json::json!("fixture-new-parent");
             assert_eq!(serde_json::to_value(&saved).unwrap(), expected);
@@ -999,7 +938,7 @@ macro_rules! orgs_tests {
                 .collect::<Vec<_>>();
             assert_eq!(accounts(before.1), accounts(after.1));
             assert_eq!(db.read_legal_representative_photo(photo.file_path).unwrap().unwrap().content, b"synthetic-photo");
-            assert!(db.update_institution_parent(&original, Some("fixture-stale-parent")).unwrap().is_none());
+            assert!(db.update_institution_parent(&original, Some(Some("fixture-stale-parent"))).unwrap().is_none());
             assert_eq!(db.get_institution_with_accounts(&original.cid_number).unwrap().unwrap().0.parent_cid_number.as_deref(), Some("fixture-new-parent"));
         }
 
@@ -1013,13 +952,13 @@ macro_rules! orgs_tests {
             let current = db.get_institution_with_accounts(&inst.cid_number).unwrap().unwrap().0;
             let unchanged = db.update_institution_parent(&current, None).unwrap().unwrap();
             assert_eq!(serde_json::to_value(&unchanged).unwrap(), serde_json::to_value(&current).unwrap());
-            let saved = db.update_institution_parent(&current, Some("fixture-parent")).unwrap().unwrap();
+            let saved = db.update_institution_parent(&current, Some(Some("fixture-parent"))).unwrap().unwrap();
             assert!(saved.legal_representative.is_none());
             assert!(saved.photo_path.is_none());
             assert_eq!(saved.parent_cid_number.as_deref(), Some("fixture-parent"));
             let mut moved = saved.clone();
             moved.city_code = "019".into();
-            assert!(db.update_institution_parent(&moved, Some("fixture-denied")).unwrap().is_none());
+            assert!(db.update_institution_parent(&moved, Some(Some("fixture-denied"))).unwrap().is_none());
         }
     };
 

@@ -227,7 +227,7 @@ citizenchain/
 │   ├── guard/                  # 憲法和鏈狀態守衛
 │   └── src/                    # 節點宿主、RPC、啟動與生命週期
 ├── runtime/
-│   ├── primitives/             # 共享類型、國別資料、身分、費用等規則
+│   ├── genesis/             # 共享類型、國別資料、身分、費用等規則
 │   ├── transaction/crosschain/ # 轉帳協議與上游 AMM 薄適配
 │   ├── votingengine/           # 共用投票引擎
 │   ├── entity/                 # 公權與私權機關

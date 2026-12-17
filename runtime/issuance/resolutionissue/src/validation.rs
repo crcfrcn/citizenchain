@@ -3,7 +3,7 @@
 use crate::pallet::{AllocationOf, BalanceOf, Config, Error, Pallet};
 use codec::Decode;
 use frame_support::{dispatch::DispatchResult, ensure, BoundedVec};
-use primitives::cid::country::country_cb::COUNTRY_CB;
+use genesis::cid::country::country_cb::COUNTRY_CB;
 use sp_runtime::traits::{CheckedAdd, Zero};
 use sp_std::collections::btree_set::BTreeSet;
 

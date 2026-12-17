@@ -12,7 +12,7 @@ use engingcore::{
 
 use frame_support::{assert_noop, assert_ok, derive_impl, traits::ConstU32, traits::Hooks};
 use frame_system as system;
-use primitives::cid::country::{country_cb::COUNTRY_CB, country_ch::COUNTRY_CH};
+use genesis::cid::country::{country_cb::COUNTRY_CB, country_ch::COUNTRY_CH};
 use sp_runtime::{traits::IdentityLookup, AccountId32, BuildStorage};
 
 type Block = frame_system::mocking::MockBlock<Test>;
@@ -40,6 +40,8 @@ mod runtime {
     pub type VotingEngine = engingcore;
     #[runtime::pallet_index(2)]
     pub type JointVote = super;
+    #[runtime::pallet_index(3)]
+    pub type CitizenVote = citizenvote;
 }
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
@@ -145,9 +147,9 @@ impl TestAdminProvider {
             return Vec::new();
         };
         let expected_role = if matches!(code, engingcore::NRC | engingcore::PRC) {
-            primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+            entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
         } else if code == engingcore::PRB {
-            primitives::governance_skeleton::ROLE_CODE_DIRECTOR
+            entitybase::roles::ROLE_CODE_DIRECTOR
         } else {
             return Vec::new();
         };
@@ -200,13 +202,20 @@ impl engingcore::Config for Test {
     type MaxSnapshotVoters = ConstU32<32>;
     type TimeProvider = TestTimeProvider;
     type WeightInfo = ();
-    type TrackHandlers = (JointVote, ());
-    type LegislationVoteResultCallback = ();
-    type ElectionVoteResultCallback = ();
+    type TrackHandlers = (JointVote, (CitizenVote, ()));
+    type LegislateVoteResultCallback = ();
+    type CitizenVoteResultCallback = ();
 }
 
 impl Config for Test {
     type RuntimeEvent = RuntimeEvent;
+    type InstitutionRoleProvider = TestAdminProvider;
+    type WeightInfo = ();
+}
+
+impl citizenvote::Config for Test {
+    type RuntimeEvent = RuntimeEvent;
+    type MaxElectionCandidates = ConstU32<8>;
     type InstitutionRoleProvider = TestAdminProvider;
     type WeightInfo = ();
 }
@@ -291,7 +300,7 @@ fn create_joint_proposal() -> u128 {
     let proposer_subject =
         engingcore::types::AuthorizationSubject::Institution(engingcore::types::RoleSubject {
             cid_number: nrc_cid_number().try_into().expect("bounded NRC CID"),
-            role_code: primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+            role_code: entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
                 .to_vec()
                 .try_into()
                 .expect("bounded committee role"),
@@ -300,9 +309,9 @@ fn create_joint_proposal() -> u128 {
         .into_iter()
         .map(|(code, cid)| {
             let role_code = if matches!(code, engingcore::NRC | engingcore::PRC) {
-                primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+                entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
             } else {
-                primitives::governance_skeleton::ROLE_CODE_DIRECTOR
+                entitybase::roles::ROLE_CODE_DIRECTOR
             };
             engingcore::types::AuthorizationSubject::Institution(engingcore::types::RoleSubject {
                 cid_number: cid.try_into().expect("bounded joint CID"),
@@ -350,9 +359,9 @@ fn finalize_institution(
         admins.len().saturating_sub(threshold).saturating_add(1)
     };
     let voter_role_code: engingcore::RoleCode = if institution_code == engingcore::PRB {
-        primitives::governance_skeleton::ROLE_CODE_DIRECTOR
+        entitybase::roles::ROLE_CODE_DIRECTOR
     } else {
-        primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+        entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
     }
     .to_vec()
     .try_into()
@@ -379,7 +388,7 @@ fn seat_wallet(cid: &'static str, index: usize) -> AccountId32 {
 }
 
 fn seat_wallets(cid: &'static str) -> Vec<AccountId32> {
-    let seats = primitives::governance_skeleton::fixed_institution_by_cid(cid.as_bytes())
+    let seats = entitybase::institution::fixed_institution_by_cid(cid.as_bytes())
         .expect("测试机构存在固定席位").expected_len;
     (0..seats as usize).map(|index| seat_wallet(cid, index)).collect()
 }

@@ -16,7 +16,7 @@ use frame_support::{dispatch::GetDispatchInfo,traits::Get};
 
 const TRANSFER_RPC_TIMEOUT: Duration = Duration::from_secs(45);
 
-const EXISTENTIAL_DEPOSIT_FEN: u128 = primitives::core_const::ACCOUNT_EXISTENTIAL_DEPOSIT;
+const EXISTENTIAL_DEPOSIT_FEN: u128 = genesis::core_const::ACCOUNT_EXISTENTIAL_DEPOSIT;
 
 // 1.11 元 / 1.11 yuan
 const MAX_TRANSFER_REMARK_BYTES: usize = 99;
@@ -35,7 +35,7 @@ pub fn parse_amount_fen(value: &str) -> Result<u128, String> {
 }
 
 pub(crate) fn calculate_transfer_fee(amount_fen: u128, remark: &str) -> u128 {
-    primitives::fee_policy::calculate_transfer_fee(amount_fen, !remark.is_empty())
+    genesis::core_const::calculate_transfer_fee(amount_fen, !remark.is_empty())
 }
 
 fn validate_transfer_count(mode:crate::types::TransferMode,count:usize)->Result<(),String>{

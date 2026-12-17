@@ -227,7 +227,7 @@ citizenchain/
 │   ├── guard/                  # Constitution and chain state guards
 │   └── src/                    # Node hosting, RPC, startup and lifecycle
 ├── runtime/
-│   ├── primitives/             # Sharing type, country data, identity, fees and other rules
+│   ├── genesis/             # Sharing type, country data, identity, fees and other rules
 │   ├── transaction/crosschain/ # Transfer protocol and upstream AMM thin adaptation
 │   ├── votingengine/           # Shared voting engine
 │   ├── entity/                 # Public and private institutions

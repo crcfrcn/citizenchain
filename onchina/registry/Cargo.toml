@@ -43,11 +43,15 @@ subxt = { version = "0.43.1", default-features = false, features = ["jsonrpsee",
 async-trait = "=0.1.92"
 sp-core = { workspace = true, default-features = true }
 sp-crypto-hashing = { workspace = true, default-features = true }
-primitives = { path = "../../runtime/primitives" }
+identity = { path = "../../runtime/other/identity" }
+genesis = { path = "../../runtime/genesis" }
 codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase" }
 
 [dev-dependencies]
+axum-server = { version = "=0.8.0", features = ["tls-rustls-no-provider"] }
+rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "=0.13.2", default-features = false, features = ["ring", "pem"] }
 # 仅开发测试链接所属公共辅助，正式包不启用测试特性。 / Only the development test link belongs to the public assistance, and the official package does not enable the test features.
 onchina = { path = "../platform", features = ["test-support"] }
 tower = { version = "=0.5.3", features = ["util"] }

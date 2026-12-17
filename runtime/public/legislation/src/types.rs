@@ -2,7 +2,7 @@
 
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::pallet_prelude::Debug;
-use legislationvote::RepresentativeVoteRule;
+use legislatevote::RepresentativeVoteRule;
 use scale_info::TypeInfo;
 
 /// 法律层级。宪法为最高层级,只能由国家立法院按宪法第十九条修改。 / Legal hierarchy. The Constitution is the highest level and can only be amended by the Legislative Yuan in accordance with Article 19 of the Constitution.

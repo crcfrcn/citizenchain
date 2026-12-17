@@ -97,7 +97,7 @@ pub(crate) fn rpc(url: &str, method: &str, params: Value) -> Result<Value, Strin
         method,
         params,
         crate::transaction::rpc_timeout(),
-        2 * primitives::core_const::MAX_BLOCK_BYTES as u64
+        2 * genesis::core_const::MAX_BLOCK_BYTES as u64
             + nodedesktop::constants::RPC_RESPONSE_LIMIT_SMALL,
     )?;
     crate::transaction::check_step()?;
@@ -197,9 +197,9 @@ impl Endpoint {
         let extrinsic =
             runtime::UncheckedExtrinsic(sp_runtime::generic::UncheckedExtrinsic::new_transaction(
                 call,
-                runtime::transaction::build_tx_extension(0),
+                runtime::Transaction::build_tx_extension(0),
             ));
-        let encoded = runtime::transaction::signed_extrinsic_hex(&extrinsic);
+        let encoded = runtime::Transaction::signed_extrinsic_hex(&extrinsic);
         self.submit_encoded(&encoded, start).map(|_| ())
     }
     pub(crate) fn submit_encoded(

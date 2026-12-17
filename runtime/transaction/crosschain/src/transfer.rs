@@ -7,7 +7,7 @@ use frame_support::traits::{
 };
 use frame_system::ensure_signed;
 use frame_system::pallet_prelude::{BlockNumberFor, OriginFor};
-use primitives::fee_policy::OnchainFeeCharger;
+use genesis::core_const::OnchainFeeCharger;
 use sp_runtime::{
     traits::AccountIdConversion,
     transaction_validity::{InvalidTransaction, TransactionValidityWithRefund, ValidTransaction},
@@ -324,13 +324,13 @@ impl<T: Config> Pallet<T> {
                 .ok_or(Error::<T>::UnknownChain)?
                 .decimals
         };
-        primitives::fee_policy::transfer_fee_base(amount, decimals, T::NativeDecimals::get())
+        genesis::core_const::transfer_fee_base(amount, decimals, T::NativeDecimals::get())
             .ok_or_else(|| Error::<T>::Overflow.into())
     }
 
     /// 与实际执行期收费器使用同一公式；币种始终为本链本币。 / Share the execution charger's formula; the fee currency is always local native currency.
     pub fn quote_fee(asset_origin: H256, amount: u128) -> Result<u128, DispatchError> {
-        Ok(primitives::fee_policy::calculate_transfer_fee(
+        Ok(genesis::core_const::calculate_transfer_fee(
             Self::fee_base(asset_origin, amount)?,
             false,
         ))

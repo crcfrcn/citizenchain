@@ -4,10 +4,10 @@ use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 
-const ACTIONS_YAML: &str = include_str!("../registry/actions.yaml");
-const FIELDS_YAML: &str = include_str!("../registry/fields.yaml");
-const KINDS_YAML: &str = include_str!("../registry/kinds.yaml");
-const REJECT_REASONS_YAML: &str = include_str!("../registry/reject_reasons.yaml");
+const ACTIONS_YAML: &str = include_str!("../form/actions.yaml");
+const FIELDS_YAML: &str = include_str!("../form/fields.yaml");
+const KINDS_YAML: &str = include_str!("../form/kinds.yaml");
+const REJECT_YAML: &str = include_str!("../form/reject.yaml");
 
 /// 注册表读取及校验错误。 / Registry load and validation errors.
 #[derive(Debug, thiserror::Error)]
@@ -149,7 +149,7 @@ pub fn fields() -> Result<Vec<FieldEntry>, RegistryError> {
 }
 
 pub fn reject_reasons() -> Result<Vec<RejectReasonEntry>, RegistryError> {
-    Ok(serde_yaml::from_str(REJECT_REASONS_YAML)?)
+    Ok(serde_yaml::from_str(REJECT_YAML)?)
 }
 
 pub fn kinds() -> Result<Vec<QrKindEntry>, RegistryError> {
@@ -676,7 +676,7 @@ pub fn export_registry_dart() -> Result<String, RegistryError> {
     let mut out = String::new();
     out.push_str("// 从统一注册表生成签名动作、中文审阅标签和拒绝原因，禁止手改。\n");
     out.push_str(
-        "// 扫码签名动作、中文动作名、字段中文名和固定展示值的唯一真源在 registry/*.yaml。\n\n",
+        "// 扫码签名动作、中文动作名、字段中文名和固定展示值的唯一真源在 form/*.yaml。\n\n",
     );
     out.push_str("class GeneratedQrActionRegistry {\n");
     out.push_str("  const GeneratedQrActionRegistry._();\n\n");

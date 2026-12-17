@@ -98,7 +98,7 @@ struct FrozenFixture {
 
 fn city_cid(serial: u32) -> String {
     let checksum =
-        primitives::cid::number::checksum_char_m1(&format!("NX013CREG{serial:09}2026"), false);
+        genesis::cid::number::checksum_char_m1(&format!("NX013CREG{serial:09}2026"), false);
     format!("NX013-CREG{checksum}-{serial:09}-2026")
 }
 
@@ -181,7 +181,7 @@ impl FrozenFixture {
 
 #[test]
 fn frozen_total_counts_only_unqualified_city_main_accounts_and_excludes_them_after_qualification() {
-    use primitives::account_derive::{RESERVED_NAME_PAY, RESERVED_NAME_MAIN};
+    use genesis::accounts::{RESERVED_NAME_PAY, RESERVED_NAME_MAIN};
     let mut fixture = FrozenFixture::default();
     let cid = city_cid(1);
     let (_, progress, _) =
@@ -189,7 +189,7 @@ fn frozen_total_counts_only_unqualified_city_main_accounts_and_excludes_them_aft
     fixture.add(&cid, RESERVED_NAME_PAY, None, Some(999_999));
     fixture.add(&cid, "其他账户".as_bytes(), None, Some(999_999));
     fixture.add(
-        primitives::cid::country::country_cb::COUNTRY_CB[0].cid_number,
+        genesis::cid::country::country_cb::COUNTRY_CB[0].cid_number,
         RESERVED_NAME_MAIN,
         None,
         Some(999_999),
@@ -216,7 +216,7 @@ fn frozen_total_scans_every_page_at_one_finalized_snapshot() {
     for serial in 1..=257 {
         fixture.add(
             &city_cid(serial),
-            primitives::account_derive::RESERVED_NAME_MAIN,
+            genesis::accounts::RESERVED_NAME_MAIN,
             None,
             Some(111),
         );
@@ -239,7 +239,7 @@ fn frozen_total_rejects_partial_results_wrong_blocks_and_malformed_storage() {
     let mut fixture = FrozenFixture::default();
     let (account_key, progress_key, balance_key) = fixture.add(
         &city_cid(1),
-        primitives::account_derive::RESERVED_NAME_MAIN,
+        genesis::accounts::RESERVED_NAME_MAIN,
         None,
         Some(111),
     );
@@ -312,14 +312,14 @@ fn frozen_total_keeps_u128_precision_and_rejects_sum_overflow() {
     let mut fixture = FrozenFixture::default();
     fixture.add(
         &city_cid(1),
-        primitives::account_derive::RESERVED_NAME_MAIN,
+        genesis::accounts::RESERVED_NAME_MAIN,
         None,
         Some(u128::MAX),
     );
     assert_eq!(fixture.total().unwrap(), u128::MAX);
     fixture.add(
         &city_cid(2),
-        primitives::account_derive::RESERVED_NAME_MAIN,
+        genesis::accounts::RESERVED_NAME_MAIN,
         None,
         Some(1),
     );

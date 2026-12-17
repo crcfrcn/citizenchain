@@ -70,8 +70,8 @@ fn valid_plan() -> TestVotePlan {
 fn voting_engine_discriminants_are_stable() {
     assert_eq!(VotingEngineKind::Internal.encode(), vec![0]);
     assert_eq!(VotingEngineKind::Joint.encode(), vec![1]);
-    assert_eq!(VotingEngineKind::Election.encode(), vec![2]);
-    assert_eq!(VotingEngineKind::Legislation.encode(), vec![3]);
+    assert_eq!(VotingEngineKind::Citizen.encode(), vec![2]);
+    assert_eq!(VotingEngineKind::Legislate.encode(), vec![3]);
 }
 
 #[test]

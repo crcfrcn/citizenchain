@@ -1,8 +1,8 @@
-//! 机构登记与链上存储共用的全称字段及重名检查范围。 / Institution full-name fields and uniqueness scopes shared by registration and on-chain storage.
+//! 机构名称规范化、冲突检查及索引补齐。 / Normalize names, check conflicts and backfill indexes.
 
 use alloc::borrow::Cow;
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
-use primitives::cid::{code, number};
+use genesis::cid::{code, number};
 use scale_info::TypeInfo;
 use sp_runtime::traits::{BlakeTwo256, Hash};
 
@@ -143,5 +143,118 @@ impl Scope {
 
     pub fn conflicts_with(self, other: Self) -> bool {
         self == Self::Nationwide || other == Self::Nationwide || self == other
+    }
+}
+
+use crate::{InstitutionCidQuery, InstitutionInfo};
+use frame_support::{
+    storage::{StorageMap, StorageValue},
+    weights::{RuntimeDbWeight, Weight},
+};
+
+pub trait NameIndex {
+    type Cid: codec::FullCodec + AsRef<[u8]>;
+    type Name: AsRef<[u8]>;
+    type Block;
+    type Counts: StorageMap<NameKey, u32, Query = u32>;
+    type Progress: StorageValue<IndexProgress<Self::Cid>, Query = IndexProgress<Self::Cid>>;
+    type Sibling: InstitutionCidQuery<Self::Cid>;
+    type Error;
+    const BUILDING: Self::Error;
+    const INVALID_CID: Self::Error;
+    const CONFLICT: Self::Error;
+    fn entries(
+        cursor: Option<&Self::Cid>,
+    ) -> impl Iterator<
+        Item = (
+            Self::Cid,
+            InstitutionInfo<Self::Block, Self::Name, Self::Cid>,
+        ),
+    >;
+    fn db_weight() -> RuntimeDbWeight;
+
+    fn update_name_index(
+        cid: &Self::Cid,
+        old: [&[u8]; 3],
+        new: [&[u8]; 3],
+    ) -> Result<(), Self::Error> {
+        if old == new {
+            return Ok(());
+        }
+        if !Self::Progress::get().ready || !Self::Sibling::institution_names_ready() {
+            return Err(Self::BUILDING);
+        }
+        let scope = Scope::for_cid(cid.as_ref()).map_err(|_| Self::INVALID_CID)?;
+        update_names(
+            old,
+            new,
+            scope,
+            |key| Self::Counts::get(key) != 0 || Self::Sibling::institution_name_count(key) != 0,
+            Self::change_name_count,
+        )
+        .map_err(|_| Self::CONFLICT)
+    }
+
+    fn change_name_count(key: NameKey, add: bool) {
+        Self::Counts::mutate_exists(key, |count| {
+            let previous = count.unwrap_or_default();
+            let next = if add {
+                previous.saturating_add(1)
+            } else {
+                previous.saturating_sub(1)
+            };
+            *count = (next != 0).then_some(next);
+        });
+    }
+
+    /// Historic duplicates are counted, so renaming one institution cannot free the other one's name.
+    /// The cursor and counts advance together in the same block; name writes wait for both indexes.
+    fn backfill_names(remaining: Weight) -> Weight {
+        let db = Self::db_weight();
+        let base = db.reads(1).saturating_add(Weight::from_parts(0, 4096));
+        let finish = db.writes(1);
+        let row = db
+            .reads_writes(8, 6)
+            .saturating_add(Weight::from_parts(15_000_000, 32_768));
+        if !base.all_lte(remaining) {
+            return Weight::zero();
+        }
+        let mut progress = Self::Progress::get();
+        if progress.ready
+            || !base
+                .saturating_add(finish)
+                .saturating_add(row)
+                .all_lte(remaining)
+        {
+            return base;
+        }
+        let cursor = progress.cursor.take();
+        let mut entries = Self::entries(cursor.as_ref());
+        let mut used = base.saturating_add(finish);
+        for _ in 0..128 {
+            if !used.saturating_add(row).all_lte(remaining) {
+                break;
+            }
+            used = used.saturating_add(row);
+            let Some((cid, info)) = entries.next() else {
+                progress.ready = true;
+                progress.cursor = None;
+                break;
+            };
+            if let Ok(scope) = Scope::for_cid(cid.as_ref()) {
+                index_existing_names(
+                    [
+                        info.full_name.as_ref(),
+                        info.full_name_zh.as_ref(),
+                        info.full_name_en.as_ref(),
+                    ],
+                    scope,
+                    |key| Self::change_name_count(key, true),
+                );
+            }
+            progress.cursor = Some(cid);
+        }
+        Self::Progress::put(progress);
+        used
     }
 }

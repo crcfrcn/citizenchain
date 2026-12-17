@@ -8,8 +8,8 @@ use crate::guard::fullnode_issuance::expected_rewarded_blocks;
 use crate::guard::fullnode_issuance::expected_total;
 use crate::guard::fullnode_issuance::GuardError;
 use codec::Encode;
-use primitives::pow_const::FULLNODE_BLOCK_REWARD;
-use primitives::pow_const::FULLNODE_REWARD_END_BLOCK;
+use genesis::pow_const::FULLNODE_BLOCK_REWARD;
+use genesis::pow_const::FULLNODE_REWARD_END_BLOCK;
 use std::collections::BTreeMap;
 
 fn check_transition<FParent, FPre, FPost>(

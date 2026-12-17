@@ -15,13 +15,13 @@ use engingcore::types::PROPOSAL_KIND_INTERNAL;
 use engingcore::types::STAGE_INTERNAL;
 use engingcore::Proposal;
 use entitybase::InstitutionAssignmentSource;
-use primitives::institution_constraints::member_composition_specs;
-use primitives::institution_constraints::MemberCompositionSpec;
+use entitybase::roles::member_composition_specs;
+use entitybase::roles::MemberCompositionSpec;
 use std::collections::BTreeMap;
 
 fn person(index: u32) -> Vec<u8> {
-    primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: &format!("guard-person-{index}"),
             p1: "1",
             province_code: "GD",
@@ -309,7 +309,7 @@ fn constituted_body_cannot_return_to_unconstituted() {
 
 #[test]
 fn fixed_governance_threshold_snapshot_is_enforced() {
-    let fixed = primitives::governance_skeleton::fixed_institutions()[0];
+    let fixed = entitybase::institution::fixed_institutions()[0];
     let subject_cid_numbers: ProposalSubjectCidNumbers = vec![fixed
         .cid_number
         .as_bytes()
@@ -337,7 +337,7 @@ fn fixed_governance_threshold_snapshot_is_enforced() {
         end: 2u32,
     };
     let id = 7;
-    let expected = primitives::cid::code::fixed_governance_pass_threshold(&fixed.code)
+    let expected = genesis::cid::code::fixed_governance_pass_threshold(&fixed.code)
         .expect("fixed threshold");
     let threshold_key = crate::guard::national_body_composition::storage_key::threshold(id);
     let state = BTreeMap::from([
@@ -391,7 +391,7 @@ fn fixed_governance_threshold_snapshot_is_enforced() {
 
 #[test]
 fn runtime_upgrade_rechecks_existing_fixed_threshold_snapshots() {
-    let fixed = primitives::governance_skeleton::fixed_institutions()[0];
+    let fixed = entitybase::institution::fixed_institutions()[0];
     let subject_cid_numbers: ProposalSubjectCidNumbers = vec![fixed
         .cid_number
         .as_bytes()
@@ -419,7 +419,7 @@ fn runtime_upgrade_rechecks_existing_fixed_threshold_snapshots() {
         end: 2u32,
     };
     let id = 8;
-    let expected = primitives::cid::code::fixed_governance_pass_threshold(&fixed.code)
+    let expected = genesis::cid::code::fixed_governance_pass_threshold(&fixed.code)
         .expect("fixed threshold");
     let threshold_key = crate::guard::national_body_composition::storage_key::threshold(id);
     let state = BTreeMap::from([
@@ -458,7 +458,7 @@ fn runtime_upgrade_rechecks_existing_fixed_threshold_snapshots() {
 
 #[test]
 fn six_singleton_threshold_snapshots_are_not_frozen_by_node_guard() {
-    for (index, singleton) in primitives::institution_constraints::singleton_institutions()
+    for (index, singleton) in entitybase::institution::singleton_institutions()
         .into_iter()
         .enumerate()
     {
@@ -507,7 +507,7 @@ fn six_singleton_threshold_snapshots_are_not_frozen_by_node_guard() {
 
 #[test]
 fn fixed_proposal_without_canonical_threshold_is_rejected() {
-    let fixed = primitives::governance_skeleton::fixed_institutions()[0];
+    let fixed = entitybase::institution::fixed_institutions()[0];
     let subject_cid_numbers: ProposalSubjectCidNumbers = vec![fixed
         .cid_number
         .as_bytes()
@@ -546,8 +546,8 @@ fn fixed_proposal_without_canonical_threshold_is_rejected() {
 
 #[test]
 fn exact_hashed_suffix_pairs_proposal_and_threshold_without_id_decoding() {
-    let fixed = primitives::governance_skeleton::fixed_institutions()[0];
-    let expected = primitives::cid::code::fixed_governance_pass_threshold(&fixed.code).unwrap();
+    let fixed = entitybase::institution::fixed_institutions()[0];
+    let expected = genesis::cid::code::fixed_governance_pass_threshold(&fixed.code).unwrap();
     let proposal = storage_key::proposal(u128::MAX);
     let threshold = storage_key::threshold(u128::MAX);
     assert_eq!(

@@ -24,7 +24,7 @@ use engingcore::pallet::{
 use engingcore::types::{
     code_bytes, CidNumber, InstitutionCode, ProposalSubject, RoleSubject, NJD, NRC, PMUL, PRB, PRC,
 };
-use primitives::cid::code::PRS;
+use genesis::cid::code::PRS;
 // 个人多签按账户键测试；公权、私权法人按机构 CID 键测试。 / Individuals press the account key to test multiple signatures; public and private legal persons test according to the institutional CID key.
 const PERSONAL_CODE: InstitutionCode = PMUL;
 const PUBLIC_CODE: InstitutionCode = code_bytes("CGOV");
@@ -41,9 +41,9 @@ use engingcore::{
     PROPOSAL_KIND_JOINT, STAGE_INTERNAL, STAGE_JOINT, STAGE_REFERENDUM, STATUS_EXECUTED,
     STATUS_EXECUTION_FAILED, STATUS_PASSED, STATUS_REJECTED, STATUS_VOTING,
 };
-use primitives::cid::country::country_cb::COUNTRY_CB;
-use primitives::cid::country::country_ch::COUNTRY_CH;
-use primitives::cid::country::country_sf::COUNTRY_SF;
+use genesis::cid::country::country_cb::COUNTRY_CB;
+use genesis::cid::country::country_ch::COUNTRY_CH;
+use genesis::cid::country::country_sf::COUNTRY_SF;
 use sp_runtime::{
     traits::{Hash as _, IdentityLookup},
     AccountId32, BuildStorage, DispatchError,
@@ -79,6 +79,9 @@ mod runtime {
 
     #[runtime::pallet_index(3)]
     pub type JointVote = jointvote;
+
+    #[runtime::pallet_index(4)]
+    pub type CitizenVote = citizenvote;
 }
 
 #[derive_impl(frame_system::config_preludes::TestDefaultConfig)]
@@ -121,9 +124,9 @@ impl engingcore::Config for Test {
     type MaxSnapshotVoters = ConstU32<64>;
     type TimeProvider = TestTimeProvider;
     type WeightInfo = ();
-    type TrackHandlers = (InternalVote, (JointVote, ()));
-    type LegislationVoteResultCallback = ();
-    type ElectionVoteResultCallback = ();
+    type TrackHandlers = (InternalVote, (JointVote, (CitizenVote, ())));
+    type LegislateVoteResultCallback = ();
+    type CitizenVoteResultCallback = ();
 }
 
 impl crate::Config for Test {
@@ -134,6 +137,13 @@ impl crate::Config for Test {
 
 impl jointvote::Config for Test {
     type RuntimeEvent = RuntimeEvent;
+    type InstitutionRoleProvider = TestInternalVoteProvider;
+    type WeightInfo = ();
+}
+
+impl citizenvote::Config for Test {
+    type RuntimeEvent = RuntimeEvent;
+    type MaxElectionCandidates = ConstU32<8>;
     type InstitutionRoleProvider = TestInternalVoteProvider;
     type WeightInfo = ();
 }
@@ -218,7 +228,7 @@ fn private_cid() -> CidNumber {
 }
 
 fn permanent_singleton_cid() -> CidNumber {
-    let singleton = primitives::institution_constraints::singleton_institutions()
+    let singleton = entitybase::institution::singleton_institutions()
         .into_iter()
         .find(|item| item.code == PERMANENT_SINGLETON_CODE)
         .expect("PRS singleton must exist");
@@ -325,9 +335,9 @@ impl TestInternalVoteProvider {
 
 fn test_institution_role(code: InstitutionCode) -> &'static [u8] {
     if matches!(code, NRC | PRC) {
-        primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+        entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
     } else if code == PRB {
-        primitives::governance_skeleton::ROLE_CODE_DIRECTOR
+        entitybase::roles::ROLE_CODE_DIRECTOR
     } else {
         b"TEST_ROLE"
     }
@@ -476,10 +486,10 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
         CURRENT_PERSON_WALLET.with(|cell| *cell.borrow_mut() = None);
         set_institution_threshold(public_cid(), 3);
         set_institution_threshold(private_cid(), 3);
-        set_institution_threshold(nrc_cid(), primitives::count_const::NRC_INTERNAL_THRESHOLD);
-        set_institution_threshold(prc_cid(), primitives::count_const::PRC_INTERNAL_THRESHOLD);
-        set_institution_threshold(prb_cid(), primitives::count_const::PRB_INTERNAL_THRESHOLD);
-        set_institution_threshold(njd_cid(), primitives::count_const::NJD_INTERNAL_THRESHOLD);
+        set_institution_threshold(nrc_cid(), genesis::core_const::NRC_INTERNAL_THRESHOLD);
+        set_institution_threshold(prc_cid(), genesis::core_const::PRC_INTERNAL_THRESHOLD);
+        set_institution_threshold(prb_cid(), genesis::core_const::PRB_INTERNAL_THRESHOLD);
+        set_institution_threshold(njd_cid(), genesis::core_const::NJD_INTERNAL_THRESHOLD);
         set_institution_threshold(permanent_singleton_cid(), 2);
         System::set_block_number(1);
     });
@@ -553,20 +563,20 @@ fn institution_admins(cid_number: CidNumber) -> Vec<AccountId32> {
 
 fn institution_threshold(cid_number: CidNumber) -> usize {
     if cid_number == nrc_cid() {
-        return primitives::count_const::NRC_INTERNAL_THRESHOLD as usize;
+        return genesis::core_const::NRC_INTERNAL_THRESHOLD as usize;
     }
     if COUNTRY_CB
         .iter()
         .skip(1)
         .any(|n| n.cid_number.as_bytes() == cid_number.as_slice())
     {
-        return primitives::count_const::PRC_INTERNAL_THRESHOLD as usize;
+        return genesis::core_const::PRC_INTERNAL_THRESHOLD as usize;
     }
     if COUNTRY_CH
         .iter()
         .any(|n| n.cid_number.as_bytes() == cid_number.as_slice())
     {
-        return primitives::count_const::PRB_INTERNAL_THRESHOLD as usize;
+        return genesis::core_const::PRB_INTERNAL_THRESHOLD as usize;
     }
     panic!("unknown institution");
 }
@@ -602,9 +612,9 @@ fn submit_joint_vote(
         .iter()
         .any(|entry| entry.cid_number.as_bytes() == cid_number.as_slice())
     {
-        primitives::governance_skeleton::ROLE_CODE_DIRECTOR
+        entitybase::roles::ROLE_CODE_DIRECTOR
     } else {
-        primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+        entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
     }
     .to_vec()
     .try_into()
@@ -640,9 +650,9 @@ fn try_create_joint_proposal_for(
     let actor_code = engingcore::types::institution_code_from_cid_number(actor_text)
         .ok_or(DispatchError::Other("invalid actor CID"))?;
     let proposer_role_code = if matches!(actor_code, NRC | PRC) {
-        primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+        entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
     } else {
-        primitives::governance_skeleton::ROLE_CODE_DIRECTOR
+        entitybase::roles::ROLE_CODE_DIRECTOR
     };
     let proposer_subject =
         engingcore::types::AuthorizationSubject::Institution(engingcore::types::RoleSubject {
@@ -657,7 +667,7 @@ fn try_create_joint_proposal_for(
         .map(|entry| {
             engingcore::types::AuthorizationSubject::Institution(engingcore::types::RoleSubject {
                 cid_number: bounded_cid(entry.cid_number.as_bytes()),
-                role_code: primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER
+                role_code: entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
                     .to_vec()
                     .try_into()
                     .expect("bounded committee role"),
@@ -666,7 +676,7 @@ fn try_create_joint_proposal_for(
         .chain(COUNTRY_CH.iter().map(|entry| {
             engingcore::types::AuthorizationSubject::Institution(engingcore::types::RoleSubject {
                 cid_number: bounded_cid(entry.cid_number.as_bytes()),
-                role_code: primitives::governance_skeleton::ROLE_CODE_DIRECTOR
+                role_code: entitybase::roles::ROLE_CODE_DIRECTOR
                     .to_vec()
                     .try_into()
                     .expect("bounded director role"),
@@ -895,7 +905,7 @@ fn seat_wallet(cid: &'static str, index: usize) -> AccountId32 {
 }
 
 fn seat_wallets(cid: &'static str) -> Vec<AccountId32> {
-    let seats = primitives::governance_skeleton::fixed_institution_by_cid(cid.as_bytes())
+    let seats = entitybase::institution::fixed_institution_by_cid(cid.as_bytes())
         .expect("测试机构存在固定席位").expected_len;
     (0..seats as usize).map(|index| seat_wallet(cid, index)).collect()
 }

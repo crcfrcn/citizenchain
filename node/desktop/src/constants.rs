@@ -1,6 +1,6 @@
 //! 导出桌面节点使用的全链共享常量。 / Export the whole chain sharing constant used by the desktop node.
 
-pub const CC58_PREFIX: u16 = primitives::core_const::CC58_FORMAT;
+pub const CC58_PREFIX: u16 = genesis::core_const::CC58_FORMAT;
 
 pub const EXPECTED_CC58_PREFIX: u64 = CC58_PREFIX as u64;
 

@@ -16,6 +16,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+//! 管理权威名册、集合编号和待生效变更。
 //! Utilities for dealing with authorities, authority sets, and handoffs.
 
 use std::{cmp::Ord, fmt::Debug, ops::Add};

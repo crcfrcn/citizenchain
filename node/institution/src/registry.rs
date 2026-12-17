@@ -3,11 +3,11 @@
 use crate::council::GovernanceOverview;
 use crate::council::InstitutionListItem;
 use crate::council::InstitutionType;
-use primitives::cid::country::country_cb::CountryCb;
-use primitives::cid::country::country_cb::COUNTRY_CB;
-use primitives::cid::country::country_cb::{NRC_HE_ACCOUNT, SAFETY_FUND_ACCOUNT};
-use primitives::cid::country::country_ch::CountryCh;
-use primitives::cid::country::country_ch::COUNTRY_CH;
+use genesis::cid::country::country_cb::CountryCb;
+use genesis::cid::country::country_cb::COUNTRY_CB;
+use genesis::cid::country::country_cb::{NRC_HE_ACCOUNT, SAFETY_FUND_ACCOUNT};
+use genesis::cid::country::country_ch::CountryCh;
+use genesis::cid::country::country_ch::COUNTRY_CH;
 
 #[derive(Clone, Copy)]
 pub enum InstitutionRef {

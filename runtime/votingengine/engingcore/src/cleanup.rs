@@ -11,7 +11,7 @@ use sp_runtime::traits::Saturating;
 const RETENTION_DAYS: u32 = 90;
 
 fn retention_blocks<T: Config>() -> BlockNumberFor<T> {
-    let blocks_per_day: BlockNumberFor<T> = (primitives::pow_const::BLOCKS_PER_DAY as u32).into();
+    let blocks_per_day: BlockNumberFor<T> = (genesis::pow_const::BLOCKS_PER_DAY as u32).into();
     let days: BlockNumberFor<T> = RETENTION_DAYS.into();
     blocks_per_day.saturating_mul(days)
 }

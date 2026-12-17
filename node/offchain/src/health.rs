@@ -11,7 +11,7 @@ const DNS_RESOLVE_TIMEOUT: Duration = Duration::from_secs(3);
 
 const REMOTE_RPC_TIMEOUT: Duration = Duration::from_secs(5);
 
-const EXPECTED_CC58_PREFIX: u64 = primitives::core_const::CC58_FORMAT as u64;
+const EXPECTED_CC58_PREFIX: u64 = genesis::core_const::CC58_FORMAT as u64;
 
 /// 对 `domain:port` 做 4 重连通性自测,返回前端友好的逐项报告。 / Do 4 re-connectability self-test for `domain:port` and return a front-end-friendly item-by-item report.
 pub(crate) fn run_endpoint_connectivity_test(

@@ -7,7 +7,7 @@ use codec::{Decode, Encode};
 
 fn annual_total(year: u32) -> u128 {
     let rate = 100u128 - u128::from(year - 1);
-    primitives::cid::country::country_ch::COUNTRY_CH
+    genesis::cid::country::country_ch::COUNTRY_CH
         .iter()
         .map(|bank| bank.stake_amount * rate / 10_000)
         .sum()
@@ -34,7 +34,7 @@ fn first_year_mints_all_banks_and_writes_exact_audit() {
             })
         );
 
-        for (index, bank) in primitives::cid::country::country_ch::COUNTRY_CH
+        for (index, bank) in genesis::cid::country::country_ch::COUNTRY_CH
             .iter()
             .enumerate()
         {
@@ -93,7 +93,7 @@ fn missing_previous_year_rolls_back_entire_settlement() {
         assert_eq!(TotalProvincialBankInterestIssued::<Test>::get(), 0);
         assert_eq!(LastProvincialBankInterestAudit::<Test>::get(), None);
         assert_eq!(Balances::total_issuance(), 0);
-        for index in 0..primitives::cid::country::country_ch::COUNTRY_CH.len() {
+        for index in 0..genesis::cid::country::country_ch::COUNTRY_CH.len() {
             assert_eq!(Balances::free_balance(provincialbank_account(index)), 0);
         }
     });
@@ -118,7 +118,7 @@ fn non_boundary_and_zero_period_never_mint() {
 fn interest_goes_to_main_account_not_permanent_stake_account() {
     new_test_ext().execute_with(|| {
         run_to_block(10);
-        let bank = &primitives::cid::country::country_ch::COUNTRY_CH[0];
+        let bank = &genesis::cid::country::country_ch::COUNTRY_CH[0];
         let main = provincialbank_account(0);
         let stake = AccountId32::new(bank.stake_account);
         assert_eq!(

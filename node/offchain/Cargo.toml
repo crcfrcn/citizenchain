@@ -22,14 +22,14 @@ frame-system = { workspace = true, default-features = true }
 frame-system-rpc-runtime-api = { workspace = true, default-features = true }
 futures = { workspace = true }
 hex = "=0.4.3"
-identity = { path = "../../runtime/misc/identity", default-features = true }
+identity = { path = "../../runtime/other/identity", default-features = true }
 jsonrpsee = { workspace = true }
 log = { workspace = true, default-features = true }
 nodeclient = { path = "../client" }
 nodecontrol = { path = "../control" }
 nodedesktop = { path = "../desktop" }
 offchain = { path = "../../runtime/transaction/offchain", default-features = true }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 rand = { workspace = true, default-features = true }
 runtime = { workspace = true }
 sc-client-api = { workspace = true, default-features = true }

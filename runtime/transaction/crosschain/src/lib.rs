@@ -12,7 +12,7 @@ use frame_support::{
     },
     transactional, PalletId,
 };
-use primitives::cid::code::CountryCode;
+use genesis::cid::code::CountryCode;
 use scale_info::TypeInfo;
 use sp_core::H256;
 use sp_runtime::{traits::Header as HeaderT, AccountId32};
@@ -87,7 +87,7 @@ impl RegisteredNetwork {
             return None;
         }
         // 复用登记条目比较，不另拼接国别名称，也不以本国选择判断中国2027保留身份。 / Compare with registered fields without another naming rule or using the local selector for China's reserved identity.
-        let registered = primitives::cid::code::country_entry(country)?;
+        let registered = genesis::cid::code::country_entry(country)?;
         if entry.name != registered.name
             || entry.id != registered.id
             || entry.protocol_id != registered.protocol_id
@@ -287,7 +287,7 @@ pub mod pallet {
         type Country: Get<CountryCode>;
         type NativeDecimals: Get<u8>;
         type RegistrationMetadata: Get<H256>;
-        type FeeCharger: primitives::fee_policy::OnchainFeeCharger<AccountId32, u128>;
+        type FeeCharger: genesis::core_const::OnchainFeeCharger<AccountId32, u128>;
         type WeightInfo: WeightInfo;
     }
 

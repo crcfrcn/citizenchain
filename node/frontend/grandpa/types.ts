@@ -5,18 +5,18 @@ import type { VoteSubmitResult } from "../client/signing";
 
 export type GrandpaChangeKind = 'routine_rotation' | 'emergency_recovery';
 
-// 请求字段完整绑定候选密钥证明窗口，提交时不得只凭 requestId 省略其余校验值。 / The request field is completely bound to the candidate key certificate window. When submitting, the rest of the check values must not be omitted only by requestId.
+export type GrandpaGovernanceMode = 'lr_administrators' | 'all_administrators';
+export type GrandpaApprovalSigner = { role: string; person: string; account: string };
+export type GrandpaApprovalRequest = { requestId: string; requestJson: string };
+
 export type GrandpaKeyChangeRequest = {
-  requestJson: string;
-  requestId: string;
-  expectedPayloadHash: string;
-  signNonce: number;
-  signBlockNumber: number;
+  draftId: string;
   oldPublicKey: string;
   newPublicKey: string;
   proofNonce: number;
   proofExpiresAt: number;
   changeKind: GrandpaChangeKind;
+  signers: GrandpaApprovalSigner[];
 };
 
 export type GrandpaKeyChangeStatus = {

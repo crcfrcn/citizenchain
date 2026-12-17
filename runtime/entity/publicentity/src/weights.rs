@@ -1,5 +1,6 @@
-//! 定义公权机构账户和治理登记的执行及数据库读写权重。 / Define the execution of public authority accounts and governance registration and the weight of database reading and writing.
+//! 定义交易与投票回调的权重。 / Define transaction and voting callback weights.
 
+// 历史测量值用于计费，现行存储声明以本模块 lib.rs 为准。 / Historical weights use the current pallet bindings in lib.rs.
 #![cfg_attr(rustfmt, rustfmt_skip)]
 #![allow(unused_parens)]
 #![allow(unused_imports)]
@@ -26,38 +27,25 @@ pub trait WeightInfo {
 
 
     fn register_institution() -> Weight;
-    fn update_institution_info() -> Weight;
-    fn register_institution_roles(n: u32, r: u32, p: u32, a: u32) -> Weight;
+    fn update_institution() -> Weight;
     fn add_institution_account() -> Weight;
-    fn propose_institution_governance() -> Weight;
+    fn institution_governance() -> Weight;
     fn governance_names() -> Weight;
-    fn propose_close_public_institution() -> Weight;
+    fn close_institution_account() -> Weight;
     fn terminal_callback_ignored() -> Weight;
     fn terminal_callback() -> Weight;
 }
 pub struct SubstrateWeight<T>(PhantomData<T>);
 impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
     /// Measured direct registration envelope for FRG, CREG and a subordinate branch.
-    /// See `runtime/src/tests/fixtures/institution-registration-weights.json` for the profiles.
+    /// See `runtime/src/gold/registration.json` for the profiles.
     fn register_institution() -> Weight {
         Weight::from_parts(24_000_000_000, 1_088_222)
             .saturating_add(T::DbWeight::get().reads_writes(31, 18))
     }
-	/// Storage: `PublicManage::Institutions` (r:2 w:1)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
-	fn update_institution_info() -> Weight {
+	fn update_institution() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `22138`
 		//  Estimated: `649945`
@@ -67,67 +55,9 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(8))
 			.saturating_add(T::DbWeight::get().writes(1))
 	}
-	/// Storage: `PublicManage::Institutions` (r:2 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:2 w:1)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
+
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
-	/// The range of component `n` is `[1, 1989]`.
-	fn register_institution_roles(n: u32, r: u32, p: u32, a: u32) -> Weight {
-        // 保留原实测组合为下限；本次不是全范围回归拟合。M5 Pro、SDK 05e0e9e / Keep the original actual measurement combination as the lower limit; this time it is not a full-range regression testing fitting. M5 Pro, SDK 05e0e9e
-        // release omni-bencher + optimized WASM：Operation/1989人办理方名册， / Release omni-bencher + optimized WASM: Operation/1989 handler roster,
-        // n=2..128,r=1..2,p=2..4,a=2，最慢实测28_494_000ns（非验收预算）。 / N=2..128,r=1..2,p=2..4,a=2, the slowest actual measurement is 28_494_000ns (non-acceptance budget).
-        let base = Weight::from_parts(717_531_690, 0)
-			.saturating_add(Weight::from_parts(0, 1298900))
-			// Standard Error: 1_161
-			.saturating_add(Weight::from_parts(857_994, 0).saturating_mul(n.into()))
-			.saturating_add(T::DbWeight::get().reads(9))
-			.saturating_add(T::DbWeight::get().writes(1));
-        // actor/target名册各覆盖一次。每位实名人员额外4次身份读取；n含旧名册及 / The actor/target roster is covered once each. Each real-name person has an additional 4 identity readings; n includes the old list and
-        // 编码输入，n+1保守覆盖办理人。10333保留每账户四项身份/钱包/岗位引用的证明预算。 / Code input, n+1 conservatively covers the handler. 10333 retains the proof budget of four identity/wallet/job citations for each account.
-        Weight::from_parts(base.ref_time().saturating_mul(u64::from(r).saturating_add(1)), base.proof_size())
-            .saturating_add(Weight::from_parts(0, 8192).saturating_mul(u64::from(r)))
-            .saturating_add(Weight::from_parts(2573982, 512).saturating_mul(u64::from(p).saturating_add(u64::from(a))))
-            .saturating_add(T::DbWeight::get().reads(4u64.saturating_add(u64::from(r).saturating_mul(6))))
-            .saturating_add(T::DbWeight::get().writes(3u64.saturating_add(u64::from(r).saturating_mul(4))))
-            // 最慢Operation样本作为附加成本，覆盖最大办理方名册的重复解析。 / The slowest Operation sample is used as an additional cost to cover the repeated analysis of the largest list of handlers.
-            .saturating_add(Weight::from_parts(28_494_000_000, 0))
-            .saturating_add(Weight::from_parts(0, 13_936).saturating_mul(u64::from(n).saturating_add(1)))
-            .saturating_add(T::DbWeight::get().reads(u64::from(n).saturating_add(1).saturating_mul(4)))
-            // 名单同步校验旧版本/岗位引用并登记或退役；含首次System引用的保守读写预算。 / The list synchronously checks the old version/position reference and registers or retires; including the conservative reading and writing budget of the first System reference.
-            .saturating_add(T::DbWeight::get().reads_writes(u64::from(n).saturating_mul(5), u64::from(n).saturating_mul(3)))
-    }
-	/// Storage: `PublicManage::Institutions` (r:1 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionPendingAdd` (r:1 w:1)
-	/// Proof: `PublicManage::InstitutionPendingAdd` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionAccounts` (r:16 w:0)
-	/// Proof: `PublicManage::InstitutionAccounts` (`max_values`: None, `max_size`: Some(247), added: 2722, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::AccountRegisteredCid` (r:16 w:0)
-	/// Proof: `PublicManage::AccountRegisteredCid` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::AccountRegisteredCid` (r:16 w:0)
-	/// Proof: `PrivateManage::AccountRegisteredCid` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
-	/// Storage: `Genesis::Phase` (r:1 w:0)
-	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:2 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
 	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::NextProposalId` (r:1 w:1)
@@ -144,8 +74,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::VoterSnapshot` (`max_values`: None, `max_size`: Some(63790), added: 66265, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::InstitutionTicketCountSnapshot` (r:1 w:1)
 	/// Proof: `VotingEngine::InstitutionTicketCountSnapshot` (`max_values`: None, `max_size`: Some(77), added: 2552, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionGovernanceThresholds` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionGovernanceThresholds` (`max_values`: None, `max_size`: Some(53), added: 2528, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalsByExpiry` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalsByExpiry` (`max_values`: None, `max_size`: Some(16406), added: 18881, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalVotePlans` (r:1 w:1)
@@ -190,20 +118,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(72))
 			.saturating_add(T::DbWeight::get().writes(24))
 	}
-	/// Storage: `PublicManage::Institutions` (r:1 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:2 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
 	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::NextProposalId` (r:1 w:1)
@@ -220,8 +136,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::VoterSnapshot` (`max_values`: None, `max_size`: Some(63790), added: 66265, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::InstitutionTicketCountSnapshot` (r:1 w:1)
 	/// Proof: `VotingEngine::InstitutionTicketCountSnapshot` (`max_values`: None, `max_size`: Some(77), added: 2552, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionGovernanceThresholds` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionGovernanceThresholds` (`max_values`: None, `max_size`: Some(53), added: 2528, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalsByExpiry` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalsByExpiry` (`max_values`: None, `max_size`: Some(16406), added: 18881, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalVotePlans` (r:1 w:1)
@@ -254,7 +168,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `InternalVote::InternalThresholdSnapshot` (`max_values`: None, `max_size`: Some(28), added: 2503, mode: `MaxEncodedLen`)
 	/// Storage: `InternalVote::InternalProposalRoles` (r:0 w:1)
 	/// Proof: `InternalVote::InternalProposalRoles` (`max_values`: None, `max_size`: Some(25), added: 2500, mode: `MaxEncodedLen`)
-	fn propose_institution_governance() -> Weight {
+	fn institution_governance() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `761596`
 		//  Estimated: `649945`
@@ -266,20 +180,8 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(23))
 			.saturating_add(T::DbWeight::get().writes(23))
 	}
-	/// Storage: `PublicManage::Institutions` (r:1 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:2 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
 	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::NextProposalId` (r:1 w:1)
@@ -296,8 +198,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::VoterSnapshot` (`max_values`: None, `max_size`: Some(63790), added: 66265, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::InstitutionTicketCountSnapshot` (r:1 w:1)
 	/// Proof: `VotingEngine::InstitutionTicketCountSnapshot` (`max_values`: None, `max_size`: Some(77), added: 2552, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionGovernanceThresholds` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionGovernanceThresholds` (`max_values`: None, `max_size`: Some(53), added: 2528, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalsByExpiry` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalsByExpiry` (`max_values`: None, `max_size`: Some(16406), added: 18881, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalVotePlans` (r:1 w:1)
@@ -342,30 +242,10 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(23))
 			.saturating_add(T::DbWeight::get().writes(23))
 	}
-	/// Storage: `PublicManage::AccountRegisteredCid` (r:2 w:0)
-	/// Proof: `PublicManage::AccountRegisteredCid` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionAccounts` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionAccounts` (`max_values`: None, `max_size`: Some(247), added: 2722, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::Institutions` (r:1 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::AccountRegisteredCid` (r:2 w:0)
-	/// Proof: `PrivateManage::AccountRegisteredCid` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionPendingClose` (r:1 w:1)
-	/// Proof: `PublicManage::InstitutionPendingClose` (`max_values`: None, `max_size`: Some(56), added: 2531, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:1 w:0)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:2 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
 	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::NextProposalId` (r:1 w:1)
@@ -382,8 +262,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `VotingEngine::VoterSnapshot` (`max_values`: None, `max_size`: Some(63790), added: 66265, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::InstitutionTicketCountSnapshot` (r:1 w:1)
 	/// Proof: `VotingEngine::InstitutionTicketCountSnapshot` (`max_values`: None, `max_size`: Some(77), added: 2552, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionGovernanceThresholds` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionGovernanceThresholds` (`max_values`: None, `max_size`: Some(53), added: 2528, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalsByExpiry` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalsByExpiry` (`max_values`: None, `max_size`: Some(16406), added: 18881, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalVotePlans` (r:1 w:1)
@@ -416,7 +294,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	/// Proof: `InternalVote::InternalThresholdSnapshot` (`max_values`: None, `max_size`: Some(28), added: 2503, mode: `MaxEncodedLen`)
 	/// Storage: `InternalVote::InternalProposalRoles` (r:0 w:1)
 	/// Proof: `InternalVote::InternalProposalRoles` (`max_values`: None, `max_size`: Some(25), added: 2500, mode: `MaxEncodedLen`)
-	fn propose_close_public_institution() -> Weight {
+	fn close_institution_account() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `767406`
 		//  Estimated: `649945`
@@ -443,8 +321,6 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	}
 	/// Storage: `VotingEngine::ProposalData` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionPendingAdd` (r:0 w:1)
-	/// Proof: `PublicManage::InstitutionPendingAdd` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	fn terminal_callback() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `3048`
@@ -462,26 +338,14 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 }
 impl WeightInfo for () {
     /// Measured direct registration envelope for FRG, CREG and a subordinate branch.
-    /// See `runtime/src/tests/fixtures/institution-registration-weights.json` for the profiles.
+    /// See `runtime/src/gold/registration.json` for the profiles.
     fn register_institution() -> Weight {
         Weight::from_parts(24_000_000_000, 1_088_222)
             .saturating_add(RocksDbWeight::get().reads_writes(31, 18))
     }
-	/// Storage: `PublicManage::Institutions` (r:2 w:1)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
-	fn update_institution_info() -> Weight {
+	fn update_institution() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `22138`
 		//  Estimated: `649945`
@@ -491,67 +355,9 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(8))
 			.saturating_add(RocksDbWeight::get().writes(1))
 	}
-	/// Storage: `PublicManage::Institutions` (r:2 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:2 w:1)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
+
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
-	/// The range of component `n` is `[1, 1989]`.
-	fn register_institution_roles(n: u32, r: u32, p: u32, a: u32) -> Weight {
-        // 保留原实测组合为下限；本次不是全范围回归拟合。M5 Pro、SDK 05e0e9e / Keep the original actual measurement combination as the lower limit; this time it is not a full-range regression testing fitting. M5 Pro, SDK 05e0e9e
-        // release omni-bencher + optimized WASM：Operation/1989人办理方名册， / Release omni-bencher + optimized WASM: Operation/1989 handler roster,
-        // n=2..128,r=1..2,p=2..4,a=2，最慢实测28_494_000ns（非验收预算）。 / N=2..128,r=1..2,p=2..4,a=2, the slowest actual measurement is 28_494_000ns (non-acceptance budget).
-        let base = Weight::from_parts(717_531_690, 0)
-			.saturating_add(Weight::from_parts(0, 1298900))
-			// Standard Error: 1_161
-			.saturating_add(Weight::from_parts(857_994, 0).saturating_mul(n.into()))
-			.saturating_add(RocksDbWeight::get().reads(9))
-			.saturating_add(RocksDbWeight::get().writes(1));
-        // actor/target名册各覆盖一次。每位实名人员额外4次身份读取；n含旧名册及 / The actor/target roster is covered once each. Each real-name person has an additional 4 identity readings; n includes the old list and
-        // 编码输入，n+1保守覆盖办理人。10333保留每账户四项身份/钱包/岗位引用的证明预算。 / Code input, n+1 conservatively covers the handler. 10333 retains the proof budget of four identity/wallet/job citations for each account.
-        Weight::from_parts(base.ref_time().saturating_mul(u64::from(r).saturating_add(1)), base.proof_size())
-            .saturating_add(Weight::from_parts(0, 8192).saturating_mul(u64::from(r)))
-            .saturating_add(Weight::from_parts(2573982, 512).saturating_mul(u64::from(p).saturating_add(u64::from(a))))
-            .saturating_add(RocksDbWeight::get().reads(4u64.saturating_add(u64::from(r).saturating_mul(6))))
-            .saturating_add(RocksDbWeight::get().writes(3u64.saturating_add(u64::from(r).saturating_mul(4))))
-            // 最慢Operation样本作为附加成本，覆盖最大办理方名册的重复解析。 / The slowest Operation sample is used as an additional cost to cover the repeated analysis of the largest list of handlers.
-            .saturating_add(Weight::from_parts(28_494_000_000, 0))
-            .saturating_add(Weight::from_parts(0, 13_936).saturating_mul(u64::from(n).saturating_add(1)))
-            .saturating_add(RocksDbWeight::get().reads(u64::from(n).saturating_add(1).saturating_mul(4)))
-            // 名单同步校验旧版本/岗位引用并登记或退役；含首次System引用的保守读写预算。 / The list synchronously checks the old version/position reference and registers or retires; including the conservative reading and writing budget of the first System reference.
-            .saturating_add(RocksDbWeight::get().reads_writes(u64::from(n).saturating_mul(5), u64::from(n).saturating_mul(3)))
-    }
-	/// Storage: `PublicManage::Institutions` (r:1 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionPendingAdd` (r:1 w:1)
-	/// Proof: `PublicManage::InstitutionPendingAdd` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionAccounts` (r:16 w:0)
-	/// Proof: `PublicManage::InstitutionAccounts` (`max_values`: None, `max_size`: Some(247), added: 2722, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::AccountRegisteredCid` (r:16 w:0)
-	/// Proof: `PublicManage::AccountRegisteredCid` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::AccountRegisteredCid` (r:16 w:0)
-	/// Proof: `PrivateManage::AccountRegisteredCid` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
-	/// Storage: `Genesis::Phase` (r:1 w:0)
-	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:2 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
 	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::NextProposalId` (r:1 w:1)
@@ -568,8 +374,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::VoterSnapshot` (`max_values`: None, `max_size`: Some(63790), added: 66265, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::InstitutionTicketCountSnapshot` (r:1 w:1)
 	/// Proof: `VotingEngine::InstitutionTicketCountSnapshot` (`max_values`: None, `max_size`: Some(77), added: 2552, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionGovernanceThresholds` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionGovernanceThresholds` (`max_values`: None, `max_size`: Some(53), added: 2528, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalsByExpiry` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalsByExpiry` (`max_values`: None, `max_size`: Some(16406), added: 18881, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalVotePlans` (r:1 w:1)
@@ -614,20 +418,8 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(72))
 			.saturating_add(RocksDbWeight::get().writes(24))
 	}
-	/// Storage: `PublicManage::Institutions` (r:1 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:2 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
 	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::NextProposalId` (r:1 w:1)
@@ -644,8 +436,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::VoterSnapshot` (`max_values`: None, `max_size`: Some(63790), added: 66265, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::InstitutionTicketCountSnapshot` (r:1 w:1)
 	/// Proof: `VotingEngine::InstitutionTicketCountSnapshot` (`max_values`: None, `max_size`: Some(77), added: 2552, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionGovernanceThresholds` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionGovernanceThresholds` (`max_values`: None, `max_size`: Some(53), added: 2528, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalsByExpiry` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalsByExpiry` (`max_values`: None, `max_size`: Some(16406), added: 18881, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalVotePlans` (r:1 w:1)
@@ -678,7 +468,7 @@ impl WeightInfo for () {
 	/// Proof: `InternalVote::InternalThresholdSnapshot` (`max_values`: None, `max_size`: Some(28), added: 2503, mode: `MaxEncodedLen`)
 	/// Storage: `InternalVote::InternalProposalRoles` (r:0 w:1)
 	/// Proof: `InternalVote::InternalProposalRoles` (`max_values`: None, `max_size`: Some(25), added: 2500, mode: `MaxEncodedLen`)
-	fn propose_institution_governance() -> Weight {
+	fn institution_governance() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `761596`
 		//  Estimated: `649945`
@@ -690,20 +480,8 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(23))
 			.saturating_add(RocksDbWeight::get().writes(23))
 	}
-	/// Storage: `PublicManage::Institutions` (r:1 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:2 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
 	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::NextProposalId` (r:1 w:1)
@@ -720,8 +498,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::VoterSnapshot` (`max_values`: None, `max_size`: Some(63790), added: 66265, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::InstitutionTicketCountSnapshot` (r:1 w:1)
 	/// Proof: `VotingEngine::InstitutionTicketCountSnapshot` (`max_values`: None, `max_size`: Some(77), added: 2552, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionGovernanceThresholds` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionGovernanceThresholds` (`max_values`: None, `max_size`: Some(53), added: 2528, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalsByExpiry` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalsByExpiry` (`max_values`: None, `max_size`: Some(16406), added: 18881, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalVotePlans` (r:1 w:1)
@@ -766,30 +542,10 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(23))
 			.saturating_add(RocksDbWeight::get().writes(23))
 	}
-	/// Storage: `PublicManage::AccountRegisteredCid` (r:2 w:0)
-	/// Proof: `PublicManage::AccountRegisteredCid` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionAccounts` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionAccounts` (`max_values`: None, `max_size`: Some(247), added: 2722, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::Institutions` (r:1 w:0)
-	/// Proof: `PublicManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::AccountRegisteredCid` (r:2 w:0)
-	/// Proof: `PrivateManage::AccountRegisteredCid` (`max_values`: None, `max_size`: Some(211), added: 2686, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionPendingClose` (r:1 w:1)
-	/// Proof: `PublicManage::InstitutionPendingClose` (`max_values`: None, `max_size`: Some(56), added: 2531, mode: `MaxEncodedLen`)
 	/// Storage: `System::Account` (r:1 w:0)
 	/// Proof: `System::Account` (`max_values`: None, `max_size`: Some(128), added: 2603, mode: `MaxEncodedLen`)
-	/// Storage: `PublicAdmins::AdminAccounts` (r:1 w:0)
-	/// Proof: `PublicAdmins::AdminAccounts` (`max_values`: None, `max_size`: Some(646480), added: 648955, mode: `MaxEncodedLen`)
 	/// Storage: `Genesis::Phase` (r:1 w:0)
 	/// Proof: `Genesis::Phase` (`max_values`: Some(1), `max_size`: Some(1), added: 496, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoles` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoles` (`max_values`: None, `max_size`: Some(362), added: 2837, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRoleAssignments` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionRoleAssignments` (`max_values`: None, `max_size`: Some(539152), added: 541627, mode: `MaxEncodedLen`)
-	/// Storage: `PrivateManage::Institutions` (r:1 w:0)
-	/// Proof: `PrivateManage::Institutions` (`max_values`: None, `max_size`: Some(773), added: 3248, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionRolePermissions` (r:2 w:0)
-	/// Proof: `PublicManage::InstitutionRolePermissions` (`max_values`: None, `max_size`: Some(35205), added: 37680, mode: `MaxEncodedLen`)
 	/// Storage: `Timestamp::Now` (r:1 w:0)
 	/// Proof: `Timestamp::Now` (`max_values`: Some(1), `max_size`: Some(8), added: 503, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::NextProposalId` (r:1 w:1)
@@ -806,8 +562,6 @@ impl WeightInfo for () {
 	/// Proof: `VotingEngine::VoterSnapshot` (`max_values`: None, `max_size`: Some(63790), added: 66265, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::InstitutionTicketCountSnapshot` (r:1 w:1)
 	/// Proof: `VotingEngine::InstitutionTicketCountSnapshot` (`max_values`: None, `max_size`: Some(77), added: 2552, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionGovernanceThresholds` (r:1 w:0)
-	/// Proof: `PublicManage::InstitutionGovernanceThresholds` (`max_values`: None, `max_size`: Some(53), added: 2528, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalsByExpiry` (r:1 w:1)
 	/// Proof: `VotingEngine::ProposalsByExpiry` (`max_values`: None, `max_size`: Some(16406), added: 18881, mode: `MaxEncodedLen`)
 	/// Storage: `VotingEngine::ProposalVotePlans` (r:1 w:1)
@@ -840,7 +594,7 @@ impl WeightInfo for () {
 	/// Proof: `InternalVote::InternalThresholdSnapshot` (`max_values`: None, `max_size`: Some(28), added: 2503, mode: `MaxEncodedLen`)
 	/// Storage: `InternalVote::InternalProposalRoles` (r:0 w:1)
 	/// Proof: `InternalVote::InternalProposalRoles` (`max_values`: None, `max_size`: Some(25), added: 2500, mode: `MaxEncodedLen`)
-	fn propose_close_public_institution() -> Weight {
+	fn close_institution_account() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `767406`
 		//  Estimated: `649945`
@@ -867,8 +621,6 @@ impl WeightInfo for () {
 	}
 	/// Storage: `VotingEngine::ProposalData` (r:1 w:0)
 	/// Proof: `VotingEngine::ProposalData` (`max_values`: None, `max_size`: Some(102428), added: 104903, mode: `MaxEncodedLen`)
-	/// Storage: `PublicManage::InstitutionPendingAdd` (r:0 w:1)
-	/// Proof: `PublicManage::InstitutionPendingAdd` (`max_values`: None, `max_size`: Some(57), added: 2532, mode: `MaxEncodedLen`)
 	fn terminal_callback() -> Weight {
 		// Proof Size summary in bytes:
 		//  Measured:  `3048`

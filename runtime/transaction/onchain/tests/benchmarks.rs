@@ -23,7 +23,7 @@ fn prepare_transfer<T: Config>() -> Result<Transfer<T>, BenchmarkError> {
     }
     let minimum = T::Currency::minimum_balance();
     let amount = minimum.max(One::one());
-    let maximum_fee: BalanceOf<T> = primitives::fee_policy::calculate_transfer_fee(amount.saturated_into(), true).saturated_into();
+    let maximum_fee: BalanceOf<T> = genesis::core_const::calculate_transfer_fee(amount.saturated_into(), true).saturated_into();
     let balance = minimum
         .checked_add(&amount)
         .and_then(|value| value.checked_add(&maximum_fee))
@@ -47,7 +47,7 @@ fn prepare_transfer<T: Config>() -> Result<Transfer<T>, BenchmarkError> {
 fn verify_transfer<T: Config>(transfer: Transfer<T>, remark: TransferRemarkOf<T>) {
     assert_eq!(
         T::Currency::free_balance(&transfer.caller),
-        transfer.balance - transfer.amount - BalanceOf::<T>::saturated_from(primitives::fee_policy::calculate_transfer_fee(transfer.amount.saturated_into(), !remark.is_empty())),
+        transfer.balance - transfer.amount - BalanceOf::<T>::saturated_from(genesis::core_const::calculate_transfer_fee(transfer.amount.saturated_into(), !remark.is_empty())),
     );
     assert_eq!(
         T::Currency::free_balance(&transfer.beneficiary),

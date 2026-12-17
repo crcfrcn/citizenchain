@@ -149,8 +149,8 @@ fn ordinary_transfer_remark_charges_once_in_quote_precheck_and_withdrawal() {
     ] {
         new_test_ext().execute_with(|| {
             let who = account(1);
-            let extra = if remark.is_empty() { 0 } else { primitives::fee_policy::FLAT_FEE };
-            let expected = primitives::fee_policy::ONCHAIN_MIN_FEE + extra;
+            let extra = if remark.is_empty() { 0 } else { genesis::core_const::FLAT_FEE };
+            let expected = genesis::core_const::ONCHAIN_MIN_FEE + extra;
             let call = RuntimeCall::Onchain(pallet::Call::transfer_with_remark {
                 beneficiary_account_id: account(2), amount: 1,
                 remark: remark.try_into().unwrap(),
@@ -198,7 +198,7 @@ fn withdraw_uses_explicit_route_payer() {
 
 #[test]
 fn execution_charger_uses_same_formula_exact_payer_and_ed_rule() {
-    use primitives::fee_policy::OnchainFeeCharger;
+    use genesis::core_const::OnchainFeeCharger;
     type Charger = OnchainExecutionFeeCharger<Test, Balances, ()>;
 
     for (has_remark, expected) in [(false, 50), (true, 150)] {
@@ -283,12 +283,12 @@ fn fee_router_distributes_to_bound_author_reward_account_and_nrc_and_safety_fund
         let miner = account(9);
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 100u128;
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT as u128;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -340,12 +340,12 @@ fn fee_router_burns_fullnode_share_when_author_not_bound() {
         let miner = account(7);
         let missing_reward_account_id = account(6);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 100u128;
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT as u128;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -400,12 +400,12 @@ fn fee_router_burns_fullnode_share_when_author_not_found() {
     new_test_ext().execute_with(|| {
         let payer_account_id = account(1);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 100u128;
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT as u128;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -455,12 +455,12 @@ fn fee_router_burns_nrc_share_when_nrc_account_missing() {
         let payer_account_id = account(1);
         let miner = account(9);
         let reward_account_id = account(8);
-        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 100u128;
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT as u128;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -515,11 +515,11 @@ fn fee_router_burns_fullnode_share_when_reward_account_id_resolve_fails() {
         let miner = account(9);
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let total_fee = 50u128;
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT as u128;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -587,11 +587,11 @@ fn fee_router_burns_nrc_share_when_resolve_fails() {
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProviderResolveFail::nrc_account()
             .expect("nrc account must exist for resolve failure test");
-        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let total_fee = 500u128;
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT as u128;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -655,11 +655,11 @@ fn fee_router_burns_safety_fund_share_when_resolve_fails() {
         let miner = account(9);
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let total_fee = 500u128;
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT as u128;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -730,12 +730,12 @@ fn correct_and_deposit_does_not_refund_overpayment() {
         let who = account(1);
         let call = sample_call();
         let info = call.get_dispatch_info();
-        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
         let issuance_before = Balances::total_issuance();
         let total_fee = 50u128;
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT as u128;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -869,16 +869,16 @@ fn charge_transaction_amount_path_routes_fee_to_all_accounts() {
         let miner = account(9);
         let reward_account_id = account(8);
         let nrc = MockNrcAccountProvider::nrc_account().expect("nrc account must exist");
-        let safety_fund = AccountId32::new(primitives::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        let safety_fund = AccountId32::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
 
         fullnodeissue::RewardAccountIdByMiner::<Test>::insert(&miner, &reward_account_id);
         MOCK_AUTHOR.with(|v| *v.borrow_mut() = Some(miner));
 
         // FeeRouteOnchain 固定返回 50_000 分,链上资金交易费率 0.1%,应扣 50 分。 / FeeRouteOnchain returns 50_000 points, and the on-chain fund transaction rate is 0.1%, and 50 points should be deducted.
         let total_fee = 50u128;
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT as u128;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT as u128;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT as u128;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT as u128;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -933,9 +933,9 @@ fn exposed_fee_constants_forward_fee_policy_exactly() {
         <<Test as crate::pallet::Config>::OnchainFeeRate as Get<sp_runtime::Perbill>>::get();
     let vote_fee: u128 = <<Test as crate::pallet::Config>::FLAT_FEE as Get<u128>>::get();
 
-    assert_eq!(min_fee, primitives::fee_policy::ONCHAIN_MIN_FEE);
-    assert_eq!(fee_rate, primitives::fee_policy::ONCHAIN_FEE_RATE);
-    assert_eq!(vote_fee, primitives::fee_policy::FLAT_FEE);
+    assert_eq!(min_fee, genesis::core_const::ONCHAIN_MIN_FEE);
+    assert_eq!(fee_rate, genesis::core_const::ONCHAIN_FEE_RATE);
+    assert_eq!(vote_fee, genesis::core_const::FLAT_FEE);
 }
 
 /// 多次报价必须保持整个链上状态不变，五类路由仍由原制度决定。 / Multiple quotations must keep the status of the whole chain unchanged, and the five types of routes are still determined by the original system.
@@ -951,16 +951,16 @@ fn charge_details_is_read_only_for_existing_fee_routes() {
                 charge_details::<Test, Balances, FeeRouteOnchain>(&who, &call, &info, 0),
                 Ok(Some((
                     who.clone(),
-                    primitives::fee_policy::calculate_onchain_fee(50_000)
+                    genesis::core_const::calculate_onchain_fee(50_000)
                 )))
             );
             assert_eq!(
                 charge_details::<Test, Balances, FeeRouteVote>(&who, &call, &info, 0),
-                Ok(Some((who.clone(), primitives::fee_policy::FLAT_FEE)))
+                Ok(Some((who.clone(), genesis::core_const::FLAT_FEE)))
             );
             assert_eq!(
                 charge_details::<Test, Balances, FeeRouteTinyAccount2>(&who, &call, &info, 0),
-                Ok(Some((account(2), primitives::fee_policy::ONCHAIN_MIN_FEE)))
+                Ok(Some((account(2), genesis::core_const::ONCHAIN_MIN_FEE)))
             );
             assert_eq!(
                 charge_details::<Test, Balances, FeeRouteFree>(&who, &call, &info, 0),
@@ -991,10 +991,10 @@ fn charge_details_zero_amount_keeps_minimum_fee_and_rejects_tip() {
         fn fee_route(
             who: &AccountId32,
             _call: &RuntimeCall,
-        ) -> primitives::fee_policy::FeeRoute<AccountId32, Balance> {
-            primitives::fee_policy::FeeRoute::Onchain {
-                fee_amount: primitives::fee_policy::calculate_onchain_fee(0),
-            timing: primitives::fee_policy::FeeTiming::Outer,
+        ) -> genesis::core_const::FeeRoute<AccountId32, Balance> {
+            genesis::core_const::FeeRoute::Onchain {
+                fee_amount: genesis::core_const::calculate_onchain_fee(0),
+            timing: genesis::core_const::FeeTiming::Outer,
                 payer_account_id: who.clone(),
             }
         }
@@ -1006,7 +1006,7 @@ fn charge_details_zero_amount_keeps_minimum_fee_and_rejects_tip() {
         let state_before = sp_io::storage::root(sp_runtime::StateVersion::V1);
         assert_eq!(
             charge_details::<Test, Balances, ZeroAmountFeeRoute>(&who, &call, &info, 0),
-            Ok(Some((who.clone(), primitives::fee_policy::ONCHAIN_MIN_FEE)))
+            Ok(Some((who.clone(), genesis::core_const::ONCHAIN_MIN_FEE)))
         );
         assert_eq!(
             charge_details::<Test, Balances, ZeroAmountFeeRoute>(&who, &call, &info, 1),
@@ -1032,7 +1032,7 @@ fn charge_details_matches_actual_payer_and_single_withdrawal() {
             &who,
             &call,
             &info,
-            primitives::fee_policy::TRANSACTION_TIP,
+            genesis::core_const::TRANSACTION_TIP,
         )
         .expect("已归类调用必须能够报价")
         .expect("链上操作必须携带收费明细");
@@ -1083,7 +1083,7 @@ fn charge_details_does_not_bypass_existing_balance_validation() {
             charge_details::<Test, Balances, FeeRouteOnchain>(&who, &call, &info, 0),
             Ok(Some((
                 who.clone(),
-                primitives::fee_policy::calculate_onchain_fee(50_000)
+                genesis::core_const::calculate_onchain_fee(50_000)
             )))
         );
         assert_eq!(

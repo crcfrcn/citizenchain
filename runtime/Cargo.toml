@@ -18,50 +18,49 @@ targets = ["x86_64-unknown-linux-gnu"]
 workspace = true
 
 [dependencies]
-codec = { features = ["derive"], workspace = true }
+codec = { features = ["derive", "max-encoded-len"], workspace = true }
 scale-info = { features = ["derive", "serde"], workspace = true }
-serde_json = { workspace = true, default-features = false, features = ["alloc"] }
-hex = { version = "0.4", default-features = false }
-hex-literal = "0.4"
-primitives = { path = "primitives", default-features = false } # 引用统一常量 / Refer to unified constants
+serde_json = { optional = true, workspace = true, default-features = false, features = ["alloc"] }
+hex = { optional = true, version = "0.4", default-features = false }
+hex-literal = { version = "0.4", optional = true }
 
 # FRAME 框架依赖。 / frame
-frame-executive = { workspace = true }
-frame-metadata-hash-extension = { workspace = true }
-frame-support = { features = ["experimental"], workspace = true }
-frame-system = { workspace = true }
+frame-executive = { optional = true, workspace = true }
+frame-metadata-hash-extension = { optional = true, workspace = true }
+frame-support = { optional = true, features = ["experimental"], workspace = true }
+frame-system = { optional = true, workspace = true }
 frame-try-runtime = { optional = true, workspace = true }
 
 # FRAME Pallet 模块。 / frame pallets
-pallet-assets = { workspace = true }
-pallet-asset-conversion = { workspace = true }
-pallet-balances = { workspace = true }
-pallet-utility = { workspace = true }
-pallet-grandpa = { workspace = true }
+pallet-assets = { optional = true, workspace = true }
+pallet-asset-conversion = { optional = true, workspace = true }
+pallet-balances = { optional = true, workspace = true }
+pallet-utility = { optional = true, workspace = true }
+pallet-grandpa = { optional = true, workspace = true }
 # 与工作空间固定的SDK提交统一，提供已注册的官方Ethereum执行模块。 / It is unified with the SDK submission fixed in the workspace, and provides the registered official Ethereum execution module.
-pallet-revive = { workspace = true }
-pallet-timestamp = { workspace = true }
-pallet-transaction-payment = { workspace = true }
+pallet-revive = { optional = true, workspace = true }
+pallet-timestamp = { optional = true, workspace = true }
+pallet-transaction-payment = { optional = true, workspace = true }
 
-# 原语依赖。 / primitives
-sp-api = { workspace = true }
-sp-block-builder = { workspace = true }
-sp-consensus-pow = { workspace = true }
-sp-consensus-grandpa = { workspace = true }
-sp-core = { features = ["serde"], workspace = true }
-sp-genesis-builder = { workspace = true }
-sp-inherents = { workspace = true }
-sp-io = { workspace = true }
-sp-offchain = { workspace = true }
-sp-runtime = { features = ["serde"], workspace = true }
-sp-session = { workspace = true }
-sp-storage = { workspace = true }
-sp-transaction-pool = { workspace = true }
-sp-version = { features = ["serde"], workspace = true }
+# 原语依赖。 / Shared protocol foundation
+sp-api = { optional = true, workspace = true }
+sp-block-builder = { optional = true, workspace = true }
+sp-consensus-pow = { optional = true, workspace = true }
+sp-consensus-grandpa = { optional = true, workspace = true }
+sp-core = { optional = true, features = ["serde"], workspace = true }
+sp-genesis-builder = { optional = true, workspace = true }
+sp-inherents = { optional = true, workspace = true }
+sp-io = { optional = true, workspace = true }
+sp-offchain = { optional = true, workspace = true }
+sp-runtime = { optional = true, features = ["serde"], workspace = true }
+sp-session = { optional = true, workspace = true }
+sp-storage = { optional = true, workspace = true }
+sp-transaction-pool = { optional = true, workspace = true }
+sp-version = { optional = true, features = ["serde"], workspace = true }
 
 # RPC 相关依赖。 / RPC related
-frame-system-rpc-runtime-api = { workspace = true }
-pallet-transaction-payment-rpc-runtime-api = { workspace = true }
+frame-system-rpc-runtime-api = { optional = true, workspace = true }
+pallet-transaction-payment-rpc-runtime-api = { optional = true, workspace = true }
 
 # 用于 Runtime 基准测试。 / Used for runtime benchmarking
 ed25519-dalek = { version = "2.2.0", default-features = false, features = ["alloc"], optional = true }
@@ -69,46 +68,119 @@ ed25519-dalek = { version = "2.2.0", default-features = false, features = ["allo
 frame-benchmarking = { optional = true, workspace = true }
 frame-system-benchmarking = { optional = true, workspace = true }
 
-prbbankissue = { path = "issuance/prbbankissue", default-features = false }
-fullnodeissue = { path = "issuance/fullnodeissue", default-features = false }
-citizenissue = { path = "issuance/citizenissue", default-features = false }
-identity = { path = "misc/identity", default-features = false }
-difficulty = { path = "misc/difficulty", default-features = false }
-address = { path = "misc/address", default-features = false }
-citizenpay = { path = "transaction/citizenpay", default-features = false }
-onchain = { path = "transaction/onchain", default-features = false }
-crosschain = { path = "transaction/crosschain", default-features = false }
-entitybase = { path = "entity/entitybase", default-features = false }
-publicentity = { path = "entity/publicentity", default-features = false }
-privateentity = { path = "entity/privateentity", default-features = false }
-personal = { path = "misc/personal", default-features = false }
-resolutionissue = { path = "issuance/resolutionissue", default-features = false }
-engingcore = { path = "votingengine/engingcore", default-features = false }
-internalvote = { path = "votingengine/internalvote", default-features = false }
-jointvote = { path = "votingengine/jointvote", default-features = false }
-electionvote = { path = "votingengine/electionvote", default-features = false }
-legislationvote = { path = "votingengine/legislationvote", default-features = false }
+prbbankissue = { optional = true, path = "issuance/prbbankissue", default-features = false }
+fullnodeissue = { optional = true, path = "issuance/fullnodeissue", default-features = false }
+citizenissue = { optional = true, path = "issuance/citizenissue", default-features = false }
+identity = { optional = true, path = "other/identity", default-features = false }
+difficulty = { optional = true, path = "other/difficulty", default-features = false }
+citizenpay = { optional = true, path = "transaction/citizenpay", default-features = false }
+onchain = { optional = true, path = "transaction/onchain", default-features = false }
+crosschain = { optional = true, path = "transaction/crosschain", default-features = false }
+entitybase = { optional = true, path = "entity/entitybase", default-features = false }
+publicentity = { optional = true, path = "entity/publicentity", default-features = false }
+privateentity = { optional = true, path = "entity/privateentity", default-features = false }
+personal = { optional = true, path = "other/personal", default-features = false }
+resolutionissue = { optional = true, path = "issuance/resolutionissue", default-features = false }
+engingcore = { optional = true, path = "votingengine/engingcore", default-features = false }
+internalvote = { optional = true, path = "votingengine/internalvote", default-features = false }
+jointvote = { optional = true, path = "votingengine/jointvote", default-features = false }
+citizenvote = { optional = true, path = "votingengine/citizenvote", default-features = false }
+legislatevote = { optional = true, path = "votingengine/legislatevote", default-features = false }
 
 
 
-grandpakey = { path = "governance/grandpakey", default-features = false }
-upgrade = { path = "governance/upgrade", default-features = false }
-legislation = { path = "public/legislation", default-features = false }
-election = { path = "public/election", default-features = false }
-destroy = { path = "governance/destroy", default-features = false }
-multisig = { path = "transaction/multisig", default-features = false }
-offchain = { path = "transaction/offchain", default-features = false }
-mldsa = { path = "transaction/mldsa", default-features = false, features = ["runtime"] }
-genesis = { path = "genesis", default-features = false }
+manage = { optional = true, path = "govern/manage", default-features = false }
+upgrade = { optional = true, path = "govern/upgrade", default-features = false }
+legislation = { optional = true, path = "public/legislation", default-features = false }
+election = { optional = true, path = "public/election", default-features = false }
+destroy = { optional = true, path = "govern/destroy", default-features = false }
+multisig = { optional = true, path = "transaction/multisig", default-features = false }
+offchain = { optional = true, path = "transaction/offchain", default-features = false }
+qr-protocol = { path = "../crates/protocol", default-features = false, optional = true }
+genesis = { optional = true, path = "genesis", default-features = false, features = ["phase"] }
+
+fips204 = { version = "=0.4.6", default-features = false, features = ["ml-dsa-65"] }
+blake2 = { version = "=0.10.6", default-features = false }
+hkdf = { version = "=0.12.4", default-features = false, optional = true }
+sha2 = { version = "=0.10.9", default-features = false, optional = true }
+zeroize = { version = "=1.9.0", default-features = false, features = ["alloc"], optional = true }
+twox-hash = { version = "=1.6.3", default-features = false }
 
 [build-dependencies]
 substrate-wasm-builder = { optional = true, workspace = true, default-features = true }
 
 [features]
-crosschain-test-fixtures = ["crosschain/test-helpers"]
-operation = ["mldsa/operation"]
+crosschain-test-fixtures = ["chain-runtime", "crosschain/test-helpers"]
+operation = ["chain-runtime", "pq-only"]
+chain-runtime = [
+    "dep:serde_json",
+    "dep:hex",
+    "dep:hex-literal",
+
+    "dep:frame-executive",
+    "dep:frame-metadata-hash-extension",
+    "dep:frame-support",
+    "dep:frame-system",
+    "dep:pallet-assets",
+    "dep:pallet-asset-conversion",
+    "dep:pallet-balances",
+    "dep:pallet-utility",
+    "dep:pallet-grandpa",
+    "dep:pallet-revive",
+    "dep:pallet-timestamp",
+    "dep:pallet-transaction-payment",
+    "dep:sp-api",
+    "dep:sp-block-builder",
+    "dep:sp-consensus-pow",
+    "dep:sp-consensus-grandpa",
+    "dep:sp-core",
+    "dep:sp-genesis-builder",
+    "dep:sp-inherents",
+    "dep:sp-io",
+    "dep:sp-offchain",
+    "dep:sp-runtime",
+    "dep:sp-session",
+    "dep:sp-storage",
+    "dep:sp-transaction-pool",
+    "dep:sp-version",
+    "dep:frame-system-rpc-runtime-api",
+    "dep:pallet-transaction-payment-rpc-runtime-api",
+    "dep:prbbankissue",
+    "dep:fullnodeissue",
+    "dep:citizenissue",
+    "dep:identity",
+    "dep:difficulty",
+    "dep:citizenpay",
+    "dep:onchain",
+    "dep:crosschain",
+    "dep:entitybase",
+    "dep:publicentity",
+    "dep:privateentity",
+    "dep:personal",
+    "dep:resolutionissue",
+    "dep:engingcore",
+    "dep:internalvote",
+    "dep:jointvote",
+    "dep:citizenvote",
+    "dep:legislatevote",
+    "dep:manage",
+    "dep:upgrade",
+    "dep:legislation",
+    "dep:election",
+    "dep:destroy",
+    "dep:multisig",
+    "dep:offchain",
+    "dep:genesis",
+]
+host = []
+signing = ["host", "dep:hkdf", "dep:sha2", "dep:zeroize"]
+ffi = ["signing"]
+pq-only = []
 default = ["std"]
 std = [
+    "chain-runtime",
+    "signing",
+	"qr-protocol/native-transaction",
 	"codec/std",
 	"frame-benchmarking?/std",
 	"frame-executive/std",
@@ -129,7 +201,6 @@ std = [
 	"citizenissue/std",
 	"identity/std",
 	"difficulty/std",
-	"address/std",
 	"citizenpay/std",
 	"onchain/std",
 	"crosschain/std",
@@ -141,21 +212,21 @@ std = [
 	"engingcore/std",
 	"internalvote/std",
 	"jointvote/std",
-	"electionvote/std",
-	"legislationvote/std",
+	"citizenvote/std",
+	"legislatevote/std",
 
 
 
-	"grandpakey/std",
+	"manage/std",
 	"upgrade/std",
 	"legislation/std",
 	"election/std",
 	"destroy/std",
 	"multisig/std",
 	"offchain/std",
-	"mldsa/std",
-	"mldsa/signing",
-	"genesis/std",
+
+
+	"genesis/chain-spec",
 	"pallet-timestamp/std",
 	"pallet-transaction-payment-rpc-runtime-api/std",
 	"pallet-transaction-payment/std",
@@ -179,6 +250,7 @@ std = [
 	"substrate-wasm-builder",
 ]
 runtime-benchmarks = [
+    "chain-runtime",
     "dep:ed25519-dalek",
     "legislation/runtime-benchmarks",
 	"frame-benchmarking/runtime-benchmarks",
@@ -198,7 +270,6 @@ runtime-benchmarks = [
 	"citizenissue/runtime-benchmarks",
 	"identity/runtime-benchmarks",
 	"difficulty/runtime-benchmarks",
-	"address/runtime-benchmarks",
 	"citizenpay/runtime-benchmarks",
 	"onchain/runtime-benchmarks",
 	"crosschain/runtime-benchmarks",
@@ -209,21 +280,22 @@ runtime-benchmarks = [
 	"engingcore/runtime-benchmarks",
 	"internalvote/runtime-benchmarks",
 	"jointvote/runtime-benchmarks",
-	"electionvote/runtime-benchmarks",
+	"citizenvote/runtime-benchmarks",
 	"election/runtime-benchmarks",
-	"legislationvote/runtime-benchmarks",
+	"legislatevote/runtime-benchmarks",
 
 
-	"grandpakey/runtime-benchmarks",
+	"manage/runtime-benchmarks",
 	"upgrade/runtime-benchmarks",
 	"destroy/runtime-benchmarks",
 	"multisig/runtime-benchmarks",
 	"offchain/runtime-benchmarks",
-	"mldsa/runtime-benchmarks",
+
 	"genesis/runtime-benchmarks",
 	"sp-runtime/runtime-benchmarks",
 ]
 try-runtime = [
+    "chain-runtime",
 	"frame-executive/try-runtime",
 	"frame-support/try-runtime",
 	"frame-system/try-runtime",
@@ -241,7 +313,7 @@ try-runtime = [
 	"citizenissue/try-runtime",
 	"identity/try-runtime",
 	"difficulty/try-runtime",
-	"address/try-runtime",
+
 	"citizenpay/try-runtime",
 	"onchain/try-runtime",
 	"crosschain/try-runtime",
@@ -252,16 +324,16 @@ try-runtime = [
 	"engingcore/try-runtime",
 	"internalvote/try-runtime",
 	"jointvote/try-runtime",
-	"electionvote/try-runtime",
+	"citizenvote/try-runtime",
 	"election/try-runtime",
 
 
-	"grandpakey/try-runtime",
+	"manage/try-runtime",
 	"upgrade/try-runtime",
 	"destroy/try-runtime",
 	"multisig/try-runtime",
 	"offchain/try-runtime",
-	"mldsa/try-runtime",
+
 	"genesis/try-runtime",
 	"sp-runtime/try-runtime",
 ]
@@ -283,6 +355,7 @@ on-chain-release-build = ["metadata-hash", "sp-api/disable-logging"]
 
 
 [dev-dependencies]
+qr-protocol = { path = "../crates/protocol", default-features = false, features = ["transport"] }
 # 冻结链规等价性测试复用现有SDK真实WASM创世构建器。 / Frozen genesis equivalence uses the pinned SDK WASM builder.
 sc-chain-spec = { workspace = true }
 ed25519-dalek = "2.2.0"
@@ -292,9 +365,13 @@ sc-executor = { workspace = true }
 sp-state-machine = { workspace = true, features = ["std"] }
 sp-tracing = { workspace = true, features = ["std"] }
 # 原生回归需要生成真实ML-DSA测试签名，生产WASM仍只使用正式依赖的验签特性。 / Native regression tests generate real ML-DSA test signatures; production WASM still enables only the release dependency's verification features.
-mldsa = { path = "transaction/mldsa", default-features = false, features = ["signing"] }
 
 # 真实节点端到端只注册一次，普通运行明确忽略，完整验收显式执行。 / The real node is only registered once end-to-end, the normal operation is clearly ignored, and the complete acceptance is explicitly executed.
 [[test]]
 name = "e2e"
-path = "src/tests/e2e.rs"
+path = "src/tests/network.rs"
+
+[[example]]
+name = "mldsa_interop"
+path = "src/tests/interop.rs"
+required-features = ["std"]

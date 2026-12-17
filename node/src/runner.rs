@@ -148,14 +148,14 @@ fn node_args(
     mode: nodecontrol::mode::NodeMode,
 ) -> Vec<String> {
     let node_key_file = base_path
-        .join(primitives::core_const::CHAIN_ID)
+        .join(genesis::core_const::CHAIN_ID)
         .join("network/secret_ed25519");
     let has_node_key = node_key_file.is_file();
     // 普通Mac桌面节点交由官方TCP传输分配监听端口，避免出站复用固定30333。 / The ordinary Mac desktop node is assigned to the listening port by the official TCP transmission to avoid outbound reuse fixed 30333.
     // 显式引导身份和其它平台保留固定端口；原网络身份文件与WSS协议不变。 / The explicit boot identity and other platforms retain fixed ports; the original network identity file and WSS protocol remain unchanged.
     // 普通节点现在也持久化同一路径的P2P密钥，须以引导元数据区分固定端口。 / Ordinary peers now persist keys here too; boot metadata selects the fixed port.
     let bootnode = base_path
-        .join(primitives::core_const::CHAIN_ID)
+        .join(genesis::core_const::CHAIN_ID)
         .join("bootnode-meta.json")
         .is_file();
     let listen_port = if cfg!(target_os = "macos") && !bootnode {
@@ -169,7 +169,7 @@ fn node_args(
         base_path.display().to_string(),
         "--chain".into(),
         chain_spec
-            .unwrap_or(primitives::core_const::CHAIN_ID)
+            .unwrap_or(genesis::core_const::CHAIN_ID)
             .into(),
         "--listen-addr".into(),
         format!("/ip4/0.0.0.0/tcp/{listen_port}/wss"),
@@ -249,7 +249,7 @@ pub(crate) fn start_node_in_process(
 
                 // 设置 CC58 地址前缀。 / Set the CC58 address prefix.
                 sp_core::crypto::set_default_cc58_version(
-                    sp_core::crypto::Cc58AddressFormat::custom(primitives::core_const::CC58_FORMAT),
+                    sp_core::crypto::Cc58AddressFormat::custom(genesis::core_const::CC58_FORMAT),
                 );
 
                 let mut cli = match crate::cli::Cli::parse_archive_from(&args) {

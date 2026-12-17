@@ -17,7 +17,7 @@ use std::time::UNIX_EPOCH;
 
 pub const QR_V1: &str = "QR_V1";
 
-pub const DEFAULT_TTL_SECS: u64 = primitives::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
+pub const DEFAULT_TTL_SECS: u64 = genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
 
 const RPC_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 
@@ -25,15 +25,16 @@ const RPC_REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
 const POST_SUBMIT_AUDIT_DELAY: Duration = Duration::from_secs(10);
 
 /// 地址前缀沿用本国手写协议常量。 / Use the national handwritten address prefix.
-use primitives::core_const::CC58_FORMAT as CC58_PREFIX;
+use genesis::core_const::CC58_FORMAT as CC58_PREFIX;
 use sp_core::crypto::{Cc58AddressFormat, Cc58Codec};
 
 /// 冷签交易统一使用 immortal era，前端保留的 sign_block_number 固定回传 0。 / The cold signature transaction uses immortal era uniformly, and the sign_block_number reserved by the front-end is fixed back to 0.
 pub const IMMORTAL_SIGN_BLOCK_NUMBER: u64 = 0;
 
-pub const QR_KIND_SIGN_REQUEST: u8 = primitives::sign::QR_KIND_SIGN_REQUEST;
+pub const QR_KIND_SIGN_REQUEST: u8 = genesis::sign::QR_KIND_SIGN_REQUEST;
 
-pub const QR_KIND_SIGN_RESPONSE: u8 = primitives::sign::QR_KIND_SIGN_RESPONSE;
+pub use qr_protocol::sign::QR_ACTION_INSTITUTION_APPOINTMENT_APPROVAL;
+pub const QR_KIND_SIGN_RESPONSE: u8 = genesis::sign::QR_KIND_SIGN_RESPONSE;
 
 pub fn chain_action_code(call_data: &[u8]) -> Result<u16, String> {
     if call_data.len() < 2 {
@@ -125,7 +126,8 @@ pub fn format_amount(yuan: f64) -> String {
 // ──── QR 协议数据结构 ──── / ──── QR protocol data structure ────
 
 /// QR_V1/k=1 签名请求 body(节点桌面端 → 离线设备)。 / QR_V1/k=1 signature request body (node desktop → offline device).
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SignRequestBody {
     /// a:链交易动作码,固定为 `(pallet_index << 8) | call_index`。 / A: Chain transaction action code, fixed as `(pallet_index << 8) | call_index`.
     #[serde(rename = "a")]
@@ -145,7 +147,8 @@ pub struct SignRequestBody {
 }
 
 /// QR_V1 中 k=1 的 sign_request 签名请求信封。 / QR_V1/k=1 sign_request envelope。
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct QrSignRequest {
     #[serde(rename = "p")]
     pub proto: String,
@@ -470,7 +473,7 @@ pub fn verify_and_submit_with_handoff(
         return Err("提交参数 call_data 与本地签名 session 不匹配".to_string());
     }
 
-    let public = runtime::transaction::parse_sr25519_public_key(&expected_public_key)?;
+    let public = runtime::Transaction::parse_sr25519_public_key(&expected_public_key)?;
     let pq_public_key = response
         .body
         .pq_public_key
@@ -478,7 +481,7 @@ pub fn verify_and_submit_with_handoff(
         .map(|encoded| {
             let encoded = qr_protocol::b64_to_prefixed_hex(
                 encoded,
-                runtime::transaction::mldsa::PUBLIC_KEY_BYTES,
+                runtime::mldsa::PUBLIC_KEY_BYTES,
                 "b.q",
             )
             .map_err(|error| error.to_string())?;
@@ -488,11 +491,11 @@ pub fn verify_and_submit_with_handoff(
     let signature = hex::decode(response.body.signature.trim_start_matches("0x"))
         .map_err(|error| error.to_string())?;
     let signature_wire =
-        runtime::transaction::mldsa::join_signature_parts(pq_public_key.as_deref(), &signature)?;
+        runtime::extrinsic::join_signature_parts(pq_public_key.as_deref(), &signature)?;
 
     let (spec_version, tx_version) = fetch_runtime_version()?;
     let genesis_hash = fetch_genesis_hash()?;
-    let material = runtime::transaction::build_signing_material(
+    let material = runtime::Transaction::build_signing_material(
         call_data,
         &genesis_hash,
         sign_nonce,
@@ -508,11 +511,11 @@ pub fn verify_and_submit_with_handoff(
         ));
     }
 
-    let registered = if runtime::transaction::mldsa::signature_parts(&signature_wire)?
+    let registered = if runtime::extrinsic::signature_parts(&signature_wire)?
         .0
         .is_some()
     {
-        let key = runtime::transaction::mldsa::PqPublicKey::<runtime::Runtime>::hashed_key_for(
+        let key = runtime::extrinsic::PqPublicKey::hashed_key_for(
             runtime::AccountId::new(public.0),
         );
         crate::query::fetch_finalized_storage(&format!("0x{}", hex::encode(key)))?.is_some()
@@ -520,7 +523,7 @@ pub fn verify_and_submit_with_handoff(
         false
     };
     let _ = sign_block_number;
-    let extrinsic = runtime::transaction::assemble_account_signed_extrinsic(
+    let extrinsic = runtime::Transaction::assemble_account_signed_extrinsic(
         material,
         public.0,
         &signature_wire,
@@ -611,7 +614,7 @@ pub fn build_signing_payloads(
     spec_version: u32,
     tx_version: u32,
 ) -> Result<(Vec<u8>, Vec<u8>), String> {
-    runtime::transaction::build_signing_payloads(
+    runtime::Transaction::build_signing_payloads(
         account,
         call_data,
         genesis_hash,
@@ -633,8 +636,8 @@ pub fn fetch_genesis_hash() -> Result<[u8; 32], String> {
 /// 从当前 sr25519 签名公钥按 runtime 账户识别规则得到唯一账户 ID 文本。 / From the current sr25519 signature public key, the unique account ID text is obtained according to the runtime account identification rules.
 pub fn signer_account_id_from_public_key(signer_public_key: &str) -> Result<String, String> {
     let signer_public_key = nodedesktop::validation::normalize_public_key(signer_public_key)?;
-    let public = runtime::transaction::parse_sr25519_public_key(&signer_public_key)?;
-    let account_id = runtime::transaction::account_id_from_public(public);
+    let public = runtime::Transaction::parse_sr25519_public_key(&signer_public_key)?;
+    let account_id = runtime::Transaction::account_id_from_public(public);
     let account_id_bytes: [u8; 32] = account_id.into();
     Ok(format!("0x{}", hex::encode(account_id_bytes)))
 }
@@ -742,7 +745,7 @@ pub fn build_sign_request_from_call_data(
     let nonce = fetch_nonce(&signer_account_id)?;
 
     let (payload, signing_bytes) = build_signing_payloads(
-        &runtime::transaction::parse_sr25519_public_key(&signer_public_key)?.0,
+        &runtime::Transaction::parse_sr25519_public_key(&signer_public_key)?.0,
         call_data,
         &genesis_hash,
         nonce,
@@ -798,26 +801,34 @@ mod tests;
 
 /// 只验证钱包对原始消息的持有证明；不读取密钥、不生成或提交链交易。 / Only verify the proof of the wallet's holding of the original message; do not read the key, do not generate or submit chain transactions.
 /// 二维码s/q编解码和两种算法均委托现有所属库，账户必须与公钥派生值一致。 / The QR code s/q coding and decoding and the two algorithms are entrusted to the existing library, and the account must be consistent with the derived value of the public key.
-pub fn verify_message_signature(
-    account: &[u8; 32],
-    message: &[u8],
-    body: &SignResponseBody,
-) -> Result<bool, String> {
+pub fn message_signature_wire(body: &SignResponseBody) -> Result<Vec<u8>, String> {
     let signature = hex::decode(body.signature.strip_prefix("0x").ok_or("签名hex缺前缀")?)
         .map_err(|e| e.to_string())?;
     let pq = body
         .pq_public_key
         .as_deref()
         .map(|q| {
-            qr_protocol::b64_to_prefixed_hex(q, runtime::transaction::mldsa::PUBLIC_KEY_BYTES, "b.q")
+            qr_protocol::b64_to_prefixed_hex(q, runtime::mldsa::PUBLIC_KEY_BYTES, "b.q")
                 .map_err(|e| e.to_string())
                 .and_then(|s| hex::decode(s.trim_start_matches("0x")).map_err(|e| e.to_string()))
         })
         .transpose()?;
-    if let Some(public) = pq {
-        let wire = runtime::transaction::mldsa::join_signature_parts(Some(&public), &signature)?;
-        let (public, signature) = runtime::transaction::mldsa::decode_pq_signature(&wire)?;
-        return Ok(runtime::transaction::mldsa::verify_account_signature(
+    match pq {
+        Some(public) => Ok(runtime::extrinsic::join_signature_parts(Some(&public), &signature)?),
+        None if signature.len() == 64 => Ok(signature),
+        None => Err("sr25519签名长度无效，PQ响应须提供公钥".into()),
+    }
+}
+
+pub fn verify_message_signature(
+    account: &[u8; 32],
+    message: &[u8],
+    body: &SignResponseBody,
+) -> Result<bool, String> {
+    let signature = message_signature_wire(body)?;
+    if body.pq_public_key.is_some() {
+        let (public, signature) = runtime::mldsa::decode_pq_signature(&signature)?;
+        return Ok(runtime::mldsa::verify_account_signature(
             account, &public, message, &signature,
         ));
     }

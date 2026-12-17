@@ -56,7 +56,7 @@ mod benchmarks {
         assert_eq!(pallet::LastAuthoredBlockByMiner::<T>::get(&author), Some(1));
         assert_eq!(
             T::Currency::free_balance(&recipient),
-            primitives::pow_const::FULLNODE_BLOCK_REWARD.saturated_into()
+            genesis::pow_const::FULLNODE_BLOCK_REWARD.saturated_into()
         );
     }
 }

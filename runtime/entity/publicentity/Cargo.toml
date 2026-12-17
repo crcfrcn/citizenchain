@@ -20,9 +20,12 @@ sp-runtime = { workspace = true }
 sp-std = { workspace = true }
 
 engingcore = { path = "../../votingengine/engingcore", default-features = false }
+identity = { path = "../../other/identity", default-features = false }
+legislatevote = { path = "../../votingengine/legislatevote", default-features = false }
 onchain = { path = "../../transaction/onchain", default-features = false }
-primitives = { path = "../../primitives", default-features = false }
+genesis = { path = "../../genesis", default-features = false }
 entitybase = { path = "../entitybase", default-features = false }
+manage = { path = "../../govern/manage", default-features = false }
 
 [features]
 default = ["std"]
@@ -47,9 +50,12 @@ std = [
     "sp-std/std",
 
     "engingcore/std",
+    "identity/std",
+    "legislatevote/std",
     "onchain/std",
-    "primitives/std",
+    "genesis/std",
     "entitybase/std",
+    "manage/std",
 ]
 
 [dev-dependencies]

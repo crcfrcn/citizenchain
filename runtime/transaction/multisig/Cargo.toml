@@ -19,7 +19,7 @@ sp-core = { workspace = true }
 sp-runtime = { workspace = true }
 sp-io = { workspace = true }
 
-primitives = { path = "../../primitives", default-features = false }
+genesis = { path = "../../genesis", default-features = false }
 engingcore = { path = "../../votingengine/engingcore", default-features = false }
 entitybase = { path = "../../entity/entitybase", default-features = false }
 publicentity = { path = "../../entity/publicentity", default-features = false }
@@ -38,7 +38,7 @@ std = [
     "sp-core/std",
     "sp-runtime/std",
     "sp-io/std",
-    "primitives/std",
+    "genesis/std",
     "engingcore/std",
     "entitybase/std",
     "publicentity/std",
@@ -53,7 +53,3 @@ runtime-benchmarks = [
 try-runtime = []
 
 [dev-dependencies]
-
-
-
-internalvote = { path = "../../votingengine/internalvote", default-features = false }

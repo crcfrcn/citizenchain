@@ -1,21 +1,25 @@
 //! 提供GRANDPA密钥更换请求、提交及状态查询的桌面命令。 / Provide desktop commands for GRANDPA key replacement requests, submissions and status queries.
 
-use crate::key::request::build_request_sync;
 use crate::key::request::build_sessions;
+use crate::key::request::{
+    accept_approval, approval_request, build_request_sync, clear_draft, prepare_submission,
+};
 use crate::key::storage::load_pending;
 use crate::key::storage::save_pending;
-use crate::key::types::GrandpaKeyChangeRequest;
 use crate::key::types::GrandpaKeyChangeStatus;
+use crate::key::types::{GrandpaApprovalRequest, GrandpaKeyChangeRequest};
 
 use tauri::AppHandle;
 
 #[tauri::command]
-/// 核对本机解锁及节点状态，构建原有换钥冷签请求。 / Check the unlock and node status of the machine, and build the original key replacement cold sign request.
+/// 核对本机解锁及节点状态，准备持钥证明和系统联署会话。 / Check the local unlock and node status, then prepare key proofs and the approval session.
 pub async fn build_grandpa_key_change_request(
     app: AppHandle,
     actor_cid_number: String,
     signer_public_key: String,
+    submitter_role: String,
     emergency_recovery: bool,
+    all_administrators: bool,
     unlock_password: String,
 ) -> Result<GrandpaKeyChangeRequest, String> {
     let unlock = nodedesktop::security::ensure_unlock_password(&unlock_password)?;
@@ -29,11 +33,49 @@ pub async fn build_grandpa_key_change_request(
             &app,
             &actor_cid_number,
             &signer_public_key,
+            &submitter_role,
             emergency_recovery,
+            all_administrators,
         )
     })
     .await
     .map_err(|error| format!("构建 GRANDPA 换钥请求任务失败: {error}"))?
+}
+
+#[tauri::command]
+/// 为指定的岗位任职人生成换钥联署二维码。 / Build a key-change approval QR for the selected role holder.
+pub async fn build_grandpa_key_approval(
+    draft_id: String,
+    role: String,
+    person: String,
+) -> Result<GrandpaApprovalRequest, String> {
+    tauri::async_runtime::spawn_blocking(move || approval_request(&draft_id, role, person))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+/// 验证并收录岗位回签，返回本次联署是否达标。 / Record a verified approval and report whether quorum has been reached.
+pub async fn accept_grandpa_key_approval(
+    draft_id: String,
+    request_id: String,
+    response_json: String,
+) -> Result<bool, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        accept_approval(&draft_id, &request_id, &response_json)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+/// 联署达标后构造最终换钥交易的签名请求。 / Build the transaction signature request after reaching quorum.
+pub async fn prepare_grandpa_key_submission(
+    draft_id: String,
+) -> Result<nodeclient::signing::VoteSignRequestResult, String> {
+    tauri::async_runtime::spawn_blocking(move || prepare_submission(&draft_id))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -75,6 +117,7 @@ pub async fn submit_grandpa_key_change(
             load_pending(&app)?.ok_or_else(|| "本机 GRANDPA 换钥状态缺失".to_string())?;
         pending.tx_hash = Some(result.tx_hash.clone());
         save_pending(&app, &pending)?;
+        clear_draft(&session.draft_id);
         Ok(result)
     })
     .await

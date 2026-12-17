@@ -279,7 +279,7 @@ type OrgoutAttempt = {
   proposalId?: string;
 };
 type OrgoutProposal = {
-  proposalId: string; state: number; endBlock: number; signed: number; required: number;
+  proposalId: string; state: number; signed: number; required: number;
   source: string; recipient: string; amount: string; maxFee: string; validUntilMs: number;
   canSign: boolean; receipt: { amount: string; fee: string; blockNumber: number } | null;
 };

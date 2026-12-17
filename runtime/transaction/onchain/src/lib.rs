@@ -46,9 +46,9 @@ pub mod pallet {
         /// 本调用完整执行成本，由所属基准测量。 / The complete execution cost of this call is measured by the affiliated benchmark.
         type WeightInfo: crate::weights::WeightInfo;
         /// 与本金处于同一事务的既有执行期收费器。 / The existing execution period collector in the same transaction as the principal.
-        type FeeCharger: primitives::fee_policy::OnchainFeeCharger<Self::AccountId, BalanceOf<Self>>;
+        type FeeCharger: genesis::core_const::OnchainFeeCharger<Self::AccountId, BalanceOf<Self>>;
         #[pallet::constant]
-        type TransferFeeTiming: Get<primitives::fee_policy::FeeTiming>;
+        type TransferFeeTiming: Get<genesis::core_const::FeeTiming>;
 
         /// 普通转账备注最大 UTF-8 字节数。 / The maximum number of UTF-8 bytes in ordinary transfer notes.
         #[pallet::constant]
@@ -56,7 +56,7 @@ pub mod pallet {
 
         // ── 以下三项把链上收费参数下发到 metadata,供客户端预估费用 ── / ── The following three items send the on-chain charging parameters to metadata for the client to estimate the cost ──
         //
-        // 费率真源恒为 `primitives::fee_policy`,runtime 绑定时**只做转发**,本 pallet / The real source of the rate is always `primitives::fee_policy`, runtime binding **only forwarding**, this pallet
+        // 费率真源恒为 `genesis::core_const`,runtime 绑定时**只做转发**,本 pallet / The real source of the rate is always `genesis::core_const`, runtime binding **only forwarding**, this pallet
         // 与任何客户端都不得另立交易费常量(全仓交易费常量只有区块链常量库一处)。 / No transaction fee constant shall be established with any client (there is only one blockchain constant library for the whole warehouse transaction fee constant).
         // 客户端据此预估基础费，普通转账非空备注另加 FLAT_FEE，不再复刻数字。 / The client estimates the basic fee according to this, and FLAT_FEE is added to the non-empty notes of ordinary transfers, and the numbers will not be reproduced.
         /// 链上交易单笔最低费(分)。 / The minimum fee (points) for a single on-chain transaction.
@@ -154,7 +154,7 @@ pub mod pallet {
             );
 
             // FRAME自动事务层保证本金、手续费、分账和事件一起成功或回滚。 / The FRAME automatic transaction layer guarantees the success or rollback of principal, handling fee, split account and event together.
-            <T::FeeCharger as primitives::fee_policy::OnchainFeeCharger<T::AccountId, BalanceOf<T>>>::charge(
+            <T::FeeCharger as genesis::core_const::OnchainFeeCharger<T::AccountId, BalanceOf<T>>>::charge(
                 &from, amount, !remark.is_empty(),
             )?;
 
@@ -180,19 +180,19 @@ pub mod pallet {
 const EXPECTED_FEE_PERCENT_TOTAL: u32 = 100;
 
 const _: () = {
-    let total_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT
-        .saturating_add(primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT)
-        .saturating_add(primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT);
+    let total_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT
+        .saturating_add(genesis::core_const::ONCHAIN_FEE_NRC_PERCENT)
+        .saturating_add(genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT);
     assert!(
         total_percent == EXPECTED_FEE_PERCENT_TOTAL,
         "fee distribution percents must sum to 100"
     );
     assert!(
-        primitives::fee_policy::ONCHAIN_MIN_FEE > 0,
+        genesis::core_const::ONCHAIN_MIN_FEE > 0,
         "ONCHAIN_MIN_FEE must be positive"
     );
     assert!(
-        primitives::fee_policy::ONCHAIN_FEE_RATE.deconstruct() > 0,
+        genesis::core_const::ONCHAIN_FEE_RATE.deconstruct() > 0,
         "ONCHAIN_FEE_RATE must be non-zero"
     );
 };
@@ -207,13 +207,13 @@ pub struct OnchainFeeRouter<T, Currency, AuthorFinder, NrcProvider, SafetyFundPr
 
 /// Runtime 唯一路由入口。 / Runtime is the only route entrance.
 ///
-/// 五类协议及确切付款账户只使用 `primitives::fee_policy::FeeRoute`；本 trait / Five types of agreements and exact payment accounts only use `primitives::fee_policy::FeeRoute`; this trait
+/// 五类协议及确切付款账户只使用 `genesis::core_const::FeeRoute`；本 trait / Five types of agreements and exact payment accounts only use `genesis::core_const::FeeRoute`; this trait
 /// 只让具体 runtime 把 `RuntimeCall` 映射到该唯一类型，不再拆分分类器和付款提取器。 / Only let the specific runtime map `RuntimeCall` to the unique type, and no longer split the classifier and payment extractor.
 pub trait CallFeeRoute<AccountId, Call, Balance> {
     fn fee_route(
         who: &AccountId,
         call: &Call,
-    ) -> primitives::fee_policy::FeeRoute<AccountId, Balance>;
+    ) -> genesis::core_const::FeeRoute<AccountId, Balance>;
 }
 
 /// 统一抽象：由 Runtime 注入国家储委会收款账户来源。 / Unified abstraction: Runtime is injected into the source of the collection account of the National Reserve Board.
@@ -255,7 +255,7 @@ pub struct OnchainChargeAdapter<Currency, Router, FeeRouteProvider>(
 pub struct OnchainExecutionFeeCharger<T, C, Router>(PhantomData<(T, C, Router)>);
 
 impl<T, C, Router>
-    primitives::fee_policy::OnchainFeeCharger<T::AccountId, <C as Currency<T::AccountId>>::Balance>
+    genesis::core_const::OnchainFeeCharger<T::AccountId, <C as Currency<T::AccountId>>::Balance>
     for OnchainExecutionFeeCharger<T, C, Router>
 where
     T: pallet::Config,
@@ -268,7 +268,7 @@ where
         transaction_amount: <C as Currency<T::AccountId>>::Balance,
         has_remark: bool,
     ) -> Result<<C as Currency<T::AccountId>>::Balance, sp_runtime::DispatchError> {
-        let fee_u128 = primitives::fee_policy::calculate_transfer_fee(
+        let fee_u128 = genesis::core_const::calculate_transfer_fee(
             transaction_amount.saturated_into::<u128>(), has_remark,
         );
         let fee = fee_u128.saturated_into();
@@ -332,7 +332,7 @@ where
             return Ok(None);
         };
 
-        if timing == primitives::fee_policy::FeeTiming::Execution { return Ok(None); }
+        if timing == genesis::core_const::FeeTiming::Execution { return Ok(None); }
 
         // Exact + Preserve：要么从明确账户完整扣款并保留 ED，要么整笔交易失败。 / Exact + Preserve: Either deduct the money completely from the clear account and keep ED, or the whole transaction fails.
         let credit = Currency::withdraw(
@@ -366,7 +366,7 @@ where
         else {
             return Ok(());
         };
-        if timing == primitives::fee_policy::FeeTiming::Execution { return Ok(()); }
+        if timing == genesis::core_const::FeeTiming::Execution { return Ok(()); }
         match Currency::can_withdraw(&payer_account_id, fee) {
             frame_support::traits::tokens::WithdrawConsequence::Success => Ok(()),
             _ => Err(InvalidTransaction::Payment.into()),
@@ -421,9 +421,9 @@ where
     SafetyFundProvider: SafetyFundAccountProvider<T::AccountId>,
 {
     fn on_nonzero_unbalanced(amount: Credit<T::AccountId, Currency>) {
-        let fullnode_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT;
-        let nrc_percent = primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT;
-        let safety_fund_percent = primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT;
+        let fullnode_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT;
+        let nrc_percent = genesis::core_const::ONCHAIN_FEE_NRC_PERCENT;
+        let safety_fund_percent = genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT;
         let total_percent = fullnode_percent
             .saturating_add(nrc_percent)
             .saturating_add(safety_fund_percent);
@@ -575,7 +575,7 @@ fn settlement_details<T, Currency, FeeRouteProvider>(
     _dispatch_info: &DispatchInfoOf<T::RuntimeCall>,
     tip: <Currency as Inspect<T::AccountId>>::Balance,
 ) -> Result<
-    Option<(T::AccountId, <Currency as Inspect<T::AccountId>>::Balance, primitives::fee_policy::FeeTiming)>,
+    Option<(T::AccountId, <Currency as Inspect<T::AccountId>>::Balance, genesis::core_const::FeeTiming)>,
     TransactionValidityError,
 >
 where
@@ -585,11 +585,11 @@ where
         CallFeeRoute<T::AccountId, T::RuntimeCall, <Currency as Inspect<T::AccountId>>::Balance>,
     T::RuntimeCall: IsSubType<pallet::Call<T>>,
 {
-    use primitives::fee_policy::{FeeRoute, FeeTiming};
+    use genesis::core_const::{FeeRoute, FeeTiming};
     if !tip.is_zero() { return Err(InvalidTransaction::Payment.into()); }
     match FeeRouteProvider::fee_route(who, call) {
         FeeRoute::Onchain { fee_amount, payer_account_id, timing } => Ok(Some((payer_account_id, fee_amount, timing))),
-        FeeRoute::Vote { payer_account_id } => Ok(Some((payer_account_id, primitives::fee_policy::FLAT_FEE.saturated_into(), FeeTiming::Outer))),
+        FeeRoute::Vote { payer_account_id } => Ok(Some((payer_account_id, genesis::core_const::FLAT_FEE.saturated_into(), FeeTiming::Outer))),
         FeeRoute::Offchain { .. } | FeeRoute::Free => Ok(None),
         FeeRoute::Reject => Err(InvalidTransaction::Call.into()),
     }

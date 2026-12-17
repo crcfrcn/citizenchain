@@ -12,8 +12,8 @@ type ImageModule = {HEAPU8: Uint8Array; _malloc(size: number): number; _free(poi
   readBarcodesFromPixmap(pointer: number, width: number, height: number, tryHarder: boolean, formats: string, maximum: number): Results};
 export type ImageResources = {moduleUrl: string; wasmUrl: string};
 const modules = new Map<string, Promise<ImageModule>>();
-const defaults = () => ({moduleUrl: new URL('../assets/zxing.mjs', import.meta.url).href,
-  wasmUrl: new URL('../assets/zxing.wasm', import.meta.url).href});
+const defaults = () => ({moduleUrl: new URL('./zxing.mjs', import.meta.url).href,
+  wasmUrl: new URL('./zxing.wasm', import.meta.url).href});
 
 async function prepareImageReader(resources = defaults()): Promise<ImageModule> {
   const key = resources.moduleUrl + '\n' + resources.wasmUrl;

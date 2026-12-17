@@ -99,20 +99,6 @@ fn joint_internal_requires_all_105_weight() {
 }
 
 #[test]
-fn joint_referendum_uses_strict_majority() {
-    assert!(!is_jointreferendum_vote_passed(50, 100));
-    assert!(is_jointreferendum_vote_passed(51, 100));
-    assert!(is_jointreferendum_vote_rejected(50, 100));
-    assert!(!is_jointreferendum_vote_rejected(49, 100));
-}
-
-#[test]
-fn joint_referendum_fails_closed_without_population() {
-    assert!(!is_jointreferendum_vote_passed(1, 0));
-    assert!(!is_jointreferendum_vote_rejected(1, 0));
-}
-
-#[test]
 fn all_105_weight_via_cast_role_vote_passes_and_executes() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_joint_proposal();
@@ -176,7 +162,7 @@ fn cast_referendum_extrinsic_uses_frozen_snapshot_and_strict_majority() {
         finalize_institution(proposal_id, engingcore::PRC, cid_number, false);
 
         let voters = referendum_voters();
-        assert_ok!(JointVote::cast_referendum(
+        assert_ok!(CitizenVote::cast_referendum(
             RuntimeOrigin::signed(voters[0].clone()),
             proposal_id,
             true,
@@ -185,13 +171,13 @@ fn cast_referendum_extrinsic_uses_frozen_snapshot_and_strict_majority() {
             VotingEngine::proposals(proposal_id).unwrap().status,
             STATUS_VOTING
         );
-        assert_ok!(JointVote::cast_referendum(
+        assert_ok!(CitizenVote::cast_referendum(
             RuntimeOrigin::signed(voters[1].clone()),
             proposal_id,
             true,
         ));
 
-        assert_eq!(ReferendumTallies::<Test>::get(proposal_id).yes, 2);
+        assert_eq!(citizenvote::ReferendumTallies::<Test>::get(proposal_id).yes, 2);
         assert_eq!(
             VotingEngine::proposals(proposal_id).unwrap().status,
             STATUS_PASSED
@@ -207,7 +193,7 @@ fn newly_added_voter_cannot_enter_existing_snapshot() {
         finalize_institution(proposal_id, engingcore::PRC, cid_number, false);
 
         let post_snapshot_account = AccountId32::new([204; 32]);
-        assert!(JointVote::cast_referendum(
+        assert!(CitizenVote::cast_referendum(
             RuntimeOrigin::signed(post_snapshot_account),
             proposal_id,
             true,
@@ -215,7 +201,7 @@ fn newly_added_voter_cannot_enter_existing_snapshot() {
         .is_err());
         let post_snapshot_cid: engingcore::types::CidNumber =
             vec![204; 32].try_into().expect("account fits CID");
-        assert!(!ReferendumVotesByCid::<Test>::contains_key(
+        assert!(!citizenvote::ReferendumVotesByCid::<Test>::contains_key(
             proposal_id,
             post_snapshot_cid,
         ));
@@ -230,13 +216,13 @@ fn same_citizen_cid_cannot_vote_twice_after_account_id_replacement() {
         finalize_institution(proposal_id, engingcore::PRC, cid_number, false);
 
         let first_account_id = referendum_voters()[0].clone();
-        assert_ok!(JointVote::cast_referendum(
+        assert_ok!(CitizenVote::cast_referendum(
             RuntimeOrigin::signed(first_account_id.clone()),
             proposal_id,
             true,
         ));
         assert_noop!(
-            JointVote::cast_referendum(
+            CitizenVote::cast_referendum(
                 RuntimeOrigin::signed(replacement_account_id()),
                 proposal_id,
                 false,
@@ -245,12 +231,12 @@ fn same_citizen_cid_cannot_vote_twice_after_account_id_replacement() {
         );
 
         let subject = referendum_subject(&first_account_id).expect("first voter is eligible");
-        let ticket = ReferendumVotesByCid::<Test>::get(proposal_id, &subject.cid_number)
+        let ticket = citizenvote::ReferendumVotesByCid::<Test>::get(proposal_id, &subject.cid_number)
             .expect("complete citizen referendum ticket should exist");
         assert_eq!(ticket.voter_subject, subject);
         assert!(ticket.approve);
-        assert_eq!(ReferendumTallies::<Test>::get(proposal_id).yes, 1);
-        assert_eq!(ReferendumTallies::<Test>::get(proposal_id).no, 0);
+        assert_eq!(citizenvote::ReferendumTallies::<Test>::get(proposal_id).yes, 1);
+        assert_eq!(citizenvote::ReferendumTallies::<Test>::get(proposal_id).no, 0);
     });
 }
 
@@ -259,7 +245,7 @@ fn joint_vote_checks_person_membership_and_rejects_second_vote() {
     new_test_ext().execute_with(|| {
         let pid = create_joint_proposal();
         let cid: engingcore::CidNumber = nrc_cid_number().try_into().unwrap();
-        let role: engingcore::RoleCode = primitives::governance_skeleton::ROLE_CODE_COMMITTEE_MEMBER.to_vec().try_into().unwrap();
+        let role: engingcore::RoleCode = entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER.to_vec().try_into().unwrap();
         let subject = engingcore::RoleSubject { cid_number: cid.clone(), role_code: role.clone() };
         let persons = engingcore::RoleVoters::<Test>::get(pid, &subject).unwrap();
         let wallet = AccountId32::new(persons[1].as_slice().try_into().unwrap());

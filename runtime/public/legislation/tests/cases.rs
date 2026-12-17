@@ -490,7 +490,7 @@ fn enum_discriminants_match_node_guard() {
     assert_eq!(VoteType::Special.encode(), vec![4u8]);
     assert_eq!(
         VoteType::Special.representative_rule(),
-        legislationvote::RepresentativeVoteRule::Special
+        legislatevote::RepresentativeVoteRule::Special
     );
 }
 
@@ -1239,7 +1239,7 @@ fn constitution_scale_decodes_and_is_well_formed() {
         assert!(a.title_en.is_some(), "条 {} 标题英文", a.number);
     }
     // 不可修改条款齐全(第 1/2/3/17/19/24/34/42 条) / The terms cannot be modified are complete (Article 1/2/3/17/19/24/34/42)
-    for n in primitives::count_const::IMMUTABLE_CONSTITUTION_ARTICLES {
+    for n in genesis::core_const::IMMUTABLE_CONSTITUTION_ARTICLES {
         assert!(
             articles.iter().any(|a| a.number == n),
             "不可修改条款 {n} 存在"
@@ -1311,10 +1311,10 @@ fn genesis_seeds_constitution_as_law_zero() {
         let manifest = ConstitutionImmutableManifest::<Test>::get().expect("manifest 创世写入");
         assert_eq!(
             manifest.article_numbers.to_vec(),
-            primitives::count_const::IMMUTABLE_CONSTITUTION_ARTICLES.to_vec(),
+            genesis::core_const::IMMUTABLE_CONSTITUTION_ARTICLES.to_vec(),
             "manifest 清单 = 不可修改条款单源"
         );
-        for (i, &n) in primitives::count_const::IMMUTABLE_CONSTITUTION_ARTICLES
+        for (i, &n) in genesis::core_const::IMMUTABLE_CONSTITUTION_ARTICLES
             .iter()
             .enumerate()
         {
@@ -1334,7 +1334,7 @@ fn genesis_seeds_constitution_as_law_zero() {
     });
 }
 
-use primitives::constitution::AmendmentScope;
+use genesis::constitution::AmendmentScope;
 
 // ───────────── 章/节标题变更纳入第十九条档位判定 ───────────── / ───────────── The change of chapter/section title is included in Article 19 gear determination ───────────
 //

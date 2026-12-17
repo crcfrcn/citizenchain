@@ -36,6 +36,7 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+//! 组装 GRANDPA 服务并公开对外接口。
 //! Integration of the GRANDPA finality gadget into substrate.
 //!
 //! This crate is unstable and the API and usage may change.
@@ -76,7 +77,8 @@
 
 #![warn(missing_docs)]
 
-use codec::Decode;
+use codec::{Decode, DecodeAll};
+use genesis::core_const::{FinalityRule, FINALITY_RULE_STORAGE};
 use futures::{prelude::*, StreamExt};
 use log::{debug, error, info};
 use parking_lot::RwLock;
@@ -138,36 +140,36 @@ macro_rules! grandpa_log {
 pub mod key;
 
 mod authorities;
-mod aux_schema;
+mod schema;
 mod communication;
+mod gossip;
 mod environment;
-mod finality_proof;
+mod proof;
 mod import;
-mod justification;
-mod notification;
 mod observer;
-mod until_imported;
-mod voting_rule;
+mod imported;
+mod voting;
+#[path = "warp.rs"]
 pub mod warp_proof;
 
 pub use authorities::{AuthoritySet, AuthoritySetChanges, SharedAuthoritySet};
-pub use aux_schema::best_justification;
+pub use schema::best_justification;
 pub use communication::grandpa_protocol_name::standard_name as protocol_standard_name;
 pub use finality_grandpa::voter::report;
-pub use finality_proof::{FinalityProof, FinalityProofError, FinalityProofProvider};
+pub use proof::{FinalityProof, FinalityProofError, FinalityProofProvider};
 pub use import::{find_forced_change, find_scheduled_change, GrandpaBlockImport};
-pub use justification::GrandpaJustification;
-pub use notification::{GrandpaJustificationSender, GrandpaJustificationStream};
+pub use proof::GrandpaJustification;
+pub use proof::{GrandpaJustificationSender, GrandpaJustificationStream};
 pub use observer::run_grandpa_observer;
-pub use voting_rule::{
+pub use voting::{
     BeforeBestBlockBy, ThreeQuartersOfTheUnfinalizedChain, VotingRule, VotingRuleResult,
     VotingRulesBuilder,
 };
 
-use aux_schema::PersistentData;
+use schema::PersistentData;
 use communication::{Network as NetworkT, NetworkBridge, Syncing as SyncingT};
 use environment::{Environment, VoterSetState};
-use until_imported::UntilGlobalMessageBlocksImported;
+use imported::UntilGlobalMessageBlocksImported;
 
 // Re-export these two because it's just so damn convenient.
 pub use sp_consensus_grandpa::{
@@ -609,7 +611,7 @@ where
     let genesis_hash = chain_info.genesis_hash;
 
     let persistent_data =
-        aux_schema::load_persistent(&*client, genesis_hash, <NumberFor<Block>>::zero(), {
+        schema::load_persistent(&*client, genesis_hash, <NumberFor<Block>>::zero(), {
             let telemetry = telemetry.clone();
             move || {
                 let authorities = genesis_authorities_provider.get()?;
@@ -676,13 +678,25 @@ where
     ))
 }
 
+/// 从最后一个已确认区块读取其后继区块的证明规则。 / Read the rule for descendants of a finalized block.
+fn finality_rule<BE, Block, C>(client: &C, at: Block::Hash) -> Result<FinalityRule, Error>
+where BE: Backend<Block>, Block: BlockT, C: ClientForGrandpa<Block, BE> {
+    let key = sp_core::storage::StorageKey(FINALITY_RULE_STORAGE.to_vec());
+    match client.storage(at, &key)? {
+        Some(value) => FinalityRule::decode_all(&mut value.0.as_slice())
+            .map_err(|_| Error::Safety("invalid finalized GRANDPA rule".into())),
+        None => Ok(FinalityRule::Standard),
+    }
+}
+
 fn global_communication<BE, Block: BlockT, C, N, S>(
     set_id: SetId,
     voters: &Arc<VoterSet<AuthorityId>>,
     client: Arc<C>,
     network: &NetworkBridge<Block, N, S>,
     keystore: Option<&KeystorePtr>,
-    metrics: Option<until_imported::Metrics>,
+    metrics: Option<imported::Metrics>,
+    rule: FinalityRule,
 ) -> (
     impl Stream<
         Item = Result<
@@ -706,7 +720,7 @@ where
 
     // verification stream
     let (global_in, global_out) =
-        network.global_communication(communication::SetId(set_id), voters.clone(), is_voter);
+        network.global_communication(communication::SetId(set_id), voters.clone(), is_voter, rule);
 
     // block commit and catch up messages until relevant blocks are imported.
     let global_in = UntilGlobalMessageBlocksImported::new(
@@ -911,14 +925,14 @@ where
 
 struct Metrics {
     environment: environment::Metrics,
-    until_imported: until_imported::Metrics,
+    until_imported: imported::Metrics,
 }
 
 impl Metrics {
     fn register(registry: &Registry) -> Result<Self, PrometheusError> {
         Ok(Metrics {
             environment: environment::Metrics::register(registry)?,
-            until_imported: until_imported::Metrics::register(registry)?,
+            until_imported: imported::Metrics::register(registry)?,
         })
     }
 }
@@ -1031,6 +1045,20 @@ where
         );
 
         let chain_info = self.env.client.info();
+        match finality_rule(&*self.env.client, chain_info.finalized_hash) {
+            Ok(FinalityRule::Single) => {
+                self.voter = Box::pin(single_voter(
+                    self.env.clone(),
+                    self.metrics.as_ref().map(|m| m.until_imported.clone()),
+                ));
+                return;
+            }
+            Ok(FinalityRule::Standard | FinalityRule::Operation) => (),
+            Err(error) => {
+                self.voter = Box::pin(future::err(error.into()));
+                return;
+            }
+        }
 
         let authorities = self
             .env
@@ -1067,6 +1095,7 @@ where
                     &self.env.network,
                     self.env.config.keystore.as_ref(),
                     self.metrics.as_ref().map(|m| m.until_imported.clone()),
+                    FinalityRule::Standard,
                 );
 
                 let last_completed_round = completed_rounds.last();
@@ -1126,7 +1155,7 @@ where
                         (new.canon_hash, new.canon_number),
                     );
 
-                    aux_schema::write_voter_set_state(&*self.env.client, &set_state)?;
+                    schema::write_voter_set_state(&*self.env.client, &set_state)?;
                     Ok(Some(set_state))
                 })?;
 
@@ -1164,7 +1193,7 @@ where
                     let completed_rounds = voter_set_state.completed_rounds();
                     let set_state = VoterSetState::Paused { completed_rounds };
 
-                    aux_schema::write_voter_set_state(&*self.env.client, &set_state)?;
+                    schema::write_voter_set_state(&*self.env.client, &set_state)?;
                     Ok(Some(set_state))
                 })?;
 
@@ -1268,7 +1297,7 @@ where
     let info = client.info();
 
     let persistent_data: PersistentData<Block> =
-        aux_schema::load_persistent(&*client, info.genesis_hash, Zero::zero(), || {
+        schema::load_persistent(&*client, info.genesis_hash, Zero::zero(), || {
             const MSG: &str = "Unexpected missing grandpa data during revert";
             Err(ClientError::Application(Box::from(MSG)))
         })?;
@@ -1287,7 +1316,139 @@ where
         set_id,
         authorities: set_ref.to_vec(),
     });
-    aux_schema::update_authority_set::<Block, _, _>(&authority_set, new_set.as_ref(), |values| {
+    schema::update_authority_set::<Block, _, _>(&authority_set, new_set.as_ref(), |values| {
         client.insert_aux(values, None)
     })
+}
+
+/// 完成创世期单签证明，保持已确认链的祖先关系。 / Finalize a genesis proof while preserving ancestry of the finalized chain.
+fn finalize_single_commit<BE, Block, C>(
+    client: &Arc<C>,
+    authorities: &SharedAuthoritySet<Block::Hash, NumberFor<Block>>,
+    sender: &Option<GrandpaJustificationSender<Block>>,
+    round: u64,
+    commit: Commit<Block::Header>,
+    callback: voter::Callback<voter::CommitProcessingOutcome>,
+    telemetry: Option<TelemetryHandle>,
+) -> Result<NumberFor<Block>, CommandOrError<Block::Hash, NumberFor<Block>>>
+where
+    Block: BlockT,
+    NumberFor<Block>: BlockNumberOps,
+    BE: Backend<Block>,
+    C: ClientForGrandpa<Block, BE>,
+{
+    let info = client.info();
+    if commit.target_number <= info.finalized_number {
+        return Ok(info.finalized_number);
+    }
+    use sp_runtime::traits::One;
+    if authorities.current_limit(info.finalized_number + One::one()).is_some_and(|limit| commit.target_number > limit) {
+        finality_grandpa::process_commit_validation_result(Default::default(), callback);
+        return Ok(info.finalized_number);
+    }
+    let set_id = authorities.set_id();
+    let hash = commit.target_hash;
+    let number = commit.target_number;
+    let [signed] = commit.precommits.as_slice() else {
+        finality_grandpa::process_commit_validation_result(Default::default(), callback);
+        return Ok(info.finalized_number);
+    };
+    let voters = VoterSet::new([(signed.id.clone(), 1)]).expect("one authority with weight 1");
+    let validation = finality_grandpa::validate_commit(&commit, &voters, &observer::ObserverChain::<Block, C> {
+        client, _phantom: PhantomData,
+    });
+    let Ok(validation) = validation else {
+        finality_grandpa::process_commit_validation_result(Default::default(), callback);
+        return Ok(info.finalized_number);
+    };
+    let justification = GrandpaJustification::from_commit(client, round, commit)?;
+    let valid = validation.is_valid() && justification
+        .verify_rule(set_id, &authorities.current_authorities(), FinalityRule::Single)
+        .is_ok() && environment::ancestry::<Block, _>(client, info.finalized_hash, hash).is_ok();
+    if !valid {
+        finality_grandpa::process_commit_validation_result(Default::default(), callback);
+        return Ok(info.finalized_number);
+    }
+    let result = environment::finalize_block(
+        client.clone(), authorities, None, hash, number,
+        environment::JustificationOrCommit::Single(justification, set_id),
+        false, sender.as_ref(), telemetry,
+    );
+    if matches!(result, Ok(()) | Err(CommandOrError::VoterCommand(_))) {
+        finality_grandpa::process_commit_validation_result(validation, callback);
+    }
+    result.map(|_| number)
+}
+
+/// 创世期由本机登记密钥直接对已导入区块签署；轮次由区块高度确定。 / Finalize imported blocks with the local registered key and the block height as the round.
+async fn single_voter<BE, Block, C, N, S, SC, VR>(
+    env: Arc<Environment<BE, Block, C, N, S, SC, VR>>,
+    metrics: Option<imported::Metrics>,
+) -> Result<(), CommandOrError<Block::Hash, NumberFor<Block>>>
+where
+    BE: Backend<Block> + 'static,
+    Block: BlockT,
+    NumberFor<Block>: BlockNumberOps,
+    C: ClientForGrandpa<Block, BE> + 'static,
+    N: NetworkT<Block> + Sync,
+    S: SyncingT<Block> + Sync,
+    SC: SelectChain<Block> + 'static,
+    VR: VotingRule<Block, C> + Clone + 'static,
+{
+    use sp_runtime::traits::{Header as _, One, SaturatedConversion};
+
+    let key = local_authority_id(&env.voters, env.config.keystore.as_ref());
+    let (incoming, outgoing) = global_communication(
+        env.set_id, &env.voters, env.client.clone(), &env.network,
+        env.config.keystore.as_ref(), metrics, FinalityRule::Single,
+    );
+    let imports = env.client.import_notification_stream().fuse();
+    let incoming = incoming.fuse();
+    futures::pin_mut!(incoming, outgoing, imports);
+    loop {
+        let info = env.client.info();
+        if let (Some(id), Some(keystore)) = (&key, &env.config.keystore) {
+            if !env.network.is_syncing() && info.best_number > info.finalized_number {
+                let number = info.finalized_number + One::one();
+                let header = env.client.hash(number).map_err(Error::from)?
+                    .map(|hash| env.client.header(hash))
+                    .transpose().map_err(Error::from)?.flatten();
+                if let Some(header) = header.filter(|header| header.parent_hash() == &info.finalized_hash) {
+                    let hash = header.hash();
+                    let round = number.saturated_into::<u64>();
+                    let precommit = Precommit::<Block::Header> { target_hash: hash, target_number: number };
+                    let signed = sp_consensus_grandpa::sign_message(
+                        keystore.clone(), Message::<Block::Header>::Precommit(precommit.clone()), id.clone(), round, env.set_id,
+                    ).ok_or_else(|| Error::Signing("GRANDPA genesis key unavailable".into()))?;
+                    let commit = Commit::<Block::Header> { target_hash: hash, target_number: number,
+                        precommits: vec![finality_grandpa::SignedPrecommit { precommit, signature: signed.signature, id: signed.id }] };
+                    let result = finalize_single_commit(
+                        &env.client, &env.authority_set, &env.justification_sender,
+                        round, commit.clone(), voter::Callback::Blank, env.telemetry.clone(),
+                    );
+                    if matches!(&result, Ok(done) if *done == number)
+                        || matches!(&result, Err(CommandOrError::VoterCommand(_)))
+                    {
+                        outgoing.send(voter::CommunicationOut::Commit(round, commit)).await?;
+                        result?;
+                        continue;
+                    }
+                    result?;
+                }
+            }
+        }
+        futures::select! {
+            message = incoming.next() => match message {
+                Some(Ok(voter::CommunicationIn::Commit(round, commit, callback))) => {
+                    finalize_single_commit(&env.client, &env.authority_set, &env.justification_sender,
+                        round, Commit::<Block::Header>::from(commit), callback, env.telemetry.clone())?;
+                }
+                Some(Ok(_)) => (),
+                Some(Err(error)) => return Err(error),
+                None => return Ok(()),
+            },
+            imported = imports.next() => if imported.is_none() { return Ok(()); },
+            _ = futures_timer::Delay::new(std::time::Duration::from_secs(1)).fuse() => (),
+        }
+    }
 }

@@ -6,7 +6,7 @@ use frame_support::{
     traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Get, Time},
     weights::Weight,
 };
-use primitives::fee_policy::{calculate_onchain_fee, OnchainFeeCharger};
+use genesis::core_const::{calculate_onchain_fee, OnchainFeeCharger};
 use sp_runtime::{BuildStorage, DispatchError};
 use std::cell::Cell;
 
@@ -138,7 +138,6 @@ impl crate::Config for Test {
     type WeightInfo = crate::weights::SubstrateWeight<Test>;
     type MaxWorkPerBlock = ConstU32<1>;
     type MaintenanceBudget = Budget;
-    type InstitutionPayments = ();
     type MaxPayoutApprovals = ConstU32<16>;
     type MaxPayoutSignatureLength = ConstU32<64>;
 }

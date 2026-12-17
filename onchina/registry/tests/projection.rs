@@ -18,7 +18,7 @@ macro_rules! registry_projection_tests {
             ChainCitizen {
                 cid_number: format!(
                     "CN000-CTZN{}-100000000-2026",
-                    primitives::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
+                    genesis::cid::number::checksum_char_m1("CN000CTZN1000000002026", true)
                 ),
                 province_code: "GZ".to_string(),
                 city_code: "018".to_string(),
@@ -83,7 +83,7 @@ macro_rules! registry_projection_tests {
             let sandbox = onchina::database::IsolatedTestDb::new();
             let institution = format!(
                 "GZ018-CREG{}-000000001-2026",
-                primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
             let binding = NodeInstitutionBinding {
                 binding_id: "binding-a".into(),
@@ -118,7 +118,7 @@ macro_rules! registry_projection_tests {
             let mut first = chain.clone();
             first.cid_number = format!(
                 "CN000-CTZN{}-100000001-2026",
-                primitives::cid::number::checksum_char_m1("CN000CTZN1000000012026", true)
+                genesis::cid::number::checksum_char_m1("CN000CTZN1000000012026", true)
             );
             first.account_id = Some(format!("0x{}", "33".repeat(32)));
             first.binding_block_number = 8;
@@ -189,7 +189,7 @@ macro_rules! registry_projection_tests {
                 binding_id: "binding-a".into(),
                 institution_cid_number: format!(
                     "GZ018-CREG{}-000000001-2026",
-                    primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                    genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
                 ),
                 scope: scope(),
             };

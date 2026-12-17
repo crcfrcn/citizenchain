@@ -1,6 +1,6 @@
 //! Benchmarks for opening and settling the same immutable institution payment.
 use crate::{
-    BenchmarkSetup, Call, Config, InstitutionPaymentRequests, InstitutionPayments, NextPaymentId,
+    BenchmarkSetup, Call, Config, TransferRequests, NextTransferId,
     Pallet, FIRST_PAYMENT_ID,
 };
 use frame_benchmarking::v2::*;
@@ -14,11 +14,11 @@ mod benchmarks {
     fn start_payment() {
         let (wallets, payment) = T::BenchmarkSetup::payment();
         let institution = payment.institution.clone();
-        let id = NextPaymentId::<T>::get().unwrap_or(FIRST_PAYMENT_ID);
+        let id = NextTransferId::<T>::get().unwrap_or(FIRST_PAYMENT_ID);
         #[extrinsic_call]
         _(RawOrigin::Signed(wallets[0].clone()), payment);
         assert_eq!(
-            InstitutionPaymentRequests::<T>::get(institution, id)
+            TransferRequests::<T>::get(institution, id)
                 .unwrap()
                 .signers
                 .len(),
@@ -30,8 +30,12 @@ mod benchmarks {
     fn sign_payment() {
         let (wallets, payment) = T::BenchmarkSetup::payment();
         let institution = payment.institution.clone();
-        let id = Pallet::<T>::start(wallets[0].clone(), payment.clone()).unwrap();
-        let final_index = InstitutionPaymentRequests::<T>::get(&institution, id)
+        let id = {
+            let id = NextTransferId::<T>::get().unwrap_or(FIRST_PAYMENT_ID);
+            Pallet::<T>::start_payment(RawOrigin::Signed(wallets[0].clone()).into(), payment.clone()).unwrap();
+            id
+        };
+        let final_index = TransferRequests::<T>::get(&institution, id)
             .unwrap()
             .required as usize
             - 1;
@@ -41,7 +45,7 @@ mod benchmarks {
         }
         #[extrinsic_call]
         _(RawOrigin::Signed(wallets[final_index].clone()), id, payment);
-        assert!(InstitutionPaymentRequests::<T>::get(institution, id)
+        assert!(TransferRequests::<T>::get(institution, id)
             .unwrap()
             .executed_at
             .is_some());

@@ -78,7 +78,7 @@ macro_rules! access_tests {
                 account_id: "0x1111111111111111111111111111111111111111111111111111111111111111"
                     .to_string(),
                 institution_cid_number: match institution_code {
-                    "FRG" => primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID,
+                    "FRG" => genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID,
                     "CREG" => "NX013-CREGN-937676656-2026",
                     _ => "GZ018-SFGYR-201206100-2026",
                 }.to_owned(),

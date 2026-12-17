@@ -2,9 +2,9 @@
 
 use codec::Decode;
 use codec::Encode;
-use primitives::genesis::CITIZENS;
-use primitives::genesis::COUNTRY;
-use primitives::genesis::GENESIS_CITIZEN_MAX;
+use genesis::genesis::CITIZENS;
+use genesis::genesis::COUNTRY;
+use genesis::genesis::GENESIS_CITIZEN_MAX;
 
 use std::collections::BTreeMap;
 

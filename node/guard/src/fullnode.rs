@@ -2,9 +2,9 @@
 
 use crate::guard::FinalizeIssuancePlan;
 use codec::Decode;
-use primitives::pow_const::FULLNODE_BLOCK_REWARD;
-use primitives::pow_const::FULLNODE_REWARD_END_BLOCK;
-use primitives::pow_const::FULLNODE_REWARD_START_BLOCK;
+use genesis::pow_const::FULLNODE_BLOCK_REWARD;
+use genesis::pow_const::FULLNODE_REWARD_END_BLOCK;
+use genesis::pow_const::FULLNODE_REWARD_START_BLOCK;
 use runtime::opaque::Header;
 
 use sp_runtime::traits::Header as HeaderT;

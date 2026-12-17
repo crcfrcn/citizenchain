@@ -47,7 +47,7 @@ fn spendable_balance(account: &nodeclient::codec::AccountInfo) -> u128 {
     let untouchable = data
         .frozen
         .saturating_sub(data.reserved)
-        .max(primitives::core_const::ACCOUNT_EXISTENTIAL_DEPOSIT);
+        .max(genesis::core_const::ACCOUNT_EXISTENTIAL_DEPOSIT);
     data.free.saturating_sub(untouchable)
 }
 

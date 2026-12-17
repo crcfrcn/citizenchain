@@ -579,8 +579,8 @@ pub mod testing {
         person_for("CTZN", "onchina-person-fixture")
     }
     pub fn person_for(kind: &str, tag: &str) -> String {
-        primitives::cid::generator::generate_cid_number(
-            primitives::cid::generator::GenerateCidNumberInput {
+        genesis::cid::generator::generate_cid_number(
+            genesis::cid::generator::GenerateCidNumberInput {
                 public_key: tag,
                 p1: "1",
                 province_code: "GD",

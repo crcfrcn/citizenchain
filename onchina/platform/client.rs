@@ -14,8 +14,8 @@ pub(crate) mod public_institution {
     use chrono::{DateTime, Utc};
     use serde::Serialize;
 
-    use crate::codes::china::{city_code_by_name, province_code_by_name};
-    use crate::codes::InstitutionCategory;
+    use crate::cid::china::{city_code_by_name, province_code_by_name};
+    use crate::cid::InstitutionCategory;
     use crate::indexer::db::government::{
         current_chain_projection_snapshot, current_chain_projection_version,
     };
@@ -412,7 +412,7 @@ pub(crate) mod public_institution {
         })
     }
 
-    /// 批量查机构自定义账户名(op_tag=0x07,即非 6 保留名)。空列表短路。 / Batch check the institution's custom account name (op_tag=0x07, that is, non-6 reserved name). Empty list short circuit.
+    /// 按协议保留名过滤机构自定义账户。 / Exclude protocol accounts from the custom account list.
     fn custom_account_names_for(
         state: &AppState,
         province_code: &str,
@@ -423,7 +423,10 @@ pub(crate) mod public_institution {
         }
         let province_code = province_code.to_string();
         let cids: Vec<String> = cid_numbers.to_vec();
-        let reserved: Vec<String> = crate::institutions::reserved_account_names().to_vec();
+        let reserved: Vec<_> = genesis::accounts::RESERVED_ACCOUNT_NAMES
+            .iter()
+            .map(|name| String::from_utf8_lossy(name).into_owned())
+            .collect();
         state.db.with_client(move |conn| {
             let rows = conn
                 .query(
@@ -479,7 +482,7 @@ pub(crate) mod chain_multisig_info {
         pub(crate) short_name_zh: Option<String>,
         pub(crate) full_name_en: Option<String>,
         pub(crate) short_name_en: Option<String>,
-        pub(crate) category: crate::codes::InstitutionCategory,
+        pub(crate) category: crate::cid::InstitutionCategory,
         pub(crate) p1: String,
         pub(crate) province_name: String,
         pub(crate) city_name: String,
@@ -516,7 +519,7 @@ pub(crate) mod chain_multisig_info {
         pub(crate) short_name_zh: Option<String>,
         pub(crate) full_name_en: Option<String>,
         pub(crate) short_name_en: Option<String>,
-        pub(crate) category: crate::codes::InstitutionCategory,
+        pub(crate) category: crate::cid::InstitutionCategory,
         pub(crate) province_name: String,
         pub(crate) city_name: String,
     }
@@ -543,10 +546,10 @@ pub(crate) mod chain_multisig_info {
         pub(crate) accounts: Vec<AppAccountEntry>,
     }
 
-    fn parse_category(value: &str) -> crate::codes::InstitutionCategory {
+    fn parse_category(value: &str) -> crate::cid::InstitutionCategory {
         match value {
-            "GOV_INSTITUTION" => crate::codes::InstitutionCategory::GovInstitution,
-            _ => crate::codes::InstitutionCategory::PrivateInstitution,
+            "GOV_INSTITUTION" => crate::cid::InstitutionCategory::GovInstitution,
+            _ => crate::cid::InstitutionCategory::PrivateInstitution,
         }
     }
 
@@ -588,7 +591,7 @@ pub(crate) mod chain_multisig_info {
                     let province_code: String = row.get(4);
                     let city_code: Option<String> = row.get(5);
                     let (province_name, city_name, _town_name) =
-                        crate::codes::china::area_display_names(
+                        crate::cid::china::area_display_names(
                             province_code.as_str(),
                             city_code.as_deref(),
                             None,
@@ -710,8 +713,8 @@ pub(crate) mod chain_multisig_info {
             .map(|account| {
                 let account_name = String::from_utf8_lossy(&account.account_name).into_owned();
                 let kind =
-                    institution_account_kind_label(&cid_number, &account_name, &account.account_id).unwrap_or("named");
-        let account_name = if kind == "pay" { primitives::account_derive::RESERVED_NAME_PAY_STR.to_owned() } else { account_name };
+                    institution_account_kind_label(&cid_number, &account_name, &account.account_id).expect("validated chain account kind");
+        let account_name = if kind == "pay" { genesis::accounts::RESERVED_NAME_PAY_STR.to_owned() } else { account_name };
                 AppAccountEntry {
                     account_id: Some(format!("0x{}", hex::encode(account.account_id))),
                     account_kind: kind,

@@ -202,7 +202,7 @@ fn sign_intent(
     pair: &sr25519::Pair,
     intent: &crate::batch_item::PaymentIntent<AccountId32, u64>,
 ) -> [u8; 64] {
-    sign_intent_with_op_tag(pair, intent, primitives::sign::OP_SIGN_L3_PAY)
+    sign_intent_with_op_tag(pair, intent, genesis::sign::OP_SIGN_L3_PAY)
 }
 
 /// 测试专用：允许用指定操作码签署同一 `PaymentIntent` 编码，验证跨场景重放被拒。 / For testing only: It is allowed to sign the same `PaymentIntent` code with the specified operation code to verify that the cross-scene playback is rejected.
@@ -212,7 +212,7 @@ fn sign_intent_with_op_tag(
     op_tag: u8,
 ) -> [u8; 64] {
     use sp_core::crypto::Pair as _;
-    let message = primitives::sign::signing_message(op_tag, &intent.encode());
+    let message = genesis::sign::signing_message(op_tag, &intent.encode());
     let sig = pair.sign(&message);
     let bytes: [u8; 64] = sig.0;
     bytes
@@ -488,7 +488,7 @@ fn submit_batch_rejects_wrong_l3_signer_and_tampered_intent() {
             payer_sig: sign_intent_with_op_tag(
                 &alice_pair,
                 &cross_operation_intent,
-                primitives::sign::OP_SIGN_OFFCHAIN_BATCH,
+                genesis::sign::OP_SIGN_OFFCHAIN_BATCH,
             ),
             payer_nonce: cross_operation_intent.nonce,
             expires_at: cross_operation_intent.expires_at,
@@ -670,7 +670,7 @@ fn submit_batch_same_bank_end_to_end() {
         );
         // 公民付账户先收本批手续费,再为这批手续费收益支付一次链上费(Step 3)。 / Citizen Pay account charges this batch of handling fee first, and then pays an on-chain fee for this batch of handling fee income (Step 3).
         // 本批累计手续费 = 单笔 fee = 5 → 链上费 max(round(5×0.1%),10) = 10 FEN。 / The cumulative handling fee of this batch = single fee = 5 → on-chain fee max(round(5×0.1%),10) = 10 FEN.
-        let onchain_fee = primitives::fee_policy::calculate_onchain_fee(expected_fee);
+        let onchain_fee = genesis::core_const::calculate_onchain_fee(expected_fee);
         assert_eq!(
             Balances::free_balance(bank_fee()),
             pay_account_before + expected_fee - onchain_fee
@@ -955,7 +955,7 @@ fn submit_batch_cross_bank_end_to_end() {
 
         let transfer_amount = 10_000u128;
         let expected_fee = 5u128;
-        let onchain_fee = primitives::fee_policy::calculate_onchain_fee(expected_fee);
+        let onchain_fee = genesis::core_const::calculate_onchain_fee(expected_fee);
 
         let intent = crate::batch_item::PaymentIntent::<AccountId32, u64> {
             tx_id: H256::repeat_byte(0x71),
@@ -1189,7 +1189,7 @@ fn submit_batch_solvency_boundary_exact_pass() {
 
 mod batch {
     use codec::Encode;
-    use primitives::sign::{signing_message, OP_SIGN_OFFCHAIN_BATCH};
+    use genesis::sign::{signing_message, OP_SIGN_OFFCHAIN_BATCH};
     use sp_core::H256;
 
     use crate::batch_item::*;
@@ -1442,7 +1442,7 @@ mod fee {
 
     #[test]
     fn seven_day_delay_uses_fixed_six_minute_block_calendar() {
-        assert_eq!(primitives::pow_const::BLOCKS_PER_DAY, 240);
+        assert_eq!(genesis::pow_const::BLOCKS_PER_DAY, 240);
         assert_eq!(RATE_CHANGE_DELAY_BLOCKS, 1_680);
     }
 }

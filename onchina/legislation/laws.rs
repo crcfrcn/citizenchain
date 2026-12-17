@@ -307,7 +307,7 @@ pub(crate) mod chain_propose {
 
     use codec::{Compact, Decode, Encode};
     use onchina::institutions::{chain_action_code, ChainCall};
-    use primitives::genesis::LawRegion;
+    use genesis::genesis::LawRegion;
 
     /// Legislation pallet 在 construct_runtime 的索引。 / The index of Legislation pallet in construct_runtime.
     pub const LEGISLATION_YUAN_PALLET_INDEX: u8 = 25;
@@ -489,7 +489,7 @@ pub(crate) mod chain_read {
     use codec::Decode;
     use onchina::chain_url;
     use onchina::database::Db;
-    use primitives::genesis::LawRegion;
+    use genesis::genesis::LawRegion;
     use subxt::dynamic;
 
     const TIER_CONSTITUTION: u8 = 0;
@@ -654,7 +654,7 @@ pub(crate) mod chain_read {
             .ok()
             .flatten()?;
         (!cid_number.is_empty()
-            && cid_number.len() <= primitives::core_const::CID_NUMBER_MAX_BYTES as usize)
+            && cid_number.len() <= genesis::core_const::CID_NUMBER_MAX_BYTES as usize)
             .then_some(cid_number)
     }
 
@@ -779,7 +779,7 @@ pub(crate) mod chain_read {
         }
         // 市号在省内唯一；按法律已有机构 CID 的原省码与市号共同匹配。 / The city number is the only one in the province; according to the law, the original province code of the existing institution CID matches the city number.
         law.houses.iter().all(|cid| {
-            primitives::cid::number::cid_scope_codes(cid).is_ok_and(|(province, city)| {
+            genesis::cid::number::cid_scope_codes(cid).is_ok_and(|(province, city)| {
                 province.as_slice() == scope.province_code.as_bytes()
                     && (scope.tier == 2 || city.as_slice() == scope.city_code.as_bytes())
             })
@@ -851,8 +851,8 @@ pub(crate) mod chain_vote {
     use codec::Encode;
     use onchina::institutions::{chain_action_code, ChainCall};
 
-    /// LegislationVote pallet 在 construct_runtime 的索引。 / The index of LegislationVote pallet in construct_runtime.
-    pub const LEGISLATION_VOTE_PALLET_INDEX: u8 = 26;
+    /// LegislateVote pallet 在 construct_runtime 的索引。 / The index of LegislateVote pallet in construct_runtime.
+    pub const LEGISLATE_VOTE_PALLET_INDEX: u8 = 26;
     /// `cast_representative_vote` call index（代表机构表决）。 / `cast_representative_vote` call index (representative body vote).
     pub const CAST_REPRESENTATIVE_VOTE_CALL_INDEX: u8 = 1;
     /// `cast_referendum_vote` call index(特别案公投)。 / `cast_referendum_vote` call index (special case referendum).
@@ -866,11 +866,11 @@ pub(crate) mod chain_vote {
 
     /// 编码 `(proposal_id: u128 小端, approve: bool 0x01/0x00)` + `[26, call_index]` 前缀。 / Code `(proposal_id: u128 small end, approve: bool 0x01/0x00)` + `[26, call_index]` prefix.
     fn encode_vote(call_index: u8, proposal_id: u128, approve: bool) -> ChainCall {
-        let mut out = vec![LEGISLATION_VOTE_PALLET_INDEX, call_index];
+        let mut out = vec![LEGISLATE_VOTE_PALLET_INDEX, call_index];
         out.extend(proposal_id.to_le_bytes());
         out.push(if approve { 0x01 } else { 0x00 });
         ChainCall {
-            action: chain_action_code(LEGISLATION_VOTE_PALLET_INDEX, call_index),
+            action: chain_action_code(LEGISLATE_VOTE_PALLET_INDEX, call_index),
             call_data: out,
         }
     }
@@ -884,7 +884,7 @@ pub(crate) mod chain_vote {
         let role_code = voter_role_code.trim().as_bytes();
         assert!(!role_code.is_empty() && role_code.len() <= 64);
         let mut out = vec![
-            LEGISLATION_VOTE_PALLET_INDEX,
+            LEGISLATE_VOTE_PALLET_INDEX,
             CAST_REPRESENTATIVE_VOTE_CALL_INDEX,
         ];
         out.extend(proposal_id.to_le_bytes());
@@ -892,7 +892,7 @@ pub(crate) mod chain_vote {
         out.push(if approve { 0x01 } else { 0x00 });
         ChainCall {
             action: chain_action_code(
-                LEGISLATION_VOTE_PALLET_INDEX,
+                LEGISLATE_VOTE_PALLET_INDEX,
                 CAST_REPRESENTATIVE_VOTE_CALL_INDEX,
             ),
             call_data: out,
@@ -1080,10 +1080,10 @@ pub(crate) mod model {
         pub city_number: u16,
     }
 
-    impl From<primitives::genesis::LawRegion> for LawRegionView {
-        fn from(region: primitives::genesis::LawRegion) -> Self {
+    impl From<genesis::genesis::LawRegion> for LawRegionView {
+        fn from(region: genesis::genesis::LawRegion) -> Self {
             Self {
-                province_code: if region == primitives::genesis::LawRegion::NATIONAL {
+                province_code: if region == genesis::genesis::LawRegion::NATIONAL {
                     String::new()
                 } else {
                     String::from_utf8_lossy(&region.province_code).into_owned()
@@ -1309,9 +1309,9 @@ pub(crate) mod service {
     /// 校验现有机构 CID 与预期机构码一致，保留原 CID 字节。 / Check that the existing institutional CID is consistent with the expected institutional code, and retain the original CID byte.
     fn institution_cid_number(code: [u8; 4], cid_number: &str) -> Result<Vec<u8>, LegislationError> {
         if cid_number.is_empty()
-            || cid_number.len() > primitives::core_const::CID_NUMBER_MAX_BYTES as usize
+            || cid_number.len() > genesis::core_const::CID_NUMBER_MAX_BYTES as usize
             || cid_number.trim() != cid_number
-            || !primitives::cid::number::parse_cid_number_parts_bytes(cid_number.as_bytes())
+            || !genesis::cid::number::parse_cid_number_parts_bytes(cid_number.as_bytes())
                 .is_ok_and(|parts| parts.institution == code)
         {
             return Err(LegislationError::InstitutionCidUnresolved);
@@ -1371,7 +1371,7 @@ pub(crate) mod service {
                 let chapters = to_chapter_args(&input.chapters);
                 Ok(encode_propose_enact_law(
                     input.tier,
-                    primitives::genesis::LawRegion::from_cid(input.tier, &actor_cid_number)
+                    genesis::genesis::LawRegion::from_cid(input.tier, &actor_cid_number)
                         .map_err(|_| LegislationError::ScopeMismatch)?,
                     &houses,
                     &actor_cid_number,

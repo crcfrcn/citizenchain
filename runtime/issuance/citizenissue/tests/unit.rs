@@ -8,7 +8,7 @@ use frame_support::{
     traits::{ConstU128, ConstU32, Hooks, VariantCountOf},
 };
 use frame_system as system;
-use primitives::citizen_const::{
+use crate::citizen::{
     CITIZEN_ISSUANCE_HIGH_REWARD, CITIZEN_ISSUANCE_HIGH_REWARD_COUNT, CITIZEN_ISSUANCE_MAX_COUNT,
     CITIZEN_ISSUANCE_NORMAL_REWARD,
 };
@@ -413,8 +413,8 @@ fn same_block_pending_tables_prevent_duplicate_cid_reward_after_account_change()
 
 /// 按 tag 生成真实规则公民 CID 号(格式/校验和/机构码全合规)。 / Generate the real rule citizen CID number by tag (format/checksum/institution code fully compliant).
 fn citizen_cid_number(tag: &str) -> Vec<u8> {
-    primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: tag,
             p1: "1",
             province_code: "GD",

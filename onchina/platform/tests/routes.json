@@ -167,6 +167,50 @@
     },
     {
       "group": "admin",
+      "path": "/api/admin/institution/local-roles",
+      "methods": [
+        "get"
+      ],
+      "handlers": [
+        "local_roles::list"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/admin/institution/local-roles/review",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "local_roles::review"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/admin/institution/local-roles/sign",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "local_roles::sign"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/admin/institution/local-roles/apply",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "local_roles::apply"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
       "path": "/api/admin/institution/appointment/prepare",
       "methods": [
         "post"
@@ -184,6 +228,17 @@
       ],
       "handlers": [
         "institutions::prepare_institution_configuration"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/admin/institution/presidential-configuration/prepare",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "institutions::prepare_presidential_configuration"
       ],
       "owner": "platform"
     },
@@ -219,6 +274,17 @@
       "handlers": [
         "institutions::get_institution",
         "institutions::update_institution"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "admin",
+      "path": "/api/institutions/{cid_number}/account-operations",
+      "methods": [
+        "get"
+      ],
+      "handlers": [
+        "institutions::list_account_operations"
       ],
       "owner": "platform"
     },
@@ -297,7 +363,7 @@
         "get"
       ],
       "handlers": [
-        "codes::admin::admin_cid_meta"
+        "cid::admin::admin_cid_meta"
       ],
       "owner": "platform"
     },
@@ -308,7 +374,7 @@
         "get"
       ],
       "handlers": [
-        "codes::china::admin::admin_china_cities"
+        "cid::china::admin::admin_china_cities"
       ],
       "owner": "platform"
     },
@@ -319,7 +385,7 @@
         "get"
       ],
       "handlers": [
-        "codes::china::admin::admin_china_towns"
+        "cid::china::admin::admin_china_towns"
       ],
       "owner": "platform"
     },
@@ -336,12 +402,23 @@
     },
     {
       "group": "public",
+      "path": "/api/client-diagnostics/module-load",
+      "methods": [
+        "post"
+      ],
+      "handlers": [
+        "security::module_diagnostics::record"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "public",
       "path": "/api/public/cid/labels",
       "methods": [
         "get"
       ],
       "handlers": [
-        "codes::admin::public_cid_labels"
+        "cid::admin::public_cid_labels"
       ],
       "owner": "platform"
     },
@@ -468,12 +545,12 @@
     },
     {
       "group": "admin",
-      "path": "/api/institutions/{cid_number}/funds/vote/prepare",
+      "path": "/api/institutions/{cid_number}/funds/sign/prepare",
       "methods": [
         "post"
       ],
       "handlers": [
-        "institutions::prepare_funds_vote"
+        "institutions::prepare_funds_sign"
       ],
       "owner": "platform"
     },

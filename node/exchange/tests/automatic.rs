@@ -79,13 +79,13 @@ impl frame_support::traits::Get<H256> for Registration {
     }
 }
 pub struct Charge;
-impl primitives::fee_policy::OnchainFeeCharger<AccountId32, u128> for Charge {
+impl genesis::core_const::OnchainFeeCharger<AccountId32, u128> for Charge {
     fn charge(
         who: &AccountId32,
         amount: u128,
         remark: bool,
     ) -> Result<u128, sp_runtime::DispatchError> {
-        let fee = primitives::fee_policy::calculate_transfer_fee(amount, remark);
+        let fee = genesis::core_const::calculate_transfer_fee(amount, remark);
         <Balances as Currency<AccountId32>>::transfer(
             who,
             &account(99),
@@ -449,14 +449,14 @@ fn automatic_case(refund: bool) {
                         Some(if refund { 10_000 } else { 1_000_000 }),
                     )
                     .unwrap();
-                    let material = runtime::transaction::build_signing_material_from_call(
+                    let material = runtime::Transaction::build_signing_material_from_call(
                         transaction::decode_request(&req).unwrap(),
                         a,
                         req.nonce,
                         1,
                         1,
                     );
-                    let sig = runtime::transaction::sign_material_with_pair(&material, &pair());
+                    let sig = runtime::Transaction::sign_material_with_pair(&material, &pair());
                     let raw =
                         transaction::assemble(&req, &format!("0x{}", hex::encode(sig.0))).unwrap();
                     let hash = service.track(&req, &raw, from).unwrap();
@@ -471,15 +471,15 @@ fn automatic_case(refund: bool) {
                             remark: vec![1],
                         });
                         let material =
-                            runtime::transaction::build_signing_material_from_call(remark, b, 0, 1, 1);
-                        let sig = runtime::transaction::sign_material_with_pair(&material, &pair());
-                        let tx = runtime::transaction::assemble_signed_extrinsic(
+                            runtime::Transaction::build_signing_material_from_call(remark, b, 0, 1, 1);
+                        let sig = runtime::Transaction::sign_material_with_pair(&material, &pair());
+                        let tx = runtime::Transaction::assemble_signed_extrinsic(
                             material,
                             pair().public(),
                             sig,
                         );
                         nodes.borrow_mut()[1]
-                            .submit(&runtime::transaction::signed_extrinsic_hex(&tx), Some(200_000))
+                            .submit(&runtime::Transaction::signed_extrinsic_hex(&tx), Some(200_000))
                             .unwrap();
                     }
                     for _ in 0..80 {
@@ -601,7 +601,7 @@ fn foreign_asset_uses_only_selected_destination_and_its_issuer_then_settles_pare
                     )
                     .unwrap();
                     let material = transaction::material(&request).unwrap();
-                    let sig = runtime::transaction::sign_material_with_pair(&material, &pair());
+                    let sig = runtime::Transaction::sign_material_with_pair(&material, &pair());
                     let raw = transaction::assemble(&request, &format!("0x{}", hex::encode(sig.0)))
                         .unwrap();
                     let from = (nodes.borrow()[source].states.len() - 1) as u32;

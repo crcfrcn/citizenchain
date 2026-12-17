@@ -213,8 +213,8 @@ macro_rules! legislation_proposals_tests {
         use super::*;
 
         fn cid(institution: &str, province: &str, city: &str) -> String {
-            primitives::cid::generator::generate_cid_number(
-                primitives::cid::generator::GenerateCidNumberInput {
+            genesis::cid::generator::generate_cid_number(
+                genesis::cid::generator::GenerateCidNumberInput {
                     public_key: "0x1234",
                     p1: "0",
                     province_code: province,
@@ -249,7 +249,7 @@ macro_rules! legislation_proposals_tests {
         fn city_context() -> AdminAuthContext {
             let mut ctx = context("CITY", "CSLF", "GD", "001");
             ctx.scope_city_name = Some(
-                onchina::codes::china::provinces()
+                onchina::cid::china::provinces()
                     .iter()
                     .find(|province| province.province_code == "GD")
                     .unwrap()
@@ -281,7 +281,7 @@ macro_rules! legislation_proposals_tests {
             chain_read::OnChainLaw {
                 law_id: 7,
                 tier,
-                region: primitives::genesis::LawRegion::from_codes(
+                region: genesis::genesis::LawRegion::from_codes(
                     tier,
                     province.as_bytes(),
                     city.as_bytes(),
@@ -306,8 +306,8 @@ macro_rules! legislation_proposals_tests {
 
         #[test]
         fn fixed_province_letters_are_preserved_without_numeric_conversion() {
-            for province in primitives::cid::code::PROVINCE_CODE_INFOS {
-                let code = primitives::cid::code::province_code_text(&province.province_code).unwrap();
+            for province in genesis::cid::code::PROVINCE_CODE_INFOS {
+                let code = genesis::cid::code::province_code_text(&province.province_code).unwrap();
                 assert_eq!(code.len(), 2);
                 assert!(code.bytes().all(|byte| byte.is_ascii_uppercase()));
                 let mut ctx = context("PROVINCE", "PRP", code, "001");
@@ -316,7 +316,7 @@ macro_rules! legislation_proposals_tests {
                 request.law_id = None;
                 let scope = proposal_scope(&ctx, &request, None).unwrap();
                 let region =
-                    primitives::genesis::LawRegion::from_cid(2, ctx.institution_cid_number.as_bytes())
+                    genesis::genesis::LawRegion::from_cid(2, ctx.institution_cid_number.as_bytes())
                         .unwrap();
                 assert_eq!(region.province_code.as_slice(), code.as_bytes());
                 assert_eq!(region.city_number, 0);
@@ -397,12 +397,12 @@ macro_rules! legislation_proposals_tests {
             request.law_id = None;
             let scope = proposal_scope(&national, &request, None).unwrap();
             assert_eq!(
-                primitives::genesis::LawRegion::from_cid(1, national.institution_cid_number.as_bytes())
+                genesis::genesis::LawRegion::from_cid(1, national.institution_cid_number.as_bytes())
                     .unwrap(),
-                primitives::genesis::LawRegion::NATIONAL
+                genesis::genesis::LawRegion::NATIONAL
             );
             assert!(scope.province_code.is_empty() && scope.city_code.is_empty());
-            assert_eq!(primitives::cid::code::COUNTRY_CODE, *b"CN");
+            assert_eq!(genesis::cid::code::COUNTRY_CODE, *b"CN");
             assert!(law_scope(&national, 0).is_ok());
             assert!(law_scope(&national, 2).is_err());
             let city = city_context();
@@ -410,7 +410,7 @@ macro_rules! legislation_proposals_tests {
             request.law_id = None;
             let scope = proposal_scope(&city, &request, None).unwrap();
             assert_eq!(
-                primitives::genesis::LawRegion::from_cid(3, city.institution_cid_number.as_bytes())
+                genesis::genesis::LawRegion::from_cid(3, city.institution_cid_number.as_bytes())
                     .unwrap()
                     .city_number,
                 1

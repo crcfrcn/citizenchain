@@ -404,15 +404,15 @@ fn reward_account_bound_at_block(miner_account_id: &str, block_hash: &str) -> Re
 }
 
 fn fullnode_fee_income_fen(total_fee_fen: u128) -> u128 {
-    let total_percent = primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT
-        .saturating_add(primitives::fee_policy::ONCHAIN_FEE_NRC_PERCENT)
-        .saturating_add(primitives::fee_policy::ONCHAIN_FEE_SAFETY_FUND_PERCENT);
+    let total_percent = genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT
+        .saturating_add(genesis::core_const::ONCHAIN_FEE_NRC_PERCENT)
+        .saturating_add(genesis::core_const::ONCHAIN_FEE_SAFETY_FUND_PERCENT);
     if total_percent == 0 {
         return 0;
     }
     // 与 runtime 的 `Imbalance::ration(80, 20)` 对齐，采用整数向下取整。 / Align with the `Imbalance::ration(80, 20)` of runtime, and use integers to round down.
     total_fee_fen.saturating_mul(u128::from(
-        primitives::fee_policy::ONCHAIN_FEE_FULLNODE_PERCENT,
+        genesis::core_const::ONCHAIN_FEE_FULLNODE_PERCENT,
     )) / u128::from(total_percent)
 }
 
@@ -433,10 +433,10 @@ fn format_2_decimals_fen(amount_fen: u128) -> String {
 }
 
 fn block_reward_fen_by_height(height: u64) -> u128 {
-    let start = u64::from(primitives::pow_const::FULLNODE_REWARD_START_BLOCK);
-    let end = u64::from(primitives::pow_const::FULLNODE_REWARD_END_BLOCK);
+    let start = u64::from(genesis::pow_const::FULLNODE_REWARD_START_BLOCK);
+    let end = u64::from(genesis::pow_const::FULLNODE_REWARD_END_BLOCK);
     if (start..=end).contains(&height) {
-        primitives::pow_const::FULLNODE_BLOCK_REWARD
+        genesis::pow_const::FULLNODE_BLOCK_REWARD
     } else {
         0
     }

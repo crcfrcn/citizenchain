@@ -148,7 +148,7 @@ fn governance_internal_proposal_snapshots_fixed_threshold_not_provider() {
         // 测试 Provider 对治理机构故意返回 1，这里必须仍写入固定治理阈值。 / The test Provider deliberately returns 1 to the governance agency, and the fixed governance threshold must still be written here.
         assert_eq!(
             InternalThresholdSnapshot::<Test>::get(proposal_id),
-            Some(primitives::count_const::NRC_INTERNAL_THRESHOLD)
+            Some(genesis::core_const::NRC_INTERNAL_THRESHOLD)
         );
     });
 }
@@ -460,7 +460,7 @@ fn joint_proposal_with_empty_population_rolls_back() {
         set_population_data(0);
         assert_noop!(
             try_create_joint_proposal_for(nrc_admin(0), nrc_cid(), 0,),
-            jointvote::Error::<Test>::CitizenEligibleTotalNotSet
+            citizenvote::Error::<Test>::CitizenEligibleTotalNotSet
         );
         assert_eq!(engingcore::pallet::NextProposalId::<Test>::get(), 0);
         assert!(!engingcore::pallet::Proposals::<Test>::contains_key(0));
@@ -529,7 +529,7 @@ fn joint_vote_uses_fixed_governance_threshold_not_provider() {
             None
         );
 
-        for i in 1..primitives::count_const::NRC_INTERNAL_THRESHOLD as usize {
+        for i in 1..genesis::core_const::NRC_INTERNAL_THRESHOLD as usize {
             assert_ok!(submit_joint_vote(
                 nrc_admin(i),
                 proposal_id,
@@ -550,7 +550,7 @@ fn national_judicial_yuan_uses_fixed_internal_threshold() {
         let proposal_id = create_internal_proposal_via_engine(njd_admin(0), NJD, njd_cid());
         assert_eq!(
             InternalThresholdSnapshot::<Test>::get(proposal_id),
-            Some(primitives::count_const::NJD_INTERNAL_THRESHOLD)
+            Some(genesis::core_const::NJD_INTERNAL_THRESHOLD)
         );
     });
 }
@@ -570,7 +570,7 @@ fn joint_vote_auto_rejects_institution_when_yes_is_no_longer_reachable() {
         assert_eq!(proposal.stage, STAGE_REFERENDUM);
         assert_eq!(
             jointvote::JointTallies::<Test>::get(proposal_id).no,
-            primitives::count_const::NRC_JOINT_VOTE_WEIGHT
+            genesis::core_const::NRC_JOINT_VOTE_WEIGHT
         );
     });
 }
@@ -598,13 +598,13 @@ fn joint_referendum_allows_eligible_account() {
     new_test_ext().execute_with(|| {
         insert_joint_referendum_proposal(0, 10, 100);
 
-        assert_ok!(<jointvote::Pallet<Test>>::do_jointreferendum_vote(
+        assert_ok!(CitizenVote::do_referendum_vote(
             nrc_admin(0),
             0,
             true
         ));
-        assert_eq!(jointvote::ReferendumTallies::<Test>::get(0).yes, 1);
-        assert!(jointvote::ReferendumVotesByCid::<Test>::contains_key(
+        assert_eq!(citizenvote::ReferendumTallies::<Test>::get(0).yes, 1);
+        assert!(citizenvote::ReferendumVotesByCid::<Test>::contains_key(
             0,
             test_citizen_subject(&nrc_admin(0)).cid_number
         ));
@@ -616,14 +616,14 @@ fn joint_referendum_same_account_can_only_vote_once_per_proposal() {
     new_test_ext().execute_with(|| {
         insert_joint_referendum_proposal(0, 10, 100);
 
-        assert_ok!(<jointvote::Pallet<Test>>::do_jointreferendum_vote(
+        assert_ok!(CitizenVote::do_referendum_vote(
             nrc_admin(0),
             0,
             true
         ));
 
         assert_noop!(
-            <jointvote::Pallet<Test>>::do_jointreferendum_vote(nrc_admin(0), 0, false),
+            CitizenVote::do_referendum_vote(nrc_admin(0), 0, false),
             engingcore::Error::<Test>::AlreadyVoted
         );
     });
@@ -635,12 +635,12 @@ fn joint_referendum_same_account_can_vote_on_different_proposals() {
         insert_joint_referendum_proposal(0, 10, 100);
         insert_joint_referendum_proposal(1, 10, 100);
 
-        assert_ok!(<jointvote::Pallet<Test>>::do_jointreferendum_vote(
+        assert_ok!(CitizenVote::do_referendum_vote(
             nrc_admin(0),
             0,
             true
         ));
-        assert_ok!(<jointvote::Pallet<Test>>::do_jointreferendum_vote(
+        assert_ok!(CitizenVote::do_referendum_vote(
             nrc_admin(0),
             1,
             true
@@ -654,8 +654,8 @@ fn joint_referendum_rejects_when_eligible_total_not_set_in_proposal() {
         insert_joint_referendum_proposal(0, 0, 100);
 
         assert_noop!(
-            <jointvote::Pallet<Test>>::do_jointreferendum_vote(nrc_admin(0), 0, true),
-            jointvote::Error::<Test>::CitizenEligibleTotalNotSet
+            CitizenVote::do_referendum_vote(nrc_admin(0), 0, true),
+            citizenvote::Error::<Test>::CitizenEligibleTotalNotSet
         );
     });
 }
@@ -664,13 +664,13 @@ fn joint_referendum_rejects_when_eligible_total_not_set_in_proposal() {
 fn joint_referendum_rejects_votes_beyond_population_snapshot_denominator() {
     new_test_ext().execute_with(|| {
         insert_joint_referendum_proposal(0, 10, 100);
-        jointvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 5 });
+        citizenvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 5 });
 
         assert_noop!(
-            <jointvote::Pallet<Test>>::do_jointreferendum_vote(nrc_admin(0), 0, true),
-            jointvote::Error::<Test>::ReferendumSnapshotExhausted
+            CitizenVote::do_referendum_vote(nrc_admin(0), 0, true),
+            citizenvote::Error::<Test>::ReferendumSnapshotExhausted
         );
-        assert!(!jointvote::ReferendumVotesByCid::<Test>::contains_key(
+        assert!(!citizenvote::ReferendumVotesByCid::<Test>::contains_key(
             0,
             test_citizen_subject(&nrc_admin(0)).cid_number
         ));
@@ -681,7 +681,7 @@ fn joint_referendum_rejects_votes_beyond_population_snapshot_denominator() {
 fn joint_referendum_timeout_with_half_or_less_is_rejected() {
     new_test_ext().execute_with(|| {
         insert_joint_referendum_proposal(0, 10, 5);
-        jointvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 0 });
+        citizenvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 0 });
         System::set_block_number(6);
 
         assert_ok!(VotingEngine::finalize_proposal(
@@ -702,7 +702,7 @@ fn joint_referendum_timeout_is_auto_rejected_on_initialize() {
     new_test_ext().execute_with(|| {
         insert_joint_referendum_proposal(0, 10, 5);
         assert_ok!(VotingEngine::schedule_proposal_expiry(0, 5));
-        jointvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 0 });
+        citizenvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 0 });
 
         System::set_block_number(6);
         <VotingEngine as Hooks<u64>>::on_initialize(6);
@@ -721,12 +721,12 @@ fn joint_referendum_timeout_auto_registers_cleanup_and_clears_referendum_votes()
         insert_joint_referendum_proposal(0, 10, 5);
         assert_ok!(VotingEngine::schedule_proposal_expiry(0, 5));
 
-        assert_ok!(<jointvote::Pallet<Test>>::do_jointreferendum_vote(
+        assert_ok!(CitizenVote::do_referendum_vote(
             nrc_admin(0),
             0,
             true
         ));
-        assert!(jointvote::ReferendumVotesByCid::<Test>::contains_key(
+        assert!(citizenvote::ReferendumVotesByCid::<Test>::contains_key(
             0,
             test_citizen_subject(&nrc_admin(0)).cid_number
         ));
@@ -740,18 +740,18 @@ fn joint_referendum_timeout_auto_registers_cleanup_and_clears_referendum_votes()
                 .status,
             STATUS_REJECTED
         );
-        assert!(jointvote::ReferendumVotesByCid::<Test>::contains_key(
+        assert!(citizenvote::ReferendumVotesByCid::<Test>::contains_key(
             0,
             test_citizen_subject(&nrc_admin(0)).cid_number
         ));
 
-        let retention = 90u64 * primitives::pow_const::BLOCKS_PER_DAY;
+        let retention = 90u64 * genesis::pow_const::BLOCKS_PER_DAY;
         let cleanup_block = 6 + retention;
         for i in 0..20u64 {
             System::set_block_number(cleanup_block + i);
             <VotingEngine as Hooks<u64>>::on_initialize(cleanup_block + i);
         }
-        assert!(!jointvote::ReferendumVotesByCid::<Test>::contains_key(
+        assert!(!citizenvote::ReferendumVotesByCid::<Test>::contains_key(
             0,
             test_citizen_subject(&nrc_admin(0)).cid_number
         ));
@@ -765,8 +765,8 @@ fn joint_referendum_rejects_ineligible_account() {
         let outsider = AccountId32::new([7u8; 32]);
 
         assert_noop!(
-            <jointvote::Pallet<Test>>::do_jointreferendum_vote(outsider, 0, true),
-            jointvote::Error::<Test>::CitizenNotEligible
+            CitizenVote::do_referendum_vote(outsider, 0, true),
+            citizenvote::Error::<Test>::CitizenNotEligible
         );
     });
 }
@@ -777,7 +777,7 @@ fn joint_referendum_rejects_when_not_in_referendum_stage() {
         let proposal_id = create_joint_proposal_for(nrc_admin(0), nrc_cid(), 10);
 
         assert_noop!(
-            <jointvote::Pallet<Test>>::do_jointreferendum_vote(nrc_admin(0), proposal_id, true),
+            CitizenVote::do_referendum_vote(nrc_admin(0), proposal_id, true),
             engingcore::Error::<Test>::InvalidProposalStage
         );
     });
@@ -787,9 +787,9 @@ fn joint_referendum_rejects_when_not_in_referendum_stage() {
 fn joint_referendum_passes_immediately_when_yes_exceeds_half() {
     new_test_ext().execute_with(|| {
         insert_joint_referendum_proposal(0, 10, 100);
-        jointvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 0 });
+        citizenvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 0 });
 
-        assert_ok!(<jointvote::Pallet<Test>>::do_jointreferendum_vote(
+        assert_ok!(CitizenVote::do_referendum_vote(
             nrc_admin(0),
             0,
             true
@@ -805,9 +805,9 @@ fn joint_referendum_passes_immediately_when_yes_exceeds_half() {
 fn delayed_cleanup_cleans_referendum_votes_after_retention() {
     new_test_ext().execute_with(|| {
         insert_joint_referendum_proposal(0, 10, 100);
-        jointvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 0 });
+        citizenvote::ReferendumTallies::<Test>::insert(0, VoteCountU64 { yes: 5, no: 0 });
 
-        assert_ok!(<jointvote::Pallet<Test>>::do_jointreferendum_vote(
+        assert_ok!(CitizenVote::do_referendum_vote(
             nrc_admin(0),
             0,
             true
@@ -816,18 +816,18 @@ fn delayed_cleanup_cleans_referendum_votes_after_retention() {
 
         let proposal = Proposals::<Test>::get(0).expect("proposal should exist");
         assert_eq!(proposal.status, STATUS_EXECUTED);
-        assert!(jointvote::ReferendumVotesByCid::<Test>::contains_key(
+        assert!(citizenvote::ReferendumVotesByCid::<Test>::contains_key(
             0,
             test_citizen_subject(&nrc_admin(0)).cid_number
         ));
 
-        let retention = 90u64 * primitives::pow_const::BLOCKS_PER_DAY;
+        let retention = 90u64 * genesis::pow_const::BLOCKS_PER_DAY;
         let cleanup_block = retention;
         for i in 0..20u64 {
             System::set_block_number(cleanup_block + i);
             <VotingEngine as Hooks<u64>>::on_initialize(cleanup_block + i);
         }
-        assert!(!jointvote::ReferendumVotesByCid::<Test>::contains_key(
+        assert!(!citizenvote::ReferendumVotesByCid::<Test>::contains_key(
             0,
             test_citizen_subject(&nrc_admin(0)).cid_number
         ));
@@ -854,7 +854,7 @@ fn delayed_cleanup_removes_joint_vote_plan_and_role_snapshots() {
             proposal_id,
             STATUS_REJECTED
         ));
-        let retention = 90u64 * primitives::pow_const::BLOCKS_PER_DAY;
+        let retention = 90u64 * genesis::pow_const::BLOCKS_PER_DAY;
         for offset in 0..30u64 {
             System::set_block_number(retention + offset);
             <VotingEngine as Hooks<u64>>::on_initialize(retention + offset);
@@ -888,47 +888,6 @@ fn joint_referendum_finalize_before_timeout_is_rejected() {
 }
 
 #[test]
-fn joint_referendum_pass_threshold_function_boundaries_are_correct() {
-    assert!(!jointvote::is_jointreferendum_vote_passed(0, 0));
-    assert!(!jointvote::is_jointreferendum_vote_passed(5, 10));
-    assert!(jointvote::is_jointreferendum_vote_passed(6, 10));
-
-    // 极端大数不能因为 u64 乘法饱和把刚过半误判为未通过。 / Extreme large numbers should not be misjudged as missing just more than half because of u64 multiplication saturation.
-    let eligible = u64::MAX;
-    assert!(!jointvote::is_jointreferendum_vote_passed(
-        eligible / 2,
-        eligible
-    ));
-    assert!(jointvote::is_jointreferendum_vote_passed(
-        eligible / 2 + 1,
-        eligible
-    ));
-}
-
-#[test]
-fn joint_referendum_reject_threshold_function_boundaries_are_correct() {
-    // eligible_total=0 → 不否决（无意义） / eligible_total=0 → No veto (meaningless)
-    assert!(!jointvote::is_jointreferendum_vote_rejected(0, 0));
-    // 反对 4/10 = 40% < 50% → 不否决（赞成仍有可能 > 50%） / Oppose 4/10 = 40% < 50% → No veto (yes are still possible > 50%)
-    assert!(!jointvote::is_jointreferendum_vote_rejected(4, 10));
-    // 反对 5/10 = 50% → 否决（赞成最多 50%，无法严格 > 50%） / Oppose 5/10 = 50% → veto (up to 50% in favor, can't be strictly > 50%)
-    assert!(jointvote::is_jointreferendum_vote_rejected(5, 10));
-    // 反对 6/10 = 60% → 否决 / Oppose 6/10 = 60% → veto
-    assert!(jointvote::is_jointreferendum_vote_rejected(6, 10));
-
-    // 极端大数不能因为 u64 乘法饱和把刚过半误判为未否决。 / Extreme large numbers cannot be misjudged as unvetoed just over half because of u64 multiplication saturation.
-    let eligible = u64::MAX;
-    assert!(!jointvote::is_jointreferendum_vote_rejected(
-        eligible / 2,
-        eligible
-    ));
-    assert!(jointvote::is_jointreferendum_vote_rejected(
-        eligible / 2 + 1,
-        eligible
-    ));
-}
-
-#[test]
 fn joint_vote_all_yes_passes_immediately() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_joint_proposal_for(nrc_admin(0), nrc_cid(), 100);
@@ -947,7 +906,7 @@ fn joint_vote_all_yes_passes_immediately() {
         assert_eq!(proposal.stage, STAGE_JOINT);
         assert_eq!(
             jointvote::JointTallies::<Test>::get(proposal_id).yes,
-            primitives::count_const::JOINT_VOTE_TOTAL
+            genesis::core_const::JOINT_VOTE_TOTAL
         );
     });
 }
@@ -969,7 +928,7 @@ fn joint_vote_non_unanimous_moves_to_referendum_immediately_after_one_institutio
         assert_eq!(proposal.start, System::block_number());
         assert_eq!(
             proposal.end,
-            proposal.start + primitives::count_const::VOTING_DURATION_BLOCKS as u64
+            proposal.start + genesis::core_const::VOTING_DURATION_BLOCKS as u64
         );
         assert_eq!(
             VotingEngine::population_eligible_total_of(proposal_id),
@@ -1003,7 +962,7 @@ fn joint_vote_timeout_moves_to_referendum_when_not_unanimous() {
         assert_eq!(proposal.status, STATUS_VOTING);
         assert_eq!(
             proposal.end,
-            (proposal.start + primitives::count_const::VOTING_DURATION_BLOCKS as u64)
+            (proposal.start + genesis::core_const::VOTING_DURATION_BLOCKS as u64)
         );
     });
 }
@@ -1031,7 +990,7 @@ fn joint_vote_timeout_auto_moves_to_referendum_on_initialize() {
         assert_eq!(proposal.start, expired_at);
         assert_eq!(
             proposal.end,
-            expired_at + primitives::count_const::VOTING_DURATION_BLOCKS as u64
+            expired_at + genesis::core_const::VOTING_DURATION_BLOCKS as u64
         );
     });
 }
@@ -1043,7 +1002,7 @@ fn joint_vote_timeout_with_unanimous_tally_passes() {
         jointvote::JointTallies::<Test>::insert(
             proposal_id,
             VoteCountU32 {
-                yes: primitives::count_const::JOINT_VOTE_TOTAL,
+                yes: genesis::core_const::JOINT_VOTE_TOTAL,
                 no: 0,
             },
         );
@@ -1089,7 +1048,7 @@ fn joint_vote_callback_failure_does_not_cleanup_referendum_votes() {
     new_test_ext().execute_with(|| {
         insert_joint_referendum_proposal(0, 10, 100);
         let voter_subject = test_citizen_subject(&nrc_admin(0));
-        jointvote::ReferendumVotesByCid::<Test>::insert(
+        citizenvote::ReferendumVotesByCid::<Test>::insert(
             0,
             voter_subject.cid_number.clone(),
             engingcore::CitizenReferendumTicket {
@@ -1107,7 +1066,7 @@ fn joint_vote_callback_failure_does_not_cleanup_referendum_votes() {
                 .status,
             STATUS_PASSED
         );
-        assert!(jointvote::ReferendumVotesByCid::<Test>::contains_key(
+        assert!(citizenvote::ReferendumVotesByCid::<Test>::contains_key(
             0,
             test_citizen_subject(&nrc_admin(0)).cid_number
         ));
@@ -1165,7 +1124,7 @@ fn auto_finalize_drops_failed_joint_callback_from_expiry_bucket() {
         jointvote::JointTallies::<Test>::insert(
             proposal_id,
             VoteCountU32 {
-                yes: primitives::count_const::JOINT_VOTE_TOTAL,
+                yes: genesis::core_const::JOINT_VOTE_TOTAL,
                 no: 0,
             },
         );
@@ -1491,7 +1450,7 @@ fn delayed_cleanup_chunks_cleanup_across_blocks() {
         jointvote::JointVotesByInstitution::<Test>::insert(proposal_id, prb_cid(), true);
         for account in referendum_accounts.iter() {
             let voter_subject = test_citizen_subject(account);
-            jointvote::ReferendumVotesByCid::<Test>::insert(
+            citizenvote::ReferendumVotesByCid::<Test>::insert(
                 proposal_id,
                 voter_subject.cid_number.clone(),
                 engingcore::CitizenReferendumTicket {
@@ -1511,7 +1470,7 @@ fn delayed_cleanup_chunks_cleanup_across_blocks() {
         assert!(PendingProposalCleanups::<Test>::get(proposal_id).is_none());
 
         // set_status_and_emit 在 block 0 调用，cleanup_at = 0 + retention / set_status_and_emit is called in block 0, cleanup_at = 0 + retention
-        let retention = 90u64 * primitives::pow_const::BLOCKS_PER_DAY;
+        let retention = 90u64 * genesis::pow_const::BLOCKS_PER_DAY;
         let cleanup_block = retention;
         // 运行多轮 on_initialize 直到清理完成 / Run multiple rounds of on_initialize until the cleaning is completed
         for i in 0..20u64 {
@@ -1526,7 +1485,7 @@ fn delayed_cleanup_chunks_cleanup_across_blocks() {
 
         assert!(PendingProposalCleanups::<Test>::get(proposal_id).is_none());
         for account in referendum_accounts.iter() {
-            assert!(!jointvote::ReferendumVotesByCid::<Test>::contains_key(
+            assert!(!citizenvote::ReferendumVotesByCid::<Test>::contains_key(
                 proposal_id,
                 test_citizen_subject(account).cid_number
             ));

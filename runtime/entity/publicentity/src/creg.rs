@@ -1,15 +1,52 @@
-//! 从机构账户登记中识别市注册局主账户。 / Identify the main account of the municipal registry from the institutional account registration.
+//! 市注册局登记与受保护任免授权。 / Municipal registration and protected appointments.
 
-use crate::{AccountNameOf, CidNumberOf, Config};
-use entitybase::RegisteredInstitution;
-use primitives::{account_derive::RESERVED_NAME_MAIN, cid::number::parse_cid_number_parts_bytes};
+use entitybase::{
+    configuration::ConfigurationSigner,
+    roles::{
+        appointment_in_scope, is_registry_commissioner_role, ROLE_CODE_CITY_REGISTRY_COMMISSIONER,
+    },
+    InstitutionRoleQuery,
+};
+use genesis::cid::{code::InstitutionCode, country::country_zf::FEDERAL_REGISTRY_CID};
+use sp_std::vec::Vec;
 
-pub fn main_cid<T: Config>(
-    account: &RegisteredInstitution<CidNumberOf<T>, AccountNameOf<T>>,
-) -> Option<&CidNumberOf<T>> {
-    if account.account_name.as_slice() != RESERVED_NAME_MAIN {
-        return None;
+use crate::{CidNumberOf, Config, InstitutionRegistrarByCid, Institutions, Pallet};
+
+impl<T: Config> Pallet<T> {
+    pub(crate) fn city_commissioner_role(cid: &[u8], code: InstitutionCode) -> Option<(entitybase::roles::RoleSpec, bool)> {
+        (code == *b"CREG" && Self::city_registration_can_initialize_roles(cid))
+            .then_some((entitybase::roles::CITY_REGISTRY_COMMISSIONER, true))
     }
-    let parts = parse_cid_number_parts_bytes(&account.cid_number).ok()?;
-    (parts.institution == *b"CREG").then_some(&account.cid_number)
+
+    pub fn city_registration_can_initialize_roles(actor: &[u8]) -> bool {
+        if !is_registry_commissioner_role(actor, ROLE_CODE_CITY_REGISTRY_COMMISSIONER) {
+            return false;
+        }
+        let Ok(cid) = CidNumberOf::<T>::try_from(actor.to_vec()) else {
+            return false;
+        };
+        Institutions::<T>::contains_key(&cid)
+            && InstitutionRegistrarByCid::<T>::get(&cid)
+                .is_some_and(|registrar| registrar.as_slice() == FEDERAL_REGISTRY_CID.as_bytes())
+    }
+
+    /// 市局签署前同时核对本市辖区及目标登记归属。
+    pub fn city_appointment_signers(
+        who: &T::AccountId,
+        actor: &[u8],
+        role: &[u8],
+        target: &[u8],
+        target_code: InstitutionCode,
+        registrar: Option<&[u8]>,
+    ) -> Option<Vec<ConfigurationSigner>> {
+        if registrar != Some(actor)
+            || role != ROLE_CODE_CITY_REGISTRY_COMMISSIONER
+            || !appointment_in_scope(actor, role, target, target_code)
+            || !Self::city_registration_can_initialize_roles(actor)
+            || !Self::is_active_assignment(actor, who, role)
+        {
+            return None;
+        }
+        Some(Self::registry_approval_roster(actor, role))
+    }
 }

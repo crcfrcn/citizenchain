@@ -67,6 +67,7 @@ fn client<T: Config>(root: H256, count: u32) -> (H256, ClientState) {
         authorities: data::authorities(count),
         set_id: 0,
         pending: None,
+        rule: genesis::core_const::FinalityRule::Standard,
     };
     Clients::<T>::insert(id, &state);
     Peers::<T>::insert(id, descriptor::<T>());
@@ -83,7 +84,7 @@ fn fund<T: Config>(who: &AccountId32) {
         who,
         quantity::<T>()
             .saturating_mul(100)
-            .saturating_add(primitives::fee_policy::calculate_transfer_fee(quantity::<T>(), false)),
+            .saturating_add(genesis::core_const::calculate_transfer_fee(quantity::<T>(), false)),
     ));
 }
 fn packet<T: Config>(source: H256, origin: H256, destination: H256) -> Packet {
@@ -120,6 +121,7 @@ fn install_outgoing<T: Config>(receipt: Option<Receipt>, expiry: bool) -> (u64, 
             authorities: data::authorities(1),
             set_id: 0,
             pending: None,
+            rule: genesis::core_const::FinalityRule::Standard,
         },
     );
     Peers::<T>::insert(peer, descriptor::<T>());
@@ -164,6 +166,7 @@ pub(crate) mod benchmarks {
             authorities: data::authorities(a),
             set_id: 0,
             pending: None,
+            rule: genesis::core_const::FinalityRule::Standard,
         };
         let headers = data::headers(&state.header, h, H256::repeat_byte(3));
         let encoded = data::justification(headers.last().unwrap(), a, 0);
@@ -290,6 +293,7 @@ pub(crate) mod benchmarks {
                 authorities: data::authorities(1),
                 set_id: 0,
                 pending: None,
+                rule: genesis::core_const::FinalityRule::Standard,
             },
         );
         Peers::<T>::insert(source, descriptor::<T>());
@@ -325,6 +329,7 @@ pub(crate) mod benchmarks {
                 authorities: data::authorities(1),
                 set_id: 0,
                 pending: None,
+                rule: genesis::core_const::FinalityRule::Standard,
             },
         );
         Peers::<T>::insert(source, descriptor::<T>());
@@ -398,6 +403,7 @@ pub(crate) mod benchmarks {
                 authorities: data::authorities(1),
                 set_id: 0,
                 pending: None,
+                rule: genesis::core_const::FinalityRule::Standard,
             },
         );
         Peers::<T>::insert(source, descriptor::<T>());

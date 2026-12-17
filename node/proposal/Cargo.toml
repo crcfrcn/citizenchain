@@ -18,7 +18,7 @@ workspace = true
 codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase", default-features = true }
 hex = "=0.4.3"
-identity = { path = "../../runtime/misc/identity", default-features = true }
+identity = { path = "../../runtime/other/identity", default-features = true }
 nodeclient = { path = "../client" }
 nodecontrol = { path = "../control" }
 nodedesktop = { path = "../desktop" }
@@ -27,7 +27,7 @@ nodeinstitution = { path = "../institution" }
 nodemultisig = { path = "../multisig" }
 noderesolutionissue = { path = "../resolutionissue" }
 nodeupgrade = { path = "../upgrade" }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, default-features = true }
 sha2 = "=0.10.9"
@@ -36,6 +36,6 @@ tauri = { version = "=2.11.5", features = [] }
 engingcore = { path = "../../runtime/votingengine/engingcore", default-features = true }
 
 [dev-dependencies]
-difficulty = { path = "../../runtime/misc/difficulty", default-features = true }
+difficulty = { path = "../../runtime/other/difficulty", default-features = true }
 
 [features]

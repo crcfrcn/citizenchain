@@ -8,7 +8,7 @@ use entitybase::InstitutionAssignmentStatus;
 #[cfg(test)]
 use entitybase::InstitutionRole;
 use entitybase::InstitutionRoleStatus;
-use primitives::roles::{member_composition_specs, valid_assignment_term, MemberCompositionSpec};
+use entitybase::roles::{member_composition_specs, valid_assignment_term, MemberCompositionSpec};
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 
@@ -186,7 +186,7 @@ where
         }
         if let runtime::MigrationPerson::Cid(cid) = &a.person {
             if !std::str::from_utf8(cid).is_ok_and(|s| s.trim() == s)
-                || !primitives::cid::number::parse_cid_number_parts_bytes(cid)
+                || !genesis::cid::number::parse_cid_number_parts_bytes(cid)
                     .is_ok_and(|p| p.institution == *b"CTZN")
             {
                 return Err(GuardError::PersonCidInvalid(spec.institution.code));
@@ -211,7 +211,7 @@ where
     let Some(code) = proposal_internal_code(&raw_proposal)? else {
         return Ok(());
     };
-    let Some(expected) = primitives::cid::code::fixed_governance_pass_threshold(&code) else {
+    let Some(expected) = genesis::cid::code::fixed_governance_pass_threshold(&code) else {
         return Ok(());
     };
     let raw_threshold = read(key)
@@ -241,7 +241,7 @@ where
         return Ok(());
     };
     if proposal_internal_code(&raw_proposal)?
-        .and_then(|code| primitives::cid::code::fixed_governance_pass_threshold(&code))
+        .and_then(|code| genesis::cid::code::fixed_governance_pass_threshold(&code))
         .is_some()
     {
         check_threshold(&threshold_key, read)?;
@@ -390,7 +390,7 @@ pub mod storage_key {
     use crate::guard::national_body_composition::GuardError;
     use crate::guard::national_body_composition::INTERNAL_VOTE_PALLET;
     use crate::guard::national_body_composition::VOTING_ENGINE_PALLET;
-    use primitives::institution_constraints::MemberCompositionSpec;
+    use entitybase::roles::MemberCompositionSpec;
     use sp_crypto_hashing::blake2_128;
 
     fn prefix(pallet: &[u8], storage: &[u8]) -> Vec<u8> {

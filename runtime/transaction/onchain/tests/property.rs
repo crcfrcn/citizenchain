@@ -10,7 +10,7 @@ proptest! {
             let from=account(1);let to=account(2);
             drop(Balances::make_free_balance_be(&from,1_000_000));
             let issuance=Balances::total_issuance();
-            let fee=primitives::fee_policy::calculate_transfer_fee(amount,!bytes.is_empty());
+            let fee=genesis::core_const::calculate_transfer_fee(amount,!bytes.is_empty());
             let from_before=Balances::free_balance(&from);let to_before=Balances::free_balance(&to);
             let remark=crate::pallet::TransferRemarkOf::<Test>::try_from(bytes.clone()).expect("99字节以内备注");
             assert_ok!(Onchain::transfer_with_remark(RuntimeOrigin::signed(from.clone()),to.clone(),amount,remark));

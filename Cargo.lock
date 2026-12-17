@@ -22,20 +22,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "address"
-version = "1.0.0"
-dependencies = [
- "frame-benchmarking",
- "frame-support",
- "frame-system",
- "parity-scale-codec",
- "scale-info",
- "sp-io",
- "sp-runtime",
- "sp-std",
-]
-
-[[package]]
 name = "adler2"
 version = "2.0.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2981,13 +2967,14 @@ dependencies = [
 name = "citizenissue"
 version = "1.0.0"
 dependencies = [
+ "entitybase",
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "identity",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-core",
  "sp-io",
@@ -3003,12 +2990,29 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-io",
  "sp-runtime",
+]
+
+[[package]]
+name = "citizenvote"
+version = "1.0.0"
+dependencies = [
+ "engingcore",
+ "entitybase",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "genesis",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-io",
+ "sp-runtime",
+ "sp-std",
 ]
 
 [[package]]
@@ -3611,12 +3615,12 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "hex",
  "pallet-asset-conversion",
  "pallet-assets",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-consensus-grandpa",
  "sp-core",
@@ -4524,10 +4528,10 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "internalvote",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-io",
  "sp-runtime",
@@ -4541,9 +4545,9 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "pallet-timestamp",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "serde",
  "sp-io",
@@ -4933,23 +4937,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "electionvote"
-version = "1.0.0"
-dependencies = [
- "engingcore",
- "entitybase",
- "frame-benchmarking",
- "frame-support",
- "frame-system",
- "parity-scale-codec",
- "primitives",
- "scale-info",
- "sp-io",
- "sp-runtime",
- "sp-std",
-]
-
-[[package]]
 name = "elliptic-curve"
 version = "0.13.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5030,9 +5017,9 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "identity",
  "parity-scale-codec",
- "primitives",
  "proptest",
  "scale-info",
  "sp-io",
@@ -5045,9 +5032,11 @@ name = "entitybase"
 version = "1.0.0"
 dependencies = [
  "frame-support",
+ "genesis",
  "parity-scale-codec",
- "primitives",
  "scale-info",
+ "serde",
+ "serde_json",
  "sp-runtime",
  "sp-std",
 ]
@@ -5275,6 +5264,7 @@ dependencies = [
  "frame-metadata",
  "frame-support",
  "frame-system",
+ "genesis",
  "hex",
  "nodeclient",
  "nodecontrol",
@@ -5283,7 +5273,6 @@ dependencies = [
  "pallet-assets",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "runtime",
  "scale-info",
  "scale-value",
@@ -6065,9 +6054,9 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-io",
  "sp-runtime",
@@ -6373,22 +6362,23 @@ dependencies = [
 name = "genesis"
 version = "1.0.0"
 dependencies = [
- "engingcore",
- "entitybase",
+ "cc58",
  "frame-support",
  "frame-system",
+ "hex-literal",
  "parity-scale-codec",
- "primitives",
- "privateentity",
- "publicentity",
+ "proptest",
+ "qr-protocol",
  "sc-chain-spec",
  "scale-info",
  "serde_json",
- "sp-consensus-grandpa",
+ "sp-api",
  "sp-core",
+ "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
  "sp-genesis-builder",
  "sp-io",
  "sp-runtime",
+ "sp-std",
 ]
 
 [[package]]
@@ -6676,30 +6666,6 @@ dependencies = [
  "rand 0.8.8",
  "smallvec",
  "spinning_top",
-]
-
-[[package]]
-name = "grandpakey"
-version = "1.0.0"
-dependencies = [
- "curve25519-dalek",
- "ed25519-dalek",
- "engingcore",
- "entitybase",
- "frame-benchmarking",
- "frame-support",
- "frame-system",
- "internalvote",
- "pallet-grandpa",
- "parity-scale-codec",
- "primitives",
- "scale-info",
- "sp-consensus-grandpa",
- "sp-core",
- "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
- "sp-io",
- "sp-runtime",
- "sp-std",
 ]
 
 [[package]]
@@ -7451,11 +7417,12 @@ checksum = "b9e0384b61958566e926dc50660321d12159025e767c18e043daf26b70104c39"
 name = "identity"
 version = "1.0.0"
 dependencies = [
+ "entitybase",
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "parity-scale-codec",
- "primitives",
  "proptest",
  "scale-info",
  "sp-core",
@@ -7706,13 +7673,15 @@ dependencies = [
 name = "internalvote"
 version = "1.0.0"
 dependencies = [
+ "citizenvote",
  "engingcore",
+ "entitybase",
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "jointvote",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-io",
  "sp-runtime",
@@ -8043,12 +8012,14 @@ dependencies = [
 name = "jointvote"
 version = "1.0.0"
 dependencies = [
+ "citizenvote",
  "engingcore",
+ "entitybase",
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-io",
  "sp-runtime",
@@ -8420,6 +8391,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "09edd9e8b54e49e587e4f6295a7d29c3ea94d469cb40ab8ca70b288248a81db2"
 
 [[package]]
+name = "legislatevote"
+version = "1.0.0"
+dependencies = [
+ "engingcore",
+ "entitybase",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "genesis",
+ "internalvote",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-io",
+ "sp-runtime",
+]
+
+[[package]]
 name = "legislation"
 version = "1.0.0"
 dependencies = [
@@ -8428,28 +8416,11 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "internalvote",
- "legislationvote",
+ "legislatevote",
  "pallet-timestamp",
  "parity-scale-codec",
- "primitives",
- "scale-info",
- "sp-io",
- "sp-runtime",
-]
-
-[[package]]
-name = "legislationvote"
-version = "1.0.0"
-dependencies = [
- "engingcore",
- "entitybase",
- "frame-benchmarking",
- "frame-support",
- "frame-system",
- "internalvote",
- "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-io",
  "sp-runtime",
@@ -9293,6 +9264,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "manage"
+version = "1.0.0"
+dependencies = [
+ "curve25519-dalek",
+ "entitybase",
+ "frame-benchmarking",
+ "frame-support",
+ "frame-system",
+ "genesis",
+ "pallet-grandpa",
+ "parity-scale-codec",
+ "scale-info",
+ "sp-consensus-grandpa",
+ "sp-core",
+ "sp-io",
+ "sp-runtime",
+]
+
+[[package]]
 name = "markup5ever"
 version = "0.38.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9537,35 +9527,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "mldsa"
-version = "1.0.0"
-dependencies = [
- "blake2 0.10.6",
- "fips204",
- "frame-metadata-hash-extension",
- "frame-support",
- "frame-system",
- "genesis",
- "hex",
- "hkdf",
- "identity",
- "onchain",
- "pallet-timestamp",
- "pallet-transaction-payment",
- "parity-scale-codec",
- "primitives",
- "qr-protocol",
- "runtime",
- "scale-info",
- "serde_json",
- "sha2 0.10.9",
- "sp-core",
- "sp-io",
- "sp-runtime",
- "zeroize",
-]
-
-[[package]]
 name = "mockall"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9744,11 +9705,10 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
- "internalvote",
+ "genesis",
  "onchain",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "privateentity",
  "publicentity",
  "scale-info",
@@ -9929,13 +9889,13 @@ dependencies = [
  "fullnodeissue",
  "futures 0.3.34",
  "genesis",
- "grandpakey",
  "hex",
  "identity",
  "json-patch",
  "jsonrpsee",
  "libp2p-identity",
  "log",
+ "manage",
  "nodeclient",
  "nodecontrol",
  "nodedesktop",
@@ -9956,7 +9916,6 @@ dependencies = [
  "pallet-transaction-payment",
  "pallet-transaction-payment-rpc",
  "parity-scale-codec",
- "primitives",
  "private",
  "rcgen 0.13.2",
  "reqwest",
@@ -10021,11 +9980,11 @@ dependencies = [
  "frame-metadata",
  "frame-system",
  "futures 0.3.34",
+ "genesis",
  "hex",
  "jsonrpsee",
  "nodedesktop",
  "parity-scale-codec",
- "primitives",
  "qr-protocol",
  "rand 0.8.8",
  "runtime",
@@ -10061,6 +10020,7 @@ dependencies = [
  "blake2b_simd",
  "bs58",
  "entitybase",
+ "genesis",
  "hex",
  "identity",
  "libc",
@@ -10068,7 +10028,6 @@ dependencies = [
  "nodeclient",
  "nodedesktop",
  "parity-scale-codec",
- "primitives",
  "reqwest",
  "sc-consensus-grandpa",
  "serde",
@@ -10085,6 +10044,7 @@ dependencies = [
  "blake2b_simd",
  "bs58",
  "futures 0.3.34",
+ "genesis",
  "hex",
  "json-patch",
  "jsonrpsee",
@@ -10092,7 +10052,6 @@ dependencies = [
  "log",
  "nodeclient",
  "parity-scale-codec",
- "primitives",
  "private",
  "rand 0.8.8",
  "rcgen 0.13.2",
@@ -10128,11 +10087,11 @@ name = "nodedestroy"
 version = "1.0.0"
 dependencies = [
  "entitybase",
+ "genesis",
  "hex",
  "nodeclient",
  "nodeinstitution",
  "parity-scale-codec",
- "primitives",
  "serde",
  "serde_json",
 ]
@@ -10143,7 +10102,8 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "blockchain-harness",
- "electionvote",
+ "citizenissue",
+ "citizenvote",
  "engingcore",
  "entitybase",
  "frame-benchmarking",
@@ -10156,7 +10116,7 @@ dependencies = [
  "identity",
  "internalvote",
  "jointvote",
- "legislationvote",
+ "legislatevote",
  "log",
  "node",
  "nodeclient",
@@ -10165,7 +10125,6 @@ dependencies = [
  "onchain",
  "pallet-timestamp",
  "parity-scale-codec",
- "primitives",
  "publicentity",
  "runtime",
  "sc-block-builder",
@@ -10200,13 +10159,14 @@ dependencies = [
  "engingcore",
  "entitybase",
  "frame-support",
+ "genesis",
  "hex",
  "identity",
+ "manage",
  "nodeclient",
  "nodecontrol",
  "nodedesktop",
  "parity-scale-codec",
- "primitives",
  "rand 0.8.8",
  "reqwest",
  "serde",
@@ -10224,6 +10184,7 @@ version = "1.0.0"
 dependencies = [
  "frame-metadata",
  "futures 0.3.34",
+ "genesis",
  "hex",
  "identity",
  "log",
@@ -10232,7 +10193,6 @@ dependencies = [
  "nodedesktop",
  "ocl",
  "parity-scale-codec",
- "primitives",
  "runtime",
  "sc-client-api",
  "sc-consensus-pow",
@@ -10257,14 +10217,18 @@ dependencies = [
 name = "nodemultisig"
 version = "1.0.0"
 dependencies = [
+ "entitybase",
+ "genesis",
  "hex",
  "identity",
+ "multisig",
  "nodeclient",
  "nodecontrol",
  "nodedesktop",
- "primitives",
+ "parity-scale-codec",
  "serde",
  "serde_json",
+ "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
  "tauri",
 ]
 
@@ -10277,6 +10241,7 @@ dependencies = [
  "frame-system",
  "frame-system-rpc-runtime-api",
  "futures 0.3.34",
+ "genesis",
  "hex",
  "identity",
  "jsonrpsee",
@@ -10286,7 +10251,6 @@ dependencies = [
  "nodedesktop",
  "offchain",
  "parity-scale-codec",
- "primitives",
  "rand 0.8.8",
  "runtime",
  "sc-client-api",
@@ -10313,6 +10277,7 @@ name = "nodeonchain"
 version = "1.0.0"
 dependencies = [
  "frame-support",
+ "genesis",
  "hex",
  "nodeclient",
  "nodecontrol",
@@ -10321,7 +10286,6 @@ dependencies = [
  "onchain",
  "pallet-utility",
  "parity-scale-codec",
- "primitives",
  "qr-protocol",
  "runtime",
  "serde",
@@ -10336,6 +10300,7 @@ dependencies = [
  "difficulty",
  "engingcore",
  "entitybase",
+ "genesis",
  "hex",
  "identity",
  "nodeclient",
@@ -10347,7 +10312,6 @@ dependencies = [
  "noderesolutionissue",
  "nodeupgrade",
  "parity-scale-codec",
- "primitives",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -10360,10 +10324,10 @@ name = "noderesolutionissue"
 version = "1.0.0"
 dependencies = [
  "entitybase",
+ "genesis",
  "hex",
  "nodeclient",
  "parity-scale-codec",
- "primitives",
  "serde",
  "serde_json",
 ]
@@ -10374,13 +10338,13 @@ version = "1.0.0"
 dependencies = [
  "difficulty",
  "entitybase",
+ "genesis",
  "hex",
  "identity",
  "nodeclient",
  "nodecontrol",
  "nodedesktop",
  "parity-scale-codec",
- "primitives",
  "runtime",
  "serde",
  "serde_json",
@@ -10895,10 +10859,10 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "log",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-core",
  "sp-io",
@@ -10948,11 +10912,11 @@ dependencies = [
  "frame-support",
  "frame-system",
  "fullnodeissue",
+ "genesis",
  "log",
  "pallet-balances",
  "pallet-transaction-payment",
  "parity-scale-codec",
- "primitives",
  "proptest",
  "scale-info",
  "sp-io",
@@ -10976,15 +10940,17 @@ dependencies = [
  "entitybase",
  "frame-support",
  "frame-system",
+ "genesis",
  "hex",
  "http-body-util",
+ "identity",
  "if-addrs",
  "instant-acme",
  "legislation",
  "libc",
+ "manage",
  "parity-scale-codec",
  "postgres",
- "primitives",
  "private",
  "qr-protocol",
  "rcgen 0.13.2",
@@ -11026,11 +10992,11 @@ dependencies = [
  "chrono",
  "citizenpay",
  "entitybase",
+ "genesis",
  "hex",
  "onchina",
  "parity-scale-codec",
  "postgres",
- "primitives",
  "runtime",
  "serde",
  "serde_json",
@@ -11059,11 +11025,11 @@ dependencies = [
  "axum",
  "chrono",
  "entitybase",
+ "genesis",
  "hex",
  "legislation",
  "onchina",
  "parity-scale-codec",
- "primitives",
  "serde",
  "serde_json",
  "subxt 0.43.1",
@@ -11091,9 +11057,9 @@ dependencies = [
  "async-trait",
  "axum",
  "chrono",
+ "genesis",
  "onchina",
  "parity-scale-codec",
- "primitives",
  "serde",
  "serde_json",
  "tokio",
@@ -11108,18 +11074,22 @@ version = "1.0.0"
 dependencies = [
  "async-trait",
  "axum",
+ "axum-server",
  "blake2 0.10.6",
  "chains",
  "chrono",
  "entitybase",
+ "genesis",
  "hex",
+ "identity",
  "onchina",
  "parity-scale-codec",
  "postgres",
- "primitives",
  "private",
+ "rcgen 0.13.2",
  "reqwest",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "sha2 0.10.9",
@@ -13761,13 +13731,14 @@ checksum = "9b4f627cb1b25917193a259e49bdad08f671f8d9708acfd5fe0a8c1455d87220"
 name = "personal"
 version = "1.0.0"
 dependencies = [
+ "entitybase",
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "onchain",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-api",
  "sp-core",
@@ -14934,10 +14905,10 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "log",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-io",
  "sp-runtime",
@@ -15022,26 +14993,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "primitives"
-version = "1.0.0"
-dependencies = [
- "cc58",
- "frame-support",
- "hex-literal",
- "parity-scale-codec",
- "proptest",
- "qr-protocol",
- "scale-info",
- "serde",
- "serde_json",
- "sp-api",
- "sp-core",
- "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
- "sp-runtime",
- "sp-std",
-]
-
-[[package]]
 name = "prioritized-metered-channel"
 version = "0.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15075,11 +15026,12 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "internalvote",
+ "manage",
  "onchain",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-core",
  "sp-io",
@@ -15372,11 +15324,14 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
+ "identity",
  "internalvote",
+ "legislatevote",
+ "manage",
  "onchain",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-core",
  "sp-io",
@@ -15416,6 +15371,7 @@ dependencies = [
  "hex",
  "keystone-ur",
  "minicbor",
+ "parity-scale-codec",
  "serde",
  "serde_json",
  "serde_yaml",
@@ -15960,11 +15916,11 @@ dependencies = [
  "frame-benchmarking",
  "frame-support",
  "frame-system",
+ "genesis",
  "internalvote",
  "jointvote",
  "pallet-balances",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-io",
  "sp-runtime",
@@ -16414,17 +16370,18 @@ checksum = "48fd7bd8a6377e15ad9d42a8ec25371b94ddc67abe7c8b9127bec79bebaaae18"
 name = "runtime"
 version = "1.0.0"
 dependencies = [
- "address",
+ "blake2 0.10.6",
  "citizenissue",
  "citizenpay",
+ "citizenvote",
  "crosschain",
  "destroy",
  "difficulty",
  "ed25519-dalek",
  "election",
- "electionvote",
  "engingcore",
  "entitybase",
+ "fips204",
  "frame-benchmarking",
  "frame-executive",
  "frame-metadata-hash-extension",
@@ -16435,15 +16392,15 @@ dependencies = [
  "frame-try-runtime",
  "fullnodeissue",
  "genesis",
- "grandpakey",
  "hex",
  "hex-literal",
+ "hkdf",
  "identity",
  "internalvote",
  "jointvote",
+ "legislatevote",
  "legislation",
- "legislationvote",
- "mldsa",
+ "manage",
  "multisig",
  "offchain",
  "onchain",
@@ -16459,15 +16416,16 @@ dependencies = [
  "parity-scale-codec",
  "personal",
  "prbbankissue",
- "primitives",
  "privateentity",
  "publicentity",
+ "qr-protocol",
  "resolutionissue",
  "sc-chain-spec",
  "sc-client-db",
  "sc-executor",
  "scale-info",
  "serde_json",
+ "sha2 0.10.9",
  "sp-api",
  "sp-block-builder",
  "sp-consensus-grandpa",
@@ -16485,7 +16443,9 @@ dependencies = [
  "sp-transaction-pool",
  "sp-version",
  "substrate-wasm-builder",
+ "twox-hash 1.6.3",
  "upgrade",
+ "zeroize",
 ]
 
 [[package]]
@@ -17057,19 +17017,20 @@ dependencies = [
  "async-trait",
  "dyn-clone",
  "ed25519-dalek",
+ "entitybase",
  "finality-grandpa",
  "fork-tree",
  "futures 0.3.34",
  "futures-timer",
- "grandpakey",
+ "genesis",
  "hex",
  "libp2p-identity",
  "log",
+ "manage",
  "nodeclient",
  "nodedesktop",
  "parity-scale-codec",
  "parking_lot 0.12.5",
- "primitives",
  "rand 0.8.8",
  "runtime",
  "sc-block-builder",
@@ -22402,7 +22363,6 @@ dependencies = [
  "jointvote",
  "pallet-timestamp",
  "parity-scale-codec",
- "primitives",
  "scale-info",
  "sp-io",
  "sp-runtime",

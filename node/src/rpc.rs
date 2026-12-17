@@ -165,7 +165,7 @@ pub(crate) fn submit_powr_signed_tx<C, P>(
 where
     C: ProvideRuntimeApi<Block> + Send + Sync,
     C: HeaderBackend<Block> + 'static,
-    C::Api: AccountNonceApi<Block, AccountId, Nonce> + CoreApi<Block> + BlockBuilder<Block> + primitives::fee_policy::CrossChainFeeApi<Block>,
+    C::Api: AccountNonceApi<Block, AccountId, Nonce> + CoreApi<Block> + BlockBuilder<Block> + genesis::core_const::CrossChainFeeApi<Block>,
     P: TransactionPool<Block = Block> + 'static,
 {
     submit_powr_signed_tx_with_handoff(client, pool, keystore, miner_signing, call, expected_payer, expected_request, None)
@@ -190,7 +190,7 @@ pub(crate) fn submit_powr_signed_tx_with_handoff<C, P>(
 where
     C: ProvideRuntimeApi<Block> + Send + Sync,
     C: HeaderBackend<Block> + 'static,
-    C::Api: AccountNonceApi<Block, AccountId, Nonce> + CoreApi<Block> + BlockBuilder<Block> + primitives::fee_policy::CrossChainFeeApi<Block>,
+    C::Api: AccountNonceApi<Block, AccountId, Nonce> + CoreApi<Block> + BlockBuilder<Block> + genesis::core_const::CrossChainFeeApi<Block>,
     P: TransactionPool<Block = Block> + 'static,
 {
     use jsonrpsee::types::error::ErrorObject;
@@ -209,7 +209,7 @@ where
         .ok_or_else(|| ErrorObject::owned(-1, "未找到矿工密钥，请先启动节点", None::<()>))?;
 
     // 2. 推导 AccountId / 2. Derive AccountId
-    let miner_account_id: AccountId = runtime::transaction::account_id_from_public(public);
+    let miner_account_id: AccountId = runtime::Transaction::account_id_from_public(public);
     if expected_payer.is_some_and(|payer|payer!=&miner_account_id) {
         return Err(ErrorObject::owned(-1,"矿工签名账户已改变，请重新选择付款钱包",None::<()>));
     }
@@ -237,7 +237,7 @@ where
     // 5. 使用共享签名材料，版本号取链上 WASM。 / 5. Use the shared signing material and obtain version numbers from the on-chain WASM Runtime.
     // 与普通热签共用同一锁和System nonce，在锁内核对当前best版本及报价。 / Share the signing lock and System nonce; validate the current best version and quote while locked.
     if let Some(request)=expected_request {
-        use primitives::fee_policy::CrossChainFeeApi;
+        use genesis::core_const::CrossChainFeeApi;
         let fee=match &call {
             runtime::RuntimeCall::CrossChain(runtime::crosschain::Call::send{asset_origin,amount,..}|runtime::crosschain::Call::transfer_foreign{asset_origin,amount,..})=>client.runtime_api().quote_fee(best_hash,*asset_origin,*amount).map_err(|e|ErrorObject::owned(-1,e.to_string(),None::<()>))?.map_err(|e|ErrorObject::owned(-1,format!("{e:?}"),None::<()>))?,
             runtime::RuntimeCall::AssetConversion(_)=>0,
@@ -246,7 +246,7 @@ where
         exchange::transaction::validate_snapshot(request,genesis_hash,nonce,(on_chain_version.spec_version,on_chain_version.transaction_version),fee).map_err(|e|ErrorObject::owned(-1,e,None::<()>))?;
     }
 
-    let material = runtime::transaction::build_signing_material_from_call(
+    let material = runtime::Transaction::build_signing_material_from_call(
         call,
         genesis_hash,
         nonce,
@@ -263,7 +263,7 @@ where
         .ok_or_else(|| ErrorObject::owned(-1, "keystore 未返回签名", None::<()>))?;
 
     // 6. 组装 UncheckedExtrinsic / 6. Assemble UncheckedExtrinsic
-    let extrinsic = runtime::transaction::assemble_signed_extrinsic(material, public, signature);
+    let extrinsic = runtime::Transaction::assemble_signed_extrinsic(material, public, signature);
 
     // 7. 编码并提交到交易池 / 7. Encode and submit to the transaction pool.
     let encoded = extrinsic.encode();
@@ -396,7 +396,7 @@ pub(crate) fn create_full<C, P>(
     deps: FullDeps<C, P>,
 ) -> Result<RpcModule<()>, Box<dyn std::error::Error + Send + Sync>>
 where
-    C::Api: primitives::fee_policy::CrossChainFeeApi<Block>,
+    C::Api: genesis::core_const::CrossChainFeeApi<Block>,
     C: ProvideRuntimeApi<Block>,
     C: HeaderBackend<Block> + HeaderMetadata<Block, Error = BlockChainError> + 'static,
     C: StorageProvider<Block, sc_service::TFullBackend<Block>> + sc_client_api::BlockBackend<Block> + 'static,

@@ -16,6 +16,8 @@
 // You should have received a copy of the GNU General Public License
 // along with this program. If not, see <https://www.gnu.org/licenses/>.
 
+//! 导入区块、权威集变更及随块最终性证明。
+
 use std::{collections::HashMap, marker::PhantomData, sync::Arc};
 
 use codec::Decode;
@@ -42,8 +44,8 @@ use sp_runtime::{
 use crate::{
     authorities::{AuthoritySet, DelayKind, PendingChange, SharedAuthoritySet},
     environment,
-    justification::GrandpaJustification,
-    notification::GrandpaJustificationSender,
+    proof::GrandpaJustification,
+    proof::GrandpaJustificationSender,
     AuthoritySetChanges, ClientForGrandpa, CommandOrError, Error, NewAuthoritySet, VoterCommand,
     LOG_TARGET,
 };
@@ -428,7 +430,7 @@ where
                 AppliedChanges::None => None,
             };
 
-            crate::aux_schema::update_authority_set::<Block, _, _>(
+            crate::schema::update_authority_set::<Block, _, _>(
                 authorities,
                 authorities_change,
                 |insert| {
@@ -521,7 +523,7 @@ where
                 .ok_or_else(|| ConsensusError::ClientImport("Invalid authority list".into()))?;
                 *self.authority_set.inner_locked() = authority_set.clone();
 
-                crate::aux_schema::update_authority_set::<Block, _, _>(
+                crate::schema::update_authority_set::<Block, _, _>(
                     &authority_set,
                     None,
                     |insert| self.inner.insert_aux(insert, []),
@@ -591,7 +593,7 @@ where
                 }
                 let mut authority_set = self.authority_set.inner_locked();
                 authority_set.authority_set_changes.insert(number);
-                crate::aux_schema::update_authority_set::<Block, _, _>(
+                crate::schema::update_authority_set::<Block, _, _>(
                     &authority_set,
                     None,
                     |insert| {
@@ -826,11 +828,15 @@ where
             return Ok(());
         }
 
+        let set_id = self.authority_set.set_id();
+        let rule = crate::finality_rule(&*self.inner, self.inner.info().finalized_hash)
+            .map_err(|error| ConsensusError::ClientImport(error.to_string()))?;
         let justification = GrandpaJustification::decode_and_verify_finalizes(
             &justification.1,
             (hash, number),
-            self.authority_set.set_id(),
+            set_id,
             &self.authority_set.current_authorities(),
+            rule,
         );
 
         let justification = match justification {
@@ -851,7 +857,10 @@ where
             None,
             hash,
             number,
-            justification.into(),
+            match rule {
+                genesis::core_const::FinalityRule::Single => environment::JustificationOrCommit::Single(justification, set_id),
+                _ => justification.into(),
+            },
             initial_sync,
             Some(&self.justification_sender),
             self.telemetry.clone(),

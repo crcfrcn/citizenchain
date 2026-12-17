@@ -72,7 +72,7 @@ pub struct ClearingBankNodeInfo<AccountId, BlockNumber> {
 
 /// 全仓统一的机构 CID 上限；机构身份字段不得复用 PeerId 的 64 字节上限。 / The upper limit of institutional CID is unified for the whole warehouse; the 64-byte upper limit of PeerId shall not be reused in the institutional identity field.
 pub type InstitutionCidNumber =
-    BoundedVec<u8, sp_core::ConstU32<{ primitives::core_const::CID_NUMBER_MAX_BYTES }>>;
+    BoundedVec<u8, sp_core::ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>>;
 /// libp2p PeerId 字段上限。 / The upper limit of libp2p PeerId field.
 pub type ClearingPeerId = BoundedVec<u8, sp_core::ConstU32<64>>;
 /// 机构岗位码上限；岗位码与机构 CID、签名账户共同构成清算业务权限。 / The upper limit of the institutional job code; the job code, the institutional CID and signature account together constitute the liquidation business authority.
@@ -111,14 +111,14 @@ pub mod pallet {
         type MaxBatchSignatureLength: Get<u32>;
 
         /// 资金白名单 / 制度保留地址保护,由 runtime 接入 `institution-asset`。 / Fund whitelist/system retention address protection, accessed by runtime `institution-asset`.
-        type InstitutionAsset: primitives::institution_asset::InstitutionAsset<Self::AccountId>;
+        type InstitutionAsset: entitybase::accounts::InstitutionAsset<Self::AccountId>;
 
         /// CID 机构登记表查询抽象。runtime 层应委托给实体生命周期聚合查询; / CID institutional registration form query abstract. The runtime layer should be entrusted to the entity lifecycle aggregation query;
         /// 测试可用 `()` 的默认空实现(一律返回未登记)。 / The test can use the default empty implementation of `()` (all return unregistered).
         type CidAccountQuery: crate::bank_check::CidAccountQuery<Self::AccountId>;
 
         /// 批次上链对累计手续费收一次链上交易费的执行器(与 multisig 同一条 80/10/10 分账路径)。 / The batch on-chain executor that charges a one-chain transaction fee for the cumulative handling fee (the same 80/10/10 accounting path as multisig).
-        type OnchainFeeCharger: primitives::fee_policy::OnchainFeeCharger<
+        type OnchainFeeCharger: genesis::core_const::OnchainFeeCharger<
             Self::AccountId,
             <Self::Currency as Currency<Self::AccountId>>::Balance,
         >;

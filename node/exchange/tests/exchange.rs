@@ -16,7 +16,7 @@ fn request(who: H256) -> Prepared {
         keep_alive: true,
     });
     let genesis = H256::repeat_byte(1);
-    let m = runtime::transaction::build_signing_material_from_call(call.clone(), genesis, 0, 1, 1);
+    let m = runtime::Transaction::build_signing_material_from_call(call.clone(), genesis, 0, 1, 1);
     Prepared {
         genesis,
         account: who,
@@ -35,7 +35,7 @@ fn request(who: H256) -> Prepared {
 fn same_wallet_signatures_bind_assets_limits_chain_and_fee_snapshot() {
     let pair = sp_core::sr25519::Pair::from_seed(&[71; 32]);
     let mut req = request(pair.public().0.into());
-    let signed = runtime::transaction::sign_material_with_pair(&material(&req).unwrap(), &pair);
+    let signed = runtime::Transaction::sign_material_with_pair(&material(&req).unwrap(), &pair);
     let wire = format!("0x{}", hex::encode(signed.0));
     assert!(assemble(&req, &wire).is_ok());
     assert!(validate_snapshot(&req, req.genesis, 0, (1, 1), 0).is_ok());
@@ -68,7 +68,7 @@ fn wallet_and_route_bypass_cannot_be_signed_as_a_swap() {
 fn upstream_exchange_encoding_matches_the_existing_independent_golden() {
     let req = request(H256::repeat_byte(0xab));
     let fixture: Value = serde_json::from_str(include_str!(
-        "../../../runtime/primitives/tests/fixtures/call.json"
+        "../../../runtime/genesis/gold/call.json"
     ))
     .unwrap();
     let row = fixture["exchange"]

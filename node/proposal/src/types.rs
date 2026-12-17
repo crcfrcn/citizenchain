@@ -6,7 +6,7 @@ use noderesolutionissue::types::ResolutionIssuanceDetail;
 
 use nodedestroy::types::ResolutionDestroyDetail;
 
-use primitives::cid::code::InstitutionCode;
+use genesis::cid::code::InstitutionCode;
 
 use serde::Serialize;
 
@@ -173,7 +173,6 @@ pub struct ProposalPageResult {
 ///
 /// 每种变体用 `Box` 包裹是为了控制 enum 大小(`ResolutionIssuance` 含 Vec 较重)。 / Each variant is wrapped in `Box` to control the size of the enum (`ResolutionIssuance` contains a heavier Vec).
 pub(crate) enum ProposalAction {
-    Business(Box<crate::business::ProposalAction>),
     RuntimeUpgrade(Box<RuntimeUpgradeDetail>),
     ResolutionIssuance(Box<ResolutionIssuanceDetail>),
     ResolutionDestroy(Box<ResolutionDestroyDetail>),

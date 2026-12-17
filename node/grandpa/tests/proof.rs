@@ -84,7 +84,7 @@ fn test_blockchain(
 fn store_best_justification(client: &TestClient, just: &GrandpaJustification<Block>) {
     client
         .lock_import_and_run(|import_op| {
-            crate::aux_schema::update_best_justification(just, |insert| {
+            crate::schema::update_best_justification(just, |insert| {
                 apply_aux(import_op, insert, &[])
             })
         })
@@ -343,4 +343,95 @@ fn finality_proof_in_last_set_using_latest_justification_works() {
             unknown_headers: vec![block7.header().clone(), block8.header().clone()],
         }
     );
+}
+
+#[test]
+fn genesis_keys_can_take_over_but_operation_requires_thirty_votes() {
+    use genesis::core_const::FinalityRule;
+    use finality_grandpa::voter_set::VoterSet;
+    use sp_consensus_grandpa::AuthorityId;
+    use sp_core::{ed25519, Pair};
+
+    let keys: Vec<_> = (1..=44).map(|index| ed25519::Pair::from_seed(&[index; 32])).collect();
+    let voters = VoterSet::new(keys.iter().map(|key| (AuthorityId::from(key.public()), 1))).unwrap();
+    let head = header(3);
+    let hash = head.hash();
+    let number = *head.number();
+    let round = 3;
+
+    let proof = |seats: &[usize], set_id: u64, signed_hash| {
+        let precommit = finality_grandpa::Precommit { target_hash: signed_hash, target_number: number };
+        let payload = sp_consensus_grandpa::localized_payload(
+            round, set_id, &finality_grandpa::Message::Precommit(precommit.clone()),
+        );
+        GrandpaJustification::<Block>::from(sp_consensus_grandpa::GrandpaJustification {
+            round,
+            commit: finality_grandpa::Commit {
+                target_hash: hash, target_number: number,
+                precommits: seats.iter().map(|&index| finality_grandpa::SignedPrecommit {
+                    precommit: precommit.clone(),
+                    signature: keys[index].sign(&payload).into(),
+                    id: keys[index].public().into(),
+                }).collect(),
+            },
+            votes_ancestries: Vec::new(),
+        })
+    };
+    // Test every registered key independently, including a replacement for the first key.
+    for index in 0..44 {
+        let signed = proof(&[index], 1, hash);
+        assert!(signed.verify_rule(1, &voters, FinalityRule::Single).is_ok());
+        assert!(signed.verify_rule(2, &voters, FinalityRule::Operation).is_err());
+    }
+    assert!(proof(&[0], 1, H256::repeat_byte(9)).verify_rule(1, &voters, FinalityRule::Single).is_err());
+    let twenty_nine: Vec<_> = (0..29).collect();
+    let thirty: Vec<_> = (0..30).collect();
+    assert!(proof(&twenty_nine, 2, hash).verify_rule(2, &voters, FinalityRule::Operation).is_err());
+    assert!(proof(&thirty, 2, hash).verify_rule(2, &voters, FinalityRule::Operation).is_ok());
+}
+
+#[test]
+fn replacement_key_advances_the_reloaded_genesis_authority_set() {
+    use genesis::core_const::{FinalityRule, FINALITY_RULE_STORAGE};
+    use sp_consensus_grandpa::AuthorityId;
+    use sp_core::{ed25519, Pair};
+
+    let builder = TestClientBuilder::with_default_backend()
+        .add_extra_storage(FINALITY_RULE_STORAGE, FinalityRule::Single.encode());
+    let backend = builder.backend();
+    let client = Arc::new(builder.build());
+    let genesis = client.info().genesis_hash;
+    let roster = || (1..=44)
+        .map(|index| (AuthorityId::from(ed25519::Pair::from_seed(&[index; 32]).public()), 1))
+        .collect();
+
+    for index in 1..=2u8 {
+        // Reload the authority set on every iteration and instantiate only this node's key.
+        let stored: crate::schema::PersistentData<Block> = crate::schema::load_persistent(&*backend, genesis, 0, || Ok(roster())).unwrap();
+        let key = ed25519::Pair::from_seed(&[index; 32]);
+        let previous = client.info();
+        let block = BlockBuilderBuilder::new(&*client)
+            .on_parent_block(previous.finalized_hash)
+            .with_parent_block_number(previous.finalized_number)
+            .build().unwrap().build().unwrap().block;
+        let hash = block.hash();
+        let number = *block.header().number();
+        futures::executor::block_on(client.import(BlockOrigin::Own, block)).unwrap();
+        let round = number;
+        let precommit = finality_grandpa::Precommit { target_hash: hash, target_number: number };
+        let bytes = sp_consensus_grandpa::localized_payload(round, 0, &finality_grandpa::Message::Precommit(precommit.clone()));
+        let commit = finality_grandpa::Commit {
+            target_hash: hash,
+            target_number: number,
+            precommits: vec![finality_grandpa::SignedPrecommit {
+                precommit, signature: key.sign(&bytes).into(), id: key.public().into(),
+            }],
+        };
+        assert_eq!(crate::finalize_single_commit::<TestBackend, Block, _>(
+            &client, &stored.authority_set, &None, round, commit,
+            finality_grandpa::voter::Callback::Blank, None,
+        ).unwrap(), number);
+        assert_eq!(client.info().finalized_hash, hash);
+    }
+    assert_eq!(client.info().finalized_number, 2);
 }

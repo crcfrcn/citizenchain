@@ -4,21 +4,13 @@ extern crate alloc;
 
 use alloc::{vec, vec::Vec};
 
-use primitives::{
-    cid::{
-        country::citizenchain::{
-            is_citizenchain_foundation_identity, ROLE_CODE_GENESIS_PRODUCT_MANAGER,
-            ROLE_CODE_GENESIS_PROGRAMMER,
-        },
-        code::{InstitutionCode, FRG, FSC, NJD, NRC, PRB, PRC},
-    },
-    governance_skeleton::{
-        fixed_institution_by_identity,
-        ROLE_CODE_CHIEF_JUSTICE, ROLE_CODE_COMMITTEE_MEMBER,
-        ROLE_CODE_CONSTITUTION_GUARD, ROLE_CODE_DEPUTY_CHIEF_JUSTICE, ROLE_CODE_DIRECTOR,
-        ROLE_CODE_JUSTICE,
-    },
-    institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE,
+use genesis::cid::code::{InstitutionCode, FRG, FSC, NJD, NRC, PRB, PRC};
+use genesis::genesis::is_citizenchain_foundation_identity;
+use crate::institution::fixed_institution_by_identity;
+use crate::roles::{
+    ROLE_CODE_CHIEF_JUSTICE, ROLE_CODE_COMMITTEE_MEMBER, ROLE_CODE_CONSTITUTION_GUARD,
+    ROLE_CODE_DEPUTY_CHIEF_JUSTICE, ROLE_CODE_DIRECTOR, ROLE_CODE_GENESIS_PRODUCT_MANAGER,
+    ROLE_CODE_GENESIS_PROGRAMMER, ROLE_CODE_JUSTICE, ROLE_CODE_LEGAL_REPRESENTATIVE,
 };
 
 use crate::RolePermissionOperation;
@@ -28,7 +20,6 @@ pub const MODULE_PRIVATE_MANAGE: &[u8] = b"pri-mgmt";
 pub const MODULE_RUNTIME_UPGRADE: &[u8] = b"rt-upg";
 pub const MODULE_RESOLUTION_ISSUANCE: &[u8] = b"res-iss";
 pub const MODULE_RESOLUTION_DESTROY: &[u8] = b"res-dst";
-pub const MODULE_GRANDPA_KEY_CHANGE: &[u8] = b"gra-key";
 pub const MODULE_MULTISIG: &[u8] = b"multisig";
 pub const MODULE_CITIZENPAY: &[u8] = b"citizenpay";
 /// 可授予机构岗位的公民付操作权限。 / CitizenPay operation permission that can be granted to an institution role.
@@ -39,8 +30,6 @@ pub const MODULE_OFFCHAIN: &[u8] = b"offchain";
 pub const MODULE_LEGISLATION_YUAN: &[u8] = b"leg-yuan";
 /// 公民身份业务的固定模块标签。 / Stable module tag for citizen identity actions.
 pub const MODULE_CITIZEN_IDENTITY: &[u8] = b"cit-id";
-/// 地址登记业务的固定模块标签。 / Stable module tag for address registration actions.
-pub const MODULE_ADDRESS_REGISTRY: &[u8] = b"addr-reg";
 /// 机构登记业务的固定模块标签。 / Stable module tag for institution registration actions.
 pub const MODULE_INSTITUTION_REGISTRATION: &[u8] = b"ins-reg";
 
@@ -50,10 +39,6 @@ pub const ACTION_INSTITUTION_GOVERNANCE: u32 = 3;
 pub const ACTION_RUNTIME_UPGRADE: u32 = 0;
 pub const ACTION_RESOLUTION_ISSUANCE: u32 = 0;
 pub const ACTION_RESOLUTION_DESTROY: u32 = 0;
-/// GRANDPA 验证密钥丢失后的机构内部投票恢复。 / The internal voting of the institution is restored after the GRANDPA verification key is lost.
-pub const ACTION_GRANDPA_KEY_EMERGENCY_RECOVERY: u32 = 0;
-/// GRANDPA 验证密钥仍可用时，由本机构单个委员直接发起的双密钥签名更换。 / A dual-key-signed key replacement initiated directly by one of the institution's members while the GRANDPA verification key remains usable.
-pub const ACTION_GRANDPA_KEY_ROTATION: u32 = 1;
 pub const ACTION_MULTISIG_TRANSFER: u32 = 0;
 pub const ACTION_SAFETY_FUND_TRANSFER: u32 = 1;
 pub const ACTION_OFFCHAIN_SUBMIT_BATCH: u32 = 34;
@@ -73,25 +58,20 @@ pub const ACTION_OCCUPY_CID: u32 = 6;
 pub const ACTION_REGISTRAR_REBIND_CID: u32 = 7;
 pub const ACTION_REVOKE_CID: u32 = 8;
 pub const ACTION_REGISTER_REAL_NAME_IDENTITY: u32 = 12;
-pub const ACTION_SET_ADDRESS_CATALOG: u32 = 0;
-pub const ACTION_SET_ADDRESS_NAME: u32 = 1;
-pub const ACTION_REMOVE_ADDRESS_NAME: u32 = 2;
-pub const ACTION_SET_ADDRESS: u32 = 3;
-pub const ACTION_REMOVE_ADDRESS: u32 = 4;
 pub const ACTION_REGISTER_INSTITUTION: u32 = 0;
 
 /// 普通机构自治边界：真实法人CID，排除既有固定治理、国家单例、FSC和基金会。 / Boundary of autonomy of ordinary institutions: CID, a real legal person, excluding existing fixed governance, national single cases, FSC and foundations.
-/// 固定岗位、阈值及FRG分组继续使用原制度，不随普通政策调整。 / Fixed positions, thresholds and FRG groups continue to use the original system and will not be adjusted according to the general policy.
+/// 固定岗位和机构治理阈值由各自规则约束。 / Fixed roles and governance thresholds have separate rules.
 pub fn is_ordinary_institution(institution_code: InstitutionCode, cid_number: &[u8]) -> bool {
-    let Ok(parts) = primitives::cid::number::parse_cid_number_parts_bytes(cid_number) else {
+    let Ok(parts) = genesis::cid::number::parse_cid_number_parts_bytes(cid_number) else {
         return false;
     };
     parts.institution == institution_code
-        && (primitives::cid::code::is_public_legal_code(&institution_code)
-            || primitives::cid::code::is_private_legal_code(&institution_code))
+        && (genesis::cid::code::is_public_legal_code(&institution_code)
+            || genesis::cid::code::is_private_legal_code(&institution_code))
         && institution_code != FSC
         && fixed_institution_by_identity(institution_code, cid_number).is_none()
-        && primitives::institution_constraints::singleton_by_identity(institution_code, cid_number)
+        && crate::institution::singleton_by_identity(institution_code, cid_number)
             .is_none()
         && !is_citizenchain_foundation_identity(institution_code, cid_number)
 }
@@ -138,9 +118,9 @@ pub fn fixed_role_permission_specs(
 ) -> Vec<FixedRolePermissionSpec> {
     // 法律行政签署和三人会签使用法律动作的 Vote 权限。 / Executive assent and three-party countersigning use the Vote permission for legislation actions.
     // 行政签署匹配总统岗位，会签匹配指定机构的法定代表人岗位。 / Executive assent matches the President role, while countersigning matches the legal representative roles of the designated institutions.
-    if primitives::institution_constraints::is_presidential_role(cid_number, role_code)
+    if crate::roles::is_presidential_role(cid_number, role_code)
         || (role_code == ROLE_CODE_LEGAL_REPRESENTATIVE
-            && institution_code != primitives::cid::code::PRS
+            && institution_code != genesis::cid::code::PRS
             && legislation_legal_representative_code(institution_code))
     {
         let mut out = Vec::new();
@@ -185,17 +165,6 @@ pub fn fixed_role_permission_specs(
                 MODULE_RESOLUTION_DESTROY,
                 ACTION_RESOLUTION_DESTROY,
             );
-            push_both(
-                &mut out,
-                MODULE_GRANDPA_KEY_CHANGE,
-                ACTION_GRANDPA_KEY_EMERGENCY_RECOVERY,
-            );
-            push_permission(
-                &mut out,
-                MODULE_GRANDPA_KEY_CHANGE,
-                ACTION_GRANDPA_KEY_ROTATION,
-                RolePermissionOperation::Propose,
-            );
         }
         PRC if role_code == ROLE_CODE_COMMITTEE_MEMBER => {
             push_both(
@@ -214,17 +183,6 @@ pub fn fixed_role_permission_specs(
                 &mut out,
                 MODULE_RESOLUTION_DESTROY,
                 ACTION_RESOLUTION_DESTROY,
-            );
-            push_both(
-                &mut out,
-                MODULE_GRANDPA_KEY_CHANGE,
-                ACTION_GRANDPA_KEY_EMERGENCY_RECOVERY,
-            );
-            push_permission(
-                &mut out,
-                MODULE_GRANDPA_KEY_CHANGE,
-                ACTION_GRANDPA_KEY_ROTATION,
-                RolePermissionOperation::Propose,
             );
         }
         PRB if role_code == ROLE_CODE_DIRECTOR => {
@@ -281,7 +239,7 @@ pub fn fixed_role_permission_specs(
                 RolePermissionOperation::Vote,
             );
         }
-        FRG if primitives::roles::is_registry_commissioner_role(cid_number, role_code) => {
+        FRG if crate::roles::is_registry_commissioner_role(cid_number, role_code) => {
             push_permission(
                 &mut out, MODULE_INSTITUTION_REGISTRATION, ACTION_REGISTER_INSTITUTION,
                 RolePermissionOperation::Propose,
@@ -389,13 +347,13 @@ pub fn registry_institution_capability_allows(
     if institution_code != *b"CREG" || operation != RolePermissionOperation::Propose {
         return false;
     }
-    let Ok(parts) = primitives::cid::number::parse_cid_number_parts_bytes(cid_number) else {
+    let Ok(parts) = genesis::cid::number::parse_cid_number_parts_bytes(cid_number) else {
         return false;
     };
     if parts.institution != institution_code {
         return false;
     }
-    let Ok((_, city)) = primitives::cid::number::cid_scope_codes(cid_number) else {
+    let Ok((_, city)) = genesis::cid::number::cid_scope_codes(cid_number) else {
         return false;
     };
     if city == *b"000" {
@@ -412,13 +370,6 @@ pub fn registry_institution_capability_allows(
                 | ACTION_OCCUPY_CID
                 | ACTION_REGISTRAR_REBIND_CID
                 | ACTION_REVOKE_CID
-        ),
-        MODULE_ADDRESS_REGISTRY => matches!(
-            action_code,
-            ACTION_SET_ADDRESS_NAME
-                | ACTION_REMOVE_ADDRESS_NAME
-                | ACTION_SET_ADDRESS
-                | ACTION_REMOVE_ADDRESS
         ),
         MODULE_INSTITUTION_REGISTRATION => action_code == ACTION_REGISTER_INSTITUTION,
         _ => false,
@@ -445,9 +396,9 @@ pub fn fixed_institution_capability_allows(
             ROLE_CODE_DEPUTY_CHIEF_JUSTICE.to_vec(),
             ROLE_CODE_JUSTICE.to_vec(),
         ],
-        FRG => vec![primitives::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER.to_vec()],
-        _ if institution_code == primitives::cid::code::PRS => {
-            vec![primitives::institution_constraints::ROLE_CODE_PRESIDENT.to_vec()]
+        FRG => vec![crate::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER.to_vec()],
+        _ if institution_code == genesis::cid::code::PRS => {
+            vec![crate::roles::ROLE_CODE_PRESIDENT.to_vec()]
         }
         _ if legislation_legal_representative_code(institution_code) => {
             vec![ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec()]
@@ -457,10 +408,10 @@ pub fn fixed_institution_capability_allows(
             ROLE_CODE_GENESIS_PRODUCT_MANAGER.to_vec(),
             ROLE_CODE_GENESIS_PROGRAMMER.to_vec(),
         ],
-        // 联邦安全局:LR + 局长两岗持有多签转账能力,用于经内部投票从联邦公民安全基金转出。 / Federal Security Agency: LR + Director Lianggang has the ability to transfer multiple signatures, which is used to transfer from the federal citizen safety fund through internal voting.
+        // 安全局治理岗位不授予基金付款权。 / Agency governance roles grant no fund payment authority.
         FSC => vec![
             ROLE_CODE_LEGAL_REPRESENTATIVE.to_vec(),
-            ROLE_CODE_DIRECTOR.to_vec(),
+            crate::roles::ROLE_CODE_BUREAU_DIRECTOR.to_vec(),
         ],
         _ => Vec::new(),
     };

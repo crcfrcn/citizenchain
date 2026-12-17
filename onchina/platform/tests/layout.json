@@ -18,7 +18,6 @@
       "tests"
     ],
     "platform": [
-      "codes",
       "frontend",
       "tests"
     ],
@@ -27,6 +26,7 @@
       "tests"
     ],
     "registry": [
+      "address",
       "frontend",
       "tests"
     ],
@@ -239,7 +239,6 @@
     "private_type_code_from_institution_code": "platform/orgs.rs",
     "parse_hex32": "platform/tx.rs",
     "refresh_bound_institution": "platform/orgs.rs",
-    "prepare_register_institution_roles": "registry/orgs.rs",
     "validate_current_assignment": "platform/auth.rs",
     "parse_role_action": "platform/orgs.rs"
   },
@@ -248,10 +247,10 @@
     "ChainSubmitInput": "platform/tx.rs",
     "ChainSubmitOutput": "platform/tx.rs",
     "ModuleDescription": "platform/modules.rs",
-    "ModuleCatalog": "platform/modules.rs",
-    "PrepareRegisterInstitutionRolesInput": "registry/orgs.rs"
+    "ModuleCatalog": "platform/modules.rs"
   },
   "retiredPatterns": [
+    "prepare_register_institution_roles|PrepareRegisterInstitutionRolesInput|INSTITUTION_REGISTER_ROLES|/api/admin/institution/roles/register/prepare",
     "onchina/(?:src|backend|frontend)(?:/|\\b)",
     "onchina/Cargo\\.toml",
     "crates/protocol/registry\\.json",
@@ -286,6 +285,7 @@
     "institutions::\\{[^;]*\\b(?:accounts|admins|subjects|catalog|model|chain_roles|chain_call|chain_multisig_info|photos|service|unincorporated_org|projection)\\s*::"
   ],
   "retiredExamples": [
+    "prepare_register_institution_roles",
     "onchina/src/main.rs",
     "src/cid/generator.rs",
     "domains/citizens/chain_vote.rs",
@@ -325,12 +325,10 @@
     "onchina/registry/frontend/citizens_api\\.ts"
   ],
   "constantOwners": {
-    "SESSION_TTL_SECS": "platform/tx.rs",
-    "PURPOSE_INSTITUTION_REGISTER_ROLES": "registry/orgs.rs"
+    "SESSION_TTL_SECS": "platform/tx.rs"
   },
   "constantValues": {
-    "SESSION_TTL_SECS": "300",
-    "PURPOSE_INSTITUTION_REGISTER_ROLES": "\"INSTITUTION_REGISTER_ROLES\""
+    "SESSION_TTL_SECS": "genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64"
   },
   "consumerRoots": [
     "runtime",
@@ -434,6 +432,7 @@
       "audit.rs",
       "auth.rs",
       "chain.rs",
+      "cid.rs",
       "client.rs",
       "db.rs",
       "docs.rs",
@@ -450,7 +449,6 @@
     ],
     "registry": [
       "Cargo.toml",
-      "address.rs",
       "citizens.rs",
       "docs.rs",
       "orgs.rs",

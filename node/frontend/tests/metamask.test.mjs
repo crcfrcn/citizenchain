@@ -243,12 +243,11 @@ const { default: assert } = await import('node:assert/strict');
   test('链号、EVM 精度、固定费率与最低手续费仍与 Runtime 真源一致', () => {
     // 环境变量是原生文件路径；Windows盘符不能直接作为URL的base。 / Environment variables are native file paths; Windows disk characters cannot be directly used as the base of URLs.
     const root = resolve(process.env.CITIZENCHAIN_SOURCE_ROOT || resolve(import.meta.dirname, '../../..'));
-    const policy = readFileSync(join(root, 'runtime/primitives/src/fee.rs'), 'utf8');
-    const units = readFileSync(join(root, 'runtime/primitives/src/core.rs'), 'utf8');
+    const policy = readFileSync(join(root, 'runtime/genesis/src/core.rs'), 'utf8');
     assert.match(policy, /ONCHAIN_FEE_RATE[^;]*1_000_000/);
     assert.match(policy, /ONCHAIN_MIN_FEE[^;]*10/);
-    assert.match(units, /NATIVE_TO_ETH_RATIO == 10_000_000_000_000_000/);
-    assert.match(units, /ETHEREUM_CHAIN_ID: u64 = 2027/);
+    assert.match(policy, /NATIVE_TO_ETH_RATIO == 10_000_000_000_000_000/);
+    assert.match(policy, /ETHEREUM_CHAIN_ID: u64 = 2027/);
   });
 
   // 子进程移除测试上下文，准确模拟生产生成入口，避免把测试调度误作页面输出。 / The sub-process removes the test context, accurately simulates the production generation entrance, and avoids mistaking the test scheduling as a page output.

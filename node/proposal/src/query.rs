@@ -22,7 +22,7 @@ use nodeclient::codec::decode_cid_number;
 
 use nodeclient::codec::decode_subject_cid_numbers;
 
-use primitives::cid::code::InstitutionCode;
+use genesis::cid::code::InstitutionCode;
 
 use codec::{DecodeAll, Encode};
 
@@ -250,7 +250,6 @@ fn split_action_into_details(
     Option<FeeRateProposalDetail>,
 ) {
     match action {
-        crate::types::ProposalAction::Business(d) => ((*d).into_details(), None, None, None, None),
         crate::types::ProposalAction::RuntimeUpgrade(d) => (
             nodemultisig::types::ProposalDetails::default(),
             Some(*d),
@@ -451,12 +450,7 @@ pub(crate) fn resolve_proposal_action(
                         )));
                     }
                 } else {
-                    // 内部投票:先交给业务模块适配层识别,再识别治理侧销毁。 / Internal voting: first hand over to the business module adaptation layer to identify, and then identify the governance side for destruction.
-                    if let Some(action) =
-                        crate::business::decode_internal_proposal_data_action(proposal_id, data)
-                    {
-                        return Ok(crate::types::ProposalAction::Business(Box::new(action)));
-                    }
+                    // 内部投票的销毁业务使用本模块解码。
                     if let Some(detail) = decode_resolution_destroy_action(proposal_id, data) {
                         return Ok(crate::types::ProposalAction::ResolutionDestroy(Box::new(
                             detail,
@@ -467,12 +461,6 @@ pub(crate) fn resolve_proposal_action(
         }
     }
 
-    // ── Step 2:业务模块独立 storage ── / ── Step 2: Business module independent storage ──
-    if let Some(action) = crate::business::fetch_stored_action(proposal_id)? {
-        return Ok(crate::types::ProposalAction::Business(Box::new(action)));
-    }
-
-    // Step 3:全部未命中 / Step 3: All missed
     Ok(crate::types::ProposalAction::Unknown)
 }
 
@@ -621,7 +609,7 @@ fn fetch_proposal_ids_by_index(storage_name: &str, key1: &[u8]) -> Result<Vec<u1
 pub(crate) fn fetch_proposals_by_institution_code(
     institution_code: &str,
 ) -> Result<Vec<u128>, String> {
-    let code = primitives::cid::code::code_bytes(institution_code.trim());
+    let code = genesis::cid::code::code_bytes(institution_code.trim());
     fetch_proposal_ids_by_index("ProposalsByCode", &code)
 }
 
@@ -725,8 +713,8 @@ pub(crate) fn read_frozen_vote_view(
         }
         let cid = String::from_utf8(role.cid_number.to_vec()).map_err(|_| "机构身份CID号损坏")?;
         let code = String::from_utf8(role.role_code.to_vec()).map_err(|_| "原岗位标识损坏")?;
-        if !primitives::cid::code::institution_code_from_cid_number(&cid)
-            .is_some_and(|c| primitives::cid::code::is_fixed_governance_code(&c))
+        if !genesis::cid::code::institution_code_from_cid_number(&cid)
+            .is_some_and(|c| genesis::cid::code::is_fixed_governance_code(&c))
         {
             scope_error = Some("不属于节点原治理机构投票范围".into());
         }

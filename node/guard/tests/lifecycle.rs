@@ -38,8 +38,8 @@ fn private_record() -> InstitutionRecord {
 
 #[test]
 fn guard_accepts_same_pay_address_with_updated_indexes_and_rejects_deletion() {
-    let cid = primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    let cid = genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: "guard-pay-account-rename",
             p1: "1",
             province_code: "GD",
@@ -52,8 +52,8 @@ fn guard_accepts_same_pay_address_with_updated_indexes_and_rejects_deletion() {
     ).unwrap().into_bytes();
     let namespace = Namespace::Private;
     let old_name = "费用账户".as_bytes();
-    let new_name = primitives::account_derive::RESERVED_NAME_PAY;
-    let address = primitives::account_derive::AccountKind::InstitutionPay { cid_number: &cid }.derive(CC58_FORMAT);
+    let new_name = genesis::accounts::RESERVED_NAME_PAY;
+    let address = genesis::accounts::AccountKind::InstitutionPay { cid_number: &cid }.derive(CC58_FORMAT);
     let old_key = storage_key::institution_account_id(namespace, &cid, old_name);
     let new_key = storage_key::institution_account_id(namespace, &cid, new_name);
     let reverse_key = storage_key::account_registered(namespace, &address);
@@ -65,7 +65,7 @@ fn guard_accepts_same_pay_address_with_updated_indexes_and_rejects_deletion() {
         (old_key.clone(), account.encode()),
         (reverse_key.clone(), reverse(old_name)),
     ]);
-    for kind in primitives::institution_constraints::required_protocol_account_kinds(institution.institution_code, &cid, None).unwrap() {
+    for kind in entitybase::accounts::required_protocol_account_kinds(institution.institution_code, &cid, None).unwrap() {
         let name = institution_protocol_account_name(*kind);
         if name == new_name { continue; }
         let address = institution_kind_by_name(&cid, name).unwrap().derive(CC58_FORMAT);
@@ -98,8 +98,8 @@ fn guard_accepts_same_pay_address_with_updated_indexes_and_rejects_deletion() {
 }
 
 fn citizen_cid_number(tag: &str) -> Vec<u8> {
-    primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: tag,
             p1: "1",
             province_code: "GD",
@@ -181,8 +181,8 @@ fn cid_guard_checks_only_province_city_code_profit_and_checksum() {
 
 #[test]
 fn ordinary_institution_can_be_deleted_but_genesis_institution_cannot() {
-    let cid = primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    let cid = genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: "ordinary",
             p1: "1",
             province_code: "GD",
@@ -412,16 +412,16 @@ fn candidate_identity_can_only_be_deleted_with_cid_and_voting_revocation() {
 #[test]
 fn person_cid_country_guard_uses_the_single_national_selector() {
     let own=citizen_cid_number("country-guard");
-    let parsed=primitives::cid::number::parse_cid_number_parts_bytes(&own).unwrap();
+    let parsed=genesis::cid::number::parse_cid_number_parts_bytes(&own).unwrap();
     assert_eq!(parse_cid(&own).unwrap(),parsed.institution);
-    let country=primitives::cid::code::COUNTRY_CODE;
+    let country=genesis::cid::code::COUNTRY_CODE;
     let other=if country==*b"CN"{*b"US"}else{*b"CN"};
     let r5=format!("{}{}",std::str::from_utf8(&other).unwrap(),&parsed.r5[2..]);
     let year=std::str::from_utf8(&own).unwrap().split('-').last().unwrap();
     let payload=format!("{}{}{}{}",r5,parsed.institution_code_text,parsed.n9,year);
-    let check=primitives::cid::number::checksum_char_m1(&payload,parsed.profit);
+    let check=genesis::cid::number::checksum_char_m1(&payload,parsed.profit);
     let foreign=format!("{}-{}{}-{}-{}",r5,parsed.institution_code_text,check,parsed.n9,year).into_bytes();
-    assert!(primitives::cid::number::parse_cid_number_parts_bytes(&foreign).is_ok(),"外来CID夹具必须结构及校验和有效");
+    assert!(genesis::cid::number::parse_cid_number_parts_bytes(&foreign).is_ok(),"外来CID夹具必须结构及校验和有效");
     assert!(parse_cid(&foreign).is_err(),"有效的其它国家人主体CID也不能写入本国身份命名空间");
 }
 
@@ -429,8 +429,8 @@ fn person_cid_country_guard_uses_the_single_national_selector() {
 fn cid_guard_keeps_its_existing_rules_for_u32_year_cids() {
     for institution in ["CTZN", "NATP", "CGOV", "NRC"] {
         for year in [2026u32, 10000, u32::MAX] {
-            let cid = primitives::cid::generator::generate_cid_number(
-                primitives::cid::generator::GenerateCidNumberInput {
+            let cid = genesis::cid::generator::generate_cid_number(
+                genesis::cid::generator::GenerateCidNumberInput {
                     public_key: "node-cid-year",
                     p1: "1",
                     province_code: "GD",
@@ -444,7 +444,7 @@ fn cid_guard_keeps_its_existing_rules_for_u32_year_cids() {
             .unwrap();
             assert_eq!(
                 parse_cid(cid.as_bytes()).unwrap(),
-                primitives::cid::code::institution_code_from_str(institution).unwrap()
+                genesis::cid::code::institution_code_from_str(institution).unwrap()
             );
         }
     }
@@ -503,8 +503,8 @@ fn frozen_institution_identity_is_read_from_original_records_and_cannot_be_delet
 
 #[test]
 fn institution_layout_conversion_keeps_genesis_identity_rules() {
-    let cid = primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    let cid = genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: "guard-layout-identity",
             p1: "1",
             province_code: "GD",
@@ -550,7 +550,7 @@ fn institution_layout_conversion_keeps_genesis_identity_rules() {
     assert_eq!(before, historical);
     let key = storage_key::institution(Namespace::Private, &cid);
     let mut accounts = BTreeMap::new();
-    for kind in primitives::institution_constraints::required_protocol_account_kinds(
+    for kind in entitybase::accounts::required_protocol_account_kinds(
         record.institution_code,
         &cid,
         None,

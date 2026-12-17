@@ -45,15 +45,13 @@ impl InternalCleanupHandler for () {
 /// joint mode 的 chunked cleanup 入口。 / The chunked cleanup entrance of joint mode.
 ///
 /// joint storage(JointVotesByTicket / JointInstitutionTallies / JointVotesByInstitution /
-/// JointTallies / ReferendumVotesByCid / ReferendumTallies)
+/// JointTallies)
 /// 住在 jointvote pallet,engingcore 主 crate 通过本 trait 派发清理。 / Live in jointvote pallet, the main crate of engingcore is distributed and cleaned up through this trait.
 pub trait JointCleanupHandler {
     fn cleanup_joint_role_votes_chunk(proposal_id: u128, limit: u32) -> CleanupChunkResult;
     fn cleanup_joint_institution_votes_chunk(proposal_id: u128, limit: u32) -> CleanupChunkResult;
     fn cleanup_joint_institution_tallies_chunk(proposal_id: u128, limit: u32) -> CleanupChunkResult;
-    fn cleanup_referendum_votes_chunk(proposal_id: u128, limit: u32) -> CleanupChunkResult;
-
-    /// 终态清理:删 JointTallies + ReferendumTallies(单步)。 / Final state cleaning: Delete JointTallies + ReferendumTallies (single step).
+    /// 终态清理:删 JointTallies。 / Final state cleaning: Delete JointTallies.
     fn cleanup_joint_terminal(proposal_id: u128);
 }
 
@@ -70,14 +68,11 @@ impl JointCleanupHandler for () {
     ) -> CleanupChunkResult {
         (0, false)
     }
-    fn cleanup_referendum_votes_chunk(_proposal_id: u128, _limit: u32) -> CleanupChunkResult {
-        (0, false)
-    }
     fn cleanup_joint_terminal(_proposal_id: u128) {}
 }
 
 /// 立法投票 mode 的 chunked cleanup 入口。 / The chunked cleanup entrance of legislative voting mode.
-/// legislationvote 自有账本（RepresentativeVotesByTicket / RepresentativeTallies / / Legislationvote own ledger (RepresentativeVotesByTicket / RepresentativeTallies /
+/// legislatevote 自有账本（RepresentativeVotesByTicket / RepresentativeTallies / / Legislatevote own ledger (RepresentativeVotesByTicket / RepresentativeTallies /
 /// LegReferendumVotesByCid 等）住在 sub-pallet，核心通过本 trait 派发清理。 / LegReferendumVotesByCid, etc.) live in sub-pallet, and the core is cleaned up through this trait distribution.
 pub trait LegislationCleanupHandler {
     fn cleanup_legislation_representative_votes_chunk(

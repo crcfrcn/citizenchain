@@ -10,7 +10,6 @@ use axum::{
     routing::{delete, get, post},
     Json,
 };
-use chrono::DateTime;
 use onchina::*;
 use onchina::{authentication, authorization, modules, transactions};
 use std::sync::Arc;
@@ -208,7 +207,6 @@ mod module {
             citizens::occupy::PURPOSE_CITIZEN_ADMIN_REBIND.into(),
             citizens::occupy::PURPOSE_CITIZEN_REVOKE.into(),
             citizens::occupy::PURPOSE_CITIZEN_IDENTITY_PUSH.into(),
-            institutions::roles::PURPOSE_INSTITUTION_REGISTER_ROLES.into(),
             institutions::registration::PURPOSE.into(),
         ]
     }
@@ -239,12 +237,6 @@ mod module {
                     "/api/admin/registry/drill-in-project",
                     &["POST"],
                     post(crate::projection::drill_in_project_city),
-                ),
-                modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/institution/roles/register/prepare",
-                    &["POST"],
-                    post(crate::institutions::roles::prepare_register_institution_roles),
                 ),
                 modules::model::ModuleRoute::new(
                     "admin",
@@ -427,24 +419,12 @@ mod module {
                     &["POST"],
                     post(crate::citizens::chain_identity::complete_citizen_onchain_signature),
                 ),
-                modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/address/names",
-                    &["GET"],
-                    get(crate::address::handler::list_address_names),
-                ),
-                modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/address/items",
-                    &["GET"],
-                    get(crate::address::handler::list_addresses),
-                ),
-                modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/address/chain-call",
-                    &["POST"],
-                    post(crate::address::handler::prepare_chain_call),
-                ),
+                modules::model::ModuleRoute::new("admin", "/api/admin/address/items", &["GET"], get(crate::address::handler::list)),
+                modules::model::ModuleRoute::new("admin", "/api/admin/address/sync", &["POST"], post(crate::address::handler::synchronize)),
+                modules::model::ModuleRoute::new("admin", "/api/admin/address/edit", &["POST"], post(crate::address::handler::edit)),
+                modules::model::ModuleRoute::new("public", "/api/public/address/changes", &["GET"], get(crate::address::handler::changes)),
+                modules::model::ModuleRoute::new("public", "/api/public/address/snapshot", &["GET"], get(crate::address::handler::city_snapshot)),
+                modules::model::ModuleRoute::new("public", "/api/public/address/edit", &["POST"], post(crate::address::handler::peer_edit)),
                 modules::model::ModuleRoute::new(
                     "public",
                     "/api/public/identity/search",
@@ -473,6 +453,7 @@ mod module {
             ));
         }
         fn startup(&self, state: &AppState) -> Result<(), String> {
+            crate::address::start_sync();
             match crate::projection::genesis::seed_genesis_citizen_blocking(&state.db) {
                 Ok(true) => info!("创世公民(法定代表人)已播种进联邦注册局本地库"),
                 Ok(false) => {}
@@ -495,9 +476,6 @@ mod module {
             session: &transactions::session::ChainSignSession,
         ) -> Result<(), axum::response::Response> {
             authorization::rules::ensure_registry_admin(ctx)?;
-            if session.purpose == crate::institutions::roles::PURPOSE_INSTITUTION_REGISTER_ROLES {
-                return crate::institutions::roles::recheck_registration(state, ctx, session).await;
-            }
             if session.purpose == institutions::registration::PURPOSE {
                 return authentication::login::registry_commissioner_context(
                     state, ctx, ctx.role().map(|role| role.code.as_str()),

@@ -1,12 +1,12 @@
 //! 构造链配置和新鲜创世状态，并校验节点守卫创世资料。 / Construct chain configuration and fresh creation state, and verify the node to guard the creation data.
 
-use primitives::core_const::{
+use genesis::core_const::{
     CC58_FORMAT, CHAIN_ID, CHAIN_NAME, ETHEREUM_CHAIN_ID, EVM_DECIMALS, TOKEN_DECIMALS,
     TOKEN_SYMBOL, WEBSITE,
 };
 use sc_chain_spec::ChainSpec as _;
 use sc_chain_spec::ChainType;
-use primitives::cid::code::COUNTRY_ENTRY;
+use genesis::cid::code::COUNTRY_ENTRY;
 
 use sc_chain_spec::Properties;
 use sc_network::config::MultiaddrWithPeerId;
@@ -34,7 +34,7 @@ pub(crate) fn chain_config() -> Result<ChainSpec, String> {
 
 /// 核对国家链规、登记派生身份及本国协议参数，原始创世资料保持不变。 / Check the national specification against registered identity and national protocol parameters without changing genesis.
 pub(crate) fn chain_config_from_bytes(bytes: &[u8]) -> Result<ChainSpec, String> {
-    let country = primitives::cid::code::country_code_text(&primitives::cid::code::COUNTRY_CODE)
+    let country = genesis::cid::code::country_code_text(&genesis::cid::code::COUNTRY_CODE)
         .ok_or("编译国家代码无效")?;
     chains::parse(country, bytes)?;
     // 登记声明仍须由当前互通实现支持，不能只凭登记宣称算法可用。 / Registration must be supported by the actual interoperability implementation.
@@ -58,7 +58,7 @@ pub(crate) fn chain_config_from_bytes(bytes: &[u8]) -> Result<ChainSpec, String>
     let names = properties["countryName"]
         .as_object()
         .ok_or("国家名称六字段缺失")?;
-    let country_name = primitives::cid::code::COUNTRY_INFO;
+    let country_name = genesis::cid::code::COUNTRY_INFO;
     if names.len() != 6 {
         return Err("国家名称必须恰好包含六字段".into());
     }
@@ -166,7 +166,7 @@ pub fn fresh_genesis_config() -> Result<ChainSpec, String> {
     // WASM runtime 在 no_std 下 `get_preset` 永远返回 None, / WASM runtime `get_preset` under no_std always returns None,
     // 不能走 `with_genesis_config_preset_name`。由 genesis crate 接收主 Runtime 的实际 / Can't go `with_genesis_config_preset_name`. Receive the actual of the main Runtime by genesis crate
     // 汇总配置类型，在 host 构出完整 JSON，再 `with_genesis_config_patch` 注入。 / Summarize the configuration type, construct the complete JSON in host, and then inject `with_genesis_config_patch`.
-    let genesis_patch = genesis::config::genesis_config::<runtime::RuntimeGenesisConfig>();
+    let genesis_patch = genesis::chain::genesis_config::<runtime::RuntimeGenesisConfig>();
 
     Ok(
         crate::chain::ChainSpec::builder(wasm, Extensions {

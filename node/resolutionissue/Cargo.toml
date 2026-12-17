@@ -19,7 +19,7 @@ codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase", default-features = true }
 hex = "=0.4.3"
 nodeclient = { path = "../client" }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 serde = { workspace = true, features = ["derive"] }
 
 [dev-dependencies]

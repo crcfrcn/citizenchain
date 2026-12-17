@@ -80,31 +80,31 @@ impl pallet_balances::Config for Test {
 // ─── Trait mock 实现 ───────────────────────────────────────────────────── / ─── Trait mock realization ──────────────────────────────────────────────
 
 pub struct TestAccountValidator;
-impl primitives::multisig::AccountValidator<AccountId32> for TestAccountValidator {
+impl genesis::accounts::AccountValidator<AccountId32> for TestAccountValidator {
     fn is_valid(account_id: &AccountId32) -> bool {
         account_id != &AccountId32::new([0u8; 32])
     }
 }
 
 pub struct TestReservedAccountChecker;
-impl primitives::multisig::ReservedAccountGuard<AccountId32> for TestReservedAccountChecker {
+impl genesis::accounts::ReservedAccountGuard<AccountId32> for TestReservedAccountChecker {
     fn is_reserved(account_id: &AccountId32) -> bool {
         *account_id == AccountId32::new([0xAA; 32])
     }
 }
 
 pub struct TestProtectedSourceChecker;
-impl primitives::multisig::ProtectedSourceChecker<AccountId32> for TestProtectedSourceChecker {
+impl genesis::accounts::ProtectedSourceChecker<AccountId32> for TestProtectedSourceChecker {
     fn is_protected(_address: &AccountId32) -> bool {
         false
     }
 }
 
 pub struct TestInstitutionAsset;
-impl primitives::institution_asset::InstitutionAsset<AccountId32> for TestInstitutionAsset {
+impl entitybase::accounts::InstitutionAsset<AccountId32> for TestInstitutionAsset {
     fn can_spend(
         _source: &AccountId32,
-        _action: primitives::institution_asset::InstitutionAssetAction,
+        _action: entitybase::accounts::InstitutionAssetAction,
     ) -> bool {
         true
     }
@@ -122,7 +122,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
     }
 
     fn account_belongs_to(cid_number: &[u8], addr: &AccountId32) -> bool {
-        (cid_number == b"REGISTRY-CID" && addr == &registry_funding_account())
+        (cid_number == registry_cid().as_slice() && addr == &registry_funding_account())
             || <PublicEntity as entitybase::InstitutionMultisigQuery<AccountId32>>::account_belongs_to(
                 cid_number,
                 addr,
@@ -131,7 +131,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
 
     fn lookup_cid(addr: &AccountId32) -> Option<alloc::vec::Vec<u8>> {
         (addr == &registry_funding_account())
-            .then(|| b"REGISTRY-CID".to_vec())
+            .then(|| registry_cid().into_inner())
             .or_else(|| {
                 <PublicEntity as entitybase::InstitutionMultisigQuery<AccountId32>>::lookup_cid(
                     addr,
@@ -154,14 +154,14 @@ impl entitybase::InstitutionMultisigQuery<AccountId32> for TestInstitutionQuery 
 
 /// 回调执行测试使用与生产一致的链上费公式，并从明确的机构公民付账户扣款。 / The callback execution test uses the chain fee formula consistent with the production, and deducts money from the clear institutional Citizen Pay account.
 pub struct TestOnchainFeeCharger;
-impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
+impl genesis::core_const::OnchainFeeCharger<AccountId32, Balance> for TestOnchainFeeCharger {
     fn charge(
         payer_account_id: &AccountId32,
         transaction_amount: Balance,
         has_remark: bool,
     ) -> Result<Balance, sp_runtime::DispatchError> {
-        let fee = primitives::fee_policy::calculate_onchain_fee(transaction_amount)
-            .saturating_add(if has_remark { primitives::fee_policy::FLAT_FEE } else { 0 },
+        let fee = genesis::core_const::calculate_onchain_fee(transaction_amount)
+            .saturating_add(if has_remark { genesis::core_const::FLAT_FEE } else { 0 },
         );
         let imbalance = Balances::withdraw(
             payer_account_id,
@@ -177,7 +177,7 @@ impl primitives::fee_policy::OnchainFeeCharger<AccountId32, Balance> for TestOnc
 /// 注册局权限 mock:本测试包只验证 publicentity 的机构登记行为,真实 FRG/CREG / Registry authority mock: This test package only verifies the institutional registration behavior of publicentity, real FRG/CREG
 /// 省市边界由 runtime 配置层测试覆盖。发起管理员(origin)必须是注册局在册管理员。 / The provincial and municipal boundaries are covered by the runtime configuration layer test. The origin must be a registered administrator of the registry.
 pub struct TestRegistryAuthority;
-impl crate::traits::RegistryAuthority<AccountId32> for TestRegistryAuthority {
+impl entitybase::RegistryAuthority<AccountId32> for TestRegistryAuthority {
     fn can_register_institution_origin(
         registrar: &AccountId32,
         actor_cid_number: &[u8],
@@ -186,14 +186,13 @@ impl crate::traits::RegistryAuthority<AccountId32> for TestRegistryAuthority {
         _target_institution_code: InstitutionCode,
     ) -> bool {
         registrar == &creator_account_id()
-            && actor_cid_number == b"REGISTRY-CID"
+            && actor_cid_number == registry_cid().as_slice()
             && actor_role_code == b"REGISTRY-ROLE"
             && !target_cid_number.is_empty()
     }
 
-    fn can_appoint(who: &AccountId32, actor: &[u8], role: &[u8], target: &[u8], code: InstitutionCode) -> bool {
-        Self::can_register_institution_origin(who, actor, role, target, code)
-    }
+
+    fn can_initialize_registration_roles(_actor: &[u8]) -> bool { true }
 
     fn verify_role_signature(who: &AccountId32, message: &[u8; 32], signature: &[u8]) -> bool {
         let Ok(signature) = <[u8; 64]>::try_from(signature) else { return false };
@@ -300,8 +299,8 @@ impl engingcore::Config for Test {
     type TimeProvider = TestTimeProvider;
     type WeightInfo = ();
     type TrackHandlers = (InternalVote, ());
-    type LegislationVoteResultCallback = ();
-    type ElectionVoteResultCallback = ();
+    type LegislateVoteResultCallback = ();
+    type CitizenVoteResultCallback = ();
 }
 
 impl internalvote::Config for Test {
@@ -350,7 +349,7 @@ pub fn grant_close_role(cid_number: &pallet::CidNumberOf<Test>) -> crate::RoleCo
     pallet::InstitutionRoleAssignments::<Test>::insert(
         cid_number,
         &role_code,
-        crate::institution::role::RoleAssignmentsOf::<Test>::try_from(assignments)
+        crate::roles::RoleAssignmentsOf::<Test>::try_from(assignments)
             .expect("assignments fit"),
     );
     let permissions = [
@@ -411,7 +410,7 @@ pub fn grant_governance_role(cid_number: &pallet::CidNumberOf<Test>) -> crate::R
     pallet::InstitutionRoleAssignments::<Test>::insert(
         cid_number,
         &role_code,
-        crate::institution::role::RoleAssignmentsOf::<Test>::try_from(assignments)
+        crate::roles::RoleAssignmentsOf::<Test>::try_from(assignments)
             .expect("assignments fit"),
     );
     let permissions = [
@@ -483,7 +482,7 @@ impl pallet::Config for Test {
     type SiblingInstitutionQuery = ();
     type InstitutionCapabilityPolicy = TestInstitutionCapabilityPolicy;
     type MaxRoleEntries = ConstU32<10>;
-    type MaxCidNumberLength = ConstU32<{ primitives::core_const::CID_NUMBER_MAX_BYTES }>;
+    type MaxCidNumberLength = ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>;
     type MaxAccountNameLength = ConstU32<128>;
     type MaxInstitutionAccounts = ConstU32<8>;
     type WeightInfo = ();
@@ -518,12 +517,12 @@ pub fn beneficiary_account_id() -> AccountId32 {
     AccountId32::new([99u8; 32])
 }
 
-/// 用 primitives::cid 真实生成器产 CID 号字节。 / Use primitives::cid real generator to produce CID bytes.
+/// 用 genesis::cid 真实生成器产 CID 号字节。 / Use genesis::cid real generator to produce CID bytes.
 ///
 /// tag 与旧假号一一对应:同 tag 产同号(保留去重语义),不同 tag 产不同号。 / Tag corresponds to the old fake number one by one: the same tag produces the same number (retains the meaning of de-weighting), and different tags produces different numbers.
 pub fn generated_cid_bytes(tag: &str, institution: &str) -> alloc::vec::Vec<u8> {
-    primitives::cid::generator::generate_cid_number(
-        primitives::cid::generator::GenerateCidNumberInput {
+    genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
             public_key: tag,
             // 固定盈利策略机构码忽略 p1;可变/继承策略(如 UNIN)取非盈利。 / Fixed profit strategy agency code ignore p1; variable/inheritance strategy (such as UNIN) takes non-profit.
             p1: "0",
@@ -544,6 +543,10 @@ pub fn generated_cid(tag: &str, institution: &str) -> pallet::CidNumberOf<Test> 
     BoundedVec::try_from(generated_cid_bytes(tag, institution)).expect("cid_number fits")
 }
 
+pub fn registry_cid() -> pallet::CidNumberOf<Test> {
+    generated_cid("municipal-registry-fixture", "CREG")
+}
+
 pub fn full_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
     BoundedVec::try_from(s.to_vec()).expect("full_name fits")
 }
@@ -551,11 +554,6 @@ pub fn full_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
 pub fn short_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
     BoundedVec::try_from(s.to_vec()).expect("short_name fits")
 }
-
-pub fn empty_town_code() -> pallet::AccountNameOf<Test> {
-    BoundedVec::new()
-}
-
 
 pub fn account_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
     BoundedVec::try_from(s.to_vec()).expect("account_name fits")
@@ -602,39 +600,11 @@ pub fn cast_yes_votes(admins: &[AccountId32], n: usize, pid: u128) -> sp_runtime
 }
 
 /// 测试用:以指定 actor CID + 岗位码 + 任职管理员账户发起自定义账户关闭提案。 / For testing: Initiate a custom account closure proposal with the designated actor CID + job code + serving administrator account.
-pub fn propose_named_account_close(
-    origin: RuntimeOrigin,
-    actor_cid_number: pallet::CidNumberOf<Test>,
-    account_id: AccountId32,
-    beneficiary_account_id: AccountId32,
-) -> sp_runtime::DispatchResult {
-    let proposer_role_code: crate::RoleCodeOf =
-        b"TEST_CLOSE_ROLE".to_vec().try_into().expect("role fits");
-    PublicEntity::propose_close_public_institution(
-        origin,
-        actor_cid_number,
-        proposer_role_code,
-        account_id,
-        beneficiary_account_id,
-    )
-}
+
 
 /// 测试用:以本机构任职管理员账户 + `TEST_CLOSE_ROLE` 岗位发起新增账户提案。 / For testing: Initiate a new account proposal with the administrator account of the institution + `TEST_CLOSE_ROLE` position.
 /// 新增与关闭复用同一账户生命周期能力(`ACTION_INSTITUTION_CLOSE`),故同岗位即可提案。 / Add and close the lifecycle capability of the same account (`ACTION_INSTITUTION_CLOSE`), so the same position can be proposed.
-pub fn propose_add_custom_account(
-    origin: RuntimeOrigin,
-    cid_number: pallet::CidNumberOf<Test>,
-    names: &[&[u8]],
-) -> sp_runtime::DispatchResult {
-    let proposer_role_code: crate::RoleCodeOf =
-        b"TEST_CLOSE_ROLE".to_vec().try_into().expect("role fits");
-    PublicEntity::propose_add_institution_account(
-        origin,
-        cid_number,
-        account_names_bv(names),
-        proposer_role_code,
-    )
-}
+
 
 /// 测试 setup:直接把一个自定义命名账户写入双索引,等价于新增账户投票通过后的落库结果。 / Test setup: Directly write a custom named account into the double index, which is equivalent to the result of the new account voting.
 /// 关闭账户等测试无需先跑一整轮新增投票即可获得可关闭的自定义账户。 / You don't need to run a whole round of new voting to get a custom account that can be closed without running a whole round of voting.
@@ -680,7 +650,6 @@ pub fn new_test_ext() -> sp_io::TestExternalities {
 
 mod cases;
 
-// 原仅供测试的账户构造，统一归所属测试目录。 / The account structure, which was originally for testing only, belongs to the test directory.
 mod accounts;
 
 

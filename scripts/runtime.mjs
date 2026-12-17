@@ -3,7 +3,7 @@ import {X509Certificate} from 'node:crypto'; import {cpSync, mkdirSync, readFile
 import {request} from 'node:https'; import {homedir} from 'node:os'; import {join, resolve, sep} from 'node:path';
 import {zstdDecompressSync} from 'node:zlib'; import {product,chainId} from './config.mjs';
 const root = resolve(import.meta.dirname, '..'), name = product.id, {SKIP_WASM_BUILD: _skip, ...env} = process.env;
-const genesis = '0x' + readFileSync(join(root, 'runtime/primitives/src/genesis.rs'), 'utf8').match(/GENESIS_HASH:[^=]+=\s*hex_literal::hex!\("([a-f0-9]{64})"\)/u)[1];
+const genesis = '0x' + readFileSync(join(root, 'runtime/genesis/src/genesis.rs'), 'utf8').match(/GENESIS_HASH:[^=]+=\s*hex_literal::hex!\("([a-f0-9]{64})"\)/u)[1];
 const hash = value => /^0x[0-9a-f]{64}$/u.test(value), version = value => Number.isInteger(value) && value >= 0 && value < 0xffffffff;
 // 只验收声明和锁指定的正式版本，不在构建时另选版本或改锁。 / Verify the declared release without changing the source or lock during builds.
 export async function prepareCc58({fetchImpl=fetch,read=readFileSync}={}) {
@@ -74,7 +74,10 @@ if (import.meta.main) {
     String(target.specVersion) === env.CITIZENCHAIN_RELEASE_VERSION && String(target.transactionVersion) === env.CITIZENCHAIN_RUNTIME_TRANSACTION_VERSION);
   const source = join(root, 'runtime/src/lib.rs'), original = base && readFileSync(source, 'utf8');
   if (original) writeFileSync(source, original.replace(/^(    spec_version: )\d+,/m, (_, prefix) => prefix + target.specVersion + ",").replace(/^(    transaction_version: )\d+,/m, (_, prefix) => prefix + target.transactionVersion + ","));
-  try { execFileSync('cargo', ['--config', 'config.toml', 'build', '--locked', '--release', '-p', 'runtime', '--no-default-features', '--features', fixture && env.CITIZENCHAIN_CROSSCHAIN_TEST_FIXTURE==='1' ? 'std,crosschain-test-fixtures' : 'std'],
+  const features = ['std'];
+  if (fixture && env.CITIZENCHAIN_CROSSCHAIN_TEST_FIXTURE === '1') features.push('crosschain-test-fixtures');
+  if (env.CITIZENCHAIN_RUNTIME_OPERATION === '1') features.push('operation');
+  try { execFileSync('cargo', ['--config', 'config.toml', 'build', '--locked', '--release', '-p', 'runtime', '--no-default-features', '--features', features.join(',')],
     {cwd: root, stdio: 'inherit', env: {...env, CARGO_TARGET_DIR: cargo, CITIZENCHAIN_BUILD_RUNTIME_WASM: '1'}}); } finally { if (original) writeFileSync(source, original); }
   const output = join(work, fixture ? 'fixture' : 'artifact'); mkdirSync(output, {recursive: true}); for (const file of fixture ? ['runtime.wasm'] : product.platforms.wasm.files) {
     const source = join(cargo, 'release/wbuild/runtime', file); if (target) deepEqual(readRuntimeWasmVersion(readFileSync(source)), target); cpSync(source, join(output, file));

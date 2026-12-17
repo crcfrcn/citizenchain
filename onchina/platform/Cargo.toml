@@ -83,12 +83,14 @@ async-trait = "=0.1.92"
 qr-protocol = { path = "../../crates/protocol" } # 仓库级 QR_V1 协议真源 / Repository-level QR_V1 protocol true source
 sp-core = { workspace = true, default-features = true }
 sp-crypto-hashing = { workspace = true, default-features = true }
-primitives = { path = "../../runtime/primitives" }
+identity = { path = "../../runtime/other/identity" }
+genesis = { path = "../../runtime/genesis" }
 # 链交易组装+提交(D7):与 node 端同一套 runtime 类型拼 SignedPayload/UncheckedExtrinsic / Chain transaction assembly + submission (D7): The same set of runtime type as the node SignedPayload/UncheckedExtrinsic
 runtime = { workspace = true, default-features = true }
 frame-system = { workspace = true, default-features = true }
 codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase" }
+manage = { path = "../../runtime/govern/manage" }
 webauthn-rs = { version = "0.5.5", features = ["danger-allow-state-serialisation"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]

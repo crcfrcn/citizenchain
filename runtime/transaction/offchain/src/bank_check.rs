@@ -11,11 +11,11 @@ pub const CID_K1_INDEX: usize = 6;
 pub const CID_R5_SEPARATOR_INDEX: usize = 5;
 
 /// 清算行"主账户"名称(字节形式,与身份注册局生成时逐字节一致)。 / The name of the clearing line "main account" (in byte form, consistent with the byte-by-byte generation of the identity registry).
-pub const ACCOUNT_NAME_MAIN: &[u8] = primitives::account_derive::RESERVED_NAME_MAIN;
+pub const ACCOUNT_NAME_MAIN: &[u8] = genesis::accounts::RESERVED_NAME_MAIN;
 /// 清算行"公民付账户"名称。 / The name of the clearing bank "Citizen Pay account".
-pub const ACCOUNT_NAME_PAY: &[u8] = primitives::account_derive::RESERVED_NAME_PAY;
+pub const ACCOUNT_NAME_PAY: &[u8] = genesis::accounts::RESERVED_NAME_PAY;
 /// 清算行"清算账户"名称(承载 L2 存款准备金,充值/提现/结算/偿付的唯一资金池)。 / The name of the clearing bank's "clearing account" (the only fund pool that carries L2 deposit reserve, top-up/withdrawal/settlement/repayment).
-pub const ACCOUNT_NAME_CLEARING: &[u8] = primitives::account_derive::RESERVED_NAME_CLEARING;
+pub const ACCOUNT_NAME_CLEARING: &[u8] = genesis::accounts::RESERVED_NAME_CLEARING;
 // 机构登记表查询抽象 / Inquiry abstract of institutional registration form
 /// 机构登记表查询抽象。 / The inquiry abstract of the institutional registration form.
 ///
@@ -43,7 +43,7 @@ pub trait CidAccountQuery<AccountId> {
     /// 链上不保存机构类型和所属法人元数据,故本方法只确认地址属于已登记的 CID / The type of institution and the metadata of the affiliated legal person are not stored on the chain, so this method only confirms that the address belongs to the registered CID.
     /// 机构账户;**真正的硬约束是「清算账户已派生」**(见 `ensure_can_be_bound` 第 7 条) / Institutional account; ** The real hard constraint is that "the liquidation account has been derived"** (see `ensure_can_be_bound` Article 7)
     /// —— 清算账户只对上述唯二资格机构派生,单源 / —— The liquidation account is only derived from the above-mentioned only two qualified institutions, single source
-    /// `primitives::institution_constraints::required_protocol_account_kinds`。
+    /// `entitybase::accounts::required_protocol_account_kinds`。
     fn is_clearing_bank_eligible(addr: &AccountId) -> bool;
     /// 节点是否已声明为清算行节点。 / Whether the node has been declared as a clearing line node.
     ///
@@ -102,7 +102,7 @@ fn subject_property_is_private_institution(cid_bytes: &[u8]) -> bool {
 ///    (用户不能绑定到"机构合法但未声明清算行节点"的机构) / (Users cannot bind to the institution that "the institution is legal but has not declared the clearing line node")
 /// 7. **清算账户已派生**(S2-②):L2 资金落点必须存在。这是资格的**硬约束点** —— / 7. The clearing account must already be derived (S2-2), providing the destination for L2 funds. This is a mandatory eligibility constraint:
 ///    清算账户只对 `SFGF` 股份公司、以及父级为 `SFGF` 的 `UNIN` 非法人分支机构派生 / The liquidation account is only derived from `SFGF' joint stock companies and `UNIN` non-legal branches with `SFGF` parent.
-///    (单源 `primitives::institution_constraints::required_protocol_account_kinds`) / (Single source `primitives::institution_constraints::required_protocol_account_kinds`)
+///    (单源 `entitybase::accounts::required_protocol_account_kinds`) / (Single source `entitybase::accounts::required_protocol_account_kinds`)
 pub fn ensure_can_be_bound<T: Config>(cid_number: &[u8]) -> Result<(), Error<T>> {
     // 1. K1 主体属性:私法人/非法人(S/F),直接对 CID 字节判定。 / 1. K1 subject attribute: private legal person/incorporated person (S/F), directly determine the CID byte.
     ensure!(

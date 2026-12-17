@@ -9,8 +9,8 @@ use sp_core::sr25519::Signature as Sr25519Signature;
 use sp_io::crypto::sr25519_verify;
 use sp_runtime::{traits::SaturatedConversion, DispatchResult};
 
-use primitives::fee_policy::OnchainFeeCharger;
-use primitives::institution_asset::{InstitutionAsset, InstitutionAssetAction};
+use genesis::core_const::OnchainFeeCharger;
+use entitybase::accounts::{InstitutionAsset, InstitutionAssetAction};
 
 use crate::batch_item::OffchainBatchItem;
 use crate::{
@@ -23,7 +23,7 @@ use frame_system::pallet_prelude::BlockNumberFor;
 type BalanceOf<T> =
     <<T as Config>::Currency as Currency<<T as frame_system::Config>::AccountId>>::Balance;
 
-/// 计算本笔按收款方清算行费率应收的手续费(分),最低取 `primitives::fee_policy::OFFCHAIN_MIN_FEE`。 / Calculate the handling fee (points) receivable at the rate of the clearing bank of the recipient, and take the minimum `primitives::fee_policy::OFFCHAIN_MIN_FEE`.
+/// 计算本笔按收款方清算行费率应收的手续费(分),最低取 `genesis::core_const::OFFCHAIN_MIN_FEE`。 / Calculate the handling fee (points) receivable at the rate of the clearing bank of the recipient, and take the minimum `genesis::core_const::OFFCHAIN_MIN_FEE`.
 fn calc_fee(transfer_amount: u128, rate_bp: u32) -> Result<u128, &'static str> {
     let numerator = transfer_amount
         .checked_mul(rate_bp as u128)
@@ -37,7 +37,7 @@ fn calc_fee(transfer_amount: u128, rate_bp: u32) -> Result<u128, &'static str> {
     };
     Ok(core::cmp::max(
         rounded,
-        primitives::fee_policy::OFFCHAIN_MIN_FEE,
+        genesis::core_const::OFFCHAIN_MIN_FEE,
     ))
 }
 

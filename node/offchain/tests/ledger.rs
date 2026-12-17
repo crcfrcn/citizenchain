@@ -73,8 +73,8 @@ fn accept_payment_rejects_signature_from_another_operation_tag() {
     let bank_cid = b"GD001-PRB0T-239565809-2026".to_vec();
     ledger.on_deposited(&payer, 1_000);
     let (intent, _) = signed_intent(&pair, 0x10, bank_cid.clone(), bank_cid, 1);
-    let wrong_message = primitives::sign::signing_message(
-        primitives::sign::OP_SIGN_OFFCHAIN_BATCH,
+    let wrong_message = genesis::sign::signing_message(
+        genesis::sign::OP_SIGN_OFFCHAIN_BATCH,
         &intent.encode(),
     );
     let wrong_signature = <sr25519::Pair as Pair>::sign(&pair, &wrong_message).0;

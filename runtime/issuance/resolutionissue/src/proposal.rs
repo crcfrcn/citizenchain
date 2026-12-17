@@ -15,10 +15,10 @@ use frame_support::{
     pallet_prelude::*,
     storage::{with_transaction, TransactionOutcome},
 };
-use primitives::{
+use genesis::{
     cid::{country::country_cb::COUNTRY_CB, country::country_ch::COUNTRY_CH},
-    governance_skeleton::{ROLE_CODE_COMMITTEE_MEMBER, ROLE_CODE_DIRECTOR},
 };
+use entitybase::roles::{ROLE_CODE_COMMITTEE_MEMBER, ROLE_CODE_DIRECTOR};
 use sp_runtime::traits::{Hash as HashT, Zero};
 use sp_runtime::DispatchError;
 use sp_std::vec::Vec;

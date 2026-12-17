@@ -1,11 +1,20 @@
-//! 维护原生账户与以太坊收款地址的稳定反向映射。 / Maintain the stable reverse mapping between the native account and the Ethereum collection address.
+//! 以太坊账户映射、交易扩展与费用适配。 / Ethereum mapping, extensions and fee adapters.
 
-use crate::{AccountId, Runtime};
+use crate::configs::*;
+use crate::{
+    AccountId, Balance, Balances, CheckNonStakeSender, NativeTxExtension, Nonce, Runtime,
+    RuntimeCall, RuntimeEvent, RuntimeHoldReason, RuntimeOrigin, TxExtension,
+};
+use frame_support::{
+    parameter_types,
+    traits::{ConstBool, ConstU128, ConstU32, ConstU64},
+};
 use frame_support::{
     traits::{Get, OnNewAccount},
     weights::{constants::RocksDbWeight, Weight},
 };
 use pallet_revive::{AccountId32Mapper, AddressMapper};
+use sp_runtime::{generic, Perbill};
 
 /// 检查 System 建户与业务登记共用的幂等映射状态。 / Check the idempotent mapping state shared by System account creation and business registration.
 /// 仅已有反向映射指向其他账户时判定冲突；回退账户收到资金不获得以太坊别名绑定权。 / Conflicts are judged only when there is a reverse mapping to other accounts; the return account does not have the right to bind Ethereum alias when receiving funds.
@@ -101,7 +110,7 @@ pub struct EvmProvincialWeight;
 impl prbbankissue::weights::WeightInfo for EvmProvincialWeight {
     fn on_finalize_settlement() -> Weight {
         <prbbankissue::weights::SubstrateWeight<Runtime> as prbbankissue::weights::WeightInfo>::on_finalize_settlement()
-            .saturating_add(EvmAccountMapping::get().saturating_mul(primitives::cid::country::country_ch::COUNTRY_CH.len() as u64))
+            .saturating_add(EvmAccountMapping::get().saturating_mul(genesis::cid::country::country_ch::COUNTRY_CH.len() as u64))
     }
 }
 
@@ -125,4 +134,143 @@ impl personal::weights::WeightInfo for EvmPersonalWeight {
     fn terminal_callback() -> Weight {
         <personal::weights::SubstrateWeight<Runtime> as personal::weights::WeightInfo>::terminal_callback()
     }
+}
+
+/// Ethereum 验签转换复用全部既有交易扩展，不引入另一套收费规则。 / Ethereum signature verification converts and reuses all existing transaction extensions without introducing another set of charging rules.
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct EthExtraImpl;
+
+impl pallet_revive::evm::runtime::EthExtra for EthExtraImpl {
+    type Config = Runtime;
+    type ExtensionV0 = TxExtension;
+    type ExtensionOtherVersions = sp_runtime::traits::PipelineAtVers<1, NativeTxExtension>;
+
+    fn get_eth_extension(nonce: Nonce, tip: Balance) -> TxExtension {
+        (
+            frame_system::AuthorizeCall::<Runtime>::new(),
+            frame_system::CheckNonZeroSender::<Runtime>::new(),
+            CheckNonStakeSender,
+            frame_system::CheckSpecVersion::<Runtime>::new(),
+            frame_system::CheckTxVersion::<Runtime>::new(),
+            frame_system::CheckGenesis::<Runtime>::new(),
+            frame_system::CheckEra::<Runtime>::from(generic::Era::Immortal),
+            frame_system::CheckNonce::<Runtime>::from(nonce),
+            frame_system::CheckWeight::<Runtime>::new(),
+            // SDK 严格原生模式在调用本函数前拒绝非零 tip。 / The SDK strict native mode rejects non-zero tip before calling this function.
+            pallet_transaction_payment::ChargeTransactionPayment::<Runtime>::from(tip),
+            frame_metadata_hash_extension::CheckMetadataHash::<Runtime>::new(false),
+            (
+                pallet_revive::evm::tx_extension::SetOrigin::<Runtime>::new_from_eth_transaction(),
+                frame_system::WeightReclaim::<Runtime>::new(),
+            ),
+        )
+    }
+}
+
+parameter_types! {
+    /// 零存储押金，不增设任何收费或退款规则。 / Zero storage deposit, no additional charges or refund rules.
+    pub const ReviveCodeHashLockupDepositPercent: Perbill = Perbill::zero();
+    /// 资源上限固定取正常单笔预算的一半，与手续费无关。 / The upper limit of resources is fixed at half of the normal single budget, which has nothing to do with the handling fee.
+    pub const ReviveMaxEthExtrinsicWeight: sp_runtime::FixedU128 =
+        sp_runtime::FixedU128::from_rational(1, 2);
+}
+
+/// 只读报价与付款预检复用当前交易支付配置；实际扣款由同一收费器执行一次。 / Read-only quotation and payment pre-checking reuse the current transaction payment configuration; the actual deduction is executed once by the same toll collector.
+pub struct RuntimeNativeFee;
+
+fn native_fee_error(
+    error: sp_runtime::transaction_validity::TransactionValidityError,
+) -> sp_runtime::transaction_validity::InvalidTransaction {
+    match error {
+        sp_runtime::transaction_validity::TransactionValidityError::Invalid(reason) => reason,
+        _ => sp_runtime::transaction_validity::InvalidTransaction::Payment,
+    }
+}
+
+impl pallet_revive::evm::fees::NativeFee<Runtime> for RuntimeNativeFee {
+    type Charger = <Runtime as pallet_transaction_payment::Config>::OnChargeTransaction;
+
+    fn quote(
+        who: &AccountId,
+        call: &RuntimeCall,
+    ) -> Result<Balance, sp_runtime::transaction_validity::InvalidTransaction> {
+        // Ethereum原生分发不得绕过同账户兑换入口。 / Ethereum native dispatch cannot bypass the same-account exchange entry.
+        if matches!(
+            call,
+            RuntimeCall::AssetConversion(_) | RuntimeCall::PoolAssets(_)
+        ) {
+            return Err(sp_runtime::transaction_validity::InvalidTransaction::Call);
+        }
+        use frame_support::dispatch::GetDispatchInfo;
+        onchain::charge_details::<Runtime, Balances, RuntimeFeeRouter>(
+            who,
+            call,
+            &call.get_dispatch_info(),
+            0,
+        )
+        .map(|details| details.map_or(0, |(_, fee)| fee))
+        .map_err(native_fee_error)
+    }
+
+    fn validate(
+        who: &AccountId,
+        call: &RuntimeCall,
+    ) -> Result<(), sp_runtime::transaction_validity::InvalidTransaction> {
+        // Ethereum原生分发不得绕过同账户兑换入口。 / Ethereum native dispatch cannot bypass the same-account exchange entry.
+        if matches!(
+            call,
+            RuntimeCall::AssetConversion(_) | RuntimeCall::PoolAssets(_)
+        ) {
+            return Err(sp_runtime::transaction_validity::InvalidTransaction::Call);
+        }
+        use frame_support::dispatch::GetDispatchInfo;
+        use pallet_transaction_payment::OnChargeTransaction;
+        <Self::Charger as OnChargeTransaction<Runtime>>::can_withdraw_fee(
+            who,
+            call,
+            &call.get_dispatch_info(),
+            0,
+            0,
+        )
+        .map_err(native_fee_error)
+    }
+}
+
+/// Ethereum 使用同一个整分余额账本；gas 仅约束执行资源，费用仍完全归原有制度。 / Ethereum uses the same whole-point balance ledger; gas only constrains the execution resources, and the cost is still completely under the original system.
+impl pallet_revive::Config for Runtime {
+    type Time = crate::Timestamp;
+    type Balance = Balance;
+    type Currency = Balances;
+    type OnBurn = RuntimeDustHandler;
+    type RuntimeEvent = RuntimeEvent;
+    type RuntimeCall = RuntimeCall;
+    type RuntimeOrigin = RuntimeOrigin;
+    type RuntimeHoldReason = RuntimeHoldReason;
+    type WeightInfo = pallet_revive::weights::SubstrateWeight<Runtime>;
+    type Precompiles = ();
+    type FindAuthor = PowDigestAuthor;
+    type DepositPerByte = ConstU128<0>;
+    type DepositPerItem = ConstU128<0>;
+    type DepositPerChildTrieItem = ConstU128<0>;
+    type CodeHashLockupDepositPercent = ReviveCodeHashLockupDepositPercent;
+    type AddressMapper = pallet_revive::AccountId32Mapper<Runtime>;
+    type AllowEVMBytecode = ConstBool<true>;
+    type UploadOrigin = frame_system::EnsureSigned<AccountId>;
+    type InstantiateOrigin = frame_system::EnsureSigned<AccountId>;
+    type RuntimeMemory = ConstU32<{ 128 * 1024 * 1024 }>;
+    type PVFMemory = ConstU32<{ 512 * 1024 * 1024 }>;
+    type ChainId = ConstU64<{ genesis::core_const::ETHEREUM_CHAIN_ID }>;
+    type NativeToEthRatio = ConstU64<{ genesis::core_const::NATIVE_TO_ETH_RATIO }>;
+    type StrictNativeBalance = ConstBool<true>;
+    type FeeInfo = pallet_revive::evm::fees::NativeInfo<
+        crate::TransactionAddress,
+        crate::Signature,
+        crate::EthExtraImpl,
+        RuntimeNativeFee,
+    >;
+    type Deposit = ();
+    type MaxEthExtrinsicWeight = ReviveMaxEthExtrinsicWeight;
+    type DebugEnabled = ConstBool<false>;
+    type AutoMap = ConstBool<true>;
+    type GasScale = ConstU32<10>;
 }

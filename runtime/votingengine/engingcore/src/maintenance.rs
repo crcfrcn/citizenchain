@@ -107,6 +107,8 @@ impl<T: Config> Pallet<T> {
                     T::AccountId,
                 >>::max_cleanup_chunk_weight(limit)
             }
+            Some(PendingCleanupStage::CitizenReferendum) =>
+                <T::TrackHandlers as ProposalTracks<BlockNumberFor<T>, T::AccountId>>::citizen_referendum_cleanup_weight(limit),
             Some(PendingCleanupStage::ProposalObject) => T::WeightInfo::cleanup_object(),
             Some(PendingCleanupStage::FinalCleanup) => T::WeightInfo::cleanup_final(bindings)
                 .saturating_add(<T::TrackHandlers as crate::tracks::ProposalTracks<
@@ -194,6 +196,8 @@ impl<T: Config> Pallet<T> {
                 };
                 let next = if has_remaining {
                     PendingCleanupStage::TrackData
+                } else if proposal.kind == PROPOSAL_KIND_JOINT && proposal.stage == STAGE_REFERENDUM {
+                    PendingCleanupStage::CitizenReferendum
                 } else {
                     PendingCleanupStage::ProposalObject
                 };
@@ -209,6 +213,16 @@ impl<T: Config> Pallet<T> {
                         db.reads_writes(u64::from(removed) + 1, u64::from(removed)),
                     ),
                 )
+            }
+            PendingCleanupStage::CitizenReferendum => {
+                let more = <T::TrackHandlers as ProposalTracks<BlockNumberFor<T>, T::AccountId>>::cleanup_citizen_referendum(proposal_id, cleanup_limit);
+                let next = if more == Some(false) {
+                    PendingCleanupStage::ProposalObject
+                } else {
+                    PendingCleanupStage::CitizenReferendum
+                };
+                let weight = <T::TrackHandlers as ProposalTracks<BlockNumberFor<T>, T::AccountId>>::citizen_referendum_cleanup_weight(cleanup_limit);
+                (Some(next), weight)
             }
             PendingCleanupStage::ProposalObject => {
                 ProposalObject::<T>::remove(proposal_id);

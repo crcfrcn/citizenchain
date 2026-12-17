@@ -59,7 +59,7 @@ pub fn storage_error(error: String) -> Response {
 }
 
 pub fn personal_pay_account(cid: &[u8]) -> Option<Hash> {
-    primitives::account_derive::derive_personal_pay_account(cid, primitives::core_const::CC58_FORMAT)
+    genesis::accounts::derive_personal_pay_account(cid, genesis::core_const::CC58_FORMAT)
 }
 
 fn verified_personal_recipient(

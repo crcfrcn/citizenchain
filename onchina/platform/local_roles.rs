@@ -9,10 +9,11 @@ use axum::{
 use chrono::Utc;
 use codec::Encode;
 use entitybase::institution_governance::{
-    approval_signers, configuration_quorum, configuration_threshold, ConfigurationSigner,
+    ConfigurationSigner,
     RoleApproval,
 };
 use serde::{Deserialize, Serialize};
+use manage::approval::{approval_signers, configuration_quorum, configuration_threshold};
 use uuid::Uuid;
 
 use crate::{
@@ -137,7 +138,7 @@ fn validate_change(change: &Change, cid: &str) -> bool {
                 && !role.name.is_empty()
                 && role.name.len() <= 128
                 && role.name.trim() == role.name
-                && !primitives::roles::for_institution(cid.as_bytes()).any(|spec| {
+                && !entitybase::roles::for_institution(cid.as_bytes()).any(|spec| {
                     [
                         spec.role_name,
                         spec.role_name_zh,
@@ -165,7 +166,7 @@ fn validate_change(change: &Change, cid: &str) -> bool {
                     .len()
                     == role.people.len()
                 && role.people.iter().all(|person| {
-                    primitives::cid::number::parse_cid_number_parts(person)
+                    genesis::cid::number::parse_cid_number_parts(person)
                         .is_ok_and(|parts| matches!(&parts.institution, b"CTZN" | b"NATP"))
                         && person.trim() == person
                 })
@@ -197,7 +198,7 @@ pub(crate) fn login_memberships(
         return Ok(vec![]);
     };
     let Some(institution_code) =
-        primitives::cid::code::institution_code_from_str(&binding.institution_code)
+        genesis::cid::code::institution_code_from_str(&binding.institution_code)
     else {
         return Err("invalid bound institution code".into());
     };
@@ -229,7 +230,7 @@ pub(crate) fn permissions(db: &Db, ctx: &AdminAuthContext) -> Result<Vec<String>
 pub(crate) async fn list(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let result = (|| {
         let ctx = require_admin_any(&state, &headers)?;
-        use primitives::roles::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
+        use entitybase::roles::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
         if !ctx.roles.iter().any(|r| matches!(r.code.as_bytes(),
             ROLE_CODE_LEGAL_REPRESENTATIVE | ROLE_CODE_SYSTEM_ADMINISTRATOR))
             && !permissions(&state.db, &ctx)
@@ -567,7 +568,7 @@ mod tests {
 
     #[test]
     fn local_codes_and_permissions_cannot_represent_chain_authority() {
-        let cid = primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID;
+        let cid = genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
         let role = LocalRole {
             code: format!("LOCAL_{}", "0".repeat(32)),
             name: "本地资料查看".into(),
@@ -605,7 +606,7 @@ mod tests {
     #[ignore = "使用独立 onchina_test PostgreSQL"]
     fn local_roles_require_current_node_binding_and_cannot_replay_a_saved_revision() {
         let sandbox = crate::database::IsolatedTestDb::new();
-        let cid = primitives::cid::country::country_zf::FEDERAL_REGISTRY_CID;
+        let cid = genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
         let person = crate::testing::person_cid();
         let role = LocalRole {
             code: format!("LOCAL_{}", "0".repeat(32)),

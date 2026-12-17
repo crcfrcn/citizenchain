@@ -581,7 +581,7 @@ macro_rules! db_tests {
         #[ignore = "由控制台交付本机 onchina_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn institution_search_normalizes_full_cids_and_preserves_name_queries() {
             use crate::institutions::InstitutionListFilter;
-            use primitives::cid::number::checksum_char_m1;
+            use genesis::cid::number::checksum_char_m1;
 
             let company = format!("GZ018-SFGQ{}-000000001-2026",
                 checksum_char_m1("GZ018SFGQ0000000012026", true));
@@ -1155,7 +1155,7 @@ macro_rules! db_tests {
             let db = &sandbox.db;
             let cid = format!(
                 "GZ018-SFGQ{}-000000001-2026",
-                primitives::cid::number::checksum_char_m1("GZ018SFGQ0000000012026", false)
+                genesis::cid::number::checksum_char_m1("GZ018SFGQ0000000012026", false)
             );
             let mut inst: Institution = serde_json::from_value(serde_json::json!({
                 "status":"ACTIVE","subjectProperty":"S","chainStatus":"ACTIVE_ON_CHAIN",

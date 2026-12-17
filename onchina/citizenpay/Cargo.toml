@@ -34,7 +34,7 @@ subxt = { version = "0.43.1", default-features = false, features = ["jsonrpsee",
 codec = { workspace = true, default-features = true }
 citizenpay = { path = "../../runtime/transaction/citizenpay" }
 runtime = { workspace = true, default-features = true }
-primitives = { path = "../../runtime/primitives" }
+genesis = { path = "../../runtime/genesis" }
 entitybase = { path = "../../runtime/entity/entitybase" }
 
 [dev-dependencies]

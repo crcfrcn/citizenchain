@@ -33,7 +33,7 @@ macro_rules! registry_orgs_tests {
                 account_id: format!("0x{}", "11".repeat(32)),
                 institution_cid_number: format!(
                     "GZ018-CREG{}-000000001-2026",
-                    primitives::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
+                    genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
                 ),
                 institution_code: "CREG".into(),
                 admin_level: None,

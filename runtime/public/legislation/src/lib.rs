@@ -9,7 +9,7 @@ pub mod types;
 pub mod weights;
 
 pub use pallet::*;
-use primitives::genesis::LawRegion;
+use genesis::genesis::LawRegion;
 pub use types::{LawAction, LawStatus, Tier, VoteType};
 
 /// 模块标识前缀,用于在 engingcore `ProposalData` 中区分本模块提案,防止跨模块误解码。 / The module identification prefix is used to distinguish the module proposal in engingcore `ProposalData` to prevent cross-module misunderstanding code.
@@ -23,7 +23,7 @@ pub const PROPOSAL_OBJECT_KIND_LAW_TEXT: u8 = 2;
 pub const CONSTITUTION_SCALE: &[u8] = include_bytes!("constitution.scale");
 
 /// 国家立法院机构码(立法权最高机构,宪法 houses[0])。 / The institutional code of the National Legislative Yuan (the highest legislative body, constitutional houses[0]).
-pub const NATIONAL_LEGISLATURE_CODE: primitives::cid::code::InstitutionCode = *b"NLG\0";
+pub const NATIONAL_LEGISLATURE_CODE: genesis::cid::code::InstitutionCode = *b"NLG\0";
 
 /// 不可修改条款 manifest 的最大容量(清单现 8 条,留余量)。 / The maximum capacity of the clause manifest cannot be modified (the list is now 8, leaving the margin).
 pub const MAX_IMMUTABLE_ARTICLES: u32 = 32;
@@ -43,15 +43,15 @@ pub mod pallet {
     use frame_support::pallet_prelude::*;
     use frame_support::traits::Time;
     use frame_system::pallet_prelude::*;
-    use legislationvote::{
-        types::RepresentativeBody, LegislationProcedureConfig, LegislationVoteEngine,
+    use legislatevote::{
+        types::RepresentativeBody, LegislationProcedureConfig, LegislateVoteEngine,
         RepresentativeBodies, RepresentativeRoute,
     };
-    use primitives::cid::country::{country_lf::COUNTRY_LF, country_sf::COUNTRY_SF};
-    use primitives::cid::code::InstitutionCode;
-    use primitives::constitution::{self, AmendmentScope, CONSTITUTION_CORE_CHAPTER_INDEX};
-    use primitives::count_const::IMMUTABLE_CONSTITUTION_ARTICLES;
-    use primitives::genesis::GENESIS_LAW_VERSION_LABELS;
+    use genesis::cid::country::{country_lf::COUNTRY_LF, country_sf::COUNTRY_SF};
+    use genesis::cid::code::InstitutionCode;
+    use genesis::constitution::{self, AmendmentScope, CONSTITUTION_CORE_CHAPTER_INDEX};
+    use genesis::core_const::IMMUTABLE_CONSTITUTION_ARTICLES;
+    use genesis::genesis::GENESIS_LAW_VERSION_LABELS;
     use sp_runtime::sp_std::{collections::btree_set::BTreeSet, vec::Vec};
     use sp_runtime::DispatchError;
     use engingcore::{ProposalExecutionOutcome, VotePlanOf, VotingEngineKind};
@@ -64,7 +64,7 @@ pub mod pallet {
     /// 单院(市立法会)= 1 项;两院(国家/省立法院)= `[众议会, 参议会]`;教委会模式 = `[教委会, 参议会]`。 / Single House (Municipal Legislative Council) = 1; Two Houses (National/Provincial Legislative Court) = `[House of Representatives, Senate]`; Education Committee Model = `[Eaching Committee, Senate]`.
     pub type Houses = BoundedVec<
         engingcore::types::CidNumber,
-        ConstU32<{ legislationvote::MAX_REPRESENTATIVE_BODIES }>,
+        ConstU32<{ legislatevote::MAX_REPRESENTATIVE_BODIES }>,
     >;
 
     /// 法律内容统一结构:章 > 节 > 条 > 款(立法与宪法协议)。 / Unified structure of legal content: Chapter > Section > Article > Paragraph (Legislation and Constitutional Agreement).
@@ -284,8 +284,8 @@ pub mod pallet {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
 
-        /// 立法投票引擎(runtime 装配为 `LegislationVote`),业务壳通过它创建立法投票提案。 / The legislative voting engine (runtime assembly is `LegislationVote`), and the business shell creates legislative voting proposals through it.
-        type LegislationVoteEngine: LegislationVoteEngine<Self::AccountId>;
+        /// 立法投票引擎(runtime 装配为 `LegislateVote`),业务壳通过它创建立法投票提案。 / The legislative voting engine (runtime assembly is `LegislateVote`), and the business shell creates legislative voting proposals through it.
+        type LegislateVoteEngine: LegislateVoteEngine<Self::AccountId>;
 
         /// 机构存在性只按 CID 查询，不允许通过某个账户反推机构身份。 / The existence of the institution can only be queried by CID, and it is not allowed to reverse the identity of the institution through an account.
         type InstitutionCidQuery: entitybase::InstitutionCidQuery<engingcore::types::CidNumber>;
@@ -387,7 +387,7 @@ pub mod pallet {
 
     /// 核心修宪(第一章总则核心条款,走特别案)的**永久公投凭据**:`version → (eligible, yes, no)`。 / **Permanent referendum credentials** of the core constitutional amendment (Chapter I General Provisions, go to the special case) **:`version → (eligible, yes, no)`.
     /// 宪法(law_id=0)专用;`write_law_version` 对核心章改动版本写入(需过公投口径 / Dedicated to the Constitution (law_id=0); `write_law_version` to write the modified version of the core chapter (need to pass the referendum caliber
-    /// `primitives::constitution::referendum_passed`),供节点守卫逐块背书(第十九条,立法与宪法协议)。 / `primitives::constitution::referendum_passed`), for node guards to endorse by piece (Article 19, Legislation and Constitutional Agreement).
+    /// `genesis::constitution::referendum_passed`),供节点守卫逐块背书(第十九条,立法与宪法协议)。 / `genesis::constitution::referendum_passed`), for node guards to endorse by piece (Article 19, Legislation and Constitutional Agreement).
     /// 永久保留(engingcore 90 天清理不涉及本表),故节点可对生效/待生效版本随时校验。 / Permanent retention (engingcore 90-day cleaning does not involve this table), so the node can check the effective/to-effective version at any time.
     #[pallet::storage]
     pub type ConstitutionAmendmentProof<T: Config> =
@@ -395,7 +395,7 @@ pub mod pallet {
 
     /// 修宪的**永久护宪终审凭据**:`version → 护宪大法官赞成票数`。 / The constitutional amendment's **permanent constitutional protection final trial credentials**:`version → the number of votes in favor of the constitutional protection judge`.
     /// **所有** tier=宪法 的 Amend 版本(含一般章重要案)写入(需过 4/7 口径 / **All** tier=Amend version of the Constitution (including important cases of the general chapter) is written in (requires to pass 4/7 caliber
-    /// `primitives::constitution::guard_review_passed`),供节点守卫逐块背书(第21条,立法与宪法协议)。 / `primitives::constitution::guard_review_passed`), for node guard endorsement piece by piece (Article 21, Legislative and Constitutional Agreement).
+    /// `genesis::constitution::guard_review_passed`),供节点守卫逐块背书(第21条,立法与宪法协议)。 / `genesis::constitution::guard_review_passed`), for node guard endorsement piece by piece (Article 21, Legislative and Constitutional Agreement).
     /// 永久保留(engingcore 90 天清理不涉及本表)。 / Permanent retention (engingcore 90-day cleaning does not involve this table).
     #[pallet::storage]
     pub type ConstitutionGuardVoteProof<T: Config> =
@@ -938,7 +938,7 @@ pub mod pallet {
                 Error::<T>::RoutingMismatch
             );
             let parts =
-                primitives::cid::number::parse_cid_number_parts_bytes(cid_number.as_slice())
+                genesis::cid::number::parse_cid_number_parts_bytes(cid_number.as_slice())
                     .map_err(|_| Error::<T>::RoutingMismatch)?;
             ensure!(
                 parts.institution == expected_code,
@@ -962,7 +962,7 @@ pub mod pallet {
                 Error::<T>::RoutingMismatch
             );
             let parts =
-                primitives::cid::number::parse_cid_number_parts_bytes(cid_number.as_slice())
+                genesis::cid::number::parse_cid_number_parts_bytes(cid_number.as_slice())
                     .map_err(|_| Error::<T>::RoutingMismatch)?;
             ensure!(parts.institution == actual, Error::<T>::RoutingMismatch);
             Ok(parts.r5.into_bytes())
@@ -1147,7 +1147,7 @@ pub mod pallet {
 
         /// 判定宪法修改的改动范围(第十九条章→档位):对新旧全文逐条 diff 得变更条号, / Determine the scope of changes in the revision of the Constitution (Article 19 → Gear): Change the article number of the old and new full texts one by one,
         /// 取核心章条号(旧∪新,覆盖增/删/改核心条),交 / Take the core chapter number (old ∪ new, cover add/delete/change the core article), hand in
-        /// [`primitives::constitution::classify`] 判定。runtime 与节点守卫共用该判定单源。 / [`primitives::constitution::classify`] judgment. Runtime shares the judgment single source with the node guard.
+        /// [`genesis::constitution::classify`] 判定。runtime 与节点守卫共用该判定单源。 / [`genesis::constitution::classify`] judgment. Runtime shares the judgment single source with the node guard.
         pub(crate) fn constitution_amendment_scope(
             current_chapters: &ChaptersOf<T>,
             new_chapters: &ChaptersOf<T>,
@@ -1319,7 +1319,7 @@ pub mod pallet {
             if Self::constitution_amendment_scope(&current.chapters, new_chapters)
                 == AmendmentScope::CoreChapter
             {
-                let (eligible, yes, no) = T::LegislationVoteEngine::referendum_result(proposal_id)
+                let (eligible, yes, no) = T::LegislateVoteEngine::referendum_result(proposal_id)
                     .ok_or(Error::<T>::ReferendumProofMissing)?;
                 ensure!(
                     constitution::referendum_passed(eligible, yes, no),
@@ -1341,7 +1341,7 @@ pub mod pallet {
             if tier != Tier::Constitution {
                 return Ok(());
             }
-            let approve = T::LegislationVoteEngine::guard_review_result(proposal_id)
+            let approve = T::LegislateVoteEngine::guard_review_result(proposal_id)
                 .ok_or(Error::<T>::GuardReviewProofMissing)?;
             ensure!(
                 constitution::guard_review_passed(approve),
@@ -1401,7 +1401,7 @@ pub mod pallet {
             );
             subjects.retain(|subject| {
                 subject.role_code.as_slice()
-                    != primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE
+                    != entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE
             });
             ensure!(subjects.len() == 1, Error::<T>::InvalidLegislationRole);
             let subject = subjects.pop().ok_or(Error::<T>::InvalidLegislationRole)?;
@@ -1465,10 +1465,10 @@ pub mod pallet {
                 None
             } else {
                 let cid = summary.executive_cid_number.as_slice();
-                let role = if cid == primitives::institution_constraints::presidential_office_cid() {
-                    primitives::institution_constraints::ROLE_CODE_PRESIDENT
+                let role = if cid == entitybase::institution::presidential_office_cid() {
+                    entitybase::roles::ROLE_CODE_PRESIDENT
                 } else {
-                    primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE
+                    entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE
                 };
                 Some(Self::fixed_vote_subject(cid, role, action_code)?)
             };
@@ -1477,13 +1477,13 @@ pub mod pallet {
                 if let Some(legislature) = summary.legislature_cid_number.as_ref() {
                     override_signers.push(Self::fixed_vote_subject(
                         legislature.as_slice(),
-                        primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE,
+                        entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE,
                         action_code,
                     )?);
                     for house in houses {
                         override_signers.push(Self::fixed_vote_subject(
                             house.as_slice(),
-                            primitives::institution_constraints::ROLE_CODE_LEGAL_REPRESENTATIVE,
+                            entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE,
                             action_code,
                         )?);
                     }
@@ -1502,7 +1502,7 @@ pub mod pallet {
                     .ok_or(Error::<T>::InvalidLegislationRole)?;
                 Some(Self::fixed_vote_subject(
                     njd.cid_number.as_bytes(),
-                    primitives::governance_skeleton::ROLE_CODE_CONSTITUTION_GUARD,
+                    entitybase::roles::ROLE_CODE_CONSTITUTION_GUARD,
                     action_code,
                 )?)
             } else {
@@ -1528,7 +1528,7 @@ pub mod pallet {
                 executive
                     .into_iter()
                     .filter(|role| role.cid_number.as_slice()
-                        != primitives::institution_constraints::presidential_office_cid())
+                        != entitybase::institution::presidential_office_cid())
                     .chain(override_signers)
                     .chain(guard)
                     .map(engingcore::types::AuthorizationSubject::Institution),
@@ -1546,11 +1546,11 @@ pub mod pallet {
                 owner,
                 engingcore::types::AuthorizationSubject::Institution(proposer_subject),
                 voter_subjects,
-                VotingEngineKind::Legislation,
+                VotingEngineKind::Legislate,
                 sp_io::hashing::blake2_256(&(data.clone(), object.clone()).encode()),
             )
             .map_err(|_| Error::<T>::VoteEngineCreateFailed)?;
-            let proposal_id = T::LegislationVoteEngine::create_legislation_vote(
+            let proposal_id = T::LegislateVoteEngine::create_legislation_vote(
                 who.clone(),
                 summary.actor_cid_number.clone(),
                 vote_plan,
@@ -1697,7 +1697,7 @@ pub mod pallet {
             Ok(())
         }
 
-        /// 投票通过/否决回调的内部写入逻辑(由 legislationvote 投票终态经核心回调触发)。 / The internal write logic of the vote pass/veto callback (triggered by the final state of legislationvote by the core callback).
+        /// 投票通过/否决回调的内部写入逻辑(由 legislatevote 投票终态经核心回调触发)。 / The internal write logic of the vote pass/veto callback (triggered by the final state of legislatevote by the core callback).
         pub fn apply_legislation_vote_result(
             proposal_id: u128,
             approved: bool,
@@ -1855,8 +1855,8 @@ pub mod pallet {
 }
 
 /// 立法投票终态回调接入:投票引擎在立法提案达终态时按 kind 广播到此, / Legislative voting final state callback access: The voting engine broadcasts here according to kind when the legislative proposal reaches the final state,
-/// 由本业务壳认领并写入法律(runtime 装配 `engingcore::Config::LegislationVoteResultCallback = Legislation`)。 / Claimed by this business shell and written into the law (runtime assembly `engingcore::Config::LegislationVoteResultCallback = Legislation`).
-impl<T: pallet::Config> engingcore::LegislationVoteResultCallback for pallet::Pallet<T> {
+/// 由本业务壳认领并写入法律(runtime 装配 `engingcore::Config::LegislateVoteResultCallback = Legislation`)。 / Claimed by this business shell and written into the law (runtime assembly `engingcore::Config::LegislateVoteResultCallback = Legislation`).
+impl<T: pallet::Config> engingcore::LegislateVoteResultCallback for pallet::Pallet<T> {
     fn execution_weight() -> frame_support::weights::Weight {
         use crate::weights::WeightInfo;
         let value = <T as pallet::Config>::WeightInfo::propose_enact_law()

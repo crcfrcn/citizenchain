@@ -8,7 +8,7 @@ use crate::{
 use frame_support::{
     ensure, traits::{Currency, ExistenceRequirement},
 };
-use primitives::fee_policy::{calculate_onchain_fee, OnchainFeeCharger};
+use genesis::core_const::{calculate_onchain_fee, OnchainFeeCharger};
 use frame_system::pallet_prelude::BlockNumberFor;
 use sp_runtime::traits::SaturatedConversion;
 

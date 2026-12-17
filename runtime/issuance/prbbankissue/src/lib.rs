@@ -23,7 +23,7 @@ pub mod pallet {
     use frame_system::pallet_prelude::*;
     use sp_runtime::traits::SaturatedConversion;
 
-    use primitives::{
+    use genesis::{
         cid::country::country_ch::COUNTRY_CH,
         core_const::{
             ENABLE_PROVINCIALBANK_INTEREST_DECAY, PROVINCIALBANK_INITIAL_INTEREST_BP,
