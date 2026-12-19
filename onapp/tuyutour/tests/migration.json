@@ -1,0 +1,17 @@
+{
+  "merchant": "ac78143d-3e3f-4f39-b2f5-370b9d0db4a1",
+  "counts": {
+    "availability_slots": 1,
+    "booking_items": 2,
+    "booking_travelers": 1,
+    "bookings": 2,
+    "orders": 2,
+    "products": 1
+  },
+  "amounts": {
+    "booking_items.total_sell_amount_cents": "{\"CNY\": \"69550\", \"USD\": \"13000\"}",
+    "bookings.sell_amount_cents": "{\"CNY\": \"69550\", \"USD\": \"13000\"}",
+    "orders.tax_amount_cents": "{\"CNY\": \"550\", \"USD\": \"1000\"}",
+    "orders.total_amount_cents": "{\"CNY\": \"69550\", \"USD\": \"13000\"}"
+  }
+}

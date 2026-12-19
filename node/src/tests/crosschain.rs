@@ -6,6 +6,8 @@ use exchange::transaction as tx;
 use exchange::transfer::delivery as relay;
 use runtime::crosschain::{self as x, proof::data};
 use sc_client_api::{Finalizer, StorageProvider};
+use sp_api::ProvideRuntimeApi;
+use sp_consensus_grandpa::GrandpaApi;
 use sp_runtime::traits::Header as _;
 use std::{cell::RefCell, rc::Rc};
 
@@ -289,7 +291,7 @@ impl Chain {
     fn new(handle: tokio::runtime::Handle, seed: u32, country: [u8; 2]) -> Self {
         Self::with_config(test_config(&format!("crosschain-{seed}"), handle), seed, country, true)
     }
-    fn with_config(mut config: Configuration, seed: u32, country: [u8; 2], check_guard: bool) -> Self {
+    fn with_config(mut config: Configuration, seed: u32, country: [u8; 2], national_chain: bool) -> Self {
         let mut storage = config
             .chain_spec
             .as_storage_builder()
@@ -326,9 +328,13 @@ impl Chain {
             }
             .encode(),
         );
+        let authorities = data::authorities_from(seed, 1);
+        if national_chain {
+            register_test_grandpa_authority(&mut storage, &authorities[0].0);
+        }
         storage.top.insert(
             x::proof::storage_key(b"Grandpa", b"Authorities"),
-            data::authorities_from(seed, 1).to_vec().encode(),
+            authorities.to_vec().encode(),
         );
         let code = core::str::from_utf8(&country).unwrap();
         let id = format!("citizenchain-{}", code.to_ascii_lowercase());
@@ -363,7 +369,7 @@ impl Chain {
         let mut module = native(&partial);
         module.extensions_mut().insert(sc_rpc_api::DenyUnsafe::Yes);
         let importer: Option<Box<dyn BlockImport<Block, Error = sp_consensus::Error>>> =
-            Some(if check_guard {
+            Some(if national_chain {
                 Self::importer(&partial, identity, genesis.clone())
             } else {
                 // 提交专项复用 PoW 和 GRANDPA 导入；国链状态守卫由完整跨链测试覆盖。
@@ -523,6 +529,14 @@ impl Chain {
             OpaqueExtrinsic::from_bytes(&hex::decode(encoded.strip_prefix("0x").unwrap()).unwrap())
                 .unwrap();
         let parent = partial.client.info().best_hash;
+        let api = partial.client.runtime_api();
+        let set_id = api.current_set_id(parent).unwrap();
+        let authorities = api.grandpa_authorities(parent).unwrap();
+        let signer = data::authorities_from(self.seed, 1);
+        assert!(
+            authorities.contains(&signer[0]),
+            "隔离检查点签名公钥未进入父块的 GRANDPA 集合 {set_id}"
+        );
         let timestamp = 1_782_950_406_000
             + u64::from(partial.client.info().best_number)
                 * genesis::pow_const::POW_TARGET_BLOCK_TIME_MS;
@@ -539,7 +553,8 @@ impl Chain {
             .block_on(self.importer.as_ref().unwrap().import_block(block))
             .unwrap();
         assert!(matches!(imported, ImportResult::Imported(_)), "{imported:?}");
-        let proof = data::justification_from(&finalized_header, self.seed, 1, 0);
+        // 换届块按父块集合签名，下一块才使用新集合。 / Sign the transition block with the parent set, and switch for its successor.
+        let proof = data::justification_from(&finalized_header, self.seed, 1, set_id);
         partial
             .client
             .finalize_block(
@@ -616,14 +631,14 @@ fn cold_swaps(
             .unwrap()[..],
     )
     .unwrap();
-    // 公开Alice夹具只承担LP建池；冷钱包仍只签已登记的资金动作。 / Public Alice supplies test liquidity; the wallet signs only registered fund actions.
+    // Alice 提供 2,000 单位流动性并保留 1 单位最低余额。 / Alice supplies 2,000 units of liquidity and keeps the one-unit minimum balance.
     let fund = exchange::transfer::prepare(
         "https://isolated-0",
         who,
         None,
         Some(issuer),
         H256::from(Sr25519Keyring::Alice.public().0),
-        2000,
+        2_001,
         None,
     )
     .unwrap();
@@ -666,6 +681,14 @@ fn cold_swaps(
                 serde_json::json!([format!("0x{}", hex::encode(tx.encode()))]),
             )
             .unwrap();
+        let events = chains.borrow()[0].events();
+        assert!(
+            events.iter().any(|record| matches!(
+                &record.event,
+                runtime::RuntimeEvent::System(frame_system::Event::ExtrinsicSuccess { .. })
+            )),
+            "隔离资金池初始化交易执行失败：{events:?}"
+        );
     }
     assert_eq!(
         chains.borrow_mut()[0].reserves(handle, asset),

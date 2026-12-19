@@ -22,7 +22,7 @@ Basierend auf dem Konzept „Bürger bauen das Land und Bürger regieren das Lan
 
 > In dieser README-Datei werden die Quellcodefunktionen des aktuellen Warehouse vorgestellt. Die tatsächlich verfügbaren Dienste hängen vom Installationspaket, der ausgeführten Runtime, der unterstützenden Wallet-Version und dem On-Chain-Aktivierungsstatus ab. Die Veröffentlichung der Knotensoftware und das Upgrade der On-Chain-Protokolle erfolgen separat.
 
-![OnChina behandelt Geschäfte über Knoten, Knoten übernehmen Netzwerk- und Verifizierung, und Laufzeitzeiten führen On-Chain-Regeln aus; Die unterstützende mobile App, das Cold Wallet und das SDK sind jeweils unabhängig voneinander](architecture.svg)
+![OnState behandelt Geschäfte über Knoten, Knoten übernehmen Netzwerk- und Verifizierung, und Laufzeitzeiten führen On-Chain-Regeln aus; Die unterstützende mobile App, das Cold Wallet und das SDK sind jeweils unabhängig voneinander](architecture.svg)
 
 ## Beginnen Sie mit Ihrem Ziel
 
@@ -30,7 +30,7 @@ Basierend auf dem Konzept „Bürger bauen das Land und Bürger regieren das Lan
 |---|---|
 | Nutzen Sie Ihr Portemonnaie, überweisen Sie, prüfen Sie Vermögenswerte und handeln Sie | [Laden Sie den Installationsknoten herunter und legen Sie los](#start). für das mobile Endgerät siehe auch [CitizenApp](https://github.com/crcfrcn/citizenapp) |
 | Beteiligen Sie sich an der Netzwerksynchronisierung, dem Speichern des Verlaufs oder dem Mining | [Führen Sie einen Knoten aus](#deploy) aus |
-| Erledigen Sie Registrierungs-, Organisations-, Stellen- oder Vorschlagsgeschäfte | [Tritt OnChina ein](#onchina) ein |
+| Erledigen Sie Registrierungs-, Organisations-, Stellen- oder Vorschlagsgeschäfte | [Tritt OnState ein](#onstate) ein |
 | Ausgabe und Einsatz des CitizenChain des Landes | [Prozess der nationalen Kettenbereitstellung](#national) |
 | Verstehen Sie die Philosophie, das Währungssystem und die Governance-Regeln | [Lesen Sie das Weißbuch](../../../CitizenChainWhitepaper.md) |
 | Entwickeln Sie Knoten, On-Chain-Module oder institutionelle Geschäfte | [Architektur und Quellcode-Division anzeigen](#architecture) |
@@ -56,7 +56,7 @@ Die nativen Ausgabemechanismen jeder nationalen CitizenChain geben ausschließli
 
 ### 1. Installieren Sie das Knotenpaket, das zu Ihrem Gerät passt
 
-Öffnen Sie die offizielle Release-Seite [Offizielle Veröffentlichungsseite](https://github.com/crcfrcn/citizenchain/releases) und wählen Sie den Anhang entsprechend dem Plattformnamen und der CPU-Architektur aus. Das Knoteninstallationspaket enthält das Knotenprogramm, das Desktop-Terminal und unterstützende Komponenten, die für OnChina erforderlich sind.
+Öffnen Sie die offizielle Release-Seite [Offizielle Veröffentlichungsseite](https://github.com/crcfrcn/citizenchain/releases) und wählen Sie den Anhang entsprechend dem Plattformnamen und der CPU-Architektur aus. Das Knoteninstallationspaket enthält das Knotenprogramm, das Desktop-Terminal und unterstützende Komponenten, die für OnState erforderlich sind.
 
 | Plattform | CPU-Architektur | Anhang posten |
 |---|---|---|
@@ -82,7 +82,7 @@ Das Länderlogo oben spiegelt die tatsächliche Laufkette wider; Über das Sprac
 | **Transaktionsdatensatz** | Überprüfen Sie nach der Übermittlung den Bestätigungsstatus und die Ausführungsergebnisse |
 | **Bergbau** | Überprüfen Sie den Mining-Status und die Rechenleistung des Knotens und konfigurieren Sie die Teilnahmemethode nach Bedarf |
 | **National Reserve Committee/Provincial Reserve Committee/Provincial Reserve Bank** | Autorisiertes Personal kümmert sich um die entsprechenden organisatorischen Governance-Dienste |
-| **OnChina** | Starten und öffnen Sie die institutionelle Geschäftsplattform |
+| **OnState** | Starten und öffnen Sie die institutionelle Geschäftsplattform |
 | **Set** | Zeigen Sie die Einstellungen für Knotenmodus, Schlüssel, Prämienkonto und Geräteauthentifizierung an |
 | **White Paper / Zivilverfassung** | Lesen Sie die Projektphilosophie und die öffentlichen Regeln |
 
@@ -94,11 +94,11 @@ Das Kaltkonto kann die Adresse in der Wallet-Verwaltung hinzufügen, und **Citiz
 
 Überprüfen Sie bei der Verwaltung von Geldern oder Verwaltungsgeschäften die Kette, das Konto, den Zahlungsempfänger, den Betrag, die Gebühr und die spezifische Aktion und befolgen Sie dann die Anweisungen, um die Unterschrift abzuschließen. Überprüfen Sie nach der Übermittlung die Ergebnisse im Transaktionsdatensatz oder auf der Angebotsseite. „Eingereicht“ bedeutet, dass die Transaktion gesendet wurde und die tatsächliche Wirksamkeit von der Ausführung in der Kette und der endgültigen Bestätigung abhängt.
 
-<a id="onchina"></a>
+<a id="onstate"></a>
 
-### Institutionelles Personal: Geben Sie OnChina ein
+### Institutionelles Personal: Geben Sie OnState ein
 
-Klicken Sie auf dem Knoten **OnChina → Start OnChina** auf den Seiteneintrag, um die Workbench im Systembrowser zu öffnen. Befolgen Sie bei der ersten Verbindung die Anweisungen der Benutzeroberfläche, um die Einstellungen für die vertrauenswürdige Verbindung abzuschließen, scannen Sie mit Ihrer Brieftasche den QR-Code, um sich anzumelden, und wählen Sie dann die Organisation und Position aus, für die Sie eine gültige Position haben.
+Klicken Sie auf dem Knoten **OnState → Start OnState** auf den Seiteneintrag, um die Workbench im Systembrowser zu öffnen. Befolgen Sie bei der ersten Verbindung die Anweisungen der Benutzeroberfläche, um die Einstellungen für die vertrauenswürdige Verbindung abzuschließen, scannen Sie mit Ihrer Brieftasche den QR-Code, um sich anzumelden, und wählen Sie dann die Organisation und Position aus, für die Sie eine gültige Position haben.
 
 | Modul | Hauptzweck |
 |---|---|
@@ -107,7 +107,7 @@ Klicken Sie auf dem Knoten **OnChina → Start OnChina** auf den Seiteneintrag, 
 | Justiz-Yuan | Organisations-, Positions-, Personal- und Kontenwerkbank, sowie nach Berechtigung geöffnete Geschäftseingänge |
 | Private Institutionen | Die Informationen, Positionen, Konten und abgerufenen exklusiven Dienste dieser Organisation |
 
-Die Plattform öffnet Funktionen entsprechend der Autorisierung in der Kette. Die vollständige Real-Name-Datei wird lokal in der Registry gespeichert und alle Änderungen an der Kette werden vom Wallet signiert und von Runtime verifiziert. Einzelheiten finden Sie in der Beschreibung [OnChina Erklärung](../../../CitizenChainOnChina.md).
+Die Plattform öffnet Funktionen entsprechend der Autorisierung in der Kette. Die vollständige Real-Name-Datei wird lokal in der Registry gespeichert und alle Änderungen an der Kette werden vom Wallet signiert und von Runtime verifiziert. Einzelheiten finden Sie in der Beschreibung [OnState Erklärung](../../../CitizenChainOnState.md).
 
 ## Cross-Chain-Transfer und Austausch im selben Wallet
 
@@ -176,7 +176,7 @@ Das Länderverzeichnis für dieses Beispiel ist `$CC_BASE/citizenchain-cn/`. `--
 | P2P | `30333`, WSS-Übertragung | Knotenerkennung, Netzwerkverbreitung von Blöcken und Transaktionen |
 | Nativer RPC | `https://127.0.0.1:9944` | Client-Abfrage und Transaktionsübermittlung über die TLS-Verbindung des Knotens |
 | Externer HTTPS-RPC | Vom Land bereitgestellt und registriert | Stellen Sie kompatiblen Ketten die erforderlichen Abfrage-, Korrekturlese- und Transaktionseinreichungsfunktionen zur Verfügung |
-| OnChina | Wird von der Plattformseite angezeigt | Institutionelles Geschäftsportal im Browser |
+| OnState | Wird von der Plattformseite angezeigt | Institutionelles Geschäftsportal im Browser |
 
 P2P und RPC haben jeweils ihre Verwendungsmöglichkeiten. Das kettenübergreifende Backend lokalisiert den Peer-RPC gemäß CC58, der durch Laufzeitüberprüfung an beiden Enden überprüft wird; Der Methodenumfang, das Zertifikat und die Zugriffsrichtlinie des öffentlichen RPC werden gemäß dem Bereitstellungsdokument konfiguriert.
 
@@ -209,7 +209,7 @@ Den vollständigen Änderungspfad, die Erstellungsgenerierung, den Bereitstellun
 |---|---|---|
 | [`node/`](../../../node/) | Knotenprogrammknoten | Rust, libp2p, RocksDB; PoW-Blockgenerierung, GRANDPA-Finalitätsverkabelung, Verfassungswächter und Knotenwächter; Tauri / React desktop |
 | [`runtime/`](../../../runtime/) | Runtime Laufzeit | Basierend auf Polkadot SDK/FRAME, mit WASM zur Implementierung von Identitäts-, Konto-, Vermögenswert-, Emissions-, Institutions-, Abstimmungs-, Gesetzgebungs- und Governance-Regeln |
-| [`onchina/`](../../../onchina/) | OnChina AufChina | Rust/Axum, PostgreSQL, React; modulare Organisationswerkbank, Login, Geschäftsverwaltung und lokale Datenverwaltung |
+| [`onstate/`](../../../onstate/) | OnState AufChina | Rust/Axum, PostgreSQL, React; modulare Organisationswerkbank, Login, Geschäftsverwaltung und lokale Datenverwaltung |
 
 PoW ist für die Blockgenerierung verantwortlich und GRANDPA ist für die endgültige Bestätigung verantwortlich. Native Kontotransaktionen übernehmen Signaturregeln entsprechend der On-Chain-Phase: sr25519 und ML-DSA-65 werden in der Genesis-Phase unterstützt, und ML-DSA-65 wird in der Laufzeit verwendet; Wallets und Nodes müssen den Stage-Regeln der Zielkette entsprechen.
 
@@ -228,12 +228,12 @@ citizenchain/
 │   └── src/                    # Knotenhosting, RPC, Start und Lebenszyklus
 ├── runtime/
 │   ├── genesis/             # Art der Weitergabe, Länderdaten, Identität, Gebühren und andere Regeln
-│   ├── transaction/crosschain/ # Übertragungsprotokoll und vorgelagerte AMM-Thin-Anpassung
-│   ├── votingengine/           # Gemeinsame Abstimmungsmaschine
+│   ├── trade/crosschain/ # Übertragungsprotokoll und vorgelagerte AMM-Thin-Anpassung
+│   ├── vote/           # Gemeinsame Abstimmungsmaschine
 │   ├── entity/                 # Öffentliche und private Institutionen
 │   ├── governance/             # Aktualisieren, zerstören und überprüfen Sie die Schlüsselverwaltung
 │   └── issuance/               # Verschiedene Vertriebsmodule
-├── onchina/                    # Plattformhost und institutionelles Geschäftsmodul
+├── onstate/                    # Plattformhost und institutionelles Geschäftsmodul
 ├── assets/                     # readme/ Abbildungen und icons/ Produktsymbole
 ├── chains/                     # Dokumente zu den Kettenvorschriften jedes Landes
 ├── crates/                     # Gemeinsam genutzte Komponenten in diesem Lager
@@ -265,7 +265,7 @@ node scripts/build.mjs linux-amd
 
 **Wählen Sie jeweils einen Befehl aus, der Ihrem Build-Host und Ihrer CPU-Architektur entspricht.** Dies sind die Build-Einträge nach der Konfiguration von Abhängigkeiten. Nicht-native dedizierte Builds müssen das PostgreSQL-Verteilungsverzeichnis `CITIZENCHAIN_PG_DIST`, den Protoc-Pfad und andere Umgebungen gemäß dem entsprechenden Workflow vorbereiten; Die formale Signatur, Beglaubigung und Freigabe von macOS auf jeder Plattform nutzt die Workflow-Konfiguration. Das Produkt befindet sich unter `target/build/<平台>/artifact/`.
 
-Das komplette Installationspaket besteht aus Skripten zum Zusammenstellen von Knoten, Frontends, OnChina-Modulen und laufenden Ressourcen. Für spezifische Befehle für Entwicklung und Tests können Sie weiterhin [Knotenbeschreibung](../../../CitizenChainNode.md), [Laufzeitbeschreibung](../../../CitizenChainRuntime.md) und den entsprechenden Workflow anzeigen.
+Das komplette Installationspaket besteht aus Skripten zum Zusammenstellen von Knoten, Frontends, OnState-Modulen und laufenden Ressourcen. Für spezifische Befehle für Entwicklung und Tests können Sie weiterhin [Knotenbeschreibung](../../../CitizenChainNode.md), [Laufzeitbeschreibung](../../../CitizenChainRuntime.md) und den entsprechenden Workflow anzeigen.
 
 <a id="docs"></a>
 
@@ -277,7 +277,7 @@ Das komplette Installationspaket besteht aus Skripten zum Zusammenstellen von Kn
 | [CitizenChain Bereitstellungsliste](../../../CitizenChainDeployment.md) | National Fork-Anpassung, Erstellung, Knoten, RPC, Interoperabilität und Akzeptanz |
 | [Knotenbeschreibung](../../../CitizenChainNode.md) | Knoten, Wallets, Mining, Institutionen und Desktop-Funktionen |
 | [Laufzeitbeschreibung](../../../CitizenChainRuntime.md) | On-Chain-Identität, Vermögenswerte, Institutionen, Abstimmungen und öffentliche Regeln |
-| [OnChina Erklärung](../../../CitizenChainOnChina.md) | Organisations-Workbench, Login, Position und Geschäftsabwicklung |
+| [OnState Erklärung](../../../CitizenChainOnState.md) | Organisations-Workbench, Login, Position und Geschäftsabwicklung |
 
 ## Beteiligen Sie sich an der Entwicklung und Lizenzierung
 

@@ -2,7 +2,7 @@
 #![cfg(feature = "runtime-benchmarks")]
 extern crate alloc;
 use crate::{pallet::*, Call, Config, InstitutionAccountInfo, Pallet, RegisteredInstitution};
-use engingcore::CitizenIdentityReader as _;
+use voteengine::CitizenIdentityReader as _;
 
 use entitybase::{
     BusinessActionId, InstitutionAssignment, InstitutionAssignmentSource,
@@ -10,7 +10,7 @@ use entitybase::{
     RolePermissionOperation, RoleSubject,
 };
 use frame_benchmarking::v2::*;
-use frame_support::traits::{Currency, Get};
+use frame_support::{traits::{Currency, Get}, BoundedVec};
 use frame_system::RawOrigin;
 use sp_runtime::{
     sp_std::{vec, vec::Vec},
@@ -27,6 +27,7 @@ pub struct Registry<AccountId> {
 }
 pub trait BenchmarkSetup: Config {
     fn registry() -> Registry<Self::AccountId>;
+    fn self_registration_registry() -> Registry<Self::AccountId>;
 
     fn prepare_name_index() {
         crate::InstitutionNameIndex::<Self>::put(entitybase::institution_name::IndexProgress {
@@ -45,13 +46,13 @@ pub trait BenchmarkSetup: Config {
 }
 struct FixturePerson<AccountId> {
     account_id: AccountId,
-    cid_number: engingcore::CidNumber,
+    cid_number: voteengine::CidNumber,
 }
 
 fn fixture_person<T: Config>(account_id: T::AccountId) -> FixturePerson<T::AccountId> {
     T::CitizenIdentityReader::benchmark_seed_identity(
         &account_id,
-        &engingcore::PopulationScope::Country,
+        &voteengine::PopulationScope::Country,
     );
     let cid_number =
         T::CitizenIdentityReader::person_cid(&account_id).expect("基准人员必须有有效绑定");
@@ -177,6 +178,15 @@ fn prepare_institution<T: Config>(registry: Registry<T::AccountId>) -> Fixture<T
 }
 #[cfg(test)]
 impl BenchmarkSetup for crate::tests::Test {
+    fn self_registration_registry() -> Registry<Self::AccountId> {
+        let registry = Self::registry();
+        let cid = genesis::cid::official::city_registry_cid(
+            &[registry.province.as_slice(), registry.city.as_slice()].concat(),
+        ).unwrap();
+        sp_io::storage::set(&[b"self-registration-test-city:", cid.as_bytes()].concat(), &[1]);
+        Registry { cid: cid.into_bytes(), ..registry }
+    }
+
     fn registry() -> Registry<Self::AccountId> {
         Registry {
             caller: crate::tests::registrar(),
@@ -515,6 +525,33 @@ mod benchmarks {
         );
         verify_direct_registration::<T>(&cid, &expected_actor, &person_cid, false);
     }
+    /// 自主分支登记覆盖多管理员与上级索引。 / Branch self-registration with administrators and the parent index.
+    #[benchmark]
+    fn self_registration(a: Linear<0, 8>) {
+        let (registry, cid, fixture) = direct_registration_fixture::<T>(T::self_registration_registry(), true);
+        let person = voteengine::CidNumber::try_from(fixture.representative.person_cid).unwrap();
+        let who = T::CitizenIdentityReader::person_account(&person).unwrap();
+        let name = |text: &[u8]| AccountNameOf::<T>::try_from(text.to_vec()).unwrap();
+        let parent: CidNumberOf<T> = fixture.parent_cid.unwrap().try_into().unwrap();
+        let administrators: BoundedVec<CidNumberOf<T>, T::MaxRoleEntries> = (0..a)
+            .map(|i| fixture_person::<T>(account("self-registration-admin", i, 0)).cid_number.to_vec().try_into().unwrap())
+            .collect::<Vec<_>>().try_into().unwrap();
+        let registration = crate::self_registration::Registration {
+            names: fixture.names.map(|value| value.try_into().unwrap()),
+            parent_cid: Some(parent.clone()),
+            representative: entitybase::LegalRepresentative {
+                family_name: name(b"benchmark"), given_name: name(b"citizen"),
+                person_cid: person.to_vec().try_into().unwrap(),
+            },
+            name_proof: None,
+            administrators,
+        };
+        #[extrinsic_call]
+        _(RawOrigin::Signed(who), cid.clone(), registration);
+        assert_eq!(crate::SelfRegistrations::<T>::get(&cid), Some(Some(parent)));
+        assert_eq!(InstitutionRegistrarByCid::<T>::get(&cid).unwrap().as_slice(), registry.cid);
+    }
+
     /// Exercise the real CREG authorization path with the maximum assignment roster.
     #[benchmark(extra)]
     fn register_institution_city() {
@@ -657,5 +694,13 @@ mod benchmarks {
         }
 
 
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn self_registration_benchmark_fixture() {
+        crate::tests::new_test_ext().execute_with(|| {
+            frame_support::assert_ok!(Pallet::<crate::tests::Test>::test_benchmark_self_registration());
+        });
     }
 }

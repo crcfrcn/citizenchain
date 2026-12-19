@@ -22,7 +22,7 @@ Berdasarkan konsep "warga negara membangun negara dan warga negara mengatur nega
 
 > README ini memperkenalkan kemampuan kode sumber gudang saat ini. Layanan aktual yang tersedia bergantung pada paket instalasi, Runtime yang berjalan, versi dompet yang mendukung, dan status aktivasi on-chain. Pelepasan perangkat lunak node dan peningkatan protokol on-chain dilakukan secara terpisah.
 
-![OnChina menangani bisnis melalui node, node menangani jaringan dan verifikasi, serta runtime menjalankan aturan on-chain; Aplikasi mobile yang mendukung, cold wallet, dan SDK masing-masing independen](architecture.svg)
+![OnState menangani bisnis melalui node, node menangani jaringan dan verifikasi, serta runtime menjalankan aturan on-chain; Aplikasi mobile yang mendukung, cold wallet, dan SDK masing-masing independen](architecture.svg)
 
 ## Mulailah dengan tujuan Anda
 
@@ -30,7 +30,7 @@ Berdasarkan konsep "warga negara membangun negara dan warga negara mengatur nega
 |---|---|
 | Gunakan dompet Anda, transfer, periksa aset, dan berdagang | [Unduh node instalasi dan mulai](#start); untuk terminal seluler, lihat juga [CitizenApp](https://github.com/crcfrcn/citizenapp) |
 | Berpartisipasi dalam sinkronisasi jaringan, menyimpan riwayat atau penambangan | [Jalankan sebuah simpul](#deploy) |
-| Menangani pendaftaran, organisasi, posisi atau proposal bisnis | [Masuklah OnChina](#onchina) |
+| Menangani pendaftaran, organisasi, posisi atau proposal bisnis | [Masuklah OnState](#onstate) |
 | Menerbitkan dan menerapkan CitizenChain negara tersebut | [Proses penerapan rantai nasional](#national) |
 | Memahami filosofi, sistem moneter dan aturan tata kelola | [Baca white paper](../../../CitizenChainWhitepaper.md) |
 | Kembangkan node, modul on-chain, atau bisnis institusional | [Lihat arsitektur dan pembagian kode sumber](#architecture) |
@@ -56,7 +56,7 @@ Mekanisme penerbitan native setiap CitizenChain nasional hanya menerbitkan mata 
 
 ### 1. Instal paket node yang cocok dengan perangkat Anda
 
-Buka halaman rilis resmi [Halaman rilis resmi](https://github.com/crcfrcn/citizenchain/releases) dan pilih lampiran sesuai dengan nama platform dan arsitektur CPU. Paket instalasi node mencakup program node, terminal desktop dan komponen pendukung yang dibutuhkan oleh OnChina.
+Buka halaman rilis resmi [Halaman rilis resmi](https://github.com/crcfrcn/citizenchain/releases) dan pilih lampiran sesuai dengan nama platform dan arsitektur CPU. Paket instalasi node mencakup program node, terminal desktop dan komponen pendukung yang dibutuhkan oleh OnState.
 
 | Peron | Arsitektur CPU | Lampiran posting |
 |---|---|---|
@@ -82,7 +82,7 @@ Logo negara di bagian atas mencerminkan rantai berjalan yang sebenarnya; menu ba
 | Catatan transaksi **** | Periksa status konfirmasi dan hasil eksekusi setelah penyerahan |
 | **menambang** | Periksa status penambangan dan daya komputasi node, dan konfigurasikan metode partisipasi sesuai kebutuhan |
 | **Komite Cadangan Nasional/Komite Cadangan Provinsi/Bank Cadangan Provinsi** | Personel yang berwenang menangani layanan tata kelola organisasi terkait |
-| **OnChina** | Mulai dan buka platform bisnis institusi |
+| **OnState** | Mulai dan buka platform bisnis institusi |
 | **Tetapkan** | Lihat mode simpul, kunci, akun hadiah, dan pengaturan terkait autentikasi perangkat |
 | Buku Putih **/ Konstitusi Sipil** | Baca filosofi proyek dan peraturan publik |
 
@@ -94,11 +94,11 @@ Akun dingin dapat menambahkan alamat dalam manajemen dompet, dan **CitizenWallet
 
 Saat menangani dana atau bisnis manajemen, periksa rantai, rekening, penerima pembayaran, jumlah, biaya, dan tindakan spesifik, lalu ikuti petunjuk untuk menyelesaikan tanda tangan. Setelah penyerahan, periksa hasilnya pada catatan transaksi atau halaman proposal; "Dikirim" berarti transaksi telah dikirim, dan efektivitas sebenarnya bergantung pada eksekusi on-chain dan konfirmasi akhir.
 
-<a id="onchina"></a>
+<a id="onstate"></a>
 
-### Staf institusi: Masukkan OnChina
+### Staf institusi: Masukkan OnState
 
-Pada node **OnChina → mulai OnChina**, klik entri halaman untuk membuka meja kerja di browser sistem. Saat menghubungkan untuk pertama kalinya, ikuti petunjuk antarmuka untuk menyelesaikan pengaturan koneksi tepercaya, gunakan dompet Anda untuk memindai kode QR untuk masuk, lalu pilih organisasi dan posisi di mana Anda memiliki posisi yang valid.
+Pada node **OnState → mulai OnState**, klik entri halaman untuk membuka meja kerja di browser sistem. Saat menghubungkan untuk pertama kalinya, ikuti petunjuk antarmuka untuk menyelesaikan pengaturan koneksi tepercaya, gunakan dompet Anda untuk memindai kode QR untuk masuk, lalu pilih organisasi dan posisi di mana Anda memiliki posisi yang valid.
 
 | modul | Tujuan utama |
 |---|---|
@@ -107,7 +107,7 @@ Pada node **OnChina → mulai OnChina**, klik entri halaman untuk membuka meja k
 | Yuan Yudisial | Meja kerja organisasi, jabatan, personel dan akun, serta pintu masuk bisnis dibuka sesuai izin |
 | Institusi swasta | Informasi, posisi, akun, dan layanan eksklusif organisasi ini diakses |
 
-Platform membuka fungsi sesuai dengan otorisasi pada rantai. File nama asli lengkap disimpan secara lokal di registri, dan hal-hal yang melibatkan perubahan pada rantai ditandatangani oleh dompet dan diverifikasi oleh Runtime. Untuk detailnya, lihat deskripsi [OnChina penjelasan](../../../CitizenChainOnChina.md).
+Platform membuka fungsi sesuai dengan otorisasi pada rantai. File nama asli lengkap disimpan secara lokal di registri, dan hal-hal yang melibatkan perubahan pada rantai ditandatangani oleh dompet dan diverifikasi oleh Runtime. Untuk detailnya, lihat deskripsi [OnState penjelasan](../../../CitizenChainOnState.md).
 
 ## Transfer lintas rantai dan pertukaran dompet yang sama
 
@@ -176,7 +176,7 @@ Direktori negara untuk contoh ini adalah `$CC_BASE/citizenchain-cn/`. `--base-pa
 | P2P | `30333`, transmisi WSS | Penemuan node, penyebaran jaringan blok dan transaksi |
 | RPC asli | `https://127.0.0.1:9944` | Permintaan klien dan pengiriman transaksi, menggunakan koneksi TLS node |
 | RPC HTTPS eksternal | Dikerahkan dan didaftarkan oleh negara | Memberikan kemampuan kueri, pembacaan bukti, dan pengiriman transaksi yang diperlukan ke rantai yang kompatibel |
-| OnChina | Ditampilkan oleh halaman platform | Portal bisnis institusi di browser |
+| OnState | Ditampilkan oleh halaman platform | Portal bisnis institusi di browser |
 
 P2P dan RPC masing-masing memiliki kegunaannya masing-masing. Backend lintas rantai menemukan RPC rekan menurut CC58, yang diverifikasi dengan verifikasi runtime di kedua ujungnya; cakupan metode, sertifikat, dan kebijakan akses RPC publik dikonfigurasikan sesuai dengan dokumen penerapan.
 
@@ -209,7 +209,7 @@ Untuk jalur modifikasi lengkap, pembuatan pembuatan, perintah penerapan, dan lan
 |---|---|---|
 | [`node/`](../../../node/) | Program simpul Node | Karat, libp2p, RocksDB; Pembuatan blok PoW, pengkabelan finalitas GRANDPA, pelindung konstitusi dan pelindung simpul; Tauri / Bereaksi desktop |
 | [`runtime/`](../../../runtime/) | Waktu Proses Runtime | Berdasarkan Polkadot SDK / FRAME, menggunakan WASM untuk menerapkan aturan identitas, akun, aset, penerbitan, institusi, pemungutan suara, undang-undang, dan tata kelola |
-| [`onchina/`](../../../onchina/) | OnChina Di Tiongkok | Karat/Axum, PostgreSQL, Bereaksi; meja kerja organisasi modular, login, manajemen bisnis, dan manajemen data lokal |
+| [`onstate/`](../../../onstate/) | OnState Di Tiongkok | Karat/Axum, PostgreSQL, Bereaksi; meja kerja organisasi modular, login, manajemen bisnis, dan manajemen data lokal |
 
 PoW bertanggung jawab untuk menghasilkan blok, dan GRANDPA bertanggung jawab untuk konfirmasi akhir. Transaksi akun asli mengadopsi aturan tanda tangan sesuai dengan tahap on-chain: sr25519 dan ML-DSA-65 didukung pada tahap awal, dan ML-DSA-65 digunakan pada saat runtime; dompet dan node harus sesuai dengan aturan tahapan rantai target.
 
@@ -228,12 +228,12 @@ citizenchain/
 │   └── src/                    # Hosting node, RPC, startup, dan siklus hidup
 ├── runtime/
 │   ├── genesis/             # Jenis berbagi, data negara, identitas, biaya dan aturan lainnya
-│   ├── transaction/crosschain/ # Protokol transfer dan adaptasi tipis AMM hulu
-│   ├── votingengine/           # Mesin pemungutan suara bersama
+│   ├── trade/crosschain/ # Protokol transfer dan adaptasi tipis AMM hulu
+│   ├── vote/           # Mesin pemungutan suara bersama
 │   ├── entity/                 # Institusi publik dan swasta
 │   ├── governance/             # Tingkatkan, hancurkan, dan verifikasi manajemen kunci
 │   └── issuance/               # Berbagai modul distribusi
-├── onchina/                    # Host platform dan modul bisnis institusional
+├── onstate/                    # Host platform dan modul bisnis institusional
 ├── assets/                     # readme/ ilustrasi dan icons/ ikon produk
 ├── chains/                     # Dokumen peraturan rantai masing-masing negara
 ├── crates/                     # Komponen bersama di gudang ini
@@ -265,7 +265,7 @@ node scripts/build.mjs linux-amd
 
 **Pilih satu perintah pada satu waktu yang cocok dengan host build dan arsitektur CPU Anda.** Ini adalah entri build setelah mengonfigurasi dependensi. Build khusus non-asli perlu menyiapkan direktori distribusi PostgreSQL `CITIZENCHAIN_PG_DIST`, jalur Protoc, dan lingkungan lainnya sesuai dengan alur kerja yang sesuai; Tanda tangan formal macOS, notaris, dan rilis pada setiap platform menggunakan konfigurasi alur kerja. Produk terletak di `target/build/<平台>/artifact/`.
 
-Paket instalasi lengkap terdiri dari skrip untuk merakit node, front-end, modul OnChina, dan sumber daya yang berjalan. Untuk perintah khusus untuk pengembangan dan pengujian, Anda dapat terus melihat [Deskripsi node](../../../CitizenChainNode.md), [Deskripsi runtime](../../../CitizenChainRuntime.md) dan alur kerja yang sesuai.
+Paket instalasi lengkap terdiri dari skrip untuk merakit node, front-end, modul OnState, dan sumber daya yang berjalan. Untuk perintah khusus untuk pengembangan dan pengujian, Anda dapat terus melihat [Deskripsi node](../../../CitizenChainNode.md), [Deskripsi runtime](../../../CitizenChainRuntime.md) dan alur kerja yang sesuai.
 
 <a id="docs"></a>
 
@@ -277,7 +277,7 @@ Paket instalasi lengkap terdiri dari skrip untuk merakit node, front-end, modul 
 | [CitizenChain daftar penerapan](../../../CitizenChainDeployment.md) | Adaptasi, pembuatan, node, RPC, interoperabilitas dan penerimaan National Fork |
 | Deskripsi simpul [Deskripsi node](../../../CitizenChainNode.md) | Fungsi node, dompet, penambangan, institusi, dan desktop |
 | [Deskripsi runtime](../../../CitizenChainRuntime.md) | Identitas on-chain, aset, institusi, pemungutan suara, dan aturan publik |
-| [OnChina penjelasan](../../../CitizenChainOnChina.md) | Meja kerja organisasi, login, posisi dan proses bisnis |
+| [OnState penjelasan](../../../CitizenChainOnState.md) | Meja kerja organisasi, login, posisi dan proses bisnis |
 
 ## Berpartisipasi dalam pengembangan dan perizinan
 

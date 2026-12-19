@@ -4,7 +4,7 @@ use crate::{pallet::*, Call, Config, InstitutionAccountInfo, Pallet, RegisteredI
 
 extern crate alloc;
 use alloc::format;
-use engingcore::CitizenIdentityReader as _;
+use voteengine::CitizenIdentityReader as _;
 use entitybase::{
     BusinessActionId, InstitutionAssignment, InstitutionAssignmentSource,
     InstitutionAssignmentStatus, InstitutionRole, InstitutionRoleStatus, RoleBusinessPermission,
@@ -46,11 +46,11 @@ pub trait BenchmarkSetup: Config {
 }
 struct FixturePerson<AccountId> {
     account_id: AccountId,
-    cid_number: engingcore::CidNumber,
+    cid_number: voteengine::CidNumber,
 }
 
 fn fixture_person<T: Config>(account_id: T::AccountId) -> FixturePerson<T::AccountId> {
-    T::CitizenIdentityReader::benchmark_seed_identity(&account_id, &engingcore::PopulationScope::Country);
+    T::CitizenIdentityReader::benchmark_seed_identity(&account_id, &voteengine::PopulationScope::Country);
     let cid_number = T::CitizenIdentityReader::person_cid(&account_id).expect("基准人员必须有有效绑定");
     FixturePerson { account_id, cid_number }
 }
@@ -761,7 +761,7 @@ impl<T: Config> Pallet<T> {
                 sp_runtime::DispatchError::Other("benchmark fixed seats")
             );
         }
-        let day = u32::try_from(<T as engingcore::Config>::TimeProvider::now().as_secs() / 86400)
+        let day = u32::try_from(<T as voteengine::Config>::TimeProvider::now().as_secs() / 86400)
             .map_err(|_| sp_runtime::DispatchError::Other("benchmark date"))?;
         let assignments = accounts
             .into_iter()

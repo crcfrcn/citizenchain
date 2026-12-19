@@ -629,9 +629,9 @@ fn configuration_requires_a_majority_and_representative_even_when_one_person_hol
         expired.expires_at = 0;
         assert_noop!(execute(expired, vec![legal.clone(), admin_partner.clone(), other.clone()]), Error::<Test>::StalePolicyState);
 
-        let before = VotingEngine::next_proposal_id();
+        let before = VoteEngine::next_proposal_id();
         assert_ok!(execute(request.clone(), vec![legal.clone(), admin_partner.clone(), other.clone()]));
-        assert_eq!(VotingEngine::next_proposal_id(), before);
+        assert_eq!(VoteEngine::next_proposal_id(), before);
         assert_eq!(pallet::ConfigurationRevision::<Test>::get(&cid), 1);
         assert_noop!(execute(request, vec![legal, admin_partner, other]), Error::<Test>::StalePolicyState);
     });
@@ -937,7 +937,7 @@ fn direct_registration_initializes_without_vote_and_preserves_registrar_ownershi
             },
 
         };
-        let proposal_before = VotingEngine::next_proposal_id();
+        let proposal_before = VoteEngine::next_proposal_id();
         assert_noop!(PublicEntity::register_institution(
             RuntimeOrigin::signed(creator_account_id()), cid.clone(), payload.clone(), actor.clone(), role.clone(),
         ), Error::<Test>::EmptyLegalRepresentativeName);
@@ -973,7 +973,7 @@ fn direct_registration_initializes_without_vote_and_preserves_registrar_ownershi
             pallet::InstitutionRegistrarByCid::<Test>::get(&cid),
             Some(actor)
         );
-        assert_eq!(VotingEngine::next_proposal_id(), proposal_before);
+        assert_eq!(VoteEngine::next_proposal_id(), proposal_before);
         assert_eq!(pallet::InstitutionGovernanceThresholds::<Test>::get(&cid), None);
         let fixed = PublicEntity::system_administrator(&cid).unwrap();
         assert_eq!(fixed.seats, <<Test as crate::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get());

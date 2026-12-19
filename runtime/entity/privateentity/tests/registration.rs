@@ -1,7 +1,7 @@
 //! 登记和名称索引 / Registration and name indexing
 
 use super::*;
-use engingcore::InternalVoteEngine as _;
+use voteengine::InternalVoteEngine as _;
 use frame_support::traits::GetCallName;
 
 #[test]
@@ -82,7 +82,7 @@ fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_repr
                 person_cid: vec![0; 33],
             },
         };
-        let proposal_before = VotingEngine::next_proposal_id();
+        let proposal_before = VoteEngine::next_proposal_id();
         let result = PrivateEntity::register_institution(
             RuntimeOrigin::signed(registrar()),
             cid.clone(),
@@ -120,7 +120,7 @@ fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_repr
             <<Test as crate::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get()
         );
         assert!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).is_empty());
-        assert_eq!(VotingEngine::next_proposal_id(), proposal_before);
+        assert_eq!(VoteEngine::next_proposal_id(), proposal_before);
     });
 }
 
@@ -196,5 +196,117 @@ fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
             role.to_vec(),
         ));
         assert_eq!(pallet::InstitutionNameCounts::<Test>::get(key), 1);
+    });
+}
+
+fn self_registration_fixture(
+    who: &AccountId32,
+    parent_cid: Option<CidNumberOf<Test>>,
+) -> crate::self_registration::RegistrationOf<Test> {
+    crate::self_registration::Registration {
+        names: [b"Self full".as_slice(), b"Self short", b"Local full", b"Local short", b"English full", b"English short"]
+            .map(account_name),
+        parent_cid,
+        representative: entitybase::LegalRepresentative {
+            family_name: account_name(b"Family"),
+            given_name: account_name(b"Given"),
+            person_cid: fixture_person(who, "CTZN"),
+        },
+        name_proof: None,
+        administrators: vec![fixture_person(&admin(2), "NATP")].try_into().unwrap(),
+    }
+}
+
+fn enable_self_registration_city(cid: &CidNumberOf<Test>) -> CidNumberOf<Test> {
+    let parts = genesis::cid::number::parse_cid_number_parts_bytes(cid).unwrap();
+    let registrar = genesis::cid::official::city_registry_cid(parts.r5.as_bytes()).unwrap();
+    sp_io::storage::set(&[b"self-registration-test-city:", registrar.as_bytes()].concat(), &[1]);
+    registrar.into_bytes().try_into().unwrap()
+}
+
+#[test]
+fn self_registration_keeps_parent_on_chain_and_assigns_the_local_registry() {
+    new_test_ext().execute_with(|| {
+        let who = admin(1);
+        let parent = generated_cid("self-registration-parent", "SFLP");
+        assert_ok!(create_institution(parent.clone(), code_bytes("SFLP"), initial_accounts(&[
+            (crate::RESERVED_NAME_MAIN, 0), (crate::RESERVED_NAME_PAY, 0),
+        ])));
+        let cid: CidNumberOf<Test> = genesis::cid::generator::generate_cid_number(
+            genesis::cid::generator::GenerateCidNumberInput {
+                public_key: "self-registration-branch",
+                p1: if genesis::cid::number::parse_cid_number_parts_bytes(&parent).unwrap().profit { "1" } else { "0" },
+                province_code: "NX", province_name: "宁夏回族自治区", city_code: "013", city_name: "异地分支测试市",
+                year: 2026, institution: "UNIN",
+            },
+        ).unwrap().into_bytes().try_into().unwrap();
+        assert_ne!(
+            genesis::cid::number::cid_scope_codes(&parent).unwrap(),
+            genesis::cid::number::cid_scope_codes(&cid).unwrap(),
+        );
+        let expected_registry = enable_self_registration_city(&cid);
+        let registration = self_registration_fixture(&who, Some(parent.clone()));
+        let administrator = registration.administrators[0].clone();
+
+        let encoded = pallet::Call::<Test>::self_registration {
+            cid_number: cid.clone(), registration: registration.clone(),
+        }.encode();
+        assert_eq!(encoded[0], 7);
+        assert_ok!(PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid.clone(), registration.clone()));
+        assert_eq!(pallet::SelfRegistrations::<Test>::get(&cid), Some(Some(parent)));
+        assert_eq!(pallet::InstitutionRegistrarByCid::<Test>::get(&cid), Some(expected_registry));
+        let role = PrivateEntity::system_administrator(&cid).unwrap();
+        let rows = crate::InstitutionRoleAssignments::<Test>::get(&cid, role.role_code);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].person_cid, administrator);
+        assert!(pallet::Institutions::<Test>::contains_key(&cid));
+        frame_support::assert_noop!(
+            PrivateEntity::self_registration(RuntimeOrigin::signed(who), cid, registration),
+            pallet::Error::<Test>::CidAlreadyRegistered,
+        );
+    });
+}
+
+#[test]
+fn self_registration_rejects_wrong_signer_missing_city_and_duplicate_administrators() {
+    new_test_ext().execute_with(|| {
+        let who = admin(1);
+        let cid = generated_cid("self-registration-guards", "SFLP");
+        let registration = self_registration_fixture(&who, None);
+        frame_support::assert_noop!(
+            PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid.clone(), registration.clone()),
+            pallet::Error::<Test>::RegistryAuthorityDenied,
+        );
+        enable_self_registration_city(&cid);
+        frame_support::assert_noop!(
+            PrivateEntity::self_registration(RuntimeOrigin::signed(admin(3)), cid.clone(), registration.clone()),
+            pallet::Error::<Test>::InvalidAssignmentPerson,
+        );
+        let mut registration = registration;
+        let duplicate = registration.administrators[0].clone();
+        registration.administrators.try_push(duplicate).unwrap();
+        frame_support::assert_noop!(
+            PrivateEntity::self_registration(RuntimeOrigin::signed(who), cid.clone(), registration),
+            pallet::Error::<Test>::DuplicateAssignment,
+        );
+        assert!(!pallet::Institutions::<Test>::contains_key(&cid));
+        assert!(!pallet::SelfRegistrations::<Test>::contains_key(&cid));
+    });
+}
+
+#[test]
+fn self_registration_rejects_public_codes_and_unattached_branches() {
+    new_test_ext().execute_with(|| {
+        let who = admin(1);
+        let public = generated_cid("self-registration-public", "CGOV");
+        let branch = generated_cid("self-registration-unattached", "UNIN");
+        enable_self_registration_city(&branch);
+        let registration = self_registration_fixture(&who, None);
+        for cid in [public, branch] {
+            frame_support::assert_noop!(
+                PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid, registration.clone()),
+                pallet::Error::<Test>::InvalidInstitutionCode,
+            );
+        }
     });
 }

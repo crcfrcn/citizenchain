@@ -51,9 +51,9 @@ const TAG_PRIVATE_MANAGE: &[u8] = b"pri-mgmt";
 
 // ──── 公开查询函数 ──── / ──── Public query function ────
 
-/// 查询 NextProposalId（VotingEngine 全局递增 ID）。 / Query NextProposalId (VotingEngine Global Incremental ID).
+/// 查询 NextProposalId（VoteEngine 全局递增 ID）。 / Query NextProposalId (VoteEngine Global Incremental ID).
 pub(crate) fn fetch_next_proposal_id() -> Result<u128, String> {
-    let key = nodeclient::query::value_key("VotingEngine", "NextProposalId");
+    let key = nodeclient::query::value_key("VoteEngine", "NextProposalId");
     // (最终确认块读取):业务读取统一经 chain_query 钉 finalized,禁止 best。 / (Final confirmation block reading): Business reading is unified through chain_query nail finalized, and best is prohibited.
     match nodeclient::query::fetch_finalized_storage(&key)? {
         None => Ok(0),
@@ -120,7 +120,7 @@ pub(crate) fn fetch_proposal_page(
                 if is_institution_manage_proposal(id) {
                     continue;
                 }
-                // 协议升级摘要只保存展示字段，真实状态统一读取 engingcore。 / The protocol upgrade summary only saves the display field, and the real state reads engingcore uniformly.
+                // 协议升级摘要只保存展示字段，真实状态统一读取 voteengine。 / The protocol upgrade summary only saves the display field, and the real state reads voteengine uniformly.
                 let display = match fetch_proposal_display(id, &meta) {
                     Ok(v) => v,
                     Err(_) => ProposalDisplayInfo {
@@ -373,7 +373,7 @@ pub(crate) fn fetch_institution_proposal_page(
 /// 查询机构的活跃提案 ID 列表。 / Query the list of active proposal IDs of the institution.
 pub(crate) fn fetch_active_proposal_ids(cid_number: &str) -> Result<Vec<u128>, String> {
     let subject_key = proposal_subject_institution_cid_key(cid_number)?;
-    let key = nodeclient::query::map_key("VotingEngine", "ActiveProposalsBySubject", &subject_key);
+    let key = nodeclient::query::map_key("VoteEngine", "ActiveProposalsBySubject", &subject_key);
     // (最终确认块读取):活跃提案索引按 finalized 口径读取,避免 best 漂移漏列。 / (Final confirmation block reading): The active proposal index is read according to the finalized caliber to avoid the best drift omission column.
     match nodeclient::query::fetch_finalized_storage(&key)? {
         None => Ok(Vec::new()),
@@ -394,7 +394,7 @@ pub(crate) fn fetch_proposal_meta_at(
     proposal_id: u128,
     at: &str,
 ) -> Result<Option<ProposalMeta>, String> {
-    let key = nodeclient::query::map_key("VotingEngine", "Proposals", &proposal_id.to_le_bytes());
+    let key = nodeclient::query::map_key("VoteEngine", "Proposals", &proposal_id.to_le_bytes());
     nodeclient::query::fetch_storage_at(&key, at)?
         .map(|raw| {
             let data = decode_hex_storage(&raw)?;
@@ -405,7 +405,7 @@ pub(crate) fn fetch_proposal_meta_at(
 
 fn fetch_proposal_data_raw(proposal_id: u128) -> Result<Option<Vec<u8>>, String> {
     let key =
-        nodeclient::query::map_key("VotingEngine", "ProposalData", &proposal_id.to_le_bytes());
+        nodeclient::query::map_key("VoteEngine", "ProposalData", &proposal_id.to_le_bytes());
     // 提案动作里包含金额字段,详情和摘要按 finalized 口径展示。 / The proposal action includes the amount field, and the details and summaries are displayed according to the finalized caliber.
     match nodeclient::query::fetch_finalized_storage(&key)? {
         None => Ok(None),
@@ -419,7 +419,7 @@ fn fetch_proposal_data_raw(proposal_id: u128) -> Result<Option<Vec<u8>>, String>
 /// 按优先级依次查询所有提案动作来源,返回命中的第一个业务动作。 / Query the source of all proposal actions in order of priority, and return the first business action that hits.
 ///
 /// 查找顺序(命中即返回,不重复查询): / Search order (return as soon as you hit, do not repeat the query):
-/// 1. `VotingEngine::ProposalData`(业务模块/升级/发行/销毁,按 kind 分流) / 1. `VotingEngine::ProposalData` (business module/upgrade/release/destruction, diversion by kind)
+/// 1. `VoteEngine::ProposalData`(业务模块/升级/发行/销毁,按 kind 分流) / 1. `VoteEngine::ProposalData` (business module/upgrade/release/destruction, diversion by kind)
 /// 2. 业务模块独立 storage 动作 / 2. Business module independent storage action
 /// 3. 全部未命中 → [`ProposalAction::Unknown`] / 3. All missed → [`ProposalAction::Unknown`]
 ///
@@ -429,7 +429,7 @@ pub(crate) fn resolve_proposal_action(
     proposal_id: u128,
     meta: &ProposalMeta,
 ) -> Result<ProposalAction, String> {
-    // ── Step 1:尝试从 VotingEngine::ProposalData 解码 ── / —— Step 1: Try to decode from VotingEngine::ProposalData ──
+    // ── Step 1:尝试从 VoteEngine::ProposalData 解码 ── / —— Step 1: Try to decode from VoteEngine::ProposalData ──
     if let Some(raw) = fetch_proposal_data_raw(proposal_id)? {
         if !raw.is_empty() {
             // ProposalData 存储为 BoundedVec<u8>:Compact<len> + bytes / ProposalData is stored as BoundedVec<u8>:Compact<len> + bytes
@@ -555,13 +555,13 @@ fn proposal_subject_institution_cid_key(cid_number: &str) -> Result<Vec<u8>, Str
     Ok(out)
 }
 
-/// 查询 `VotingEngine::ProposalDisplayId[id]` → `ProposalDisplayMeta { year:u32, seq_in_year:u64 }`。 / Query `VotingEngine::ProposalDisplayId[id]` → `ProposalDisplayMeta { year:u32, seq_in_year:u64 }`.
+/// 查询 `VoteEngine::ProposalDisplayId[id]` → `ProposalDisplayMeta { year:u32, seq_in_year:u64 }`。 / Query `VoteEngine::ProposalDisplayId[id]` → `ProposalDisplayMeta { year:u32, seq_in_year:u64 }`.
 /// 12 字节 SCALE:u32 LE + u64 LE。 / 12-byte SCALE: u32 LE + u64 LE.
 pub(crate) fn fetch_proposal_display_id(
     proposal_id: u128,
 ) -> Result<Option<ProposalDisplayMeta>, String> {
     let key = nodeclient::query::map_key(
-        "VotingEngine",
+        "VoteEngine",
         "ProposalDisplayId",
         &proposal_id.to_le_bytes(),
     );
@@ -583,7 +583,7 @@ pub(crate) fn fetch_proposal_display_id(
 /// 通用反向索引迭代器:列举 `StorageDoubleMap<_, Twox64Concat, K1, Twox64Concat, u128, ()>` / Universal reverse index iterator: enumerate `StorageDoubleMap<_, Twox64Concat, K1, Twox64Concat, u128, ()>`
 /// 在指定 K1 下的所有 proposal_id。每条 key 末 16 字节 = u128 LE = proposal_id。 / All proposal_id under the specified K1. 16 bytes at the end of each key = u128 LE = proposal_id.
 fn fetch_proposal_ids_by_index(storage_name: &str, key1: &[u8]) -> Result<Vec<u128>, String> {
-    let prefix = nodeclient::query::twox64_concat_prefix("VotingEngine", storage_name, key1);
+    let prefix = nodeclient::query::twox64_concat_prefix("VoteEngine", storage_name, key1);
     // (最终确认块读取):反向索引列举按 finalized 口径,best 漂移会列出半新半旧 key 集。 / (Final confirmation block reading): The reverse index enumeration is according to the finalized caliber, and the best drift will list the semi-new and half-old key sets.
     let keys = nodeclient::query::fetch_finalized_keys_paged(&prefix, 1000, None)?;
     let mut ids = Vec::with_capacity(keys.len());
@@ -632,10 +632,10 @@ mod format_summary_tests;
 pub(crate) fn read_plan_at(
     pid: u128,
     at: &str,
-) -> Result<engingcore::types::VotePlanOf<sp_runtime::AccountId32>, String> {
-    let key = nodeclient::query::map_key("VotingEngine", "ProposalVotePlans", &pid.to_le_bytes());
+) -> Result<voteengine::types::VotePlanOf<sp_runtime::AccountId32>, String> {
+    let key = nodeclient::query::map_key("VoteEngine", "ProposalVotePlans", &pid.to_le_bytes());
     let value = nodeclient::query::fetch_storage_at(&key, at)?.ok_or("原投票计划缺失")?;
-    engingcore::types::VotePlanOf::decode_all(&mut &decode_hex_storage(&value)?[..])
+    voteengine::types::VotePlanOf::decode_all(&mut &decode_hex_storage(&value)?[..])
         .map_err(|e| format!("原投票计划损坏: {e}"))
 }
 
@@ -676,19 +676,19 @@ pub(crate) fn read_frozen_vote_view(
     mut read: impl FnMut(&str) -> Result<Option<String>, String>,
 ) -> Result<crate::types::FrozenVoteView, String> {
     use crate::types::{FrozenRoleSnapshot, FrozenVoteView, FrozenVoter};
-    let proposal_key = nodeclient::query::map_key("VotingEngine", "Proposals", &pid.to_le_bytes());
+    let proposal_key = nodeclient::query::map_key("VoteEngine", "Proposals", &pid.to_le_bytes());
     let raw = read(&proposal_key)?.ok_or("原提案不存在")?;
-    let proposal = engingcore::types::Proposal::<u32, sp_runtime::AccountId32>::decode_all(
+    let proposal = voteengine::types::Proposal::<u32, sp_runtime::AccountId32>::decode_all(
         &mut &decode_hex_storage(&raw)?[..],
     )
     .map_err(|e| format!("原提案损坏: {e}"))?;
-    let key = nodeclient::query::map_key("VotingEngine", "ProposalVotePlans", &pid.to_le_bytes());
+    let key = nodeclient::query::map_key("VoteEngine", "ProposalVotePlans", &pid.to_le_bytes());
     let raw = read(&key)?.ok_or("原投票计划缺失")?;
-    let plan = engingcore::types::VotePlanOf::<sp_runtime::AccountId32>::decode_all(
+    let plan = voteengine::types::VotePlanOf::<sp_runtime::AccountId32>::decode_all(
         &mut &decode_hex_storage(&raw)?[..],
     )
     .map_err(|e| format!("原投票计划损坏: {e}"))?;
-    let data_key = nodeclient::query::map_key("VotingEngine", "ProposalData", &pid.to_le_bytes());
+    let data_key = nodeclient::query::map_key("VoteEngine", "ProposalData", &pid.to_le_bytes());
     let data = read(&data_key)?
         .map(|v| {
             Vec::<u8>::decode_all(&mut &decode_hex_storage(&v)?[..]).map_err(|e| e.to_string())
@@ -719,7 +719,7 @@ pub(crate) fn read_frozen_vote_view(
             scope_error = Some("不属于节点原治理机构投票范围".into());
         }
         let key = nodeclient::query::double_map_key(
-            "VotingEngine",
+            "VoteEngine",
             "RoleVoters",
             &pid.to_le_bytes(),
             &role.encode(),
@@ -765,61 +765,7 @@ pub(crate) fn read_frozen_vote_view(
                 });
             }
         } else if proposal.status != 0 {
-            // 仅终态历史读取原始钱包布局，绝不将其转换为人员CID或新投票资格。 / Only the final history reads the original wallet layout, and never converts it into personnel CID or new voting qualifications.
-            let key = nodeclient::query::double_map_key(
-                "VotingEngine",
-                "VoterSnapshot",
-                &pid.to_le_bytes(),
-                &subject.encode(),
-            );
-            if let Some(raw) = read(&key)? {
-                let wallets =
-                    Vec::<[u8; 32]>::decode_all(&mut decode_hex_storage(&raw)?.as_slice())
-                        .map_err(|e| format!("历史原钱包快照损坏:{e}"))?;
-                if wallets.is_empty()
-                    || wallets.len() > 1989
-                    || wallets
-                        .iter()
-                        .collect::<std::collections::BTreeSet<_>>()
-                        .len()
-                        != wallets.len()
-                {
-                    return Err("历史钱包快照无效".into());
-                }
-                for wallet in wallets {
-                    let mut ticket = if proposal.kind == 0 {
-                        vec![1]
-                    } else {
-                        Vec::new()
-                    };
-                    ticket.extend((role.clone(), wallet).encode());
-                    let (pallet, item) = if proposal.kind == 0 {
-                        ("InternalVote", "InternalVotesByTicket")
-                    } else {
-                        ("JointVote", "JointVotesByTicket")
-                    };
-                    let key = nodeclient::query::double_map_key(
-                        pallet,
-                        item,
-                        &pid.to_le_bytes(),
-                        &ticket,
-                    );
-                    let (vote, vote_error) = match read(&key)
-                        .and_then(|raw| crate::tally::decode_option_vote(raw.as_deref()))
-                    {
-                        Ok(v) => (v, None),
-                        Err(e) => (None, Some(e)),
-                    };
-                    voters.push(FrozenVoter {
-                        person_cid: None,
-                        account_id: Some(format!("0x{}", hex::encode(wallet))),
-                        vote,
-                        vote_error,
-                    });
-                }
-            } else {
-                error = Some("历史快照已按原规则清理或缺失".into())
-            }
+            error = Some("终态提案的冻结人员快照缺失或已清理".into());
         } else {
             error = Some("冻结人员快照缺失，不能取得机构投票资格".into())
         }

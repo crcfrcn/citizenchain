@@ -2,18 +2,18 @@
 
 import { Channel } from '@tauri-apps/api/core';
 import { invoke } from "../client/tauri";
-import type { BootnodeKey, BootnodeOption, DesktopInstaller, DesktopUpdateProgress, GrandpaKey, OnChinaModuleId, NodeMode, NodeModeState, OnChinaPlatformState, RewardAccount, ChainStatus, NodeIdentity, NodeStatus, TotalIssuance, TotalStake, TotalFrozen, OtherTabsPayload, WhitepaperDocument } from "./types";
+import type { BootnodeKey, BootnodeOption, DesktopInstaller, DesktopUpdateProgress, GrandpaKey, OnStateModuleId, NodeMode, NodeModeState, RewardAccount, ChainStatus, NodeIdentity, NodeStatus, TotalIssuance, TotalStake, TotalFrozen, OtherTabsPayload, WhitepaperDocument } from "./types";
 import type { RuntimeConstitutionDocument } from "../guard/types";
 
 
 // 设置页专用 Tauri API。 / Set up the dedicated Tauri API on the page.
 export const settingsApi = {
+  moduleAutostart: () => invoke<ModuleAutostart[]>('get_module_autostart'),
+  setModuleAutostart: (moduleId: string, enabled: boolean) =>
+    invoke<void>('set_module_autostart', { moduleId, enabled }),
   getNodeMode: () => invoke<NodeModeState>('get_node_mode'),
   setNodeMode: (mode: NodeMode) => invoke<NodeModeState>('set_node_mode', { mode }),
-  getOnChinaPlatform: () => invoke<OnChinaPlatformState>('get_onchina_platform'),
-  openOnChinaModule: (moduleId: OnChinaModuleId) => invoke<void>('open_onchina_module', { moduleId }),
-  startOnChinaPlatform: () => invoke<OnChinaPlatformState>('start_onchina_platform'),
-  stopOnChinaPlatform: () => invoke<OnChinaPlatformState>('stop_onchina_platform'),
+  openOnStateModule: (moduleId: OnStateModuleId) => invoke<void>('open_onstate_module', { moduleId }),
   getRewardAccount: () => invoke<RewardAccount>('get_reward_account'),
   setRewardAccount: (cc58Address: string, unlockPassword: string) =>
     invoke<RewardAccount>('set_reward_account', {
@@ -22,9 +22,9 @@ export const settingsApi = {
     }),
   getBootnodeKey: () => invoke<BootnodeKey>('get_bootnode_key'),
   getGrandpaKey: () => invoke<GrandpaKey>('get_grandpa_key'),
-  getOnChinaHostKeyStatus: () => invoke<boolean>('get_onchina_host_key_status'),
-  setOnChinaHostKey: (key: string, unlockPassword: string) =>
-    invoke<void>('set_onchina_host_key', { key, unlockPassword }),
+  getOnStateHostKeyStatus: () => invoke<boolean>('get_onstate_host_key_status'),
+  setOnStateHostKey: (key: string, unlockPassword: string) =>
+    invoke<void>('set_onstate_host_key', { key, unlockPassword }),
   setBootnodeKey: (nodeKey: string, unlockPassword: string) =>
     invoke<BootnodeKey>('set_bootnode_key', { nodeKey, unlockPassword }),
   setGrandpaKey: (key: string, unlockPassword: string) =>
@@ -62,4 +62,26 @@ export const otherTabsApi = {
   getOtherTabsContent: () => invoke<OtherTabsPayload>('get_other_tabs_content'),
 
   getWhitepaperDocument: () => invoke<WhitepaperDocument>('get_whitepaper_document')
+};
+
+
+// 链上应用仅将安装模块的标识交给节点；浏览器网址由节点端核验。
+export type OnAppModule = {
+  id: string;
+  name: string;
+  icon: string;
+  iconData: string;
+  url: string;
+};
+
+export const onAppApi = {
+  modules: () => invoke<OnAppModule[]>('get_onapp_modules'),
+  open: (moduleId: string) => invoke<void>('open_onapp_module', { moduleId }),
+};
+
+export type ModuleAutostart = {
+  id: string;
+  name: string;
+  enabled: boolean;
+  fixed: boolean;
 };

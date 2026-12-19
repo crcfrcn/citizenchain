@@ -11,7 +11,7 @@ use super::*;
 use crate::configs::is_nrc_member;
 use crate::configs::*;
 use crate::Destroy;
-use engingcore::{CitizenIdentityReader, JointVoteResultCallback};
+use voteengine::{CitizenIdentityReader, JointVoteResultCallback};
 use entitybase::accounts::{InstitutionAsset, InstitutionAssetAction};
 use entitybase::InstitutionRoleAuthorizationQuery;
 use frame_support::traits::{Contains, Currency, FindAuthor};

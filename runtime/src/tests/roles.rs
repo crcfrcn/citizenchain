@@ -319,23 +319,23 @@ fn check_legislative_assignment_range(code: [u8; 4], min: u32, interior: u32, ma
             &cid_number,
             spec.min_members / 2 + 1,
         );
-        let vote_plan = engingcore::VotePlanOf::<AccountId>::try_new(
-            engingcore::BusinessActionId {
+        let vote_plan = voteengine::VotePlanOf::<AccountId>::try_new(
+            voteengine::BusinessActionId {
                 module_tag: b"test".to_vec().try_into().expect("owner fits"),
                 action_code: 0,
             },
             b"test".to_vec().try_into().expect("owner fits"),
-            engingcore::AuthorizationSubject::Institution(engingcore::RoleSubject {
+            voteengine::AuthorizationSubject::Institution(voteengine::RoleSubject {
                 cid_number: cid_number.clone(),
                 role_code: member_role_code.clone(),
             }),
-            vec![engingcore::AuthorizationSubject::Institution(
-                engingcore::RoleSubject {
+            vec![voteengine::AuthorizationSubject::Institution(
+                voteengine::RoleSubject {
                     cid_number: cid_number.clone(),
                     role_code: member_role_code.clone(),
                 },
             )],
-            engingcore::VotingEngineKind::Internal,
+            voteengine::VotingEngineKind::Internal,
             [0u8; 32],
         )
         .expect("valid singleton vote plan");
@@ -1493,7 +1493,7 @@ mod appointments {
                 ), publicentity::Error::<Runtime>::InstitutionPolicyDenied);
                 {
                     use codec::Encode;
-                    use engingcore::{InternalVoteResultCallback, ProposalExecutionOutcome};
+                    use voteengine::{InternalVoteResultCallback, ProposalExecutionOutcome};
                     let id = 7;
                     let proposal = entitybase::InstitutionGovernanceProposal {
                         institution_code: publicentity::Institutions::<Runtime>::get(&cid).unwrap().institution_code,
@@ -1503,15 +1503,15 @@ mod appointments {
                     let mut data = publicentity::MODULE_TAG.to_vec();
                     data.push(publicentity::ACTION_GOVERNANCE);
                     proposal.encode_to(&mut data);
-                    let data: frame_support::BoundedVec<_, <Runtime as engingcore::Config>::MaxProposalDataLen> = data.try_into().unwrap();
-                    engingcore::ProposalData::<Runtime>::insert(id, data);
-                    engingcore::CallbackExecutionScopes::<Runtime>::insert(id, ());
+                    let data: frame_support::BoundedVec<_, <Runtime as voteengine::Config>::MaxProposalDataLen> = data.try_into().unwrap();
+                    voteengine::ProposalData::<Runtime>::insert(id, data);
+                    voteengine::CallbackExecutionScopes::<Runtime>::insert(id, ());
                     let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
                     assert_eq!(publicentity::InternalVoteExecutor::<Runtime>::on_internal_vote_finalized(id, true),
                         Ok(ProposalExecutionOutcome::FatalFailed));
                     assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
-                    engingcore::CallbackExecutionScopes::<Runtime>::remove(id);
-                    engingcore::ProposalData::<Runtime>::remove(id);
+                    voteengine::CallbackExecutionScopes::<Runtime>::remove(id);
+                    voteengine::ProposalData::<Runtime>::remove(id);
                 }
                 assert!(PublicEntity::appointment_signers(&wallets[0], &cid, &cid, &target_role, &accepted.change).is_none());
 

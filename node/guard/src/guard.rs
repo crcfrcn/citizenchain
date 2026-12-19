@@ -238,6 +238,7 @@ impl GenesisState {
             ("CitizenIssue", "CitizenIssuance"),
             ("Genesis", "GenesisPallet"),
             ("Offchain", "OffchainTransaction"),
+            ("VoteEngine", "VotingEngine"),
         ] {
             let (from, to) = if frozen {
                 (current, original)

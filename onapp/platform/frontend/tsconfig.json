@@ -1,0 +1,22 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "paths": {
+      "react": ["../../../onstate/platform/frontend/node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime": ["../../../onstate/platform/frontend/node_modules/@types/react/jsx-runtime.d.ts"],
+      "react/jsx-dev-runtime": ["../../../onstate/platform/frontend/node_modules/@types/react/jsx-dev-runtime.d.ts"],
+      "react-dom/client": ["../../../onstate/platform/frontend/node_modules/@types/react-dom/client.d.ts"],
+      "antd": ["../../../onstate/platform/frontend/node_modules/antd"],
+      "@gmb/protocol": ["../../../onstate/platform/frontend/node_modules/@gmb/protocol"],
+      "@testing-library/react": ["../../../node/frontend/node_modules/@testing-library/react"],
+      "vitest": ["../../../node/frontend/node_modules/vitest"]
+    }
+  },
+  "include": ["*.tsx"]
+}

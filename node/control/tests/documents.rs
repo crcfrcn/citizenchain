@@ -56,7 +56,7 @@ fn chapter_five_matches_current_module_groups() {
         .filter(|line| line.starts_with("## 5."))
         .collect();
     let groups = [
-        "Genesis", "votingengine", "govern", "public", "entity", "issuance", "transaction", "other",
+        "Genesis", "vote", "govern", "public", "entity", "issuance", "trade", "other",
     ];
     assert_eq!(headings.len(), groups.len());
     for (index, (heading, name)) in headings.iter().zip(groups).enumerate() {

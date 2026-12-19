@@ -19,10 +19,10 @@ sp-io = { workspace = true }
 sp-runtime = { workspace = true }
 sp-std = { workspace = true }
 
-engingcore = { path = "../../votingengine/engingcore", default-features = false }
+voteengine = { path = "../../vote/voteengine", default-features = false }
 identity = { path = "../../other/identity", default-features = false }
-legislatevote = { path = "../../votingengine/legislatevote", default-features = false }
-onchain = { path = "../../transaction/onchain", default-features = false }
+legislatevote = { path = "../../vote/legislatevote", default-features = false }
+onchain = { path = "../../trade/onchain", default-features = false }
 genesis = { path = "../../genesis", default-features = false }
 entitybase = { path = "../entitybase", default-features = false }
 manage = { path = "../../govern/manage", default-features = false }
@@ -49,7 +49,7 @@ std = [
     "sp-runtime/std",
     "sp-std/std",
 
-    "engingcore/std",
+    "voteengine/std",
     "identity/std",
     "legislatevote/std",
     "onchain/std",
@@ -62,4 +62,4 @@ std = [
 pallet-balances = { workspace = true, default-features = true }
 sp-core = { workspace = true, default-features = true }
 sp-io = { workspace = true, default-features = true }
-internalvote = { path = "../../votingengine/internalvote", default-features = false }
+internalvote = { path = "../../vote/internalvote", default-features = false }

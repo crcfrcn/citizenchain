@@ -1077,7 +1077,7 @@ fn upgrade_test_config(handle: tokio::runtime::Handle) -> (Configuration, Vec<u8
     let mut ext = sp_state_machine::BasicExternalities::new(storage);
     let (cid, role) = ext.execute_with(|| {
         let (cid, _) = publicentity::Institutions::<runtime::Runtime>::iter()
-            .find(|(_, info)| info.institution_code == engingcore::types::NRC).expect("隔离创世NRC");
+            .find(|(_, info)| info.institution_code == voteengine::types::NRC).expect("隔离创世NRC");
         let (role, definition) = publicentity::InstitutionRoles::<runtime::Runtime>::iter_prefix(&cid)
             .find(|(role, _)| role.as_slice() == entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER)
             .expect("隔离创世NRC委员岗位");

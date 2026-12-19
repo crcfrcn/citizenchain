@@ -12,7 +12,7 @@ use genesis::{accounts::RESERVED_NAME_PAY, core_const::OnchainFeeCharger};
 use scale_info::TypeInfo;
 use sp_runtime::traits::{CheckedAdd, Zero};
 
-use engingcore::{
+use voteengine::{
     types::{
         AuthorizationSubject, BusinessActionId, CidNumber, InstitutionCode, RoleCode, RoleSubject,
         VotePlanOf, VotingEngineKind, NRC, PRB, PRC,
@@ -53,17 +53,17 @@ pub mod pallet {
     use super::*;
     use crate::weights::WeightInfo;
     use entitybase::InstitutionMultisigQuery;
-    use engingcore::InternalVoteEngine;
+    use voteengine::InternalVoteEngine;
 
     #[pallet::config]
-    pub trait Config: frame_system::Config + engingcore::Config {
+    pub trait Config: frame_system::Config + voteengine::Config {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
 
         type Currency: Currency<Self::AccountId>;
 
         /// 通过统一内部投票引擎创建提案，返回真实 proposal_id。 / Create a proposal through a unified internal voting engine and return the real proposal_id.
-        type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
+        type InternalVoteEngine: voteengine::InternalVoteEngine<Self::AccountId>;
 
         /// 机构岗位业务授权真源，由 runtime 路由到公权或私权机构目录。 / The real source of the business authorization of the institutional position is routed from runtime to the directory of public or private institutions.
         type InstitutionRoleAuthorization: entitybase::InstitutionRoleAuthorizationQuery<
@@ -86,7 +86,7 @@ pub mod pallet {
     #[pallet::pallet]
     pub struct Pallet<T>(_);
 
-    // 提案数据、元数据、活跃提案列表均已移至 engingcore 统一管控。 / Proposal data, metadata and active proposal list have been moved to engingcore unified control.
+    // 提案数据、元数据、活跃提案列表均已移至 voteengine 统一管控。 / Proposal data, metadata and active proposal list have been moved to voteengine unified control.
 
     #[pallet::event]
     #[pallet::generate_deposit(pub(super) fn deposit_event)]
@@ -228,9 +228,9 @@ pub mod pallet {
             .map(|role| {
                 Ok(AuthorizationSubject::Institution(RoleSubject {
                     cid_number: CidNumber::try_from(role.cid_number)
-                        .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
+                        .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?,
                     role_code: RoleCode::try_from(role.role_code)
-                        .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
+                        .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?,
                 }))
             })
             .collect::<Result<Vec<_>, sp_runtime::DispatchError>>()?;
@@ -242,7 +242,7 @@ pub mod pallet {
             > = crate::MODULE_TAG
                 .to_vec()
                 .try_into()
-                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
+                .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?;
             VotePlanOf::<T::AccountId>::try_new(
                 BusinessActionId {
                     module_tag: owner.clone(),
@@ -251,22 +251,22 @@ pub mod pallet {
                 owner,
                 AuthorizationSubject::Institution(RoleSubject {
                     cid_number: CidNumber::try_from(cid_number.to_vec())
-                        .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
+                        .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?,
                     role_code: RoleCode::try_from(proposer_role_code.to_vec())
-                        .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
+                        .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?,
                 }),
                 voter_subjects,
                 VotingEngineKind::Internal,
                 sp_io::hashing::blake2_256(encoded),
             )
-            .map_err(|_| engingcore::Error::<T>::InvalidVotePlan.into())
+            .map_err(|_| voteengine::Error::<T>::InvalidVotePlan.into())
         }
 
         pub(crate) fn try_execute_destroy_from_action(
             proposal_id: u128,
             action: DestroyAction<T::AccountId, BalanceOf<T>>,
         ) -> DispatchResult {
-            let proposal = engingcore::Pallet::<T>::proposals(proposal_id)
+            let proposal = voteengine::Pallet::<T>::proposals(proposal_id)
                 .ok_or(Error::<T>::ProposalActionNotFound)?;
             let actual_org = T::InstitutionQuery::lookup_org(&action.institution_account_id)
                 .ok_or(Error::<T>::InvalidInstitution)?;
@@ -275,8 +275,8 @@ pub mod pallet {
             // PASSED 是可执行/可重试态；每次自动执行和统一重试都重新绑定 / PASSED is an executable/retryable state; each automatic execution and unified retry is rebound.
             // owner、投票模式、机构码、机构账户和 CID，不能只信任业务载荷。 / Owner, voting mode, institution code, institution account and CID cannot only trust the business load.
             ensure!(
-                engingcore::Pallet::<T>::is_callback_execution_scope(proposal_id)
-                    && engingcore::Pallet::<T>::is_proposal_owner(proposal_id, crate::MODULE_TAG,)
+                voteengine::Pallet::<T>::is_callback_execution_scope(proposal_id)
+                    && voteengine::Pallet::<T>::is_proposal_owner(proposal_id, crate::MODULE_TAG,)
                     && proposal.kind == PROPOSAL_KIND_INTERNAL
                     && proposal.stage == STAGE_INTERNAL
                     && proposal.status == STATUS_PASSED
@@ -348,7 +348,7 @@ pub mod pallet {
 // ──── 投票终态回调:把已通过的销毁提案落地到链上 ──── / ──—— Voting end-state callback: put the approved destruction proposal on the chain ────
 //
 // 投票统一由投票引擎承担,提案通过(或否决)经 / The voting is unified by the voting engine, and the proposal is approved (or rejected) after
-// [`engingcore::InternalVoteResultCallback`] 广播回来。 / [`engingcore::InternalVoteResultCallback`] Broadcast back.
+// [`voteengine::InternalVoteResultCallback`] 广播回来。 / [`voteengine::InternalVoteResultCallback`] Broadcast back.
 // 本 Executor 按 `MODULE_TAG` 前缀认领本模块的提案,非己方返回 Ignored。 / This Executor Claims The Proposal Of This Module With The Prefix `MODULE_TAG`, And Returns Ignored If It Is Not Your Own.
 pub struct InternalVoteExecutor<T>(core::marker::PhantomData<T>);
 
@@ -357,9 +357,9 @@ impl<T: pallet::Config> InternalVoteResultCallback for InternalVoteExecutor<T> {
         proposal_id: u128,
         approved: bool,
     ) -> Result<ProposalExecutionOutcome, sp_runtime::DispatchError> {
-        let raw = match engingcore::Pallet::<T>::get_proposal_data(proposal_id) {
+        let raw = match voteengine::Pallet::<T>::get_proposal_data(proposal_id) {
             Some(raw)
-                if engingcore::Pallet::<T>::is_proposal_owner(proposal_id, crate::MODULE_TAG)
+                if voteengine::Pallet::<T>::is_proposal_owner(proposal_id, crate::MODULE_TAG)
                     && raw.starts_with(crate::MODULE_TAG) =>
             {
                 raw

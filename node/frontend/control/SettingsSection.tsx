@@ -4,7 +4,7 @@ import {useTranslation} from 'react-i18next';
 
 import { rolesApi } from "../institution/roles";
 import { MetricHelp } from "../desktop/MetricHelp";
-import { homeNodeApi, settingsApi } from "./api";
+import { homeNodeApi, settingsApi, type ModuleAutostart } from "./api";
 import { RewardAccountSection } from "./RewardAccountSection";
 import { NodeModeSection } from "./NodeModeSection";
 import { NodeKeySection } from "./NodeKeySection";
@@ -24,6 +24,66 @@ const PROTOCOL_HELP = [
   '公民协议升级后的版本与宪法守卫和节点守卫冲突的，节点可拒绝新版协议并形成硬分叉。',
   '节点程序的宪法守卫和节点守卫是公民链节点拒绝非法协议的防火墙，新版公民协议必须遵守宪法守卫和节点守卫。',
 ];
+
+const publicModules = ['citizenpay', 'registry', 'legislation', 'judicial'];
+
+function AutostartSettings() {
+  const [open, setOpen] = useState(false);
+  const [options, setOptions] = useState<ModuleAutostart[]>([]);
+  const [saving, setSaving] = useState<string[]>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    let active = true;
+    settingsApi.moduleAutostart().then(items => {
+      if (active) setOptions(items);
+    }).catch(error => {
+      console.error('读取默认启动模块失败', error);
+    });
+    return () => { active = false; };
+  }, [open]);
+
+  async function update(id: string, enabled: boolean) {
+    setSaving(items => [...items, id]);
+    try {
+      await settingsApi.setModuleAutostart(id, enabled);
+      setOptions(items => items.map(item => item.id === id ? { ...item, enabled } : item));
+    } catch (error) {
+      console.error('保存默认启动模块失败', id, error);
+    } finally {
+      setSaving(items => items.filter(item => item !== id));
+    }
+  }
+
+  function checkbox(item: ModuleAutostart) {
+    return <label key={item.id}>
+      <input type="checkbox" checked={item.enabled} disabled={item.fixed || saving.includes(item.id)}
+        onChange={event => { void update(item.id, event.currentTarget.checked); }} />
+      <span>{t(item.name)}</span>
+    </label>;
+  }
+
+  return <>
+    <section className="section settings-autostart">
+      <span>{t("默认启动")}</span>
+      <button type="button" onClick={() => setOpen(true)}>{t("设置")}</button>
+    </section>
+    {open && <div className="settings-confirm-mask" onClick={() => setOpen(false)}>
+      <div className="settings-confirm settings-autostart-dialog" role="dialog" aria-modal="true"
+        aria-labelledby="autostart-title" onClick={event => event.stopPropagation()}
+        onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+        <div className="settings-autostart-header">
+          <h3 id="autostart-title">{t("设置默认启动模块")}</h3>
+          <button type="button" aria-label={t("关闭")} autoFocus onClick={() => setOpen(false)}>×</button>
+        </div>
+        <div className="settings-autostart-columns">
+          <div>{options.filter(item => !publicModules.includes(item.id)).map(checkbox)}</div>
+          <div>{options.filter(item => publicModules.includes(item.id)).map(checkbox)}</div>
+        </div>
+      </div>
+    </div>}
+  </>;
+}
 
 export function SettingsSection({
   desktopUpdateInfo,
@@ -64,6 +124,7 @@ export function SettingsSection({
   return (
     <>
       <NodeModeSection nodeMode={nodeMode} onUpdated={setNodeMode} />
+      <AutostartSettings />
       <RewardAccountSection
         rewardAccount={rewardAccount}
         onUpdated={setRewardAccount}

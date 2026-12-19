@@ -35,7 +35,7 @@ mod runtime {
     pub type System = frame_system;
 
     #[runtime::pallet_index(1)]
-    pub type VotingEngine = engingcore;
+    pub type VoteEngine = voteengine;
 
     #[runtime::pallet_index(99)]
     pub type InternalVote = internalvote;
@@ -126,35 +126,35 @@ impl TestJointVoteEngine {
 
     fn store_data(
         proposal_id: u128,
-        vote_plan: engingcore::types::VotePlanOf<AccountId32>,
+        vote_plan: voteengine::types::VotePlanOf<AccountId32>,
         data: Vec<u8>,
     ) -> Result<(), DispatchError> {
         let bounded_data: frame_support::BoundedVec<
             u8,
-            <Test as engingcore::Config>::MaxProposalDataLen,
+            <Test as voteengine::Config>::MaxProposalDataLen,
         > = data
             .try_into()
             .map_err(|_| DispatchError::Other("proposal data too large"))?;
-        let owner: frame_support::BoundedVec<u8, <Test as engingcore::Config>::MaxModuleTagLen> =
+        let owner: frame_support::BoundedVec<u8, <Test as voteengine::Config>::MaxModuleTagLen> =
             vote_plan
                 .proposal_owner
                 .to_vec()
                 .try_into()
                 .map_err(|_| DispatchError::Other("module tag too large"))?;
-        engingcore::ProposalData::<Test>::insert(proposal_id, bounded_data);
-        engingcore::ProposalOwner::<Test>::insert(proposal_id, owner);
-        engingcore::ProposalVotePlans::<Test>::insert(proposal_id, vote_plan);
+        voteengine::ProposalData::<Test>::insert(proposal_id, bounded_data);
+        voteengine::ProposalOwner::<Test>::insert(proposal_id, owner);
+        voteengine::ProposalVotePlans::<Test>::insert(proposal_id, vote_plan);
         Ok(())
     }
 }
 
-impl engingcore::JointVoteEngine<AccountId32> for TestJointVoteEngine {
+impl voteengine::JointVoteEngine<AccountId32> for TestJointVoteEngine {
     // 测试 mock 模拟投票引擎“已准备好投票上下文”的创建入口， / Test the creation entrance of mock voting engine "ready voting context",
     // upgrade 测试不再传入人口快照或联合签名材料。 / The upgrade test no longer transmits population snapshots or joint signature materials.
     fn create_joint_proposal_with_data(
         _who: AccountId32,
         _actor_cid_number: Vec<u8>,
-        vote_plan: engingcore::types::VotePlanOf<AccountId32>,
+        vote_plan: voteengine::types::VotePlanOf<AccountId32>,
         data: Vec<u8>,
     ) -> Result<u128, DispatchError> {
         let hash = <Test as frame_system::Config>::Hashing::hash(data.as_slice());
@@ -169,7 +169,7 @@ impl engingcore::JointVoteEngine<AccountId32> for TestJointVoteEngine {
     fn create_joint_proposal_with_data_and_object(
         who: AccountId32,
         actor_cid_number: Vec<u8>,
-        vote_plan: engingcore::types::VotePlanOf<AccountId32>,
+        vote_plan: voteengine::types::VotePlanOf<AccountId32>,
         data: Vec<u8>,
         object_kind: u8,
         object_data: Vec<u8>,
@@ -186,14 +186,14 @@ impl engingcore::JointVoteEngine<AccountId32> for TestJointVoteEngine {
         let object_hash = <Test as frame_system::Config>::Hashing::hash(&object_data);
         let bounded_object: frame_support::BoundedVec<
             u8,
-            <Test as engingcore::Config>::MaxProposalObjectLen,
+            <Test as voteengine::Config>::MaxProposalObjectLen,
         > = object_data
             .try_into()
             .map_err(|_| DispatchError::Other("proposal object too large"))?;
-        engingcore::ProposalObject::<Test>::insert(proposal_id, bounded_object);
-        engingcore::ProposalObjectMeta::<Test>::insert(
+        voteengine::ProposalObject::<Test>::insert(proposal_id, bounded_object);
+        voteengine::ProposalObjectMeta::<Test>::insert(
             proposal_id,
-            engingcore::ProposalObjectMetadata {
+            voteengine::ProposalObjectMetadata {
                 kind: object_kind,
                 object_len,
                 object_hash,
@@ -210,10 +210,10 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
+// 本模块验证业务状态转换；有界预算由voteengine专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated voteengine tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
-impl engingcore::Config for Test {
+impl voteengine::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type MaxVoteNonceLength = ConstU32<64>;
     type MaxVoteSignatureLength = ConstU32<64>;
@@ -247,21 +247,21 @@ impl engingcore::Config for Test {
 }
 
 pub struct TestInternalVoteProvider;
-impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
+impl voteengine::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
 
 
 
 }
 impl TestInternalVoteProvider {
     fn fixture_is_appointed(
-        institution_code: engingcore::InstitutionCode,
+        institution_code: voteengine::InstitutionCode,
         cid_number: &[u8],
         who: &AccountId32,
     ) -> bool {
-        (institution_code == engingcore::types::NRC
+        (institution_code == voteengine::types::NRC
             && cid_number == nrc_cid().as_slice()
             && *who == nrc_admin())
-            || (institution_code == engingcore::types::PRC
+            || (institution_code == voteengine::types::PRC
                 && cid_number == prc_cid().as_slice()
                 && *who == prc_admin())
     }
@@ -310,10 +310,10 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
     }
 }
 
-impl engingcore::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleAuthorization {
+impl voteengine::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleAuthorization {
     fn is_active_assignment(cid_number: &[u8], who: &AccountId32, role_code: &[u8]) -> bool {
         role_code == entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
-            && [engingcore::types::NRC, engingcore::types::PRC]
+            && [voteengine::types::NRC, voteengine::types::PRC]
                 .into_iter()
                 .any(|code| {
                     TestInternalVoteProvider::fixture_is_appointed(code, cid_number, who)
@@ -329,7 +329,7 @@ impl TestInstitutionRoleAuthorization {
     fn fixture_wallets_for_role(cid_number: &[u8], role_code: &[u8]) -> Vec<AccountId32> {
         [nrc_admin(), prc_admin()]
             .into_iter()
-            .filter(|admin| <Self as engingcore::InstitutionRoleProvider<AccountId32>>::is_active_assignment(cid_number, admin, role_code))
+            .filter(|admin| <Self as voteengine::InstitutionRoleProvider<AccountId32>>::is_active_assignment(cid_number, admin, role_code))
             .collect()
     }
 }
@@ -416,7 +416,7 @@ fn prc_admin() -> AccountId32 {
     AccountId32::new([3u8; 32])
 }
 
-fn nrc_cid() -> engingcore::types::CidNumber {
+fn nrc_cid() -> voteengine::types::CidNumber {
     genesis::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
@@ -425,7 +425,7 @@ fn nrc_cid() -> engingcore::types::CidNumber {
         .expect("NRC CID fits runtime bound")
 }
 
-fn prc_cid() -> engingcore::types::CidNumber {
+fn prc_cid() -> voteengine::types::CidNumber {
     genesis::cid::country::country_cb::COUNTRY_CB[1]
         .cid_number
         .as_bytes()
@@ -434,7 +434,7 @@ fn prc_cid() -> engingcore::types::CidNumber {
         .expect("PRC CID fits runtime bound")
 }
 
-fn committee_role() -> engingcore::types::RoleCode {
+fn committee_role() -> voteengine::types::RoleCode {
     entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
         .to_vec()
         .try_into()
@@ -456,7 +456,7 @@ fn code_ok() -> pallet::CodeOf<Test> {
 
 /// 从 ProposalData 读取并跳过 MODULE_TAG 后 decode 提案摘要。 / Decode the proposal summary after reading and skipping MODULE_TAG from ProposalData.
 fn decode_proposal(proposal_id: u128) -> pallet::Proposal<Test> {
-    let raw = engingcore::Pallet::<Test>::get_proposal_data(proposal_id)
+    let raw = voteengine::Pallet::<Test>::get_proposal_data(proposal_id)
         .expect("proposal data should exist");
     let tag = crate::MODULE_TAG;
     assert!(
@@ -481,18 +481,18 @@ fn propose_ok() {
 /// 测试 mock 的 TestJointVoteEngine 不创建真实 Proposals 条目， / TestJointVoteEngine of test mock does not create real Proposals entries,
 /// 需手工补一个以模拟真实回调上下文。 / You need to make up one manually to simulate the real callback context.
 fn insert_engine_proposal(proposal_id: u128) {
-    insert_engine_proposal_with_status(proposal_id, engingcore::STATUS_PASSED);
+    insert_engine_proposal_with_status(proposal_id, voteengine::STATUS_PASSED);
 }
 
 fn insert_engine_proposal_with_status(proposal_id: u128, status: u8) {
-    insert_engine_proposal_with_stage_and_status(proposal_id, engingcore::STAGE_JOINT, status);
+    insert_engine_proposal_with_stage_and_status(proposal_id, voteengine::STAGE_JOINT, status);
 }
 
 fn insert_engine_proposal_with_stage_and_status(proposal_id: u128, stage: u8, status: u8) {
-    engingcore::pallet::Proposals::<Test>::insert(
+    voteengine::pallet::Proposals::<Test>::insert(
         proposal_id,
-        engingcore::Proposal {
-            kind: engingcore::PROPOSAL_KIND_JOINT,
+        voteengine::Proposal {
+            kind: voteengine::PROPOSAL_KIND_JOINT,
             stage,
             status,
             internal_code: None,
@@ -508,7 +508,7 @@ fn insert_engine_proposal_with_stage_and_status(proposal_id: u128, stage: u8, st
             subject_cid_numbers: Default::default(),
             start: 0u64,
             end: 100u64,
-            // 这是 engingcore::Proposal 的固定字段，非 upgrade 入参。 / This is a fixed field of engingcore::Proposal, not upgrade input.
+            // 这是 voteengine::Proposal 的固定字段，非 upgrade 入参。 / This is a fixed field of voteengine::Proposal, not upgrade input.
         },
     );
 }
@@ -516,21 +516,21 @@ fn insert_engine_proposal_with_stage_and_status(proposal_id: u128, stage: u8, st
 fn call_joint_callback(
     proposal_id: u128,
     approved: bool,
-) -> Result<engingcore::ProposalExecutionOutcome, DispatchError> {
-    engingcore::pallet::CallbackExecutionScopes::<Test>::insert(proposal_id, ());
+) -> Result<voteengine::ProposalExecutionOutcome, DispatchError> {
+    voteengine::pallet::CallbackExecutionScopes::<Test>::insert(proposal_id, ());
     let result = Upgrade::on_joint_vote_finalized(proposal_id, approved);
-    engingcore::pallet::CallbackExecutionScopes::<Test>::remove(proposal_id);
+    voteengine::pallet::CallbackExecutionScopes::<Test>::remove(proposal_id);
     match result {
         Ok(outcome) => {
             if approved {
-                engingcore::pallet::Proposals::<Test>::mutate(proposal_id, |maybe| {
+                voteengine::pallet::Proposals::<Test>::mutate(proposal_id, |maybe| {
                     if let Some(proposal) = maybe {
                         proposal.status = match outcome {
-                            engingcore::ProposalExecutionOutcome::Executed => {
-                                engingcore::STATUS_EXECUTED
+                            voteengine::ProposalExecutionOutcome::Executed => {
+                                voteengine::STATUS_EXECUTED
                             }
-                            engingcore::ProposalExecutionOutcome::FatalFailed => {
-                                engingcore::STATUS_EXECUTION_FAILED
+                            voteengine::ProposalExecutionOutcome::FatalFailed => {
+                                voteengine::STATUS_EXECUTION_FAILED
                             }
                             _ => proposal.status,
                         };
@@ -546,16 +546,16 @@ fn call_joint_callback(
 mod unit;
 
 pub struct TestPersonIdentity;
-impl engingcore::CitizenIdentityReader<AccountId32> for TestPersonIdentity {
+impl voteengine::CitizenIdentityReader<AccountId32> for TestPersonIdentity {
 
-    fn person_cid(who: &AccountId32) -> Option<engingcore::CidNumber> {
+    fn person_cid(who: &AccountId32) -> Option<voteengine::CidNumber> {
         codec::Encode::encode(who).try_into().ok()
     }
 
-    fn person_account(cid: &engingcore::CidNumber) -> Option<AccountId32> {
+    fn person_account(cid: &voteengine::CidNumber) -> Option<AccountId32> {
         let bytes: [u8; 32] = cid.as_slice().try_into().ok()?;
         Some(AccountId32::new(bytes))
     }
-    fn voting_subject(_: &AccountId32, _: &engingcore::PopulationScope) -> Option<engingcore::CitizenSubject<AccountId32>> { None }
-    fn candidate_subject(_: &AccountId32, _: &engingcore::PopulationScope) -> Option<engingcore::CitizenSubject<AccountId32>> { None }
+    fn voting_subject(_: &AccountId32, _: &voteengine::PopulationScope) -> Option<voteengine::CitizenSubject<AccountId32>> { None }
+    fn candidate_subject(_: &AccountId32, _: &voteengine::PopulationScope) -> Option<voteengine::CitizenSubject<AccountId32>> { None }
 }

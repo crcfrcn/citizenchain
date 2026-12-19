@@ -1,5 +1,6 @@
 // 验证机构岗位与升级提案交互、IPC参数及失败重试状态。 / Verify the interaction between the position of the institution and the upgrade proposal, IPC parameters and failure retry status.
 
+import { signingQrLifetimeSeconds } from './setup';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -195,8 +196,6 @@ const powParams = {
   adjustmentInterval: 20, maxAdjustUpFactor: 2, maxAdjustDownDivisor: 2,
 };
 
-const grandpaFixtureTtlSeconds = 600;
-
 function mockTransferInstitution(orgType: number) {
   mocks.invoke.mockImplementation(async (command: string) => {
     switch (command) {
@@ -225,12 +224,11 @@ function mockTransferInstitution(orgType: number) {
       case 'build_grandpa_key_change_request': return { draftId: 'grandpa-draft', newPublicKey: accountId('08'),
         signers: [{ role: 'SYSTEM_ADINISTRATOR', person: 'fixture-person', account: signerAccountId }] };
       case 'build_grandpa_key_approval': return { requestId: 'approval',
-        requestJson: JSON.stringify({ e: Math.floor(Date.now() / 1000) + grandpaFixtureTtlSeconds }) };
+        requestJson: JSON.stringify({ e: Math.floor(Date.now() / 1000) + signingQrLifetimeSeconds }) };
       case 'accept_grandpa_key_approval': return true;
       case 'prepare_grandpa_key_submission':
       case 'build_propose_upgrade_request': {
-        const ttl = command === 'prepare_grandpa_key_submission' ? grandpaFixtureTtlSeconds : 300;
-        return { requestId: 'governance-request', requestJson: JSON.stringify({ e: Math.floor(Date.now() / 1000) + ttl }), expectedPayloadHash: 'hash',
+        return { requestId: 'governance-request', requestJson: JSON.stringify({ e: Math.floor(Date.now() / 1000) + signingQrLifetimeSeconds }), expectedPayloadHash: 'hash',
           signNonce: 1, signBlockNumber: 2, newPublicKey: accountId('08') };
       }
       case 'submit_grandpa_key_change':
@@ -238,7 +236,7 @@ function mockTransferInstitution(orgType: number) {
         return { txHash: '0x1234' };
     }
     if (command.startsWith('build_multisig_')) {
-      return { requestId: 'request', requestJson: JSON.stringify({e:Math.floor(Date.now()/1000)+300}), expectedPayloadHash: 'hash', signNonce: 1, signBlockNumber: 2 };
+      return { requestId: 'request', requestJson: JSON.stringify({e:Math.floor(Date.now()/1000)+signingQrLifetimeSeconds}), expectedPayloadHash: 'hash', signNonce: 1, signBlockNumber: 2 };
     }
     if (command.startsWith('submit_multisig_')) return { txHash: '0x1234' };
   });
@@ -690,60 +688,19 @@ function assignmentState(orgType=0){
 function mockAssignmentCalls(implementation:(command:string,args:{cidNumber:string})=>unknown){
  mocks.invoke.mockImplementation(async(c,args)=>c==='get_account_balances'?{}:implementation(c,args));
 }
-it('储备机构名册达到本机构联署门槛后才生成交易签名并提交', async () => {
- const state=assignmentState(1);
- const memberRole=state.roles[0];
- const representative=state.roles[1];
- Object.assign(memberRole,{minimumAssignments:7,seats:9,assignments:[]});
- const administrators=Array.from({length:4},(_,index)=>({
-  ...representative.assignments[0],personCid:`admin-${index}`,accountId:accountId(`0${index+2}`),
- }));
- state.roles.push({...representative,roleCode:'SYSTEM_ADINISTRATOR',assignments:administrators});
- const roster=state.roles.slice(1).flatMap(role=>role.assignments.map(person=>({
-  role:role.roleCode,person:person.personCid,account:person.accountId,
- })));
- const transaction={requestId:'tx-request',requestJson:'transaction-qr',expectedPayloadHash:'hash',signNonce:3};
- const people=Array.from({length:7},(_,index)=>`member-${index}`);
- const proofs=['approval-1','approval-2','approval-3'];
- let signingCount=0;
- mockAssignmentCalls(command=>{
-  switch(command){
-   case 'get_institution_roles': return state;
-   case 'get_role_access': return [];
-   case 'review_reserve_appointment': return {requestHex:'full-roster',expiresAt:Date.now()/1000+300,signers:roster};
-   case 'build_reserve_appointment_approval': return 'approval-qr';
-   case 'verify_reserve_appointment_approval': return proofs[signingCount++];
-   case 'prepare_reserve_appointment': return transaction;
-   case 'submit_reserve_appointment': return {txHash:'0xabc'};
-   default: throw new Error(`未预期的调用 ${command}`);
-  }
+it.each([0, 1, 2])('机构类型 %i 的任职列表只提供本机激活', async orgType => {
+ const state = assignmentState(orgType);
+ Object.assign(state.roles[0], { minimumAssignments: 7 });
+ mockAssignmentCalls(command => {
+  if (command === 'get_institution_roles') return state;
+  if (command === 'get_role_access') return [];
+  throw new Error(`未预期的调用 ${command}`);
  });
- const view=render(<AssignmentsPage orgType={1} cidNumber="role-test" accountRef={{cidNumber:'role-test'}} onBack={()=>{}}/>);
+ const view = render(<AssignmentsPage orgType={orgType} cidNumber="role-test" accountRef={{cidNumber:'role-test'}} onBack={()=>{}}/>);
  try {
-  fireEvent.click(await screen.findByRole('button',{name:'调整任职名册'}));
-  const panel=within(screen.getByRole('region',{name:'任职联署'}));
-  const review=panel.getByRole('button',{name:'审阅名册'}) as HTMLButtonElement;
-  expect(review.disabled).toBe(true);
-  fireEvent.change(panel.getByRole('textbox',{name:/目标名册/}),{target:{value:people.join('\n')}});
-  fireEvent.click(review);
-  expect(mocks.invoke).toHaveBeenCalledWith('review_reserve_appointment',{
-   cid:'role-test',role:'LR',account:signerAccountId,people,
-  });
-  const submit=await panel.findByRole('button',{name:'签名并提交'}) as HTMLButtonElement;
-  for(const person of [roster[0].person,'admin-0','admin-1']){
-   expect(submit.disabled).toBe(true);
-   fireEvent.click(panel.getByRole('button',{name:new RegExp(`${person} 收签`)}));
-   fireEvent.click(await panel.findByRole('button',{name:'扫描激活响应'}));
-   await panel.findByRole('button',{name:new RegExp(`${person} 已签署`)});
-  }
-  expect(submit.disabled).toBe(false);
-  fireEvent.click(submit);
-  fireEvent.click(await panel.findByRole('button',{name:'扫描激活响应'}));
-  expect((await screen.findByRole('status')).textContent).toContain('0xabc');
-  expect(mocks.invoke).toHaveBeenCalledWith('submit_reserve_appointment',{
-   cid:'role-test',role:'LR',account:signerAccountId,requestHex:'full-roster',proofs,
-   requestId:'tx-request',expectedPayloadHash:'hash',signNonce:3,responseJson:'模拟签名响应',
-  });
+  expect((await screen.findAllByRole('button', { name: '激活' })).length).toBeGreaterThan(0);
+  expect(screen.queryByRole('button', { name: '调整任职名册' })).toBeNull();
+  expect(screen.queryByRole('button', { name: '系统岗位任免' })).toBeNull();
  } finally {
   view.unmount();
  }

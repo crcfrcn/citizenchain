@@ -43,7 +43,7 @@ impl<T: Config> Pallet<T> {
     ) -> DispatchResult {
         let person = CidNumberOf::<T>::try_from(raw_person)
             .map_err(|_| Error::<T>::InvalidAssignmentPerson)?;
-        let citizen = engingcore::CidNumber::try_from(person.to_vec())
+        let citizen = voteengine::CidNumber::try_from(person.to_vec())
             .map_err(|_| Error::<T>::InvalidAssignmentPerson)?;
         ensure!(
             Self::has_candidate_identity(&citizen)

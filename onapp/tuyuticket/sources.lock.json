@@ -1,0 +1,11 @@
+{
+  "repository": "https://github.com/tuyutata/Hi.Events.git",
+  "commit": "048243e2a99a65c8e77fc6f3cb44de158169855e",
+  "php": "8.4.24",
+  "yarn": "1.22.22",
+  "postgres": {
+    "version": "19.0",
+    "repository": "https://github.com/postgres/postgres.git",
+    "commit": "5c839a2a08b9b87a349be97371fac6c5a2873b10"
+  }
+}

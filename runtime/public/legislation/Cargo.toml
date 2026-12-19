@@ -19,8 +19,8 @@ sp-runtime = { workspace = true }
 sp-io = { workspace = true }
 
 genesis = { path = "../../genesis", default-features = false }
-engingcore = { path = "../../votingengine/engingcore", default-features = false }
-legislatevote = { path = "../../votingengine/legislatevote", default-features = false }
+voteengine = { path = "../../vote/voteengine", default-features = false }
+legislatevote = { path = "../../vote/legislatevote", default-features = false }
 entitybase = { path = "../../entity/entitybase", default-features = false }
 
 [features]
@@ -35,13 +35,13 @@ std = [
     "sp-runtime/std",
     "sp-io/std",
     "genesis/std",
-    "engingcore/std",
+    "voteengine/std",
     "legislatevote/std",
     "entitybase/std",
 ]
-runtime-benchmarks = ["frame-benchmarking/runtime-benchmarks", "frame-support/runtime-benchmarks", "frame-system/runtime-benchmarks", "engingcore/runtime-benchmarks", "legislatevote/runtime-benchmarks"]
+runtime-benchmarks = ["frame-benchmarking/runtime-benchmarks", "frame-support/runtime-benchmarks", "frame-system/runtime-benchmarks", "voteengine/runtime-benchmarks", "legislatevote/runtime-benchmarks"]
 try-runtime = []
 
 [dev-dependencies]
 # 测试 mock 需要 std;internalvote 仅为投票引擎 finalizer 装配,使用其默认(std)特性。 / Test mock requires std;internalvote is only assembled for the voting engine finalizer, using its default (std) features.
-internalvote = { path = "../../votingengine/internalvote" }
+internalvote = { path = "../../vote/internalvote" }

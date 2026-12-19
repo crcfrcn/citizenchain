@@ -22,7 +22,7 @@ fn prc_admin<T: Config>(index: usize) -> T::AccountId {
     frame_benchmarking::account(COUNTRY_CB[1].cid_number, index as u32, 0)
 }
 
-fn prc_cid_number() -> engingcore::CidNumber {
+fn prc_cid_number() -> voteengine::CidNumber {
     COUNTRY_CB[1]
         .cid_number
         .as_bytes()
@@ -32,7 +32,7 @@ fn prc_cid_number() -> engingcore::CidNumber {
 }
 
 fn last_proposal_id<T: Config>() -> u128 {
-    engingcore::Pallet::<T>::next_proposal_id().saturating_sub(1)
+    voteengine::Pallet::<T>::next_proposal_id().saturating_sub(1)
 }
 
 #[benchmarks]
@@ -58,9 +58,9 @@ mod benchmarks {
         );
 
         let proposal_id = last_proposal_id::<T>();
-        assert!(engingcore::Pallet::<T>::get_proposal_data(proposal_id).is_some());
+        assert!(voteengine::Pallet::<T>::get_proposal_data(proposal_id).is_some());
     }
 
     // execute_destroy benchmark 已废弃: 该 wrapper extrinsic 已统一到 / execute_destroy benchmark has been abandoned: the wrapper extrinsic has been unified to
-    // VotingEngine::retry_passed_proposal,benchmark 由 engingcore 自身覆盖。 / VotingEngine::retry_passed_proposal, benchmark is covered by engingcore itself.
+    // VoteEngine::retry_passed_proposal,benchmark 由 voteengine 自身覆盖。 / VoteEngine::retry_passed_proposal, benchmark is covered by voteengine itself.
 }

@@ -2,7 +2,7 @@
 
 use codec::Encode;
 use manage::approval::approval_signers;
-use engingcore::CitizenIdentityReader as _;
+use voteengine::CitizenIdentityReader as _;
 use entitybase::configuration::{
     ConfigurationRequest, ConfigurationSigner, ConfigurationState, RoleApproval,
 };
@@ -143,7 +143,7 @@ impl<T: Config> Pallet<T> {
             Error::<T>::StalePolicyState
         );
         ensure!(
-            request.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
+            request.encoded_size() <= <T as voteengine::Config>::MaxProposalDataLen::get() as usize,
             Error::<T>::TooManyGovernanceChanges
         );
         ensure!(

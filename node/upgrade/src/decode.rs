@@ -58,7 +58,7 @@ pub fn decode_runtime_upgrade_action(
     let consumed = data[offset..].len().saturating_sub(params_input.len());
     offset += consumed;
 
-    // 协议升级摘要不保存业务状态，真实状态只读 VotingEngine::Proposals.status。 / The protocol-upgrade summary stores no business status; read the authoritative status only from VotingEngine::Proposals.status.
+    // 协议升级摘要不保存业务状态，真实状态只读 VoteEngine::Proposals.status。 / The protocol-upgrade summary stores no business status; read the authoritative status only from VoteEngine::Proposals.status.
     if offset != data.len() {
         return None;
     }

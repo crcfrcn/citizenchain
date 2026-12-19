@@ -6,7 +6,7 @@ use entitybase::accounts::AccountRegistry;
 
 use alloc::vec::Vec;
 use codec::Encode;
-use engingcore::types::InstitutionCode;
+use voteengine::types::InstitutionCode;
 use entitybase::{
     InstitutionMultisigQuery,
 };

@@ -495,7 +495,7 @@ pub fn provincial_legislature_cid(provincial_seat: &[u8], code: &str) -> Option<
     ))
 }
 
-/// 创世和链上中国共用的派生记录。 / Derived records shared by genesis and OnChina.
+/// 创世和链上中国共用的派生记录。 / Derived records shared by genesis and OnState.
 pub struct DerivedInstitutionItem<'a> {
     /// 种子作用域为 PROVINCE 或 CITY。 / Seed scope is PROVINCE or CITY.
     pub scope: &'a str,
@@ -606,6 +606,13 @@ pub fn public_institution_derived_count() -> usize {
     let (provinces, cities, _towns) = crate::cid::country::area::area_counts();
     PROVINCE_DEPARTMENT_TEMPLATES.len() * provinces as usize
         + CITY_TEMPLATES.len() * cities as usize
+}
+
+/// 由规范省市号派生属地市注册局。 / Derive a municipal registry from its canonical province and city codes.
+pub fn city_registry_cid(r5: &[u8]) -> Option<String> {
+    let city = crate::cid::country::area::city_area(r5)?;
+    let template = CITY_TEMPLATES.iter().find(|item| item.institution_code == "CREG")?;
+    Some(derive_template_cid("CITY", city.province_code, city.city_code, "", template, city.province_name, city.city_name))
 }
 
 /// 按本国常量和派生规则查询机构名称。 / Find institution names from national constants and derivation rules.

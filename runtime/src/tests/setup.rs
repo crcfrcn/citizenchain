@@ -81,7 +81,7 @@ pub(super) fn sign_citizen_identity_authorization<P: codec::Encode + Clone>(
 
     let expected_identity_version =
         identity::VotingEligibilityVersionCount::<Runtime>::get(cid_number);
-    let expires_at = <Timestamp as UnixTime>::now().as_secs().saturating_add(300);
+    let expires_at = <Timestamp as UnixTime>::now().as_secs().saturating_add(identity::MAX_CID_AUTHORIZATION_LIFETIME_SECS);
     let authorization = identity::CitizenIdentityAuthorization {
         genesis_hash: frame_system::Pallet::<Runtime>::block_hash(0u32),
         payload: payload.clone(),
@@ -210,9 +210,9 @@ pub(super) fn sign_cid_registrar_rebind(
     )
 }
 
-/// runtime 集成夹具按链上 Timestamp.Now 签发 300 秒首次绑定授权。 / Runtime integrated fixtures issues the first binding authorization for 300 seconds according to Timestamp.Now on the chain.
+/// runtime 集成夹具按链上 Timestamp.Now 按协议签发 600 秒首次绑定授权。 / Runtime integrated fixtures issues the first binding authorization for 600 seconds according to Timestamp.Now on the chain.
 pub(super) fn cid_authorization_expires_at() -> u64 {
-    Timestamp::get().saturating_div(1_000).saturating_add(300)
+    Timestamp::get().saturating_div(1_000).saturating_add(identity::MAX_CID_AUTHORIZATION_LIFETIME_SECS)
 }
 
 /// 仅在测试外部执行环境为钱包准备符合协议的人员身份。 / Only test the external execution environment to prepare the identity of the person who complies with the agreement for the wallet.

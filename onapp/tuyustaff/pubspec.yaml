@@ -1,0 +1,43 @@
+name: tuyustaff
+description: Shared Tuyu employee app for iOS, Android, macOS and Windows.
+publish_to: "none"
+# 主机与分机各平台的正式首版从 1.0.0 起步；后续分别按自身正式 Release 递增。 / Host/client release versions start at 1.0.0 for each platform and subsequently increment from their own production Releases.
+version: 1.0.0+1
+
+environment:
+  sdk: ">=3.12.0 <4.0.0"
+
+dependencies:
+  citizen_sdk:
+    git:
+      url: https://github.com/crcfrcn/citizensdk.git
+      path: .
+      ref: e8815d929a2c897481710d1c9563db8cae6fdc5a
+  crypto: 3.0.7
+  ffi: 2.2.0
+  flutter:
+    sdk: flutter
+  flutter_lite_camera: ^0.1.0
+  flutter_localizations:
+    sdk: flutter
+  http: 1.6.0
+  camera: 0.12.1
+  path_provider: ^2.1.6
+  provider: ^6.1.5+1
+  zxing2: ^0.2.4
+
+dev_dependencies:
+  # 钱包入口组件测试通过平台接口隔离磁盘，不依赖传递依赖声明。 / Wallet-entry widget tests isolate disk access through platform interfaces without depending on transitive dependency declarations.
+  path_provider_platform_interface: ^2.1.3
+  yaml: ^3.1.3
+  flutter_lints: 6.0.0
+  flutter_test:
+    sdk: flutter
+
+flutter:
+  # Apple platforms use the existing Podfiles and CitizenSdk CocoaPods bridge.
+  config:
+    enable-swift-package-manager: false
+  assets:
+    - tuyu_logo.png
+  uses-material-design: true

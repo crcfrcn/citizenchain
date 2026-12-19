@@ -401,7 +401,7 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "b73a2f84723153dd0dd93e9a51cbf1a3961db706f99e45f71c7c5b2cbc536080",
+        "fcfd5926a649a4f76c01ba09ddf8ed3472d28100ecb8eb42aef66fb674c89da5",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }
@@ -463,7 +463,7 @@ fn role_and_registrar_names_preserve_action_coordinates() {
     }
     assert!(entries
         .iter()
-        .any(|entry| entry.pallet.as_deref() == Some("VotingEngine")));
+        .any(|entry| entry.pallet.as_deref() == Some("VoteEngine")));
 }
 
 /// GRANDPA 保留动作码和解码器。 / GRANDPA keeps its action codes and decoder.
@@ -495,10 +495,23 @@ fn institution_registry_uses_the_current_consecutive_coordinates() {
         let mut expected = vec!["register_institution", "update_institution", "appoint_institution",
             "configure_institution", "institution_governance", "add_institution_account",
             "close_institution_account"];
-        if index == 30 { expected.push("presidential_institution"); }
+        expected.push(if index == 30 { "presidential_institution" } else { "self_registration" });
         assert_eq!(actual, expected.into_iter().enumerate()
             .map(|(call, name)| ((index << 8) | call as u16, name)).collect::<Vec<_>>());
     }
+}
+
+#[test]
+fn self_registration_proof_is_full_offchain_authorization() {
+    let rows = actions().unwrap();
+    let proof = rows.iter().find(|action| action.action_code == 31).unwrap();
+    assert_eq!(proof.action_key, "self_registration_name");
+    assert!(proof.pallet.is_none() && proof.call.is_none() && !proof.hash_only_allowed);
+    assert!(proof.required_fields.iter().any(|field| field == "archive_commitment"));
+    let tx = rows.iter().find(|action| action.action_code == 0x1f07).unwrap();
+    assert_eq!(tx.pallet.as_deref(), Some("PrivateEntity"));
+    assert_eq!(tx.call.as_deref(), Some("self_registration"));
+    assert!(!tx.hash_only_allowed);
 }
 
 #[test]
@@ -619,8 +632,8 @@ fn generated_qr_body_validators_are_current() {
         assert_eq!(actual, expected, "{} 不是最新生成产物", path.display());
     }
     for (relative, expected) in [
-        ("onchina/platform/qr.rs", export_qr_bodies_rust().unwrap()),
-        ("onchina/platform/frontend/qr.tsx", export_qr_bodies_typescript().unwrap()),
+        ("onstate/platform/src/qr.rs", export_qr_bodies_rust().unwrap()),
+        ("onstate/platform/frontend/qr.tsx", export_qr_bodies_typescript().unwrap()),
     ] {
         let source = fs::read_to_string(repo_root.join(relative)).unwrap();
         assert_eq!(qr_protocol::export::qr_generated_section(&source).unwrap(), expected, "{relative}");

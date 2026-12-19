@@ -1,0 +1,17 @@
+{
+  "allowed": [
+    {"path":"/api/method/ury.ury_pos.api.getPosProfile","method":"GET"},
+    {"path":"/api/resource/POS Profile/Front desk","method":"GET"},
+    {"path":"/api/method/ury.ury_pos.api.getPosInvoice","method":"GET","query":{"limit":"10","status":"Paid"}},
+    {"path":"/api/method/ury.ury.doctype.ury_order.ury_order.sync_order","method":"POST","body":{"items":[]}},
+    {"path":"/api/method/ury.ury.doctype.ury_order.ury_order.make_invoice","method":"POST","body":{"invoice":"ordinary-fixture"}}
+  ],
+  "denied": [
+    {"path":"/api/method/frappe.client.get_value","method":"GET"},
+    {"path":"/api/resource/User/Administrator","method":"GET"},
+    {"path":"/api/resource/Item/../User","method":"GET"},
+    {"path":"/api/method/ury.ury_pos.api.getPosProfile","method":"GET","query":{"cmd":"logout"}},
+    {"path":"/api/method/ury.ury_pos.api.getPosInvoice","method":"GET","query":{"limit":"100000"}},
+    {"path":"/api/method/ury.ury.doctype.ury_order.ury_order.sync_order","method":"POST","body":{"cmd":"login","items":[]}}
+  ]
+}

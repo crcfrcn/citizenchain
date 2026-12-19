@@ -28,7 +28,7 @@ log = { workspace = true, default-features = true }
 nodeclient = { path = "../client" }
 nodecontrol = { path = "../control" }
 nodedesktop = { path = "../desktop" }
-offchain = { path = "../../runtime/transaction/offchain", default-features = true }
+offchain = { path = "../../runtime/trade/offchain", default-features = true }
 genesis = { path = "../../runtime/genesis" }
 rand = { workspace = true, default-features = true }
 runtime = { workspace = true }

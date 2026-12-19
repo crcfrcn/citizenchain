@@ -1,0 +1,16 @@
+{
+  "apps": {
+    "hrms": {
+      "repository": "https://github.com/tuyutata/hrms.git",
+      "commit": "6fd318b404c0fddc2519d5cdc603c546fe081342"
+    },
+    "ury": {
+      "repository": "https://github.com/tuyutata/ury.git",
+      "commit": "4d2c559d3219cc61687cae6586af8560993ea70c"
+    }
+  },
+  "frappeUi": {
+    "repository": "https://github.com/frappe/frappe-ui.git",
+    "commit": "863eaae9ada2edb287fc09fb21d05212bb5eebe9"
+  }
+}

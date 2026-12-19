@@ -14,7 +14,7 @@ type Props = {
   onApplied: () => void;
 };
 
-type KeyAction = 'bootnode' | 'grandpa' | 'onchina';
+type KeyAction = 'bootnode' | 'grandpa' | 'onstate';
 type HostKeyStatus = { configured: boolean | null; error?: string };
 // 仅保留公开的配置状态，切换 tab 时先显示上次结果；不缓存任何密钥材料。 / Only keep the public configuration state, and display the last result first when switching tab; do not cache any key material.
 let lastHostKeyConfigured: boolean | null = null;
@@ -48,7 +48,7 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
     void api.getGrandpaKey().then((key) => {
       if (!cancelled) setGrandpaConfigured(Boolean(key.shortName));
     }).catch(() => undefined);
-    void api.getOnChinaHostKeyStatus().then((configured) => {
+    void api.getOnStateHostKeyStatus().then((configured) => {
       if (!cancelled && !hostKeyUploaded.current) {
         lastHostKeyConfigured = configured;
         setHostKeyStatus({ configured });
@@ -104,8 +104,8 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
           setGrandpaInput('');
           break;
         }
-        case 'onchina': {
-          await api.setOnChinaHostKey(hostKeyInput.trim(), password);
+        case 'onstate': {
+          await api.setOnStateHostKey(hostKeyInput.trim(), password);
           hostKeyUploaded.current = true;
           lastHostKeyConfigured = true;
           setHostKeyStatus({ configured: true });
@@ -192,9 +192,9 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
           className="settings-credential-action"
           aria-label={t("上传链上中国主机私钥")}
           disabled={saving || !canManage}
-          onClick={() => requestUpload('onchina', hostKeyInput, HOST_KEY_PLACEHOLDER)}
+          onClick={() => requestUpload('onstate', hostKeyInput, HOST_KEY_PLACEHOLDER)}
         >
-          {saving && pendingAction === 'onchina' ? t("上传中...") : t("上传私钥")}
+          {saving && pendingAction === 'onstate' ? t("上传中...") : t("上传私钥")}
         </button>
       </div>
       {hostKeyStatus.error && <p className="section-inline-error">{t(hostKeyStatus.error)}</p>}

@@ -63,7 +63,7 @@ fn destroy_fee_shortage_never_falls_back_to_admin() {
         assert_eq!(Balances::free_balance(&pay_account), 1);
         assert_eq!(Balances::free_balance(&admin), 10_000);
         assert_eq!(
-            engingcore::Pallet::<Test>::proposals(pid)
+            voteengine::Pallet::<Test>::proposals(pid)
                 .expect("proposal should exist")
                 .status,
             STATUS_PASSED
@@ -120,11 +120,11 @@ fn prb_destroy_executes_when_yes_votes_reach_threshold() {
 #[test]
 fn destroy_business_rejects_other_internal_vote_institutions() {
     new_test_ext().execute_with(|| {
-        let njd_code = engingcore::types::NJD;
+        let njd_code = voteengine::types::NJD;
         let njd = genesis::cid::country::country_sf::COUNTRY_SF
             .iter()
             .find(|node| {
-                engingcore::types::institution_code_from_cid_number(node.cid_number) == Some(njd_code)
+                voteengine::types::institution_code_from_cid_number(node.cid_number) == Some(njd_code)
             })
             .map(|node| {
                 (
@@ -175,7 +175,7 @@ fn non_admin_cannot_propose_or_vote() {
 
         assert_noop!(
             cast_vote(prc_admin(0), pid, true),
-            engingcore::pallet::Error::<Test>::NoPermission
+            voteengine::pallet::Error::<Test>::NoPermission
         );
     });
 }
@@ -212,7 +212,7 @@ fn zero_amount_and_insufficient_balance_are_rejected() {
         // 发起人已自动赞成，最后一张补票触发自动执行失败路径。 / The promoter has automatically approved, and the last supplementary ticket triggers the automatic execution failure path.
         assert_ok!(cast_vote(nrc_admin(12), pid, true));
         assert_eq!(
-            engingcore::Pallet::<Test>::proposals(pid)
+            voteengine::Pallet::<Test>::proposals(pid)
                 .expect("proposal should exist")
                 .status,
             STATUS_PASSED
@@ -221,19 +221,19 @@ fn zero_amount_and_insufficient_balance_are_rejected() {
             Balances::free_balance(institution_account_id(&institution)),
             1_000
         );
-        assert!(engingcore::Pallet::<Test>::get_proposal_data(pid).is_some());
-        assert_ok!(VotingEngine::retry_passed_proposal(
+        assert!(voteengine::Pallet::<Test>::get_proposal_data(pid).is_some());
+        assert_ok!(VoteEngine::retry_passed_proposal(
             RuntimeOrigin::signed(nrc_admin(0)),
             pid
         ));
         assert_eq!(
-            engingcore::Pallet::<Test>::proposal_execution_retry_state(pid)
+            voteengine::Pallet::<Test>::proposal_execution_retry_state(pid)
                 .expect("retry state should exist")
                 .manual_attempts,
             1
         );
         assert_eq!(
-            engingcore::Pallet::<Test>::proposals(pid)
+            voteengine::Pallet::<Test>::proposals(pid)
                 .expect("proposal should exist")
                 .status,
             STATUS_PASSED
@@ -262,13 +262,13 @@ fn existential_deposit_is_preserved() {
 
         // 如果不校验 ED，这里会被销毁到 0 并触发账户 reap。 / If ED is not checked, it will be destroyed to 0 and trigger the account reap.
         assert_eq!(Balances::free_balance(&account), 1_000);
-        assert_ok!(VotingEngine::retry_passed_proposal(
+        assert_ok!(VoteEngine::retry_passed_proposal(
             RuntimeOrigin::signed(nrc_admin(0)),
             pid
         ));
         assert_eq!(Balances::free_balance(&account), 1_000);
         assert_eq!(
-            engingcore::Pallet::<Test>::proposal_execution_retry_state(pid)
+            voteengine::Pallet::<Test>::proposal_execution_retry_state(pid)
                 .expect("retry state should exist")
                 .manual_attempts,
             1
@@ -289,16 +289,16 @@ fn rejected_proposal_does_not_block_new_proposal() {
         ));
         let pid1 = last_proposal_id();
 
-        let end = engingcore::Pallet::<Test>::proposals(pid1)
+        let end = voteengine::Pallet::<Test>::proposals(pid1)
             .expect("proposal should exist")
             .end;
         System::set_block_number(end + 1);
-        assert_ok!(engingcore::Pallet::<Test>::finalize_proposal(
+        assert_ok!(voteengine::Pallet::<Test>::finalize_proposal(
             RuntimeOrigin::signed(nrc_admin(0)),
             pid1
         ));
         assert_eq!(
-            engingcore::Pallet::<Test>::proposals(pid1)
+            voteengine::Pallet::<Test>::proposals(pid1)
                 .expect("proposal should exist")
                 .status,
             STATUS_REJECTED
@@ -313,7 +313,7 @@ fn rejected_proposal_does_not_block_new_proposal() {
         ));
         let pid2 = last_proposal_id();
         // 提案 2 应该已创建 / Proposal 2 should have been created
-        assert!(engingcore::Pallet::<Test>::get_proposal_data(pid2).is_some());
+        assert!(voteengine::Pallet::<Test>::get_proposal_data(pid2).is_some());
     });
 }
 
@@ -338,17 +338,17 @@ fn execute_destroy_succeeds_after_failed_auto_execution() {
 
         // 自动执行失败后状态保留为 PASSED，补充余额后可手动重试。 / After the automatic execution fails, the status is kept as PASSED, and you can try again manually after replenishing the balance.
         assert_eq!(
-            engingcore::Pallet::<Test>::proposals(pid)
+            voteengine::Pallet::<Test>::proposals(pid)
                 .expect("proposal should exist")
                 .status,
             STATUS_PASSED
         );
         assert_eq!(Balances::free_balance(&account), 1_000);
-        assert!(engingcore::Pallet::<Test>::get_proposal_data(pid).is_some());
+        assert!(voteengine::Pallet::<Test>::get_proposal_data(pid).is_some());
 
         // 补充余额后手动重试执行 / Manually retry to execute after replenishing the balance
         let _ = Balances::deposit_creating(&account, 200);
-        assert_ok!(VotingEngine::retry_passed_proposal(
+        assert_ok!(VoteEngine::retry_passed_proposal(
             RuntimeOrigin::signed(nrc_admin(0)),
             pid
         ));
@@ -381,12 +381,12 @@ fn executed_proposal_does_not_block_new_proposal() {
             50
         ));
         let pid2 = last_proposal_id();
-        assert!(engingcore::Pallet::<Test>::get_proposal_data(pid2).is_some());
+        assert!(voteengine::Pallet::<Test>::get_proposal_data(pid2).is_some());
     });
 }
 
 #[test]
-fn duplicate_vote_is_rejected_by_engingcore() {
+fn duplicate_vote_is_rejected_by_voteengine() {
     new_test_ext().execute_with(|| {
         let institution = nrc_pallet_id();
         assert_ok!(Destroy::propose_destroy(
@@ -400,7 +400,7 @@ fn duplicate_vote_is_rejected_by_engingcore() {
         assert_ok!(cast_vote(nrc_admin(1), pid, true));
         assert_noop!(
             cast_vote(nrc_admin(1), pid, true),
-            engingcore::pallet::Error::<Test>::AlreadyVoted
+            voteengine::pallet::Error::<Test>::AlreadyVoted
         );
     });
 }
@@ -425,10 +425,10 @@ fn execute_destroy_requires_role_voter_snapshot() {
         }
         let _ = Balances::deposit_creating(&account, 200);
         assert_noop!(
-            VotingEngine::retry_passed_proposal(RuntimeOrigin::signed(outsider), pid),
-            engingcore::pallet::Error::<Test>::NoPermission
+            VoteEngine::retry_passed_proposal(RuntimeOrigin::signed(outsider), pid),
+            voteengine::pallet::Error::<Test>::NoPermission
         );
-        assert_ok!(VotingEngine::retry_passed_proposal(
+        assert_ok!(VoteEngine::retry_passed_proposal(
             RuntimeOrigin::signed(nrc_admin(0)),
             pid
         ));

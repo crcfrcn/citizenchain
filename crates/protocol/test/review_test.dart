@@ -62,7 +62,7 @@ void reviewCommon() {
     ]);
     final result = service.verifyPayload(SignReviewRequest(
       action: 0x1101, payloadBytes: payload, signerAccountId: account,
-      expiresAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60,
+      expiresAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + maxQrRequestLifetimeSeconds,
     ));
     expect(result.canSign, isTrue);
     expect(result.decoded!.fields['proposal_id'], (BigInt.one << 127).toString());
@@ -76,7 +76,7 @@ void reviewCommon() {
     final person = utf8.encode('CN220-CTZN2-198805200-2026');
     final detail = utf8.encode('{"node":"fixture","change":"local role"}');
     final role = utf8.encode('LR');
-    final expiry = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 60;
+    final expiry = DateTime.now().millisecondsSinceEpoch ~/ 1000 + maxQrRequestLifetimeSeconds;
     final expires = ByteData(8)..setUint64(0, expiry, Endian.little);
     final payload = Uint8List.fromList([
       ...List.filled(32, 17), cid.length << 2, ...cid,
@@ -123,7 +123,7 @@ void reviewCommon() {
     payloadBytes: payload ?? transfer(),
     signerAccountId: signer ?? account,
     requestId: 'shared-review-test',
-    expiresAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + 120,
+    expiresAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + maxQrRequestLifetimeSeconds,
   );
   test('完整转账显示所有登记字段，签名仍使用原完整载荷', () {
     final input = request();
@@ -187,20 +187,41 @@ void reviewCommon() {
       expect(service.verifyPayload(request(payload: payload)).canSign, isFalse);
     }
   });
-  test('登录与域签名输入固定，公共包不依赖密钥或轻节点', () {
-    final input = request(
-      action: QrActions.login,
-      payload: Uint8List.fromList(utf8.encode('onchina')),
-    );
-    expect(service.verifyPayload(input, accountId: account).canSign, isTrue);
-    expect(
-      utf8.decode(qrSigningBytes(input, accountId: account)),
-      'QR_V1|2|shared-review-test|onchina|${input.expiresAt}|${account.substring(2)}',
-    );
-    expect(
-      () => qrSigningBytes(input, accountId: '0x${'03' * 32}'),
-      throwsFormatException,
-    );
+  test('登录审阅和待签原文绑定到所选应用', () {
+    for (final (system, label) in [
+      ('onchina', '链上中国平台'),
+      ('https://private.crcfrcn.com', '私权机构工作台'),
+      ('https://personal.crcfrcn.com', '个人应用'),
+    ]) {
+      final input = request(
+        action: QrActions.login,
+        payload: Uint8List.fromList(utf8.encode(system)),
+      );
+      final review = service.verifyPayload(input, accountId: account);
+      expect(review.canSign, isTrue);
+      expect(review.decoded!.summary, '登录$label');
+      expect(review.decoded!.fields['system'], label);
+      expect(
+        utf8.decode(qrSigningBytes(input, accountId: account)),
+        'QR_V1|2|shared-review-test|$system|${input.expiresAt}|${account.substring(2)}',
+      );
+      expect(
+        () => qrSigningBytes(input, accountId: '0x${'03' * 32}'),
+        throwsFormatException,
+      );
+    }
+    for (final invalid in [
+      'https://private.crcfrcn.com/',
+      'https://private.crcfrcn.com.evil.invalid',
+      'onstate|https://personal.crcfrcn.com',
+    ]) {
+      final input = request(
+        action: QrActions.login,
+        payload: Uint8List.fromList(utf8.encode(invalid)),
+      );
+      expect(service.verifyPayload(input, accountId: account).canSign, isFalse);
+      expect(() => qrSigningBytes(input, accountId: account), throwsFormatException);
+    }
   });
 }
 
@@ -384,6 +405,41 @@ void reviewCitizenRegistration() {
 }
 
 void reviewInstitutionRegistration() {
+  test('自主注册审阅 Runtime 31:7 金标、上级和当前资料', () {
+    final fixtures = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
+    final call = (fixtures['self_registration'] as Map)['expected_call_data_hex'] as String;
+    final genesis = '11' * 32;
+    final tail = '000400000100000008000000$genesis${genesis}00';
+    const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
+    final decoded = PayloadDecoder.decode('$call$tail', expectedAction: 'self_registration', context: context);
+    expect(QrActions.isChainAction(0x1f07), isTrue);
+    expect(decoded?.fields['cid_number'], 'GD001-UNIN5-376193214-2026');
+    expect(decoded?.fields['registry_scope'], 'GD001');
+    expect(decoded?.fields['institution_code'], 'UNIN');
+    expect(decoded?.fields['parent_cid_number'], 'GD001-SFGQ6-535265949-2026');
+    expect(decoded?.fields['representative_person_cid'], 'CN220-CTZN2-198805200-2026');
+    expect(decoded?.fields['governance_detail'], contains('CN951-CTZN1-539598435-2026'));
+    expect(PayloadDecoder.decode('$call$tail', expectedAction: 'register_private_institution', context: context), isNull);
+    expect(PayloadDecoder.decode('${call}ff$tail', expectedAction: 'self_registration', context: context), isNull);
+  });
+
+  test('姓名证明审阅实际签发人并与 Runtime 金标摘要一致', () {
+    final fixtures = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
+    final golden = fixtures['self_registration_name'] as Map;
+    final payload = golden['expected_payload_hex'] as String;
+    final bytes = Uint8List.fromList([for (var i = 2; i < payload.length; i += 2) int.parse(payload.substring(i, i + 2), radix: 16)]);
+    const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
+    final decoded = PayloadDecoder.decode(payload, expectedAction: 'self_registration_name', context: context);
+    final signer = '0x${'a5' * 32}';
+    expect(QrActions.isChainAction(31), isFalse);
+    expect(decoded?.fields['account_id'], signer);
+    expect(decoded?.fields['actor_role_code'], 'CITY_REGISTRY_COMMISSIONER');
+    expect(decoded?.summary, '李明');
+    expect(hex(qrSigningBytes(SignReviewRequest(action: 31, payloadBytes: bytes,
+      signerAccountId: signer, expiresAt: 2000000000), accountId: signer)), golden['expected_digest_hex']);
+    expect(PayloadDecoder.decode('${payload}01', expectedAction: 'self_registration_name', context: context), isNull);
+  });
+
   test('federal registry approval reviews the officer and protected appointment', () {
     final fixture = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
     final payload = (fixture['federal_registry_appointment_approval'] as Map)['expected_payload_hex'] as String;

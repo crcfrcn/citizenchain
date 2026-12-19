@@ -5,7 +5,7 @@
 use frame_benchmarking::v2::*;
 use frame_support::traits::{EnsureOrigin, Get};
 use sp_runtime::sp_std::vec;
-use engingcore::CitizenIdentityReader;
+use voteengine::CitizenIdentityReader;
 
 use crate::pallet::{CodeOf, Config, ReasonOf};
 use crate::Pallet;
@@ -35,7 +35,7 @@ fn code_max<T: Config>() -> CodeOf<T> {
         .expect("benchmark runtime code should fit")
 }
 
-fn nrc_cid_number() -> engingcore::CidNumber {
+fn nrc_cid_number() -> voteengine::CidNumber {
     genesis::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
@@ -44,7 +44,7 @@ fn nrc_cid_number() -> engingcore::CidNumber {
         .expect("NRC CID fits runtime bound")
 }
 
-fn committee_role_code() -> engingcore::RoleCode {
+fn committee_role_code() -> voteengine::RoleCode {
     entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
         .to_vec()
         .try_into()
@@ -55,9 +55,9 @@ fn seed_population<T>()
 where
     T: Config + jointvote::Config,
 {
-    let scope = engingcore::PopulationScope::Country;
+    let scope = voteengine::PopulationScope::Country;
     let citizen: T::AccountId = account("runtime-upgrade-citizen", 0, 0);
-    <T as engingcore::Config>::CitizenIdentityReader::benchmark_seed_identity(&citizen, &scope);
+    <T as voteengine::Config>::CitizenIdentityReader::benchmark_seed_identity(&citizen, &scope);
 }
 
 #[benchmarks(where T: Config + jointvote::Config)]
@@ -66,9 +66,8 @@ mod benchmarks {
 
     // 固定席位按协议准备最大姓名/CID/引用；新提案ID的快照键为空。 / The fixed seat prepares the maximum name/CID/reference according to the agreement; the snapshot key of the new proposal ID is empty.
     #[benchmark(pov_mode = MaxEncodedLen {
-        PublicAdmins::AdminAccounts: Measured,
-        PublicManage::InstitutionRoleAssignments: Measured,
-        VotingEngine::VoterSnapshot: Measured
+        PublicEntity::InstitutionRoleAssignments: Measured,
+        VoteEngine::RoleVoters: Measured
     })]
     fn propose_runtime_upgrade() {
         let origin = T::ProposeOrigin::try_successful_origin()
@@ -90,9 +89,9 @@ mod benchmarks {
             .expect("benchmark runtime upgrade proposal should succeed");
         }
 
-        let proposal_id = engingcore::Pallet::<T>::next_proposal_id().saturating_sub(1);
+        let proposal_id = voteengine::Pallet::<T>::next_proposal_id().saturating_sub(1);
         assert!(
-            engingcore::Pallet::<T>::get_proposal_data(proposal_id).is_some(),
+            voteengine::Pallet::<T>::get_proposal_data(proposal_id).is_some(),
             "runtime upgrade benchmark should store proposal data in voting engine"
         );
     }

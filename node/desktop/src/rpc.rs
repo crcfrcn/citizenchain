@@ -346,7 +346,7 @@ pub fn verify_genesis_hash() -> Result<(), String> {
 /// 等待本机链 RPC 真正可用。 / Wait for the local chain RPC to be really available.
 ///
 /// 进程内节点线程存活不等于创世状态已经物化完成;大创世场景下 RPC 端口可能很久 / The survival of the node thread in the process does not mean that the creation state has been materialized; under the creation scenario, the RPC port may take a long time.
-/// 才会监听。所有 UI 可用态和 OnChina 启动前置检查都以本函数成功读到 / Only then will it be monitored. All UI available states and OnChina startup pre-checks are successfully read by this function.
+/// 才会监听。所有 UI 可用态和 OnState 启动前置检查都以本函数成功读到 / Only then will it be monitored. All UI available states and OnState startup pre-checks are successfully read by this function.
 /// `chain_getBlockHash(0)` 为准。 / `chain_getBlockHash(0)` shall prevail.
 pub fn wait_for_local_rpc_ready<F>(timeout: Duration, should_continue: F) -> Result<String, String>
 where

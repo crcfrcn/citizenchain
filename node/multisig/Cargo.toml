@@ -17,7 +17,7 @@ workspace = true
 [dependencies]
 codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase" }
-multisig = { path = "../../runtime/transaction/multisig" }
+multisig = { path = "../../runtime/trade/multisig" }
 sp-crypto-hashing = { workspace = true }
 hex = "=0.4.3"
 identity = { path = "../../runtime/other/identity", default-features = true }

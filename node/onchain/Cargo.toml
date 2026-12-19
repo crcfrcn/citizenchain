@@ -18,7 +18,7 @@ workspace = true
 frame-support = { workspace = true, default-features = true }
 pallet-utility = { workspace = true, default-features = true }
 runtime = { workspace = true }
-onchain = { path = "../../runtime/transaction/onchain", default-features = true }
+onchain = { path = "../../runtime/trade/onchain", default-features = true }
 codec = { workspace = true, default-features = true }
 hex = "=0.4.3"
 nodeclient = { path = "../client" }

@@ -1,4 +1,5 @@
 // 验证跨链页面的真实金额、链身份、费用展示和提交行为。 / Verify real exchange-page amount handling, chain identity, fee presentation, and submission behavior.
+import { signingQrLifetimeSeconds } from './setup';
 import {beforeEach,expect,it,vi} from 'vitest';
 import {act,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
 import {TransferForm} from '../exchange/TransferForm';
@@ -102,7 +103,7 @@ it('国家切换后迟到的旧链响应不能恢复旧资产或旧签名请求'
 });
 
 it('冷签沿用原二维码会话并明确离线绿色不证明链上结果',async()=>{
- const requestJson=JSON.stringify({p:'QR_V1',k:1,i:'exchange-review',e:Math.floor(Date.now()/1000)+120,b:{a:0x1d03,g:0,u:'',d:''}});
+ const requestJson=JSON.stringify({p:'QR_V1',k:1,i:'exchange-review',e:Math.floor(Date.now()/1000)+signingQrLifetimeSeconds,b:{a:0x1d03,g:0,u:'',d:''}});
  api.cold.mockResolvedValue({requestJson,requestId:'exchange-review',expectedPayloadHash:'0x01',callDataHex:'0x1d03',signNonce:0,signBlockNumber:0});
  render(<SigningFlow request={request} wallet={{accountId:account,name:'离线账户',signMode:'cold'}} chain={chain} onClose={vi.fn()} onSubmitted={vi.fn()}/>);
  fireEvent.click(screen.getByRole('button',{name:'生成冷签请求'}));
@@ -114,7 +115,8 @@ it('冷签沿用原二维码会话并明确离线绿色不证明链上结果',as
 // 显式现场复用本轮节点/钱包实际生成的公开记录；普通单测沿用协议所有者的固定响应。 / Explicit sessions reuse actual node/wallet records; normal tests use the protocol owner's existing response fixture.
 it('真实面板经UR响应回传原会话，重复扫描不重复提交，节点拒绝如实展示',async()=>{
  const root=process.env.CITIZENCHAIN_COLD_TEST_DIR;
- const records=root?readdirSync(root).filter(name=>name.endsWith('.session.json')).map(name=>({session:JSON.parse(readFileSync(resolve(root,name),'utf8')),prepared:JSON.parse(readFileSync(resolve(root,name.replace('.session.json','.prepared.json')),'utf8')),response:readFileSync(resolve(root,name.replace('.session.json','.response.json')),'utf8')})):[{session:{requestJson:JSON.stringify({p:'QR_V1',k:1,i:'cold-ui',e:Math.floor(Date.now()/1000)+120,b:{a:0x1d03,g:0,u:'',d:''}}),requestId:'cold-ui',expectedPayloadHash:'0x01',callDataHex:'0x1d03',signNonce:0,signBlockNumber:0},prepared:request,response:JSON.stringify({...JSON.parse(qrFixtures.sign_response),i:'cold-ui',e:Math.floor(Date.now()/1000)+120})}];
+ const expiresAt = Math.floor(Date.now()/1000) + signingQrLifetimeSeconds;
+ const records=root?readdirSync(root).filter(name=>name.endsWith('.session.json')).map(name=>({session:JSON.parse(readFileSync(resolve(root,name),'utf8')),prepared:JSON.parse(readFileSync(resolve(root,name.replace('.session.json','.prepared.json')),'utf8')),response:readFileSync(resolve(root,name.replace('.session.json','.response.json')),'utf8')})):[{session:{requestJson:JSON.stringify({p:'QR_V1',k:1,i:'cold-ui',e:expiresAt,b:{a:0x1d03,g:0,u:'',d:''}}),requestId:'cold-ui',expectedPayloadHash:'0x01',callDataHex:'0x1d03',signNonce:0,signBlockNumber:0},prepared:request,response:JSON.stringify({...JSON.parse(qrFixtures.sign_response),i:'cold-ui',e:expiresAt})}];
  expect(records.length).toBeGreaterThan(0);
  const sourceFor=(row:typeof records[number])=>({...chain,genesis:row.prepared.genesis,peers:chain.peers.map(peer=>({...peer,genesis:row.prepared.review.destination??peer.genesis})),assets:chain.assets.map(asset=>({...asset,id:asset.id===null?null:(row.prepared.review.input??row.prepared.review.output??42),origin:asset.id===null?row.prepared.genesis:(row.prepared.review.assetOrigin??asset.origin)}))});
  for(const row of records) {

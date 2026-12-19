@@ -1,0 +1,6 @@
+{
+  "repository": "https://github.com/tuyutata/voyant.git",
+  "commit": "ea7f1b1f858650ebcf3e66ae215d82d1ff09424f",
+  "node": "25.2.1",
+  "pnpm": "10.18.0"
+}

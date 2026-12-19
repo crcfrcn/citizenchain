@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-/// 协议升级提案详情（从 VotingEngine::ProposalData 解码）。 / Details of the protocol upgrade proposal (decoded from VotingEngine::ProposalData).
+/// 协议升级提案详情（从 VoteEngine::ProposalData 解码）。 / Details of the protocol upgrade proposal (decoded from VoteEngine::ProposalData).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RuntimeUpgradeDetail {

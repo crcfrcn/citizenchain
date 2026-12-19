@@ -1759,7 +1759,7 @@ DEALINGS IN THE SOFTWARE.
 
 
 
-Browser QR rendering (Node / OnChina only)
+Browser QR rendering (Node / OnState only)
 qrcode.react 4.2.0; these browser-only dependencies are not linked by native consumers.
 
 ISC License

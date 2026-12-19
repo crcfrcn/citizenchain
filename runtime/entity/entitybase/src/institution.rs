@@ -238,7 +238,7 @@ pub fn federal_registry_institution() -> FixedInstitution {
 /// 镇归属使用统一字段 `town_code`:镇行政区公权机构由注册局创建时写入,当前私权机构写空值; / Town affiliation uses the unified field `town_code`: the public authority of the town administrative district is written when it is created by the registry, and the current private authority is written empty value;
 /// 主账户/公民付账户由 `(cid_number, 保留名)` 派生且常驻 `InstitutionAccounts`,故不在此重复存; / Main account / Citizen Pay account is derived from `(cid_number, reserved name)` and resides in `InstitutionAccounts`, so it is not duplicated here;
 /// 岗位任职和治理阈值由所属实体分别保存。 / The position and governance thresholds are kept separately by the entities to which they belong.
-/// 公权/私权机构名称均以上链字段为准;OnChina 只保留查询缓存。 / The names of public/private institutions shall be subject to the above chain fields; OnChina only retains the query cache.
+/// 公权/私权机构名称均以上链字段为准;OnState 只保留查询缓存。 / The names of public/private institutions shall be subject to the above chain fields; OnState only retains the query cache.
 #[derive(
     Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, MaxEncodedLen, PartialEq, Eq,
 )]

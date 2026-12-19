@@ -3,7 +3,7 @@
 extern crate alloc;
 
 use alloc::{collections::BTreeMap, vec::Vec};
-use engingcore::{types::CidNumber, CitizenIdentityReader as _};
+use voteengine::{types::CidNumber, CitizenIdentityReader as _};
 use entitybase::roles::{
     ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_PRESIDENT, ROLE_CODE_SYSTEM_ADMINISTRATOR,
 };

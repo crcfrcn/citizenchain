@@ -1,0 +1,11 @@
+{
+  "id":"example",
+  "name":"示例应用",
+  "icon":"example.png",
+  "url":"https://app.example.invalid",
+  "health":"/api/onapp/health",
+  "login":"/login",
+  "registration":"/register",
+  "workbench":"/workbench",
+  "flowCookie":"__Host-onapp-flow"
+}

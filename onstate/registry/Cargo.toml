@@ -1,0 +1,58 @@
+[package]
+name = "onstate-registry"
+description = "链上中国registry独立业务模块"
+# 模块软件独立发布，公共接口版本另由宿主合同约束。 / The module software is released independently, and the public interface version is subject to the host contract.
+version = "1.0.0"
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+license = "MIT"
+publish = false
+autotests = false
+
+[[bin]]
+name = "onstate-registry"
+path = "src/workspace.rs"
+
+[package.metadata.onstate]
+# 唯一工程配对声明；前端自有npm声明、锁与公开exports。 / The only engineering pairing statement; the front-end has its own npm declaration, lock and public exports.
+frontend = "frontend"
+
+[lints]
+workspace = true
+
+[dependencies]
+onpsql = { path = "../../crates/onpsql" }
+onstate = { path = "../platform" }
+private = { path = "../../crates/private" }
+chains = { path = "../../crates/chains" }
+axum = { version = "=0.8.9", features = ["multipart"] }
+tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread", "sync", "signal"] }
+serde = { version = "=1.0.229", features = ["derive"] }
+serde_json = "=1.0.151"
+reqwest = { version = "=0.13.4", default-features = false, features = ["json", "rustls"] }
+chrono = { version = "0.4", features = ["serde"] }
+uuid = { version = "1", features = ["v4", "v5"] }
+hex = "=0.4.3"
+tracing = "0.1"
+postgres = { version = "0.19", features = ["with-chrono-0_4", "with-serde_json-1"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+blake2 = "=0.10.6"
+sha2 = "=0.10.9"
+subxt = { version = "0.43.1", default-features = false, features = ["jsonrpsee", "native"] }
+async-trait = "=0.1.92"
+sp-core = { workspace = true, default-features = true }
+sp-crypto-hashing = { workspace = true, default-features = true }
+identity = { path = "../../runtime/other/identity" }
+genesis = { path = "../../runtime/genesis" }
+codec = { workspace = true, default-features = true }
+entitybase = { path = "../../runtime/entity/entitybase" }
+
+[dev-dependencies]
+axum-server = { version = "=0.8.0", features = ["tls-rustls-no-provider"] }
+rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std"] }
+rcgen = { version = "=0.13.2", default-features = false, features = ["ring", "pem"] }
+# 仅开发测试链接所属公共辅助，正式包不启用测试特性。 / Only the development test link belongs to the public assistance, and the official package does not enable the test features.
+onstate = { path = "../platform", features = ["test-support"] }
+tower = { version = "=0.5.3", features = ["util"] }

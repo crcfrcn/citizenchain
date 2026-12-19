@@ -30,16 +30,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         [flag, output] if flag == "--rust-bodies" => {
             write_generated(output, export_qr_bodies_rust()?)?;
         }
-        [flag, output] if flag == "--onchina-rust-bodies" => {
+        [flag, output] if flag == "--onstate-rust-bodies" => {
             write_section(output, export_qr_bodies_rust()?)?;
         }
-        [flag, output] if flag == "--onchina-ts-bodies" => {
+        [flag, output] if flag == "--onstate-ts-bodies" => {
             write_section(output, export_qr_bodies_typescript()?)?;
         }
         [flag] if flag == "--check" => check_generated_files()?,
         _ => {
             eprintln!(
-                "用法: export_registry [--check | --dart|--dart-bodies|--ts-bodies|--rust-bodies|--onchina-rust-bodies|--onchina-ts-bodies <输出文件>]"
+                "用法: export_registry [--check | --dart|--dart-bodies|--ts-bodies|--rust-bodies|--onstate-rust-bodies|--onstate-ts-bodies <输出文件>]"
             );
             std::process::exit(2);
         }
@@ -92,8 +92,8 @@ fn check_generated_files() -> Result<(), Box<dyn std::error::Error>> {
         }
     }
     for (relative, expected) in [
-        ("citizenchain/onchina/platform/qr.rs", export_qr_bodies_rust()?),
-        ("citizenchain/onchina/platform/frontend/qr.tsx", export_qr_bodies_typescript()?),
+        ("citizenchain/onstate/platform/src/qr.rs", export_qr_bodies_rust()?),
+        ("citizenchain/onstate/platform/frontend/qr.tsx", export_qr_bodies_typescript()?),
     ] {
         let path = repo_root.join(relative);
         let actual = fs::read_to_string(&path)?;

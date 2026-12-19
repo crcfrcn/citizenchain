@@ -20,7 +20,25 @@ import {act, fireEvent, render, screen, waitFor, within} from '@testing-library/
 import {IssuanceSection} from '../control/IssuanceSection';
 import {HomeNodeSection} from '../control/HomeNodeSection';
 import {OtherTabsSection} from '../control/OtherTabsSection';
+import {OnAppPlatformSection} from '../control/OnAppPlatformSection';
 import type {NodeStatus} from '../control/types';
+
+it('餐饮图标只显示入口，点击只提交模块 ID', async () => {
+  const iconData = 'data:image/png;base64,iVBORw0KGgo=';
+  mocks.invoke.mockImplementation(async (command: string) => {
+    if (command === 'get_onapp_modules') {
+      return [{ id: 'tuyufood', name: '途遇餐饮', icon: 'tuyufood.png', iconData,
+        url: 'https://food.tuyu.love' }];
+    }
+  });
+  render(<OnAppPlatformSection />);
+  const icon = await screen.findByRole('button', { name: '途遇餐饮' });
+  expect(icon.querySelector('img')?.getAttribute('src')).toBe(iconData);
+  expect(screen.queryByRole('switch')).toBeNull();
+  expect(screen.queryByRole('checkbox')).toBeNull();
+  fireEvent.click(icon);
+  await waitFor(() => expect(mocks.invoke).toHaveBeenLastCalledWith('open_onapp_module', { moduleId: 'tuyufood' }));
+});
 
 it('节点模式显示已选值和实际运行值，保存后不伪报即时切换',async()=>{
  const {NodeModeSection}=await vi.importActual<typeof import('../control/NodeModeSection')>('../control/NodeModeSection');
@@ -392,12 +410,12 @@ it('白皮书请求中可切换、失败可重试、成功后重新进入复用�
 import {SettingsSection} from '../control/SettingsSection';
 import {NodeKeySection} from '../control/NodeKeySection';
 vi.mock('../control/NodeModeSection',()=>({NodeModeSection:()=>null}));
-import {OnChinaPlatformSection} from '../control/OnChinaPlatformSection';
+import {OnStatePlatformSection} from '../control/OnStatePlatformSection';
 vi.mock('../control/RewardAccountSection',()=>({RewardAccountSection:()=>null}));
 function settingsStatus(command:string) {
  if(command==='get_bootnode_key')return {nodeKey:null,peerId:null,shortName:null};
  if(command==='get_grandpa_key')return {key:null,shortName:null};
- if(command==='get_onchina_host_key_status'||command==='has_role_access')return false;
+ if(command==='get_onstate_host_key_status'||command==='has_role_access')return false;
  return null;
 }
 it.each(['未授权','授权读取失败'])('设置页在%s时保留三个配置区且禁止上传',async(mode)=>{
@@ -405,7 +423,7 @@ it.each(['未授权','授权读取失败'])('设置页在%s时保留三个配置
   if(command==='has_role_access'){if(mode==='授权读取失败')throw Error('fixture role unavailable');return false;}
   if(command==='get_chain_status')return {nodeVersion:'1.0.0',specVersion:7,transactionVersion:6};
   if(command==='get_bootnode_key'||command==='get_grandpa_key')return {peerId:null,shortName:null};
-  if(command==='get_onchina_host_key_status')return false;
+  if(command==='get_onstate_host_key_status')return false;
   return null;
  });
  render(<SettingsSection desktopUpdateInfo={{status:'unavailable',currentVersion:'1.0.0',latestVersion:null,error:null}} onUpdateDesktop={vi.fn()}/>);
@@ -417,12 +435,12 @@ it.each(['未授权','授权读取失败'])('设置页在%s时保留三个配置
  fireEvent.click(screen.getByRole('button',{name:'上传链上中国主机私钥'}));
  expect(screen.queryByText('设备密码验证')).toBeNull();
  expect(mocks.invoke.mock.calls.some(([command])=>String(command).startsWith('set_'))).toBe(false);
- expect(mocks.invoke.mock.calls.some(([command])=>command==='get_grandpa_key'||command==='get_onchina_host_key_status')).toBe(false);
+ expect(mocks.invoke.mock.calls.some(([command])=>command==='get_grandpa_key'||command==='get_onstate_host_key_status')).toBe(false);
 });
 
 it('最终性身份设置成功后通知设置页刷新模式限制',async()=>{
  mocks.invoke.mockImplementation(async(command:string)=>{
-  if(command==='get_onchina_host_key_status')return false;
+  if(command==='get_onstate_host_key_status')return false;
   if(command==='set_grandpa_key')return {key:null,shortName:'fixture-finality'};
   return {key:null,shortName:null};
  });
@@ -441,7 +459,7 @@ it('最终性身份设置成功后通知设置页刷新模式限制',async()=>{
 });
 
 it('岗位授权失效立即清空密钥草稿和待确认密码',async()=>{
- mocks.invoke.mockImplementation(async(command:string)=>command==='get_onchina_host_key_status'?false:{shortName:null});
+ mocks.invoke.mockImplementation(async(command:string)=>command==='get_onstate_host_key_status'?false:{shortName:null});
  const props={nodeKey:{nodeKey:null,peerId:null,shortName:null},onUpdated:vi.fn(),onApplied:vi.fn()};
  const view=render(<NodeKeySection {...props} canManage={true}/>);
  const input=screen.getByPlaceholderText<HTMLInputElement>('请输入引导节点私钥（Ed25519 十六进制）');
@@ -518,8 +536,8 @@ it('链上中国主机在设备密码验证后提交完整多行 PEM 并更新�
     if (command === 'has_role_access') return true;
     if (command === 'get_bootnode_key') return { peerId: 'test-peer-id' };
     if (command === 'get_grandpa_key') return { shortName: null };
-    if (command === 'get_onchina_host_key_status') return false;
-    if (command === 'set_onchina_host_key') return undefined;
+    if (command === 'get_onstate_host_key_status') return false;
+    if (command === 'set_onstate_host_key') return undefined;
     return null;
   });
   render(<SettingsSection desktopUpdateInfo={{ status: 'unavailable', currentVersion: '1.0.0',
@@ -532,23 +550,23 @@ it('链上中国主机在设备密码验证后提交完整多行 PEM 并更新�
   const pem = '-----BEGIN PRIVATE KEY-----\nfixture\n-----END PRIVATE KEY-----';
   fireEvent.paste(field, { clipboardData: { getData: () => pem } });
   fireEvent.click(hostRow.getByRole('button', { name: '上传链上中国主机私钥' }));
-  expect(mocks.invoke.mock.calls.some(([command]) => command === 'set_onchina_host_key')).toBe(false);
+  expect(mocks.invoke.mock.calls.some(([command]) => command === 'set_onstate_host_key')).toBe(false);
   fireEvent.change(screen.getByPlaceholderText('请输入设备开机密码'), { target: { value: 'fixture-password' } });
   fireEvent.click(screen.getByRole('button', { name: '确认' }));
   await hostRow.findByText('已设置');
-  expect(mocks.invoke).toHaveBeenCalledWith('set_onchina_host_key', { key: pem, unlockPassword: 'fixture-password' });
+  expect(mocks.invoke).toHaveBeenCalledWith('set_onstate_host_key', { key: pem, unlockPassword: 'fixture-password' });
   expect(field.value).toBe('');
 });
 
 it('主机状态在重新进入及查询失败时保留上次结果，后续查询仍可刷新', async () => {
   const props = { canManage: true, nodeKey: {nodeKey: null, peerId: null, shortName: null}, onUpdated: vi.fn(), onApplied: vi.fn() };
   const hostRow = () => within(screen.getByRole('heading', {name: '链上中国主机'}).closest<HTMLElement>('.settings-credential-row')!);
-  mocks.invoke.mockImplementation(async (command: string) => command === 'get_onchina_host_key_status' ? true : {shortName: null});
+  mocks.invoke.mockImplementation(async (command: string) => command === 'get_onstate_host_key_status' ? true : {shortName: null});
   const first = render(<NodeKeySection {...props}/>);
   await hostRow().findByText('已设置');
   first.unmount();
   let rejectStatus!: (error: Error) => void;
-  mocks.invoke.mockImplementation((command: string) => command === 'get_onchina_host_key_status'
+  mocks.invoke.mockImplementation((command: string) => command === 'get_onstate_host_key_status'
     ? new Promise<boolean>((_, reject) => {rejectStatus = reject;}) : Promise.resolve({shortName: null}));
   const second = render(<NodeKeySection {...props}/>);
   expect(hostRow().getByText('已设置')).toBeTruthy();
@@ -557,7 +575,7 @@ it('主机状态在重新进入及查询失败时保留上次结果，后续查�
   expect(hostRow().getByText('已设置')).toBeTruthy();
   expect(screen.getByText(/fixture status unavailable/)).toBeTruthy();
   second.unmount();
-  mocks.invoke.mockImplementation(async (command: string) => command === 'get_onchina_host_key_status' ? false : {shortName: null});
+  mocks.invoke.mockImplementation(async (command: string) => command === 'get_onstate_host_key_status' ? false : {shortName: null});
   const third = render(<NodeKeySection {...props}/>);
   await hostRow().findByText('未设置');
   third.unmount();
@@ -565,7 +583,7 @@ it('主机状态在重新进入及查询失败时保留上次结果，后续查�
 
 it('主机密钥上传成功后不会被较早发出的状态查询覆盖', async () => {
   let resolveStatus!: (configured: boolean) => void;
-  mocks.invoke.mockImplementation((command: string) => command === 'get_onchina_host_key_status'
+  mocks.invoke.mockImplementation((command: string) => command === 'get_onstate_host_key_status'
     ? new Promise<boolean>((resolve) => {resolveStatus = resolve;}) : Promise.resolve({shortName: null}));
   const view = render(<NodeKeySection canManage={true} nodeKey={{nodeKey: null, peerId: null, shortName: null}} onUpdated={vi.fn()} onApplied={vi.fn()}/>);
   const row = within(screen.getByRole('heading', {name: '链上中国主机'}).closest<HTMLElement>('.settings-credential-row')!);
@@ -585,73 +603,68 @@ it.each(['downloading','ready','installing'] as const)('状态%s保留安装更�
 
 it('下载失败仍保留安装更新入口',()=>expect(hasDesktopUpdate({status:'error',latestVersion:'1.0.1'})).toBe(true));
 
-it('链上中国未取得产品说明时显示入口加载中，不显示替代地址',async()=>{
-  mocks.invoke.mockImplementation(() => new Promise(() => {}));
-  const view=render(<OnChinaPlatformSection/>);
-  expect(screen.getByText('入口加载中')).toBeTruthy();
-  expect((screen.getByRole('button',{name:'启动链上中国'}) as HTMLButtonElement).disabled).toBe(true);
-  view.unmount();
-});
-it('链上中国只显示宿主交付的入口和具体启动诊断',async()=>{
-  mocks.invoke.mockResolvedValue({running:false,status:'error',statusLabel:'启动失败',url:'https://product.example:1988/',detail:'主机尚未配置固定地址',modules:[]});
-  const view=render(<OnChinaPlatformSection/>);
-  expect(await screen.findByText('https://product.example:1988')).toBeTruthy();
-  const status = screen.getByRole('status');
-  expect(status.getAttribute('aria-label')).toBe('启动失败');
-  expect(status.getAttribute('data-status')).toBe('error');
-  expect(status.classList.contains('error')).toBe(false);
-  expect(status.nextElementSibling).toBe(screen.getByText('链上中国平台'));
-  expect(screen.getByText('主机尚未配置固定地址')).toBeTruthy();
-  view.unmount();
-});
-
-it.each(['enabled', 'starting'] as const)('链上中国等待HTTPS时无错误，就绪后保留%s检查结果', async (status) => {
-  vi.useFakeTimers();
-  const detail = status === 'starting' ? '链上中国可信 HTTPS 健康检查失败' : null;
-  mocks.invoke.mockResolvedValue({running:true,status:'starting',statusLabel:'启动中',url:'https://product.example:1988/',detail:null,modules:[]});
-  const view = render(<OnChinaPlatformSection />);
-  try {
-    await act(async () => {});
-    expect(screen.getByRole('status').getAttribute('aria-label')).toBe('启动中');
-    expect(screen.getByText('启动中').className).toBe('section-inline-hint');
-    expect(view.container.querySelector('.section-inline-error')).toBeNull();
-    expect((screen.getByRole('button', {name:/^注册局/}) as HTMLButtonElement).disabled).toBe(true);
-    mocks.invoke.mockResolvedValue({running:true,status,statusLabel:status === 'enabled' ? '已开启' : '启动中',url:'https://product.example:1988/',detail,modules:status === 'enabled' ? ['registry'] : []});
-    await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
-    expect(screen.getByRole('status').getAttribute('data-status')).toBe(status);
-    expect(view.container.querySelector('.section-inline-hint')).toBeNull();
-    if (detail) expect(screen.getByText(detail)).toBeTruthy();
-    else expect(view.container.querySelector('.section-inline-error')).toBeNull();
-    expect((screen.getByRole('button', {name:/^注册局/}) as HTMLButtonElement).disabled).toBe(status !== 'enabled');
-  } finally {
-    view.unmount();
-    vi.useRealTimers();
-  }
-});
-
-it('链上中国只允许打开已就绪模块，并只传模块 ID', async () => {
-  mocks.invoke.mockImplementation(async (command: string) => {
-    if (command === 'get_onchina_platform') {
-      return {running:true,status:'enabled',statusLabel:'已开启',url:'https://product.example:1988/',modules:['registry']};
-    }
-    if (command === 'open_onchina_module') throw new Error('浏览器不可用');
+it('链上中国保留三个原模块入口，点击仅传所选模块 ID', async () => {
+  let ready: () => void = () => {};
+  mocks.invoke.mockImplementation((command: string) => {
+    if (command === 'open_onstate_module') return new Promise<void>(resolve => { ready = resolve; });
     throw new Error(command);
   });
-  const view = render(<OnChinaPlatformSection />);
-  await screen.findByRole('status', {name:'已开启'});
-  fireEvent.click(screen.getByRole('button', {name:'关闭链上中国'}));
-  expect(screen.getByText('确认关闭链上中国平台？')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', {name:'取消'}));
-  const available = screen.getByRole<HTMLButtonElement>('button', {name:/^注册局/});
-  const unavailable = screen.getByRole<HTMLButtonElement>('button', {name:/^立法/});
-  expect(available.disabled).toBe(false);
-  expect(unavailable.disabled).toBe(true);
-  fireEvent.click(unavailable);
-  expect(mocks.invoke).toHaveBeenCalledTimes(1);
-  fireEvent.click(available);
-  expect((await screen.findByRole('alert')).textContent).toContain('浏览器不可用');
-  expect(mocks.invoke).toHaveBeenLastCalledWith('open_onchina_module', {moduleId:'registry'});
-  view.unmount();
+  render(<OnStatePlatformSection />);
+  expect(screen.queryByText('链上中国平台')).toBeNull();
+  expect(screen.queryByText('平台模块')).toBeNull();
+  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.queryByRole('button', { name: /启动链上中国|关闭链上中国/ })).toBeNull();
+  const registry = screen.getByRole<HTMLButtonElement>('button', { name: /^注册局/ });
+  const legislation = screen.getByRole<HTMLButtonElement>('button', { name: /^立法院/ });
+  expect(screen.getByRole('button', { name: /^司法院/ })).toBeTruthy();
+  expect(registry.disabled).toBe(false);
+  fireEvent.click(registry);
+  expect(registry.disabled).toBe(true);
+  expect(legislation.disabled).toBe(false);
+  expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('open_onstate_module', { moduleId: 'registry' });
+  await act(async () => ready());
+  expect(registry.disabled).toBe(false);
+});
+
+it('默认启动弹窗仅显示两列独立模块，保存单项且公民付固定启用', async () => {
+  const options = [
+    { id: 'tuyufood', name: '途遇餐饮', enabled: false, fixed: false },
+    { id: 'citizenpay', name: '公民付', enabled: true, fixed: true },
+    { id: 'registry', name: '注册局', enabled: true, fixed: false },
+    { id: 'legislation', name: '立法院', enabled: false, fixed: false },
+    { id: 'judicial', name: '司法院', enabled: false, fixed: false },
+  ];
+  mocks.invoke.mockImplementation(async (command: string, payload?: { moduleId: string; enabled: boolean }) => {
+    if (command === 'get_module_autostart') return options.map(item => ({ ...item }));
+    if (command === 'set_module_autostart') {
+      const item = options.find(option => option.id === payload?.moduleId);
+      if (item && payload) item.enabled = payload.enabled;
+      return;
+    }
+    throw new Error(command);
+  });
+  render(<SettingsSection desktopUpdateInfo={{ status: 'unavailable', currentVersion: '1.0.0',
+    latestVersion: null, error: null }} onUpdateDesktop={vi.fn()} />);
+  const settings = screen.getByRole('button', { name: '设置' });
+  fireEvent.click(settings);
+  const dialog = within(screen.getByRole('dialog', { name: '设置默认启动模块' }));
+  const food = await dialog.findByRole<HTMLInputElement>('checkbox', { name: '途遇餐饮' });
+  const pay = dialog.getByRole<HTMLInputElement>('checkbox', { name: '公民付' });
+  const registry = dialog.getByRole<HTMLInputElement>('checkbox', { name: '注册局' });
+  expect(dialog.queryByText('链上应用')).toBeNull();
+  expect(dialog.queryByText('链上中国')).toBeNull();
+  expect(food.checked).toBe(false);
+  expect(pay.checked).toBe(true);
+  expect(pay.disabled).toBe(true);
+  expect(registry.checked).toBe(true);
+  fireEvent.click(food);
+  await waitFor(() => expect(food.checked).toBe(true));
+  expect(mocks.invoke).toHaveBeenCalledWith('set_module_autostart', { moduleId: 'tuyufood', enabled: true });
+  expect(registry.checked).toBe(true);
+  expect(mocks.invoke.mock.calls.some(([name]) => name === 'open_onapp_module' || name === 'open_onstate_module')).toBe(false);
+  fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+  fireEvent.click(settings);
+  expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: '途遇餐饮' })).checked).toBe(true);
 });
 
 it('首页复用根组件状态与身份，不重复查询对应IPC',async()=>{

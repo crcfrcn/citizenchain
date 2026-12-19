@@ -282,7 +282,7 @@ pub fn fetch_roles_at(cid: &str, at: &str) -> Result<Option<InstitutionRolesStat
         let raw = nodeclient::query::fetch_storage_at(&key, at)?.ok_or("同块岗位值缺失")?;
         definitions.push(decode_exact::<RawRole>(&raw, "InstitutionRoles")?);
     }
-    // 读取写入该状态的 Runtime，和链上中国使用同一个生效边界。 / Use the runtime that wrote the state, matching the OnChina activation boundary.
+    // 读取写入该状态的 Runtime，和链上中国使用同一个生效边界。 / Use the runtime that wrote the state, matching the OnState activation boundary.
     let header = nodeclient::signing::rpc_post("chain_getHeader", serde_json::json!([at]))?;
     let writer = if header["number"].as_str() == Some("0x0") {
         at

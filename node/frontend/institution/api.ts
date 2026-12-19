@@ -4,7 +4,7 @@ import { invoke } from "../client/tauri";
 import type { EligibleClearingBankCandidate, InstitutionDetail, InstitutionProposalPage } from "./types";
 
 
-// 清算行机构身份只读 Tauri API。机构创建归 onchina 控制台,节点不承接。 / Read-only Tauri APIs for clearing-bank institution identity. Institution creation belongs to the onchina console, not the node.
+// 清算行机构身份只读 Tauri API。机构创建归 onstate 控制台,节点不承接。 / Read-only Tauri APIs for clearing-bank institution identity. Institution creation belongs to the onstate console, not the node.
 export const institutionReadApi = {
   searchEligibleClearingBanks: (query: string, limit?: number) =>
     invoke<EligibleClearingBankCandidate[]>('search_eligible_clearing_banks', { query, limit }),

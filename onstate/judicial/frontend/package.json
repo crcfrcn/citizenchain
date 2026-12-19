@@ -1,0 +1,34 @@
+{
+  "name": "@gmb/onstate-judicial",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": "25.2.1"
+  },
+  "scripts": {
+    "build": "node ../../../scripts/onstate.mjs build --frontend .",
+    "test": "vitest run --config ../../../node/frontend/tests/vitest.ts",
+    "typecheck": "node ../../../scripts/onstate.mjs typecheck --frontend ."
+  },
+  "dependencies": {
+    "@ant-design/icons": "5.6.1",
+    "@gmb/onstate-platform": "file:../../../onstate/platform/frontend",
+    "antd": "5.29.3",
+    "react": "19.2.4",
+    "react-dom": "19.2.4"
+  },
+  "devDependencies": {
+    "@types/node": "25.9.5",
+    "@types/react": "19.2.14",
+    "@types/react-dom": "19.2.3",
+    "@vitejs/plugin-react": "6.0.1",
+    "jsdom": "26.1.0",
+    "typescript": "6.0.2",
+    "vite": "8.0.4",
+    "vitest": "3.2.7"
+  },
+  "exports": {
+    "./frontend/judicial_JudicialWorkspace.tsx": "./workspace.tsx"
+  }
+}

@@ -1,10 +1,10 @@
 //! 处理机构任免及政府职务的宪法程序。 / Handle institutional appointments and constitutional procedures for government offices.
 
 use codec::{Decode, Encode};
-use engingcore::types::{
+use voteengine::types::{
     AuthorizationSubject, BusinessActionId, CidNumber, RoleSubject, VotePlanOf, VotingEngineKind,
 };
-use engingcore::CitizenIdentityReader as _;
+use voteengine::CitizenIdentityReader as _;
 use entitybase::institution::presidential_office_cid;
 use entitybase::institution_governance::{
     AppointmentRequest, CommissionerAppointment, ConfigurationSigner, GovernmentOfficeAction,
@@ -165,7 +165,7 @@ where
                     InstitutionRoleAssignments::<T>::decode_len(&body.cid_number, &body.role_code)
                         .unwrap_or(0) as u32;
                 weight = weight
-                    .saturating_add(engingcore::Pallet::<T>::frozen_snapshot_weight(count, 1));
+                    .saturating_add(voteengine::Pallet::<T>::frozen_snapshot_weight(count, 1));
             }
         }
         weight
@@ -180,7 +180,7 @@ where
         major: bool,
         data: Vec<u8>,
     ) -> Result<u128, DispatchError> {
-        use engingcore::InstitutionRoleProvider;
+        use voteengine::InstitutionRoleProvider;
         let invalid = DispatchError::Other("政府任免代表表决配置无效");
         let senate = Self::chamber(legislature, true).ok_or(invalid)?;
         let (route, rule) = if major {
@@ -252,7 +252,7 @@ where
                 .map_err(|_| invalid)?,
             None,
         )?;
-        engingcore::Pallet::<T>::register_proposal_data(
+        voteengine::Pallet::<T>::register_proposal_data(
             id,
             APPOINTMENT_VOTE_OWNER,
             data,
@@ -499,8 +499,8 @@ impl<T: Config> Pallet<T> {
                     pending: state.pending,
                     approved: state
                         .vote
-                        .and_then(engingcore::Pallet::<T>::proposals)
-                        .is_some_and(|proposal| proposal.status == engingcore::STATUS_PASSED),
+                        .and_then(voteengine::Pallet::<T>::proposals)
+                        .is_some_and(|proposal| proposal.status == voteengine::STATUS_PASSED),
                 })
             })
             .collect()
@@ -904,7 +904,7 @@ impl<T: Config> Pallet<T> {
 /// 将代表机关的真实终态保存到任免记录，供后续审阅。 / Keep the representative outcome in the appointment case.
 pub struct GovernmentAppointmentVoteExecutor<T>(core::marker::PhantomData<T>);
 
-impl<T: Config> engingcore::LegislateVoteResultCallback for GovernmentAppointmentVoteExecutor<T> {
+impl<T: Config> voteengine::LegislateVoteResultCallback for GovernmentAppointmentVoteExecutor<T> {
     fn execution_weight() -> Weight {
         T::DbWeight::get()
             .reads_writes(4, 2)
@@ -918,13 +918,13 @@ impl<T: Config> engingcore::LegislateVoteResultCallback for GovernmentAppointmen
     fn on_legislation_vote_finalized(
         id: u128,
         approved: bool,
-    ) -> Result<engingcore::ProposalExecutionOutcome, DispatchError> {
-        use engingcore::ProposalExecutionOutcome::*;
-        if !engingcore::Pallet::<T>::is_proposal_owner(id, APPOINTMENT_VOTE_OWNER) {
+    ) -> Result<voteengine::ProposalExecutionOutcome, DispatchError> {
+        use voteengine::ProposalExecutionOutcome::*;
+        if !voteengine::Pallet::<T>::is_proposal_owner(id, APPOINTMENT_VOTE_OWNER) {
             return Ok(Ignored);
         }
         ensure!(
-            engingcore::Pallet::<T>::is_callback_execution_scope(id),
+            voteengine::Pallet::<T>::is_callback_execution_scope(id),
             DispatchError::BadOrigin
         );
         let (cid, role) = GovernmentOfficeVoteById::<T>::get(id)
@@ -946,7 +946,7 @@ impl<T: Config> engingcore::LegislateVoteResultCallback for GovernmentAppointmen
                     Pallet::<T>::government_office_target(&cid, institution.institution_code),
                     Error::<T>::RegistryAuthorityDenied
                 );
-                let plan = engingcore::Pallet::<T>::proposal_vote_plan(id)
+                let plan = voteengine::Pallet::<T>::proposal_vote_plan(id)
                     .ok_or(DispatchError::Other("appointment proposal plan missing"))?;
                 ensure!(
                     plan.business_object_hash
@@ -1095,7 +1095,7 @@ impl<T: Config> Pallet<T> {
     ) -> DispatchResult {
         let now = <T::TimeProvider as UnixTime>::now().as_secs();
         ensure!(request.expires_at > now, Error::<T>::StaleRegistrationState);
-        use engingcore::CitizenIdentityReader as _;
+        use voteengine::CitizenIdentityReader as _;
         use entitybase::appointments::{appointment_review_hash, RegistryAppointmentAuthority};
         use manage::approval::appointment_approved;
         let registry = RegistryAppointmentAuthority::for_actor(&actor, &cid);

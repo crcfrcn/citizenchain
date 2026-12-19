@@ -1,0 +1,781 @@
+import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER } from '@gmb/onstate-platform/testing';
+import type { GovernanceState } from '@gmb/onstate-platform/institutions/governance';
+
+// 验证注册局管理员登记请求和提交状态的准确传递。 / Verify the accurate transmission of the registration request and submission status of the administrator of the registry.
+
+
+const regPerson=(n:number)=>`CN220-CTZN2-${String(198805200+n).padStart(9,'0')}-2026`;
+const regIdentity={personCid:regPerson(8),walletEpoch:'1',roleCodes:['FEDERAL_REGISTRY_COMMISSIONER'],scopeProvinceNames:['贵州省'],actorInstitutionCid:'ZS001-FRG07-249474503-2026'};
+
+describe('机构本地资料与照片写入', () => {
+  it('保存资料和上传照片只取一次Passkey，不请求冷签prepare或commit', async () => {
+    const { updateInstitution, uploadLegalRepresentativePhoto } = await import('./orgs');
+    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const auth = { setupRequired: false, accessToken: 'fixture-session' } as never;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ code: 0, data: {} })));
+    try {
+      for (const run of [() => updateInstitution(auth, 'fixture', { clearParent: true }), () => uploadLegalRepresentativePhoto(auth, new File(['photo'], 'photo.png', { type: 'image/png' }))]) {
+        fetcher.mockClear(); vi.mocked(assertPasskey).mockClear();
+        await run();
+        expect(assertPasskey).toHaveBeenCalledTimes(1);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        const [path, init] = fetcher.mock.calls[0];
+        expect(String(path)).toMatch(/^\/api\/institutions\//);
+        const headers = new Headers(init?.headers);
+        expect(headers.get(PASSKEY_ASSERTION_HEADER)).toBe('fake-passkey-assertion');
+        expect(headers.has(SECURITY_GRANT_HEADER)).toBe(false);
+      }
+    } finally { fetcher.mockRestore(); vi.mocked(assertPasskey).mockClear(); }
+  });
+});
+
+describe('机构信息通用字段与法代分离', () => {
+  const browserTest = process.env.ONSTATE_TEST_DOM ? it : it.skip;
+  const detail = (patch: Record<string, unknown> = {}) => ({
+    institution: {
+      cidNumber: 'GZ018-UNIN1-000000001-2026', institutionCode: 'UNIN', category: 'PRIVATE_INSTITUTION',
+      subjectProperty: 'F', status: 'ACTIVE', fullName: '合成机构全称', shortName: '合成简称',
+      fullNameZh: '合成中文全称', shortNameZh: '合成中文简称', fullNameEn: 'Synthetic Full', shortNameEn: 'Synthetic',
+      provinceName: '贵州省', cityName: '绥阳市', townName: '合成镇', p1: '0',
+      createdAt: '2026-01-01T00:00:00Z', parentCidNumber: 'fixture-parent', ...patch,
+    }, accounts: [], creatorFamilyName: '合成', creatorGivenName: '管理员', creatorInstitutionCode: 'CITY_REGISTRY',
+  });
+  const common = ['身份CID号', '主体状态', '机构全称', '机构简称', '机构类型', '创建时间', '行政区', '盈利属性', '中文全称', '中文简称', '英文全称', '英文简称', '创建用户'];
+
+  browserTest('各类机构保持相同前列，专属字段追加且信息表没有法代资料', async () => {
+    vi.resetModules();
+    const React = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const { createRequire } = await import('node:module');
+    const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
+    vi.doMock('@gmb/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@gmb/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({ UNIN: '非法人组织', FRG: '联邦注册局', CREG: '市注册局' }) }));
+    try {
+      const { InstitutionInfoTable } = await import('./orgs');
+      const cases: [Record<string, unknown>, string[]][] = [
+        [{ institutionCode: 'FRG', category: 'GOV_INSTITUTION', subjectProperty: 'G' }, []],
+        [{ institutionCode: 'CREG', category: 'GOV_INSTITUTION', subjectProperty: 'G' }, []],
+        [{ institutionCode: 'CGOV', category: 'GOV_INSTITUTION', subjectProperty: 'G' }, []],
+        [{ institutionCode: 'GSCH', category: 'GOV_INSTITUTION', educationType: 'PRIMARY_SCHOOL' }, ['教育分类']],
+        ...(['SOLE', 'PARTNERSHIP', 'COMPANY', 'CORPORATION', 'WELFARE', 'ASSOCIATION'] as const).map(privateType => [
+          { institutionCode: 'SFGY', privateType, hasLegalPersonality: true }, ['私权类型', '法人资格'],
+        ] as [Record<string, unknown>, string[]]),
+        [{ privateType: 'PARTNERSHIP', partnershipKind: 'LIMITED', hasLegalPersonality: false }, ['私权类型', '法人资格', '合伙类型']],
+        [{ institutionCode: 'SFSC', educationType: 'PRIMARY_SCHOOL', hasLegalPersonality: true }, ['教育分类', '法人资格']],
+      ];
+      for (const [patch, extra] of cases) {
+        const html = renderToStaticMarkup(React.createElement(InstitutionInfoTable, { detail: detail(patch) as never }));
+        const dom = new JSDOM(html);
+        try {
+          const columns = [...dom.window.document.querySelectorAll('.institution-information')];
+          expect(columns).toHaveLength(2);
+          const labels = columns.map(column => [...column.querySelectorAll('.ant-descriptions-item-label')].map(node => node.textContent));
+          const ordered = labels[0].flatMap((label, index) => labels[1][index] == null ? [label] : [label, labels[1][index]]);
+          expect(ordered).toEqual([...common, ...extra]);
+          for (const cell of dom.window.document.querySelectorAll('.institution-information th, .institution-information td')) {
+            expect(cell.style.height).toBe('40px'); expect(cell.style.lineHeight).toBe('20px');
+          }
+          for (const label of dom.window.document.querySelectorAll('.ant-descriptions-item-label')) expect(label.style.width).toBe('120px');
+          expect(dom.window.document.body.textContent).not.toContain('法定代表人');
+          expect(dom.window.document.body.textContent).not.toContain('证件照');
+          expect(dom.window.document.body.textContent).toContain('贵州省／绥阳市／合成镇');
+        } finally { dom.window.close(); }
+      }
+      const html = renderToStaticMarkup(React.createElement(InstitutionInfoTable, { detail: detail({ shortName: null }) as never, showParent: true, parentName: '合成父机构' }));
+      const dom = new JSDOM(html);
+      try {
+        const label = [...dom.window.document.querySelectorAll('th')].find(node => node.textContent === '机构简称')!;
+        expect(label.nextElementSibling!.textContent).toBe('-');
+        expect(dom.window.document.body.textContent).toContain('所属法人名称');
+        expect(dom.window.document.body.textContent).toContain('所属法人CID');
+      } finally { dom.window.close(); }
+    } finally {
+      vi.doUnmock('@gmb/onstate-platform/institutions/institutionLabels'); vi.resetModules();
+    }
+  });
+
+  browserTest('所属法人编辑只提交本页字段，取消无写入，独立法代子tab保留', async () => {
+    vi.resetModules();
+    const { createRequire } = await import('node:module');
+    const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
+    const dom = new JSDOM('<div id="root"></div>', { url: 'https://onstate.example.invalid/', pretendToBeVisual: true });
+    const computed = dom.window.getComputedStyle.bind(dom.window);
+    dom.window.getComputedStyle = (element: Element) => computed(element);
+    dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+    for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLBodyElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame']) vi.stubGlobal(name, dom.window[name]);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const React = await import('react');
+    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const assertion = vi.mocked(assertPasskey);
+    assertion.mockClear();
+    vi.doMock('@gmb/onstate-platform/controls/notice', async original => ({ ...await original<typeof import('@gmb/onstate-platform/controls/notice')>(), notice: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
+    vi.doMock('@gmb/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@gmb/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({ UNIN: '非法人组织' }) }));
+    const signChain = vi.fn().mockResolvedValue({ accountId: regAccount(8), signature: 'fixture-signature' });
+    const submitChainSign = vi.fn().mockResolvedValue({});
+    vi.doMock('@gmb/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@gmb/onstate-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain, chainSignModal: null }), submitChainSign }));
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+      if (String(url).includes('search-parents')) return new Response(JSON.stringify({ code: 0, data: [] }));
+      if (String(url).endsWith('/names/prepare')) return new Response(JSON.stringify({ code: 0, data: { requestId: 'names', signRequest: 'fixture-qr' } }));
+      if (init?.method === 'PATCH') return new Response(JSON.stringify({ code: 0, data: detail().institution }));
+      throw new Error('unexpected request: ' + String(url));
+    });
+    const onReload = vi.fn();
+    const { PrivateDetailLayout } = await import('./orgs');
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(document.getElementById('root')!);
+    const auth = { ...regIdentity, setupRequired: false, accessToken: 'fixture-session', institutionCode: 'FRG' };
+    const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
+    const render = (canWrite = true, patch: Record<string, unknown> = {}, canUpdateNames = false) => React.act(async () => root.render(React.createElement(PrivateDetailLayout, { auth: auth as never, detail: { ...detail(patch), canUpdateNames } as never, canWrite, loading: false, onReload })));
+    const button = (text: string) => [...document.querySelectorAll('button')].find(node => node.textContent?.replace(/\s/g, '') === text)!;
+    const click = async (text: string) => { expect(button(text)).toBeTruthy(); await React.act(async () => button(text).click()); await flush(); };
+    try {
+      await render(); await flush();
+      expect(button('法定代表人')).toBeTruthy();
+      expect(document.querySelector('.institution-information')!.textContent).not.toContain('法定代表人');
+      await click('编辑');
+      expect([...document.querySelectorAll('.ant-form-item-label')].map(node => node.textContent)).toEqual(['所属法人']);
+      await click('取消');
+      expect(fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH')).toHaveLength(0);
+      expect(assertion).not.toHaveBeenCalled();
+      await click('编辑'); await click('保存');
+      const writes = fetcher.mock.calls.filter(([, init]) => init?.method === 'PATCH');
+      expect(writes).toHaveLength(1);
+      expect(JSON.parse(String(writes[0][1]?.body))).toEqual({ parentCidNumber: 'fixture-parent' });
+      expect(assertion).toHaveBeenCalledTimes(1); expect(onReload).toHaveBeenCalledTimes(1);
+      await render(false); await flush(); expect(button('编辑')).toBeUndefined();
+      await render(true, { institutionCode: 'SFGT' }); await flush(); expect(button('编辑')).toBeUndefined();
+      expect(button('修改名称')).toBeUndefined();
+      await render(true, { institutionCode: 'SFGT' }, true); await flush();
+      await click('修改名称');
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="全称"]')!;
+      await React.act(async () => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, '更新全称');
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await click('签名提交');
+      const prepared = fetcher.mock.calls.find(([url]) => String(url).endsWith('/names/prepare'))!;
+      expect(JSON.parse(String(prepared[1]?.body))).toEqual({ names: ['更新全称', '合成简称', '合成中文全称', '合成中文简称', 'Synthetic Full', 'Synthetic'] });
+      expect(assertion).toHaveBeenCalledTimes(2);
+      expect(signChain).toHaveBeenCalledWith('names', 'fixture-qr');
+      expect(submitChainSign).toHaveBeenCalledWith(auth, 'names', regAccount(8), 'fixture-signature');
+      expect(onReload).toHaveBeenCalledTimes(2);
+    } finally {
+      await React.act(async () => root.unmount()); fetcher.mockRestore(); dom.window.close(); vi.unstubAllGlobals();
+      for (const path of ['@gmb/onstate-platform/institutions/institutionLabels', '@gmb/onstate-platform/qr/useChainSign', '@gmb/onstate-platform/controls/notice']) vi.doUnmock(path);
+      assertion.mockClear();
+      vi.resetModules();
+    }
+  }, 15000);
+});
+
+describe('注册局正常机构浏览入口', () => {
+  it('按后端能力保留业务和两个注册局入口，不再显示人员名单', async () => {
+    vi.resetModules();
+    const React = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    vi.doMock('./citizens', () => ({ CitizensView: () => React.createElement('div', { 'data-page': 'citizens' }) }));
+    try {
+      const { RegistryWorkspace } = await import('./workspace');
+      const { EMPTY_CAPABILITIES } = await import('@gmb/onstate-platform/workspace/modules');
+      const capabilities = { ...EMPTY_CAPABILITIES, canViewCitizens: true, canViewCityRegistry: true, canViewFederalRegistry: true };
+      const props = { auth: { accountId: 'fixture-account', institutionCidNumber: 'fixture-institution', institutionCode: 'FRG' } as never, capabilities, cidMeta: null, setCidMeta: () => {} };
+      const ready = renderToStaticMarkup(React.createElement(RegistryWorkspace, props));
+      expect(ready).toContain('data-page="citizens"');
+      expect(ready).toContain('>市注册局</button>'); expect(ready).toContain('>联邦注册局</button>');
+      expect(ready).not.toContain('管理员');
+      const denied = renderToStaticMarkup(React.createElement(RegistryWorkspace, { ...props, capabilities: EMPTY_CAPABILITIES }));
+      expect(denied).toContain('当前身份没有可访问的工作台入口'); expect(denied).not.toContain('data-page');
+    } finally { vi.doUnmock('./citizens'); vi.resetModules(); }
+  });
+});
+
+describe('机构操作记录读取', () => {
+  const browserTest = process.env.ONSTATE_TEST_DOM ? it : it.skip;
+  browserTest('按targetCid查询，失败显示重试而非零条记录，重试后显示真实记录', async () => {
+    vi.resetModules();
+    const { createRequire } = await import('node:module');
+    const { isAbsolute } = await import('node:path');
+    if (!isAbsolute(process.env.ONSTATE_TEST_DOM!)) throw new Error('DOM测试运行库必须是显式绝对路径');
+    const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
+    const dom = new JSDOM('<div id="root"></div>', { url: 'https://onstate.example.invalid/', pretendToBeVisual: true });
+    dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+    for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'ShadowRoot', 'SVGElement','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame']) vi.stubGlobal(name, dom.window[name]);
+    vi.stubGlobal('getComputedStyle', (element: Element) => dom.window.getComputedStyle(element));
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    vi.doMock('@gmb/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@gmb/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({}) }));
+    const React = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    const root = createRoot(document.getElementById('root')!);
+    const fetcher = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('Failed to deserialize query string', { status: 400 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: [{ seq: 1, action: 'CITIZEN_CREATE', actorAccountId: '', detail: {}, createdAt: '2026-01-01T00:00:00Z' }] })));
+    try {
+      const { OperationRecords } = await import('./orgs');
+      await React.act(async () => root.render(React.createElement(OperationRecords, { auth: { accessToken: 'fixture-session' } as never, cidNumber: 'fixture & cid' })));
+      expect(document.body.textContent).toContain('请求参数错误');
+      expect(document.body.textContent).not.toContain('操作记录(0)');
+      const retry = [...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === '重试')!;
+      await React.act(async () => retry.click());
+      expect(document.body.textContent).toContain('操作记录(1)');
+      expect(document.body.textContent).toContain('注册局录入公民');
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      for (const [path, init] of fetcher.mock.calls) {
+        const url = new URL(String(path), 'https://example.invalid');
+        expect([...url.searchParams]).toEqual([['targetCid', 'fixture & cid'], ['limit', '1000']]);
+        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer fixture-session');
+      }
+    } finally {
+      await React.act(async () => root.unmount());
+      fetcher.mockRestore(); dom.window.close();
+      vi.doUnmock('@gmb/onstate-platform/institutions/institutionLabels');
+      vi.unstubAllGlobals(); vi.resetModules();
+    }
+  });
+});
+
+describe('机构治理真实请求', () => {
+const auth = { ...regIdentity, institutionCidNumber: 'NX013-CREGN-937676656-2026', roleCodes:['R_GOV'], accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
+it('机构治理准备等待一次Passkey，保留请求且失败不重试', async () => {
+    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const { prepareInstitutionGovernance } = await import('@gmb/onstate-platform/institutions/governance');
+    const governance = { cidNumber: regCid, proposerRoleCode: 'R_GOV',
+      assignmentChanges: [{roleCode:'R_BUSINESS',assignments:[{personCid:regPerson(2),termStart:0,termEnd:0}]}] };
+    const operations = [{ path: '/api/admin/institution/governance/prepare', payload: governance,
+      run: () => prepareInstitutionGovernance(auth, governance) }];
+    const assertion = vi.mocked(assertPasskey);
+    const fetcher = vi.spyOn(globalThis, 'fetch');
+    const prepared = { requestId: 'fixture-request', signRequest: 'fixture-sign-request' };
+    try {
+      for (const operation of operations) {
+        assertion.mockReset(); fetcher.mockReset();
+        let complete!: (value: string) => void;
+        assertion.mockReturnValueOnce(new Promise<string>(resolve => { complete = resolve; }));
+        fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: prepared })));
+        const pending = operation.run();
+        expect(assertion).toHaveBeenCalledTimes(1);
+        expect(assertion).toHaveBeenCalledWith(auth);
+        expect(fetcher).not.toHaveBeenCalled();
+        complete('fake-passkey-assertion');
+        await expect(pending).resolves.toEqual(prepared);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+        const [path, init] = fetcher.mock.calls[0];
+        const headers = new Headers(init?.headers);
+        expect(path).toBe(operation.path);
+        expect(init?.method).toBe('POST');
+        expect(headers.get('authorization')).toBe('Bearer test-session');
+        expect(headers.get('content-type')).toBe('application/json');
+        expect(headers.get(PASSKEY_ASSERTION_HEADER)).toBe('fake-passkey-assertion');
+        expect(headers.has(SECURITY_GRANT_HEADER)).toBe(false);
+        expect(JSON.parse(String(init?.body))).toEqual(operation.payload);
+
+        for (const failure of [new Error('cancelled'), new Error('verification failed')]) {
+          assertion.mockReset(); fetcher.mockClear();
+          assertion.mockRejectedValueOnce(failure);
+          await expect(operation.run()).rejects.toBe(failure);
+          expect(assertion).toHaveBeenCalledTimes(1);
+          expect(fetcher).not.toHaveBeenCalled();
+        }
+        assertion.mockReset(); fetcher.mockClear();
+        assertion.mockResolvedValueOnce('fake-passkey-assertion');
+        fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: 2003, message: 'denied' }), { status: 403 }));
+        await expect(operation.run()).rejects.toThrow('denied');
+        expect(assertion).toHaveBeenCalledTimes(1);
+        expect(fetcher).toHaveBeenCalledTimes(1);
+      }
+    } finally {
+      assertion.mockReset(); assertion.mockResolvedValue('fake-passkey-assertion');
+      fetcher.mockRestore();
+    }
+  });
+});
+describe('机构详情非管理员治理入口', () => {
+  it('公权和私权详情保留正常治理页面，删除钱包维护入口', async () => {
+    vi.resetModules();
+    const React = await import('react');
+    const { renderToStaticMarkup } = await import('react-dom/server');
+    const detail = { institution: { cidNumber: 'fixture-institution', institutionCode: 'SFGY', category: 'PUBLIC_INSTITUTION', status: 'ACTIVE', fullName: '测试机构', createdAt: '2026-01-01T00:00:00Z' }, accounts: [] };
+    vi.doMock('@gmb/onstate-platform/codes/cache', async original => ({ ...await original<typeof import('@gmb/onstate-platform/codes/cache')>(), institutionDetailCacheKey: () => 'fixture-key', readCachedInstitutionDetail: () => detail, writeCachedInstitutionDetail: vi.fn() }));
+    vi.doMock('@gmb/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@gmb/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({}) }));
+    vi.doMock('@gmb/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@gmb/onstate-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain: vi.fn(), chainSignModal: null }), submitChainSign: vi.fn() }));
+    try {
+      const { GovDetailPage } = await import('./orgs');
+      const { PrivateDetailLayout } = await import('./orgs');
+      const auth = { ...regIdentity, accessToken: 'fixture-session', accountId: 'fixture-account', institutionCidNumber: detail.institution.cidNumber, institutionCode: 'SFGY' } as never;
+      const official = renderToStaticMarkup(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: true, initialActiveKey: 'governance' }));
+      const privatePage = renderToStaticMarkup(React.createElement(PrivateDetailLayout, { auth, detail: { ...detail, institution: { ...detail.institution, category: 'PRIVATE_INSTITUTION' } } as never, canWrite: true, loading: false, onReload: () => {} }));
+      for (const html of [official, privatePage]) {
+        for (const label of ['岗位管理', '任职管理', '法定代表人', '机构治理', '账户列表']) expect(html).toContain(label);
+        expect(html).toMatch(/>账户列表<.*>公民付<.*>资料库</s);
+        expect(html).not.toContain('岗位操作');
+        expect(html).not.toContain('岗位权限集合');
+        expect(html).not.toContain('提案发起岗位码');
+        expect(html).not.toContain('岗位码（改名/删除）');
+      }
+      expect(official).not.toContain('管理员列表');
+      expect(official).not.toContain('治理管理员集合');
+      for (const label of ['机构资金治理', '刷新资金状态', '首次岗位治理配置', '岗位与任职请使用对应治理页面']) expect(official).not.toContain(label);
+      expect(official).not.toContain('注册局直接登记管理员');
+      expect(official).not.toContain('管理员集合');
+      expect(official).not.toContain('首次治理配置');
+      const readOnly = renderToStaticMarkup(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: false }));
+      for (const label of ['岗位管理', '任职管理', '法定代表人']) expect(readOnly).toContain(label);
+      expect(readOnly).not.toContain('>机构治理<');
+    } finally {
+      vi.doUnmock('@gmb/onstate-platform/codes/cache');
+      vi.doUnmock('@gmb/onstate-platform/institutions/institutionLabels');
+      vi.doUnmock('@gmb/onstate-platform/qr/useChainSign');
+      vi.resetModules();
+    }
+  });
+});
+
+
+
+const regAccount = (n: number) => '0x' + n.toString(16).padStart(2, '0').repeat(32);
+const regCid = 'NX013-CREGN-937676656-2026';
+function registrationState(): GovernanceState {
+  const target = (n: number) => ({ personCid: regPerson(n), termStart: 0, termEnd: 0, active: true, effective: true, sourceLabel: '机构内部治理', sourceRef: '0xff0080' });
+  return { cidNumber: regCid, blockHash: '0x' + '10'.repeat(32), blockNumber: 10, currentDay: 20000, moduleTag: 'pub-mgmt', legalRoleCode: 'LR', representative: null,maxSeats:64,proposerRoles:[{roleCode:"R_GOV",roleName:"机构治理岗"}],
+    registrationStateHash: '0x' + 'ab'.repeat(32), governanceThreshold: 2,
+    roles: [
+      { seats:1,roleCode: 'LR', roleName: '法定代表人', active: true, fixed: true, assignmentLocked: true, termRequired: false, minAssignments: 0, maxAssignments: 1, permissions: [], assignments: [] },
+      { seats:2,roleCode: 'R_GOV', roleName: '机构治理岗', active: true, fixed: false, assignmentLocked: false, termRequired: false, minAssignments: 0, maxAssignments: 2,
+        permissions: ['PROPOSE', 'VOTE'].map(operation => ({ moduleTag: 'pub-mgmt', actionCode: 3, operation: operation as 'PROPOSE' | 'VOTE' })), assignments: [target(1), target(2)] },
+      { seats:2,roleCode: 'R_BUSINESS', roleName: '公民身份办理岗', active: true, fixed: false, assignmentLocked: false, termRequired: false, minAssignments: 0, maxAssignments: 2,
+        permissions: [{ moduleTag: 'cit-id', actionCode: 0, operation: 'PROPOSE' }], assignments: [target(3)] },
+    ] };
+}
+describe('机构治理只使用本机构当前岗位', () => {
+  it('岗位与机构不匹配时在验证和发请求前拒绝', async () => {
+    const { prepareInstitutionGovernance } = await import('@gmb/onstate-platform/institutions/governance');
+    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    vi.mocked(assertPasskey).mockClear();
+    const fetcher = vi.spyOn(globalThis, 'fetch');
+    const auth = { ...regIdentity, institutionCidNumber: regCid, roleCodes: ['R_GOV'] } as never;
+    const input = { cidNumber: regCid, proposerRoleCode: 'R_GOV' };
+    try {
+      for (const bad of [{...input,cidNumber:'other'}, {...input,proposerRoleCode:'R_OTHER'}, {...input,admins:[]}]) {
+        await expect(prepareInstitutionGovernance(auth, bad)).rejects.toThrow();
+      }
+      expect(assertPasskey).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally { fetcher.mockRestore(); }
+  });
+});
+
+(process.env.ONSTATE_TEST_DOM ? it : it.skip)('治理操作区不再提供退役的注册局任职入口',async()=>{
+  vi.resetModules();
+  const {createRequire}=await import('node:module');
+  const {JSDOM}=createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
+  const dom=new JSDOM('<div id="wallet-root"></div>',{url:'https://onstate.example.invalid/',pretendToBeVisual:true});
+  const computed=dom.window.getComputedStyle.bind(dom.window);dom.window.getComputedStyle=(element:Element)=>computed(element);
+  dom.window.matchMedia=()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}});
+  for(const key of ['window','document','navigator','HTMLElement','Element','ShadowRoot','SVGElement','getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame'])vi.stubGlobal(key,dom.window[key]);
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
+  vi.doMock('@gmb/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@gmb/onstate-platform/qr/useChainSign')>(),useChainSign:()=>({signChain:vi.fn(),chainSignModal:null}),submitChainSign:vi.fn()}));
+  const React=await import('react');const {createRoot}=await import('react-dom/client');
+  const {InstitutionConfigurationPanel}=await import('./orgs');
+  const state={...registrationState(),governanceThreshold:null};
+  const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async path => {
+    const url=String(path);
+    const data=url.endsWith('/governance') ? state
+      : url.endsWith('/funds') ? { accounts:[], canTransfer:false }
+      : url.endsWith('/funds/proposals') ? { items:[], nextCursor:null, blockHash:'0x01' }
+      : null;
+    if (!data) throw new Error(`Unexpected request: ${url}`);
+    return new Response(JSON.stringify({code:0,data}));
+  });
+  const root=createRoot(document.getElementById('wallet-root')!);
+  const props={auth:{...regIdentity,accessToken:'wallet-form',accountId:regAccount(8),institutionCidNumber:'ZS001-FRG07-249474503-2026'} as never,cidNumber:regCid,canWrite:true};
+  try{
+    await React.act(async()=>{root.render(React.createElement(InstitutionConfigurationPanel,props));});
+    await React.act(async()=>{await new Promise(r=>setTimeout(r,30));});
+    const buttons=[...document.querySelectorAll<HTMLButtonElement>('.ant-card-head button')];
+    expect(buttons.map(button=>(button.textContent??'').replace(/\s/g,''))).toContain('转账');
+    expect(document.body.textContent).not.toContain('首次治理配置');
+    expect(document.body.textContent).not.toContain('登记市注册局专员');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
+    expect(fetcher.mock.calls.every(([,init])=>init?.method!=='POST')).toBe(true);
+  }finally{await React.act(async()=>root.unmount());fetcher.mockRestore();dom.window.close();vi.unstubAllGlobals();vi.doUnmock('@gmb/onstate-platform/qr/useChainSign');}
+},15000);
+
+
+describe('注册局机构浏览与读取失败', () => {
+  const browserTest = process.env.ONSTATE_TEST_DOM ? it : it.skip;
+  async function browser() {
+    vi.resetModules();
+    const { createRequire } = await import('node:module');
+    const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
+    const dom = new JSDOM('<div id="registry-root"></div>', { url: 'https://onstate.example.invalid/', pretendToBeVisual: true });
+    const computed = dom.window.getComputedStyle.bind(dom.window); dom.window.getComputedStyle = (element: Element) => computed(element);
+    dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
+    for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame']) vi.stubGlobal(name, dom.window[name]);
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const React = await import('react'); const { createRoot } = await import('react-dom/client');
+    const root = createRoot(document.getElementById('registry-root')!);
+    vi.doMock('./orgs', async original => ({ ...await original<typeof import('./orgs')>(), GovDetailPage: ({ cidNumber, onBack }: { cidNumber: string; onBack?: () => void }) => React.createElement('article', { 'data-cid': cidNumber }, '机构详情', onBack && React.createElement('button', { onClick: onBack }, '返回目录')) }));
+    const { RegistryView } = await import('./workspace');
+    const auth = { ...regIdentity, accountId: regAccount(8), accessToken: 'registry-read', institutionCidNumber: 'ZS001-FRG07-249474503-2026', institutionCode: 'FRG', adminLevel: 'NATIONAL', scopeProvinceName: '贵州省' } as never;
+    const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
+    const click = async (label: string) => { await React.act(async () => [...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === label)!.click()); await flush(); };
+    return { React, root, RegistryView, auth, flush, click, dispose: async () => { await React.act(async () => root.unmount()); vi.doUnmock('./orgs'); dom.window.close(); vi.unstubAllGlobals(); vi.resetModules(); } };
+  }
+  browserTest('八种机构列表共用 460 px 搜索框及新增按钮', async () => {
+    const c = await browser();
+    const pages = await import('./orgs');
+    const privateProps = {
+      auth: c.auth, provinceName: '贵州省', cityName: '贵阳市',
+      canWrite: true, onSelectInstitution: vi.fn(),
+    };
+    const views = [
+      ['/api/institutions/gov', '公权机构列表', c.React.createElement(pages.GovView, { auth: c.auth, cidMeta: null })],
+      ['/api/institutions/list', '教育机构列表', c.React.createElement(pages.EducationView, { auth: c.auth, cidMeta: null })],
+      ['/api/private/sole', '个体经营机构列表', c.React.createElement(pages.SolePage, privateProps)],
+      ['/api/private/partnership', '合伙企业机构列表', c.React.createElement(pages.PartnershipPage, privateProps)],
+      ['/api/private/company', '股权公司机构列表', c.React.createElement(pages.CompanyPage, privateProps)],
+      ['/api/private/corporation', '股份公司机构列表', c.React.createElement(pages.CorporationPage, privateProps)],
+      ['/api/private/welfare', '公益组织机构列表', c.React.createElement(pages.WelfarePage, privateProps)],
+      ['/api/private/association', '注册协会机构列表', c.React.createElement(pages.AssociationPage, privateProps)],
+    ] as const;
+    const calls: URL[] = [];
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      calls.push(new URL(String(input), document.location.origin));
+      return new Response(JSON.stringify({ code: 0, data: { items: [], hasMore: false, pageSize: 20 } }));
+    });
+    const keyword = 'gZ018sfGq10000000012026';
+    const fill = async (input: HTMLInputElement, value: string) => {
+      await c.React.act(async () => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+    };
+    const added = () => [...document.querySelectorAll<HTMLButtonElement>('button')]
+      .find(button => button.textContent?.replace(/s/g, '') === '新增');
+    try {
+      for (const [path, title, view] of views) {
+        await c.React.act(async () => c.root.render(view));
+        await c.flush();
+        const search = document.querySelector<HTMLElement>('.ant-input-search')!;
+        const input = search.querySelector<HTMLInputElement>('input[aria-label="查询机构"]')!;
+        expect(search.style.width).toBe('460px');
+        expect(search.style.maxWidth).toContain('65vw');
+        const head = search.closest<HTMLElement>('.ant-card-head')!;
+        expect(head.querySelector('.ant-card-head-title')?.textContent).toBe(title);
+        expect(head.style.borderLeftWidth).toBe('3px');
+        expect(head.style.borderBottomWidth).toBe('1px');
+        expect(head.style.fontWeight).toBe('600');
+        expect(head.querySelector('.ant-card-extra')?.contains(added() ?? null)).toBe(true);
+        expect(added()?.querySelector('.anticon-plus')).toBeTruthy();
+        expect(calls.some(url => url.pathname === path)).toBe(true);
+        await fill(input, keyword);
+        await c.React.act(async () => search.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
+        await c.flush();
+        expect(calls.at(-1)?.pathname).toBe(path);
+        expect(calls.at(-1)?.searchParams.get('q')).toBe(keyword);
+        await c.React.act(async () => search.querySelector<HTMLElement>('.ant-input-clear-icon')!.click());
+        await c.flush();
+        expect(input.value).toBe('');
+        expect(calls.at(-1)?.pathname).toBe(path);
+        expect(calls.at(-1)?.searchParams.get('q') ?? '').toBe('');
+      }
+      await c.React.act(async () => c.root.render(c.React.createElement(pages.SolePage, { ...privateProps, canWrite: false })));
+      await c.flush();
+      expect(added()).toBeUndefined();
+      const input = document.querySelector<HTMLInputElement>('input[aria-label="查询机构"]')!;
+      await fill(input, '  示例机构  ');
+      await c.React.act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', {
+        key: 'Enter', code: 'Enter', bubbles: true,
+      })));
+      await c.flush();
+      expect(calls.at(-1)?.pathname).toBe('/api/private/sole');
+      expect(calls.at(-1)?.searchParams.get('q')).toBe('示例机构');
+    } finally {
+      fetcher.mockRestore();
+      await c.dispose();
+    }
+  }, 15_000);
+  browserTest('地址库在统一卡头查询，并保留省市镇三个筛选字段', async () => {
+    const c = await browser();
+    const { AddressManageView } = await import('./address');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ code: 0, data: { items: [], pageSize: 20 } })),
+    );
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement(AddressManageView, { auth: c.auth })));
+      const head = document.querySelector<HTMLElement>('.ant-card-head')!;
+      expect(head.querySelector('.ant-card-head-title')?.textContent).toBe('地址库');
+      expect(head.style.borderLeftWidth).toBe('3px');
+      expect(head.style.borderBottomWidth).toBe('1px');
+      const form = head.querySelector<HTMLFormElement>('.ant-card-extra form')!;
+      const inputs = [...form.querySelectorAll('input')];
+      expect(inputs.map(input => input.placeholder)).toEqual(['省码', '市码', '镇码', '地址名称或编号']);
+      await c.React.act(async () => {
+        for (const [index, value] of ['GZ', '018', '013'].entries()) {
+          const input = inputs[index];
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+          input.dispatchEvent(new window.Event('input', { bubbles: true }));
+        }
+        form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+      });
+      await c.flush();
+      const query = new URL(String(fetcher.mock.calls[0]?.[0]), document.location.origin);
+      expect(query.pathname).toBe('/api/admin/address/items');
+      expect(query.searchParams.get('provinceCode')).toBe('GZ');
+      expect(query.searchParams.get('cityCode')).toBe('018');
+      expect(query.searchParams.get('townCode')).toBe('013');
+    } finally {
+      fetcher.mockRestore();
+      await c.dispose();
+    }
+  });
+
+  browserTest('地址库切换辖区立即清除旧结果，失败后可重试', async () => {
+    const c = await browser();
+    const { AddressManageView } = await import('./address');
+    const page = (items: unknown[]) => new Response(JSON.stringify({ code: 0, data: { items, pageSize: 20 } }));
+    const row = { townCode: '013', addressCode: 1, addressName: '旧市地址', addressNumber: '', addressDetail: '', postalCode: '', recordVersion: 1 };
+    let finish!: (response: Response) => void;
+    const waiting = new Promise<Response>(resolve => { finish = resolve; });
+    const fetcher = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(async () => page([row]))
+      .mockImplementationOnce(() => waiting)
+      .mockImplementationOnce(async () => page([]));
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement(AddressManageView, { auth: c.auth })));
+      const form = document.querySelector<HTMLFormElement>('.ant-card-extra form')!;
+      const inputs = [...form.querySelectorAll('input')];
+      const submit = async (values: string[]) => {
+        await c.React.act(async () => {
+          values.forEach((value, index) => {
+            const input = inputs[index];
+            Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+            input.dispatchEvent(new window.Event('input', { bubbles: true }));
+          });
+          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        });
+        await c.flush();
+      };
+      await submit(['GZ', '018', '013']);
+      expect(document.body.textContent).toContain('旧市地址');
+      await submit(['GZ', '027', '019']);
+      expect(document.body.textContent).not.toContain('旧市地址');
+      await c.React.act(async () => finish(new Response('{}', { status: 503 })));
+      await c.click('查询失败，重试');
+      expect(document.body.textContent).not.toContain('查询失败');
+      expect(new URL(String(fetcher.mock.calls[2][0]), document.location.origin).searchParams.get('cityCode')).toBe('027');
+    } finally {
+      fetcher.mockRestore();
+      await c.dispose();
+    }
+  });
+
+  browserTest('目录失败明确重试，按游标分页，准确CID进入详情，不读人员名单', async () => {
+    const c = await browser(); let failed = true;
+    const requests: string[] = [];
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => {
+      requests.push(String(path)); const url = new URL(String(path), 'https://onstate.example.invalid');
+      expect(url.pathname).toBe('/api/institutions/gov'); expect(url.searchParams.get('institutionCode')).toBe('CREG');
+      if (failed) return new Response('unavailable', { status: 503 });
+      const second = url.searchParams.get('cursor') === 'page-2';
+      return new Response(JSON.stringify({ code: 0, data: { items: [{ cidNumber: second ? 'second-registry' : regCid, institutionCode: 'CREG', fullName: second ? '第二注册局' : '第一注册局', provinceName: '贵州省', cityName: '贵阳市' }], page_size: 20, has_more: !second, next_cursor: second ? null : 'page-2' } }));
+    });
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }))); await c.flush();
+      expect(document.body.textContent).toContain('市注册局读取失败'); expect(document.body.textContent).not.toContain('暂无数据');
+      failed = false; await c.click('重试'); expect(document.body.textContent).toContain('第一注册局');
+      await c.click('下一页'); expect(document.body.textContent).toContain('第二注册局');
+      expect(([...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === '下一页') as HTMLButtonElement).disabled).toBe(true);
+      await c.React.act(async () => (document.querySelector('tbody tr[data-row-key]') as HTMLElement).click()); await c.flush();
+      expect(document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('second-registry');
+      expect(document.body.textContent).not.toContain('管理员'); expect(requests).toHaveLength(3);
+    } finally { fetcher.mockRestore(); await c.dispose(); }
+  });
+  browserTest('市注册局列表固定七列，分页十页封顶后仍能在完整目录搜索', async () => {
+    const c = await browser();
+    const calls: URL[] = [];
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      const url = new URL(String(input), 'https://onstate.example.invalid');
+      calls.push(url);
+      const page = Number(url.searchParams.get('cursor') ?? 1);
+      const keyword = url.searchParams.get('q');
+      return new Response(JSON.stringify({ code: 0, data: {
+        items: [{ cidNumber: regCid, institutionCode: 'CREG', fullName: keyword ? '后续匹配' : '市注册局',
+          provinceName: '贵州省', cityName: '贵阳市', subjectProperty: 'G', hasLegalPersonality: null, accountCount: 7 }],
+        has_more: !keyword, next_cursor: keyword ? null : String(page + 1),
+      } }));
+    });
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' })));
+      await c.flush();
+      expect([...document.querySelectorAll('thead th')].map(th => th.textContent)).toEqual([
+        '序号', '身份CID号', '机构全称', '行政区', '机构类型', '法人资格', '账户数',
+      ]);
+      expect(document.querySelector('.ant-card-extra')?.textContent).not.toContain('新增');
+      expect(document.querySelector('tbody .ant-table-row td:nth-child(6)')?.textContent).toBe('有');
+      expect(document.querySelector<HTMLElement>('.onstate-directory-card .ant-card-body')?.style.padding).toBe('24px');
+      expect(document.querySelector<HTMLElement>('[data-directory-pager]')?.style.paddingTop).toBe('24px');
+      for (let i = 1; i < 10; i++) await c.click('下一页');
+      expect(document.body.textContent).toContain('第10页');
+      expect([...document.querySelectorAll('button')].find(button => button.textContent === '下一页')?.disabled).toBe(true);
+      expect(calls).toHaveLength(10);
+      const field = document.querySelector<HTMLInputElement>('input[aria-label="查询市注册局"]')!;
+      await c.React.act(async () => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, '匹配');
+        field.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      await c.React.act(async () => document.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
+      await c.flush();
+      expect(calls.at(-1)?.searchParams.get('q')).toBe('匹配');
+      expect(calls.at(-1)?.searchParams.has('cursor')).toBe(false);
+      expect(document.body.textContent).toContain('后续匹配');
+      expect(document.body.textContent).toContain('第1页');
+    } finally { fetcher.mockRestore(); await c.dispose(); }
+  });
+
+  browserTest('可用内容高度变化时自动重算行数并回到第一页', async () => {
+    const c = await browser();
+    let bottom = 900;
+    const rect = (top: number, bottom: number) => ({
+      top, bottom, left: 0, right: 1100, width: 1100, height: bottom - top, x: 0, y: top,
+      toJSON() { return {}; },
+    });
+    const geometry = vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+      return this.hasAttribute('data-workspace-panel') ? rect(0, bottom) : rect(200, 420);
+    });
+    const visible = vi.spyOn(window.HTMLElement.prototype, 'getClientRects').mockImplementation(() => [rect(200, 420)] as unknown as DOMRectList);
+    const calls: URL[] = [];
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+      calls.push(new URL(String(input), 'https://onstate.example.invalid'));
+      return new Response(JSON.stringify({ code: 0, data: { items: [], has_more: true, next_cursor: 'next' } }));
+    });
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement('div', { 'data-workspace-panel': true },
+        c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }),
+      )));
+      await c.flush();
+      expect(calls.at(-1)?.searchParams.get('pageSize')).toBe('14');
+      await c.click('下一页');
+      expect(calls.at(-1)?.searchParams.get('cursor')).toBe('next');
+      bottom = 580;
+      await c.React.act(async () => window.dispatchEvent(new window.Event('resize')));
+      await c.flush();
+      expect(calls.at(-1)?.searchParams.get('pageSize')).toBe('6');
+      expect(calls.at(-1)?.searchParams.has('cursor')).toBe(false);
+    } finally { fetcher.mockRestore(); visible.mockRestore(); geometry.mockRestore(); await c.dispose(); }
+  });
+
+  browserTest('切换为市注册局会话丢弃旧目录响应，查询本市后可进入本机构详情', async () => {
+    const c = await browser(); let resolve!: (response: Response) => void;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      if (new Headers(init?.headers).get('authorization') === 'Bearer city-session') {
+        const url = new URL(String(input), 'https://onstate.example.invalid');
+        expect(url.searchParams.get('cityName')).toBe('贵阳市');
+        return new Response(JSON.stringify({ code: 0, data: {
+          items: [{ cidNumber: regCid, institutionCode: 'CREG', fullName: '本市登记机构' }], has_more: false,
+        } }));
+      }
+      return new Promise<Response>(done => { resolve = done; });
+    });
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }))); await c.flush();
+      const own = { ...c.auth as object, accessToken: 'city-session', institutionCode: 'CREG', institutionCidNumber: regCid, roleCodes: ['CITY_REGISTRY_COMMISSIONER'], adminLevel: 'CITY', scopeCityName: '贵阳市' } as never;
+      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: own, mode: 'city-registry' })));
+      await c.React.act(async () => resolve(new Response(JSON.stringify({ code: 0, data: { items: [{ cidNumber: 'late-foreign', institutionCode: 'CREG' }], has_more: false } })))); await c.flush();
+      expect(document.querySelector('.ant-card-head-title')?.textContent).toBe('市注册局列表');
+      expect(document.body.textContent).toContain('本市登记机构');
+      expect(document.body.textContent).not.toContain('late-foreign');
+      expect(fetcher).toHaveBeenCalledTimes(2);
+      await c.React.act(async () => (document.querySelector('tbody tr[data-row-key]') as HTMLElement).click());
+      expect(document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe(regCid);
+    } finally { fetcher.mockRestore(); await c.dispose(); }
+  });
+  browserTest('联邦资料读取失败可重试，正常详情不附带管理员分区', async () => {
+    const c = await browser(); let failed = true;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => {
+      expect(path).toBe('/api/institutions/federal-registry');
+      return failed ? new Response('unavailable', { status: 503 }) : new Response(JSON.stringify({ code: 0, data: { institution: { cidNumber: 'federal-cid' }, accounts: [] } }));
+    });
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'federal-registry' }))); await c.flush();
+      expect(document.body.textContent).toContain('联邦注册局读取失败'); failed = false; await c.click('重试');
+      expect(document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('federal-cid'); expect(document.body.textContent).not.toContain('管理员'); expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally { fetcher.mockRestore(); await c.dispose(); }
+  });
+});
+
+
+describe('机构直接登记请求', () => {
+  it('按名称字段查重，并按完整人员CID查询任职姓名', async () => {
+    const { checkFullName, lookupRegistrationPerson } = await import('./orgs');
+    const cid = regPerson(1);
+    const auth = { accessToken: 'fixture-session' } as never;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = new URL(String(input), 'https://registry.test');
+      const data = url.pathname.endsWith('/person')
+        ? { cidNumber: cid, familyName: '李', givenName: '明' }
+        : { exists: url.searchParams.get('field') === 'fullNameEn' };
+      return new Response(JSON.stringify({ code: 0, data }));
+    });
+    try {
+      await expect(checkFullName(auth, '示例', 'G', '贵阳市', 'fullNameZh')).resolves.toEqual({ exists: false });
+      await expect(checkFullName(auth, 'Example', 'S', undefined, 'fullNameEn')).resolves.toEqual({ exists: true });
+      await expect(lookupRegistrationPerson(auth, {
+        cidNumber: cid, institution: 'CGOV', provinceName: '贵州省', cityName: '贵阳市',
+      }, new AbortController().signal)).resolves.toEqual({ cidNumber: cid, familyName: '李', givenName: '明' });
+      const request = new URL(String(fetcher.mock.calls[2][0]), 'https://registry.test');
+      expect(request.searchParams.get('cidNumber')).toBe(cid);
+      expect(request.searchParams.get('institution')).toBe('CGOV');
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
+  it('新增机构弹窗显示真实提交入口和所在地标签', () => {
+    const form = readFileSync(join(process.cwd(), 'orgs.tsx'), 'utf8');
+    expect(form).toContain('确认登记');
+    expect(form).toContain('label="所在省"');
+    expect(form).toContain('label="所在市"');
+    expect(form).not.toMatch(/创建入口已关闭|机构创建业务模块尚未接入/);
+  });
+
+  it('公权、教育和私权请求提交完整代表人资料且各验证一次 Passkey', async () => {
+    const { createInstitution: gov } = await import('./orgs');
+    const { createEducationInstitution: education } = await import('./orgs');
+    const { createPrivateInstitution: privateInstitution } = await import('./orgs');
+    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const auth = { accessToken: 'fixture-session' } as never;
+    const representative = regPerson(8);
+    const input = {
+      subjectProperty: 'G', provinceName: '贵州省', cityName: '贵阳市', institution: 'CGOV',
+      representativeFamilyName: ' 李 ', representativeGivenName: '明',
+      representativePersonCid: representative,
+    };
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ code: 0, data: {
+        requestId: 'registry-create', cidNumber: 'fixture-cid', institutionCreateSignRequest: 'fixture-qr',
+      } })),
+    );
+    try {
+      vi.mocked(assertPasskey).mockClear();
+      for (const run of [() => gov(auth, input), () => education(auth, input),
+        () => privateInstitution(auth, 'company', input)]) {
+        await expect(run()).resolves.toMatchObject({ requestId: 'registry-create' });
+      }
+      expect(assertPasskey).toHaveBeenCalledTimes(3);
+      for (const [, init] of fetcher.mock.calls) {
+        const body = JSON.parse(String(init?.body));
+        expect(body).toMatchObject({
+          provinceName: '贵州省', cityName: '贵阳市',
+          representativeFamilyName: '李', representativeGivenName: '明',
+          representativePersonCid: representative,
+        });
+        expect(body).not.toHaveProperty('registrarCidNumber');
+        expect(new Headers(init?.headers).has(PASSKEY_ASSERTION_HEADER)).toBe(true);
+      }
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+});

@@ -374,7 +374,7 @@ macro_rules! impl_institution_registration {
                     Error::<T>::RegistrationRoleChangeDenied
                 );
                 ensure!(
-                    registration.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
+                    registration.encoded_size() <= <T as voteengine::Config>::MaxProposalDataLen::get() as usize,
                     Error::<T>::TooManyGovernanceChanges
                 );
                 let limit = T::MaxRoleEntries::get() as usize;

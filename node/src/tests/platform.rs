@@ -2,19 +2,20 @@
 
 use super::*;
 
-use crate::platform::wait_onchina_exit;
 use std::process::Child;
+
+const PIPE_CHILD: &str = "onstate::lifecycle_tests::pipe_child";
 
 // 使用当前测试程序作为子进程，覆盖Windows/Unix父管道；不启动业务、数据库或链。 / Use the current test program as a sub-process to cover the Windows/Unix parent pipeline; do not start the business, database or chain.
 #[test]
 #[ignore = "仅供父进程测试通过精确名称拉起"]
 fn pipe_child() {
-    if std::env::var_os("ONCHINA_PIPE_CHILD_TEST").is_none() {
+    if std::env::var_os("ONSTATE_PIPE_CHILD_TEST").is_none() {
         return;
     }
     use std::io::Read;
     // 独立子进程持有真实端口，验证停止本次宿主不会终止其他实例或释放其端口。 / The independent subprocess holds the real port, and it is verified that stopping the host will not terminate other instances or release its port.
-    let listener = std::env::var_os("ONCHINA_PIPE_CHILD_LISTEN").map(|_| {
+    let listener = std::env::var_os("ONSTATE_PIPE_CHILD_LISTEN").map(|_| {
         let listener = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0))
             .expect("bind other child port");
         println!("{}", listener.local_addr().expect("other child address"));
@@ -26,7 +27,7 @@ fn pipe_child() {
         .read_to_end(&mut bytes)
         .expect("read parent pipe");
     drop(listener);
-    if std::env::var_os("ONCHINA_PIPE_CHILD_FAIL").is_some() {
+    if std::env::var_os("ONSTATE_PIPE_CHILD_FAIL").is_some() {
         std::process::exit(7);
     }
 }
@@ -37,14 +38,14 @@ fn spawn_pipe_child(fail: bool) -> Child {
         .args([
             "--ignored",
             "--exact",
-            "platform::lifecycle_tests::pipe_child",
+            PIPE_CHILD,
         ])
-        .env("ONCHINA_PIPE_CHILD_TEST", "1")
+        .env("ONSTATE_PIPE_CHILD_TEST", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     if fail {
-        command.env("ONCHINA_PIPE_CHILD_FAIL", "1");
+        command.env("ONSTATE_PIPE_CHILD_FAIL", "1");
     }
     command.spawn().expect("spawn child")
 }
@@ -52,18 +53,18 @@ fn spawn_pipe_child(fail: bool) -> Child {
 #[test]
 fn parent_pipe_closes_before_success_and_timeout_keeps_handle() {
     let mut child = spawn_pipe_child(false);
-    assert!(wait_onchina_exit(&mut child, Duration::from_millis(20)).is_err());
+    assert!(wait_onstate_exit(&mut child, Duration::from_millis(20)).is_err());
     assert!(child.try_wait().expect("child status").is_none());
     drop(child.stdin.take());
-    wait_onchina_exit(&mut child, Duration::from_secs(5)).expect("reap after EOF");
-    wait_onchina_exit(&mut child, Duration::ZERO).expect("repeat reap");
+    wait_onstate_exit(&mut child, Duration::from_secs(5)).expect("reap after EOF");
+    wait_onstate_exit(&mut child, Duration::ZERO).expect("repeat reap");
 }
 
 #[test]
 fn abnormal_exit_is_not_reported_as_success() {
     let mut child = spawn_pipe_child(true);
     drop(child.stdin.take());
-    assert!(wait_onchina_exit(&mut child, Duration::from_secs(5)).is_err());
+    assert!(wait_onstate_exit(&mut child, Duration::from_secs(5)).is_err());
     assert!(!child.wait().expect("reap failed child").success());
 }
 
@@ -74,11 +75,11 @@ fn stopping_owned_child_preserves_other_process_and_occupied_port() {
         .args([
             "--ignored",
             "--exact",
-            "platform::lifecycle_tests::pipe_child",
+            PIPE_CHILD,
             "--nocapture",
         ])
-        .env("ONCHINA_PIPE_CHILD_TEST", "1")
-        .env("ONCHINA_PIPE_CHILD_LISTEN", "1")
+        .env("ONSTATE_PIPE_CHILD_TEST", "1")
+        .env("ONSTATE_PIPE_CHILD_LISTEN", "1")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -95,17 +96,17 @@ fn stopping_owned_child_preserves_other_process_and_occupied_port() {
     assert!(std::net::TcpListener::bind(address).is_err());
     let mut owned = spawn_pipe_child(false);
     drop(owned.stdin.take());
-    wait_onchina_exit(&mut owned, Duration::from_secs(5)).expect("stop owned child");
+    wait_onstate_exit(&mut owned, Duration::from_secs(5)).expect("stop owned child");
     assert!(other.try_wait().expect("other process status").is_none());
     assert!(std::net::TcpListener::bind(address).is_err());
     drop(other.stdin.take());
-    wait_onchina_exit(&mut other, Duration::from_secs(5)).expect("reap other child");
+    wait_onstate_exit(&mut other, Duration::from_secs(5)).expect("reap other child");
     assert!(std::net::TcpListener::bind(address).is_ok());
 }
 
 #[test]
 fn module_paths_separate_bundle_from_activity_without_creating_directories() {
-    let base = std::env::temp_dir().join(format!("onchina-paths-{}", std::process::id()));
+    let base = std::env::temp_dir().join(format!("onstate-paths-{}", std::process::id()));
     let resources = base.join("application resources");
     assert!(!base.exists());
     let (modules, bundle) = module_paths(
@@ -116,7 +117,7 @@ fn module_paths_separate_bundle_from_activity_without_creating_directories() {
     )
     .unwrap();
     assert_eq!(modules, base.join("modules"));
-    assert_eq!(bundle, Some(resources.join("onchina-bin/modules")));
+    assert_eq!(bundle, Some(resources.join("onstate-bin/modules")));
     assert!(!base.exists());
 
     // 无随包PG/资源时仍交付活动根；正式与开发命名空间不共用模块目录。 / When there is no accompanying PG/resource, the active root is still delivered; the module directory is not officially shared with the development namespace.
@@ -150,11 +151,11 @@ fn module_paths_reject_invalid_inputs_without_defaulting() {
     for invalid in ["", "relative/modules"] {
         assert_eq!(
             module_paths(&base, None, Some(invalid.into()), None).unwrap_err(),
-            "ONCHINA_MODULE_DIR 必须是非空绝对路径"
+            "ONSTATE_MODULE_DIR 必须是非空绝对路径"
         );
         assert_eq!(
             module_paths(&base, None, None, Some(invalid.into())).unwrap_err(),
-            "ONCHINA_BUNDLE_DIR 必须是非空绝对路径"
+            "ONSTATE_BUNDLE_DIR 必须是非空绝对路径"
         );
     }
     assert!(module_paths(Path::new("relative"), None, None, None).is_err());
@@ -163,36 +164,36 @@ fn module_paths_reject_invalid_inputs_without_defaulting() {
 
 #[test]
 fn existing_data_paths_are_preserved() {
-    let base = std::env::temp_dir().join("onchina data");
-    let mut command = Command::new("onchina");
+    let base = std::env::temp_dir().join("onstate data");
+    let mut command = Command::new("onstate");
     apply_data_dir_env(&base, &mut command);
     let values = command
         .get_envs()
         .map(|(key, value)| (key.to_os_string(), value.unwrap().to_os_string()))
         .collect::<std::collections::BTreeMap<_, _>>();
-    for (key, directory) in [
-        ("ONCHINA_PG_DATA_DIR", "pgdata"),
-        ("ONCHINA_TLS_DIR", "onchina-tls"),
-        ("ONCHINA_PG_WAL_ARCHIVE_DIR", "pg-wal-archive"),
-    ] {
+    let expected = [
+        ("ONSTATE_ADDRESS_DIR", "address"),
+        ("ONSTATE_TLS_DIR", "onchina-tls"),
+    ];
+    assert_eq!(values.len(), expected.len());
+    for (key, directory) in expected {
         assert_eq!(
             values.get(std::ffi::OsStr::new(key)),
             Some(&base.join(directory).into_os_string())
         );
     }
-    assert_eq!(values.len(), 3);
 }
 
 #[test]
 fn health_only_accepts_host_and_exposes_existing_public_shortcuts() {
     let host = serde_json::json!({"code":0,"data":{
-        "service":"onchina","status":"UP","module_id":null,
+        "service":"onstate","status":"UP","module_id":null,
         "modules":[{"id":"registry"},{"id":"private_package"},{"id":"legislation"},{"id":"judicial"},{"id":"private"}],
         "interface_version":999,"module_version":"99.0.0","future_capability":true
     }});
     assert_eq!(
         parse_health_modules(&serde_json::to_vec(&host).unwrap()).unwrap(),
-        ["registry", "legislation", "judicial", "private"]
+        ["registry", "legislation", "judicial"]
     );
     let mut empty = host.clone();
     empty["data"]["modules"] = serde_json::json!([]);
@@ -201,11 +202,10 @@ fn health_only_accepts_host_and_exposes_existing_public_shortcuts() {
         .is_empty());
     let address = "192.168.1.4:1988".parse().unwrap();
     assert_eq!(
-        platform_state(true, Some(address), |_| parse_health_modules(
+        ready_module("registry", Some(address), |_| parse_health_modules(
             &serde_json::to_vec(&empty).unwrap()
-        ))
-        .status,
-        "enabled"
+        )),
+        Ok(None)
     );
 
     for (pointer, value) in [
@@ -291,52 +291,31 @@ fn listen_address_is_validated_and_scoped_to_the_current_host() {
 }
 
 #[test]
-fn startup_waits_for_https_address_and_preserves_health_failures() {
+fn only_the_requested_healthy_module_can_open() {
     let address = parse_listen_address("192.168.1.4:1988", 1988).unwrap();
-    let waiting = platform_state(true, None, |_| panic!("HTTPS 未就绪时不应发起请求"));
-    assert!(waiting.running);
-    assert_eq!(waiting.status, "starting");
-    assert_eq!(waiting.status_label, "启动中");
-    assert_eq!(waiting.detail, None);
-    assert!(waiting.modules.is_empty());
+    let waiting = ready_module("registry", None, |_| panic!("HTTPS 未就绪时不应发起请求"));
+    assert_eq!(waiting, Ok(None));
 
-    let ready = platform_state(true, Some(address), |target| {
+    let loaded = vec!["registry".into()];
+    let ready = ready_module("registry", Some(address), |target| {
         assert_eq!(target, address);
-        Ok(vec!["registry".into()])
+        Ok(loaded.clone())
     });
-    assert_eq!(ready.status, "enabled");
-    assert_eq!(ready.detail, None);
-    assert_eq!(ready.modules, vec!["registry"]);
-
-    for error in [
-        "链上中国可信 HTTPS 健康检查失败",
-        "链上中国健康检查响应无效",
-        "链上中国平台健康检查未通过",
-    ] {
-        let failed = platform_state(true, Some(address), |_| Err(error.into()));
-        assert_eq!(failed.status, "starting");
-        assert_eq!(failed.detail.as_deref(), Some(error));
-        assert!(failed.modules.is_empty());
-    }
-
-    let stopped = platform_state(false, Some(address), |_| panic!("已停止时不应发起请求"));
-    assert!(!stopped.running);
-    assert_eq!(stopped.status, "stopped");
-    assert_eq!(stopped.detail, None);
-    let exited = failed_state(false, "链上中国子进程已退出".into());
-    assert_eq!(exited.status, "error");
-    assert_eq!(exited.detail.as_deref(), Some("链上中国子进程已退出"));
+    assert_eq!(ready, Ok(Some(loaded.clone())));
+    assert_eq!(ready_module("judicial", Some(address), |_| Ok(loaded)), Ok(None));
+    let error = "链上中国可信 HTTPS 健康检查失败".to_owned();
+    assert_eq!(ready_module("registry", Some(address), |_| Err(error.clone())), Err(error));
 }
 
 #[test]
 fn module_link_only_uses_the_deployment_origin_and_loaded_modules() {
     let base = reqwest::Url::parse("https://product.example:1988/").unwrap();
     let loaded = vec!["registry".to_string(), "https://other.example/".to_string()];
-    let result = onchina_module_entry(base.clone(), "registry", &loaded).unwrap();
+    let result = onstate_module_entry(base.clone(), "registry", &loaded).unwrap();
     assert_eq!(
         result.as_str(),
         "https://product.example:1988/?module=registry"
     );
-    assert!(onchina_module_entry(base.clone(), "judicial", &loaded).is_err());
-    assert!(onchina_module_entry(base, "https://other.example/", &loaded).is_err());
+    assert!(onstate_module_entry(base.clone(), "judicial", &loaded).is_err());
+    assert!(onstate_module_entry(base, "https://other.example/", &loaded).is_err());
 }

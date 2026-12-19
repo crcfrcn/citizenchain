@@ -18,7 +18,7 @@ pub struct PlatformDeployment {
     /// 经过 HTTPS 与端点一致性验证的浏览器入口。 / The browser entrance that has been verified by HTTPS and endpoint consistency.
     pub url: String,
 }
-static ONCHINA_DEPLOYMENT: OnceLock<PlatformDeployment> = OnceLock::new();
+static ONSTATE_DEPLOYMENT: OnceLock<PlatformDeployment> = OnceLock::new();
 
 struct LocalPlatform {
     pid: u32,
@@ -58,7 +58,7 @@ pub fn local_platform_address() -> Option<SocketAddr> {
 }
 
 fn validate_base_url(value: &str) -> Result<String, String> {
-    let url = reqwest::Url::parse(value).map_err(|_| "OnChina地址无效".to_string())?;
+    let url = reqwest::Url::parse(value).map_err(|_| "OnState地址无效".to_string())?;
     if url.scheme() != "https"
         || url.host_str().is_none()
         || !url.username().is_empty()
@@ -66,7 +66,7 @@ fn validate_base_url(value: &str) -> Result<String, String> {
         || url.query().is_some()
         || url.fragment().is_some()
     {
-        return Err("OnChina地址必须是无凭据、查询或片段的HTTPS基地址".to_string());
+        return Err("OnState地址必须是无凭据、查询或片段的HTTPS基地址".to_string());
     }
     Ok(url.as_str().trim_end_matches('/').to_string())
 }
@@ -97,10 +97,10 @@ pub fn parse_deployment(bytes: &[u8]) -> Result<PlatformDeployment, String> {
 }
 /// 从随包宿主读取并缓存公开部署说明；各节点功能共用同一份结果。 / Read and cache the public deployment instructions from the package host; each node function shares the same result.
 pub fn deployment(app: &AppHandle) -> Result<&'static PlatformDeployment, String> {
-    if let Some(value) = ONCHINA_DEPLOYMENT.get() {
+    if let Some(value) = ONSTATE_DEPLOYMENT.get() {
         return Ok(value);
     }
-    let binary = onchina_binary_path(app).ok_or("未找到链上中国平台二进制")?;
+    let binary = onstate_binary_path(app).ok_or("未找到链上中国平台二进制")?;
     let output = Command::new(binary)
         .arg("--describe")
         .output()
@@ -109,29 +109,29 @@ pub fn deployment(app: &AppHandle) -> Result<&'static PlatformDeployment, String
         return Err("链上中国公开部署说明读取失败".into());
     }
     let value = parse_deployment(&output.stdout)?;
-    let _ = ONCHINA_DEPLOYMENT.set(value);
-    ONCHINA_DEPLOYMENT
+    let _ = ONSTATE_DEPLOYMENT.set(value);
+    ONSTATE_DEPLOYMENT
         .get()
         .ok_or_else(|| "链上中国部署信息尚未就绪".into())
 }
 /// 只返回已读取的正式入口，缺省为空，不提供另一地址回退。 / Only the read official entrance is returned, the default is empty, and another address return is not provided.
 pub fn platform_url() -> String {
-    ONCHINA_DEPLOYMENT
+    ONSTATE_DEPLOYMENT
         .get()
         .map(|value| value.url.clone())
         .unwrap_or_default()
 }
 
-/// 解析 onchina 二进制路径:优先随包 `resources/onchina-bin/`(打包形态), / Analyze onchina binary path: priority with package `resources/onchina-bin/` (packaging form),
-/// 兜底节点可执行文件同目录(开发期 `cargo build` 后的 `target/<profile>/onchina`)。 / Fall back to the node executable's directory: target/<profile>/onchina after cargo build during development.
-pub fn onchina_binary_path(app: &AppHandle) -> Option<PathBuf> {
+/// 解析 onstate 二进制路径:优先随包 `resources/onstate-bin/`(打包形态), / Analyze onstate binary path: priority with package `resources/onstate-bin/` (packaging form),
+/// 兜底节点可执行文件同目录(开发期 `cargo build` 后的 `target/<profile>/onstate`)。 / Fall back to the node executable's directory: target/<profile>/onstate after cargo build during development.
+pub fn onstate_binary_path(app: &AppHandle) -> Option<PathBuf> {
     let name = if cfg!(target_os = "windows") {
-        "onchina.exe"
+        "onstate.exe"
     } else {
-        "onchina"
+        "onstate"
     };
     if let Ok(res) = app.path().resource_dir() {
-        let packaged = res.join("onchina-bin").join(name);
+        let packaged = res.join("onstate-bin").join(name);
         if packaged.exists() {
             ensure_executable(&packaged);
             return Some(packaged);

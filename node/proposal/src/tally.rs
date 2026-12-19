@@ -59,7 +59,7 @@ pub(crate) fn institution_vote_key(
     role: &str,
     person_cid: &[u8],
 ) -> Result<String, String> {
-    let role_subject = engingcore::types::RoleSubject {
+    let role_subject = voteengine::types::RoleSubject {
         cid_number: cid
             .as_bytes()
             .to_vec()
@@ -71,7 +71,7 @@ pub(crate) fn institution_vote_key(
             .try_into()
             .map_err(|_| "岗位标识超限")?,
     };
-    let ticket = engingcore::types::InstitutionVoteTicket {
+    let ticket = voteengine::types::InstitutionVoteTicket {
         role_subject,
         person_cid: person_cid.to_vec().try_into().map_err(|_| "人员CID超限")?,
     };

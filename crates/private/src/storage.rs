@@ -592,3 +592,68 @@ fn set_windows_acl_owner_only(path: &Path) -> Result<(), String> {
     }
     Ok(())
 }
+
+/// 复制已核验的旧站点附件，拒绝链接以及覆盖不同内容的目的文件。
+pub fn copy_attachment_tree(source: &Path, target: &Path) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COPY: AtomicU64 = AtomicU64::new(0);
+    let source_dir = Directory::open(source, false)?;
+    let target_dir = Directory::open(target, true)?;
+    for item in fs::read_dir(source).map_err(|_| "无法读取来源附件")? {
+        let item = item.map_err(|_| "无法读取来源附件")?;
+        let name = item.file_name();
+        let name = name.to_str().ok_or("旧附件名称无效")?;
+        let kind = item.file_type().map_err(|_| "无法核验原附件")?;
+        if kind.is_dir() {
+            copy_attachment_tree(&item.path(), &target.join(name))?;
+            continue;
+        }
+        if !kind.is_file() {
+            return Err("旧站点附件包含链接或特殊文件".into());
+        }
+        let mut source_file = source_dir.open_file(name)?.ok_or("原附件已移除")?;
+        if let Some(mut target_file) = target_dir.open_file(name)? {
+            use std::io::BufRead;
+            let mut first = std::io::BufReader::new(&mut source_file);
+            let mut second = std::io::BufReader::new(&mut target_file);
+            loop {
+                let a = first.fill_buf().map_err(|_| "无法核对原附件")?;
+                let b = second.fill_buf().map_err(|_| "无法核对已导入附件")?;
+                let len = a.len().min(b.len());
+                if a[..len] != b[..len] || (len == 0 && a.is_empty() != b.is_empty()) {
+                    return Err("目标已存在不同内容的附件".into());
+                }
+                if len == 0 {
+                    break;
+                }
+                first.consume(len);
+                second.consume(len);
+            }
+            continue;
+        }
+        // 在同一目录完成暂存，并以不覆盖旧文件的方式交付。
+        let temporary = target.join(format!(
+            ".copy-{}-{}",
+            std::process::id(),
+            COPY.fetch_add(1, Ordering::Relaxed)
+        ));
+        let mut options = fs::OpenOptions::new();
+        options.write(true).create_new(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut pending = options.open(&temporary).map_err(|_| "附件暂存文件不可用")?;
+        let copy = std::io::copy(&mut source_file, &mut pending).and_then(|_| pending.sync_all());
+        drop(pending);
+        if copy.is_err() {
+            let _ = fs::remove_file(&temporary);
+            return Err("附件复制失败".into());
+        }
+        let install = fs::hard_link(&temporary, target.join(name));
+        let _ = fs::remove_file(&temporary);
+        install.map_err(|_| "无法交付附件")?;
+    }
+    Ok(())
+}

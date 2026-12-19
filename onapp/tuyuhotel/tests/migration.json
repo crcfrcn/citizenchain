@@ -1,0 +1,7 @@
+{
+  "merchant": "01234567-8901-2345-6789-012345678901",
+  "before": {
+    "counts": {"tabFolio":2,"tabReservation":2,"tabSingles":1},
+    "amounts": {"tabFolio.grand_total":"946.75","tabFolio.payments_total":"598.10","tabReservation.amount_after_tax":"946.75"}
+  }
+}

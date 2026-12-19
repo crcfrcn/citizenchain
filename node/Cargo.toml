@@ -28,6 +28,8 @@ targets = ["x86_64-unknown-linux-gnu"]
 workspace = true
 
 [dependencies]
+base64 = "=0.22.1"
+onpsql = { path = "../crates/onpsql" }
 chains = { path = "../crates/chains" }
 private = { path = "../crates/private" }
 clap = { workspace = true }
@@ -38,7 +40,7 @@ frame-benchmarking-cli = { workspace = true, default-features = true }
 frame-metadata = "=23.0.1"
 frame-support = { workspace = true, default-features = true }
 # 加载链规复用互通模块的登记能力检查；测试夹具功能仍仅由dev-dependencies开启。 / Reuse interoperability admission checks without enabling fixture helpers in production.
-crosschain = { path = "../runtime/transaction/crosschain" }
+crosschain = { path = "../runtime/trade/crosschain" }
 frame-system = { workspace = true, default-features = true }
 fullnodeissue = { path = "../runtime/issuance/fullnodeissue", default-features = true }
 futures = { workspace = true }
@@ -63,7 +65,7 @@ exchange = { path = "exchange" }
 nodeproposal = { path = "proposal" }
 noderesolutionissue = { path = "resolutionissue" }
 nodeupgrade = { path = "upgrade" }
-onchain = { path = "../runtime/transaction/onchain", default-features = true }
+onchain = { path = "../runtime/trade/onchain", default-features = true }
 pallet-revive = { workspace = true, default-features = true }
 pallet-revive-eth-rpc = { workspace = true }
 pallet-staking = { workspace = true, optional = true }
@@ -111,7 +113,7 @@ zeroize = "=1.9.0"
 
 [dev-dependencies]
 exchange = { path = "exchange", features = ["test-support"] }
-crosschain = { path = "../runtime/transaction/crosschain", features = ["test-helpers"] }
+crosschain = { path = "../runtime/trade/crosschain", features = ["test-helpers"] }
 nodedesktop = { path = "desktop", features = ["test-support"] }
 nodeguard = { path = "guard", features = ["test-support"] }
 async-trait = { workspace = true }

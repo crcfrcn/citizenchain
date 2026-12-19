@@ -73,19 +73,19 @@ fullnodeissue = { optional = true, path = "issuance/fullnodeissue", default-feat
 citizenissue = { optional = true, path = "issuance/citizenissue", default-features = false }
 identity = { optional = true, path = "other/identity", default-features = false }
 difficulty = { optional = true, path = "other/difficulty", default-features = false }
-citizenpay = { optional = true, path = "transaction/citizenpay", default-features = false }
-onchain = { optional = true, path = "transaction/onchain", default-features = false }
-crosschain = { optional = true, path = "transaction/crosschain", default-features = false }
+citizenpay = { optional = true, path = "trade/citizenpay", default-features = false }
+onchain = { optional = true, path = "trade/onchain", default-features = false }
+crosschain = { optional = true, path = "trade/crosschain", default-features = false }
 entitybase = { optional = true, path = "entity/entitybase", default-features = false }
 publicentity = { optional = true, path = "entity/publicentity", default-features = false }
 privateentity = { optional = true, path = "entity/privateentity", default-features = false }
 personal = { optional = true, path = "other/personal", default-features = false }
 resolutionissue = { optional = true, path = "issuance/resolutionissue", default-features = false }
-engingcore = { optional = true, path = "votingengine/engingcore", default-features = false }
-internalvote = { optional = true, path = "votingengine/internalvote", default-features = false }
-jointvote = { optional = true, path = "votingengine/jointvote", default-features = false }
-citizenvote = { optional = true, path = "votingengine/citizenvote", default-features = false }
-legislatevote = { optional = true, path = "votingengine/legislatevote", default-features = false }
+voteengine = { optional = true, path = "vote/voteengine", default-features = false }
+internalvote = { optional = true, path = "vote/internalvote", default-features = false }
+jointvote = { optional = true, path = "vote/jointvote", default-features = false }
+citizenvote = { optional = true, path = "vote/citizenvote", default-features = false }
+legislatevote = { optional = true, path = "vote/legislatevote", default-features = false }
 
 
 
@@ -94,8 +94,8 @@ upgrade = { optional = true, path = "govern/upgrade", default-features = false }
 legislation = { optional = true, path = "public/legislation", default-features = false }
 election = { optional = true, path = "public/election", default-features = false }
 destroy = { optional = true, path = "govern/destroy", default-features = false }
-multisig = { optional = true, path = "transaction/multisig", default-features = false }
-offchain = { optional = true, path = "transaction/offchain", default-features = false }
+multisig = { optional = true, path = "trade/multisig", default-features = false }
+offchain = { optional = true, path = "trade/offchain", default-features = false }
 qr-protocol = { path = "../crates/protocol", default-features = false, optional = true }
 genesis = { optional = true, path = "genesis", default-features = false, features = ["phase"] }
 
@@ -158,7 +158,7 @@ chain-runtime = [
     "dep:privateentity",
     "dep:personal",
     "dep:resolutionissue",
-    "dep:engingcore",
+    "dep:voteengine",
     "dep:internalvote",
     "dep:jointvote",
     "dep:citizenvote",
@@ -209,7 +209,7 @@ std = [
 	"privateentity/std",
 	"personal/std",
 	"resolutionissue/std",
-	"engingcore/std",
+	"voteengine/std",
 	"internalvote/std",
 	"jointvote/std",
 	"citizenvote/std",
@@ -277,7 +277,7 @@ runtime-benchmarks = [
 	"privateentity/runtime-benchmarks",
 	"personal/runtime-benchmarks",
 	"resolutionissue/runtime-benchmarks",
-	"engingcore/runtime-benchmarks",
+	"voteengine/runtime-benchmarks",
 	"internalvote/runtime-benchmarks",
 	"jointvote/runtime-benchmarks",
 	"citizenvote/runtime-benchmarks",
@@ -321,7 +321,7 @@ try-runtime = [
 	"privateentity/try-runtime",
 	"personal/try-runtime",
 	"resolutionissue/try-runtime",
-	"engingcore/try-runtime",
+	"voteengine/try-runtime",
 	"internalvote/try-runtime",
 	"jointvote/try-runtime",
 	"citizenvote/try-runtime",

@@ -1,5 +1,6 @@
 // 验证钱包名称与删除确认、地址保留及转账费用和冷签边界。 / Verify the wallet name and deletion confirmation, address retention and transfer fees and cold signature boundaries.
 
+import { signingQrLifetimeSeconds } from './setup';
 import { parseYuanToFen, transferFeeFen, quoteTransfers } from "../onchain/fee";
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -63,7 +64,7 @@ const wallet: Wallet = {
 };
 const destination = accountIdToCc58(`0x${'22'.repeat(32)}`);
 const request = {
-  get requestJson() { return JSON.stringify({i:'client-test',e:Math.floor(Date.now()/1000)+300}); }, requestId: 'client-test', expectedPayloadHash: '合成载荷摘要',
+  get requestJson() { return JSON.stringify({i:'client-test',e:Math.floor(Date.now()/1000)+signingQrLifetimeSeconds}); }, requestId: 'client-test', expectedPayloadHash: '合成载荷摘要',
   callDataHex: '0x0400', signNonce: 7, signBlockNumber: 0, feeFen: '111', scanFrom: 0,
 };
 const txHash = `0x${'33'.repeat(32)}`;
@@ -99,9 +100,9 @@ it('单笔确认摘要只保留收款地址、备注与一份转账金额，地�
   }finally{style.remove();}
 });
 
-it('倒计时读取原请求的300秒期限，跨越时间和过期均不另起计时',()=>{
+it('倒计时读取原请求的600秒期限，跨越时间和过期均不另起计时',()=>{
  vi.useFakeTimers();
- try{const raw=JSON.stringify({e:Math.floor(Date.now()/1000)+300});expect(signatureSecondsRemaining(raw)).toBe(300);vi.advanceTimersByTime(91000);expect(signatureSecondsRemaining(raw)).toBe(209);vi.advanceTimersByTime(210000);expect(signatureSecondsRemaining(raw)).toBe(0);for(const bad of ['{}','null','[]','{"e":0}','{"e":"300"}'])expect(()=>signatureSecondsRemaining(bad)).toThrow('有效期');}
+ try{const raw=JSON.stringify({e:Math.floor(Date.now()/1000)+signingQrLifetimeSeconds});expect(signatureSecondsRemaining(raw)).toBe(signingQrLifetimeSeconds);vi.advanceTimersByTime(91000);expect(signatureSecondsRemaining(raw)).toBe(signingQrLifetimeSeconds - 91);vi.advanceTimersByTime((signingQrLifetimeSeconds - 90) * 1000);expect(signatureSecondsRemaining(raw)).toBe(0);for(const bad of ['{}','null','[]','{"e":0}','{"e":"300"}'])expect(()=>signatureSecondsRemaining(bad)).toThrow('有效期');}
  finally{vi.useRealTimers();}
 });
 
@@ -548,7 +549,7 @@ describe('现有确认、扫码与提交', () => {
     flow();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '确认转账' })));
     expect(screen.getByText('合成扫码界面')).toBeTruthy();
-    for (let second = 0; second <= 300; second++) {
+    for (let second = 0; second <= signingQrLifetimeSeconds; second++) {
       await act(async () => vi.advanceTimersByTime(1000));
     }
     expect(screen.getByText('签名请求已过期，请重新操作')).toBeTruthy();
@@ -662,7 +663,7 @@ describe('提交成功后的表单输入', () => {
     vi.useFakeTimers();
     await act(async () => fireEvent.click(screen.getByRole('button', { name: '确认转账' })));
     expect(screen.getByText('合成扫码界面')).toBeTruthy();
-    for (let second = 0; second <= 300; second++) await act(async () => vi.advanceTimersByTime(1000));
+    for (let second = 0; second <= signingQrLifetimeSeconds; second++) await act(async () => vi.advanceTimersByTime(1000));
     expect(screen.getByText('签名请求已过期，请重新操作')).toBeTruthy();
     fireEvent.click(c.view.container.querySelector('.transfer-signing-close')!);
     expect(c.address.value).toBe(destination); expect(c.amount.value).toBe('105'); expect(c.remark.value).toBe('合成备注');

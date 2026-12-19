@@ -1,0 +1,10 @@
+{
+  "host": "hotel.example.invalid",
+  "workbench": "/kamra",
+  "property": "Onapp Hotel",
+  "restricted": "Onapp Restricted Hotel",
+  "room": "101",
+  "employee": "onapp-hotel@example.invalid",
+  "rate": 300,
+  "states": ["Confirmed", "Checked In", "Checked Out"]
+}

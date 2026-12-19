@@ -760,7 +760,7 @@ fn evm_account_creation_weights_cover_fee_rewards_and_background_payouts() {
         .max(<resolutionissue::weights::SubstrateWeight<Runtime> as resolutionissue::weights::WeightInfo>::propose_issuance());
     let allocation_budget = mapping.saturating_mul(ResolutionIssuanceMaxAllocations::get() as u64);
     assert_eq!(
-        <RuntimeJointVoteResultCallback as engingcore::JointVoteResultCallback>::execution_weight(),
+        <RuntimeJointVoteResultCallback as voteengine::JointVoteResultCallback>::execution_weight(),
         Weight::from_parts(original_joint.ref_time(), 0).saturating_add(allocation_budget),
         "mapping proof budget must survive the existing callback proof reset",
     );

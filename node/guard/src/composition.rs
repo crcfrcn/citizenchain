@@ -14,7 +14,7 @@ use std::collections::BTreeSet;
 
 const INTERNAL_VOTE_PALLET: &[u8] = b"InternalVote";
 
-const VOTING_ENGINE_PALLET: &[u8] = b"VotingEngine";
+const VOTING_ENGINE_PALLET: &[u8] = b"VoteEngine";
 
 type DecodedInstitution = entitybase::InstitutionInfo<u32, Vec<u8>, Vec<u8>>;
 

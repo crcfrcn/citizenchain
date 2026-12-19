@@ -39,7 +39,7 @@ pub struct ProposalDisplayMeta {
     pub seq_in_year: u64,
 }
 
-/// 提案元数据（从 VotingEngine::Proposals 解码）。 / Proposal metadata (decoded from VotingEngine::Proposals).
+/// 提案元数据（从 VoteEngine::Proposals 解码）。 / Proposal metadata (decoded from VoteEngine::Proposals).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ProposalMeta {

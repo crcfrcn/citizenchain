@@ -501,7 +501,6 @@ abstract final class Language {
       "省名称" => strings.reviewProvinceName,
       "MLS公钥" => strings.reviewMlsPublicKey,
       "原因" => strings.reviewReason,
-      "收款方" => strings.reviewRecipient,
       "本次申请随机摘要" => strings.reviewRequestNonceHash,
       "稳定币收款地址" => strings.reviewStablecoinRecipientAddress,
       "普通阈值" => strings.reviewRegularThreshold,

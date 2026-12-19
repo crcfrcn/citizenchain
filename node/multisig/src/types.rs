@@ -2,7 +2,7 @@
 
 use serde::Serialize;
 
-/// 普通多签转账提案详情（从 `VotingEngine::ProposalData` 解码）。 / Details of ordinary multi-sign transfer proposals (decoded from `VotingEngine::ProposalData`).
+/// 普通多签转账提案详情（从 `VoteEngine::ProposalData` 解码）。 / Details of ordinary multi-sign transfer proposals (decoded from `VoteEngine::ProposalData`).
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TransferProposalDetail {

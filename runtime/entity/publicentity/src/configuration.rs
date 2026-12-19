@@ -10,7 +10,7 @@ use crate::{
 };
 use alloc::{collections::BTreeSet, vec::Vec};
 use codec::Encode;
-use engingcore::CitizenIdentityReader as _;
+use voteengine::CitizenIdentityReader as _;
 use entitybase::{
     business_action::ACTION_INSTITUTION_CLOSE,
     institution_governance::{
@@ -147,7 +147,7 @@ impl<T: Config> Pallet<T> {
 
     fn write_policy(cid: &CidNumberOf<T>, action: &InstitutionPolicyAction) -> DispatchResult {
         ensure!(
-            action.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
+            action.encoded_size() <= <T as voteengine::Config>::MaxProposalDataLen::get() as usize,
             Error::<T>::TooManyGovernanceChanges
         );
         ensure!(
@@ -243,7 +243,7 @@ impl<T: Config> Pallet<T> {
             Error::<T>::StalePolicyState
         );
         ensure!(
-            request.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
+            request.encoded_size() <= <T as voteengine::Config>::MaxProposalDataLen::get() as usize,
             Error::<T>::TooManyGovernanceChanges
         );
         let state = Self::configuration_state(&cid).ok_or(Error::<T>::InstitutionNotFound)?;

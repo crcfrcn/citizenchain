@@ -91,7 +91,7 @@ impl upgrade::RuntimeCodeExecutor for RuntimeSetCodeExecutor {
 
 pub struct RuntimeJointVoteResultCallback;
 
-impl engingcore::JointVoteResultCallback for RuntimeJointVoteResultCallback {
+impl voteengine::JointVoteResultCallback for RuntimeJointVoteResultCallback {
     fn execution_weight() -> Weight {
         use resolutionissue::weights::WeightInfo as _;
         use upgrade::weights::WeightInfo as _;
@@ -108,24 +108,24 @@ impl engingcore::JointVoteResultCallback for RuntimeJointVoteResultCallback {
     fn on_joint_vote_finalized(
         vote_proposal_id: u128,
         approved: bool,
-    ) -> Result<engingcore::ProposalExecutionOutcome, sp_runtime::DispatchError> {
+    ) -> Result<voteengine::ProposalExecutionOutcome, sp_runtime::DispatchError> {
         #[cfg(feature = "runtime-benchmarks")]
         {
             let _ = (vote_proposal_id, approved);
-            Ok(engingcore::ProposalExecutionOutcome::Ignored)
+            Ok(voteengine::ProposalExecutionOutcome::Ignored)
         }
 
         #[cfg(not(feature = "runtime-benchmarks"))]
         {
             if resolutionissue::Pallet::<Runtime>::owns_proposal(vote_proposal_id) {
-                return <ResolutionIssue as engingcore::JointVoteResultCallback>::on_joint_vote_finalized(
+                return <ResolutionIssue as voteengine::JointVoteResultCallback>::on_joint_vote_finalized(
                 vote_proposal_id,
                 approved,
             );
             }
 
             if upgrade::Pallet::<Runtime>::owns_proposal(vote_proposal_id) {
-                return <Upgrade as engingcore::JointVoteResultCallback>::on_joint_vote_finalized(
+                return <Upgrade as voteengine::JointVoteResultCallback>::on_joint_vote_finalized(
                     vote_proposal_id,
                     approved,
                 );
@@ -140,11 +140,11 @@ impl engingcore::JointVoteResultCallback for RuntimeJointVoteResultCallback {
 
 pub struct RuntimeInternalVoteProvider;
 
-impl engingcore::InternalVoteProvider<AccountId> for RuntimeInternalVoteProvider {
+impl voteengine::InternalVoteProvider<AccountId> for RuntimeInternalVoteProvider {
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_seed_institution_voter(cid_number: &[u8], voter: &AccountId) {
-        <RuntimeCitizenIdentityReader as engingcore::CitizenIdentityReader<AccountId>>::benchmark_seed_identity(voter, &engingcore::PopulationScope::Country);
-        let cid = engingcore::CidNumber::try_from(cid_number.to_vec()).expect("基准机构 CID");
+        <RuntimeCitizenIdentityReader as voteengine::CitizenIdentityReader<AccountId>>::benchmark_seed_identity(voter, &voteengine::PopulationScope::Country);
+        let cid = voteengine::CidNumber::try_from(cid_number.to_vec()).expect("基准机构 CID");
         let info = publicentity::Institutions::<Runtime>::get(&cid).expect("基准机构必须已登记");
         let spec = entitybase::roles::member_composition_by_identity(info.institution_code, &cid);
         if let Some(spec) = spec {
@@ -176,10 +176,10 @@ impl engingcore::InternalVoteProvider<AccountId> for RuntimeInternalVoteProvider
     }
 
     fn institution_threshold(
-        institution_code: engingcore::types::InstitutionCode,
+        institution_code: voteengine::types::InstitutionCode,
         cid_number: &[u8],
     ) -> Option<u32> {
-        let cid = engingcore::types::CidNumber::try_from(cid_number.to_vec()).ok()?;
+        let cid = voteengine::types::CidNumber::try_from(cid_number.to_vec()).ok()?;
         if cid_institution_code(&cid)? != institution_code {
             return None;
         }

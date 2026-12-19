@@ -15,6 +15,8 @@ pub mod benchmarks;
 mod configuration;
 mod governance;
 mod registration;
+#[path = "self.rs"]
+pub mod self_registration;
 pub mod roles;
 pub mod weights;
 pub use governance::InternalVoteExecutor;
@@ -24,7 +26,7 @@ pub use governance::InternalVoteExecutor;
 mod tests;
 
 use codec::Encode;
-use engingcore::types::InstitutionCode;
+use voteengine::types::InstitutionCode;
 use frame_support::{
     pallet_prelude::*,
     traits::{Currency, ReservableCurrency},
@@ -65,7 +67,7 @@ pub mod pallet {
     const STORAGE_VERSION: StorageVersion = StorageVersion::new(2);
 
     #[pallet::config]
-    pub trait Config: frame_system::Config + engingcore::Config {
+    pub trait Config: frame_system::Config + voteengine::Config {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
 
@@ -75,7 +77,7 @@ pub mod pallet {
         type OnAccountRegistered: frame_support::traits::OnNewAccount<Self::AccountId> + Get<Weight>;
 
         /// 内部投票引擎 / Internal voting engine
-        type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
+        type InternalVoteEngine: voteengine::InternalVoteEngine<Self::AccountId>;
 
         /// 兄弟机构生命周期查询入口，用于禁止同一 CID 在公权模块重复登记。 / Query the sibling institution module's lifecycle state to prevent duplicate registration of the same CID in the public-institution module.
         type SiblingInstitutionQuery: InstitutionCidQuery<CidNumberOf<Self>>;
@@ -99,6 +101,8 @@ pub mod pallet {
         /// 依据注册局岗位、业务权限与目标机构辖区校验签名人。 / Validate the signer against the registrar role, business permissions, and the target institution's jurisdiction.
         type RegistryAuthority: RegistryAuthority<Self::AccountId>;
 
+        type SelfRegistrationIdentity: crate::self_registration::Identity<Self::AccountId, CidNumberOf<Self>, AccountNameOf<Self>>;
+
         /// 运行期强制门控(由 genesis 相位注入);仅 Operation 期强制 LR 岗四要素完整。 / Forced gate control during the operation period (injected by genesis phase); only the four elements of the forced LR post during the Operation period are complete.
         type ChainPhase: entitybase::ChainPhaseCheck;
 
@@ -121,7 +125,7 @@ pub mod pallet {
 
     pub type CidNumberOf<T> = BoundedVec<u8, <T as Config>::MaxCidNumberLength>;
     pub type AccountNameOf<T> = BoundedVec<u8, <T as Config>::MaxAccountNameLength>;
-    /// 「新增机构自定义命名账户」提案(call 7 `add_institution_account`)的待新增账户名列表。 / A list of account names to be added in the proposal of "New Institution Custom Named Account" (call 7 `add_institution_account`).
+    /// 「新增机构自定义命名账户」提案(call 5 `add_institution_account`)的待新增账户名列表。 / A list of account names to be added in the proposal of "New Institution Custom Named Account" (call 5 `add_institution_account`).
     pub type InstitutionAccountNamesOf<T> =
         BoundedVec<AccountNameOf<T>, <T as Config>::MaxInstitutionAccounts>;
     /// 机构级信息(链上最小集)。 / Institution-level information (the smallest set on the chain).
@@ -174,6 +178,11 @@ pub mod pallet {
     #[pallet::storage]
     pub type InstitutionRegistrarByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, CidNumberOf<T>, OptionQuery>;
+
+    /// 自主登记及其可选上级法人 CID。 / Self-registration and its optional parent legal entity.
+    #[pallet::storage]
+    pub type SelfRegistrations<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberOf<T>, Option<CidNumberOf<T>>, OptionQuery>;
 
     /// 已执行的共同签署配置版本。 / Revision of applied jointly signed configuration.
     #[pallet::storage]
@@ -377,6 +386,13 @@ pub mod pallet {
             reference: [u8; 32],
         },
 
+        /// 自主登记已写入机构及其属地。 / A self-registered institution and its registrar have been stored.
+        InstitutionSelfRegistered {
+            cid_number: CidNumberOf<T>,
+            registrar_cid_number: CidNumberOf<T>,
+            parent_cid: Option<CidNumberOf<T>>,
+            submitter: T::AccountId,
+        },
     }
 
     #[pallet::error]
@@ -574,7 +590,7 @@ pub mod pallet {
         fn max_policy_roles() -> u32 {
             entitybase::institution_governance::MAX_POLICY_ROLES.min(T::MaxRoleEntries::get())
         }
-        /// 普通机构原生权限总量，不包含任何OnChina本地权限。 / The total amount of native permissions of ordinary institutions does not include any OnChina local permissions.
+        /// 普通机构原生权限总量，不包含任何OnState本地权限。 / The total amount of native permissions of ordinary institutions does not include any OnState local permissions.
         #[pallet::constant_name(MaxPolicyPermissions)]
         fn max_policy_permissions() -> u32 {
             entitybase::institution_governance::MAX_POLICY_PERMISSIONS
@@ -717,5 +733,18 @@ pub mod pallet {
             Self::apply_account_operation(ensure_signed(origin)?, cid_number, request_id,
                 entitybase::accounts::AccountOperation::Close(institution_account_id))
         }
+
+        /// 由法代的现绑钱包自主登记。 / Register an institution from the representative's current wallet.
+        #[pallet::call_index(7)]
+        #[pallet::weight(<T as Config>::WeightInfo::self_registration(registration.administrators.len() as u32))]
+        #[frame_support::transactional]
+        pub fn self_registration(
+            origin: OriginFor<T>,
+            cid_number: CidNumberOf<T>,
+            registration: crate::self_registration::RegistrationOf<T>,
+        ) -> DispatchResult {
+            Self::register_self(ensure_signed(origin)?, cid_number, registration)
+        }
+
     }
 }

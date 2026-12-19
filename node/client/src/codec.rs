@@ -342,12 +342,14 @@ impl RuntimeStorage {
             let target = post.key(&logical, true);
             let mut source = None;
             for (key, value) in &records {
+                let vote_engine_move = self.key(&logical, true) == **key
+                    && runtime::guard_vote_engine_migration_target(key).as_ref() == Some(&logical);
                 // 删除记录的排序不代表来源身份；目标也可能在同一初始化中被消费。 / The sorting of deleted records does not represent the identity of the source; the target may also be consumed in the same initialization.
                 if value.is_none()
                     && **key != target
-                    && runtime::guard_migration_target(key)
+                    && (vote_engine_move || runtime::guard_migration_target(key)
                         .map_err(|e| format!("迁移键非法:{e:?}"))?
-                        .is_some_and(|target| target == logical)
+                        .is_some_and(|target| target == logical))
                     && source.replace(*key).is_some()
                 {
                     return Err("同一逻辑键存在多个声明迁移来源".into());

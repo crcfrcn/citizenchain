@@ -318,11 +318,11 @@ fn jointly_appointed_account_administrators_pay_without_governance_thresholds() 
         }).collect();
         assert_ok!(crate::manage::lr_administrators(RuntimeOrigin::signed(wallets[0].clone()), cid.clone(), LR.to_vec().try_into().unwrap(), appointment, approvals));
         let destination = AccountId::new([99; 32]);
-        let old_next = VotingEngine::next_proposal_id();
+        let old_next = VoteEngine::next_proposal_id();
         let payment = InstitutionPayment { kind: InstitutionPaymentKind::Native, institution: cid.clone(),
             source: main.clone(), recipient: destination.clone(), amount: 500, remark: Default::default() };
         assert_ok!(Multisig::start_payment(RuntimeOrigin::signed(wallets[0].clone()), payment.clone()));
-        assert_eq!(VotingEngine::next_proposal_id(), old_next);
+        assert_eq!(VoteEngine::next_proposal_id(), old_next);
         assert_eq!(Balances::free_balance(&main), 10_000);
         let id = multisig::NextTransferId::<Runtime>::get().unwrap() - 1;
         assert_ok!(Multisig::sign_payment(RuntimeOrigin::signed(wallets[1].clone()), id, payment));
@@ -531,7 +531,7 @@ fn nrc_he_fund_transfer_debits_principal_and_execution_fee_from_he() {
             amount,
             remark: Default::default(),
         };
-        let proposal_before = VotingEngine::next_proposal_id();
+        let proposal_before = VoteEngine::next_proposal_id();
         assert_ok!(Multisig::start_payment(
             RuntimeOrigin::signed(wallets[0].clone()),
             payment.clone()
@@ -543,7 +543,7 @@ fn nrc_he_fund_transfer_debits_principal_and_execution_fee_from_he() {
             id,
             payment
         ));
-        assert_eq!(VotingEngine::next_proposal_id(), proposal_before);
+        assert_eq!(VoteEngine::next_proposal_id(), proposal_before);
 
         let fee = genesis::core_const::calculate_onchain_fee(amount);
         let nrc_share = fee * Balance::from(genesis::core_const::ONCHAIN_FEE_NRC_PERCENT) / 100;
@@ -736,7 +736,7 @@ mod payouts {
                 cid: cid.clone(),
                 role,
             };
-            let old_next = VotingEngine::next_proposal_id();
+            let old_next = VoteEngine::next_proposal_id();
 
             for expire in [false, true] {
                 let deadline = Timestamp::get() + 1_000;
@@ -753,7 +753,7 @@ mod payouts {
                     payout.clone()
                 ));
                 let id = citizenpay::NextOrgPayoutId::<Runtime>::get() - 1;
-                assert_eq!(VotingEngine::next_proposal_id(), old_next);
+                assert_eq!(VoteEngine::next_proposal_id(), old_next);
                 assert!(multisig::NextTransferId::<Runtime>::get().is_none());
                 assert_noop!(
                     CitizenPay::sign_org_payout(
@@ -786,7 +786,7 @@ mod payouts {
                     assert_eq!(receipt.payout.amount, 500);
                     assert_eq!(receipt.payout.fee, 10);
                 }
-                assert_eq!(VotingEngine::next_proposal_id(), old_next);
+                assert_eq!(VoteEngine::next_proposal_id(), old_next);
                 assert!(multisig::NextTransferId::<Runtime>::get().is_none());
                 let nrc_share =
                     10 * Balance::from(genesis::core_const::ONCHAIN_FEE_NRC_PERCENT) / 100;

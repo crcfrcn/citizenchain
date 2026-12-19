@@ -14,7 +14,7 @@ pub mod validation;
 pub mod weights;
 
 pub use pallet::*;
-use engingcore::JointVoteResultCallback;
+use voteengine::JointVoteResultCallback;
 
 /// 模块标识前缀，用于在投票引擎 ProposalData 中识别决议发行提案。 / The module identification prefix is used to identify the resolution issuance proposal in the voting engine ProposalData.
 ///
@@ -32,7 +32,7 @@ pub mod pallet {
     #[cfg(feature = "std")]
     use sp_runtime::traits::Zero;
     use sp_std::vec::Vec;
-    use engingcore::JointVoteEngine;
+    use voteengine::JointVoteEngine;
 
     pub type BalanceOf<T> =
         <<T as Config>::Currency as Currency<<T as frame_system::Config>::AccountId>>::Balance;
@@ -50,7 +50,7 @@ pub mod pallet {
     }
 
     #[pallet::config]
-    pub trait Config: frame_system::Config + engingcore::Config {
+    pub trait Config: frame_system::Config + voteengine::Config {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
 
@@ -171,8 +171,8 @@ pub mod pallet {
         /// 决议发行提案已创建，联合投票已发起。 / The resolution and proposal have been created, and the joint vote has been launched.
         ResolutionIssuanceProposed {
             proposal_id: u128,
-            actor_cid_number: engingcore::types::CidNumber,
-            proposer_role_code: engingcore::types::RoleCode,
+            actor_cid_number: voteengine::types::CidNumber,
+            proposer_role_code: voteengine::types::RoleCode,
             proposer_account_id: T::AccountId,
             total_amount: BalanceOf<T>,
             allocation_count: u32,
@@ -231,13 +231,13 @@ pub mod pallet {
     impl<T: Config> Pallet<T> {
         /// 创建“决议发行”联合投票提案。 / Create a "resolution issuance" joint voting proposal.
         /// 本模块只提交决议发行业务内容；人口快照、联合签名、 / This module only submits the business content of resolution issuance; population snapshots, joint signatures,
-        /// 投票资格和计票流程全部由 engingcore 负责。 / Engingcore is responsible for the voting qualification and counting process.
+        /// 投票资格和计票流程全部由 voteengine 负责。 / VoteEngine is responsible for the voting qualification and counting process.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as Config>::WeightInfo::propose_issuance())]
         pub fn propose_issuance(
             origin: OriginFor<T>,
-            actor_cid_number: engingcore::types::CidNumber,
-            proposer_role_code: engingcore::types::RoleCode,
+            actor_cid_number: voteengine::types::CidNumber,
+            proposer_role_code: voteengine::types::RoleCode,
             reason: ReasonOf<T>,
             total_amount: BalanceOf<T>,
             allocations: AllocationOf<T>,
@@ -264,16 +264,16 @@ impl<T: pallet::Config> JointVoteResultCallback for pallet::Pallet<T> {
     fn on_joint_vote_finalized(
         vote_proposal_id: u128,
         approved: bool,
-    ) -> Result<engingcore::ProposalExecutionOutcome, sp_runtime::DispatchError> {
+    ) -> Result<voteengine::ProposalExecutionOutcome, sp_runtime::DispatchError> {
         let outcome = pallet::Pallet::<T>::apply_joint_vote_result(vote_proposal_id, approved)?;
         Ok(match outcome {
             pallet::FinalizeOutcome::ApprovedExecutionSucceeded => {
-                engingcore::ProposalExecutionOutcome::Executed
+                voteengine::ProposalExecutionOutcome::Executed
             }
             pallet::FinalizeOutcome::ApprovedExecutionFailed => {
-                engingcore::ProposalExecutionOutcome::FatalFailed
+                voteengine::ProposalExecutionOutcome::FatalFailed
             }
-            pallet::FinalizeOutcome::Rejected => engingcore::ProposalExecutionOutcome::Executed,
+            pallet::FinalizeOutcome::Rejected => voteengine::ProposalExecutionOutcome::Executed,
         })
     }
 }

@@ -43,16 +43,17 @@
   [4.1. 主体架构](#41主体架构)
   [4.2. 公民协议](#42公民协议)
   [4.3. 节点程序](#43节点程序)
-  [4.4. 链上中国](#44链上中国)
-  [4.5. 以太坊兼容](#45以太坊兼容)
+  [4.4. 链上应用](#44链上应用)
+  [4.5. 链上中国](#45链上中国)
+  [4.6. 以太坊兼容](#46以太坊兼容)
   </details>
 
 - <details>
   <summary>5. 公民协议</summary>
 
   [5.1. 创世模块](#51创世模块)
-  [5.2. 投票引擎](#52投票引擎)
-  [5.2.1. 引擎核心](#521引擎核心)
+  [5.2. 投票模组](#52投票模组)
+  [5.2.1. 投票引擎](#521投票引擎)
   [5.2.2. 内部投票](#522内部投票)
   [5.2.3. 联合投票](#523联合投票)
   [5.2.4. 立法投票](#524立法投票)
@@ -98,30 +99,41 @@
   </details>
 
 - <details>
-  <summary>7. 链上中国</summary>
+  <summary>7. 链上应用</summary>
 
   [7.1. 简介](#71简介)
-  [7.2. 平台框架](#72平台框架)
-  [7.3. 注册局](#73注册局)
-  [7.4. 立法院](#74立法院)
-  [7.5. 司法院](#75司法院)
-  [7.6. 私权机构](#76私权机构)
-  [7.7. 公民付](#77公民付)
+  [7.2. 框架](#72框架)
+  [7.3. 个人应用](#73个人应用)
+  [7.4. 私权机构](#74私权机构)
+  [7.5. 途遇餐饮](#75途遇餐饮)
+  [7.6. 途遇酒店](#76途遇酒店)
+  [7.7. 途遇活动](#77途遇活动)
+  [7.8. 途遇票务](#78途遇票务)
+  [7.9. 途遇厂家](#79途遇厂家)
   </details>
 
 - <details>
-  <summary>8. 公民</summary>
+  <summary>8. 链上中国</summary>
 
-  [8.1. 公民移动端](#81公民移动端)
-  [8.2. 公民服务端](#82公民服务端)
+  [8.1. 简介](#81简介)
+  [8.2. 框架](#82框架)
+  [8.3. 注册局](#83注册局)
+  [8.4. 立法院](#84立法院)
+  [8.5. 司法院](#85司法院)
+  [8.6. 公民付](#86公民付)
   </details>
 
 - <details>
-  <summary>9. 公民钱包</summary>
-  </details>
+  <summary>9. 公民</summary>
 
-- <details>
-  <summary>10. 公民软件包</summary>
+  [9.1. 公民](#91公民)
+  [9.2. 公民钱包](#92公民钱包)
+  [9.3. 公民服务端](#93公民服务端)
+  [9.4. 公民软件包](#94公民软件包)
+  [9.5. 途遇](#95途遇)
+  [9.6. 途遇员工端](#96途遇员工端)
+  [9.7. 途遇司机端](#97途遇司机端)
+  [9.8. 途遇服务端](#98途遇服务端)
   </details>
 
 ****
@@ -150,7 +162,8 @@
 | 公民                    | CitizenApp                                    | 公民链轻节点、热钱包、投票交互和去中心化通信软件      |
 | 公民协议 | Runtime | 公民链运行时协议，统一执行链上规则 |
 | 节点程序 | Node | 公民链节点程序及桌面端 |
-| 链上中国平台             | OnChina                                       | 公民链节点内置的机构业务平台，包含注册局、立法院、司法院、私权机构和公民付等模块 |
+| 链上应用 | OnApp | 公民链节点内置的个人、私权机构及经营应用平台 |
+| 链上中国平台             | OnState                                       | 公民链节点内置的机构业务平台，包含注册局、立法院、司法院和公民付等模块 |
 | 注册局 | Registry | 链上中国的注册业务机构，包括联邦注册局与市注册局。登记权限由专员岗位、有效任职和登记归属共同决定。 |
 | 身份识别码               | CID                                           | 注册局签发的统一身份号码，是公民身份、自然人和机构的身份编号字段 |
 | 清算行                  | clearing bank                                 | 链下清算行的简称，清算行是把现有的传统银行纳入公民链，让传统银行成为全节点实现链下交易清算。 |
@@ -224,7 +237,7 @@
 |  节点  |  国家储委会权威节点  |   初始省储委会权威节点  |  初始省储行权益节点  |     全节点     |          轻节点       |
 |:-----:|:--------------:|:------------------:|:-----------------:|:-------------:|:--------------------:|
 |  数量  |       1个      |        43个        |        43个        |      无限     |      公民/访客：无限    |
-|  功能  | 国家级治理与最终性 |  省级治理与最终性投票   | 永久质押与省储行治理  | PoW出块、链数据保存、本地服务、可选链上中国、清算行业务 | 钱包、公民身份确认、投票、通信 |
+|  功能  | 国家级治理与最终性 |  省级治理与最终性投票   | 永久质押与省储行治理  | PoW出块、链数据保存、本地服务、链上中国与链上应用、清算行业务 | 钱包、公民身份确认、投票、通信 |
 ```
 
 <span class="whitepaper-en">Node overview:</span>
@@ -233,7 +246,7 @@
 | Node | National Reserve Committee Authority Node | Initial Provincial Reserve Committee Authority Nodes | Initial Provincial Reserve Bank Stake Nodes | Full Nodes | Light Nodes |
 |:----:|:-----------------------------------------:|:----------------------------------------------------:|:------------------------------------------:|:----------:|:-----------:|
 | Quantity | 1 | 43 | 43 | Unlimited | Citizens / visitors: unlimited |
-| Function | National governance and finality | Provincial governance and finality voting | Permanent staking and provincial reserve bank governance | PoW block production, chain-data storage, local services, optional OnChina, and clearing services | Wallet, citizen identity, voting, communication |
+| Function | National governance and finality | Provincial governance and finality voting | Permanent staking and provincial reserve bank governance | PoW block production, chain-data storage, local services, optional OnState, and clearing services | Wallet, citizen identity, voting, communication |
 ```
 
 <img src="./assets/icons/whitepaper-node-diagram.svg" alt="节点图" width="1000">
@@ -264,12 +277,12 @@
 
 ## 2.5.全节点<br><span class="whitepaper-heading-en">2.5. Full Nodes</span>
 
-* 全节点是链同步、交易验证和新块铸块节点，按归档或普通模式保存链数据；链上中国平台和节能能力是可按需打开或关闭的本地节点能力；新区块特指除创世区块以外的所有区块，采用PoW共识机制获得铸块权；<br><span class="whitepaper-en">Full nodes are chain-synchronization, transaction-validation, and new-block minting nodes. They store chain data in archive or regular mode; the OnChina platform and energy-saving capability are local node capabilities that can be enabled or disabled as needed. New blocks refer to all blocks other than the genesis block. Full nodes obtain block-minting rights through the PoW consensus mechanism.</span>
+* 全节点是链同步、交易验证和新块铸块节点，按归档或普通模式保存链数据；链上中国和链上应用的公共宿主随节点运行，业务模块可按需启动；新区块特指除创世区块以外的所有区块，采用PoW共识机制获得铸块权；<br><span class="whitepaper-en">Full nodes are chain-synchronization, transaction-validation, and new-block minting nodes. They store chain data in archive or regular mode; OnState and OnApp platform hosts run with the node, and business modules start as needed. New blocks refer to all blocks other than the genesis block. Full nodes obtain block-minting rights through the PoW consensus mechanism.</span>
 * 全节点数量不限，部署运行citizenchain（中文：公民链）的即全节点，任何组织、任何人均可下载安装节点软件成为全节点，全节点只分为归档全节点和普通全节点两种模式，默认启动为归档全节点模式；<br><span class="whitepaper-en">The number of full nodes is unlimited. Any deployment that runs citizenchain (Chinese: 公民链) is a full node. Any organization or individual may download and install the node software to become a full node. Full nodes have only two modes: archive full node and regular full node. The default startup mode is archive full node.</span>
 * 清算行不是新的机构类型，而是全节点的链下清算角色。资格限定为私法人股份公司（SFGF），以及父级为该类股份公司的非法人分支机构（UNIN）；还须完成链上机构登记和清算行节点声明。<br><span class="whitepaper-en">A clearing bank is an off-chain clearing role of a full node, rather than a new institution type. Eligibility is limited to private joint-stock companies (SFGF) and their unincorporated branches (UNIN). On-chain institution registration and a clearing-bank node declaration are also required.</span>
 * 清算行节点须绑定机构身份、节点 PeerId 和可访问的 RPC 端点；用户存款由独立清算账户承载，公民付账户接收清算手续费，主账户与用户存款资金池分开。<br><span class="whitepaper-en">A clearing-bank node binds its institutional identity, PeerId, and reachable RPC endpoint. A separate clearing account holds user deposits, the Citizen Pay account receives clearing fees, and the main account is separate from the user-deposit pool.</span>
 * 清算网络是连接去中心化金融与传统金融的纽带，把符合资格并有能力部署全节点的银行、第三方支付机构和企业纳入公民链，为用户提供快速的去中心化金融服务。<br><span class="whitepaper-en">The clearing network links decentralized finance with traditional finance. It brings eligible banks, third-party payment providers, and enterprises capable of deploying full nodes into CitizenChain, providing users with fast decentralized financial services.</span>
-* 权威节点、权益节点和清算行节点必须是归档全节点，其他任意节点可自行选择归档全节点或普通全节点；归档全节点保存完整区块链数据，适合治理机构、清算行和需要完整历史数据的组织；普通全节点适用于大部分用户，使用剪裁后的链数据，同时保留挖矿和出块能力，以节约磁盘空间。链上中国平台和节能能力属于本机节点能力，可在节点桌面端按需打开或关闭。<br><span class="whitepaper-en">Authority nodes, stake nodes, and clearing-bank nodes must be archive full nodes. Any other node may choose archive full node or regular full node. Archive full nodes store complete blockchain data and are suitable for governance institutions, clearing banks, and organizations that need complete historical data. Regular full nodes are suitable for most users: they use pruned chain data while retaining mining and block-production capability, thereby saving disk space. The OnChina platform and energy-saving capability are local node capabilities that can be enabled or disabled from the desktop console as needed.</span>
+* 权威节点、权益节点和清算行节点必须是归档全节点，其他任意节点可自行选择归档全节点或普通全节点；归档全节点保存完整区块链数据，适合治理机构、清算行和需要完整历史数据的组织；普通全节点适用于大部分用户，使用剪裁后的链数据，同时保留挖矿和出块能力，以节约磁盘空间。链上中国和链上应用的公共宿主随节点运行，桌面可按业务模块选择默认启动。<br><span class="whitepaper-en">Authority nodes, stake nodes, and clearing-bank nodes must be archive full nodes. Any other node may choose archive full node or regular full node. Archive full nodes store complete blockchain data and are suitable for governance institutions, clearing banks, and organizations that need complete historical data. Regular full nodes are suitable for most users: they use pruned chain data while retaining mining and block-production capability, thereby saving disk space. OnState and OnApp platform hosts run with the node. The desktop settings select which business modules start by default.</span>
 
 ## 2.6.轻节点：公民/访客<br><span class="whitepaper-heading-en">2.6. Light Nodes: Citizens / Visitors</span>
 
@@ -385,8 +398,8 @@
 
 ## 4.1.主体架构<br><span class="whitepaper-heading-en">4.1. Core Architecture</span>
 
-* 主体使用 Rust 语言和 Substrate/Polkadot SDK 构建公民链，节点桌面端使用 Tauri 与 React，链上中国使用 Rust Axum、PostgreSQL 与 React，移动端使用 Flutter；<br><span class="whitepaper-en">The core system uses Rust and Substrate/Polkadot SDK to build CitizenChain. The desktop node uses Tauri and React, OnChina uses Rust Axum, PostgreSQL, and React, and the mobile clients use Flutter.</span>
-* 公民链由公民协议、节点程序和链上中国三大部分组成：公民协议即链上 Runtime，负责链上规则执行；节点程序负责网络、出块、守卫检查和本地服务；链上中国负责注册和机构业务。公民软件包提供共享开发能力，公民与公民钱包分别承担联网轻节点和离线签名职责，公民服务端独立提供移动端所需的链下服务。<br><span class="whitepaper-en">CitizenChain consists of three major parts: the Runtime, the Node, and OnChina. The Runtime executes on-chain rules; the Node handles networking, block production, guard checks, and local services; and OnChina handles registration and institutional operations. CitizenSDK provides shared development capabilities. CitizenApp and CitizenWallet perform online light-node and offline-signing functions respectively, while CitizenServe independently provides off-chain services for the mobile clients.</span>
+* 主体使用 Rust 语言和 Substrate/Polkadot SDK 构建公民链，节点桌面端使用 Tauri 与 React，链上应用和链上中国使用 Rust Axum、PostgreSQL 与 React，移动端使用 Flutter；<br><span class="whitepaper-en">The core system uses Rust and Substrate/Polkadot SDK to build CitizenChain. The desktop node uses Tauri and React, OnApp and OnState use Rust Axum, PostgreSQL, and React, and the mobile clients use Flutter.</span>
+* 公民链的公民协议负责链上规则执行，节点程序负责网络、出块、守卫检查和本地服务。节点内置链上应用与链上中国，分别提供个人及经营应用、公权业务及公民付服务。公民软件包提供共享开发能力，公民与公民钱包分别承担联网轻节点和离线签名职责，公民服务端提供移动端所需的链下服务。<br><span class="whitepaper-en">The CitizenChain Runtime executes on-chain rules. The node handles networking, block production, guard checks, and local services. Its embedded OnApp and OnState platforms provide personal and business applications, and public institutional and Citizen Pay services, respectively. CitizenSDK supplies shared development components. CitizenApp acts as a connected light client, CitizenWallet handles offline signing, and CitizenServe supplies off-chain mobile services.</span>
 * 主体架构图<br><span class="whitepaper-en">Core architecture diagram:</span>
 
 ```
@@ -394,7 +407,8 @@ crcfrcn/
 ├── citizenchain/       # 公民链 / CitizenChain
 │   ├── node/           # 节点程序与桌面端 / Node and desktop application
 │   ├── runtime/        # 公民协议 / Runtime
-│   └── onchina/        # 链上中国 / OnChina
+│   ├── onapp/          # 链上应用 / OnApp
+│   └── onstate/        # 链上中国 / OnState
 ├── citizensdk/         # 公民软件包 / CitizenSDK
 ├── citizenapp/         # 公民移动端 / CitizenApp mobile application
 ├── citizenwallet/      # 离线冷钱包 / Offline cold wallet
@@ -413,17 +427,24 @@ crcfrcn/
 
 * 节点程序采用 libp2p 网络、RocksDB 存储、Blake2 哈希和 Ed25519 网络密钥；原生账户交易在创世期支持 sr25519 经典签名与 ML-DSA-65 量子签名，运行期只接受 ML-DSA-65 量子签名。<br><span class="whitepaper-en">The Node uses libp2p networking, RocksDB storage, Blake2 hashing, and Ed25519 network keys. Native account transactions support classical sr25519 signatures and post-quantum ML-DSA-65 signatures during the genesis phase; the operation phase accepts only ML-DSA-65 signatures.</span>
 * 全节点通过 PoW 获得出块权。GRANDPA 的44个权威席位由1个国家储委会和43个省储委会组成，创世期和运行期分别适用第2.2节的最终性规则。<br><span class="whitepaper-en">Full nodes use PoW to earn block-production rights. GRANDPA's 44 authority seats comprise the National Reserve Committee and 43 Provincial Reserve Committees. The finality rules for genesis and operation are described in section 2.2.</span>
-* 桌面端负责启动、停止和观察本地节点，并按用户确认打开或关闭本机链上中国平台和节能能力；CitizenApp 私密聊天采用 OpenMLS、Cloudflare 瞬时信封/信令转发和 WebRTC 设备间通信，不由桌面区块链节点承载。<br><span class="whitepaper-en">The desktop application starts, stops, and observes the local node, and enables or disables the local OnChina platform and energy-saving capability only after user confirmation. CitizenApp private chat uses OpenMLS, transient Cloudflare envelope and signaling relay, and WebRTC device-to-device communication; it is not carried by desktop blockchain nodes.</span>
+* 桌面端负责启动、停止和观察本地节点，并管理链上应用及链上中国的模块入口、默认启动选项和本机节能设置；CitizenApp 私密聊天采用 OpenMLS、Cloudflare 瞬时信封/信令转发和 WebRTC 设备间通信，不由桌面区块链节点承载。<br><span class="whitepaper-en">The desktop application starts, stops, and observes the local node, and manages module entry points and startup preferences for OnApp and OnState, along with local energy-saving settings. CitizenApp private chat uses OpenMLS, transient Cloudflare envelope and signaling relay, and WebRTC device-to-device communication; it is not carried by desktop blockchain nodes.</span>
 
 * 公民链接入以太坊兼容交易和RPC能力；支持以太坊地址的入口先解析为公民链账户，再进入相应的签名和提交流程。兼容入口仍遵守公民协议的权限、账户限制和费用规则，不代表任何以太坊应用均可直接运行。<br><span class="whitepaper-en">CitizenChain provides Ethereum-compatible transactions and RPC capabilities. Inputs that support Ethereum addresses resolve them to CitizenChain accounts before signing and submission. Compatible entry points remain subject to the Runtime’s authorization, account restrictions, and fee rules; this does not imply that every Ethereum application can run unchanged.</span>
 
-## 4.4.链上中国<br><span class="whitepaper-heading-en">4.4. OnChina</span>
+<a id="44链上应用"></a>
+## 4.4.链上应用<br><span class="whitepaper-heading-en">4.4. OnApp</span>
 
-* 链上中国是公民链节点内置的机构业务平台，目前已接入注册局、立法院、司法院、私权机构和公民付等模块。平台通过钱包签名核验人员身份，结合链上机构岗位及有效任职确定可访问的工作台；具体业务操作还须核验对应岗位权限。平台负责登录鉴权、业务录入、待签交易生成、链上读取和本地档案保存，最终授权与执行以公民协议的链上规则为准。<br><span class="whitepaper-en">OnChina is an institutional business platform embedded in the CitizenChain node, currently integrating modules including registry, legislation, judicial, private, and citizenpay. Wallet signatures verify personnel identity, while on-chain institutional roles and active assignments determine accessible workspaces. Each business action also requires the relevant role permission. The platform handles login authentication, business entry, unsigned transaction generation, on-chain reads, and local records; final authorization and execution follow the Runtime’s on-chain rules.</span>
-* 链上中国承接公民档案、公权机构、私权机构、教育机构、注册局岗位与人员任职、法律文库和立法入口；涉及投票、计票、选举结果和立法状态推进的流程仍由链上投票引擎负责。<br><span class="whitepaper-en">OnChina handles citizen records, public institutions, private institutions, education institutions, registry roles and personnel assignments, legal libraries, and legislation entry points. The on-chain voting engine remains responsible for voting, tallying, election results, and legislative state progression.</span>
-* 链上中国采用可扩展的模块化架构，目前已接入注册局、立法院、司法院、私权机构和公民付等模块。平台可根据治理与业务需要持续接入更多模块，新增模块共用平台的登录和权限管理能力，提供相应的机构业务服务。<br><span class="whitepaper-en">OnChina uses an extensible modular architecture and currently integrates modules including registry, legislation, judicial, private, and citizenpay. Additional modules can be integrated as governance and business needs evolve, sharing the platform’s login and permission management to provide their respective institutional services.</span>
+* 链上应用是公民链节点内置的应用平台，承载个人应用、私权机构和经营模块。各模块独立提供工作台并拥有固定 HTTPS 网址，节点提供统一入口、通用认证和运行管理。<br><span class="whitepaper-en">OnApp is an application platform embedded in the CitizenChain node. It hosts personal, private-institution, and commercial applications. Each module provides its own workspace and fixed HTTPS address. The node provides the shared entry point, authentication, and process management.</span>
+* 链上应用和链上中国共用节点的 PostgreSQL 19.0 实例。onpsql 按机构 CID 分库，各业务模块通过已核验的机构身份访问对应数据。链上身份、签署权限及交易最终状态以公民协议为准。<br><span class="whitepaper-en">OnApp and OnState share the node’s PostgreSQL 19.0 instance. Onpsql isolates databases by institution CID, and business modules access the corresponding data using verified institutional identities. The Runtime governs on-chain identity, signing authority, and final transaction status.</span>
 
-## 4.5.以太坊兼容<br><span class="whitepaper-heading-en">4.5. Ethereum Compatibility</span>
+<a id="45链上中国"></a>
+## 4.5.链上中国<br><span class="whitepaper-heading-en">4.5. OnState</span>
+
+* 链上中国提供注册局、立法院、司法院和公民付模块。平台按人员钱包签名、链上机构岗位及有效任职授予工作台访问权限，具体业务还须满足对应岗位权限。<br><span class="whitepaper-en">OnState provides registry, legislation, judicial, and Citizen Pay modules. Workspace access is based on wallet signatures, on-chain institutional roles, and active assignments. Each business operation requires the permissions of the applicable role.</span>
+* 注册局办理公民档案及各类机构登记，立法院提供法律文库和立法入口。链上投票引擎负责资格快照、计票和立法状态推进。公民付提供收款管理及获授权的机构出款入口。<br><span class="whitepaper-en">The registry administers citizen records and institutional registration. The legislation module provides a legal library and legislative workflows. The on-chain voting engine manages eligibility snapshots, tallying, and legislative state transitions. Citizen Pay supports collection management and authorized institutional payouts.</span>
+
+<a id="46以太坊兼容"></a>
+## 4.6.以太坊兼容<br><span class="whitepaper-heading-en">4.6. Ethereum Compatibility</span>
 
 * 公民链支持公民链 CC58 地址和以太坊 `0x` 地址。支持以太坊地址的转账入口按链上账户映射解析收款账户，签名与提交使用一致的解析结果。<br><span class="whitepaper-en">CitizenChain supports native CC58 addresses and Ethereum `0x` addresses. Compatible transfer interfaces resolve recipients through the on-chain account mapping and use the same resolved account for signing and submission.</span>
 * 节点程序提供以太坊兼容 JSON-RPC，支持兼容钱包及开发工具连接公民链，查询余额、广播已签名交易、读取交易回执和合约日志。<br><span class="whitepaper-en">The Node provides Ethereum-compatible JSON-RPC for compatible wallets and development tools to connect to CitizenChain, query balances, broadcast signed transactions, and read transaction receipts and contract logs.</span>
@@ -445,23 +466,27 @@ crcfrcn/
 * `src/pow.rs` 提供共享的 PoW、发行和区块期限常量。`difficulty` 维护实际生效的难度参数。Runtime 与节点守卫复用协议基础库，具体状态、投票和资金执行由各自的业务模块负责。<br><span class="whitepaper-en">The src/pow.rs file provides shared PoW, issuance, and block-period constants. Difficulty maintains the active difficulty parameters. The Runtime and Node Guard use the shared library, while the respective business modules handle state changes, voting, and funds movements.</span>
 
 ****
-## 5.2.投票引擎<br><span class="whitepaper-heading-en">5.2. votingengine</span>
+<a id="52投票模组"></a>
+## 5.2.投票模组<br><span class="whitepaper-heading-en">5.2. vote</span>
 
 * 投票引擎是链上投票流程的统一归属，负责提案状态、投票快照、计票、防重放、结果确认、执行回调和失败处理；业务模块只提交业务数据、声明提案 owner，并接收投票引擎回调，不自行实现投票流程。<br><span class="whitepaper-en">The voting engine is the unified owner of on-chain voting flows. It manages proposal state, voting snapshots, tallying, replay protection, result confirmation, execution callbacks, and failure handling. Business modules submit business data, declare proposal ownership, and receive voting-engine callbacks; they do not implement voting flows themselves.</span>
-* 投票引擎由引擎核心、内部投票、联合投票、立法投票和公民投票五个模块组成；四类投票按各自规则处理机构自治、治理决议、法律制定和公职选举，共享引擎核心的链上基础设施。<br><span class="whitepaper-en">The voting engine consists of five modules: engingcore, internalvote, jointvote, legislatevote, and citizenvote. The four voting types follow their respective rules for institutional self-governance, governance resolutions, lawmaking, and public-office elections, while sharing the engine core’s on-chain infrastructure.</span>
+* 投票模组由投票引擎、内部投票、联合投票、立法投票和公民投票五个模块组成；四类投票按各自规则处理机构自治、治理决议、法律制定和公职选举，共享引擎核心的链上基础设施。<br><span class="whitepaper-en">The voting group consists of five modules: voteengine, internalvote, jointvote, legislatevote, and citizenvote. The four voting types follow their respective rules for institutional self-governance, governance resolutions, lawmaking, and public-office elections, while sharing the engine core’s on-chain infrastructure.</span>
 
-### 5.2.1.引擎核心<br><span class="whitepaper-heading-en">5.2.1. engingcore</span>
+<a id="521投票引擎"></a>
+### 5.2.1.投票引擎<br><span class="whitepaper-heading-en">5.2.1. voteengine</span>
 
-* 引擎核心是四类投票共用的链上基础模块，统一管理提案编号、数据、状态、投票计划和资格快照，并提供防重复投票与提案互斥机制。<br><span class="whitepaper-en">The engine core is the shared on-chain foundation for the four voting types. It manages proposal identifiers, data, state, voting plans, and eligibility snapshots, and provides duplicate-vote prevention and proposal mutual exclusion.</span>
-* 引擎核心统一调度提案超时、通过后的业务执行、失败重试和终态清理；具体表决规则由内部投票、联合投票、立法投票和公民投票模块分别实现。<br><span class="whitepaper-en">The engine core coordinates proposal timeouts, business execution after approval, failure retries, and terminal cleanup. The internalvote, jointvote, legislatevote, and citizenvote modules implement their respective voting rules.</span>
+* 投票引擎是四类投票共用的链上基础模块，Runtime 编号为 9，注册名与存储前缀同为 `VoteEngine`，源码位于 `runtime/vote/voteengine/src`。引擎统一管理提案编号、数据、状态、投票计划和资格快照，并提供防重复投票与提案互斥机制。<br><span class="whitepaper-en">The engine core is the shared on-chain foundation for the four voting types. It is registered at Runtime index 9 and uses `VoteEngine` as both its pallet name and storage prefix. Its source lives in `runtime/vote/voteengine/src`. It manages proposal identifiers, data, state, voting plans, and eligibility snapshots, and provides duplicate-vote prevention and proposal mutual exclusion.</span>
+* 投票引擎统一调度提案超时、通过后的业务执行、失败重试和终态清理；具体表决规则由内部投票、联合投票、立法投票和公民投票模块分别实现。<br><span class="whitepaper-en">The engine core coordinates proposal timeouts, business execution after approval, failure retries, and terminal cleanup. The internalvote, jointvote, legislatevote, and citizenvote modules implement their respective voting rules.</span>
 * 业务模块负责业务权限和执行动作，通过统一接口接入投票引擎；投票通过与业务执行成功分别记录，避免将通过误认为已执行。<br><span class="whitepaper-en">Business modules enforce business permissions and perform execution through unified voting-engine interfaces. Vote approval and successful business execution are recorded separately, so approval is not mistaken for completed execution.</span>
 
+<a id="522内部投票"></a>
 ### 5.2.2.内部投票<br><span class="whitepaper-heading-en">5.2.2. internalvote</span>
 
 * 内部投票用于决议销毁及明确交由投票引擎办理的机构事项。机构系统岗位和三类储备岗位的任职使用本机构联署。机构协议账户转账和自定义账户开户、注销分别走账户管理员逐笔审批。个人多签由 `personal` 独立收签和执行。<br><span class="whitepaper-en">Internal voting covers resolution destruction and institutional matters assigned to the voting engine. Appointments to institutional system roles and the three reserve-governance roles use institutional approvals. Transfers from institutional protocol accounts and the opening or closure of custom accounts require per-request approvals from account administrators. The personal pallet independently collects approvals for and executes personal multisig operations.</span>
 * 机构内部投票由业务模块按准确的机构 CID、岗位码和业务动作校验发起权限，并由投票引擎冻结 `VotePlan` 指定岗位的有效任职账户；每个 `CID + 岗位码 + 钱包` 形成独立票据，阈值读取机构在 entity 中保存的治理阈值。<br><span class="whitepaper-en">For institutional internal voting, the business module verifies proposal authority against the exact institution CID, role code, and business action, while the voting engine freezes the active assignments of the roles specified by the VotePlan. Each CID, role code, and wallet combination forms an independent ticket, and the threshold comes from the institution's governance threshold stored by the entity module.</span>
 * 内部投票不处理业务本身的生命周期写入；通过后由投票引擎回调对应 owner 模块执行，失败重试、取消和终态清理仍归投票引擎。<br><span class="whitepaper-en">Internal voting does not write the business lifecycle itself. After approval, the voting engine calls back the corresponding owner module for execution, while retries, cancellation, and terminal cleanup remain inside the voting engine.</span>
 
+<a id="523联合投票"></a>
 ### 5.2.3.联合投票<br><span class="whitepaper-heading-en">5.2.3. jointvote</span>
 
 * 联合投票处理国家储委会、省储委会和省储行之间的共同治理事项。<br><span class="whitepaper-en">Joint voting is used for common-governance matters among the National Reserve Committee, Provincial Reserve Committees, and Provincial Reserve Banks. It records the participating institutions’ votes.</span>
@@ -469,12 +494,14 @@ crcfrcn/
 
 <img src="./assets/icons/whitepaper-reserve-architecture.svg" alt="储委会体系架构图" width="1000">
 
+<a id="524立法投票"></a>
 ### 5.2.4.立法投票<br><span class="whitepaper-heading-en">5.2.4. legislatevote</span>
 
-* 立法投票用于公民宪法和各级法律的制定、修改、废止流程，按公民宪法规定的主体、表决类型、阈值和阶段推进。<br><span class="whitepaper-en">Legislative voting is used for enacting, amending, and repealing the Citizen Constitution and laws at each level. It follows the subjects, vote types, thresholds, and stages defined by the Citizen Constitution.</span>
+* 立法投票源码位于 `runtime/vote/legislatevote/src`。模块负责公民宪法和各级法律的制定、修改、废止流程，按公民宪法规定的主体、表决类型、阈值和阶段推进。<br><span class="whitepaper-en">The source for legislative voting lives in `runtime/vote/legislatevote/src`. The module handles enactment, amendment, and repeal of the Citizen Constitution and laws at each level, following the subjects, vote types, thresholds, and stages defined by the Citizen Constitution.</span>
 * 两院顺序、行政签署、强制公投、教育类表决和重大表决等立法规则由立法投票模块统一承载；立法院模块只保存法律数据、版本和状态，不自行计票。<br><span class="whitepaper-en">Legislative rules such as bicameral ordering, executive signing, mandatory referendum, education-related votes, and major votes are carried uniformly by the legislatevote module. The legislation module stores only law data, versions, and status, and does not tally votes itself.</span>
 * 立法投票通过后回调立法院模块写入新的法律版本；公民宪法不可修改条款由链端硬性保护。<br><span class="whitepaper-en">After legislative voting passes, it calls back the legislation module to write the new law version. Immutable clauses of the Citizen Constitution are protected by hard on-chain guards.</span>
 
+<a id="525公民投票"></a>
 ### 5.2.5.公民投票<br><span class="whitepaper-heading-en">5.2.5. citizenvote</span>
 
 * 联合公投由提案人口快照中的有资格选民参与；赞成票严格超过该快照全体有资格选民的50%即通过，反对票至少达到该快照选民人数的一半即否决；联合公投阶段30天期满仍未达到通过条件的则否决。上述30天均按公民协议的区块期限换算。<br><span class="whitepaper-en">A joint referendum is open to eligible voters in the proposal population snapshot. It passes when approval votes strictly exceed 50% of all eligible voters in that snapshot, and is rejected when opposition votes reach at least half of the eligible voters. If the 30-day referendum stage expires without meeting the approval threshold, it is rejected. Both 30-day stages use the Runtime’s block-based duration conversion.</span>
@@ -497,7 +524,7 @@ crcfrcn/
 ```
 | Module | Applicable Matters | Rule Focus | Business-Module Boundary |
 |:------:|:------------------:|:----------:|:------------------------:|
-| engingcore | Shared infrastructure for the four voting types | Proposals, snapshots, state, timeouts, execution scheduling, and cleanup | Business modules connect through unified interfaces and callbacks |
+| voteengine | Shared infrastructure for the four voting types | Proposals, snapshots, state, timeouts, execution scheduling, and cleanup | Business modules connect through unified interfaces and callbacks |
 | internalvote | Resolution destruction and institutional matters assigned by the protocol | Institutional role tickets and thresholds | Business modules receive execution callbacks |
 | jointvote | Joint governance of NRC, PRCs, and PRBs | 105-vote institutional decision | Hands the original proposal to CitizenVote when required |
 | legislatevote | Enacting, amending, and repealing laws | Constitutional vote types, bicameral order, executive signing, and referendum | The legislation module stores law data and versions only |
@@ -605,7 +632,7 @@ crcfrcn/
 * 本国原生货币的创世发行、公民发行、全节点发行、省储行质押利息及决议发行等机制继续按本国协议执行。跨链外来国家货币映射、资金池LP份额及同钱包兑换保留，作为相应协议的资产表示与记账。<br><span class="whitepaper-en">Genesis issuance, citizen issuance, full-node issuance, provincial reserve bank staking interest and resolution-based issuance of the national native currency continue under national protocol rules. Foreign national currency representations, liquidity-pool LP shares and same-wallet exchange remain as protocol asset representations and accounting.</span>
 * 各国原生货币未来向Ethereum、Solana等外部链发行，由独立的对外发行及跨链机制设计和实现。合约发币限制另行设计，现有合约执行能力保持。<br><span class="whitepaper-en">Future issuance of national currencies on external chains such as Ethereum and Solana requires separately designed external-issuance and cross-chain mechanisms. Restrictions on contract-based token issuance are designed separately; existing contract execution remains available.</span>
 
-## 5.7.交易模组<br><span class="whitepaper-heading-en">5.7. transaction</span>
+## 5.7.交易模组<br><span class="whitepaper-heading-en">5.7. trade</span>
 
 ### 5.7.1.链上交易<br><span class="whitepaper-heading-en">5.7.1. onchain</span>
 
@@ -702,7 +729,7 @@ crcfrcn/
 
 * 公权机构模组初始化国家储委会、省储委会和省储行的机构记录、协议账户及固定岗位。这三类岗位的创世名册为空。委员和董事的首批任职及后续变更走本机构联署。国家储委会和省储委会承担 GRANDPA 最终性投票，省储行承担永久质押与省级储备银行治理。<br><span class="whitepaper-en">The public-entity module initializes the institutional records, protocol accounts, and fixed roles of the National Reserve Committee, Provincial Reserve Committees, and Provincial Reserve Banks. Their member and director rosters start empty. First appointments and subsequent changes require approval from their own institution. The committees participate in GRANDPA finality voting, and the banks handle permanent staking and provincial reserve-bank governance.</span>
 * 治理机构节点以归档全节点形态运行，保存完整链数据并参与节点引导。链上治理由有权任职人员的钱包签名发起。决议发行、销毁和升级走相应投票引擎，人员任职、GRANDPA 换钥和机构账户操作分别使用规定的联署流程。<br><span class="whitepaper-en">Governance institution nodes run as archive full nodes, retain full chain data, and help bootstrap peers. Authorized role holders initiate governance actions using bound wallets. Resolution issuance, destruction, and upgrades use the appropriate voting engines. Appointments, GRANDPA key changes, and institutional account operations use their prescribed approval procedures.</span>
-* 国家储委会、省储委会、省储行属于节点桌面端治理范围，不作为普通链上中国网页登录主体；链上中国主要服务注册局和业务机构的有权岗位任职人员。<br><span class="whitepaper-en">The National Reserve Committee, Provincial Reserve Committees, and Provincial Reserve Banks belong to the node-desktop governance scope and are not ordinary OnChina web-console login subjects. OnChina mainly serves registries and authorized role holders of business institutions.</span>
+* 国家储委会、省储委会、省储行属于节点桌面端治理范围，不作为普通链上中国网页登录主体；链上中国主要服务注册局和业务机构的有权岗位任职人员。<br><span class="whitepaper-en">The National Reserve Committee, Provincial Reserve Committees, and Provincial Reserve Banks belong to the node-desktop governance scope and are not ordinary OnState web-console login subjects. OnState mainly serves registries and authorized role holders of business institutions.</span>
 
 ## 6.5.链下清算行<br><span class="whitepaper-heading-en">6.5. OffChain Clearing Banks</span>
 
@@ -721,51 +748,106 @@ crcfrcn/
 * 登记摘要排除介绍、网站及单独核对的创世哈希，覆盖链名称、id、链类型、protocolId、国家代码、地址前缀、币种符号、精度和签名能力。旧创世可先跟踪最终性，必须同步到启用后的登记声明及摘要并验证一致，才开放资金互通。塔塔自动化构建使用声明与Cargo锁指定的CC58正式Release；运行中的WASM所含登记表只有在启用新版Runtime后才更新。<br><span class="whitepaper-en">The registration hash excludes descriptions, websites, and separately checked genesis identity, covering chain name, id, type, protocolId, country code, address prefix, token symbol, precision, and signature capabilities. Historical genesis may bootstrap finality tracking; funds interoperability requires matching proven post-activation declarations and registration hashes. Tata automation uses the formal CC58 release fixed by the manifest and Cargo lock. Registry data in running WASM updates only when a new Runtime is activated.</span>
 * 最终性证明保存周期设置为 1 块，转发进程读取已最终确认的区块及可用证明，按协议验证结果推进。发送交易本身的最终确认与接收链的资产到账由各自回执记录。各国 Fork 的修改、构建、部署和验收统一参照仓库根目录[《公民链部署清单》](CitizenChainDeployment.md)。<br><span class="whitepaper-en">The finality-proof persistence interval is set to 1 block. The relay process reads finalized blocks and available proofs and advances according to protocol verification results. Finalization of the send and asset credit on the receiving chain are recorded by their respective receipts. National forks use the [CitizenChain Deployment Checklist](CitizenChainDeployment.md) at the repository root for customization, building, deployment, and acceptance checks.</span>
 
-****
-# 7.链上中国<br><span class="whitepaper-heading-en">7. OnChina</span>
+桌面跨链交易页以本地化国家链名称显示当前链，钱包选择与标题同排；转账收款地址沿用首页二维码扫描。兑换入口名为“跨链兑换”，支付与接收选择项均为货币。页面文案精简不改变原有跨链费率、币种、金额及签名校验。<br>The desktop Cross-chain Transactions page identifies the current chain with a localized country chain name and places wallet selection beside the heading. Recipient entry reuses Home account QR scanning. The exchange section is Cross-chain exchange, with payment and receipt currency selectors. Shorter interface wording does not change existing cross-chain fees, fee currency, amount handling or signing checks.
 
+****
+# 7.链上应用<br><span class="whitepaper-heading-en">7. OnApp</span>
+
+<a id="71简介"></a>
 ## 7.1.简介<br><span class="whitepaper-heading-en">7.1. Overview</span>
 
-* 链上中国（OnChina）是公民链节点内置的机构业务平台，目前已接入注册局、立法院、司法院、私权机构和公民付等模块，未来可按业务需要接入更多模块，统一使用平台登录与权限管理。在节点桌面端的「链上中国」页面启动平台后，点击模块进入系统默认浏览器，通过钱包扫码登录，按机构身份和岗位权限进入对应工作台。<br><span class="whitepaper-en">OnChina is an institutional business platform embedded in the CitizenChain node. It currently integrates modules including registry, legislation, judicial, private, and citizenpay. More modules can be integrated as business needs evolve, sharing the platform’s login and permission management. After starting the platform from the desktop’s OnChina tab, users open a module in the system’s default browser, sign in by scanning with their wallet, and access the corresponding workspace according to their institution and role permissions.</span>
+* 链上应用面向个人、私权机构和经营者。用户在节点「链上应用」页签点击模块图标，节点启动对应主机，待模块就绪后用设备默认浏览器打开工作台。需要常驻的业务模块可在节点设置中按模块选择默认启动。<br><span class="whitepaper-en">OnApp serves individuals, private institutions, and operators. Selecting a module in the node’s OnApp tab starts its host and opens its workspace in the default browser when ready. Operators can select individual modules for automatic startup in node settings.</span>
 
-* 注册局虚假认证公民或虚假登记机构的，事发时任职于该局的法定代表人和注册局专员按责任规则永久不得再加入任何链上中国注册局或担任其公职。这项处分尚未由 Runtime 按事发时任职名册自动执行。<br><span class="whitepaper-en">If a registry fraudulently certifies a citizen or registers an institution, its legal representative and registry commissioners in office at the time are permanently barred from joining or holding office in any OnChina registry under the accountability policy. Automatic enforcement against the historical appointment roster has yet to be implemented in the Runtime.</span>
+<a id="72框架"></a>
+## 7.2.框架<br><span class="whitepaper-heading-en">7.2. Framework</span>
 
-## 7.2.平台框架<br><span class="whitepaper-heading-en">7.2. Platform Framework</span>
+* 应用宿主随节点启停，在统一的 HTTPS 443 入口按固定域名转发到独立模块。局域网中的其他设备配置所在网络的域名解析后，也可在各自浏览器中使用相同网址。<br><span class="whitepaper-en">The application host follows the node lifecycle and routes fixed domain names to separate module processes through a shared HTTPS listener on port 443. Other devices on the local network can use the same addresses in their browsers after the network’s name resolution is configured.</span>
+* 模块管理各自的工作台、业务接口和上游适配，复用节点的扫码登录、会话和权限基础能力。支持的 macOS 模块可独立交付和重启。onpsql 统一管理本机 PostgreSQL 19.0，并按机构 CID 隔离业务库。主机和员工端以该机构的数据为准。<br><span class="whitepaper-en">Modules own their workspaces, business interfaces, and upstream integration, and use the node’s shared QR sign-in, session, and authorization facilities. Supported macOS modules can be delivered and restarted independently. Onpsql manages local PostgreSQL 19.0 and isolates business databases by institution CID. Hosts and staff clients use the institution’s authoritative records.</span>
 
-* 链上中国采用统一平台框架和模块化业务设计。平台统一提供 HTTPS 服务、钱包扫码登录、权限校验、链上查询、交易签名流程、本地数据存储和审计日志，各业务模块负责自己的业务页面和业务规则。<br><span class="whitepaper-en">OnChina uses a shared platform framework with modular business components. The platform provides HTTPS services, wallet QR-code sign-in, authorization checks, on-chain queries, transaction-signing flows, local data storage, and audit logs. Each business module provides its own interfaces and business rules.</span>
+<a id="73个人应用"></a>
+## 7.3.个人应用<br><span class="whitepaper-heading-en">7.3. Personal App</span>
+
+* 个人应用提供首页、公民付和收款项目。用户使用当前绑定的主钱包或副钱包扫码登录，查看归属个人 CID 的收款账户、项目和到账记录。会话校验和退出由个人应用自身处理。<br><span class="whitepaper-en">The Personal App provides a home workspace, Citizen Pay, and collection projects. Users sign in with a currently bound primary or secondary wallet to view the collection account, projects, and receipts associated with their person CID. The app handles its own session checks and sign-out.</span>
+
+<a id="74私权机构"></a>
+## 7.4.私权机构<br><span class="whitepaper-heading-en">7.4. Private Institutions</span>
+
+* 私权机构模块提供本机构资料、账户、法定代表人、岗位、任职及治理工作台。以最终确认的机构归属和有效任职确定访问范围，授权绑定到所选机构 CID。注册局继续办理机构登记档案及姓名证明等职权事项。<br><span class="whitepaper-en">The private-institution module provides its own workspace for organizational details, accounts, legal representatives, roles, assignments, and governance. Finalized entity ownership and active assignments determine access, and authorization is bound to the selected institution CID. Registries continue to administer registration records and name attestations within their authority.</span>
+* 首次开业的机构可从模块登录页进入自主注册。注册流程核验必要身份并提交链上登记。交易最终确认后，页面带机构 CID 返回原模块登录页，链上有效的法定代表人或系统管理员即可首次登录。<br><span class="whitepaper-en">A new institution can enter self-registration from a module’s sign-in page. The flow verifies the required identities and submits on-chain registration. Once the transaction is finalized, the page returns to the originating module’s sign-in page with the institution CID. A valid on-chain legal representative or system administrator can then sign in for the first time.</span>
+
+<a id="75途遇餐饮"></a>
+## 7.5.途遇餐饮<br><span class="whitepaper-heading-en">7.5. Tuyu Food</span>
+
+* 途遇餐饮复用 Frappe 与 URY 工作台，支持菜单、桌台、订单、收银和店铺官网。顾客可扫码打开店铺的堂食或自提点餐页。员工可从主机或途遇员工端处理门店启用的订单类型，按岗位权限办理收银。<br><span class="whitepaper-en">Tuyu Food uses Frappe and URY workspaces for menus, tables, orders, checkout, and store websites. Customers can scan a store QR code to place dine-in or pickup orders. Staff use the host or the Tuyu Staff app to process enabled order types and check out within their role permissions.</span>
+
+<a id="76途遇酒店"></a>
+## 7.6.途遇酒店<br><span class="whitepaper-heading-en">7.6. Tuyu Hotel</span>
+
+* 途遇酒店复用 Kamra，管理门店、房型、房价、房态、预订和账务。酒店员工通过途遇员工端办理预订、入住、退房和保洁。<br><span class="whitepaper-en">Tuyu Hotel uses Kamra to manage properties, room types, rates, room availability, bookings, and billing. Hotel staff use Tuyu Staff for reservations, check-in, check-out, and housekeeping.</span>
+
+<a id="77途遇活动"></a>
+## 7.7.途遇活动<br><span class="whitepaper-heading-en">7.7. Tuyu Activities</span>
+
+* 途遇活动复用 Voyant，供旅行社和活动经营者管理产品、团期、预订和旅客。员工可查询团期和订单，也可按权限确认或取消预订。需要审批的业务以主机记录的状态为准。<br><span class="whitepaper-en">Tuyu Activities uses Voyant for tour and activity operators to manage products, departures, bookings, and travelers. Staff can view departures and orders and confirm or cancel bookings within their permissions. Operations that require approval follow the state recorded by the host.</span>
+
+<a id="78途遇票务"></a>
+## 7.8.途遇票务<br><span class="whitepaper-heading-en">7.8. Tuyu Ticketing</span>
+
+* 途遇票务复用 Hi.Events 管理活动、票种、订单和验票名单。员工可在途遇员工端搜索持票人、扫票确认入场，或按权限撤销验票。<br><span class="whitepaper-en">Tuyu Ticketing uses Hi.Events to manage events, ticket types, orders, and check-in lists. Staff can search for ticket holders, scan tickets for admission, or undo check-in when authorized.</span>
+
+<a id="79途遇厂家"></a>
+## 7.9.途遇厂家<br><span class="whitepaper-heading-en">7.9. Tuyu Factory</span>
+
+* 途遇厂家复用 ERPNext，管理商品、仓库、库存及销售单据。员工可在途遇员工端查看业务记录，按权限保存销售订单或入库草稿，再由有权人员在主机提交。<br><span class="whitepaper-en">Tuyu Factory uses ERPNext to manage products, warehouses, stock, and sales documents. Staff can view records and save sales orders or receipts as drafts within their permissions. Authorized staff submit those documents in the host workspace.</span>
+
+****
+# 8.链上中国<br><span class="whitepaper-heading-en">8. OnState</span>
+
+<a id="81简介"></a>
+## 8.1.简介<br><span class="whitepaper-heading-en">8.1. Overview</span>
+
+* 链上中国（OnState）是公民链节点内置的机构业务平台，目前已接入注册局、立法院、司法院和公民付等模块，未来可按业务需要接入更多模块，统一使用平台登录与权限管理。在节点桌面端的「链上中国」页签点击模块入口，节点启动该业务模块并打开系统默认浏览器，通过钱包扫码登录，按机构身份和岗位权限进入对应工作台。<br><span class="whitepaper-en">OnState is an institutional business platform embedded in the CitizenChain node. It currently integrates modules including registry, legislation, judicial, and CitizenPay. More modules can be integrated as business needs evolve, sharing the platform’s login and permission management. Selecting a module on the desktop’s OnState tab starts that module and opens the system’s default browser. Users sign in by scanning with their wallet and enter the workspace permitted by their institution and roles.</span>
+
+* 注册局虚假认证公民或虚假登记机构的，事发时任职于该局的法定代表人和注册局专员按责任规则永久不得再加入任何链上中国注册局或担任其公职。这项处分尚未由 Runtime 按事发时任职名册自动执行。<br><span class="whitepaper-en">If a registry fraudulently certifies a citizen or registers an institution, its legal representative and registry commissioners in office at the time are permanently barred from joining or holding office in any OnState registry under the accountability policy. Automatic enforcement against the historical appointment roster has yet to be implemented in the Runtime.</span>
+
+<a id="82框架"></a>
+## 8.2.框架<br><span class="whitepaper-heading-en">8.2. Framework</span>
+
+* 链上中国采用统一平台框架和模块化业务设计。平台统一提供 HTTPS 服务、钱包扫码登录、权限校验、链上查询、交易签名流程、本地数据存储和审计日志，各业务模块负责自己的业务页面和业务规则。<br><span class="whitepaper-en">OnState uses a shared platform framework with modular business components. The platform provides HTTPS services, wallet QR-code sign-in, authorization checks, on-chain queries, transaction-signing flows, local data storage, and audit logs. Each business module provides its own interfaces and business rules.</span>
+* 注册局、立法院、司法院和公民付分别运行各自的业务进程。macOS 支持通过塔塔安装器独立签名更新，更新时核对模块接口及权限合同，只切换目标业务进程。公民付保留在链上中国，由节点统一安排启停。<br><span class="whitepaper-en">Registry, legislation, judicial, and Citizen Pay each run in a separate business process. On macOS, Tata Installer supports independently signed updates. An update verifies the module’s interface and authorization contract and replaces only the target process. Citizen Pay remains in OnState and follows the node lifecycle.</span>
 * 业务权限由机构 CID、岗位码、有效任职和签名账户共同确定。平台不托管钱包私钥；涉及链上变更的操作，由钱包签名后提交，执行结果以公民协议（Runtime）的链上状态为准。<br><span class="whitepaper-en">Business permissions are determined jointly by the institution CID, role code, active assignment, and signing account. The platform does not hold wallet private keys. Operations that change on-chain state require wallet signatures, and their execution results are determined by the Runtime’s on-chain state.</span>
 * 人员身份与签名钱包的对应关系以 identity 为准，机构岗位、任职及业务权限以 publicentity 或 privateentity 为准。平台据此组织登录和业务入口。<br><span class="whitepaper-en">identity is the source of truth for the relationship between personnel identities and signing wallets. publicentity or privateentity is the source of truth for institutional roles, assignments, and business permissions. The platform uses these records for login and business entry points.</span>
 
-## 7.3.注册局<br><span class="whitepaper-heading-en">7.3. registry</span>
+<a id="83注册局"></a>
+## 8.3.注册局<br><span class="whitepaper-heading-en">8.3. registry</span>
 
 * 联邦注册局专员在全国按联邦注册局的登记归属办理本局业务。市注册局专员办理本市行政区内且登记归属本局的机构业务。所有市注册局均登记归属联邦注册局。地址目录由注册局平台按辖区维护。<br><span class="whitepaper-en">A Federal Registry Commissioner handles the Federal Registry Bureau's business nationwide according to recorded registry affiliation. A City Registry Commissioner serves institutions located in that city and registered with that registry. All City Registries are registered with the Federal Registry Bureau. The registry platform maintains address directories by jurisdiction.</span>
 * 首次机构登记由经办注册局一名有权在任专员签署。机构资料、登记归属、首任人员和系统派生的固定账户在同一事务写入，机构归属经办注册局。对已登记机构的法定代表人、系统管理员、账户管理员办理任免，由归属注册局一名在任专员和本局另一名有效系统管理员双签，或由本局三名不同的在任专员三签。签署人按人员 CID 去重。<br><span class="whitepaper-en">One authorized active commissioner of the registering registry signs the initial institutional registration. The same transaction records the institution's details, its affiliation with that registry, initial appointments, and system-derived fixed accounts. Appointments and removals of a registered institution's legal representative, system administrators, and account administrators require signatures from one active commissioner and a different active system administrator of the responsible registry, or from three distinct active commissioners of that registry. Signers are counted by distinct person CIDs.</span>
 * 完整实名档案保存在注册局本地，链上仅保存投票、参选及身份核验所需的必要字段。首次投票身份登记或首次直接参选身份登记按公民发行规则获得一次奖励；市注册局主账户达标前冻结支出，达标后自动解除限制。<br><span class="whitepaper-en">Complete real-name records remain in the Registry’s local storage. Only the fields required for voting, candidacy, and identity verification are recorded on chain. First voting-identity registration or first-time direct candidate registration receives one reward under the citizenissue rules. A City Registry’s main account is restricted from spending until its registration target is reached, after which the restriction is automatically lifted.</span>
 * 市注册局按全国达标顺序确定累计登记人数门槛：第1～100个为至少1,001人，第101～1,000个为至少10,001人，第1,001个起为至少100,001人。人数只统计该市注册局成功完成首次链上投票或参选身份登记的公民，本地建档、占号及后续更新或升级不重复计数。链上记录达标后，其主账户解除支出限制；尚未达标的主账户余额计入全链临时冻结金额。<br><span class="whitepaper-en">A City Registry’s cumulative registration threshold depends on its national qualification order: at least 1,001 citizens for ranks 1–100, at least 10,001 for ranks 101–1,000, and at least 100,001 from rank 1,001 onward. Only citizens whose first on-chain voting- or candidate-identity registration succeeds through that City Registry are counted. Local records, CID occupancy, and later updates or upgrades do not add to the count. Once qualification is recorded on chain, its main-account spending restriction is lifted. Main-account balances of unqualified City Registries count toward the chain-wide temporarily frozen amount.</span>
 
-## 7.4.立法院<br><span class="whitepaper-heading-en">7.4. legislation</span>
+<a id="84立法院"></a>
+## 8.4.立法院<br><span class="whitepaper-heading-en">8.4. legislation</span>
 
 * 立法院模块提供法律文库、立法提案、提案详情和表决情况展示，并按机构及岗位权限开放法律提案发起和代表表决功能。<br><span class="whitepaper-en">The legislation module provides a legal library, legislative proposals, proposal details, and voting information. Proposal creation and representative voting are available according to institutional and role permissions.</span>
 * 法律版本和有效状态以链上记录为准；立法阶段推进、计票及通过或否决判定由公民协议中的立法投票模块执行。<br><span class="whitepaper-en">Law versions and validity are determined by on-chain records. Legislative stages, vote tallying, and approval or rejection are handled by the Runtime’s legislatevote module.</span>
 
-## 7.5.司法院<br><span class="whitepaper-heading-en">7.5. judicial</span>
+<a id="85司法院"></a>
+## 8.5.司法院<br><span class="whitepaper-heading-en">8.5. judicial</span>
 
 * 司法院模块为司法院有权岗位任职人员提供本机构工作台，展示机构资料、岗位、任职人员及账户信息，并按岗位权限组织司法业务入口；国家司法院岗位包括首席大法官、次席大法官、大法官和护宪大法官。<br><span class="whitepaper-en">The judicial module provides institutional workspaces for authorized judicial role holders, displaying institutional information, roles, assigned personnel, and accounts, with business entry points governed by role permissions. National Judicial Yuan roles include Chief Justice, Deputy Chief Justice, Justice, and Constitution Guard Justice.</span>
 
-## 7.6.私权机构<br><span class="whitepaper-heading-en">7.6. private</span>
-
-* 私权机构模块为已注册的私权机构提供本机构工作台，展示机构资料、岗位、任职人员和账户，并按链上授权开放账户管理及机构专属业务。<br><span class="whitepaper-en">The private module provides workspaces for registered private institutions, displaying institutional information, roles, assigned personnel, and accounts. Account management and institution-specific business are available according to on-chain authorization.</span>
-* 各机构只能在自身授权范围内操作；机构专属功能按准确的机构 CID 开放，机构之间不共享管理权限。<br><span class="whitepaper-en">Each institution operates only within its authorized scope. Institution-specific functions are enabled for the exact institution CID, and administrative permissions are not shared between institutions.</span>
-
-## 7.7.公民付<br><span class="whitepaper-heading-en">7.7. citizenpay</span>
+<a id="86公民付"></a>
+## 8.6.公民付<br><span class="whitepaper-heading-en">8.6. citizenpay</span>
 
 * 链上中国的公民付模块为个人和机构提供收款工作台。有权用户可查看公民付账户、管理收款项目、生成待签付款请求、查看收款回执及定期付款协议，并按授权办理协议终止。<br><span class="whitepaper-en">The citizenpay module provides a collection workspace for individuals and institutions. Authorized users can view Citizen Pay accounts, manage collection projects, prepare payment requests for signature, view receipts and recurring agreements, and terminate agreements when authorized.</span>
-* 机构公民付出款由本机构有效账户管理员逐笔发起和签署，达到链上门槛后由 Runtime 结算。链上中国制备待签交易，提交已签交易，并查询状态、展示回执。<br><span class="whitepaper-en">An institution’s active account administrators initiate and sign each institutional Citizen Pay payout. The Runtime settles the payout once its on-chain quorum is met. OnChina prepares transactions for signature, submits signed transactions, queries their status, and displays receipts.</span>
+* 机构公民付出款由本机构有效账户管理员逐笔发起和签署，达到链上门槛后由 Runtime 结算。链上中国制备待签交易，提交已签交易，并查询状态、展示回执。<br><span class="whitepaper-en">An institution’s active account administrators initiate and sign each institutional Citizen Pay payout. The Runtime settles the payout once its on-chain quorum is met. OnState prepares transactions for signature, submits signed transactions, queries their status, and displays receipts.</span>
 
 ****
-# 8.公民<br><span class="whitepaper-heading-en">8. CitizenApp</span>
+# 9.公民<br><span class="whitepaper-heading-en">9. Citizen Products</span>
 
-## 8.1.公民移动端<br><span class="whitepaper-heading-en">8.1. CitizenApp</span>
+<a id="91公民"></a>
+## 9.1.公民<br><span class="whitepaper-heading-en">9.1. CitizenApp</span>
 
 * 公民（CitizenApp）是公民链轻节点软件，iOS、Android端；公民承担热钱包、链上状态查询、交易提交、公民身份确认、投票交互、治理交互、去中心化通信和清算支付入口职责。<br><span class="whitepaper-en">CitizenApp is CitizenChain light-node software for iOS and Android. It serves as the entry point for the hot wallet, on-chain state queries, transaction submission, citizen identity confirmation, voting interaction, governance interaction, decentralized communication, and clearing payments.</span>
 * CitizenApp 的产品边界只包含 iOS、Android 移动端和移动端所需的本地实现；Cloudflare Worker、数据库、对象存储、队列和服务端发布流程不属于 CitizenApp 产品目录。<br><span class="whitepaper-en">The CitizenApp product boundary contains only the iOS and Android mobile clients and their required local implementation. Cloudflare Workers, databases, object storage, queues, and server deployment workflows are not part of the CitizenApp product directory.</span>
@@ -775,24 +857,44 @@ crcfrcn/
 * 钱包账户与MLS身份职责分离。公民 App 用户按完整 CID、登记链 ID 和创世哈希定位。设备首次登记或重新授权，由当前钱包对该设备的 MLS 公钥及服务端短期一次性挑战签署 0x1C 授权。日常会话和应用请求由同一 MLS 设备签署，依据服务端用户、设备与会话状态完成鉴权。聊天和附件使用MLS加密。通讯录备份以设备MLS身份认证，本地私有记录保存在系统保护目录。新设备须由有效MLS成员通过KeyPackage、Welcome和Commit加入；MLS历史状态全部丢失时，钱包签名不能恢复旧密文。接收设备不可达时，发送端保留本地待发送记录并按现有唤醒与重试规则处理。<br><span class="whitepaper-en">Wallet accounts and MLS identities have separate responsibilities. Each local device for a CID reuses one persistent MLS identity. Initial registration is authorized by the currently finalized wallet account signing that MLS public key under 0x1C; ordinary session and request authentication reuse the same MLS identity for bounded application proofs. Chats and attachments use MLS encryption. Contact backups authenticate with the device MLS identity, and private local records remain in system-protected directories. A new device joins through an authorized MLS member using KeyPackage, Welcome, and Commit. If all historical MLS state is lost, a wallet signature cannot recover old ciphertext. When a recipient is unavailable, the sender retains local pending records and follows the existing wake-up and retry rules.</span>
 * 公民的安全和隐私边界为：注册局在本市自治节点保存完整实名档案，对外只提供可验证身份、资格、行政区代码和钱包绑定关系等凭证，链上只接收账户地址、签名、凭证、哈希和必要状态，不接收完整实名档案或明文通信内容。<br><span class="whitepaper-en">The security and privacy boundary of CitizenApp is as follows: the Registry stores complete real-name records on each city's self-governing node and externally provides only credentials such as verifiable identities, eligibility, administrative-region codes, and wallet-binding relationships; the chain accepts only account addresses, signatures, credentials, hashes, and necessary states, and shall not receive complete real-name records or plaintext communication content.</span>
 
-## 8.2.公民服务端<br><span class="whitepaper-heading-en">8.2. CitizenServe</span>
-
-* 公民服务端（CitizenServe）是与 CitizenApp 移动端完全分离的 Cloudflare 云服务产品，独立保存于 `citizenserve` 产品目录，负责瞬时密文信封与信令转发、无内容推送、受限附件中转、公开媒体、会员投影、链事件投影和其他明确登记的链下能力。<br><span class="whitepaper-en">CitizenServe is a Cloudflare cloud-service product fully separated from the CitizenApp mobile clients. It is maintained in the independent `citizenserve` product directory and provides transient ciphertext-envelope and signaling relay, content-free notifications, restricted attachment relay, public media, membership projections, chain-event projections, and other explicitly registered off-chain capabilities.</span>
-* CitizenServe 转发聊天密文。经设备认证的通讯录备份在R2以属主CID和联系人CID定位对象，保存用户备注，并以R2对象更新时间返回 updated_at；不保存账户地址。钱包私钥、签名和链上授权仍由移动端及链上协议各自处理。CitizenApp 是服务调用方，CitizenServe 是独立服务提供方，两者通过公开且受测试的接口契约协作。<br><span class="whitepaper-en">CitizenServe relays encrypted chat. Device-authenticated contact backups identify R2 objects by owner CID and contact CID, store the user remark, and return the R2 object update time as updated_at; they do not store account addresses. Wallet key custody, signing, and on-chain authorization remain with their respective clients and protocols. CitizenApp is a service client and CitizenServe is an independent service provider; they cooperate through public, tested interface contracts.</span>
-* 公民服务端通过注册门禁（logingate）核验链上身份、账户绑定、设备、会话及请求签名，防止冒用和重复请求；通过会员门禁（membergate）按会员资格、有效期及资源额度控制业务访问，未通过核验的受保护请求不予放行。<br><span class="whitepaper-en">CitizenServe uses logingate to verify on-chain identities, account bindings, devices, sessions, and request signatures, preventing impersonation and replay. It uses membergate to control service access according to membership eligibility, validity, and resource quotas. Protected requests are denied when verification fails.</span>
-
-****
-# 9.公民钱包<br><span class="whitepaper-heading-en">9. CitizenWallet</span>
+<a id="92公民钱包"></a>
+## 9.2.公民钱包<br><span class="whitepaper-heading-en">9.2. CitizenWallet</span>
 
 * 公民钱包（CitizenWallet）是公民链离线冷钱包，iOS、Android端；公民钱包只负责账户创建、账户导入、助记词和私钥本地保存、离线签名、扫码识别签名请求和输出签名结果，不承担轻节点、链上查询、交易广播、治理浏览、即时通信、清算行绑定或投票交互职责。<br><span class="whitepaper-en">CitizenWallet is the offline cold wallet of CitizenChain for iOS and Android. It is responsible only for account creation, account import, local storage of mnemonics and private keys, offline signing, QR-code signing-request recognition, and signing-result output. It does not act as a light node and does not perform on-chain queries, transaction broadcasting, governance browsing, instant messaging, clearing-bank binding, or voting interaction.</span>
 * 公民钱包的二维码签名请求必须展示可被用户理解的账户、收款方、金额、治理动作、登录动作或公民身份确认动作等语义；不得诱导用户签署无法解释的黑盒载荷。签名结果只证明账户私钥对特定载荷授权，不表示公民钱包接管链上执行、资格判断或链下清算流程。<br><span class="whitepaper-en">A CitizenWallet QR-code signing request must display user-understandable semantics such as the account, recipient, amount, governance action, login action, or citizen identity confirmation action. It must not induce the user to sign an opaque payload that cannot be explained. The signing result proves only that the account private key authorized a specific payload; it does not mean that CitizenWallet takes over on-chain execution, eligibility determination, or off-chain clearing flows.</span>
 * 公民钱包的账户签名遵循公民链的阶段规则：创世期支持经典签名与量子签名，运行期原生账户交易采用量子签名。两类账户按各自规则确定账户标识，阶段切换不会自动转换账户或迁移余额。钱包负责离线签名，链上协议负责验签、业务权限判断和交易执行。<br><span class="whitepaper-en">CitizenWallet follows CitizenChain's phase-dependent account-signature rules: the genesis phase supports classical and post-quantum signatures, while native account transactions in the operation phase use post-quantum signatures. Each account type determines its identifier under its own derivation rules; a phase transition does not automatically convert accounts or migrate balances. The wallet performs offline signing, while the on-chain protocol verifies signatures, checks business permissions, and executes transactions.</span>
 
-****
-# 10.公民软件包<br><span class="whitepaper-heading-en">10. CitizenSDK</span>
+<a id="93公民服务端"></a>
+## 9.3.公民服务端<br><span class="whitepaper-heading-en">9.3. CitizenServe</span>
+
+* 公民服务端（CitizenServe）是与 CitizenApp 移动端完全分离的 Cloudflare 云服务产品，独立保存于 `citizenserve` 产品目录，负责瞬时密文信封与信令转发、无内容推送、受限附件中转、公开媒体、会员投影、链事件投影和其他明确登记的链下能力。<br><span class="whitepaper-en">CitizenServe is a Cloudflare cloud-service product fully separated from the CitizenApp mobile clients. It is maintained in the independent `citizenserve` product directory and provides transient ciphertext-envelope and signaling relay, content-free notifications, restricted attachment relay, public media, membership projections, chain-event projections, and other explicitly registered off-chain capabilities.</span>
+* CitizenServe 转发聊天密文。经设备认证的通讯录备份在R2以属主CID和联系人CID定位对象，保存用户备注，并以R2对象更新时间返回 updated_at；不保存账户地址。钱包私钥、签名和链上授权仍由移动端及链上协议各自处理。CitizenApp 是服务调用方，CitizenServe 是独立服务提供方，两者通过公开且受测试的接口契约协作。<br><span class="whitepaper-en">CitizenServe relays encrypted chat. Device-authenticated contact backups identify R2 objects by owner CID and contact CID, store the user remark, and return the R2 object update time as updated_at; they do not store account addresses. Wallet key custody, signing, and on-chain authorization remain with their respective clients and protocols. CitizenApp is a service client and CitizenServe is an independent service provider; they cooperate through public, tested interface contracts.</span>
+* 公民服务端通过注册门禁（logingate）核验链上身份、账户绑定、设备、会话及请求签名，防止冒用和重复请求；通过会员门禁（membergate）按会员资格、有效期及资源额度控制业务访问，未通过核验的受保护请求不予放行。<br><span class="whitepaper-en">CitizenServe uses logingate to verify on-chain identities, account bindings, devices, sessions, and request signatures, preventing impersonation and replay. It uses membergate to control service access according to membership eligibility, validity, and resource quotas. Protected requests are denied when verification fails.</span>
+
+<a id="94公民软件包"></a>
+## 9.4.公民软件包<br><span class="whitepaper-heading-en">9.4. CitizenSDK</span>
 
 * 公民软件包（CitizenSDK）是公民链应用的公共开发组件，提供钱包创建与导入、助记词校验、账户派生与管理、地址编码和签名功能；热账户在本机授权签名，冷账户通过二维码交由公民钱包离线签名。账户派生与签名遵循公民链阶段规则：创世期支持经典与量子两种账户签名，运行期原生交易采用 ML-DSA-65 量子签名。<br><span class="whitepaper-en">CitizenSDK is a shared development component for CitizenChain applications. It supports wallet creation and import, mnemonic validation, account derivation and management, address encoding, and signing. Hot accounts sign locally; cold accounts obtain offline signatures from CitizenWallet through QR codes. Account derivation and signing follow CitizenChain's phase rules: both classical and post-quantum account signatures are supported during the genesis phase, while native transactions in the operation phase use ML-DSA-65 signatures.</span>
 * CitizenSDK内置轻客户端，提供区块同步、账户余额、链上状态查询、交易构造、提交、执行结果确认及交易记录；交易已广播或已被区块收录，不等于执行成功。<br><span class="whitepaper-en">CitizenSDK includes a light client for block synchronization, balances, on-chain queries, transaction construction, submission, execution-result verification, and history. Broadcasting or block inclusion alone does not mean successful execution.</span>
 * CitizenSDK提供二维码生成、图像识别和摄像头扫码能力，用于地址、登录、身份确认、转账和治理签名；采用统一Rust核心，提供公开C接口及Flutter接入，应用负责业务界面，公民协议负责链上规则与最终执行。<br><span class="whitepaper-en">CitizenSDK provides QR-code generation, image recognition, and camera scanning for addresses, login, identity confirmation, transfers, and governance signing. Its shared Rust core exposes public C interfaces and Flutter integration. Applications provide business interfaces; the Runtime governs on-chain rules and final execution.</span>
 
-桌面跨链交易页以本地化国家链名称显示当前链，钱包选择与标题同排；转账收款地址沿用首页二维码扫描。兑换入口名为“跨链兑换”，支付与接收选择项均为货币。页面文案精简不改变原有跨链费率、币种、金额及签名校验。<br>The desktop Cross-chain Transactions page identifies the current chain with a localized country chain name and places wallet selection beside the heading. Recipient entry reuses Home account QR scanning. The exchange section is Cross-chain exchange, with payment and receipt currency selectors. Shorter interface wording does not change existing cross-chain fees, fee currency, amount handling or signing checks.
+<a id="95途遇"></a>
+## 9.5.途遇<br><span class="whitepaper-heading-en">9.5. Tuyu</span>
+
+* 途遇旅行是面向顾客的 iOS 和 Android 应用，提供商家与服务发现、实时查询、预订入口、聊天和游记。商品价格、库存和履约状态由提供服务的商家确认。<br><span class="whitepaper-en">Tuyu Travel is the customer app for iOS and Android. It provides merchant and service discovery, availability queries, booking, chat, and travel journals. The merchant providing a service confirms pricing, inventory, and fulfillment status.</span>
+
+<a id="96途遇员工端"></a>
+## 9.6.途遇员工端<br><span class="whitepaper-heading-en">9.6. Tuyu Staff</span>
+
+* 途遇员工端是餐饮、酒店、活动、票务和厂家的共用分机，使用 Flutter，提供 iOS、Android、macOS 和 Windows 入口。员工使用公民软件包完成设备签名，凭主机签发的配对码及本人的业务账号连接相应机构和模块。模块岗位决定可办理的业务，业务记录归机构主机。<br><span class="whitepaper-en">Tuyu Staff is the shared Flutter client for food, hotel, activities, ticketing, and factory modules on iOS, Android, macOS, and Windows. Staff use CitizenSDK to sign from their device and connect to the institution and module with a host-issued pairing code and their own business account. Module roles determine available operations, and business records remain with the institution’s host.</span>
+
+<a id="97途遇司机端"></a>
+## 9.7.途遇司机端<br><span class="whitepaper-heading-en">9.7. Tuyu Driver</span>
+
+* 途遇司机端规划用于履约配送。商家接单后，由商家派发适用的外卖订单，司机接收配送任务并回传进度。商家主机保存订单和派送处理结果。该流程待与链上应用和途遇服务端联验。<br><span class="whitepaper-en">Tuyu Driver is planned as a delivery client. After accepting an order, the merchant dispatches applicable deliveries. Drivers receive assignments and report delivery progress. The merchant host keeps the order and dispatch outcome. Integration with OnApp and Tuyu Serve is pending verification.</span>
+
+<a id="98途遇服务端"></a>
+## 9.8.途遇服务端<br><span class="whitepaper-heading-en">9.8. Tuyu Serve</span>
+
+* 途遇服务端提供途遇账户、公开商家及商品发现、游记和软件下载。公开目录承载经允许公开的摘要，价格、库存、订单与履约以商家主机记录为准。<br><span class="whitepaper-en">Tuyu Serve provides Tuyu accounts, public merchant and product discovery, travel journals, and software downloads. Its catalog contains approved public summaries. The merchant host remains authoritative for pricing, stock, orders, and fulfillment.</span>
+* 链上应用的订单桥接规划由途遇服务端接入商家公开商品，把顾客订单送到对应商家主机并返回受理结果。配送单由商家在接单后派给可用司机。当前餐饮门店的直连扫码点餐由餐饮主机提供。<br><span class="whitepaper-en">The planned OnApp order integration will use Tuyu Serve to surface merchant products, send customer orders to the corresponding host, and return the acceptance result. Merchants assign delivery orders to available drivers after acceptance. Direct store QR ordering is currently served by the Tuyu Food host.</span>

@@ -211,7 +211,7 @@ macro_rules! impl_vote_plan {
                     ::role_subjects_with_permission(cid, &business, RolePermissionOperation::Vote).len() as u32;
                 <T as Config>::WeightInfo::institution_governance()
                     .max(<T as Config>::WeightInfo::governance_names())
-                    .saturating_add(engingcore::Pallet::<T>::frozen_snapshot_weight(
+                    .saturating_add(voteengine::Pallet::<T>::frozen_snapshot_weight(
                         T::MaxRoleEntries::get(),
                         subjects,
                     ))
@@ -219,7 +219,7 @@ macro_rules! impl_vote_plan {
 
             fn ensure_governance_action_valid(action: &InstitutionGovernanceAction) -> DispatchResult {
                 ensure!(
-                    action.encoded_size() <= <T as engingcore::Config>::MaxProposalDataLen::get() as usize,
+                    action.encoded_size() <= <T as voteengine::Config>::MaxProposalDataLen::get() as usize,
                     Error::<T>::TooManyGovernanceChanges
                 );
                 let InstitutionGovernanceAction {
@@ -320,19 +320,19 @@ macro_rules! impl_vote_plan {
                 > = crate::MODULE_TAG
                     .to_vec()
                     .try_into()
-                    .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
+                    .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?;
                 let proposer_cid = CidNumber::try_from(cid_number.to_vec())
-                    .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
+                    .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?;
                 let proposer_role = RoleCode::try_from(proposer_role_code.to_vec())
-                    .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?;
+                    .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?;
                 let voter_subjects = voter_roles
                     .into_iter()
                     .map(|role| {
                         Ok(AuthorizationSubject::Institution(RoleSubject {
                             cid_number: CidNumber::try_from(role.cid_number)
-                                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
+                                .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?,
                             role_code: RoleCode::try_from(role.role_code)
-                                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan)?,
+                                .map_err(|_| voteengine::Error::<T>::InvalidVotePlan)?,
                         }))
                     })
                     .collect::<Result<Vec<_>, sp_runtime::DispatchError>>()?;
@@ -350,7 +350,7 @@ macro_rules! impl_vote_plan {
                     VotingEngineKind::Internal,
                     sp_io::hashing::blake2_256(business_data),
                 )
-                .map_err(|_| engingcore::Error::<T>::InvalidVotePlan.into())
+                .map_err(|_| voteengine::Error::<T>::InvalidVotePlan.into())
             }
         }
     };
@@ -368,7 +368,7 @@ macro_rules! impl_vote_callback {
                 approved: bool,
             ) -> Result<ProposalExecutionOutcome, sp_runtime::DispatchError> {
                 use frame_support::storage::{with_transaction, TransactionOutcome};
-                let Some(raw) = engingcore::Pallet::<T>::get_proposal_data(proposal_id) else {
+                let Some(raw) = voteengine::Pallet::<T>::get_proposal_data(proposal_id) else {
                     return Ok(ProposalExecutionOutcome::Ignored);
                 };
                 let Some(data) = raw.strip_prefix(crate::MODULE_TAG) else {
@@ -400,7 +400,7 @@ macro_rules! impl_vote_callback {
                     entitybase::institution_governance::MAX_POLICY_ROLES,
                     entitybase::institution_governance::MAX_POLICY_PERMISSIONS,
                     T::MaxRoleEntries::get(),
-                    <T as engingcore::Config>::MaxProposalDataLen::get().saturating_add(255) / 256,
+                    <T as voteengine::Config>::MaxProposalDataLen::get().saturating_add(255) / 256,
                 )
                 .max(<T as crate::pallet::Config>::WeightInfo::institution_governance())
                 .max(<T as crate::pallet::Config>::WeightInfo::governance_names())

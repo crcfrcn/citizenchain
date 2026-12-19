@@ -317,13 +317,13 @@ fn proposal_operation_route(
     proposal_id: u128,
 ) -> genesis::core_const::FeeRoute<AccountId, Balance> {
     use genesis::core_const::FeeRoute;
-    let Some(proposal) = engingcore::Pallet::<Runtime>::proposals(proposal_id) else {
+    let Some(proposal) = voteengine::Pallet::<Runtime>::proposals(proposal_id) else {
         return FeeRoute::Reject;
     };
     let Some(cid) = proposal.actor_cid_number else {
         return signer_onchain_route(who, 0);
     };
-    let Some(plan) = engingcore::Pallet::<Runtime>::proposal_vote_plan(proposal_id) else {
+    let Some(plan) = voteengine::Pallet::<Runtime>::proposal_vote_plan(proposal_id) else {
         return FeeRoute::Reject;
     };
     // 重试和取消仍由发起机构的公民付账户代付，签名人须持有该机构仍有效的冻结岗位。 / Retry and cancellation are still paid by the Citizen Pay account of the sponsoring institution, and the signatory must hold the still valid frozen position of the institution.
@@ -333,7 +333,7 @@ fn proposal_operation_route(
         };
         role.cid_number == cid
             && is_authorized_institution_actor(who, cid.as_slice(), role.role_code.as_slice())
-            && engingcore::Pallet::<Runtime>::is_subject_voter_in_snapshot(
+            && voteengine::Pallet::<Runtime>::is_subject_voter_in_snapshot(
                 proposal_id,
                 subject,
                 who,
@@ -473,6 +473,8 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 actor_cid_number.as_slice(),
                 actor_role_code.as_slice(),
             ),
+            RuntimeCall::PrivateEntity(privateentity::pallet::Call::self_registration { .. }) =>
+                signer_onchain_route(who, 0),
             RuntimeCall::PrivateEntity(privateentity::pallet::Call::register_institution {
                 actor_cid_number,
                 actor_role_code,
@@ -571,12 +573,12 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 institution_account_id,
             ),
 
-            RuntimeCall::VotingEngine(engingcore::pallet::Call::finalize_proposal { .. }) => {
+            RuntimeCall::VoteEngine(voteengine::pallet::Call::finalize_proposal { .. }) => {
                 FeeRoute::Free
             }
-            RuntimeCall::VotingEngine(
-                engingcore::pallet::Call::retry_passed_proposal { proposal_id }
-                | engingcore::pallet::Call::cancel_passed_proposal { proposal_id, .. },
+            RuntimeCall::VoteEngine(
+                voteengine::pallet::Call::retry_passed_proposal { proposal_id }
+                | voteengine::pallet::Call::cancel_passed_proposal { proposal_id, .. },
             ) => proposal_operation_route(who, *proposal_id),
 
             RuntimeCall::Identity(
@@ -815,7 +817,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             RuntimeCall::Onchain(_)
             | RuntimeCall::FullnodeIssue(_)
             | RuntimeCall::ResolutionIssue(_)
-            | RuntimeCall::VotingEngine(_)
+            | RuntimeCall::VoteEngine(_)
             | RuntimeCall::InternalVote(_)
             | RuntimeCall::JointVote(_)
             | RuntimeCall::CitizenVote(_)

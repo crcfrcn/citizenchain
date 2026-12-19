@@ -80,7 +80,6 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var window: NSWindow!
     private let status = NSTextField(labelWithString: "正在准备安装")
     private let version = NSTextField(labelWithString: "")
-    private lazy var cancelButton = NSButton(title: "×", target: self, action: #selector(cancelInstall))
     private let percentage = NSTextField(labelWithString: "0%")
     private let progress = NSProgressIndicator()
     private var arguments: [String: String] = [:]
@@ -112,8 +111,15 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if args.count.isMultiple(of: 2) {
             for i in stride(from: 0, to: args.count, by: 2) { arguments[args[i]] = args[i + 1] }
         }
-        let image = installerData("__cc_icon").flatMap { NSImage(data: $0) }
-        let icon = NSImageView(image: image ?? NSApp.applicationIconImage)
+        let icon = NSImageView()
+        if let bundle = Bundle(url: installerBundle),
+           let name = bundle.object(forInfoDictionaryKey: "CFBundleIconFile") as? String,
+           let url = bundle.url(forResource: name, withExtension: nil),
+           let image = NSImage(contentsOf: url) {
+            icon.image = image
+        } else {
+            log.error("安装程序缺少公民链图标")
+        }
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.widthAnchor.constraint(equalToConstant: 56).isActive = true
         icon.heightAnchor.constraint(equalToConstant: 56).isActive = true
@@ -137,32 +143,41 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
         content.alignment = .centerX
         content.spacing = 12
         content.edgeInsets = NSEdgeInsets(top: 24, left: 24, bottom: 24, right: 24)
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 388, height: 232),
-                          styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let minimumSize = NSSize(width: 388, height: 264)
+        window = NSWindow(contentRect: NSRect(origin: .zero, size: minimumSize),
+                          styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                          backing: .buffered, defer: false)
+        window.contentMinSize = minimumSize
         window.title = "公民链安装程序"
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
         window.delegate = self
-        window.standardWindowButton(.closeButton)?.isHidden = true
         let container = NSView()
         window.contentView = container
+        let layout = window.contentLayoutGuide as! NSLayoutGuide
+        // 标题按整个窗口居中，正文从系统标题栏下方开始。 / Center the title across the window and keep the body below the native title bar.
+        let header = NSView()
+        let caption = NSTextField(labelWithString: window.title)
+        caption.font = .systemFont(ofSize: NSFont.systemFontSize, weight: .semibold)
+        header.translatesAutoresizingMaskIntoConstraints = false
+        caption.translatesAutoresizingMaskIntoConstraints = false
         content.translatesAutoresizingMaskIntoConstraints = false
         version.translatesAutoresizingMaskIntoConstraints = false
-        cancelButton.translatesAutoresizingMaskIntoConstraints = false
-        cancelButton.isBordered = false
-        cancelButton.font = .systemFont(ofSize: 20)
-        cancelButton.toolTip = "取消安装"
-        cancelButton.setAccessibilityLabel("取消安装")
+        container.addSubview(header)
+        header.addSubview(caption)
         container.addSubview(content)
         container.addSubview(version)
-        container.addSubview(cancelButton)
         NSLayoutConstraint.activate([
-            content.centerXAnchor.constraint(equalTo: container.centerXAnchor),
-            content.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            header.topAnchor.constraint(equalTo: container.topAnchor),
+            header.leadingAnchor.constraint(equalTo: container.leadingAnchor),
+            header.trailingAnchor.constraint(equalTo: container.trailingAnchor),
+            header.bottomAnchor.constraint(equalTo: layout.topAnchor),
+            caption.centerXAnchor.constraint(equalTo: header.centerXAnchor),
+            caption.centerYAnchor.constraint(equalTo: header.centerYAnchor),
+            content.centerXAnchor.constraint(equalTo: layout.centerXAnchor),
+            content.centerYAnchor.constraint(equalTo: layout.centerYAnchor),
             version.leadingAnchor.constraint(equalTo: title.trailingAnchor, constant: 8),
             version.firstBaselineAnchor.constraint(equalTo: title.firstBaselineAnchor),
-            cancelButton.topAnchor.constraint(equalTo: container.topAnchor, constant: 4),
-            cancelButton.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -8),
-            cancelButton.widthAnchor.constraint(equalToConstant: 28),
-            cancelButton.heightAnchor.constraint(equalToConstant: 28),
         ])
         window.center()
         window.makeKeyAndOrderFront(nil)
@@ -171,19 +186,15 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        cancelInstall()
-        return false
-    }
-
-    @objc private func cancelInstall() {
         phaseLock.lock()
         let requested = phase == .installing
         if requested { phase = .cancelled }
         phaseLock.unlock()
         if requested {
-            cancelButton.isEnabled = false
             status.stringValue = "正在取消安装"
         }
+        // 等安装线程在安全点退出后再关闭窗口。 / Keep the window open until the install worker reaches a safe stopping point.
+        return false
     }
 
     private func checkCancellation() throws {
@@ -195,9 +206,9 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func finishInstallation() -> Bool {
         phaseLock.lock()
         defer { phaseLock.unlock() }
-        let cancelled = phase == .cancelled
+        guard phase != .cancelled else { return false }
         phase = .finished
-        return !cancelled
+        return true
     }
 
     private func appVersion(_ source: URL) -> String? {
@@ -207,7 +218,10 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     private func show(_ value: Int, _ message: String) {
         DispatchQueue.main.async {
-            guard self.cancelButton.isEnabled else { return }
+            self.phaseLock.lock()
+            let cancelled = self.phase == .cancelled
+            self.phaseLock.unlock()
+            guard !cancelled else { return }
             self.progress.doubleValue = Double(value)
             self.percentage.stringValue = "\(value)%"
             self.status.stringValue = message
@@ -269,7 +283,6 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
             }
             guard finishInstallation() else { throw InstallCancelled() }
             show(90, "正在打开公民链")
-            DispatchQueue.main.async { self.cancelButton.isEnabled = false }
             try run("/usr/bin/open", [target.path])
             if let state {
                 for name in ["ready.json", "started", "install-error.txt"] {
@@ -294,7 +307,6 @@ final class Installer: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 try? message.write(to: state.appendingPathComponent("install-error.txt"), atomically: true, encoding: .utf8)
             }
             DispatchQueue.main.async {
-                self.cancelButton.isEnabled = false
                 self.status.stringValue = message
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { NSApp.terminate(nil) }
             }

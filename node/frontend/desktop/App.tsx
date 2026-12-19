@@ -11,10 +11,11 @@ import { ClearingBankSection } from "../offchain/section";
 import { HomeNodeSection, OtherTabsSection, SettingsSection } from "../control/index";
 import { TransactionPanel, TransactionHistorySection } from "../onchain/TransactionPanel";
 import { MiningDashboardSection } from "../mining/index";
-import { OnChinaPlatformSection } from "../control/OnChinaPlatformSection";
+import { OnStatePlatformSection } from "../control/OnStatePlatformSection";
+import { OnAppPlatformSection } from "../control/OnAppPlatformSection";
 import { homeNodeApi, settingsApi } from "../control/api";
 import type { DesktopInstaller, DesktopUpdateInfo, DesktopUpdateProgress, NodeStatus, NodeIdentity } from "../control/types";
-// 顶级入口顺序：首页、挖矿、跨链交易、交易记录及机构与文档。 / Navigation follows home, mining, cross-chain transactions, history, institutions and documents.
+// 顶级入口顺序：首页、挖矿、链上应用、链上中国、跨链交易、交易记录及其余入口。 / Navigation places the two platforms before cross-chain transactions and history.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
@@ -29,7 +30,8 @@ type TabKey =
   | 'clearing-bank'
   | 'whitepaper'
   | 'constitution'
-  | 'onchina'
+  | 'onapp'
+  | 'onstate'
   | 'settings';
 
 function HomePanels({session}: {session: import("../control/HomeNodeSection").NodeSession}) {
@@ -257,6 +259,8 @@ export default function App() {
       <nav className="top-nav">
         <button className={tab === 'home' ? 'active' : ''} onClick={() => setTab('home')}>{t("首页")}</button>
         <button className={tab === 'mining' ? 'active' : ''} onClick={() => setTab('mining')}>{t("挖矿")}</button>
+        <button className={tab === 'onapp' ? 'active' : ''} onClick={() => setTab('onapp')}>{t("链上应用")}</button>
+        <button className={tab === 'onstate' ? 'active' : ''} onClick={() => setTab('onstate')}>{t("链上中国")}</button>
         <button className={tab === 'exchange' ? 'active' : ''} onClick={() => {setExchangeOpened(true);setTab('exchange');}}>{t("跨链交易")}</button>
         <button className={tab === 'history' ? 'active' : ''} onClick={() => setTab('history')}>{t("交易记录")}</button>
         <button className={tab === 'nrc' ? 'active' : ''} onClick={() => setTab('nrc')}>{t("国家储委会")}</button>
@@ -265,7 +269,6 @@ export default function App() {
         <button className={tab === 'clearing-bank' ? 'active' : ''} onClick={() => setTab('clearing-bank')}>{t("清算行")}</button>
         <button className={tab === 'whitepaper' ? 'active' : ''} onClick={() => setTab('whitepaper')}>{t("白皮书")}</button>
         <button className={tab === 'constitution' ? 'active' : ''} onClick={() => setTab('constitution')}>{t("公民宪法")}</button>
-        <button className={tab === 'onchina' ? 'active' : ''} onClick={() => setTab('onchina')}>{t("链上中国")}</button>
         <button
           className={tab === 'settings' ? 'active' : ''}
           onClick={() => setTab('settings')}
@@ -279,7 +282,8 @@ export default function App() {
       ) : tab === 'exchange' ? null : (
         <main className="app">
           <section className={`content${['nrc', 'prc', 'prb', 'clearing-bank'].includes(tab) ? ' institution-pages' : ''}`}>
-            {tab === 'onchina' ? <OnChinaPlatformSection /> : null}
+            {tab === 'onapp' ? <OnAppPlatformSection /> : null}
+            {tab === 'onstate' ? <OnStatePlatformSection /> : null}
 
             {tab === 'settings' ? (
               <SettingsSection

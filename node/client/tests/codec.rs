@@ -170,6 +170,7 @@ fn verified_prefix_move_then_delete_preserves_deletion_and_rejects_false_sources
     for (name, source, table) in [
         ("Difficulty", "PowDifficulty", "PendingParams"),
         ("Genesis", "GenesisPallet", "CitizensDeclaration"),
+        ("VoteEngine", "VotingEngine", "NextProposalId"),
     ] {
         let layout = |owner: &str| {
             let mut metadata = decode_runtime_metadata(original.as_slice()).unwrap();

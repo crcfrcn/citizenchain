@@ -903,7 +903,7 @@ mod chain {
                 | RuntimeCall::ResolutionIssue(_)
                 | RuntimeCall::CitizenIssue(_) => true,
                 // 投票引擎核心与四个 sub-pallet。 / The voting engine core and four sub-pallets.
-                RuntimeCall::VotingEngine(_)
+                RuntimeCall::VoteEngine(_)
                 | RuntimeCall::InternalVote(_)
                 | RuntimeCall::JointVote(_)
                 | RuntimeCall::CitizenVote(_)

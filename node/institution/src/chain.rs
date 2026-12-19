@@ -350,7 +350,7 @@ fn decode_account_name_from_key(full_key_hex: &str, cid_prefix_hex: &str) -> Opt
 
 /// 机构提案列表分页。 / Paging of the list of institutional proposals.
 ///
-/// 当前阶段返回空列表占位。提案存储在 `engingcore::Proposals[id]`, / At the current stage, return the empty list to occupy the place. The proposal is stored in `engingcore::Proposals[id]`,
+/// 当前阶段返回空列表占位。提案存储在 `voteengine::Proposals[id]`, / At the current stage, return the empty list to occupy the place. The proposal is stored in `voteengine::Proposals[id]`,
 /// 按 cid_number 过滤需要扫描全表 + 对照 ProposalMeta.actor_cid_number， / Filter by cid_number to scan the full table + compare ProposalMeta.actor_cid_number,
 ///
 /// 前端 UI 展示"暂无提案"行兜底,未来填充时无需改 UI 结构。 / The frontend falls back to a No proposals yet row, so populating the data later requires no UI structural change.

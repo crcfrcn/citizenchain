@@ -4,7 +4,7 @@ extern crate alloc;
 
 use alloc::vec::Vec;
 use codec::{DecodeAll, Encode};
-use engingcore::{
+use voteengine::{
     types::{
         AuthorizationSubject, BusinessActionId, CidNumber, RoleCode, RoleSubject, VotePlanOf,
         VotingEngineKind,
@@ -87,7 +87,7 @@ impl<T: Config> Pallet<T> {
     ) -> DispatchResult {
         // 历史动作也不兼容执行：拒绝发生在FRG分流和任何业务写入之前。 / Historical actions are not executed through compatibility paths either; reject them before FRG routing or any business write.
         ensure!(
-            engingcore::Pallet::<T>::is_callback_execution_scope(proposal_id),
+            voteengine::Pallet::<T>::is_callback_execution_scope(proposal_id),
             Error::<T>::PermissionDenied
         );
         ensure!(

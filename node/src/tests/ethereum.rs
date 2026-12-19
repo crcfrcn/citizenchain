@@ -993,6 +993,30 @@ fn chain_spec_with_accounts(
         .build()
 }
 
+/// 仅在隔离创世中配置新集合可用的测试钥匙。 / Register an available test key for the next set in isolated genesis.
+fn register_test_grandpa_authority(
+    storage: &mut sp_core::storage::Storage,
+    authority: &sp_consensus_grandpa::AuthorityId,
+) {
+    use codec::DecodeAll;
+    use manage::{CurrentGrandpaKeys, GrandpaCid, GrandpaKeyOwnerByKey};
+
+    let cid: GrandpaCid = genesis::cid::country::country_cb::COUNTRY_CB[0]
+        .cid_number
+        .as_bytes()
+        .to_vec()
+        .try_into()
+        .unwrap();
+    let key: [u8; 32] = authority.encode().try_into().unwrap();
+    let forward = CurrentGrandpaKeys::<runtime::Runtime>::hashed_key_for(&cid);
+    let prior = storage.top.insert(forward, key.encode()).expect("测试创世名册缺少登记席位");
+    let prior = <[u8; 32]>::decode_all(&mut prior.as_slice()).unwrap();
+    let reverse = GrandpaKeyOwnerByKey::<runtime::Runtime>::hashed_key_for(prior);
+    assert_eq!(storage.top.remove(&reverse), Some(cid.encode()));
+    let reverse = GrandpaKeyOwnerByKey::<runtime::Runtime>::hashed_key_for(key);
+    assert!(storage.top.insert(reverse, cid.encode()).is_none());
+}
+
 fn test_config(node_name: &str, tokio_handle: tokio::runtime::Handle) -> Configuration {
     test_config_at(node_name, tokio_handle, rpc_test_directory(node_name))
 }
@@ -1320,7 +1344,7 @@ async fn isolated_real_name_candidate_serves_cid_state_on_loopback() {
         let real_name = key(b"RealNameIdentityByCid", cid);
         assert_eq!(rpc(&http, &endpoint, "state_getStorage", serde_json::json!([real_name, &hash])).await, expected);
     }
-    if let Some(probe) = std::env::var_os("CITIZENCHAIN_TEST_REAL_NAME_ONCHINA_PROBE") {
+    if let Some(probe) = std::env::var_os("CITIZENCHAIN_TEST_REAL_NAME_ONSTATE_PROBE") {
         let probe = std::path::PathBuf::from(probe);
         assert!(probe.is_absolute() && probe.is_file());
         let port = reqwest::Url::parse(&endpoint).unwrap().port().unwrap();
@@ -1331,11 +1355,11 @@ async fn isolated_real_name_candidate_serves_cid_state_on_loopback() {
                 .args(["person_cid_search_reads_local_finalized_state", "--ignored"])
                 .env("ONCHAIN_WS_URL", format!("wss://127.0.0.1:{port}"))
                 .env("ONCHAIN_LOCAL_RPC_CERTIFICATE", certificate)
-                .env("ONCHINA_LOCAL_PERSON_CID_FIXTURES", fixtures)
-                .env("ONCHINA_TEST_EXPECT_REAL_NAME", "1")
+                .env("ONSTATE_LOCAL_PERSON_CID_FIXTURES", fixtures)
+                .env("ONSTATE_TEST_EXPECT_REAL_NAME", "1")
                 .output().unwrap()
         }).await.unwrap();
-        assert!(output.status.success(), "OnChina 没有读到候选节点上的身份等级：{} {}",
+        assert!(output.status.success(), "OnState 没有读到候选节点上的身份等级：{} {}",
             String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
     }
     task.abort();
@@ -4113,6 +4137,8 @@ async fn native_batch_success_fees_over_real_tls_wasm() {
 async fn citizen_wallet_rebindings_finalize_over_real_node_consensus() {
     use codec::DecodeAll;
     use sc_client_api::StorageProvider;
+    use sp_api::ProvideRuntimeApi;
+    use sp_consensus_grandpa::GrandpaApi;
 
     let mut config = test_config("citizen-wallet-finality", tokio::runtime::Handle::current());
     config.role = Role::Authority;
@@ -4124,6 +4150,8 @@ async fn citizen_wallet_rebindings_finalize_over_real_node_consensus() {
     ));
     let cid: identity::CidNumberBound = b"CN220-CTZN2-198805200-2026".to_vec().try_into().unwrap();
     let mut storage = config.chain_spec.as_storage_builder().build_storage().unwrap();
+    let authority = sp_consensus_grandpa::AuthorityId::from(Ed25519Keyring::Alice.public());
+    register_test_grandpa_authority(&mut storage, &authority);
     let cid_record = identity::CidRecord {
         registrar_cid_number: Default::default(),
         commitment: [0; 32],
@@ -4172,7 +4200,7 @@ async fn citizen_wallet_rebindings_finalize_over_real_node_consensus() {
     ].concat());
     for (height, old, new) in [(1, 1usize, 3usize), (2, 3, 1)] {
         let timestamp = 1_782_950_406_000u64 + u64::from(height) * 6_000;
-        let expires_at = timestamp / 1_000 + 300;
+        let expires_at = timestamp / 1_000 + identity::MAX_CID_AUTHORIZATION_LIFETIME_SECS;
         let slot = identity::CidSlot::First;
         let authorization = identity::SelfRebindAuthorization {
             mode: identity::RebindMode::SelfSigned,
@@ -4191,10 +4219,20 @@ async fn citizen_wallet_rebindings_finalize_over_real_node_consensus() {
             &wallets[new],
         );
         let tx = OpaqueExtrinsic::try_from_encoded_extrinsic(&tx.encode()).unwrap();
-        let block = proposal(&node.client, node.client.info().best_hash, vec![tx], timestamp);
+        let parent = node.client.info().finalized_hash;
+        let api = node.client.runtime_api();
+        let authorities = api.grandpa_authorities(parent).unwrap();
+        assert_eq!(api.current_set_id(parent).unwrap(), u64::from(height - 1));
+        assert_eq!(authorities.len(), if height == 1 { 1 } else { 44 });
+        assert!(authorities.iter().any(|(id, weight)| id == &authority && *weight == 1));
+        let block = proposal(&node.client, parent, vec![tx], timestamp);
         let hash = block.post_hash();
         assert!(matches!(importer.import_block(block).await.unwrap(), ImportResult::Imported(_)));
         wait_finalized(&node, hash, height).await;
+        let header = node.client.header(hash).unwrap().unwrap();
+        use genesis::core_const::FinalityRule;
+        let announced = FinalityRule::announced(&header.digest).unwrap();
+        assert_eq!(announced, (height == 1).then_some(FinalityRule::Single));
         assert_eq!(rpc(&http, &url, "chain_getFinalizedHead", serde_json::json!([])).await, serde_json::json!(hash));
         let value = node.client.storage(hash, &event_key).unwrap().unwrap();
         let events = Vec::<frame_system::EventRecord<runtime::RuntimeEvent, sp_core::H256>>::decode_all(&mut value.0.as_slice()).unwrap();

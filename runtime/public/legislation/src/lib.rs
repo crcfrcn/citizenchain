@@ -12,10 +12,10 @@ pub use pallet::*;
 use genesis::genesis::LawRegion;
 pub use types::{LawAction, LawStatus, Tier, VoteType};
 
-/// 模块标识前缀,用于在 engingcore `ProposalData` 中区分本模块提案,防止跨模块误解码。 / The module identification prefix is used to distinguish the module proposal in engingcore `ProposalData` to prevent cross-module misunderstanding code.
+/// 模块标识前缀,用于在 voteengine `ProposalData` 中区分本模块提案,防止跨模块误解码。 / The module identification prefix is used to distinguish the module proposal in voteengine `ProposalData` to prevent cross-module misunderstanding code.
 pub const MODULE_TAG: &[u8] = b"leg-yuan";
 
-/// 法律全文大对象类型标记(写入 engingcore `ProposalObject`)。 / Legal full text large object type tag (write to engingcore `ProposalObject`).
+/// 法律全文大对象类型标记(写入 voteengine `ProposalObject`)。 / Legal full text large object type tag (write to voteengine `ProposalObject`).
 pub const PROPOSAL_OBJECT_KIND_LAW_TEXT: u8 = 2;
 
 /// 内置公民宪法(章>节>条>款)SCALE 创世种子。 / Built-in citizen's constitution (chapter>section>article>section) SCALE creation seed.
@@ -54,7 +54,7 @@ pub mod pallet {
     use genesis::genesis::GENESIS_LAW_VERSION_LABELS;
     use sp_runtime::sp_std::{collections::btree_set::BTreeSet, vec::Vec};
     use sp_runtime::DispatchError;
-    use engingcore::{ProposalExecutionOutcome, VotePlanOf, VotingEngineKind};
+    use voteengine::{ProposalExecutionOutcome, VotePlanOf, VotingEngineKind};
 
     // 受 Config 常量约束的有界字符串别名。 / A bounded string alias constrained by the Config constant.
     pub type TitleOf<T> = BoundedVec<u8, <T as Config>::MaxTitleLen>;
@@ -63,7 +63,7 @@ pub mod pallet {
     /// 院序列只保存机构 CID；机构码由 CID 解析，账户不得充当立法机构身份。 / The institution sequence only saves the institutional CID; the institutional code is parsed by the CID, and the account shall not act as the status of the legislative body.
     /// 单院(市立法会)= 1 项;两院(国家/省立法院)= `[众议会, 参议会]`;教委会模式 = `[教委会, 参议会]`。 / Single House (Municipal Legislative Council) = 1; Two Houses (National/Provincial Legislative Court) = `[House of Representatives, Senate]`; Education Committee Model = `[Eaching Committee, Senate]`.
     pub type Houses = BoundedVec<
-        engingcore::types::CidNumber,
+        voteengine::types::CidNumber,
         ConstU32<{ legislatevote::MAX_REPRESENTATIVE_BODIES }>,
     >;
 
@@ -240,7 +240,7 @@ pub mod pallet {
         pub title_en: Option<TitleOf<T>>,
     }
 
-    /// 提案摘要:序列化后(带 MODULE_TAG 前缀)存入 engingcore `ProposalData`; / Proposal Summary: After serialization (with MODULE_TAG prefix), deposit it in engingcore `ProposalData`;
+    /// 提案摘要:序列化后(带 MODULE_TAG 前缀)存入 voteengine `ProposalData`; / Proposal Summary: After serialization (with MODULE_TAG prefix), deposit it in voteengine `ProposalData`;
     /// 法律全文条文单独写入 `ProposalObject`,通过回调读回组装新版本。 / The full text of the law is written separately into `ProposalObject`, and the new version is assembled by callback.
     #[derive(
         Encode,
@@ -263,13 +263,13 @@ pub mod pallet {
         /// 原法律院序列；实际发起机构单独保存在 actor_cid_number。 / The original court sequence; the actual initiating institution is stored separately in actor_cid_number.
         pub houses: Houses,
         /// 实际发起机构。与表决院分离，市教育案等场景不一定等于 houses[0]。 / The actual initiator. Separated from the voting house, the city education plan and other scenes are not necessarily equal to houses [0].
-        pub actor_cid_number: engingcore::types::CidNumber,
+        pub actor_cid_number: voteengine::types::CidNumber,
         /// 发起账户在发起机构内实际任职的岗位码；管理员身份本身不产生权限。 / The position code of the initiating account that actually serves in the initiating institution; the administrator status itself does not generate authority.
-        pub proposer_role_code: engingcore::types::RoleCode,
+        pub proposer_role_code: voteengine::types::RoleCode,
         /// 行政签署机构。 / Administrative signatory.
-        pub executive_cid_number: engingcore::types::CidNumber,
+        pub executive_cid_number: voteengine::types::CidNumber,
         /// 两院级三人会签归口立法机构；市级单院必须为空。 / Three people at the level of the two houses will sign the legislature; a single court at the municipal level must be empty.
-        pub legislature_cid_number: Option<engingcore::types::CidNumber>,
+        pub legislature_cid_number: Option<voteengine::types::CidNumber>,
         pub vote_type: VoteType,
         pub title: TitleOf<T>,
         pub title_en: Option<TitleOf<T>>,
@@ -279,7 +279,7 @@ pub mod pallet {
 
     #[pallet::config]
     pub trait Config:
-        frame_system::Config + engingcore::Config + pallet_timestamp::Config<Moment = u64>
+        frame_system::Config + voteengine::Config + pallet_timestamp::Config<Moment = u64>
     {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
@@ -288,7 +288,7 @@ pub mod pallet {
         type LegislateVoteEngine: LegislateVoteEngine<Self::AccountId>;
 
         /// 机构存在性只按 CID 查询，不允许通过某个账户反推机构身份。 / The existence of the institution can only be queried by CID, and it is not allowed to reverse the identity of the institution through an account.
-        type InstitutionCidQuery: entitybase::InstitutionCidQuery<engingcore::types::CidNumber>;
+        type InstitutionCidQuery: entitybase::InstitutionCidQuery<voteengine::types::CidNumber>;
 
         /// 机构岗位权限、有效任职与 CID 顶层能力的统一查询入口。 / Unified query entrance for institutional position authority, effective position and CID top-level ability.
         type InstitutionRoleAuthorization: InstitutionRoleAuthorizationQuery<Self::AccountId>;
@@ -388,7 +388,7 @@ pub mod pallet {
     /// 核心修宪(第一章总则核心条款,走特别案)的**永久公投凭据**:`version → (eligible, yes, no)`。 / **Permanent referendum credentials** of the core constitutional amendment (Chapter I General Provisions, go to the special case) **:`version → (eligible, yes, no)`.
     /// 宪法(law_id=0)专用;`write_law_version` 对核心章改动版本写入(需过公投口径 / Dedicated to the Constitution (law_id=0); `write_law_version` to write the modified version of the core chapter (need to pass the referendum caliber
     /// `genesis::constitution::referendum_passed`),供节点守卫逐块背书(第十九条,立法与宪法协议)。 / `genesis::constitution::referendum_passed`), for node guards to endorse by piece (Article 19, Legislation and Constitutional Agreement).
-    /// 永久保留(engingcore 90 天清理不涉及本表),故节点可对生效/待生效版本随时校验。 / Permanent retention (engingcore 90-day cleaning does not involve this table), so the node can check the effective/to-effective version at any time.
+    /// 永久保留(voteengine 90 天清理不涉及本表),故节点可对生效/待生效版本随时校验。 / Permanent retention (voteengine 90-day cleaning does not involve this table), so the node can check the effective/to-effective version at any time.
     #[pallet::storage]
     pub type ConstitutionAmendmentProof<T: Config> =
         StorageMap<_, Blake2_128Concat, u32, (u64, u64, u64), OptionQuery>;
@@ -396,7 +396,7 @@ pub mod pallet {
     /// 修宪的**永久护宪终审凭据**:`version → 护宪大法官赞成票数`。 / The constitutional amendment's **permanent constitutional protection final trial credentials**:`version → the number of votes in favor of the constitutional protection judge`.
     /// **所有** tier=宪法 的 Amend 版本(含一般章重要案)写入(需过 4/7 口径 / **All** tier=Amend version of the Constitution (including important cases of the general chapter) is written in (requires to pass 4/7 caliber
     /// `genesis::constitution::guard_review_passed`),供节点守卫逐块背书(第21条,立法与宪法协议)。 / `genesis::constitution::guard_review_passed`), for node guard endorsement piece by piece (Article 21, Legislative and Constitutional Agreement).
-    /// 永久保留(engingcore 90 天清理不涉及本表)。 / Permanent retention (engingcore 90-day cleaning does not involve this table).
+    /// 永久保留(voteengine 90 天清理不涉及本表)。 / Permanent retention (voteengine 90-day cleaning does not involve this table).
     #[pallet::storage]
     pub type ConstitutionGuardVoteProof<T: Config> =
         StorageMap<_, Blake2_128Concat, u32, u32, OptionQuery>;
@@ -595,7 +595,7 @@ pub mod pallet {
         LawAlreadyRepealed,
         /// 立法投票引擎建提案失败 / The proposal to build the legislative voting engine failed
         VoteEngineCreateFailed,
-        /// engingcore 提案载荷缺失或解码失败 / Engingcore proposal load is missing or decoding failure
+        /// voteengine 提案载荷缺失或解码失败 / VoteEngine proposal load is missing or decoding failure
         ProposalPayloadInvalid,
         /// 待生效版本队列超上限 / The queue of the version to be effective exceeds the upper limit.
         // 保留原错误编码；已删除的法律数量限制不导致其余错误重新编号。 / Keep the original error code; the deleted legal quantity limit will not lead to the renumbering of the remaining errors.
@@ -651,10 +651,10 @@ pub mod pallet {
             tier: Tier,
             region: LawRegion,
             houses: Houses,
-            actor_cid_number: engingcore::types::CidNumber,
-            proposer_role_code: engingcore::types::RoleCode,
-            executive_cid_number: engingcore::types::CidNumber,
-            legislature_cid_number: Option<engingcore::types::CidNumber>,
+            actor_cid_number: voteengine::types::CidNumber,
+            proposer_role_code: voteengine::types::RoleCode,
+            executive_cid_number: voteengine::types::CidNumber,
+            legislature_cid_number: Option<voteengine::types::CidNumber>,
             vote_type: VoteType,
             title: TitleOf<T>,
             title_en: Option<TitleOf<T>>,
@@ -719,10 +719,10 @@ pub mod pallet {
         pub fn propose_amend_law(
             origin: OriginFor<T>,
             law_id: u64,
-            actor_cid_number: engingcore::types::CidNumber,
-            proposer_role_code: engingcore::types::RoleCode,
-            executive_cid_number: engingcore::types::CidNumber,
-            legislature_cid_number: Option<engingcore::types::CidNumber>,
+            actor_cid_number: voteengine::types::CidNumber,
+            proposer_role_code: voteengine::types::RoleCode,
+            executive_cid_number: voteengine::types::CidNumber,
+            legislature_cid_number: Option<voteengine::types::CidNumber>,
             vote_type: VoteType,
             title: TitleOf<T>,
             title_en: Option<TitleOf<T>>,
@@ -807,10 +807,10 @@ pub mod pallet {
         pub fn propose_repeal_law(
             origin: OriginFor<T>,
             law_id: u64,
-            actor_cid_number: engingcore::types::CidNumber,
-            proposer_role_code: engingcore::types::RoleCode,
-            executive_cid_number: engingcore::types::CidNumber,
-            legislature_cid_number: Option<engingcore::types::CidNumber>,
+            actor_cid_number: voteengine::types::CidNumber,
+            proposer_role_code: voteengine::types::RoleCode,
+            executive_cid_number: voteengine::types::CidNumber,
+            legislature_cid_number: Option<voteengine::types::CidNumber>,
             vote_type: VoteType,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
@@ -889,8 +889,8 @@ pub mod pallet {
         /// 立法与宪法协议 修订:提案方与表决院解耦——市行政区 市自治会/市教委会 委员可提案, / Legislative and Constitutional Agreement Revision: Decoupling between the proposer and the voting house - Municipal administrative district, municipal self-government association/municipal education committee members can propose,
         /// 但表决院恒为 houses[0]=市立法会,故 auth 校验对 proposer_body 而非 houses[0]。 / However, the voting house is always houses[0] = the municipal legislature, so auth checks the proposer_body instead of houses[0].
         fn ensure_legislator(
-            actor_cid_number: &engingcore::types::CidNumber,
-            proposer_role_code: &engingcore::types::RoleCode,
+            actor_cid_number: &voteengine::types::CidNumber,
+            proposer_role_code: &voteengine::types::RoleCode,
             who: &T::AccountId,
             action_code: u32,
         ) -> DispatchResult {
@@ -915,18 +915,18 @@ pub mod pallet {
         }
 
         fn institution_code_for_cid(
-            cid_number: &engingcore::types::CidNumber,
+            cid_number: &voteengine::types::CidNumber,
         ) -> Result<InstitutionCode, DispatchError> {
             let text = core::str::from_utf8(cid_number.as_slice())
                 .map_err(|_| Error::<T>::RoutingMismatch)?;
-            engingcore::types::institution_code_from_cid_number(text)
+            voteengine::types::institution_code_from_cid_number(text)
                 .ok_or_else(|| Error::<T>::RoutingMismatch.into())
         }
 
         /// 校验一项路由机构 CID 确实存在，且 CID 中的机构码符合该法律路线。 / Verify that a routing agency CID does exist, and the institution code in CID conforms to the legal route.
         /// 返回 CID 的 R5 行政区段，供省/市级整条路由做同域绑定。 / Return the R5 administrative section of CID for the whole provincial/municipal route to bind in the same domain.
         fn ensure_route_institution(
-            cid_number: &engingcore::types::CidNumber,
+            cid_number: &voteengine::types::CidNumber,
             expected_code: InstitutionCode,
         ) -> Result<Vec<u8>, DispatchError> {
             ensure!(
@@ -949,7 +949,7 @@ pub mod pallet {
 
         /// 校验机构属于允许的发起机构码之一，并返回行政区段。 / The verification agency is one of the allowed initiating agency codes and returns to the administrative section.
         fn ensure_route_institution_one_of(
-            cid_number: &engingcore::types::CidNumber,
+            cid_number: &voteengine::types::CidNumber,
             expected_codes: &[InstitutionCode],
         ) -> Result<Vec<u8>, DispatchError> {
             ensure!(
@@ -976,11 +976,11 @@ pub mod pallet {
         fn ensure_routing(
             tier: Tier,
             region: LawRegion,
-            actor_cid_number: &engingcore::types::CidNumber,
+            actor_cid_number: &voteengine::types::CidNumber,
             houses: &Houses,
-            executive_cid_number: &engingcore::types::CidNumber,
+            executive_cid_number: &voteengine::types::CidNumber,
             vote_type: VoteType,
-            legislature_cid_number: &Option<engingcore::types::CidNumber>,
+            legislature_cid_number: &Option<voteengine::types::CidNumber>,
         ) -> DispatchResult {
             let education = vote_type.is_education();
             let (expected_proposers, expected_houses, expected_executive, expected_legislature): (
@@ -1390,7 +1390,7 @@ pub mod pallet {
         /// 每个代表机构阶段必须解析为一个非 LR 表决岗位。岗位码来自 entity 权限真源， / Each stage of the representative body must be analyzed as a non-LR voting position. The job code comes from the true source of entity authority,
         /// 不是客户端或投票引擎硬编码；LR 的同动作 Vote 仅用于后续签署阶段。 / It is not a client or voting engine hard coding; LR's same-action Vote is only used in the subsequent signing stage.
         fn representative_vote_subject(
-            cid_number: &engingcore::types::CidNumber,
+            cid_number: &voteengine::types::CidNumber,
             action_code: u32,
         ) -> Result<RepresentativeBody, DispatchError> {
             let action = Self::business_action(action_code);
@@ -1496,8 +1496,8 @@ pub mod pallet {
                 let njd = COUNTRY_SF
                     .iter()
                     .find(|entry| {
-                        engingcore::types::institution_code_from_cid_number(entry.cid_number)
-                            == Some(engingcore::types::NJD)
+                        voteengine::types::institution_code_from_cid_number(entry.cid_number)
+                            == Some(voteengine::types::NJD)
                     })
                     .ok_or(Error::<T>::InvalidLegislationRole)?;
                 Some(Self::fixed_vote_subject(
@@ -1522,7 +1522,7 @@ pub mod pallet {
             let mut voter_subjects = route
                 .bodies()
                 .into_iter()
-                .map(engingcore::types::AuthorizationSubject::Institution)
+                .map(voteengine::types::AuthorizationSubject::Institution)
                 .collect::<Vec<_>>();
             voter_subjects.extend(
                 executive
@@ -1531,7 +1531,7 @@ pub mod pallet {
                         != entitybase::institution::presidential_office_cid())
                     .chain(override_signers)
                     .chain(guard)
-                    .map(engingcore::types::AuthorizationSubject::Institution),
+                    .map(voteengine::types::AuthorizationSubject::Institution),
             );
             let owner: BoundedVec<u8, ConstU32<{ entitybase::BUSINESS_MODULE_TAG_MAX_BYTES }>> =
                 MODULE_TAG
@@ -1544,7 +1544,7 @@ pub mod pallet {
                     action_code,
                 },
                 owner,
-                engingcore::types::AuthorizationSubject::Institution(proposer_subject),
+                voteengine::types::AuthorizationSubject::Institution(proposer_subject),
                 voter_subjects,
                 VotingEngineKind::Legislate,
                 sp_io::hashing::blake2_256(&(data.clone(), object.clone()).encode()),
@@ -1702,7 +1702,7 @@ pub mod pallet {
             proposal_id: u128,
             approved: bool,
         ) -> Result<ProposalExecutionOutcome, DispatchError> {
-            if !engingcore::Pallet::<T>::is_proposal_owner(proposal_id, MODULE_TAG) {
+            if !voteengine::Pallet::<T>::is_proposal_owner(proposal_id, MODULE_TAG) {
                 return Ok(ProposalExecutionOutcome::Ignored);
             }
             if !approved {
@@ -1716,9 +1716,9 @@ pub mod pallet {
             Ok(ProposalExecutionOutcome::Executed)
         }
 
-        /// 从 engingcore ProposalData 读回并解码本模块提案摘要(先校验 MODULE_TAG 前缀)。 / Read back from engingcore ProposalData and decode the proposal summary of this module (check the MODULE_TAG prefix first).
+        /// 从 voteengine ProposalData 读回并解码本模块提案摘要(先校验 MODULE_TAG 前缀)。 / Read back from voteengine ProposalData and decode the proposal summary of this module (check the MODULE_TAG prefix first).
         fn load_summary(proposal_id: u128) -> Result<LawProposalSummary<T>, DispatchError> {
-            let raw = engingcore::Pallet::<T>::get_proposal_data(proposal_id)
+            let raw = voteengine::Pallet::<T>::get_proposal_data(proposal_id)
                 .ok_or(Error::<T>::ProposalPayloadInvalid)?;
             let tag = MODULE_TAG;
             if raw.len() < tag.len() || &raw[..tag.len()] != tag {
@@ -1728,9 +1728,9 @@ pub mod pallet {
                 .map_err(|_| Error::<T>::ProposalPayloadInvalid.into())
         }
 
-        /// 从 engingcore ProposalObject 读回并解码法律全文(章>节>条>款)。 / Read back and decode the full text of the law from engingcore ProposalObject (chapter>section>section).
+        /// 从 voteengine ProposalObject 读回并解码法律全文(章>节>条>款)。 / Read back and decode the full text of the law from voteengine ProposalObject (chapter>section>section).
         fn load_chapters(proposal_id: u128) -> Result<ChaptersOf<T>, DispatchError> {
-            let raw = engingcore::Pallet::<T>::get_proposal_object(proposal_id)
+            let raw = voteengine::Pallet::<T>::get_proposal_object(proposal_id)
                 .ok_or(Error::<T>::ProposalPayloadInvalid)?;
             ChaptersOf::<T>::decode(&mut &raw[..])
                 .map_err(|_| Error::<T>::ProposalPayloadInvalid.into())
@@ -1855,8 +1855,8 @@ pub mod pallet {
 }
 
 /// 立法投票终态回调接入:投票引擎在立法提案达终态时按 kind 广播到此, / Legislative voting final state callback access: The voting engine broadcasts here according to kind when the legislative proposal reaches the final state,
-/// 由本业务壳认领并写入法律(runtime 装配 `engingcore::Config::LegislateVoteResultCallback = Legislation`)。 / Claimed by this business shell and written into the law (runtime assembly `engingcore::Config::LegislateVoteResultCallback = Legislation`).
-impl<T: pallet::Config> engingcore::LegislateVoteResultCallback for pallet::Pallet<T> {
+/// 由本业务壳认领并写入法律(runtime 装配 `voteengine::Config::LegislateVoteResultCallback = Legislation`)。 / Claimed by this business shell and written into the law (runtime assembly `voteengine::Config::LegislateVoteResultCallback = Legislation`).
+impl<T: pallet::Config> voteengine::LegislateVoteResultCallback for pallet::Pallet<T> {
     fn execution_weight() -> frame_support::weights::Weight {
         use crate::weights::WeightInfo;
         let value = <T as pallet::Config>::WeightInfo::propose_enact_law()
@@ -1868,7 +1868,7 @@ impl<T: pallet::Config> engingcore::LegislateVoteResultCallback for pallet::Pall
     fn on_legislation_vote_finalized(
         vote_proposal_id: u128,
         approved: bool,
-    ) -> Result<engingcore::ProposalExecutionOutcome, sp_runtime::DispatchError> {
+    ) -> Result<voteengine::ProposalExecutionOutcome, sp_runtime::DispatchError> {
         pallet::Pallet::<T>::apply_legislation_vote_result(vote_proposal_id, approved)
     }
 }

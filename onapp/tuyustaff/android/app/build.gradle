@@ -1,0 +1,40 @@
+// 独立员工应用使用公民 SDK 提供的 Android ARM64 构件。
+plugins {
+    id 'com.android.application'
+    id 'dev.flutter.flutter-gradle-plugin'
+}
+
+android {
+    namespace = 'com.tuyulove.tuyustaff'
+    compileSdk = 36
+    ndkVersion = '28.2.13676358'
+
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+
+    defaultConfig {
+        applicationId = 'com.tuyulove.tuyustaff'
+        minSdk = 24
+        targetSdk = 36
+        versionCode = flutter.versionCode
+        versionName = flutter.versionName
+        ndk { abiFilters 'arm64-v8a' }
+    }
+
+    // SDK 只交付 ARM64；同时约束 AAR 插件随包携带的 JNI 库。
+    packaging {
+        jniLibs {
+            excludes += ['lib/armeabi-v7a/**', 'lib/x86/**', 'lib/x86_64/**']
+        }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+flutter { source = '../..' }

@@ -1,0 +1,15 @@
+{
+  "merchant": "01912fb6-428e-4ad1-b95b-0515b0a2a839",
+  "counts": {
+    "attendees": 2,
+    "attendee_check_ins": 1,
+    "events": 1,
+    "orders": 2,
+    "products": 1
+  },
+  "amounts": {
+    "orders.total_gross": "{\"CNY\": \"150.20\", \"USD\": \"35.70\"}",
+    "orders.total_refunded": "{\"CNY\": \"19.75\", \"USD\": \"0.00\"}",
+    "orders.total_tax": "{\"CNY\": \"15.02\", \"USD\": \"1.20\"}"
+  }
+}

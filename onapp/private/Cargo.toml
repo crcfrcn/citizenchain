@@ -1,0 +1,22 @@
+[package]
+name = "onapp-private"
+version.workspace = true
+edition.workspace = true
+license = "MIT"
+publish = false
+autotests = false
+
+[lib]
+path = "src/workspace.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+onstate = { path = "../../onstate/platform" }
+axum = "=0.8.9"
+genesis = { path = "../../runtime/genesis" }
+uuid = "1"
+
+[dev-dependencies]
+serde_json = "=1.0.151"

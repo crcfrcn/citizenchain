@@ -3,8 +3,8 @@
 #![cfg(test)]
 
 use super::*;
-use engingcore::InstitutionRoleProvider as _;
-use engingcore::{STATUS_PASSED, STATUS_REJECTED};
+use voteengine::InstitutionRoleProvider as _;
+use voteengine::{STATUS_PASSED, STATUS_REJECTED};
 use frame_support::{
     assert_noop, assert_ok, derive_impl,
     traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Hooks, WithdrawReasons},
@@ -40,7 +40,7 @@ mod runtime {
     pub type Balances = pallet_balances;
 
     #[runtime::pallet_index(2)]
-    pub type VotingEngine = engingcore;
+    pub type VoteEngine = voteengine;
 
     #[runtime::pallet_index(99)]
     pub type InternalVote = internalvote;
@@ -75,33 +75,33 @@ impl pallet_balances::Config for Test {
 }
 
 pub struct TestCitizenIdentityReader;
-impl engingcore::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
-    fn person_cid(who: &AccountId32) -> Option<engingcore::CidNumber> {
+impl voteengine::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
+    fn person_cid(who: &AccountId32) -> Option<voteengine::CidNumber> {
         codec::Encode::encode(who).try_into().ok()
     }
 
-    fn person_account(cid: &engingcore::CidNumber) -> Option<AccountId32> {
+    fn person_account(cid: &voteengine::CidNumber) -> Option<AccountId32> {
         let bytes: [u8; 32] = cid.as_slice().try_into().ok()?;
         Some(AccountId32::new(bytes))
     }
 
     fn voting_subject(
         who: &AccountId32,
-        _scope: &engingcore::PopulationScope,
-    ) -> Option<engingcore::CitizenSubject<AccountId32>> {
+        _scope: &voteengine::PopulationScope,
+    ) -> Option<voteengine::CitizenSubject<AccountId32>> {
         Some(test_citizen_subject(who))
     }
 
     fn candidate_subject(
         who: &AccountId32,
-        _scope: &engingcore::PopulationScope,
-    ) -> Option<engingcore::CitizenSubject<AccountId32>> {
+        _scope: &voteengine::PopulationScope,
+    ) -> Option<voteengine::CitizenSubject<AccountId32>> {
         Some(test_citizen_subject(who))
     }
 }
 
-fn test_citizen_subject(who: &AccountId32) -> engingcore::CitizenSubject<AccountId32> {
-    engingcore::CitizenSubject {
+fn test_citizen_subject(who: &AccountId32) -> voteengine::CitizenSubject<AccountId32> {
+    voteengine::CitizenSubject {
         cid_number: <AccountId32 as AsRef<[u8]>>::as_ref(who)
             .to_vec()
             .try_into()
@@ -131,7 +131,7 @@ impl TestInternalVoteProvider {
     }
 }
 
-impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
+impl voteengine::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
 
 
 
@@ -152,7 +152,7 @@ fn test_role_code(institution_code: InstitutionCode) -> Option<&'static [u8]> {
     }
 }
 
-fn bounded_test_role(institution_code: InstitutionCode) -> engingcore::types::RoleCode {
+fn bounded_test_role(institution_code: InstitutionCode) -> voteengine::types::RoleCode {
     test_role_code(institution_code)
         .unwrap_or(entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER)
         .to_vec()
@@ -160,7 +160,7 @@ fn bounded_test_role(institution_code: InstitutionCode) -> engingcore::types::Ro
         .expect("test role fits protocol bound")
 }
 
-impl engingcore::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleProvider {
+impl voteengine::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleProvider {
     fn is_active_assignment(cid_number: &[u8], who: &AccountId32, role_code: &[u8]) -> bool {
         Self::fixture_wallets_for_role(cid_number, role_code).contains(who)
     }
@@ -174,7 +174,7 @@ impl TestInstitutionRoleProvider {
     fn fixture_wallets_for_role(cid_number: &[u8], role_code: &[u8]) -> Vec<AccountId32> {
         let Some(code) = core::str::from_utf8(cid_number)
             .ok()
-            .and_then(engingcore::types::institution_code_from_cid_number)
+            .and_then(voteengine::types::institution_code_from_cid_number)
         else {
             return Vec::new();
         };
@@ -194,7 +194,7 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32> for TestInstitut
     ) -> bool {
         let Some(code) = core::str::from_utf8(role_subject.cid_number.as_slice())
             .ok()
-            .and_then(engingcore::types::institution_code_from_cid_number)
+            .and_then(voteengine::types::institution_code_from_cid_number)
         else {
             return false;
         };
@@ -225,7 +225,7 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32> for TestInstitut
     ) -> Vec<entitybase::RoleSubject<Vec<u8>, Vec<u8>>> {
         let Some(code) = core::str::from_utf8(cid_number)
             .ok()
-            .and_then(engingcore::types::institution_code_from_cid_number)
+            .and_then(voteengine::types::institution_code_from_cid_number)
         else {
             return Vec::new();
         };
@@ -251,10 +251,10 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
+// 本模块验证业务状态转换；有界预算由voteengine专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated voteengine tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
-impl engingcore::Config for Test {
+impl voteengine::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type MaxVoteNonceLength = ConstU32<64>;
     type MaxVoteSignatureLength = ConstU32<64>;
@@ -361,7 +361,7 @@ fn test_institution_by_cid(
         .find_map(|institution| {
             (institution.cid_number.as_bytes() == cid_number).then(|| {
                 (
-                    engingcore::types::institution_code_from_cid_number(institution.cid_number)
+                    voteengine::types::institution_code_from_cid_number(institution.cid_number)
                         .expect("储委会 CID 必须包含有效机构码"),
                     AccountId32::new(institution.main_account),
                     AccountId32::new(institution.pay_account),
@@ -372,7 +372,7 @@ fn test_institution_by_cid(
             COUNTRY_CH.iter().find_map(|institution| {
                 (institution.cid_number.as_bytes() == cid_number).then(|| {
                     (
-                        engingcore::types::institution_code_from_cid_number(institution.cid_number)
+                        voteengine::types::institution_code_from_cid_number(institution.cid_number)
                             .expect("省储行 CID 必须包含有效机构码"),
                         AccountId32::new(institution.main_account),
                         AccountId32::new(institution.pay_account),
@@ -387,7 +387,7 @@ fn test_institution(addr: &AccountId32) -> Option<(Vec<u8>, InstitutionCode, Vec
         .iter()
         .filter_map(|institution| {
             let institution_code =
-                engingcore::types::institution_code_from_cid_number(institution.cid_number)?;
+                voteengine::types::institution_code_from_cid_number(institution.cid_number)?;
             matches!(institution_code, NRC | PRC)
                 .then(|| {
                     (
@@ -402,7 +402,7 @@ fn test_institution(addr: &AccountId32) -> Option<(Vec<u8>, InstitutionCode, Vec
         .or_else(|| {
             COUNTRY_CH.iter().find_map(|institution| {
                 let institution_code =
-                    engingcore::types::institution_code_from_cid_number(institution.cid_number)?;
+                    voteengine::types::institution_code_from_cid_number(institution.cid_number)?;
                 (institution_code == PRB && AccountId32::new(institution.main_account) == *addr)
                     .then(|| {
                         (
@@ -472,20 +472,20 @@ fn institution_account_id(institution: &AccountId32) -> AccountId32 {
 
 /// 获取最近一次 create_internal_proposal 分配的 proposal_id。 / Get the proposal_id assigned by the latest create_internal_proposal.
 fn last_proposal_id() -> u128 {
-    engingcore::Pallet::<Test>::next_proposal_id().saturating_sub(1)
+    voteengine::Pallet::<Test>::next_proposal_id().saturating_sub(1)
 }
 
 /// 测试辅助:走投票引擎公开 `internal_vote` extrinsic 投票(统一入口)。 / Test assistance: go to the voting engine to open `internal_vote` extrinsic voting (unified entrance).
 fn cast_vote(who: AccountId32, proposal_id: u128, approve: bool) -> DispatchResult {
     let proposal =
-        VotingEngine::proposals(proposal_id).ok_or(engingcore::Error::<Test>::ProposalNotFound)?;
+        VoteEngine::proposals(proposal_id).ok_or(voteengine::Error::<Test>::ProposalNotFound)?;
     let actor_cid_number = proposal
         .actor_cid_number
-        .ok_or(engingcore::Error::<Test>::InvalidInstitution)?;
+        .ok_or(voteengine::Error::<Test>::InvalidInstitution)?;
     let institution_code = core::str::from_utf8(actor_cid_number.as_slice())
         .ok()
-        .and_then(engingcore::types::institution_code_from_cid_number)
-        .ok_or(engingcore::Error::<Test>::InvalidInstitution)?;
+        .and_then(voteengine::types::institution_code_from_cid_number)
+        .ok_or(voteengine::Error::<Test>::InvalidInstitution)?;
     let ticket_claim =
         internalvote::InternalVoteTicketClaim::InstitutionRole(bounded_test_role(institution_code));
     let result = frame_support::storage::with_transaction(
@@ -502,11 +502,11 @@ fn cast_vote(who: AccountId32, proposal_id: u128, approve: bool) -> DispatchResu
         },
     );
     if result.is_ok()
-        && VotingEngine::proposals(proposal_id)
-            .map(|proposal| proposal.status != engingcore::STATUS_VOTING)
+        && VoteEngine::proposals(proposal_id)
+            .map(|proposal| proposal.status != voteengine::STATUS_VOTING)
             .unwrap_or(false)
     {
-        <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
+        <VoteEngine as Hooks<u64>>::on_initialize(System::block_number());
     }
     result
 }

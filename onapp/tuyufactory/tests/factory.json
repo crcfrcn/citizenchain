@@ -1,0 +1,21 @@
+{
+  "origin": "https://factory.example.invalid",
+  "company": "Onapp Factory Fixture",
+  "warehouse": "Onapp Warehouse",
+  "item": "ONAPP-FACTORY-ITEM",
+  "customer": "Onapp Factory Customer",
+  "employee": "operations@example.invalid",
+  "warehouseEmployee": "warehouse@example.invalid",
+  "stock": 12,
+  "salesQuantity": 2,
+  "price": 15,
+  "routes": [
+    {"method":"GET","path":"/api/resource/Item","query":{"search":"ONAPP","start":"30"},"write":false},
+    {"method":"GET","path":"/api/resource/Bin","write":false},
+    {"method":"GET","path":"/api/resource/Sales Order","write":false},
+    {"method":"GET","path":"/api/resource/Stock Entry","write":false},
+    {"method":"GET","path":"/api/resource/Warehouse","write":false},
+    {"method":"POST","path":"/api/resource/Sales Order","body":{"company":"Company","customer":"Customer","item_code":"ITEM","qty":2,"delivery_date":"2026-12-28","warehouse":"Main"},"write":true},
+    {"method":"POST","path":"/api/resource/Stock Entry","body":{"company":"Company","item_code":"ITEM","qty":3,"t_warehouse":"Main"},"write":true}
+  ]
+}

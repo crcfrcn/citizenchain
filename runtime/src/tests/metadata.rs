@@ -46,6 +46,22 @@ fn initial_admin_people() -> Vec<Vec<u8>> {
 }
 
 fn institution_call(name: &str) -> RuntimeCall {
+    if name == "self_registration" {
+        return RuntimeCall::PrivateEntity(privateentity::Call::self_registration {
+            cid_number: test_cid_number(&real_cid_number("self-registration-golden-branch", "UNIN", "1")),
+            registration: privateentity::self_registration::Registration {
+                names: INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec().try_into().unwrap()),
+                parent_cid: Some(test_cid_number(&real_cid_number("self-registration-golden-parent", "SFGQ", "1"))),
+                representative: entitybase::LegalRepresentative {
+                    family_name: "李".as_bytes().to_vec().try_into().unwrap(),
+                    given_name: "明".as_bytes().to_vec().try_into().unwrap(),
+                    person_cid: PEOPLE[0].as_bytes().to_vec().try_into().unwrap(),
+                },
+                name_proof: None,
+                administrators: vec![PEOPLE[1].as_bytes().to_vec().try_into().unwrap()].try_into().unwrap(),
+            },
+        });
+    }
     let private = name.contains("private");
     let base = if private {
         "LN001-CCOR0-944805165-2026"
@@ -332,6 +348,13 @@ fn encode_calls(value: &mut Value) {
         })
         .collect(),
     );
+    let bytes = institution_call("self_registration").encode();
+    assert_eq!(&bytes[..2], &[31, 7]);
+    assert_eq!(RuntimeCall::decode_all(&mut bytes.as_slice()).unwrap().encode(), bytes);
+    value["self_registration"] = json!({
+        "pallet_index": 31, "call_index": 7,
+        "expected_call_data_hex": hex(&bytes), "expected_byte_length": bytes.len(),
+    });
     use entitybase::institution_governance::{
         configuration_message, ConfigurationRequest, ConfigurationSigner, InstitutionConfiguration,
     };
@@ -547,7 +570,8 @@ fn encode_calls(value: &mut Value) {
 }
 
 fn encode_permissions(value: &mut Value) {
-    use engingcore::types::{
+    value.as_object_mut().unwrap().remove("frozen_institution_voters");
+    use voteengine::types::{
         AuthorizationSubject, BusinessActionId, CidNumber, InstitutionVoteTicket, RoleCode,
         RoleSubject, VotePlanOf, VotingEngineKind,
     };
@@ -598,7 +622,7 @@ fn encode_permissions(value: &mut Value) {
     }
     let voters: frame_support::BoundedVec<
         CidNumber,
-        <Runtime as engingcore::Config>::MaxSnapshotVoters,
+        <Runtime as voteengine::Config>::MaxSnapshotVoters,
     > = PEOPLE
         .iter()
         .map(|person| person.as_bytes().to_vec().try_into().unwrap())
@@ -921,7 +945,7 @@ mod layout {
     use super::*;
 
     #[test]
-    fn engine_core_package_keeps_voting_engine_chain_contract() {
+    fn vote_engine_metadata_and_storage_share_the_registered_name() {
         use codec::Encode;
 
         let metadata = serde_json::to_value(Runtime::metadata().1).expect("真实Runtime元数据");
@@ -930,16 +954,16 @@ mod layout {
             .as_array()
             .expect("pallets")
             .iter()
-            .find(|pallet| pallet["name"] == "VotingEngine")
-            .expect("包名改变不能更改链上VotingEngine名称");
+            .find(|pallet| pallet["name"] == "VoteEngine")
+            .expect("链上必须注册 VoteEngine");
         assert_eq!(pallet["index"], 9);
-        assert_eq!(pallet["storage"]["prefix"], "VotingEngine");
+        assert_eq!(pallet["storage"]["prefix"], "VoteEngine");
         let types = metadata["types"]["types"].as_array().expect("types");
         let call = &types
             .iter()
             .find(|ty| ty["id"] == pallet["calls"]["ty"])
-            .expect("VotingEngine调用类型")["type"];
-        assert_eq!(call["path"][0], "engingcore");
+            .expect("VoteEngine调用类型")["type"];
+        assert_eq!(call["path"][0], "voteengine");
         let calls = call["def"]["variant"]["variants"]
             .as_array()
             .expect("calls");
@@ -960,16 +984,16 @@ mod layout {
 
         // 固定既有链上调用字节；不使用更名后的类型自行生成期望值。 / Fixed the existing on-chain call bytes; do not use the renamed type to generate the expected value by itself.
         assert_eq!(
-            RuntimeCall::VotingEngine(engingcore::Call::finalize_proposal { proposal_id: 42 }).encode(),
+            RuntimeCall::VoteEngine(voteengine::Call::finalize_proposal { proposal_id: 42 }).encode(),
             [9, 3, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         );
         assert_eq!(
-            RuntimeCall::VotingEngine(engingcore::Call::retry_passed_proposal { proposal_id: 42 })
+            RuntimeCall::VoteEngine(voteengine::Call::retry_passed_proposal { proposal_id: 42 })
                 .encode(),
             [9, 4, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         );
         assert_eq!(
-            RuntimeCall::VotingEngine(engingcore::Call::cancel_passed_proposal {
+            RuntimeCall::VoteEngine(voteengine::Call::cancel_passed_proposal {
                 proposal_id: 42,
                 reason: Default::default(),
             })
@@ -977,18 +1001,18 @@ mod layout {
             [9, 5, 42, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
         );
 
-        // RPC查询键必须继续使用原pallet前缀、存储名称和Blake2_128Concat编码。 / The RPC query key must continue to use the original pallet prefix, storage name and Blake2_128Concat encoding.
+        // RPC 查询键使用新 pallet 前缀和原有表名及 Blake2_128Concat 编码。 / RPC keys use the new pallet prefix with the existing table names and Blake2_128Concat encoding.
         for (name, actual) in [
             (
                 "Proposals",
-                engingcore::Proposals::<Runtime>::hashed_key_for(42u128),
+                voteengine::Proposals::<Runtime>::hashed_key_for(42u128),
             ),
             (
                 "ProposalVotePlans",
-                engingcore::ProposalVotePlans::<Runtime>::hashed_key_for(42u128),
+                voteengine::ProposalVotePlans::<Runtime>::hashed_key_for(42u128),
             ),
         ] {
-            let mut expected = sp_io::hashing::twox_128(b"VotingEngine").to_vec();
+            let mut expected = sp_io::hashing::twox_128(b"VoteEngine").to_vec();
             expected.extend_from_slice(&sp_io::hashing::twox_128(name.as_bytes()));
             expected.extend_from_slice(&sp_io::hashing::blake2_128(&42u128.to_le_bytes()));
             expected.extend_from_slice(&42u128.to_le_bytes());
@@ -1018,7 +1042,7 @@ mod layout {
                 (6, "FullnodeIssue"),
                 (7, "Personal"),
                 (8, "ResolutionIssue"),
-                (9, "VotingEngine"),
+                (9, "VoteEngine"),
                 (10, "Identity"),
                 (11, "CitizenIssue"),
                 (12, "Upgrade"),
@@ -1208,7 +1232,9 @@ mod layout {
                 "configure_institution", "institution_governance", "add_institution_account",
                 "close_institution_account",
             ];
-            if !private {
+            if private {
+                expected.push("self_registration");
+            } else {
                 expected.push("presidential_institution");
             }
             let actual: Vec<_> = def.variants.iter()

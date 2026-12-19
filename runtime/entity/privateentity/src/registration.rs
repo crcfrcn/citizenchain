@@ -28,7 +28,7 @@ impl<T: Config> Pallet<T> {
 
 impl<T: Config> Pallet<T> {
     pub fn seed_genesis_foundation() {
-        use engingcore::CitizenIdentityReader as _;
+        use voteengine::CitizenIdentityReader as _;
         use genesis::cid::number::parse_cid_number_parts;
         use genesis::genesis::{
             CITIZENCHAIN_FOUNDATION, LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER,
@@ -41,7 +41,7 @@ impl<T: Config> Pallet<T> {
         let cid: CidNumberOf<T> = foundation.cid_number.as_bytes().to_vec().try_into().expect("foundation CID fits");
         let raw_person = LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER;
         assert_eq!(parse_cid_number_parts(raw_person).expect("genesis foundation representative CID").institution, *b"CTZN");
-        let person = engingcore::types::CidNumber::try_from(raw_person.as_bytes().to_vec())
+        let person = voteengine::types::CidNumber::try_from(raw_person.as_bytes().to_vec())
             .expect("genesis foundation representative CID fits");
         let appointed = T::CitizenIdentityReader::person_account(&person).map(|_| {
             CidNumberOf::<T>::try_from(person.to_vec()).expect("foundation representative CID fits")

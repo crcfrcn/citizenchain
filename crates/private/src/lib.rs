@@ -3,7 +3,7 @@
 use std::path::Path;
 
 mod storage;
-pub use storage::{write_bytes_atomic, write_secret_bytes_atomic, Directory, LedgerLease};
+pub use storage::{copy_attachment_tree, write_bytes_atomic, write_secret_bytes_atomic, Directory, LedgerLease};
 #[cfg(unix)]
 pub use storage::read_dir_names;
 

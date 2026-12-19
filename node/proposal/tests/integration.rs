@@ -29,7 +29,7 @@ fn fixture_map(
         "../../../runtime/genesis/gold/permission.json"
     ))
     .unwrap();
-    let frozen = &fixture["frozen_institution_voters"];
+    let frozen = &fixture["role_voters"];
     let cid = frozen["cid_number"].as_str().unwrap();
     let role = frozen["role_code"].as_str().unwrap();
     let plan_hex = fixture["cases"]
@@ -40,13 +40,13 @@ fn fixture_map(
         .unwrap()["encoded_hex"]
         .as_str()
         .unwrap();
-    let mut plan = engingcore::types::VotePlanOf::<sp_runtime::AccountId32>::decode_all(
+    let mut plan = voteengine::types::VotePlanOf::<sp_runtime::AccountId32>::decode_all(
         &mut hex::decode(plan_hex).unwrap().as_slice(),
     )
     .unwrap();
     let subject = plan.voter_subjects[0].clone();
     plan.voter_subjects = vec![subject.clone()].try_into().unwrap();
-    let proposal = engingcore::types::Proposal::<u32, sp_runtime::AccountId32> {
+    let proposal = voteengine::types::Proposal::<u32, sp_runtime::AccountId32> {
         kind,
         stage: kind,
         status: if historical { 3 } else { 0 },
@@ -62,11 +62,11 @@ fn fixture_map(
     let mut map = std::collections::BTreeMap::new();
     let hex = |bytes: Vec<u8>| format!("0x{}", hex::encode(bytes));
     map.insert(
-        nodeclient::query::map_key("VotingEngine", "Proposals", &7u128.encode()),
+        nodeclient::query::map_key("VoteEngine", "Proposals", &7u128.encode()),
         hex(proposal.encode()),
     );
     map.insert(
-        nodeclient::query::map_key("VotingEngine", "ProposalVotePlans", &7u128.encode()),
+        nodeclient::query::map_key("VoteEngine", "ProposalVotePlans", &7u128.encode()),
         hex(plan.encode()),
     );
     let first = person(1);
@@ -75,39 +75,10 @@ fn fixture_map(
     let entitybase::AuthorizationSubject::Institution(role_subject) = subject.clone() else {
         panic!("institution fixture")
     };
-    if historical {
+    if !historical {
         map.insert(
             nodeclient::query::double_map_key(
-                "VotingEngine",
-                "VoterSnapshot",
-                &7u128.encode(),
-                &subject.encode(),
-            ),
-            frozen["voters_hex"].as_str().unwrap().into(),
-        );
-        let mut ticket = if kind == 0 { vec![1] } else { vec![] };
-        ticket.extend((role_subject, [0x11u8; 32]).encode());
-        map.insert(
-            nodeclient::query::double_map_key(
-                if kind == 0 {
-                    "InternalVote"
-                } else {
-                    "JointVote"
-                },
-                if kind == 0 {
-                    "InternalVotesByTicket"
-                } else {
-                    "JointVotesByTicket"
-                },
-                &7u128.encode(),
-                &ticket,
-            ),
-            "0x00".into(),
-        );
-    } else {
-        map.insert(
-            nodeclient::query::double_map_key(
-                "VotingEngine",
+                "VoteEngine",
                 "RoleVoters",
                 &7u128.encode(),
                 &role_subject.encode(),
@@ -240,25 +211,26 @@ fn frozen_identity_requires_original_person_role_cid_and_chain() {
     }
 }
 #[test]
-fn historical_terminal_wallet_facts_are_read_without_inventing_person_or_version() {
+fn terminal_proposal_without_current_voters_keeps_its_status_and_no_voting_eligibility() {
     let (map, _) = fixture_map(0, true, true);
     let view = crate::query::read_frozen_vote_view(7, "0xfinalized", 5, "0xgenesis", |key| {
         Ok(map.get(key).cloned())
     })
     .unwrap();
-    assert_eq!(view.roles[0].voters[0].vote, Some(false));
-    assert!(view.roles[0]
-        .voters
-        .iter()
-        .all(|v| v.person_cid.is_none()));
+    assert_eq!(view.status, 3);
+    assert!(view.roles[0].voters.is_empty());
+    assert_eq!(
+        view.roles[0].error.as_deref(),
+        Some("终态提案的冻结人员快照缺失或已清理")
+    );
     assert!(crate::vote::ensure_open(&view).is_err());
 }
 #[test]
 fn current_ticket_key_uses_exact_shared_person_ticket_and_institution_variant_two() {
     use codec::Encode;
     let (_, binding) = fixture_map(0, true, false);
-    let ticket = engingcore::types::InstitutionVoteTicket {
-        role_subject: engingcore::types::RoleSubject {
+    let ticket = voteengine::types::InstitutionVoteTicket {
+        role_subject: voteengine::types::RoleSubject {
             cid_number: binding.cid_number.as_bytes().to_vec().try_into().unwrap(),
             role_code: binding.role_code.as_bytes().to_vec().try_into().unwrap(),
         },

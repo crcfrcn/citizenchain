@@ -1,0 +1,28 @@
+{
+  "apps": {
+    "frappe": {
+      "repository": "https://github.com/tuyutata/frappe.git",
+      "commit": "efe1520babc9ed31be11a38fbad34c62188deb8d"
+    },
+    "erpnext": {
+      "repository": "https://github.com/tuyutata/erpnext.git",
+      "commit": "2c0ff8a59d096f306ec0508c6cfb24a40b76e95b"
+    }
+  },
+  "airDatepicker": {
+    "repository": "https://github.com/frappe/air-datepicker.git",
+    "commit": "ed37b94d95c68d8544357e330be0c89d044a3eea"
+  },
+  "pythonSources": {
+    "pypika": {
+      "repository": "https://github.com/frappe/pypika.git",
+      "commit": "2c50e6142b2d61d2d243e466fdd5dc03b3d918f2"
+    },
+    "gunicorn": {
+      "repository": "https://github.com/frappe/gunicorn.git",
+      "commit": "bb554053bb87218120d76ab6676af7015680e8b6"
+    }
+  },
+  "python": "3.14.3",
+  "yarn": "1.22.22"
+}

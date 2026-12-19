@@ -42,7 +42,7 @@ mod runtime {
     pub type Balances = pallet_balances;
 
     #[runtime::pallet_index(2)]
-    pub type VotingEngine = engingcore;
+    pub type VoteEngine = voteengine;
 
     #[runtime::pallet_index(99)]
     pub type InternalVote = internalvote;
@@ -111,11 +111,11 @@ impl TestJointVoteEngine {
     }
 }
 
-impl engingcore::JointVoteEngine<AccountId32> for TestJointVoteEngine {
+impl voteengine::JointVoteEngine<AccountId32> for TestJointVoteEngine {
     fn create_joint_proposal_with_data(
         _who: AccountId32,
         _actor_cid_number: Vec<u8>,
-        vote_plan: engingcore::types::VotePlanOf<AccountId32>,
+        vote_plan: voteengine::types::VotePlanOf<AccountId32>,
         data: Vec<u8>,
     ) -> Result<u128, DispatchError> {
         let hash = <Test as frame_system::Config>::Hashing::hash(data.as_slice());
@@ -125,26 +125,26 @@ impl engingcore::JointVoteEngine<AccountId32> for TestJointVoteEngine {
         let proposal_id = Self::allocate_id();
         let bounded_data: frame_support::BoundedVec<
             u8,
-            <Test as engingcore::Config>::MaxProposalDataLen,
+            <Test as voteengine::Config>::MaxProposalDataLen,
         > = data
             .try_into()
             .map_err(|_| DispatchError::Other("proposal data too large"))?;
-        let owner: frame_support::BoundedVec<u8, <Test as engingcore::Config>::MaxModuleTagLen> =
+        let owner: frame_support::BoundedVec<u8, <Test as voteengine::Config>::MaxModuleTagLen> =
             vote_plan
                 .proposal_owner
                 .to_vec()
                 .try_into()
                 .map_err(|_| DispatchError::Other("module tag too large"))?;
-        engingcore::ProposalData::<Test>::insert(proposal_id, bounded_data);
-        engingcore::ProposalOwner::<Test>::insert(proposal_id, owner);
-        engingcore::ProposalVotePlans::<Test>::insert(proposal_id, vote_plan);
+        voteengine::ProposalData::<Test>::insert(proposal_id, bounded_data);
+        voteengine::ProposalOwner::<Test>::insert(proposal_id, owner);
+        voteengine::ProposalVotePlans::<Test>::insert(proposal_id, vote_plan);
         Ok(proposal_id)
     }
 
     fn create_joint_proposal_with_data_and_object(
         who: AccountId32,
         actor_cid_number: Vec<u8>,
-        vote_plan: engingcore::types::VotePlanOf<AccountId32>,
+        vote_plan: voteengine::types::VotePlanOf<AccountId32>,
         data: Vec<u8>,
         object_kind: u8,
         object_data: Vec<u8>,
@@ -156,14 +156,14 @@ impl engingcore::JointVoteEngine<AccountId32> for TestJointVoteEngine {
         let object_hash = <Test as frame_system::Config>::Hashing::hash(&object_data);
         let bounded_object: frame_support::BoundedVec<
             u8,
-            <Test as engingcore::Config>::MaxProposalObjectLen,
+            <Test as voteengine::Config>::MaxProposalObjectLen,
         > = object_data
             .try_into()
             .map_err(|_| DispatchError::Other("proposal object too large"))?;
-        engingcore::ProposalObject::<Test>::insert(proposal_id, bounded_object);
-        engingcore::ProposalObjectMeta::<Test>::insert(
+        voteengine::ProposalObject::<Test>::insert(proposal_id, bounded_object);
+        voteengine::ProposalObjectMeta::<Test>::insert(
             proposal_id,
-            engingcore::ProposalObjectMetadata {
+            voteengine::ProposalObjectMetadata {
                 kind: object_kind,
                 object_len,
                 object_hash,
@@ -174,20 +174,20 @@ impl engingcore::JointVoteEngine<AccountId32> for TestJointVoteEngine {
 }
 
 pub struct TestInternalVoteProvider;
-impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
+impl voteengine::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
 
 
 
 }
 impl TestInternalVoteProvider {
     fn fixture_is_appointed(
-        institution_code: engingcore::types::InstitutionCode,
+        institution_code: voteengine::types::InstitutionCode,
         cid_number: &[u8],
         who: &AccountId32,
     ) -> bool {
         let expected_cid = match institution_code {
-            engingcore::types::NRC => genesis::cid::country::country_cb::COUNTRY_CB[0].cid_number,
-            engingcore::types::PRC => genesis::cid::country::country_cb::COUNTRY_CB[1].cid_number,
+            voteengine::types::NRC => genesis::cid::country::country_cb::COUNTRY_CB[0].cid_number,
+            voteengine::types::PRC => genesis::cid::country::country_cb::COUNTRY_CB[1].cid_number,
             _ => return false,
         };
         cid_number == expected_cid.as_bytes() && who == &AccountId32::new([1u8; 32])
@@ -247,10 +247,10 @@ impl entitybase::InstitutionRoleAuthorizationQuery<AccountId32>
     }
 }
 
-impl engingcore::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleAuthorization {
+impl voteengine::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleAuthorization {
     fn is_active_assignment(cid_number: &[u8], who: &AccountId32, role_code: &[u8]) -> bool {
         role_code == entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
-            && [engingcore::types::NRC, engingcore::types::PRC]
+            && [voteengine::types::NRC, voteengine::types::PRC]
                 .into_iter()
                 .any(|code| {
                     TestInternalVoteProvider::fixture_is_appointed(code, cid_number, who)
@@ -265,7 +265,7 @@ impl engingcore::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleAut
 impl TestInstitutionRoleAuthorization {
     fn fixture_wallets_for_role(cid_number: &[u8], role_code: &[u8]) -> Vec<AccountId32> {
         let admin = AccountId32::new([1u8; 32]);
-        <Self as engingcore::InstitutionRoleProvider<AccountId32>>::is_active_assignment(
+        <Self as voteengine::InstitutionRoleProvider<AccountId32>>::is_active_assignment(
             cid_number, &admin, role_code,
         )
             .then_some(admin)
@@ -276,33 +276,33 @@ impl TestInstitutionRoleAuthorization {
 
 
 pub struct TestCitizenIdentityReader;
-impl engingcore::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
-    fn person_cid(who: &AccountId32) -> Option<engingcore::CidNumber> {
+impl voteengine::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
+    fn person_cid(who: &AccountId32) -> Option<voteengine::CidNumber> {
         codec::Encode::encode(who).try_into().ok()
     }
 
-    fn person_account(cid: &engingcore::CidNumber) -> Option<AccountId32> {
+    fn person_account(cid: &voteengine::CidNumber) -> Option<AccountId32> {
         let bytes: [u8; 32] = cid.as_slice().try_into().ok()?;
         Some(AccountId32::new(bytes))
     }
 
     fn voting_subject(
         who: &AccountId32,
-        _scope: &engingcore::PopulationScope,
-    ) -> Option<engingcore::CitizenSubject<AccountId32>> {
+        _scope: &voteengine::PopulationScope,
+    ) -> Option<voteengine::CitizenSubject<AccountId32>> {
         Some(test_citizen_subject(who))
     }
 
     fn candidate_subject(
         who: &AccountId32,
-        _scope: &engingcore::PopulationScope,
-    ) -> Option<engingcore::CitizenSubject<AccountId32>> {
+        _scope: &voteengine::PopulationScope,
+    ) -> Option<voteengine::CitizenSubject<AccountId32>> {
         Some(test_citizen_subject(who))
     }
 }
 
-fn test_citizen_subject(who: &AccountId32) -> engingcore::CitizenSubject<AccountId32> {
-    engingcore::CitizenSubject {
+fn test_citizen_subject(who: &AccountId32) -> voteengine::CitizenSubject<AccountId32> {
+    voteengine::CitizenSubject {
         cid_number: <AccountId32 as AsRef<[u8]>>::as_ref(who)
             .to_vec()
             .try_into()
@@ -318,10 +318,10 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
+// 本模块验证业务状态转换；有界预算由voteengine专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated voteengine tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
-impl engingcore::Config for Test {
+impl voteengine::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type MaxVoteNonceLength = ConstU32<64>;
     type MaxVoteSignatureLength = ConstU32<64>;
@@ -390,18 +390,18 @@ fn new_test_ext() -> sp_io::TestExternalities {
 }
 
 fn insert_engine_proposal(proposal_id: u128) {
-    insert_engine_proposal_with_status(proposal_id, engingcore::STATUS_PASSED);
+    insert_engine_proposal_with_status(proposal_id, voteengine::STATUS_PASSED);
 }
 
 fn insert_engine_proposal_with_status(proposal_id: u128, status: u8) {
-    insert_engine_proposal_with_stage_and_status(proposal_id, engingcore::STAGE_JOINT, status);
+    insert_engine_proposal_with_stage_and_status(proposal_id, voteengine::STAGE_JOINT, status);
 }
 
 fn insert_engine_proposal_with_stage_and_status(proposal_id: u128, stage: u8, status: u8) {
-    engingcore::pallet::Proposals::<Test>::insert(
+    voteengine::pallet::Proposals::<Test>::insert(
         proposal_id,
-        engingcore::Proposal {
-            kind: engingcore::PROPOSAL_KIND_JOINT,
+        voteengine::Proposal {
+            kind: voteengine::PROPOSAL_KIND_JOINT,
             stage,
             status,
             internal_code: None,
@@ -420,34 +420,34 @@ fn overwrite_proposal_data(
 ) {
     let mut encoded = Vec::from(crate::MODULE_TAG);
     encoded.extend_from_slice(&codec::Encode::encode(&data));
-    let bounded_data: BoundedVec<u8, <Test as engingcore::Config>::MaxProposalDataLen> =
+    let bounded_data: BoundedVec<u8, <Test as voteengine::Config>::MaxProposalDataLen> =
         encoded.try_into().expect("proposal data should fit");
-    let owner: BoundedVec<u8, <Test as engingcore::Config>::MaxModuleTagLen> = crate::MODULE_TAG
+    let owner: BoundedVec<u8, <Test as voteengine::Config>::MaxModuleTagLen> = crate::MODULE_TAG
         .to_vec()
         .try_into()
         .expect("module tag should fit");
-    engingcore::ProposalData::<Test>::insert(proposal_id, bounded_data);
-    engingcore::ProposalOwner::<Test>::insert(proposal_id, owner);
+    voteengine::ProposalData::<Test>::insert(proposal_id, bounded_data);
+    voteengine::ProposalOwner::<Test>::insert(proposal_id, owner);
 }
 
 fn call_joint_callback(
     proposal_id: u128,
     approved: bool,
-) -> Result<engingcore::ProposalExecutionOutcome, DispatchError> {
-    engingcore::pallet::CallbackExecutionScopes::<Test>::insert(proposal_id, ());
+) -> Result<voteengine::ProposalExecutionOutcome, DispatchError> {
+    voteengine::pallet::CallbackExecutionScopes::<Test>::insert(proposal_id, ());
     let result = ResolutionIssue::on_joint_vote_finalized(proposal_id, approved);
-    engingcore::pallet::CallbackExecutionScopes::<Test>::remove(proposal_id);
+    voteengine::pallet::CallbackExecutionScopes::<Test>::remove(proposal_id);
     match result {
         Ok(outcome) => {
             if approved {
-                engingcore::pallet::Proposals::<Test>::mutate(proposal_id, |maybe| {
+                voteengine::pallet::Proposals::<Test>::mutate(proposal_id, |maybe| {
                     if let Some(proposal) = maybe {
                         proposal.status = match outcome {
-                            engingcore::ProposalExecutionOutcome::Executed => {
-                                engingcore::STATUS_EXECUTED
+                            voteengine::ProposalExecutionOutcome::Executed => {
+                                voteengine::STATUS_EXECUTED
                             }
-                            engingcore::ProposalExecutionOutcome::FatalFailed => {
-                                engingcore::STATUS_EXECUTION_FAILED
+                            voteengine::ProposalExecutionOutcome::FatalFailed => {
+                                voteengine::STATUS_EXECUTION_FAILED
                             }
                             _ => proposal.status,
                         };
@@ -464,7 +464,7 @@ fn reason_ok() -> pallet::ReasonOf<Test> {
     b"issuance".to_vec().try_into().expect("reason should fit")
 }
 
-fn actor_cid_number() -> engingcore::types::CidNumber {
+fn actor_cid_number() -> voteengine::types::CidNumber {
     genesis::cid::country::country_cb::COUNTRY_CB[0]
         .cid_number
         .as_bytes()
@@ -473,14 +473,14 @@ fn actor_cid_number() -> engingcore::types::CidNumber {
         .expect("NRC CID should fit")
 }
 
-fn committee_role_code() -> engingcore::types::RoleCode {
+fn committee_role_code() -> voteengine::types::RoleCode {
     entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER
         .to_vec()
         .try_into()
         .expect("committee role code should fit")
 }
 
-fn director_role_code() -> engingcore::types::RoleCode {
+fn director_role_code() -> voteengine::types::RoleCode {
     entitybase::roles::ROLE_CODE_DIRECTOR
         .to_vec()
         .try_into()

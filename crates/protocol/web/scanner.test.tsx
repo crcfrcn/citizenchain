@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // 验证扫码控制器、预览组件、传输会话和静态图像金标。 / Verify the scanner, preview, transport sessions and image fixtures.
 
-import { readFileSync } from 'node:fs';
+import { code128Image } from './fixtures';
 import { act, render, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { describe, expect, it, vi } from 'vitest';
@@ -499,15 +499,7 @@ describe('官方WASM资源与全码型入口', () => {
     await expect(readImage(image,{resources:retry})).resolves.toEqual([]);
   });
   it('Frappe全码型保留Code128，扫码签名入口仍限定QR', async () => {
-    // 真源：ZXing-C++ 3.1.1 test/unit/oned/ODCode128ReaderTest.cpp的2001样例。 / True source: 2001 sample of ZXing-C++ 3.1.1 test/unit/oned/ODCode128ReaderTest.cpp.
-    const runs = [10,2,1,1,2,3,2,2,2,1,2,3,1,2,2,2,1,2,2,3,1,1,2,2,2,2,3,3,1,1,1,2,10];
-    const row:number[]=[];
-    runs.forEach((count,index)=>row.push(...Array(count*3).fill(index%2===0?255:0)));
-    const width=row.length,height=96,data=new Uint8ClampedArray(width*height*4).fill(255);
-    for(let y=8;y<height-8;y++)for(let x=0;x<width;x++){
-      const at=(y*width+x)*4;data[at]=data[at+1]=data[at+2]=row[x]!;
-    }
-    const image={data,width,height} as ImageData;
+    const image = code128Image();
     const values=await readImage(image,{formats:'',resources:imageResources});
     expect(values.map(value=>value.text)).toEqual(['2001']);
     expect(values[0]?.format).toBe('Code 128');
@@ -515,68 +507,6 @@ describe('官方WASM资源与全码型入口', () => {
   });
 });
 
-
-// 直接执行两份Frappe正式入口，只有物理相机和DOM容器由测试控制。 / Directly execute two official entrances of Frappe, and only the physical camera and DOM container are controlled by the test.
-for (const path of [
-  '../../../../tuyubooking/upstream/frappe/frappe/public/js/frappe/scanner/index.js',
-  '../../../../tuyufactory/imported/frappe/frappe/public/js/frappe/scanner/index.js',
-]) describe(`Frappe正式扫码入口 ${path}`, () => {
-  async function host(options: {multiple?: boolean} = {}) {
-    const image=qrImage([0,122,116]), track={stop:vi.fn()}, element=document.createElement('div');
-    const area={empty:vi.fn(()=>{element.replaceChildren();return area;}),append:vi.fn((child:Node)=>{element.append(child);return area;})};
-    const media=vi.fn().mockResolvedValue({getTracks:()=>[track]});
-    vi.stubGlobal('navigator',{mediaDevices:{getUserMedia:media}});
-    const make=document.createElement.bind(document);
-    vi.spyOn(document,'createElement').mockImplementation(((tag:string,...args:unknown[])=>{
-      const value=make(tag,...args as []);
-      if(tag==='video'){
-        Object.defineProperties(value,{videoWidth:{value:image.width},videoHeight:{value:image.height},readyState:{value:2}});
-        (value as HTMLVideoElement).play=vi.fn().mockResolvedValue(undefined);
-      }
-      return value;
-    }) as typeof document.createElement);
-    vi.spyOn(HTMLCanvasElement.prototype,'getContext').mockReturnValue({drawImage:vi.fn(),getImageData:()=>image} as unknown as CanvasRenderingContext2D);
-    const decode=vi.fn(async (data:ImageData,options:{formats:string;resources:unknown})=>readImage(data,{formats:options.formats,
-      resources:imageResources}));
-    const frappe={provide:vi.fn(),ui:{} as {Scanner:new(options:unknown)=>any},dom:{set_unique_id:()=> 'scanner-fixture'}};
-    const source=readFileSync(new URL(path,import.meta.url),'utf8');
-    expect(source.startsWith('import {readImage} from "@gmb/protocol/image";')).toBe(true);
-    new Function('readImage','frappe','$',source.replace(/^import[^\n]+\n/,''))(decode,frappe,()=>area);
-    const onScan=vi.fn(),scanner=new frappe.ui.Scanner({container:element,on_scan:onScan,...options});
-    return {scanner,onScan,decode,media,track,element};
-  }
-  function cleanup(){vi.useRealTimers();vi.restoreAllMocks();vi.unstubAllGlobals();}
-  it('单次扫码原文仍在result.text，使用全码型与正式资源并释放设备',async()=>{
-    try{const h=await host();await h.scanner.start_scan();
-      expect(h.onScan).toHaveBeenCalledOnce();
-      expect(h.onScan.mock.calls[0]?.[0]).toMatchObject({decodedText:'QR_V1',result:{text:'QR_V1'}});
-      expect(h.decode.mock.calls[0]?.[1]).toEqual({formats:'',resources:{moduleUrl:'/assets/frappe/node_modules/@gmb/protocol/zxing.mjs',wasmUrl:'/assets/frappe/node_modules/@gmb/protocol/zxing.wasm'}});
-      expect(h.track.stop).toHaveBeenCalledOnce();expect(h.element.children).toHaveLength(0);
-    }finally{cleanup();}
-  });
-  it('连续扫码保留250像素指示框和10fps节奏，关闭停止后续识别',async()=>{
-    try{vi.useFakeTimers();const h=await host({multiple:true});await h.scanner.start_scan();
-      expect(h.element.querySelector('div[style*="250px"]')?.getAttribute('style')).toContain('width: 250px');
-      expect(h.onScan).toHaveBeenCalledTimes(1);await vi.advanceTimersByTimeAsync(99);
-      expect(h.onScan).toHaveBeenCalledTimes(1);await vi.advanceTimersByTimeAsync(1);
-      expect(h.onScan).toHaveBeenCalledTimes(2);h.scanner.stop_scan();await vi.advanceTimersByTimeAsync(1000);
-      expect(h.onScan).toHaveBeenCalledTimes(2);expect(h.track.stop).toHaveBeenCalledOnce();
-    }finally{cleanup();}
-  });
-  it('取消后迟到的设备立即释放，不交付扫码结果',async()=>{
-    try{const h=await host();let release!:(value:unknown)=>void;
-      h.media.mockImplementation(()=>new Promise(resolve=>{release=resolve;}));
-      const opening=h.scanner.start_scan();h.scanner.stop_scan();release({getTracks:()=>[h.track]});await opening;
-      expect(h.track.stop).toHaveBeenCalledOnce();expect(h.decode).not.toHaveBeenCalled();expect(h.onScan).not.toHaveBeenCalled();
-    }finally{cleanup();}
-  });
-  it('物理相机拒绝后释放半初始化窗口，允许重新开启',async()=>{
-    try{const h=await host();h.media.mockRejectedValueOnce(new DOMException('denied','NotAllowedError'));
-      await h.scanner.start_scan();expect(h.scanner.is_alive).toBe(false);expect(h.element.children).toHaveLength(0);
-      await h.scanner.start_scan();expect(h.onScan).toHaveBeenCalledOnce();expect(h.track.stop).toHaveBeenCalledOnce();
-    }finally{cleanup();}
-  });
-});
 
 describe('ScannerView', () => {
   it('严格模式下码框只显示二维码，每800毫秒自动切换且卸载释放资源', async () => {

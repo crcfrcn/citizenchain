@@ -20,7 +20,7 @@ import { ClearingBankAssignmentsPage } from "./assignments";
 //   add-input-cid               输入 cid_number 自动 debounce 搜索 CID 候选(不带"查询"按钮) / Add-input-cid enter cid_number automatically debounce to search for CID candidates (without "query" button)
 //   check-multisig               链上查 Institutions[cid_number] / Check-multisig Check Institutions on the chain[cid_number]
 //                                  ├─ 已存在 → institution-detail / ├─ Already exists → institution-detail
-//                                  └─ 不存在 → 提示去 onchina 控制台创建机构(节点不承接创建) / └─ Does not exist → Prompt to go to the onchina console to create the institution (node does not undertake the creation)
+//                                  └─ 不存在 → 提示去 onstate 控制台创建机构(节点不承接创建) / └─ Does not exist → Prompt to go to the onstate console to create the institution (node does not undertake the creation)
 //   institution-detail           机构详情 = 卡片栅格 + 折叠卡片(其他账户 / 岗位任职) + 节点信息 / Institution-detail Institution details = card grid + folding card (other accounts / position) + node information
 //                                顶部按钮:未声明节点 → declare-node;已声明 → 内联展示节点信息 / Top button: undeclared node → declare-node; declared → inline display node information
 //   other-accounts-list          子页:其他账户列表 / Other-accounts-list subpage: list of other accounts
@@ -246,7 +246,7 @@ function EmptyView({
   );
 }
 
-// ─── 子组件:链上查机构是否已存在,已存在跳详情,不存在提示去 onchina 创建 ─── / ─── Subcomponent: Check whether the mechanism already exists on the chain, jump details already exist, there is no prompt to create onchina ───
+// ─── 子组件:链上查机构是否已存在,已存在跳详情,不存在提示去 onstate 创建 ─── / ─── Subcomponent: Check whether the mechanism already exists on the chain, jump details already exist, there is no prompt to create onstate ───
 function CheckMultisigView({
   cidNumber,
   fullName,
@@ -288,7 +288,7 @@ function CheckMultisigView({
         <div className="error">{t(error ?? '')}</div>
       ) : missing ? (
         <div className="no-data">
-          <IdentityCidText value={fullName || cidNumber} /> {t("链上尚未创建机构多签。机构创建已迁至 onchina 控制台,请由对应机构岗位人员在 onchina 完成创建并经投票生效后,再回本页声明清算行节点。")}</div>
+          <IdentityCidText value={fullName || cidNumber} /> {t("链上尚未创建机构多签。机构创建已迁至链上中国控制台,请由对应机构岗位人员在链上中国完成创建并经投票生效后,再回本页声明清算行节点。")}</div>
       ) : (
         <p>{t("正在判定 ")}<IdentityCidText value={fullName || cidNumber} /> {t("链上多签状态…")}</p>
       )}

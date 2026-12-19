@@ -723,38 +723,38 @@ mod fees {
             );
             let nrc_cid = test_cid_number(nrc.cid_number.as_bytes());
             let prb_cid = test_cid_number(prb.cid_number.as_bytes());
-            let nrc_role = engingcore::RoleSubject {
+            let nrc_role = voteengine::RoleSubject {
                 cid_number: nrc_cid.clone(),
                 role_code: committee.to_vec().try_into().unwrap(),
             };
-            let prb_role = engingcore::RoleSubject {
+            let prb_role = voteengine::RoleSubject {
                 cid_number: prb_cid,
                 role_code: director.to_vec().try_into().unwrap(),
             };
             let nrc_wallet = AccountId::new(fixture_seat_wallets(nrc.cid_number)[0]);
             let prb_wallet = AccountId::new(fixture_seat_wallets(prb.cid_number)[0]);
-            let nrc_subject = engingcore::AuthorizationSubject::Institution(nrc_role.clone());
-            let prb_subject = engingcore::AuthorizationSubject::Institution(prb_role);
+            let nrc_subject = voteengine::AuthorizationSubject::Institution(nrc_role.clone());
+            let prb_subject = voteengine::AuthorizationSubject::Institution(prb_role);
             let proposal_id = 41;
-            let plan = engingcore::VotePlanOf::<AccountId>::try_new(
-                engingcore::BusinessActionId {
+            let plan = voteengine::VotePlanOf::<AccountId>::try_new(
+                voteengine::BusinessActionId {
                     module_tag: b"fee-test".to_vec().try_into().unwrap(),
                     action_code: 0,
                 },
                 b"fee-test".to_vec().try_into().unwrap(),
                 nrc_subject.clone(),
                 vec![nrc_subject.clone(), prb_subject.clone()],
-                engingcore::VotingEngineKind::Joint,
+                voteengine::VotingEngineKind::Joint,
                 [0u8; 32],
             )
             .unwrap();
-            engingcore::ProposalVotePlans::<Runtime>::insert(proposal_id, plan);
-            engingcore::Proposals::<Runtime>::insert(
+            voteengine::ProposalVotePlans::<Runtime>::insert(proposal_id, plan);
+            voteengine::Proposals::<Runtime>::insert(
                 proposal_id,
-                engingcore::Proposal {
-                    kind: engingcore::PROPOSAL_KIND_JOINT,
-                    stage: engingcore::STAGE_INTERNAL,
-                    status: engingcore::STATUS_VOTING,
+                voteengine::Proposal {
+                    kind: voteengine::PROPOSAL_KIND_JOINT,
+                    stage: voteengine::STAGE_INTERNAL,
+                    status: voteengine::STATUS_VOTING,
                     internal_code: Some(genesis::cid::code::NRC),
                     actor_cid_number: Some(nrc_cid.clone()),
                     execution_account_id: None,
@@ -763,18 +763,18 @@ mod fees {
                     end: 2,
                 },
             );
-            assert_ok!(VotingEngine::snapshot_role_voters(
+            assert_ok!(VoteEngine::snapshot_role_voters(
                 proposal_id,
                 nrc_subject,
                 vec![fixture_person(&nrc_wallet, "CTZN").to_vec()],
             ));
-            assert_ok!(VotingEngine::snapshot_role_voters(
+            assert_ok!(VoteEngine::snapshot_role_voters(
                 proposal_id,
                 prb_subject,
                 vec![fixture_person(&prb_wallet, "CTZN").to_vec()],
             ));
             let call =
-                RuntimeCall::VotingEngine(engingcore::Call::retry_passed_proposal { proposal_id });
+                RuntimeCall::VoteEngine(voteengine::Call::retry_passed_proposal { proposal_id });
             let route = |wallet: &AccountId| {
                 <RuntimeFeeRouter as CallFeeRoute<AccountId, RuntimeCall, Balance>>::fee_route(
                     wallet, &call,

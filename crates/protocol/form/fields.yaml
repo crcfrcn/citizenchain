@@ -54,6 +54,8 @@
   field_label_zh: 法定代表人身份CID号
 - field_key: parent_cid_number
   field_label_zh: 所属法人身份CID号
+- field_key: registry_scope
+  field_label_zh: 属地省市代码
 - field_key: citizen_status
   field_label_zh: 身份状态
 - field_key: create_threshold

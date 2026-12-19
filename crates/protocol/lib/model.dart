@@ -32,6 +32,7 @@ class GeneratedQrActionRegistry {
     28: 'city_registry_appointment_approval',
     29: 'system_appointment_approval',
     30: 'grandpa_key_approval',
+    31: 'self_registration_name',
     0x0400: 'transfer',
     0x0700: 'propose_create_personal',
     0x0701: 'propose_personal_admin_set_change',
@@ -116,6 +117,7 @@ class GeneratedQrActionRegistry {
     0x1f04: 'propose_private_institution_governance',
     0x1f05: 'add_private_institution_account',
     0x1f06: 'propose_close_private_institution',
+    0x1f07: 'self_registration',
   };
 
   static const Map<String, int> actionCodeByKey = {
@@ -144,6 +146,7 @@ class GeneratedQrActionRegistry {
     'city_registry_appointment_approval': 28,
     'system_appointment_approval': 29,
     'grandpa_key_approval': 30,
+    'self_registration_name': 31,
     'transfer': 0x0400,
     'propose_create_personal': 0x0700,
     'propose_personal_admin_set_change': 0x0701,
@@ -228,6 +231,7 @@ class GeneratedQrActionRegistry {
     'propose_private_institution_governance': 0x1f04,
     'add_private_institution_account': 0x1f05,
     'propose_close_private_institution': 0x1f06,
+    'self_registration': 0x1f07,
   };
 
   static const Map<String, String> actionLabelZhByKey = {
@@ -256,6 +260,7 @@ class GeneratedQrActionRegistry {
     'city_registry_appointment_approval': '签署市注册局机构任免',
     'system_appointment_approval': '签署系统岗位任免',
     'grandpa_key_approval': '签署 GRANDPA 密钥更换',
+    'self_registration_name': '签发自主注册姓名证明',
     'transfer': '转账',
     'propose_create_personal': '发起创建个人多签',
     'propose_personal_admin_set_change': '发起个人多签管理员变更',
@@ -340,6 +345,7 @@ class GeneratedQrActionRegistry {
     'propose_private_institution_governance': '发起私权机构治理',
     'add_private_institution_account': '新增私权机构账户',
     'propose_close_private_institution': '注销私权机构自定义账户',
+    'self_registration': '私权机构自主注册',
   };
 
   static const Map<String, String> fieldLabelZhByKey = {
@@ -459,6 +465,7 @@ class GeneratedQrActionRegistry {
     'recipient_cid_number': '收款 CID',
     'recovery_hash': '本次申请随机摘要',
     'recv_address': '稳定币收款地址',
+    'registry_scope': '属地省市代码',
     'regular_threshold': '普通阈值',
     'remark': '备注',
     'representative_family_name': '法定代表人姓',

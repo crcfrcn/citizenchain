@@ -4,9 +4,9 @@
 
 //! 立法院模块第1步单测的 mock runtime。 / The mock runtime of the Legislative Yuan module step 1 single test.
 //!
-//! legislation 业务壳通过 `engingcore::Config` 复用投票引擎核心, / Legislation business shell reuses the voting engine core through `engingcore::Config`,
+//! legislation 业务壳通过 `voteengine::Config` 复用投票引擎核心, / Legislation business shell reuses the voting engine core through `voteengine::Config`,
 //! 通过自身 `Config::LegislateVoteEngine` 接立法投票引擎(第1步装 `()`)。 / Through its own `Config::LegislateVoteEngine` to connect the legislative voting engine (step 1 install `()`).
-//! mock 里:System + VotingEngine + InternalVote(供引擎 finalizer)+ Legislation, / In mock: System + VotingEngine + InternalVote (for engine finalizer) + Legislation,
+//! mock 里:System + VoteEngine + InternalVote(供引擎 finalizer)+ Legislation, / In mock: System + VoteEngine + InternalVote (for engine finalizer) + Legislation,
 //! LegislateVoteEngine 装 `()`,InternalVoteProvider 用 TestInternalVoteProvider。 / LegislateVoteEngine install `()`, InternalVoteProvider with TestInternalVoteProvider.
 
 use super::*;
@@ -43,7 +43,7 @@ mod runtime {
     pub type System = frame_system;
 
     #[runtime::pallet_index(1)]
-    pub type VotingEngine = engingcore;
+    pub type VoteEngine = voteengine;
 
     #[runtime::pallet_index(3)]
     pub type Timestamp = pallet_timestamp;
@@ -82,27 +82,27 @@ pub fn outsider() -> AccountId32 {
 pub const OWNER_CODE: InstitutionCode = *b"NRP\0";
 
 pub struct TestCitizenIdentityReader;
-impl engingcore::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
-    fn person_cid(who: &AccountId32) -> Option<engingcore::CidNumber> {
+impl voteengine::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
+    fn person_cid(who: &AccountId32) -> Option<voteengine::CidNumber> {
         codec::Encode::encode(who).try_into().ok()
     }
 
-    fn person_account(cid: &engingcore::CidNumber) -> Option<AccountId32> {
+    fn person_account(cid: &voteengine::CidNumber) -> Option<AccountId32> {
         let bytes: [u8; 32] = cid.as_slice().try_into().ok()?;
         Some(AccountId32::new(bytes))
     }
 
     fn voting_subject(
         _who: &AccountId32,
-        _scope: &engingcore::PopulationScope,
-    ) -> Option<engingcore::CitizenSubject<AccountId32>> {
+        _scope: &voteengine::PopulationScope,
+    ) -> Option<voteengine::CitizenSubject<AccountId32>> {
         None
     }
 
     fn candidate_subject(
         _who: &AccountId32,
-        _scope: &engingcore::PopulationScope,
-    ) -> Option<engingcore::CitizenSubject<AccountId32>> {
+        _scope: &voteengine::PopulationScope,
+    ) -> Option<voteengine::CitizenSubject<AccountId32>> {
         None
     }
 }
@@ -115,13 +115,13 @@ const PROPOSER_ROLE: &[u8] = b"LAW_PROPOSER";
 const VOTER_ROLE: &[u8] = b"LAW_VOTER";
 
 /// legislator() 是测试发起机构 CID 的唯一管理员；其它一律不是。 / Legislator() is the sole administrator of the test initiator CID; the others are not.
-impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
+impl voteengine::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
 
 
 
 }
 
-impl engingcore::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleProvider {
+impl voteengine::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleProvider {
     fn is_active_assignment(cid_number: &[u8], who: &AccountId32, role_code: &[u8]) -> bool {
         *who == legislator()
             && role_code == PROPOSER_ROLE
@@ -229,7 +229,7 @@ impl TestInstitutionCidQuery {
         .into_bytes()
     }
 
-    fn bounded_cid(code: InstitutionCode) -> engingcore::types::CidNumber {
+    fn bounded_cid(code: InstitutionCode) -> voteengine::types::CidNumber {
         Self::cid(code).try_into().expect("test CID should fit")
     }
 
@@ -238,8 +238,8 @@ impl TestInstitutionCidQuery {
     }
 }
 
-impl entitybase::InstitutionCidQuery<engingcore::types::CidNumber> for TestInstitutionCidQuery {
-    fn cid_exists(cid_number: &engingcore::types::CidNumber) -> bool {
+impl entitybase::InstitutionCidQuery<voteengine::types::CidNumber> for TestInstitutionCidQuery {
+    fn cid_exists(cid_number: &voteengine::types::CidNumber) -> bool {
         [
             *b"NRP\0", *b"NSN\0", *b"PRS\0", *b"NLG\0", *b"CSLF", *b"CLEG", *b"CGOV", *b"CEDU",
         ]
@@ -255,10 +255,10 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
+// 本模块验证业务状态转换；有界预算由voteengine专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated voteengine tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
-impl engingcore::Config for Test {
+impl voteengine::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type MaxVoteNonceLength = ConstU32<64>;
     type MaxVoteSignatureLength = ConstU32<64>;
@@ -423,18 +423,18 @@ pub fn houses() -> Houses {
 // 国家行政签署机构(法定代表人=签署人)。 / National administrative signing agency (legal representative = signatory).
 pub const EXEC_CODE: InstitutionCode = *b"PRS\0";
 /// 提案机构 CID；legislator() 是其管理员。 / The proposal agency CID; legislator() is its administrator.
-pub fn actor_cid_number() -> engingcore::types::CidNumber {
+pub fn actor_cid_number() -> voteengine::types::CidNumber {
     TestInstitutionCidQuery::bounded_cid(OWNER_CODE)
 }
-pub fn proposer_role_code() -> engingcore::types::RoleCode {
+pub fn proposer_role_code() -> voteengine::types::RoleCode {
     PROPOSER_ROLE.to_vec().try_into().expect("test role fits")
 }
 /// 行政签署机构 CID。 / Administrative signatory CID.
-pub fn executive_cid_number() -> engingcore::types::CidNumber {
+pub fn executive_cid_number() -> voteengine::types::CidNumber {
     TestInstitutionCidQuery::bounded_cid(EXEC_CODE)
 }
 
-pub fn legislature_cid_number() -> Option<engingcore::types::CidNumber> {
+pub fn legislature_cid_number() -> Option<voteengine::types::CidNumber> {
     Some(TestInstitutionCidQuery::bounded_cid(*b"NLG\0"))
 }
 
@@ -443,15 +443,15 @@ pub fn municipal_houses() -> Houses {
         .expect("municipal houses within bound")
 }
 
-pub fn municipal_actor_cid_number() -> engingcore::types::CidNumber {
+pub fn municipal_actor_cid_number() -> voteengine::types::CidNumber {
     TestInstitutionCidQuery::bounded_cid(*b"CSLF")
 }
 
-pub fn municipal_education_actor_cid_number() -> engingcore::types::CidNumber {
+pub fn municipal_education_actor_cid_number() -> voteengine::types::CidNumber {
     TestInstitutionCidQuery::bounded_cid(*b"CEDU")
 }
 
-pub fn municipal_executive_cid_number() -> engingcore::types::CidNumber {
+pub fn municipal_executive_cid_number() -> voteengine::types::CidNumber {
     TestInstitutionCidQuery::bounded_cid(*b"CGOV")
 }
 

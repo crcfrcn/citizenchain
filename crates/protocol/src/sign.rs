@@ -29,7 +29,7 @@ pub const QR_KIND_USER_TRANSFER: u8 = 4;
 pub const QR_ACTION_LOGIN: u16 = 1;
 /// 公民档案确认动作。 / Citizen record confirmation.
 pub const QR_ACTION_CITIZEN_IDENTITY: u16 = 2;
-/// 链上中国操作确认。 / OnChina operation confirmation.
+/// 链上中国操作确认。 / OnState operation confirmation.
 pub const QR_ACTION_ONCHINA_CONFIRM: u16 = 3;
 /// 本机岗位授权。 / Local role authorization.
 pub const QR_ACTION_ROLE_ACCESS: u16 = 5;
@@ -51,6 +51,9 @@ pub const QR_ACTION_FEDERAL_REGISTRY_APPROVAL: u16 = 27;
 pub const QR_ACTION_CITY_REGISTRY_APPROVAL: u16 = 28;
 pub const QR_ACTION_SYSTEM_APPOINTMENT_APPROVAL: u16 = 29;
 pub const QR_ACTION_GRANDPA_KEY_APPROVAL: u16 = 30;
+/// 注册局专员证明自主登记法代姓名。 / A registrar commissioner attests a self-registration representative name.
+pub const QR_ACTION_SELF_REGISTRATION_NAME: u16 = 31;
+pub const SELF_REGISTRATION_NAME_DOMAIN: &[u8; 33] = b"private-self-registration-name-v1";
 pub const SYSTEM_APPOINTMENT_DOMAIN: &[u8; 18] = b"manage-appointment";
 pub const GRANDPA_KEY_APPROVAL_DOMAIN: &[u8; 27] = b"manage-grandpa-key-approval";
 pub const CITY_REGISTRY_APPOINTMENT_DOMAIN: &[u8; 25] = b"city-registry-appointment";
@@ -99,7 +102,7 @@ pub const OP_SIGN_SQUARE_ACTION: u8 = 0x1D;
 pub const OP_SIGN_GRANDPA_KEY_CHANGE: u8 = 0x1E;
 /// 注册局代换绑时由新账户签署版本化授权。 / The new account signs versioned authorization for registrar rebinding.
 pub const OP_SIGN_CID_REGISTRAR_REBIND: u8 = 0x1F;
-/// 链上中国操作确认签名域。 / OnChina operation confirmation domain.
+/// 链上中国操作确认签名域。 / OnState operation confirmation domain.
 pub const OP_SIGN_ONCHINA_CONFIRM: u8 = 0x20;
 /// 热钥用目标账户和挑战证明本机控制。 / The hot key proves local control of the target account using a challenge.
 pub const OP_SIGN_WALLET_MODE: u8 = 0x23;

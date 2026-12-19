@@ -4,7 +4,7 @@ use crate::{
     pallet::{self, *},
     roles::{InstitutionRoleOf, RoleAssignmentsOf, RoleCodeOf},
 };
-use engingcore::{types::CidNumber, CitizenIdentityReader as _};
+use voteengine::{types::CidNumber, CitizenIdentityReader as _};
 use entitybase::institution_governance::{AppointmentRequest, InstitutionAppointment};
 use entitybase::roles::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
 use entitybase::{

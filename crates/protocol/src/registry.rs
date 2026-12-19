@@ -518,7 +518,7 @@ pub fn replace_qr_generated_section(
     Ok(format!("{}{}{}", &source[..start], content, &source[end..]))
 }
 
-/// 生成 OnChina 的 Rust 接口。 / Generate OnChina’s Rust bindings.
+/// 生成 OnState 的 Rust 接口。 / Generate OnState’s Rust bindings.
 pub fn export_qr_bodies_rust() -> Result<String, RegistryError> {
     let mut entries = kinds()?;
     entries.sort_by_key(|kind| kind.kind_code);

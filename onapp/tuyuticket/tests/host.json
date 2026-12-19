@@ -1,0 +1,8 @@
+{
+  "host": "ticket.example.invalid",
+  "employee": "ticket-employee@example.invalid",
+  "event": "Onapp Ticket Assembly",
+  "list": "Front Gate",
+  "attendee": "Onapp Visitor",
+  "workbench": "/manage/events"
+}

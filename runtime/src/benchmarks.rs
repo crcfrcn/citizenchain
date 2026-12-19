@@ -53,7 +53,7 @@ frame_benchmarking::define_benchmarks!(
     [multisig, Multisig]
     [internalvote, InternalVote]
     [jointvote, JointVote]
-    [engingcore, VotingEngine]
+    [voteengine, VoteEngine]
     [legislatevote, LegislateVote]
     [citizenvote, CitizenVote]
     [upgrade, Upgrade]
@@ -187,7 +187,7 @@ impl identity::BenchmarkHelper<AccountId, identity::pallet::SignatureOf<Runtime>
 #[cfg(feature = "runtime-benchmarks")]
 pub(crate) fn seed_benchmark_identities(wallets: &[AccountId]) {
     for who in wallets {
-        <RuntimeCitizenIdentityReader as engingcore::CitizenIdentityReader<AccountId>>::benchmark_seed_identity(who, &engingcore::PopulationScope::Country);
+        <RuntimeCitizenIdentityReader as voteengine::CitizenIdentityReader<AccountId>>::benchmark_seed_identity(who, &voteengine::PopulationScope::Country);
     }
 }
 
@@ -259,7 +259,7 @@ fn registry_fixture(
     city_registry: bool,
     size: u32,
 ) -> publicentity::benchmarks::Registry<AccountId> {
-    use engingcore::CitizenIdentityReader as _;
+    use voteengine::CitizenIdentityReader as _;
     use entitybase::{
         InstitutionAssignment, InstitutionAssignmentSource, InstitutionAssignmentStatus,
         InstitutionRole, InstitutionRoleStatus, RoleBusinessPermission,
@@ -332,7 +332,7 @@ fn registry_fixture(
                 frame_benchmarking::account("direct-registration-city-registrar", index, 0);
             RuntimeCitizenIdentityReader::benchmark_seed_identity(
                 &wallet,
-                &engingcore::PopulationScope::Country,
+                &voteengine::PopulationScope::Country,
             );
             let person_cid = RuntimeCitizenIdentityReader::person_cid(&wallet).unwrap();
             InstitutionAssignment {
@@ -422,6 +422,19 @@ impl privateentity::benchmarks::BenchmarkSetup for Runtime {
         };
         publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
         privateentity::InstitutionNameIndex::<Runtime>::put(ready);
+    }
+
+    fn self_registration_registry() -> privateentity::benchmarks::Registry<AccountId> {
+        let mut registry = <Self as privateentity::benchmarks::BenchmarkSetup>::city_registry_for_direct_registration();
+        let synthetic = publicentity::CidNumberOf::<Runtime>::try_from(registry.cid.clone()).unwrap();
+        let canonical = genesis::cid::official::city_registry_cid(
+            &[registry.province.as_slice(), registry.city.as_slice()].concat(),
+        ).unwrap();
+        registry.cid = canonical.into_bytes();
+        let canonical = publicentity::CidNumberOf::<Runtime>::try_from(registry.cid.clone()).unwrap();
+        let institution = publicentity::Institutions::<Runtime>::get(synthetic).unwrap();
+        publicentity::Institutions::<Runtime>::insert(canonical, institution);
+        registry
     }
 
     fn registry() -> privateentity::benchmarks::Registry<AccountId> {
@@ -525,7 +538,7 @@ impl legislation::benchmarks::BenchmarkSetup for Runtime {
             },
             entitybase::RolePermissionOperation::Propose
         ));
-        <RuntimeCitizenIdentityReader as engingcore::CitizenIdentityReader<AccountId>>::benchmark_seed_identity(&caller,&engingcore::PopulationScope::Country);
+        <RuntimeCitizenIdentityReader as voteengine::CitizenIdentityReader<AccountId>>::benchmark_seed_identity(&caller,&voteengine::PopulationScope::Country);
         legislation::benchmarks::Authority {
             caller,
             actor: house_cid.to_vec(),
@@ -544,12 +557,12 @@ impl legislation::benchmarks::BenchmarkSetup for Runtime {
 }
 
 /// 基准用决议销毁保留投票引擎的真实执行业务链。 / Use resolution destruction to measure real vote-engine execution.
-impl engingcore::benchmarks::BenchmarkSetup for Runtime {
+impl voteengine::benchmarks::BenchmarkSetup for Runtime {
     fn recovery(cancel: bool) -> (u128, AccountId) {
         use frame_support::traits::Currency;
         use frame_system::RawOrigin;
         let entry = &genesis::cid::country::country_cb::COUNTRY_CB[0];
-        let cid: engingcore::CidNumber = entry.cid_number.as_bytes().to_vec().try_into().unwrap();
+        let cid: voteengine::CidNumber = entry.cid_number.as_bytes().to_vec().try_into().unwrap();
         if !publicentity::Institutions::<Runtime>::contains_key(&cid) {
             crate::configs::RuntimeGenesisSeeder::seed_institutions();
         }
@@ -562,7 +575,7 @@ impl engingcore::benchmarks::BenchmarkSetup for Runtime {
         PublicEntity::benchmark_seed_role_assignments(&cid, entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER, roster.clone()).unwrap();
         System::set_block_number(1);
         super::Timestamp::set_timestamp(1800000000000);
-        let proposal = engingcore::Pallet::<Runtime>::next_proposal_id();
+        let proposal = voteengine::Pallet::<Runtime>::next_proposal_id();
         let proposer = roster[0].clone();
         crate::Destroy::propose_destroy(
             RawOrigin::Signed(proposer.clone()).into(), cid,
@@ -585,15 +598,15 @@ type BenchmarkCancellation = frame_support::storage::types::StorageValue<Benchma
 
 /// 只在基准构建中授权当前夹具的已通过提案取消。 / Authorize cancellation of the active fixture only in benchmark builds.
 pub struct BenchmarkVote;
-impl engingcore::InternalVoteResultCallback for BenchmarkVote {
-    fn on_internal_vote_finalized(_: u128, _: bool) -> Result<engingcore::ProposalExecutionOutcome, sp_runtime::DispatchError> {
-        Ok(engingcore::ProposalExecutionOutcome::Ignored)
+impl voteengine::InternalVoteResultCallback for BenchmarkVote {
+    fn on_internal_vote_finalized(_: u128, _: bool) -> Result<voteengine::ProposalExecutionOutcome, sp_runtime::DispatchError> {
+        Ok(voteengine::ProposalExecutionOutcome::Ignored)
     }
-    fn can_cancel_passed_proposal(id: u128) -> Result<engingcore::ProposalCancelDecision, sp_runtime::DispatchError> {
+    fn can_cancel_passed_proposal(id: u128) -> Result<voteengine::ProposalCancelDecision, sp_runtime::DispatchError> {
         if BenchmarkCancellation::get() == Some(id) {
-            Ok(engingcore::ProposalCancelDecision::Allow)
+            Ok(voteengine::ProposalCancelDecision::Allow)
         } else {
-            Ok(engingcore::ProposalCancelDecision::Ignored)
+            Ok(voteengine::ProposalCancelDecision::Ignored)
         }
     }
 }

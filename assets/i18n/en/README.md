@@ -22,7 +22,7 @@ Based on the concept of "citizens build the country and citizens govern the coun
 
 > This README introduces the source code capabilities of the current repository. The actual available services depend on the installation package, running Runtime, supporting wallet version and on-chain activation status. The release of node software and the upgrade of on-chain protocols are carried out separately.
 
-![OnChina submits business operations through the node, which handles networking and verification; Runtime executes chain rules. Mobile apps, offline wallets and the SDK have separate responsibilities](architecture.svg)
+![OnState submits business operations through the node, which handles networking and verification; Runtime executes chain rules. Mobile apps, offline wallets and the SDK have separate responsibilities](architecture.svg)
 
 ## Start with your purpose
 
@@ -30,7 +30,7 @@ Based on the concept of "citizens build the country and citizens govern the coun
 |---|---|
 | Use your wallet, transfer, check assets and trade | [Download a node and get started](#start); for the mobile terminal, see also [CitizenApp](https://github.com/crcfrcn/citizenapp) |
 | Participate in network synchronization, saving history or mining | [Run a node](#deploy) |
-| Handle registration, organization, position or proposal business | [Open OnChina](#onchina) |
+| Handle registration, organization, position or proposal business | [Open OnState](#onstate) |
 | Issuing and deploying the country’s CitizenChain | [National chain deployment](#national) |
 | Understand the philosophy, monetary system and governance rules | [Read the whitepaper](../../../CitizenChainWhitepaper.md) |
 | Develop nodes, on-chain modules or institutional business | [Architecture and source layout](#architecture) |
@@ -56,7 +56,7 @@ Each national CitizenChain issues only its own native currency through its nativ
 
 ### 1. Install the node package that matches your device
 
-Open the [Official releases](https://github.com/crcfrcn/citizenchain/releases) and select the attachment according to the platform name and CPU architecture. The node installation package includes the node program, desktop terminal and supporting components required by OnChina.
+Open the [Official releases](https://github.com/crcfrcn/citizenchain/releases) and select the attachment according to the platform name and CPU architecture. The node installation package includes the node program, desktop terminal and supporting components required by OnState.
 
 | Platform | CPU architecture | Post attachment |
 |---|---|---|
@@ -82,7 +82,7 @@ The country logo at the top reflects the actual running chain; the language menu
 | **transaction record** | Check the confirmation status and execution results after submission |
 | **mining** | Check the mining status and node computing power, and configure the participation method as needed |
 | **National Reserve Committee/Provincial Reserve Committee/Provincial Reserve Bank** | Authorized personnel handle corresponding organizational governance services |
-| **OnChina** | Start and open the institutional business platform |
+| **OnState** | Start and open the institutional business platform |
 | **Set** | View node mode, key, reward account and device authentication related settings |
 | **White Paper / Civil Constitution** | Read the project philosophy and public rules |
 
@@ -94,11 +94,11 @@ The cold account can add the address in the wallet management, and **CitizenWall
 
 When handling funds or management business, check the chain, account, payee, amount, fee and specific action, and then follow the prompts to complete the signature. After submission, check the results on the transaction record or proposal page; "Submitted" means that the transaction has been sent, and the actual effectiveness is subject to on-chain execution and final confirmation.
 
-<a id="onchina"></a>
+<a id="onstate"></a>
 
-### Institutional staff: Enter OnChina
+### Institutional staff: Enter OnState
 
-On the node **OnChina → start OnChina**, click the page entry to open the workbench in the system browser. When connecting for the first time, follow the interface prompts to complete the trusted connection settings, use your wallet to scan the QR code to log in, and then select the organization and position for which you have a valid position.
+On the node **OnState → start OnState**, click the page entry to open the workbench in the system browser. When connecting for the first time, follow the interface prompts to complete the trusted connection settings, use your wallet to scan the QR code to log in, and then select the organization and position for which you have a valid position.
 
 | module | Main purpose |
 |---|---|
@@ -107,7 +107,7 @@ On the node **OnChina → start OnChina**, click the page entry to open the work
 | Judicial Yuan | Organization, position, personnel and account workbench, as well as business entrances opened according to permissions |
 | Private institutions | This organization’s information, positions, accounts and accessed exclusive services |
 
-The platform opens functions according to the authorization on the chain. The complete real-name file is stored locally in the registry, and matters involving changes on the chain are signed by the wallet and verified by Runtime. For details, see [OnChina guide](../../../CitizenChainOnChina.md).
+The platform opens functions according to the authorization on the chain. The complete real-name file is stored locally in the registry, and matters involving changes on the chain are signed by the wallet and verified by Runtime. For details, see [OnState guide](../../../CitizenChainOnState.md).
 
 ## Cross-chain transfer and same-wallet exchange
 
@@ -176,7 +176,7 @@ The country directory for this example is `$CC_BASE/citizenchain-cn/`. `--base-p
 | P2P | `30333`, WSS transmission | Node discovery, network propagation of blocks and transactions |
 | Native RPC | `https://127.0.0.1:9944` | Client query and transaction submission, using node’s TLS connection |
 | External HTTPS RPC | Deployed and registered by the country | Provide required query, proof reading and transaction submission capabilities to compatible chains |
-| OnChina | Displayed by the platform page | Institutional business portal in browser |
+| OnState | Displayed by the platform page | Institutional business portal in browser |
 
 P2P and RPC each have their uses. The cross-chain backend locates the peer RPC according to CC58, which is verified by runtime verification at both ends; the method scope, certificate and access policy of the public RPC are configured according to the deployment document.
 
@@ -209,7 +209,7 @@ For the complete modification path, creation generation, deployment command and 
 |---|---|---|
 | [`node/`](../../../node/) | Node program Node | Rust, libp2p, RocksDB; PoW block generation, GRANDPA finality wiring, constitution guard and node guard; Tauri / React desktop |
 | [`runtime/`](../../../runtime/) | Runtime Runtime | Based on Polkadot SDK / FRAME, using WASM to implement identity, account, asset, issuance, institution, voting, legislation and governance rules |
-| [`onchina/`](../../../onchina/) | OnChina OnChina | Rust/Axum, PostgreSQL, React; modular organizational workbench, login, business management and local data management |
+| [`onstate/`](../../../onstate/) | OnState OnState | Rust/Axum, PostgreSQL, React; modular organizational workbench, login, business management and local data management |
 
 PoW is responsible for generating blocks, and GRANDPA is responsible for final confirmation. Native account transactions adopt signature rules according to the on-chain stage: sr25519 and ML-DSA-65 are supported in the genesis stage, and ML-DSA-65 is used in the runtime; wallets and nodes must match the stage rules of the target chain.
 
@@ -228,12 +228,12 @@ citizenchain/
 │   └── src/                    # Node hosting, RPC, startup and lifecycle
 ├── runtime/
 │   ├── genesis/             # Sharing type, country data, identity, fees and other rules
-│   ├── transaction/crosschain/ # Transfer protocol and upstream AMM thin adaptation
-│   ├── votingengine/           # Shared voting engine
+│   ├── trade/crosschain/ # Transfer protocol and upstream AMM thin adaptation
+│   ├── vote/           # Shared voting engine
 │   ├── entity/                 # Public and private institutions
 │   ├── governance/             # Upgrade, destroy and verify key management
 │   └── issuance/               # Various distribution modules
-├── onchina/                    # Platform host and institutional business module
+├── onstate/                    # Platform host and institutional business module
 ├── assets/                     # readme/ illustrations and icons/ product icons
 ├── chains/                     # Chain regulations documents of each country
 ├── crates/                     # Shared components in this repository
@@ -265,7 +265,7 @@ node scripts/build.mjs linux-amd
 
 **Select one command at a time that matches your build host and CPU architecture.** These are the build entries after configuring dependencies. Non-native dedicated builds need to prepare the PostgreSQL distribution directory `CITIZENCHAIN_PG_DIST`, Protoc path and other environments according to the corresponding workflow; macOS formal signature, notarization and release on each platform use workflow configuration. The product is located at `target/build/<平台>/artifact/`.
 
-The complete installation package consists of scripts to assemble nodes, front-ends, OnChina modules and running resources. For specific commands for development and testing, you can continue to view [Node guide](../../../CitizenChainNode.md), [Runtime guide](../../../CitizenChainRuntime.md) and the corresponding workflow.
+The complete installation package consists of scripts to assemble nodes, front-ends, OnState modules and running resources. For specific commands for development and testing, you can continue to view [Node guide](../../../CitizenChainNode.md), [Runtime guide](../../../CitizenChainRuntime.md) and the corresponding workflow.
 
 <a id="docs"></a>
 
@@ -277,7 +277,7 @@ The complete installation package consists of scripts to assemble nodes, front-e
 | [CitizenChain deployment checklist](../../../CitizenChainDeployment.md) | National Fork adaptation, creation, node, RPC, interoperability and acceptance |
 | [Node guide](../../../CitizenChainNode.md) | Nodes, wallets, mining, institutions and desktop functions |
 | [Runtime guide](../../../CitizenChainRuntime.md) | On-chain identity, assets, institutions, voting and public rules |
-| [OnChina guide](../../../CitizenChainOnChina.md) | Organization workbench, login, position and business processing |
+| [OnState guide](../../../CitizenChainOnState.md) | Organization workbench, login, position and business processing |
 
 ## Participate in development and licensing
 

@@ -1,0 +1,27 @@
+[package]
+name = "onpsql"
+description = "公民链节点共享的 PostgreSQL 实例与机构数据库"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+postgres = { version = "0.19", features = ["with-chrono-0_4", "with-serde_json-1"] }
+private = { path = "../private" }
+genesis = { path = "../../runtime/genesis" }
+sha2 = "=0.10.9"
+hex = "=0.4.3"
+tracing = "0.1"
+tokio = { version = "=1.53.1", features = ["rt"] }
+chrono = { version = "0.4", features = ["serde"] }
+serde_json = "=1.0.151"
+serde = { version = "=1.0.229", features = ["derive"] }
+
+[dev-dependencies]
+uuid = { version = "1", features = ["v4"] }
+tracing-subscriber = "0.3"

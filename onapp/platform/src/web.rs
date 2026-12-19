@@ -1,0 +1,575 @@
+//! 模块 HTTPS、统一登录、自主登记挂载及机构站点代理。
+
+use crate::{modules::Config, self_registration, session::*};
+use axum::{
+    Json, Router,
+    extract::{DefaultBodyLimit, Path, Query, Request, State},
+    http::{
+        HeaderMap, Method, StatusCode,
+        header::{self, COOKIE, HOST, ORIGIN, SET_COOKIE},
+    },
+    middleware::{self, Next},
+    response::{Html, IntoResponse, Redirect, Response},
+    routing::{any, get, post},
+};
+use serde::Deserialize;
+use serde_json::json;
+use std::{collections::BTreeMap, net::TcpListener, sync::Arc, time::Duration};
+use tokio::sync::{Mutex, oneshot, watch};
+use tower_http::services::ServeDir;
+use uuid::Uuid;
+
+const FLOW: &str = "__Host-onapp-flow";
+const TOKEN: &str = "__Host-onapp-session";
+const INSTANCE: &str = "x-onapp-instance";
+type HttpError = (StatusCode, Json<serde_json::Value>);
+pub(crate) type Http<T> = Result<T, HttpError>;
+
+pub(crate) fn fail(code: StatusCode, message: impl Into<String>) -> HttpError {
+    (code, Json(json!({"message": message.into()})))
+}
+
+pub(crate) fn invalid(error: String) -> HttpError {
+    fail(StatusCode::BAD_REQUEST, error)
+}
+
+#[derive(Clone)]
+pub(crate) struct App {
+    config: Arc<Config>,
+    pub(crate) auth: Auth,
+    pub(crate) module: Arc<dyn crate::modules::Backend>,
+    pub(crate) staff: Arc<Mutex<BTreeMap<String, (i64, Arc<dyn crate::modules::Employee>)>>>,
+    instance: String,
+}
+
+impl App {
+    pub(crate) fn new(
+        config: Config,
+        auth: Auth,
+        module: Arc<dyn crate::modules::Backend>,
+    ) -> Self {
+        Self {
+            config: Arc::new(config),
+            auth,
+            module,
+            staff: Arc::default(),
+            instance: Uuid::new_v4().simple().to_string(),
+        }
+    }
+}
+
+pub(crate) async fn serve(
+    config: Config,
+    store: onpsql::Store,
+    parent: oneshot::Receiver<()>,
+) -> Result<(), String> {
+    let _ = rustls::crypto::ring::default_provider().install_default();
+    let (stop, mut stopping) = watch::channel(false);
+    tokio::spawn(async move {
+        let _ = parent.await;
+        let _ = stop.send(true);
+    });
+    let managed = config.listen.port() == 0;
+    let mut enrollment = None;
+    let certificate = if managed {
+        let host = config.origin.host_str().ok_or("链上应用缺少域名")?;
+        let directory = config.certificate.parent().ok_or("模块证书目录无效")?;
+        let data = config.data.parent().ok_or("链上应用数据目录无效")?;
+        let manager = onstate::ApplicationCertificate::new(host, directory, data)?;
+        let certificate = manager.prepare(stopping.clone()).await?;
+        enrollment = Some(manager);
+        certificate
+    } else {
+        axum_server::tls_rustls::RustlsConfig::from_pem_file(&config.certificate, &config.key)
+            .await.map_err(|_| "模块 HTTPS 证书或私钥无效")?
+    };
+    let listener = TcpListener::bind(config.listen)
+        .map_err(|error| format!("模块 HTTPS 监听 {} 不可用: {error}", config.listen))?;
+    let address = listener.local_addr().map_err(|error| error.to_string())?;
+    listener
+        .set_nonblocking(true)
+        .map_err(|error| error.to_string())?;
+    let origin = config.origin.clone();
+    let view = onstate::chain_runtime::FinalizedChainView::connect().await?;
+    let auth = Auth {
+        store,
+        genesis: view.genesis(),
+        module_id: Arc::from(config.module.id.as_str()),
+        origin: Arc::from(origin.origin().ascii_serialization()),
+    };
+    let module = crate::modules::backend(&config, &auth.store)?;
+    module.verify()?;
+    let state = App::new(config, auth, module);
+    let id = state.config.module.id.clone();
+    let handle = axum_server::Handle::new();
+    let renewal_config = certificate.clone();
+    let renewal_cancel = stopping.clone();
+    let renewal = async move {
+        match enrollment {
+            Some(manager) => manager.maintain(renewal_config, renewal_cancel).await,
+            None => std::future::pending::<Result<(), String>>().await,
+        }
+    };
+    let mut shutdown = stopping.clone();
+    let server = axum_server::from_tcp_rustls(listener, certificate.clone())
+        .map_err(|e| e.to_string())?
+        .handle(handle.clone())
+        .serve(router(state.clone()).into_make_service());
+    tokio::pin!(server);
+    let check = async {
+        handle.listening().await.ok_or("模块 HTTPS 未监听")?;
+        // 给回环宿主用真实域名进行 TLS 核验，转发表发布在就绪回执之后。
+        let mut url = origin.join("api/onapp/health").map_err(|error| error.to_string())?;
+        let mut client = reqwest::Client::builder()
+            .no_proxy()
+            .redirect(reqwest::redirect::Policy::none())
+            .timeout(Duration::from_secs(4));
+        let authority = origin.host_str().ok_or("链上应用缺少域名")?;
+        if managed {
+            url.set_port(Some(address.port())).map_err(|_| "模块回环端口无效")?;
+            client = client.resolve(authority, address);
+        }
+        let client = client.build().map_err(|error| error.to_string())?;
+        let mut request = client.get(url);
+        if managed {
+            request = request.header(HOST, authority);
+        }
+        let response = request.send().await
+            .map_err(|_| "模块 HTTPS 未通过域名与证书核验".to_string())?;
+        let instance = response
+            .headers()
+            .get(INSTANCE)
+            .and_then(|value| value.to_str().ok());
+        if response.status() != StatusCode::NO_CONTENT || instance != Some(state.instance.as_str())
+        {
+            return Err("模块网址没有指向本次启动的宿主".into());
+        }
+        Ok::<_, String>(())
+    };
+    tokio::select! {
+        result=&mut server => return result.map_err(|e|e.to_string()),
+        _=shutdown.wait_for(|stopped| *stopped) => return Ok(()),
+        result=check => result?,
+    }
+    println!("{}", json!({"onapp_ready":id,"address":managed.then_some(address)}));
+    tokio::select! {
+        result=&mut server => result.map_err(|e|e.to_string()),
+        _=stopping.wait_for(|stopped| *stopped) => {
+            handle.graceful_shutdown(Some(Duration::from_secs(6)));
+            (&mut server).await.map_err(|e|e.to_string())
+        }
+        result=renewal => {
+            handle.graceful_shutdown(Some(Duration::from_secs(6)));
+            (&mut server).await.map_err(|e|e.to_string())?;
+            result
+        }
+    }
+}
+
+pub(crate) fn router(state: App) -> Router {
+    let router = Router::new()
+        .route("/", get(page))
+        .route("/login", get(page))
+        .route("/register", get(page))
+        .route("/staff", get(page))
+        .nest("/api/staff", crate::staff::router())
+        .route(
+            "/api/onapp/health",
+            get(|State(app): State<App>| async move {
+                ([(INSTANCE, app.instance)], StatusCode::NO_CONTENT)
+            }),
+        )
+        .route("/api/onapp/boot", get(boot))
+        .route("/api/onapp/challenge", post(challenge))
+        .route("/api/onapp/login", post(login))
+        .route("/api/onapp/logout", post(logout))
+        .route("/api/registration/cities", get(cities))
+        .route("/api/registration/choices", get(choices))
+        .route("/api/registration/city-registry", get(registry))
+        .route("/api/registration/parent", get(parent))
+        .route("/api/registration/representative", get(representative))
+        .route("/api/registration/administrator", get(administrator))
+        .route("/api/registration/name-proof", post(name_proof))
+        .route("/api/registration/prepare", post(prepare))
+        .route("/api/registration/submit", post(submit))
+        .route("/api/registration/status/{id}", get(status))
+        .nest_service(
+            "/onapp-assets/assets",
+            ServeDir::new(state.config.assets.join("assets")),
+        )
+        .route("/{*path}", any(proxy));
+    let router = if crate::modules::is_workspace(&state.config.module.id) {
+        router.route(crate::modules::WORKSPACE, get(page))
+    } else {
+        router
+    };
+    router.layer(DefaultBodyLimit::max(64 * 1024))
+        .layer(middleware::from_fn(private_replies))
+        .layer(middleware::from_fn_with_state(state.clone(), public_host))
+        .with_state(state)
+}
+
+// 顾客域名先交给应用自己的入口。共用登录与管理员路由只在模块主机域名运行。
+async fn public_host(State(app): State<App>, request: Request, next: Next) -> Response {
+    let authority = request
+        .headers()
+        .get(HOST)
+        .and_then(|value| value.to_str().ok())
+        .or_else(|| request.uri().authority().map(|value| value.as_str()));
+    let Some(authority) = authority else {
+        return fail(StatusCode::BAD_REQUEST, "缺少应用访问域名").into_response();
+    };
+    let Ok(authority) = authority.parse::<axum::http::uri::Authority>() else {
+        return fail(StatusCode::BAD_REQUEST, "应用访问域名无效").into_response();
+    };
+    let Ok(origin) = reqwest::Url::parse(&format!("https://{authority}/")) else {
+        return fail(StatusCode::BAD_REQUEST, "应用访问域名无效").into_response();
+    };
+    if !origin.username().is_empty() || origin.password().is_some() {
+        return fail(StatusCode::BAD_REQUEST, "应用访问域名无效").into_response();
+    }
+    if origin.origin() == app.config.origin.origin() {
+        let path = request.uri().path();
+        if app.config.module.id == "personal"
+            && (matches!(path, "/register" | "/staff") || path.starts_with("/api/registration/")
+                || path.starts_with("/api/staff/"))
+        {
+            return StatusCode::NOT_FOUND.into_response();
+        }
+        return next.run(request).await;
+    }
+    app.module.public(origin, request).await.into_response()
+}
+
+async fn private_replies(request: Request, next: Next) -> Response {
+    let path = request.uri().path();
+    let private = path.starts_with("/api/onapp/")
+        || path.starts_with("/api/registration/")
+        || path.starts_with("/api/staff/");
+    let mut response = next.run(request).await;
+    if private {
+        response.headers_mut().insert(
+            header::CACHE_CONTROL,
+            axum::http::HeaderValue::from_static("no-store"),
+        );
+    }
+    response
+}
+
+fn cookie<'a>(headers: &'a HeaderMap, key: &str) -> Option<&'a str> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|line| line.split(';'))
+        .filter_map(|part| part.trim().split_once('='))
+        .find_map(|(name, value)| (name == key).then_some(value))
+}
+
+fn set_cookie(name: &str, value: &str, seconds: u32) -> String {
+    format!("{name}={value}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={seconds}")
+}
+
+pub(crate) fn same_origin(app: &App, headers: &HeaderMap) -> Http<()> {
+    if headers.get(ORIGIN).and_then(|v| v.to_str().ok()) != Some(app.auth.origin.as_ref()) {
+        return Err(fail(StatusCode::FORBIDDEN, "请求来源不是当前模块"));
+    }
+    Ok(())
+}
+
+pub(crate) async fn staff_manager(app: &App, headers: &HeaderMap) -> Http<Access> {
+    let token =
+        cookie(headers, TOKEN).ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "请先登录机构主机"))?;
+    app.auth
+        .staff_manager(token)
+        .await
+        .map_err(|_| fail(StatusCode::UNAUTHORIZED, "机构主机会话或管理岗位已失效"))
+}
+
+fn flow(headers: &HeaderMap) -> Http<&str> {
+    cookie(headers, FLOW).ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "请先打开模块登录页"))
+}
+
+fn scope(app: &App, headers: &HeaderMap) -> Http<self_registration::Scope> {
+    app.auth.scope(flow(headers)?).map_err(invalid)
+}
+
+async fn page(State(app): State<App>, headers: HeaderMap) -> Http<Response> {
+    let html = tokio::fs::read_to_string(app.config.assets.join("index.html"))
+        .await
+        .map_err(|_| fail(StatusCode::SERVICE_UNAVAILABLE, "缺少模块页面"))?;
+    let mut response = Html(html).into_response();
+    if cookie(&headers, FLOW)
+        .and_then(|v| Uuid::parse_str(v).ok())
+        .is_none()
+    {
+        let value = set_cookie(FLOW, &Uuid::new_v4().simple().to_string(), 86400);
+        response.headers_mut().insert(
+            SET_COOKIE,
+            value
+                .parse()
+                .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "设置会话失败"))?,
+        );
+    }
+    response.headers_mut().insert(
+        header::CACHE_CONTROL,
+        "no-store"
+            .parse()
+            .map_err(|_| fail(StatusCode::INTERNAL_SERVER_ERROR, "缓存标记错误"))?,
+    );
+    Ok(response)
+}
+
+async fn boot(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_json::Value>> {
+    let scope = scope(&app, &headers)?;
+    let signed = cookie(&headers, TOKEN)
+        .and_then(|token| app.auth.access(token).ok().flatten())
+        .is_some();
+    Ok(Json(
+        json!({"moduleId":scope.module_id,"name":app.config.module.name,"signed":signed,
+            "workbench":app.module.workbench(),"staff":app.module.staff_labels(),"links":app.module.links()}),
+    ))
+}
+
+async fn challenge(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(input): Json<Login>,
+) -> Http<Json<Challenge>> {
+    same_origin(&app, &headers)?;
+    if crate::modules::is_workspace(&app.config.module.id) {
+        return Err(fail(StatusCode::NOT_FOUND, "请使用当前应用的扫码登录入口"));
+    }
+    Ok(Json(
+        app.auth
+            .challenge(flow(&headers)?, input)
+            .await
+            .map_err(invalid)?,
+    ))
+}
+
+async fn login(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(input): Json<Signature>,
+) -> Http<Response> {
+    same_origin(&app, &headers)?;
+    if crate::modules::is_workspace(&app.config.module.id) {
+        return Err(fail(StatusCode::NOT_FOUND, "请使用当前应用的扫码登录入口"));
+    }
+    let token = app
+        .auth
+        .login(flow(&headers)?, input)
+        .await
+        .map_err(invalid)?;
+    Ok((
+        [(SET_COOKIE, set_cookie(TOKEN, &token, 900))],
+        Json(json!({"path":app.module.workbench()})),
+    )
+        .into_response())
+}
+
+async fn logout(State(app): State<App>, headers: HeaderMap) -> Http<Response> {
+    same_origin(&app, &headers)?;
+    if let Some(token) = cookie(&headers, TOKEN) {
+        if let Some(access) = app.auth.access(token).map_err(invalid)? {
+            app.module.logout(&access.digest).await;
+        }
+        app.auth.logout(token).map_err(invalid)?;
+    }
+    Ok(([(SET_COOKIE, set_cookie(TOKEN, "", 0))], Redirect::to("/")).into_response())
+}
+
+#[derive(Deserialize)]
+struct City {
+    province: String,
+    city: String,
+}
+#[derive(Deserialize)]
+struct Province {
+    province: String,
+}
+#[derive(Deserialize)]
+struct Cid {
+    cid: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct NameProof {
+    cid: String,
+    packet: onstate::chain_submit::SignedRegistrationName,
+}
+
+async fn choices(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_json::Value>> {
+    scope(&app, &headers)?;
+    Ok(Json(
+        json!({"kinds":self_registration::kinds(),"provinces":self_registration::provinces()}),
+    ))
+}
+
+async fn cities(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(input): Query<Province>,
+) -> Http<Json<Vec<self_registration::Choice>>> {
+    scope(&app, &headers)?;
+    Ok(Json(self_registration::cities(&input.province)))
+}
+
+async fn registry(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(input): Query<City>,
+) -> Http<Json<self_registration::Institution>> {
+    let scope = scope(&app, &headers)?;
+    Ok(Json(
+        (self_registration::SelfRegistration {
+            ports: &app.auth,
+            scope: &scope,
+        })
+        .city_registry(&input.province, &input.city)
+        .await
+        .map_err(invalid)?,
+    ))
+}
+
+async fn parent(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(input): Query<Cid>,
+) -> Http<Json<self_registration::Institution>> {
+    let scope = scope(&app, &headers)?;
+    Ok(Json(
+        (self_registration::SelfRegistration {
+            ports: &app.auth,
+            scope: &scope,
+        })
+        .parent(&input.cid)
+        .await
+        .map_err(invalid)?,
+    ))
+}
+
+async fn representative(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(input): Query<Cid>,
+) -> Http<Json<self_registration::PersonChoice>> {
+    let scope = scope(&app, &headers)?;
+    Ok(Json(
+        (self_registration::SelfRegistration {
+            ports: &app.auth,
+            scope: &scope,
+        })
+        .representative(&input.cid)
+        .await
+        .map_err(invalid)?,
+    ))
+}
+
+async fn administrator(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(input): Query<Cid>,
+) -> Http<Json<self_registration::PersonChoice>> {
+    let scope = scope(&app, &headers)?;
+    Ok(Json(
+        (self_registration::SelfRegistration {
+            ports: &app.auth,
+            scope: &scope,
+        })
+        .administrator(&input.cid)
+        .await
+        .map_err(invalid)?,
+    ))
+}
+
+async fn name_proof(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(input): Json<NameProof>,
+) -> Http<Json<serde_json::Value>> {
+    same_origin(&app, &headers)?;
+    let scope = scope(&app, &headers)?;
+    app.auth
+        .accept_registration_name(&scope, &input.cid, input.packet)
+        .await
+        .map_err(invalid)?;
+    Ok(Json(json!({"accepted":true})))
+}
+
+async fn prepare(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(draft): Json<self_registration::Draft>,
+) -> Http<Json<self_registration::Prepared>> {
+    same_origin(&app, &headers)?;
+    let scope = scope(&app, &headers)?;
+    Ok(Json(
+        (self_registration::SelfRegistration {
+            ports: &app.auth,
+            scope: &scope,
+        })
+        .prepare(draft)
+        .await
+        .map_err(invalid)?,
+    ))
+}
+
+async fn submit(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Json(input): Json<Signature>,
+) -> Http<Json<self_registration::Status>> {
+    same_origin(&app, &headers)?;
+    let scope = scope(&app, &headers)?;
+    Ok(Json(
+        (self_registration::SelfRegistration {
+            ports: &app.auth,
+            scope: &scope,
+        })
+        .submit(&input.request_id, &input.response)
+        .await
+        .map_err(invalid)?,
+    ))
+}
+
+async fn status(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Path(id): Path<String>,
+) -> Http<Json<self_registration::Status>> {
+    let scope = scope(&app, &headers)?;
+    Ok(Json(
+        (self_registration::SelfRegistration {
+            ports: &app.auth,
+            scope: &scope,
+        })
+        .status(&id)
+        .await
+        .map_err(invalid)?,
+    ))
+}
+
+async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
+    if !matches!(
+        *request.method(),
+        Method::GET | Method::HEAD | Method::OPTIONS
+    ) {
+        same_origin(&app, request.headers())?;
+    }
+    if crate::modules::is_workspace(&app.config.module.id) {
+        return app.module.application_api(request).await;
+    }
+    if *request.method() == Method::POST && app.module.upstream_logout(request.uri().path()) {
+        return logout(State(app), request.into_parts().0.headers).await;
+    }
+    let Some(token) = cookie(request.headers(), TOKEN) else {
+        return Ok(Redirect::to("/login").into_response());
+    };
+    let Some(access) = app.auth.access(token).map_err(invalid)? else {
+        return Ok(Redirect::to("/login").into_response());
+    };
+    app.module.admin(&access.cid, &access.digest, request).await
+}

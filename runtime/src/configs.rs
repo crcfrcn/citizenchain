@@ -157,6 +157,7 @@ impl frame_system::Config for Runtime {
     type MultiBlockMigrator = ();
     type MaxConsumers = frame_support::traits::ConstU32<16>;
     type SingleBlockMigrations = (
+        crate::migrations::MoveVoteEngineStorage,
         InitializePresidentialOffice,
         crate::migrations::RenameInstitutionPayAccounts,
         crate::migrations::MovePersonalThresholds,
@@ -353,6 +354,7 @@ impl privateentity::Config for Runtime {
     type OnchainFeeCharger =
         onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
     type RegistryAuthority = RuntimeRegistryAuthority;
+    type SelfRegistrationIdentity = RuntimeSelfRegistrationIdentity;
     type ChainPhase = RuntimeChainPhase;
     type MaxRoleEntries = MaxSnapshotVoters;
     type MaxCidNumberLength = ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>;
@@ -518,7 +520,7 @@ parameter_types! {
 impl election::Config for Runtime {}
 
 impl legislation::Config for Runtime {
-    type ActivationWeightBudget = engingcore::BlockWeightFraction<Runtime, 32>;
+    type ActivationWeightBudget = voteengine::BlockWeightFraction<Runtime, 32>;
     type RuntimeEvent = RuntimeEvent;
     // 立法投票引擎接真实 legislatevote sub-pallet(立法与宪法协议),投票端到端流程打通。 / The legislative voting engine connects the real legislatevote sub-pallet (legislation and constitutional agreement), and the voting end-to-end process is opened.
     type LegislateVoteEngine = LegislateVote;
@@ -539,7 +541,7 @@ type BenchmarkInternalVote = crate::benchmarks::BenchmarkVote;
 #[cfg(not(feature = "runtime-benchmarks"))]
 type BenchmarkInternalVote = ();
 
-impl engingcore::Config for Runtime {
+impl voteengine::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type MaxVoteNonceLength = ConstU32<64>;
     type MaxVoteSignatureLength = ConstU32<64>;
@@ -573,7 +575,7 @@ impl engingcore::Config for Runtime {
     type InternalVoteProvider = RuntimeInternalVoteProvider;
     type MaxSnapshotVoters = MaxSnapshotVoters;
     type TimeProvider = pallet_timestamp::Pallet<Runtime>;
-    type WeightInfo = engingcore::weights::SubstrateWeight<Runtime>;
+    type WeightInfo = voteengine::weights::SubstrateWeight<Runtime>;
     // 四类 timeout / cleanup / mode 终态副作用通过递归 Track tuple 派发。 / Four types of timeout / cleanup / mode end-state side effects are distributed by recursive Track tuple.
     type TrackHandlers = (
         InternalVote,
@@ -588,7 +590,7 @@ impl engingcore::Config for Runtime {
     type CitizenVoteResultCallback = CitizenVote;
 }
 
-// Sub-pallet Config 注入。共用基础设施 engingcore::Config 已 impl 完; / Sub-pallet Config injection. Shared infrastructure engingcore::Config has been completed;
+// Sub-pallet Config 注入。共用基础设施 voteengine::Config 已 impl 完; / Sub-pallet Config injection. Shared infrastructure voteengine::Config has been completed;
 // sub-pallet 各自 Config 需 RuntimeEvent + 自家 WeightInfo。 / Sub-pallet each Config requires RuntimeEvent + its own WeightInfo.
 impl internalvote::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;

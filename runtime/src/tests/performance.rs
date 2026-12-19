@@ -122,8 +122,8 @@ fn report_native_measurements_without_invented_budget() {
 fn policy_execution_and_maximum_creation_weights_fit_existing_runtime_budgets() {
     let budget = RuntimeBlockWeights::get().max_block;
     for weight in [
-        <publicentity::InternalVoteExecutor<Runtime> as engingcore::InternalVoteResultCallback>::execution_weight(),
-        <privateentity::InternalVoteExecutor<Runtime> as engingcore::InternalVoteResultCallback>::execution_weight(),
+        <publicentity::InternalVoteExecutor<Runtime> as voteengine::InternalVoteResultCallback>::execution_weight(),
+        <privateentity::InternalVoteExecutor<Runtime> as voteengine::InternalVoteResultCallback>::execution_weight(),
     ] {assert!(weight.all_lte(VotingMaintenanceBudget::get()));}
     let state=<publicentity::weights::SubstrateWeight<Runtime> as publicentity::weights::WeightInfo>::policy_state(64,256,1989,400);
     let creation=<publicentity::weights::SubstrateWeight<Runtime> as publicentity::weights::WeightInfo>::institution_governance()

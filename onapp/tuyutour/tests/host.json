@@ -1,0 +1,16 @@
+{
+  "origin": "https://tour.example.invalid",
+  "workbench": "/bookings",
+  "workflowMigrations": 6,
+  "booking": "book_onapp_fixture",
+  "bookings": [{"bookingNumber":"ONAPP-TRIP-1","status":"on_hold"}],
+  "states": ["on_hold","confirmed","cancelled"],
+  "routes": [
+    {"method":"GET","path":"/api/v1/admin/products","query":{"offset":"0","limit":"20"},"body":null,"write":false},
+    {"method":"GET","path":"/api/v1/availability/slots","query":{"productId":"prod_fixture","limit":"25"},"body":null,"write":false},
+    {"method":"GET","path":"/api/v1/admin/bookings","query":{"search":"ONAPP-TRIP","offset":"0","limit":"25"},"body":null,"write":false},
+    {"method":"GET","path":"/api/v1/bookings/book_onapp_fixture/travelers","body":null,"write":false},
+    {"method":"POST","path":"/api/v1/admin/bookings/book_onapp_fixture/confirm","body":{"note":"fixture"},"write":true},
+    {"method":"POST","path":"/api/v1/admin/bookings/book_onapp_fixture/cancel","body":{"note":null},"write":true}
+  ]
+}

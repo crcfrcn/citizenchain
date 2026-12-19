@@ -30,7 +30,7 @@
 |---|---|
 | 使用钱包、转账、查询资产和交易 | [下载安装节点并开始使用](#start)；移动端另见 [CitizenApp](https://github.com/crcfrcn/citizenapp) |
 | 参与网络同步、保存历史或挖矿 | [运行一个节点](#deploy) |
-| 办理登记、机构、岗位、提案或公民付业务 | [进入链上中国](#onchina) |
+| 办理登记、机构、岗位、提案或公民付业务 | [进入链上中国](#onstate) |
 | 发行和部署本国的公民链 | [国家链部署流程](#national) |
 | 了解理念、货币制度与治理规则 | [阅读白皮书](CitizenChainWhitepaper.md) |
 | 开发节点、链上模块或机构业务 | [查看架构和源码分工](#architecture) |
@@ -94,7 +94,7 @@ macOS 解压后运行包内安装器；Windows 运行安装程序；Linux 安装
 
 办理资金或治理业务时，核对链、账户、收款方、金额、费用和具体动作，再按提示完成签名。提交后在交易记录或提案页面查看结果；“已提交”表示交易已送出，实际生效以链上执行和最终确认为准。
 
-<a id="onchina"></a>
+<a id="onstate"></a>
 
 ### 机构人员：进入链上中国
 
@@ -107,7 +107,7 @@ macOS 解压后运行包内安装器；Windows 运行安装程序；Linux 安装
 | 司法院 | 机构、岗位、人员和账户工作台，以及按权限开放的业务入口 |
 | 私权机构 | 本机构资料、岗位、账户和已接入的专属业务 |
 
-平台按链上授权开放功能。完整实名档案保存在注册局本地，涉及链上变更的事项经钱包签名并由 Runtime 校验执行。详见[链上中国说明](CitizenChainOnChina.md)。
+平台按链上授权开放功能。完整实名档案保存在注册局本地，涉及链上变更的事项经钱包签名并由 Runtime 校验执行。详见[链上中国说明](CitizenChainOnState.md)。
 
 ## 跨链转账和同钱包兑换
 
@@ -209,7 +209,7 @@ P2P 与 RPC 各有用途。跨链后台按 CC58 定位对端 RPC，由两端 Run
 |---|---|---|
 | [`node/`](node/) | 节点程序 Node | Rust、libp2p、RocksDB；PoW 出块、GRANDPA 最终性接线、宪法守卫与节点守卫；Tauri / React 桌面端 |
 | [`runtime/`](runtime/) | 公民协议 Runtime | 基于 Polkadot SDK / FRAME，以 WASM 执行身份、账户、资产、发行、机构、投票、立法与治理规则 |
-| [`onchina/`](onchina/) | 链上中国 OnChina | Rust / Axum、PostgreSQL、React；模块化机构工作台、登录、业务办理与本地资料管理 |
+| [`onstate/`](onstate/) | 链上中国 OnState | Rust / Axum、PostgreSQL、React；模块化机构工作台、登录、业务办理与本地资料管理 |
 
 PoW 负责出块，GRANDPA 负责最终性确认。原生账户交易按链上阶段采用签名规则：创世期支持 sr25519 与 ML-DSA-65，运行期采用 ML-DSA-65；钱包和节点须与目标链的阶段规则匹配。
 
@@ -228,12 +228,12 @@ citizenchain/
 │   └── src/                    # 节点宿主、RPC、启动与生命周期
 ├── runtime/
 │   ├── genesis/                # 创世阶段、共享协议规则与跨端金标
-│   ├── transaction/crosschain/ # 转账协议与上游 AMM 薄适配
-│   ├── votingengine/           # 共用投票引擎
+│   ├── trade/crosschain/ # 转账协议与上游 AMM 薄适配
+│   ├── vote/                   # VoteEngine（Runtime 9）与各类投票模块
 │   ├── entity/                 # 公权与私权机构
 │   ├── govern/                 # 升级、销毁与系统管理
 │   └── issuance/               # 各类发行模块
-├── onchina/                    # 平台宿主与机构业务模块
+├── onstate/                    # 平台宿主与机构业务模块
 ├── assets/                     # readme/ 说明配图与 icons/ 产品图标
 ├── chains/                     # 各国家的链规文件
 ├── crates/                     # 本仓库共享组件
@@ -265,7 +265,7 @@ node scripts/build.mjs linux-amd
 
 **每次选择与你的构建宿主及 CPU 架构匹配的一条命令。** 这些是配好依赖后的构建入口。非本机专用构建需按对应工作流准备 PostgreSQL 分发目录 `CITIZENCHAIN_PG_DIST`、Protoc 路径等环境；macOS 正式签名、公证与各平台发布使用工作流配置。产物位于 `target/build/<平台>/artifact/`。
 
-完整安装包由脚本装配节点、前端、OnChina 模块及运行资源。开发和测试的具体命令可继续查看 [Node 说明](CitizenChainNode.md)、[Runtime 说明](CitizenChainRuntime.md)及对应工作流。
+完整安装包由脚本装配节点、前端、OnState 模块及运行资源。开发和测试的具体命令可继续查看 [Node 说明](CitizenChainNode.md)、[Runtime 说明](CitizenChainRuntime.md)及对应工作流。
 
 <a id="docs"></a>
 
@@ -277,7 +277,7 @@ node scripts/build.mjs linux-amd
 | [公民链部署清单](CitizenChainDeployment.md) | 本国 Fork 适配、创世、节点、RPC、互通及验收 |
 | [节点说明](CitizenChainNode.md) | 节点、钱包、挖矿、机构及桌面功能 |
 | [Runtime 说明](CitizenChainRuntime.md) | 链上身份、资产、机构、投票与公共规则 |
-| [链上中国说明](CitizenChainOnChina.md) | 机构工作台、登录、岗位与业务办理 |
+| [链上中国说明](CitizenChainOnState.md) | 机构工作台、登录、岗位与业务办理 |
 
 ## 参与开发与许可证
 

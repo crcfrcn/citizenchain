@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn legacy_institution_configuration_proposals_cannot_execute() {
     use codec::Encode as _;
-    use engingcore::{InternalVoteResultCallback, ProposalExecutionOutcome};
+    use voteengine::{InternalVoteResultCallback, ProposalExecutionOutcome};
     use entitybase::{InstitutionGovernanceAction, InstitutionGovernanceProposal, InstitutionRoleMutation};
 
     new_test_ext().execute_with(|| {
@@ -30,18 +30,18 @@ fn legacy_institution_configuration_proposals_cannot_execute() {
                 let mut data = tag.to_vec();
                 data.push(index);
                 data.extend(payload);
-                let data: frame_support::BoundedVec<u8, <Runtime as engingcore::Config>::MaxProposalDataLen> =
+                let data: frame_support::BoundedVec<u8, <Runtime as voteengine::Config>::MaxProposalDataLen> =
                     data.try_into().unwrap();
-                engingcore::ProposalData::<Runtime>::insert(id, &data);
-                engingcore::CallbackExecutionScopes::<Runtime>::insert(id, ());
+                voteengine::ProposalData::<Runtime>::insert(id, &data);
+                voteengine::CallbackExecutionScopes::<Runtime>::insert(id, ());
                 let outcome = if tag == publicentity::MODULE_TAG {
                     publicentity::InternalVoteExecutor::<Runtime>::on_internal_vote_finalized(id, true)
                 } else {
                     privateentity::InternalVoteExecutor::<Runtime>::on_internal_vote_finalized(id, true)
                 };
-                engingcore::CallbackExecutionScopes::<Runtime>::remove(id);
+                voteengine::CallbackExecutionScopes::<Runtime>::remove(id);
                 assert_eq!(outcome.unwrap(), ProposalExecutionOutcome::FatalFailed);
-                assert_eq!(engingcore::ProposalData::<Runtime>::get(id), Some(data));
+                assert_eq!(voteengine::ProposalData::<Runtime>::get(id), Some(data));
             }
         }
     });
@@ -58,7 +58,7 @@ fn joint_vote_benchmark_callback_ignores_execution_without_mutating_issuance() {
 
         assert!(matches!(
             RuntimeJointVoteResultCallback::on_joint_vote_finalized(proposal_id, true),
-            Ok(engingcore::ProposalExecutionOutcome::Ignored)
+            Ok(voteengine::ProposalExecutionOutcome::Ignored)
         ));
         assert_eq!(
             resolutionissue::pallet::VotingProposalCount::<Runtime>::get(),
@@ -121,21 +121,21 @@ fn joint_vote_callback_routes_to_resolution_issuance_and_executes() {
         encoded.extend_from_slice(&data.encode());
         let bounded_data: frame_support::BoundedVec<
             u8,
-            <Runtime as engingcore::Config>::MaxProposalDataLen,
+            <Runtime as voteengine::Config>::MaxProposalDataLen,
         > = encoded.try_into().expect("proposal data bound");
-        let owner: frame_support::BoundedVec<u8, <Runtime as engingcore::Config>::MaxModuleTagLen> =
+        let owner: frame_support::BoundedVec<u8, <Runtime as voteengine::Config>::MaxModuleTagLen> =
             resolutionissue::MODULE_TAG
                 .to_vec()
                 .try_into()
                 .expect("module tag bound");
-        engingcore::ProposalData::<Runtime>::insert(proposal_id, bounded_data);
-        engingcore::ProposalOwner::<Runtime>::insert(proposal_id, owner);
-        engingcore::Proposals::<Runtime>::insert(
+        voteengine::ProposalData::<Runtime>::insert(proposal_id, bounded_data);
+        voteengine::ProposalOwner::<Runtime>::insert(proposal_id, owner);
+        voteengine::Proposals::<Runtime>::insert(
             proposal_id,
-            engingcore::Proposal {
-                kind: engingcore::PROPOSAL_KIND_JOINT,
-                stage: engingcore::STAGE_JOINT,
-                status: engingcore::STATUS_PASSED,
+            voteengine::Proposal {
+                kind: voteengine::PROPOSAL_KIND_JOINT,
+                stage: voteengine::STAGE_JOINT,
+                status: voteengine::STATUS_PASSED,
                 internal_code: None,
                 actor_cid_number: Some(
                     COUNTRY_CB[0]
@@ -153,12 +153,12 @@ fn joint_vote_callback_routes_to_resolution_issuance_and_executes() {
         );
 
         resolutionissue::pallet::VotingProposalCount::<Runtime>::put(1u32);
-        engingcore::CallbackExecutionScopes::<Runtime>::insert(proposal_id, ());
+        voteengine::CallbackExecutionScopes::<Runtime>::insert(proposal_id, ());
         assert_ok!(RuntimeJointVoteResultCallback::on_joint_vote_finalized(
             proposal_id,
             true
         ));
-        engingcore::CallbackExecutionScopes::<Runtime>::remove(proposal_id);
+        voteengine::CallbackExecutionScopes::<Runtime>::remove(proposal_id);
 
         // 验证 VotingProposalCount 已递减 / Verify that VotingProposalCount has decreased
         assert_eq!(
@@ -215,7 +215,7 @@ fn resolution_destro_internal_vote_flow_executes_destroy_and_reduces_issuance() 
             destroy_amount,
         ));
 
-        let pid = VotingEngine::next_proposal_id().saturating_sub(1);
+        let pid = VoteEngine::next_proposal_id().saturating_sub(1);
 
         // 提案人 admins[0] 在 propose_destroy 时已自动计一票,从 admins[1] 起补足到阈值 13。 / The proponent admins[0] has automatically counted one vote at the time of propose_destroy, and it is replenished from admins [1] to the threshold of 13.
         for i in 1..13 {
@@ -235,10 +235,10 @@ fn resolution_destro_internal_vote_flow_executes_destroy_and_reduces_issuance() 
         }
         // 投票判定与业务执行已解耦；当前区块维护钩子消费 PASSED 执行队列。 / Voting judgment and business execution have been decoupled; the current block maintenance hook consumption PASSED execution queue.
         let now = System::block_number();
-        <VotingEngine as frame_support::traits::Hooks<BlockNumber>>::on_initialize(now);
+        <VoteEngine as frame_support::traits::Hooks<BlockNumber>>::on_initialize(now);
 
-        // 提案数据由 engingcore 延迟清理，执行后仍保留 / The proposal data is delayed by engingcore and will be retained after execution.
-        assert!(VotingEngine::get_proposal_data(pid).is_some());
+        // 提案数据由 voteengine 延迟清理，执行后仍保留 / The proposal data is delayed by voteengine and will be retained after execution.
+        assert!(VoteEngine::get_proposal_data(pid).is_some());
 
         assert_eq!(
             Balances::free_balance(&nrc_account),
@@ -267,7 +267,7 @@ fn joint_vote_callback_missing_proposal_and_runtime_upgrade_route() {
         // 不存在的提案 ID 应返回错误 / The non-existent proposal ID should return an error
         assert!(RuntimeJointVoteResultCallback::on_joint_vote_finalized(999_999, true).is_err());
 
-        // 测试中直接写入 engingcore 存储；生产路径必须走 create_*_with_data 原子入口。 / Write directly to the engingcore storage in the test; the production path must go through the create_*_with_data atomic entrance.
+        // 测试中直接写入 voteengine 存储；生产路径必须走 create_*_with_data 原子入口。 / Write directly to the voteengine storage in the test; the production path must go through the create_*_with_data atomic entrance.
         let proposal_id = 7u128;
         let proposer = AccountId::new(fixture_seat_wallets(COUNTRY_CB[0].cid_number)[0]);
         let reason: upgrade::pallet::ReasonOf<Runtime> =
@@ -296,37 +296,37 @@ fn joint_vote_callback_missing_proposal_and_runtime_upgrade_route() {
         encoded.extend_from_slice(&codec::Encode::encode(&proposal));
         let bounded_data: frame_support::BoundedVec<
             u8,
-            <Runtime as engingcore::Config>::MaxProposalDataLen,
+            <Runtime as voteengine::Config>::MaxProposalDataLen,
         > = encoded.try_into().expect("proposal data bound");
-        let owner: frame_support::BoundedVec<u8, <Runtime as engingcore::Config>::MaxModuleTagLen> =
+        let owner: frame_support::BoundedVec<u8, <Runtime as voteengine::Config>::MaxModuleTagLen> =
             upgrade::MODULE_TAG
                 .to_vec()
                 .try_into()
                 .expect("module tag bound");
-        engingcore::ProposalData::<Runtime>::insert(proposal_id, bounded_data);
-        engingcore::ProposalOwner::<Runtime>::insert(proposal_id, owner);
+        voteengine::ProposalData::<Runtime>::insert(proposal_id, bounded_data);
+        voteengine::ProposalOwner::<Runtime>::insert(proposal_id, owner);
         let code_vec = code.into_inner();
         let object_len = u32::try_from(code_vec.len()).expect("runtime code length fits u32");
         let object_hash = <Runtime as frame_system::Config>::Hashing::hash(&code_vec);
         let bounded_object: frame_support::BoundedVec<
             u8,
-            <Runtime as engingcore::Config>::MaxProposalObjectLen,
+            <Runtime as voteengine::Config>::MaxProposalObjectLen,
         > = code_vec.try_into().expect("runtime code object bound");
-        engingcore::ProposalObject::<Runtime>::insert(proposal_id, bounded_object);
-        engingcore::ProposalObjectMeta::<Runtime>::insert(
+        voteengine::ProposalObject::<Runtime>::insert(proposal_id, bounded_object);
+        voteengine::ProposalObjectMeta::<Runtime>::insert(
             proposal_id,
-            engingcore::ProposalObjectMetadata {
+            voteengine::ProposalObjectMetadata {
                 kind: upgrade::pallet::PROPOSAL_OBJECT_KIND_RUNTIME_WASM,
                 object_len,
                 object_hash,
             },
         );
-        engingcore::Proposals::<Runtime>::insert(
+        voteengine::Proposals::<Runtime>::insert(
             proposal_id,
-            engingcore::Proposal {
-                kind: engingcore::PROPOSAL_KIND_JOINT,
-                stage: engingcore::STAGE_JOINT,
-                status: engingcore::STATUS_REJECTED,
+            voteengine::Proposal {
+                kind: voteengine::PROPOSAL_KIND_JOINT,
+                stage: voteengine::STAGE_JOINT,
+                status: voteengine::STATUS_REJECTED,
                 internal_code: None,
                 actor_cid_number: Some(
                     COUNTRY_CB[0]
@@ -343,13 +343,13 @@ fn joint_vote_callback_missing_proposal_and_runtime_upgrade_route() {
             },
         );
 
-        // 回调拒绝后，业务摘要保持创建时快照，终态由 engingcore 统一维护。 / After the callback is rejected, the business summary maintains the snapshot at the time of creation, and the final state is maintained by engingcore.
-        engingcore::CallbackExecutionScopes::<Runtime>::insert(proposal_id, ());
+        // 回调拒绝后，业务摘要保持创建时快照，终态由 voteengine 统一维护。 / After the callback is rejected, the business summary maintains the snapshot at the time of creation, and the final state is maintained by voteengine.
+        voteengine::CallbackExecutionScopes::<Runtime>::insert(proposal_id, ());
         let outcome = RuntimeJointVoteResultCallback::on_joint_vote_finalized(proposal_id, false)
             .expect("upgrade callback should succeed");
-        engingcore::CallbackExecutionScopes::<Runtime>::remove(proposal_id);
-        assert_eq!(outcome, engingcore::ProposalExecutionOutcome::Executed);
-        let raw = engingcore::Pallet::<Runtime>::get_proposal_data(proposal_id)
+        voteengine::CallbackExecutionScopes::<Runtime>::remove(proposal_id);
+        assert_eq!(outcome, voteengine::ProposalExecutionOutcome::Executed);
+        let raw = voteengine::Pallet::<Runtime>::get_proposal_data(proposal_id)
             .expect("proposal data should exist");
         let tag = upgrade::MODULE_TAG;
         assert!(
@@ -360,10 +360,10 @@ fn joint_vote_callback_missing_proposal_and_runtime_upgrade_route() {
             .expect("should decode");
         assert_eq!(updated.code_hash, code_hash);
         assert_eq!(
-            engingcore::Proposals::<Runtime>::get(proposal_id)
+            voteengine::Proposals::<Runtime>::get(proposal_id)
                 .expect("engine proposal should exist")
                 .status,
-            engingcore::STATUS_REJECTED
+            voteengine::STATUS_REJECTED
         );
     });
 }

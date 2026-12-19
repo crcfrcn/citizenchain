@@ -9,7 +9,7 @@ export const manifest=Object.freeze({
   "schema": 1,
   "product_id": "citizenchain",
   // 运行期声明与编译配置分开：缺少办证授权不得阻塞节点编译、安装或其它功能。 / The runtime statement is separated from the compilation configuration: the lack of certification authorization shall not block the node compilation, installation or other functions.
-  "runtime": { "certificate": { "command": "onchina authorize-tls", "input": "hidden-terminal", "storage": "private-files" } },
+  "runtime": { "certificate": { "command": "onstate authorize-tls", "input": "hidden-terminal", "storage": "private-files" } },
   "configuration": {
     "id": "citizenchain",
     "kind": "chain",
@@ -54,7 +54,7 @@ export const product=Object.freeze({id:'citizenchain',title:'公民链',reposito
     wasm:{name:'WASM',entry:'scripts/runtime.mjs',workflow:'wasm.yml',host:'linux',arch:'x64',target:'wasm32v1-none',files:['runtime.wasm','runtime.compact.wasm','runtime.compact.compressed.wasm']},
   }),
   tools:Object.freeze({node:'25.2.1',rust:'1.97.1',protoc:'35.0',postgres:'19.0',xcode:'27.0',solc:'0.8.30',resolc:'1.0.0'}),
-  locks:Object.freeze(['Cargo.lock','crates/protocol/Cargo.lock','crates/protocol/web/package-lock.json','node/frontend/package-lock.json','onchina/platform/frontend/package-lock.json', 'onchina/registry/frontend/package-lock.json', 'onchina/legislation/frontend/package-lock.json', 'onchina/private/frontend/package-lock.json', 'onchina/judicial/frontend/package-lock.json','onchina/personal/frontend/package-lock.json','onchina/citizenpay/frontend/package-lock.json']),
+  locks:Object.freeze(['onapp/platform/frappe/sources.lock.json','onapp/tuyufood/sources.lock.json','onapp/tuyufood/ury.lock.json','onapp/tuyuhotel/sources.lock.json','onapp/tuyuticket/sources.lock.json','onapp/tuyutour/sources.lock.json','onapp/tuyufactory/sources.lock.json','Cargo.lock','crates/protocol/Cargo.lock','crates/protocol/web/package-lock.json','node/frontend/package-lock.json','onstate/platform/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json','onapp/personal/frontend/package-lock.json','onstate/citizenpay/frontend/package-lock.json']),
 });
 
 // 四个平台共用同一标识规则。 / One application-identity rule for all four platforms.

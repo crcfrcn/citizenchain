@@ -31,7 +31,7 @@ fn main() {
     // 检测是否有显示环境（Linux 看 DISPLAY/WAYLAND_DISPLAY，macOS/Windows 始终有） / Detect whether there is a display environment (Linux see DISPLAY/WAYLAND_DISPLAY, macOS/Windows always has it)
     if has_display() {
         // 有显示器 → 桌面窗口 + 内嵌节点 / There is a monitor → desktop window + embedded node
-        node::application::run_desktop();
+        node::on::run_desktop();
     } else {
         // 无显示器（服务器）→ 直接运行节点 / No monitor (server) → Direct running node
         eprintln!("未检测到显示环境，以无窗口模式运行节点...");

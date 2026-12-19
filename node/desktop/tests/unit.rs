@@ -21,8 +21,8 @@ fn https_base_urls_preserve_the_explicit_origin() {
 fn plaintext_credentials_and_ambiguous_urls_are_rejected() {
     for value in [
         "",
-        "http://onchina.invalid",
-        "ws://onchina.invalid",
+        "http://onstate.invalid",
+        "ws://onstate.invalid",
         "wss://localhost:1988",
         "https://user:secret@example.com",
         "https://example.com?x=1",

@@ -68,6 +68,77 @@ impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
     }
 }
 
+pub struct RuntimeSelfRegistrationIdentity;
+
+impl privateentity::self_registration::Identity<
+    AccountId,
+    privateentity::CidNumberOf<Runtime>,
+    privateentity::AccountNameOf<Runtime>,
+> for RuntimeSelfRegistrationIdentity {
+    fn city_registry_exists(cid: &[u8]) -> bool {
+        let Ok(cid) = publicentity::CidNumberOf::<Runtime>::try_from(cid.to_vec()) else {
+            return false;
+        };
+        publicentity::Institutions::<Runtime>::get(cid)
+            .is_some_and(|institution| institution.institution_code == *b"CREG")
+    }
+
+    fn eligible_name(
+        representative: &entitybase::LegalRepresentative<
+            privateentity::AccountNameOf<Runtime>,
+            privateentity::CidNumberOf<Runtime>,
+        >,
+        proof: Option<&privateentity::self_registration::NameProof<AccountId, privateentity::CidNumberOf<Runtime>>>,
+    ) -> bool {
+        let cid = &representative.person_cid;
+        let code = cid_institution_code(cid);
+        let Ok(cid) = identity::CidNumberBound::try_from(cid.to_vec()) else { return false; };
+        let Some(record) = identity::CidRegistry::<Runtime>::get(&cid) else { return false; };
+        if record.status != identity::CidRecordStatus::Active {
+            return false;
+        }
+        let real_name = identity::RealNameIdentityByCid::<Runtime>::get(&cid);
+        match code.as_ref() {
+            Some(b"CTZN") => {
+                if let Some(candidate) = identity::CandidateIdentityByCid::<Runtime>::get(&cid) {
+                    return proof.is_none()
+                        && representative.family_name.as_slice() == candidate.family_name.as_slice()
+                        && representative.given_name.as_slice() == candidate.given_name.as_slice();
+                }
+                let date = identity::Pallet::<Runtime>::current_date_int();
+                let voting = identity::VotingIdentityByCid::<Runtime>::get(&cid).is_some_and(|voting| {
+                    voting.citizen_status == identity::CitizenStatus::Normal && date != 0
+                        && voting.passport_valid_from <= date && date <= voting.passport_valid_until
+                });
+                if real_name.is_none() && !voting {
+                    return false;
+                }
+            }
+            Some(b"NATP") if real_name.is_some() => {}
+            _ => return false,
+        }
+
+        let Some(proof) = proof else { return false; };
+        let now = pallet_timestamp::Pallet::<Runtime>::get() / 1000;
+        if proof.expires_at <= now
+            || proof.expires_at > now.saturating_add(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS)
+            || proof.registrar_cid.as_slice() != record.registrar_cid_number.as_slice()
+            || !is_registry_commissioner(&proof.signer, &proof.registrar_cid, &proof.role)
+        {
+            return false;
+        }
+        let hash = privateentity::self_registration::name_message(
+            &System::block_hash(0u32),
+            &real_name.unwrap_or(record.commitment),
+            representative,
+            proof,
+        );
+        <RuntimeRegistryAuthority as entitybase::RegistryAuthority<AccountId>>::verify_role_signature(
+            &proof.signer, &hash, &proof.signature,
+        )
+    }
+}
+
 /// 公民身份四个签名域共用的账户验签实现。 / The signature verification of the account shared by the four signature domains of citizenship is realized.
 ///
 /// benchmark 与生产 runtime 必须执行同一函数；feature 只能改变 benchmark 夹具， / Benchmark and production runtime must execute the same function; feature can only change benchmark fixtures,
@@ -411,7 +482,7 @@ impl entitybase::InstitutionMultisigQuery<AccountId> for RuntimeInstitutionQuery
         }
     }
 
-    fn lookup_org(addr: &AccountId) -> Option<engingcore::types::InstitutionCode> {
+    fn lookup_org(addr: &AccountId) -> Option<voteengine::types::InstitutionCode> {
         match (
             publicentity::Pallet::<Runtime>::lookup_org(addr),
             privateentity::Pallet::<Runtime>::lookup_org(addr),
@@ -430,8 +501,8 @@ impl entitybase::InstitutionMultisigQuery<AccountId> for RuntimeInstitutionQuery
 /// 机构存在性统一按 CID 查询；公权、私权只是存储分区，不形成第二身份。 / The existence of the institution is uniformly queried according to CID; public power and private power are only stored in the subdivision and do not form a second identity.
 pub struct RuntimeInstitutionCidQuery;
 
-impl entitybase::InstitutionCidQuery<engingcore::types::CidNumber> for RuntimeInstitutionCidQuery {
-    fn cid_exists(cid_number: &engingcore::types::CidNumber) -> bool {
+impl entitybase::InstitutionCidQuery<voteengine::types::CidNumber> for RuntimeInstitutionCidQuery {
+    fn cid_exists(cid_number: &voteengine::types::CidNumber) -> bool {
         publicentity::Institutions::<Runtime>::contains_key(cid_number)
             || privateentity::Institutions::<Runtime>::contains_key(cid_number)
     }
@@ -571,17 +642,17 @@ pub struct RuntimeSystemInstitutions;
 impl ::manage::Institutions<AccountId> for RuntimeSystemInstitutions {
     fn state(cid: &[u8]) -> Option<entitybase::configuration::ConfigurationState> {
         let public = institution_role_directory(cid)?;
-        let cid = engingcore::types::CidNumber::try_from(cid.to_vec()).ok()?;
+        let cid = voteengine::types::CidNumber::try_from(cid.to_vec()).ok()?;
         if public { PublicEntity::system_management_state(&cid) }
         else { PrivateEntity::system_management_state(&cid) }
     }
 
     fn administrator_count(cid: &[u8]) -> u64 {
-        let role = engingcore::types::RoleCode::truncate_from(
+        let role = voteengine::types::RoleCode::truncate_from(
             entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec()
         );
         let public = institution_role_directory(cid);
-        let Ok(cid) = engingcore::types::CidNumber::try_from(cid.to_vec()) else { return 0; };
+        let Ok(cid) = voteengine::types::CidNumber::try_from(cid.to_vec()) else { return 0; };
         match public {
             Some(true) => publicentity::InstitutionRoleAssignments::<Runtime>::decode_len(cid, role),
             Some(false) => privateentity::InstitutionRoleAssignments::<Runtime>::decode_len(cid, role),
@@ -590,7 +661,7 @@ impl ::manage::Institutions<AccountId> for RuntimeSystemInstitutions {
     }
 
     fn person(who: &AccountId) -> Option<Vec<u8>> {
-        <RuntimeCitizenIdentityReader as engingcore::CitizenIdentityReader<AccountId>>::person_cid(who)
+        <RuntimeCitizenIdentityReader as voteengine::CitizenIdentityReader<AccountId>>::person_cid(who)
             .map(|cid| cid.to_vec())
     }
 
@@ -601,7 +672,7 @@ impl ::manage::Institutions<AccountId> for RuntimeSystemInstitutions {
     fn appoint(who: AccountId, cid: &[u8], change: entitybase::appointments::SystemAppointment) -> DispatchResult {
         let public = institution_role_directory(cid)
             .ok_or(sp_runtime::DispatchError::Other("机构登记不存在或重复"))?;
-        let cid = engingcore::types::CidNumber::try_from(cid.to_vec())
+        let cid = voteengine::types::CidNumber::try_from(cid.to_vec())
             .map_err(|_| sp_runtime::DispatchError::Other("机构 CID 无效"))?;
         if public { PublicEntity::apply_system_appointment(who, cid, change) }
         else { PrivateEntity::apply_system_appointment(who, cid, change) }
@@ -611,7 +682,7 @@ impl ::manage::Institutions<AccountId> for RuntimeSystemInstitutions {
 /// 内部投票与联合投票统一读取公权或私权机构的岗位任职快照。 / Internal voting and joint voting are unified to read snapshots of the positions of public or private institutions.
 pub struct RuntimeInstitutionRoleProvider;
 
-impl engingcore::InstitutionRoleProvider<AccountId> for RuntimeInstitutionRoleProvider {
+impl voteengine::InstitutionRoleProvider<AccountId> for RuntimeInstitutionRoleProvider {
     fn is_active_assignment(cid_number: &[u8], who: &AccountId, role_code: &[u8]) -> bool {
         match institution_role_directory(cid_number) {
             Some(true) => <publicentity::Pallet<Runtime> as InstitutionRoleQuery<
@@ -639,16 +710,16 @@ impl engingcore::InstitutionRoleProvider<AccountId> for RuntimeInstitutionRolePr
 
 pub struct RuntimeCitizenIdentityReader;
 
-impl engingcore::CitizenIdentityReader<AccountId> for RuntimeCitizenIdentityReader {
-    fn person_cid(who: &AccountId) -> Option<engingcore::types::CidNumber> {
+impl voteengine::CitizenIdentityReader<AccountId> for RuntimeCitizenIdentityReader {
+    fn person_cid(who: &AccountId) -> Option<voteengine::types::CidNumber> {
         identity::Pallet::<Runtime>::person_cid(who)
     }
 
-    fn person_account(person_cid: &engingcore::types::CidNumber) -> Option<AccountId> {
+    fn person_account(person_cid: &voteengine::types::CidNumber) -> Option<AccountId> {
         identity::Pallet::<Runtime>::person_account(person_cid)
     }
 
-    fn has_registered_candidate(cid: &engingcore::types::CidNumber) -> bool {
+    fn has_registered_candidate(cid: &voteengine::types::CidNumber) -> bool {
         identity::Pallet::<Runtime>::has_registered_candidate(cid)
     }
 

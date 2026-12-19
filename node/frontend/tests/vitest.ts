@@ -2,6 +2,7 @@ import {readNodeCatalog} from 'language/prepare';
 // 提供节点前端测试共用的Vitest辅助接口。 / Provide the Vitest auxiliary interface shared by the node front-end test.
 
 import { defineConfig, type UserConfig } from 'vitest/config';
+import {createRequire} from 'node:module';
 import { fileURLToPath } from 'node:url';
 import {readFileSync,existsSync} from 'node:fs';
 import {resolve} from 'node:path';
@@ -12,6 +13,9 @@ const fee = /^pub const FLAT_FEE: u128 = ([0-9]+);$/m.exec(feePolicy);
 if (!fee) throw Error('费率真源未声明FLAT_FEE');
 const FLAT_FEE = Number(fee[1]);
 const protocol = readFileSync(new URL('../../../crates/protocol/test/qr.wasm',import.meta.url)).toString('base64');
+const signingPolicy = readFileSync(new URL('../../../crates/protocol/src/sign.rs',import.meta.url),'utf8');
+const signingLifetime = /^pub const QR_SIGN_REQUEST_LIFETIME_SECS: u64 = (\d+);$/m.exec(signingPolicy);
+if (!signingLifetime) throw Error('缺少签名二维码有效期');
 const testRoot = process.cwd();
 
 export default defineConfig(async (): Promise<UserConfig> => ({
@@ -19,11 +23,12 @@ export default defineConfig(async (): Promise<UserConfig> => ({
   root: testRoot,
   esbuild: { jsx: 'automatic' },
   ssr: { noExternal: ['language', '@gmb/protocol', 'qrcode.react'] },
-  define: { __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
+  define: { __SIGNING_QR_LIFETIME_SECONDS__: signingLifetime[1], __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
   resolve: { dedupe: ['react', 'react-dom', 'intl-messageformat'] },
   server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url))] } },
   test: {
     environment: 'jsdom',
+    env: {ONSTATE_TEST_DOM: createRequire(resolve(testRoot, 'package.json')).resolve('jsdom')},
     // Node 25宿主的实验性WebStorage不得覆盖jsdom提供的浏览器存储。 / The experimental WebStorage of the Node 25 host shall not override the browser storage provided by jsdom.
     poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
     include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'test/**/*.test.ts', 'test/**/*.test.tsx', '*.test.ts', '*.test.tsx'], exclude: ['tests/documents.test.tsx'], setupFiles: existsSync(resolve(testRoot,'tests/setup.ts')) ? ['tests/setup.ts'] : [], restoreMocks: true,

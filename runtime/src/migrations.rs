@@ -12,6 +12,89 @@ use genesis::{
 
 use crate::{AccountId, Runtime};
 
+/// 原子迁移 9 号投票模块的存储，清理废弃的历史投票人快照。 / Move pallet 9 storage atomically and remove obsolete voter snapshots.
+pub struct MoveVoteEngineStorage;
+const OLD_VOTE_ENGINE: &[u8] = b"VotingEngine";
+
+/// 节点守卫复用升级声明核对同块物理键搬迁。 / Let the node guard verify same-block key moves against the upgrade declaration.
+pub fn guard_vote_engine_migration_target(key: &[u8]) -> Option<alloc::vec::Vec<u8>> {
+    use frame_support::traits::PalletInfoAccess;
+    let old = sp_io::hashing::twox_128(OLD_VOTE_ENGINE);
+    let suffix = key.strip_prefix(old.as_slice())?;
+    let snapshots = frame_support::storage::storage_prefix(OLD_VOTE_ENGINE, b"VoterSnapshot");
+    if suffix.len() < 16 || key.starts_with(&snapshots) {
+        return None;
+    }
+    let new = sp_io::hashing::twox_128(crate::VoteEngine::name().as_bytes());
+    Some([new.as_slice(), suffix].concat())
+}
+
+impl MoveVoteEngineStorage {
+    pub(crate) fn migrate(budget: Weight) -> Result<Weight, sp_runtime::DispatchError> {
+        use frame_support::traits::PalletInfoAccess;
+        use sp_runtime::DispatchError;
+
+        let old = sp_io::hashing::twox_128(OLD_VOTE_ENGINE);
+        let new = sp_io::hashing::twox_128(crate::VoteEngine::name().as_bytes());
+        let snapshots = frame_support::storage::storage_prefix(OLD_VOTE_ENGINE, b"VoterSnapshot");
+        let cleanups = frame_support::storage::storage_prefix(OLD_VOTE_ENGINE, b"PendingProposalCleanups");
+        let db = DbWeight::get();
+        let mut meter = WeightMeter::with_limit(budget);
+        let mut charge = |weight| meter.try_consume(weight)
+            .map_err(|_| DispatchError::Other("投票引擎迁移超出升级块预算"));
+        let probe = db.reads(1).saturating_add(Weight::from_parts(0, 512));
+
+        with_storage_layer(|| {
+            charge(probe.saturating_mul(2))?;
+            frame_support::ensure!(!sp_io::storage::exists(&old), "投票引擎迁移源键不完整");
+            let Some(mut key) = sp_io::storage::next_key(&old).filter(|key| key.starts_with(&old)) else {
+                return Ok::<_, DispatchError>(());
+            };
+            charge(probe.saturating_mul(2))?;
+            frame_support::ensure!(
+                !sp_io::storage::exists(&new)
+                    && !sp_io::storage::next_key(&new).is_some_and(|key| key.starts_with(&new)),
+                "投票引擎迁移目标已存在"
+            );
+            loop {
+                charge(db.reads(1))?;
+                let len = sp_io::storage::read(&key, &mut [], 0)
+                    .ok_or(DispatchError::Other("投票引擎迁移源键缺失"))?;
+                // 先预留值和读写的预算，再取完整值，避免越过证明预算。 / Reserve proof and I/O weight before loading the entire value.
+                charge(Weight::from_parts(100_000_000, u64::from(len).saturating_add(512)))?;
+                charge(db.writes(1))?;
+                if !key.starts_with(&snapshots) {
+                    charge(db.reads_writes(1, 1))?;
+                    let mut value = unhashed::get_raw(&key)
+                        .ok_or(DispatchError::Other("投票引擎迁移源值缺失"))?;
+                    // 旧清理阶段 6 已在本次迁移完成；排队任务直接转入原下一阶段 2。 / This upgrade completes legacy cleanup stage 6; queued jobs advance to their original next stage, 2.
+                    if key.starts_with(&cleanups) && value == [6] {
+                        value = codec::Encode::encode(&voteengine::PendingCleanupStage::InstitutionTicketCounts);
+                    }
+                    let target = guard_vote_engine_migration_target(&key)
+                        .ok_or(DispatchError::Other("投票引擎迁移源键不完整"))?;
+                    sp_io::storage::set(&target, &value);
+                }
+                sp_io::storage::clear(&key);
+                charge(probe)?;
+                let Some(next) = sp_io::storage::next_key(&key).filter(|key| key.starts_with(&old)) else {
+                    return Ok(());
+                };
+                key = next;
+            }
+        })?;
+        Ok(meter.consumed())
+    }
+}
+
+impl OnRuntimeUpgrade for MoveVoteEngineStorage {
+    fn on_runtime_upgrade() -> Weight {
+        let limits = crate::configs::RuntimeBlockWeights::get();
+        Self::migrate(limits.max_block.saturating_sub(limits.base_block))
+            .expect("投票引擎存储迁移必须完整通过校验")
+    }
+}
+
 pub struct RetireAddressRegistry;
 
 struct AddressRetirement;
@@ -284,7 +367,7 @@ impl MovePersonalThresholds {
     fn plan(
         meter: &mut WeightMeter,
     ) -> Result<Option<alloc::vec::Vec<(AccountId, u32)>>, sp_runtime::DispatchError> {
-        use engingcore::ProposalSubject;
+        use voteengine::ProposalSubject;
         use frame_support::traits::{GetStorageVersion, StorageVersion};
 
         let db = DbWeight::get();
@@ -299,7 +382,7 @@ impl MovePersonalThresholds {
             return Ok(None);
         }
 
-        let mut active = engingcore::ActiveProposalsBySubject::<Runtime>::iter();
+        let mut active = voteengine::ActiveProposalsBySubject::<Runtime>::iter();
         loop {
             charge(read)?;
             let Some((subject, ids)) = active.next() else {

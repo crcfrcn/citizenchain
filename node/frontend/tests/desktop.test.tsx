@@ -9,7 +9,7 @@ import {TransferForm} from '../onchain/TransferForm';
 import {QrSession} from '@gmb/protocol';
 import {changeLanguage, english, i18n, selectedLanguage, restoreLanguage, refreshDeviceLanguage, languages, resources} from '../client/format';
 import {messageParameters} from 'language';
-import {homeNodeApi} from '../control/api';
+import {homeNodeApi, onAppApi} from '../control/api';
 import ts from 'typescript';
 import {readdirSync} from 'node:fs';
 beforeEach(async()=>{localStorage.removeItem('citizenchain.language');await changeLanguage('zh-CN');});
@@ -65,16 +65,35 @@ it('批量默认组及新增组的真实扫码弹层均高于批量弹窗，关�
 import App from '../desktop/App';
 vi.mock('../control/index',()=>({HomeNodeSection:()=> <><p>节点首页</p><input aria-label="合成输入"/></>,SettingsSection:()=> <p>设置页面</p>,OtherTabsSection:()=>null}));
 vi.mock('../onchain/TransactionPanel',()=>({TransactionPanel:()=> <p>转账页面</p>,TransactionHistorySection:()=> <section aria-label="交易记录">独立记录页面</section>}));
-vi.mock('../control/api',()=>({homeNodeApi:{getNodeStatus:async()=>({running:false,state:'stopped'}),getNodeIdentity:async()=>({countryCode:null})},settingsApi:{desktopUpdateStatus:async()=>({status:'idle'}),checkDesktopUpdate:async()=>null}}));
-it('首页、挖矿、跨链交易、交易记录顺序固定，交易记录独立挂载',async()=>{
+vi.mock('../control/api',()=>({
+ homeNodeApi:{getNodeStatus:async()=>({running:false,state:'stopped'}),getNodeIdentity:async()=>({countryCode:null})},
+ settingsApi:{desktopUpdateStatus:async()=>({status:'idle'}),checkDesktopUpdate:async()=>null},
+ onAppApi:{modules:async()=>[],open:async()=>{}},
+}));
+it('十三个入口顺序固定，交易记录独立挂载',async()=>{
  const view=render(<App/>);
  const nav=view.container.querySelector('nav')!;
- expect(Array.from(nav.querySelectorAll('button')).slice(0,5).map(x=>x.textContent)).toEqual(['首页','挖矿','跨链交易','交易记录','国家储委会']);
+ expect(Array.from(nav.querySelectorAll('button')).map(x=>x.textContent)).toEqual(['首页','挖矿','链上应用','链上中国','跨链交易','交易记录','国家储委会','省储委会','省储行','清算行','白皮书','公民宪法','设置']);
  expect(screen.queryByRole('region',{name:'交易记录'})).toBeNull();
  fireEvent.click(within(nav).getByRole('button',{name:'交易记录'}));
  expect(screen.getByRole('region',{name:'交易记录'})).toBeTruthy();expect(screen.queryByText('转账页面')).toBeNull();
  expect(within(nav).getByRole('button',{name:'交易记录'}).className).toBe('active');
  fireEvent.click(within(nav).getByRole('button',{name:'首页'}));expect(screen.queryByRole('region',{name:'交易记录'})).toBeNull();view.unmount();
+});
+
+it('链上应用在挖矿和链上中国之间，打开页签只读取模块', async () => {
+ const modules = vi.spyOn(onAppApi, 'modules').mockResolvedValue([]);
+ const open = vi.spyOn(onAppApi, 'open').mockResolvedValue();
+ const view = render(<App/>);
+ const nav = view.container.querySelector('nav')!;
+ const names = Array.from(nav.querySelectorAll('button')).map(button => button.textContent);
+ const index = names.indexOf('链上应用');
+ expect(names.slice(index - 1, index + 2)).toEqual(['挖矿', '链上应用', '链上中国']);
+ fireEvent.click(within(nav).getByRole('button', { name: '链上应用' }));
+ expect(await screen.findByRole('region', { name: '链上应用' })).toBeTruthy();
+ expect(modules).toHaveBeenCalledOnce();
+ expect(open).not.toHaveBeenCalled();
+ view.unmount();
 });
 
 it.each(['CN','US'])('切换语言保留实际%s胶囊、表单和节点会话',async country=>{

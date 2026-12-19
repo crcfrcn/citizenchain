@@ -70,12 +70,12 @@ fn configuration_requires_a_majority_and_representative_even_when_one_person_hol
             Error::<Test>::StalePolicyState
         );
 
-        let before = VotingEngine::next_proposal_id();
+        let before = VoteEngine::next_proposal_id();
         assert_ok!(execute(
             request.clone(),
             vec![legal.clone(), admin_partner.clone(), other.clone()]
         ));
-        assert_eq!(VotingEngine::next_proposal_id(), before);
+        assert_eq!(VoteEngine::next_proposal_id(), before);
         assert_eq!(pallet::ConfigurationRevision::<Test>::get(&cid), 1);
         assert_noop!(
             execute(request, vec![legal, admin_partner, other]),

@@ -40,7 +40,7 @@ fn native_workflows_keep_the_checkout_and_package_contract() {
     assert!(node.contains("local-darwin"));
     assert!(!node.contains("TATA_COMPILE"));
     let node = std::env::var_os("NODE").unwrap_or_else(|| "node".into());
-    for file in ["build", "runtime", "onchina"] {
+    for file in ["build", "runtime", "onstate"] {
         assert!(std::process::Command::new(&node)
             .arg("--check")
             .arg(root.join(format!("scripts/{file}.mjs")))

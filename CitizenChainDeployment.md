@@ -67,7 +67,7 @@
 
 - [ ] 替换 `runtime/genesis/cid/code.rs`、`runtime/genesis/country/`、`runtime/genesis/cid/official.rs` 中的本国区划、机构目录和 CID 规则，核对数组长度、地区数量及派生结果。<br>Replace administrative regions, institution directories, and CID rules in `runtime/genesis/cid/code.rs`, `runtime/genesis/country/`, `runtime/genesis/cid/official.rs`, and `runtime/genesis/cid/official.rs`. Verify array lengths, region counts, and derived results.
 
-- [ ] 部署机构服务时，替换 `onchina/registry/address/china.sqlite`、`onchina/platform/cid.rs` 及注册局相关区划调用点，核对链上地址目录哈希和机构辖区规则。<br>When deploying institution services, replace `onchina/registry/address/china.sqlite`, `onchina/platform/cid.rs`, and related registry region consumers. Verify the on-chain address-directory hash and institutional jurisdiction rules.
+- [ ] 部署机构服务时，替换 `onstate/registry/address/china.sqlite`、`onstate/platform/src/cid.rs` 及注册局相关区划调用点，核对链上地址目录哈希和机构辖区规则。<br>When deploying institution services, replace `onstate/registry/address/china.sqlite`, `onstate/platform/src/cid.rs`, and related registry region consumers. Verify the on-chain address-directory hash and institutional jurisdiction rules.
 
 ### 第6条　机构、岗位与初始人员<br>Article 6. Institutions, Positions, and Initial Personnel
 
@@ -75,7 +75,7 @@
 
 ### 第7条　席位、阈值与升级权限<br>Article 7. Seats, Thresholds, and Upgrade Authority
 
-- [ ] 在 `runtime/genesis/src/core.rs`、`runtime/entity/entitybase/src/institution.rs`、`runtime/votingengine/`、`runtime/src/configs.rs` 设置本国席位、内部阈值、联合票重、通过条件和时限，同步投票及权限消费点。<br>Configure national seats, internal thresholds, joint voting weights, approval conditions, and time limits in `runtime/genesis/src/core.rs`, `runtime/entity/entitybase/src/institution.rs`, `runtime/votingengine/`, and `runtime/src/configs.rs`. Update the voting and permission consumers accordingly.
+- [ ] 在 `runtime/genesis/src/core.rs`、`runtime/entity/entitybase/src/institution.rs`、`runtime/vote/`、`runtime/src/configs.rs` 设置本国席位、内部阈值、联合票重、通过条件和时限，同步投票及权限消费点。<br>Configure national seats, internal thresholds, joint voting weights, approval conditions, and time limits in `runtime/genesis/src/core.rs`, `runtime/entity/entitybase/src/institution.rs`, `runtime/vote/`, and `runtime/src/configs.rs`. Update the voting and permission consumers accordingly.
 
 - [ ] 在 `runtime/genesis/src/lib.rs`、`runtime/govern/upgrade/src/lib.rs` 确认开发期和运行期阶段设置、开发升级权限及正式升级流程。<br>Confirm development and operational phase settings, development upgrade authority, and the formal upgrade procedure in `runtime/genesis/src/lib.rs` and `runtime/govern/upgrade/src/lib.rs`.
 
@@ -132,7 +132,7 @@ rg -n 'baseline_key|read_baseline|baseline_entries|referendum_passed|CONSTITUTIO
 
 协议兼容检查逐项完成：①保留 `Header<u32, BlakeTwo256>`；②保留 `CrossChain` 消息及证明存储键、`Timestamp.Now` 和初始 GRANDPA 权威证明位置；③保留公共证明调用的 V5 general 外层及 `TxExtension` 编码、顺序、授权语义；④保留公共证明免费路由，以及用户发送在业务执行期收取一次费用的约定。各国席位、阈值、收费数额与分配可独立设置。<br>Complete these compatibility checks: (1) retain `Header<u32, BlakeTwo256>`; (2) retain CrossChain message and proof storage keys, `Timestamp.Now`, and the initial GRANDPA authority-proof locations; (3) retain the V5 general envelope and the encoding, order, and authorization semantics of `TxExtension` for public proof calls; (4) retain free public-proof routing and one execution-time fee for user sends. National seats, thresholds, fee amounts, and allocations remain independent.
 
-核对入口为 `runtime/transaction/crosschain/src/proof.rs`、`runtime/src/lib.rs`、`runtime/src/configs.rs`、`crates/protocol/src/transaction.rs` 和 `node/exchange/src/relay.rs`。当前转发器按编译期交易类型组装公共证明交易，改变这些编码后不能仅凭协议版本仍为1就声称兼容。<br>Check `runtime/transaction/crosschain/src/proof.rs`, `runtime/src/lib.rs`, `runtime/src/configs.rs`, `crates/protocol/src/transaction.rs`, and `node/exchange/src/relay.rs`. The relay constructs public-proof transactions using compiled transaction types. Keeping protocol version 1 alone does not establish compatibility after changing those encodings.
+核对入口为 `runtime/trade/crosschain/src/proof.rs`、`runtime/src/lib.rs`、`runtime/src/configs.rs`、`crates/protocol/src/transaction.rs` 和 `node/exchange/src/relay.rs`。当前转发器按编译期交易类型组装公共证明交易，改变这些编码后不能仅凭协议版本仍为1就声称兼容。<br>Check `runtime/trade/crosschain/src/proof.rs`, `runtime/src/lib.rs`, `runtime/src/configs.rs`, `crates/protocol/src/transaction.rs`, and `node/exchange/src/relay.rs`. The relay constructs public-proof transactions using compiled transaction types. Keeping protocol version 1 alone does not establish compatibility after changing those encodings.
 
 兑换兼容检查：保留29号 `AssetConversion` 和37号 `PoolAssets`，与24号外来资产实例分离；0至37号完整连续，禁止复用已有编号。`runtime/src/configs.rs` 复用上游资金池、LP和报价实现，外来资产继续按已有跨链登记识别，不新增币种表。<br>Exchange compatibility: retain AssetConversion at index 29 and PoolAssets at index 37, separate from foreign assets at index 24. Indices 0 through 37 are contiguous; do not reuse assigned indices. runtime/src/configs.rs reuses upstream pools, LP accounting, and quotes. Foreign assets use existing cross-chain registrations, without a second currency registry.
 
@@ -766,3 +766,11 @@ citizenchain exchange prepare --rpc "$RPC_A" --account "$SWAP_ACCOUNT" \
 必须验收节点生成请求、钱包完整审阅及签名、节点接收响应、最终链上事件／跨链回执，并核对该国实际部署的Runtime交易版本与钱包支持范围。组件单测或钱包绿色状态不代替端到端验收。源码中的占位版本不能直接当作已部署版本；当前完整冷签任务仍待继续验收。本机RPC客户端选择修复已实现并通过专用TLS回归，不再作为未解决项。<br>Verify node request creation, complete wallet review/signing, node response handling and final events/cross-chain receipts, including compatibility between the nationally deployed Runtime transaction version and wallet support. Component tests and a green wallet state do not establish end-to-end readiness. Placeholder source versions are not deployed versions. Full cold-signing acceptance remains pending. Local RPC client selection is implemented and passed dedicated TLS regression, so it is no longer an unresolved item.
 
 CC58登记及所有完整链规中的 `properties.rpcUrl` 均紧接 `website`，用于本国公共HTTPS RPC；尚未部署时为 `null`。正式部署时填写本国实际端点并沿用链规中现有 `rpcUrl` 字段，不另建地址清单。登记资料不能替代连接后对实际块0哈希的核对。部署时使用包含该字段的CC58正式版本，依赖仍按正式版本锁定。<br>In the CC58 registry and every complete chain specification, `properties.rpcUrl` immediately follows `website` and holds the country’s public HTTPS RPC, or `null` until deployed. Fill in the actual endpoint for deployment and reuse the existing chain-spec `rpcUrl` field, without a separate address list. Registry information does not replace verification of the connected chain’s actual block 0 hash. Use a CC58 release containing the field for deployment and retain a pinned release dependency.
+
+
+## 链上应用局域网入口 / OnApp LAN access
+
+链上应用公共宿主统一监听 HTTPS 443，模块各自取得回环端口。节点在物理局域网提供清单域名的 DNS 应答，供按域转发查询。其他设备可在安装后设置这些域名的解析，然后在浏览器输入固定网址。签发和续期在节点完成，需要由域名所有方预先交付安全的 DNS-01 区域授权。节点的模块清单、安装包和独立模块候选使用同一网址合同。
+
+
+链上中国业务模块可通过塔塔安装器生成独立 macOS 运行件。节点核对签名和宿主合同后切换目标模块；运行件必须保持当前路由、权限和接口合同。更新失败时恢复该模块上一份运行件。

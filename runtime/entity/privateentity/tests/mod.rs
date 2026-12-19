@@ -5,8 +5,8 @@
 extern crate alloc;
 
 use super::*;
-use engingcore::types::code_bytes;
-use engingcore::types::InstitutionCode;
+use voteengine::types::code_bytes;
+use voteengine::types::InstitutionCode;
 use frame_support::{assert_noop, assert_ok};
 use frame_support::{
     derive_impl,
@@ -43,7 +43,7 @@ mod runtime {
     pub type Balances = pallet_balances;
 
     #[runtime::pallet_index(2)]
-    pub type VotingEngine = engingcore;
+    pub type VoteEngine = voteengine;
 
     #[runtime::pallet_index(3)]
     pub type InternalVote = internalvote;
@@ -200,8 +200,8 @@ impl entitybase::RegistryAuthority<AccountId32> for TestRegistryAuthority {
 }
 
 pub struct TestCitizenIdentityReader;
-impl engingcore::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
-    fn person_cid(who: &AccountId32) -> Option<engingcore::CidNumber> {
+impl voteengine::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
+    fn person_cid(who: &AccountId32) -> Option<voteengine::CidNumber> {
         PEOPLE.with(|people| {
             people
                 .borrow()
@@ -210,30 +210,30 @@ impl engingcore::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReade
                 .map(|(cid, _)| cid.clone())
         })
     }
-    fn person_account(cid: &engingcore::CidNumber) -> Option<AccountId32> {
+    fn person_account(cid: &voteengine::CidNumber) -> Option<AccountId32> {
         PEOPLE.with(|people| people.borrow().get(cid).cloned())
     }
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_seed_identity(who: &AccountId32, _: &engingcore::PopulationScope) {
+    fn benchmark_seed_identity(who: &AccountId32, _: &voteengine::PopulationScope) {
         fixture_person(who, "CTZN");
     }
     fn voting_subject(
         who: &AccountId32,
-        _scope: &engingcore::PopulationScope,
-    ) -> Option<engingcore::CitizenSubject<AccountId32>> {
+        _scope: &voteengine::PopulationScope,
+    ) -> Option<voteengine::CitizenSubject<AccountId32>> {
         Some(test_citizen_subject(who))
     }
 
     fn candidate_subject(
         who: &AccountId32,
-        _scope: &engingcore::PopulationScope,
-    ) -> Option<engingcore::CitizenSubject<AccountId32>> {
+        _scope: &voteengine::PopulationScope,
+    ) -> Option<voteengine::CitizenSubject<AccountId32>> {
         Some(test_citizen_subject(who))
     }
 }
 
-fn test_citizen_subject(who: &AccountId32) -> engingcore::CitizenSubject<AccountId32> {
-    engingcore::CitizenSubject {
+fn test_citizen_subject(who: &AccountId32) -> voteengine::CitizenSubject<AccountId32> {
+    voteengine::CitizenSubject {
         cid_number: <AccountId32 as AsRef<[u8]>>::as_ref(who)
             .to_vec()
             .try_into()
@@ -244,7 +244,7 @@ fn test_citizen_subject(who: &AccountId32) -> engingcore::CitizenSubject<Account
 
 /// 投票引擎只按机构 CID 查询管理员；机构账户不参与授权寻址。 / The voting engine only queries the administrator according to the institutional CID; the institutional account does not participate in authorized addressing.
 pub struct TestInternalVoteProvider;
-impl engingcore::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
+impl voteengine::InternalVoteProvider<AccountId32> for TestInternalVoteProvider {
     fn institution_threshold(_institution_code: InstitutionCode, cid_number: &[u8]) -> Option<u32> {
         let cid = pallet::CidNumberOf::<Test>::try_from(cid_number.to_vec()).ok()?;
         pallet::InstitutionGovernanceThresholds::<Test>::get(cid)
@@ -258,10 +258,10 @@ impl frame_support::traits::UnixTime for TestTimeProvider {
     }
 }
 
-// 本模块验证业务状态转换；有界预算由engingcore专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated engingcore tests and Runtime budget tests cover the bounded budget.
+// 本模块验证业务状态转换；有界预算由voteengine专用测试与Runtime预算测试覆盖。 / This module validates business-state transitions; dedicated voteengine tests and Runtime budget tests cover the bounded budget.
 frame_support::parameter_types! { pub const LogicBudget: frame_support::weights::Weight = frame_support::weights::Weight::MAX; }
 
-impl engingcore::Config for Test {
+impl voteengine::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type MaxVoteNonceLength = ConstU32<64>;
     type MaxVoteSignatureLength = ConstU32<64>;
@@ -302,7 +302,7 @@ impl internalvote::Config for Test {
 
 pub struct TestInstitutionRoleProvider;
 
-impl engingcore::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleProvider {
+impl voteengine::InstitutionRoleProvider<AccountId32> for TestInstitutionRoleProvider {
     fn is_active_assignment(cid_number: &[u8], who: &AccountId32, role_code: &[u8]) -> bool {
         <crate::Pallet<Test> as entitybase::InstitutionRoleQuery<AccountId32>>::is_active_assignment(
             cid_number, who, role_code,
@@ -428,6 +428,25 @@ impl frame_support::traits::Get<frame_support::weights::Weight> for RecordAccoun
     }
 }
 
+pub struct TestSelfRegistration;
+impl crate::self_registration::Identity<AccountId32, CidNumberOf<Test>, AccountNameOf<Test>>
+    for TestSelfRegistration
+{
+    fn city_registry_exists(cid: &[u8]) -> bool {
+        sp_io::storage::exists(&[b"self-registration-test-city:", cid].concat())
+    }
+
+    fn eligible_name(
+        representative: &entitybase::LegalRepresentative<AccountNameOf<Test>, CidNumberOf<Test>>,
+        _: Option<&crate::self_registration::NameProof<AccountId32, CidNumberOf<Test>>>,
+    ) -> bool {
+        matches!(
+            (representative.family_name.as_slice(), representative.given_name.as_slice()),
+            (b"Family", b"Given") | (b"benchmark", b"citizen")
+        )
+    }
+}
+
 impl pallet::Config for Test {
     type OnAccountRegistered = RecordAccountRegistration;
     type RuntimeEvent = RuntimeEvent;
@@ -443,6 +462,7 @@ impl pallet::Config for Test {
     type InstitutionQuery = TestInstitutionQuery;
     type OnchainFeeCharger = TestOnchainFeeCharger;
     type RegistryAuthority = TestRegistryAuthority;
+    type SelfRegistrationIdentity = TestSelfRegistration;
     type MaxRoleEntries = ConstU32<10>;
     type MaxCidNumberLength = ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>;
     type MaxAccountNameLength = ConstU32<128>;
@@ -557,7 +577,7 @@ pub fn cast_yes_votes(proposal_id: u128) -> sp_runtime::DispatchResult {
         ),
         true,
     )?;
-    <VotingEngine as Hooks<u64>>::on_initialize(System::block_number());
+    <VoteEngine as Hooks<u64>>::on_initialize(System::block_number());
     Ok(())
 }
 
@@ -595,12 +615,12 @@ mod roles;
 mod accounts;
 
 thread_local! {
-    static PEOPLE: core::cell::RefCell<std::collections::BTreeMap<engingcore::CidNumber, AccountId32>> =
+    static PEOPLE: core::cell::RefCell<std::collections::BTreeMap<voteengine::CidNumber, AccountId32>> =
         const { core::cell::RefCell::new(std::collections::BTreeMap::new()) };
 }
 
-fn fixture_person(wallet: &AccountId32, kind: &str) -> engingcore::CidNumber {
-    use engingcore::CitizenIdentityReader as _;
+fn fixture_person(wallet: &AccountId32, kind: &str) -> voteengine::CidNumber {
+    use voteengine::CitizenIdentityReader as _;
     if let Some(person_cid) = TestCitizenIdentityReader::person_cid(wallet) {
         return person_cid;
     }
@@ -609,7 +629,7 @@ fn fixture_person(wallet: &AccountId32, kind: &str) -> engingcore::CidNumber {
     person_cid
 }
 
-fn bind_test_wallet(person_cid: &engingcore::CidNumber, wallet: AccountId32) {
+fn bind_test_wallet(person_cid: &voteengine::CidNumber, wallet: AccountId32) {
     PEOPLE.with(|people| {
         let mut people = people.borrow_mut();
         people.retain(|_, bound| *bound != wallet);

@@ -24,6 +24,8 @@ pub use multisig::PaymentRequest as InstitutionPaymentRequest;
 mod ethereum;
 mod migrations;
 #[cfg(feature = "std")]
+pub use migrations::guard_vote_engine_migration_target;
+#[cfg(feature = "std")]
 pub use migrations::history::{
     guard_assignments, guard_entity_names, guard_entity_versions, guard_institution,
     guard_institution_layout, guard_institution_state_layout, guard_entity_migration_state,
@@ -108,6 +110,8 @@ pub use ethereum::EthExtraImpl;
 pub use extrinsic::{CheckNonStakeSender, NativeTxExtension, TxExtension, UncheckedExtrinsic};
 #[cfg(feature = "std")]
 pub use extrinsic::{Transaction, SigningMaterial};
+#[cfg(feature = "std")]
+pub use privateentity::self_registration as self_registration_contract;
 
 #[cfg(feature = "std")]
 use sp_version::NativeVersion;
@@ -135,7 +139,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     //   `spec_version`, and `authoring_version` are the same between Wasm and native.
     // 当前 runtime 采用统一模块命名： / The current runtime adopts a unified module naming:
     // genesis /
-    // publicentity / privateentity / personal / engingcore /
+    // publicentity / privateentity / personal / voteengine /
     // multisig / offchain / onchain /
     // 公民链版本政策：每次正式 Runtime 升级，spec_version 与 transaction_version / CitizenChain version policy: each official Runtime upgrade, spec_version and transaction_version
     // 分别在此前实际部署值上加1，钱包同步支持该次交易版本。 / Add 1 to the previous actual deployment value respectively, and the wallet supports the transaction version synchronously.
@@ -232,7 +236,7 @@ mod runtime {
 
     // 投票引擎核心:Proposals/反向索引/状态机/快照/锁/清理共用基础设施 / Voting engine core: Proposals/reverse index/state machine/snapshot/lock/clean up shared infrastructure
     #[runtime::pallet_index(9)]
-    pub type VotingEngine = engingcore;
+    pub type VoteEngine = voteengine;
 
     // 内部投票 sub-pallet：个人多签按管理员账户投票；机构按 VotePlan 岗位快照投票。 / Internal voting sub-pallet: individuals vote according to the administrator account; institutions vote according to the post snapshot of VotePlan.
     #[runtime::pallet_index(20)]

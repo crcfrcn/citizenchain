@@ -512,6 +512,27 @@
     - proof_expires_at
     - governance_detail
 
+- action_key: self_registration_name
+  action_code: 31
+  action_label_zh: 签发自主注册姓名证明
+  kind: offchain_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: self_registration_name
+  hash_only_allowed: false
+  signing_category: offchain_auth
+  required_fields:
+    - genesis_hash
+    - archive_commitment
+    - cid_number
+    - family_name
+    - given_name
+    - actor_cid_number
+    - actor_role_code
+    - account_id
+    - authorization_expires_at
+
 - action_key: citizenpay_perout
   action_code: 0x1703
   action_label_zh: 个人公民付出款
@@ -823,7 +844,7 @@
   action_label_zh: 终结提案
   kind: chain_call
   qr_kind: sign_request
-  pallet: VotingEngine
+  pallet: VoteEngine
   call: finalize_proposal
   decoder: finalize_proposal
   hash_only_allowed: false
@@ -836,7 +857,7 @@
   action_label_zh: 重试已通过提案
   kind: chain_call
   qr_kind: sign_request
-  pallet: VotingEngine
+  pallet: VoteEngine
   call: retry_passed_proposal
   decoder: retry_passed_proposal
   hash_only_allowed: false
@@ -849,7 +870,7 @@
   action_label_zh: 取消已通过提案
   kind: chain_call
   qr_kind: sign_request
-  pallet: VotingEngine
+  pallet: VoteEngine
   call: cancel_passed_proposal
   decoder: cancel_passed_proposal
   hash_only_allowed: false
@@ -1271,6 +1292,31 @@
     - actor_cid_number
     - actor_role_code
     - fee_payer_description
+
+- action_key: self_registration
+  action_code: 0x1f07
+  action_label_zh: 私权机构自主注册
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: PrivateEntity
+  call: self_registration
+  decoder: self_registration
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - cid_number
+    - institution_code
+    - registry_scope
+    - full_name
+    - short_name
+    - full_name_zh
+    - short_name_zh
+    - full_name_en
+    - short_name_en
+    - representative_family_name
+    - representative_given_name
+    - representative_person_cid
+    - governance_detail
 
 - action_key: start_institution_payment
   action_code: 0x1100

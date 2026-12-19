@@ -31,9 +31,9 @@ pub(super) fn register(cid: &pallet::CidNumberOf<Test>) -> sp_runtime::DispatchR
 fn registration_writes_both_account_indexes_and_notifies_each_address() {
     new_test_ext().execute_with(|| {
         let cid = generated_cid("registration-indexes", "SFLP");
-        let before = VotingEngine::next_proposal_id();
+        let before = VoteEngine::next_proposal_id();
         assert_ok!(register(&cid));
-        assert_eq!(VotingEngine::next_proposal_id(), before);
+        assert_eq!(VoteEngine::next_proposal_id(), before);
         assert_eq!(
             pallet::InstitutionAccounts::<Test>::iter_prefix(&cid).count(),
             2
@@ -186,7 +186,7 @@ fn account_administrators_approve_registration_changes_without_voting() {
         let name = account_name(b"Operations");
         let request = || vec![name.clone()].try_into().unwrap();
         let address = PrivateEntity::derive_institution_account(&cid, &name).unwrap().0;
-        let voting_before = VotingEngine::next_proposal_id();
+        let voting_before = VoteEngine::next_proposal_id();
         assert_noop!(PrivateEntity::add_institution_account(RuntimeOrigin::signed(admin(9)),
             cid.clone(), None, request()), Error::<Test>::PermissionDenied);
         assert_noop!(PrivateEntity::add_institution_account(RuntimeOrigin::signed(admin(0)),
@@ -210,6 +210,6 @@ fn account_administrators_approve_registration_changes_without_voting() {
             cid.clone(), Some(1), address.clone()));
         assert!(!pallet::InstitutionAccounts::<Test>::contains_key(&cid, &name));
         assert!(!pallet::AccountRegisteredCid::<Test>::contains_key(&address));
-        assert_eq!(VotingEngine::next_proposal_id(), voting_before);
+        assert_eq!(VoteEngine::next_proposal_id(), voting_before);
     });
 }

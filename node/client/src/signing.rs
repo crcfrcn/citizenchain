@@ -44,7 +44,7 @@ pub fn chain_action_code(call_data: &[u8]) -> Result<u16, String> {
 }
 
 // QR body 定长字段的 base64url 编解码统一走 qr-protocol 单源, / The base64url coding and decoding of the QR body fixed-length field goes to the qr-protocol single source,
-// 本文件不再自带第二份实现(与 onchina 分裂会导致同一二维码一端过一端拒)。 / This document no longer has its own second implementation (splitting with onchina will cause the same QR code to be rejected at one end).
+// 本文件不再自带第二份实现(与 onstate 分裂会导致同一二维码一端过一端拒)。 / This document no longer has its own second implementation (splitting with onstate will cause the same QR code to be rejected at one end).
 pub fn public_key_b64(public_key_bytes: &[u8]) -> Result<String, String> {
     qr_protocol::public_key_b64(public_key_bytes, "b.u").map_err(|e| e.to_string())
 }

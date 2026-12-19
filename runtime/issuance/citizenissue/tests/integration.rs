@@ -256,7 +256,7 @@ fn registrar_role_code() -> identity::RoleCodeBound {
 fn occupy_tag(tag: &str) {
     let expires_at = <FixedTime as frame_support::traits::UnixTime>::now()
         .as_secs()
-        .saturating_add(300);
+        .saturating_add(identity::MAX_CID_AUTHORIZATION_LIFETIME_SECS);
     assert_ok!(Identity::occupy_cid(
         RuntimeOrigin::signed(100),
         registrar_cid_number(),
@@ -323,7 +323,7 @@ fn valid_signature() -> identity::pallet::SignatureOf<Test> {
 fn authorization_expires_at() -> u64 {
     <FixedTime as frame_support::traits::UnixTime>::now()
         .as_secs()
-        .saturating_add(300)
+        .saturating_add(identity::MAX_CID_AUTHORIZATION_LIFETIME_SECS)
 }
 
 /// 防重放三件套之一:授权版本必须**等于**链上当前值。 / One of the anti-replay three-piece set: the authorized version must be ** equal to ** the current value on the chain.

@@ -100,6 +100,7 @@ pub(crate) fn cleanup_on_exit(app: &AppHandle) {
     // 先停同步守护，避免退出时守护线程同时触发节点重启。 / Stop the synchronous guard first to avoid the daemon thread triggering the node restart at the same time when exiting.
     nodecontrol::sync::stop_sync_guard();
     let _lifecycle_guard = lock_node_lifecycle();
+    crate::onapp::node_stopping();
     // 先把 handle 取出再 drop，避免在持有 state 锁期间 join 线程。 / Take out the handle first and then drop to avoid joining the thread while holding the state lock.
     let old_handle = match app.state::<AppState>().0.lock() {
         Ok(mut state) => {
@@ -143,6 +144,9 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
 
         // 三平台桌面节点在创建服务前准备一次会话证书；失败保留首页错误状态。 / The three-platform desktop node prepares a session certificate before creating the service; if it fails, it will keep the home page error status.
         nodedesktop::tls::prepare_desktop_rpc_tls()?;
+
+        // 先关闭链上应用拥有的子进程，再交接节点连接。
+        crate::onapp::node_stopping();
 
         // 停止已有节点（如果在运行）。 / Stop the existing node (if it is running).
         // 取出后立即释放 state 锁再 drop，避免 drop（join 线程）期间阻塞 get_node_status 等查询。 / Release the state lock and then drop immediately after taking it out to avoid blocking queries such as get_node_status during the drop (join thread).
@@ -236,7 +240,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             state.last_error = None;
         }
 
-        // 等待 RPC 就绪:只有能读到 chain_getBlockHash(0),首页和 OnChina 才能认为链可用。 / Wait for RPC to be ready: Only if you can read chain_getBlockHash(0), the home page and OnChina can think that the chain is available.
+        // 等待 RPC 就绪:只有能读到 chain_getBlockHash(0),首页和 OnState 才能认为链可用。 / Wait for RPC to be ready: Only if you can read chain_getBlockHash(0), the home page and OnState can think that the chain is available.
         nodedesktop::rpc::wait_for_local_rpc_ready(NODE_RPC_READY_TIMEOUT, || {
             let app_state = app.state::<AppState>();
             let state = app_state
@@ -295,7 +299,10 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             return Err(format!("verify grandpa after start failed: {err}"));
         }
 
-        current_status(&app)
+        let status = current_status(&app)?;
+        // 本机 RPC 和权威配置核验通过后，才允许链上应用使用本次节点。
+        crate::onapp::node_started(&app);
+        Ok(status)
     })();
     if let Err(err) = &result {
         let _ = set_runtime_state(&app, state_for_start_error(err), Some(err.clone()));
@@ -324,6 +331,7 @@ fn stop_node_sync(app: AppHandle) -> Result<NodeStatus, String> {
         eprintln!("[审计] stop_node attempt 日志写入失败: {e}");
     }
     let result = (|| -> Result<NodeStatus, String> {
+        crate::onapp::node_stopping();
         // UI 模式不启动清算行组件(通过 CLI `--clearing-bank` 启动)。 / The UI mode does not start the clearing line component (started through CLI `--clearing-bank`).
         // CLI 模式下的 graceful shutdown + pending 检查需要把 OffchainComponents 挂到 / Graceful shutdown + pending check in CLI mode needs to hang OffchainComponents to
         // task_manager 的 spawn_essential_handle 生命周期而非全局 static。 / task_manager's spawn_essential_handle lifecycle instead of global static.
@@ -362,7 +370,7 @@ fn stop_node_sync(app: AppHandle) -> Result<NodeStatus, String> {
     result
 }
 
-/// 启动节点（同步阻塞调用）。供 `desktop::run_desktop` 的 setup 自动启动以及 / Start the node (synchronous blocking call). For the automatic start of the setup of `desktop::run_desktop` and
+/// 启动节点（同步阻塞调用）。供 `on::run_desktop` 的 setup 自动启动以及 / Start the node (synchronous blocking call). For the automatic start of the setup of `on::run_desktop` and
 /// 设置页 `set_grandpa_key` / `set_bootnode_key` 的"保存即重启"复用。 / Reset the "Save is restart" of the setting page `set_grandpa_key` / `set_bootnode_key`.
 pub(crate) fn start_node_blocking(app: AppHandle) -> Result<NodeStatus, String> {
     start_node_sync(app)

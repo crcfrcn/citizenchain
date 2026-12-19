@@ -90,6 +90,8 @@ frame-omni-bencher v1 benchmark pallet \
 
 Runtime支持提案生命周期、内部投票、联合表决、公投、普选、互选和立法相关的多阶段决策。
 
+共用投票引擎的 Runtime 注册名与存储前缀均为 `VoteEngine`，模块编号为 `9`。提案维护沿用 `9:3 finalize_proposal`、`9:4 retry_passed_proposal`、`9:5 cancel_passed_proposal`。首次安装本版 Runtime 时，升级钩子原子迁入现有提案、状态和索引，删除旧钱包快照，并将等待清理旧快照的任务推进到席位票数清理阶段。历史区块按各自的 Runtime 元数据解码。 [投票引擎](runtime/vote/voteengine/src/lib.rs) [升级迁移](runtime/src/migrations.rs)
+
 提案确定自己的表决事项和参与资格，记录已投结果，并在满足规则后执行。重复提交、重复投票和无权参与不能产生额外有效票。
 
 用户可以查看提案状态和最终结果；已提交交易、已通过提案和已完成执行分别是不同阶段。

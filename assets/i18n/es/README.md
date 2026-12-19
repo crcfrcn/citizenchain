@@ -22,7 +22,7 @@ Basado en el concepto de "los ciudadanos construyen el país y los ciudadanos go
 
 > Este README presenta las capacidades del código fuente del almacén actual. Los servicios reales disponibles dependen del paquete de instalación, el tiempo de ejecución en ejecución, la versión de billetera compatible y el estado de activación en cadena. El lanzamiento del software del nodo y la actualización de los protocolos en cadena se llevan a cabo por separado.
 
-![OnChina gestiona el negocio a través de nodos, los nodos gestionan la red y la verificación, y los entornos de ejecución ejecutan reglas en cadena; La aplicación móvil de soporte, la cartera fría y el SDK son independientes](architecture.svg)
+![OnState gestiona el negocio a través de nodos, los nodos gestionan la red y la verificación, y los entornos de ejecución ejecutan reglas en cadena; La aplicación móvil de soporte, la cartera fría y el SDK son independientes](architecture.svg)
 
 ## Comienza con tu propósito
 
@@ -30,7 +30,7 @@ Basado en el concepto de "los ciudadanos construyen el país y los ciudadanos go
 |---|---|
 | Utilice su billetera, transfiera, verifique activos y negocie | [Descargue el nodo de instalación y empiece](#start); para el terminal móvil, consulte también [CitizenApp](https://github.com/crcfrcn/citizenapp) |
 | Participar en la sincronización de la red, guardar el historial o minar. | [Ejecutar un nodo](#deploy) |
-| Tramitar el registro, organización, cargo o propuesta de negocio. | [Entra OnChina](#onchina) |
+| Tramitar el registro, organización, cargo o propuesta de negocio. | [Entra OnState](#onstate) |
 | Emitir e implementar el CitizenChain del país | [Proceso de despliegue en cadena nacional](#national) |
 | Comprender la filosofía, el sistema monetario y las reglas de gobernanza. | [Lee el documento técnico](../../../CitizenChainWhitepaper.md) |
 | Desarrollar nodos, módulos on-chain o negocios institucionales | [Ver arquitectura y división de código fuente](#architecture) |
@@ -56,7 +56,7 @@ Los mecanismos de emisión nativa de cada CitizenChain nacional solo emiten la m
 
 ### 1. Instale el paquete de nodo que coincida con su dispositivo
 
-Abra la página de lanzamiento oficial [Página oficial de lanzamiento](https://github.com/crcfrcn/citizenchain/releases) y seleccione el archivo adjunto según el nombre de la plataforma y la arquitectura de la CPU. El paquete de instalación del nodo incluye el programa del nodo, el terminal de escritorio y los componentes de soporte requeridos por OnChina.
+Abra la página de lanzamiento oficial [Página oficial de lanzamiento](https://github.com/crcfrcn/citizenchain/releases) y seleccione el archivo adjunto según el nombre de la plataforma y la arquitectura de la CPU. El paquete de instalación del nodo incluye el programa del nodo, el terminal de escritorio y los componentes de soporte requeridos por OnState.
 
 | Plataforma | arquitectura de CPU | Publicar archivo adjunto |
 |---|---|---|
@@ -82,7 +82,7 @@ El logotipo del país en la parte superior refleja la cadena en funcionamiento r
 | Registro de transacciones **** | Verifique el estado de confirmación y los resultados de la ejecución después del envío |
 | **minería** | Verifique el estado de minería y la potencia informática del nodo, y configure el método de participación según sea necesario |
 | **Comité de Reserva Nacional/Comité de Reserva Provincial/Banco de Reserva Provincial** | El personal autorizado se encarga de los correspondientes servicios de gobierno organizacional. |
-| **OnChina** | Iniciar y abrir la plataforma institucional de negocios. |
+| **OnState** | Iniciar y abrir la plataforma institucional de negocios. |
 | **Conjunto** | Ver el modo de nodo, la clave, la cuenta de recompensa y la configuración relacionada con la autenticación del dispositivo |
 | **Libro Blanco / Constitución Civil** | Lea la filosofía del proyecto y las reglas públicas. |
 
@@ -94,11 +94,11 @@ La cuenta fría puede agregar la dirección en la administración de billetera, 
 
 Cuando maneje fondos o negocios de administración, verifique la cadena, la cuenta, el beneficiario, el monto, la tarifa y la acción específica, y luego siga las instrucciones para completar la firma. Después del envío, verifique los resultados en el registro de transacciones o en la página de propuesta; "Enviado" significa que la transacción ha sido enviada y la efectividad real está sujeta a la ejecución en cadena y la confirmación final.
 
-<a id="onchina"></a>
+<a id="onstate"></a>
 
-### Personal institucional: Ingrese OnChina
+### Personal institucional: Ingrese OnState
 
-En el nodo **OnChina → inicie OnChina**, haga clic en la entrada de la página para abrir el banco de trabajo en el navegador del sistema. Cuando se conecte por primera vez, siga las indicaciones de la interfaz para completar la configuración de conexión confiable, use su billetera para escanear el código QR para iniciar sesión y luego seleccione la organización y el puesto para el cual tiene un puesto válido.
+En el nodo **OnState → inicie OnState**, haga clic en la entrada de la página para abrir el banco de trabajo en el navegador del sistema. Cuando se conecte por primera vez, siga las indicaciones de la interfaz para completar la configuración de conexión confiable, use su billetera para escanear el código QR para iniciar sesión y luego seleccione la organización y el puesto para el cual tiene un puesto válido.
 
 | módulo | Propósito principal |
 |---|---|
@@ -107,7 +107,7 @@ En el nodo **OnChina → inicie OnChina**, haga clic en la entrada de la página
 | Yuan Judicial | Organización, puesto, personal y banco de trabajo de cuentas, así como accesos comerciales abiertos según permisos. |
 | Instituciones privadas | Información, posiciones, cuentas y servicios exclusivos accedidos de esta organización. |
 
-La plataforma abre funciones según la autorización en la cadena. El archivo completo con el nombre real se almacena localmente en el registro, y los asuntos relacionados con cambios en la cadena son firmados por la billetera y verificados por Runtime. Para obtener más información, consulte la descripción [OnChina explicación](../../../CitizenChainOnChina.md).
+La plataforma abre funciones según la autorización en la cadena. El archivo completo con el nombre real se almacena localmente en el registro, y los asuntos relacionados con cambios en la cadena son firmados por la billetera y verificados por Runtime. Para obtener más información, consulte la descripción [OnState explicación](../../../CitizenChainOnState.md).
 
 ## Transferencia entre cadenas e intercambio en la misma billetera
 
@@ -176,7 +176,7 @@ El directorio de países para este ejemplo es `$CC_BASE/citizenchain-cn/`. `--ba
 | P2P | `30333`, transmisión WSS | Descubrimiento de nodos, propagación de bloques y transacciones en la red. |
 | RPC nativo | `https://127.0.0.1:9944` | Consulta del cliente y envío de transacciones, utilizando la conexión TLS del nodo |
 | RPC HTTPS externo | Implementado y registrado por el país. | Proporcionar las capacidades requeridas de consulta, lectura de pruebas y envío de transacciones a cadenas compatibles. |
-| OnChina | Mostrado por la página de la plataforma. | Portal empresarial institucional en navegador. |
+| OnState | Mostrado por la página de la plataforma. | Portal empresarial institucional en navegador. |
 
 P2P y RPC tienen cada uno sus usos. El backend de cadena cruzada ubica el RPC del par de acuerdo con CC58, que se verifica mediante verificación de tiempo de ejecución en ambos extremos; el alcance del método, el certificado y la política de acceso del RPC público se configuran de acuerdo con el documento de implementación.
 
@@ -209,7 +209,7 @@ Para conocer la ruta de modificación completa, la generación de creación, el 
 |---|---|---|
 | [`node/`](../../../node/) | Programa de nodo Nodo | Óxido, libp2p, RocksDB; Generación de bloques PoW, cableado de finalidad GRANDPA, protección de constitución y protección de nodos; Tauri / Reaccionar escritorio |
 | [`runtime/`](../../../runtime/) | Tiempo de ejecución Runtime | Basado en Polkadot SDK/FRAME, utilizando WASM para implementar reglas de identidad, cuenta, activos, emisión, institución, votación, legislación y gobernanza. |
-| [`onchina/`](../../../onchina/) | OnChina En China | Óxido/Axum, PostgreSQL, Reaccionar; banco de trabajo organizativo modular, inicio de sesión, gestión empresarial y gestión de datos locales |
+| [`onstate/`](../../../onstate/) | OnState En China | Óxido/Axum, PostgreSQL, Reaccionar; banco de trabajo organizativo modular, inicio de sesión, gestión empresarial y gestión de datos locales |
 
 PoW es responsable de generar bloques y GRANDPA es responsable de la confirmación final. Las transacciones de cuentas nativas adoptan reglas de firma de acuerdo con la etapa en cadena: sr25519 y ML-DSA-65 se admiten en la etapa de génesis, y ML-DSA-65 se usa en el tiempo de ejecución; las billeteras y los nodos deben coincidir con las reglas de etapa de la cadena de destino.
 
@@ -228,12 +228,12 @@ citizenchain/
 │   └── src/                    # Alojamiento de nodos, RPC, inicio y ciclo de vida
 ├── runtime/
 │   ├── genesis/             # Tipo de intercambio, datos del país, identidad, tarifas y otras reglas
-│   ├── transaction/crosschain/ # Protocolo de transferencia y adaptación delgada de AMM ascendente
-│   ├── votingengine/           # Motor de votación compartido
+│   ├── trade/crosschain/ # Protocolo de transferencia y adaptación delgada de AMM ascendente
+│   ├── vote/           # Motor de votación compartido
 │   ├── entity/                 # Instituciones públicas y privadas
 │   ├── governance/             # Actualizar, destruir y verificar la gestión de claves
 │   └── issuance/               # Varios módulos de distribución.
-├── onchina/                    # Host de plataforma y módulo de negocio institucional
+├── onstate/                    # Host de plataforma y módulo de negocio institucional
 ├── assets/                     # readme/ ilustraciones e icons/ iconos del producto
 ├── chains/                     # Documentos de normativa de cadena de cada país.
 ├── crates/                     # Componentes compartidos en este almacén.
@@ -265,7 +265,7 @@ node scripts/build.mjs linux-amd
 
 **Seleccione un comando a la vez que coincida con su host de compilación y arquitectura de CPU.** Estas son las entradas de compilación después de configurar las dependencias. Las compilaciones dedicadas no nativas deben preparar el directorio de distribución de PostgreSQL `CITIZENCHAIN_PG_DIST`, la ruta del protocolo y otros entornos de acuerdo con el flujo de trabajo correspondiente; La firma formal, la certificación notarial y la autorización de macOS en cada plataforma utilizan la configuración del flujo de trabajo. El producto se encuentra en `target/build/<平台>/artifact/`.
 
-El paquete de instalación completo consta de scripts para ensamblar nodos, interfaces, módulos de OnChina y recursos en ejecución. Para comandos específicos para desarrollo y pruebas, puede continuar viendo [Descripción del nodo](../../../CitizenChainNode.md), [Descripción en tiempo de ejecución](../../../CitizenChainRuntime.md) y el flujo de trabajo correspondiente.
+El paquete de instalación completo consta de scripts para ensamblar nodos, interfaces, módulos de OnState y recursos en ejecución. Para comandos específicos para desarrollo y pruebas, puede continuar viendo [Descripción del nodo](../../../CitizenChainNode.md), [Descripción en tiempo de ejecución](../../../CitizenChainRuntime.md) y el flujo de trabajo correspondiente.
 
 <a id="docs"></a>
 
@@ -277,7 +277,7 @@ El paquete de instalación completo consta de scripts para ensamblar nodos, inte
 | [CitizenChain lista de despliegue](../../../CitizenChainDeployment.md) | Adaptación, creación, nodo, RPC, interoperabilidad y aceptación de National Fork |
 | Descripción del nodo [Descripción del nodo](../../../CitizenChainNode.md) | Nodos, billeteras, minería, instituciones y funciones de escritorio. |
 | [Descripción en tiempo de ejecución](../../../CitizenChainRuntime.md) | Identidad en cadena, activos, instituciones, votación y reglas públicas. |
-| [OnChina explicación](../../../CitizenChainOnChina.md) | Banco de trabajo de organización, inicio de sesión, posición y procesamiento comercial. |
+| [OnState explicación](../../../CitizenChainOnState.md) | Banco de trabajo de organización, inicio de sesión, posición y procesamiento comercial. |
 
 ## Participar en el desarrollo y la concesión de licencias.
 

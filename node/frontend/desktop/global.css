@@ -225,11 +225,11 @@ body {
   border-top: none;
 }
 
-.onchina-platform-section {
+.onstate-platform-section {
   min-width: 0;
 }
 
-.app:has(.onchina-platform-section) {
+.app:has(.onstate-platform-section) {
   padding: 16px;
 }
 
@@ -239,39 +239,6 @@ body {
   background: var(--bg-card);
   padding: 12px;
   overflow: hidden;
-}
-
-.onchina-platform-row {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 12px;
-}
-
-.onchina-platform-heading {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  white-space: nowrap;
-}
-
-.onchina-platform-label {
-  min-width: 0;
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 700;
-  line-height: 1.35;
-}
-
-.onchina-platform-url {
-  justify-self: start;
-  min-width: 0;
-  color: var(--text-secondary);
-  font-family: monospace;
-  font-size: 13px;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
 }
 
 .settings-confirm-mask {
@@ -334,38 +301,18 @@ body {
   opacity: 0.65;
 }
 
-.onchina-modules {
+.onstate-modules {
   margin-top: 16px;
 }
 
-.onchina-modules-heading {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 14px;
-}
-
-.onchina-modules-heading h2 {
-  margin: 0;
-  font-size: 19px;
-  font-weight: 600;
-  white-space: nowrap;
-}
-
-.onchina-modules-heading p {
-  margin: 0;
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-.onchina-module-grid {
+.onstate-module-grid {
   display: grid;
   grid-template-columns: repeat(4, 210px);
   gap: 12px;
   overflow-x: auto;
 }
 
-.onchina-module {
+.onstate-module {
   position: relative;
   display: flex;
   align-items: center;
@@ -381,11 +328,11 @@ body {
   cursor: pointer;
 }
 
-.onchina-module:has(.onchina-module-open:enabled):hover {
+.onstate-module:has(.onstate-module-open:enabled):hover {
   border-color: var(--primary);
 }
 
-.onchina-module-open {
+.onstate-module-open {
   position: absolute;
   inset: 0;
   width: 100%;
@@ -395,18 +342,18 @@ body {
   background: transparent;
 }
 
-.onchina-module-open:disabled {
+.onstate-module-open:disabled {
   opacity: 1;
   cursor: not-allowed;
 }
 
-.onchina-module-icon,
-.onchina-module-copy,
-.onchina-module-arrow {
+.onstate-module-icon,
+.onstate-module-copy,
+.onstate-module-arrow {
   pointer-events: none;
 }
 
-.onchina-module-icon {
+.onstate-module-icon {
   flex: 0 0 44px;
   height: 44px;
   display: grid;
@@ -416,7 +363,7 @@ body {
   color: #93acc3;
 }
 
-.onchina-module-icon svg {
+.onstate-module-icon svg {
   width: 22px;
   height: 22px;
   fill: none;
@@ -426,54 +373,43 @@ body {
   stroke-linejoin: round;
 }
 
-.onchina-module-copy {
+.onstate-module-copy {
   position: relative;
   display: grid;
   gap: 5px;
 }
 
-.onchina-module-title {
+.onstate-module-title {
   display: flex;
   align-items: baseline;
   gap: 8px;
 }
 
-.onchina-module-title .metric-help-button {
+.onstate-module-title .metric-help-button {
   position: relative;
   pointer-events: auto;
   color: #60a5fa;
 }
 
-.onchina-module-copy strong {
+.onstate-module-copy strong {
   font-size: 16px;
 }
 
-.onchina-module-copy span,
-.onchina-module-arrow {
+.onstate-module-copy span,
+.onstate-module-arrow {
   color: var(--text-secondary);
   font-size: 13px;
 }
 
-.onchina-module-arrow {
+.onstate-module-arrow {
   position: absolute;
   top: 10px;
   right: 10px;
   color: var(--primary);
 }
 
-.onchina-module:has(.onchina-module-open:disabled) .onchina-module-arrow {
+.onstate-module:has(.onstate-module-open:disabled) .onstate-module-arrow {
   color: #71869c;
-}
-
-@media (max-width: 720px) {
-  .onchina-platform-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .onchina-platform-url {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
 }
 
 .node-mode-header {
@@ -4134,3 +4070,118 @@ select option:checked {
 .exchange-fee-row {display:flex;justify-content:space-between;gap:12px;}
 .exchange-notice {padding:10px 12px;border:1px solid var(--border);border-radius:8px;color:var(--text-secondary);background:var(--bg-card);}
 @media(max-width:900px) {.exchange-forms{grid-template-columns:1fr;}}
+
+
+/* 两个页签保留各自入口，默认启动选项统一在节点设置中。 */
+.onapp-modules {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
+  gap: 12px;
+}
+
+.onapp-open {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 12px 4px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+}
+
+.onapp-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  overflow: hidden;
+  isolation: isolate;
+  background: var(--bg-card);
+}
+
+.onapp-open[data-module="personal"] .onapp-icon { background: #03A9F4; }
+.onapp-open[data-module="private"] .onapp-icon { background: #0097A7; }
+.onapp-open[data-module="tuyufood"] .onapp-icon { background: #E91E63; }
+.onapp-open[data-module="tuyuhotel"] .onapp-icon { background: #009688; }
+.onapp-open[data-module="tuyuticket"] .onapp-icon { background: #9C27B0; }
+.onapp-open[data-module="tuyutour"] .onapp-icon { background: #008255; }
+.onapp-open[data-module="tuyufactory"] .onapp-icon { background: #3F51B5; }
+
+.onapp-open:is([data-module="personal"], [data-module="private"]) img {
+  width: 44px;
+  height: 44px;
+  filter: brightness(0) invert(1);
+}
+
+/* 每个途遇模块读取自己的原标识。保留白色标识，由图标容器提供模块底色。 */
+.onapp-open[data-module^="tuyu"] img {
+  mix-blend-mode: screen;
+  filter: grayscale(1) contrast(8);
+}
+
+.settings-autostart {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-card);
+  padding: 12px;
+}
+
+.settings-autostart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 10px;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.settings-autostart-header h3 { margin: 0; }
+
+.settings-autostart-header button {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 20px;
+}
+
+.settings-autostart-columns {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.settings-autostart-columns label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-block: 5px;
+}
+
+.settings-autostart-columns input {
+  appearance: none;
+  display: grid;
+  place-content: center;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  color: var(--text-primary);
+}
+
+.settings-autostart-columns input:checked::before {
+  content: "";
+  width: 7px;
+  height: 4px;
+  border: solid currentColor;
+  border-width: 0 0 1px 1px;
+  transform: translateY(-1px) rotate(-45deg);
+}
+
+.settings-autostart-columns input:disabled { opacity: .58; }

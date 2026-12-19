@@ -21,7 +21,7 @@ sp-std = { workspace = true }
 
 genesis = { path = "../../genesis", default-features = false }
 entitybase = { path = "../../entity/entitybase", default-features = false }
-engingcore = { path = "../../votingengine/engingcore", default-features = false }
+voteengine = { path = "../../vote/voteengine", default-features = false }
 
 [features]
 default = ["std"]
@@ -37,7 +37,7 @@ std = [
     "sp-std/std",
     "genesis/std",
     "entitybase/std",
-    "engingcore/std",
+    "voteengine/std",
 ]
 runtime-benchmarks = [
     "frame-benchmarking/runtime-benchmarks",
@@ -47,4 +47,4 @@ runtime-benchmarks = [
 try-runtime = []
 
 [dev-dependencies]
-internalvote = { path = "../../votingengine/internalvote", default-features = false }
+internalvote = { path = "../../vote/internalvote", default-features = false }

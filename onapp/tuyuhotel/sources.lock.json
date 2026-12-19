@@ -1,0 +1,9 @@
+{
+  "kamra": {
+    "repository": "https://github.com/tuyutata/kamra-pms.git",
+    "commit": "3d3c1eb96b1331769c1c110b15476801ecb2adce"
+  },
+  "pythonPackages": [
+    "packaging==26.4"
+  ]
+}

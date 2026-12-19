@@ -22,7 +22,7 @@ Dựa trên quan niệm “công dân xây dựng đất nước và công dân 
 
 > README này giới thiệu các khả năng mã nguồn của kho hiện tại. Các dịch vụ khả dụng thực tế phụ thuộc vào gói cài đặt, thời gian chạy, phiên bản ví hỗ trợ và trạng thái kích hoạt trên chuỗi. Việc phát hành phần mềm nút và nâng cấp các giao thức trên chuỗi được thực hiện riêng biệt.
 
-![OnChina xử lý công việc thông qua các nút, các nút xử lý mạng và xác minh, còn runtime thực thi các quy tắc trên chuỗi; Ứng dụng di động, ví lạnh và SDK hỗ trợ đều độc lập](architecture.svg)
+![OnState xử lý công việc thông qua các nút, các nút xử lý mạng và xác minh, còn runtime thực thi các quy tắc trên chuỗi; Ứng dụng di động, ví lạnh và SDK hỗ trợ đều độc lập](architecture.svg)
 
 ## Bắt đầu với mục đích của bạn
 
@@ -30,7 +30,7 @@ Dựa trên quan niệm “công dân xây dựng đất nước và công dân 
 |---|---|
 | Sử dụng ví của bạn, chuyển khoản, kiểm tra tài sản và giao dịch | [Tải nút cài đặt và bắt đầu](#start); đối với thiết bị đầu cuối di động, xem thêm [CitizenApp](https://github.com/crcfrcn/citizenapp) |
 | Tham gia đồng bộ hóa mạng, lưu lịch sử hoặc khai thác | [Chạy một nút](#deploy) |
-| Xử lý việc đăng ký, tổ chức, vị trí hoặc đề xuất kinh doanh | [Rồi OnChina](#onchina) |
+| Xử lý việc đăng ký, tổ chức, vị trí hoặc đề xuất kinh doanh | [Rồi OnState](#onstate) |
 | Cấp và triển khai CitizenChain của quốc gia | [Quy trình triển khai chuỗi quốc gia](#national) |
 | Hiểu triết lý, hệ thống tiền tệ và các quy tắc quản trị | [Đọc tài liệu chuyên sâu](../../../CitizenChainWhitepaper.md) |
 | Phát triển các nút, mô-đun trên chuỗi hoặc hoạt động kinh doanh của tổ chức | [Xem kiến trúc và phân chia mã nguồn](#architecture) |
@@ -56,7 +56,7 @@ Cơ chế phát hành gốc của mỗi CitizenChain quốc gia chỉ phát hàn
 
 ### 1. Cài đặt gói nút phù hợp với thiết bị của bạn
 
-Mở trang phát hành chính thức [Trang phát hành chính thức](https://github.com/crcfrcn/citizenchain/releases) và chọn tệp đính kèm theo tên nền tảng và kiến trúc CPU. Gói cài đặt nút bao gồm chương trình nút, thiết bị đầu cuối máy tính để bàn và các thành phần hỗ trợ theo yêu cầu của OnChina.
+Mở trang phát hành chính thức [Trang phát hành chính thức](https://github.com/crcfrcn/citizenchain/releases) và chọn tệp đính kèm theo tên nền tảng và kiến trúc CPU. Gói cài đặt nút bao gồm chương trình nút, thiết bị đầu cuối máy tính để bàn và các thành phần hỗ trợ theo yêu cầu của OnState.
 
 | Nền tảng | Kiến trúc CPU | Đăng đính kèm |
 |---|---|---|
@@ -82,7 +82,7 @@ Logo quốc gia ở trên cùng phản ánh chuỗi hoạt động thực tế; 
 | Hồ sơ giao dịch **** | Kiểm tra trạng thái xác nhận và kết quả thực hiện sau khi gửi |
 | Khai thác **** | Kiểm tra trạng thái khai thác và sức mạnh tính toán của nút cũng như định cấu hình phương thức tham gia nếu cần |
 | **Ủy ban Dự trữ Quốc gia/Ủy ban Dự trữ Tỉnh/Ngân hàng Dự trữ Tỉnh** | Nhân viên có thẩm quyền xử lý các dịch vụ quản trị tổ chức tương ứng |
-| **OnChina** | Bắt đầu và mở nền tảng kinh doanh tổ chức |
+| **OnState** | Bắt đầu và mở nền tảng kinh doanh tổ chức |
 | **Bộ** | Xem chế độ nút, khóa, tài khoản phần thưởng và cài đặt liên quan đến xác thực thiết bị |
 | **Sách trắng / Hiến pháp dân sự** | Đọc triết lý dự án và các quy tắc công cộng |
 
@@ -94,11 +94,11 @@ Tài khoản lạnh có thể thêm địa chỉ trong quản lý ví và **Citi
 
 Khi xử lý tiền hoặc quản lý hoạt động kinh doanh, hãy kiểm tra chuỗi, tài khoản, người nhận thanh toán, số tiền, phí và hành động cụ thể, sau đó làm theo lời nhắc để hoàn thành chữ ký. Sau khi gửi, kiểm tra kết quả trên hồ sơ giao dịch hoặc trang đề xuất; "Đã gửi" có nghĩa là giao dịch đã được gửi và hiệu quả thực tế tùy thuộc vào việc thực hiện trên chuỗi và xác nhận cuối cùng.
 
-<a id="onchina"></a>
+<a id="onstate"></a>
 
-### Nhân viên tổ chức: Nhập OnChina
+### Nhân viên tổ chức: Nhập OnState
 
-Trên nút **OnChina → khởi động OnChina**, nhấp vào mục nhập trang để mở bàn làm việc trong trình duyệt hệ thống. Khi kết nối lần đầu tiên, hãy làm theo lời nhắc trên giao diện để hoàn tất cài đặt kết nối đáng tin cậy, sử dụng ví của bạn để quét mã QR để đăng nhập, sau đó chọn tổ chức và vị trí mà bạn có vị trí hợp lệ.
+Trên nút **OnState → khởi động OnState**, nhấp vào mục nhập trang để mở bàn làm việc trong trình duyệt hệ thống. Khi kết nối lần đầu tiên, hãy làm theo lời nhắc trên giao diện để hoàn tất cài đặt kết nối đáng tin cậy, sử dụng ví của bạn để quét mã QR để đăng nhập, sau đó chọn tổ chức và vị trí mà bạn có vị trí hợp lệ.
 
 | mô-đun | Mục đích chính |
 |---|---|
@@ -107,7 +107,7 @@ Trên nút **OnChina → khởi động OnChina**, nhấp vào mục nhập tran
 | nhân dân tệ tư pháp | Bàn làm việc về tổ chức, vị trí, nhân sự và tài khoản, cũng như các lối vào doanh nghiệp được mở theo giấy phép |
 | Tổ chức tư nhân | Thông tin, chức vụ, tài khoản và các dịch vụ độc quyền được truy cập của tổ chức này |
 
-Nền tảng mở các chức năng theo ủy quyền trên chuỗi. Tệp tên thật hoàn chỉnh được lưu trữ cục bộ trong sổ đăng ký và các vấn đề liên quan đến thay đổi trên chuỗi sẽ được ví ký và được xác minh bởi Runtime. Để biết chi tiết, hãy xem mô tả [OnChina giải thích](../../../CitizenChainOnChina.md).
+Nền tảng mở các chức năng theo ủy quyền trên chuỗi. Tệp tên thật hoàn chỉnh được lưu trữ cục bộ trong sổ đăng ký và các vấn đề liên quan đến thay đổi trên chuỗi sẽ được ví ký và được xác minh bởi Runtime. Để biết chi tiết, hãy xem mô tả [OnState giải thích](../../../CitizenChainOnState.md).
 
 ## Chuyển chuỗi chéo và trao đổi cùng một ví
 
@@ -176,7 +176,7 @@ Thư mục quốc gia cho ví dụ này là `$CC_BASE/citizenchain-cn/`. `--base
 | P2P | `30333`, truyền WSS | Phát hiện nút, truyền bá mạng lưới các khối và giao dịch |
 | RPC gốc | `https://127.0.0.1:9944` | Truy vấn khách hàng và gửi giao dịch, sử dụng kết nối TLS của nút |
 | RPC HTTPS bên ngoài | Được quốc gia triển khai và đăng ký | Cung cấp khả năng truy vấn, đọc bằng chứng và gửi giao dịch cần thiết cho các chuỗi tương thích |
-| OnChina | Được hiển thị bởi trang nền tảng | Cổng thông tin doanh nghiệp tổ chức trong trình duyệt |
+| OnState | Được hiển thị bởi trang nền tảng | Cổng thông tin doanh nghiệp tổ chức trong trình duyệt |
 
 P2P và RPC đều có công dụng của chúng. Phần phụ trợ chuỗi chéo định vị RPC ngang hàng theo CC58, được xác minh bằng xác minh thời gian chạy ở cả hai đầu; phạm vi phương pháp, chứng chỉ và chính sách truy cập của RPC công cộng được định cấu hình theo tài liệu triển khai.
 
@@ -209,7 +209,7 @@ Mã quốc gia có trách nhiệm lựa chọn trạng thái đăng ký; khu v�
 |---|---|---|
 | [`node/`](../../../node/) | Chương trình nút Nút | Rust, libp2p, RocksDB; Tạo khối PoW, nối dây cuối cùng GRANDPA, bảo vệ hiến pháp và bảo vệ nút; Máy tính để bàn Tauri / React |
 | [`runtime/`](../../../runtime/) | Thời gian chạy Runtime | Dựa trên Polkadot SDK / FRAME, sử dụng WASM để triển khai các quy tắc nhận dạng, tài khoản, tài sản, phát hành, tổ chức, biểu quyết, luật pháp và quản trị |
-| [`onchina/`](../../../onchina/) | OnChina TrênTrung Quốc | Rust/Axum, PostgreSQL, Phản ứng; bàn làm việc tổ chức theo mô-đun, đăng nhập, quản lý doanh nghiệp và quản lý dữ liệu cục bộ |
+| [`onstate/`](../../../onstate/) | OnState TrênTrung Quốc | Rust/Axum, PostgreSQL, Phản ứng; bàn làm việc tổ chức theo mô-đun, đăng nhập, quản lý doanh nghiệp và quản lý dữ liệu cục bộ |
 
 PoW chịu trách nhiệm tạo khối và GRANDPA chịu trách nhiệm xác nhận cuối cùng. Giao dịch tài khoản gốc áp dụng quy tắc chữ ký theo giai đoạn trên chuỗi: sr25519 và ML-DSA-65 được hỗ trợ trong giai đoạn khởi tạo và ML-DSA-65 được sử dụng trong thời gian chạy; ví và nút phải phù hợp với quy tắc giai đoạn của chuỗi mục tiêu.
 
@@ -228,12 +228,12 @@ citizenchain/
 │   └── src/                    # Lưu trữ nút, RPC, khởi động và vòng đời
 ├── runtime/
 │   ├── genesis/             # Loại chia sẻ, dữ liệu quốc gia, danh tính, phí và các quy tắc khác
-│   ├── transaction/crosschain/ # Giao thức truyền tải và thích ứng mỏng AMM ngược dòng
-│   ├── votingengine/           # Công cụ bỏ phiếu được chia sẻ
+│   ├── trade/crosschain/ # Giao thức truyền tải và thích ứng mỏng AMM ngược dòng
+│   ├── vote/           # Công cụ bỏ phiếu được chia sẻ
 │   ├── entity/                 # Các tổ chức công cộng và tư nhân
 │   ├── governance/             # Nâng cấp, hủy và xác minh quản lý khóa
 │   └── issuance/               # Các mô-đun phân phối khác nhau
-├── onchina/                    # Máy chủ nền tảng và mô-đun kinh doanh của tổ chức
+├── onstate/                    # Máy chủ nền tảng và mô-đun kinh doanh của tổ chức
 ├── assets/                     # readme/ hình minh họa và icons/ biểu tượng sản phẩm
 ├── chains/                     # Văn bản quy định dây chuyền của mỗi nước
 ├── crates/                     # Các thành phần được chia sẻ trong kho này
@@ -265,7 +265,7 @@ node scripts/build.mjs linux-amd
 
 **Chọn một lệnh tại một thời điểm phù hợp với kiến trúc CPU và máy chủ xây dựng của bạn.** Đây là các mục xây dựng sau khi định cấu hình các phần phụ thuộc. Các bản dựng chuyên dụng không phải gốc cần chuẩn bị thư mục phân phối PostgreSQL `CITIZENCHAIN_PG_DIST`, đường dẫn Protoc và các môi trường khác theo quy trình làm việc tương ứng; Chữ ký chính thức, công chứng và phát hành macOS trên mỗi nền tảng sử dụng cấu hình quy trình làm việc. Sản phẩm được đặt tại `target/build/<平台>/artifact/`.
 
-Gói cài đặt hoàn chỉnh bao gồm các tập lệnh để tập hợp các nút, giao diện người dùng, mô-đun OnChina và tài nguyên đang chạy. Đối với các lệnh cụ thể để phát triển và thử nghiệm, bạn có thể tiếp tục xem Mô tả [Mô tả nút](../../../CitizenChainNode.md), [Mô tả thời gian chạy](../../../CitizenChainRuntime.md) và quy trình làm việc tương ứng.
+Gói cài đặt hoàn chỉnh bao gồm các tập lệnh để tập hợp các nút, giao diện người dùng, mô-đun OnState và tài nguyên đang chạy. Đối với các lệnh cụ thể để phát triển và thử nghiệm, bạn có thể tiếp tục xem Mô tả [Mô tả nút](../../../CitizenChainNode.md), [Mô tả thời gian chạy](../../../CitizenChainRuntime.md) và quy trình làm việc tương ứng.
 
 <a id="docs"></a>
 
@@ -277,7 +277,7 @@ Gói cài đặt hoàn chỉnh bao gồm các tập lệnh để tập hợp cá
 | [CitizenChain danh sách triển khai](../../../CitizenChainDeployment.md) | Sự thích ứng, tạo, nút, RPC của National Fork, khả năng tương tác và chấp nhận |
 | Mô tả nút [Mô tả nút](../../../CitizenChainNode.md) | Nút, ví, khai thác, tổ chức và chức năng máy tính để bàn |
 | [Mô tả thời gian chạy](../../../CitizenChainRuntime.md) | Danh tính, tài sản, tổ chức, biểu quyết và quy tắc công khai trên chuỗi |
-| [OnChina giải thích](../../../CitizenChainOnChina.md) | Tổ chức bàn làm việc, đăng nhập, vị trí và xử lý kinh doanh |
+| [OnState giải thích](../../../CitizenChainOnState.md) | Tổ chức bàn làm việc, đăng nhập, vị trí và xử lý kinh doanh |
 
 ## Tham gia phát triển và cấp phép
 

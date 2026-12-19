@@ -26,7 +26,7 @@ pub mod weights;
 mod tests;
 
 use codec::Encode;
-use engingcore::types::InstitutionCode;
+use voteengine::types::InstitutionCode;
 use frame_support::{
     pallet_prelude::*,
     traits::{Currency, ReservableCurrency},
@@ -66,7 +66,7 @@ pub mod pallet {
     const STORAGE_VERSION: StorageVersion = StorageVersion::new(2);
 
     #[pallet::config]
-    pub trait Config: frame_system::Config + engingcore::Config {
+    pub trait Config: frame_system::Config + voteengine::Config {
         #[allow(deprecated)]
         type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
 
@@ -76,7 +76,7 @@ pub mod pallet {
         type OnAccountRegistered: frame_support::traits::OnNewAccount<Self::AccountId> + Get<Weight>;
 
         /// 内部投票引擎 / Internal voting engine
-        type InternalVoteEngine: engingcore::InternalVoteEngine<Self::AccountId>;
+        type InternalVoteEngine: voteengine::InternalVoteEngine<Self::AccountId>;
 
         type GovernmentAppointments: crate::appointments::GovernmentAppointments<Self::AccountId>;
 
@@ -613,7 +613,7 @@ pub mod pallet {
         fn max_policy_roles() -> u32 {
             entitybase::institution_governance::MAX_POLICY_ROLES.min(T::MaxRoleEntries::get())
         }
-        /// 普通机构原生权限总量，不包含任何OnChina本地权限。 / The total amount of native permissions of ordinary institutions does not include any OnChina local permissions.
+        /// 普通机构原生权限总量，不包含任何OnState本地权限。 / The total amount of native permissions of ordinary institutions does not include any OnState local permissions.
         #[pallet::constant_name(MaxPolicyPermissions)]
         fn max_policy_permissions() -> u32 {
             entitybase::institution_governance::MAX_POLICY_PERMISSIONS

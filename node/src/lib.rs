@@ -1,6 +1,5 @@
 //! 节点核心服务与应用装配。 / Node core service and application assembly.
 
-pub mod application;
 #[cfg(feature = "runtime-benchmarks")]
 pub mod benchmarks;
 pub mod bootnodes;
@@ -10,7 +9,9 @@ pub mod command;
 pub mod ethereum;
 pub mod initialization;
 pub mod lifecycle;
-pub mod platform;
+pub mod on;
+mod onapp;
+mod onstate;
 pub mod rpc;
 pub mod runner;
 pub mod service;

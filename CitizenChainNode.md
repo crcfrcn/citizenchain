@@ -1,8 +1,10 @@
 # 公民链节点
 
-公民链节点是运行公民链的全节点软件。它提供链同步、区块与交易查询、PoW出块、GRANDPA最终确认，以及桌面钱包、机构治理和链上中国的使用入口。
+公民链节点是运行公民链的全节点软件。它提供链同步、区块与交易查询、PoW出块、GRANDPA最终确认，以及桌面钱包、机构治理、链上中国和链上应用入口。
 
 桌面及服务器平台包括macOS、Windows、LinuxARM和LinuxAMD。节点软件与链上Runtime分别更新，各自承担节点运行与链上业务规则的职责。
+
+链上应用公共宿主统一监听 HTTPS 443，各业务模块独立启动，保留已确认的模块网址。局域网设备配置所在网络的应用域名解析后，可直接在浏览器打开网址。公民付由链上中国宿主随节点启动。
 
 ## 应用身份与国家数据目录 / Application Identity and National Data
 
@@ -12,7 +14,7 @@
 
 顶部胶囊读取实际本机节点的countryCode：中国显示公民链与CN，美国显示citizenchain与US；节点未就绪或身份未知时不冒用CN。<br>The title capsule reads countryCode from the actual local node: 公民链 with CN for China and citizenchain with US for the United States. Unready or unidentified nodes never assume CN.
 
-国家目录内的.node.lock负责节点运行、初始化和清库互斥；占用期间拒绝清库，进程退出后由操作系统释放锁。国家目录及祖先链接会在创建和访问前拒绝，Windows包含junction。Node与独立链上中国使用同一默认目录规则，CLI P2P生钥与启动路径一致，文件输出不覆盖现有密钥。<br>The national .node.lock coordinates node operation, initialization, and purge. Purge refuses an occupied namespace; the OS releases the lock on exit. Reject linked national directories and ancestors before creation or access, including Windows junctions. Node and standalone onchina share default paths. CLI P2P generation and startup use the same path, and file output never overwrites keys.
+国家目录内的.node.lock负责节点运行、初始化和清库互斥；占用期间拒绝清库，进程退出后由操作系统释放锁。国家目录及祖先链接会在创建和访问前拒绝，Windows包含junction。Node与独立链上中国使用同一默认目录规则，CLI P2P生钥与启动路径一致，文件输出不覆盖现有密钥。<br>The national .node.lock coordinates node operation, initialization, and purge. Purge refuses an occupied namespace; the OS releases the lock on exit. Reject linked national directories and ancestors before creation or access, including Windows junctions. Node and standalone onstate share default paths. CLI P2P generation and startup use the same path, and file output never overwrites keys.
 
 根组件统一刷新国家身份，切换Tab后继续观察；停止、异常退出或身份查询失败时清除胶囊。Windows卸载器的清理项仅删除界面数据，保留国家链数据。<br>The root component refreshes national identity across tabs and clears the capsule after stop, abnormal exit, or identity-query failure. Windows uninstall cleanup removes only UI data and preserves national chain data.
 
@@ -120,3 +122,6 @@ GRANDPA密钥功能包括：
 跨链交易页固定显示交易钱包、跨链转账和跨链兑换，不再显示交易进度卡片或回执输入区，状态统一在交易记录Tab的每条记录中查看。协议尚未启用或资料读取失败时，页面仍完整显示，未知余额及报价显示“—／待报价”，制备、报价和签名入口禁用。未启用协议时不显示升级提示卡片；真实RPC故障仍显示错误。真实交易功能以链上协议为准，桌面安装不代替Runtime升级；机构读取另待配套Runtime升级及机构迁移完成后复核。<br>The Cross-chain Transactions page shows the trading wallet, transfer form and swap form. It has no progress card or receipt-input area; transaction status is viewed per record in History. Before protocol activation or while data is unavailable, the complete layout remains visible, unknown balances/quotes remain — or Awaiting quote, and preparation, quoting and signing are disabled. No upgrade notice card is shown before protocol activation; actual RPC errors remain visible. Actual transactions depend on the on-chain protocol; desktop installation does not replace a Runtime upgrade. Institution queries are verified separately after the corresponding Runtime upgrade and institution migration complete.
 
 完整国家链规统一将 `properties.rpcUrl` 紧接在 `website` 后面；共享链规加载器沿用现有字段顺序校验。此调整仅移动字段，不修改公共RPC值、创世WASM、创世patch、启动节点或同步锚。<br>Every complete national chain specification places `properties.rpcUrl` immediately after `website`. The shared loader retains its existing field-order validation. Only the field position changes; RPC values, genesis WASM, genesis patch, boot nodes and sync anchors are preserved.
+
+
+链上中国业务模块可通过塔塔安装器生成独立 macOS 运行件。节点核对签名和宿主合同后切换目标模块；运行件必须保持当前路由、权限和接口合同。更新失败时恢复该模块上一份运行件。

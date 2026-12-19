@@ -22,7 +22,7 @@ CitizenChain, vatandaşlık, dijital para birimi ve kamu yönetimine odaklanan a
 
 > Bu README, mevcut deponun kaynak kodu yeteneklerini tanıtır. Gerçek kullanılabilir hizmetler, kurulum paketine, çalışan çalışma zamanına, destekleyen cüzdan sürümüne ve zincir üzerindeki aktivasyon durumuna bağlıdır. Düğüm yazılımının yayınlanması ve zincir üzerindeki protokollerin yükseltilmesi ayrı ayrı gerçekleştirilir.
 
-![OnChina düğümler aracılığıyla işleri yürütür, düğümler ağ ve doğrulamayı yönetir, çalışma zamanları zincir içi kuralları çalıştırır; Destekleyen mobil uygulama, soğuk cüzdan ve SDK her biri bağımsızdır](architecture.svg)
+![OnState düğümler aracılığıyla işleri yürütür, düğümler ağ ve doğrulamayı yönetir, çalışma zamanları zincir içi kuralları çalıştırır; Destekleyen mobil uygulama, soğuk cüzdan ve SDK her biri bağımsızdır](architecture.svg)
 
 ## Amacınızla başlayın
 
@@ -30,7 +30,7 @@ CitizenChain, vatandaşlık, dijital para birimi ve kamu yönetimine odaklanan a
 |---|---|
 | Cüzdanınızı kullanın, aktarın, varlıkları kontrol edin ve ticaret yapın | [Kurulum düğümünü indirin ve başlayın](#start)'yi kullanmaya başlayın; mobil terminal için ayrıca bkz. [CitizenApp](https://github.com/crcfrcn/citizenapp) |
 | Ağ senkronizasyonu, geçmiş koruma veya madencilik süreçlerine katılın | [Bir düğüm çalıştırın](#deploy) düğümünü çalıştırır |
-| Kayıt, organizasyon, pozisyonlar veya teklif işlerini yönetin | [Girin OnChina](#onchina)'ye girer |
+| Kayıt, organizasyon, pozisyonlar veya teklif işlerini yönetin | [Girin OnState](#onstate)'ye girer |
 | Ülkenin CitizenChain yayınlayın ve kullanın | [Ulusal zincir dağıtım süreci](#national) |
 | Felsefeyi, para sistemini ve yönetişim kurallarını anlamak | [Beyaz kitabı okuyun](../../../CitizenChainWhitepaper.md) |
 | Düğümler, zincir üstü modüller veya kurumsal işletmeler geliştirin | [Mimariyi ve kaynak kod bölümünü görüntüle](#architecture) |
@@ -56,7 +56,7 @@ Her ulusal CitizenChain’in yerel ihraç mekanizmaları yalnızca kendi ülkesi
 
 ### 1. Cihazınızla eşleşen düğüm paketini yükleyin
 
-](https://github.com/crcfrcn/citizenchain/releases) [ resmi sürüm sayfasını açın, platform adı ve CPU mimarisine göre ekleri seçin. Düğüm kurulum paketi, düğüm programları, masaüstü uygulamaları ve OnChina için gerekli bileşenleri içerir.
+](https://github.com/crcfrcn/citizenchain/releases) [ resmi sürüm sayfasını açın, platform adı ve CPU mimarisine göre ekleri seçin. Düğüm kurulum paketi, düğüm programları, masaüstü uygulamaları ve OnState için gerekli bileşenleri içerir.
 
 | Platform | CPU mimarisi | Ek bağlantıları serbest bırakın |
 |---|---|---|
@@ -82,7 +82,7 @@ En üst ülke logosu, gerçek işletme zincirini yansıtır; Sağ üst köşedek
 | **işlem kaydı** | Gönderim sonrası onay durumunu ve yürütme sonuçlarını görüntüleyin |
 | **madencilik** | Madencilik durumunu ve düğüm hesaplama gücünü görüntüleyin ve gerektiğinde katılım yöntemlerini yapılandırın |
 | **Ulusal Rezerv Komitesi/İl Rezerv Komitesi/İl Rezerv Bankası** | Yetkili personel, ilgili kurumların yönetim işlerini yürütür |
-| **OnChina** | Kurumsal iş platformunu başlatın ve açın |
+| **OnState** | Kurumsal iş platformunu başlatın ve açın |
 | **** Seti | Düğüm modu, anahtarlar, ödül hesapları ve cihaz kimlik doğrulaması ile ilgili ayarları görüntüleyin |
 | **Beyaz Kitap / Sivil Anayasa** | Proje felsefesini ve kamu kurallarını okuyun |
 
@@ -94,11 +94,11 @@ Soğuk hesaplar, **CitizenWallet (CitizenWallet) tarafından** imza isteklerini 
 
 Fon veya yönetim işlerini yönetirken zinciri, hesabı, alıcıyı, tutarı, ücretleri ve belirli işlemleri doğrulayın, ardından istenen imzayı tamamlayın. Gönderimden sonra, sonuçları işlem kaydı veya teklif sayfasında görüntüleyebilirsiniz; "Sunulmuş" işlemin sunulmuş olması ve fiili etkisinin zincir içi yürütme ve nihai onaya tabidir.
 
-<a id="onchina"></a>
+<a id="onstate"></a>
 
-### Kurumsal personel: OnChina
+### Kurumsal personel: OnState
 
-Düğüm **OnChina → başlatma OnChina**'da, sayfa girişi aracılığıyla sistem tarayıcısında çalışma tezgahını açın. İlk bağlantı için, güvenilir bir bağlantı kurmak üzere arayüz istemlerini izleyin, cüzdan QR kodunuzla giriş yapın ve ardından şu anda geçerli bir konuma sahip olduğunuz kuruluş ve pozisyonu seçin.
+Düğüm **OnState → başlatma OnState**'da, sayfa girişi aracılığıyla sistem tarayıcısında çalışma tezgahını açın. İlk bağlantı için, güvenilir bir bağlantı kurmak üzere arayüz istemlerini izleyin, cüzdan QR kodunuzla giriş yapın ve ardından şu anda geçerli bir konuma sahip olduğunuz kuruluş ve pozisyonu seçin.
 
 | Modül | Ana amaç |
 |---|---|
@@ -107,7 +107,7 @@ Düğüm **OnChina → başlatma OnChina**'da, sayfa girişi aracılığıyla si
 | Yargı Yuanı | İzinle açık organizasyon, pozisyon, personel ve hesap çalışma tezgahları ile iş portalları |
 | Özel haklar kurumları | Kurumsal bilgiler, pozisyonlar, hesaplar ve zaten bağlı özel hizmetler |
 
-Platform, işlevleri zincir üzerinde yetkilendirme ile açıyor. Tam gerçek isim dosyaları yerel olarak kayıt defterinde saklanır ve zincir üzerindeki değişiklikler cüzdanlar tarafından imzalanır ve Runtime tarafından doğrulanır. Detaylar için [OnChina açıklaması](../../../CitizenChainOnChina.md)
+Platform, işlevleri zincir üzerinde yetkilendirme ile açıyor. Tam gerçek isim dosyaları yerel olarak kayıt defterinde saklanır ve zincir üzerindeki değişiklikler cüzdanlar tarafından imzalanır ve Runtime tarafından doğrulanır. Detaylar için [OnState açıklaması](../../../CitizenChainOnState.md)
 
 ## Zincirler arası transferler ve cüzdan değişimleri
 
@@ -176,7 +176,7 @@ Bu örnekteki ülke dizini `$CC_BASE/citizenchain-cn/`. `--base-path` Ülke dizi
 | P2P | `30333`, WSS iletimi | Düğüm keşfi, bloklar ve işlemlerin ağ yoluyla yayılması |
 | Yerel RPC | `https://127.0.0.1:9944` | İstemci sorguları ve işlem gönderimleri düğümün TLS bağlantısı kullanılarak gerçekleştirilir |
 | Harici HTTPS RPC | Ülke tarafından görevlendirildi ve kayıt altına alındı | Gerekli sorgu, düzeltme ve işlem gönderme yetenekleriyle uyumlu zincire sağlayın |
-| OnChina | Platform sayfasında görüntülenir | Tarayıcıda kurumsal iş girişi |
+| OnState | Platform sayfasında görüntülenir | Tarayıcıda kurumsal iş girişi |
 
 P2P ve RPC'nin her birinin kendi kullanımları vardır. Zincirler arası arka uç, her iki uçta çalışma zamanı doğrulaması ile doğrulanan CC58'e göre eş RPC'yi bulur; genel RPC'nin yöntem kapsamı, sertifikası ve erişim politikası dağıtım belgesine göre yapılandırılır.
 
@@ -209,7 +209,7 @@ Tam değişiklik yolu, oluşturma üretimi, dağıtım komutları ve kabul adım
 |---|---|---|
 | [`node/`](../../../node/) | Düğüm programı | Rust, libp2p, RocksDB; PoW bloğu oluşturma, GRANDPA kesinlik kablolaması, yapı koruması ve düğüm koruması; Tauri / React masaüstü |
 | [`runtime/`](../../../runtime/) | Runtime Çalışma Süresi | Polkadot SDK / Frame temelinde olan WASM, kimlik, hesaplar, varlıklar, ihraç, kurumlar, oy kullanma, yasama ve yönetişim kurallarını uygular |
-| [`onchina/`](../../../onchina/) | OnChina Çin Hakkında | Rust/Axum, PostgreSQL, React; modüler organizasyonel çalışma tezgahı, oturum açma, işletme yönetimi ve yerel veri yönetimi |
+| [`onstate/`](../../../onstate/) | OnState Çin Hakkında | Rust/Axum, PostgreSQL, React; modüler organizasyonel çalışma tezgahı, oturum açma, işletme yönetimi ve yerel veri yönetimi |
 
 PoW blokların oluşturulmasından, GRANDPA ise son onaydan sorumludur. Yerel hesap işlemleri, zincir üstü aşamaya göre imza kurallarını benimser: sr25519 ve ML-DSA-65, oluşum aşamasında desteklenir ve çalışma zamanında ML-DSA-65 kullanılır; cüzdanlar ve düğümler hedef zincirin aşama kurallarıyla eşleşmelidir.
 
@@ -228,12 +228,12 @@ citizenchain/
 │   └── src/                    # Düğüm ana bilgisayarı, RPC, başlatma ve yaşam döngüsü
 ├── runtime/
 │   ├── genesis/             # Paylaşım türleri, ülke profilleri, kimlik, ücretler ve daha fazlası için kurallar
-│   ├── transaction/crosschain/ # Transfer protokolleri, yukarı akış AMM levhalarıyla uyumludur
-│   ├── votingengine/           # Paylaşılan oy verme motoru
+│   ├── trade/crosschain/ # Transfer protokolleri, yukarı akış AMM levhalarıyla uyumludur
+│   ├── vote/           # Paylaşılan oy verme motoru
 │   ├── entity/                 # Kamu ve özel otorite kurumları
 │   ├── governance/             # Anahtar yönetimi yükseltin, yok edin ve doğrulayın
 │   └── issuance/               # Çeşitli dağıtım modülleri
-├── onchina/                    # Platform Host ve Kurum İş Modülü
+├── onstate/                    # Platform Host ve Kurum İş Modülü
 ├── assets/                     # readme/ açıklama görselleri ve icons/ ürün simgeleri
 ├── chains/                     # Her ülke için zincir düzenleme belgeleri
 ├── crates/                     # Bu depo bileşenleri paylaşır
@@ -265,7 +265,7 @@ node scripts/build.mjs linux-amd
 
 **Derleme ana makineniz ve CPU mimarinizle eşleşen bir seferde bir komut seçin.** Bunlar, bağımlılıklar yapılandırıldıktan sonraki derleme girişleridir. Yerel olmayan özel yapıların PostgreSQL dağıtım dizinini `CITIZENCHAIN_PG_DIST`, Protokol yolunu ve diğer ortamları ilgili iş akışına göre hazırlaması gerekir; Her platformda macOS resmi imzası, noter tasdiki ve yayın, iş akışı yapılandırmasını kullanır. Ürün `target/build/<平台>/artifact/` adresinde bulunmaktadır.
 
-Tam kurulum paketi, betiklenmiş montaj düğümleri, ön uçlar, OnChina modülleri ve çalışma zamanı kaynaklarından oluşur. Geliştirme ve test için özel komutlar için lütfen [Düğüm tanımı](../../../CitizenChainNode.md), [Çalışma zamanı açıklaması](../../../CitizenChainRuntime.md) ve bunların ilgili iş akışlarına bakın.
+Tam kurulum paketi, betiklenmiş montaj düğümleri, ön uçlar, OnState modülleri ve çalışma zamanı kaynaklarından oluşur. Geliştirme ve test için özel komutlar için lütfen [Düğüm tanımı](../../../CitizenChainNode.md), [Çalışma zamanı açıklaması](../../../CitizenChainRuntime.md) ve bunların ilgili iş akışlarına bakın.
 
 <a id="docs"></a>
 
@@ -277,7 +277,7 @@ Tam kurulum paketi, betiklenmiş montaj düğümleri, ön uçlar, OnChina modül
 | [CitizenChain dağıtım listesi](../../../CitizenChainDeployment.md) | Yerel Fork uyarlaması, oluşumu, düğümler, RPC, birlikte çalışabilirlik ve kabul |
 | [Düğüm tanımı](../../../CitizenChainNode.md) | Düğümler, cüzdanlar, madencilik, kurumsal ve masaüstü işlevleri |
 | [Çalışma zamanı açıklaması](../../../CitizenChainRuntime.md) | Zincir üzerindeki kimlik, varlıklar, kurumlar, oy kullanma ve kamu kuralları |
-| [OnChina açıklaması](../../../CitizenChainOnChina.md) | Organizasyonel çalışma tezgahı, giriş, pozisyon ve iş işleme |
+| [OnState açıklaması](../../../CitizenChainOnState.md) | Organizasyonel çalışma tezgahı, giriş, pozisyon ve iş işleme |
 
 ## Geliştirme ve lisanslama süreçlerine katılın
 

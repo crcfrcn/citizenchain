@@ -41,7 +41,7 @@ zeroize = "=1.9.0"
 tokio = { workspace = true, features = ["rt", "sync", "time"] }
 
 [dev-dependencies]
-crosschain = { path = "../../runtime/transaction/crosschain", features = ["test-helpers"] }
+crosschain = { path = "../../runtime/trade/crosschain", features = ["test-helpers"] }
 frame-support = { workspace = true, default-features = true }
 sp-io = { workspace = true, default-features = true }
 sp-state-machine = { workspace = true, default-features = true }

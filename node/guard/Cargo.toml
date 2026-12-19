@@ -19,7 +19,7 @@ citizenissue = { path = "../../runtime/issuance/citizenissue" }
 sc-service = { workspace = true, default-features = true, optional = true }
 async-trait = { workspace = true }
 codec = { workspace = true, default-features = true }
-citizenvote = { path = "../../runtime/votingengine/citizenvote", default-features = true }
+citizenvote = { path = "../../runtime/vote/citizenvote", default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase", default-features = true }
 frame-benchmarking = { workspace = true, default-features = true }
 frame-metadata = "=23.0.1"
@@ -27,14 +27,14 @@ frame-system = { workspace = true, default-features = true }
 genesis = { path = "../../runtime/genesis", features = ["chain-spec"] }
 hex = "=0.4.3"
 identity = { path = "../../runtime/other/identity", default-features = true }
-internalvote = { path = "../../runtime/votingengine/internalvote", default-features = true }
-jointvote = { path = "../../runtime/votingengine/jointvote", default-features = true }
-legislatevote = { path = "../../runtime/votingengine/legislatevote", default-features = true }
+internalvote = { path = "../../runtime/vote/internalvote", default-features = true }
+jointvote = { path = "../../runtime/vote/jointvote", default-features = true }
+legislatevote = { path = "../../runtime/vote/legislatevote", default-features = true }
 log = { workspace = true, default-features = true }
 nodeclient = { path = "../client" }
 nodedesktop = { path = "../desktop" }
-offchain = { path = "../../runtime/transaction/offchain", default-features = true }
-onchain = { path = "../../runtime/transaction/onchain", default-features = true }
+offchain = { path = "../../runtime/trade/offchain", default-features = true }
+onchain = { path = "../../runtime/trade/onchain", default-features = true }
 pallet-timestamp = { workspace = true, default-features = true }
 publicentity = { path = "../../runtime/entity/publicentity", default-features = true }
 runtime = { workspace = true }
@@ -54,7 +54,7 @@ sp-io = { workspace = true, default-features = true }
 sp-runtime = { workspace = true, default-features = true }
 sp-state-machine = { workspace = true, default-features = true }
 sp-storage = { workspace = true, default-features = true }
-engingcore = { path = "../../runtime/votingengine/engingcore", default-features = true }
+voteengine = { path = "../../runtime/vote/voteengine", default-features = true }
 
 [dev-dependencies]
 blockchain-harness = { path = "../../crates/harness" }
