@@ -56,6 +56,15 @@ fn local_build_work(original: &Path, task: &Path, platform: &str) -> bool {
                 suffix.len() == 6 && suffix.bytes().all(|byte| byte.is_ascii_alphanumeric())
             })
 }
+fn module_build_work(original: &Path, task: &Path, platform: &str) -> bool {
+    const MODULES: &[&str] = &[
+        "onstate", "onapp", "citizenpay", "registry", "legislation", "judicial", "personal",
+        "private", "tuyufood", "tuyuhotel", "tuyuticket", "tuyutour", "tuyufactory",
+    ];
+    matches!(platform, "macos" | "windows" | "linux-arm" | "linux-amd")
+        && task.parent().is_some_and(|parent| same_path(parent, &original.join("target/build").join(platform)))
+        && task.file_name().and_then(|name| name.to_str()).is_some_and(|id| MODULES.contains(&id))
+}
 fn main() {
     match env::var("CARGO_PKG_NAME").as_deref() {
         Ok("node") => {
@@ -94,6 +103,11 @@ fn build_context() -> Result<(std::path::PathBuf, std::path::PathBuf), Box<dyn s
                 .iter()
                 .any(|platform| same_path(&task, &original.join("target/build").join(platform)))
                 && !local_build_work(
+                    &original,
+                    &task,
+                    &env::var("CITIZENCHAIN_BUILD_PLATFORM").unwrap_or_default(),
+                )
+                && !module_build_work(
                     &original,
                     &task,
                     &env::var("CITIZENCHAIN_BUILD_PLATFORM").unwrap_or_default(),

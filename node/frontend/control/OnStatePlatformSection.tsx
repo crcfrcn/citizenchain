@@ -5,11 +5,12 @@ import {useTranslation} from 'react-i18next';
 import { MetricHelp } from "../desktop/MetricHelp";
 import { settingsApi as api } from "./api";
 import type { OnStateModuleId } from "./types";
-import { useState } from 'react';
+import { useState, type CSSProperties } from 'react';
+import { useApplicationUpdates } from './updateIndicator';
 
-const modules: { id: OnStateModuleId; title: string; description: string; icon: string }[] = [
+const modules: { id: OnStateModuleId; title: string; description: string; icon?: string }[] = [
   { id: 'registry', title: '注册局', description: '公民和机构登记、资料管理', icon: 'M3 5h18v14H3z M7 14c0-3 6-3 6 0 M10 8a1.5 1.5 0 1 0 0 3a1.5 1.5 0 0 0 0-3 M16 10h2 M16 14h2' },
-  { id: 'legislation', title: '立法院', description: '查看立法提案，按权限发起或表决', icon: 'M6 3h8l4 4v14H6z M14 3v5h4 M9 12h6 M9 16h6' },
+  { id: 'legislation', title: '立法院', description: '查看立法提案，按权限发起或表决' },
   { id: 'judicial', title: '司法院', description: '司法院工作台、机构资料和管理员', icon: 'M3 8l9-5 9 5z M5 11v7 M10 11v7 M14 11v7 M19 11v7 M3 21h18' },
 ];
 
@@ -24,6 +25,7 @@ const REGISTRY_HELP = [
 
 export function OnStatePlatformSection() {
   useTranslation();
+  const { items: updates, updateModule } = useApplicationUpdates();
   const [opening, setOpening] = useState<OnStateModuleId[]>([]);
 
   async function openModule(id: OnStateModuleId) {
@@ -41,28 +43,44 @@ export function OnStatePlatformSection() {
     <section className="onstate-platform-section" aria-label={t("链上中国")}>
       <section className="onstate-modules" aria-label={t("链上中国模块")}>
         <div className="onstate-module-grid">
-          {modules.map(({ id, title, description, icon }) => (
-            <div key={id} className="onstate-module">
-              <button
-                type="button"
-                className="onstate-module-open"
-                aria-label={`${title} ${description}`}
-                disabled={opening.includes(id)}
-                onClick={() => void openModule(id)}
-              />
-              <span className="onstate-module-icon" aria-hidden="true">
-                <svg viewBox="0 0 24 24"><path d={icon} /></svg>
-              </span>
-              <span className="onstate-module-copy">
-                <span className="onstate-module-title">
-                  <strong>{t(title ?? '')}</strong>
-                  {id === 'registry' && <MetricHelp title={t("身份注册局说明")} items={REGISTRY_HELP} />}
+          {[
+            ...modules,
+            ...([{ id: 'onstate', title: '链上中国基础宿主' }, { id: 'citizenpay', title: '公民付' }] as const)
+              .filter(({ id }) => updates[id]).map(item => ({ ...item, description: '', icon: undefined })),
+          ].map(({ id, title, description, icon }) => {
+            const update = updates[id];
+            const run = () => {
+              if (update) void updateModule(id);
+              else if (id !== 'onstate' && id !== 'citizenpay') void openModule(id);
+            };
+            const titleLabel = t(title);
+            return <div key={id} className="application-update-entry">
+              <div className="onstate-module">
+                <button type="button" className="onstate-module-open"
+                  aria-label={description ? `${title} ${description}` : titleLabel}
+                  disabled={opening.some(idOpening => idOpening === id) || update?.progress !== undefined}
+                  onClick={run} />
+                <span className="onstate-module-icon" aria-hidden="true"
+                  data-updating={update?.progress !== undefined || undefined}
+                  style={{ '--module-progress': `${update?.progress ?? 0}%` } as CSSProperties}>
+                  {id === 'legislation' ? <span className="onstate-legislation-icon" />
+                    : icon ? <svg viewBox="0 0 24 24"><path d={icon} /></svg> : '◈'}
                 </span>
-                <span>{t(description ?? '')}</span>
-              </span>
-              <span aria-hidden="true" className="onstate-module-arrow">↗</span>
-            </div>
-          ))}
+                <span className="onstate-module-copy">
+                  <span className="onstate-module-title">
+                    <strong>{titleLabel}</strong>
+                    {id === 'registry' && <MetricHelp title={t("身份注册局说明")} items={REGISTRY_HELP} />}
+                  </span>
+                  {description && <span>{t(description)}</span>}
+                </span>
+                <span aria-hidden="true" className="onstate-module-arrow">↗</span>
+              </div>
+              {update && <button className="application-update-action" type="button"
+                aria-label={`${t('更新')} ${titleLabel}`} disabled={update.progress !== undefined} onClick={run}>
+                {update.progress === undefined ? t('更新') : update.installing ? t('更新中') : `${update.progress}%`}
+              </button>}
+            </div>;
+          })}
         </div>
       </section>
     </section>

@@ -43,8 +43,8 @@ describe('首次设置与已有密钥变更的客户端通路', () => {
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => {
       const name = String(path);
       const challenge = name.includes('/assert/')
-        ? { publicKey: { challenge: 'AA', rpId: 'onchina.crcfrcn.com' } }
-        : { publicKey: { challenge: 'AA', rp: { id: 'onchina.crcfrcn.com', name: 'fixture' }, user: { id: 'AA', name: 'fixture', displayName: 'fixture' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] } };
+        ? { publicKey: { challenge: 'AA', rpId: 'onstate.crcfrcn.com' } }
+        : { publicKey: { challenge: 'AA', rp: { id: 'onstate.crcfrcn.com', name: 'fixture' }, user: { id: 'AA', name: 'fixture', displayName: 'fixture' }, pubKeyCredParams: [{ type: 'public-key', alg: -7 }] } };
       return new Response(JSON.stringify({ code: 0, data: name.endsWith('/begin') ? { ceremonyId: 'fixture', challenge } : { assertionId: 'fixture-assertion' } }));
     });
     try {

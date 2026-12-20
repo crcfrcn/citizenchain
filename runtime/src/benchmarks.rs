@@ -415,6 +415,16 @@ impl publicentity::benchmarks::BenchmarkSetup for Runtime {
 
 #[cfg(feature = "runtime-benchmarks")]
 impl privateentity::benchmarks::BenchmarkSetup for Runtime {
+    fn registration_wallet(index: u32) -> AccountId {
+        let seed = sp_io::hashing::blake2_256(&[b"registration-admin" as &[u8], &index.to_le_bytes()].concat());
+        AccountId::new(crate::mldsa::account_id(&crate::mldsa::public_key(&seed)))
+    }
+
+    fn registration_signature(index: u32, message: &[u8; 32]) -> Vec<u8> {
+        let seed = sp_io::hashing::blake2_256(&[b"registration-admin" as &[u8], &index.to_le_bytes()].concat());
+        crate::mldsa::encode_pq_signature(&crate::mldsa::public_key(&seed), &crate::mldsa::sign(&seed, message).unwrap())
+    }
+
     fn prepare_name_index() {
         let ready = entitybase::institution_name::IndexProgress {
             cursor: None,

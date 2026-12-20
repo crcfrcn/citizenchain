@@ -20,6 +20,7 @@ blake2b_simd = "1"
 bs58 = "=0.5.1"
 codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase", default-features = true }
+flate2 = "=1.1.9"
 hex = "=0.4.3"
 identity = { path = "../../runtime/other/identity", default-features = true }
 libc = "0.2"
@@ -27,11 +28,15 @@ libp2p-identity = { version = "0.2", features = ["ed25519", "peerid"] }
 nodeclient = { path = "../client" }
 nodedesktop = { path = "../desktop" }
 genesis = { path = "../../runtime/genesis" }
+private = { path = "../../crates/private" }
 reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, default-features = true }
+sha2 = "=0.10.9"
+tar = { version = "=0.4.46", default-features = false }
 tauri = { version = "=2.11.5", features = [] }
 tokio = { workspace = true, default-features = true, features = ["time"] }
+uuid = { version = "1", features = ["v4"] }
 zeroize = "=1.9.0"
 
 [features]

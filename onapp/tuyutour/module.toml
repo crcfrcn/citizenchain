@@ -1,4 +1,5 @@
 id = "tuyutour"
 name = "途遇活动"
 icon = "tuyutour.png"
-url = "https://tour.tuyu.love"
+url = "https://tour.tuyulove.com"
+version = "1.0.0"

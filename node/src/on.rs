@@ -2,19 +2,75 @@
 
 use crate::lifecycle::cleanup_on_exit;
 use crate::lifecycle::cleanup_on_startup;
+use hickory_proto::{
+    op::{Message, MessageType, OpCode, ResponseCode},
+    rr::{DNSClass, RData, Record, RecordType, rdata::A},
+};
 use nodecontrol::state::AppState;
 #[cfg(target_os = "macos")]
 use nodedesktop::publication::publish_desktop_rpc_certificate;
+use std::collections::{BTreeSet, HashMap};
+use std::io::{self, Cursor};
+use std::net::{Ipv4Addr, SocketAddr, SocketAddrV4};
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, AtomicU64, Ordering}};
+use std::time::Duration;
+use tokio::{
+    io::{AsyncReadExt, AsyncWriteExt},
+    net::{TcpListener, TcpStream, UdpSocket},
+    sync::{Semaphore, oneshot, watch},
+    task::JoinSet,
+};
 use tauri::Manager;
+
+#[tauri::command]
+async fn check_application_updates(
+    app: tauri::AppHandle,
+) -> Result<std::collections::BTreeMap<String, String>, String> {
+    nodecontrol::module::available(&app).await
+}
+
+#[tauri::command]
+async fn update_application(
+    app: tauri::AppHandle, module_id: String, progress: tauri::ipc::Channel<nodecontrol::module::Progress>,
+) -> Result<(), String> {
+    let _update = nodecontrol::module::begin(&module_id)?;
+    let entry = nodecontrol::module::catalog(&app)?.into_iter().find(|item| item.id == module_id)
+        .ok_or("未知模块")?;
+    let epoch = node_epoch();
+    if !current(epoch) { return Err("公民链节点尚未就绪".into()); }
+    let selection = nodecontrol::module::download(&app, &module_id, &progress).await?;
+    let desktop = app.clone();
+    let id = module_id.clone();
+    let group = entry.group.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        if !current(epoch) { return Err("节点正在停止".into()); }
+        if group == "onstate" {
+            crate::onstate::install_module(&desktop, &id, &selection)
+        } else {
+            crate::onapp::install_package(&desktop, &id, &selection)
+        }
+    }).await.map_err(|error| error.to_string())??;
+
+    let opened = match module_id.as_str() {
+        "onapp" | "onstate" | "citizenpay" => Ok(()),
+        _ if entry.group == "onstate" => crate::onstate::open_onstate_module(app, module_id.clone()).await,
+        _ => crate::onapp::open_onapp_module(app, module_id.clone()).await,
+    };
+    // 浏览器启动失败时，保留已提交且通过健康检查的新版本。
+    if let Err(error) = opened {
+        eprintln!("[模块更新] {module_id} 已启用，打开浏览器失败：{error}");
+    }
+    Ok(())
+}
 
 /// 启动 Tauri 桌面应用。 / Launch the Tauri desktop application.
 ///
 /// Substrate 节点在 setup 阶段后台线程自动启动；首页仍提供手动启停按钮。 / The Substrate node automatically starts the background thread in the setup stage; the home page still provides a manual start-stop button.
 pub fn run_desktop() {
     let app = tauri::Builder::default()
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("citizenchain").build())
         .plugin(tauri_plugin_dialog::init())
         .manage(AppState(Mutex::new(
             nodecontrol::state::RuntimeState::default(),
@@ -36,6 +92,8 @@ pub fn run_desktop() {
             nodecontrol::update::desktop_update_status,
             nodecontrol::update::install_desktop_update,
             nodecontrol::update::check_desktop_update,
+            check_application_updates,
+            update_application,
             nodecontrol::mode::get_node_mode,
             nodecontrol::mode::set_node_mode,
             crate::onstate::get_onstate_host_key_status,
@@ -154,11 +212,9 @@ pub fn run_desktop() {
                 });
             }
             cleanup_on_startup(app.handle());
-            #[cfg(target_os = "macos")]
             if let Err(error) = crate::onapp::listen_for_install(app.handle().clone()) {
-                eprintln!("[链上应用] 无法接收餐饮独立安装: {error}");
+                eprintln!("[链上应用] 无法接收模块独立安装: {error}");
             }
-            #[cfg(target_os = "macos")]
             if let Err(error) = crate::onstate::listen_for_install(app.handle().clone()) {
                 eprintln!("[链上中国] 模块安装入口不可用: {error}");
             }
@@ -287,4 +343,532 @@ pub(crate) fn database_connection(app: &tauri::AppHandle) -> Result<String, Stri
         *state = Some(cluster);
     }
     state.as_ref().map(onpsql::Cluster::control_url).ok_or_else(|| "节点数据库实例未就绪".into())
+}
+
+// 节点持有共用的 HTTPS、局域网 DNS 和运行期路由，证书及模块进程由各平台管理。
+pub(crate) const HTTPS_PORT: u16 = 443;
+const DNS_PORT: u16 = 53;
+const MAX_DNS_QUERY: usize = 4096;
+const MAX_HELLO: usize = 64 * 1024;
+static EPOCH: AtomicU64 = AtomicU64::new(0);
+static INGRESS: Mutex<Option<Ingress>> = Mutex::new(None);
+
+type SharedRoutes = Arc<Mutex<HashMap<String, Arc<Route>>>>;
+type Activate = Box<dyn Fn() + Send + Sync>;
+
+struct Route {
+    owner: String,
+    address: watch::Sender<Option<SocketAddr>>,
+    activate: Option<Activate>,
+    requested: AtomicBool,
+    streams: Semaphore,
+}
+
+struct Ingress {
+    epoch: u64,
+    routes: SharedRoutes,
+    stop: oneshot::Sender<()>,
+    done: std::sync::mpsc::Receiver<()>,
+}
+
+pub(crate) fn node_epoch() -> u64 {
+    EPOCH.load(Ordering::Acquire)
+}
+
+pub(crate) fn current(epoch: u64) -> bool {
+    epoch % 2 == 1 && node_epoch() == epoch
+}
+
+pub(crate) fn node_started(app: &tauri::AppHandle) {
+    let epoch = EPOCH.fetch_or(1, Ordering::AcqRel) | 1;
+    if let Err(error) = start_ingress(app, epoch) {
+        let _ = nodedesktop::security::append_audit_log(app, "node_https", &error);
+        eprintln!("[节点 HTTPS] {error}");
+    }
+    let app = app.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let settings = crate::onapp::default_modules(&app).unwrap_or_else(|error| {
+            eprintln!("[默认启动] {error}");
+            BTreeSet::new()
+        });
+        let state = app.clone();
+        let state_settings = settings.clone();
+        tauri::async_runtime::spawn_blocking(move || {
+            if let Err(error) = crate::onstate::start_defaults(&state, epoch, &state_settings) {
+                eprintln!("[链上中国] {error}");
+            }
+        });
+        if let Err(error) = crate::onapp::start_defaults(&app, epoch, &settings) {
+            eprintln!("[链上应用] {error}");
+        }
+    });
+}
+
+pub(crate) fn node_stopping() {
+    let _ = EPOCH.fetch_update(Ordering::AcqRel, Ordering::Acquire, |epoch| {
+        (epoch % 2 == 1).then(|| epoch.wrapping_add(1))
+    });
+    if let Ok(mut ingress) = INGRESS.lock() {
+        if let Some(server) = ingress.take() {
+            let _ = server.stop.send(());
+            let _ = server.done.recv_timeout(Duration::from_secs(2));
+        }
+    }
+    crate::onstate::stop_onstate();
+    crate::onapp::stop();
+}
+
+fn start_ingress(app: &tauri::AppHandle, epoch: u64) -> Result<(), String> {
+    let mut ingress = INGRESS.lock().map_err(|_| "无法锁定节点 HTTPS 入口")?;
+    if !current(epoch) {
+        return Err("节点正在停止".into());
+    }
+    if ingress.as_ref().is_some_and(|server| server.epoch == epoch) {
+        return Ok(());
+    }
+    let listener = std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, HTTPS_PORT))
+        .map_err(|error| format!("无法监听 HTTPS {HTTPS_PORT}: {error}"))?;
+    listener.set_nonblocking(true).map_err(|error| error.to_string())?;
+    let routes = SharedRoutes::default();
+    let (stop, stopped) = oneshot::channel();
+    let (finished, done) = std::sync::mpsc::sync_channel(1);
+    let shared = routes.clone();
+    let desktop = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let result = async {
+            let listener = TcpListener::from_std(listener)?;
+            let https = serve_https(listener, shared.clone(), stopped);
+            tokio::pin!(https);
+            tokio::select! {
+                result = &mut https => result,
+                _ = run_lan_dns(&desktop, shared) => https.await,
+            }
+        }.await;
+        if let Err(error) = result {
+            eprintln!("[节点 HTTPS] {error}");
+        }
+        let _ = finished.send(());
+    });
+    *ingress = Some(Ingress { epoch, routes, stop, done });
+    Ok(())
+}
+
+pub(crate) fn register_https(host: &str, owner: &str, epoch: u64, activate: Option<Activate>) -> Result<(), String> {
+    let ingress = INGRESS.lock().map_err(|_| "无法锁定节点 HTTPS 入口")?;
+    let server = ingress.as_ref().filter(|server| server.epoch == epoch && current(epoch))
+        .ok_or("节点 HTTPS 入口不可用")?;
+    let mut routes = server.routes.lock().map_err(|_| "无法读取 HTTPS 路由")?;
+    if let Some(route) = routes.get(host) {
+        return if route.owner == owner { Ok(()) } else { Err("HTTPS 域名重复".into()) };
+    }
+    routes.insert(host.into(), Arc::new(Route {
+        owner: owner.into(),
+        address: watch::channel(None).0,
+        activate,
+        requested: AtomicBool::new(false),
+        streams: Semaphore::new(128),
+    }));
+    Ok(())
+}
+
+pub(crate) fn publish_https(host: &str, owner: &str, epoch: u64, address: Option<SocketAddr>) -> Result<(), String> {
+    if address.is_some_and(|address| address.ip() != Ipv4Addr::LOCALHOST || address.port() < 1024) {
+        return Err("HTTPS 路由必须使用本机回环端口".into());
+    }
+    let ingress = INGRESS.lock().map_err(|_| "无法锁定节点 HTTPS 入口")?;
+    let server = ingress.as_ref().filter(|server| server.epoch == epoch && current(epoch))
+        .ok_or("节点 HTTPS 入口不可用")?;
+    let routes = server.routes.lock().map_err(|_| "无法读取 HTTPS 路由")?;
+    let route = routes.get(host).filter(|route| route.owner == owner).ok_or("HTTPS 域名未登记")?;
+    route.address.send_replace(address);
+    route.requested.store(false, Ordering::Release);
+    Ok(())
+}
+
+async fn hello(stream: &mut TcpStream) -> io::Result<(String, Vec<u8>)> {
+    let mut acceptor = rustls::server::Acceptor::default();
+    let mut bytes = Vec::new();
+    let mut chunk = [0; 4096];
+    while bytes.len() < MAX_HELLO {
+        let read = stream.read(&mut chunk).await?;
+        if read == 0 {
+            break;
+        }
+        bytes.extend_from_slice(&chunk[..read]);
+        let mut input = Cursor::new(&chunk[..read]);
+        while input.position() < read as u64 {
+            if acceptor.read_tls(&mut input)? == 0 {
+                break;
+            }
+            match acceptor.accept() {
+                Ok(Some(accepted)) => {
+                    let name = accepted.client_hello().server_name().map(str::to_ascii_lowercase)
+                        .ok_or_else(|| io::Error::from(io::ErrorKind::InvalidData))?;
+                    return Ok((name, bytes));
+                }
+                Ok(None) => {}
+                Err(_) => return Err(io::ErrorKind::InvalidData.into()),
+            }
+        }
+    }
+    Err(io::ErrorKind::InvalidData.into())
+}
+
+async fn backend(route: &Route) -> Result<SocketAddr, String> {
+    let mut address = route.address.subscribe();
+    if let Some(current) = *address.borrow_and_update() {
+        return Ok(current);
+    }
+    if let Some(activate) = &route.activate {
+        if !route.requested.swap(true, Ordering::AcqRel) {
+            activate();
+        }
+    }
+    let ready = tokio::time::timeout(Duration::from_secs(60), async {
+        address.wait_for(Option::is_some).await.map(|value| *value)
+    }).await;
+    match ready {
+        Ok(Ok(Some(address))) => Ok(address),
+        _ => {
+            route.requested.store(false, Ordering::Release);
+            Err("HTTPS 模块未就绪".into())
+        }
+    }
+}
+
+async fn forward(
+    mut stream: TcpStream,
+    routes: SharedRoutes,
+    handshakes: tokio::sync::OwnedSemaphorePermit,
+) -> io::Result<()> {
+    let (name, bytes) = tokio::time::timeout(Duration::from_secs(5), hello(&mut stream)).await??;
+    let route = routes.lock().map_err(|_| io::Error::other("HTTPS routes unavailable"))?
+        .get(&name).cloned().ok_or(io::ErrorKind::NotFound)?;
+    let _permit = route.streams.try_acquire().map_err(|_| io::ErrorKind::WouldBlock)?;
+    drop(handshakes);
+    let address = backend(&route).await.map_err(io::Error::other)?;
+    let mut upstream = match tokio::time::timeout(Duration::from_secs(2), TcpStream::connect(address)).await {
+        Ok(Ok(upstream)) => upstream,
+        _ => {
+            route.address.send_if_modified(|current| {
+                if *current == Some(address) {
+                    *current = None;
+                    true
+                } else {
+                    false
+                }
+            });
+            let address = backend(&route).await.map_err(io::Error::other)?;
+            tokio::time::timeout(Duration::from_secs(2), TcpStream::connect(address)).await??
+        }
+    };
+    upstream.write_all(&bytes).await?;
+    tokio::io::copy_bidirectional(&mut stream, &mut upstream).await?;
+    Ok(())
+}
+
+async fn serve_https(listener: TcpListener, routes: SharedRoutes, mut stop: oneshot::Receiver<()>) -> io::Result<()> {
+    let mut tasks = JoinSet::new();
+    let handshakes = Arc::new(Semaphore::new(128));
+    loop {
+        tokio::select! {
+            _ = &mut stop => break,
+            Some(_) = tasks.join_next(), if !tasks.is_empty() => {}
+            result = listener.accept() => {
+                let (stream, peer) = result?;
+                if !matches!(peer, SocketAddr::V4(addr) if local_ipv4(*addr.ip())) {
+                    continue;
+                }
+                if let Ok(permit) = handshakes.clone().try_acquire_owned() {
+                    let routes = routes.clone();
+                    tasks.spawn(async move { let _ = forward(stream, routes, permit).await; });
+                }
+            }
+        }
+    }
+    drop(listener);
+    tasks.shutdown().await;
+    Ok(())
+}
+
+fn local_ipv4(ip: Ipv4Addr) -> bool {
+    ip.is_private() || ip.is_loopback() || ip.is_link_local()
+}
+
+fn answer_dns(
+    packet: &[u8],
+    routes: &SharedRoutes,
+    lan_address: impl FnOnce() -> Option<Ipv4Addr>,
+) -> Option<Vec<u8>> {
+    let message = Message::from_vec(packet).ok()?;
+    if message.message_type() != MessageType::Query || message.op_code() != OpCode::Query {
+        return None;
+    }
+    let [query] = message.queries() else { return None };
+    let name = query.name().to_ascii().trim_end_matches('.').to_ascii_lowercase();
+    let known = query.query_class() == DNSClass::IN && routes.lock().ok()?.contains_key(&name);
+    let mut response = Message::new();
+    response.set_id(message.id())
+        .set_message_type(MessageType::Response)
+        .set_recursion_desired(message.recursion_desired())
+        .set_authoritative(known)
+        .add_query(query.clone());
+    if !known {
+        response.set_response_code(ResponseCode::Refused);
+    } else if query.query_type() == RecordType::A {
+        if let Some(ip) = lan_address().filter(|ip| local_ipv4(*ip)) {
+            response.add_answer(Record::from_rdata(query.name().clone(), 30, RData::A(A(ip))));
+        } else {
+            response.set_response_code(ResponseCode::ServFail);
+        }
+    }
+    response.to_vec().ok()
+}
+
+// UDP 在通配地址接收。用内核到查询方的路由选择回答地址；connect 不发送数据。
+fn dns_reply_ipv4(peer: SocketAddrV4) -> Option<Ipv4Addr> {
+    let route = std::net::UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).ok()?;
+    route.connect(peer).ok()?;
+    match route.local_addr().ok()? {
+        SocketAddr::V4(address) => Some(*address.ip()),
+        SocketAddr::V6(_) => None,
+    }
+}
+
+async fn bind_dns(port: u16) -> Result<(UdpSocket, TcpListener), String> {
+    // macOS 普通进程可以绑定通配的低端口；指定单个网卡地址可能被系统拒绝。
+    let address = SocketAddrV4::new(Ipv4Addr::UNSPECIFIED, port);
+    let udp = UdpSocket::bind(address).await
+        .map_err(|error| format!("UDP {address} 绑定失败: {error}"))?;
+    let bound = udp.local_addr().map_err(|error| format!("UDP {address} 读取绑定地址失败: {error}"))?;
+    let tcp = TcpListener::bind(bound).await
+        .map_err(|error| format!("TCP {bound} 绑定失败: {error}"))?;
+    Ok((udp, tcp))
+}
+
+async fn run_lan_dns(app: &tauri::AppHandle, routes: SharedRoutes) {
+    let result = async {
+        let (udp, tcp) = bind_dns(DNS_PORT).await?;
+        if let Err(error) = nodedesktop::security::append_audit_log(app, "node_dns", "UDP/TCP 53 已监听") {
+            eprintln!("[节点 DNS] 无法记录监听状态: {error}");
+        }
+        serve_dns(udp, tcp, routes).await
+    }.await;
+    if let Err(error) = result {
+        let status = format!("局域网 DNS 失败: {error}");
+        if let Err(log_error) = nodedesktop::security::append_audit_log(app, "node_dns", &status) {
+            eprintln!("[节点 DNS] 无法写入诊断日志: {log_error}");
+        }
+        eprintln!("[节点 DNS] {status}");
+    }
+}
+
+async fn dns_tcp_reply(mut stream: TcpStream, routes: SharedRoutes) -> io::Result<()> {
+    let address = match stream.local_addr()? {
+        SocketAddr::V4(address) => *address.ip(),
+        SocketAddr::V6(_) => return Ok(()),
+    };
+    let length = usize::from(stream.read_u16().await?);
+    if length > MAX_DNS_QUERY {
+        return Ok(());
+    }
+    let mut packet = vec![0; length];
+    stream.read_exact(&mut packet).await?;
+    if let Some(response) = answer_dns(&packet, &routes, || Some(address)) {
+        stream.write_u16(response.len() as u16).await?;
+        stream.write_all(&response).await?;
+    }
+    Ok(())
+}
+
+async fn serve_dns(udp: UdpSocket, tcp: TcpListener, routes: SharedRoutes) -> Result<(), String> {
+    let mut packet = [0; MAX_DNS_QUERY];
+    let mut clients = JoinSet::new();
+    loop {
+        tokio::select! {
+            received = udp.recv_from(&mut packet) => {
+                let (length, peer) = received.map_err(|error| format!("UDP 接收失败: {error}"))?;
+                if let SocketAddr::V4(address) = peer {
+                    if local_ipv4(*address.ip()) {
+                        if let Some(response) = answer_dns(&packet[..length], &routes, || dns_reply_ipv4(address)) {
+                            let _ = udp.send_to(&response, peer).await;
+                        }
+                    }
+                }
+            }
+            accepted = tcp.accept() => {
+                let (stream, peer) = accepted.map_err(|error| format!("TCP 接收失败: {error}"))?;
+                if clients.len() < 32 && matches!(peer, SocketAddr::V4(peer) if local_ipv4(*peer.ip())) {
+                    let routes = routes.clone();
+                    clients.spawn(async move {
+                        let _ = tokio::time::timeout(Duration::from_secs(3), dns_tcp_reply(stream, routes)).await;
+                    });
+                }
+            }
+            Some(_) = clients.join_next(), if !clients.is_empty() => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod https_tests {
+    use super::*;
+    use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
+
+    fn client_hello(host: &'static str) -> Vec<u8> {
+        let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions().expect("TLS versions")
+            .with_root_certificates(RootCertStore::empty())
+            .with_no_client_auth();
+        let mut client = ClientConnection::new(Arc::new(config), ServerName::try_from(host).expect("host"))
+            .expect("client hello");
+        let mut message = Vec::new();
+        client.write_tls(&mut message).expect("hello bytes");
+        message
+    }
+
+    #[tokio::test]
+    async fn shared_https_routes_each_domain_and_rejects_unknown_domains() {
+        let routes = SharedRoutes::default();
+        let mut upstreams = JoinSet::new();
+        for (host, marker) in [("onstate.crcfrcn.com", b's'), ("food.tuyulove.com", b'f')] {
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("module listener");
+            let address = listener.local_addr().expect("module address");
+            routes.lock().expect("routes").insert(host.into(), Arc::new(Route {
+                owner: host.into(),
+                address: watch::channel(Some(address)).0,
+                activate: None,
+                requested: AtomicBool::new(false),
+                streams: Semaphore::new(1),
+            }));
+            upstreams.spawn(async move {
+                let (mut connection, _) = listener.accept().await.expect("module connection");
+                let (actual, _) = hello(&mut connection).await.expect("forwarded ClientHello");
+                assert_eq!(actual, host);
+                connection.write_u8(marker).await.expect("module response");
+            });
+        }
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("test ingress");
+        let address = listener.local_addr().expect("test ingress address");
+        let (stop, stopped) = oneshot::channel();
+        let ingress = tokio::spawn(serve_https(listener, routes, stopped));
+        for (host, marker) in [("food.tuyulove.com", b'f'), ("onstate.crcfrcn.com", b's')] {
+            let mut connection = TcpStream::connect(address).await.expect("ingress connection");
+            connection.write_all(&client_hello(host)).await.expect("client hello");
+            assert_eq!(connection.read_u8().await.expect("routed response"), marker);
+        }
+        let mut unknown = TcpStream::connect(address).await.expect("unknown connection");
+        unknown.write_all(&client_hello("unknown.example")).await.expect("unknown hello");
+        assert_eq!(unknown.read(&mut [0]).await.expect("unknown route closed"), 0);
+        while let Some(result) = upstreams.join_next().await {
+            result.expect("upstream assertions");
+        }
+        stop.send(()).expect("stop ingress");
+        ingress.await.expect("ingress task").expect("ingress shutdown");
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::expect_used, clippy::unwrap_used)]
+mod dns_tests {
+    use super::*;
+    use hickory_proto::{op::Query, rr::Name};
+    use serde::Deserialize;
+
+    #[derive(Deserialize)]
+    struct DnsGold {
+        domains: Vec<String>,
+        outside: Vec<String>,
+        ttl: u32,
+    }
+
+    fn query(host: &str, kind: RecordType) -> Vec<u8> {
+        let mut request = Message::new();
+        request.set_id(79).set_recursion_desired(true)
+            .add_query(Query::query(Name::from_ascii(host).unwrap(), kind));
+        request.to_vec().unwrap()
+    }
+
+    #[tokio::test]
+    async fn udp_and_tcp_serve_only_the_eight_registered_domains() {
+        let gold: DnsGold = serde_json::from_str(include_str!("tests/dns.json")).unwrap();
+        assert_eq!(gold.domains.len(), 8);
+        let port = if std::env::var_os("CITIZENCHAIN_TEST_BIND_DNS_53").is_some() { DNS_PORT } else { 0 };
+        let (udp, tcp) = bind_dns(port).await.expect("node DNS listener");
+        let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, udp.local_addr().unwrap().port());
+        assert_eq!(tcp.local_addr().unwrap().port(), address.port());
+        let routes = SharedRoutes::default();
+        let task = tokio::spawn(serve_dns(udp, tcp, routes.clone()));
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let client = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+            client.connect(address).await.unwrap();
+            let mut packet = [0; MAX_DNS_QUERY];
+            let first = &gold.domains[0];
+            client.send(&query(first, RecordType::A)).await.unwrap();
+            let count = client.recv(&mut packet).await.unwrap();
+            let reply = Message::from_vec(&packet[..count]).unwrap();
+            assert_eq!(reply.response_code(), ResponseCode::Refused);
+
+            for host in &gold.domains {
+                routes.lock().unwrap().insert(host.clone(), Arc::new(Route {
+                    owner: host.clone(),
+                    address: watch::channel(None).0,
+                    activate: None,
+                    requested: AtomicBool::new(false),
+                    streams: Semaphore::new(1),
+                }));
+            }
+            for host in &gold.domains {
+                client.send(&query(&host.to_uppercase(), RecordType::A)).await.unwrap();
+                let count = client.recv(&mut packet).await.unwrap();
+                let reply = Message::from_vec(&packet[..count]).unwrap();
+                assert_eq!(reply.response_code(), ResponseCode::NoError);
+                assert_eq!(reply.id(), 79);
+                assert!(reply.authoritative());
+                assert!(!reply.recursion_available());
+                let [record] = reply.answers() else { panic!("expected one address for {host}") };
+                assert_eq!(record.ttl(), gold.ttl);
+                assert_eq!(record.data(), &RData::A(A(Ipv4Addr::LOCALHOST)));
+            }
+            for host in &gold.outside {
+                client.send(&query(host, RecordType::A)).await.unwrap();
+                let count = client.recv(&mut packet).await.unwrap();
+                let reply = Message::from_vec(&packet[..count]).unwrap();
+                assert_eq!(reply.response_code(), ResponseCode::Refused);
+                assert!(reply.answers().is_empty());
+            }
+
+            let mut stream = TcpStream::connect(address).await.unwrap();
+            let request = query("onstate.crcfrcn.com", RecordType::A);
+            stream.write_u16(request.len().try_into().unwrap()).await.unwrap();
+            stream.write_all(&request).await.unwrap();
+            let count = usize::from(stream.read_u16().await.unwrap());
+            stream.read_exact(&mut packet[..count]).await.unwrap();
+            let reply = Message::from_vec(&packet[..count]).unwrap();
+            assert_eq!(reply.answers()[0].data(), &RData::A(A(Ipv4Addr::LOCALHOST)));
+
+            client.send(&query(first, RecordType::AAAA)).await.unwrap();
+            let count = client.recv(&mut packet).await.unwrap();
+            let reply = Message::from_vec(&packet[..count]).unwrap();
+            assert_eq!(reply.response_code(), ResponseCode::NoError);
+            assert!(reply.authoritative());
+            assert!(reply.answers().is_empty());
+        }).await.expect("DNS responses before timeout");
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+    }
+
+    #[tokio::test]
+    async fn bind_reports_the_failing_transport_and_releases_the_other_socket() {
+        let udp = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+        let port = udp.local_addr().unwrap().port();
+        assert!(bind_dns(port).await.unwrap_err().starts_with("UDP "));
+        drop(udp);
+
+        let tcp = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+        let port = tcp.local_addr().unwrap().port();
+        assert!(bind_dns(port).await.unwrap_err().starts_with("TCP "));
+        let _udp = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).await.unwrap();
+    }
 }

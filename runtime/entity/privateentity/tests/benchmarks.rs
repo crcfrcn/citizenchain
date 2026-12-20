@@ -10,7 +10,7 @@ use entitybase::{
     RolePermissionOperation, RoleSubject,
 };
 use frame_benchmarking::v2::*;
-use frame_support::{traits::{Currency, Get}, BoundedVec};
+use frame_support::traits::{Currency, Get};
 use frame_system::RawOrigin;
 use sp_runtime::{
     sp_std::{vec, vec::Vec},
@@ -28,6 +28,8 @@ pub struct Registry<AccountId> {
 pub trait BenchmarkSetup: Config {
     fn registry() -> Registry<Self::AccountId>;
     fn self_registration_registry() -> Registry<Self::AccountId>;
+    fn registration_wallet(index: u32) -> Self::AccountId;
+    fn registration_signature(index: u32, message: &[u8; 32]) -> Vec<u8>;
 
     fn prepare_name_index() {
         crate::InstitutionNameIndex::<Self>::put(entitybase::institution_name::IndexProgress {
@@ -178,6 +180,14 @@ fn prepare_institution<T: Config>(registry: Registry<T::AccountId>) -> Fixture<T
 }
 #[cfg(test)]
 impl BenchmarkSetup for crate::tests::Test {
+    fn registration_wallet(index: u32) -> Self::AccountId {
+        account("self-registration-admin", index, 0)
+    }
+
+    fn registration_signature(_: u32, message: &[u8; 32]) -> Vec<u8> {
+        message.to_vec()
+    }
+
     fn self_registration_registry() -> Registry<Self::AccountId> {
         let registry = Self::registry();
         let cid = genesis::cid::official::city_registry_cid(
@@ -527,25 +537,32 @@ mod benchmarks {
     }
     /// 自主分支登记覆盖多管理员与上级索引。 / Branch self-registration with administrators and the parent index.
     #[benchmark]
-    fn self_registration(a: Linear<0, 8>) {
+    fn self_registration(a: Linear<2, 8>) {
+        use crate::self_registration::{Administrator, Registration, RegistrationOf, approval_payload, approval_message};
+        use frame_support::traits::UnixTime;
         let (registry, cid, fixture) = direct_registration_fixture::<T>(T::self_registration_registry(), true);
         let person = voteengine::CidNumber::try_from(fixture.representative.person_cid).unwrap();
         let who = T::CitizenIdentityReader::person_account(&person).unwrap();
         let name = |text: &[u8]| AccountNameOf::<T>::try_from(text.to_vec()).unwrap();
         let parent: CidNumberOf<T> = fixture.parent_cid.unwrap().try_into().unwrap();
-        let administrators: BoundedVec<CidNumberOf<T>, T::MaxRoleEntries> = (0..a)
-            .map(|i| fixture_person::<T>(account("self-registration-admin", i, 0)).cid_number.to_vec().try_into().unwrap())
-            .collect::<Vec<_>>().try_into().unwrap();
-        let registration = crate::self_registration::Registration {
+        let mut registration: RegistrationOf<T> = Registration {
             names: fixture.names.map(|value| value.try_into().unwrap()),
             parent_cid: Some(parent.clone()),
             representative: entitybase::LegalRepresentative {
                 family_name: name(b"benchmark"), given_name: name(b"citizen"),
                 person_cid: person.to_vec().try_into().unwrap(),
             },
-            name_proof: None,
-            administrators,
+            expires_at: <T::TimeProvider as UnixTime>::now().as_secs() + 100,
+            administrators: (0..a).map(|index| {
+                let person = fixture_person::<T>(T::registration_wallet(index));
+                Administrator { cid: person.cid_number.to_vec().try_into().unwrap(),
+                    wallet: person.account_id, signature: Default::default() }
+            }).collect::<Vec<_>>().try_into().unwrap(),
         };
+        let payload = approval_payload(&frame_system::Pallet::<T>::block_hash(frame_system::pallet_prelude::BlockNumberFor::<T>::default()), &cid, &who, &registration);
+        for (index, administrator) in registration.administrators.iter_mut().enumerate() {
+            administrator.signature = T::registration_signature(index as u32, &approval_message(&payload, index as u32)).try_into().unwrap();
+        }
         #[extrinsic_call]
         _(RawOrigin::Signed(who), cid.clone(), registration);
         assert_eq!(crate::SelfRegistrations::<T>::get(&cid), Some(Some(parent)));

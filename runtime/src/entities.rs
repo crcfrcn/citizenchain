@@ -71,7 +71,6 @@ impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
 pub struct RuntimeSelfRegistrationIdentity;
 
 impl privateentity::self_registration::Identity<
-    AccountId,
     privateentity::CidNumberOf<Runtime>,
     privateentity::AccountNameOf<Runtime>,
 > for RuntimeSelfRegistrationIdentity {
@@ -88,54 +87,16 @@ impl privateentity::self_registration::Identity<
             privateentity::AccountNameOf<Runtime>,
             privateentity::CidNumberOf<Runtime>,
         >,
-        proof: Option<&privateentity::self_registration::NameProof<AccountId, privateentity::CidNumberOf<Runtime>>>,
     ) -> bool {
-        let cid = &representative.person_cid;
-        let code = cid_institution_code(cid);
-        let Ok(cid) = identity::CidNumberBound::try_from(cid.to_vec()) else { return false; };
-        let Some(record) = identity::CidRegistry::<Runtime>::get(&cid) else { return false; };
-        if record.status != identity::CidRecordStatus::Active {
+        let Ok(cid) = identity::CidNumberBound::try_from(representative.person_cid.to_vec()) else {
             return false;
-        }
-        let real_name = identity::RealNameIdentityByCid::<Runtime>::get(&cid);
-        match code.as_ref() {
-            Some(b"CTZN") => {
-                if let Some(candidate) = identity::CandidateIdentityByCid::<Runtime>::get(&cid) {
-                    return proof.is_none()
-                        && representative.family_name.as_slice() == candidate.family_name.as_slice()
-                        && representative.given_name.as_slice() == candidate.given_name.as_slice();
-                }
-                let date = identity::Pallet::<Runtime>::current_date_int();
-                let voting = identity::VotingIdentityByCid::<Runtime>::get(&cid).is_some_and(|voting| {
-                    voting.citizen_status == identity::CitizenStatus::Normal && date != 0
-                        && voting.passport_valid_from <= date && date <= voting.passport_valid_until
-                });
-                if real_name.is_none() && !voting {
-                    return false;
-                }
-            }
-            Some(b"NATP") if real_name.is_some() => {}
-            _ => return false,
-        }
-
-        let Some(proof) = proof else { return false; };
-        let now = pallet_timestamp::Pallet::<Runtime>::get() / 1000;
-        if proof.expires_at <= now
-            || proof.expires_at > now.saturating_add(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS)
-            || proof.registrar_cid.as_slice() != record.registrar_cid_number.as_slice()
-            || !is_registry_commissioner(&proof.signer, &proof.registrar_cid, &proof.role)
-        {
-            return false;
-        }
-        let hash = privateentity::self_registration::name_message(
-            &System::block_hash(0u32),
-            &real_name.unwrap_or(record.commitment),
-            representative,
-            proof,
-        );
-        <RuntimeRegistryAuthority as entitybase::RegistryAuthority<AccountId>>::verify_role_signature(
-            &proof.signer, &hash, &proof.signature,
-        )
+        };
+        identity::CidRegistry::<Runtime>::get(&cid)
+            .is_some_and(|record| record.status == identity::CidRecordStatus::Active)
+            && identity::CandidateIdentityByCid::<Runtime>::get(cid).is_some_and(|candidate| {
+                representative.family_name.as_slice() == candidate.family_name.as_slice()
+                    && representative.given_name.as_slice() == candidate.given_name.as_slice()
+            })
     }
 }
 

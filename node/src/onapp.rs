@@ -4,23 +4,24 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use nodedesktop::security::{national_data_dir, read_text, write_text_atomic};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, Read};
+#[cfg(unix)]
+use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdout, Command, Stdio};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
+use tauri_plugin_autostart::ManagerExt;
 
 const PLATFORM_TIMEOUT: Duration = Duration::from_secs(60);
 const START_TIMEOUT: Duration = Duration::from_secs(660);
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(25);
 const PLATFORM: &str = ".platform";
+const NODE_AUTOSTART: &str = "citizenchain";
 
-// 奇数代表一次已就绪的节点运行。停机先使代次失效，再等待正在启动的应用退出。
-static EPOCH: AtomicU64 = AtomicU64::new(0);
 static APPS: Mutex<BTreeMap<String, Arc<Mutex<Apps>>>> = Mutex::new(BTreeMap::new());
 static PLATFORM_PROCESS: Mutex<Apps> = Mutex::new(Apps { children: BTreeMap::new() });
 static SETTINGS: Mutex<()> = Mutex::new(());
@@ -117,7 +118,10 @@ fn module_url(module: &Module) -> Result<reqwest::Url, String> {
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
+        || url.path() != "/"
+        || url.query().is_some()
         || url.fragment().is_some()
+        || url.port_or_known_default() != Some(crate::on::HTTPS_PORT)
         || module.url.chars().any(char::is_whitespace)
     {
         return Err(error());
@@ -150,10 +154,7 @@ fn module(root: &Path, id: &str) -> Result<Module, String> {
 }
 
 fn command(app: &AppHandle, root: &Path, data: &Path, module: &Module) -> Result<Command, String> {
-    #[cfg(target_os = "macos")]
     let installed = active_package(&packages(data, &module.id), root, module)?;
-    #[cfg(not(target_os = "macos"))]
-    let installed: Option<PathBuf> = None;
     application_command(app, root, data, module, installed.as_deref())
 }
 
@@ -166,7 +167,7 @@ fn application_command(
 ) -> Result<Command, String> {
     let binary = installed.map_or_else(
         || root.join(format!("onapp{}", std::env::consts::EXE_SUFFIX)),
-        |package| package.join("Contents/MacOS/onapp"),
+        |package| nodecontrol::module::program(package, "onapp"),
     );
     if !binary
         .symlink_metadata()
@@ -177,7 +178,8 @@ fn application_command(
         return Err("链上应用宿主路径无效".into());
     }
     let mut command = serve_command(app, root, data, &binary)?;
-    command.arg(&module.id).env("ONAPP_INGRESS", "1");
+    command.arg(&module.id).env("ONAPP_INGRESS", "1").env("ONAPP_RESOURCES",
+        installed.map_or_else(|| root.to_owned(), nodecontrol::module::resources));
     Ok(command)
 }
 
@@ -195,71 +197,119 @@ fn serve_command(app: &AppHandle, root: &Path, data: &Path, binary: &Path) -> Re
 }
 
 fn ensure_platform(app: &AppHandle, root: &Path, data: &Path, epoch: u64) -> Result<(), String> {
-    let binary = root.join(format!("onapp{}", std::env::consts::EXE_SUFFIX));
-    let desktop = app.clone();
-    let incoming = move |id: String| {
-        let app = desktop.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            let result = (|| {
-                let root = bundled(&app)?;
-                let entry = module(&root, &id)?;
-                let data = national_data_dir(&app)?;
-                start_module(&app, &root, &data, &entry, epoch)
-            })();
-            if let Err(error) = result {
-                let _ = publish_route(&id, None);
-                eprintln!("[链上应用] 按需启动 {id} 失败: {error}");
-            }
-        });
-    };
-    PLATFORM_PROCESS.lock().map_err(|_| "无法获取链上应用公共宿主")?.ensure_with_events(
-        PLATFORM, || serve_command(app, root, data, &binary), PLATFORM_TIMEOUT,
-        || current(epoch), Some(Box::new(incoming)),
+    for module in catalog(root)? {
+        let url = module_url(&module)?;
+        let host = url.host_str().ok_or("链上应用域名缺失")?;
+        let owner = module.id.clone();
+        let desktop = app.clone();
+        let resources = root.to_path_buf();
+        let data = data.to_path_buf();
+        crate::on::register_https(host, &owner, epoch, Some(Box::new(move || {
+            let (app, root, data, module) = (desktop.clone(), resources.clone(), data.clone(), module.clone());
+            tauri::async_runtime::spawn_blocking(move || {
+                let result = ensure_worker(&app, &root, &data, epoch)
+                    .and_then(|()| start_module(&app, &root, &data, &module, epoch));
+                if let Err(error) = result {
+                    let _ = publish_route(&module, epoch, None);
+                    eprintln!("[链上应用] 按需启动 {} 失败: {error}", module.id);
+                }
+            });
+        })))?;
+    }
+    ensure_worker(app, root, data, epoch)
+}
+
+fn worker_command(app: &AppHandle, root: &Path, data: &Path, package: Option<&Path>) -> Result<Command, String> {
+    let binary = package.map_or_else(
+        || root.join(format!("onapp{}", std::env::consts::EXE_SUFFIX)),
+        |package| nodecontrol::module::program(package, "onapp"),
+    );
+    let mut command = serve_command(app, root, data, &binary)?;
+    // 公共进程读取节点登记的模块，软件更新保留原业务进程和入口。
+    command.env("ONAPP_RESOURCES", root);
+    Ok(command)
+}
+
+fn active_worker(data: &Path) -> Result<Option<PathBuf>, String> {
+    let root = packages(data, "onapp");
+    nodecontrol::module::active(&root, "onapp")?.map(|(version, _)| {
+        nodecontrol::module::candidate(&root, "onapp", &version)
+    }).transpose()
+}
+
+fn ensure_worker(app: &AppHandle, root: &Path, data: &Path, epoch: u64) -> Result<(), String> {
+    PLATFORM_PROCESS.lock().map_err(|_| "无法获取链上应用公共宿主")?.ensure(
+        PLATFORM, || {
+            let package = active_worker(data)?;
+            worker_command(app, root, data, package.as_deref())
+        }, PLATFORM_TIMEOUT, || crate::on::current(epoch),
     )
 }
 
-type Activation = Box<dyn Fn(String) + Send>;
-
-fn publish_route(id: &str, address: Option<SocketAddr>) -> Result<(), String> {
-    let mut platform = PLATFORM_PROCESS.lock().map_err(|_| "无法获取链上应用公共宿主")?;
-    let stdin = platform.children.get_mut(PLATFORM).and_then(|process| process.child.stdin.as_mut())
-        .ok_or("链上应用路由通道不可用")?;
-    writeln!(stdin, "{}", serde_json::json!({"module": id, "address": address}))
-        .map_err(|error| error.to_string())
+fn install_worker(app: &AppHandle, data: &Path, version: &str, epoch: u64) -> Result<(), String> {
+    let root = bundled(app)?;
+    let directory = packages(data, "onapp");
+    let candidate = nodecontrol::module::candidate(&directory, "onapp", version)?;
+    let mut worker = PLATFORM_PROCESS.lock().map_err(|_| "无法获取链上应用公共宿主")?;
+    let previous = active_worker(data)?;
+    worker.replace(
+        PLATFORM, worker_command(app, &root, data, Some(&candidate))?,
+        worker_command(app, &root, data, previous.as_deref())?, PLATFORM_TIMEOUT, STOP_TIMEOUT,
+        || crate::on::current(epoch),
+        || write_text_atomic(&directory.join("current"), version),
+    )
 }
 
-fn event(reader: &mut impl BufRead) -> Result<serde_json::Value, String> {
+fn publish_route(module: &Module, epoch: u64, address: Option<SocketAddr>) -> Result<(), String> {
+    let url = module_url(module)?;
+    let host = url.host_str().ok_or("链上应用域名缺失")?;
+    crate::on::publish_https(host, &module.id, epoch, address)
+}
+
+fn event(reader: &mut impl BufRead) -> Result<Option<serde_json::Value>, String> {
     let mut line = Vec::new();
     loop {
         line.clear();
         let read = (&mut *reader).take(2049).read_until(b'\n', &mut line)
             .map_err(|error| error.to_string())?;
-        if read == 0 || read > 2048 {
-            let kind = if read == 0 { std::io::ErrorKind::UnexpectedEof } else { std::io::ErrorKind::InvalidData };
-            return Err(std::io::Error::from(kind).to_string());
+        if read == 0 {
+            return Ok(None);
+        }
+        if read > 2048 {
+            return Err(std::io::Error::from(std::io::ErrorKind::InvalidData).to_string());
         }
         if let Ok(value) = serde_json::from_slice(&line) {
-            return Ok(value);
+            return Ok(Some(value));
         }
     }
 }
 
-fn readiness(reader: &mut impl BufRead, id: &str) -> Result<Option<SocketAddr>, String> {
-    loop {
-        let value = event(reader)?;
+enum Readiness {
+    Received(Option<SocketAddr>),
+    Closed,
+}
+
+fn readiness(reader: &mut impl BufRead, id: &str) -> Result<Readiness, String> {
+    while let Some(value) = event(reader)? {
         let Some(ready) = value.get("onapp_ready") else { continue };
         if ready.as_str() != Some(id) {
             return Err("链上应用就绪回执的模块不匹配".into());
         }
-        return value.get("address").filter(|value| !value.is_null()).map(|value| {
-            let address: SocketAddr = serde_json::from_value(value.clone())
-                .map_err(|_| "模块监听地址格式无效")?;
-            if address.ip() != Ipv4Addr::LOCALHOST || address.port() < 1024 {
-                return Err("模块监听地址必须是本机回环端口");
-            }
-            Ok(address)
-        }).transpose().map_err(str::to_owned);
+        let Some(value) = value.get("address").filter(|value| !value.is_null()) else {
+            return if id == PLATFORM {
+                Ok(Readiness::Received(None))
+            } else {
+                Err("模块未交付回环地址".into())
+            };
+        };
+        let address: SocketAddr = serde_json::from_value(value.clone())
+            .map_err(|_| "模块监听地址格式无效")?;
+        if address.ip() != Ipv4Addr::LOCALHOST || address.port() < 1024 {
+            return Err("模块监听地址必须是本机回环端口".into());
+        }
+        return Ok(Readiness::Received(Some(address)));
     }
+    Ok(Readiness::Closed)
 }
 
 fn wait_ready(
@@ -267,7 +317,6 @@ fn wait_ready(
     id: &str,
     timeout: Duration,
     active: impl Fn() -> bool,
-    activation: Option<Activation>,
 ) -> Result<Option<SocketAddr>, String> {
     let stdout = child.stdout.take().ok_or("链上应用未提供就绪通道")?;
     let (send, receive) = mpsc::sync_channel(1);
@@ -276,17 +325,7 @@ fn wait_ready(
         .name("onapp-ready".into())
         .spawn(move || {
             let mut reader = BufReader::new(stdout);
-            let ready = readiness(&mut reader, &id);
-            let accepted = ready.is_ok();
-            if send.send(ready).is_ok() && accepted {
-                if let Some(activate) = activation {
-                    while let Ok(value) = event(&mut reader) {
-                        if let Some(id) = value.get("onapp_start").and_then(|value| value.as_str()) {
-                            activate(id.to_owned());
-                        }
-                    }
-                }
-            }
+            let _ = send.send(readiness(&mut reader, &id));
         })
         .map_err(|error| format!("无法读取链上应用启动回执: {error}"))?;
     let deadline = Instant::now() + timeout;
@@ -303,11 +342,14 @@ fn wait_ready(
         }
         match receive.recv_timeout(POLL.min(remaining)) {
             Ok(result) => {
-                let address = result?;
+                let readiness = result?;
                 if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
                     return Err(format!("链上应用在启动期间退出: {status}"));
                 }
-                return Ok(address);
+                return match readiness {
+                    Readiness::Received(address) => Ok(address),
+                    Readiness::Closed => Err("链上应用就绪回执缺失，输出已关闭".into()),
+                };
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {}
             Err(mpsc::RecvTimeoutError::Disconnected) => {
@@ -325,17 +367,6 @@ impl Apps {
         launch: impl FnOnce() -> Result<Command, String>,
         timeout: Duration,
         active: impl Fn() -> bool,
-    ) -> Result<(), String> {
-        self.ensure_with_events(id, launch, timeout, active, None)
-    }
-
-    fn ensure_with_events(
-        &mut self,
-        id: &str,
-        launch: impl FnOnce() -> Result<Command, String>,
-        timeout: Duration,
-        active: impl Fn() -> bool,
-        activation: Option<Activation>,
     ) -> Result<(), String> {
         if !active() {
             return Err("公民链节点尚未就绪".into());
@@ -364,7 +395,7 @@ impl Apps {
             ready: false,
             address: None,
         };
-        let result = wait_ready(&mut process.child, id, timeout, active, activation);
+        let result = wait_ready(&mut process.child, id, timeout, active);
         process.ready = result.is_ok();
         process.address = result.as_ref().ok().copied().flatten();
         if !process.ready {
@@ -392,8 +423,7 @@ impl Apps {
     }
 
     /// 等待指定宿主及其业务进程退出，然后才允许接管相同 HTTPS 端口。
-    #[cfg(any(target_os = "macos", test))]
-    fn retire(&mut self, id: &str, timeout: Duration) -> Result<(), String> {
+        fn retire(&mut self, id: &str, timeout: Duration) -> Result<(), String> {
         let Some(process) = self.children.get_mut(id) else {
             return Ok(());
         };
@@ -417,7 +447,6 @@ impl Apps {
         }
     }
 
-    #[cfg(any(target_os = "macos", test))]
     fn replace(
         &mut self,
         id: &str,
@@ -431,6 +460,9 @@ impl Apps {
         if !active() {
             return Err("公民链节点尚未就绪".into());
         }
+        let was_running = if let Some(process) = self.children.get_mut(id) {
+            process.ready && process.child.try_wait().map_err(|error| error.to_string())?.is_none()
+        } else { false };
         self.retire(id, stop_timeout)?;
         let result = self
             .ensure(id, || Ok(candidate), start_timeout, &active)
@@ -445,7 +477,7 @@ impl Apps {
             Err(error) => {
                 self.retire(id, stop_timeout)
                     .map_err(|stop| format!("模块更新失败：{error}；{stop}"))?;
-                if active() {
+                if active() && was_running {
                     self.ensure(id, || Ok(previous), start_timeout, active)
                         .map_err(|restart| {
                             format!("模块更新失败：{error}；原版本启动失败：{restart}")
@@ -484,28 +516,20 @@ fn module_process(id: &str) -> Result<Arc<Mutex<Apps>>, String> {
     Ok(processes.entry(id.to_owned()).or_default().clone())
 }
 
-fn register(apps: &Apps, id: &str) -> Result<(), String> {
-    let address = apps.children.get(id).filter(|process| process.ready)
+fn register(apps: &Apps, module: &Module, epoch: u64) -> Result<(), String> {
+    let address = apps.children.get(&module.id).filter(|process| process.ready)
         .and_then(|process| process.address).ok_or("模块未交付回环地址")?;
-    publish_route(id, Some(address))
+    publish_route(module, epoch, Some(address))
 }
 
 fn start_module(app: &AppHandle, root: &Path, data: &Path, module: &Module, epoch: u64) -> Result<(), String> {
     let process = module_process(&module.id)?;
     let mut apps = process.lock().map_err(|_| "无法锁定模块进程")?;
-    apps.ensure(&module.id, || command(app, root, data, module), START_TIMEOUT, || current(epoch))?;
-    if !current(epoch) {
+    apps.ensure(&module.id, || command(app, root, data, module), START_TIMEOUT, || crate::on::current(epoch))?;
+    if !crate::on::current(epoch) {
         return Err("节点已停止，取消发布模块路由".into());
     }
-    register(&apps, &module.id)
-}
-
-pub(crate) fn node_epoch() -> u64 {
-    EPOCH.load(Ordering::Acquire)
-}
-
-pub(crate) fn current(epoch: u64) -> bool {
-    epoch % 2 == 1 && EPOCH.load(Ordering::Acquire) == epoch
+    register(&apps, module, epoch)
 }
 
 #[tauri::command]
@@ -531,8 +555,20 @@ pub(crate) fn get_onapp_modules(app: AppHandle) -> Result<Vec<ModuleView>, Strin
 #[tauri::command]
 pub(crate) fn get_module_autostart(app: AppHandle) -> Result<Vec<ModuleAutostart>, String> {
     let preferences = settings(&national_data_dir(&app)?.join("onapp.json"))?;
+    let node_enabled = app.autolaunch().is_enabled().unwrap_or_else(|error| {
+        eprintln!("[默认启动] 无法读取公民链登录项: {error}");
+        false
+    });
+    Ok(autostart_options(catalog(&bundled(&app)?)?, &preferences, node_enabled))
+}
+
+fn autostart_options(
+    modules: Vec<Module>,
+    preferences: &Settings,
+    node_enabled: bool,
+) -> Vec<ModuleAutostart> {
     let enabled = |id: &str| preferences.autostart.contains(id);
-    let mut options = catalog(&bundled(&app)?)?
+    let mut options = modules
         .into_iter()
         .map(|module| ModuleAutostart {
             enabled: enabled(&module.id),
@@ -541,13 +577,19 @@ pub(crate) fn get_module_autostart(app: AppHandle) -> Result<Vec<ModuleAutostart
             fixed: false,
         })
         .collect::<Vec<_>>();
+    options.push(ModuleAutostart {
+        id: NODE_AUTOSTART.into(),
+        name: "公民链".into(),
+        enabled: node_enabled,
+        fixed: false,
+    });
     options.extend(crate::onstate::MODULES.map(|(id, name, fixed)| ModuleAutostart {
         id: id.into(),
         name: name.into(),
         enabled: fixed || enabled(id),
         fixed,
     }));
-    Ok(options)
+    options
 }
 
 #[tauri::command]
@@ -556,6 +598,23 @@ pub(crate) fn set_module_autostart(
     module_id: String,
     enabled: bool,
 ) -> Result<(), String> {
+    // 公民链的登录启动由操作系统管理。业务模块仍在节点就绪后按机构设置启动。
+    if module_id == NODE_AUTOSTART {
+        let _guard = SETTINGS.lock().map_err(|_| "无法获取默认启动设置锁")?;
+        let startup = app.autolaunch();
+        if startup.is_enabled().ok() != Some(enabled) {
+            if enabled {
+                startup.enable()
+            } else {
+                startup.disable()
+            }
+            .map_err(|error| error.to_string())?;
+        }
+        if startup.is_enabled().map_err(|error| error.to_string())? != enabled {
+            return Err("系统未应用公民链登录启动设置".into());
+        }
+        return Ok(());
+    }
     match crate::onstate::MODULES.iter().find(|(id, _, _)| *id == module_id.as_str()) {
         Some((_, _, true)) => return Err("公民付随节点启停".into()),
         Some(_) => {}
@@ -583,14 +642,14 @@ fn set_autostart(path: &Path, id: String, enabled: bool) -> Result<(), String> {
 #[tauri::command]
 pub(crate) async fn open_onapp_module(app: AppHandle, module_id: String) -> Result<(), String> {
     // 在排队前记录当前节点代次，旧请求不能跨停机或重启打开浏览器。
-    let epoch = EPOCH.load(Ordering::Acquire);
+    let epoch = crate::on::node_epoch();
     tauri::async_runtime::spawn_blocking(move || {
         let root = bundled(&app)?;
         let module = module(&root, &module_id)?;
         let data = national_data_dir(&app)?;
         ensure_platform(&app, &root, &data, epoch)?;
         start_module(&app, &root, &data, &module, epoch)?;
-        if !current(epoch) {
+        if !crate::on::current(epoch) {
             return Err("节点已停止，取消打开链上应用".into());
         }
         crate::on::open_browser(&module_url(&module)?)
@@ -599,16 +658,15 @@ pub(crate) async fn open_onapp_module(app: AppHandle, module_id: String) -> Resu
     .map_err(|error| format!("打开链上应用任务失败: {error}"))?
 }
 
-fn autostart(app: &AppHandle, epoch: u64) -> Result<(), String> {
+pub(crate) fn default_modules(app: &AppHandle) -> Result<BTreeSet<String>, String> {
+    Ok(settings(&national_data_dir(app)?.join("onapp.json"))?.autostart)
+}
+
+pub(crate) fn start_defaults(app: &AppHandle, epoch: u64, enabled: &BTreeSet<String>) -> Result<(), String> {
     let data = national_data_dir(app)?;
     let root = bundled(app)?;
     ensure_platform(app, &root, &data, epoch)?;
-    let preferences = settings(&data.join("onapp.json"))?;
-    let installed = catalog(&root)?;
-    for module in preferences.enabled(&installed).cloned() {
-        if !current(epoch) {
-            break;
-        }
+    for module in catalog(&root)?.into_iter().filter(|module| enabled.contains(&module.id)) {
         let (app, root, data) = (app.clone(), root.clone(), data.clone());
         tauri::async_runtime::spawn_blocking(move || {
             if let Err(error) = start_module(&app, &root, &data, &module, epoch) {
@@ -619,48 +677,13 @@ fn autostart(app: &AppHandle, epoch: u64) -> Result<(), String> {
     Ok(())
 }
 
-fn autostart_onstate(app: &AppHandle, epoch: u64) -> Result<(), String> {
-    crate::onstate::start_platform(app, epoch)?;
-    let preferences = settings(&national_data_dir(app)?.join("onapp.json"))?;
-    for (id, _, fixed) in crate::onstate::MODULES {
-        if !fixed && preferences.autostart.contains(id) && current(epoch) {
-            if let Err(error) = crate::onstate::request_module(app, id, epoch) {
-                eprintln!("[链上中国] 自启 {id} 失败: {error}");
-            }
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn node_started(app: &AppHandle) {
-    let epoch = EPOCH.fetch_or(1, Ordering::AcqRel) | 1;
-    for (name, start) in [
-        ("链上应用", autostart as fn(&AppHandle, u64) -> Result<(), String>),
-        ("链上中国", autostart_onstate),
-    ] {
-        let app = app.clone();
-        tauri::async_runtime::spawn_blocking(move || {
-            if let Err(error) = start(&app, epoch) {
-                eprintln!("[{name}] 公共宿主启动失败: {error}");
-            }
-        });
-    }
-}
-
-pub(crate) fn node_stopping() {
-    let _ = EPOCH.fetch_update(Ordering::AcqRel, Ordering::Acquire, |epoch| {
-        (epoch % 2 == 1).then(|| epoch.wrapping_add(1))
-    });
-    crate::onstate::stop_onstate();
+pub(crate) fn stop() {
     if let Ok(processes) = APPS.lock() {
-        for (id, process) in processes.iter() {
-            if let Err(error) = publish_route(id, None) {
-                eprintln!("[链上应用] 取消路由 {id} 失败: {error}");
-            }
+        for process in processes.values() {
             if let Err(error) = process.lock().map_err(|_| "无法锁定模块进程".to_owned())
                 .and_then(|mut apps| apps.stop(STOP_TIMEOUT))
             {
-                eprintln!("[链上应用] 停止 {id} 失败: {error}");
+                eprintln!("[链上应用] 停止模块失败: {error}");
             }
         }
     }
@@ -673,7 +696,6 @@ pub(crate) fn node_stopping() {
 
 // 独立包与节点通过各模块的本机私有套接字交接。
 
-#[cfg(any(target_os = "macos", test))]
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Package {
@@ -683,14 +705,14 @@ struct Package {
     platform: String,
 }
 
-#[cfg(any(target_os = "macos", test))]
 impl Package {
     fn read(root: &Path, id: &str) -> Result<Self, String> {
         let raw = read_text(&root.join(format!("{id}.json")))?.ok_or("缺少模块安装清单")?;
-        let package: Self = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+        let mut package: Self = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
+        if package.platform == "macos-arm64" { package.platform = "macos".into(); }
         if package.id != id
             || package.host != 2
-            || package.platform != "macos-arm64"
+            || !matches!(package.platform.as_str(), "macos" | "windows" | "linux-arm" | "linux-amd")
             || package.database.len() != 64
             || !package.database.bytes().all(|b| b.is_ascii_hexdigit())
         {
@@ -700,119 +722,101 @@ impl Package {
     }
 }
 
-#[cfg(any(target_os = "macos", test))]
 pub(crate) fn version_dir(version: &str) -> Result<&str, String> {
-    let (number, serial) = version.split_once('-').ok_or("模块版本目录无效")?;
-    let fields: Vec<_> = number.split('.').collect();
-    if version.len() > 80
-        || fields.len() != 3
-        || !fields
-            .iter()
-            .all(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()))
-        || serial.len() != 32
-        || !serial.bytes().all(|b| b.is_ascii_hexdigit())
-    {
-        return Err("模块版本目录无效".into());
-    }
-    Ok(version)
+    nodecontrol::module::valid_selection(version).then_some(version).ok_or_else(|| "模块版本目录无效".into())
 }
 
-#[cfg(target_os = "macos")]
 fn packages(data: &Path, id: &str) -> PathBuf {
     data.join("onapp/packages").join(id)
 }
 
-#[cfg(target_os = "macos")]
 fn verify_package(path: &Path, root: &Path, entry: &Module) -> Result<(), String> {
-    let resources = path.join("Contents/Resources");
-    private::Directory::open(&resources, false)?;
-    let signature = Command::new("/usr/bin/codesign").args([
-        "--verify", "--deep", "--strict", "--all-architectures",
-        &format!(r#"-R=identifier "macOS.citizenchain.{}" and anchor apple generic and certificate leaf[subject.OU] = "MHYMVRN6FC""#, entry.id),
-    ]).arg(path).status().map_err(|error| error.to_string())?;
-    if !signature.success() {
-        return Err("餐饮模块签名无效".into());
-    }
-    if Package::read(&resources, &entry.id)? != Package::read(root, &entry.id)? || catalog(&resources)? != [entry.clone()]
-    {
-        return Err("餐饮包的机构库结构或模块配置与当前节点不兼容".into());
+    let resources = nodecontrol::module::resources(path);
+    if Package::read(&resources, &entry.id)? != Package::read(root, &entry.id)? || catalog(&resources)? != [entry.clone()] {
+        return Err("候选包的机构库结构或模块配置与当前节点不兼容".into());
     }
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
 fn active_package(packages: &Path, root: &Path, entry: &Module) -> Result<Option<PathBuf>, String> {
-    if !packages.try_exists().map_err(|error| error.to_string())? {
-        return Ok(None);
-    }
-    let Some(version) = read_text(&packages.join("current"))? else {
-        return Ok(None);
+    let Some((version, existing)) = nodecontrol::module::active(packages, &entry.id)? else { return Ok(None); };
+    let selection = if cfg!(target_os = "macos") && !nodecontrol::module::resources(&existing).join("module.json").exists() {
+        // 原独立包已经写入活动标记，只复用通过既有签名与机构库合同核验的版本。
+        nodecontrol::module::verify_signature(&existing, &entry.id).map(|()| existing)
+    } else {
+        nodecontrol::module::candidate(packages, &entry.id, &version)
     };
-    let path = packages
-        .join("versions")
-        .join(version_dir(version.trim())?)
-        .join(format!("{}.app", entry.id));
-    if let Err(error) = verify_package(&path, root, entry) {
-        eprintln!("[链上应用] 餐饮独立包与当前节点不兼容，使用随节点交付的运行件: {error}");
-        return Ok(None);
+    let candidate = selection
+        .and_then(|path| { verify_package(&path, root, entry)?; Ok(path) });
+    match candidate {
+        Ok(path) => Ok(Some(path)),
+        Err(error) => {
+            eprintln!("[链上应用] {} 独立包不兼容，使用随节点交付的运行件: {error}", entry.id);
+            Ok(None)
+        }
     }
-    Ok(Some(path))
 }
 
-#[cfg(target_os = "macos")]
-fn install_package(app: &AppHandle, id: &str, request: &str) -> Result<(), String> {
-    let epoch = EPOCH.load(Ordering::Acquire);
-    if !current(epoch) {
+pub(crate) fn install_package(app: &AppHandle, id: &str, request: &str) -> Result<(), String> {
+    let epoch = crate::on::node_epoch();
+    if !crate::on::current(epoch) {
         return Err("公民链节点尚未就绪".into());
+    }
+    let data = national_data_dir(app)?;
+    if id == "onapp" {
+        return install_worker(app, &data, request, epoch);
     }
     let root = bundled(app)?;
     let entry = module(&root, id)?;
-    let data = national_data_dir(app)?;
     ensure_platform(app, &root, &data, epoch)?;
     let packages = packages(&data, id);
     let version = version_dir(request)?;
-    let path = packages.join("versions").join(version).join(format!("{id}.app"));
+    let path = nodecontrol::module::candidate(&packages, id, version)?;
     verify_package(&path, &root, &entry)?;
     let process = module_process(id)?;
-    let mut apps = process.lock().map_err(|_| "无法锁定餐饮进程")?;
+    let mut apps = process.lock().map_err(|_| "无法锁定模块进程")?;
     let previous = active_package(&packages, &root, &entry)?;
     if previous.as_deref() == Some(path.as_path()) {
         apps.ensure(
             id,
             || application_command(app, &root, &data, &entry, Some(&path)),
             START_TIMEOUT,
-            || current(epoch),
+            || crate::on::current(epoch),
         )?;
-        return register(&apps, id);
+        return register(&apps, &entry, epoch);
     }
     let candidate = application_command(app, &root, &data, &entry, Some(&path))?;
     let previous = application_command(app, &root, &data, &entry, previous.as_deref())?;
-    publish_route(id, None)?;
+    publish_route(&entry, epoch, None)?;
     let result = apps.replace(
         id,
         candidate,
         previous,
         START_TIMEOUT,
         STOP_TIMEOUT,
-        || current(epoch),
+        || crate::on::current(epoch),
         || write_text_atomic(&packages.join("current"), version),
     );
-    if apps.children.get(id).is_some_and(|process| process.ready) && current(epoch) {
-        register(&apps, id)?;
+    if apps.children.get(id).is_some_and(|process| process.ready) && crate::on::current(epoch) {
+        register(&apps, &entry, epoch)?;
     }
     result
 }
 
-#[cfg(target_os = "macos")]
 pub(crate) fn listen_for_install(app: AppHandle) -> Result<(), String> {
+    let data = national_data_dir(&app)?;
+    listen_for_module_install(app.clone(), "onapp".into(), packages(&data, "onapp"), install_package)?;
     for entry in catalog(&bundled(&app)?)? {
-        let path = packages(&national_data_dir(&app)?, &entry.id);
+        let path = packages(&data, &entry.id);
         listen_for_module_install(app.clone(), entry.id, path, install_package)?;
     }
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
+#[cfg(windows)]
+pub(crate) use nodecontrol::module::watch_local as listen_for_module_install;
+
+#[cfg(unix)]
 pub(crate) fn listen_for_module_install(
     app: AppHandle,
     id: String,
@@ -855,9 +859,9 @@ pub(crate) fn listen_for_module_install(
                 let read = BufReader::new(&stream).take(82).read_line(&mut request);
                 let ack = match (read, request.strip_suffix('\n')) {
                     (Ok(_), Some("status")) => {
-                        serde_json::json!({"ready": current(EPOCH.load(Ordering::Acquire))})
+                        serde_json::json!({"ready": crate::on::current(crate::on::node_epoch())})
                     }
-                    (Ok(_), Some(version)) => match install(&app, &id, version) {
+                    (Ok(_), Some(version)) => match nodecontrol::module::begin(&id).and_then(|_busy| install(&app, &id, version)) {
                         Ok(()) => serde_json::json!({"installed": version}),
                         Err(error) => serde_json::json!({"error": error}),
                     },

@@ -6,7 +6,7 @@ use std::sync::{Mutex, OnceLock};
 use tauri::{ipc::Channel, AppHandle, Manager};
 
 // 当前平台只读取自己的正式Release，不使用跨平台latest或安装时的旧Tag。 / Read only the release for the current platform; do not use a cross-platform latest release or the old tag recorded at installation.
-fn update_target() -> Result<(&'static str, &'static str), String> {
+pub(super) fn update_target() -> Result<(&'static str, &'static str), String> {
     match (std::env::consts::OS, std::env::consts::ARCH) {
         ("macos", "aarch64") => Ok(("macos", "macOS")),
         ("windows", "x86_64") => Ok(("windows", "Windows")),
@@ -27,7 +27,7 @@ fn workflow_file(platform: &str) -> Result<&'static str, String> {
 }
 
 // 软件版本沿用三个无前导零的整数分量，与产品交付版本使用相同数值顺序。 / The software version uses three integer components without leading zeros, and uses the same numerical order as the product delivery version.
-fn version_parts(version: &str) -> Result<[u64; 3], String> {
+pub(super) fn version_parts(version: &str) -> Result<[u64; 3], String> {
     let parts: Vec<_> = version.split('.').collect();
     if parts.len() != 3
         || parts.iter().any(|part| {
@@ -63,7 +63,7 @@ fn installer_label(platform: &str, version: &str) -> Result<String, String> {
     Ok(format!("公民链·{platform}·v{version}.{suffix}"))
 }
 
-fn installer_url(tag: &str, filename: &str) -> Result<reqwest::Url, String> {
+pub(super) fn installer_url(tag: &str, filename: &str) -> Result<reqwest::Url, String> {
     let mut url = reqwest::Url::parse("https://github.com/crcfrcn/citizenchain/releases/download/")
         .map_err(|_| "更新地址无效")?;
     url.path_segments_mut()
@@ -124,7 +124,7 @@ fn installer_asset_url(
 }
 
 // Tag作为一个URL路径段交给现有URL实现编码，避免中文名称或分隔符改变API目标。 / Tag is given to the existing URL as a URL path segment to implement coding, so as to avoid the Chinese name or separator changing the API target.
-fn github_tag_path(tag: &str) -> Result<String, String> {
+pub(super) fn github_tag_path(tag: &str) -> Result<String, String> {
     let mut url =
         reqwest::Url::parse("https://api.github.com/repos/crcfrcn/citizenchain/git/ref/tags/")
             .map_err(|_| "更新Tag地址无效")?;
@@ -163,7 +163,7 @@ fn release_proof(
     Some(proof)
 }
 
-async fn github_json(client: &reqwest::Client, path: &str) -> Result<serde_json::Value, String> {
+pub(super) async fn github_json(client: &reqwest::Client, path: &str) -> Result<serde_json::Value, String> {
     let response = client
         .get(format!(
             "https://api.github.com/repos/crcfrcn/citizenchain/{path}"
@@ -204,7 +204,7 @@ fn formal_releases(mut releases: Vec<serde_json::Value>, display: &str) -> Vec<s
     releases
 }
 
-fn automation_proof(release: &serde_json::Value) -> Option<serde_json::Value> {
+pub(super) fn automation_proof(release: &serde_json::Value) -> Option<serde_json::Value> {
     let entries = release["body"]
         .as_str()?
         .lines()
@@ -383,7 +383,7 @@ pub fn desktop_update_status(app: AppHandle) -> Result<UpdateProgress, String> {
     Ok(state.progress.clone())
 }
 
-fn release_download_url(url: &reqwest::Url) -> bool {
+pub(super) fn release_download_url(url: &reqwest::Url) -> bool {
     url.scheme() == "https"
         && url.username().is_empty()
         && url.password().is_none()
@@ -427,7 +427,7 @@ pub async fn download_desktop_update(
 }
 
 // 不完整的下载始终保持partial，不向安装阶段交付文件。 / Incomplete downloads always remain partial and do not deliver files to the installation stage.
-fn finish_download(
+pub(super) fn finish_download(
     file: std::fs::File,
     partial: &Path,
     destination: &Path,

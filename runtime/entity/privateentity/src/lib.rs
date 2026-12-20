@@ -101,7 +101,7 @@ pub mod pallet {
         /// 依据注册局岗位、业务权限与目标机构辖区校验签名人。 / Validate the signer against the registrar role, business permissions, and the target institution's jurisdiction.
         type RegistryAuthority: RegistryAuthority<Self::AccountId>;
 
-        type SelfRegistrationIdentity: crate::self_registration::Identity<Self::AccountId, CidNumberOf<Self>, AccountNameOf<Self>>;
+        type SelfRegistrationIdentity: crate::self_registration::Identity<CidNumberOf<Self>, AccountNameOf<Self>>;
 
         /// 运行期强制门控(由 genesis 相位注入);仅 Operation 期强制 LR 岗四要素完整。 / Forced gate control during the operation period (injected by genesis phase); only the four elements of the forced LR post during the Operation period are complete.
         type ChainPhase: entitybase::ChainPhaseCheck;
@@ -568,6 +568,10 @@ pub mod pallet {
         StalePolicyState,
         InstitutionNameIndexBuilding,
         InstitutionNameInUse,
+        /// 自主登记的系统管理员人数低于统一下限。 / The self-registration administrator roster is below the shared minimum.
+        TooFewRegistrationAdministrators,
+        /// 系统管理员签名不匹配登记名册。 / An administrator signature does not match the registration roster.
+        InvalidRegistrationApproval,
     }
 
     /// 提案操作类型标记：存储在 ProposalData 的第一个字节。 / Proposal operation type tag: the first byte stored in ProposalData.

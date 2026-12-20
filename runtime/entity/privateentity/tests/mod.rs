@@ -429,7 +429,7 @@ impl frame_support::traits::Get<frame_support::weights::Weight> for RecordAccoun
 }
 
 pub struct TestSelfRegistration;
-impl crate::self_registration::Identity<AccountId32, CidNumberOf<Test>, AccountNameOf<Test>>
+impl crate::self_registration::Identity<CidNumberOf<Test>, AccountNameOf<Test>>
     for TestSelfRegistration
 {
     fn city_registry_exists(cid: &[u8]) -> bool {
@@ -438,7 +438,6 @@ impl crate::self_registration::Identity<AccountId32, CidNumberOf<Test>, AccountN
 
     fn eligible_name(
         representative: &entitybase::LegalRepresentative<AccountNameOf<Test>, CidNumberOf<Test>>,
-        _: Option<&crate::self_registration::NameProof<AccountId32, CidNumberOf<Test>>>,
     ) -> bool {
         matches!(
             (representative.family_name.as_slice(), representative.given_name.as_slice()),

@@ -857,7 +857,7 @@ pub(crate) mod tls {
     const SERVER_KEY: &str = "server-key";
     const PENDING_DNS: &str = "pending-dns";
     const PRIVATE_DIR: &str = "private";
-    const SERVER_CERT: &str = "onchina-server.crt";
+    const SERVER_CERT: &str = "onstate-server.crt";
     const ACME_DIRECTORY: &str = "https://acme-v02.api.letsencrypt.org/directory";
     const CLOUDFLARE_API: &str = "https://api.cloudflare.com/client/v4";
     const DNS_QUERY: &str = "https://cloudflare-dns.com/dns-query";
@@ -975,6 +975,10 @@ pub(crate) mod tls {
 
     /// 域名所有者在主机执行一次；输入隐藏，不经参数、环境变量、日志或配置文件交付机密。 / The domain name owner executes it once on the host; the input is hidden, and the confidentiality is delivered without parameters, environment variables, logs or configuration files.
     pub(crate) fn authorize() -> Result<(), String> {
+        authorize_in(&tls_dir()?)
+    }
+
+    fn authorize_in(directory: &Path) -> Result<(), String> {
         let zone_id =
             rpassword::prompt_password("Cloudflare 区域 ID：").map_err(|_| "读取区域 ID 失败")?;
         let api_token = rpassword::prompt_password("仅限该区域 DNS 编辑的办证授权：")
@@ -986,8 +990,8 @@ pub(crate) mod tls {
         authorization.validate()?;
         let encoded =
             Zeroizing::new(serde_json::to_string(&authorization).map_err(|_| "编码办证授权失败")?);
-        FileVault::new(&tls_dir()?).set(AUTHORIZATION, &encoded)?;
-        println!("办证授权已保存至本机私密文件。启动链上中国后自动申请及续期证书。");
+        FileVault::new(directory).set(AUTHORIZATION, &encoded)?;
+        println!("办证授权已保存至本机私密文件。服务会自动申请及续期证书。");
         Ok(())
     }
 
@@ -1719,9 +1723,19 @@ pub(crate) mod tls {
         authorization: FileVault,
     }
 
+    const APPLICATION_ZONES: [&str; 2] = ["tuyulove.com", "crcfrcn.com"];
+
     impl ApplicationCertificate {
+        /// 部署方一次性导入区域级授权，应用启动与续期自动使用。
+        pub fn authorize(data: &Path, zone: &str) -> Result<(), String> {
+            if !data.is_absolute() || !APPLICATION_ZONES.contains(&zone) {
+                return Err("应用办证区域或数据目录无效".into());
+            }
+            authorize_in(&data.join("dns").join(zone))
+        }
+
         pub fn new(host: &str, directory: &Path, data: &Path) -> Result<Self, String> {
-            let zone = ["tuyu.love", "crcfrcn.com"].into_iter()
+            let zone = APPLICATION_ZONES.into_iter()
                 .find(|zone| host.strip_suffix(zone).is_some_and(|prefix| prefix.len() > 1 && prefix.ends_with('.')))
                 .ok_or("应用域名没有节点办证区域")?;
             ServerName::try_from(host).map_err(|_| "应用域名声明无效")?;
@@ -1861,8 +1875,15 @@ pub(crate) struct ModuleUpdate {
     request: String,
 }
 
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct ModuleStart {
+    module: String,
+    request: String,
+}
+
 pub(crate) enum ModuleRequest {
-    Start(String),
+    Start(ModuleStart),
     Update(ModuleUpdate),
 }
 
@@ -1877,10 +1898,13 @@ impl ModuleRequest {
             }
             return None;
         }
-        let id = std::str::from_utf8(line).ok()?;
-        (!id.is_empty() && id.len() <= 64
+        let start: ModuleStart = serde_json::from_slice(line).ok()?;
+        let id = &start.module;
+        (start.request.len() == 32
+            && start.request.bytes().all(|byte| byte.is_ascii_hexdigit())
+            && !id.is_empty() && id.len() <= 64
             && id.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))
-            .then(|| Self::Start(id.into()))
+            .then_some(Self::Start(start))
     }
 }
 
@@ -1936,11 +1960,12 @@ async fn start_requested(
                 let (catalog, database_url) = (catalog.clone(), database_url.clone());
                 starts.spawn(async move {
                     match request {
-                        ModuleRequest::Start(id) => {
-                            if let Err(error) = catalog.start(&id, &database_url).await {
-                                tracing::error!(module = %id, %error, "requested module not loaded");
-                                println!("{}", serde_json::json!({"onstate_module_failed": id}));
-                            }
+                        ModuleRequest::Start(start) => {
+                            let failure = catalog.start(&start.module, &database_url).await.err()
+                                .map(|error| serde_json::json!({"stage": error.stage, "reason": error.reason}));
+                            println!("{}", serde_json::json!({
+                                "onstate_module": start.module, "request": start.request, "failure": failure,
+                            }));
                         }
                         ModuleRequest::Update(update) => {
                             let error = catalog.replace(&update.module, &update.version, &database_url).await
@@ -2055,7 +2080,9 @@ pub fn run_backend(local: Option<Arc<dyn modules::model::ModuleBusiness>>) {
     });
     // 先选择并绑定监听地址，再准备证书；启动失败不初始化数据库或链任务。 / Select and bind the listening address first, and then prepare the certificate; if the startup fails, the database or chain task will not be initialized.
     let listener = if matches!(command, BackendCommand::Serve) {
-        let address = if is_host {
+        let address = if is_host && std::env::var_os("ONSTATE_PARENT_PIPE").is_some() {
+            SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0))
+        } else if is_host {
             lan::listen_address(PLATFORM_PORT).unwrap_or_else(|error| {
                 report_startup_error(&error);
                 std::process::exit(1)

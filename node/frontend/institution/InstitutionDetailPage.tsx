@@ -82,9 +82,7 @@ function VotingHelpDialog({ onClose }: { onClose: () => void }) {
         }}
       >
         <h2 id="institution-vote-help-title">{t("投票说明")}</h2>
-        <ol className="institution-vote-help-intro" start={0}>
-          <li>{t("公民链「投票引擎」由内部投票、联合投票、立法投票、选举投票和引擎核心共5个模块组成，「投票引擎」负责链上投票。")}</li>
-        </ol>
+        <p className="institution-vote-help-intro">{t("公民链「投票引擎」由内部投票、联合投票、立法投票和公民投票共4个模块组成，「投票引擎」负责链上投票。")}</p>
         <section>
           <h3>{t("一、内部投票")}</h3>
           <ol>

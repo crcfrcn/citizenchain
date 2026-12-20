@@ -2,7 +2,7 @@
 
 import { RolesView, AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel } from '../../../onstate/platform/frontend/orgs';
 import { InstitutionDetailNavLayout, WorkspaceShell } from '../../../onstate/platform/frontend/workspace';
-import { CitizenPayPanel } from "../../../onstate/citizenpay/frontend/panel";
+import { ApplicationCitizenPayPanel as CitizenPayPanel } from '../../../onstate/platform/frontend/modules';
 import { Empty, Button } from "antd";
 import { AuthProvider, LoginView, useAuth, useAuthContext, usePasskeyRegistration } from "../../../onstate/platform/frontend/auth";
 import type { AdminAuth } from "../../../onstate/platform/frontend/auth";
@@ -55,12 +55,15 @@ function PrivateLogin() {
   const { auth } = useAuth();
   const { logout } = useAuthContext();
   const { busy, register } = usePasskeyRegistration();
-  if (!auth) return <><LoginView preferredInstitutionCid={new URLSearchParams(window.location.search).get("institutionCid") ?? undefined} /><a href="/register">注册</a></>;
+  if (!auth) return <section className="onapp-scan-page">
+    <header><h1>私权机构</h1><a href="/register">注册</a></header>
+    <LoginView preferredInstitutionCid={new URLSearchParams(window.location.search).get("institutionCid") ?? undefined}/>
+  </section>;
   if (auth.setupRequired) {
-    return <><Button type="primary" loading={busy} onClick={() => void register()}>设置密钥</Button>
+    return <><h1>私权机构</h1><Button type="primary" loading={busy} onClick={() => void register()}>设置密钥</Button>
       <Button onClick={logout}>退出</Button></>;
   }
-  return <><Button onClick={logout}>退出</Button><PrivateInstitutionWorkspace auth={auth}/></>;
+  return <><h1>私权机构</h1><Button onClick={logout}>退出</Button><PrivateInstitutionWorkspace auth={auth}/></>;
 }
 
 export function PrivateApplication() {

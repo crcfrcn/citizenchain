@@ -9,6 +9,7 @@ const kinds = [
   { code: 'UNIN', label: '非法人分支', branch: true, chooseProfit: false },
 ];
 const prepared = { requestId: 'request-1', signRequest: 'isolated-sign-request' };
+const deadline = Math.floor(Date.now() / 1000) + 600;
 const receipt: Receipt = { institutionCid: 'institution-1', txHash: 'tx-1', finalizedBlockHash: 'block-1' };
 
 function fixture(overrides: Partial<SelfRegistrationApi> = {}) {
@@ -27,8 +28,10 @@ function fixture(overrides: Partial<SelfRegistrationApi> = {}) {
     administrator: vi.fn(async cid => ({
       cid,
       name: cid === 'named-admin' ? { familyName: '李', givenName: '安' } : null,
-      wallets: [],
+      wallets: ['admin-wallet'],
     })),
+    approval: vi.fn<SelfRegistrationApi['approval']>(async ({ index, response }) => response
+      ? { state: 'signed' } : { state: 'ready', signRequest: 'approval-' + index, expiresAt: deadline }),
     prepare: vi.fn(async () => prepared),
     submit: vi.fn<SelfRegistrationApi['submit']>(async () => ({ state: 'pending', txHash: receipt.txHash })),
     status: vi.fn<SelfRegistrationApi['status']>(async () => ({ state: 'pending', txHash: receipt.txHash })),
@@ -36,7 +39,7 @@ function fixture(overrides: Partial<SelfRegistrationApi> = {}) {
   };
   const onFinalized = vi.fn();
   const props = {
-    api, kinds, provinces, onFinalized, moduleId: 'test-module',
+    api, kinds, provinces, onFinalized, moduleId: 'test-module', minimumAdministrators: 2,
     renderSign: (_: string, onSigned: (response: string) => void) =>
       <button type="button" onClick={() => onSigned('isolated-signature')}>提交签名</button>,
   };
@@ -58,15 +61,38 @@ async function completeForm(branch = false) {
   ['机构全称', '机构简称', '中文全称', '中文简称', '英文全称', '英文简称']
     .forEach((name, index) => typeInto(name, '机构' + index));
   await selectCity();
-  typeInto('法定代表人 CID', 'person-cid');
-  click('查询法定代表人');
+  typeInto('法定代表人身份CID号', 'person-cid');
   await screen.findByDisplayValue('王民');
-  typeInto('签名钱包', 'secondary-wallet');
+  typeInto('法定代表人签名钱包', 'secondary-wallet');
   if (branch) {
-    typeInto('上级法人 CID', 'parent-cid');
-    fireEvent.blur(screen.getByLabelText('上级法人 CID'));
+    typeInto('上级法人身份CID号', 'parent-cid');
+    fireEvent.blur(screen.getByLabelText('上级法人身份CID号'));
     await screen.findByDisplayValue('上级法人机构');
   }
+}
+
+const adminCards = () => screen.getAllByRole('article', { name: '系统管理员' });
+const adminInput = (index: number, cid: string) => fireEvent.change(
+  within(adminCards()[index]).getByLabelText('系统管理员身份CID号'), { target: { value: cid } },
+);
+
+async function fillAdmins(cids = ['named-admin', 'unnamed-admin']) {
+  cids.forEach((cid, index) => adminInput(index, cid));
+  await waitFor(() => adminCards().forEach(card =>
+    expect(within(card).getByLabelText('系统管理员签名钱包')).toHaveProperty('value', 'admin-wallet')));
+}
+
+async function signAll() {
+  for (const card of adminCards()) {
+    const current = within(card);
+    fireEvent.click(current.getByRole('button', { name: '生成签名请求' }));
+    fireEvent.click(await current.findByRole('button', { name: '提交签名' }));
+    await current.findByText('已签名');
+  }
+  const representative = within(screen.getByRole('region', { name: '法定代表人' }));
+  fireEvent.click(representative.getByRole('button', { name: '生成签名请求' }));
+  fireEvent.click(await representative.findByRole('button', { name: '提交签名' }));
+  await representative.findByText('已签名');
 }
 
 beforeEach(() => sessionStorage.clear());
@@ -92,28 +118,72 @@ describe('私权机构自主注册', () => {
     expect(cities).toHaveProperty('value', '');
   });
 
-  it('分支回填上级，法代姓名锁定，管理员按姓名或管理员显示', async () => {
+  it('机构信息标题在卡片内，必填星号只标记必填字段', () => {
+    const { props } = fixture();
+    render(<SelfRegistration {...props} />);
+    const info = screen.getByRole('group', { name: '机构信息' });
+    expect(within(info).getByRole('heading', { name: '机构信息' }).closest('.registration-card')).toBe(info);
+    const marked = (input: HTMLElement) => Boolean(input.closest('label')?.querySelector('.registration-required'));
+    for (const name of ['机构类型', '所在省', '所在市', '机构全称', '机构简称', '中文全称', '中文简称', '英文全称', '英文简称']) {
+      expect(marked(within(info).getByLabelText(name))).toBe(true);
+    }
+    expect(marked(within(info).getByLabelText('所属市注册局'))).toBe(false);
+    for (const name of ['法定代表人身份CID号', '法定代表人姓名', '法定代表人签名钱包']) {
+      expect(marked(screen.getByLabelText(name))).toBe(true);
+    }
+    for (const card of adminCards()) {
+      const fields = within(card);
+      const cid = fields.getByLabelText('系统管理员身份CID号');
+      const name = fields.getByLabelText('系统管理员姓名');
+      const wallet = fields.getByLabelText('系统管理员签名钱包');
+      expect(marked(cid)).toBe(true);
+      expect(marked(name)).toBe(false);
+      expect(marked(wallet)).toBe(true);
+      expect(cid.closest('.registration-identity')).toBe(name.closest('.registration-identity'));
+      expect(cid.closest('.registration-identity')).not.toBeNull();
+      expect(wallet.closest('.registration-identity')).toBeNull();
+    }
+  });
+
+  it('实名法代可兼任，无姓名管理员与新增管理员分别签名', async () => {
     const { api, props } = fixture();
     render(<SelfRegistration {...props} />);
     await completeForm(true);
     expect(screen.getByLabelText('上级法人名称')).toHaveProperty('readOnly', true);
     expect(screen.getByLabelText('法定代表人姓名')).toHaveProperty('readOnly', true);
-    typeInto('首任系统管理员 CID', 'named-admin');
+    expect(adminCards()).toHaveLength(2);
+    expect(screen.getByText("（每个机构至少添加2名系统管理员）")).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '删除管理员' })).toBeNull();
     click('添加管理员');
-    await screen.findByText('李安 named-admin');
-    typeInto('首任系统管理员 CID', 'unnamed-admin');
+    expect(adminCards()).toHaveLength(3);
+    const remove = within(adminCards()[2]).getByRole('button', { name: '删除管理员' });
+    expect(remove.closest('header')).not.toBeNull();
+    fireEvent.click(remove);
+    expect(adminCards()).toHaveLength(2);
     click('添加管理员');
-    await screen.findByText('管理员 unnamed-admin');
-    typeInto('首任系统管理员 CID', 'unnamed-admin');
-    click('添加管理员');
-    await screen.findByText('系统管理员 CID 重复');
-    click('生成签名请求');
-    await screen.findByRole('button', { name: '提交签名' });
+    await fillAdmins(['named-admin', 'unnamed-admin', 'person-cid']);
+    expect(within(adminCards()[1]).getByLabelText('系统管理员姓名')).toHaveProperty('value', '');
+    await signAll();
+    expect(api.approval).toHaveBeenCalledTimes(6);
     expect(api.prepare).toHaveBeenCalledWith({
-      names: ['机构0', '机构1', '机构2', '机构3', '机构4', '机构5'],
-      institution: 'UNIN', profitable: undefined, province: 'A1', city: '001', parentCid: 'parent-cid',
-      representativeCid: 'person-cid', signer: 'secondary-wallet', administrators: ['named-admin', 'unnamed-admin'],
+      draft: expect.objectContaining({
+        institution: 'UNIN', parentCid: 'parent-cid', representativeCid: 'person-cid',
+        administrators: ['named-admin', 'unnamed-admin', 'person-cid']
+          .map(cid => ({ cid, wallet: 'admin-wallet' })),
+      }),
+      expiresAt: deadline, approvals: Array(3).fill('isolated-signature'),
     });
+  });
+
+  it('法代姓名缺失时阻止签名', async () => {
+    const { props, api } = fixture({
+      representative: vi.fn(async cid => ({ cid, name: null, wallets: ['main-wallet'] })),
+    });
+    render(<SelfRegistration {...props} />);
+    typeInto('法定代表人身份CID号', 'person-cid');
+    await screen.findByText('该 CID 在链上没有姓名，不能担任法定代表人。');
+    expect(screen.getByLabelText('法定代表人签名钱包')).toHaveProperty('disabled', true);
+    expect(api.prepare).not.toHaveBeenCalled();
   });
 
   it('切换机构类型会清除已选的上级法人', async () => {
@@ -121,10 +191,12 @@ describe('私权机构自主注册', () => {
     render(<SelfRegistration {...props} />);
     await completeForm(true);
     typeInto('机构类型', 'SFLP');
-    expect(screen.queryByLabelText('上级法人 CID')).toBeNull();
-    click('生成签名请求');
-    await screen.findByRole('button', { name: '提交签名' });
-    expect(api.prepare).toHaveBeenCalledWith(expect.objectContaining({ institution: 'SFLP', parentCid: undefined }));
+    expect(screen.queryByLabelText('上级法人身份CID号')).toBeNull();
+    await fillAdmins();
+    await signAll();
+    expect(api.prepare).toHaveBeenCalledWith(expect.objectContaining({
+      draft: expect.objectContaining({ institution: 'SFLP', parentCid: undefined }),
+    }));
   });
 
   it('提交前保存原请求，断线刷新后只查该请求并回传最终结果', async () => {
@@ -133,9 +205,9 @@ describe('私权机构自主注册', () => {
     const { props, onFinalized } = fixture({ submit, status });
     const first = render(<SelfRegistration {...props} />);
     await completeForm();
-    click('生成签名请求');
-    await screen.findByRole('button', { name: '提交签名' });
-    click('提交签名');
+    await fillAdmins();
+    await signAll();
+    click('提交注册');
     await screen.findByText('连接中断');
     expect(sessionStorage.getItem('onapp:registration:test-module')).toBe(prepared.requestId);
     expect(onFinalized).not.toHaveBeenCalled();
@@ -155,9 +227,9 @@ describe('私权机构自主注册', () => {
     });
     render(<SelfRegistration {...props} />);
     await completeForm();
-    click('生成签名请求');
-    await screen.findByRole('button', { name: '提交签名' });
-    click('提交签名');
+    await fillAdmins();
+    await signAll();
+    click('提交注册');
     await screen.findByText('等待链上最终确认');
     await waitFor(() => expect(onFinalized).not.toHaveBeenCalled());
     await screen.findByText('链上执行失败', {}, { timeout: 3500 });

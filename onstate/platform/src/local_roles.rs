@@ -341,7 +341,7 @@ pub(crate) async fn review(
         let signers = roster.signers.iter().map(|s| serde_json::json!({
             "personCid": String::from_utf8_lossy(&s.person), "roleCode": String::from_utf8_lossy(&s.role)
         })).collect::<Vec<_>>();
-        Ok(response(serde_json::json!({ "draft": draft, "signers": signers })))
+        Ok(response(serde_json::json!({ "draft": draft, "signers": signers, "minimumAdministrators": entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS })))
     }.await;
     result.unwrap_or_else(|error| error)
 }

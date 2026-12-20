@@ -12,7 +12,10 @@ vi.mock('../../../onstate/platform/frontend/workspace', async original => ({ ...
 vi.mock('../../../onstate/platform/frontend/accounts', async original => ({ ...await original<typeof import('../../../onstate/platform/frontend/accounts')>(), AccountManageSection: () => null }));
 vi.mock('../../../onstate/platform/frontend/orgs', async original => ({ ...await original<typeof import('../../../onstate/platform/frontend/orgs')>(), OwnInstitutionInfoPanel: () => createElement('span', null, '本机构信息') }));
 
-vi.mock("../../../onstate/citizenpay/frontend/panel", () => ({ CitizenPayPanel: () => null }));
+vi.mock("../../../onstate/platform/frontend/modules", async importOriginal => ({
+  ...await importOriginal<typeof import("../../../onstate/platform/frontend/modules")>(),
+  ApplicationCitizenPayPanel: () => null,
+}));
 
 const auth = (kind: string, modules: string[] = []) => ({ workspace: { workspace_kind: kind, workspace_modules: modules } }) as never;
 describe('私权本机构工作台', () => {

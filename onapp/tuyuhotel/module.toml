@@ -1,4 +1,5 @@
 id = "tuyuhotel"
 name = "途遇酒店"
 icon = "tuyuhotel.png"
-url = "https://hotel.tuyu.love"
+url = "https://hotel.tuyulove.com"
+version = "1.0.0"

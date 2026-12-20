@@ -46,7 +46,12 @@ fn initial_admin_people() -> Vec<Vec<u8>> {
 }
 
 fn institution_call(name: &str) -> RuntimeCall {
-    if name == "self_registration" {
+    if matches!(name, "self_registration" | "self_registration_minimum") {
+        let count = if name == "self_registration_minimum" {
+            entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS
+        } else {
+            4
+        };
         return RuntimeCall::PrivateEntity(privateentity::Call::self_registration {
             cid_number: test_cid_number(&real_cid_number("self-registration-golden-branch", "UNIN", "1")),
             registration: privateentity::self_registration::Registration {
@@ -57,8 +62,13 @@ fn institution_call(name: &str) -> RuntimeCall {
                     given_name: "明".as_bytes().to_vec().try_into().unwrap(),
                     person_cid: PEOPLE[0].as_bytes().to_vec().try_into().unwrap(),
                 },
-                name_proof: None,
-                administrators: vec![PEOPLE[1].as_bytes().to_vec().try_into().unwrap()].try_into().unwrap(),
+                expires_at: 2_000_000_000,
+                administrators: initial_admin_people().into_iter().chain([b"CN222-CTZN2-198805200-2026".to_vec()]).take(count).enumerate().map(|(index, person)| {
+                    privateentity::self_registration::Administrator {
+                        cid: person.try_into().unwrap(), wallet: AccountId::new([0xa1 + index as u8; 32]),
+                        signature: vec![0xc1 + index as u8; 64].try_into().unwrap(),
+                    }
+                }).collect::<Vec<_>>().try_into().unwrap(),
             },
         });
     }
@@ -348,13 +358,28 @@ fn encode_calls(value: &mut Value) {
         })
         .collect(),
     );
-    let bytes = institution_call("self_registration").encode();
-    assert_eq!(&bytes[..2], &[31, 7]);
-    assert_eq!(RuntimeCall::decode_all(&mut bytes.as_slice()).unwrap().encode(), bytes);
-    value["self_registration"] = json!({
-        "pallet_index": 31, "call_index": 7,
-        "expected_call_data_hex": hex(&bytes), "expected_byte_length": bytes.len(),
-    });
+    for (name, approval) in [
+        ("self_registration", "self_registration_approval"),
+        ("self_registration_minimum", "self_registration_approval_minimum"),
+    ] {
+        let call = institution_call(name);
+        let bytes = call.encode();
+        assert_eq!(&bytes[..2], &[31, 7]);
+        assert_eq!(RuntimeCall::decode_all(&mut bytes.as_slice()).unwrap().encode(), bytes);
+        value[name] = json!({
+            "pallet_index": 31, "call_index": 7,
+            "expected_call_data_hex": hex(&bytes), "expected_byte_length": bytes.len(),
+        });
+        let RuntimeCall::PrivateEntity(privateentity::Call::self_registration { cid_number, registration }) = call
+            else { unreachable!("self-registration fixture") };
+        use privateentity::self_registration::{approval_message, approval_payload};
+        let payload = approval_payload(&[0x11u8; 32], &cid_number, &AccountId::new([0xa1; 32]), &registration);
+        let digest = approval_message(&payload, 0);
+        value[approval] = json!({
+            "expected_payload_hex": hex(&[payload.as_slice(), &0u32.to_le_bytes()].concat()),
+            "expected_digest_hex": hex(&digest),
+        });
+    }
     use entitybase::institution_governance::{
         configuration_message, ConfigurationRequest, ConfigurationSigner, InstitutionConfiguration,
     };

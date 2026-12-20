@@ -39,16 +39,16 @@ async function front(dir, action, outDir, module) {
   (await vite.preview({...config, preview: {https}})).printUrls(); }
 const [action, flag, folder] = process.argv.slice(2), selected = flag === '--frontend' ? resolve(folder) : undefined;
 const nativeModule = flag === '--module' && action === 'native' ? folder : undefined;
-if (flag && !selected && !['registry','legislation','judicial','citizenpay'].includes(nativeModule)) {
+if (flag && !selected && !['onstate','registry','legislation','judicial','citizenpay'].includes(nativeModule)) {
   throw Error('无效链上中国模块编译命令');
 }
 const work = resolve(process.env.CITIZENCHAIN_WORK_DIR || join(root, 'target/build/onstate')), cargoTarget = join(work, 'cargo-target'), dist = join(work, 'onstate-frontend/dist');
 if (!['native', 'build', 'typecheck', 'dev', 'preview'].includes(action) || selected && !selected.startsWith(join(root, 'onstate') + sep)) throw Error('无效链上中国编译命令');
 if (selected && (action !== 'build' || selected === host)) await front(selected, action, dist);
 else {
-  const packages = JSON.parse(cargo(['metadata', '--locked', '--no-deps', '--format-version', '1'], process.env, 'pipe')).packages.filter(p => p.metadata?.onstate).map(p => ({dir: resolve(dirname(p.manifest_path), p.metadata.onstate.frontend), name: p.name, bin: p.targets.find(t => t.kind.includes('bin')).name})).filter(p => (!selected || p.dir === selected) && (!nativeModule || p.bin === `onstate-${nativeModule}`));
+  const packages = JSON.parse(cargo(['metadata', '--locked', '--no-deps', '--format-version', '1'], process.env, 'pipe')).packages.filter(p => p.metadata?.onstate).map(p => ({dir: resolve(dirname(p.manifest_path), p.metadata.onstate.frontend), name: p.name, bin: p.targets.find(t => t.kind.includes('bin')).name})).filter(p => (!selected || p.dir === selected) && (!nativeModule || p.bin === (nativeModule === 'onstate' ? nativeModule : `onstate-${nativeModule}`)));
   if (nativeModule && packages.length !== 1) throw Error('未找到指定链上中国模块');
-  cargo(['build', '--locked', '--release', ...packages.flatMap(p => ['-p', p.name, '--bin', p.bin])], {...process.env, CARGO_TARGET_DIR: cargoTarget, SKIP_WASM_BUILD: '1'});
+  cargo(['build', '--locked', '--release', ...(process.env.CARGO_NET_OFFLINE === 'true' ? ['--offline'] : []), ...packages.flatMap(p => ['-p', p.name, '--bin', p.bin])], {...process.env, CARGO_TARGET_DIR: cargoTarget, SKIP_WASM_BUILD: '1'});
   for (const p of packages) { const exe = join(cargoTarget, 'release', p.bin + (process.platform === 'win32' ? '.exe' : ''));
     if (p.name === 'onstate') { await front(p.dir, 'build', dist); continue; }
     const module = JSON.parse(execFileSync(exe, ['--describe'], {encoding: 'utf8', timeout: 10000})), dir = join(work, 'onstate-modules', module.id);

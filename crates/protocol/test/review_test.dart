@@ -407,37 +407,41 @@ void reviewCitizenRegistration() {
 void reviewInstitutionRegistration() {
   test('自主注册审阅 Runtime 31:7 金标、上级和当前资料', () {
     final fixtures = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
-    final call = (fixtures['self_registration'] as Map)['expected_call_data_hex'] as String;
-    final genesis = '11' * 32;
-    final tail = '000400000100000008000000$genesis${genesis}00';
-    const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
-    final decoded = PayloadDecoder.decode('$call$tail', expectedAction: 'self_registration', context: context);
-    expect(QrActions.isChainAction(0x1f07), isTrue);
-    expect(decoded?.fields['cid_number'], 'GD001-UNIN5-376193214-2026');
-    expect(decoded?.fields['registry_scope'], 'GD001');
-    expect(decoded?.fields['institution_code'], 'UNIN');
-    expect(decoded?.fields['parent_cid_number'], 'GD001-SFGQ6-535265949-2026');
-    expect(decoded?.fields['representative_person_cid'], 'CN220-CTZN2-198805200-2026');
-    expect(decoded?.fields['governance_detail'], contains('CN951-CTZN1-539598435-2026'));
-    expect(PayloadDecoder.decode('$call$tail', expectedAction: 'register_private_institution', context: context), isNull);
-    expect(PayloadDecoder.decode('${call}ff$tail', expectedAction: 'self_registration', context: context), isNull);
+    for (final name in ['self_registration', 'self_registration_minimum']) {
+      final call = (fixtures[name] as Map)['expected_call_data_hex'] as String;
+      final genesis = '11' * 32;
+      final tail = '000400000100000008000000$genesis${genesis}00';
+      const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
+      final decoded = PayloadDecoder.decode('$call$tail', expectedAction: 'self_registration', context: context);
+      expect(QrActions.isChainAction(0x1f07), isTrue);
+      expect(decoded?.fields['cid_number'], 'GD001-UNIN5-376193214-2026');
+      expect(decoded?.fields['registry_scope'], 'GD001');
+      expect(decoded?.fields['institution_code'], 'UNIN');
+      expect(decoded?.fields['parent_cid_number'], 'GD001-SFGQ6-535265949-2026');
+      expect(decoded?.fields['representative_person_cid'], 'CN220-CTZN2-198805200-2026');
+      expect(decoded?.fields['governance_detail'], contains('CN951-CTZN1-539598435-2026'));
+      expect(PayloadDecoder.decode('$call$tail', expectedAction: 'register_private_institution', context: context), isNull);
+      expect(PayloadDecoder.decode('${call}ff$tail', expectedAction: 'self_registration', context: context), isNull);
+    }
   });
 
-  test('姓名证明审阅实际签发人并与 Runtime 金标摘要一致', () {
+  test('系统管理员审阅实际席位并与 Runtime 金标摘要一致', () {
     final fixtures = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
-    final golden = fixtures['self_registration_name'] as Map;
-    final payload = golden['expected_payload_hex'] as String;
-    final bytes = Uint8List.fromList([for (var i = 2; i < payload.length; i += 2) int.parse(payload.substring(i, i + 2), radix: 16)]);
-    const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
-    final decoded = PayloadDecoder.decode(payload, expectedAction: 'self_registration_name', context: context);
-    final signer = '0x${'a5' * 32}';
-    expect(QrActions.isChainAction(31), isFalse);
-    expect(decoded?.fields['account_id'], signer);
-    expect(decoded?.fields['actor_role_code'], 'CITY_REGISTRY_COMMISSIONER');
-    expect(decoded?.summary, '李明');
-    expect(hex(qrSigningBytes(SignReviewRequest(action: 31, payloadBytes: bytes,
-      signerAccountId: signer, expiresAt: 2000000000), accountId: signer)), golden['expected_digest_hex']);
-    expect(PayloadDecoder.decode('${payload}01', expectedAction: 'self_registration_name', context: context), isNull);
+    for (final name in ['self_registration_approval', 'self_registration_approval_minimum']) {
+      final golden = fixtures[name] as Map;
+      final payload = golden['expected_payload_hex'] as String;
+      final bytes = Uint8List.fromList([for (var i = 2; i < payload.length; i += 2) int.parse(payload.substring(i, i + 2), radix: 16)]);
+      const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
+      final decoded = PayloadDecoder.decode(payload, expectedAction: 'self_registration_approval', context: context);
+      final signer = '0x${'a1' * 32}';
+      expect(QrActions.isChainAction(32), isFalse);
+      expect(decoded?.fields['account_id'], signer);
+      expect(decoded?.fields['actor_role_code'], 'SYSTEM_ADINISTRATOR');
+      expect(decoded?.fields['signing_person_cid'], 'CN220-CTZN2-198805200-2026');
+      expect(hex(qrSigningBytes(SignReviewRequest(action: 32, payloadBytes: bytes,
+        signerAccountId: signer, expiresAt: 2000000000), accountId: signer)), golden['expected_digest_hex']);
+      expect(PayloadDecoder.decode('${payload}01', expectedAction: 'self_registration_approval', context: context), isNull);
+    }
   });
 
   test('federal registry approval reviews the officer and protected appointment', () {

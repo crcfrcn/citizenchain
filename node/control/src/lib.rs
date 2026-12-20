@@ -13,3 +13,5 @@ pub mod sync;
 pub mod task;
 #[path = "../../desktop/installer/update.rs"]
 pub mod update;
+#[path = "../../desktop/installer/module.rs"]
+pub mod module;

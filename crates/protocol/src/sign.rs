@@ -51,9 +51,11 @@ pub const QR_ACTION_FEDERAL_REGISTRY_APPROVAL: u16 = 27;
 pub const QR_ACTION_CITY_REGISTRY_APPROVAL: u16 = 28;
 pub const QR_ACTION_SYSTEM_APPOINTMENT_APPROVAL: u16 = 29;
 pub const QR_ACTION_GRANDPA_KEY_APPROVAL: u16 = 30;
-/// 注册局专员证明自主登记法代姓名。 / A registrar commissioner attests a self-registration representative name.
-pub const QR_ACTION_SELF_REGISTRATION_NAME: u16 = 31;
-pub const SELF_REGISTRATION_NAME_DOMAIN: &[u8; 33] = b"private-self-registration-name-v1";
+/// 自主注册的系统管理员确认。 / Private institution self-registration approval.
+pub const QR_ACTION_SELF_REGISTRATION_APPROVAL: u16 = 32;
+/// 本机构联署及自主登记共用的最低有效系统管理员人数。 / Minimum number of eligible system administrators for institution approvals and self-registration.
+pub const MIN_INSTITUTION_ADMINISTRATORS: usize = 2;
+pub const SELF_REGISTRATION_APPROVAL_DOMAIN: &[u8] = b"private-registration-approval-v1";
 pub const SYSTEM_APPOINTMENT_DOMAIN: &[u8; 18] = b"manage-appointment";
 pub const GRANDPA_KEY_APPROVAL_DOMAIN: &[u8; 27] = b"manage-grandpa-key-approval";
 pub const CITY_REGISTRY_APPOINTMENT_DOMAIN: &[u8; 25] = b"city-registry-appointment";

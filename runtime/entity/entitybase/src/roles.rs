@@ -555,7 +555,7 @@ pub fn is_presidential_role(cid: &[u8], role: &[u8]) -> bool {
     role == ROLE_CODE_PRESIDENT && cid == presidential_office_cid()
 }
 pub const ROLE_NAME_SYSTEM_ADMINISTRATOR: &[u8] = SYSTEM_ADMINISTRATOR.role_name.as_bytes();
-pub const MIN_CONFIGURATION_ADMINISTRATORS: usize = 4;
+pub const MIN_CONFIGURATION_ADMINISTRATORS: usize = genesis::sign::MIN_INSTITUTION_ADMINISTRATORS;
 /// 同一区块读取固定系统管理员岗位的 Runtime 接口。 / Runtime API for the fixed system administrator role at the selected block.
 pub const SYSTEM_ADMINISTRATOR_API: &str = "InstitutionApi_system_administrator";
 

@@ -151,7 +151,7 @@ fn listener(data: &Path, public_port: u16) -> Result<SocketAddr, String> {
     if !data.join("listen").exists() {
         return Ok(SocketAddr::from((Ipv4Addr::UNSPECIFIED, public_port)));
     }
-    // 系统 HTTPS 入口可将 443 作 TCP 转发。模块仍在自己的监听端终止 TLS。
+    // 外部 HTTPS 由节点转到内部 TLS 监听。模块仍在自己的监听端终止 TLS。
     let directory = private::Directory::open(data, false)?;
     let file = directory.open_file("listen")?.ok_or("模块监听配置已移除")?;
     let mut text = String::new();
@@ -291,7 +291,11 @@ impl Workspace {
         let path = request.uri().path();
         let method = request.method().as_str();
         let payment = path.starts_with("/api/citizenpay/");
-        let allowed = if payment {
+        let manifest = method == "GET" && path == "/api/onapp/citizenpay-manifest";
+        let asset = method == "GET" && matches!(path, "/modules/citizenpay/module.js" | "/modules/citizenpay/module.css");
+        let allowed = if manifest || asset {
+            true
+        } else if payment {
             self.audience.allows_citizenpay(method, path)
         } else {
             match self.audience {
@@ -308,7 +312,7 @@ impl Workspace {
         }
         let origin = header::HeaderValue::from_static(self.audience.origin());
         request.headers_mut().insert(header::ORIGIN, origin);
-        if !payment {
+        if !payment && !manifest && !asset {
             return Ok(match self.router.clone().oneshot(request).await {
                 Ok(response) => response,
                 Err(never) => match never {},
@@ -318,11 +322,11 @@ impl Workspace {
         // 公民付继续由现有共享模块处理。仅交付该公开接口需要的会话和授权头。
         let (parts, body) = request.into_parts();
         let mut url = self.pay_url.clone();
-        url.set_path(parts.uri.path());
+        url.set_path(if manifest { "/api/health" } else { parts.uri.path() });
         url.set_query(parts.uri.query());
         let mut outbound = self.payments.request(parts.method, url);
         for name in ["origin", "authorization", "content-type", "accept", "x-passkey-assertion", "x-cid-security-grant"] {
-            if let Some(value) = parts.headers.get(name) {
+            if payment && let Some(value) = parts.headers.get(name) {
                 outbound = outbound.header(name, value);
             }
         }
@@ -334,6 +338,14 @@ impl Workspace {
         let content_type = upstream.headers().get(header::CONTENT_TYPE).cloned();
         let body = upstream.bytes().await
             .map_err(|_| crate::web::fail(StatusCode::BAD_GATEWAY, "公民付响应读取失败"))?;
+        if manifest && status.is_success() {
+            let mut data: Value = serde_json::from_slice(&body)
+                .map_err(|_| crate::web::fail(StatusCode::BAD_GATEWAY, "公民付清单无效"))?;
+            let modules = data["data"]["modules"].as_array_mut()
+                .ok_or_else(|| crate::web::fail(StatusCode::BAD_GATEWAY, "公民付清单缺失"))?;
+            modules.retain(|item| item["id"] == "citizenpay");
+            return Ok(([(header::CACHE_CONTROL, "no-store")], axum::Json(data)).into_response());
+        }
         let mut response = (status, Body::from(body)).into_response();
         if let Some(content_type) = content_type {
             response.headers_mut().insert(header::CONTENT_TYPE, content_type);
@@ -737,7 +749,18 @@ mod workspace_tests {
             assert_eq!(request.uri().query(), Some("after=one"));
             assert!(!request.headers().contains_key(header::COOKIE));
             axum::Json(serde_json::json!({"code":0,"data":["shared-receipt"]}))
-        }));
+        }))
+            .route("/api/health", get(|request: Request| async move {
+                assert!(!request.headers().contains_key(header::AUTHORIZATION));
+                axum::Json(serde_json::json!({"code":0,"data":{"modules":[
+                    {"id":"registry","version":"1.0.0"},{"id":"citizenpay","version":"1.0.1"}
+                ]}}))
+            }))
+            .route("/modules/citizenpay/module.js", get(|request: Request| async move {
+                assert_eq!(request.uri().query(), Some("v=fixture"));
+                assert!(!request.headers().contains_key(header::COOKIE));
+                ([(header::CONTENT_TYPE,"text/javascript")], "new module")
+            }));
         let handle = axum_server::Handle::new();
         let tls = axum_server::tls_rustls::RustlsConfig::from_pem(
             pem.as_bytes().to_vec(), certificate.key_pair.serialize_pem().into_bytes(),
@@ -769,6 +792,25 @@ mod workspace_tests {
             let result: serde_json::Value = serde_json::from_slice(&payload).unwrap();
             assert_eq!(result["data"][0], "shared-receipt");
         }
+        let manifest = Request::builder().uri("/api/onapp/citizenpay-manifest")
+            .header(header::AUTHORIZATION,"Bearer fixture")
+            .body(Body::empty()).unwrap();
+        let manifest = workspace.request(manifest).await.unwrap();
+        let payload = to_bytes(manifest.into_body(), 1024).await.unwrap();
+        let manifest: serde_json::Value = serde_json::from_slice(&payload).unwrap();
+        assert_eq!(manifest["data"]["modules"], serde_json::json!([{"id":"citizenpay","version":"1.0.1"}]));
+
+        let script = Request::builder().uri("/modules/citizenpay/module.js?v=fixture")
+            .header(header::COOKIE,"fixture")
+            .body(Body::empty()).unwrap();
+        let script = workspace.request(script).await.unwrap();
+        assert_eq!(script.headers()[header::CONTENT_TYPE],"text/javascript");
+        assert_eq!(to_bytes(script.into_body(),1024).await.unwrap(),"new module");
+
+        let registry = Request::builder().uri("/modules/registry/module.js")
+            .body(Body::empty()).unwrap();
+        assert_eq!(workspace.request(registry).await.unwrap_err().0, StatusCode::NOT_FOUND);
+
         let institution = Request::builder().method("POST").uri("/api/citizenpay/orgout/submit")
             .body(Body::empty()).unwrap();
         assert_eq!(workspace.request(institution).await.unwrap_err().0, StatusCode::NOT_FOUND);

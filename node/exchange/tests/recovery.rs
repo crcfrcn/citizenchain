@@ -451,6 +451,7 @@ fn sparse_finality_proofs_advance_across_bounded_header_rounds() {
         authorities: crosschain::proof::data::authorities(1),
         set_id: 0,
         pending: None,
+        rule: genesis::core_const::FinalityRule::Standard,
     };
     let headers = crosschain::proof::data::headers(&state.header, 96, H256::repeat_byte(4));
     let tip = headers.last().unwrap().hash();

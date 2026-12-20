@@ -787,7 +787,7 @@ async fn private_application_session_stays_within_origin_and_workbench_routes() 
         .fallback(|| async { StatusCode::NO_CONTENT })
         .layer(middleware::from_fn(public_application_scope));
     let private = crate::PRIVATE_APPLICATION_ORIGIN;
-    let registry = "https://onchina.crcfrcn.com:1988";
+    let registry = "https://onstate.crcfrcn.com";
     for (origin, token, method, path, expected) in [
         (private, "private-app.fixture", "GET", "/api/citizenpay/receipts", StatusCode::NO_CONTENT),
         (registry, "fixture", "POST", "/api/private/sole", StatusCode::NO_CONTENT),

@@ -4,7 +4,6 @@ import 'dart:io';
 import 'dart:math';
 import 'dart:typed_data';
 
-import 'package:crypto/crypto.dart';
 import 'package:path_provider/path_provider.dart';
 
 import 'session.dart';
@@ -22,10 +21,19 @@ Map<String, Object?> object(Object? value) {
   throw const FormatException('主机回执无效');
 }
 
-Uri hostUrl(Object? raw) {
+const _moduleHosts = {
+  'tuyufood': 'food.tuyulove.com',
+  'tuyuhotel': 'hotel.tuyulove.com',
+  'tuyuticket': 'ticket.tuyulove.com',
+  'tuyutour': 'tour.tuyulove.com',
+  'tuyufactory': 'factory.tuyulove.com',
+};
+
+Uri hostUrl(Object? raw, String moduleId) {
   final url = Uri.parse(raw as String);
   if (url.scheme != 'https' ||
-      url.host.isEmpty ||
+      url.host != _moduleHosts[moduleId] ||
+      url.port != 443 ||
       url.userInfo.isNotEmpty ||
       (url.path.isNotEmpty && url.path != '/') ||
       url.hasFragment ||
@@ -52,9 +60,10 @@ final class StaffPairing {
         !RegExp(r'^[0-9a-f]{32}$').hasMatch(grant)) {
       throw const FormatException('配对码无效');
     }
+    final moduleId = data['moduleId'] as String;
     return StaffPairing(
-      hostUrl(data['origin']),
-      data['moduleId'] as String,
+      hostUrl(data['origin'], moduleId),
+      moduleId,
       data['institutionCid'] as String,
       grant,
       code,
@@ -72,10 +81,9 @@ final class StaffDevice {
     this.institutionCid,
     this.grantId,
     this.deviceId,
-    this.fingerprint,
   );
   final Uri origin;
-  final String moduleId, institutionCid, grantId, deviceId, fingerprint;
+  final String moduleId, institutionCid, grantId, deviceId;
 
   String signingMessage(Map<String, Object?> challenge, String accountId) {
     final request = challenge['requestId'] as String;
@@ -97,13 +105,13 @@ final class StaffDevice {
     final path = await file();
     if (!await path.exists()) return null;
     final data = object(jsonDecode(await path.readAsString()));
+    final moduleId = data['moduleId'] as String;
     return StaffDevice(
-      hostUrl(data['origin']),
-      data['moduleId'] as String,
+      hostUrl(data['origin'], moduleId),
+      moduleId,
       data['institutionCid'] as String,
       data['grantId'] as String,
       data['deviceId'] as String,
-      data['certificateSha256'] as String,
     );
   }
 
@@ -119,7 +127,6 @@ final class StaffDevice {
           'institutionCid': institutionCid,
           'grantId': grantId,
           'deviceId': deviceId,
-          'certificateSha256': fingerprint,
         }),
         flush: true,
       );
@@ -130,25 +137,18 @@ final class StaffDevice {
   }
 }
 
-String certificateFingerprint(X509Certificate? certificate) {
-  if (certificate == null) throw const HandshakeException('主机未出示证书');
-  return sha256.convert(certificate.der).toString();
-}
-
-Future<String> verifyStaffHost(Uri origin) async {
+Future<void> verifyStaffHost(Uri origin) async {
   final client = HttpClient()..connectionTimeout = const Duration(seconds: 5);
   client.findProxy = (_) => 'DIRECT';
   try {
-    return await (() async {
+    await (() async {
       final request = await client.getUrl(
         origin.replace(path: '/api/onapp/health'),
       );
       request.followRedirects = false;
       final response = await request.close();
       if (response.statusCode != 204) throw const HttpException('应用主机未就绪');
-      final fingerprint = certificateFingerprint(response.certificate);
       await response.drain<void>();
-      return fingerprint;
     })().timeout(const Duration(seconds: 8));
   } finally {
     client.close(force: true);
@@ -156,22 +156,10 @@ Future<String> verifyStaffHost(Uri origin) async {
 }
 
 final class StaffTransport implements EmployeeHttpTransport {
-  StaffTransport(this.device)
-    : _client = HttpClient(context: SecurityContext(withTrustedRoots: false)) {
-    if (!RegExp(r'^[a-f0-9]{64}$').hasMatch(device.fingerprint)) {
-      throw const FormatException('证书指纹无效');
-    }
+  StaffTransport(this.device) : _client = HttpClient() {
+    // 每次握手由系统校验主机名、公信链和有效期，证书续期后直接可用。
     _client.findProxy = (_) => 'DIRECT';
     _client.connectionTimeout = const Duration(seconds: 5);
-    // 首次配对已经用系统信任根验证域名。后续在握手中核对原证书。
-    _client.badCertificateCallback = (cert, host, port) {
-      final time = DateTime.now();
-      return host == device.origin.host &&
-          port == device.origin.port &&
-          certificateFingerprint(cert) == device.fingerprint &&
-          !time.isBefore(cert.startValidity) &&
-          time.isBefore(cert.endValidity);
-    };
   }
 
   final StaffDevice device;
@@ -270,9 +258,6 @@ final class StaffTransport implements EmployeeHttpTransport {
       if (id != null) req.headers.set('idempotency-key', id);
       req.write(jsonEncode(payload));
       final res = await req.close();
-      if (certificateFingerprint(res.certificate) != device.fingerprint) {
-        throw const HandshakeException('应用主机证书已变更');
-      }
       if (res.statusCode >= 300 && res.statusCode < 400) {
         throw const HttpException('应用主机返回了跳转');
       }

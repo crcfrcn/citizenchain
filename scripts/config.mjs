@@ -57,6 +57,27 @@ export const product=Object.freeze({id:'citizenchain',title:'公民链',reposito
   locks:Object.freeze(['onapp/platform/frappe/sources.lock.json','onapp/tuyufood/sources.lock.json','onapp/tuyufood/ury.lock.json','onapp/tuyuhotel/sources.lock.json','onapp/tuyuticket/sources.lock.json','onapp/tuyutour/sources.lock.json','onapp/tuyufactory/sources.lock.json','Cargo.lock','crates/protocol/Cargo.lock','crates/protocol/web/package-lock.json','node/frontend/package-lock.json','onstate/platform/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json','onapp/personal/frontend/package-lock.json','onstate/citizenpay/frontend/package-lock.json']),
 });
 
+// 模块版本由所属声明决定，同一正式版本交付全部桌面平台。
+export const moduleIds = Object.freeze([
+  'onstate', 'onapp', 'citizenpay', 'registry', 'legislation', 'judicial',
+  'personal', 'private', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory',
+]);
+
+export function moduleRelease(id) {
+  if (!moduleIds.includes(id)) throw Error('未知节点模块');
+  const group = ['registry', 'legislation', 'judicial', 'citizenpay', 'onstate'].includes(id) ? 'onstate' : 'onapp';
+  const hosts = id === group;
+  const manifest = hosts ? `${group}/platform/Cargo.toml`
+    : group === 'onstate' ? `onstate/${id}/Cargo.toml` : `onapp/${id}/module.toml`;
+  const text = readFileSync(new URL('../' + manifest, import.meta.url), 'utf8');
+  const version = /^version = "((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})"$/mu.exec(text)?.[1];
+  if (!version) throw Error('模块版本无效：' + manifest);
+  const title = /^name = "([^"]+)"$/mu.exec(text)?.[1];
+  const stateNames = {onstate:'链上中国基础宿主', onapp:'链上应用基础宿主', citizenpay:'公民付',
+    registry:'注册局', legislation:'立法院', judicial:'司法院'};
+  return {id, group, version, title: stateNames[id] ?? title, manifest};
+}
+
 // 四个平台共用同一标识规则。 / One application-identity rule for all four platforms.
 export function applicationIdentifier(platform) {
   const name=product.platforms[platform]?.name;
@@ -81,6 +102,11 @@ export const deployment=Object.freeze({platform:'linux-arm',repository:product.r
 
 // 只交付产品声明和所需输入；Runtime读取基线归自身入口，派发观察仍归通用调用方。 / Only deliver the product statement and the required input; the Runtime reading baseline belongs to its own entrance, and the distribution observation still belongs to the general caller.
 export async function describeAction({flow,platform,inputs={}}){
+ if (flow === 'release' && typeof inputs.module === 'string') {
+  const selected = moduleRelease(inputs.module);
+  return {repository: product.repository, workflow: 'modules.yml', ref: 'main',
+    inputs: {module: selected.id}};
+ }
  const workflow=product.platforms[platform]?.workflow;
  if(flow==='release'&&workflow){
   if(platform==='wasm'&&Object.keys(inputs).length===0){

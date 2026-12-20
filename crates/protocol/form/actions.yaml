@@ -512,26 +512,25 @@
     - proof_expires_at
     - governance_detail
 
-- action_key: self_registration_name
-  action_code: 31
-  action_label_zh: 签发自主注册姓名证明
+- action_key: self_registration_approval
+  action_code: 32
+  action_label_zh: 确认系统管理员任职
   kind: offchain_sign
   qr_kind: sign_request
   pallet:
   call:
-  decoder: self_registration_name
+  decoder: self_registration_approval
   hash_only_allowed: false
   signing_category: offchain_auth
   required_fields:
     - genesis_hash
-    - archive_commitment
     - cid_number
-    - family_name
-    - given_name
-    - actor_cid_number
+    - full_name
+    - signing_person_cid
     - actor_role_code
     - account_id
     - authorization_expires_at
+    - governance_detail
 
 - action_key: citizenpay_perout
   action_code: 0x1703

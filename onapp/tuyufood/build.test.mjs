@@ -60,13 +60,20 @@ test('组织 fork、固定提交和嵌套源码的构建金标', async t => {
 
 test('本机和正式构建只能使用各自的默认平台现场', () => {
   assert.equal(workDirectory(join(root, 'target/build/local-darwin'), 'macos'), join(root, 'target/build/local-darwin'));
-  assert.equal(workDirectory(join(root, 'target/build/macos/tuyufood'), 'macos'),
+  assert.equal(workDirectory(join(root, 'target/build/macos/tuyufood'), 'macos', 'tuyufood'),
     join(root, 'target/build/macos/tuyufood'));
-  assert.throws(() => workDirectory(join(root, 'target/build/macos/tuyuhotel'), 'macos'), /默认的平台构建目录/u);
+  assert.throws(() => workDirectory(join(root, 'target/build/macos/tuyuhotel'), 'macos', 'tuyufood'), /默认的平台构建目录/u);
   assert.equal(workDirectory(join(root, 'target/build/linux-arm'), 'linux-arm'), join(root, 'target/build/linux-arm'));
   assert.throws(() => workDirectory(join(root, 'target/build/windows'), 'linux-arm'), /默认的平台构建目录/u);
-  assert.throws(() => workDirectory(join(root, 'target/build/wasm'), 'wasm'), /默认的平台构建目录/u);
+  assert.throws(() => workDirectory(join(root, 'target/build/wasm'), 'wasm'), /构建平台无效/u);
   assert.throws(() => workDirectory('target/build/macos', 'macos'), /绝对路径/u);
+  for (const platform of ['macos','windows','linux-arm','linux-amd']) {
+    for (const id of ['tuyufood','tuyuhotel','tuyuticket','tuyutour','tuyufactory']) {
+      const directory = join(root, 'target/build', platform, id);
+      assert.equal(workDirectory(directory, platform, id), directory);
+      assert.throws(() => workDirectory(directory, platform, 'unregistered'), /默认的平台构建目录/u);
+    }
+  }
 });
 
 test('Frappe、ERPNext、HRMS 的 Yarn 安装依赖原锁', async t => {

@@ -1,0 +1,14 @@
+{
+  "domains": [
+    "factory.tuyulove.com",
+    "food.tuyulove.com",
+    "hotel.tuyulove.com",
+    "onstate.crcfrcn.com",
+    "personal.crcfrcn.com",
+    "private.crcfrcn.com",
+    "ticket.tuyulove.com",
+    "tour.tuyulove.com"
+  ],
+  "outside": ["www.tuyulove.com", "example.invalid"],
+  "ttl": 30
+}

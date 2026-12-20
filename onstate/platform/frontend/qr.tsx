@@ -751,7 +751,7 @@ export function CitizenSignaturePanel({
         position: 'relative',
         width: 320,
         maxWidth: '100%',
-        minHeight: 320,
+        minHeight: 'var(--signature-frame-min-height, 320px)',
         background: '#f8fffe',
         borderRadius: 16,
         border: '2px solid #e6f7f5',
@@ -778,11 +778,11 @@ export function CitizenSignaturePanel({
   );
 
   return (
-    <div style={{ display: 'flex', gap: 32, alignItems: 'stretch', flexWrap: 'wrap' }}>
+    <div style={{ display: 'flex', gap: 'var(--signature-panel-gap, 32px)', alignItems: 'stretch', flexWrap: 'wrap' }}>
       <div
         style={{
-          flex: '1 1 300px',
-          minWidth: 280,
+          flex: '1 1 var(--signature-column-basis, 300px)',
+          minWidth: 'var(--signature-column-min-width, 280px)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -820,6 +820,7 @@ export function CitizenSignaturePanel({
       <div
         style={{
           width: 1,
+          display: 'var(--signature-divider-display, block)',
           background: 'linear-gradient(to bottom, transparent, #e5e7eb, transparent)',
           alignSelf: 'stretch',
           margin: '0 4px',
@@ -828,8 +829,8 @@ export function CitizenSignaturePanel({
 
       <div
         style={{
-          flex: '1 1 300px',
-          minWidth: 280,
+          flex: '1 1 var(--signature-column-basis, 300px)',
+          minWidth: 'var(--signature-column-min-width, 280px)',
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
@@ -838,11 +839,11 @@ export function CitizenSignaturePanel({
         <Typography.Text strong style={{ fontSize: 14, marginBottom: 16, color: '#374151' }}>
           {scannerTitle}
         </Typography.Text>
-        <div
+        <div data-scanner-frame
           style={{
             width: 320,
             maxWidth: '100%',
-            minHeight: 320,
+            minHeight: 'var(--signature-frame-min-height, 320px)',
             background: 'linear-gradient(145deg, #0f172a, #1e293b)',
             borderRadius: 16,
             overflow: 'hidden',

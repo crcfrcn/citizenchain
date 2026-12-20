@@ -421,7 +421,7 @@ crcfrcn/
 
 * 公民协议即公民链运行时协议，以 Runtime WASM 形式执行，是公民链的运行核心和链上规则真源，统一管理创世状态、发行、治理、投票、机构实体、个人多签、身份及交易清算。机构岗位、任职和权限由所属机构实体模块保存，个人多签账户及成员由 personal 模块保存。<br><span class="whitepaper-en">The Runtime is CitizenChain’s runtime protocol. Executed as Runtime WASM, it is the operational core and on-chain source of truth for genesis state, issuance, governance, voting, institutional entities, personal multisig accounts, identities, and transaction settlement. The relevant institution module stores institutional roles, assignments, and permissions; personal stores personal multisig accounts and members.</span>
 * 投票流程只能由投票引擎处理，业务模块只负责提案语义、数据校验和通过后的执行动作，不得复刻投票、计票或人口快照逻辑；<br><span class="whitepaper-en">Voting flows may only be handled by the voting engine. Business modules are responsible only for proposal semantics, data validation, and post-approval execution actions; they may not duplicate voting, tallying, or population-snapshot logic.</span>
-* `identity` 维护人员 CID 与当前钱包的绑定及换绑关系，保存身份核验、投票和参选所需的链上必要字段，供机构授权、选举投票、联合公投和人口快照读取。<br><span class="whitepaper-en">`identity` maintains bindings and rebinding between person CIDs and current wallets. It stores the on-chain fields necessary for identity verification, voting, and candidacy, for use by institutional authorization, election voting, joint referendums, and population snapshots.</span>
+* `identity` 维护人员 CID 与当前钱包的绑定及换绑关系，保存身份核验、投票和参选所需的链上必要字段，供机构授权、公民投票、联合公投和人口快照读取。<br><span class="whitepaper-en">`identity` maintains bindings and rebinding between person CIDs and current wallets. It stores the on-chain fields necessary for identity verification, voting, and candidacy, for use by institutional authorization, citizen voting, joint referendums, and population snapshots.</span>
 
 ## 4.3.节点程序<br><span class="whitepaper-heading-en">4.3. Node</span>
 
@@ -470,7 +470,7 @@ crcfrcn/
 ## 5.2.投票模组<br><span class="whitepaper-heading-en">5.2. vote</span>
 
 * 投票引擎是链上投票流程的统一归属，负责提案状态、投票快照、计票、防重放、结果确认、执行回调和失败处理；业务模块只提交业务数据、声明提案 owner，并接收投票引擎回调，不自行实现投票流程。<br><span class="whitepaper-en">The voting engine is the unified owner of on-chain voting flows. It manages proposal state, voting snapshots, tallying, replay protection, result confirmation, execution callbacks, and failure handling. Business modules submit business data, declare proposal ownership, and receive voting-engine callbacks; they do not implement voting flows themselves.</span>
-* 投票模组由投票引擎、内部投票、联合投票、立法投票和公民投票五个模块组成；四类投票按各自规则处理机构自治、治理决议、法律制定和公职选举，共享引擎核心的链上基础设施。<br><span class="whitepaper-en">The voting group consists of five modules: voteengine, internalvote, jointvote, legislatevote, and citizenvote. The four voting types follow their respective rules for institutional self-governance, governance resolutions, lawmaking, and public-office elections, while sharing the engine core’s on-chain infrastructure.</span>
+* 投票引擎由内部投票、联合投票、立法投票和公民投票四个模块组成，负责链上投票。四个模块分别处理机构自治、治理决议、法律制定和公职选举，共用引擎核心的链上基础设施。<br><span class="whitepaper-en">The voting engine handles on-chain voting through four modules: internal voting, joint voting, legislative voting, and citizen voting. The modules cover institutional self-governance, governance resolutions, lawmaking, and public-office elections, using shared on-chain engine infrastructure.</span>
 
 <a id="521投票引擎"></a>
 ### 5.2.1.投票引擎<br><span class="whitepaper-heading-en">5.2.1. voteengine</span>
@@ -505,7 +505,7 @@ crcfrcn/
 ### 5.2.5.公民投票<br><span class="whitepaper-heading-en">5.2.5. citizenvote</span>
 
 * 联合公投由提案人口快照中的有资格选民参与；赞成票严格超过该快照全体有资格选民的50%即通过，反对票至少达到该快照选民人数的一半即否决；联合公投阶段30天期满仍未达到通过条件的则否决。上述30天均按公民协议的区块期限换算。<br><span class="whitepaper-en">A joint referendum is open to eligible voters in the proposal population snapshot. It passes when approval votes strictly exceed 50% of all eligible voters in that snapshot, and is rejected when opposition votes reach at least half of the eligible voters. If the 30-day referendum stage expires without meeting the approval threshold, it is rejected. Both 30-day stages use the Runtime’s block-based duration conversion.</span>
-* 公职选举面向公职人员产生机制，支持公民普选和公权机构岗位互选两类场景；普选由投票引擎读取 identity 的人口数据生成提案快照，互选只冻结 `VotePlan` 指定 `RoleSubject` 的有效任职账户。<br><span class="whitepaper-en">Election voting serves the mechanism for selecting public officials and supports both general citizen elections and mutual elections among institutional roles. For a general election, the voting engine reads population data from identity and creates the proposal snapshot; for a mutual election, it freezes only the active assignment accounts of the RoleSubjects specified by the VotePlan.</span>
+* 涉及公职人员选举时，公民投票模块按链上身份和投票计划冻结合资格选民快照。<br><span class="whitepaper-en">For public-office elections, the citizen voting module freezes the eligible voter snapshot according to on-chain identities and the voting plan.</span>
 * 投票资格和人口范围由 `identity` 与投票引擎快照共同确认；公民投票引擎读取链上授权主体和规范化人口数据，不接收链下身份凭证。<br><span class="whitepaper-en">Eligibility and population scope are confirmed jointly by `identity` and voting-engine snapshots. The citizenvote engine reads only authorized on-chain subjects and normalized population data; it does not accept off-chain identity credentials.</span>
 * 公民投票模块为公职选举保存候选快照、票据、计票和不可变结果快照，不解释具体候选资格、目标岗位、席位、任期或结果写回规则；这些规则必须由每一种独立的公权选举业务模块定义。<br><span class="whitepaper-en">For elections, CitizenVote stores candidate snapshots, vote tickets, tallies, and immutable results. It does not interpret candidate eligibility, target roles, seats, terms, or result write-back rules; each independent public-election business module must define those rules.</span>
 
@@ -517,7 +517,7 @@ crcfrcn/
 | 内部投票 | 决议销毁及经协议指定的机构事项 | 机构岗位票据与机构阈值 | 业务模块接收执行回调 |
 | 联合投票 | 国家储委会、省储委会、省储行共同治理 | 105 票机构联合表决 | 触发公民投票时转交同一提案 |
 | 立法投票 | 法律制定、修改、废止 | 宪法表决类型、两院顺序、行政签署、公投 | 立法院只保存法律数据和版本 |
-| 公民投票 | 联合提案的公民表决与公职选举 | 人口快照或互选岗位任职快照 | 票据、计票及结果经原提案回调交给业务模块 |
+| 公民投票 | 联合提案的公民表决与公职选举 | 选民资格快照 | 票据、计票及结果经原提案回调交给业务模块 |
 ```
 
 <span class="whitepaper-en">English voting module boundary table:</span>
@@ -528,7 +528,7 @@ crcfrcn/
 | internalvote | Resolution destruction and institutional matters assigned by the protocol | Institutional role tickets and thresholds | Business modules receive execution callbacks |
 | jointvote | Joint governance of NRC, PRCs, and PRBs | 105-vote institutional decision | Hands the original proposal to CitizenVote when required |
 | legislatevote | Enacting, amending, and repealing laws | Constitutional vote types, bicameral order, executive signing, and referendum | The legislation module stores law data and versions only |
-| citizenvote | Citizen voting on joint proposals and public-office elections | Population snapshots or role snapshots for mutual elections | Ballots and tallies feed the original proposal’s result callback |
+| citizenvote | Citizen voting on joint proposals and public-office elections | Voter eligibility snapshots | Ballots and tallies feed the original proposal’s result callback |
 ```
 
 ## 5.3.治理模组<br><span class="whitepaper-heading-en">5.3. govern</span>
@@ -569,7 +569,7 @@ crcfrcn/
 
 ### 5.4.2.公民选举<br><span class="whitepaper-heading-en">5.4.2. election</span>
 
-* election 当前保留公民选举业务模块的 Runtime 位置，尚未提供独立业务调用、业务存储或事件。选举投票机制由 citizenvote 承载，具体选举业务须具备相应业务规则和结果写回流程后接入。<br><span class="whitepaper-en">election currently reserves the Runtime position for public-election business and does not provide independent business calls, storage, or events. citizenvote provides election-voting mechanisms. Concrete election business requires its own rules and result write-back process before integration.</span>
+* election 当前保留公民选举业务模块的 Runtime 位置，尚未提供独立业务调用、业务存储或事件。公民投票由 citizenvote 承载，具体选举业务须具备相应业务规则和结果写回流程后接入。<br><span class="whitepaper-en">election currently reserves the Runtime position for public-election business and does not provide independent business calls, storage, or events. citizenvote handles citizen voting. Concrete election business requires its own rules and result write-back process before integration.</span>
 
 ## 5.5.实体模组<br><span class="whitepaper-heading-en">5.5. entity</span>
 
@@ -761,8 +761,8 @@ crcfrcn/
 <a id="72框架"></a>
 ## 7.2.框架<br><span class="whitepaper-heading-en">7.2. Framework</span>
 
-* 应用宿主随节点启停，在统一的 HTTPS 443 入口按固定域名转发到独立模块。局域网中的其他设备配置所在网络的域名解析后，也可在各自浏览器中使用相同网址。<br><span class="whitepaper-en">The application host follows the node lifecycle and routes fixed domain names to separate module processes through a shared HTTPS listener on port 443. Other devices on the local network can use the same addresses in their browsers after the network’s name resolution is configured.</span>
-* 模块管理各自的工作台、业务接口和上游适配，复用节点的扫码登录、会话和权限基础能力。支持的 macOS 模块可独立交付和重启。onpsql 统一管理本机 PostgreSQL 19.0，并按机构 CID 隔离业务库。主机和员工端以该机构的数据为准。<br><span class="whitepaper-en">Modules own their workspaces, business interfaces, and upstream integration, and use the node’s shared QR sign-in, session, and authorization facilities. Supported macOS modules can be delivered and restarted independently. Onpsql manages local PostgreSQL 19.0 and isolates business databases by institution CID. Hosts and staff clients use the institution’s authoritative records.</span>
+* 应用宿主随节点启停，节点在统一的 HTTPS 443 入口按固定域名转发到独立模块。局域网中的其他设备配置所在网络的域名解析后，也可在各自浏览器中使用相同网址。<br><span class="whitepaper-en">The application host follows the node lifecycle and routes fixed domain names to separate module processes through a shared HTTPS listener on port 443. Other devices on the local network can use the same addresses in their browsers after the network’s name resolution is configured.</span>
+* 模块管理各自的工作台、业务接口和上游适配，复用节点的扫码登录、会话和权限基础能力。每个模块有自己的版本号，同一版本为四个桌面目标交付各自的运行包。节点从模块图标更新该模块，验证就绪后打开工作台。onpsql 统一管理本机 PostgreSQL 19.0，并按机构 CID 隔离业务库。主机和员工端以该机构的数据为准。<br><span class="whitepaper-en">Modules own their workspaces, business interfaces, and upstream integration, and use the node’s shared QR sign-in, session, and authorization facilities. Each module has its own version, with a native package for each of the four desktop targets. From the module icon, the node can update that module and open its workspace once it is ready. Onpsql manages local PostgreSQL 19.0 and isolates business databases by institution CID. Hosts and staff clients use the institution’s authoritative records.</span>
 
 <a id="73个人应用"></a>
 ## 7.3.个人应用<br><span class="whitepaper-heading-en">7.3. Personal App</span>
@@ -772,8 +772,8 @@ crcfrcn/
 <a id="74私权机构"></a>
 ## 7.4.私权机构<br><span class="whitepaper-heading-en">7.4. Private Institutions</span>
 
-* 私权机构模块提供本机构资料、账户、法定代表人、岗位、任职及治理工作台。以最终确认的机构归属和有效任职确定访问范围，授权绑定到所选机构 CID。注册局继续办理机构登记档案及姓名证明等职权事项。<br><span class="whitepaper-en">The private-institution module provides its own workspace for organizational details, accounts, legal representatives, roles, assignments, and governance. Finalized entity ownership and active assignments determine access, and authorization is bound to the selected institution CID. Registries continue to administer registration records and name attestations within their authority.</span>
-* 首次开业的机构可从模块登录页进入自主注册。注册流程核验必要身份并提交链上登记。交易最终确认后，页面带机构 CID 返回原模块登录页，链上有效的法定代表人或系统管理员即可首次登录。<br><span class="whitepaper-en">A new institution can enter self-registration from a module’s sign-in page. The flow verifies the required identities and submits on-chain registration. Once the transaction is finalized, the page returns to the originating module’s sign-in page with the institution CID. A valid on-chain legal representative or system administrator can then sign in for the first time.</span>
+* 私权机构模块提供本机构资料、账户、法定代表人、岗位、任职及治理工作台。以最终确认的机构归属和有效任职确定访问范围，授权绑定到所选机构 CID。注册局继续办理机构登记档案。<br><span class="whitepaper-en">The private-institution module provides its own workspace for organizational details, accounts, legal representatives, roles, assignments, and governance. Finalized entity ownership and active assignments determine access, and authorization is bound to the selected institution CID. Registries continue to administer registration records within their authority.</span>
+* 首次开业的机构可从模块登录页进入自主注册。注册流程核验法定代表人的链上姓名和至少四名系统管理员的有效 CID。法定代表人可兼任系统管理员，签名按岗位分别核验。管理员姓名可空。交易最终确认后，页面带机构 CID 返回原模块登录页，链上有效的法定代表人或系统管理员即可首次登录。<br><span class="whitepaper-en">A new institution can start self-registration from the module sign-in page. Registration requires an on-chain name for its legal representative and at least four distinct system administrators with valid CIDs. Administrator names are optional. The legal representative may also serve as an administrator and signs separately in each role. Once the transaction is finalized, the page returns to the originating sign-in page.</span>
 
 <a id="75途遇餐饮"></a>
 ## 7.5.途遇餐饮<br><span class="whitepaper-heading-en">7.5. Tuyu Food</span>
@@ -814,7 +814,7 @@ crcfrcn/
 ## 8.2.框架<br><span class="whitepaper-heading-en">8.2. Framework</span>
 
 * 链上中国采用统一平台框架和模块化业务设计。平台统一提供 HTTPS 服务、钱包扫码登录、权限校验、链上查询、交易签名流程、本地数据存储和审计日志，各业务模块负责自己的业务页面和业务规则。<br><span class="whitepaper-en">OnState uses a shared platform framework with modular business components. The platform provides HTTPS services, wallet QR-code sign-in, authorization checks, on-chain queries, transaction-signing flows, local data storage, and audit logs. Each business module provides its own interfaces and business rules.</span>
-* 注册局、立法院、司法院和公民付分别运行各自的业务进程。macOS 支持通过塔塔安装器独立签名更新，更新时核对模块接口及权限合同，只切换目标业务进程。公民付保留在链上中国，由节点统一安排启停。<br><span class="whitepaper-en">Registry, legislation, judicial, and Citizen Pay each run in a separate business process. On macOS, Tata Installer supports independently signed updates. An update verifies the module’s interface and authorization contract and replaces only the target process. Citizen Pay remains in OnState and follows the node lifecycle.</span>
+* 注册局、立法院、司法院和公民付分别运行各自的业务进程。每个业务模块可独立编译、发布和更新。更新时核对模块接口及权限，只切换目标业务进程。基础宿主和公民付随节点启停。基础宿主更新后恢复此前正在运行的子模块。<br><span class="whitepaper-en">Registry, legislation, judicial, and Citizen Pay each run in a separate business process. Each business module can be built, released, and updated independently. An update verifies the module interface and permissions before replacing the target process. The platform host and Citizen Pay follow the node lifecycle. After a host update, the host restores the modules that were running before the update.</span>
 * 业务权限由机构 CID、岗位码、有效任职和签名账户共同确定。平台不托管钱包私钥；涉及链上变更的操作，由钱包签名后提交，执行结果以公民协议（Runtime）的链上状态为准。<br><span class="whitepaper-en">Business permissions are determined jointly by the institution CID, role code, active assignment, and signing account. The platform does not hold wallet private keys. Operations that change on-chain state require wallet signatures, and their execution results are determined by the Runtime’s on-chain state.</span>
 * 人员身份与签名钱包的对应关系以 identity 为准，机构岗位、任职及业务权限以 publicentity 或 privateentity 为准。平台据此组织登录和业务入口。<br><span class="whitepaper-en">identity is the source of truth for the relationship between personnel identities and signing wallets. publicentity or privateentity is the source of truth for institutional roles, assignments, and business permissions. The platform uses these records for login and business entry points.</span>
 

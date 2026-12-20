@@ -65,7 +65,6 @@
   "enableEmployeeAccess": "启用局域网 HTTPS 访问",
   "disableEmployeeAccess": "停用局域网访问",
   "employeeAccessAddress": "HTTPS 地址",
-  "certificateFingerprint": "证书 SHA-256 指纹",
   "employeeAccessRoutes": "业务访问路径",
   "employeeAccessDiscoveryHint": "分机首次初始化会自动连接本机并保存固定局域网地址，之后每次启动直接连接，无需二维码。",
   "employeeAccessSecurityHint": "子系统内部端口只允许本机访问，员工身份仍由 Kamra、URY、Voyant 或 Hi.Events 原有账户体系验证。",

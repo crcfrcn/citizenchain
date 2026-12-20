@@ -16,7 +16,7 @@ describe('模块前端装载与重启边界', () => {
     const modules = Object.fromEntries(items.map(item => [item.id, {
       Workspace: views[item.id], __onstate: { id: item.id, version: options.badVersion === item.id ? '2.0.0' : item.version, interface_version: 2 },
     }]));
-    vi.stubGlobal('window', { location: { href: 'https://onchina.crcfrcn.com/', origin: 'https://onchina.crcfrcn.com' } });
+    vi.stubGlobal('window', { location: { href: 'https://onstate.crcfrcn.com/', origin: 'https://onstate.crcfrcn.com' } });
     vi.stubGlobal('OnStateModules', modules);
     vi.stubGlobal('document', {
       createElement: (tag: string) => {
@@ -66,8 +66,8 @@ describe('模块前端装载与重启边界', () => {
       expect(context.fetcher).toHaveBeenCalledTimes(1);
       expect(context.fetcher).toHaveBeenCalledWith('/api/health', expect.objectContaining({ cache: 'no-store' }));
       expect(context.elements.map(element => element.href ?? element.src)).toEqual([
-        'https://onchina.crcfrcn.com' + example.stylesheet,
-        'https://onchina.crcfrcn.com' + example.script,
+        'https://onstate.crcfrcn.com' + example.stylesheet,
+        'https://onstate.crcfrcn.com' + example.script,
       ]);
       expect(context.loader.moduleView('example', 'Workspace')).toBe(context.views.example);
       expect(() => context.loader.moduleView('missing', 'Workspace')).toThrow('未装载');
@@ -239,13 +239,13 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   const sharedModules: Record<string, import('./modules').LoadedModule> = Object.create(null);
   const sandbox = createContext({ OnStatePlatform: Object.freeze(sdk), OnStateModules: sharedModules, console, setTimeout, clearTimeout, URL, TextEncoder, TextDecoder, AbortController });
   vi.stubGlobal('OnStateModules', sharedModules);
-  vi.stubGlobal('window', { location: { href: 'https://onchina.crcfrcn.com/', origin: 'https://onchina.crcfrcn.com' } });
+  vi.stubGlobal('window', { location: { href: 'https://onstate.crcfrcn.com/', origin: 'https://onstate.crcfrcn.com' } });
   vi.stubGlobal('document', {
     createElement: (tag: string) => ({ tag, remove() {}, onload: null, onerror: null }),
     head: { append: (...elements: { tag: string; src?: string; onload?: ((event: Event) => void) | null }[]) => {
       for (const element of elements) {
         if (element.tag === 'script') {
-          const path = new URL(element.src!, 'https://onchina.crcfrcn.com/').pathname;
+          const path = new URL(element.src!, 'https://onstate.crcfrcn.com/').pathname;
           const script = scripts.get(path);
           if (!script) throw new Error('验收脚本不存在');
           runInContext(script, sandbox, { timeout: 10000 });

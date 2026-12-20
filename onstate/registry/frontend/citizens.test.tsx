@@ -44,26 +44,6 @@ it('公民编辑和资料上传删除均携带一次性断言', async () => {
       expect(body.has('documentType')).toBe(false);
     } finally { fetcher.mockRestore(); }
   });
-  it('姓名证明在档案端只发送CID、登录凭证及原始回签', async () => {
-    const { prepareRegistrationName, completeRegistrationName } = await import('./citizens');
-    const prepared = { requestId: 'registration-name-request', signRequest: 'isolated-qr', expiresAt: 2000000000 };
-    const packet = { payload: 'registration-name-payload', signature: 'isolated-signature' };
-    const fetcher = vi.spyOn(globalThis, 'fetch')
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: prepared })))
-      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: packet })));
-    try {
-      expect(await prepareRegistrationName(auth, 'fixture-cid')).toEqual(prepared);
-      expect(await completeRegistrationName(auth, 'fixture-cid', 'isolated-response')).toEqual(packet);
-      const prefix = '/api/admin/citizens/fixture-cid/self-registration-name/';
-      expect(fetcher.mock.calls.map(([path]) => path)).toEqual([prefix + 'prepare', prefix + 'complete']);
-      for (const [, init] of fetcher.mock.calls) {
-        expect(init?.method).toBe('POST');
-        expect(new Headers(init?.headers).get('authorization')).toBe('Bearer test-session');
-      }
-      expect(fetcher.mock.calls[0][1]?.body).toBeUndefined();
-      expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).toEqual({ response: 'isolated-response' });
-    } finally { fetcher.mockRestore(); }
-  });
 });
 describe('实际业务认证', () => {
 const auth = { accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;

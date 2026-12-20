@@ -154,11 +154,11 @@ macro_rules! auth_tests {
                     StatusCode::UNAUTHORIZED, "尚未绑定的钱包不能发起扫码");
 
                 let old = Request::builder().uri(START).method("POST")
-                    .header("origin", "https://onchina.crcfrcn.com:1988")
+                    .header("origin", "https://onstate.crcfrcn.com")
                     .header("content-type", "application/json")
                     .body(Body::from(json!({
                         "identityQr": json!({"p":"QR_V1","k":5,"b":{"n":account(0)}}).to_string(),
-                        "origin": "https://onchina.crcfrcn.com:1988", "sessionId": "former-personal-entry"
+                        "origin": "https://onstate.crcfrcn.com", "sessionId": "former-personal-entry"
                     }).to_string())).unwrap();
                 let old = app.clone().oneshot(old).await.unwrap();
                 assert_eq!(old.status(), StatusCode::FORBIDDEN, "旧登录入口不能签发个人会话");
@@ -916,7 +916,7 @@ macro_rules! auth_tests {
                 .enable_all()
                 .build()
                 .unwrap();
-            let origin = Url::parse("https://onchina.crcfrcn.com:1988").unwrap();
+            let origin = Url::parse("https://onstate.crcfrcn.com").unwrap();
             let mut requests = Vec::new();
             for token in [&session.token, &other.token] {
                 let (status, begin) = runtime.block_on(call_token(
@@ -1070,7 +1070,7 @@ macro_rules! auth_tests {
                 let (status, rejected) = call(app.clone(), "/api/admin/cid/meta", None, None).await;
                 assert_eq!(status, StatusCode::FORBIDDEN);
                 assert_eq!(rejected["errorCode"], "ONSTATE_PASSKEY_SETUP_REQUIRED");
-                let origin = Url::parse("https://onchina.crcfrcn.com:1988").unwrap();
+                let origin = Url::parse("https://onstate.crcfrcn.com").unwrap();
                 let mut authenticator = WebauthnAuthenticator::new(SoftPasskey::new(true));
                 let (status, begin) = call(app.clone(), "/api/admin/auth/passkey/register/begin", Some(serde_json::json!({})), None).await;
                 assert_eq!(status, StatusCode::OK);
@@ -1228,8 +1228,8 @@ macro_rules! auth_tests {
                 "非法 origin 必须 fail-closed"
             );
             assert!(
-                build_webauthn_from("onchina.crcfrcn.com", "https://onchina.crcfrcn.com:1988").is_ok(),
-                "onchina.crcfrcn.com HTTPS 默认配置必须合法"
+                build_webauthn_from("onstate.crcfrcn.com", "https://onstate.crcfrcn.com").is_ok(),
+                "onstate.crcfrcn.com HTTPS 默认配置必须合法"
             );
         }
 
@@ -1252,7 +1252,7 @@ macro_rules! auth_tests {
             let (request, state) = verifier.start_passkey_authentication(&[passkey]).unwrap();
             let assertion = authenticator.do_authentication(origin, request).unwrap();
             assert!(verifier.finish_passkey_authentication(&assertion, &state).is_ok());
-            let old = build_webauthn_from("onchina.crcfrcn.com", &crate::platform_url()).unwrap();
+            let old = build_webauthn_from("onstate.crcfrcn.com", &crate::platform_url()).unwrap();
             assert!(old.finish_passkey_authentication(&assertion, &state).is_err());
         }
 
@@ -1262,9 +1262,9 @@ macro_rules! auth_tests {
             use webauthn_authenticator_rs::WebauthnAuthenticator;
             use webauthn_rs::prelude::Url;
 
-            let webauthn = build_webauthn_from("onchina.crcfrcn.com", "https://onchina.crcfrcn.com:1988")
+            let webauthn = build_webauthn_from("onstate.crcfrcn.com", "https://onstate.crcfrcn.com")
                 .expect("build");
-            let origin = Url::parse("https://onchina.crcfrcn.com:1988").unwrap();
+            let origin = Url::parse("https://onstate.crcfrcn.com").unwrap();
             // falsify_uv=true:软认证器提供 UserVerification(配置要求 UV)。 / falsify_uv=true: The soft authenticator provides UserVerification (configuration requirements UV).
             let mut authenticator = WebauthnAuthenticator::new(SoftPasskey::new(true));
 

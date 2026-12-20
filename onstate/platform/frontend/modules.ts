@@ -1,4 +1,4 @@
-import type { ComponentType } from 'react';
+import { lazy, type ComponentType } from 'react';
 import type { AdminAuth } from './auth';
 import { ApiError, request } from './http';
 
@@ -232,13 +232,13 @@ async function loadModule(asset: ModuleAsset): Promise<void> {
     throw error;
   }
 }
-async function loadManifest(): Promise<{ modules: (HealthModuleAsset | ModuleAsset)[] }> {
+async function loadManifest(endpoint: string): Promise<{ modules: (HealthModuleAsset | ModuleAsset)[] }> {
   for (const attempt of [1, 2]) {
     const startedAt = Date.now();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), MODULE_LOAD_TIMEOUT_MS);
     try {
-      const manifest = await request<{ modules: (HealthModuleAsset | ModuleAsset)[] }>('/api/health', {
+      const manifest = await request<{ modules: (HealthModuleAsset | ModuleAsset)[] }>(endpoint, {
         signal: controller.signal, cache: 'no-store',
       });
       if (!manifest || !Array.isArray(manifest.modules)
@@ -269,10 +269,10 @@ async function loadManifest(): Promise<{ modules: (HealthModuleAsset | ModuleAss
   throw new Error('模块清单装载失败');
 }
 
-export function initializeModules(): Promise<void> {
+export function initializeModules(endpoint = "/api/health"): Promise<void> {
   if (initialization) return initialization;
   initialization = (async () => {
-    const health = await loadManifest();
+    const health = await loadManifest(endpoint);
     flushDiagnostics();
     assets = health.modules.map(asset => {
       if ('interfaceVersion' in asset) {
@@ -299,6 +299,22 @@ export function initializeModules(): Promise<void> {
   });
   return initialization;
 }
+/** 个人及私权工作台读取正在运行的公民付资源，随公民付版本更新。 */
+export const ApplicationCitizenPayPanel = lazy(async () => {
+  type Props = {
+    accessToken: string;
+    institutionAuth?: AdminAuth;
+    personalView?: 'account' | 'receipts' | 'projects';
+  };
+  try {
+    await initializeModules('/api/onapp/citizenpay-manifest');
+    return { default: moduleView<Props>('citizenpay', 'CitizenPayPanel') };
+  } catch (error) {
+    console.error('装载公民付失败', error);
+    return { default: (_props: Props) => null };
+  }
+});
+
 export function moduleLoadFailure(id: string): string {
   return (initializationError ?? failures.get(id))?.message ?? '模块清单未包含所选模块';
 }

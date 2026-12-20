@@ -1,4 +1,5 @@
 id = "tuyufactory"
 name = "途遇厂家"
 icon = "tuyufactory.png"
-url = "https://factory.tuyu.love"
+url = "https://factory.tuyulove.com"
+version = "1.0.0"

@@ -1,7 +1,73 @@
 //! 验证构建目录边界、资源复用和macOS签名归档完整性。 / Verify the integrity of building directory boundaries, resource reuse and macOS signature archiving.
 
-use super::{comparison_path, local_build_work, path_within, same_path};
+use super::{comparison_path, local_build_work, module_build_work, path_within, same_path};
 use std::path::{Path, PathBuf};
+
+#[cfg(target_os = "macos")]
+#[test]
+fn ticket_php_resources_can_be_overwritten_in_the_same_build_directory() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().expect("repository root");
+    let node = std::env::var_os("NODE").expect("须使用声明的Node");
+    let result = std::process::Command::new(node)
+        .args(["--input-type=module", "-e", r#"
+import {strict as assert} from 'node:assert';
+import {chmodSync, closeSync, copyFileSync, cpSync, mkdirSync, mkdtempSync, openSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {dirname, join} from 'node:path';
+import {prepareTicketPhp} from './scripts/build.mjs';
+
+const work = realpathSync(mkdtempSync(join(tmpdir(), 'ticket-php-')));
+try {
+  const input = join(work, 'input');
+  const resources = join(work, 'resources');
+  const target = join(work, 'cargo-target');
+  const release = join(target, 'release');
+  const bundle = join(release, 'bundle/macos/公民链.app/Contents/Resources');
+  const bin = directory => join(directory, 'onapp-bin/modules/tuyuticket/runtime/php/bin');
+  const names = ['php', 'php-cgi'];
+  const mode = file => statSync(file).mode & 0o777;
+
+  for (const path of [input, bin(resources), bin(release), bin(bundle)]) mkdirSync(path, {recursive: true});
+  for (const directory of [release, bundle]) {
+    for (const name of names) writeFileSync(join(bin(directory), name), 'old', {mode: 0o555});
+  }
+  const unrelated = join(bin(release), 'other');
+  writeFileSync(unrelated, 'unchanged', {mode: 0o444});
+
+  for (const round of [1, 2]) {
+    for (const name of names) {
+      const source = join(input, name);
+      if (round === 2) chmodSync(source, 0o755);
+      writeFileSync(source, `${name}:${round}`);
+      chmodSync(source, 0o555);
+      cpSync(source, join(bin(resources), name));
+      assert.equal(mode(join(bin(resources), name)), 0o555);
+    }
+    prepareTicketPhp(resources, target, '公民链');
+    for (const name of names) {
+      const source = join(bin(resources), name);
+      assert.equal(mode(source), 0o755);
+      for (const directory of [release, bundle]) {
+        const file = join(bin(directory), name);
+        closeSync(openSync(file, 'r+'));
+        copyFileSync(source, file);
+        assert.equal(mode(file), 0o755);
+        assert.equal(readFileSync(file, 'utf8'), `${name}:${round}`);
+      }
+      assert.equal(mode(join(input, name)), 0o555);
+    }
+    assert.equal(mode(unrelated), 0o444);
+    assert.equal(readFileSync(unrelated, 'utf8'), 'unchanged');
+  }
+} finally {
+  rmSync(work, {recursive: true, force: true});
+}
+"#])
+        .current_dir(root)
+        .output()
+        .expect("运行票务 PHP 重复打包回归");
+    assert!(result.status.success(), "{}", String::from_utf8_lossy(&result.stderr));
+}
 
 #[test]
 fn native_workflows_keep_the_checkout_and_package_contract() {
@@ -207,4 +273,29 @@ fn non_windows_paths_keep_the_original_representation() {
     let path = Path::new(r"\\?\C:\repo\out");
     assert_eq!(comparison_path(path), path);
     assert!(!same_path(path, Path::new(r"C:\repo\out")));
+}
+
+
+#[test]
+fn only_registered_modules_can_use_platform_build_directories() {
+    let project = Path::new("/project/citizenchain");
+    for platform in ["macos", "windows", "linux-arm", "linux-amd"] {
+        let work = project.join("target/build").join(platform);
+        assert!(module_build_work(project, &work.join("onstate"), platform));
+        assert!(module_build_work(project, &work.join("tuyufood"), platform));
+        assert!(!module_build_work(project, &work.join("user-code"), platform));
+        assert!(!module_build_work(project, &work.join("tuyufood/other"), platform));
+        assert!(!module_build_work(project, &work.join("tuyufood"), "wasm"));
+    }
+}
+
+#[test]
+fn module_release_workflow_requires_all_four_platforms() {
+    let workflow = include_str!("../../../.github/workflows/modules.yml");
+    assert!(workflow.contains("needs: [version, macos, windows, linuxarm, linuxamd]"));
+    assert!(workflow.contains("refs/heads/main"));
+    assert!(workflow.contains("ref/tags") && workflow.contains("sha256sum"));
+    for target in ["macos", "windows", "linux-arm", "linux-amd"] {
+        assert!(workflow.contains(target));
+    }
 }

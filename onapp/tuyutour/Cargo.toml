@@ -26,7 +26,3 @@ genesis = { path = "../../runtime/genesis" }
 postgres = "0.19"
 rcgen = { version = "=0.13.2", default-features = false, features = ["ring", "pem", "x509-parser"] }
 tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread"] }
-
-[[test]]
-name = "migration"
-path = "tests/migration.rs"

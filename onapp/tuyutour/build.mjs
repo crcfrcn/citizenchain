@@ -85,7 +85,7 @@ await builder.buildApp();
 }
 
 export async function build(env = process.env, {prepare = false} = {}) {
-  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, env.CITIZENCHAIN_BUILD_PLATFORM);
+  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, env.CITIZENCHAIN_BUILD_PLATFORM, 'tuyutour');
   if (lock.repository !== 'https://github.com/tuyutata/voyant.git' || !/^[0-9a-f]{40}$/u.test(lock.commit)) {
     throw new Error('Voyant 源码锁无效');
   }

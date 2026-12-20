@@ -36,8 +36,8 @@ export function verifyVendor(backend, vendor) {
 
 // PostgreSQL 基础包可能只带 plpgsql。用同一 19.0 的 PGXS 构建原版 contrib。
 export async function buildPostgres(env = process.env, {test = false} = {}) {
-  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, env.CITIZENCHAIN_BUILD_PLATFORM);
-  const local = basename(work) === 'local-darwin';
+  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, env.CITIZENCHAIN_BUILD_PLATFORM, 'tuyuticket');
+  const local = env.CITIZENCHAIN_LOCAL_BUILD === '1' || basename(work) === 'local-darwin';
   const tools = input(env.CITIZENCHAIN_TATAKU, 'tataku 工具目录');
   const pg = input(env.CITIZENCHAIN_PG_DIST ?? (local ? join(tools, 'libraries/postgresql-19.0') : undefined), 'PostgreSQL 19.0');
   const suffix = process.platform === 'win32' ? '.exe' : '';
@@ -102,7 +102,7 @@ export async function buildPostgres(env = process.env, {test = false} = {}) {
 
 export async function build(env = process.env, {backendOnly = false} = {}) {
   const platform = env.CITIZENCHAIN_BUILD_PLATFORM;
-  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, platform);
+  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, platform, 'tuyuticket');
   if (lock.repository !== 'https://github.com/tuyutata/Hi.Events.git' || !/^[0-9a-f]{40}$/u.test(lock.commit)) {
     throw new Error('Hi.Events 源码锁无效');
   }
@@ -139,7 +139,8 @@ export async function build(env = process.env, {backendOnly = false} = {}) {
     }
     verifyVendor(backend, vendor);
     if (!backendOnly) {
-      await buildPostgres(env);
+      // 独立候选沿用节点已交付的 pg_trgm，只有节点整包生成该扩展。
+      if (env.CITIZENCHAIN_SELECTED_MODULE !== 'tuyuticket') await buildPostgres(env);
       const frontend = join(source, 'frontend');
       const cache = input(env.CITIZENCHAIN_TICKET_YARN_CACHE, '票务 Yarn 缓存');
       await run(node, [yarn,'install','--offline','--frozen-lockfile','--ignore-scripts','--non-interactive','--cache-folder',cache], frontend);

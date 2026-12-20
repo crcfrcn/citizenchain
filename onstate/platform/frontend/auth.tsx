@@ -1089,9 +1089,9 @@ export function LoginView({ onPersonalLogin, preferredInstitutionCid }: {
   return (
     <div
       style={{
-        width: 780,
-        maxWidth: '95vw',
-        background: 'rgba(255,255,255,0.92)',
+        width: 'var(--login-card-width, 780px)',
+        maxWidth: 'var(--login-card-max-width, 95vw)',
+        background: 'var(--login-card-background, rgba(255,255,255,0.92))',
         backdropFilter: 'blur(20px)',
         borderRadius: 20,
         boxShadow: '0 8px 40px rgba(0,0,0,0.12), 0 1px 3px rgba(0,0,0,0.06)',
@@ -1102,8 +1102,8 @@ export function LoginView({ onPersonalLogin, preferredInstitutionCid }: {
       {/* 登录卡片顶部 / Login to the top of the card */}
       <div
         style={{
-          background: 'linear-gradient(135deg, #0d9488 0%, #0f766e 50%, #115e59 100%)',
-          padding: '28px 32px',
+          background: 'var(--login-card-header-background, linear-gradient(135deg, #0d9488 0%, #0f766e 50%, #115e59 100%))',
+          padding: 'var(--login-card-header-padding, 28px 32px)',
           textAlign: 'center',
         }}
       >
@@ -1134,7 +1134,7 @@ export function LoginView({ onPersonalLogin, preferredInstitutionCid }: {
       </div>
 
       {/* 登录内容区域 / Log in to the content area */}
-      <div style={{ padding: '32px 36px 36px' }}>
+      <div style={{ padding: 'var(--login-card-body-padding, 32px 36px 36px)' }}>
         <CitizenSignaturePanel
           qrTitle={pendingQrLogin ? '定向登录二维码' : '登录请求'}
           qrValue={pendingQrLogin?.loginQrPayload}

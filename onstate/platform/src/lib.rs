@@ -49,7 +49,7 @@ pub(crate) use institutions::institution_category_from_text;
 pub mod modules;
 pub mod qr;
 mod security;
-pub use security::{crypto, lan::listen_address as lan_address, run_backend, tls::ApplicationCertificate};
+pub use security::{crypto, run_backend, tls::ApplicationCertificate};
 pub(crate) use security::{security_http, tls};
 #[cfg(test)]
 pub(crate) use security::{parent_shutdown, shutdown_signal};
@@ -66,12 +66,12 @@ pub use crate::security_http::*;
 pub use authentication::login::{parse_account_id_bytes, require_admin_any};
 
 /// HTTPS 入口唯一真源；宿主通过 --describe 向节点公开。 / HTTPS is the only true source of the entrance; the host is open to the node through --describe.
-pub const PLATFORM_HOST: &str = "onchina.crcfrcn.com";
-/// 宿主在本次选中的局域网地址上监听此端口。 / The host listens to this port on the LAN address selected this time.
-pub const PLATFORM_PORT: u16 = 1988;
+pub const PLATFORM_HOST: &str = "onstate.crcfrcn.com";
+/// 公开 HTTPS 端口，节点管理的宿主使用独立回环端口。
+pub const PLATFORM_PORT: u16 = 443;
 /// 浏览器、Passkey 与调用方共用的完整 HTTPS 入口。 / The complete HTTPS entrance shared by the browser, Password and the caller.
 pub fn platform_url() -> String {
-    format!("https://{}:{}/", PLATFORM_HOST, PLATFORM_PORT)
+    format!("https://{PLATFORM_HOST}/")
 }
 
 /// 私权工作台使用独立 HTTPS 会话。

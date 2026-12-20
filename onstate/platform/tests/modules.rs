@@ -269,13 +269,13 @@ macro_rules! module_process_tests {
             let untrusted = reqwest::Client::builder()
                 .no_proxy()
                 .https_only(true)
-                .resolve("onchina.crcfrcn.com", fixture.address)
+                .resolve("onstate.crcfrcn.com", fixture.address)
                 .timeout(Duration::from_secs(2))
                 .build()
                 .unwrap();
             assert!(untrusted
                 .get(format!(
-                    "https://onchina.crcfrcn.com:{}/api/health",
+                    "https://onstate.crcfrcn.com:{}/api/health",
                     fixture.address.port()
                 ))
                 .send()
@@ -537,6 +537,13 @@ macro_rules! module_process_tests {
             assert!(!root.join("gmb").exists());
             assert!(!root.join("gmb.dev").exists());
             std::fs::remove_dir_all(root).unwrap();
+        }
+
+        #[tokio::test]
+        async fn absent_module_reports_load_stage() {
+            let catalog = ModuleCatalog::new(None);
+            let error = catalog.start("judicial", "unused").await.expect_err("module is absent");
+            assert_eq!(error.stage, "load");
         }
 
         #[test]

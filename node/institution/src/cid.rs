@@ -109,7 +109,7 @@ fn onstate_client(
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none());
     match nodedesktop::cid::local_platform_address() {
-        Some(address) => client.resolve(&deployment.host, address),
+        Some(address) => client.resolve(&deployment.host, std::net::SocketAddr::new(address.ip(), deployment.port)),
         None => client,
     }
 }

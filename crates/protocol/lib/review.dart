@@ -803,8 +803,8 @@ class PayloadDecoder {
       if (expectedAction == 'grandpa_key_approval') {
         return _decodeGrandpaApproval(raw);
       }
-      if (expectedAction == 'self_registration_name') {
-        return _decodeSelfRegistrationName(raw);
+      if (expectedAction == 'self_registration_approval') {
+        return _decodeSelfRegistrationApproval(raw);
       }
       if (expectedAction == 'institution_appointment_approval') {
         return _decodeInstitutionAppointment(raw, approval: true);
@@ -2720,48 +2720,9 @@ class PayloadDecoder {
         ? code : part.substring(0, 3);
   }
 
-  // 姓名证明复用 Runtime 的字段顺序及账户和岗位绑定。
-  // Review the Runtime proof fields in the same order, including the account and role.
-  static (Map<String, String>, int)? _readRegistrationAttester(Uint8List bytes, int offset) {
-    final registrar = _readCidNumber(bytes, offset);
-    if (registrar == null || !RegExp(r'^[A-Z0-9]{5}-(CREG|FRG[01])[A-Z0-9]-').hasMatch(registrar.$1)) return null;
-    final role = _readRoleCode(bytes, registrar.$2);
-    if (role == null || role.$2 + 40 > bytes.length) return null;
-    final issuer = registrar.$1.split('-')[1];
-    if (role.$1 != (issuer.startsWith('CREG') ? 'CITY_REGISTRY_COMMISSIONER' : 'FEDERAL_REGISTRY_COMMISSIONER')) return null;
-    final account = _bytesToLowerHex(bytes.sublist(role.$2, role.$2 + 32));
-    final expiry = _readUnsignedU64(bytes, role.$2 + 32);
-    if (_isZeroWallet(account) || expiry == BigInt.zero) return null;
-    return ({
-      'actor_cid_number': registrar.$1,
-      'actor_role_code': role.$1,
-      'account_id': account,
-      'authorization_expires_at': expiry.toString(),
-    }, role.$2 + 40);
-  }
-
-  static DecodedPayload? _decodeSelfRegistrationName(Uint8List bytes) {
-    final family = _readInstitutionName(bytes, 64);
-    if (family == null) return null;
-    final given = _readInstitutionName(bytes, family.$2);
-    if (given == null) return null;
-    final person = _readCidNumber(bytes, given.$2);
-    if (person == null || !_isConfigurationPerson(person.$1)) return null;
-    final attester = _readRegistrationAttester(bytes, person.$2);
-    if (attester == null || attester.$2 != bytes.length) return null;
-    return DecodedPayload(action: 'self_registration_name', summary: family.$1 + given.$1, fields: {
-      'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
-      'archive_commitment': _bytesToLowerHex(bytes.sublist(32, 64)),
-      'cid_number': person.$1,
-      'family_name': family.$1,
-      'given_name': given.$1,
-      ...attester.$1,
-    });
-  }
-
-  // 31:7 的可选上级与姓名证明在管理员名单之前。 / Optional parent and name proof precede the 31:7 administrator list.
-  static DecodedPayload? _decodeSelfRegistration(Uint8List bytes) {
-    final cid = _readCidNumber(bytes, 2);
+  // 自主登记交易和管理员签名共用机构、属地和法定代表人的审阅字段。
+  static (Map<String, String>, int)? _readSelfRegistration(Uint8List bytes, int start) {
+    final cid = _readCidNumber(bytes, start);
     if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
     final kind = _registrationKind(cid.$1);
     if (!InstitutionCode.isPrivateLegal(kind) && !InstitutionCode.isUnincorporated(kind)) return null;
@@ -2790,29 +2751,61 @@ class PayloadDecoder {
     if (representative == null || !_isConfigurationPerson(representative.$1)) return null;
     fields['representative_person_cid'] = representative.$1;
     offset = representative.$2;
-    if (offset >= bytes.length) return null;
-    final proof = bytes[offset++];
-    if (proof == 1) {
-      final attester = _readRegistrationAttester(bytes, offset);
-      if (attester == null) return null;
-      final end = _readProofs(bytes, attester.$2, 1);
-      if (end == null) return null;
-      fields.addAll(attester.$1..remove('account_id'));
-      offset = end;
-    } else if (proof != 0) {
-      return null;
+    return (fields, offset);
+  }
+
+  static const _minimumRegistrationAdministrators = 2;
+
+  static DecodedPayload? _decodeSelfRegistrationApproval(Uint8List bytes) {
+    final registration = _readSelfRegistration(bytes, 32);
+    if (registration == null || registration.$2 + 40 > bytes.length) return null;
+    final (fields, start) = registration;
+    final expiry = _readU64Le(bytes, start + 32);
+    final (count, size) = _decodeCompactU32(bytes, start + 40);
+    if (size == 0 || count < _minimumRegistrationAdministrators || count > 1989) return null;
+    var offset = start + 40 + size;
+    final people = <String, String>{};
+    for (var i = 0; i < count; i++) {
+      final person = _readCidNumber(bytes, offset);
+      if (person == null || !_isConfigurationPerson(person.$1) || people.containsKey(person.$1) ||
+          person.$2 + 32 > bytes.length) return null;
+      people[person.$1] = _bytesToLowerHex(bytes.sublist(person.$2, person.$2 + 32));
+      offset = person.$2 + 32;
     }
-    final (count, size) = _decodeCompactU32(bytes, offset);
-    if (size == 0 || count > 1989) return null;
-    offset += size;
+    if (offset + 4 != bytes.length) return null;
+    final index = ByteData.sublistView(bytes).getUint32(offset, Endian.little);
+    if (index >= people.length) return null;
+    final person = people.entries.elementAt(index);
+    return DecodedPayload(action: 'self_registration_approval', summary: fields['full_name']!, fields: {
+      ...fields,
+      'genesis_hash': _bytesToLowerHex(bytes.sublist(0, 32)),
+      'signing_person_cid': person.key,
+      'actor_role_code': 'SYSTEM_ADINISTRATOR',
+      'account_id': person.value,
+      'authorization_expires_at': expiry.toString(),
+      'governance_detail': '系统管理员：${people.keys.join('、')}',
+    });
+  }
+
+  static DecodedPayload? _decodeSelfRegistration(Uint8List bytes) {
+    final registration = _readSelfRegistration(bytes, 2);
+    if (registration == null || registration.$2 + 8 > bytes.length) return null;
+    final (fields, start) = registration;
+    final (count, size) = _decodeCompactU32(bytes, start + 8);
+    if (size == 0 || count < _minimumRegistrationAdministrators || count > 1989) return null;
+    var offset = start + 8 + size;
     final people = <String>{};
     for (var i = 0; i < count; i++) {
       final person = _readCidNumber(bytes, offset);
-      if (person == null || !_isConfigurationPerson(person.$1) || !people.add(person.$1)) return null;
-      offset = person.$2;
+      if (person == null || !_isConfigurationPerson(person.$1) || !people.add(person.$1) ||
+          person.$2 + 32 > bytes.length) return null;
+      final end = _readProofs(bytes, person.$2 + 32, 1);
+      if (end == null) return null;
+      offset = end;
     }
     if (!_hasValidSigningTail(bytes, offset)) return null;
-    fields['governance_detail'] = people.isEmpty ? '系统管理员空缺' : '系统管理员：${people.join('、')}';
+    fields['authorization_expires_at'] = _readU64Le(bytes, start).toString();
+    fields['governance_detail'] = '系统管理员：${people.join('、')}';
     return DecodedPayload(action: 'self_registration', summary: fields['full_name']!, fields: fields);
   }
 
@@ -6528,15 +6521,15 @@ class QrReviewService {
       }
     }
 
-    if (decoded.action == 'self_registration_name' || decoded.action == 'self_registration') {
-      final proofExpiry = decoded.fields['authorization_expires_at'];
+    if (decoded.action == 'self_registration_approval' || decoded.action == 'self_registration') {
+      final registrationExpiry = decoded.fields['authorization_expires_at'];
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
-      final expiry = proofExpiry == null ? null : int.tryParse(proofExpiry);
-      if (network == null || (proofExpiry != null && (expiry == null || expiry <= now)) ||
-          (decoded.action == 'self_registration_name' &&
-              (decoded.fields['account_id'] != body.signerAccountId || body.expiresAt == null || body.expiresAt! > (expiry ?? 0)))) {
+      final expiry = registrationExpiry == null ? null : int.tryParse(registrationExpiry);
+      if (network == null || (expiry == null || expiry <= now) ||
+          (decoded.action == 'self_registration_approval' &&
+              (decoded.fields['account_id'] != body.signerAccountId || body.expiresAt == null || body.expiresAt != expiry))) {
         return OfflineSignVerification(decoded: decoded, status: SignDecisionStatus.reject,
-          actionLabel: qrActionLabel, rejectReason: context.formatText('自主注册姓名证明的账户、链或期限无效'));
+          actionLabel: qrActionLabel, rejectReason: context.formatText('自主注册签名的账户、链或期限无效'));
       }
     }
 
@@ -6889,8 +6882,8 @@ Uint8List qrSigningBytes(
   if (action == QrActions.systemAppointmentApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('manage-appointment'), ...payload]));
   }
-  if (GeneratedQrActionRegistry.actionCodeForKey('self_registration_name') == action) {
-    return _qrDigest(Uint8List.fromList([...ascii.encode('private-self-registration-name-v1'), ...payload]));
+  if (GeneratedQrActionRegistry.actionCodeForKey('self_registration_approval') == action) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('private-registration-approval-v1'), ...payload]));
   }
   if (action == QrActions.grandpaKeyApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('manage-grandpa-key-approval'), ...payload]));

@@ -290,10 +290,17 @@ fn configuration_quorum_accepts_representative_majority_or_all_administrators() 
         person: vec![person],
     };
     let legal = make(LR, 9);
-    let mut roster = vec![legal.clone()];
-    roster.extend((1..=3).map(|person| make(ADMIN, person)));
+    let mut roster = vec![legal.clone(), make(ADMIN, 1)];
     assert_eq!(configuration_threshold(&roster), None);
-    roster.push(make(ADMIN, 4));
+    roster.push(make(ADMIN, 2));
+    assert_eq!(configuration_threshold(&roster), Some(2));
+    let signed = |entries: &[ConfigurationSigner]| entries.iter().cloned().collect();
+    assert!(configuration_quorum(&roster, &signed(&roster[..2])));
+    assert!(configuration_quorum(&roster, &signed(&roster[1..])));
+    assert!(!configuration_quorum(&roster, &signed(&roster[..1])));
+    assert!(configuration_quorum(&roster[1..], &signed(&roster[1..])));
+    assert!(!configuration_quorum(&roster[1..], &signed(&roster[1..2])));
+    roster.extend((3..=4).map(|person| make(ADMIN, person)));
     assert!(configuration_quorum(
         &roster,
         &[legal.clone(), make(ADMIN, 1), make(ADMIN, 2)]

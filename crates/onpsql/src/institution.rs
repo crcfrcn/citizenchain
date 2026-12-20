@@ -99,11 +99,6 @@ impl ApplicationStore<'_> {
                 request_id TEXT PRIMARY KEY, module_id TEXT NOT NULL, flow_id TEXT NOT NULL,
                 chain_hash TEXT NOT NULL, nonce_value BIGINT NOT NULL, signing_hash TEXT NOT NULL,
                 expires_at BIGINT NOT NULL, state_data JSONB, attempt_data JSONB
-             );
-             CREATE TABLE IF NOT EXISTS onapp.proof (
-                module_id TEXT NOT NULL, flow_id TEXT NOT NULL, chain_hash TEXT NOT NULL,
-                person_cid TEXT NOT NULL, signed_name JSONB NOT NULL, expires_at BIGINT NOT NULL,
-                PRIMARY KEY (module_id, flow_id, chain_hash, person_cid)
              );",
             )
             .map_err(|error| error.to_string())
@@ -222,42 +217,6 @@ impl ApplicationStore<'_> {
             .map(|_| ())
             .map_err(|error| error.to_string())
         })
-    }
-
-    pub fn put_name(
-        &self,
-        flow: &str,
-        cid: &str,
-        packet: &serde_json::Value,
-        now: i64,
-        expires: i64,
-    ) -> Result<(), String> {
-        self.db.with_client(|db| {
-            let mut tx = db.transaction().map_err(|error| error.to_string())?;
-            tx.execute("DELETE FROM onapp.proof WHERE expires_at <= $1", &[&now])
-                .map_err(|error| error.to_string())?;
-            tx.execute(
-                "INSERT INTO onapp.proof VALUES($1,$2,$3,$4,$5,$6)
-                 ON CONFLICT (module_id,flow_id,chain_hash,person_cid)
-                 DO UPDATE SET signed_name=EXCLUDED.signed_name,expires_at=EXCLUDED.expires_at",
-                &[&self.module, &flow, &self.chain, &cid, &packet, &expires],
-            )
-            .map_err(|error| error.to_string())?;
-            tx.commit().map_err(|error| error.to_string())
-        })
-    }
-
-    pub fn name(
-        &self,
-        flow: &str,
-        cid: &str,
-        now: i64,
-    ) -> Result<Option<serde_json::Value>, String> {
-        self.db.with_client(|db| db.query_opt(
-                "SELECT signed_name FROM onapp.proof
-             WHERE module_id=$1 AND flow_id=$2 AND chain_hash=$3 AND person_cid=$4 AND expires_at>$5",
-            &[&self.module, &flow, &self.chain, &cid, &now],
-        ).map(|row| row.map(|record| record.get(0))).map_err(|error| error.to_string()))
     }
 
     pub fn prepare_registration(

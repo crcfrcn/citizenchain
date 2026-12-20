@@ -5,8 +5,8 @@ use crate::cid::validate_base_url as endpoint;
 #[test]
 fn https_base_urls_preserve_the_explicit_origin() {
     for url in [
-        "https://onchina.crcfrcn.com:1988",
-        "https://127.0.0.1:1988",
+        "https://onstate.crcfrcn.com",
+        "https://127.0.0.1",
         "https://example.com/prefix",
     ] {
         assert_eq!(endpoint(url).unwrap(), url);

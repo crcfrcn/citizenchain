@@ -84,6 +84,7 @@ fn checkpoint_state() -> ClientState {
         authorities: crosschain::proof::data::authorities(1),
         set_id: 0,
         pending: None,
+        rule: genesis::core_const::FinalityRule::Standard,
     }
 }
 #[test]

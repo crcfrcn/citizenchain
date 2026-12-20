@@ -25,7 +25,7 @@ export default defineConfig(async (): Promise<UserConfig> => ({
   ssr: { noExternal: ['language', '@gmb/protocol', 'qrcode.react'] },
   define: { __SIGNING_QR_LIFETIME_SECONDS__: signingLifetime[1], __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
   resolve: { dedupe: ['react', 'react-dom', 'intl-messageformat'] },
-  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url))] } },
+  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../onapp/tuyustaff/tuyu_logo.png', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url))] } },
   test: {
     environment: 'jsdom',
     env: {ONSTATE_TEST_DOM: createRequire(resolve(testRoot, 'package.json')).resolve('jsdom')},

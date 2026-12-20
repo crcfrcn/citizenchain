@@ -11,9 +11,8 @@ use nodedesktop::cid::{
     onstate_binary_path, record_local_platform_address,
 };
 use serde::Deserialize;
-use std::collections::BTreeSet;
-#[cfg(target_os = "macos")]
 use std::{collections::BTreeMap, sync::mpsc};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::ffi::OsString;
 use std::io::Write;
 use std::net::SocketAddr;
@@ -22,7 +21,7 @@ use std::path::PathBuf;
 use std::process::Child;
 use std::process::Command;
 use std::process::Stdio;
-use std::sync::Mutex;
+use std::sync::{Mutex, RwLock};
 use std::time::Duration;
 use std::time::Instant;
 use tauri::AppHandle;
@@ -31,7 +30,9 @@ use zeroize::Zeroizing;
 
 // 宿主共用 HTTPS 和数据库连接。每个模块只响应节点父管道上的独立启动请求。
 static ONSTATE_CHILD: Mutex<Option<Child>> = Mutex::new(None);
-static MODULE_ERRORS: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+type StartWaiter = (String, mpsc::SyncSender<Result<(), String>>);
+static MODULE_STARTS: Mutex<BTreeMap<String, StartWaiter>> = Mutex::new(BTreeMap::new());
+static START_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
 pub(crate) const MODULES: [(&str, &str, bool); 4] = [
     ("citizenpay", "公民付", true),
@@ -40,9 +41,8 @@ pub(crate) const MODULES: [(&str, &str, bool); 4] = [
     ("judicial", "司法院", false),
 ];
 
-#[cfg(target_os = "macos")]
+static INSTALL_SCOPE: RwLock<()> = RwLock::new(());
 static MODULE_UPDATES: Mutex<BTreeMap<String, mpsc::SyncSender<Result<(), String>>>> = Mutex::new(BTreeMap::new());
-#[cfg(target_os = "macos")]
 static UPDATE_SEQUENCE: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 static ONSTATE_ERROR: Mutex<Option<String>> = Mutex::new(None);
@@ -52,14 +52,14 @@ fn startup_error() -> Option<String> {
     ONSTATE_ERROR.lock().ok().and_then(|value| value.clone())
 }
 
-fn parse_listen_address(value: &str, port: u16) -> Option<SocketAddr> {
+fn parse_listen_address(value: &str) -> Option<SocketAddr> {
     let address: SocketAddr = value.parse().ok()?;
-    (address.port() == port && matches!(address.ip(), std::net::IpAddr::V4(ip) if ip.is_private()))
+    (address.port() >= 1024 && address.ip() == std::net::Ipv4Addr::LOCALHOST)
         .then_some(address)
 }
 
 /// 只读取宿主公开的监听地址和去敏错误。 / Read only the listening addresses and sanitized errors exposed by the host.
-fn capture_startup_events(stdout: std::process::ChildStdout, pid: u32, port: u16) {
+fn capture_startup_events(app: AppHandle, stdout: std::process::ChildStdout, pid: u32, host: &'static str, epoch: u64) {
     std::thread::spawn(move || {
         use std::io::Read;
         let mut reader = stdout;
@@ -77,21 +77,23 @@ fn capture_startup_events(stdout: std::process::ChildStdout, pid: u32, port: u16
                             if let Some(address) = value
                                 .get("onstate_listening")
                                 .and_then(|value| value.as_str())
-                                .and_then(|value| parse_listen_address(value, port))
+                                .and_then(parse_listen_address)
                             {
-                                record_local_platform_address(pid, address);
-                            }
-                            if let Some(id) = value.get("onstate_module_failed").and_then(|v| v.as_str()) {
-                                if ONSTATE_PID.load(std::sync::atomic::Ordering::Acquire) == pid
-                                    && MODULES.iter().any(|(module, _, _)| *module == id)
-                                {
-                                    if let Ok(mut failures) = MODULE_ERRORS.lock() {
-                                        failures.insert(id.to_owned());
+                                if ONSTATE_PID.load(Ordering::Acquire) == pid {
+                                    match crate::on::publish_https(host, "onstate", epoch, Some(address)) {
+                                        Ok(()) => record_local_platform_address(pid, address),
+                                        Err(error) => {
+                                            if let Ok(mut slot) = ONSTATE_ERROR.lock() {
+                                                *slot = Some(error);
+                                            }
+                                        }
                                     }
                                 }
                             }
-                            #[cfg(target_os = "macos")]
-                            if let Some(request) = value.get("onstate_update").and_then(|v| v.as_str()) {
+                            if ONSTATE_PID.load(Ordering::Acquire) == pid {
+                                receive_module_start(&app, &value);
+                            }
+                                                        if let Some(request) = value.get("onstate_update").and_then(|v| v.as_str()) {
                                 if ONSTATE_PID.load(std::sync::atomic::Ordering::Acquire) == pid {
                                     if let Ok(mut updates) = MODULE_UPDATES.lock() {
                                         if let Some(send) = updates.remove(request) {
@@ -127,14 +129,73 @@ fn capture_startup_events(stdout: std::process::ChildStdout, pid: u32, port: u16
                 }
             }
         }
-        #[cfg(target_os = "macos")]
-        if ONSTATE_PID.load(std::sync::atomic::Ordering::Acquire) == pid {
-            if let Ok(mut updates) = MODULE_UPDATES.lock() {
+        if ONSTATE_PID.load(Ordering::Acquire) == pid {
+            let _ = crate::on::publish_https(host, "onstate", epoch, None);
+            if let Ok(mut starts) = MODULE_STARTS.lock() {
+                starts.clear();
+            }
+                        if let Ok(mut updates) = MODULE_UPDATES.lock() {
                 updates.clear();
             }
         }
         end_local_platform(pid);
     });
+}
+
+#[derive(Deserialize)]
+struct StartReceipt {
+    onstate_module: String,
+    request: String,
+    failure: Option<StartFailure>,
+}
+
+#[derive(Deserialize)]
+struct StartFailure {
+    stage: String,
+    reason: String,
+}
+
+fn module_start_result(receipt: &StartReceipt) -> Option<Result<(), String>> {
+    if !MODULES.iter().any(|(id, _, _)| *id == receipt.onstate_module)
+        || receipt.request.len() != 32
+        || !receipt.request.bytes().all(|byte| byte.is_ascii_hexdigit())
+    {
+        return None;
+    }
+    Some(match &receipt.failure {
+        None => Ok(()),
+        Some(failure) if matches!(failure.stage.as_str(), "load" | "bind" | "spawn" | "exit" | "health" | "publish")
+            && failure.reason.len() <= 256 && !failure.reason.chars().any(char::is_control) =>
+        {
+            Err(format!("{}: {}", failure.stage, failure.reason))
+        }
+        Some(_) => return None,
+    })
+}
+
+fn receive_module_start(app: &AppHandle, value: &serde_json::Value) {
+    if value.get("onstate_module").is_none() {
+        return;
+    }
+    let Ok(receipt) = serde_json::from_value::<StartReceipt>(value.clone()) else {
+        return;
+    };
+    let Some(result) = module_start_result(&receipt) else {
+        return;
+    };
+    if let Err(reason) = &result {
+        let action = format!("onstate_start_{}", receipt.onstate_module);
+        if let Err(error) = nodedesktop::security::append_audit_log(app, &action, reason) {
+            eprintln!("[onstate] 无法写入模块启动记录: {error}");
+        }
+    }
+    if let Ok(mut starts) = MODULE_STARTS.lock() {
+        if starts.get(&receipt.request).is_some_and(|(id, _)| id == &receipt.onstate_module) {
+            if let Some((_, sender)) = starts.remove(&receipt.request) {
+                let _ = sender.try_send(result);
+            }
+        }
+    }
 }
 
 /// 只解析模块路径，不创建目录、扫描软件或安装模块。 / Only parse the module path, do not create a directory, scan the software or install the module.
@@ -226,7 +287,8 @@ fn run_onstate_key_command(
     action: &str,
     key: Option<&str>,
 ) -> Result<String, String> {
-    let binary = onstate_binary_path(app).ok_or("未找到链上中国平台二进制")?;
+    let binary = active_platform(app)?.as_deref().map(|path| nodecontrol::module::program(path, "onstate"))
+        .or_else(|| onstate_binary_path(app)).ok_or("未找到链上中国平台二进制")?;
     let mut cmd = Command::new(binary);
     cmd.arg(action)
         .stdin(if key.is_some() {
@@ -353,19 +415,39 @@ fn start_onstate(app: &AppHandle, child_slot: &mut Option<Child>) -> Result<(), 
     if child_slot.is_some() {
         return Ok(());
     }
+    let installed = active_platform(app)?;
+    spawn_onstate(app, child_slot, installed.as_deref())
+}
+
+fn package_root(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
+    Ok(nodedesktop::security::national_data_dir(app)?.join("onstate/packages").join(id))
+}
+
+fn active_platform(app: &AppHandle) -> Result<Option<PathBuf>, String> {
+    let root = package_root(app, "onstate")?;
+    nodecontrol::module::active(&root, "onstate")?.map(|(version, _)| {
+        nodecontrol::module::candidate(&root, "onstate", &version)
+    }).transpose()
+}
+
+fn spawn_onstate(app: &AppHandle, child_slot: &mut Option<Child>, installed: Option<&Path>) -> Result<(), String> {
     let deployment = deployment(app)?;
+    let epoch = crate::on::node_epoch();
+    if deployment.port != crate::on::HTTPS_PORT {
+        return Err("链上中国入口端口与节点不一致".into());
+    }
+    crate::on::register_https(&deployment.host, "onstate", epoch, None)?;
     // 只拥有本次子进程；端口占用由宿主启动失败反馈，不按名称终止其他实例。 / Only this sub-process is owned; the port occupation is feedback by the host's startup failure, and other instances are not terminated by name.
     if let Ok(mut error) = ONSTATE_ERROR.lock() {
         *error = None;
-    }
-    if let Ok(mut errors) = MODULE_ERRORS.lock() {
-        errors.clear();
     }
     // OnState 启动入口依赖链 RPC 读取 genesis hash 和链上投影。节点线程存在但 / OnState starts the entrance dependent chain RPC to read genesis hash and on-chain projection. Node thread exists but
     // 创世 state 尚未物化完成时,这里必须 fail-fast,避免子进程启动后 panic。 / When the creation state has not been materialized, it must fail-fast here to avoid panic after the sub-process starts.
     nodedesktop::rpc::wait_for_local_rpc_ready(Duration::from_secs(3), || Ok(()))
         .map_err(|err| format!("链上中国平台启动前检查失败: 本机区块链 RPC 尚未就绪。{err}"))?;
-    let Some(binary) = onstate_binary_path(app) else {
+    let binary = installed.map(|path| nodecontrol::module::program(path, "onstate"))
+        .or_else(|| onstate_binary_path(app));
+    let Some(binary) = binary else {
         return Err("未找到链上中国平台二进制;开发期请先执行 cargo build -p onstate".to_string());
     };
     let mut cmd = Command::new(&binary);
@@ -373,18 +455,21 @@ fn start_onstate(app: &AppHandle, child_slot: &mut Option<Child>) -> Result<(), 
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
     apply_onstate_env(app, &mut cmd)?;
+    if let Some(package) = installed {
+        cmd.env("ONSTATE_FRONTEND_DIST", nodecontrol::module::resources(package).join("frontend"));
+    }
     match cmd.spawn() {
         Ok(mut child) => {
             let pid = child.id();
             begin_local_platform(pid);
             ONSTATE_PID.store(pid, std::sync::atomic::Ordering::Release);
             if let Some(stdout) = child.stdout.take() {
-                capture_startup_events(stdout, pid, deployment.port);
+                capture_startup_events(app.clone(), stdout, pid, &deployment.host, epoch);
             }
             eprintln!("[onstate] 已启动 onstate 控制台子进程 pid={}", child.id());
             *child_slot = Some(child);
             // 公民付随公共宿主启停，不依赖设置文件或用户点击。
-            send_module(child_slot, "citizenpay")
+            send_module(child_slot, "citizenpay", &start_request_id())
         }
         Err(err) => Err(format!("启动链上中国平台子进程失败:{err}")),
     }
@@ -416,12 +501,16 @@ pub(crate) fn stop_onstate_checked() -> Result<(), String> {
     let mut guard = ONSTATE_CHILD
         .lock()
         .map_err(|error| format!("获取链上中国平台子进程锁失败:{error}"))?;
-    if let Some(child) = guard.as_mut() {
+    stop_platform_child(&mut guard)
+}
+
+fn stop_platform_child(slot: &mut Option<Child>) -> Result<(), String> {
+    if let Some(child) = slot.as_mut() {
         drop(child.stdin.take());
         // 覆盖HTTPS排空10秒、模块排空12秒及启动中说明读取的退出收尾。 / Cover the exit of HTTPS emptying for 10 seconds, module emptying for 12 seconds, and the exit and closing of the instructions read in the start-up.
         wait_onstate_exit(child, Duration::from_secs(40))?;
         end_local_platform(child.id());
-        *guard = None;
+        *slot = None;
         eprintln!("[onstate] 已确认宿主及模块退出");
     }
     ONSTATE_PID.store(0, std::sync::atomic::Ordering::Release);
@@ -439,7 +528,12 @@ pub(crate) fn stop_onstate() {
 }
 
 /// 健康信息只识别宿主及原四个公开快捷入口，不消费模块SDK版本或私有安装清单。 / Health information only identifies the host and the original four public shortcuts, and does not consume the module SDK version or private installation list.
+#[cfg(test)]
 fn parse_health_modules(bytes: &[u8]) -> Result<Vec<String>, String> {
+    Ok(parse_running_modules(bytes)?.into_iter().filter(|id| is_onstate_shortcut(id)).collect())
+}
+
+fn parse_running_modules(bytes: &[u8]) -> Result<Vec<String>, String> {
     #[derive(Deserialize)]
     struct HealthModule {
         id: String,
@@ -473,7 +567,7 @@ fn parse_health_modules(bytes: &[u8]) -> Result<Vec<String>, String> {
         .modules
         .into_iter()
         .map(|module| module.id)
-        .filter(|id| is_onstate_shortcut(id))
+        .filter(|id| MODULES.iter().any(|(known, _, _)| id == known))
         .collect())
 }
 
@@ -488,8 +582,12 @@ fn onstate_health_modules(app: &AppHandle, address: SocketAddr) -> Result<Vec<St
         .resolve(&deployment.host, address)
         .build()
         .map_err(|e| format!("创建链上中国健康检查客户端失败:{e}"))?;
+    let mut endpoint = reqwest::Url::parse(&deployment.url)
+        .map_err(|_| "链上中国入口无效")?;
+    endpoint.set_port(Some(address.port())).map_err(|_| "链上中国回环端口无效")?;
+    endpoint.set_path("/api/health");
     let response = client
-        .get(format!("{}api/health", deployment.url))
+        .get(endpoint)
         .send()
         .map_err(|_| "链上中国可信 HTTPS 健康检查失败".to_string())?;
     if !response.status().is_success() {
@@ -498,7 +596,7 @@ fn onstate_health_modules(app: &AppHandle, address: SocketAddr) -> Result<Vec<St
     let bytes = response
         .bytes()
         .map_err(|_| "链上中国健康检查响应无效".to_string())?;
-    parse_health_modules(&bytes)
+    parse_running_modules(&bytes)
 }
 
 fn is_onstate_shortcut(module_id: &str) -> bool {
@@ -517,48 +615,68 @@ fn onstate_module_entry(
     Ok(base)
 }
 
-fn send_module(child: &mut Option<Child>, id: &str) -> Result<(), String> {
+fn start_request_id() -> String {
+    let sequence = START_SEQUENCE.fetch_add(1, Ordering::Relaxed);
+    format!("{:016x}{sequence:016x}", std::process::id())
+}
+
+fn send_module(child: &mut Option<Child>, id: &str, request: &str) -> Result<(), String> {
     let input = child.as_mut().and_then(|child| child.stdin.as_mut()).ok_or("模块启动通道不可用")?;
-    writeln!(input, "{id}").map_err(|error| error.to_string())
+    writeln!(input, "{}", serde_json::json!({"module": id, "request": request}))
+        .map_err(|error| error.to_string())
 }
 
 pub(crate) fn start_platform(app: &AppHandle, epoch: u64) -> Result<(), String> {
     let mut child = ONSTATE_CHILD.lock().map_err(|_| "无法锁定链上中国进程")?;
-    if !crate::onapp::current(epoch) {
+    if !crate::on::current(epoch) {
         return Err("公民链节点尚未就绪".into());
     }
     start_onstate(app, &mut child)
 }
 
-pub(crate) fn request_module(app: &AppHandle, id: &str, epoch: u64) -> Result<(), String> {
+fn request_module(app: &AppHandle, id: &str, request: &str, epoch: u64) -> Result<(), String> {
     if !MODULES.iter().any(|(module, _, _)| *module == id) {
         return Err("未知的链上中国模块".into());
     }
     let mut child = ONSTATE_CHILD.lock().map_err(|_| "无法锁定链上中国进程")?;
-    if !crate::onapp::current(epoch) {
+    if !crate::on::current(epoch) {
         return Err("公民链节点尚未就绪".into());
     }
     start_onstate(app, &mut child)?;
-    MODULE_ERRORS.lock().map_err(|_| "无法读取模块启动结果")?.remove(id);
-    send_module(&mut child, id)
+    send_module(&mut child, id, request)
 }
 
-#[cfg(target_os = "macos")]
+pub(crate) fn start_defaults(app: &AppHandle, epoch: u64, enabled: &std::collections::BTreeSet<String>) -> Result<(), String> {
+    start_platform(app, epoch)?;
+    for (id, _, fixed) in MODULES {
+        if !fixed && enabled.contains(id) {
+            request_module(app, id, &start_request_id(), epoch)?;
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn listen_for_install(app: AppHandle) -> Result<(), String> {
     let root = nodedesktop::security::national_data_dir(&app)?.join("onstate/packages");
-    for (id, _, _) in MODULES {
+    for id in std::iter::once("onstate").chain(MODULES.map(|(id, _, _)| id)) {
         crate::onapp::listen_for_module_install(app.clone(), id.into(), root.join(id), install_module)?;
     }
     Ok(())
 }
 
-#[cfg(target_os = "macos")]
-fn install_module(app: &AppHandle, id: &str, version: &str) -> Result<(), String> {
+pub(crate) fn install_module(app: &AppHandle, id: &str, version: &str) -> Result<(), String> {
     let version = crate::onapp::version_dir(version)?;
-    let epoch = crate::onapp::node_epoch();
-    if !crate::onapp::current(epoch) {
+    let epoch = crate::on::node_epoch();
+    if !crate::on::current(epoch) {
         return Err("公民链节点尚未就绪".into());
     }
+    let root = package_root(app, id)?;
+    let candidate = nodecontrol::module::candidate(&root, id, version)?;
+    if id == "onstate" {
+        let _exclusive = INSTALL_SCOPE.write().map_err(|_| "无法锁定基础宿主更新")?;
+        return install_platform(app, &root, version, &candidate, epoch);
+    }
+    let _shared = INSTALL_SCOPE.read().map_err(|_| "无法锁定模块更新")?;
     let sequence = UPDATE_SEQUENCE.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let request = format!("{:016x}{sequence:016x}", std::process::id());
     let (send, receive) = mpsc::sync_channel(1);
@@ -566,7 +684,7 @@ fn install_module(app: &AppHandle, id: &str, version: &str) -> Result<(), String
     let result = (|| {
         {
             let mut child = ONSTATE_CHILD.lock().map_err(|_| "无法锁定链上中国进程")?;
-            if !crate::onapp::current(epoch) {
+            if !crate::on::current(epoch) {
                 return Err("节点正在停止".into());
             }
             start_onstate(app, &mut child)?;
@@ -582,6 +700,66 @@ fn install_module(app: &AppHandle, id: &str, version: &str) -> Result<(), String
     result
 }
 
+fn wait_running_modules(
+    app: &AppHandle, child: &mut Option<Child>, epoch: u64, required: &[String],
+) -> Result<Vec<String>, String> {
+    let deadline = Instant::now() + Duration::from_secs(180);
+    while crate::on::current(epoch) && Instant::now() < deadline {
+        reap_finished_child(child);
+        if child.is_none() {
+            break;
+        }
+        if let Some(address) = local_platform_address() {
+            if let Ok(running) = onstate_health_modules(app, address) {
+                if required.iter().all(|id| running.contains(id)) {
+                    return Ok(running);
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+    Err(startup_error().unwrap_or_else(|| "链上中国宿主或模块未就绪".into()))
+}
+
+fn install_platform(app: &AppHandle, root: &Path, version: &str, candidate: &Path, epoch: u64) -> Result<(), String> {
+    let mut child = ONSTATE_CHILD.lock().map_err(|_| "无法锁定链上中国进程")?;
+    if !crate::on::current(epoch) { return Err("公民链节点尚未就绪".into()); }
+    reap_finished_child(&mut child);
+    let mut running = if child.is_some() {
+        wait_running_modules(app, &mut child, epoch, &[])?
+    } else { Vec::new() };
+    running.retain(|id| id != "citizenpay");
+    let previous = active_platform(app)?;
+    let restore = |child: &mut Option<Child>, package: Option<&Path>| {
+        if !crate::on::current(epoch) { return Err("节点正在停止".into()); }
+        spawn_onstate(app, child, package)?;
+        for id in &running {
+            send_module(child, id, &start_request_id())?;
+        }
+        let mut required = running.clone();
+        required.push("citizenpay".into());
+        wait_running_modules(app, child, epoch, &required).map(|_| ())
+    };
+    let host = deployment(app)?.host.as_str();
+    crate::on::register_https(host, "onstate", epoch, None)?;
+    crate::on::publish_https(host, "onstate", epoch, None)?;
+    stop_platform_child(&mut child)?;
+    let result = restore(&mut child, Some(candidate)).and_then(|()| {
+        if !crate::on::current(epoch) { return Err("节点正在停止".into()); }
+        nodedesktop::security::write_text_atomic(&root.join("current"), version)
+    });
+    if let Err(error) = result {
+        reap_finished_child(&mut child);
+        stop_platform_child(&mut child).map_err(|stop| format!("{error}；候选宿主退出失败：{stop}"))?;
+        if crate::on::current(epoch) {
+            restore(&mut child, previous.as_deref()).map_err(|restart| format!("{error}；原宿主恢复失败：{restart}"))?;
+            return Err(format!("已恢复原宿主和原运行模块：{error}"));
+        }
+        return Err(error);
+    }
+    Ok(())
+}
+
 fn ready_module(
     id: &str,
     address: Option<SocketAddr>,
@@ -594,34 +772,48 @@ fn ready_module(
 
 #[tauri::command]
 pub(crate) async fn open_onstate_module(app: AppHandle, module_id: String) -> Result<(), String> {
-    let epoch = crate::onapp::node_epoch();
+    let epoch = crate::on::node_epoch();
     tauri::async_runtime::spawn_blocking(move || {
         if !is_onstate_shortcut(&module_id) {
             return Err("未知的链上中国入口".into());
         }
-        request_module(&app, &module_id, epoch)?;
+        let deadline = Instant::now() + Duration::from_secs(180);
+        let request = start_request_id();
+        let (send, receive) = mpsc::sync_channel(1);
+        // 持有自己的回执，其他模块和默认启动不会覆盖本次点击。
+        MODULE_STARTS.lock().map_err(|_| "无法登记启动请求")?
+            .insert(request.clone(), (module_id.clone(), send));
+        let result = request_module(&app, &module_id, &request, epoch).and_then(|()| {
+            while crate::on::current(epoch) && is_onstate_running() && Instant::now() < deadline {
+                match receive.recv_timeout(Duration::from_millis(150)) {
+                    Ok(result) => return result,
+                    Err(mpsc::RecvTimeoutError::Timeout) => {}
+                    Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                }
+            }
+            Err(startup_error().unwrap_or_else(|| format!("模块 {module_id} 未返回启动结果")))
+        });
+        if let Ok(mut starts) = MODULE_STARTS.lock() {
+            starts.remove(&request);
+        }
+        result?;
         let base = reqwest::Url::parse(&deployment(&app)?.url)
             .map_err(|_| "链上中国入口无效".to_string())?;
-        let deadline = Instant::now() + Duration::from_secs(180);
         let mut last_check = None;
-        while crate::onapp::current(epoch) && Instant::now() < deadline {
-            if !is_onstate_running() {
-                return Err(startup_error().unwrap_or_else(|| "链上中国进程已退出".into()));
-            }
-            if MODULE_ERRORS.lock().map_err(|_| "无法读取模块启动结果")?.contains(&module_id) {
-                return Err(format!("模块 {module_id} 启动失败"));
-            }
+        while crate::on::current(epoch) && is_onstate_running() && Instant::now() < deadline {
             match ready_module(&module_id, local_platform_address(), |address| onstate_health_modules(&app, address)) {
-                Ok(Some(loaded)) if crate::onapp::current(epoch) => {
-                    let url = onstate_module_entry(base, &module_id, &loaded)?;
-                    return crate::on::open_browser(&url);
+                Ok(Some(loaded)) if crate::on::current(epoch) => {
+                    return crate::on::open_browser(&onstate_module_entry(base, &module_id, &loaded)?);
                 }
                 Ok(_) => {}
                 Err(error) => last_check = Some(error),
             }
             std::thread::sleep(Duration::from_millis(150));
         }
-        Err(last_check.unwrap_or_else(|| format!("模块 {module_id} 未就绪")))
+        let error = startup_error().or(last_check)
+            .unwrap_or_else(|| format!("模块 {module_id} 已启动，宿主未发布入口"));
+        let _ = nodedesktop::security::append_audit_log(&app, &format!("onstate_start_{module_id}"), &error);
+        Err(error)
     })
     .await
     .map_err(|_| "打开链上中国任务失败".to_string())?

@@ -2,11 +2,47 @@
 
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {readFileSync,readdirSync,existsSync,statSync,realpathSync} from 'node:fs';
+import {readFileSync,readdirSync,existsSync,statSync,realpathSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
 import {resolve,dirname,join,relative,isAbsolute,sep} from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
+import {describeAction,moduleRelease} from '../../../scripts/config.mjs';
 
 const root=resolve(import.meta.dirname,'../../..');
+
+test('四种桌面整包都要求交付完整的七个链上应用',()=>{
+ const catalog=['personal','private','tuyufood','tuyuhotel','tuyuticket','tuyutour','tuyufactory'].map(id=>({id}));
+ for(const platform of ['macos','windows','linux-amd','linux-arm']){
+  assert.doesNotThrow(()=>requireDesktopApplications(platform,catalog));
+  for(const {id} of catalog){
+   assert.throws(()=>requireDesktopApplications(platform,catalog.filter(item=>item.id!==id)),
+    {message:`${platform} 整包缺少链上应用模块：${id}`});
+  }
+ }
+});
+test('同一版本的单模块候选按目标通过验包，错平台或混入其他模块拒绝',async()=>{
+ const root=mkdtempSync(join(tmpdir(),'citizenchain-module-artifact-'));
+ const id='tuyufood', {version}=moduleRelease(id);
+ try{
+  assert.deepEqual(await describeAction({flow:'release',platform:'desktop',inputs:{module:id}}),
+    {repository:'crcfrcn/citizenchain',workflow:'modules.yml',ref:'main',inputs:{module:id}});
+  for(const platform of ['macos','windows','linux-arm','linux-amd']){
+   const directory=join(root,platform,platform==='macos'?id+'.app':id);
+   const executable=join(directory,'Contents',platform==='macos'?'MacOS':'bin','onapp'+(platform==='windows'?'.exe':''));
+   const resources=join(directory,'Contents/Resources');
+   mkdirSync(dirname(executable),{recursive:true});mkdirSync(join(resources,'frontend'),{recursive:true});
+   writeFileSync(executable,'fixture');writeFileSync(join(resources,'frontend/index.html'),'fixture');
+   writeFileSync(join(resources,'module.json'),JSON.stringify({id,version,target:platform,interface:2}));
+   const catalog=join(resources,'modules.json');
+   writeFileSync(catalog,JSON.stringify([{id}]));
+   validateModuleArtifact(directory,id,platform,version);
+   assert.throws(()=>validateModuleArtifact(directory,id,platform,'9.9.9'),/平台或版本/);
+   writeFileSync(catalog,JSON.stringify([{id},{id:'tuyuhotel'}]));
+   assert.throws(()=>validateModuleArtifact(directory,id,platform,version),/只包含指定模块/);
+  }
+ }finally{rmSync(root,{recursive:true,force:true});}
+});
 const onstate=join(root,'onstate');
 const layout=JSON.parse(readFileSync(join(import.meta.dirname,'layout.json'),'utf8'));
 const expected=JSON.parse(readFileSync(join(import.meta.dirname,'routes.json'),'utf8'));
@@ -282,7 +318,16 @@ test('机构实现集中在单一文件，保留原公共入口',()=>{
 test('五套自动化的主缓存键和恢复键读取迁移后的两个锁文件',()=>{
  for(const platform of ['macos','windows','linuxamd','linuxarm','wasm']){
   const file=join(root,'.github','workflows',platform+'.yml');
-  const keys=readFileSync(file,'utf8').split('\n').filter(line=>line.includes('hashFiles(')&&/\b(?:key|restore-keys):/u.test(line));
+  const workflow=readFileSync(file,'utf8');
+  const cacheKeys=workflow.split('\n').filter(line=>line.includes('hashFiles(')&&/\b(?:key|restore-keys):/u.test(line));
+  const resourceKeys=cacheKeys.filter(line=>line.includes('tuyu-desktop-'));
+  assert.equal(resourceKeys.length,platform==='wasm'?0:1,file);
+  for(const key of resourceKeys){
+   assert.match(key,/runner\.os.*runner\.arch/u,file);
+   assert.ok(key.includes('onapp/platform/frappe/sources.lock.json'),file);
+   assert.ok(workflow.includes('export CITIZENCHAIN_TATAKU='),file);
+  }
+  const keys=cacheKeys.filter(line=>!line.includes('tuyu-desktop-'));
   assert.equal(keys.length,2,file);
   for(const key of keys)for(const app of ['private','personal']){
    const lock='onapp/'+app+'/frontend/package-lock.json';

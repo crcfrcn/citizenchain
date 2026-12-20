@@ -1,66 +1,66 @@
 //! 私权机构自主登记。 / Self-registration of private institutions.
 
+extern crate alloc;
+
 use super::*;
+use alloc::vec::Vec;
+use alloc::collections::BTreeSet;
 use codec::{Decode, DecodeWithMemTracking, Encode};
-use entitybase::{accounts::AccountRegistry, institution_name::NameIndex};
+use entitybase::{accounts::AccountRegistry, institution_name::NameIndex, RegistryAuthority as _};
+use frame_support::traits::UnixTime;
 use genesis::cid::{code, number};
 use scale_info::TypeInfo;
 use voteengine::CitizenIdentityReader;
 
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, TypeInfo)]
-pub struct NameProof<Account, Cid> {
-    pub registrar_cid: Cid,
-    pub role: roles::RoleCodeOf,
-    pub signer: Account,
-    pub expires_at: u64,
+pub struct Administrator<Account, Cid> {
+    pub cid: Cid,
+    pub wallet: Account,
     pub signature: BoundedVec<u8, ConstU32<8192>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, TypeInfo)]
-pub struct Registration<Account, Cid, Name, Administrators> {
+pub struct Registration<Cid, Name, Administrators> {
     pub names: [Name; 6],
     pub parent_cid: Option<Cid>,
     pub representative: entitybase::LegalRepresentative<Name, Cid>,
-    pub name_proof: Option<NameProof<Account, Cid>>,
+    pub expires_at: u64,
     pub administrators: Administrators,
 }
 
 pub type RegistrationOf<T> = Registration<
-    <T as frame_system::Config>::AccountId,
     CidNumberOf<T>,
     AccountNameOf<T>,
-    BoundedVec<CidNumberOf<T>, <T as Config>::MaxRoleEntries>,
+    BoundedVec<Administrator<<T as frame_system::Config>::AccountId, CidNumberOf<T>>, <T as Config>::MaxRoleEntries>,
 >;
 
-pub trait Identity<Account, Cid, Name> {
+pub trait Identity<Cid, Name> {
     fn city_registry_exists(cid: &[u8]) -> bool;
-    fn eligible_name(
-        representative: &entitybase::LegalRepresentative<Name, Cid>,
-        proof: Option<&NameProof<Account, Cid>>,
-    ) -> bool;
+    fn eligible_name(representative: &entitybase::LegalRepresentative<Name, Cid>) -> bool;
 }
 
-/// 将法代姓名证明绑定到链、本人、认证档案和签发岗位。 / Bind a name attestation to its chain, person, archive, and issuing role.
-pub fn name_message<Hash: Encode, Account: Encode, Cid: Encode, Name: Encode>(
+/// 签名共同绑定登记内容和完整名册。 / Approvals bind the registration and the full roster.
+pub fn approval_payload<Hash: Encode, Account: Encode, Cid: Encode, Name: Encode>(
     genesis: &Hash,
-    identity_anchor: &[u8; 32],
-    representative: &entitybase::LegalRepresentative<Name, Cid>,
-    proof: &NameProof<Account, Cid>,
-) -> [u8; 32] {
-    let mut preimage = genesis::sign::SELF_REGISTRATION_NAME_DOMAIN.to_vec();
-    preimage.extend(name_payload(genesis, identity_anchor, representative, proof));
-    sp_io::hashing::blake2_256(&preimage)
-}
-
-/// 使用同一份 SCALE 载荷生成姓名证明二维码和链上验签摘要。
-/// Share the SCALE preimage fields between the name QR and on-chain verification.
-pub fn name_payload<Hash: Encode, Account: Encode, Cid: Encode, Name: Encode>(
-    genesis: &Hash,
-    identity_anchor: &[u8; 32],
-    representative: &entitybase::LegalRepresentative<Name, Cid>,
-    proof: &NameProof<Account, Cid>,
+    cid: &Cid,
+    wallet: &Account,
+    registration: &Registration<Cid, Name, impl AsRef<[Administrator<Account, Cid>]>>,
 ) -> Vec<u8> {
-    (genesis, identity_anchor, representative, &proof.registrar_cid, &proof.role, &proof.signer, proof.expires_at).encode()
+    let roster: Vec<_> = registration.administrators.as_ref().iter()
+        .map(|administrator| (&administrator.cid, &administrator.wallet))
+        .collect();
+    (
+        genesis, cid, &registration.names, &registration.parent_cid, &registration.representative,
+        wallet, registration.expires_at, roster,
+    ).encode()
+}
+
+/// 席位编号将各管理员的签名限定到自己的岗位和钱包。 / The index binds each signature to its own administrator seat.
+pub fn approval_message(payload: &[u8], index: u32) -> [u8; 32] {
+    let mut preimage = genesis::sign::SELF_REGISTRATION_APPROVAL_DOMAIN.to_vec();
+    preimage.extend_from_slice(payload);
+    index.encode_to(&mut preimage);
+    sp_io::hashing::blake2_256(&preimage)
 }
 
 impl<T: Config> Pallet<T> {
@@ -69,11 +69,25 @@ impl<T: Config> Pallet<T> {
         cid: CidNumberOf<T>,
         registration: RegistrationOf<T>,
     ) -> DispatchResult {
+        let genesis = frame_system::Pallet::<T>::block_hash(
+            frame_system::pallet_prelude::BlockNumberFor::<T>::default(),
+        );
+        let now = <T::TimeProvider as UnixTime>::now().as_secs();
+        ensure!(
+            registration.expires_at > now
+                && registration.expires_at <= now.saturating_add(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS),
+            Error::<T>::StalePolicyState
+        );
+        ensure!(
+            registration.administrators.len() >= entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS,
+            Error::<T>::TooFewRegistrationAdministrators
+        );
+        let payload = approval_payload(&genesis, &cid, &who, &registration);
         let Registration {
             names,
             parent_cid,
             representative,
-            name_proof,
+            expires_at: _,
             administrators,
         } = registration;
         let parts =
@@ -115,13 +129,30 @@ impl<T: Config> Pallet<T> {
         ensure!(
             entitybase::valid_legal_representative_name(&representative.family_name)
                 && entitybase::valid_legal_representative_name(&representative.given_name)
-                && T::SelfRegistrationIdentity::eligible_name(&representative, name_proof.as_ref()),
+                && T::SelfRegistrationIdentity::eligible_name(&representative),
             Error::<T>::InvalidAssignmentPerson
         );
         ensure!(
             entitybase::registration::valid_names(names.each_ref().map(|name| name.as_slice())),
             Error::<T>::EmptyAccountName
         );
+
+        let mut seen = BTreeSet::new();
+        ensure!(administrators.iter().all(|administrator| seen.insert(&administrator.cid)), Error::<T>::DuplicateAssignment);
+        for (slot, administrator) in administrators.iter().enumerate() {
+            ensure!(
+                T::CitizenIdentityReader::person_cid(&administrator.wallet)
+                    .is_some_and(|person| person.as_slice() == administrator.cid.as_slice()),
+                Error::<T>::InvalidAssignmentPerson
+            );
+            ensure!(
+                T::RegistryAuthority::verify_role_signature(
+                    &administrator.wallet, &approval_message(&payload, slot as u32),
+                    &administrator.signature,
+                ),
+                Error::<T>::InvalidRegistrationApproval
+            );
+        }
 
         let reference = entitybase::institution_governance::registration_reference(
             b"private-self-registration",
@@ -189,7 +220,7 @@ impl<T: Config> Pallet<T> {
             Self::appoint_administrator(
                 &cid,
                 None,
-                Some(administrator.into_inner()),
+                Some(administrator.cid.into_inner()),
                 reference,
                 source,
             )?;

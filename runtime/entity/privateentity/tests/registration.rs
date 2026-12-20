@@ -201,20 +201,31 @@ fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
 
 fn self_registration_fixture(
     who: &AccountId32,
+    cid: &CidNumberOf<Test>,
     parent_cid: Option<CidNumberOf<Test>>,
+    count: u8,
 ) -> crate::self_registration::RegistrationOf<Test> {
-    crate::self_registration::Registration {
+    use crate::self_registration::{Administrator, Registration, approval_message, approval_payload};
+    let mut registration: crate::self_registration::RegistrationOf<Test> = Registration {
         names: [b"Self full".as_slice(), b"Self short", b"Local full", b"Local short", b"English full", b"English short"]
             .map(account_name),
         parent_cid,
         representative: entitybase::LegalRepresentative {
-            family_name: account_name(b"Family"),
-            given_name: account_name(b"Given"),
+            family_name: account_name(b"Family"), given_name: account_name(b"Given"),
             person_cid: fixture_person(who, "CTZN"),
         },
-        name_proof: None,
-        administrators: vec![fixture_person(&admin(2), "NATP")].try_into().unwrap(),
+        expires_at: <TestTimeProvider as frame_support::traits::UnixTime>::now().as_secs() + 60,
+        administrators: (0..count).map(|index| {
+            let wallet = if index == 0 { who.clone() } else { admin(index + 4) };
+            let cid = fixture_person(&wallet, "NATP");
+            Administrator { cid, wallet, signature: Default::default() }
+        }).collect::<Vec<_>>().try_into().unwrap(),
+    };
+    let payload = approval_payload(&System::block_hash(0), cid, who, &registration);
+    for (index, administrator) in registration.administrators.iter_mut().enumerate() {
+        administrator.signature = approval_message(&payload, index as u32).to_vec().try_into().unwrap();
     }
+    registration
 }
 
 fn enable_self_registration_city(cid: &CidNumberOf<Test>) -> CidNumberOf<Test> {
@@ -245,8 +256,8 @@ fn self_registration_keeps_parent_on_chain_and_assigns_the_local_registry() {
             genesis::cid::number::cid_scope_codes(&cid).unwrap(),
         );
         let expected_registry = enable_self_registration_city(&cid);
-        let registration = self_registration_fixture(&who, Some(parent.clone()));
-        let administrator = registration.administrators[0].clone();
+        let registration = self_registration_fixture(&who, &cid, Some(parent.clone()), 5);
+        let administrator = registration.administrators[0].cid.clone();
 
         let encoded = pallet::Call::<Test>::self_registration {
             cid_number: cid.clone(), registration: registration.clone(),
@@ -257,8 +268,9 @@ fn self_registration_keeps_parent_on_chain_and_assigns_the_local_registry() {
         assert_eq!(pallet::InstitutionRegistrarByCid::<Test>::get(&cid), Some(expected_registry));
         let role = PrivateEntity::system_administrator(&cid).unwrap();
         let rows = crate::InstitutionRoleAssignments::<Test>::get(&cid, role.role_code);
-        assert_eq!(rows.len(), 1);
+        assert_eq!(rows.len(), 5);
         assert_eq!(rows[0].person_cid, administrator);
+        assert_eq!(registration.representative.person_cid, administrator);
         assert!(pallet::Institutions::<Test>::contains_key(&cid));
         frame_support::assert_noop!(
             PrivateEntity::self_registration(RuntimeOrigin::signed(who), cid, registration),
@@ -272,7 +284,7 @@ fn self_registration_rejects_wrong_signer_missing_city_and_duplicate_administrat
     new_test_ext().execute_with(|| {
         let who = admin(1);
         let cid = generated_cid("self-registration-guards", "SFLP");
-        let registration = self_registration_fixture(&who, None);
+        let registration = self_registration_fixture(&who, &cid, None, 4);
         frame_support::assert_noop!(
             PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid.clone(), registration.clone()),
             pallet::Error::<Test>::RegistryAuthorityDenied,
@@ -282,15 +294,31 @@ fn self_registration_rejects_wrong_signer_missing_city_and_duplicate_administrat
             PrivateEntity::self_registration(RuntimeOrigin::signed(admin(3)), cid.clone(), registration.clone()),
             pallet::Error::<Test>::InvalidAssignmentPerson,
         );
+        for count in 0..2 {
+            frame_support::assert_noop!(
+                PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid.clone(), self_registration_fixture(&who, &cid, None, count)),
+                pallet::Error::<Test>::TooFewRegistrationAdministrators,
+            );
+        }
+        let mut wrong_approval = registration.clone();
+        wrong_approval.administrators[0].signature = wrong_approval.administrators[1].signature.clone();
+        frame_support::assert_noop!(
+            PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid.clone(), wrong_approval),
+            pallet::Error::<Test>::InvalidRegistrationApproval,
+        );
         let mut registration = registration;
         let duplicate = registration.administrators[0].clone();
         registration.administrators.try_push(duplicate).unwrap();
         frame_support::assert_noop!(
-            PrivateEntity::self_registration(RuntimeOrigin::signed(who), cid.clone(), registration),
+            PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid.clone(), registration),
             pallet::Error::<Test>::DuplicateAssignment,
         );
         assert!(!pallet::Institutions::<Test>::contains_key(&cid));
         assert!(!pallet::SelfRegistrations::<Test>::contains_key(&cid));
+
+        let minimal = self_registration_fixture(&who, &cid, None, 2);
+        frame_support::assert_ok!(PrivateEntity::self_registration(RuntimeOrigin::signed(who), cid.clone(), minimal));
+        assert!(pallet::SelfRegistrations::<Test>::contains_key(&cid));
     });
 }
 
@@ -301,8 +329,8 @@ fn self_registration_rejects_public_codes_and_unattached_branches() {
         let public = generated_cid("self-registration-public", "CGOV");
         let branch = generated_cid("self-registration-unattached", "UNIN");
         enable_self_registration_city(&branch);
-        let registration = self_registration_fixture(&who, None);
         for cid in [public, branch] {
+            let registration = self_registration_fixture(&who, &cid, None, 4);
             frame_support::assert_noop!(
                 PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid, registration.clone()),
                 pallet::Error::<Test>::InvalidInstitutionCode,

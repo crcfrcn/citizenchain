@@ -232,11 +232,11 @@ async function frontend(bench, work, paths, run, env, ury) {
 
 export async function build(env = process.env, { sourcesOnly = false } = {}) {
   const platform = env.CITIZENCHAIN_BUILD_PLATFORM;
-  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, platform);
+  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, platform, 'tuyufood');
   if (product.platforms[platform].host !== process.platform || product.platforms[platform].arch !== process.arch) {
     throw new Error('餐饮运行件必须在对应原生平台构建');
   }
-  const local = basename(work) === 'local-darwin';
+  const local = env.CITIZENCHAIN_LOCAL_BUILD === '1' || basename(work) === 'local-darwin';
   const paths = toolPaths(env, local);
   const lock = readLock();
   await mkdir(work, { recursive: true });

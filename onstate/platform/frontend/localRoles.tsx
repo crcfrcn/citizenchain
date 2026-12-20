@@ -17,7 +17,7 @@ type LocalRole = { code: string; name: string; people: string[]; permissions: st
 type Change = { kind: 'save'; create: boolean; role: LocalRole } | { kind: 'delete'; code: string };
 type Signer = { roleCode: string; personCid: string };
 type Proof = Signer & { accountId: string; signature: string };
-type Review = { draft: unknown; signers: Signer[] };
+type Review = { draft: unknown; signers: Signer[]; minimumAdministrators: number };
 
 function post<T>(auth: AdminAuth, path: string, body: unknown, headers: HeadersInit = {'Content-Type': 'application/json'}) {
   return adminRequest<T>(endpoint + path, auth, { method: 'POST', headers, body: JSON.stringify(body) });
@@ -92,7 +92,7 @@ export function LocalRolesPanel({ auth, editable = true, createOnOpen = false }:
 
   const own = review?.signers.filter(signer => signer.personCid === auth.personCid && auth.roleCodes.includes(signer.roleCode)) ?? [];
   const submitter = own.find(signer => signer.roleCode === selectedRole);
-  const ready = !!review && configurationCanSubmit(review.signers, proofs, submitter)
+  const ready = !!review && configurationCanSubmit(review.signers, proofs, submitter, review.minimumAdministrators)
     && proofs.some(proof => proof.roleCode === selectedRole && proof.accountId === auth.accountId);
 
   async function apply() {

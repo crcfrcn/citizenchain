@@ -219,14 +219,13 @@ class _StaffHomeState extends State<_StaffHome> {
       var device = _newPairing ? null : _device;
       if (device == null) {
         final pairing = StaffPairing.decode(_code.text.trim());
-        final fingerprint = await verifyStaffHost(pairing.origin);
+        await verifyStaffHost(pairing.origin);
         device = StaffDevice(
           pairing.origin,
           pairing.moduleId,
           pairing.institutionCid,
           pairing.grantId,
           requestId(),
-          fingerprint,
         );
         code = pairing.inviteCode;
       }

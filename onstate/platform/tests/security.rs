@@ -50,7 +50,7 @@ macro_rules! security_tests {
             for layer in [
                 CorsLayer::new().allow_origin(Any),
                 CorsLayer::new().allow_origin(vec![HeaderValue::from_static(
-                    "https://onchina.crcfrcn.com:1988",
+                    "https://onstate.crcfrcn.com",
                 )]),
             ] {
                 let app = Router::new()
@@ -66,7 +66,7 @@ macro_rules! security_tests {
                         Request::builder()
                             .method(Method::OPTIONS)
                             .uri("/probe")
-                            .header("origin", "https://onchina.crcfrcn.com:1988")
+                            .header("origin", "https://onstate.crcfrcn.com")
                             .header("access-control-request-method", "PATCH")
                             .header(
                                 "access-control-request-headers",
@@ -100,7 +100,7 @@ macro_rules! security_tests {
                 .layer(
                     CorsLayer::new()
                         .allow_origin(vec![HeaderValue::from_static(
-                            "https://onchina.crcfrcn.com:1988",
+                            "https://onstate.crcfrcn.com",
                         )])
                         .allow_methods(cors_methods())
                         .allow_headers(cors_headers()),

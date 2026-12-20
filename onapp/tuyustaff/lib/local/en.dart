@@ -218,8 +218,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get employeeAccessAddress => 'HTTPS address';
 
-  @override
-  String get certificateFingerprint => 'Certificate SHA-256 fingerprint';
 
   @override
   String get employeeAccessRoutes => 'Business routes';

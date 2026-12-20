@@ -332,6 +332,24 @@ impl RemoteModule {
             .is_some_and(|mut child| matches!(child.try_wait(), Ok(None)))
     }
 }
+#[derive(Debug)]
+pub(crate) struct StartError {
+    pub(crate) stage: &'static str,
+    pub(crate) reason: String,
+}
+
+impl StartError {
+    fn new(stage: &'static str, reason: impl Into<String>) -> Self {
+        Self { stage, reason: reason.into() }
+    }
+}
+
+impl std::fmt::Display for StartError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}: {}", self.stage, self.reason)
+    }
+}
+
 /// 一次启动对应一个目录；故障或缺失模块不会删除其会话及业务数据。 / One startup corresponds to a directory; faulty or missing modules will not delete their sessions and business data.
 pub struct ModuleCatalog {
     pub local: Option<Arc<dyn ModuleBusiness>>,
@@ -607,20 +625,20 @@ impl ModuleCatalog {
             .map_err(|_| "module catalog already initialized".to_string())
     }
 
-    pub(crate) async fn start(&self, id: &str, database_url: &str) -> Result<(), String> {
+    pub(crate) async fn start(&self, id: &str, database_url: &str) -> Result<(), StartError> {
         let module = self.installed.get().and_then(|installed| installed.get(id))
-            .ok_or_else(|| format!("module {id} is not installed"))?;
+            .ok_or_else(|| StartError::new("load", "module was not accepted into the installed catalog"))?;
         let _starting = module.start.lock().await;
         if self.available(id) {
             return Ok(());
         }
-        let _permit = self.starts.acquire().await.map_err(|e| e.to_string())?;
-        let selected = self.selected.lock().map_err(|_| "module selection lock poisoned")?.get(id).cloned();
+        let _permit = self.starts.acquire().await.map_err(|_| StartError::new("load", "startup queue closed"))?;
+        let selected = self.selected.lock().map_err(|_| StartError::new("load", "module selection unavailable"))?.get(id).cloned();
         let selected = selected.or_else(|| configured_module(module).ok().flatten());
         let remote = Self::start_one(selected.as_deref().unwrap_or(module), database_url).await?;
-        self.publish_remote(remote)?;
+        self.publish_remote(remote).map_err(|reason| StartError::new("publish", reason))?;
         if let Some(selected) = selected {
-            self.selected.lock().map_err(|_| "module selection lock poisoned")?.insert(id.into(), selected);
+            self.selected.lock().map_err(|_| StartError::new("load", "module selection unavailable"))?.insert(id.into(), selected);
         }
         Ok(())
     }
@@ -650,7 +668,7 @@ impl ModuleCatalog {
             stop_remote(remote).await?;
         }
         let result = async {
-            let candidate_remote = Self::start_one(&candidate, database_url).await?;
+            let candidate_remote = Self::start_one(&candidate, database_url).await.map_err(|error| error.to_string())?;
             if let Err(error) = private::write_secret_bytes_atomic(&directory.join("current"), version.as_bytes()) {
                 stop_remote(&candidate_remote).await?;
                 return Err(format!("保存模块版本失败: {error}"));
@@ -706,10 +724,11 @@ impl ModuleCatalog {
     async fn start_one(
         prepared: &PreparedModule,
         database_url: &str,
-    ) -> Result<RemoteModule, String> {
+    ) -> Result<RemoteModule, StartError> {
         let PreparedModule { description, executable, frontend, .. } = prepared;
-        let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
-        let address = socket.local_addr().map_err(|e| e.to_string())?;
+        let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
+            .map_err(|error| StartError::new("bind", error.kind().to_string()))?;
+        let address = socket.local_addr().map_err(|error| StartError::new("bind", error.kind().to_string()))?;
         drop(socket);
         let client = reqwest::Client::builder()
             .no_proxy()
@@ -718,25 +737,28 @@ impl ModuleCatalog {
             .resolve(crate::PLATFORM_HOST, address)
             .connect_timeout(Duration::from_secs(5))
             .build()
-            .map_err(|e| e.to_string())?;
+            .map_err(|_| StartError::new("health", "unable to create HTTPS client"))?;
         let mut child = ModuleProcess(
             Command::new(executable)
                 .env("DATABASE_URL", database_url)
                 .env("ONSTATE_MODULE_BIND", address.to_string())
-                .env("ONSTATE_TLS_DIR", crate::tls::tls_dir()?)
+                .env("ONSTATE_TLS_DIR", crate::tls::tls_dir().map_err(|_| StartError::new("spawn", "TLS directory unavailable"))?)
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::inherit())
                 .spawn()
-                .map_err(|e| e.to_string())?,
+                .map_err(|error| StartError::new("spawn", error.kind().to_string()))?,
         );
         let endpoint = format!("https://{}:{}", crate::PLATFORM_HOST, address.port());
         let start = Instant::now();
         loop {
-            if child.try_wait().map_err(|e| e.to_string())?.is_some()
-                || start.elapsed() > Duration::from_secs(120)
+            if let Some(status) = child.try_wait()
+                .map_err(|error| StartError::new("exit", error.kind().to_string()))?
             {
-                return Err(format!("module {} did not become ready", description.id));
+                return Err(StartError::new("exit", status.to_string()));
+            }
+            if start.elapsed() > Duration::from_secs(120) {
+                return Err(StartError::new("health", "module did not answer with the expected HTTPS health status and version"));
             }
             if let Ok(response) = client
                 .get(format!("{endpoint}/api/health"))
@@ -830,21 +852,24 @@ fn valid_package_version(version: &str) -> bool {
 
 fn package_path(directory: &Path, id: &str, version: &str) -> Result<PathBuf, String> {
     if !valid_package_version(version) { return Err("模块版本标识无效".into()); }
-    Ok(directory.join("versions").join(version).join(format!("{id}.app")))
+    let name = if cfg!(target_os = "macos") { format!("{id}.app") } else { id.to_owned() };
+    Ok(directory.join("versions").join(version).join(name))
 }
 
 fn prepare_package(path: &Path, id: &str) -> Result<PreparedModule, String> {
-    if !cfg!(target_os = "macos") {
-        return Err("当前平台没有独立模块签名校验入口".into());
-    }
     let root = path.join("Contents");
     private::Directory::open(&root.join("Resources"), false)?;
-    let requirement = format!(r#"-R=identifier "macOS.citizenchain.{id}" and anchor apple generic and certificate leaf[subject.OU] = "MHYMVRN6FC""#);
-    let status = Command::new("/usr/bin/codesign")
-        .args(["--verify", "--deep", "--strict", "--all-architectures", &requirement])
-        .arg(path).status().map_err(|error| error.to_string())?;
-    if !status.success() { return Err("链上中国模块签名无效".into()); }
-    prepare_files(id, root.join("MacOS").join(format!("onstate-{id}")), root.join("Resources/frontend"))
+    #[cfg(target_os = "macos")]
+    {
+        let requirement = format!(r#"-R=identifier "macOS.citizenchain.{id}" and anchor apple generic and certificate leaf[subject.OU] = "MHYMVRN6FC""#);
+        let status = Command::new("/usr/bin/codesign")
+            .args(["--verify", "--deep", "--strict", "--all-architectures", &requirement])
+            .arg(path).status().map_err(|error| error.to_string())?;
+        if !status.success() { return Err("链上中国模块签名无效".into()); }
+    }
+    let bin = if cfg!(target_os = "macos") { "MacOS" } else { "bin" };
+    let executable = format!("onstate-{id}{}", std::env::consts::EXE_SUFFIX);
+    prepare_files(id, root.join(bin).join(executable), root.join("Resources/frontend"))
 }
 
 fn validate_update(current: &ModuleDescription, candidate: &ModuleDescription) -> Result<(), String> {

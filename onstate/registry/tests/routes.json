@@ -332,28 +332,6 @@
   },
   {
     "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/self-registration-name/prepare",
-    "methods": [
-      "post"
-    ],
-    "handlers": [
-      "citizens::chain_identity::prepare_registration_name"
-    ],
-    "owner": "registry"
-  },
-  {
-    "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/self-registration-name/complete",
-    "methods": [
-      "post"
-    ],
-    "handlers": [
-      "citizens::chain_identity::complete_registration_name"
-    ],
-    "owner": "registry"
-  },
-  {
-    "group": "admin",
     "path": "/api/admin/address/items",
     "methods": [
       "get"

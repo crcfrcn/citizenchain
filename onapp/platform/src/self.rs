@@ -10,7 +10,7 @@ use genesis::cid::{
     number::{parse_cid_number_parts, validate_cid_number_format},
     official::city_registry_cid,
 };
-use privateentity::self_registration::{NameProof, Registration};
+use privateentity::self_registration::{approval_payload, Administrator, Registration};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashSet, future::Future};
 
@@ -18,7 +18,6 @@ const ACTION: [u8; 2] = [31, 7];
 
 pub type Hash = [u8; 32];
 pub type Account = [u8; 32];
-pub type Proof = NameProof<Account, Vec<u8>>;
 type Answer<T> = Result<T, String>;
 
 /// 由宿主服务端建立，查选、准备、提交和恢复沿用同一上下文。
@@ -68,7 +67,7 @@ pub struct PersonChoice {
     pub wallets: Vec<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Draft {
     pub names: [String; 6],
@@ -79,17 +78,62 @@ pub struct Draft {
     pub parent_cid: Option<String>,
     pub representative_cid: String,
     pub signer: String,
-    pub administrators: Vec<String>,
+    pub administrators: Vec<Admin>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Admin {
+    pub cid: String,
+    pub wallet: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct ApprovalRequest {
+    pub draft: Draft,
+    pub index: u32,
+    pub expires_at: Option<u64>,
+    pub response: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct PrepareRequest {
+    pub draft: Draft,
+    pub expires_at: u64,
+    pub approvals: Vec<String>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase", tag = "state", rename_all_fields = "camelCase")]
+pub enum Approval {
+    Ready { sign_request: String, expires_at: u64 },
+    Signed,
+}
+
+type Register = Registration<Vec<u8>, Vec<u8>, Vec<Administrator<Account, Vec<u8>>>>;
+
+struct Candidate {
+    anchor: Anchor,
+    cid: String,
+    registry: Institution,
+    parent: Option<String>,
+    representative: String,
+    signer: Account,
+    registration: Register,
+}
+
+impl Candidate {
+    fn approval(&self, genesis: &Hash) -> Vec<u8> {
+        approval_payload(genesis, &self.cid.as_bytes().to_vec(), &self.signer, &self.registration)
+    }
 }
 
 #[derive(Clone)]
 pub struct Person {
     pub active: bool,
     pub wallets: Vec<Account>,
-    pub registrar_cid: String,
-    pub real_name: bool,
-    /// 已按该最终块日期及身份证件状态核验。 / Valid at the finalized block's date.
-    pub valid_voting: bool,
     pub candidate_name: Option<Name>,
 }
 
@@ -137,7 +181,6 @@ pub struct Session {
     pub parent_cid: Option<String>,
     pub representative_cid: String,
     pub signer: Account,
-    pub proof_expires_at: Option<u64>,
     pub submission: Option<Submission>,
 }
 
@@ -207,15 +250,12 @@ pub trait Ports: Sync {
         at: Hash,
         cid: &str,
     ) -> impl Future<Output = Answer<Option<Person>>> + Send;
-    /// 只能从获权来源返回选中人员姓名。档案法代的证明须核验签发岗位和原签名。
-    /// Return only authorized names and authenticate the issuing role and signature of archive proofs.
-    fn archived_name(
-        &self,
-        scope: &Scope,
-        at: Hash,
-        cid: &str,
-        proof_required: bool,
-    ) -> impl Future<Output = Answer<Option<(Name, Option<Proof>)>>> + Send;
+    fn approval_request(
+        &self, scope: &Scope, signer: Account, payload: &[u8], index: u32, expires: u64,
+    ) -> Answer<String>;
+    fn verify_approval(
+        &self, scope: &Scope, signer: Account, payload: &[u8], index: u32, expires: u64, response: &str,
+    ) -> Answer<Vec<u8>>;
     fn prepare_signing(
         &self,
         scope: &Scope,
@@ -385,44 +425,18 @@ impl<P: Ports> SelfRegistration<'_, P> {
         Ok((kind, person))
     }
 
-    async fn representative_at(
-        &self,
-        at: &Anchor,
-        cid: &str,
-    ) -> Answer<(Person, Name, Option<Proof>)> {
-        let (kind, person) = self.person_at(at.hash, cid).await?;
-        if kind == *b"CTZN" {
-            if let Some(name) = person.candidate_name.clone() {
-                return Ok((person, name, None));
-            }
-        }
-        if !person.real_name && !(kind == *b"CTZN" && person.valid_voting) {
-            return Err("该 CID 不符合法定代表人资格".into());
-        }
-        let (name, proof) = self
-            .ports
-            .archived_name(self.scope, at.hash, cid, true)
-            .await?
-            .ok_or("暂无法核验法定代表人姓名")?;
-        // 最终块提供身份锚，授权期限使用签发时钟，空块不能冻结授权时钟。
-        // Identity is anchored in finalized storage, while expiry uses the issuance clock.
-        let now = self.ports.utc_seconds()?;
-        let proof = proof
-            .filter(|proof| {
-                proof.registrar_cid == person.registrar_cid.as_bytes()
-                    && proof.expires_at > now
-                    && proof.expires_at
-                        <= now.saturating_add(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS)
-                    && !proof.signature.is_empty()
-            })
-            .ok_or("法定代表人姓名证明无效或已过期")?;
-        Ok((person, name, Some(proof)))
+    async fn representative_at(&self, at: &Anchor, cid: &str) -> Answer<(Person, Name)> {
+        let (_, person) = self.person_at(at.hash, cid).await?;
+        let name = person.candidate_name.clone()
+            .filter(|name| valid_name(name.family_name.as_bytes()) && valid_name(name.given_name.as_bytes()))
+            .ok_or("该 CID 在链上没有有效姓名，不能担任法定代表人")?;
+        Ok((person, name))
     }
 
     pub async fn representative(&self, cid: &str) -> Answer<PersonChoice> {
         let cid = validate_cid_number_format(cid).map_err(|_| "人员 CID 格式无效")?;
         let anchor = self.ports.finalized_head(self.scope).await?;
-        let (person, name, _) = self.representative_at(&anchor, &cid).await?;
+        let (person, name) = self.representative_at(&anchor, &cid).await?;
         let wallets = person
             .wallets
             .iter()
@@ -439,22 +453,19 @@ impl<P: Ports> SelfRegistration<'_, P> {
         let cid = validate_cid_number_format(cid).map_err(|_| "人员 CID 格式无效")?;
         let at = self.ports.finalized_head(self.scope).await?.hash;
         let (_, person) = self.person_at(at, &cid).await?;
-        let name = match person.candidate_name {
-            Some(name) => Some(name),
-            None => self
-                .ports
-                .archived_name(self.scope, at, &cid, false)
-                .await?
-                .map(|(name, _)| name),
-        };
-        Ok(PersonChoice {
-            cid,
-            name,
-            wallets: Vec::new(),
-        })
+        let wallets = person.wallets.iter().map(|account| self.ports.encode_wallet(account))
+            .collect::<Answer<Vec<_>>>()?;
+        Ok(PersonChoice { cid, name: person.candidate_name, wallets })
     }
 
-    pub async fn prepare(&self, draft: Draft) -> Answer<Prepared> {
+    async fn candidate(&self, draft: Draft, expires_at: u64) -> Answer<Candidate> {
+        let now = self.ports.utc_seconds()?;
+        if expires_at <= now || expires_at > now.saturating_add(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS) {
+            return Err("登记签名已过期，请重新生成签名请求".into());
+        }
+        if draft.administrators.len() < entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS {
+            return Err(format!("请填写至少{}名系统管理员", entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS));
+        }
         let names = draft.names.map(|name| name.trim().as_bytes().to_vec());
         if names.iter().any(|name| !valid_name(name)) {
             return Err("请填写完整、有效的机构名称".into());
@@ -515,7 +526,7 @@ impl<P: Ports> SelfRegistration<'_, P> {
 
         let representative_cid = validate_cid_number_format(&draft.representative_cid)
             .map_err(|_| "人员 CID 格式无效")?;
-        let (person, name, proof) = self.representative_at(&anchor, &representative_cid).await?;
+        let (person, name) = self.representative_at(&anchor, &representative_cid).await?;
         let signer = self.ports.decode_wallet(&draft.signer)?;
         if !person.wallets.contains(&signer) {
             return Err("请选择法定代表人的当前绑定钱包".into());
@@ -523,41 +534,67 @@ impl<P: Ports> SelfRegistration<'_, P> {
 
         let mut administrators = Vec::with_capacity(draft.administrators.len());
         let mut seen = HashSet::new();
-        for cid in draft.administrators {
-            let cid = validate_cid_number_format(&cid).map_err(|_| "管理员 CID 格式无效")?;
+        for admin in draft.administrators {
+            let cid = validate_cid_number_format(&admin.cid).map_err(|_| "管理员 CID 格式无效")?;
             if !seen.insert(cid.clone()) {
                 return Err("系统管理员 CID 重复".into());
             }
-            self.person_at(anchor.hash, &cid).await?;
-            administrators.push(cid.into_bytes());
+            let (_, person) = self.person_at(anchor.hash, &cid).await?;
+            let wallet = self.ports.decode_wallet(&admin.wallet)?;
+            if !person.wallets.contains(&wallet) {
+                return Err("请选择系统管理员的当前绑定钱包".into());
+            }
+            administrators.push(Administrator { cid: cid.into_bytes(), wallet, signature: Default::default() });
         }
-        let proof_expires_at = proof.as_ref().map(|proof| proof.expires_at);
         let representative = LegalRepresentative {
             family_name: name.family_name.into_bytes(),
             given_name: name.given_name.into_bytes(),
             person_cid: representative_cid.as_bytes().to_vec(),
         };
-        if !valid_name(&representative.family_name) || !valid_name(&representative.given_name) {
-            return Err("法定代表人姓名无效".into());
-        }
-
-        // 使用 Runtime 公开的 Registration 和 LegalRepresentative，避免维护第二份 SCALE 字段顺序。
-        // Use the Runtime's public payload types as the SCALE field order.
-        let call = (
-            ACTION,
-            cid.as_bytes().to_vec(),
-            Registration {
-                names,
-                parent_cid: parent.as_ref().map(|cid| cid.as_bytes().to_vec()),
-                representative,
-                name_proof: proof,
-                administrators,
+        Ok(Candidate {
+            anchor, cid, registry, parent: parent.clone(), representative: representative_cid, signer,
+            registration: Registration {
+                names, parent_cid: parent.map(String::into_bytes), representative, expires_at, administrators,
             },
-        )
-            .encode();
+        })
+    }
+
+    pub async fn approval(&self, input: ApprovalRequest) -> Answer<Approval> {
+        let expires = match input.expires_at {
+            Some(expires) => expires,
+            None => self.ports.utc_seconds()?.saturating_add(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS),
+        };
+        let candidate = self.candidate(input.draft, expires).await?;
+        let administrator = candidate.registration.administrators.get(input.index as usize)
+            .ok_or("系统管理员席位无效")?;
+        let payload = candidate.approval(&self.scope.genesis_hash);
+        if let Some(response) = input.response {
+            self.ports.verify_approval(self.scope, administrator.wallet, &payload, input.index, expires, &response)?;
+            Ok(Approval::Signed)
+        } else {
+            let sign_request = self.ports.approval_request(self.scope, administrator.wallet, &payload, input.index, expires)?;
+            Ok(Approval::Ready { sign_request, expires_at: expires })
+        }
+    }
+
+    pub async fn prepare(&self, input: PrepareRequest) -> Answer<Prepared> {
+        let mut candidate = self.candidate(input.draft, input.expires_at).await?;
+        if input.approvals.len() != candidate.registration.administrators.len() {
+            return Err("请先完成系统管理员签名".into());
+        }
+        let payload = candidate.approval(&self.scope.genesis_hash);
+        for (index, (administrator, response)) in candidate.registration.administrators.iter_mut()
+            .zip(input.approvals).enumerate()
+        {
+            administrator.signature = self.ports.verify_approval(
+                self.scope, administrator.wallet, &payload, index as u32, input.expires_at, &response,
+            )?.try_into().map_err(|_| "系统管理员签名过长")?;
+        }
+        // 全部管理员回执随法定代表人签署的同一笔交易上链。
+        let call = (ACTION, candidate.cid.as_bytes(), candidate.registration).encode();
         let prepared = self
             .ports
-            .prepare_signing(self.scope, &anchor, signer, &call)
+            .prepare_signing(self.scope, &candidate.anchor, candidate.signer, &call)
             .await?;
         self.ports
             .create_session(
@@ -565,12 +602,11 @@ impl<P: Ports> SelfRegistration<'_, P> {
                 Session {
                     prepared: prepared.clone(),
                     call,
-                    institution_cid: cid,
-                    registrar_cid: registry.cid,
-                    parent_cid: parent,
-                    representative_cid,
-                    signer,
-                    proof_expires_at,
+                    institution_cid: candidate.cid,
+                    registrar_cid: candidate.registry.cid,
+                    parent_cid: candidate.parent,
+                    representative_cid: candidate.representative,
+                    signer: candidate.signer,
                     submission: None,
                 },
             )
@@ -591,16 +627,9 @@ impl<P: Ports> SelfRegistration<'_, P> {
             return self.status(id).await;
         }
         let anchor = self.ports.finalized_head(self.scope).await?;
-        let (_, person) = self
-            .person_at(anchor.hash, &session.representative_cid)
-            .await?;
+        let (person, _) = self.representative_at(&anchor, &session.representative_cid).await?;
         if !person.wallets.contains(&session.signer) {
             return Err("法定代表人绑定钱包已变更".into());
-        }
-        if let Some(expires_at) = session.proof_expires_at {
-            if expires_at <= self.ports.utc_seconds()? {
-                return Err("法定代表人姓名证明已过期".into());
-            }
         }
         let tx = self
             .ports
@@ -733,7 +762,6 @@ mod tests {
     struct Store {
         institutions: HashMap<String, Institution>,
         people: HashMap<String, Person>,
-        names: HashMap<String, (Name, Option<Proof>)>,
         sessions: HashMap<String, (Scope, Session)>,
         outcome: Option<ChainStatus>,
         registration: Option<RegistrationState>,
@@ -784,14 +812,12 @@ mod tests {
             assert_eq!(at, [1; 32]);
             Ok(self.store.lock().unwrap().people.get(cid).cloned())
         }
-        async fn archived_name(
-            &self,
-            _: &Scope,
-            _: Hash,
-            cid: &str,
-            _: bool,
-        ) -> Answer<Option<(Name, Option<Proof>)>> {
-            Ok(self.store.lock().unwrap().names.get(cid).cloned())
+        fn approval_request(&self, _: &Scope, _: Account, _: &[u8], index: u32, _: u64) -> Answer<String> {
+            Ok(format!("isolated-approval-{index}"))
+        }
+        fn verify_approval(&self, _: &Scope, _: Account, _: &[u8], index: u32, _: u64, response: &str) -> Answer<Vec<u8>> {
+            (response == format!("isolated-approval-{index}")).then(|| vec![1; 64])
+                .ok_or_else(|| "管理员签名无效".into())
         }
         async fn prepare_signing(
             &self,
@@ -961,36 +987,23 @@ mod tests {
                 .unwrap();
         let parent = cid("SFLP", "fixture-parent", &other);
         let citizen = cid("CTZN", "fixture-citizen", &area);
-        let resident = cid("NATP", "fixture-resident", &area);
+        let mut administrators = Vec::new();
         {
             let mut store = ports.store.lock().unwrap();
-            add_institution(&mut store, city_registry.clone(), "属地市注册局");
+            add_institution(&mut store, city_registry, "属地市注册局");
             add_institution(&mut store, parent.clone(), "上级法人");
-            store.people.insert(
-                citizen.clone(),
-                Person {
-                    active: true,
-                    wallets: vec![SIGNER, SECONDARY],
-                    registrar_cid: city_registry.clone(),
-                    real_name: false,
-                    valid_voting: false,
-                    candidate_name: Some(Name {
-                        family_name: "张".into(),
-                        given_name: "民".into(),
-                    }),
-                },
-            );
-            store.people.insert(
-                resident.clone(),
-                Person {
-                    active: true,
-                    wallets: vec![SIGNER],
-                    registrar_cid: city_registry,
-                    real_name: false,
-                    valid_voting: false,
-                    candidate_name: None,
-                },
-            );
+            store.people.insert(citizen.clone(), Person {
+                active: true, wallets: vec![SIGNER, SECONDARY],
+                candidate_name: Some(Name { family_name: "张".into(), given_name: "民".into() }),
+            });
+            for index in 0..3 {
+                let cid = cid("NATP", &format!("fixture-resident-{index}"), &area);
+                store.people.insert(cid.clone(), Person {
+                    active: true, wallets: vec![SIGNER], candidate_name: None,
+                });
+                administrators.push(Admin { cid, wallet: "primary".into() });
+            }
+            administrators.push(Admin { cid: citizen.clone(), wallet: "secondary".into() });
         }
         let draft = Draft {
             names: [
@@ -1009,7 +1022,7 @@ mod tests {
             parent_cid: Some(parent.clone()),
             representative_cid: citizen,
             signer: "secondary".into(),
-            administrators: vec![resident],
+            administrators,
         };
         (ports, draft, parent)
     }
@@ -1027,7 +1040,7 @@ mod tests {
             execute(service.parent(&parent)).unwrap().full_name,
             "上级法人"
         );
-        assert!(execute(service.administrator(&draft.administrators[0]))
+        assert!(execute(service.administrator(&draft.administrators[0].cid))
             .unwrap()
             .name
             .is_none());
@@ -1038,17 +1051,18 @@ mod tests {
                 .len(),
             2
         );
-        let prepared = execute(service.prepare(draft)).unwrap();
+        let prepared = execute(service.prepare(request(draft))).unwrap();
         let stored = execute(service.load(&prepared.request_id)).unwrap();
-        type Payload = Registration<Account, Vec<u8>, Vec<u8>, Vec<Vec<u8>>>;
+        type Payload = Register;
         let (action, cid, payload) =
             <([u8; 2], Vec<u8>, Payload)>::decode_all(&mut stored.call.as_slice()).unwrap();
         assert_eq!(action, [31, 7]);
         assert_eq!(cid, stored.institution_cid.as_bytes());
         assert_eq!(payload.parent_cid.unwrap(), parent.as_bytes());
         assert_eq!(payload.representative.given_name, "民".as_bytes());
-        assert!(payload.name_proof.is_none());
-        assert_eq!(payload.administrators.len(), 1);
+        assert_eq!(payload.expires_at, 200);
+        assert_eq!(payload.administrators.len(), 4);
+        assert!(payload.administrators.iter().any(|admin| admin.cid == payload.representative.person_cid));
         assert_eq!(stored.registrar_cid, registry.cid);
         assert_eq!(stored.signer, SECONDARY);
     }
@@ -1065,89 +1079,52 @@ mod tests {
         assert!(execute(service.city_registry(&draft.province, "ZZZ")).is_err());
         draft.signer = "unbound".into();
         assert_eq!(
-            execute(service.prepare(draft_for(&draft))).unwrap_err(),
+            execute(service.prepare(request(draft.clone()))).unwrap_err(),
             "请选择法定代表人的当前绑定钱包"
         );
         draft.signer = "primary".into();
         draft.administrators.push(draft.administrators[0].clone());
         assert_eq!(
-            execute(service.prepare(draft)).unwrap_err(),
+            execute(service.prepare(request(draft))).unwrap_err(),
             "系统管理员 CID 重复"
         );
     }
 
-    fn draft_for(draft: &Draft) -> Draft {
-        Draft {
-            names: draft.names.clone(),
-            institution: draft.institution.clone(),
-            profitable: draft.profitable,
-            province: draft.province.clone(),
-            city: draft.city.clone(),
-            parent_cid: draft.parent_cid.clone(),
-            representative_cid: draft.representative_cid.clone(),
-            signer: draft.signer.clone(),
-            administrators: draft.administrators.clone(),
-        }
+    fn request(draft: Draft) -> PrepareRequest {
+        let approvals = (0..draft.administrators.len())
+            .map(|index| format!("isolated-approval-{index}")).collect();
+        PrepareRequest { draft, expires_at: 200, approvals }
     }
 
     #[test]
-    fn identity_paths_and_expired_archive_proof() {
+    fn nameless_admins_can_sign_and_extra_admin_requires_its_own_approval() {
         let (ports, mut draft, _) = fixture();
         let scope = scope();
-        let service = SelfRegistration {
-            ports: &ports,
-            scope: &scope,
-        };
-        let resident = draft.administrators[0].clone();
+        let service = SelfRegistration { ports: &ports, scope: &scope };
+        let resident = draft.administrators[0].cid.clone();
+        let person = execute(service.administrator(&resident)).unwrap();
+        assert!(person.name.is_none());
+        assert_eq!(person.wallets, vec!["primary"]);
         assert!(execute(service.representative(&resident)).is_err());
-        for (cid, real_name, valid_voting) in [
-            (draft.representative_cid.clone(), true, false),
-            (draft.representative_cid.clone(), false, true),
-            (resident.clone(), true, false),
-            (resident.clone(), false, true),
-        ] {
-            let valid = cid != resident || real_name;
-            let mut store = ports.store.lock().unwrap();
-            let person = store.people.get_mut(&cid).unwrap();
-            person.candidate_name = None;
-            person.real_name = real_name;
-            person.valid_voting = valid_voting;
-            let registrar_cid = person.registrar_cid.as_bytes().to_vec();
-            store.names.insert(
-                cid.clone(),
-                (
-                    Name {
-                        family_name: "王".into(),
-                        given_name: "民".into(),
-                    },
-                    Some(Proof {
-                        registrar_cid,
-                        role: b"COMMISSIONER".to_vec().try_into().unwrap(),
-                        signer: SIGNER,
-                        expires_at: 101,
-                        signature: vec![1].try_into().unwrap(),
-                    }),
-                ),
-            );
-            drop(store);
-            assert_eq!(execute(service.representative(&cid)).is_ok(), valid);
-        }
-        draft.signer = "primary".into();
-        ports
-            .store
-            .lock()
-            .unwrap()
-            .names
-            .get_mut(&draft.representative_cid)
-            .unwrap()
-            .1
-            .as_mut()
-            .unwrap()
-            .expires_at = 100;
-        assert_eq!(
-            execute(service.prepare(draft)).unwrap_err(),
-            "法定代表人姓名证明无效或已过期"
-        );
+
+        let less = request(Draft { administrators: draft.administrators[..1].to_vec(), ..draft.clone() });
+        assert_eq!(execute(service.prepare(less)).unwrap_err(), "请填写至少2名系统管理员");
+        draft.administrators.truncate(2);
+        assert!(execute(service.prepare(request(draft.clone()))).is_ok());
+        let area = city_area(format!("{}{}", draft.province, draft.city).as_bytes()).unwrap();
+        let extra = cid("NATP", "additional-administrator", &area);
+        ports.store.lock().unwrap().people.insert(extra.clone(), Person {
+            active: true, wallets: vec![SIGNER], candidate_name: None,
+        });
+        draft.administrators.push(Admin { cid: extra, wallet: "primary".into() });
+        let mut missing = request(draft.clone());
+        missing.approvals.pop();
+        assert_eq!(execute(service.prepare(missing)).unwrap_err(), "请先完成系统管理员签名");
+        let mut swapped = request(draft.clone());
+        swapped.approvals.swap(0, 1);
+        assert_eq!(execute(service.prepare(swapped)).unwrap_err(), "管理员签名无效");
+        let prepared = execute(service.prepare(request(draft))).unwrap();
+        assert_eq!(prepared.request_id, "request");
     }
 
     #[test]
@@ -1158,7 +1135,7 @@ mod tests {
             ports: &ports,
             scope: &scope,
         };
-        let prepared = execute(service.prepare(draft)).unwrap();
+        let prepared = execute(service.prepare(request(draft))).unwrap();
         let id = &prepared.request_id;
         assert!(execute(service.submit(id, "invalid")).is_err());
         assert_eq!(ports.store.lock().unwrap().broadcasts, 0);
@@ -1232,7 +1209,7 @@ mod tests {
             scope: &scope,
         };
         let person = draft.representative_cid.clone();
-        execute(service.prepare(draft)).unwrap();
+        execute(service.prepare(request(draft))).unwrap();
         ports
             .store
             .lock()
@@ -1256,7 +1233,7 @@ mod tests {
             ports: &ports,
             scope: &scope,
         };
-        execute(service.prepare(draft_for(&draft))).unwrap();
+        execute(service.prepare(request(draft.clone()))).unwrap();
         ports.store.lock().unwrap().failure = Some(Broadcast::Rejected("pool rejected".into()));
         let expected = Status::Failed {
             message: "pool rejected".into(),
@@ -1267,7 +1244,7 @@ mod tests {
         );
         assert_eq!(execute(service.status("request")).unwrap(), expected);
 
-        execute(service.prepare(draft)).unwrap();
+        execute(service.prepare(request(draft))).unwrap();
         execute(service.submit("request", "isolated-valid-signature")).unwrap();
         ports.store.lock().unwrap().outcome = Some(ChainStatus::Failed("ExtrinsicFailed".into()));
         assert_eq!(
@@ -1354,7 +1331,6 @@ mod tests {
                         institution_cid: receipt.institution_cid.clone(),
                         registrar_cid: receipt.registrar_cid,
                         parent_cid: receipt.parent_cid,
-                        proof_expires_at: None,
                         submission: Some(Submission {
                             hash: receipt.hash,
                             from: Anchor {

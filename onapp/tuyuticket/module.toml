@@ -1,4 +1,5 @@
 id = "tuyuticket"
 name = "途遇票务"
 icon = "tuyuticket.png"
-url = "https://ticket.tuyu.love"
+url = "https://ticket.tuyulove.com"
+version = "1.0.0"

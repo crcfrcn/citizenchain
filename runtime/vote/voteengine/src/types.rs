@@ -15,7 +15,7 @@ pub const PROPOSAL_KIND_INTERNAL: u8 = 0;
 pub const PROPOSAL_KIND_JOINT: u8 = 1;
 /// 立法投票 pallet 的提案类型(立法与宪法协议)。立法机构专属:单院/两院内部表决 + 特别案强制公投。 / The type of proposal of legislative voting pallet (legislation and constitutional agreement). Exclusive to the legislature: internal voting of one house/two houses + compulsory referendum on special cases.
 pub const PROPOSAL_KIND_LEGISLATION: u8 = 2;
-/// 选举投票 pallet 的提案类型。只承载选举流程,职位规则由业务模块/选举法解释后传入快照。 / The type of proposal of the election voting pallet. It only carries the election process, and the position rules are interpreted by the business module/election method and then sent into the snapshot.
+/// 公民投票模块的提案类型，职位规则由业务模块提供并写入快照。 / The citizen voting module proposal type. The business module provides position rules for the snapshot.
 pub const PROPOSAL_KIND_ELECTION: u8 = 3;
 // 机构码治理分类(全链唯一真源 = genesis::cid::code,见铁律) / Classification of institutional code governance (the only true source of the whole chain = genesis::cid::code, see Iron Law)
 // 治理统一用 CID 机构码 [u8; 4]。 / Governance unified use CID institution code [u8; 4].
@@ -240,9 +240,8 @@ pub const STAGE_LEG_CONSTITUTION_GUARD: u8 = 14;
 /// 总统席位空缺，等候总统签署，不触发会签或终局。 / Wait for a president without triggering an override or a final outcome.
 pub const STAGE_LEG_WAIT_PRESIDENT: u8 = 15;
 
-/// 选举投票普选阶段(citizenvote):公民按行政区/机构范围投票选人。 / Election voting universal suffrage stage (citizenvote): citizens vote according to the administrative district/institutional scope.
+// 公民投票。 / Citizen voting.
 pub const STAGE_ELECTION_POPULAR: u8 = 20;
-/// 选举投票互选阶段(citizenvote):机构现任成员/管理员在成员快照内互选。 / Election voting inter-election stage (citizenvote): the current members/administrators of the institution are mutually elected in the member snapshot.
 pub const STAGE_ELECTION_MUTUAL: u8 = 21;
 
 pub const STATUS_VOTING: u8 = 0;

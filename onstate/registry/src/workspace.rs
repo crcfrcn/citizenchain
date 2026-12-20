@@ -420,14 +420,6 @@ mod module {
                     &["POST"],
                     post(crate::citizens::chain_identity::complete_citizen_onchain_signature),
                 ),
-                modules::model::ModuleRoute::new(
-                    "admin", "/api/admin/citizens/{cid_number}/self-registration-name/prepare", &["POST"],
-                    post(crate::citizens::chain_identity::prepare_registration_name),
-                ),
-                modules::model::ModuleRoute::new(
-                    "admin", "/api/admin/citizens/{cid_number}/self-registration-name/complete", &["POST"],
-                    post(crate::citizens::chain_identity::complete_registration_name),
-                ),
                 modules::model::ModuleRoute::new("admin", "/api/admin/address/items", &["GET"], get(crate::address::handler::list)),
                 modules::model::ModuleRoute::new("admin", "/api/admin/address/sync", &["POST"], post(crate::address::handler::synchronize)),
                 modules::model::ModuleRoute::new("admin", "/api/admin/address/edit", &["POST"], post(crate::address::handler::edit)),

@@ -1,9 +1,10 @@
-import { Button } from 'antd';
-import { useEffect, useState } from 'react';
+import { Button, ConfigProvider } from 'antd';
+import { useEffect, useState, type CSSProperties } from 'react';
+import { cidTheme } from '@gmb/onstate-platform/controls/cardStyles';
 import { AuthProvider, LoginView, useAuthContext } from '../../../onstate/platform/frontend/auth';
 import type { PersonalAuth } from '../../../onstate/platform/frontend/auth';
 import { WorkspaceTabs } from '../../../onstate/platform/frontend/workspace';
-import { CitizenPayPanel } from '../../../onstate/citizenpay/frontend/panel';
+import { ApplicationCitizenPayPanel as CitizenPayPanel } from '../../../onstate/platform/frontend/modules';
 
 import { request } from '../../../onstate/platform/frontend/http';
 
@@ -59,8 +60,17 @@ function PersonalLogin() {
     return () => controller.abort();
   }, [personalAuth]);
 
-  if (!personalAuth) return <LoginView onPersonalLogin={setPersonalAuth} />;
+  if (!personalAuth) return <ConfigProvider theme={cidTheme}>
+    <section className="onapp-scan-page onapp-personal-login" style={{
+      '--personal-login-accent': cidTheme.token?.colorPrimary,
+      fontFamily: cidTheme.token?.fontFamily,
+    } as CSSProperties}>
+      <header><h1>个人应用</h1></header>
+      <LoginView onPersonalLogin={setPersonalAuth} />
+    </section>
+  </ConfigProvider>;
   return <>
+    <h1>个人应用</h1>
     <header style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12 }}>
       <span>个人</span><span>{header?.token === token ? header?.name : '匿名用户'}</span>
       <Button onClick={() => {

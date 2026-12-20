@@ -4,10 +4,17 @@ import { createRoot } from 'react-dom/client';
 import { Alert, Button, ConfigProvider, Input, Space } from 'antd';
 import { createQrAssembler, ScannerView, SigningQr } from '@gmb/protocol';
 import SelfRegistration, { type SelfRegistrationApi } from './self';
+import * as SharedSDK from '../../../onstate/platform/frontend/index';
 import { StaffManagement, type StaffLabels } from './staff';
 
 declare const __ONAPP_PRIVATE__: boolean;
 declare const __ONAPP_PERSONAL__: boolean;
+// 公民付只装载模块产物，复用当前页面的 React、会话和扫码组件。
+if (__ONAPP_PRIVATE__ || __ONAPP_PERSONAL__) {
+  globalThis.OnStateModules = Object.create(null);
+  globalThis.OnStatePlatform = Object.freeze({ ...SharedSDK });
+}
+
 const PrivateApplication = __ONAPP_PRIVATE__
   ? lazy(() => import('../../private/frontend/workspace').then(module => ({ default: module.PrivateApplication })))
   : null;
@@ -30,14 +37,18 @@ async function request<T>(path: string, data?: unknown): Promise<T> {
   return result;
 }
 
-const query = (path: string, fields: Record<string, string>) => `${path}?${new URLSearchParams(fields)}`;
+const query = (path: string, fields: Record<string, string>) => {
+  const search = new URLSearchParams(fields).toString();
+  return search ? `${path}?${search}` : path;
+};
 const registration: SelfRegistrationApi = {
   cities: province => request(query('/api/registration/cities', {province})),
   cityRegistry: (province, city) => request(query('/api/registration/city-registry', {province,city})),
   parent: cid => request(query('/api/registration/parent', {cid})),
   representative: cid => request(query('/api/registration/representative', {cid})),
   administrator: cid => request(query('/api/registration/administrator', {cid})),
-  prepare: draft => request('/api/registration/prepare', draft),
+  approval: input => request('/api/registration/approval', input),
+  prepare: input => request('/api/registration/prepare', input),
   submit: (requestId, response) => request('/api/registration/submit', {requestId,response}),
   status: requestId => request(`/api/registration/status/${encodeURIComponent(requestId)}`),
 };
@@ -70,40 +81,6 @@ function Exchange({wire, accept}: {wire:string;accept:(raw:string)=>void}) {
     <label>签名回执<Input.TextArea value={response} onChange={event=>setResponse(event.currentTarget.value)}/></label>
     <Button disabled={!response.trim()} onClick={()=>accept(response.trim())}>提交签名</Button>
   </Space>;
-}
-
-function RegistrationNameProof() {
-  const [cid, setCid] = useState('');
-  const [file, setFile] = useState<File>();
-  const [busy, setBusy] = useState(false);
-  const [notice, setNotice] = useState<{error:boolean; text:string}>();
-
-  async function accept() {
-    if (!file || busy) return;
-    setBusy(true);
-    setNotice(undefined);
-    try {
-      if (file.size > 32768) throw Error('姓名证明文件过大');
-      const packet: unknown = JSON.parse(await file.text());
-      await request('/api/registration/name-proof', {cid: cid.trim(), packet});
-      setNotice({error:false, text:'姓名证明已核验，请继续填写登记资料。'});
-    } catch (error) {
-      setNotice({error:true, text:String(error)});
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  return <details>
-    <summary>导入注册局签发的姓名证明</summary>
-    <Space direction="vertical">
-      <label>证明对应的人员 CID<Input value={cid} onChange={event=>setCid(event.currentTarget.value)}/></label>
-      <label>姓名证明文件 <input type="file" accept=".json,application/json"
-        onChange={event=>setFile(event.currentTarget.files?.[0])}/></label>
-      <Button disabled={!file || !cid.trim()} loading={busy} onClick={()=>void accept()}>核验姓名证明</Button>
-      {notice&&<Alert type={notice.error?'error':'success'} message={notice.text}/>}
-    </Space>
-  </details>;
 }
 
 function Login({boot}: {boot:Boot}) {
@@ -141,32 +118,48 @@ function Login({boot}: {boot:Boot}) {
   </Space>;
 }
 
+type RegistrationChoices = { kinds: Kind[]; provinces: Choice[]; minimumAdministrators: number };
+
 function Screen() {
   const signingUp=location.pathname==='/register';
   const managingStaff=location.pathname==='/staff';
   const [boot,setBoot]=useState<Boot>();
-  const [choices,setChoices]=useState<{ kinds:Kind[]; provinces:Choice[] }>();
+  const [choices,setChoices]=useState<RegistrationChoices>();
   const [error,setError]=useState('');
   useEffect(()=>{
     let active=true;
     request<Boot>('/api/onapp/boot').then(result=>{if(active)setBoot(result);}).catch(cause=>{if(active)setError(String(cause));});
-    if(signingUp)request<{kinds:Kind[];provinces:Choice[]}>('/api/registration/choices')
-      .then(result=>{if(active)setChoices(result);}).catch(cause=>{if(active)setError(String(cause));});
+    if(signingUp)request<RegistrationChoices>('/api/registration/choices')
+      .then(result=>{
+        if (!Number.isSafeInteger(result.minimumAdministrators) || result.minimumAdministrators < 1) {
+          throw new Error('无法读取自主注册选项');
+        }
+        if(active)setChoices(result);
+      }).catch(cause=>{if(active)setError(String(cause));});
     return()=>{active=false;};
   },[signingUp]);
-  return <ConfigProvider><main>
-    {boot&&<h1>{boot.name}</h1>}
-    {error&&<Alert type="error" message={error}/>}
-    {PrivateApplication&&boot&&!signingUp&&boot.moduleId==='private'&&<Suspense fallback={null}><PrivateApplication/></Suspense>}
-    {PersonalApplication&&boot&&boot.moduleId==='personal'&&<Suspense fallback={null}><PersonalApplication/></Suspense>}
-    {boot&&!signingUp&&!managingStaff&&boot.moduleId!=='private'&&boot.moduleId!=='personal'&&<Login boot={boot}/>}
-    {boot&&managingStaff&&boot.moduleId!=='private'&&boot.moduleId!=='personal'&&(boot.signed?<StaffManagement labels={boot.staff} workbench={boot.workbench}/>:<a href="/login?next=staff">登录机构主机</a>)}
-    {boot&&choices&&signingUp&&<>
-      <RegistrationNameProof/>
-      <SelfRegistration moduleId={boot.moduleId} api={registration} kinds={choices.kinds} provinces={choices.provinces}
-        renderSign={(wire,onSigned)=><Exchange wire={wire} accept={onSigned}/>}
-        onFinalized={receipt=>{location.assign(query('/login',{institutionCid:receipt.institutionCid}));}}/>
-      <a href="/login">返回登录</a>
+  const workspace = boot?.moduleId === 'personal' || boot?.moduleId === 'private';
+  const login = (cid?: string) => query('/login', cid ? { institutionCid: cid } : {});
+  return <ConfigProvider><main className={signingUp ? 'registration-page' : undefined}>
+    {!signingUp && boot && !workspace && <h1>{boot.name}</h1>}
+    {error && <Alert type="error" message={error}/>}
+    {PrivateApplication && boot && !signingUp && boot.moduleId === 'private' &&
+      <Suspense fallback={null}><PrivateApplication/></Suspense>}
+    {PersonalApplication && boot && !signingUp && boot.moduleId === 'personal' &&
+      <Suspense fallback={null}><PersonalApplication/></Suspense>}
+    {boot && !signingUp && !managingStaff && !workspace && <Login boot={boot}/>}
+    {boot && managingStaff && !workspace && (boot.signed
+      ? <StaffManagement labels={boot.staff} workbench={boot.workbench}/>
+      : <a href="/login?next=staff">登录机构主机</a>)}
+    {boot && signingUp && <>
+      <header className="registration-header">
+        <a href={login()}>← 返回登录</a>
+        <h1 id="registration-title">自主注册机构</h1>
+        <span>私权机构</span>
+      </header>
+      {choices && <SelfRegistration moduleId={boot.moduleId} api={registration} kinds={choices.kinds} provinces={choices.provinces}
+        minimumAdministrators={choices.minimumAdministrators} renderSign={(wire, onSigned) => <Exchange key={wire} wire={wire} accept={onSigned}/>}
+        onFinalized={receipt => { location.assign(login(receipt.institutionCid)); }}/>}
     </>}
   </main></ConfigProvider>;
 }

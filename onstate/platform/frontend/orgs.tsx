@@ -805,7 +805,7 @@ type GovernmentOffice = {
     pending: { previous?: string | null; member?: InstitutionGovernanceAssignmentTargetInput | null } | null;
     approved: boolean;
 };
-export type GovernanceState = { governmentOffices?: GovernmentOffice[]; registryAppointment?: boolean; configurationReview?: ConfigurationState | null; presidentialReview?: ConfigurationState | null; cidNumber: string; blockHash: string; blockNumber: number; currentDay: number; moduleTag: string; legalRoleCode: string; maxSeats: number; roles: GovernanceRole[]; representative: { familyName: string; givenName: string; personCid: string } | null; registrationStateHash: string; governanceThreshold: number | null; proposerRoles: RoleChoice[] };
+export type GovernanceState = { governmentOffices?: GovernmentOffice[]; registryAppointment?: boolean; configurationReview?: ConfigurationState | null; presidentialReview?: ConfigurationState | null; cidNumber: string; blockHash: string; blockNumber: number; currentDay: number; moduleTag: string; legalRoleCode: string; maxSeats: number; minimumAdministrators: number; roles: GovernanceRole[]; representative: { familyName: string; givenName: string; personCid: string } | null; registrationStateHash: string; governanceThreshold: number | null; proposerRoles: RoleChoice[] };
 export type GovernanceChanges = Omit<PrepareInstitutionGovernanceInput, 'cidNumber' | 'proposerRoleCode'>;
 export async function getOwnInstitution(auth: AdminAuth): Promise<InstitutionDetail> { return request('/api/admin/own-institution', { method: 'GET', headers: adminHeaders(auth) }); }
 const requests = new Map<string, Promise<GovernanceState>>();
@@ -1260,6 +1260,7 @@ export function configurationCanSubmit(
     signers: readonly ConfigurationSigner[],
     approvals: readonly ConfigurationSigner[],
     submitter: ConfigurationSigner | undefined,
+    minimumAdministrators: number,
     mode?: 0 | 1,
 ): boolean {
     const key = (signer: ConfigurationSigner) => JSON.stringify([signer.roleCode, signer.personCid]);
@@ -1267,7 +1268,7 @@ export function configurationCanSubmit(
     const signed = new Set(approvals.map(key));
     const administrators = signers.filter(signer => signer.roleCode === systemAdministrator);
     const representatives = signers.filter(signer => signer.roleCode === 'LR');
-    return administrators.length >= 4 && representatives.length <= 1
+    return eligible.size === signers.length && administrators.length >= minimumAdministrators && representatives.length <= 1
         && administrators.length + representatives.length === signers.length
         && !!submitter && signed.has(key(submitter)) && signed.size === approvals.length
         && approvals.every(signer => eligible.has(key(signer)))
@@ -1316,7 +1317,7 @@ function ConfigurationReview({ auth, state, draft, onClose, onSubmitted, appoint
         : commissionerRole ? registryReady
         : presidential || (appointment && signers.some(signer => signer.roleCode === 'PRESIDENT'))
             ? proofs.length === 2 && ['LR', 'PRESIDENT'].every(role => proofs.some(proof => proof.roleCode === role))
-            : configurationCanSubmit(signers, proofs, ownRoles.find(signer => signer.roleCode === selectedRole), appointment?.mode);
+            : configurationCanSubmit(signers, proofs, ownRoles.find(signer => signer.roleCode === selectedRole), state.minimumAdministrators, appointment?.mode);
     const canSubmit = ready && (signers.length === 0 ||
         proofs.some(proof => proof.roleCode === selectedRole && proof.accountId === auth.accountId));
     useEffect(() => () => { operation.current?.abort(); }, []);

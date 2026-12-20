@@ -409,20 +409,6 @@ export async function fetchFinalizedCitizenBinding(
   );
 }
 
-export async function prepareRegistrationName(auth: AdminAuth, cid: string) {
-  return adminRequest<{ requestId: string; signRequest: string; expiresAt: number }>(
-    `/api/admin/citizens/${encodeURIComponent(cid)}/self-registration-name/prepare`, auth,
-    { method: 'POST' },
-  );
-}
-
-export async function completeRegistrationName(auth: AdminAuth, cid: string, response: string) {
-  return request<{ payload: string; signature: string }>(
-    `/api/admin/citizens/${encodeURIComponent(cid)}/self-registration-name/complete`,
-    { method: 'POST', headers: jsonAdminHeaders(auth), body: JSON.stringify({ response }) },
-  );
-}
-
 /**
  * 吊销 prepare:登记表墓碑(号永不复用),最严档 PASSKEY_COLD_SIGN grant。 / Revocation prepare: registration form tombstone (number will never be reused), the strictest PASSKEY_COLD_SIGN grant.
  * 返回冷签 QR,回签后同样走 core 统一提交入口。 / Return to the cold signature QR, and after signing back, go to the core unified submission entrance.
@@ -1255,7 +1241,6 @@ function CitizenDetailContent({
   const [documentUploading, setDocumentUploading] = useState(false);
   const [selectedDocumentType, setSelectedDocumentType] = useState<CitizenDocumentType>('其他材料');
   const { signChain, chainSignModal } = useChainSign('注册局链交易签名');
-  const [nameSigning, setNameSigning] = useState(false);
   const [chainSubmitting, setChainSubmitting] = useState(false);
   // 换绑钱包:新钱包本人扫「换绑签名」,再由管理员冷签(复用上面的 signChain)。 / Change the binding wallet: The new wallet will scan the "change the binding signature", and then the administrator will sign it coldly (reuse the above signChain).
   const { signChain: signNewWallet, chainSignModal: newWalletSignModal } = useChainSign(
@@ -1278,7 +1263,7 @@ function CitizenDetailContent({
   const selectedIdentity = choice?.level && canUpgradeIdentity(actualIdentity, choice.level)
     ? choice.level : undefined;
   const identityValue = selectedIdentity ?? (actualIdentity === 'none' ? undefined : actualIdentity);
-  const busy = prepareLoading || completeLoading || chainSubmitting || nameSigning || rebinding || !!prepared || !!walletChoice;
+  const busy = prepareLoading || completeLoading || chainSubmitting || rebinding || !!prepared || !!walletChoice;
   const bindingReady = !!binding && !bindingLoading && !bindingError && binding.bindingActive
     && binding.cidStatus === 'ACTIVE' && !!binding.accountId;
   const boundAccounts: [string | null, string | null, string | null] = bindingReady
@@ -1288,33 +1273,6 @@ function CitizenDetailContent({
   const firstFederalRegistration = bindingReady && binding.registrarCidNumber === 'SELF'
     && auth.institutionCode === 'FRG' && !binding.realNameIdentity && !binding.votingIdentity && !binding.candidateIdentity;
   const canManageArchive = canWrite && (ownedByRegistry || firstFederalRegistration);
-  const canIssueRegistrationName = canWrite && archived && ownedByRegistry && bindingReady
-    && !binding.candidateIdentity && (binding.realNameIdentity ||
-      (current.cidNumber.split('-')[1]?.startsWith('CTZN') && binding.votingIdentity));
-
-  async function issueRegistrationName() {
-    const cid = current.cidNumber;
-    setNameSigning(true);
-    try {
-      const prepared = await prepareRegistrationName(auth, cid);
-      if (!alive.current) return;
-      const signed = await signChain(prepared.requestId, prepared.signRequest, {
-        title: '签发自主注册姓名证明', captureResponse: true, expiresAt: prepared.expiresAt,
-      });
-      if (!alive.current || !signed.response) return;
-      const packet = await completeRegistrationName(auth, cid, signed.response);
-      if (!alive.current) return;
-      const url = URL.createObjectURL(new Blob([JSON.stringify(packet)], { type: 'application/json' }));
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = '姓名证明.json';
-      try { link.click(); } finally { URL.revokeObjectURL(url); }
-    } catch (error) {
-      if (alive.current) notice.error(error, '姓名证明签发失败');
-    } finally {
-      if (alive.current) setNameSigning(false);
-    }
-  }
   const canEditDetails = canManageArchive && (archived || bindingReady);
   const canPushOnchain = canManageArchive && archived
     && current.citizenStatus === 'NORMAL' && current.identityStatus === 'NORMAL'
@@ -1624,8 +1582,6 @@ function CitizenDetailContent({
             <Descriptions.Item label="身份CID号"><DetailValue value={details.cidNumber} cid /></Descriptions.Item>
             <Descriptions.Item label="姓名">
               <DetailValue value={makeCitizenName(details)} />
-              {canIssueRegistrationName && <Button type="link" style={textAction} loading={nameSigning}
-                disabled={busy} onClick={() => void issueRegistrationName()}>签发姓名证明</Button>}
             </Descriptions.Item>
             <Descriptions.Item label="性别"><DetailValue value={sexText(details.citizenSex)} /></Descriptions.Item>
             <Descriptions.Item label="出生日期"><DetailValue value={formatDate(details.citizenBirthDate)} /></Descriptions.Item>

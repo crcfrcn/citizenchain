@@ -165,12 +165,6 @@ fn postgres_isolates_two_institutions_and_imports_the_verified_owner_once() {
     assert_eq!(other_module.session_cid("token-hash", 21).unwrap(), None);
     other_chain.remove_session("token-hash").unwrap();
     assert!(app.session_cid("token-hash", 21).unwrap().is_some());
-    let proof = serde_json::json!({"fixture":"signed"});
-    app.put_name("flow", &first, &proof, 20, 40).unwrap();
-    assert_eq!(app.name("flow", &first, 30).unwrap(), Some(proof));
-    assert_eq!(app.name("other-flow", &first, 30).unwrap(), None);
-    assert_eq!(app.name("flow", &second, 30).unwrap(), None);
-    assert_eq!(app.name("flow", &first, 40).unwrap(), None);
     app.prepare_registration("registration", "flow", 1, "hash", 60)
         .unwrap();
     app.save_registration(

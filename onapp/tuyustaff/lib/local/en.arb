@@ -65,7 +65,6 @@
   "enableEmployeeAccess": "Enable LAN HTTPS access",
   "disableEmployeeAccess": "Disable LAN access",
   "employeeAccessAddress": "HTTPS address",
-  "certificateFingerprint": "Certificate SHA-256 fingerprint",
   "employeeAccessRoutes": "Business routes",
   "employeeAccessDiscoveryHint": "A client connects automatically during initialization and saves this fixed LAN address. Later launches connect directly without a QR code.",
   "employeeAccessSecurityHint": "Internal subsystem ports remain loopback-only. Employee authentication is still handled by Kamra, URY, Voyant, or Hi.Events.",

@@ -27,11 +27,13 @@ pub trait WeightInfo {
 
 
     fn register_institution() -> Weight;
-    /// 登记读写、实名档案验签和逐人任职预算。 / Registration, name attestation and per-administrator budget.
+    /// 登记读写、逐岗验签和任职预算。 / Registration, role approval verification and assignment budget.
     fn self_registration(administrators: u32) -> Weight {
         Self::register_institution()
             .saturating_add(Weight::from_parts(6_000_000_000, 120_000))
-            .saturating_add(Weight::from_parts(500_000_000, 24_000).saturating_mul(administrators.into()))
+            .saturating_add(Weight::from_parts(3_000_000_000, 24_000).saturating_mul(administrators.into()))
+            // 逐个岗位验签时，每条签名都包含完整名册。
+            .saturating_add(Weight::from_parts(25_000, 0).saturating_mul(u64::from(administrators).pow(2)))
     }
 
     fn update_institution() -> Weight;

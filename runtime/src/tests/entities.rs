@@ -299,74 +299,47 @@ fn creg_commissioner_business_uses_effective_appointment_and_local_scope() {
 }
 
 #[test]
-fn self_registration_accepts_each_identity_path_and_rejects_a_forged_name() {
-    use privateentity::self_registration::{name_message, Identity as _, NameProof};
-
+fn self_registration_requires_the_representatives_public_name() {
+    use privateentity::self_registration::Identity as _;
     new_test_ext().execute_with(|| {
-        let (pair, signer, registrar, role) = setup_frg_citizen_identity_admin();
-        for (index, kind, real_name, voting, candidate) in [
-            (11, "NATP", true, false, false),
-            (12, "CTZN", true, false, false),
-            (13, "CTZN", false, true, false),
-            (14, "CTZN", false, false, true),
-            (15, "CTZN", false, false, false),
-            (16, "NATP", false, true, false),
-        ] {
+        for (index, named) in [(11, true), (12, false)] {
             let wallet = AccountId::new([index; 32]);
-            let person_cid = if candidate {
-                let cid = fixture_candidate(&wallet);
-                identity::VotingIdentityByCid::<Runtime>::remove(&cid);
-                cid
-            } else {
-                fixture_person(&wallet, kind)
-            };
-            identity::CidRegistry::<Runtime>::mutate(&person_cid, |row| {
-                row.as_mut().unwrap().registrar_cid_number = registrar.clone();
-            });
-            if real_name {
-                identity::RealNameIdentityByCid::<Runtime>::insert(&person_cid, [7; 32]);
-            }
-            if voting {
-                identity::VotingIdentityByCid::<Runtime>::insert(&person_cid, identity::VotingIdentity {
-                    passport_valid_from: 20260101,
-                    passport_valid_until: 20300101,
-                    citizen_status: identity::CitizenStatus::Normal,
-                    residence_province_code: Default::default(),
-                    residence_city_code: Default::default(),
-                    residence_town_code: Default::default(),
-                    updated_at: 1,
-                });
-            }
+            let person_cid = if named { fixture_candidate(&wallet) } else { fixture_person(&wallet, "NATP") };
+            identity::RealNameIdentityByCid::<Runtime>::insert(&person_cid, [7; 32]);
             let mut representative = entitybase::LegalRepresentative {
                 family_name: b"Fixture".to_vec().try_into().unwrap(),
                 given_name: b"Candidate".to_vec().try_into().unwrap(),
                 person_cid,
             };
-            let mut proof = NameProof {
-                registrar_cid: registrar.clone(), role: role.clone(),
-                signer: signer.clone(), expires_at: Timestamp::get() / 1000 + 60,
-                signature: Default::default(),
-            };
-            let anchor = if real_name { [7; 32] } else { [0; 32] };
-            let digest = name_message(&System::block_hash(0u32), &anchor, &representative, &proof);
-            proof.signature = pair.sign(&digest).0.to_vec().try_into().unwrap();
-            let proof_option = (!candidate).then_some(&proof);
-            assert_eq!(
-                crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative, proof_option),
-                index <= 14,
-                "identity fixture {index}",
-            );
+            assert_eq!(crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative), named);
             representative.given_name = b"Forged".to_vec().try_into().unwrap();
-            assert!(!crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative, proof_option));
-            if index <= 13 {
-                representative.given_name = b"Candidate".to_vec().try_into().unwrap();
-                proof.expires_at = Timestamp::get() / 1000;
-                let digest = name_message(&System::block_hash(0u32), &anchor, &representative, &proof);
-                proof.signature = pair.sign(&digest).0.to_vec().try_into().unwrap();
-                assert!(!crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative, Some(&proof)));
-            }
+            assert!(!crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative));
         }
     });
+}
+
+fn sign_registration(
+    who: &AccountId,
+    cid: &privateentity::CidNumberOf<Runtime>,
+    registration: &mut privateentity::self_registration::RegistrationOf<Runtime>,
+    representative_seed: Option<[u8; 32]>,
+    administrator_count: usize,
+) {
+    use privateentity::self_registration::{Administrator, approval_message, approval_payload};
+    let mut seeds = [[0x71; 32], [0x72; 32], [0x73; 32], [0x74; 32]];
+    if let Some(seed) = representative_seed {
+        seeds[0] = seed;
+    }
+    let seeds = &seeds[..administrator_count];
+    registration.administrators = seeds.iter().map(|seed| {
+        let wallet = AccountId::new(crate::mldsa::account_id(&crate::mldsa::public_key(seed)));
+        Administrator { cid: fixture_person(&wallet, "NATP"), wallet, signature: Default::default() }
+    }).collect::<Vec<_>>().try_into().unwrap();
+    let payload = approval_payload(&System::block_hash(0), cid, who, registration);
+    for (index, (administrator, seed)) in registration.administrators.iter_mut().zip(seeds).enumerate() {
+        let signature = crate::mldsa::sign(seed, &approval_message(&payload, index as u32)).unwrap();
+        administrator.signature = crate::mldsa::encode_pq_signature(&crate::mldsa::public_key(seed), &signature).try_into().unwrap();
+    }
 }
 
 #[test]
@@ -383,7 +356,7 @@ fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
         let ready = entitybase::institution_name::IndexProgress { cursor: None, ready: true };
         publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
         privateentity::InstitutionNameIndex::<Runtime>::put(ready);
-        let registration = privateentity::self_registration::Registration {
+        let mut registration = privateentity::self_registration::Registration {
             names: [b"Autonomous full".as_slice(), b"Autonomous", b"Local full", b"Local", b"English full", b"English"]
                 .map(|n| n.to_vec().try_into().unwrap()),
             parent_cid: None,
@@ -392,9 +365,11 @@ fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
                 given_name: b"Candidate".to_vec().try_into().unwrap(),
                 person_cid,
             },
-            name_proof: None,
+            expires_at: Timestamp::get() / 1000 + 60,
             administrators: Default::default(),
         };
+        sign_registration(&who, &cid_number, &mut registration, None, 2);
+        assert_eq!(registration.administrators.len(), 2);
         let call = RuntimeCall::PrivateEntity(privateentity::Call::self_registration {
             cid_number: cid_number.clone(), registration: registration.clone(),
         });
@@ -410,44 +385,18 @@ fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
     });
 }
 
-#[test]
-fn self_registration_name_signing_matches_shared_golden() {
-    use privateentity::self_registration::{NameProof, name_message, name_payload};
-    let person = entitybase::LegalRepresentative {
-        family_name: "李".as_bytes().to_vec(), given_name: "明".as_bytes().to_vec(),
-        person_cid: b"CN220-CTZN2-198805200-2026".to_vec(),
-    };
-    let proof = NameProof {
-        registrar_cid: b"NX013-CREGN-937676656-2026".to_vec(),
-        role: entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER.to_vec().try_into().unwrap(),
-        signer: [0xa5u8; 32], expires_at: 2_000_000_000, signature: Default::default(),
-    };
-    let fixtures: serde_json::Value = serde_json::from_str(include_str!("../../genesis/gold/call.json")).unwrap();
-    let golden = &fixtures["self_registration_name"];
-    new_test_ext().execute_with(|| {
-        let payload = name_payload(&[0x11u8; 32], &[0x22; 32], &person, &proof);
-        let digest = name_message(&[0x11u8; 32], &[0x22; 32], &person, &proof);
-        assert_eq!(format!("0x{}", hex::encode(&payload)), golden["expected_payload_hex"].as_str().unwrap());
-        assert_eq!(format!("0x{}", hex::encode(digest)), golden["expected_digest_hex"].as_str().unwrap());
-    });
-}
-
 #[cfg(feature = "signing")]
 #[test]
 fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
     use codec::{DecodeAll, Encode};
     use genesis::cid::country::area::{AreaItem, for_each_area};
     use pallet_revive::evm::runtime::EthExtra;
-    use privateentity::self_registration::{NameProof, Registration, name_message};
+    use privateentity::self_registration::Registration;
     use sp_runtime::traits::{Header as _, TransactionExtension};
     new_test_ext().execute_with(|| {
-        let (issuer, author, archive_registry, role) = setup_frg_citizen_identity_admin();
         let seeds = [[0x61u8; 32], [0x62; 32], [0x63; 32]];
         let wallets = seeds.map(|seed| AccountId::new(crate::mldsa::account_id(&crate::mldsa::public_key(&seed))));
-        let person_cid = fixture_person(&wallets[0], "NATP");
-        identity::CidRegistry::<Runtime>::mutate(&person_cid, |record| {
-            record.as_mut().unwrap().registrar_cid_number = archive_registry.clone();
-        });
+        let person_cid = fixture_candidate(&wallets[0]);
         identity::BackupAccountsByCid::<Runtime>::insert(&person_cid, [wallets[1].clone(), wallets[2].clone()]);
         for wallet in &wallets[1..] {
             identity::CidByAccountId::<Runtime>::insert(wallet, &person_cid);
@@ -455,8 +404,6 @@ fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
         for wallet in &wallets {
             let _ = Balances::deposit_creating(wallet, EXISTENTIAL_DEPOSIT * 100);
         }
-        let archive = [0xc1; 32];
-        identity::RealNameIdentityByCid::<Runtime>::insert(&person_cid, archive);
         let ready = entitybase::institution_name::IndexProgress { cursor: None, ready: true };
         publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
         privateentity::InstitutionNameIndex::<Runtime>::put(ready);
@@ -465,13 +412,9 @@ fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
         Timestamp::set_timestamp(1_800_000_000_000);
 
         let representative = entitybase::LegalRepresentative {
-            family_name: b"Example".to_vec().try_into().unwrap(), given_name: b"Signer".to_vec().try_into().unwrap(),
+            family_name: b"Fixture".to_vec().try_into().unwrap(), given_name: b"Candidate".to_vec().try_into().unwrap(),
             person_cid,
         };
-        let mut proof = NameProof { registrar_cid: archive_registry, role, signer: author,
-            expires_at: Timestamp::get() / 1000 + 60, signature: Default::default() };
-        let digest = name_message(&System::block_hash(0), &archive, &representative, &proof);
-        proof.signature = issuer.sign(&digest).0.to_vec().try_into().unwrap();
 
         let parent = test_cid_number(&real_cid_number("native-self-registration-parent", "SFLP", "1"));
         let parent_city = genesis::cid::number::parse_cid_number_parts_bytes(&parent).unwrap().r5;
@@ -500,11 +443,17 @@ fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
             let parts = genesis::cid::number::parse_cid_number_parts_bytes(&cid).unwrap();
             let registrar = test_cid_number(genesis::cid::official::city_registry_cid(parts.r5.as_bytes()).unwrap().as_bytes());
             let names = core::array::from_fn(|slot| format!("Autonomous isolated {index} {slot}").into_bytes().try_into().unwrap());
+            let mut registration = Registration {
+                names, parent_cid: branch_parent.clone(), representative: representative.clone(),
+                expires_at: Timestamp::get() / 1000 + 60, administrators: Default::default(),
+            };
+            let administrator_count = if index == 0 { 2 } else { 4 };
+            sign_registration(wallet, &cid, &mut registration, Some(*seed), administrator_count);
+            assert_eq!(registration.administrators.len(), administrator_count);
+            assert_eq!(registration.administrators[0].cid, registration.representative.person_cid);
+            assert_eq!(&registration.administrators[0].wallet, wallet);
             let call = RuntimeCall::PrivateEntity(privateentity::Call::self_registration {
-                cid_number: cid.clone(), registration: Registration {
-                    names, parent_cid: branch_parent.clone(), representative: representative.clone(),
-                    name_proof: Some(proof.clone()), administrators: Default::default(),
-                },
+                cid_number: cid.clone(), registration,
             });
             let mut checks: TxExtension = EthExtraImpl::get_eth_extension(0, 0);
             (checks.11).0 = Default::default();

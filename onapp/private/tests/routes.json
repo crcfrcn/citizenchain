@@ -31,7 +31,7 @@
   ],
   [
     "POST",
-    "/api/admin/citizens/CN220-CTZN2-198805200-2026/self-registration-name/prepare",
+    "/api/admin/citizens/CN220-CTZN2-198805200-2026/onchain/prepare",
     false
   ],
   [

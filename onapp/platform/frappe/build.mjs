@@ -107,14 +107,18 @@ export async function checkout(dir, source, run) {
 }
 
 
-export function workDirectory(path, platform) {
+export function workDirectory(path, platform, module) {
   if (!isAbsolute(path ?? '')) throw new Error('CITIZENCHAIN_WORK_DIR 必须是绝对路径');
   const work = resolve(path);
   const build = join(root, 'target', 'build');
-  const directories = [join(build, platform), ...(platform === 'macos'
-    ? [join(build, 'local-darwin'), join(build, 'macos', 'tuyufood')] : [])];
-  if (!directories.includes(work)
-      || !Object.hasOwn(product.platforms, platform) || platform === 'wasm') {
+  if (!Object.hasOwn(product.platforms, platform) || platform === 'wasm') {
+    throw new Error('Frappe 构建平台无效');
+  }
+  const directories = [join(build, platform), ...(platform === 'macos' ? [join(build, 'local-darwin')] : [])];
+  if (['tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'].includes(module)) {
+    directories.push(join(build, platform, module));
+  }
+  if (!directories.includes(work)) {
     throw new Error('Frappe 构建只使用公民链默认的平台构建目录');
   }
   return work;

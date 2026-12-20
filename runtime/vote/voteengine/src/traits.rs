@@ -281,7 +281,7 @@ mod finalizers {
 
     // 立法投票(legislatevote)mode trait(立法与宪法协议) / Legislative vote (legislatevote) mode trait (legislation and constitutional agreement)
     // 核心 voteengine 按 PROPOSAL_KIND_LEGISLATION / STAGE_LEG_* 分发到这些 trait。 / The core voteengine is distributed to these traits according to PROPOSAL_KIND_LEGISLATION / STAGE_LEG_*.
-    // 内部/联合/选举投票 sub-pallet 逻辑零改动。 / Internal/joint/election voting sub-pallet logic zero change.
+    // 内部投票、联合投票和公民投票由各自模块实现。 / Internal voting, joint voting, and citizen voting are implemented by their respective modules.
     /// 立法投票超时结算入口。legislatevote sub-pallet 实现。 / Legislative voting timeout settlement entrance. Legislatevote sub-pallet realization.
     /// 代表机构表决阶段支持单机构和多机构顺序推进，法律专属阶段继续处理公投、签署和护宪终审。 / The voting stage of the representative body supports the sequential promotion of single institutions and multiple institutions, and the legal exclusive stage continues to handle the referendum, signing and the final judgment of constitutional protection.
     /// + 强制公投(STAGE_LEG_REFERENDUM)+ 行政签署(STAGE_LEG_SIGN)+ 三人会签(STAGE_LEG_OVERRIDE)。 / + COMPULSORY REFERENDUM (STAGE_LEG_REFERENDUM) + ADMINISTRATIVE SIGNATURE (STAGE_LEG_SIGN) + THREE-PERSON SIGNATURE (STAGE_LEG_OVERRIDE).
@@ -341,10 +341,10 @@ mod finalizers {
         }
     }
 
-    // 选举投票(citizenvote)mode trait / Election vote mode trait
+    // 公民投票模式接口。 / Citizen voting mode interface.
     // 核心 voteengine 按 PROPOSAL_KIND_ELECTION / STAGE_ELECTION_* 分发到这些 trait。 / The core voteengine is distributed to these traits according to PROPOSAL_KIND_ELECTION / STAGE_ELECTION_*.
     // 职位、任期、候选来源等规则不放在核心,只由 citizenvote 保存运行态快照。 / Rules such as position, term of office, candidate source, etc. are not placed in the core, and only the running state snapshot is saved by citizenvote.
-    /// 选举投票超时结算入口。citizenvote sub-pallet 实现。 / Election voting timeout settlement entrance. CitizenVote sub-pallet realization.
+    /// 公民投票超时结算由 citizenvote 实现。 / CitizenVote handles citizen voting timeouts.
     pub trait ElectionProposalFinalizer<BlockNumber, AccountId> {
         fn finalize_election_popular_timeout(
             proposal: &crate::Proposal<BlockNumber, AccountId>,

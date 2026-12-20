@@ -490,11 +490,6 @@ abstract class AppLocalizations {
   /// **'HTTPS address'**
   String get employeeAccessAddress;
 
-  /// No description provided for @certificateFingerprint.
-  ///
-  /// In en, this message translates to:
-  /// **'Certificate SHA-256 fingerprint'**
-  String get certificateFingerprint;
 
   /// No description provided for @employeeAccessRoutes.
   ///

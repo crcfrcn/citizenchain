@@ -27,6 +27,11 @@ fn pipe_child() {
         .read_to_end(&mut bytes)
         .expect("read parent pipe");
     drop(listener);
+    if let Ok(module) = std::env::var("ONSTATE_PIPE_CHILD_EXPECT_MODULE") {
+        let request: serde_json::Value = serde_json::from_slice(&bytes).expect("module request");
+        assert_eq!(request["module"], module);
+        assert_eq!(request["request"].as_str().expect("request ID").len(), 32);
+    }
     if std::env::var_os("ONSTATE_PIPE_CHILD_FAIL").is_some() {
         std::process::exit(7);
     }
@@ -236,18 +241,18 @@ fn health_only_accepts_host_and_exposes_existing_public_shortcuts() {
 #[test]
 fn deployment_is_read_from_product_description_and_rejects_ambiguous_endpoints() {
     let receipt = serde_json::json!({"id":"platform","deployment":{
-        "host":"onchina.crcfrcn.com","port":1988,"url":"https://onchina.crcfrcn.com:1988/"
+        "host":"onstate.crcfrcn.com","port":443,"url":"https://onstate.crcfrcn.com/"
     }});
     let value = parse_deployment(&serde_json::to_vec(&receipt).unwrap()).unwrap();
-    assert_eq!(value.url, "https://onchina.crcfrcn.com:1988/");
-    assert_eq!(value.port, 1988);
+    assert_eq!(value.url, "https://onstate.crcfrcn.com/");
+    assert_eq!(value.port, 443);
     for url in [
-        "http://onchina.crcfrcn.com:1988/",
-        "https://wrong.invalid:1988/",
-        "https://onchina.crcfrcn.com:1989/",
-        "https://onchina.crcfrcn.com:1988/path",
-        "https://user:secret@onchina.crcfrcn.com:1988/",
-        "https://onchina.crcfrcn.com:1988/?query=1",
+        "http://onstate.crcfrcn.com/",
+        "https://wrong.invalid/",
+        "https://onstate.crcfrcn.com:1989/",
+        "https://onstate.crcfrcn.com/path",
+        "https://user:secret@onstate.crcfrcn.com/",
+        "https://onstate.crcfrcn.com/?query=1",
     ] {
         let mut invalid = receipt.clone();
         invalid["deployment"]["url"] = serde_json::Value::String(url.into());
@@ -264,15 +269,15 @@ fn deployment_is_read_from_product_description_and_rejects_ambiguous_endpoints()
 #[test]
 fn listen_address_is_validated_and_scoped_to_the_current_host() {
     for invalid in [
-        "127.0.0.1:1988",
+        "127.0.0.1:0",
         "0.0.0.0:1988",
         "8.8.8.8:1988",
         "192.168.1.4:1989",
     ] {
-        assert!(parse_listen_address(invalid, 1988).is_none());
+        assert!(parse_listen_address(invalid).is_none());
     }
-    let first = parse_listen_address("192.168.1.4:1988", 1988).unwrap();
-    let second = parse_listen_address("172.16.1.5:1988", 1988).unwrap();
+    let first = parse_listen_address("127.0.0.1:24001").unwrap();
+    let second = parse_listen_address("127.0.0.1:24002").unwrap();
 
     begin_local_platform(1);
     record_local_platform_address(1, first);
@@ -291,8 +296,17 @@ fn listen_address_is_validated_and_scoped_to_the_current_host() {
 }
 
 #[test]
+fn updating_onstate_only_snapshots_modules_reported_running_by_the_host() {
+    let snapshot = serde_json::to_vec(&serde_json::json!({"code":0,"data":{
+        "service":"onstate","status":"UP","module_id":null,
+        "modules":[{"id":"citizenpay"},{"id":"judicial"},{"id":"other"}]
+    }})).unwrap();
+    assert_eq!(parse_running_modules(&snapshot).unwrap(), ["citizenpay", "judicial"]);
+}
+
+#[test]
 fn only_the_requested_healthy_module_can_open() {
-    let address = parse_listen_address("192.168.1.4:1988", 1988).unwrap();
+    let address = parse_listen_address("127.0.0.1:24001").unwrap();
     let waiting = ready_module("registry", None, |_| panic!("HTTPS 未就绪时不应发起请求"));
     assert_eq!(waiting, Ok(None));
 
@@ -309,13 +323,58 @@ fn only_the_requested_healthy_module_can_open() {
 
 #[test]
 fn module_link_only_uses_the_deployment_origin_and_loaded_modules() {
-    let base = reqwest::Url::parse("https://product.example:1988/").unwrap();
+    let base = reqwest::Url::parse("https://product.example/").unwrap();
     let loaded = vec!["registry".to_string(), "https://other.example/".to_string()];
     let result = onstate_module_entry(base.clone(), "registry", &loaded).unwrap();
     assert_eq!(
         result.as_str(),
-        "https://product.example:1988/?module=registry"
+        "https://product.example/?module=registry"
     );
     assert!(onstate_module_entry(base.clone(), "judicial", &loaded).is_err());
     assert!(onstate_module_entry(base, "https://other.example/", &loaded).is_err());
+}
+
+// 用隔离子进程接收桌面启动命令，浏览器目标来自正式的就绪和网址构造逻辑。
+#[test]
+fn legislation_and_judicial_start_requests_open_their_own_ready_entry() {
+    let base = reqwest::Url::parse("https://onstate.crcfrcn.com/").unwrap();
+    let address = parse_listen_address("127.0.0.1:24001").unwrap();
+    for (module, other) in [("legislation", "judicial"), ("judicial", "legislation")] {
+        let mut child = Some(Command::new(std::env::current_exe().expect("test executable"))
+            .args(["--ignored", "--exact", PIPE_CHILD])
+            .env("ONSTATE_PIPE_CHILD_TEST", "1")
+            .env("ONSTATE_PIPE_CHILD_EXPECT_MODULE", module)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .expect("isolated host"));
+        send_module(&mut child, module, &start_request_id()).expect("startup request");
+        let mut host = child.take().expect("owned fixture");
+        drop(host.stdin.take());
+        wait_onstate_exit(&mut host, Duration::from_secs(5)).expect("fixture received startup request");
+
+        let waiting = ready_module(module, Some(address), |_| Ok(vec![other.into()])).unwrap();
+        assert!(waiting.is_none(), "another module cannot open the requested entry");
+        let loaded = ready_module(module, Some(address), |_| Ok(vec![module.into()]))
+            .expect("trusted health fixture").expect("requested module is ready");
+        let browser = onstate_module_entry(base.clone(), module, &loaded).expect("browser target");
+        assert_eq!(browser.as_str(), format!("https://onstate.crcfrcn.com/?module={module}"));
+    }
+}
+
+#[test]
+fn onstate_start_receipts_are_scoped_and_safe_to_log() {
+    let request = "00000000000000010000000000000002";
+    for id in ["registry", "legislation", "judicial"] {
+        let mut receipt: StartReceipt = serde_json::from_value(serde_json::json!({
+            "onstate_module":id, "request":request, "failure":null,
+        })).unwrap();
+        assert_eq!(module_start_result(&receipt), Some(Ok(())));
+        receipt.failure = Some(StartFailure { stage: "exit".into(), reason: "exit status: 1".into() });
+        assert_eq!(module_start_result(&receipt), Some(Err("exit: exit status: 1".into())));
+        receipt.failure.as_mut().unwrap().reason.push('\n');
+        assert_eq!(module_start_result(&receipt), None);
+    }
+    let unexpected = StartReceipt { onstate_module: "tuyufood".into(), request: request.into(), failure: None };
+    assert_eq!(module_start_result(&unexpected), None);
 }

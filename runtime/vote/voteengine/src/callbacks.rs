@@ -622,7 +622,7 @@ impl<
     }
 }
 
-/// 选举投票终态业务回调。 / The final business of election voting is adjusted back.
+/// 公民投票终态业务回调。 / Citizen voting completion callback.
 ///
 /// 当前 citizenvote 自己返回 Executed 表示“当选结果快照已生成”； / The current citizenvote itself returns Executed to indicate that "the snapshot of the election result has been generated";
 /// 后续 admins/法定代表人接入后,这里可改为真正的结果写入器。 / After the subsequent admins/legal representative access, it can be changed to the real result writer.

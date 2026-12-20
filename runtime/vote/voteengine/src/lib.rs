@@ -161,7 +161,7 @@ pub mod pallet {
         /// 核心在 PROPOSAL_KIND_LEGISLATION 提案达终态时按 kind 广播。第1步装 `()`。 / The core broadcasts by kind when the PROPOSAL_KIND_LEGISLATION proposal reaches the final state. Step 1 Install `()`.
         type LegislateVoteResultCallback: LegislateVoteResultCallback;
 
-        /// 选举投票终态业务回调。当前可接 citizenvote 自身生成结果快照,后续接 admins 写入器。 / The final business of election voting is adjusted back. At present, you can receive the citizenvote self-generated result snapshot, followed by the admins writer.
+        /// 公民投票终态业务回调，可接收 citizenvote 生成的结果快照。 / The citizen voting completion callback can receive the result snapshot from citizenvote.
         type CitizenVoteResultCallback: CitizenVoteResultCallback;
     }
 

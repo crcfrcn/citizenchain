@@ -209,8 +209,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get employeeAccessAddress => 'HTTPS 地址';
 
-  @override
-  String get certificateFingerprint => '证书 SHA-256 指纹';
 
   @override
   String get employeeAccessRoutes => '业务访问路径';

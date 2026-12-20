@@ -349,12 +349,12 @@ fn staff_signature_is_bound_to_the_selected_device_and_institution() {
         wallet: account.clone(),
         expires: 1800,
     };
-    let origin = "https://food.example.invalid";
+    let origin = "https://food.tuyulove.com";
     let message = signing_message(origin, "example", &input, &challenge);
     assert_eq!(
         message,
         format!(
-            "TUYUSTAFF|1|https://food.example.invalid|example|institution|grant|device|request|1800|{account}"
+            "TUYUSTAFF|1|https://food.tuyulove.com|example|institution|grant|device|request|1800|{account}"
         )
     );
     let signature = format!("0x{}", hex::encode(signer.sign(message.as_bytes()).0));

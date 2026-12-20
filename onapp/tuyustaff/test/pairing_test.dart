@@ -10,18 +10,19 @@ void main() {
   test('signing bytes include the origin, institution, device and deadline', () {
     final pair = StaffPairing.decode(raw);
     final device = StaffDevice(pair.origin, pair.moduleId, pair.institutionCid,
-      pair.grantId, 'device', 'unused');
+      pair.grantId, 'device');
     final request = '00000000-0000-4000-8000-000000000001';
     final account = '0x${'2' * 64}';
     final expires = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 120;
     final challenge = {'requestId':request,'accountId':account,'expiresAt':expires};
     expect(device.signingMessage(challenge, account),
-      'TUYUSTAFF|1|https://food.example.invalid|tuyufood|fixture-institution|${pair.grantId}|device|$request|$expires|$account');
+      'TUYUSTAFF|1|https://food.tuyulove.com|tuyufood|fixture-institution|${pair.grantId}|device|$request|$expires|$account');
     expect(() => device.signingMessage({...challenge,'accountId':'another-account'},account),throwsFormatException);
   });
   test('uses the approved hostname and module from a host pairing code', () {
     final result = StaffPairing.decode(raw);
-    expect(result.origin.host, 'food.example.invalid');
+    expect(result.origin.host, 'food.tuyulove.com');
+    expect(result.origin.port, 443);
     expect(result.moduleId, 'tuyufood');
     expect(result.grantId.length, 32);
     expect(result.inviteCode.length, 64);
@@ -31,10 +32,13 @@ void main() {
     () {
       final data = object(jsonDecode(raw));
       for (final origin in [
-        'http://food.example.invalid',
-        'https://user@food.example.invalid',
-        'https://food.example.invalid/path',
-        'https://food.example.invalid/?token=none',
+        'http://food.tuyulove.com',
+        'https://user@food.tuyulove.com',
+        'https://food.tuyulove.com/path',
+        'https://food.tuyulove.com/?token=none',
+        'https://food.tuyulove.com:1988',
+        'https://food.tuyu.love',
+        'https://hotel.tuyulove.com',
       ]) {
         expect(
           () => StaffPairing.decode(jsonEncode({...data, 'origin': origin})),

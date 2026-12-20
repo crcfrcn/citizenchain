@@ -260,11 +260,11 @@ macro_rules! module_fixtures {
                     .https_only(true)
                     .redirect(reqwest::redirect::Policy::none())
                     .add_root_certificate(reqwest::Certificate::from_pem(self.ca.as_bytes()).unwrap())
-                    .resolve("onchina.crcfrcn.com", self.address)
+                    .resolve("onstate.crcfrcn.com", self.address)
                     .connect_timeout(Duration::from_secs(1))
                     .build()
                     .unwrap();
-                let endpoint = format!("https://onchina.crcfrcn.com:{}", self.address.port());
+                let endpoint = format!("https://onstate.crcfrcn.com:{}", self.address.port());
                 let start = Instant::now();
                 loop {
                     assert!(
@@ -408,10 +408,10 @@ macro_rules! module_fixtures {
             ];
             let ca = ca_params.self_signed(&ca_key).unwrap();
             let key = rcgen::KeyPair::generate().unwrap();
-            let mut params = rcgen::CertificateParams::new(vec!["onchina.crcfrcn.com".into()]).unwrap();
+            let mut params = rcgen::CertificateParams::new(vec!["onstate.crcfrcn.com".into()]).unwrap();
             params
                 .distinguished_name
-                .push(rcgen::DnType::CommonName, "onchina.crcfrcn.com");
+                .push(rcgen::DnType::CommonName, "onstate.crcfrcn.com");
             params.use_authority_key_identifier_extension = true;
             params.key_usages = vec![rcgen::KeyUsagePurpose::DigitalSignature];
             params.extended_key_usages = vec![rcgen::ExtendedKeyUsagePurpose::ServerAuth];

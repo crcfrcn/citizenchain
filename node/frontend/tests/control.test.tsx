@@ -2,10 +2,14 @@
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {homeNodeApi} from '../control/api';
-const mocks=vi.hoisted(()=>({invoke:vi.fn()}));
+const mocks=vi.hoisted(()=>({invoke:vi.fn(), moduleInvoke:vi.fn()}));
+vi.mock('@tauri-apps/api/core', async importOriginal => {
+  const actual = await importOriginal<typeof import('@tauri-apps/api/core')>();
+  return { ...actual, invoke: mocks.moduleInvoke, Channel: class { onmessage?: (event: unknown) => void; } };
+});
 vi.mock('../client/tauri',()=>({invoke:mocks.invoke,sanitizeError:(error:unknown)=>String(error)}));
 const api=homeNodeApi as unknown as Record<string,(...args:unknown[])=>Promise<unknown>>;
-beforeEach(()=>{mocks.invoke.mockReset();});
+beforeEach(()=>{mocks.invoke.mockReset();mocks.moduleInvoke.mockReset().mockResolvedValue({});});
 it("getNodeStatus保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api["getNodeStatus"](...[])).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("get_node_status"); });
 it("startNode保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api["startNode"](...[])).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("start_node"); });
 it("stopNode保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api["stopNode"](...[])).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("stop_node"); });
@@ -28,7 +32,7 @@ it('餐饮图标只显示入口，点击只提交模块 ID', async () => {
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === 'get_onapp_modules') {
       return [{ id: 'tuyufood', name: '途遇餐饮', icon: 'tuyufood.png', iconData,
-        url: 'https://food.tuyu.love' }];
+        url: 'https://food.tuyulove.com' }];
     }
   });
   render(<OnAppPlatformSection />);
@@ -38,6 +42,97 @@ it('餐饮图标只显示入口，点击只提交模块 ID', async () => {
   expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(icon);
   await waitFor(() => expect(mocks.invoke).toHaveBeenLastCalledWith('open_onapp_module', { moduleId: 'tuyufood' }));
+});
+
+function stubDownloadDialog(entry: HTMLElement) {
+  const id = entry.getAttribute('aria-controls');
+  const dialog = id ? document.getElementById(id) : null;
+  if (!(dialog instanceof HTMLDialogElement)) throw new Error('缺少平台选择弹窗');
+  Object.defineProperties(dialog, {
+    showModal: { value() { dialog.open = true; dialog.querySelector('button')?.focus(); } },
+    close: { value() { dialog.open = false; dialog.dispatchEvent(new Event('close')); } },
+  });
+  return dialog;
+}
+
+it('员工端弹窗的四个平台都只显示未发布提示', async () => {
+  mocks.invoke.mockResolvedValue([]);
+  render(<OnAppPlatformSection />);
+  const entry = screen.getByRole('button', { name: '途遇员工端' });
+  const dialog = stubDownloadDialog(entry);
+  await waitFor(() => expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('get_onapp_modules'));
+  expect(entry.dataset.module).toBe('tuyustaff');
+  expect(entry.querySelector('img')?.getAttribute('src')).toContain('tuyu_logo.png');
+  expect(screen.queryByRole('dialog')).toBeNull();
+
+  const platforms = ['iOS', 'Android', 'macOS', 'Windows'];
+  for (const platform of platforms) {
+    fireEvent.click(entry);
+    const chooser = within(screen.getByRole('dialog', { name: '途遇员工端' }));
+    expect(chooser.getAllByRole('button').map(button => button.lastElementChild?.textContent)).toEqual(platforms);
+    expect(document.activeElement).toBe(dialog.querySelector('.onapp-download-options'));
+    expect(dialog.dataset.placement).toBe('below');
+    expect(chooser.queryByRole('status')).toBeNull();
+    fireEvent.click(chooser.getByRole('button', { name: `途遇员工端 ${platform}` }));
+    expect(chooser.getByRole('status').textContent).toBe('途遇员工端尚未正式发布，敬请期待。');
+    expect(chooser.queryByRole('link')).toBeNull();
+    fireEvent.click(dialog);
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(document.activeElement).toBe(entry);
+  }
+  expect(mocks.invoke).toHaveBeenCalledTimes(1);
+});
+
+it('公民和公民钱包紧随私权机构，两个平台分别提示对应应用未发布', async () => {
+  const iconData = 'data:image/png;base64,iVBORw0KGgo=';
+  mocks.invoke.mockResolvedValue([
+    { id: 'personal', name: '个人应用', iconData },
+    { id: 'private', name: '私权机构', iconData },
+    { id: 'tuyufood', name: '途遇餐饮', iconData },
+  ]);
+  const { container } = render(<OnAppPlatformSection />);
+  await screen.findByRole('button', { name: '私权机构' });
+  expect([...container.querySelectorAll<HTMLButtonElement>('.onapp-open')].map(button => button.dataset.module))
+    .toEqual(['personal', 'private', 'citizenapp', 'citizenwallet', 'tuyufood', 'tuyustaff']);
+
+  const citizenLogo = screen.getByRole('button', { name: '公民' }).querySelector('img')?.getAttribute('src');
+  expect(citizenLogo).toContain('citizenapp-mark.png');
+  expect(screen.getByRole('button', { name: '公民钱包' }).querySelector('img')?.getAttribute('src')).toBe(citizenLogo);
+
+  for (const name of ['公民', '公民钱包']) {
+    const entry = screen.getByRole('button', { name });
+    const dialog = stubDownloadDialog(entry);
+    for (const platform of ['iOS', 'Android']) {
+      fireEvent.click(entry);
+      const chooser = within(screen.getByRole('dialog', { name }));
+      expect(chooser.getAllByRole('button').map(button => button.lastElementChild?.textContent))
+        .toEqual(['iOS', 'Android']);
+      expect(chooser.queryByRole('status')).toBeNull();
+      fireEvent.click(chooser.getByRole('button', { name: `${name} ${platform}` }));
+      expect(chooser.getByRole('status').textContent).toBe(`${name}尚未正式发布，敬请期待。`);
+      expect(chooser.queryByRole('link')).toBeNull();
+      fireEvent.click(dialog);
+    }
+  }
+  expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('get_onapp_modules');
+});
+
+it.each(['公民', '公民钱包', '途遇员工端'])('%s 弹窗空间不足时向上展开，箭头仍指向图标', async name => {
+  mocks.invoke.mockResolvedValue([]);
+  render(<OnAppPlatformSection />);
+  const entry = screen.getByRole('button', { name });
+  const dialog = stubDownloadDialog(entry);
+  await waitFor(() => expect(mocks.invoke).toHaveBeenCalledOnce());
+  vi.spyOn(entry, 'getBoundingClientRect').mockReturnValue(
+    new DOMRect(window.innerWidth - 55, window.innerHeight - 72, 40, 44),
+  );
+  vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 278, 140));
+  fireEvent.click(entry);
+  expect(dialog.dataset.placement).toBe('above');
+  expect(dialog.style.bottom).toBe('80px');
+  expect(dialog.style.getPropertyValue('--onapp-popover-arrow-x')).toBe('255px');
+  expect(document.activeElement).toBe(dialog.querySelector('.onapp-download-options'));
+  expect(dialog.querySelector('button')).not.toBe(document.activeElement);
 });
 
 it('节点模式显示已选值和实际运行值，保存后不伪报即时切换',async()=>{
@@ -616,7 +711,10 @@ it('链上中国保留三个原模块入口，点击仅传所选模块 ID', asyn
   expect(screen.queryByRole('button', { name: /启动链上中国|关闭链上中国/ })).toBeNull();
   const registry = screen.getByRole<HTMLButtonElement>('button', { name: /^注册局/ });
   const legislation = screen.getByRole<HTMLButtonElement>('button', { name: /^立法院/ });
-  expect(screen.getByRole('button', { name: /^司法院/ })).toBeTruthy();
+  const judicial = screen.getByRole('button', { name: /^司法院/ });
+  expect(legislation.parentElement?.querySelector('.onstate-legislation-icon')).toBeTruthy();
+  expect(registry.parentElement?.querySelector('.onstate-module-icon svg path')).toBeTruthy();
+  expect(judicial.parentElement?.querySelector('.onstate-module-icon svg path')).toBeTruthy();
   expect(registry.disabled).toBe(false);
   fireEvent.click(registry);
   expect(registry.disabled).toBe(true);
@@ -624,21 +722,33 @@ it('链上中国保留三个原模块入口，点击仅传所选模块 ID', asyn
   expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('open_onstate_module', { moduleId: 'registry' });
   await act(async () => ready());
   expect(registry.disabled).toBe(false);
+  fireEvent.click(legislation);
+  expect(mocks.invoke).toHaveBeenLastCalledWith('open_onstate_module', { moduleId: 'legislation' });
+  await act(async () => ready());
 });
 
-it('默认启动弹窗仅显示两列独立模块，保存单项且公民付固定启用', async () => {
+it('默认启动弹窗把公民链放在公民付上方，保存单项并回读失败后的状态', async () => {
   const options = [
+    { id: 'personal', name: '个人应用', enabled: false, fixed: false },
+    { id: 'private', name: '私权机构', enabled: false, fixed: false },
     { id: 'tuyufood', name: '途遇餐饮', enabled: false, fixed: false },
+    { id: 'tuyuhotel', name: '途遇酒店', enabled: false, fixed: false },
+    { id: 'tuyuticket', name: '途遇票务', enabled: false, fixed: false },
+    { id: 'tuyutour', name: '途遇活动', enabled: false, fixed: false },
+    { id: 'tuyufactory', name: '途遇厂家', enabled: false, fixed: false },
+    { id: 'citizenchain', name: '公民链', enabled: false, fixed: false },
     { id: 'citizenpay', name: '公民付', enabled: true, fixed: true },
     { id: 'registry', name: '注册局', enabled: true, fixed: false },
     { id: 'legislation', name: '立法院', enabled: false, fixed: false },
     { id: 'judicial', name: '司法院', enabled: false, fixed: false },
   ];
+  let rejectSave = false;
   mocks.invoke.mockImplementation(async (command: string, payload?: { moduleId: string; enabled: boolean }) => {
     if (command === 'get_module_autostart') return options.map(item => ({ ...item }));
     if (command === 'set_module_autostart') {
       const item = options.find(option => option.id === payload?.moduleId);
       if (item && payload) item.enabled = payload.enabled;
+      if (rejectSave) throw new Error('合成的系统回读失败');
       return;
     }
     throw new Error(command);
@@ -647,9 +757,13 @@ it('默认启动弹窗仅显示两列独立模块，保存单项且公民付固�
     latestVersion: null, error: null }} onUpdateDesktop={vi.fn()} />);
   const settings = screen.getByRole('button', { name: '设置' });
   fireEvent.click(settings);
-  const dialog = within(screen.getByRole('dialog', { name: '设置默认启动模块' }));
+  const panel = screen.getByRole('dialog', { name: '设置默认启动模块' });
+  const dialog = within(panel);
+  expect(document.activeElement).toBe(panel);
+  expect(dialog.queryByRole('button', { name: '关闭' })).toBeNull();
   const food = await dialog.findByRole<HTMLInputElement>('checkbox', { name: '途遇餐饮' });
   const pay = dialog.getByRole<HTMLInputElement>('checkbox', { name: '公民付' });
+  const node = dialog.getByRole<HTMLInputElement>('checkbox', { name: '公民链' });
   const registry = dialog.getByRole<HTMLInputElement>('checkbox', { name: '注册局' });
   expect(dialog.queryByText('链上应用')).toBeNull();
   expect(dialog.queryByText('链上中国')).toBeNull();
@@ -657,12 +771,27 @@ it('默认启动弹窗仅显示两列独立模块，保存单项且公民付固�
   expect(pay.checked).toBe(true);
   expect(pay.disabled).toBe(true);
   expect(registry.checked).toBe(true);
+  expect(dialog.getAllByRole('checkbox')).toHaveLength(12);
+  expect(node.parentElement?.nextElementSibling).toBe(pay.parentElement);
+  expect(node.disabled).toBe(false);
+  expect(node.checked).toBe(false);
+  fireEvent.click(node);
+  await waitFor(() => expect(node.checked).toBe(true));
+  expect(mocks.invoke).toHaveBeenCalledWith('set_module_autostart', { moduleId: 'citizenchain', enabled: true });
+  rejectSave = true;
+  fireEvent.click(node);
+  await waitFor(() => expect(node.checked).toBe(false));
+  expect(mocks.invoke.mock.calls.filter(([name]) => name === 'get_module_autostart')).toHaveLength(2);
+  rejectSave = false;
   fireEvent.click(food);
   await waitFor(() => expect(food.checked).toBe(true));
   expect(mocks.invoke).toHaveBeenCalledWith('set_module_autostart', { moduleId: 'tuyufood', enabled: true });
   expect(registry.checked).toBe(true);
-  expect(mocks.invoke.mock.calls.some(([name]) => name === 'open_onapp_module' || name === 'open_onstate_module')).toBe(false);
-  fireEvent.click(dialog.getByRole('button', { name: '关闭' }));
+  expect(mocks.invoke.mock.calls.some(([name]) =>
+    ['start_node', 'stop_node', 'open_onapp_module', 'open_onstate_module'].includes(name))).toBe(false);
+  fireEvent.keyDown(panel, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: '设置默认启动模块' })).toBeNull();
+  expect(document.activeElement).toBe(settings);
   fireEvent.click(settings);
   expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: '途遇餐饮' })).checked).toBe(true);
 });
@@ -675,4 +804,34 @@ it('首页复用根组件状态与身份，不重复查询对应IPC',async()=>{
   expect(mocks.invoke.mock.calls.filter(([name])=>name==='get_node_status'||name==='get_node_identity')).toHaveLength(0);
   expect(mocks.invoke.mock.calls.some(([name])=>name==='get_chain_status')).toBe(true);
   view.unmount();
+});
+
+
+it('只给新版模块显示更新，图标进入更新状态，更新完成后恢复正常入口', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 600_000);
+  try {
+    const iconData = 'data:image/png;base64,iVBORw0KGgo=';
+    mocks.invoke.mockImplementation(async (command: string) => command === 'get_onapp_modules'
+      ? [{ id:'tuyufood', name:'途遇餐饮', iconData }, { id:'tuyuhotel', name:'途遇酒店', iconData }] : undefined);
+    let finish: () => void = () => {};
+    const pending = new Promise<void>(resolve => { finish = resolve; });
+    mocks.moduleInvoke.mockImplementation(async (command: string) => command === 'check_application_updates'
+      ? { tuyufood:'1.0.1' } : pending);
+    render(<OnAppPlatformSection />);
+    const update = await screen.findByRole('button', { name:'更新 途遇餐饮' });
+    expect(screen.queryByRole('button', { name:'更新 途遇酒店' })).toBeNull();
+    const icon = screen.getByRole<HTMLButtonElement>('button', { name:'途遇餐饮' });
+    fireEvent.click(icon);
+    expect(icon.disabled).toBe(true);
+    expect(update.getAttribute('disabled')).not.toBeNull();
+    expect(icon.querySelector('[data-updating]')).not.toBeNull();
+    expect(mocks.moduleInvoke).toHaveBeenCalledWith('update_application', { moduleId:'tuyufood', progress:expect.anything() });
+    expect(mocks.invoke).not.toHaveBeenCalledWith('open_onapp_module', { moduleId:'tuyufood' });
+    await act(async () => { finish(); await pending; });
+    expect(screen.queryByRole('button', { name:'更新 途遇餐饮' })).toBeNull();
+    fireEvent.click(icon);
+    await waitFor(() => expect(mocks.invoke).toHaveBeenLastCalledWith('open_onapp_module', { moduleId:'tuyufood' }));
+  } finally {
+    now.mockRestore();
+  }
 });

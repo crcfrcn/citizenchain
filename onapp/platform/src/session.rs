@@ -2,12 +2,11 @@
 
 use crate::self_registration::{
     Account, Anchor, Broadcast, ChainStatus, Hash, Institution, Name, Person, Ports, Prepared,
-    Proof, RegistrationEvent, RegistrationState, Scope, Session, SignedTransaction, Submission,
+    RegistrationEvent, RegistrationState, Scope, Session, SignedTransaction, Submission,
 };
 use chrono::Datelike;
-use codec::DecodeAll;
+use codec::{DecodeAll, Encode};
 use onstate::chain_runtime::{self, FinalizedChainView};
-use onstate::chain_submit::{self, SignedRegistrationName};
 use onstate::qr;
 use onpsql::Store;
 use serde::{Deserialize, Serialize};
@@ -68,56 +67,35 @@ fn registration_signing_deadline(call: &[u8], now: i64) -> Result<i64, String> {
     else {
         return Err("自主登记签名调用无效".into());
     };
-    let window = i64::try_from(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS)
-        .map_err(|_| "自主登记签名有效期无效")?;
-    let expires = match registration.name_proof {
-        Some(proof) => {
-            (now + window).min(i64::try_from(proof.expires_at).map_err(|_| "姓名证明期限无效")?)
-        }
-        None => now + window,
-    };
-    if expires <= now {
-        return Err("姓名证明已过期".into());
+    let expires = i64::try_from(registration.expires_at).map_err(|_| "自主登记签名期限无效")?;
+    let lifetime = genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
+    if !(now.saturating_add(1)..=now.saturating_add(lifetime)).contains(&expires) {
+        return Err("自主登记签名已过期或期限无效".into());
     }
     Ok(expires)
 }
 
-#[cfg(test)]
-#[test]
-fn registration_uses_protocol_lifetime_and_respects_proof_expiry() {
-    use codec::Encode;
-    let call = |expiry: Option<u64>| {
-        runtime::RuntimeCall::PrivateEntity(privateentity::Call::self_registration {
-            cid_number: Default::default(),
-            registration: runtime::self_registration_contract::Registration {
-                names: Default::default(),
-                representative: entitybase::LegalRepresentative {
-                    family_name: Default::default(),
-                    given_name: Default::default(),
-                    person_cid: Default::default(),
-                },
-                parent_cid: None,
-                administrators: Default::default(),
-                name_proof: expiry.map(|expires_at| {
-                    runtime::self_registration_contract::NameProof {
-                        registrar_cid: Default::default(),
-                        role: Default::default(),
-                        signer: [0; 32].into(),
-                        expires_at,
-                        signature: Default::default(),
-                    }
-                }),
-            },
-        })
-        .encode()
-    };
-    assert_eq!(registration_signing_deadline(&call(None), 1_000), Ok(1_600));
-    assert_eq!(
-        registration_signing_deadline(&call(Some(1_030)), 1_000),
-        Ok(1_030)
-    );
-    assert!(registration_signing_deadline(&call(Some(1_000)), 1_000).is_err());
-    assert!(registration_signing_deadline(&[0, 0], 1_000).is_err());
+/// 使用当前最终块元数据解码登记调用，旧 Runtime 不能生成新格式的交易请求。
+fn check_registration_call(head: &FinalizedChainView, call: &[u8]) -> Result<(), String> {
+    use subxt::ext::scale_value::{scale::decode_as_type, At};
+    let invalid = || "当前链上 Runtime 尚未启用新版自主登记".to_owned();
+    let metadata = head.metadata();
+    let pallet = metadata.pallet_by_name("PrivateEntity").ok_or_else(invalid)?;
+    let variant = pallet.call_variant_by_name("self_registration").ok_or_else(invalid)?;
+    let [cid, registration] = variant.fields.as_slice() else { return Err(invalid()); };
+    let mut payload = call.get(2..).ok_or_else(invalid)?;
+    decode_as_type(&mut payload, cid.ty.id, metadata.types()).map_err(|_| invalid())?;
+    let registration = decode_as_type(&mut payload, registration.ty.id, metadata.types())
+        .map_err(|_| invalid())?;
+    if !payload.is_empty() || registration.at("expires_at").is_none() {
+        return Err(invalid());
+    }
+    Ok(())
+}
+
+fn approval_id(scope: &Scope, payload: &[u8], index: u32) -> String {
+    let digest = Sha256::digest((&scope.module_id, &scope.flow_id, payload, index).encode());
+    Uuid::from_bytes(digest[..16].try_into().expect("16 bytes")).to_string()
 }
 
 fn hex32(value: &[u8]) -> String {
@@ -275,38 +253,13 @@ impl Auth {
         onstate::chain_url::rpc_client(&onstate::chain_url::chain_ws_url()?).await
     }
 
-    /// 证明由登记档案归属注册局签发，只授权本浏览器流程读取该 CID。
-    pub async fn accept_registration_name(
-        &self,
-        scope: &Scope,
-        cid: &str,
-        packet: SignedRegistrationName,
-    ) -> Result<(), String> {
-        let cid = genesis::cid::number::validate_cid_number_format(cid).map_err(str::to_owned)?;
-        let head = self.scoped(scope).await?;
-        let identity =
-            onstate::chain_identity::read_citizen_identity_at(&cid, Some(head.hash())).await?;
-        let now = chrono::Utc::now().timestamp();
-        let (_, proof) = chain_submit::verify_self_registration_name(
-            &identity,
-            &cid,
-            &packet,
-            u64::try_from(now).map_err(|_| "本机 UTC 时间无效")?,
-        )
-        .await?;
-        let expires = i64::try_from(proof.expires_at).map_err(|_| "姓名证明期限无效")?;
-        let packet = serde_json::to_value(packet).map_err(|error| error.to_string())?;
-        self.persistence()
-            .put_name(&scope.flow_id, &cid, &packet, now, expires)
-    }
 }
 
 fn saved(session: &Session) -> Value {
     json!({
         "requestId":session.prepared.request_id, "signRequest":session.prepared.sign_request,
         "call":session.call, "institutionCid":session.institution_cid, "registrarCid":session.registrar_cid,
-        "parentCid":session.parent_cid, "representativeCid":session.representative_cid, "signer":session.signer,
-        "proofExpiresAt":session.proof_expires_at
+        "parentCid":session.parent_cid, "representativeCid":session.representative_cid, "signer":session.signer
     })
 }
 
@@ -321,7 +274,6 @@ struct Saved {
     parent_cid: Option<String>,
     representative_cid: String,
     signer: Account,
-    proof_expires_at: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -350,7 +302,6 @@ fn restore(value: Value, submitted: Option<Value>) -> Result<Session, String> {
         parent_cid: saved.parent_cid,
         representative_cid: saved.representative_cid,
         signer: saved.signer,
-        proof_expires_at: saved.proof_expires_at,
         submission: submitted.map(|a| Submission {
             hash: a.hash,
             from: Anchor {
@@ -425,21 +376,6 @@ impl Ports for Auth {
         if identity.active_binding().is_none() {
             return Ok(None);
         }
-        let date = chrono::DateTime::from_timestamp(
-            i64::try_from(identity.chain_now_seconds).map_err(|_| "无效的链时间")?,
-            0,
-        )
-        .ok_or("无效的链时间")?;
-        let beijing = chrono::FixedOffset::east_opt(8 * 3600).ok_or("北京时间配置无效")?;
-        let day = date
-            .with_timezone(&beijing)
-            .format("%Y%m%d")
-            .to_string()
-            .parse::<u32>()
-            .map_err(|e| e.to_string())?;
-        let valid_voting = identity.voting.as_ref().is_some_and(|v| {
-            v.citizen_status == 0 && (v.passport_valid_from..=v.passport_valid_until).contains(&day)
-        });
         let wallets = identity.wallet_accounts().into_iter().flatten().collect();
         let candidate_name = identity
             .candidate
@@ -453,44 +389,38 @@ impl Ports for Auth {
         Ok(Some(Person {
             active: true,
             wallets,
-            registrar_cid: String::from_utf8(identity.registrar_cid_number.unwrap_or_default())
-                .map_err(|e| e.to_string())?,
-            real_name: identity.real_name.is_some(),
-            valid_voting,
             candidate_name,
         }))
     }
 
-    async fn archived_name(
-        &self,
-        scope: &Scope,
-        at: Hash,
-        cid: &str,
-        proof_required: bool,
-    ) -> Result<Option<(Name, Option<Proof>)>, String> {
-        let packet =
-            self.persistence()
-                .name(&scope.flow_id, cid, chrono::Utc::now().timestamp())?;
-        let Some(packet) = packet else {
-            return Ok(None);
-        };
-        let identity = onstate::chain_identity::read_citizen_identity_at(cid, Some(at)).await?;
-        if identity.genesis_hash != scope.genesis_hash {
-            return Err("姓名档案来自另一条链".into());
+    fn approval_request(
+        &self, scope: &Scope, signer: Account, payload: &[u8], index: u32, expires: u64,
+    ) -> Result<String, String> {
+        let mut review = payload.to_vec();
+        index.encode_to(&mut review);
+        qr::build_sign_request_bytes(
+            &approval_id(scope, payload, index), chrono::Utc::now().timestamp(),
+            i64::try_from(expires).map_err(|_| "签名期限无效")?, &hex32(&signer), &review,
+            genesis::sign::QR_ACTION_SELF_REGISTRATION_APPROVAL,
+        ).map_err(|_| "无法生成系统管理员签名请求".into())
+    }
+
+    fn verify_approval(
+        &self, scope: &Scope, signer: Account, payload: &[u8], index: u32, expires: u64, response: &str,
+    ) -> Result<Vec<u8>, String> {
+        use onstate::authentication::login::verify_admin_signature_bytes;
+        let response = qr::parse_sign_response(response).map_err(|error| error.to_string())?;
+        let id = approval_id(scope, payload, index);
+        let wallet = hex32(&signer);
+        let message = privateentity::self_registration::approval_message(payload, index);
+        if response.id.as_deref() != Some(id.as_str()) || response.body.account_id != wallet
+            || response.expires_at != i64::try_from(expires).ok()
+            || !verify_admin_signature_bytes(&wallet, &message, &response.body.signature)
+        {
+            return Err("系统管理员签名与本次登记请求不符".into());
         }
-        let packet = serde_json::from_value(packet).map_err(|error| error.to_string())?;
-        let now = u64::try_from(chrono::Utc::now().timestamp()).map_err(|_| "本机 UTC 时间无效")?;
-        let (name, proof) =
-            chain_submit::verify_self_registration_name(&identity, cid, &packet, now).await?;
-        Ok(Some((
-            Name {
-                family_name: String::from_utf8(name.family_name)
-                    .map_err(|error| error.to_string())?,
-                given_name: String::from_utf8(name.given_name)
-                    .map_err(|error| error.to_string())?,
-            },
-            proof_required.then_some(proof),
-        )))
+        hex::decode(response.body.signature.trim_start_matches("0x"))
+            .map_err(|_| "系统管理员签名格式无效".into())
     }
 
     async fn prepare_signing(
@@ -504,6 +434,7 @@ impl Ports for Auth {
         if head.hash() != at.hash {
             return Err("最终块已变化，请重新核验登记资料".into());
         }
+        check_registration_call(&head, call)?;
         let id = Uuid::new_v4().to_string();
         let now = chrono::Utc::now().timestamp();
         let expires = registration_signing_deadline(call, now)?;

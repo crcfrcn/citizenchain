@@ -1583,7 +1583,7 @@ mod governance {
                 return Err(input_error("总统府对外配置仅办理自建岗位及其权限".into()));
             }
         } else if configuration_threshold(&state.signers).is_none() {
-            return Err(api_error(StatusCode::CONFLICT, 1001, "机构配置须有至少四名在任系统管理员"));
+            return Err(api_error(StatusCode::CONFLICT, 1001, &format!("机构配置须有至少{}名在任系统管理员", entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS)));
         }
         Ok(())
     }
@@ -3410,6 +3410,7 @@ mod roles {
         pub module_tag: String,
         pub legal_role_code: String,
         pub max_seats: u32,
+        pub minimum_administrators: usize,
         pub roles: Vec<GovernanceRole>,
         pub representative: Option<GovernanceRepresentative>,
         pub registration_state_hash: String,
@@ -3547,6 +3548,7 @@ mod roles {
                 module_tag: String::from_utf8_lossy(self.module_tag()).into_owned(),
                 legal_role_code: "LR".into(),
                 max_seats: self.max_seats,
+                minimum_administrators: entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS,
                 roles,
                 representative: self.institution.legal_representative.as_ref().map(|r| {
                     GovernanceRepresentative {

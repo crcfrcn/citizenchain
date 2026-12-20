@@ -37,12 +37,12 @@ export function verifyAssets(bench) {
 
 export async function build(env = process.env) {
   const platform = env.CITIZENCHAIN_BUILD_PLATFORM;
-  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, platform);
+  const work = workDirectory(env.CITIZENCHAIN_WORK_DIR, platform, 'tuyufactory');
   const plan = product.platforms[platform];
   if (plan.host !== process.platform || plan.arch !== process.arch) {
     throw new Error('厂家运行件必须在对应的原生平台构建');
   }
-  const paths = toolPaths(env, basename(work) === 'local-darwin');
+  const paths = toolPaths(env, env.CITIZENCHAIN_LOCAL_BUILD === '1' || basename(work) === 'local-darwin');
   const task = join(work, 'onapp');
   await mkdir(task, {recursive: true});
   if (realpathSync(task) !== task) throw new Error('厂家构建目录不能经过符号链接');

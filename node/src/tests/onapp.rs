@@ -3,7 +3,7 @@
 
 use super::*;
 use std::io::Write;
-use std::sync::atomic::AtomicUsize;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 
 const FOOD: &str = "tuyufood";
@@ -47,13 +47,14 @@ fn child() {
         return;
     };
     match mode.as_str() {
-        "ready" => println!(r#"{{"onapp_ready":"tuyufood"}}"#),
+        "ready" => println!(r#"{{"onapp_ready":"tuyufood","address":"127.0.0.1:24004"}}"#),
+        "no-address" => println!(r#"{{"onapp_ready":"tuyufood"}}"#),
         "wrong" => println!(r#"{{"onapp_ready":"tuyuhotel"}}"#),
         "exit" => std::process::exit(7),
         "silent" => {}
         "specific" => println!(
             "{}",
-            serde_json::json!({"onapp_ready":std::env::var("ONAPP_TEST_READY").unwrap()})
+            serde_json::json!({"onapp_ready":std::env::var("ONAPP_TEST_READY").unwrap(),"address":"127.0.0.1:24004"})
         ),
         _ => std::process::exit(9),
     }
@@ -139,6 +140,18 @@ fn autostart_defaults_off_and_persists_per_module() {
         .map(|module| module.id.as_str())
         .collect::<Vec<_>>();
     assert_eq!(enabled, ["tuyufood"]);
+    for login_enabled in [false, true] {
+        let options = autostart_options(modules.clone(), &restored, login_enabled);
+        assert_eq!(
+            options.iter().map(|option| option.id.as_str()).collect::<Vec<_>>(),
+            [FOOD, "tuyuhotel", NODE_AUTOSTART, "citizenpay", "registry", "legislation", "judicial"]
+        );
+        assert_eq!(options[2].name, "公民链");
+        assert_eq!(options[2].enabled, login_enabled);
+        assert!(!options[2].fixed);
+        assert!(options[3].enabled && options[3].fixed);
+        assert!(options[0].enabled && options[4].enabled);
+    }
     assert_eq!(
         serde_json::to_value(ModuleView {
             module: module_fixture(),
@@ -201,8 +214,10 @@ fn parallel_opens_reuse_one_ready_child_and_stop_reaps_it() {
 
 #[test]
 fn wrong_receipt_exit_and_timeout_never_open_browser() {
+    assert!(matches!(readiness(&mut &b""[..], FOOD), Ok(Readiness::Closed)));
     for (mode, timeout, expected) in [
         ("wrong", TIMEOUT, "模块不匹配"),
+        ("no-address", TIMEOUT, "未交付回环地址"),
         ("exit", TIMEOUT, "退出"),
         ("silent", Duration::from_millis(180), "就绪超时"),
     ] {
@@ -217,7 +232,8 @@ fn wrong_receipt_exit_and_timeout_never_open_browser() {
         // 子进程先退出时，EOF 与退出状态的到达顺序由操作系统决定。
         let error = result.unwrap_err();
         assert!(
-            error.contains(expected) || (mode == "exit" && error.contains("回执缺失")),
+            error.contains(expected)
+                || (mode == "exit" && error == "链上应用就绪回执缺失，输出已关闭"),
             "{mode}: {error}"
         );
         assert!(!apps.children["tuyufood"].ready);
@@ -354,6 +370,17 @@ fn replacing_food_restarts_only_food_and_rolls_back_before_committing() {
         assert!(process.child.try_wait().unwrap().is_none());
     }
     apps.stop(TIMEOUT).unwrap();
+}
+
+#[test]
+fn a_failed_update_keeps_a_previously_stopped_module_stopped() {
+    let mut apps = Apps::default();
+    let result = apps.replace(
+        FOOD, fixture("wrong"), fixture("ready"), TIMEOUT, TIMEOUT, || true,
+        || panic!("未就绪的候选禁止提交"),
+    );
+    assert!(result.is_err());
+    assert!(!apps.children.contains_key(FOOD));
 }
 
 fn ready_for(id: &str) -> Command {

@@ -4,8 +4,16 @@ name: 公民链·LinuxAMD
 run-name: 公民链·LinuxAMD·${{ github.run_number }}
 'on':
   workflow_dispatch: {}
+  workflow_call:
+    inputs:
+      module:
+        type: string
+        required: true
+      version:
+        type: string
+        required: true
 concurrency:
-  group: "${{ github.repository }}-linux-amd-${{ github.event_name }}"
+  group: "${{ github.repository }}-linux-amd-${{ github.event_name }}-${{ inputs.module || 'node' }}"
   cancel-in-progress: false
 permissions: {contents: read, actions: read}
 defaults: {run: {shell: bash}}
@@ -25,8 +33,15 @@ jobs:
       name: 计算本Run版本
       env:
         GH_TOKEN: ${{ github.token }}
+        MODULE_ID: ${{ inputs.module }}
+        MODULE_VERSION: ${{ inputs.version }}
       run: |
         set -euo pipefail
+        if [ -n "$MODULE_ID" ]; then
+          node --input-type=module -e 'import {moduleRelease} from "./scripts/config.mjs"; if(moduleRelease(process.env.MODULE_ID).version !== process.env.MODULE_VERSION) throw Error("模块版本与已核验源码不符");'
+          echo "version=$MODULE_VERSION" >> "$GITHUB_OUTPUT"
+          exit
+        fi
         prefix='公民链·LinuxAMD·v'
         base=$(node -p 'require("./node/tauri.conf.json").version')
         latest=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' |
@@ -60,6 +75,7 @@ jobs:
     - uses: dtolnay/rust-toolchain@032958afbdc797a9164d3bc0b56325c1308924a5
       with: {toolchain: '1.97.1', targets: 'x86_64-unknown-linux-gnu, wasm32v1-none, wasm32-unknown-unknown', components: rust-src}
     - name: 准备原生工具与固定版本依赖
+      env: {MODULE_ID: "${{ inputs.module }}"}
       run: |
         sudo apt-get update
         sudo apt-get install -y clang llvm-dev libclang-dev libssl-dev pkg-config unzip build-essential bison flex patchelf libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libpam0g-dev libxdo-dev
@@ -67,6 +83,7 @@ jobs:
         curl -fsSL --retry 3 https://github.com/protocolbuffers/protobuf/releases/download/v35.0/protoc-35.0-linux-x86_64.zip -o "$RUNNER_TEMP/protoc.zip"
         unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
         echo "PROTOC=$RUNNER_TEMP/protoc/bin/protoc" >> "$GITHUB_ENV"
+        if [ -n "$MODULE_ID" ]; then exit; fi
         mkdir -p "$RUNNER_TEMP/pg-source"
         curl -fsSL --retry 3 https://download.postgresql.org/pub/source/v19.0/postgresql-19.0.tar.bz2 -o "$RUNNER_TEMP/pg-source/postgres.tar.bz2"
         cd "$RUNNER_TEMP/pg-source"
@@ -81,6 +98,7 @@ jobs:
       env: {GH_TOKEN: "${{ github.token }}"}
       run: node --input-type=module -e "const {prepareCc58}=await import('./scripts/runtime.mjs'); await prepareCc58();"
     - name: 恢复本平台官方增量缓存
+      if: ${{ !inputs.module }}
       continue-on-error: true
       timeout-minutes: 5
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -94,6 +112,7 @@ jobs:
         key: &cacheKey citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/platform/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
         restore-keys: 'citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/platform/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
     - name: 执行锁定源码测试
+      if: ${{ !inputs.module }}
       run: |
         NODE="$(node -p 'process.execPath')"; export NODE
         TAURI_CONFIG="$(node -e 'console.log(JSON.stringify({build:{frontendDist:"frontend"}}))')"; export TAURI_CONFIG
@@ -101,9 +120,41 @@ jobs:
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm"
         export SKIP_WASM_BUILD=1
         cargo test --manifest-path crates/protocol/Cargo.toml --locked
+    - name: 恢复本平台途遇锁定构建资源
+      if: ${{ !inputs.module || startsWith(inputs.module, 'tuyu') }}
+      uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
+      with:
+        path: "${{ runner.temp }}/tataku"
+        key: tuyu-desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/platform/frappe/sources.lock.json', 'onapp/tuyufood/ury.lock.json', 'scripts/config.mjs') }}
+    - name: 编译并归档指定模块
+      if: ${{ inputs.module }}
+      env:
+        MODULE_ID: ${{ inputs.module }}
+        MODULE_VERSION: ${{ inputs.version }}
+      run: |
+        set -euo pipefail
+        test "$(git rev-parse HEAD)" = "$CITIZENCHAIN_SOURCE_SHA"
+        export CITIZENCHAIN_TATAKU="${CITIZENCHAIN_TATAKU:-$RUNNER_TEMP/tataku}"
+        node scripts/build.mjs "$PLATFORM" "$MODULE_ID"
+        artifact="target/build/$PLATFORM/$MODULE_ID/artifact"
+        export COPYFILE_DISABLE=1
+        directory="$MODULE_ID"
+        if [ "$PLATFORM" = macos ]; then directory="$directory.app"; fi
+        node --input-type=module -e 'import {validateModuleArtifact} from "./scripts/build.mjs"; validateModuleArtifact(process.argv[1],process.env.MODULE_ID,process.env.PLATFORM,process.env.MODULE_VERSION);' "$artifact/$directory"
+        tar -C "$artifact" -czf "$artifact/$MODULE_ID-$PLATFORM-v$MODULE_VERSION.tar.gz" "$directory"
+    - name: 交付模块站点附件
+      if: ${{ inputs.module }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: "module-${{ inputs.module }}-linux-amd"
+        path: "target/build/linux-amd/${{ inputs.module }}/artifact/*.tar.gz"
+        if-no-files-found: error
+        compression-level: 0
     - name: 编译及核对完整产物
+      if: ${{ !inputs.module }}
       id: compile
       run: |
+        export CITIZENCHAIN_TATAKU="${CITIZENCHAIN_TATAKU:-$RUNNER_TEMP/tataku}"
         set -euo pipefail
         test "$(git rev-parse HEAD)" = "$CITIZENCHAIN_SOURCE_SHA"
         git diff --quiet HEAD -- . ':(exclude)Cargo.toml' ':(exclude)Cargo.lock'
@@ -116,9 +167,10 @@ jobs:
           find "$CITIZENCHAIN_WORK_DIR/resources" -type l -exec ls -ld {} +
         fi
     - name: 验收模块产物与节点
+      if: ${{ !inputs.module }}
       run: |
         export ONSTATE_TEST_MODULE_ROOT="$CITIZENCHAIN_WORK_DIR/onstate-modules"
-        export ONSTATE_TEST_MODULE_IDS='["registry","legislation","private","judicial","personal","citizenpay"]'
+        export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay"]'
         node --test --test-name-pattern='实际模块产物' onstate/platform/tests/structure.test.mjs
         npm --prefix onstate/platform/frontend test -- -t '实际IIFE装载'
         npm --prefix node/frontend test
@@ -126,6 +178,7 @@ jobs:
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
         cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onstate --lib
     - name: 记录实际产物原始字节
+      if: ${{ !inputs.module }}
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
       id: assets
       with:
@@ -143,7 +196,7 @@ jobs:
           });
           core.setOutput('assets',JSON.stringify(assets));
     - name: 保存本平台官方增量缓存
-      if: success() || failure()
+      if: ${{ !inputs.module && (success() || failure()) }}
       continue-on-error: true
       timeout-minutes: 5
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -151,12 +204,14 @@ jobs:
         path: *cachePaths
         key: *cacheKey
     - name: 上传完整Artifact
+      if: ${{ !inputs.module }}
       uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
       with: {name: "公民链·LinuxAMD·v${{ needs.prepare.outputs.version }}", path: "target/build/linux-amd/artifact", if-no-files-found: error}
     - name: 清理本轮编译现场
-      if: always()
+      if: ${{ always() && !inputs.module }}
       run: node --input-type=module -e "import {rmSync,existsSync} from 'node:fs'; import {resolve} from 'node:path'; const work=resolve('target/build/linux-amd'); if(work!==resolve(process.env.CITIZENCHAIN_WORK_DIR))throw Error('现场不符'); if(existsSync(resolve(work,'.retain-runtime-work')))throw Error('Runtime工具退出未确认，保留现场'); rmSync(work,{recursive:true,force:true});"
   release:
+    if: ${{ !inputs.module }}
     name: 公民链·LinuxAMD·v${{ needs.prepare.outputs.version }}
     needs: [prepare, build]
     runs-on: ubuntu-24.04
@@ -213,7 +268,7 @@ jobs:
   # 必须保留最近成功1条、失败1条；修复验收后禁止改动。 / Retain the latest successful record and the latest failed record; do not change the implementation after the fix has passed acceptance.
   cleanup:
     name: 公民链·LinuxAMD·v${{ needs.prepare.outputs.version }}
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    if: ${{ always() && !inputs.module && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     needs: [prepare, build, release]
     runs-on: ubuntu-24.04
     timeout-minutes: 20

@@ -4,8 +4,9 @@ import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PersonalApplication, PersonalWorkspace } from './workspace';
 
-vi.mock('../../../onstate/citizenpay/frontend/panel', () => ({
-  CitizenPayPanel: ({ personalView }: { personalView: string }) =>
+vi.mock('../../../onstate/platform/frontend/modules', async importOriginal => ({
+  ...await importOriginal<typeof import('../../../onstate/platform/frontend/modules')>(),
+  ApplicationCitizenPayPanel: ({ personalView }: { personalView: string }) =>
     <div data-view={personalView}>收款记录内容</div>,
 }));
 
@@ -65,9 +66,13 @@ it('个人应用显示本人姓名，退出后丢弃旧会话迟到的姓名', a
   });
   try {
     await act(async () => root.render(<PersonalApplication />));
+    expect(host.querySelector('.onapp-scan-page.onapp-personal-login h1')?.textContent).toBe('个人应用');
+    expect(host.querySelector('a[href="/register"]')).toBeNull();
     await click('first');
+    expect(host.querySelector('.onapp-personal-login')).toBeNull();
     expect(host.querySelector('header')?.textContent).toContain('匿名用户');
     await click('退出');
+    expect(host.querySelector('.onapp-personal-login h1')?.textContent).toBe('个人应用');
     expect(firstSignal?.aborted).toBe(true);
     await click('second');
     expect(host.querySelector('header')?.textContent).toContain('李四');

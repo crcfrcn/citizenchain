@@ -10,7 +10,7 @@ import { NodeModeSection } from "./NodeModeSection";
 import { NodeKeySection } from "./NodeKeySection";
 import { hasDesktopUpdate } from "./updateIndicator";
 import type { ChainStatus, BootnodeKey, DesktopUpdateInfo, NodeModeState, RewardAccount } from "./types";
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 type SettingsSectionProps = {
   desktopUpdateInfo: DesktopUpdateInfo;
@@ -25,15 +25,18 @@ const PROTOCOL_HELP = [
   '节点程序的宪法守卫和节点守卫是公民链节点拒绝非法协议的防火墙，新版公民协议必须遵守宪法守卫和节点守卫。',
 ];
 
-const publicModules = ['citizenpay', 'registry', 'legislation', 'judicial'];
+const publicModules = ['citizenchain', 'citizenpay', 'registry', 'legislation', 'judicial'];
 
 function AutostartSettings() {
   const [open, setOpen] = useState(false);
   const [options, setOptions] = useState<ModuleAutostart[]>([]);
   const [saving, setSaving] = useState<string[]>([]);
+  const settingsButton = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!open) return;
+    dialog.current?.focus();
     let active = true;
     settingsApi.moduleAutostart().then(items => {
       if (active) setOptions(items);
@@ -43,6 +46,11 @@ function AutostartSettings() {
     return () => { active = false; };
   }, [open]);
 
+  function close() {
+    setOpen(false);
+    settingsButton.current?.focus();
+  }
+
   async function update(id: string, enabled: boolean) {
     setSaving(items => [...items, id]);
     try {
@@ -50,6 +58,12 @@ function AutostartSettings() {
       setOptions(items => items.map(item => item.id === id ? { ...item, enabled } : item));
     } catch (error) {
       console.error('保存默认启动模块失败', id, error);
+      try {
+        const actual = (await settingsApi.moduleAutostart()).find(item => item.id === id);
+        if (actual) setOptions(items => items.map(item => item.id === id ? actual : item));
+      } catch (readError) {
+        console.error('读取默认启动模块失败', readError);
+      }
     } finally {
       setSaving(items => items.filter(item => item !== id));
     }
@@ -66,15 +80,14 @@ function AutostartSettings() {
   return <>
     <section className="section settings-autostart">
       <span>{t("默认启动")}</span>
-      <button type="button" onClick={() => setOpen(true)}>{t("设置")}</button>
+      <button ref={settingsButton} type="button" onClick={() => setOpen(true)}>{t("设置")}</button>
     </section>
-    {open && <div className="settings-confirm-mask" onClick={() => setOpen(false)}>
-      <div className="settings-confirm settings-autostart-dialog" role="dialog" aria-modal="true"
+    {open && <div className="settings-confirm-mask" onClick={close}>
+      <div ref={dialog} tabIndex={-1} className="settings-confirm settings-autostart-dialog" role="dialog" aria-modal="true"
         aria-labelledby="autostart-title" onClick={event => event.stopPropagation()}
-        onKeyDown={event => { if (event.key === 'Escape') setOpen(false); }}>
+        onKeyDown={event => { if (event.key === 'Escape') close(); }}>
         <div className="settings-autostart-header">
           <h3 id="autostart-title">{t("设置默认启动模块")}</h3>
-          <button type="button" aria-label={t("关闭")} autoFocus onClick={() => setOpen(false)}>×</button>
         </div>
         <div className="settings-autostart-columns">
           <div>{options.filter(item => !publicModules.includes(item.id)).map(checkbox)}</div>

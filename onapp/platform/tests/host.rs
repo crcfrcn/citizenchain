@@ -108,6 +108,7 @@ async fn public_host_routes_and_scope_match_golden() {
             .await
             .unwrap();
         let choices: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(choices["minimumAdministrators"], 2);
         assert!(!choices["kinds"].as_array().unwrap().is_empty());
     }
     for (route, expected) in [
@@ -147,7 +148,7 @@ async fn public_host_routes_and_scope_match_golden() {
 }
 
 #[tokio::test]
-async fn personal_application_exposes_workbench_without_registration_or_staff() {
+async fn personal_application_serves_login_and_rejects_registration_and_staff() {
     let scratch = Scratch::new();
     let _ = fixture(&scratch.0);
     let modules = json!([{
@@ -174,6 +175,14 @@ async fn personal_application_exposes_workbench_without_registration_or_staff() 
             .header(header::HOST, "personal.crcfrcn.com").body(Body::empty()).unwrap())
             .await.unwrap();
         assert_eq!(response.status(), status, "{path}");
+    }
+    for path in ["/api/registration/approval", "/api/registration/prepare", "/api/registration/submit"] {
+        let response = app.clone().oneshot(Request::post(path)
+            .header(header::HOST, "personal.crcfrcn.com")
+            .header(header::ORIGIN, onstate::PERSONAL_APPLICATION_ORIGIN)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}")).unwrap()).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
     }
 }
 

@@ -24,6 +24,7 @@ it('IPC失败保留拒绝状态且不自动重放', async()=>{const failure=new 
 
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { InstitutionDetailPage } from '../institution/InstitutionDetailPage';
+import voteHelp from './vote-help.json';
 import { accountIdToCc58 } from '../client/cc58';
 import {AssignmentsPage} from '../institution/AssignmentsPage';
 import {NrcSection} from '../institution/NrcSection';
@@ -241,6 +242,21 @@ function mockTransferInstitution(orgType: number) {
     if (command.startsWith('submit_multisig_')) return { txHash: '0x1234' };
   });
 }
+
+it('投票说明按金标展示四个投票模块，开头没有列表编号', async () => {
+  mockTransferInstitution(0);
+  render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
+  const trigger = await screen.findByRole('button', { name: '投票说明' });
+  fireEvent.click(trigger);
+  const dialog = await screen.findByRole('dialog', { name: '投票说明' });
+  const inside = within(dialog);
+  const intro = inside.getByText(voteHelp.intro);
+  expect(intro.tagName).toBe('P');
+  expect(dialog.querySelector('ol[start="0"]')).toBeNull();
+  expect(inside.getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual(voteHelp.sections);
+  fireEvent.keyDown(dialog, { key: 'Escape' });
+  expect(screen.queryByRole('dialog', { name: '投票说明' })).toBeNull();
+});
 
 function installDialogMock() {
   const prototype = HTMLDialogElement.prototype;

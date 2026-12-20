@@ -7,7 +7,7 @@ const anchor = 'CN220-CTZN2-198805200-2026', signer = '0x' + '22'.repeat(32);
 const role = { roleCode: 'GOV', roleName: '财务岗位', active: true, fixed: false, assignmentLocked: false, termRequired: false, seats: 2, minAssignments: 0, maxAssignments: 2,
     permissions: [{ moduleTag: 'pri-mgmt', actionCode: 3, operation: 'PROPOSE' as const }],
     assignments: [{ personCid: anchor, termStart: 0, termEnd: 0, active: true, effective: true, sourceLabel: '机构内部治理', sourceRef: '0x01' }] };
-const state: GovernanceState = { cidNumber: 'fixture-institution', blockHash: '0x01', blockNumber: 1, currentDay: 20000, moduleTag: 'pri-mgmt', legalRoleCode: 'LR',maxSeats: 64,
+const state: GovernanceState = { cidNumber: 'fixture-institution', blockHash: '0x01', blockNumber: 1, currentDay: 20000, moduleTag: 'pri-mgmt', legalRoleCode: 'LR',maxSeats: 64, minimumAdministrators: 2,
     proposerRoles:[{roleCode:'GOV',roleName:'财务岗位'}],registrationStateHash:'0x'+'ab'.repeat(32),governanceThreshold:2,
     roles: [role, { ...role, roleCode: 'LR', roleName: '法定代表人', fixed: true, assignmentLocked: true, seats:1,maxAssignments: 1 }],
     representative: { familyName: '测', givenName: '试', personCid: anchor } };
@@ -25,25 +25,34 @@ const configurationAuth = { ...auth, roleCodes: [...auth.roleCodes, 'LR', admini
 
 it('配置允许法代与总名册过半或管理员全签，提交岗位必签且任职不重复', () => {
     const [legal, admin, other] = configurationSigners;
-    expect(configurationCanSubmit(configurationSigners, [legal, admin], legal)).toBe(false);
-    expect(configurationCanSubmit(configurationSigners, [legal, admin, other], legal)).toBe(true);
-    expect(configurationCanSubmit(configurationSigners.slice(0, 4), [legal, admin, other], legal)).toBe(false);
+    const canSubmit = (signers: typeof configurationSigners, approvals: typeof configurationSigners,
+        actor: (typeof configurationSigners)[number], mode?: 0 | 1) =>
+        configurationCanSubmit(signers, approvals, actor, state.minimumAdministrators, mode);
+    const minimum = [legal, admin, other];
+    expect(canSubmit(minimum, [legal, admin], legal, 0)).toBe(true);
+    expect(canSubmit(minimum, [admin, other], admin, 1)).toBe(true);
+    expect(canSubmit([admin, other], [admin, other], admin, 1)).toBe(true);
+    expect(canSubmit([legal, admin], [legal, admin], legal, 0)).toBe(false);
+    expect(canSubmit([legal, admin, admin], [legal, admin], legal, 0)).toBe(false);
+    expect(canSubmit(configurationSigners, [legal, admin], legal)).toBe(false);
+    expect(canSubmit(configurationSigners, [legal, admin, other], legal)).toBe(true);
+    expect(canSubmit(configurationSigners.slice(0, 4), [legal, admin, other], legal)).toBe(true);
     const five = [...configurationSigners, { roleCode: administrator, personCid: 'CN951-CTZN1-539598438-2026' }];
-    expect(configurationCanSubmit(five, [legal, admin, other], legal)).toBe(false);
-    expect(configurationCanSubmit(five, [legal, admin, other, configurationSigners[3]], legal)).toBe(true);
-    expect(configurationCanSubmit(configurationSigners, [admin, other], admin)).toBe(false);
-    expect(configurationCanSubmit(configurationSigners, [legal], legal)).toBe(false);
-    expect(configurationCanSubmit(configurationSigners, [legal, legal], legal)).toBe(false);
-    expect(configurationCanSubmit(configurationSigners, [legal, admin], other)).toBe(false);
+    expect(canSubmit(five, [legal, admin, other], legal)).toBe(false);
+    expect(canSubmit(five, [legal, admin, other, configurationSigners[3]], legal)).toBe(true);
+    expect(canSubmit(configurationSigners, [admin, other], admin)).toBe(false);
+    expect(canSubmit(configurationSigners, [legal], legal)).toBe(false);
+    expect(canSubmit(configurationSigners, [legal, legal], legal)).toBe(false);
+    expect(canSubmit(configurationSigners, [legal, admin], other)).toBe(false);
     const allAdministrators = configurationSigners.slice(1);
-    expect(configurationCanSubmit(configurationSigners, allAdministrators, admin)).toBe(true);
-    expect(configurationCanSubmit(allAdministrators, allAdministrators, admin)).toBe(true);
-    expect(configurationCanSubmit(configurationSigners, allAdministrators.slice(0, 3), admin)).toBe(false);
-    expect(configurationCanSubmit(configurationSigners, allAdministrators, admin, 0)).toBe(false);
-    expect(configurationCanSubmit(configurationSigners, [legal, admin, other], legal, 1)).toBe(false);
-    expect(configurationCanSubmit(configurationSigners, [legal, admin, other], legal, 0)).toBe(true);
-    expect(configurationCanSubmit(allAdministrators, allAdministrators, admin, 1)).toBe(true);
-    expect(configurationCanSubmit(configurationSigners, configurationSigners, admin, 1)).toBe(false);
+    expect(canSubmit(configurationSigners, allAdministrators, admin)).toBe(true);
+    expect(canSubmit(allAdministrators, allAdministrators, admin)).toBe(true);
+    expect(canSubmit(configurationSigners, allAdministrators.slice(0, 3), admin)).toBe(false);
+    expect(canSubmit(configurationSigners, allAdministrators, admin, 0)).toBe(false);
+    expect(canSubmit(configurationSigners, [legal, admin, other], legal, 1)).toBe(false);
+    expect(canSubmit(configurationSigners, [legal, admin, other], legal, 0)).toBe(true);
+    expect(canSubmit(allAdministrators, allAdministrators, admin, 1)).toBe(true);
+    expect(canSubmit(configurationSigners, configurationSigners, admin, 1)).toBe(false);
 });
 
 describe('独立治理页载荷及身份边界', () => {

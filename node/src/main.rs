@@ -8,6 +8,19 @@
 fn main() {
     // 有子命令（build-spec、purge-chain 等）→ CLI 工具模式 / Sub-commands (build-spec, purge-chain, etc.) → CLI tool mode
     let args: Vec<String> = std::env::args().collect();
+    if args.get(1).is_some_and(|value| value == "install-module") {
+        let result = match args.as_slice() {
+            [_, _, id, source] => nodecontrol::module::install_local(
+                id, std::path::Path::new(source), genesis::core_const::CHAIN_ID,
+            ),
+            _ => Err("用法：citizenchain install-module <模块 ID> <候选包目录>".into()),
+        };
+        if let Err(error) = result {
+            eprintln!("{error}");
+            std::process::exit(1);
+        }
+        return;
+    }
     let has_subcommand = args.len() > 1 && !args[1].starts_with('-');
     if has_subcommand {
         if let Err(e) = node::command::run() {

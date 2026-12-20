@@ -1,9 +1,32 @@
 import {ok} from 'node:assert/strict'; import {execFileSync} from 'node:child_process';
-import {chmodSync, closeSync, cpSync, existsSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
-import {product,applicationIdentifier,bundleName} from './config.mjs';
+import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease} from './config.mjs';
+
+const applicationModules = ['personal', 'private', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
+
+export function requireDesktopApplications(platform, catalog) {
+  const installed = new Set(catalog.map(module => module.id));
+  const missing = applicationModules.filter(id => !installed.has(id));
+  ok(missing.length === 0, `${platform} 整包缺少链上应用模块：${missing.join('、')}`);
+}
+
+export function prepareTicketPhp(resources, target, name) {
+  const release = join(target, 'release');
+  const bundle = join(release, 'bundle/macos', `${name}.app`, 'Contents/Resources');
+  for (const directory of [resources, release, bundle]) {
+    for (const executable of ['php', 'php-cgi']) {
+      const file = join(directory, 'onapp-bin/modules/tuyuticket/runtime/php/bin', executable);
+      const stat = lstatSync(file, {throwIfNoEntry: false});
+      if (!stat && directory !== resources) continue;
+      ok(stat?.isFile() && stat.nlink === 1 && realpathSync(file) === file, `票务 PHP 构建副本无效：${file}`);
+      // Tauri 覆盖写入时沿用源模式，因此新副本和已存在的中转副本都需要所有者写权限。
+      if ((stat.mode & 0o200) === 0) chmodSync(file, (stat.mode & 0o777) | 0o200);
+    }
+  }
+}
 
 export function relocateDarwinLibraries({resources, pgOut, root, run, copy, initialFiles, appResources, catalog = []}) {
   // 资源包包含网页和 Python 源文件；先读文件头，再让系统工具认定候选可执行件。
@@ -77,80 +100,172 @@ export function relocateDarwinLibraries({resources, pgOut, root, run, copy, init
   return files;
 }
 
-if (import.meta.main) {
-const root = resolve(import.meta.dirname, '..'), local = process.argv[2] === 'compile', platform = process.argv[local ? 3 : 2], plan = product.platforms[platform];
-const selected = local ? process.argv[4] : undefined;
-const applicationModules = ['personal', 'private', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
-const stateModules = ['registry', 'legislation', 'judicial', 'citizenpay'];
-const stateSelected = stateModules.includes(selected);
-ok(process.argv.length === (local ? selected === undefined ? 4 : 5 : 3)
-  && (selected === undefined || platform === 'macos' && [...applicationModules, ...stateModules].includes(selected)), '未知独立模块编译入口');
-
-ok(plan?.bundle && process.platform === plan.host && process.arch === plan.arch && (!local || platform === 'macos'), '构建必须在对应原生平台运行');
-const work = join(root, 'target/build', selected ? join(platform, selected) : local ? 'local-darwin' : platform), output = join(work, 'artifact'), resources = join(work, 'resources'); const shared = join(homedir(), 'tataku'), target = join(work, 'cargo-target'), frontend = join(root, 'node/frontend'); const node = realpathSync(local ? join(shared, 'bin/node') : process.execPath), npm = join(dirname(node), platform === 'windows' ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js');
-const env = {...process.env, NODE: node, CITIZENCHAIN_SOURCE_ROOT: root, CITIZENCHAIN_WORK_DIR: work, CITIZENCHAIN_BUILD_PLATFORM: platform, CARGO_TARGET_DIR: target, SKIP_WASM_BUILD: '1', CITIZENCHAIN_FRONTEND_DIST: join(work, 'frontend')};
-if (local) Object.assign(env, {PATH: [join(shared, 'bin'), '/opt/homebrew/bin', process.env.PATH].join(delimiter), RUSTUP_TOOLCHAIN: product.tools.rust, CARGO_HOME: join(shared, 'rust/cargo'), RUSTUP_HOME: join(shared, 'rust/rustup'), DEVELOPER_DIR: join(shared, 'Xcode.app/Contents/Developer'), PROTOC: process.env.PROTOC || '/opt/homebrew/bin/protoc', CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: 'none', LIBCLANG_PATH: join(shared, 'Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib'), OPENSSL_DIR: join(shared, 'libraries/openssl')});
-const localModules = ['tuyufactory', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour'];
-if (local && !selected) {
-  // 塔塔安装器的普通节点入口必须交付完整目录，工具按模块原锁复验。
-  const tools = env.CITIZENCHAIN_TATAKU ?? shared;
-  env.CITIZENCHAIN_TATAKU = tools;
-  env.CITIZENCHAIN_TICKET_PHP ??= join(tools, 'php');
-  env.CITIZENCHAIN_TICKET_YARN_CACHE ??= join(tools, 'sources/tuyuticket/yarn');
-  env.CITIZENCHAIN_TOUR_PNPM ??= join(tools, 'pnpm/bin/pnpm.cjs');
-  if (!env.CITIZENCHAIN_TICKET_VENDOR && !env.CITIZENCHAIN_TICKET_COMPOSER) {
-    const vendor = join(tools, 'sources/tuyuticket/vendor');
-    if (existsSync(vendor)) env.CITIZENCHAIN_TICKET_VENDOR = vendor;
-    else env.CITIZENCHAIN_TICKET_COMPOSER = join(tools, 'composer/composer.phar');
+export function validateModuleArtifact(directory, id, platform, version) {
+  const release = moduleRelease(id);
+  ok(product.platforms[platform]?.bundle && release.version === version, '模块平台或版本与声明不符');
+  const contents = join(directory, 'Contents');
+  const resources = join(contents, 'Resources');
+  const program = release.group === 'onapp' ? 'onapp' : id === 'onstate' ? id : `onstate-${id}`;
+  const executable = join(contents, platform === 'macos' ? 'MacOS' : 'bin',
+    program + (platform === 'windows' ? '.exe' : ''));
+  ok(lstatSync(executable).isFile() && lstatSync(executable).size > 0, '模块可执行文件缺失');
+  const actual = JSON.parse(readFileSync(join(resources, 'module.json'), 'utf8'));
+  ok(actual.id === id && actual.version === version && actual.target === platform && actual.interface === 2,
+    '模块安装清单与发布目标不符');
+  if (release.group === 'onstate') {
+    const files = id === 'onstate' ? ['index.html'] : ['module.js', 'module.css'];
+    for (const file of files) ok(lstatSync(join(resources, 'frontend', file)).size > 0, '链上中国前端缺失');
+    if (id !== 'onstate') {
+      const header = readFileSync(join(resources, 'frontend/module.js'), 'utf8').split('\n', 1)[0];
+      const desc = JSON.parse(/^\/\*onstate:(.+)\*\/$/u.exec(header)?.[1] ?? '{}');
+      ok(desc.id === id && desc.version === version, '链上中国前端版本与安装清单不符');
+    }
+  } else if (id !== 'onapp') {
+    const entries = JSON.parse(readFileSync(join(resources, 'modules.json'), 'utf8'));
+    ok(entries.length === 1 && entries[0].id === id, '链上应用候选包必须只包含指定模块');
+    ok(lstatSync(join(resources, 'frontend/index.html')).size > 0, '链上应用登录页缺失');
   }
-  for (const [label, input] of Object.entries({
-    '票务 PHP': join(env.CITIZENCHAIN_TICKET_PHP, 'bin/php-cgi'),
-    '票务 Yarn 缓存': env.CITIZENCHAIN_TICKET_YARN_CACHE,
-    '票务 Composer 或原锁依赖': env.CITIZENCHAIN_TICKET_VENDOR ?? env.CITIZENCHAIN_TICKET_COMPOSER,
-    '旅行团 pnpm': env.CITIZENCHAIN_TOUR_PNPM,
-    '旅行团原锁缓存': env.CITIZENCHAIN_TOUR_STORE ?? join(tools, 'sources/tuyutour/pnpm'),
-  })) ok(existsSync(input), `本机节点缺少已锁定的${label}：${input}`);
+}
+
+function signModule(directory) {
+  const absolute = realpathSync(directory);
+  const id = basename(absolute, '.app');
+  const {version} = moduleRelease(id);
+  validateModuleArtifact(absolute, id, 'macos', version);
+  const identity = process.env.APPLE_SIGNING_IDENTITY;
+  const keychain = process.env.MODULE_SIGN_KEYCHAIN;
+  ok(process.platform === 'darwin' && identity && keychain, '缺少模块签名身份或专用钥匙串');
+  const sign = path => execFileSync('/usr/bin/codesign',
+    ['--force', '--timestamp', '--options', 'runtime', '--keychain', keychain, '--sign', identity, path],
+    {stdio: 'inherit'});
+  const nativeFiles = readdirSync(absolute, {recursive: true, withFileTypes: true})
+    .filter(item => item.isFile()).map(item => join(item.parentPath, item.name))
+    .filter(file => execFileSync('/usr/bin/file', ['-b', file], {encoding: 'utf8'}).startsWith('Mach-O'));
+  for (const native of nativeFiles) sign(native);
+  sign(absolute);
+  const requirement = `-R=identifier "macOS.citizenchain.${id}" and anchor apple generic and certificate leaf[subject.OU] = "MHYMVRN6FC"`;
+  execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', '--all-architectures', requirement, absolute], {stdio: 'inherit'});
+}
+
+if (import.meta.main && process.argv[2] === 'sign-module') {
+  ok(process.argv.length === 4, '只接受一个本机模块候选包');
+  signModule(process.argv[3]);
+} else if (import.meta.main) {
+const root = resolve(import.meta.dirname, '..'), local = process.argv[2] === 'compile', platform = process.argv[local ? 3 : 2], plan = product.platforms[platform];
+const selected = process.argv[local ? 4 : 3];
+const release = selected ? moduleRelease(selected) : undefined;
+const stateSelected = release?.group === 'onstate';
+const stateModules = moduleIds.filter(id => id !== 'onstate' && moduleRelease(id).group === 'onstate');
+ok(process.argv.length === (local ? 4 : 3) + Number(Boolean(selected)), '未知独立模块编译入口');
+
+ok(plan?.bundle && process.platform === plan.host && process.arch === plan.arch
+  && (!local || selected || platform === 'macos'), '构建必须在对应原生平台运行');
+const work = join(root, 'target/build', selected ? join(platform, selected) : local ? 'local-darwin' : platform), output = join(work, 'artifact'), resources = join(work, 'resources'); const shared = join(homedir(), 'tataku'), target = join(work, 'cargo-target'), frontend = join(root, 'node/frontend'); const node = realpathSync(local && platform === 'macos' ? join(shared, 'bin/node') : process.execPath), npm = join(dirname(node), platform === 'windows' ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js');
+const env = {...process.env, NODE: node, CITIZENCHAIN_SOURCE_ROOT: root, CITIZENCHAIN_WORK_DIR: work, CITIZENCHAIN_BUILD_PLATFORM: platform, CARGO_TARGET_DIR: target, SKIP_WASM_BUILD: '1', CITIZENCHAIN_FRONTEND_DIST: join(work, 'frontend')};
+if (local && platform === 'macos') Object.assign(env, {PATH: [join(shared, 'bin'), '/opt/homebrew/bin', process.env.PATH].join(delimiter), RUSTUP_TOOLCHAIN: product.tools.rust, CARGO_HOME: join(shared, 'rust/cargo'), RUSTUP_HOME: join(shared, 'rust/rustup'), DEVELOPER_DIR: join(shared, 'Xcode.app/Contents/Developer'), PROTOC: process.env.PROTOC || '/opt/homebrew/bin/protoc', CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: 'none', LIBCLANG_PATH: join(shared, 'Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib'), OPENSSL_DIR: join(shared, 'libraries/openssl')});
+// 独立编译只准备目标模块使用的锁定工具。
+const tools = resolve(env.CITIZENCHAIN_TATAKU ?? shared);
+env.CITIZENCHAIN_TATAKU = tools;
+if (!selected || applicationModules.includes(selected)) {
+  const exe = platform === 'windows' ? '.exe' : '';
+  const inputs = {};
+  if (!selected || ['tuyufood', 'tuyuhotel', 'tuyufactory'].includes(selected)) {
+    env.CITIZENCHAIN_TUYUFOOD_WHEELS ??= join(tools, 'sources/tuyufood/wheels');
+    inputs['Frappe Python'] = join(tools, 'bin', platform === 'windows' ? 'python.exe' : 'python3');
+    inputs['Frappe wheel'] = env.CITIZENCHAIN_TUYUFOOD_WHEELS;
+  }
+  if (!selected || selected === 'tuyuticket') {
+    env.CITIZENCHAIN_TICKET_PHP ??= join(tools, 'php');
+    env.CITIZENCHAIN_TICKET_YARN_CACHE ??= join(tools, 'sources/tuyuticket/yarn');
+    if (!env.CITIZENCHAIN_TICKET_VENDOR && !env.CITIZENCHAIN_TICKET_COMPOSER) {
+      const vendor = join(tools, 'sources/tuyuticket/vendor');
+      if (existsSync(vendor)) env.CITIZENCHAIN_TICKET_VENDOR = vendor;
+      else env.CITIZENCHAIN_TICKET_COMPOSER = join(tools, 'composer/composer.phar');
+    }
+    inputs['票务 PHP'] = join(env.CITIZENCHAIN_TICKET_PHP, 'bin', 'php-cgi' + exe);
+    inputs['票务 Yarn 缓存'] = env.CITIZENCHAIN_TICKET_YARN_CACHE;
+    inputs['票务 Composer 或原锁依赖'] = env.CITIZENCHAIN_TICKET_VENDOR ?? env.CITIZENCHAIN_TICKET_COMPOSER;
+  }
+  if (!selected || selected === 'tuyutour') {
+    env.CITIZENCHAIN_TOUR_PNPM ??= join(tools, 'pnpm/bin/pnpm.cjs');
+    inputs['活动 pnpm'] = env.CITIZENCHAIN_TOUR_PNPM;
+    inputs['活动原锁缓存'] = env.CITIZENCHAIN_TOUR_STORE ?? join(tools, 'sources/tuyutour/pnpm');
+  }
+  if (Object.keys(inputs).length) {
+    if (!selected || selected !== 'tuyutour') inputs.Yarn = join(tools, 'yarn/lib/cli.js');
+    inputs.Git = join(tools, 'bin', 'git' + exe);
+  }
+  for (const [label, input] of Object.entries(inputs)) ok(existsSync(input), `${platform} 缺少已锁定的${label}：${input}`);
 }
 if (platform === 'macos' && env.LIBCLANG_PATH) {
   const clang = join(target, 'release/libclang.dylib'); mkdirSync(dirname(clang), {recursive: true}); if (!existsSync(clang)) symlinkSync(join(env.LIBCLANG_PATH, 'libclang.dylib'), clang);
 }
-if (local) { env.CARGO = join(env.RUSTUP_HOME, 'toolchains', product.tools.rust + '-' + plan.target, 'bin/cargo'); env.RUSTC = join(dirname(env.CARGO), 'rustc'); }
+if (local) { env.CARGO_NET_OFFLINE = 'true'; env.CITIZENCHAIN_LOCAL_BUILD = '1'; }
+if (selected) env.CITIZENCHAIN_SELECTED_MODULE = selected;
+else delete env.CITIZENCHAIN_SELECTED_MODULE;
+if (local && platform === 'macos') { env.CARGO = join(env.RUSTUP_HOME, 'toolchains', product.tools.rust + '-' + plan.target, 'bin/cargo'); env.RUSTC = join(dirname(env.CARGO), 'rustc'); }
 env.CITIZENCHAIN_RELEASE_VERSION ||= JSON.parse(readFileSync(join(root, 'node/tauri.conf.json'), 'utf8')).version;
 // 本机安装任务收集标准输出，保留编译器的失败原因供重试诊断。
 const run = (cmd, args, cwd = root, stdio = 'inherit') => execFileSync(cmd, args, {
   cwd, env, stdio: stdio === 'inherit' && local ? ['inherit', 'inherit', 1] : stdio, encoding: 'utf8',
 });
 mkdirSync(work, {recursive: true}); ok(realpathSync(work) === work); for (const path of [output, resources, join(work, 'onstate-modules')]) rmSync(path, {recursive: true, force: true});
-const locks = selected ? ['crates/protocol/web/package-lock.json', 'onstate/platform/frontend/package-lock.json',
+const locks = selected === 'onapp' ? [] : selected ? ['crates/protocol/web/package-lock.json', 'onstate/platform/frontend/package-lock.json',
     ...(['personal', 'private'].includes(selected) ? [`onapp/${selected}/frontend/package-lock.json`] : []),
-    ...(stateSelected ? [`onstate/${selected}/frontend/package-lock.json`] : [])]
+    ...(stateSelected && selected !== 'onstate' ? [`onstate/${selected}/frontend/package-lock.json`] : [])]
   : product.locks.filter(path => path.endsWith('package-lock.json'));
 for (const lock of locks) {
   const packages = JSON.parse(readFileSync(join(root, lock), 'utf8')).packages;
   // 本地依赖可能由 npm 打包或创建链接，沿用各工程锁记录的形式。
   const installLinks = Object.values(packages).some(pkg => pkg.resolved?.startsWith('file:') && !pkg.link);
   run(node, [npm, 'ci', `--install-links=${installLinks}`, '--include=dev',
-    selected ? '--offline' : '--prefer-offline'], join(root, dirname(lock)));
+    selected && local ? '--offline' : '--prefer-offline'], join(root, dirname(lock)));
+}
+const copy = (from, to) => {
+  mkdirSync(dirname(to), {recursive: true});
+  cpSync(from, to, {recursive: true, dereference: true});
+};
+const executableName = name => name + (platform === 'windows' ? '.exe' : '');
+function emitModule(source, executable, catalog = []) {
+  const app = join(output, platform === 'macos' ? `${selected}.app` : selected);
+  const contents = join(app, 'Contents');
+  const binary = join(contents, platform === 'macos' ? 'MacOS' : 'bin', executableName(executable));
+  const assets = join(contents, 'Resources');
+  mkdirSync(contents, {recursive: true});
+  // 暂存与候选同卷，保留 Frappe 资源树原本的相对链接及权限。
+  renameSync(source, assets);
+  copy(join(target, 'release', executableName(executable)), binary);
+  writeFileSync(join(assets, 'module.json'), JSON.stringify({
+    id: selected, version: release.version, target: platform, interface: 2,
+  }) + '\n');
+  if (platform === 'macos') {
+    relocateDarwinLibraries({resources: contents, pgOut: join(contents, 'Frameworks'),
+      root, run, copy, appResources: assets, catalog});
+    const info = join(contents, 'Info.plist');
+    run('/usr/bin/plutil', ['-create', 'xml1', info]);
+    for (const [key, value] of Object.entries({
+      CFBundleIdentifier: applicationIdentifier(platform) + '.' + selected,
+      CFBundleExecutable: executable, CFBundlePackageType: 'APPL',
+      CFBundleVersion: release.version, CFBundleShortVersionString: release.version,
+    })) run('/usr/bin/plutil', ['-insert', key, '-string', value, info]);
+  }
+  validateModuleArtifact(app, selected, platform, release.version);
+  console.log(`${release.title}·${plan.name}·v${release.version} 候选 ${app}`);
 }
 if (stateSelected) {
   run(node, ['scripts/onstate.mjs', 'native', '--module', selected]);
-  const source = join(work, 'onstate-modules', selected);
-  const bundle = join(output, `${selected}.app`, 'Contents');
-  const info = join(bundle, 'Info.plist');
-  const executable = `onstate-${selected}`;
-  mkdirSync(join(bundle, 'MacOS'), {recursive: true});
-  mkdirSync(join(bundle, 'Resources'), {recursive: true});
-  cpSync(join(source, executable), join(bundle, 'MacOS', executable));
-  cpSync(join(source, 'frontend'), join(bundle, 'Resources/frontend'), {recursive: true, dereference: true});
-  relocateDarwinLibraries({resources: bundle, pgOut: join(bundle, 'Frameworks'), root, run,
-    copy: (from, to) => {mkdirSync(dirname(to), {recursive: true}); cpSync(from, to, {dereference: true});},
-    appResources: join(bundle, 'Resources'), catalog: []});
-  run('/usr/bin/plutil', ['-create', 'xml1', info]);
-  const version = env.CITIZENCHAIN_RELEASE_VERSION;
-  for (const [key, value] of Object.entries({CFBundleIdentifier: applicationIdentifier(platform)+'.'+selected,
-    CFBundleExecutable:executable, CFBundlePackageType:'APPL', CFBundleVersion:version,
-    CFBundleShortVersionString:version})) run('/usr/bin/plutil', ['-insert', key, '-string', value, info]);
-  console.log('链上中国模块候选 '+dirname(bundle));
+  const executable = selected === 'onstate' ? 'onstate' : `onstate-${selected}`;
+  const source = join(resources, 'module');
+  const frontend = selected === 'onstate' ? join(work, 'onstate-frontend', 'dist')
+    : join(work, 'onstate-modules', selected, 'frontend');
+  copy(frontend, join(source, 'frontend'));
+  emitModule(source, executable);
+} else if (selected === 'onapp') {
+  const source = join(resources, 'module');
+  mkdirSync(source, {recursive: true});
+  run(env.CARGO || 'cargo', ['--config', 'config.toml', 'build', '--release', '--locked',
+    ...(local ? ['--offline'] : []), '-p', 'onapp', '--bin', 'onapp', '--no-default-features', '--features', 'platform']);
+  emitModule(source, 'onapp');
 } else {
 // 本机整包先验证共用登录和各工作台，再进入耗时的原生编译与运行件装配。
 const localFrontend = local && !selected;
@@ -158,7 +273,16 @@ if (localFrontend) {
   delete env.CITIZENCHAIN_ONAPP_MODULE;
   run(node, ['onapp/platform/frontend/build.mjs']);
 }
-if (!selected) run(node, ['scripts/onstate.mjs', 'native']);
+if (!selected) {
+  run(node, ['scripts/onstate.mjs', 'native']);
+  for (const id of stateModules) {
+    const module = join(work, 'onstate-modules', id);
+    const executable = `onstate-${id}` + (platform === 'windows' ? '.exe' : '');
+    for (const file of [executable, 'frontend/module.js', 'frontend/module.css']) {
+      ok(existsSync(join(module, file)), `${platform} 整包缺少链上中国模块 ${id} 的 ${file}`);
+    }
+  }
+}
 // 模块声明与运行件配方归各自目录。节点为就绪的模块统一装配登录宿主。
 const applications = join(root, 'onapp'), appResources = join(resources, 'onapp-bin');
 const catalog = [];
@@ -172,14 +296,16 @@ for (const folder of readdirSync(applications, {withFileTypes: true}).filter(ite
   const {enabled, runtimeScripts, postgresAddon, iconSource = "assets/icon.png"} = await import(pathToFileURL(recipe));
   if (!enabled(env, local)) continue;
   const info = Object.fromEntries(readFileSync(manifest, 'utf8').trim().split(/\r?\n/u).map(line => {
-    const entry = /^(id|name|icon|url) = ("[^"]+")$/u.exec(line);
+    const entry = /^(id|name|icon|url|version) = ("[^"]+")$/u.exec(line);
     ok(entry, '应用安装声明无效');
     return [entry[1], JSON.parse(entry[2])];
   }));
+  ok(moduleRelease(folder).version === info.version, '模块声明版本无效');
+  delete info.version;
   const url = new URL(info.url);
   ok(info.id === folder && /^[a-z][a-z0-9-]*$/u.test(info.id)
     && info.icon === info.id + '.png' && info.name.trim()
-    && url.protocol === 'https:' && url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password);
+    && url.protocol === 'https:' && url.port === '' && url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password);
   ok(!catalog.some(item => new URL(item.url).origin === url.origin), '应用地址重复');
   run(node, [recipe]);
   mkdirSync(join(appResources, 'icons'), {recursive: true});
@@ -195,51 +321,42 @@ for (const folder of readdirSync(applications, {withFileTypes: true}).filter(ite
   if (postgresAddon) postgresAddons.push(join(work, 'onapp', info.id, 'postgres'));
   catalog.push(info);
 }
-if (local && !selected) {
-  ok(localModules.every(id => catalog.some(module => module.id === id)), '本机节点安装包缺少途遇模块');
-}
+if (!selected) requireDesktopApplications(platform, catalog);
 if (catalog.length) {
   if (selected) env.CITIZENCHAIN_ONAPP_MODULE = selected;
   else delete env.CITIZENCHAIN_ONAPP_MODULE;
   if (!localFrontend) run(node, ['onapp/platform/frontend/build.mjs']);
   run(env.CARGO || 'cargo', ['--config', 'config.toml', 'build', '--release', '--locked',
-    ...(selected ? ['--offline', '--no-default-features', '--features', selected] : []), '-p', 'onapp', '--bin', 'onapp']);
+    ...(selected ? [...(local ? ['--offline'] : []), '--no-default-features', '--features', selected] : []), '-p', 'onapp', '--bin', 'onapp']);
   const executable = platform === 'windows' ? 'onapp.exe' : 'onapp';
   cpSync(join(target, 'release', executable), join(appResources, executable));
   writeFileSync(join(appResources, 'modules.json'), JSON.stringify(catalog) + '\n');
   for (const entry of catalog) {
     // 与单模块安装器核对同一 ABI 和业务库合同。其它模块的锁变更不影响当前包。
-    const source = join(applications, entry.id);
     const contract = createHash('sha256').update(entry.id);
+    // 上游锁变更可能触发站点迁移。单模块更新核对原来的机构库合同。
     if (['tuyufood', 'tuyuhotel', 'tuyufactory'].includes(entry.id)) {
       contract.update(readFileSync(join(frappe, 'sources.lock.json')));
     }
     for (const file of ['sources.lock.json', 'ury.lock.json']) {
-      const path = join(source, file);
-      if (existsSync(path)) contract.update(readFileSync(path));
+      const lock = join(applications, entry.id, file);
+      if (existsSync(lock)) contract.update(readFileSync(lock));
     }
     writeFileSync(join(appResources, `${entry.id}.json`), JSON.stringify({
-      id: entry.id, host: 2, database: contract.digest('hex'), platform: 'macos-arm64',
+      id: entry.id, host: 2, database: contract.digest('hex'), platform,
     }) + '\n');
   }
 }
-const copy = (from, to) => {mkdirSync(dirname(to), {recursive: true}); cpSync(from, to, {recursive: true, dereference: true});};
 if (selected) {
   ok(catalog.length === 1 && catalog[0].id === selected, '选定模块运行件未产出');
-  const bundle = join(output, `${selected}.app`, 'Contents'), info = join(bundle, 'Info.plist');
-  mkdirSync(join(bundle, 'MacOS'), {recursive: true});
-  renameSync(appResources, join(bundle, 'Resources'));
-  renameSync(join(bundle, 'Resources', 'onapp'), join(bundle, 'MacOS', 'onapp'));
-  // 用最终目录计算 Mach-O 相对路径，独立包沿用节点上的 PostgreSQL。
-  relocateDarwinLibraries({resources: bundle, pgOut: join(bundle, 'Frameworks'),
-    root, run, copy, appResources: join(bundle, 'Resources'), catalog});
-  run('/usr/bin/plutil', ['-create', 'xml1', info]);
-  const version = env.CITIZENCHAIN_RELEASE_VERSION;
-  for (const [key, value] of Object.entries({CFBundleIdentifier: applicationIdentifier(platform)+'.'+selected,
-    CFBundleExecutable:'onapp', CFBundlePackageType:'APPL', CFBundleVersion:version,
-    CFBundleShortVersionString:version})) run('/usr/bin/plutil', ['-insert', key, '-string', value, info]);
-  console.log(catalog[0].name+'模块候选 '+dirname(bundle));
+  // 可执行文件由交付目录装配，资源目录只保留模块自己的资源。
+  rmSync(join(appResources, executableName('onapp')));
+  emitModule(appResources, 'onapp', catalog);
 } else {
+writeFileSync(join(resources, 'modules.json'), JSON.stringify(moduleIds.map(id => {
+  const {manifest, ...info} = moduleRelease(id);
+  return info;
+})) + '\n');
 const binary = name => name + (platform === 'windows' ? '.exe' : ''), os = platform.startsWith('linux') ? 'linux' : platform;
 const pg = local ? join(shared, 'libraries/postgresql-19.0') : env.CITIZENCHAIN_PG_DIST, pgOut = join(resources, 'postgres', os), installer = join(resources, 'installer');
 ok(pg && run(join(pg, 'bin', binary('postgres')), ['--version'], root, 'pipe').match(/PostgreSQL\) 19\.0(?:\s|$)/), '需要 PostgreSQL 19.0');
@@ -266,6 +383,7 @@ if (os === 'macos') {
   const settings = join(work, 'InstallerSigning.swift'); writeFileSync(settings, 'enum InstallerSigning { static let identifier = '+JSON.stringify(applicationIdentifier(platform))+'; static let team = "MHYMVRN6FC"; static let version = ' + JSON.stringify(version) + ' }\n');
   run('/usr/bin/xcrun', ['swiftc', '-O', 'node/desktop/installer/macos.swift', settings, '-o', helper]);
   relocateDarwinLibraries({resources, pgOut, root, run, copy, appResources, catalog});
+  prepareTicketPhp(resources, target, bundleName(platform));
   if (!local) for (const file of [...readdirSync(resources, {recursive: true, withFileTypes: true}).filter(e => e.isFile() && run('/usr/bin/file', ['-b', join(e.parentPath,e.name)], root, 'pipe').startsWith('Mach-O')).map(e=>join(e.parentPath,e.name)), dirname(bundle)]) run('/usr/bin/codesign', ['--force', '--timestamp', '--options', 'runtime', '--sign', env.APPLE_SIGNING_IDENTITY, file]);
 }
 if (os === 'linux') {

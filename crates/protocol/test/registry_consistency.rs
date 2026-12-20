@@ -502,12 +502,13 @@ fn institution_registry_uses_the_current_consecutive_coordinates() {
 }
 
 #[test]
-fn self_registration_proof_is_full_offchain_authorization() {
+fn self_registration_approval_is_full_offchain_authorization() {
     let rows = actions().unwrap();
-    let proof = rows.iter().find(|action| action.action_code == 31).unwrap();
-    assert_eq!(proof.action_key, "self_registration_name");
+    let proof = rows.iter().find(|action| action.action_code == 32).unwrap();
+    assert_eq!(proof.action_key, "self_registration_approval");
+    assert!(!rows.iter().any(|action| action.action_code == 31));
     assert!(proof.pallet.is_none() && proof.call.is_none() && !proof.hash_only_allowed);
-    assert!(proof.required_fields.iter().any(|field| field == "archive_commitment"));
+    assert!(proof.required_fields.iter().any(|field| field == "signing_person_cid"));
     let tx = rows.iter().find(|action| action.action_code == 0x1f07).unwrap();
     assert_eq!(tx.pallet.as_deref(), Some("PrivateEntity"));
     assert_eq!(tx.call.as_deref(), Some("self_registration"));

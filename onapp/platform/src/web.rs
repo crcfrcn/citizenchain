@@ -124,14 +124,15 @@ pub(crate) async fn serve(
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
             .timeout(Duration::from_secs(4));
-        let authority = origin.host_str().ok_or("链上应用缺少域名")?;
+        let host = origin.host_str().ok_or("链上应用缺少域名")?;
         if managed {
             url.set_port(Some(address.port())).map_err(|_| "模块回环端口无效")?;
-            client = client.resolve(authority, address);
+            client = client.resolve(host, address);
         }
         let client = client.build().map_err(|error| error.to_string())?;
         let mut request = client.get(url);
         if managed {
+            let authority = origin.port().map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
             request = request.header(HOST, authority);
         }
         let response = request.send().await
@@ -189,8 +190,8 @@ pub(crate) fn router(state: App) -> Router {
         .route("/api/registration/parent", get(parent))
         .route("/api/registration/representative", get(representative))
         .route("/api/registration/administrator", get(administrator))
-        .route("/api/registration/name-proof", post(name_proof))
-        .route("/api/registration/prepare", post(prepare))
+        .route("/api/registration/approval", post(approval))
+        .route("/api/registration/prepare", post(prepare).layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
         .route("/api/registration/submit", post(submit))
         .route("/api/registration/status/{id}", get(status))
         .nest_service(
@@ -394,17 +395,14 @@ struct Cid {
     cid: String,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct NameProof {
-    cid: String,
-    packet: onstate::chain_submit::SignedRegistrationName,
-}
-
 async fn choices(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_json::Value>> {
     scope(&app, &headers)?;
     Ok(Json(
-        json!({"kinds":self_registration::kinds(),"provinces":self_registration::provinces()}),
+        json!({
+            "kinds":self_registration::kinds(),
+            "provinces":self_registration::provinces(),
+            "minimumAdministrators":entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS,
+        }),
     ))
 }
 
@@ -485,24 +483,21 @@ async fn administrator(
     ))
 }
 
-async fn name_proof(
+async fn approval(
     State(app): State<App>,
     headers: HeaderMap,
-    Json(input): Json<NameProof>,
-) -> Http<Json<serde_json::Value>> {
+    Json(input): Json<self_registration::ApprovalRequest>,
+) -> Http<Json<self_registration::Approval>> {
     same_origin(&app, &headers)?;
     let scope = scope(&app, &headers)?;
-    app.auth
-        .accept_registration_name(&scope, &input.cid, input.packet)
-        .await
-        .map_err(invalid)?;
-    Ok(Json(json!({"accepted":true})))
+    Ok(Json(self_registration::SelfRegistration { ports: &app.auth, scope: &scope }
+        .approval(input).await.map_err(invalid)?))
 }
 
 async fn prepare(
     State(app): State<App>,
     headers: HeaderMap,
-    Json(draft): Json<self_registration::Draft>,
+    Json(draft): Json<self_registration::PrepareRequest>,
 ) -> Http<Json<self_registration::Prepared>> {
     same_origin(&app, &headers)?;
     let scope = scope(&app, &headers)?;
@@ -553,6 +548,10 @@ async fn status(
 }
 
 async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
+    if request.uri().path().starts_with("/api/registration/") {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    }
+
     if !matches!(
         *request.method(),
         Method::GET | Method::HEAD | Method::OPTIONS
