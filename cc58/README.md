@@ -6,9 +6,9 @@ CC58 is maintained by crcfrcn. It provides consistent country registrations and 
 
 ## 1. 国家登记<br>Country Registry
 
-[cc58.json](https://github.com/crcfrcn/cc58/blob/main/cc58.json) 是国家登记的唯一根源，共有195条国家记录，每国一条。记录包含简介、链名称与标识、国家代码、本国语言及中英文的全称和简称、地址编号、原生币种参数、创世哈希、签名算法与官网。简介 `description` 位于每条记录首项。
+[cc58.json](cc58.json) 是国家登记的唯一根源，共有195条国家记录，每国一条。记录包含简介、链名称与标识、国家代码、本国语言及中英文的全称和简称、地址编号、原生币种参数、创世哈希、签名算法与官网。简介 `description` 位于每条记录首项。
 
-[cc58.json](https://github.com/crcfrcn/cc58/blob/main/cc58.json) is the single root source for country registrations, containing 195 entries, one per country. Each entry includes a description, chain name and identifiers, country code, full and short names in the native language, Chinese and English, address prefix, native token parameters, genesis hash, signature algorithms, website and public RPC. The `description` field comes first in every entry.
+[cc58.json](cc58.json) is the single root source for country registrations, containing 195 entries, one per country. Each entry includes a description, chain name and identifiers, country code, full and short names in the native language, Chinese and English, address prefix, native token parameters, genesis hash, signature algorithms, website and public RPC. The `description` field comes first in every entry.
 
 国家链名称统一为 `CitizenChainXX`，链ID为 `citizenchain-xx`，`protocolId` 必须等于链ID；XX/xx是国家代码的大写／小写。所有国家使用同一规则，软件显示名独立保持“公民链”。已有ID唯一性同时保证协议ID唯一，不维护第二套国家名单。
 
@@ -39,39 +39,20 @@ assert_eq!(china.properties.country_name.short_name_zh, "中华联邦");
 assert_eq!(china.properties.cc58_format, 2027);
 ```
 
-源码 JSON 是包含 `schema`、`registry` 与编号分配信息的完整登记文档。JavaScript 构建生成 ESM、CommonJS 和 TypeScript 声明；生成包默认导出完整国家记录数组。
+其他语言可直接读取 [cc58.json](cc58.json) 的 `registry` 数组。公民钱包随公民链链规记录同一份登记表的来源和哈希。
 
-The source JSON is a complete registry document containing `schema`, `registry` and prefix allocation information. The JavaScript build produces ESM, CommonJS and TypeScript declarations. The generated package exports the complete country entry array by default.
+Other languages can read the `registry` array directly from [cc58.json](cc58.json). CitizenWallet records the provenance and hash of this registry alongside the CitizenChain specifications.
 
-```sh
-npm run build
-```
+## 3. 工作区验证<br>Workspace Validation
 
-```javascript
-import registry from './npm_dist/esm/index.js';
+在公民链根目录执行以下命令。公民链的产品流程从工作区锁定并构建该包。其他 Rust 产品通过公民链提交和各自的锁文件固定依赖版本。
 
-const china = registry.find(entry => entry.properties.countryCode === 'CN');
-console.log(china.properties.countryName.short_name_zh);
-```
-
-## 3. 校验与构建<br>Validation and Build
-
-以下命令在仓库根目录执行。Rust 与 JavaScript 均校验登记层级、字段顺序、六字段名称、国家码唯一性及编号分配；测试以登记表原文检查公开模型和生成包。
-
-Run the following commands from the repository root. Rust and JavaScript both validate registry nesting, field order, six-field names, country code uniqueness and prefix allocation. Tests compare public models and generated packages against the source registry.
+Run the following commands from the CitizenChain root. CitizenChain product workflows build the crate using the workspace lockfile. Other Rust products pin the dependency through a CitizenChain commit and their own lockfiles.
 
 ```sh
-node scripts/build.mjs --check
-node scripts/build.mjs --next
-npm test
-npm run build
-cargo --config config.toml test --all-features
-cargo --config config.toml check --no-default-features
+cargo --config config.toml test --locked -p cc58 --all-features
+cargo --config config.toml check --locked -p cc58 --no-default-features
 ```
-
-正式交付通过仓库既有塔塔自动化发布。使用方按已确认的正式版本、真实提交及各自锁文件复现构建。
-
-Official releases are produced by the repository's existing Tata Automation workflow. Consumers reproduce builds using the confirmed official version, its actual commit and their own lockfiles.
 
 ## 4. 来源与许可<br>Origin and License
 
