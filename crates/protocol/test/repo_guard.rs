@@ -231,6 +231,10 @@ fn validate_workflow_stages(
         .ok_or("Workflow缺少jobs映射")?;
     let names = ["prepare", "build", "release", "cleanup"];
     let triggers = document["on"].as_mapping().ok_or("缺少触发声明")?;
+    let call_inputs = &document["on"]["workflow_call"]["inputs"];
+    let module_inputs = call_inputs.as_mapping().ok_or("模块复用入口缺少输入")?;
+    let node_only = Some("${{ !inputs.module }}");
+    let module_only = Some("${{ inputs.module }}");
     let cleanup = &document["jobs"]["cleanup"];
     let dependencies = cleanup["needs"].as_sequence().ok_or("清理缺少依赖")?;
     // 发布依赖版本准备和编译产物。 / Releases depend on version preparation and build artifacts.
@@ -242,14 +246,25 @@ fn validate_workflow_stages(
         .map(serde_yaml::Value::as_str)
         .collect::<Vec<_>>()
         == vec![Some("prepare"), Some("build")];
+    if triggers.len() != 2
+        || !document["on"]["workflow_dispatch"].is_mapping()
+        || module_inputs.len() != 2
+        || ["module", "version"].iter().any(|key| {
+            let input = &call_inputs[*key];
+            input["type"].as_str() != Some("string") || input["required"].as_bool() != Some(true)
+        })
+    {
+        return Err("节点四端必须支持整包手动触发及明确模块和版本的复用入口".into());
+    }
     if jobs.len() != names.len() || names.iter().any(|name| !document["jobs"][*name].is_mapping())
         || jobs.keys().last().and_then(serde_yaml::Value::as_str) != Some("cleanup")
-        || triggers.len() != 1 || !document["on"]["workflow_dispatch"].is_mapping()
         || document["jobs"]["build"]["needs"].as_str() != Some("prepare")
+        || document["jobs"]["build"]["env"]["PLATFORM"].as_str() != Some(platform)
         || !release_connected
+        || document["jobs"]["release"]["if"].as_str() != node_only
         || dependencies.iter().map(serde_yaml::Value::as_str).collect::<Vec<_>>()
             != vec![Some("prepare"), Some("build"), Some("release")]
-        || cleanup["if"].as_str() != Some("${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}")
+        || cleanup["if"].as_str() != Some("${{ always() && !inputs.module && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}")
         || !(cleanup["continue-on-error"].is_null() || cleanup["continue-on-error"].as_bool() == Some(false))
         || cleanup["permissions"]["actions"].as_str() != Some("write")
         || cleanup["permissions"]["contents"].as_str() != Some("write")
@@ -257,7 +272,12 @@ fn validate_workflow_stages(
         return Err("节点四端必须在同一原Run中执行准备、编译、发布及末尾清理".into());
     }
     let command = format!("node scripts/build.mjs {platform}");
-    let mut calls = 0;
+    let validate_module = concat!(
+        r#"node --input-type=module -e 'import {validateModuleArtifact} from "./scripts/build.mjs"; "#,
+        r#"validateModuleArtifact(process.argv[1],process.env.MODULE_ID,process.env.PLATFORM,process.env.MODULE_VERSION);' "$artifact/$directory""#,
+    );
+    let mut node_builds = 0;
+    let mut module_builds = 0;
     let mut cleanup_script = false;
     for name in names {
         let steps = document["jobs"][name]["steps"]
@@ -266,24 +286,25 @@ fn validate_workflow_stages(
         for step in steps {
             let run = step["run"].as_str().unwrap_or("");
             let script = step["with"]["script"].as_str().unwrap_or("");
-            // 只允许同一入口的准确资源准备命令。 / Allow only the exact resource preparation command from the same entry point.
-            let compilation = run
-                .lines()
-                .filter(|line| {
-                    !(name == "build"
-                        && platform == "macos"
-                        && line.trim()
-                            == "node scripts/build.mjs postgres macos >> \"$GITHUB_ENV\"")
-                })
-                .collect::<Vec<_>>()
-                .join("\n");
-            if compilation.contains("scripts/build.mjs")
-                || script.contains("scripts/build.mjs")
-            {
-                if name != "build" || !run.lines().any(|line| line.trim() == command) {
+            if script.contains("scripts/build.mjs") {
+                return Err("编译入口必须在build Job的独立命令中声明".into());
+            }
+            let condition = step["if"].as_str();
+            for line in run.lines().map(str::trim).filter(|line| line.contains("scripts/build.mjs")) {
+                if name != "build" {
                     return Err("只有build Job可调用本平台编译入口".into());
                 }
-                calls += 1;
+                match line {
+                    line if line == command && condition == node_only => node_builds += 1,
+                    r#"node scripts/build.mjs "$PLATFORM" "$MODULE_ID""# if condition == module_only => {
+                        module_builds += 1;
+                    }
+                    line if line == validate_module && condition == module_only => {}
+                    r#"node scripts/build.mjs sign-module "$bundle""#
+                        if platform == "macos" && condition == module_only => {}
+                    r#"node scripts/build.mjs postgres macos >> "$GITHUB_ENV""# if platform == "macos" => {},
+                    _ => return Err("编译入口与整包或模块运行条件不匹配".into()),
+                }
             }
             if name == "cleanup" {
                 if !(step["continue-on-error"].is_null()
@@ -311,7 +332,7 @@ fn validate_workflow_stages(
             }
         }
     }
-    if calls != 1 || !cleanup_script {
+    if node_builds != 1 || module_builds != 1 || !cleanup_script {
         return Err("编译或真实清理入口缺失".into());
     }
     Ok(())
@@ -409,10 +430,20 @@ fn github_platform_workflows_keep_product_owned_stages() -> Result<(), Box<dyn E
                     serde_yaml::Value::Mapping(Default::default()),
                 );
             assert!(validate_workflow(&detached, platform).is_err());
+            let mut optional_module = document.clone();
+            optional_module["on"]["workflow_call"]["inputs"]["module"]["required"] =
+                serde_yaml::Value::Bool(false);
+            assert!(validate_workflow(&optional_module, platform).is_err());
+
+            let mut cleanup_for_modules = document.clone();
+            cleanup_for_modules["jobs"]["cleanup"]["if"] = serde_yaml::Value::String(
+                "${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}".into(),
+            );
+            assert!(validate_workflow(&cleanup_for_modules, platform).is_err());
             // 清理阶段使用 always 条件。 / Cleanup uses the always condition.
             let mut cancelled = document.clone();
             cancelled["jobs"]["cleanup"]["if"] = serde_yaml::Value::String(
-                "${{ !cancelled() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}".into(),
+                "${{ !cancelled() && !inputs.module && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}".into(),
             );
             assert!(validate_workflow(&cancelled, platform).is_err());
             let mut ignored = document.clone();
@@ -445,6 +476,17 @@ fn github_platform_workflows_keep_product_owned_stages() -> Result<(), Box<dyn E
         let mut bypass = document.clone();
         bypass["jobs"]["release"]["needs"] = serde_yaml::Value::String("prepare".into());
         assert!(validate_workflow(&bypass, platform).is_err());
+        let mut unguarded_module = document.clone();
+        let module_step = unguarded_module["jobs"]["build"]["steps"]
+            .as_sequence_mut()
+            .ok_or("缺少build步骤")?
+            .iter_mut()
+            .find(|step| step["run"].as_str().unwrap_or_default().lines().any(|line| {
+                line.trim() == r#"node scripts/build.mjs "$PLATFORM" "$MODULE_ID""#
+            }))
+            .ok_or("缺少模块编译步骤")?;
+        module_step["if"] = serde_yaml::Value::Null;
+        assert!(validate_workflow(&unguarded_module, platform).is_err());
         let mut recompile = document.clone();
         let cleanup_name = "cleanup";
         recompile["jobs"][cleanup_name]["steps"][0]["run"] =

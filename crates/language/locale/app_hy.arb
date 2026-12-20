@@ -863,7 +863,7 @@
   "walletThePrivateKeyIs": "Մասնավոր բանալին պահվում է Citizen Wallet ունեցող ստորագրման սարքում։ Citizen Wallet-ով սկանավորեք QR կոդը և ստորագրեք։",
   "walletSelectARecipientOr": "Ընտրեք ստացողին կամ մուտքագրեք ստացողի հասցեն, ապա մուտքագրեք գումարը:",
   "walletScanToEnterRecipient": "Ստացողի հասցեն մուտքագրելու համար սկանավորեք",
-  "reviewConfirmOnchinaOperation": "Հաստատեք OnChina գործողությունը",
+  "reviewConfirmOnstateOperation": "Հաստատեք OnState գործողությունը",
   "reviewConfirmOnChainCitizen": "Հաստատեք շղթայական քաղաքացու ինքնությունը՝ {arg0}",
   "reviewSigningRefusedTheTop": "Ստորագրումը մերժվեց։ Լիցքավորման նպատակակետը տարբերվում է ստորագրման հաշվից:",
   "reviewSigningRefusedTheTransaction": "Ստորագրումը մերժվեց։ Գործարքը պարունակում է անվավեր genesis հեշ:",

@@ -127,11 +127,11 @@ pub mod action_sign {
                 "payload hash mismatch",
             ));
         }
-        // 治理动作走统一哈希域:signing_message(OP_SIGN_ONCHINA_CONFIRM, payload) / Governance action to unify hash domain: signing_message(OP_SIGN_ONCHINA_CONFIRM, payload)
+        // 治理动作走统一哈希域:signing_message(OP_SIGN_ONSTATE_CONFIRM, payload) / Governance action to unify hash domain: signing_message(OP_SIGN_ONSTATE_CONFIRM, payload)
         // = blake2_256(GMB || 0x20 || payload)。此前对裸 JSON 文本直签,无 GMB 前缀、 / = blake2_256(GMB || 0x20 || payload). Previously, the naked JSON text was signed directly, without GMB prefix,
         // 无 op_tag、不进 SIGN_OP_TAGS,域分离只靠 JSON 里一个 domain 字符串字段。 / No op_tag, no SIGN_OP_TAGS, domain separation only depends on a domain string field in JSON.
         let signing_bytes = genesis::sign::signing_message(
-            genesis::sign::OP_SIGN_ONCHINA_CONFIRM,
+            genesis::sign::OP_SIGN_ONSTATE_CONFIRM,
             payload_text.as_bytes(),
         );
         if !crate::authentication::login::verify_admin_signature_bytes(
@@ -366,7 +366,7 @@ pub mod actions {
         let (payload_text, payload_hash, sign_request) =
             if preview.auth_type == AdminOperationAuth::PasskeyColdSign {
                 let payload_text = signed_payload_text(OperationPayload {
-                    domain: "onchina_admin_governance",
+                    domain: "onstate_admin_governance",
                     qr_proto: crate::qr::QR_V1,
                     action_id: action_id.as_str(),
                     action_type: input.action_type.as_str(),
@@ -386,7 +386,7 @@ pub mod actions {
                     expires_at.timestamp(),
                     ctx.account_id.as_str(),
                     payload_text.as_str(),
-                    crate::qr::action_onchina_confirm(),
+                    crate::qr::action_onstate_confirm(),
                 ) {
                     Ok(v) => v,
                     Err(resp) => return resp,

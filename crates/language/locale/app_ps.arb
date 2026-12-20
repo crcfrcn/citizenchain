@@ -690,7 +690,7 @@
   "reviewTheQrCodeProtocol": "د QR کوډ پروتوکول ناسم دی.",
   "reviewSigningAccount": "د لاسلیک حساب",
   "reviewEligibilityRequirements": "د وړتیا اړتیاوې",
-  "reviewOnchinaPlatform": "OnChina پلیټ فارم",
+  "reviewOnstatePlatform": "OnState پلیټ فارم",
   "reviewBaseUnits": "{arg0} (بنسټیز واحدونه)",
   "reviewThisSigningRequestHas": "د دې لاسلیک غوښتنه لا دمخه پروسس شوې ده.",
   "reviewTheSigningAlgorithmDoes": "د لاسلیک کولو الګوریتم د QR کوډ اړتیا سره سمون نه لري.",

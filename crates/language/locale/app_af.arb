@@ -486,7 +486,7 @@
   "reviewPayToTopUp": "Betaal {arg0} {arg1} om die gespesifiseerde Citizen-rekening aan te vul",
   "reviewRegisterThisDeviceS": "Registreer hierdie toestel se MLS publieke sleutel vir {arg0}",
   "reviewAccount": "{arg0} (rekening {arg1})",
-  "reviewConfirmOnchinaOperation": "Bevestig OnChina bewerking",
+  "reviewConfirmOnstateOperation": "Bevestig OnState bewerking",
   "reviewSendAssetsToAnother": "Stuur bates na ''n ander ketting",
   "reviewTransferAForeignAsset": "Dra ''n buitelandse bate op hierdie ketting oor",
   "reviewTransfersTotalingBeforeFees": "{arg0} oordragte van altesaam {arg1} {arg2} voor fooie",

@@ -844,7 +844,7 @@
   "walletSelectARecipientOr": "Hautatu hartzaile bat edo idatzi hartzailearen helbidea, eta idatzi zenbatekoa.",
   "walletScanToEnterRecipient": "Eskaneatu hartzailearen helbidea sartzeko",
   "balanceCheckFailed": "Ezin izan da saldoa egiaztatu. Freskatu eta saiatu berriro.",
-  "reviewConfirmOnchinaOperation": "Berretsi OnChina eragiketa",
+  "reviewConfirmOnstateOperation": "Berretsi OnState eragiketa",
   "reviewTransferAForeignAsset": "Transferitu atzerriko aktibo bat kate honetan",
   "reviewInstitutionalRoleElectionFor": "#{arg0} proposamenerako eginkizun instituzionalaren hautaketa: bozkatu {arg2} {arg1} eserlekuaren alde",
   "reviewProposeAnInstitutionPolicy": "{arg0} {arg1}: instituzio politika bat proposatu",

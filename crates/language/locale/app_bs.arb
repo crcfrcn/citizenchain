@@ -578,7 +578,7 @@
   "reviewTheQrCodeProtocol": "Protokol QR koda je nevažeći.",
   "reviewTheSigningActionIs": "Akcija potpisivanja nije registrovana.",
   "reviewEligibilityRequirements": "Uslovi podobnosti",
-  "reviewOnchinaPlatform": "OnChina platforma",
+  "reviewOnstatePlatform": "OnState platforma",
   "reviewBaseUnits": "{arg0} (osnovne jedinice)",
   "reviewTheRequestedSigningAccount": "Zatraženi račun za potpisivanje nije na ovom uređaju.",
   "reviewMemo": ", dopis: {arg0}",

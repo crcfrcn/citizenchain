@@ -704,7 +704,7 @@
   "reviewTheSelectedWalletIs": "Pasirinkta piniginė nėra pasirašęs asmuo, nurodytas šioje užklausoje.",
   "reviewTheSigningActionIs": "Pasirašymo veiksmas neregistruotas.",
   "reviewEligibilityRequirements": "Tinkamumo reikalavimai",
-  "reviewOnchinaPlatform": "OnChina platforma",
+  "reviewOnstatePlatform": "OnState platforma",
   "reviewBaseUnits": "{arg0} (pagrindiniai vienetai)",
   "reviewThisSigningRequestHas": "Ši pasirašymo užklausa jau buvo apdorota.",
   "reviewThisSigningRequestHas407": "Šios pasirašymo užklausos galiojimo laikas baigėsi. Nuskaitykite naują užklausą.",

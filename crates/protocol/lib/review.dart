@@ -138,7 +138,7 @@ class QrActions {
   static int get publish => _code('publish');
   static int get citizenserveCloudflarePublish =>
       _code('citizenserve_cloudflare_publish');
-  static int get onchinaConfirm => _code('onchina_confirm');
+  static int get onstateConfirm => _code('onstate_confirm');
   static int get roleAccess => _code('role_access');
   static int get clearingDecrypt => _code('clearing_decrypt');
   static int get runtimeUpgradeHash => _code('runtime_upgrade_hash');
@@ -694,7 +694,7 @@ class PayloadDecoder {
     _opSignClearingDecrypt,
   ]);
   // JSON 域只标识链上中国操作。完整 UTF-8 载荷按 0x20 域哈希后签署。 / The JSON domain identifies OnState operations. Sign the full UTF-8 payload under hash domain 0x20.
-  static const String _onchinaConfirmActionDomain = 'onchina_admin_governance';
+  static const String _onstateConfirmActionDomain = 'onstate_admin_governance';
 
   static DecodedPayload? _decodeContactsDelete(Uint8List raw) {
     try {
@@ -765,7 +765,7 @@ class PayloadDecoder {
     // 先尝试解码链下授权。 / Try off-chain authorizations first.
     try {
       final raw = _hexToBytes(payloadHex);
-      final adminAction = _decodeOnchinaConfirmAction(raw);
+      final adminAction = _decodeOnstateConfirmAction(raw);
       if (adminAction != null) {
         return adminAction;
       }
@@ -1456,14 +1456,14 @@ class PayloadDecoder {
     );
   }
 
-  static DecodedPayload? _decodeOnchinaConfirmAction(Uint8List raw) {
+  static DecodedPayload? _decodeOnstateConfirmAction(Uint8List raw) {
     try {
       final text = utf8.decode(raw);
       final value = jsonDecode(text);
       if (value is! Map<String, dynamic> ||
           value.length != 12 ||
           jsonEncode(value) != text ||
-          value['domain'] != _onchinaConfirmActionDomain ||
+          value['domain'] != _onstateConfirmActionDomain ||
           value['qr_proto'] != 'QR_V1') {
         return null;
       }
@@ -1500,7 +1500,7 @@ class PayloadDecoder {
         return null;
       }
       final fields = <String, String>{
-        'action_type': _onchinaConfirmActionLabel(actionType),
+        'action_type': _onstateConfirmActionLabel(actionType),
         'actor_cid_number': actorCid,
         'actor_province_name': province,
         'account_id': accountId,
@@ -1512,7 +1512,7 @@ class PayloadDecoder {
         'expires_at': expiresAt.toString(),
       };
       return DecodedPayload(
-        action: 'onchina_confirm',
+        action: 'onstate_confirm',
         summary: _text("链上中国操作确认"),
         fields: fields,
         reviewFields: {
@@ -1528,7 +1528,7 @@ class PayloadDecoder {
     }
   }
 
-  static String _onchinaConfirmActionLabel(String actionType) {
+  static String _onstateConfirmActionLabel(String actionType) {
     switch (actionType) {
       case 'PASSKEY_REGISTER':
         return '更新 Passkey';
@@ -6691,12 +6691,12 @@ class QrReviewService {
 
     if (body.action == QrActions.roleAccess ||
         body.action == QrActions.clearingDecrypt ||
-        body.action == QrActions.onchinaConfirm) {
-      final field = body.action == QrActions.onchinaConfirm
+        body.action == QrActions.onstateConfirm) {
+      final field = body.action == QrActions.onstateConfirm
           ? 'account_id'
           : 'signer_public_key';
       if (decoded.fields[field] != body.signerAccountId ||
-          (body.action == QrActions.onchinaConfirm &&
+          (body.action == QrActions.onstateConfirm &&
               decoded.fields['expires_at'] != request.expiresAt.toString())) {
         return OfflineSignVerification(
           decoded: decoded,
@@ -6833,7 +6833,7 @@ class QrReviewService {
 /// 从登录二维码的准确载荷读取受支持的应用名称。 / Read the supported application name from the exact login payload.
 String? loginSystemName(List<int> payload) {
   return switch (utf8.decode(payload, allowMalformed: true)) {
-    'onchina' => '链上中国平台',
+    'onstate' => '链上中国平台',
     'https://private.crcfrcn.com' => '私权机构工作台',
     'https://personal.crcfrcn.com' => '个人应用',
     _ => null,
@@ -6871,7 +6871,7 @@ Uint8List qrSigningBytes(
     return Uint8List.fromList(payload);
   }
   if (action == QrActions.localRoleApproval) {
-    return _qrDigest(Uint8List.fromList([...ascii.encode('onchina-local-role'), ...payload]));
+    return _qrDigest(Uint8List.fromList([...ascii.encode('onstate-local-role'), ...payload]));
   }
   if (action == QrActions.cityRegistryAppointmentApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('city-registry-appointment'), ...payload]));
@@ -6909,7 +6909,7 @@ Uint8List qrSigningBytes(
   if (QrActions.isSelfAccountDomainAction(action)) {
     return message(action == QrActions.citizenOccupy ? 0x12 : 0x1f, payload);
   }
-  if (action == QrActions.onchinaConfirm) {
+  if (action == QrActions.onstateConfirm) {
     return message(0x20, payload);
   }
   if (action == QrActions.mlsDeviceBind) {

@@ -138,7 +138,7 @@ fn self_occupy_cid_is_a_full_chain_transaction() {
 
 /// 操作确认沿用载荷中的 account_id。 / Confirmation uses the payload’s account_id.
 #[test]
-fn onchina_confirmation_exports_the_existing_account_id_field() {
+fn onstate_confirmation_exports_the_existing_account_id_field() {
     let generated: serde_json::Value =
         serde_json::from_str(&export_registry_json().expect("原注册表生成器可导出JSON"))
             .expect("生成JSON可解析");
@@ -148,8 +148,8 @@ fn onchina_confirmation_exports_the_existing_account_id_field() {
         .iter()
         .find(|action| action["action_code"] == 3)
         .expect("原动作3存在");
-    assert_eq!(action["action_key"], "onchina_confirm");
-    assert_eq!(action["decoder"], "onchina_confirm");
+    assert_eq!(action["action_key"], "onstate_confirm");
+    assert_eq!(action["decoder"], "onstate_confirm");
     assert_eq!(action["hash_only_allowed"], false);
     assert_eq!(
         action["required_fields"],
@@ -401,7 +401,7 @@ fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "fcfd5926a649a4f76c01ba09ddf8ed3472d28100ecb8eb42aef66fb674c89da5",
+        "1c914a0123c2c27d1edc4fd9d674084b087eb779c4b945433eca5c55a9a52bb2",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }
@@ -438,7 +438,7 @@ fn retired_address_actions_keep_their_codes_reserved() {
 fn role_and_registrar_names_preserve_action_coordinates() {
     let entries = actions().unwrap();
     for (code, key, label) in [
-        (3, "onchina_confirm", "链上中国操作确认"),
+        (3, "onstate_confirm", "链上中国操作确认"),
         (5, "role_access", "本机岗位授权"),
         (6, "clearing_decrypt", "清算行解密授权"),
     ] {

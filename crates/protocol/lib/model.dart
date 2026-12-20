@@ -9,7 +9,7 @@ class GeneratedQrActionRegistry {
   static const Map<int, String> actionKeyByCode = {
     1: 'login',
     2: 'citizen_identity',
-    3: 'onchina_confirm',
+    3: 'onstate_confirm',
     5: 'role_access',
     6: 'clearing_decrypt',
     7: 'runtime_upgrade_hash',
@@ -123,7 +123,7 @@ class GeneratedQrActionRegistry {
   static const Map<String, int> actionCodeByKey = {
     'login': 1,
     'citizen_identity': 2,
-    'onchina_confirm': 3,
+    'onstate_confirm': 3,
     'role_access': 5,
     'clearing_decrypt': 6,
     'runtime_upgrade_hash': 7,
@@ -237,7 +237,7 @@ class GeneratedQrActionRegistry {
   static const Map<String, String> actionLabelZhByKey = {
     'login': '登录确认',
     'citizen_identity': '公民签名确认',
-    'onchina_confirm': '链上中国操作确认',
+    'onstate_confirm': '链上中国操作确认',
     'role_access': '本机岗位授权',
     'clearing_decrypt': '清算行解密授权',
     'runtime_upgrade_hash': 'Runtime 升级签名',

@@ -123,7 +123,7 @@ it.each(['公民', '公民钱包', '途遇员工端'])('%s 弹窗空间不足时
   const entry = screen.getByRole('button', { name });
   const dialog = stubDownloadDialog(entry);
   await waitFor(() => expect(mocks.invoke).toHaveBeenCalledOnce());
-  vi.spyOn(entry, 'getBoundingClientRect').mockReturnValue(
+  const anchor = vi.spyOn(entry, 'getBoundingClientRect').mockReturnValue(
     new DOMRect(window.innerWidth - 55, window.innerHeight - 72, 40, 44),
   );
   vi.spyOn(dialog, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 278, 140));
@@ -133,6 +133,16 @@ it.each(['公民', '公民钱包', '途遇员工端'])('%s 弹窗空间不足时
   expect(dialog.style.getPropertyValue('--onapp-popover-arrow-x')).toBe('255px');
   expect(document.activeElement).toBe(dialog.querySelector('.onapp-download-options'));
   expect(dialog.querySelector('button')).not.toBe(document.activeElement);
+  const outline = dialog.querySelector('.onapp-download-outline path');
+  expect(outline?.getAttribute('d')).toMatch(/^M[^M]+Z$/);
+  expect(outline?.getAttribute('transform')).toBe('translate(0 140) scale(1 -1)');
+
+  fireEvent.click(dialog);
+  anchor.mockReturnValue(new DOMRect(40, 20, 40, 44));
+  fireEvent.click(entry);
+  expect(dialog.dataset.placement).toBe('below');
+  expect(outline?.getAttribute('d')).toMatch(/^M[^M]+Z$/);
+  expect(outline?.getAttribute('transform')).toBeNull();
 });
 
 it('节点模式显示已选值和实际运行值，保存后不伪报即时切换',async()=>{

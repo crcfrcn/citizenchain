@@ -76,8 +76,8 @@ export function OnStatePlatformSection() {
                 <span aria-hidden="true" className="onstate-module-arrow">↗</span>
               </div>
               {update && <button className="application-update-action" type="button"
-                aria-label={`${t('更新')} ${titleLabel}`} disabled={update.progress !== undefined} onClick={run}>
-                {update.progress === undefined ? t('更新') : update.installing ? t('更新中') : `${update.progress}%`}
+                aria-label={`${t('update')} ${titleLabel}`} disabled={update.progress !== undefined} onClick={run}>
+                {update.progress === undefined ? t('update') : update.installing ? t('安装中') : `${update.progress}%`}
               </button>}
             </div>;
           })}

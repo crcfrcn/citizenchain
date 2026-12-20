@@ -30,7 +30,7 @@ pub const QR_ACTION_LOGIN: u16 = 1;
 /// 公民档案确认动作。 / Citizen record confirmation.
 pub const QR_ACTION_CITIZEN_IDENTITY: u16 = 2;
 /// 链上中国操作确认。 / OnState operation confirmation.
-pub const QR_ACTION_ONCHINA_CONFIRM: u16 = 3;
+pub const QR_ACTION_ONSTATE_CONFIRM: u16 = 3;
 /// 本机岗位授权。 / Local role authorization.
 pub const QR_ACTION_ROLE_ACCESS: u16 = 5;
 /// 清算行解密授权。 / Clearing bank decryption authorization.
@@ -105,7 +105,7 @@ pub const OP_SIGN_GRANDPA_KEY_CHANGE: u8 = 0x1E;
 /// 注册局代换绑时由新账户签署版本化授权。 / The new account signs versioned authorization for registrar rebinding.
 pub const OP_SIGN_CID_REGISTRAR_REBIND: u8 = 0x1F;
 /// 链上中国操作确认签名域。 / OnState operation confirmation domain.
-pub const OP_SIGN_ONCHINA_CONFIRM: u8 = 0x20;
+pub const OP_SIGN_ONSTATE_CONFIRM: u8 = 0x20;
 /// 热钥用目标账户和挑战证明本机控制。 / The hot key proves local control of the target account using a challenge.
 pub const OP_SIGN_WALLET_MODE: u8 = 0x23;
 /// 本机发布授权须同时通过 Touch ID。 / Local release authorization also requires Touch ID.
@@ -194,7 +194,7 @@ pub const SIGN_OP_TAGS: [u8; 16] = [
     OP_SIGN_SQUARE_ACTION,
     OP_SIGN_GRANDPA_KEY_CHANGE,
     OP_SIGN_CID_REGISTRAR_REBIND,
-    OP_SIGN_ONCHINA_CONFIRM,
+    OP_SIGN_ONSTATE_CONFIRM,
     OP_SIGN_WALLET_MODE,
     OP_SIGN_PUBLISH,
     OP_SIGN_CITIZENPAY_PAYOUT,

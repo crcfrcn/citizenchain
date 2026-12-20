@@ -26,7 +26,7 @@ use crate::{
     ApiResponse, AppState, Db,
 };
 
-const DOMAIN: &[u8] = b"onchina-local-role";
+const DOMAIN: &[u8] = b"onstate-local-role";
 use qr_protocol::sign::QR_ACTION_LOCAL_ROLE_APPROVAL;
 const VIEW_ROLES: &str = "VIEW_LOCAL_ROLES";
 const VIEW_PROFILE: &str = "VIEW_INSTITUTION_PROFILE";

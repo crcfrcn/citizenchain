@@ -124,8 +124,8 @@ pub fn action_label_zh(action_key: &str) -> String {
 static ACTION_LOGIN_CODE: LazyLock<u16> = LazyLock::new(|| registry_action_code("login"));
 static ACTION_CITIZEN_IDENTITY_CODE: LazyLock<u16> =
     LazyLock::new(|| registry_action_code("citizen_identity"));
-static ACTION_ONCHINA_CONFIRM_CODE: LazyLock<u16> =
-    LazyLock::new(|| registry_action_code("onchina_confirm"));
+static ACTION_ONSTATE_CONFIRM_CODE: LazyLock<u16> =
+    LazyLock::new(|| registry_action_code("onstate_confirm"));
 static ACTION_CITIZEN_OCCUPY_CODE: LazyLock<u16> =
     LazyLock::new(|| registry_action_code("citizen_occupy"));
 static ACTION_CITIZEN_REBIND_CODE: LazyLock<u16> =
@@ -146,10 +146,10 @@ pub fn action_citizen_real_name() -> u16 {
     *ACTION
 }
 
-/// 链上中国操作文本确认(非链动作,b.d=onchina_admin_governance canonical JSON), / On-chain Chinese operation text confirmation (non-chain action, b.d=onchina_admin_governance canonical JSON),
+/// 链上中国操作文本确认(非链动作,b.d=onstate_admin_governance canonical JSON), / On-chain Chinese operation text confirmation (non-chain action, b.d=onstate_admin_governance canonical JSON),
 /// 对应 qr-action-registry.md 非链动作码 a=3。 / Corresponding to qr-action-registry.md non-chain action code a=3.
-pub(crate) fn action_onchina_confirm() -> u16 {
-    *ACTION_ONCHINA_CONFIRM_CODE
+pub(crate) fn action_onstate_confirm() -> u16 {
+    *ACTION_ONSTATE_CONFIRM_CODE
 }
 
 /// 注册局首次绑定的完整三账户授权。 / Full three-account authorization for registrar registration.

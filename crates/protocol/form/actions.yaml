@@ -212,16 +212,16 @@
     - expires_at
     - nonce
 
-- action_key: onchina_confirm
+- action_key: onstate_confirm
   action_code: 3
   action_label_zh: 链上中国操作确认
   kind: offchain_sign
   qr_kind: sign_request
   pallet:
   call:
-  decoder: onchina_confirm
+  decoder: onstate_confirm
   hash_only_allowed: false
-  signing_category: onchina_confirm
+  signing_category: onstate_confirm
   required_fields:
     - action_type
     - actor_cid_number

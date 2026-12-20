@@ -84,7 +84,7 @@
     },
     {
       "message_hex": "466ec54a3b9e92db537733a0ee4c386c8968d8b4d54ac7ae2b18bdb192028c6b",
-      "name": "OP_SIGN_ONCHINA_CONFIRM",
+      "name": "OP_SIGN_ONSTATE_CONFIRM",
       "op_tag": "0x20",
       "scale_payload_hex": "0102030405060708"
     },

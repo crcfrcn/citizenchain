@@ -691,7 +691,7 @@
   "reviewTheQrCodeType": "QR код түрү жараксыз.",
   "reviewTheQrCodeProtocol": "QR код протоколу жараксыз.",
   "reviewTheSigningAlgorithmIs": "Кол коюу алгоритми колдоого алынбайт.",
-  "reviewOnchinaPlatform": "OnChina платформа",
+  "reviewOnstatePlatform": "OnState платформа",
   "reviewBaseUnits": "{arg0} (негизги бирдиктер)",
   "reviewTheSelectedAccountHas": "Тандалган аккаунтта жергиликтүү кол коюу ачкычы жок.",
   "reviewBaseUnitsDecimalsUnknown": "{arg0} негизги бирдиктер (ондуктар белгисиз)",

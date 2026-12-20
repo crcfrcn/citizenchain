@@ -793,7 +793,7 @@
   "walletThePrivateKeyIs": "ກະແຈສ່ວນຕົວຖືກເກັບຢູ່ໃນອຸປະກອນເຊັນທີ່ມີ Citizen Wallet. ໃຊ້ Citizen Wallet ສະແກນລະຫັດ QR ແລະເຊັນ.",
   "devicePasscode": "ໃຊ້ລະຫັດປົດລັອກອຸປະກອນ",
   "walletSelectARecipientOr": "ເລືອກຜູ້ຮັບ ຫຼືໃສ່ທີ່ຢູ່ຜູ້ຮັບ, ຈາກນັ້ນໃສ່ຈໍານວນ.",
-  "reviewConfirmOnchinaOperation": "ຢືນຢັນການດໍາເນີນງານ OnChina",
+  "reviewConfirmOnstateOperation": "ຢືນຢັນການດໍາເນີນງານ OnState",
   "reviewConfirmOnChainCitizen": "ຢືນຢັນຕົວຕົນຂອງພົນລະເມືອງໃນລະບົບຕ່ອງໂສ້: {arg0}",
   "reviewConfirmCitizenSignature": "ຢືນຢັນລາຍເຊັນພົນລະເມືອງ",
   "reviewAuthorizeSelfServiceCid": "ອະນຸຍາດການບໍລິການດ້ວຍຕົນເອງ CID ການຜູກມັດບັນຊີຄືນໃໝ່",

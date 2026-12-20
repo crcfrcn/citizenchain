@@ -104,11 +104,36 @@ fn account_id_code_parser_rejects_other_kinds() {
 
 #[test]
 fn login_request_always_targets_account_id_code_account() {
-    let body = login_request_body("onchina", ACCOUNT_ID).expect("规范账户应生成登录请求");
+    let body = login_request_body("onstate", ACCOUNT_ID).expect("规范账户应生成登录请求");
     assert_eq!(
         b64_to_prefixed_hex(&body.account_id, 32, "b.u").expect("b.u 应可解码"),
         ACCOUNT_ID
     );
+}
+
+#[test]
+fn login_signatures_verify_only_for_their_requested_application() {
+    use sp_core::{Pair, sr25519};
+    let pair = sr25519::Pair::from_seed(&[23; 32]);
+    let account = format!("0x{}", hex::encode(pair.public().0));
+    let systems = ["onstate", crate::PERSONAL_APPLICATION_ORIGIN, crate::PRIVATE_APPLICATION_ORIGIN];
+    let message = |system| build_signature_message(
+        QrKind::SignResponse, "login-origin-regression", Some(system), Some(1_900_000_300), &account,
+    );
+    for system in systems {
+        let request = login_request_body(system, &account).unwrap();
+        let payload = URL_SAFE_NO_PAD.decode(request.payload).unwrap();
+        assert_eq!(payload, system.as_bytes());
+        let signature = format!("0x{}", hex::encode(pair.sign(message(system).as_bytes()).0));
+        for audience in systems {
+            assert_eq!(
+                crate::authentication::login::verify_admin_signature_bytes(
+                    &account, message(audience).as_bytes(), &signature,
+                ),
+                audience == system,
+            );
+        }
+    }
 }
 
 #[test]

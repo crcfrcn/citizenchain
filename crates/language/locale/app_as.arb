@@ -550,7 +550,7 @@
   "reviewVersionTag": "সংস্কৰণ টেগ",
   "reviewVoterRoleCode": "ভোটাৰৰ ভূমিকা ক''ড",
   "reviewTheSigningPayloadIs": "চাইনিং পেলোড খালী।",
-  "reviewOnchinaPlatform": "OnChina প্লেটফৰ্ম",
+  "reviewOnstatePlatform": "OnState প্লেটফৰ্ম",
   "reviewTooManyScanTo": "অত্যধিক স্কেন-টু-চাইন অধিবেশন খোলা থাকে।",
   "reviewSignatureReviewIsIncomplete": "স্বাক্ষৰ পৰ্যালোচনা অসম্পূৰ্ণ।",
   "reviewMemo": ", স্মাৰকপত্ৰ: {arg0}",

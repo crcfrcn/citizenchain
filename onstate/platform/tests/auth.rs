@@ -190,7 +190,7 @@ macro_rules! auth_tests {
                     assert_eq!(personal_request(&app, COMPLETE, Some(response(index, other, crate::PERSONAL_APPLICATION_ORIGIN)), None).await.0,
                         StatusCode::UNPROCESSABLE_ENTITY);
 
-                    assert_eq!(personal_request(&app, COMPLETE, Some(response(index, index, "onchina")), None).await.0,
+                    assert_eq!(personal_request(&app, COMPLETE, Some(response(index, index, "onstate")), None).await.0,
                         StatusCode::UNPROCESSABLE_ENTITY, "旧入口的签名原文不能用于个人应用");
                     let (status, logged_in) = personal_request(&app, COMPLETE, Some(response(index, index, crate::PERSONAL_APPLICATION_ORIGIN)), None).await;
                     assert_eq!(status, StatusCode::OK, "{logged_in}");
@@ -269,7 +269,7 @@ macro_rules! auth_tests {
         #[test]
         fn canonical_operation_payload_includes_actor_cid_number_in_fixed_order() {
             let text = signed_payload_text(OperationPayload {
-                domain: "onchina_admin_governance",
+                domain: "onstate_admin_governance",
                 qr_proto: "QR_V1",
                 action_id: "action-1",
                 action_type: "INSTITUTION_CREATE_ACCOUNT",
@@ -284,7 +284,7 @@ macro_rules! auth_tests {
             });
             assert_eq!(
                     text,
-                    "{\"domain\":\"onchina_admin_governance\",\"qr_proto\":\"QR_V1\",\"action_id\":\"action-1\",\"action_type\":\"INSTITUTION_CREATE_ACCOUNT\",\"account_id\":\"0x1111111111111111111111111111111111111111111111111111111111111111\",\"actor_cid_number\":\"LN001-FRG0G-000000001-2026\",\"actor_province_name\":\"北京市\",\"target\":\"target\",\"request_hash\":\"0xaa\",\"before_hash\":\"0xbb\",\"after_hash\":\"0xcc\",\"expires_at\":123}"
+                    "{\"domain\":\"onstate_admin_governance\",\"qr_proto\":\"QR_V1\",\"action_id\":\"action-1\",\"action_type\":\"INSTITUTION_CREATE_ACCOUNT\",\"account_id\":\"0x1111111111111111111111111111111111111111111111111111111111111111\",\"actor_cid_number\":\"LN001-FRG0G-000000001-2026\",\"actor_province_name\":\"北京市\",\"target\":\"target\",\"request_hash\":\"0xaa\",\"before_hash\":\"0xbb\",\"after_hash\":\"0xcc\",\"expires_at\":123}"
                 );
         }
     };
@@ -1499,7 +1499,7 @@ macro_rules! auth_tests {
             let public_request = create_test_login(&sandbox.db, &memberships);
             for (response, member, system) in [
                 (private_request, private, crate::PRIVATE_APPLICATION_ORIGIN),
-                (public_request, public, "onchina"),
+                (public_request, public, "onstate"),
             ] {
                 assert_eq!(response.status(), axum::http::StatusCode::OK);
                 let output = login_response_body(response);

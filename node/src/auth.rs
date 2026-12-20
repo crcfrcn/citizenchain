@@ -1684,7 +1684,7 @@ pub mod login {
         use super::LOGIN_SIGN_REQUEST_TTL_SECONDS;
 
         fn login_qr_system(audience: Option<crate::ApplicationAudience>) -> &'static str {
-            audience.map(crate::ApplicationAudience::origin).unwrap_or("onchina")
+            audience.map(crate::ApplicationAudience::origin).unwrap_or("onstate")
         }
 
         pub(crate) async fn admin_auth_qr_sign_request(
@@ -2229,7 +2229,7 @@ pub mod login {
         /// - 扫码登录:`verify_admin_signature` 传管道分隔的登录原文 / - Scan the code to log in: `verify_admin_signature` transmit the original login text separated by the pipeline
         ///   (`QR_V1|k|id|system|expires|principal`,与冷端 `signature_message.dart` 同源); / (`QR_V1|k|id|system|expires|principal`, same source as the cold end `signature_message.dart`);
         /// - 治理动作:`action_sign::verify_account_signature` 传 / - Governance action: `action_sign::verify_account_signature` transmission
-        ///   `signing_message(OP_SIGN_ONCHINA_CONFIRM, payload)` 的 32 字节摘要。 / The 32-byte summary of `signing_message(OP_SIGN_ONCHINA_CONFIRM, payload)`.
+        ///   `signing_message(OP_SIGN_ONSTATE_CONFIRM, payload)` 的 32 字节摘要。 / The 32-byte summary of `signing_message(OP_SIGN_ONSTATE_CONFIRM, payload)`.
         pub fn verify_admin_signature_bytes(
             account_id: &str,
             message: &[u8],

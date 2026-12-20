@@ -44,7 +44,7 @@ pub enum SigningCategory {
     ChainTx,
     OffchainAuth,
     CitizenIdentity,
-    OnchinaConfirm,
+    OnstateConfirm,
     RoleAccess,
     ClearingDecrypt,
     RuntimeUpgrade,

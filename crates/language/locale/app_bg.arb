@@ -913,7 +913,7 @@
   "walletThisScannerAcceptsRecipient": "Този скенер приема адреси на получатели. За да сканирате заявка за подписване, отворете Чат → Сканиране на QR код.",
   "walletSelectARecipientOr": "Изберете получател или въведете адрес на получател, след което въведете сумата.",
   "walletScanToEnterRecipient": "Сканирайте, за да въведете адреса на получателя",
-  "reviewConfirmOnchinaOperation": "Потвърдете операцията OnChina",
+  "reviewConfirmOnstateOperation": "Потвърдете операцията OnState",
   "reviewAddInstitutionAccountsFor": "Добавяне на {arg2} институционални сметки за {arg0} {arg1}",
   "reviewProposeAnInstitutionPolicy": "{arg0} {arg1}: предложете политика на институцията",
   "reviewRegistryConfigureRoleAppointments": "Регистър: конфигуриране на назначения за роли за {arg0} {arg1}",

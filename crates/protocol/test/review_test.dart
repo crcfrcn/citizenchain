@@ -189,7 +189,7 @@ void reviewCommon() {
   });
   test('登录审阅和待签原文绑定到所选应用', () {
     for (final (system, label) in [
-      ('onchina', '链上中国平台'),
+      ('onstate', '链上中国平台'),
       ('https://private.crcfrcn.com', '私权机构工作台'),
       ('https://personal.crcfrcn.com', '个人应用'),
     ]) {
