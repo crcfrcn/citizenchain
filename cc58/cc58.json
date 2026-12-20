@@ -1,0 +1,6473 @@
+{
+  "schema": {
+    "description": "国家记录的双语简介，仅作说明 / Bilingual country entry description, for documentation only.",
+    "name": "链名称 / Chain name.",
+    "id": "唯一链标识 / Unique chain identifier.",
+    "chainType": "链类型 / Chain type.",
+    "protocolId": "节点网络协议标识 / Peer protocol identifier.",
+    "properties": {
+      "countryCode": "两位大写国家码 / Two-letter uppercase country code.",
+      "countryName": {
+        "full_name": "本国语言全称 / Native full name.",
+        "short_name": "本国语言简称 / Native short name.",
+        "full_name_zh": "中文全称 / Chinese full name.",
+        "short_name_zh": "中文简称 / Chinese short name.",
+        "full_name_en": "英文全称 / English full name.",
+        "short_name_en": "英文简称 / English short name."
+      },
+      "cc58Format": "唯一地址编号1—2027；中国固定2027 / Unique address number 1–2027; China fixed at 2027.",
+      "tokenSymbol": "原生代币代码，非空值各链唯一；未知时为null / Native token code, unique when set; null if unknown.",
+      "tokenDecimals": "原生账本精度；未知时为null / Native ledger decimal precision; null if unknown.",
+      "genesisHash": "唯一创世哈希：0x加64位小写十六进制；未知时为null / Unique genesis hash: 0x plus 64 lowercase hex digits; null if unknown.",
+      "signatureAlgorithms": {
+        "transaction": "原生交易签名算法；实际权限由链上规则决定 / Native transaction signature algorithms; authorization follows on-chain rules.",
+        "finality": "最终性证明签名算法 / Finality proof signature algorithms."
+      },
+      "website": "关联的官方网站 / Associated official website.",
+      "rpcUrl": "国家链公共HTTPS RPC地址；尚未部署时为null / National chain public HTTPS RPC URL; null until deployed."
+    }
+  },
+  "registry": [
+    {
+      "description": "中国公民链；编号2027；公民币GMB。 / CitizenChainCN; CC58 2027; GMB.",
+      "name": "CitizenChainCN",
+      "id": "citizenchain-cn",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cn",
+      "properties": {
+        "countryCode": "CN",
+        "countryName": {
+          "full_name": "中华民族联邦共和国",
+          "short_name": "中华联邦",
+          "full_name_zh": "中华民族联邦共和国",
+          "short_name_zh": "中华联邦",
+          "full_name_en": "Federal Republic of the Chinese Nation",
+          "short_name_en": "Chinese Federation"
+        },
+        "cc58Format": 2027,
+        "tokenSymbol": "GMB",
+        "tokenDecimals": 2,
+        "genesisHash": "0x18847a5dfd263272f2e7727836fe6582f8c4463ff48609df7b96d5e4d9dd24dd",
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.crcfrcn.com",
+        "rpcUrl": "https://nrcrpc.crcfrcn.com/"
+      }
+    },
+    {
+      "description": "United States (US); CC58 1; US Dollar (USD). / 美国公民链；编号1；美元USD。",
+      "name": "CitizenChainUS",
+      "id": "citizenchain-us",
+      "chainType": "Live",
+      "protocolId": "citizenchain-us",
+      "properties": {
+        "countryCode": "US",
+        "countryName": {
+          "full_name": "United States of America",
+          "short_name": "United States",
+          "full_name_zh": "美利坚合众国",
+          "short_name_zh": "美国",
+          "full_name_en": "United States of America",
+          "short_name_en": "United States"
+        },
+        "cc58Format": 1,
+        "tokenSymbol": "USD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.federalreserve.gov/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Canada (CA); CC58 2; Canadian Dollar (CAD). / 加拿大公民链；编号2；加拿大元CAD。",
+      "name": "CitizenChainCA",
+      "id": "citizenchain-ca",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ca",
+      "properties": {
+        "countryCode": "CA",
+        "countryName": {
+          "full_name": "Canada",
+          "short_name": "Canada",
+          "full_name_zh": "加拿大",
+          "short_name_zh": "加拿大",
+          "full_name_en": "Canada",
+          "short_name_en": "Canada"
+        },
+        "cc58Format": 2,
+        "tokenSymbol": "CAD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bankofcanada.ca/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "United Kingdom (GB); CC58 3; British Pound (GBP). / 英国公民链；编号3；英镑GBP。",
+      "name": "CitizenChainGB",
+      "id": "citizenchain-gb",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gb",
+      "properties": {
+        "countryCode": "GB",
+        "countryName": {
+          "full_name": "United Kingdom of Great Britain and Northern Ireland",
+          "short_name": "United Kingdom",
+          "full_name_zh": "大不列颠及北爱尔兰联合王国",
+          "short_name_zh": "英国",
+          "full_name_en": "United Kingdom of Great Britain and Northern Ireland",
+          "short_name_en": "United Kingdom"
+        },
+        "cc58Format": 3,
+        "tokenSymbol": "GBP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bankofengland.co.uk/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Deutschland (DE); CC58 4; Deutsche Mark (DEM). / 德国公民链；编号4；德国马克DEM。",
+      "name": "CitizenChainDE",
+      "id": "citizenchain-de",
+      "chainType": "Live",
+      "protocolId": "citizenchain-de",
+      "properties": {
+        "countryCode": "DE",
+        "countryName": {
+          "full_name": "Bundesrepublik Deutschland",
+          "short_name": "Deutschland",
+          "full_name_zh": "德意志联邦共和国",
+          "short_name_zh": "德国",
+          "full_name_en": "Federal Republic of Germany",
+          "short_name_en": "Germany"
+        },
+        "cc58Format": 4,
+        "tokenSymbol": "DEM",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bundesbank.de/en",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "France (FR); CC58 5; franc français (FRF). / 法国公民链；编号5；法国法郎FRF。",
+      "name": "CitizenChainFR",
+      "id": "citizenchain-fr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-fr",
+      "properties": {
+        "countryCode": "FR",
+        "countryName": {
+          "full_name": "République française",
+          "short_name": "France",
+          "full_name_zh": "法兰西共和国",
+          "short_name_zh": "法国",
+          "full_name_en": "French Republic",
+          "short_name_en": "France"
+        },
+        "cc58Format": 5,
+        "tokenSymbol": "FRF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.banque-france.fr/en",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "New Zealand (NZ); CC58 6; New Zealand Dollar (NZD). / 新西兰公民链；编号6；新西兰元NZD。",
+      "name": "CitizenChainNZ",
+      "id": "citizenchain-nz",
+      "chainType": "Live",
+      "protocolId": "citizenchain-nz",
+      "properties": {
+        "countryCode": "NZ",
+        "countryName": {
+          "full_name": "New Zealand",
+          "short_name": "New Zealand",
+          "full_name_zh": "新西兰",
+          "short_name_zh": "新西兰",
+          "full_name_en": "New Zealand",
+          "short_name_en": "New Zealand"
+        },
+        "cc58Format": 6,
+        "tokenSymbol": "NZD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.rbnz.govt.nz/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Australia (AU); CC58 7; Australian Dollar (AUD). / 澳大利亚公民链；编号7；澳大利亚元AUD。",
+      "name": "CitizenChainAU",
+      "id": "citizenchain-au",
+      "chainType": "Live",
+      "protocolId": "citizenchain-au",
+      "properties": {
+        "countryCode": "AU",
+        "countryName": {
+          "full_name": "Commonwealth of Australia",
+          "short_name": "Australia",
+          "full_name_zh": "澳大利亚联邦",
+          "short_name_zh": "澳大利亚",
+          "full_name_en": "Commonwealth of Australia",
+          "short_name_en": "Australia"
+        },
+        "cc58Format": 7,
+        "tokenSymbol": "AUD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.rba.gov.au/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "日本 (JP); CC58 8; 日本円 (JPY). / 日本公民链；编号8；日元JPY。",
+      "name": "CitizenChainJP",
+      "id": "citizenchain-jp",
+      "chainType": "Live",
+      "protocolId": "citizenchain-jp",
+      "properties": {
+        "countryCode": "JP",
+        "countryName": {
+          "full_name": "日本",
+          "short_name": "日本",
+          "full_name_zh": "日本国",
+          "short_name_zh": "日本",
+          "full_name_en": "Japan",
+          "short_name_en": "Japan"
+        },
+        "cc58Format": 8,
+        "tokenSymbol": "JPY",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.boj.or.jp/en/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "대한민국 (KR); CC58 9; 대한민국 원 (KRW). / 韩国公民链；编号9；韩元KRW。",
+      "name": "CitizenChainKR",
+      "id": "citizenchain-kr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-kr",
+      "properties": {
+        "countryCode": "KR",
+        "countryName": {
+          "full_name": "대한민국",
+          "short_name": "한국",
+          "full_name_zh": "大韩民国",
+          "short_name_zh": "韩国",
+          "full_name_en": "Republic of Korea",
+          "short_name_en": "South Korea"
+        },
+        "cc58Format": 9,
+        "tokenSymbol": "KRW",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bok.or.kr/eng/main/main.do",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Singapore (SG); CC58 10; Singapore Dollar (SGD). / 新加坡公民链；编号10；新加坡元SGD。",
+      "name": "CitizenChainSG",
+      "id": "citizenchain-sg",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sg",
+      "properties": {
+        "countryCode": "SG",
+        "countryName": {
+          "full_name": "Republic of Singapore",
+          "short_name": "Singapore",
+          "full_name_zh": "新加坡共和国",
+          "short_name_zh": "新加坡",
+          "full_name_en": "Republic of Singapore",
+          "short_name_en": "Singapore"
+        },
+        "cc58Format": 10,
+        "tokenSymbol": "SGD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.mas.gov.sg/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Brasil (BR); CC58 11; Real brasileiro (BRL). / 巴西公民链；编号11；巴西雷亚尔BRL。",
+      "name": "CitizenChainBR",
+      "id": "citizenchain-br",
+      "chainType": "Live",
+      "protocolId": "citizenchain-br",
+      "properties": {
+        "countryCode": "BR",
+        "countryName": {
+          "full_name": "República Federativa do Brasil",
+          "short_name": "Brasil",
+          "full_name_zh": "巴西联邦共和国",
+          "short_name_zh": "巴西",
+          "full_name_en": "Federative Republic of Brazil",
+          "short_name_en": "Brazil"
+        },
+        "cc58Format": 11,
+        "tokenSymbol": "BRL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcb.gov.br/en",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Chile (CL); CC58 12; peso chileno (CLP). / 智利公民链；编号12；智利比索CLP。",
+      "name": "CitizenChainCL",
+      "id": "citizenchain-cl",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cl",
+      "properties": {
+        "countryCode": "CL",
+        "countryName": {
+          "full_name": "República de Chile",
+          "short_name": "Chile",
+          "full_name_zh": "智利共和国",
+          "short_name_zh": "智利",
+          "full_name_en": "Republic of Chile",
+          "short_name_en": "Chile"
+        },
+        "cc58Format": 12,
+        "tokenSymbol": "CLP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcentral.cl/en/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Argentina (AR); CC58 13; peso argentino (ARS). / 阿根廷公民链；编号13；阿根廷比索ARS。",
+      "name": "CitizenChainAR",
+      "id": "citizenchain-ar",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ar",
+      "properties": {
+        "countryCode": "AR",
+        "countryName": {
+          "full_name": "República Argentina",
+          "short_name": "Argentina",
+          "full_name_zh": "阿根廷共和国",
+          "short_name_zh": "阿根廷",
+          "full_name_en": "Argentine Republic",
+          "short_name_en": "Argentina"
+        },
+        "cc58Format": 13,
+        "tokenSymbol": "ARS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcra.gob.ar/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "भारत (IN); CC58 14; भारतीय रुपया (INR). / 印度公民链；编号14；印度卢比INR。",
+      "name": "CitizenChainIN",
+      "id": "citizenchain-in",
+      "chainType": "Live",
+      "protocolId": "citizenchain-in",
+      "properties": {
+        "countryCode": "IN",
+        "countryName": {
+          "full_name": "भारत गणराज्य",
+          "short_name": "भारत",
+          "full_name_zh": "印度共和国",
+          "short_name_zh": "印度",
+          "full_name_en": "Republic of India",
+          "short_name_en": "India"
+        },
+        "cc58Format": 14,
+        "tokenSymbol": "INR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.rbi.org.in/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "ไทย (TH); CC58 15; บาท (THB). / 泰国公民链；编号15；泰铢THB。",
+      "name": "CitizenChainTH",
+      "id": "citizenchain-th",
+      "chainType": "Live",
+      "protocolId": "citizenchain-th",
+      "properties": {
+        "countryCode": "TH",
+        "countryName": {
+          "full_name": "ราชอาณาจักรไทย",
+          "short_name": "ประเทศไทย",
+          "full_name_zh": "泰王国",
+          "short_name_zh": "泰国",
+          "full_name_en": "Kingdom of Thailand",
+          "short_name_en": "Thailand"
+        },
+        "cc58Format": 15,
+        "tokenSymbol": "THB",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bot.or.th/en/home.html",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Indonesia (ID); CC58 16; Rupiah Indonesia (IDR). / 印度尼西亚公民链；编号16；印度尼西亚盾IDR。",
+      "name": "CitizenChainID",
+      "id": "citizenchain-id",
+      "chainType": "Live",
+      "protocolId": "citizenchain-id",
+      "properties": {
+        "countryCode": "ID",
+        "countryName": {
+          "full_name": "Republik Indonesia",
+          "short_name": "Indonesia",
+          "full_name_zh": "印度尼西亚共和国",
+          "short_name_zh": "印度尼西亚",
+          "full_name_en": "Republic of Indonesia",
+          "short_name_en": "Indonesia"
+        },
+        "cc58Format": 16,
+        "tokenSymbol": "IDR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bi.go.id/en/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "المملكة العربية السعودية (SA); CC58 17; ريال سعودي (SAR). / 沙特阿拉伯公民链；编号17；沙特里亚尔SAR。",
+      "name": "CitizenChainSA",
+      "id": "citizenchain-sa",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sa",
+      "properties": {
+        "countryCode": "SA",
+        "countryName": {
+          "full_name": "المملكة العربية السعودية",
+          "short_name": "العربية السعودية",
+          "full_name_zh": "沙特阿拉伯王国",
+          "short_name_zh": "沙特阿拉伯",
+          "full_name_en": "Kingdom of Saudi Arabia",
+          "short_name_en": "Saudi Arabia"
+        },
+        "cc58Format": 17,
+        "tokenSymbol": "SAR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.sama.gov.sa/en-US/Pages/default.aspx",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "ایران (IR); CC58 18; ریال ایران (IRR). / 伊朗公民链；编号18；伊朗里亚尔IRR。",
+      "name": "CitizenChainIR",
+      "id": "citizenchain-ir",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ir",
+      "properties": {
+        "countryCode": "IR",
+        "countryName": {
+          "full_name": "جمهوری اسلامی ایران",
+          "short_name": "ایران",
+          "full_name_zh": "伊朗伊斯兰共和国",
+          "short_name_zh": "伊朗",
+          "full_name_en": "Islamic Republic of Iran",
+          "short_name_en": "Iran"
+        },
+        "cc58Format": 18,
+        "tokenSymbol": "IRR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbi.ir/default_en.aspx",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "الإمارات العربية المتحدة (AE); CC58 19; درهم إماراتي (AED). / 阿拉伯联合酋长国公民链；编号19；阿联酋迪拉姆AED。",
+      "name": "CitizenChainAE",
+      "id": "citizenchain-ae",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ae",
+      "properties": {
+        "countryCode": "AE",
+        "countryName": {
+          "full_name": "الإمارات العربية المتحدة",
+          "short_name": "دولة الإمارات العربية المتحدة",
+          "full_name_zh": "阿拉伯联合酋长国",
+          "short_name_zh": "阿拉伯联合酋长国",
+          "full_name_en": "United Arab Emirates",
+          "short_name_en": "United Arab Emirates"
+        },
+        "cc58Format": 19,
+        "tokenSymbol": "AED",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://centralbank.ae/en/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "مصر (EG); CC58 20; جنيه مصري (EGP). / 埃及公民链；编号20；埃及镑EGP。",
+      "name": "CitizenChainEG",
+      "id": "citizenchain-eg",
+      "chainType": "Live",
+      "protocolId": "citizenchain-eg",
+      "properties": {
+        "countryCode": "EG",
+        "countryName": {
+          "full_name": "جمهورية مصر العربية",
+          "short_name": "مصر",
+          "full_name_zh": "阿拉伯埃及共和国",
+          "short_name_zh": "埃及",
+          "full_name_en": "Arab Republic of Egypt",
+          "short_name_en": "Egypt"
+        },
+        "cc58Format": 20,
+        "tokenSymbol": "EGP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbe.org.eg/en/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "iNingizimu Afrika (ZA); CC58 21; i-South African Rand (ZAR). / 南非公民链；编号21；南非兰特ZAR。",
+      "name": "CitizenChainZA",
+      "id": "citizenchain-za",
+      "chainType": "Live",
+      "protocolId": "citizenchain-za",
+      "properties": {
+        "countryCode": "ZA",
+        "countryName": {
+          "full_name": "Republic of South Africa",
+          "short_name": "South Africa",
+          "full_name_zh": "南非共和国",
+          "short_name_zh": "南非",
+          "full_name_en": "Republic of South Africa",
+          "short_name_en": "South Africa"
+        },
+        "cc58Format": 21,
+        "tokenSymbol": "ZAR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.resbank.co.za/en/home",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "المغرب (MA); CC58 22; درهم مغربي (MAD). / 摩洛哥公民链；编号22；摩洛哥迪拉姆MAD。",
+      "name": "CitizenChainMA",
+      "id": "citizenchain-ma",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ma",
+      "properties": {
+        "countryCode": "MA",
+        "countryName": {
+          "full_name": "المملكة المغربية",
+          "short_name": "المغرب",
+          "full_name_zh": "摩洛哥王国",
+          "short_name_zh": "摩洛哥",
+          "full_name_en": "Kingdom of Morocco",
+          "short_name_en": "Morocco"
+        },
+        "cc58Format": 22,
+        "tokenSymbol": "MAD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bkam.ma/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Andorra (AD); CC58 23; pesseta andorrana (ADP). / 安道尔公民链；编号23；安道尔比塞塔ADP。",
+      "name": "CitizenChainAD",
+      "id": "citizenchain-ad",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ad",
+      "properties": {
+        "countryCode": "AD",
+        "countryName": {
+          "full_name": "Principat d'Andorra",
+          "short_name": "Andorra",
+          "full_name_zh": "安道尔公国",
+          "short_name_zh": "安道尔",
+          "full_name_en": "Principality of Andorra",
+          "short_name_en": "Andorra"
+        },
+        "cc58Format": 23,
+        "tokenSymbol": "ADP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.afa.ad/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "افغانستان (AF); CC58 24; افغانۍ (AFN). / 阿富汗公民链；编号24；阿富汗尼AFN。",
+      "name": "CitizenChainAF",
+      "id": "citizenchain-af",
+      "chainType": "Live",
+      "protocolId": "citizenchain-af",
+      "properties": {
+        "countryCode": "AF",
+        "countryName": {
+          "full_name": "جمهوری اسلامی افغانستان",
+          "short_name": "افغانستان",
+          "full_name_zh": "阿富汗伊斯兰共和国",
+          "short_name_zh": "阿富汗",
+          "full_name_en": "Islamic Republic of Afghanistan",
+          "short_name_en": "Afghanistan"
+        },
+        "cc58Format": 24,
+        "tokenSymbol": "AFN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://dab.gov.af/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Shqipëri (AL); CC58 25; Leku shqiptar (ALL). / 阿尔巴尼亚公民链；编号25；阿尔巴尼亚列克ALL。",
+      "name": "CitizenChainAL",
+      "id": "citizenchain-al",
+      "chainType": "Live",
+      "protocolId": "citizenchain-al",
+      "properties": {
+        "countryCode": "AL",
+        "countryName": {
+          "full_name": "Republika e Shqipërisë",
+          "short_name": "Shqipëria",
+          "full_name_zh": "阿尔巴尼亚共和国",
+          "short_name_zh": "阿尔巴尼亚",
+          "full_name_en": "Republic of Albania",
+          "short_name_en": "Albania"
+        },
+        "cc58Format": 25,
+        "tokenSymbol": "ALL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bankofalbania.org/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Հայաստան (AM); CC58 26; հայկական դրամ (AMD). / 亚美尼亚公民链；编号26；亚美尼亚德拉姆AMD。",
+      "name": "CitizenChainAM",
+      "id": "citizenchain-am",
+      "chainType": "Live",
+      "protocolId": "citizenchain-am",
+      "properties": {
+        "countryCode": "AM",
+        "countryName": {
+          "full_name": "Հայաստանի Հանրապետություն",
+          "short_name": "Հայաստան",
+          "full_name_zh": "亚美尼亚共和国",
+          "short_name_zh": "亚美尼亚",
+          "full_name_en": "Republic of Armenia",
+          "short_name_en": "Armenia"
+        },
+        "cc58Format": 26,
+        "tokenSymbol": "AMD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cba.am/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Angola (AO); CC58 27; Kwanza angolano (AOA). / 安哥拉公民链；编号27；安哥拉宽扎AOA。",
+      "name": "CitizenChainAO",
+      "id": "citizenchain-ao",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ao",
+      "properties": {
+        "countryCode": "AO",
+        "countryName": {
+          "full_name": "República de Angola",
+          "short_name": "Angola",
+          "full_name_zh": "安哥拉共和国",
+          "short_name_zh": "安哥拉",
+          "full_name_en": "Republic of Angola",
+          "short_name_en": "Angola"
+        },
+        "cc58Format": 27,
+        "tokenSymbol": "AOA",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bna.ao/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Österreich (AT); CC58 28; Österreichischer Schilling (ATS). / 奥地利公民链；编号28；奥地利先令ATS。",
+      "name": "CitizenChainAT",
+      "id": "citizenchain-at",
+      "chainType": "Live",
+      "protocolId": "citizenchain-at",
+      "properties": {
+        "countryCode": "AT",
+        "countryName": {
+          "full_name": "Republik Österreich",
+          "short_name": "Österreich",
+          "full_name_zh": "奥地利共和国",
+          "short_name_zh": "奥地利",
+          "full_name_en": "Republic of Austria",
+          "short_name_en": "Austria"
+        },
+        "cc58Format": 28,
+        "tokenSymbol": "ATS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.oenb.at/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Azərbaycan (AZ); CC58 29; Azərbaycan Manatı (AZN). / 阿塞拜疆公民链；编号29；阿塞拜疆马纳特AZN。",
+      "name": "CitizenChainAZ",
+      "id": "citizenchain-az",
+      "chainType": "Live",
+      "protocolId": "citizenchain-az",
+      "properties": {
+        "countryCode": "AZ",
+        "countryName": {
+          "full_name": "Azərbaycan Respublikası",
+          "short_name": "Azərbaycan",
+          "full_name_zh": "阿塞拜疆共和国",
+          "short_name_zh": "阿塞拜疆",
+          "full_name_en": "Republic of Azerbaijan",
+          "short_name_en": "Azerbaijan"
+        },
+        "cc58Format": 29,
+        "tokenSymbol": "AZN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbar.az/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Bosna i Hercegovina (BA); CC58 30; Bosanskohercegovačka konvertibilna marka (BAM). / 波斯尼亚和黑塞哥维那公民链；编号30；波斯尼亚-黑塞哥维那可兑换马克BAM。",
+      "name": "CitizenChainBA",
+      "id": "citizenchain-ba",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ba",
+      "properties": {
+        "countryCode": "BA",
+        "countryName": {
+          "full_name": "Bosna i Hercegovina",
+          "short_name": "Bosna i Hercegovina",
+          "full_name_zh": "波斯尼亚和黑塞哥维那",
+          "short_name_zh": "波斯尼亚和黑塞哥维那",
+          "full_name_en": "Bosnia and Herzegovina",
+          "short_name_en": "Bosnia and Herzegovina"
+        },
+        "cc58Format": 30,
+        "tokenSymbol": "BAM",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbbh.ba/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Barbados (BB); CC58 31; Barbadian Dollar (BBD). / 巴巴多斯公民链；编号31；巴巴多斯元BBD。",
+      "name": "CitizenChainBB",
+      "id": "citizenchain-bb",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bb",
+      "properties": {
+        "countryCode": "BB",
+        "countryName": {
+          "full_name": "Barbados",
+          "short_name": "Barbados",
+          "full_name_zh": "巴巴多斯",
+          "short_name_zh": "巴巴多斯",
+          "full_name_en": "Barbados",
+          "short_name_en": "Barbados"
+        },
+        "cc58Format": 31,
+        "tokenSymbol": "BBD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.centralbank.org.bb/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "বাংলাদেশ (BD); CC58 32; বাংলাদেশী টাকা (BDT). / 孟加拉国公民链；编号32；孟加拉塔卡BDT。",
+      "name": "CitizenChainBD",
+      "id": "citizenchain-bd",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bd",
+      "properties": {
+        "countryCode": "BD",
+        "countryName": {
+          "full_name": "বাংলাদেশ গণপ্রজাতন্ত্রী",
+          "short_name": "বাংলাদেশ",
+          "full_name_zh": "孟加拉人民共和国",
+          "short_name_zh": "孟加拉国",
+          "full_name_en": "People's Republic of Bangladesh",
+          "short_name_en": "Bangladesh"
+        },
+        "cc58Format": 32,
+        "tokenSymbol": "BDT",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bb.org.bd/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "België (BE); CC58 33; Belgische frank (BEF). / 比利时公民链；编号33；比利时法郎BEF。",
+      "name": "CitizenChainBE",
+      "id": "citizenchain-be",
+      "chainType": "Live",
+      "protocolId": "citizenchain-be",
+      "properties": {
+        "countryCode": "BE",
+        "countryName": {
+          "full_name": "Koninkrijk België",
+          "short_name": "België",
+          "full_name_zh": "比利时王国",
+          "short_name_zh": "比利时",
+          "full_name_en": "Kingdom of Belgium",
+          "short_name_en": "Belgium"
+        },
+        "cc58Format": 33,
+        "tokenSymbol": "BEF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nbb.be/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "България (BG); CC58 34; Български лев (BGN). / 保加利亚公民链；编号34；保加利亚列弗BGN。",
+      "name": "CitizenChainBG",
+      "id": "citizenchain-bg",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bg",
+      "properties": {
+        "countryCode": "BG",
+        "countryName": {
+          "full_name": "Република България",
+          "short_name": "България",
+          "full_name_zh": "保加利亚共和国",
+          "short_name_zh": "保加利亚",
+          "full_name_en": "Republic of Bulgaria",
+          "short_name_en": "Bulgaria"
+        },
+        "cc58Format": 34,
+        "tokenSymbol": "BGN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bnb.bg/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "البحرين (BH); CC58 35; دينار بحريني (BHD). / 巴林公民链；编号35；巴林第纳尔BHD。",
+      "name": "CitizenChainBH",
+      "id": "citizenchain-bh",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bh",
+      "properties": {
+        "countryCode": "BH",
+        "countryName": {
+          "full_name": "مملكة البحرين",
+          "short_name": "البحرين",
+          "full_name_zh": "巴林王国",
+          "short_name_zh": "巴林",
+          "full_name_en": "Kingdom of Bahrain",
+          "short_name_en": "Bahrain"
+        },
+        "cc58Format": 35,
+        "tokenSymbol": "BHD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbb.gov.bh/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Uburundi (BI); CC58 36; Ifaranga ry’Uburundi (BIF). / 布隆迪公民链；编号36；布隆迪法郎BIF。",
+      "name": "CitizenChainBI",
+      "id": "citizenchain-bi",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bi",
+      "properties": {
+        "countryCode": "BI",
+        "countryName": {
+          "full_name": "Republika y'Uburundi",
+          "short_name": "Uburundi",
+          "full_name_zh": "布隆迪共和国",
+          "short_name_zh": "布隆迪",
+          "full_name_en": "Republic of Burundi",
+          "short_name_en": "Burundi"
+        },
+        "cc58Format": 36,
+        "tokenSymbol": "BIF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.brb.bi/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Brunei (BN); CC58 37; Dolar Brunei (BND). / 文莱公民链；编号37；文莱元BND。",
+      "name": "CitizenChainBN",
+      "id": "citizenchain-bn",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bn",
+      "properties": {
+        "countryCode": "BN",
+        "countryName": {
+          "full_name": "Nation of Brunei, Abode Damai",
+          "short_name": "Negara Brunei Darussalam",
+          "full_name_zh": "文莱和平之国",
+          "short_name_zh": "文莱",
+          "full_name_en": "Nation of Brunei, Abode of Peace",
+          "short_name_en": "Brunei"
+        },
+        "cc58Format": 37,
+        "tokenSymbol": "BND",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bdcb.gov.bn/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Bolivia (BO); CC58 38; boliviano (BOB). / 玻利维亚公民链；编号38；玻利维亚诺BOB。",
+      "name": "CitizenChainBO",
+      "id": "citizenchain-bo",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bo",
+      "properties": {
+        "countryCode": "BO",
+        "countryName": {
+          "full_name": "Estado Plurinacional de Bolivia",
+          "short_name": "Bolivia",
+          "full_name_zh": "多民族玻利维亚国",
+          "short_name_zh": "玻利维亚",
+          "full_name_en": "Plurinational State of Bolivia",
+          "short_name_en": "Bolivia"
+        },
+        "cc58Format": 38,
+        "tokenSymbol": "BOB",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcb.gob.bo/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Bahamas (BS); CC58 39; Bahamian Dollar (BSD). / 巴哈马公民链；编号39；巴哈马元BSD。",
+      "name": "CitizenChainBS",
+      "id": "citizenchain-bs",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bs",
+      "properties": {
+        "countryCode": "BS",
+        "countryName": {
+          "full_name": "Commonwealth of the Bahamas",
+          "short_name": "Bahamas",
+          "full_name_zh": "巴哈马联邦",
+          "short_name_zh": "巴哈马",
+          "full_name_en": "Commonwealth of the Bahamas",
+          "short_name_en": "Bahamas"
+        },
+        "cc58Format": 39,
+        "tokenSymbol": "BSD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.centralbankbahamas.com/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "འབྲུག (BT); CC58 40; དངུལ་ཀྲམ (BTN). / 不丹公民链；编号40；不丹努尔特鲁姆BTN。",
+      "name": "CitizenChainBT",
+      "id": "citizenchain-bt",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bt",
+      "properties": {
+        "countryCode": "BT",
+        "countryName": {
+          "full_name": "འབྲུག་རྒྱལ་ཁབ་",
+          "short_name": "འབྲུག་ཡུལ་",
+          "full_name_zh": "不丹王国",
+          "short_name_zh": "不丹",
+          "full_name_en": "Kingdom of Bhutan",
+          "short_name_en": "Bhutan"
+        },
+        "cc58Format": 40,
+        "tokenSymbol": "BTN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.rma.org.bt/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Botswana (BW); CC58 41; BWP. / 博茨瓦纳公民链；编号41；博茨瓦纳普拉BWP。",
+      "name": "CitizenChainBW",
+      "id": "citizenchain-bw",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bw",
+      "properties": {
+        "countryCode": "BW",
+        "countryName": {
+          "full_name": "Lefatshe la Botswana",
+          "short_name": "Botswana",
+          "full_name_zh": "博茨瓦纳共和国",
+          "short_name_zh": "博茨瓦纳",
+          "full_name_en": "Republic of Botswana",
+          "short_name_en": "Botswana"
+        },
+        "cc58Format": 41,
+        "tokenSymbol": "BWP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bankofbotswana.bw/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Беларусь (BY); CC58 42; беларускі рубель (BYN). / 白俄罗斯公民链；编号42；白俄罗斯卢布BYN。",
+      "name": "CitizenChainBY",
+      "id": "citizenchain-by",
+      "chainType": "Live",
+      "protocolId": "citizenchain-by",
+      "properties": {
+        "countryCode": "BY",
+        "countryName": {
+          "full_name": "Рэспубліка Беларусь",
+          "short_name": "Белару́сь",
+          "full_name_zh": "白俄罗斯共和国",
+          "short_name_zh": "白俄罗斯",
+          "full_name_en": "Republic of Belarus",
+          "short_name_en": "Belarus"
+        },
+        "cc58Format": 42,
+        "tokenSymbol": "BYN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nbrb.by/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Belize (BZ); CC58 43; Belize Dollar (BZD). / 伯利兹公民链；编号43；伯利兹元BZD。",
+      "name": "CitizenChainBZ",
+      "id": "citizenchain-bz",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bz",
+      "properties": {
+        "countryCode": "BZ",
+        "countryName": {
+          "full_name": "Belize",
+          "short_name": "Belize",
+          "full_name_zh": "伯利兹",
+          "short_name_zh": "伯利兹",
+          "full_name_en": "Belize",
+          "short_name_en": "Belize"
+        },
+        "cc58Format": 43,
+        "tokenSymbol": "BZD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.centralbank.org.bz/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Congo-Kinshasa (CD); CC58 44; franc congolais (CDF). / 刚果（金）公民链；编号44；刚果法郎CDF。",
+      "name": "CitizenChainCD",
+      "id": "citizenchain-cd",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cd",
+      "properties": {
+        "countryCode": "CD",
+        "countryName": {
+          "full_name": "République démocratique du Congo",
+          "short_name": "RD Congo",
+          "full_name_zh": "刚果民主共和国",
+          "short_name_zh": "民主刚果",
+          "full_name_en": "Democratic Republic of the Congo",
+          "short_name_en": "DR Congo"
+        },
+        "cc58Format": 44,
+        "tokenSymbol": "CDF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcc.cd/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Schweiz (CH); CC58 45; Schweizer Franken (CHF). / 瑞士公民链；编号45；瑞士法郎CHF。",
+      "name": "CitizenChainCH",
+      "id": "citizenchain-ch",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ch",
+      "properties": {
+        "countryCode": "CH",
+        "countryName": {
+          "full_name": "Schweizerische Eidgenossenschaft",
+          "short_name": "Schweiz",
+          "full_name_zh": "瑞士联邦",
+          "short_name_zh": "瑞士",
+          "full_name_en": "Swiss Confederation",
+          "short_name_en": "Switzerland"
+        },
+        "cc58Format": 45,
+        "tokenSymbol": "CHF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.snb.ch/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Colombia (CO); CC58 46; peso colombiano (COP). / 哥伦比亚公民链；编号46；哥伦比亚比索COP。",
+      "name": "CitizenChainCO",
+      "id": "citizenchain-co",
+      "chainType": "Live",
+      "protocolId": "citizenchain-co",
+      "properties": {
+        "countryCode": "CO",
+        "countryName": {
+          "full_name": "República de Colombia",
+          "short_name": "Colombia",
+          "full_name_zh": "哥伦比亚共和国",
+          "short_name_zh": "哥伦比亚",
+          "full_name_en": "Republic of Colombia",
+          "short_name_en": "Colombia"
+        },
+        "cc58Format": 46,
+        "tokenSymbol": "COP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.banrep.gov.co/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Costa Rica (CR); CC58 47; colón costarricense (CRC). / 哥斯达黎加公民链；编号47；哥斯达黎加科朗CRC。",
+      "name": "CitizenChainCR",
+      "id": "citizenchain-cr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cr",
+      "properties": {
+        "countryCode": "CR",
+        "countryName": {
+          "full_name": "República de Costa Rica",
+          "short_name": "Costa Rica",
+          "full_name_zh": "哥斯达黎加共和国",
+          "short_name_zh": "哥斯达黎加",
+          "full_name_en": "Republic of Costa Rica",
+          "short_name_en": "Costa Rica"
+        },
+        "cc58Format": 47,
+        "tokenSymbol": "CRC",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bccr.fi.cr/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Cuba (CU); CC58 48; peso cubano (CUP). / 古巴公民链；编号48；古巴比索CUP。",
+      "name": "CitizenChainCU",
+      "id": "citizenchain-cu",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cu",
+      "properties": {
+        "countryCode": "CU",
+        "countryName": {
+          "full_name": "República de Cuba",
+          "short_name": "Cuba",
+          "full_name_zh": "古巴共和国",
+          "short_name_zh": "古巴",
+          "full_name_en": "Republic of Cuba",
+          "short_name_en": "Cuba"
+        },
+        "cc58Format": 48,
+        "tokenSymbol": "CUP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bc.gob.cu/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Cabo Verde (CV); CC58 49; Escudo cabo-verdiano (CVE). / 佛得角公民链；编号49；佛得角埃斯库多CVE。",
+      "name": "CitizenChainCV",
+      "id": "citizenchain-cv",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cv",
+      "properties": {
+        "countryCode": "CV",
+        "countryName": {
+          "full_name": "República de Cabo Verde",
+          "short_name": "Cabo Verde",
+          "full_name_zh": "佛得角共和国",
+          "short_name_zh": "佛得角",
+          "full_name_en": "Republic of Cabo Verde",
+          "short_name_en": "Cape Verde"
+        },
+        "cc58Format": 49,
+        "tokenSymbol": "CVE",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcv.cv/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Κύπρος (CY); CC58 50; Λίρα Κύπρου (CYP). / 塞浦路斯公民链；编号50；塞浦路斯镑CYP。",
+      "name": "CitizenChainCY",
+      "id": "citizenchain-cy",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cy",
+      "properties": {
+        "countryCode": "CY",
+        "countryName": {
+          "full_name": "Δημοκρατία της Κύπρος",
+          "short_name": "Κύπρος",
+          "full_name_zh": "塞浦路斯共和国",
+          "short_name_zh": "塞浦路斯",
+          "full_name_en": "Republic of Cyprus",
+          "short_name_en": "Cyprus"
+        },
+        "cc58Format": 50,
+        "tokenSymbol": "CYP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.centralbank.cy/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Česko (CZ); CC58 51; česká koruna (CZK). / 捷克公民链；编号51；捷克克朗CZK。",
+      "name": "CitizenChainCZ",
+      "id": "citizenchain-cz",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cz",
+      "properties": {
+        "countryCode": "CZ",
+        "countryName": {
+          "full_name": "Česká republika",
+          "short_name": "Česko",
+          "full_name_zh": "捷克共和国",
+          "short_name_zh": "捷克",
+          "full_name_en": "Czech Republic",
+          "short_name_en": "Czechia"
+        },
+        "cc58Format": 51,
+        "tokenSymbol": "CZK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cnb.cz/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Djibouti (DJ); CC58 52; franc djiboutien (DJF). / 吉布提公民链；编号52；吉布提法郎DJF。",
+      "name": "CitizenChainDJ",
+      "id": "citizenchain-dj",
+      "chainType": "Live",
+      "protocolId": "citizenchain-dj",
+      "properties": {
+        "countryCode": "DJ",
+        "countryName": {
+          "full_name": "République de Djibouti",
+          "short_name": "Djibouti",
+          "full_name_zh": "吉布提共和国",
+          "short_name_zh": "吉布提",
+          "full_name_en": "Republic of Djibouti",
+          "short_name_en": "Djibouti"
+        },
+        "cc58Format": 52,
+        "tokenSymbol": "DJF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://banque-centrale.dj/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Danmark (DK); CC58 53; dansk krone (DKK). / 丹麦公民链；编号53；丹麦克朗DKK。",
+      "name": "CitizenChainDK",
+      "id": "citizenchain-dk",
+      "chainType": "Live",
+      "protocolId": "citizenchain-dk",
+      "properties": {
+        "countryCode": "DK",
+        "countryName": {
+          "full_name": "Kongeriget Danmark",
+          "short_name": "Danmark",
+          "full_name_zh": "丹麦王国",
+          "short_name_zh": "丹麦",
+          "full_name_en": "Kingdom of Denmark",
+          "short_name_en": "Denmark"
+        },
+        "cc58Format": 53,
+        "tokenSymbol": "DKK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nationalbanken.dk/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "República Dominicana (DO); CC58 54; peso dominicano (DOP). / 多米尼加共和国公民链；编号54；多米尼加比索DOP。",
+      "name": "CitizenChainDO",
+      "id": "citizenchain-do",
+      "chainType": "Live",
+      "protocolId": "citizenchain-do",
+      "properties": {
+        "countryCode": "DO",
+        "countryName": {
+          "full_name": "República Dominicana",
+          "short_name": "República Dominicana",
+          "full_name_zh": "多明尼加共和国",
+          "short_name_zh": "多明尼加",
+          "full_name_en": "Dominican Republic",
+          "short_name_en": "Dominican Republic"
+        },
+        "cc58Format": 54,
+        "tokenSymbol": "DOP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bancentral.gov.do/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "الجزائر (DZ); CC58 55; دينار جزائري (DZD). / 阿尔及利亚公民链；编号55；阿尔及利亚第纳尔DZD。",
+      "name": "CitizenChainDZ",
+      "id": "citizenchain-dz",
+      "chainType": "Live",
+      "protocolId": "citizenchain-dz",
+      "properties": {
+        "countryCode": "DZ",
+        "countryName": {
+          "full_name": "الجمهورية الديمقراطية الشعبية الجزائرية",
+          "short_name": "الجزائر",
+          "full_name_zh": "阿尔及利亚人民民主共和国",
+          "short_name_zh": "阿尔及利亚",
+          "full_name_en": "People's Democratic Republic of Algeria",
+          "short_name_en": "Algeria"
+        },
+        "cc58Format": 55,
+        "tokenSymbol": "DZD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bank-of-algeria.dz/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Ecuador (EC); CC58 56; sucre ecuatoriano (ECS). / 厄瓜多尔公民链；编号56；厄瓜多尔苏克雷ECS。",
+      "name": "CitizenChainEC",
+      "id": "citizenchain-ec",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ec",
+      "properties": {
+        "countryCode": "EC",
+        "countryName": {
+          "full_name": "República del Ecuador",
+          "short_name": "Ecuador",
+          "full_name_zh": "厄瓜多尔共和国",
+          "short_name_zh": "厄瓜多尔",
+          "full_name_en": "Republic of Ecuador",
+          "short_name_en": "Ecuador"
+        },
+        "cc58Format": 56,
+        "tokenSymbol": "ECS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bce.fin.ec/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Eesti (EE); CC58 57; Eesti kroon (EEK). / 爱沙尼亚公民链；编号57；爱沙尼亚克朗EEK。",
+      "name": "CitizenChainEE",
+      "id": "citizenchain-ee",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ee",
+      "properties": {
+        "countryCode": "EE",
+        "countryName": {
+          "full_name": "Eesti Vabariik",
+          "short_name": "Eesti",
+          "full_name_zh": "爱沙尼亚共和国",
+          "short_name_zh": "爱沙尼亚",
+          "full_name_en": "Republic of Estonia",
+          "short_name_en": "Estonia"
+        },
+        "cc58Format": 57,
+        "tokenSymbol": "EEK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.eestipank.ee/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "ኤርትራ (ER); CC58 58; ኤርትራዊ ናቕፋ (ERN). / 厄立特里亚公民链；编号58；厄立特里亚纳克法ERN。",
+      "name": "CitizenChainER",
+      "id": "citizenchain-er",
+      "chainType": "Live",
+      "protocolId": "citizenchain-er",
+      "properties": {
+        "countryCode": "ER",
+        "countryName": {
+          "full_name": "ሃገረ ኤርትራ",
+          "short_name": "ኤርትራ",
+          "full_name_zh": "厄立特里亚",
+          "short_name_zh": "厄立特里亚",
+          "full_name_en": "State of Eritrea",
+          "short_name_en": "Eritrea"
+        },
+        "cc58Format": 58,
+        "tokenSymbol": "ERN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://shabait.com/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "España (ES); CC58 59; peseta española (ESP). / 西班牙公民链；编号59；西班牙比塞塔ESP。",
+      "name": "CitizenChainES",
+      "id": "citizenchain-es",
+      "chainType": "Live",
+      "protocolId": "citizenchain-es",
+      "properties": {
+        "countryCode": "ES",
+        "countryName": {
+          "full_name": "Reino de España",
+          "short_name": "España",
+          "full_name_zh": "西班牙王国",
+          "short_name_zh": "西班牙",
+          "full_name_en": "Kingdom of Spain",
+          "short_name_en": "Spain"
+        },
+        "cc58Format": 59,
+        "tokenSymbol": "ESP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bde.es/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "ኢትዮጵያ (ET); CC58 60; የኢትዮጵያ ብር (ETB). / 埃塞俄比亚公民链；编号60；埃塞俄比亚比尔ETB。",
+      "name": "CitizenChainET",
+      "id": "citizenchain-et",
+      "chainType": "Live",
+      "protocolId": "citizenchain-et",
+      "properties": {
+        "countryCode": "ET",
+        "countryName": {
+          "full_name": "የኢትዮጵያ ፌዴራላዊ ዲሞክራሲያዊ ሪፐብሊክ",
+          "short_name": "ኢትዮጵያ",
+          "full_name_zh": "埃塞俄比亚联邦民主共和国",
+          "short_name_zh": "埃塞俄比亚",
+          "full_name_en": "Federal Democratic Republic of Ethiopia",
+          "short_name_en": "Ethiopia"
+        },
+        "cc58Format": 60,
+        "tokenSymbol": "ETB",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://nbe.gov.et/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Suomi (FI); CC58 61; Suomen markka (FIM). / 芬兰公民链；编号61；芬兰马克FIM。",
+      "name": "CitizenChainFI",
+      "id": "citizenchain-fi",
+      "chainType": "Live",
+      "protocolId": "citizenchain-fi",
+      "properties": {
+        "countryCode": "FI",
+        "countryName": {
+          "full_name": "Suomen tasavalta",
+          "short_name": "Suomi",
+          "full_name_zh": "芬兰共和国",
+          "short_name_zh": "芬兰",
+          "full_name_en": "Republic of Finland",
+          "short_name_en": "Finland"
+        },
+        "cc58Format": 61,
+        "tokenSymbol": "FIM",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.suomenpankki.fi/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Fiji (FJ); CC58 62; Fijian Dollar (FJD). / 斐济公民链；编号62；斐济元FJD。",
+      "name": "CitizenChainFJ",
+      "id": "citizenchain-fj",
+      "chainType": "Live",
+      "protocolId": "citizenchain-fj",
+      "properties": {
+        "countryCode": "FJ",
+        "countryName": {
+          "full_name": "Matanitu Tugalala o Viti",
+          "short_name": "Viti",
+          "full_name_zh": "斐济共和国",
+          "short_name_zh": "斐济",
+          "full_name_en": "Republic of Fiji",
+          "short_name_en": "Fiji"
+        },
+        "cc58Format": 62,
+        "tokenSymbol": "FJD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.rbf.gov.fj/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "საქართველო (GE); CC58 63; ქართული ლარი (GEL). / 格鲁吉亚公民链；编号63；格鲁吉亚拉里GEL。",
+      "name": "CitizenChainGE",
+      "id": "citizenchain-ge",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ge",
+      "properties": {
+        "countryCode": "GE",
+        "countryName": {
+          "full_name": "საქართველო",
+          "short_name": "საქართველო",
+          "full_name_zh": "格鲁吉亚",
+          "short_name_zh": "格鲁吉亚",
+          "full_name_en": "Georgia",
+          "short_name_en": "Georgia"
+        },
+        "cc58Format": 63,
+        "tokenSymbol": "GEL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://nbg.gov.ge/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Ghana (GH); CC58 64; Ghanaian Cedi (GHS). / 加纳公民链；编号64；加纳塞地GHS。",
+      "name": "CitizenChainGH",
+      "id": "citizenchain-gh",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gh",
+      "properties": {
+        "countryCode": "GH",
+        "countryName": {
+          "full_name": "Republic of Ghana",
+          "short_name": "Ghana",
+          "full_name_zh": "加纳共和国",
+          "short_name_zh": "加纳",
+          "full_name_en": "Republic of Ghana",
+          "short_name_en": "Ghana"
+        },
+        "cc58Format": 64,
+        "tokenSymbol": "GHS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bog.gov.gh/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Gambia (GM); CC58 65; Gambian Dalasi (GMD). / 冈比亚公民链；编号65；冈比亚达拉西GMD。",
+      "name": "CitizenChainGM",
+      "id": "citizenchain-gm",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gm",
+      "properties": {
+        "countryCode": "GM",
+        "countryName": {
+          "full_name": "Republic of the Gambia",
+          "short_name": "Gambia",
+          "full_name_zh": "冈比亚共和国",
+          "short_name_zh": "冈比亚",
+          "full_name_en": "Republic of the Gambia",
+          "short_name_en": "Gambia"
+        },
+        "cc58Format": 65,
+        "tokenSymbol": "GMD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbg.gm/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Guinée (GN); CC58 66; franc guinéen (GNF). / 几内亚公民链；编号66；几内亚法郎GNF。",
+      "name": "CitizenChainGN",
+      "id": "citizenchain-gn",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gn",
+      "properties": {
+        "countryCode": "GN",
+        "countryName": {
+          "full_name": "République de Guinée",
+          "short_name": "Guinée",
+          "full_name_zh": "几内亚共和国",
+          "short_name_zh": "几内亚",
+          "full_name_en": "Republic of Guinea",
+          "short_name_en": "Guinea"
+        },
+        "cc58Format": 66,
+        "tokenSymbol": "GNF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcrg-guinee.org/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Guinea Ecuatorial (GQ); CC58 67; ekuele de Guinea Ecuatorial (GQE). / 赤道几内亚公民链；编号67；赤道几内亚埃奎勒GQE。",
+      "name": "CitizenChainGQ",
+      "id": "citizenchain-gq",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gq",
+      "properties": {
+        "countryCode": "GQ",
+        "countryName": {
+          "full_name": "República de Guinea Ecuatorial",
+          "short_name": "Guinea Ecuatorial",
+          "full_name_zh": "赤道几内亚共和国",
+          "short_name_zh": "赤道几内亚",
+          "full_name_en": "Republic of Equatorial Guinea",
+          "short_name_en": "Equatorial Guinea"
+        },
+        "cc58Format": 67,
+        "tokenSymbol": "GQE",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.beac.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Ελλάδα (GR); CC58 68; Δραχμή Ελλάδας (GRD). / 希腊公民链；编号68；希腊德拉克马GRD。",
+      "name": "CitizenChainGR",
+      "id": "citizenchain-gr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gr",
+      "properties": {
+        "countryCode": "GR",
+        "countryName": {
+          "full_name": "Ελληνική Δημοκρατία",
+          "short_name": "Ελλάδα",
+          "full_name_zh": "希腊共和国",
+          "short_name_zh": "希腊",
+          "full_name_en": "Hellenic Republic",
+          "short_name_en": "Greece"
+        },
+        "cc58Format": 68,
+        "tokenSymbol": "GRD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bankofgreece.gr/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Guatemala (GT); CC58 69; quetzal guatemalteco (GTQ). / 危地马拉公民链；编号69；危地马拉格查尔GTQ。",
+      "name": "CitizenChainGT",
+      "id": "citizenchain-gt",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gt",
+      "properties": {
+        "countryCode": "GT",
+        "countryName": {
+          "full_name": "República de Guatemala",
+          "short_name": "Guatemala",
+          "full_name_zh": "危地马拉共和国",
+          "short_name_zh": "危地马拉",
+          "full_name_en": "Republic of Guatemala",
+          "short_name_en": "Guatemala"
+        },
+        "cc58Format": 69,
+        "tokenSymbol": "GTQ",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.banguat.gob.gt/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Guiné-Bissau (GW); CC58 70; Peso da Guiné-Bissau (GWP). / 几内亚比绍公民链；编号70；几内亚比绍比索GWP。",
+      "name": "CitizenChainGW",
+      "id": "citizenchain-gw",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gw",
+      "properties": {
+        "countryCode": "GW",
+        "countryName": {
+          "full_name": "República da Guiné-Bissau",
+          "short_name": "Guiné-Bissau",
+          "full_name_zh": "几内亚比绍共和国",
+          "short_name_zh": "几内亚比绍",
+          "full_name_en": "Republic of Guinea-Bissau",
+          "short_name_en": "Guinea-Bissau"
+        },
+        "cc58Format": 70,
+        "tokenSymbol": "GWP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bceao.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Guyana (GY); CC58 71; Guyanaese Dollar (GYD). / 圭亚那公民链；编号71；圭亚那元GYD。",
+      "name": "CitizenChainGY",
+      "id": "citizenchain-gy",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gy",
+      "properties": {
+        "countryCode": "GY",
+        "countryName": {
+          "full_name": "Co-operative Republic of Guyana",
+          "short_name": "Guyana",
+          "full_name_zh": "圭亚那共和国",
+          "short_name_zh": "圭亚那",
+          "full_name_en": "Co-operative Republic of Guyana",
+          "short_name_en": "Guyana"
+        },
+        "cc58Format": 71,
+        "tokenSymbol": "GYD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://bankofguyana.org.gy/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Honduras (HN); CC58 72; lempira hondureño (HNL). / 洪都拉斯公民链；编号72；洪都拉斯伦皮拉HNL。",
+      "name": "CitizenChainHN",
+      "id": "citizenchain-hn",
+      "chainType": "Live",
+      "protocolId": "citizenchain-hn",
+      "properties": {
+        "countryCode": "HN",
+        "countryName": {
+          "full_name": "República de Honduras",
+          "short_name": "Honduras",
+          "full_name_zh": "洪都拉斯共和国",
+          "short_name_zh": "洪都拉斯",
+          "full_name_en": "Republic of Honduras",
+          "short_name_en": "Honduras"
+        },
+        "cc58Format": 72,
+        "tokenSymbol": "HNL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bch.hn/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Hrvatska (HR); CC58 73; hrvatska kuna (HRK). / 克罗地亚公民链；编号73；克罗地亚库纳HRK。",
+      "name": "CitizenChainHR",
+      "id": "citizenchain-hr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-hr",
+      "properties": {
+        "countryCode": "HR",
+        "countryName": {
+          "full_name": "Republika Hrvatska",
+          "short_name": "Hrvatska",
+          "full_name_zh": "克罗地亚共和国",
+          "short_name_zh": "克罗地亚",
+          "full_name_en": "Republic of Croatia",
+          "short_name_en": "Croatia"
+        },
+        "cc58Format": 73,
+        "tokenSymbol": "HRK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.hnb.hr/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Haïti (HT); CC58 74; gourde haïtienne (HTG). / 海地公民链；编号74；海地古德HTG。",
+      "name": "CitizenChainHT",
+      "id": "citizenchain-ht",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ht",
+      "properties": {
+        "countryCode": "HT",
+        "countryName": {
+          "full_name": "Repiblik Ayiti",
+          "short_name": "Ayiti",
+          "full_name_zh": "海地共和国",
+          "short_name_zh": "海地",
+          "full_name_en": "Republic of Haiti",
+          "short_name_en": "Haiti"
+        },
+        "cc58Format": 74,
+        "tokenSymbol": "HTG",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.brh.ht/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Magyarország (HU); CC58 75; magyar forint (HUF). / 匈牙利公民链；编号75；匈牙利福林HUF。",
+      "name": "CitizenChainHU",
+      "id": "citizenchain-hu",
+      "chainType": "Live",
+      "protocolId": "citizenchain-hu",
+      "properties": {
+        "countryCode": "HU",
+        "countryName": {
+          "full_name": "Magyarország",
+          "short_name": "Magyarország",
+          "full_name_zh": "匈牙利",
+          "short_name_zh": "匈牙利",
+          "full_name_en": "Hungary",
+          "short_name_en": "Hungary"
+        },
+        "cc58Format": 75,
+        "tokenSymbol": "HUF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://english.mnb.hu/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Éire (IE); CC58 76; Punt Éireannach (IEP). / 爱尔兰公民链；编号76；爱尔兰镑IEP。",
+      "name": "CitizenChainIE",
+      "id": "citizenchain-ie",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ie",
+      "properties": {
+        "countryCode": "IE",
+        "countryName": {
+          "full_name": "Poblacht na hÉireann",
+          "short_name": "Éire",
+          "full_name_zh": "爱尔兰共和国",
+          "short_name_zh": "爱尔兰",
+          "full_name_en": "Republic of Ireland",
+          "short_name_en": "Ireland"
+        },
+        "cc58Format": 76,
+        "tokenSymbol": "IEP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.centralbank.ie/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "ישראל (IL); CC58 77; שקל חדש (ILS). / 以色列公民链；编号77；以色列新谢克尔ILS。",
+      "name": "CitizenChainIL",
+      "id": "citizenchain-il",
+      "chainType": "Live",
+      "protocolId": "citizenchain-il",
+      "properties": {
+        "countryCode": "IL",
+        "countryName": {
+          "full_name": "מדינת ישראל",
+          "short_name": "ישראל",
+          "full_name_zh": "以色列国",
+          "short_name_zh": "以色列",
+          "full_name_en": "State of Israel",
+          "short_name_en": "Israel"
+        },
+        "cc58Format": 77,
+        "tokenSymbol": "ILS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.boi.org.il/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "العراق (IQ); CC58 78; دينار عراقي (IQD). / 伊拉克公民链；编号78；伊拉克第纳尔IQD。",
+      "name": "CitizenChainIQ",
+      "id": "citizenchain-iq",
+      "chainType": "Live",
+      "protocolId": "citizenchain-iq",
+      "properties": {
+        "countryCode": "IQ",
+        "countryName": {
+          "full_name": "جمهورية العراق",
+          "short_name": "العراق",
+          "full_name_zh": "伊拉克共和国",
+          "short_name_zh": "伊拉克",
+          "full_name_en": "Republic of Iraq",
+          "short_name_en": "Iraq"
+        },
+        "cc58Format": 78,
+        "tokenSymbol": "IQD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://cbi.iq/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Ísland (IS); CC58 79; íslensk króna (ISK). / 冰岛公民链；编号79；冰岛克朗ISK。",
+      "name": "CitizenChainIS",
+      "id": "citizenchain-is",
+      "chainType": "Live",
+      "protocolId": "citizenchain-is",
+      "properties": {
+        "countryCode": "IS",
+        "countryName": {
+          "full_name": "Ísland",
+          "short_name": "Ísland",
+          "full_name_zh": "冰岛",
+          "short_name_zh": "冰岛",
+          "full_name_en": "Iceland",
+          "short_name_en": "Iceland"
+        },
+        "cc58Format": 79,
+        "tokenSymbol": "ISK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cb.is/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Italia (IT); CC58 80; lira italiana (ITL). / 意大利公民链；编号80；意大利里拉ITL。",
+      "name": "CitizenChainIT",
+      "id": "citizenchain-it",
+      "chainType": "Live",
+      "protocolId": "citizenchain-it",
+      "properties": {
+        "countryCode": "IT",
+        "countryName": {
+          "full_name": "Repubblica italiana",
+          "short_name": "Italia",
+          "full_name_zh": "意大利共和国",
+          "short_name_zh": "意大利",
+          "full_name_en": "Italian Republic",
+          "short_name_en": "Italy"
+        },
+        "cc58Format": 80,
+        "tokenSymbol": "ITL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bancaditalia.it/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Jamaica (JM); CC58 81; Jamaican Dollar (JMD). / 牙买加公民链；编号81；牙买加元JMD。",
+      "name": "CitizenChainJM",
+      "id": "citizenchain-jm",
+      "chainType": "Live",
+      "protocolId": "citizenchain-jm",
+      "properties": {
+        "countryCode": "JM",
+        "countryName": {
+          "full_name": "Jamaica",
+          "short_name": "Jamaica",
+          "full_name_zh": "牙买加",
+          "short_name_zh": "牙买加",
+          "full_name_en": "Jamaica",
+          "short_name_en": "Jamaica"
+        },
+        "cc58Format": 81,
+        "tokenSymbol": "JMD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://boj.org.jm/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "الأردن (JO); CC58 82; دينار أردني (JOD). / 约旦公民链；编号82；约旦第纳尔JOD。",
+      "name": "CitizenChainJO",
+      "id": "citizenchain-jo",
+      "chainType": "Live",
+      "protocolId": "citizenchain-jo",
+      "properties": {
+        "countryCode": "JO",
+        "countryName": {
+          "full_name": "المملكة الأردنية الهاشمية",
+          "short_name": "الأردن",
+          "full_name_zh": "约旦哈希姆王国",
+          "short_name_zh": "约旦",
+          "full_name_en": "Hashemite Kingdom of Jordan",
+          "short_name_en": "Jordan"
+        },
+        "cc58Format": 82,
+        "tokenSymbol": "JOD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbj.gov.jo/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Kenya (KE); CC58 83; Shilingi ya Kenya (KES). / 肯尼亚公民链；编号83；肯尼亚先令KES。",
+      "name": "CitizenChainKE",
+      "id": "citizenchain-ke",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ke",
+      "properties": {
+        "countryCode": "KE",
+        "countryName": {
+          "full_name": "Republic of Kenya",
+          "short_name": "Kenya",
+          "full_name_zh": "肯尼亚共和国",
+          "short_name_zh": "肯尼亚",
+          "full_name_en": "Republic of Kenya",
+          "short_name_en": "Kenya"
+        },
+        "cc58Format": 83,
+        "tokenSymbol": "KES",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.centralbank.go.ke/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Кыргызстан (KG); CC58 84; Кыргызстан сому (KGS). / 吉尔吉斯斯坦公民链；编号84；吉尔吉斯斯坦索姆KGS。",
+      "name": "CitizenChainKG",
+      "id": "citizenchain-kg",
+      "chainType": "Live",
+      "protocolId": "citizenchain-kg",
+      "properties": {
+        "countryCode": "KG",
+        "countryName": {
+          "full_name": "Кыргыз Республикасы",
+          "short_name": "Кыргызстан",
+          "full_name_zh": "吉尔吉斯斯坦共和国",
+          "short_name_zh": "吉尔吉斯斯坦",
+          "full_name_en": "Kyrgyz Republic",
+          "short_name_en": "Kyrgyzstan"
+        },
+        "cc58Format": 84,
+        "tokenSymbol": "KGS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nbkr.kg/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "កម្ពុជា (KH); CC58 85; រៀល​កម្ពុជា (KHR). / 柬埔寨公民链；编号85；柬埔寨瑞尔KHR。",
+      "name": "CitizenChainKH",
+      "id": "citizenchain-kh",
+      "chainType": "Live",
+      "protocolId": "citizenchain-kh",
+      "properties": {
+        "countryCode": "KH",
+        "countryName": {
+          "full_name": "ព្រះរាជាណាចក្រកម្ពុជា",
+          "short_name": "Kâmpŭchéa",
+          "full_name_zh": "柬埔寨王国",
+          "short_name_zh": "柬埔寨",
+          "full_name_en": "Kingdom of Cambodia",
+          "short_name_en": "Cambodia"
+        },
+        "cc58Format": 85,
+        "tokenSymbol": "KHR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nbc.gov.kh/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Comores (KM); CC58 86; franc comorien (KMF). / 科摩罗公民链；编号86；科摩罗法郎KMF。",
+      "name": "CitizenChainKM",
+      "id": "citizenchain-km",
+      "chainType": "Live",
+      "protocolId": "citizenchain-km",
+      "properties": {
+        "countryCode": "KM",
+        "countryName": {
+          "full_name": "Udzima wa Komori",
+          "short_name": "Komori",
+          "full_name_zh": "科摩罗联盟",
+          "short_name_zh": "科摩罗",
+          "full_name_en": "Union of the Comoros",
+          "short_name_en": "Comoros"
+        },
+        "cc58Format": 86,
+        "tokenSymbol": "KMF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://banque-comores.km/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "조선민주주의인민공화국 (KP); CC58 87; 조선 민주주의 인민 공화국 원 (KPW). / 朝鲜公民链；编号87；朝鲜元KPW。",
+      "name": "CitizenChainKP",
+      "id": "citizenchain-kp",
+      "chainType": "Live",
+      "protocolId": "citizenchain-kp",
+      "properties": {
+        "countryCode": "KP",
+        "countryName": {
+          "full_name": "조선민주주의인민공화국",
+          "short_name": "조선",
+          "full_name_zh": "朝鲜人民民主共和国",
+          "short_name_zh": "朝鲜",
+          "full_name_en": "Democratic People's Republic of Korea",
+          "short_name_en": "North Korea"
+        },
+        "cc58Format": 87,
+        "tokenSymbol": "KPW",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.mfa.gov.kp/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "الكويت (KW); CC58 88; دينار كويتي (KWD). / 科威特公民链；编号88；科威特第纳尔KWD。",
+      "name": "CitizenChainKW",
+      "id": "citizenchain-kw",
+      "chainType": "Live",
+      "protocolId": "citizenchain-kw",
+      "properties": {
+        "countryCode": "KW",
+        "countryName": {
+          "full_name": "دولة الكويت",
+          "short_name": "الكويت",
+          "full_name_zh": "科威特国",
+          "short_name_zh": "科威特",
+          "full_name_en": "State of Kuwait",
+          "short_name_en": "Kuwait"
+        },
+        "cc58Format": 88,
+        "tokenSymbol": "KWD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbk.gov.kw/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Қазақстан (KZ); CC58 89; Қазақстан теңгесі (KZT). / 哈萨克斯坦公民链；编号89；哈萨克斯坦坚戈KZT。",
+      "name": "CitizenChainKZ",
+      "id": "citizenchain-kz",
+      "chainType": "Live",
+      "protocolId": "citizenchain-kz",
+      "properties": {
+        "countryCode": "KZ",
+        "countryName": {
+          "full_name": "Қазақстан Республикасы",
+          "short_name": "Қазақстан",
+          "full_name_zh": "哈萨克斯坦共和国",
+          "short_name_zh": "哈萨克斯坦",
+          "full_name_en": "Republic of Kazakhstan",
+          "short_name_en": "Kazakhstan"
+        },
+        "cc58Format": 89,
+        "tokenSymbol": "KZT",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://nationalbank.kz/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "ລາວ (LA); CC58 90; ລາວ ກີບ (LAK). / 老挝公民链；编号90；老挝基普LAK。",
+      "name": "CitizenChainLA",
+      "id": "citizenchain-la",
+      "chainType": "Live",
+      "protocolId": "citizenchain-la",
+      "properties": {
+        "countryCode": "LA",
+        "countryName": {
+          "full_name": "ສາທາລະນະ ຊາທິປະໄຕ ຄົນລາວ ຂອງ",
+          "short_name": "ສປປລາວ",
+          "full_name_zh": "老挝人民民主共和国",
+          "short_name_zh": "老挝",
+          "full_name_en": "Lao People's Democratic Republic",
+          "short_name_en": "Laos"
+        },
+        "cc58Format": 90,
+        "tokenSymbol": "LAK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://bol.gov.la/en/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "لبنان (LB); CC58 91; ليرة لبنانية (LBP). / 黎巴嫩公民链；编号91；黎巴嫩镑LBP。",
+      "name": "CitizenChainLB",
+      "id": "citizenchain-lb",
+      "chainType": "Live",
+      "protocolId": "citizenchain-lb",
+      "properties": {
+        "countryCode": "LB",
+        "countryName": {
+          "full_name": "الجمهورية اللبنانية",
+          "short_name": "لبنان",
+          "full_name_zh": "黎巴嫩共和国",
+          "short_name_zh": "黎巴嫩",
+          "full_name_en": "Lebanese Republic",
+          "short_name_en": "Lebanon"
+        },
+        "cc58Format": 91,
+        "tokenSymbol": "LBP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bdl.gov.lb/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "ශ්‍රී ලංකාව (LK); CC58 92; ශ්‍රී ලංකා රුපියල (LKR). / 斯里兰卡公民链；编号92；斯里兰卡卢比LKR。",
+      "name": "CitizenChainLK",
+      "id": "citizenchain-lk",
+      "chainType": "Live",
+      "protocolId": "citizenchain-lk",
+      "properties": {
+        "countryCode": "LK",
+        "countryName": {
+          "full_name": "ශ්‍රී ලංකා ප්‍රජාතාන්ත්‍රික සමාජවාදී ජනරජය",
+          "short_name": "ශ්‍රී ලංකාව",
+          "full_name_zh": "斯里兰卡民主社会主义共和国",
+          "short_name_zh": "斯里兰卡",
+          "full_name_en": "Democratic Socialist Republic of Sri Lanka",
+          "short_name_en": "Sri Lanka"
+        },
+        "cc58Format": 92,
+        "tokenSymbol": "LKR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbsl.gov.lk/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Liberia (LR); CC58 93; Liberian Dollar (LRD). / 利比里亚公民链；编号93；利比里亚元LRD。",
+      "name": "CitizenChainLR",
+      "id": "citizenchain-lr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-lr",
+      "properties": {
+        "countryCode": "LR",
+        "countryName": {
+          "full_name": "Republic of Liberia",
+          "short_name": "Liberia",
+          "full_name_zh": "利比里亚共和国",
+          "short_name_zh": "利比里亚",
+          "full_name_en": "Republic of Liberia",
+          "short_name_en": "Liberia"
+        },
+        "cc58Format": 93,
+        "tokenSymbol": "LRD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbl.org.lr/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Lesotho (LS); CC58 94; LSL. / 莱索托公民链；编号94；莱索托洛蒂LSL。",
+      "name": "CitizenChainLS",
+      "id": "citizenchain-ls",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ls",
+      "properties": {
+        "countryCode": "LS",
+        "countryName": {
+          "full_name": "Kingdom of Lesotho",
+          "short_name": "Lesotho",
+          "full_name_zh": "莱索托王国",
+          "short_name_zh": "莱索托",
+          "full_name_en": "Kingdom of Lesotho",
+          "short_name_en": "Lesotho"
+        },
+        "cc58Format": 94,
+        "tokenSymbol": "LSL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://centralbank.org.ls/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Lietuva (LT); CC58 95; Lietuvos litas (LTL). / 立陶宛公民链；编号95；立陶宛立特LTL。",
+      "name": "CitizenChainLT",
+      "id": "citizenchain-lt",
+      "chainType": "Live",
+      "protocolId": "citizenchain-lt",
+      "properties": {
+        "countryCode": "LT",
+        "countryName": {
+          "full_name": "Lietuvos Respublikos",
+          "short_name": "Lietuva",
+          "full_name_zh": "立陶宛共和国",
+          "short_name_zh": "立陶宛",
+          "full_name_en": "Republic of Lithuania",
+          "short_name_en": "Lithuania"
+        },
+        "cc58Format": 95,
+        "tokenSymbol": "LTL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.lb.lt/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Lëtzebuerg (LU); CC58 96; Lëtzebuerger Frang (LUF). / 卢森堡公民链；编号96；卢森堡法郎LUF。",
+      "name": "CitizenChainLU",
+      "id": "citizenchain-lu",
+      "chainType": "Live",
+      "protocolId": "citizenchain-lu",
+      "properties": {
+        "countryCode": "LU",
+        "countryName": {
+          "full_name": "Groussherzogtum Lëtzebuerg",
+          "short_name": "Lëtzebuerg",
+          "full_name_zh": "卢森堡大公国",
+          "short_name_zh": "卢森堡",
+          "full_name_en": "Grand Duchy of Luxembourg",
+          "short_name_en": "Luxembourg"
+        },
+        "cc58Format": 96,
+        "tokenSymbol": "LUF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcl.lu/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Latvija (LV); CC58 97; Latvijas lats (LVL). / 拉脱维亚公民链；编号97；拉脱维亚拉特LVL。",
+      "name": "CitizenChainLV",
+      "id": "citizenchain-lv",
+      "chainType": "Live",
+      "protocolId": "citizenchain-lv",
+      "properties": {
+        "countryCode": "LV",
+        "countryName": {
+          "full_name": "Latvijas Republikas",
+          "short_name": "Latvija",
+          "full_name_zh": "拉脱维亚共和国",
+          "short_name_zh": "拉脱维亚",
+          "full_name_en": "Republic of Latvia",
+          "short_name_en": "Latvia"
+        },
+        "cc58Format": 97,
+        "tokenSymbol": "LVL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bank.lv/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "ليبيا (LY); CC58 98; دينار ليبي (LYD). / 利比亚公民链；编号98；利比亚第纳尔LYD。",
+      "name": "CitizenChainLY",
+      "id": "citizenchain-ly",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ly",
+      "properties": {
+        "countryCode": "LY",
+        "countryName": {
+          "full_name": "الدولة ليبيا",
+          "short_name": "ليبيا",
+          "full_name_zh": "利比亚国",
+          "short_name_zh": "利比亚",
+          "full_name_en": "State of Libya",
+          "short_name_en": "Libya"
+        },
+        "cc58Format": 98,
+        "tokenSymbol": "LYD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://cbl.gov.ly/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Republica Moldova (MD); CC58 99; leu moldovenesc (MDL). / 摩尔多瓦公民链；编号99；摩尔多瓦列伊MDL。",
+      "name": "CitizenChainMD",
+      "id": "citizenchain-md",
+      "chainType": "Live",
+      "protocolId": "citizenchain-md",
+      "properties": {
+        "countryCode": "MD",
+        "countryName": {
+          "full_name": "Republica Moldova",
+          "short_name": "Moldova",
+          "full_name_zh": "摩尔多瓦共和国",
+          "short_name_zh": "摩尔多瓦",
+          "full_name_en": "Republic of Moldova",
+          "short_name_en": "Moldova"
+        },
+        "cc58Format": 99,
+        "tokenSymbol": "MDL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bnm.md/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Madagasikara (MG); CC58 100; Ariary (MGA). / 马达加斯加公民链；编号100；马达加斯加阿里亚里MGA。",
+      "name": "CitizenChainMG",
+      "id": "citizenchain-mg",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mg",
+      "properties": {
+        "countryCode": "MG",
+        "countryName": {
+          "full_name": "Repoblikan'i Madagasikara",
+          "short_name": "Madagasikara",
+          "full_name_zh": "马达加斯加共和国",
+          "short_name_zh": "马达加斯加",
+          "full_name_en": "Republic of Madagascar",
+          "short_name_en": "Madagascar"
+        },
+        "cc58Format": 100,
+        "tokenSymbol": "MGA",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.banky-foibe.mg/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Северна Македонија (MK); CC58 101; Македонски денар (MKD). / 北马其顿公民链；编号101；马其顿第纳尔MKD。",
+      "name": "CitizenChainMK",
+      "id": "citizenchain-mk",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mk",
+      "properties": {
+        "countryCode": "MK",
+        "countryName": {
+          "full_name": "Република Северна Македонија",
+          "short_name": "Македонија",
+          "full_name_zh": "北馬其頓共和國",
+          "short_name_zh": "北馬其頓",
+          "full_name_en": "Republic of North Macedonia",
+          "short_name_en": "North Macedonia"
+        },
+        "cc58Format": 101,
+        "tokenSymbol": "MKD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nbrm.mk/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Mali (ML); CC58 102; franc malien (MLF). / 马里公民链；编号102；马里法郎MLF。",
+      "name": "CitizenChainML",
+      "id": "citizenchain-ml",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ml",
+      "properties": {
+        "countryCode": "ML",
+        "countryName": {
+          "full_name": "République du Mali",
+          "short_name": "Mali",
+          "full_name_zh": "马里共和国",
+          "short_name_zh": "马里",
+          "full_name_en": "Republic of Mali",
+          "short_name_en": "Mali"
+        },
+        "cc58Format": 102,
+        "tokenSymbol": "MLF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bceao.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "မြန်မာ (MM); CC58 103; မြန်မာ ကျပ် (MMK). / 缅甸公民链；编号103；缅甸元MMK。",
+      "name": "CitizenChainMM",
+      "id": "citizenchain-mm",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mm",
+      "properties": {
+        "countryCode": "MM",
+        "countryName": {
+          "full_name": "ပြည်ထောင်စု သမ္မတ မြန်မာနိုင်ငံတော်",
+          "short_name": "မြန်မာ",
+          "full_name_zh": "缅甸联邦共和国",
+          "short_name_zh": "缅甸",
+          "full_name_en": "Republic of the Union of Myanmar",
+          "short_name_en": "Myanmar"
+        },
+        "cc58Format": 103,
+        "tokenSymbol": "MMK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbm.gov.mm/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Монгол (MN); CC58 104; Монгол төгрөг (MNT). / 蒙古公民链；编号104；蒙古图格里克MNT。",
+      "name": "CitizenChainMN",
+      "id": "citizenchain-mn",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mn",
+      "properties": {
+        "countryCode": "MN",
+        "countryName": {
+          "full_name": "Монгол улс",
+          "short_name": "Монгол улс",
+          "full_name_zh": "蒙古",
+          "short_name_zh": "蒙古",
+          "full_name_en": "Mongolia",
+          "short_name_en": "Mongolia"
+        },
+        "cc58Format": 104,
+        "tokenSymbol": "MNT",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.mongolbank.mn/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "موريتانيا (MR); CC58 105; أوقية موريتانية (MRU). / 毛里塔尼亚公民链；编号105；毛里塔尼亚乌吉亚MRU。",
+      "name": "CitizenChainMR",
+      "id": "citizenchain-mr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mr",
+      "properties": {
+        "countryCode": "MR",
+        "countryName": {
+          "full_name": "الجمهورية الإسلامية الموريتانية",
+          "short_name": "موريتانيا",
+          "full_name_zh": "毛里塔尼亚伊斯兰共和国",
+          "short_name_zh": "毛里塔尼亚",
+          "full_name_en": "Islamic Republic of Mauritania",
+          "short_name_en": "Mauritania"
+        },
+        "cc58Format": 105,
+        "tokenSymbol": "MRU",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcm.mr/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Malta (MT); CC58 106; Lira Maltija (MTL). / 马耳他公民链；编号106；马耳他里拉MTL。",
+      "name": "CitizenChainMT",
+      "id": "citizenchain-mt",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mt",
+      "properties": {
+        "countryCode": "MT",
+        "countryName": {
+          "full_name": "Repubblika ta ' Malta",
+          "short_name": "Malta",
+          "full_name_zh": "马耳他共和国",
+          "short_name_zh": "马耳他",
+          "full_name_en": "Republic of Malta",
+          "short_name_en": "Malta"
+        },
+        "cc58Format": 106,
+        "tokenSymbol": "MTL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.centralbankmalta.org/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Moris (MU); CC58 107; roupi morisien (MUR). / 毛里求斯公民链；编号107；毛里求斯卢比MUR。",
+      "name": "CitizenChainMU",
+      "id": "citizenchain-mu",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mu",
+      "properties": {
+        "countryCode": "MU",
+        "countryName": {
+          "full_name": "Republik Moris",
+          "short_name": "Moris",
+          "full_name_zh": "毛里求斯共和国",
+          "short_name_zh": "毛里求斯",
+          "full_name_en": "Republic of Mauritius",
+          "short_name_en": "Mauritius"
+        },
+        "cc58Format": 107,
+        "tokenSymbol": "MUR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bom.mu/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "ދިވެހިރާއްޖެ (MV); CC58 108; MVR. / 马尔代夫公民链；编号108；马尔代夫卢菲亚MVR。",
+      "name": "CitizenChainMV",
+      "id": "citizenchain-mv",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mv",
+      "properties": {
+        "countryCode": "MV",
+        "countryName": {
+          "full_name": "ދިވެހިރާއްޖޭގެ ޖުމްހޫރިއްޔާ",
+          "short_name": "ދިވެހިރާއްޖޭގެ",
+          "full_name_zh": "马尔代夫共和国",
+          "short_name_zh": "马尔代夫",
+          "full_name_en": "Republic of the Maldives",
+          "short_name_en": "Maldives"
+        },
+        "cc58Format": 108,
+        "tokenSymbol": "MVR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.mma.gov.mv/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Malawi (MW); CC58 109; Malawian Kwacha (MWK). / 马拉维公民链；编号109；马拉维克瓦查MWK。",
+      "name": "CitizenChainMW",
+      "id": "citizenchain-mw",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mw",
+      "properties": {
+        "countryCode": "MW",
+        "countryName": {
+          "full_name": "Chalo cha Malawi, Dziko la Malaŵi",
+          "short_name": "Malaŵi",
+          "full_name_zh": "马拉维共和国",
+          "short_name_zh": "马拉维",
+          "full_name_en": "Republic of Malawi",
+          "short_name_en": "Malawi"
+        },
+        "cc58Format": 109,
+        "tokenSymbol": "MWK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.rbm.mw/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "México (MX); CC58 110; peso mexicano (MXN). / 墨西哥公民链；编号110；墨西哥比索MXN。",
+      "name": "CitizenChainMX",
+      "id": "citizenchain-mx",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mx",
+      "properties": {
+        "countryCode": "MX",
+        "countryName": {
+          "full_name": "Estados Unidos Mexicanos",
+          "short_name": "México",
+          "full_name_zh": "墨西哥合众国",
+          "short_name_zh": "墨西哥",
+          "full_name_en": "United Mexican States",
+          "short_name_en": "Mexico"
+        },
+        "cc58Format": 110,
+        "tokenSymbol": "MXN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.banxico.org.mx/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Malaysia (MY); CC58 111; Ringgit Malaysia (MYR). / 马来西亚公民链；编号111；马来西亚林吉特MYR。",
+      "name": "CitizenChainMY",
+      "id": "citizenchain-my",
+      "chainType": "Live",
+      "protocolId": "citizenchain-my",
+      "properties": {
+        "countryCode": "MY",
+        "countryName": {
+          "full_name": "مليسيا",
+          "short_name": "مليسيا",
+          "full_name_zh": "马来西亚",
+          "short_name_zh": "马来西亚",
+          "full_name_en": "Malaysia",
+          "short_name_en": "Malaysia"
+        },
+        "cc58Format": 111,
+        "tokenSymbol": "MYR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bnm.gov.my/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Moçambique (MZ); CC58 112; Metical moçambicano (MZN). / 莫桑比克公民链；编号112；莫桑比克美提卡MZN。",
+      "name": "CitizenChainMZ",
+      "id": "citizenchain-mz",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mz",
+      "properties": {
+        "countryCode": "MZ",
+        "countryName": {
+          "full_name": "República de Moçambique",
+          "short_name": "Moçambique",
+          "full_name_zh": "莫桑比克共和国",
+          "short_name_zh": "莫桑比克",
+          "full_name_en": "Republic of Mozambique",
+          "short_name_en": "Mozambique"
+        },
+        "cc58Format": 112,
+        "tokenSymbol": "MZN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bancomoc.mz/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Namibia (NA); CC58 113; Namibian Dollar (NAD). / 纳米比亚公民链；编号113；纳米比亚元NAD。",
+      "name": "CitizenChainNA",
+      "id": "citizenchain-na",
+      "chainType": "Live",
+      "protocolId": "citizenchain-na",
+      "properties": {
+        "countryCode": "NA",
+        "countryName": {
+          "full_name": "Republic of Namibia",
+          "short_name": "Namibia",
+          "full_name_zh": "纳米比亚共和国",
+          "short_name_zh": "纳米比亚",
+          "full_name_en": "Republic of Namibia",
+          "short_name_en": "Namibia"
+        },
+        "cc58Format": 113,
+        "tokenSymbol": "NAD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bon.com.na/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Nigeria (NG); CC58 114; Nigerian Naira (NGN). / 尼日利亚公民链；编号114；尼日利亚奈拉NGN。",
+      "name": "CitizenChainNG",
+      "id": "citizenchain-ng",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ng",
+      "properties": {
+        "countryCode": "NG",
+        "countryName": {
+          "full_name": "Federal Republic of Nigeria",
+          "short_name": "Nigeria",
+          "full_name_zh": "尼日利亚联邦共和国",
+          "short_name_zh": "尼日利亚",
+          "full_name_en": "Federal Republic of Nigeria",
+          "short_name_en": "Nigeria"
+        },
+        "cc58Format": 114,
+        "tokenSymbol": "NGN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbn.gov.ng/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Nicaragua (NI); CC58 115; córdoba oro (NIO). / 尼加拉瓜公民链；编号115；尼加拉瓜科多巴NIO。",
+      "name": "CitizenChainNI",
+      "id": "citizenchain-ni",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ni",
+      "properties": {
+        "countryCode": "NI",
+        "countryName": {
+          "full_name": "República de Nicaragua",
+          "short_name": "Nicaragua",
+          "full_name_zh": "尼加拉瓜共和国",
+          "short_name_zh": "尼加拉瓜",
+          "full_name_en": "Republic of Nicaragua",
+          "short_name_en": "Nicaragua"
+        },
+        "cc58Format": 115,
+        "tokenSymbol": "NIO",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcn.gob.ni/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Nederland (NL); CC58 116; Nederlandse gulden (NLG). / 荷兰公民链；编号116；荷兰盾NLG。",
+      "name": "CitizenChainNL",
+      "id": "citizenchain-nl",
+      "chainType": "Live",
+      "protocolId": "citizenchain-nl",
+      "properties": {
+        "countryCode": "NL",
+        "countryName": {
+          "full_name": "Koninkrijk der Nederlanden",
+          "short_name": "Nederland",
+          "full_name_zh": "荷兰",
+          "short_name_zh": "荷兰",
+          "full_name_en": "Kingdom of the Netherlands",
+          "short_name_en": "Netherlands"
+        },
+        "cc58Format": 116,
+        "tokenSymbol": "NLG",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.dnb.nl/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Norge (NO); CC58 117; norske kroner (NOK). / 挪威公民链；编号117；挪威克朗NOK。",
+      "name": "CitizenChainNO",
+      "id": "citizenchain-no",
+      "chainType": "Live",
+      "protocolId": "citizenchain-no",
+      "properties": {
+        "countryCode": "NO",
+        "countryName": {
+          "full_name": "Kongeriket Norge",
+          "short_name": "Norge",
+          "full_name_zh": "挪威王国",
+          "short_name_zh": "挪威",
+          "full_name_en": "Kingdom of Norway",
+          "short_name_en": "Norway"
+        },
+        "cc58Format": 117,
+        "tokenSymbol": "NOK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.norges-bank.no/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "नेपाल (NP); CC58 118; नेपाली रूपैयाँ (NPR). / 尼泊尔公民链；编号118；尼泊尔卢比NPR。",
+      "name": "CitizenChainNP",
+      "id": "citizenchain-np",
+      "chainType": "Live",
+      "protocolId": "citizenchain-np",
+      "properties": {
+        "countryCode": "NP",
+        "countryName": {
+          "full_name": "नेपाल संघीय लोकतान्त्रिक गणतन्त्र",
+          "short_name": "नेपाल",
+          "full_name_zh": "尼泊尔联邦民主共和国",
+          "short_name_zh": "尼泊尔",
+          "full_name_en": "Federal Democratic Republic of Nepal",
+          "short_name_en": "Nepal"
+        },
+        "cc58Format": 118,
+        "tokenSymbol": "NPR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nrb.org.np/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "عُمان (OM); CC58 119; ريال عماني (OMR). / 阿曼公民链；编号119；阿曼里亚尔OMR。",
+      "name": "CitizenChainOM",
+      "id": "citizenchain-om",
+      "chainType": "Live",
+      "protocolId": "citizenchain-om",
+      "properties": {
+        "countryCode": "OM",
+        "countryName": {
+          "full_name": "سلطنة عمان",
+          "short_name": "عمان",
+          "full_name_zh": "阿曼苏丹国",
+          "short_name_zh": "阿曼",
+          "full_name_en": "Sultanate of Oman",
+          "short_name_en": "Oman"
+        },
+        "cc58Format": 119,
+        "tokenSymbol": "OMR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://cbo.gov.om/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Panamá (PA); CC58 120; balboa panameño (PAB). / 巴拿马公民链；编号120；巴拿马巴波亚PAB。",
+      "name": "CitizenChainPA",
+      "id": "citizenchain-pa",
+      "chainType": "Live",
+      "protocolId": "citizenchain-pa",
+      "properties": {
+        "countryCode": "PA",
+        "countryName": {
+          "full_name": "República de Panamá",
+          "short_name": "Panamá",
+          "full_name_zh": "巴拿马共和国",
+          "short_name_zh": "巴拿马",
+          "full_name_en": "Republic of Panama",
+          "short_name_en": "Panama"
+        },
+        "cc58Format": 120,
+        "tokenSymbol": "PAB",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.superbancos.gob.pa/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Perú (PE); CC58 121; sol peruano (PEN). / 秘鲁公民链；编号121；秘鲁索尔PEN。",
+      "name": "CitizenChainPE",
+      "id": "citizenchain-pe",
+      "chainType": "Live",
+      "protocolId": "citizenchain-pe",
+      "properties": {
+        "countryCode": "PE",
+        "countryName": {
+          "full_name": "República del Perú",
+          "short_name": "Perú",
+          "full_name_zh": "秘鲁共和国",
+          "short_name_zh": "秘鲁",
+          "full_name_en": "Republic of Peru",
+          "short_name_en": "Peru"
+        },
+        "cc58Format": 121,
+        "tokenSymbol": "PEN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcrp.gob.pe/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Papua New Guinea (PG); CC58 122; Papua New Guinean Kina (PGK). / 巴布亚新几内亚公民链；编号122；巴布亚新几内亚基那PGK。",
+      "name": "CitizenChainPG",
+      "id": "citizenchain-pg",
+      "chainType": "Live",
+      "protocolId": "citizenchain-pg",
+      "properties": {
+        "countryCode": "PG",
+        "countryName": {
+          "full_name": "Independen Stet bilong Papua Niugini",
+          "short_name": "Papua Niugini",
+          "full_name_zh": "巴布亚新几内亚",
+          "short_name_zh": "巴布亚新几内亚",
+          "full_name_en": "Independent State of Papua New Guinea",
+          "short_name_en": "Papua New Guinea"
+        },
+        "cc58Format": 122,
+        "tokenSymbol": "PGK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bankpng.gov.pg/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Pilipinas (PH); CC58 123; Piso ng Pilipinas (PHP). / 菲律宾公民链；编号123；菲律宾比索PHP。",
+      "name": "CitizenChainPH",
+      "id": "citizenchain-ph",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ph",
+      "properties": {
+        "countryCode": "PH",
+        "countryName": {
+          "full_name": "Republic of the Philippines",
+          "short_name": "Pilipinas",
+          "full_name_zh": "菲律宾共和国",
+          "short_name_zh": "菲律宾",
+          "full_name_en": "Republic of the Philippines",
+          "short_name_en": "Philippines"
+        },
+        "cc58Format": 123,
+        "tokenSymbol": "PHP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bsp.gov.ph/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "پاکستان (PK); CC58 124; پاکستانی روپیہ (PKR). / 巴基斯坦公民链；编号124；巴基斯坦卢比PKR。",
+      "name": "CitizenChainPK",
+      "id": "citizenchain-pk",
+      "chainType": "Live",
+      "protocolId": "citizenchain-pk",
+      "properties": {
+        "countryCode": "PK",
+        "countryName": {
+          "full_name": "اسلامی جمہوریۂ پاكستان",
+          "short_name": "پاكستان",
+          "full_name_zh": "巴基斯坦伊斯兰共和国",
+          "short_name_zh": "巴基斯坦",
+          "full_name_en": "Islamic Republic of Pakistan",
+          "short_name_en": "Pakistan"
+        },
+        "cc58Format": 124,
+        "tokenSymbol": "PKR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.sbp.org.pk/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Polska (PL); CC58 125; złoty polski (PLN). / 波兰公民链；编号125；波兰兹罗提PLN。",
+      "name": "CitizenChainPL",
+      "id": "citizenchain-pl",
+      "chainType": "Live",
+      "protocolId": "citizenchain-pl",
+      "properties": {
+        "countryCode": "PL",
+        "countryName": {
+          "full_name": "Rzeczpospolita Polska",
+          "short_name": "Polska",
+          "full_name_zh": "波兰共和国",
+          "short_name_zh": "波兰",
+          "full_name_en": "Republic of Poland",
+          "short_name_en": "Poland"
+        },
+        "cc58Format": 125,
+        "tokenSymbol": "PLN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nbp.pl/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Portugal (PT); CC58 126; Escudo português (PTE). / 葡萄牙公民链；编号126；葡萄牙埃斯库多PTE。",
+      "name": "CitizenChainPT",
+      "id": "citizenchain-pt",
+      "chainType": "Live",
+      "protocolId": "citizenchain-pt",
+      "properties": {
+        "countryCode": "PT",
+        "countryName": {
+          "full_name": "República Portuguesa",
+          "short_name": "Portugal",
+          "full_name_zh": "葡萄牙共和国",
+          "short_name_zh": "葡萄牙",
+          "full_name_en": "Portuguese Republic",
+          "short_name_en": "Portugal"
+        },
+        "cc58Format": 126,
+        "tokenSymbol": "PTE",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bportugal.pt/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Paraguay (PY); CC58 127; guaraní paraguayo (PYG). / 巴拉圭公民链；编号127；巴拉圭瓜拉尼PYG。",
+      "name": "CitizenChainPY",
+      "id": "citizenchain-py",
+      "chainType": "Live",
+      "protocolId": "citizenchain-py",
+      "properties": {
+        "countryCode": "PY",
+        "countryName": {
+          "full_name": "República de Paraguay",
+          "short_name": "Paraguay",
+          "full_name_zh": "巴拉圭共和国",
+          "short_name_zh": "巴拉圭",
+          "full_name_en": "Republic of Paraguay",
+          "short_name_en": "Paraguay"
+        },
+        "cc58Format": 127,
+        "tokenSymbol": "PYG",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcp.gov.py/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "قطر (QA); CC58 128; ريال قطري (QAR). / 卡塔尔公民链；编号128；卡塔尔里亚尔QAR。",
+      "name": "CitizenChainQA",
+      "id": "citizenchain-qa",
+      "chainType": "Live",
+      "protocolId": "citizenchain-qa",
+      "properties": {
+        "countryCode": "QA",
+        "countryName": {
+          "full_name": "دولة قطر",
+          "short_name": "قطر",
+          "full_name_zh": "卡塔尔国",
+          "short_name_zh": "卡塔尔",
+          "full_name_en": "State of Qatar",
+          "short_name_en": "Qatar"
+        },
+        "cc58Format": 128,
+        "tokenSymbol": "QAR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.qcb.gov.qa/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "România (RO); CC58 129; leu românesc (RON). / 罗马尼亚公民链；编号129；罗马尼亚列伊RON。",
+      "name": "CitizenChainRO",
+      "id": "citizenchain-ro",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ro",
+      "properties": {
+        "countryCode": "RO",
+        "countryName": {
+          "full_name": "România",
+          "short_name": "România",
+          "full_name_zh": "罗马尼亚",
+          "short_name_zh": "罗马尼亚",
+          "full_name_en": "Romania",
+          "short_name_en": "Romania"
+        },
+        "cc58Format": 129,
+        "tokenSymbol": "RON",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bnro.ro/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Србија (RS); CC58 130; српски динар (RSD). / 塞尔维亚公民链；编号130；塞尔维亚第纳尔RSD。",
+      "name": "CitizenChainRS",
+      "id": "citizenchain-rs",
+      "chainType": "Live",
+      "protocolId": "citizenchain-rs",
+      "properties": {
+        "countryCode": "RS",
+        "countryName": {
+          "full_name": "Република Србија",
+          "short_name": "Србија",
+          "full_name_zh": "塞尔维亚共和国",
+          "short_name_zh": "塞尔维亚",
+          "full_name_en": "Republic of Serbia",
+          "short_name_en": "Serbia"
+        },
+        "cc58Format": 130,
+        "tokenSymbol": "RSD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://nbs.rs/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Россия (RU); CC58 131; российский рубль (RUB). / 俄罗斯公民链；编号131；俄罗斯卢布RUB。",
+      "name": "CitizenChainRU",
+      "id": "citizenchain-ru",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ru",
+      "properties": {
+        "countryCode": "RU",
+        "countryName": {
+          "full_name": "Российская Федерация",
+          "short_name": "Россия",
+          "full_name_zh": "俄罗斯联邦",
+          "short_name_zh": "俄罗斯",
+          "full_name_en": "Russian Federation",
+          "short_name_en": "Russia"
+        },
+        "cc58Format": 131,
+        "tokenSymbol": "RUB",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbr.ru/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "U Rwanda (RW); CC58 132; RWF. / 卢旺达公民链；编号132；卢旺达法郎RWF。",
+      "name": "CitizenChainRW",
+      "id": "citizenchain-rw",
+      "chainType": "Live",
+      "protocolId": "citizenchain-rw",
+      "properties": {
+        "countryCode": "RW",
+        "countryName": {
+          "full_name": "Repubulika y'u Rwanda",
+          "short_name": "Rwanda",
+          "full_name_zh": "卢旺达共和国",
+          "short_name_zh": "卢旺达",
+          "full_name_en": "Republic of Rwanda",
+          "short_name_en": "Rwanda"
+        },
+        "cc58Format": 132,
+        "tokenSymbol": "RWF",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bnr.rw/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Solomon Islands (SB); CC58 133; Solomon Islands Dollar (SBD). / 所罗门群岛公民链；编号133；所罗门群岛元SBD。",
+      "name": "CitizenChainSB",
+      "id": "citizenchain-sb",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sb",
+      "properties": {
+        "countryCode": "SB",
+        "countryName": {
+          "full_name": "Solomon Islands",
+          "short_name": "Solomon Islands",
+          "full_name_zh": "所罗门群岛",
+          "short_name_zh": "所罗门群岛",
+          "full_name_en": "Solomon Islands",
+          "short_name_en": "Solomon Islands"
+        },
+        "cc58Format": 133,
+        "tokenSymbol": "SBD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbsi.com.sb/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Seychelles (SC); CC58 134; Seychellois Rupee (SCR). / 塞舌尔公民链；编号134；塞舌尔卢比SCR。",
+      "name": "CitizenChainSC",
+      "id": "citizenchain-sc",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sc",
+      "properties": {
+        "countryCode": "SC",
+        "countryName": {
+          "full_name": "Repiblik Sesel",
+          "short_name": "Sesel",
+          "full_name_zh": "塞舌尔共和国",
+          "short_name_zh": "塞舌尔",
+          "full_name_en": "Republic of Seychelles",
+          "short_name_en": "Seychelles"
+        },
+        "cc58Format": 134,
+        "tokenSymbol": "SCR",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbs.sc/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "السودان (SD); CC58 135; جنيه سوداني (SDG). / 苏丹公民链；编号135；苏丹镑SDG。",
+      "name": "CitizenChainSD",
+      "id": "citizenchain-sd",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sd",
+      "properties": {
+        "countryCode": "SD",
+        "countryName": {
+          "full_name": "جمهورية السودان",
+          "short_name": "السودان",
+          "full_name_zh": "苏丹共和国",
+          "short_name_zh": "苏丹",
+          "full_name_en": "Republic of the Sudan",
+          "short_name_en": "Sudan"
+        },
+        "cc58Format": 135,
+        "tokenSymbol": "SDG",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://cbos.gov.sd/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Sverige (SE); CC58 136; svensk krona (SEK). / 瑞典公民链；编号136；瑞典克朗SEK。",
+      "name": "CitizenChainSE",
+      "id": "citizenchain-se",
+      "chainType": "Live",
+      "protocolId": "citizenchain-se",
+      "properties": {
+        "countryCode": "SE",
+        "countryName": {
+          "full_name": "Konungariket Sverige",
+          "short_name": "Sverige",
+          "full_name_zh": "瑞典王国",
+          "short_name_zh": "瑞典",
+          "full_name_en": "Kingdom of Sweden",
+          "short_name_en": "Sweden"
+        },
+        "cc58Format": 136,
+        "tokenSymbol": "SEK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.riksbank.se/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Slovenija (SI); CC58 137; slovenski tolar (SIT). / 斯洛文尼亚公民链；编号137；斯洛文尼亚托拉尔SIT。",
+      "name": "CitizenChainSI",
+      "id": "citizenchain-si",
+      "chainType": "Live",
+      "protocolId": "citizenchain-si",
+      "properties": {
+        "countryCode": "SI",
+        "countryName": {
+          "full_name": "Republika Slovenija",
+          "short_name": "Slovenija",
+          "full_name_zh": "斯洛文尼亚共和国",
+          "short_name_zh": "斯洛文尼亚",
+          "full_name_en": "Republic of Slovenia",
+          "short_name_en": "Slovenia"
+        },
+        "cc58Format": 137,
+        "tokenSymbol": "SIT",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bsi.si/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Slovensko (SK); CC58 138; slovenská koruna (SKK). / 斯洛伐克公民链；编号138；斯洛伐克克朗SKK。",
+      "name": "CitizenChainSK",
+      "id": "citizenchain-sk",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sk",
+      "properties": {
+        "countryCode": "SK",
+        "countryName": {
+          "full_name": "Slovenská republika",
+          "short_name": "Slovensko",
+          "full_name_zh": "斯洛伐克共和国",
+          "short_name_zh": "斯洛伐克",
+          "full_name_en": "Slovak Republic",
+          "short_name_en": "Slovakia"
+        },
+        "cc58Format": 138,
+        "tokenSymbol": "SKK",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nbs.sk/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Sierra Leone (SL); CC58 139; Sierra Leonean Leone (SLE). / 塞拉利昂公民链；编号139；塞拉利昂新利昂SLE。",
+      "name": "CitizenChainSL",
+      "id": "citizenchain-sl",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sl",
+      "properties": {
+        "countryCode": "SL",
+        "countryName": {
+          "full_name": "Republic of Sierra Leone",
+          "short_name": "Sierra Leone",
+          "full_name_zh": "塞拉利昂共和国",
+          "short_name_zh": "塞拉利昂",
+          "full_name_en": "Republic of Sierra Leone",
+          "short_name_en": "Sierra Leone"
+        },
+        "cc58Format": 139,
+        "tokenSymbol": "SLE",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://bsl.gov.sl/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Soomaaliya (SO); CC58 140; Shilingka Soomaaliya (SOS). / 索马里公民链；编号140；索马里先令SOS。",
+      "name": "CitizenChainSO",
+      "id": "citizenchain-so",
+      "chainType": "Live",
+      "protocolId": "citizenchain-so",
+      "properties": {
+        "countryCode": "SO",
+        "countryName": {
+          "full_name": "Jamhuuriyadda Federaalka Soomaaliya",
+          "short_name": "Soomaaliya",
+          "full_name_zh": "索马里共和国",
+          "short_name_zh": "索马里",
+          "full_name_en": "Federal Republic of Somalia",
+          "short_name_en": "Somalia"
+        },
+        "cc58Format": 140,
+        "tokenSymbol": "SOS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://centralbank.gov.so/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Suriname (SR); CC58 141; Surinaamse dollar (SRD). / 苏里南公民链；编号141；苏里南元SRD。",
+      "name": "CitizenChainSR",
+      "id": "citizenchain-sr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sr",
+      "properties": {
+        "countryCode": "SR",
+        "countryName": {
+          "full_name": "Republiek Suriname",
+          "short_name": "Suriname",
+          "full_name_zh": "苏里南共和国",
+          "short_name_zh": "苏里南",
+          "full_name_en": "Republic of Suriname",
+          "short_name_en": "Suriname"
+        },
+        "cc58Format": 141,
+        "tokenSymbol": "SRD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbvs.sr/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "South Sudan (SS); CC58 142; South Sudanese Pound (SSP). / 南苏丹公民链；编号142；南苏丹镑SSP。",
+      "name": "CitizenChainSS",
+      "id": "citizenchain-ss",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ss",
+      "properties": {
+        "countryCode": "SS",
+        "countryName": {
+          "full_name": "Republic of South Sudan",
+          "short_name": "South Sudan",
+          "full_name_zh": "南苏丹共和国",
+          "short_name_zh": "南苏丹",
+          "full_name_en": "Republic of South Sudan",
+          "short_name_en": "South Sudan"
+        },
+        "cc58Format": 142,
+        "tokenSymbol": "SSP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.boss.gov.ss/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "São Tomé e Príncipe (ST); CC58 143; Dobra de São Tomé e Príncipe (STN). / 圣多美和普林西比公民链；编号143；圣多美和普林西比多布拉STN。",
+      "name": "CitizenChainST",
+      "id": "citizenchain-st",
+      "chainType": "Live",
+      "protocolId": "citizenchain-st",
+      "properties": {
+        "countryCode": "ST",
+        "countryName": {
+          "full_name": "República Democrática do São Tomé e Príncipe",
+          "short_name": "São Tomé e Príncipe",
+          "full_name_zh": "圣多美和普林西比民主共和国",
+          "short_name_zh": "圣多美和普林西比",
+          "full_name_en": "Democratic Republic of São Tomé and Príncipe",
+          "short_name_en": "São Tomé and Príncipe"
+        },
+        "cc58Format": 143,
+        "tokenSymbol": "STN",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcstp.st/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "El Salvador (SV); CC58 144; colón salvadoreño (SVC). / 萨尔瓦多公民链；编号144；萨尔瓦多科朗SVC。",
+      "name": "CitizenChainSV",
+      "id": "citizenchain-sv",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sv",
+      "properties": {
+        "countryCode": "SV",
+        "countryName": {
+          "full_name": "República de El Salvador",
+          "short_name": "El Salvador",
+          "full_name_zh": "萨尔瓦多共和国",
+          "short_name_zh": "萨尔瓦多",
+          "full_name_en": "Republic of El Salvador",
+          "short_name_en": "El Salvador"
+        },
+        "cc58Format": 144,
+        "tokenSymbol": "SVC",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcr.gob.sv/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "سوريا (SY); CC58 145; ليرة سورية (SYP). / 叙利亚公民链；编号145；叙利亚镑SYP。",
+      "name": "CitizenChainSY",
+      "id": "citizenchain-sy",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sy",
+      "properties": {
+        "countryCode": "SY",
+        "countryName": {
+          "full_name": "الجمهورية العربية السورية",
+          "short_name": "سوريا",
+          "full_name_zh": "叙利亚阿拉伯共和国",
+          "short_name_zh": "叙利亚",
+          "full_name_en": "Syrian Arab Republic",
+          "short_name_en": "Syria"
+        },
+        "cc58Format": 145,
+        "tokenSymbol": "SYP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cb.gov.sy/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Eswatini (SZ); CC58 146; Swazi Lilangeni (SZL). / 斯威士兰公民链；编号146；斯威士兰里兰吉尼SZL。",
+      "name": "CitizenChainSZ",
+      "id": "citizenchain-sz",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sz",
+      "properties": {
+        "countryCode": "SZ",
+        "countryName": {
+          "full_name": "Umbuso weSwatini",
+          "short_name": "eSwatini",
+          "full_name_zh": "斯威士兰王国",
+          "short_name_zh": "斯威士兰",
+          "full_name_en": "Kingdom of Eswatini",
+          "short_name_en": "Eswatini"
+        },
+        "cc58Format": 146,
+        "tokenSymbol": "SZL",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.centralbank.org.sz/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Тоҷикистон (TJ); CC58 147; Сомонии Тоҷикистон (TJS). / 塔吉克斯坦公民链；编号147；塔吉克斯坦索莫尼TJS。",
+      "name": "CitizenChainTJ",
+      "id": "citizenchain-tj",
+      "chainType": "Live",
+      "protocolId": "citizenchain-tj",
+      "properties": {
+        "countryCode": "TJ",
+        "countryName": {
+          "full_name": "Ҷумҳурии Тоҷикистон",
+          "short_name": "Тоҷикистон",
+          "full_name_zh": "塔吉克斯坦共和国",
+          "short_name_zh": "塔吉克斯坦",
+          "full_name_en": "Republic of Tajikistan",
+          "short_name_en": "Tajikistan"
+        },
+        "cc58Format": 147,
+        "tokenSymbol": "TJS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nbt.tj/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Timor-Leste (TL); CC58 148; Escudo timorense (TPE). / 东帝汶公民链；编号148；帝汶埃斯库多TPE。",
+      "name": "CitizenChainTL",
+      "id": "citizenchain-tl",
+      "chainType": "Live",
+      "protocolId": "citizenchain-tl",
+      "properties": {
+        "countryCode": "TL",
+        "countryName": {
+          "full_name": "Repúblika Demokrátika Timór-Leste",
+          "short_name": "Timór-Leste",
+          "full_name_zh": "东帝汶民主共和国",
+          "short_name_zh": "东帝汶",
+          "full_name_en": "Democratic Republic of Timor-Leste",
+          "short_name_en": "Timor-Leste"
+        },
+        "cc58Format": 148,
+        "tokenSymbol": "TPE",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bancocentral.tl/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Türkmenistan (TM); CC58 149; Türkmen manady (TMT). / 土库曼斯坦公民链；编号149；土库曼斯坦马纳特TMT。",
+      "name": "CitizenChainTM",
+      "id": "citizenchain-tm",
+      "chainType": "Live",
+      "protocolId": "citizenchain-tm",
+      "properties": {
+        "countryCode": "TM",
+        "countryName": {
+          "full_name": "Türkmenistan",
+          "short_name": "Türkmenistan",
+          "full_name_zh": "土库曼斯坦",
+          "short_name_zh": "土库曼斯坦",
+          "full_name_en": "Turkmenistan",
+          "short_name_en": "Turkmenistan"
+        },
+        "cc58Format": 149,
+        "tokenSymbol": "TMT",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbt.tm/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "تونس (TN); CC58 150; دينار تونسي (TND). / 突尼斯公民链；编号150；突尼斯第纳尔TND。",
+      "name": "CitizenChainTN",
+      "id": "citizenchain-tn",
+      "chainType": "Live",
+      "protocolId": "citizenchain-tn",
+      "properties": {
+        "countryCode": "TN",
+        "countryName": {
+          "full_name": "الجمهورية التونسية",
+          "short_name": "تونس",
+          "full_name_zh": "突尼斯共和国",
+          "short_name_zh": "突尼斯",
+          "full_name_en": "Tunisian Republic",
+          "short_name_en": "Tunisia"
+        },
+        "cc58Format": 150,
+        "tokenSymbol": "TND",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bct.gov.tn/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Tonga (TO); CC58 151; Paʻanga fakatonga (TOP). / 汤加公民链；编号151；汤加潘加TOP。",
+      "name": "CitizenChainTO",
+      "id": "citizenchain-to",
+      "chainType": "Live",
+      "protocolId": "citizenchain-to",
+      "properties": {
+        "countryCode": "TO",
+        "countryName": {
+          "full_name": "Kingdom of Tonga",
+          "short_name": "Tonga",
+          "full_name_zh": "汤加王国",
+          "short_name_zh": "汤加",
+          "full_name_en": "Kingdom of Tonga",
+          "short_name_en": "Tonga"
+        },
+        "cc58Format": 151,
+        "tokenSymbol": "TOP",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.reservebank.to/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Türkiye (TR); CC58 152; Türk lirası (TRY). / 土耳其公民链；编号152；土耳其里拉TRY。",
+      "name": "CitizenChainTR",
+      "id": "citizenchain-tr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-tr",
+      "properties": {
+        "countryCode": "TR",
+        "countryName": {
+          "full_name": "Türkiye Cumhuriyeti",
+          "short_name": "Türkiye",
+          "full_name_zh": "土耳其共和国",
+          "short_name_zh": "土耳其",
+          "full_name_en": "Republic of Turkey",
+          "short_name_en": "Turkey"
+        },
+        "cc58Format": 152,
+        "tokenSymbol": "TRY",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.tcmb.gov.tr/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Trinidad & Tobago (TT); CC58 153; Trinidad & Tobago Dollar (TTD). / 特立尼达和多巴哥公民链；编号153；特立尼达和多巴哥元TTD。",
+      "name": "CitizenChainTT",
+      "id": "citizenchain-tt",
+      "chainType": "Live",
+      "protocolId": "citizenchain-tt",
+      "properties": {
+        "countryCode": "TT",
+        "countryName": {
+          "full_name": "Republic of Trinidad and Tobago",
+          "short_name": "Trinidad and Tobago",
+          "full_name_zh": "特立尼达和多巴哥共和国",
+          "short_name_zh": "特立尼达和多巴哥",
+          "full_name_en": "Republic of Trinidad and Tobago",
+          "short_name_en": "Trinidad and Tobago"
+        },
+        "cc58Format": 153,
+        "tokenSymbol": "TTD",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.central-bank.org.tt/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Tanzania (TZ); CC58 154; Shilingi ya Tanzania (TZS). / 坦桑尼亚公民链；编号154；坦桑尼亚先令TZS。",
+      "name": "CitizenChainTZ",
+      "id": "citizenchain-tz",
+      "chainType": "Live",
+      "protocolId": "citizenchain-tz",
+      "properties": {
+        "countryCode": "TZ",
+        "countryName": {
+          "full_name": "Jamhuri ya Muungano wa Tanzania",
+          "short_name": "Tanzania",
+          "full_name_zh": "坦桑尼亚联合共和国",
+          "short_name_zh": "坦桑尼亚",
+          "full_name_en": "United Republic of Tanzania",
+          "short_name_en": "Tanzania"
+        },
+        "cc58Format": 154,
+        "tokenSymbol": "TZS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bot.go.tz/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Україна (UA); CC58 155; українська гривня (UAH). / 乌克兰公民链；编号155；乌克兰格里夫纳UAH。",
+      "name": "CitizenChainUA",
+      "id": "citizenchain-ua",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ua",
+      "properties": {
+        "countryCode": "UA",
+        "countryName": {
+          "full_name": "Україна",
+          "short_name": "Україна",
+          "full_name_zh": "乌克兰",
+          "short_name_zh": "乌克兰",
+          "full_name_en": "Ukraine",
+          "short_name_en": "Ukraine"
+        },
+        "cc58Format": 155,
+        "tokenSymbol": "UAH",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://bank.gov.ua/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Uganda (UG); CC58 156; Shilingi ya Uganda (UGX). / 乌干达公民链；编号156；乌干达先令UGX。",
+      "name": "CitizenChainUG",
+      "id": "citizenchain-ug",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ug",
+      "properties": {
+        "countryCode": "UG",
+        "countryName": {
+          "full_name": "Republic of Uganda",
+          "short_name": "Uganda",
+          "full_name_zh": "乌干达共和国",
+          "short_name_zh": "乌干达",
+          "full_name_en": "Republic of Uganda",
+          "short_name_en": "Uganda"
+        },
+        "cc58Format": 156,
+        "tokenSymbol": "UGX",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bou.or.ug/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Uruguay (UY); CC58 157; peso uruguayo (UYU). / 乌拉圭公民链；编号157；乌拉圭比索UYU。",
+      "name": "CitizenChainUY",
+      "id": "citizenchain-uy",
+      "chainType": "Live",
+      "protocolId": "citizenchain-uy",
+      "properties": {
+        "countryCode": "UY",
+        "countryName": {
+          "full_name": "República Oriental del Uruguay",
+          "short_name": "Uruguay",
+          "full_name_zh": "乌拉圭东岸共和国",
+          "short_name_zh": "乌拉圭",
+          "full_name_en": "Oriental Republic of Uruguay",
+          "short_name_en": "Uruguay"
+        },
+        "cc58Format": 157,
+        "tokenSymbol": "UYU",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcu.gub.uy/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Oʻzbekiston (UZ); CC58 158; O‘zbekiston so‘mi (UZS). / 乌兹别克斯坦公民链；编号158；乌兹别克斯坦苏姆UZS。",
+      "name": "CitizenChainUZ",
+      "id": "citizenchain-uz",
+      "chainType": "Live",
+      "protocolId": "citizenchain-uz",
+      "properties": {
+        "countryCode": "UZ",
+        "countryName": {
+          "full_name": "O'zbekiston Respublikasi",
+          "short_name": "O‘zbekiston",
+          "full_name_zh": "乌兹别克斯坦共和国",
+          "short_name_zh": "乌兹别克斯坦",
+          "full_name_en": "Republic of Uzbekistan",
+          "short_name_en": "Uzbekistan"
+        },
+        "cc58Format": 158,
+        "tokenSymbol": "UZS",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://cbu.uz/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Venezuela (VE); CC58 159; bolívar venezolano (VES). / 委内瑞拉公民链；编号159；委内瑞拉玻利瓦尔VES。",
+      "name": "CitizenChainVE",
+      "id": "citizenchain-ve",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ve",
+      "properties": {
+        "countryCode": "VE",
+        "countryName": {
+          "full_name": "República Bolivariana de Venezuela",
+          "short_name": "Venezuela",
+          "full_name_zh": "委内瑞拉玻利瓦尔共和国",
+          "short_name_zh": "委内瑞拉",
+          "full_name_en": "Bolivarian Republic of Venezuela",
+          "short_name_en": "Venezuela"
+        },
+        "cc58Format": 159,
+        "tokenSymbol": "VES",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcv.org.ve/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Việt Nam (VN); CC58 160; Đồng Việt Nam (VND). / 越南公民链；编号160；越南盾VND。",
+      "name": "CitizenChainVN",
+      "id": "citizenchain-vn",
+      "chainType": "Live",
+      "protocolId": "citizenchain-vn",
+      "properties": {
+        "countryCode": "VN",
+        "countryName": {
+          "full_name": "Cộng hòa xã hội chủ nghĩa Việt Nam",
+          "short_name": "Việt Nam",
+          "full_name_zh": "越南社会主义共和国",
+          "short_name_zh": "越南",
+          "full_name_en": "Socialist Republic of Vietnam",
+          "short_name_en": "Vietnam"
+        },
+        "cc58Format": 160,
+        "tokenSymbol": "VND",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.sbv.gov.vn/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Vanuatu (VU); CC58 161; Vanuatu Vatu (VUV). / 瓦努阿图公民链；编号161；瓦努阿图瓦图VUV。",
+      "name": "CitizenChainVU",
+      "id": "citizenchain-vu",
+      "chainType": "Live",
+      "protocolId": "citizenchain-vu",
+      "properties": {
+        "countryCode": "VU",
+        "countryName": {
+          "full_name": "Ripablik blong Vanuatu",
+          "short_name": "Vanuatu",
+          "full_name_zh": "瓦努阿图共和国",
+          "short_name_zh": "瓦努阿图",
+          "full_name_en": "Republic of Vanuatu",
+          "short_name_en": "Vanuatu"
+        },
+        "cc58Format": 161,
+        "tokenSymbol": "VUV",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.rbv.gov.vu/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Samoa (WS); CC58 162; Samoan Tala (WST). / 萨摩亚公民链；编号162；萨摩亚塔拉WST。",
+      "name": "CitizenChainWS",
+      "id": "citizenchain-ws",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ws",
+      "properties": {
+        "countryCode": "WS",
+        "countryName": {
+          "full_name": "Malo Saʻoloto Tutoʻatasi o Sāmoa",
+          "short_name": "Sāmoa",
+          "full_name_zh": "萨摩亚独立国",
+          "short_name_zh": "萨摩亚",
+          "full_name_en": "Independent State of Samoa",
+          "short_name_en": "Samoa"
+        },
+        "cc58Format": 162,
+        "tokenSymbol": "WST",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbs.gov.ws/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "اليمن (YE); CC58 163; ريال يمني (YER). / 也门公民链；编号163；也门里亚尔YER。",
+      "name": "CitizenChainYE",
+      "id": "citizenchain-ye",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ye",
+      "properties": {
+        "countryCode": "YE",
+        "countryName": {
+          "full_name": "الجمهورية اليمنية",
+          "short_name": "اليَمَن",
+          "full_name_zh": "也门共和国",
+          "short_name_zh": "也门",
+          "full_name_en": "Republic of Yemen",
+          "short_name_en": "Yemen"
+        },
+        "cc58Format": 163,
+        "tokenSymbol": "YER",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cby-ye.com/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Zambia (ZM); CC58 164; Zambian Kwacha (ZMW). / 赞比亚公民链；编号164；赞比亚克瓦查ZMW。",
+      "name": "CitizenChainZM",
+      "id": "citizenchain-zm",
+      "chainType": "Live",
+      "protocolId": "citizenchain-zm",
+      "properties": {
+        "countryCode": "ZM",
+        "countryName": {
+          "full_name": "Republic of Zambia",
+          "short_name": "Zambia",
+          "full_name_zh": "赞比亚共和国",
+          "short_name_zh": "赞比亚",
+          "full_name_en": "Republic of Zambia",
+          "short_name_en": "Zambia"
+        },
+        "cc58Format": 164,
+        "tokenSymbol": "ZMW",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.boz.zm/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Zimbabwe (ZW); CC58 165; ZWG. / 津巴布韦公民链；编号165；津巴布韦金元ZWG。",
+      "name": "CitizenChainZW",
+      "id": "citizenchain-zw",
+      "chainType": "Live",
+      "protocolId": "citizenchain-zw",
+      "properties": {
+        "countryCode": "ZW",
+        "countryName": {
+          "full_name": "Republic of Zimbabwe",
+          "short_name": "Zimbabwe",
+          "full_name_zh": "津巴布韦共和国",
+          "short_name_zh": "津巴布韦",
+          "full_name_en": "Republic of Zimbabwe",
+          "short_name_en": "Zimbabwe"
+        },
+        "cc58Format": 165,
+        "tokenSymbol": "ZWG",
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.rbz.co.zw/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Antigua & Barbuda (AG); CC58 166; Token code pending. / 安提瓜和巴布达公民链；编号166；独立币种代码待补充。",
+      "name": "CitizenChainAG",
+      "id": "citizenchain-ag",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ag",
+      "properties": {
+        "countryCode": "AG",
+        "countryName": {
+          "full_name": "Antigua and Barbuda",
+          "short_name": "Antigua and Barbuda",
+          "full_name_zh": "安提瓜和巴布达",
+          "short_name_zh": "安提瓜和巴布达",
+          "full_name_en": "Antigua and Barbuda",
+          "short_name_en": "Antigua and Barbuda"
+        },
+        "cc58Format": 166,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.eccb-centralbank.org/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Burkina Faso (BF); CC58 167; Code monétaire à préciser. / 布基纳法索公民链；编号167；独立币种代码待补充。",
+      "name": "CitizenChainBF",
+      "id": "citizenchain-bf",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bf",
+      "properties": {
+        "countryCode": "BF",
+        "countryName": {
+          "full_name": "République du Burkina",
+          "short_name": "Burkina Faso",
+          "full_name_zh": "布基纳法索",
+          "short_name_zh": "布基纳法索",
+          "full_name_en": "Burkina Faso",
+          "short_name_en": "Burkina Faso"
+        },
+        "cc58Format": 167,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bceao.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Bénin (BJ); CC58 168; Code monétaire à préciser. / 贝宁公民链；编号168；独立币种代码待补充。",
+      "name": "CitizenChainBJ",
+      "id": "citizenchain-bj",
+      "chainType": "Live",
+      "protocolId": "citizenchain-bj",
+      "properties": {
+        "countryCode": "BJ",
+        "countryName": {
+          "full_name": "République du Bénin",
+          "short_name": "Bénin",
+          "full_name_zh": "贝宁共和国",
+          "short_name_zh": "贝宁",
+          "full_name_en": "Republic of Benin",
+          "short_name_en": "Benin"
+        },
+        "cc58Format": 168,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bceao.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "République centrafricaine (CF); CC58 169; Code monétaire à préciser. / 中非共和国公民链；编号169；独立币种代码待补充。",
+      "name": "CitizenChainCF",
+      "id": "citizenchain-cf",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cf",
+      "properties": {
+        "countryCode": "CF",
+        "countryName": {
+          "full_name": "Ködörösêse tî Bêafrîka",
+          "short_name": "Bêafrîka",
+          "full_name_zh": "中非共和国",
+          "short_name_zh": "中非共和国",
+          "full_name_en": "Central African Republic",
+          "short_name_en": "Central African Republic"
+        },
+        "cc58Format": 169,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.beac.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Congo-Brazzaville (CG); CC58 170; Code monétaire à préciser. / 刚果（布）公民链；编号170；独立币种代码待补充。",
+      "name": "CitizenChainCG",
+      "id": "citizenchain-cg",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cg",
+      "properties": {
+        "countryCode": "CG",
+        "countryName": {
+          "full_name": "République du Congo",
+          "short_name": "République du Congo",
+          "full_name_zh": "刚果共和国",
+          "short_name_zh": "刚果",
+          "full_name_en": "Republic of the Congo",
+          "short_name_en": "Republic of the Congo"
+        },
+        "cc58Format": 170,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.beac.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Côte d’Ivoire (CI); CC58 171; Code monétaire à préciser. / 科特迪瓦公民链；编号171；独立币种代码待补充。",
+      "name": "CitizenChainCI",
+      "id": "citizenchain-ci",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ci",
+      "properties": {
+        "countryCode": "CI",
+        "countryName": {
+          "full_name": "République de Côte d'Ivoire",
+          "short_name": "Côte d'Ivoire",
+          "full_name_zh": "科特迪瓦共和国",
+          "short_name_zh": "科特迪瓦",
+          "full_name_en": "Republic of Côte d'Ivoire",
+          "short_name_en": "Ivory Coast"
+        },
+        "cc58Format": 171,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bceao.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Cameroun (CM); CC58 172; Code monétaire à préciser. / 喀麦隆公民链；编号172；独立币种代码待补充。",
+      "name": "CitizenChainCM",
+      "id": "citizenchain-cm",
+      "chainType": "Live",
+      "protocolId": "citizenchain-cm",
+      "properties": {
+        "countryCode": "CM",
+        "countryName": {
+          "full_name": "République du Cameroun",
+          "short_name": "Cameroun",
+          "full_name_zh": "喀麦隆共和国",
+          "short_name_zh": "喀麦隆",
+          "full_name_en": "Republic of Cameroon",
+          "short_name_en": "Cameroon"
+        },
+        "cc58Format": 172,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.beac.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Dominica (DM); CC58 173; Token code pending. / 多米尼克公民链；编号173；独立币种代码待补充。",
+      "name": "CitizenChainDM",
+      "id": "citizenchain-dm",
+      "chainType": "Live",
+      "protocolId": "citizenchain-dm",
+      "properties": {
+        "countryCode": "DM",
+        "countryName": {
+          "full_name": "Commonwealth of Dominica",
+          "short_name": "Dominica",
+          "full_name_zh": "多米尼加共和国",
+          "short_name_zh": "多米尼加",
+          "full_name_en": "Commonwealth of Dominica",
+          "short_name_en": "Dominica"
+        },
+        "cc58Format": 173,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.eccb-centralbank.org/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Micronesia (FM); CC58 174; Token code pending. / 密克罗尼西亚公民链；编号174；独立币种代码待补充。",
+      "name": "CitizenChainFM",
+      "id": "citizenchain-fm",
+      "chainType": "Live",
+      "protocolId": "citizenchain-fm",
+      "properties": {
+        "countryCode": "FM",
+        "countryName": {
+          "full_name": "Federated States of Micronesia",
+          "short_name": "Micronesia",
+          "full_name_zh": "密克罗尼西亚联邦",
+          "short_name_zh": "密克罗尼西亚",
+          "full_name_en": "Federated States of Micronesia",
+          "short_name_en": "Micronesia"
+        },
+        "cc58Format": 174,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bankingboard.gov.fm/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Gabon (GA); CC58 175; Code monétaire à préciser. / 加蓬公民链；编号175；独立币种代码待补充。",
+      "name": "CitizenChainGA",
+      "id": "citizenchain-ga",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ga",
+      "properties": {
+        "countryCode": "GA",
+        "countryName": {
+          "full_name": "République gabonaise",
+          "short_name": "Gabon",
+          "full_name_zh": "加蓬共和国",
+          "short_name_zh": "加蓬",
+          "full_name_en": "Gabonese Republic",
+          "short_name_en": "Gabon"
+        },
+        "cc58Format": 175,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.beac.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Grenada (GD); CC58 176; Token code pending. / 格林纳达公民链；编号176；独立币种代码待补充。",
+      "name": "CitizenChainGD",
+      "id": "citizenchain-gd",
+      "chainType": "Live",
+      "protocolId": "citizenchain-gd",
+      "properties": {
+        "countryCode": "GD",
+        "countryName": {
+          "full_name": "Grenada",
+          "short_name": "Grenada",
+          "full_name_zh": "格林纳达",
+          "short_name_zh": "格林纳达",
+          "full_name_en": "Grenada",
+          "short_name_en": "Grenada"
+        },
+        "cc58Format": 176,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.eccb-centralbank.org/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Kiribati (KI); CC58 177; Token code pending. / 基里巴斯公民链；编号177；独立币种代码待补充。",
+      "name": "CitizenChainKI",
+      "id": "citizenchain-ki",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ki",
+      "properties": {
+        "countryCode": "KI",
+        "countryName": {
+          "full_name": "Ribaberiki Kiribati",
+          "short_name": "Kiribati",
+          "full_name_zh": "基里巴斯共和国",
+          "short_name_zh": "基里巴斯",
+          "full_name_en": "Independent and Sovereign Republic of Kiribati",
+          "short_name_en": "Kiribati"
+        },
+        "cc58Format": 177,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.mfed.gov.ki/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "St. Kitts & Nevis (KN); CC58 178; Token code pending. / 圣基茨和尼维斯公民链；编号178；独立币种代码待补充。",
+      "name": "CitizenChainKN",
+      "id": "citizenchain-kn",
+      "chainType": "Live",
+      "protocolId": "citizenchain-kn",
+      "properties": {
+        "countryCode": "KN",
+        "countryName": {
+          "full_name": "Federation of Saint Christopher and Nevis",
+          "short_name": "Saint Kitts and Nevis",
+          "full_name_zh": "圣克里斯托弗和尼维斯联邦",
+          "short_name_zh": "圣基茨和尼维斯",
+          "full_name_en": "Federation of Saint Christopher and Nevis",
+          "short_name_en": "Saint Kitts and Nevis"
+        },
+        "cc58Format": 178,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.eccb-centralbank.org/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "St. Lucia (LC); CC58 179; Token code pending. / 圣卢西亚公民链；编号179；独立币种代码待补充。",
+      "name": "CitizenChainLC",
+      "id": "citizenchain-lc",
+      "chainType": "Live",
+      "protocolId": "citizenchain-lc",
+      "properties": {
+        "countryCode": "LC",
+        "countryName": {
+          "full_name": "Saint Lucia",
+          "short_name": "Saint Lucia",
+          "full_name_zh": "圣卢西亚",
+          "short_name_zh": "圣卢西亚",
+          "full_name_en": "Saint Lucia",
+          "short_name_en": "Saint Lucia"
+        },
+        "cc58Format": 179,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.eccb-centralbank.org/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Liechtenstein (LI); CC58 180; Währungscode noch offen. / 列支敦士登公民链；编号180；独立币种代码待补充。",
+      "name": "CitizenChainLI",
+      "id": "citizenchain-li",
+      "chainType": "Live",
+      "protocolId": "citizenchain-li",
+      "properties": {
+        "countryCode": "LI",
+        "countryName": {
+          "full_name": "Fürstentum Liechtenstein",
+          "short_name": "Liechtenstein",
+          "full_name_zh": "列支敦士登公国",
+          "short_name_zh": "列支敦士登",
+          "full_name_en": "Principality of Liechtenstein",
+          "short_name_en": "Liechtenstein"
+        },
+        "cc58Format": 180,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.fma-li.li/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Monaco (MC); CC58 181; Code monétaire à préciser. / 摩纳哥公民链；编号181；独立币种代码待补充。",
+      "name": "CitizenChainMC",
+      "id": "citizenchain-mc",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mc",
+      "properties": {
+        "countryCode": "MC",
+        "countryName": {
+          "full_name": "Principauté de Monaco",
+          "short_name": "Monaco",
+          "full_name_zh": "摩纳哥公国",
+          "short_name_zh": "摩纳哥",
+          "full_name_en": "Principality of Monaco",
+          "short_name_en": "Monaco"
+        },
+        "cc58Format": 181,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.gouv.mc/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Crna Gora (ME); CC58 182; Oznaka valute još nije određena. / 黑山公民链；编号182；独立币种代码待补充。",
+      "name": "CitizenChainME",
+      "id": "citizenchain-me",
+      "chainType": "Live",
+      "protocolId": "citizenchain-me",
+      "properties": {
+        "countryCode": "ME",
+        "countryName": {
+          "full_name": "Црна Гора",
+          "short_name": "Црна Гора",
+          "full_name_zh": "黑山",
+          "short_name_zh": "黑山",
+          "full_name_en": "Montenegro",
+          "short_name_en": "Montenegro"
+        },
+        "cc58Format": 182,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.cbcg.me/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Marshall Islands (MH); CC58 183; Token code pending. / 马绍尔群岛公民链；编号183；独立币种代码待补充。",
+      "name": "CitizenChainMH",
+      "id": "citizenchain-mh",
+      "chainType": "Live",
+      "protocolId": "citizenchain-mh",
+      "properties": {
+        "countryCode": "MH",
+        "countryName": {
+          "full_name": "Republic of the Marshall Islands",
+          "short_name": "M̧ajeļ",
+          "full_name_zh": "马绍尔群岛共和国",
+          "short_name_zh": "马绍尔群岛",
+          "full_name_en": "Republic of the Marshall Islands",
+          "short_name_en": "Marshall Islands"
+        },
+        "cc58Format": 183,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://mof.gov.mh/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Nijar (NE); CC58 184; Har yanzu ba a tantance lambar kuɗin ba. / 尼日尔公民链；编号184；独立币种代码待补充。",
+      "name": "CitizenChainNE",
+      "id": "citizenchain-ne",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ne",
+      "properties": {
+        "countryCode": "NE",
+        "countryName": {
+          "full_name": "République du Niger",
+          "short_name": "Niger",
+          "full_name_zh": "尼日尔共和国",
+          "short_name_zh": "尼日尔",
+          "full_name_en": "Republic of Niger",
+          "short_name_en": "Niger"
+        },
+        "cc58Format": 184,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bceao.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Naoero (NR); CC58 185; Token code pending. / 瑙鲁公民链；编号185；独立币种代码待补充。",
+      "name": "CitizenChainNR",
+      "id": "citizenchain-nr",
+      "chainType": "Live",
+      "protocolId": "citizenchain-nr",
+      "properties": {
+        "countryCode": "NR",
+        "countryName": {
+          "full_name": "Republic of Nauru",
+          "short_name": "Nauru",
+          "full_name_zh": "瑙鲁共和国",
+          "short_name_zh": "瑙鲁",
+          "full_name_en": "Republic of Nauru",
+          "short_name_en": "Nauru"
+        },
+        "cc58Format": 185,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.nauru.gov.nr/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "الأراضي الفلسطينية (PS); CC58 186; رمز العملة قيد التحديد. / 巴勒斯坦领土公民链；编号186；独立币种代码待补充。",
+      "name": "CitizenChainPS",
+      "id": "citizenchain-ps",
+      "chainType": "Live",
+      "protocolId": "citizenchain-ps",
+      "properties": {
+        "countryCode": "PS",
+        "countryName": {
+          "full_name": "دولة فلسطين",
+          "short_name": "فلسطين",
+          "full_name_zh": "巴勒斯坦国",
+          "short_name_zh": "巴勒斯坦",
+          "full_name_en": "State of Palestine",
+          "short_name_en": "Palestine"
+        },
+        "cc58Format": 186,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.pma.ps/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Palau (PW); CC58 187; Token code pending. / 帕劳公民链；编号187；独立币种代码待补充。",
+      "name": "CitizenChainPW",
+      "id": "citizenchain-pw",
+      "chainType": "Live",
+      "protocolId": "citizenchain-pw",
+      "properties": {
+        "countryCode": "PW",
+        "countryName": {
+          "full_name": "Beluu er a Belau",
+          "short_name": "Belau",
+          "full_name_zh": "帕劳共和国",
+          "short_name_zh": "帕劳",
+          "full_name_en": "Republic of Palau",
+          "short_name_en": "Palau"
+        },
+        "cc58Format": 187,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.palaugov.pw/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "San Marino (SM); CC58 188; Codice valuta da definire. / 圣马力诺公民链；编号188；独立币种代码待补充。",
+      "name": "CitizenChainSM",
+      "id": "citizenchain-sm",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sm",
+      "properties": {
+        "countryCode": "SM",
+        "countryName": {
+          "full_name": "Repubblica di San Marino",
+          "short_name": "San Marino",
+          "full_name_zh": "圣马力诺共和国",
+          "short_name_zh": "圣马力诺",
+          "full_name_en": "Republic of San Marino",
+          "short_name_en": "San Marino"
+        },
+        "cc58Format": 188,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bcsm.sm/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Sénégal (SN); CC58 189; Code monétaire à préciser. / 塞内加尔公民链；编号189；独立币种代码待补充。",
+      "name": "CitizenChainSN",
+      "id": "citizenchain-sn",
+      "chainType": "Live",
+      "protocolId": "citizenchain-sn",
+      "properties": {
+        "countryCode": "SN",
+        "countryName": {
+          "full_name": "République du Sénégal",
+          "short_name": "Sénégal",
+          "full_name_zh": "塞内加尔共和国",
+          "short_name_zh": "塞内加尔",
+          "full_name_en": "Republic of Senegal",
+          "short_name_en": "Senegal"
+        },
+        "cc58Format": 189,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bceao.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "تشاد (TD); CC58 190; رمز العملة قيد التحديد. / 乍得公民链；编号190；独立币种代码待补充。",
+      "name": "CitizenChainTD",
+      "id": "citizenchain-td",
+      "chainType": "Live",
+      "protocolId": "citizenchain-td",
+      "properties": {
+        "countryCode": "TD",
+        "countryName": {
+          "full_name": "République du Tchad",
+          "short_name": "Tchad",
+          "full_name_zh": "乍得共和国",
+          "short_name_zh": "乍得",
+          "full_name_en": "Republic of Chad",
+          "short_name_en": "Chad"
+        },
+        "cc58Format": 190,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.beac.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Togo (TG); CC58 191; Code monétaire à préciser. / 多哥公民链；编号191；独立币种代码待补充。",
+      "name": "CitizenChainTG",
+      "id": "citizenchain-tg",
+      "chainType": "Live",
+      "protocolId": "citizenchain-tg",
+      "properties": {
+        "countryCode": "TG",
+        "countryName": {
+          "full_name": "République togolaise",
+          "short_name": "Togo",
+          "full_name_zh": "多哥共和国",
+          "short_name_zh": "多哥",
+          "full_name_en": "Togolese Republic",
+          "short_name_en": "Togo"
+        },
+        "cc58Format": 191,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.bceao.int/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Tuvalu (TV); CC58 192; Token code pending. / 图瓦卢公民链；编号192；独立币种代码待补充。",
+      "name": "CitizenChainTV",
+      "id": "citizenchain-tv",
+      "chainType": "Live",
+      "protocolId": "citizenchain-tv",
+      "properties": {
+        "countryCode": "TV",
+        "countryName": {
+          "full_name": "Tuvalu",
+          "short_name": "Tuvalu",
+          "full_name_zh": "图瓦卢",
+          "short_name_zh": "图瓦卢",
+          "full_name_en": "Tuvalu",
+          "short_name_en": "Tuvalu"
+        },
+        "cc58Format": 192,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://finance.gov.tv/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "Santa Sede (VA); CC58 193; Codice valuta da definire. / 圣座（梵蒂冈）公民链；编号193；独立币种代码待补充。",
+      "name": "CitizenChainVA",
+      "id": "citizenchain-va",
+      "chainType": "Live",
+      "protocolId": "citizenchain-va",
+      "properties": {
+        "countryCode": "VA",
+        "countryName": {
+          "full_name": "Status Civitatis Vaticanæ",
+          "short_name": "Vaticanæ",
+          "full_name_zh": "梵蒂冈城国",
+          "short_name_zh": "梵蒂冈",
+          "full_name_en": "Vatican City State",
+          "short_name_en": "Vatican City"
+        },
+        "cc58Format": 193,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.vatican.va/",
+        "rpcUrl": null
+      }
+    },
+    {
+      "description": "St. Vincent & Grenadines (VC); CC58 194; Token code pending. / 圣文森特和格林纳丁斯公民链；编号194；独立币种代码待补充。",
+      "name": "CitizenChainVC",
+      "id": "citizenchain-vc",
+      "chainType": "Live",
+      "protocolId": "citizenchain-vc",
+      "properties": {
+        "countryCode": "VC",
+        "countryName": {
+          "full_name": "Saint Vincent and the Grenadines",
+          "short_name": "Saint Vincent and the Grenadines",
+          "full_name_zh": "圣文森特和格林纳丁斯",
+          "short_name_zh": "圣文森特和格林纳丁斯",
+          "full_name_en": "Saint Vincent and the Grenadines",
+          "short_name_en": "Saint Vincent and the Grenadines"
+        },
+        "cc58Format": 194,
+        "tokenSymbol": null,
+        "tokenDecimals": null,
+        "genesisHash": null,
+        "signatureAlgorithms": {
+          "transaction": [
+            "sr25519",
+            "ml-dsa-65"
+          ],
+          "finality": [
+            "ed25519"
+          ]
+        },
+        "website": "https://www.eccb-centralbank.org/",
+        "rpcUrl": null
+      }
+    }
+  ],
+  "reservedPrefixes": [
+    0
+  ],
+  "allocationStart": 1,
+  "allocationEnd": 2027,
+  "retiredPrefixes": []
+}

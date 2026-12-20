@@ -1,5 +1,6 @@
 [workspace]                                  # 公民区块链主体的子工作空间 / The sub-workspace of the citizen blockchain subject
 members = [
+    "cc58",
     "crates/chains",
     "crates/onpsql",
     "onapp/platform",
@@ -215,8 +216,8 @@ substrate-wasm-builder = { git = "https://github.com/crcfrcn/polkadot-sdk.git", 
 # 允许自签证书传输使用 rustls provider 验证握手签名； / Allow self-signed certificate transport while using the rustls provider to verify handshake signatures;
 # 节点身份仍由 Noise 协议按 peer ID 校验。 / The node identity is still verified by the Noise protocol by peer ID.
 [patch.crates-io]
-# CC58 中国链地址注册表：固定组织维护的源码，保持 2027 与既有地址字节兼容。 / CC58 China Chain Address Registry: Fix the source code maintained by the organization to keep 2027 compatible with the existing address bytes.
-cc58 = { git = "https://github.com/crcfrcn/cc58.git", rev = "d7a49b9f12c74eec37d874984b5baa6225d74e7d" }
+# 公民链内置的 CC58 登记表。 / CitizenChain's in-tree CC58 registry.
+cc58 = { path = "cc58" }
 
 libp2p-websocket = { path = "node/libp2p" }
 # RISC-V 夹具与原生闭包共用上游固定原子能力补丁；来源由正式声明及锁文件控制。 / RISC-V fixtures and the native dependency closure share the pinned upstream atomics-support patch; the release declarations and lockfiles control its provenance.
