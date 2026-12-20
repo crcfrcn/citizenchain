@@ -33,6 +33,22 @@ export function frozenInput(original, overrides) {
   return input;
 }
 
+// 仅对官方登记站缺失的原版归档补下载地址，原锁的版本和完整性校验继续生效。
+export function mirroredInput(input) {
+  const lines = input.split('\n');
+  for (const artifact of lock.archiveMirror.packages) {
+    const [, name, version] = /^(@voyantjs\/[a-z-]+)@([0-9]+\.[0-9]+\.[0-9]+)$/u.exec(artifact) ?? [];
+    const index = lines.indexOf(`  '${artifact}':`);
+    const resolution = lines[index + 1];
+    if (!name || index < 0 || !/^    resolution: \{integrity: sha512-[A-Za-z0-9+/=]+\}$/u.test(resolution)) {
+      throw new Error(`Voyant 镜像归档缺少原锁完整性校验：${artifact}`);
+    }
+    const address = new URL(`${name}/-/${basename(name)}-${version}.tgz`, lock.archiveMirror.registry);
+    lines[index + 1] = `${resolution.slice(0, -1)}, tarball: ${address.href}}`;
+  }
+  return lines.join('\n');
+}
+
 // 固定 Nitro 版打包 TypeScript 的 CommonJS helper 时缺少 default。
 // 只在生成的 Node 文件内补给 tslib，并保留模块本身提供的 default。
 export function nodeInterop(source) {
@@ -136,16 +152,35 @@ export async function build(env = process.env, {prepare = false} = {}) {
     await cp(source, mirror, {recursive:true,filter:path=>basename(path) !== '.git'});
     const manifest = JSON.parse(readFileSync(join(source,'package.json'),'utf8'));
     const original = readFileSync(join(source,'pnpm-lock.yaml'),'utf8');
-    await writeFile(join(mirror,'pnpm-lock.yaml'),frozenInput(original,manifest.pnpm.overrides));
+    const input = frozenInput(original, manifest.pnpm.overrides);
+    const buildLock = join(mirror, 'pnpm-lock.yaml');
+    await writeFile(buildLock, input);
     const install = [pnpm,'--filter','operator...','--filter','@voyantjs/workflows-orchestrator-node...',
       'install','--frozen-lockfile',
       '--ignore-scripts','--store-dir',store];
+    const diagnostic = error => `${error.cause?.stdout ?? ''}\n${error.message}`;
     try {
-      const mode = prepare ? '--registry=https://registry.npmjs.org' : '--offline';
-      await (prepare ? run : compile)(node,[...install,mode,'--reporter=append-only'],mirror);
+      try {
+        await compile(node, [...install, '--offline', '--reporter=append-only'], mirror);
+      } catch (offlineError) {
+        if (!(prepare || env.CITIZENCHAIN_PREPARE_TUYU === '1')
+            || !/ERR_PNPM_NO_OFFLINE_(?:TARBALL|META)/u.test(diagnostic(offlineError))) throw offlineError;
+        const online = [...install, '--registry=https://registry.npmjs.org', '--prefer-offline', '--reporter=append-only'];
+        try {
+          await run(node, online, mirror);
+        } catch (onlineError) {
+          const error = diagnostic(onlineError);
+          const missing = error.split('\n').filter(line => line.includes('ERR_PNPM_FETCH_404'));
+          if (!missing.some(line => lock.archiveMirror.packages.some(artifact => {
+            const name = artifact.slice(0, artifact.lastIndexOf('@'));
+            return line.replace(/%40/gi, '@').replace(/%2f/gi, '/').includes(name);
+          }))) throw onlineError;
+          await writeFile(buildLock, mirroredInput(input));
+          await run(node, online, mirror);
+        }
+      }
     } catch (error) {
-      const failure = String(error.cause?.stdout ?? '').split('\n')
-        .find(line => line.includes('ERR_PNPM_'))?.trim();
+      const failure = diagnostic(error).split('\n').find(line => line.includes('ERR_PNPM_'))?.trim();
       throw new Error(failure ? `Voyant 冻结安装失败：${failure}` : error.message, {cause:error});
     }
     if (prepare) return;

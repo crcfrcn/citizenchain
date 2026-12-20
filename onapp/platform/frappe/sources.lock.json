@@ -24,5 +24,6 @@
     }
   },
   "python": "3.14.3",
+  "pythonSourceSha256": "a97d5549e9ad81fe17159ed02c68774ad5d266c72f8d9a0b5a9c371fe85d902b",
   "yarn": "1.22.22"
 }

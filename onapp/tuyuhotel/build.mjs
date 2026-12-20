@@ -49,6 +49,7 @@ export async function build(env = process.env) {
     throw new Error('Kamra 需在对应原生平台构建');
   }
   const paths = toolPaths(env, env.CITIZENCHAIN_LOCAL_BUILD === '1' || basename(work) === 'local-darwin');
+  const download = env.CITIZENCHAIN_PREPARE_TUYU === '1';
   const task = join(work, 'onapp');
   await mkdir(task, {recursive: true});
   if (realpathSync(task) !== task) throw new Error('酒店构建目录不能经过符号链接');
@@ -63,7 +64,7 @@ export async function build(env = process.env) {
     const lock = readSharedLock(), hotel = source(), bench = join(stage, 'bench'), kamra = join(bench, 'apps', 'kamra');
     const checks = await Promise.allSettled([
       checkout(kamra, hotel.kamra, run),
-      framework(bench, stage, paths, lock, run, env.YARN_CACHE_FOLDER ?? join(paths.cache, 'yarn')),
+      framework(bench, stage, paths, lock, run, env.YARN_CACHE_FOLDER ?? join(paths.cache, 'yarn'), ['frappe'], download),
     ]);
     for (const check of checks) if (check.status === 'rejected') throw check.reason;
     const publicDir = join(kamra, 'kamra', 'public');
@@ -72,7 +73,7 @@ export async function build(env = process.env) {
     await cp(bench, join(runtime, 'bench'), {recursive: true, verbatimSymlinks: true, filter: excludeBuildFiles});
     await rm(join(runtime, 'bench/sites/common_site_config.json'));
     await pythonRuntime(runtime, join(runtime, 'bench'), stage, paths, lock,
-      env.CITIZENCHAIN_TUYUFOOD_WHEELS ?? join(paths.cache, 'wheels'), run, ['frappe', 'kamra'], hotel.pythonPackages);
+      env.CITIZENCHAIN_TUYUFOOD_WHEELS ?? join(paths.cache, 'wheels'), run, ['frappe', 'kamra'], hotel.pythonPackages, download);
     verify(join(runtime, 'bench'));
     if (await run('git', ['status','--porcelain','--untracked-files=no'], kamra)) {
       throw new Error('构建修改了 Kamra 固定源码');

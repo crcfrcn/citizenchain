@@ -248,7 +248,7 @@ citizenchain/
 | [Ví công dân · CitizenWallet](https://github.com/crcfrcn/citizenwallet) | Quản lý, xem xét và ký tài khoản ngoại tuyến iOS / Android |
 | [CitizenSDK · Gói phần mềm công dân](https://github.com/crcfrcn/citizensdk) | Tài khoản, địa chỉ, chữ ký, ứng dụng khách nhẹ và khả năng quét mã QR được chia sẻ |
 | [CitizenServe · CitizenServe](https://github.com/crcfrcn/citizenserve) | Dịch vụ ngoài chuỗi độc lập cho thiết bị đầu cuối di động |
-| [CC58](https://github.com/crcfrcn/cc58) | Tên chuỗi quốc gia, tiền tố địa chỉ, tiền tệ, độ chính xác, danh tính sáng tạo, RPC và thông tin đăng ký khác |
+| [CC58](../../../cc58/) | Tên chuỗi quốc gia, tiền tố địa chỉ, tiền tệ, độ chính xác, danh tính sáng tạo, RPC và thông tin đăng ký khác |
 
 ### Xây dựng từ nguồn
 

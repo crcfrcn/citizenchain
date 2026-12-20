@@ -1,11 +1,110 @@
 import {ok} from 'node:assert/strict'; import {execFileSync} from 'node:child_process';
-import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
 import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease} from './config.mjs';
 
 const applicationModules = ['personal', 'private', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
+
+// Linux ARM 在线准备前置工具；缓存只是同版本工具的复用位置。
+export function prepareLinuxArmTools(root, work, tools, env, needed) {
+  mkdirSync(work, {recursive: true});
+  ok(realpathSync(work) === work, '在线资源准备目录不能经过符号链接');
+  const stage = mkdtempSync(join(work, 'tuyu-tools-'));
+  const bin = join(tools, 'bin');
+  const shared = JSON.parse(readFileSync(join(root, 'onapp/platform/frappe/sources.lock.json')));
+  const ticket = JSON.parse(readFileSync(join(root, 'onapp/tuyuticket/sources.lock.json')));
+  const tour = JSON.parse(readFileSync(join(root, 'onapp/tuyutour/sources.lock.json')));
+  const run = (command, args, cwd = stage) => execFileSync(command, args, {cwd, env, stdio: 'inherit'});
+  const versionIs = (command, args, version) => {
+    if (!existsSync(command)) return false;
+    try { return execFileSync(command, args, {env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim() === version; }
+    catch { return false; }
+  };
+  const fetch = (url, destination, sha256) => {
+    run('curl', ['--fail', '--silent', '--show-error', '--location', '--retry', '3', '--proto', '=https', '--proto-redir', '=https', url, '-o', destination]);
+    if (sha256) ok(createHash('sha256').update(readFileSync(destination)).digest('hex') === sha256,
+      `下载资源摘要与产品锁不符：${url}`);
+  };
+  const unpack = (url, label, sha256) => {
+    const archive = join(stage, `${label}.tar`), source = join(stage, label);
+    mkdirSync(source);
+    fetch(url, archive, sha256);
+    run('tar', ['-xf', archive, '--strip-components=1', '-C', source]);
+    return source;
+  };
+  const npmTool = (name, version, executable) => {
+    const directory = join(tools, name);
+    if (!versionIs(env.NODE, [join(directory, executable), '--version'], version)) {
+      const source = unpack(`https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`, name);
+      ok(versionIs(env.NODE, [join(source, executable), '--version'], version), `${name} 版本与产品锁不符`);
+      rmSync(directory, {recursive: true, force: true});
+      renameSync(source, directory);
+    }
+  };
+  const install = (url, label, prefix, sha256, options) => {
+    ok(/^[0-9a-f]{64}$/u.test(sha256), `${label} 缺少官方源码摘要`);
+    const source = unpack(url, label, sha256);
+    rmSync(prefix, {recursive: true, force: true});
+    run('./configure', [`--prefix=${prefix}`, ...options], source);
+    run('make', ['-j4'], source);
+    run('make', ['install'], source);
+  };
+  try {
+    mkdirSync(bin, {recursive: true});
+    // GitHub Runner 的 Node/Git 路径每次重绑，不从缓存复用可执行入口。
+    for (const [name, target] of [['node', env.NODE], ['git', '/usr/bin/git']]) {
+      const link = join(bin, name);
+      rmSync(link, {force: true});
+      symlinkSync(realpathSync(target), link);
+    }
+    if (needed.frappe || needed.ticket) npmTool('yarn', shared.yarn, 'lib/cli.js');
+    if (needed.frappe) {
+      const prefix = join(tools, 'python'), python = join(prefix, 'bin/python3');
+      const check = ['-c', 'import platform, ssl, zlib, ctypes; print(platform.python_version())'];
+      if (!versionIs(python, check, shared.python)) {
+        install(`https://www.python.org/ftp/python/${shared.python}/Python-${shared.python}.tar.xz`, 'python', prefix,
+          shared.pythonSourceSha256, ['--with-ensurepip=install']);
+      }
+      ok(versionIs(python, check, shared.python), 'Frappe Python 版本或标准库与产品锁不符');
+      const link = join(bin, 'python3');
+      rmSync(link, {force: true});
+      symlinkSync(python, link);
+    }
+    if (needed.ticket) {
+      const prefix = env.CITIZENCHAIN_TICKET_PHP;
+      const check = ['-n', '-r', 'foreach (["pdo_pgsql", "intl", "curl", "zip", "xmlwriter", "gd"] as $ext) if (!extension_loaded($ext)) exit(1); echo PHP_VERSION;'];
+      const php = join(prefix, 'bin/php');
+      const cgi = join(prefix, 'bin/php-cgi');
+      if (!versionIs(php, check, ticket.php) || !existsSync(cgi)) {
+        install(`https://www.php.net/distributions/php-${ticket.php}.tar.xz`, 'php', prefix, ticket.phpSourceSha256, [
+          '--disable-phpdbg', '--enable-cgi', '--enable-bcmath', '--enable-intl', '--enable-mbstring',
+          '--enable-pcntl', '--enable-sockets', '--enable-exif', '--enable-gd', '--with-jpeg', '--with-freetype', '--with-webp',
+          '--with-curl', '--with-openssl', '--with-pdo-pgsql', '--with-zip', '--with-zlib', '--with-gettext',
+        ]);
+      }
+      ok(versionIs(php, check, ticket.php) && existsSync(cgi), '票务 PHP 版本、扩展或 CGI 与产品锁不符');
+      mkdirSync(env.CITIZENCHAIN_TICKET_YARN_CACHE, {recursive: true});
+      if (!env.CITIZENCHAIN_TICKET_VENDOR) {
+        const destination = env.CITIZENCHAIN_TICKET_COMPOSER;
+        ok(/^[0-9a-f]{64}$/u.test(ticket.composerSha256), 'Composer 缺少官方归档摘要');
+        if (!existsSync(destination) || createHash('sha256').update(readFileSync(destination)).digest('hex') !== ticket.composerSha256) {
+          const composer = join(stage, 'composer.phar');
+          fetch(`https://getcomposer.org/download/${ticket.composer}/composer.phar`, composer, ticket.composerSha256);
+          mkdirSync(dirname(destination), {recursive: true});
+          renameSync(composer, destination);
+        }
+      }
+    }
+    if (needed.tour) {
+      npmTool('pnpm', tour.pnpm, 'bin/pnpm.cjs');
+      mkdirSync(env.CITIZENCHAIN_TOUR_STORE, {recursive: true});
+    }
+  } finally {
+    rmSync(stage, {recursive: true, force: true});
+  }
+}
 
 export function requireDesktopApplications(platform, catalog) {
   const installed = new Set(catalog.map(module => module.id));
@@ -169,12 +268,15 @@ env.CITIZENCHAIN_TATAKU = tools;
 if (!selected || applicationModules.includes(selected)) {
   const exe = platform === 'windows' ? '.exe' : '';
   const inputs = {};
-  if (!selected || ['tuyufood', 'tuyuhotel', 'tuyufactory'].includes(selected)) {
+  const frappeNeeded = !selected || ['tuyufood', 'tuyuhotel', 'tuyufactory'].includes(selected);
+  const ticketNeeded = !selected || selected === 'tuyuticket';
+  const tourNeeded = !selected || selected === 'tuyutour';
+  if (frappeNeeded) {
     env.CITIZENCHAIN_TUYUFOOD_WHEELS ??= join(tools, 'sources/tuyufood/wheels');
     inputs['Frappe Python'] = join(tools, 'bin', platform === 'windows' ? 'python.exe' : 'python3');
     inputs['Frappe wheel'] = env.CITIZENCHAIN_TUYUFOOD_WHEELS;
   }
-  if (!selected || selected === 'tuyuticket') {
+  if (ticketNeeded) {
     env.CITIZENCHAIN_TICKET_PHP ??= join(tools, 'php');
     env.CITIZENCHAIN_TICKET_YARN_CACHE ??= join(tools, 'sources/tuyuticket/yarn');
     if (!env.CITIZENCHAIN_TICKET_VENDOR && !env.CITIZENCHAIN_TICKET_COMPOSER) {
@@ -186,7 +288,7 @@ if (!selected || applicationModules.includes(selected)) {
     inputs['票务 Yarn 缓存'] = env.CITIZENCHAIN_TICKET_YARN_CACHE;
     inputs['票务 Composer 或原锁依赖'] = env.CITIZENCHAIN_TICKET_VENDOR ?? env.CITIZENCHAIN_TICKET_COMPOSER;
   }
-  if (!selected || selected === 'tuyutour') {
+  if (tourNeeded) {
     env.CITIZENCHAIN_TOUR_PNPM ??= join(tools, 'pnpm/bin/pnpm.cjs');
     inputs['活动 pnpm'] = env.CITIZENCHAIN_TOUR_PNPM;
     inputs['活动原锁缓存'] = env.CITIZENCHAIN_TOUR_STORE ?? join(tools, 'sources/tuyutour/pnpm');
@@ -194,6 +296,11 @@ if (!selected || applicationModules.includes(selected)) {
   if (Object.keys(inputs).length) {
     if (!selected || selected !== 'tuyutour') inputs.Yarn = join(tools, 'yarn/lib/cli.js');
     inputs.Git = join(tools, 'bin', 'git' + exe);
+    if (env.CITIZENCHAIN_PREPARE_TUYU === '1') {
+      ok(platform === 'linux-arm' && !local, '在线资源准备只用于 Linux ARM Runner');
+      prepareLinuxArmTools(root, work, tools, env, {frappe: frappeNeeded, ticket: ticketNeeded, tour: tourNeeded});
+      if (frappeNeeded) mkdirSync(env.CITIZENCHAIN_TUYUFOOD_WHEELS, {recursive: true});
+    }
   }
   for (const [label, input] of Object.entries(inputs)) ok(existsSync(input), `${platform} 缺少已锁定的${label}：${input}`);
 }

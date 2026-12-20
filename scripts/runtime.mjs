@@ -5,28 +5,17 @@ import {zstdDecompressSync} from 'node:zlib'; import {product,chainId} from './c
 const root = resolve(import.meta.dirname, '..'), name = product.id, {SKIP_WASM_BUILD: _skip, ...env} = process.env;
 const genesis = '0x' + readFileSync(join(root, 'runtime/genesis/src/genesis.rs'), 'utf8').match(/GENESIS_HASH:[^=]+=\s*hex_literal::hex!\("([a-f0-9]{64})"\)/u)[1];
 const hash = value => /^0x[0-9a-f]{64}$/u.test(value), version = value => Number.isInteger(value) && value >= 0 && value < 0xffffffff;
-// 只验收声明和锁指定的正式版本，不在构建时另选版本或改锁。 / Verify the declared release without changing the source or lock during builds.
-export async function prepareCc58({fetchImpl=fetch,read=readFileSync}={}) {
-  const original=read(join(root,'Cargo.toml'),'utf8');
-  const line=original.match(/^cc58\s*=\s*\{[^\n]+\}/mu)?.[0];
-  if(!line) throw Error('Cargo.toml缺少cc58来源');
-  const url=line.match(/git\s*=\s*"(https:\/\/github\.com\/[^"\s]+\.git)"/u)?.[1];
-  const commit=line.match(/rev\s*=\s*"([a-f0-9]{40})"/u)?.[1];
-  const entry=read(join(root,'Cargo.lock'),'utf8').split('[[package]]').find(block=>/^\s*name = "cc58"/u.test(block));
-  const selected=entry?.match(/^version = "((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*))"/mu)?.[1];
-  if(!url||!commit||!selected||!entry.includes(`source = "git+${url}?rev=${commit}#${commit}"`)) throw Error('CC58声明与锁文件不一致');
-  const upstream=new URL(url).pathname.slice(1).replace(/\.git$/u,'');
-  const get=async path=>{
-    const response=await fetchImpl(`https://api.github.com/repos/${upstream}/${path}`,{headers:{Accept:'application/vnd.github+json',...(process.env.GH_TOKEN?{Authorization:`Bearer ${process.env.GH_TOKEN}`}:{})}});
-    if(!response.ok) throw Error(`读取固定CC58正式版本失败：${response.status}`);
-    return response.json();
-  };
-  const tag=`v${selected}`,release=await get('releases/tags/'+tag);
-  if(release.tag_name!==tag||release.draft!==false||release.prerelease!==false||!release.published_at) throw Error('CC58不是指定的正式版本');
-  let object=(await get('git/ref/tags/'+tag)).object;
-  for(let i=0;object?.type==='tag'&&i<5;i++)object=(await get('git/tags/'+object.sha)).object;
-  if(object?.type!=='commit'||object.sha!==commit) throw Error('CC58正式Tag与声明提交不一致');
-  console.log(`CC58 Release: ${tag}`);return tag;
+// 校验同一检出的 CC58 声明与 Cargo 锁。 / Verify the in-tree CC58 declaration against Cargo.lock.
+export function verifyCc58({read=readFileSync}={}) {
+  const declaration=read(join(root,'Cargo.toml'),'utf8');
+  if(!/^cc58\s*=\s*\{\s*path\s*=\s*"cc58"\s*\}\s*$/mu.test(declaration)) throw Error('公民链必须使用仓内 CC58');
+  const manifest=read(join(root,'cc58/Cargo.toml'),'utf8');
+  const version=manifest.match(/^version\s*=\s*"([0-9]+\.[0-9]+\.[0-9]+)"[ \t]*$/mu)?.[1];
+  const entries=read(join(root,'Cargo.lock'),'utf8').split('[[package]]').filter(block=>/^name = "cc58"$/mu.test(block));
+  if(!version||entries.length!==1||/^source\s*=/mu.test(entries[0])||
+     entries[0].match(/^version = "([^"]+)"$/mu)?.[1]!==version) throw Error('仓内 CC58 版本与 Cargo 锁不一致');
+  console.log('CC58 '+version);
+  return version;
 }
 export async function rpcRequest(endpoint, method, params, {certificate} = {}) {
   const url = new URL(endpoint); ok(/^https:\/\/127\.0\.0\.1:\d+\/$/u.test(url.href) && certificate);

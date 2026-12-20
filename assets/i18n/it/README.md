@@ -248,7 +248,7 @@ citizenchain/
 | [Portafoglio Citizen · CitizenWallet](https://github.com/crcfrcn/citizenwallet) | Gestione, revisione e firma degli account offline iOS/Android |
 | [CitizenSDK · Pacchetto software Citizen](https://github.com/crcfrcn/citizensdk) | Account condivisi, indirizzi, firme, client leggeri e funzionalità di scansione di codici QR |
 | [CitizenServe · CitizenServe](https://github.com/crcfrcn/citizenserve) | Servizio fuori catena indipendente per terminali mobili |
-| [CC58](https://github.com/crcfrcn/cc58) | Nome della catena nazionale, prefisso dell'indirizzo, valuta, accuratezza, identità di creazione, RPC e altre informazioni di registrazione |
+| [CC58](../../../cc58/) | Nome della catena nazionale, prefisso dell'indirizzo, valuta, accuratezza, identità di creazione, RPC e altre informazioni di registrazione |
 
 ### Costruisci dalla fonte
 

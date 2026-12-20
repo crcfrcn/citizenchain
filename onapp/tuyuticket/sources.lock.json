@@ -2,6 +2,9 @@
   "repository": "https://github.com/tuyutata/Hi.Events.git",
   "commit": "048243e2a99a65c8e77fc6f3cb44de158169855e",
   "php": "8.4.24",
+  "phpSourceSha256": "e127be09a8506f4327c5cfa78a614b00d210714484ec215ce0011b4a03c00731",
+  "composer": "2.11.4",
+  "composerSha256": "564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de",
   "yarn": "1.22.22",
   "postgres": {
     "version": "19.0",

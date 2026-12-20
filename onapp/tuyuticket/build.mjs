@@ -113,6 +113,7 @@ export async function build(env = process.env, {backendOnly = false} = {}) {
   const node = input(join(tools, 'bin/node' + suffix), 'Node');
   const yarn = input(join(tools, 'yarn/lib/cli.js'), 'Yarn Classic');
   const git = realpathSync(join(tools, 'bin/git' + suffix));
+  const download = env.CITIZENCHAIN_PREPARE_TUYU === '1';
   const task = join(work, 'onapp');
   await mkdir(task, {recursive: true});
   if (realpathSync(task) !== task) throw new Error('票务构建目录不能经过符号链接');
@@ -120,8 +121,14 @@ export async function build(env = process.env, {backendOnly = false} = {}) {
   const source = join(stage, 'source');
   const product = join(stage, 'runtime');
   const path = [join(tools, 'bin'), env.PATH ?? ''].join(delimiter);
-  const run = runner({...env, PATH: path,
-    TMPDIR: stage, GIT_TERMINAL_PROMPT: '0', COMPOSER_DISABLE_NETWORK: '1', COREPACK_ENABLE_NETWORK: '0'}, git);
+  const buildEnv = {...env, PATH: path, TMPDIR: stage, GIT_TERMINAL_PROMPT: '0', COREPACK_ENABLE_NETWORK: '0'};
+  if (download) {
+    delete buildEnv.COMPOSER_DISABLE_NETWORK;
+    buildEnv.COMPOSER_CACHE_DIR = join(tools, 'sources/tuyuticket/composer');
+  } else {
+    buildEnv.COMPOSER_DISABLE_NETWORK = '1';
+  }
+  const run = runner(buildEnv, git);
   try {
     await checkout(source, {repository:lock.repository,commit:lock.commit}, run);
     if (await run(php('php'), ['-n','-r','echo PHP_VERSION;'], stage) !== lock.php
@@ -143,7 +150,7 @@ export async function build(env = process.env, {backendOnly = false} = {}) {
       if (env.CITIZENCHAIN_SELECTED_MODULE !== 'tuyuticket') await buildPostgres(env);
       const frontend = join(source, 'frontend');
       const cache = input(env.CITIZENCHAIN_TICKET_YARN_CACHE, '票务 Yarn 缓存');
-      await run(node, [yarn,'install','--offline','--frozen-lockfile','--ignore-scripts','--non-interactive','--cache-folder',cache], frontend);
+      await run(node, [yarn,'install',download ? '--prefer-offline' : '--offline','--frozen-lockfile','--ignore-scripts','--non-interactive','--cache-folder',cache], frontend);
       const manifest = readFileSync(join(import.meta.dirname, 'module.toml'), 'utf8');
       const entry = /^url = ("[^"]+")$/mu.exec(manifest);
       if (!entry) throw new Error('票务模块缺少入口网址');

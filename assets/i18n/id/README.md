@@ -248,7 +248,7 @@ citizenchain/
 | [Dompet Warga · CitizenWallet](https://github.com/crcfrcn/citizenwallet) | Manajemen akun offline iOS / Android, peninjauan dan penandatanganan |
 | [CitizenSDK · Paket perangkat lunak warga](https://github.com/crcfrcn/citizensdk) | Akun bersama, alamat, tanda tangan, klien ringan, dan kemampuan pemindaian kode QR |
 | [Pelayanan Warga · CitizenServe](https://github.com/crcfrcn/citizenserve) | Layanan off-chain independen untuk terminal seluler |
-| [CC58](https://github.com/crcfrcn/cc58) | Nama rantai nasional, awalan alamat, mata uang, akurasi, identitas pembuatan, RPC, dan informasi pendaftaran lainnya |
+| [CC58](../../../cc58/) | Nama rantai nasional, awalan alamat, mata uang, akurasi, identitas pembuatan, RPC, dan informasi pendaftaran lainnya |
 
 ### Bangun dari sumber
 

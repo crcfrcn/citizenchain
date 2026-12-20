@@ -266,7 +266,7 @@ citizenchain/
 | [CitizenWallet · 公民钱包](https://github.com/crcfrcn/citizenwallet) | iOS / Android 离线账户管理、审阅和签名 |
 | [CitizenSDK · 公民软件包](https://github.com/crcfrcn/citizensdk) | 共用账户、地址、签名、轻客户端与扫码能力 |
 | [CitizenServe · 公民服务端](https://github.com/crcfrcn/citizenserve) | 移动端使用的独立链下服务 |
-| [CC58](https://github.com/crcfrcn/cc58) | 国家链名称、地址前缀、币种、精度、创世身份及 RPC 等登记资料 |
+| [CC58](cc58/) | 国家链名称、地址前缀、币种、精度、创世身份及 RPC 等登记资料 |
 
 ### 从源码构建
 

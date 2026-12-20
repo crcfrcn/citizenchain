@@ -248,7 +248,7 @@ citizenchain/
 | [시티즌월렛 · CitizenWallet](https://github.com/crcfrcn/citizenwallet) | iOS/Android 오프라인 계정 관리, 검토 및 서명 |
 | [CitizenSDK · 시민 소프트웨어 패키지](https://github.com/crcfrcn/citizensdk) | 공유 계정, 주소, 서명, 라이트 클라이언트 및 QR 코드 스캔 기능 |
 | [CitizenServe · CitizenServe](https://github.com/crcfrcn/citizenserve) | 모바일 단말을 위한 독립적인 오프체인 서비스 |
-| [CC58](https://github.com/crcfrcn/cc58) | 국내 체인명, 주소 접두사, 통화, 정확성, 생성 신원, RPC 및 기타 등록 정보 |
+| [CC58](../../../cc58/) | 국내 체인명, 주소 접두사, 통화, 정확성, 생성 신원, RPC 및 기타 등록 정보 |
 
 ### 소스에서 빌드
 

@@ -26,7 +26,7 @@ export function readSharedLock(path = join(import.meta.dirname, 'sources.lock.js
   return lock;
 }
 
-export async function framework(bench, stage, paths, lock, run, suppliedCache, apps = ['frappe']) {
+export async function framework(bench, stage, paths, lock, run, suppliedCache, apps = ['frappe'], download = false) {
   const directory = name => join(bench, 'apps', name);
   const checkouts = await Promise.allSettled(apps.map(name => checkout(directory(name), lock.apps[name], run)));
   for (const result of checkouts) if (result.status === 'rejected') throw result.reason;
@@ -34,9 +34,9 @@ export async function framework(bench, stage, paths, lock, run, suppliedCache, a
   await mkdir(assets, {recursive: true});
   await writeFile(join(sites, 'apps.txt'), apps.join('\n') + '\n');
   await writeFile(join(sites, 'common_site_config.json'), '{"webserver_port":8000}\n');
-  const cache = join(stage, 'yarn');
+  const cache = download ? suppliedCache : join(stage, 'yarn');
   const stored = basename(suppliedCache) === 'v6' ? suppliedCache : join(suppliedCache, 'v6');
-  if (existsSync(stored)) {
+  if (!download && existsSync(stored)) {
     await mkdir(cache, {recursive: true});
     if (process.platform === 'darwin') await run('/bin/cp', ['-cR', stored, join(cache, 'v6')], stage);
     else await cp(stored, join(cache, 'v6'), {recursive: true});
@@ -45,7 +45,7 @@ export async function framework(bench, stage, paths, lock, run, suppliedCache, a
       || await run(paths.node, [paths.yarn, '--version'], stage) !== lock.yarn) {
     throw new Error('已有 Node 或 Yarn 版本与 Frappe 构建声明不一致');
   }
-  const install = [paths.yarn, 'install', '--offline', '--frozen-lockfile', '--ignore-scripts',
+  const install = [paths.yarn, 'install', download ? '--prefer-offline' : '--offline', '--frozen-lockfile', '--ignore-scripts',
     '--non-interactive', '--cache-folder', cache];
   for (const name of apps) {
     const app = directory(name);
@@ -141,7 +141,7 @@ export function toolPaths(env, local) {
 
 export const excludeBuildFiles = path => !['.git', 'node_modules', '__pycache__', '.cache'].includes(basename(path));
 
-export async function pythonRuntime(runtime, bench, stage, paths, lock, wheels, run, selected, supplements = []) {
+export async function pythonRuntime(runtime, bench, stage, paths, lock, wheels, run, selected, supplements = [], download = false) {
   if (await run(paths.python, ['-c', 'import platform; print(platform.python_version())'], stage) !== lock.python) {
     throw new Error(`tataku 中的 Python 必须是 ${lock.python}`);
   }
@@ -212,9 +212,17 @@ export async function pythonRuntime(runtime, bench, stage, paths, lock, wheels, 
     await mkdir(packages, { recursive: true });
     await cp(join(location, packageName), join(packages, packageName), { recursive: true, filter: excludeBuildFiles });
   }
-  await run(paths.python, ['-m', 'pip', '--isolated', '--disable-pip-version-check',
-    'install', '--no-cache-dir', '--no-index', '--find-links', wheels, '--only-binary=:all:',
-    '--no-compile', '--target', packages, ...regular], stage);
+  const pip = ['-m', 'pip', '--isolated', '--disable-pip-version-check'];
+  const install = [...pip, 'install', '--no-cache-dir', '--no-index', '--find-links', wheels,
+    '--only-binary=:all:', '--no-compile', '--target', packages, ...regular];
+  try {
+    await run(paths.python, install, stage);
+  } catch (error) {
+    if (!download || !/No matching distribution found|Could not find a version that satisfies/u.test(error.message)) throw error;
+    await run(paths.python, [...pip, 'download', '--index-url', 'https://pypi.org/simple/',
+      '--find-links', wheels, '--only-binary=:all:', '--dest', wheels, ...regular], stage, {PIP_NO_INDEX: '0'});
+    await run(paths.python, install, stage);
+  }
   const runtimeEnv = {
     PYTHONHOME: python,
     PYTHONPATH: [packages, ...selected.map(app => join(bench, 'apps', app))].join(delimiter),

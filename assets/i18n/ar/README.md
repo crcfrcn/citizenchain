@@ -258,7 +258,7 @@ citizenchain/
 | [CitizenWallet · CitizenWallet](https://github.com/crcfrcn/citizenwallet) | إدارة حسابات iOS / Android غير المتصلة بالإنترنت ومراجعتها وتوقيعها |
 | [CitizenSDK · حزمة برامج المواطن](https://github.com/crcfrcn/citizensdk) | الحسابات المشتركة والعناوين والتوقيعات والعملاء الخفيفين وقدرات مسح رمز الاستجابة السريعة |
 | [سيتيزن سيرف · CitizenServe](https://github.com/crcfrcn/citizenserve) | خدمة مستقلة خارج السلسلة للمحطات المتنقلة |
-| [CC58](https://github.com/crcfrcn/cc58) | اسم السلسلة الوطنية وبادئة العنوان والعملة والدقة وهوية الإنشاء وRPC ومعلومات التسجيل الأخرى |
+| [CC58](../../../cc58/) | اسم السلسلة الوطنية وبادئة العنوان والعملة والدقة وهوية الإنشاء وRPC ومعلومات التسجيل الأخرى |
 
 ### البناء من المصدر
 

@@ -43,6 +43,7 @@ export async function build(env = process.env) {
     throw new Error('厂家运行件必须在对应的原生平台构建');
   }
   const paths = toolPaths(env, env.CITIZENCHAIN_LOCAL_BUILD === '1' || basename(work) === 'local-darwin');
+  const download = env.CITIZENCHAIN_PREPARE_TUYU === '1';
   const task = join(work, 'onapp');
   await mkdir(task, {recursive: true});
   if (realpathSync(task) !== task) throw new Error('厂家构建目录不能经过符号链接');
@@ -58,14 +59,14 @@ export async function build(env = process.env) {
     const { apps, lock } = source();
     const bench = join(stage, 'bench');
     const runtime = join(stage, 'runtime');
-    await framework(bench, stage, paths, lock, run, env.YARN_CACHE_FOLDER ?? join(paths.cache, 'yarn'), apps);
+    await framework(bench, stage, paths, lock, run, env.YARN_CACHE_FOLDER ?? join(paths.cache, 'yarn'), apps, download);
     await rm(join(bench, 'sites', 'common_site_config.json'));
     await cp(bench, join(runtime, 'bench'), {recursive: true, verbatimSymlinks: true, filter: excludeBuildFiles});
     const node = join(runtime, 'node', 'bin');
     await mkdir(node, {recursive: true});
     await cp(realpathSync(paths.node), join(node, process.platform === 'win32' ? 'node.exe' : 'node'));
     await pythonRuntime(runtime, join(runtime, 'bench'), stage, paths, lock,
-      env.CITIZENCHAIN_TUYUFOOD_WHEELS ?? join(paths.cache, 'wheels'), run, apps);
+      env.CITIZENCHAIN_TUYUFOOD_WHEELS ?? join(paths.cache, 'wheels'), run, apps, [], download);
     verifyAssets(join(runtime, 'bench'));
     // Python 只在本模块的 Frappe 子进程中加载厂家适配，固定源码目录保持原样。
     const adapter = join(runtime, 'adapter');

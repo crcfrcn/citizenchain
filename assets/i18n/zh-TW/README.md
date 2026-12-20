@@ -248,7 +248,7 @@ citizenchain/
 | [CitizenWallet · 公民錢包](https://github.com/crcfrcn/citizenwallet) | iOS / Android 離線帳號管理、審查與簽名 |
 | [CitizenSDK · 公民軟體包](https://github.com/crcfrcn/citizensdk) | 共用帳戶、地址、簽名、輕客戶端與掃碼能力 |
 | [CitizenServe · 公民服務端](https://github.com/crcfrcn/citizenserve) | 行動端使用的獨立鏈下服務 |
-| [CC58](https://github.com/crcfrcn/cc58) | 國家鏈名稱、地址前綴、幣種、精確度、創世身分及 RPC 等登記資料 |
+| [CC58](../../../cc58/) | 國家鏈名稱、地址前綴、幣種、精確度、創世身分及 RPC 等登記資料 |
 
 ### 從源碼構建
 

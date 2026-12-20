@@ -124,7 +124,7 @@ rg -n 'baseline_key|read_baseline|baseline_entries|referendum_passed|CONSTITUTIO
 
 ### 第12条　协议接口<br>Article 12. Protocol Interfaces
 
-- [ ] 构建前确认 `Cargo.toml` 与 `Cargo.lock` 指向同一CC58正式提交，且该提交提供本仓实际使用的登记结构与 `serde` 特性。启用构建入口的原有声明／锁检查；本机未提交的CC58修改和既有编译产物不代表锁定提交已具备这些接口。<br>Before building, ensure `Cargo.toml` and `Cargo.lock` select the same official CC58 commit and that it provides the registry structure and `serde` feature consumed by this fork. Use the existing manifest/lock checks. Uncommitted local CC58 edits and cached binaries do not establish support in the pinned commit.
+- [ ] 构建前核对仓内 `cc58/` 与 `Cargo.lock` 版本一致，并校验登记结构及 `serde` 接口。<br>Verify that the in-tree CC58 package matches Cargo.lock and validates the registry structure and serde interface.
 
 - [ ] 保留 28 号 `CrossChain`、协议版本 1 的消息、序号、回执和存储键格式，以及 SDK `AuthorizeCall` 公共证明授权入口和 V5 general 交易兼容性。<br>Preserve `CrossChain` at pallet index 28, protocol version 1 message, nonce, receipt, and storage-key formats, the SDK `AuthorizeCall` authorization entry for public proofs, and V5 general transaction compatibility.
 
@@ -394,7 +394,7 @@ WASM_FILE="$NORMAL_WASM" cargo --config config.toml build --locked --release -p 
 
 上例2个采样点、2次重复用于基准可执行与边界检查；各国按实际硬件增加采样。输出的FRAME回归文件作为测量资料，不直接覆盖当前两类保守权重接口。`SKIP_PALLET_REVIVE_FIXTURES`只跳过与本次跨链基准无关的Solidity夹具编译。<br>The example uses 2 sampling steps and 2 repeats to check benchmark execution and boundaries; increase sampling for national hardware. Retain the generated FRAME regression file as measurement data rather than overwriting the current two conservative weight interfaces. `SKIP_PALLET_REVIVE_FIXTURES` skips only Solidity-fixture compilation unrelated to these cross-chain benchmarks.
 
-塔塔自动化在现有平台 Workflow 的首次 Cargo 调用前，核对 `Cargo.toml` 固定的CC58提交、`Cargo.lock`版本与该正式Release的Tag一致，不在构建时改选版本或重写声明与锁。实现入口为 `scripts/runtime.mjs` 的 `prepareCc58()`，后续使用 `--locked`。部署方按本国发布流程构建并启用包含完整登记资料的版本。<br>Before the first Cargo call in each platform workflow, Tata automation verifies that the CC58 commit in Cargo.toml and version in Cargo.lock match the formal release tag. Builds do not select another version or rewrite the manifest or lock. The entry is prepareCc58() in scripts/runtime.mjs; subsequent builds use --locked. Activate the resulting Runtime through the national release process.
+塔塔自动化在平台工作流首次 Cargo 调用前通过 `scripts/runtime.mjs` 的 `verifyCc58()` 核对仓内 CC58 和锁文件，后续构建使用 `--locked`。<br>Before invoking Cargo, each platform workflow uses verifyCc58() to validate the in-tree package and the lockfile. Subsequent builds use --locked.
 
 <a id="chapter-5"></a>
 

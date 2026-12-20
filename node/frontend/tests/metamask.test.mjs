@@ -370,21 +370,20 @@ test('all full-node country files share the same public metadata layout', () => 
   }
 });
 
-test('CC58构建只核对锁定正式版，拒绝锁冲突和被移动的Tag', async () => {
+test('CC58 构建核对仓内声明与版本锁', async () => {
   const root=resolve(process.env.CITIZENCHAIN_SOURCE_ROOT || resolve(import.meta.dirname,'../../..'));
-  const {prepareCc58}=await import(pathToFileURL(join(root,'scripts/runtime.mjs')).href);
-  const commit='a'.repeat(40), manifest=`cc58 = { git = "https://github.com/crcfrcn/cc58.git", rev = "${commit}" }`;
-  const lock=`[[package]]\nname = "cc58"\nversion = "1.51.4"\nsource = "git+https://github.com/crcfrcn/cc58.git?rev=${commit}#${commit}"\n`;
-  for(const broken of ['', 'draft', 'prerelease', 'tag', 'lock']) {
-    const calls=[];
-    const request=prepareCc58({read:file=>String(file).endsWith('Cargo.lock') ? (broken==='lock'?lock.replace(commit,'b'.repeat(40)):lock) : manifest,
-      fetchImpl:async url=>{calls.push(url);
-        if(url.endsWith('/releases/tags/v1.51.4'))return Response.json({tag_name:'v1.51.4',draft:broken==='draft',prerelease:broken==='prerelease',published_at:'published'});
-        if(url.endsWith('/git/ref/tags/v1.51.4'))return Response.json({object:{type:'commit',sha:broken==='tag'?'c'.repeat(40):commit}});
-        throw Error('Unexpected version request '+url);
-      }});
-    if(broken)await assert.rejects(request);else assert.equal(await request,'v1.51.4');
-    assert.ok(calls.every(url=>!url.includes('/latest')));
-    if(broken==='lock')assert.equal(calls.length,0);
-  }
+  const {verifyCc58}=await import(pathToFileURL(join(root,'scripts/runtime.mjs')).href);
+  const manifest='cc58 = { path = "cc58" }';
+  const crate='version = "1.51.6"';
+  const lock='[[package]]\nname = "cc58"\nversion = "1.51.6"\n';
+  const read=(changes={})=>file=>String(file).endsWith('Cargo.lock') ? changes.lock ?? lock
+    : String(file).endsWith('cc58/Cargo.toml') ? changes.crate ?? crate
+    : changes.manifest ?? manifest;
+  assert.equal(verifyCc58({read:read()}),'1.51.6');
+  for(const changes of [
+    {manifest:'cc58 = { git = "https://example.invalid/cc58" }'},
+    {lock:lock+'source = "registry+https://example.invalid"\n'},
+    {lock:lock+lock},
+    {crate:'version = "1.53.0"'}
+  ]) assert.throws(()=>verifyCc58({read:read(changes)}));
 });

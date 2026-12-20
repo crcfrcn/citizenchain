@@ -248,7 +248,7 @@ citizenchain/
 | [シチズンウォレット・CitizenWallet](https://github.com/crcfrcn/citizenwallet) | iOS / Android のオフライン アカウント管理、レビュー、署名 |
 | [CitizenSDK・シチズンソフトウェアパッケージ](https://github.com/crcfrcn/citizensdk) | 共有アカウント、アドレス、署名、ライトクライアント、QR コードスキャン機能 |
 | [シチズンサーブ · CitizenServe](https://github.com/crcfrcn/citizenserve) | モバイルデバイス上で使用される独立したオフチェーンサービス |
-| [CC58](https://github.com/crcfrcn/cc58) | 登録データ(国別チェーン名、アドレスプレフィックス、通貨、精度、Genesis Identity、RPC など) |
+| [CC58](../../../cc58/) | 登録データ(国別チェーン名、アドレスプレフィックス、通貨、精度、Genesis Identity、RPC など) |
 
 ### ソースからビルドする
 

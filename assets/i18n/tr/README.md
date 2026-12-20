@@ -248,7 +248,7 @@ citizenchain/
 | [Vatandaş Cüzdanı · CitizenWallet](https://github.com/crcfrcn/citizenwallet) | iOS/Android çevrimdışı hesap yönetimi, inceleme ve imzalama |
 | [CitizenSDK · Citizen yazılım paketi](https://github.com/crcfrcn/citizensdk) | Paylaşılan hesaplar, adresler, imzalar, hafif istemci ve QR kod tarama özellikleri |
 | [VatandaşServe · CitizenServe](https://github.com/crcfrcn/citizenserve) | Mobil cihazlarda kullanılan bağımsız zincir dışı hizmetler |
-| [CC58](https://github.com/crcfrcn/cc58) | Ulusal zincir adı, adres ön eki, para birimi, hassasiyet, genesis kimliği ve RPC gibi kayıt verileri |
+| [CC58](../../../cc58/) | Ulusal zincir adı, adres ön eki, para birimi, hassasiyet, genesis kimliği ve RPC gibi kayıt verileri |
 
 ### Kaynaktan derle
 

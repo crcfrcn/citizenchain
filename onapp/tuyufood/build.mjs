@@ -153,12 +153,13 @@ async function buildUry(bench, stage, paths, run, env, input) {
   const dir = join(stage, 'ury-npm');
   await cp(join(bench, 'apps', 'ury'), dir, { recursive: true, filter: excludeBuildFiles });
   await cp(input.lock, join(dir, 'package-lock.json'));
-  const cache = join(stage, 'npm');
+  const download = env.CITIZENCHAIN_PREPARE_TUYU === '1';
   const source = env.CITIZENCHAIN_TUYUFOOD_NPM_CACHE ?? join(paths.cache, 'npm');
-  if (existsSync(join(source, '_cacache'))) await cp(join(source, '_cacache'), join(cache, '_cacache'), { recursive: true });
+  const cache = download ? source : join(stage, 'npm');
+  if (!download && existsSync(join(source, '_cacache'))) await cp(join(source, '_cacache'), join(cache, '_cacache'), { recursive: true });
   const npm = join(dirname(realpathSync(paths.node)), process.platform === 'win32'
     ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js');
-  await run(paths.node, [npm, 'ci', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', cache], dir);
+  await run(paths.node, [npm, 'ci', download ? '--prefer-offline' : '--offline', '--ignore-scripts', '--no-audit', '--no-fund', '--cache', cache], dir);
   for (const name of Object.keys(uryWorkspaces)) {
     await run(paths.node, [npm, 'run', 'build', '--workspace', name, '--offline', '--cache', cache], dir);
   }
@@ -192,10 +193,11 @@ async function frontend(bench, work, paths, run, env, ury) {
   // ERPNext/Vite 读取站点开发代理设置。这个最小文件只用于构建，营业站点由宿主配置。
   const buildConfig = join(bench, 'sites', 'common_site_config.json');
   await writeFile(buildConfig, JSON.stringify({ webserver_port: 8000 }) + '\n');
-  const cache = join(work, 'yarn');
+  const download = env.CITIZENCHAIN_PREPARE_TUYU === '1';
   const supplied = env.YARN_CACHE_FOLDER ?? join(paths.cache, 'yarn');
+  const cache = download ? supplied : join(work, 'yarn');
   const cached = basename(supplied) === 'v6' ? supplied : join(supplied, 'v6');
-  if (existsSync(cached)) {
+  if (!download && existsSync(cached)) {
     if (process.platform === 'darwin') {
       await mkdir(cache, { recursive: true });
       await run('/bin/cp', ['-cR', cached, join(cache, 'v6')], work);
@@ -203,7 +205,7 @@ async function frontend(bench, work, paths, run, env, ury) {
       await cp(cached, join(cache, 'v6'), { recursive: true });
     }
   }
-  const install = ['install', '--offline', '--frozen-lockfile', '--ignore-scripts', '--non-interactive', '--cache-folder', cache];
+  const install = ['install', download ? '--prefer-offline' : '--offline', '--frozen-lockfile', '--ignore-scripts', '--non-interactive', '--cache-folder', cache];
   // 不执行上游安装钩子，避免构建阶段的包管理器私自安装或下载其它工具。
   for (const dir of yarnDirectories(bench)) await run(paths.node, [paths.yarn, ...install], dir);
   // 沿用 Frappe 构建视图中 public/node_modules 的布局，打包时排除整个构建依赖目录。
@@ -277,7 +279,7 @@ export async function build(env = process.env, { sourcesOnly = false } = {}) {
     const node = join(runtime, 'node', 'bin');
     await mkdir(node, { recursive: true });
     await cp(realpathSync(paths.node), join(node, process.platform === 'win32' ? 'node.exe' : 'node'));
-    await pythonRuntime(runtime, join(runtime, 'bench'), stage, paths, lock, wheels, run, apps);
+    await pythonRuntime(runtime, join(runtime, 'bench'), stage, paths, lock, wheels, run, apps, [], env.CITIZENCHAIN_PREPARE_TUYU === '1');
     verifyAssets(join(runtime, 'bench'));
     let bundle = work;
     for (const segment of ['resources', 'onapp-bin', 'modules', 'tuyufood']) {
