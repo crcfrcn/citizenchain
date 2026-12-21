@@ -28,6 +28,9 @@ targets = ["x86_64-unknown-linux-gnu"]
 workspace = true
 
 [dependencies]
+axum-server = { version = "=0.8.0", features = ["tls-rustls-no-provider"] }
+onstate = { path = "../onstate/platform", features = ["node-passkey"] }
+uuid = { version = "1", features = ["v4"] }
 base64 = "=0.22.1"
 onpsql = { path = "../crates/onpsql" }
 chains = { path = "../crates/chains" }

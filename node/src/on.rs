@@ -286,6 +286,11 @@ pub(crate) fn set_chain_connection(cmd: &mut Command) -> Result<(), String> {
     let certificate = nodedesktop::tls::desktop_rpc_certificate()
         .ok_or_else(|| "桌面 RPC 证书尚未准备".to_string())?;
     cmd.env("ONCHAIN_LOCAL_RPC_CERTIFICATE", hex::encode(certificate));
+    if let Some(passkey) = INGRESS.lock().map_err(|_| "无法读取节点 Passkey 入口")?
+        .as_ref().and_then(|ingress| ingress.passkey.as_ref()) {
+        cmd.env("NODE_PASSKEY_PORT", passkey.port.to_string());
+        cmd.env("NODE_PASSKEY_AUTHORITY", &passkey.authority);
+    }
     Ok(())
 }
 
@@ -369,6 +374,38 @@ struct Ingress {
     routes: SharedRoutes,
     stop: oneshot::Sender<()>,
     done: std::sync::mpsc::Receiver<()>,
+    passkey: Option<PasskeyEntrance>,
+}
+
+struct PasskeyEntrance {
+    port: u16,
+    authority: String,
+    handle: axum_server::Handle<SocketAddr>,
+}
+
+/// 工作台使用同源代理，WebAuthn 与机构数据库读取均由此回环服务执行。
+fn passkey_service(app: &tauri::AppHandle) -> Result<(
+    PasskeyEntrance,
+    impl std::future::Future<Output = io::Result<()>> + Send + 'static,
+), String> {
+    let state = onstate::application_state(onpsql::Store::open(&database_connection(app)?, false)?)?;
+    let mut url = reqwest::Url::parse(&nodedesktop::rpc::local_rpc_http_url()?)
+        .map_err(|_| "本机链 RPC TLS 入口无效")?;
+    url.set_scheme("wss").map_err(|_| "链 RPC WSS 转换失败")?;
+    let certificate = nodedesktop::tls::desktop_rpc_certificate().ok_or("桌面 RPC 证书尚未准备")?;
+    onstate::chain_url::configure_node_rpc(url.to_string(), certificate.to_vec())?;
+    let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
+    listener.set_nonblocking(true).map_err(|e| e.to_string())?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let authority = uuid::Uuid::new_v4().to_string();
+    let router = onstate::authentication::passkey::node_router(state, authority.clone());
+    let tls = axum_server::tls_rustls::RustlsConfig::from_config(nodedesktop::tls::desktop_tls_config()?);
+    let server = axum_server::from_tcp_rustls(listener, tls).map_err(|e| e.to_string())?;
+    let handle = axum_server::Handle::new();
+    let running = handle.clone();
+    Ok((PasskeyEntrance { port, authority, handle }, async move {
+        server.handle(running).serve(router.into_make_service()).await
+    }))
 }
 
 pub(crate) fn node_epoch() -> u64 {
@@ -410,6 +447,9 @@ pub(crate) fn node_stopping() {
     });
     if let Ok(mut ingress) = INGRESS.lock() {
         if let Some(server) = ingress.take() {
+            if let Some(passkey) = server.passkey {
+                passkey.handle.shutdown();
+            }
             let _ = server.stop.send(());
             let _ = server.done.recv_timeout(Duration::from_secs(2));
         }
@@ -434,14 +474,37 @@ fn start_ingress(app: &tauri::AppHandle, epoch: u64) -> Result<(), String> {
     let (finished, done) = std::sync::mpsc::sync_channel(1);
     let shared = routes.clone();
     let desktop = app.clone();
+    let (passkey, service) = match passkey_service(app) {
+        Ok((entrance, service)) => (Some(entrance), Some(service)),
+        Err(error) => {
+            eprintln!("[节点 Passkey] {error}");
+            (None, None)
+        }
+    };
     tauri::async_runtime::spawn(async move {
         let result = async {
             let listener = TcpListener::from_std(listener)?;
-            let https = serve_https(listener, shared.clone(), stopped);
-            tokio::pin!(https);
+            let public = async {
+                let https = serve_https(listener, shared.clone(), stopped);
+                tokio::pin!(https);
+                tokio::select! {
+                    result = &mut https => result,
+                    _ = run_lan_dns(&desktop, shared) => https.await,
+                }
+            };
+            tokio::pin!(public);
             tokio::select! {
-                result = &mut https => result,
-                _ = run_lan_dns(&desktop, shared) => https.await,
+                result = &mut public => result,
+                _ = async {
+                    match service {
+                        Some(service) => {
+                            if let Err(error) = service.await {
+                                eprintln!("[节点 Passkey] {error}");
+                            }
+                        }
+                        None => std::future::pending::<()>().await,
+                    }
+                } => public.await,
             }
         }.await;
         if let Err(error) = result {
@@ -449,7 +512,7 @@ fn start_ingress(app: &tauri::AppHandle, epoch: u64) -> Result<(), String> {
         }
         let _ = finished.send(());
     });
-    *ingress = Some(Ingress { epoch, routes, stop, done });
+    *ingress = Some(Ingress { epoch, routes, stop, done, passkey });
     Ok(())
 }
 

@@ -169,7 +169,7 @@ macro_rules! auth_tests {
             let routes = Router::new()
                 .route("/api/personal/auth/check", axum::routing::get(crate::personal_session_fixture::check))
                 .route("/api/personal/auth/logout", axum::routing::post(crate::personal_session_fixture::logout))
-                .merge(crate::application_auth(crate::ApplicationAudience::Personal, state.clone()));
+                .merge(crate::application_auth(crate::ApplicationAudience::Personal));
             let app = crate::application_routes(routes, state, crate::ApplicationAudience::Personal);
             let wallets = [1, 2, 3, 4].map(|seed| sr25519::Pair::from_seed(&[seed; 32]));
             let accounts = wallets.each_ref().map(|wallet| wallet.public().0);
@@ -972,6 +972,116 @@ macro_rules! auth_tests {
 
         use super::*;
 
+        struct NodePasskeyFixture {
+            proxy: NodePasskey,
+            handle: axum_server::Handle<std::net::SocketAddr>,
+            task: Option<std::thread::JoinHandle<()>>,
+        }
+
+        impl NodePasskeyFixture {
+            fn new(state: crate::AppState) -> Self {
+                let _ = rustls::crypto::ring::default_provider().install_default();
+                let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+                listener.set_nonblocking(true).unwrap();
+                let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+                let authority = uuid::Uuid::new_v4().to_string();
+                let proxy = NodePasskey::connect(listener.local_addr().unwrap().port(), authority.clone(), cert.cert.der()).unwrap();
+                let handle = axum_server::Handle::new();
+                let running = handle.clone();
+                let task = std::thread::spawn(move || {
+                    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+                    runtime.block_on(async move {
+                        let tls = axum_server::tls_rustls::RustlsConfig::from_der(
+                            vec![cert.cert.der().to_vec()], cert.key_pair.serialize_der(),
+                        ).await.unwrap();
+                        axum_server::from_tcp_rustls(listener, tls).unwrap().handle(running)
+                            .serve(node_router(state, authority).into_make_service()).await.unwrap();
+                    });
+                });
+                Self { proxy, handle, task: Some(task) }
+            }
+
+            fn attach(&self, app: axum::Router) -> axum::Router {
+                app.layer(axum::Extension(self.proxy.clone()))
+            }
+        }
+
+        impl Drop for NodePasskeyFixture {
+            fn drop(&mut self) {
+                self.handle.shutdown();
+                self.task.take().unwrap().join().unwrap();
+            }
+        }
+
+        #[test]
+        #[ignore = "需塔塔提供独占 PostgreSQL 集群，测试创建独立机构数据库"]
+        fn private_register_finish_uses_node_and_routed_institution_database() {
+            use crate::authentication::{login::{AdminRole, NodeInstitutionBinding}, repo};
+            use webauthn_authenticator_rs::{softpasskey::SoftPasskey, WebauthnAuthenticator};
+
+            let sandbox = crate::institutions::IsolatedTestDb::new();
+            let (_, _, mut session) = crate::testing::session_fixture(&sandbox.db, true);
+            let url = std::env::var("ONSTATE_TEST_DATABASE_URL").unwrap();
+            let store = onpsql::Store::open(&url, true).unwrap();
+            let state = crate::application_state(store.clone()).unwrap();
+            session.token = format!("{}fixture", crate::PRIVATE_APPLICATION_TOKEN);
+            session.wallet_epoch = "170141183460469231731687303715884105729".into();
+            session.institution_cid_number = "GZ018-SFGYR-201206100-2026".into();
+            session.institution_code = "SFGYR".into();
+            session.workspace.workspace_kind = crate::workspace::WorkspaceKind::Private;
+            let cid = session.institution_cid_number.clone();
+            let pool = store.institution(&cid).unwrap();
+            let binding = NodeInstitutionBinding {
+                binding_id: "private-binding".into(),
+                candidate_id: "private-candidate".into(),
+                institution_code: session.institution_code.clone(),
+                institution_cid_number: cid.clone(),
+                bound_account_id: session.account_id.clone(),
+                bound_at: session.last_active_at,
+                status: "ACTIVE".into(),
+            };
+            pool.with_client(|conn| {
+                repo::upsert_active_node_binding_conn(conn, &binding)?;
+                repo::insert_admin_session_conn(conn, &session)
+            }).unwrap();
+            store.bind_session(&repo::admin_session_token_hash(&session.token), &cid, session.expires_at).unwrap();
+            *state.db.role_snapshot.lock().unwrap() = Some(session.context().with_roles(vec![AdminRole {
+                code: "LR".into(), province: None, city: None, town: None,
+            }]));
+
+            let node = NodePasskeyFixture::new(state.clone());
+            let audience = crate::ApplicationAudience::Private;
+            let app = node.attach(crate::application_routes(crate::application_auth(audience), state, audience));
+            let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+            let endpoint = format!("https://127.0.0.1:{}/api/admin/auth/passkey/register/begin", node.proxy.port);
+            let request = || node.proxy.client.post(&endpoint).bearer_auth(&session.token)
+                .header("origin", "https://onstate.crcfrcn.com")
+                .json(&serde_json::json!({}));
+            let untrusted = runtime.block_on(async { request().send().await }).unwrap();
+            assert_eq!(untrusted.status(), StatusCode::FORBIDDEN);
+            let foreign = runtime.block_on(async {
+                request().header(NODE_AUTHORITY, &node.proxy.authority).send().await
+            }).unwrap();
+            assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+            let (status, begin) = runtime.block_on(call_token(app.clone(),
+                "/api/admin/auth/passkey/register/begin", Some(serde_json::json!({})), None, &session.token));
+            assert_eq!(status, StatusCode::OK, "{begin}");
+            let origin = Url::parse(crate::PRIVATE_APPLICATION_ORIGIN).unwrap();
+            let credential = WebauthnAuthenticator::new(SoftPasskey::new(true)).do_registration(origin,
+                serde_json::from_value(begin["data"]["challenge"].clone()).unwrap()).unwrap();
+            let payload = serde_json::json!({"ceremonyId": begin["data"]["ceremonyId"], "credential": credential});
+            let (status, finish) = runtime.block_on(call_token(app.clone(),
+                "/api/admin/auth/passkey/register/finish", Some(payload.clone()), None, &session.token));
+            assert_eq!(status, StatusCode::OK, "{finish}");
+            let replay = runtime.block_on(call_token(app,
+                "/api/admin/auth/passkey/register/finish", Some(payload), None, &session.token));
+            assert_eq!(replay.0, StatusCode::FORBIDDEN);
+            let session_in_control = store.control().with_client(|conn| repo::get_admin_session_conn(conn, &session.token)).unwrap();
+            assert!(session_in_control.is_none());
+            assert!(!pool.with_client(|conn| repo::get_admin_session_conn(conn, &session.token))
+                .unwrap().unwrap().setup_required);
+        }
+
         #[test]
         #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn concurrent_first_registration_cannot_create_two_credentials_without_stepup() {
@@ -986,8 +1096,9 @@ macro_rules! auth_tests {
                 .db
                 .with_client(|conn| crate::authentication::repo::insert_admin_session_conn(conn, &other))
                 .unwrap();
-            let app = crate::build_routes(state);
-            let runtime = tokio::runtime::Builder::new_current_thread()
+            let node = NodePasskeyFixture::new(state.clone());
+            let app = node.attach(crate::build_routes(state));
+            let runtime = tokio::runtime::Builder::new_multi_thread()
                 .enable_all()
                 .build()
                 .unwrap();
@@ -1035,7 +1146,6 @@ macro_rules! auth_tests {
                                     None,
                                     &token,
                                 ))
-                                .0
                         })
                     })
                     .collect::<Vec<_>>();
@@ -1047,14 +1157,15 @@ macro_rules! auth_tests {
             assert_eq!(
                 statuses
                     .iter()
-                    .filter(|status| **status == StatusCode::OK)
+                    .filter(|(status, _)| *status == StatusCode::OK)
                     .count(),
-                1
+                1,
+                "{statuses:?}"
             );
             assert_eq!(
                 statuses
                     .iter()
-                    .filter(|status| **status == StatusCode::FORBIDDEN)
+                    .filter(|(status, _)| *status == StatusCode::FORBIDDEN)
                     .count(),
                 1
             );
@@ -1097,6 +1208,9 @@ macro_rules! auth_tests {
             if let Some(assertion) = assertion {
                 request = request.header(PASSKEY_ASSERTION_HEADER, assertion);
             }
+            if token.starts_with(crate::PRIVATE_APPLICATION_TOKEN) {
+                request = request.header("origin", crate::PRIVATE_APPLICATION_ORIGIN);
+            }
             let body = payload
                 .map(|payload| payload.to_string())
                 .unwrap_or_default();
@@ -1133,7 +1247,8 @@ macro_rules! auth_tests {
 
             let sandbox = crate::institutions::IsolatedTestDb::new();
             let (state, _, session) = crate::testing::session_fixture(&sandbox.db, true);
-            let app = crate::build_routes(state);
+            let node = NodePasskeyFixture::new(state.clone());
+            let app = node.attach(crate::build_routes(state));
             let runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
                 .build()
@@ -1196,7 +1311,9 @@ macro_rules! auth_tests {
                     assert!(!store::consume_assertion_conn(
                         conn, "missing", &actor, now
                     )?);
-                    assert!(!store::consume_assertion_conn(conn, "live", &other, now)?);
+                    // 岗位权限独立复核，数据库断言按人员、钱包和机构作用域消费。
+                    store::insert_assertion_conn(conn, "other-role", &actor, now + Duration::seconds(120))?;
+                    assert!(store::consume_assertion_conn(conn, "other-role", &other, now)?);
                     for dimension in ["person", "binding", "institution", "wallet"] {
                         let mut changed = actor.clone();
                         match dimension {

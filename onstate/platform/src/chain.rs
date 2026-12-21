@@ -10,8 +10,29 @@ pub mod chain_url {
     use subxt::backend::rpc::RpcClient;
     use subxt::{OnlineClient, PolkadotConfig};
 
+    #[cfg(feature = "node-passkey")]
+    static NODE_RPC: std::sync::Mutex<Option<(String, Vec<u8>)>> = std::sync::Mutex::new(None);
+
+    /// 节点主进程直接交付本机 WSS 地址和证书，不改整个进程的环境变量。
+    #[cfg(feature = "node-passkey")]
+    pub fn configure_node_rpc(url: String, certificate: Vec<u8>) -> Result<(), String> {
+        let parsed = reqwest::Url::parse(&url).map_err(|_| "本机链 RPC 地址无效")?;
+        if parsed.scheme() != "wss" || parsed.host_str() != Some("127.0.0.1") || certificate.is_empty() {
+            return Err("本机链 RPC 必须使用回环 WSS 与证书".into());
+        }
+        *NODE_RPC.lock().map_err(|_| "本机链 RPC 设置不可用")? = Some((url, certificate));
+        Ok(())
+    }
+
     /// 桌面父进程只交付公开证书DER；生产服务没有此变量，继续验证系统信任链。 / The desktop parent process only delivers the public certificate DER; the production service does not have this variable, and continues to verify the system trust chain.
     fn desktop_rpc_certificate(url: &str) -> Result<Option<Vec<u8>>, String> {
+        #[cfg(feature = "node-passkey")]
+        if let Some((address, certificate)) = NODE_RPC.lock().map_err(|_| "本机链 RPC 设置不可用")?.as_ref() {
+            let mut https = reqwest::Url::parse(address).map_err(|_| "本机链 RPC 地址无效")?;
+            https.set_scheme("https").map_err(|_| "本机链 RPC HTTPS 地址无效")?;
+            return if address == url || https.as_str() == url { Ok(Some(certificate.clone())) }
+                else { Err("本机链 RPC 地址不匹配".into()) };
+        }
         let value = match std::env::var("ONCHAIN_LOCAL_RPC_CERTIFICATE") {
             Ok(value) => value,
             Err(std::env::VarError::NotPresent) => return Ok(None),
@@ -29,6 +50,10 @@ pub mod chain_url {
     }
 
     pub fn chain_ws_url() -> Result<String, String> {
+        #[cfg(feature = "node-passkey")]
+        if let Some((url, _)) = NODE_RPC.lock().map_err(|_| "本机链 RPC 设置不可用")?.as_ref() {
+            return Ok(url.clone());
+        }
         let value = std::env::var("ONCHAIN_WS_URL").map_err(|_| "ONCHAIN_WS_URL 未配置".to_string())?;
         let url =
             reqwest::Url::parse(value.trim()).map_err(|_| "ONCHAIN_WS_URL WSS 地址无效".to_string())?;
@@ -53,12 +78,7 @@ pub mod chain_url {
 
     // 中文注释：远端使用系统信任根；桌面本机地址只信任父进程交付的公开证书。 / Chinese annotation: The remote end uses the system trust root; the desktop local address only trusts the public certificate delivered by the parent process.
     pub(crate) fn rpc_http_client() -> Result<reqwest::Client, String> {
-        let certificate = if std::env::var_os("ONCHAIN_LOCAL_RPC_CERTIFICATE").is_some() {
-            desktop_rpc_certificate(&chain_http_url()?)?
-        } else {
-            None
-        };
-        build_rpc_http_client(certificate)
+        build_rpc_http_client(desktop_rpc_certificate(&chain_http_url()?)?)
     }
 
     fn build_rpc_http_client(certificate: Option<Vec<u8>>) -> Result<reqwest::Client, String> {

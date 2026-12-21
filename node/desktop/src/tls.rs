@@ -106,6 +106,11 @@ pub fn desktop_rpc_certificate() -> Option<&'static [u8]> {
         .map(|identity| identity.certificate.as_slice())
 }
 
+/// 本机认证服务只复用当前节点的回环 TLS 身份。
+pub fn desktop_tls_config() -> Result<Arc<rustls::ServerConfig>, String> {
+    Ok(desktop_rpc_tls()?.acceptor.config().clone())
+}
+
 /// 精确路径分流；WebSocket 升级继续交给 RPC，不能被普通页面 GET 截获。 / Precise path diversion; WebSocket upgrade continues to be handed over to RPC and cannot be intercepted by ordinary page GET.
 fn resource_response<B>(
     request: &jsonrpsee::server::HttpRequest<B>,

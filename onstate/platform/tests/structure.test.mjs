@@ -165,6 +165,12 @@ test('旧路径负例确实被断言识别，当前功能路径不会被误报',
 test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致',()=>{
  const text=source('platform/src/http.rs');
  const actual=Object.keys(layout.moduleTargets).flatMap(owner=>routeRecords(source(routeSource(owner)),owner));
+ const passkey=readFileSync(join(root,'node/src/auth.rs'),'utf8');
+ actual.push(...routeRecords(passkey,'node-passkey'));
+ assert.match(text,/routes\.extend\(authentication::passkey::routes\(\)\)/u);
+ assert.match(text,/\.merge\(passkey\)/u);
+ assert.doesNotMatch(text,/authentication::passkey::(?:register_begin|register_finish|assert_begin|assert_finish|passkey_status)/u);
+ assert.match(readFileSync(join(root,'node/src/on.rs'),'utf8'),/onstate::authentication::passkey::node_router\(/u);
  const onauth=readFileSync(join(root,'node/src/onauth.rs'),'utf8');
  const paths=[...onauth.matchAll(/const (SIGN_REQUEST|COMPLETE|RESULT): &str = "([^"]+)";/gu)].map(match=>match[2]);
  const handlers=/login_routes\(\s*post\((\w+)\),\s*post\((\w+)\),\s*get\((\w+)\),?\s*\)/u.exec(onauth)?.slice(1);

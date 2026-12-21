@@ -95,9 +95,9 @@
         "post"
       ],
       "handlers": [
-        "authentication::passkey::register_begin"
+        "forward"
       ],
-      "owner": "platform"
+      "owner": "node-passkey"
     },
     {
       "group": "admin",
@@ -106,9 +106,9 @@
         "post"
       ],
       "handlers": [
-        "authentication::passkey::register_finish"
+        "forward"
       ],
-      "owner": "platform"
+      "owner": "node-passkey"
     },
     {
       "group": "admin",
@@ -117,9 +117,9 @@
         "post"
       ],
       "handlers": [
-        "authentication::passkey::assert_begin"
+        "forward"
       ],
-      "owner": "platform"
+      "owner": "node-passkey"
     },
     {
       "group": "admin",
@@ -128,9 +128,9 @@
         "post"
       ],
       "handlers": [
-        "authentication::passkey::assert_finish"
+        "forward"
       ],
-      "owner": "platform"
+      "owner": "node-passkey"
     },
     {
       "group": "admin",
@@ -139,9 +139,9 @@
         "get"
       ],
       "handlers": [
-        "authentication::passkey::passkey_status"
+        "forward"
       ],
-      "owner": "platform"
+      "owner": "node-passkey"
     },
     {
       "group": "admin",

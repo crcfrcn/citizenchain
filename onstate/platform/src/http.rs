@@ -514,6 +514,10 @@ pub(crate) fn build_routes(state: AppState) -> Router {
         routes.extend(local.routes());
     }
     for route in routes {
+        if route.description.path.starts_with("/api/admin/auth/passkey/") {
+            auth = auth.route(&route.description.path, route.handler);
+            continue;
+        }
         let router = match route.description.group.as_str() {
             "auth" => &mut auth,
             "admin" => &mut admin,
@@ -628,7 +632,7 @@ pub fn application_state(store: onpsql::Store) -> Result<AppState, String> {
 }
 
 /// 两个业务入口共用二维码与 Passkey 处理，不读取公共平台业务路由。
-pub fn application_auth(audience: crate::ApplicationAudience, state: AppState) -> Router<AppState> {
+pub fn application_auth(audience: crate::ApplicationAudience) -> Router<AppState> {
     let router = crate::onauth::platform_routes().fold(Router::new(), |router, route| {
         router.route(&route.description.path, route.handler)
     });
@@ -639,7 +643,7 @@ pub fn application_auth(audience: crate::ApplicationAudience, state: AppState) -
         router
             .route("/api/admin/auth/check", get(authentication::login::admin_auth_check))
             .route("/api/admin/auth/logout", post(authentication::login::admin_logout))
-            .merge(institution_routes(passkey, state))
+            .merge(passkey)
     } else {
         router
     }

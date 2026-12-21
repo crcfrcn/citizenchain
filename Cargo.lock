@@ -9892,6 +9892,7 @@ name = "node"
 version = "1.0.0"
 dependencies = [
  "async-trait",
+ "axum-server",
  "base64 0.22.1",
  "blockchain-harness",
  "chains",
@@ -9929,6 +9930,7 @@ dependencies = [
  "nodeupgrade",
  "onchain",
  "onpsql",
+ "onstate",
  "pallet-revive",
  "pallet-revive-eth-rpc",
  "pallet-staking",
@@ -9987,6 +9989,7 @@ dependencies = [
  "tauri-plugin-opener",
  "tauri-utils",
  "tokio",
+ "uuid",
  "zeroize",
 ]
 

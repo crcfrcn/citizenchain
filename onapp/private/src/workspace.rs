@@ -12,7 +12,7 @@ pub const WORKBENCH: &str = "/workbench";
 pub fn router(state: AppState) -> Router {
     let audience = ApplicationAudience::Private;
     let business = onstate::institution_routes(orgs::routes(), state.clone());
-    let routes = onstate::application_auth(audience, state.clone())
+    let routes = onstate::application_auth(audience)
         .route("/api/public/cid/labels", onstate::institution_labels())
         .merge(business);
     onstate::application_routes(routes, state.clone(), audience)
