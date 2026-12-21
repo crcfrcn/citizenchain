@@ -819,7 +819,7 @@ macro_rules! security_tests {
         fn https_entry_uses_the_declared_host_and_listener_port() {
             let url = reqwest::Url::parse(&crate::platform_url()).unwrap();
             assert_eq!(url.host_str(), Some(crate::PLATFORM_HOST));
-            assert_eq!(url.port(), Some(crate::PLATFORM_PORT));
+            assert_eq!(url.port_or_known_default(), Some(crate::PLATFORM_PORT));
             assert_eq!(url.scheme(), "https");
             assert_eq!(url.path(), "/");
         }

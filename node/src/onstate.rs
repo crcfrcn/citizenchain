@@ -279,7 +279,7 @@ fn apply_data_dir_env(base: &Path, cmd: &mut Command) {
 }
 
 fn apply_tls_dir_env(base: &Path, cmd: &mut Command) {
-    cmd.env("ONSTATE_TLS_DIR", base.join("onchina-tls"));
+    cmd.env("ONSTATE_TLS_DIR", base.join("onstate-tls"));
 }
 
 fn run_onstate_key_command(

@@ -17,6 +17,6 @@ pub(crate) fn router(state: AppState) -> Router {
     let routes = Router::new()
         .route("/api/personal/auth/check", get(session::check))
         .route("/api/personal/auth/logout", post(session::logout))
-        .merge(onstate::application_auth(ApplicationAudience::Personal));
+        .merge(onstate::application_auth(ApplicationAudience::Personal, state.clone()));
     onstate::application_routes(routes, state, ApplicationAudience::Personal)
 }

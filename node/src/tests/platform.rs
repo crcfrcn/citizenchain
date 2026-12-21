@@ -178,7 +178,7 @@ fn existing_data_paths_are_preserved() {
         .collect::<std::collections::BTreeMap<_, _>>();
     let expected = [
         ("ONSTATE_ADDRESS_DIR", "address"),
-        ("ONSTATE_TLS_DIR", "onchina-tls"),
+        ("ONSTATE_TLS_DIR", "onstate-tls"),
     ];
     assert_eq!(values.len(), expected.len());
     for (key, directory) in expected {

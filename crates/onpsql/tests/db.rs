@@ -58,7 +58,7 @@ impl Drop for IsolatedTestDb {
 #[test]
 fn tcp_database_hosts_require_every_host_to_be_local() {
     for value in [
-        "user=citizenchain dbname=onchina",
+        "user=citizenchain dbname=onstate",
         "host=localhost user=citizenchain",
         "host=LOCALHOST user=citizenchain",
         "host=127.0.0.1 user=citizenchain",
@@ -311,7 +311,7 @@ fn real_name_schema_rejects_a_mismatched_receipt_table() {
                 "onstate database format mismatch; explicit data operation required"
             );
             let version: String = Db::inspect_schema(conn)?.get(0);
-            assert_eq!(version, "onchina:13");
+            assert_eq!(version, "onstate:13");
             Ok(())
         })
         .unwrap();
@@ -695,7 +695,7 @@ fn partial_institution_name_source_is_rejected_without_changes() {
                 )
                 .map_err(|e| e.to_string())?
                 .get(0);
-            assert_eq!(format, "onchina:4");
+            assert_eq!(format, "onstate:4");
             Ok(())
         })
         .unwrap();
@@ -1051,7 +1051,7 @@ fn old_format_is_rejected_without_changing_counter_or_schema() {
             .map_err(|e| e.to_string())?;
             let comment: String = conn
                 .query_one(
-                    "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'onchina:2')",
+                    "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'onstate:2')",
                     &[],
                 )
                 .map_err(|e| e.to_string())?
@@ -1076,7 +1076,7 @@ fn old_format_is_rejected_without_changing_counter_or_schema() {
                 )
                 .map_err(|e| e.to_string())?
                 .get(0);
-            assert_eq!(format, "onchina:2");
+            assert_eq!(format, "onstate:2");
             Ok(())
         })
         .unwrap();

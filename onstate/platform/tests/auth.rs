@@ -169,7 +169,7 @@ macro_rules! auth_tests {
             let routes = Router::new()
                 .route("/api/personal/auth/check", axum::routing::get(crate::personal_session_fixture::check))
                 .route("/api/personal/auth/logout", axum::routing::post(crate::personal_session_fixture::logout))
-                .merge(crate::application_auth(crate::ApplicationAudience::Personal));
+                .merge(crate::application_auth(crate::ApplicationAudience::Personal, state.clone()));
             let app = crate::application_routes(routes, state, crate::ApplicationAudience::Personal);
             let wallets = [1, 2, 3, 4].map(|seed| sr25519::Pair::from_seed(&[seed; 32]));
             let accounts = wallets.each_ref().map(|wallet| wallet.public().0);

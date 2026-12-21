@@ -312,36 +312,6 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
         ),
         modules::model::ModuleRoute::new(
             "admin",
-            "/api/admin/auth/passkey/register/begin",
-            &["POST"],
-            post(authentication::passkey::register_begin),
-        ),
-        modules::model::ModuleRoute::new(
-            "admin",
-            "/api/admin/auth/passkey/register/finish",
-            &["POST"],
-            post(authentication::passkey::register_finish),
-        ),
-        modules::model::ModuleRoute::new(
-            "admin",
-            "/api/admin/auth/passkey/assert/begin",
-            &["POST"],
-            post(authentication::passkey::assert_begin),
-        ),
-        modules::model::ModuleRoute::new(
-            "admin",
-            "/api/admin/auth/passkey/assert/finish",
-            &["POST"],
-            post(authentication::passkey::assert_finish),
-        ),
-        modules::model::ModuleRoute::new(
-            "admin",
-            "/api/admin/auth/passkey/status",
-            &["GET"],
-            get(authentication::passkey::passkey_status),
-        ),
-        modules::model::ModuleRoute::new(
-            "admin",
             "/api/admin/own-institution",
             &["GET"],
             get(institutions::get_own_institution),
@@ -511,6 +481,7 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
             get(citizenapp::public_institution::public_institutions_version),
         ),
     ];
+    routes.extend(authentication::passkey::routes());
     routes.extend(crate::onauth::platform_routes());
     routes
 }
@@ -657,19 +628,18 @@ pub fn application_state(store: onpsql::Store) -> Result<AppState, String> {
 }
 
 /// 两个业务入口共用二维码与 Passkey 处理，不读取公共平台业务路由。
-pub fn application_auth(audience: crate::ApplicationAudience) -> Router<AppState> {
+pub fn application_auth(audience: crate::ApplicationAudience, state: AppState) -> Router<AppState> {
     let router = crate::onauth::platform_routes().fold(Router::new(), |router, route| {
         router.route(&route.description.path, route.handler)
     });
     if audience == crate::ApplicationAudience::Private {
+        let passkey = authentication::passkey::routes().into_iter().fold(Router::new(), |router, route| {
+            router.route(&route.description.path, route.handler)
+        });
         router
             .route("/api/admin/auth/check", get(authentication::login::admin_auth_check))
             .route("/api/admin/auth/logout", post(authentication::login::admin_logout))
-            .route("/api/admin/auth/passkey/register/begin", post(authentication::passkey::register_begin))
-            .route("/api/admin/auth/passkey/register/finish", post(authentication::passkey::register_finish))
-            .route("/api/admin/auth/passkey/assert/begin", post(authentication::passkey::assert_begin))
-            .route("/api/admin/auth/passkey/assert/finish", post(authentication::passkey::assert_finish))
-            .route("/api/admin/auth/passkey/status", get(authentication::passkey::passkey_status))
+            .merge(institution_routes(passkey, state))
     } else {
         router
     }

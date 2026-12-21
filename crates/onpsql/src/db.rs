@@ -483,7 +483,7 @@ impl Pool {
         for target in
             std::iter::once(&SCHEMA_BASE).chain(changes.iter().map(|change| &change.target))
         {
-            if format.as_deref() == Some(format!("onchina:{}", target.version).as_str())
+            if format.as_deref() == Some(format!("onstate:{}", target.version).as_str())
                 && Self::schema_matches(&row, target)
                 && (target.version < REAL_NAME_SCHEMA_VERSION.version
                     || Self::real_name_schema_matches(conn)?)
@@ -493,7 +493,7 @@ impl Pool {
         }
         // 第 13 版在注册局启动后可能已多出回执表；按第 14 版迁移认领，既有行原地保留。
         // A version 13 registry may have created the receipt table already. Version 14 adopts it in place.
-        if format.as_deref() == Some("onchina:13")
+        if format.as_deref() == Some("onstate:13")
             && schema_target(changes).version >= REAL_NAME_SCHEMA_VERSION.version
             && Self::schema_matches(&row, &REAL_NAME_SCHEMA_VERSION)
             && Self::real_name_schema_matches(conn)?
@@ -751,7 +751,7 @@ impl Pool {
         let comment: String = conn
             .query_one(
                 "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)",
-                &[&format!("onchina:{version}")],
+                &[&format!("onstate:{version}")],
             )
             .map_err(|e| e.to_string())?
             .get(0);
@@ -1066,7 +1066,7 @@ pub mod embedded {
 
     /// 私有实例默认端口(避开系统 PG 的 5432)。 / The default port of the private instance (avoid the 5432 of the system PG).
     /// onstate 业务库名 / 超级用户名(本机 trust 鉴权,口令为空)。 / Onstate business library name / super user name (this machine trust authentication, password is empty).
-    const PG_DB_NAME: &str = "onchina";
+    const PG_DB_NAME: &str = "onstate";
     const PG_SUPERUSER: &str = "postgres";
     /// 就绪探活:最多等待轮次 × 间隔。 / Ready to explore: the maximum waiting round × interval.
     const READY_MAX_ATTEMPTS: u32 = 60;
@@ -1267,7 +1267,7 @@ pub mod embedded {
         let conf = data_dir.join("postgresql.conf");
         let original = std::fs::read_to_string(&conf)
             .map_err(|e| format!("read postgresql.conf failed: {e}"))?;
-        let marker = "# ── onchina 内嵌实例(Card 05)──";
+        let marker = "# ── onstate 内嵌实例(Card 05)──";
         let retained = original
             .lines()
             .filter(|line| {
@@ -1493,7 +1493,7 @@ pub mod sql {
              ORDER BY bound_at DESC
              LIMIT 1";
         pub const LOCK_NODE_BINDING_CONN_SELECT: &str =
-            "SELECT pg_advisory_xact_lock(hashtextextended('onchina-node-binding', 0))";
+            "SELECT pg_advisory_xact_lock(hashtextextended('onstate-node-binding', 0))";
         pub const UPSERT_ACTIVE_NODE_BINDING_CONN_UPDATE: &str = "UPDATE binding
          SET state_code = 'INACTIVE'
          WHERE state_code = 'ACTIVE'";

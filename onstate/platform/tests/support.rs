@@ -142,7 +142,7 @@ macro_rules! database_fixtures {
 
             #[test]
             fn rejects_production_or_missing_database() {
-                for target in ["host=localhost", "host=localhost dbname=onchina"] {
+                for target in ["host=localhost", "host=localhost dbname=onstate"] {
                     let config = target.parse().expect("合成配置有效");
                     assert!(validate_test_database(&config).is_err(), "{target}");
                 }

@@ -1,6 +1,6 @@
 [package]
 name = "onstate-registry"
-description = "链上中国registry独立业务模块"
+description = "链上中国注册局独立业务模块"
 # 模块软件独立发布，公共接口版本另由宿主合同约束。 / The module software is released independently, and the public interface version is subject to the host contract.
 version = "1.0.0"
 edition.workspace = true

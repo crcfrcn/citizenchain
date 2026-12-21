@@ -1683,6 +1683,45 @@ pub mod passkey {
 
     #![allow(clippy::result_large_err)]
 
+    /// 两个宿主使用同一套节点 Passkey 路由声明。
+    pub(crate) fn routes() -> [crate::modules::model::ModuleRoute; 5] {
+        use axum::routing::{get, post};
+        use crate::modules::model::ModuleRoute;
+
+        [
+            ModuleRoute::new(
+                "admin",
+                "/api/admin/auth/passkey/register/begin",
+                &["POST"],
+                post(register_begin),
+            ),
+            ModuleRoute::new(
+                "admin",
+                "/api/admin/auth/passkey/register/finish",
+                &["POST"],
+                post(register_finish),
+            ),
+            ModuleRoute::new(
+                "admin",
+                "/api/admin/auth/passkey/assert/begin",
+                &["POST"],
+                post(assert_begin),
+            ),
+            ModuleRoute::new(
+                "admin",
+                "/api/admin/auth/passkey/assert/finish",
+                &["POST"],
+                post(assert_finish),
+            ),
+            ModuleRoute::new(
+                "admin",
+                "/api/admin/auth/passkey/status",
+                &["GET"],
+                get(passkey_status),
+            ),
+        ]
+    }
+
     use onpsql::db::SqlConnection;
     mod store {
         // Passkey凭证绑定真实人员和identity绑定；仪式及一次性断言同时锁定当前机构岗位。 / Passkey credentials bind real personnel and identity binding; rituals and one-time assertions pinned the current institutional position at the same time.

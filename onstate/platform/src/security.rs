@@ -1000,7 +1000,7 @@ pub(crate) mod tls {
         if let Some(value) = std::env::var_os("ONSTATE_TLS_DIR").filter(|value| !value.is_empty()) {
             return Ok(PathBuf::from(value));
         }
-        Ok(private::national_data_dir(genesis::core_const::CHAIN_ID)?.join("onchina-tls"))
+        Ok(private::national_data_dir(genesis::core_const::CHAIN_ID)?.join("onstate-tls"))
     }
     fn public_roots() -> Arc<RootCertStore> {
         let mut roots = RootCertStore::empty();
