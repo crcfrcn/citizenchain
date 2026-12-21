@@ -10,8 +10,7 @@ vi.mock('../../../onstate/platform/frontend/modules', async importOriginal => ({
     <div data-view={personalView}>收款记录内容</div>,
 }));
 
-vi.mock('../../../onstate/platform/frontend/auth', async original => ({
-  ...await original<typeof import('../../../onstate/platform/frontend/auth')>(),
+vi.mock('../../../node/frontend/desktop/login', () => ({
   LoginView: ({ onPersonalLogin }: { onPersonalLogin: (auth: {
     cid: string; wallet: string; mainWallet: string; genesisHash: string; accessToken: string;
   }) => void }) => <>{['first', 'second'].map(token => (
@@ -24,7 +23,7 @@ vi.mock('../../../onstate/platform/frontend/auth', async original => ({
 
 
 describe('个人工作台', () => {
-  it('沿用机构横向导航，首页直接显示收款记录', () => {
+  it('链上应用独立渲染横向导航，首页直接显示收款记录', () => {
     const wallet = '0x' + '11'.repeat(32);
     const mainWallet = '0x' + '22'.repeat(32);
     const html = renderToStaticMarkup(<PersonalWorkspace auth={{
@@ -70,7 +69,15 @@ it('个人应用显示本人姓名，退出后丢弃旧会话迟到的姓名', a
     expect(host.querySelector('a[href="/register"]')).toBeNull();
     await click('first');
     expect(host.querySelector('.onapp-personal-login')).toBeNull();
-    expect(host.querySelector('header')?.textContent).toContain('匿名用户');
+    const workspace = host.querySelector<HTMLElement>('.onapp-personal-workspace');
+    const header = workspace?.querySelector('header');
+    expect(workspace?.style.background).toContain('linear-gradient');
+    expect(header?.querySelector('h1')?.textContent).toBe('个人应用');
+    expect(header?.textContent).toContain('匿名用户');
+    expect(header?.querySelector('button')?.textContent?.replace(/\s+/g, '')).toBe('退出');
+    const tabs = workspace?.querySelector('[role="tablist"]');
+    expect(tabs).toBeTruthy();
+    expect(header!.compareDocumentPosition(tabs!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await click('退出');
     expect(host.querySelector('.onapp-personal-login h1')?.textContent).toBe('个人应用');
     expect(firstSignal?.aborted).toBe(true);

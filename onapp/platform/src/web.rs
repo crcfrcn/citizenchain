@@ -12,6 +12,7 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
     routing::{any, get, post},
 };
+use onstate::onauth::{MerchantLogin, FLOW_COOKIE as FLOW, SESSION_COOKIE as TOKEN};
 use serde::Deserialize;
 use serde_json::json;
 use std::{collections::BTreeMap, net::TcpListener, sync::Arc, time::Duration};
@@ -19,8 +20,6 @@ use tokio::sync::{Mutex, oneshot, watch};
 use tower_http::services::ServeDir;
 use uuid::Uuid;
 
-const FLOW: &str = "__Host-onapp-flow";
-const TOKEN: &str = "__Host-onapp-session";
 const INSTANCE: &str = "x-onapp-instance";
 type HttpError = (StatusCode, Json<serde_json::Value>);
 pub(crate) type Http<T> = Result<T, HttpError>;
@@ -181,8 +180,6 @@ pub(crate) fn router(state: App) -> Router {
             }),
         )
         .route("/api/onapp/boot", get(boot))
-        .route("/api/onapp/challenge", post(challenge))
-        .route("/api/onapp/login", post(login))
         .route("/api/onapp/logout", post(logout))
         .route("/api/registration/cities", get(cities))
         .route("/api/registration/choices", get(choices))
@@ -202,7 +199,13 @@ pub(crate) fn router(state: App) -> Router {
     let router = if crate::modules::is_workspace(&state.config.module.id) {
         router.route(crate::modules::WORKSPACE, get(page))
     } else {
-        router
+        router.merge(MerchantLogin {
+            store: state.auth.store.clone(),
+            genesis: state.auth.genesis,
+            module: state.auth.module_id.clone(),
+            origin: state.auth.origin.clone(),
+            workbench: state.module.workbench(),
+        }.routes())
     };
     router.layer(DefaultBodyLimit::max(64 * 1024))
         .layer(middleware::from_fn(private_replies))
@@ -246,7 +249,8 @@ async fn private_replies(request: Request, next: Next) -> Response {
     let path = request.uri().path();
     let private = path.starts_with("/api/onapp/")
         || path.starts_with("/api/registration/")
-        || path.starts_with("/api/staff/");
+        || path.starts_with("/api/staff/")
+        || onstate::onauth::allows(request.method().as_str(), path);
     let mut response = next.run(request).await;
     if private {
         response.headers_mut().insert(
@@ -330,44 +334,6 @@ async fn boot(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_jso
         json!({"moduleId":scope.module_id,"name":app.config.module.name,"signed":signed,
             "workbench":app.module.workbench(),"staff":app.module.staff_labels(),"links":app.module.links()}),
     ))
-}
-
-async fn challenge(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Json(input): Json<Login>,
-) -> Http<Json<Challenge>> {
-    same_origin(&app, &headers)?;
-    if crate::modules::is_workspace(&app.config.module.id) {
-        return Err(fail(StatusCode::NOT_FOUND, "请使用当前应用的扫码登录入口"));
-    }
-    Ok(Json(
-        app.auth
-            .challenge(flow(&headers)?, input)
-            .await
-            .map_err(invalid)?,
-    ))
-}
-
-async fn login(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Json(input): Json<Signature>,
-) -> Http<Response> {
-    same_origin(&app, &headers)?;
-    if crate::modules::is_workspace(&app.config.module.id) {
-        return Err(fail(StatusCode::NOT_FOUND, "请使用当前应用的扫码登录入口"));
-    }
-    let token = app
-        .auth
-        .login(flow(&headers)?, input)
-        .await
-        .map_err(invalid)?;
-    Ok((
-        [(SET_COOKIE, set_cookie(TOKEN, &token, 900))],
-        Json(json!({"path":app.module.workbench()})),
-    )
-        .into_response())
 }
 
 async fn logout(State(app): State<App>, headers: HeaderMap) -> Http<Response> {
@@ -512,10 +478,18 @@ async fn prepare(
     ))
 }
 
+/// 自主登记只接收原请求号和钱包回执，交由登记流程核验。
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct RegistrationSubmission {
+    request_id: String,
+    response: String,
+}
+
 async fn submit(
     State(app): State<App>,
     headers: HeaderMap,
-    Json(input): Json<Signature>,
+    Json(input): Json<RegistrationSubmission>,
 ) -> Http<Json<self_registration::Status>> {
     same_origin(&app, &headers)?;
     let scope = scope(&app, &headers)?;
@@ -548,7 +522,11 @@ async fn status(
 }
 
 async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
-    if request.uri().path().starts_with("/api/registration/") {
+    let path = request.uri().path();
+    if path.starts_with("/api/registration/") || path.starts_with("/api/onapp/") {
+        return Ok(StatusCode::NOT_FOUND.into_response());
+    }
+    if path.starts_with("/api/admin/auth/qr/") && !onstate::onauth::allows(request.method().as_str(), path) {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }
 

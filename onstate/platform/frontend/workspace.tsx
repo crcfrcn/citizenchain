@@ -5,12 +5,14 @@ import type { ReactNode } from 'react';
 import { Segmented, Typography, Empty, Alert, Button, Card, Select, Layout, Space, Spin } from 'antd';
 import { LocalRolesPanel } from './localRoles';
 import { RolesView, AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel } from './orgs';
-import type { AdminAuth, CapabilitySet } from './auth';
+import type { AdminAuth, AdminIdentifyResult, CapabilitySet } from './auth';
 import { AccountManageSection, InstitutionCitizenPay, InstitutionFundsPanel } from './accounts';
 import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, reportMissingModule, workspaceView, initializeModules } from './modules';
-import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, checkAdminAuth, LoginView } from './auth';
+import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, checkAdminAuth, confirmNodeBinding, useAdminLoginSession } from './auth';
 import { directoryStyles, notice, WORKSPACE_INSET } from './controls';
-import type { CidMetaResult } from './codes';
+import { IdentityCidText, type CidMetaResult } from './codes';
+import { request } from './http';
+import { LoginView } from '../../../node/frontend/desktop/login';
 
 // 机构工作台类型。字段名与后端 workspace DTO 保持 snake_case。 / Type of institutional workbench. The field name and the back-end workspace DTO maintain snake_case.
 
@@ -623,6 +625,7 @@ type SessionHeader = {
 
 function AppInner() {
   const { auth, setAuth, capabilities } = useAuth();
+  const acceptLogin = useAdminLoginSession();
   const sessionRef = useRef({ auth });
   sessionRef.current = { auth };
   const token = auth?.accessToken;
@@ -864,7 +867,8 @@ function AppInner() {
             minHeight: 'calc(100vh - 72px)',
           }}
         >
-          <LoginView />
+          <LoginView<AdminIdentifyResult> request={request} onAdminLogin={acceptLogin} confirmBinding={confirmNodeBinding}
+            report={notice} renderCandidateCid={cid => <IdentityCidText value={cid} />} />
         </Content>
       ) : (
         <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>

@@ -1,11 +1,11 @@
 import { Alert, Button, Descriptions, Input, Modal, Select, Space, Spin, Tabs, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/types';
-import { request } from '@gmb/onstate-platform/http';
-import { decodeCc58, encodeCc58 } from '@gmb/onstate-platform/codes/cc58';
-import { passkeySubmitHeaders } from '@gmb/onstate-platform/authentication/security';
-import { useChainSign } from '@gmb/onstate-platform/qr/useChainSign';
-import { DirectoryCard } from '@gmb/onstate-platform/controls/cardStyles';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
+import { request } from '@citizenchain/onstate-platform/http';
+import { decodeCc58, encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
+import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
+import { useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
+import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { Projects } from './projects';
 import { Receipts } from './receipts';
 import { Agreements } from './agreements';

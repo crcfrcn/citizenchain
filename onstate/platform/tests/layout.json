@@ -359,23 +359,23 @@
   "frontendPackages": {
     "platform": {
       "path": "platform/frontend",
-      "name": "@gmb/onstate-platform"
+      "name": "@citizenchain/onstate-platform"
     },
     "registry": {
       "path": "registry/frontend",
-      "name": "@gmb/onstate-registry"
+      "name": "@citizenchain/onstate-registry"
     },
     "legislation": {
       "path": "legislation/frontend",
-      "name": "@gmb/onstate-legislation"
+      "name": "@citizenchain/onstate-legislation"
     },
     "judicial": {
       "path": "judicial/frontend",
-      "name": "@gmb/onstate-judicial"
+      "name": "@citizenchain/onstate-judicial"
     },
     "citizenpay": {
       "path": "citizenpay/frontend",
-      "name": "@gmb/onstate-citizenpay"
+      "name": "@citizenchain/onstate-citizenpay"
     }
   },
   "packageRoots": {

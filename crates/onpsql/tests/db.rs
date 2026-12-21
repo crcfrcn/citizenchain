@@ -944,6 +944,47 @@ fn archive_paths_preserve_spaces_quotes_and_owned_configuration_is_idempotent() 
 
 #[test]
 #[ignore = "由控制台交付本机onstate_test隔离数据库后执行"]
+fn private_passkey_scope_migrates_without_losing_records() {
+    let public = "18446744073709551616";
+    let private = format!("https://private.crcfrcn.com:{public}");
+    let wrong_origin = format!("https://other.crcfrcn.com:{public}");
+    let account = format!("0x{}", "11".repeat(32));
+    let inserts = [
+        ("credential", "INSERT INTO credential(credential_id,person_cid,wallet_epoch,account_id,passkey_data) VALUES($1,'person',$2,$3,'{}')"),
+        ("ceremony", "INSERT INTO ceremony(ceremony_id,person_cid,wallet_epoch,account_id,institution_cid,record_kind,state_data,expires_at) VALUES($1,'person',$2,$3,'institution','REG','{}',now())"),
+        ("assertion", "INSERT INTO assertion(assertion_id,person_cid,wallet_epoch,account_id,institution_cid,expires_at) VALUES($1,'person',$2,$3,'institution',now())"),
+    ];
+    for upgrade in [true, false] {
+        let sandbox = schema_fixture(false);
+        sandbox.db.with_client(|conn| {
+            if upgrade {
+                Db::update_schema(conn, &SCHEMA_CHANGES[..SCHEMA_CHANGES.len() - 1])?;
+                for (_, sql) in inserts {
+                    conn.execute(sql, &[&"existing", &public, &account]).map_err(|e| e.to_string())?;
+                    let error = conn.execute(sql, &[&"private", &private, &account]).unwrap_err();
+                    assert_eq!(error.code(), Some(&postgres::error::SqlState::CHECK_VIOLATION));
+                }
+            }
+            Db::init_current_schema(conn)?;
+            for (table, sql) in inserts {
+                conn.execute(sql, &[&"private", &private, &account]).map_err(|e| e.to_string())?;
+                let rows = conn.query(&format!("SELECT wallet_epoch FROM {table} ORDER BY wallet_epoch"), &[])
+                    .map_err(|e| e.to_string())?;
+                let epochs: Vec<String> = rows.iter().map(|r| r.get(0)).collect();
+                let expected = if upgrade { vec![public, private.as_str()] } else { vec![private.as_str()] };
+                assert_eq!(epochs, expected);
+                for bad in [&wrong_origin, "garbage"] {
+                    let error = conn.execute(sql, &[&"bad", &bad, &account]).unwrap_err();
+                    assert_eq!(error.code(), Some(&postgres::error::SqlState::CHECK_VIOLATION));
+                }
+            }
+            Ok(())
+        }).unwrap();
+    }
+}
+
+#[test]
+#[ignore = "由控制台交付本机onstate_test隔离数据库后执行"]
 fn current_schema_is_exact_and_reopens_without_schema_writes() {
     let sandbox = IsolatedTestDb::new();
     sandbox.db.with_client(|conn| {

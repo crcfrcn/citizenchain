@@ -1,5 +1,5 @@
 {
-  "name": "@gmb/onstate-platform",
+  "name": "@citizenchain/onstate-platform",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "5.6.1",
-    "@gmb/protocol": "file:../../../crates/protocol/web",
+    "@citizenchain/protocol": "file:../../../crates/protocol/web",
     "@noble/hashes": "2.0.1",
     "antd": "5.29.3",
     "dayjs": "1.11.19",

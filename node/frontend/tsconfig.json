@@ -18,7 +18,7 @@
     "jsx": "react-jsx",
     "strict": true,
     "paths": {
-      "@gmb/protocol": [
+      "@citizenchain/protocol": [
         "../../crates/protocol/web/index.ts"
       ],
       "intl-messageformat": [
@@ -39,6 +39,9 @@
   ],
   "exclude": [
     "dist",
-    "node_modules"
+    "node_modules",
+    "desktop/login.tsx",
+    "desktop/qr.tsx",
+    "tests/login.test.tsx"
   ]
 }

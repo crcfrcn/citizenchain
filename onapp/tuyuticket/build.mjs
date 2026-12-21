@@ -22,6 +22,24 @@ function packable(path) {
   return !['.git', '.env', 'node_modules', 'vendor', 'dist', '.DS_Store'].includes(basename(path));
 }
 
+export function verifyPhpExtensions(backend, loaded) {
+  const manifest = JSON.parse(readFileSync(join(backend, 'composer.json'), 'utf8'));
+  const composerLock = JSON.parse(readFileSync(join(backend, 'composer.lock'), 'utf8'));
+  const requirements = [manifest.require, composerLock.platform, ...composerLock.packages.map(entry => entry.require)];
+  const required = new Set(['pdo_pgsql']);
+  for (const dependencies of requirements) {
+    for (const name of Object.keys(dependencies ?? {})) {
+      if (name.startsWith('ext-')) required.add(name.slice(4).toLowerCase());
+    }
+  }
+  if (JSON.stringify([...required].sort()) !== JSON.stringify(lock.phpExtensions)) {
+    throw new Error('票务 PHP 扩展清单与原始 Composer 生产依赖锁不符');
+  }
+  const enabled = new Set(loaded.toLowerCase().split(/\s+/u));
+  const missing = lock.phpExtensions.filter(name => !enabled.has(name));
+  if (missing.length) throw new Error(`票务缺少锁定的 PHP 扩展：${missing.join('、')}`);
+}
+
 export function verifyVendor(backend, vendor) {
   const read = path => JSON.parse(readFileSync(path, 'utf8'));
   const expected = read(join(backend, 'composer.lock')).packages;
@@ -136,6 +154,7 @@ export async function build(env = process.env, {backendOnly = false} = {}) {
       throw new Error('已有 PHP 或 Yarn 版本与票务锁不一致');
     }
     const backend = join(source, 'backend');
+    verifyPhpExtensions(backend, await run(php('php'), ['-n', '-m'], stage));
     let vendor;
     if (env.CITIZENCHAIN_TICKET_VENDOR) {
       vendor = input(env.CITIZENCHAIN_TICKET_VENDOR, '已准备的 Composer vendor');

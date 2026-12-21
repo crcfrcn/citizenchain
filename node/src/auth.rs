@@ -1,4 +1,4 @@
-//! 节点共用的扫码登录、会话和 Passkey。两个宿主复用同一组校验与会话实现。
+//! 节点认证、会话和 Passkey 的校验能力。
 pub mod login {
     //! 组织管理员登录模型、二维码认证、会话守卫及签名工具。 / Organize administrator login models, QR authentication, session guards, and signing utilities.
 
@@ -605,48 +605,11 @@ pub mod login {
             .into_response()
         }
     }
-    mod model {
+    pub(crate) mod model {
         //! 定义登录挑战、签名请求、管理员会话和接口响应模型。 / Define login challenges, signing requests, administrator sessions, and API response models.
 
         use chrono::{DateTime, Utc};
         use serde::{Deserialize, Serialize};
-
-        #[derive(Debug, Clone, Serialize, Deserialize)]
-        #[serde(deny_unknown_fields)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) struct LoginSignRequest {
-            pub(crate) candidates: Vec<LoginCandidate>,
-            pub(crate) challenge_id: String,
-            /// 账户码确定唯一目标账户；签名请求创建后禁止再由响应方改写。 / The account code determines the sole target account; the responder must not change it after signing-request creation.
-            pub(crate) account_id: String,
-            pub(crate) challenge_text: String,
-            pub(crate) challenge_token: String,
-            pub(crate) qr_aud: String,
-            pub(crate) qr_origin: String,
-            pub(crate) origin: String,
-            pub(crate) domain: String,
-            pub(crate) session_id: String,
-            pub(crate) nonce: String,
-            pub(crate) issued_at: DateTime<Utc>,
-            #[serde(with = "chrono::serde::ts_milliseconds")]
-            pub(crate) expires_at: DateTime<Utc>,
-            pub(crate) consumed: bool,
-        }
-
-        #[derive(Debug, Clone, Serialize, Deserialize)]
-        #[serde(rename_all = "camelCase", deny_unknown_fields)]
-        pub(crate) struct LoginCandidate {
-            pub(crate) cid: String,
-            pub(crate) kind: LoginKind,
-            pub(crate) name: Option<String>,
-        }
-
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) enum LoginKind {
-            Personal,
-            Institution,
-        }
 
         #[derive(Debug, Clone, Serialize, Deserialize)]
         #[serde(deny_unknown_fields)]
@@ -779,21 +742,6 @@ pub mod login {
             pub(crate) consumed: bool,
         }
 
-        #[derive(Debug, Clone, Serialize, Deserialize)]
-        #[serde(deny_unknown_fields)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) struct QrLoginResultRecord {
-            #[serde(default)]
-            pub(crate) personal: bool,
-            pub(crate) session_id: String,
-            pub(crate) access_token: String,
-            #[serde(with = "chrono::serde::ts_milliseconds")]
-            pub(crate) expires_at: DateTime<Utc>,
-            pub(crate) account_id: String,
-            pub(crate) institution_code: String,
-            pub(crate) created_at: DateTime<Utc>,
-        }
-
         #[derive(Debug, Clone, Serialize)]
         #[serde(rename_all = "camelCase")]
         pub struct AdminAuthContext {
@@ -887,61 +835,6 @@ pub mod login {
         #[derive(Deserialize)]
         #[serde(deny_unknown_fields)]
         #[serde(rename_all = "camelCase")]
-        pub(crate) struct AdminQrSignRequestInput {
-            /// 管理员先出示的完整 QR_V1/k=5 钱包码；后端只从中读取规范 `b.account_id`。 / The administrator first shows the complete QR_V1/k=5 wallet code; the back-end only reads the specification `b.account_id` from it.
-            pub(crate) identity_qr: String,
-            pub(crate) origin: Option<String>,
-            pub(crate) domain: Option<String>,
-            pub(crate) session_id: Option<String>,
-        }
-
-        #[derive(Serialize)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) struct AdminQrSignRequestOutput {
-            pub(crate) candidates: Vec<LoginCandidate>,
-            pub(crate) challenge_id: String,
-            pub(crate) challenge_payload: String,
-            pub(crate) login_qr_payload: String,
-            pub(crate) origin: String,
-            pub(crate) domain: String,
-            pub(crate) session_id: String,
-            pub(crate) expires_at: i64,
-        }
-
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) struct AdminQrCompleteInput {
-            pub(crate) challenge_id: String,
-            pub(crate) session_id: String,
-            pub(crate) candidate_cid: String,
-            pub(crate) account_id: String,
-            pub(crate) signature: String,
-        }
-
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) struct AdminQrResultQuery {
-            pub(crate) challenge_id: String,
-            pub(crate) session_id: String,
-        }
-
-        #[derive(Serialize)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) struct AdminQrResultOutput {
-            #[serde(skip_serializing_if = "Option::is_none")]
-            pub(crate) personal: Option<crate::authentication::personal::PersonalIdentity>,
-            pub(crate) status: String,
-            pub(crate) message: String,
-            pub(crate) access_token: Option<String>,
-            pub(crate) expires_at: Option<i64>,
-            pub(crate) admin: Option<AdminIdentifyOutput>,
-        }
-
-        #[derive(Deserialize)]
-        #[serde(deny_unknown_fields)]
-        #[serde(rename_all = "camelCase")]
         pub(crate) struct NodeBindingConfirmInput {
             pub(crate) binding_challenge_id: String,
             pub(crate) candidate_id: String,
@@ -953,18 +846,6 @@ pub mod login {
             pub(crate) binding_challenge_id: String,
             pub(crate) account_id: String,
             pub(crate) candidates: Vec<AdminInstitutionCandidate>,
-        }
-
-        #[derive(Serialize)]
-        #[serde(rename_all = "camelCase")]
-        pub(crate) struct AdminLoginCompleteOutput {
-            #[serde(skip_serializing_if = "Option::is_none")]
-            pub(crate) personal: Option<crate::authentication::personal::PersonalIdentity>,
-            pub(crate) status: String,
-            pub(crate) access_token: Option<String>,
-            pub(crate) expires_at: Option<i64>,
-            pub(crate) admin: Option<AdminIdentifyOutput>,
-            pub(crate) binding: Option<NodeBindingRequiredOutput>,
         }
 
         #[derive(Serialize)]
@@ -1176,7 +1057,7 @@ pub mod login {
         }
     }
 
-    mod onchain_gate {
+    pub(crate) mod onchain_gate {
         //! 验证人员当前绑定和真实有效任职，再选择本次机构岗位并签发会话。 / Verify the current binding and real and effective position of the personnel, and then select the position of this institution and issue the session.
         use onpsql::db::SqlConnection;
         use super::model::{
@@ -1186,7 +1067,7 @@ pub mod login {
         use crate::{authentication::repo, chain_runtime, *};
         use chrono::{DateTime, Duration, Utc};
         use uuid::Uuid;
-        pub(super) enum GateError {
+        pub(crate) enum GateError {
             NoUser,
             NoAssignment,
             ChainUnreachable(String),
@@ -1202,7 +1083,7 @@ pub mod login {
                 None => GateError::Db(message),
             }
         }
-        pub(super) enum GateOutcome {
+        pub(crate) enum GateOutcome {
             Session {
                 access_token: String,
                 expires_at: DateTime<Utc>,
@@ -1210,7 +1091,7 @@ pub mod login {
             },
             BindingRequired(NodeBindingRequiredOutput),
         }
-        pub(super) fn gate_error_response(error: GateError) -> axum::response::Response {
+        pub(crate) fn gate_error_response(error: GateError) -> axum::response::Response {
             use axum::http::StatusCode;
             match error {
                 GateError::NoUser => api_error(
@@ -1238,7 +1119,7 @@ pub mod login {
                 }
             }
         }
-        pub(super) fn candidate_from_membership_conn(
+        pub(crate) fn candidate_from_membership_conn(
             conn: &mut postgres::Client,
             m: &chain_runtime::ActiveMembership,
         ) -> Result<AdminInstitutionCandidate, String> {
@@ -1295,7 +1176,7 @@ pub mod login {
             }
             Ok(memberships)
         }
-        pub(super) async fn issue_session_after_onchain_gate(
+        pub(crate) async fn issue_session_after_onchain_gate(
             state: &AppState,
             account: &str,
             selected: &str,
@@ -1660,573 +1541,16 @@ pub mod login {
             }
         }
     }
-    mod qr_login {
-        //! 生成二维码登录请求，接收签名响应并提供结果轮询。 / Generate QR login requests, receive signature responses, and provide result polling.
-
-        use onpsql::db::SqlConnection;
-        use axum::{
-            extract::{Query, State},
-            http::StatusCode,
-            response::{IntoResponse, Response},
-            Json,
-        };
-        use chrono::{Duration, Utc};
-        use tracing::warn;
-        use uuid::Uuid;
-
-        use crate::authentication::repo;
-        use crate::crypto::pubkey::same_account_id;
-        use crate::*;
-
-        use super::model::*;
-        use super::onchain_gate;
-        use super::signature::{extract_domain_from_origin, verify_admin_signature};
-        use super::LOGIN_SIGN_REQUEST_TTL_SECONDS;
-
-        fn login_qr_system(audience: Option<crate::ApplicationAudience>) -> &'static str {
-            audience.map(crate::ApplicationAudience::origin).unwrap_or("onstate")
-        }
-
-        pub(crate) async fn admin_auth_qr_sign_request(
-            State(state): State<AppState>,
-            headers: axum::http::HeaderMap,
-            Json(input): Json<AdminQrSignRequestInput>,
-        ) -> impl IntoResponse {
-            let origin = input.origin.unwrap_or_default().trim().to_string();
-            if origin.is_empty() {
-                return api_error(StatusCode::BAD_REQUEST, 1001, "origin is required");
-            }
-            if crate::ApplicationAudience::from_origin(&origin)
-                != headers.get("origin").and_then(|value| value.to_str().ok()).and_then(crate::ApplicationAudience::from_origin)
-            {
-                return api_error(StatusCode::FORBIDDEN, 1003, "应用登录来源不符");
-            }
-            let session_id = input.session_id.unwrap_or_default().trim().to_string();
-            if session_id.is_empty() {
-                return api_error(StatusCode::BAD_REQUEST, 1001, "session_id is required");
-            }
-            let derived_domain = extract_domain_from_origin(&origin)
-                .or_else(|| input.domain.clone())
-                .unwrap_or_default();
-            if derived_domain.is_empty() {
-                return api_error(StatusCode::BAD_REQUEST, 1001, "domain is required");
-            }
-            // 登录第 1 步只收钱包码：管理员私钥保管在离线的 CitizenWallet，钱包码由它自己 / Log in Step 1 Only receive the wallet code: the administrator's private key is kept in the offline CitizenWallet, and the wallet code is by itself.
-            // 就能出示。二维码不携带 CID 与昵称——后端从链上管理员名册读取身份字段，并在 / You can show it. The QR code does not carry CID and nickname - the back-end reads the identity field from the on-chain administrator roster, and in
-            // 同一个 finalized 区块按分层规则解析当前可签名账户，禁止信任二维码自述身份。 / Resolve currently authorized signing accounts using the layered rules at one finalized block; do not trust identities asserted by QR data.
-            let scanned_account_id = match crate::qr::parse_account_id_code(&input.identity_qr) {
-                Ok(value) => value,
-                Err(error) => {
-                    let message = format!("identity_qr must be a complete QR_V1 account_id_code: {error}");
-                    return api_error(StatusCode::BAD_REQUEST, 1001, &message);
-                }
-            };
-            let binding = match crate::authentication::personal::verify_wallet(&scanned_account_id).await {
-                Ok(binding) => binding,
-                Err(response) => return response,
-            };
-            let mut memberships = Vec::new();
-            if crate::ApplicationAudience::from_origin(&origin) != Some(crate::ApplicationAudience::Personal) {
-                memberships = match binding.memberships(&state.db).await {
-                    Ok(memberships) => memberships,
-                    Err(error) => return onchain_gate::gate_error_response(onchain_gate::GateError::ChainUnreachable(error)),
-                };
-            }
-            build_login_request(
-                &state.db,
-                binding.identity.wallet,
-                origin,
-                derived_domain,
-                session_id,
-                Some(binding.identity.cid),
-                &memberships,
-            )
-        }
-
-        /// 链查询已完成；绑定匹配、挑战生成和入库共用一个短事务，网络不占用绑定锁。 / The chain query has been completed; binding matching, challenge generation and storage share a short transaction, and the network does not occupy the binding lock.
-        #[cfg(test)]
-        pub(crate) fn create_login_request(
-            db: &Db,
-            account_id: String,
-            memberships: &[crate::chain_runtime::ActiveMembership],
-            origin: String,
-            domain: String,
-            session_id: String,
-        ) -> Response {
-            if memberships.is_empty() {
-                return onchain_gate::gate_error_response(onchain_gate::GateError::NoAssignment);
-            }
-            build_login_request(db, account_id, origin, domain, session_id, None, memberships)
-        }
-
-        fn build_login_request(
-            db: &Db, account_id: String, origin: String, domain: String, session_id: String,
-            person_cid: Option<String>,
-            memberships: &[crate::chain_runtime::ActiveMembership],
-        ) -> Response {
-            let result = db.with_client(move |conn| {
-                use std::collections::BTreeMap;
-                let mut institutions = BTreeMap::new();
-                let audience = crate::ApplicationAudience::from_origin(&origin);
-                let personal_application = audience == Some(crate::ApplicationAudience::Personal);
-                for membership in memberships {
-                    if !membership.matches_login_audience(audience) {
-                        continue;
-                    }
-                    if let std::collections::btree_map::Entry::Vacant(entry) =
-                        institutions.entry(membership.cid_number.clone())
-                    {
-                        let candidate = onchain_gate::candidate_from_membership_conn(conn, membership)?;
-                        entry.insert(LoginCandidate {
-                            cid: membership.cid_number.clone(),
-                            kind: LoginKind::Institution,
-                            name: candidate.short_name.or(candidate.full_name),
-                        });
-                    }
-                }
-                let candidates: Vec<_> = person_cid.filter(|_| personal_application).into_iter().map(|cid| LoginCandidate {
-                    cid, kind: LoginKind::Personal, name: None,
-                }).chain(institutions.into_values()).collect();
-                if candidates.is_empty() {
-                    return Ok(None);
-                }
-                let mut tx = conn.begin().map_err(|error| error.to_string())?;
-                if candidates.iter().any(|candidate| candidate.kind == LoginKind::Institution) {
-                    repo::lock_node_binding_conn(&mut tx)?;
-                }
-                // 无绑定仅供首次绑定引导；签名回扫后仍须按最新链上状态确认候选。 / An unbound state is only for initial-binding guidance; after scanning the signed response, still confirm the candidate against the latest on-chain state.
-                let now = Utc::now();
-                let expires_at = now + Duration::seconds(LOGIN_SIGN_REQUEST_TTL_SECONDS);
-                let challenge_id = Uuid::new_v4().to_string();
-                let system = login_qr_system(audience);
-                let challenge_text = format!(
-                    "{}|{}|{}|{}|{}|",
-                    crate::qr::QR_V1,
-                    crate::qr::QrKind::SignResponse.code(),
-                    challenge_id,
-                    system,
-                    expires_at.timestamp()
-                );
-                // 账户码锁定签名账户；机构权限不接受二维码自述或前端传入。 / The account code fixes the signing account; institution authority cannot come from QR assertions or frontend input.
-                let login_body = crate::qr::login_request_body(system, &account_id)
-                    .map_err(|error| format!("build targeted login request failed: {error}"))?;
-                let login_qr_payload = serde_json::to_string(&crate::qr::SignRequestEnvelope::new(
-                    challenge_id.clone(),
-                    now.timestamp(),
-                    expires_at.timestamp(),
-                    login_body,
-                ))
-                .map_err(|error| format!("encode login qr request failed: {error}"))?;
-                repo::insert_login_sign_request_conn(
-                    &mut tx,
-                    &LoginSignRequest {
-                        candidates: candidates.clone(),
-                        challenge_id: challenge_id.clone(),
-                        account_id,
-                        challenge_text: challenge_text.clone(),
-                        challenge_token: String::new(),
-                        qr_aud: String::new(),
-                        qr_origin: String::new(),
-                        origin: origin.clone(),
-                        domain: domain.clone(),
-                        session_id: session_id.clone(),
-                        nonce: String::new(),
-                        issued_at: now,
-                        expires_at,
-                        consumed: false,
-                    },
-                )?;
-                let output = AdminQrSignRequestOutput {
-                    candidates,
-                    challenge_id,
-                    challenge_payload: challenge_text,
-                    login_qr_payload,
-                    origin,
-                    domain,
-                    session_id,
-                    expires_at: expires_at.timestamp(),
-                };
-                tx.commit().map_err(|error| error.to_string())?;
-                Ok(Some(output))
-            });
-            match result {
-                Ok(Some(data)) => Json(ApiResponse {
-                    code: 0,
-                    message: "ok".into(),
-                    data,
-                })
-                .into_response(),
-                Ok(None) => onchain_gate::gate_error_response(onchain_gate::GateError::NoAssignment),
-                Err(error) => api_error(
-                    StatusCode::INTERNAL_SERVER_ERROR,
-                    5001,
-                    &format!("insert qr sign request failed: {error}"),
-                ),
-            }
-        }
-
-        pub(crate) async fn admin_auth_qr_complete(
-            State(state): State<AppState>,
-            headers: axum::http::HeaderMap,
-            Json(input): Json<AdminQrCompleteInput>,
-        ) -> impl IntoResponse {
-            if input.challenge_id.trim().is_empty()
-                || input.account_id.trim().is_empty()
-                || input.signature.trim().is_empty()
-            {
-                return api_error(
-                    StatusCode::BAD_REQUEST,
-                    1001,
-                    "challenge_id, account_id, signature are required",
-                );
-            }
-
-            let now = Utc::now();
-            let challenge_id = input.challenge_id.trim().to_string();
-            let client_session_id = input.session_id.trim();
-            let selected = input.candidate_cid.trim();
-            let Some(account_id) = crate::crypto::pubkey::normalize_account_id(input.account_id.as_str())
-            else {
-                return api_error(
-                    StatusCode::BAD_REQUEST,
-                    1001,
-                    "account_id must be lowercase 0x plus 64 hexadecimal characters",
-                );
-            };
-            let signature = input.signature.trim().to_string();
-            let result = state.db.with_client(move |conn| {
-                repo::cleanup_login_state_conn(conn, now)?;
-                let Some(mut challenge) = repo::get_login_sign_request_conn(conn, challenge_id.as_str())?
-                else {
-                    return Err("http:not_found:sign request not found".to_string());
-                };
-                if challenge.consumed {
-                    return Err("http:conflict:sign request already consumed".to_string());
-                }
-                let audience = crate::ApplicationAudience::from_origin(&challenge.origin);
-                if audience != headers.get("origin").and_then(|value| value.to_str().ok()).and_then(crate::ApplicationAudience::from_origin) {
-                    return Err("http:forbidden:sign request session mismatch".into());
-                }
-                if challenge.session_id != client_session_id {
-                    return Err("http:forbidden:sign request session mismatch".to_string());
-                }
-                let kind = challenge.candidates.iter()
-                    .find(|candidate| candidate.cid == selected)
-                    .ok_or("http:forbidden:login candidate mismatch")?.kind;
-                if (kind == LoginKind::Personal) != (audience == Some(crate::ApplicationAudience::Personal)) {
-                    return Err("http:forbidden:login candidate mismatch".into());
-                }
-                if now > challenge.expires_at {
-                    return Err("http:gone:sign request expired".to_string());
-                }
-                let session_id = challenge.session_id.clone();
-                let challenge_expire_at = challenge.expires_at.timestamp();
-                let verify_public_key = account_id.clone();
-                if !same_account_id(challenge.account_id.as_str(), verify_public_key.as_str()) {
-                    return Err("http:forbidden:account_id must match targeted account_id".to_string());
-                }
-                // 重建完整签名原文,与 CitizenWallet 端 k=2 登录签名响应规则一致。 / Reconstruct the complete signed text, matching CitizenWallet's k=2 login-signature response rules.
-                let verify_message = crate::qr::build_signature_message(
-                    crate::qr::QrKind::SignResponse,
-                    challenge_id.as_str(),
-                    Some(login_qr_system(audience)),
-                    Some(challenge_expire_at),
-                    &verify_public_key,
-                );
-                if !verify_admin_signature(&verify_public_key, &verify_message, signature.as_str()) {
-                    warn!(
-                        request = %challenge_id,
-                        account_id = %challenge.account_id,
-                        "qr login signature verify failed"
-                    );
-                    return Err("http:unprocessable:login signature verify failed".to_string());
-                }
-                // 响应只证明持有目标账户私钥，禁止用响应字段改写挑战绑定账户。 / The response proves possession of the target account's private key only; response fields must not change the account bound to the challenge.
-                challenge.consumed = true;
-                let verified_account_id = challenge.account_id.clone();
-                if !repo::consume_login_sign_request_conn(conn, &challenge)? {
-                    return Err("http:conflict:sign request already consumed".to_string());
-                }
-                let private_application = audience == Some(crate::ApplicationAudience::Private);
-                Ok((session_id, verified_account_id, kind, private_application))
-            });
-
-            let (session_id, verified_account_id, kind, private_application) = match result {
-                Ok(v) => v,
-                Err(err) if err == "http:not_found:sign request not found" => {
-                    return api_error(StatusCode::NOT_FOUND, 1004, "sign request not found");
-                }
-                Err(err) if err == "http:conflict:sign request already consumed" => {
-                    return api_error(StatusCode::CONFLICT, 1007, "sign request already consumed");
-                }
-                Err(err) if err == "http:forbidden:sign request session mismatch" => {
-                    return api_error(StatusCode::FORBIDDEN, 1003, "sign request session mismatch");
-                }
-                Err(err) if err == "http:forbidden:login candidate mismatch" => {
-                    return api_error(StatusCode::FORBIDDEN, 1003, "login candidate mismatch");
-                }
-                Err(err) if err == "http:gone:sign request expired" => {
-                    return api_error(StatusCode::GONE, 1007, "sign request expired");
-                }
-                Err(err) if err == "http:forbidden:account_id must match targeted account_id" => {
-                    return api_error(
-                        StatusCode::FORBIDDEN,
-                        1003,
-                        "account_id must match targeted account_id",
-                    );
-                }
-                Err(err) if err == "http:unprocessable:login signature verify failed" => {
-                    return api_error(
-                        StatusCode::UNPROCESSABLE_ENTITY,
-                        2004,
-                        "login signature verify failed",
-                    );
-                }
-                Err(err) => {
-                    let message = format!("complete qr login failed: {err}");
-                    return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, message.as_str());
-                }
-            };
-
-            if kind == LoginKind::Personal {
-                let binding = match crate::authentication::personal::verify_wallet(&verified_account_id).await {
-                    Ok(binding) => binding,
-                    Err(response) => return response,
-                };
-                if binding.identity.cid != selected {
-                    return api_error(StatusCode::UNAUTHORIZED, 2002, "personal CID changed");
-                }
-                let identity = binding.identity.clone();
-                let (access_token, expires_at) = match crate::authentication::personal::issue(
-                    &state.db, binding, now, input.challenge_id.trim(), session_id,
-                ) {
-                    Ok(session) => session,
-                    Err(response) => return response,
-                };
-                return Json(ApiResponse {
-                    code: 0,
-                    message: "ok".to_string(),
-                    data: AdminLoginCompleteOutput {
-                        status: "SUCCESS".to_string(),
-                        access_token: Some(access_token),
-                        expires_at: Some(expires_at),
-                        admin: None,
-                        binding: None,
-                        personal: Some(identity),
-                    },
-                }).into_response();
-            }
-
-            // 链上集合鉴权;未绑定节点时返回候选机构,由浏览器二次确认后再签发会话。 / On-chain collection authentication; return to the candidate institution when the node is not bound, and the session is issued after the second confirmation by the browser.
-            let outcome =
-                match onchain_gate::issue_session_after_onchain_gate(&state, &verified_account_id, selected, now, private_application)
-                    .await
-                {
-                    Ok(v) => v,
-                    Err(err) => return onchain_gate::gate_error_response(err),
-                };
-            let (access_token, expires_at, output) = match outcome {
-                onchain_gate::GateOutcome::Session {
-                    access_token,
-                    expires_at,
-                    admin,
-                } => (access_token, expires_at, *admin),
-                onchain_gate::GateOutcome::BindingRequired(binding) => {
-                    return Json(ApiResponse {
-                        code: 0,
-                        message: "ok".to_string(),
-                        data: AdminLoginCompleteOutput {
-                            personal: None,
-                            status: "BINDING_REQUIRED".to_string(),
-                            access_token: None,
-                            expires_at: None,
-                            admin: None,
-                            binding: Some(binding),
-                        },
-                    })
-                    .into_response();
-                }
-            };
-
-            // 写入 QR 轮询结果,供网页端取回 access_token。 / Write the QR poll results for the web terminal to retrieve access_token.
-            let challenge_id_for_result = input.challenge_id.trim().to_string();
-            let qr_result = QrLoginResultRecord {
-                personal: false,
-                session_id,
-                access_token: access_token.clone(),
-                expires_at,
-                account_id: output.account_id.clone(),
-                institution_code: output.institution_code.clone(),
-                created_at: now,
-            };
-            if let Err(err) = state.db.with_client(move |conn| {
-                repo::insert_qr_login_result_conn(conn, challenge_id_for_result.as_str(), &qr_result)
-            }) {
-                let message = format!("persist qr login result failed: {err}");
-                return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, message.as_str());
-            }
-
-            Json(ApiResponse {
-                code: 0,
-                message: "ok".to_string(),
-                data: AdminLoginCompleteOutput {
-                    personal: None,
-                    status: "SUCCESS".to_string(),
-                    access_token: Some(access_token),
-                    expires_at: Some(expires_at.timestamp()),
-                    admin: Some(output),
-                    binding: None,
-                },
-            })
-            .into_response()
-        }
-
-        pub(crate) async fn admin_auth_qr_result(
-            State(state): State<AppState>,
-            headers: axum::http::HeaderMap,
-            Query(query): Query<AdminQrResultQuery>,
-        ) -> impl IntoResponse {
-            if query.challenge_id.trim().is_empty() || query.session_id.trim().is_empty() {
-                return api_error(
-                    StatusCode::BAD_REQUEST,
-                    1001,
-                    "challenge_id and session_id are required",
-                );
-            }
-
-            let now = Utc::now();
-            let challenge_id = query.challenge_id.trim().to_string();
-            let session_id = query.session_id.trim().to_string();
-            let result = state.db.with_client(move |conn| {
-                repo::cleanup_login_state_conn(conn, now)?;
-                let result = repo::get_qr_login_result_conn(conn, challenge_id.as_str())?;
-                let challenge = repo::get_login_sign_request_conn(conn, challenge_id.as_str())?;
-                Ok((result, challenge))
-            });
-            let (qr_result, challenge) = match result {
-                Ok(v) => v,
-                Err(err) => {
-                    let message = format!("query qr login result failed: {err}");
-                    return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, message.as_str());
-                }
-            };
-
-            if challenge.as_ref().is_some_and(|value|
-                crate::ApplicationAudience::from_origin(&value.origin)
-                    != headers.get("origin").and_then(|header| header.to_str().ok()).and_then(crate::ApplicationAudience::from_origin))
-            {
-                return api_error(StatusCode::FORBIDDEN, 1003, "应用登录来源不符");
-            }
-            if let Some(result) = qr_result {
-                if result.session_id != query.session_id.trim()
-                    || crate::ApplicationAudience::from_token(&result.access_token)
-                        != headers.get("origin").and_then(|header| header.to_str().ok()).and_then(crate::ApplicationAudience::from_origin)
-                {
-                    return api_error(StatusCode::FORBIDDEN, 1003, "challenge session mismatch");
-                }
-                let session_headers = crate::modules::session_headers(&result.access_token);
-                if result.personal {
-                    let identity = match crate::authentication::personal::require_personal(&state, &session_headers).await {
-                        Ok(identity) => identity,
-                        Err(response) => return response,
-                    };
-                    return Json(ApiResponse {
-                        code: 0,
-                        message: "ok".to_string(),
-                        data: AdminQrResultOutput {
-                            status: "SUCCESS".to_string(),
-                            message: "login success".to_string(),
-                            access_token: Some(result.access_token),
-                            expires_at: Some(result.expires_at.timestamp()),
-                            admin: None,
-                            personal: Some(identity),
-                        },
-                    }).into_response();
-                }
-                let session = match super::guards::admin_session(&state, &session_headers) {
-                    Ok(session) => session,
-                    Err(response) => return response,
-                };
-                let ctx = match super::guards::current_context(&state, &session.context()).await {
-                    Ok(ctx) => ctx,
-                    Err(response) => return response,
-                };
-                return Json(ApiResponse {
-                    code: 0,
-                    message: "ok".to_string(),
-                    data: AdminQrResultOutput {
-                        personal: None,
-                        status: "SUCCESS".to_string(),
-                        message: "login success".to_string(),
-                        access_token: Some(result.access_token.clone()),
-                        expires_at: Some(result.expires_at.timestamp()),
-                        admin: Some(session.identify(&ctx)),
-                    },
-                })
-                .into_response();
-            }
-
-            let Some(challenge) = challenge else {
-                return api_error(StatusCode::NOT_FOUND, 1004, "challenge not found");
-            };
-            if challenge.session_id != session_id {
-                return api_error(StatusCode::FORBIDDEN, 1003, "challenge session mismatch");
-            }
-            if now > challenge.expires_at {
-                return Json(ApiResponse {
-                    code: 0,
-                    message: "ok".to_string(),
-                    data: AdminQrResultOutput {
-                        personal: None,
-                        status: "EXPIRED".to_string(),
-                        message: "challenge expired".to_string(),
-                        access_token: None,
-                        expires_at: None,
-                        admin: None,
-                    },
-                })
-                .into_response();
-            }
-
-            Json(ApiResponse {
-                code: 0,
-                message: "ok".to_string(),
-                data: AdminQrResultOutput {
-                    personal: None,
-                        status: "PENDING".to_string(),
-                    message: "waiting mobile scan".to_string(),
-                    access_token: None,
-                    expires_at: None,
-                    admin: None,
-                },
-            })
-            .into_response()
-        }
-    }
     mod signature {
         //! 解析账户公钥、验证岗位人员登录签名并清理过期挑战。 / Parse account public keys, verify login signatures by role holders, and clear expired challenges.
 
         use hex::FromHex;
         use schnorrkel::{signing_context, PublicKey as Sr25519PublicKey, Signature as Sr25519Signature};
 
-        /// 校验签名钱包对**规范文本**的 sr25519 / ML-DSA 签名。 / Verify the signing wallet's sr25519 or ML-DSA signature over the canonical text.
-        ///
-        /// 只接受一种编码。此前还额外接受 `<Bytes>{message}</Bytes>` 包裹形式, / Only one code is accepted. Previously, the package form of `<Bytes>{message}</Bytes>` was also accepted additionally,
-        /// 即同一条逻辑消息有两种合法字节 —— 而全仓**没有任何一端产生**这种包裹 / That is, the same logical message has two legal bytes - and the whole warehouse ** does not produce any end ** such a package.
-        /// (那是 polkadot.js 签任意文本的约定,本项目冷端签的是裸字节)。 / (That's the agreement for polkadot.js to sign arbitrary text, and the cold end of this project is to sign naked bytes).
-        /// 纯粹是白白扩大的攻击面,已删除。 / It is purely an expanded attack surface in vain, which has been deleted.
-        pub(crate) fn verify_admin_signature(
-            account_id: &str,
-            message: &str,
-            signature_text: &str,
-        ) -> bool {
-            verify_admin_signature_bytes(account_id, message.as_bytes(), signature_text)
-        }
-
         /// 校验岗位人员使用的签名钱包对原始字节的 sr25519 / ML-DSA 签名。 / Verify the role holder's signing wallet's sr25519 or ML-DSA signature over the raw bytes.
         ///
         /// 登录、机构接收证明和既有治理动作共用底层验签，消息域由调用方固定。 / Login, institution acceptance proofs, and existing governance actions share low-level signature verification; callers fix the message domain.
-        /// - 扫码登录:`verify_admin_signature` 传管道分隔的登录原文 / - Scan the code to log in: `verify_admin_signature` transmit the original login text separated by the pipeline
+        /// - 扫码登录由 onauth 传入管道分隔的登录原文。 / OnAuth supplies the pipe-delimited login message.
         ///   (`QR_V1|k|id|system|expires|principal`,与冷端 `signature_message.dart` 同源); / (`QR_V1|k|id|system|expires|principal`, same source as the cold end `signature_message.dart`);
         /// - 治理动作:`action_sign::verify_account_signature` 传 / - Governance action: `action_sign::verify_account_signature` transmission
         ///   `signing_message(OP_SIGN_ONSTATE_CONFIRM, payload)` 的 32 字节摘要。 / The 32-byte summary of `signing_message(OP_SIGN_ONSTATE_CONFIRM, payload)`.
@@ -2308,22 +1632,8 @@ pub mod login {
                 .unwrap_or(value.trim())
         }
 
-        pub(super) fn extract_domain_from_origin(origin: &str) -> Option<String> {
-            let url = reqwest::Url::parse(origin.trim()).ok()?;
-            if url.scheme() != "https"
-                || !url.username().is_empty()
-                || url.password().is_some()
-                || url.query().is_some()
-                || url.fragment().is_some()
-                || url.path() != "/"
-            {
-                return None;
-            }
-            Some(url.host_str()?.to_string())
-        }
-    }
 
-    const LOGIN_SIGN_REQUEST_TTL_SECONDS: i64 = genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS as i64;
+    }
 
     pub(crate) use guards::{
         admin_session, bearer_token, current_context, validate_current_assignment,
@@ -2345,19 +1655,13 @@ pub mod login {
     };
     pub use model::{AdminAuthContext, AdminRole, NodeInstitutionBinding};
     pub(crate) use model::{
-        AdminInstitutionCandidate, AdminSession, LoginSignRequest, NodeBindingChallenge,
-        QrLoginResultRecord,
+        AdminInstitutionCandidate, AdminSession, NodeBindingChallenge,
     };
     pub(crate) use onchain_gate::revoke_stale_admin_sessions_loop;
-    pub(crate) use qr_login::{
-        admin_auth_qr_complete, admin_auth_qr_result, admin_auth_qr_sign_request,
-    };
     pub use signature::parse_account_id_bytes;
     pub use signature::verify_admin_signature_bytes;
 
-    // 既有测试目录直接调用原挑战创建函数，生产接口不增加旁路。 / The existing test directory directly calls the original challenge to create the function, and the production interface does not add bypass.
-    #[cfg(test)]
-    pub(crate) use qr_login::create_login_request;
+
 }
 
 pub mod passkey {
@@ -3131,7 +2435,7 @@ pub mod personal {
         let expires_at = now + Duration::hours(8);
         let token = format!("{}{}", crate::PERSONAL_APPLICATION_TOKEN, Uuid::new_v4());
         let token_hash = admin_session_token_hash(&token);
-        let result = super::login::QrLoginResultRecord {
+        let result = crate::onauth::QrLoginResultRecord {
             personal: true,
             session_id: browser_session,
             access_token: token.clone(),

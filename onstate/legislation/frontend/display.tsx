@@ -1,9 +1,9 @@
 import React from 'react';
 import type { LegProposalState } from './proposals';
-import { request } from '@gmb/onstate-platform/http';
+import { request } from '@citizenchain/onstate-platform/http';
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Empty, Spin } from 'antd';
-import { glassCardStyle, glassCardHeadStyle } from '@gmb/onstate-platform/controls/cardStyles';
+import { glassCardStyle, glassCardHeadStyle } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { ProposalTallyPanel } from './proposals';
 
 // 定义与后端一致的立法大屏席位、提案和看板类型。 / Define legislative large-screen seats, proposals and billboard types consistent with the back-end.

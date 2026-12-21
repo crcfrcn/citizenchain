@@ -1,5 +1,5 @@
 {
-  "name": "@gmb/onstate-registry",
+  "name": "@citizenchain/onstate-registry",
   "private": true,
   "version": "1.0.0",
   "type": "module",
@@ -13,7 +13,7 @@
   },
   "dependencies": {
     "@ant-design/icons": "5.6.1",
-    "@gmb/onstate-platform": "file:../../../onstate/platform/frontend",
+    "@citizenchain/onstate-platform": "file:../../../onstate/platform/frontend",
     "antd": "5.29.3",
     "dayjs": "1.11.19",
     "react": "19.2.4"

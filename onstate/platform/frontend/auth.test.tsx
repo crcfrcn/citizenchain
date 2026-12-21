@@ -66,12 +66,12 @@ describe('首次设置与已有密钥变更的客户端通路', () => {
 describe('查询字段与非JSON拒绝响应', () => {
   it('城市与登录轮询使用后端严格驼峰参数，保留中文及特殊字符', async () => {
     const { listCidCities } = await import('./codes');
-    const { queryAdminQrLoginResult } = await import('./auth');
+    const { loginApi } = await import('../../../node/frontend/desktop/login');
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       new Response(JSON.stringify({ code: 0, data: [] })));
     try {
       await listCidCities({ accessToken: 'fixture-session' } as never, '贵州省 & 测试');
-      await queryAdminQrLoginResult('challenge&=1', 'session + 2');
+      await loginApi().result('challenge&=1', 'session + 2');
       const cities = new URL(String(fetcher.mock.calls[0][0]), 'https://example.invalid');
       expect([...cities.searchParams]).toEqual([['provinceName', '贵州省 & 测试']]);
       expect(new Headers(fetcher.mock.calls[0][1]?.headers).get('authorization')).toBe('Bearer fixture-session');

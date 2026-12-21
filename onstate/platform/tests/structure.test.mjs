@@ -71,7 +71,7 @@ const ordered=routes=>routes.toSorted((a,b)=>(a.group+' '+a.path).localeCompare(
 function definitionOwners(kind,name){
  const pattern=new RegExp('\\b'+kind+'\\s+'+name+'\\b','u');
  // 夹具使用统一斜线；源码读取仍保留原生平台路径。 / Fixtures uses a unified slash; the source code reading still retains the native platform path.
- return [...files(onstate),join(root,'node/src/auth.rs'),join(root,'crates/onpsql/src/institution.rs')].filter(file=>file.endsWith('.rs')&&pattern.test(readFileSync(file,'utf8'))).map(file=>relative(onstate,file).split(sep).join('/'));
+ return [...files(onstate),join(root,'node/src/auth.rs'),join(root,'node/src/onauth.rs'),join(root,'crates/onpsql/src/institution.rs')].filter(file=>file.endsWith('.rs')&&pattern.test(readFileSync(file,'utf8'))).map(file=>relative(onstate,file).split(sep).join('/'));
 }
 
 test('Cargo包、测试根和真实入口与结构夹具一致',()=>{
@@ -165,6 +165,18 @@ test('旧路径负例确实被断言识别，当前功能路径不会被误报',
 test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致',()=>{
  const text=source('platform/src/http.rs');
  const actual=Object.keys(layout.moduleTargets).flatMap(owner=>routeRecords(source(routeSource(owner)),owner));
+ const onauth=readFileSync(join(root,'node/src/onauth.rs'),'utf8');
+ const paths=[...onauth.matchAll(/const (SIGN_REQUEST|COMPLETE|RESULT): &str = "([^"]+)";/gu)].map(match=>match[2]);
+ const handlers=/login_routes\(\s*post\((\w+)\),\s*post\((\w+)\),\s*get\((\w+)\),?\s*\)/u.exec(onauth)?.slice(1);
+ assert.equal(paths.length,3);
+ assert.equal(handlers?.length,3);
+ actual.push(...paths.map((path,index)=>({
+  group:'auth',path,methods:[index===2?'get':'post'],handlers:[handlers[index]],owner:'onauth',
+ })));
+ assert.match(text,/routes\.extend\(crate::onauth::platform_routes\(\)\)/u);
+ const merchant=readFileSync(join(root,'onapp/platform/src/web.rs'),'utf8');
+ assert.match(merchant,/MerchantLogin \{/u);
+ assert.doesNotMatch(merchant,/\/api\/onapp\/(?:challenge|login)"/u);
  assert.deepEqual(ordered(actual),ordered(expected.routes));
  const layers=[...text.matchAll(/(admin|recipient) = \1\.route_layer\(\s*middleware::from_fn_with_state\(\s*state\.clone\(\),\s*([\w:]+)/gu)];
  const admin=layers.filter(value=>value[1]==='admin').map(value=>value[2]);
@@ -198,7 +210,7 @@ test('链上应用消费工作台接口，私权自行装配业务路由',()=>{
 });
 
 test('业务层的 PostgreSQL 执行由 onpsql 提供',()=>{
- const scan = [...files(onstate), join(root,'node/src/auth.rs')];
+ const scan = [...files(onstate), join(root,'node/src/auth.rs'), join(root,'node/src/onauth.rs')];
  for (const file of scan.filter(path=>path.endsWith('.rs')&&!path.includes(sep+'tests'+sep)&&!path.includes(sep+'address'+sep))) {
   const text=readFileSync(file,'utf8');
   assert.doesNotMatch(text,/\b(?:conn|tx)\s*\.(?:query|query_opt|query_one|execute|batch_execute|transaction)\(/u,file);

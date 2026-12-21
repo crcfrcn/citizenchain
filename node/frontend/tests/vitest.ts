@@ -17,14 +17,18 @@ const signingPolicy = readFileSync(new URL('../../../crates/protocol/src/sign.rs
 const signingLifetime = /^pub const QR_SIGN_REQUEST_LIFETIME_SECS: u64 = (\d+);$/m.exec(signingPolicy);
 if (!signingLifetime) throw Error('缺少签名二维码有效期');
 const testRoot = process.cwd();
+const browserDependencies = fileURLToPath(new URL('../../../onstate/platform/frontend/node_modules', import.meta.url));
 
 export default defineConfig(async (): Promise<UserConfig> => ({
   // 测试根固定为前端包，避免从仓库根启动时在根目录生成测试缓存。 / The test root is fixed as a front-end package to avoid generating a test cache in the root directory when starting from the repository root.
   root: testRoot,
   esbuild: { jsx: 'automatic' },
-  ssr: { noExternal: ['language', '@gmb/protocol', 'qrcode.react'] },
+  ssr: { noExternal: ['language', '@citizenchain/protocol', 'qrcode.react'] },
   define: { __SIGNING_QR_LIFETIME_SECONDS__: signingLifetime[1], __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
-  resolve: { dedupe: ['react', 'react-dom', 'intl-messageformat'] },
+  resolve: {
+    alias: ['antd', '@ant-design/icons'].map(name => ({ find: name, replacement: resolve(browserDependencies, name) })),
+    dedupe: ['react', 'react-dom', 'intl-messageformat'],
+  },
   server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../onapp/tuyustaff/tuyu_logo.png', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url))] } },
   test: {
     environment: 'jsdom',

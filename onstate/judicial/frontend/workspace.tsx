@@ -1,13 +1,13 @@
 // 按后端工作台清单展示司法操作、机构资料和记录。 / Display judicial operations, institutional information and records according to the back-end workbench list.
 
-import { RolesView } from '@gmb/onstate-platform/institutions/RolesView';
-import { AssignmentsView } from '@gmb/onstate-platform/institutions/AssignmentsView';
-import { RepresentativeView } from '@gmb/onstate-platform/institutions/RepresentativeView';
-import { InstitutionDetailNavLayout } from '@gmb/onstate-platform/workspace/DetailLayout';
-import type { AdminAuth } from "@gmb/onstate-platform/authentication/types";
-import { AccountManageSection, InstitutionCitizenPay } from "@gmb/onstate-platform/accounts/AccountManageSection";
-import { WorkspaceShell } from "@gmb/onstate-platform/workspace/WorkspaceShell";
-import { OwnInstitutionInfoPanel, type OwnInstitutionInfoProps } from "@gmb/onstate-platform/institutions/InfoPanel";
+import { RolesView } from '@citizenchain/onstate-platform/institutions/RolesView';
+import { AssignmentsView } from '@citizenchain/onstate-platform/institutions/AssignmentsView';
+import { RepresentativeView } from '@citizenchain/onstate-platform/institutions/RepresentativeView';
+import { InstitutionDetailNavLayout } from '@citizenchain/onstate-platform/workspace/DetailLayout';
+import type { AdminAuth } from "@citizenchain/onstate-platform/authentication/types";
+import { AccountManageSection, InstitutionCitizenPay } from "@citizenchain/onstate-platform/accounts/AccountManageSection";
+import { WorkspaceShell } from "@citizenchain/onstate-platform/workspace/WorkspaceShell";
+import { OwnInstitutionInfoPanel, type OwnInstitutionInfoProps } from "@citizenchain/onstate-platform/institutions/InfoPanel";
 import { AuditOutlined, TeamOutlined } from "@ant-design/icons";
 import { Button, Empty, Space } from "antd";
 

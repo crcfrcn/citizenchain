@@ -1,9 +1,10 @@
 import { Button, ConfigProvider } from 'antd';
-import { useEffect, useState, type CSSProperties } from 'react';
-import { cidTheme } from '@gmb/onstate-platform/controls/cardStyles';
-import { AuthProvider, LoginView, useAuthContext } from '../../../onstate/platform/frontend/auth';
-import type { PersonalAuth } from '../../../onstate/platform/frontend/auth';
-import { WorkspaceTabs } from '../../../onstate/platform/frontend/workspace';
+import { useEffect, useId, useState, type CSSProperties } from 'react';
+import { cidTheme } from '@citizenchain/onstate-platform/controls/cardStyles';
+import { AuthProvider, useAuthContext } from '../../../onstate/platform/frontend/auth';
+import type { PersonalAuth, PersonalIdentity } from '../../../onstate/platform/frontend/auth';
+import { LoginView } from '../../../node/frontend/desktop/login';
+import { notice } from '../../../onstate/platform/frontend/controls';
 import { ApplicationCitizenPayPanel as CitizenPayPanel } from '../../../onstate/platform/frontend/modules';
 
 import { request } from '../../../onstate/platform/frontend/http';
@@ -38,9 +39,57 @@ export function PersonalWorkspace({ auth }: { auth: PersonalAuth }) {
     }));
   };
 
-  return <WorkspaceTabs label="个人工作台" tabs={personalTabs} active={active} onChange={select}>
-    {view => visited.has(view) ? <CitizenPayPanel accessToken={auth.accessToken} personalView={view} /> : null}
-  </WorkspaceTabs>;
+  const id = useId();
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div role="tablist" aria-label="个人工作台" style={{
+        display: 'flex', gap: 6, marginBottom: 20, padding: '8px 12px',
+        background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(12px)',
+        borderRadius: 14, border: '1px solid rgba(255,255,255,0.1)',
+        width: 'fit-content', flexWrap: 'wrap', flexShrink: 0,
+      }}>
+        {personalTabs.map((tab, index) => {
+          const selected = active === tab.key;
+          return <button
+            key={tab.key}
+            id={id + '-' + tab.key}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={id + '-panel-' + tab.key}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => select(tab.key)}
+            onKeyDown={event => {
+              let next: number;
+              switch (event.key) {
+                case 'ArrowLeft': next = (index + personalTabs.length - 1) % personalTabs.length; break;
+                case 'ArrowRight': next = (index + 1) % personalTabs.length; break;
+                case 'Home': next = 0; break;
+                case 'End': next = personalTabs.length - 1; break;
+                default: return;
+              }
+              event.preventDefault();
+              const target = personalTabs[next];
+              event.currentTarget.ownerDocument.getElementById(id + '-' + target.key)?.focus();
+              select(target.key);
+            }}
+            style={{
+              padding: '8px 20px', borderRadius: 10, border: 'none', cursor: 'pointer',
+              fontSize: 14, fontWeight: 500, transition: 'all 0.2s ease',
+              background: selected ? 'linear-gradient(135deg, #0d9488, #0f766e)' : 'transparent',
+              color: selected ? '#fff' : 'rgba(255,255,255,0.7)',
+              boxShadow: selected ? '0 2px 8px rgba(13,148,136,0.35)' : undefined,
+            }}
+          >{tab.title}</button>;
+        })}
+      </div>
+      {personalTabs.map(tab => <div key={tab.key} id={id + '-panel-' + tab.key} role="tabpanel"
+        data-workspace-panel style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto' }}
+        aria-labelledby={id + '-' + tab.key} aria-hidden={tab.key !== active} hidden={tab.key !== active}>
+        {visited.has(tab.key) ? <CitizenPayPanel accessToken={auth.accessToken} personalView={tab.key} /> : null}
+      </div>)}
+    </div>
+  );
 }
 
 function PersonalLogin() {
@@ -66,20 +115,31 @@ function PersonalLogin() {
       fontFamily: cidTheme.token?.fontFamily,
     } as CSSProperties}>
       <header><h1>个人应用</h1></header>
-      <LoginView onPersonalLogin={setPersonalAuth} />
+      <LoginView<never, PersonalIdentity> request={request} report={notice} onPersonalLogin={setPersonalAuth} />
     </section>
   </ConfigProvider>;
-  return <>
-    <h1>个人应用</h1>
-    <header style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 12 }}>
-      <span>个人</span><span>{header?.token === token ? header?.name : '匿名用户'}</span>
-      <Button onClick={() => {
-        void personalLogout(personalAuth).catch(() => {});
-        setPersonalAuth(null);
-      }}>退出</Button>
+  return <ConfigProvider theme={cidTheme}><section className="onapp-personal-workspace" style={{
+    boxSizing: 'border-box', height: '100dvh', display: 'flex', flexDirection: 'column',
+    overflow: 'hidden', background: 'linear-gradient(145deg, #0f172a, #134e4a 42%, #0f766e)',
+    fontFamily: cidTheme.token?.fontFamily,
+  }}>
+    <header style={{
+      display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap',
+      gap: 12, padding: '12px clamp(12px, 3vw, 32px)', color: 'white', background: 'rgba(13,148,136,0.7)',
+    }}>
+      <h1 style={{ margin: 0, fontSize: 24 }}>个人应用</h1>
+      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+        <span>个人</span><span>{header?.token === token ? header?.name : '匿名用户'}</span>
+        <Button onClick={() => {
+          void personalLogout(personalAuth).catch(() => {});
+          setPersonalAuth(null);
+        }}>退出</Button>
+      </div>
     </header>
-    <PersonalWorkspace key={personalAuth.accessToken} auth={personalAuth} />
-  </>;
+    <div style={{ padding: 'clamp(12px, 2vw, 24px)', flex: 1, minHeight: 0, minWidth: 0 }}>
+      <PersonalWorkspace key={personalAuth.accessToken} auth={personalAuth} />
+    </div>
+  </section></ConfigProvider>;
 }
 
 export function PersonalApplication() {

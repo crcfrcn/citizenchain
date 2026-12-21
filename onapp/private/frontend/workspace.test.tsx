@@ -1,8 +1,25 @@
 // 私权机构工作台和已退役的会员入口。
 import { describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
-import { Fragment, createElement } from "react";
-import { PrivateInstitutionWorkspace } from "./workspace";
+import { act, Fragment, createElement } from "react";
+import { createRoot } from "react-dom/client";
+import { PrivateApplication, PrivateInstitutionWorkspace } from "./workspace";
+
+const passkey = vi.hoisted(() => ({
+  auth: { setupRequired: true, workspace: { workspace_kind: 'private' } },
+  register: vi.fn(),
+  logout: vi.fn(),
+  acceptLogin: vi.fn(),
+}));
+
+vi.mock('../../../onstate/platform/frontend/auth', async original => ({
+  ...await original<typeof import('../../../onstate/platform/frontend/auth')>(),
+  AuthProvider: Fragment,
+  useAuth: () => ({ auth: passkey.auth }),
+  useAuthContext: () => ({ logout: passkey.logout }),
+  useAdminLoginSession: () => passkey.acceptLogin,
+  usePasskeyRegistration: () => ({ busy: false, register: passkey.register }),
+}));
 
 vi.mock('../../../onstate/platform/frontend/workspace', async original => ({ ...await original<typeof import('../../../onstate/platform/frontend/workspace')>(),
   WorkspaceShell: ({operations, display, records}: Record<string, never>) => createElement(Fragment, null, operations, display, records),
@@ -19,6 +36,34 @@ vi.mock("../../../onstate/platform/frontend/modules", async importOriginal => ({
 
 const auth = (kind: string, modules: string[] = []) => ({ workspace: { workspace_kind: kind, workspace_modules: modules } }) as never;
 describe('私权本机构工作台', () => {
+  it('首次设置失败保留会话，成功后进入私权工作台', async () => {
+    vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+    const host = document.createElement('div');
+    const root = createRoot(host);
+    const render = () => act(async () => root.render(<PrivateApplication />));
+    const button = () => Array.from(host.querySelectorAll('button')).find(item => item.textContent === '设置密钥');
+    try {
+      passkey.auth.setupRequired = true;
+      passkey.register.mockResolvedValueOnce(undefined);
+      await render();
+      await act(async () => button()?.click());
+      expect(passkey.register).toHaveBeenCalledTimes(1);
+      expect(button()).toBeTruthy();
+      expect(passkey.logout).not.toHaveBeenCalled();
+      expect(passkey.acceptLogin).not.toHaveBeenCalled();
+      expect(host.textContent).not.toContain('本机构信息');
+      passkey.register.mockImplementationOnce(async () => {
+        passkey.auth.setupRequired = false;
+        await render();
+      });
+      await act(async () => button()?.click());
+      expect(button()).toBeUndefined();
+      expect(host.textContent).toContain('本机构信息');
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  });
   it('缺少工作台和其他机构工作台均不渲染', () => {
     expect(renderToStaticMarkup(<PrivateInstitutionWorkspace auth={{} as never} />)).toBe('');
     for (const kind of ['registry', 'judicial', 'legislation']) expect(renderToStaticMarkup(<PrivateInstitutionWorkspace auth={auth(kind)} />)).toBe('');

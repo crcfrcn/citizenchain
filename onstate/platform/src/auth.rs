@@ -1221,8 +1221,7 @@ pub mod repo {
     use sha2::{Digest, Sha256};
 
     use crate::authentication::login::{
-        AdminInstitutionCandidate, AdminSession, LoginSignRequest, NodeBindingChallenge,
-        NodeInstitutionBinding, QrLoginResultRecord,
+        AdminInstitutionCandidate, AdminSession, NodeBindingChallenge, NodeInstitutionBinding,
     };
     use crate::authentication::security_model::{AdminActionChallenge, AdminSecurityGrant};
     pub use onpsql::institution::authentication::{
@@ -1233,13 +1232,10 @@ pub mod repo {
         delete_admin_runtime_state_conn,
         delete_all_admin_sessions_conn,
         cleanup_security_state_conn,
-        cleanup_login_state_conn,
         cleanup_admin_sessions_conn,
         insert_node_binding_challenge_conn,
         upsert_action_challenge_conn,
         insert_security_grant_conn,
-        insert_login_sign_request_conn,
-        insert_qr_login_result_conn,
         resolve_binding_candidate_metadata_conn,
     };
     use crate::Db;
@@ -1285,7 +1281,7 @@ pub mod repo {
     ///
     /// 用于把「业务前置条件不满足」与「数据库故障」分开:前者重试永远不会成功,必须给出 / It is used to separate "business preconditions are not met" from "database failure": the former will never succeed in retrying and must be given
     /// 可操作原因,不能报成「保存失败,请稍后重试」。识别方在 / The reason for the operation cannot be reported as "save failed, please try again later". The identification party is in
-    /// `authentication::login::onchain_gate`,与 `qr_login` 的 `http:<kind>:` 前缀约定同源。 / `authentication::login::onchain_gate` is the same as the `http:<kind>:` prefix of `qr_login`.
+    /// `authentication::login::onchain_gate`,与 `onauth` 的 `http:<kind>:` 前缀约定同源。 / `authentication::login::onchain_gate` is the same as the `http:<kind>:` prefix of `onauth`.
     pub(crate) const SCOPE_ERROR_PREFIX: &str = "scope:";
 
     pub fn active_node_binding(db: &Db) -> Result<Option<NodeInstitutionBinding>, String> {
@@ -1341,30 +1337,6 @@ pub mod repo {
         actor_account_id: &str,
     ) -> Result<Option<AdminSecurityGrant>, String> {
         onpsql::institution::authentication::get_security_grant_conn(conn, grant_id, actor_account_id)
-    }
-
-    /// 调用方在同一绑定锁事务中完成机构匹配后保存挑战，不另开连接或提交事务。 / The caller saves the challenge after completing the institutional matching in the same binding lock transaction, and does not open a separate connection or submit the transaction.
-
-    pub(crate) fn get_login_sign_request_conn(
-        conn: &mut impl postgres::GenericClient,
-        challenge_id: &str,
-    ) -> Result<Option<LoginSignRequest>, String> {
-        onpsql::institution::authentication::get_login_sign_request_conn(conn, challenge_id)
-    }
-
-    pub(crate) fn consume_login_sign_request_conn(
-        conn: &mut impl postgres::GenericClient,
-        challenge: &LoginSignRequest,
-    ) -> Result<bool, String> {
-        let payload =
-            serde_json::to_value(challenge).map_err(|e| format!("encode login request failed: {e}"))?;
-        let count = conn
-            .write_rows(
-                onpsql::db::sql::auth::CONSUME_LOGIN_SIGN_REQUEST_CONN_UPDATE,
-                &[&challenge.challenge_id, &payload],
-            )
-            .map_err(|e| format!("update login request failed: {e}"))?;
-        Ok(count == 1)
     }
 
     /// 会话只以原令牌SHA-256定位，JSON不存明文、空值占位或第二份哈希, / The session is only positioned with the original token SHA-256, and JSON does not store plaintext, empty value occupation or second hash,
@@ -1424,15 +1396,6 @@ pub mod repo {
         let token_hash = admin_session_token_hash(token);
         let workspace = serde_json::to_value(workspace).map_err(|error| error.to_string())?;
         onpsql::institution::authentication::update_session_workspace(conn, &token_hash, &workspace)
-    }
-
-    /// 列出某机构当前有会话的去重管理员账户(链上集合复查用)。 / List the de-re-administrator accounts that an institution currently has a session (for on-chain collection review).
-
-    pub(crate) fn get_qr_login_result_conn(
-        conn: &mut impl postgres::GenericClient,
-        challenge_id: &str,
-    ) -> Result<Option<QrLoginResultRecord>, String> {
-        onpsql::institution::authentication::get_qr_login_result_conn(conn, challenge_id)
     }
 
     #[cfg(test)]

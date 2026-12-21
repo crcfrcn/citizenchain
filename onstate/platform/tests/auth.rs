@@ -1445,7 +1445,7 @@ macro_rules! auth_tests {
             db: &crate::Db,
             memberships: &[crate::chain_runtime::ActiveMembership],
         ) -> axum::response::Response {
-            crate::authentication::login::create_login_request(
+            crate::onauth::create_login_request(
                 db,
                 format!("0x{}", "22".repeat(32)),
                 memberships,
@@ -1492,7 +1492,7 @@ macro_rules! auth_tests {
             };
             let memberships = [public.clone(), private.clone(), distinct_role];
 
-            let private_request = crate::authentication::login::create_login_request(
+            let private_request = crate::onauth::create_login_request(
                 &sandbox.db, format!("0x{}", "22".repeat(32)), &memberships,
                 crate::PRIVATE_APPLICATION_ORIGIN.into(), "private.crcfrcn.com".into(), "private-branch".into(),
             );
@@ -1565,7 +1565,9 @@ macro_rules! auth_tests {
                     let challenge = sandbox
                         .db
                         .with_client(|conn| {
-                            get_login_sign_request_conn(conn, body["data"]["challengeId"].as_str().unwrap())
+                            onpsql::institution::authentication::get_login_sign_request_conn::<crate::onauth::LoginSignRequest>(
+                                conn, body["data"]["challengeId"].as_str().unwrap(),
+                            )
                         })
                         .unwrap()
                         .unwrap();

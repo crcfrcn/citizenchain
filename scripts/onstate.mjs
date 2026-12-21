@@ -7,9 +7,21 @@ const json = dir => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
 const req = dir => createRequire(join(dir, 'package.json'));
 const load = (dir, name) => import(pathToFileURL(req(dir).resolve(name)).href);
 const cargo = (args, env = process.env, stdio = 'inherit') => execFileSync(env.CARGO || 'cargo', ['--config', 'config.toml', ...args], {cwd: root, env, stdio, encoding: 'utf8'});
+// 节点的浏览器扫码组件使用当前工作台已锁定的 React 和 UI 依赖。
+const browserPackages = ['react', 'react-dom', 'antd', '@ant-design/icons', '@citizenchain/protocol', '@noble/hashes'];
 async function front(dir, action, outDir, module) {
   if (action === 'typecheck') {
     const ts = req(dir)('typescript'), options = {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, strict: true, skipLibCheck: true, noEmit: true, types: ['node', 'vite/client']};
+    const modules = join(host, 'node_modules');
+    options.paths = {
+      'react': [join(modules, '@types/react/index.d.ts')],
+      'react/*': [join(modules, '@types/react/*')],
+      'react-dom': [join(modules, '@types/react-dom/index.d.ts')],
+      'react-dom/*': [join(modules, '@types/react-dom/*')],
+      'antd': [join(modules, 'antd')],
+      '@ant-design/icons': [join(modules, '@ant-design/icons')],
+      '@citizenchain/protocol': [join(modules, '@citizenchain/protocol/index.ts')],
+    };
     const compiler = ts.createCompilerHost(options); compiler.getCurrentDirectory = () => dir;
     const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram(ts.sys.readDirectory(dir, ['.ts', '.tsx'], ['node_modules', 'build']), options, compiler));
     if (diagnostics.length) throw Error(ts.formatDiagnosticsWithColorAndContext(diagnostics, compiler)); return;
@@ -31,11 +43,15 @@ async function front(dir, action, outDir, module) {
     await vite.build(config);
     for (const name of ['module.js', 'module.css']) { const file = join(outDir, name); writeFileSync(file, header + '\n' + (existsSync(file) ? readFileSync(file, 'utf8') : '')); } return;
   }
+  config.resolve.alias = browserPackages.map(name => ({find: name, replacement: join(host, 'node_modules', name)}));
+  config.server = {fs: {allow: [host, join(root, 'node/frontend/desktop'),
+    join(root, 'node/frontend/client'), join(root, 'crates/protocol/web')]}};
+
   const {developmentTLS, qrWasmDefinition, qrNoticePlugin} = await import('../node/frontend/vite.config.ts');
   Object.assign(config, {publicDir: false, plugins: [qrNoticePlugin()], define: {__CITIZEN_QR_WASM__: qrWasmDefinition()}});
   if (action === 'build') return vite.build(config);
   const https = developmentTLS(process.env.ONSTATE_TLS_CERT_FILE, process.env.ONSTATE_TLS_KEY_FILE);
-  if (action === 'dev') { const server = await vite.createServer({...config, server: {https}}); await server.listen(); return server.printUrls(); }
+  if (action === 'dev') { const server = await vite.createServer({...config, server: {...config.server, https}}); await server.listen(); return server.printUrls(); }
   (await vite.preview({...config, preview: {https}})).printUrls(); }
 const [action, flag, folder] = process.argv.slice(2), selected = flag === '--frontend' ? resolve(folder) : undefined;
 const nativeModule = flag === '--module' && action === 'native' ? folder : undefined;

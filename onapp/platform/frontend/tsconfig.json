@@ -12,8 +12,9 @@
       "react/jsx-runtime": ["../../../onstate/platform/frontend/node_modules/@types/react/jsx-runtime.d.ts"],
       "react/jsx-dev-runtime": ["../../../onstate/platform/frontend/node_modules/@types/react/jsx-dev-runtime.d.ts"],
       "react-dom/client": ["../../../onstate/platform/frontend/node_modules/@types/react-dom/client.d.ts"],
+      "@ant-design/icons": ["../../../onstate/platform/frontend/node_modules/@ant-design/icons"],
       "antd": ["../../../onstate/platform/frontend/node_modules/antd"],
-      "@gmb/protocol": ["../../../onstate/platform/frontend/node_modules/@gmb/protocol"],
+      "@citizenchain/protocol": ["../../../crates/protocol/web/index.ts"],
       "@testing-library/react": ["../../../node/frontend/node_modules/@testing-library/react"],
       "vitest": ["../../../node/frontend/node_modules/vitest"]
     }

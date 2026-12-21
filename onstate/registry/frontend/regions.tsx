@@ -1,8 +1,8 @@
 import React from 'react';
 import { useEffect, useState } from 'react';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/types';
-import type { CidCityItem, CidProvinceItem } from '@gmb/onstate-platform/codes/api';
-import { loadCachedCidCities, readCachedCidCities } from '@gmb/onstate-platform/codes/cache';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
+import type { CidCityItem, CidProvinceItem } from '@citizenchain/onstate-platform/codes/api';
+import { loadCachedCidCities, readCachedCidCities } from '@citizenchain/onstate-platform/codes/cache';
 
 // 展示所选省的城市卡片，缓存城市清单并排除统一占位项。 / Display the city card of the selected province, cache the city list and exclude the unified place-occupier items.
 

@@ -1,8 +1,8 @@
 import { Alert, Button, Space, Table, Tag, Typography } from 'antd';
 import { useEffect, useState } from 'react';
-import { decodeCc58, encodeCc58 } from '@gmb/onstate-platform/codes/cc58';
+import { decodeCc58, encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import type { Anchor, MerchantRequest } from './panel';
-import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onstate-platform/controls/cardStyles';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
 
 type Receipt = {
   paymentId: string;

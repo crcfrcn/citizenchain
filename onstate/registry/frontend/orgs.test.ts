@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER } from '@gmb/onstate-platform/testing';
-import type { GovernanceState } from '@gmb/onstate-platform/institutions/governance';
+import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER } from '@citizenchain/onstate-platform/testing';
+import type { GovernanceState } from '@citizenchain/onstate-platform/institutions/governance';
 
 // 验证注册局管理员登记请求和提交状态的准确传递。 / Verify the accurate transmission of the registration request and submission status of the administrator of the registry.
 
@@ -13,7 +13,7 @@ const regIdentity={personCid:regPerson(8),walletEpoch:'1',roleCodes:['FEDERAL_RE
 describe('机构本地资料与照片写入', () => {
   it('保存资料和上传照片只取一次Passkey，不请求冷签prepare或commit', async () => {
     const { updateInstitution, uploadLegalRepresentativePhoto } = await import('./orgs');
-    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
     const auth = { setupRequired: false, accessToken: 'fixture-session' } as never;
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({ code: 0, data: {} })));
     try {
@@ -51,7 +51,7 @@ describe('机构信息通用字段与法代分离', () => {
     const { renderToStaticMarkup } = await import('react-dom/server');
     const { createRequire } = await import('node:module');
     const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
-    vi.doMock('@gmb/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@gmb/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({ UNIN: '非法人组织', FRG: '联邦注册局', CREG: '市注册局' }) }));
+    vi.doMock('@citizenchain/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({ UNIN: '非法人组织', FRG: '联邦注册局', CREG: '市注册局' }) }));
     try {
       const { InstitutionInfoTable } = await import('./orgs');
       const cases: [Record<string, unknown>, string[]][] = [
@@ -92,7 +92,7 @@ describe('机构信息通用字段与法代分离', () => {
         expect(dom.window.document.body.textContent).toContain('所属法人CID');
       } finally { dom.window.close(); }
     } finally {
-      vi.doUnmock('@gmb/onstate-platform/institutions/institutionLabels'); vi.resetModules();
+      vi.doUnmock('@citizenchain/onstate-platform/institutions/institutionLabels'); vi.resetModules();
     }
   });
 
@@ -107,14 +107,14 @@ describe('机构信息通用字段与法代分离', () => {
     for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLBodyElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame']) vi.stubGlobal(name, dom.window[name]);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const React = await import('react');
-    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
     const assertion = vi.mocked(assertPasskey);
     assertion.mockClear();
-    vi.doMock('@gmb/onstate-platform/controls/notice', async original => ({ ...await original<typeof import('@gmb/onstate-platform/controls/notice')>(), notice: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
-    vi.doMock('@gmb/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@gmb/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({ UNIN: '非法人组织' }) }));
+    vi.doMock('@citizenchain/onstate-platform/controls/notice', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/controls/notice')>(), notice: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
+    vi.doMock('@citizenchain/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({ UNIN: '非法人组织' }) }));
     const signChain = vi.fn().mockResolvedValue({ accountId: regAccount(8), signature: 'fixture-signature' });
     const submitChainSign = vi.fn().mockResolvedValue({});
-    vi.doMock('@gmb/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@gmb/onstate-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain, chainSignModal: null }), submitChainSign }));
+    vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain, chainSignModal: null }), submitChainSign }));
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       if (String(url).includes('search-parents')) return new Response(JSON.stringify({ code: 0, data: [] }));
       if (String(url).endsWith('/names/prepare')) return new Response(JSON.stringify({ code: 0, data: { requestId: 'names', signRequest: 'fixture-qr' } }));
@@ -163,7 +163,7 @@ describe('机构信息通用字段与法代分离', () => {
       expect(onReload).toHaveBeenCalledTimes(2);
     } finally {
       await React.act(async () => root.unmount()); fetcher.mockRestore(); dom.window.close(); vi.unstubAllGlobals();
-      for (const path of ['@gmb/onstate-platform/institutions/institutionLabels', '@gmb/onstate-platform/qr/useChainSign', '@gmb/onstate-platform/controls/notice']) vi.doUnmock(path);
+      for (const path of ['@citizenchain/onstate-platform/institutions/institutionLabels', '@citizenchain/onstate-platform/qr/useChainSign', '@citizenchain/onstate-platform/controls/notice']) vi.doUnmock(path);
       assertion.mockClear();
       vi.resetModules();
     }
@@ -178,7 +178,7 @@ describe('注册局正常机构浏览入口', () => {
     vi.doMock('./citizens', () => ({ CitizensView: () => React.createElement('div', { 'data-page': 'citizens' }) }));
     try {
       const { RegistryWorkspace } = await import('./workspace');
-      const { EMPTY_CAPABILITIES } = await import('@gmb/onstate-platform/workspace/modules');
+      const { EMPTY_CAPABILITIES } = await import('@citizenchain/onstate-platform/workspace/modules');
       const capabilities = { ...EMPTY_CAPABILITIES, canViewCitizens: true, canViewCityRegistry: true, canViewFederalRegistry: true };
       const props = { auth: { accountId: 'fixture-account', institutionCidNumber: 'fixture-institution', institutionCode: 'FRG' } as never, capabilities, cidMeta: null, setCidMeta: () => {} };
       const ready = renderToStaticMarkup(React.createElement(RegistryWorkspace, props));
@@ -204,7 +204,7 @@ describe('机构操作记录读取', () => {
     for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'ShadowRoot', 'SVGElement','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame']) vi.stubGlobal(name, dom.window[name]);
     vi.stubGlobal('getComputedStyle', (element: Element) => dom.window.getComputedStyle(element));
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    vi.doMock('@gmb/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@gmb/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({}) }));
+    vi.doMock('@citizenchain/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({}) }));
     const React = await import('react');
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(document.getElementById('root')!);
@@ -229,7 +229,7 @@ describe('机构操作记录读取', () => {
     } finally {
       await React.act(async () => root.unmount());
       fetcher.mockRestore(); dom.window.close();
-      vi.doUnmock('@gmb/onstate-platform/institutions/institutionLabels');
+      vi.doUnmock('@citizenchain/onstate-platform/institutions/institutionLabels');
       vi.unstubAllGlobals(); vi.resetModules();
     }
   });
@@ -238,8 +238,8 @@ describe('机构操作记录读取', () => {
 describe('机构治理真实请求', () => {
 const auth = { ...regIdentity, institutionCidNumber: 'NX013-CREGN-937676656-2026', roleCodes:['R_GOV'], accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
 it('机构治理准备等待一次Passkey，保留请求且失败不重试', async () => {
-    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
-    const { prepareInstitutionGovernance } = await import('@gmb/onstate-platform/institutions/governance');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
+    const { prepareInstitutionGovernance } = await import('@citizenchain/onstate-platform/institutions/governance');
     const governance = { cidNumber: regCid, proposerRoleCode: 'R_GOV',
       assignmentChanges: [{roleCode:'R_BUSINESS',assignments:[{personCid:regPerson(2),termStart:0,termEnd:0}]}] };
     const operations = [{ path: '/api/admin/institution/governance/prepare', payload: governance,
@@ -296,9 +296,9 @@ describe('机构详情非管理员治理入口', () => {
     const React = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const detail = { institution: { cidNumber: 'fixture-institution', institutionCode: 'SFGY', category: 'PUBLIC_INSTITUTION', status: 'ACTIVE', fullName: '测试机构', createdAt: '2026-01-01T00:00:00Z' }, accounts: [] };
-    vi.doMock('@gmb/onstate-platform/codes/cache', async original => ({ ...await original<typeof import('@gmb/onstate-platform/codes/cache')>(), institutionDetailCacheKey: () => 'fixture-key', readCachedInstitutionDetail: () => detail, writeCachedInstitutionDetail: vi.fn() }));
-    vi.doMock('@gmb/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@gmb/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({}) }));
-    vi.doMock('@gmb/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@gmb/onstate-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain: vi.fn(), chainSignModal: null }), submitChainSign: vi.fn() }));
+    vi.doMock('@citizenchain/onstate-platform/codes/cache', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/codes/cache')>(), institutionDetailCacheKey: () => 'fixture-key', readCachedInstitutionDetail: () => detail, writeCachedInstitutionDetail: vi.fn() }));
+    vi.doMock('@citizenchain/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({}) }));
+    vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain: vi.fn(), chainSignModal: null }), submitChainSign: vi.fn() }));
     try {
       const { GovDetailPage } = await import('./orgs');
       const { PrivateDetailLayout } = await import('./orgs');
@@ -323,9 +323,9 @@ describe('机构详情非管理员治理入口', () => {
       for (const label of ['岗位管理', '任职管理', '法定代表人']) expect(readOnly).toContain(label);
       expect(readOnly).not.toContain('>机构治理<');
     } finally {
-      vi.doUnmock('@gmb/onstate-platform/codes/cache');
-      vi.doUnmock('@gmb/onstate-platform/institutions/institutionLabels');
-      vi.doUnmock('@gmb/onstate-platform/qr/useChainSign');
+      vi.doUnmock('@citizenchain/onstate-platform/codes/cache');
+      vi.doUnmock('@citizenchain/onstate-platform/institutions/institutionLabels');
+      vi.doUnmock('@citizenchain/onstate-platform/qr/useChainSign');
       vi.resetModules();
     }
   });
@@ -349,8 +349,8 @@ function registrationState(): GovernanceState {
 }
 describe('机构治理只使用本机构当前岗位', () => {
   it('岗位与机构不匹配时在验证和发请求前拒绝', async () => {
-    const { prepareInstitutionGovernance } = await import('@gmb/onstate-platform/institutions/governance');
-    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const { prepareInstitutionGovernance } = await import('@citizenchain/onstate-platform/institutions/governance');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
     vi.mocked(assertPasskey).mockClear();
     const fetcher = vi.spyOn(globalThis, 'fetch');
     const auth = { ...regIdentity, institutionCidNumber: regCid, roleCodes: ['R_GOV'] } as never;
@@ -374,7 +374,7 @@ describe('机构治理只使用本机构当前岗位', () => {
   dom.window.matchMedia=()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}});
   for(const key of ['window','document','navigator','HTMLElement','Element','ShadowRoot','SVGElement','getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame'])vi.stubGlobal(key,dom.window[key]);
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
-  vi.doMock('@gmb/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@gmb/onstate-platform/qr/useChainSign')>(),useChainSign:()=>({signChain:vi.fn(),chainSignModal:null}),submitChainSign:vi.fn()}));
+  vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(),useChainSign:()=>({signChain:vi.fn(),chainSignModal:null}),submitChainSign:vi.fn()}));
   const React=await import('react');const {createRoot}=await import('react-dom/client');
   const {InstitutionConfigurationPanel}=await import('./orgs');
   const state={...registrationState(),governanceThreshold:null};
@@ -398,7 +398,7 @@ describe('机构治理只使用本机构当前岗位', () => {
     expect(document.body.textContent).not.toContain('登记市注册局专员');
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     expect(fetcher.mock.calls.every(([,init])=>init?.method!=='POST')).toBe(true);
-  }finally{await React.act(async()=>root.unmount());fetcher.mockRestore();dom.window.close();vi.unstubAllGlobals();vi.doUnmock('@gmb/onstate-platform/qr/useChainSign');}
+  }finally{await React.act(async()=>root.unmount());fetcher.mockRestore();dom.window.close();vi.unstubAllGlobals();vi.doUnmock('@citizenchain/onstate-platform/qr/useChainSign');}
 },15000);
 
 
@@ -744,7 +744,7 @@ describe('机构直接登记请求', () => {
     const { createInstitution: gov } = await import('./orgs');
     const { createEducationInstitution: education } = await import('./orgs');
     const { createPrivateInstitution: privateInstitution } = await import('./orgs');
-    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
     const auth = { accessToken: 'fixture-session' } as never;
     const representative = regPerson(8);
     const input = {

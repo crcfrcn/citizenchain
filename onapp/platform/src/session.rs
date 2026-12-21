@@ -16,8 +16,6 @@ use std::sync::Arc;
 use subxt_rpcs::client::rpc_params;
 use uuid::Uuid;
 
-const LOGIN_SECONDS: i64 = 120;
-const SESSION_SECONDS: i64 = 900;
 const MAX_FINALIZED_WINDOW: u64 = 10_000;
 
 #[derive(Clone)]
@@ -26,27 +24,6 @@ pub struct Auth {
     pub genesis: Hash,
     pub module_id: Arc<str>,
     pub origin: Arc<str>,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Login {
-    pub institution_cid: String,
-    pub wallet_code: String,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Challenge {
-    pub request_id: String,
-    pub sign_request: String,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct Signature {
-    pub request_id: String,
-    pub response: String,
 }
 
 #[derive(Clone)]
@@ -155,76 +132,6 @@ impl Auth {
             flow_id: flow.into(),
             genesis_hash: self.genesis,
         })
-    }
-
-    pub async fn challenge(&self, flow: &str, input: Login) -> Result<Challenge, String> {
-        self.scope(flow)?;
-        let wallet =
-            qr::parse_account_id_code(&input.wallet_code).map_err(|error| error.to_string())?;
-        let cid = genesis::cid::number::validate_cid_number_format(&input.institution_cid)
-            .map_err(str::to_owned)?;
-        if !onstate::institutions::application_manager(&cid, &wallet, &self.head().await?).await? {
-            return Err("该钱包没有所选机构的现行主机管理岗位".into());
-        }
-        let id = Uuid::new_v4().to_string();
-        let now = chrono::Utc::now().timestamp();
-        let expiry = now + LOGIN_SECONDS;
-        let system = self.origin.as_ref();
-        let body = qr::login_request_body(system, &wallet).map_err(|error| error.to_string())?;
-        let wire = qr::SignRequestEnvelope::new(id.clone(), now, expiry, body);
-        self.persistence()
-            .put_challenge(&id, flow, &cid, &wallet, now, expiry)?;
-        Ok(Challenge {
-            request_id: id,
-            sign_request: serde_json::to_string(&wire).map_err(|e| e.to_string())?,
-        })
-    }
-
-    pub async fn login(&self, flow: &str, input: Signature) -> Result<String, String> {
-        self.scope(flow)?;
-        request_id(&input.request_id)?;
-        let response =
-            qr::parse_sign_response(&input.response).map_err(|error| error.to_string())?;
-        let (cid, wallet, expiry) = self.persistence().challenge(&input.request_id, flow)?;
-        let now = chrono::Utc::now().timestamp();
-        if response.id.as_deref() != Some(input.request_id.as_str())
-            || response.expires_at != Some(expiry)
-            || expiry <= now
-            || response.body.account_id != wallet
-        {
-            return Err("登录签名与请求不匹配或已过期".into());
-        }
-        let preimage = qr::build_signature_message(
-            qr::QrKind::SignResponse,
-            &input.request_id,
-            Some(&self.origin),
-            Some(expiry),
-            &wallet,
-        );
-        if !onstate::authentication::login::verify_admin_signature_bytes(
-            &wallet,
-            preimage.as_bytes(),
-            &response.body.signature,
-        ) || !onstate::institutions::application_manager(&cid, &wallet, &self.head().await?)
-            .await?
-        {
-            return Err("签名或机构岗位无效".into());
-        }
-        let store = self.store.clone();
-        let selected = cid.clone();
-        tokio::task::spawn_blocking(move || store.institution(&selected))
-            .await
-            .map_err(|error| error.to_string())??;
-        let token = Uuid::new_v4().simple().to_string();
-        let key = digest(&token);
-        self.persistence().redeem_challenge(
-            &input.request_id,
-            flow,
-            &key,
-            chrono::Utc::now().timestamp(),
-            now + SESSION_SECONDS,
-        )?;
-        Ok(token)
     }
 
     pub fn access(&self, token: &str) -> Result<Option<Access>, String> {

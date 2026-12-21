@@ -1,14 +1,14 @@
 import React from 'react';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/types';
-import type { ChainSignPrepare } from '@gmb/onstate-platform/qr/useChainSign';
-import { adminRequest } from '@gmb/onstate-platform/http';
-import { passkeySubmitHeaders } from '@gmb/onstate-platform/authentication/security';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
+import type { ChainSignPrepare } from '@citizenchain/onstate-platform/qr/useChainSign';
+import { adminRequest } from '@citizenchain/onstate-platform/http';
+import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { Progress, Space, Steps, Tag, Button, Card, Input, InputNumber, message } from 'antd';
 import { useState } from 'react';
-import { glassCardStyle, glassCardHeadStyle } from '@gmb/onstate-platform/controls/cardStyles';
+import { glassCardStyle, glassCardHeadStyle } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { LawListTable, LawDetailView, ProposeMenu, ProposalProgressView } from './laws';
-import { submitChainSign, useChainSign } from '@gmb/onstate-platform/qr/useChainSign';
-import { InstitutionFundsPanel } from '@gmb/onstate-platform/accounts/AccountManageSection';
+import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
+import { InstitutionFundsPanel } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
 
 // 定义与后端一致的法律提案、表决及进度数据类型。 / Define legal proposals, voting and progress data types consistent with the back-end.
 

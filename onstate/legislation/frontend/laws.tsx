@@ -1,16 +1,16 @@
 import React from 'react';
 import { Tag, Alert, Button, Spin, Switch, Divider, Input, InputNumber, Modal, Space, Typography, message, Table, Select } from 'antd';
 import { useEffect, useState, useMemo } from 'react';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/types';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { getLaw, proposeLegislation, listMyLaws, getProposalState, ProposalTallyPanel, getProposable } from './proposals';
 import type { LawChapter, LawView, LawActionInput, LawArticle, LawClause, LawSection, ProposeLawInput, LegProposalState, ProposableCandidate } from './proposals';
-import { submitChainSign, useChainSign } from '@gmb/onstate-platform/qr/useChainSign';
+import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
 import type { ColumnsType } from 'antd/es/table';
 
 // 呈现法律生效状态标签并导出共用层级和表决标签。 / Present the legal effective status label and export the common hierarchy and voting label.
 
 
-import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onstate-platform/controls/cardStyles';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { tierLabel, voteTypeLabel } from './proposals';
 
 export { tierLabel, voteTypeLabel } from './proposals';

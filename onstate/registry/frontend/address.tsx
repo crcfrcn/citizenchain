@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { Button, Form, Input, InputNumber, Modal, Table } from 'antd';
-import { adminHeaders, request } from '@gmb/onstate-platform/http';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/types';
-import { passkeySubmitHeaders } from '@gmb/onstate-platform/authentication/security';
-import { DirectoryCard, DirectoryPager, directoryActionStyle } from '@gmb/onstate-platform/controls/cardStyles';
-import { notice } from '@gmb/onstate-platform/controls/notice';
+import { adminHeaders, request } from '@citizenchain/onstate-platform/http';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
+import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
+import { DirectoryCard, DirectoryPager, directoryActionStyle } from '@citizenchain/onstate-platform/controls/cardStyles';
+import { notice } from '@citizenchain/onstate-platform/controls/notice';
 
 type Scope = { provinceCode: string; cityCode: string; townCode: string; q?: string };
 type Address = {

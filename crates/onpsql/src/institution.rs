@@ -1622,6 +1622,23 @@ pub mod authentication {
             .transpose()
             .map_err(|e| format!("decode LoginSignRequest failed: {e}"))
     }
+    /// 只有首次成功消费才返回 true，挑战内容与既有 JSONB 形状一致。
+    pub fn consume_login_sign_request_conn(
+        conn: &mut impl postgres::GenericClient,
+        challenge_id: &str,
+        challenge: &impl serde::Serialize,
+    ) -> Result<bool, String> {
+        let payload =
+            serde_json::to_value(challenge).map_err(|error| format!("encode login request failed: {error}"))?;
+        let count = conn
+            .execute(
+                crate::db::sql::auth::CONSUME_LOGIN_SIGN_REQUEST_CONN_UPDATE,
+                &[&challenge_id, &payload],
+            )
+            .map_err(|error| format!("update login request failed: {error}"))?;
+        Ok(count == 1)
+    }
+
     pub fn get_qr_login_result_conn<T: serde::de::DeserializeOwned>(
         conn: &mut impl postgres::GenericClient,
         challenge_id: &str,

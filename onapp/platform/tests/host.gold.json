@@ -5,6 +5,7 @@
   "url":"https://app.example.invalid",
   "health":"/api/onapp/health",
   "login":"/login",
+  "signRequest": "/api/admin/auth/qr/sign-request",
   "registration":"/register",
   "workbench":"/workbench",
   "flowCookie":"__Host-onapp-flow"

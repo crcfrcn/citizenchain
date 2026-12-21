@@ -1,20 +1,20 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Spin, Table } from 'antd';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/types';
-import type { InstitutionDetail, InstitutionListRow, PrivateType } from '@gmb/onstate-platform/institutions/api';
-import { IdentityCidText } from '@gmb/onstate-platform/codes/identityCid';
-import { useScope, normalizeScopeProvinceName } from '@gmb/onstate-platform/authorization/useScope';
-import { TIER2_REGISTRY_CODE } from '@gmb/onstate-platform/authorization/registryTier';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
+import type { InstitutionDetail, InstitutionListRow, PrivateType } from '@citizenchain/onstate-platform/institutions/api';
+import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
+import { useScope, normalizeScopeProvinceName } from '@citizenchain/onstate-platform/authorization/useScope';
+import { TIER2_REGISTRY_CODE } from '@citizenchain/onstate-platform/authorization/registryTier';
 import { getFederalRegistry, listOfficialInstitutions, GovDetailPage, GovView, PrivateShell, EducationView } from './orgs';
-import type { CapabilitySet } from '@gmb/onstate-platform/authentication/Context';
-import type { CidMetaResult } from '@gmb/onstate-platform/codes/api';
-import { loadCachedCidMeta } from '@gmb/onstate-platform/codes/cache';
-import { notice } from '@gmb/onstate-platform/controls/notice';
-import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onstate-platform/controls/cardStyles';
-import { WorkspaceTabs } from '@gmb/onstate-platform/workspace/WorkspaceShell';
+import type { CapabilitySet } from '@citizenchain/onstate-platform/authentication/Context';
+import type { CidMetaResult } from '@citizenchain/onstate-platform/codes/api';
+import { loadCachedCidMeta } from '@citizenchain/onstate-platform/codes/cache';
+import { notice } from '@citizenchain/onstate-platform/controls/notice';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
+import { WorkspaceTabs } from '@citizenchain/onstate-platform/workspace/WorkspaceShell';
 import { CitizensView } from './citizens';
 import { AddressManageView } from './address';
-import { moduleView } from '@gmb/onstate-platform/workspace/modules';
+import { moduleView } from '@citizenchain/onstate-platform/workspace/modules';
 
 // 注册局机构浏览只读机构资料；岗位、任职和法代均进入统一详情页。 / The registrar's institution browser displays institution records read-only; roles, appointments, and legal representatives use the unified detail page.
 

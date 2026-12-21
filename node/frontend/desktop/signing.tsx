@@ -4,7 +4,7 @@ import {useTranslation} from 'react-i18next';
 
 import type { ReactNode } from "react";
 import { QrScanner } from "./scanner";
-import { SigningQr } from "@gmb/protocol";
+import { SigningQr } from "@citizenchain/protocol";
 
 type ModalProps = {
   open: boolean;

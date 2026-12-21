@@ -9,9 +9,8 @@ use onstate::{ApplicationAudience, AppState};
 pub(crate) const ID: &str = "personal";
 
 pub(crate) fn allows(method: &str, path: &str) -> bool {
-    matches!((method, path),
-        ("GET", "/api/admin/auth/qr/result" | "/api/personal/auth/check")
-        | ("POST", "/api/admin/auth/qr/sign-request" | "/api/admin/auth/qr/complete" | "/api/personal/auth/logout"))
+    onstate::onauth::allows(method, path) || matches!((method, path),
+        ("GET", "/api/personal/auth/check") | ("POST", "/api/personal/auth/logout"))
 }
 
 pub(crate) fn router(state: AppState) -> Router {

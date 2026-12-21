@@ -1,14 +1,10 @@
 import React from 'react';
 import type { CapabilitySet } from './modules';
 import type { InstitutionWorkspace } from './workspace';
-import { adminHeaders, request, adminRequest, setOnUnauthorized, ApiError } from './http';
+import { adminHeaders, request, adminRequest, setOnUnauthorized } from './http';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { notice } from './controls';
 import { EMPTY_CAPABILITIES } from './modules';
-import { IdentityCidText } from './codes';
-import { Button, Modal, Radio, Space, Typography } from 'antd';
-import { QrcodeOutlined } from '@ant-design/icons';
-import { parseSignedLoginPayload, CitizenSignaturePanel, parseQrEnvelope } from './qr';
 
 // 定义管理员登录身份、令牌及后端工作台能力的前端类型。 / Define the front-end type of administrator login identity, token and back-end workbench capabilities.
 
@@ -151,32 +147,10 @@ export type AdminIdentifyResult = {
   shortName?: string | null;
 };
 
-export type AdminQrSignRequestResult = {
-  candidates: LoginCandidate[];
-  challengeId: string;
-  challengePayload: string;
-  loginQrPayload: string;
-  origin: string;
-  domain: string;
-  sessionId: string;
-  expiresAt: number;
-};
-
 export type AdminVerifyResult = {
   accessToken: string;
   expiresAt: number;
   admin: AdminIdentifyResult;
-};
-
-type LoginCandidate = {
-  cid: string;
-  kind: 'personal' | 'institution';
-  name?: string | null;
-};
-
-export type NodeBindingRequired = {
-  bindingChallengeId: string;
-  accountId: string;
 };
 
 export type PersonalIdentity = {
@@ -214,60 +188,6 @@ export function savePersonalAuth(auth: PersonalAuth | null) {
   } catch {
     // The current tab can keep the session in memory.
   }
-}
-
-export type AdminLoginCompleteResult = {
-  status: 'SUCCESS' | 'BINDING_REQUIRED';
-  accessToken?: string;
-  expiresAt?: number;
-  personal?: PersonalIdentity;
-  admin?: AdminIdentifyResult;
-  binding?: NodeBindingRequired;
-};
-
-export type AdminQrLoginStatus = {
-  status: 'PENDING' | 'SUCCESS' | 'EXPIRED';
-  message: string;
-  accessToken?: string;
-  expiresAt?: number;
-  personal?: PersonalIdentity;
-  admin?: AdminIdentifyResult;
-};
-
-export async function createAdminQrSignRequest(input: {
-  identityQr: string;
-  origin: string;
-  sessionId: string;
-}): Promise<AdminQrSignRequestResult> {
-  return request<AdminQrSignRequestResult>('/api/admin/auth/qr/sign-request', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(input),
-  });
-}
-
-export async function queryAdminQrLoginResult(
-  challengeId: string,
-  sessionId: string,
-): Promise<AdminQrLoginStatus> {
-  const params = new URLSearchParams({ challengeId, sessionId });
-  return request<AdminQrLoginStatus>(`/api/admin/auth/qr/result?${params.toString()}`, {
-    method: 'GET',
-  });
-}
-
-export async function completeAdminQrLogin(input: {
-  challengeId: string;
-  sessionId: string;
-  candidateCid: string;
-  accountId: string;
-  signature: string;
-}): Promise<AdminLoginCompleteResult> {
-  return request<AdminLoginCompleteResult>('/api/admin/auth/qr/complete', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(input),
-  });
 }
 
 export async function confirmNodeBinding(input: {
@@ -665,6 +585,23 @@ export function useAuthContext(): AuthContextValue {
 
 export type UseAuthResult = AuthContextValue;
 
+/** 将节点登录回执写入机构工作台原有会话。 */
+export function useAdminLoginSession() {
+  const { setAuth } = useAuthContext();
+  return useCallback((receipt: AdminIdentifyResult & {accessToken: string}) => {
+    const auth: AdminAuth = {
+      ...receipt,
+      adminLevel: receipt.adminLevel ?? null,
+      scopeProvinceName: receipt.scopeProvinceName ?? null,
+      scopeCityName: receipt.scopeCityName ?? null,
+      scopeTownName: receipt.scopeTownName ?? null,
+      shortName: receipt.shortName ?? null,
+    };
+    setAuth(auth);
+    writeStoredAuth(auth);
+  }, [setAuth]);
+}
+
 export function useAuth(): UseAuthResult {
   return useAuthContext();
 }
@@ -855,349 +792,4 @@ export async function unbindNodeInstitution(auth: AdminAuth): Promise<void> {
     actionId: prepared.actionId, actionType: prepared.actionType,
     payloadHash: prepared.payloadHash,
   });
-}
-
-// 呈现管理员二维码登录及任职机构和岗位选择。 / Present the administrator's QR code login and the choice of the institution and position.
-
-
-// 独立的登录页组件:渲染未登录态(QR 扫码登录 + 签名请求/响应), / Independent login page component: render unlogged state (QR scan login + signature request/response),
-// 持有登录相关 state / handler / useEffect / videoRef, / Hold the login-related state / handler / useEffect / videoRef,
-// 登录成功后通过 useAuth().setAuth 写入全局,App.tsx 只负责在 !auth 时渲染 <LoginView />。 / After logging in successfully, write to the global through useAuth().setAuth, App.tsx is only responsible for ! Render <LoginView /> when auth.
-
-
-function createSessionId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return `sid-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
-
-export function LoginView({ onPersonalLogin, preferredInstitutionCid }: {
-  onPersonalLogin?: (auth: PersonalAuth) => void;
-  preferredInstitutionCid?: string;
-} = {}) {
-  const { auth, setAuth } = useAuth();
-  const [pendingChoice, setPendingChoice] = useState<AdminQrSignRequestResult | null>(null);
-  const [pendingQrLogin, setPendingQrLogin] = useState<AdminQrSignRequestResult | null>(null);
-  const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
-  const remainingSeconds = pendingQrLogin ? Math.max(0, pendingQrLogin.expiresAt - now) : 0;
-  const [selectedCandidateId, setSelectedCandidateId] = useState('');
-  const [challengeLoading, setChallengeLoading] = useState(false);
-  const [scanSubmitting, setScanSubmitting] = useState(false);
-
-  const finishLogin = useCallback((accessToken: string, admin: AdminIdentifyResult) => {
-    const nextAuth: AdminAuth = {
-      walletEpoch: admin.walletEpoch,
-      personCid: admin.personCid,
-      roleCodes: admin.roleCodes,
-      scopeProvinceNames: admin.scopeProvinceNames,
-      setupRequired: admin.setupRequired,
-      accessToken: accessToken,
-      accountId: admin.accountId,
-      institutionCidNumber: admin.institutionCidNumber,
-      institutionCode: admin.institutionCode,
-      adminLevel: admin.adminLevel ?? null,
-      capabilities: admin.capabilities,
-      workspace: admin.workspace,
-      familyName: admin.familyName,
-      givenName: admin.givenName,
-      scopeProvinceName: admin.scopeProvinceName ?? null,
-      scopeCityName: admin.scopeCityName ?? null,
-      scopeTownName: admin.scopeTownName ?? null,
-      shortName: admin.shortName ?? null,
-    };
-    setAuth(nextAuth);
-    writeStoredAuth(nextAuth);
-    setPendingQrLogin(null);
-    setPendingChoice(null);
-    setSelectedCandidateId('');
-  }, [setAuth]);
-
-  const finishPersonalLogin = useCallback((accessToken: string, personal: PersonalIdentity) => {
-    if (!onPersonalLogin) return;
-    onPersonalLogin({ ...personal, accessToken });
-    setPendingQrLogin(null);
-    setSelectedCandidateId('');
-  }, [onPersonalLogin]);
-
-  // 登录第 1 步只收账户码：管理员私钥保管在离线的 CitizenWallet，账户码由它自己就能 / Log in step 1 Only receive the account code: the administrator's private key is kept in the offline CitizenWallet, and the account code can be done by itself.
-  // 出示，不需要联网热钱包参与。CID 与管理员姓名一律由链上反查，不信二维码自述。 / Show it, you don't need to participate in the online hot wallet. CID and the administrator's name are all checked on the chain. If you don't believe the QR code, it will be self-reported.
-  const onScanIdentity = useCallback(async (raw: string) => {
-    setChallengeLoading(true);
-    try {
-      const walletCode = parseQrEnvelope(raw);
-      if (walletCode.kind !== 'account_id_code') {
-        throw new Error(
-          `必须扫描 QR_V1 账户码（钱包 → 账户详情右上角二维码），当前类型为 ${walletCode.kind}`,
-        );
-      }
-      const sessionId = createSessionId();
-      const origin = window.location.origin;
-      const challenge = await createAdminQrSignRequest({
-        identityQr: raw,
-        origin,
-        sessionId: sessionId,
-      });
-      const first = challenge.candidates[0];
-      const timestamp = Math.floor(Date.now() / 1000);
-      if (challenge.expiresAt <= timestamp) throw new Error('二维码已过期，请重新识别账户码');
-      const preferred = challenge.candidates.find(candidate => candidate.cid === preferredInstitutionCid);
-      setSelectedCandidateId(preferred?.cid ?? first?.cid ?? '');
-      if (challenge.candidates.length === 1 && first?.kind === 'personal') {
-        setNow(timestamp);
-        setPendingQrLogin(challenge);
-      } else {
-        setPendingChoice(challenge);
-      }
-    } catch (err) {
-      notice.error(err, '账户码读取失败');
-      setPendingQrLogin(null);
-    } finally {
-      setChallengeLoading(false);
-    }
-  }, [preferredInstitutionCid]);
-
-  const resetIdentityScan = () => {
-    setPendingQrLogin(null);
-    setSelectedCandidateId('');
-  };
-
-  const onCompleteSignedLogin = useCallback(async (raw: string) => {
-    if (!pendingQrLogin || !selectedCandidateId) {
-      notice.error('请先重新识别账户码');
-      return;
-    }
-    setScanSubmitting(true);
-    try {
-      const payload = parseSignedLoginPayload(raw, pendingQrLogin.challengeId);
-      const completion = await completeAdminQrLogin({
-        challengeId: payload.challengeId,
-        sessionId: pendingQrLogin.sessionId,
-        candidateCid: selectedCandidateId,
-        accountId: payload.accountId,
-        signature: payload.signature,
-      });
-      if (completion.status === 'BINDING_REQUIRED' && completion.binding) {
-        const result = await confirmNodeBinding({
-          bindingChallengeId: completion.binding.bindingChallengeId,
-          candidateId: selectedCandidateId,
-        });
-        finishLogin(result.accessToken, result.admin);
-        return;
-      }
-      if (completion.status === 'SUCCESS' && completion.accessToken && completion.personal) {
-        finishPersonalLogin(completion.accessToken, completion.personal);
-        return;
-      }
-      if (completion.status === 'SUCCESS' && completion.accessToken && completion.admin) {
-        finishLogin(completion.accessToken, completion.admin);
-        return;
-      }
-      const status = await queryAdminQrLoginResult(
-        pendingQrLogin.challengeId,
-        pendingQrLogin.sessionId,
-      );
-      if (status.status === 'SUCCESS' && status.accessToken && status.personal) {
-        finishPersonalLogin(status.accessToken, status.personal);
-      } else if (status.status === 'SUCCESS' && status.accessToken && status.admin) {
-        finishLogin(status.accessToken, status.admin);
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '';
-      if (msg.toLowerCase().includes('admin not found')) {
-        notice.error('没有当前有效的机构岗位任职');
-      } else {
-        notice.error(err, '登录签名响应处理失败');
-      }
-    } finally {
-      setScanSubmitting(false);
-    }
-  }, [finishLogin, finishPersonalLogin, pendingQrLogin, selectedCandidateId]);
-
-  const cancelChoice = () => {
-    setPendingChoice(null);
-    setSelectedCandidateId('');
-  };
-  const confirmChoice = () => {
-    if (!pendingChoice || !selectedCandidateId) return;
-    const timestamp = Math.floor(Date.now() / 1000);
-    if (pendingChoice.expiresAt <= timestamp) {
-      cancelChoice();
-      return;
-    }
-    setNow(timestamp);
-    setPendingQrLogin(pendingChoice);
-    setPendingChoice(null);
-  };
-
-  // 倒计时只读服务端截止时间；网络重试不会延长挑战的有效期。 / The countdown is read-only server deadline; network retry will not extend the validity of the challenge.
-  useEffect(() => {
-    if (!pendingQrLogin) return;
-    const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
-    return () => window.clearInterval(timer);
-  }, [pendingQrLogin]);
-  useEffect(() => {
-    if (!pendingQrLogin || remainingSeconds > 0) return;
-    setPendingQrLogin(null);
-    notice.warning('二维码已过期，请重新识别账户码');
-  }, [pendingQrLogin, remainingSeconds]);
-
-  // QR 后台轮询 effect / QR background polling effect
-  useEffect(() => {
-    if (auth || !pendingQrLogin) return;
-    let cancelled = false;
-    let polling = false;
-    const timer = window.setInterval(async () => {
-      if (cancelled || polling) return;
-      polling = true;
-      try {
-        const status = await queryAdminQrLoginResult(
-          pendingQrLogin.challengeId,
-          pendingQrLogin.sessionId,
-        );
-        if (cancelled) return;
-        if (status.status === 'PENDING') return;
-        if (status.status === 'EXPIRED') {
-          window.clearInterval(timer);
-          notice.warning('二维码已过期，请重新识别账户码');
-          setPendingQrLogin(null);
-          return;
-        }
-        if (status.status === 'SUCCESS' && status.accessToken && status.personal) {
-          finishPersonalLogin(status.accessToken, status.personal);
-        } else if (status.status === 'SUCCESS' && status.accessToken && status.admin) {
-          finishLogin(status.accessToken, status.admin);
-        }
-      } catch (error) {
-        if (cancelled) return;
-        if (error instanceof ApiError && error.status >= 400 && error.status < 500 && error.status !== 429) {
-          window.clearInterval(timer);
-          setPendingQrLogin(null);
-          notice.error(error, '登录状态查询失败，请重新识别账户码');
-        }
-        // 网络暂时失败或限流时沿用轮询；参数及鉴权拒绝不能无限重试。 / When the network temporarily fails or the flow is limited, the polling will be followed; parameters and authentication rejections cannot be retried indefinitely.
-      } finally {
-        polling = false;
-      }
-    }, 1200);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [auth, finishLogin, finishPersonalLogin, pendingQrLogin]);
-
-  return (
-    <div
-      style={{
-        width: 'var(--login-card-width, 780px)',
-        maxWidth: 'var(--login-card-max-width, 95vw)',
-        background: 'var(--login-card-background, rgba(255,255,255,0.92))',
-        backdropFilter: 'blur(20px)',
-        borderRadius: 20,
-        boxShadow: '0 8px 40px rgba(0,0,0,0.12), 0 1px 3px rgba(0,0,0,0.06)',
-        border: '1px solid rgba(255,255,255,0.6)',
-        overflow: 'hidden',
-      }}
-    >
-      {/* 登录卡片顶部 / Login to the top of the card */}
-      <div
-        style={{
-          background: 'var(--login-card-header-background, linear-gradient(135deg, #0d9488 0%, #0f766e 50%, #115e59 100%))',
-          padding: 'var(--login-card-header-padding, 28px 32px)',
-          textAlign: 'center',
-        }}
-      >
-        <div
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            width: 52,
-            height: 52,
-            borderRadius: 14,
-            background: 'rgba(255,255,255,0.18)',
-            marginBottom: 12,
-            border: '1px solid rgba(255,255,255,0.25)',
-          }}
-        >
-          <QrcodeOutlined style={{ fontSize: 26, color: '#fff' }} />
-        </div>
-        <Typography.Title
-          level={4}
-          style={{ color: '#fff', margin: 0, fontWeight: 600, letterSpacing: 1 }}
-        >
-          统一扫码登录
-        </Typography.Title>
-        <Typography.Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 13 }}>
-          请使用「公民钱包」中的账户码生成挑战码，再由同一钱包签名登录。
-        </Typography.Text>
-      </div>
-
-      {/* 登录内容区域 / Log in to the content area */}
-      <div style={{ padding: 'var(--login-card-body-padding, 32px 36px 36px)' }}>
-        <CitizenSignaturePanel
-          qrTitle={pendingQrLogin ? '定向登录二维码' : '登录请求'}
-          qrValue={pendingQrLogin?.loginQrPayload}
-          qrHint={
-            pendingQrLogin
-              ? `${remainingSeconds}秒`
-              : '生成的登录挑战码，仅该钱包账户可以签名。'
-          }
-          scannerTitle={pendingQrLogin ? '签名响应' : '登录用户'}
-          scannerHint={
-            pendingQrLogin
-              ? '扫描公民钱包生成的签名响应二维码'
-              : '扫描身份CID号绑定的钱包账户码'
-          }
-          primaryActionText={pendingQrLogin ? '重新扫描账户码' : undefined}
-          primaryActionLoading={challengeLoading}
-          onPrimaryAction={resetIdentityScan}
-          scannerButtonText={pendingQrLogin ? '扫描签名响应' : '识别账户码'}
-          scannerRequiresQr={pendingQrLogin !== null}
-          scannerDisabled={challengeLoading || scanSubmitting || !!pendingChoice || (pendingQrLogin !== null && remainingSeconds === 0)}
-          scannerLoading={challengeLoading || scanSubmitting}
-          onDetected={pendingQrLogin ? onCompleteSignedLogin : onScanIdentity}
-          onScannerError={(msg) => notice.error(msg)}
-        />
-        <Modal
-          title="选择登录身份"
-          open={!!pendingChoice}
-          onCancel={cancelChoice}
-          footer={[
-            <Button key="cancel" onClick={cancelChoice}>
-              取消
-            </Button>,
-            <Button
-              key="confirm"
-              type="primary"
-              disabled={!selectedCandidateId}
-              onClick={confirmChoice}
-            >
-              确认选择
-            </Button>,
-          ]}
-        >
-          <Radio.Group
-            value={selectedCandidateId}
-            onChange={(event) => setSelectedCandidateId(event.target.value)}
-            style={{ width: '100%' }}
-          >
-            <Space direction="vertical" style={{ width: '100%' }}>
-              {pendingChoice?.candidates.map((candidate) => (
-                  <Radio key={candidate.cid} value={candidate.cid}>
-                    <div>
-                      <Typography.Text strong>{candidate.kind === 'personal' ? '个人' : candidate.name || candidate.cid}</Typography.Text>
-                      <br />
-                      <Typography.Text type="secondary">
-                        <IdentityCidText value={candidate.cid} />
-                      </Typography.Text>
-                    </div>
-                  </Radio>
-              ))}
-            </Space>
-          </Radio.Group>
-        </Modal>
-      </div>
-    </div>
-  );
 }

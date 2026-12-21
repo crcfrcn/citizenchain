@@ -88,7 +88,7 @@ jobs:
         esac
         case "$MODULE_ID" in
           ''|tuyuticket)
-            sudo apt-get install -y libcurl4-openssl-dev libfreetype-dev libicu-dev libjpeg-dev libonig-dev libpng-dev libpq-dev libwebp-dev libxml2-dev libzip-dev
+            sudo apt-get install -y libcurl4-openssl-dev libfreetype-dev libicu-dev libjpeg-dev libonig-dev libpng-dev libpq-dev libsodium-dev libwebp-dev libxml2-dev libzip-dev
             ;;
         esac
         echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"

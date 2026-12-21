@@ -1,8 +1,8 @@
-import '@gmb/onstate-platform/testing';
+import '@citizenchain/onstate-platform/testing';
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
-import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, securityGrantSubmitHeaders, commitAdminAction, rustConst } from '@gmb/onstate-platform/testing';
+import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, securityGrantSubmitHeaders, commitAdminAction, rustConst } from '@citizenchain/onstate-platform/testing';
 
 // 验证公民办理API请求及签名准备的认证边界。 / Verify the authentication boundary for citizens to handle API requests and signature preparation.
 
@@ -11,7 +11,7 @@ describe('实际业务认证', () => {
 const auth = { accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
 it('公民编辑和资料上传删除均携带一次性断言', async () => {
     const api = await import('./citizens');
-    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
     const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({ code: 0, data: {} })));
     try {
       for (const operation of [
@@ -49,7 +49,7 @@ describe('实际业务认证', () => {
 const auth = { accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
 it('公民编辑保留原URL、JSON字段及一次认证，取消时不发送写请求', async () => {
     const { editCitizen } = await import('./citizens');
-    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
     const fetcher = vi.spyOn(globalThis, 'fetch');
     const payload = { familyName: '测', givenName: '试', cityCode: '001' } as never;
     try {
@@ -94,8 +94,8 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const React = await import('react');
     const camera: { detect?: (raw: string) => unknown } = {};
-    vi.doMock('@gmb/protocol', async original => ({
-      ...await original<typeof import('@gmb/protocol')>(),
+    vi.doMock('@citizenchain/protocol', async original => ({
+      ...await original<typeof import('@citizenchain/protocol')>(),
       ScannerView: ({ onRawValue }: { onRawValue: (raw: string) => unknown }) => {
         camera.detect = onRawValue;
         return null;
@@ -120,20 +120,20 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       return { txHash: 'fixture-transaction' };
     });
     const error = vi.fn();
-    vi.doMock('@gmb/onstate-platform/authentication/passkeyClient', async original => {
-      const actual = await original<typeof import('@gmb/onstate-platform/authentication/passkeyClient')>();
+    vi.doMock('@citizenchain/onstate-platform/authentication/passkeyClient', async original => {
+      const actual = await original<typeof import('@citizenchain/onstate-platform/authentication/passkeyClient')>();
       actual.passkeyClient.assert = assertion;
       return { ...actual, assertPasskey: assertion };
     });
-    vi.doMock('@gmb/onstate-platform/qr/useChainSign', async original => ({
-      ...await original<typeof import('@gmb/onstate-platform/qr/useChainSign')>(),
+    vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({
+      ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(),
       useChainSign: (title: string) => ({ signChain: title.startsWith('请新钱包') ? walletSign : adminSign, chainSignModal: null }),
       submitChainSign: submit,
       CitizenSignatureModal: (props: { open: boolean; onDetected: (value: string) => void; onCancel: () => void }) => props.open ? React.createElement('div', null,
         React.createElement('button', { onClick: () => props.onDetected('fixture-citizen-response') }, '模拟公民回签'),
         React.createElement('button', { onClick: props.onCancel }, '取消公民授权')) : null,
     }));
-    vi.doMock('@gmb/onstate-platform/controls/notice', async original => ({ ...await original<typeof import('@gmb/onstate-platform/controls/notice')>(), notice: { success: vi.fn(), warning: vi.fn(), error } }));
+    vi.doMock('@citizenchain/onstate-platform/controls/notice', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/controls/notice')>(), notice: { success: vi.fn(), warning: vi.fn(), error } }));
     let reads = 0;
     let initialFailure = options.initialFailure;
     let release!: (level: Level) => void;
@@ -194,7 +194,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const role = 'FEDERAL_REGISTRY_COMMISSIONER';
     const listAuth = { ...auth, roleCodes: [role], scopeProvinceNames: [],
       occupyRoles: [{ code: role, province: '' }] };
-    if (options.listView) vi.doMock('@gmb/onstate-platform/authentication/useAuth', () => ({
+    if (options.listView) vi.doMock('@citizenchain/onstate-platform/authentication/useAuth', () => ({
       useAuth: () => ({ auth: listAuth, capabilities: { canBusinessWrite: options.canWrite !== false } }),
     }));
     const { CitizenDetailPage, CitizensView } = await import('./citizens');
@@ -254,8 +254,8 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       changeSecondBackup: (signer: string) => { wallets[2] = signer; }, release: (level: Level) => release(level),
       dispose: async () => {
         await React.act(async () => root.unmount()); fetcher.mockRestore();
-        for (const path of ['@gmb/protocol', '@gmb/onstate-platform/authentication/passkeyClient', '@gmb/onstate-platform/qr/useChainSign', '@gmb/onstate-platform/controls/notice', './citizens', '@gmb/onstate-platform/qr/CitizenSignatureModal']) vi.doUnmock(path);
-        vi.doUnmock('@gmb/onstate-platform/authentication/useAuth');
+        for (const path of ['@citizenchain/protocol', '@citizenchain/onstate-platform/authentication/passkeyClient', '@citizenchain/onstate-platform/qr/useChainSign', '@citizenchain/onstate-platform/controls/notice', './citizens', '@citizenchain/onstate-platform/qr/CitizenSignatureModal']) vi.doUnmock(path);
+        vi.doUnmock('@citizenchain/onstate-platform/authentication/useAuth');
         vi.unstubAllGlobals(); dom.window.close(); vi.resetModules();
       } };
   }
@@ -399,7 +399,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       expect(c.row('主账户').nextElementSibling).toBe(c.row('副账户', 0));
       expect(c.row('副账户', 0).nextElementSibling).toBe(c.row('副账户', 1));
       expect(c.row('副账户', 1).nextElementSibling).toBe(c.row('身份上链'));
-      const { encodeCc58 } = await import('@gmb/onstate-platform/codes/cc58');
+      const { encodeCc58 } = await import('@citizenchain/onstate-platform/codes/cc58');
       for (const [label, index, byte] of [['主账户', 0, '22'], ['副账户', 0, '66'], ['副账户', 1, '77']] as const) {
         expect(c.row(label, index).textContent).toContain(encodeCc58(account(byte)));
       }
@@ -442,7 +442,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       const c = await mount({ identity: 'voting' });
       try {
         const replacement = account('55');
-        const { encodeCc58 } = await import('@gmb/onstate-platform/codes/cc58');
+        const { encodeCc58 } = await import('@citizenchain/onstate-platform/codes/cc58');
         await c.click('更换', label, index);
         const input = document.querySelector<HTMLInputElement>('#citizen-rebind-address')!;
         await c.openAccountScanner();
@@ -481,7 +481,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       expect(c.assertion).toHaveBeenCalledTimes(1); expect(c.walletSign).toHaveBeenCalledTimes(1); expect(c.adminSign).toHaveBeenCalledTimes(1); expect(c.submit).toHaveBeenCalledTimes(1);
       expect(c.writes().map(([url]) => url)).toEqual(['/api/admin/citizens/rebind/prepare', '/api/admin/citizens/rebind/submit']);
       expect(JSON.parse(String(c.writes()[0][1]?.body))).toEqual({ cidNumber: 'fixture-citizen', slot, newAccountId: account('55') });
-      const { encodeCc58 } = await import('@gmb/onstate-platform/codes/cc58');
+      const { encodeCc58 } = await import('@citizenchain/onstate-platform/codes/cc58');
       for (const [position, rowLabel, rowIndex, byte] of [[0, '主账户', 0, '22'], [1, '副账户', 0, '66'], [2, '副账户', 1, '77']] as const) {
         expect(c.row(rowLabel, rowIndex).textContent).toContain(encodeCc58(account(position === slot ? '55' : byte)));
       }
@@ -529,7 +529,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     try {
       await c.choose('投票身份');
       await c.click('签名', '身份上链');
-      const { encodeCc58 } = await import('@gmb/onstate-platform/codes/cc58');
+      const { encodeCc58 } = await import('@citizenchain/onstate-platform/codes/cc58');
       const buttons = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .ant-modal-body button')];
       expect(buttons.map(button => button.textContent)).toEqual(
         ['22', '66', '77'].map((byte, index) => (index === 0 ? '主账户' : '副账户') + '｜' + encodeCc58(account(byte))),
@@ -690,7 +690,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
 // 设备认证只替换浏览器边界；公民API请求、头部和错误传播使用真实实现。 / Device authentication only replaces the browser boundary; citizen API requests, headers and error dissemination use real implementation.
 describe('公民业务后端自动授权的前端契约', () => {
   it('五项办理不读取候选、不发送岗位，原Passkey时点和次数保持', async () => {
-    const passkeyClient = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const passkeyClient = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
     const { PASSKEY_ASSERTION_HEADER } = passkeyClient;
     const assertion = vi.spyOn(passkeyClient, 'assertPasskey').mockResolvedValue('fixture-assertion');
     const api = await import('./citizens');
@@ -722,7 +722,7 @@ describe('公民业务后端自动授权的前端契约', () => {
     } finally { fetcher.mockRestore(); assertion.mockRestore(); }
   });
   it('后端拒绝权限时不重试或另查岗位，认证取消不发业务请求', async () => {
-    const passkeyClient = await import('@gmb/onstate-platform/authentication/passkeyClient');
+    const passkeyClient = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
     const assertion = vi.spyOn(passkeyClient, 'assertPasskey').mockResolvedValue('fixture-assertion');
     const api = await import('./citizens');
     const auth = { accessToken: 'fixture-session' } as never;
@@ -758,13 +758,13 @@ browserTest('新增公民不显示岗位输入，取消无认证，占号保留�
   const adminSign = vi.fn(async () => ({ accountId: 'fixture-admin-account', signature: 'fixture-admin-signature' }));
   const submit = vi.fn(async () => ({ txHash: 'fixture-transaction', citizen: { cidNumber: 'fixture-cid' } }));
   const onClose = vi.fn(), onCreated = vi.fn(), error = vi.fn();
-  vi.doMock('@gmb/onstate-platform/authentication/passkeyClient', async original => {
-      const actual = await original<typeof import('@gmb/onstate-platform/authentication/passkeyClient')>();
+  vi.doMock('@citizenchain/onstate-platform/authentication/passkeyClient', async original => {
+      const actual = await original<typeof import('@citizenchain/onstate-platform/authentication/passkeyClient')>();
       actual.passkeyClient.assert = assertion;
       return { ...actual, assertPasskey: assertion };
     });
-  vi.doMock('@gmb/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@gmb/onstate-platform/qr/useChainSign')>(), useChainSign: (title: string) => ({ signChain: title.startsWith('请公民本人') ? citizenSign : adminSign, chainSignModal: null }), submitChainSign: submit }));
-  vi.doMock('@gmb/onstate-platform/controls/notice', async original => ({ ...await original<typeof import('@gmb/onstate-platform/controls/notice')>(), notice: { success: vi.fn(), warning: vi.fn(), error } }));
+  vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(), useChainSign: (title: string) => ({ signChain: title.startsWith('请公民本人') ? citizenSign : adminSign, chainSignModal: null }), submitChainSign: submit }));
+  vi.doMock('@citizenchain/onstate-platform/controls/notice', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/controls/notice')>(), notice: { success: vi.fn(), warning: vi.fn(), error } }));
   const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) => {
     if (String(url) === '/api/admin/citizens') return new Response(JSON.stringify({ code: 0, data: { requestId: 'fixture-occupy', citizenSignRequests: ['main-code', 'first-code', 'second-code'] } }));
     if (String(url) === '/api/admin/citizens/occupy/submit') return new Response(JSON.stringify({ code: 0, data: { requestId: 'fixture-admin', signRequest: 'fixture-admin-code' } }));
@@ -804,7 +804,7 @@ browserTest('新增公民不显示岗位输入，取消无认证，占号保留�
   } finally {
     await React.act(async () => root.unmount());
     fetcher.mockRestore();
-    for (const path of ['@gmb/onstate-platform/authentication/passkeyClient', '@gmb/onstate-platform/qr/useChainSign', '@gmb/onstate-platform/controls/notice']) vi.doUnmock(path);
+    for (const path of ['@citizenchain/onstate-platform/authentication/passkeyClient', '@citizenchain/onstate-platform/qr/useChainSign', '@citizenchain/onstate-platform/controls/notice']) vi.doUnmock(path);
     vi.unstubAllGlobals(); dom.window.close(); vi.resetModules();
   }
 }, 15000);

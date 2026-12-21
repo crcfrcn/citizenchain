@@ -244,6 +244,19 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
               );
               CREATE INDEX localrole_people ON localrole USING GIN(person_cids)",
     },
+    SchemaChange {
+        target: SchemaVersion { version: 17, tables: 33, columns: 243 },
+        // 保留公权钱包代次，并允许固定私权来源限定的代次。
+        sql: "ALTER TABLE credential DROP CONSTRAINT credential_binding_revision_check,
+                  ADD CONSTRAINT credential_wallet_epoch_check
+                  CHECK (wallet_epoch ~ '^([1-9][0-9]*|https://private[.]crcfrcn[.]com:[1-9][0-9]{19,38})$');
+              ALTER TABLE ceremony DROP CONSTRAINT ceremony_binding_revision_check,
+                  ADD CONSTRAINT ceremony_wallet_epoch_check
+                  CHECK (wallet_epoch ~ '^([1-9][0-9]*|https://private[.]crcfrcn[.]com:[1-9][0-9]{19,38})$');
+              ALTER TABLE assertion DROP CONSTRAINT assertion_binding_revision_check,
+                  ADD CONSTRAINT assertion_wallet_epoch_check
+                  CHECK (wallet_epoch ~ '^([1-9][0-9]*|https://private[.]crcfrcn[.]com:[1-9][0-9]{19,38})$')",
+    },
 ];
 
 fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {

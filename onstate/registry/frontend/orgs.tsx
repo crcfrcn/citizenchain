@@ -1,33 +1,33 @@
 import React from 'react';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/types';
-import { adminRequest } from '@gmb/onstate-platform/http';
-import { passkeySubmitHeaders } from '@gmb/onstate-platform/authentication/security';
-import { submitChainSign, useChainSign } from '@gmb/onstate-platform/qr/useChainSign';
-import { IdentityCidInput } from '@gmb/onstate-platform/controls/IdentityCidInput';
-import { IdentityCidText } from '@gmb/onstate-platform/codes/identityCid';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
+import { adminRequest } from '@citizenchain/onstate-platform/http';
+import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
+import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
+import { IdentityCidInput } from '@citizenchain/onstate-platform/controls/IdentityCidInput';
+import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import { useEffect, useRef, useState, useMemo, useCallback } from 'react';
 import { Alert, Button, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Spin, Typography, AutoComplete, Col, Row, Card, Tag, Table } from 'antd';
-import { notice, normalizeNoticeText } from '@gmb/onstate-platform/controls/notice';
-import { InstitutionAccounts, InstitutionCitizenPay, InstitutionFundsPanel } from '@gmb/onstate-platform/accounts/AccountManageSection';
+import { notice, normalizeNoticeText } from '@citizenchain/onstate-platform/controls/notice';
+import { InstitutionAccounts, InstitutionCitizenPay, InstitutionFundsPanel } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
 import { SearchOutlined } from '@ant-design/icons';
-import { getCidMeta, listCidTowns } from '@gmb/onstate-platform/codes/api';
-import type { CidCityItem, CidTownItem, CidMetaResult } from '@gmb/onstate-platform/codes/api';
-import { loadCachedCidCities, institutionDetailCacheKey, readCachedInstitutionDetail, writeCachedInstitutionDetail } from '@gmb/onstate-platform/codes/cache';
-import type { CreateInstitutionInput, CreateInstitutionOutput, EducationType, ParentInstitutionRow, PartnershipKind, PrivateType, SearchParentsOptions, InstitutionDetail, InstitutionListRow, LegalRepresentativePhoto, PageResult, ListInstitutionsQuery, InstitutionCategory, Institution, UpdateInstitutionInput } from '@gmb/onstate-platform/institutions/api';
-import { computeEducationInstitutionCode, EDUCATION_INSTITUTION_CODE_LABEL, inheritedP1, institutionChoicesFor, locksForCategory, p1LocksForSubject, privateRuleFor, PRIVATE_TYPE_LABEL, SCHOOL_EDUCATION_TYPE_OPTIONS, SUBJECT_PROPERTY_LABEL, PARTNERSHIP_KIND_LABEL, EDUCATION_TYPE_LABEL } from '@gmb/onstate-platform/institutions/labels';
-import type { CreateFormCategory } from '@gmb/onstate-platform/institutions/labels';
-import { buildInstitutionCreatePayload } from '@gmb/onstate-platform/institutions/api';
-import { RolesView } from '@gmb/onstate-platform/institutions/RolesView';
-import { AssignmentsView } from '@gmb/onstate-platform/institutions/AssignmentsView';
-import { RepresentativeView } from '@gmb/onstate-platform/institutions/RepresentativeView';
-import { DocsLibrary } from '@gmb/onstate-platform/documents/Library';
-import { InstitutionDetailNavLayout } from '@gmb/onstate-platform/workspace/DetailLayout';
+import { getCidMeta, listCidTowns } from '@citizenchain/onstate-platform/codes/api';
+import type { CidCityItem, CidTownItem, CidMetaResult } from '@citizenchain/onstate-platform/codes/api';
+import { loadCachedCidCities, institutionDetailCacheKey, readCachedInstitutionDetail, writeCachedInstitutionDetail } from '@citizenchain/onstate-platform/codes/cache';
+import type { CreateInstitutionInput, CreateInstitutionOutput, EducationType, ParentInstitutionRow, PartnershipKind, PrivateType, SearchParentsOptions, InstitutionDetail, InstitutionListRow, LegalRepresentativePhoto, PageResult, ListInstitutionsQuery, InstitutionCategory, Institution, UpdateInstitutionInput } from '@citizenchain/onstate-platform/institutions/api';
+import { computeEducationInstitutionCode, EDUCATION_INSTITUTION_CODE_LABEL, inheritedP1, institutionChoicesFor, locksForCategory, p1LocksForSubject, privateRuleFor, PRIVATE_TYPE_LABEL, SCHOOL_EDUCATION_TYPE_OPTIONS, SUBJECT_PROPERTY_LABEL, PARTNERSHIP_KIND_LABEL, EDUCATION_TYPE_LABEL } from '@citizenchain/onstate-platform/institutions/labels';
+import type { CreateFormCategory } from '@citizenchain/onstate-platform/institutions/labels';
+import { buildInstitutionCreatePayload } from '@citizenchain/onstate-platform/institutions/api';
+import { RolesView } from '@citizenchain/onstate-platform/institutions/RolesView';
+import { AssignmentsView } from '@citizenchain/onstate-platform/institutions/AssignmentsView';
+import { RepresentativeView } from '@citizenchain/onstate-platform/institutions/RepresentativeView';
+import { DocsLibrary } from '@citizenchain/onstate-platform/documents/Library';
+import { InstitutionDetailNavLayout } from '@citizenchain/onstate-platform/workspace/DetailLayout';
 import type { ColumnsType } from 'antd/es/table';
-import { useInstitutionCodeLabels } from '@gmb/onstate-platform/institutions/institutionLabels';
-import { useScope } from '@gmb/onstate-platform/authorization/useScope';
-import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onstate-platform/controls/cardStyles';
-import type { InstitutionCodeLabelMap } from '@gmb/onstate-platform/institutions/institutionLabels';
-import { tryEncodeCc58 } from '@gmb/onstate-platform/codes/cc58';
+import { useInstitutionCodeLabels } from '@citizenchain/onstate-platform/institutions/institutionLabels';
+import { useScope } from '@citizenchain/onstate-platform/authorization/useScope';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
+import type { InstitutionCodeLabelMap } from '@citizenchain/onstate-platform/institutions/institutionLabels';
+import { tryEncodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 
 export type NameField = 'fullName' | 'fullNameZh' | 'fullNameEn';
 
@@ -1129,7 +1129,7 @@ export type {
   PageResult,
   ParentInstitutionRow,
   UpdateInstitutionInput,
-} from '@gmb/onstate-platform/institutions/api';
+} from '@citizenchain/onstate-platform/institutions/api';
 
 
 // 创建私权机构只返回最终链交易签名请求；管理员使用签名钱包签名由表单统一处理一次。 / The creation of a private authority only returns the final chain transaction signature request; the administrator uses the signature wallet to sign and be processed by the form once.

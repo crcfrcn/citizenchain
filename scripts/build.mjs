@@ -78,14 +78,14 @@ export function prepareLinuxArmTools(root, work, tools, env, needed) {
     }
     if (needed.ticket) {
       const prefix = env.CITIZENCHAIN_TICKET_PHP;
-      const check = ['-n', '-r', 'foreach (["pdo_pgsql", "intl", "curl", "zip", "xmlwriter", "gd"] as $ext) if (!extension_loaded($ext)) exit(1); echo PHP_VERSION;'];
+      const check = ['-n', '-r', `foreach (${JSON.stringify(ticket.phpExtensions)} as $ext) if (!extension_loaded($ext)) exit(1); echo PHP_VERSION;`];
       const php = join(prefix, 'bin/php');
       const cgi = join(prefix, 'bin/php-cgi');
       if (!versionIs(php, check, ticket.php) || !existsSync(cgi)) {
         install(`https://www.php.net/distributions/php-${ticket.php}.tar.xz`, 'php', prefix, ticket.phpSourceSha256, [
           '--disable-phpdbg', '--enable-cgi', '--enable-bcmath', '--enable-intl', '--enable-mbstring',
           '--enable-pcntl', '--enable-sockets', '--enable-exif', '--enable-gd', '--with-jpeg', '--with-freetype', '--with-webp',
-          '--with-curl', '--with-openssl', '--with-pdo-pgsql', '--with-zip', '--with-zlib', '--with-gettext',
+          '--with-curl', '--with-openssl', '--with-pdo-pgsql', '--with-zip', '--with-zlib', '--with-gettext', '--with-sodium',
         ]);
       }
       ok(versionIs(php, check, ticket.php) && existsSync(cgi), '票务 PHP 版本、扩展或 CGI 与产品锁不符');

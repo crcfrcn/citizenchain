@@ -4,6 +4,10 @@
     "/api/admin/auth/qr/sign-request",
     true
   ],
+  ["POST", "/api/admin/auth/passkey/register/begin", true],
+  ["POST", "/api/admin/auth/passkey/register/finish", true],
+  ["POST", "/api/admin/auth/passkey/assert/begin", true],
+  ["POST", "/api/admin/auth/passkey/assert/finish", true],
   [
     "GET",
     "/api/citizenpay/receipts",

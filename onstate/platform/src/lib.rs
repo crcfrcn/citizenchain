@@ -64,6 +64,8 @@ pub use onpsql::db::sql;
 pub use crate::response::*;
 pub use crate::security_http::*;
 pub use authentication::login::{parse_account_id_bytes, require_admin_any};
+#[path = "../../../node/src/onauth.rs"]
+pub mod onauth;
 
 /// HTTPS 入口唯一真源；宿主通过 --describe 向节点公开。 / HTTPS is the only true source of the entrance; the host is open to the node through --describe.
 pub const PLATFORM_HOST: &str = "onstate.crcfrcn.com";

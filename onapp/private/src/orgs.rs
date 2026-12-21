@@ -16,14 +16,14 @@ fn private_application_path_code(code: &str) -> bool {
 
 /// 私权工作台的本地业务入口和通用认证路由。
 pub fn allows(method: &str, path: &str) -> bool {
+    if onstate::onauth::allows(method, path) { return true; }
     match (method, path) {
-        ("POST", "/api/admin/auth/qr/sign-request" | "/api/admin/auth/qr/complete" |
-            "/api/admin/auth/logout" | "/api/admin/auth/passkey/register/begin" |
+        ("POST", "/api/admin/auth/logout" | "/api/admin/auth/passkey/register/begin" |
             "/api/admin/auth/passkey/register/finish" | "/api/admin/auth/passkey/assert/begin" |
             "/api/admin/auth/passkey/assert/finish" | "/api/admin/institution/configuration/prepare" |
             "/api/admin/institution/appointment/prepare" | "/api/admin/institution/governance/prepare" |
             "/api/admin/chain/submit" | "/api/admin/actions/prepare" | "/api/admin/actions/commit")
-        | ("GET", "/api/admin/auth/qr/result" | "/api/admin/auth/check" |
+        | ("GET", "/api/admin/auth/check" |
             "/api/admin/auth/passkey/status" | "/api/admin/own-institution" |
             "/api/public/cid/labels") => return true,
         _ => {}

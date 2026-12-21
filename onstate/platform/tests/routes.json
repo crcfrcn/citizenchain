@@ -29,9 +29,9 @@
         "post"
       ],
       "handlers": [
-        "authentication::login::admin_auth_qr_sign_request"
+        "admin_auth_qr_sign_request"
       ],
-      "owner": "platform"
+      "owner": "onauth"
     },
     {
       "group": "auth",
@@ -40,9 +40,9 @@
         "post"
       ],
       "handlers": [
-        "authentication::login::admin_auth_qr_complete"
+        "admin_auth_qr_complete"
       ],
-      "owner": "platform"
+      "owner": "onauth"
     },
     {
       "group": "auth",
@@ -51,9 +51,9 @@
         "get"
       ],
       "handlers": [
-        "authentication::login::admin_auth_qr_result"
+        "admin_auth_qr_result"
       ],
-      "owner": "platform"
+      "owner": "onauth"
     },
     {
       "group": "auth",

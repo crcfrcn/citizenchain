@@ -271,7 +271,7 @@ pub(crate) async fn health(State(state): State<AppState>) -> impl IntoResponse {
 // 装配公共及业务模块路由，并处理缺失API和前端资源。 / Assemble public and business module routing, and handle missing APIs and front-end resources.
 
 pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
-    vec![
+    let mut routes = vec![
         modules::model::ModuleRoute::new("admin", "/api/admin/institution/local-roles",
             &["GET"], get(crate::local_roles::list)),
         modules::model::ModuleRoute::new("admin", "/api/admin/institution/local-roles/review",
@@ -291,24 +291,6 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
             "/api/admin/auth/logout",
             &["POST"],
             post(authentication::login::admin_logout),
-        ),
-        modules::model::ModuleRoute::new(
-            "auth",
-            "/api/admin/auth/qr/sign-request",
-            &["POST"],
-            post(authentication::login::admin_auth_qr_sign_request),
-        ),
-        modules::model::ModuleRoute::new(
-            "auth",
-            "/api/admin/auth/qr/complete",
-            &["POST"],
-            post(authentication::login::admin_auth_qr_complete),
-        ),
-        modules::model::ModuleRoute::new(
-            "auth",
-            "/api/admin/auth/qr/result",
-            &["GET"],
-            get(authentication::login::admin_auth_qr_result),
         ),
         modules::model::ModuleRoute::new(
             "auth",
@@ -528,7 +510,9 @@ pub(crate) fn platform_routes() -> Vec<modules::model::ModuleRoute> {
             &["GET"],
             get(citizenapp::public_institution::public_institutions_version),
         ),
-    ]
+    ];
+    routes.extend(crate::onauth::platform_routes());
+    routes
 }
 
 /// 公共路由、模块真实路由或宿主转发路由在同一入口组装，保留原中间件顺序。 / Public routing, module real routing or host forwarding routing are assembled at the same entrance, retaining the original middleware order.
@@ -674,10 +658,9 @@ pub fn application_state(store: onpsql::Store) -> Result<AppState, String> {
 
 /// 两个业务入口共用二维码与 Passkey 处理，不读取公共平台业务路由。
 pub fn application_auth(audience: crate::ApplicationAudience) -> Router<AppState> {
-    let router = Router::new()
-        .route("/api/admin/auth/qr/sign-request", post(authentication::login::admin_auth_qr_sign_request))
-        .route("/api/admin/auth/qr/complete", post(authentication::login::admin_auth_qr_complete))
-        .route("/api/admin/auth/qr/result", get(authentication::login::admin_auth_qr_result));
+    let router = crate::onauth::platform_routes().fold(Router::new(), |router, route| {
+        router.route(&route.description.path, route.handler)
+    });
     if audience == crate::ApplicationAudience::Private {
         router
             .route("/api/admin/auth/check", get(authentication::login::admin_auth_check))

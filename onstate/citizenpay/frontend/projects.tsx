@@ -1,7 +1,7 @@
 import { Alert, Button, Form, Input, Modal, Select, Space, Table } from 'antd';
 import { useCallback, useEffect, useState } from 'react';
 import type { MerchantRequest } from './panel';
-import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onstate-platform/controls/cardStyles';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
 
 type Mode = 'once' | 'monthly' | 'yearly';
 type Fields = { name: string; amount: string; mode: Mode };

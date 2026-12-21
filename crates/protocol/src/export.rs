@@ -93,7 +93,6 @@ fn check_generated_files() -> Result<(), Box<dyn std::error::Error>> {
     }
     for (relative, expected) in [
         ("citizenchain/onstate/platform/src/qr.rs", export_qr_bodies_rust()?),
-        ("citizenchain/onstate/platform/frontend/qr.tsx", export_qr_bodies_typescript()?),
     ] {
         let path = repo_root.join(relative);
         let actual = fs::read_to_string(&path)?;

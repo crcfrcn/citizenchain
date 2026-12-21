@@ -1,26 +1,26 @@
 import dayjs from 'dayjs';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/types';
-import { assertPasskey, PASSKEY_ASSERTION_HEADER } from '@gmb/onstate-platform/authentication/passkeyClient';
-import { passkeySubmitHeaders } from '@gmb/onstate-platform/authentication/security';
-import { adminHeaders, adminRequest, request } from '@gmb/onstate-platform/http';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
+import { assertPasskey, PASSKEY_ASSERTION_HEADER } from '@citizenchain/onstate-platform/authentication/passkeyClient';
+import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
+import { adminHeaders, adminRequest, request } from '@citizenchain/onstate-platform/http';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { Alert, Button, DatePicker, Form, Input, Modal, Select, Switch, Card, ConfigProvider, Descriptions, Popconfirm, Space, Table, Tag, Typography, Upload } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { getCidMeta, listCidCities, listCidTowns } from '@gmb/onstate-platform/codes/api';
-import type { CidCityItem, CidProvinceItem, CidTownItem } from '@gmb/onstate-platform/codes/api';
-import { notice } from '@gmb/onstate-platform/controls/notice';
-import { submitChainSign, useChainSign } from '@gmb/onstate-platform/qr/useChainSign';
-import { IdentityCidText, formatIdentityCidText } from '@gmb/onstate-platform/codes/identityCid';
-import { encodeCc58 } from '@gmb/onstate-platform/codes/cc58';
+import { getCidMeta, listCidCities, listCidTowns } from '@citizenchain/onstate-platform/codes/api';
+import type { CidCityItem, CidProvinceItem, CidTownItem } from '@citizenchain/onstate-platform/codes/api';
+import { notice } from '@citizenchain/onstate-platform/controls/notice';
+import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
+import { IdentityCidText, formatIdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
+import { encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import type { CSSProperties } from 'react';
 import { ArrowLeftOutlined, CloudUploadOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ScanOutlined, UploadOutlined } from '@ant-design/icons';
 import type { UploadFile } from 'antd/es/upload/interface';
-import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, glassCardHeadStyle, glassCardStyle, useDirectoryCursor, useDirectorySize } from '@gmb/onstate-platform/controls/cardStyles';
-import { CitizenSignatureModal } from '@gmb/onstate-platform/qr/CitizenSignatureModal';
-import { ScanAccountModal } from '@gmb/onstate-platform/qr/ScanAccountModal';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, glassCardHeadStyle, glassCardStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
+import { CitizenSignatureModal } from '@citizenchain/onstate-platform/qr/CitizenSignatureModal';
+import { ScanAccountModal } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
 import type { ColumnsType } from 'antd/es/table';
-import { useAuth } from '@gmb/onstate-platform/authentication/useAuth';
-import { useScope } from '@gmb/onstate-platform/authorization/useScope';
+import { useAuth } from '@citizenchain/onstate-platform/authentication/useAuth';
+import { useScope } from '@citizenchain/onstate-platform/authorization/useScope';
 
 // 调用公民录入、编辑、身份查询及办理签名接口。 / Call the interface of citizen entry, editing, identity inquiry and signature processing.
 

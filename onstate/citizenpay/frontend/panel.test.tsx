@@ -2,7 +2,7 @@ import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
-import { encodeCc58 } from '@gmb/onstate-platform/codes/cc58';
+import { encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import { PersonalWorkspace } from '../../../onapp/personal/frontend/workspace';
 import { CitizenPayPanel } from './panel';
 

@@ -10,7 +10,7 @@ const sharedDirectory = join(root, 'onstate/platform/frontend');
 const sharedManifest = join(sharedDirectory, 'package.json');
 const shared = createRequire(sharedManifest);
 const { build } = await import(pathToFileURL(shared.resolve('vite')).href);
-const dependencies = ['react', 'react-dom', 'antd', '@gmb/protocol'].map(name => {
+const dependencies = ['react', 'react-dom', 'antd', '@ant-design/icons', '@noble/hashes', '@citizenchain/protocol'].map(name => {
   const path = join(root, 'onstate/platform/frontend/node_modules', name);
   return { find: name, replacement: path };
 });

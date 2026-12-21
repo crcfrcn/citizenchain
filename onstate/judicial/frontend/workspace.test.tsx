@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { JudicialOperations, JudicialWorkspace } from "./workspace";
 import { Fragment, createElement } from "react";
 
-vi.mock('@gmb/onstate-platform/institutions/InfoPanel', async original => ({ ...await original<typeof import('@gmb/onstate-platform/institutions/InfoPanel')>(), OwnInstitutionInfoPanel: () => createElement('span', null, '司法显示') }));
+vi.mock('@citizenchain/onstate-platform/institutions/InfoPanel', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/institutions/InfoPanel')>(), OwnInstitutionInfoPanel: () => createElement('span', null, '司法显示') }));
 
 // 真实司法操作组件按后端能力清单展示。 / The real judicial operation components are displayed according to the back-end capability list.
 
@@ -27,8 +27,8 @@ it('后端明确开放动作才启用，其他分区动作不混入操作页', (
 
 
 
-vi.mock('@gmb/onstate-platform/workspace/WorkspaceShell', async original => ({ ...await original<typeof import('@gmb/onstate-platform/workspace/WorkspaceShell')>(), WorkspaceShell: ({operations, display, records}: Record<string, never>) => createElement(Fragment, null, operations, display, records) }));
-vi.mock('@gmb/onstate-platform/accounts/AccountManageSection', async original => ({ ...await original<typeof import('@gmb/onstate-platform/accounts/AccountManageSection')>(), AccountManageSection: () => createElement('span', null, '本机构账户') }));
+vi.mock('@citizenchain/onstate-platform/workspace/WorkspaceShell', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/workspace/WorkspaceShell')>(), WorkspaceShell: ({operations, display, records}: Record<string, never>) => createElement(Fragment, null, operations, display, records) }));
+vi.mock('@citizenchain/onstate-platform/accounts/AccountManageSection', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/accounts/AccountManageSection')>(), AccountManageSection: () => createElement('span', null, '本机构账户') }));
 
 it('缺少后端工作台时不猜测或创建入口', () => {
   expect(renderToStaticMarkup(<JudicialWorkspace auth={{} as never} />)).toBe('');

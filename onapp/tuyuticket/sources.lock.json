@@ -10,5 +10,33 @@
     "version": "19.0",
     "repository": "https://github.com/postgres/postgres.git",
     "commit": "5c839a2a08b9b87a349be97371fac6c5a2873b10"
-  }
+  },
+  "phpExtensions": [
+    "ctype",
+    "curl",
+    "date",
+    "dom",
+    "fileinfo",
+    "filter",
+    "gd",
+    "hash",
+    "iconv",
+    "intl",
+    "json",
+    "libxml",
+    "mbstring",
+    "openssl",
+    "pcre",
+    "pdo_pgsql",
+    "session",
+    "simplexml",
+    "sodium",
+    "spl",
+    "tokenizer",
+    "xml",
+    "xmlreader",
+    "xmlwriter",
+    "zip",
+    "zlib"
+  ]
 }

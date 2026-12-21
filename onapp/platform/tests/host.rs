@@ -148,6 +148,178 @@ async fn public_host_routes_and_scope_match_golden() {
 }
 
 #[tokio::test]
+async fn merchant_mounts_only_the_node_login_contract() {
+    let scratch = Scratch::new();
+    let config = fixture(&scratch.0);
+    let auth = Auth {
+        store: Store::empty(),
+        genesis: [7; 32],
+        module_id: Arc::from(config.module.id.as_str()),
+        origin: Arc::from(config.origin.origin().ascii_serialization()),
+    };
+    let app = web::router(web::App::new(config, auth, Arc::new(Example)));
+    let fixture = golden();
+    let request = |path: &str, origin: &str| Request::post(path)
+        .header(header::HOST, "app.example.invalid")
+        .header(header::ORIGIN, origin)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(r#"{"identityQr":"synthetic","institutionCid":"synthetic","origin":"https://app.example.invalid","sessionId":"session"}"#))
+        .unwrap();
+    let path = fixture["signRequest"].as_str().unwrap();
+    let response = app.clone().oneshot(request(path, "https://other.example.invalid")).await.unwrap();
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    for verb in ["challenge", "login"] {
+        let path = format!("/api/onapp/{verb}");
+        let response = app.clone().oneshot(request(&path, "https://app.example.invalid")).await.unwrap();
+        assert_eq!(response.status(), StatusCode::NOT_FOUND);
+    }
+}
+
+#[cfg(all(unix, feature = "all"))]
+#[tokio::test]
+#[ignore = "需要本轮独占的 PostgreSQL 测试库"]
+async fn five_merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
+    use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+    use onstate::onauth::{FLOW_COOKIE, SESSION_COOKIE};
+    use sha2::{Digest, Sha256};
+    use sp_core::{Pair, sr25519};
+
+    let socket = PathBuf::from(std::env::var_os("ONAPP_TEST_SESSION_SOCKET").unwrap());
+    assert!(socket.is_absolute());
+    let mut db = postgres::Config::new();
+    db.host_path(socket)
+        .port(28761)
+        .user("onapp_test")
+        .dbname("onapp_test_merchant");
+    let store = Store::isolated(db).unwrap();
+    let scratch = Scratch::new();
+    fs::create_dir(scratch.0.join("frontend")).unwrap();
+    fs::write(scratch.0.join("frontend/index.html"), "<div id=\"root\"></div>").unwrap();
+
+    let manifests = [
+        include_str!("../../tuyufood/module.toml"),
+        include_str!("../../tuyuhotel/module.toml"),
+        include_str!("../../tuyuticket/module.toml"),
+        include_str!("../../tuyutour/module.toml"),
+        include_str!("../../tuyufactory/module.toml"),
+    ];
+    let catalog = manifests.map(|manifest| {
+        let fields = manifest
+            .lines()
+            .filter_map(|line| line.split_once(" = "))
+            .collect::<std::collections::BTreeMap<_, _>>();
+        json!({
+            "id": serde_json::from_str::<String>(fields["id"]).unwrap(),
+            "name": serde_json::from_str::<String>(fields["name"]).unwrap(),
+            "icon": serde_json::from_str::<String>(fields["icon"]).unwrap(),
+            "url": serde_json::from_str::<String>(fields["url"]).unwrap(),
+        })
+    });
+    fs::write(scratch.0.join("modules.json"), serde_json::to_vec(&catalog).unwrap()).unwrap();
+
+    let genesis = [7; 32];
+    let chain = format!("0x{}", hex::encode(genesis));
+    let cid = "CN951-CLCO1-539598435-2026";
+    let wallet = sr25519::Pair::from_seed(&[17; 32]);
+    let account = format!("0x{}", hex::encode(wallet.public().0));
+    let mut sessions = Vec::new();
+    for module in &catalog {
+        let id = module["id"].as_str().unwrap();
+        let config = Config::load(&scratch.0, &scratch.0, id).unwrap();
+        let host = config.origin.host_str().unwrap().to_owned();
+        let origin = config.origin.origin().ascii_serialization();
+        let backend = modules::backend(&config, &store).unwrap();
+        let workbench = backend.workbench();
+        let auth = Auth {
+            store: store.clone(),
+            genesis,
+            module_id: Arc::from(id),
+            origin: Arc::from(origin.as_str()),
+        };
+        let app = web::router(web::App::new(config, auth, backend));
+        let page = app.clone().oneshot(Request::get("/login").header(header::HOST, &host)
+            .body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(page.status(), StatusCode::OK, "{id}");
+        let flow_cookie = page.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap();
+        let flow = uuid::Uuid::parse_str(flow_cookie.strip_prefix(&format!("{FLOW_COOKIE}=")).unwrap()).unwrap();
+        let browser = "fixture-browser";
+        let scoped_flow = format!("{flow}:{browser}");
+        let challenge = uuid::Uuid::new_v4().to_string();
+        let now = chrono::Utc::now().timestamp();
+        let expires = now + 120;
+        let records = store.application(id, chain.clone());
+        records.initialize().unwrap();
+        records.put_challenge(&challenge, &scoped_flow, cid, &account, now, expires).unwrap();
+
+        let poll = |session| Request::get(format!("/api/admin/auth/qr/result?challengeId={challenge}&sessionId={session}"))
+            .header(header::HOST, &host).header(header::COOKIE, flow_cookie)
+            .body(Body::empty()).unwrap();
+        let pending = app.clone().oneshot(poll(browser)).await.unwrap();
+        assert_eq!(pending.status(), StatusCode::OK, "{id}");
+        let body: Value = serde_json::from_slice(&axum::body::to_bytes(pending.into_body(), 8192).await.unwrap()).unwrap();
+        assert_eq!(body["data"]["status"], "PENDING", "{id}");
+        assert_eq!(app.clone().oneshot(poll("another-browser")).await.unwrap().status(), StatusCode::NOT_FOUND, "{id}");
+
+        let message = onstate::qr::build_signature_message(
+            onstate::qr::QrKind::SignResponse, &challenge, Some("https://other.example.invalid"), Some(expires), &account,
+        );
+        let signature = wallet.sign(message.as_bytes()).0;
+        let wire = json!({"p":"QR_V1","k":2,"i":challenge,"e":expires,
+            "b":{"u":URL_SAFE_NO_PAD.encode(wallet.public().0),"s":URL_SAFE_NO_PAD.encode(signature)}});
+        let request = Request::post("/api/admin/auth/qr/complete")
+            .header(header::HOST, &host).header(header::ORIGIN, &origin)
+            .header(header::COOKIE, flow_cookie).header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"challengeId":challenge,"sessionId":browser,"candidateCid":cid,
+                "accountId":account,"signature":format!("0x{}", hex::encode(signature)), "response":wire.to_string()})
+                .to_string())).unwrap();
+        let rejected = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(rejected.status(), StatusCode::UNPROCESSABLE_ENTITY, "{id}");
+        assert!(!rejected.headers().contains_key(header::SET_COOKIE), "{id}");
+
+        // 夹具从链上岗位核验后的持久化入口开始，后续请求走五个真实宿主。
+        let token = uuid::Uuid::new_v4().simple().to_string();
+        let digest = hex::encode(Sha256::digest(token.as_bytes()));
+        records.redeem_challenge(&challenge, &scoped_flow, &digest, now, now + 900).unwrap();
+        assert!(records.redeem_challenge(&challenge, &scoped_flow, &digest, now, now + 900).is_err(), "{id}");
+        assert_eq!(records.session_actor(&digest, now).unwrap(), Some((cid.to_owned(), account.clone())), "{id}");
+        assert_eq!(app.clone().oneshot(poll(browser)).await.unwrap().status(), StatusCode::NOT_FOUND, "{id}");
+
+        let submit_request = Request::post("/api/registration/submit")
+            .header(header::HOST, &host).header(header::ORIGIN, &origin)
+            .header(header::COOKIE, flow_cookie).header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"requestId":uuid::Uuid::new_v4().to_string(),"response":"fixture"}).to_string()))
+            .unwrap();
+        let missing = app.clone().oneshot(submit_request).await.unwrap();
+        assert_eq!(missing.status(), StatusCode::BAD_REQUEST, "{id}");
+        println!("{id} {origin} {workbench} scope and registration payload verified");
+        sessions.push((id, app, host, origin, workbench, flow_cookie.to_owned(), token));
+    }
+
+    for (id, app, host, origin, workbench, flow, token) in &sessions {
+        let cookie = |token: &str| format!("{flow}; {SESSION_COOKIE}={token}");
+        for (owner, _, _, _, _, _, presented_token) in &sessions {
+            let response = app.clone().oneshot(Request::get("/api/onapp/boot")
+                .header(header::HOST, host).header(header::COOKIE, cookie(presented_token))
+                .body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status(), StatusCode::OK, "{id}");
+            let body: Value = serde_json::from_slice(&axum::body::to_bytes(response.into_body(), 65536).await.unwrap()).unwrap();
+            assert_eq!(body["signed"], *owner == *id, "{owner} → {id}");
+            assert_eq!(body["workbench"], *workbench, "{id}");
+        }
+        let response = app.clone().oneshot(Request::post("/api/onapp/logout")
+            .header(header::HOST, host).header(header::ORIGIN, origin)
+            .header(header::COOKIE, cookie(token)).body(Body::empty()).unwrap()).await.unwrap();
+        assert!(response.status().is_redirection(), "{id}");
+        assert!(response.headers()[header::SET_COOKIE].to_str().unwrap().contains("Max-Age=0"), "{id}");
+        let response = app.clone().oneshot(Request::get(*workbench)
+            .header(header::HOST, host).header(header::COOKIE, cookie(token))
+            .body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.headers()[header::LOCATION], "/login", "{id}");
+    }
+}
+
+#[tokio::test]
 async fn personal_application_serves_login_and_rejects_registration_and_staff() {
     let scratch = Scratch::new();
     let _ = fixture(&scratch.0);

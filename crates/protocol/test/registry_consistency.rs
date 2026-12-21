@@ -634,7 +634,6 @@ fn generated_qr_body_validators_are_current() {
     }
     for (relative, expected) in [
         ("onstate/platform/src/qr.rs", export_qr_bodies_rust().unwrap()),
-        ("onstate/platform/frontend/qr.tsx", export_qr_bodies_typescript().unwrap()),
     ] {
         let source = fs::read_to_string(repo_root.join(relative)).unwrap();
         assert_eq!(qr_protocol::export::qr_generated_section(&source).unwrap(), expected, "{relative}");

@@ -20,7 +20,7 @@
         "../../../target/node_modules/@types/*",
         "../../../target/node_modules/*"
       ],
-      "@gmb/protocol": [
+      "@citizenchain/protocol": [
         "./index.ts"
       ]
     },

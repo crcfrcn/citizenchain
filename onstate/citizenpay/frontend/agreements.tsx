@@ -1,9 +1,9 @@
 import { Alert, Button, Input, List, Space, Tag, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/types';
-import { passkeySubmitHeaders } from '@gmb/onstate-platform/authentication/security';
-import { submitChainSign, useChainSign } from '@gmb/onstate-platform/qr/useChainSign';
-import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor } from '@gmb/onstate-platform/controls/cardStyles';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
+import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
+import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor } from '@citizenchain/onstate-platform/controls/cardStyles';
 import type { Anchor, MerchantRequest } from './panel';
 
 type Agreement = { id: string; payer: string; recipient: string; amount: string; mode: string; state: string; termination?: string };

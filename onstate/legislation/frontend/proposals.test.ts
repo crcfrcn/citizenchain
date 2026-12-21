@@ -1,9 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { dirname, join, normalize } from 'node:path';
-import type { AdminAuth } from '@gmb/onstate-platform/authentication/Context';
-import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, securityGrantSubmitHeaders, commitAdminAction, rustConst } from '@gmb/onstate-platform/testing';
-import { EMPTY_CAPABILITIES } from '@gmb/onstate-platform/workspace/modules';
+import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/Context';
+import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, securityGrantSubmitHeaders, commitAdminAction, rustConst } from '@citizenchain/onstate-platform/testing';
+import { EMPTY_CAPABILITIES } from '@citizenchain/onstate-platform/workspace/modules';
 
 // 验证法律提案真实请求及一次Passkey准备失败不自动重试。 / Verify the real request of the legal proposal and a password preparation failure will not be automatically retryed.
 
@@ -11,8 +11,8 @@ import { EMPTY_CAPABILITIES } from '@gmb/onstate-platform/workspace/modules';
 describe('立法提案真实请求', () => {
 const auth = { accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
 it('立法提案准备等待一次Passkey，保留请求且失败不重试', async () => {
-    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
-    const { prepareInstitutionGovernance } = await import('@gmb/onstate-platform/institutions/governance');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
+    const { prepareInstitutionGovernance } = await import('@citizenchain/onstate-platform/institutions/governance');
     const { proposeLegislation, castRepresentativeVote } = await import('./proposals');
     const governance = { cidNumber: 'fixture-institution', proposerRoleCode: 'REPRESENTATIVE' };
     const legislation: import('./proposals').ProposeLawInput = {
@@ -103,8 +103,8 @@ describe('机构资金治理沿用原岗位权限',()=>{
 describe('代表表决真实请求', () => {
 const auth = { accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
 it('代表表决准备等待一次Passkey，保留请求且失败不重试', async () => {
-    const { assertPasskey } = await import('@gmb/onstate-platform/authentication/passkeyClient');
-    const { prepareInstitutionGovernance } = await import('@gmb/onstate-platform/institutions/governance');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
+    const { prepareInstitutionGovernance } = await import('@citizenchain/onstate-platform/institutions/governance');
     const { proposeLegislation, castRepresentativeVote } = await import('./proposals');
     const governance = { cidNumber: 'fixture-institution', proposerRoleCode: 'REPRESENTATIVE' };
     const legislation: import('./proposals').ProposeLawInput = {
