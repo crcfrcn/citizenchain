@@ -11,8 +11,8 @@ function tourStorePath(tools, env) {
   return env.CITIZENCHAIN_TOUR_STORE ??= join(tools, 'sources/tuyutour/pnpm');
 }
 
-// Linux ARM 在线准备前置工具；缓存只是同版本工具的复用位置。
-export function prepareLinuxArmTools(root, work, tools, env, needed) {
+// Linux ARM 和 macOS Runner 在线准备前置工具；缓存只是同版本工具的复用位置。
+export function prepareRunnerTools(root, work, tools, env, needed) {
   mkdirSync(work, {recursive: true});
   ok(realpathSync(work) === work, '在线资源准备目录不能经过符号链接');
   const stage = mkdtempSync(join(work, 'tuyu-tools-'));
@@ -65,13 +65,21 @@ export function prepareLinuxArmTools(root, work, tools, env, needed) {
     }
     if (needed.frappe || needed.ticket) npmTool('yarn', shared.yarn, 'lib/cli.js');
     if (needed.frappe) {
-      const prefix = join(tools, 'python'), python = join(prefix, 'bin/python3');
+      const prefix = join(tools, 'python');
+      const mac = process.platform === 'darwin';
+      const frameworks = join(prefix, 'Frameworks');
+      const home = mac ? join(frameworks, 'Python.framework/Versions', shared.python.split('.').slice(0, 2).join('.')) : prefix;
+      const python = join(home, 'bin/python3');
+      const ready = () => versionIs(python, check, shared.python) && (!mac ||
+        ['Python', 'Resources/Info.plist', 'Resources/Python.app/Contents/MacOS/Python'].every(path => existsSync(join(home, path))));
       const check = ['-c', 'import platform, ssl, zlib, ctypes; print(platform.python_version())'];
-      if (!versionIs(python, check, shared.python)) {
+      if (!ready()) {
         install(`https://www.python.org/ftp/python/${shared.python}/Python-${shared.python}.tar.xz`, 'python', prefix,
-          shared.pythonSourceSha256, ['--with-ensurepip=install']);
+          shared.pythonSourceSha256, ['--with-ensurepip=install', ...(mac ? [
+            '--enable-framework=' + frameworks, '--with-openssl=' + env.OPENSSL_DIR,
+          ] : [])]);
       }
-      ok(versionIs(python, check, shared.python), 'Frappe Python 版本或标准库与产品锁不符');
+      ok(ready(), 'Frappe Python 版本、标准库或框架布局与产品锁不符');
       const link = join(bin, 'python3');
       rmSync(link, {force: true});
       symlinkSync(python, link);
@@ -83,6 +91,7 @@ export function prepareLinuxArmTools(root, work, tools, env, needed) {
       const cgi = join(prefix, 'bin/php-cgi');
       if (!versionIs(php, check, ticket.php) || !existsSync(cgi)) {
         install(`https://www.php.net/distributions/php-${ticket.php}.tar.xz`, 'php', prefix, ticket.phpSourceSha256, [
+          ...(process.platform === 'darwin' ? ['--with-iconv=' + env.LIBICONV_PREFIX] : []),
           '--disable-phpdbg', '--enable-cgi', '--enable-bcmath', '--enable-intl', '--enable-mbstring',
           '--enable-pcntl', '--enable-sockets', '--enable-exif', '--enable-gd', '--with-jpeg', '--with-freetype', '--with-webp',
           '--with-curl', '--with-openssl', '--with-pdo-pgsql', '--with-zip', '--with-zlib', '--with-gettext', '--with-sodium',
@@ -301,8 +310,8 @@ if (!selected || applicationModules.includes(selected)) {
     if (!selected || selected !== 'tuyutour') inputs.Yarn = join(tools, 'yarn/lib/cli.js');
     inputs.Git = join(tools, 'bin', 'git' + exe);
     if (env.CITIZENCHAIN_PREPARE_TUYU === '1') {
-      ok(platform === 'linux-arm' && !local, '在线资源准备只用于 Linux ARM Runner');
-      prepareLinuxArmTools(root, work, tools, env, {frappe: frappeNeeded, ticket: ticketNeeded, tour: tourNeeded});
+      ok(['linux-arm', 'macos'].includes(platform) && !local, '在线资源准备只用于 Linux ARM 和 macOS Runner');
+      prepareRunnerTools(root, work, tools, env, {frappe: frappeNeeded, ticket: ticketNeeded, tour: tourNeeded});
       if (frappeNeeded) mkdirSync(env.CITIZENCHAIN_TUYUFOOD_WHEELS, {recursive: true});
     }
   }

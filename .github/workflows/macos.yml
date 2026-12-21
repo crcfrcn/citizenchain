@@ -62,6 +62,7 @@ jobs:
     timeout-minutes: 360
     env:
       PLATFORM: macos
+      CITIZENCHAIN_PREPARE_TUYU: '1'
       CITIZENCHAIN_RELEASE_VERSION: "${{ needs.prepare.outputs.version }}"
       TAURI_CONFIG: '{"version":"${{ needs.prepare.outputs.version }}"}'
       CITIZENCHAIN_SOURCE_SHA: "${{ github.sha }}"
@@ -102,6 +103,19 @@ jobs:
       env: {MODULE_ID: "${{ inputs.module }}"}
       run: |
         brew install bison flex openssl@3
+        if [[ -z "$MODULE_ID" || "$MODULE_ID" == tuyu* ]]; then
+          brew install pkgconf xz libffi sqlite readline libpq libzip libiconv gettext libsodium oniguruma icu4c jpeg-turbo webp freetype libpng libxml2 curl
+          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
+          echo "LIBICONV_PREFIX=$(brew --prefix libiconv)" >> "$GITHUB_ENV"
+          echo "$(brew --prefix libpq)/bin" >> "$GITHUB_PATH"
+          paths=""
+          for formula in openssl@3 libffi sqlite readline libpq libzip libsodium oniguruma icu4c jpeg-turbo webp freetype libpng libxml2 curl; do
+            paths="$(brew --prefix "$formula")/lib/pkgconfig:$paths"
+          done
+          echo "PKG_CONFIG_PATH=$paths" >> "$GITHUB_ENV"
+          echo "CPPFLAGS=-I$(brew --prefix gettext)/include" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$(brew --prefix gettext)/lib -Wl,-headerpad_max_install_names" >> "$GITHUB_ENV"
+        fi
         PATH="$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH"; export PATH
         openssl="$(brew --prefix openssl@3)"
         export CPPFLAGS="-I$openssl/include" LDFLAGS="-L$openssl/lib"
