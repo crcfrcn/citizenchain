@@ -88,7 +88,7 @@ pub(crate) struct AdminQrSignRequestInput {
     pub(crate) origin: Option<String>,
     pub(crate) domain: Option<String>,
     pub(crate) session_id: Option<String>,
-    institution_cid: Option<String>,
+    candidate_cid: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -173,7 +173,7 @@ pub(crate) async fn admin_auth_qr_sign_request(
     headers: axum::http::HeaderMap,
     Json(input): Json<AdminQrSignRequestInput>,
 ) -> impl IntoResponse {
-    if input.institution_cid.is_some() {
+    if input.candidate_cid.is_some() {
         return api_error(StatusCode::BAD_REQUEST, 1001, "当前入口从链上查询登录身份");
     }
     let origin = input.origin.unwrap_or_default().trim().to_string();
@@ -578,7 +578,7 @@ pub(crate) async fn admin_auth_qr_complete(
         }
     };
 
-    // 写入 QR 轮询结果,供网页端取回 access_token。 / Write the QR poll results for the web terminal to retrieve access_token.
+    // 保存回扫完成结果，供同一个浏览器会话读取。
     let challenge_id_for_result = input.challenge_id.trim().to_string();
     let qr_result = QrLoginResultRecord {
         personal: false,
@@ -689,9 +689,11 @@ pub(crate) async fn admin_auth_qr_result(
             Ok(session) => session,
             Err(response) => return response,
         };
-        let ctx = match current_context(&state, &session.context()).await {
-            Ok(ctx) => ctx,
-            Err(response) => return response,
+        let cid = session.institution_cid_number.clone();
+        let ctx = match state.db.institution(&cid, current_context(&state, &session.context())).await {
+            Ok(Ok(ctx)) => ctx,
+            Ok(Err(response)) => return response,
+            Err(error) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, &error),
         };
         return Json(ApiResponse {
             code: 0,
@@ -928,19 +930,23 @@ async fn merchant_start(
         ));
     }
     let wallet = crate::qr::parse_account_id_code(&input.identity_qr).map_err(merchant_error)?;
-    let institution = input
-        .institution_cid
-        .as_deref()
-        .ok_or_else(|| merchant_error("缺少机构 CID"))?;
-    let cid =
-        genesis::cid::number::validate_cid_number_format(institution).map_err(merchant_error)?;
-    auth.require_manager(&cid, &wallet).await?;
+    let verified = crate::authentication::personal::verify_wallet(&wallet).await?;
+    let institutions = verified.merchant_institutions(auth.genesis).await.map_err(merchant_error)?;
+    let candidates: Vec<_> = institutions.iter().map(|cid| LoginCandidate {
+        cid: cid.clone(), kind: LoginKind::Institution, name: None,
+    }).collect();
+    let cid = match select_merchant_institution(&institutions, input.candidate_cid.as_deref())? {
+        Some(cid) => cid,
+        None => return Ok(Json(ApiResponse {
+            code: 0, message: "ok".into(), data: json!({ "candidates": candidates }),
+        }).into_response()),
+    };
     let now = Utc::now().timestamp();
     let expires = now + MERCHANT_LOGIN_SECONDS;
     let (id, wire) =
         new_login_challenge(&auth.origin, &wallet, now, expires).map_err(merchant_error)?;
     auth.persistence()
-        .put_challenge(&id, &flow, &cid, &wallet, now, expires)
+        .put_challenge(&id, &flow, cid, &wallet, now, expires)
         .map_err(merchant_error)?;
     Ok(Json(ApiResponse {
         code: 0,
@@ -952,6 +958,22 @@ async fn merchant_start(
         }),
     })
     .into_response())
+}
+
+fn select_merchant_institution<'a>(
+    eligible: &'a [String], selected: Option<&str>,
+) -> Result<Option<&'a str>, Response> {
+    match (selected, eligible) {
+        (None, []) => {},
+        (None, [only]) => return Ok(Some(only)),
+        (None, _) => return Ok(None),
+        (Some(selected), _) => {
+            if let Some(cid) = eligible.iter().find(|cid| cid.as_str() == selected) {
+                return Ok(Some(cid));
+            }
+        }
+    }
+    Err(api_error(StatusCode::FORBIDDEN, 1003, "该钱包没有所选机构的现行主机管理岗位"))
 }
 
 async fn merchant_complete(
@@ -1051,6 +1073,16 @@ async fn merchant_result(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn merchant_choice_uses_only_current_chain_candidates() {
+        let candidates = vec!["first".to_owned(), "second".to_owned()];
+        assert!(select_merchant_institution(&[], None).is_err());
+        assert_eq!(select_merchant_institution(&candidates[..1], None).unwrap(), Some("first"));
+        assert_eq!(select_merchant_institution(&candidates, None).unwrap(), None);
+        assert_eq!(select_merchant_institution(&candidates, Some("second")).unwrap(), Some("second"));
+        assert!(select_merchant_institution(&candidates[..1], Some("second")).is_err());
+    }
 
     #[test]
     fn merchant_challenge_scope_binds_origin_and_browser_flow() {

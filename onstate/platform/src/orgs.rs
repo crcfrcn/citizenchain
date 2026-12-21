@@ -6466,6 +6466,12 @@ pub(crate) struct OrphanInstitution {
 }
 
 
+pub(crate) fn is_application_manager_role(code: &str) -> bool {
+    matches!(code.as_bytes(),
+        entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR | entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE
+    )
+}
+
 /// 链上应用主机按同一最终块核验选择机构及其主机管理员。
 pub async fn application_manager(
     cid: &str,
@@ -6475,7 +6481,5 @@ pub async fn application_manager(
     let parts = crate::cid::parse_cid_number_parts(cid).map_err(str::to_owned)?;
     let identity = crate::chain_runtime::identity_from_binding_parts(&parts.institution_code_text, Some(cid))?;
     let roles = fetch_active_assignments_at(&identity, view, Some(wallet)).await?;
-    Ok(roles.iter().any(|role| matches!(role.role_code.as_bytes(),
-        entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR | entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE
-    )))
+    Ok(roles.iter().any(|role| is_application_manager_role(&role.role_code)))
 }

@@ -1,8 +1,8 @@
 // 模块共用的主机登录页和自主登记挂载。
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Alert, ConfigProvider, Space } from 'antd';
-import { LoginView } from '../../../node/frontend/desktop/login';
+import { Alert, ConfigProvider } from 'antd';
+import { LoginPage, LoginView } from '../../../node/frontend/desktop/login';
 import { SigningExchange } from '../../../node/frontend/desktop/qr';
 import SelfRegistration, { type SelfRegistrationApi } from './self';
 import * as SharedSDK from '../../../onstate/platform/frontend/index';
@@ -77,22 +77,23 @@ function Screen() {
   const parameters = new URLSearchParams(location.search);
   const login = (cid?: string) => query('/login', cid ? { institutionCid: cid } : {});
   return <ConfigProvider><main className={signingUp ? 'registration-page' : undefined}>
-    {!signingUp && boot && !workspace && <h1>{boot.name}</h1>}
     {error && <Alert type="error" message={error}/>}
     {PrivateApplication && boot && !signingUp && boot.moduleId === 'private' &&
       <Suspense fallback={null}><PrivateApplication/></Suspense>}
     {PersonalApplication && boot && !signingUp && boot.moduleId === 'personal' &&
       <Suspense fallback={null}><PersonalApplication/></Suspense>}
-    {boot && !signingUp && !managingStaff && !workspace && <Space direction="vertical" size="middle">
+    {boot && !signingUp && !managingStaff && !workspace && <LoginPage title={boot.name} actions={<>
       {boot.signed && <a href={boot.workbench}>进入工作台</a>}
       {boot.signed && boot.links.map(([label,path]) => <a key={path} href={path}>{label}</a>)}
-      <LoginView merchant preferredInstitutionCid={parameters.get('institutionCid') ?? undefined}
+      <a href="/register">注册</a>
+      <a href="/staff">员工设备</a>
+    </>}>
+      <LoginView preferredInstitutionCid={parameters.get('institutionCid') ?? undefined}
         onMerchantLogin={path => {
           if (path === boot.workbench) location.assign(parameters.get('next') === 'staff' ? '/staff' : path);
         }} />
-      <a href="/register">注册</a>
-      <a href="/staff">员工设备</a>
-    </Space>}
+    </LoginPage>}
+    {boot && managingStaff && !workspace && <h1>{boot.name}</h1>}
     {boot && managingStaff && !workspace && (boot.signed
       ? <StaffManagement labels={boot.staff} workbench={boot.workbench}/>
       : <a href="/login?next=staff">登录机构主机</a>)}

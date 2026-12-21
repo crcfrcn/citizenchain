@@ -12,7 +12,7 @@ import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearSt
 import { directoryStyles, notice, WORKSPACE_INSET } from './controls';
 import { IdentityCidText, type CidMetaResult } from './codes';
 import { request } from './http';
-import { LoginView } from '../../../node/frontend/desktop/login';
+import { LoginPage, LoginView } from '../../../node/frontend/desktop/login';
 
 // 机构工作台类型。字段名与后端 workspace DTO 保持 snake_case。 / Type of institutional workbench. The field name and the back-end workspace DTO maintain snake_case.
 
@@ -856,20 +856,10 @@ function AppInner() {
           <Card bordered={false} style={{ width: 520, maxWidth: '92vw' }} loading />
         </Content>
       ) : !auth ? (
-        <Content
-          style={{
-            position: 'relative',
-            zIndex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 24,
-            minHeight: 'calc(100vh - 72px)',
-          }}
-        >
+        <LoginPage>
           <LoginView<AdminIdentifyResult> request={request} onAdminLogin={acceptLogin} confirmBinding={confirmNodeBinding}
             report={notice} renderCandidateCid={cid => <IdentityCidText value={cid} />} />
-        </Content>
+        </LoginPage>
       ) : (
         <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>
           <WorkspaceRouter

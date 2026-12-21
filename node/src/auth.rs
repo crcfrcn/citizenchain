@@ -495,8 +495,6 @@ pub mod login {
                 let scope_province_names = ctx.province_names();
                 let occupy_roles = super::guards::citizen_occupy_context(&state, &ctx, None)
                     .await.map(|current| current.roles).unwrap_or_default();
-                let capabilities = session.capabilities;
-                let workspace = session.workspace.clone();
                 let (family_name, given_name) = if let Some(view) = &view {
                     crate::authentication::header_person_name(&state.db, view, &ctx.person_cid).await
                 } else {
@@ -510,6 +508,22 @@ pub mod login {
                     tracing::warn!("session header institution name unavailable");
                     None
                 });
+                // A registry started after sign-in can publish the original workspace without replacing the session.
+                let (capabilities, workspace) = if view.is_some()
+                    && (crate::chain_runtime::is_tier1_registry(&ctx.institution_code)
+                        || crate::chain_runtime::is_subordinate_registry(&ctx.institution_code))
+                    && role_codes.iter().any(|role| !crate::local_roles::is_local(role))
+                {
+                    let capabilities = crate::modules::capability::capabilities_for(&state.modules, &ctx.institution_code);
+                    let workspace = crate::workspace::build_institution_workspace(
+                        &state.modules, &ctx.institution_code,
+                        short_name.as_deref().or(session.short_name.as_deref()),
+                        capabilities, session.workspace.workspace_modules.clone(),
+                    );
+                    (capabilities, workspace)
+                } else {
+                    (session.capabilities, session.workspace.clone())
+                };
                 ([(axum::http::header::CACHE_CONTROL, "no-store")], Json(ApiResponse {
                     code: 0,
                     message: "ok".to_string(),
@@ -2316,6 +2330,28 @@ pub mod personal {
     }
 
     impl VerifiedPersonalWallet {
+        pub(crate) async fn merchant_institutions(&self, genesis: [u8; 32]) -> Result<Vec<String>, String> {
+            if self.identity.genesis_hash != format!("0x{}", hex::encode(genesis)) {
+                return Err("节点创世链已改变".into());
+            }
+            let memberships = match &self.history {
+                PersonalHistory::Chain(view) => {
+                    let account = super::login::parse_account_id_bytes(&self.identity.wallet)
+                        .ok_or("invalid signer account")?;
+                    chain_runtime::find_active_memberships_at(view, account, &self.identity.cid).await?
+                }
+                #[cfg(test)]
+                PersonalHistory::Fixture => Vec::new(),
+            };
+            Ok(memberships.into_iter().filter(|entry| {
+                crate::institutions::is_application_manager_role(&entry.role_code)
+                    && chain_runtime::identity_from_binding_parts(
+                        &chain_runtime::institution_code_label(&entry.institution_code), Some(&entry.cid_number),
+                    ).is_ok_and(|identity| identity.entity_pallets.contains(&entry.owner))
+            }).map(|entry| entry.cid_number).collect::<std::collections::BTreeSet<_>>()
+                .into_iter().collect())
+        }
+
         pub(crate) async fn memberships(&self, db: &Db) -> Result<Vec<chain_runtime::ActiveMembership>, String> {
             match &self.history {
                 PersonalHistory::Chain(view) => {
@@ -2520,10 +2556,22 @@ pub mod personal {
                     Ok(admin) => admin,
                     Err(response) => return response,
                 };
-                match super::login::current_context(&state, &admin).await {
-                    Ok(ctx) => RecipientSession::Institution(ctx),
-                    Err(response) => return response,
-                }
+                let cid = admin.institution_cid_number.clone();
+                // Keep the wallet epoch, assignments and recipient handlers in the same institution database.
+                return match state.db.institution(&cid, async {
+                    let context = match super::login::current_context(&state, &admin).await {
+                        Ok(context) => context,
+                        Err(response) => return response,
+                    };
+                    request.extensions_mut().insert(RecipientSession::Institution(context));
+                    next.run(request).await
+                }).await {
+                    Ok(response) => response,
+                    Err(error) => {
+                        tracing::error!(%error, "institution recipient database unavailable");
+                        api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, "机构会话读取失败")
+                    },
+                };
             }
             Err(response) => return response,
         };

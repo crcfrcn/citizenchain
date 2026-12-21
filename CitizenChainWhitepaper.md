@@ -124,7 +124,7 @@
   </details>
 
 - <details>
-  <summary>9. 公民</summary>
+  <summary>9. 生态应用</summary>
 
   [9.1. 公民](#91公民)
   [9.2. 公民钱包](#92公民钱包)
@@ -844,7 +844,7 @@ crcfrcn/
 * 机构公民付出款由本机构有效账户管理员逐笔发起和签署，达到链上门槛后由 Runtime 结算。链上中国制备待签交易，提交已签交易，并查询状态、展示回执。<br><span class="whitepaper-en">An institution’s active account administrators initiate and sign each institutional Citizen Pay payout. The Runtime settles the payout once its on-chain quorum is met. OnState prepares transactions for signature, submits signed transactions, queries their status, and displays receipts.</span>
 
 ****
-# 9.公民<br><span class="whitepaper-heading-en">9. Citizen Products</span>
+# 9. 生态应用<br><span class="whitepaper-heading-en">9. Ecosystem Applications</span>
 
 <a id="91公民"></a>
 ## 9.1.公民<br><span class="whitepaper-heading-en">9.1. CitizenApp</span>

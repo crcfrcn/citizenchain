@@ -58,3 +58,31 @@ test('目录和重复封面移除保持在目录状态更新之前', () => {
   assert.ok(titleIndex > stripIndex);
   assert.ok(stateIndex > titleIndex);
 });
+
+test('白皮书目录指向唯一的正文锚点，公民付位于 8.6', () => {
+  const { JSDOM } = require('jsdom');
+  const { marked } = require('marked');
+  const markdown = readFileSync('../../CitizenChainWhitepaper.md', 'utf8');
+  const document: Document = new JSDOM(marked.parse(markdown)).window.document;
+  const names = [
+    'normalizeDocHeading', 'slugify', 'inferTocLevel', 'buildTocTree',
+    'shouldSkipTocHeading', 'getTocHeadingText', 'buildTocFromDom',
+  ];
+  const declarations = names.map(name => {
+    const fn = sourceFile.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === name);
+    assert.ok(fn, name);
+    return fn.getText(sourceFile);
+  });
+  const buildToc = new Function(ts.transpile(declarations.join('\n')) + '\nreturn buildTocFromDom;')();
+  buildToc(document.body, { key: 'whitepaper' });
+  const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('a[href^="#"]'));
+  assert.ok(links.length > 80);
+  for (const link of links) {
+    const id = decodeURIComponent(link.getAttribute('href')!.slice(1));
+    const matches = Array.from(document.querySelectorAll<HTMLElement>('[id]')).filter(element => element.id === id);
+    assert.equal(matches.length, 1, id);
+    assert.match(matches[0].tagName, /^H[23]$/, id);
+  }
+  assert.equal(document.getElementById('77公民付'), null);
+  assert.match(document.getElementById('86公民付')!.textContent!, /^8\.6\.公民付/);
+});

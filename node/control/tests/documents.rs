@@ -69,13 +69,56 @@ fn chapter_five_matches_current_module_groups() {
             assert!(!line.contains(title), "旧目录或标题残留：{line}");
         }
     }
-    assert!(source.contains("[7.7. 公民付](#77公民付)"));
+    assert!(source.contains("[8.6. 公民付](#86公民付)"));
     let exchange = source
         .split_once("### 5.7.4.跨链交易")
         .unwrap().1
         .split_once("### 5.7.5.公民付")
         .unwrap().0;
     assert!(exchange.contains("AssetConversion（29号）"));
+}
+
+#[test]
+fn whitepaper_contents_match_body_headings_and_anchors() {
+    use std::collections::HashSet;
+    let source = include_str!("../../../CitizenChainWhitepaper.md");
+    let (contents, body) = source.split_once("\n****\n").unwrap();
+    let heading_id = |text: &str| -> String {
+        text.split_whitespace()
+            .map(|word| word.chars().filter(|ch| ch.is_alphanumeric() || *ch == '-').collect::<String>())
+            .collect::<Vec<_>>()
+            .join("-")
+            .to_lowercase()
+    };
+    let headings: Vec<_> = body.lines().filter_map(|line| {
+        let (prefix, text) = line.split_once(' ')?;
+        if !matches!(prefix, "##" | "###") {
+            return None;
+        }
+        Some(text.split_once("<br>").unwrap().0)
+    }).collect();
+    let links: Vec<_> = contents.lines().filter_map(|line| {
+        let (label, fragment) = line.trim().strip_prefix('[')?.split_once("](#")?;
+        Some((label, fragment.strip_suffix(')').unwrap()))
+    }).collect();
+    assert_eq!(links.len(), headings.len(), "目录漏收或多收正文小节");
+
+    let mut ids = HashSet::new();
+    for ((label, fragment), heading) in links.into_iter().zip(headings) {
+        let label_without_spaces: String = label.chars().filter(|ch| !ch.is_whitespace()).collect();
+        let heading_without_spaces: String = heading.chars().filter(|ch| !ch.is_whitespace()).collect();
+        assert_eq!(label_without_spaces, heading_without_spaces, "目录标题或顺序不符");
+        assert_eq!(fragment, heading_id(heading), "目录锚点不符：{label}");
+        assert!(ids.insert(fragment), "重复目录锚点：{fragment}");
+    }
+
+    let mut explicit_ids = HashSet::new();
+    for line in body.lines() {
+        if let Some(id) = line.trim().strip_prefix("<a id=\"").and_then(|tag| tag.strip_suffix("\"></a>")) {
+            assert!(ids.contains(id), "正文保留了无对应小节的旧锚点：{id}");
+            assert!(explicit_ids.insert(id), "重复正文锚点：{id}");
+        }
+    }
 }
 
 #[test]

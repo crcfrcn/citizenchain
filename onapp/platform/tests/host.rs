@@ -159,19 +159,31 @@ async fn merchant_mounts_only_the_node_login_contract() {
     };
     let app = web::router(web::App::new(config, auth, Arc::new(Example)));
     let fixture = golden();
-    let request = |path: &str, origin: &str| Request::post(path)
+    let login_page = app.clone().oneshot(Request::get("/login")
+        .header(header::HOST, "app.example.invalid").body(Body::empty()).unwrap()).await.unwrap();
+    let cookie = login_page.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap();
+    let payload = json!({"identityQr":"synthetic","origin":"https://app.example.invalid","sessionId":"session"});
+    let mut fields: Vec<_> = payload.as_object().unwrap().keys().collect();
+    fields.sort();
+    assert_eq!(json!(fields), fixture["signRequestFields"]);
+    let request = |path: &str, origin: &str, data: &Value| Request::post(path)
         .header(header::HOST, "app.example.invalid")
         .header(header::ORIGIN, origin)
+        .header(header::COOKIE, cookie)
         .header(header::CONTENT_TYPE, "application/json")
-        .body(Body::from(r#"{"identityQr":"synthetic","institutionCid":"synthetic","origin":"https://app.example.invalid","sessionId":"session"}"#))
+        .body(Body::from(data.to_string()))
         .unwrap();
     let path = fixture["signRequest"].as_str().unwrap();
-    let response = app.clone().oneshot(request(path, "https://other.example.invalid")).await.unwrap();
+    let response = app.clone().oneshot(request(path, "https://other.example.invalid", &payload)).await.unwrap();
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
     assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+    let mut removed_field = payload.clone();
+    removed_field[fixture["removedSignRequestField"].as_str().unwrap()] = json!("synthetic");
+    let rejected = app.clone().oneshot(request(path, "https://app.example.invalid", &removed_field)).await.unwrap();
+    assert_eq!(rejected.status(), StatusCode::UNPROCESSABLE_ENTITY);
     for verb in ["challenge", "login"] {
         let path = format!("/api/onapp/{verb}");
-        let response = app.clone().oneshot(request(&path, "https://app.example.invalid")).await.unwrap();
+        let response = app.clone().oneshot(request(&path, "https://app.example.invalid", &payload)).await.unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND);
     }
 }

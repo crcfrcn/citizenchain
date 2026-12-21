@@ -217,10 +217,14 @@ function getTocHeadingText(heading: Element, doc: LocalDoc) {
 function buildTocFromDom(rootEl: HTMLElement, doc: LocalDoc) {
   const used = new Map<string, number>();
   const items: TocItem[] = [];
+  const explicitAnchors = doc.key === 'whitepaper'
+    ? new Map(Array.from(rootEl.querySelectorAll('a[id]:empty')).map(anchor => [anchor.id, anchor]))
+    : new Map<string, Element>();
   rootEl.querySelectorAll('h1, h2, h3').forEach((heading) => {
     const { text, subtitle } = getTocHeadingText(heading, doc);
     if (!text || shouldSkipTocHeading(text, doc)) return;
     const id = slugify(text, used);
+    explicitAnchors.get(id)?.removeAttribute('id');
     heading.id = id;
     const tagLevel = Number(heading.tagName.slice(1));
     items.push({

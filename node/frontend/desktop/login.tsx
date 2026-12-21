@@ -1,6 +1,6 @@
 // 所有模块使用相同的扫码登录界面和 HTTP 流程。
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Button, Input, Modal, Radio, Space, Typography, message } from 'antd';
+import { Button, Modal, Radio, Space, Typography, message } from 'antd';
 import { QrcodeOutlined } from '@ant-design/icons';
 import { CitizenSignaturePanel, parseSignedLoginPayload } from './qr';
 import { parseQrEnvelope } from '../client/citizenQr';
@@ -15,18 +15,21 @@ type LoginProps<Admin, Personal> = {
   onMerchantLogin?: (path: string) => void;
   confirmBinding?: (binding: Binding) => Promise<{accessToken: string; admin: Admin}>;
   preferredInstitutionCid?: string;
-  merchant?: boolean;
   renderCandidateCid?: (cid: string) => ReactNode;
   report?: {error: (error: unknown, fallback?: string) => unknown; warning: (text: string) => unknown};
 };
 
-type AdminQrSignRequestResult = {
-  candidates: {cid: string; kind: 'personal' | 'institution'; name?: string | null}[];
+type Candidate = {cid: string; kind: 'personal' | 'institution'; name?: string | null};
+type Challenge = {
+  candidates: Candidate[];
   challengeId: string;
   loginQrPayload: string;
   sessionId: string;
   expiresAt: number;
 };
+type StartResult = Challenge | { candidates: Candidate[] };
+type IdentityScan = { identityQr: string; origin: string; sessionId: string };
+type Choice = { candidates: Candidate[]; challenge: Challenge } | { candidates: Candidate[]; scan: IdentityScan };
 
 type LoginResult<Admin, Personal> = {
   status: 'SUCCESS' | 'PENDING' | 'EXPIRED' | 'BINDING_REQUIRED';
@@ -52,19 +55,13 @@ async function requestLogin<T>(path: string, init?: RequestInit): Promise<T> {
   return body.data as T;
 }
 
-function hasFinalStatus(error: unknown) {
-  if (!error || typeof error !== 'object' || !('status' in error)) return false;
-  const { status } = error;
-  return typeof status === 'number' && status >= 400 && status < 500 && status !== 429;
-}
-
 export function loginApi<Admin = never, Personal = never>(request: Request = requestLogin) {
   const post = <T,>(path: string, input: object) => request<T>(path, {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input),
   });
   return {
-    start: (input: {identityQr: string; origin: string; sessionId: string; institutionCid?: string}) =>
-      post<AdminQrSignRequestResult>('/api/admin/auth/qr/sign-request', input),
+    start: (input: IdentityScan & { candidateCid?: string }) =>
+      post<StartResult>('/api/admin/auth/qr/sign-request', input),
     complete: (input: {challengeId: string; sessionId: string; candidateCid: string; accountId: string;
       signature: string; response?: string}) => post<LoginResult<Admin, Personal>>('/api/admin/auth/qr/complete', input),
     result: (challengeId: string, sessionId: string) => {
@@ -81,17 +78,52 @@ function createSessionId(): string {
   return `sid-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
+export function LoginPage({ title, actions, children }: { title?: string; actions?: ReactNode; children: ReactNode }) {
+  return <section className="citizen-login-page">
+    <style>{`
+      body:has(.citizen-login-page) { margin: 0; }
+      .citizen-login-page {
+        background: linear-gradient(145deg, #0f172a, #134e4a 42%, #0f766e);
+        background-attachment: fixed;
+        font-family: system-ui, sans-serif;
+      }
+      .citizen-login-header {
+        box-sizing: border-box; height: 72px; padding-inline: clamp(12px, 4vw, 32px);
+        display: flex; align-items: center; justify-content: space-between; gap: 12px;
+        color: white; background: rgba(13,148,136,0.7);
+      }
+      .citizen-login-header h1 { margin: 0; font-size: clamp(18px, 3vw, 24px); }
+      .citizen-login-header nav { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px 16px; }
+      .citizen-login-header a { color: white; }
+      .citizen-login-stage {
+        box-sizing: border-box; min-height: calc(100svh - 72px);
+        display: grid; place-items: center; padding: 16px;
+      }
+      @media (max-width: 740px) {
+        .citizen-login-stage {
+          --signature-column-basis: 100%; --signature-column-min-width: 0;
+          --signature-divider-display: none; --signature-panel-gap: 20px;
+          --signature-frame-min-height: min(320px, 72vw);
+        }
+      }
+    `}</style>
+    {title && <header className="citizen-login-header">
+      <h1>{title}</h1>
+      {actions && <nav>{actions}</nav>}
+    </header>}
+    <div className="citizen-login-stage">{children}</div>
+  </section>;
+}
+
 export function LoginView<Admin = never, Personal = never>({
   request = requestLogin, onAdminLogin, onPersonalLogin, onMerchantLogin, confirmBinding,
-  preferredInstitutionCid, merchant = false, renderCandidateCid, report,
+  preferredInstitutionCid, renderCandidateCid, report,
 }: LoginProps<Admin, Personal>) {
-  const [institutionCid, setInstitutionCid] = useState(preferredInstitutionCid ?? '');
-  const [walletCode, setWalletCode] = useState('');
-  const [manualResponse, setManualResponse] = useState('');
+  const merchant = !!onMerchantLogin;
   const notice = report ?? defaultNotice;
   const api = useMemo(() => loginApi<Admin, Personal>(request), [request]);
-  const [pendingChoice, setPendingChoice] = useState<AdminQrSignRequestResult | null>(null);
-  const [pendingQrLogin, setPendingQrLogin] = useState<AdminQrSignRequestResult | null>(null);
+  const [pendingChoice, setPendingChoice] = useState<Choice | null>(null);
+  const [pendingQrLogin, setPendingQrLogin] = useState<Challenge | null>(null);
   const [now, setNow] = useState(() => Math.floor(Date.now() / 1000));
   const remainingSeconds = pendingQrLogin ? Math.max(0, pendingQrLogin.expiresAt - now) : 0;
   const [selectedCandidateId, setSelectedCandidateId] = useState('');
@@ -117,7 +149,7 @@ export function LoginView<Admin = never, Personal = never>({
   // 登录第 1 步只收账户码：管理员私钥保管在离线的 CitizenWallet，账户码由它自己就能 / Log in step 1 Only receive the account code: the administrator's private key is kept in the offline CitizenWallet, and the account code can be done by itself.
   // 出示，不需要联网热钱包参与。CID 与管理员姓名一律由链上反查，不信二维码自述。 / Show it, you don't need to participate in the online hot wallet. CID and the administrator's name are all checked on the chain. If you don't believe the QR code, it will be self-reported.
   const onScanIdentity = useCallback(async (raw: string) => {
-    if (creating.current || (merchant && !institutionCid.trim())) return;
+    if (creating.current) return;
     creating.current = true;
     setChallengeLoading(true);
     try {
@@ -129,22 +161,24 @@ export function LoginView<Admin = never, Personal = never>({
       }
       const sessionId = createSessionId();
       const origin = window.location.origin;
-      const challenge = await api.start({
-        identityQr: raw,
-        origin,
-        sessionId,
-        ...(merchant ? { institutionCid: institutionCid.trim() } : {}),
-      });
-      const first = challenge.candidates[0];
+      const scan = { identityQr: raw, origin, sessionId };
+      const result = await api.start(scan);
+      const first = result.candidates[0];
+      if (!first) throw new Error('当前账户没有可登录的身份');
+      const preferred = result.candidates.find(candidate => candidate.cid === preferredInstitutionCid);
+      if (!('challengeId' in result)) {
+        setSelectedCandidateId(preferred?.cid ?? '');
+        setPendingChoice({ candidates: result.candidates, scan });
+        return;
+      }
       const timestamp = Math.floor(Date.now() / 1000);
-      if (challenge.expiresAt <= timestamp) throw new Error('二维码已过期，请重新识别账户码');
-      const preferred = challenge.candidates.find(candidate => candidate.cid === preferredInstitutionCid);
-      setSelectedCandidateId(preferred?.cid ?? first?.cid ?? '');
-      if (challenge.candidates.length === 1 && (merchant || first?.kind === 'personal')) {
+      if (result.expiresAt <= timestamp) throw new Error('二维码已过期，请重新识别账户码');
+      setSelectedCandidateId(preferred?.cid ?? first.cid);
+      if (result.candidates.length === 1 && (merchant || first.kind === 'personal')) {
         setNow(timestamp);
-        setPendingQrLogin(challenge);
+        setPendingQrLogin(result);
       } else {
-        setPendingChoice(challenge);
+        setPendingChoice({ candidates: result.candidates, challenge: result });
       }
     } catch (err) {
       notice.error(err, '账户码读取失败');
@@ -153,10 +187,9 @@ export function LoginView<Admin = never, Personal = never>({
       creating.current = false;
       setChallengeLoading(false);
     }
-  }, [api, institutionCid, merchant, notice, preferredInstitutionCid]);
+  }, [api, merchant, notice, preferredInstitutionCid]);
 
   const resetIdentityScan = () => {
-    setManualResponse('');
     setPendingQrLogin(null);
     setSelectedCandidateId('');
   };
@@ -223,19 +256,34 @@ export function LoginView<Admin = never, Personal = never>({
   }, [api, confirmBinding, finishLogin, finishPersonalLogin, merchant, notice, onMerchantLogin, pendingQrLogin, selectedCandidateId]);
 
   const cancelChoice = () => {
+    if (creating.current) return;
     setPendingChoice(null);
     setSelectedCandidateId('');
   };
-  const confirmChoice = () => {
-    if (!pendingChoice || !selectedCandidateId) return;
-    const timestamp = Math.floor(Date.now() / 1000);
-    if (pendingChoice.expiresAt <= timestamp) {
-      cancelChoice();
-      return;
+  const confirmChoice = async () => {
+    if (!pendingChoice || !selectedCandidateId || creating.current) return;
+    creating.current = true;
+    setChallengeLoading(true);
+    try {
+      const result = 'challenge' in pendingChoice ? pendingChoice.challenge
+        : await api.start({ ...pendingChoice.scan, candidateCid: selectedCandidateId });
+      const timestamp = Math.floor(Date.now() / 1000);
+      if (!('challengeId' in result) || result.expiresAt <= timestamp) {
+        throw new Error('二维码已过期，请重新识别账户码');
+      }
+      if (!result.candidates.some(candidate => candidate.cid === selectedCandidateId)) {
+        throw new Error('登录身份已变化，请重新识别账户码');
+      }
+      setNow(timestamp);
+      setPendingQrLogin(result);
+    } catch (error) {
+      notice.error(error, '登录挑战生成失败');
+      setSelectedCandidateId('');
+    } finally {
+      setPendingChoice(null);
+      creating.current = false;
+      setChallengeLoading(false);
     }
-    setNow(timestamp);
-    setPendingQrLogin(pendingChoice);
-    setPendingChoice(null);
   };
 
   // 倒计时只读服务端截止时间；网络重试不会延长挑战的有效期。 / The countdown is read-only server deadline; network retry will not extend the validity of the challenge.
@@ -250,56 +298,12 @@ export function LoginView<Admin = never, Personal = never>({
     notice.warning('二维码已过期，请重新识别账户码');
   }, [notice, pendingQrLogin, remainingSeconds]);
 
-  // QR 后台轮询 effect / QR background polling effect
-  useEffect(() => {
-    if (!pendingQrLogin || scanSubmitting || merchant) return;
-    let cancelled = false;
-    let polling = false;
-    const timer = window.setInterval(async () => {
-      if (cancelled || polling) return;
-      polling = true;
-      try {
-        const status = await api.result(
-          pendingQrLogin.challengeId,
-          pendingQrLogin.sessionId,
-        );
-        if (cancelled) return;
-        if (status.status === 'PENDING') return;
-        if (status.status === 'EXPIRED') {
-          window.clearInterval(timer);
-          notice.warning('二维码已过期，请重新识别账户码');
-          setPendingQrLogin(null);
-          return;
-        }
-        if (status.status === 'SUCCESS' && status.accessToken && status.personal) {
-          finishPersonalLogin(status.accessToken, status.personal);
-        } else if (status.status === 'SUCCESS' && status.accessToken && status.admin) {
-          finishLogin(status.accessToken, status.admin);
-        }
-      } catch (error) {
-        if (cancelled) return;
-        if (hasFinalStatus(error)) {
-          window.clearInterval(timer);
-          setPendingQrLogin(null);
-          notice.error(error, '登录状态查询失败，请重新识别账户码');
-        }
-        // 网络暂时失败或限流时沿用轮询；参数及鉴权拒绝不能无限重试。 / When the network temporarily fails or the flow is limited, the polling will be followed; parameters and authentication rejections cannot be retried indefinitely.
-      } finally {
-        polling = false;
-      }
-    }, 1200);
-    return () => {
-      cancelled = true;
-      window.clearInterval(timer);
-    };
-  }, [api, finishLogin, finishPersonalLogin, merchant, notice, pendingQrLogin, scanSubmitting]);
-
   return (
-    <div
+    <div data-citizen-login-card
       style={{
-        width: 'var(--login-card-width, 780px)',
-        maxWidth: 'var(--login-card-max-width, 95vw)',
-        background: 'var(--login-card-background, rgba(255,255,255,0.92))',
+        boxSizing: 'border-box',
+        width: 'min(100%, 780px)',
+        background: 'rgba(255,255,255,0.92)',
         backdropFilter: 'blur(20px)',
         borderRadius: 20,
         boxShadow: '0 8px 40px rgba(0,0,0,0.12), 0 1px 3px rgba(0,0,0,0.06)',
@@ -310,8 +314,8 @@ export function LoginView<Admin = never, Personal = never>({
       {/* 登录卡片顶部 / Login to the top of the card */}
       <div
         style={{
-          background: 'var(--login-card-header-background, linear-gradient(135deg, #0d9488 0%, #0f766e 50%, #115e59 100%))',
-          padding: 'var(--login-card-header-padding, 28px 32px)',
+          background: 'linear-gradient(135deg, #0d9488 0%, #0f766e 50%, #115e59 100%)',
+          padding: '28px clamp(12px, 4vw, 32px)',
           textAlign: 'center',
         }}
       >
@@ -342,13 +346,7 @@ export function LoginView<Admin = never, Personal = never>({
       </div>
 
       {/* 登录内容区域 / Log in to the content area */}
-      <div style={{ padding: 'var(--login-card-body-padding, 32px 36px 36px)' }}>
-        {merchant && !pendingQrLogin && <Space direction="vertical" style={{ width: '100%', marginBottom: 16 }}>
-          <label>机构 CID<Input value={institutionCid} onChange={event => setInstitutionCid(event.currentTarget.value)} /></label>
-          <label>钱包码<Input.TextArea value={walletCode} onChange={event => setWalletCode(event.currentTarget.value)} /></label>
-          <Button type="primary" loading={challengeLoading} disabled={!institutionCid.trim() || !walletCode.trim()}
-            onClick={() => void onScanIdentity(walletCode.trim())}>生成登录挑战码</Button>
-        </Space>}
+      <div style={{ padding: '32px clamp(12px, 4vw, 36px) 36px' }}>
         <CitizenSignaturePanel
           qrTitle={pendingQrLogin ? '定向登录二维码' : '登录请求'}
           qrValue={pendingQrLogin?.loginQrPayload}
@@ -368,35 +366,32 @@ export function LoginView<Admin = never, Personal = never>({
           onPrimaryAction={resetIdentityScan}
           scannerButtonText={pendingQrLogin ? '扫描签名响应' : '识别账户码'}
           scannerRequiresQr={pendingQrLogin !== null}
-          scannerDisabled={(merchant && !institutionCid.trim()) || challengeLoading || scanSubmitting || !!pendingChoice || (pendingQrLogin !== null && remainingSeconds === 0)}
+          scannerDisabled={challengeLoading || scanSubmitting || !!pendingChoice || (pendingQrLogin !== null && remainingSeconds === 0)}
           scannerLoading={challengeLoading || scanSubmitting}
           onDetected={pendingQrLogin ? onCompleteSignedLogin : onScanIdentity}
           onScannerError={(msg) => notice.error(msg)}
         />
-        {merchant && pendingQrLogin && <label>签名回执
-          <Input.Search enterButton="提交签名" value={manualResponse} loading={scanSubmitting}
-            onChange={event => setManualResponse(event.currentTarget.value)}
-            onSearch={value => { if (value.trim()) void onCompleteSignedLogin(value.trim()); }} />
-        </label>}
         <Modal
           title="选择登录身份"
           open={!!pendingChoice}
           onCancel={cancelChoice}
           footer={[
-            <Button key="cancel" onClick={cancelChoice}>
+            <Button key="cancel" disabled={challengeLoading} onClick={cancelChoice}>
               取消
             </Button>,
             <Button
               key="confirm"
               type="primary"
               disabled={!selectedCandidateId}
-              onClick={confirmChoice}
+              loading={challengeLoading}
+              onClick={() => void confirmChoice()}
             >
               确认选择
             </Button>,
           ]}
         >
           <Radio.Group
+            disabled={challengeLoading}
             value={selectedCandidateId}
             onChange={(event) => setSelectedCandidateId(event.target.value)}
             style={{ width: '100%' }}

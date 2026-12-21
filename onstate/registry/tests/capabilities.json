@@ -3,6 +3,7 @@
     "code": "FRG",
     "owner": "registry",
     "kind": "registry",
+    "tabs": ["公民", "个体经营", "合伙企业", "股权公司", "股份公司", "公益组织", "注册协会", "教育机构", "公权机构", "地址库", "市注册局", "联邦注册局"],
     "flags": [
       "canViewCitizens",
       "canViewInstitutions",

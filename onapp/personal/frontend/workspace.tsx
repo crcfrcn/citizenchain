@@ -1,9 +1,9 @@
 import { Button, ConfigProvider } from 'antd';
-import { useEffect, useId, useState, type CSSProperties } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { cidTheme } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { AuthProvider, useAuthContext } from '../../../onstate/platform/frontend/auth';
 import type { PersonalAuth, PersonalIdentity } from '../../../onstate/platform/frontend/auth';
-import { LoginView } from '../../../node/frontend/desktop/login';
+import { LoginPage, LoginView } from '../../../node/frontend/desktop/login';
 import { notice } from '../../../onstate/platform/frontend/controls';
 import { ApplicationCitizenPayPanel as CitizenPayPanel } from '../../../onstate/platform/frontend/modules';
 
@@ -109,15 +109,9 @@ function PersonalLogin() {
     return () => controller.abort();
   }, [personalAuth]);
 
-  if (!personalAuth) return <ConfigProvider theme={cidTheme}>
-    <section className="onapp-scan-page onapp-personal-login" style={{
-      '--personal-login-accent': cidTheme.token?.colorPrimary,
-      fontFamily: cidTheme.token?.fontFamily,
-    } as CSSProperties}>
-      <header><h1>个人应用</h1></header>
-      <LoginView<never, PersonalIdentity> request={request} report={notice} onPersonalLogin={setPersonalAuth} />
-    </section>
-  </ConfigProvider>;
+  if (!personalAuth) return <LoginPage title="个人应用">
+    <LoginView<never, PersonalIdentity> request={request} report={notice} onPersonalLogin={setPersonalAuth} />
+  </LoginPage>;
   return <ConfigProvider theme={cidTheme}><section className="onapp-personal-workspace" style={{
     boxSizing: 'border-box', height: '100dvh', display: 'flex', flexDirection: 'column',
     overflow: 'hidden', background: 'linear-gradient(145deg, #0f172a, #134e4a 42%, #0f766e)',

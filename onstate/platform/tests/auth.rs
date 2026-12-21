@@ -61,6 +61,81 @@ macro_rules! auth_tests {
         }
 
         #[tokio::test]
+        #[ignore = "使用独立 PostgreSQL 实例验收机构会话分库"]
+        async fn citizenpay_recipient_keeps_verified_institution_scope_for_handler() {
+            use crate::authentication::login::{AdminRole, AdminSession, NodeInstitutionBinding};
+            use axum::{Extension, middleware, routing::get};
+            let url = std::env::var("ONSTATE_TEST_ROUTED_DATABASE_URL").unwrap();
+            let config = url.parse::<postgres::Config>().unwrap();
+            assert_eq!(config.get_dbname(), Some("onstate_test_recipient"));
+            let store = onpsql::Store::open(&url, true).unwrap();
+            let db = Db::from_pool(store.clone()).unwrap();
+            let cid = format!(
+                "GZ018-CREG{}-000000001-2026",
+                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false),
+            );
+            let now = Utc::now();
+            let session = AdminSession {
+                wallet_epoch: "1".into(), person_cid: crate::testing::person_cid(),
+                token: "fixture-pay-recipient".into(), account_id: format!("0x{}", "11".repeat(32)),
+                institution_code: "CREG".into(), institution_cid_number: cid.clone(),
+                admin_level: Some("CITY".into()), family_name: String::new(), given_name: String::new(),
+                short_name: None, capabilities: crate::modules::capability::EMPTY,
+                workspace: crate::workspace::InstitutionWorkspace {
+                    workspace_kind: crate::workspace::WorkspaceKind::Public,
+                    workspace_title: "fixture".into(), workspace_sections: vec![], workspace_modules: vec![],
+                },
+                setup_required: false, expires_at: now + chrono::Duration::minutes(5), last_active_at: now,
+            };
+            let binding = NodeInstitutionBinding {
+                binding_id: "fixture-recipient-binding".into(), candidate_id: "fixture-recipient-candidate".into(),
+                institution_code: session.institution_code.clone(), institution_cid_number: cid.clone(),
+                bound_account_id: session.account_id.clone(), bound_at: now, status: "ACTIVE".into(),
+            };
+            let institution = store.institution(&cid).unwrap();
+            let database_name = |conn: &mut postgres::Client| {
+                conn.query_one("SELECT current_database()", &[]).map(|row| row.get::<_, String>(0))
+                    .map_err(|error| error.to_string())
+            };
+            let expected = institution.with_client(database_name).unwrap();
+            assert_ne!(expected, store.control().with_client(database_name).unwrap());
+            store.control().with_client(|conn| {
+                crate::authentication::repo::upsert_active_node_binding_conn(conn, &binding)
+            }).unwrap();
+            institution.with_client(|conn| {
+                crate::authentication::repo::upsert_active_node_binding_conn(conn, &binding)?;
+                crate::authentication::repo::insert_admin_session_conn(conn, &session)
+            }).unwrap();
+            store.bind_session(&admin_session_token_hash(&session.token), &cid, session.expires_at).unwrap();
+            let context = session.context().with_roles(vec![AdminRole {
+                code: "REGISTRAR".into(), province: None, city: None, town: None,
+            }]);
+            *db.role_snapshot.lock().unwrap() = Some(context);
+            let state = AppState {
+                db: db.clone(), rate_limiter: std::sync::Arc::new(crate::LocalRateLimiter::new()),
+                modules: std::sync::Arc::new(crate::modules::ModuleCatalog::new(None)),
+            };
+            let handler = move |Extension(session): Extension<RecipientSession>| {
+                let db = db.clone();
+                let expected = expected.clone();
+                let cid = cid.clone();
+                async move {
+                    assert!(matches!(session, RecipientSession::Institution(ctx) if ctx.institution_cid_number == cid));
+                    assert_eq!(db.with_client(database_name).unwrap(), expected);
+                    axum::Json(json!({"database":"institution"}))
+                }
+            };
+            let app = Router::new().route("/api/citizenpay/context", get(handler))
+                .route_layer(middleware::from_fn_with_state(state.clone(), require_recipient_session));
+            let (status, body) = personal_request(&app, "/api/citizenpay/context", None, Some(&session.token)).await;
+            assert_eq!(status, StatusCode::OK);
+            assert_eq!(body["database"], "institution");
+            state.db.role_snapshot.lock().unwrap().as_mut().unwrap().wallet_epoch = "changed".into();
+            let (status, _) = personal_request(&app, "/api/citizenpay/context", None, Some(&session.token)).await;
+            assert_eq!(status, StatusCode::UNAUTHORIZED);
+        }
+
+        #[tokio::test]
         #[ignore = "由控制台交付候选 Wasm 执行记录、隔离 WSS 和 PostgreSQL"]
         async fn personal_login_replays_candidate_runtime_rebindings() {
             use codec::DecodeAll;

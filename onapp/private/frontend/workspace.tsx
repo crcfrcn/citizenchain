@@ -8,7 +8,7 @@ import { AuthProvider, useAdminLoginSession, useAuth, useAuthContext, usePasskey
 import type { AdminAuth, AdminIdentifyResult } from "../../../onstate/platform/frontend/auth";
 import { AccountManageSection } from "../../../onstate/platform/frontend/accounts";
 
-import { LoginView } from '../../../node/frontend/desktop/login';
+import { LoginPage, LoginView } from '../../../node/frontend/desktop/login';
 import { request } from '../../../onstate/platform/frontend/http';
 import { IdentityCidText } from '../../../onstate/platform/frontend/codes';
 import { notice } from '../../../onstate/platform/frontend/controls';
@@ -61,12 +61,11 @@ function PrivateLogin() {
   const { logout } = useAuthContext();
   const acceptLogin = useAdminLoginSession();
   const { busy, register } = usePasskeyRegistration();
-  if (!auth) return <section className="onapp-scan-page">
-    <header><h1>私权机构</h1><a href="/register">注册</a></header>
+  if (!auth) return <LoginPage title="私权机构" actions={<a href="/register">注册</a>}>
     <LoginView<AdminIdentifyResult> request={request} onAdminLogin={acceptLogin} report={notice}
       renderCandidateCid={cid => <IdentityCidText value={cid} />}
       preferredInstitutionCid={new URLSearchParams(window.location.search).get("institutionCid") ?? undefined} />
-  </section>;
+  </LoginPage>;
   if (auth.setupRequired) {
     return <><h1>私权机构</h1><Button type="primary" loading={busy} onClick={() => void register()}>设置密钥</Button>
       <Button onClick={logout}>退出</Button></>;

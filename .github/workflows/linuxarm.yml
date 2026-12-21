@@ -198,6 +198,7 @@ jobs:
         node --test onstate/platform/tests/structure.test.mjs
         npm --prefix onstate/platform/frontend test -- -t '实际IIFE装载'
         npm --prefix node/frontend test
+        npm --prefix node/frontend run test:local-doc
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
         cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onstate --lib

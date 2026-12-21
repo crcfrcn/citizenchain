@@ -1344,6 +1344,25 @@ pub mod chain_runtime {
         institution_accounts_lookup_at(institution_code, cid_number, &finalized).await
     }
 
+    const HISTORIC_PAY_ACCOUNT_NAME: &[u8] = "费用账户".as_bytes();
+
+    /// The historical name is a paying account only if its address matches the CID.
+    pub fn is_registered_pay_account(cid: &[u8], name: &[u8], address: &[u8]) -> bool {
+        (name == genesis::accounts::RESERVED_NAME_PAY || name == HISTORIC_PAY_ACCOUNT_NAME)
+            && genesis::accounts::is_institution_pay_account(
+                cid, address, genesis::core_const::CC58_FORMAT,
+            )
+    }
+
+    fn registered_account_kind<'a>(
+        cid: &'a [u8], name: &'a [u8], address: &[u8],
+    ) -> Option<genesis::accounts::AccountKind<'a>> {
+        if name == HISTORIC_PAY_ACCOUNT_NAME && is_registered_pay_account(cid, name, address) {
+            return Some(genesis::accounts::AccountKind::InstitutionPay { cid_number: cid });
+        }
+        genesis::accounts::institution_kind_by_name(cid, name)
+    }
+
     pub async fn institution_accounts_lookup_at(
         institution_code: &[u8; 4],
         cid_number: &str,
@@ -1385,7 +1404,7 @@ pub mod chain_runtime {
             let info = RawInstitutionAccountInfo::decode(&mut raw)
                 .map_err(|e| format!("decode institution account info failed: {e}"))?;
             core::str::from_utf8(&account_name).map_err(|_| "invalid account name UTF-8")?;
-            let kind = genesis::accounts::institution_kind_by_name(&cid, &account_name)
+            let kind = registered_account_kind(&cid, &account_name, &info.address)
                 .ok_or("invalid institution account name in chain registration")?;
             if cid.as_slice() != cid_number.as_bytes()
                 || kind.derive(genesis::core_const::CC58_FORMAT) != info.address
@@ -1745,6 +1764,31 @@ pub mod chain_runtime {
     #[cfg(test)]
     mod tests {
         chain_tests!(chain_runtime);
+
+        #[test]
+        fn historic_pay_label_is_read_using_the_registered_cid_and_address() {
+            use super::*;
+            use genesis::accounts::AccountKind;
+            let cid = b"test-institution";
+            let cc58 = genesis::core_const::CC58_FORMAT;
+            let pay = AccountKind::InstitutionPay { cid_number: cid }.derive(cc58);
+            let custom = AccountKind::InstitutionNamed {
+                cid_number: cid, account_name: HISTORIC_PAY_ACCOUNT_NAME,
+            }.derive(cc58);
+            assert!(is_registered_pay_account(cid, HISTORIC_PAY_ACCOUNT_NAME, &pay));
+            assert!(is_registered_pay_account(cid, genesis::accounts::RESERVED_NAME_PAY, &pay));
+            assert!(!is_registered_pay_account(b"other-institution", HISTORIC_PAY_ACCOUNT_NAME, &pay));
+            assert!(!is_registered_pay_account(cid, HISTORIC_PAY_ACCOUNT_NAME, &custom));
+            assert!(!is_registered_pay_account(cid, b"arbitrary-name", &pay));
+            assert!(matches!(
+                registered_account_kind(cid, HISTORIC_PAY_ACCOUNT_NAME, &pay),
+                Some(AccountKind::InstitutionPay { .. })
+            ));
+            assert!(matches!(
+                registered_account_kind(cid, HISTORIC_PAY_ACCOUNT_NAME, &custom),
+                Some(AccountKind::InstitutionNamed { .. })
+            ));
+        }
     }
 
     // 资金治理读取始终固定finalized；仅解释所属模块公开的SCALE存储，不保存影子资金账。

@@ -87,7 +87,7 @@ describe('当前会话的密钥状态与工作台首屏', () => {
     const workspace = vi.spyOn(loader, 'workspaceView').mockReturnValue((() => {
       workspaceRenders++; return React.createElement('div', null, 'fixture-workspace');
     }) as never);
-    vi.doMock('../../../node/frontend/desktop/login', () => ({ LoginView: ({onAdminLogin}: {
+    vi.doMock('../../../node/frontend/desktop/login', async original => ({ ...await original<typeof import('../../../node/frontend/desktop/login')>(), LoginView: ({onAdminLogin}: {
       onAdminLogin: (receipt: typeof auth) => void;
     }) => {
       return React.createElement('button', { onClick: () => onAdminLogin({ ...auth, setupRequired: true }) }, 'fixture-login');
@@ -134,7 +134,7 @@ describe('宿主登录后顶部入口', () => {
     const root = createRoot(document.getElementById('root')!);
     const auth = { walletEpoch:'1',personCid:'fixture-person',roleCodes:['REGISTRAR'],scopeProvinceNames:['贵州省'], setupRequired: false, accessToken: 'key-session', accountId: 'key-account', institutionCidNumber: 'key-institution', institutionCode: 'FRG', familyName: '测', givenName: '试', workspace: { workspace_kind: 'registry' } };
     vi.doMock('./modules', async original => ({ ...await original<typeof import('./modules')>(), initializeModules: async () => {}, workspaceView: () => () => React.createElement('span', null, '业务工作台') }));
-    vi.doMock('../../../node/frontend/desktop/login', () => ({ LoginView: ({onAdminLogin}: {
+    vi.doMock('../../../node/frontend/desktop/login', async original => ({ ...await original<typeof import('../../../node/frontend/desktop/login')>(), LoginView: ({onAdminLogin}: {
       onAdminLogin: (receipt: typeof auth) => void;
     }) => { return React.createElement('button', { onClick: () => onAdminLogin(auth) }, '测试登录');
     } }));

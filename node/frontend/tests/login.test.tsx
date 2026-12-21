@@ -1,6 +1,32 @@
 import { existsSync } from 'node:fs';
-import { describe, expect, it, vi } from 'vitest';
+import { createRequire } from 'node:module';
+import { dirname, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterAll, describe, expect, it, vi } from 'vitest';
 declare const __SIGNING_QR_LIFETIME_SECONDS__: number;
+
+// Ant Design 的 CommonJS 入口在工作台目录，和节点测试渲染器共用同一份 React。
+const nodeRequire = createRequire(import.meta.url);
+const browserRequire = createRequire(resolve(dirname(fileURLToPath(import.meta.url)), '../../../onstate/platform/frontend/package.json'));
+const reactCopies = new Map<string, NodeModule | undefined>();
+for (const dependency of ['react', 'react-dom']) {
+    try {
+        const browserEntry = browserRequire.resolve(dependency);
+        const nodeEntry = nodeRequire.resolve(dependency);
+        if (browserEntry === nodeEntry) continue;
+        nodeRequire(dependency);
+        reactCopies.set(browserEntry, nodeRequire.cache[browserEntry]);
+        nodeRequire.cache[browserEntry] = nodeRequire.cache[nodeEntry];
+    } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'MODULE_NOT_FOUND') throw error;
+    }
+}
+afterAll(() => {
+    for (const [entry, previous] of reactCopies) {
+        if (previous) nodeRequire.cache[entry] = previous;
+        else delete nodeRequire.cache[entry];
+    }
+});
 
 // 合成二维码只用于前端协议与并发边界回归；真实密码学由Runtime/冷钱包测试覆盖。 / Synthetic QR code is only used for front-end protocol and concurrent boundary regression testing; real cryptography is covered by Runtime/cold wallet testing.
 describe('节点统一扫码登录与二维码传输', () => {
@@ -8,7 +34,7 @@ describe('节点统一扫码登录与二维码传输', () => {
     const bytes = (hex: string) => Uint8Array.from(Buffer.from(hex.slice(2), 'hex'));
     const encode = (value: ArrayLike<number>) => Buffer.from(value).toString('base64url');
     // 登录组件随两个浏览器宿主编译，纯节点前端独立运行时可能没有工作台依赖。
-    const browserDependencies = new URL('../../../onstate/platform/frontend/node_modules/antd/package.json', import.meta.url);
+    const browserDependencies = resolve(dirname(fileURLToPath(import.meta.url)), '../../../onstate/platform/frontend/node_modules/antd/package.json');
     const browserTest = process.env.ONSTATE_TEST_DOM && existsSync(browserDependencies) ? it : it.skip;
     async function signaturePage(mockNotice = false) {
         vi.doUnmock('../../../onstate/platform/frontend/controls');
@@ -95,9 +121,9 @@ describe('节点统一扫码登录与二维码传输', () => {
         } finally { vi.doUnmock('../../../onstate/platform/frontend/controls'); await c.disposePage(); }
     }, 15000);
 
-    browserTest('经营模块使用同一挑战和签名接口，回执只交回当前工作台', async () => {
+    for (const moduleName of ['途遇餐饮', '途遇酒店', '途遇票务', '途遇活动', '途遇厂家']) browserTest(`${moduleName}只用账户扫码、挑战签名和回扫登录`, async () => {
         const c = await signaturePage(true);
-        const { LoginView } = await import('../desktop/login');
+        const { LoginPage, LoginView } = await import('../desktop/login');
         const origin = window.location.origin;
         const wallet = account(4);
         const cid = 'NX013-SFGY1-937676656-2026';
@@ -108,7 +134,8 @@ describe('节点统一扫码登录与二维码传输', () => {
         c.fetcher.mockImplementation(async (path, init) => {
             const body = JSON.parse(String(init?.body));
             if (path === '/api/admin/auth/qr/sign-request') {
-                expect(body).toMatchObject({ origin, institutionCid: cid });
+                expect(Object.keys(body).sort()).toEqual(['identityQr', 'origin', 'sessionId']);
+                expect(body).toMatchObject({ origin });
                 sessionId = body.sessionId;
                 return new Response(JSON.stringify({code:0,data:{
                     challengeId:'merchant-fixture',sessionId,expiresAt,
@@ -124,12 +151,19 @@ describe('节点统一扫码登录与二维码传输', () => {
         });
         try {
             await c.React.act(async () => c.root.render(
-                <LoginView merchant preferredInstitutionCid={cid} onMerchantLogin={receipt} report={report} />,
+                <LoginPage title={moduleName}>
+                    <LoginView onMerchantLogin={receipt} report={report} />
+                </LoginPage>,
             ));
+            expect(document.querySelector('.citizen-login-stage > [data-citizen-login-card]')).toBeTruthy();
+            expect(document.querySelector('.citizen-login-header h1')?.textContent).toBe(moduleName);
+            expect(document.querySelector('[data-citizen-login-card] input, [data-citizen-login-card] textarea')).toBeNull();
+            expect(document.body.textContent).not.toContain('生成登录挑战码');
             await c.click('识别账户码');
             await c.React.act(async () => { await c.camera.detect!(JSON.stringify({p:'QR_V1',k:5,b:{n:wallet}})); });
             await c.flush();
             expect(document.body.textContent).not.toContain('选择登录身份');
+            expect(document.body.textContent).not.toContain('签名回执');
             await c.click('扫描签名响应');
             await c.React.act(async () => { await c.camera.detect!(JSON.stringify({
                 p:'QR_V1',k:2,i:'merchant-fixture',e:expiresAt,b:{u:encode(bytes(wallet)),s:encode(bytes(c.proof))},
@@ -137,6 +171,44 @@ describe('节点统一扫码登录与二维码传输', () => {
             await c.flush();
             expect(receipt).toHaveBeenCalledExactlyOnceWith('/workbench');
         } finally { vi.doUnmock('../../../onstate/platform/frontend/controls'); await c.disposePage(); }
+    }, 15000);
+
+    browserTest('经营账户管理多个机构时，必须确认链上候选才会生成挑战', async () => {
+        const c = await signaturePage(true);
+        const { LoginView } = await import('../desktop/login');
+        const { notice: report } = await import('../../../onstate/platform/frontend/controls');
+        const candidates = ['institution-a', 'institution-b'].map(cid => ({ cid, kind: 'institution' }));
+        const raw = JSON.stringify({ p: 'QR_V1', k: 5, b: { n: account(4) } });
+        const reply = (data: object) => new Response(JSON.stringify({ code: 0, data }));
+        let sessionId: string;
+        c.fetcher.mockImplementation(async (path, init) => {
+            expect(path).toBe('/api/admin/auth/qr/sign-request');
+            const body = JSON.parse(String(init?.body));
+            expect(body.identityQr).toBe(raw);
+            if (!body.candidateCid) {
+                sessionId = body.sessionId;
+                return reply({ candidates });
+            }
+            expect(body.candidateCid).toBe('institution-b');
+            expect(body.sessionId).toBe(sessionId);
+            return reply({ candidates: [candidates[1]], challengeId: 'merchant-choice-fixture',
+                sessionId, expiresAt: Math.floor(Date.now() / 1000) + 120, loginQrPayload: 'MERCHANT_REQUEST' });
+        });
+        try {
+            await c.React.act(async () => c.root.render(<LoginView onMerchantLogin={vi.fn()} report={report} />));
+            await c.click('识别账户码');
+            await c.React.act(async () => { await c.camera.detect!(raw); });
+            await c.flush();
+            expect(document.body.textContent).toContain('选择登录身份');
+            expect(document.body.textContent).not.toContain('扫描签名响应');
+            expect([...document.querySelectorAll('button')].find(button => button.textContent === '确认选择')?.disabled).toBe(true);
+            const candidate = document.querySelector<HTMLInputElement>('input[value="institution-b"]');
+            expect(candidate).not.toBeNull();
+            await c.React.act(async () => candidate!.click());
+            await c.click('确认选择');
+            expect(c.fetcher).toHaveBeenCalledTimes(2);
+            expect(document.body.textContent).toContain('扫描签名响应');
+        } finally { await c.disposePage(); }
     }, 15000);
 
     browserTest('登录先识别账户码，模糊二维码只作占位，生成及重试不锁死入口',async()=>{

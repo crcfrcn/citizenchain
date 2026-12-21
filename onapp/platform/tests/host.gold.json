@@ -6,6 +6,8 @@
   "health":"/api/onapp/health",
   "login":"/login",
   "signRequest": "/api/admin/auth/qr/sign-request",
+  "signRequestFields":["identityQr","origin","sessionId"],
+  "removedSignRequestField":"institutionCid",
   "registration":"/register",
   "workbench":"/workbench",
   "flowCookie":"__Host-onapp-flow"

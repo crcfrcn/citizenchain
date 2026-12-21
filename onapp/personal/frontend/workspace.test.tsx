@@ -10,7 +10,8 @@ vi.mock('../../../onstate/platform/frontend/modules', async importOriginal => ({
     <div data-view={personalView}>收款记录内容</div>,
 }));
 
-vi.mock('../../../node/frontend/desktop/login', () => ({
+vi.mock('../../../node/frontend/desktop/login', async original => ({
+  ...await original<typeof import('../../../node/frontend/desktop/login')>(),
   LoginView: ({ onPersonalLogin }: { onPersonalLogin: (auth: {
     cid: string; wallet: string; mainWallet: string; genesisHash: string; accessToken: string;
   }) => void }) => <>{['first', 'second'].map(token => (
@@ -65,10 +66,10 @@ it('个人应用显示本人姓名，退出后丢弃旧会话迟到的姓名', a
   });
   try {
     await act(async () => root.render(<PersonalApplication />));
-    expect(host.querySelector('.onapp-scan-page.onapp-personal-login h1')?.textContent).toBe('个人应用');
+    expect(host.querySelector('.citizen-login-page h1')?.textContent).toBe('个人应用');
     expect(host.querySelector('a[href="/register"]')).toBeNull();
     await click('first');
-    expect(host.querySelector('.onapp-personal-login')).toBeNull();
+    expect(host.querySelector('.citizen-login-page')).toBeNull();
     const workspace = host.querySelector<HTMLElement>('.onapp-personal-workspace');
     const header = workspace?.querySelector('header');
     expect(workspace?.style.background).toContain('linear-gradient');
@@ -79,7 +80,7 @@ it('个人应用显示本人姓名，退出后丢弃旧会话迟到的姓名', a
     expect(tabs).toBeTruthy();
     expect(header!.compareDocumentPosition(tabs!)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
     await click('退出');
-    expect(host.querySelector('.onapp-personal-login h1')?.textContent).toBe('个人应用');
+    expect(host.querySelector('.citizen-login-page h1')?.textContent).toBe('个人应用');
     expect(firstSignal?.aborted).toBe(true);
     await click('second');
     expect(host.querySelector('header')?.textContent).toContain('李四');

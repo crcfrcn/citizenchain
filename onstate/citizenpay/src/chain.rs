@@ -91,12 +91,9 @@ pub async fn institution_account(
     let code = genesis::cid::code::institution_code_from_str(code).ok_or("无效的机构类型")?;
     let accounts = onstate::chain_runtime::institution_accounts_lookup_at(&code, cid, view).await?;
     let mut matches = accounts.iter().filter(|row| {
-        row.account_name.as_slice() == genesis::accounts::RESERVED_NAME_PAY
-            && row.cid_number == cid.as_bytes()
-            && genesis::accounts::is_institution_pay_account(
-                cid.as_bytes(),
-                &row.account_id,
-                genesis::core_const::CC58_FORMAT,
+        row.cid_number == cid.as_bytes()
+            && onstate::chain_runtime::is_registered_pay_account(
+                cid.as_bytes(), &row.account_name, &row.account_id,
             )
     });
     let account = matches.next().ok_or("本机构链上公民付账户缺失")?.account_id;
@@ -108,10 +105,16 @@ pub async fn institution_account(
     Ok(account)
 }
 
+struct PayAccountOwner {
+    cid: String,
+    pallet: String,
+    registered_name: Vec<u8>,
+}
+
 async fn owner_index(
     view: &FinalizedChainView,
     account: Hash,
-) -> Result<Option<(String, String)>, String> {
+) -> Result<Option<PayAccountOwner>, String> {
     let at = view.storage();
     let mut owner = None;
     let mut found = false;
@@ -137,9 +140,18 @@ async fn owner_index(
                 return Err("机构账户在两套登记中重复".into());
             }
             found = true;
-            if record.account_name.as_slice() == genesis::accounts::RESERVED_NAME_PAY {
+            let canonical = record.account_name == genesis::accounts::RESERVED_NAME_PAY;
+            let verified = onstate::chain_runtime::is_registered_pay_account(
+                &record.cid_number, &record.account_name, &account,
+            );
+            if canonical || verified {
+                if !verified {
+                    return Err("账户地址与机构公民付派生规则不符".into());
+                }
                 let cid = String::from_utf8(record.cid_number).map_err(|e| e.to_string())?;
-                owner = Some((cid, pallet.name().to_owned()));
+                owner = Some(PayAccountOwner {
+                    cid, pallet: pallet.name().to_owned(), registered_name: record.account_name,
+                });
             }
         }
     }
@@ -150,16 +162,9 @@ pub async fn verified_institution_owner(
     view: &FinalizedChainView,
     account: Hash,
 ) -> Result<Option<String>, String> {
-    let Some((cid, pallet)) = owner_index(view, account).await? else {
+    let Some(PayAccountOwner { cid, pallet, registered_name }) = owner_index(view, account).await? else {
         return Ok(None);
     };
-    if !genesis::accounts::is_institution_pay_account(
-        cid.as_bytes(),
-        &account,
-        genesis::core_const::CC58_FORMAT,
-    ) {
-        return Err("账户地址与机构公民付派生规则不符".into());
-    }
     let at = view.storage();
     if at
         .fetch(&storage(
@@ -179,7 +184,7 @@ pub async fn verified_institution_owner(
             "InstitutionAccounts",
             vec![
                 Value::from_bytes(cid.as_bytes()),
-                Value::from_bytes(genesis::accounts::RESERVED_NAME_PAY),
+                Value::from_bytes(registered_name),
             ],
         ))
         .await

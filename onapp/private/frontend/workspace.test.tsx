@@ -6,7 +6,7 @@ import { createRoot } from "react-dom/client";
 import { PrivateApplication, PrivateInstitutionWorkspace } from "./workspace";
 
 const passkey = vi.hoisted(() => ({
-  auth: { setupRequired: true, workspace: { workspace_kind: 'private' } },
+  auth: { setupRequired: true, workspace: { workspace_kind: 'private' } } as { setupRequired: boolean; workspace: { workspace_kind: string } } | null,
   register: vi.fn(),
   logout: vi.fn(),
   acceptLogin: vi.fn(),
@@ -36,6 +36,17 @@ vi.mock("../../../onstate/platform/frontend/modules", async importOriginal => ({
 
 const auth = (kind: string, modules: string[] = []) => ({ workspace: { workspace_kind: kind, workspace_modules: modules } }) as never;
 describe('私权本机构工作台', () => {
+  it('登录复用统一扫码卡片并保留私权机构注册入口', () => {
+    const previous = passkey.auth;
+    try {
+      passkey.auth = null;
+      const html = renderToStaticMarkup(<PrivateApplication />);
+      expect(html).toContain('<h1>私权机构</h1>');
+      expect(html).toContain('href="/register"');
+      expect(html).toMatch(/class="citizen-login-stage"><div data-citizen-login-card/);
+      expect(html).toContain('统一扫码登录');
+    } finally { passkey.auth = previous; }
+  });
   it('首次设置失败保留会话，成功后进入私权工作台', async () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
@@ -43,7 +54,7 @@ describe('私权本机构工作台', () => {
     const render = () => act(async () => root.render(<PrivateApplication />));
     const button = () => Array.from(host.querySelectorAll('button')).find(item => item.textContent === '设置密钥');
     try {
-      passkey.auth.setupRequired = true;
+      passkey.auth!.setupRequired = true;
       passkey.register.mockResolvedValueOnce(undefined);
       await render();
       await act(async () => button()?.click());
@@ -53,7 +64,7 @@ describe('私权本机构工作台', () => {
       expect(passkey.acceptLogin).not.toHaveBeenCalled();
       expect(host.textContent).not.toContain('本机构信息');
       passkey.register.mockImplementationOnce(async () => {
-        passkey.auth.setupRequired = false;
+        passkey.auth!.setupRequired = false;
         await render();
       });
       await act(async () => button()?.click());

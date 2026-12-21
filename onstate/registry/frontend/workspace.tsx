@@ -222,7 +222,7 @@ export function RegistryWorkspace({
   ] as const).filter((tab) => tab.visible);
   // 首次密钥设置由宿主路由统一守卫；业务页只消费后端能力。 / The first key setting is guarded by the host routing; the business page only consumes back-end capabilities.
   const defaultView = firstBusinessView(capabilities);
-  const selectedView = selection?.accountId === auth.accountId
+  const selectedView = selection && selection.accountId === auth.accountId
     && selection.institutionCidNumber === auth.institutionCidNumber ? selection.view : null;
   const activeView = tabs.some(tab => tab.key === selectedView) ? selectedView
     : tabs.find(tab => tab.key === defaultView)?.key ?? tabs[0]?.key ?? null;

@@ -2,37 +2,8 @@
 <html lang="zh-CN">
   <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>链上应用</title>
   <style>
-    body:has(.onapp-scan-page), body:has(.onapp-personal-workspace), body:has(.registration-page) { margin: 0; font-family: system-ui, sans-serif; }
-    .onapp-scan-page { min-height: 100svh; position: relative; box-sizing: border-box; display: grid; place-items: center; padding: 76px 16px; }
-    .onapp-scan-page > header, .registration-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 28px; }
-    .onapp-scan-page > header { position: absolute; inset: 0 0 auto; }
-    .onapp-scan-page h1 { margin: 0; font-size: 28px; }
-    .onapp-scan-page > header a { color: white; background: #0f766e; padding: 10px 20px; border-radius: 8px; text-decoration: none; font-weight: 600; }
-    @media (min-width: 1080px) { .onapp-scan-page { padding-block: clamp(10px, calc((100svh - 690px) / 2), 84px); } }
-    .onapp-scan-page.onapp-personal-login {
-      --login-card-width: min(100%, 816px);
-      --login-card-max-width: 100%;
-      --login-card-background: white;
-      --login-card-header-background: linear-gradient(135deg, color-mix(in srgb, var(--personal-login-accent), black 20%), color-mix(in srgb, var(--personal-login-accent), black 38%));
-      --login-card-header-padding: 24px clamp(16px, 3vw, 32px);
-      --login-card-body-padding: clamp(14px, 3vw, 32px);
-      --signature-panel-gap: clamp(16px, 3vw, 24px);
-      --signature-column-min-width: 0;
-      grid-template: auto 1fr / minmax(0, 1fr);
-      gap: clamp(16px, 3vw, 32px);
-      padding: clamp(12px, 2vw, 24px) clamp(12px, 3vw, 40px);
-      background: color-mix(in srgb, var(--personal-login-accent) 5%, white);
-    }
-    .onapp-scan-page.onapp-personal-login > header { position: static; justify-self: stretch; padding: 0; }
-    .onapp-personal-login > header > h1 { font-size: clamp(22px, 3vw, 28px); }
-    .onapp-personal-login :is([data-qr-frame], [data-scanner-frame]) { box-sizing: border-box; }
-    @media (max-width: 768px) {
-      .onapp-personal-login {
-        --signature-column-basis: 100%;
-        --signature-divider-display: none;
-        --signature-frame-min-height: min(320px, 75vw);
-      }
-    }
+    body:has(.onapp-personal-workspace), body:has(.registration-page) { margin: 0; font-family: system-ui, sans-serif; }
+    .registration-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 28px; }
     .registration-page { background: #f3f7f6; color: #18262c; min-height: 100svh; }
     .registration-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); background: white; border-bottom: 1px solid #dce7e6; min-height: 36px; }
     .registration-header a { justify-self: start; color: #0f766e; text-decoration: none; font-weight: 650; }
