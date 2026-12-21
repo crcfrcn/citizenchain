@@ -1,5 +1,5 @@
 // 构建 Frappe 基础资源，按原锁安装，并为各模块复用同一套 Python 配方。
-import { existsSync, readFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
