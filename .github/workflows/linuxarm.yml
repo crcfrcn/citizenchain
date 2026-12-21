@@ -120,12 +120,14 @@ jobs:
           target/build/linux-arm/cargo-target/release/deps
           target/build/linux-arm/cargo-target/release/incremental
           target/cache/linux-arm/npm
-        key: &cacheKey citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/platform/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: 'citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/platform/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
+        key: &cacheKey citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'scripts/build.mjs', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/platform/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: 'citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''scripts/build.mjs'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/platform/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
     - name: 执行锁定源码测试
       if: ${{ !inputs.module }}
       run: |
+        set -euo pipefail
         NODE="$(node -p 'process.execPath')"; export NODE
+        "$NODE" --test onapp/tuyutour/tests/build.mjs
         TAURI_CONFIG="$(node -e 'console.log(JSON.stringify({build:{frontendDist:"frontend"}}))')"; export TAURI_CONFIG
         node scripts/runtime.mjs fixture
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm"

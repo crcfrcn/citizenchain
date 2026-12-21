@@ -7,6 +7,10 @@ import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease} from '
 
 const applicationModules = ['personal', 'private', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
 
+function tourStorePath(tools, env) {
+  return env.CITIZENCHAIN_TOUR_STORE ??= join(tools, 'sources/tuyutour/pnpm');
+}
+
 // Linux ARM 在线准备前置工具；缓存只是同版本工具的复用位置。
 export function prepareLinuxArmTools(root, work, tools, env, needed) {
   mkdirSync(work, {recursive: true});
@@ -99,7 +103,7 @@ export function prepareLinuxArmTools(root, work, tools, env, needed) {
     }
     if (needed.tour) {
       npmTool('pnpm', tour.pnpm, 'bin/pnpm.cjs');
-      mkdirSync(env.CITIZENCHAIN_TOUR_STORE, {recursive: true});
+      mkdirSync(tourStorePath(tools, env), {recursive: true});
     }
   } finally {
     rmSync(stage, {recursive: true, force: true});
@@ -291,7 +295,7 @@ if (!selected || applicationModules.includes(selected)) {
   if (tourNeeded) {
     env.CITIZENCHAIN_TOUR_PNPM ??= join(tools, 'pnpm/bin/pnpm.cjs');
     inputs['活动 pnpm'] = env.CITIZENCHAIN_TOUR_PNPM;
-    inputs['活动原锁缓存'] = env.CITIZENCHAIN_TOUR_STORE ?? join(tools, 'sources/tuyutour/pnpm');
+    inputs['活动原锁缓存'] = tourStorePath(tools, env);
   }
   if (Object.keys(inputs).length) {
     if (!selected || selected !== 'tuyutour') inputs.Yarn = join(tools, 'yarn/lib/cli.js');

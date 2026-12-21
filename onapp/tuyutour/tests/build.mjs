@@ -1,7 +1,11 @@
 // 冻结构建只补录锁头的原声明，解析部分快照保持原样。
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { prepareLinuxArmTools } from '../../../scripts/build.mjs';
 import { frozenInput, mirroredInput, nodeInterop } from '../build.mjs';
 
 const overrides = {
@@ -12,6 +16,32 @@ const overrides = {
   'require-in-the-middle': '7.5.2',
   axios: '>=1.15.0',
 };
+
+test('Linux ARM 活动准备会创建缺失的默认和指定 pnpm 缓存', t => {
+  const root = fileURLToPath(new URL('../../../', import.meta.url));
+  const { pnpm } = JSON.parse(readFileSync(new URL('../sources.lock.json', import.meta.url)));
+  const work = mkdtempSync(join(realpathSync(tmpdir()), 'citizenchain-tour-'));
+  t.after(() => rmSync(work, { recursive: true, force: true }));
+  const tools = join(work, 'tataku');
+  const executable = join(tools, 'pnpm/bin/pnpm.cjs');
+  mkdirSync(dirname(executable), { recursive: true });
+  writeFileSync(executable, `console.log(${JSON.stringify(pnpm)});`);
+
+  const env = { NODE: process.execPath, PATH: join(work, 'no-network-tools') };
+  const defaultStore = join(tools, 'sources/tuyutour/pnpm');
+  const customStore = join(work, 'custom/pnpm');
+  assert.equal(existsSync(defaultStore), false);
+  assert.equal(existsSync(customStore), false);
+
+  prepareLinuxArmTools(root, work, tools, env, { tour: true });
+  assert.equal(env.CITIZENCHAIN_TOUR_STORE, defaultStore);
+  assert.ok(statSync(defaultStore).isDirectory());
+
+  env.CITIZENCHAIN_TOUR_STORE = customStore;
+  prepareLinuxArmTools(root, work, tools, env, { tour: true });
+  assert.equal(env.CITIZENCHAIN_TOUR_STORE, customStore);
+  assert.ok(statSync(customStore).isDirectory());
+});
 
 test('Voyant 补录锁元数据时保留解析记录', () => {
   const entries = '\nimporters:\n  .: {}\n\npackages:\n  axios@1.15.2: {}\n';
