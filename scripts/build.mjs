@@ -53,7 +53,15 @@ export function prepareRunnerTools(root, work, tools, env, needed) {
     rmSync(prefix, {recursive: true, force: true});
     run('./configure', [`--prefix=${prefix}`, ...options], source);
     run('make', ['-j4'], source);
-    run('make', ['install'], source);
+    if (label === 'python' && process.platform === 'darwin') {
+      // CPython 还会安装 Launcher 等应用，所有安装目标都必须落在 Runner 暂存区。
+      const dest = join(stage, 'python-install');
+      mkdirSync(dest);
+      run('make', ['install', 'DESTDIR=' + dest], source);
+      renameSync(join(dest, prefix), prefix);
+    } else {
+      run('make', ['install'], source);
+    }
   };
   try {
     mkdirSync(bin, {recursive: true});
