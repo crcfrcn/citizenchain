@@ -429,6 +429,7 @@
       "package-lock.json",
       "package.json",
       "regions.tsx",
+      "workspace.test.tsx",
       "workspace.tsx"
     ],
     "legislation/frontend": [

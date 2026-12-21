@@ -22,6 +22,12 @@ async function front(dir, action, outDir, module) {
       '@ant-design/icons': [join(modules, '@ant-design/icons')],
       '@citizenchain/protocol': [join(modules, '@citizenchain/protocol/index.ts')],
     };
+    // 当前工作区的公开导出包含对节点扫码源码的相对引用，类型检查必须从源码位置解析。
+    const platform = json(host);
+    for (const [key, entry] of Object.entries(platform.exports)) {
+      const source = typeof entry === 'string' ? entry : entry.types;
+      if (source) options.paths[platform.name + key.slice(1)] = [resolve(host, source)];
+    }
     const compiler = ts.createCompilerHost(options); compiler.getCurrentDirectory = () => dir;
     const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram(ts.sys.readDirectory(dir, ['.ts', '.tsx'], ['node_modules', 'build']), options, compiler));
     if (diagnostics.length) throw Error(ts.formatDiagnosticsWithColorAndContext(diagnostics, compiler)); return;

@@ -337,7 +337,7 @@ const regAccount = (n: number) => '0x' + n.toString(16).padStart(2, '0').repeat(
 const regCid = 'NX013-CREGN-937676656-2026';
 function registrationState(): GovernanceState {
   const target = (n: number) => ({ personCid: regPerson(n), termStart: 0, termEnd: 0, active: true, effective: true, sourceLabel: '机构内部治理', sourceRef: '0xff0080' });
-  return { cidNumber: regCid, blockHash: '0x' + '10'.repeat(32), blockNumber: 10, currentDay: 20000, moduleTag: 'pub-mgmt', legalRoleCode: 'LR', representative: null,maxSeats:64,proposerRoles:[{roleCode:"R_GOV",roleName:"机构治理岗"}],
+  return { cidNumber: regCid, blockHash: '0x' + '10'.repeat(32), blockNumber: 10, currentDay: 20000, moduleTag: 'pub-mgmt', legalRoleCode: 'LR', representative: null, maxSeats: 64, minimumAdministrators: 2, proposerRoles: [{ roleCode: 'R_GOV', roleName: '机构治理岗' }],
     registrationStateHash: '0x' + 'ab'.repeat(32), governanceThreshold: 2,
     roles: [
       { seats:1,roleCode: 'LR', roleName: '法定代表人', active: true, fixed: true, assignmentLocked: true, termRequired: false, minAssignments: 0, maxAssignments: 1, permissions: [], assignments: [] },
