@@ -103,8 +103,6 @@ use std::time::Duration;
 
 const POW_MINING_TIMEOUT_SECS: u64 = 2;
 
-const POW_PROPOSAL_BUILD_SECS: u64 = 2;
-
 const GRANDPA_JUSTIFICATION_PERIOD: u32 = 1;
 
 /// Ethereum方法只在Runtime实际注册Revive时初始化；创世旧版只提供原生TLS RPC。 / The Ethereum method is only initialized when Runtime actually registers Revive; the old version of Genesis only provides native TLS RPC.
@@ -197,6 +195,134 @@ fn mining_ready_transactions(ready: usize, is_major_syncing: bool) -> usize {
         0
     } else {
         ready
+    }
+}
+
+#[derive(Clone)]
+struct PoolProposals {
+    spawn: sc_service::SpawnTaskHandle,
+    client: Arc<FullClient>,
+    pool: Arc<sc_transaction_pool::TransactionPoolHandle<Block, FullClient>>,
+}
+
+struct PoolProposal {
+    factory: PoolProposals,
+    parent: runtime::Hash,
+    number: runtime::BlockNumber,
+}
+
+type ProposalResult = Result<sp_consensus::Proposal<Block>, sp_blockchain::Error>;
+
+impl sp_consensus::Environment<Block> for PoolProposals {
+    type Proposer = PoolProposal;
+    type Error = sp_blockchain::Error;
+    type CreateProposer = std::future::Ready<Result<PoolProposal, Self::Error>>;
+
+    fn init(&mut self, header: &runtime::opaque::Header) -> Self::CreateProposer {
+        use sp_runtime::traits::Header as _;
+        std::future::ready(Ok(PoolProposal {
+            factory: self.clone(),
+            parent: header.hash(),
+            number: *header.number(),
+        }))
+    }
+}
+
+impl sp_consensus::Proposer<Block> for PoolProposal {
+    type Error = sp_blockchain::Error;
+    type Proposal = futures::future::BoxFuture<'static, ProposalResult>;
+
+    fn propose(self, args: sp_consensus::ProposeArgs<Block>) -> Self::Proposal {
+        let (send, receive) = futures::channel::oneshot::channel();
+        let spawn = self.factory.spawn.clone();
+        spawn.spawn_blocking("pow-proposal", None, async move {
+            let result = self.build(args, &send).await;
+            let _ = send.send(result);
+        });
+        async move { receive.await? }.boxed()
+    }
+}
+
+impl PoolProposal {
+    /// 初始化和选取交易均不按墙钟截止。一次只遍历当前就绪集合。
+    /// Process one ready set without a wall-clock deadline, including during upgrades.
+    async fn build(
+        self,
+        args: sp_consensus::ProposeArgs<Block>,
+        response: &futures::channel::oneshot::Sender<ProposalResult>,
+    ) -> ProposalResult {
+        use sc_transaction_pool_api::{InPoolTransaction, TransactionPool, TxInvalidityReportMap};
+        use sp_blockchain::{ApplyExtrinsicFailed::Validity, Error, Error::ApplyExtrinsicFailed};
+        const MAX_SKIPPED: usize = 8;
+        let client = &self.factory.client;
+        let pool = &self.factory.pool;
+        let ensure_current = || {
+            if response.is_canceled() || client.info().best_hash != self.parent {
+                return Err(Error::Application("区块提案已取消或父块已变化".into()));
+            }
+            Ok(())
+        };
+        ensure_current()?;
+        let limit = args.block_size_limit.unwrap_or(sc_basic_authorship::DEFAULT_BLOCK_SIZE_LIMIT);
+        let mut builder = sc_block_builder::BlockBuilderBuilder::new(&**client)
+            .on_parent_block(self.parent)
+            .with_parent_block_number(self.number)
+            .with_proof_recorder(args.storage_proof_recorder)
+            .with_inherent_digests(args.inherent_digests)
+            .with_extra_extensions(args.extra_extensions)
+            .build()?;
+        ensure_current()?;
+        if builder.extrinsic_inclusion_mode() != sp_runtime::ExtrinsicInclusionMode::AllExtrinsics {
+            return Err(Error::Application("当前区块只允许固有交易".into()));
+        }
+        for inherent in builder.create_inherents(args.inherent_data)? {
+            builder.push(inherent)?;
+        }
+
+        let mut ready = pool.ready();
+        let mut invalid = TxInvalidityReportMap::new();
+        let mut included = 0;
+        let mut skipped = 0;
+        let count = pool.status().ready;
+        for _ in 0..count {
+            ensure_current()?;
+            let Some(tx) = ready.next() else { break };
+            let data = &**tx.data();
+            if builder.estimate_block_size().saturating_add(data.encoded_size()) <= limit {
+                match builder.push(data.clone()) {
+                    Ok(()) => {
+                        included += 1;
+                        continue;
+                    }
+                    Err(ApplyExtrinsicFailed(Validity(error))) if error.exhausted_resources() => {}
+                    Err(ApplyExtrinsicFailed(Validity(error))) => {
+                        ready.report_invalid(&tx);
+                        invalid.insert(*tx.hash(), Some(error));
+                        continue;
+                    }
+                    Err(error) => return Err(error),
+                }
+            }
+            // 本块放不下的交易只跳过当前迭代及其依赖，留在池中供后续区块使用。
+            // Skip dependencies for this candidate only when a transaction cannot fit.
+            ready.report_invalid(&tx);
+            skipped += 1;
+            if skipped >= MAX_SKIPPED && included > 0 {
+                break;
+            }
+        }
+        drop(ready);
+        ensure_current()?;
+        if !invalid.is_empty() {
+            pool.report_invalid(Some(self.parent), invalid).await;
+        }
+        if included == 0 {
+            return Err(Error::Application("没有可打包的有效业务交易".into()));
+        }
+        ensure_current()?;
+        let (block, storage_changes) = builder.build()?.into_inner();
+        ensure_current()?;
+        Ok(sp_consensus::Proposal { block, storage_changes })
     }
 }
 
@@ -1117,13 +1243,11 @@ pub(crate) fn new_full_with_network_reader(
             });
     }
 
-    let proposer_factory = sc_basic_authorship::ProposerFactory::new(
-        task_manager.spawn_handle(),
-        client.clone(),
-        transaction_pool.clone(),
-        prometheus_registry.as_ref(),
-        telemetry.as_ref().map(|x| x.handle()),
-    );
+    let proposer_factory = PoolProposals {
+        spawn: task_manager.spawn_handle(),
+        client: client.clone(),
+        pool: transaction_pool.clone(),
+    };
 
     let algorithm = nodemining::pow::SimplePow::new(client.clone());
     let (pre_runtime, author_public) = author_pre_digest(&keystore)
@@ -1219,7 +1343,9 @@ pub(crate) fn new_full_with_network_reader(
             Ok((timestamp,))
         },
         Duration::from_secs(POW_MINING_TIMEOUT_SECS),
-        Duration::from_secs(POW_PROPOSAL_BUILD_SECS),
+        // PoW 接口要求传入时长。节点按交易集合和资源限制结束提案。
+        // The PoW API requires a duration. The node ends proposals on pool or resource limits.
+        Duration::ZERO,
         should_propose,
     );
 

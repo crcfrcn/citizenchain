@@ -87,6 +87,7 @@ impl BlockImport<Block> for CountingImport {
 }
 
 struct TestNode {
+    proposals: PoolProposals,
     queue: Box<dyn sc_consensus::import_queue::ImportQueueService<Block>>,
     config: Configuration,
     client: Arc<FullClient>,
@@ -521,6 +522,11 @@ fn start_network_node(
 
     (
         TestNode {
+            proposals: PoolProposals {
+                spawn: task_manager.spawn_handle(),
+                client: client.clone(),
+                pool: transaction_pool.clone(),
+            },
             queue,
             config,
             client,
@@ -879,6 +885,49 @@ fn pruning_finalized_blocks_and_restart(pruned: bool) {
 #[test]
 #[ignore = "requires three private copies of the finalized #1679 archive"]
 fn recovery_full_network() {
+    recovery_network(false);
+}
+
+/// 从真实交易池主动打包，隔离环境没有对外引导节点。 / Build from the real pool with no external bootnodes.
+#[test]
+#[ignore = "requires isolated #1679 archives and a signed transfer"]
+fn recovery_pool_network() {
+    recovery_network(true);
+}
+
+async fn propose_recovery_block(source: &mut TestNode, lab: &std::path::Path) -> (Block, runtime::opaque::Header) {
+    use codec::DecodeAll;
+    use sc_transaction_pool_api::{TransactionPool, TransactionSource};
+    use sp_consensus::{Environment, Proposer};
+    let parent = source.client.info().best_hash;
+    let header = source.client.header(parent).unwrap().unwrap();
+    let raw = std::fs::read(lab.join("transfer.bin")).unwrap();
+    let transfer = OpaqueExtrinsic::decode_all(&mut raw.as_slice()).unwrap();
+    let hash = source.proposals.pool.submit_one(parent, TransactionSource::External, transfer.clone()).await.unwrap();
+    assert_eq!(hash.as_bytes(), &blake2_256(&raw));
+    assert_eq!(source.proposals.pool.status().ready, 1);
+    let miner = sr25519::Pair::generate().0;
+    let mut args = sp_consensus::ProposeArgs::default();
+    args.inherent_digests.push(DigestItem::PreRuntime(POW_ENGINE_ID, miner.public().encode()));
+    args.inherent_data.put_data(sp_timestamp::INHERENT_IDENTIFIER, &1797880492000u64).unwrap();
+    let start = std::time::Instant::now();
+    let block = source.proposals.init(&header).await.unwrap().propose(args).await.unwrap().block;
+    eprintln!("pool proposal elapsed {:?}, transaction {hash:?}", start.elapsed());
+    assert_eq!(block.extrinsics.len(), 2);
+    assert_eq!(block.extrinsics[1], transfer);
+    assert_eq!(*block.header.parent_hash(), parent);
+    assert_eq!(*block.header.number(), 1680);
+    let difficulty = nodemining::pow::SimplePow::new(source.client.clone()).difficulty(parent).unwrap();
+    let pre_hash = block.header.hash();
+    let nonce = (0u64..).find(|n| hash_meets_difficulty(&pow_hash(pre_hash.as_ref(), *n), difficulty)).unwrap();
+    let mut sealed = block.header.clone();
+    sealed.digest_mut().push(DigestItem::Seal(POW_ENGINE_ID, (nonce, miner.sign(pre_hash.as_ref())).encode()));
+    std::fs::write(lab.join("block.bin"), block.encode()).unwrap();
+    std::fs::write(lab.join("sealed.bin"), sealed.encode()).unwrap();
+    (block, sealed)
+}
+
+fn recovery_network(from_pool: bool) {
     use codec::DecodeAll;
     use sc_client_api::BlockBackend;
     use sc_service::ChainSpec as _;
@@ -907,10 +956,15 @@ fn recovery_full_network() {
             node
         };
         let mut source=launch("source");
-        let sealed=runtime::opaque::Header::decode_all(&mut read("sealed.bin").as_slice()).unwrap();
+        let (block, sealed) = if from_pool {
+            propose_recovery_block(&mut source, &lab).await
+        } else {
+            (Block::decode_all(&mut read("block.bin").as_slice()).unwrap(),
+             runtime::opaque::Header::decode_all(&mut read("sealed.bin").as_slice()).unwrap())
+        };
         let expected=sealed.hash();
         assert_eq!(*sealed.parent_hash(),source.client.info().best_hash);
-        let block=Block::decode_all(&mut read("block.bin").as_slice()).unwrap();
+
         source.queue.import_blocks(BlockOrigin::NetworkBroadcast,vec![sc_consensus::IncomingBlock {
             hash:expected,header:Some(sealed.clone()),body:Some(block.extrinsics.clone()),
             indexed_body:None,justifications:None,origin:None,allow_missing_state:false,
@@ -1002,4 +1056,64 @@ fn recovery_version_exit() {
         assert_eq!(client.code_at(hash).unwrap(),expected);
         eprintln!("v{version} code selection verified");
     }
+}
+
+/// 资源不足不得清除池中交易，空池、过时父块及取消的任务不得生成空块。
+/// Keep transactions that cannot fit and reject empty, stale and cancelled proposals.
+#[test]
+#[ignore = "requires an isolated #1679 archive and a signed transfer"]
+fn recovery_pool_boundaries() {
+    use codec::DecodeAll;
+    use sc_transaction_pool_api::{TransactionPool, TransactionSource};
+    use sp_consensus::{Environment, Proposer};
+    let lab = std::path::PathBuf::from(std::env::var_os("LAB").unwrap()).canonicalize().unwrap();
+    let path = lab.join("limits");
+    assert_eq!(path.canonicalize().unwrap(), path);
+    assert!(path.join("CURRENT").is_file());
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let mut config = config_with_spec("limits", rt.handle().clone(), crate::chain::chain_config().unwrap());
+    config.database = DatabaseSource::RocksDb { path, cache_size: 128 };
+    config.state_pruning = Some(PruningMode::ArchiveCanonical);
+    let partial = {
+        let _entered = rt.enter();
+        crate::service::new_partial(&config).unwrap()
+    };
+    rt.block_on(async {
+        let mut factory = PoolProposals {
+            spawn: partial.task_manager.spawn_handle(),
+            client: partial.client.clone(),
+            pool: partial.transaction_pool.clone(),
+        };
+        let parent = factory.client.info().best_hash;
+        let header = factory.client.header(parent).unwrap().unwrap();
+        assert_eq!(*header.number(), 1679);
+        let miner = sr25519::Pair::generate().0;
+        let args = || {
+            let mut args = sp_consensus::ProposeArgs::default();
+            args.inherent_digests.push(DigestItem::PreRuntime(POW_ENGINE_ID, miner.public().encode()));
+            args.inherent_data.put_data(sp_timestamp::INHERENT_IDENTIFIER, &1797880492000u64).unwrap();
+            args
+        };
+        let previous = factory.client.header(*header.parent_hash()).unwrap().unwrap();
+        let stale = factory.init(&previous).await.unwrap().propose(args()).await;
+        assert!(stale.err().unwrap().to_string().contains("父块"));
+        let (sender, receiver) = futures::channel::oneshot::channel();
+        drop(receiver);
+        let cancelled = factory.init(&header).await.unwrap().build(args(), &sender).await;
+        assert!(cancelled.err().unwrap().to_string().contains("取消"));
+        assert_eq!(factory.pool.status().ready, 0);
+        let empty = factory.init(&header).await.unwrap().propose(args()).await;
+        assert!(empty.err().unwrap().to_string().contains("没有可打包"));
+        let raw = std::fs::read(lab.join("transfer.bin")).unwrap();
+        let transfer = OpaqueExtrinsic::decode_all(&mut raw.as_slice()).unwrap();
+        factory.pool.submit_one(parent, TransactionSource::External, transfer.clone()).await.unwrap();
+        assert!(factory.pool.submit_one(parent, TransactionSource::External, transfer).await.is_err());
+        let mut limited = args();
+        limited.block_size_limit = Some(1);
+        let oversized = factory.init(&header).await.unwrap().propose(limited).await;
+        assert!(oversized.err().unwrap().to_string().contains("没有可打包"));
+        assert_eq!(factory.pool.status().ready, 1);
+        assert_eq!(factory.client.info().best_hash, parent);
+    });
+    crate::service::testing::stop_partial(partial, &rt);
 }

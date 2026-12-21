@@ -79,6 +79,7 @@ reqwest = { version = "=0.13.4", default-features = false, features = ["blocking
 rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std"] }
 runtime = { workspace = true }
 sc-basic-authorship = { workspace = true, default-features = true }
+sc-block-builder = { workspace = true, default-features = true }
 sc-chain-spec = { workspace = true, default-features = true }
 sc-cli = { workspace = true, default-features = true }
 sc-client-api = { workspace = true, default-features = true }
@@ -126,7 +127,6 @@ async-trait = { workspace = true }
 blockchain-harness = { path = "../crates/harness" }
 json-patch = "3"
 rcgen = { version = "=0.13.2", default-features = false, features = ["ring"] }
-sc-block-builder = { workspace = true, default-features = true }
 sc-network-sync = { workspace = true, default-features = true }
 sc-rpc = { workspace = true }
 sc-rpc-api = { workspace = true }
