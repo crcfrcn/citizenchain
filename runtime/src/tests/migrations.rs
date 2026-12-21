@@ -816,7 +816,7 @@ fn account_auth_moves_registered_pq_key_and_rejects_conflicting_destination() {
 }
 
 #[test]
-fn vote_engine_migration_moves_raw_state_once_and_clears_historical_snapshots() {
+fn vote_engine_migration_moves_raw_state_once_and_archives_historical_snapshots() {
     use crate::migrations::MoveVoteEngineStorage;
     use frame_support::storage::storage_prefix;
 
@@ -838,6 +838,10 @@ fn vote_engine_migration_moves_raw_state_once_and_clears_historical_snapshots() 
         for (key, value) in &entries {
             sp_io::storage::set(key, value);
         }
+        // 模拟 FRAME 的升级前版本初始化。 / Reproduce the version marker FRAME writes before migrations.
+        sp_io::storage::set(&target(&version), &2u16.encode());
+        assert!(MoveVoteEngineStorage::migrate(Weight::MAX).is_err());
+        sp_io::storage::set(&target(&version), &1u16.encode());
         sp_io::storage::set(&target(&proposal), &[0xff]);
         let root = || sp_io::storage::root(sp_runtime::StateVersion::V1);
         let before = root();
@@ -864,6 +868,8 @@ fn vote_engine_migration_moves_raw_state_once_and_clears_historical_snapshots() 
         }
         let new_snapshot = [storage_prefix(b"VoteEngine", b"VoterSnapshot").to_vec(), vec![42; 32]].concat();
         assert!(!sp_io::storage::exists(&new_snapshot));
+        let archive = [storage_prefix(b"RuntimeMigrations", b"VoterSnapshot").to_vec(), vec![42; 32]].concat();
+        assert_eq!(sp_io::storage::get(&archive).as_deref(), Some(&[5u8, 6][..]));
         assert_eq!(
             sp_io::storage::get(&target(&cleanup)).as_deref(),
             Some(voteengine::PendingCleanupStage::InstitutionTicketCounts.encode().as_slice()),
@@ -902,14 +908,16 @@ fn replay_finalized_vote_engine_storage() {
         let budget = limits.max_block.saturating_sub(limits.base_block);
         let weight = MoveVoteEngineStorage::migrate(budget).expect("重放最终块投票存储迁移");
         assert!(weight.all_lte(budget));
-        let (mut moved, mut removed) = (0, 0);
+        let (mut moved, mut archived) = (0, 0);
         for (key, mut value) in entries {
             assert!(!sp_io::storage::exists(&key));
             let target = [new.as_slice(), &key[old.len()..]].concat();
             if key.starts_with(&snapshots) {
                 assert!(!sp_io::storage::exists(&target));
                 assert!(crate::guard_vote_engine_migration_target(&key).is_none());
-                removed += 1;
+                let archive = [storage_prefix(b"RuntimeMigrations", b"VoterSnapshot").as_slice(), &key[32..]].concat();
+                assert_eq!(sp_io::storage::get(&archive).as_deref(), Some(value.as_slice()));
+                archived += 1;
             } else {
                 if key.starts_with(&cleanups) && value == [6] {
                     value = voteengine::PendingCleanupStage::InstitutionTicketCounts.encode();
@@ -923,6 +931,6 @@ fn replay_finalized_vote_engine_storage() {
         let final_root = sp_io::storage::root(sp_runtime::StateVersion::V1);
         assert_ok!(MoveVoteEngineStorage::migrate(budget));
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), final_root);
-        println!("迁入 {moved} 键，清除 {removed} 键，升级预算使用 {weight:?} / {budget:?}");
+        println!("迁入 {moved} 键，归档 {archived} 键，升级预算使用 {weight:?} / {budget:?}");
     });
 }

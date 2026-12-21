@@ -1889,3 +1889,132 @@ fn candidate_citizenpay_renews_without_a_payer_extrinsic() {
         std::fs::write(path, format!("0x{}\n", hex::encode(wasm))).expect("export candidate Wasm metadata");
     }
 }
+
+/// 隔离重放升级后首块，按父状态写入者与执行者各自的元数据核对守卫。
+/// Check the first recovery block with separate writer and execution metadata.
+#[test]
+#[ignore = "requires the isolated finalized v14 recovery bundle"]
+fn rescue_v14_transition() {
+    use codec::{Decode, DecodeAll};
+    use sc_service::ChainSpec as _;
+    use sp_core::traits::{CodeExecutor as _, RuntimeCode, WrappedRuntimeCode};
+    use sp_runtime::traits::Header as _;
+    let dir = std::path::PathBuf::from(std::env::var_os("RESCUE_BUNDLE").unwrap());
+    let read = |name: &str| std::fs::read(dir.join(name)).unwrap();
+    let spec = node::chain::ChainSpec::from_json_bytes(read("rescue.json")).unwrap();
+    let substitutes = spec.code_substitutes();
+    let wasm = &substitutes["1679"];
+    assert_eq!(wasm, &read("artifact/runtime.compact.compressed.wasm"));
+    let fetcher = WrappedRuntimeCode(wasm.as_slice().into());
+    let code = RuntimeCode {
+        code_fetcher: &fetcher,
+        heap_pages: None,
+        hash: sp_crypto_hashing::blake2_256(wasm).to_vec(),
+    };
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let (result, _) = executor.call(
+        &mut sp_state_machine::BasicExternalities::new_empty(),
+        &code, "Metadata_metadata", &[], sp_core::traits::CallContext::Onchain { import: false },
+    );
+    let metadata = sp_core::OpaqueMetadata::decode_all(&mut result.unwrap().as_slice()).unwrap();
+    let snapshot: serde_json::Value = serde_json::from_slice(&read("state.json")).unwrap();
+    let bytes = |x: &serde_json::Value| hex::decode(x.as_str().unwrap().strip_prefix("0x").unwrap()).unwrap();
+    let mut state: BTreeMap<_, _> = snapshot["rows"].as_array().unwrap().iter()
+        .map(|row| (bytes(&row[0]), bytes(&row[1]))).collect();
+    let delta = BTreeMap::<Vec<u8>, Option<Vec<u8>>>::decode_all(&mut read("delta.scale").as_slice()).unwrap();
+    let sealed = runtime::opaque::Header::decode_all(&mut read("sealed.bin").as_slice()).unwrap();
+    assert_eq!(*sealed.number(), 1680);
+    assert_eq!(sealed.parent_hash().as_bytes(), bytes(&snapshot["at"]));
+    let raw = read("block.bin");
+    let mut input = raw.as_slice();
+    let header = runtime::opaque::Header::decode(&mut input).unwrap();
+    assert_eq!(header.state_root(), sealed.state_root());
+    let body = Vec::<sp_runtime::OpaqueExtrinsic>::decode_all(&mut input).unwrap();
+    let parent = |key: &[u8]| Ok(state.get(key).cloned());
+    let post = |key: &[u8]| Ok(delta.get(key).cloned().unwrap_or_else(|| state.get(key).cloned()));
+    let before = RuntimeStorage::from_metadata(&read("parent.meta")).unwrap().with_state(parent).unwrap();
+    let after = RuntimeStorage::from_metadata(metadata.as_slice()).unwrap().with_state(post).unwrap();
+    let reference = crate::constitution::guard::ConstitutionGuard::<CountingImport>::build_reference(Ok(
+        Arc::new(GenesisState::new(spec.as_storage_builder().build_storage().unwrap(), sp_storage::StateVersion::V0).unwrap()),
+    )).unwrap();
+    let version = nodedesktop::storage::prefix(b"Address", b":__STORAGE_VERSION__:").to_vec();
+    let retired = nodedesktop::storage::prefix(b"RuntimeMigrations", b"AddressRetired").to_vec();
+    assert_eq!(state.get(&version).unwrap(), &[0, 0]);
+    assert_eq!(delta.get(&version), Some(&None));
+    for invalid in [
+        BTreeMap::from([(version.clone(), None)]),
+        BTreeMap::from([(retired.clone(), Some(vec![1]))]),
+        BTreeMap::from([(retired.clone(), Some(vec![1])), (version.clone(), Some(vec![0, 0]))]),
+        BTreeMap::from([([version.clone(), vec![0]].concat(), None)]),
+    ] {
+        assert!(before.transition_changes(&after, &invalid, parent).is_err());
+    }
+    for table in [b"CurrentGrandpaKeys".as_slice(), b"GrandpaKeyOwnerByKey", b":__STORAGE_VERSION__:"] {
+        let prefix = nodedesktop::storage::prefix(b"GrandpaKey", table);
+        let mut count = 0;
+        for key in state.keys().filter(|k| k.starts_with(&prefix)) {
+            let target = after.key(&before.logical_key(key).unwrap(), true);
+            assert_eq!(delta.get(key), Some(&None));
+            let value = delta[&target].as_ref().unwrap();
+            let mut pair = BTreeMap::from([(key.clone(), None), (target.clone(), Some(value.clone()))]);
+            before.transition_changes(&after, &pair, parent).unwrap();
+            pair.get_mut(&target).unwrap().as_mut().unwrap()[0] ^= 1;
+            assert!(before.transition_changes(&after, &pair, parent).is_err());
+            count += 1;
+        }
+        assert_eq!(count, if table == b":__STORAGE_VERSION__:" { 1 } else { 44 });
+    }
+    crate::constitution::guard::check_transition(&reference, &before, &after, &delta, parent).unwrap();
+    let logical = before.transition_changes(&after, &delta, parent).unwrap();
+    let read_post = |key: &[u8]| after.read(key, post).unwrap();
+    crate::guard::runtime_policy::check_transition(&logical, read_post).unwrap();
+    crate::guard::runtime_policy::check_block(&body, read_post, metadata.as_slice()).unwrap();
+    assert!(!delta.contains_key(sp_storage::well_known_keys::CODE));
+    let frozen = GenesisState::new(spec.as_storage_builder().build_storage().unwrap(), sp_storage::StateVersion::V0).unwrap();
+    let cid = crate::guard::cid_lifecycle::GenesisReference::from_frozen(&frozen).unwrap();
+    let read_parent = |key: &[u8]| before.read(key, parent).unwrap();
+    crate::guard::genesis_pallet::check_transition(&logical, &read_parent, &read_post).unwrap();
+    crate::guard::cid_lifecycle::check_transition(1680, &logical, read_parent, read_post, &cid).unwrap();
+
+    // 重新执行到 finalize 前，核对发行和余额变化。 / Replay before finalization to verify issuance and balances.
+    let mut mem = sp_state_machine::new_in_mem::<sp_runtime::traits::BlakeTwo256>();
+    mem.insert([(None, state.iter().map(|(k,v)| (k.clone(), Some(v.clone()))).collect::<Vec<_>>())], sp_storage::StateVersion::V0);
+    assert_eq!(mem.root().as_bytes(), bytes(&snapshot["header"]["stateRoot"]));
+    let mut overlay = sp_state_machine::OverlayedChanges::default();
+    let mut invoke = |method: &str, data: &[u8]| {
+        let mut context = sp_state_machine::BasicExternalities::new_empty();
+        let result = sp_state_machine::StateMachine::new(
+            &mem, &mut overlay, &executor, method, data, context.extensions(), &code,
+            sp_core::traits::CallContext::Onchain { import: false },
+        ).execute().unwrap();
+        result
+    };
+    let digest = sp_runtime::Digest { logs: header.digest().logs.iter()
+        .filter(|x| matches!(x,sp_runtime::DigestItem::PreRuntime(..))).cloned().collect() };
+    let start = runtime::opaque::Header::new(1680, Default::default(), Default::default(), *header.parent_hash(), digest);
+    invoke("Core_initialize_block", &start.encode());
+    for xt in &body {
+        let result = invoke("BlockBuilder_apply_extrinsic", &xt.encode());
+        assert_eq!(sp_runtime::ApplyExtrinsicResult::decode_all(&mut result.as_slice()).unwrap(), Ok(Ok(())));
+    }
+    let changes = overlay.drain_storage_changes(&mem, sp_storage::StateVersion::V0).unwrap();
+    let pre = changes.main_storage_changes.into_iter().collect::<BTreeMap<_,_>>();
+    let raw_pre = |key: &[u8]| Ok(pre.get(key).cloned().unwrap_or_else(||state.get(key).cloned()));
+    let pre_layout = RuntimeStorage::from_metadata(metadata.as_slice()).unwrap().with_state(raw_pre).unwrap();
+    let pre_delta = before.transition_changes(&pre_layout, &pre, parent).unwrap();
+    let read_pre = |key: &[u8]| pre_layout.read(key, raw_pre).unwrap();
+    let mut plan = FinalizeIssuancePlan::default();
+    fullnode_issuance::check_transition(1680, fullnode_issuance::author_from_header(&header),
+        read_parent, read_pre, read_post, &mut plan).unwrap();
+    citizen_issuance::check_transition(&logical, &read_parent, &read_pre, &read_post, &mut plan).unwrap();
+    provincialbank_interest::check_transition(1680, &pre_delta, &logical,
+        &read_parent, &read_pre, &read_post, &mut plan).unwrap();
+    verify_finalize_issuance(&read_pre, &read_post, &plan).unwrap();
+    for (key, value) in delta {
+        if let Some(value) = value { state.insert(key, value); } else { state.remove(&key); }
+    }
+    let keys = state.keys().map(|key| after.logical_key(key).unwrap()).collect::<Vec<_>>();
+    let read_final = |key: &[u8]| after.read(key, |k| Ok(state.get(k).cloned())).unwrap();
+    cid_lifecycle::check_full_state(&keys, read_final, &cid).unwrap();
+    crate::constitution::guard::check_imported_constitution(&reference, &after, sealed.hash(), &state).unwrap();
+}

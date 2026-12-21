@@ -318,7 +318,26 @@ impl RuntimeStorage {
             None => read_parent(key),
         };
         let mut grouped = BTreeMap::<Vec<u8>, Vec<(&Vec<u8>, &Option<Vec<u8>>)>>::new();
+        // 地址模块退役时只允许同步删除父状态的零版本键。 / Only retire the parent zero-version marker alongside AddressRetired.
+        let storage_key = |module: &[u8], item: &[u8]| {
+            [sp_crypto_hashing::twox_128(module), sp_crypto_hashing::twox_128(item)].concat()
+        };
+        let version = storage_key(b"Address", b":__STORAGE_VERSION__:");
+        let retired = storage_key(b"RuntimeMigrations", b"AddressRetired");
+        if raw.contains_key(&version) || raw.contains_key(&retired) {
+            let prior = read_parent(&version)?;
+            if raw.get(&retired).and_then(Option::as_deref) != Some(&[1][..])
+                || read_parent(&retired)?.is_some()
+                || !matches!((prior.as_deref(), raw.get(&version)), (Some([0, 0]), Some(None)) | (None, None))
+            {
+                return Err("地址模块退役版本键或完成标记不一致".into());
+            }
+        }
         for (key, value) in raw {
+            if key == &version {
+                grouped.entry(key.clone()).or_default().push((key, value));
+                continue;
+            }
             let parent_key = self.logical_key(key)?;
             // 完成块必须删除最后的来源键；完成态禁止的是残留/重写，不能拒绝本次真实删除。 / The completion block must delete the last source key; the completion state prohibits residual/rewriting, and cannot refuse this real deletion.
             let post_key = if value.is_none()
@@ -338,16 +357,41 @@ impl RuntimeStorage {
             grouped.entry(logical).or_default().push((key, value));
         }
         let mut delta = BTreeMap::new();
+        let grandpa = sp_crypto_hashing::twox_128(b"GrandpaKey");
+        let manage = sp_crypto_hashing::twox_128(b"manage");
+        let key_tables = [b"CurrentGrandpaKeys".as_slice(), b"GrandpaKeyOwnerByKey"]
+            .map(sp_crypto_hashing::twox_128);
+        let old_version = storage_key(b"GrandpaKey", b":__STORAGE_VERSION__:");
         for (logical, records) in grouped {
             let target = post.key(&logical, true);
             let mut source = None;
             for (key, value) in &records {
                 let vote_engine_move = self.key(&logical, true) == **key
                     && runtime::guard_vote_engine_migration_target(key).as_ref() == Some(&logical);
+                // 仅核对同一模块编号上的旧键删除与新键写入。 / Verify the source deletion and destination write at the same pallet index.
+                let mut key_move = false;
+                if value.is_none() && key.starts_with(&grandpa) && target.starts_with(&manage)
+                    && self.key(&logical, true) == **key && key[16..] == target[16..]
+                {
+                    let previous = read_parent(key)?.ok_or("旧终局性记录不存在")?;
+                    let next = raw.get(&target).and_then(Option::as_deref).ok_or("缺少终局性迁移目标")?;
+                    if read_parent(&target)?.is_some() {
+                        return Err("终局性迁移目标已占用".into());
+                    }
+                    key_move = if **key == old_version {
+                        previous == [1, 0] && next == [0, 0]
+                    } else {
+                        key.len() > 32 && key_tables.iter().any(|table| key[16..32] == *table)
+                            && previous == next
+                    };
+                    if !key_move {
+                        return Err("终局性迁移键或值不符".into());
+                    }
+                }
                 // 删除记录的排序不代表来源身份；目标也可能在同一初始化中被消费。 / The sorting of deleted records does not represent the identity of the source; the target may also be consumed in the same initialization.
                 if value.is_none()
                     && **key != target
-                    && (vote_engine_move || runtime::guard_migration_target(key)
+                    && (key_move || vote_engine_move || runtime::guard_migration_target(key)
                         .map_err(|e| format!("迁移键非法:{e:?}"))?
                         .is_some_and(|target| target == logical))
                     && source.replace(*key).is_some()

@@ -12,7 +12,7 @@ use genesis::{
 
 use crate::{AccountId, Runtime};
 
-/// 原子迁移 9 号投票模块的存储，清理废弃的历史投票人快照。 / Move pallet 9 storage atomically and remove obsolete voter snapshots.
+/// 原子迁移 9 号投票模块的存储，原样归档历史投票人快照。 / Move pallet 9 storage atomically and archive historical voter snapshots.
 pub struct MoveVoteEngineStorage;
 const OLD_VOTE_ENGINE: &[u8] = b"VotingEngine";
 
@@ -50,10 +50,21 @@ impl MoveVoteEngineStorage {
             let Some(mut key) = sp_io::storage::next_key(&old).filter(|key| key.starts_with(&old)) else {
                 return Ok::<_, DispatchError>(());
             };
-            charge(probe.saturating_mul(2))?;
+            // FRAME 在自定义迁移前初始化新模块版本。仅允许这个键，且双方版本都须为 1。
+            // FRAME preinitializes the new pallet. Only the matching v1 marker may exist.
+            let source = frame_support::storage::storage_prefix(OLD_VOTE_ENGINE, b":__STORAGE_VERSION__:");
+            let marker = frame_support::storage::storage_prefix(crate::VoteEngine::name().as_bytes(), b":__STORAGE_VERSION__:");
+            let expected = 1u16.to_le_bytes();
+            charge(probe.saturating_mul(5))?;
+            frame_support::ensure!(sp_io::storage::get(&source).as_deref() == Some(&expected[..]), "投票引擎源版本不符");
+            let mut first = sp_io::storage::next_key(&new);
+            if first.as_deref() == Some(&marker[..]) {
+                frame_support::ensure!(sp_io::storage::get(&marker).as_deref() == Some(&expected[..]), "投票引擎目标版本不符");
+                first = sp_io::storage::next_key(&marker);
+            }
             frame_support::ensure!(
                 !sp_io::storage::exists(&new)
-                    && !sp_io::storage::next_key(&new).is_some_and(|key| key.starts_with(&new)),
+                    && !first.is_some_and(|key| key.starts_with(&new)),
                 "投票引擎迁移目标已存在"
             );
             loop {
@@ -63,7 +74,13 @@ impl MoveVoteEngineStorage {
                 // 先预留值和读写的预算，再取完整值，避免越过证明预算。 / Reserve proof and I/O weight before loading the entire value.
                 charge(Weight::from_parts(100_000_000, u64::from(len).saturating_add(512)))?;
                 charge(db.writes(1))?;
-                if !key.starts_with(&snapshots) {
+                if key.starts_with(&snapshots) {
+                    charge(db.reads_writes(2, 1))?;
+                    let archive = [frame_support::storage::storage_prefix(b"RuntimeMigrations", b"VoterSnapshot").as_slice(), &key[32..]].concat();
+                    frame_support::ensure!(!sp_io::storage::exists(&archive), "历史投票快照归档冲突");
+                    let raw = unhashed::get_raw(&key).ok_or(DispatchError::Other("历史快照缺失"))?;
+                    sp_io::storage::set(&archive, &raw);
+                } else {
                     charge(db.reads_writes(1, 1))?;
                     let mut value = unhashed::get_raw(&key)
                         .ok_or(DispatchError::Other("投票引擎迁移源值缺失"))?;

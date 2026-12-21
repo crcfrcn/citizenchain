@@ -87,6 +87,7 @@ impl BlockImport<Block> for CountingImport {
 }
 
 struct TestNode {
+    queue: Box<dyn sc_consensus::import_queue::ImportQueueService<Block>>,
     config: Configuration,
     client: Arc<FullClient>,
     backend: std::sync::Weak<FullBackend>,
@@ -141,6 +142,10 @@ fn test_chain_spec() -> crate::chain::ChainSpec {
 }
 
 pub(super) fn test_config(node_name: &str, tokio_handle: tokio::runtime::Handle) -> Configuration {
+    config_with_spec(node_name, tokio_handle, test_chain_spec())
+}
+
+fn config_with_spec(node_name: &str, tokio_handle: tokio::runtime::Handle, spec: crate::chain::ChainSpec) -> Configuration {
     let unique = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("system time after unix epoch")
@@ -178,7 +183,7 @@ pub(super) fn test_config(node_name: &str, tokio_handle: tokio::runtime::Handle)
         warm_up_trie_cache: None,
         state_pruning: Some(PruningMode::ArchiveAll),
         blocks_pruning: BlocksPruning::KeepAll,
-        chain_spec: Box::new(test_chain_spec()),
+        chain_spec: Box::new(spec),
         executor: ExecutorConfiguration::default(),
         wasm_runtime_overrides: None,
         rpc: RpcConfiguration {
@@ -439,6 +444,14 @@ fn start_test_node(
     mut config: Configuration,
     import_bad_before_network: bool,
 ) -> (TestNode, Option<<Block as BlockT>::Hash>) {
+    start_network_node(config, import_bad_before_network, false)
+}
+
+fn start_network_node(
+    mut config: Configuration,
+    import_bad_before_network: bool,
+    recovery: bool,
+) -> (TestNode, Option<<Block as BlockT>::Hash>) {
     let tls_cert = nodedesktop::certificate::load_or_generate_tls_cert(config.base_path.path())
         .expect("load or generate test TLS certificate");
     config.network.tls_private_key_der = Some(tls_cert.private_key_der);
@@ -453,7 +466,9 @@ fn start_test_node(
         select_chain,
         other: (block_import, grandpa_link, _telemetry),
         ..
-    } = new_partial_for_test(&config).expect("create partial service");
+    } = if recovery { crate::service::new_partial(&config) } else { new_partial_for_test(&config) }
+        .expect("create partial service");
+    let queue = sc_consensus::ImportQueue::service(&import_queue);
 
     let bad_hash = import_bad_before_network.then(|| {
         import_bad_block_without_node_guard(block_import, select_chain, &client, &backend)
@@ -506,6 +521,7 @@ fn start_test_node(
 
     (
         TestNode {
+            queue,
             config,
             client,
             backend: Arc::downgrade(&backend),
@@ -856,4 +872,134 @@ fn pruning_finalized_blocks_and_restart(pruned: bool) {
     drop(config);
     std::fs::remove_dir_all(root).unwrap();
     println!("SDK模式重启：{count}个最终块、保存范围、同库重启及清场全部通过，pruned={pruned}");
+}
+
+/// 三个全节点各自打开隔离的最终链副本，只有第一个从夹具读入新区块。
+/// Three full nodes use separate finalized database copies. Only the source sees the new block fixture.
+#[test]
+#[ignore = "requires three private copies of the finalized #1679 archive"]
+fn recovery_full_network() {
+    use codec::DecodeAll;
+    use sc_client_api::BlockBackend;
+    use sc_service::ChainSpec as _;
+    let lab = std::path::PathBuf::from(std::env::var_os("LAB").unwrap()).canonicalize().unwrap();
+    let bundle = std::path::PathBuf::from(std::env::var_os("RESCUE_BUNDLE").unwrap());
+    let read = |name: &str| std::fs::read(bundle.join(name)).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    rt.block_on(async {
+        let launch = |name: &str| {
+            let mut doc: serde_json::Value = serde_json::from_slice(&read("rescue.json")).unwrap();
+            doc["bootNodes"] = serde_json::json!([]);
+            doc["telemetryEndpoints"] = serde_json::Value::Null;
+            doc["protocolId"] = serde_json::json!("citizen-recovery-lab");
+            let spec = crate::chain::ChainSpec::from_json_bytes(serde_json::to_vec(&doc).unwrap()).unwrap();
+            assert!(spec.boot_nodes().is_empty());
+            let mut cfg = config_with_spec(name,rt.handle().clone(),spec);
+            let path = lab.join(name);
+            assert_eq!(path.canonicalize().unwrap(),path);
+            assert!(path.join("CURRENT").is_file());
+            cfg.database = DatabaseSource::RocksDb {path,cache_size:128};
+            cfg.state_pruning=Some(PruningMode::ArchiveCanonical);
+            let node=start_network_node(cfg,false,true).0;
+            assert_eq!(node.client.info().finalized_number,1679);
+            assert_eq!(node.client.info().best_number,1679);
+            eprintln!("{name} opened #1679");
+            node
+        };
+        let mut source=launch("source");
+        let sealed=runtime::opaque::Header::decode_all(&mut read("sealed.bin").as_slice()).unwrap();
+        let expected=sealed.hash();
+        assert_eq!(*sealed.parent_hash(),source.client.info().best_hash);
+        let block=Block::decode_all(&mut read("block.bin").as_slice()).unwrap();
+        source.queue.import_blocks(BlockOrigin::NetworkBroadcast,vec![sc_consensus::IncomingBlock {
+            hash:expected,header:Some(sealed.clone()),body:Some(block.extrinsics.clone()),
+            indexed_body:None,justifications:None,origin:None,allow_missing_state:false,
+            skip_execution:false,import_existing:false,state:None,
+        }]);
+        wait_until("source #1680", Duration::from_secs(1800),||source.client.info().best_hash==expected).await;
+        eprintln!("source imported {expected:?}");
+        let a=launch("follower-a");
+        let b=launch("follower-b");
+        for node in [&a,&b] {
+            node.network.add_reserved_peer(first_listen_address(&source)).unwrap();
+        }
+        wait_until("connected",Duration::from_secs(90),||source.sync.num_connected_peers()>=2).await;
+        source.sync.announce_block(expected,None);
+        wait_until("sync #1680",Duration::from_secs(1800),||[&a,&b].iter().all(|n|n.client.info().best_hash==expected)).await;
+        for node in [&source,&a,&b] {
+            assert_eq!(node.client.header(expected).unwrap().unwrap(),sealed);
+            assert_eq!(node.client.block_body(expected).unwrap().unwrap(),block.extrinsics);
+            assert_eq!(node.client.runtime_api().version(expected).unwrap().spec_version,14);
+            eprintln!("synced {:?} {:?}",node.client.info().best_hash,sealed.state_root());
+        }
+        for node in [source,a,b] {node.stop();}
+    });
+}
+
+/// 从存档逐块执行正式历史，验证替代代码仅在指定父状态生效。
+/// Execute canonical history and check the substitute boundary at its parent state.
+#[test]
+#[ignore = "requires an isolated canonical archive and the checked substitute"]
+fn recovery_history() {
+    use sc_client_api::BlockBackend;
+    let lab = std::path::PathBuf::from(std::env::var_os("LAB").unwrap());
+    let bundle = std::path::PathBuf::from(std::env::var_os("RESCUE_BUNDLE").unwrap());
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let _handle = rt.enter();
+    let spec = crate::chain::chain_config_from_bytes(&std::fs::read(bundle.join("rescue.json")).unwrap()).unwrap();
+    let mut config = config_with_spec("history",rt.handle().clone(),spec);
+    let path = lab.join("archive");
+    assert!(path.join("CURRENT").is_file());
+    config.database = DatabaseSource::RocksDb { path,cache_size:128 };
+    config.state_pruning = Some(PruningMode::ArchiveCanonical);
+    let partial = crate::service::new_partial(&config).unwrap();
+    let client = &partial.client;
+    assert_eq!(client.info().finalized_number,1679);
+    let head = client.info().finalized_hash;
+    assert_eq!(client.code_at(head).unwrap(),std::fs::read(bundle.join("artifact/runtime.compact.compressed.wasm")).unwrap());
+    let key=sp_core::storage::StorageKey(b":code".to_vec());
+    assert_eq!(client.storage(head,&key).unwrap().unwrap().0,std::fs::read(bundle.join("original.wasm")).unwrap());
+    let mut parent=client.info().genesis_hash;
+    for n in 1..=1679 {
+        let hash=client.hash(n).unwrap().unwrap();
+        let mut header=client.header(hash).unwrap().unwrap();
+        assert_eq!(header.hash(),hash);
+        assert_eq!(*header.parent_hash(),parent);
+        assert!(matches!(header.digest_mut().pop(),Some(DigestItem::Seal(POW_ENGINE_ID,_))));
+        let extrinsics=client.block_body(hash).unwrap().unwrap();
+        let block=Block {header,extrinsics};
+        client.runtime_api().execute_block(parent,block.into()).unwrap_or_else(|e|panic!("history #{n} {e:?}"));
+        parent=hash;
+        if n%100==0 || n==1679 {eprintln!("replayed #{n} {hash:?}");}
+    }
+    assert_eq!(parent,head);
+}
+
+/// 同一替代记录对 v14 生效，对 v15 直接使用链上原码。 / The same mapping selects v14 only.
+#[test]
+#[ignore = "requires isolated v14 and v15 code fixtures"]
+fn recovery_version_exit() {
+    use sc_service::ChainSpec as _;
+    let lab = std::path::PathBuf::from(std::env::var_os("LAB").unwrap());
+    let bundle = std::path::PathBuf::from(std::env::var_os("RESCUE_BUNDLE").unwrap());
+    let rt=tokio::runtime::Runtime::new().unwrap();
+    let _handle=rt.enter();
+    for version in [14,15] {
+        let mut doc:serde_json::Value=serde_json::from_slice(&std::fs::read(bundle.join("rescue.json")).unwrap()).unwrap();
+        let substitute=doc["codeSubstitutes"]["1679"].clone();
+        doc["codeSubstitutes"]=serde_json::json!({"0":substitute});
+        let mut spec=crate::chain::ChainSpec::from_json_bytes(serde_json::to_vec(&doc).unwrap()).unwrap();
+        let mut storage=spec.as_storage_builder().build_storage().unwrap();
+        let original=std::fs::read(if version==14 {bundle.join("original.wasm")} else {lab.join("artifact/runtime.compact.compressed.wasm")}).unwrap();
+        storage.top.insert(b":code".to_vec(),original.clone());
+        spec.set_storage(storage);
+        let config=config_with_spec("exit",rt.handle().clone(),spec);
+        let executor=sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor);
+        let (client, _backend, _keystore, _manager)=sc_service::new_full_parts::<Block,runtime::apis::RuntimeApi,_>(&config,None,executor,vec![]).unwrap();
+        let hash=client.info().genesis_hash;
+        assert_eq!(client.runtime_api().version(hash).unwrap().spec_version,version);
+        let expected=if version==14 {std::fs::read(bundle.join("artifact/runtime.compact.compressed.wasm")).unwrap()} else {original};
+        assert_eq!(client.code_at(hash).unwrap(),expected);
+        eprintln!("v{version} code selection verified");
+    }
 }
