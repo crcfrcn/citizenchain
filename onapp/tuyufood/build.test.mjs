@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { prepareUry, readLock, requireFrontendLocks, verifyAssets, verifyUryLock } from './build.mjs';
-import { verifyRevision, workDirectory } from '../platform/frappe/build.mjs';
+import { installPythonWheels, readSharedLock, verifyRevision, workDirectory } from '../platform/frappe/build.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const platform = process.platform === 'darwin' ? 'macos'
@@ -74,6 +74,37 @@ test('本机和正式构建只能使用各自的默认平台现场', () => {
       assert.throws(() => workDirectory(directory, platform, 'unregistered'), /默认的平台构建目录/u);
     }
   }
+});
+
+test('Frappe 锁定 Python 源码归档的来源、版本与摘要', async t => {
+  const lock = readSharedLock();
+  assert.deepEqual(Object.fromEntries(Object.entries(lock.pythonWheelSources).map(([name, source]) => [name, source.version])), {
+    docopt: '0.6.2', googlemaps: '4.10.0', 'plaid-python': '7.2.1', pyqrcode: '1.2.1', rauth: '0.7.3',
+  });
+  const scratch = await fixture(t);
+  const path = join(scratch, 'sources.json');
+  const source = lock.pythonWheelSources.pyqrcode;
+  assert.equal(source.sha256, 'fdbf7634733e56b72e27f9bce46e4550b75a3a2c420414035cae9d9d26b234d5');
+  for (const changes of [{ sha256: '' }, { url: source.url.replace('files.pythonhosted.org', 'example.org') }, { version: '1.2.0' }]) {
+    lock.pythonWheelSources.pyqrcode = { ...source, ...changes };
+    await writeFile(path, JSON.stringify(lock));
+    assert.throws(() => readSharedLock(path), /Python 归档锁无效：pyqrcode/u);
+  }
+});
+
+test('离线安装缺件时保留原错误并跳过源码构建', async () => {
+  const missing = new Error('No matching distribution found for PyQRCode');
+  const calls = [];
+  const run = async (_, args) => {
+    calls.push(args);
+    throw missing;
+  };
+  await assert.rejects(installPythonWheels({ python: '/fixture/python', stage: '/fixture',
+    lock: readSharedLock(), wheels: '/fixture/wheels', packages: '/fixture/packages',
+    requirements: ['PyQRCode~=1.2.1'], run, download: false }), error => error === missing);
+  assert.equal(calls.length, 1);
+  assert.ok(calls[0].includes('--no-index'));
+  assert.ok(calls[0].includes('--only-binary=:all:'));
 });
 
 test('Frappe、ERPNext、HRMS 的 Yarn 安装依赖原锁', async t => {

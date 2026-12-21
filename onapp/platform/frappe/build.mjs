@@ -1,6 +1,6 @@
 // 构建 Frappe 基础资源，按原锁安装，并为各模块复用同一套 Python 配方。
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { cp, mkdir, readFile, symlink, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
@@ -8,6 +8,7 @@ import { product } from '../../../scripts/config.mjs';
 import { execFile } from 'node:child_process';
 import { homedir } from 'node:os';
 import { delimiter, dirname, isAbsolute, resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 
 const exec = promisify(execFile);
@@ -23,6 +24,20 @@ export function readSharedLock(path = join(import.meta.dirname, 'sources.lock.js
   for (const app of ['frappe', 'erpnext']) check(lock.apps?.[app], `https://github.com/tuyutata/${app}.git`);
   check(lock.airDatepicker, 'https://github.com/frappe/air-datepicker.git');
   for (const app of ['pypika', 'gunicorn']) check(lock.pythonSources?.[app], `https://github.com/frappe/${app}.git`);
+  const checkArchive = (name, entry, extension) => {
+    const filename = typeof entry?.url === 'string' && entry.url.match(
+      /^https:\/\/files\.pythonhosted\.org\/packages\/[a-f0-9]{2}\/[a-f0-9]{2}\/[a-f0-9]{60}\/([a-zA-Z0-9_.-]+)$/u)?.[1];
+    const suffix = `-${entry?.version}${extension}`;
+    if (!/^[0-9]+(?:\.[0-9]+)+$/u.test(entry?.version) || !/^[a-f0-9]{64}$/u.test(entry?.sha256)
+        || !filename?.endsWith(suffix) || filename.slice(0, -suffix.length).toLowerCase().replace(/_/gu, '-') !== name) {
+      throw new Error(`Frappe Python 归档锁无效：${name}`);
+    }
+  };
+  checkArchive('setuptools', lock.pythonWheelBuilder, '-py3-none-any.whl');
+  if (!lock.pythonWheelSources || !Object.keys(lock.pythonWheelSources).length) {
+    throw new Error('Frappe 缺少须从源码构建的 Python 依赖锁');
+  }
+  for (const [name, entry] of Object.entries(lock.pythonWheelSources)) checkArchive(name, entry, '.tar.gz');
   return lock;
 }
 
@@ -141,6 +156,43 @@ export function toolPaths(env, local) {
 
 export const excludeBuildFiles = path => !['.git', 'node_modules', '__pycache__', '.cache'].includes(basename(path));
 
+const pip = ['-m', 'pip', '--isolated', '--disable-pip-version-check', '--no-cache-dir'];
+const hashedArchive = ({ url, sha256 }) => `${url}#sha256=${sha256}`;
+
+export async function installPythonWheels({ python, stdlib, stage, lock, wheels, packages, requirements, run, download }) {
+  const install = [...pip, 'install', '--no-index', '--find-links', wheels,
+    '--only-binary=:all:', '--no-compile', '--target', packages, ...requirements];
+  try {
+    await run(python, install, stage);
+    return;
+  } catch (error) {
+    if (!download || !/No matching distribution found|Could not find a version that satisfies/u.test(error.message)) throw error;
+  }
+
+  // 只将已锁定的源码包构建成通用 wheel，其余依赖仍只从 PyPI 下载 wheel。
+  await mkdir(wheels, { recursive: true });
+  const stored = new Set(await readdir(wheels));
+  const missing = Object.entries(lock.pythonWheelSources).filter(([name, { version }]) => {
+    const stem = `${name.replace(/-/gu, '_')}-${version}`;
+    return !stored.has(stem + '-py3-none-any.whl') && !stored.has(stem + '-py2.py3-none-any.whl');
+  });
+  if (missing.length) {
+    const builder = join(stage, 'wheel-builder');
+    await run(python, ['-m', 'venv', builder], stage);
+    const interpreter = process.platform === 'win32' ? join(builder, 'Scripts', 'python.exe') : join(builder, 'bin', 'python');
+    const backend = lock.pythonWheelBuilder;
+    const bundled = join(stdlib, 'test', 'wheeldata', basename(new URL(backend.url).pathname));
+    const url = existsSync(bundled) && createHash('sha256').update(await readFile(bundled)).digest('hex') === backend.sha256
+      ? pathToFileURL(bundled).href : backend.url;
+    await run(interpreter, [...pip, 'install', '--no-index', '--no-deps', '--require-hashes', hashedArchive({ ...backend, url })], stage);
+    await run(interpreter, [...pip, 'wheel', '--no-index', '--no-deps', '--no-build-isolation', '--require-hashes',
+      '--wheel-dir', wheels, ...missing.map(([, source]) => hashedArchive(source))], stage);
+  }
+  await run(python, [...pip, 'download', '--index-url', 'https://pypi.org/simple/', '--find-links', wheels,
+    '--only-binary=:all:', '--dest', wheels, ...requirements], stage, { PIP_NO_INDEX: '0' });
+  await run(python, install, stage);
+}
+
 export async function pythonRuntime(runtime, bench, stage, paths, lock, wheels, run, selected, supplements = [], download = false) {
   if (await run(paths.python, ['-c', 'import platform; print(platform.python_version())'], stage) !== lock.python) {
     throw new Error(`tataku 中的 Python 必须是 ${lock.python}`);
@@ -212,17 +264,7 @@ export async function pythonRuntime(runtime, bench, stage, paths, lock, wheels, 
     await mkdir(packages, { recursive: true });
     await cp(join(location, packageName), join(packages, packageName), { recursive: true, filter: excludeBuildFiles });
   }
-  const pip = ['-m', 'pip', '--isolated', '--disable-pip-version-check'];
-  const install = [...pip, 'install', '--no-cache-dir', '--no-index', '--find-links', wheels,
-    '--only-binary=:all:', '--no-compile', '--target', packages, ...regular];
-  try {
-    await run(paths.python, install, stage);
-  } catch (error) {
-    if (!download || !/No matching distribution found|Could not find a version that satisfies/u.test(error.message)) throw error;
-    await run(paths.python, [...pip, 'download', '--index-url', 'https://pypi.org/simple/',
-      '--find-links', wheels, '--only-binary=:all:', '--dest', wheels, ...regular], stage, {PIP_NO_INDEX: '0'});
-    await run(paths.python, install, stage);
-  }
+  await installPythonWheels({ python: paths.python, stdlib, stage, lock, wheels, packages, requirements: regular, run, download });
   const runtimeEnv = {
     PYTHONHOME: python,
     PYTHONPATH: [packages, ...selected.map(app => join(bench, 'apps', app))].join(delimiter),

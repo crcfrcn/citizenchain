@@ -127,7 +127,7 @@ jobs:
       run: |
         set -euo pipefail
         NODE="$(node -p 'process.execPath')"; export NODE
-        "$NODE" --test onapp/tuyufactory/tests/build.mjs onapp/tuyutour/tests/build.mjs
+        "$NODE" --test onapp/tuyufactory/tests/build.mjs onapp/tuyufood/build.test.mjs onapp/tuyutour/tests/build.mjs
         TAURI_CONFIG="$(node -e 'console.log(JSON.stringify({build:{frontendDist:"frontend"}}))')"; export TAURI_CONFIG
         node scripts/runtime.mjs fixture
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm"
