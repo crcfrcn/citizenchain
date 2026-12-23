@@ -16,6 +16,41 @@ use crate::{AccountId, Runtime};
 pub const OFFBANK_FROZEN_NAME: &str = "OffchainTransaction";
 pub const OFFBANK_PREVIOUS_NAME: &str = "Offchain";
 pub(crate) const OFFBANK_SOURCE: &[u8] = OFFBANK_PREVIOUS_NAME.as_bytes();
+
+/// WASM 迁移和节点历史守卫共用，只替换模块及表前缀，保留原始键后缀。
+pub(crate) fn offbank_migration_target(key: &[u8]) -> Option<alloc::vec::Vec<u8>> {
+    use frame_support::traits::PalletInfoAccess;
+    use sp_io::hashing::twox_128;
+
+    let module = key.get(..16)?;
+    let table = key.get(16..32)?;
+    let previous = module == twox_128(OFFBANK_SOURCE);
+    if !previous && module != twox_128(OFFBANK_FROZEN_NAME.as_bytes()) {
+        return None;
+    }
+    let target = crate::Offbank::name().as_bytes();
+    let renamed: &[(&[u8], &[u8])] = &[
+        (b"BankAccountCount", b"OffbankAccountCount"),
+        (b"BankTotalDeposits", b"OffbankTotalDeposits"),
+        (b"ClearingBankNodes", b"OffbankNodes"),
+        (b"LastClearingBatchSeq", b"LastOffbankBatchSeq"),
+    ];
+    for (old, new) in renamed {
+        if table == twox_128(old) {
+            let prefix = frame_support::storage::storage_prefix(target, new);
+            return Some([prefix.as_slice(), &key[32..]].concat());
+        }
+    }
+    let unchanged: &[&[u8]] = &[
+        b"Accounts", b"L2FeeRateBp", b"L2FeeRateProposed", b"MaxL2FeeRateBp",
+        b"RegistrationId", b"NodePeerToInstitution", b":__STORAGE_VERSION__:",
+    ];
+    if previous && !unchanged.iter().any(|name| table == twox_128(name)) {
+        return None;
+    }
+    Some([twox_128(target).as_slice(), &key[16..]].concat())
+}
+
 pub struct MoveOffbankStorage;
 
 impl MoveOffbankStorage {
@@ -45,7 +80,7 @@ impl MoveOffbankStorage {
             frame_support::ensure!(!sp_io::storage::exists(&new) && !first.is_some_and(|k| k.starts_with(&new)), "清算行目标非空");
             loop {
                 charge(probe.saturating_mul(4))?;
-                let target = history::guard_migration_target(&key)?.ok_or(DispatchError::Other("清算行迁移键无效"))?;
+                let target = offbank_migration_target(&key).ok_or(DispatchError::Other("清算行迁移键无效"))?;
                 let len = sp_io::storage::read(&key, &mut [], 0).ok_or(DispatchError::Other("清算行源键丢失"))?;
                 charge(Weight::from_parts(100_000_000, u64::from(len).saturating_add(512)).saturating_add(db.writes(2)))?;
                 let raw = unhashed::get_raw(&key).ok_or(DispatchError::Other("清算行源值丢失"))?;
@@ -1273,23 +1308,7 @@ pub(crate) mod history {
             if key.starts_with(&sp_io::hashing::twox_128(source.as_bytes())) {
                 frame_support::ensure!(key.len() >= 32, invalid());
                 if target == crate::Offbank::name() {
-                    // 只替换模块和表前缀，保留已编码的机构、钱包键和原值。
-                    let tables: &[(&[u8], &[u8])] = &[
-                        (b"BankAccountCount", b"OffbankAccountCount"),
-                        (b"BankTotalDeposits", b"OffbankTotalDeposits"),
-                        (b"ClearingBankNodes", b"OffbankNodes"),
-                        (b"LastClearingBatchSeq", b"LastOffbankBatchSeq"),
-                    ];
-                    for (old, new) in tables {
-                        if key[16..32] == sp_io::hashing::twox_128(old) {
-                            return Ok(Some([prefix(target.as_bytes(), new).as_slice(), &key[32..]].concat()));
-                        }
-                    }
-                    if source.as_bytes() == super::OFFBANK_SOURCE {
-                        let unchanged: &[&[u8]] = &[b"Accounts", b"L2FeeRateBp", b"L2FeeRateProposed",
-                            b"MaxL2FeeRateBp", b"RegistrationId", b"NodePeerToInstitution", b":__STORAGE_VERSION__:"];
-                        frame_support::ensure!(unchanged.iter().any(|name| key[16..32] == sp_io::hashing::twox_128(name)), invalid());
-                    }
+                    return super::offbank_migration_target(key).map(Some).ok_or_else(invalid);
                 }
                 return Ok(Some(
                     [

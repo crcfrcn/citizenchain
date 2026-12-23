@@ -1461,6 +1461,7 @@ fn offbank_storage_move_preserves_keys_and_values() {
         let pairs: Vec<_> = tables.iter().map(|(a,b)| {
             let source = [storage_prefix(OFFBANK_SOURCE, a).as_slice(), &[1,2,3]].concat();
             let target = [storage_prefix(b"Offbank", b).as_slice(), &[1,2,3]].concat();
+            assert_eq!(crate::guard_migration_target(&source).unwrap().as_ref(), Some(&target));
             sp_io::storage::set(&source, &123u128.encode());
             (source,target)
         }).collect();
@@ -1475,4 +1476,14 @@ fn offbank_storage_move_preserves_keys_and_values() {
             assert_eq!(sp_io::storage::get(&target).unwrap().as_ref(), &123u128.encode()[..]);
         }
     });
+}
+
+#[test]
+fn offbank_mapping_rejects_short_and_unknown_keys_in_both_builds() {
+    use crate::migrations::{offbank_migration_target, OFFBANK_SOURCE};
+    let key = frame_support::storage::storage_prefix(OFFBANK_SOURCE, b"Unknown");
+    for invalid in [&key[..31], &key[..]] {
+        assert!(offbank_migration_target(invalid).is_none());
+        assert!(crate::guard_migration_target(invalid).is_err());
+    }
 }
