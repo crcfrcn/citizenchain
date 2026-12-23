@@ -70,6 +70,16 @@ pub fn validate_qr_value(value: &Value) -> Result<QrKindEntry, CodecError> {
         .and_then(Value::as_object)
         .ok_or_else(|| schema_error("b 必须为 JSON 对象"))?;
     validate_body(&kind, body)?;
+    if kind_code == 1 && body["a"] == 1 {
+        let raw = URL_SAFE_NO_PAD.decode(body["d"].as_str().unwrap_or_default())
+            .map_err(|_| schema_error("登录对象编码无效"))?;
+        let system = core::str::from_utf8(&raw).map_err(|_| schema_error("登录对象无效"))?;
+        if system.starts_with("offbank/") && (crate::sign::offbank_login_parts(system).is_none()
+            || !crate::sign::valid_login_hex(envelope["i"].as_str().unwrap_or_default())
+            || envelope["e"].as_u64().unwrap_or_default() > 253_402_300_799) {
+            return Err(schema_error("银行登录对象或挑战无效"));
+        }
+    }
     Ok(kind)
 }
 

@@ -2,6 +2,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use super::*;
+use crate::on::{NODE_AUTOSTART, autostart_options, set_autostart, settings};
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
@@ -126,7 +127,7 @@ fn autostart_defaults_off_and_persists_per_module() {
     let path = temp.0.join("onapp.json");
     let modules = serde_json::from_str::<Vec<Module>>(MODULES).expect("有效模块夹具");
     let snapshot = settings(&path).unwrap();
-    assert!(snapshot.enabled(&modules).next().is_none());
+    assert!(snapshot.autostart.is_empty());
     assert!(!path.exists());
 
     set_autostart(&path, "tuyufood".into(), true).unwrap();
@@ -135,8 +136,8 @@ fn autostart_defaults_off_and_persists_per_module() {
     assert!(restored.autostart.contains("registry"));
     assert!(!restored.autostart.contains("judicial"));
     assert!(!restored.autostart.contains("citizenpay"));
-    let enabled = restored
-        .enabled(&modules)
+    let enabled = modules.iter()
+        .filter(|module| restored.autostart.contains(&module.id))
         .map(|module| module.id.as_str())
         .collect::<Vec<_>>();
     assert_eq!(enabled, ["tuyufood"]);
@@ -169,7 +170,7 @@ fn autostart_defaults_off_and_persists_per_module() {
     );
     set_autostart(&path, "tuyufood".into(), false).unwrap();
     let restored = settings(&path).unwrap();
-    assert!(restored.enabled(&modules).next().is_none());
+    assert!(modules.iter().all(|module| !restored.autostart.contains(&module.id)));
     assert!(restored.autostart.contains("registry"));
     std::fs::write(&path, "{").unwrap();
     assert!(set_autostart(&path, "tuyufood".into(), true).is_err());
@@ -280,14 +281,20 @@ fn package_contract_rejects_other_modules_and_unsafe_versions() {
     let temp = TestDirectory::new();
     let file = temp.0.join("tuyufood.json");
     let gold = serde_json::json!({
-        "id":"tuyufood", "host":2, "platform":"macos-arm64",
+        "id":"tuyufood", "host":2, "routing":"subject", "platform":"macos",
         "database":"d5c85502a4165358465f51e7484fce30f4b2dc6aa8cefd802a347ea9cf9152fa"
     });
     std::fs::write(&file, gold.to_string()).unwrap();
     assert_eq!(Package::read(&temp.0, "tuyufood").unwrap().database, gold["database"]);
+    let mut legacy = gold.clone();
+    legacy.as_object_mut().unwrap().remove("routing");
+    std::fs::write(&file, legacy.to_string()).unwrap();
+    assert!(Package::read(&temp.0, "tuyufood").is_err());
     for (key, wrong) in [
         ("id", serde_json::json!("tuyuhotel")),
         ("host", serde_json::json!(1)),
+        ("routing", serde_json::json!("shared")),
+        ("platform", serde_json::json!("macos-arm64")),
         ("platform", serde_json::json!("linux-arm64")),
         ("database", serde_json::json!("unknown")),
     ] {
@@ -387,4 +394,40 @@ fn ready_for(id: &str) -> Command {
     let mut command = fixture("specific");
     command.env("ONAPP_TEST_READY", id);
     command
+}
+
+#[test]
+fn offbank_autostart_only_controls_the_local_workbench() {
+    let temp=TestDirectory::new();
+    let path=temp.0.join("onapp.json");
+    let mut module=module_fixture();
+    module.id="offbank".into();
+    module.name="清算银行".into();
+    module.icon="bank.svg".into();
+    module.url="https://offbanks.crcfrcn.com".into();
+    assert!(module_url(&module).is_err());
+    module.url="https://offbank.crcfrcn.com".into();
+    assert!(module_url(&module).is_ok());
+    // 即使清单顺序与展示顺序相反，清算银行也排在个人应用前。
+    let manifest = r#"[{"id":"personal","name":"个人应用","icon":"personal.png","url":"https://personal.crcfrcn.com"},
+        {"id":"offbank","name":"清算银行","icon":"bank.svg","url":"https://offbank.crcfrcn.com"}]"#;
+    std::fs::write(temp.0.join("modules.json"),manifest).unwrap();
+    let ordered=catalog(&temp.0).unwrap();
+    assert_eq!(ordered.iter().map(|row|row.id.as_str()).collect::<Vec<_>>(),["offbank","personal"]);
+    for enabled in [false,true,false] {
+        set_autostart(&path,"offbank".into(),enabled).unwrap();
+        let options=autostart_options(vec![module.clone()],&settings(&path).unwrap(),false);
+        let option=options.iter().find(|row|row.id=="offbank").unwrap();
+        assert_eq!(option.enabled,enabled);
+        assert!(!option.fixed);
+        assert!(options.iter().any(|row|row.id=="citizenpay" && row.enabled && row.fixed));
+    }
+}
+
+#[test]
+fn startup_error_uses_only_known_categories() {
+    let mut input = &br#"{"onapp_error":"database"}"#[..];
+    assert!(matches!(readiness(&mut input,"personal"), Err(e) if e == "模块无法连接本机主体数据库"));
+    let mut unknown = &br#"{"onapp_error":"private detail"}"#[..];
+    assert!(matches!(readiness(&mut unknown,"private"), Err(e) if !e.contains("private detail")));
 }

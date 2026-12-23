@@ -14,8 +14,6 @@ use sc_client_api::StorageProvider;
 
 use sc_consensus_pow::PowAlgorithm;
 
-use sc_network::NetworkBackend as _;
-
 use sp_core::crypto::KeyTypeId;
 use sp_core::sr25519;
 use sp_core::Pair as _;

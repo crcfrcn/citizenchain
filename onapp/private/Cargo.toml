@@ -13,7 +13,7 @@ path = "src/workspace.rs"
 workspace = true
 
 [dependencies]
-onstate = { path = "../../onstate/platform" }
+nodeon = { path = "../../node/on" }
 axum = "=0.8.9"
 genesis = { path = "../../runtime/genesis" }
 uuid = "1"

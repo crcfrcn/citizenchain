@@ -5,32 +5,28 @@ use nodedesktop::security::{national_data_dir, read_text, write_text_atomic};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read};
-#[cfg(unix)]
-use std::io::Write;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Manager};
-use tauri_plugin_autostart::ManagerExt;
+use crate::on::{listen_for_module_install, version_dir};
 
 const PLATFORM_TIMEOUT: Duration = Duration::from_secs(60);
 const START_TIMEOUT: Duration = Duration::from_secs(660);
 const STOP_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL: Duration = Duration::from_millis(25);
 const PLATFORM: &str = ".platform";
-const NODE_AUTOSTART: &str = "citizenchain";
 
 static APPS: Mutex<BTreeMap<String, Arc<Mutex<Apps>>>> = Mutex::new(BTreeMap::new());
 static PLATFORM_PROCESS: Mutex<Apps> = Mutex::new(Apps { children: BTreeMap::new() });
-static SETTINGS: Mutex<()> = Mutex::new(());
 
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct Module {
-    id: String,
-    name: String,
+pub(crate) struct Module {
+    pub(crate) id: String,
+    pub(crate) name: String,
     icon: String,
     url: String,
 }
@@ -43,27 +39,7 @@ pub(crate) struct ModuleView {
     icon_data: String,
 }
 
-#[derive(Serialize)]
-pub(crate) struct ModuleAutostart {
-    id: String,
-    name: String,
-    enabled: bool,
-    fixed: bool,
-}
 
-#[derive(Default, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-struct Settings {
-    autostart: BTreeSet<String>,
-}
-
-impl Settings {
-    fn enabled<'a>(&'a self, modules: &'a [Module]) -> impl Iterator<Item = &'a Module> {
-        modules
-            .iter()
-            .filter(|module| self.autostart.contains(&module.id))
-    }
-}
 
 struct Process {
     child: Child,
@@ -76,7 +52,7 @@ struct Apps {
     children: BTreeMap<String, Process>,
 }
 
-fn catalog(root: &Path) -> Result<Vec<Module>, String> {
+pub(crate) fn catalog(root: &Path) -> Result<Vec<Module>, String> {
     if !root.try_exists().map_err(|error| error.to_string())? {
         return Ok(Vec::new());
     }
@@ -93,12 +69,7 @@ fn catalog(root: &Path) -> Result<Vec<Module>, String> {
             || !ids.insert(&module.id)
             || module.name.trim().is_empty()
             || module.name.chars().any(char::is_control)
-            || !module.icon.strip_suffix(".png").is_some_and(|name| {
-                !name.is_empty()
-                    && name
-                        .bytes()
-                        .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
-            })
+            || module.icon != if module.id == "offbank" { "bank.svg".to_owned() } else { format!("{}.png",module.id) }
         {
             return Err("链上应用模块标识、名称或图标无效".into());
         }
@@ -106,15 +77,19 @@ fn catalog(root: &Path) -> Result<Vec<Module>, String> {
             return Err("链上应用模块网址重复".into());
         }
     }
-    let order = ["personal", "private", "tuyufood", "tuyuhotel", "tuyuticket", "tuyutour", "tuyufactory"];
+    let order = ["offbank", "personal", "private", "tuyufood", "tuyuhotel", "tuyuticket", "tuyutour", "tuyufactory"];
     modules.sort_by_key(|module| order.iter().position(|id| *id == module.id.as_str()).unwrap_or(order.len()));
     Ok(modules)
 }
 
 fn module_url(module: &Module) -> Result<reqwest::Url, String> {
     let error = || format!("模块 {} 的 HTTPS 入口无效", module.id);
+    // 经营台只注册局域网管理域名，不接收任何公网资金流量。
+    if module.id == "offbank" && module.url != "https://offbank.crcfrcn.com" {return Err(error());}
     let url = reqwest::Url::parse(&module.url).map_err(|_| error())?;
-    if url.scheme() != "https"
+    if matches!(url.host_str(),Some("offbanks.crcfrcn.com"))
+        || (url.host_str()==Some("offbank.crcfrcn.com") && module.id!="offbank")
+        || url.scheme() != "https"
         || url.host_str().is_none()
         || !url.username().is_empty()
         || url.password().is_some()
@@ -129,24 +104,14 @@ fn module_url(module: &Module) -> Result<reqwest::Url, String> {
     Ok(url)
 }
 
-fn settings(path: &Path) -> Result<Settings, String> {
-    read_text(path)?.map_or_else(
-        || Ok(Settings::default()),
-        |contents| {
-            serde_json::from_str(&contents)
-                .map_err(|error| format!("链上应用自启设置无效: {error}"))
-        },
-    )
-}
-
-fn bundled(app: &AppHandle) -> Result<PathBuf, String> {
+pub(crate) fn bundled(app: &AppHandle) -> Result<PathBuf, String> {
     app.path()
         .resource_dir()
         .map(|root| root.join("onapp-bin"))
         .map_err(|error| format!("找不到链上应用资源: {error}"))
 }
 
-fn module(root: &Path, id: &str) -> Result<Module, String> {
+pub(crate) fn module(root: &Path, id: &str) -> Result<Module, String> {
     catalog(root)?
         .into_iter()
         .find(|entry| entry.id == id)
@@ -178,6 +143,14 @@ fn application_command(
         return Err("链上应用宿主路径无效".into());
     }
     let mut command = serve_command(app, root, data, &binary)?;
+    if module.id=="offbank" {
+        // 只交付本机配置的机构编号，浏览器和子进程均不接触资金证书和岗位密钥。
+        let profile=nodeoffbank::tls::Profile::load(data)?.ok_or("请先设置本机清算行")?;
+        if profile.domain != nodeoffbank::tls::FUNDING_HOST || profile.port!=443 {
+            return Err("请先完成清算行资金域名迁移".into());
+        }
+        command.env("ONAPP_OFFBANK_CID",profile.cid);
+    }
     command.arg(&module.id).env("ONAPP_INGRESS", "1").env("ONAPP_RESOURCES",
         installed.map_or_else(|| root.to_owned(), nodecontrol::module::resources));
     Ok(command)
@@ -188,6 +161,7 @@ fn serve_command(app: &AppHandle, root: &Path, data: &Path, binary: &Path) -> Re
     command
         .arg("serve")
         .env("ONAPP_DATA_DIR", data.join("onapp"))
+        .env("CITIZENCHAIN_CHINA_DB", root.parent().ok_or("节点行政区资源目录无效")?.join("china.sqlite"))
         .env("DATABASE_URL", crate::on::database_connection(app)?);
     if let Some(bin) = root.parent().and_then(crate::on::bundled_pg_bin_dir) {
         command.env("ONAPP_PG_BIN", bin);
@@ -291,6 +265,15 @@ enum Readiness {
 
 fn readiness(reader: &mut impl BufRead, id: &str) -> Result<Readiness, String> {
     while let Some(value) = event(reader)? {
+        if let Some(code) = value.get("onapp_error").and_then(|v| v.as_str()) {
+            return Err(match code {
+                "database" => "模块无法连接本机主体数据库",
+                "tls" => "模块 HTTPS 证书或入口核验失败",
+                "chain" => "模块无法读取链上最终状态",
+                "resources" => "模块安装资源缺失或无效",
+                _ => "链上应用宿主初始化失败",
+            }.into());
+        }
         let Some(ready) = value.get("onapp_ready") else { continue };
         if ready.as_str() != Some(id) {
             return Err("链上应用就绪回执的模块不匹配".into());
@@ -332,9 +315,6 @@ fn wait_ready(
     loop {
         if !active() {
             return Err("节点已停止，取消链上应用启动".into());
-        }
-        if let Some(status) = child.try_wait().map_err(|error| error.to_string())? {
-            return Err(format!("链上应用在就绪前退出: {status}"));
         }
         let remaining = deadline.saturating_duration_since(Instant::now());
         if remaining.is_zero() {
@@ -541,102 +521,19 @@ pub(crate) fn get_onapp_modules(app: AppHandle) -> Result<Vec<ModuleView>, Strin
         .map(|module| {
             let icon = std::fs::read(root.join("icons").join(&module.icon))
                 .map_err(|_| format!("找不到模块 {} 的图标", module.id))?;
-            if icon.len() > 256 * 1024 || !icon.starts_with(b"\x89PNG\r\n\x1a\n") {
-                return Err(format!("模块 {} 的图标无效", module.id));
-            }
+            // SVG 仅允许本仓受控的清算行静态资源，任何外部替换均拒绝。
+            let mime = match module.id.as_str() {
+                "offbank" if icon.as_slice() == include_bytes!("../../assets/icons/bank.svg") => "image/svg+xml",
+                "offbank" => return Err("清算行图标无效".into()),
+                _ if icon.len() <= 256 * 1024 && icon.starts_with(b"\x89PNG\r\n\x1a\n") => "image/png",
+                _ => return Err(format!("模块 {} 的图标无效", module.id)),
+            };
             Ok(ModuleView {
-                icon_data: format!("data:image/png;base64,{}", STANDARD.encode(icon)),
+                icon_data: format!("data:{mime};base64,{}", STANDARD.encode(icon)),
                 module,
             })
         })
         .collect()
-}
-
-#[tauri::command]
-pub(crate) fn get_module_autostart(app: AppHandle) -> Result<Vec<ModuleAutostart>, String> {
-    let preferences = settings(&national_data_dir(&app)?.join("onapp.json"))?;
-    let node_enabled = app.autolaunch().is_enabled().unwrap_or_else(|error| {
-        eprintln!("[默认启动] 无法读取公民链登录项: {error}");
-        false
-    });
-    Ok(autostart_options(catalog(&bundled(&app)?)?, &preferences, node_enabled))
-}
-
-fn autostart_options(
-    modules: Vec<Module>,
-    preferences: &Settings,
-    node_enabled: bool,
-) -> Vec<ModuleAutostart> {
-    let enabled = |id: &str| preferences.autostart.contains(id);
-    let mut options = modules
-        .into_iter()
-        .map(|module| ModuleAutostart {
-            enabled: enabled(&module.id),
-            id: module.id,
-            name: module.name,
-            fixed: false,
-        })
-        .collect::<Vec<_>>();
-    options.push(ModuleAutostart {
-        id: NODE_AUTOSTART.into(),
-        name: "公民链".into(),
-        enabled: node_enabled,
-        fixed: false,
-    });
-    options.extend(crate::onstate::MODULES.map(|(id, name, fixed)| ModuleAutostart {
-        id: id.into(),
-        name: name.into(),
-        enabled: fixed || enabled(id),
-        fixed,
-    }));
-    options
-}
-
-#[tauri::command]
-pub(crate) fn set_module_autostart(
-    app: AppHandle,
-    module_id: String,
-    enabled: bool,
-) -> Result<(), String> {
-    // 公民链的登录启动由操作系统管理。业务模块仍在节点就绪后按机构设置启动。
-    if module_id == NODE_AUTOSTART {
-        let _guard = SETTINGS.lock().map_err(|_| "无法获取默认启动设置锁")?;
-        let startup = app.autolaunch();
-        if startup.is_enabled().ok() != Some(enabled) {
-            if enabled {
-                startup.enable()
-            } else {
-                startup.disable()
-            }
-            .map_err(|error| error.to_string())?;
-        }
-        if startup.is_enabled().map_err(|error| error.to_string())? != enabled {
-            return Err("系统未应用公民链登录启动设置".into());
-        }
-        return Ok(());
-    }
-    match crate::onstate::MODULES.iter().find(|(id, _, _)| *id == module_id.as_str()) {
-        Some((_, _, true)) => return Err("公民付随节点启停".into()),
-        Some(_) => {}
-        None => {
-            module(&bundled(&app)?, &module_id)?;
-        }
-    }
-    let path = national_data_dir(&app)?.join("onapp.json");
-    // 自启设置的读改写独立串行，启动等待不占用设置锁。
-    let _guard = SETTINGS.lock().map_err(|_| "无法获取链上应用设置锁")?;
-    set_autostart(&path, module_id, enabled)
-}
-
-fn set_autostart(path: &Path, id: String, enabled: bool) -> Result<(), String> {
-    let mut preferences = settings(path)?;
-    if enabled {
-        preferences.autostart.insert(id);
-    } else {
-        preferences.autostart.remove(&id);
-    }
-    let json = serde_json::to_string(&preferences).map_err(|error| error.to_string())?;
-    write_text_atomic(path, &json)
 }
 
 #[tauri::command]
@@ -656,10 +553,6 @@ pub(crate) async fn open_onapp_module(app: AppHandle, module_id: String) -> Resu
     })
     .await
     .map_err(|error| format!("打开链上应用任务失败: {error}"))?
-}
-
-pub(crate) fn default_modules(app: &AppHandle) -> Result<BTreeSet<String>, String> {
-    Ok(settings(&national_data_dir(app)?.join("onapp.json"))?.autostart)
 }
 
 pub(crate) fn start_defaults(app: &AppHandle, epoch: u64, enabled: &BTreeSet<String>) -> Result<(), String> {
@@ -702,28 +595,24 @@ struct Package {
     id: String,
     host: u32,
     database: String,
+    routing: String,
     platform: String,
 }
 
 impl Package {
     fn read(root: &Path, id: &str) -> Result<Self, String> {
         let raw = read_text(&root.join(format!("{id}.json")))?.ok_or("缺少模块安装清单")?;
-        let mut package: Self = serde_json::from_str(&raw).map_err(|error| error.to_string())?;
-        if package.platform == "macos-arm64" { package.platform = "macos".into(); }
+        let package: Self = serde_json::from_str(&raw).map_err(|_| "缺少当前主体分库合同")?;
         if package.id != id
-            || package.host != 2
+            || package.host != 2 || package.routing != "subject"
             || !matches!(package.platform.as_str(), "macos" | "windows" | "linux-arm" | "linux-amd")
             || package.database.len() != 64
             || !package.database.bytes().all(|b| b.is_ascii_hexdigit())
         {
-            return Err("餐饮包与当前宿主平台或合同不兼容".into());
+            return Err("模块包与当前宿主平台或主体库合同不符".into());
         }
         Ok(package)
     }
-}
-
-pub(crate) fn version_dir(version: &str) -> Result<&str, String> {
-    nodecontrol::module::valid_selection(version).then_some(version).ok_or_else(|| "模块版本目录无效".into())
 }
 
 fn packages(data: &Path, id: &str) -> PathBuf {
@@ -739,22 +628,10 @@ fn verify_package(path: &Path, root: &Path, entry: &Module) -> Result<(), String
 }
 
 fn active_package(packages: &Path, root: &Path, entry: &Module) -> Result<Option<PathBuf>, String> {
-    let Some((version, existing)) = nodecontrol::module::active(packages, &entry.id)? else { return Ok(None); };
-    let selection = if cfg!(target_os = "macos") && !nodecontrol::module::resources(&existing).join("module.json").exists() {
-        // 原独立包已经写入活动标记，只复用通过既有签名与机构库合同核验的版本。
-        nodecontrol::module::verify_signature(&existing, &entry.id).map(|()| existing)
-    } else {
-        nodecontrol::module::candidate(packages, &entry.id, &version)
-    };
-    let candidate = selection
-        .and_then(|path| { verify_package(&path, root, entry)?; Ok(path) });
-    match candidate {
-        Ok(path) => Ok(Some(path)),
-        Err(error) => {
-            eprintln!("[链上应用] {} 独立包不兼容，使用随节点交付的运行件: {error}", entry.id);
-            Ok(None)
-        }
-    }
+    let Some((version, _)) = nodecontrol::module::active(packages, &entry.id)? else { return Ok(None); };
+    let path = nodecontrol::module::candidate(packages, &entry.id, &version)?;
+    verify_package(&path, root, entry)?;
+    Ok(Some(path))
 }
 
 pub(crate) fn install_package(app: &AppHandle, id: &str, request: &str) -> Result<(), String> {
@@ -810,67 +687,6 @@ pub(crate) fn listen_for_install(app: AppHandle) -> Result<(), String> {
         let path = packages(&data, &entry.id);
         listen_for_module_install(app.clone(), entry.id, path, install_package)?;
     }
-    Ok(())
-}
-
-#[cfg(windows)]
-pub(crate) use nodecontrol::module::watch_local as listen_for_module_install;
-
-#[cfg(unix)]
-pub(crate) fn listen_for_module_install(
-    app: AppHandle,
-    id: String,
-    path: PathBuf,
-    install: fn(&AppHandle, &str, &str) -> Result<(), String>,
-) -> Result<(), String> {
-    use std::os::unix::fs::FileTypeExt;
-    use std::os::unix::net::{UnixListener, UnixStream};
-
-    private::Directory::open(&path, true)?;
-    let socket = path.join("install");
-    match std::fs::symlink_metadata(&socket) {
-        Ok(meta) if meta.file_type().is_socket() => match UnixStream::connect(&socket) {
-            Ok(_) => return Err("已有节点监听模块安装".into()),
-            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
-                std::fs::remove_file(&socket).map_err(|e| e.to_string())?;
-            }
-            Err(error) => return Err(error.to_string()),
-        },
-        Ok(_) => return Err("模块安装套接字路径无效".into()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-        Err(error) => return Err(error.to_string()),
-    }
-    let listener = UnixListener::bind(&socket).map_err(|error| error.to_string())?;
-    std::thread::Builder::new()
-        .name("onapp-install".into())
-        .spawn(move || {
-            for stream in listener.incoming() {
-                let Ok(mut stream) = stream else { continue };
-                if stream
-                    .set_read_timeout(Some(Duration::from_secs(3)))
-                    .is_err()
-                    || stream
-                        .set_write_timeout(Some(Duration::from_secs(3)))
-                        .is_err()
-                {
-                    continue;
-                }
-                let mut request = String::new();
-                let read = BufReader::new(&stream).take(82).read_line(&mut request);
-                let ack = match (read, request.strip_suffix('\n')) {
-                    (Ok(_), Some("status")) => {
-                        serde_json::json!({"ready": crate::on::current(crate::on::node_epoch())})
-                    }
-                    (Ok(_), Some(version)) => match nodecontrol::module::begin(&id).and_then(|_busy| install(&app, &id, version)) {
-                        Ok(()) => serde_json::json!({"installed": version}),
-                        Err(error) => serde_json::json!({"error": error}),
-                    },
-                    _ => serde_json::json!({"error": "模块安装请求无效"}),
-                };
-                let _ = writeln!(&mut stream, "{ack}");
-            }
-        })
-        .map_err(|error| error.to_string())?;
     Ok(())
 }
 

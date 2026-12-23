@@ -95,7 +95,7 @@ legislation = { optional = true, path = "public/legislation", default-features =
 election = { optional = true, path = "public/election", default-features = false }
 destroy = { optional = true, path = "govern/destroy", default-features = false }
 multisig = { optional = true, path = "trade/multisig", default-features = false }
-offchain = { optional = true, path = "trade/offchain", default-features = false }
+offbank = { optional = true, path = "trade/offbank", default-features = false }
 qr-protocol = { path = "../crates/protocol", default-features = false, optional = true }
 genesis = { optional = true, path = "genesis", default-features = false, features = ["phase"] }
 
@@ -169,12 +169,11 @@ chain-runtime = [
     "dep:election",
     "dep:destroy",
     "dep:multisig",
-    "dep:offchain",
+    "dep:offbank",
     "dep:genesis",
 ]
 host = []
 signing = ["host", "dep:hkdf", "dep:sha2", "dep:zeroize"]
-ffi = ["signing"]
 pq-only = []
 default = ["std"]
 std = [
@@ -223,7 +222,7 @@ std = [
 	"election/std",
 	"destroy/std",
 	"multisig/std",
-	"offchain/std",
+	"offbank/std",
 
 
 	"genesis/chain-spec",
@@ -289,7 +288,7 @@ runtime-benchmarks = [
 	"upgrade/runtime-benchmarks",
 	"destroy/runtime-benchmarks",
 	"multisig/runtime-benchmarks",
-	"offchain/runtime-benchmarks",
+	"offbank/runtime-benchmarks",
 
 	"genesis/runtime-benchmarks",
 	"sp-runtime/runtime-benchmarks",
@@ -332,7 +331,7 @@ try-runtime = [
 	"upgrade/try-runtime",
 	"destroy/try-runtime",
 	"multisig/try-runtime",
-	"offchain/try-runtime",
+	"offbank/try-runtime",
 
 	"genesis/try-runtime",
 	"sp-runtime/try-runtime",

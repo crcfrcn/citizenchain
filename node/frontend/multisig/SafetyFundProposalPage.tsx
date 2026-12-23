@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 填写并准备安全基金转账提案。 / Fill in and prepare the safety fund transfer proposal.
@@ -147,7 +148,7 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
     >
       {step === 'form' && (
         <div className="create-proposal-form">
-          {formError && <div className="error" role="alert">{t(formError ?? '')}</div>}
+          {formError && <WindowNotice>{t(formError ?? '')}</WindowNotice>}
 
           <div className="wallet-form-field">
             <label htmlFor="transfer-signer">{t("发起岗位人员")}</label>
@@ -245,7 +246,7 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
       {step === 'done' && (
         <div className="vote-signing-body">
           <div className="vote-success">
-            <p>{t("付款请求已提交，请在链上中国机构资金页面继续签署")}</p>
+            <WindowNotice tone="success">{t("付款请求已提交，请在链上中国机构资金页面继续签署")}</WindowNotice>
             {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
           </div>
         </div>
@@ -253,7 +254,7 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
 
       {step === 'error' && (
         <div className="vote-signing-body">
-          <div className="error">{t(error ?? '')}</div>
+          <WindowNotice>{t(error ?? '')}</WindowNotice>
         </div>
       )}
     </TransferProposalDialog>

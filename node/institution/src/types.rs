@@ -1,12 +1,12 @@
-//! 定义机构概览、清算行候选和带余额账户的公开模型。 / Define the institutional overview, clearing bank candidates and public models of accounts with balances.
+//! 定义机构概览、清算行候选和带余额账户的公开模型。
 
 use genesis::cid::code::InstitutionCode;
 use serde::Serialize;
 
-/// 节点桌面"添加清算行"页用的候选机构记录(序列化给 Tauri 前端)。 / Candidate institution records for the "Add Clearing Line" page on the node desktop (serialized to the Tauri front-end).
+/// 节点桌面"添加清算行"页用的候选机构记录(序列化给 Tauri 前端)。
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct EligibleClearingBankCandidate {
+pub struct EligibleOffbankCandidate {
     pub cid_number: String,
     /// 机构中文名;两步式未命名时为空串。 / The Chinese name of the institution; the two-step type is empty when it is not named.
     pub full_name: String,
@@ -44,12 +44,12 @@ pub struct AccountWithBalance {
 pub struct InstitutionDetail {
     pub cid_number: String,
     pub full_name: String,
-    /// 机构码（CID institution_code，[u8;4]）。清算行属于私权法人机构码。 / Organization code (CID institution_code, [u8;4]). The clearing bank belongs to the code of a private legal person.
+    /// 机构码（CID institution_code，[u8;4]）。清算行属于私权法人机构码。
     pub institution_code: InstitutionCode,
 
     pub main_account_info: AccountWithBalance,
 
-    pub pay_account_info: AccountWithBalance,
+    pub pay_account_info: Option<AccountWithBalance>,
     /// 主账户/公民付账户之外的全部账户(自定义初始账户)。 / All accounts other than the main account / Citizen Pay account (custom initial account).
     pub other_accounts: Vec<AccountWithBalance>,
     pub threshold: u32,

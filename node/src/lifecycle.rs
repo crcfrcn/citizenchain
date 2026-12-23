@@ -57,6 +57,7 @@ fn start_error_for_user(error: &str) -> String {
 }
 
 fn start_node_in_process_with_retry(
+    app: &AppHandle,
     base_path: PathBuf,
     chain_spec: Option<String>,
     rpc_port: u16,
@@ -66,6 +67,7 @@ fn start_node_in_process_with_retry(
 ) -> Result<NodeHandle, String> {
     for attempt in 0..=NODE_LOCK_RETRY_LIMIT {
         match crate::runner::start_node_in_process(
+            app,
             base_path.clone(),
             chain_spec.clone(),
             rpc_port,
@@ -185,10 +187,6 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
             None,
         )?;
 
-        // UI 模式下 `runner.rs` 向 `new_full_with_network_reader` 的清算行参数传 `None`，不启动清算行 / In UI mode, runner.rs passes None for the clearing-bank arguments to new_full_with_network_reader and does not start clearing-bank
-        // 组件,启动路径仅承担 PoW + GRANDPA 基础职能;生产清算行节点通过 CLI 的 / Components, the startup path only undertakes the basic functions of PoW + GRANDPA; the production liquidation line node through CLI
-        // `--clearing-bank` 启动。 / '--clearing-bank` starts.
-
         // 准备启动参数。 / Prepare to start the parameters.
         let base_path = default_data_root()?;
         let mode = nodecontrol::mode::startup_node_mode(&app)?;
@@ -214,6 +212,7 @@ fn start_node_with_policy(app: AppHandle, restart_existing: bool) -> Result<Node
 
         // 在进程内启动 Substrate 节点。 / Start the Substrate node in the process.
         let handle = start_node_in_process_with_retry(
+            &app,
             base_path,
             chain_spec,
             rpc_port,
@@ -332,8 +331,8 @@ fn stop_node_sync(app: AppHandle) -> Result<NodeStatus, String> {
     }
     let result = (|| -> Result<NodeStatus, String> {
         crate::on::node_stopping();
-        // UI 模式不启动清算行组件(通过 CLI `--clearing-bank` 启动)。 / The UI mode does not start the clearing line component (started through CLI `--clearing-bank`).
-        // CLI 模式下的 graceful shutdown + pending 检查需要把 OffchainComponents 挂到 / Graceful shutdown + pending check in CLI mode needs to hang OffchainComponents to
+        // 桌面入口仅在显式提供 --offbank-cid-number 时装配清算行。
+        // CLI 模式下的 graceful shutdown + pending 检查需要把 OffbankComponents 挂到 / Graceful shutdown + pending check in CLI mode needs to hang OffbankComponents to
         // task_manager 的 spawn_essential_handle 生命周期而非全局 static。 / task_manager's spawn_essential_handle lifecycle instead of global static.
         let old_handle = {
             let app_state = app.state::<AppState>();

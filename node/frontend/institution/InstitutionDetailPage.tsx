@@ -1,9 +1,10 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 展示机构账户和治理详情，提供多签资金操作入口。 / Display the details of institutional accounts and governance, and provide the entrance to multi-sign fund operation.
 
 import { IdentityCidText } from '../client/identityCid';
-import { councilApi } from './council';
+import { councilApi, useDesktopReads } from './council';
 import './styles.css';
 import { proposalApi } from '../proposal/api';
 import { sanitizeError } from "../client/tauri";
@@ -120,16 +121,19 @@ function VotingHelpDialog({ onClose }: { onClose: () => void }) {
 
 export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, onSelectProposal, hideBackButton }: Props) {
   useTranslation();
-  const [detail, setDetail] = useState<InstitutionDetail | null>(null);
-  const [proposals, setProposals] = useState<ProposalListItem[]>([]);
-  const [proposalHasMore, setProposalHasMore] = useState(false);
+  const {reads, height} = useDesktopReads();
+  const detailKey = 'detail:' + cidNumber, accessKey = 'access:' + cidNumber, proposalKey = 'proposals:' + cidNumber;
+  const initialPage = reads.peek<Awaited<ReturnType<typeof proposalApi.getInstitutionProposalPage>>>(proposalKey);
+  const [detail, setDetail] = useState<InstitutionDetail | null>(() => reads.peek(detailKey) ?? null);
+  const [proposals, setProposals] = useState<ProposalListItem[]>(initialPage?.items ?? []);
+  const [proposalHasMore, setProposalHasMore] = useState(initialPage?.hasMore ?? false);
   const [proposalNextStartId, setProposalNextStartId] = useState<string | null>(null);
   const [loadingMoreProposals, setLoadingMoreProposals] = useState(false);
   const [proposalRefreshError, setProposalRefreshError] = useState<string | null>(null);
   const proposalPageGeneration = useRef(0);
-  const [roleAccess, setRoleAccess] = useState<RoleAccess[]>([]);
+  const [roleAccess, setRoleAccess] = useState<RoleAccess[]>(() => reads.peek(accessKey) ?? []);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!detail);
   const [showVotingHelp, setShowVotingHelp] = useState(false);
   const votingHelpButtonRef = useRef<HTMLButtonElement>(null);
   const [activeProposal, setActiveProposal] = useState<ActiveProposal | null>(null);
@@ -140,12 +144,13 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   const upgradeRoleSigners = roleSigners.filter(signer => signer.permissions.some(permission => permission.moduleTag === 'rt-upg' && permission.operation === 0));
   const grandpaRoleSigners=roleSigners.filter(s=>s.roleCode==='LR'||s.roleCode==='SYSTEM_ADINISTRATOR');
 
-  const refreshProposals = useCallback(async () => {
+  const refreshProposals = useCallback(async (force = true) => {
+    if (force) reads.invalidate(proposalKey);
     const generation = ++proposalPageGeneration.current;
-    setLoadingMoreProposals(true);
+    if (force || !reads.peek(proposalKey)) setLoadingMoreProposals(true);
     setProposalRefreshError(null);
     try {
-      const page = await proposalApi.getInstitutionProposalPage(cidNumber, ((1n << 128n) - 1n).toString(), PROPOSAL_PAGE_SIZE);
+      const page = await reads.read(proposalKey, height, () => proposalApi.getInstitutionProposalPage(cidNumber, ((1n << 128n) - 1n).toString(), PROPOSAL_PAGE_SIZE));
       if (generation !== proposalPageGeneration.current) return;
       setProposals(page.items);
       setProposalHasMore(page.hasMore);
@@ -156,33 +161,27 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
     } finally {
       if (generation === proposalPageGeneration.current) setLoadingMoreProposals(false);
     }
-  }, [cidNumber]);
+  }, [cidNumber, reads, height, proposalKey]);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setProposals([]);
-    setProposalHasMore(false);
-    setProposalNextStartId(null);
-    setActiveProposal(null);
-    councilApi.getInstitutionDetail(cidNumber)
-      .then(async (d) => {
-        const aa = await rolesApi
-          .getRoleAccess(cidNumber, { cidNumber })
-          .catch(() => [] as RoleAccess[]);
-        if (cancelled) return;
-        setDetail(d);
-        setRoleAccess(aa);
-        setError(null);
-        await refreshProposals();
-      })
-      .catch((e) => { if (!cancelled) setError(sanitizeError(e)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => {
-      cancelled = true;
-      proposalPageGeneration.current++;
-    };
-  }, [cidNumber, refreshProposals]);
+    if (height === -2) return;
+    const cached = reads.peek<InstitutionDetail>(detailKey);
+    if (!cached) {setDetail(null); setLoading(true);}
+    setError(null);
+    const current = reads.read(detailKey, height, () => councilApi.getInstitutionDetail(cidNumber));
+    const access = reads.read(accessKey, height, () => rolesApi.getRoleAccess(cidNumber, {cidNumber}));
+    void access.then(value => {if (!cancelled) setRoleAccess(value);})
+      .catch(() => {if (!cancelled) setRoleAccess([]);});
+    void current.then(value => {
+      if (cancelled) return;
+      if (value?.warning) reads.invalidate(detailKey);
+      setDetail(value);
+    }).catch(e => {if (!cancelled) setError(sanitizeError(e));})
+      .finally(() => {if (!cancelled) setLoading(false);});
+    void refreshProposals(false);
+    return () => {cancelled = true; proposalPageGeneration.current++;};
+  }, [cidNumber, reads, height, detailKey, accessKey, refreshProposals]);
 
   // 只刷新链上金额和告警，不改现有页面结构。 / Only refresh the amount and alarm on the chain, and do not change the existing page structure.
   useEffect(() => {
@@ -199,6 +198,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
             setDetail((prev) => (prev ? { ...prev, ...event.payload } : prev));
           },
         );
+        if (cancelled) {unlisten(); return;}
         await councilApi.startGovernanceBalanceWatch(cidNumber);
       } catch {
         // 监听不可用时静默降级为详情页初次加载结果。 / Silently downgrade to the initial loading result of the details page when listening is not available.
@@ -237,11 +237,11 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
     return <div className="governance-section"><p>{t("加载中…")}</p></div>;
   }
 
-  if (error) {
+  if (error && !detail) {
     return (
       <div className="governance-section">
         <button className="back-button" onClick={onBack}>{hideBackButton ? t("← 返回") : t("← 返回机构列表")}</button>
-        <div className="error">{t(error ?? '')}</div>
+        <WindowNotice>{t(error ?? '')}</WindowNotice>
       </div>
     );
   }
@@ -421,9 +421,10 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
         </p>
       </header>
 
-      {seats === null && <div className="error" role="alert">{officeName}{t("席位数据不可用，请重新读取机构资料")}</div>}
+      {seats === null && <WindowNotice>{officeName}{t("席位数据不可用，请重新读取机构资料")}</WindowNotice>}
 
-      {detail.warning && <div className="warning">{t(detail.warning ?? '')}</div>}
+      {error && <WindowNotice>{error}</WindowNotice>}
+      {detail.warning && <WindowNotice tone="warning">{t(detail.warning ?? '')}</WindowNotice>}
 
       <section className="institution-overview-accounts" aria-labelledby="institution-overview-accounts-title">
         <div className="institution-overview-account-heading">
@@ -468,7 +469,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
           </div>
           {proposalActions}
         </div>
-        {proposalRefreshError && <p className="error" role="alert">{t("提案列表刷新失败：")}{t(proposalRefreshError ?? '')}</p>}
+        {proposalRefreshError && <WindowNotice>{t("提案列表刷新失败：")}{t(proposalRefreshError ?? '')}</WindowNotice>}
         {proposalList}
       </section>
       {activeProposal?.kind === 'safety' && (

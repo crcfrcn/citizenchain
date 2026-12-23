@@ -10,7 +10,7 @@ use voteengine::types::InstitutionCode;
 use frame_support::{assert_noop, assert_ok};
 use frame_support::{
     derive_impl,
-    traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Hooks, WithdrawReasons},
+    traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, WithdrawReasons},
     BoundedVec,
 };
 use frame_system as system;
@@ -557,27 +557,6 @@ pub fn account_of(cid_number: &pallet::CidNumberOf<Test>, name: &[u8]) -> Accoun
     PrivateEntity::derive_institution_account(cid_number.as_slice(), name)
         .expect("机构账户必须可派生")
         .0
-}
-
-/// 测试用:以本机构任职管理员账户 + `TEST_CLOSE_ROLE` 岗位发起新增账户提案。 / For testing: Initiate a new account proposal with the administrator account of the institution + `TEST_CLOSE_ROLE` position.
-/// 新增与关闭复用同一账户生命周期能力(`ACTION_INSTITUTION_CLOSE`),故同岗位即可提案。 / Add and close the lifecycle capability of the same account (`ACTION_INSTITUTION_CLOSE`), so the same position can be proposed.
-
-
-pub fn cast_yes_votes(proposal_id: u128) -> sp_runtime::DispatchResult {
-    // 创建提案时发起人 admin(1) 已由引擎自动投赞成票，只需第二名管理员补票。 / When creating a proposal, the promoter admin(1) has been automatically voted in favor by the engine, and only the second administrator needs to make up the vote.
-    <internalvote::Pallet<Test>>::do_internal_vote(
-        admin(2),
-        proposal_id,
-        internalvote::InternalVoteTicketClaim::InstitutionRole(
-            b"TEST_CLOSE_ROLE"
-                .to_vec()
-                .try_into()
-                .expect("test close role fits"),
-        ),
-        true,
-    )?;
-    <VoteEngine as Hooks<u64>>::on_initialize(System::block_number());
-    Ok(())
 }
 
 pub fn new_test_ext() -> sp_io::TestExternalities {

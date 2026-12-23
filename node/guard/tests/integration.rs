@@ -49,6 +49,10 @@ fn block_requires_timestamp_and_at_least_one_user_transaction() {
 }
 
 fn metadata_with_genesis_name(name: &str) -> Vec<u8> {
+    metadata_with_pallet_name("Genesis", name)
+}
+
+fn metadata_with_pallet_name(current: &str, name: &str) -> Vec<u8> {
     let bytes = runtime::Runtime::metadata_at_version(16).unwrap();
     let mut metadata = nodeclient::codec::decode_runtime_metadata(bytes.as_slice()).unwrap();
     let frame_metadata::RuntimeMetadata::V16(value) = &mut metadata else {
@@ -57,7 +61,7 @@ fn metadata_with_genesis_name(name: &str) -> Vec<u8> {
     let pallet = value
         .pallets
         .iter_mut()
-        .find(|p| p.name == "Genesis")
+        .find(|p| p.name == current)
         .unwrap();
     pallet.name = name.into();
     pallet.storage.as_mut().unwrap().prefix = name.into();
@@ -316,7 +320,7 @@ fn replay_signed_block(
     crate::guard::runtime_policy::check_transition(&logical, read_post).unwrap();
     let body = [timestamp, signed]
         .iter()
-        .map(|encoded| sp_runtime::OpaqueExtrinsic::from_bytes(encoded).unwrap())
+        .map(|encoded| sp_runtime::OpaqueExtrinsic::try_from_encoded_extrinsic(encoded).unwrap())
         .collect::<Vec<_>>();
     crate::guard::runtime_policy::check_block(&body, read_post, metadata).unwrap();
     if !upgrade {
@@ -1405,7 +1409,7 @@ fn candidate_wasm_renames_pay_account_during_normal_blocks() {
 
 #[test]
 #[ignore = "requires explicitly supplied WASM_FILE"]
-fn candidate_block_does_not_process_retired_square_renewals() {
+fn candidate_initialization_preserves_account_balances() {
     use codec::DecodeAll;
     use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
     use sp_runtime::traits::Header as _;
@@ -1415,50 +1419,6 @@ fn candidate_block_does_not_process_retired_square_renewals() {
     let payer = sp_runtime::AccountId32::new([0x51; 32]);
     let payee = sp_runtime::AccountId32::new([0x53; 32]);
     let now = 1_782_950_400_000u64;
-    let subscription = (b"GD001-CTZN1-999999999-2026".to_vec(), 0u8);
-    let subscription_key = subscription.encode();
-    let hashed_subscription = [
-        sp_io::hashing::blake2_128(&subscription_key).as_slice(),
-        &subscription_key,
-    ]
-    .concat();
-    let legacy = [
-        (
-            [
-                nodedesktop::storage::prefix(b"Square", b"Subscriptions").as_slice(),
-                &hashed_subscription,
-            ]
-            .concat(),
-            (
-                [0u8, 0],
-                now - 86_400_000,
-                now - 43_200_000,
-                100u128,
-                now,
-                0u8,
-                100u128,
-                Option::<u8>::None,
-            )
-                .encode(),
-        ),
-        (
-            [
-                nodedesktop::storage::prefix(b"Square", b"RenewalSchedule").as_slice(),
-                &now.to_be_bytes(),
-                &hashed_subscription,
-            ]
-            .concat(),
-            Vec::new(),
-        ),
-        (
-            [
-                nodedesktop::storage::prefix(b"Square", b"RenewalIndex").as_slice(),
-                &hashed_subscription,
-            ]
-            .concat(),
-            now.encode(),
-        ),
-    ];
     let balances: Vec<_> = [&payer, &payee]
         .into_iter()
         .map(|who| {
@@ -1478,7 +1438,7 @@ fn candidate_block_does_not_process_retired_square_renewals() {
         .collect();
 
     let mut storage = sp_storage::Storage::default();
-    storage.top.extend(legacy.iter().chain(&balances).cloned());
+    storage.top.extend(balances.iter().cloned());
     storage.top.insert(nodedesktop::storage::prefix(b"System", b"Number"), 1u32.encode());
     storage.top.insert(
         nodedesktop::storage::prefix(b"Timestamp", b"Now").to_vec(),
@@ -1514,9 +1474,9 @@ fn candidate_block_does_not_process_retired_square_renewals() {
         CallContext::Onchain { import: false },
     )
     .execute()
-    .expect("candidate initializes a block with a due legacy renewal");
+    .expect("candidate initializes a block");
     let changes = overlay.drain_storage_changes(&backend, version).unwrap();
-    for (key, value) in legacy.iter().chain(&balances) {
+    for (key, value) in &balances {
         let write = changes
             .main_storage_changes
             .iter()
@@ -1625,7 +1585,6 @@ fn complete_state_import_checks_root_rules_and_runtime_before_delegating() {
     let _ = log::set_logger(&LOGGER);
     log::set_max_level(log::LevelFilter::Error);
     use sc_consensus::{ImportedState, StateAction, StorageChanges};
-    use sp_blockchain::HeaderBackend;
     use sp_runtime::traits::Header as _;
     assert!(
         runtime::WASM_BINARY.is_some(),
@@ -1800,7 +1759,7 @@ fn names_layout_checks_full_finalized_cid_state() {
 
 #[test]
 #[ignore = "requires explicitly supplied WASM_FILE"]
-fn candidate_citizenpay_renews_without_a_payer_extrinsic() {
+fn candidate_citizenpay_single_payment_receipt() {
     use codec::DecodeAll;
     use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
     use sp_runtime::{traits::{Dispatchable, Header as _}, BuildStorage};
@@ -1821,11 +1780,14 @@ fn candidate_citizenpay_renews_without_a_payer_extrinsic() {
     let subject = (1u8, recipient_cid);
     let cid: identity::CidNumberBound = recipient_cid.to_vec().try_into().unwrap();
     let initial_wallet = sp_runtime::AccountId32::new([0x52; 32]);
-    let replacement_wallet = sp_runtime::AccountId32::new([0x54; 32]);
     let anchor = 1_706_659_200_000u64;
-    let agreement_id = sp_io::hashing::blake2_256(&(b"citizenpay/v1", &payer, auth).encode());
-    state.execute_with(|| {
-        runtime::System::set_block_number(1);
+    let payment_id = sp_io::hashing::blake2_256(&(b"citizenpay/v1", &payer, auth).encode());
+    let key = [
+        nodedesktop::storage::prefix(b"CitizenPay", b"Payments").as_slice(),
+        &sp_io::hashing::blake2_128(&payment_id), &payment_id,
+    ].concat();
+    let receipt = state.execute_with(|| {
+        runtime::System::set_block_number(2);
         runtime::Timestamp::set_timestamp(anchor);
         if let Some(wallet) = identity::AccountIdByCid::<runtime::Runtime>::get(&cid) {
             identity::CidByAccountId::<runtime::Runtime>::remove(wallet);
@@ -1839,14 +1801,11 @@ fn candidate_citizenpay_renews_without_a_payer_extrinsic() {
         identity::CidByAccountId::<runtime::Runtime>::insert(&initial_wallet, &cid);
         runtime::Balances::force_set_balance(runtime::RuntimeOrigin::root(),
             sp_runtime::MultiAddress::Id(payer.clone()), 1_000_000).unwrap();
-        let mut raw = vec![23, 1];
-        raw.extend((&payer, &payee, subject, amount, 0u8, auth, anchor + 1, Option::<u8>::None).encode());
+        let mut raw = vec![23, 0];
+        raw.extend((&payer, &payee, subject, amount, auth, anchor + 1, Option::<u8>::None, Option::<u8>::None).encode());
         runtime::RuntimeCall::decode_all(&mut raw.as_slice()).unwrap()
             .dispatch(runtime::RuntimeOrigin::signed(payer.clone())).unwrap();
-        identity::CidByAccountId::<runtime::Runtime>::remove(&initial_wallet);
-        identity::AccountIdByCid::<runtime::Runtime>::insert(&cid, &replacement_wallet);
-        identity::CidByAccountId::<runtime::Runtime>::insert(&replacement_wallet, &cid);
-        runtime::Timestamp::set_timestamp(1_709_164_800_000);
+        sp_io::storage::get(&key).expect("single payment receipt").to_vec()
     });
 
     let version = sp_storage::StateVersion::V1;
@@ -1857,25 +1816,17 @@ fn candidate_citizenpay_renews_without_a_payer_extrinsic() {
     let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
     let mut overlay = sp_state_machine::OverlayedChanges::default();
     let mut context = sp_state_machine::BasicExternalities::new_empty();
-    let header = runtime::opaque::Header::new(2, Default::default(), Default::default(), Default::default(), Default::default());
+    let header = runtime::opaque::Header::new(3, Default::default(), Default::default(), Default::default(), Default::default());
     sp_state_machine::StateMachine::new(
         &backend, &mut overlay, &executor, "Core_initialize_block", &header.encode(),
         context.extensions(), &code, CallContext::Onchain { import: false },
-    ).execute().expect("candidate initializes the scheduled CitizenPay block");
+    ).execute().expect("candidate initializes the next block");
     let changes = overlay.drain_storage_changes(&backend, version).unwrap();
-    let period = 1u64.encode();
-    let key = [
-        nodedesktop::storage::prefix(b"CitizenPay", b"Payments").as_slice(),
-        &sp_io::hashing::blake2_128(&agreement_id), &agreement_id,
-        &sp_io::hashing::twox_64(&period), &period,
-    ].concat();
-    let receipt = changes.main_storage_changes.iter().find_map(|(changed, value)| {
-        (changed == &key).then_some(value.as_deref()).flatten()
-    }).expect("validated payment receipt in block initialization");
+    assert!(!changes.main_storage_changes.iter().any(|(changed, _)| changed == &key));
     let fee = genesis::core_const::calculate_onchain_fee(amount);
-    assert_eq!(receipt, (&payer, &payee, amount, 0u8, fee, 1u8, 2u64, subject, Some(&payee)).encode());
+    assert_eq!(receipt, (&payer, &payee, amount, fee, 2u64, subject).encode());
     if let Some(path) = std::env::var_os("CITIZENPAY_TEST_RECEIPT") {
-        std::fs::write(path, receipt).expect("export isolated Wasm payment receipt");
+        std::fs::write(path, receipt).expect("export isolated Runtime payment receipt");
     }
     if let Some(path) = std::env::var_os("CITIZENPAY_TEST_METADATA") {
         let mut metadata_overlay = sp_state_machine::OverlayedChanges::default();
@@ -2017,4 +1968,29 @@ fn rescue_v14_transition() {
     let read_final = |key: &[u8]| after.read(key, |k| Ok(state.get(k).cloned())).unwrap();
     cid_lifecycle::check_full_state(&keys, read_final, &cid).unwrap();
     crate::constitution::guard::check_imported_constitution(&reference, &after, sealed.hash(), &state).unwrap();
+}
+
+#[test]
+fn manage_storage_migration_checks_both_key_indices_at_the_same_height() {
+    let before = RuntimeStorage::from_metadata(&metadata_with_pallet_name("Manage", "manage")).unwrap();
+    let after = RuntimeStorage::from_metadata(runtime::Runtime::metadata_at_version(16).unwrap().as_slice()).unwrap();
+    let cid = b"test-bank".to_vec().encode();
+    let public = [7u8; 32].encode();
+    let mut state = BTreeMap::new();
+    let mut changes = BTreeMap::new();
+    for (name, key, value) in [
+        (b"CurrentGrandpaKeys".as_slice(), &cid, &public),
+        (b"GrandpaKeyOwnerByKey".as_slice(), &public, &cid),
+    ] {
+        let source = nodedesktop::storage::blake2_map(b"manage", name, key).to_vec();
+        let target = nodedesktop::storage::blake2_map(b"Manage", name, key).to_vec();
+        state.insert(source.clone(), value.clone());
+        changes.insert(source, None);
+        changes.insert(target, Some(value.clone()));
+    }
+    let parent = |key: &[u8]| Ok(state.get(key).cloned());
+    assert!(before.transition_changes(&after, &changes, parent).unwrap().is_empty());
+    let reverse = nodedesktop::storage::blake2_map(b"Manage", b"GrandpaKeyOwnerByKey", &public).to_vec();
+    changes.insert(reverse, Some(vec![0]));
+    assert!(before.transition_changes(&after, &changes, parent).is_err());
 }

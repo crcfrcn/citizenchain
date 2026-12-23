@@ -1,4 +1,4 @@
-//! 节点共享 PostgreSQL 实例与按机构 CID 选择业务库。
+//! 节点共享 PostgreSQL 实例与按主体 CID 和模块选择业务库。
 
 use crate::db::{Pool, embedded};
 use postgres::{Config, NoTls};
@@ -8,7 +8,6 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-const DATABASE_PREFIX: &str = "onpsql_";
 
 /// 节点拥有的内嵌实例。宿主和模块退出只释放各自的数据库连接。
 pub struct Cluster {
@@ -22,8 +21,8 @@ impl Cluster {
         Ok(Self { config, owned })
     }
 
-    pub fn control_url(&self) -> String {
-        self.config.control()
+    pub fn maintenance_url(&self) -> String {
+        self.config.maintenance()
     }
 }
 
@@ -35,36 +34,127 @@ impl Drop for Cluster {
     }
 }
 
-/// 应用站点仅使用所属机构数据库及自己的 schema。
+/// 个人和机构按主体 CID 与模块分库。这里校验主体类型，调用方仍须核验链上权限。
 #[derive(Clone, Copy)]
 pub enum Application {
+    Personal,
+    Public,
+    Private,
+    Registry,
+    Legislation,
+    Judicial,
+    CitizenPay,
     Food,
     Hotel,
     Ticket,
     Tour,
     Factory,
+    Offbank,
 }
 
 impl Application {
     pub fn schema(self) -> &'static str {
+        // Frappe 的 PostgreSQL 队列和缓存只接受 module_ 前缀。
         match self {
-            Self::Food => "module_ury",
-            Self::Hotel => "module_kamra",
-            Self::Ticket => "module_hi_events",
-            Self::Tour => "module_voyant",
-            Self::Factory => "module_factory",
+            Self::Food => "module_tuyufood",
+            Self::Hotel => "module_tuyuhotel",
+            Self::Factory => "module_tuyufactory",
+            Self::Ticket | Self::Tour | Self::Offbank | Self::Personal | Self::Public | Self::Private
+            | Self::Registry | Self::Legislation | Self::Judicial | Self::CitizenPay => "public",
         }
     }
 
-    fn role(self) -> &'static str {
+    pub fn module(self) -> &'static str {
         match self {
-            Self::Food => "food",
-            Self::Hotel => "hotel",
-            Self::Ticket => "ticket",
-            Self::Tour => "tour",
-            Self::Factory => "factory",
+            Self::Personal => "personal",
+            Self::Public => "public",
+            Self::Private => "private",
+            Self::Registry => "registry",
+            Self::Legislation => "legislation",
+            Self::Judicial => "judicial",
+            Self::CitizenPay => "citizenpay",
+            Self::Food => "tuyufood",
+            Self::Hotel => "tuyuhotel",
+            Self::Ticket => "tuyuticket",
+            Self::Tour => "tuyutour",
+            Self::Factory => "tuyufactory",
+            Self::Offbank => "offbank",
         }
     }
+
+    pub fn from_module(id: &str) -> Result<Self, String> {
+        [Self::Personal, Self::Public, Self::Private, Self::Registry, Self::Judicial, Self::Legislation,
+         Self::CitizenPay, Self::Offbank, Self::Food, Self::Tour, Self::Ticket, Self::Factory, Self::Hotel]
+            .into_iter().find(|app| app.module() == id).ok_or_else(|| "未知数据库模块".into())
+    }
+
+    fn commercial(self) -> bool {
+        matches!(self, Self::Food | Self::Hotel | Self::Ticket | Self::Tour | Self::Factory)
+    }
+
+    /// 仅接收规范 CID。个人多签账户不能充当人员或机构主体。
+    pub fn database(self, cid: &str) -> Result<String, String> {
+        use genesis::cid::code::{is_person_code, is_personal_code};
+        let parts = genesis::cid::number::parse_cid_number_parts(cid).map_err(|_| "主体 CID 格式无效")?;
+        let person = is_person_code(&parts.institution);
+        if cid.trim() != cid || is_personal_code(&parts.institution) {
+            return Err("无效的数据库主体".into());
+        }
+        match self {
+            Self::Personal if !person => return Err("个人应用需要人员 CID".into()),
+            Self::Personal => {}
+            Self::CitizenPay if person => {
+                genesis::accounts::derive_personal_pay_account(cid.as_bytes(), genesis::core_const::CC58_FORMAT)
+                    .ok_or("个人公民付需要公民或居民 CID")?;
+            }
+            _ if person => return Err("该模块需要机构 CID".into()),
+            _ => {}
+        }
+        let name = format!("{cid}_{}", self.module());
+        if name.len() > 63 || name.contains('"') {
+            return Err("模块数据库名称无效".into());
+        }
+        Ok(name)
+    }
+
+    fn role(self, cid: &str) -> Result<String, String> {
+        // 数据库保留标准 CID，登录角色使用不含标点的受限标识符。
+        let digest = Sha256::digest(self.database(cid)?.as_bytes());
+        // PostgreSQL 标识符最多 63 字节。清算行角色使用 8 字节前缀和 54 个十六进制字符。
+        let (prefix, size) = if matches!(self, Self::Offbank) {
+            ("offbank", 27)
+        } else if self.commercial() {
+            ("tuyu", 28)
+        } else {
+            ("module", 28)
+        };
+        Ok(format!("{prefix}_{}", hex::encode(&digest[..size])))
+    }
+
+}
+
+fn auth_role(name: &str) -> String {
+    format!("auth_{}", hex::encode(&Sha256::digest(name.as_bytes())[..28]))
+}
+
+fn site_marker(name: &str) -> String {
+    if name.ends_with("_offbank") {
+        format!("offbank:{name}")
+    } else if name.rsplit_once('_').is_some_and(|(_, module)| module.starts_with("tuyu")) {
+        format!("tuyu:{name}")
+    } else {
+        format!("module:{name}")
+    }
+}
+
+pub(crate) fn verify_site(client: &mut postgres::Client, name: &str) -> Result<(), String> {
+        let marker = client.query_one("SELECT shobj_description(oid,'pg_database') FROM pg_database
+            WHERE datname=current_database() AND datname=$1 AND pg_get_userbyid(datdba)=current_user", &[&name])
+            .map_err(|e| e.to_string())?.get::<_, Option<String>>(0);
+        if marker != Some(site_marker(name)) {
+            return Err("途遇数据库归属不符".into());
+        }
+    Ok(())
 }
 
 pub struct ApplicationDatabase {
@@ -76,7 +166,8 @@ pub struct ApplicationDatabase {
 
 /// 按应用和创世链隔离登记与登录状态。机构业务库仍按已核实 CID 选择。
 pub struct ApplicationStore<'a> {
-    db: &'a Pool,
+    db: Pool,
+    subject: String,
     module: &'a str,
     chain: String,
 }
@@ -85,8 +176,7 @@ impl ApplicationStore<'_> {
     pub fn initialize(&self) -> Result<(), String> {
         self.db.with_client(|db| {
             db.batch_execute(
-                "CREATE SCHEMA IF NOT EXISTS onapp;
-             CREATE TABLE IF NOT EXISTS onapp.challenge (
+                "CREATE TABLE IF NOT EXISTS onapp.challenge (
                 request_id TEXT PRIMARY KEY, module_id TEXT NOT NULL, flow_id TEXT NOT NULL,
                 chain_hash TEXT NOT NULL, institution_cid TEXT NOT NULL, account_id TEXT NOT NULL,
                 expires_at BIGINT NOT NULL
@@ -114,6 +204,7 @@ impl ApplicationStore<'_> {
         now: i64,
         expiry: i64,
     ) -> Result<(), String> {
+        if cid != self.subject { return Err("挑战主体不匹配".into()); }
         self.db.with_client(|db| {
             let mut tx = db.transaction().map_err(|error| error.to_string())?;
             tx.execute(
@@ -305,167 +396,174 @@ impl ApplicationStore<'_> {
     }
 }
 
-/// 节点级登录资料与各机构业务库共享同一实例，连接池以机构 CID 为键。
+/// 实例连接只用于目录和建库。业务连接按完整库名缓存，禁止回退到维护库。
 #[derive(Clone)]
 pub struct Store {
-    control: Pool,
+    fixture: Option<Pool>,
     config: Config,
-    institutions: Arc<Mutex<BTreeMap<String, Pool>>>,
-    routed: bool,
+    pools: Arc<Mutex<BTreeMap<String, Pool>>>,
 }
 
 tokio::task_local! {
-    static INSTITUTION_SCOPE: (Arc<Mutex<BTreeMap<String, Pool>>>, Pool);
+    static MODULE_SCOPE: (Arc<Mutex<BTreeMap<String, Pool>>>, Pool);
 }
 
 impl Store {
-    pub fn open(url: &str, initialize: bool) -> Result<Self, String> {
-        let config = url.parse::<Config>().map_err(|error| error.to_string())?;
-        let store = Self::with_config(config, initialize, true)?;
-        if initialize {
-            store.control.with_client(migrate_database_names)?;
+    pub fn open(url: &str) -> Result<Self, String> {
+        if !crate::database_url_targets_local_host_only(url)? {
+            return Err("数据库实例必须位于本机".into());
         }
-        Ok(store)
-    }
-
-    fn with_config(config: Config, initialize: bool, routed: bool) -> Result<Self, String> {
-        let control = Pool::connect(config.clone(), initialize)?;
-        Ok(Self {
-            control,
-            config,
-            institutions: Arc::new(Mutex::new(BTreeMap::new())),
-            routed,
-        })
+        let mut config = url.parse::<Config>().map_err(|error| error.to_string())?;
+        config.dbname("postgres");
+        Ok(Self { config, fixture: None, pools: Arc::default() })
     }
 
     #[doc(hidden)]
     pub fn isolated(config: Config) -> Result<Self, String> {
-        Self::with_config(config, true, false)
+        let fixture = Pool::connect(config.clone(), true)?;
+        Ok(Self { config, fixture: Some(fixture), pools: Arc::default() })
     }
 
     #[doc(hidden)]
     pub fn empty() -> Self {
-        Self {
-            control: Pool::empty(),
-            config: Config::new(),
-            institutions: Arc::new(Mutex::new(BTreeMap::new())),
-            routed: false,
-        }
+        Self { config: Config::new(), fixture: Some(Pool::empty()), pools: Arc::default() }
     }
 
-    /// 请求级连接只对创建该请求作用域的数据库实例有效。
+    pub fn is_routed(&self) -> bool { self.fixture.is_none() }
+
+    pub fn isolated_pool(&self) -> Option<Pool> { self.fixture.clone() }
+
+    /// 维护连接不交给业务回调，只在内部查询实例目录。
+    fn catalog<R: Send>(&self, read: impl FnOnce(&mut postgres::Client) -> Result<R,String> + Send) -> Result<R,String> {
+        std::thread::scope(|s| s.spawn(|| {
+            let mut conn = self.config.connect(NoTls).map_err(|e| e.to_string())?;
+            read(&mut conn)
+        }).join().map_err(|_| "读取模块目录失败".to_owned())?)
+    }
+
+    pub fn healthy(&self) -> bool {
+        if let Some(pool) = &self.fixture {
+            return pool.with_client(|conn| conn.simple_query("SELECT 1").map(|_| ()).map_err(|e|e.to_string())).is_ok();
+        }
+        self.catalog(|conn| conn.simple_query("SELECT 1").map(|_| ()).map_err(|e|e.to_string())).is_ok()
+    }
+
+    pub fn subjects(&self, module: Application) -> Result<Vec<String>, String> {
+        if !self.is_routed() { return Ok(Vec::new()); }
+        let suffix = format!("_{}", module.module());
+        self.catalog(|conn| {
+            let rows = conn.query("SELECT datname,shobj_description(oid,'pg_database')
+                FROM pg_database WHERE right(datname::text,length($1::text))=$1 AND datallowconn
+                AND pg_get_userbyid(datdba)=current_user ORDER BY datname", &[&suffix])
+                .map_err(|e| e.to_string())?;
+            let mut subjects = Vec::new();
+            for row in rows {
+                let name: String = row.get(0);
+                let Some(cid) = name.strip_suffix(&suffix) else { continue };
+                if module.database(cid).as_deref() == Ok(name.as_str())
+                    && row.get::<_, Option<String>>(1) == Some(site_marker(&name)) {
+                    subjects.push(cid.to_owned());
+                }
+            }
+            Ok(subjects)
+        })
+    }
+
     #[track_caller]
     pub fn with_scoped_client<R: Send>(
         &self,
         fallback: &Pool,
         call: impl FnOnce(&mut postgres::Client) -> Result<R, String> + Send,
     ) -> Result<R, String> {
-        let pool = INSTITUTION_SCOPE.try_with(|(instance, pool)| {
-            Arc::ptr_eq(instance, &self.institutions).then(|| pool.clone())
+        let pool = MODULE_SCOPE.try_with(|(instance, pool)| {
+            Arc::ptr_eq(instance, &self.pools).then(|| pool.clone())
         }).ok().flatten().unwrap_or_else(|| fallback.clone());
         pool.with_client(call)
     }
 
-    /// 从已核验的机构 CID 选择数据库，连接选择贯穿整个请求。
-    pub async fn scope<T>(&self, cid: &str, call: impl std::future::Future<Output = T>) -> Result<T, String> {
+    /// 只在验证主体后创建模块库。令牌、回执等查找只能打开既有库。
+    pub async fn scope<T>(&self, cid: &str, module: Application, call: impl std::future::Future<Output = T>) -> Result<T, String> {
         let store = self.clone();
         let cid = cid.to_owned();
-        let pool = tokio::task::spawn_blocking(move || store.institution(&cid))
+        let pool = tokio::task::spawn_blocking(move || store.subject(&cid, module))
             .await.map_err(|error| error.to_string())??;
-        Ok(INSTITUTION_SCOPE.scope((self.institutions.clone(), pool), call).await)
+        Ok(MODULE_SCOPE.scope((self.pools.clone(), pool), call).await)
     }
 
-    pub fn control(&self) -> &Pool {
-        &self.control
-    }
-
-    pub fn application<'a>(&'a self, module: &'a str, chain: String) -> ApplicationStore<'a> {
-        ApplicationStore {
-            db: &self.control,
-            module,
-            chain,
+    pub fn application<'a>(&self, cid: &str, module: &'a str, chain: String, create: bool) -> Result<ApplicationStore<'a>, String> {
+        let app = Application::from_module(module)?;
+        if !app.commercial() && !matches!(app, Application::Private | Application::Offbank) {
+            return Err("该模块不使用商业登记或工作台认证".into());
         }
-    }
-
-    pub fn is_routed(&self) -> bool {
-        self.routed
-    }
-
-    /// 只存令牌摘要和 CID，实际授权记录始终留在所属机构库。
-    pub fn bind_session(
-        &self,
-        hash: &str,
-        cid: &str,
-        deadline: chrono::DateTime<chrono::Utc>,
-    ) -> Result<(), String> {
-        if !self.routed {
-            return Ok(());
+        let db = if let Some(pool) = &self.fixture {
+            pool.clone()
+        } else {
+            let name = app.database(cid)?;
+            if create {
+                self.prepare_database(app, cid, None)?;
+            }
+            let key = format!("auth:{name}");
+            let mut pools = self.pools.lock().map_err(|_| "模块认证连接不可用")?;
+            if let Some(pool) = pools.get(&key) { pool.clone() } else {
+                let mut config = self.config.clone();
+                config.dbname(&name);
+                let role = auth_role(&name);
+                let pool = Pool::connect_module(config, name, role)?;
+                pools.insert(key, pool.clone());
+                pool
+            }
+        };
+        if create && self.fixture.is_some() {
+            db.with_client(|conn| conn.batch_execute("CREATE SCHEMA IF NOT EXISTS onapp").map_err(|e|e.to_string()))?;
         }
-        self.control.with_client(|conn| {
-            let mut tx = conn.transaction().map_err(|error| error.to_string())?;
-            tx.execute("DELETE FROM onpsql.session WHERE expires_at <= now()", &[])
-                .map_err(|error| error.to_string())?;
-            tx.execute(
-                "INSERT INTO onpsql.session(token_hash,institution_cid,expires_at) VALUES($1,$2,$3)",
-                &[&hash, &cid, &deadline],
-            )
-            .map_err(|error| error.to_string())?;
-            tx.commit().map_err(|error| error.to_string())
-        })
+        let records = ApplicationStore { db, module, chain, subject: cid.to_owned() };
+        if create { records.initialize()?; }
+        Ok(records)
     }
 
-    pub fn unbind_session(&self, hash: &str) -> Result<(), String> {
-        if !self.routed {
-            return Ok(());
-        }
-        self.control.with_client(|conn| {
-            conn.execute("DELETE FROM onpsql.session WHERE token_hash=$1", &[&hash])
-                .map(|_| ())
-                .map_err(|error| error.to_string())
-        })
-    }
-
-    pub fn institutions(&self) -> Result<Vec<String>, String> {
-        if !self.routed {
-            return Ok(Vec::new());
-        }
-        self.control.with_client(|conn| {
-            let rows = conn.query("SELECT substring(shobj_description(oid,'pg_database') FROM 8)
-                FROM pg_database WHERE starts_with(datname,$1) AND shobj_description(oid,'pg_database') LIKE 'onpsql:%'", &[&DATABASE_PREFIX])
-                .map_err(|error| error.to_string())?;
-            Ok(rows.iter().map(|row| row.get(0)).collect())
-        })
-    }
-
-    pub fn session_cid(&self, hash: &str) -> Result<Option<String>, String> {
-        self.control.with_client(|conn| {
-            conn.query_opt("SELECT institution_cid FROM onpsql.session WHERE token_hash=$1 AND expires_at > now()", &[&hash])
-                .map(|row| row.map(|row| row.get(0))).map_err(|error| error.to_string())
-        })
-    }
-
-    /// 应用角色独立拥有自己的 schema，无权读取同机构的其他模块及公共表。
+    /// 按 CID 和模块建库。受限登录角色只获得目标库连接和业务建表权限。
     pub fn application_database(
         &self,
         application: Application,
         cid: &str,
         secret: &str,
     ) -> Result<ApplicationDatabase, String> {
-        if !self.routed {
+        if !application.commercial() {
+            return Err("仅商业站点可领取数据库登录凭据".into());
+        }
+        self.prepare_database(application, cid, Some(secret))
+    }
+
+    /// 清算组件在最终块验权后调用，数据库角色不允许外部登录。
+    pub fn offbank(&self, cid: &str) -> Result<Pool, String> {
+        let db = self.prepare_database(Application::Offbank, cid, None)?;
+        let mut config = self.config.clone();
+        config.dbname(&db.name);
+        Pool::connect_module(config, db.name, db.role)
+    }
+
+    /// 注销预核与经营报表只连接已存在且归属正确的清算库，不准备库、角色或账本。
+    pub fn offbank_reader(&self, cid: &str) -> Result<Pool, String> {
+        if !self.is_routed() { return Err("缺少清算库路由".into()); }
+        let name=Application::Offbank.database(cid)?;
+        let role=Application::Offbank.role(cid)?;
+        let mut config=self.config.clone();
+        config.dbname(&name).options("-c default_transaction_read_only=on");
+        Pool::connect_module(config,name,role)
+    }
+
+    fn prepare_database(&self, application: Application, cid: &str, secret: Option<&str>) -> Result<ApplicationDatabase, String> {
+        if !self.is_routed() {
             return Err("应用站点需要按机构分库".into());
         }
-        let schema = application.schema();
-        let cid = institution_cid(cid)?;
-        if secret.len() != 64 || !secret.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        if secret.is_some() && !application.commercial() {
+            return Err("模块数据库授权方式不匹配".into());
+        }
+        if secret.is_some_and(|s| s.len() != 64 || !s.bytes().all(|byte| byte.is_ascii_hexdigit())) {
             return Err("应用数据库凭据格式无效".into());
         }
-        let _pool = self.institution(&cid)?;
-        let name = database_name(&cid);
-        let prefix = application.role();
-        let suffix = &name[DATABASE_PREFIX.len()..];
-        // PostgreSQL 角色名最多 63 字节，保留完整的十六进制字节及既有短前缀名称。
-        let length = suffix.len().min((63 - prefix.len() - 1) & !1);
-        let role = format!("{prefix}_{}", &suffix[..length]);
+        let name = application.database(cid)?;
+        let role = application.role(cid)?;
         let mut target = self.config.clone();
         target.dbname(&name);
         let host = match target.get_hosts() {
@@ -477,46 +575,93 @@ impl Store {
             _ => return Err("应用数据库需要唯一节点连接地址".into()),
         };
         let port = target.get_ports().first().copied().unwrap_or(5432);
-        self.control.with_client(|control| {
-            let mut client = target.connect(NoTls).map_err(|error| error.to_string())?;
-            let mut tx = client.transaction().map_err(|error| error.to_string())?;
-            tx.query_one(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))",
-                &[&role],
-            )
-            .map_err(|error| error.to_string())?;
-            if control
-                .query_opt("SELECT rolname FROM pg_roles WHERE rolname=$1", &[&role])
-                .map_err(|error| error.to_string())?
-                .is_none()
-            {
-                tx.batch_execute(&format!(
-                    "CREATE ROLE {role} LOGIN NOSUPERUSER NOCREATEROLE NOCREATEDB NOINHERIT"
-                ))
-                .map_err(|error| error.to_string())?;
+        std::thread::scope(|scope| scope.spawn(|| -> Result<(), String> {
+            // CREATE DATABASE 不能放在事务中；使用独占连接持锁，所有返回路径均由断开连接释放。
+            let mut admin = self.config.connect(NoTls).map_err(|e| e.to_string())?;
+            admin.query_one("SELECT pg_advisory_lock(hashtextextended($1,0))", &[&name])
+                .map_err(|e| e.to_string())?;
+            let marker = site_marker(&name);
+            let existing = admin.query_opt(
+                "SELECT pg_get_userbyid(datdba)=current_user, shobj_description(oid,'pg_database')
+                 FROM pg_database WHERE datname=$1", &[&name]).map_err(|e| e.to_string())?;
+            if let Some(row) = existing {
+                if !row.get::<_, bool>(0) || row.get::<_, Option<String>>(1).as_deref() != Some(marker.as_str()) {
+                    return Err("途遇数据库归属不符".into());
+                }
+            } else {
+                admin.batch_execute(&format!(r#"CREATE DATABASE "{name}" ALLOW_CONNECTIONS false"#))
+                    .map_err(|e| e.to_string())?;
+                admin.batch_execute(&format!(r#"REVOKE ALL ON DATABASE "{name}" FROM PUBLIC;
+                    COMMENT ON DATABASE "{name}" IS '{marker}';
+                    ALTER DATABASE "{name}" ALLOW_CONNECTIONS true"#)).map_err(|e| e.to_string())?;
             }
-            let setup = format!(
-                "ALTER ROLE {role} PASSWORD '{secret}';
-                GRANT CONNECT ON DATABASE {name} TO {role};
-                CREATE SCHEMA IF NOT EXISTS {schema} AUTHORIZATION {role};
-                REVOKE ALL ON SCHEMA {schema} FROM PUBLIC;
-                ALTER ROLE {role} IN DATABASE {name} SET search_path TO {schema}, pg_catalog"
-            );
-            tx.batch_execute(&setup)
-                .map_err(|_| "无法配置机构应用数据库角色".to_owned())?;
-            let owner: String = tx
-                .query_one(
-                    "SELECT pg_get_userbyid(nspowner) FROM pg_namespace WHERE nspname=$1",
-                    &[&schema],
-                )
-                .map_err(|error| error.to_string())?
-                .get(0);
-            if owner != role {
-                return Err("原应用 schema 的归属需要先核验".into());
+            let mut client = target.connect(NoTls).map_err(|e| e.to_string())?;
+            let mut tx = client.transaction().map_err(|e| e.to_string())?;
+            // 工作台只连接 onapp 认证结构。专用角色不能读取同库清算账本或站点表。
+            if secret.is_none() && (application.commercial() || matches!(application, Application::Offbank | Application::Private)) {
+                let auth = auth_role(&name);
+                if let Some(row) = tx.query_opt(
+                    "SELECT NOT (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+                       AND shobj_description(oid,'pg_authid')=$2 AND NOT EXISTS
+                       (SELECT 1 FROM pg_auth_members WHERE member=pg_roles.oid)
+                     FROM pg_roles WHERE rolname=$1", &[&auth, &marker]).map_err(|e| e.to_string())? {
+                    if row.get::<_, Option<bool>>(0) != Some(true) { return Err("认证角色归属无效".into()); }
+                } else {
+                    tx.batch_execute(&format!("CREATE ROLE {auth} NOLOGIN NOINHERIT;
+                        COMMENT ON ROLE {auth} IS '{marker}'")).map_err(|e|e.to_string())?;
+                }
+                tx.batch_execute(&format!(r#"CREATE SCHEMA IF NOT EXISTS onapp AUTHORIZATION {auth};
+                    REVOKE ALL ON SCHEMA onapp FROM PUBLIC;
+                    GRANT CONNECT ON DATABASE "{name}" TO {auth}"#)).map_err(|e|e.to_string())?;
+                if !tx.query_one("SELECT pg_get_userbyid(nspowner)=$1 FROM pg_namespace WHERE nspname='onapp'",
+                    &[&auth]).map_err(|e|e.to_string())?.get::<_,bool>(0) {
+                    return Err("认证结构归属无效".into());
+                }
             }
-            tx.commit()
-                .map_err(|_| "无法提交机构应用数据库配置".to_owned())
-        })?;
+            if secret.is_none() && application.commercial() {
+                // 自主登记或登录先于业务站点初始化。节点认证表与商业站点角色隔离。
+                tx.batch_execute("REVOKE ALL ON SCHEMA public FROM PUBLIC").map_err(|e|e.to_string())?;
+                return tx.commit().map_err(|e| e.to_string());
+            }
+            if let Some(row) = tx.query_opt(
+                "SELECT rolcanlogin=$3 AND NOT (rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)
+                    AND shobj_description(oid,'pg_authid')=$2 AND NOT EXISTS
+                    (SELECT 1 FROM pg_auth_members WHERE member=pg_roles.oid)
+                 FROM pg_roles WHERE rolname=$1", &[&role, &marker, &secret.is_some()]).map_err(|e| e.to_string())? {
+                if row.get::<_, Option<bool>>(0) != Some(true) {
+                    return Err("途遇数据库角色归属不符".into());
+                }
+            } else {
+                let login = if secret.is_some() { "LOGIN" } else { "NOLOGIN" };
+                tx.batch_execute(&format!("CREATE ROLE {role} {login} NOINHERIT;
+                    COMMENT ON ROLE {role} IS '{marker}'")).map_err(|e| e.to_string())?;
+            }
+            let schema = application.schema();
+            if schema != "public" {
+                tx.batch_execute(&format!("CREATE SCHEMA IF NOT EXISTS {schema} AUTHORIZATION {role}"))
+                    .map_err(|_| "创建途遇站点结构失败")?;
+                if !tx.query_one("SELECT pg_get_userbyid(nspowner)=$2 FROM pg_namespace WHERE nspname=$1",
+                    &[&schema, &role]).map_err(|e| e.to_string())?.get::<_, bool>(0) {
+                    return Err("途遇站点结构归属不符".into());
+                }
+            }
+            if !application.commercial() && !matches!(application, Application::Offbank) {
+                tx.batch_execute(&format!("ALTER SCHEMA public OWNER TO {role}")).map_err(|e| e.to_string())?;
+            }
+            if let Some(password) = secret {
+                tx.batch_execute(&format!("ALTER ROLE {role} PASSWORD '{password}'"))
+                    .map_err(|_| "应用凭据设置失败".to_owned())?;
+            }
+            tx.batch_execute(&format!(r#"
+                REVOKE ALL ON DATABASE "{name}" FROM PUBLIC;
+                GRANT CONNECT, TEMPORARY ON DATABASE "{name}" TO {role};
+                REVOKE ALL ON SCHEMA public FROM PUBLIC;
+                GRANT USAGE, CREATE ON SCHEMA {schema} TO {role};
+                ALTER ROLE {role} IN DATABASE "{name}" SET search_path TO {schema}, pg_catalog"#))
+                .map_err(|_| "无法配置途遇数据库角色".to_owned())?;
+            if secret.is_some() { StaffStore::initialize(&mut tx)?; }
+            tx.commit().map_err(|_| "无法提交途遇数据库配置".to_owned())
+        }).join().map_err(|_| "途遇数据库初始化任务中断") )??;
         Ok(ApplicationDatabase {
             host,
             port,
@@ -525,235 +670,69 @@ impl Store {
         })
     }
 
-    /// 只接受调用方已经从会话核验的机构 CID。库名和角色使用同一规范 CID 派生。
-    pub fn institution(&self, cid: &str) -> Result<Pool, String> {
-        if !self.routed {
-            return Ok(self.control.clone());
+    /// 仅从会话定位已开通的主体库，客户端提交陌生 CID 不得触发建库。
+    pub fn existing(&self, cid: &str, module: Application) -> Result<Pool, String> {
+        if let Some(pool) = &self.fixture { return Ok(pool.clone()); }
+        let name = module.database(cid)?;
+        if module.commercial() || matches!(module, Application::Offbank) {
+            return Err("专用账本或商业站点只能经所属模块访问".into());
         }
-        let cid = institution_cid(cid)?;
-        let mut pools = self
-            .institutions
-            .lock()
-            .map_err(|_| "机构数据库连接池不可用")?;
-        if let Some(pool) = pools.get(&cid) {
-            return Ok(pool.clone());
+        if let Some(pool) = self.pools.lock().map_err(|_| "连接池不可用")?.get(&name).cloned() {
+            return Ok(pool);
         }
-        let database = database_name(&cid);
-        let mut target = self.config.clone();
-        target.dbname(&database);
+        if !self.subjects(module)?.iter().any(|value| value == cid) {
+            return Err("未开通该主体模块".into());
+        }
+        self.subject(cid, module)
+    }
 
-        // 同一节点上的链上中国宿主、模块和链上应用可能同时为同一机构开库。
-        // 锁留在节点级连接，直到目标库完成结构初始化和权限设置。
-        let pool = self.control.with_client(|control| {
-            let lock = format!("onpsql:{cid}");
-            control.query_one("SELECT pg_advisory_lock(hashtextextended($1, 0))", &[&lock])
-                .map_err(|error| error.to_string())?;
-            let result: Result<Pool, String> = (|| {
-                let owner = control.query_opt(
-                    "SELECT pg_get_userbyid(datdba) FROM pg_database WHERE datname=$1",
-                    &[&database],
-                ).map_err(|error| error.to_string())?;
-                if let Some(row) = owner {
-                    let actual: String = row.get(0);
-                    if actual != database {
-                        return Err("机构数据库所有者与机构 CID 不符".into());
-                    }
-                } else {
-                    let role_exists = control.query_opt(
-                        "SELECT rolname FROM pg_roles WHERE rolname=$1 AND NOT rolcanlogin AND NOT rolsuper",
-                        &[&database],
-                    ).map_err(|error| error.to_string())?.is_some();
-                    if !role_exists {
-                        control.batch_execute(&format!("CREATE ROLE {database} NOLOGIN"))
-                            .map_err(|error| error.to_string())?;
-                    }
-                    control.batch_execute(&format!("CREATE DATABASE {database} OWNER {database}"))
-                        .map_err(|error| error.to_string())?;
-                }
-                control.batch_execute(&format!("REVOKE CONNECT ON DATABASE {database} FROM PUBLIC"))
-                    .map_err(|error| error.to_string())?;
-
-                let mut client = target.connect(NoTls).map_err(|error| error.to_string())?;
-                Pool::init_current_schema(&mut client)?;
-                client.batch_execute(&format!(
-                    "GRANT USAGE ON SCHEMA public TO {database};
-                     GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO {database};
-                     GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO {database}"
-                )).map_err(|error| error.to_string())?;
-                self.import_legacy(control, &mut client, &cid)?;
-                drop(client);
-                let pool = Pool::connect_as(target, &database)?;
-                StaffStore::initialize(&pool)?;
-                Ok(pool)
-            })();
-            let release = control.query_one(
-                "SELECT pg_advisory_unlock(hashtextextended($1, 0))", &[&lock]
-            ).map_err(|error| error.to_string());
-            let pool = result?;
-            release?;
-            Ok(pool)
-        })?;
-        pools.insert(cid, pool.clone());
+    pub fn subject(&self, cid: &str, module: Application) -> Result<Pool, String> {
+        if let Some(pool) = &self.fixture { return Ok(pool.clone()); }
+        if module.commercial() || matches!(module, Application::Offbank) {
+            return Err("专用业务库必须通过所属模块打开".into());
+        }
+        let name = module.database(cid)?;
+        let mut pools = self.pools.lock().map_err(|_| "模块数据库连接池不可用")?;
+        if let Some(pool) = pools.get(&name) { return Ok(pool.clone()); }
+        let db = self.prepare_database(module, cid, None)?;
+        let mut config = self.config.clone();
+        config.dbname(&name);
+        let pool = Pool::connect_module(config, name.clone(), db.role)?;
+        pool.with_client(|client| Pool::init_module(client, Some(module)))?;
+        pools.insert(name, pool.clone());
         Ok(pool)
     }
 
-    /// 员工端只能访问节点已经开通的机构库。
-    pub fn staff(&self, cid: &str, module: &str, chain: &str) -> Result<StaffStore, String> {
-        let cid = institution_cid(cid)?;
-        if !self.institutions()?.contains(&cid) {
-            return Err("机构未开通应用主机".into());
+    fn site_pool(&self, cid: &str, application: Application) -> Result<Pool, String> {
+        let name = application.database(cid)?;
+        let mut pools = self.pools.lock().map_err(|_| "机构数据库连接池不可用")?;
+        if let Some(pool) = pools.get(&name) {
+            return Ok(pool.clone());
         }
+        let mut config = self.config.clone();
+        config.dbname(&name);
+        let pool = Pool::connect_site(config, name.clone())?;
+        pools.insert(name, pool.clone());
+        Ok(pool)
+    }
+
+    /// 员工设备和操作回执只访问已开通的对应模块库。
+    pub fn staff(&self, cid: &str, module: &str, chain: &str) -> Result<StaffStore, String> {
+        let application = [Application::Food, Application::Hotel, Application::Tour,
+            Application::Ticket, Application::Factory].into_iter()
+            .find(|app| app.module() == module).ok_or("未知途遇模块")?;
         Ok(StaffStore {
-            db: self.institution(&cid)?,
+            db: self.site_pool(cid, application)?,
             module: module.to_owned(),
             chain: chain.to_owned(),
         })
     }
 
-    /// 店铺域名由业务模块核验。此接口只打开既有机构库的匿名操作回执。
+    /// 当前只有餐饮店铺提供匿名操作回执。
     pub fn guest(&self, cid: &str) -> Result<GuestStore, String> {
-        let cid = institution_cid(cid)?;
-        if !self.institutions()?.contains(&cid) {
-            return Err("机构未开通应用主机".into());
-        }
-        Ok(GuestStore(self.institution(&cid)?))
+        Ok(GuestStore(self.site_pool(cid, Application::Food)?))
     }
 
-    fn import_legacy(
-        &self,
-        source: &mut postgres::Client,
-        target: &mut postgres::Client,
-        cid: &str,
-    ) -> Result<(), String> {
-        // 只把原节点的唯一有效归属认作旧库的管理机构。未知归属仍留在原库供核对。
-        let owners: Vec<String> = source
-            .query("SELECT b.institution_cid FROM binding b WHERE b.state_code='ACTIVE'
-             AND NOT EXISTS(SELECT 1 FROM binding other WHERE other.institution_cid<>b.institution_cid) LIMIT 2", &[])
-            .map_err(|error| error.to_string())?
-            .iter()
-            .map(|row| row.get(0))
-            .collect();
-        let migrated: bool = target
-            .query_one(
-                "SELECT COALESCE(shobj_description(oid, 'pg_database')=$1, false)
-             FROM pg_database WHERE datname=current_database()",
-                &[&format!("onpsql:{cid}")],
-            )
-            .map_err(|error| error.to_string())?
-            .get(0);
-        if migrated {
-            return Ok(());
-        }
-
-        if owners.as_slice() != [cid] {
-            if !owners.is_empty() {
-                tracing::info!("旧链上中国库未被确认为当前机构，原始数据留在原库");
-            }
-            let marker: String = target
-                .query_one(
-                    "SELECT format('COMMENT ON DATABASE %I IS %L', current_database(), $1::text)",
-                    &[&format!("onpsql:{cid}")],
-                )
-                .map_err(|error| error.to_string())?
-                .get(0);
-            return target
-                .batch_execute(&marker)
-                .map_err(|error| error.to_string());
-        }
-
-        let mut snapshot = source
-            .build_transaction()
-            .isolation_level(postgres::IsolationLevel::RepeatableRead)
-            .read_only(true)
-            .start()
-            .map_err(|error| error.to_string())?;
-        let mut transaction = target.transaction().map_err(|error| error.to_string())?;
-        let quoted: String = snapshot
-            .query_one("SELECT quote_literal($1::text)", &[&cid])
-            .map_err(|error| error.to_string())?
-            .get(0);
-        // 单归属节点的档案、索引和业务记录随原注册局迁移。登录、钱包及设备授权
-        // 继续由节点级库核验，机构库不导入原节点的会话和签名请求。
-        for table in [
-            "identity",
-            "subject",
-            "citizen",
-            "government",
-            "account",
-            "attachment",
-            "document",
-            "audit",
-            "photo",
-            "transaction",
-            "projection",
-            "realname",
-            "payproject",
-            "payreceipt",
-            "paycursor",
-            "sequence",
-            "passport",
-            "recycle",
-            "binding",
-            "localrolestate",
-            "localrole",
-            "credential",
-        ] {
-            // 带明确归属列的旧资料按机构过滤，跨机构收款项目或凭据留在源库。
-            let filter = match table {
-                "binding" | "localrolestate" | "localrole" => {
-                    format!(" WHERE institution_cid={quoted}")
-                }
-                "payproject" | "payreceipt" => format!(" WHERE owner_cid={quoted}"),
-                _ => String::new(),
-            };
-            let mut export = snapshot
-                .copy_out(&format!(
-                    "COPY (SELECT * FROM \"{table}\"{filter}) TO STDOUT BINARY"
-                ))
-                .map_err(|error| format!("读取旧库 {table} 失败: {error}"))?;
-            let mut import = transaction
-                .copy_in(&format!("COPY \"{table}\" FROM STDIN BINARY"))
-                .map_err(|error| format!("写入机构库 {table} 失败: {error}"))?;
-            std::io::copy(&mut export, &mut import).map_err(|error| error.to_string())?;
-            import.finish().map_err(|error| error.to_string())?;
-        }
-        for table in ["transaction", "attachment", "audit", "document"] {
-            let sequence: Option<String> = transaction
-                .query_one(
-                    "SELECT pg_get_serial_sequence(format('%I',$1::text),'row_id')",
-                    &[&table],
-                )
-                .map_err(|error| error.to_string())?
-                .get(0);
-            if let Some(sequence) = sequence {
-                let max: Option<i64> = transaction
-                    .query_one(&format!("SELECT max(row_id)::bigint FROM \"{table}\""), &[])
-                    .map_err(|error| error.to_string())?
-                    .get(0);
-                if let Some(max) = max {
-                    transaction
-                        .query_one(
-                            "SELECT setval($1::text::regclass,$2,true)",
-                            &[&sequence, &max],
-                        )
-                        .map_err(|error| error.to_string())?;
-                }
-            }
-        }
-        let marker: String = transaction
-            .query_one(
-                "SELECT format('COMMENT ON DATABASE %I IS %L', current_database(), $1::text)",
-                &[&format!("onpsql:{cid}")],
-            )
-            .map_err(|error| error.to_string())?
-            .get(0);
-        transaction
-            .batch_execute(&marker)
-            .map_err(|error| error.to_string())?;
-        transaction.commit().map_err(|error| error.to_string())?;
-        snapshot.commit().map_err(|error| error.to_string())?;
-        Ok(())
-    }
 }
 
 pub fn institution_cid(value: &str) -> Result<String, String> {
@@ -761,95 +740,10 @@ pub fn institution_cid(value: &str) -> Result<String, String> {
         genesis::cid::number::validate_cid_number_format(value).map_err(|_| "机构 CID 格式无效")?;
     let parts =
         genesis::cid::number::parse_cid_number_parts(&cid).map_err(|_| "机构 CID 格式无效")?;
-    if genesis::cid::code::is_person_code(&parts.institution) {
+    if genesis::cid::code::is_person_code(&parts.institution) || genesis::cid::code::is_personal_code(&parts.institution) {
         return Err("人员或个人账户 CID 不能用于开立机构数据库".into());
     }
     Ok(cid)
-}
-
-fn database_name(cid: &str) -> String {
-    let digest = Sha256::digest(cid.as_bytes());
-    format!("{DATABASE_PREFIX}{}", hex::encode(&digest[..28]))
-}
-
-/// 在节点控制库原位更新旧命名。目录锁、所有者和归属标记核对通过后统一提交。
-fn migrate_database_names(client: &mut postgres::Client) -> Result<(), String> {
-    let mut tx = client.transaction().map_err(|error| error.to_string())?;
-    tx.batch_execute(
-        "SET LOCAL lock_timeout = '5s';
-                      SELECT pg_advisory_xact_lock(hashtextextended('onpsql:names', 0));",
-    )
-    .map_err(|error| error.to_string())?;
-    let old_schema: bool = tx
-        .query_one("SELECT to_regnamespace('ondb') IS NOT NULL", &[])
-        .map_err(|error| error.to_string())?
-        .get(0);
-    if old_schema {
-        tx.batch_execute("ALTER SCHEMA ondb RENAME TO onpsql")
-            .map_err(|error| {
-                format!("控制库命名迁移失败: {}", crate::postgres_error_text(&error))
-            })?;
-    }
-    let previous = tx
-        .query(
-            "SELECT db.datname::text, role.rolname::text, role.rolcanlogin OR role.rolsuper,
-                shobj_description(db.oid,'pg_database')
-         FROM pg_database db JOIN pg_roles role ON role.oid=db.datdba
-         WHERE db.datname ~ '^ondb_[0-9a-f]{56}$' ORDER BY db.datname",
-            &[],
-        )
-        .map_err(|error| error.to_string())?;
-    for row in previous {
-        let old: String = row.get(0);
-        let owner: String = row.get(1);
-        let privileged: bool = row.get(2);
-        let marker: Option<String> = row.get(3);
-        let suffix = old.strip_prefix("ondb_").ok_or("原机构库名无效")?;
-        let name = format!("{DATABASE_PREFIX}{suffix}");
-        if owner != old || privileged {
-            return Err("原机构数据库所有者与库名不符".into());
-        }
-        let marker = marker
-            .as_deref()
-            .map(|value| {
-                let cid = institution_cid(value.strip_prefix("ondb:").ok_or("原机构库归属无效")?)?;
-                if database_name(&cid) != name {
-                    return Err("原机构库名与 CID 不符".to_owned());
-                }
-                Ok(format!("onpsql:{cid}"))
-            })
-            .transpose()?;
-        tx.batch_execute(&format!(
-            "ALTER DATABASE {old} RENAME TO {name};
-                                   ALTER ROLE {old} RENAME TO {name}"
-        ))
-        .map_err(|error| {
-            format!(
-                "机构数据库命名迁移失败: {}",
-                crate::postgres_error_text(&error)
-            )
-        })?;
-        if let Some(marker) = marker {
-            let sql: String = tx
-                .query_one(
-                    "SELECT format('COMMENT ON DATABASE %I IS %L', $1::text, $2::text)",
-                    &[&name, &marker],
-                )
-                .map_err(|error| error.to_string())?
-                .get(0);
-            tx.batch_execute(&sql).map_err(|error| error.to_string())?;
-        }
-    }
-    tx.batch_execute(
-        "CREATE SCHEMA IF NOT EXISTS onpsql;
-                      CREATE TABLE IF NOT EXISTS onpsql.session (
-                          token_hash TEXT PRIMARY KEY,
-                          institution_cid TEXT NOT NULL,
-                          expires_at TIMESTAMPTZ NOT NULL
-                      )",
-    )
-    .map_err(|error| error.to_string())?;
-    tx.commit().map_err(|error| error.to_string())
 }
 
 #[cfg(test)]
@@ -887,8 +781,8 @@ pub enum WriteReceipt {
 }
 
 impl StaffStore {
-    fn initialize(pool: &Pool) -> Result<(), String> {
-        pool.with_client(|db| db.batch_execute(
+    fn initialize(db: &mut postgres::Transaction<'_>) -> Result<(), String> {
+        db.batch_execute(
             "CREATE SCHEMA IF NOT EXISTS staff;
              CREATE TABLE IF NOT EXISTS staff.device (
                 grant_id TEXT PRIMARY KEY, module_id TEXT NOT NULL, chain_hash TEXT NOT NULL,
@@ -907,7 +801,7 @@ impl StaffStore {
                 session_hash TEXT NOT NULL, request_id TEXT NOT NULL, body_hash TEXT NOT NULL,
                 http_status INTEGER, reply_body TEXT,
                 PRIMARY KEY(session_hash,request_id)
-             );").map_err(|error| error.to_string()))
+             );").map_err(|error| error.to_string())
     }
 
     pub fn devices(&self) -> Result<Vec<StaffDevice>, String> {
@@ -1111,10 +1005,19 @@ impl ReceiptStore {
 }
 
 impl Store {
+    fn with_site<R>(&self, application: Application, cid: &str,
+        run: impl FnOnce(&mut postgres::Client) -> Result<R, String>) -> Result<R, String> {
+        let name = application.database(cid)?;
+        let mut config = self.config.clone();
+        config.dbname(&name);
+        let mut client = config.connect(NoTls).map_err(|e| e.to_string())?;
+        verify_site(&mut client, &name)?;
+        run(&mut client)
+    }
+
     pub fn ticket_extensions(&self, cid: &str) -> Result<(), String> {
-        let pool = self.institution(cid)?;
-        pool.with_client(|client| {
-            let role = format!("ticket_{}", &database_name(cid)[DATABASE_PREFIX.len()..]);
+        self.with_site(Application::Ticket, cid, |client| {
+            let role = Application::Ticket.role(cid)?;
             let mut tx = client.transaction().map_err(|_| "无法打开票务扩展配置")?;
             tx.query_one(
                 "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
@@ -1145,7 +1048,7 @@ struct VoyantEntry {
 }
 
 impl Store {
-    /// 读取 Voyant 发布件的原版 journal。执行时只将原版 public 引用落到机构模块 schema。
+    /// 读取 Voyant 发布件的原版 journal。在旅行独立库执行原始 SQL。
     pub fn migrate_voyant(&self, cid: &str, migrations: &std::path::Path) -> Result<(), String> {
         self.migrate_voyant_journal(cid, migrations, "__drizzle_migrations", true)
     }
@@ -1200,18 +1103,14 @@ impl Store {
                 return Err("Voyant 迁移大小无效".into());
             }
             let raw = format!("{:x}", Sha256::digest(sql.as_bytes()));
-            let sql = sql
-                .replace(r#""public"."#, r#""module_voyant"."#)
-                .replace("n.nspname = 'public'", "n.nspname = 'module_voyant'")
-                .replace("table_schema = 'public'", "table_schema = 'module_voyant'");
             entries.push((entry.when, name, raw, sql));
         }
         if entries.is_empty() {
             return Err("Voyant 发布件缺少迁移记录".into());
         }
 
-        let role = format!("tour_{}", &database_name(&cid)[DATABASE_PREFIX.len()..]);
-        self.institution(&cid)?.with_client(|client| {
+        let role = Application::Tour.role(&cid)?;
+        self.with_site(Application::Tour, &cid, |client| {
             let mut transaction = client.transaction().map_err(|_| "无法开始 Voyant 迁移")?;
             transaction
                 .query_one(
@@ -1222,7 +1121,7 @@ impl Store {
             transaction
                 .batch_execute(&format!(
                     "SET LOCAL ROLE {role};
-                SET LOCAL search_path TO module_voyant, pg_catalog;
+                SET LOCAL search_path TO public, pg_catalog;
                 CREATE TABLE IF NOT EXISTS {table} (
                     id serial PRIMARY KEY, hash text NOT NULL, created_at bigint
                 );"
@@ -1244,7 +1143,7 @@ impl Store {
             if read_legacy && installed.is_empty()
                 && transaction
                     .query_one(
-                        "SELECT to_regclass('module_voyant.migrations') IS NOT NULL",
+                        "SELECT to_regclass('public.migrations') IS NOT NULL",
                         &[],
                     )
                     .map_err(|_| "无法核对旧旅行团迁移记录")?
@@ -1302,17 +1201,17 @@ impl Store {
     /// 原版登录已核验节点保留账号的密码后，只在所属 CID 库确认该账号和管理员资料。
     pub fn verify_voyant_operator(&self, cid: &str) -> Result<(), String> {
         let cid = institution_cid(cid)?;
-        let role = format!("tour_{}", &database_name(&cid)[DATABASE_PREFIX.len()..]);
-        self.institution(&cid)?.with_client(|client| {
+        let role = Application::Tour.role(&cid)?;
+        self.with_site(Application::Tour, &cid, |client| {
             let mut tx = client.transaction().map_err(|_| "无法开始 Voyant 节点账号确认")?;
             tx.batch_execute(&format!("SET LOCAL ROLE {role}"))
                 .map_err(|_| "无法进入机构旅行团应用角色")?;
             let number = tx.execute(
                 r#"WITH verified AS (
-                    UPDATE module_voyant."user" SET email_verified=true
+                    UPDATE public."user" SET email_verified=true
                     WHERE email='onapp-operator@node.invalid' RETURNING id
                 )
-                UPDATE module_voyant.user_profiles AS profile SET is_super_admin=true
+                UPDATE public.user_profiles AS profile SET is_super_admin=true
                 FROM verified WHERE profile.id=verified.id"#,
                 &[],
             ).map_err(|_| "无法确认 Voyant 节点账号")?;
@@ -2666,4 +2565,103 @@ pub mod roles {
         tx.commit().map_err(|e| e.to_string())?;
         Ok(true)
     }
+}
+
+/// 资金核销和经营审计在各自事务快照内使用同一负债口径。
+pub fn offbank_liability(tx: &mut postgres::Transaction) -> Result<u128, String> {
+    tx.query_one("SELECT (COALESCE((SELECT SUM(available_fen+frozen_fen) FROM accounts),0)
+            + COALESCE((SELECT SUM(CASE WHEN request_state='internal' THEN fee_due ELSE total_debit END) FROM requests WHERE request_state IN ('pending','reserved','internal')),0))::text",&[])
+            .map_err(|e| crate::postgres_error_text(&e))?.get::<_,String>(0).parse().map_err(|_|"负债总额越界".into())
+}
+
+/// 只能查询本行既有账本。检查点、账页和审计合计必须来自同一只读快照。
+#[allow(clippy::too_many_arguments)]
+pub fn offbank_report(store:&Store,cid:&str,genesis:[u8;32],hash:&[u8],seq:u64,accounts:u64,expected:u128,
+    free:u128,view:&str,cursor:Option<String>)->Result<serde_json::Value,String>{
+    let pool=store.offbank_reader(cid)?;
+    pool.with_client(|db|{
+        let mut tx=db.build_transaction().read_only(true)
+            .isolation_level(postgres::IsolationLevel::RepeatableRead).start().map_err(|_|"无法创建只读快照")?;
+        let checkpoint=tx.query_one("SELECT chain_hash,offbank_cid,block_height,block_hash,batch_seq::text FROM checkpoints",&[])
+            .map_err(|_|"清算账本检查点无效")?;
+        if checkpoint.get::<_,Vec<u8>>(0)!=genesis || checkpoint.get::<_,Vec<u8>>(1)!=cid.as_bytes(){
+            return Err("清算账本归属错误".into());
+        }
+        let height=checkpoint.get::<_,i64>(2).to_string();
+        let aligned=checkpoint.get::<_,Vec<u8>>(3)==hash && checkpoint.get::<_,String>(4)==seq.to_string();
+        let mut rows=Vec::<Vec<String>>::new();
+        let mut next=None;
+        let mut matched=aligned;
+        let columns=match view {
+            "accounts"=>{
+                let start=cursor.map(|v|hex::decode(v).map_err(|_|"账户游标无效")).transpose()?;
+                if start.as_ref().is_some_and(|v|v.len()!=32){return Err("账户游标无效".into());}
+                for row in tx.query("SELECT encode(account_id,'hex'),available_fen::text,frozen_fen::text,
+                    deposit_id::text,withdraw_id::text FROM accounts WHERE ($1::bytea IS NULL OR account_id>$1)
+                    ORDER BY account_id LIMIT 51",&[&start]).map_err(|_|"读取账户失败")? {
+                    if rows.len()==50 {next=Some(rows[49][0][2..].to_string());break;}
+                    rows.push(vec![format!("0x{}",row.get::<_,String>(0)),row.get(1),row.get(2),row.get(3),row.get(4)]);
+                }
+                vec!["钱包","可用（分）","冻结（分）","充值序号","提现序号"]
+            }
+            "entries"=>{
+                let before=cursor.map(|v|v.parse::<i64>().map_err(|_|"流水游标无效")).transpose()?;
+                for row in tx.query("SELECT entry_id::text,block_height::text,encode(account_id,'hex'),
+                        COALESCE(entry_type,'未分类'),amount_fen::text,fee_fen::text,COALESCE(other_offbank,'')
+                        FROM entries WHERE ($1::bigint IS NULL OR entry_id<$1) ORDER BY entries.entry_id DESC LIMIT 51",
+                        &[&before]).map_err(|_|"读取资金流水失败")?{
+                    if rows.len()==50{next=Some(rows[49][0].clone());break;}
+                    let kind=match row.get::<_,&str>(3){
+                        "deposit"=>"充值","withdraw"=>"提现","debit"=>"支付","credit"=>"收款",
+                        "freeze"=>"冻结","release"=>"解冻",_=>"其他"};
+                    rows.push(vec![row.get(0),row.get(1),format!("0x{}",row.get::<_,String>(2)),kind.into(),row.get(4),row.get(5),row.get(6)]);
+                }
+                vec!["序号","区块","钱包","类型","金额（分）","手续费（分）","对方清算行"]
+            }
+            "settlements"=>{
+                if cursor.is_none(){
+                    for row in tx.query("SELECT batch_seq::text,total_debit::text,encode(batch_hash,'hex'),
+                        encode(transaction_hash,'hex') FROM settlements WHERE final_height IS NULL
+                        ORDER BY settlements.batch_seq DESC LIMIT 51",&[]).map_err(|_|"读取未决批次失败")?{
+                        let hash:Option<String>=row.get(3);
+                        let state=if hash.is_some(){"待最终确认"}else{"待提交"};
+                        rows.push(vec![row.get(0),state.into(),row.get(1),row.get(2),hash.unwrap_or_default(),
+                            "—".into(),"—".into(),"—".into()]);
+                    }
+                }
+                vec!["批次","状态","核销金额（分）","批次摘要","原交易哈希","最终块","手续费收入（分）","链上费（分）"]
+            }
+            "audit" if cursor.is_none()=>{
+                let row=tx.query_one("SELECT count(*)::text,COALESCE(sum(available_fen),0)::text,COALESCE(sum(frozen_fen),0)::text FROM accounts",&[])
+                    .map_err(|_|"读取账户汇总失败")?;
+                let count:String=row.get(0);
+                // 报表逐类展示未核销负债，独立核对链上总账，同行本金已转入收款人余额。
+                let value=|raw:String|raw.parse::<u128>().map_err(|_|"负债金额越界");
+                let available=value(row.get(1))?;
+                let frozen=value(row.get(2))?;
+                let outstanding=tx.query_one("SELECT
+                    COALESCE(sum(total_debit) FILTER (WHERE request_state IN ('pending','reserved')),0)::text,
+                    COALESCE(sum(fee_due) FILTER (WHERE request_state='internal'),0)::text
+                    FROM requests",&[]).map_err(|_|"读取未结请求失败")?;
+                let pending=value(outstanding.get(0))?;
+                let income=value(outstanding.get(1))?;
+                let detail=[available,frozen,pending,income].into_iter().try_fold(0u128,u128::checked_add)
+                    .ok_or("合计负债越界")?;
+                let liability=offbank_liability(&mut tx)?;
+                let ledger_seq:String=checkpoint.get(4);
+                matched=aligned && detail==liability && free>=expected && count==accounts.to_string() && liability==expected;
+                rows.push(vec!["开户数".into(),accounts.to_string(),count]);
+                rows.push(vec!["批次序号".into(),seq.to_string(),ledger_seq]);
+                rows.push(vec!["用户负债（分）".into(),expected.to_string(),liability.to_string()]);
+                rows.push(vec!["可用余额合计（分）".into(),"—".into(),row.get(1)]);
+                rows.push(vec!["冻结合计（分）".into(),"—".into(),row.get(2)]);
+                rows.push(vec!["待交付及预留（分）".into(),"—".into(),pending.to_string()]);
+                rows.push(vec!["同行未核销手续费（分）".into(),"—".into(),income.to_string()]);
+                vec!["核对项目","链上","本行账本"]
+            }
+            _=>return Err("报表类型错误".into())
+        };
+        tx.commit().map_err(|_|"只读事务失败")?;
+        Ok(serde_json::json!({"height":height,"matched":matched,"columns":columns,"rows":rows,"cursor":next}))
+    })
 }

@@ -1,8 +1,9 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 展示机构目录并打开机构详情。 / Display the institutional directory and open the institutional details.
 
-import { councilApi } from './council';
+import { councilApi, useDesktopReads } from './council';
 import { sanitizeError } from "../client/tauri";
 import type { GovernanceOverview, InstitutionListItem } from "./council";
 // 机构列表：按 orgTypeFilter 过滤显示省储委会或省储行，点击进入详情。 / List of institutions: Filter and display the Provincial Reserve Committee or Provincial Reserve Bank by orgTypeFilter, click to enter the details.
@@ -16,20 +17,20 @@ type Props = {
 
 export function InstitutionListView({ onSelect, orgTypeFilter }: Props) {
   useTranslation();
-  const [data, setData] = useState<GovernanceOverview | null>(null);
+  const {reads} = useDesktopReads();
+  const [data, setData] = useState<GovernanceOverview | null>(() => reads.peek('overview') ?? null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(!data);
 
   useEffect(() => {
-    setLoading(true);
-    councilApi.getGovernanceOverview()
+    reads.read('overview', 0, councilApi.getGovernanceOverview)
       .then((overview) => {
         setData(overview);
         setError(null);
       })
       .catch((e) => setError(sanitizeError(e)))
       .finally(() => setLoading(false));
-  }, []);
+  }, [reads]);
 
   if (loading) {
     return <div className="governance-section"><p>{t("加载中…")}</p></div>;
@@ -38,7 +39,7 @@ export function InstitutionListView({ onSelect, orgTypeFilter }: Props) {
   if (error) {
     return (
       <div className="governance-section">
-        <div className="error">{t(error ?? '')}</div>
+        <WindowNotice>{t(error ?? '')}</WindowNotice>
       </div>
     );
   }
@@ -61,7 +62,7 @@ export function InstitutionListView({ onSelect, orgTypeFilter }: Props) {
 
   return (
     <div className="governance-section institution-list-view">
-      {data.warning && <div className="warning">{t(data.warning ?? '')}</div>}
+      {data.warning && <WindowNotice tone="warning">{t(data.warning ?? '')}</WindowNotice>}
       <div className="institution-grid">
         {items.map((item) => (
           <div

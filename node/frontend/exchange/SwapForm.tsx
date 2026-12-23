@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 固定兑换布局不代表协议已启用；报价、制备及数量限制继续使用真实链资料。 / A fixed layout does not enable the protocol; quotes, preparation and limits require actual chain data.
@@ -42,6 +43,6 @@ export function SwapForm({chain,account,busy,onPrepared}:Props){
     <label>{t('最少到账金额')}<input value={limit} inputMode="decimal" placeholder={t('获取报价后填写')} disabled={busy||pending||!quote||!b} onChange={e=>setLimit(e.target.value)}/></label>
     <p>{t('LP费率')}{quote?` ${quote.lpFeeParts/10_000}% · ${t('已计入资金池报价')}`:` ${t('待报价')}`}</p>
     <button type="button" disabled={busy||pending||!quote||!limit||!a||!b} onClick={()=>void prepare()}>{t('核对兑换')}</button>
-    {error&&<p role="alert">{t(error)}</p>}
+    {error&&<WindowNotice>{t(error)}</WindowNotice>}
   </section>;
 }

@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, delimiter, join } from 'node:path';
 import { product } from '../../scripts/config.mjs';
-import { excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../platform/frappe/build.mjs';
+import { excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../src/frappe/build.mjs';
 
 export const runtimeScripts = 'frappe';
 

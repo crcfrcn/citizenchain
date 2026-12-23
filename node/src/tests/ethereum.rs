@@ -1139,7 +1139,6 @@ fn native(partial: &Service) -> RpcModule<()> {
                 miner_signing: Arc::new(std::sync::Mutex::new(())),
                 cpu_hashrate_fn: || 0.0,
                 gpu_hashrate_fn: None,
-                offchain_clearing_rpc: None,
             })
             .unwrap(),
         )

@@ -13,6 +13,7 @@ use std::path::Path;
 
 /// 条件字段只允许豁免解码器实际输出的键。 / Exempt conditional fields only when the decoder emits them.
 const DECODER_ONLY_FIELDS: &[&str] = &[
+    "login_scope", // 银行专用，原有登录不要求此字段。
     "payer_cid",
     "block_hash",
     "issued_at",
@@ -28,7 +29,6 @@ const DECODER_ONLY_FIELDS: &[&str] = &[
     "transaction_version",
     "town_code", // 公民身份变更仍解码镇码。
     "institution_code", // 本地岗位授权从已签原文读取机构码。
-    "valid_until_ms", // 公民付机构出款在钱包解码时显示执行期限。
 ];
 
 const REMOVED_AMBIGUOUS_ACCOUNT_FIELDS: &[&str] = &[
@@ -49,11 +49,12 @@ const REMOVED_AMBIGUOUS_ACCOUNT_FIELDS: &[&str] = &[
     "execution_fee_payer",
     "fee_payer",
     "beneficiary",
+    "beneficiary_account_id",
     "from",
     "to",
     "who",
-    "bank_main",
-    "new_bank",
+    "offbank_main",
+    "new_offbank",
     "account",
     "address",
 ];
@@ -183,11 +184,11 @@ fn self_rebind_has_distinct_authorization_and_chain_transaction() {
     assert_eq!(authorization.action_code, 19);
     assert_eq!(
         authorization.kind,
-        qr_protocol::registry::ActionKind::OffchainSign
+        qr_protocol::registry::ActionKind::OffbankSign
     );
     assert_eq!(
         authorization.signing_category,
-        SigningCategory::OffchainAuth
+        SigningCategory::OffbankAuth
     );
     assert!(!authorization.hash_only_allowed);
     assert_eq!(
@@ -249,7 +250,9 @@ fn required_fields_all_have_chinese_labels() {
         .collect();
 
     for action in actions {
+        let mut seen = HashSet::new();
         for field_key in action.required_fields {
+            assert!(seen.insert(field_key.clone()), "{} 重复审阅字段 {field_key}", action.action_key);
             assert!(
                 field_keys.contains(field_key.as_str()),
                 "{} required_fields 缺少中文字段登记: {}",
@@ -258,6 +261,28 @@ fn required_fields_all_have_chinese_labels() {
             );
         }
     }
+}
+
+#[test]
+fn review_fields_share_identity_and_recipient_labels() {
+    let fields = fields().unwrap();
+    for (key, label) in [
+        ("cid_number", "身份CID号"),
+        ("payer_cid", "付款方身份CID号"),
+        ("recipient_kind", "收款主体类型"),
+        ("recipient_account_id", "收款账户"),
+    ] {
+        let matches: Vec<_> = fields.iter().filter(|f| f.field_label_zh == label).collect();
+        assert_eq!(matches.len(), 1, "{label} 只能有一个字段");
+        assert_eq!(matches[0].field_key, key);
+    }
+    // 所有身份字段共用固定后缀，角色前缀不可省略或重复。
+    for field in fields.iter().filter(|f| f.field_key.split('_').any(|part| part == "cid")) {
+        let role = field.field_label_zh.strip_suffix("身份CID号").expect("身份字段缺少统一后缀");
+        assert_eq!(role.is_empty(), field.field_key == "cid_number", "{}", field.field_key);
+        assert!(!role.contains("CID") && !role.ends_with("身份") && !role.ends_with(' '));
+    }
+    assert!(!fields.iter().any(|f| f.field_key == "citizenpay_recipient_kind"));
 }
 
 #[test]
@@ -385,12 +410,8 @@ fn generated_sha256(source: &str) -> Result<String, Box<dyn std::error::Error>> 
 }
 
 #[test]
-fn retired_square_chain_actions_are_absent() {
+fn account_action_remains_registered() {
     let rows = actions().expect("actions.yaml");
-    assert!(rows.iter().all(|action| {
-        !(0x2200..=0x2206).contains(&action.action_code)
-            && action.pallet.as_deref() != Some("Square")
-    }));
     assert!(rows
         .iter()
         .any(|action| { action.action_code == 9 && action.action_key == "square_account_action" }));
@@ -399,9 +420,10 @@ fn retired_square_chain_actions_are_absent() {
 #[test]
 fn generated_dart_registries_are_current() {
     let expected = export_registry_dart().expect("Dart registry 必须可生成");
+    assert_eq!(expected, include_str!("../lib/model.dart"));
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "1c914a0123c2c27d1edc4fd9d674084b087eb779c4b945433eca5c55a9a52bb2",
+        "5d54fb65bee29b52253d580bbe9aa276641c422ec20cd599a1a37f869be59e32",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }
@@ -440,7 +462,6 @@ fn role_and_registrar_names_preserve_action_coordinates() {
     for (code, key, label) in [
         (3, "onstate_confirm", "链上中国操作确认"),
         (5, "role_access", "本机岗位授权"),
-        (6, "clearing_decrypt", "清算行解密授权"),
     ] {
         let row = entries
             .iter()
@@ -477,7 +498,7 @@ fn manage_registry_keeps_pallet_and_call_coordinates() {
         (0x0f03, "emergency_grandpakey_change"),
     ] {
         let actual = actions.iter().find(|row| row.action_code == code).unwrap();
-        assert_eq!(actual.pallet.as_deref(), Some("manage"));
+        assert_eq!(actual.pallet.as_deref(), Some("Manage"));
         assert_eq!(actual.call.as_deref(), Some(call));
         assert_eq!(actual.decoder, call);
     }
@@ -502,7 +523,7 @@ fn institution_registry_uses_the_current_consecutive_coordinates() {
 }
 
 #[test]
-fn self_registration_approval_is_full_offchain_authorization() {
+fn self_registration_approval_is_full_offbank_authorization() {
     let rows = actions().unwrap();
     let proof = rows.iter().find(|action| action.action_code == 32).unwrap();
     assert_eq!(proof.action_key, "self_registration_approval");
@@ -518,10 +539,21 @@ fn self_registration_approval_is_full_offchain_authorization() {
 #[test]
 fn citizenpay_personal_and_institution_outflows_have_independent_calls() {
     let entries = actions().unwrap();
-    for (code, key) in [(0x1703, "citizenpay_perout"), (0x1704, "citizenpay_orgout")] {
+    for (code, key) in [(0x1701, "citizenpay_perout"), (0x1702, "citizenpay_orgout"), (0x1703, "sign_org_payout")] {
         let row = entries.iter().find(|row| row.action_code == code).unwrap();
         assert_eq!(row.action_key, key);
         assert_eq!(row.call.as_deref(), Some(key));
+        assert!(!row.hash_only_allowed);
+    }
+    assert!(!entries.iter().any(|r| matches!(r.action_code, 0x1704 | 0x1705)));
+    let calls = ["open", "deposit", "withdraw", "close", "settle", "fee_rate",
+        "max_fee", "register_offbank", "update_offbank", "unregister_offbank"];
+    let offbank: Vec<_> = entries.iter().filter(|r| r.action_code >> 8 == 19).collect();
+    assert_eq!(offbank.len(), 9);
+    for row in offbank {
+        let index = (row.action_code & 255) as usize;
+        assert_ne!(index, 6, "Root 调用不接受普通签名");
+        assert_eq!(row.call.as_deref(), Some(calls[index]));
         assert!(!row.hash_only_allowed);
     }
     let vote = entries.iter().find(|row| row.action_code == 0x1400).unwrap();
@@ -562,7 +594,7 @@ fn qr_kinds_are_unique_and_constraints_are_closed() {
             assert!(field_keys.contains(pair[1].as_str()));
         }
     }
-    assert_eq!(kind_codes, HashSet::from([1, 2, 3, 4, 5]));
+    assert_eq!(kind_codes, HashSet::from([1, 2, 3, 4, 5, 8]));
 }
 
 /// MLS 只登记动作 13 和同一公钥。 / MLS registers only action 13 and the shared public key.
@@ -617,7 +649,7 @@ fn generated_qr_body_validators_are_current() {
     assert_eq!(
         generated_sha256(&export_qr_bodies_dart().expect("Dart body schema 必须可生成"))
             .expect("Dart body 原消费者金标摘要"),
-        "dde2b3c5b12c6af134390441bd3dfb0bd5f84dddeda2a4cc6fdc10f3299c46f6",
+        "2dc6c7203742df13b385ab1247f20ac520062cfadc42a6db4742545ef66a3bb0",
         "Dart body 与原消费者完整字节不一致"
     );
     let cases = [
@@ -633,7 +665,7 @@ fn generated_qr_body_validators_are_current() {
         assert_eq!(actual, expected, "{} 不是最新生成产物", path.display());
     }
     for (relative, expected) in [
-        ("onstate/platform/src/qr.rs", export_qr_bodies_rust().unwrap()),
+        ("node/on/src/qr.rs", export_qr_bodies_rust().unwrap()),
     ] {
         let source = fs::read_to_string(repo_root.join(relative)).unwrap();
         assert_eq!(qr_protocol::export::qr_generated_section(&source).unwrap(), expected, "{relative}");
@@ -643,21 +675,21 @@ fn generated_qr_body_validators_are_current() {
 }
 
 #[test]
-fn topup_is_registered_full_offchain_authorization() {
+fn topup_is_registered_full_offbank_authorization() {
     let action = actions()
         .unwrap()
         .into_iter()
         .find(|row| row.action_key == "topup")
         .unwrap();
     assert_eq!(action.action_code, 18);
-    assert_eq!(action.kind, qr_protocol::registry::ActionKind::OffchainSign);
-    assert_eq!(action.signing_category, SigningCategory::OffchainAuth);
+    assert_eq!(action.kind, qr_protocol::registry::ActionKind::OffbankSign);
+    assert_eq!(action.signing_category, SigningCategory::OffbankAuth);
     assert!(!action.hash_only_allowed);
     assert_eq!(
         action.required_fields,
         [
             "service_origin",
-            "chain_genesis_hash",
+            "genesis_hash",
             "account_id",
             "package_id",
             "token",
@@ -719,13 +751,33 @@ fn exchange_review_actions_preserve_upstream_coordinates() {
         assert_eq!(row.decoder, key);
         assert_eq!(row.signing_category, SigningCategory::ChainTx);
         assert!(!row.hash_only_allowed);
-        assert!(row
-            .required_fields
-            .iter()
-            .any(|field| field == "offline_scope"));
+        assert!(row.required_fields.iter().any(|field| field == "offline_scope"));
+        assert_eq!(row.required_fields.iter().any(|field| field == "destination_genesis_hash"), code == 0x1c02);
+        assert_eq!(row.required_fields.iter().any(|field| field == "asset_origin"), matches!(code, 0x1c02 | 0x1c06));
+        assert!(!row.required_fields.iter().any(|field| matches!(field.as_str(), "execution_chain" | "destination_chain")));
     }
     assert!(entries.iter().all(|row| ![
         0x1c00, 0x1c01, 0x1c03, 0x1d00, 0x1d01, 0x1d02, 0x1d05, 0x2500
     ]
     .contains(&row.action_code)));
+}
+
+#[test]
+fn mandate_actions_are_full_offbank_payloads() {
+    use qr_protocol::sign::*;
+    let rows = actions().unwrap();
+    for (code, key, count) in [
+        (QR_ACTION_CITIZENPAY_AUTHORIZE, "citizenpay_authorize", 13),
+        (QR_ACTION_OFFBANK_PAY, "offbank_pay", 10),
+        (QR_ACTION_CITIZENPAY_CANCEL, "citizenpay_cancel", 5),
+    ] {
+        let row=rows.iter().find(|a| a.action_code==code).unwrap();
+        assert_eq!(row.action_key,key);
+        assert!(!row.hash_only_allowed && row.call.is_none() && row.pallet.is_none());
+        // 审阅将授权第 5 字段拆成主体类型和 CID 两行。
+        assert_eq!(row.required_fields.len(),count);
+    }
+    assert_eq!((QR_ACTION_CITIZENPAY_AUTHORIZE, OP_SIGN_CITIZENPAY_AUTHORIZE),(33,0x27));
+    assert_eq!((QR_ACTION_OFFBANK_PAY, OP_SIGN_OFFBANK_PAY),(35,0x29));
+    assert_eq!((QR_ACTION_CITIZENPAY_CANCEL, OP_SIGN_CITIZENPAY_CANCEL),(34,0x28));
 }

@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 采集升级原因、WASM及PoW参数，审阅并冷签运行时升级提案。 / Collect the reasons for upgrading, WASM and PoW parameters, review and sign the upgrade proposal at runtime.
@@ -173,14 +174,14 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
 
       {step === 'form' && (
         <div className="create-proposal-form">
-          {error && <div className="error" role="alert">{t(error ?? '')}</div>}
+          {error && <WindowNotice>{t(error ?? '')}</WindowNotice>}
           {powLoadError && (
-            <div className="error" role="alert">
+            <WindowNotice>
               {t(powLoadError ?? '')}{' '}
               <button type="button" className="metric-help-button"
                 onClick={() => { void loadPowParams(); }} disabled={loadingPowParams}>
                 {t("重试读取")}</button>
-            </div>
+            </WindowNotice>
           )}
 
           <div className="wallet-form-field">
@@ -294,7 +295,7 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
       {step === 'done' && (
         <div className="vote-signing-body">
           <div className="vote-success">
-            <p>{t("升级提案交易已提交")}</p>
+            <WindowNotice tone="success">{t("升级提案交易已提交")}</WindowNotice>
             {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
           </div>
           <p className="upgrade-done-note">{t("等待链上确认，最终确认后可在提案列表查看。")}</p>
@@ -303,7 +304,7 @@ export function ProtocolUpgradeProposalPage({ actorCidNumber, institutionName, r
 
       {step === 'error' && (
         <div className="vote-signing-body">
-          <div className="error">{t(error ?? '')}</div>
+          <WindowNotice>{t(error ?? '')}</WindowNotice>
         </div>
       )}
     </TransferProposalDialog>

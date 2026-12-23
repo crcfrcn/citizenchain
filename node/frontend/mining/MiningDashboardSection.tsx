@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import i18n, {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 展示挖矿收入、区块记录及精确金额。 / Display mining income, block records and accurate amount.
@@ -147,8 +148,8 @@ export function MiningDashboardSection() {
           </table>
         </div>
       </section>
-      {mining.warning ? <pre className="error">{t(mining.warning ?? '')}</pre> : null}
-      {error ? <pre className="error">{t(error ?? '')}</pre> : null}
+      {mining.warning ? <WindowNotice>{t(mining.warning ?? '')}</WindowNotice> : null}
+      {error ? <WindowNotice>{t(error ?? '')}</WindowNotice> : null}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 表单始终显示；真实链资料就绪才制备请求，失效上下文的异步结果不得进入签名。 / Keep the form visible; prepare only with real chain data and reject stale asynchronous results.
@@ -69,7 +70,7 @@ export function TransferForm({chain,account,busy,onPrepared}:Props){
     <label>{t('转出金额')}<input value={amount} inputMode="decimal" placeholder="0.00" disabled={busy||pending} onChange={e=>setAmount(e.target.value)}/></label>
     <p className="exchange-fee-row"><span>{t('转账手续费')}</span><span>{t('待报价')}</span></p>
     <button type="button" disabled={busy||pending||!asset||!destination||!recipient||!amount} onClick={()=>void prepare()}>{pending?t('正在制备…'):t('查看并核对转账')}</button>
-    {error&&<p role="alert">{t(error)}</p>}
+    {error&&<WindowNotice>{t(error)}</WindowNotice>}
     {scanOpen&&!busy&&!pending&&<AddressScanModal onResult={value=>{setRecipient(value.cc58Address);setScanOpen(false);}} onClose={()=>setScanOpen(false)}/>}
   </section>;
 }

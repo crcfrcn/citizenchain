@@ -122,6 +122,9 @@ fn private_role_accepts_resident_cid() {
 fn existing_institution_has_fixed_system_administrator_without_storage_writes() {
     new_test_ext().execute_with(|| {
         let (cid, _) = policy_fixture("fixed-system-administrator");
+        let role = crate::RoleCodeOf::try_from(b"SYSTEM_ADINISTRATOR".to_vec()).unwrap();
+        let before = pallet::InstitutionRoleAssignments::<Test>::get(&cid, &role);
+        assert_eq!(before.len(), 2);
         let state = PrivateEntity::registration_state_hash(&cid).unwrap();
         let fixed = PrivateEntity::system_administrator(&cid).unwrap();
         assert_eq!(fixed.role_code.as_slice(), b"SYSTEM_ADINISTRATOR");
@@ -134,7 +137,7 @@ fn existing_institution_has_fixed_system_administrator_without_storage_writes() 
             &cid,
             &fixed.role_code
         ));
-        assert!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).is_empty());
+        assert_eq!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code), before);
         assert!(PrivateEntity::system_administrator(b"unknown").is_none());
         assert_eq!(PrivateEntity::registration_state_hash(&cid).unwrap(), state);
     });

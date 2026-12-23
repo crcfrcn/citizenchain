@@ -14,9 +14,7 @@ use sc_consensus::StorageChanges;
 use sp_api::ApiExt;
 use sp_api::Core;
 use sp_api::ProvideRuntimeApi;
-use sp_blockchain::HeaderBackend;
 
-use sp_runtime::traits::Block as BlockT;
 use sp_runtime::traits::Header as HeaderT;
 
 use std::collections::BTreeMap;

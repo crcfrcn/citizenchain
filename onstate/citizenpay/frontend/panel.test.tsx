@@ -2,136 +2,31 @@ import { expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import * as signing from '@citizenchain/onstate-platform/qr/useChainSign';
+import * as security from '@citizenchain/onstate-platform/authentication/security';
 import { encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
-import { PersonalWorkspace } from '../../../onapp/personal/frontend/workspace';
-import { CitizenPayPanel } from './panel';
+import { CitizenPayPanel, type MerchantRequest } from './panel';
+import { Receipts } from './receipts';
 
+
+function accountQr(genesisHash: string, cid: string, account: string, subject: 0 | 1) {
+  return JSON.stringify({ p: 'QR_V1', k: 8, b: { g: genesisHash, c: cid, n: account, s: subject } });
+}
 
 it('等待服务端校验主体后再展示收款操作', () => {
   const html = renderToStaticMarkup(<CitizenPayPanel accessToken="recipient-session" />);
-  expect(html).not.toContain('创建收款项目');
-  expect(html).not.toContain('终止此合约');
+  expect(html).not.toContain('查看收款码');
 });
 
-it('个人首页显示收款记录，公民付账户与复制只使用 CC58', async () => {
-  const cid = 'CN220-CTZN2-198805200-2026';
-  const chainId = '0x' + '11'.repeat(32);
-  const account = '0x' + 'cf51eed165f4de34e5145665c0ad6542fa23ae3c9f0ffe26a73aab09a387f6f9';
-  const mainWallet = '0x' + '22'.repeat(32);
-  const backups = ['0x' + '33'.repeat(32), '0x' + '44'.repeat(32)];
-  const payer = '0x' + '55'.repeat(32);
-  const identity = { cid, genesisHash: chainId, wallet: backups[0]!, mainWallet };
-  const context = { cid, kind: 'personal', account, mainWallet, backupWallets: backups, compatible: false };
-  const balances = { [account]: '12345', [mainWallet]: '0', [backups[0]!]: '40', [backups[1]!]: '900719925474099301' };
-  const data: Record<string, unknown> = {
-    '/api/citizenpay/context': context,
-    '/api/citizenpay/receipts': {
-      items: [{ paymentId: 'receipt', payer, recipient: account, period: '0', amount: '500', status: 'paid' }],
-      state: 'ready', cursor: null, anchor: null,
-    },
-    '/api/citizenpay/projects': [{ id: 'project', name: '测试收款', amount: '500', mode: 'once', revision: 1 }],
-  };
-  const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
-    const { pathname: path, search } = new URL(String(input), 'https://onstate.example');
-    if (path === '/api/citizenpay/context' && search === '?view=account') {
-      const anonymous = new Headers(init?.headers).get('Authorization') === 'Bearer anonymous-session';
-      const accountData = anonymous ? { userName: null, balances: {} } : { userName: '测试用户', balances };
-      return new Response(JSON.stringify({ code: 0, data: { ...context, ...accountData } }));
-    }
-    if (!(path in data)) throw new Error(`未预期的读取 ${path}`);
-    return new Response(JSON.stringify({ code: 0, data: data[path] }));
-  });
-  const copy = vi.fn(() => true);
-  const exec = Object.getOwnPropertyDescriptor(document, 'execCommand');
-  Object.defineProperty(document, 'execCommand', { configurable: true, value: copy });
-  let copied = '';
-  copy.mockImplementation(() => { copied = document.getSelection()?.toString() ?? ''; return true; });
-  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-  vi.stubGlobal('matchMedia', () => ({
-    matches: false,
-    addListener() {},
-    removeListener() {},
-    addEventListener() {},
-    removeEventListener() {},
-  }));
-  vi.stubGlobal('OnStateModules', { citizenpay: { CitizenPayPanel } });
-  vi.stubGlobal('fetch', fetcher);
-  const element = document.createElement('div');
-  document.body.append(element);
-  const root = createRoot(element);
-  const tab = (name: string) => [...element.querySelectorAll<HTMLElement>('[role="tab"]')]
-    .find(item => item.textContent === name)!;
-  const open = async (name: string) => {
-    await act(async () => tab(name).click());
-    await act(async () => {});
-  };
-  const visible = () => element.querySelector('[role="tabpanel"]:not([aria-hidden="true"])')!;
-  try {
-    await act(async () => root.render(<PersonalWorkspace auth={{ ...identity, accessToken: 'personal-session' }} />));
-    expect([...element.querySelectorAll('[role="tab"]')].map(item => item.textContent))
-      .toEqual(['首页', '公民付', '收款项目']);
-    expect(visible().querySelector('.ant-card-head-title')?.textContent).toBe('收款记录');
-    expect(visible().textContent).toContain(encodeCc58(payer));
-    expect(visible().textContent).not.toContain(payer);
-    expect(fetcher.mock.calls.map(([url]) => String(url))).toEqual(['/api/citizenpay/receipts?pageSize=10']);
-    for (const removed of ['个人 CID', '登录钱包', '绑定主账户']) {
-      expect(visible().textContent).not.toContain(removed);
-    }
-    await open('公民付');
-    expect(visible().querySelector('.ant-card-head-title')?.textContent).toBe('公民付');
-    const accountRows = [...visible().querySelectorAll('tr')];
-    expect(accountRows.map(row => row.querySelector('th')?.textContent)).toEqual([
-      '用户姓名', '身份CID号', '公民付账户（收款账户）', '绑定主账户（签名账户）',
-      '绑定副账户（签名账户）', '绑定副账户（签名账户）',
-    ]);
-    expect(accountRows[0]?.querySelector('td')?.textContent).toBe('测试用户');
-    expect(accountRows[1]?.querySelector('td')?.textContent).toBe(cid);
-    expect(accountRows.slice(2).map(row => row.querySelector('[aria-label="链上余额"]')?.textContent))
-      .toEqual(['123.45元', '0.00元', '0.40元', '9007199254740993.01元']);
-    expect(visible().textContent).not.toContain('收款地址');
-    for (const [index, value] of [account, mainWallet, ...backups].entries()) {
-      expect(accountRows[index + 2]?.textContent).toContain(encodeCc58(value));
-      expect(accountRows[index + 2]?.textContent).not.toContain(value);
-    }
-    await act(async () => visible().querySelector<HTMLElement>('.ant-typography-copy')!.click());
-    expect(copied).toBe(encodeCc58(account));
-    await open('首页');
-    expect(visible().textContent).toContain(encodeCc58(payer));
-    expect(fetcher.mock.calls.filter(([url]) => String(url).startsWith('/api/citizenpay/receipts?'))).toHaveLength(1);
-    await open('收款项目');
-    expect(visible().querySelector('.ant-card-head-title')?.textContent).toBe('收款项目');
-    expect(visible().textContent).toContain('测试收款');
-    expect(visible().querySelector('[role="tablist"]')).toBeNull();
-    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/api/citizenpay/agreements'))).toBe(false);
-    expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/context?view=account'))).toHaveLength(1);
-
-    await act(async () => root.render(<PersonalWorkspace key="anonymous" auth={{ ...identity, accessToken: 'anonymous-session' }} />));
-    await open('公民付');
-    const anonymousRows = [...visible().querySelectorAll('tr')];
-    expect(anonymousRows[0]?.querySelector('td')?.textContent).toBe('匿名用户');
-    expect(anonymousRows.slice(2).map(row => row.querySelector('[aria-label="链上余额"]')?.textContent))
-      .toEqual(['—', '—', '—', '—']);
-  } finally {
-    await act(async () => root.unmount());
-    element.remove();
-    if (exec) Object.defineProperty(document, 'execCommand', exec);
-    else Reflect.deleteProperty(document, 'execCommand');
-    vi.unstubAllGlobals();
-  }
-});
-
-
-it('本机构普通成员可查看收款项目、到账记录和续费合约', async () => {
-  const cid = 'fixture-institution';
+it('本机构普通成员可查看收款码及到账记录', async () => {
+  const cid = 'LN001-NRC0G-944805165-2026';
   const account = '0x' + '32'.repeat(32);
-  const anchor = { genesisHash: 'fixture-chain', blockHash: 'fixture-block', blockHeight: 1 };
+  const anchor = { genesisHash: '0x' + '11'.repeat(32), blockHash: 'fixture-block', blockHeight: 1 };
   const reads: Record<string, unknown> = {
-    '/api/citizenpay/context': { kind: 'institution', cid, account, compatible: true, canOperate: false, anchor },
-    '/api/citizenpay/projects': [{ id: 'p', name: '只读项目', amount: '100', mode: 'once', revision: 1 }],
-    '/api/citizenpay/receipts': { items: [{ paymentId: 'receipt', payer: account, recipient: account,
-      period: '0', amount: '101', status: 'paid' }], state: 'ready', cursor: null, anchor },
-    '/api/citizenpay/agreements': { items: [{ id: '只读合约', payer: account, recipient: account,
-      amount: '102', mode: 'monthly', state: 'active' }], state: 'ready', cursor: null, anchor },
+    '/api/citizenpay/context': { kind: 'institution', cid, account, compatible: true, qr: accountQr(anchor.genesisHash, cid, account, 0), anchor },
+    '/api/citizenpay/receipts': { items: [{ paymentId: '0x' + 'ef'.repeat(32), source: 'settlement', eventIndex: 9,
+      payer: '0x' + '77'.repeat(32), recipient: account,
+      amount: '101', status: 'paid' }], state: 'ready', cursor: null, anchor },
   };
   const fetcher = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
     const path = new URL(String(input), 'https://onstate.example').pathname;
@@ -152,14 +47,65 @@ it('本机构普通成员可查看收款项目、到账记录和续费合约', a
   try {
     await act(async () => root.render(<CitizenPayPanel accessToken="institution-member"
       institutionAuth={{ institutionCidNumber: cid, roleCodes: [] } as never} />));
-    expect(element.textContent).toContain('只读项目');
-    expect(element.textContent).not.toContain('生成付款请求');
-    expect([...element.querySelectorAll('button')].some(button => button.textContent === '新增')).toBe(false);
+    expect(element.textContent).toContain('查看收款码');
     await open('到账记录');
     expect(element.textContent).toContain('101 分');
-    await open('续费合约');
-    expect(element.textContent).toContain('只读合约');
-    expect(element.textContent).not.toContain('终止此合约');
+    expect(element.textContent).toContain('结算到账');
+    expect(element.textContent).toContain(encodeCc58('0x' + '77'.repeat(32)));
+    await act(async () => [...element.querySelectorAll('button')].find(b => b.textContent === '机构公民付出款')!.click());
+    expect(document.body.textContent).not.toContain('签名发起出款');
+    expect(document.body.textContent).not.toContain('签署出款');
+  } finally {
+    await act(async () => root.unmount());
+    element.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('到账翻页固定最终块，刷新回到新首页且不重复显示旧页', async () => {
+  const requests: URLSearchParams[] = [];
+  const anchor = { genesisHash: '0x' + '11'.repeat(32), blockHash: '0x' + '22'.repeat(32), blockHeight: 30 };
+  const cursor = '29:0x' + '33'.repeat(32);
+  const call: MerchantRequest = async <T,>(path: string) => {
+    const query = new URL(path, 'https://onstate.example/').searchParams;
+    requests.push(query);
+    if (requests.length === 4) throw new Error('最终块锚点不一致');
+    const page = query.has('cursor') ? 2 : requests.length === 1 ? 1 : 3;
+    return {
+      items: [{ paymentId: '0x' + String(page).repeat(64), payer: '0x' + '44'.repeat(32),
+        recipient: '0x' + '55'.repeat(32), source: 'settlement', eventIndex: page,
+        amount: String(page * 101), status: 'paid' }],
+      state: 'ready', cursor: page === 1 ? cursor : null, anchor,
+    } as T;
+  };
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {},
+    addEventListener() {}, removeEventListener() {} }));
+  const element = document.createElement('div');
+  document.body.append(element);
+  const root = createRoot(element);
+  const click = (label: string) => act(async () => {
+    [...element.querySelectorAll('button')].find(b => b.textContent?.replace(/\s/g, '') === label)!.click();
+  });
+  try {
+    await act(async () => root.render(<Receipts call={call} />));
+    expect(element.textContent).toContain('101 分');
+    await click('下一页');
+    expect(requests[1]?.get('blockHeight')).toBe('30');
+    expect(requests[1]?.get('blockHash')).toBe(anchor.blockHash);
+    expect(requests[1]?.get('cursor')).toBe(cursor);
+    expect(element.textContent).toContain('202 分');
+    expect(element.textContent).not.toContain('101 分');
+    await click('刷新');
+    expect(requests).toHaveLength(3);
+    expect(requests[2]?.has('cursor')).toBe(false);
+    expect(requests[2]?.has('blockHash')).toBe(false);
+    expect(element.textContent).toContain('303 分');
+    expect(element.textContent).not.toContain('202 分');
+    await click('刷新');
+    expect(element.textContent).toContain('最终块锚点不一致');
+    expect(element.textContent).not.toContain('303 分');
+    expect(element.querySelectorAll('tr[data-row-key]')).toHaveLength(0);
   } finally {
     await act(async () => root.unmount());
     element.remove();
@@ -172,23 +118,35 @@ it('个人绑定钱包变化后仍查询已提交出款的原哈希', async () =
   const genesisHash = '0x' + '11'.repeat(32);
   const txHash = '0x' + 'aa'.repeat(32);
   const from = { height: 18, hash: '0x' + 'bb'.repeat(32) };
-  const attempt = { txHash, from, payoutId: '0x' + 'dd'.repeat(32) };
+  const lookup = { txHash, from, payoutId: '0x' + 'dd'.repeat(32) };
+  const attempt = { ...lookup, recipient: '0x' + '77'.repeat(32), amount: '500', maxFee: '10' };
+  const cursor = { height: 21, hash: '0x' + '33'.repeat(32) };
+  const valid = { status: 'finalized', txHash, payoutId: attempt.payoutId, recipient: attempt.recipient,
+    amount: attempt.amount, fee: '10', blockNumber: 24 };
+  const conflicts = [
+    { payoutId: '0x' + 'ee'.repeat(32) }, { txHash: '0x' + '55'.repeat(32) },
+    { recipient: account }, { amount: '501' }, { fee: '11' }, { fee: '-1' }, { blockNumber: 18 },
+  ];
   const key = `citizenpay:payout:${genesisHash}:${account}`;
   localStorage.setItem(key, JSON.stringify(attempt));
+  const cid = 'CN220-CTZN2-198805200-2026';
   const result = {
-    kind: 'personal', account, cid: 'CN220-CTZN2-198805200-2026',
+    kind: 'personal', account, cid,
     mainWallet: '0x' + '33'.repeat(32),
     backupWallets: ['0x' + '44'.repeat(32), '0x' + '55'.repeat(32)],
     anchor: { genesisHash, blockHash: from.hash, blockHeight: 29 },
-    compatible: false,
+    qr: accountQr(genesisHash, cid, account, 1), compatible: false,
   };
   const fetcher = vi.fn(async (path: RequestInfo | URL, init?: RequestInit) => {
     if (String(path).endsWith('context?view=account')) {
       return new Response(JSON.stringify({code: 0, data: result}));
     }
     expect(String(path)).toBe('/api/citizenpay/payout/status');
-    expect(JSON.parse(String(init?.body))).toEqual(attempt);
-    return new Response(JSON.stringify({code: 0, data: {status: 'finalized'}}));
+    const n = fetcher.mock.calls.length;
+    expect(JSON.parse(String(init?.body))).toEqual(n === 3 ? { ...lookup, cursor } : lookup);
+    const data = n === 2 ? {status: 'pending', cursor} : n === 3 ? {status: 'pending'}
+      : { ...valid, ...conflicts[n - 4] };
+    return new Response(JSON.stringify({code: 0, data}));
   });
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   vi.stubGlobal('fetch', fetcher);
@@ -205,9 +163,27 @@ it('个人绑定钱包变化后仍查询已提交出款的原哈希', async () =
     await act(async () => root.render(<CitizenPayPanel accessToken="current-wallet" personalView="account" />));
     await act(async () => button('查看出款').click());
     await act(async () => button('查询原交易').click());
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...attempt, cursor });
+    await act(async () => button('查询原交易').click());
+    expect(JSON.parse(localStorage.getItem(key)!)).toEqual(attempt);
+    expect(document.body.textContent).toContain('等待原交易最终确认');
+    for (let i = 0; i < conflicts.length; i++) {
+      await act(async () => button('查询原交易').click());
+      expect(document.body.textContent).toContain('原交易与出款回执不一致');
+      expect(document.body.textContent).not.toContain('发起新出款');
+      expect(JSON.parse(localStorage.getItem(key)!)).toEqual(attempt);
+    }
+    await act(async () => button('查询原交易').click());
     expect(document.body.textContent).toContain('已最终确认');
+    expect(document.body.textContent).toContain('到账本金 5.00 元');
     expect(document.body.textContent).toContain(txHash);
-    expect(fetcher.mock.calls).toHaveLength(2);
+    expect(fetcher.mock.calls).toHaveLength(conflicts.length + 4);
+    // 记录无法解析时不能退回新出款页，也不能删除其他钱包留下的原交易。
+    localStorage.setItem(key, '{');
+    await act(async () => root.render(<CitizenPayPanel key="reopen" accessToken="current-wallet" personalView="account" />));
+    expect(element.textContent).toContain('无法核对本机出款记录');
+    expect(element.textContent).not.toContain('公民付出款');
+    expect(localStorage.getItem(key)).toBe('{');
   } finally {
     await act(async () => root.unmount());
     element.remove();
@@ -216,7 +192,7 @@ it('个人绑定钱包变化后仍查询已提交出款的原哈希', async () =
   }
 });
 
-it('机构出款按原哈希找回请求编号，并用同一编号读取签名进度和回执', async () => {
+it.each(['propose', 'sign'])('机构出款 %s 按原哈希找回请求编号，并用同一编号读取签名进度和回执', async (op) => {
   const cid = 'LN001-NRC0G-944805165-2026';
   const account = '0x' + '22'.repeat(32);
   const signer = '0x' + '44'.repeat(32);
@@ -226,14 +202,15 @@ it('机构出款按原哈希找回请求编号，并用同一编号读取签名�
   const txHash = '0x' + 'aa'.repeat(32);
   const proposalId = '340282366920938463463374607431768211455';
   const key = `citizenpay:orgout:${genesisHash}:${cid}:${personCid}`;
-  localStorage.setItem(key, JSON.stringify({txHash, from, op: 'propose'}));
+  localStorage.setItem(key, JSON.stringify({txHash, from, op, proposalId: op === 'sign' ? proposalId : undefined}));
+  let confirmed = false;
   const fetched = vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
     const {pathname} = new URL(String(url), 'https://onstate.example');
     const data = pathname.endsWith('/context') ? {
-      kind: 'institution', account, cid, compatible: false,
+      kind: 'institution', account, cid, qr: accountQr(genesisHash, cid, account, 0), compatible: false,
       anchor: {genesisHash, blockHash: from.hash, blockHeight: from.height},
     } : pathname.endsWith('/orgout/status') ? {
-      status: 'finalized', proposalId,
+      status: 'finalized', proposalId: confirmed ? proposalId : op === 'sign' ? '8' : undefined,
     } : pathname.endsWith('/orgout/proposal') ? {
       proposalId, state: 3, signed: 2, required: 2, endBlock: 50, canSign: false,
       source: account, recipient: signer, amount: '1000', maxFee: '10',
@@ -259,7 +236,13 @@ it('机构出款按原哈希找回请求编号，并用同一编号读取签名�
       institutionAuth={{ institutionCidNumber: cid, accountId: signer, personCid, roleCodes: ['ACCOUNT_ADMINISTRATOR'] } as never} />));
     await click('机构公民付出款');
     await click('查询原交易');
+    expect(document.body.textContent).toContain('原交易与出款请求编号尚未核对');
+    expect(JSON.parse(localStorage.getItem(key)!).txHash).toBe(txHash);
+    expect(document.body.textContent).not.toContain('签名发起出款');
+    confirmed = true;
+    await click('查询原交易');
     expect(document.body.textContent).toContain('已执行');
+    expect(document.body.textContent).not.toContain('签署出款');
     expect(document.body.textContent).toContain('到账 10.00 元');
     expect(document.querySelector<HTMLInputElement>('[aria-label="出款请求编号"]')?.value).toBe(proposalId);
     expect(localStorage.getItem(key)).toBeNull();
@@ -268,6 +251,92 @@ it('机构出款按原哈希找回请求编号，并用同一编号读取签名�
     await act(async () => root.unmount());
     localStorage.removeItem(key);
     element.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('机构末签余额不足不签名，存储失败不广播，广播失联只查原交易', async () => {
+  const cid = 'LN001-NRC0G-944805165-2026';
+  const personCid = 'CN220-CTZN2-198805200-2026';
+  const signer = '0x' + '44'.repeat(32);
+  const account = '0x' + '22'.repeat(32);
+  const txHash = '0x' + 'aa'.repeat(32);
+  const anchor = {genesisHash: '0x' + '11'.repeat(32), blockHash: '0x' + 'bb'.repeat(32), blockHeight: 18};
+  const key = `citizenpay:orgout:${anchor.genesisHash}:${cid}:${personCid}`;
+  const signChain = vi.fn(async () => ({accountId: signer, signature: 'fixture'}));
+  vi.spyOn(signing, 'useChainSign').mockReturnValue({signChain, chainSignModal: null});
+  vi.spyOn(security, 'passkeySubmitHeaders').mockResolvedValue({});
+  let enough = false;
+  let broadcasts = 0;
+  let storedAtBroadcast: string | null = null;
+  let checks = 0;
+  const ok = (data: unknown) => new Response(JSON.stringify({code: 0, data}));
+  vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+    const path = new URL(String(input), 'https://onstate.example').pathname;
+    if (path.endsWith('/context')) return ok({kind: 'institution', account, cid, anchor,
+      qr: accountQr(anchor.genesisHash, cid, account, 0), compatible: true});
+    if (path.endsWith('/proposal')) return ok({proposalId: '7', state: 0, signed: 2, required: 3,
+      source: account, recipient: signer, amount: '1000', maxFee: '10',
+      validUntilMs: Date.now() + 300000, canSign: true, receipt: null});
+    if (path.endsWith('/prepare')) {
+      if (!enough) return new Response(JSON.stringify({code: 1001, message: '公民付余额不足以支付本金和执行费'}), {status: 400});
+      return ok({requestId: 'fixture', signRequest: 'fixture', submitter: signer, nonce: 1, call: 'fixture', signingHash: 'fixture'});
+    }
+    if (path.endsWith('/pack')) return ok({txHash, anchor});
+    if (path.endsWith('/submit')) {
+      broadcasts++;
+      storedAtBroadcast = localStorage.getItem(key);
+      throw new Error('模拟广播失联');
+    }
+    if (path.endsWith('/status')) {
+      expect(JSON.parse(String(init?.body)).txHash).toBe(txHash);
+      checks++;
+      return ok({status: 'pending'});
+    }
+    throw new Error(path);
+  });
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {},
+    addEventListener() {}, removeEventListener() {} }));
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const click = (label: string) => act(async () => {
+    [...document.querySelectorAll('button')].find(b => b.textContent === label)!.click();
+  });
+  try {
+    await act(async () => root.render(<CitizenPayPanel accessToken="member"
+      institutionAuth={{institutionCidNumber: cid, personCid, accountId: signer, roleCodes: ['ACCOUNT_ADMINISTRATOR']} as never} />));
+    await click('机构公民付出款');
+    const field = document.querySelector<HTMLInputElement>('[aria-label="出款请求编号"]')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '7');
+      field.dispatchEvent(new Event('input', {bubbles: true}));
+    });
+    await click('查询出款');
+    await click('签署出款');
+    expect(document.body.textContent).toContain('公民付余额不足以支付本金和执行费');
+    expect(signChain).not.toHaveBeenCalled();
+    enough = true;
+    const store = vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('存储失败'); });
+    await click('签署出款');
+    expect(document.body.textContent).toContain('存储失败');
+    expect(broadcasts).toBe(0);
+    store.mockRestore();
+    await click('签署出款');
+    expect(JSON.parse(storedAtBroadcast!)).toEqual({txHash, op: 'sign', proposalId: '7',
+      from: {height: anchor.blockHeight, hash: anchor.blockHash}});
+    await click('查询原交易');
+    await click('查询原交易');
+    expect(broadcasts).toBe(1);
+    expect(checks).toBe(2);
+    expect(signChain).toHaveBeenCalledTimes(2);
+    expect(localStorage.getItem(key)).toBe(storedAtBroadcast);
+  } finally {
+    await act(async () => root.unmount());
+    localStorage.removeItem(key);
+    host.remove();
+    vi.restoreAllMocks();
     vi.unstubAllGlobals();
   }
 });

@@ -93,7 +93,7 @@ GRANDPA密钥功能包括：
 
 ### 共用扫码登录
 
-链上中国、个人应用、私权机构和五个途遇模块直接挂载节点的 `node/frontend/desktop/login.tsx`。浏览器扫码面板在 `node/frontend/desktop/qr.tsx`，二维码协议解析沿用 `node/frontend/client/citizenQr.ts`。后端三条扫码路由和签名挑战归 `node/src/onauth.rs`。各宿主使用原 HTTPS 域名和权限规则，登录成功后进入原工作台。
+链上中国、个人应用、私权机构和五个途遇模块直接挂载节点的 `node/frontend/on/login.tsx`。浏览器扫码面板在 `node/frontend/on/qr.tsx`，二维码协议解析沿用 `node/frontend/client/citizenQr.ts`。后端三条扫码路由和签名挑战归 `node/on/src/onauth.rs`。各宿主使用原 HTTPS 域名和权限规则，登录成功后进入原工作台。
 
 ## 日常使用
 

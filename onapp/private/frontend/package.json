@@ -7,13 +7,16 @@
     "node": "25.2.1"
   },
   "scripts": {
-    "build": "node ../../platform/frontend/build.mjs",
+    "build": "node ../../src/frontend/build.mjs",
     "test": "vitest run --config ../../../node/frontend/tests/vitest.ts",
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@citizenchain/onstate-platform": "file:../../../onstate/platform/frontend",
+    "@ant-design/icons": "5.6.1",
+    "@citizenchain/protocol": "file:../../../crates/protocol/web",
+    "@noble/hashes": "2.0.1",
     "antd": "5.29.3",
+    "dayjs": "1.11.19",
     "react": "19.2.4",
     "react-dom": "19.2.4"
   },

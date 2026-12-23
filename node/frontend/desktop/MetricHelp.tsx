@@ -2,7 +2,7 @@ import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 展示指标含义和计算口径的帮助提示。 / Help tips for showing the meaning of indicators and calculation caliber.
 
-import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
+import { Children, createContext, isValidElement, useContext, useLayoutEffect, useCallback, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 type Props = {
@@ -58,4 +58,52 @@ export function MetricHelp({ title, items, dialogClassName }: Props) {
       )}
     </>
   );
+}
+
+type Tone = 'error' | 'warning' | 'info' | 'success';
+type Message = {text: string; tone: Tone; className?: string};
+const WindowMessages = createContext<((message: Message) => void) | null>(null);
+
+// 使用原生顶层浮层，不参与标题栏、主标签和业务页的排版。
+function NoticeBar({message}: {message: Message}) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const bar = ref.current;
+    if (!bar?.showPopover) return;
+    bar.showPopover();
+    return () => { if (bar.isConnected) bar.hidePopover(); };
+  }, [message]);
+  return <div ref={ref} popover="manual" className={`window-notice ${message.className ?? ''}`}
+    data-tone={message.tone} title={message.text}
+    role={message.tone === 'error' ? 'alert' : 'status'}>{message.text}</div>;
+}
+
+export function NoticeCenter({children}: {children: ReactNode}) {
+  const [message, setMessage] = useState<Message | null>(null);
+  const show = useCallback((next: Message) => {
+    setMessage(old => old?.text === next.text && old.tone === next.tone ? old : next);
+  }, []);
+  useEffect(() => {
+    if (!message) return;
+    const timer = window.setTimeout(() => setMessage(null), 3000);
+    return () => window.clearTimeout(timer);
+  }, [message]);
+  return <WindowMessages.Provider value={show}>
+    {children}
+    {message && <NoticeBar message={message} />}
+  </WindowMessages.Provider>;
+}
+
+// 仅传递反馈文字。重试按钮仍在原操作区，提示消失不影响继续操作。
+export function WindowNotice({children, tone = 'error', className}: {
+  children: ReactNode; tone?: Tone; className?: string;
+}) {
+  const show = useContext(WindowMessages);
+  const parts = Children.toArray(children);
+  const text = parts.filter(v => typeof v === 'string' || typeof v === 'number').join('').trim();
+  useLayoutEffect(() => {
+    if (text) show?.({text, tone, className});
+  }, [show, text, tone, className]);
+  if (!show) return <NoticeCenter><WindowNotice tone={tone} className={className}>{children}</WindowNotice></NoticeCenter>;
+  return <>{parts.filter(isValidElement)}</>;
 }

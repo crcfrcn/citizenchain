@@ -849,10 +849,25 @@ fn lifecycle_threshold_rejects_mismatched_electorate_without_partial_roles() {
     });
 }
 
+// 登记会自动任命两名系统管理员。通过实际免职接口建立空缺场景，保留账户管理员名册。
+fn vacant_system_administrators(tag: &str) -> pallet::CidNumberOf<Test> {
+    let (cid, _) = policy_fixture(tag);
+    let role = PublicEntity::system_administrator(&cid).unwrap().role_code;
+    assert_eq!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &role).len(), 2);
+    for n in 0..2 {
+        let person = fixture_person(&admin(n), "CTZN").to_vec();
+        assert_ok!(PublicEntity::appoint_administrator(
+            &cid, Some(person), None, [1; 32], entitybase::InstitutionAssignmentSource::Registry,
+        ));
+    }
+    assert!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &role).is_empty());
+    cid
+}
+
 #[test]
 fn existing_institution_has_fixed_system_administrator_without_storage_writes() {
     new_test_ext().execute_with(|| {
-        let (cid, _) = policy_fixture("fixed-system-administrator");
+        let cid = vacant_system_administrators("fixed-system-administrator");
         let state = PublicEntity::registration_state_hash(&cid).unwrap();
         let fixed = PublicEntity::system_administrator(&cid).unwrap();
         assert_eq!(fixed.role_code.as_slice(), b"SYSTEM_ADINISTRATOR");
@@ -900,7 +915,7 @@ fn protected_administrator_actions_replace_atomically_after_authorization() {
     use entitybase::InstitutionAssignmentSource::Registry;
 
     new_test_ext().execute_with(|| {
-        let (cid, _) = policy_fixture("appointment-replacement");
+        let cid = vacant_system_administrators("appointment-replacement");
         let first = fixture_person(&admin(1), "CTZN").to_vec();
         let second = fixture_person(&admin(2), "CTZN").to_vec();
         let apply = |previous, person| PublicEntity::appoint_administrator(
@@ -927,6 +942,7 @@ fn direct_registration_initializes_without_vote_and_preserves_registrar_ownershi
         let first = fixture_person(&admin(0), "CTZN").to_vec();
         let mut payload = entitybase::institution_governance::NewInstitutionRegistration {
             initial: entitybase::registration::InitialInstitutionRoles {
+            system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             ..Default::default()
         },
@@ -977,7 +993,7 @@ fn direct_registration_initializes_without_vote_and_preserves_registrar_ownershi
         assert_eq!(pallet::InstitutionGovernanceThresholds::<Test>::get(&cid), None);
         let fixed = PublicEntity::system_administrator(&cid).unwrap();
         assert_eq!(fixed.seats, <<Test as crate::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get());
-        assert!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).is_empty());
+        assert_eq!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).len(), 2);
         assert!(pallet::Institutions::<Test>::get(&cid).unwrap().legal_representative.is_some());
         pallet::InstitutionRegistrarByCid::<Test>::insert(
             &cid, pallet::CidNumberOf::<Test>::try_from(b"OTHER-REGISTRY".to_vec()).unwrap(),

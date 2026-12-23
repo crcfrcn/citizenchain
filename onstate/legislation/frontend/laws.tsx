@@ -414,7 +414,7 @@ export function LawEditorModal({ open, auth, lawAction, tier, voteType, onClose 
       okText="发起提案"
       confirmLoading={submitting}
       width={860}
-      destroyOnClose
+      destroyOnHidden
     >
       <Space direction="vertical" style={{ width: '100%' }} size="small">
         <Input

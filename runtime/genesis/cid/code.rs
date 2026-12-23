@@ -353,10 +353,10 @@ pub const NED: InstitutionCode = *b"NED\0";
 /// 个人多签不发 CID。 / Personal multisig has no CID.
 pub const PMUL: InstitutionCode = *b"PMUL";
 
-/// 可设清算账户的股份公司。 / Joint-stock company eligible for a clearing account.
+/// 可设清算账户的股份公司。
 pub const SFGF: InstitutionCode = *b"SFGF";
 
-/// 非法人组织继承法人父级属性。股份公司分支可设清算账户。 / Unincorporated organizations inherit their legal parent’s status. Joint-stock branches may have clearing accounts.
+/// 非法人组织继承法人父级属性。股份公司分支可设清算账户。
 pub const UNIN: InstitutionCode = *b"UNIN";
 
 /// 104 个机构码，按 A–I 分组。 / The 104 institution codes in groups A–I.

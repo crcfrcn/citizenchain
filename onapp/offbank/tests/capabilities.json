@@ -1,0 +1,27 @@
+[
+  [
+    "LR",
+    true,
+    false
+  ],
+  [
+    "SYSTEM_ADINISTRATOR",
+    true,
+    false
+  ],
+  [
+    "ACCOUNT_ADMINISTRATOR",
+    true,
+    true
+  ],
+  [
+    "EMPLOYEE",
+    false,
+    false
+  ],
+  [
+    "",
+    false,
+    false
+  ]
+]

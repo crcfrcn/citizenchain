@@ -12,7 +12,7 @@
     "typecheck": "node ../../../scripts/onstate.mjs typecheck --frontend ."
   },
   "dependencies": {
-    "@citizenchain/onstate-platform": "file:../../../onstate/platform/frontend",
+    "@citizenchain/onstate-platform": "file:../../../onstate/src/frontend",
     "antd": "5.29.3",
     "react": "19.2.4"
   },

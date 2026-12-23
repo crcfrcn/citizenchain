@@ -1,3 +1,4 @@
+import {DesktopReads,DesktopReadContext} from '../institution/council';
 // 验证钱包名称与删除确认、地址保留及转账费用和冷签边界。 / Verify the wallet name and deletion confirmation, address retention and transfer fees and cold signature boundaries.
 
 import { signingQrLifetimeSeconds } from './setup';
@@ -138,7 +139,7 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
-it('转账策略恢复后立即清除 RPC 报错，保留转账准备错误', async () => {
+it('策略与准备错误统一三秒消失，重试期间批量仍禁用，策略恢复后允许操作', async () => {
   vi.useFakeTimers();
   const original = mocks.invoke.getMockImplementation()!;
   const recovered = deferred<{ executionFee: boolean; batchEnabled: boolean }>();
@@ -166,12 +167,17 @@ it('转账策略恢复后立即清除 RPC 报错，保留转账准备错误', as
   expect(screen.getByText(prepareError)).toBeTruthy();
   expect(screen.getByText(rpcError)).toBeTruthy();
 
-  await act(async () => vi.advanceTimersByTimeAsync(5000));
+  await act(async () => vi.advanceTimersByTimeAsync(2999));
+  expect(screen.getByText(prepareError)).toBeTruthy();
+  await act(async () => vi.advanceTimersByTimeAsync(1));
+  expect(screen.queryByText(rpcError)).toBeNull();
+  expect(screen.queryByText(prepareError)).toBeNull();
+  expect(batch.disabled).toBe(true);
+  await act(async () => vi.advanceTimersByTimeAsync(2000));
   expect(policyReads).toBe(2);
-  expect(screen.getByText(rpcError)).toBeTruthy();
   await act(async () => recovered.resolve({ executionFee: true, batchEnabled: true }));
   expect(screen.queryByText(rpcError)).toBeNull();
-  expect(screen.getByText(prepareError)).toBeTruthy();
+  expect(screen.queryByText(prepareError)).toBeNull();
   expect(batch.disabled).toBe(false);
 });
 
@@ -963,4 +969,23 @@ it('历史刷新重新获取当前钱包名称，收入支出带符号，失败�
  mocks.invoke.mockImplementation((command:string,...args:unknown[])=>command==='get_wallets'?Promise.resolve({wallets:[{...wallet,name:changed?'改名钱包':wallet.name}],activeAccountId:wallet.accountId}):command==='get_transaction_history'?Promise.resolve({records:[historyRecord({amountFen:'100',direction:'received'}),historyRecord({txHash:'failed',amountFen:'200',state:'failed'}),historyRecord({txHash:'rolled',amountFen:'300',state:'rolled_back'})],cursor:null}):original(command,...args));
  const view=render(<TransactionHistorySection/>);await screen.findByText('+1.00 元');expect(screen.getByText('-2.00 元')).toBeTruthy();expect(screen.getByText('-3.00 元')).toBeTruthy();expect(screen.getByText('失败')).toBeTruthy();expect(screen.getByText('已回滚')).toBeTruthy();
  const before=mocks.invoke.mock.calls.filter(([c])=>c==='get_wallets').length;changed=true;fireEvent.click(screen.getByRole('button',{name:'刷新'}));await screen.findAllByText('改名钱包');expect(mocks.invoke.mock.calls.filter(([c])=>c==='get_wallets')).toHaveLength(before+1);view.unmount();
+});
+
+it('交易记录再次进入直接显示，最终高度不变不读历史，新高度只取增量',async()=>{
+ const reads=new DesktopReads();
+ const queries:unknown[]=[];
+ const original=mocks.invoke.getMockImplementation()!;
+ mocks.invoke.mockImplementation((name:string,...args:unknown[])=>{
+  if(name!=='get_transaction_history')return original(name,...args);
+  queries.push(args[0]);
+  return Promise.resolve({records:[historyRecord({amountFen:queries.length===1?'10500':'400'})],cursor:null});
+ });
+ const page=(height:number)=><DesktopReadContext.Provider value={{reads,height}}><TransactionHistorySection/></DesktopReadContext.Provider>;
+ const first=render(page(9));await screen.findByText('-105.00 元');first.unmount();
+ const second=render(page(9));expect(screen.getByText('-105.00 元')).toBeTruthy();
+ expect(queries).toHaveLength(1);
+ second.rerender(page(11));expect(screen.getByText('-105.00 元')).toBeTruthy();
+ await screen.findByText('-4.00 元');
+ expect(queries).toEqual([{cursor:{blockNumber:9,eventIndex:null}},{cursor:{blockNumber:11,eventIndex:null},afterBlock:9}]);
+ second.unmount();
 });

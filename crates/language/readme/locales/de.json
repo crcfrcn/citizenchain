@@ -588,7 +588,7 @@
     "浏览推荐、关注和竞选内容，发布图文、视频与文章，管理草稿及已发布内容": "Durchsuchen Sie empfohlene, verfolgte und Kampagneninhalte, veröffentlichen Sie Bilder, Videos und Artikel und verwalten Sie Entwürfe und veröffentlichte Inhalte",
     "清算支付与充值交互": "Zahlungs- und Aufladeinteraktion löschen",
     "清算行相关入口按当前支持的业务办理绑定、存入、取出和更换。稳定币充值须核对资产、网络、收款信息和实际付款结果；确认充值信息的签名与实际付款分别完成。": "Das jeweilige Portal der Clearingbank wickelt die Bindung, Einzahlung, Auszahlung und Ersetzung entsprechend dem aktuell unterstützten Geschäft ab. Das Aufladen von Stablecoins erfordert die Überprüfung von Vermögenswerten, Netzwerk, Zahlungsinformationen und tatsächlichen Zahlungsergebnissen. Die Bestätigung der Unterschrift der Aufladeinformationen und die tatsächliche Zahlung erfolgen separat.",
-    "清算解密、充值信息确认，以及已登记的发布、部署授权": "Liquidationsentschlüsselung, Bestätigung der Aufladeinformationen und registrierte Freigabe- und Bereitstellungsautorisierung",
+    "充值信息确认，以及已登记的发布、部署授权": "Bestätigung der Aufladeinformationen und registrierte Freigabe- und Bereitstellungsautorisierung",
     "源码、锁文件与": "Quellcode, Sperrdatei und",
     "源码与协议核对、资源准备、配置校验、发布授权与线上回读的流程": "Prozesse für Quellcode- und Protokollverifizierung, Ressourcenvorbereitung, Konfigurationsverifizierung, Veröffentlichungsautorisierung und Online-Wiederlesung",
     "源码准备": "Vorbereitung des Quellcodes",

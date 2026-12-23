@@ -88,7 +88,7 @@ pub(crate) mod chain_read_proposal {
 
     use crate::law::model::{house_ref, HouseRef};
     use codec::{Decode, DecodeAll};
-    use onstate::chain_url;
+    use nodeon::chain_url;
     use serde::Serialize;
     use subxt::dynamic;
 
@@ -205,7 +205,7 @@ pub(crate) mod chain_read_proposal {
     #[derive(Debug, Clone, Serialize)]
     #[serde(rename_all = "camelCase")]
     pub struct LegProposalState {
-        #[serde(serialize_with = "onstate::response::serialize_decimal")]
+        #[serde(serialize_with = "nodeon::response::serialize_decimal")]
         pub proposal_id: u128,
         /// 提案种类(2 = 立法)。 / Type of proposal (2 = legislation).
         pub kind: u8,
@@ -298,7 +298,7 @@ pub(crate) mod chain_read_proposal {
     pub async fn fetch_proposal_state(proposal_id: u128) -> Result<Option<LegProposalState>, String> {
         fetch_proposal_state_at(
             proposal_id,
-            onstate::chain_runtime::finalized_block_hash().await?,
+            nodeon::chain_runtime::finalized_block_hash().await?,
         )
         .await
     }
@@ -422,9 +422,9 @@ pub(crate) mod handler {
     use crate::law::{action, chain_read, service};
     use super::model::ProposalCategory;
     use crate::{api_error, AppState};
-    use onstate::authentication::login::{require_admin_any, AdminAuthContext};
-    use onstate::cid::china::{city_code_by_name, province_code_by_name};
-    use onstate::response::ApiResponse;
+    use nodeon::authentication::login::{require_admin_any, AdminAuthContext};
+    use nodeon::cid::china::{city_code_by_name, province_code_by_name};
+    use nodeon::response::ApiResponse;
     use genesis::cid::code::institution_code_from_str;
 
     /// 法律列表查询参数；地域由已验证会话派生。 / Legal list query parameters; the region is derived from the verified session.
@@ -440,7 +440,7 @@ pub(crate) mod handler {
     #[serde(deny_unknown_fields)]
     #[serde(rename_all = "camelCase")]
     pub(crate) struct CastRepresentativeVoteInput {
-        #[serde(serialize_with = "onstate::response::serialize_decimal", deserialize_with = "onstate::response::deserialize_decimal")]
+        #[serde(serialize_with = "nodeon::response::serialize_decimal", deserialize_with = "nodeon::response::deserialize_decimal")]
         pub proposal_id: u128,
         #[serde(default)]
         pub voter_role_code: String,
@@ -769,7 +769,7 @@ pub(crate) mod handler {
         };
         let action_code = action::propose_action(input.law_action);
         let requested = input.proposer_role_code.trim();
-        let ctx = match onstate::authentication::login::select_permission_role(
+        let ctx = match nodeon::authentication::login::select_permission_role(
             &state, &ctx, Some(entitybase::business_action::MODULE_LEGISLATION_YUAN),
             Some(action_code), (!requested.is_empty()).then_some(requested),
         ).await {
@@ -801,7 +801,7 @@ pub(crate) mod handler {
         };
         // 链上写(PasskeyColdSign 档):会话 + passkey + 钱包冷签,三者缺一不可。 / On-chain writing (PasskeyColdSign file): session + passkey + wallet cold signature, one of the three is indispensable.
         // passkey 凭证向下传给冷签会话创建入口,由类型保证这一步不会被跳过。 / The passkey credentials are sent down to the cold signature session creation entrance, and the type ensures that this step will not be skipped.
-        let passkey = match onstate::authentication::passkey::require_passkey_assertion(
+        let passkey = match nodeon::authentication::passkey::require_passkey_assertion(
             &state,
             &headers,
             ctx.account_id.as_str(),
@@ -857,7 +857,7 @@ pub(crate) mod handler {
             Err(response) => return response,
         };
         // 链上写(PasskeyColdSign 档):会话 + passkey + 钱包冷签,三者缺一不可。 / On-chain writing (PasskeyColdSign file): session + passkey + wallet cold signature, one of the three is indispensable.
-        let passkey = match onstate::authentication::passkey::require_passkey_assertion(
+        let passkey = match nodeon::authentication::passkey::require_passkey_assertion(
             &state,
             &headers,
             ctx.account_id.as_str(),

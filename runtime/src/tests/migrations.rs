@@ -175,7 +175,7 @@ fn local_finalized_registrar_migration_fits_one_upgrade() {
         let mut below_minimum = Vec::new();
         for institution in COUNTRY_CB.iter() {
             let cid = institution.cid_number.as_bytes();
-            let state = crate::manage::governance_state(cid).expect("reserve institution exists in finalized state");
+            let state = crate::Manage::governance_state(cid).expect("reserve institution exists in finalized state");
             if ::manage::approval::configuration_threshold(&state.signers).is_some() {
                 unanimous_ready += 1;
                 majority_ready += usize::from(state.signers.iter().any(|signer| signer.role == LR));
@@ -884,7 +884,7 @@ fn vote_engine_migration_moves_raw_state_once_and_archives_historical_snapshots(
 #[ignore = "需交付从同一最终块只读导出的投票引擎隔离快照"]
 fn replay_finalized_vote_engine_storage() {
     use crate::migrations::MoveVoteEngineStorage;
-    use frame_support::{storage::storage_prefix, traits::Get as _};
+    use frame_support::storage::storage_prefix;
 
     let path = std::env::var_os("CITIZENCHAIN_VOTE_ENGINE_SNAPSHOT")
         .expect("必须交付隔离快照");
@@ -932,5 +932,103 @@ fn replay_finalized_vote_engine_storage() {
         assert_ok!(MoveVoteEngineStorage::migrate(budget));
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), final_root);
         println!("迁入 {moved} 键，归档 {archived} 键，升级预算使用 {weight:?} / {budget:?}");
+    });
+}
+
+#[test]
+fn manage_prefix_move_preserves_all_tables_and_rejects_conflicts() {
+    use crate::migrations::MoveManageStorage;
+    use frame_support::weights::Weight;
+    sp_io::TestExternalities::default().execute_with(|| {
+        let cid = test_cid_number(COUNTRY_CB[0].cid_number.as_bytes());
+        let pending = ::manage::PendingGrandpaKeyChangeState {
+            actor_cid_number: cid.clone(),
+            initiator_account_id: crate::AccountId::new([1; 32]),
+            old_public_key: [7; 32],
+            new_public_key: [8; 32],
+            proof_nonce: 9,
+            change_kind: ::manage::GrandpaKeyChangeKind::EmergencyRecovery,
+            expected_set_id: 4,
+            scheduled_at: 16u32,
+            activate_at: 46u32,
+        };
+        let mut rows = Vec::new();
+        for (new, value) in [
+            (::manage::CurrentGrandpaKeys::<Runtime>::hashed_key_for(&cid), [7u8; 32].encode()),
+            (::manage::GrandpaKeyOwnerByKey::<Runtime>::hashed_key_for([7; 32]), cid.encode()),
+            (::manage::ReservedGrandpaKeys::<Runtime>::hashed_key_for([8; 32]), cid.encode()),
+            (::manage::NextGrandpaKeyProofNonce::<Runtime>::hashed_key_for(&cid), 10u64.encode()),
+            (::manage::PendingGrandpaKeyChange::<Runtime>::hashed_key().to_vec(), pending.encode()),
+            (prefix(b"Manage", b":__STORAGE_VERSION__:").to_vec(), 0u16.encode()),
+        ] {
+            let old = [sp_io::hashing::twox_128(b"manage").as_slice(), &new[16..]].concat();
+            sp_io::storage::set(&old, &value);
+            rows.push((old, new, value));
+        }
+        sp_io::storage::set(&prefix(b"RuntimeMigrations", b"GrandpaKeyToManage"), &[1]);
+        sp_io::storage::set(&rows[0].1, &[99]);
+        assert!(MoveManageStorage::migrate(Weight::MAX).is_err());
+        assert_eq!(sp_io::storage::get(&rows[0].1).unwrap().as_ref(), &[99]);
+        sp_io::storage::clear(&rows[0].1);
+        let unknown = [sp_io::hashing::twox_128(b"manage"), [255; 16]].concat();
+        sp_io::storage::set(&unknown, &[1]);
+        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        assert!(MoveManageStorage::migrate(Weight::MAX).is_err());
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
+        sp_io::storage::clear(&unknown);
+        assert!(MoveManageStorage::migrate(Weight::zero()).is_err());
+        MoveManageStorage::migrate(Weight::MAX).unwrap();
+        for (old, new, value) in rows {
+            assert!(!sp_io::storage::exists(&old));
+            assert_eq!(sp_io::storage::get(&new).unwrap().to_vec(), value);
+        }
+        assert_eq!(::manage::PendingGrandpaKeyChange::<Runtime>::get(), Some(pending));
+        assert_eq!(::manage::NextGrandpaKeyProofNonce::<Runtime>::get(&cid), 10);
+        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        MoveManageStorage::migrate(Weight::MAX).unwrap();
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
+    });
+}
+
+#[test]
+fn retired_storage_rejects_unknown_data_before_deleting_versions() {
+    use crate::migrations::{RetireLegacyStorage, PERSONAL_VERSIONS};
+    use frame_support::weights::Weight;
+    sp_io::TestExternalities::default().execute_with(|| {
+        let versions = PERSONAL_VERSIONS.map(|p| prefix(p, b":__STORAGE_VERSION__:"));
+        for key in &versions {sp_io::storage::set(key, &[0,0]);}
+        let live = prefix(b"Personal", b":__STORAGE_VERSION__:");
+        sp_io::storage::set(&live, &[1,0]);
+        let bad = prefix(b"Square", b"Unknown");
+        sp_io::storage::set(&bad, &[9]);
+        assert!(RetireLegacyStorage::migrate(Weight::MAX).is_err());
+        assert!(versions.iter().all(|k| sp_io::storage::exists(k)));
+        sp_io::storage::clear(&bad);
+        assert!(RetireLegacyStorage::migrate(Weight::zero()).is_err());
+        RetireLegacyStorage::migrate(Weight::MAX).unwrap();
+        assert!(versions.iter().all(|k| !sp_io::storage::exists(k)));
+        assert!(sp_io::storage::exists(&live));
+        RetireLegacyStorage::migrate(Weight::MAX).unwrap();
+    });
+}
+
+/// 只读取隔离现场中已核准的历史最终块记录，不打开节点库。
+#[test]
+#[ignore = "需交付第1680块的公开退役键值"]
+fn approved_retirement_snapshot_is_atomic() {
+    use crate::migrations::RetireLegacyStorage;
+    use frame_support::weights::Weight;
+    let path = std::env::var_os("RETIRED_ROWS").unwrap();
+    let input: Vec<(String,String)> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let rows: Vec<_> = input.iter().map(|(k,v)| (hex::decode(k).unwrap(),hex::decode(v).unwrap())).collect();
+    assert!(crate::approved_square_rows(&rows));
+    sp_io::TestExternalities::default().execute_with(|| {
+        for (key,value) in &rows {sp_io::storage::set(key,value);}
+        sp_io::storage::set(&rows[0].0, &[7]);
+        assert!(RetireLegacyStorage::migrate(Weight::MAX).is_err());
+        assert!(rows.iter().all(|(key,_)| sp_io::storage::exists(key)));
+        sp_io::storage::set(&rows[0].0,&rows[0].1);
+        RetireLegacyStorage::migrate(Weight::MAX).unwrap();
+        assert!(rows.iter().all(|(key,_)| !sp_io::storage::exists(key)));
     });
 }

@@ -1,11 +1,11 @@
-// 定义清算行候选、账户余额和机构查询的公开类型。 / Define the public types of clearing bank candidates, account balances and institutional inquiries.
+// 定义清算行候选、账户余额和机构查询的公开类型。
 
 import type { InstitutionRoleInfo } from "./assignments";
 
 
-// 清算行机构身份只读 DTO，与 Tauri 后端 node/institution/src/types.rs 对齐。 / Read-only clearing-bank institution DTOs, aligned with node/institution/src/types.rs in the Tauri backend.
+// 清算行机构身份只读 DTO，与 Tauri 后端 node/institution/src/types.rs 对齐。
 
-export type EligibleClearingBankCandidate = {
+export type EligibleOffbankCandidate = {
   cidNumber: string;
   fullName: string;
   refProperty: string;
@@ -38,7 +38,7 @@ export type InstitutionDetail = {
   institutionCode: number[];
 
   mainAccountInfo: AccountWithBalance;
-  payAccountInfo: AccountWithBalance;
+  payAccountInfo: AccountWithBalance | null;
   /** 主账户/公民付账户之外的其它账户(自定义初始账户)。 / Other accounts other than the main account / Citizen Pay account (customized initial account). */
   otherAccounts: AccountWithBalance[];
 

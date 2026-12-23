@@ -179,7 +179,12 @@ pub mod pallet {
     pub type InstitutionRegistrarByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, CidNumberOf<T>, OptionQuery>;
 
-    /// 自主登记及其可选上级法人 CID。 / Self-registration and its optional parent legal entity.
+    /// 仅注册局正式登记的分支写入，不能用自主登记的上级替代。
+    #[pallet::storage]
+    pub type RegisteredParent<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberOf<T>, CidNumberOf<T>, OptionQuery>;
+
+    /// 键存在即为自主登记，历史载荷中的可选上级不构成清算行资格。
     #[pallet::storage]
     pub type SelfRegistrations<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, Option<CidNumberOf<T>>, OptionQuery>;
@@ -606,7 +611,7 @@ pub mod pallet {
         /// 登记机构和初始配置。 / Register an institution and its initial configuration.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution()
-            .saturating_add(T::DbWeight::get().reads_writes(16, 6))
+            .saturating_add(T::DbWeight::get().reads_writes(16, 7))
             .saturating_add(Weight::from_parts(50_000_000, 80_000))
             .saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(registration.initial.work())))]
         #[frame_support::transactional]
@@ -618,7 +623,13 @@ pub mod pallet {
             actor_role_code: super::roles::RoleCodeOf,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
-            Self::register_new_institution(registrar, cid_number, registration, actor_cid_number, actor_role_code)
+            let parent = registration.parent_cid.clone();
+            Self::register_new_institution(registrar, cid_number.clone(), registration, actor_cid_number, actor_role_code)?;
+            if let Some(parent) = parent {
+                let owner = CidNumberOf::<T>::try_from(parent).map_err(|_| Error::<T>::InvalidCidNumber)?;
+                RegisteredParent::<T>::insert(cid_number, owner);
+            }
+            Ok(())
         }
 
         /// 维护已登记机构的普通资料。 / Update ordinary records of a registered institution.

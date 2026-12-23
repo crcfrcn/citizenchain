@@ -1,27 +1,28 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
-// 搜索和添加清算行候选机构。 / Search and add the liquidation line candidate institutions.
+// 搜索和添加清算行候选机构。
 
 import { IdentityCidText } from '../client/identityCid';
 import { sanitizeError } from "../client/tauri";
 import { institutionReadApi } from "./api";
-import type { EligibleClearingBankCandidate } from "./types";
-// "添加清算行"页:输入 cid_number / 关键字 → debounce 自动搜 CID 候选 → 选中即进入下一步。 / "Add Clearing Line" page: Enter cid_number / keyword → debounce automatically search CID candidates → select to enter the next step.
+import type { EligibleOffbankCandidate } from "./types";
+// "添加清算行"页:输入 cid_number
 // 回车直接选第一个候选,cidNumber 字符串透传,链上判定由 check-multisig 视图统一处理。 / The return car directly selects the first candidate, the cidNumber string is transmitted, and the on-chain judgment is processed by the check-multisig view.
 
 import { useEffect, useState } from 'react';
 
 type Props = {
   onBack: () => void;
-  onSelectCandidate: (c: EligibleClearingBankCandidate) => void;
+  onSelectCandidate: (c: EligibleOffbankCandidate) => void;
   /** 已知 cid_number 直接进入下一步(empty 视图列表 → 直接 check-multisig)。 / Known cid_number goes directly to the next step (empty view list → directly check-multisig). */
   onSelectKnownCid: (cidNumber: string) => void;
 };
 
-export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCid: _onSelectKnownCid }: Props) {
+export function OffbankAddPage({ onBack, onSelectCandidate, onSelectKnownCid: _onSelectKnownCid }: Props) {
   useTranslation();
   const [query, setQuery] = useState('');
-  const [results, setResults] = useState<EligibleClearingBankCandidate[]>([]);
+  const [results, setResults] = useState<EligibleOffbankCandidate[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -36,7 +37,7 @@ export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCi
     setError(null);
     const timer = setTimeout(async () => {
       try {
-        const r = await institutionReadApi.searchEligibleClearingBanks(query.trim(), 20);
+        const r = await institutionReadApi.searchEligibleOffbanks(query.trim(), 20);
         setResults(r);
       } catch (e) {
         setError(sanitizeError(e));
@@ -68,7 +69,7 @@ export function ClearingBankAddPage({ onBack, onSelectCandidate, onSelectKnownCi
       </div>
 
       {loading && <p>{t("搜索中…")}</p>}
-      {error && <div className="error">{t(error ?? '')}</div>}
+      {error && <WindowNotice>{t(error ?? '')}</WindowNotice>}
 
       {!loading && results.length > 0 && (
         <div className="institution-row-grid">

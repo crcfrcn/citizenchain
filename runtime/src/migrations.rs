@@ -12,6 +12,66 @@ use genesis::{
 
 use crate::{AccountId, Runtime};
 
+/// 只供升级与历史区块审计使用。模块 19 的现行业务只读写 Offbank。
+pub const OFFBANK_FROZEN_NAME: &str = "OffchainTransaction";
+pub const OFFBANK_PREVIOUS_NAME: &str = "Offchain";
+pub(crate) const OFFBANK_SOURCE: &[u8] = OFFBANK_PREVIOUS_NAME.as_bytes();
+pub struct MoveOffbankStorage;
+
+impl MoveOffbankStorage {
+    pub(crate) fn migrate(budget: Weight) -> Result<Weight, sp_runtime::DispatchError> {
+        use frame_support::traits::PalletInfoAccess;
+        use sp_runtime::DispatchError;
+        let db = DbWeight::get();
+        let mut meter = WeightMeter::with_limit(budget);
+        let mut charge = |weight| meter.try_consume(weight)
+            .map_err(|_| DispatchError::Other("清算行迁移超出升级块预算"));
+        let old = sp_io::hashing::twox_128(OFFBANK_SOURCE);
+        let new = sp_io::hashing::twox_128(crate::Offbank::name().as_bytes());
+        let probe = db.reads(1).saturating_add(Weight::from_parts(0, 512));
+        with_storage_layer(|| {
+            charge(probe.saturating_mul(2))?;
+            frame_support::ensure!(!sp_io::storage::exists(&old), "清算行源键不完整");
+            let Some(mut key) = sp_io::storage::next_key(&old).filter(|k| k.starts_with(&old))
+                else { return Ok::<_, DispatchError>(()) };
+            // 禁止把两套账本合并，FRAME 预先建立的同版本标记除外。
+            let marker = frame_support::storage::storage_prefix(crate::Offbank::name().as_bytes(), b":__STORAGE_VERSION__:");
+            charge(probe.saturating_mul(4))?;
+            let mut first = sp_io::storage::next_key(&new);
+            if first.as_deref() == Some(&marker[..]) {
+                frame_support::ensure!(sp_io::storage::get(&marker).as_deref() == Some(&[0,0][..]), "清算行目标版本不符");
+                first = sp_io::storage::next_key(&marker);
+            }
+            frame_support::ensure!(!sp_io::storage::exists(&new) && !first.is_some_and(|k| k.starts_with(&new)), "清算行目标非空");
+            loop {
+                charge(probe.saturating_mul(4))?;
+                let target = history::guard_migration_target(&key)?.ok_or(DispatchError::Other("清算行迁移键无效"))?;
+                let len = sp_io::storage::read(&key, &mut [], 0).ok_or(DispatchError::Other("清算行源键丢失"))?;
+                charge(Weight::from_parts(100_000_000, u64::from(len).saturating_add(512)).saturating_add(db.writes(2)))?;
+                let raw = unhashed::get_raw(&key).ok_or(DispatchError::Other("清算行源值丢失"))?;
+                if target == marker {
+                    frame_support::ensure!(raw == [0,0], "清算行源版本不符");
+                } else {
+                    frame_support::ensure!(!sp_io::storage::exists(&target), "清算行目标键冲突");
+                }
+                sp_io::storage::set(&target, &raw);
+                sp_io::storage::clear(&key);
+                let Some(next) = sp_io::storage::next_key(&key).filter(|k| k.starts_with(&old)) else { return Ok(()) };
+                key = next;
+            }
+        })?;
+        Ok(meter.consumed())
+    }
+}
+
+impl OnRuntimeUpgrade for MoveOffbankStorage {
+    fn on_runtime_upgrade() -> Weight {
+        let limits = crate::configs::RuntimeBlockWeights::get();
+        Self::migrate(limits.max_block.saturating_sub(limits.base_block))
+            .expect("清算行键迁移必须完整完成")
+    }
+}
+
 /// 原子迁移 9 号投票模块的存储，原样归档历史投票人快照。 / Move pallet 9 storage atomically and archive historical voter snapshots.
 pub struct MoveVoteEngineStorage;
 const OLD_VOTE_ENGINE: &[u8] = b"VotingEngine";
@@ -200,7 +260,147 @@ impl OnRuntimeUpgrade for RetireAddressRegistry {
     }
 }
 
-/// 将已登记及待生效的 GRANDPA 密钥状态迁入系统管理。 / Move GRANDPA key state to manage.
+/// 仅允许清除最终块 1680 已核准的十个退役键。任何增删或值变化都必须重新复核。
+pub struct RetireLegacyStorage;
+pub const RETIRED_SQUARE: &[u8] = b"Square";
+pub const PERSONAL_VERSIONS: [&[u8]; 2] = [b"PersonalManage", b"PersonalAdmins"];
+
+pub fn approved_square_rows(rows: &[(alloc::vec::Vec<u8>, alloc::vec::Vec<u8>)]) -> bool {
+    if rows.len() != 10 { return false; }
+    // 按物理键顺序，键和值都以小端 u32 字节长度开头。这里不保存历史订阅原文。
+    let mut bytes = alloc::vec::Vec::new();
+    for (key, value) in rows {
+        if key.len() > 96 || value.len() > 64 { return false; }
+        for field in [key, value] {
+            bytes.extend_from_slice(&(field.len() as u32).to_le_bytes());
+            bytes.extend_from_slice(field);
+        }
+    }
+    sp_io::hashing::blake2_256(&bytes) == [155,214,7,133,144,69,50,5,6,232,141,157,45,154,251,17,156,151,156,46,199,83,84,154,99,98,86,168,89,152,195,53]
+}
+
+impl RetireLegacyStorage {
+    pub(crate) fn migrate(budget: Weight) -> Result<Weight, sp_runtime::DispatchError> {
+        use sp_runtime::DispatchError;
+        let db = DbWeight::get();
+        let mut meter = WeightMeter::with_limit(budget);
+        let mut charge = |w| meter.try_consume(w)
+            .map_err(|_| DispatchError::Other("退役清理超出升级预算"));
+        let read = db.reads(1).saturating_add(Weight::from_parts(0, 1024));
+        let mut rows = alloc::vec::Vec::new();
+        let mut versions = alloc::vec::Vec::new();
+        for name in [RETIRED_SQUARE, PERSONAL_VERSIONS[0], PERSONAL_VERSIONS[1]] {
+            let prefix = sp_io::hashing::twox_128(name);
+            charge(read)?;
+            frame_support::ensure!(!sp_io::storage::exists(&prefix), "退役前缀异常");
+            let mut cursor = prefix.to_vec();
+            loop {
+                charge(read)?;
+                let Some(key) = sp_io::storage::next_key(&cursor).filter(|k| k.starts_with(&prefix)) else {break};
+                charge(read.saturating_mul(2))?;
+                frame_support::ensure!(key.len() <= 96 && sp_io::storage::read(&key, &mut [], 0)
+                    .is_some_and(|n| n <= 64), "未核准的退役记录");
+                let value = unhashed::get_raw(&key).ok_or(DispatchError::Other("退役记录缺失"))?;
+                cursor = key.clone();
+                if name == RETIRED_SQUARE {
+                    frame_support::ensure!(rows.len() < 10, "出现未授权的广场记录");
+                    rows.push((key, value));
+                } else {
+                    frame_support::ensure!(key == frame_support::storage::storage_prefix(name, b":__STORAGE_VERSION__:")
+                        && value == [0, 0], "旧个人模块仍有业务记录");
+                    versions.push(key);
+                }
+            }
+        }
+        if !rows.is_empty() {
+            charge(Weight::from_parts(100_000_000, 0))?;
+            frame_support::ensure!(approved_square_rows(&rows), "退役广场记录与已核准状态不符");
+        }
+        // 完整校验并预扣全部权重后才执行删除，不新增迁移标记。
+        charge(db.writes((rows.len() + versions.len()) as u64))?;
+        for key in versions.iter().chain(rows.iter().map(|(key, _)| key)) {
+            sp_io::storage::clear(key);
+        }
+        Ok(meter.consumed())
+    }
+}
+
+impl OnRuntimeUpgrade for RetireLegacyStorage {
+    fn on_runtime_upgrade() -> Weight {
+        let limits = crate::configs::RuntimeBlockWeights::get();
+        Self::migrate(limits.max_block.saturating_sub(limits.base_block))
+            .expect("退役清理前须确认本链旧记录全部属于授权范围")
+    }
+}
+
+/// 模块 15 只改物理前缀，五张表的键后缀及值均原样保留。
+pub struct MoveManageStorage;
+
+pub fn guard_manage_target(key: &[u8]) -> Option<alloc::vec::Vec<u8>> {
+    use frame_support::traits::PalletInfoAccess;
+    let suffix = key.strip_prefix(sp_io::hashing::twox_128(b"manage").as_slice())?;
+    let table = suffix.get(..16)?;
+    let valid = [
+        b"CurrentGrandpaKeys".as_slice(),
+        b"GrandpaKeyOwnerByKey",
+        b"ReservedGrandpaKeys",
+        b"NextGrandpaKeyProofNonce",
+        b"PendingGrandpaKeyChange",
+        b":__STORAGE_VERSION__:",
+    ].iter().enumerate().any(|(i, name)| {
+        table == sp_io::hashing::twox_128(name)
+            && if i < 4 { suffix.len() > 32 } else { suffix.len() == 16 }
+    });
+    valid.then(|| [sp_io::hashing::twox_128(crate::Manage::name().as_bytes()).as_slice(), suffix].concat())
+}
+
+impl MoveManageStorage {
+    pub(crate) fn migrate(budget: Weight) -> Result<Weight, sp_runtime::DispatchError> {
+        use frame_support::traits::PalletInfoAccess;
+        use sp_runtime::DispatchError;
+        let db = DbWeight::get();
+        let mut meter = WeightMeter::with_limit(budget);
+        let mut charge = |weight| meter.try_consume(weight)
+            .map_err(|_| DispatchError::Other("管理模块迁移超出升级块预算"));
+        let old = sp_io::hashing::twox_128(b"manage");
+        let new = sp_io::hashing::twox_128(crate::Manage::name().as_bytes());
+        let probe = db.reads(1).saturating_add(Weight::from_parts(0, 512));
+        with_storage_layer(|| {
+            charge(probe.saturating_mul(2))?;
+            frame_support::ensure!(!sp_io::storage::exists(&old), "管理模块源键不完整");
+            // 以旧前缀清空为完成条件，不依赖更早的 GrandpaKeyToManage 标记。
+            let Some(mut key) = sp_io::storage::next_key(&old).filter(|k| k.starts_with(&old))
+                else { return Ok::<_, DispatchError>(()) };
+            charge(probe.saturating_mul(2))?;
+            frame_support::ensure!(!sp_io::storage::exists(&new)
+                && !sp_io::storage::next_key(&new).is_some_and(|k| k.starts_with(&new)), "管理模块目标已占用");
+            let version = frame_support::storage::storage_prefix(b"manage", b":__STORAGE_VERSION__:");
+            loop {
+                charge(probe.saturating_mul(3))?;
+                let target = guard_manage_target(&key).ok_or(DispatchError::Other("管理模块迁移键无效"))?;
+                let len = sp_io::storage::read(&key, &mut [], 0).ok_or(DispatchError::Other("管理模块源键丢失"))?;
+                charge(Weight::from_parts(100_000_000, u64::from(len).saturating_add(512)).saturating_add(db.writes(2)))?;
+                let value = unhashed::get_raw(&key).ok_or(DispatchError::Other("管理模块源值丢失"))?;
+                frame_support::ensure!(key != version || value == [0, 0], "管理模块版本不符");
+                sp_io::storage::set(&target, &value);
+                sp_io::storage::clear(&key);
+                let Some(next) = sp_io::storage::next_key(&key).filter(|k| k.starts_with(&old)) else { return Ok(()) };
+                key = next;
+            }
+        })?;
+        Ok(meter.consumed())
+    }
+}
+
+impl OnRuntimeUpgrade for MoveManageStorage {
+    fn on_runtime_upgrade() -> Weight {
+        let limits = crate::configs::RuntimeBlockWeights::get();
+        Self::migrate(limits.max_block.saturating_sub(limits.base_block))
+            .expect("管理模块存储必须完整迁移")
+    }
+}
+
+/// 将已登记及待生效的 GRANDPA 密钥状态迁入系统管理。 / Move GRANDPA key state to Manage.
 pub struct MoveGrandpaKeys;
 impl OnRuntimeUpgrade for MoveGrandpaKeys {
     fn on_runtime_upgrade() -> Weight {
@@ -1072,6 +1272,25 @@ pub(crate) mod history {
         for (source, target) in renamed_pallets() {
             if key.starts_with(&sp_io::hashing::twox_128(source.as_bytes())) {
                 frame_support::ensure!(key.len() >= 32, invalid());
+                if target == crate::Offbank::name() {
+                    // 只替换模块和表前缀，保留已编码的机构、钱包键和原值。
+                    let tables: &[(&[u8], &[u8])] = &[
+                        (b"BankAccountCount", b"OffbankAccountCount"),
+                        (b"BankTotalDeposits", b"OffbankTotalDeposits"),
+                        (b"ClearingBankNodes", b"OffbankNodes"),
+                        (b"LastClearingBatchSeq", b"LastOffbankBatchSeq"),
+                    ];
+                    for (old, new) in tables {
+                        if key[16..32] == sp_io::hashing::twox_128(old) {
+                            return Ok(Some([prefix(target.as_bytes(), new).as_slice(), &key[32..]].concat()));
+                        }
+                    }
+                    if source.as_bytes() == super::OFFBANK_SOURCE {
+                        let unchanged: &[&[u8]] = &[b"Accounts", b"L2FeeRateBp", b"L2FeeRateProposed",
+                            b"MaxL2FeeRateBp", b"RegistrationId", b"NodePeerToInstitution", b":__STORAGE_VERSION__:"];
+                        frame_support::ensure!(unchanged.iter().any(|name| key[16..32] == sp_io::hashing::twox_128(name)), invalid());
+                    }
+                }
                 return Ok(Some(
                     [
                         sp_io::hashing::twox_128(target.as_bytes()).as_slice(),
@@ -1667,7 +1886,7 @@ pub(crate) mod history {
     const END: u8 = PURGE + (ADMIN_TABLES.len() * 2) as u8;
 
     /// 历史区块中的旧前缀和对应的运行时注册名。 / Former storage prefixes and their registered pallet names.
-    pub(crate) fn renamed_pallets() -> [(&'static str, &'static str); 14] {
+    pub(crate) fn renamed_pallets() -> [(&'static str, &'static str); 15] {
         macro_rules! renamed {
             ($old:literal, $pallet:ty) => {
                 ($old, <$pallet as PalletInfoAccess>::name())
@@ -1685,7 +1904,8 @@ pub(crate) mod history {
             renamed!("PowDifficulty", crate::Difficulty),
             renamed!("MultisigTransfer", crate::Multisig),
             renamed!("GenesisPallet", crate::Genesis),
-            renamed!("OffchainTransaction", crate::Offchain),
+            (super::OFFBANK_FROZEN_NAME, crate::Offbank::name()),
+            (super::OFFBANK_PREVIOUS_NAME, crate::Offbank::name()),
             renamed!("LegislationYuan", crate::Legislation),
             renamed!("CitizenElection", crate::Election),
         ]

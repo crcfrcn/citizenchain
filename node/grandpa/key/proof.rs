@@ -49,7 +49,7 @@ pub fn fetch_current_public_key(
     finalized_hash: &str,
 ) -> Result<[u8; 32], String> {
     let key = nodeclient::query::map_key(
-        "manage",
+        "Manage",
         "CurrentGrandpaKeys",
         &cid_scale(actor_cid_number)?,
     );
@@ -66,7 +66,7 @@ pub(crate) fn fetch_proof_nonce(
     finalized_hash: &str,
 ) -> Result<u64, String> {
     let key = nodeclient::query::map_key(
-        "manage",
+        "Manage",
         "NextGrandpaKeyProofNonce",
         &cid_scale(actor_cid_number)?,
     );

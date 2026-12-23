@@ -33,7 +33,6 @@ use crate::constitution::LAW_VOTE_TYPE_SPECIAL;
 use crate::constitution::TIER_CONSTITUTION;
 use genesis::core_const::IMMUTABLE_CONSTITUTION_ARTICLES;
 use runtime::opaque::Block;
-use sc_client_api::backend::Backend as _;
 use std::collections::BTreeMap;
 
 // ---- 测试夹具:构造一份 LawVersion 字节(可指定某条文内容)---- / ---- Test fixtures: construct a LawVersion byte (a certain article can be specified)----

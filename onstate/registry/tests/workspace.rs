@@ -5,11 +5,11 @@ macro_rules! registry_workspace_tests {
         // 验证注册局模块真实能力、工作台、路由及认证边界。 / Verify the real capability, workbench, routing and authentication boundaries of the registry module.
 
         use super::*;
-        use onstate::modules::model::ModuleBusiness;
+        use nodeon::modules::model::ModuleBusiness;
 
         #[test]
         fn actual_module_preserves_owned_capabilities_and_workspaces() {
-            onstate::modules::test_support::assert_actual_module(&Module::default());
+            nodeon::modules::test_support::assert_actual_module(&Module::default());
         }
 
         #[test]
@@ -65,7 +65,7 @@ macro_rules! registry_workspace_tests {
             use tower::ServiceExt;
             let module = std::sync::Arc::new(Module::default());
             let declared = module.describe().routes;
-            let router = onstate::testing::router_for(module);
+            let router = nodeon::testing::router_for(module);
             for route in declared.iter().filter(|route| route.group == "admin") {
                 let mut path = route.path.clone();
                 while let Some(start) = path.find('{') {

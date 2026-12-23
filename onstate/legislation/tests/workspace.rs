@@ -5,11 +5,11 @@ macro_rules! legislation_workspace_tests {
         // 验证立法模块能力、工作台、真实业务路由和认证。 / Verify legislation-module capabilities, workspace, actual business routes, and authentication.
 
         use super::*;
-        use onstate::modules::model::ModuleBusiness;
+        use nodeon::modules::model::ModuleBusiness;
 
         #[test]
         fn actual_module_preserves_owned_capabilities_and_workspaces() {
-            onstate::modules::test_support::assert_actual_module(&Module::default());
+            nodeon::modules::test_support::assert_actual_module(&Module::default());
         }
 
         #[test]
@@ -65,7 +65,7 @@ macro_rules! legislation_workspace_tests {
             use tower::ServiceExt;
             let module = std::sync::Arc::new(Module::default());
             let declared = module.describe().routes;
-            let router = onstate::testing::router_for(module);
+            let router = nodeon::testing::router_for(module);
             for route in declared.iter().filter(|route| route.group == "admin") {
                 let mut path = route.path.clone();
                 while let Some(start) = path.find('{') {

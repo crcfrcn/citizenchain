@@ -34,13 +34,13 @@ pub enum InstitutionAssetAction {
     /// 从国家储委会安全基金转账。 / Transfer from the National Reserve Committee safety fund.
     #[codec(index = 4)]
     NrcSafetyFundTransfer,
-    /// L3 自持账户向清算账户充值。 / Deposit from an L3 wallet into a clearing account.
+    /// L3 自持账户向清算账户充值。
     #[codec(index = 5)]
     L3DepositIn,
-    /// 从清算账户提现到 L3 自持账户。 / Withdraw from a clearing account to an L3 wallet.
+    /// 从清算账户提现到 L3 自持账户。
     #[codec(index = 6)]
     L3WithdrawOut,
-    /// 从清算账户扣除 L2 本金和手续费。 / Debit L2 principal and fees from a clearing account.
+    /// 从清算账户扣除 L2 本金和手续费。
     #[codec(index = 7)]
     L2ClearingDebit,
     /// 扣除已授权的公民付本金和费用。 / Debit authorized Citizen Pay principal and fees.
@@ -51,6 +51,10 @@ pub enum InstitutionAssetAction {
 /// 按资金源和执行动作检查支出权限。 / Check spending permission by source account and operation.
 pub trait InstitutionAsset<AccountId> {
     fn can_spend(source: &AccountId, action: InstitutionAssetAction) -> bool;
+    /// 专用校验同时绑定机构、登记标识及含费总出款。普通多签白名单保持关闭。
+    fn offbank_withdrawal(_cid: &[u8], _source: &AccountId, _registration: [u8;32], _debit:u128) -> bool {
+        false
+    }
 }
 
 impl<AccountId> InstitutionAsset<AccountId> for () {
@@ -130,7 +134,7 @@ fn parent_is_joint_stock(parent_cid_number: Option<&[u8]>) -> bool {
 
 /// 按主账户、公民付账户在前的顺序返回必需账户。 / Return required accounts with Main and Pay first.
 /// CID 必须匹配机构码。 / The CID must match the institution code.
-/// 仅股份公司及其非法人分支配清算账户。 / Clearing accounts are reserved for joint-stock companies and their unincorporated branches.
+/// 仅股份公司及其非法人分支配清算账户。
 pub fn required_protocol_account_kinds(
     code: InstitutionCode,
     cid_number: &[u8],
@@ -150,7 +154,7 @@ pub fn required_protocol_account_kinds(
 }
 
 /// 校验链上账户时使用的允许集合。 / Allowed account kinds for on-chain validation.
-/// 链上未保存非法人组织的父级，故清算账户可选。 / Clearing is optional for unincorporated entities because their parent is unstored.
+/// 链上未保存非法人组织的父级，故清算账户可选。
 pub fn allowed_protocol_account_kinds(
     code: InstitutionCode,
     cid_number: &[u8],
@@ -383,7 +387,7 @@ pub struct InstitutionAccountInfo<AccountId, Balance, BlockNumber> {
 }
 
 /// 关闭机构多签账户提案的业务数据(公权/私权通用,存入投票引擎 ProposalData)。 / Close the business data of the institution's multi-signing account proposal (public rights/private rights are common, deposited in the voting engine ProposalData).
-/// 机构多签账户查询 trait，供交易、清算、验签等下游模块使用。 / The institution multisig-account query trait used by downstream transaction, clearing, and signature-verification modules.
+/// 机构多签账户查询 trait，供交易、清算、验签等下游模块使用。
 ///
 /// 输入机构账户地址，查询所属机构 CID、机构码与账户登记状态。 / Enter the account address of the institution to check the CID, institution code and account registration status of the institution.
 /// 公权/私权 pallet 各自实现本 trait，runtime 再提供聚合查询适配器。 / Public/private pallet implements this trait respectively, and provides aggregate query adapters at runtime.

@@ -71,7 +71,7 @@ async fn factory_boots_stock_erpnext_and_keeps_drafts_in_the_institution() {
             port,
         })
         .unwrap();
-        let store = Store::open(&cluster.control_url(), true).unwrap();
+        let store = Store::open(&cluster.maintenance_url()).unwrap();
         (cluster, store)
     })
     .await
@@ -90,7 +90,7 @@ async fn factory_boots_stock_erpnext_and_keeps_drafts_in_the_institution() {
         scripts: Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
-            .join("platform/frappe"),
+            .join("src/frappe"),
         data: room.0.join("sites"),
         origin,
         certificate,
@@ -239,7 +239,8 @@ async fn factory_boots_stock_erpnext_and_keeps_drafts_in_the_institution() {
         let food = store
             .application_database(Application::Food, &cid, &"c".repeat(64))
             .unwrap();
-        assert_eq!(factory.name, food.name);
+        assert_eq!(factory.name, format!("{cid}_tuyufactory"));
+        assert_ne!(factory.name, food.name);
         let mut pg = postgres::Config::new();
         pg.host(&factory.host)
             .port(port)
@@ -251,15 +252,15 @@ async fn factory_boots_stock_erpnext_and_keeps_drafts_in_the_institution() {
         let access = owner
             .query_one(
                 "SELECT current_setting('server_version_num')::integer,
-                    has_schema_privilege(current_user, 'module_ury', 'USAGE')",
-                &[],
+                    has_database_privilege(current_user, $1::text, 'CONNECT')",
+                &[&food.name],
             )
             .unwrap();
         assert_eq!(access.get::<_, i32>(0), 190000);
-        assert!(!access.get::<_, bool>(1), "厂家角色不可访问同库餐饮 schema");
+        assert!(!access.get::<_, bool>(1), "厂家角色不可连接同机构餐饮库");
         let drafts: i64 = owner
             .query_one(
-                r#"SELECT count(*) FROM module_factory."tabSales Order""#,
+                r#"SELECT count(*) FROM module_tuyufactory."tabSales Order""#,
                 &[],
             )
             .unwrap()

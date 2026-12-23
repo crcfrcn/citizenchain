@@ -141,9 +141,6 @@ pub(crate) struct FullDeps<C, P> {
     pub cpu_hashrate_fn: fn() -> f64,
     /// GPU 哈希率查询函数（仅在 gpu-mining feature 启用且有 GPU 时为 Some）。 / GPU hash rate query function (Some only when gpu-mining feature is enabled and GPU is available).
     pub gpu_hashrate_fn: Option<fn() -> f64>,
-    /// 清算行节点的 RPC 命名空间实现。 / The RPC namespace implementation of the clearing row node.
-    /// None 表示本节点未以清算行角色启动,跳过 `offchain_*` RPC 注入。 / None means that this node is not started with the clearing line role and skips the `offchain_*` RPC injection.
-    pub offchain_clearing_rpc: Option<Arc<nodeoffchain::rpc::OffchainClearingRpcImpl>>,
 }
 
 /// 矿工 RPC 与桌面维护共用 V5 签名及正常入池路径；返回官方交易状态流。 / Miner RPC and desktop maintenance share V5 signature and normal pool path; return to the official transaction status flow.
@@ -418,21 +415,9 @@ where
         miner_signing,
         cpu_hashrate_fn,
         gpu_hashrate_fn,
-        offchain_clearing_rpc,
     } = deps;
 
-    // 若清算行组件已启动,合并 offchain_* RPC 命名空间。 / If the clearing line component has been started, merge the offchain_* RPC namespace.
-    if let Some(impl_) = offchain_clearing_rpc {
-        use nodeoffchain::rpc::OffchainClearingRpcServer;
-        module
-            .merge(OffchainClearingRpcServer::into_rpc((*impl_).clone()))
-            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> {
-                Box::new(std::io::Error::other(format!(
-                    "合并 offchain 清算 RPC 失败:{e:?}"
-                )))
-            })?;
-    }
-
+    // 银行方法只在核验过来源和身份的 HTTPS 服务上注册。
     // 此只读方法只聚合本地既有存储；不增加端口、不改变共识或最终性规则。 / This read-only method aggregates existing local storage only; it adds no ports and changes neither consensus nor finality rules.
     {
         let client = client.clone();
@@ -714,13 +699,15 @@ where
             use sp_api::Metadata;
             use sp_runtime::traits::Header;
             use nodeonchain::types::{TransactionCursor, TransactionHistory, TransactionRecord};
-            let (accounts, cursor): (Vec<String>, Option<TransactionCursor>) = params.parse()?;
+            #[derive(serde::Deserialize)]
+            struct HistoryRange(Vec<String>, Option<TransactionCursor>, #[serde(default)] u32);
+            let HistoryRange(accounts, cursor, after) = params.parse()?;
             let invalid=|message:String|jsonrpsee::types::ErrorObjectOwned::owned(-32602,message,None::<()>);
             let accounts=accounts.iter().map(|account| {
                 account.strip_prefix("0x").and_then(|value|hex::decode(value).ok()).and_then(|value|<[u8;32]>::try_from(value).ok()).ok_or_else(||invalid("交易记录钱包账户无效".into()))
             }).collect::<Result<Vec<_>,_>>()?;
             if accounts.is_empty(){return Ok(TransactionHistory{records:Vec::new(),cursor:None});}
-            transaction_history_page(client.info().finalized_number,cursor,|number| {
+            transaction_history_page(client.info().finalized_number,cursor,after,|number| {
                 let hash=client.hash(number).map_err(|error|error.to_string())?.ok_or("历史最终块缺失")?;
                 let header=client.header(hash).map_err(|error|error.to_string())?.ok_or("历史块头缺失")?;
                 let body=client.block_body(hash).map_err(|error|error.to_string())?.ok_or("历史区块体缺失")?;
@@ -794,6 +781,10 @@ where
         })?;
     }
 
+    // 即使未登记或未解锁，通用公民链 RPC 也不得暴露清算行接口。
+    if module.method_names().any(|name| name.starts_with("offbank_")) {
+        return Err("清算行方法不允许出现在通用节点 RPC".into());
+    }
     Ok(module)
 }
 
@@ -806,13 +797,15 @@ pub(crate) struct HistoryBlock {
 
 /// 最多读取16个最终块；约20条收支为一页，同一事件的收支两侧不会在边界漏掉。 / Read up to 16 final blocks; about 20 income and expenditure on one page, and both sides of the income and expenditure of the same event will not be missed at the boundary.
 pub(crate) fn transaction_history_page(
-    finalized: u32, cursor: Option<nodeonchain::types::TransactionCursor>,
+    finalized: u32, cursor: Option<nodeonchain::types::TransactionCursor>, after: u32,
     mut read: impl FnMut(u32) -> Result<HistoryBlock,String>,
 ) -> Result<nodeonchain::types::TransactionHistory,String> {
     use nodeonchain::types::{TransactionCursor,TransactionHistory};
     let upper=cursor.as_ref().map_or(finalized,|cursor|cursor.block_number);
     if upper>finalized || upper==0 && cursor.as_ref().is_some_and(|cursor|cursor.event_index.is_some()) {return Err("交易记录游标超出最终链".into());}
-    let lower=upper.saturating_sub(15).max(1);
+    // 增量窗口为 (after, upper]，翻页不得越过已读的最终块。
+    if upper <= after {return Ok(TransactionHistory{records:vec![],cursor:None});}
+    let lower=upper.saturating_sub(15).max(after+1);
     let mut records=Vec::new();
     for number in (lower..=upper).rev() {
         let block=read(number)?;
@@ -822,10 +815,615 @@ pub(crate) fn transaction_history_page(
         while let Some((index,record))=pending.next() {
             records.push(record);
             if records.len()>=20 && pending.peek().is_none_or(|(next,_)|*next!=index) {
-                let cursor=if index>0 {Some(TransactionCursor{block_number:number,event_index:Some(index-1)})} else if number>1 {Some(TransactionCursor{block_number:number-1,event_index:None})} else {None};
+                let cursor=if index>0 {Some(TransactionCursor{block_number:number,event_index:Some(index-1)})} else if number>after+1 {Some(TransactionCursor{block_number:number-1,event_index:None})} else {None};
                 return Ok(TransactionHistory{records,cursor});
             }
         }
     }
-    Ok(TransactionHistory{records,cursor:if lower>1 {Some(TransactionCursor{block_number:lower-1,event_index:None})} else {None}})
+    Ok(TransactionHistory{records,cursor:if lower>after+1 {Some(TransactionCursor{block_number:lower-1,event_index:None})} else {None}})
+}
+
+
+/// 银行请求使用专属 HTTPS 连接，禁止公共节点 RPC 和业务参数注入银行身份。
+pub(crate) mod offbank {
+    use nodeoffbank::rpc::{OffbankRpcImpl as Offbank,OffbankRpcServer};
+    use serde_json::{json,Value};
+    use std::{sync::Arc,io::{Read,Write},time::Duration};
+    use rustls::{ServerConfig, ServerConnection, StreamOwned};
+
+    pub(super) struct Request {
+        path:String,host:String,flow:Option<String>,token:Option<String>,body:Value,
+    }
+    // 默认 HTTPS 端口可以省略。仅规范化 443，其他端口必须精确匹配。
+    fn offbank_host(host: &str) -> &str {
+        host.strip_suffix(":443").filter(|name| !name.contains(':')).unwrap_or(host)
+    }
+
+    // 根路径仅表示 HTTPS 可达。每个连接处理一次请求，GET 不进入资金或身份分发。
+    #[derive(Debug, PartialEq, Eq)]
+    enum HttpError {
+        BadRequest,
+        NotFound,
+        Method(&'static str),
+    }
+
+    fn read_request(io: &mut impl Read, expected: &str) -> Result<Option<Request>, HttpError> {
+        use HttpError::BadRequest;
+        let mut raw = Vec::new();
+        while !raw.ends_with(b"\r\n\r\n") {
+            if raw.len() >= 16384 { return Err(BadRequest); }
+            let mut byte = [0];
+            io.read_exact(&mut byte).map_err(|_| BadRequest)?;
+            raw.push(byte[0]);
+        }
+        let mut lines = std::str::from_utf8(&raw).map_err(|_| BadRequest)?.split("\r\n");
+        let mut parts = lines.next().ok_or(BadRequest)?.split(' ');
+        let method = parts.next().ok_or(BadRequest)?;
+        let path = parts.next().ok_or(BadRequest)?;
+        if method.is_empty() || !method.bytes().all(|b| b.is_ascii_uppercase()) ||
+            !path.starts_with('/') || parts.next()!=Some("HTTP/1.1") || parts.next().is_some() {
+            return Err(BadRequest);
+        }
+        let mut headers = std::collections::BTreeMap::new();
+        for line in lines.take_while(|l| !l.is_empty()) {
+            let (name, value) = line.split_once(':').ok_or(BadRequest)?;
+            if name.is_empty() || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b==b'-')
+                || !value.bytes().all(|b| matches!(b,32..=126))
+                || headers.insert(name.to_ascii_lowercase(),value.trim()).is_some() {
+                return Err(BadRequest);
+            }
+        }
+        let host = headers.get("host").copied().ok_or(BadRequest)?;
+        if host.is_empty() || offbank_host(host)!=offbank_host(expected)
+            || headers.get("origin").is_some_and(|v| {
+                v.strip_prefix("https://").map(offbank_host) != Some(offbank_host(host))
+            })
+            || ["transfer-encoding","content-encoding","upgrade","expect"].iter().any(|k| headers.contains_key(*k)) {
+            return Err(BadRequest);
+        }
+        let path = match path {
+            "/" => "/",
+            "/session" => "/session",
+            nodeoffbank::health::IDENTITY_PATH => nodeoffbank::health::IDENTITY_PATH,
+            "/offbank/batch" => "/offbank/batch",
+            "/offbank/batch/lookup" => "/offbank/batch/lookup",
+            _ => return Err(HttpError::NotFound),
+        };
+        if method=="GET" && path=="/" {
+            if headers.get("content-length").is_some_and(|n| *n!="0") {return Err(BadRequest);}
+            return Ok(None);
+        }
+        if method!="POST" {
+            return Err(HttpError::Method(if path=="/" {"GET, POST"} else {"POST"}));
+        }
+        if headers.get("content-type").and_then(|v| v.split(';').next()).map(str::trim)!=Some("application/json")
+            || (path==nodeoffbank::health::IDENTITY_PATH && (headers.contains_key("authorization") || headers.contains_key("cookie"))) {
+            return Err(BadRequest);
+        }
+        let n = headers.get("content-length").ok_or(BadRequest)?;
+        if !n.bytes().all(|b| b.is_ascii_digit()) { return Err(BadRequest); }
+        let size = n.parse::<usize>().map_err(|_| BadRequest)?;
+        if !(1..=65536).contains(&size) || (path==nodeoffbank::health::IDENTITY_PATH && size>128) {
+            return Err(BadRequest);
+        }
+        let mut bytes = vec![0;size];
+        io.read_exact(&mut bytes).map_err(|_| BadRequest)?;
+        let token = match headers.get("authorization") {
+            Some(v) => Some(v.strip_prefix("Bearer ").ok_or(BadRequest)?.to_owned()),
+            None => None,
+        };
+        let flow = headers.get("cookie").and_then(|v| v.split(';').find_map(|x| x.trim().strip_prefix("__Host-offbank-flow="))).map(str::to_owned);
+        let body = serde_json::from_slice(&bytes).map_err(|_| BadRequest)?;
+        Ok(Some(Request {path:path.to_owned(), host:host.to_owned(), token, flow, body}))
+    }
+
+    fn session(offbank:&Offbank,r:&Request)->Option<(Value,Option<String>)>{
+        let data=r.body.as_object()?;
+        if let Some(token)=&r.token {
+            if data.is_empty(){return Some((offbank.refresh(token)?,None));}
+            if r.body==json!({"logout":true}) && offbank.logout(token){return Some((json!(true),None));}
+            return None;
+        }
+        if data.len()!=2{return None;}
+        if let Some(cid)=data.get("offbank") {
+            let wallet=data.get("wallet")?.as_str()?;
+            let (id,flow,system,end)=offbank.begin_login(cid.as_str()?,wallet).ok()?;
+            let body=nodeon::qr::login_request_body(&system,wallet).ok()?;
+            let qr=nodeon::qr::SignRequestEnvelope::new(id.clone(),(end/1000) as i64-600,(end/1000) as i64,body);
+            return Some((json!({"loginId":id,"requestJson":serde_json::to_string(&qr).ok()?,"expiresAtMs":end}),Some(flow)));
+        }
+        let id=data.get("loginId")?.as_str()?;
+        let response=nodeon::qr::parse_sign_response(data.get("responseJson")?.as_str()?).ok()?;
+        if response.id.as_deref()!=Some(id) || response.body.current_account_id.is_some(){return None;}
+        let end=u64::try_from(response.expires_at?).ok()?.checked_mul(1000)?;
+        Some((offbank.finish_login(id,r.flow.as_deref()?,&response.body.account_id,end,&response.body.signature)?,None))
+    }
+
+    // 身份入口不接收资金参数，不读账本、不开会话、不调用岗位签名器。
+    fn dispatch(identity:&nodeoffbank::health::Identity, funds:Option<Arc<Offbank>>,
+        sign:impl FnOnce(Vec<u8>)->Option<(Vec<u8>,Vec<u8>)>,
+        r:Request,cert:Option<&[u8]>,handle:&tokio::runtime::Handle)->Option<(Value,Option<String>)>{
+        // 即使旧隧道仍在转发，管理 Host 也不得访问资金或身份接口。
+        if offbank_host(&r.host).eq_ignore_ascii_case(nodeoffbank::tls::MANAGEMENT_HOST) {return None;}
+        if r.path==nodeoffbank::health::IDENTITY_PATH {
+            if cert.is_some() || r.token.is_some() || r.flow.is_some(){return None;}
+            return Some((identity.prove(offbank_host(&r.host),&r.body,sign)?,None));
+        }
+        let offbank=funds?;
+        let offbank=offbank.as_ref();
+        if offbank_host(&r.host) != offbank_host(&offbank.origin().ok()?) {return None;}
+        if r.path=="/session"{return session(offbank,&r);}
+        if r.path.starts_with("/offbank/") {
+            if r.token.is_some() || r.flow.is_some(){return None;}
+            return Some((offbank.interbank(cert?,&r.path,r.body).ok()?,None));
+        }
+        let scoped=match (&r.token,cert) {
+            (Some(t),None)=>offbank.with_token(t)?,
+            (None,Some(c))=>offbank.with_certificate(c)?,
+            (None,None)=>offbank.clone(),
+            _=>return None,
+        };
+        let data=r.body.as_object()?;
+        let method=data.get("method")?.as_str()?;
+        if data.len()!=4 || data.get("jsonrpc")?!="2.0" || !method.starts_with("offbank_"){return None;}
+        if (matches!(method,"offbank_queryBalance"|"offbank_prepareClose"|"offbank_prepareWithdraw") && r.token.is_none())
+            || (method=="offbank_receipt" && r.token.is_none() && cert.is_none()){return None;}
+        let params=data.get("params")?.as_array()?.clone();
+        let count=match method {
+            "offbank_queryFeeRate"|"offbank_prepareClose"=>1,
+            "offbank_queryBalance"|"offbank_queryAccount"|"offbank_prepareWithdraw"|
+            "offbank_pay"|"offbank_cancel"|"offbank_receipt"=>2,
+            "offbank_challenge"|"offbank_authorize"|"offbank_charge"=>3,
+            _=>return Some((json!({"jsonrpc":"2.0","id":data.get("id"),"error":{"code":-32601,"message":"未登记的方法"}}),None)),
+        };
+        if params.len()!=count{return Some((json!({"jsonrpc":"2.0","id":data.get("id"),"error":{"code":-32602,"message":"参数无效"}}),None));}
+        let id=data.get("id")?;
+        if !id.is_string() && !id.is_number(){return None;}
+        let module=scoped.into_rpc();
+        let out=match handle.block_on(module.call::<_,Value>(method,params)) {
+            Ok(result)=>json!({"jsonrpc":"2.0","id":id,"result":result}),
+            Err(jsonrpsee::core::server::MethodsError::JsonRpc(error))=>json!({"jsonrpc":"2.0","id":id,"error":error}),
+            Err(_)=>return None,
+        };
+        Some((out,None))
+    }
+
+    fn serve(stream:std::net::TcpStream, tls:Arc<ServerConfig>, expected:&str,
+        handle:impl FnOnce(Request,Option<&[u8]>)->Option<(Value,Option<String>)>)->Option<()>{
+        stream.set_read_timeout(Some(Duration::from_secs(8))).ok()?;
+        stream.set_write_timeout(Some(Duration::from_secs(8))).ok()?;
+        let mut io=StreamOwned::new(ServerConnection::new(tls).ok()?,stream);
+        match read_request(&mut io, expected) {
+            Ok(None) => io.write_all(b"HTTP/1.1 204 No Content\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n").ok()?,
+            result => {
+                let (status, body, extra) = match result {
+                    Ok(Some(req)) => {
+                        let peer=io.conn.peer_certificates().and_then(|v|v.first()).map(|c|c.as_ref());
+                        match handle(req,peer) {
+                            Some((value,cookie)) => ("200 OK",value.to_string(),cookie.map(|v|format!(
+                                "Set-Cookie: __Host-offbank-flow={v}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=600\r\n"
+                            )).unwrap_or_default()),
+                            None => ("401 Unauthorized","{}".into(),String::new()),
+                        }
+                    }
+                    Err(HttpError::NotFound) => ("404 Not Found","{}".into(),String::new()),
+                    Err(HttpError::Method(allow)) => ("405 Method Not Allowed","{}".into(),format!("Allow: {allow}\r\n")),
+                    _ => ("400 Bad Request","{}".into(),String::new()),
+                };
+                write!(io,"HTTP/1.1 {status}\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n{extra}Connection: close\r\nContent-Length: {}\r\n\r\n{body}",body.len()).ok()?;
+            }
+        }
+        io.flush().ok()?;
+        io.conn.send_close_notify();
+        io.flush().ok()
+    }
+
+    // 单一任务持有监听器。切换前先完成证书和端口预检，失败时不影响原服务。
+    #[derive(Default)]
+    struct Listener {
+        socket: Option<tokio::net::TcpListener>,
+        clients: Vec<std::sync::Weak<std::net::TcpStream>>,
+        jobs: tokio::task::JoinSet<()>,
+    }
+
+    impl Listener {
+        async fn bind(&self, address: std::net::SocketAddr) -> Result<Option<tokio::net::TcpListener>,String> {
+            if self.socket.as_ref().and_then(|s|s.local_addr().ok()) == Some(address) {
+                return Ok(None);
+            }
+            tokio::net::TcpListener::bind(address).await.map(Some).map_err(|_|"银行 HTTPS 无法监听".into())
+        }
+
+        fn disconnect(&mut self) {
+            for stream in self.clients.drain(..).filter_map(|s|s.upgrade()) {
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+        }
+
+        async fn stop(&mut self) {
+            self.socket.take();
+            self.disconnect();
+            while self.jobs.join_next().await.is_some() {}
+        }
+    }
+
+    impl Drop for Listener {
+        fn drop(&mut self) { self.disconnect(); }
+    }
+
+    #[derive(Default)]
+    struct BankServer {
+        listener: Listener,
+        endpoint: Option<Arc<nodeoffbank::Endpoint>>,
+        config: Option<(Arc<ServerConfig>,String)>,
+    }
+
+    impl BankServer {
+        async fn update(&mut self, control: &mut nodeoffbank::Control, profile: nodeoffbank::tls::Profile,
+            config: Option<(Arc<ServerConfig>,bool)>, save:bool) -> Result<(),String> {
+            let host = profile.authority()?;
+            if self.endpoint.as_ref().is_some_and(|ep|ep.identity.offbank_cid!=profile.cid) {
+                return Err("请先核对已关联机构".into());
+            }
+            let profile = Arc::new(profile);
+            let next = match &self.endpoint {
+                Some(ep) => ep.clone(),
+                None => control.endpoint(profile.clone())?,
+            };
+            let same = next.profile()?.same_business(&profile);
+            let pending = if profile.enabled {
+                let (tls,trusted) = config.ok_or("缺少服务端身份")?;
+                Some((tls,trusted,self.listener.bind(profile.listen).await?))
+            } else { None };
+            if save {
+                let dir = control.base.clone();
+                let candidate = profile.clone();
+                tokio::task::spawn_blocking(move||candidate.write(&dir)).await.map_err(|_|"保存 HTTPS 设置中断")??;
+            }
+            if pending.is_none() || !same {
+                let keep = if pending.as_ref().is_some_and(|(_,_,s)|s.is_none()) { self.listener.socket.take() } else { None };
+                self.listener.stop().await;
+                self.listener.socket = keep;
+                self.config = None;
+                nodeoffbank::tls::listening(None);
+                if let Some(old) = self.endpoint.clone() {
+                    tokio::task::spawn_blocking(move||old.pause()).await.map_err(|_|"停止资金服务中断")??;
+                }
+            }
+            next.replace_profile(profile)?;
+            if let Some((tls,trusted,socket)) = pending {
+                if let Some(socket) = socket { self.listener.socket = Some(socket); }
+                self.config = Some((tls,host));
+                control.activate(&next,trusted)?;
+                nodeoffbank::tls::listening(Some(&next));
+            }
+            self.endpoint = Some(next);
+            Ok(())
+        }
+    }
+
+    pub(crate) async fn run(mut control:nodeoffbank::Control,
+        sign:impl Fn(Vec<u8>)->Option<(Vec<u8>,Vec<u8>)> + Send + Sync + 'static)->Result<(),String>{
+        use futures::StreamExt;
+        let mut server = BankServer::default();
+        let dir = control.base.clone();
+        // 缺配置、停用或启动失败仍保留控制入口，允许本机关联和重试。
+        let initial = tokio::task::spawn_blocking(move|| -> Result<_,String> {
+            let Some(mut profile) = nodeoffbank::tls::Profile::load(&dir)?.filter(|p|p.enabled) else {
+                return Ok(None);
+            };
+            let config = profile.prepare()?;
+            Ok(Some((profile,config)))
+        }).await.map_err(|_|"网络身份加载中断")?;
+        let result = match initial {
+            Ok(Some((p,c))) => server.update(&mut control,p,Some(c),false).await,
+            Ok(None) => Ok(()),
+            Err(e) => Err(e),
+        };
+        control.finish_startup();
+        if let Err(e)=result {log::warn!("清算行 HTTPS 启动失败：{e}");}
+        let sign=Arc::new(sign);
+        loop {
+            let listener=&mut server.listener;
+            while listener.jobs.try_join_next().is_some() {}
+            tokio::select! {
+                biased;
+                change = control.changes.next() => {
+                    let Some(change) = change else {return Ok(())};
+                    let result=server.update(&mut control,change.profile,change.config,true).await;
+                    let _ = change.reply.send(result);
+                }
+                _ = listener.jobs.join_next(), if listener.jobs.len()>=64 => {}
+                incoming = async {
+                    match listener.socket.as_ref() {
+                        Some(socket)=>socket.accept().await.map(|(s,_)|s),
+                        None=>std::future::pending().await,
+                    }
+                }, if listener.jobs.len()<64 => {
+                    let stream=incoming.map_err(|_|"银行连接中断")?.into_std().map_err(|_|"银行连接不可用")?;
+                    stream.set_nonblocking(false).map_err(|_|"银行连接不可用")?;
+                    let guard=Arc::new(stream.try_clone().map_err(|_|"银行连接不可用")?);
+                    listener.clients.retain(|v|v.strong_count()>0);
+                    listener.clients.push(Arc::downgrade(&guard));
+                    let (tls,host)=server.config.clone().ok_or("缺少服务端证书")?;
+                    let endpoint=server.endpoint.clone().ok_or("缺少机构身份")?;
+                    let sign=sign.clone();
+                    let handle=tokio::runtime::Handle::current();
+                    listener.jobs.spawn_blocking(move||{
+                        let _guard=guard;
+                        serve(stream,tls,&host,|req,peer| {
+                            dispatch(&endpoint.identity,endpoint.funds(),&*sign,req,peer,&handle)
+                        });
+                    });
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn offbank_live_start_stop_reload_and_conflict() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let pair = libp2p_identity::Keypair::generate_ed25519();
+        let peer = pair.public().to_peer_id().to_string();
+        let dir = std::env::temp_dir().join(format!("offbank-live-{peer}"));
+        std::fs::create_dir(&dir).unwrap();
+        let dir = dir.canonicalize().unwrap();
+        let mut control = nodeoffbank::Control::probe(&dir,[1;32],peer).unwrap();
+        let cid = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
+        let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let addr = occupied.local_addr().unwrap();
+        let profile = |enabled| serde_json::from_value::<nodeoffbank::tls::Profile>(json!({
+            "cid":cid,"domain":"offbank.example","port":443,"listen":addr,"enabled":enabled,
+            "server":{"chain":[],"protected":"fixture"},"client":null,"roots":[]
+        })).unwrap();
+        let config = || {
+            let cert=rcgen::generate_simple_self_signed(vec!["offbank.example".into()]).unwrap();
+            Arc::new(ServerConfig::builder().with_no_client_auth().with_single_cert(
+                vec![cert.cert.der().clone()],rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()).into()).unwrap())
+        };
+        let mut server = BankServer::default();
+        let tls = config();
+        rt.block_on(async {
+            assert!(server.update(&mut control,profile(true),Some((tls.clone(),false)),true).await.is_err());
+            assert!(nodeoffbank::tls::Profile::load(&dir).unwrap().is_none());
+            drop(occupied);
+            for _ in 0..100 {
+                server.update(&mut control,profile(true),Some((tls.clone(),false)),true).await.unwrap();
+                let original = server.endpoint.clone().unwrap();
+                assert!(original.funds().is_none());
+                assert!(std::net::TcpListener::bind(addr).is_err());
+                server.update(&mut control,profile(true),Some((tls.clone(),false)),true).await.unwrap();
+                assert!(Arc::ptr_eq(&original,server.endpoint.as_ref().unwrap()));
+                server.update(&mut control,profile(false),None,true).await.unwrap();
+                assert!(server.listener.socket.is_none() && server.listener.jobs.is_empty());
+                assert!(original.funds().is_none());
+                assert!(std::net::TcpListener::bind(addr).is_ok());
+            }
+            assert!(!nodeoffbank::tls::Profile::load(&dir).unwrap().unwrap().enabled);
+            server.update(&mut control,profile(true),Some((tls.clone(),false)),true).await.unwrap();
+            assert!(server.update(&mut control,profile(true),None,true).await.is_err());
+            assert!(Arc::ptr_eq(&server.config.as_ref().unwrap().0,&tls));
+            let replacement = config();
+            server.update(&mut control,profile(true),Some((replacement.clone(),false)),true).await.unwrap();
+            assert!(Arc::ptr_eq(&server.config.as_ref().unwrap().0,&replacement));
+            server.update(&mut control,profile(false),None,true).await.unwrap();
+        });
+        // 复用同一节点身份，实际穿过控制队列和 HTTPS 监听循环，不连接公网或真实账本。
+        let (send, receive) = futures::channel::mpsc::unbounded();
+        control.changes = receive;
+        let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let client = reqwest::Client::builder().no_proxy().https_only(true)
+            .add_root_certificate(reqwest::Certificate::from_der(cert.cert.der()).unwrap())
+            .timeout(Duration::from_secs(5)).build().unwrap();
+        let tls = Arc::new(ServerConfig::builder().with_no_client_auth().with_single_cert(
+            vec![cert.cert.der().clone()],rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()).into()).unwrap());
+        rt.block_on(async {
+            let worker = tokio::spawn(run(control,move|raw|Some((pair.public().encode_protobuf(),pair.sign(&raw).ok()?))));
+            let change = |enabled| {
+                let mut p=profile(enabled);
+                p.domain="127.0.0.1".into();
+                p.port=addr.port();
+                let (reply, rx)=std::sync::mpsc::channel();
+                send.unbounded_send(nodeoffbank::tls::Change{profile:p,config:enabled.then(||(tls.clone(),false)),reply}).unwrap();
+                tokio::task::spawn_blocking(move||rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap())
+            };
+            for _ in 0..2 {
+                change(true).await.unwrap();
+                let res=client.post(format!("https://{addr}/offbank/identity"))
+                    .json(&json!({"challenge":"11".repeat(32)})).send().await.unwrap();
+                assert_eq!(res.status(),200);
+                assert!(!res.headers().contains_key("set-cookie"));
+                let body:Value=res.json().await.unwrap();
+                assert_eq!(body["identity"]["offbankCid"],cid);
+                let request=client.post(format!("https://{addr}/session")).json(&json!({})).send().await.unwrap();
+                assert_eq!(request.status(),401);
+                let stale=tokio::net::TcpStream::connect(addr).await.unwrap();
+                change(false).await.unwrap();
+                assert!(tokio::net::TcpStream::connect(addr).await.is_err());
+                drop(stale);
+            }
+            drop(send);
+            worker.await.unwrap().unwrap();
+        });
+        std::fs::remove_file(dir.join("offbank-https.json")).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn offbank_probe_only_denies_every_financial_route() {
+        let rt=tokio::runtime::Builder::new_current_thread().build().unwrap();
+        let id=nodeoffbank::health::Identity {
+            genesis_hash:"11".repeat(32),offbank_cid:"fixture".into(),peer_id:"fixture".into()
+        };
+        let deny=|path:&str,body:Value| {
+            let request=Request {path:path.into(),host:"offbank.example".into(),body,token:None,flow:None};
+            assert!(dispatch(&id,None,|_|panic!("不得调用节点签名器"),request,None,rt.handle()).is_none());
+        };
+        for path in ["/session","/offbank/batch","/offbank/batch/lookup"] {deny(path,json!({}));}
+        for method in ["queryBalance","queryAccount","queryFeeRate","challenge","prepareWithdraw",
+            "prepareClose","pay","authorize","cancel","charge","receipt"] {
+            deny("/",json!({"jsonrpc":"2.0","method":format!("offbank_{method}"),"params":[],"id":1}));
+        }
+        for method in ["system_properties","system_localPeerId"] {
+            deny("/",json!({"jsonrpc":"2.0","method":method,"params":[],"id":1}));
+        }
+        for extra in ["Cookie: x=y\r\n","Authorization: Bearer fixture\r\n"] {
+            let raw=format!("POST /offbank/identity HTTP/1.1\r\nHost: offbank.example\r\nContent-Type: application/json\r\nContent-Length: 2\r\n{extra}\r\n{{}}");
+            assert!(read_request(&mut raw.as_bytes(),"offbank.example:9443").is_err());
+        }
+    }
+
+    #[test]
+    fn offbank_https_probe_without_ledger_or_client_identity() {
+        let _=rustls::crypto::ring::default_provider().install_default();
+        let cert=rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let tls=Arc::new(ServerConfig::builder().with_no_client_auth().with_single_cert(
+            vec![cert.cert.der().clone()],rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()).into()).unwrap());
+        let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let host=listener.local_addr().unwrap().to_string();
+        let pair=libp2p_identity::Keypair::generate_ed25519();
+        let id=nodeoffbank::health::Identity {
+            genesis_hash:"22".repeat(32),offbank_cid:"fixture".into(),peer_id:pair.public().to_peer_id().to_string()
+        };
+        let expected=serde_json::to_value(&id).unwrap();
+        let expected_host=host.clone();
+        let worker=std::thread::spawn(move||{
+            let rt=tokio::runtime::Builder::new_current_thread().build().unwrap();
+            let (stream,_)=listener.accept().unwrap();
+            serve(stream,tls,&expected_host,|req,peer|dispatch(&id,None,|raw|Some((pair.public().encode_protobuf(),
+                pair.sign(&raw).unwrap())),req,peer,rt.handle())).unwrap();
+        });
+        let client=reqwest::blocking::Client::builder().no_proxy().https_only(true)
+            .timeout(Duration::from_secs(6)).add_root_certificate(reqwest::Certificate::from_der(cert.cert.der()).unwrap())
+            .build().unwrap();
+        let reply=client.post(format!("https://{host}/offbank/identity"))
+            .json(&json!({"challenge":"11".repeat(32)})).send().unwrap();
+        assert_eq!(reply.status(),200);
+        assert!(!reply.headers().contains_key("set-cookie"));
+        let body:Value=reply.json().unwrap();
+        assert_eq!(body["identity"],expected);
+        assert_eq!(body["signature"].as_str().unwrap().len(),128);
+        worker.join().unwrap();
+    }
+
+    #[test]
+    fn offbank_root_get_only_checks_reachability() {
+        let read = |line:&str, host:&str, headers:&str| {
+            let raw=format!("{line} HTTP/1.1\r\nHost: {host}\r\n{headers}\r\n");
+            read_request(&mut raw.as_bytes(),"offbank.example")
+        };
+        assert!(matches!(read("GET /","offbank.example:443",""),Ok(None)));
+        assert!(matches!(read("GET /","offbank.example","Content-Length: 0\r\n"),Ok(None)));
+        assert!(matches!(read("GET /","other.example",""),Err(HttpError::BadRequest)));
+        assert!(matches!(read("GET /","offbank.example","Content-Length: 1\r\n"),Err(HttpError::BadRequest)));
+        assert!(matches!(read("GET /","offbank.example","Host: other.example\r\n"),Err(HttpError::BadRequest)));
+        assert!(matches!(read("GET /","offbank.example","Transfer-Encoding: chunked\r\n"),Err(HttpError::BadRequest)));
+        assert!(matches!(read("GET /missing","offbank.example",""),Err(HttpError::NotFound)));
+        assert!(matches!(read("PUT /","offbank.example",""),Err(HttpError::Method("GET, POST"))));
+        assert!(matches!(read("GET /session","offbank.example",""),Err(HttpError::Method("POST"))));
+        assert!(matches!(read("POST /","offbank.example",""),Err(HttpError::BadRequest)));
+    }
+
+    #[test]
+    fn offbank_https_default_port() {
+        assert_eq!(offbank_host("offbank.example"), offbank_host("offbank.example:443"));
+        assert_ne!(offbank_host("offbank.example:8443"), offbank_host("offbank.example:443"));
+        assert_ne!(offbank_host("offbank.example:8443:443"), offbank_host("offbank.example:8443"));
+        assert_ne!(offbank_host("other.example"), offbank_host("offbank.example:443"));
+        for (host, origin, accepted) in [
+            ("offbank.example", "offbank.example:443", true),
+            ("offbank.example:443", "offbank.example", true),
+            ("offbank.example:8443", "offbank.example", false),
+            ("offbank.example", "other.example:443", false),
+        ] {
+            let raw = format!("POST / HTTP/1.1\r\nHost: {host}\r\nOrigin: https://{origin}\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}");
+            assert_eq!(matches!(read_request(&mut raw.as_bytes(),host),Ok(Some(_))), accepted);
+        }
+    }
+
+    #[test]
+    fn offbank_http_rejects_ambiguous_framing_and_untrusted_origins() {
+        let request=|extra:&str|{
+            let raw=format!("POST /session HTTP/1.1\r\nHost: offbank.example:9443\r\nContent-Type: application/json\r\nContent-Length: 2\r\n{extra}\r\n{{}}");
+            read_request(&mut raw.as_bytes(),"offbank.example:9443").ok().flatten()
+        };
+        assert!(request("").is_some());
+        for path in ["/offbank/batch","/offbank/batch/lookup","/offbank/batch?override=1","/offbank/other"] {
+            let raw=format!("POST {path} HTTP/1.1\r\nHost: offbank.example:9443\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}");
+            assert_eq!(read_request(&mut raw.as_bytes(),"offbank.example:9443").ok().flatten().is_some(), matches!(path,"/offbank/batch"|"/offbank/batch/lookup"));
+        }
+        for extra in ["Content-Length: 2\r\n","Transfer-Encoding: chunked\r\n","Origin: https://other.example\r\n","Authorization: Basic abc\r\n","Host: bad\r\n"]{
+            assert!(request(extra).is_none());
+        }
+    }
+
+    #[test]
+    fn offbank_login_envelope_preserves_system_and_deadline() {
+        use base64::Engine;
+        let fixture:Value=serde_json::from_str(include_str!("../../runtime/genesis/gold/domain.json")).unwrap();
+        let row=&fixture["offbank_login"];
+        let body=nodeon::qr::login_request_body(row["system"].as_str().unwrap(),row["wallet"].as_str().unwrap()).unwrap();
+        let end=row["expires_at_ms"].as_i64().unwrap()/1000;
+        let qr=json!(nodeon::qr::SignRequestEnvelope::new(row["login_id"].as_str().unwrap().into(),end-600,end,body));
+        assert_eq!(qr["k"],1);
+        assert_eq!(qr["b"]["a"],1);
+        assert_eq!(qr["e"],end);
+        assert_eq!(qr["i"],row["login_id"]);
+        assert_eq!(base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(qr["b"]["d"].as_str().unwrap()).unwrap(),row["system"].as_str().unwrap().as_bytes());
+    }
+
+    #[test]
+    fn offbank_tls_only_exposes_authenticated_peer_and_private_cookie() {
+        let _ = rustls::crypto::ring::default_provider().install_default();
+        let server = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
+        let client = rcgen::generate_simple_self_signed(vec!["client.invalid".into()]).unwrap();
+        let mut roots=rustls::RootCertStore::empty();
+        roots.add(client.cert.der().clone()).unwrap();
+        let verifier=rustls::server::WebPkiClientVerifier::builder(roots.into())
+            .allow_unauthenticated().build().unwrap();
+        let tls=Arc::new(ServerConfig::builder().with_client_cert_verifier(verifier)
+            .with_single_cert(vec![server.cert.der().clone()],
+                rustls::pki_types::PrivatePkcs8KeyDer::from(server.key_pair.serialize_der()).into()).unwrap());
+        let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let origin=format!("https://{}",listener.local_addr().unwrap());
+        let expected=client.cert.der().clone();
+        let expected_host=listener.local_addr().unwrap().to_string();
+        let worker=std::thread::spawn(move||{
+            for authenticated in [false,true] {
+                let (stream,_)=listener.accept().unwrap();
+                serve(stream,tls.clone(),&expected_host,|req,peer|{
+                    if authenticated {
+                        assert_eq!(peer,Some(expected.as_ref()));
+                        assert_eq!(req.path,"/");
+                        assert_eq!(req.body["method"],"offbank_receipt");
+                    } else {
+                        assert!(peer.is_none());
+                        assert_eq!(req.path,"/session");
+                        assert_eq!(req.flow.as_deref(),Some("isolation"));
+                    }
+                    Some((json!({"ok":true}),None))
+                }).unwrap();
+            }
+        });
+        for authenticated in [false,true] {
+            let mut builder=reqwest::blocking::Client::builder().no_proxy().https_only(true)
+                .timeout(Duration::from_secs(6)).add_root_certificate(reqwest::Certificate::from_der(server.cert.der()).unwrap());
+            if authenticated {
+                use base64::Engine;
+                let pem=format!("-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
+                    base64::engine::general_purpose::STANDARD.encode(client.cert.der()),
+                    base64::engine::general_purpose::STANDARD.encode(client.key_pair.serialize_der()));
+                builder=builder.identity(reqwest::Identity::from_pem(pem.as_bytes()).unwrap());
+            }
+            let transport=builder.build().unwrap();
+            let reply=if authenticated {
+                transport.post(&origin).json(&json!({"method":"offbank_receipt"}))
+            } else {
+                transport.post(format!("{origin}/session")).header("cookie","__Host-offbank-flow=isolation").json(&json!({}))
+            }.send().unwrap();
+            assert_eq!(reply.status(),200);
+        }
+        worker.join().unwrap();
+    }
 }

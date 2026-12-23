@@ -1,3 +1,5 @@
+import {WindowNotice} from '../desktop/MetricHelp';
+import {sanitizeError} from '../client/tauri';
 // 显示已安装模块的图标和入口，默认启动在节点设置中管理。
 import { Fragment, useEffect, useId, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react';
 import { useApplicationUpdates } from './updateIndicator';
@@ -117,7 +119,7 @@ function DownloadEntry({ id, title, icon, platforms }: DownloadEntryProps) {
             <span>{platform}</span>
           </button>)}
         </div>
-        {state === 'unpublished' && <p role="status">{t('{{v0}}尚未正式发布，敬请期待。', { v0: t(title) })}</p>}
+        {state === 'unpublished' && <WindowNotice tone="info">{t('{{v0}}尚未正式发布，敬请期待。', { v0: t(title) })}</WindowNotice>}
       </div>
     </dialog>
   </>;
@@ -126,6 +128,7 @@ function DownloadEntry({ id, title, icon, platforms }: DownloadEntryProps) {
 export function OnAppPlatformSection() {
   const { items: updates, updateModule } = useApplicationUpdates();
   const [modules, setModules] = useState<OnAppModule[]>([]);
+  const [openError, setOpenError] = useState('');
   const [opening, setOpening] = useState<string[]>([]);
 
   useEffect(() => {
@@ -133,17 +136,18 @@ export function OnAppPlatformSection() {
     onAppApi.modules().then(items => {
       if (active) setModules(items);
     }).catch(error => {
-      console.error('读取链上应用模块失败', error);
+      setOpenError(sanitizeError(error));
     });
     return () => { active = false; };
   }, []);
 
   async function open(id: string) {
+    setOpenError('');
     setOpening(items => [...items, id]);
     try {
       await onAppApi.open(id);
     } catch (error) {
-      console.error('打开链上应用模块失败', id, error);
+      setOpenError(sanitizeError(error));
     } finally {
       setOpening(items => items.filter(item => item !== id));
     }
@@ -152,10 +156,11 @@ export function OnAppPlatformSection() {
   // 下载入口独立于已安装模块。存在私权机构时紧随其后。
   const privateIndex = modules.findIndex(module => module.id === 'private');
   const mobileEntries = mobileApps.map(app => <DownloadEntry key={app.id} {...app}
-    icon={<img alt="" src={citizenLogo} width="48" height="48" />} platforms={mobilePlatforms} />);
+    icon={<img alt="" src={citizenLogo} width="50" height="50" />} platforms={mobilePlatforms} />);
 
   return <section className="onapp-section" aria-label={t('链上应用')}>
-    <div className="onapp-modules">
+    {openError && <WindowNotice>{openError}</WindowNotice>}
+      <div className="onapp-modules">
       {modules.map((module, index) => {
         const update = updates[module.id];
         const run = () => { void (update ? updateModule(module.id) : open(module.id)); };
@@ -165,7 +170,7 @@ export function OnAppPlatformSection() {
               disabled={opening.includes(module.id) || update?.progress !== undefined} onClick={run}>
               <span className="onapp-icon" data-updating={update?.progress !== undefined || undefined}
                 style={{ '--module-progress': `${update?.progress ?? 0}%` } as CSSProperties}>
-                <img alt="" src={module.iconData} width="52" height="52" />
+                <img alt="" src={module.iconData} width="50" height="50" />
               </span>
               <span>{t(module.name)}</span>
             </button>
@@ -192,7 +197,7 @@ export function OnAppPlatformSection() {
       </div>}
       {privateIndex === -1 && mobileEntries}
       <DownloadEntry id="tuyustaff" title="途遇员工端"
-        icon={<img alt="" src={staffLogo} width="52" height="52" />} platforms={staffPlatforms} />
+        icon={<img alt="" src={staffLogo} width="50" height="50" />} platforms={staffPlatforms} />
     </div>
   </section>;
 }

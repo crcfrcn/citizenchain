@@ -6,7 +6,7 @@ use axum::{
     middleware::Next,
     response::Response,
 };
-use onstate::{AppState, api_error, authentication::login::require_admin_session};
+use nodeon::{AppState, api_error, authentication::login::require_admin_session};
 
 fn private_application_path_code(code: &str) -> bool {
     genesis::cid::code::institution_code_from_str(code)
@@ -16,7 +16,7 @@ fn private_application_path_code(code: &str) -> bool {
 
 /// 私权工作台的本地业务入口和通用认证路由。
 pub fn allows(method: &str, path: &str) -> bool {
-    if onstate::onauth::allows(method, path) { return true; }
+    if nodeon::onauth::allows(method, path) { return true; }
     match (method, path) {
         ("POST", "/api/admin/auth/logout" | "/api/admin/auth/passkey/register/begin" |
             "/api/admin/auth/passkey/register/finish" | "/api/admin/auth/passkey/assert/begin" |
@@ -50,7 +50,7 @@ pub fn allows(method: &str, path: &str) -> bool {
 
 /// 路由与机构可见范围由私权模块声明，复用的是共用机构操作。
 pub(super) fn routes() -> axum::Router<AppState> {
-    use onstate::{institution_operation, InstitutionOperation::*};
+    use nodeon::{institution_operation, InstitutionOperation::*};
     [
         ("/api/admin/own-institution", Own),
         ("/api/institutions/{cid_number}/governance", Governance),

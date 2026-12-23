@@ -1,10 +1,10 @@
-//! 公民付签名字段、合约状态与可独立核验的付款结果。
+//! 公民付签名字段与可独立核验的付款结果。
 
 use codec::{Decode, DecodeWithMemTracking, Encode, MaxEncodedLen};
 use frame_support::{traits::ConstU32, BoundedVec};
 use scale_info::TypeInfo;
 
-pub type AgreementId = [u8; 32];
+pub type PaymentId = [u8; 32];
 pub type AuthorizationId = [u8; 32];
 pub type RecipientCid = BoundedVec<u8, ConstU32<32>>;
 
@@ -118,44 +118,6 @@ pub struct InstitutionActor {
     MaxEncodedLen,
     TypeInfo,
 )]
-pub enum Interval {
-    #[codec(index = 0)]
-    Monthly,
-    #[codec(index = 1)]
-    Yearly,
-}
-
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    Encode,
-    Decode,
-    DecodeWithMemTracking,
-    MaxEncodedLen,
-    TypeInfo,
-)]
-pub enum Party {
-    #[codec(index = 0)]
-    Payer,
-    #[codec(index = 1)]
-    Recipient,
-}
-
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    Encode,
-    Decode,
-    DecodeWithMemTracking,
-    MaxEncodedLen,
-    TypeInfo,
-)]
 pub enum Failure {
     Unavailable,
     RecipientIneligible,
@@ -163,68 +125,6 @@ pub enum Failure {
     InsufficientFunds,
     FeeFailed,
     TransferFailed,
-    ScheduleExhausted,
-}
-
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    Encode,
-    Decode,
-    DecodeWithMemTracking,
-    MaxEncodedLen,
-    TypeInfo,
-)]
-pub enum Termination {
-    ByParty(Party),
-    RetryExhausted(Failure),
-    ScheduleExhausted,
-}
-
-#[derive(
-    Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, MaxEncodedLen, TypeInfo,
-)]
-pub struct Agreement<AccountId> {
-    pub payer_account_id: AccountId,
-    pub recipient_account_id: AccountId,
-    pub amount: u128,
-    pub interval: Interval,
-    pub anchor_ms: u64,
-    pub next_period: u64,
-    pub next_attempt_ms: u64,
-    pub next_attempt_block: Option<u64>,
-    pub failures: u8,
-    pub termination: Option<Termination>,
-    pub recipient_subject: RecipientSubject,
-}
-
-#[derive(
-    Clone,
-    Copy,
-    Debug,
-    PartialEq,
-    Eq,
-    Encode,
-    Decode,
-    DecodeWithMemTracking,
-    MaxEncodedLen,
-    TypeInfo,
-)]
-pub enum PaymentStatus {
-    Paid {
-        fee: u128,
-    },
-    Retrying {
-        reason: Failure,
-        next_attempt_block: u64,
-    },
-    Failed {
-        reason: Failure,
-    },
-    Cancelled,
 }
 
 #[derive(
@@ -232,12 +132,10 @@ pub enum PaymentStatus {
 )]
 pub struct Payment<AccountId> {
     pub payer_account_id: AccountId,
+    /// 成功交易的实际到账地址，已与收款主体核对。
     pub recipient_account_id: AccountId,
     pub amount: u128,
-    pub status: PaymentStatus,
-    pub attempts: u8,
+    pub fee: u128,
     pub block_number: u64,
     pub recipient_subject: RecipientSubject,
-    /// 仅在付款原子提交成功时保存实际到账地址。
-    pub credited_account_id: Option<AccountId>,
 }

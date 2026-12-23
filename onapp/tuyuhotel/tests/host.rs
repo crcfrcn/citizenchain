@@ -82,7 +82,7 @@ async fn native_kamra_checks_in_and_out_and_keeps_the_reservation_after_restart(
             port,
         })
         .unwrap();
-        let store = Store::open(&cluster.control_url(), true).unwrap();
+        let store = Store::open(&cluster.maintenance_url()).unwrap();
         (cluster, store)
     })
     .await
@@ -97,7 +97,7 @@ async fn native_kamra_checks_in_and_out_and_keeps_the_reservation_after_restart(
         scripts: Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
-            .join("platform/frappe"),
+            .join("src/frappe"),
         data: scratch.0.join("sites"),
         origin: reqwest::Url::parse(&format!("https://{name}")).unwrap(),
         certificate,
@@ -311,6 +311,7 @@ async fn native_kamra_checks_in_and_out_and_keeps_the_reservation_after_restart(
                 &"b".repeat(64),
             )
             .unwrap();
+        assert_eq!(first.name, format!("{cid}_tuyuhotel"));
         assert_ne!(first.name, second.name);
         assert!(
             postgres::Config::new()

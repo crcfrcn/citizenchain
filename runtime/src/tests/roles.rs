@@ -787,8 +787,8 @@ mod appointments {
                 person: admin_people[0].to_vec(), term_start: 0, term_end: 0,
             }]);
             let before = SystemAppointmentRequest { change: commissioner.clone(),
-                expected: crate::manage::governance_state(&frg).unwrap().hash, expires_at: u64::MAX };
-            assert_noop!(crate::manage::all_administrators(RuntimeOrigin::signed(admin_wallets[0].clone()),
+                expected: crate::Manage::governance_state(&frg).unwrap().hash, expires_at: u64::MAX };
+            assert_noop!(crate::Manage::all_administrators(RuntimeOrigin::signed(admin_wallets[0].clone()),
                 frg.clone(), admin_role.clone(), before, vec![]), ::manage::Error::<Runtime>::InvalidApprovals);
             for person in &admin_people {
                 let change = InstitutionAppointment::Administrator { previous: None, person: Some(person.to_vec()) };
@@ -801,7 +801,7 @@ mod appointments {
                 assert_ok!(PublicEntity::appoint_institution(RuntimeOrigin::signed(wallet.clone()),
                     frg.clone(), prs.clone(), lr.clone(), request, approvals));
             }
-            let state = crate::manage::governance_state(&frg).unwrap();
+            let state = crate::Manage::governance_state(&frg).unwrap();
             let request = SystemAppointmentRequest { change: commissioner, expected: state.hash, expires_at: u64::MAX };
             let approvals = (0..4).map(|index| {
                 let signer = state.signers.iter().find(|signer|
@@ -809,7 +809,7 @@ mod appointments {
                 RoleApproval { role: signer.role.clone(), signer: admin_wallets[index].clone(),
                     signature: administrators[index].sign(&system_appointment_message(&System::block_hash(0), mode, &frg, &request, signer)).0.to_vec() }
             }).collect();
-            assert_ok!(crate::manage::all_administrators(RuntimeOrigin::signed(admin_wallets[0].clone()),
+            assert_ok!(crate::Manage::all_administrators(RuntimeOrigin::signed(admin_wallets[0].clone()),
                 frg.clone(), admin_role, request, approvals));
             assert!(PublicEntity::is_active_assignment(&frg, &admin_wallets[0], ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER));
 
@@ -1030,7 +1030,7 @@ mod appointments {
             assert_ok!(apply(vec![approve(0), approve(1), approve(2)]));
             let request = |change| SystemAppointmentRequest {
                 change,
-                expected: crate::manage::governance_state(&office).unwrap().hash,
+                expected: crate::Manage::governance_state(&office).unwrap().hash,
                 expires_at: u64::MAX,
             };
             let signed = |request: &SystemAppointmentRequest, mode, indices: &[usize]| -> Vec<_> {
@@ -1042,7 +1042,7 @@ mod appointments {
             };
             let accounts = request(SystemAppointment::AccountAdministrators(people[1..4].iter().map(|p| p.to_vec()).collect()));
             let majority = GovernanceMode::LrAdministrators;
-            let assign = |proofs| crate::manage::lr_administrators(RuntimeOrigin::signed(wallets[0].clone()), office.clone(), lr.clone(), accounts.clone(), proofs);
+            let assign = |proofs| crate::Manage::lr_administrators(RuntimeOrigin::signed(wallets[0].clone()), office.clone(), lr.clone(), accounts.clone(), proofs);
             assert_noop!(assign(signed(&accounts, majority, &[0, 1])), ::manage::Error::<Runtime>::InvalidApprovals);
             assert_noop!(assign(signed(&accounts, GovernanceMode::AllAdministrators, &[0, 1, 2])), ::manage::Error::<Runtime>::InvalidApprovals);
             assert_ok!(assign(signed(&accounts, majority, &[0, 1, 2])));
@@ -1050,7 +1050,7 @@ mod appointments {
             assert_noop!(assign(signed(&accounts, majority, &[0, 1, 2])), ::manage::Error::<Runtime>::StaleAppointment);
             let clear = request(SystemAppointment::Representative(InstitutionLegalRepresentativeChange::Clear));
             let mode = GovernanceMode::AllAdministrators;
-            let appoint = |proofs| crate::manage::all_administrators(RuntimeOrigin::signed(wallets[1].clone()), office.clone(), admin.clone(), clear.clone(), proofs);
+            let appoint = |proofs| crate::Manage::all_administrators(RuntimeOrigin::signed(wallets[1].clone()), office.clone(), admin.clone(), clear.clone(), proofs);
             assert_noop!(appoint(signed(&clear, mode, &[1, 2, 3])), ::manage::Error::<Runtime>::InvalidApprovals);
             assert_ok!(appoint(signed(&clear, mode, &[1, 2, 3, 4])));
             assert!(PublicEntity::institution_of(&office).unwrap().legal_representative.is_none());
@@ -1123,7 +1123,7 @@ mod appointments {
                     family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(), person_cid: people[0].to_vec(),
                 },
                 initial: entitybase::registration::InitialInstitutionRoles {
-                    system_administrators: vec![people[1].to_vec()],
+                    system_administrators: vec![people[1].to_vec(), people[2].to_vec()],
                     account_administrators: people[..3].iter().map(|person| person.to_vec()).collect(),
                     roles: vec![InstitutionRoleMutation::Create {
                         role_name: b"Payment operator".to_vec(),
@@ -1146,6 +1146,14 @@ mod appointments {
             assert_noop!(PublicEntity::register_institution(RuntimeOrigin::signed(wallet.clone()),
                 municipal, registration.clone(), federal.clone(), officer_role.clone()),
                 publicentity::Error::<Runtime>::RegistryAuthorityDenied);
+            for count in 0..2 {
+                let mut invalid = registration.clone();
+                invalid.initial.system_administrators.truncate(count);
+                assert_noop!(register(invalid), publicentity::Error::<Runtime>::FixedRoleSeatsMismatch);
+            }
+            let mut duplicate = registration.clone();
+            duplicate.initial.system_administrators = vec![people[1].to_vec(); 2];
+            assert_noop!(register(duplicate), publicentity::Error::<Runtime>::DuplicateAssignment);
             let mut invalid = registration.clone();
             invalid.initial.account_administrators.truncate(2);
             assert_noop!(register(invalid), publicentity::Error::<Runtime>::FixedRoleSeatsMismatch);
@@ -1262,7 +1270,7 @@ mod appointments {
                     family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(), person_cid: people[0].to_vec(),
                 },
                 initial: entitybase::registration::InitialInstitutionRoles {
-                    system_administrators: vec![people[2].to_vec()],
+                    system_administrators: vec![people[1].to_vec(), people[2].to_vec()],
                     account_administrators: people[..3].iter().map(|person| person.to_vec()).collect(),
                     roles: vec![],
                 },
@@ -1275,6 +1283,16 @@ mod appointments {
             publicentity::InstitutionRegistrarByCid::<Runtime>::insert(&city, &federal);
             assert!(register_public(outside.clone(), b"Outside city").is_err());
             assert!(!publicentity::Institutions::<Runtime>::contains_key(&outside));
+            for admins in [vec![], vec![people[1].to_vec()], vec![people[1].to_vec(); 2]] {
+                let mut invalid = registration(b"Invalid roster");
+                invalid.initial.system_administrators = admins;
+                assert!(PublicEntity::register_institution(RuntimeOrigin::signed(wallets[0].clone()),
+                    public.clone(), invalid.clone(), city.clone(), officer_role.clone()).is_err());
+                assert!(PrivateEntity::register_institution(RuntimeOrigin::signed(wallets[0].clone()),
+                    private.clone(), invalid, city.clone(), officer_role.clone()).is_err());
+                assert!(!publicentity::Institutions::<Runtime>::contains_key(&public));
+                assert!(!privateentity::Institutions::<Runtime>::contains_key(&private));
+            }
             assert_ok!(register_public(public.clone(), b"Municipal public institution"));
             assert_ok!(PrivateEntity::register_institution(
                 RuntimeOrigin::signed(wallets[0].clone()), private.clone(), registration(b"Municipal private institution"),
@@ -1540,7 +1558,7 @@ mod appointments {
             let role = publicentity::RoleCodeOf::truncate_from(ADMIN.to_vec());
             let lr_role = publicentity::RoleCodeOf::truncate_from(LR.to_vec());
             let allocate = |cid: &publicentity::CidNumberOf<Runtime>, change, mode| {
-                let state = crate::manage::governance_state(cid).unwrap();
+                let state = crate::Manage::governance_state(cid).unwrap();
                 let request = SystemAppointmentRequest { change, expected: state.hash, expires_at: u64::MAX };
                 let indices: &[usize] = match mode {
                     GovernanceMode::LrAdministrators => &[5, 0, 1],
@@ -1559,10 +1577,10 @@ mod appointments {
                     RoleApproval { role: role.to_vec(), signer: wallets[i].clone(), signature }
                 }).collect();
                 match mode {
-                    GovernanceMode::LrAdministrators => crate::manage::lr_administrators(
+                    GovernanceMode::LrAdministrators => crate::Manage::lr_administrators(
                         RuntimeOrigin::signed(wallets[5].clone()), cid.clone(), lr_role.clone(), request, proofs,
                     ),
-                    GovernanceMode::AllAdministrators => crate::manage::all_administrators(
+                    GovernanceMode::AllAdministrators => crate::Manage::all_administrators(
                         RuntimeOrigin::signed(wallets[0].clone()), cid.clone(), role.clone(), request, proofs,
                     ),
                 }

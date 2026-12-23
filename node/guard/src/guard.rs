@@ -237,7 +237,7 @@ impl GenesisState {
             ("PrbBankIssue", "ProvincialBankInterest"),
             ("CitizenIssue", "CitizenIssuance"),
             ("Genesis", "GenesisPallet"),
-            ("Offchain", "OffchainTransaction"),
+            ("Offbank", runtime::OFFBANK_FROZEN_NAME),
             ("VoteEngine", "VotingEngine"),
         ] {
             let (from, to) = if frozen {
@@ -592,7 +592,7 @@ impl<I> NodeGuard<I> {
                 if let Err(reason) = crate::guard::genesis_pallet::check_genesis(&read) {
                     startup_issues.push(format!("创世固定事实校验失败:{reason:?}"));
                 }
-                let fee_prefix = sp_crypto_hashing::twox_128(b"Offchain");
+                let fee_prefix = sp_crypto_hashing::twox_128(b"Offbank");
                 if let Err(reason) = crate::guard::runtime_policy::check_imported_state(
                     entries
                         .iter()
@@ -1137,7 +1137,7 @@ impl<I> NodeGuard<I> {
         }
 
         if post_delta.contains_key(sp_storage::well_known_keys::CODE) || full_state {
-            // 候选 runtime 生效前全量复核当前/待生效清算行费率；不能只看升级块 / Candidate runtime Full review of the current/to-effective clearing bank rate before it takes effect; you can't just look at the upgrade block.
+            // 候选 runtime 生效前全量复核当前/待生效清算行费率；不能只看升级块
             // 自己触及的 key，否则新 WASM 可以把存量非法值留到后续块再激活。 / The key you touch, otherwise the new WASM can leave the illegal value of the stock to the subsequent block before activating.
             let mut fee_keys = Self::state_keys_for_prefixes(
                 &self.client,

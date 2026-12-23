@@ -581,3 +581,58 @@ fn deployed_six_field_metadata_reads_person_representatives_without_ten_field_de
     assert!(runtime::guard_institution(&raw, runtime::InstitutionLayout::Names).is_err());
     assert!(layout.read(&key, |_| Err("实际读取失败".into())).is_err());
 }
+
+#[test]
+fn manage_prefix_requires_matching_parent_and_identical_destination() {
+    let bytes = runtime::Runtime::metadata_at_version(16).unwrap();
+    let after = RuntimeStorage::from_metadata(&bytes).unwrap();
+    let mut metadata = decode_runtime_metadata(&bytes).unwrap();
+    let RuntimeMetadata::V16(view) = &mut metadata else { panic!("V16") };
+    let pallet = view.pallets.iter_mut().find(|p| p.index == 15).unwrap();
+    assert_eq!(pallet.name, "Manage");
+    pallet.name = "manage".into();
+    pallet.storage.as_mut().unwrap().prefix = "manage".into();
+    let old = RuntimeMetadataPrefixed(META_RESERVED, metadata).encode();
+    let before = RuntimeStorage::from_metadata(&old).unwrap();
+    for (table, value) in [(b"PendingGrandpaKeyChange".as_slice(), vec![1, 2]), (b":__STORAGE_VERSION__:", vec![0, 0])] {
+        let source = nodedesktop::storage::prefix(b"manage", table).to_vec();
+        let target = nodedesktop::storage::prefix(b"Manage", table).to_vec();
+        let parent = |key: &[u8]| Ok((key == source).then(|| value.clone()));
+        let orphan = BTreeMap::from([(target.clone(), Some(value.clone()))]);
+        assert!(before.transition_changes(&after, &orphan, parent).is_err());
+        let mut raw = BTreeMap::from([(source.clone(), None)]);
+        assert!(before.transition_changes(&after, &raw, parent).is_err());
+        raw.insert(target.clone(), Some(value.clone()));
+        assert!(before.transition_changes(&after, &raw, parent).unwrap().is_empty());
+        assert!(before.transition_changes(&after, &raw, |_| Ok(Some(value.clone()))).is_err());
+        raw.insert(target, Some(vec![9]));
+        assert!(before.transition_changes(&after, &raw, parent).is_err());
+    }
+}
+
+#[test]
+fn retirement_checks_bank_version_and_rejects_partial_square_cleanup() {
+    let bytes = runtime::Runtime::metadata_at_version(16).unwrap();
+    let after = RuntimeStorage::from_metadata(&bytes).unwrap();
+    let mut metadata = decode_runtime_metadata(&bytes).unwrap();
+    let RuntimeMetadata::V16(view) = &mut metadata else { panic!("V16") };
+    let pallet = view.pallets.iter_mut().find(|p| p.index == 19).unwrap();
+    pallet.name = runtime::OFFBANK_PREVIOUS_NAME.into();
+    pallet.storage.as_mut().unwrap().prefix = pallet.name.clone();
+    let before = RuntimeStorage::from_metadata(&RuntimeMetadataPrefixed(META_RESERVED, metadata).encode()).unwrap();
+    let version = |name: &[u8]| nodedesktop::storage::prefix(name, b":__STORAGE_VERSION__:").to_vec();
+    let source = version(runtime::OFFBANK_PREVIOUS_NAME.as_bytes());
+    let target = version(b"Offbank");
+    let parent = |key: &[u8]| Ok((key == source).then_some(vec![0,0]));
+    let mut changes = BTreeMap::from([(source.clone(),None),(target.clone(),Some(vec![0,0]))]);
+    assert!(before.transition_changes(&after, &changes, parent).unwrap().is_empty());
+    changes.insert(target, Some(vec![1,0]));
+    assert!(before.transition_changes(&after, &changes, parent).is_err());
+    let retired = version(runtime::RETIRED_SQUARE);
+    assert!(before.transition_changes(&after,&BTreeMap::from([(retired,None)]), |_| Ok(Some(vec![0,0]))).is_err());
+    for name in runtime::PERSONAL_VERSIONS {
+        let deletion = BTreeMap::from([(version(name),None)]);
+        assert!(before.transition_changes(&after,&deletion, |_| Ok(Some(vec![0,0]))).unwrap().is_empty());
+        assert!(before.transition_changes(&after,&deletion, |_| Ok(Some(vec![2,0]))).is_err());
+    }
+}

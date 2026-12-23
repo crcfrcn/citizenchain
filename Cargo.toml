@@ -3,8 +3,8 @@ members = [
     "cc58",
     "crates/chains",
     "crates/onpsql",
-    "onapp/platform",
-    "onapp/platform/frappe",
+    "onapp/src",
+    "onapp/src/frappe",
     "onapp/tuyuhotel",
     "onapp/tuyuticket",
     "onapp/tuyutour",
@@ -18,7 +18,8 @@ members = [
     "node/exchange",
     "node/mining",
     "node/onchain",
-    "node/offchain",
+    "node/offbank",
+    "node/on",
     "node/proposal",
     "node/multisig",
     "node/upgrade",
@@ -27,10 +28,11 @@ members = [
     "node",                                  # 链节点程序 / Chain node program
     "node/grandpa",                           # 本地覆盖的 GRANDPA voter 持久化实现 / Local coverage of GRANDPA voter persistence realization
     "node/libp2p",                 # 本地覆盖的 libp2p WebSocket 传输(经 [patch.crates-io] 生效) / Locally covered libp2p WebSocket transmission (effective through [patch.crates-io])
-    "onstate/platform",           # 链上中国公共库与宿主 / China's public library and host on the chain
+    "onstate/src",           # 链上中国宿主 / OnState host
     "onstate/registry",
     "onstate/legislation",
     "onapp/private",
+    "onapp/offbank",
     "onstate/judicial",
     "onstate/citizenpay",
     "crates/harness",             # 区块链真实验收与坏块构造测试工具（非生产路径） / Blockchain real acceptance and bad block construction test tool (non-production path)
@@ -58,7 +60,7 @@ members = [
 
     "runtime/genesis",                           # 创世模块 pallet / Genesis module pallet
 
-    "runtime/trade/offchain", # 交易-链下交易手续费模块 pallet / Transaction-off-chain transaction fee module pallet
+    "runtime/trade/offbank", # 交易-链下交易手续费模块 pallet / Transaction-off-chain transaction fee module pallet
     "runtime/trade/crosschain",
     "runtime/trade/citizenpay",
     "runtime/trade/onchain",  # 交易-链上交易手续费模块 pallet / Transaction-on-chain transaction fee module pallet

@@ -52,7 +52,22 @@ fn initial_rpc_port() -> u16 {
     }
 }
 
+/// 独立宿主只能在子进程内绑定一次本机回环入口。证书来自父进程，不能由浏览器指定。
+static HOST_RPC: OnceLock<(u16,reqwest::blocking::Client)> = OnceLock::new();
+
+pub fn bind_host_rpc(address:&str, certificate:&[u8])->Result<(),String>{
+    let raw=address.strip_prefix("wss://127.0.0.1:").ok_or("宿主必须使用节点回环 WSS 地址")?;
+    let number=raw.strip_suffix('/').unwrap_or(raw);
+    let port=number.parse::<u16>().map_err(|_|"节点端口无效")?;
+    if port==0||port.to_string()!=number||certificate.is_empty()||crate::tls::desktop_rpc_certificate().is_some(){
+        return Err("不允许覆盖节点身份".into());
+    }
+    let client=build_local_rpc_client(certificate)?;
+    HOST_RPC.set((port,client)).map_err(|_|"宿主已绑定节点".to_string())
+}
+
 pub fn current_rpc_port() -> u16 {
+    if let Some((port,_))=HOST_RPC.get(){return *port;}
     let mutex = LOCAL_RPC_PORT.get_or_init(|| Mutex::new(initial_rpc_port()));
     match mutex.lock() {
         Ok(guard) => *guard,
@@ -62,7 +77,9 @@ pub fn current_rpc_port() -> u16 {
 
 // 中文注释：桌面端只连接自己启动的回环 HTTPS RPC，端口与服务端共用同一状态。 / Chinese annotation: The desktop terminal only connects to the self-started loop HTTPS RPC, and the port shares the same state with the server.
 pub fn local_rpc_http_url() -> Result<String, String> {
-    crate::tls::desktop_rpc_certificate().ok_or_else(|| "桌面 RPC 证书尚未准备".to_string())?;
+    if HOST_RPC.get().is_none(){
+        crate::tls::desktop_rpc_certificate().ok_or_else(|| "桌面 RPC 证书尚未准备".to_string())?;
+    }
     Ok(format!("https://127.0.0.1:{}", current_rpc_port()))
 }
 
@@ -91,6 +108,7 @@ fn normalize_genesis_hash(raw: &str) -> Result<String, String> {
 }
 
 fn rpc_http_client() -> Result<&'static reqwest::blocking::Client, String> {
+    if let Some((_,client))=HOST_RPC.get(){return Ok(client);}
     if let Some(client) = LOCAL_RPC_HTTP_CLIENT.get() {
         return Ok(client);
     }

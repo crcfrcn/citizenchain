@@ -1,19 +1,17 @@
 use super::*;
 
 #[test]
-fn exports_one_shared_panel_and_registers_recipient_routes() {
+fn shared_panel_requires_recipient_session() {
     let description = CitizenPay.describe();
     assert_eq!(description.frontend_exports, ["CitizenPayPanel"]);
     assert!(description.frontend_workspace.is_none());
-    assert!(description
-        .routes
-        .iter()
-        .all(|route| route.group == "recipient"));
-    assert_eq!(description.purposes, [agreements::TERMINATE]);
+    assert_eq!(description.routes.len(), 13);
+    assert!(description.routes.iter().all(|r| r.group == "recipient"));
+    assert!(description.purposes.is_empty());
 }
 
 #[test]
-fn payout_routes_use_recipient_authority_and_leave_the_existing_chain_purpose_intact() {
+fn payout_routes_use_recipient_authority_and_have_no_retired_purposes() {
     let routes = CitizenPay.routes();
     for action in ["quote", "review", "prepare", "pack", "submit", "status"] {
         let uri = format!("/api/citizenpay/payout/{action}");
@@ -28,5 +26,45 @@ fn payout_routes_use_recipient_authority_and_leave_the_existing_chain_purpose_in
         assert_eq!(route.description.group, "recipient");
         assert_eq!(route.description.methods, ["POST"]);
     }
-    assert_eq!(CitizenPay.describe().purposes, [agreements::TERMINATE]);
+    assert!(CitizenPay.describe().purposes.is_empty());
+}
+
+#[test]
+fn recipient_routes_are_unique_and_read_endpoints_are_get_only() {
+    let routes = CitizenPay.routes();
+    let paths: std::collections::BTreeSet<_> = routes.iter().map(|r| &r.description.path).collect();
+    assert_eq!(paths.len(), routes.len());
+    for path in ["/api/citizenpay/context", "/api/citizenpay/receipts"] {
+        let route = routes.iter().find(|r| r.description.path == path).unwrap();
+        assert_eq!(route.description.methods, ["GET"]);
+        assert_eq!(route.description.group, "recipient");
+    }
+}
+
+#[test]
+fn citizenpay_routes_match_the_host_audience_and_method() {
+    use nodeon::ApplicationAudience::{Personal, Private};
+    let routes = CitizenPay.routes();
+    let mut counts = [0; 3];
+    for route in &routes {
+        let path = route.description.path.as_str();
+        assert_eq!(route.description.methods.len(), 1);
+        let method = route.description.methods[0].as_str();
+        let allowed = (Personal.allows_citizenpay(method, path), Private.allows_citizenpay(method, path));
+        if path.starts_with("/api/citizenpay/payout/") {
+            assert_eq!(allowed, (true, false));
+            counts[0] += 1;
+        } else if path.starts_with("/api/citizenpay/orgout/") {
+            assert_eq!(allowed, (false, true));
+            counts[1] += 1;
+        } else {
+            assert_eq!(allowed, (true, true));
+            counts[2] += 1;
+        }
+        for app in [Personal, Private] {
+            assert!(!app.allows_citizenpay("DELETE", path));
+            assert!(!app.allows_citizenpay(if method == "GET" { "POST" } else { "GET" }, path));
+        }
+    }
+    assert_eq!(counts, [6, 5, 2]);
 }

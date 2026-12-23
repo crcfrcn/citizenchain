@@ -27,7 +27,7 @@ mod monetary {
         assert_eq!(NATIVE_TO_ETH_RATIO, 10u64.pow(16));
         assert_eq!(100u128 * u128::from(NATIVE_TO_ETH_RATIO), 10u128.pow(18));
         assert_eq!(ONCHAIN_MIN_FEE, 10);
-        assert_eq!(OFFCHAIN_MIN_FEE, 1);
+        assert_eq!(OFFBANK_MIN_FEE, 1);
         assert_eq!(FLAT_FEE, 100);
         assert_eq!(calculate_onchain_fee(50_000), 50);
     }

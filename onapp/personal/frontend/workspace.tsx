@@ -1,13 +1,12 @@
-import { Button, ConfigProvider } from 'antd';
+import { Alert, Button, ConfigProvider, Spin } from 'antd';
 import { useEffect, useId, useState } from 'react';
-import { cidTheme } from '@citizenchain/onstate-platform/controls/cardStyles';
-import { AuthProvider, useAuthContext } from '../../../onstate/platform/frontend/auth';
-import type { PersonalAuth, PersonalIdentity } from '../../../onstate/platform/frontend/auth';
-import { LoginPage, LoginView } from '../../../node/frontend/desktop/login';
-import { notice } from '../../../onstate/platform/frontend/controls';
-import { ApplicationCitizenPayPanel as CitizenPayPanel } from '../../../onstate/platform/frontend/modules';
+import { AuthProvider, useAuthContext } from '../../../node/frontend/on/auth';
+import type { PersonalAuth, PersonalIdentity } from '../../../node/frontend/on/auth';
+import { LoginPage, LoginView } from '../../../node/frontend/on/login';
+import { cidTheme, notice } from '../../../node/frontend/on/controls';
+import { loadApplicationCitizenPayPanel } from '../../../node/frontend/on/http';
 
-import { request } from '../../../onstate/platform/frontend/http';
+import { request } from '../../../node/frontend/on/http';
 
 type PersonalAuthCheck = Omit<PersonalAuth, "accessToken"> & { familyName: string; givenName: string };
 
@@ -19,18 +18,35 @@ function personalLogout(auth: PersonalAuth): Promise<void> {
   return request('/api/personal/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${auth.accessToken}` } });
 }
 
-type PayView = 'account' | 'receipts' | 'projects';
+type PayView = 'account' | 'receipts';
 
 const personalTabs = [
   { key: 'receipts', title: '首页' },
   { key: 'account', title: '公民付' },
-  { key: 'projects', title: '收款项目' },
 ] as const;
 
 export function PersonalWorkspace({ auth }: { auth: PersonalAuth }) {
   const [{ active, visited }, setTabs] = useState({
     active: 'receipts' as PayView, visited: new Set<PayView>(['receipts']),
   });
+  const [attempt, setAttempt] = useState(0);
+  const [content, setContent] = useState<{
+    panel?: Awaited<ReturnType<typeof loadApplicationCitizenPayPanel>>;
+    failed?: boolean;
+  }>({});
+  useEffect(() => {
+    let current = true;
+    void loadApplicationCitizenPayPanel(attempt > 0).then(panel => {
+      if (current) setContent({ panel });
+    }).catch(error => {
+      if (current) {
+        console.error('装载个人公民付失败', error);
+        setContent({ failed: true });
+      }
+    });
+    return () => { current = false; };
+  }, [attempt]);
+  const Panel = content.panel;
 
   const select = (key: PayView) => {
     setTabs(current => ({
@@ -86,7 +102,13 @@ export function PersonalWorkspace({ auth }: { auth: PersonalAuth }) {
       {personalTabs.map(tab => <div key={tab.key} id={id + '-panel-' + tab.key} role="tabpanel"
         data-workspace-panel style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto' }}
         aria-labelledby={id + '-' + tab.key} aria-hidden={tab.key !== active} hidden={tab.key !== active}>
-        {visited.has(tab.key) ? <CitizenPayPanel accessToken={auth.accessToken} personalView={tab.key} /> : null}
+        {Panel && visited.has(tab.key) && <Panel accessToken={auth.accessToken} personalView={tab.key} />}
+        {!Panel && tab.key === active && (content.failed
+          ? <Alert type="error" showIcon message="公民付暂不可用" action={<Button size="small" onClick={() => {
+            setContent({});
+            setAttempt(value => value + 1);
+          }}>重试</Button>} />
+          : <div role="status" aria-label="正在加载公民付"><Spin /></div>)}
       </div>)}
     </div>
   );
@@ -123,8 +145,17 @@ function PersonalLogin() {
     }}>
       <h1 style={{ margin: 0, fontSize: 24 }}>个人应用</h1>
       <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
-        <span>个人</span><span>{header?.token === token ? header?.name : '匿名用户'}</span>
-        <Button onClick={() => {
+        <span style={{
+          display: 'inline-flex', alignItems: 'center', gap: 8,
+          fontSize: 14, fontWeight: 500, padding: '6px 16px',
+          background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.15)', borderRadius: 8,
+        }}>
+          <span>个人</span><span aria-hidden="true">·</span><span>{header?.token === token ? header?.name : '匿名用户'}</span>
+        </span>
+        <Button size="small" danger style={{
+          background: 'rgba(255,255,255,0.1)', borderColor: 'rgba(255,255,255,0.25)',
+          color: '#fca5a5', fontWeight: 500, borderRadius: 8,
+        }} onClick={() => {
           void personalLogout(personalAuth).catch(() => {});
           setPersonalAuth(null);
         }}>退出</Button>

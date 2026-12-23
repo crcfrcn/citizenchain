@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 展示并绑定或更换矿工奖励账户。 / Display and bind or replace the miner reward account.
@@ -142,8 +143,8 @@ export function RewardAccountSection({ rewardAccount, onUpdated }: Props) {
           {saving ? t("保存中...") : actionText}
         </button>
       </div>
-      {bindHint ? <p className="section-inline-hint">{t(bindHint ?? '')}</p> : null}
-      {error ? <p className="section-inline-error">{t(error ?? '')}</p> : null}
+      {bindHint ? <WindowNotice tone="info">{t(bindHint ?? '')}</WindowNotice> : null}
+      {error ? <WindowNotice>{t(error ?? '')}</WindowNotice> : null}
 
       {showAddressScan && (
         <AddressScanModal

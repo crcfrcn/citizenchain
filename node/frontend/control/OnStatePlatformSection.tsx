@@ -1,3 +1,5 @@
+import {WindowNotice} from '../desktop/MetricHelp';
+import {sanitizeError} from '../client/tauri';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 点击模块入口后由节点启动对应模块并打开系统浏览器。
@@ -26,14 +28,16 @@ const REGISTRY_HELP = [
 export function OnStatePlatformSection() {
   useTranslation();
   const { items: updates, updateModule } = useApplicationUpdates();
+  const [openError, setOpenError] = useState('');
   const [opening, setOpening] = useState<OnStateModuleId[]>([]);
 
   async function openModule(id: OnStateModuleId) {
+    setOpenError('');
     setOpening(items => [...items, id]);
     try {
       await api.openOnStateModule(id);
     } catch (error) {
-      console.error('打开链上中国模块失败', id, error);
+      setOpenError(sanitizeError(error));
     } finally {
       setOpening(items => items.filter(item => item !== id));
     }
@@ -42,6 +46,7 @@ export function OnStatePlatformSection() {
   return (
     <section className="onstate-platform-section" aria-label={t("链上中国")}>
       <section className="onstate-modules" aria-label={t("链上中国模块")}>
+        {openError && <WindowNotice>{openError}</WindowNotice>}
         <div className="onstate-module-grid">
           {[
             ...modules,

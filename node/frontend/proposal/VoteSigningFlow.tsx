@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 协调提案投票审阅、冷签响应及交易提交。 / Coordinate the voting review of proposals, cold signature response and transaction submission.
@@ -190,14 +191,14 @@ export function VoteSigningFlow({ proposalId, proposalKind, roleSigners, cidNumb
 
         {step === 'done' && (
           <div className="vote-signing-body">
-            <div className="vote-success"><p>{observed ? t("链上已记录该票") : t("已广播，等待链上票据确认")}</p>{txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}</div>
+            <div className="vote-success"><WindowNotice tone="success">{observed ? t("链上已记录该票") : t("已广播，等待链上票据确认")}</WindowNotice>{txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}</div>
             <button className="vote-signing-confirm" onClick={close}>{t("完成")}</button>
           </div>
         )}
 
         {step === 'error' && (
           <div className="vote-signing-body">
-            <div className="error">{t(error ?? '')}</div>
+            <WindowNotice>{t(error ?? '')}</WindowNotice>
             {recordError ? <p>{t("保留原记录核查，不能重新准备签名。")}</p> : pending ? <button className="vote-signing-confirm" onClick={() => void submit(pending, pending.request, pending.response, pending.binding.accountId)}>{t("恢复原会话")}</button> :
               <button className="vote-signing-confirm" onClick={() => { setError(null); setStep('select'); }}>{t("返回选择")}</button>}
           </div>

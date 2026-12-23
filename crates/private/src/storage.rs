@@ -13,6 +13,7 @@ pub struct Directory {
     handles: Vec<std::fs::File>,
 }
 impl Directory {
+    #[cfg_attr(unix, expect(unsafe_code, reason = "以父目录句柄逐级执行 mkdirat 和 openat，拒绝跟随符号链接"))]
     pub fn open(path: &Path, create: bool) -> Result<Self, String> {
         use std::path::Component;
         let path = std::path::absolute(path).map_err(|e| e.to_string())?;
@@ -92,6 +93,7 @@ impl Directory {
         })
     }
     /// 只读打开真实文件，不创建缺失密钥。 / Open a real file read-only without creating missing keys.
+    #[cfg_attr(unix, expect(unsafe_code, reason = "相对已验证的目录句柄只读打开文件，成功后由 File 独占描述符"))]
     pub fn open_file(&self, name: &str) -> Result<Option<std::fs::File>, String> {
         country_dir(Path::new(""), name)?;
         #[cfg(unix)] let result = {
@@ -133,6 +135,7 @@ impl Directory {
         Ok(())
     }
     /// 在句柄内独占新建密钥或打开稳定锁文件。 / Exclusively create keys or open a stable lock file relative to the directory.
+    #[cfg_attr(unix, expect(unsafe_code, reason = "openat 原子设置独占标志、禁止链接和 0600 权限"))]
     pub fn create_file(&self, name: &str, exclusive: bool) -> Result<std::fs::File, String> {
         country_dir(Path::new(""), name)?;
         #[cfg(unix)]
@@ -212,6 +215,7 @@ impl Directory {
 }
 
 #[cfg(unix)]
+#[expect(unsafe_code, reason = "fdopendir 接管复制的描述符，逐项复制名称后关闭目录流")]
 pub fn read_dir_names(dir_fd: std::os::fd::RawFd) -> Result<Vec<std::ffi::OsString>, String> {
     use std::ffi::{CStr, OsString};
     use std::os::unix::ffi::OsStringExt;
@@ -223,6 +227,7 @@ pub fn read_dir_names(dir_fd: std::os::fd::RawFd) -> Result<Vec<std::ffi::OsStri
         ));
     }
 
+    // 成功时仅 closedir 关闭副本，失败时仍由此处关闭副本。
     let dir_ptr = unsafe { libc::fdopendir(dup_fd) };
     if dir_ptr.is_null() {
         let err = std::io::Error::last_os_error();
@@ -238,6 +243,7 @@ pub fn read_dir_names(dir_fd: std::os::fd::RawFd) -> Result<Vec<std::ffi::OsStri
         if entry.is_null() {
             break;
         }
+        // readdir 返回的名称只借用到下次读取前，立即复制到独立存储。
         let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) };
         let bytes = name.to_bytes();
         if bytes == b"." || bytes == b".." {
@@ -257,6 +263,7 @@ pub fn read_dir_names(dir_fd: std::os::fd::RawFd) -> Result<Vec<std::ffi::OsStri
 }
 
 #[cfg(unix)]
+#[expect(unsafe_code, reason = "按父目录句柄执行不跟随链接的 fstatat、openat 和 unlinkat")]
 fn remove_child(
     parent: std::os::fd::RawFd,
     name: &std::ffi::OsStr,
@@ -282,6 +289,7 @@ fn remove_child(
             Err(e.to_string())
         };
     }
+    // fstatat 成功后才读取已初始化的 stat。
     let directory = unsafe { stat.assume_init() }.st_mode & libc::S_IFMT == libc::S_IFDIR;
     if ledger && !directory {
         return Err("linked/non-directory ledger forbidden".into());

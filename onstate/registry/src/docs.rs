@@ -62,7 +62,7 @@ pub(crate) mod handler {
             self.with_client(move |conn| {
                 let rows = conn
                     .read_rows(
-                        onstate::sql::registry_documents::LIST_CITIZEN_DOCUMENTS_SELECT,
+                        nodeon::sql::registry_documents::LIST_CITIZEN_DOCUMENTS_SELECT,
                         &[&province_code, &cid_number],
                     )
                     .map_err(|e| format!("query citizen documents failed: {e}"))?;
@@ -101,7 +101,7 @@ pub(crate) mod handler {
                     .map_err(|_| "citizen document file size too large".to_string())?;
                 let row = conn
                     .read_one(
-                        onstate::sql::registry_documents::INSERT_CITIZEN_DOCUMENT_INSERT,
+                        nodeon::sql::registry_documents::INSERT_CITIZEN_DOCUMENT_INSERT,
                         &[
                             &doc.cid_number,
                             &province_code,
@@ -137,7 +137,7 @@ pub(crate) mod handler {
             self.with_client(move |conn| {
                 let row = conn
                     .read_optional(
-                        onstate::sql::registry_documents::GET_CITIZEN_DOCUMENT_SELECT,
+                        nodeon::sql::registry_documents::GET_CITIZEN_DOCUMENT_SELECT,
                         &[&province_code, &cid_number, &doc_id],
                     )
                     .map_err(|e| format!("query citizen document failed: {e}"))?;
@@ -174,7 +174,7 @@ pub(crate) mod handler {
             self.with_client(move |conn| {
                 let affected = conn
                     .write_rows(
-                        onstate::sql::registry_documents::DELETE_CITIZEN_DOCUMENT_DELETE,
+                        nodeon::sql::registry_documents::DELETE_CITIZEN_DOCUMENT_DELETE,
                         &[&province_code, &cid_number, &doc_id],
                     )
                     .map_err(|e| format!("delete citizen document failed: {e}"))?;
@@ -185,11 +185,11 @@ pub(crate) mod handler {
 
     async fn ensure_citizen_document_scope(
         state: &AppState,
-        auth_ctx: &onstate::authentication::login::AdminAuthContext,
+        auth_ctx: &nodeon::authentication::login::AdminAuthContext,
         cid_number: &str,
     ) -> Result<CitizenRecord, axum::response::Response> {
-        onstate::authorization::rules::ensure_registry_admin(auth_ctx)?;
-        let scope = onstate::authorization::get_visible_scope(auth_ctx);
+        nodeon::authorization::rules::ensure_registry_admin(auth_ctx)?;
+        let scope = nodeon::authorization::get_visible_scope(auth_ctx);
         if !scope.can_write {
             return Err(api_error(
                 StatusCode::FORBIDDEN,
@@ -212,10 +212,10 @@ pub(crate) mod handler {
             }
         };
         let province_name =
-            onstate::cid::china::area_name_by_codes(record.province_code.as_str(), None, None)
+            nodeon::cid::china::area_name_by_codes(record.province_code.as_str(), None, None)
                 .map(|(province, _, _)| province.to_string())
                 .unwrap_or_default();
-        let city_name = onstate::cid::china::area_name_by_codes(
+        let city_name = nodeon::cid::china::area_name_by_codes(
             record.province_code.as_str(),
             Some(record.city_code.as_str()),
             None,
@@ -333,12 +333,12 @@ pub(crate) mod handler {
                     )
                 }
             };
-        if !onstate::documents::valid_file_size(file_data.len()) {
+        if !nodeon::valid_file_size(file_data.len()) {
             return api_error(StatusCode::BAD_REQUEST, 1001, "文件大小不能超过 10MB");
         }
 
         // 公民资料属于本地写，必须先消费一次性 Passkey 再创建文件或元数据。 / Citizen data is written locally, and you must first consume a one-time Passkey before creating files or metadata.
-        if let Err(resp) = onstate::authentication::passkey::require_passkey_assertion(
+        if let Err(resp) = nodeon::authentication::passkey::require_passkey_assertion(
             &state,
             &headers,
             &ctx.account_id,
@@ -403,7 +403,7 @@ pub(crate) mod handler {
                 return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "公民资料落库失败");
             }
         };
-        onstate::audit_runtime::append_audit_log(
+        nodeon::audit_runtime::append_audit_log(
             &state,
             "CITIZEN_DOCUMENT_UPLOAD",
             &ctx.account_id,
@@ -499,7 +499,7 @@ pub(crate) mod handler {
         }) else {
             return api_error(StatusCode::NOT_FOUND, 1004, "公民资料不存在");
         };
-        if let Err(resp) = onstate::authentication::passkey::require_passkey_assertion(
+        if let Err(resp) = nodeon::authentication::passkey::require_passkey_assertion(
             &state,
             &headers,
             &ctx.account_id,
@@ -523,7 +523,7 @@ pub(crate) mod handler {
                 tracing::warn!(error = %err, path = %doc.file_path, "remove citizen document file failed");
             }
         }
-        onstate::audit_runtime::append_audit_log(
+        nodeon::audit_runtime::append_audit_log(
             &state,
             "CITIZEN_DOCUMENT_DELETE",
             &ctx.account_id,
@@ -552,7 +552,7 @@ pub(crate) mod handler {
         use onpsql::db::SqlConnection;
         use super::*;
         use axum::{Extension, Router, body::to_bytes, http::Request};
-        use onstate::{institutions::IsolatedTestDb, modules::model::ModuleBusiness};
+        use nodeon::{institutions::IsolatedTestDb, modules::model::ModuleBusiness};
         use tower::ServiceExt;
 
         #[tokio::test]
@@ -562,14 +562,14 @@ pub(crate) mod handler {
             let root = PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap())
                 .join(Uuid::new_v4().to_string());
             std::fs::create_dir(&root).unwrap();
-            let cid = onstate::testing::person_for("CTZN", "registry-photo-fixture");
+            let cid = nodeon::testing::person_for("CTZN", "registry-photo-fixture");
             let institution = format!(
                 "GD001-CREG{}-000000001-2026",
                 genesis::cid::number::checksum_char_m1("GD001CREG0000000012026", false),
             );
             let institution_for_db = institution.clone();
-            let (_, city_name, _) = onstate::cid::china::area_name_by_codes("GD", Some("001"), None).unwrap();
-            let person = onstate::testing::person_cid();
+            let (_, city_name, _) = nodeon::cid::china::area_name_by_codes("GD", Some("001"), None).unwrap();
+            let person = nodeon::testing::person_cid();
             let account = format!("0x{}", "51".repeat(32));
             let token = "registry-photo-fixture-session";
             let cid_for_db = cid.clone();
@@ -598,16 +598,16 @@ pub(crate) mod handler {
                     "lastActiveAt":now.timestamp_millis()
                 });
                 let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
-                conn.write_rows(onstate::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_INSERT,
+                conn.write_rows(nodeon::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_INSERT,
                     &[&token_hash, &session]).map_err(|e| e.to_string())?;
                 for assertion in ["photo-upload", "photo-delete", "photo-write-failure"] {
                     conn.write_rows(
-                        onstate::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_INSERT_2,
+                        nodeon::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_INSERT_2,
                         &[&assertion,&person,&account_for_db,&institution,&expires],
                     ).map_err(|e| e.to_string())?;
                 }
                 conn.write_rows(
-                    onstate::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_INSERT_3,
+                    nodeon::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_INSERT_3,
                     &[&cid_for_db,&account_for_db],
                 ).map_err(|e| e.to_string())?;
                 Ok(())
@@ -622,9 +622,9 @@ pub(crate) mod handler {
                 router = router.route(&route.description.path, route.handler);
             }
             let router = router.layer(Extension(root.clone()))
-                .with_state(onstate::testing::state_for(sandbox.db.clone(), module));
+                .with_state(nodeon::testing::state_for(sandbox.db.clone(), module));
             use crate::citizens::chain_identity::TEST_CITIZEN_REGISTRAR;
-            use onstate::chain_identity::{FinalizedCidStatus, FinalizedCitizenIdentity};
+            use nodeon::chain_identity::{FinalizedCidStatus, FinalizedCitizenIdentity};
             let snapshot = FinalizedCitizenIdentity {
                 genesis_hash: [0; 32],
                 finalized_block_hash: [0; 32],
@@ -646,7 +646,7 @@ pub(crate) mod handler {
             let context = authentication::login::AdminAuthContext {
                 private_application: false,
                 wallet_epoch: "1".into(),
-                person_cid: onstate::testing::person_cid(),
+                person_cid: nodeon::testing::person_cid(),
                 account_id: account,
                 institution_cid_number: institution,
                 institution_code: "CREG".into(),
@@ -748,7 +748,7 @@ pub(crate) mod handler {
                     .await.unwrap().status(), StatusCode::NOT_FOUND);
 
                 sandbox.db.with_client(|conn| {
-                    conn.execute_batch(onstate::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_ALTER)
+                    conn.execute_batch(nodeon::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_ALTER)
                         .map_err(|e| e.to_string())
                 }).unwrap();
                 let response = router.oneshot(upload("document_type", Some("photo-write-failure"))).await.unwrap();

@@ -588,7 +588,7 @@
     "浏览推荐、关注和竞选内容，发布图文、视频与文章，管理草稿及已发布内容": "Duyệt qua nội dung chiến dịch được đề xuất, theo dõi và chiến dịch, xuất bản hình ảnh, video và bài viết, đồng thời quản lý nội dung nháp và đã xuất bản",
     "清算支付与充值交互": "Xóa tương tác thanh toán và nạp tiền",
     "清算行相关入口按当前支持的业务办理绑定、存入、取出和更换。稳定币充值须核对资产、网络、收款信息和实际付款结果；确认充值信息的签名与实际付款分别完成。": "Cổng thông tin liên quan của ngân hàng thanh toán bù trừ xử lý việc ràng buộc, gửi tiền, rút tiền và thay thế theo hoạt động kinh doanh hiện được hỗ trợ. Việc nạp tiền Stablecoin yêu cầu kiểm tra tài sản, mạng, thông tin thanh toán và kết quả thanh toán thực tế; việc xác nhận chữ ký của thông tin nạp tiền và thanh toán thực tế được hoàn thành riêng biệt.",
-    "清算解密、充值信息确认，以及已登记的发布、部署授权": "Giải mã thanh lý, xác nhận thông tin nạp tiền và ủy quyền triển khai và phát hành đã đăng ký",
+    "充值信息确认，以及已登记的发布、部署授权": "Xác nhận thông tin nạp tiền và ủy quyền triển khai và phát hành đã đăng ký",
     "源码、锁文件与": "Mã nguồn, tập tin khóa và",
     "源码与协议核对、资源准备、配置校验、发布授权与线上回读的流程": "Quy trình xác minh mã nguồn và giao thức, chuẩn bị tài nguyên, xác minh cấu hình, cho phép xuất bản và đọc lại trực tuyến",
     "源码准备": "Chuẩn bị mã nguồn",

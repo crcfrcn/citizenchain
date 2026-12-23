@@ -213,3 +213,36 @@ fn failed_settlement_does_not_consume_the_last_signature() {
         assert_eq!(Balances::free_balance(91), 120);
     });
 }
+
+
+#[test]
+fn clearing_payment_requires_the_same_registration_and_distinct_people() {
+    with_members(3, || {
+        let mut p = payment();
+        p.kind = entitybase::payment::InstitutionPaymentKind::OffbankWithdrawal {
+            registration_id: [1; 32],
+        };
+        assert_ok!(Payments::start_payment(RuntimeOrigin::signed(1), p.clone()));
+        assert_noop!(
+            Payments::sign_payment(RuntimeOrigin::signed(11), FIRST_PAYMENT_ID, p.clone()),
+            Error::<Test>::AlreadySigned
+        );
+        let mut changed = p.clone();
+        changed.kind = entitybase::payment::InstitutionPaymentKind::OffbankWithdrawal {
+            registration_id: [2; 32],
+        };
+        assert_noop!(
+            Payments::sign_payment(RuntimeOrigin::signed(2), FIRST_PAYMENT_ID, changed),
+            Error::<Test>::PaymentMismatch
+        );
+        assert_ok!(Payments::sign_payment(
+            RuntimeOrigin::signed(2),
+            FIRST_PAYMENT_ID,
+            p.clone()
+        ));
+        assert_noop!(
+            Payments::sign_payment(RuntimeOrigin::signed(3), FIRST_PAYMENT_ID, p),
+            Error::<Test>::AlreadyExecuted
+        );
+    });
+}

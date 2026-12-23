@@ -83,9 +83,21 @@ it('员工端弹窗的四个平台都只显示未发布提示', async () => {
   expect(mocks.invoke).toHaveBeenCalledTimes(1);
 });
 
+it('清算银行只通过模块标识打开管理工作台',async()=>{
+  mocks.invoke.mockImplementation(async(command:string)=>{
+    if(command==='get_onapp_modules')return [{id:'offbank',name:'清算银行',iconData:'data:image/png;base64,iVBORw0KGgo='}];
+    if(command==='open_onapp_module')return;
+    throw Error(command);
+  });
+  render(<OnAppPlatformSection/>);
+  fireEvent.click(await screen.findByRole('button',{name:'清算银行'}));
+  await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('open_onapp_module',{moduleId:'offbank'}));
+});
+
 it('公民和公民钱包紧随私权机构，两个平台分别提示对应应用未发布', async () => {
   const iconData = 'data:image/png;base64,iVBORw0KGgo=';
   mocks.invoke.mockResolvedValue([
+    { id: 'offbank', name: '清算银行', iconData },
     { id: 'personal', name: '个人应用', iconData },
     { id: 'private', name: '私权机构', iconData },
     { id: 'tuyufood', name: '途遇餐饮', iconData },
@@ -93,7 +105,11 @@ it('公民和公民钱包紧随私权机构，两个平台分别提示对应应�
   const { container } = render(<OnAppPlatformSection />);
   await screen.findByRole('button', { name: '私权机构' });
   expect([...container.querySelectorAll<HTMLButtonElement>('.onapp-open')].map(button => button.dataset.module))
-    .toEqual(['personal', 'private', 'citizenapp', 'citizenwallet', 'tuyufood', 'tuyustaff']);
+    .toEqual(['offbank', 'personal', 'private', 'citizenapp', 'citizenwallet', 'tuyufood', 'tuyustaff']);
+  for (const image of container.querySelectorAll('.onapp-icon img')) {
+    expect(image.getAttribute('width')).toBe('50');
+    expect(image.getAttribute('height')).toBe('50');
+  }
 
   const citizenLogo = screen.getByRole('button', { name: '公民' }).querySelector('img')?.getAttribute('src');
   expect(citizenLogo).toContain('citizenapp-mark.png');
@@ -748,6 +764,7 @@ it('默认启动弹窗把公民链放在公民付上方，保存单项并回读�
     { id: 'tuyufactory', name: '途遇厂家', enabled: false, fixed: false },
     { id: 'citizenchain', name: '公民链', enabled: false, fixed: false },
     { id: 'citizenpay', name: '公民付', enabled: true, fixed: true },
+    { id: 'offbank', name: '清算银行', enabled: false, fixed: false },
     { id: 'registry', name: '注册局', enabled: true, fixed: false },
     { id: 'legislation', name: '立法院', enabled: false, fixed: false },
     { id: 'judicial', name: '司法院', enabled: false, fixed: false },
@@ -781,7 +798,14 @@ it('默认启动弹窗把公民链放在公民付上方，保存单项并回读�
   expect(pay.checked).toBe(true);
   expect(pay.disabled).toBe(true);
   expect(registry.checked).toBe(true);
-  expect(dialog.getAllByRole('checkbox')).toHaveLength(12);
+  expect(dialog.getAllByRole('checkbox')).toHaveLength(13);
+  const offbank = dialog.getByRole<HTMLInputElement>('checkbox', {name:'清算行'});
+  expect(pay.parentElement?.nextElementSibling).toBe(offbank.parentElement);
+  expect(offbank.disabled || offbank.checked).toBe(false);
+  fireEvent.click(offbank);
+  await waitFor(() => expect(offbank.checked).toBe(true));
+  expect(mocks.invoke).toHaveBeenCalledWith('set_module_autostart', {moduleId:'offbank', enabled:true});
+  expect(pay.checked && pay.disabled).toBe(true);
   expect(node.parentElement?.nextElementSibling).toBe(pay.parentElement);
   expect(node.disabled).toBe(false);
   expect(node.checked).toBe(false);
@@ -844,4 +868,18 @@ it('只给新版模块显示更新，图标进入更新状态，更新完成后�
   } finally {
     now.mockRestore();
   }
+});
+
+it('工作台启动失败在入口显示原因并允许再次打开',async()=>{
+  mocks.invoke.mockImplementation(async (name:string)=>{
+    if(name==='get_onapp_modules')return [{id:'private',name:'私权机构',iconData:''}];
+    if(name==='open_onapp_module')throw Error('合成入口不可用');
+    return [];
+  });
+  const view=render(<OnAppPlatformSection/>);
+  const button=await screen.findByRole('button',{name:'私权机构'});
+  fireEvent.click(button);
+  expect((await screen.findByRole('alert')).textContent).toContain('合成入口不可用');
+  expect((button as HTMLButtonElement).disabled).toBe(false);
+  view.unmount();
 });

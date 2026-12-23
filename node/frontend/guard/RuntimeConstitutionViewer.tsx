@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 读取并展示实际Runtime宪法，隔离失败与正文并提供重试。 / Read and display the actual Runtime Constitution, isolate the failure from the text and provide a retry.
@@ -29,7 +30,7 @@ export function RuntimeConstitutionViewer() {
   if (error) {
     return (
       <section className="runtime-constitution-shell runtime-constitution-message">
-        <pre className="error">{t(error ?? '')}</pre>
+        <WindowNotice>{t(error ?? '')}</WindowNotice>
         <button type="button" onClick={load}>{t("重试")}</button>
       </section>
     );

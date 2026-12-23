@@ -49,6 +49,18 @@ void reviewCommon() {
   );
   final service = QrReviewService(context: context);
   final account = '0x${'01' * 32}';
+  test('每个已登记动作按声明提供唯一且可显示的必需字段', () {
+    final required = GeneratedQrActionRegistry.requiredFieldsByCode;
+    expect(required.keys, unorderedEquals(GeneratedQrActionRegistry.actionKeyByCode.keys));
+    for (final row in required.entries) {
+      expect(row.value.toSet(), hasLength(row.value.length), reason: '${row.key}');
+      expect(row.value.every(GeneratedQrActionRegistry.hasFieldLabel), isTrue);
+    }
+    for (final code in [33, 0x1700]) {
+      expect(required[code], containsAll(['recipient_kind', 'recipient_account_id']));
+    }
+  });
+
   test('机构逐笔签名审阅完整付款对象和大整数请求号', () {
     final cid = utf8.encode('ZS001-FRG07-249474503-2026');
     final payload = Uint8List.fromList([
@@ -68,7 +80,10 @@ void reviewCommon() {
     expect(result.decoded!.fields['proposal_id'], (BigInt.one << 127).toString());
     expect(result.decoded!.fields['actor_cid_number'], utf8.decode(cid));
     expect(result.decoded!.fields['institution_account_id'], account);
-    expect(result.decoded!.fields['beneficiary_account_id'], '0x${'02' * 32}');
+    expect(result.entries.where((e) => e.value == account).map((e) => e.key),
+        ['signer_public_key', 'institution_account_id']);
+    expect(result.entries.singleWhere((e) => e.key == 'actor_cid_number').label, '操作机构身份CID号');
+    expect(result.decoded!.fields['recipient_account_id'], '0x${'02' * 32}');
   });
 
   test('本地岗位签署完整显示节点变更并拒绝尾随数据', () {
@@ -125,6 +140,95 @@ void reviewCommon() {
     requestId: 'shared-review-test',
     expiresAt: DateTime.now().millisecondsSinceEpoch ~/ 1000 + maxQrRequestLifetimeSeconds,
   );
+  test('普通转账仅列实际字段，签名账户去重，展示清单不可改写', () {
+    final input = request();
+    final result = service.verifyPayload(input);
+    final rows = result.entries;
+    expect(rows.map((e) => e.key), [
+      'action_type', 'genesis_hash', 'signer_public_key', 'recipient_account_id',
+      'amount_yuan', 'fee_yuan', 'spec_version', 'transaction_version', 'fee_policy',
+    ]);
+    expect(rows.first.value, result.actionLabel);
+    expect(rows[1].value, '0x${'11' * 32}');
+    expect(rows[2].value, account);
+    expect(rows[3].value, '0x${'02' * 32}');
+    expect(rows.map((e) => e.label), contains('收款账户'));
+    expect(() => rows.clear(), throwsUnsupportedError);
+    expect(result.decoded!.fields['remark'], '');
+    expect(service.verifyPayload(input, accountId: '0x${'03' * 32}').entries, isEmpty);
+    final digest = service.verifyPayload(request(action: 7, payload: Uint8List(32)));
+    expect(digest.entries.map((e) => e.key), ['action_type', 'signer_public_key', 'wasm_hash']);
+  });
+
+  test('跨链按目标前缀显示收款人，未登记目标保留原地址，发行精度独立', () {
+    final local = _OffbankNetwork();
+    final target = _OffbankNetwork(byte: 34, prefix: 23, title: '目标');
+    final issuer = _OffbankNetwork(byte: 51, prefix: 24, title: '发行', tokenDecimals: 3);
+    final networks = {for (final n in [local, target, issuer]) n.genesisHash: n};
+    final reviewer = QrReviewService(context: ReviewContext(
+      // 模拟宿主对未知目标错误返回本链，审阅层仍须拒用错误前缀。
+      networkByGenesis: (hash) => networks[hash] ?? local, encodeAddress: encodeCc58Address,
+    ));
+    for (final known in [true, false]) {
+      final raw = Uint8List.fromList([
+        28, 2, ...List.filled(32, known ? 34 : 68), ...List.filled(32, 51),
+        ...List.filled(32, 2), ...List.filled(16, 255),
+        ...List.filled(8, 255), ...transfer().sublist(51),
+      ]);
+      final input = request(action: 0x1c02, payload: raw);
+      final result = reviewer.verifyPayload(input);
+      expect(result.canSign, isTrue, reason: result.rejectReason);
+      final values = {for (final e in result.entries) e.key: e.value};
+      expect(values.keys.take(6), ['action_type', 'genesis_hash', 'destination_genesis_hash',
+        'asset_origin', 'signer_public_key', 'recipient_account_id']);
+      expect(values['asset_origin'], issuer.title);
+      expect(values['destination_genesis_hash'], known ? target.title : '0x${'44' * 32}');
+      expect(values['signer_public_key'], encodeCc58Address(List.filled(32, 1), 42));
+      expect(values['recipient_account_id'], known
+          ? encodeCc58Address(List.filled(32, 2), 23) : '0x${'02' * 32}');
+      expect(values['transfer_amount'], contains('340282366920938463463374607431768211.455'));
+      expect(values['expires_at'], contains('18446744073709551615'));
+      expect(values.containsKey('asset_description'), isFalse);
+      expect(qrSigningBytes(input, accountId: account), raw);
+    }
+  });
+
+  test('广场秒和毫秒期限按封套核对同一时刻，不改变原始整数', () {
+    final end = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 240;
+    List<int> text(String s) => [
+      if (s.length < 64) s.length << 2 else ...[((s.length << 2) | 1) & 255, s.length >> 6],
+      ...ascii.encode(s),
+    ];
+    final times = <String>{};
+    for (final n in [end, end * 1000]) {
+      final bytes = Uint8List.fromList([
+        ...text('delete_account'), ...text(account), ...text('challenge'),
+        ...(ByteData(8)..setUint64(0, n, Endian.little)).buffer.asUint8List(),
+      ]);
+      final result = service.verifyPayload(SignReviewRequest(action: QrActions.squareAccountAction,
+          payloadBytes: bytes, signerAccountId: account, expiresAt: end));
+      expect(result.canSign, isTrue, reason: result.rejectReason);
+      expect(result.decoded!.fields['expires_at'], n.toString());
+      expect(result.entries.where((e) => e.key == 'action_type'), hasLength(1));
+      times.add(result.entries.singleWhere((e) => e.key == 'expires_at').value);
+    }
+    expect(times, hasLength(1));
+    expect(times.single, matches(RegExp(r'\d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC[+-]\d\d:\d\d')));
+  });
+
+  test('投票意见只翻译展示值，签入的布尔值保持不变', () {
+    for (final approve in [true, false]) {
+      final input = request(action: 0x1400, payload: Uint8List.fromList([
+        20, 0, 1, ...List.filled(15, 0), 1, 8, ...ascii.encode('LR'),
+        approve ? 1 : 0, ...transfer().sublist(51),
+      ]));
+      final result = service.verifyPayload(input);
+      expect(result.canSign, isTrue, reason: result.rejectReason);
+      expect(result.entries.singleWhere((e) => e.key == 'approve').value, approve ? '赞成' : '反对');
+      expect(result.decoded!.fields['approve'], approve.toString());
+    }
+  });
+
   test('完整转账显示所有登记字段，签名仍使用原完整载荷', () {
     final input = request();
     final review = service.verifyPayload(input, accountId: account);
@@ -165,6 +269,8 @@ void reviewCommon() {
     expect(review.actionLabel, 'Transfer');
     expect(review.decoded!.summary, contains('Transfer 1234 (base units) native asset'));
     expect(review.decoded!.summary, contains('memo: Keep {arg0} 原文'));
+    expect(review.entries.first.value, 'Transfer');
+    expect(review.entries.singleWhere((e) => e.key == 'remark').value, 'Keep {arg0} 原文');
     for (final key in ['account_id', 'recipient_account_id', 'remark', 'genesis_hash']) {
       expect(review.decoded!.fields[key], reference.decoded!.fields[key]);
     }
@@ -191,6 +297,7 @@ void reviewCommon() {
     for (final (system, label) in [
       ('onstate', '链上中国平台'),
       ('https://private.crcfrcn.com', '私权机构工作台'),
+      ('https://offbank.crcfrcn.com', '清算行经营工作台'),
       ('https://personal.crcfrcn.com', '个人应用'),
     ]) {
       final input = request(
@@ -211,6 +318,8 @@ void reviewCommon() {
       );
     }
     for (final invalid in [
+      'https://offbanks.crcfrcn.com',
+      'https://offbank.crcfrcn.com.evil.invalid',
       'https://private.crcfrcn.com/',
       'https://private.crcfrcn.com.evil.invalid',
       'onstate|https://personal.crcfrcn.com',
@@ -405,7 +514,7 @@ void reviewCitizenRegistration() {
 }
 
 void reviewInstitutionRegistration() {
-  test('自主注册审阅 Runtime 31:7 金标、上级和当前资料', () {
+  test('自主注册审阅 Runtime 31:7 金标并拒绝股份公司与分支', () {
     final fixtures = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
     for (final name in ['self_registration', 'self_registration_minimum']) {
       final call = (fixtures[name] as Map)['expected_call_data_hex'] as String;
@@ -414,10 +523,14 @@ void reviewInstitutionRegistration() {
       const context = ReviewContext(networkByGenesis: _noNetwork, encodeAddress: _unusedAddress);
       final decoded = PayloadDecoder.decode('$call$tail', expectedAction: 'self_registration', context: context);
       expect(QrActions.isChainAction(0x1f07), isTrue);
-      expect(decoded?.fields['cid_number'], 'GD001-UNIN5-376193214-2026');
+      expect(decoded?.fields['cid_number'], 'GD001-SFLP3-446948617-2026');
       expect(decoded?.fields['registry_scope'], 'GD001');
-      expect(decoded?.fields['institution_code'], 'UNIN');
-      expect(decoded?.fields['parent_cid_number'], 'GD001-SFGQ6-535265949-2026');
+      expect(decoded?.fields['institution_code'], 'SFLP');
+      expect(decoded?.fields.containsKey('parent_cid_number'), isFalse);
+      for (final forbidden in ['GD001-UNIN5-376193214-2026', 'GD001-SFGF0-376193214-2026']) {
+        final altered = call.replaceFirst(hex(utf8.encode('GD001-SFLP3-446948617-2026')).substring(2), hex(utf8.encode(forbidden)).substring(2));
+        expect(PayloadDecoder.decode('$altered$tail', expectedAction: 'self_registration', context: context), isNull);
+      }
       expect(decoded?.fields['representative_person_cid'], 'CN220-CTZN2-198805200-2026');
       expect(decoded?.fields['governance_detail'], contains('CN951-CTZN1-539598435-2026'));
       expect(PayloadDecoder.decode('$call$tail', expectedAction: 'register_private_institution', context: context), isNull);
@@ -567,11 +680,301 @@ void reviewInstitutionRegistration() {
   });
 }
 
+class _OffbankNetwork implements ReviewNetwork {
+  _OffbankNetwork({int byte = 17, int prefix = 42, this.title = 'fixture', this.tokenDecimals = 2})
+      : genesisHash = hex(List.filled(32, byte)), cc58Format = prefix;
+  @override final String genesisHash;
+  @override String get id => 'fixture';
+  @override String get name => id;
+  @override final String title;
+  @override String get countryCode => 'CN';
+  @override Map<String,String> get countryName => const {};
+  @override final int cc58Format;
+  @override String get tokenSymbol => '元';
+  @override final int tokenDecimals;
+}
+
 void reviewCitizenPay() {
+  test('银行登录只允许指定链、银行、钱包和短期挑战，签名保持 QR_V1 原文', () {
+    final doc = jsonDecode(File('../../runtime/genesis/gold/domain.json').readAsStringSync());
+    final row = doc['offbank_login'];
+    final wallet = row['wallet'] as String;
+    final system = row['system'] as String;
+    final network = _OffbankNetwork();
+    final service = QrReviewService(context: ReviewContext(
+      networkByGenesis: (hash) => hash == network.genesisHash ? network : null,
+      encodeAddress: _unusedAddress));
+    SignReviewRequest login(String target, int end, {String? id}) => SignReviewRequest(
+      action: 1, signerAccountId: wallet, payloadBytes: Uint8List.fromList(utf8.encode(target)),
+      expiresAt: end, requestId: id ?? row['login_id']);
+    final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+    final result = service.verifyPayload(login(system, now+300));
+    expect(result.canSign, isTrue);
+    expect(result.entries.map((e) => e.key), [
+      'action_type', 'genesis_hash', 'signer_public_key', 'system',
+      'offbank_cid_number', 'expires_at', 'login_scope',
+    ]);
+    expect(result.entries.singleWhere((e) => e.key == 'expires_at').value, contains(' UTC'));
+    expect(result.decoded!.fields['login_scope'], '仅查询和准备办理');
+    expect(result.decoded!.fields['offbank_cid_number'], system.split('/').last);
+    expect(hex(qrSigningBytes(login(system, row['expires_at_ms'] ~/ 1000), accountId: wallet)),
+        '0x${row['message_hex']}');
+    for (final bad in [login(system, now), login(system, now+610), login(system, now+10, id:'AB'*32),
+      login('$system/', now+10), login(system.replaceFirst('0x11','0x22'),now+10),
+      login(system.replaceFirst('SFGF','CTZN'),now+10),login('https://offbank.example',now+10)]) {
+      expect(service.verifyPayload(bad).canSign, isFalse);
+    }
+  });
+  test('持续授权、撤销和单次付款逐字节核对金标，拒绝错动作和非法资金原文', () {
+    final doc=jsonDecode(File('../../runtime/genesis/gold/domain.json').readAsStringSync()) as Map;
+    const context=ReviewContext(networkByGenesis:_noNetwork,encodeAddress:_unusedAddress);
+    for (final row in [...doc['vectors'],...doc['mandate_vectors'],...doc['payment_vectors']]) {
+      if (!['0x27','0x28','0x29'].contains(row['op_tag'])) continue;
+      final cancel=row['op_tag']=='0x28';
+      final single=row['op_tag']=='0x29';
+      final action=single?35:cancel?34:33;
+      final text=row['scale_payload_hex'] as String;
+      final bytes=Uint8List.fromList([for(var i=0;i<text.length;i+=2) int.parse(text.substring(i,i+2),radix:16)]);
+      final key=QrActions.actionKeyForCode(action)!;
+      final decoded=PayloadDecoder.decode(hex(bytes),expectedAction:key,context:context)!;
+      final chain = _OffbankNetwork();
+      final liveBytes = Uint8List.fromList(bytes);
+      final deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 240;
+      ByteData.sublistView(liveBytes).setUint64(bytes.length - 8, deadline * 1000 + 123, Endian.little);
+      final accepted = QrReviewService(context: ReviewContext(
+        networkByGenesis: (h) => h == chain.genesisHash ? chain : null,
+        encodeAddress: encodeCc58Address,
+      )).verifyPayload(SignReviewRequest(action: action, payloadBytes: liveBytes,
+          signerAccountId: hex(List.filled(32, 161)), expiresAt: deadline));
+      expect(accepted.canSign, isTrue, reason: accepted.rejectReason);
+      final keys = accepted.entries.map((e) => e.key).toList();
+      expect(keys.toSet(), hasLength(keys.length));
+      expect(keys, containsAll(GeneratedQrActionRegistry.requiredFieldsByCode[action]!));
+      expect(keys, isNot(contains('citizenpay_expected_signer')));
+      expect(keys.last, cancel ? 'valid_until_ms' : 'funding_scope');
+      expect(accepted.entries.singleWhere((e) => e.key == 'valid_until_ms').value, contains('.123 UTC'));
+      if (action == 33) {
+        expect(accepted.entries.singleWhere((e) => e.key == 'payer_cid').label, '付款方身份CID号');
+        expect(keys.indexOf('recipient_cid_number'), lessThan(keys.indexOf('payer_account_id')));
+        expect(keys.indexOf('amount_yuan'), lessThan(keys.indexOf('max_fee_yuan')));
+      }
+      if (single) {
+        expect(decoded.fields['funding_scope'], '仅本次付款');
+        expect(decoded.fields['offbank_cid_number'] != decoded.fields['recipient_offbank_cid'], row['name']=='cross_offbank');
+        expect(decoded.fields.containsKey('request_id'), isTrue);
+        expect(decoded.fields.containsKey('authorization_id'), isFalse);
+        final network = _OffbankNetwork();
+        final end = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 300;
+        final live = Uint8List.fromList(bytes);
+        ByteData.sublistView(live).setUint64(live.length-8,end*1000,Endian.little);
+        final service = QrReviewService(context:ReviewContext(
+          networkByGenesis:(h)=>h == network.genesisHash ? network : null, encodeAddress:_unusedAddress));
+        bool allow(Uint8List raw,int expiry) => service.verifyPayload(SignReviewRequest(
+          action:35,payloadBytes:raw,signerAccountId:hex(List.filled(32,161)),expiresAt:expiry)).canSign;
+        expect(allow(live,end),isTrue);
+        expect(allow(live,end+1),isFalse);
+        expect(allow(live,end-400),isFalse);
+        expect(allow(Uint8List.fromList(live)..[0]=22,end),isFalse);
+        expect(allow(Uint8List.fromList(live)..fillRange(live.length-40,live.length-8,0),end),isFalse);
+      } else if (!cancel) {
+        final scope = decoded.reviewFields['funding_scope'];
+        expect(scope, contains('可撤销'));
+        expect(scope, contains('每次固定金额'));
+        expect(scope, contains('不限制扣款次数、周期或累计金额'));
+        expect(scope, contains('请求截止时间仅限制本次提交'));
+        final altered=Uint8List.fromList(bytes)..[bytes.length-9]=2;
+        expect(PayloadDecoder.decode(hex(altered),expectedAction:key,context:context),isNull);
+        expect(decoded.fields['recipient_kind'],row['op_tag']=='0x27' && row['name']=='OP_SIGN_CITIZENPAY_AUTHORIZE'?'机构':'个人');
+      }
+      final wallet=hex(List.filled(32,161));
+      final request=SignReviewRequest(action:action,payloadBytes:bytes,signerAccountId:wallet,expiresAt:1896048300);
+      expect(hex(qrSigningBytes(request,accountId:wallet)), '0x${row['message_hex']}');
+      expect(()=>qrSigningBytes(request,accountId:hex(List.filled(32,1))),throwsFormatException);
+      for (final wrong in [bytes.sublist(0,32),[...bytes,0],bytes.sublist(1)]) {
+        expect(PayloadDecoder.decode(hex(wrong),expectedAction:key,context:context),isNull);
+      }
+      for (final other in [33, 34, 35].where((code) => code != action)) {
+        expect(PayloadDecoder.decode(hex(bytes), expectedAction: QrActions.actionKeyForCode(other),
+            context: context), isNull);
+      }
+      // 创世哈希后紧跟付款行 CID。拒绝非法银行和非最短 SCALE 长度。
+      final length = bytes[32] >> 2;
+      final idStart = bytes.length - 32 - 8 - (action == 33 ? 1 : 0);
+      for (final invalid in <List<int>>[
+        Uint8List.fromList(bytes)..[33] = 0,
+        [...bytes.take(32), (length << 2) | 1, 0, ...bytes.skip(33)],
+        Uint8List.fromList(bytes)..fillRange(idStart, idStart + 32, 0),
+        bytes.sublist(0, bytes.length - 1),
+        if (!cancel) ...[
+          // 编号前依次为本金与费用上限，均为小端 u128。
+          Uint8List.fromList(bytes)..fillRange(idStart - 32, idStart - 16, 0),
+          Uint8List.fromList(bytes)..fillRange(idStart - 16, idStart, 255),
+        ],
+      ]) {
+        expect(PayloadDecoder.decode(hex(invalid), expectedAction: key, context: context),
+            isNull, reason: row['name'] as String);
+      }
+    }
+  });
   final context = ReviewContext(
     networkByGenesis: (_) => null,
     encodeAddress: (_, _) => '',
   );
+  // 清算行签名长度按 SCALE Compact 编码，超过 255 的值也必须逐字节写入。
+  List<int> vec(String text) => [text.length << 2, ...text.codeUnits];
+  List<int> le(int value, int width) => List.generate(width, (i) => (value >> (8 * i)) & 0xff);
+  final offbank = vec('AH001-SCB0N-202605010-2026');
+  final role = vec('OFFBANK_OPERATOR');
+  final genesis = List<int>.filled(32, 0x49);
+  DecodedPayload? decode(List<int> call) {
+    final raw = [...call, 0, 4, 0, 0, ...le(13, 4), ...le(12, 4), ...genesis, ...genesis, 0];
+    return PayloadDecoder.decode('0x${raw.map((b) => b.toRadixString(16).padLeft(2, '0')).join()}',
+        context: context);
+  }
+
+  test('清算登记联署的链、到期时间及签名域与 Runtime 逐字节一致', () {
+    final network=_OffbankNetwork();
+    final wallet=hex(List.filled(32,1));
+    final service=QrReviewService(context:ReviewContext(
+      networkByGenesis:(h)=>h==network.genesisHash?network:null,encodeAddress:_unusedAddress));
+    SignReviewRequest request(int expiry,int envelope) => SignReviewRequest(action:36,
+      signerAccountId:wallet, expiresAt:envelope, payloadBytes:Uint8List.fromList([
+        ...List.filled(32,17),19,7,...offbank,...vec('LR'),...List.filled(32,1),
+        ...vec('12D3KooW12345678901234567890123456789012345678'),...vec('offbank.example'),216,38,
+        0,225,245,5,...List.filled(12,0),...List.filled(32,7),
+        for(var i=0;i<8;i++) (expiry>>(8*i))&255,1,0,0,0,...vec('LR'),...vec('CN220-CTZN2-198805200-2026')]));
+    expect(hex(qrSigningBytes(request(1900000000,1900000000),accountId:wallet)), '0x1ea8ce7b02b48f9e1fdb8ef8f35361b91e2c0cd4ee7ede4452535d2e9ec642a7');
+    final end=DateTime.now().millisecondsSinceEpoch~/1000+300;
+    expect(service.verifyPayload(request(end,end)).canSign,isTrue);
+    expect(service.verifyPayload(request(end,end+1)).canSign,isFalse);
+    expect(service.verifyPayload(request(end-400,end-400)).canSign,isFalse);
+  });
+
+  test('清算注销联署原文及全额归主账户金标，禁止替换收款人和复用登记签名',(){
+    final network=_OffbankNetwork();
+    final service=QrReviewService(context:ReviewContext(networkByGenesis:(h)=>h==network.genesisHash?network:null,encodeAddress:_unusedAddress));
+    final payer=hex(List.filled(32,1));
+    final cid=vec('GD001-SFGF0-123456789-2026');
+    final source=[183, 117, 111, 93, 148, 238, 103, 158, 243, 199, 76, 229, 120, 245, 68, 230, 150, 54, 37, 113, 224, 137, 10, 156, 213, 26, 180, 80, 212, 233, 138, 153];
+    final main=[230, 183, 201, 71, 199, 162, 15, 158, 25, 45, 237, 121, 40, 231, 146, 207, 90, 128, 155, 136, 191, 174, 66, 122, 82, 98, 138, 218, 192, 17, 127, 201];
+    List<int> value(int v,int size)=>[for(var i=0;i<size;i++)(v>>(i*8))&255];
+    SignReviewRequest request(int expiry,{int action=37,bool swap=false})=>SignReviewRequest(
+      action:action,signerAccountId:payer,expiresAt:expiry,payloadBytes:Uint8List.fromList([
+        ...List.filled(32,17),19,9,...cid,...vec('LR'),...List.filled(32,1),
+        ...vec('12D3KooW12345678901234567890123456789012345678'),...vec('offbank.example'),216,38,
+        ...List.filled(32,3),...source,...(swap?List.filled(32,5):main),...value(99999991,16),
+        ...List.filled(32,7),...value(expiry,8),1,0,0,0,...vec('LR'),...vec('CN220-CTZN2-198805200-2026')]));
+    expect(hex(qrSigningBytes(request(1900000000),accountId:payer)),'0xfb0ba12e523b23e3462476c9f3934d4ebad51d0c4934546a0b9ef532ffed91eb');
+    final end=DateTime.now().millisecondsSinceEpoch~/1000+300;
+    final result=service.verifyPayload(request(end));
+    expect(result.canSign,isTrue,reason:result.rejectReason);
+    expect(result.decoded?.fields['recipient_account_id'],hex(main));
+    expect(service.verifyPayload(request(end,swap:true)).canSign,isFalse);
+    expect(service.verifyPayload(request(end,action:36)).canSign,isFalse);
+    expect(service.verifyPayload(request(end-400)).canSign,isFalse);
+    List<int> seat(int id)=>[...vec('SYSTEM_ADINISTRATOR'),...List.filled(32,id),1,1,...List.filled(64,7)];
+    DecodedPayload? read(List<int> call)=>PayloadDecoder.decode(hex([...call,0,4,0,0,...le(13,4),...le(12,4),...genesis,...genesis,0]),
+      context:context.withNetwork(network));
+    final old=[19,9,...cid,...vec('SYSTEM_ADINISTRATOR')];
+    final call=[...old,...value(99999991,16),...List.filled(32,7),...value(end,8),8,...seat(1),...seat(2)];
+    expect(read(old),isNull);
+    expect(read(call)?.fields['recipient_account_id'],hex(main));
+    expect(read([...call,0]),isNull);
+    for(final action in [0,1]){
+      final withdraw=[17,action,if(action==1)...le(7,16),5,...List.filled(32,3),...cid,...source,...main,...le(100,16),0];
+      expect(read(withdraw)?.summary,contains('清算行经营提款'));
+      expect(read([...withdraw,1]),isNull);
+      expect(read([...withdraw]..[withdraw.length-81]^=1),isNull);
+    }
+  });
+
+  test('清算注册必须完整展示注资并拒绝缺席及截断', () {
+    List<int> seat(String role, int wallet) => [...vec(role),...List.filled(32,wallet),1,1,...List.filled(64,7)];
+    final prefix = [19,7,...offbank,...vec('LR'),...vec('12D3KooW12345678901234567890123456789012345678'),
+      ...vec('offbank.example'),216,38];
+    final tail = [...List.filled(32,1),...le(90,8),8,...seat('LR',1),...seat('SYSTEM_ADINISTRATOR',2)];
+    final call = [...prefix,0,225,245,5,...List.filled(12,0),...tail];
+    expect(decode(call)?.action,'register_offbank');
+    expect(decode([...prefix,255,224,245,5,...List.filled(12,0),...tail]),isNull);
+    expect(decode(call.sublist(0,call.length-1)),isNull);
+    expect(decode(prefix),isNull);
+  });
+
+  test('零钱包开户、充值、提现及销户严格核对字段边界', () {
+    List<int> approval(int fee, [int size = 64]) => [
+      ...le(2, 8), ...le(3, 8), ...le(fee, 16), ...le(90, 4), ...role,
+      ...List.filled(32, 7), ...le(size * 4 + 1, 2), ...List.filled(size, 8),
+    ];
+    for (final row in [
+      ([19, 0, ...offbank, ...le(0, 16)], 'open_offbank'),
+      ([19, 0, ...offbank, ...le(100, 16)], 'open_offbank'),
+      ([19, 1, ...offbank, ...le(100, 16)], 'deposit_offbank'),
+      ([19, 2, ...offbank, ...le(100, 16), ...approval(1)], 'withdraw_offbank'),
+      ([19, 3, ...offbank, ...approval(0)], 'close_offbank'),
+    ]) {
+      final review = decode(row.$1);
+      expect(review?.action, row.$2);
+      expect(review?.fields['offbank_cid_number'], 'AH001-SCB0N-202605010-2026');
+      if (row.$1[1] >= 2) {
+        expect(review?.fields['withdraw_id'], '3');
+        expect(review?.fields['approval_height'], '90');
+        final result = QrReviewService(context: context).verifyPayload(SignReviewRequest(
+          action: (19 << 8) | row.$1[1], signerAccountId: hex(genesis), expiresAt: 1900000000,
+          payloadBytes: Uint8List.fromList([...row.$1, ...transfer().sublist(51)]),
+        ));
+        expect(result.canSign, isTrue, reason: result.rejectReason);
+        expect(result.entries.singleWhere((e) => e.key == 'approval_height').value, '90');
+      }
+      expect(decode([...row.$1, 255]), isNull);
+      expect(decode(row.$1.sublist(0, row.$1.length - 1)), isNull);
+    }
+    for (final size in [63, 64, 65, 3309, 5260, 5261, 5262]) {
+      final valid = size == 64 || size == 5261;
+      expect(decode([19, 2, ...offbank, ...le(100, 16), ...approval(1, size)]) != null, valid);
+      expect(decode([19, 3, ...offbank, ...approval(0, size)]) != null, valid);
+    }
+    expect(decode([19, 1, ...offbank, ...le(0, 16)]), isNull);
+    expect(decode([19, 3, ...offbank, ...approval(1)]), isNull);
+    expect(decode([19, 6, ...le(35, 4)]), isNull);
+  });
+
+  test('结算按项审阅并拒绝重复地址、错误签名长度和尾随数据', () {
+    final header = [19, 4, ...offbank, ...role, ...genesis, ...le(1, 8), ...genesis];
+    final item = [1, ...vec('CN220-CTZN2-198805200-2026'), ...genesis, ...le(100, 16), ...le(2, 16)];
+    final signature = [1, 1, ...List.filled(64, 7)];
+    for (final size in [64, 65, 3309, 5260, 5261, 5262]) {
+      final data = [...header, 4, ...item, ...le(size * 4 + 1, 2), ...List.filled(size, 7)];
+      expect(decode(data) != null, size == 64 || size == 5261);
+    }
+    final call = [...header, 4, ...item, ...signature];
+    expect(decode(call)?.fields['batch_items'], contains('CN220-CTZN2-198805200-2026'));
+    expect(decode([...header, 8, ...item, ...item, ...signature]), isNull);
+    expect(decode([...header, 4, ...item, 0]), isNull);
+    expect(decode([...call, 255]), isNull);
+  });
+
+  test('19:4 纯手续费只允许本行 0x07 地址、正费用和已知网络', () {
+    final cid = vec('GD001-SFGF0-123456789-2026');
+    final address = [183, 117, 111, 93, 148, 238, 103, 158, 243, 199, 76, 229, 120, 245, 68, 230, 150, 54, 37, 113, 224, 137, 10, 156, 213, 26, 180, 80, 212, 233, 138, 153];
+    final oldPay = [171, 130, 76, 91, 118, 82, 132, 201, 225, 175, 141, 66, 228, 81, 39, 141, 89, 97, 80, 88, 168, 88, 102, 145, 124, 204, 218, 249, 86, 184, 213, 202];
+    final header = [19,4,...cid,...role,...genesis,...le(1,8),...genesis,4];
+    List<int> build(int kind,List<int> target,List<int> wallet,int fee) => [
+      ...header,kind,...target,...wallet,...le(0,16),...le(fee,16),1,1,...List.filled(64,7)
+    ];
+    DecodedPayload? read(List<int> call) {
+      final raw = [...call,0,4,0,0,...le(13,4),...le(12,4),...genesis,...genesis,0];
+      return PayloadDecoder.decode(hex(raw),context:context.withNetwork(_OffbankNetwork()));
+    }
+    final good=build(0,cid,address,10);
+    expect(read(good)?.fields['batch_items'],contains('本行纯手续费'));
+    expect(decode(good),isNull);
+    final selfTransfer=List<int>.from(good)..[header.length+1+cid.length+32]=1;
+    for (final bad in [selfTransfer,build(0,cid,oldPay,10),build(0,cid,[29, 141, 107, 117, 83, 123, 15, 231, 230, 124, 243, 248, 16, 178, 181, 80, 181, 243, 214, 99, 224, 21, 202, 39, 23, 3, 17, 151, 115, 8, 238, 18],10),build(0,cid,address,0),build(1,cid,address,10),
+      build(2,cid,address,10),build(0,offbank,address,10),build(0,cid,genesis,10)]) {
+      expect(read(bad),isNull);
+    }
+  });
+
   test('CitizenPay reviews all Runtime call coordinates', () {
     final source = File('../../runtime/genesis/gold/call.json');
     final rows =
@@ -616,9 +1019,8 @@ void reviewCitizenPay() {
           context: context,
         ), isNull);
       }
-      if (action != 'citizenpay_terminate') {
-        expect(decoded?.fields['recipient_cid_number'], row['recipient_cid']);
-      }
+      expect(action, 'citizenpay_once');
+      expect(decoded?.fields['recipient_cid_number'], row['recipient_cid']);
       expect(
         PayloadDecoder.decode(
           payload + 'ff' + suffix,
@@ -627,9 +1029,7 @@ void reviewCitizenPay() {
         ),
         isNull,
       );
-      final accountOffset = action == 'citizenpay_terminate'
-          ? 2 + 2 * 34
-          : 2 + 2 * 2;
+      const accountOffset = 2 + 2 * 2;
       final same = payload.replaceRange(
         accountOffset + 64,
         accountOffset + 128,

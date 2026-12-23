@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 跨链入口仅负责转账和兑换，交易状态统一在交易记录页查看。 / The exchange page handles transfers and swaps; transaction status belongs to History.
@@ -23,7 +24,7 @@ export function ExchangeSection({ready,countryCode}:{ready:boolean;countryCode:s
   const waitingUpgrade=error==='本链尚未启用跨链模块';
   return <div className="exchange-page"><div className="exchange-heading"><p>{t('当前链：')}{countryChainLabel(countryCode)}</p>
     <div className="exchange-wallet"><span>{t('交易钱包')}</span><ExchangePicker key={countryCode} label={t('交易钱包')} value={account} options={wallets.map(wallet=>({value:wallet.accountId,label:wallet.name}))} placeholder={t('暂无钱包')} disabled={!ready||!wallets.length} onChange={setAccount}/></div></div>
-    {!ready||!countryCode?<p role="status" className="exchange-notice">{t('请先启动节点并等待实际国家链身份就绪。')}</p>
+    {!ready||!countryCode?<WindowNotice tone="warning">{t('请先启动节点并等待实际国家链身份就绪。')}</WindowNotice>
       :wallet&&!activeChain&&!error?<p role="status" className="exchange-notice">{t('正在读取当前链资产及登记…')}</p>:null}
     {ready&&!wallet&&<p>{t('请先在首页钱包管理中添加或选择钱包。')}</p>}
     <div className="exchange-forms">
@@ -31,6 +32,6 @@ export function ExchangeSection({ready,countryCode}:{ready:boolean;countryCode:s
       <SwapForm key={`swap:${countryCode}:${account}`} chain={activeChain} account={account} busy={!ready||!wallet||!!request} onPrepared={setRequest}/>
     </div>
     {wallet&&activeChain&&request&&<SigningFlow key={request.payloadHex} request={request} wallet={wallet} chain={activeChain} onClose={()=>setRequest(null)} onSubmitted={()=>setRequest(null)}/>}
-    {error&&!waitingUpgrade&&<p role="alert">{t(error)}</p>}
+    {error&&!waitingUpgrade&&<WindowNotice>{t(error)}</WindowNotice>}
   </div>;
 }

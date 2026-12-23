@@ -14,9 +14,9 @@ pub(crate) mod action {
     use axum::http::StatusCode;
     use axum::response::Response;
     use chrono::{Duration, Utc};
-    use onstate::authentication::passkey::PasskeyProof;
-    use onstate::institutions::ChainCall;
-    use onstate::transactions::session::{ChainSignSession, SESSION_TTL_SECS};
+    use nodeon::authentication::passkey::PasskeyProof;
+    use nodeon::institutions::ChainCall;
+    use nodeon::transactions::session::{ChainSignSession, SESSION_TTL_SECS};
     use serde::Serialize;
     use serde_json::{json, Value};
     use uuid::Uuid;
@@ -63,7 +63,7 @@ pub(crate) mod action {
 
     /// 代表表决沿用提案当前院次的冻结席位及当前钱包绑定。 / Read the proposal's current frozen representative seat and current wallet binding.
     pub(crate) async fn representative_role(
-        ctx: &onstate::authentication::login::AdminAuthContext,
+        ctx: &nodeon::authentication::login::AdminAuthContext,
         proposal_id: u128,
         requested: &str,
     ) -> Result<String, Response> {
@@ -74,7 +74,7 @@ pub(crate) mod action {
             api_error(StatusCode::BAD_GATEWAY, 5002, "表决链状态读取失败")
         };
         let forbidden = || api_error(StatusCode::FORBIDDEN, 1003, "没有当前院次的有效冻结席位");
-        let view = onstate::chain_runtime::FinalizedChainView::connect().await.map_err(unavailable)?;
+        let view = nodeon::chain_runtime::FinalizedChainView::connect().await.map_err(unavailable)?;
         let at = view.hash();
         let (body, subject) = active_representative_body_at(proposal_id, at).await.map_err(unavailable)?
             .filter(|(_, subject)| subject.cid_number == ctx.institution_cid_number.as_bytes())
@@ -83,8 +83,8 @@ pub(crate) mod action {
         if !requested.trim().is_empty() && requested.trim() != role {
             return Err(forbidden());
         }
-        let wallet = onstate::parse_account_id_bytes(&ctx.account_id).ok_or_else(forbidden)?;
-        let bound = onstate::chain_identity::read_personal_wallet_at(&view.storage(), wallet)
+        let wallet = nodeon::parse_account_id_bytes(&ctx.account_id).ok_or_else(forbidden)?;
+        let bound = nodeon::chain_identity::read_personal_wallet_at(&view.storage(), wallet)
             .await.map_err(unavailable)?;
         if bound.is_none_or(|(cid, _)| cid != ctx.person_cid) {
             return Err(forbidden());
@@ -184,7 +184,7 @@ pub(crate) mod action {
             chain,
             operation_context,
         } = request;
-        let prepared = onstate::chain_submit::prepare_signing(&chain.call_data, account_id)
+        let prepared = nodeon::chain_submit::prepare_signing(&chain.call_data, account_id)
             .await
             .map_err(|error| {
                 tracing::error!(error = %error, purpose, "prepare legislation signing failed");
@@ -197,7 +197,7 @@ pub(crate) mod action {
         let issued_at = Utc::now();
         let expires_at = issued_at + Duration::seconds(SESSION_TTL_SECS);
         let request_id = format!("{request_prefix}-{}", Uuid::new_v4());
-        let sign_request = onstate::qr::build_sign_request_bytes(
+        let sign_request = nodeon::qr::build_sign_request_bytes(
             request_id.as_str(),
             issued_at.timestamp(),
             expires_at.timestamp(),
@@ -240,8 +240,8 @@ pub(crate) mod action {
     /// 共用提交管道调用原立法授权复核，未改变发起或代表机构表决规则。 / The shared submission pipeline calls the original legislative authorization review, and does not change the voting rules of the initiator or representative body.
     pub(crate) async fn recheck_module_submit(
         state: &AppState,
-        ctx: &onstate::authentication::login::AdminAuthContext,
-        session: &onstate::transactions::session::ChainSignSession,
+        ctx: &nodeon::authentication::login::AdminAuthContext,
+        session: &nodeon::transactions::session::ChainSignSession,
     ) -> Result<(), Response> {
         let session_cid_number = session
             .context
@@ -288,7 +288,7 @@ pub(crate) mod action {
             })?;
             let action = operation["action_code"].as_u64().and_then(|code| u32::try_from(code).ok())
                 .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "原提案动作缺失"))?;
-            onstate::authentication::login::select_permission_role(
+            nodeon::authentication::login::select_permission_role(
                 state, ctx, Some(entitybase::business_action::MODULE_LEGISLATION_YUAN),
                 Some(action), Some(role),
             ).await?;
@@ -306,7 +306,7 @@ pub(crate) mod chain_propose {
     //! 编码制定、修改和废止法律提案的裸SCALE调用。 / CODE THE BARE SCALE CALL FOR FORMULATING, MODIFYING AND ABOLINING LEGAL PROPOSALS.
 
     use codec::{Compact, Decode, Encode};
-    use onstate::institutions::{chain_action_code, ChainCall};
+    use nodeon::institutions::{chain_action_code, ChainCall};
     use genesis::genesis::LawRegion;
 
     /// Legislation pallet 在 construct_runtime 的索引。 / The index of Legislation pallet in construct_runtime.
@@ -488,8 +488,8 @@ pub(crate) mod chain_read {
     use super::chain_propose::ChapterArg;
     use super::model::{house_ref, to_law_chapters, LawView};
     use codec::Decode;
-    use onstate::chain_url;
-    use onstate::Db;
+    use nodeon::chain_url;
+    use nodeon::Db;
     use genesis::genesis::LawRegion;
     use subxt::dynamic;
 
@@ -641,7 +641,7 @@ pub(crate) mod chain_read {
             .with_client(move |conn| {
                 let rows = conn
                     .read_rows(
-                        onstate::sql::laws::RESOLVE_INSTITUTION_CID_NUMBER_SELECT,
+                        nodeon::sql::laws::RESOLVE_INSTITUTION_CID_NUMBER_SELECT,
                         &[&institution_code, &province_code, &city_code],
                     )
                     .map_err(|e| format!("query institution cid_number failed: {e}"))?;
@@ -848,7 +848,7 @@ pub(crate) mod chain_vote {
     #![allow(dead_code)]
 
     use codec::Encode;
-    use onstate::institutions::{chain_action_code, ChainCall};
+    use nodeon::institutions::{chain_action_code, ChainCall};
 
     /// LegislateVote pallet 在 construct_runtime 的索引。 / The index of LegislateVote pallet in construct_runtime.
     pub const LEGISLATE_VOTE_PALLET_INDEX: u8 = 26;
@@ -1119,7 +1119,7 @@ pub(crate) mod model {
         pub title_en: Option<String>,
         /// 正文哈希(0x hex)。 / Body hash (0x hex).
         pub content_hash: String,
-        #[serde(serialize_with = "onstate::response::serialize_decimal", deserialize_with = "onstate::response::deserialize_decimal")]
+        #[serde(serialize_with = "nodeon::response::serialize_decimal", deserialize_with = "nodeon::response::deserialize_decimal")]
         pub proposal_id: u128,
         pub published_at: u64,
         pub effective_at: u64,
@@ -1269,7 +1269,7 @@ pub(crate) mod service {
     use super::chain_vote::encode_cast_representative_vote;
     use super::model::{to_chapter_args, LawActionInput, ProposeLawInput};
     use super::routing::{routing_for, vote_type_is_education};
-    use onstate::institutions::ChainCall;
+    use nodeon::institutions::ChainCall;
 
     /// 法律案组织错误(fail-closed:任一不满足即拒,不退化)。 / The organization of the legal case is wrong (fail-closed: any unsatisfied is rejected, not degraded).
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]

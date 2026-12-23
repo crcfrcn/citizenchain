@@ -70,6 +70,7 @@ fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_repr
         let first = fixture_person(&admin(1), "CTZN").to_vec();
         let mut payload = entitybase::institution_governance::NewInstitutionRegistration {
             initial: entitybase::registration::InitialInstitutionRoles {
+            system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             ..Default::default()
         },
@@ -119,7 +120,7 @@ fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_repr
             fixed.seats,
             <<Test as crate::Config>::MaxRoleEntries as frame_support::traits::Get<u32>>::get()
         );
-        assert!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).is_empty());
+        assert_eq!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &fixed.role_code).len(), 2);
         assert_eq!(VoteEngine::next_proposal_id(), proposal_before);
     });
 }
@@ -145,6 +146,7 @@ fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
         ] {
             let registration = entitybase::institution_governance::NewInstitutionRegistration {
                 initial: entitybase::registration::InitialInstitutionRoles {
+            system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             ..Default::default()
         },
@@ -236,7 +238,7 @@ fn enable_self_registration_city(cid: &CidNumberOf<Test>) -> CidNumberOf<Test> {
 }
 
 #[test]
-fn self_registration_keeps_parent_on_chain_and_assigns_the_local_registry() {
+fn self_registration_rejects_branches_and_corporations_and_assigns_local_registry() {
     new_test_ext().execute_with(|| {
         let who = admin(1);
         let parent = generated_cid("self-registration-parent", "SFLP");
@@ -255,8 +257,17 @@ fn self_registration_keeps_parent_on_chain_and_assigns_the_local_registry() {
             genesis::cid::number::cid_scope_codes(&parent).unwrap(),
             genesis::cid::number::cid_scope_codes(&cid).unwrap(),
         );
+        for (blocked, owner) in [(cid, Some(parent)), (generated_cid("restricted", "SFGF"), None)] {
+            enable_self_registration_city(&blocked);
+            let registration = self_registration_fixture(&who, &blocked, owner, 5);
+            frame_support::assert_noop!(
+                PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), blocked, registration),
+                pallet::Error::<Test>::InvalidInstitutionCode,
+            );
+        }
+        let cid = generated_cid("self-registration-local", "SFLP");
         let expected_registry = enable_self_registration_city(&cid);
-        let registration = self_registration_fixture(&who, &cid, Some(parent.clone()), 5);
+        let registration = self_registration_fixture(&who, &cid, None, 5);
         let administrator = registration.administrators[0].cid.clone();
 
         let encoded = pallet::Call::<Test>::self_registration {
@@ -264,7 +275,7 @@ fn self_registration_keeps_parent_on_chain_and_assigns_the_local_registry() {
         }.encode();
         assert_eq!(encoded[0], 7);
         assert_ok!(PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid.clone(), registration.clone()));
-        assert_eq!(pallet::SelfRegistrations::<Test>::get(&cid), Some(Some(parent)));
+        assert_eq!(pallet::SelfRegistrations::<Test>::get(&cid), Some(None));
         assert_eq!(pallet::InstitutionRegistrarByCid::<Test>::get(&cid), Some(expected_registry));
         let role = PrivateEntity::system_administrator(&cid).unwrap();
         let rows = crate::InstitutionRoleAssignments::<Test>::get(&cid, role.role_code);
@@ -336,5 +347,44 @@ fn self_registration_rejects_public_codes_and_unattached_branches() {
                 pallet::Error::<Test>::InvalidInstitutionCode,
             );
         }
+    });
+}
+
+#[test]
+fn registry_stores_joint_stock_parent_atomically() {
+    new_test_ext().execute_with(|| {
+        let actor = pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap();
+        let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
+        let company = generated_cid("official-company", "SFGF");
+        let branch: CidNumberOf<Test> = genesis::cid::generator::generate_cid_number(
+            genesis::cid::generator::GenerateCidNumberInput {
+                public_key: "official-branch", p1: "1", province_code: "GD",
+                province_name: "广东省", city_code: "001", city_name: "荔湾市",
+                year: 2026, institution: "UNIN",
+            },
+        ).unwrap().into_bytes().try_into().unwrap();
+        for (cid, parent, name) in [
+            (company.clone(), None, "Company"),
+            (branch.clone(), Some(company.to_vec()), "Branch"),
+        ] {
+            let data = entitybase::institution_governance::NewInstitutionRegistration {
+                initial: entitybase::registration::InitialInstitutionRoles {
+                    system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
+                    account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
+                    ..Default::default()
+                },
+                names: core::array::from_fn(|_| name.as_bytes().to_vec()),
+                town_code: vec![],
+                parent_cid: parent,
+                representative: entitybase::LegalRepresentative {
+                    family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(),
+                    person_cid: fixture_person(&admin(1), "CTZN").to_vec(),
+                },
+            };
+            assert_ok!(PrivateEntity::register_institution(RuntimeOrigin::signed(registrar()), cid.clone(), data, actor.clone(), role.clone()));
+            assert!(!pallet::SelfRegistrations::<Test>::contains_key(&cid));
+            assert!(pallet::InstitutionAccounts::<Test>::contains_key(&cid,account_name(genesis::accounts::RESERVED_NAME_CLEARING)));
+        }
+        assert_eq!(pallet::RegisteredParent::<Test>::get(&branch), Some(company));
     });
 }

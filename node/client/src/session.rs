@@ -3,7 +3,6 @@
 use crate::signing::normalize_hash_hex;
 use crate::signing::now_secs;
 
-use sha2::Digest;
 
 use std::collections::HashMap;
 use std::sync::Mutex;

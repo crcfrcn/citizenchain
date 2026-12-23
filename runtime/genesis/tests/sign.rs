@@ -65,6 +65,54 @@ fn sign_golden_vectors() {
 
     let update = std::env::var(UPDATE_ENV).map(|v| v == "1").unwrap_or(false);
 
+    // 使用真实 CID 生成规则和 SCALE 字段类型独立复算跨端原文。
+    let offbank = genesis::cid::generator::generate_cid_number(genesis::cid::generator::GenerateCidNumberInput {
+        public_key:"mandate-offbank-fixture", p1:"1", province_code:"GD", province_name:"广东省",
+        city_code:"001", city_name:"荔湾市",year:2026,institution:"SFGF",
+    }).unwrap().into_bytes();
+    let other = genesis::cid::generator::generate_cid_number(genesis::cid::generator::GenerateCidNumberInput {
+        public_key:"payment-offbank-fixture", p1:"1", province_code:"GD", province_name:"广东省",
+        city_code:"001", city_name:"荔湾市",year:2026,institution:"SFGF",
+    }).unwrap().into_bytes();
+    assert_ne!(offbank, other);
+    let system = format!("offbank/0x{}/{}", "11".repeat(32), core::str::from_utf8(&offbank).unwrap());
+    let id = "ab".repeat(32);
+    let wallet = format!("0x{}", "a1".repeat(32));
+    let message = genesis::sign::offbank_login_message(&id, &system, 1896048300000, &wallet).unwrap();
+    assert_eq!(message, format!("QR_V1|2|{id}|{system}|1896048300|{}", &wallet[2..]).as_bytes());
+    assert!(genesis::sign::offbank_login_message(&id, &system, 1896048300001, &wallet).is_none());
+    let login = serde_json::json!({"system":system,"login_id":id,"wallet":wallet,
+        "expires_at_ms":1896048300000u64,"message_hex":hex_encode(&message)});
+    if update { fixture["offbank_login"] = login; } else { assert_eq!(fixture["offbank_login"], login); }
+    for section in ["vectors", "mandate_vectors", "payment_vectors"] {
+        for v in fixture[section].as_array_mut().unwrap() {
+            let personal = section == "mandate_vectors";
+            let auth = [match v["name"].as_str() {
+                Some("personal_immediate") => 52u8,
+                Some("personal_deferred") => 53u8,
+                _ => 51u8,
+            };32];
+            let bytes = match parse_op_tag(v) {
+                0x27 => {
+                    let recipient = if personal { "CN951-CTZN1-539598435-2026" } else { "ZS001-FRG07-249474503-2026" };
+                    let mut bytes = ([17u8;32],&offbank,b"CN220-CTZN2-198805200-2026".as_slice(),[161u8;32],
+                        (personal as u8,recipient.as_bytes()),[178u8;32],500u128,10u128).encode();
+                    bytes.extend((auth,auth[0]!=53,1896048300000u64).encode());
+                    bytes
+                }
+                0x29 => {
+                    let cross = section == "payment_vectors";
+                    ([17u8;32],&offbank,[161u8;32],if cross { &other } else { &offbank },
+                        [178u8;32],500u128,10u128,[if cross {55u8} else {54u8};32],1896048300000u64).encode()
+                }
+                0x28 => ([17u8;32],&offbank,[161u8;32],auth,1896048300000u64).encode(),
+                _ => continue,
+            };
+            if update { v["scale_payload_hex"] = hex_encode(&bytes).into(); }
+            else { assert_eq!(v["scale_payload_hex"],hex_encode(&bytes)); }
+        }
+    }
+
     let vectors = fixture["vectors"]
         .as_array()
         .expect("vectors 必须是数组")
@@ -77,7 +125,7 @@ fn sign_golden_vectors() {
     registered.sort_unstable();
     let mut frozen: Vec<_> = vectors.iter().map(parse_op_tag).collect();
     frozen.sort_unstable();
-    assert_eq!(registered.len(), 16);
+    assert_eq!(registered.len(), 19);
     assert_eq!(frozen, registered, "签名域和冻结向量必须逐项匹配");
 
     let mut updated = Vec::with_capacity(vectors.len());
@@ -137,6 +185,14 @@ fn sign_golden_vectors() {
         }
     }
 
+    for section in ["mandate_vectors", "payment_vectors"] {
+    for v in fixture[section].as_array_mut().unwrap() {
+        let bytes = hex_decode(v["scale_payload_hex"].as_str().unwrap());
+        let digest = hex_encode(&signing_message(parse_op_tag(v), &bytes));
+        if update { v["message_hex"] = digest.into(); }
+        else { assert_eq!(v["message_hex"].as_str(), Some(digest.as_str())); }
+    }
+    }
     if update {
         fixture["vectors"] = serde_json::Value::Array(updated);
         let pretty = serde_json::to_string_pretty(&fixture).expect("序列化 fixture 失败");
@@ -178,34 +234,6 @@ mod payload {
             .all(|byte| *byte == 0));
     }
 
-    #[test]
-    fn clearing_decrypt_payload_uses_the_same_cid_limit_and_rejects_invalid_cids() {
-        let cid_number = b"AH001-SCB0V-123456789-2026";
-        let signer_public_key = [0x33; 32];
-        let nonce = [0u8; 16];
-        let payload =
-            clearing_decrypt_payload(cid_number, &signer_public_key, 1_700_000_000, &nonce)
-                .expect("valid CID should build a decrypt payload");
-
-        assert_eq!(payload.len(), CLEARING_DECRYPT_PAYLOAD_LEN);
-        assert_eq!(&payload[..BINARY_PREFIX_LEN], b"GMB\x19");
-        assert_eq!(
-            &payload[BINARY_PREFIX_LEN..BINARY_PREFIX_LEN + cid_number.len()],
-            cid_number
-        );
-        assert!(payload
-            [BINARY_PREFIX_LEN + cid_number.len()..BINARY_PREFIX_LEN + CLEARING_DECRYPT_CID_LEN]
-            .iter()
-            .all(|byte| *byte == 0));
-        assert!(clearing_decrypt_payload(&[], &signer_public_key, 0, &nonce).is_none());
-        assert!(clearing_decrypt_payload(
-            &[b'X'; CLEARING_DECRYPT_CID_LEN + 1],
-            &signer_public_key,
-            0,
-            &nonce,
-        )
-        .is_none());
-    }
 }
 
 #[test]
@@ -233,10 +261,4 @@ fn u32_max_year_cid_fills_existing_signing_slots_without_shifting_fields() {
     assert_eq!(&activate[41..73], &signer);
     assert_eq!(&activate[73..81], &123u64.to_le_bytes());
     assert_eq!(&activate[81..97], &nonce);
-    let decrypt = clearing_decrypt_payload(cid.as_bytes(), &signer, 123, &nonce).unwrap();
-    assert_eq!(decrypt.len(), 92);
-    assert_eq!(&decrypt[4..36], cid.as_bytes());
-    assert_eq!(&decrypt[36..68], &signer);
-    assert_eq!(&decrypt[68..76], &123u64.to_le_bytes());
-    assert_eq!(&decrypt[76..92], &nonce);
 }

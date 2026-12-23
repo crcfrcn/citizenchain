@@ -1,25 +1,104 @@
 //! 个人及机构共用的公民付收款后台。
 
 use axum::{
-    response::Response,
     routing::{get, post},
 };
-use onstate::modules::{
+use nodeon::modules::{
     self,
     model::{ModuleBusiness, ModuleDescription, ModuleRoute},
 };
-use onstate::{
-    authentication::login::AdminAuthContext, transactions::session::ChainSignSession, AppState,
-};
+use nodeon::AppState;
 use std::sync::Arc;
 
 mod access;
-mod agreements;
 mod chain;
-mod projects;
 mod receipts;
 
+use axum::{extract::{Extension, Query, State}, http::header, response::{IntoResponse, Response}, Json};
+use nodeon::{authentication::personal::RecipientSession, ApiResponse};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+
 struct CitizenPay;
+
+#[derive(Deserialize)]
+struct ContextQuery {
+    view: Option<String>,
+}
+
+pub(crate) fn ok<T: Serialize>(data: T) -> Response {
+    Json(ApiResponse {
+        code: 0,
+        message: "ok".into(),
+        data,
+    })
+    .into_response()
+}
+
+async fn context(
+    State(state): State<AppState>,
+    Extension(session): Extension<RecipientSession>,
+    Query(query): Query<ContextQuery>,
+) -> Response {
+    match access::merchant(&state, &session).await {
+        Ok(merchant) => {
+            let mut context = json!({
+                "cid": merchant.cid, "kind": merchant.kind, "account": chain::hex_id(&merchant.account),
+                "compatible": merchant.compatible(), "anchor": merchant.anchor(), "qr": nodeon::qr::pay_account_code(&chain::hex_id(&merchant.view.genesis()), &merchant.cid, &chain::hex_id(&merchant.account), merchant.kind == access::Kind::Personal),
+            });
+            if let Some(wallets) = merchant.wallets {
+                context["mainWallet"] = json!(chain::hex_id(&wallets.main));
+                context["backupWallets"] = json!(wallets
+                    .backups
+                    .map(|accounts| accounts.map(|account| chain::hex_id(&account))));
+                if query.view.as_deref() == Some("account") {
+                    // 使用已核验的 CID 和钱包集合，在同一最终块读取姓名和余额。
+                    let user_name = match nodeon::chain_identity::read_candidate_name_at(
+                        &merchant.view.storage(),
+                        &merchant.cid,
+                    )
+                    .await
+                    {
+                        Ok((family, given))
+                            if !family.trim().is_empty() && !given.trim().is_empty() =>
+                        {
+                            Some(format!("{}{}", family.trim(), given.trim()))
+                        }
+                        Ok(_) => None,
+                        Err(_) => {
+                            tracing::warn!("personal citizenpay chain name unavailable");
+                            None
+                        }
+                    };
+                    let accounts = [merchant.account, wallets.main]
+                        .into_iter()
+                        .chain(wallets.backups.into_iter().flatten());
+                    let mut balances = serde_json::Map::new();
+                    for account in accounts {
+                        match nodeon::chain_runtime::account_free_balance_at(
+                            &merchant.view,
+                            &account,
+                        )
+                        .await
+                        {
+                            Ok(fen) => {
+                                balances.insert(chain::hex_id(&account), json!(fen.to_string()));
+                            }
+                            Err(_) => {
+                                tracing::warn!("personal citizenpay chain balance unavailable")
+                            }
+                        }
+                    }
+                    context["userName"] = json!(user_name);
+                    context["balances"] = json!(balances);
+                    return ([(header::CACHE_CONTROL, "no-store")], ok(context)).into_response();
+                }
+            }
+            ok(context)
+        }
+        Err(response) => response,
+    }
+}
 
 #[async_trait::async_trait]
 impl ModuleBusiness for CitizenPay {
@@ -30,7 +109,7 @@ impl ModuleBusiness for CitizenPay {
             "frontend/panel.tsx",
             &["CitizenPayPanel"],
             self.routes(),
-            vec![agreements::TERMINATE.into()],
+            vec![],
             vec![],
             |_| None,
         )
@@ -108,19 +187,7 @@ impl ModuleBusiness for CitizenPay {
                 "recipient",
                 "/api/citizenpay/context",
                 &["GET"],
-                get(projects::context),
-            ),
-            ModuleRoute::new(
-                "recipient",
-                "/api/citizenpay/projects",
-                &["GET", "POST"],
-                get(projects::list).post(projects::save),
-            ),
-            ModuleRoute::new(
-                "recipient",
-                "/api/citizenpay/projects/{id}/request",
-                &["POST"],
-                post(projects::request),
+                get(context),
             ),
             ModuleRoute::new(
                 "recipient",
@@ -128,51 +195,16 @@ impl ModuleBusiness for CitizenPay {
                 &["GET"],
                 get(receipts::list),
             ),
-            ModuleRoute::new(
-                "recipient",
-                "/api/citizenpay/agreements",
-                &["GET"],
-                get(agreements::list),
-            ),
-            ModuleRoute::new(
-                "recipient",
-                "/api/citizenpay/agreements/{id}",
-                &["GET"],
-                get(agreements::detail),
-            ),
-            ModuleRoute::new(
-                "recipient",
-                "/api/citizenpay/agreements/{id}/terminate",
-                &["POST"],
-                post(agreements::terminate),
-            ),
         ]
     }
 
     fn spawn_workers(&self, state: &AppState) {
         receipts::start(state.clone());
     }
-
-    fn validate_submit_context(&self, session: &ChainSignSession) -> Result<(), String> {
-        agreements::validate_session(session)
-    }
-
-    async fn recheck_submit(
-        &self,
-        state: &AppState,
-        ctx: &AdminAuthContext,
-        session: &ChainSignSession,
-    ) -> Result<(), Response> {
-        agreements::recheck(state, ctx, session).await
-    }
-
-    async fn safe_to_resubmit(&self, session: &ChainSignSession) -> bool {
-        agreements::target_pending(session).await
-    }
 }
 
 fn main() {
-    onstate::run_backend(Some(Arc::new(CitizenPay)));
+    nodeon::serve_modules(Some(Arc::new(CitizenPay)), Vec::new);
 }
 
 #[cfg(test)]

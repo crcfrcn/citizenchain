@@ -44,7 +44,7 @@ pub enum InstitutionProtocolAccountKind {
     Stake,
     SafetyFund,
     He,
-    /// 股份公司及合资格分支的 L2 清算账户。 / L2 clearing account for joint-stock companies and eligible branches.
+    /// 股份公司及合资格分支的 L2 清算账户。
     Clearing,
     /// 联邦安全局专属安全基金。 / Federal Security Agency safety fund.
     FederalCitizenSecurityFund,

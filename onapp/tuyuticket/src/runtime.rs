@@ -300,7 +300,9 @@ impl Site {
         let mut command = self.php("php-cgi");
         // 路径固定到 Laravel 入口。身份、主机和 HTTPS 信息由节点绑定。
         command
+            // PHP 诊断只能进入标准错误流，响应正文保持原始 JSON。
             .args(["-d", "cgi.force_redirect=0", "-d", "expose_php=0"])
+            .args(["-d", "display_errors=0", "-d", "display_startup_errors=0", "-d", "log_errors=1"])
             .env("GATEWAY_INTERFACE", "CGI/1.1")
             .env("REDIRECT_STATUS", "200")
             .env("SERVER_PROTOCOL", "HTTP/1.1")

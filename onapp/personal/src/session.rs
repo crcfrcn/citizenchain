@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use onstate::{AppState, authentication::personal};
+use nodeon::{AppState, authentication::personal};
 use serde_json::json;
 
 pub(super) async fn check(State(app): State<AppState>, headers: HeaderMap) -> Response {

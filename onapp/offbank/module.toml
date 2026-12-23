@@ -1,0 +1,5 @@
+id = "offbank"
+name = "清算银行"
+icon = "bank.svg"
+url = "https://offbank.crcfrcn.com"
+version = "1.0.0"

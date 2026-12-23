@@ -158,6 +158,7 @@ impl frame_system::Config for Runtime {
     type MaxConsumers = frame_support::traits::ConstU32<16>;
     type SingleBlockMigrations = (
         crate::migrations::MoveVoteEngineStorage,
+        crate::migrations::MoveOffbankStorage,
         InitializePresidentialOffice,
         crate::migrations::RenameInstitutionPayAccounts,
         crate::migrations::MovePersonalThresholds,
@@ -166,6 +167,8 @@ impl frame_system::Config for Runtime {
         crate::migrations::RenameFederalSecurityBureauDirector,
         crate::migrations::ReassignLocalPublicRegistrars,
         crate::migrations::RetireAddressRegistry,
+        crate::migrations::RetireLegacyStorage,
+        crate::migrations::MoveManageStorage,
         crate::migrations::MoveGrandpaKeys,
         crate::migrations::MoveAccountKeys,
         crate::migrations::CrossChainFinality,
@@ -441,18 +444,10 @@ impl destroy::Config for Runtime {
 }
 
 impl ::manage::Config for Runtime {
-    type RuntimeEvent = RuntimeEvent;
     type Institutions = RuntimeSystemInstitutions;
     type TimeProvider = crate::Timestamp;
     type GrandpaChangeDelay = GrandpaAuthoritySetChangeDelay;
     type GrandpaWeightInfo = ::manage::grandpakey::SubstrateGrandpaWeight<Runtime>;
-}
-
-parameter_types! {
-    pub CitizenPayMaintenanceBudget: Weight = {
-        let max = RuntimeBlockWeights::get().max_block;
-        Weight::from_parts(max.ref_time() / 32, max.proof_size() / 32)
-    };
 }
 
 impl citizenpay::Config for Runtime {
@@ -462,22 +457,42 @@ impl citizenpay::Config for Runtime {
     type FeeCharger =
         onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
     type WeightInfo = citizenpay::weights::SubstrateWeight<Runtime>;
-    type MaxWorkPerBlock = ConstU32<32>;
-    type MaintenanceBudget = CitizenPayMaintenanceBudget;
     type MaxPayoutApprovals = MaxSnapshotVoters;
     type MaxPayoutSignatureLength = ConstU32<{ crate::mldsa::SIGNATURE_ENVELOPE_BYTES as u32 }>;
 }
 
-impl offchain::Config for Runtime {
+// 岗位证明始终携带完整 PQ 公钥；外层交易的已登记短证明不适用于此处。
+impl offbank::OperatorVerifier for Runtime {
+    fn verify(account: &sp_runtime::AccountId32, digest: &[u8; 32], proof: &[u8]) -> bool {
+        match crate::extrinsic::signature_parts(proof) {
+            Ok((None, _)) => crate::extrinsic::verify_account(account, digest, proof),
+            Ok((Some(_), _)) => crate::mldsa::decode_pq_signature(proof).is_ok_and(|(pk, sig)| {
+                crate::extrinsic::PqPublicKey::get(account).is_none_or(|known| known == pk)
+                    && crate::mldsa::verify_account_signature(account.as_ref(), &pk, digest, &sig)
+            }),
+            Err(_) => false,
+        }
+    }
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_proof(digest: &[u8;32]) -> (sp_runtime::AccountId32, offbank::OperatorProof) {
+        let (pk, sig) = crate::mldsa::sign_with_public(&[0x4b;32], digest).expect("benchmark ML-DSA-65");
+        let account = sp_runtime::AccountId32::new(crate::mldsa::account_id(&pk));
+        crate::extrinsic::PqPublicKey::insert(&account, pk.clone());
+        (account, crate::mldsa::encode_pq_signature(&pk,&sig).try_into().expect("完整信封须可编码"))
+    }
+}
+
+impl offbank::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
     type MaxBatchSize = ConstU32<100_000>;
-    type MaxBatchSignatureLength = ConstU32<128>;
+    type MaxBatchSignatureLength = ConstU32<{ crate::mldsa::SIGNATURE_ENVELOPE_BYTES as u32 }>;
+    type OperatorVerifier = Runtime;
     type InstitutionAsset = RuntimeInstitutionAsset;
     type CidAccountQuery = MultisigCidAccountQuery;
     type OnchainFeeCharger =
         onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>;
-    type WeightInfo = offchain::weights::SubstrateWeight<Runtime>;
+    type WeightInfo = offbank::weights::SubstrateWeight<Runtime>;
 }
 
 impl resolutionissue::Config for Runtime {

@@ -28,19 +28,19 @@ targets = ["x86_64-unknown-linux-gnu"]
 workspace = true
 
 [dependencies]
+nodeon = { path = "on", features = ["node-passkey"] }
 axum-server = { version = "=0.8.0", features = ["tls-rustls-no-provider"] }
-onstate = { path = "../onstate/platform", features = ["node-passkey"] }
-uuid = { version = "1", features = ["v4"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
 base64 = "=0.22.1"
 onpsql = { path = "../crates/onpsql" }
 chains = { path = "../crates/chains" }
 private = { path = "../crates/private" }
 clap = { workspace = true }
 codec = { workspace = true, default-features = true }
-ed25519-dalek = "=2.2.0"
+ed25519-dalek = { version = "=2.2.0" }
 # 默认元数据须包含SDK测试Runtime；基准命令仍只由runtime-benchmarks开放。 / The default metadata must contain SDK test Runtime; benchmark commands are still only open by runtime-benchmarks.
 frame-benchmarking-cli = { workspace = true, default-features = true }
-frame-metadata = "=23.0.1"
+frame-metadata = { version = "=23.0.1" }
 frame-support = { workspace = true, default-features = true }
 # 加载链规复用互通模块的登记能力检查；测试夹具功能仍仅由dev-dependencies开启。 / Reuse interoperability admission checks without enabling fixture helpers in production.
 crosschain = { path = "../runtime/trade/crosschain" }
@@ -63,7 +63,7 @@ nodeguard = { path = "guard" }
 nodeinstitution = { path = "institution" }
 nodemining = { path = "mining" }
 nodemultisig = { path = "multisig" }
-nodeoffchain = { path = "offchain" }
+nodeoffbank = { path = "offbank" }
 nodeonchain = { path = "onchain" }
 exchange = { path = "exchange" }
 nodeproposal = { path = "proposal" }
@@ -77,7 +77,7 @@ pallet-transaction-payment = { workspace = true, default-features = true }
 pallet-transaction-payment-rpc = { workspace = true, default-features = true }
 reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std"] }
-runtime = { workspace = true }
+runtime = { workspace = true, default-features = true }
 sc-basic-authorship = { workspace = true, default-features = true }
 sc-block-builder = { workspace = true, default-features = true }
 sc-chain-spec = { workspace = true, default-features = true }
@@ -109,13 +109,13 @@ sp-runtime = { workspace = true, default-features = true }
 sp-storage = { workspace = true, default-features = true }
 sp-timestamp = { workspace = true, default-features = true }
 sqlx = { version = "=0.8.6", default-features = false, features = ["runtime-tokio", "sqlite"] }
-subxt = "=0.44.3"
+subxt = { version = "=0.44.3" }
 substrate-frame-rpc-system = { workspace = true, default-features = true }
 tauri = { version = "=2.11.5", features = [] }
-tauri-plugin-autostart = "=2.5.1"
-tauri-plugin-dialog = "=2.6.0"
-tauri-plugin-opener = "=2.5.5"
-tokio = { workspace = true, default-features = true, features = ["time", "signal", "sync", "net", "io-util"] }
+tauri-plugin-autostart = { version = "=2.5.1" }
+tauri-plugin-dialog = { version = "=2.6.0" }
+tauri-plugin-opener = { version = "=2.5.5" }
+tokio = { workspace = true, default-features = true, features = ["macros", "rt-multi-thread", "time", "signal", "sync", "net", "io-util"] }
 zeroize = "=1.9.0"
 
 [dev-dependencies]

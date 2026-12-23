@@ -235,8 +235,3 @@ mod benchmarks {
         }
     }
 }
-
-// 清理阶段只消费键和值；计时区间始终执行所属真实清理路由。 / The cleaning stage only consumes keys and values; the timing interval always executes the real cleaning route to which it belongs.
-fn benchmark_value<V: codec::Decode>() -> V {
-    V::decode(&mut sp_runtime::traits::TrailingZeroInput::zeroes()).expect("基准类型必须可构造")
-}

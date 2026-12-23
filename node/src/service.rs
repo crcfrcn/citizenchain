@@ -845,9 +845,9 @@ pub(crate) fn new_full(
     gpu_device: Option<usize>,
     desktop_rpc_tls: Option<nodedesktop::tls::RpcTls>,
     desktop_rpc_failure: Option<Arc<Mutex<Option<String>>>>,
-    bank_cid: Option<String>,
-    bank_role: Option<String>,
-    clearing_bank_password: Option<String>,
+    offbank_cid: Option<String>,
+    offbank_role: Option<String>,
+    offbank_access: Option<nodeoffbank::keystore::Access>,
     reserve_interval_secs: Option<u64>,
 ) -> Result<TaskManager, ServiceError> {
     new_full_with_network_reader(
@@ -856,10 +856,11 @@ pub(crate) fn new_full(
         gpu_device,
         desktop_rpc_tls,
         desktop_rpc_failure,
-        bank_cid,
-        bank_role,
-        clearing_bank_password,
+        offbank_cid,
+        offbank_role,
+        offbank_access,
         reserve_interval_secs,
+        Some(Box::new(|| std::env::var("DATABASE_URL").map_err(|_| "缺少本机数据库".into()))),
         None,
     )
 }
@@ -928,14 +929,15 @@ pub(crate) fn new_full_with_network_reader(
     gpu_device: Option<usize>,
     desktop_rpc_tls: Option<nodedesktop::tls::RpcTls>,
     desktop_rpc_failure: Option<Arc<Mutex<Option<String>>>>,
-    // 清算行机构 CID(None=本节点不做清算行角色) / Clearing bank institution CID (None = this node does not play the role of clearing bank)
-    bank_cid: Option<String>,
-    // 清算批次提交岗位码；必须与 CID 和签名钱包任职同时匹配 / Clearing batch submission job code; must be matched with CID and signature wallet at the same time
-    bank_role: Option<String>,
-    // 解锁 `nodeoffchain::keystore` 的密码 / Unlock the password of `nodeoffchain::keystore`
-    clearing_bank_password: Option<String>,
-    // nodeoffchain::reserve 对账周期(秒),None=默认 300,Some(0)=关闭 / Nodeoffchain::reserve reconciliation cycle (seconds), None=default 300,Some(0)=off
+    // 未显式指定机构时，已启用的 HTTPS 仅提供身份探测。
+    offbank_cid: Option<String>,
+    // 清算批次提交岗位码；必须与 CID 和签名钱包任职同时匹配
+    offbank_role: Option<String>,
+    // 一次性岗位授权，仅在清算组件内部消费。
+    offbank_access: Option<nodeoffbank::keystore::Access>,
+    // nodeoffbank 对账周期(秒),None=默认 300,Some(0)=关闭 / Nodeoffbank reconciliation cycle (seconds), None=default 300,Some(0)=off
     reserve_interval_secs: Option<u64>,
+    offbank_database: Option<nodeoffbank::Database>,
     local_network: Option<LocalNetworkReader>,
 ) -> Result<TaskManager, ServiceError> {
     ensure_archive_role(&config)?;
@@ -1068,17 +1070,34 @@ pub(crate) fn new_full_with_network_reader(
         }
     };
 
-    // 清算行启动细节归入 `nodeoffchain::bootstrap`,service.rs 只做节点通用接线。 / The start-up details of the clearing line are classified into `nodeoffchain::bootstrap`, and service.rs only does node general wiring.
-    let clearing_rpc_impl = nodeoffchain::bootstrap::start_from_cli(
-        bank_cid.as_deref(),
-        bank_role.as_deref(),
-        clearing_bank_password.as_deref(),
+    // 清算行启动细节归入 `nodeoffbank`,service.rs 只做节点通用接线。
+    use sc_network::service::traits::NetworkStateInfo as _;
+    let endpoint = nodeoffbank::start_from_cli(
+        offbank_cid.as_deref(),
+        offbank_role.as_deref(),
+        offbank_access,
         reserve_interval_secs,
         config.base_path.path(),
         client.clone(),
         transaction_pool.clone(),
         &task_manager,
+        network.local_peer_id().to_string(),
+        offbank_database,
     );
+
+    if let Some(offbank) = endpoint {
+        use sc_network::NetworkSigner as _;
+        let identity = network.clone();
+        task_manager.spawn_handle().spawn("offbank-https", Some("offbank"), async move {
+            if let Err(reason) = crate::rpc::offbank::run(offbank, move |data| {
+                // 仅签署身份探测专用原文，与岗位签名器完全隔离。
+                let proof = identity.sign_with_local_identity(data).ok()?;
+                Some((proof.public_key.encode_protobuf(), proof.bytes))
+            }).await {
+                log::warn!("清算行 HTTPS 未启用：{reason}");
+            }
+        });
+    }
 
     // 跨链日志归当前节点国家目录；失败仅关闭跨链提交，不影响链同步。
     let crosschain_service = match exchange::transaction::Service::new(
@@ -1092,7 +1111,7 @@ pub(crate) fn new_full_with_network_reader(
         let client = client.clone();
         let pool = transaction_pool.clone();
         let keystore = keystore_container.keystore();
-        let clearing_rpc_impl = clearing_rpc_impl.clone();
+
         let miner_signing = miner_signing.clone();
 
         Box::new(move |_| {
@@ -1103,8 +1122,6 @@ pub(crate) fn new_full_with_network_reader(
                 miner_signing: miner_signing.clone(),
                 cpu_hashrate_fn: cpu_hashrate as fn() -> f64,
                 gpu_hashrate_fn,
-                // 清算行 RPC 命名空间(None 时跳过注入) / Clearing line RPC namespace (skip injection when None)
-                offchain_clearing_rpc: clearing_rpc_impl.clone(),
             };
             crate::rpc::create_full(deps).map_err(Into::into)
         })

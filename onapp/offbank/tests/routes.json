@@ -1,0 +1,14 @@
+[
+  "/api/admin/auth/qr/sign-request",
+  "/api/admin/auth/qr/complete",
+  "/api/offbank/logout",
+  "/api/offbank/overview",
+  "/api/offbank/accounts",
+  "/api/offbank/entries",
+  "/api/offbank/settlements",
+  "/api/offbank/audit",
+  "/api/offbank/quote",
+  "/api/offbank/prepare",
+  "/api/offbank/submit",
+  "/api/offbank/result"
+]

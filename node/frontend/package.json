@@ -29,7 +29,9 @@
     "react-dom": "19.2.4",
     "react-i18next": "18.0.3",
     "language": "file:../../crates/language",
-    "intl-messageformat": "12.2.1"
+    "intl-messageformat": "12.2.1",
+    "antd": "5.29.3",
+    "@ant-design/icons": "5.6.1"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.11.4",
@@ -42,5 +44,39 @@
     "typescript": "6.0.2",
     "vite": "8.0.4",
     "vitest": "3.2.7"
+  },
+  "exports": {
+    "./accounts/AccountList": "./on/accounts.tsx",
+    "./accounts/AccountManageSection": "./on/accounts.tsx",
+    "./institutions/governance": "./on/orgs.tsx",
+    "./authentication/security": "./on/auth.tsx",
+    "./authentication/Context": "./on/auth.tsx",
+    "./authentication/passkeyClient": "./on/auth.tsx",
+    "./authentication/types": "./on/auth.tsx",
+    "./authentication/usePasskey": "./on/auth.tsx",
+    "./codes/api": "./on/codes.tsx",
+    "./codes/cache": "./on/codes.tsx",
+    "./qr/CitizenSignatureModal": "./on/exchange.tsx",
+    "./qr/SigningQr": "./on/exchange.tsx",
+    "./qr/ScanAccountModal": "./on/exchange.tsx",
+    "./controls/cardStyles": "./on/controls.tsx",
+    "./controls/modalStack": "./on/controls.tsx",
+    "./qr/useChainSign": "./on/exchange.tsx",
+    "./http": "./on/http.ts",
+    "./controls/notice": "./on/controls.tsx",
+    "./qr/parseSignedPayload": "./on/exchange.tsx",
+    "./codes/cc58": "./on/codes.tsx",
+    "./authentication/useAuth": "./on/auth.tsx",
+    "./institutions/InfoPanel": "./on/orgs.tsx",
+    "./institutions/Photo": "./on/orgs.tsx",
+    "./institutions/api": "./on/orgs.tsx",
+    "./institutions/institutionLabels": "./on/orgs.tsx",
+    "./institutions/labels": "./on/orgs.tsx",
+    "./institutions/RolesView": "./on/orgs.tsx",
+    "./institutions/AssignmentsView": "./on/orgs.tsx",
+    "./institutions/RepresentativeView": "./on/orgs.tsx",
+    "./institutions/GovernanceReview": "./on/orgs.tsx",
+    "./codes/identityCid": "./on/codes.tsx",
+    "./controls/IdentityCidInput": "./on/codes.tsx"
   }
 }

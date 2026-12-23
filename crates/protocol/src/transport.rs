@@ -23,10 +23,12 @@ const CRC: Crc<u32> = Crc::<u32>::new(&CRC_32_ISO_HDLC);
 // 平台提供单调时钟。 / The platform supplies a monotonic clock.
 #[cfg(target_arch = "wasm32")]
 #[link(wasm_import_module = "env")]
-extern "C" { fn qr_now_ms() -> f64; }
+// SAFETY: 宿主提供不读写 Rust 内存、无参数且返回 f64 的单调时钟。
+#[expect(unsafe_code, reason = "WASM 导入的时钟由浏览器宿主提供")]
+unsafe extern "C" { safe fn qr_now_ms() -> f64; }
 fn now_ms() -> u64 {
     #[cfg(target_arch = "wasm32")]
-    { unsafe { qr_now_ms().max(0.0) as u64 } }
+    { qr_now_ms().max(0.0) as u64 }
     #[cfg(not(target_arch = "wasm32"))]
     {
         static START: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
@@ -172,6 +174,7 @@ impl Decoder {
 
 /// 宿主和浏览器共用有界会话。 / Bounded sessions shared by hosts and browsers.
 pub mod wasm {
+    #![deny(unsafe_op_in_unsafe_fn)]
     use std::collections::BTreeMap;
     use std::sync::{Mutex, OnceLock};
     use super::{profile, Decoder, Encoder, MAX_FRAME_BYTES, MAX_MESSAGE_BYTES};
@@ -230,6 +233,10 @@ pub mod wasm {
     }
 
     /// C 和 Wasm 调用方须提供有效指针及长度。 / C and Wasm callers must supply valid pointers and lengths.
+    ///
+    /// # Safety
+    /// 非零长度的输入须为本次调用期间有效的连续可读区域。
+    #[expect(unsafe_code, reason = "仅在外部调用边界借用调用方的输入缓冲区")]
     pub unsafe fn open(mode: u32, input: *const u8, length: usize) -> u32 {
         if length > MAX_MESSAGE_BYTES || input.is_null() && length != 0 { return 0; }
         let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(input, length) } };
@@ -237,6 +244,10 @@ pub mod wasm {
     }
 
     /// 缓冲不足返回负的所需长度，重试复用缓存结果。 / Return negative required capacity and reuse the cached result on retry.
+    ///
+    /// # Safety
+    /// 输入必须可读，输出须可写且容量真实，两者不可重叠。
+    #[expect(unsafe_code, reason = "按调用方提供的缓冲区容量复制已核对长度的结果")]
     pub unsafe fn copy(handle: u32, input: *const u8, length: usize, output: *mut u8, capacity: usize) -> isize {
         if length > MAX_FRAME_BYTES || input.is_null() && length != 0 || output.is_null() && capacity != 0 { return -1; }
         let bytes = if length == 0 { &[] } else { unsafe { std::slice::from_raw_parts(input, length) } };
@@ -250,15 +261,18 @@ pub mod wasm {
     #[macro_export]
     macro_rules! export_transport {
         ($open:ident, $step:ident, $close:ident) => {
-            #[no_mangle]
+            #[expect(unsafe_code, reason = "C 与 WASM 的固定 ABI 符号，指针校验由共用缓冲区入口执行")]
+            #[unsafe(no_mangle)]
             pub unsafe extern "C" fn $open(mode: u32, input: *const u8, length: usize) -> u32 {
                 std::panic::catch_unwind(|| unsafe { $crate::wasm::open(mode, input, length) }).unwrap_or(0)
             }
-            #[no_mangle]
+            #[expect(unsafe_code, reason = "C 与 WASM 的固定 ABI 符号，指针校验由共用缓冲区入口执行")]
+            #[unsafe(no_mangle)]
             pub unsafe extern "C" fn $step(handle: u32, input: *const u8, length: usize, output: *mut u8, capacity: usize) -> isize {
                 std::panic::catch_unwind(|| unsafe { $crate::wasm::copy(handle, input, length, output, capacity) }).unwrap_or(-1)
             }
-            #[no_mangle]
+            #[expect(unsafe_code, reason = "C 与 WASM 的固定 ABI 符号，指针校验由共用缓冲区入口执行")]
+            #[unsafe(no_mangle)]
             pub extern "C" fn $close(handle: u32) { $crate::wasm::release(handle); }
         };
     }
@@ -267,14 +281,18 @@ pub mod wasm {
     crate::export_transport!(qr_open, qr_step, qr_close);
 
     #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
-    #[no_mangle]
+    #[expect(unsafe_code, reason = "浏览器按固定 ABI 名称分配二维码缓冲区")]
+    #[unsafe(no_mangle)]
     pub extern "C" fn qr_alloc(length: usize) -> *mut u8 {
         if length == 0 || length > MAX_MESSAGE_BYTES + 2048 { return std::ptr::null_mut(); }
         Box::into_raw(vec![0u8; length].into_boxed_slice()).cast::<u8>()
     }
 
     #[cfg(all(feature = "wasm", target_arch = "wasm32"))]
-    #[no_mangle]
+    /// # Safety
+    /// 仅接受 qr_alloc 返回的原始地址与长度，外部视图释放后只调用一次。
+    #[expect(unsafe_code, reason = "归还同一 WASM 实例分配的二维码缓冲区")]
+    #[unsafe(no_mangle)]
     pub unsafe extern "C" fn qr_free(pointer: *mut u8, length: usize) {
         if !pointer.is_null() && length > 0 && length <= MAX_MESSAGE_BYTES + 2048 {
             drop(unsafe { Box::from_raw(std::ptr::slice_from_raw_parts_mut(pointer, length)) });

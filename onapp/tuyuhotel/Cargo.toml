@@ -10,7 +10,7 @@ workspace = true
 
 [dependencies]
 axum = "=0.8.9"
-frappehost = { path = "../platform/frappe" }
+frappehost = { path = "../src/frappe" }
 onpsql = { path = "../../crates/onpsql" }
 private = { path = "../../crates/private" }
 reqwest = { version = "=0.13.4", default-features = false, features = ["rustls", "form", "json"] }

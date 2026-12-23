@@ -326,3 +326,19 @@ fn sign_request_fixture_action_is_registered() {
     );
     assert_eq!(env["b"]["g"], 1, "g 必须为 1(sr25519)");
 }
+
+#[test]
+fn offbank_login_requires_exact_chain_offbank_and_challenge() {
+    let system = format!("offbank/0x{}/GD001-SFGF0-123456789-2026", "11".repeat(32));
+    let mut qr = serde_json::json!({"p":"QR_V1","k":1,"i":"ab".repeat(32),"e":1896048300,
+        "b":{"a":1,"g":0,"u":bytes_to_b64(&[1;32]),"d":bytes_to_b64(system.as_bytes())}});
+    validate_qr_value(&qr).unwrap();
+    for wrong in [format!("{system}/"), format!("{system}|"), system.replace("SFGF","CTZN"),
+                  system.replace("0x","0X"),system.replace("11","AA")] {
+        qr["b"]["d"] = bytes_to_b64(wrong.as_bytes()).into();
+        assert!(validate_qr_value(&qr).is_err());
+    }
+    qr["b"]["d"] = bytes_to_b64(system.as_bytes()).into();
+    qr["i"] = "AB".repeat(32).into();
+    assert!(validate_qr_value(&qr).is_err());
+}

@@ -79,8 +79,8 @@ macro_rules! registry_projection_tests {
         #[test]
         #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn entity_failure_rolls_back_rows_and_cursor_and_old_binding_cannot_write() {
-            use onstate::authentication::{login::NodeInstitutionBinding, repo};
-            let sandbox = onstate::institutions::IsolatedTestDb::new();
+            use nodeon::authentication::{login::NodeInstitutionBinding, repo};
+            let sandbox = nodeon::institutions::IsolatedTestDb::new();
             let institution = format!(
                 "GZ018-CREG{}-000000001-2026",
                 ::genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
@@ -253,7 +253,7 @@ macro_rules! registry_projection_tests {
         }
 
         #[test]
-        fn fresh_projection_maps_chain_fields_and_blank_offchain() {
+        fn fresh_projection_maps_chain_fields_and_blank_local_fields() {
             let out =
                 merge_citizen_record(&chain_voting_citizen(), None, &scope(), now()).expect("in scope");
             assert_eq!(out.city_code, "018");
@@ -269,7 +269,7 @@ macro_rules! registry_projection_tests {
         }
 
         #[test]
-        fn reprojection_preserves_offchain_original_fields() {
+        fn reprojection_preserves_local_original_fields() {
             // 本地已有一条注册局补录过链下正本的行(护照号 + 姓名 + 档案哈希 + 创建人)。 / There is already a local registry that has re-recorded the original line under the chain (passport number + name + file hash + creator).
             let existing = merge_citizen_record(&chain_voting_citizen(), None, &scope(), now())
                 .map(|mut row| {

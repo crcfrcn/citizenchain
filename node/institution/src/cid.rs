@@ -1,12 +1,12 @@
-//! 通过链上中国公开接口搜索可用清算行身份。 / Search for the identity of the available clearing line through the China public interface on the chain.
+//! 通过链上中国公开接口搜索可用清算行身份。
 
-use crate::types::EligibleClearingBankCandidate;
+use crate::types::EligibleOffbankCandidate;
 use serde::Deserialize;
 use std::time::Duration;
 
 const ONSTATE_REQUEST_TIMEOUT: Duration = Duration::from_secs(8);
 
-/// OnState `ApiResponse<Vec<EligibleClearingBankRow>>` 的反序列化形态。 / The deserialization form of OnState `ApiResponse<Vec<EligibleClearingBankRow>>`.
+/// OnState `ApiResponse<Vec<EligibleOffbankRow>>` 的反序列化形态。 / The deserialization form of OnState `ApiResponse<Vec<EligibleOffbankRow>>`.
 ///
 /// OnState 端用统一 `ApiResponse { code, message, data }`,`data` 直接是 Vec(无 items 信封)。 / OnState uses the unified `ApiResponse { code, message, data }`, `data` is directly Vec (no items envelope).
 #[derive(Deserialize)]
@@ -41,8 +41,8 @@ struct CidEligibleRow {
     pay_account_id: Option<String>,
 }
 
-fn into_candidate(row: CidEligibleRow) -> EligibleClearingBankCandidate {
-    EligibleClearingBankCandidate {
+fn into_candidate(row: CidEligibleRow) -> EligibleOffbankCandidate {
+    EligibleOffbankCandidate {
         cid_number: row.cid_number,
         full_name: row.full_name.unwrap_or_default(),
         ref_property: row.ref_property,
@@ -58,14 +58,14 @@ fn into_candidate(row: CidEligibleRow) -> EligibleClearingBankCandidate {
 }
 
 /// `q` 关键字模糊匹配 cid_number 或机构名。`limit` 上限 50,默认 20。 / The keyword `q` fuzzy matches cid_number or institution name. `limit` The upper limit is 50, and the default is 20.
-pub(crate) fn search_eligible_clearing_banks(
+pub(crate) fn search_eligible_offbanks(
     q: &str,
     limit: u32,
     deployment: &nodedesktop::cid::PlatformDeployment,
-) -> Result<Vec<EligibleClearingBankCandidate>, String> {
+) -> Result<Vec<EligibleOffbankCandidate>, String> {
     let limit = limit.clamp(1, 50);
     let q_trim = q.trim();
-    let url = format!("{}api/app/clearing-banks/eligible-search", deployment.url);
+    let url = format!("{}api/app/offbanks/eligible-search", deployment.url);
 
     let client = onstate_client(deployment)
         .connect_timeout(ONSTATE_REQUEST_TIMEOUT)
@@ -100,7 +100,7 @@ pub(crate) fn search_eligible_clearing_banks(
     Ok(body.data.into_iter().map(into_candidate).collect())
 }
 
-// 清算行查询与节点健康检查使用同一公开入口，正常验证公信链和域名。 / The clearing bank query and node health check use the same public entrance to verify the public trust chain and domain name normally.
+// 清算行查询与节点健康检查使用同一公开入口，正常验证公信链和域名。
 fn onstate_client(
     deployment: &nodedesktop::cid::PlatformDeployment,
 ) -> reqwest::blocking::ClientBuilder {

@@ -684,7 +684,6 @@ mod tests {
     }
 
     impl Config for Test {
-        type RuntimeEvent = RuntimeEvent;
         type Institutions = Institutions;
         type TimeProvider = Clock;
         type GrandpaChangeDelay = ConstU64<30>;

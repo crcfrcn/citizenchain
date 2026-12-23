@@ -18,6 +18,8 @@
     "jsx": "react-jsx",
     "strict": true,
     "paths": {
+      "language": ["../../crates/language/src/index.mjs"],
+      "language/prepare": ["../../crates/language/src/prepare.mjs"],
       "@citizenchain/protocol": [
         "../../crates/protocol/web/index.ts"
       ],
@@ -40,8 +42,7 @@
   "exclude": [
     "dist",
     "node_modules",
-    "desktop/login.tsx",
-    "desktop/qr.tsx",
-    "tests/login.test.tsx"
+    "tests/login.test.tsx",
+    "on"
   ]
 }

@@ -427,7 +427,7 @@ fn registered_owner(
         .try_into()
         .map_err(|_| "GRANDPA公钥长度无效")?;
     let key = nodedesktop::storage::to_hex(&nodedesktop::storage::blake2_map(
-        b"manage",
+        b"Manage",
         b"GrandpaKeyOwnerByKey",
         &public.encode(),
     ));
@@ -448,7 +448,7 @@ fn registered_owner(
         return Err("公钥所属机构CID无效".into());
     }
     let key = nodedesktop::storage::to_hex(&nodedesktop::storage::blake2_map(
-        b"manage",
+        b"Manage",
         b"CurrentGrandpaKeys",
         &cid.as_bytes().to_vec().encode(),
     ));

@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 协调转账审阅、冷热签名、提交和执行结果展示。 / Coordinate transfer review, hot and cold signature, submission and implementation result display.
@@ -173,7 +174,7 @@ export function TransferSigningFlow({ wallet, executionFee = true, mode, transfe
                 <label>{t("设备开机密码")}</label>
                 <input type="password" value={unlockPassword} onChange={(e) => setUnlockPassword(e.target.value)} placeholder={t("请输入设备开机密码")} autoFocus/>
               </div>)}
-            {error && <div className="error">{t(error ?? '')}</div>}
+            {error && <WindowNotice>{t(error ?? '')}</WindowNotice>}
             <div className="transfer-signing-actions">
               <button className="transfer-signing-confirm" onClick={handleConfirm} disabled={busy || (isHot && !unlockPassword.trim())}>
                 {t(confirmButtonLabel(wallet.signMode) ?? '')}
@@ -192,7 +193,7 @@ export function TransferSigningFlow({ wallet, executionFee = true, mode, transfe
 
         {step === 'done' && (<div className="transfer-signing-body">
             <div className="transfer-success">
-              <p>{t("转账已提交")}</p>
+              <WindowNotice tone="success">{t("转账已提交")}</WindowNotice>
               {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
             </div>
             <button className="transfer-signing-confirm" onClick={onClose}>
@@ -200,7 +201,7 @@ export function TransferSigningFlow({ wallet, executionFee = true, mode, transfe
           </div>)}
 
         {step === 'error' && (<div className="transfer-signing-body">
-            <div className="error">{t(error ?? '')}</div>
+            <WindowNotice>{t(error ?? '')}</WindowNotice>
             <button className="transfer-signing-confirm" onClick={() => { setError(null); setStep('confirm'); }}>
               {t("重试")}</button>
           </div>)}

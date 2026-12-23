@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 组合节点模式、密钥、奖励账户和设备认证等设置区块。 / Combination node mode, key, reward account and device authentication and other setting blocks.
@@ -25,7 +26,7 @@ const PROTOCOL_HELP = [
   '节点程序的宪法守卫和节点守卫是公民链节点拒绝非法协议的防火墙，新版公民协议必须遵守宪法守卫和节点守卫。',
 ];
 
-const publicModules = ['citizenchain', 'citizenpay', 'registry', 'legislation', 'judicial'];
+const publicModules = ['citizenchain', 'citizenpay', 'offbank', 'registry', 'legislation', 'judicial'];
 
 function AutostartSettings() {
   const [open, setOpen] = useState(false);
@@ -73,7 +74,7 @@ function AutostartSettings() {
     return <label key={item.id}>
       <input type="checkbox" checked={item.enabled} disabled={item.fixed || saving.includes(item.id)}
         onChange={event => { void update(item.id, event.currentTarget.checked); }} />
-      <span>{t(item.name)}</span>
+      <span>{item.id === 'offbank' ? t('清算行') : t(item.name)}</span>
     </label>;
   }
 
@@ -91,7 +92,7 @@ function AutostartSettings() {
         </div>
         <div className="settings-autostart-columns">
           <div>{options.filter(item => !publicModules.includes(item.id)).map(checkbox)}</div>
-          <div>{options.filter(item => publicModules.includes(item.id)).map(checkbox)}</div>
+          <div>{publicModules.flatMap(id => options.filter(item => item.id === id).map(checkbox))}</div>
         </div>
       </div>
     </div>}
@@ -178,7 +179,7 @@ export function SettingsSection({
           </div>
           {desktopUpdateInfo.status === 'ready' && <p>{t("下载完成，点击安装更新后将退出当前程序，安装并启动新版。")}</p>}
           {/* 自动检查更新失败时静默，已取得新版后的下载、安装错误仍保留反馈。 / The automatic check is silent when the update fails, and the feedback is still retained for download and installation errors after obtaining the new version. */}
-          {desktopUpdateInfo.error && desktopUpdateInfo.latestVersion ? <p role="alert">{t(desktopUpdateInfo.error)}</p> : null}
+          {desktopUpdateInfo.error && desktopUpdateInfo.latestVersion ? <WindowNotice>{t(desktopUpdateInfo.error)}</WindowNotice> : null}
           <div className="settings-version-row">
             <div className="settings-version-label metric-label-with-help">
               <span>{t("公民协议版本")}</span>

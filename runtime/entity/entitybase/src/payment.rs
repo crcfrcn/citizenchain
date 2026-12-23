@@ -25,6 +25,9 @@ pub enum InstitutionPaymentKind {
     SafetyFund,
     #[codec(index = 4)]
     SweepNamedAccount { gross: u128 },
+    /// 只限本次清算行登记的经营提款，不具备注销或清空权限。
+    #[codec(index = 5)]
+    OffbankWithdrawal { registration_id: [u8;32] },
 }
 
 /// 完整的签名对象。 / Complete signing object.

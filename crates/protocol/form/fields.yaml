@@ -7,27 +7,25 @@
 - field_key: action_type
   field_label_zh: 操作类型
 - field_key: signer_public_key
-  field_label_zh: 签名公钥
+  field_label_zh: 签名账户
 - field_key: admins
   field_label_zh: 管理员
 - field_key: admins_len
   field_label_zh: 管理员人数
 - field_key: actor_cid_number
-  field_label_zh: 操作机构CID
+  field_label_zh: 操作机构身份CID号
 - field_key: archive_commitment
   field_label_zh: 档案承诺
 - field_key: signing_person_cid
-  field_label_zh: 签署人员 CID
+  field_label_zh: 签署人身份CID号
 - field_key: actor_role_code
-  field_label_zh: 操作岗位码
+  field_label_zh: 操作岗位
 - field_key: allocation_count
   field_label_zh: 分配项数
 - field_key: amount_yuan
   field_label_zh: 金额
 - field_key: approve
   field_label_zh: 投票意见
-- field_key: beneficiary_account_id
-  field_label_zh: 收款账户
 - field_key: chain_id
   field_label_zh: 登记链 ID
 - field_key: challenge_id
@@ -35,7 +33,7 @@
 - field_key: full_name
   field_label_zh: 机构本国语言全称
 - field_key: cid_number
-  field_label_zh: CID号
+  field_label_zh: 身份CID号
 - field_key: short_name
   field_label_zh: 机构本国语言简称
 - field_key: full_name_zh
@@ -65,7 +63,7 @@
 - field_key: public_key
   field_label_zh: MLS公钥
 - field_key: expires_at
-  field_label_zh: 过期时间
+  field_label_zh: 到期时间
 - field_key: authorization_expires_at
   field_label_zh: 授权有效期至
 - field_key: product_id
@@ -147,9 +145,9 @@
 - field_key: voter_role_code
   field_label_zh: 投票岗位码
 - field_key: system
-  field_label_zh: 系统
+  field_label_zh: 登录系统
 - field_key: recipient_account_id
-  field_label_zh: 收款方
+  field_label_zh: 收款账户
 - field_key: town_code
   field_label_zh: 镇级代码
 - field_key: valid_range
@@ -168,8 +166,16 @@
   field_label_zh: 条数
 - field_key: asset_description
   field_label_zh: 资产说明
-- field_key: bank_cid_number
-  field_label_zh: 清算行CID
+- field_key: offbank_cid_number
+  field_label_zh: 清算行身份CID号
+- field_key: recipient_offbank_cid
+  field_label_zh: 收款清算行身份CID号
+- field_key: request_id
+  field_label_zh: 付款请求号
+- field_key: funding_scope
+  field_label_zh: 付款范围
+- field_key: login_scope
+  field_label_zh: 登录权限
 - field_key: before_hash
   field_label_zh: 变更前哈希
 - field_key: birth_date
@@ -186,9 +192,9 @@
   field_label_zh: 执行费付款说明
   field_value_zh: "{actor_cid_number} 的链上公民付账户"
 - field_key: executive_cid_number
-  field_label_zh: 行政机构CID
+  field_label_zh: 行政机构身份CID号
 - field_key: fee_payer_description
-  field_label_zh: 费用付款说明
+  field_label_zh: 费用承担方
   field_value_zh: "{actor_cid_number} 的链上公民付账户"
 - field_key: houses
   field_label_zh: 表决院
@@ -199,15 +205,13 @@
 - field_key: law_id
   field_label_zh: 法律编号
 - field_key: legislature_cid_number
-  field_label_zh: 立法机构CID
-- field_key: new_bank_cid_number
-  field_label_zh: 新清算行CID
+  field_label_zh: 立法机构身份CID号
 - field_key: new_rate_bp
   field_label_zh: 链下费率
 - field_key: operation_fee_yuan
-  field_label_zh: 本次链上交易费
+  field_label_zh: 链上交易费
 - field_key: execution_fee_yuan
-  field_label_zh: 出账执行费
+  field_label_zh: 执行费
 - field_key: operation_fee_payer_description
   field_label_zh: 操作费付款说明
   field_value_zh: "{actor_cid_number} 的链上公民付账户"
@@ -226,9 +230,6 @@
 
 - field_key: service_origin
   field_label_zh: 充值服务来源
-
-- field_key: chain_genesis_hash
-  field_label_zh: 公民链创世哈希
 
 - field_key: package_id
   field_label_zh: 充值套餐
@@ -249,7 +250,7 @@
   field_label_zh: 付款金额
 
 - field_key: coin_fen
-  field_label_zh: 预计公民币
+  field_label_zh: 充值到账金额
 
 - field_key: config_hash
   field_label_zh: 付款配置指纹
@@ -262,7 +263,7 @@
   field_label_zh: 登记前机构状态指纹
 
 - field_key: batch_id
-  field_label_zh: 删除批次
+  field_label_zh: 批次编号
 - field_key: contact_list
   field_label_zh: 删除联系人及版本
 
@@ -278,10 +279,7 @@
 - field_key: fee_policy
   field_label_zh: 手续费处理
 
-- field_key: execution_chain
-  field_label_zh: 执行国家链
-
-- field_key: destination_chain
+- field_key: destination_genesis_hash
   field_label_zh: 目标国家链
 
 - field_key: asset_origin
@@ -333,30 +331,46 @@
 - field_key: block_hash
   field_label_zh: 最终区块哈希
 - field_key: payer_cid
-  field_label_zh: 付款方CID
+  field_label_zh: 付款方身份CID号
 - field_key: payer_account_id
   field_label_zh: 付款账户
 - field_key: source_cid
-  field_label_zh: 出款主体CID
+  field_label_zh: 出款主体身份CID号
 - field_key: source_account_id
   field_label_zh: 转出账户
 - field_key: max_fee_yuan
   field_label_zh: 手续费上限
 - field_key: payout_id
   field_label_zh: 出款编号
-- field_key: citizenpay_interval
-  field_label_zh: 付款周期
-- field_key: citizenpay_agreement_id
-  field_label_zh: 公民付合约编号
-- field_key: citizenpay_party
-  field_label_zh: 终止方
-- field_key: citizenpay_recipient_kind
-  field_label_zh: 收款主体类型
 - field_key: recipient_cid_number
-  field_label_zh: 收款 CID
+  field_label_zh: 收款方身份CID号
 
 - field_key: operation_summary
   field_label_zh: 操作内容
 
 - field_key: valid_until_ms
-  field_label_zh: 执行期限
+  field_label_zh: 提交截止时间
+- field_key: deposit_id
+  field_label_zh: 充值序号
+- field_key: withdraw_id
+  field_label_zh: 提现序号
+- field_key: approval_height
+  field_label_zh: 确认失效区块
+- field_key: approval_signer
+  field_label_zh: 清算确认账户
+- field_key: approval_signature
+  field_label_zh: 清算确认签名
+- field_key: batch_seq
+  field_label_zh: 批次序号
+- field_key: batch_hash
+  field_label_zh: 明细摘要
+- field_key: batch_items
+  field_label_zh: 结算明细
+- field_key: batch_signature
+  field_label_zh: 批次签名
+- field_key: authorization_id
+  field_label_zh: 授权号
+- field_key: immediate
+  field_label_zh: 立即支付首笔
+- field_key: recipient_kind
+  field_label_zh: 收款主体类型

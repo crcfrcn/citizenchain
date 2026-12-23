@@ -15,7 +15,7 @@ pub const PROFILE: frappehost::Profile = frappehost::Profile {
         r#"["POS Settings", "invoice_type", "POS Invoice"]"#,
     ]],
     locks: &[
-        include_bytes!("../../platform/frappe/sources.lock.json"),
+        include_bytes!("../../src/frappe/sources.lock.json"),
         include_bytes!("../sources.lock.json"),
         include_bytes!("../ury.lock.json"),
     ],

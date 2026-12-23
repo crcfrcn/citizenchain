@@ -86,7 +86,7 @@ async fn food_starts_stock_ury_and_keeps_the_institution_database() {
             port,
         })
         .unwrap();
-        let store = Store::open(&cluster.control_url(), true).unwrap();
+        let store = Store::open(&cluster.maintenance_url()).unwrap();
         (cluster, store)
     })
     .await
@@ -105,7 +105,7 @@ async fn food_starts_stock_ury_and_keeps_the_institution_database() {
         scripts: Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
-            .join("platform/frappe"),
+            .join("src/frappe"),
         data: scratch.0.join("sites"),
         origin: stock,
         certificate,
@@ -261,11 +261,11 @@ async fn food_starts_stock_ury_and_keeps_the_institution_database() {
                 .connect(postgres::NoTls).unwrap();
             if first_start {
                 client.batch_execute(
-                    "CREATE TABLE IF NOT EXISTS module_ury.fixture (marker TEXT PRIMARY KEY);
-                     INSERT INTO module_ury.fixture VALUES('stored-before-restart') ON CONFLICT DO NOTHING",
+                    "CREATE TABLE IF NOT EXISTS module_tuyufood.fixture (marker TEXT PRIMARY KEY);
+                     INSERT INTO module_tuyufood.fixture VALUES('stored-before-restart') ON CONFLICT DO NOTHING",
                 ).unwrap();
             }
-            let row = client.query_one("SELECT marker FROM module_ury.fixture", &[]).unwrap();
+            let row = client.query_one("SELECT marker FROM module_tuyufood.fixture", &[]).unwrap();
             assert_eq!(row.get::<_, String>(0), "stored-before-restart");
         })
         .await
@@ -282,14 +282,8 @@ async fn food_starts_stock_ury_and_keeps_the_institution_database() {
             .join("bench/sites")
             .join(&host)
             .join("site_config.json");
-        let mut settings: Value = serde_json::from_slice(&fs::read(&site_config).unwrap()).unwrap();
-        let database = settings["db_name"].as_str().unwrap();
-        assert!(database.starts_with("onpsql_"));
-        if first_start {
-            // 模拟已迁完机构库、餐饮站点尚未改名的恢复阶段。
-            settings["db_name"] = json!(database.replacen("onpsql_", "ondb_", 1));
-            fs::write(&site_config, settings.to_string()).unwrap();
-        }
+        let settings: Value = serde_json::from_slice(&fs::read(&site_config).unwrap()).unwrap();
+        assert_eq!(settings["db_name"], format!("{cid}_tuyufood"));
     }
     let owned = store.clone();
     tokio::task::spawn_blocking(move || {

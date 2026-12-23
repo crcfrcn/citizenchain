@@ -80,7 +80,7 @@ fn check_rpc_certificate_path(
     private: bool,
 ) -> Result<(u64, u64), String> {
     use std::os::unix::fs::MetadataExt;
-    let uid = unsafe { libc::geteuid() };
+    let uid = rustix::process::geteuid().as_raw();
     if !directory.is_absolute()
         || directory.canonicalize().map_err(|_| "公开证书目录不可用")? != directory
     {
@@ -147,7 +147,7 @@ fn check_rpc_certificate_file(metadata: &std::fs::Metadata) -> Result<(), String
     use std::os::unix::fs::MetadataExt;
     if !metadata.is_file()
         || metadata.file_type().is_symlink()
-        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.uid() != rustix::process::geteuid().as_raw()
         || metadata.mode() & 0o7777 != 0o600
         || metadata.nlink() != 1
         || metadata.len() == 0

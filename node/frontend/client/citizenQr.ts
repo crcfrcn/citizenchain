@@ -19,7 +19,7 @@ export function signatureSecondsRemaining(requestJson: string): number {
 export type QrKind = GeneratedQrKind;
 export const QR_KIND_CODE = GENERATED_QR_KIND_CODE;
 
-// 用户码与账户码都是固定码(无 i/e);收款码与签名请求/响应是临时码。 / The user code and the account code are both fixed codes (no i/e); the collection code and signature request/response are temporary codes.
+// 固定码包括用户码、账户码与公民付账户码。
 export const FIXED_KINDS: readonly QrKind[] = GENERATED_FIXED_KINDS;
 
 export function isFixedKind(kind: QrKind): boolean {
@@ -48,13 +48,13 @@ export interface UserContactBody {
   genesis_hash: string;
 }
 
-/** 收款码 body:收款账户 + 金额币种备注 + 收款方清算行 CID。不含收款人姓名。 / Collection code body: collection account + amount currency note + recipient's clearing bank CID. The name of the recipient is not included. */
+/** 收款码 body:收款账户 + 金额币种备注 + 收款方清算行 CID。不含收款人姓名。 / Collection code body: collection account + amount currency note + recipient's offbank CID. The name of the recipient is not included. */
 export interface UserTransferBody {
   account_id: string;
   amount: string;
   symbol: string;
   memo: string;
-  bank: string;
+  offbank: string;
 }
 
 /** 账户码 body:只声明账户。钱包没有码,账户才有码。 / Account code body: only declare the account. There is no code for the wallet, only the account has the code. */
@@ -69,6 +69,7 @@ export type QrBodyByKind = {
   user_contact: UserContactBody;
   user_transfer: UserTransferBody;
   account_id_code: AccountIdCodeBody;
+  pay_account: { g: string; c: string; n: string; s: number };
 };
 
 export interface QrEnvelope<K extends QrKind = QrKind> {
@@ -93,7 +94,7 @@ const MAX_PAYLOAD_CHARS = 32768;
 /** `account_id` 唯一格式:小写 0x + 64 位十六进制。锚定正则,免疫零宽/同形字。 / `account_id` unique format: lowercase 0x + 64-bit hexadecimal. Anchoring regular rules, immune zero width/symomorphic words. */
 const ACCOUNT_ID_PATTERN = /^0x[0-9a-f]{64}$/;
 
-/** CID / 清算行 CID 字符集白名单:仅 ASCII 字母数字与连字符,挡零宽字符钓鱼。 / CID / Clearing line CID character set white list: only ASCII alphanumeric characters and hyphens, blocking zero-width character fishing. */
+/** CID / 清算行 CID 字符集白名单:仅 ASCII 字母数字与连字符,挡零宽字符钓鱼。 / CID / Offbank line CID character set white list: only ASCII alphanumeric characters and hyphens, blocking zero-width character fishing. */
 function requireString(obj: Record<string, unknown>, key: string): string {
   const v = obj[key];
   if (typeof v !== 'string' || v.length === 0) {
@@ -162,7 +163,7 @@ function parseUserTransferBody(b: Record<string, unknown>): UserTransferBody {
     amount: b['v'] as string,
     symbol: b['t'] as string,
     memo: b['m'] as string,
-    bank: b['l'] as string,
+    offbank: b['l'] as string,
   };
 }
 
@@ -220,6 +221,9 @@ export function parseQrEnvelope(
       break;
     case 'account_id_code':
       body = parseAccountIdCodeBody(b);
+      break;
+    case 'pay_account':
+      body = { g: requireString(b, 'g'), c: requireString(b, 'c'), n: requireString(b, 'n'), s: Number(b['s']) };
       break;
   }
 

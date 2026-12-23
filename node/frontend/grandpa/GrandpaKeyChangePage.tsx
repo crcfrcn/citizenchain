@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import { t } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { useEffect, useRef, useState } from 'react';
@@ -127,7 +128,7 @@ export function GrandpaKeyChangePage({ actorCidNumber, institutionName, roleSign
       signDisabled={draft ? !ready : !actor || !unlockPassword}
       onCancel={onBack} onSign={prepare} onComplete={showingPending ? onBack : onSuccess}
       completeLabel={showingPending ? t("关闭") : undefined}>
-      {error && <div role="alert" className="error">{t(error)}</div>}
+      {error && <WindowNotice>{t(error)}</WindowNotice>}
       {showingPending && status && <section>
         <p>{t("本机已有待生效换钥")}</p>
         <code>{status.newPublicKey}</code>
@@ -175,7 +176,7 @@ export function GrandpaKeyChangePage({ actorCidNumber, institutionName, roleSign
       </section>}
       {step === 'submit' && <p className="qr-instruction">{t("正在验签并提交换钥交易…")}</p>}
       {step === 'done' && <div className="vote-success">
-        <p>{t("换钥已调度延迟生效")}</p>
+        <WindowNotice tone="success">{t("换钥已调度延迟生效")}</WindowNotice>
         {txHash && <code className="tx-hash">{txHash}</code>}
       </div>}
     </TransferProposalDialog>

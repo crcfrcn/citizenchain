@@ -109,7 +109,7 @@ fn local_network_reader_discards_late_response_after_close() {
         .attach(Arc::new(module), runtime.handle().clone())
         .unwrap();
     let pending = reader.clone();
-    let query = thread::spawn(move || pending.peers());
+    let query = std::thread::spawn(move || pending.peers());
     runtime.block_on(async {
         tokio::time::timeout(Duration::from_secs(2), entered.notified())
             .await

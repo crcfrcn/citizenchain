@@ -1,19 +1,15 @@
-//! 机构公民付出款的发起、签署和结算。
+//! 机构公民付出款由账户管理员发起，按人员 CID 去重，严格过半后结算。
 
-use frame_support::{
-    BoundedVec, ensure,
-    traits::{Get, Time},
-    weights::Weight,
-};
+use frame_support::{ensure, traits::Time, BoundedVec};
 use sp_runtime::{
-    DispatchError, DispatchResult,
     traits::{BlakeTwo256, Hash},
+    DispatchError, DispatchResult,
 };
 
 use crate::{
-    AccountPolicy, Config, Error, Event, MAX_ORG_PAYOUT_SIGNERS, NextOrgPayoutId, OrgPayoutActor,
-    OrgPayoutByNumber, OrgPayoutCount, OrgPayoutOf, OrgPayoutReceipt, OrgPayoutReceipts,
-    OrgPayoutRequest, OrgPayoutRequests, Pallet, RecipientCid, RecipientSubject,
+    AccountPolicy, Config, Error, Event, NextOrgPayoutId, OrgPayoutActor, OrgPayoutByNumber,
+    OrgPayoutCount, OrgPayoutOf, OrgPayoutReceipt, OrgPayoutReceipts, OrgPayoutRequest,
+    OrgPayoutRequests, Pallet, RecipientCid, RecipientSubject, MAX_ORG_PAYOUT_SIGNERS,
 };
 
 fn validate<T: Config>(cid: crate::RecipientCid, payout: &OrgPayoutOf<T>) -> DispatchResult {
@@ -42,12 +38,6 @@ fn validate<T: Config>(cid: crate::RecipientCid, payout: &OrgPayoutOf<T>) -> Dis
 }
 
 impl<T: Config> Pallet<T> {
-    pub(crate) fn org_payout_weight() -> Weight {
-        T::DbWeight::get()
-            .reads_writes(70, 36)
-            .saturating_add(Weight::from_parts(1_200_000_000, 850_000))
-    }
-
     fn administrator(
         who: &T::AccountId,
         institution: &RecipientCid,

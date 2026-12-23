@@ -10,7 +10,7 @@ macro_rules! registry_citizens_tests {
                 let resumed = issued + chrono::Duration::seconds(elapsed);
                 let expiry = identity_signing_deadline(resumed, deadline.timestamp() as u64).unwrap();
                 assert_eq!(expiry, deadline);
-                let request = onstate::qr::build_sign_request_bytes(
+                let request = nodeon::qr::build_sign_request_bytes(
                     "fixture-identity-admin-qr", resumed.timestamp(), expiry.timestamp(),
                     &format!("0x{}", "11".repeat(32)), &[1, 2, 3], 2560,
                 ).unwrap();
@@ -29,15 +29,15 @@ macro_rules! registry_citizens_tests {
         use super::*;
         use crate::citizens::chain_identity::IdentityOperations;
         use chrono::Duration;
-        use onstate::transactions::handler::origin_matches_binding;
-        use onstate::transactions::handler::test_support::chain_session_with_context;
-        use onstate::transactions::session::SessionLease;
+        use nodeon::transactions::handler::origin_matches_binding;
+        use nodeon::transactions::handler::test_support::chain_session_with_context;
+        use nodeon::transactions::session::SessionLease;
         #[tokio::test]
         #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
         async fn recovery_lease_and_projection_commit_survive_revocation_failure_and_retry() {
-            use onstate::authentication::{login::NodeInstitutionBinding, repo};
-            use onstate::chain_identity::{FinalizedCidStatus, FinalizedCitizenIdentity};
-            let sandbox = onstate::institutions::IsolatedTestDb::new();
+            use nodeon::authentication::{login::NodeInstitutionBinding, repo};
+            use nodeon::chain_identity::{FinalizedCidStatus, FinalizedCitizenIdentity};
+            let sandbox = nodeon::institutions::IsolatedTestDb::new();
             let owner = format!(
                 "GZ018-CREG{}-000000001-2026",
                 genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
@@ -101,7 +101,7 @@ macro_rules! registry_citizens_tests {
                 voting: None,
                 candidate: None,
             };
-            let mut finalized = onstate::chain_submit::FinalizedChainSubmit {
+            let mut finalized = nodeon::chain_submit::FinalizedChainSubmit {
                 tx_hash: "different-finalized-hash".into(),
                 block_hash: [0x22; 32],
                 block_number: 7,
@@ -240,7 +240,7 @@ macro_rules! registry_citizens_tests {
         #[test]
         #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn concurrent_ids_are_unique_and_capacity_exhaustion_is_explicit() {
-            let sandbox = onstate::institutions::IsolatedTestDb::new();
+            let sandbox = nodeon::institutions::IsolatedTestDb::new();
             let handles = (0..8)
                 .map(|_| {
                     let db = sandbox.db.clone();
@@ -348,7 +348,7 @@ macro_rules! registry_citizens_tests {
         #[test]
         #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn citizen_list_uses_created_at_and_row_id_for_nonempty_pages() {
-            let sandbox = onstate::institutions::IsolatedTestDb::new();
+            let sandbox = nodeon::institutions::IsolatedTestDb::new();
             let mut older = base_record();
             let mut newer = base_record();
             newer.cid_number = format!(
@@ -399,16 +399,16 @@ macro_rules! registry_citizens_tests {
         #[test]
         #[ignore = "由控制台交付本机 onstate_test 数据库后执行隔离 PostgreSQL 集成回归"]
         fn concurrent_edits_lock_identity_and_stale_projection_rolls_back_all_indexes() {
-            let sandbox = onstate::institutions::IsolatedTestDb::new();
+            let sandbox = nodeon::institutions::IsolatedTestDb::new();
             let owner = format!(
                 "GZ018-CREG{}-000000001-2026",
                 genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
             );
-            let ctx = onstate::authentication::login::AdminAuthContext {
+            let ctx = nodeon::authentication::login::AdminAuthContext {
                 private_application: false,
                 wallet_epoch: "1".into(),
-                person_cid: onstate::testing::person_cid(),
-                roles: vec![onstate::authentication::login::AdminRole { code: "CITY_REGISTRY_COMMISSIONER".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
+                person_cid: nodeon::testing::person_cid(),
+                roles: vec![nodeon::authentication::login::AdminRole { code: "CITY_REGISTRY_COMMISSIONER".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
                 account_id: format!("0x{}", "9c".repeat(32)),
                 institution_cid_number: owner.clone(),
                 institution_code: "CREG".into(),
@@ -421,7 +421,7 @@ macro_rules! registry_citizens_tests {
                 short_name: None,
             };
             let record = base_record();
-            let binding = onstate::authentication::login::NodeInstitutionBinding {
+            let binding = nodeon::authentication::login::NodeInstitutionBinding {
                 binding_id: "edit-binding".into(),
                 candidate_id: "edit-candidate".into(),
                 institution_code: "CREG".into(),
@@ -433,7 +433,7 @@ macro_rules! registry_citizens_tests {
             sandbox
                 .db
                 .with_client(|conn| {
-                    onstate::authentication::repo::upsert_active_node_binding_conn(conn, &binding)
+                    nodeon::authentication::repo::upsert_active_node_binding_conn(conn, &binding)
                 })
                 .unwrap();
             let initial_cid = format!(
@@ -449,7 +449,7 @@ macro_rules! registry_citizens_tests {
                 finalized_block_hash: [2; 32],
                 finalized_block_number: 12,
                 chain_now_seconds: 1_800_000_000,
-                cid_status: onstate::chain_identity::FinalizedCidStatus::Active,
+                cid_status: nodeon::chain_identity::FinalizedCidStatus::Active,
                 registrar_cid_number: Some(b"SELF".to_vec()),
                 commitment: None,
                 residence_province_code: vec![],
@@ -550,7 +550,7 @@ macro_rules! registry_citizens_tests {
             sandbox
                 .db
                 .with_client(|conn| {
-                    onstate::authentication::repo::deactivate_active_node_binding_conn(conn).map(|_| ())
+                    nodeon::authentication::repo::deactivate_active_node_binding_conn(conn).map(|_| ())
                 })
                 .unwrap();
             assert!(sandbox
@@ -750,7 +750,7 @@ macro_rules! registry_citizens_tests {
         async fn each_automatic_prepare_keeps_the_real_session_gate() {
             use axum::{body::Body, http::Request};
             use tower::ServiceExt;
-            let app = onstate::testing::router_for(std::sync::Arc::new(crate::module::Module::default()));
+            let app = nodeon::testing::router_for(std::sync::Arc::new(crate::module::Module::default()));
             for (path, body) in [
                 ("/api/admin/citizens", serde_json::json!({"cidType":"CTZN"})),
                 (
@@ -1379,7 +1379,7 @@ macro_rules! registry_citizens_tests {
         #[ignore = "由控制台交付本机onstate_test隔离数据库后执行"]
         fn passport_counter_returns_last_value_and_rolls_back_without_skipping() {
             use super::allocate_sequence;
-            let sandbox = onstate::institutions::IsolatedTestDb::new();
+            let sandbox = nodeon::institutions::IsolatedTestDb::new();
             sandbox
                 .db
                 .with_client(|conn| {

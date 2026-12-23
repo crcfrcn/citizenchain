@@ -128,7 +128,7 @@ pub(crate) fn fetch_institution_detail(
     let accounts = fetch_institution_accounts(cid_number, manage_pallet, &finalized_hash)?;
     let account_count = accounts.len() as u32;
 
-    // 主账户 / 公民付账户 / 其它账户分类；协议账户缺失属于链状态错误，不做派生回落。 / Main account / Citizen Pay account / other account classification; the missing protocol account belongs to the chain status error, and does not make derivative fallback.
+    // 主账户必须存在。仅展示实际登记的公民付账户，清算行可独立经营。
     let mut main_account_info: Option<AccountWithBalance> = None;
     let mut pay_account_info: Option<AccountWithBalance> = None;
     let mut other_accounts: Vec<AccountWithBalance> = Vec::new();
@@ -142,7 +142,7 @@ pub(crate) fn fetch_institution_detail(
         }
     }
     let main_account_info = main_account_info.ok_or_else(|| "机构缺少唯一主账户".to_string())?;
-    let pay_account_info = pay_account_info.ok_or_else(|| "机构缺少唯一公民付账户".to_string())?;
+    // 清算行独立经营，未登记公民付也能查看本机构资金。
 
     let roles = crate::storage::fetch_roles_at(cid_number, &finalized_hash)?
         .ok_or("同块机构岗位状态缺失")?
@@ -254,7 +254,7 @@ fn fetch_institution_accounts(
             Err(e) => {
                 // 单条解码失败不应阻止整页;打 stderr 让运维看见,继续下一条。 / A single decoding failure should not block the whole page; hit stderr to let the operation and maintenance see and continue to the next article.
                 eprintln!(
-                    "[clearing-bank] InstitutionAccounts SCALE decode failed key={} err={}",
+                    "[offbank] InstitutionAccounts SCALE decode failed key={} err={}",
                     key, e
                 );
                 continue;
@@ -283,7 +283,7 @@ fn fetch_institution_accounts(
             Some(InstitutionProtocolAccountKind::Stake) => "stake",
             Some(InstitutionProtocolAccountKind::SafetyFund) => "safety_fund",
             Some(InstitutionProtocolAccountKind::He) => "he",
-            Some(InstitutionProtocolAccountKind::Clearing) => "clearing",
+            Some(InstitutionProtocolAccountKind::Clearing) => "offbank",
             Some(InstitutionProtocolAccountKind::FederalCitizenSecurityFund) => {
                 "federal_citizen_security_fund"
             }

@@ -192,15 +192,15 @@ impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteVote {
     }
 }
 
-struct FeeRouteOffchain;
-impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteOffchain {
+struct FeeRouteOffbank;
+impl CallFeeRoute<AccountId32, RuntimeCall, Balance> for FeeRouteOffbank {
     fn fee_route(
         _who: &AccountId32,
         _call: &RuntimeCall,
     ) -> genesis::core_const::FeeRoute<AccountId32, Balance> {
-        genesis::core_const::FeeRoute::Offchain {
+        genesis::core_const::FeeRoute::Offbank {
             fee_amount: 88,
-            payer_account_id: genesis::core_const::OffchainFeePayer::BatchItemPayers,
+            payer_account_id: genesis::core_const::OffbankFeePayer::BatchItemPayers,
         }
     }
 }

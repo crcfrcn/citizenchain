@@ -3,7 +3,7 @@ use crate as citizenpay;
 use crate::{AccountPolicy, InstitutionActor, RecipientSubject};
 use frame_support::{
     construct_runtime, derive_impl,
-    traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Get, Time},
+    traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Time},
     weights::Weight,
 };
 use genesis::core_const::{calculate_onchain_fee, OnchainFeeCharger};
@@ -34,6 +34,8 @@ thread_local! {
     static READY: Cell<bool> = const { Cell::new(true) };
     static WALLETS: Cell<[u64; 3]> = const { Cell::new([1, 6, 7]) };
     static PAYEE: Cell<bool> = const { Cell::new(true) };
+    // 20、21 两个钱包属于同一管理员。名单与钱包独立变化。
+    static ADMINS: Cell<&'static [u8]> = const { Cell::new(b"ABCDE") };
     static FEE_FAILS: Cell<bool> = const { Cell::new(false) };
 }
 pub struct Clock;
@@ -52,8 +54,9 @@ impl AccountPolicy<u64> for Access {
         PAYEE.with(Cell::get)
             && match subject {
                 RecipientSubject::Institution(cid) => *account == 2 && cid.as_slice() == b"org",
-                RecipientSubject::Person(cid) => *account == 5
-                    && (cid.as_slice() == b"person" || *cid == payer_cid()),
+                RecipientSubject::Person(cid) => {
+                    *account == 5 && (cid.as_slice() == b"person" || *cid == payer_cid())
+                }
             }
     }
     fn can_manage(who: &u64, account: &u64, actor: Option<&InstitutionActor>) -> bool {
@@ -97,12 +100,27 @@ impl AccountPolicy<u64> for Access {
     }
 
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_recipient() -> (RecipientSubject, u64) {
-        (institution(), 2)
-    }
-    #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_personal_recipient() -> (RecipientSubject, u64) {
-        (person(), 5)
+        (RecipientSubject::Person(payer_cid()), 5)
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_approvals(_: &crate::RecipientCid, message: &[u8; 32]) -> [(u64, Vec<u8>); 2] {
+        [6, 7].map(|wallet| (wallet, test_payout_signature(wallet, message).to_vec()))
+    }
+
+    fn account_administrator_roster(
+        cid: &crate::RecipientCid,
+    ) -> Vec<(crate::RecipientCid, [u8; 32])> {
+        if cid.as_slice() != b"org" { return Vec::new(); }
+        ADMINS.with(|members| members.get().iter().map(|&id| (member(id), [id; 32])).collect())
+    }
+
+    #[cfg(feature = "runtime-benchmarks")]
+    fn benchmark_orgout() -> (Vec<u64>, crate::OrgPayoutActor, crate::OrgPayout<u64>) {
+        let (actor, payout) = org_payout();
+        drop(Balances::make_free_balance_be(&2, 10_000));
+        (vec![20, 22, 23, 24, 25], actor, payout)
     }
 }
 pub struct Fees;
@@ -124,25 +142,17 @@ impl OnchainFeeCharger<u64, u128> for Fees {
         Ok(fee)
     }
 }
-pub struct Budget;
-impl Get<Weight> for Budget {
-    fn get() -> Weight {
-        Weight::from_parts(50_000_000_000, 2_000_000)
-    }
-}
 impl crate::Config for Test {
     type Currency = Balances;
     type Clock = Clock;
     type AccountPolicy = Access;
     type FeeCharger = Fees;
     type WeightInfo = crate::weights::SubstrateWeight<Test>;
-    type MaxWorkPerBlock = ConstU32<1>;
-    type MaintenanceBudget = Budget;
     type MaxPayoutApprovals = ConstU32<16>;
     type MaxPayoutSignatureLength = ConstU32<64>;
 }
 
-fn test_ext() -> sp_io::TestExternalities {
+pub(crate) fn test_ext() -> sp_io::TestExternalities {
     let mut ext: sp_io::TestExternalities = frame_system::GenesisConfig::<Test>::default()
         .build_storage()
         .unwrap()
@@ -152,6 +162,7 @@ fn test_ext() -> sp_io::TestExternalities {
         READY.with(|ready| ready.set(true));
         PAYEE.with(|payee| payee.set(true));
         WALLETS.with(|wallets| wallets.set([1, 6, 7]));
+        ADMINS.with(|members| members.set(b"ABCDE"));
         FEE_FAILS.with(|fails| fails.set(false));
         System::set_block_number(1);
         drop(Balances::make_free_balance_be(&1, 10_000));
@@ -166,6 +177,24 @@ fn payout_ext() -> sp_io::TestExternalities {
         drop(Balances::make_free_balance_be(&5, 10_000));
     });
     ext
+}
+
+fn org_payout() -> (crate::OrgPayoutActor, crate::OrgPayout<u64>) {
+    let actor = crate::OrgPayoutActor {
+        cid: b"org".to_vec().try_into().unwrap(),
+        role: entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR
+            .to_vec()
+            .try_into()
+            .unwrap(),
+    };
+    let payout = crate::OrgPayout {
+        source_account_id: 2,
+        recipient_account_id: 8,
+        amount: 500,
+        max_fee: 10,
+        valid_until_ms: Clock::now() + 1,
+    };
+    (actor, payout)
 }
 
 fn institution() -> RecipientSubject {

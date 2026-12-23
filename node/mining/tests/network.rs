@@ -143,7 +143,7 @@ fn network_overview_json_excludes_removed_cards() {
         .expect("NetworkOverview should be an object");
 
     assert!(!object.contains_key("totalNodes"));
-    assert!(!object.contains_key("clearingNodes"));
+    assert!(!object.contains_key("offbankNodes"));
     assert!(object.contains_key("onlineNodes"));
     assert!(object.contains_key("fullNodes"));
     assert!(object.contains_key("lightNodes"));

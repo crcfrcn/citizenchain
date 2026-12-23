@@ -1,4 +1,4 @@
-//! 机构分库的隔离实例、旧库导入和权限回归。
+//! 主体与模块分库的金标、隔离实例及权限回归。
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
 use super::*;
@@ -12,23 +12,35 @@ impl Drop for Scratch {
 }
 
 #[test]
-fn institution_database_names_are_stable_bounded_and_distinct() {
-    let first = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
-    let second = genesis::cid::official_derive::city_registry_cid(b"GZ001").unwrap();
-    assert_eq!(institution_cid(&first).unwrap(), first);
-    assert!(institution_cid("unverified").is_err());
-    assert_eq!(database_name(&first).len(), 63);
-    assert!(database_name(&first).starts_with("onpsql_"));
-    assert_eq!(
-        database_name(&first),
-        database_name(&institution_cid(&first).unwrap())
-    );
-    assert_ne!(database_name(&first), database_name(&second));
+fn subject_module_database_golden() {
+    use Application::*;
+    // 与创世 CID 金标相同，库名保留完整 CID 和精确模块 ID。
+    let person = "CN951-CTZN1-539598435-2026";
+    let org = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
+    assert_eq!(Personal.database(person).unwrap(), "CN951-CTZN1-539598435-2026_personal");
+    assert_eq!(CitizenPay.database(person).unwrap(), "CN951-CTZN1-539598435-2026_citizenpay");
+    assert_ne!(Personal.role(person).unwrap(), CitizenPay.role(person).unwrap());
+    assert!(Personal.database(&org).is_err());
+    assert!(institution_cid(person).is_err());
+    for (module, id) in [
+        (Registry, "registry"), (Legislation, "legislation"), (Judicial, "judicial"),
+        (Public, "public"), (Private, "private"), (CitizenPay, "citizenpay"), (Offbank, "offbank"),
+        (Ticket, "tuyuticket"), (Food, "tuyufood"), (Hotel, "tuyuhotel"),
+        (Tour, "tuyutour"), (Factory, "tuyufactory"),
+    ] {
+        assert_eq!(module.database(&org).unwrap(), format!("{org}_{id}"));
+        if !matches!(module, CitizenPay) {
+            assert!(module.database(person).is_err());
+        }
+        assert!(module.database("invalid").is_err());
+        assert!(module.database(&format!(" {org}")).is_err());
+        assert!(module.database(&format!("{org}_private")).is_err());
+    }
 }
 
 #[test]
 #[ignore = "显式使用现有 PostgreSQL 19.0 启动独占实例"]
-fn postgres_isolates_two_institutions_and_imports_the_verified_owner_once() {
+fn postgres_isolates_subjects_and_modules() {
     use std::{
         net::{Ipv4Addr, TcpListener},
         path::PathBuf,
@@ -52,96 +64,91 @@ fn postgres_isolates_two_institutions_and_imports_the_verified_owner_once() {
         port,
     })
     .unwrap();
-    let url = cluster.control_url();
-    let store = Store::open(&url, true).unwrap();
+    let url = cluster.maintenance_url();
+    let store = Store::open(&url).unwrap();
     let first = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
     let second = genesis::cid::official_derive::city_registry_cid(b"GZ001").unwrap();
-    store.control().with_client(|conn| {
-        conn.execute(
-            "INSERT INTO binding (binding_id,candidate_id,institution_code,institution_cid,bound_account,bound_at,state_code)
-             VALUES ('fixture','candidate','CREG',$1,'0x'||repeat('1',64),now(),'ACTIVE')",
-            &[&first],
-        ).map_err(|e| e.to_string())?;
-        conn.execute("INSERT INTO identity(cid_number,record_kind,province_code) VALUES ('legacy','PRIVATE','GZ')", &[])
-            .map_err(|e| e.to_string())?;
+    // 同一 CID 五个物理库，逐个用实际登录角色验证同机构跨模块和跨机构拒绝。
+    let mut admin = postgres::Client::connect(&url, NoTls).unwrap();
+    assert_eq!(admin.query_one("SELECT count(*) FROM pg_database WHERE NOT datistemplate AND datname <> 'postgres'", &[]).unwrap().get::<_,i64>(0), 0);
+    assert!(store.offbank_reader(&second).is_err());
+    drop(admin);
+    let offbank = store.offbank(&first).unwrap();
+    let offbank_name = format!("{first}_offbank");
+    assert!(store.application_database(Application::Offbank, &first, &"b".repeat(64)).is_err());
+    offbank.with_client(|db| {
+        let row = db.query_one("SELECT current_database()::text,rolcanlogin,rolsuper,
+            to_regnamespace('staff') IS NULL FROM pg_roles WHERE rolname=current_user",&[]).unwrap();
+        assert_eq!(row.get::<_,String>(0),offbank_name);
+        let role: String = db.query_one("SELECT current_user::text", &[]).unwrap().get(0);
+        assert!(role.starts_with("offbank_") && role.len() == 62);
+        assert!(!row.get::<_,bool>(1) && !row.get::<_,bool>(2) && row.get::<_,bool>(3));
         Ok(())
     }).unwrap();
-
-    let first_db = store.institution(&first).unwrap();
-    let second_db = store.institution(&second).unwrap();
-    let assert_scope = |pool: &Pool, own: &str, other: &str, expected: i64| {
+    // 同一清算行的工作台角色只有认证表权限，不能写入资金账本所在的 public。
+    let management = store.application(&first, "offbank", "chain-a".into(), true).unwrap();
+    management.db.with_client(|conn| {
+        let row = conn.query_one("SELECT current_database(), current_user::text,
+            has_schema_privilege('public','CREATE'),has_schema_privilege('onapp','CREATE')", &[])
+            .map_err(|e|e.to_string())?;
+        assert_eq!(row.get::<_,String>(0), offbank_name);
+        assert_eq!(row.get::<_,String>(1), auth_role(&offbank_name));
+        assert!(!row.get::<_,bool>(2));
+        assert!(row.get::<_,bool>(3));
+        Ok(())
+    }).unwrap();
+    assert!(store.existing(&first, Application::Offbank).is_err());
+    drop(offbank);
+    let mut previous: Option<String> = None;
+    for (app, suffix) in [
+        (Application::Food, "tuyufood"), (Application::Hotel, "tuyuhotel"),
+        (Application::Ticket, "tuyuticket"), (Application::Tour, "tuyutour"),
+        (Application::Factory, "tuyufactory"),
+    ] {
+        let secret = "a".repeat(64);
+        let db = store.application_database(app, &first, &secret).unwrap();
+        assert_eq!(db.name, format!("{first}_{suffix}"));
+        let other = store.application_database(app, &second, &secret).unwrap();
+        let mut access = Config::new();
+        access.host(&db.host).port(db.port).user(&db.role).password(&secret);
+        assert!(access.dbname(&offbank_name).connect(NoTls).is_err());
+        assert!(access.dbname(&other.name).connect(NoTls).is_err());
+        if let Some(ref prior) = previous {
+            assert!(access.dbname(prior).connect(NoTls).is_err());
+        }
+        let mut client = access.dbname(&db.name).connect(NoTls).unwrap();
+        client.batch_execute("CREATE TABLE fixture (id integer); INSERT INTO fixture VALUES(1)").unwrap();
+        let again = Store::open(&url).unwrap().application_database(app, &first, &secret).unwrap();
+        assert_eq!(again.name, db.name);
+        assert_eq!(access.connect(NoTls).unwrap().query_one("SELECT id FROM fixture", &[]).unwrap().get::<_, i32>(0), 1);
+        previous = Some(db.name);
+    }
+    let person = "CN951-CTZN1-539598435-2026";
+    assert!(store.existing(person, Application::Personal).is_err());
+    let personal = store.subject(person, Application::Personal).unwrap();
+    let pay = store.subject(person, Application::CitizenPay).unwrap();
+    let first_db = store.subject(&first, Application::Registry).unwrap();
+    let second_db = store.subject(&second, Application::Registry).unwrap();
+    for (pool, own, other) in [
+        (&personal, format!("{person}_personal"), format!("{person}_citizenpay")),
+        (&pay, format!("{person}_citizenpay"), format!("{person}_personal")),
+        (&first_db, format!("{first}_registry"), format!("{second}_registry")),
+        (&second_db, format!("{second}_registry"), format!("{first}_registry")),
+    ] {
         pool.with_client(|conn| {
-            let row = conn
-                .query_one(
-                    "SELECT current_database()::text,current_user::text,
-                    has_database_privilege($1::text,'CONNECT'),(SELECT count(*) FROM identity)",
-                    &[&other],
-                )
-                .map_err(|e| e.to_string())?;
-            assert_eq!(row.get::<_, String>(0), own);
-            assert_eq!(row.get::<_, String>(1), own);
-            assert!(!row.get::<_, bool>(2));
-            assert_eq!(row.get::<_, i64>(3), expected);
+            let row = conn.query_one("SELECT current_database()::text,has_database_privilege($1::text,'CONNECT')", &[&other])
+                .map_err(|e|e.to_string())?;
+            assert_eq!(row.get::<_,String>(0), own);
+            assert!(!row.get::<_,bool>(1));
             Ok(())
-        })
-        .unwrap();
-    };
-    let first_name = database_name(&first);
-    let second_name = database_name(&second);
-    assert_scope(&first_db, &first_name, &second_name, 1);
-    assert_scope(&second_db, &second_name, &first_name, 0);
-
-    let expiration = chrono::Utc::now() + chrono::Duration::minutes(1);
-    store
-        .bind_session("fixture-hash", &first, expiration)
-        .unwrap();
-    assert_eq!(
-        store.session_cid("fixture-hash").unwrap().as_deref(),
-        Some(first.as_str())
-    );
-    assert!(store.session_cid("unknown").unwrap().is_none());
-    store.unbind_session("fixture-hash").unwrap();
-    assert!(store.session_cid("fixture-hash").unwrap().is_none());
-
-    first_db.with_client(|conn| {
-        conn.execute("INSERT INTO identity(cid_number,record_kind,province_code) VALUES ('new','PRIVATE','GZ')", &[])
-            .map(|_| ()).map_err(|e| e.to_string())
-    }).unwrap();
-    // 模拟另一宿主重连。已迁移的数据和新增业务均只存在于对应机构库。
-    let restarted = Store::open(&url, false).unwrap();
-    let reopened = restarted.institution(&first).unwrap();
-    assert_scope(&reopened, &first_name, &second_name, 2);
-    assert!(restarted.institutions().unwrap().contains(&first));
-    drop(reopened);
-    drop(restarted);
-    assert_scope(&second_db, &second_name, &first_name, 0);
-
-    // 曾被不同机构绑定的旧库不能仅凭当前节点位置自动认领。
-    let third = genesis::cid::official_derive::city_registry_cid(b"GZ002").unwrap();
-    store.control().with_client(|conn| {
-        conn.execute("INSERT INTO binding(binding_id,candidate_id,institution_code,institution_cid,bound_account,bound_at,state_code)
-            VALUES ('historic','candidate','CREG',$1,'0x'||repeat('2',64),now(),'INACTIVE')",
-            &[&third],
-        ).map(|_| ()).map_err(|e| e.to_string())
-    }).unwrap();
-    let third_db = store.institution(&third).unwrap();
-    assert_scope(&third_db, &database_name(&third), &first_name, 0);
-    let legacy_count: i64 = store
-        .control()
-        .with_client(|conn| {
-            conn.query_one(
-                "SELECT count(*) FROM identity WHERE cid_number='legacy'",
-                &[],
-            )
-            .map(|row| row.get(0))
-            .map_err(|e| e.to_string())
-        })
-        .unwrap();
-    assert_eq!(legacy_count, 1);
-
-    let app = store.application("tuyufood", "chain-a".into());
-    let other_chain = store.application("tuyufood", "chain-b".into());
-    let other_module = store.application("tuyuhotel", "chain-a".into());
+        }).unwrap();
+    }
+    assert_eq!(store.subjects(Application::Personal).unwrap(), [person]);
+    assert!(store.staff(&first, "unknown", "chain-a").is_err());
+    assert!(store.application_database(Application::Food, &first, "invalid").is_err());
+    let app = store.application(&first, "tuyufood", "chain-a".into(), true).unwrap();
+    let other_chain = store.application(&first, "tuyufood", "chain-b".into(), true).unwrap();
+    let other_module = store.application(&first, "tuyuhotel", "chain-a".into(), true).unwrap();
     app.initialize().unwrap();
     app.put_challenge("request", "flow", &first, "wallet", 10, 40)
         .unwrap();
@@ -149,6 +156,7 @@ fn postgres_isolates_two_institutions_and_imports_the_verified_owner_once() {
         app.challenge("request", "flow").unwrap(),
         (first.clone(), "wallet".to_owned(), 40)
     );
+    assert!(app.put_challenge("other", "flow", &second, "wallet", 10, 40).is_err());
     assert!(app.challenge("request", "other-flow").is_err());
     assert!(other_chain.challenge("request", "flow").is_err());
     app.redeem_challenge("request", "flow", "token-hash", 20, 50)
@@ -191,100 +199,10 @@ fn postgres_isolates_two_institutions_and_imports_the_verified_owner_once() {
         None
     );
 
-    let food = store
-        .application_database(
-            crate::institution::Application::Food,
-            &first,
-            &"1".repeat(64),
-        )
-        .unwrap();
-    let route_hash = "route-before-rename";
-    store.bind_session(route_hash, &first, expiration).unwrap();
-    drop((first_db, second_db, third_db, store));
-    let mut admin = url.parse::<Config>().unwrap().connect(NoTls).unwrap();
-    let legacy_name = first_name.replacen("onpsql_", "ondb_", 1);
-    admin
-        .batch_execute(&format!(
-            "ALTER SCHEMA onpsql RENAME TO ondb;
-        ALTER DATABASE {first_name} RENAME TO {legacy_name};
-        ALTER ROLE {first_name} RENAME TO {legacy_name};
-        COMMENT ON DATABASE {legacy_name} IS 'ondb:{first}';"
-        ))
-        .unwrap();
-    let old_oid: u32 = admin
-        .query_one(
-            "SELECT oid FROM pg_database WHERE datname=$1",
-            &[&legacy_name],
-        )
-        .unwrap()
-        .get(0);
-    admin
-        .batch_execute(&format!("CREATE ROLE {first_name} NOLOGIN"))
-        .unwrap();
-    assert!(Store::open(&url, true).is_err(), "目标同名角色应阻止迁移");
-    assert!(
-        admin
-            .query_one("SELECT to_regnamespace('ondb') IS NOT NULL", &[])
-            .unwrap()
-            .get::<_, bool>(0)
-    );
-    assert_eq!(
-        admin
-            .query_one(
-                "SELECT oid FROM pg_database WHERE datname=$1",
-                &[&legacy_name]
-            )
-            .unwrap()
-            .get::<_, u32>(0),
-        old_oid
-    );
-    admin
-        .batch_execute(&format!("DROP ROLE {first_name}"))
-        .unwrap();
-    let migrated = Store::open(&url, true).unwrap();
-    assert_eq!(
-        migrated.session_cid(route_hash).unwrap().as_deref(),
-        Some(first.as_str())
-    );
-    assert!(migrated.institutions().unwrap().contains(&first));
-    let new_oid: u32 = admin
-        .query_one(
-            "SELECT oid FROM pg_database WHERE datname=$1",
-            &[&first_name],
-        )
-        .unwrap()
-        .get(0);
-    assert_eq!(old_oid, new_oid, "重命名必须保留原数据库");
-    assert!(
-        admin
-            .query_opt(
-                "SELECT oid FROM pg_database WHERE datname=$1",
-                &[&legacy_name]
-            )
-            .unwrap()
-            .is_none()
-    );
-    assert_scope(
-        &migrated.institution(&first).unwrap(),
-        &first_name,
-        &second_name,
-        2,
-    );
-    let renamed_food = migrated
-        .application_database(
-            crate::institution::Application::Food,
-            &first,
-            &"1".repeat(64),
-        )
-        .unwrap();
-    assert_eq!(renamed_food.role, food.role);
-    assert_eq!(renamed_food.name, first_name);
-    let reopened = Store::open(&url, true).unwrap();
-    assert_eq!(
-        reopened.session_cid(route_hash).unwrap().as_deref(),
-        Some(first.as_str())
-    );
-
+    let reopened = Store::open(&url).unwrap();
+    assert_eq!(reopened.subjects(Application::Personal).unwrap(), [person]);
+    assert!(reopened.existing(&first, Application::Registry).is_ok());
+    assert!(reopened.existing(&first, Application::Judicial).is_err());
     let staff = reopened.staff(&first, "tuyufood", "chain-a").unwrap();
     let other = reopened.staff(&second, "tuyufood", "chain-a").unwrap();
     let hotel = reopened.staff(&first, "tuyuhotel", "chain-a").unwrap();

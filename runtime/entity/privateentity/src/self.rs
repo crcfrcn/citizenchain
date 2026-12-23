@@ -39,6 +39,13 @@ pub trait Identity<Cid, Name> {
     fn eligible_name(representative: &entitybase::LegalRepresentative<Name, Cid>) -> bool;
 }
 
+/// 股份公司和所有非法人分支只接受注册局登记，其他非法人类型仍按原规则办理。
+pub fn allowed_kind(kind: &genesis::cid::code::InstitutionCode) -> bool {
+    !matches!(*kind, code::SFGF | code::UNIN)
+        && (code::is_private_legal_code(kind) || code::is_unincorporated_code(kind))
+}
+
+
 /// 签名共同绑定登记内容和完整名册。 / Approvals bind the registration and the full roster.
 pub fn approval_payload<Hash: Encode, Account: Encode, Cid: Encode, Name: Encode>(
     genesis: &Hash,
@@ -94,6 +101,7 @@ impl<T: Config> Pallet<T> {
             number::parse_cid_number_parts_bytes(&cid).map_err(|_| Error::<T>::InvalidCidNumber)?;
         let institution = parts.institution;
         Self::ensure_lifecycle_institution_code(&institution)?;
+        ensure!(allowed_kind(&institution) && parent_cid.is_none(), Error::<T>::InvalidInstitutionCode);
         ensure!(
             !Institutions::<T>::contains_key(&cid) && !T::SiblingInstitutionQuery::cid_exists(&cid),
             Error::<T>::CidAlreadyRegistered
@@ -102,25 +110,6 @@ impl<T: Config> Pallet<T> {
             .filter(|city| T::SelfRegistrationIdentity::city_registry_exists(city.as_bytes()))
             .and_then(|city| CidNumberOf::<T>::try_from(city.into_bytes()).ok())
             .ok_or(Error::<T>::RegistryAuthorityDenied)?;
-        match (institution, parent_cid.as_ref()) {
-            (code::UNIN, Some(parent)) => {
-                let owner =
-                    Institutions::<T>::get(parent).ok_or(Error::<T>::InstitutionNotFound)?;
-                let parent_parts = number::parse_cid_number_parts_bytes(parent)
-                    .map_err(|_| Error::<T>::InvalidCidNumber)?;
-                ensure!(
-                    code::is_private_legal_code(&owner.institution_code)
-                        && owner.institution_code == parent_parts.institution
-                        && parent_parts.profit == parts.profit
-                        && entitybase::institution::institution_parent_covers(parent, &cid),
-                    Error::<T>::InvalidInstitutionCode
-                );
-            }
-            (code::UNIN, None) | (_, Some(_)) => {
-                return Err(Error::<T>::InvalidInstitutionCode.into())
-            }
-            _ => {}
-        }
         ensure!(
             T::CitizenIdentityReader::person_cid(&who)
                 .is_some_and(|person| person.as_slice() == representative.person_cid.as_slice()),

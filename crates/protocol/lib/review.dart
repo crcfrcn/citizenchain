@@ -51,6 +51,20 @@ class ReviewContext {
     encodeAddress: encodeAddress,
     translate: translate,
   );
+  // 不能用地址偏好的默认链替代载荷指定的链，目标与发行链也走同一入口。
+  ReviewNetwork? registeredNetwork(String? hash) {
+    if (!isGenesisHash(hash)) return null;
+    final chain = networkByGenesis(hash);
+    return chain?.genesisHash == hash ? chain : null;
+  }
+
+  String accountAddress(String value, ReviewNetwork? chain) {
+    final prefix = chain?.cc58Format;
+    if (prefix == null || !PayloadDecoder._isCanonicalHex32(value)) return value;
+    final encoded = encodeAddress(PayloadDecoder._hexToBytes(value), prefix);
+    return encoded.isEmpty ? value : encoded;
+  }
+
   static bool isGenesisHash(String? value) =>
       value != null &&
       RegExp(r'^0x[0-9a-f]{64}$').hasMatch(value) &&
@@ -81,6 +95,9 @@ class SignReviewRequest {
       '0x${payloadBytes.map((v) => v.toRadixString(16).padLeft(2, '0')).join()}';
 }
 
+/// 通过核验后的有序展示项。页面按 key 区分角色，不从译文猜字段。
+typedef ReviewEntry = ({String key, String label, String value});
+
 /// 离线验签结果。 / Offline verification result.
 class OfflineSignVerification {
   const OfflineSignVerification({
@@ -90,7 +107,11 @@ class OfflineSignVerification {
     this.rejectReason,
     this.network,
     this.recipientNetwork,
+    this.entries = const [],
   });
+
+  /// 拒签结果不提供可签署清单，原始业务字段仍由 decoded 持有。
+  final List<ReviewEntry> entries;
 
   final DecodedPayload? decoded;
   final SignDecisionStatus status;
@@ -126,6 +147,9 @@ class QrActions {
   static int get institutionConfigurationApproval => _code('institution_configuration_approval');
   static int get presidentialConfigurationApproval => _code('presidential_configuration_approval');
   static int get presidentialInstitutionConfiguration => _code('configure_presidential_institution');
+  static int get citizenPayAuthorize => _code('citizenpay_authorize');
+  static int get offbankPay => _code('offbank_pay');
+  static int get citizenPayCancel => _code('citizenpay_cancel');
   static int get citizenPayPayoutApproval => _code('citizenpay_payout_approval');
   static int get citizenIdentity => _code('citizen_identity');
   static int get citizenRealName => _code('citizen_real_name');
@@ -140,7 +164,6 @@ class QrActions {
       _code('citizenserve_cloudflare_publish');
   static int get onstateConfirm => _code('onstate_confirm');
   static int get roleAccess => _code('role_access');
-  static int get clearingDecrypt => _code('clearing_decrypt');
   static int get runtimeUpgradeHash => _code('runtime_upgrade_hash');
 
   /// 广场冷热签名共用 0x1D 域。 / Hot and cold Square signatures share domain 0x1D.
@@ -191,15 +214,15 @@ class QrActions {
       _code('propose_private_institution_governance');
   static int get privateInstitutionConfiguration =>
       _code('configure_private_institution');
-  static int get bindClearingBank => _code('bind_clearing_bank');
-  static int get depositClearingBank => _code('deposit_clearing_bank');
-  static int get withdrawClearingBank => _code('withdraw_clearing_bank');
-  static int get switchClearingBank => _code('switch_clearing_bank');
+  static int get openOffbank => _code('open_offbank');
+  static int get depositOffbank => _code('deposit_offbank');
+  static int get withdrawOffbank => _code('withdraw_offbank');
+  static int get closeOffbank => _code('close_offbank');
   static int get proposeL2FeeRate => _code('propose_l2_fee_rate');
-  static int get registerClearingBank => _code('register_clearing_bank');
-  static int get updateClearingBankEndpoint =>
-      _code('update_clearing_bank_endpoint');
-  static int get unregisterClearingBank => _code('unregister_clearing_bank');
+  static int get registerOffbank => _code('register_offbank');
+  static int get updateOffbankEndpoint =>
+      _code('update_offbank_endpoint');
+  static int get unregisterOffbank => _code('unregister_offbank');
   static int get internalVote => _code('internal_vote');
   static int get jointVote => _code('joint_vote');
   static int get castReferendum => _code('cast_referendum');
@@ -229,7 +252,7 @@ class QrActions {
       action == citizenOccupy || action == citizenRebind;
 
   static bool isBinaryRaw(int action) =>
-      action == roleAccess || action == clearingDecrypt;
+      action == roleAccess;
 
   static bool isRuntimeHashOnly(int action) =>
       GeneratedQrActionRegistry.isHashOnlyAction(action);
@@ -394,18 +417,18 @@ class PalletRegistry {
   static const int overrideSignCall = 4;
   static const int guardVoteCall = 5;
 
-  // L2 清算模块 19。 / L2 clearing pallet 19.
-  static const int offchainPallet = 19;
-  static const int bindClearingBankCall = 30;
-  static const int depositCall = 31;
-  static const int withdrawCall = 32;
-  static const int switchBankCall = 33;
-  static const int submitOffchainBatchCall = 34;
-  static const int proposeL2FeeRateCall = 40;
-  static const int setMaxL2FeeRateCall = 41;
-  static const int registerClearingBankCall = 50;
-  static const int updateClearingBankEndpointCall = 51;
-  static const int unregisterClearingBankCall = 52;
+  // L2 清算模块 19。
+  static const int offbankPallet = 19;
+  static const int openOffbankCall = 0;
+  static const int depositCall = 1;
+  static const int withdrawCall = 2;
+  static const int closeOffbankCall = 3;
+  static const int settleCall = 4;
+  static const int proposeL2FeeRateCall = 5;
+  static const int setMaxL2FeeRateCall = 6;
+  static const int registerOffbankCall = 7;
+  static const int updateOffbankEndpointCall = 8;
+  static const int unregisterOffbankCall = 9;
 
   // 冷钱包拒签未登记的 Revive 请求。 / Cold wallets reject unregistered Revive requests.
 
@@ -636,9 +659,8 @@ class PayloadDecoder {
       : (_network?.tokenSymbol ?? _text('原生资产'));
   static String _text(String message, [List<String> values = const []]) =>
       _context.formatText(message, values);
-  static String _address(List<int> account) => _network?.cc58Format == null
-      ? _bytesToLowerHex(Uint8List.fromList(account))
-      : _context.encodeAddress(account, _network!.cc58Format!);
+  static String _address(List<int> account) => _context.accountAddress(
+      _bytesToLowerHex(Uint8List.fromList(account)), _network);
 
   /// 固定文案取自生成表，解码器提供动态字段。 / Fixed labels come from the generated table. The decoder provides dynamic fields.
   static String _reviewValue(String fieldKey, Map<String, String> values) {
@@ -656,7 +678,6 @@ class PayloadDecoder {
   }
 
   /// 完整 SigningPayload 从 pallet 和 call 字节开始，无法解码则拒签。 / SigningPayload starts with pallet and call bytes. Reject undecodable payloads.
-  // 岗位和解密使用 GMB 加 0x18 或 0x19 前缀，签原始字节。 / Role and decryption requests use GMB plus 0x18 or 0x19 and sign raw bytes.
   // 固定槽位与 Rust 协议原语及 binary.json 金标一致。 / Fixed offsets match the Rust protocol primitives and binary.json vectors.
 
   /// 与链端共用的 GMB 域前缀。 / GMB domain prefix shared with Runtime.
@@ -672,15 +693,8 @@ class PayloadDecoder {
   static const _roleAccessPayloadLen =
       _binaryPrefixLen + _institutionCidSlotLen + 4 + 1 + 32 + 8 + 16;
 
-  /// 解密授权载荷长度。 / Decryption authorization payload length.
-  static const _clearingDecryptPayloadLen =
-      _binaryPrefixLen + _institutionCidSlotLen + 32 + 8 + 16;
-
   /// 岗位授权标签。 / Role authorization tag.
   static const _opSignRoleAccess = 0x18;
-
-  /// 解密授权标签。 / Decryption authorization tag.
-  static const _opSignClearingDecrypt = 0x19;
 
   /// 岗位授权前缀为 GMB 加 0x18。 / Role authorization uses GMB plus 0x18.
   static final _roleAccessPrefix = Uint8List.fromList([
@@ -688,11 +702,6 @@ class PayloadDecoder {
     _opSignRoleAccess,
   ]);
 
-  /// 解密授权前缀为 GMB 加 0x19。 / Decryption authorization uses GMB plus 0x19.
-  static final _clearingDecryptPrefix = Uint8List.fromList([
-    ..._gmbPrefix,
-    _opSignClearingDecrypt,
-  ]);
   // JSON 域只标识链上中国操作。完整 UTF-8 载荷按 0x20 域哈希后签署。 / The JSON domain identifies OnState operations. Sign the full UTF-8 payload under hash domain 0x20.
   static const String _onstateConfirmActionDomain = 'onstate_admin_governance';
 
@@ -765,6 +774,9 @@ class PayloadDecoder {
     // 先尝试解码链下授权。 / Try off-chain authorizations first.
     try {
       final raw = _hexToBytes(payloadHex);
+      if (expectedAction == 'citizenpay_authorize' || expectedAction == 'citizenpay_cancel' || expectedAction == 'offbank_pay') {
+        return _mandate(raw, expectedAction!);
+      }
       final adminAction = _decodeOnstateConfirmAction(raw);
       if (adminAction != null) {
         return adminAction;
@@ -799,6 +811,12 @@ class PayloadDecoder {
       }
       if (expectedAction == 'system_appointment_approval') {
         return _decodeSystemAppointment(raw, approval: true);
+      }
+      if (expectedAction == 'offbank_exit') {
+        return _decodeUnregisterOffbank(raw, approval:true);
+      }
+      if (expectedAction == 'offbank_approval') {
+        return _decodeRegisterOffbank(raw, approval: true);
       }
       if (expectedAction == 'grandpa_key_approval') {
         return _decodeGrandpaApproval(raw);
@@ -846,11 +864,6 @@ class PayloadDecoder {
           _hasPrefix(raw, _roleAccessPrefix)) {
         return _decodeRoleAccess(raw);
       }
-      // 清算解密布局为前缀、CID、公钥、时间戳和 nonce。 / Clearing decryption encodes prefix, CID, public key, timestamp, and nonce.
-      if (raw.length == _clearingDecryptPayloadLen &&
-          _hasPrefix(raw, _clearingDecryptPrefix)) {
-        return _decodeClearingDecrypt(raw);
-      }
       if (expectedAction == 'citizen_real_name' ||
           _hasPrefix(raw, utf8.encode('CID_REAL_NAME_V1'))) {
         return _decodeRealNameIdentity(raw, authorization: true);
@@ -895,9 +908,8 @@ class PayloadDecoder {
       if (registeredAction == 'citizenpay_perout') {
         return _decodeCitizenPayPayout(bytes, approval: false);
       }
-      if (const {'citizenpay_once', 'citizenpay_start', 'citizenpay_terminate'}
-          .contains(registeredAction)) {
-        return _decodeCitizenPay(bytes, registeredAction!);
+      if (registeredAction == 'citizenpay_once') {
+        return _decodeCitizenPay(bytes);
       }
 
       if (registeredAction == 'crosschain_send' ||
@@ -1116,46 +1128,22 @@ class PayloadDecoder {
         };
       }
 
-      // L2 清算调用。 / L2 clearing calls.
-      if (palletIndex == PalletRegistry.offchainPallet) {
-        if (callIndex == PalletRegistry.bindClearingBankCall) {
-          return _decodeInstitutionCidCall(
-            bytes,
-            action: 'bind_clearing_bank',
-            summaryPrefix: '绑定清算行',
-            fieldKey: 'bank_cid_number',
-          );
+      // L2 清算调用。
+      if (palletIndex == PalletRegistry.offbankPallet) {
+        if (callIndex <= PalletRegistry.closeOffbankCall) {
+          return _decodeOffbankAccount(bytes);
         }
-        if (callIndex == PalletRegistry.depositCall) {
-          return _decodeAmountOnlyCall(
-            bytes,
-            action: 'deposit_clearing_bank',
-            summaryPrefix: '充值到清算行',
-          );
+        if (callIndex == PalletRegistry.settleCall) {
+          return _decodeSettlement(bytes);
         }
-        if (callIndex == PalletRegistry.withdrawCall) {
-          return _decodeAmountOnlyCall(
-            bytes,
-            action: 'withdraw_clearing_bank',
-            summaryPrefix: '从清算行提现',
-          );
+        if (callIndex == PalletRegistry.registerOffbankCall) {
+          return _decodeRegisterOffbank(bytes);
         }
-        if (callIndex == PalletRegistry.switchBankCall) {
-          return _decodeInstitutionCidCall(
-            bytes,
-            action: 'switch_clearing_bank',
-            summaryPrefix: '切换清算行',
-            fieldKey: 'new_bank_cid_number',
-          );
+        if (callIndex == PalletRegistry.updateOffbankEndpointCall) {
+          return _decodeUpdateOffbankEndpoint(bytes);
         }
-        if (callIndex == PalletRegistry.registerClearingBankCall) {
-          return _decodeRegisterClearingBank(bytes);
-        }
-        if (callIndex == PalletRegistry.updateClearingBankEndpointCall) {
-          return _decodeUpdateClearingBankEndpoint(bytes);
-        }
-        if (callIndex == PalletRegistry.unregisterClearingBankCall) {
-          return _decodeUnregisterClearingBank(bytes);
+        if (callIndex == PalletRegistry.unregisterOffbankCall) {
+          return _decodeUnregisterOffbank(bytes);
         }
         if (callIndex == PalletRegistry.proposeL2FeeRateCall) {
           return _decodeProposeL2FeeRate(bytes);
@@ -1218,7 +1206,7 @@ class PayloadDecoder {
   static DecodedPayload? _decodeTopup(Uint8List raw) {
     const keys = [
       'service_origin',
-      'chain_genesis_hash',
+      'genesis_hash',
       'account_id',
       'package_id',
       'token',
@@ -1252,7 +1240,7 @@ class PayloadDecoder {
       values[keys[i]] = value;
     }
     if (values['service_origin'] != 'https://www.crcfrcn.com' ||
-        !ReviewContext.isGenesisHash(values['chain_genesis_hash']) ||
+        !ReviewContext.isGenesisHash(values['genesis_hash']) ||
         !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(values['account_id']!) ||
         !RegExp(r'^[0-9a-f]{64}$').hasMatch(values['recovery_hash']!)) {
       return null;
@@ -1277,7 +1265,7 @@ class PayloadDecoder {
     final catalog = [
       'CitizenServe Topup Config',
       'service_origin=${values['service_origin']}',
-      'chain_genesis_hash=${values['chain_genesis_hash']}',
+      'genesis_hash=${values['genesis_hash']}',
       'min_coin_fen=100000',
       'step_coin_fen=100000',
       'coin_per_usd=1000',
@@ -1553,7 +1541,7 @@ class PayloadDecoder {
 
   // 调用 28、29 只审阅签入字段。缺币种或费用资料时留空。 / Review only signed fields for calls 28 and 29. Leave unknown currency or fees unset.
   static String _registeredChain(String genesis) {
-    final network = _context.networkByGenesis(genesis);
+    final network = _context.registeredNetwork(genesis);
     return network == null
         ? _text("未匹配本地登记：{arg0}", [(genesis).toString()])
         : _text("{arg0}（{arg1}，本地登记）", [
@@ -1563,7 +1551,7 @@ class PayloadDecoder {
   }
 
   static String _nationalAmount(BigInt amount, String issuer) {
-    final network = _context.networkByGenesis(issuer);
+    final network = _context.registeredNetwork(issuer);
     final decimals = network?.tokenDecimals;
     final symbol = network?.tokenSymbol;
     if (decimals == null ||
@@ -1573,11 +1561,7 @@ class PayloadDecoder {
         symbol.isEmpty) {
       return _text("{arg0} 最小单位（精度未确定）", [(amount).toString()]);
     }
-    final padded = amount.toString().padLeft(decimals + 1, '0');
-    final split = padded.length - decimals;
-    final formatted = decimals == 0
-        ? padded
-        : '${padded.substring(0, split)}.${padded.substring(split)}';
+    final formatted = _decimalAmount(amount, decimals, group: false);
     return _text("{arg0} {arg1}（{arg2} 最小单位，按本地登记精度{arg3}位）", [
       formatted,
       (symbol).toString(),
@@ -1587,7 +1571,7 @@ class PayloadDecoder {
   }
 
   static String _nativeAsset(String genesis) {
-    final network = _context.networkByGenesis(genesis);
+    final network = _context.registeredNetwork(genesis);
     return network?.tokenSymbol == null
         ? _text("执行链本币（创世哈希：{arg0}）", [(genesis).toString()])
         : _text("{arg0} · {arg1}（本地登记）", [
@@ -1597,16 +1581,8 @@ class PayloadDecoder {
   }
 
   static String _millisecondExpiry(BigInt value) {
-    if (value <= BigInt.from(8640000000000000)) {
-      return _text("{arg0}（Unix毫秒：{arg1}）", [
-        (DateTime.fromMillisecondsSinceEpoch(
-          value.toInt(),
-          isUtc: true,
-        ).toIso8601String()).toString(),
-        (value).toString(),
-      ]);
-    }
-    return _text("{arg0}（Unix毫秒，超出日期显示范围）", [(value).toString()]);
+    return _localTime(value) ??
+        _text("{arg0}（Unix毫秒，超出日期显示范围）", [value.toString()]);
   }
 
   static DecodedPayload? _decodeNationalTransfer(
@@ -1665,9 +1641,7 @@ class PayloadDecoder {
       return null;
     }
     final fields = <String, String>{
-      'execution_chain': _registeredChain(context.genesisHash),
-      if (destination != null)
-        'destination_chain': _registeredChain(destination),
+      'destination_genesis_hash': ?destination,
       'asset_origin': issuer,
       'asset_description': issuer == context.genesisHash
           ? _nativeAsset(issuer)
@@ -1686,7 +1660,7 @@ class PayloadDecoder {
       fields: {
         ...fields,
         'amount_raw': amount.toString(),
-        'destination_genesis_hash': ?destination,
+        if (expiry != null) 'expires_at': expiry.toString(),
       },
       reviewFields: fields,
     );
@@ -1733,9 +1707,12 @@ class PayloadDecoder {
       return null;
     }
     final context = readSigningPayloadContext(bytes)!;
-    String asset(int? id) => id == null
-        ? _nativeAsset(context.genesisHash)
-        : _text("本链外来资产编号{arg0}（币名和精度未确定）", [(id).toString()]);
+    String asset(int? id) {
+      if (id != null) return _text("本链外来资产编号{arg0}（币名和精度未确定）", [id.toString()]);
+      // 所属链单独展示完整哈希，资产名称无须重复携带链身份。
+      return _context.registeredNetwork(context.genesisHash)?.tokenSymbol == null
+          ? _text('本链原生资产') : _nativeAsset(context.genesisHash);
+    }
     String quantity(BigInt raw, int? id) => id == null
         ? _nationalAmount(raw, context.genesisHash)
         : _text("{arg0} 最小单位（资产编号{arg1}，精度未确定）", [
@@ -1744,7 +1721,6 @@ class PayloadDecoder {
           ]);
     final input = action == 'swap_exact_in';
     final fields = <String, String>{
-      'execution_chain': _registeredChain(context.genesisHash),
       'input_asset': asset(assets[0]),
       'output_asset': asset(assets[1]),
       if (input) 'amount_in': quantity(amount, assets[0]),
@@ -1881,6 +1857,83 @@ class PayloadDecoder {
   }
 
   // 链上转账 4.0 包含收款账户、小端 u128 金额和有界备注。 / Onchain 4.0 encodes recipient, little-endian u128 amount, and bounded remark.
+  // 签名域只在签名时添加。审阅严格消费完整原文，禁止把 32 字节摘要当作授权。
+  static DecodedPayload? _mandate(Uint8List bytes, String action) {
+    if (bytes.length > 512 || bytes.length < 106) return null;
+    final cancel = action == 'citizenpay_cancel';
+    final single = action == 'offbank_pay';
+    var offset = 0;
+    String hash() {
+      final value = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      offset += 32;
+      return value;
+    }
+    String text(int limit) {
+      final value = _readStrictBoundedUtf8(bytes, offset, maxLength: limit);
+      if (value == null || value.$1.isEmpty || value.$1.codeUnits.any((c) => c>127)) throw const FormatException();
+      final n = value.$1.length;
+      if (value.$2 - offset != n + (n < 64 ? 1 : 2)) throw const FormatException();
+      offset = value.$2;
+      return value.$1;
+    }
+    int time() {
+      final value = _readU64Le(bytes, offset);
+      offset += 8;
+      if (value < 1 || value > 253402300799999) throw const FormatException();
+      return value;
+    }
+    try {
+      final genesis = hash();
+      final offbank = text(32);
+      if (!_validOffbankCid(offbank)) return null;
+      final fields = <String,String>{'genesis_hash':genesis,'offbank_cid_number':offbank};
+      if (!cancel && !single) {
+        final payer = text(32);
+        if (!_isConfigurationPerson(payer)) return null;
+        fields['payer_cid'] = payer;
+      }
+      final wallet = hash();
+      fields['payer_account_id'] = wallet;
+      fields['citizenpay_expected_signer'] = wallet;
+      if (!cancel) {
+        fields['funding_scope'] = single ? '仅本次付款' : '持续授权，每次固定金额，可撤销。银行不限制扣款次数、周期或累计金额。请求截止时间仅限制本次提交。';
+        if (single) {
+          final target = text(32);
+          if (!_validOffbankCid(target)) return null;
+          fields['recipient_offbank_cid'] = target;
+        } else {
+          final subject = bytes[offset++];
+          final cid = text(32);
+          if (subject > 1 || !_isStructuredInstitutionCid(cid) || (subject == 1) != _isConfigurationPerson(cid)) return null;
+          fields['recipient_cid_number'] = cid;
+          fields['recipient_kind'] = subject == 1 ? '个人' : '机构';
+        }
+        final recipient = hash();
+        if (!single && recipient == wallet) return null;
+        fields['recipient_account_id'] = recipient;
+        final amount = _readU128Le(bytes,offset);
+        final fee = _readU128Le(bytes,offset+16);
+        offset += 32;
+        if (amount <= BigInt.zero || (amount + fee).bitLength > 128) return null;
+        fields['amount_yuan'] = '${_fenToYuan(amount)} $_unit';
+        fields['max_fee_yuan'] = '${_fenToYuan(fee)} $_unit';
+      }
+      final id = hash();
+      if (id == '0x${'0'*64}') return null;
+      fields[single ? 'request_id' : 'authorization_id'] = id;
+      if (!cancel && !single) {
+        final immediate = bytes[offset++];
+        if (immediate > 1) return null;
+        fields['immediate'] = immediate == 1 ? '是' : '否';
+      }
+      fields['valid_until_ms'] = time().toString();
+      if (offset != bytes.length) return null;
+      final review = Map<String,String>.of(fields)..remove('citizenpay_expected_signer');
+      review['valid_until_ms'] = _millisecondExpiry(BigInt.parse(fields['valid_until_ms']!));
+      return DecodedPayload(action:action, summary:_text(single?'清算行单次付款':cancel?'取消公民付授权':'公民付持续付款授权'), fields:fields, reviewFields:review);
+    } on RangeError {return null;} on FormatException {return null;}
+  }
+
   static DecodedPayload? _decodeCitizenPayPayout(
     Uint8List bytes, {
     required bool approval,
@@ -1937,7 +1990,7 @@ class PayloadDecoder {
       fields: fields,
       reviewFields: {
         ...fields,
-        'authorization_expires_at': _formatUnixSeconds(expires ~/ 1000),
+        'authorization_expires_at': _millisecondExpiry(BigInt.from(expires)),
       },
     );
   }
@@ -1974,22 +2027,14 @@ class PayloadDecoder {
       action: signing ? 'sign_org_payout' : 'citizenpay_orgout',
       summary: _text(signing ? '签署机构公民付出款' : '发起机构公民付出款'),
       fields: fields,
-      reviewFields: {...fields, 'authorization_expires_at': _formatUnixSeconds(expiry ~/ 1000)},
+      reviewFields: {...fields, 'authorization_expires_at': _millisecondExpiry(BigInt.from(expiry))},
     );
   }
 
-  static DecodedPayload? _decodeCitizenPay(Uint8List bytes, String action) {
-    final terminating = action == 'citizenpay_terminate';
-    final recurring = action == 'citizenpay_start';
-    final minimum = terminating ? 100 : (recurring ? 124 : 123);
-    if (bytes.length < minimum) return null;
+  static DecodedPayload? _decodeCitizenPay(Uint8List bytes) {
+    if (bytes.length < 124) return null;
     var offset = 2;
     final fields = <String, String>{};
-    if (terminating) {
-      fields['citizenpay_agreement_id'] =
-          _bytesToLowerHex(bytes.sublist(offset, offset + 32));
-      offset += 32;
-    }
     final payer = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
     offset += 32;
     final recipient = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
@@ -1997,81 +2042,52 @@ class PayloadDecoder {
     if (payer == recipient) return null;
     fields['payer_account_id'] = payer;
     fields['recipient_account_id'] = recipient;
-    var wallet = payer;
-    if (terminating) {
-      final party = bytes[offset++];
-      if (party > 1) return null;
-      fields['citizenpay_party'] = _text(party == 0 ? '付款方' : '收款方');
-      if (party == 1) wallet = recipient;
-    } else {
-      final kind = bytes[offset++];
-      if (kind > 1) return null;
-      final cid = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
-      if (cid == null ||
-          !RegExp(r'^[A-Z0-9]+(?:-[A-Z0-9]+){3}$').hasMatch(cid.$1)) {
-        return null;
-      }
-      if (kind == 1 &&
-          !RegExp(r'^[A-Z0-9]{5}-(CTZN|NATP)[0-9]-[0-9]{9}-[0-9]{4,10}$')
-              .hasMatch(cid.$1)) {
-        return null;
-      }
-      offset = cid.$2;
-      if (bytes.length < offset + 16 + (recurring ? 1 : 0) + 32 + 8 + 1) {
-        return null;
-      }
-      fields['citizenpay_recipient_kind'] = _text(kind == 1 ? '个人' : '机构');
-      fields['recipient_cid_number'] = cid.$1;
-      final amount = _readU128Le(bytes, offset);
-      if (amount <= BigInt.zero) return null;
-      offset += 16;
-      fields['amount_yuan'] = '${_fenToYuan(amount)} $_unit';
-      if (recurring) {
-        final interval = bytes[offset++];
-        if (interval > 1) return null;
-        fields['citizenpay_interval'] = _text(interval == 0 ? '按月' : '按年');
-      }
-      offset += 32; // 唯一授权号 / Unique authorization ID
-      final expires = _readU64Le(bytes, offset);
-      if (expires <= 0) return null;
-      offset += 8;
-      fields['authorization_expires_at'] = expires.toString();
+    final kind = bytes[offset++];
+    if (kind > 1) return null;
+    final cid = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
+    if (cid == null ||
+        !RegExp(r'^[A-Z0-9]+(?:-[A-Z0-9]+){3}$').hasMatch(cid.$1)) {
+      return null;
     }
-    final tag = bytes[offset++];
-    if (tag > 1) return null;
-    if (tag == 1) {
-      final cid = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
-      if (cid == null || cid.$1.isEmpty) return null;
-      final role = _readStrictBoundedUtf8(bytes, cid.$2, maxLength: 32);
-      if (role == null || role.$1.isEmpty) return null;
-      fields['actor_cid_number'] = cid.$1;
-      fields['actor_role_code'] = role.$1;
-      offset = role.$2;
+    if (kind == 1 &&
+        !RegExp(r'^[A-Z0-9]{5}-(CTZN|NATP)[0-9]-[0-9]{9}-[0-9]{4,10}$')
+            .hasMatch(cid.$1)) {
+      return null;
     }
-    if (action == 'citizenpay_once') {
-      if (offset >= bytes.length) return null;
-      final payerCidTag = bytes[offset++];
-      if (payerCidTag > 1 || (payerCidTag == 1 && tag == 1)) return null;
-      if (payerCidTag == 1) {
-        final payerCid = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
-        if (payerCid == null ||
-            !RegExp(r'^[A-Z0-9]{5}-(CTZN|NATP)[0-9]-[0-9]{9}-[0-9]{4,10}$').hasMatch(payerCid.$1)) {
-          return null;
-        }
-        fields['payer_cid'] = payerCid.$1;
-        offset = payerCid.$2;
+    offset = cid.$2;
+    if (bytes.length < offset + 16 + 32 + 8 + 1) {
+      return null;
+    }
+    fields['recipient_kind'] = _text(kind == 1 ? '个人' : '机构');
+    fields['recipient_cid_number'] = cid.$1;
+    final amount = _readU128Le(bytes, offset);
+    if (amount <= BigInt.zero) return null;
+    offset += 16;
+    fields['amount_yuan'] = '${_fenToYuan(amount)} $_unit';
+    offset += 32; // 唯一授权号 / Unique authorization ID
+    final expires = _readU64Le(bytes, offset);
+    if (expires <= 0) return null;
+    offset += 8;
+    fields['authorization_expires_at'] = expires.toString();
+    // 单笔只允许实际付款钱包签署，actor 必须为 None。
+    if (bytes[offset++] != 0) return null;
+    if (offset >= bytes.length) return null;
+    final payerCidTag = bytes[offset++];
+    if (payerCidTag > 1) return null;
+    if (payerCidTag == 1) {
+      final payerCid = _readStrictBoundedUtf8(bytes, offset, maxLength: 32);
+      if (payerCid == null ||
+          !RegExp(r'^[A-Z0-9]{5}-(CTZN|NATP)[0-9]-[0-9]{9}-[0-9]{4,10}$').hasMatch(payerCid.$1)) {
+        return null;
       }
+      fields['payer_cid'] = payerCid.$1;
+      offset = payerCid.$2;
     }
     if (!_hasValidSigningTail(bytes, offset)) return null;
-    final label = switch (action) {
-      'citizenpay_once' => '公民付按次付款',
-      'citizenpay_start' => '公民付续费签约',
-      _ => '终止公民付合约',
-    };
     return DecodedPayload(
-      action: action,
-      summary: _text(label),
-      fields: {...fields, if (tag == 0) 'citizenpay_expected_signer': wallet},
+      action: 'citizenpay_once',
+      summary: _text('公民付按次付款'),
+      fields: {...fields, 'citizenpay_expected_signer': payer},
       reviewFields: fields,
     );
   }
@@ -2142,7 +2158,13 @@ class PayloadDecoder {
     var offset = signing ? 18 : 2;
     if (offset >= bytes.length) return null;
     final kind = bytes[offset++];
-    if (kind != 0 && kind != 1 && kind != 4) return null;
+    if (kind != 0 && kind != 1 && kind != 4 && kind != 5) return null;
+    String? registration;
+    if (kind == 5) {
+      if (offset + 32 > bytes.length) return null;
+      registration = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      offset += 32;
+    }
     BigInt? gross;
     if (kind == 4) {
       if (offset + 16 > bytes.length) return null;
@@ -2155,6 +2177,7 @@ class PayloadDecoder {
     final source = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
     final recipient = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
     final amount = _readU128Le(bytes, offset + 64);
+    if (kind == 5 && source != _offbankAccount(cid.$1,7)) return null;
     if (amount == BigInt.zero || source == recipient) return null;
     offset += 80;
     final (length, size) = _decodeCompactU32(bytes, offset);
@@ -2166,7 +2189,7 @@ class PayloadDecoder {
     final remark = utf8.decode(bytes.sublist(offset, offset + length), allowMalformed: true);
     if (!_hasValidSigningTail(bytes, offset + length)) return null;
     if (gross != null && gross <= amount) return null;
-    final type = kind == 0 ? '转账' : kind == 1 ? '专项基金转账' : '转出账户全部余额';
+    final type = kind == 5 ? '清算行经营提款' : kind == 0 ? '转账' : kind == 1 ? '专项基金转账' : '转出账户全部余额';
     final amountYuan = _fenToYuan(amount);
     return DecodedPayload(
       action: action,
@@ -2175,9 +2198,15 @@ class PayloadDecoder {
         if (signing) 'proposal_id': _readU128Le(bytes, 2).toString(),
         'actor_cid_number': cid.$1,
         'institution_account_id': source,
-        'beneficiary_account_id': recipient,
+        'recipient_account_id': recipient,
         'amount_yuan': '$amountYuan $_unit',
         'remark': remark,
+        if (registration != null) ...{
+          'expected_state_hash':registration,
+          'execution_fee_yuan':'${_fenToYuan(_transferFee(amount,length>0))} $_unit',
+          'operation_fee_yuan':'${_fenToYuan(_transferFee(BigInt.zero,false))} $_unit',
+          'governance_detail':'清算账户支付本金及执行费，签署钱包支付操作费。须保留全部用户负债及100万元。',
+        },
         if (gross != null) 'fee_yuan': '${_fenToYuan(gross - amount)} $_unit',
       },
     );
@@ -2238,7 +2267,7 @@ class PayloadDecoder {
         'personal_account_id': fundingAccount,
         'operation_fee_payer_description': _text("签名管理员钱包"),
         'execution_fee_payer_description': fundingAccount,
-        'beneficiary_account_id': beneficiary,
+        'recipient_account_id': beneficiary,
         'amount_yuan': '$amountYuan $_unit',
         'remark': remark,
         'execution_fee_yuan': '${_fenToYuan(_transferFee(amountFen, remarkLen > 0))} $_unit',
@@ -2600,28 +2629,6 @@ class PayloadDecoder {
         year.toString().padLeft(4, '0') == text;
   }
 
-  // 解密授权用 GMB 加 0x19，后接 32 字节 CID、公钥、时间戳和 nonce。 / Clearing authorization uses GMB plus 0x19, then a 32-byte CID, key, timestamp, and nonce.
-  static DecodedPayload? _decodeClearingDecrypt(Uint8List bytes) {
-    if (bytes.length != _clearingDecryptPayloadLen) {
-      return null;
-    }
-    final cidRead = _readFixedInstitutionCidSlot(bytes, _binaryPrefixLen);
-    if (cidRead == null) {
-      return null;
-    }
-
-    return DecodedPayload(
-      action: 'clearing_decrypt',
-      summary: _text("清算解密授权 - {arg0}", [(cidRead.$1).toString()]),
-      fields: {
-        'cid_number': cidRead.$1,
-        'signer_public_key': _bytesToLowerHex(
-          bytes.sublist(cidRead.$2, cidRead.$2 + 32),
-        ),
-      },
-    );
-  }
-
   /// 读取右补零的 32 字节 CID。 / Read a zero-padded 32-byte CID.
   static (String, int)? _readFixedInstitutionCidSlot(
     Uint8List bytes,
@@ -2725,7 +2732,8 @@ class PayloadDecoder {
     final cid = _readCidNumber(bytes, start);
     if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
     final kind = _registrationKind(cid.$1);
-    if (!InstitutionCode.isPrivateLegal(kind) && !InstitutionCode.isUnincorporated(kind)) return null;
+    if (kind == 'SFGF' || kind == 'UNIN' ||
+        (!InstitutionCode.isPrivateLegal(kind) && !InstitutionCode.isUnincorporated(kind))) return null;
     var offset = cid.$2;
     final fields = <String, String>{'cid_number': cid.$1, 'institution_code': kind, 'registry_scope': cid.$1.split('-').first};
     for (final key in ['full_name', 'short_name', 'full_name_zh', 'short_name_zh', 'full_name_en', 'short_name_en']) {
@@ -2734,13 +2742,7 @@ class PayloadDecoder {
       fields[key] = value.$1;
       offset = value.$2;
     }
-    if (offset >= bytes.length || bytes[offset++] != (kind == 'UNIN' ? 1 : 0)) return null;
-    if (kind == 'UNIN') {
-      final parent = _readCidNumber(bytes, offset);
-      if (parent == null || !_isStructuredInstitutionCid(parent.$1) || !InstitutionCode.isPrivateLegal(_registrationKind(parent.$1))) return null;
-      fields['parent_cid_number'] = parent.$1;
-      offset = parent.$2;
-    }
+    if (offset >= bytes.length || bytes[offset++] != 0) return null;
     for (final key in ['representative_family_name', 'representative_given_name']) {
       final value = _readInstitutionName(bytes, offset);
       if (value == null) return null;
@@ -3526,7 +3528,7 @@ class PayloadDecoder {
         (summaryLabel).toString(),
         (_truncateAddress(multisig)).toString(),
       ]),
-      fields: {'account_id': multisig, 'beneficiary_account_id': beneficiary},
+      fields: {'account_id': multisig, 'recipient_account_id': beneficiary},
     );
   }
 
@@ -3640,10 +3642,10 @@ class PayloadDecoder {
   static String _systemModeLabel(int mode) =>
       mode == 0 ? '法定代表人参与的严格多数' : '全体系统管理员签署';
 
-  static bool _systemSigningTail(Uint8List bytes, int offset, int mode) {
+  static bool _systemSigningTail(Uint8List bytes, int offset, int mode, {int? minimum}) {
     if (offset >= bytes.length) return false;
     final (count, size) = _decodeCompactU32(bytes, offset);
-    if (size == 0 || count < (mode == 0 ? 3 : 4) || count > 1990) return false;
+    if (size == 0 || count < (minimum ?? (mode == 0 ? 3 : 4)) || count > 1990) return false;
     offset += size;
     final approvals = <String>{};
     var representatives = 0;
@@ -5295,98 +5297,166 @@ class PayloadDecoder {
     );
   }
 
-  // 链下交易 19 读取机构 CID。 / Offchain pallet 19 reads the institution CID.
-  static DecodedPayload? _decodeInstitutionCidCall(
-    Uint8List bytes, {
-    required String action,
-    required String summaryPrefix,
-    required String fieldKey,
-  }) {
-    final cidRead = _readCidNumber(bytes, 2);
-    if (cidRead == null || !_hasValidSigningTail(bytes, cidRead.$2)) {
-      return null;
+  // 充值和提现金额为固定宽度 u128。账户按银行和外层签名钱包隔离。
+  static DecodedPayload? _decodeOffbankAccount(Uint8List bytes) {
+    final offbank = _readCidNumber(bytes, 2);
+    if (offbank == null || !_isStructuredInstitutionCid(offbank.$1)) return null;
+    var offset = offbank.$2;
+    final index = bytes[1];
+    final fields = {'offbank_cid_number': offbank.$1};
+    if (index != PalletRegistry.closeOffbankCall) {
+      if (offset + 16 > bytes.length) return null;
+      final amount = _readU128Le(bytes, offset);
+      if (amount == BigInt.zero && index != 0) return null;
+      fields['amount_yuan'] = '${_fenToYuan(amount)} $_unit';
+      offset += 16;
     }
-    return DecodedPayload(
-      action: action,
-      summary: '$summaryPrefix ${cidRead.$1}',
-      fields: {fieldKey: cidRead.$1},
-    );
+    if (index >= PalletRegistry.withdrawCall) {
+      if (offset + 36 > bytes.length) return null;
+      fields['deposit_id'] = _sequence(bytes, offset);
+      fields['withdraw_id'] = _sequence(bytes, offset + 8);
+      final fee = _readU128Le(bytes, offset + 16);
+      final height = _readU32Le(bytes, offset + 32);
+      if (height == 0 || (index == 3 && fee != BigInt.zero) ||
+          (index == 2 && fields['withdraw_id'] == '0')) return null;
+      fields['max_fee_yuan'] = '${_fenToYuan(fee)} $_unit';
+      fields['approval_height'] = height.toString();
+      final role = _readRoleCode(bytes, offset + 36);
+      if (role == null || role.$2 + 32 >= bytes.length) return null;
+      fields['actor_role_code'] = role.$1;
+      offset = role.$2;
+      fields['approval_signer'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      final end = _readProofs(bytes, offset + 32, 1);
+      if (end == null) return null;
+      fields['approval_signature'] = _bytesToLowerHex(bytes.sublist(offset + 34, end));
+      offset = end;
+    }
+    if (!_hasValidSigningTail(bytes, offset)) return null;
+    final action = QrActions.actionKeyForCode(0x1300 + index);
+    if (action == null) return null;
+    return DecodedPayload(action: action, fields: fields,
+        summary: _text(GeneratedQrActionRegistry.actionLabelZhByKey[action]!));
   }
 
-  // 存入和提取 19.31、19.32 使用 Compact u128 金额。 / Deposits and withdrawals 19.31 and 19.32 use Compact u128 amounts.
-  static DecodedPayload? _decodeAmountOnlyCall(
-    Uint8List bytes, {
-    required String action,
-    required String summaryPrefix,
-  }) {
-    if (bytes.length < 3) {
-      return null;
+  // 序号为无符号 u64，不能按有符号整数展示。
+  static String _sequence(Uint8List bytes, int offset) {
+    var value = BigInt.zero;
+    for (var i = 7; i >= 0; i--) {
+      value = (value << 8) + BigInt.from(bytes[offset + i]);
     }
-    final (amountFen, size) = _decodeCompactBigInt(bytes, 2);
-    if (amountFen == null || size == 0) {
-      return null;
-    }
-    if (!_hasValidSigningTail(bytes, 2 + size)) {
-      return null;
-    }
-    final amountYuan = _fenToYuan(amountFen);
-    return DecodedPayload(
-      action: action,
-      summary: '$summaryPrefix $amountYuan $_unit',
-      fields: {'amount_yuan': '$amountYuan $_unit'},
-    );
+    return value.toString();
   }
 
-  // 清算登记 19.50 读取操作人、岗位和节点端点。 / Clearing registration 19.50 reads actor, role, and node endpoint.
-  static DecodedPayload? _decodeRegisterClearingBank(Uint8List bytes) {
-    var offset = 2;
-    final actorRead = _readCidNumber(bytes, offset);
-    if (actorRead == null) {
-      return null;
+  // 批次逐项展示主体、地址、金额和手续费，拒绝重复地址及非规范长度。
+  static DecodedPayload? _decodeSettlement(Uint8List bytes) {
+    final offbank = _readCidNumber(bytes, 2);
+    if (offbank == null || !_isStructuredInstitutionCid(offbank.$1)) return null;
+    final role = _readRoleCode(bytes, offbank.$2);
+    if (role == null || role.$2 + 72 >= bytes.length) return null;
+    var offset = role.$2;
+    final fields = {
+      'actor_cid_number': offbank.$1,
+      'actor_role_code': role.$1,
+      'institution_account_id': _bytesToLowerHex(bytes.sublist(offset, offset + 32)),
+      'batch_seq': _sequence(bytes, offset + 32),
+      'batch_hash': _bytesToLowerHex(bytes.sublist(offset + 40, offset + 72)),
+    };
+    if (fields['batch_seq'] == '0') return null;
+    offset += 72;
+    final (count, size) = _decodeCompactU32(bytes, offset);
+    if (count < 1 || count > 100000 || count * 66 > bytes.length - offset ||
+        size != (count < 64 ? 1 : count < 16384 ? 2 : 4)) return null;
+    offset += size;
+    final seen = <String>{};
+    final rows = <String>[];
+    // 同行本金已入账，纯费用项只标识本行 0x07 清算账户，不产生转账。
+    final prefix = _network?.cc58Format;
+    final reserveAddress = prefix == null || prefix < 0 || prefix > 65535 ? null :
+        _bytesToLowerHex(_qrDigest(Uint8List.fromList([
+          ...ascii.encode('GMB'), 0x07, prefix & 255, prefix >> 8, ...ascii.encode(offbank.$1)
+        ])));
+    var debit = BigInt.zero;
+    for (var i = 0; i < count; i++) {
+      if (offset >= bytes.length) return null;
+      final kind = bytes[offset++];
+      final cid = _readCidNumber(bytes, offset);
+      if (kind > 2 || cid == null || cid.$2 + 64 > bytes.length ||
+          (kind == 2 && cid.$1 == offbank.$1)) return null;
+      offset = cid.$2;
+      final address = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      final amount = _readU128Le(bytes, offset + 32);
+      final fee = _readU128Le(bytes, offset + 48);
+      if (!seen.add(address)) return null;
+      debit += amount + fee;
+      if (debit.bitLength > 128 || (amount > BigInt.zero && address == reserveAddress)) return null;
+      if (amount == BigInt.zero) {
+        if (kind != 0 || cid.$1 != offbank.$1 || fee <= BigInt.zero || reserveAddress != address) return null;
+        rows.add('本行纯手续费 ${offbank.$1} $address ${_fenToYuan(fee)} $_unit');
+        offset += 64;
+        continue;
+      }
+      final label = const ['机构', '个人', '跨行银行'][kind];
+      rows.add('$label ${cid.$1} $address ${_fenToYuan(amount)} $_unit 手续费 ${_fenToYuan(fee)} $_unit');
+      offset += 64;
     }
-    offset = actorRead.$2;
-    final roleRead = _readRoleCode(bytes, offset);
-    if (roleRead == null) {
-      return null;
-    }
-    offset = roleRead.$2;
-    final (peerId, peerNext) = _readUtf8Vec(bytes, offset);
-    if (peerId == null) {
-      return null;
-    }
-    offset = peerNext;
-    final (rpcDomain, domainNext) = _readUtf8Vec(bytes, offset);
-    if (rpcDomain == null) {
-      return null;
-    }
-    offset = domainNext;
-    if (offset + 2 > bytes.length) {
-      return null;
-    }
-    final rpcPort = bytes[offset] | (bytes[offset + 1] << 8);
-    if (!_hasValidSigningTail(bytes, offset + 2)) {
-      return null;
-    }
-
-    return DecodedPayload(
-      action: 'register_clearing_bank',
-      summary: _text("声明清算行节点 {arg0} @ {arg1}:{arg2}", [
-        (actorRead.$1).toString(),
-        (rpcDomain).toString(),
-        (rpcPort).toString(),
-      ]),
-      fields: {
-        'actor_cid_number': actorRead.$1,
-        'actor_role_code': roleRead.$1,
-        'peer_id': peerId,
-        'rpc_domain': rpcDomain,
-        'rpc_port': rpcPort.toString(),
-      },
-    );
+    final end = _readProofs(bytes, offset, 1);
+    if (end == null || !_hasValidSigningTail(bytes, end)) return null;
+    fields['batch_items'] = rows.join('\n');
+    fields['batch_signature'] = _bytesToLowerHex(bytes.sublist(offset + 2, end));
+    return DecodedPayload(action: 'settle', summary: _text('清算行最终结算'), fields: fields);
   }
 
-  // 清算端点更新 19.51 读取操作人、岗位、新域名和端口。 / Clearing endpoint update 19.51 reads actor, role, new domain, and port.
-  static DecodedPayload? _decodeUpdateClearingBankEndpoint(Uint8List bytes) {
+  // 端口从两个字节读取，最大值为 65535。
+  static bool _validOffbankPort(int port) => port == 443 || port >= 1024;
+
+  // 机构回执和最终交易共用登记字段。联署额外绑定出资钱包及执行序号。
+  static DecodedPayload? _decodeRegisterOffbank(Uint8List bytes, {bool approval = false}) {
+    final start = approval ? 32 : 0;
+    if (bytes.length <= start + 2 || bytes[start] != 19 || bytes[start + 1] != 7) return null;
+    final actor = _readCidNumber(bytes, start + 2);
+    if (actor == null || !_isStructuredInstitutionCid(actor.$1)) return null;
+    final role = _readRoleCode(bytes, actor.$2);
+    if (role == null || !_isSystemSigner(role.$1, 0)) return null;
+    var offset = role.$2;
+    if (offset + (approval ? 32 : 0) >= bytes.length) return null;
+    final payer = approval ? _bytesToLowerHex(bytes.sublist(offset, offset + 32)) : '交易签署钱包';
+    if (approval) offset += 32;
+    final (peer, next) = _readUtf8Vec(bytes, offset);
+    if (peer == null || !RegExp(r'^12D3KooW[a-zA-Z0-9]{38,56}$').hasMatch(peer)) return null;
+    final (domain, portAt) = _readUtf8Vec(bytes, next);
+    if (domain == null || !RegExp(r'^[a-z0-9.-]{1,128}$').hasMatch(domain) || portAt + 58 >= bytes.length) return null;
+    final port = bytes[portAt] | (bytes[portAt+1] << 8);
+    final amount = _readU128Le(bytes, portAt+2);
+    final state = _bytesToLowerHex(bytes.sublist(portAt+18,portAt+50));
+    final expiry = _readU64Le(bytes, portAt+50);
+    if (!_validOffbankPort(port) || amount < BigInt.from(100000000) || expiry <= 0) return null;
+    offset = portAt+58;
+    final fields = <String,String>{
+      'actor_cid_number':actor.$1, 'actor_role_code':role.$1, 'peer_id':peer,
+      'rpc_domain':domain,'rpc_port':'$port', 'amount_yuan':'${_fenToYuan(amount)} $_unit',
+      'expected_state_hash':state,'expires_at':'$expiry',
+      if (_offbankAccount(actor.$1,7) case final String address) 'recipient_account_id':address,
+      'operation_fee_yuan':'${_fenToYuan(_transferFee(amount,false))} $_unit',
+      'governance_detail':'发起岗位 ${role.$1}，出资及交易费由 $payer 支付',
+    };
+    if (approval) {
+      if (offset+4 >= bytes.length) return null;
+      final signer = _readRoleCode(bytes, offset+4);
+      if (signer == null || !_isSystemSigner(signer.$1,0)) return null;
+      final person = _readCidNumber(bytes, signer.$2);
+      if (person == null || !_isConfigurationPerson(person.$1) || person.$2 != bytes.length) return null;
+      fields.addAll({'genesis_hash':_bytesToLowerHex(bytes.sublist(0,32)), 'actor_role_code':signer.$1,
+        'signing_person_cid':person.$1,'nonce':_readU32Le(bytes,offset).toString()});
+    } else if (!_systemSigningTail(bytes,offset,0,minimum:2) &&
+        !(role.$1 != 'LR' && _systemSigningTail(bytes,offset,1,minimum:2))) {
+      return null;
+    }
+    return DecodedPayload(action:approval ? 'offbank_approval' : 'register_offbank',
+      summary:'登记清算行 ${actor.$1}，注资 ${_fenToYuan(amount)} $_unit',fields:fields);
+  }
+
+  // 清算端点更新 19.8 读取操作人、岗位、新域名和端口。
+  static DecodedPayload? _decodeUpdateOffbankEndpoint(Uint8List bytes) {
     var offset = 2;
     final actorRead = _readCidNumber(bytes, offset);
     if (actorRead == null) {
@@ -5407,12 +5477,13 @@ class PayloadDecoder {
       return null;
     }
     final newPort = bytes[offset] | (bytes[offset + 1] << 8);
+    if (!_validOffbankPort(newPort)) return null;
     if (!_hasValidSigningTail(bytes, offset + 2)) {
       return null;
     }
 
     return DecodedPayload(
-      action: 'update_clearing_bank_endpoint',
+      action: 'update_offbank_endpoint',
       summary: _text("更新清算行 {arg0} 端点 → {arg1}:{arg2}", [
         (actorRead.$1).toString(),
         (newDomain).toString(),
@@ -5427,27 +5498,66 @@ class PayloadDecoder {
     );
   }
 
-  // 取消清算登记 19.52 读取操作人和岗位。 / Clearing deregistration 19.52 reads actor and role.
-  static DecodedPayload? _decodeUnregisterClearingBank(Uint8List bytes) {
-    final actorRead = _readCidNumber(bytes, 2);
-    if (actorRead == null) {
-      return null;
-    }
-    final roleRead = _readRoleCode(bytes, actorRead.$2);
-    if (roleRead == null || !_hasValidSigningTail(bytes, roleRead.$2)) {
-      return null;
-    }
-    return DecodedPayload(
-      action: 'unregister_clearing_bank',
-      summary: _text("注销清算行节点 {arg0}", [(actorRead.$1).toString()]),
-      fields: {
-        'actor_cid_number': actorRead.$1,
-        'actor_role_code': roleRead.$1,
-      },
-    );
+  static String? _offbankAccount(String cid,int tag) {
+    final prefix=_network?.cc58Format;
+    if(prefix==null || prefix<0 || prefix>65535) return null;
+    return _bytesToLowerHex(_qrDigest(Uint8List.fromList([...ascii.encode('GMB'),tag,prefix&255,prefix>>8,...ascii.encode(cid)])));
   }
 
-  // 清算费率提案 19.40 读取操作人、岗位、机构账户和新基点费率。 / Rate proposal 19.40 reads actor, role, institution account, and new rate in basis points.
+  // 注销只允许全部余额归所属机构主账户，联署与最终调用均须完整审阅。
+  static DecodedPayload? _decodeUnregisterOffbank(Uint8List bytes,{bool approval=false}) {
+    final start=approval?32:0;
+    if(bytes.length<=start+2 || bytes[start]!=19 || bytes[start+1]!=9) return null;
+    final offbank=_readCidNumber(bytes,start+2);
+    if(offbank==null || !_isStructuredInstitutionCid(offbank.$1)) return null;
+    final role=_readRoleCode(bytes,offbank.$2);
+    if(role==null || !_isSystemSigner(role.$1,0)) return null;
+    var at=role.$2;
+    var reserve=_offbankAccount(offbank.$1,7), main=_offbankAccount(offbank.$1,1);
+    var payer='注销发起钱包';
+    final fields=<String,String>{'actor_cid_number':offbank.$1,'actor_role_code':role.$1};
+    if(approval){
+      if(at+32>=bytes.length)return null;
+      fields['genesis_hash']=_bytesToLowerHex(bytes.sublist(0,32));
+      payer=_bytesToLowerHex(bytes.sublist(at,at+32));
+      final (peer,next)=_readUtf8Vec(bytes,at+32);
+      if(peer==null || !RegExp(r'^12D3KooW[a-zA-Z0-9]{38,56}$').hasMatch(peer))return null;
+      final (domain,pos)=_readUtf8Vec(bytes,next);
+      if(domain==null || !RegExp(r'^[a-z0-9.-]{1,128}$').hasMatch(domain) || pos+98>bytes.length)return null;
+      final port=bytes[pos]|(bytes[pos+1]<<8);
+      if (!_validOffbankPort(port)) return null;
+      final from=_bytesToLowerHex(bytes.sublist(pos+34,pos+66));
+      final to=_bytesToLowerHex(bytes.sublist(pos+66,pos+98));
+      if(from==to || (reserve!=null && reserve!=from) || (main!=null && main!=to))return null;
+      reserve=from;main=to;
+      fields.addAll({'peer_id':peer,'rpc_domain':domain,'rpc_port':'$port','account_id':payer,
+        'config_hash':_bytesToLowerHex(bytes.sublist(pos+2,pos+34))});
+      at=pos+98;
+    }
+    if(reserve==null || main==null || at+56>=bytes.length)return null;
+    final amount=_readU128Le(bytes,at), expiry=_readU64Le(bytes,at+48);
+    if(expiry<=0)return null;
+    fields.addAll({'source_account_id':reserve,'recipient_account_id':main,
+      'amount_yuan':'${_fenToYuan(amount)} $_unit','expires_at':'$expiry',
+      'expected_state_hash':_bytesToLowerHex(bytes.sublist(at+16,at+48)),
+      'operation_fee_yuan':'${_fenToYuan(_transferFee(amount,false))} $_unit',
+      'governance_detail':'全部余额转入所属机构主账户，$payer 支付本次交易费。'});
+    at+=56;
+    if(approval){
+      if(at+4>=bytes.length)return null;
+      final signer=_readRoleCode(bytes,at+4);
+      if(signer==null || !_isSystemSigner(signer.$1,0))return null;
+      final person=_readCidNumber(bytes,signer.$2);
+      if(person==null || !_isConfigurationPerson(person.$1) || person.$2!=bytes.length)return null;
+      fields.addAll({'proposer_role_code':role.$1,'actor_role_code':signer.$1,
+        'signing_person_cid':person.$1,'nonce':_readU32Le(bytes,at).toString()});
+    }else if(!_systemSigningTail(bytes,at,0,minimum:2) &&
+        !(role.$1!='LR' && _systemSigningTail(bytes,at,1,minimum:2)))return null;
+    return DecodedPayload(action:approval?'offbank_exit':'unregister_offbank',
+      summary:'注销清算行 ${offbank.$1}，全部转出 ${_fenToYuan(amount)} $_unit',fields:fields);
+  }
+
+  // 清算费率提案 19.5 读取操作人、岗位、机构账户和新基点费率。
   static DecodedPayload? _decodeProposeL2FeeRate(Uint8List bytes) {
     final actorRead = _readCidNumber(bytes, 2);
     if (actorRead == null) {
@@ -5593,16 +5703,19 @@ class PayloadDecoder {
   }
 
   /// Unix 秒转本地日期和时间。 / Convert Unix seconds to local date and time.
-  static String _formatUnixSeconds(int seconds) {
-    final local = DateTime.fromMillisecondsSinceEpoch(
-      seconds * 1000,
-      isUtc: true,
-    ).toLocal();
-    return '${local.year.toString().padLeft(4, '0')}-'
-        '${local.month.toString().padLeft(2, '0')}-'
-        '${local.day.toString().padLeft(2, '0')} '
-        '${local.hour.toString().padLeft(2, '0')}:'
-        '${local.minute.toString().padLeft(2, '0')}';
+  static String _formatUnixSeconds(int seconds) =>
+      _localTime(BigInt.from(seconds) * BigInt.from(1000)) ??
+      _text('{arg0}（Unix秒）', [seconds.toString()]);
+
+  static String? _localTime(BigInt milliseconds) {
+    if (milliseconds.abs() > BigInt.from(8640000000000000)) return null;
+    final local = DateTime.fromMillisecondsSinceEpoch(milliseconds.toInt());
+    String two(int n) => n.toString().padLeft(2, '0');
+    final offset = local.timeZoneOffset.inMinutes;
+    final zone = "${offset < 0 ? '-' : '+'}${two(offset.abs() ~/ 60)}:${two(offset.abs() % 60)}";
+    final fraction = local.millisecond == 0 ? '' : '.${local.millisecond.toString().padLeft(3, '0')}';
+    return '${local.year.toString().padLeft(4, '0')}-${two(local.month)}-${two(local.day)} '
+        '${two(local.hour)}:${two(local.minute)}:${two(local.second)}$fraction UTC$zone';
   }
 
   /// 发布授权绑定产品、平台、版本、源码、产物、回滚、期限和 nonce。 / Release approval binds product, platform, version, source, artifact, rollback, expiry, and nonce.
@@ -6334,13 +6447,19 @@ class PayloadDecoder {
   /// 将分显示为带千分位的元。 / Format fen as grouped yuan.
   static String _fenToYuan(BigInt fen) {
     final decimals = _network?.tokenDecimals;
-    if (decimals == null) {
+    if (decimals == null || decimals < 0 || decimals > 18) {
       return _text('{arg0}（最小单位）', [fen.toString()]);
     }
+    return _decimalAmount(fen, decimals, group: true);
+  }
+
+  // 原始数量始终按整数换算。跨链审阅同时列出未分组的最小单位。
+  static String _decimalAmount(BigInt amount, int decimals, {required bool group}) {
     final factor = BigInt.from(10).pow(decimals);
-    final negative = fen.isNegative ? '-' : '';
-    final value = fen.abs();
-    final whole = (value ~/ factor).toString().replaceAllMapped(
+    final negative = amount.isNegative ? '-' : '';
+    final value = amount.abs();
+    final digits = (value ~/ factor).toString();
+    final whole = !group ? digits : digits.replaceAllMapped(
       RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
       (match) => '${match[1]},',
     );
@@ -6361,6 +6480,138 @@ class PayloadDecoder {
 class QrReviewService {
   const QrReviewService({required this.context});
   final ReviewContext context;
+  // 公共字段按业务角色排列。其余字段沿用动作声明顺序，条件项沿用解码顺序。
+  static const _first = [
+    'system',
+    'cid_number', 'actor_cid_number', 'signing_person_cid', 'actor_role_code',
+    'proposer_role_code', 'voter_role_code', 'representative_person_cid',
+    'parent_cid_number', 'executive_cid_number', 'legislature_cid_number',
+    'offbank_cid_number', 'recipient_offbank_cid', 'payer_cid', 'source_cid',
+    'recipient_kind', 'recipient_cid_number', 'account_id', 'current_account_id',
+    'new_account_id', 'backup_accounts', 'institution_account_id',
+    'personal_account_id', 'payer_account_id', 'source_account_id',
+    'recipient_account_id', 'network', 'token', 'asset', 'recv_address',
+    'input_asset', 'output_asset', 'amount_yuan', 'transfer_amount',
+    'pay_amount', 'coin_fen', 'amount_in', 'amount_out', 'amount_in_max',
+    'amount_out_min', 'fee_yuan', 'max_fee_yuan', 'operation_fee_yuan',
+    'execution_fee_yuan',
+  ];
+  static const _last = [
+    'issued_at', 'effective_at', 'expires_at', 'authorization_expires_at',
+    'valid_until_ms', 'approval_height', 'proof_expires_at',
+    'fee_policy', 'fee_payer_description', 'operation_fee_payer_description',
+    'execution_fee_payer_description', 'transfer_fee_notice', 'swap_fee_notice',
+    'login_scope', 'funding_scope', 'offline_scope',
+  ];
+
+  static bool _usesSignerAccount(String action) =>
+      const {'transfer', 'batch', 'batch_all', 'force_batch', 'crosschain_send',
+        'transfer_foreign', 'swap_exact_in', 'swap_exact_out', 'self_occupy_cid'}.contains(action) ||
+      action.startsWith('citizenpay_');
+
+  // 只投影已核验的字段。签名和复核始终读取原请求，不反向解析展示文字。
+  OfflineSignVerification _accepted(SignReviewRequest request, String actionLabel,
+      {DecodedPayload? decoded, ReviewNetwork? network}) {
+    final raw = decoded?.fields ?? const <String, String>{};
+    final fields = decoded?.reviewFields ?? const <String, String>{};
+    final action = decoded?.action ?? '';
+    final genesis = raw['genesis_hash'];
+    final destination = raw['destination_genesis_hash'];
+    final issuer = raw['asset_origin'];
+    final signer = request.signerAccountId;
+    final cross = action == 'crosschain_send';
+    final recipient = cross ? context.registeredNetwork(destination) : network;
+    final entries = <ReviewEntry>[];
+
+    void add(String key, String value, {String? label}) {
+      if (value.isEmpty) return;
+      final name = label ?? GeneratedQrActionRegistry.fieldLabelForKey(key)!;
+      entries.add((key: key, label: context.formatText(name), value: value));
+    }
+
+    final operation = fields['action_type'];
+    add('action_type', operation == null || operation == actionLabel
+        ? actionLabel : '$actionLabel · $operation');
+    if (genesis != null) {
+      add('genesis_hash', network?.title ?? genesis, label: cross ? '转出链' : '所属链');
+    }
+    if (fields['chain_id'] case final String id) {
+      if (id != network?.id) add('chain_id', id);
+    }
+    if (destination != null) add('destination_genesis_hash', recipient?.title ?? destination);
+    if (issuer != null && issuer != genesis) {
+      add('asset_origin', issuer == destination ? context.formatText('目标链')
+          : context.registeredNetwork(issuer)?.title ?? issuer, label: '资产发行链');
+    }
+    add('signer_public_key', context.accountAddress(signer, network));
+    if (decoded == null) {
+      // 仅登记的升级摘要路径可到达这里，不能由摘要推断所属链。
+      add('wasm_hash', request.payloadHex, label: '升级签名摘要');
+    } else {
+      final declared = GeneratedQrActionRegistry.requiredFieldsByCode[request.action]!;
+      final order = <String>{..._first, ...declared, ...fields.keys}
+        ..removeAll(_last)
+        ..addAll(_last);
+      for (final key in order) {
+        final value = fields[key];
+        if (value == null || value.isEmpty) continue;
+        // 已展示的公共身份不重复输出。不同业务角色即使同地址也保留。
+        if (key == 'action_type' || key == 'genesis_hash' || key == 'chain_id' ||
+            key == 'destination_genesis_hash' || key == 'asset_origin' ||
+            key == 'signer_public_key' || (key == 'asset_description' && issuer != null)) {
+          continue;
+        }
+        if (key == 'account_id' && value == signer &&
+            (action == 'login' || action == 'mls_device_bind' || _usesSignerAccount(action))) {
+          continue;
+        }
+        if (key == 'account_id' || key.endsWith('_account_id')) {
+          add(key, context.accountAddress(value, key == 'recipient_account_id' ? recipient : network));
+        } else if (key == 'backup_accounts') {
+          add(key, value.split(' / ').map((id) => context.accountAddress(id, network)).join(' / '));
+        } else if (key == 'approve') {
+          add(key, context.formatText(value == 'true' ? '赞成' : '反对'));
+        } else if (key == 'immediate' || key == 'recipient_kind') {
+          add(key, context.formatText(value));
+        } else {
+          add(key, _displayTime(request, key, raw[key]) ?? value);
+        }
+      }
+    }
+    return OfflineSignVerification(
+      status: SignDecisionStatus.normal, decoded: decoded, actionLabel: actionLabel,
+      network: network, recipientNetwork: recipient,
+      entries: List.unmodifiable(entries),
+    );
+  }
+
+  // 只转换协议明确声明的时间，区块高度和序号保持整数。
+  String? _displayTime(SignReviewRequest request, String key, String? raw) {
+    if (raw == null) return null;
+    final action = request.action;
+    final bool milliseconds;
+    switch (key) {
+      case 'issued_at':
+      case 'effective_at':
+      case 'valid_until_ms':
+        milliseconds = true;
+      case 'authorization_expires_at':
+        milliseconds = action == QrActions.citizenPayPayoutApproval ||
+            (action >> 8) == (QrActions.fromDecodedAction('citizenpay_once') >> 8);
+      case 'expires_at':
+        // 广场按已核验的封套期限确定单位，不能按时间戳位数猜测。
+        milliseconds = action == QrActions.mlsDeviceBind ||
+            action == QrActions.fromDecodedAction('crosschain_send') ||
+            (action == QrActions.squareAccountAction && raw != request.expiresAt.toString());
+      default:
+        return null;
+    }
+    final n = BigInt.tryParse(raw);
+    if (n == null) return null;
+    return PayloadDecoder._localTime(milliseconds ? n : n * BigInt.from(1000)) ??
+        context.formatText(milliseconds ? '{arg0}（Unix毫秒）' : '{arg0}（Unix秒）', [raw]);
+  }
+
   OfflineSignVerification verifyPayload(
     SignReviewRequest request, {
     String? accountId,
@@ -6391,7 +6642,16 @@ class QrReviewService {
 
     if (body.action == QrActions.login) {
       final system = loginSystemName(body.payloadBytes);
-      if (system == null) {
+      final offbank = _offbankSystem(body.payloadBytes);
+      final offbankNetwork = context.registeredNetwork(offbank?.$1);
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final expiry = request.expiresAt ?? 0;
+      if (system == null || (offbank != null && (
+          !_loginId.hasMatch(request.requestId ?? '') ||
+          !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(body.signerAccountId) ||
+          expiry <= now || expiry > now + maxQrRequestLifetimeSeconds ||
+          offbankNetwork == null ||
+          (context.network != null && context.network!.genesisHash != offbank.$1)))) {
         return OfflineSignVerification(
           decoded: null,
           status: SignDecisionStatus.reject,
@@ -6399,14 +6659,19 @@ class QrReviewService {
           rejectReason: context.formatText("登录二维码载荷无效"),
         );
       }
-      return OfflineSignVerification(
-        status: SignDecisionStatus.normal,
-        actionLabel: qrActionLabel,
+      return _accepted(
+        request, qrActionLabel,
+        network: offbankNetwork,
         decoded: DecodedPayload(
           action: 'login',
           summary: context.formatText("登录$system"),
           fields: {
             'system': context.formatText(system),
+            if (offbank != null) ...{
+              'genesis_hash': offbank.$1,
+              'offbank_cid_number': offbank.$2,
+              'login_scope': context.formatText('仅查询和准备办理'),
+            },
             'account_id': body.signerAccountId,
             'expires_at': '${request.expiresAt}',
           },
@@ -6416,11 +6681,7 @@ class QrReviewService {
     // 升级二维码携带 32 字节待签摘要。Wasm 调用留在发起端。 / Upgrade QR carries a 32-byte signing digest. The Wasm call stays with the requester.
     if (QrActions.isRuntimeHashOnly(body.action)) {
       if (body.payloadBytes.length == 32) {
-        return OfflineSignVerification(
-          decoded: null,
-          status: SignDecisionStatus.normal,
-          actionLabel: qrActionLabel,
-        );
+        return _accepted(request, qrActionLabel);
       }
       return OfflineSignVerification(
         decoded: null,
@@ -6444,19 +6705,16 @@ class QrReviewService {
     final payloadContext = QrActions.isChainAction(body.action)
         ? PayloadDecoder.readSigningPayloadContext(body.payloadBytes)
         : null;
-    ReviewNetwork? network = context.networkByGenesis(
-      payloadContext?.genesisHash,
-    );
+    ReviewNetwork? network = payloadContext == null
+        ? null : context.registeredNetwork(payloadContext.genesisHash);
     var decoded = PayloadDecoder.decode(
       body.payloadHex,
       expectedAction: QrActions.actionKeyForCode(body.action),
       context: context.withNetwork(network),
     );
-    final domainGenesis =
-        decoded?.fields['genesis_hash'] ??
-        decoded?.fields['chain_genesis_hash'];
+    final domainGenesis = decoded?.fields['genesis_hash'];
     if (network == null && domainGenesis != null) {
-      network = context.networkByGenesis(domainGenesis);
+      network = context.registeredNetwork(domainGenesis);
       if (network != null) {
         decoded = PayloadDecoder.decode(
           body.payloadHex,
@@ -6468,12 +6726,14 @@ class QrReviewService {
 
     if (body.action == QrActions.topup &&
         decoded != null &&
-        decoded.fields['account_id'] != body.signerAccountId) {
+        (decoded.fields['account_id'] != body.signerAccountId ||
+            network == null || network.genesisHash != domainGenesis ||
+            (context.network != null && context.network!.genesisHash != domainGenesis))) {
       return OfflineSignVerification(
         decoded: decoded,
         status: SignDecisionStatus.reject,
         actionLabel: qrActionLabel,
-        rejectReason: context.formatText("充值目标账户与签名账户不一致，已拒绝签名"),
+        rejectReason: context.formatText("充值目标账户或所属链不符，已拒绝签名"),
       );
     }
     if (decoded != null &&
@@ -6521,6 +6781,16 @@ class QrReviewService {
       }
     }
 
+    if (const {'offbank_approval','register_offbank','offbank_exit','unregister_offbank'}.contains(decoded.action)) {
+      final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      final expiry = int.tryParse(decoded.fields['expires_at'] ?? '');
+      if (network == null || expiry == null || expiry <= now ||
+          expiry > now + GeneratedQrActionRegistry.maxRequestLifetimeSeconds ||
+          ((decoded.action == 'offbank_approval' || decoded.action == 'offbank_exit') && (body.expiresAt != expiry || network.genesisHash != domainGenesis))) {
+        return OfflineSignVerification(decoded:decoded,status:SignDecisionStatus.reject,
+          actionLabel:qrActionLabel,rejectReason:context.formatText('清算行登记的链或联署期限无效'));
+      }
+    }
     if (decoded.action == 'self_registration_approval' || decoded.action == 'self_registration') {
       final registrationExpiry = decoded.fields['authorization_expires_at'];
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
@@ -6533,7 +6803,7 @@ class QrReviewService {
       }
     }
 
-    if (decoded.action.startsWith('citizenpay_')) {
+    if (decoded.action == 'offbank_pay' || decoded.action.startsWith('citizenpay_') || decoded.action == 'sign_org_payout') {
       final expected = decoded.fields['citizenpay_expected_signer'];
       final payout = decoded.action == 'citizenpay_orgout' || decoded.action == 'sign_org_payout' || decoded.action == 'citizenpay_perout' ||
           decoded.action == 'citizenpay_payout_approval';
@@ -6541,7 +6811,13 @@ class QrReviewService {
       final invalidPayout = payout &&
           (expiry == null || expiry <= DateTime.now().millisecondsSinceEpoch ||
               (decoded.action != 'citizenpay_orgout' && decoded.action != 'sign_org_payout' && payloadContext != null && payloadContext.genesisHash != domainGenesis));
+      final mandate = decoded.action == 'offbank_pay' || decoded.action == 'citizenpay_authorize' || decoded.action == 'citizenpay_cancel';
+      final limit = int.tryParse(decoded.fields['valid_until_ms'] ?? '') ?? 0;
+      final now = DateTime.now().millisecondsSinceEpoch;
       if (network == null || invalidPayout ||
+          (mandate && (request.expiresAt == null || request.expiresAt! <= now ~/ 1000 || request.expiresAt! > limit ~/ 1000 ||
+              limit <= now || limit > now + 600000 || context.registeredNetwork(domainGenesis)?.genesisHash != domainGenesis ||
+              (context.network != null && context.network!.genesisHash != domainGenesis))) ||
           (expected != null && expected != body.signerAccountId)) {
         return OfflineSignVerification(
           decoded: decoded,
@@ -6645,20 +6921,7 @@ class QrReviewService {
       }
       final contextFields = <String, String>{
         // 自助占号的签名账户来自外层请求，签名前须核对所选账户。 / Self-reservation gets the signer from the request. Verify the selected account before signing.
-        if (const {
-          'transfer',
-          'batch',
-          'batch_all',
-          'force_batch',
-          'crosschain_send',
-          'transfer_foreign',
-          'swap_exact_in',
-          'swap_exact_out',
-        }.contains(decoded.action))
-          'account_id': body.signerAccountId,
-        if (decoded.action == 'self_occupy_cid' ||
-            decoded.action.startsWith('citizenpay_'))
-          'account_id': body.signerAccountId,
+        if (_usesSignerAccount(decoded.action)) 'account_id': body.signerAccountId,
         // 调用 9 的新账户来自交易来源。 / Call 9 takes the new account from the transaction origin.
         if (decoded.action == 'self_rebind_cid_account_id')
           'new_account_id': body.signerAccountId,
@@ -6690,7 +6953,6 @@ class QrReviewService {
     }
 
     if (body.action == QrActions.roleAccess ||
-        body.action == QrActions.clearingDecrypt ||
         body.action == QrActions.onstateConfirm) {
       final field = body.action == QrActions.onstateConfirm
           ? 'account_id'
@@ -6818,23 +7080,32 @@ class QrReviewService {
       );
     }
 
-    return OfflineSignVerification(
-      decoded: decoded,
-      status: SignDecisionStatus.normal,
-      actionLabel: qrActionLabel,
-      network: network,
-      recipientNetwork: decoded.action == 'crosschain_send'
-          ? context.networkByGenesis(decoded.fields['destination_genesis_hash'])
-          : network,
-    );
+    return _accepted(request, qrActionLabel, decoded: decoded, network: network);
   }
+}
+
+final _loginId = RegExp(r'^[0-9a-f]{64}$');
+
+bool _validOffbankCid(String cid) =>
+    PayloadDecoder._isStructuredInstitutionCid(cid) &&
+    const ['SFGF', 'UNIN'].contains(PayloadDecoder._registrationKind(cid));
+
+(String, String)? _offbankSystem(List<int> payload) {
+  if (payload.any((b) => b > 127)) return null;
+  final parts = ascii.decode(payload).split('/');
+  if (parts.length != 3 || parts.first != 'offbank' ||
+      !RegExp(r'^0x[0-9a-f]{64}$').hasMatch(parts[1]) ||
+      !_validOffbankCid(parts[2])) return null;
+  return (parts[1], parts[2]);
 }
 
 /// 从登录二维码的准确载荷读取受支持的应用名称。 / Read the supported application name from the exact login payload.
 String? loginSystemName(List<int> payload) {
+  if (_offbankSystem(payload) != null) return '清算行';
   return switch (utf8.decode(payload, allowMalformed: true)) {
     'onstate' => '链上中国平台',
     'https://private.crcfrcn.com' => '私权机构工作台',
+    'https://offbank.crcfrcn.com' => '清算行经营工作台',
     'https://personal.crcfrcn.com' => '个人应用',
     _ => null,
   };
@@ -6857,6 +7128,7 @@ Uint8List qrSigningBytes(
     if (id == null ||
         !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(id) ||
         expires == null ||
+        (_offbankSystem(payload) != null && (!_loginId.hasMatch(id) || expires <= 0 || expires > 253402300799)) ||
         loginSystemName(payload) == null) {
       throw const FormatException('登录签名请求无效');
     }
@@ -6885,6 +7157,12 @@ Uint8List qrSigningBytes(
   if (GeneratedQrActionRegistry.actionCodeForKey('self_registration_approval') == action) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('private-registration-approval-v1'), ...payload]));
   }
+  if (action == GeneratedQrActionRegistry.actionCodeForKey('offbank_exit')) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('offbank/exit/v1'), ...payload]));
+  }
+  if (action == GeneratedQrActionRegistry.actionCodeForKey('offbank_approval')) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('offbank/register/v1'), ...payload]));
+  }
   if (action == QrActions.grandpaKeyApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('manage-grandpa-key-approval'), ...payload]));
   }
@@ -6896,6 +7174,17 @@ Uint8List qrSigningBytes(
   }
   if (action == QrActions.presidentialConfigurationApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('presidential-configuration'), ...payload]));
+  }
+  if (action == QrActions.offbankPay || action == QrActions.citizenPayAuthorize || action == QrActions.citizenPayCancel) {
+    final decoded = PayloadDecoder.decode(request.payloadHex,
+        expectedAction: QrActions.actionKeyForCode(action),
+        context: ReviewContext(networkByGenesis: (_) => null, encodeAddress: (_, __) => throw const FormatException()));
+    if (decoded == null || decoded.fields['payer_account_id'] != accountId ||
+        request.expiresAt == null || request.expiresAt! <= 0 ||
+        request.expiresAt! > int.parse(decoded.fields['valid_until_ms']!) ~/ 1000) {
+      throw const FormatException('无效的公民付授权请求');
+    }
+    return message(action == QrActions.offbankPay ? 0x29 : action == QrActions.citizenPayAuthorize ? 0x27 : 0x28, payload);
   }
   if (action == QrActions.citizenPayPayoutApproval) {
     return message(0x26, payload);

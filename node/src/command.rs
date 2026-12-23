@@ -300,10 +300,10 @@ pub fn run() -> sc_cli::Result<()> {
             // CLI节点是独立进程，锁由OS在进程退出时释放，覆盖SDK超时清理及panic。 / Keep the node lease until process exit, including SDK timed cleanup and panic.
             std::mem::forget(_lease);
             // 固定使用 libp2p 后端承载 WSS；P2P 身份由 Noise 固定 peer ID 验证。 / Fixed use libp2p back-end to carry WSS; P2P identity is verified by Noise fixed peer ID.
-            // 把清算行 CLI 参数透传给 service::new_full / Transfer the CLI parameters of the clearing line to service::new_full
-            let bank_cid = cli.bank_cid.clone();
-            let bank_role = cli.bank_role.clone();
-            let clearing_bank_password = cli.clearing_bank_password.clone();
+            // 把清算行 CLI 参数透传给 service::new_full
+            let offbank_cid = cli.offbank_cid.clone();
+            let offbank_role = cli.offbank_role.clone();
+            let offbank_access = cli.offbank_access().map_err(sc_cli::Error::Input)?;
             let reserve_interval_secs = cli.reserve_interval_secs;
             runner.run_node_until_exit(|config| async move {
                 crate::service::new_full(
@@ -312,9 +312,9 @@ pub fn run() -> sc_cli::Result<()> {
                     gpu_device,
                     None,
                     None,
-                    bank_cid,
-                    bank_role,
-                    clearing_bank_password,
+                    offbank_cid,
+                    offbank_role,
+                    offbank_access,
                     reserve_interval_secs,
                 )
                 .map_err(sc_cli::Error::Service)

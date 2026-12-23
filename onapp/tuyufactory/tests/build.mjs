@@ -5,7 +5,7 @@ import { lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
-import { pythonRuntime } from '../../platform/frappe/build.mjs';
+import { pythonRuntime } from '../../src/frappe/build.mjs';
 import { source, verifyAssets } from '../build.mjs';
 
 test('厂家仅加载现有固定的 Frappe 与 ERPNext', () => {

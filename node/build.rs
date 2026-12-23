@@ -59,7 +59,7 @@ fn local_build_work(original: &Path, task: &Path, platform: &str) -> bool {
 fn module_build_work(original: &Path, task: &Path, platform: &str) -> bool {
     const MODULES: &[&str] = &[
         "onstate", "onapp", "citizenpay", "registry", "legislation", "judicial", "personal",
-        "private", "tuyufood", "tuyuhotel", "tuyuticket", "tuyutour", "tuyufactory",
+        "private", "offbank", "tuyufood", "tuyuhotel", "tuyuticket", "tuyutour", "tuyufactory",
     ];
     matches!(platform, "macos" | "windows" | "linux-arm" | "linux-amd")
         && task.parent().is_some_and(|parent| same_path(parent, &original.join("target/build").join(platform)))

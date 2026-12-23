@@ -10,9 +10,9 @@
   "bounded_input_repetitions": 10,
   "bounded_input_wasm_sha256": "e995e9fb387fa44955ace40d53befce11eb11a8d910d5b587570b62163958edd",
   "registration_guard_surcharge": {
-    "basis": "Conservative database and proof budget for candidate checks and name indexes, pending fresh measurements",
+    "basis": "Conservative database and proof budget for candidate checks, name indexes and the private registered-parent index, pending fresh measurements",
     "publicentity": {"ref_time_ps": 50000000, "proof_bytes": 80000, "reads": 30, "writes": 6},
-    "privateentity": {"ref_time_ps": 50000000, "proof_bytes": 80000, "reads": 16, "writes": 6}
+    "privateentity": {"ref_time_ps": 50000000, "proof_bytes": 80000, "reads": 16, "writes": 7}
   },
   "publicentity": {
     "profiles": [

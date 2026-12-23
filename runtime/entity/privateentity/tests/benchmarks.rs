@@ -10,12 +10,9 @@ use entitybase::{
     RolePermissionOperation, RoleSubject,
 };
 use frame_benchmarking::v2::*;
-use frame_support::traits::{Currency, Get};
+use frame_support::traits::Get;
 use frame_system::RawOrigin;
-use sp_runtime::{
-    sp_std::{vec, vec::Vec},
-    traits::SaturatedConversion,
-};
+use sp_runtime::sp_std::{vec, vec::Vec};
 
 /// 注册局上下文由Runtime复用其真实地址授权准备入口；不修改生产鉴权接口。 / The context of the registry is authorized by Runtime to reuse its real address to prepare the entrance; the production authentication interface is not modified.
 pub struct Registry<AccountId> {
@@ -351,6 +348,7 @@ pub fn policy_fixture<T: BenchmarkSetup>() -> (
 fn direct_registration_fixture<T: BenchmarkSetup>(
     registry: Registry<T::AccountId>,
     branch: bool,
+    self_service: bool,
 ) -> (
     Registry<T::AccountId>,
     CidNumberOf<T>,
@@ -368,7 +366,7 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
             city_code: core::str::from_utf8(&registry.city).unwrap(),
             city_name: "基准市",
             year: 2026,
-            institution: if branch { "UNIN" } else { "SFGF" },
+            institution: if branch { "UNIN" } else if self_service { "SFLP" } else { "SFGF" },
         },
     )
     .unwrap()
@@ -378,6 +376,7 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
     let max = T::MaxAccountNameLength::get() as usize;
     let registration = entitybase::institution_governance::NewInstitutionRegistration {
         initial: entitybase::registration::InitialInstitutionRoles {
+            system_administrators: (0..2).map(|n| fixture_person::<T>(account("registration-system-admin", n, 0)).cid_number.to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person::<T>(account("registration-payment-admin", n, 0)).cid_number.to_vec()).collect(),
             ..Default::default()
         },
@@ -520,7 +519,7 @@ mod benchmarks {
     #[benchmark]
     fn register_institution() {
         let (registry, cid, registration) =
-            direct_registration_fixture::<T>(T::federal_registry_for_direct_registration(), false);
+            direct_registration_fixture::<T>(T::federal_registry_for_direct_registration(), false, false);
         let actor: CidNumberOf<T> = registry.cid.try_into().unwrap();
         let role: crate::roles::RoleCodeOf = registry.role.try_into().unwrap();
         let expected_actor = actor.clone();
@@ -535,19 +534,18 @@ mod benchmarks {
         );
         verify_direct_registration::<T>(&cid, &expected_actor, &person_cid, false);
     }
-    /// 自主分支登记覆盖多管理员与上级索引。 / Branch self-registration with administrators and the parent index.
+    /// 合伙企业自主登记覆盖不同管理员数量和属地注册局。 / Test partnership self-registration and city ownership.
     #[benchmark]
     fn self_registration(a: Linear<2, 8>) {
         use crate::self_registration::{Administrator, Registration, RegistrationOf, approval_payload, approval_message};
         use frame_support::traits::UnixTime;
-        let (registry, cid, fixture) = direct_registration_fixture::<T>(T::self_registration_registry(), true);
+        let (registry, cid, fixture) = direct_registration_fixture::<T>(T::self_registration_registry(), false, true);
         let person = voteengine::CidNumber::try_from(fixture.representative.person_cid).unwrap();
         let who = T::CitizenIdentityReader::person_account(&person).unwrap();
         let name = |text: &[u8]| AccountNameOf::<T>::try_from(text.to_vec()).unwrap();
-        let parent: CidNumberOf<T> = fixture.parent_cid.unwrap().try_into().unwrap();
         let mut registration: RegistrationOf<T> = Registration {
             names: fixture.names.map(|value| value.try_into().unwrap()),
-            parent_cid: Some(parent.clone()),
+            parent_cid: None,
             representative: entitybase::LegalRepresentative {
                 family_name: name(b"benchmark"), given_name: name(b"citizen"),
                 person_cid: person.to_vec().try_into().unwrap(),
@@ -565,7 +563,7 @@ mod benchmarks {
         }
         #[extrinsic_call]
         _(RawOrigin::Signed(who), cid.clone(), registration);
-        assert_eq!(crate::SelfRegistrations::<T>::get(&cid), Some(Some(parent)));
+        assert_eq!(crate::SelfRegistrations::<T>::get(&cid), Some(None));
         assert_eq!(InstitutionRegistrarByCid::<T>::get(&cid).unwrap().as_slice(), registry.cid);
     }
 
@@ -573,7 +571,7 @@ mod benchmarks {
     #[benchmark(extra)]
     fn register_institution_city() {
         let (registry, cid, registration) =
-            direct_registration_fixture::<T>(T::city_registry_for_direct_registration(), false);
+            direct_registration_fixture::<T>(T::city_registry_for_direct_registration(), false, false);
         let actor: CidNumberOf<T> = registry.cid.try_into().unwrap();
         let role: crate::roles::RoleCodeOf = registry.role.try_into().unwrap();
         let expected_actor = actor.clone();
@@ -593,7 +591,7 @@ mod benchmarks {
     #[benchmark(extra)]
     fn register_institution_branch() {
         let (registry, cid, registration) =
-            direct_registration_fixture::<T>(T::city_registry_for_direct_registration(), true);
+            direct_registration_fixture::<T>(T::city_registry_for_direct_registration(), true, false);
         let actor: CidNumberOf<T> = registry.cid.try_into().unwrap();
         let role: crate::roles::RoleCodeOf = registry.role.try_into().unwrap();
         let expected_actor = actor.clone();

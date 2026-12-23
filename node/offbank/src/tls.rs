@@ -1,0 +1,1079 @@
+//! 清算行网络身份。岗位签名密钥仅归 keystore，网络私钥不返回 WebView。
+use base64::{engine::general_purpose::STANDARD, Engine};
+use nodedesktop::security;
+use rustls::{
+    pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer, ServerName},
+    server::{ParsedCertificate, WebPkiClientVerifier},
+    sign::{CertifiedKey, SingleCertAndKey},
+    RootCertStore, ServerConfig,
+};
+use serde::{Deserialize, Serialize};
+use std::{
+    net::SocketAddr,
+    path::Path,
+    sync::{Arc, Mutex, Weak},
+};
+use zeroize::Zeroizing;
+
+const FILE: &str = "offbank-https.json";
+type Secret = Zeroizing<Vec<u8>>;
+type Result<T> = std::result::Result<T, String>;
+static CHANGE: Mutex<()> = Mutex::new(());
+static LIVE: Mutex<Option<Weak<crate::Endpoint>>> = Mutex::new(None);
+
+/// 仅保存公有证书链及系统保护的密文或钥匙串引用。
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[derive(PartialEq, Eq)]
+struct Credential {
+    chain: Vec<String>,
+    protected: String,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Profile {
+    pub cid: String,
+    pub domain: String,
+    pub port: u16,
+    pub listen: SocketAddr,
+    pub enabled: bool,
+    server: Credential,
+    client: Option<Credential>,
+    roots: Vec<String>,
+    #[serde(skip)]
+    active_client: std::sync::OnceLock<CertifiedKey>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Status {
+    domain: String,
+    port: u16,
+    listen: SocketAddr,
+    enabled: bool,
+    client: bool,
+    trusted: bool,
+    running: bool,
+    funds: bool,
+    keychain: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct Settings {
+    pub cid: String,
+    pub domain: String,
+    pub port: u16,
+    pub listen: SocketAddr,
+    pub enabled: bool,
+    pub action: Action,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub enum Action {
+    Start,
+    Stop,
+    Reload,
+    Server,
+    Keychain,
+    Client,
+    Trust,
+}
+
+/// 私钥导入只接受原生文件选择器返回的路径。证书仅保留解析后的 DER。
+fn certificates(bytes: &[u8]) -> Result<Vec<String>> {
+    if bytes
+        .windows(b"PRIVATE KEY-----".len())
+        .any(|s| s == b"PRIVATE KEY-----")
+    {
+        return Err("证书文件不得包含私钥".into());
+    }
+    let mut chain = Vec::new();
+    for item in CertificateDer::pem_slice_iter(bytes) {
+        let der = item.map_err(|_| "证书格式错误")?;
+        chain.push(STANDARD.encode(der.as_ref()));
+    }
+    if chain.is_empty() || chain.len() > 16 {
+        return Err("证书链长度无效".into());
+    }
+    Ok(chain)
+}
+
+fn decode(chain: &[String]) -> Result<Vec<CertificateDer<'static>>> {
+    use x509_parser::prelude::{FromDer, X509Certificate};
+    chain
+        .iter()
+        .map(|text| {
+            let bytes = STANDARD.decode(text).map_err(|_| "证书编码错误")?;
+            let (rest, cert) = X509Certificate::from_der(&bytes).map_err(|_| "证书不可读")?;
+            if !rest.is_empty() || !cert.validity().is_valid() {
+                return Err("证书未生效或已过期".into());
+            }
+            Ok(CertificateDer::from(bytes))
+        })
+        .collect()
+}
+
+fn identity(chain: &[String], pem: &[u8], domain: Option<&str>) -> Result<CertifiedKey> {
+    use x509_parser::prelude::{FromDer, X509Certificate};
+    let certs = decode(chain)?;
+    let leaf = certs.first().ok_or("缺少身份证书")?;
+    let (_, cert) = X509Certificate::from_der(leaf.as_ref()).map_err(|_| "证书不可读")?;
+    if cert.is_ca() || cert.subject() == cert.issuer() {
+        return Err("不能使用 CA 或自签证书作为网络身份".into());
+    }
+    if let Some(usage) = cert.extended_key_usage().map_err(|_| "证书用途无效")? {
+        let permitted = if domain.is_some() {
+            usage.value.server_auth
+        } else {
+            usage.value.client_auth
+        };
+        if !permitted && !usage.value.any {
+            return Err("证书用途不匹配".into());
+        }
+    }
+    if let Some(host) = domain {
+        let server = ServerName::try_from(host).map_err(|_| "域名无效")?;
+        let parsed = ParsedCertificate::try_from(leaf).map_err(|_| "证书解析失败")?;
+        rustls::client::verify_server_name(&parsed, &server).map_err(|_| "证书不匹配公网域名")?;
+    }
+    let mut keys = PrivateKeyDer::pem_slice_iter(pem);
+    let key = Zeroizing::new(keys.next().ok_or("缺少 PEM 私钥")?.map_err(|_| "私钥格式错误")?);
+    if let Some(extra) = keys.next() {
+        if let Ok(extra) = extra {
+            drop(Zeroizing::new(extra));
+        }
+        return Err("只能导入一把私钥".into());
+    }
+    let signing = rustls::crypto::ring::sign::any_supported_type(&key).map_err(|_| "无法加载 TLS 私钥")?;
+    let pair = CertifiedKey::new(certs, signing);
+    pair.keys_match().map_err(|_| "私钥与证书不匹配")?;
+    Ok(pair)
+}
+
+#[cfg(target_os = "macos")]
+mod vault {
+    use super::*;
+    use security_framework::passwords::{
+        delete_generic_password, get_generic_password, set_generic_password,
+    };
+    const SERVICE: &str = "citizenchain.offbank.tls";
+    // 公网源站身份由系统钥匙串独立保管，不与经营工作台共用。
+    pub(super) const ORIGIN_SERVICE: &str = "com.cloudflare.offbanks.tls";
+
+    pub(super) fn seal(name: &str, key: &[u8]) -> Result<String> {
+        let account = format!("{}-{}", name, hex::encode(rand::random::<[u8; 16]>()));
+        set_generic_password(SERVICE, &account, key).map_err(|_| "钥匙串写入失败")?;
+        Ok(account)
+    }
+
+    pub(super) fn open(name: &str, value: &str, domain: Option<&str>) -> Result<Secret> {
+        if value == "cloudflare" {
+            let host = domain.ok_or("源站私钥不得用于银行间客户端")?;
+            let encoded = Zeroizing::new(
+                get_generic_password(ORIGIN_SERVICE, host)
+                    .map_err(|_| "未找到该域名的源站钥匙串项目")?,
+            );
+            return STANDARD
+                .decode(encoded.as_slice())
+                .map(Zeroizing::new)
+                .map_err(|_| "源站钥匙串格式错误".into());
+        }
+        if !value.starts_with(&format!("{name}-")) {
+            return Err("钥匙串身份不符".into());
+        }
+        get_generic_password(SERVICE, value)
+            .map(Zeroizing::new)
+            .map_err(|_| "网络钥匙串不可用".into())
+    }
+
+    pub(super) fn retire(value: &str) {
+        // 仅回收本模块创建的版本。外部既有钥匙串项目不归本模块删除。
+        if value != "cloudflare" && delete_generic_password(SERVICE, value).is_err() {
+            log::warn!("旧网络身份未能从钥匙串移除");
+        }
+    }
+}
+
+#[cfg(target_os = "windows")]
+mod vault {
+    use super::*;
+    use std::ptr::{null, null_mut};
+    use windows_sys::Win32::{
+        Foundation::LocalFree,
+        Security::Cryptography::{
+            CryptProtectData, CryptUnprotectData, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+        },
+    };
+    use zeroize::Zeroize;
+
+    fn protect(name: &str, input: &[u8], encrypt: bool) -> Result<Secret> {
+        if input.is_empty() || input.len() > 131072 {
+            return Err("DPAPI 凭据长度无效".into());
+        }
+        let blob = |s: &[u8]| CRYPT_INTEGER_BLOB {
+            cbData: s.len() as u32,
+            pbData: s.as_ptr().cast_mut(),
+        };
+        let data = blob(input);
+        let scope = blob(name.as_bytes());
+        let mut output = CRYPT_INTEGER_BLOB {
+            cbData: 0,
+            pbData: null_mut(),
+        };
+        // 输入在调用期间保持有效。采用当前用户 DPAPI，输出由系统分配且必须用 LocalFree 释放。
+        unsafe {
+            let ok = if encrypt {
+                CryptProtectData(
+                    &data,
+                    null(),
+                    &scope,
+                    null(),
+                    null(),
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut output,
+                )
+            } else {
+                CryptUnprotectData(
+                    &data,
+                    null_mut(),
+                    &scope,
+                    null(),
+                    null(),
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut output,
+                )
+            };
+            if ok == 0 || output.pbData.is_null() {
+                return Err("当前用户 DPAPI 身份不可用".into());
+            }
+            let bytes = std::slice::from_raw_parts_mut(output.pbData, output.cbData as usize);
+            let result = Zeroizing::new(bytes.to_vec());
+            bytes.zeroize();
+            LocalFree(output.pbData.cast());
+            Ok(result)
+        }
+    }
+    pub(super) fn seal(name: &str, key: &[u8]) -> Result<String> {
+        Ok(STANDARD.encode(protect(name, key, true)?.as_slice()))
+    }
+    pub(super) fn open(name: &str, value: &str, _: Option<&str>) -> Result<Secret> {
+        protect(name, &STANDARD.decode(value).map_err(|_| "密文错误")?, false)
+    }
+    pub(super) fn retire(_: &str) {}
+}
+
+#[cfg(target_os = "linux")]
+mod vault {
+    use super::*;
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+    };
+
+    // systemd 用户凭据仅通过管道输入输出。系统不支持时禁止退回明文存储。
+    fn transform(name: &str, data: &[u8], action: &str) -> Result<Secret> {
+        if data.is_empty() || data.len() > 131072 {
+            return Err("系统凭据长度无效".into());
+        }
+        let mut child = Command::new("/usr/bin/systemd-creds")
+            .args([
+                "--user",
+                "--no-ask-password",
+                &format!("--name={name}"),
+                action,
+                "-",
+                "-",
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|_| "需要支持用户凭据的 systemd-creds")?;
+        let written = child.stdin.take().ok_or("凭据输入不可用")?.write_all(data);
+        let result = child.wait_with_output().map_err(|_| "系统凭据服务失败")?;
+        let bytes = Zeroizing::new(result.stdout);
+        if written.is_err() || !result.status.success() || bytes.is_empty() {
+            return Err("systemd 用户凭据不可用".into());
+        }
+        Ok(bytes)
+    }
+    pub(super) fn seal(name: &str, key: &[u8]) -> Result<String> {
+        Ok(STANDARD.encode(transform(name, key, "encrypt")?.as_slice()))
+    }
+    pub(super) fn open(name: &str, value: &str, _: Option<&str>) -> Result<Secret> {
+        transform(name, &STANDARD.decode(value).map_err(|_| "密文错误")?, "decrypt")
+    }
+    pub(super) fn retire(_: &str) {}
+}
+
+impl Profile {
+    pub fn load(dir: &Path) -> Result<Option<Self>> {
+        let Some(text) = security::read_text(&dir.join(FILE))? else {
+            return Ok(None);
+        };
+        let profile: Self = serde_json::from_str(&text).map_err(|_| "清算行 HTTPS 设置损坏")?;
+        profile.authority()?;
+        Ok(Some(profile))
+    }
+
+    #[cfg(test)]
+    fn persist(&self, dir: &Path, imported: bool) -> Result<()> {
+        self.authority()?;
+        // 即便证书已过期也应允许停用，导入和启用时必须先验证完整配置。
+        if self.enabled || imported {
+            self.server_config()?;
+        }
+        self.write(dir)
+    }
+
+    pub fn write(&self, dir: &Path) -> Result<()> {
+        let text = serde_json::to_string(self).map_err(|_| "设置编码失败")?;
+        security::write_secret_text_atomic(&dir.join(FILE), &text)
+    }
+
+    // 服务端换证不改变银行间身份，信任根或客户端变化必须重新核验。
+    pub fn same_business(&self, other: &Self) -> bool {
+        self.cid == other.cid && self.domain == other.domain && self.port == other.port
+            && self.listen == other.listen && self.roots == other.roots && self.client == other.client
+    }
+
+    pub fn authority(&self) -> Result<String> {
+        validate(&self.cid, &self.domain, self.port, self.listen)
+    }
+
+    fn key(&self, client: bool) -> Result<Secret> {
+        let (value, host) = if client {
+            (
+                &self.client.as_ref().ok_or("未导入银行间客户端证书")?.protected,
+                None,
+            )
+        } else {
+            (&self.server.protected, Some(self.domain.as_str()))
+        };
+        vault::open(&label(&self.cid, client), value, host)
+    }
+
+    fn trust(&self) -> Result<RootCertStore> {
+        use x509_parser::prelude::{FromDer, X509Certificate};
+        let mut roots = RootCertStore::empty();
+        for der in decode(&self.roots)? {
+            let (_, ca) = X509Certificate::from_der(der.as_ref()).map_err(|_| "无效的信任根")?;
+            if !ca.is_ca() {
+                return Err("请选择 CA 证书".into());
+            }
+            roots.add(der).map_err(|_| "无法加载信任根")?;
+        }
+        Ok(roots)
+    }
+
+    // 每次启动或换证都读取固定源站文件，不使用配置中缓存的过期证书。
+    pub fn prepare(&mut self) -> Result<(Arc<ServerConfig>, bool)> {
+        if self.server.protected != "cloudflare" {return self.server_config();}
+        self.prepare_origin(origin_chain, |profile|profile.key(false))
+    }
+
+    fn prepare_origin(&mut self, read: impl FnOnce() -> Result<Vec<String>>,
+        unlock: impl FnOnce(&Self) -> Result<Secret>) -> Result<(Arc<ServerConfig>,bool)> {
+        origin_address(&self.domain, self.port, self.listen)?;
+        self.server.chain = read()?;
+        let key = unlock(self)?;
+        self.build_server(&key)
+    }
+
+    pub fn server_config(&self) -> Result<(Arc<ServerConfig>, bool)> {
+        // 保留旧配置供本机停用和换证，但绝不以管理域名启动资金监听。
+        funding_endpoint(&self.domain,self.port,self.listen)?;
+        let key = self.key(false)?;
+        self.build_server(&key)
+    }
+
+    fn build_server(&self, key: &[u8]) -> Result<(Arc<ServerConfig>, bool)> {
+        let server = identity(&self.server.chain, key, Some(&self.domain))?;
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let builder = ServerConfig::builder_with_provider(provider.clone())
+            .with_safe_default_protocol_versions()
+            .map_err(|_| "TLS 版本不可用")?;
+        let roots = self.trust()?;
+        let trusted = !roots.is_empty();
+        let builder = if trusted {
+            let verifier = WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
+                .allow_unauthenticated()
+                .build()
+                .map_err(|_| "客户端信任根无效")?;
+            builder.with_client_cert_verifier(verifier)
+        } else {
+            // 身份探测不需要银行间证书，未配置 CA 时禁止唤醒资金任务。
+            builder.with_no_client_auth()
+        };
+        if self.client.is_some() {
+            self.active_client
+                .set(self.client_key()?)
+                .map_err(|_| "客户端身份重复初始化")?;
+        }
+        let config = builder.with_cert_resolver(Arc::new(SingleCertAndKey::from(server)));
+        Ok((Arc::new(config), trusted))
+    }
+
+    fn client_key(&self) -> Result<CertifiedKey> {
+        let client = self.client.as_ref().ok_or("未配置银行间客户端身份")?;
+        let key = self.key(true)?;
+        let pair = identity(&client.chain, &key, None)?;
+        let chain = &pair.cert;
+        if public_key(&decode(&self.server.chain)?)? == public_key(chain)? {
+            return Err("银行间客户端与源站必须使用不同密钥".into());
+        }
+        let verifier = WebPkiClientVerifier::builder_with_provider(
+            Arc::new(self.trust()?),
+            Arc::new(rustls::crypto::ring::default_provider()),
+        )
+        .build()
+        .map_err(|_| "无效的客户端信任根")?;
+        verifier
+            .verify_client_cert(&chain[0], &chain[1..], rustls::pki_types::UnixTime::now())
+            .map_err(|_| "银行间客户端证书不受信任")?;
+        Ok(pair)
+    }
+
+    pub(crate) fn can_deliver(&self) -> bool {
+        self.active_client.get().is_some() && self.client.as_ref().is_some_and(|c| decode(&c.chain).is_ok())
+    }
+
+    pub(crate) fn interbank(&self, server: &str) -> Result<rustls::ClientConfig> {
+        if !self.can_deliver() {
+            return Err("银行间客户端身份不可用".into());
+        }
+        let client = self.active_client.get().ok_or("银行间客户端身份未启用")?.clone();
+        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+            Arc::new(self.trust()?),
+            provider.clone(),
+        )
+        .build()
+        .map_err(|_| "银行间服务端信任根无效")?;
+        let peer = PeerVerifier {
+            verifier,
+            pin: server.to_owned(),
+        };
+        Ok(rustls::ClientConfig::builder_with_provider(provider)
+            .with_safe_default_protocol_versions()
+            .map_err(|_| "TLS 版本不可用")?
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(peer))
+            .with_client_cert_resolver(Arc::new(SingleCertAndKey::from(client))))
+    }
+}
+
+// 在 rustls 的完整证书链、域名和握手签名验证上增加登记指纹检查。
+// 在发送任何跨行请求正文之前完成，不能只检查 HTTP 响应。
+use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
+#[derive(Debug)]
+struct PeerVerifier {
+    verifier: Arc<rustls::client::WebPkiServerVerifier>,
+    pin: String,
+}
+
+impl ServerCertVerifier for PeerVerifier {
+    fn verify_server_cert(
+        &self,
+        cert: &CertificateDer<'_>,
+        rest: &[CertificateDer<'_>],
+        host: &ServerName<'_>,
+        ocsp: &[u8],
+        now: rustls::pki_types::UnixTime,
+    ) -> std::result::Result<ServerCertVerified, rustls::Error> {
+        let proof = self.verifier.verify_server_cert(cert, rest, host, ocsp, now)?;
+        if hex::encode(sp_io::hashing::sha2_256(cert.as_ref())) != self.pin {
+            return Err(rustls::Error::General("对端服务证书不符".into()));
+        }
+        Ok(proof)
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signature: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        self.verifier.verify_tls12_signature(message, cert, signature)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        signature: &rustls::DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        self.verifier.verify_tls13_signature(message, cert, signature)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<rustls::SignatureScheme> {
+        self.verifier.supported_verify_schemes()
+    }
+}
+
+pub const MANAGEMENT_HOST: &str = "offbank.crcfrcn.com";
+pub use nodeon::offbank::FUNDING_HOST;
+
+fn funding_endpoint(domain: &str, port: u16, listen: SocketAddr) -> Result<()> {
+    if domain.eq_ignore_ascii_case(MANAGEMENT_HOST) ||
+       (domain == FUNDING_HOST && (port != 443 || listen != SocketAddr::from(([127,0,0,1],8443)))) {
+        return Err("管理与资金端点必须隔离，请使用独立资金域名及回环监听".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn validate(cid: &str, domain: &str, port: u16, listen: SocketAddr) -> Result<String> {
+    let normalized = genesis::cid::number::validate_cid_number_format(cid).map_err(|_| "无效机构 CID")?;
+    if normalized != cid || listen.port() == 0 || listen.ip().is_multicast() {
+        return Err("机构或监听地址无效".into());
+    }
+    crate::health::authority(domain, port).ok_or_else(|| "公网域名或端口无效".into())
+}
+
+fn label(cid: &str, client: bool) -> String {
+    format!("offbank-{}-{cid}", if client { "client" } else { "server" })
+}
+
+/// 命令只在本机节点进程传递。启动回执必须晚于真实绑定，停止回执必须晚于释放端口。
+pub struct Change {
+    pub profile: Profile,
+    pub config: Option<(Arc<ServerConfig>, bool)>,
+    pub reply: std::sync::mpsc::Sender<Result<()>>,
+}
+
+type Sender = futures::channel::mpsc::UnboundedSender<Change>;
+static CONTROL: Mutex<Option<(std::path::PathBuf, Sender)>> = Mutex::new(None);
+
+pub fn attach(dir: &Path) -> Result<futures::channel::mpsc::UnboundedReceiver<Change>> {
+    let mut slot = CONTROL.lock().map_err(|_| "清算行控制锁异常")?;
+    if slot.as_ref().is_some_and(|(_,tx)| !tx.is_closed()) {
+        return Err("清算行控制任务已启动".into());
+    }
+    let (tx, rx) = futures::channel::mpsc::unbounded();
+    *slot = Some((dir.to_owned(), tx));
+    Ok(rx)
+}
+
+fn apply(dir: &Path, mut profile: Profile, imported: bool) -> Result<()> {
+    let tx = CONTROL.lock().map_err(|_| "清算行控制锁异常")?.as_ref()
+        .filter(|(base,_)| base == dir).map(|(_,tx)|tx.clone()).ok_or("本机节点未运行")?;
+    profile.authority()?;
+    let config = if profile.enabled || imported {
+        Some(profile.prepare()?)
+    } else { None };
+    let (reply, result) = std::sync::mpsc::channel();
+    tx.unbounded_send(Change {profile, config, reply}).map_err(|_| "本机节点已停止")?;
+    result.recv().map_err(|_| "清算行控制任务已退出")?
+}
+
+pub fn listening(endpoint: Option<&Arc<crate::Endpoint>>) {
+    if let Ok(mut slot) = LIVE.lock() {
+        *slot = endpoint.map(Arc::downgrade);
+    }
+}
+
+pub fn status(dir: &Path, cid: &str) -> Result<Status> {
+    let saved = Profile::load(dir)?.filter(|p| p.cid == cid);
+    let live = LIVE
+        .lock()
+        .map_err(|_| "服务状态不可用")?
+        .as_ref()
+        .and_then(Weak::upgrade)
+        .filter(|ep| ep.identity.offbank_cid == cid);
+    Ok(Status {
+        domain: saved.as_ref().map(|p| p.domain.clone()).unwrap_or_default(),
+        port: saved.as_ref().map_or(443, |p| p.port),
+        listen: saved
+            .as_ref()
+            .map_or_else(|| SocketAddr::from(([127, 0, 0, 1], 8443)), |p| p.listen),
+        enabled: saved.as_ref().is_some_and(|p| p.enabled),
+        client: saved.as_ref().is_some_and(|p| p.client.is_some()),
+        trusted: saved.as_ref().is_some_and(|p| !p.roots.is_empty()),
+        running: live.is_some(),
+        funds: live.is_some_and(|ep| ep.funds().is_some()),
+        keychain: cfg!(target_os = "macos"),
+    })
+}
+
+/// 原生导入时只读用户选择的受限普通文件，拒绝符号链接和共享权限。
+fn read_private(path: &Path) -> std::io::Result<zeroize::Zeroizing<Vec<u8>>> {
+    use std::io::{ErrorKind, Read};
+    let denied = || std::io::Error::from(ErrorKind::PermissionDenied);
+    if !path.is_absolute() || !path.symlink_metadata()?.is_file() {
+        return Err(denied());
+    }
+    let file = std::fs::File::open(path)?;
+    let info = file.metadata()?;
+    if !info.is_file() || info.len() == 0 || info.len() > 65536 {
+        return Err(denied());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let actual = path.symlink_metadata()?;
+        if info.mode() & 0o077 != 0
+            || !actual.is_file()
+            || (actual.dev(), actual.ino()) != (info.dev(), info.ino())
+        {
+            return Err(denied());
+        }
+    }
+    let mut bytes = zeroize::Zeroizing::new(Vec::with_capacity(65537));
+    file.take(65537).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != info.len() {
+        return Err(denied());
+    }
+    Ok(bytes)
+}
+
+fn pick(app: &tauri::AppHandle, title: &str) -> Result<std::path::PathBuf> {
+    use tauri_plugin_dialog::DialogExt;
+    app.dialog()
+        .file()
+        .set_title(title)
+        .blocking_pick_file()
+        .ok_or("已取消")?
+        .into_path()
+        .map_err(|_| "请选择本机文件".into())
+}
+
+fn select_chain(app: &tauri::AppHandle, title: &str) -> Result<Vec<String>> {
+    read_chain(&pick(app, title)?)
+}
+
+fn origin_address(domain: &str, port: u16, listen: SocketAddr) -> Result<()> {
+    if domain != FUNDING_HOST {return Err("源站域名不符".into());}
+    funding_endpoint(domain, port, listen)
+}
+
+#[cfg(target_os="macos")]
+fn origin_chain() -> Result<Vec<String>> {
+    let home = std::env::home_dir().ok_or("系统用户目录不可用")?;
+    let dir = home.join("Library/Application Support/offbanks");
+    let path = dir.join("server.pem");
+    if dir.is_symlink() || path.is_symlink() || !path.is_file() {
+        return Err("未找到有效的清算银行源站证书".into());
+    }
+    read_chain(&path)
+}
+
+#[cfg(not(target_os="macos"))]
+fn origin_chain() -> Result<Vec<String>> { Err("本平台不支持钥匙串关联".into()) }
+
+fn read_chain(path: &Path) -> Result<Vec<String>> {
+    use std::io::Read;
+    let mut input = Zeroizing::new(Vec::with_capacity(262145));
+    std::fs::File::open(path)
+        .map_err(|_| "证书不可读")?
+        .take(262145)
+        .read_to_end(&mut input)
+        .map_err(|_| "证书读取失败")?;
+    if input.len() > 262144 {
+        return Err("证书链过长".into());
+    }
+    certificates(&input)
+}
+
+/// 系统密钥和配置分开更新，写入新配置前先验证新身份；失败时保留原配置。
+pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Result<Status> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
+    let _guard = CHANGE.try_lock().map_err(|_| "正在修改清算行设置")?;
+    let mut old = Profile::load(dir)?;
+    match input.action {
+        Action::Keychain => {
+            if !cfg!(target_os="macos") || old.is_some() {return Err("无法重复关联源站".into());}
+            origin_address(&input.domain,input.port,input.listen)?;
+            input.enabled = true;
+        }
+        Action::Start | Action::Stop | Action::Reload => {
+            let saved = old.as_ref().ok_or("请先关联机构")?;
+            input.domain = saved.domain.clone();
+            input.port = saved.port;
+            input.listen = saved.listen;
+            if input.action == Action::Reload && !saved.enabled {return Err("请先启动 HTTPS".into());}
+            input.enabled = input.action != Action::Stop;
+        }
+        _ => {}
+    }
+    let host = validate(&input.cid, &input.domain, input.port, input.listen)?;
+    if input.enabled || input.action != Action::Stop {
+        funding_endpoint(&input.domain,input.port,input.listen)?;
+    }
+    if old.as_ref().is_some_and(|p| p.cid != input.cid) {
+        return Err("本节点已有另一家清算行的配置".into());
+    }
+    let action = match input.action {
+        Action::Start => "启动 HTTPS",
+        Action::Stop => "停止 HTTPS",
+        Action::Reload => "重新加载证书",
+        Action::Server => "导入服务端证书与私钥",
+        Action::Client => "导入银行间客户端证书与私钥",
+        Action::Trust => "更换客户端信任根",
+        Action::Keychain => "关联本机 Cloudflare 源站钥匙串项目",
+    };
+    let enabled = if input.enabled { "启用" } else { "停用" };
+    if !app
+        .dialog()
+        .message(format!(
+            "{action}\n{}\nhttps://{host}\n监听 {}\n确认后立即{enabled}",
+            input.cid, input.listen
+        ))
+        .buttons(MessageDialogButtons::OkCancel)
+        .blocking_show()
+    {
+        return Err("已取消".into());
+    }
+    let client = input.action == Action::Client;
+    let mut replaced = None;
+    let mut created = None;
+    let mut profile = match input.action {
+        Action::Start | Action::Stop | Action::Reload | Action::Trust => {
+            let mut p = old.take().ok_or("请先导入服务端证书")?;
+            if input.action == Action::Trust {
+                p.roots = select_chain(app, "选择客户端 CA 证书链")?;
+            }
+            p
+        }
+        Action::Server | Action::Keychain | Action::Client => {
+            if client && old.as_ref().is_none_or(|p| p.roots.is_empty()) {
+                return Err("请先导入服务端证书和客户端信任根".into());
+            }
+            let chain = if input.action == Action::Keychain { Vec::new() } else { select_chain(
+                app,
+                if client {
+                    "选择银行间客户端证书"
+                } else {
+                    "选择服务端证书"
+                },
+            )? };
+            let protected = if input.action == Action::Keychain {
+                if !cfg!(target_os = "macos") {
+                    return Err("本平台不支持钥匙串关联".into());
+                }
+                "cloudflare".to_owned()
+            } else {
+                let key = read_private(&pick(app, "选择对应的 PEM 私钥")?)
+                    .map_err(|_| "请检查私钥格式和文件访问权限")?;
+                identity(&chain, &key, (!client).then_some(input.domain.as_str()))?;
+                if key
+                    .windows(b"BEGIN CERTIFICATE".len())
+                    .any(|s| s == b"BEGIN CERTIFICATE")
+                {
+                    return Err("请单独选择私钥文件".into());
+                }
+                let reference = vault::seal(&label(&input.cid, client), &key)?;
+                created = Some(reference.clone());
+                reference
+            };
+            let credential = Credential { chain, protected };
+            if client {
+                let mut p = old.take().ok_or("请先导入服务端证书")?;
+                replaced = p.client.replace(credential);
+                p
+            } else if let Some(mut p) = old.take() {
+                replaced = Some(std::mem::replace(&mut p.server, credential));
+                p
+            } else {
+                Profile {
+                    cid: input.cid.clone(),
+                    domain: input.domain.clone(),
+                    port: input.port,
+                    listen: input.listen,
+                    enabled: input.enabled,
+                    server: credential,
+                    client: None,
+                    roots: vec![],
+                    active_client: Default::default(),
+                }
+            }
+        }
+    };
+    profile.enabled = input.enabled;
+    profile.domain = input.domain;
+    profile.port = input.port;
+    profile.listen = input.listen;
+    if let Err(e) = apply(dir, profile, input.action != Action::Stop) {
+        if let Some(value) = created {
+            vault::retire(&value);
+        }
+        return Err(e);
+    }
+    if let Some(value) = replaced {
+        if value
+            .protected
+            .starts_with(&format!("{}-", label(&input.cid, client)))
+        {
+            vault::retire(&value.protected);
+        }
+    }
+    status(dir, &input.cid)
+}
+
+fn public_key(certs: &[CertificateDer<'static>]) -> Result<Vec<u8>> {
+    use x509_parser::prelude::{FromDer, X509Certificate};
+    let (_, cert) =
+        X509Certificate::from_der(certs.first().ok_or("缺少证书")?.as_ref()).map_err(|_| "证书解析失败")?;
+    Ok(cert.public_key().raw.to_vec())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rcgen::{BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair};
+
+    fn pem(key: &KeyPair) -> Secret {
+        let der = Zeroizing::new(key.serialize_der());
+        let encoded = Zeroizing::new(STANDARD.encode(der.as_slice()));
+        let mut bytes = Zeroizing::new(Vec::with_capacity(encoded.len() + 128));
+        bytes.extend_from_slice(b"-----BEGIN PRIVATE KEY-----\n");
+        for line in encoded.as_bytes().chunks(64) {
+            bytes.extend_from_slice(line);
+            bytes.push(b'\n');
+        }
+        bytes.extend_from_slice(b"-----END PRIVATE KEY-----\n");
+        bytes
+    }
+
+    #[test]
+    fn auto_origin_uses_fresh_certificate_and_keychain_only() {
+        let mut ca = CertificateParams::default();
+        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        ca.distinguished_name.push(DnType::CommonName, "fixture root");
+        let signing = KeyPair::generate().unwrap();
+        let issuer = ca.self_signed(&signing).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let leaf = CertificateParams::new(vec![FUNDING_HOST.into()]).unwrap()
+            .signed_by(&key,&issuer,&signing).unwrap();
+        let dir = std::env::temp_dir().join(format!("offbank-cert-{}",rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        let path = dir.join("server.pem");
+        std::fs::write(&path,leaf.pem()).unwrap();
+        let mut p = Profile {
+            cid:genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap(),
+            domain:FUNDING_HOST.into(),port:443,listen:"127.0.0.1:8443".parse().unwrap(),enabled:true,
+            server:Credential {chain:vec!["invalid".into()],protected:"cloudflare".into()},
+            client:None,roots:vec![],active_client:Default::default()
+        };
+        let read = || read_chain(&path);
+        assert!(!p.prepare_origin(read,|profile|{
+            assert_eq!(profile.domain,"offbanks.crcfrcn.com");
+            assert_eq!(profile.server.protected,"cloudflare");
+            Ok(pem(&key))
+        }).unwrap().1);
+        assert!(p.prepare_origin(read,|_|Err("模拟钥匙串拒绝".into())).is_err());
+        assert!(p.prepare_origin(read,|_|Ok(pem(&signing))).is_err());
+        std::fs::remove_file(&path).unwrap();
+        assert!(p.prepare_origin(read,|_|panic!("证书缺失不得读取私钥")).is_err());
+        std::fs::remove_dir(&dir).unwrap();
+        p.domain=MANAGEMENT_HOST.into();
+        assert!(p.prepare_origin(||panic!("拒绝管理域名"),|_|panic!()).is_err());
+    }
+
+    #[test]
+    fn identity_and_pin_require_name_key_time_and_purpose() {
+        let mut ca = CertificateParams::default();
+        ca.is_ca = IsCa::Ca(BasicConstraints::Unconstrained);
+        ca.distinguished_name = rcgen::DistinguishedName::new();
+        ca.distinguished_name.push(DnType::CommonName, "fixture issuer");
+        let signing = KeyPair::generate().unwrap();
+        let issuer = ca.self_signed(&signing).unwrap();
+        let key = KeyPair::generate().unwrap();
+        let host = "offbank.example";
+        let leaf = |expired: bool, purpose| {
+            let mut params = CertificateParams::new(vec![host.to_owned()]).unwrap();
+            params.extended_key_usages = vec![purpose];
+            if expired {
+                params.not_after = rcgen::date_time_ymd(2001, 1, 1);
+            }
+            let cert = params.signed_by(&key, &issuer, &signing).unwrap();
+            vec![STANDARD.encode(cert.der().as_ref())]
+        };
+        let server = leaf(false, ExtendedKeyUsagePurpose::ServerAuth);
+        let expired = leaf(true, ExtendedKeyUsagePurpose::ServerAuth);
+        let client = leaf(false, ExtendedKeyUsagePurpose::ClientAuth);
+        let secret = pem(&key);
+        assert!(identity(&server, &secret, Some(host)).is_ok());
+        assert!(identity(&server, &secret, None).is_err());
+        assert!(identity(&client, &secret, None).is_ok());
+        assert!(identity(&client, &secret, Some(host)).is_err());
+        assert!(identity(&server, &secret, Some("other.example")).is_err());
+        assert!(identity(&expired, &secret, Some(host)).is_err());
+        assert!(identity(&server, &pem(&signing), Some(host)).is_err());
+        assert!(identity(&server, &[], Some(host)).is_err());
+        let mut profile = Profile {
+            cid: genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap(),
+            domain: host.to_owned(),
+            port: 443,
+            listen: SocketAddr::from(([127, 0, 0, 1], 8443)),
+            enabled: true,
+            server: Credential {
+                chain: server.clone(),
+                protected: String::new(),
+            },
+            client: None,
+            roots: vec![],
+            active_client: Default::default(),
+        };
+        assert!(!profile.build_server(&secret).unwrap().1);
+        profile.roots = server.clone();
+        assert!(profile.build_server(&secret).is_err());
+        profile.roots = vec![STANDARD.encode(issuer.der().as_ref())];
+        assert!(profile.build_server(&secret).unwrap().1);
+        assert!(!profile.can_deliver());
+        let mut roots = RootCertStore::empty();
+        roots.add(issuer.der().clone()).unwrap();
+        let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+            roots.into(),
+            Arc::new(rustls::crypto::ring::default_provider()),
+        )
+        .build()
+        .unwrap();
+        let certs = decode(&server).unwrap();
+        let mut peer = PeerVerifier {
+            verifier,
+            pin: hex::encode(sp_io::hashing::sha2_256(certs[0].as_ref())),
+        };
+        let check = |verifier: &PeerVerifier, name: &str| {
+            verifier
+                .verify_server_cert(
+                    &certs[0],
+                    &[],
+                    &ServerName::try_from(name).unwrap(),
+                    &[],
+                    rustls::pki_types::UnixTime::now(),
+                )
+                .is_ok()
+        };
+        assert!(check(&peer, host));
+        assert!(!check(&peer, "other.example"));
+        peer.pin = "aa".repeat(32);
+        assert!(!check(&peer, host));
+    }
+
+    #[test]
+    fn unconfigured_endpoint_stays_probe_only_and_missing_keys_fail_closed() {
+        let cid = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
+        let profile = Profile {
+            cid,
+            domain: "offbank.example".into(),
+            port: 443,
+            listen: SocketAddr::from(([127, 0, 0, 1], 8443)),
+            enabled: true,
+            server: Credential {
+                chain: vec![],
+                protected: String::new(),
+            },
+            client: None,
+            roots: vec![],
+            active_client: Default::default(),
+        };
+        assert!(profile.trust().unwrap().is_empty());
+        assert!(!profile.can_deliver());
+        assert!(profile.interbank("invalid").is_err());
+        assert!(profile.authority().is_ok());
+        assert!(certificates(b"not a certificate").is_err());
+        let text = serde_json::to_string(&profile).unwrap();
+        assert!(!text.contains("active_client"));
+        assert!(serde_json::from_str::<Profile>(&text).is_ok());
+    }
+
+    #[test]
+    fn failed_validation_keeps_previous_profile() {
+        let dir = std::env::temp_dir().join(format!("offbank-profile-{}", rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        #[cfg(unix)]
+        let dir = dir.canonicalize().unwrap();
+        let mut profile = Profile {
+            cid: genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap(),
+            domain: "offbank.example".into(),
+            port: 443,
+            listen: SocketAddr::from(([127, 0, 0, 1], 8443)),
+            enabled: false,
+            server: Credential {
+                chain: vec![],
+                protected: String::new(),
+            },
+            client: None,
+            roots: vec![],
+            active_client: Default::default(),
+        };
+        profile.persist(&dir, false).unwrap();
+        profile.enabled = true;
+        profile.port = 80;
+        assert!(profile.persist(&dir, true).is_err());
+        let original = Profile::load(&dir).unwrap().unwrap();
+        assert!(!original.enabled);
+        assert_eq!(original.port, 443);
+        std::fs::remove_file(dir.join(FILE)).unwrap();
+        std::fs::remove_dir(dir).unwrap();
+    }
+
+    #[test]
+    fn ipc_rejects_private_fields() {
+        let request = serde_json::json!({
+            "cid":"fixture", "domain":"offbank.example", "port":443,
+            "listen":"127.0.0.1:8443", "enabled":true, "action":"server",
+        });
+        assert!(serde_json::from_value::<Settings>(request.clone()).is_ok());
+        for field in ["password", "key", "path", "protected"] {
+            let mut invalid = request.clone();
+            invalid[field] = serde_json::json!("invalid");
+            assert!(serde_json::from_value::<Settings>(invalid).is_err());
+        }
+    }
+
+    #[test]
+    #[ignore = "仅在获准的各平台独立用户凭据环境运行"]
+    fn native_vault_round_trip() {
+        let key = pem(&KeyPair::generate().unwrap());
+        let name = label("fixture", false);
+        let sealed = vault::seal(&name, &key).unwrap();
+        let opened = vault::open(&name, &sealed, None);
+        let wrong = vault::open(&label("fixture", true), &sealed, None);
+        vault::retire(&sealed);
+        assert!(opened.is_ok_and(|result| result.as_slice() == key.as_slice()));
+        assert!(wrong.is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn offbank_tls_key_rejects_shared_permissions_and_links() {
+        use std::io::Write;
+        use std::os::unix::fs::{symlink, OpenOptionsExt, PermissionsExt};
+        let dir = std::env::temp_dir().join(format!("offbank-test-{}", rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("fixture");
+        let link = dir.join("link");
+        let mut f = std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .mode(0o600)
+            .open(&file)
+            .unwrap();
+        assert!(super::read_private(&file).is_err());
+        f.write_all(b"ordinary fixture").unwrap();
+        drop(f);
+        assert!(super::read_private(&file).is_ok());
+        symlink(&file, &link).unwrap();
+        assert!(super::read_private(&link).is_err());
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o644)).unwrap();
+        assert!(super::read_private(&file).is_err());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
+fn offbank_management_cannot_become_a_funding_origin() {
+    assert_eq!(MANAGEMENT_HOST,"offbank.crcfrcn.com");
+    assert_eq!(FUNDING_HOST,"offbanks.crcfrcn.com");
+    #[cfg(target_os = "macos")]
+    assert_eq!(vault::ORIGIN_SERVICE,"com.cloudflare.offbanks.tls");
+    let local = "127.0.0.1:8443".parse().unwrap();
+    assert!(funding_endpoint(FUNDING_HOST,443,local).is_ok());
+    assert!(funding_endpoint(MANAGEMENT_HOST,443,local).is_err());
+    assert!(funding_endpoint(FUNDING_HOST,443,"0.0.0.0:8443".parse().unwrap()).is_err());
+    assert!(funding_endpoint(FUNDING_HOST,443,"127.0.0.1:443".parse().unwrap()).is_err());
+}

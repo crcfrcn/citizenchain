@@ -187,7 +187,7 @@ fn creg_commissioner_business_uses_effective_appointment_and_local_scope() {
             change: SystemAppointment::RegistryCommissioners(vec![CommissionerAppointment {
                 person: person_cid.to_vec(), term_start: 1, term_end: u32::MAX,
             }]),
-            expected: crate::manage::governance_state(&city).unwrap().hash,
+            expected: crate::Manage::governance_state(&city).unwrap().hash,
             expires_at: u64::MAX,
         };
         let approvals = [(0, LR), (0, ADMIN), (1, ADMIN)]
@@ -206,7 +206,7 @@ fn creg_commissioner_business_uses_effective_appointment_and_local_scope() {
                 }
             })
             .collect();
-        assert_ok!(crate::manage::lr_administrators(
+        assert_ok!(crate::Manage::lr_administrators(
             RuntimeOrigin::signed(wallets[0].clone()),
             city.clone(),
             LR.to_vec().try_into().unwrap(),
@@ -416,13 +416,13 @@ fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
             person_cid,
         };
 
-        let parent = test_cid_number(&real_cid_number("native-self-registration-parent", "SFLP", "1"));
-        let parent_city = genesis::cid::number::parse_cid_number_parts_bytes(&parent).unwrap().r5;
+        let first = test_cid_number(&real_cid_number("native-self-registration-first", "SFLP", "1"));
+        let first_city = genesis::cid::number::parse_cid_number_parts_bytes(&first).unwrap().r5;
         let mut city = None;
         for_each_area(|area| match area {
             AreaItem::City(row) if city.is_none() => {
                 let r5 = format!("{}{}", row.province_code, row.city_code);
-                if r5 != parent_city { city = Some(r5); }
+                if r5 != first_city { city = Some(r5); }
             }
             _ => {}
         });
@@ -431,20 +431,19 @@ fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
         let output = std::env::var_os("CITIZEN_REGISTRATION_RECEIPTS");
         let mut receipts = Vec::new();
         for (index, (seed, wallet)) in seeds.iter().zip(&wallets).enumerate() {
-            let is_branch = index != 0;
-            let cid = if is_branch {
-                let seed = format!("native-self-registration-branch-{index}");
+            let other_city = index != 0;
+            let cid = if other_city {
+                let seed = format!("native-self-registration-company-{index}");
                 test_cid_number(genesis::cid::generator::generate_cid_number(genesis::cid::generator::GenerateCidNumberInput {
                     public_key: &seed, p1: "1", province_code: city.province_code, province_name: city.province_name,
-                    city_code: city.city_code, city_name: city.city_name, year: 2026, institution: "UNIN",
+                    city_code: city.city_code, city_name: city.city_name, year: 2026, institution: "SFGQ",
                 }).unwrap().as_bytes())
-            } else { parent.clone() };
-            let branch_parent = is_branch.then_some(parent.clone());
+            } else { first.clone() };
             let parts = genesis::cid::number::parse_cid_number_parts_bytes(&cid).unwrap();
             let registrar = test_cid_number(genesis::cid::official::city_registry_cid(parts.r5.as_bytes()).unwrap().as_bytes());
             let names = core::array::from_fn(|slot| format!("Autonomous isolated {index} {slot}").into_bytes().try_into().unwrap());
             let mut registration = Registration {
-                names, parent_cid: branch_parent.clone(), representative: representative.clone(),
+                names, parent_cid: None, representative: representative.clone(),
                 expires_at: Timestamp::get() / 1000 + 60, administrators: Default::default(),
             };
             let administrator_count = if index == 0 { 2 } else { 4 };
@@ -464,11 +463,11 @@ fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
             let xt = UncheckedExtrinsic::decode_all(&mut raw.as_slice()).unwrap();
             assert_ok!(Executive::apply_extrinsic(xt), Ok(()));
             assert_eq!(privateentity::InstitutionRegistrarByCid::<Runtime>::get(&cid), Some(registrar.clone()));
-            assert_eq!(privateentity::SelfRegistrations::<Runtime>::get(&cid), Some(branch_parent.clone()));
+            assert_eq!(privateentity::SelfRegistrations::<Runtime>::get(&cid), Some(None));
             assert!(System::events().iter().any(|record| record.phase == frame_system::Phase::ApplyExtrinsic(index)
                 && matches!(&record.event, RuntimeEvent::PrivateEntity(privateentity::Event::InstitutionSelfRegistered {
                     cid_number, registrar_cid_number, parent_cid, submitter,
-                }) if cid_number == &cid && registrar_cid_number == &registrar && parent_cid == &branch_parent && submitter == wallet)));
+                }) if cid_number == &cid && registrar_cid_number == &registrar && parent_cid.is_none() && submitter == wallet)));
             let hash = sp_io::hashing::blake2_256(&raw);
             hashes.push(hash);
             if output.is_some() {
@@ -476,7 +475,7 @@ fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
                     "raw": hex::encode(raw), "hash": hash,
                     "institution_cid": std::str::from_utf8(&cid).unwrap(),
                     "registrar_cid": std::str::from_utf8(&registrar).unwrap(),
-                    "parent_cid": branch_parent.as_ref().map(|parent| std::str::from_utf8(parent).unwrap()),
+                    "parent_cid": null,
                     "signer": <AccountId as AsRef<[u8; 32]>>::as_ref(wallet),
                 }));
             }

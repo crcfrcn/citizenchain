@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, readdir, rename, rm, writeFile } from 'node:fs/prom
 import { basename, delimiter, isAbsolute, join, resolve } from 'node:path';
 import { homedir } from 'node:os';
 import { pathToFileURL } from 'node:url';
-import { checkout, runner, workDirectory } from '../platform/frappe/build.mjs';
+import { checkout, runner, workDirectory } from '../src/frappe/build.mjs';
 
 const lock = JSON.parse(readFileSync(join(import.meta.dirname, 'sources.lock.json'), 'utf8'));
 export const runtimeScripts = false;

@@ -55,7 +55,7 @@ fn is_reserved_main_account(address: &AccountId) -> bool {
 ///
 /// 清算账户是运行期动态注册的私权机构账户，不在任何创世保留表内，故用私法人反查 / The liquidation account is a private institutional account that is dynamically registered during the operation period. It is not in any creation reservation form, so it is counter-checked by a private legal person.
 /// 索引 `privateentity::AccountRegisteredCid` 按 `account_name == "清算账户"` 判定。 / The index `privateentity::AccountRegisteredCid` is judged according to `account_name == "clearing account"`.
-/// 清算行已确认是私法人（SFGF），只查 privateentity。 / The clearing bank has confirmed that it is a private legal person (SFGF), and only the private entity is checked.
+/// 清算行已确认是私法人（SFGF），只查 privateentity。
 fn is_clearing_account(address: &AccountId) -> bool {
     privateentity::AccountRegisteredCid::<Runtime>::get(address)
         .map(|info| info.account_name.as_slice() == genesis::accounts::RESERVED_NAME_CLEARING)
@@ -179,6 +179,9 @@ impl OnUnbalanced<Credit<AccountId, Balances>> for RuntimeDustHandler {
 }
 
 pub struct RuntimeFeeRouter;
+
+// Node 在生成最终交易前使用与 Runtime 完全相同的联署门槛。
+pub use ::manage::approval::configuration_quorum as offbank_quorum;
 
 /// 只允许三个官方入口包含非空、无嵌套的普通转账清单。 / Only three official entrances are allowed to contain non-empty and unnested general transfer lists.
 pub fn batch_calls_limit() -> u32 {
@@ -408,12 +411,6 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                     amount,
                     actor,
                     ..
-                }
-                | citizenpay::Call::start_recurring {
-                    payer_account_id,
-                    amount,
-                    actor,
-                    ..
                 },
             ) => {
                 if actor.is_none() {
@@ -432,9 +429,6 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 )
             }
             RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout { .. } | citizenpay::Call::sign_org_payout { .. }) => {
-                signer_onchain_route(who, 0)
-            }
-            RuntimeCall::CitizenPay(citizenpay::Call::terminate { .. }) => {
                 signer_onchain_route(who, 0)
             }
             RuntimeCall::CitizenPay(_) => FeeRoute::Reject,
@@ -672,17 +666,17 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 actor_cid_number.as_slice(),
                 actor_role_code.as_slice(),
             ),
-            RuntimeCall::manage(::manage::Call::lr_administrators { cid, role, request, .. }) => {
+            RuntimeCall::Manage(::manage::Call::lr_administrators { cid, role, request, .. }) => {
                 use entitybase::{appointments::SystemAppointment, configuration::GovernanceMode};
                 system_management_route(who, cid, role, GovernanceMode::LrAdministrators,
                     !matches!(request.change, SystemAppointment::Representative(_) | SystemAppointment::Administrator { .. }))
             }
-            RuntimeCall::manage(::manage::Call::all_administrators { cid, role, request, .. }) => {
+            RuntimeCall::Manage(::manage::Call::all_administrators { cid, role, request, .. }) => {
                 use entitybase::{appointments::SystemAppointment, configuration::GovernanceMode};
                 system_management_route(who, cid, role, GovernanceMode::AllAdministrators,
                     !matches!(request.change, SystemAppointment::Representative(_) | SystemAppointment::Administrator { .. }))
             }
-            RuntimeCall::manage(::manage::Call::grandpakey_change { cid, role, change, .. }
+            RuntimeCall::Manage(::manage::Call::grandpakey_change { cid, role, change, .. }
                 | ::manage::Call::emergency_grandpakey_change { cid, role, change, .. }) =>
                 system_management_route(who, cid, role, change.mode, true),
             RuntimeCall::Legislation(
@@ -713,18 +707,14 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             ) => signer_onchain_route(who, 0),
 
             RuntimeCall::Multisig(_) => FeeRoute::Reject,
-            RuntimeCall::Offchain(offchain::pallet::Call::bind_clearing_bank { .. })
-            | RuntimeCall::Offchain(offchain::pallet::Call::switch_bank { .. }) => {
-                signer_onchain_route(who, 0)
-            }
-            RuntimeCall::Offchain(offchain::pallet::Call::deposit { amount }) => {
-                signer_onchain_route(who, *amount)
-            }
-            RuntimeCall::Offchain(offchain::pallet::Call::withdraw { amount }) => {
-                let Some(bank_cid) = offchain::UserBank::<Runtime>::get(who) else {
+            RuntimeCall::Offbank(offbank::Call::open { amount, .. }
+                | offbank::Call::deposit { amount, .. }) => signer_onchain_route(who, *amount),
+            RuntimeCall::Offbank(offbank::Call::close { .. }) => signer_onchain_route(who, 0),
+            RuntimeCall::Offbank(offbank::Call::withdraw { offbank_cid, amount, .. }) => {
+                if !offbank::Accounts::<Runtime>::contains_key(offbank_cid, who) {
                     return FeeRoute::Reject;
-                };
-                match offchain::bank_check::clearing_account_of::<Runtime>(bank_cid.as_slice()) {
+                }
+                match offbank::offbank_check::offbank_account_of::<Runtime>(offbank_cid) {
                     Ok(source) => transfer_fee_route(
                         &source,
                         genesis::core_const::calculate_transfer_fee(*amount, false),
@@ -732,7 +722,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                     Err(_) => FeeRoute::Reject,
                 }
             }
-            RuntimeCall::Offchain(offchain::pallet::Call::submit_offchain_batch {
+            RuntimeCall::Offbank(offbank::pallet::Call::settle {
                 actor_cid_number,
                 actor_role_code,
                 institution_account_id,
@@ -745,22 +735,19 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 ) {
                     return FeeRoute::Reject;
                 }
-                // 链下费用由各 item 的付款公民承担；这里仍须验证提交机构管理员， / The off-chain fee shall be borne by the payment citizens of each item; it is still necessary to verify the administrator of the submitting agency,
-                // 并保证作为手续费收款方的机构公民付账户唯一且正反索引一致。 / And ensure that the institutional Citizen Pay account, which is the recipient of the handling fee, is unique and the positive and negative index is consistent.
-                if !is_authorized_institution_actor(who, actor_cid_number, actor_role_code)
-                    || exact_institution_pay_account(actor_cid_number.as_slice()).is_none()
-                {
+                // 用户手续费由链下扣取，19:4 内部仅从清算账户支付收入对应的链上费。
+                if !is_authorized_institution_actor(who, actor_cid_number, actor_role_code) {
                     return FeeRoute::Reject;
                 }
-                let fee_amount = batch
-                    .iter()
-                    .fold(0u128, |sum, item| sum.saturating_add(item.fee_amount));
-                FeeRoute::Offchain {
+                let Some(fee_amount) = batch.iter().try_fold(0u128, |sum, item| sum.checked_add(item.fee)) else {
+                    return FeeRoute::Reject;
+                };
+                FeeRoute::Offbank {
                     fee_amount,
-                    payer_account_id: genesis::core_const::OffchainFeePayer::BatchItemPayers,
+                    payer_account_id: genesis::core_const::OffbankFeePayer::BatchItemPayers,
                 }
             }
-            RuntimeCall::Offchain(offchain::pallet::Call::propose_l2_fee_rate {
+            RuntimeCall::Offbank(offbank::pallet::Call::fee_rate {
                 actor_cid_number,
                 actor_role_code,
                 institution_account_id,
@@ -771,28 +758,15 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 actor_role_code.as_slice(),
                 institution_account_id,
             ),
-            RuntimeCall::Offchain(
-                offchain::pallet::Call::register_clearing_bank {
-                    actor_cid_number,
-                    actor_role_code,
-                    ..
-                }
-                | offchain::pallet::Call::update_clearing_bank_endpoint {
-                    actor_cid_number,
-                    actor_role_code,
-                    ..
-                }
-                | offchain::pallet::Call::unregister_clearing_bank {
-                    actor_cid_number,
-                    actor_role_code,
-                    ..
-                },
-            ) => institution_onchain_route(
-                who,
-                actor_cid_number.as_slice(),
-                actor_role_code.as_slice(),
-            ),
-            RuntimeCall::Offchain(offchain::pallet::Call::set_max_l2_fee_rate { .. }) => {
+            // 注册本金和外层手续费都由发起钱包承担，联署人不分摊。
+            RuntimeCall::Offbank(offbank::Call::register_offbank { amount, .. }) =>
+                signer_onchain_route(who, *amount),
+            // 注销按签署的全部转出额收一次外层费，主账户完整收到清算余额。
+            RuntimeCall::Offbank(offbank::Call::unregister_offbank { amount, .. }) =>
+                signer_onchain_route(who, *amount),
+            RuntimeCall::Offbank(offbank::Call::update_offbank { .. }) =>
+                signer_onchain_route(who, 0),
+            RuntimeCall::Offbank(offbank::pallet::Call::max_fee { .. }) => {
                 FeeRoute::Free
             }
 
@@ -824,8 +798,8 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             | RuntimeCall::Identity(_)
             | RuntimeCall::Upgrade(_)
             | RuntimeCall::Destroy(_)
-            | RuntimeCall::manage(_)
-            | RuntimeCall::Offchain(_)
+            | RuntimeCall::Manage(_)
+            | RuntimeCall::Offbank(_)
             | RuntimeCall::Legislation(_)
             | RuntimeCall::LegislateVote(_)
             | RuntimeCall::PublicEntity(_)
@@ -900,7 +874,18 @@ impl genesis::accounts::ProtectedSourceChecker<AccountId> for RuntimeProtectedSo
     }
 }
 
+// Node 通过公用类型构建 17:0 和 17:1，付款请求与最终事件由多签模块唯一维护。
+pub use entitybase::payment::{InstitutionPayment, InstitutionPaymentKind};
+pub use offbank::solvency::{MIN_CAPITAL, can_withdraw as can_withdraw_offbank};
+pub use pallet_balances::Event as AccountEvent;
+pub use multisig::{Call as PaymentCall, Event as PaymentEvent, TransferByNumber, TransferCount, TransferRequests};
+
 impl entitybase::accounts::InstitutionAsset<AccountId> for RuntimeInstitutionAsset {
+    fn offbank_withdrawal(cid: &[u8], source: &AccountId, registration: [u8;32], debit:u128) -> bool {
+        let Ok(offbank) = offbank::InstitutionCidNumber::try_from(cid.to_vec()) else {return false};
+        offbank::solvency::withdrawal::<Runtime>(&offbank,source,registration,debit)
+    }
+
     fn can_spend(source: &AccountId, action: entitybase::accounts::InstitutionAssetAction) -> bool {
         use entitybase::accounts::RestrictedSource;
         // 固定公民付地址也可能在保留主账户列表中，须先排除。 / Exclude pay addresses before checking reserved main accounts.
@@ -1160,10 +1145,8 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
     }
 
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_orgout(
-        _roles: u32,
-    ) -> (
-        AccountId,
+    fn benchmark_orgout() -> (
+        Vec<AccountId>,
         citizenpay::OrgPayoutActor,
         citizenpay::OrgPayout<AccountId>,
     ) {
@@ -1180,7 +1163,7 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
             valid_until_ms: crate::Timestamp::get() + 100_000,
         };
         (
-            wallets[0].clone(),
+            wallets,
             citizenpay::OrgPayoutActor {
                 cid: institution,
                 role: entitybase::roles::ROLE_CODE_ACCOUNT_ADMINISTRATOR
@@ -1193,55 +1176,37 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
     }
 
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_orgout_id() -> u128 {
-        citizenpay::NextOrgPayoutId::<Runtime>::get()
-    }
-
-    #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_verify_orgout(id: u128) {
-        let nrc = &genesis::cid::country::country_cb::COUNTRY_CB[0];
-        let cid =
-            entitybase::payment::PaymentCid::try_from(nrc.cid_number.as_bytes().to_vec()).unwrap();
-        let row = citizenpay::OrgPayoutRequests::<Runtime>::get(cid, id).unwrap();
-        assert_eq!(row.required, 995);
-        assert_eq!(row.signers.len(), 1);
-    }
-
-    #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_recipient() -> (citizenpay::RecipientSubject, AccountId) {
-        let institution = &genesis::cid::country::country_cb::COUNTRY_CB[0];
-        let cid = institution
-            .cid_number
-            .as_bytes()
-            .to_vec()
-            .try_into()
-            .expect("benchmark NRC CID");
-        (
-            citizenpay::RecipientSubject::Institution(cid),
-            AccountId::new(institution.pay_account),
-        )
+    fn benchmark_approvals(
+        cid: &citizenpay::RecipientCid,
+        message: &[u8; 32],
+    ) -> [(AccountId, Vec<u8>); 2] {
+        // 仅在基准环境绑定两只测试钱包，执行真实的完整出款验签。
+        let approvals = [0x82, 0x83].map(|fixture| {
+            let (public, signature) = crate::mldsa::sign_with_public(&[fixture; 32], message)
+                .expect("benchmark payout signature");
+            let wallet = AccountId::new(crate::mldsa::account_id(&public));
+            identity::CidByAccountId::<Runtime>::insert(&wallet, cid);
+            (wallet, crate::mldsa::encode_pq_signature(&public, &signature))
+        });
+        identity::BackupAccountsByCid::<Runtime>::insert(
+            cid, [approvals[0].0.clone(), approvals[1].0.clone()],
+        );
+        approvals
     }
 
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_personal_recipient() -> (citizenpay::RecipientSubject, AccountId) {
-        let cid = genesis::genesis::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER
-            .as_bytes();
-        let address = genesis::accounts::derive_personal_pay_account(cid, CC58Prefix::get())
+        let (cid, _) = Self::benchmark_personal_payer();
+        let address = genesis::accounts::derive_personal_pay_account(&cid, CC58Prefix::get())
             .expect("benchmark citizen CID");
-        (
-            citizenpay::RecipientSubject::Person(cid.to_vec().try_into().expect("benchmark CID")),
-            AccountId::new(address),
-        )
+        (citizenpay::RecipientSubject::Person(cid), AccountId::new(address))
     }
+
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_personal_payer() -> (citizenpay::RecipientCid, AccountId) {
-        let cid = genesis::genesis::LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER
-            .as_bytes()
-            .to_vec()
-            .try_into()
-            .expect("benchmark CID");
-        let wallet =
-            identity::Pallet::<Runtime>::person_account(&cid).expect("benchmark registered wallet");
+        let wallet = frame_benchmarking::account("citizenpay", 0, 0);
+        crate::benchmarks::seed_benchmark_identities(core::slice::from_ref(&wallet));
+        let cid = Self::person_cid(&wallet).expect("benchmark registered wallet");
         (cid, wallet)
     }
 }
@@ -1252,7 +1217,49 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
 /// 由 runtime 路由到所属公私实体，并以岗位业务权限校验签名。 / Route from runtime to the public and private entity to which it belongs, and proofread the signature verification name with the job business authority.
 pub struct MultisigCidAccountQuery;
 
-impl offchain::bank_check::CidAccountQuery<AccountId> for MultisigCidAccountQuery {
+impl offbank::offbank_check::CidAccountQuery<AccountId> for MultisigCidAccountQuery {
+    fn administrators(cid: &[u8]) -> u64 {
+        <RuntimeSystemInstitutions as ::manage::Institutions<AccountId>>::administrator_count(cid)
+    }
+
+    fn management_approved(cid: &[u8], who: &AccountId, role: &[u8], expected: [u8;32],
+        expires_at: u64, payload: &[u8], approvals: &[offbank::RoleApproval<AccountId>]) -> bool {
+        use ::manage::{Institutions, approval::{approval_signers, configuration_quorum}};
+        use frame_support::traits::UnixTime;
+        let Some(state) = RuntimeSystemInstitutions::state(cid) else { return false };
+        let now = crate::Timestamp::now().as_secs();
+        if state.hash != expected || expires_at <= now ||
+            expires_at - now > genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS {
+            return false;
+        }
+        // 现任席位、发起钱包、重复签署及两种法定门槛均由机构共用实现判断。
+        approval_signers(&state.signers, approvals, who, role, RuntimeSystemInstitutions::person,
+            |wallet, signer, signature| {
+                let message = offbank::batch_item::approval_message(payload, signer);
+                RuntimeSystemInstitutions::verify(wallet,
+                    &offbank::batch_item::management_digest(&message), signature)
+            }).is_some_and(|signed| configuration_quorum(&state.signers, &signed))
+    }
+
+    fn accept_pay_account(recipient: &offbank::Recipient, account: &AccountId) -> bool {
+        use citizenpay::{AccountPolicy, RecipientSubject};
+        let subject = match recipient {
+            offbank::Recipient::Person(cid) => RecipientSubject::Person(cid.clone()),
+            offbank::Recipient::Institution(cid) => RecipientSubject::Institution(cid.clone()),
+            offbank::Recipient::Offbank(_) => return false,
+        };
+        if !RuntimeCitizenPayAccounts::eligible_recipient(&subject, account) {
+            return false;
+        }
+        if let RecipientSubject::Person(cid) = subject {
+            if let Some(owner) = citizenpay::PersonalRecipientsByAccount::<Runtime>::get(account) {
+                return owner == cid;
+            }
+            citizenpay::PersonalRecipientsByAccount::<Runtime>::insert(account, cid);
+        }
+        true
+    }
+
     fn account_info(addr: &AccountId) -> Option<(Vec<u8>, Vec<u8>)> {
         publicentity::AccountRegisteredCid::<Runtime>::get(addr)
             .map(|info| (info.cid_number.to_vec(), info.account_name.to_vec()))
@@ -1297,30 +1304,55 @@ impl offchain::bank_check::CidAccountQuery<AccountId> for MultisigCidAccountQuer
                 role_code: role_code.to_vec(),
             },
             &entitybase::BusinessActionId {
-                module_tag: entitybase::business_action::MODULE_OFFCHAIN.to_vec(),
+                module_tag: entitybase::business_action::MODULE_OFFBANK.to_vec(),
                 action_code,
             },
             RolePermissionOperation::Propose,
         )
     }
 
-    /// 清算行资格由身份注册局 eligible-search 负责筛选。 / The qualification of the clearing bank is screened by the eligible-search of the Identity Registration Bureau.
-    /// 链上不保存 subject_property/sub_type/parent_cid_number，这里只确认该地址属于已登记的 / subject_property/sub_type/parent_cid_number is not saved on the chain. It is only confirmed that the address is registered.
-    /// CID 机构账户,避免把 CID 内部机构类型字段重复落到链上。 / CID institution account, avoid repeating the CID internal institution type field on the chain.
-    fn is_clearing_bank_eligible(addr: &AccountId) -> bool {
-        RuntimeInstitutionQuery::account_exists(addr)
+    /// 登记清算行和新增业务共用同一资格。自主登记记录即使没有上级也必须拒绝。
+    fn is_offbank_eligible(addr: &AccountId) -> bool {
+        use genesis::cid::{code, number};
+        use offbank::offbank_check::{ACCOUNT_NAME_CLEARING, ACCOUNT_NAME_MAIN};
+        use privateentity::{CidNumberOf, Institutions, InstitutionRegistrarByCid, RegisteredParent, SelfRegistrations};
+        let Some((raw, name)) = Self::account_info(addr) else { return false };
+        let Ok(cid) = CidNumberOf::<Runtime>::try_from(raw) else { return false };
+        if name != ACCOUNT_NAME_MAIN || Self::find_account(&cid, ACCOUNT_NAME_MAIN).as_ref() != Some(addr) {
+            return false;
+        }
+        let registered = |id: &CidNumberOf<Runtime>| {
+            if SelfRegistrations::<Runtime>::contains_key(id) { return None; }
+            let registrar = InstitutionRegistrarByCid::<Runtime>::get(id)?;
+            let office = number::parse_cid_number_parts_bytes(&registrar).ok()?.institution;
+            if office != code::FRG && office != *b"CREG" { return None; }
+            let kind = Institutions::<Runtime>::get(id)?.institution_code;
+            (number::parse_cid_number_parts_bytes(id).ok()?.institution == kind).then_some(kind)
+        };
+        match registered(&cid) {
+            Some(code::SFGF) => {},
+            Some(code::UNIN) => {
+                let Some(parent) = RegisteredParent::<Runtime>::get(&cid) else { return false };
+                if registered(&parent) != Some(code::SFGF)
+                    || !entitybase::institution::institution_parent_covers(&parent, &cid) { return false; }
+            }
+            _ => return false,
+        }
+        Self::find_account(&cid, ACCOUNT_NAME_CLEARING)
+            .and_then(|account| Self::account_info(&account))
+            .is_some_and(|(owner, name)| owner.as_slice() == cid.as_slice() && name == ACCOUNT_NAME_CLEARING)
     }
 
     /// 判定 `bank` 主账户对应的机构是否 / Determine whether the corresponding institution of `bank` main account
-    /// 已声明为清算行节点(链上 `ClearingBankNodes` 存在该 cid_number 记录)。 / It has been declared as a clearing line node (the cid_number record exists in `ClearingBankNodes` on the chain).
-    fn is_registered_clearing_node(bank: &AccountId) -> bool {
-        let Some((cid_number, _account_name)) = Self::account_info(bank) else {
+    /// 已声明为清算行节点(链上 `OffbankNodes` 存在该 cid_number 记录)。 / It has been declared as a clearing line node (the cid_number record exists in `OffbankNodes` on the chain).
+    fn is_registered_offbank_node(offbank: &AccountId) -> bool {
+        let Some((cid_number, _account_name)) = Self::account_info(offbank) else {
             return false;
         };
-        let key: offchain::InstitutionCidNumber = match cid_number.try_into() {
+        let key: offbank::InstitutionCidNumber = match cid_number.try_into() {
             Ok(b) => b,
             Err(_) => return false,
         };
-        offchain::pallet::ClearingBankNodes::<Runtime>::contains_key(&key)
+        offbank::pallet::OffbankNodes::<Runtime>::contains_key(&key)
     }
 }

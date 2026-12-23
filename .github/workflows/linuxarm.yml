@@ -120,8 +120,8 @@ jobs:
           target/build/linux-arm/cargo-target/release/deps
           target/build/linux-arm/cargo-target/release/incremental
           target/cache/linux-arm/npm
-        key: &cacheKey citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'scripts/build.mjs', 'onapp/platform/frappe/build.mjs', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/platform/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: 'citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''scripts/build.mjs'', ''onapp/platform/frappe/build.mjs'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/platform/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
+        key: &cacheKey citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'scripts/build.mjs', 'onapp/src/frappe/build.mjs', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: 'citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''scripts/build.mjs'', ''onapp/src/frappe/build.mjs'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/src/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
     - name: 执行锁定源码测试
       if: ${{ !inputs.module }}
       run: |
@@ -141,7 +141,7 @@ jobs:
       timeout-minutes: 5
       with:
         path: "${{ runner.temp }}/tataku"
-        key: &tuyuCacheKey tuyu-desktop-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/*/build.mjs', 'onapp/platform/frappe/sources.lock.json', 'onapp/platform/frappe/build.mjs', 'onapp/tuyufood/ury.lock.json', 'scripts/config.mjs', 'scripts/build.mjs') }}-${{ inputs.module || 'node' }}
+        key: &tuyuCacheKey tuyu-desktop-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/*/build.mjs', 'onapp/src/frappe/sources.lock.json', 'onapp/src/frappe/build.mjs', 'onapp/tuyufood/ury.lock.json', 'scripts/config.mjs', 'scripts/build.mjs') }}-${{ inputs.module || 'node' }}
     - name: 编译并归档指定模块
       if: ${{ inputs.module }}
       env:
@@ -195,13 +195,14 @@ jobs:
       run: |
         export ONSTATE_TEST_MODULE_ROOT="$CITIZENCHAIN_WORK_DIR/onstate-modules"
         export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay"]'
-        node --test onstate/platform/tests/structure.test.mjs
-        npm --prefix onstate/platform/frontend test -- -t '实际IIFE装载'
+        node --test onstate/src/tests/structure.test.mjs
+        npm --prefix onstate/src/frontend test -- -t '实际IIFE装载'
         npm --prefix node/frontend test
         npm --prefix node/frontend run test:local-doc
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
-        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onstate --lib
+        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p nodeon --lib
+        cargo --config config.toml test --locked --release -p onstate --bin onstate
     - name: 记录实际产物原始字节
       if: ${{ !inputs.module }}
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd

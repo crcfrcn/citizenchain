@@ -200,7 +200,7 @@ export const QR_BODY_SCHEMA = [
         "constraint": "cid_number",
         "empty_for_action_codes": [],
         "exact_bytes": null,
-        "field_key": "bank_cid_number",
+        "field_key": "offbank_cid_number",
         "min_bytes": null,
         "required": true,
         "wire_key": "l"
@@ -226,6 +226,57 @@ export const QR_BODY_SCHEMA = [
     ],
     "kind_code": 5,
     "kind_key": "account_id_code",
+    "optional_pairs": [],
+    "temporary": false
+  },
+  {
+    "fields": [
+      {
+        "allowed_ints": [],
+        "constraint": "hash32",
+        "empty_for_action_codes": [],
+        "exact_bytes": null,
+        "field_key": "genesis_hash",
+        "min_bytes": null,
+        "required": true,
+        "wire_key": "g"
+      },
+      {
+        "allowed_ints": [],
+        "constraint": "cid_number",
+        "empty_for_action_codes": [],
+        "exact_bytes": null,
+        "field_key": "cid_number",
+        "min_bytes": null,
+        "required": true,
+        "wire_key": "c"
+      },
+      {
+        "allowed_ints": [],
+        "constraint": "account_id",
+        "empty_for_action_codes": [],
+        "exact_bytes": null,
+        "field_key": "account_id",
+        "min_bytes": null,
+        "required": true,
+        "wire_key": "n"
+      },
+      {
+        "allowed_ints": [
+          0,
+          1
+        ],
+        "constraint": "enum_int",
+        "empty_for_action_codes": [],
+        "exact_bytes": null,
+        "field_key": "recipient_kind",
+        "min_bytes": null,
+        "required": true,
+        "wire_key": "s"
+      }
+    ],
+    "kind_code": 8,
+    "kind_key": "pay_account",
     "optional_pairs": [],
     "temporary": false
   }

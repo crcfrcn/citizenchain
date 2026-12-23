@@ -67,7 +67,7 @@
 
 - [ ] 替换 `runtime/genesis/cid/code.rs`、`runtime/genesis/country/`、`runtime/genesis/cid/official.rs` 中的本国区划、机构目录和 CID 规则，核对数组长度、地区数量及派生结果。<br>Replace administrative regions, institution directories, and CID rules in `runtime/genesis/cid/code.rs`, `runtime/genesis/country/`, `runtime/genesis/cid/official.rs`, and `runtime/genesis/cid/official.rs`. Verify array lengths, region counts, and derived results.
 
-- [ ] 部署机构服务时，替换 `onstate/registry/address/china.sqlite`、`onstate/platform/src/cid.rs` 及注册局相关区划调用点，核对链上地址目录哈希和机构辖区规则。<br>When deploying institution services, replace `onstate/registry/address/china.sqlite`, `onstate/platform/src/cid.rs`, and related registry region consumers. Verify the on-chain address-directory hash and institutional jurisdiction rules.
+- [ ] 部署机构服务时，替换 `onstate/registry/address/china.sqlite`、`node/on/src/cid.rs` 及注册局相关区划调用点，核对链上地址目录哈希和机构辖区规则。<br>When deploying institution services, replace `onstate/registry/address/china.sqlite`, `node/on/src/cid.rs`, and related registry region consumers. Verify the on-chain address-directory hash and institutional jurisdiction rules.
 
 ### 第6条　机构、岗位与初始人员<br>Article 6. Institutions, Positions, and Initial Personnel
 

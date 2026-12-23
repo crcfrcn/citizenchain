@@ -92,8 +92,8 @@ fn charge_details_handles_all_fee_routes() {
         assert_eq!(vote_fee, 100);
 
         assert!(
-            charge_details::<Test, Balances, FeeRouteOffchain>(&account(1), &call, &info, 0,)
-                .expect("offchain route")
+            charge_details::<Test, Balances, FeeRouteOffbank>(&account(1), &call, &info, 0,)
+                .expect("offbank route")
                 .is_none()
         );
         assert!(
@@ -967,7 +967,7 @@ fn charge_details_is_read_only_for_existing_fee_routes() {
                 Ok(None)
             );
             assert_eq!(
-                charge_details::<Test, Balances, FeeRouteOffchain>(&who, &call, &info, 0),
+                charge_details::<Test, Balances, FeeRouteOffbank>(&who, &call, &info, 0),
                 Ok(None)
             );
             assert_eq!(

@@ -7,7 +7,7 @@ extern crate alloc;
 use super::*;
 use frame_support::{
     derive_impl,
-    traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, Hooks, WithdrawReasons},
+    traits::{ConstU128, ConstU32, Currency, ExistenceRequirement, WithdrawReasons},
     BoundedVec,
 };
 use frame_system as system;
@@ -513,10 +513,6 @@ pub fn registry_funding_account() -> AccountId32 {
     AccountId32::new([0x31; 32])
 }
 
-pub fn beneficiary_account_id() -> AccountId32 {
-    AccountId32::new([99u8; 32])
-}
-
 /// 用 genesis::cid 真实生成器产 CID 号字节。 / Use genesis::cid real generator to produce CID bytes.
 ///
 /// tag 与旧假号一一对应:同 tag 产同号(保留去重语义),不同 tag 产不同号。 / Tag corresponds to the old fake number one by one: the same tag produces the same number (retains the meaning of de-weighting), and different tags produces different numbers.
@@ -558,53 +554,6 @@ pub fn short_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
 pub fn account_name(s: &[u8]) -> pallet::AccountNameOf<Test> {
     BoundedVec::try_from(s.to_vec()).expect("account_name fits")
 }
-
-pub fn account_names_bv(names: &[&[u8]]) -> pallet::InstitutionAccountNamesOf<Test> {
-    let v: alloc::vec::Vec<pallet::AccountNameOf<Test>> =
-        names.iter().map(|n| account_name(n)).collect();
-    BoundedVec::try_from(v).expect("account_id names fit")
-}
-
-pub fn last_proposal_id() -> u128 {
-    voteengine::Pallet::<Test>::next_proposal_id().saturating_sub(1)
-}
-
-pub fn cast_yes_votes(admins: &[AccountId32], n: usize, pid: u128) -> sp_runtime::DispatchResult {
-    use voteengine::STATUS_VOTING;
-    for who in admins.iter().take(n) {
-        <internalvote::Pallet<Test>>::do_internal_vote(
-            who.clone(),
-            pid,
-            internalvote::InternalVoteTicketClaim::InstitutionRole(
-                b"TEST_CLOSE_ROLE"
-                    .to_vec()
-                    .try_into()
-                    .expect("test close role fits"),
-            ),
-            true,
-        )?;
-        if VoteEngine::proposals(pid)
-            .map(|p| p.status != STATUS_VOTING)
-            .unwrap_or(true)
-        {
-            break;
-        }
-    }
-    if VoteEngine::proposals(pid)
-        .map(|proposal| proposal.status != STATUS_VOTING)
-        .unwrap_or(false)
-    {
-        <VoteEngine as Hooks<u64>>::on_initialize(System::block_number());
-    }
-    Ok(())
-}
-
-/// 测试用:以指定 actor CID + 岗位码 + 任职管理员账户发起自定义账户关闭提案。 / For testing: Initiate a custom account closure proposal with the designated actor CID + job code + serving administrator account.
-
-
-/// 测试用:以本机构任职管理员账户 + `TEST_CLOSE_ROLE` 岗位发起新增账户提案。 / For testing: Initiate a new account proposal with the administrator account of the institution + `TEST_CLOSE_ROLE` position.
-/// 新增与关闭复用同一账户生命周期能力(`ACTION_INSTITUTION_CLOSE`),故同岗位即可提案。 / Add and close the lifecycle capability of the same account (`ACTION_INSTITUTION_CLOSE`), so the same position can be proposed.
-
 
 /// 测试 setup:直接把一个自定义命名账户写入双索引,等价于新增账户投票通过后的落库结果。 / Test setup: Directly write a custom named account into the double index, which is equivalent to the result of the new account voting.
 /// 关闭账户等测试无需先跑一整轮新增投票即可获得可关闭的自定义账户。 / You don't need to run a whole round of new voting to get a custom account that can be closed without running a whole round of voting.

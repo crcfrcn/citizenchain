@@ -7,7 +7,7 @@ const PROFILE: frappehost::Profile = frappehost::Profile {
     apps: &["frappe", "erpnext"],
     locks: &[
         include_bytes!("../sources.lock.json"),
-        include_bytes!("../../platform/frappe/sources.lock.json"),
+        include_bytes!("../../src/frappe/sources.lock.json"),
     ],
     setup: &[],
 };

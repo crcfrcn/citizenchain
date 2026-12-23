@@ -4,11 +4,11 @@ macro_rules! judicial_tests {
         // 验证司法模块真实声明、路由、工作台及权限边界。 / Verify the true statement, routing, workbench and authority boundaries of the judicial module.
 
         use super::*;
-        use onstate::modules::model::ModuleBusiness;
+        use nodeon::modules::model::ModuleBusiness;
 
         #[test]
         fn actual_module_preserves_owned_capabilities_and_workspaces() {
-            onstate::modules::test_support::assert_actual_module(&Module::default());
+            nodeon::modules::test_support::assert_actual_module(&Module::default());
         }
 
         #[test]
@@ -35,7 +35,7 @@ macro_rules! judicial_tests {
             use tower::ServiceExt;
             let module = std::sync::Arc::new(Module::default());
             let declared = module.describe().routes;
-            let router = onstate::testing::router_for(module);
+            let router = nodeon::testing::router_for(module);
             for route in declared.iter().filter(|route| route.group == "admin") {
                 let mut path = route.path.clone();
                 while let Some(start) = path.find('{') {
@@ -82,8 +82,8 @@ macro_rules! judicial_tests {
     (sections) => {
         // 司法工作台只覆盖现有能力、分区和禁用条件。 / The judicial workbench only covers existing capabilities, subdivisions and disabled conditions.
         use super::*;
-        use onstate::modules::capability::{CapabilitySet, EMPTY};
-        use onstate::modules::model::WorkspaceSectionKind;
+        use nodeon::modules::capability::{CapabilitySet, EMPTY};
+        use nodeon::modules::model::WorkspaceSectionKind;
 
         #[test]
         fn sections_preserve_order_and_unopened_actions_stay_disabled() {

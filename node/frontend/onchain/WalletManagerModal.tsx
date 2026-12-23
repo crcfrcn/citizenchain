@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 管理桌面钱包目录、名称、当前选择及确认删除交互。 / Manage the desktop wallet directory, name, current selection and confirmation deletion interaction.
@@ -141,7 +142,7 @@ export function WalletManagerModal({ wallets, activeAccountId, onClose, onUpdate
           <button type="button" className="wallet-manager-close" onClick={onClose} aria-label={t("关闭钱包管理")}>&times;</button>
         </header>
 
-        {error && <div className="error">{t(error ?? '')}</div>}
+        {error && <WindowNotice>{t(error ?? '')}</WindowNotice>}
 
         <div className="wallet-manager-body">
           <div className="wallet-manager-content">

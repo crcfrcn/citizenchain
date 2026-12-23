@@ -1,4 +1,4 @@
-use onstate::{authentication::personal::PersonalIdentity, chain_identity::PersonalWallets};
+use nodeon::{authentication::personal::PersonalIdentity, chain_identity::PersonalWallets};
 use super::{personal_pay_account, verified_personal_recipient};
 
 #[test]

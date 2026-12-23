@@ -29,7 +29,7 @@ fn joint_vote_weight(org_type: InstitutionType) -> u32 {
     }
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(crate) struct InstitutionBalances {
     balance_fen: Option<String>,
     staking_balance_fen: Option<String>,
@@ -102,7 +102,7 @@ fn collect_roles(
     warnings: &mut Vec<String>,
 ) -> Vec<crate::roles::InstitutionRoleInfo> {
     let Some(at) = at else { return Vec::new() };
-    match crate::storage::fetch_roles_at(cid, at) {
+    match crate::storage::display_roles(cid, at) {
         Ok(Some(state)) => state.roles,
         Ok(None) => {
             warnings.push("机构实体缺失".into());
@@ -115,7 +115,22 @@ fn collect_roles(
     }
 }
 
+// 详情与余额监听共享已确认余额；失败时把告警交给界面，下一次仍允许重试。
 fn collect_institution_balances(
+    entry: InstitutionRef, block_hash: Option<&str>, warnings: &mut Vec<String>,
+) -> InstitutionBalances {
+    static CACHE: crate::storage::DisplayCache<InstitutionBalances> =
+        std::sync::Mutex::new(std::collections::BTreeMap::new());
+    let Some(at) = block_hash else { return InstitutionBalances::default() };
+    let mut partial = InstitutionBalances::default();
+    crate::storage::read_snapshot(&CACHE, entry.cid_number(), at, || {
+        let mut errors = Vec::new();
+        partial = read_balances(entry, Some(at), &mut errors);
+        if errors.is_empty() { Ok(partial.clone()) } else { Err(errors.join("；")) }
+    }).unwrap_or_else(|error| { warnings.push(error); partial })
+}
+
+fn read_balances(
     entry: InstitutionRef,
     block_hash: Option<&str>,
     warnings: &mut Vec<String>,

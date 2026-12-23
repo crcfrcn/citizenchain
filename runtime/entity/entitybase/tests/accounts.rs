@@ -54,7 +54,7 @@ fn required_protocol_accounts_follow_institution_design() {
     );
 }
 
-/// 仅股份公司及其非法人分支有清算账户。 / Only joint-stock companies and their unincorporated branches have clearing accounts.
+/// 仅股份公司及其非法人分支有清算账户。
 #[test]
 fn clearing_account_only_for_joint_stock_and_its_unincorporated_branch() {
     const SFGF_CID: &[u8] = b"GD001-SFGF0-123456789-2026";
@@ -80,24 +80,24 @@ fn clearing_account_only_for_joint_stock_and_its_unincorporated_branch() {
         Some(SFGF_CID)
     )));
 
-    // 非股份公司的分支无清算账户。 / Other branches have no clearing account.
+    // 非股份公司的分支无清算账户。
     assert!(!has_clearing(required_protocol_account_kinds(
         UNIN,
         UNIN_CID,
         Some(SFLP_CID)
     )));
-    // 无父级的非法人组织无清算账户。 / An unincorporated entity without a parent has no clearing account.
+    // 无父级的非法人组织无清算账户。
     assert!(!has_clearing(required_protocol_account_kinds(
         UNIN, UNIN_CID, None
     )));
-    // 个体和合伙独立经营，无清算账户。 / Sole proprietors and partnerships have no clearing account.
+    // 个体和合伙独立经营，无清算账户。
     assert!(!has_clearing(required_protocol_account_kinds(
         *b"SFGT", SFGT_CID, None
     )));
     assert!(!has_clearing(required_protocol_account_kinds(
         *b"SFGP", SFGP_CID, None
     )));
-    // 其他私法人无清算账户。 / Other private legal entities have no clearing account.
+    // 其他私法人无清算账户。
     assert!(!has_clearing(required_protocol_account_kinds(
         *b"SFLP", SFLP_CID, None
     )));

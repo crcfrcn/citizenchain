@@ -90,12 +90,12 @@ macro_rules! test_key_local {
             let public = [7u8; 32];
             let cid = COUNTRY_CB[0].cid_number;
             let reverse = nodedesktop::storage::to_hex(&nodedesktop::storage::blake2_map(
-                b"manage",
+                b"Manage",
                 b"GrandpaKeyOwnerByKey",
                 &public.encode(),
             ));
             let forward = nodedesktop::storage::to_hex(&nodedesktop::storage::blake2_map(
-                b"manage",
+                b"Manage",
                 b"CurrentGrandpaKeys",
                 &cid.as_bytes().to_vec().encode(),
             ));
@@ -204,7 +204,7 @@ macro_rules! test_key_request {
             }];
             let routine = build_runtime_call(&proof, &change, Some([7; 64]), [8; 64], &approvals);
             assert_eq!(&routine[..2], &[15, 2]);
-            let runtime::RuntimeCall::manage(manage::Call::grandpakey_change {
+            let runtime::RuntimeCall::Manage(manage::Call::grandpakey_change {
                 old_signature,
                 new_signature,
                 approvals,
@@ -219,7 +219,7 @@ macro_rules! test_key_request {
             assert_eq!(&emergency[..2], &[15, 3]);
             assert!(matches!(
                 runtime::RuntimeCall::decode_all(&mut emergency.as_slice()).unwrap(),
-                runtime::RuntimeCall::manage(manage::Call::emergency_grandpakey_change { .. })
+                runtime::RuntimeCall::Manage(manage::Call::emergency_grandpakey_change { .. })
             ));
         }
 

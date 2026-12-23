@@ -10,8 +10,8 @@ use axum::{
     routing::{delete, get, post},
     Json,
 };
-use onstate::*;
-use onstate::{authentication, authorization, modules, transactions};
+use nodeon::*;
+use nodeon::{authentication, authorization, modules, transactions};
 use std::sync::Arc;
 
 pub(crate) use citizens::model::*;
@@ -33,15 +33,15 @@ pub(crate) mod projection;
 pub(crate) mod workspace {
     //! 按机构能力生成注册局工作台分区。 / Generate the workbench subdivision of the registry bureau according to the capacity of the institution.
 
-    use onstate::modules::capability::CapabilitySet;
-    use onstate::workspace::manifest::{action, section};
-    use onstate::workspace::model::{WorkspaceSection, WorkspaceSectionKind};
+    use nodeon::modules::capability::CapabilitySet;
+    use nodeon::workspace::manifest::{action, section};
+    use nodeon::workspace::model::{WorkspaceSection, WorkspaceSectionKind};
     mod operations {
         //! 按管理员权限生成注册局办理操作清单。 / Generate the operation list of the registry according to the administrator's authority.
 
-        use onstate::modules::capability::CapabilitySet;
-        use onstate::workspace::manifest::action;
-        use onstate::workspace::model::WorkspaceActionItem;
+        use nodeon::modules::capability::CapabilitySet;
+        use nodeon::workspace::manifest::action;
+        use nodeon::workspace::model::WorkspaceActionItem;
         pub(super) fn operations(capabilities: CapabilitySet) -> Vec<WorkspaceActionItem> {
             vec![
                 action(
@@ -97,15 +97,15 @@ pub(crate) mod workspace {
 
     pub(crate) mod actions {
         //! 本地安全动作调度；仅调度实际业务与节点解绑，不实现机构管理员动作。 / Local security action scheduling; only dispatch the actual business and node untie, and do not realize the action of the institution administrator.
-        use onstate::authentication::login::AdminAuthContext;
+        use nodeon::authentication::login::AdminAuthContext;
         // 原安全动作业务分支归所属模块，共用哈希和挑战协议仍在平台。 / The original security action business branch belongs to the module, and the shared hash and challenge protocol are still on the platform.
         use crate::institutions::registration::precheck_institution_create_scope;
-        use onstate::authentication::actions::{
+        use nodeon::authentication::actions::{
             apply_node_binding_unbind_conn, precheck_institution_target_scope_conn,
             preview_node_binding_unbind_conn, preview_security_action, ActionPreview,
         };
-        use onstate::authentication::operation_auth::{parse_action_type, AdminActionType};
-        use onstate::authentication::security_model::AdminActionChallenge;
+        use nodeon::authentication::operation_auth::{parse_action_type, AdminActionType};
+        use nodeon::authentication::security_model::AdminActionChallenge;
         pub(crate) fn preview_action_conn(
             conn: &mut impl postgres::GenericClient,
             ctx: &AdminAuthContext,
@@ -149,10 +149,10 @@ mod module {
     //! 声明注册局业务能力、工作台、HTTP路由和提交回调。 / Declare the business capability of the registry, workbench, HTTP routing and submission callback.
 
     use crate::*;
-    use onstate::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};
+    use nodeon::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};
     #[derive(Default)]
     pub(crate) struct Module;
-    use onstate::modules::capability::{CapabilitySet, EMPTY};
+    use nodeon::modules::capability::{CapabilitySet, EMPTY};
     // 联邦注册局的可见业务能力覆盖市注册局；具体写入由岗位与目标辖区核验。 / The visible business capacity of the Federal Registry covers the municipal registry; the specific entry is verified by the position and target jurisdiction.
     const TIER1_REGISTRY: CapabilitySet = CapabilitySet {
         can_view_citizens: true,
@@ -186,19 +186,19 @@ mod module {
         code: &str,
     ) -> Option<(
         CapabilitySet,
-        onstate::workspace::model::WorkspaceKind,
-        Vec<onstate::workspace::model::WorkspaceSection>,
+        nodeon::workspace::model::WorkspaceKind,
+        Vec<nodeon::workspace::model::WorkspaceSection>,
     )> {
-        let caps = if onstate::chain_runtime::is_tier1_registry(code) {
+        let caps = if nodeon::chain_runtime::is_tier1_registry(code) {
             TIER1_REGISTRY
-        } else if onstate::chain_runtime::is_subordinate_registry(code) {
+        } else if nodeon::chain_runtime::is_subordinate_registry(code) {
             SUBORDINATE_REGISTRY
         } else {
             return None;
         };
         Some((
             caps,
-            onstate::workspace::model::WorkspaceKind::Registry,
+            nodeon::workspace::model::WorkspaceKind::Registry,
             crate::workspace::registry_sections(caps),
         ))
     }
@@ -255,13 +255,13 @@ mod module {
                     "admin",
                     "/api/institutions/search-parents",
                     &["GET"],
-                    get(onstate::institutions::search_parent_institutions),
+                    get(nodeon::institutions::search_parent_institutions),
                 ),
                 modules::model::ModuleRoute::new(
                     "admin",
                     "/api/institutions/legal-representative/photo",
                     &["POST"],
-                    post(onstate::institutions::upload_legal_representative_photo).layer(
+                    post(nodeon::institutions::upload_legal_representative_photo).layer(
                         axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024 + 64 * 1024),
                     ),
                 )
@@ -330,13 +330,13 @@ mod module {
                     "admin",
                     "/api/institutions/federal-registry",
                     &["GET"],
-                    get(onstate::institutions::get_federal_registry),
+                    get(nodeon::institutions::get_federal_registry),
                 ),
                 modules::model::ModuleRoute::new(
                     "admin",
                     "/api/admin/audit-logs",
                     &["GET"],
-                    get(onstate::audit::admin_list_audit_logs),
+                    get(nodeon::audit::admin_list_audit_logs),
                 ),
                 modules::model::ModuleRoute::new(
                     "admin",
@@ -393,9 +393,9 @@ mod module {
                     &["GET", "POST"],
                     get(crate::documents::handler::list_citizen_documents)
                         .post(crate::documents::handler::upload_citizen_document)
-                        .layer(onstate::documents::upload_body_limit()),
+                        .layer(nodeon::upload_body_limit()),
                 )
-                .body_limit(onstate::documents::MAX_REQUEST_BYTES),
+                .body_limit(nodeon::MAX_REQUEST_BYTES),
                 modules::model::ModuleRoute::new(
                     "admin",
                     "/api/admin/citizens/{cid_number}/documents/{doc_id}/download",
@@ -453,8 +453,10 @@ mod module {
                 state.db.clone(),
             ));
         }
-        fn startup(&self, state: &AppState) -> Result<(), String> {
+        fn start_service(&self) {
             crate::address::start_sync();
+        }
+        fn startup(&self, state: &AppState) -> Result<(), String> {
             match crate::projection::genesis::seed_genesis_citizen_blocking(&state.db) {
                 Ok(true) => info!("创世公民(法定代表人)已播种进联邦注册局本地库"),
                 Ok(false) => {}
@@ -496,8 +498,8 @@ mod module {
         async fn verify_finalized_binding(
             &self,
             session: &transactions::session::ChainSignSession,
-            finalized: &onstate::chain_submit::FinalizedChainSubmit,
-        ) -> Result<Option<onstate::chain_identity::FinalizedCitizenIdentity>, axum::response::Response>
+            finalized: &nodeon::chain_submit::FinalizedChainSubmit,
+        ) -> Result<Option<nodeon::chain_identity::FinalizedCitizenIdentity>, axum::response::Response>
         {
             citizens::occupy::verify_module_finalized_binding(session, finalized).await
         }
@@ -506,8 +508,8 @@ mod module {
             db: &Db,
             session: &transactions::session::ChainSignSession,
             lease: &transactions::session::SessionLease,
-            finalized: &onstate::chain_submit::FinalizedChainSubmit,
-            snapshot: Option<&onstate::chain_identity::FinalizedCitizenIdentity>,
+            finalized: &nodeon::chain_submit::FinalizedChainSubmit,
+            snapshot: Option<&nodeon::chain_identity::FinalizedCitizenIdentity>,
         ) -> Result<Option<serde_json::Value>, axum::response::Response> {
             if session.purpose == institutions::registration::PURPOSE {
                 return institutions::registration::commit_registration(db, session, lease, finalized).await;
@@ -552,7 +554,7 @@ fn local_module() -> Option<Arc<dyn modules::model::ModuleBusiness>> {
     Some(Arc::new(module::Module::default()))
 }
 fn main() {
-    onstate::run_backend(local_module());
+    nodeon::serve_modules(local_module(), Vec::new);
 }
 
 // 注册局专属数据库操作只由本包扩展trait提供。 / The exclusive database operation of the registry is only provided by this package extension trait.

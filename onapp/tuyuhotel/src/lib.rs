@@ -9,7 +9,7 @@ pub const PROFILE: frappehost::Profile = frappehost::Profile {
     apps: &["frappe", "kamra"],
     setup: &[],
     locks: &[
-        include_bytes!("../../platform/frappe/sources.lock.json"),
+        include_bytes!("../../src/frappe/sources.lock.json"),
         include_bytes!("../sources.lock.json"),
     ],
 };

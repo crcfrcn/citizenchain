@@ -83,6 +83,8 @@ test('白皮书目录指向唯一的正文锚点，公民付位于 8.6', () => {
     assert.equal(matches.length, 1, id);
     assert.match(matches[0].tagName, /^H[23]$/, id);
   }
+  assert.match(document.getElementById('73清算银行')!.textContent!, /^7\.3\.清算银行/);
+  assert.match(document.getElementById('710途遇厂家')!.textContent!, /^7\.10\.途遇厂家/);
   assert.equal(document.getElementById('77公民付'), null);
   assert.match(document.getElementById('86公民付')!.textContent!, /^8\.6\.公民付/);
 });

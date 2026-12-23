@@ -755,7 +755,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
       title={<div style={{ textAlign: 'center', width: '100%' }}>编辑公民资料</div>}
       open={open}
       onCancel={onClose}
-      destroyOnClose
+      destroyOnHidden
       width={680}
       footer={[
         <Button key="cancel" onClick={onClose}>
@@ -1007,7 +1007,7 @@ export function CitizenCreateModal({
         title={<div style={{ textAlign: 'center', width: '100%' }}>注册局占号(新增公民 / 居民)</div>}
         open={open}
         onCancel={onClose}
-        destroyOnClose
+        destroyOnHidden
         width={560}
         footer={[
           <Button key="cancel" onClick={onClose}>

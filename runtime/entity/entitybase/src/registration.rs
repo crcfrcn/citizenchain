@@ -377,6 +377,10 @@ macro_rules! impl_institution_registration {
                     registration.encoded_size() <= <T as voteengine::Config>::MaxProposalDataLen::get() as usize,
                     Error::<T>::TooManyGovernanceChanges
                 );
+                ensure!(
+                    initial.system_administrators.len() >= entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS,
+                    Error::<T>::FixedRoleSeatsMismatch
+                );
                 let limit = T::MaxRoleEntries::get() as usize;
                 ensure!(
                     initial.system_administrators.len() <= limit

@@ -1,8 +1,9 @@
+import {browserOutput} from './config.mjs';
 import {execFileSync} from 'node:child_process';
 import {cpSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {basename, dirname, join, resolve, sep} from 'node:path'; import {pathToFileURL} from 'node:url';
-const root = resolve(import.meta.dirname, '..'), host = join(root, 'onstate/platform/frontend');
+const root = resolve(import.meta.dirname, '..'), host = join(root, 'onstate/src/frontend');
 const json = dir => JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
 const req = dir => createRequire(join(dir, 'package.json'));
 const load = (dir, name) => import(pathToFileURL(req(dir).resolve(name)).href);
@@ -42,6 +43,9 @@ async function front(dir, action, outDir, module) {
     const names = ['react', 'react-dom/client', 'react/jsx-runtime', 'react/jsx-dev-runtime', 'antd', '@ant-design/icons', 'dayjs'];
     const globals = Object.fromEntries(names.map(key => [key, 'OnStatePlatform.' + key.replace(/^@/u, '').replace(/[-/]/gu, '_')]));
     for (const [key, file] of Object.entries(shared.exports)) if (typeof file === 'string' && sdk.has(resolve(host, file.replace(/\.tsx?$/u, '')))) globals[shared.name + key.slice(1)] = 'OnStatePlatform.' + sdk.get(resolve(host, file.replace(/\.tsx?$/u, '')));
+    for (const [key, file] of Object.entries(shared.exports)) {
+      if (file === './index.ts') globals[shared.name + key.slice(1)] = 'OnStatePlatform';
+    }
     config.plugins = [{name: 'onstate-module', resolveId: id => basename(id) === 'onstate-entry' ? '\0onstate-entry' : undefined,
       load: id => id === '\0onstate-entry' ? 'export {' + frontend_exports.join(',') + '} from ' + JSON.stringify(entry.replaceAll('\\', '/')) + '; export const __onstate=' + JSON.stringify({id: module.id, version, interface_version}) : undefined}];
     config.build.lib = {entry: 'onstate-entry', name: 'OnStateModule', formats: ['iife'], fileName: () => 'module.js', cssFileName: 'module'};
@@ -49,8 +53,9 @@ async function front(dir, action, outDir, module) {
     await vite.build(config);
     for (const name of ['module.js', 'module.css']) { const file = join(outDir, name); writeFileSync(file, header + '\n' + (existsSync(file) ? readFileSync(file, 'utf8') : '')); } return;
   }
+  config.build.rolldownOptions = {output: browserOutput()};
   config.resolve.alias = browserPackages.map(name => ({find: name, replacement: join(host, 'node_modules', name)}));
-  config.server = {fs: {allow: [host, join(root, 'node/frontend/desktop'),
+  config.server = {fs: {allow: [host, join(root, 'node/frontend/on'),
     join(root, 'node/frontend/client'), join(root, 'crates/protocol/web')]}};
 
   const {developmentTLS, qrWasmDefinition, qrNoticePlugin} = await import('../node/frontend/vite.config.ts');

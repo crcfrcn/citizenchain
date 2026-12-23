@@ -24,7 +24,7 @@ const MAX_PACKAGE: u64 = 8 * 1024 * 1024 * 1024;
 fn group(id: &str) -> Option<&'static str> {
     match id {
         "onstate" | "citizenpay" | "registry" | "legislation" | "judicial" => Some("onstate"),
-        "onapp" | "personal" | "private" | "tuyufood" | "tuyuhotel" | "tuyuticket" | "tuyutour"
+        "onapp" | "personal" | "private" | "offbank" | "tuyufood" | "tuyuhotel" | "tuyuticket" | "tuyutour"
         | "tuyufactory" => Some("onapp"),
         _ => None,
     }
@@ -742,6 +742,13 @@ fn unpack(archive: &Path, target: &Path, top: &str) -> io::Result<()> {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn offbank_belongs_to_application_host_only() {
+        assert_eq!(group("offbank"),Some("onapp"));
+        assert!(valid_id("offbank"));
+        assert_eq!(group("offbanks"),None);
+    }
 
     fn release() -> (Module, Value) {
         let module = Module {

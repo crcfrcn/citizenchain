@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 展示节点模式选项并保存允许的运行模式。 / Display the node mode options and save the allowed running mode.
@@ -84,8 +85,8 @@ export function NodeModeSection({ nodeMode, onUpdated }: Props) {
         ) : (
           <p className="section-inline-hint">{t("正在读取全节点模式...")}</p>
         )}
-        {error ? <p className="section-inline-error">{t(error ?? '')}</p> : null}
-        {nodeMode && nodeMode.selectedMode !== nodeMode.effectiveMode ? <p className="section-inline-hint">{t('已保存，重启节点后生效。')}</p> : null}
+        {error ? <WindowNotice>{t(error ?? '')}</WindowNotice> : null}
+        {nodeMode && nodeMode.selectedMode !== nodeMode.effectiveMode ? <WindowNotice tone="info">{t('已保存，重启节点后生效。')}</WindowNotice> : null}
       </div>
     </section>
   );

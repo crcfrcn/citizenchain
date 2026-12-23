@@ -237,7 +237,7 @@ fn citizenpay_full_roster_signed_request_fits_normal_extrinsic_budget() {
         .build_storage()
         .unwrap();
     sp_io::TestExternalities::new(storage).execute_with(|| {
-        let (_, actor, payout) = RuntimeCitizenPayAccounts::benchmark_orgout(1);
+        let (_, actor, payout) = RuntimeCitizenPayAccounts::benchmark_orgout();
         let tx = benchmark_orgout_signed_call(
             &[0x4a; 32],
             RuntimeCall::CitizenPay(citizenpay::Call::citizenpay_orgout { actor, payout }),

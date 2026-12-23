@@ -1,0 +1,38 @@
+[package]
+name = "onstate"
+description = "链上中国业务模块的节点宿主"
+version = "1.0.0"
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+license = "MIT"
+publish = false
+autotests = false
+
+[[bin]]
+name = "onstate"
+path = "main.rs"
+
+[package.metadata.onstate]
+frontend = "frontend"
+
+[lints]
+workspace = true
+
+[dependencies]
+nodeon = { path = "../../node/on" }
+onpsql = { path = "../../crates/onpsql" }
+axum = { version = "=0.8.9", features = ["multipart"] }
+chrono = { version = "0.4", features = ["serde"] }
+serde = { workspace = true, features = ["derive"] }
+serde_json = "=1.0.151"
+uuid = { version = "1", features = ["serde", "v4", "v5"] }
+postgres = { version = "0.19", features = ["with-chrono-0_4", "with-serde_json-1"] }
+genesis = { path = "../../runtime/genesis" }
+tracing = "0.1"
+tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread"] }
+hex = "=0.4.3"
+[dev-dependencies]
+nodeon = { path = "../../node/on", features = ["test-support"] }
+tower = { version = "=0.5.3", features = ["util"] }

@@ -24,18 +24,18 @@ use sp_state_machine::Ext;
 use crate::guard::GuardFailure;
 use std::collections::BTreeMap;
 
-const OFFCHAIN_PALLET: &[u8] = b"Offchain";
+const OFFBANK_PALLET: &[u8] = b"Offbank";
 
-const OFFCHAIN_RATE: &[u8] = b"L2FeeRateBp";
+const OFFBANK_RATE: &[u8] = b"L2FeeRateBp";
 
-const OFFCHAIN_RATE_PROPOSED: &[u8] = b"L2FeeRateProposed";
+const OFFBANK_RATE_PROPOSED: &[u8] = b"L2FeeRateProposed";
 
-const OFFCHAIN_MAX_RATE: &[u8] = b"MaxL2FeeRateBp";
+const OFFBANK_MAX_RATE: &[u8] = b"MaxL2FeeRateBp";
 
 const SYSTEM_EVENTS: &[u8] = b"Events";
 
 /// 链下费率字段内部仍按百分之一百分点计数；10 对应制度上限 0.1%。 / The off-chain rate field is still counted as a percentage point; 10 corresponds to the upper limit of the system of 0.1%.
-const OFFCHAIN_MAX_RATE_UNITS: u32 = 10;
+const OFFBANK_MAX_RATE_UNITS: u32 = 10;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) enum ProtectedFee {
@@ -208,7 +208,7 @@ pub(crate) enum FeeEvent {
         fee: u128,
     },
     Settled {
-        recipient_bank_cid: Vec<u8>,
+        recipient_offbank_cid: Vec<u8>,
         transfer_amount: u128,
         fee_amount: u128,
     },
@@ -356,15 +356,21 @@ where
             let fee = composite_field(fields, "fee")
                 .and_then(integer).ok_or("个人多签结算执行费格式非法")?;
             fees.push(FeeEvent::PersonalTransfer { extrinsic, funding_account, fee });
-        } else if matches!(pallet, "Offchain" | "OffchainTransaction") && name == "PaymentSettled" {
+        } else if name == "PaymentSettled" && matches!(pallet, "Offbank" | runtime::OFFBANK_PREVIOUS_NAME | runtime::OFFBANK_FROZEN_NAME) {
+            // 仅审计历史块的原始事件，当前清算行接口不接受历史字段。
+            let (payer, recipient) = if pallet == "Offbank" {
+                ("payer_offbank_cid", "recipient_offbank_cid")
+            } else {
+                ("payer_bank_cid", "recipient_bank_cid")
+            };
             if !exact_fields(
                 fields,
                 &[
                     "tx_id",
                     "payer_account_id",
-                    "payer_bank_cid",
+                    payer,
                     "recipient_account_id",
-                    "recipient_bank_cid",
+                    recipient,
                     "transfer_amount",
                     "fee_amount",
                 ],
@@ -372,7 +378,7 @@ where
                 return Err("PaymentSettled 字段格式非法".into());
             }
             fees.push(crate::guard::runtime_policy::FeeEvent::Settled {
-                recipient_bank_cid: composite_field(fields, "recipient_bank_cid")
+                recipient_offbank_cid: composite_field(fields, recipient)
                     .and_then(bytes)
                     .ok_or("PaymentSettled 收款行 CID 格式非法")?,
                 transfer_amount: composite_field(fields, "transfer_amount")
@@ -756,19 +762,19 @@ fn decode_body(
     body.iter().map(|opaque| schema.fee(opaque)).collect()
 }
 
-fn offchain_fee(amount: u128, rate_units: u32) -> u128 {
+fn offbank_fee(amount: u128, rate_units: u32) -> u128 {
     // rate_units 每单位为 0.01%；加 5_000 后按万分比四舍五入，最低 1 分。 / rate_units is 0.01% per unit; after adding 5_000, round up by 10,000 points, with a minimum of 1 point.
     amount
         .saturating_mul(u128::from(rate_units))
         .saturating_add(5_000)
         .checked_div(10_000)
         .unwrap_or_default()
-        .max(genesis::core_const::OFFCHAIN_MIN_FEE)
+        .max(genesis::core_const::OFFBANK_MIN_FEE)
 }
 
 fn check_rate_value(rate: u32) -> Result<(), String> {
     // 制度只冻结最高费率，不冻结费率下限；0% 仍按每笔最低 1 分收费。 / The system only freezes the highest rate, not the lower limit of the rate; 0% is still charged at a minimum of 1 point per transaction.
-    if rate > OFFCHAIN_MAX_RATE_UNITS {
+    if rate > OFFBANK_MAX_RATE_UNITS {
         return Err(format!("清算行费率 {rate} 超过固定上限 0.1%"));
     }
     Ok(())
@@ -779,7 +785,7 @@ fn check_max_rate(raw: Option<Vec<u8>>) -> Result<(), String> {
         // ValueQuery 的缺省 0 表示采用节点固定上限 0.1%。 / The default 0 of ValueQuery means that the node fixed upper limit is 0.1%.
         return Ok(());
     };
-    let rate: u32 = decode_exact(&raw, "Offchain::MaxL2FeeRateBp")?;
+    let rate: u32 = decode_exact(&raw, "Offbank::MaxL2FeeRateBp")?;
     if rate != 0 {
         check_rate_value(rate)?;
     }
@@ -792,20 +798,20 @@ fn settlement_rate_key(metadata: &[u8], cid: &[u8]) -> Result<Vec<u8>, String> {
         RuntimeMetadata::V14(m) => m
             .pallets
             .into_iter()
-            .filter(|p| matches!(p.name.as_str(), "Offchain" | "OffchainTransaction"))
-            .map(|p| p.storage.map(|s| s.prefix))
+            .filter(|p| p.index == 19 || p.name == "Offbank")
+            .map(|p| p.storage.filter(|s| p.index == 19 && s.prefix == p.name && matches!(p.name.as_str(), "Offbank" | runtime::OFFBANK_PREVIOUS_NAME | runtime::OFFBANK_FROZEN_NAME)).map(|s| s.prefix))
             .collect(),
         RuntimeMetadata::V15(m) => m
             .pallets
             .into_iter()
-            .filter(|p| matches!(p.name.as_str(), "Offchain" | "OffchainTransaction"))
-            .map(|p| p.storage.map(|s| s.prefix))
+            .filter(|p| p.index == 19 || p.name == "Offbank")
+            .map(|p| p.storage.filter(|s| p.index == 19 && s.prefix == p.name && matches!(p.name.as_str(), "Offbank" | runtime::OFFBANK_PREVIOUS_NAME | runtime::OFFBANK_FROZEN_NAME)).map(|s| s.prefix))
             .collect(),
         RuntimeMetadata::V16(m) => m
             .pallets
             .into_iter()
-            .filter(|p| matches!(p.name.as_str(), "Offchain" | "OffchainTransaction"))
-            .map(|p| p.storage.map(|s| s.prefix))
+            .filter(|p| p.index == 19 || p.name == "Offbank")
+            .map(|p| p.storage.filter(|s| p.index == 19 && s.prefix == p.name && matches!(p.name.as_str(), "Offbank" | runtime::OFFBANK_PREVIOUS_NAME | runtime::OFFBANK_FROZEN_NAME)).map(|s| s.prefix))
             .collect(),
         _ => return Err("费用metadata版本不受支持".into()),
     };
@@ -815,7 +821,7 @@ fn settlement_rate_key(metadata: &[u8], cid: &[u8]) -> Result<Vec<u8>, String> {
     Ok(storage_key::rate_in(prefix.as_bytes(), cid))
 }
 
-/// 校验普通区块实际产生的固定链上费用和链下清算费用。 / Check the fixed on-chain expenses and off-chain settlement costs actually generated by ordinary blocks.
+/// 校验普通区块实际产生的固定链上费用和链下清算费用。
 /// 历史定额只由父metadata解释；当前路径统一使用本链收费公式和已验收资产精度。 / Historical flat fees are interpreted only from parent metadata; current fees use the local policy and verified asset precision.
 fn crosschain_fee(issuer:[u8;32],amount:u128,read:&impl Fn(&[u8])->Option<Vec<u8>>,metadata:&[u8])->Result<u128,String>{
     let meta=nodeclient::codec::decode_runtime_metadata(metadata)?;
@@ -919,7 +925,7 @@ where
 
     for record in &events {
         let crate::guard::runtime_policy::FeeEvent::Settled {
-            recipient_bank_cid,
+            recipient_offbank_cid,
             transfer_amount,
             fee_amount,
         } = record
@@ -928,12 +934,12 @@ where
         };
         let raw = read_post(&settlement_rate_key(
             parent_metadata,
-            recipient_bank_cid.as_slice(),
+            recipient_offbank_cid.as_slice(),
         )?)
         .ok_or("链下清算结果缺少收款方清算行费率")?;
-        let rate: u32 = decode_exact(&raw, "Offchain::L2FeeRateBp")?;
+        let rate: u32 = decode_exact(&raw, "Offbank::L2FeeRateBp")?;
         check_rate_value(rate)?;
-        let expected = offchain_fee(*transfer_amount, rate);
+        let expected = offbank_fee(*transfer_amount, rate);
         if *fee_amount != expected {
             return Err(format!(
                 "链下清算手续费错误:期望 {expected} 分,实际 {fee_amount} 分"
@@ -943,7 +949,7 @@ where
     Ok(())
 }
 
-/// 校验本块触及的清算行费率状态；全局上限永久不得超过 0.1%。 / Check the rate status of the clearing bank touched by this block; the global upper limit shall not exceed 0.1% permanently.
+/// 校验本块触及的清算行费率状态；全局上限永久不得超过 0.1%。
 pub(crate) fn check_transition<F>(
     delta: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     read_post: F,
@@ -952,13 +958,13 @@ where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
 {
     // 历史前缀仅用于校验既存原始状态；不承接当前业务读写或提供旧名回退。 / The historical prefix is only used to check the existing original state; it does not undertake the current business reading and writing or provide the old name return.
-    for pallet in [OFFCHAIN_PALLET, b"OffchainTransaction".as_slice()] {
+    for pallet in [OFFBANK_PALLET, runtime::OFFBANK_FROZEN_NAME.as_bytes(), runtime::OFFBANK_PREVIOUS_NAME.as_bytes()] {
         check_max_rate(read_post(&storage_key::prefix_in(
             pallet,
-            OFFCHAIN_MAX_RATE,
+            OFFBANK_MAX_RATE,
         )))?;
-        let rate_prefix = storage_key::prefix_in(pallet, OFFCHAIN_RATE);
-        let proposed_prefix = storage_key::prefix_in(pallet, OFFCHAIN_RATE_PROPOSED);
+        let rate_prefix = storage_key::prefix_in(pallet, OFFBANK_RATE);
+        let proposed_prefix = storage_key::prefix_in(pallet, OFFBANK_RATE_PROPOSED);
         for key in delta.keys() {
             if key.starts_with(&rate_prefix) {
                 if let Some(raw) = read_post(key) {
@@ -975,21 +981,21 @@ where
     Ok(())
 }
 
-/// 校验 runtime 升级时的清算行费率存量。 / Check the clearing line rate inventory when the runtime is upgraded.
+/// 校验 runtime 升级时的清算行费率存量。
 pub(crate) fn check_imported_state<'a, I>(entries: I) -> Result<(), String>
 where
     I: IntoIterator<Item = (&'a Vec<u8>, &'a Vec<u8>)>,
 {
     let state = entries.into_iter().collect::<BTreeMap<_, _>>();
     // 包括旧区块保留的原始键；每个实际值均校验，不以一个前缀替代另一个。 / Including the original keys retained by the old block; each actual value is checked, and one prefix is not replaced by another.
-    for pallet in [OFFCHAIN_PALLET, b"OffchainTransaction".as_slice()] {
+    for pallet in [OFFBANK_PALLET, runtime::OFFBANK_FROZEN_NAME.as_bytes(), runtime::OFFBANK_PREVIOUS_NAME.as_bytes()] {
         check_max_rate(
             state
-                .get(&storage_key::prefix_in(pallet, OFFCHAIN_MAX_RATE))
+                .get(&storage_key::prefix_in(pallet, OFFBANK_MAX_RATE))
                 .map(|raw| (*raw).clone()),
         )?;
-        let rate_prefix = storage_key::prefix_in(pallet, OFFCHAIN_RATE);
-        let proposed_prefix = storage_key::prefix_in(pallet, OFFCHAIN_RATE_PROPOSED);
+        let rate_prefix = storage_key::prefix_in(pallet, OFFBANK_RATE);
+        let proposed_prefix = storage_key::prefix_in(pallet, OFFBANK_RATE_PROPOSED);
         for (key, raw) in &state {
             if key.starts_with(&rate_prefix) {
                 check_rate_value(decode_exact(raw, "清算行费率")?)?;
@@ -1163,16 +1169,16 @@ where
 
 pub mod storage_key {
     use super::*;
-    use crate::guard::runtime_policy::OFFCHAIN_MAX_RATE;
-    use crate::guard::runtime_policy::OFFCHAIN_PALLET;
-    use crate::guard::runtime_policy::OFFCHAIN_RATE;
-    use crate::guard::runtime_policy::OFFCHAIN_RATE_PROPOSED;
+    use crate::guard::runtime_policy::OFFBANK_MAX_RATE;
+    use crate::guard::runtime_policy::OFFBANK_PALLET;
+    use crate::guard::runtime_policy::OFFBANK_RATE;
+    use crate::guard::runtime_policy::OFFBANK_RATE_PROPOSED;
     use crate::guard::runtime_policy::SYSTEM_EVENTS;
     use sp_crypto_hashing::blake2_128;
     use sp_crypto_hashing::twox_128;
 
     fn prefix(item: &[u8]) -> Vec<u8> {
-        prefix_in(OFFCHAIN_PALLET, item)
+        prefix_in(OFFBANK_PALLET, item)
     }
 
     pub(super) fn prefix_in(pallet: &[u8], item: &[u8]) -> Vec<u8> {
@@ -1184,26 +1190,26 @@ pub mod storage_key {
     }
 
     pub fn rate_prefix() -> Vec<u8> {
-        prefix(OFFCHAIN_RATE)
+        prefix(OFFBANK_RATE)
     }
 
     pub fn proposed_prefix() -> Vec<u8> {
-        prefix(OFFCHAIN_RATE_PROPOSED)
+        prefix(OFFBANK_RATE_PROPOSED)
     }
 
     pub fn max_rate() -> Vec<u8> {
-        prefix(OFFCHAIN_MAX_RATE)
+        prefix(OFFBANK_MAX_RATE)
     }
 
-    pub fn rate(bank_cid: &[u8]) -> Vec<u8> {
-        rate_in(OFFCHAIN_PALLET, bank_cid)
+    pub fn rate(offbank_cid: &[u8]) -> Vec<u8> {
+        rate_in(OFFBANK_PALLET, offbank_cid)
     }
 
-    pub(super) fn rate_in(pallet: &[u8], bank_cid: &[u8]) -> Vec<u8> {
+    pub(super) fn rate_in(pallet: &[u8], offbank_cid: &[u8]) -> Vec<u8> {
         // CID键使用所属块storage前缀及原BoundedVec SCALE。 / The CID key uses the block storage prefix and the original BoundedVec SCALE.
-        let encoded = bank_cid.to_vec().encode();
+        let encoded = offbank_cid.to_vec().encode();
         [
-            prefix_in(pallet, OFFCHAIN_RATE),
+            prefix_in(pallet, OFFBANK_RATE),
             blake2_128(&encoded).to_vec(),
             encoded,
         ]

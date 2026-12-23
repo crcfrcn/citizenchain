@@ -276,6 +276,7 @@ pub fn get_transfer_result(tx_hash: String, cursor: u32) -> Result<serde_json::V
 pub async fn get_transaction_history(
     app: tauri::AppHandle,
     cursor: Option<crate::types::TransactionCursor>,
+    after_block: Option<u32>,
 ) -> Result<crate::types::TransactionHistory, String> {
     if !nodecontrol::identity::current_status(&app)?.running {
         return Err("节点未运行".into());
@@ -284,7 +285,7 @@ pub async fn get_transaction_history(
     let accounts = store.wallets.into_iter().map(|wallet| wallet.account_id).collect::<Vec<_>>();
     tauri::async_runtime::spawn_blocking(move || {
         let value = nodedesktop::rpc::rpc_post(
-            "transaction_getHistory", serde_json::json!([accounts, cursor]),
+            "transaction_getHistory", serde_json::json!([accounts, cursor, after_block.unwrap_or(0)]),
             std::time::Duration::from_secs(45), nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE,
         )?;
         serde_json::from_value(value).map_err(|error| format!("交易记录响应无效：{error}"))

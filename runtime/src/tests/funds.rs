@@ -651,41 +651,62 @@ mod fees {
                 );
             assert_eq!(unauthorized, genesis::core_const::FeeRoute::Reject);
 
-            let clearing_bank = &genesis::cid::country::country_ch::COUNTRY_CH[0];
+            let offbank_fixture = &genesis::cid::country::country_ch::COUNTRY_CH[0];
             fixture_fixed_role_wallets(
-                clearing_bank.cid_number,
+                offbank_fixture.cid_number,
                 entitybase::roles::ROLE_CODE_DIRECTOR,
-                &fixture_seat_wallets(clearing_bank.cid_number),
+                &fixture_seat_wallets(offbank_fixture.cid_number),
             );
-            let clearing_admin = AccountId::new(fixture_seat_wallets(clearing_bank.cid_number)[0]);
-            let offchain_call = RuntimeCall::Offchain(offchain::pallet::Call::submit_offchain_batch {
-                actor_cid_number: clearing_bank
+            let offbank_admin = AccountId::new(fixture_seat_wallets(offbank_fixture.cid_number)[0]);
+            let offbank_call = RuntimeCall::Offbank(offbank::Call::settle {
+                actor_cid_number: offbank_fixture
                     .cid_number
                     .as_bytes()
                     .to_vec()
                     .try_into()
-                    .expect("clearing bank CID fits"),
+                    .expect("offbank CID fits"),
                 actor_role_code: entitybase::roles::ROLE_CODE_DIRECTOR
                     .to_vec()
                     .try_into()
                     .expect("director role fits"),
-                institution_account_id: AccountId::new(clearing_bank.main_account),
-                batch_seq: 1,
+                institution_account_id: AccountId::new(offbank_fixture.main_account),
+                batch_seq: 1, batch_hash: Default::default(),
                 batch: Default::default(),
                 batch_signature: Default::default(),
             });
-            let offchain_kind =
+            let offbank_kind =
                 <RuntimeFeeRouter as CallFeeRoute<AccountId, RuntimeCall, Balance>>::fee_route(
-                    &clearing_admin,
-                    &offchain_call,
+                    &offbank_admin,
+                    &offbank_call,
                 );
             assert_eq!(
-                offchain_kind,
-                genesis::core_const::FeeRoute::Offchain {
+                offbank_kind,
+                genesis::core_const::FeeRoute::Offbank {
                     fee_amount: 0,
-                    payer_account_id: genesis::core_const::OffchainFeePayer::BatchItemPayers,
+                    payer_account_id: genesis::core_const::OffbankFeePayer::BatchItemPayers,
                 }
             );
+
+            // 费用路由只报告链下收入，不产生第二次外层扣费。
+            let mut nonempty = offbank_call.clone();
+            let item = offbank::Item {
+                recipient_subject: offbank::Recipient::Institution(test_cid_number(COUNTRY_CB[0].cid_number.as_bytes())),
+                recipient_account_id: AccountId::new(COUNTRY_CB[0].pay_account),
+                amount: 700_000,
+                fee: 12_000,
+            };
+            if let RuntimeCall::Offbank(offbank::Call::settle { batch, .. }) = &mut nonempty {
+                batch.try_push(item.clone()).unwrap();
+            }
+            let quote = |call: &RuntimeCall| <RuntimeFeeRouter as CallFeeRoute<AccountId, RuntimeCall, Balance>>::fee_route(&offbank_admin, call);
+            assert_eq!(quote(&nonempty), genesis::core_const::FeeRoute::Offbank {
+                fee_amount: 12_000,
+                payer_account_id: genesis::core_const::OffbankFeePayer::BatchItemPayers,
+            });
+            if let RuntimeCall::Offbank(offbank::Call::settle { batch, .. }) = &mut nonempty {
+                batch.try_push(offbank::Item {fee:u128::MAX,..item}).unwrap();
+            }
+            assert_eq!(quote(&nonempty),genesis::core_const::FeeRoute::Reject);
 
             let unknown_balances_call =
                 RuntimeCall::Balances(pallet_balances::Call::upgrade_accounts {
@@ -814,7 +835,6 @@ mod fees {
             let who: AccountId = signer1.into_account();
             let admin2: AccountId = MultiSigner::from(p2.public()).into_account();
 
-            let beneficiary_account_id = AccountId::new([78u8; 32]);
             let admins: personal::pallet::AdminsOf<Runtime> = vec![who.clone(), admin2.clone()]
                 .into_iter()
                 .map(|account_id| personal::Admin {
@@ -907,28 +927,29 @@ mod fees {
     }
 
     #[test]
-    fn clearing_withdraw_quotes_the_reserve_at_execution_without_enabling_dispatch() {
+    fn offbank_withdraw_requires_open_account() {
         use onchain::CallFeeRoute;
         use genesis::core_const::{FeeRoute, FeeTiming};
-
         new_test_ext().execute_with(|| {
             let signer = ordinary_account();
-            let call = RuntimeCall::Offchain(offchain::pallet::Call::withdraw { amount: 1_000 });
-            assert_eq!(
-                RuntimeFeeRouter::fee_route(&signer, &call),
-                FeeRoute::Reject
-            );
-
-            let bank: offchain::InstitutionCidNumber =
+            let offbank: offbank::InstitutionCidNumber =
                 b"GD001-SCB05-000000002-2026".to_vec().try_into().unwrap();
+            let call = RuntimeCall::Offbank(offbank::Call::withdraw {
+                offbank_cid: offbank.clone(), amount: 1_000,
+                approval: offbank::Approval {
+                    deposit_id: 1, withdraw_id: 1, max_fee: 10, expires_at: 10,
+                    actor_role_code: Default::default(), signer: signer.clone(), signature: vec![0; 64].try_into().unwrap(),
+                },
+            });
+            assert_eq!(RuntimeFeeRouter::fee_route(&signer, &call), FeeRoute::Reject);
             let name: privateentity::AccountNameOf<Runtime> =
-                offchain::bank_check::ACCOUNT_NAME_CLEARING
+                offbank::offbank_check::ACCOUNT_NAME_CLEARING
                     .to_vec()
                     .try_into()
                     .unwrap();
             let source = clearing_account();
             privateentity::InstitutionAccounts::<Runtime>::insert(
-                &bank,
+                &offbank,
                 &name,
                 privateentity::InstitutionAccountInfo {
                     account_id: source.clone(),
@@ -936,7 +957,7 @@ mod fees {
                     created_at: 1,
                 },
             );
-            offchain::UserBank::<Runtime>::insert(&signer, bank);
+            offbank::Accounts::<Runtime>::insert(offbank, &signer, offbank::Account::default());
             assert_eq!(
                 RuntimeFeeRouter::fee_route(&signer, &call),
                 FeeRoute::Onchain {
@@ -945,7 +966,7 @@ mod fees {
                     timing: FeeTiming::Execution,
                 }
             );
-            assert!(!RuntimeCallFilter::contains(&call));
+            assert!(RuntimeCallFilter::contains(&call));
         });
     }
 
@@ -1141,4 +1162,102 @@ mod fees {
             )));
         });
     }
+}
+
+#[test]
+fn offbank_protects_first_personal_credit_and_checks_institution_destination() {
+    use offbank::offbank_check::CidAccountQuery;
+    new_test_ext().execute_with(|| {
+        let wallet = AccountId::new([0xce; 32]);
+        let cid = fixture_person(&wallet, "CTZN");
+        let pay = AccountId::new(genesis::accounts::derive_personal_pay_account(&cid, CC58Prefix::get()).unwrap());
+        let subject = offbank::Recipient::Person(cid.clone());
+        assert!(!MultisigCidAccountQuery::accept_pay_account(&subject, &wallet));
+        assert!(MultisigCidAccountQuery::accept_pay_account(&subject, &pay));
+        assert_eq!(citizenpay::PersonalRecipientsByAccount::<Runtime>::get(&pay), Some(cid));
+        assert!(!RuntimeInstitutionAsset::can_spend(&pay, InstitutionAssetAction::L3DepositIn));
+        let offbank = &COUNTRY_CB[0];
+        let institution = offbank::Recipient::Institution(test_cid_number(offbank.cid_number.as_bytes()));
+        assert!(MultisigCidAccountQuery::accept_pay_account(&institution, &AccountId::new(offbank.pay_account)));
+        assert!(!MultisigCidAccountQuery::accept_pay_account(&institution, &AccountId::new(offbank.main_account)));
+    });
+}
+
+#[test]
+fn offbank_requires_registered_joint_stock_or_direct_branch() {
+    use offbank::offbank_check::{CidAccountQuery, ACCOUNT_NAME_MAIN, ACCOUNT_NAME_CLEARING};
+    use privateentity::{AccountNameOf, CidNumberOf, Institutions, InstitutionRegistrarByCid,
+        InstitutionAccounts, AccountRegisteredCid, RegisteredParent, SelfRegistrations};
+    new_test_ext().execute_with(|| {
+        let office: CidNumberOf<Runtime> = b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap();
+        let offbank = |kind: &str, id: u8| {
+            let cid: CidNumberOf<Runtime> = real_cid_number(kind, kind, "1").try_into().unwrap();
+            let info: privateentity::InstitutionInfoOf<Runtime> = entitybase::InstitutionInfo {
+                institution_code: kind.as_bytes().try_into().unwrap(), created_at: 1,
+                full_name: Default::default(), short_name: Default::default(),
+                full_name_zh: Default::default(), short_name_zh: Default::default(),
+                full_name_en: Default::default(), short_name_en: Default::default(),
+                town_code: Default::default(), legal_representative: None,
+            };
+            Institutions::<Runtime>::insert(&cid, info);
+            InstitutionRegistrarByCid::<Runtime>::insert(&cid, &office);
+            for (i, name) in [ACCOUNT_NAME_MAIN, ACCOUNT_NAME_CLEARING].into_iter().enumerate() {
+                let account_id = AccountId::new([id+i as u8;32]);
+                let name: AccountNameOf<Runtime> = name.to_vec().try_into().unwrap();
+                InstitutionAccounts::<Runtime>::insert(&cid, &name, entitybase::InstitutionAccountInfo {
+                    account_id: account_id.clone(), initial_balance: 0, created_at: 1,
+                });
+                AccountRegisteredCid::<Runtime>::insert(account_id, entitybase::RegisteredInstitution {
+                    cid_number: cid.clone(), account_name: name,
+                });
+            }
+            (cid, AccountId::new([id;32]))
+        };
+        let eligible = MultisigCidAccountQuery::is_offbank_eligible;
+        let (company, main) = offbank("SFGF", 101);
+        let (branch, sub) = offbank("UNIN", 103);
+        let (other, ordinary) = offbank("SFLP", 105);
+        assert!(eligible(&main));
+        assert!(!eligible(&ordinary));
+        assert!(!eligible(&sub));
+        RegisteredParent::<Runtime>::insert(&branch, other);
+        assert!(!eligible(&sub));
+        RegisteredParent::<Runtime>::insert(&branch, &company);
+        assert!(eligible(&sub));
+        SelfRegistrations::<Runtime>::insert(&company, None::<CidNumberOf<Runtime>>);
+        assert!(!eligible(&main) && !eligible(&sub));
+        SelfRegistrations::<Runtime>::remove(&company);
+        SelfRegistrations::<Runtime>::insert(&branch, Some(company.clone()));
+        assert!(!eligible(&sub));
+        AccountRegisteredCid::<Runtime>::remove(AccountId::new([102;32]));
+        assert!(!eligible(&main));
+    });
+}
+
+#[test]
+fn offbank_operating_fee_charges_only_the_reserve() {
+    use frame_support::traits::fungible::Mutate;
+    use genesis::core_const::OnchainFeeCharger;
+    new_test_ext().execute_with(|| {
+        register_clearing_account();
+        let source = clearing_account();
+        let pay = reserved_pay_account();
+        let before = Balances::set_balance(&source, offbank::solvency::MIN_CAPITAL);
+        let untouched = Balances::free_balance(&pay);
+        let charged =
+            <Runtime as offbank::Config>::OnchainFeeCharger::charge(&source, 1, false).unwrap();
+        assert_eq!(charged, 10);
+        assert_eq!(Balances::free_balance(&source), before - charged);
+        assert_eq!(Balances::free_balance(&pay), untouched);
+        assert_eq!(
+            System::events()
+                .iter()
+                .filter(|record| matches!(&record.event,
+            RuntimeEvent::Onchain(onchain::pallet::Event::FeePaid {account_id,fee})
+                if account_id == &source && *fee == charged))
+                .count(),
+            1
+        );
+        assert!(!offbank::solvency::can_withdraw(before - charged, 0, 1));
+    });
 }

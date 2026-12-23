@@ -138,7 +138,7 @@ impl Runtime {
             .map_err(|_| "Voyant 数据库配置无效")?;
         connection
             .query_pairs_mut()
-            .append_pair("options", "-csearch_path=module_voyant,pg_catalog");
+            .append_pair("options", "-csearch_path=public,pg_catalog");
 
         let listener =
             TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|_| "Voyant 回环监听不可用")?;

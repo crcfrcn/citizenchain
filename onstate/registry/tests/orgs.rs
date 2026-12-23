@@ -29,8 +29,8 @@ macro_rules! registry_orgs_tests {
             let ctx = AdminAuthContext {
                 private_application: false,
                 wallet_epoch: "1".into(),
-                person_cid: onstate::testing::person_cid(),
-                roles: vec![onstate::authentication::login::AdminRole { code: "CITY_REGISTRY_COMMISSIONER".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
+                person_cid: nodeon::testing::person_cid(),
+                roles: vec![nodeon::authentication::login::AdminRole { code: "CITY_REGISTRY_COMMISSIONER".into(), province: Some("贵州省".into()), city: Some("绥阳市".into()), town: None }],
                 account_id: format!("0x{}", "11".repeat(32)),
                 institution_cid_number: format!(
                     "GZ018-CREG{}-000000001-2026",

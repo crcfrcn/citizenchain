@@ -4,6 +4,12 @@ use codec::{Decode, Encode};
 use sp_core::{sr25519, Pair, H256};
 
 fn main() {
+    // 宿主付款用同版 Runtime 的公开元数据，不生成或输出签名材料。
+    if std::env::args().nth(1).as_deref() == Some("--metadata-only") {
+        let metadata = runtime::Runtime::metadata_at_version(16).expect("V16 metadata");
+        println!("0x{}", hex::encode(metadata.as_slice()));
+        return;
+    }
     let child = [7u8; 32];
     let public = mldsa::public_key(&child);
     let account = mldsa::account_id(&public);

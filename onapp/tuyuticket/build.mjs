@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, readdir, rename, rm } from 'node:fs/promises';
 import { join, resolve, basename, isAbsolute, delimiter, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { checkout, runner, workDirectory } from '../platform/frappe/build.mjs';
+import { checkout, runner, workDirectory } from '../src/frappe/build.mjs';
 
 const lock = JSON.parse(readFileSync(join(import.meta.dirname, 'sources.lock.json'), 'utf8'));
 export const runtimeScripts = false;

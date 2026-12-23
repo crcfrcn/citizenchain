@@ -33,7 +33,7 @@ pub enum RegistryError {
 #[serde(rename_all = "snake_case")]
 pub enum ActionKind {
     ChainCall,
-    OffchainSign,
+    OffbankSign,
     HashOnly,
 }
 
@@ -42,11 +42,10 @@ pub enum ActionKind {
 #[serde(rename_all = "snake_case")]
 pub enum SigningCategory {
     ChainTx,
-    OffchainAuth,
+    OffbankAuth,
     CitizenIdentity,
     OnstateConfirm,
     RoleAccess,
-    ClearingDecrypt,
     RuntimeUpgrade,
     SquareAccount,
     CitizenOccupy,
@@ -712,6 +711,14 @@ pub fn export_registry_dart() -> Result<String, RegistryError> {
             dart_string(&action.action_key),
             dart_string(&action.action_label_zh)
         ));
+    }
+    out.push_str("  };\n\n");
+
+    // 按动作声明原序导出必需审阅字段，消费端无需重复维护清单。
+    out.push_str("  static const Map<int, List<String>> requiredFieldsByCode = {\n");
+    for action in &actions {
+        let keys = action.required_fields.iter().map(|key| dart_string(key)).collect::<Vec<_>>();
+        out.push_str(&format!("    {}: [{}],\n", dart_action_code(action.action_code), keys.join(", ")));
     }
     out.push_str("  };\n\n");
 

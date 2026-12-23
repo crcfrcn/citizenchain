@@ -14,17 +14,10 @@ use codec::Encode;
 use runtime::opaque::Block;
 
 use sc_consensus_pow::MiningHandle;
-use sc_consensus_pow::PowAlgorithm;
-
-use sc_network::NetworkBackend as _;
-
-use sp_api::Core as _;
-use sp_api::Metadata as _;
 
 use sp_core::sr25519;
 
 use sp_keystore::Keystore;
-use sp_runtime::traits::Block as BlockT;
 
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::AtomicU64;

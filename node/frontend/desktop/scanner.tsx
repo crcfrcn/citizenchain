@@ -1,3 +1,4 @@
+import {WindowNotice} from './MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 管理桌面二维码扫描及地址码识别弹窗。 / Manage desktop QR code scanning and address code recognition pop-up windows.
@@ -65,7 +66,7 @@ export function QrScanner({ onScan, onError }: ScannerProps) {
       <div className="qr-scanner-overlay">
         {ready ? <div className="qr-scanner-frame" /> : (
           <div className="qr-scanner-notice">
-            <p role="status">{cameraError ?? t("正在准备摄像头")}</p>
+            {cameraError ? <WindowNotice>{cameraError}</WindowNotice> : <p role="status">{t("正在准备摄像头")}</p>}
             {cameraError && (
               <button type="button" className="cancel-button" onClick={() => { session.current += 1; setCameraError(null); }}>
                 {t("重新打开相机")}</button>
@@ -120,7 +121,7 @@ export function AddressScanModal({ onResult, onClose }: AddressProps) {
       <div className="address-scan-modal" role="dialog" aria-modal="true" aria-label={t('扫描收款地址二维码')} onClick={(e) => e.stopPropagation()}>
         <p className="qr-instruction">{t("扫描收款地址二维码")}</p>
         <QrScanner key={scanKey} onScan={handleScan} onError={handleError} />
-        {error && <p className="address-scan-error">{t(error ?? '')}</p>}
+        {error && <WindowNotice>{t(error ?? '')}</WindowNotice>}
       </div>
     </div>
   );

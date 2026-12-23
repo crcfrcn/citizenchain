@@ -26,7 +26,7 @@ pub const MODULE_CITIZENPAY: &[u8] = b"citizenpay";
 pub const ACTION_CITIZENPAY_OPERATE: u32 = 0;
 /// 机构公民付余额转账，机构自行授权发起及表决岗位。
 pub const ACTION_CITIZENPAY_ORGOUT: u32 = 4;
-pub const MODULE_OFFCHAIN: &[u8] = b"offchain";
+pub const MODULE_OFFBANK: &[u8] = b"offbank";
 pub const MODULE_LEGISLATION_YUAN: &[u8] = b"leg-yuan";
 /// 公民身份业务的固定模块标签。 / Stable module tag for citizen identity actions.
 pub const MODULE_CITIZEN_IDENTITY: &[u8] = b"cit-id";
@@ -41,11 +41,11 @@ pub const ACTION_RESOLUTION_ISSUANCE: u32 = 0;
 pub const ACTION_RESOLUTION_DESTROY: u32 = 0;
 pub const ACTION_MULTISIG_TRANSFER: u32 = 0;
 pub const ACTION_SAFETY_FUND_TRANSFER: u32 = 1;
-pub const ACTION_OFFCHAIN_SUBMIT_BATCH: u32 = 34;
-pub const ACTION_OFFCHAIN_PROPOSE_FEE_RATE: u32 = 40;
-pub const ACTION_OFFCHAIN_REGISTER_BANK: u32 = 50;
-pub const ACTION_OFFCHAIN_UPDATE_BANK_ENDPOINT: u32 = 51;
-pub const ACTION_OFFCHAIN_UNREGISTER_BANK: u32 = 52;
+pub const ACTION_OFFBANK_SUBMIT_BATCH: u32 = 34;
+pub const ACTION_OFFBANK_PROPOSE_FEE_RATE: u32 = 40;
+// 清算行登记由机构系统岗位共同签署，不开放单岗位发起权限。
+pub const ACTION_OFFBANK_UPDATE_ENDPOINT: u32 = 51;
+// 注销和注册均须机构系统联署，不分配单岗位注销权。
 pub const ACTION_ENACT_LAW: u32 = 0;
 pub const ACTION_AMEND_LAW: u32 = 1;
 pub const ACTION_REPEAL_LAW: u32 = 2;

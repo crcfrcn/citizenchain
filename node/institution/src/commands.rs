@@ -1,5 +1,5 @@
 //! 读取准确机构的实体岗位与任职，账户余额仍由原独立入口提供。 / Read the physical position and position of the accurate institution, and the account balance is still provided by the original independent entrance.
-use crate::types::{EligibleClearingBankCandidate, InstitutionDetail, InstitutionProposalPage};
+use crate::types::{EligibleOffbankCandidate, InstitutionDetail, InstitutionProposalPage};
 use std::collections::BTreeMap;
 use tauri::AppHandle;
 #[tauri::command]
@@ -12,7 +12,7 @@ pub async fn get_institution_roles(
         return Err("节点未运行，不能核验岗位任职".into());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        let state = crate::storage::fetch_roles(&cid_number)?;
+        let state = crate::storage::display_roles(&cid_number, &nodeclient::query::fetch_finalized_head()?)?;
         if let Some(state) = &state {
             if expected_institution_code.as_deref().is_some_and(|code| {
                 genesis::cid::code::institution_code_from_str(code)
@@ -56,28 +56,28 @@ pub async fn get_account_balances(
     .map_err(|e| format!("account balances task failed: {e}"))?
 }
 
-/// 搜索资格白名单内的清算行候选机构(包含未激活,供"添加清算行"页选择)。 / Search for the liquidation line candidate institutions in the qualification white list (including inactive, for selection on the "Add Clearing Line" page).
+/// 搜索资格白名单内的清算行候选机构(包含未激活,供"添加清算行"页选择)。
 #[tauri::command]
-pub async fn search_eligible_clearing_banks(
+pub async fn search_eligible_offbanks(
     app: AppHandle,
     query: String,
     limit: Option<u32>,
-) -> Result<Vec<EligibleClearingBankCandidate>, String> {
+) -> Result<Vec<EligibleOffbankCandidate>, String> {
     let limit = limit.unwrap_or(20);
     tauri::async_runtime::spawn_blocking(move || {
-        crate::cid::search_eligible_clearing_banks(
+        crate::cid::search_eligible_offbanks(
             &query,
             limit,
             nodedesktop::cid::deployment(&app)?,
         )
     })
     .await
-    .map_err(|e| format!("search_eligible_clearing_banks task failed:{e}"))?
+    .map_err(|e| format!("search_eligible_offbanks task failed:{e}"))?
 }
 
 /// 链上查询某机构的多签信息。返回 `None` = 该 cid_number 链上尚未创建机构。 / Check the multi-sign information of an institution on the chain. Return `None` = No institutions have been created on the cid_number chain.
 #[tauri::command]
-pub async fn fetch_clearing_bank_institution_detail(
+pub async fn fetch_offbank_institution_detail(
     app: AppHandle,
     cid_number: String,
 ) -> Result<Option<InstitutionDetail>, String> {
@@ -89,12 +89,12 @@ pub async fn fetch_clearing_bank_institution_detail(
         crate::chain::fetch_institution_detail(&cid_number)
     })
     .await
-    .map_err(|e| format!("fetch_clearing_bank_institution_detail task failed:{e}"))?
+    .map_err(|e| format!("fetch_offbank_institution_detail task failed:{e}"))?
 }
 
 /// 机构提案分页查询。本阶段返回空列表占位。 / Institutional proposal paging query. At this stage, the empty list is returned to occupy the place.
 #[tauri::command]
-pub async fn fetch_clearing_bank_institution_proposals(
+pub async fn fetch_offbank_institution_proposals(
     app: AppHandle,
     cid_number: String,
     start_id: String,
@@ -111,5 +111,5 @@ pub async fn fetch_clearing_bank_institution_proposals(
         crate::chain::fetch_institution_proposals(&cid_number, start_id, page_size)
     })
     .await
-    .map_err(|e| format!("fetch_clearing_bank_institution_proposals task failed:{e}"))?
+    .map_err(|e| format!("fetch_offbank_institution_proposals task failed:{e}"))?
 }

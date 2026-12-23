@@ -13,7 +13,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-use super::{
+// 同一测试入口覆盖登记表生成逻辑与对外公开接口。
+#[path = "build.rs"]
+mod generator;
+
+use cc58::{
 	next_available_prefix, Cc58AddressFormat, Cc58AddressFormatRegistry, Token, TokenRegistry,
 	CHINA_PREFIX,
 };
@@ -79,8 +83,8 @@ fn serialized_entries_match_the_complete_registry_in_order_and_value() {
 	let source: serde_json::Value = serde_json::from_str(include_str!("../cc58.json")).unwrap();
 	let rows = source["registry"].as_array().unwrap();
 	assert_eq!(rows.len(), 195);
-	assert_eq!(super::REGISTRY.len(), rows.len());
-	for entry in &super::REGISTRY {
+	assert_eq!(cc58::REGISTRY.len(), rows.len());
+	for entry in &cc58::REGISTRY {
 		let expected = rows.iter().find(|row| row["id"] == entry.id).unwrap();
 		let actual = serde_json::to_value(entry).unwrap();
 		// Value 相等不检查键序，比较紧凑 JSON 字节才能同时锁住层级、顺序和值。 / Compact JSON bytes lock nesting, key order and values together.
@@ -98,7 +102,7 @@ fn serialized_entries_match_the_complete_registry_in_order_and_value() {
 /// 195条真实登记即国家身份金标，产品软件名不进入国家链标识。 / All real records are national identity goldens, independent of the software display name.
 #[test]
 fn every_country_has_canonical_network_identity() {
-	for entry in super::REGISTRY.iter() {
+	for entry in cc58::REGISTRY.iter() {
 		assert_eq!(entry.name, format!("CitizenChain{}", entry.properties.country_code));
 		assert_eq!(
 			entry.id,

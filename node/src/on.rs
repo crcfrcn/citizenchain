@@ -22,7 +22,196 @@ use tokio::{
     sync::{Semaphore, oneshot, watch},
     task::JoinSet,
 };
-use tauri::Manager;
+use tauri::{AppHandle, Manager};
+use tauri_plugin_autostart::ManagerExt;
+use nodedesktop::security::{national_data_dir, read_text, write_text_atomic};
+use serde::{Deserialize, Serialize};
+
+// 默认启动配置、安装监听和版本校验由节点统一管理，产品只提供各自的模块目录。
+pub(crate) const NODE_AUTOSTART: &str = "citizenchain";
+static SETTINGS: Mutex<()> = Mutex::new(());
+#[derive(Serialize)]
+pub(crate) struct ModuleAutostart {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) enabled: bool,
+    pub(crate) fixed: bool,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Settings {
+    pub(crate) autostart: BTreeSet<String>,
+}
+
+pub(crate) fn settings(path: &Path) -> Result<Settings, String> {
+    read_text(path)?.map_or_else(
+        || Ok(Settings::default()),
+        |contents| {
+            serde_json::from_str(&contents)
+                .map_err(|error| format!("模块自启设置无效: {error}"))
+        },
+    )
+}
+
+#[tauri::command]
+pub(crate) fn get_module_autostart(app: AppHandle) -> Result<Vec<ModuleAutostart>, String> {
+    let preferences = settings(&national_data_dir(&app)?.join("onapp.json"))?;
+    let node_enabled = app.autolaunch().is_enabled().unwrap_or_else(|error| {
+        eprintln!("[默认启动] 无法读取公民链登录项: {error}");
+        false
+    });
+    Ok(autostart_options(crate::onapp::catalog(&crate::onapp::bundled(&app)?)?, &preferences, node_enabled))
+}
+
+pub(crate) fn autostart_options(
+    modules: Vec<crate::onapp::Module>,
+    preferences: &Settings,
+    node_enabled: bool,
+) -> Vec<ModuleAutostart> {
+    let enabled = |id: &str| preferences.autostart.contains(id);
+    let mut options = modules
+        .into_iter()
+        .map(|module| ModuleAutostart {
+            enabled: enabled(&module.id),
+            id: module.id,
+            name: module.name,
+            fixed: false,
+        })
+        .collect::<Vec<_>>();
+    options.push(ModuleAutostart {
+        id: NODE_AUTOSTART.into(),
+        name: "公民链".into(),
+        enabled: node_enabled,
+        fixed: false,
+    });
+    options.extend(crate::onstate::MODULES.map(|(id, name, fixed)| ModuleAutostart {
+        id: id.into(),
+        name: name.into(),
+        enabled: fixed || enabled(id),
+        fixed,
+    }));
+    options
+}
+
+#[tauri::command]
+pub(crate) fn set_module_autostart(
+    app: AppHandle,
+    module_id: String,
+    enabled: bool,
+) -> Result<(), String> {
+    // 公民链的登录启动由操作系统管理。业务模块仍在节点就绪后按机构设置启动。
+    if module_id == NODE_AUTOSTART {
+        let _guard = SETTINGS.lock().map_err(|_| "无法获取默认启动设置锁")?;
+        let startup = app.autolaunch();
+        if startup.is_enabled().ok() != Some(enabled) {
+            if enabled {
+                startup.enable()
+            } else {
+                startup.disable()
+            }
+            .map_err(|error| error.to_string())?;
+        }
+        if startup.is_enabled().map_err(|error| error.to_string())? != enabled {
+            return Err("系统未应用公民链登录启动设置".into());
+        }
+        return Ok(());
+    }
+    match crate::onstate::MODULES.iter().find(|(id, _, _)| *id == module_id.as_str()) {
+        Some((_, _, true)) => return Err("公民付随节点启停".into()),
+        Some(_) => {}
+        None => {
+            crate::onapp::module(&crate::onapp::bundled(&app)?, &module_id)?;
+        }
+    }
+    let path = national_data_dir(&app)?.join("onapp.json");
+    // 自启设置的读改写独立串行，启动等待不占用设置锁。
+    let _guard = SETTINGS.lock().map_err(|_| "无法获取默认启动设置锁")?;
+    set_autostart(&path, module_id, enabled)
+}
+
+pub(crate) fn set_autostart(path: &Path, id: String, enabled: bool) -> Result<(), String> {
+    let mut preferences = settings(path)?;
+    if enabled {
+        preferences.autostart.insert(id);
+    } else {
+        preferences.autostart.remove(&id);
+    }
+    let json = serde_json::to_string(&preferences).map_err(|error| error.to_string())?;
+    write_text_atomic(path, &json)
+}
+
+pub(crate) fn default_modules(app: &AppHandle) -> Result<BTreeSet<String>, String> {
+    Ok(settings(&national_data_dir(app)?.join("onapp.json"))?.autostart)
+}
+
+pub(crate) fn version_dir(version: &str) -> Result<&str, String> {
+    nodecontrol::module::valid_selection(version).then_some(version).ok_or_else(|| "模块版本目录无效".into())
+}
+
+#[cfg(windows)]
+pub(crate) use nodecontrol::module::watch_local as listen_for_module_install;
+
+#[cfg(unix)]
+pub(crate) fn listen_for_module_install(
+    app: AppHandle,
+    id: String,
+    path: PathBuf,
+    install: fn(&AppHandle, &str, &str) -> Result<(), String>,
+) -> Result<(), String> {
+    use std::io::{BufRead, BufReader, Read, Write};
+    use std::os::unix::fs::FileTypeExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+
+    private::Directory::open(&path, true)?;
+    let socket = path.join("install");
+    match std::fs::symlink_metadata(&socket) {
+        Ok(meta) if meta.file_type().is_socket() => match UnixStream::connect(&socket) {
+            Ok(_) => return Err("已有节点监听模块安装".into()),
+            Err(error) if error.kind() == std::io::ErrorKind::ConnectionRefused => {
+                std::fs::remove_file(&socket).map_err(|e| e.to_string())?;
+            }
+            Err(error) => return Err(error.to_string()),
+        },
+        Ok(_) => return Err("模块安装套接字路径无效".into()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error.to_string()),
+    }
+    let listener = UnixListener::bind(&socket).map_err(|error| error.to_string())?;
+    std::thread::Builder::new()
+        .name("module-install".into())
+        .spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                if stream
+                    .set_read_timeout(Some(Duration::from_secs(3)))
+                    .is_err()
+                    || stream
+                        .set_write_timeout(Some(Duration::from_secs(3)))
+                        .is_err()
+                {
+                    continue;
+                }
+                let mut request = String::new();
+                let read = BufReader::new(&stream).take(82).read_line(&mut request);
+                let ack = match (read, request.strip_suffix('\n')) {
+                    (Ok(_), Some("status")) => {
+                        serde_json::json!({"ready": crate::on::current(crate::on::node_epoch())})
+                    }
+                    (Ok(_), Some(version)) => match nodecontrol::module::begin(&id).and_then(|_busy| install(&app, &id, version)) {
+                        Ok(()) => serde_json::json!({"installed": version}),
+                        Err(error) => serde_json::json!({"error": error}),
+                    },
+                    _ => serde_json::json!({"error": "模块安装请求无效"}),
+                };
+                let _ = writeln!(&mut stream, "{ack}");
+            }
+        })
+        .map_err(|error| error.to_string())?;
+    Ok(())
+}
+
+
 
 #[tauri::command]
 async fn check_application_updates(
@@ -75,6 +264,14 @@ pub fn run_desktop() {
         .manage(AppState(Mutex::new(
             nodecontrol::state::RuntimeState::default(),
         )))
+        .manage(nodeoffbank::commands::LedgerReader(|cid| {
+            // 只读当前已启动实例，注销预核不得引导创建数据库。
+            let url = DATABASE.lock().map_err(|_|"数据库实例不可用")?
+                .as_ref().map(onpsql::Cluster::maintenance_url)
+                .or_else(||std::env::var("DATABASE_URL").ok()).ok_or("本机数据库未启动")?;
+            if !onpsql::database_url_targets_local_host_only(&url)? {return Err("仅允许本机清算库".into());}
+            onpsql::Store::open(&url)?.offbank_reader(cid)
+        }))
         .manage(sc_consensus_grandpa::key::Host {
             verify_password: nodecontrol::password::verify_device_login_password,
             is_running: |app| {
@@ -100,8 +297,8 @@ pub fn run_desktop() {
             crate::onstate::set_onstate_host_key,
             crate::onstate::open_onstate_module,
             crate::onapp::get_onapp_modules,
-            crate::onapp::get_module_autostart,
-            crate::onapp::set_module_autostart,
+            get_module_autostart,
+            set_module_autostart,
             crate::onapp::open_onapp_module,
             nodecontrol::reward::get_reward_account,
             nodecontrol::reward::set_reward_account,
@@ -181,23 +378,24 @@ pub fn run_desktop() {
             nodeonchain::commands::get_transaction_history,
             nodeonchain::commands::get_transfer_policy,
             nodeonchain::commands::prepare_transfer,
-            // ─── 清算行 offchain tab ─── / ──— Clearing line offchain tab ───
-            nodeinstitution::commands::search_eligible_clearing_banks,
-            nodeoffchain::commands::query_clearing_bank_node_info,
-            nodeoffchain::commands::query_local_peer_id,
-            nodeoffchain::commands::test_clearing_bank_endpoint_connectivity,
-            nodeoffchain::commands::build_register_clearing_bank_request,
-            nodeoffchain::commands::submit_register_clearing_bank,
-            nodeoffchain::commands::build_update_clearing_bank_endpoint_request,
-            nodeoffchain::commands::submit_update_clearing_bank_endpoint,
-            nodeoffchain::commands::build_unregister_clearing_bank_request,
-            nodeoffchain::commands::submit_unregister_clearing_bank,
-            nodeoffchain::commands::build_clearing_decrypt_request,
-            nodeoffchain::commands::verify_clearing_decrypt,
-            nodeoffchain::commands::list_clearing_decrypt,
-            nodeoffchain::commands::lock_clearing_decrypt,
-            nodeinstitution::commands::fetch_clearing_bank_institution_detail,
-            nodeinstitution::commands::fetch_clearing_bank_institution_proposals
+            // ─── 清算行 offbank tab ───
+            nodeinstitution::commands::search_eligible_offbanks,
+            nodeoffbank::commands::offbank_https_status,
+            nodeoffbank::commands::configure_offbank_https,
+            nodeoffbank::commands::query_offbank_node_info,
+            nodeoffbank::commands::query_local_peer_id,
+            nodeoffbank::commands::test_offbank_endpoint_connectivity,
+            nodeoffbank::commands::offbank_approval,
+            nodeoffbank::commands::offbank_exit_snapshot,
+            nodeoffbank::commands::offbank_result,
+            nodeoffbank::commands::build_register_offbank_request,
+            nodeoffbank::commands::submit_register_offbank,
+            nodeoffbank::commands::build_update_offbank_endpoint_request,
+            nodeoffbank::commands::submit_update_offbank_endpoint,
+            nodeoffbank::commands::build_unregister_offbank_request,
+            nodeoffbank::commands::submit_unregister_offbank,
+            nodeinstitution::commands::fetch_offbank_institution_detail,
+            nodeinstitution::commands::fetch_offbank_institution_proposals
         ])
         .setup(|app| {
             #[cfg(target_os = "linux")]
@@ -338,16 +536,14 @@ pub(crate) fn database_connection(app: &tauri::AppHandle) -> Result<String, Stri
     let mut state = DATABASE.lock().map_err(|_| "无法获取节点数据库实例")?;
     if state.is_none() {
         let base = nodedesktop::security::national_data_dir(app)?;
-        let port = std::env::var("ONSTATE_PG_PORT").unwrap_or_else(|_| "5433".into())
+        let port = std::env::var("ONPSQL_PORT").unwrap_or_else(|_| "5433".into())
             .parse::<u16>().map_err(|_| "PostgreSQL 端口无效")?;
         let cluster = onpsql::Cluster::start(onpsql::db::embedded::Config {
             bin, data: base.join("pgdata"), archive: Some(base.join("pg-wal-archive")), port,
         })?;
-        // 节点首次交付数据库连接时准备共用库，独立模块无需运行全局迁移。
-        onpsql::Store::open(&cluster.control_url(), true)?;
         *state = Some(cluster);
     }
-    state.as_ref().map(onpsql::Cluster::control_url).ok_or_else(|| "节点数据库实例未就绪".into())
+    state.as_ref().map(onpsql::Cluster::maintenance_url).ok_or_else(|| "节点数据库实例未就绪".into())
 }
 
 // 节点持有共用的 HTTPS、局域网 DNS 和运行期路由，证书及模块进程由各平台管理。
@@ -388,24 +584,36 @@ fn passkey_service(app: &tauri::AppHandle) -> Result<(
     PasskeyEntrance,
     impl std::future::Future<Output = io::Result<()>> + Send + 'static,
 ), String> {
-    let state = onstate::application_state(onpsql::Store::open(&database_connection(app)?, false)?)?;
+    let resources = app.path().resource_dir().map_err(|error| error.to_string())?;
+    nodeon::cid::china::configure_regions(resources.join("china.sqlite"))?;
+    let state = nodeon::application_state(onpsql::Store::open(&database_connection(app)?)?)?;
     let mut url = reqwest::Url::parse(&nodedesktop::rpc::local_rpc_http_url()?)
         .map_err(|_| "本机链 RPC TLS 入口无效")?;
     url.set_scheme("wss").map_err(|_| "链 RPC WSS 转换失败")?;
     let certificate = nodedesktop::tls::desktop_rpc_certificate().ok_or("桌面 RPC 证书尚未准备")?;
-    onstate::chain_url::configure_node_rpc(url.to_string(), certificate.to_vec())?;
+    nodeon::chain_url::configure_node_rpc(url.to_string(), certificate.to_vec())?;
     let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).map_err(|e| e.to_string())?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let authority = uuid::Uuid::new_v4().to_string();
-    let router = onstate::authentication::passkey::node_router(state, authority.clone());
+    let router = nodeon::authentication::passkey::node_router(state, authority.clone());
     let tls = axum_server::tls_rustls::RustlsConfig::from_config(nodedesktop::tls::desktop_tls_config()?);
-    let server = axum_server::from_tcp_rustls(listener, tls).map_err(|e| e.to_string())?;
+    // 自动启动来自普通系统线程。监听器只能在启用 I/O 的异步运行环境内转换。
+    let server = passkey_listener(listener, tls).map_err(|e| e.to_string())?;
     let handle = axum_server::Handle::new();
     let running = handle.clone();
     Ok((PasskeyEntrance { port, authority, handle }, async move {
         server.handle(running).serve(router.into_make_service()).await
     }))
+}
+
+fn passkey_listener(
+    listener: std::net::TcpListener,
+    tls: axum_server::tls_rustls::RustlsConfig,
+) -> io::Result<axum_server::Server<SocketAddr, axum_server::tls_rustls::RustlsAcceptor>> {
+    let runtime = tauri::async_runtime::handle();
+    let _entered = runtime.inner().enter();
+    axum_server::from_tcp_rustls(listener, tls)
 }
 
 pub(crate) fn node_epoch() -> u64 {
@@ -421,10 +629,12 @@ pub(crate) fn node_started(app: &tauri::AppHandle) {
     if let Err(error) = start_ingress(app, epoch) {
         let _ = nodedesktop::security::append_audit_log(app, "node_https", &error);
         eprintln!("[节点 HTTPS] {error}");
+        return;
     }
+    let _ = nodedesktop::security::append_audit_log(app, "node_https", "ready");
     let app = app.clone();
     tauri::async_runtime::spawn_blocking(move || {
-        let settings = crate::onapp::default_modules(&app).unwrap_or_else(|error| {
+        let settings = default_modules(&app).unwrap_or_else(|error| {
             eprintln!("[默认启动] {error}");
             BTreeSet::new()
         });
@@ -474,41 +684,38 @@ fn start_ingress(app: &tauri::AppHandle, epoch: u64) -> Result<(), String> {
     let (finished, done) = std::sync::mpsc::sync_channel(1);
     let shared = routes.clone();
     let desktop = app.clone();
-    let (passkey, service) = match passkey_service(app) {
-        Ok((entrance, service)) => (Some(entrance), Some(service)),
-        Err(error) => {
-            eprintln!("[节点 Passkey] {error}");
-            (None, None)
+    // 认证服务异常不能毒化公共入口锁，也不能终止两个平台的 HTTPS 转发。
+    let passkey = match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| passkey_service(app))) {
+        Ok(Ok((entrance, service))) => {
+            let owner = app.clone();
+            tauri::async_runtime::spawn(async move {
+                if let Err(error) = service.await {
+                    let _ = nodedesktop::security::append_audit_log(&owner, "node_passkey", &error.to_string());
+                }
+            });
+            Some(entrance)
+        }
+        failure => {
+            let error = match failure {
+                Ok(Err(message)) => message,
+                _ => "Passkey 初始化异常".to_string(),
+            };
+            let _ = nodedesktop::security::append_audit_log(app, "node_passkey", &error);
+            None
         }
     };
     tauri::async_runtime::spawn(async move {
         let result = async {
             let listener = TcpListener::from_std(listener)?;
-            let public = async {
-                let https = serve_https(listener, shared.clone(), stopped);
-                tokio::pin!(https);
-                tokio::select! {
-                    result = &mut https => result,
-                    _ = run_lan_dns(&desktop, shared) => https.await,
-                }
-            };
-            tokio::pin!(public);
+            let https = serve_https(listener, shared.clone(), stopped);
+            tokio::pin!(https);
             tokio::select! {
-                result = &mut public => result,
-                _ = async {
-                    match service {
-                        Some(service) => {
-                            if let Err(error) = service.await {
-                                eprintln!("[节点 Passkey] {error}");
-                            }
-                        }
-                        None => std::future::pending::<()>().await,
-                    }
-                } => public.await,
+                result = &mut https => result,
+                _ = run_lan_dns(&desktop, shared) => https.await,
             }
         }.await;
         if let Err(error) = result {
-            eprintln!("[节点 HTTPS] {error}");
+            let _ = nodedesktop::security::append_audit_log(&desktop, "node_https", &error.to_string());
         }
         let _ = finished.send(());
     });
@@ -778,6 +985,22 @@ mod https_tests {
     use super::*;
     use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
 
+    #[test]
+    fn desktop_passkey_listener_starts_on_plain_thread_and_releases_port() {
+        std::thread::spawn(|| {
+            assert!(tokio::runtime::Handle::try_current().is_err());
+            nodedesktop::tls::prepare_desktop_rpc_tls().unwrap();
+            let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+            listener.set_nonblocking(true).unwrap();
+            let address = listener.local_addr().unwrap();
+            let tls = axum_server::tls_rustls::RustlsConfig::from_config(nodedesktop::tls::desktop_tls_config().unwrap());
+            let server = passkey_listener(listener, tls).unwrap();
+            assert!(std::net::TcpListener::bind(address).is_err());
+            drop(server);
+            assert!(std::net::TcpListener::bind(address).is_ok());
+        }).join().unwrap();
+    }
+
     fn client_hello(host: &'static str) -> Vec<u8> {
         let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
             .with_safe_default_protocol_versions().expect("TLS versions")
@@ -853,9 +1076,11 @@ mod dns_tests {
     }
 
     #[tokio::test]
-    async fn udp_and_tcp_serve_only_the_eight_registered_domains() {
+    async fn udp_and_tcp_serve_only_the_nine_registered_domains() {
         let gold: DnsGold = serde_json::from_str(include_str!("tests/dns.json")).unwrap();
-        assert_eq!(gold.domains.len(), 8);
+        assert_eq!(gold.domains.len(), 9);
+        assert!(gold.domains.iter().any(|host|host=="offbank.crcfrcn.com"));
+        assert!(gold.outside.iter().any(|host|host=="offbanks.crcfrcn.com"));
         let port = if std::env::var_os("CITIZENCHAIN_TEST_BIND_DNS_53").is_some() { DNS_PORT } else { 0 };
         let (udp, tcp) = bind_dns(port).await.expect("node DNS listener");
         let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, udp.local_addr().unwrap().port());

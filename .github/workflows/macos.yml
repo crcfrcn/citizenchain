@@ -97,8 +97,8 @@ jobs:
           target/build/macos/cargo-target/release/incremental
           target/cache/macos/npm
           target/cache/macos/postgresql-*
-        key: &cacheKey citizenchain-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/platform/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: 'citizenchain-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/platform/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
+        key: &cacheKey citizenchain-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: 'citizenchain-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/src/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
     - name: 准备原生工具与固定版本依赖
       env: {MODULE_ID: "${{ inputs.module }}"}
       run: |
@@ -151,7 +151,7 @@ jobs:
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: "${{ runner.temp }}/tataku"
-        key: tuyu-desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/platform/frappe/sources.lock.json', 'onapp/tuyufood/ury.lock.json', 'scripts/config.mjs') }}
+        key: tuyu-desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/src/frappe/sources.lock.json', 'onapp/tuyufood/ury.lock.json', 'scripts/config.mjs') }}
     - name: 编译并归档指定模块
       if: ${{ inputs.module }}
       env:
@@ -224,13 +224,14 @@ jobs:
       run: |
         export ONSTATE_TEST_MODULE_ROOT="$CITIZENCHAIN_WORK_DIR/onstate-modules"
         export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay"]'
-        node --test --test-name-pattern='实际模块产物' onstate/platform/tests/structure.test.mjs
-        npm --prefix onstate/platform/frontend test -- -t '实际IIFE装载'
+        node --test --test-name-pattern='实际模块产物' onstate/src/tests/structure.test.mjs
+        npm --prefix onstate/src/frontend test -- -t '实际IIFE装载'
         npm --prefix node/frontend test
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
         export DYLD_FALLBACK_LIBRARY_PATH="$LIBCLANG_PATH:/usr/lib"
-        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onstate --lib
+        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p nodeon --lib
+        cargo --config config.toml test --locked --release -p onstate --bin onstate
     - name: 验收唯一签名安装包
       if: ${{ !inputs.module }}
       run: |

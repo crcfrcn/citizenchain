@@ -1,0 +1,14 @@
+{
+  "compilerOptions": {
+    "target":"ES2022", "module":"ESNext", "moduleResolution":"Bundler",
+    "jsx":"react-jsx", "strict":true, "noEmit":true, "skipLibCheck":true,
+    "paths": {
+      "react":["./node_modules/@types/react/index.d.ts"],
+      "react/jsx-runtime":["./node_modules/@types/react/jsx-runtime.d.ts"],
+      "antd":["./node_modules/antd"],
+      "@ant-design/icons":["./node_modules/@ant-design/icons"],
+      "@citizenchain/protocol":["../../../crates/protocol/web/index.ts"]
+    }
+  },
+  "include":["*.tsx"]
+}

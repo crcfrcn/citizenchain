@@ -6,8 +6,8 @@ use crate::guard::runtime_policy::check_block;
 use crate::guard::runtime_policy::check_max_rate;
 use crate::guard::runtime_policy::check_rate_value;
 use crate::guard::runtime_policy::decode_events;
-use crate::guard::runtime_policy::offchain_fee;
-use crate::guard::runtime_policy::OFFCHAIN_MAX_RATE_UNITS;
+use crate::guard::runtime_policy::offbank_fee;
+use crate::guard::runtime_policy::OFFBANK_MAX_RATE_UNITS;
 use frame_system::EventRecord;
 use runtime::RuntimeEvent;
 use sp_core::{sr25519, Pair as _};
@@ -102,8 +102,8 @@ fn node_fixed_fee_values_are_exact() {
     assert_eq!(genesis::core_const::calculate_onchain_fee(1), 10);
     assert_eq!(genesis::core_const::calculate_onchain_fee(50_000), 50);
     assert_eq!(genesis::core_const::FLAT_FEE, 100);
-    assert_eq!(genesis::core_const::OFFCHAIN_MIN_FEE, 1);
-    assert_eq!(offchain_fee(50_000, OFFCHAIN_MAX_RATE_UNITS), 50);
+    assert_eq!(genesis::core_const::OFFBANK_MIN_FEE, 1);
+    assert_eq!(offbank_fee(50_000, OFFBANK_MAX_RATE_UNITS), 50);
 }
 
 #[test]
@@ -391,66 +391,43 @@ fn actual_onchain_fee_event_must_match_fixed_formula() {
 }
 
 #[test]
-fn actual_offchain_settlement_uses_recipient_rate_and_one_fen_minimum() {
-    let bank: Vec<u8> = b"ZS001-PRB08-233384677-2026".to_vec();
-    let metadata = local_metadata();
-    let events: Vec<EventRecord<RuntimeEvent, sp_core::H256>> = vec![EventRecord {
-        phase: Phase::ApplyExtrinsic(0),
-        event: RuntimeEvent::Offchain(offchain::pallet::Event::PaymentSettled {
-            tx_id: sp_core::H256::repeat_byte(4),
-            payer_account_id: AccountId32::new([5u8; 32]),
-            payer_bank_cid: b"GD001-PRB0T-239565809-2026".to_vec().try_into().unwrap(),
-            recipient_account_id: AccountId32::new([7u8; 32]),
-            recipient_bank_cid: bank.clone().try_into().unwrap(),
-            transfer_amount: 1,
-            fee_amount: 1,
-        }),
-        topics: Vec::new(),
-    }];
-    let events_key = crate::guard::runtime_policy::storage_key::events();
-    let rate_key = crate::guard::runtime_policy::storage_key::rate(&bank);
-    assert!(check_block(
-        &[],
-        |key| {
-            if key == events_key.as_slice() {
-                Some(events.encode())
-            } else if key == rate_key.as_slice() {
-                Some(10u32.encode())
-            } else {
-                None
-            }
-        },
-        &metadata
-    )
-    .is_ok());
-
-    let wrong_events: Vec<EventRecord<RuntimeEvent, sp_core::H256>> = vec![EventRecord {
-        phase: Phase::ApplyExtrinsic(0),
-        event: RuntimeEvent::Offchain(offchain::pallet::Event::PaymentSettled {
-            tx_id: sp_core::H256::repeat_byte(4),
-            payer_account_id: AccountId32::new([5u8; 32]),
-            payer_bank_cid: b"GD001-PRB0T-239565809-2026".to_vec().try_into().unwrap(),
-            recipient_account_id: AccountId32::new([7u8; 32]),
-            recipient_bank_cid: bank.try_into().unwrap(),
-            transfer_amount: 1,
-            fee_amount: 2,
-        }),
-        topics: Vec::new(),
-    }];
-    assert!(check_block(
-        &[],
-        |key| {
-            if key == events_key.as_slice() {
-                Some(wrong_events.encode())
-            } else if key == rate_key.as_slice() {
-                Some(10u32.encode())
-            } else {
-                None
-            }
-        },
-        &metadata
-    )
-    .is_err());
+fn offbank_settlement_checks_recipient_rate_and_one_fen_minimum() {
+    // 当前事件只含批次汇总。逐笔费率检查用专用元数据夹具，禁止给 Runtime 恢复逐笔事件。
+    let mut metadata = nodeclient::codec::decode_runtime_metadata(&local_metadata()).unwrap();
+    let RuntimeMetadata::V16(meta) = &mut metadata else { panic!("V16") };
+    let pallet = meta.pallets.iter().find(|p| p.index == 19).unwrap();
+    let event = pallet.event.as_ref().unwrap().ty.id as usize;
+    let scale_info::TypeDef::Variant(events) = &mut meta.types.types[event].ty.type_def else { panic!("事件枚举") };
+    let batch = events.variants.iter_mut().find(|e|e.name == "OffbankBatchSettled").unwrap();
+    let index = batch.index;
+    let fields = batch.fields.clone();
+    batch.name = "PaymentSettled".into();
+    batch.fields = [(3, "tx_id"), (1, "payer_account_id"), (0, "payer_offbank_cid"),
+        (1, "recipient_account_id"), (0, "recipient_offbank_cid"), (5, "transfer_amount"), (5, "fee_amount")]
+        .into_iter().map(|(i,name)| {
+            let mut field = fields[i].clone();
+            field.name = Some(name.into());
+            field
+        }).collect();
+    let metadata = RuntimeMetadataPrefixed(frame_metadata::META_RESERVED, metadata).encode();
+    let cid = b"ZS001-PRB08-233384677-2026".to_vec();
+    let events_key = storage_key::events();
+    let rate_key = storage_key::rate(&cid);
+    let verify = |fee:u128| {
+        let events = vec![EventRecord {
+            phase: Phase::ApplyExtrinsic(0),
+            event: (19u8, index, sp_core::H256::repeat_byte(4), AccountId32::new([5;32]),
+                b"GD001-PRB0T-239565809-2026".to_vec(), AccountId32::new([7;32]), cid.clone(), 1u128, fee),
+            topics: Vec::<sp_core::H256>::new(),
+        }].encode();
+        check_block(&[], |key| {
+            if key == events_key { Some(events.clone()) }
+            else if key == rate_key { Some(10u32.encode()) }
+            else { None }
+        }, &metadata)
+    };
+    assert!(verify(1).is_ok());
+    assert!(verify(2).unwrap_err().contains("链下清算手续费错误"));
 }
 
 #[test]
@@ -694,8 +671,8 @@ fn legacy_metadata() -> [Vec<u8>; 2] {
                         if variant.name == "Onchain" {
                             variant.name = "OnchainTransaction".into();
                         }
-                        if variant.name == "Offchain" {
-                            variant.name = "OffchainTransaction".into();
+                        if variant.name == "Offbank" {
+                            variant.name = runtime::OFFBANK_FROZEN_NAME.into();
                         }
                     }
                 }
@@ -931,13 +908,13 @@ fn historical_settlement_uses_only_metadata_storage_prefix_and_keeps_rate_limits
     let pallet = meta
         .pallets
         .iter_mut()
-        .find(|p| p.name == "Offchain")
+        .find(|p| p.name == "Offbank")
         .unwrap();
-    pallet.name = "OffchainTransaction".into();
-    pallet.storage.as_mut().unwrap().prefix = "OffchainTransaction".into();
+    pallet.name = runtime::OFFBANK_FROZEN_NAME.into();
+    pallet.storage.as_mut().unwrap().prefix = runtime::OFFBANK_FROZEN_NAME.into();
     let metadata = RuntimeMetadataPrefixed(frame_metadata::META_RESERVED, metadata).encode();
-    let cid = b"fixture-bank";
-    let old = storage_key::rate_in(b"OffchainTransaction", cid);
+    let cid = b"fixture-offbank";
+    let old = storage_key::rate_in(runtime::OFFBANK_FROZEN_NAME.as_bytes(), cid);
     assert_eq!(settlement_rate_key(&metadata, cid).unwrap(), old);
     assert_ne!(old, storage_key::rate(cid));
     let state = BTreeMap::from([(old.clone(), 11u32.encode())]);

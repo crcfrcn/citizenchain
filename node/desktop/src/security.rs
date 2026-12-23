@@ -42,6 +42,7 @@ pub fn revoke_miner_transfer_token(token: &str) {
     }
 }
 
+/// 消费一次性矿工转账令牌，返回令牌是否有效。
 pub fn consume_miner_transfer_token(token: &str) -> bool {
     let Some(tokens) = MINER_TRANSFER_TOKENS.get() else {
         return false;
@@ -75,6 +76,7 @@ pub fn sanitize_path(path: &Path) -> String {
 pub fn default_data_root() -> Result<PathBuf, String> {
     private::data_root()
 }
+/// 根据链标识解析国家数据目录。
 pub fn chain_data_dir(root: &Path, id: &str) -> Result<PathBuf, String> {
     private::country_dir(root, id)
 }
@@ -85,6 +87,7 @@ pub fn national_data_dir(_app: &AppHandle) -> Result<PathBuf, String> {
     Ok(path)
 }
 
+/// 读取本地文本，文件不存在时返回空值。
 pub fn read_text(path: &Path) -> Result<Option<String>, String> {
     use std::io::Read;
     let directory = private::Directory::open(path.parent().ok_or("metadata parent missing")?, false)?;
@@ -92,16 +95,19 @@ pub fn read_text(path: &Path) -> Result<Option<String>, String> {
     let mut value=String::new();file.read_to_string(&mut value).map_err(|e| e.to_string())?;
     Ok(Some(value))
 }
+/// 原子写入本地文本。
 pub fn write_text_atomic(path: &Path, content: &str) -> Result<(), String> {
     let directory = private::Directory::open(path.parent().ok_or("metadata parent missing")?, true)?;
     directory.open_file(path.file_name().and_then(|v|v.to_str()).ok_or("invalid metadata filename")?)?;
     private::write_bytes_atomic(path, content.as_bytes())
 }
 
+/// 按私有文件权限原子写入敏感文本。
 pub fn write_secret_text_atomic(path: &Path, content: &str) -> Result<(), String> {
     write_secret_bytes_atomic(path, content.as_bytes())
 }
 
+/// 按私有文件权限原子写入敏感字节。
 pub fn write_secret_bytes_atomic(path: &Path, bytes: &[u8]) -> Result<(), String> {
     let directory = private::Directory::open(path.parent().ok_or("private-file parent missing")?, true)?;
     directory.open_file(path.file_name().and_then(|v|v.to_str()).ok_or("invalid private filename")?)?;
@@ -180,6 +186,7 @@ fn rotate_log_if_needed(path: &Path, kind: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// 在本国数据目录追加安全审计记录。
 pub fn append_audit_log(app: &AppHandle, action: &str, status: &str) -> Result<(), String> {
     append_audit_log_at(&national_data_dir(app)?, action, status)
 }
@@ -226,6 +233,7 @@ pub(crate) fn append_rpc_diagnostic_at(
     writeln!(file, "{entry}").map_err(|e| format!("write RPC diagnostic log failed: {e}"))
 }
 
+/// 去除首尾空白并拒绝空的设备解锁密码。
 pub fn ensure_unlock_password(password: &str) -> Result<&str, String> {
     let trimmed = password.trim();
     if trimmed.is_empty() {

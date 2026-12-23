@@ -24,7 +24,7 @@ pub use multisig::PaymentRequest as InstitutionPaymentRequest;
 mod ethereum;
 mod migrations;
 #[cfg(feature = "std")]
-pub use migrations::guard_vote_engine_migration_target;
+pub use migrations::{approved_square_rows, PERSONAL_VERSIONS, RETIRED_SQUARE, guard_manage_target, guard_vote_engine_migration_target, OFFBANK_FROZEN_NAME, OFFBANK_PREVIOUS_NAME};
 #[cfg(feature = "std")]
 pub use migrations::history::{
     guard_assignments, guard_entity_names, guard_entity_versions, guard_institution,
@@ -33,8 +33,6 @@ pub use migrations::history::{
     guard_migration_target, guard_migration_transition, guard_partial_assignments,
     guard_retired_key, guard_role, InstitutionLayout, MigrationPerson, MigrationState,
 };
-
-extern crate manage as manage_pallet;
 
 #[cfg(not(feature = "std"))]
 use alloc::vec::Vec;
@@ -140,7 +138,7 @@ pub const VERSION: RuntimeVersion = RuntimeVersion {
     // 当前 runtime 采用统一模块命名： / The current runtime adopts a unified module naming:
     // genesis /
     // publicentity / privateentity / personal / voteengine /
-    // multisig / offchain / onchain /
+    // multisig / offbank / onchain /
     // 公民链版本政策：每次正式 Runtime 升级，spec_version 与 transaction_version / CitizenChain version policy: each official Runtime upgrade, spec_version and transaction_version
     // 分别在此前实际部署值上加1，钱包同步支持该次交易版本。 / Add 1 to the previous actual deployment value respectively, and the wallet supports the transaction version synchronously.
     // 编辑、测试或重复编译不递增；源码值不能替代升级前核对的实际链上版本。 / Editing, testing or repeated compilation is not incremental; the source code value cannot replace the actual on-chain version checked before upgrading.
@@ -266,9 +264,9 @@ mod runtime {
     #[runtime::pallet_index(13)]
     pub type Destroy = destroy;
 
-    // GRANDPA 密钥治理模块：国家储委会/省储委会内部投票通过后替换 GRANDPA 投票公钥 / GRANDPA key governance module: replace GRANDPA voting public key after the internal vote of the National Reserve Board/Provincial Reserve Committee is passed
+    // 系统管理按机构联署办理系统岗位任职及 GRANDPA 换钥。 / Institutional approvals govern system appointments and GRANDPA key changes.
     #[runtime::pallet_index(15)]
-    pub type manage = crate::manage_pallet;
+    pub type Manage = manage;
 
     // 个人多签模块:创建/关闭及成员治理，用户自定义多签账户(无 CID 归属,creator_account_id+account_name 派生)。 / Personal multi-sign module: create/close and member governance, user-custom multi-sign account (no CID attribution, creator_account_id+account_name derived).
     #[runtime::pallet_index(7)]
@@ -290,9 +288,9 @@ mod runtime {
     #[runtime::pallet_index(18)]
     pub type Genesis = genesis::chain;
 
-    // 链下交易清算模块：省储行即时清算、批量上链、绑定清算行、费率治理 / Under-chain transaction clearing module: Provincial Reserve Bank instant clearing, bulk on-chain, binding clearing line, rate governance
+    // 链下交易清算模块：省储行即时清算、批量上链、绑定清算行、费率治理
     #[runtime::pallet_index(19)]
-    pub type Offchain = offchain::pallet;
+    pub type Offbank = offbank::pallet;
 
     // 公民付。历史交易按执行区块父 Runtime 元数据解码。
     #[runtime::pallet_index(23)]
@@ -338,7 +336,7 @@ mod runtime {
 
     // 索引 33 已随链上地址模块退役，保留空位。 / Index 33 remains reserved after address retirement.
 
-    // 索引 34 已随 Square 退役，保留空位。 / Pallet index 34 is reserved after retiring Square.
+    // 索引 34 保留空位。
 
     // 官方 Ethereum 执行模块。 / Official Ethereum execution module.
     #[runtime::pallet_index(35)]

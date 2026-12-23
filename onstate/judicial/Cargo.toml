@@ -23,12 +23,12 @@ frontend = "frontend"
 workspace = true
 
 [dependencies]
-onstate = { path = "../platform" }
+nodeon = { path = "../../node/on" }
 async-trait = "=0.1.92"
 
 [dev-dependencies]
 # 仅开发测试链接所属公共辅助，正式包不启用测试特性。 / Only the development test link belongs to the public assistance, and the official package does not enable the test features.
-onstate = { path = "../platform", features = ["test-support"] }
+nodeon = { path = "../../node/on", features = ["test-support"] }
 axum = { version = "=0.8.9", features = ["multipart"] }
 tower = { version = "=0.5.3", features = ["util"] }
 tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread", "sync", "signal"] }

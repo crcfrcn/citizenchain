@@ -730,11 +730,17 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         </Button>,
       ]}
       width={960}
-      destroyOnClose
+      destroyOnHidden
     >
       <Form form={form} layout="vertical" onFinish={onSubmit}>
         {(auth.institutionCode === 'FRG' || auth.institutionCode === 'CREG') && <>
-          <Form.Item name="initialSystemAdministrators" label="首任系统管理员">
+          <Form.Item name="initialSystemAdministrators" label="首任系统管理员" required
+            rules={[{ validator: async (_, people: string[] = []) => {
+              const ids = people.map(person => person.trim());
+              if (ids.length < 2 || ids.includes('') || new Set(ids).size !== ids.length) {
+                throw new Error('须填写至少两名不同的系统管理员');
+              }
+            }}]}>
             <Select mode="tags" tokenSeparators={[' ', ',']} placeholder="人员 CID"/>
           </Form.Item>
           <Form.Item name="initialAccountAdministrators" label="首任账户管理员"
@@ -1048,7 +1054,7 @@ export async function uploadLegalRepresentativePhoto(
 }
 
 // 所属法人搜索(公权入口 parentProperty=G → 本市市级/本省省级/国家级公法人)。 / Search for affiliated legal persons (public authority entrance parentProperty=G → municipal/provincial/national public legal person).
-// 后端按 onstate/platform/src/orgs.rs 规则预过滤,前端不再兜底过滤。 / The backend prefilters according to onstate/platform/src/orgs.rs; the frontend no longer applies fallback filtering.
+// 后端按 node/on/src/orgs.rs 规则预过滤,前端不再兜底过滤。 / The backend prefilters according to node/on/src/orgs.rs; the frontend no longer applies fallback filtering.
 export async function searchParentInstitutions(
   auth: AdminAuth,
   q: string,
@@ -1190,7 +1196,7 @@ export async function getPrivateInstitution(
   );
 }
 
-// 所属法人搜索。后端按 onstate/platform/src/orgs.rs 规则预过滤 / Search for affiliated legal persons. Back-end pre-filter according to the onstate/platform/src/orgs.rs rules
+// 所属法人搜索。后端按 node/on/src/orgs.rs 规则预过滤 / Search for affiliated legal persons. Back-end pre-filter according to the node/on/src/orgs.rs rules
 // (分校→本市学校本部;其它 F→私法人全国 ∪ 公法人按层级地域),前端不再兜底过滤。 / (branch campuses use school headquarters in the same city; other F subjects use private legal entities nationwide or public legal entities within the scope of their administrative level). The frontend no longer applies fallback filtering.
 export async function searchPrivateParentInstitutions(
   auth: AdminAuth,
@@ -1620,7 +1626,7 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
     }
     setParentSearching(true);
     try {
-      // 改挂与创建同源:后端按 onstate/platform/src/orgs.rs 地域规则预过滤候选父级 / Change and create the same source: back-end pre-filter candidate parent according to onstate/platform/src/orgs.rs geographical rules
+      // 改挂与创建同源:后端按 node/on/src/orgs.rs 地域规则预过滤候选父级 / Change and create the same source: back-end pre-filter candidate parent according to node/on/src/orgs.rs geographical rules
       const rows = await searchPrivateParentInstitutions(auth, q, {
         fInstitution: inst.institutionCode,
         provinceName: inst.provinceName,
@@ -2223,7 +2229,7 @@ export async function uploadEducationLegalRepresentativePhoto(
 }
 
 // 所属法人搜索(分校模式 f_institution=JY → 只返回本市学校本部)。 / Affiliated legal person search (branch model f_institution=JY → only return to the school headquarters of the city).
-// 后端按 onstate/platform/src/orgs.rs 规则预过滤,前端不再兜底过滤。 / The backend prefilters according to onstate/platform/src/orgs.rs; the frontend no longer applies fallback filtering.
+// 后端按 node/on/src/orgs.rs 规则预过滤,前端不再兜底过滤。 / The backend prefilters according to node/on/src/orgs.rs; the frontend no longer applies fallback filtering.
 export async function searchEducationParentInstitutions(
   auth: AdminAuth,
   q: string,

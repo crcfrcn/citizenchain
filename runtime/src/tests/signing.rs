@@ -430,80 +430,115 @@ mod encoding {
         });
     }
 
+    // 使用真实机构名册及钱包验签接线。此处独立测试联署，不授予夹具机构清算资格。
     #[test]
-    fn runtime_call_filter_blocks_every_offchain_transaction_call() {
-        // 过滤器包含链上迁移状态，按FRAME真实调用环境验证原有禁用矩阵。 / The filter contains the migration status on the chain, and the original disable matrix is verified according to the REAL CALL environment of FRAME.
+    fn offbank_registration_uses_live_system_roles() {
+        use offbank::offbank_check::CidAccountQuery;
+        use entitybase::roles::{ROLE_CODE_LEGAL_REPRESENTATIVE as LR, ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN};
+        use offbank::batch_item::{registration_payload,approval_message,management_digest};
+        new_test_ext().execute_with(|| {
+            let cid=test_cid_number(entitybase::institution::presidential_office_cid());
+            let pairs=(0..5).map(|_|sr25519::Pair::generate().0).collect::<Vec<_>>();
+            let wallets=pairs.iter().map(|p|AccountId::new(p.public().0)).collect::<Vec<_>>();
+            let people=wallets.iter().map(fixture_candidate).collect::<Vec<_>>();
+            fixture_public_role_people(&cid,LR,&wallets[..1]);
+            fixture_public_role_people(&cid,ADMIN,&wallets[1..]);
+            publicentity::Institutions::<Runtime>::mutate(&cid,|record|{
+                record.as_mut().unwrap().legal_representative=Some(entitybase::LegalRepresentative{
+                    family_name:b"Fixture".to_vec().try_into().unwrap(),given_name:b"Test".to_vec().try_into().unwrap(),
+                    person_cid:people[0].clone()});
+            });
+            let state=crate::Manage::governance_state(&cid).unwrap();
+            let expiry=Timestamp::get()/1000+genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS;
+            let check=|initiator:usize, indices:&[usize], tamper:bool|{
+                let role=if initiator==0 {LR} else {ADMIN};
+                let mut data=registration_payload(System::block_hash(0),&cid,role,&wallets[initiator],
+                    b"12D3KooW12345678901234567890123456789012345678",b"offbank.example",9944,
+                    offbank::solvency::MIN_CAPITAL,state.hash,expiry,1u32);
+                let approvals=indices.iter().map(|&i|{
+                    let seat=state.signers.iter().find(|s|s.person==people[i].as_slice()).unwrap();
+                    let digest=management_digest(&approval_message(&data,seat));
+                    offbank::RoleApproval{role:seat.role.clone(),signer:wallets[i].clone(),signature:pairs[i].sign(&digest).0.to_vec()}
+                }).collect::<Vec<_>>();
+                if tamper {data[0]^=1;}
+                assert!(!MultisigCidAccountQuery::management_approved(&cid,&wallets[initiator],role,state.hash,Timestamp::get()/1000,&data,&approvals));
+                assert!(!MultisigCidAccountQuery::management_approved(&cid,&wallets[initiator],role,[0;32],expiry,&data,&approvals));
+                MultisigCidAccountQuery::management_approved(&cid,&wallets[initiator],role,state.hash,expiry,&data,&approvals)
+            };
+            assert!(check(0,&[0,1,2],false));
+            assert!(check(1,&[1,2,3,4],false));
+            assert!(!check(0,&[0,1],false));
+            assert!(!check(1,&[1,2,3],false));
+            assert!(!check(0,&[0,1,1],false));
+            assert!(!check(0,&[1,2,3,4],false));
+            assert!(!check(0,&[0,1,2],true));
+        });
+    }
+
+    #[test]
+    fn offbank_calls_match_indices_and_filter() {
+        use codec::Encode;
         sp_io::TestExternalities::default().execute_with(|| {
-            let clearing_bank = &genesis::cid::country::country_ch::COUNTRY_CH[0];
-            let actor_cid_number: offchain::InstitutionCidNumber = clearing_bank
+            let register_offbank = &genesis::cid::country::country_ch::COUNTRY_CH[0];
+            let actor_cid_number: offbank::InstitutionCidNumber = register_offbank
                 .cid_number
                 .as_bytes()
                 .to_vec()
                 .try_into()
-                .expect("clearing bank CID fits");
-            let actor_role_code: offchain::ActorRoleCode = entitybase::roles::ROLE_CODE_DIRECTOR
+                .expect("offbank CID fits");
+            let actor_role_code: offbank::ActorRoleCode = entitybase::roles::ROLE_CODE_DIRECTOR
                 .to_vec()
                 .try_into()
                 .expect("director role fits");
-            let peer_id: offchain::ClearingPeerId = b"12D3KooW12345678901234567890123456789012345678"
+            let peer_id: offbank::OffbankPeerId = b"12D3KooW12345678901234567890123456789012345678"
                 .to_vec()
                 .try_into()
                 .expect("test PeerId fits");
-            let rpc_domain: frame_support::BoundedVec<u8, sp_core::ConstU32<128>> = b"clearing.example"
+            let rpc_domain: frame_support::BoundedVec<u8, sp_core::ConstU32<128>> = b"offbank.example"
                 .to_vec()
                 .try_into()
                 .expect("test RPC domain fits");
 
-            // Offchain 当前整体禁用；调用索引 30-34、40-41、50-52 / Offchain is currently disabled as a whole; call index 30-34, 40-41, 50-52
-            // 必须全部经过同一 fail-closed 分支，不能只锁住批次提交入口。 / All must go through the same fail-closed branch, and the batch submission entrance cannot only be locked.
-            let disabled_calls = [
+            let approval = offbank::Approval {
+                deposit_id: 0, withdraw_id: 0, max_fee: 0, expires_at: 10,
+                actor_role_code: actor_role_code.clone(), signer: AccountId::new([1; 32]), signature: vec![0; 64].try_into().unwrap(),
+            };
+            let calls = [
+                ("open", RuntimeCall::Offbank(offbank::Call::open { offbank_cid: actor_cid_number.clone(), amount: 0 })),
+                ("deposit", RuntimeCall::Offbank(offbank::Call::deposit { offbank_cid: actor_cid_number.clone(), amount: 1 })),
+                ("withdraw", RuntimeCall::Offbank(offbank::Call::withdraw { offbank_cid: actor_cid_number.clone(), amount: 1, approval: approval.clone() })),
+                ("close", RuntimeCall::Offbank(offbank::Call::close { offbank_cid: actor_cid_number.clone(), approval })),
                 (
-                    "bind_clearing_bank",
-                    RuntimeCall::Offchain(offchain::pallet::Call::bind_clearing_bank {
-                        bank_cid: actor_cid_number.clone(),
-                    }),
-                ),
-                (
-                    "deposit",
-                    RuntimeCall::Offchain(offchain::pallet::Call::deposit { amount: 1 }),
-                ),
-                (
-                    "withdraw",
-                    RuntimeCall::Offchain(offchain::pallet::Call::withdraw { amount: 1 }),
-                ),
-                (
-                    "switch_bank",
-                    RuntimeCall::Offchain(offchain::pallet::Call::switch_bank {
-                        new_bank_cid: actor_cid_number.clone(),
-                    }),
-                ),
-                (
-                    "submit_offchain_batch",
-                    RuntimeCall::Offchain(offchain::pallet::Call::submit_offchain_batch {
+                    "settle",
+                    RuntimeCall::Offbank(offbank::pallet::Call::settle {
                         actor_cid_number: actor_cid_number.clone(),
                         actor_role_code: actor_role_code.clone(),
-                        institution_account_id: AccountId::new(clearing_bank.main_account),
-                        batch_seq: 1,
+                        institution_account_id: AccountId::new(register_offbank.main_account),
+                        batch_seq: 1, batch_hash: Default::default(),
                         batch: Default::default(),
                         batch_signature: Default::default(),
                     }),
                 ),
                 (
-                    "propose_l2_fee_rate",
-                    RuntimeCall::Offchain(offchain::pallet::Call::propose_l2_fee_rate {
+                    "fee_rate",
+                    RuntimeCall::Offbank(offbank::pallet::Call::fee_rate {
                         actor_cid_number: actor_cid_number.clone(),
                         actor_role_code: actor_role_code.clone(),
-                        institution_account_id: AccountId::new(clearing_bank.main_account),
+                        institution_account_id: AccountId::new(register_offbank.main_account),
                         new_rate_bp: 1,
                     }),
                 ),
                 (
-                    "set_max_l2_fee_rate",
-                    RuntimeCall::Offchain(offchain::pallet::Call::set_max_l2_fee_rate { new_max: 1 }),
+                    "max_fee",
+                    RuntimeCall::Offbank(offbank::pallet::Call::max_fee { new_max: 1 }),
                 ),
                 (
-                    "register_clearing_bank",
-                    RuntimeCall::Offchain(offchain::pallet::Call::register_clearing_bank {
+                    "register_offbank",
+                    RuntimeCall::Offbank(offbank::pallet::Call::register_offbank {
+                        amount: offbank::solvency::MIN_CAPITAL,
+                        expected: [1;32],
+                        expires_at: 600,
+                        approvals: Vec::new(),
                         actor_cid_number: actor_cid_number.clone(),
                         actor_role_code: actor_role_code.clone(),
                         peer_id,
@@ -512,8 +547,8 @@ mod encoding {
                     }),
                 ),
                 (
-                    "update_clearing_bank_endpoint",
-                    RuntimeCall::Offchain(offchain::pallet::Call::update_clearing_bank_endpoint {
+                    "update_offbank",
+                    RuntimeCall::Offbank(offbank::pallet::Call::update_offbank {
                         actor_cid_number: actor_cid_number.clone(),
                         actor_role_code: actor_role_code.clone(),
                         new_domain: rpc_domain,
@@ -521,19 +556,28 @@ mod encoding {
                     }),
                 ),
                 (
-                    "unregister_clearing_bank",
-                    RuntimeCall::Offchain(offchain::pallet::Call::unregister_clearing_bank {
+                    "unregister_offbank",
+                    RuntimeCall::Offbank(offbank::pallet::Call::unregister_offbank {
+                        amount: offbank::solvency::MIN_CAPITAL,expected:[1;32],expires_at:600,approvals:vec![],
                         actor_cid_number,
                         actor_role_code,
                     }),
                 ),
             ];
 
-            for (call_name, call) in disabled_calls {
-                assert!(
-                    !RuntimeCallFilter::contains(&call),
-                    "Offchain::{call_name} 在业务未启用时必须被 RuntimeCallFilter 拒绝"
-                );
+            let scale_info::TypeDef::Variant(info) = <offbank::Call<Runtime> as scale_info::TypeInfo>::type_info().type_def else { panic!() };
+            assert_eq!(info.variants.len(), 10);
+            for (index, (name, call)) in calls.into_iter().enumerate() {
+                assert_eq!(info.variants[index].name, name);
+                assert_eq!(&call.encode()[..2], &[19, index as u8]);
+                if index == 7 || index == 9 {
+                    let payer = sp_runtime::AccountId32::new([91;32]);
+                    let route = <crate::configs::RuntimeFeeRouter as onchain::CallFeeRoute<_,_,_>>::fee_route(&payer,&call);
+                    assert!(matches!(route, genesis::core_const::FeeRoute::Onchain{
+                        payer_account_id, fee_amount, timing:genesis::core_const::FeeTiming::Outer
+                    } if payer_account_id==payer && fee_amount==genesis::core_const::calculate_onchain_fee(offbank::solvency::MIN_CAPITAL)));
+                }
+                assert!(RuntimeCallFilter::contains(&call));
             }
         });
     }
@@ -609,47 +653,6 @@ mod pq_crypto {
         let mut corrupt = frames[0].clone(); let last = corrupt.pop().unwrap(); corrupt.push(if last == 'A' { 'B' } else { 'A' });
         assert!(Decoder::default().receive(&corrupt).is_err());
         assert!(Encoder::new(&"x".repeat(MAX_MESSAGE_BYTES + 1)).is_err());
-    }
-
-    #[cfg(feature = "ffi")]
-    #[test]
-    fn native_abi_matches_shared_crypto_and_rejects_null_outputs() {
-        let child = [7; 32];
-        let mut public = [0u8; crate::mldsa::PUBLIC_KEY_BYTES];
-        let mut signature = [0u8; crate::mldsa::SIGNATURE_BYTES];
-        let message = b"native signer interoperability";
-        unsafe {
-            assert_eq!(
-                crate::extrinsic::ffi::gmb_mldsa_public_key(child.as_ptr(), core::ptr::null_mut()),
-                -1
-            );
-            assert_eq!(
-                crate::extrinsic::ffi::gmb_mldsa_sign(
-                    child.as_ptr(),
-                    message.as_ptr(),
-                    message.len(),
-                    public.as_mut_ptr(),
-                    signature.as_mut_ptr()
-                ),
-                0
-            );
-            assert_eq!(crate::mldsa::PublicKey(public), public_key(&child));
-            assert!(verify(
-                &crate::mldsa::PublicKey(public),
-                message,
-                &crate::mldsa::Signature(signature)
-            ));
-            signature[0] ^= 1;
-            assert_eq!(
-                crate::extrinsic::ffi::gmb_mldsa_verify(
-                    public.as_ptr(),
-                    signature.as_ptr(),
-                    message.as_ptr(),
-                    message.len()
-                ),
-                -1
-            );
-        }
     }
 
     #[test]
@@ -773,6 +776,34 @@ mod pq_runtime {
             )))),
         )
         .into()
+    }
+
+    #[test]
+    fn offbank_envelopes_bind_account_and_chain_phase() {
+        new_test_ext().execute_with(|| {
+            let digest = [8;32];
+            let verify = <Runtime as offbank::OperatorVerifier>::verify;
+            let sr = sr25519::Pair::from_seed(&[17;32]);
+            let account = AccountId::new(sr.public().0);
+            let signature = sr.sign(&digest).0;
+            assert!(verify(&account,&digest,&signature));
+            let (pk,sig) = crate::mldsa::sign_with_public(&[18;32],&digest).unwrap();
+            let pq = AccountId::new(crate::mldsa::account_id(&pk));
+            let proof = crate::mldsa::encode_pq_signature(&pk,&sig);
+            assert_eq!(proof.len(),offbank::MAX_OPERATOR_PROOF as usize);
+            assert!(verify(&pq,&digest,&proof));
+            assert!(!verify(&account,&digest,&proof));
+            assert!(!verify(&pq,&[9;32],&proof));
+            assert!(!verify(&pq,&digest,&sig.0));
+            assert!(!verify(&pq,&digest,&proof[1..]));
+            crate::extrinsic::PqPublicKey::insert(&account,pk.clone());
+            assert!(!verify(&account,&digest,&signature));
+            crate::extrinsic::PqPublicKey::remove(&account);
+            crate::extrinsic::PqPublicKey::insert(&pq,pk);
+            genesis::chain::Phase::<Runtime>::put(genesis::chain::ChainPhase::Operation);
+            assert!(!verify(&account,&digest,&signature));
+            assert!(verify(&pq,&digest,&proof));
+        });
     }
 
     #[test]

@@ -209,6 +209,7 @@ fn node_args(
 
 /// 在进程内启动 Substrate 节点。 / Start the Substrate node in the process.
 pub(crate) fn start_node_in_process(
+    app: &tauri::AppHandle,
     base_path: PathBuf,
     chain_spec: Option<String>,
     rpc_port: u16,
@@ -227,6 +228,17 @@ pub(crate) fn start_node_in_process(
         validator,
         mode,
     );
+
+    // 此处只传递取库函数，登记前的身份探测不启动数据库。
+    let offbank = if std::env::args_os().any(|value| value == "--offbank-cid-number"
+        || value.to_string_lossy().starts_with("--offbank-cid-number=")) {
+        let cli = crate::cli::Cli::parse_archive_from(std::env::args_os())
+            .map_err(|_| "清算行启动参数无效".to_string())?;
+        let owner = app.clone();
+        let database: nodeoffbank::Database = Box::new(move || crate::on::database_connection(&owner));
+        let secret = cli.offbank_access()?;
+        (cli.offbank_cid, cli.offbank_role, secret, cli.reserve_interval_secs, Some(database))
+    } else { (None,None,None,None,None) };
 
     let (startup_tx, startup_rx) = std::sync::mpsc::channel::<Result<
         (Option<sc_service::PruningMode>, sc_service::BlocksPruning), String>>();
@@ -291,9 +303,6 @@ pub(crate) fn start_node_in_process(
                 }
 
                 // 同步构造只进入 Runtime 句柄上下文，避免失败清理发生在异步作用域。 / Synchronous construction only enters the Runtime handle context to avoid failure cleaning in the asynchronous scope.
-                // UI 启动路径暂不支持清算行角色, / The UI startup path does not support the clearing line role for the time being.
-                // 全部透传 None(bank CID / role / password / reserve interval);生产用户 / All transmission None(bank CID / role / password / reserve interval); production user
-                // 通过 CLI 的 `--clearing-bank` 进入无 UI 模式启动清算行节点。 / Enter the UI-free mode through CLI's `--clearing-bank` to start the clearing line node.
                 let pruning = (config.state_pruning.clone(), config.blocks_pruning);
                 let service = {
                     let _entered = lifetime.runtime.enter();
@@ -303,10 +312,7 @@ pub(crate) fn start_node_in_process(
                         gpu_device,
                         Some(rpc_tls),
                         Some(Arc::clone(&thread_rpc_task_failure)),
-                        None,
-                        None,
-                        None,
-                        None,
+                        offbank.0, offbank.1, offbank.2, offbank.3, offbank.4,
                         Some(thread_network),
                     )
                 };

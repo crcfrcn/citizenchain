@@ -17,11 +17,7 @@
 use proc_macro2::Ident;
 use quote::{format_ident, quote};
 use serde::Deserialize;
-use std::{
-	collections::{BTreeMap, BTreeSet},
-	env, fs,
-	path::Path,
-};
+use std::collections::{BTreeMap, BTreeSet};
 use unicode_xid::UnicodeXID;
 
 #[derive(Deserialize)]
@@ -517,7 +513,9 @@ fn create_cc58(json: &str) -> Result<proc_macro2::TokenStream, String> {
 	})
 }
 
+#[cfg(not(test))]
 fn main() {
+	use std::{env, fs, path::Path};
 	println!("cargo:rerun-if-changed=src/build.rs");
 	println!("cargo:rerun-if-changed=cc58.json");
 

@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 填写多签转账对象、金额和备注并准备治理提案。 / Fill in the multi-sign transfer target, amount and remarks and prepare the governance proposal.
@@ -164,7 +165,7 @@ export function CreateMultisigTransferPage({
     >
       {step === 'form' && (
         <div className="create-proposal-form">
-          {formError && <div className="error" role="alert">{t(formError ?? '')}</div>}
+          {formError && <WindowNotice>{t(formError ?? '')}</WindowNotice>}
 
           <div className="wallet-form-field">
             <label htmlFor="transfer-signer">{t("发起岗位人员")}</label>
@@ -268,7 +269,7 @@ export function CreateMultisigTransferPage({
       {step === 'done' && (
         <div className="vote-signing-body">
           <div className="vote-success">
-            <p>{t("付款请求已提交，请在链上中国机构资金页面继续签署")}</p>
+            <WindowNotice tone="success">{t("付款请求已提交，请在链上中国机构资金页面继续签署")}</WindowNotice>
             {txHash && <code className="tx-hash">{t("交易哈希: ")}{txHash}</code>}
           </div>
         </div>
@@ -276,7 +277,7 @@ export function CreateMultisigTransferPage({
 
       {step === 'error' && (
         <div className="vote-signing-body">
-          <div className="error">{t(error ?? '')}</div>
+          <WindowNotice>{t(error ?? '')}</WindowNotice>
         </div>
       )}
     </TransferProposalDialog>

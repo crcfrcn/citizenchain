@@ -1,3 +1,4 @@
+import {NoticeCenter, WindowNotice} from '../desktop/MetricHelp';
 // 验证签名弹窗的挂载、内部点击和外部取消交互。 / Verify the mounting, internal click and external cancellation interaction of the signature pop-up window.
 
 import {beforeEach,expect,it,vi} from 'vitest';
@@ -212,4 +213,21 @@ it('设备首项和共享排序保留菜单键盘、选中与关闭交互',async
  device.mockReturnValue(['de-DE']);await act(async()=>{window.dispatchEvent(new Event('languagechange'));});expect(i18n.language).toBe('zh-CN');
  fireEvent.click(screen.getByRole('button',{name:'选择语言'}));fireEvent.click(screen.getByRole('menuitemradio',{name:resources['zh-CN'].translation.followSystem}));
  expect(await screen.findByRole('button',{name:resources.de.translation['选择语言']})).toBeTruthy();expect(selectedLanguage()).toBeNull();expect(i18n.language).toBe('de');expect(view.container.querySelector('.language-menu')).toBeNull();device.mockRestore();
+});
+
+it('窗口顶部通知共用一处，替换后重新计时，三秒隐藏且重试保留',async()=>{
+ vi.useFakeTimers();
+ const frame=(text:string)=><NoticeCenter><WindowNotice>{text}<button>重试</button></WindowNotice></NoticeCenter>;
+ const view=render(frame('第一条'));
+ try{
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  await act(async()=>vi.advanceTimersByTimeAsync(1200));
+  view.rerender(frame('第二条'));
+  expect(screen.getByRole('alert').textContent).toBe('第二条');
+  await act(async()=>vi.advanceTimersByTimeAsync(2999));
+  expect(screen.getAllByRole('alert')).toHaveLength(1);
+  await act(async()=>vi.advanceTimersByTimeAsync(1));
+  expect(screen.queryByRole('alert')).toBeNull();
+  expect(screen.getByRole('button',{name:'重试'})).toBeTruthy();
+ }finally{view.unmount();vi.useRealTimers();}
 });

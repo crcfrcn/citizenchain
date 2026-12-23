@@ -1,26 +1,34 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
-// 展示清算行机构详情和对应账户操作入口。 / Display the details of the clearing bank and the corresponding account operation entrance.
+// 展示清算行机构详情和对应账户操作入口。
 
 import { IdentityCidText } from '../client/identityCid';
 import { accountIdToCc58 } from "../client/cc58";
 import { formatBalance } from "../client/format";
 import { sanitizeError } from "../client/tauri";
-import { offchainApi } from "../offchain/api";
-import type { ClearingBankNodeOnChainInfo } from "../offchain/types";
+import { offbankApi, waitOffbank, OffbankFailure, type Result, type ExitSnapshot } from "../offbank/api";
+import type { OffbankNodeOnChainInfo } from "../offbank/types";
+import { onAppApi } from "../control/api";
 import { institutionReadApi } from "./api";
 import type { InstitutionDetail, InstitutionProposalItem } from "./types";
 
-// 清算行机构详情页(链上 PublicEntity/PrivateEntity::Institutions[cid_number] 已存在时展示)。 / Clearing bank institution details page (on-chain PublicEntity/PrivateEntity::Institutions[cid_number] is displayed when it already exists).
+// 清算行机构详情页(链上 PublicEntity/PrivateEntity::Institutions[cid_number] 已存在时展示)。
 //
 // 风格参考 governance/InstitutionDetailPage 的卡片栅格 + 折叠子页入口, / Style reference card grid of governance/InstitutionDetailPage + folding subpage entrance,
 // 数据源全部走链上 PublicEntity/PrivateEntity,通过 institutionReadApi.fetchInstitutionDetail 获取。 / All data sources go to PublicEntity/PrivateEntity on the chain and obtain them through institutionReadApi.fetchInstitutionDetail.
 //
-// 顶部按钮根据本机是否已声明清算行节点切换: / The top button switches according to whether the machine has declared the clearing line node:
-//   - 未声明 → "声明本机为清算行节点" → declare-node / - Undeclared → "Declare this machine as a clearing line node" → declare-node
+// 顶部按钮根据本机是否已声明清算行节点切换:
+//   - 未声明 → "声明本机为清算行节点" → declare-node
 //   - 已声明 → 内联展示节点对外端点信息 / - Declared → Inline display node external endpoint information
 
 import { useEffect, useState } from 'react';
+import { OffbankDeclareNodePage, OffbankHttps, validOffbankPort } from '../offbank/node-register';
+import { rolesApi } from './roles';
+import {roleSigners, canPropose, type RoleSigner} from './assignments';
+import type {VoteSignRequestResult} from '../client/signing';
+import {CitizenSignatureModal} from '../desktop/signing';
+import {signatureSecondsRemaining} from '../client/citizenQr';
 
 type Props = {
   cidNumber: string;
@@ -32,7 +40,7 @@ type Props = {
 
 const PROPOSAL_PAGE_SIZE = 10;
 
-export function ClearingBankInstitutionDetailPage({
+export function OffbankInstitutionDetailPage({
   cidNumber,
   onBack,
   onOpenOtherAccounts,
@@ -41,7 +49,7 @@ export function ClearingBankInstitutionDetailPage({
 }: Props) {
   useTranslation();
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
-  const [nodeInfo, setNodeInfo] = useState<ClearingBankNodeOnChainInfo | null>(null);
+  const [nodeInfo, setNodeInfo] = useState<OffbankNodeOnChainInfo | null>(null);
   const [proposals, setProposals] = useState<InstitutionProposalItem[]>([]);
   const [proposalHasMore, setProposalHasMore] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,7 +61,7 @@ export function ClearingBankInstitutionDetailPage({
     setError(null);
     Promise.all([
       institutionReadApi.fetchInstitutionDetail(cidNumber),
-      offchainApi.queryClearingBankNodeInfo(cidNumber).catch(() => null),
+      offbankApi.queryOffbankNodeInfo(cidNumber),
       institutionReadApi
         .fetchInstitutionProposals(cidNumber, '0', PROPOSAL_PAGE_SIZE)
         .catch(() => ({ items: [], hasMore: false })),
@@ -89,7 +97,7 @@ export function ClearingBankInstitutionDetailPage({
     return (
       <>
         <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
-        <div className="error">{t(error ?? '')}</div>
+        <WindowNotice>{t(error ?? '')}</WindowNotice>
       </>
     );
   }
@@ -122,17 +130,18 @@ export function ClearingBankInstitutionDetailPage({
       {/* 已声明节点的对外端点信息(只读展示) / External endpoint information of the declared node (read-only display) */}
       {nodeInfo && (
         <div className="node-info-panel metric-card">
-          <h3>{t("清算行节点(本机已声明)")}</h3>
+          <h3>{t("已登记清算行节点")}</h3>
           <dl>
             <dt>PeerId</dt>
             <dd><code>{nodeInfo.peerId}</code></dd>
             <dt>{t("RPC 端点")}</dt>
-            <dd>{nodeInfo.rpcDomain}:{nodeInfo.rpcPort}</dd>
+            <dd>https://{nodeInfo.rpcDomain}{nodeInfo.rpcPort === 443 ? "" : `:${nodeInfo.rpcPort}`}</dd>
             <dt>{t("注册区块")}</dt>
             <dd>#{nodeInfo.registeredAt}</dd>
             <dt>{t("声明账户")}</dt>
             <dd><code>{accountIdToCc58(nodeInfo.registrarAccountId)}</code></dd>
           </dl>
+          <OffbankHttps key={cidNumber} cid={cidNumber} domain={nodeInfo.rpcDomain} port={nodeInfo.rpcPort}/>
         </div>
       )}
 
@@ -158,12 +167,12 @@ export function ClearingBankInstitutionDetailPage({
             {detail.threshold} {t("票")}</div>
         </div>
 
-        <div className="metric-card">
+        {detail.payAccountInfo && <div className="metric-card">
           <div className="metric-label">
             {t("公民付账户 ")}<code className="metric-label-id">{accountIdToCc58(detail.payAccountInfo.accountId)}</code>
           </div>
           <div className="metric-value">{formatBalance(detail.payAccountInfo.balanceFen)}</div>
-        </div>
+        </div>}
       </div>
 
       {/* 其他账户列表(折叠卡片入口) / List of other accounts (folding card entrance) */}
@@ -200,16 +209,7 @@ export function ClearingBankInstitutionDetailPage({
         </div>
       </div>
 
-      {/* 这里只保留已接入业务；岗位任职变更必须由对应业务模块生成结果。 / Only the accessed business is retained here; job changes must be generated by the corresponding business module. */}
-      <div className="institution-info-section">
-        <h3>{t("发起提案")}</h3>
-        <div className="proposal-type-grid">
-          <button className="proposal-type-button" disabled title={t("即将上线")}>{t("转账")}</button>
-          <button className="proposal-type-button" disabled title={t("即将上线")}>{t("关闭多签")}</button>
-        </div>
-        <p className="no-data">{t("转账、关闭多签后续接入。")}</p>
-      </div>
-
+      {nodeInfo && <OffbankManagement detail={detail} node={nodeInfo} onBack={onBack}/>}
       {/* 提案列表(分页占位,full scan 留 follow-up) / List of proposals (paging, full scan follow-up) */}
       <div className="institution-info-section">
         <h3>
@@ -236,4 +236,104 @@ export function ClearingBankInstitutionDetailPage({
       </div>
     </>
   );
+}
+
+// 桌面只管理登记和端点。注销前读取本行快照，经营操作统一在浏览器工作台执行。
+function OffbankManagement({detail,node,onBack}:{detail:InstitutionDetail;node:OffbankNodeOnChainInfo;onBack:()=>void}){
+  const cid=detail.cidNumber;
+  const [members,setMembers]=useState<RoleSigner[]>([]);
+  const [exit,setExit]=useState<ExitSnapshot|null>(null);
+  const [domain,setDomain]=useState(node.rpcDomain),[port,setPort]=useState(String(node.rpcPort));
+  const [operator,setOperator]=useState('');
+  const [pending,setPending]=useState<{qr:VoteSignRequestResult;actor:RoleSigner}|null>(null);
+  const [seconds,setSeconds]=useState(0);
+  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState('');
+  const managers=members.filter(m=>m.roleCode==='LR'||m.roleCode==='SYSTEM_ADINISTRATOR');
+  const operators=members.filter(m=>canPropose(m,'offbank',51));
+  const updater=operators.find(m=>m.accountId+':'+m.roleCode===operator);
+  type Tracking={hash:string;cursor:number;states:Result['state'][]};
+  const [tracking,setTracking]=useState<Tracking|null>(null);
+  const locked=busy||!!pending||!!tracking;
+  useEffect(()=>{
+    let live=true;
+    rolesApi.getRoleAccess(cid,{cidNumber:cid}).then(access=>{
+      if(!live)return;
+      const list=roleSigners(detail.roles,access);
+      setMembers(list);
+      const first=list.find(m=>canPropose(m,'offbank',51));
+      if(first)setOperator(first.accountId+':'+first.roleCode);
+    }).catch(e=>{if(live)setError(sanitizeError(e));});
+    return ()=>{live=false;};
+  },[cid,detail]);
+  useEffect(()=>{
+    if(!pending)return;
+    const timer=setInterval(()=>{
+      const remaining=signatureSecondsRemaining(pending.qr.requestJson);
+      setSeconds(remaining);
+      if(remaining<=0){setPending(null);setError('签名请求已过期');}
+    },1000);
+    return ()=>clearInterval(timer);
+  },[pending]);
+  async function run(op:()=>Promise<void>){
+    if(busy)return;
+    setBusy(true);setError('');
+    try{await op();}catch(e){setError(sanitizeError(e));}finally{setBusy(false);}
+  }
+  function scan(actor:RoleSigner,qr:VoteSignRequestResult){
+    setSeconds(signatureSecondsRemaining(qr.requestJson));setPending({actor,qr});
+  }
+  async function update(){
+    if(!updater)return;
+    if(!validOffbankPort(Number(port)))throw Error('HTTPS 端口必须是 443 或 1024–65535');
+    const check=await offbankApi.testOffbankEndpointConnectivity(domain,Number(port),node.peerId,cid);
+    if(!check.allOk)throw Error('端点自测未通过');
+    scan(updater,await offbankApi.buildUpdateOffbankEndpointRequest(updater.accountId,cid,updater.roleCode,domain,Number(port)));
+  }
+  async function submit(response:string){
+    if(!pending)return;
+    const {actor,qr}=pending;
+    setPending(null);
+    const {cursor}=await offbankApi.result(null,0);
+    const reply=await offbankApi.submitUpdateOffbankEndpoint(qr.requestId,actor.accountId,qr.expectedPayloadHash,
+        cid,actor.roleCode,domain,Number(port),qr.signNonce,qr.signBlockNumber,response);
+    setResult('等待最终确认 '+reply.txHash);
+    const request:Tracking={hash:reply.txHash,cursor,states:['updated']};
+    setTracking(request);
+    await confirm(request);
+  }
+  async function confirm(request:Tracking){
+    await waitOffbank(request.hash,request.cursor,request.states).catch(e=>{
+      if(e instanceof OffbankFailure){setTracking(null);setResult('');}
+      throw e;
+    });
+    setTracking(null);
+    setResult('已更新端点 '+request.hash);
+  }
+  async function beginExit(){
+    const snapshot = await offbankApi.exitSnapshot(cid);
+    if(snapshot.count!=='0'||snapshot.liability!=='0')throw Error('仍有开户或用户负债，不能注销');
+    setExit(snapshot);
+  }
+  if(exit)return <OffbankDeclareNodePage cidNumber={cid} fullName={detail.fullName} exit={exit}
+    onBack={()=>setExit(null)} onSuccess={onBack}/>;
+  return <section className="institution-info-section">
+    <h3>清算行管理</h3>
+    {error&&<WindowNotice>{error}</WindowNotice>}
+    {result&&<WindowNotice tone="info">{result}</WindowNotice>}
+    {tracking&&!busy&&<button onClick={()=>run(()=>confirm(tracking))}>查询原交易</button>}
+    <fieldset disabled={locked}>
+      <button onClick={()=>run(()=>onAppApi.open("offbank"))}>打开经营工作台</button>
+      {updater&&<>
+        <h3>更新节点</h3>
+        <select value={operator} onChange={e=>setOperator(e.target.value)}>{operators.map(m=>
+          <option key={m.accountId+m.roleCode} value={m.accountId+':'+m.roleCode}>{m.roleName} {accountIdToCc58(m.accountId)}</option>)}</select>
+        <input aria-label="域名" value={domain} onChange={e=>setDomain(e.target.value)}/>
+        <input aria-label="端口" type="number" min={443} max={65535} value={port} onChange={e=>setPort(e.target.value)}/>
+        <button onClick={()=>run(update)}>自测并签署更新</button>
+      </>}
+      {managers.length>0&&<button onClick={()=>run(beginExit)}>注销清算行</button>}
+      </fieldset>
+    <CitizenSignatureModal open={!!pending} title="更新节点" qrValue={pending?.qr.requestJson??''}
+      countdownSeconds={seconds} onScan={v=>run(()=>submit(v))} onScanError={e=>{setError(sanitizeError(e));setPending(null);}} onCancel={()=>setPending(null)}/>
+  </section>;
 }

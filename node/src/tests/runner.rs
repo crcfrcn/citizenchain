@@ -179,6 +179,40 @@ fn cleanup_panic_is_appended_without_overwriting_first_error() {
     );
 }
 
+/// 桌面与命令行接受相同的 CID 参数，缺失岗位或解锁凭据时不允许补默认值。
+#[test]
+fn offbank_cli_parses_cid_and_role_without_implicit_credentials() {
+    const CID: &str = "GD001-SFGF0-123456789-2026";
+    for args in [
+        vec!["node", "--offbank-cid-number", CID, "--offbank-role-code", "LR"],
+        vec!["node", "--offbank-cid-number=GD001-SFGF0-123456789-2026", "--offbank-role-code=LR"],
+    ] {
+        let cli = crate::cli::Cli::parse_archive_from(args).unwrap();
+        assert_eq!(cli.offbank_cid.as_deref(), Some(CID));
+        assert_eq!(cli.offbank_role.as_deref(), Some("LR"));
+        assert!(!cli.offbank_unlock_stdin);
+    }
+    let cli = crate::cli::Cli::parse_archive_from(["node", "--offbank-cid-number", CID]).unwrap();
+    assert!(cli.offbank_role.is_none() && !cli.offbank_unlock_stdin);
+    let cli = crate::cli::Cli::parse_archive_from(["node"]).unwrap();
+    assert!(cli.offbank_cid.is_none());
+    assert!(crate::cli::Cli::parse_archive_from(["node", "--offbank-password", "fixture"]).is_err());
+    assert!(crate::cli::Cli::parse_archive_from(["node", "--offbank-unlock-stdin"]).is_err());
+    let explicit = crate::cli::Cli::parse_archive_from([
+        "node", "--offbank-cid-number", CID, "--offbank-role-code", "LR", "--offbank-unlock-stdin",
+    ]).unwrap();
+    assert!(explicit.offbank_unlock_stdin);
+    for action in ["import-sr25519","import-ml-dsa-65","rotate-sr25519","rotate-ml-dsa-65","remove"] {
+        assert!(crate::cli::Cli::parse_archive_from(["node","--offbank-key-action",action]).is_err());
+        let parsed=crate::cli::Cli::parse_archive_from(["node","--offbank-cid-number",CID,
+            "--offbank-role-code","LR","--offbank-unlock-stdin","--offbank-key-action",action]).unwrap();
+        assert_eq!(parsed.offbank_key_action.as_deref(),Some(action));
+    }
+    for flag in ["--offbank-cid-number", "--offbank-role-code", "--offbank-password"] {
+        assert!(crate::cli::Cli::parse_archive_from(["node", flag]).is_err());
+    }
+}
+
 #[test]
 fn cli_defaults_to_canonical_and_preserves_sdk_pruning_options() {
     use sc_cli::CliConfiguration;

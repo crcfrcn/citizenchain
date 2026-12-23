@@ -82,7 +82,7 @@ async fn stock_ticketing_checks_in_replays_and_reverses_after_restart() {
             port: port(),
         })
         .unwrap();
-        let store = Store::open(&cluster.control_url(), true).unwrap();
+        let store = Store::open(&cluster.maintenance_url()).unwrap();
         (cluster, store)
     })
     .await
@@ -257,6 +257,7 @@ async fn stock_ticketing_checks_in_replays_and_reverses_after_restart() {
         let owned = store
             .application_database(Application::Ticket, &cid, &"b".repeat(64))
             .unwrap();
+        assert_eq!(owned.name, format!("{cid}_tuyuticket"));
         assert_ne!(another.name, owned.name);
         assert!(
             postgres::Config::new()
@@ -330,6 +331,8 @@ fn seed(runtime: &Runtime, store: &Store, cid: &str, fixture: &Value, password: 
     let mut child = Command::new(php)
         .args([
             "-n",
+            "-d",
+            "display_errors=stderr",
             "-r",
             include_str!("seed.php").trim_start_matches("<?php"),
         ])
@@ -346,7 +349,7 @@ fn seed(runtime: &Runtime, store: &Store, cid: &str, fixture: &Value, password: 
         .env("DB_PASSWORD", secret)
         .env("DB_HOST", database.host)
         .env("DB_PORT", database.port.to_string())
-        .env("DB_SCHEMA", "module_hi_events")
+        .env("DB_SCHEMA", "public")
         .env("LARAVEL_STORAGE_PATH", &temp)
         .env("APP_PACKAGES_CACHE", temp.join("bootstrap/packages.php"))
         .env("APP_SERVICES_CACHE", temp.join("bootstrap/services.php"))
@@ -369,8 +372,7 @@ fn seed(runtime: &Runtime, store: &Store, cid: &str, fixture: &Value, password: 
         .unwrap();
     let output = child.wait_with_output().unwrap();
     assert!(output.status.success(), "隔离票务夹具准备失败");
-    serde_json::from_slice(&output.stdout)
-        .unwrap_or_else(|error| panic!("{error}: {}", String::from_utf8_lossy(&output.stdout)))
+    serde_json::from_slice(&output.stdout).expect("票务夹具必须返回完整 JSON")
 }
 
 fn port() -> u16 {

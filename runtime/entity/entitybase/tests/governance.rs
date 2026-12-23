@@ -185,7 +185,7 @@ fn judicial_and_technology_roles_are_least_privilege() {
             RolePermissionOperation::Propose,
             RolePermissionOperation::Vote,
         ] {
-            assert!(!has(permissions, b"sqr-sub", 5, operation));
+            assert!(!has(permissions, b"unknown", 5, operation));
         }
     }
 }

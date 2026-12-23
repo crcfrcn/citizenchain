@@ -116,9 +116,9 @@ impl<AccountId, Balance> OnchainFeeCharger<AccountId, Balance> for () {
     }
 }
 
-/// 清算批次的付款来源。每笔金额和付款方由批次记录确定。 / Payer sources for a clearing batch. Each item specifies its payer and fee.
+/// 清算批次的付款来源。每笔金额和付款方由批次记录确定。
 #[derive(Clone, Copy, Eq, PartialEq, Debug)]
-pub enum OffchainFeePayer {
+pub enum OffbankFeePayer {
     BatchItemPayers,
 }
 
@@ -133,10 +133,10 @@ pub enum FeeRoute<AccountId, Balance> {
         payer_account_id: AccountId,
         timing: FeeTiming,
     },
-    /// 按批次规则收取链下清算费。 / Charge off-chain clearing fees under batch rules.
-    Offchain {
+    /// 按批次规则收取链下清算费。
+    Offbank {
         fee_amount: Balance,
-        payer_account_id: OffchainFeePayer,
+        payer_account_id: OffbankFeePayer,
     },
     /// 投出一票向签名者收取 1 元。 / Charge the signer one yuan per vote.
     Vote { payer_account_id: AccountId },
@@ -169,21 +169,21 @@ pub const ONCHAIN_FEE_NRC_PERCENT: u32 = 10;
 /// 安全基金分成 10%。 / Safety fund share of 10%.
 pub const ONCHAIN_FEE_SAFETY_FUND_PERCENT: u32 = 10;
 
-// L2 清算费。 / L2 clearing fees.
-/// 清算最低费为 1 分。 / The clearing minimum is one fen.
-pub const OFFCHAIN_MIN_FEE: u128 = 1;
+// L2 清算费。
+/// 清算最低费为 1 分。
+pub const OFFBANK_MIN_FEE: u128 = 1;
 
 // 最低费用须为非零。 / Minimum fees must be nonzero.
 const _: () = {
     assert!(ONCHAIN_MIN_FEE > 0);
-    assert!(OFFCHAIN_MIN_FEE > 0);
+    assert!(OFFBANK_MIN_FEE > 0);
 };
 
-/// 清算费率下限为 0.01%。 / Minimum clearing rate of 0.01%.
-pub const OFFCHAIN_FEE_RATE_MIN: Perbill = Perbill::from_parts(100_000);
+/// 清算费率下限为 0.01%。
+pub const OFFBANK_FEE_RATE_MIN: Perbill = Perbill::from_parts(100_000);
 
-/// 清算费率上限为 0.1%。 / Maximum clearing rate of 0.1%.
-pub const OFFCHAIN_FEE_RATE_MAX: Perbill = Perbill::from_parts(1_000_000);
+/// 清算费率上限为 0.1%。
+pub const OFFBANK_FEE_RATE_MAX: Perbill = Perbill::from_parts(1_000_000);
 
 /// 运营类费用乘数为 1。 / Operational fee multiplier of one.
 pub const OPERATIONAL_FEE_MULTIPLIER: u8 = 1;

@@ -46,7 +46,7 @@ frame_benchmarking::define_benchmarks!(
     [legislation, Legislation]
     // 公私实体分别登记岗位、任职和业务权限。 / Public and private entities register positions, positions and business powers respectively.
     [destroy, Destroy]
-    [manage, crate::manage]
+    [manage, crate::Manage]
     [publicentity, PublicEntity]
     [privateentity, PrivateEntity]
     [personal, Personal]
@@ -730,7 +730,7 @@ impl ::manage::grandpakey::BenchmarkInput for Runtime {
         } else {
             admin.clone()
         };
-        let expected = crate::manage::governance_state(&cid).unwrap().hash;
+        let expected = crate::Manage::governance_state(&cid).unwrap().hash;
         let change = ::manage::GrandpaKeyChange {
             mode,
             expected,

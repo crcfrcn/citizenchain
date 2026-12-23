@@ -53,10 +53,10 @@ fn institution_call(name: &str) -> RuntimeCall {
             4
         };
         return RuntimeCall::PrivateEntity(privateentity::Call::self_registration {
-            cid_number: test_cid_number(&real_cid_number("self-registration-golden-branch", "UNIN", "1")),
+            cid_number: test_cid_number(&real_cid_number("self-registration-golden-partnership", "SFLP", "1")),
             registration: privateentity::self_registration::Registration {
                 names: INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec().try_into().unwrap()),
-                parent_cid: Some(test_cid_number(&real_cid_number("self-registration-golden-parent", "SFGQ", "1"))),
+                parent_cid: None,
                 representative: entitybase::LegalRepresentative {
                     family_name: "李".as_bytes().to_vec().try_into().unwrap(),
                     given_name: "明".as_bytes().to_vec().try_into().unwrap(),
@@ -512,7 +512,7 @@ fn encode_calls(value: &mut Value) {
                 ::manage::Call::all_administrators { cid: pairs.0, role: pairs.1, request: pairs.2, approvals: pairs.3 }
             };
             let signer = signer(mode);
-            let bytes = RuntimeCall::manage(call).encode();
+            let bytes = RuntimeCall::Manage(call).encode();
             assert_eq!(RuntimeCall::decode_all(&mut bytes.as_slice()).unwrap().encode(), bytes);
             rows.push(json!({"call_index": bytes[1], "expected_call_data_hex": hex(bytes),
                 "expected_payload_hex": hex((genesis, mode, &cid, &request, &signer).encode()),
@@ -529,13 +529,13 @@ fn encode_calls(value: &mut Value) {
                 ::manage::Call::emergency_grandpakey_change { cid: cid.clone(), role: proof.actor_role_code.clone(), change, new_signature: [0;64], approvals: approvals(mode) }
             };
             let signer = signer(mode);
-            let bytes = RuntimeCall::manage(call).encode();
+            let bytes = RuntimeCall::Manage(call).encode();
             assert_eq!(RuntimeCall::decode_all(&mut bytes.as_slice()).unwrap().encode(), bytes);
             rows.push(json!({"call_index": bytes[1], "expected_call_data_hex": hex(bytes),
                 "expected_payload_hex": hex((&proof, mode, [8u8;32], &signer).encode()),
                 "expected_digest_hex": hex(::manage::grandpakey::approval_signing_digest(&proof, &mode, &[8;32], &signer))}));
         }
-        value["manage"] = json!(rows);
+        value["Manage"] = json!(rows);
     }
     let mut names = std::collections::BTreeSet::new();
     for group in [
@@ -664,7 +664,7 @@ fn encode_permissions(value: &mut Value) {
 }
 
 fn encode_binary(value: &mut Value) {
-    use genesis::sign::{binary_domain_prefix, clearing_decrypt_payload, role_access_payload};
+    use genesis::sign::{binary_domain_prefix, role_access_payload};
     assert_eq!(value["domain"].as_str(), Some("GMB"));
     let tags: std::collections::BTreeSet<_> = value["vectors"]
         .as_array()
@@ -672,8 +672,8 @@ fn encode_binary(value: &mut Value) {
         .iter()
         .map(|row| row["op_tag"].as_str().unwrap())
         .collect();
-    assert_eq!(value["vectors"].as_array().unwrap().len(), 2);
-    assert_eq!(tags, ["0x18", "0x19"].into_iter().collect());
+    assert_eq!(value["vectors"].as_array().unwrap().len(), 1);
+    assert_eq!(tags, ["0x18"].into_iter().collect());
     for row in value["vectors"].as_array_mut().unwrap() {
         let input = &row["sample_inputs"];
         let cid = input["cid_number"].as_str().unwrap().as_bytes();
@@ -704,7 +704,6 @@ fn encode_binary(value: &mut Value) {
                 )
                 .unwrap()
             }
-            0x19 => clearing_decrypt_payload(cid, &public, timestamp, &nonce).unwrap(),
             _ => panic!("unregistered binary fixture"),
         };
         row["prefix_hex"] = json!(hex::encode(binary_domain_prefix(tag)));
@@ -763,7 +762,7 @@ fn runtime_fixture_contracts() {
             _ => {}
         }
         generate(&mut actual);
-        if regenerate {
+        if regenerate && actual != before {
             std::fs::write(&path, serde_json::to_string_pretty(&actual).unwrap() + "\n").unwrap();
         } else {
             assert_eq!(
@@ -867,30 +866,19 @@ fn exchange_call_golden_contracts() {
 
 #[test]
 fn citizenpay_calls_match_shared_review_vectors() {
-    use citizenpay::{Call, InstitutionActor, Interval, Party, RecipientSubject};
+    use citizenpay::{Call, RecipientSubject};
     let scale_info::TypeDef::Variant(calls) =
         <Call<Runtime> as scale_info::TypeInfo>::type_info().type_def
     else {
         panic!("CitizenPay calls must have variant metadata");
     };
-    assert!(calls
-        .variants
-        .iter()
-        .any(|call| call.index == 3 && call.name == "citizenpay_perout"));
-    assert!(calls
-        .variants
-        .iter()
-        .any(|call| call.index == 4 && call.name == "citizenpay_orgout"));
+    assert_eq!(calls.variants.len(), 4);
     let payer = AccountId::new([0x11; 32]);
     let authorization = [0x33; 32];
-    let actor = Some(InstitutionActor {
-        cid: b"LN001-NRC0G-944805165-2026".to_vec().try_into().unwrap(),
-        role: b"RCHAIR".to_vec().try_into().unwrap(),
-    });
     let fixture: Value =
         serde_json::from_str(include_str!("../../genesis/gold/call.json")).unwrap();
     let rows = fixture["citizenpay"].as_array().unwrap();
-    assert_eq!(rows.len(), 6);
+    assert_eq!(rows.len(), 3);
     for row in rows {
         let cid = row["recipient_cid"].as_str().unwrap().as_bytes();
         let raw_recipient = if row["recipient_kind"] == "person" {
@@ -918,39 +906,16 @@ fn citizenpay_calls_match_shared_review_vectors() {
                 row["cid_payment_id_hex"]
             );
         }
-        let call = match row["call_index"].as_u64().unwrap() {
-            0 => Call::pay_once {
-                payer_account_id: payer.clone(),
-                recipient_account_id: recipient,
-                recipient_subject: subject,
-                amount: 10_000,
-                authorization_id: authorization,
-                valid_until_ms: 1_800_000_000_000,
-                actor: None,
-                payer_cid,
-            },
-            1 => Call::start_recurring {
-                payer_account_id: payer.clone(),
-                recipient_account_id: recipient,
-                recipient_subject: subject,
-                amount: 10_000,
-                interval: Interval::Yearly,
-                authorization_id: authorization,
-                valid_until_ms: 1_800_000_000_000,
-                actor: if row["recipient_kind"] == "institution" {
-                    actor.clone()
-                } else {
-                    None
-                },
-            },
-            2 => Call::terminate {
-                agreement_id: citizenpay::agreement_id(&payer, authorization),
-                payer_account_id: payer.clone(),
-                recipient_account_id: recipient,
-                party: Party::Recipient,
-                actor: actor.clone(),
-            },
-            _ => panic!("unexpected CitizenPay vector"),
+        assert_eq!(row["call_index"], 0);
+        let call = Call::pay_once {
+            payer_account_id: payer.clone(),
+            recipient_account_id: recipient,
+            recipient_subject: subject,
+            amount: 10_000,
+            authorization_id: authorization,
+            valid_until_ms: 1_800_000_000_000,
+            actor: None,
+            payer_cid,
         };
         let raw = RuntimeCall::CitizenPay(call).encode();
         assert_eq!(&raw[..2], &[23, row["call_index"].as_u64().unwrap() as u8]);
@@ -1073,11 +1038,11 @@ mod layout {
                 (12, "Upgrade"),
                 (13, "Destroy"),
                 (14, "Grandpa"),
-                (15, "manage"),
+                (15, "Manage"),
                 (16, "Difficulty"),
                 (17, "Multisig"),
                 (18, "Genesis"),
-                (19, "Offchain"),
+                (19, "Offbank"),
                 (20, "InternalVote"),
                 (21, "JointVote"),
                 (22, "CitizenVote"),
@@ -1122,8 +1087,8 @@ mod layout {
                 (5, "guard_vote"),
             ]),
             (multisig::Call::<Runtime>::type_info(), vec![(0, "start_payment"), (1, "sign_payment")]),
-            (citizenpay::Call::<Runtime>::type_info(), vec![(0, "pay_once"), (1, "start_recurring"),
-                (2, "terminate"), (3, "citizenpay_perout"), (4, "citizenpay_orgout"), (5, "sign_org_payout")]),
+            (citizenpay::Call::<Runtime>::type_info(), vec![(0, "pay_once"), (1, "citizenpay_perout"),
+                (2, "citizenpay_orgout"), (3, "sign_org_payout")]),
         ] {
             let TypeDef::Variant(calls) = definition.type_def else { panic!("交易入口必须为枚举") };
             assert_eq!(calls.variants.iter().map(|call| (call.index, call.name)).collect::<Vec<_>>(), expected);
@@ -1189,8 +1154,8 @@ mod layout {
             .iter()
             .find(|pallet| pallet.index == 15)
             .unwrap();
-        assert_eq!(pallet.name, "manage");
-        assert_eq!(pallet.storage.as_ref().unwrap().prefix, "manage");
+        assert_eq!(pallet.name, "Manage");
+        assert_eq!(pallet.storage.as_ref().unwrap().prefix, "Manage");
         let TypeDef::Variant(calls) = ::manage::Call::<Runtime>::type_info().type_def else {
             panic!("换钥调用需要枚举元数据");
         };
@@ -1403,4 +1368,111 @@ mod layout {
                 .expect("write current SDK metadata fixture");
         }
     }
+}
+
+#[test]
+fn citizenpay_metadata_exposes_only_payments_and_controlled_payouts() {
+    use scale_info::{TypeDef, TypeInfo};
+
+    let metadata = Runtime::metadata_ir();
+    let pallet = metadata.pallets.iter().find(|entry| entry.index == 23).unwrap();
+    let storage = pallet.storage.as_ref().unwrap();
+    assert_eq!(storage.prefix, "CitizenPay");
+    let mut names = storage.entries.iter().map(|entry| entry.name).collect::<Vec<_>>();
+    names.sort_unstable();
+    assert_eq!(names, [
+        "NextOrgPayoutId", "OrgPayoutByNumber", "OrgPayoutCount", "OrgPayoutReceipts",
+        "OrgPayoutRequests", "Payments", "PaymentsByRecipientSubject",
+        "Payouts", "PersonalRecipientsByAccount", "RetiredInstitutionPayers",
+    ]);
+
+    let TypeDef::Variant(events) = citizenpay::Event::<Runtime>::type_info().type_def else {
+        panic!("公民付事件必须为枚举");
+    };
+    assert_eq!(events.variants.iter().map(|e| (e.index, e.name)).collect::<Vec<_>>(), [
+        (1, "PaymentUpdated"), (4, "PayoutExecuted"), (5, "OrgPayoutRequested"),
+        (6, "OrgPayoutExecuted"), (7, "OrgPayoutSigned"),
+    ]);
+    let fields = &events.variants[0].fields;
+    assert_eq!(fields.iter().map(|f| f.name).collect::<Vec<_>>(), [Some("payment_id"), Some("fee")]);
+    let TypeDef::Composite(receipt) = citizenpay::Payment::<AccountId>::type_info().type_def else {
+        panic!("公民付回执必须为结构体");
+    };
+    assert_eq!(receipt.fields.iter().map(|f| f.name.unwrap()).collect::<Vec<_>>(), [
+        "payer_account_id", "recipient_account_id", "amount", "fee", "block_number", "recipient_subject",
+    ]);
+}
+
+#[test]
+fn offbank_metadata_pins_offbank_and_wallet_scope() {
+    use scale_info::{TypeDef, TypeInfo};
+    let TypeDef::Variant(calls) = offbank::Call::<Runtime>::type_info().type_def else { panic!() };
+    let expected: [(&str, &[&str]); 10] = [
+        ("open", &["offbank_cid", "amount"]),
+        ("deposit", &["offbank_cid", "amount"]),
+        ("withdraw", &["offbank_cid", "amount", "approval"]),
+        ("close", &["offbank_cid", "approval"]),
+        ("settle", &["actor_cid_number", "actor_role_code", "institution_account_id", "batch_seq", "batch_hash", "batch", "batch_signature"]),
+        ("fee_rate", &["actor_cid_number", "actor_role_code", "institution_account_id", "new_rate_bp"]),
+        ("max_fee", &["new_max"]),
+        ("register_offbank", &["actor_cid_number", "actor_role_code", "peer_id", "rpc_domain", "rpc_port", "amount", "expected", "expires_at", "approvals"]),
+        ("update_offbank", &["actor_cid_number", "actor_role_code", "new_domain", "new_port"]),
+        ("unregister_offbank", &["actor_cid_number", "actor_role_code", "amount", "expected", "expires_at", "approvals"]),
+    ];
+    assert_eq!(calls.variants.len(), expected.len());
+    for (index, (name, fields)) in expected.into_iter().enumerate() {
+        let call = &calls.variants[index];
+        assert_eq!((call.index, call.name), (index as u8, name));
+        assert_eq!(call.fields.iter().map(|field| field.name.unwrap()).collect::<Vec<_>>(), fields);
+    }
+    let TypeDef::Variant(events) = offbank::Event::<Runtime>::type_info().type_def else { panic!() };
+    let TypeDef::Variant(kinds) = entitybase::payment::InstitutionPaymentKind::type_info().type_def else {panic!()};
+    assert_eq!(kinds.variants.iter().map(|v|(v.index,v.name)).collect::<Vec<_>>(),
+        [(0,"Native"),(1,"SafetyFund"),(4,"SweepNamedAccount"),(5,"OffbankWithdrawal")]);
+    let exit = events.variants.iter().find(|e|e.name=="OffbankUnregistered").unwrap();
+    assert_eq!(exit.fields.iter().map(|f|f.name.unwrap()).collect::<Vec<_>>(),
+        ["cid_number","unregistered_by","source","recipient","amount"]);
+    let registered = events.variants.iter().find(|e|e.name=="OffbankRegistered").unwrap();
+    assert_eq!(registered.fields.iter().map(|f|f.name.unwrap()).collect::<Vec<_>>(),
+        ["cid_number","peer_id","rpc_domain","rpc_port","registrar_account_id","amount"]);
+    let TypeDef::Composite(account) = offbank::Account::type_info().type_def else { panic!() };
+    assert_eq!(account.fields.iter().map(|field| field.name.unwrap()).collect::<Vec<_>>(), ["deposit_id", "withdraw_id"]);
+    let metadata = Runtime::metadata_ir();
+    let pallet = metadata.pallets.iter().find(|p| p.index == 19).unwrap();
+    let entries = &pallet.storage.as_ref().unwrap().entries;
+    assert_eq!(entries.iter().map(|e| e.name).collect::<Vec<_>>(), [
+        "Accounts", "OffbankAccountCount", "OffbankTotalDeposits", "L2FeeRateBp",
+        "L2FeeRateProposed", "MaxL2FeeRateBp", "LastOffbankBatchSeq",
+        "OffbankNodes", "RegistrationId", "NodePeerToInstitution",
+    ]);
+}
+
+/// 重命名覆盖全部改名表；中断、目标冲突及重复执行不能改变原余额。
+#[test]
+fn offbank_storage_move_preserves_keys_and_values() {
+    use crate::migrations::{MoveOffbankStorage, OFFBANK_SOURCE};
+    use frame_support::{storage::storage_prefix, weights::Weight};
+    sp_io::TestExternalities::default().execute_with(|| {
+        let tables: &[(&[u8], &[u8])] = &[
+            (b"Accounts", b"Accounts"), (b"BankAccountCount", b"OffbankAccountCount"),
+            (b"BankTotalDeposits", b"OffbankTotalDeposits"), (b"ClearingBankNodes", b"OffbankNodes"),
+            (b"LastClearingBatchSeq", b"LastOffbankBatchSeq"),
+        ];
+        let pairs: Vec<_> = tables.iter().map(|(a,b)| {
+            let source = [storage_prefix(OFFBANK_SOURCE, a).as_slice(), &[1,2,3]].concat();
+            let target = [storage_prefix(b"Offbank", b).as_slice(), &[1,2,3]].concat();
+            sp_io::storage::set(&source, &123u128.encode());
+            (source,target)
+        }).collect();
+        assert!(MoveOffbankStorage::migrate(Weight::zero()).is_err());
+        sp_io::storage::set(&pairs[0].1, &[9]);
+        assert!(MoveOffbankStorage::migrate(Weight::MAX).is_err());
+        assert_eq!(sp_io::storage::get(&pairs[0].1).unwrap().as_ref(), &[9]);
+        sp_io::storage::clear(&pairs[0].1);
+        for _ in 0..2 { MoveOffbankStorage::migrate(Weight::MAX).unwrap(); }
+        for (source,target) in pairs {
+            assert!(!sp_io::storage::exists(&source));
+            assert_eq!(sp_io::storage::get(&target).unwrap().as_ref(), &123u128.encode()[..]);
+        }
+    });
 }

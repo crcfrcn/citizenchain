@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 展示实际网络连接、同步及节点角色概览。 / Display an overview of the actual network connection, synchronization and node roles.
@@ -77,8 +78,8 @@ export function NetworkInlineSection() {
           </div>
         ))}
       </dl>
-      {network.warning ? <pre className="warning">{t(network.warning ?? '')}</pre> : null}
-      {error ? <pre className="error">{t(error ?? '')}</pre> : null}
+      {network.warning ? <WindowNotice tone="warning">{t(network.warning ?? '')}</WindowNotice> : null}
+      {error ? <WindowNotice>{t(error ?? '')}</WindowNotice> : null}
     </section>
   );
 }

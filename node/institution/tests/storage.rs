@@ -209,3 +209,23 @@ fn founder_name_never_invents_identity_and_prefers_existing_person_profile() {
     );
     assert_eq!(seen, vec![key]);
 }
+
+#[test]
+fn display_reads_coalesce_by_finalized_hash_and_retry_errors() {
+    let cache = super::DisplayCache::default();
+    let count = std::sync::atomic::AtomicUsize::new(0);
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                assert_eq!(super::read_snapshot(&cache, "A", "head", || {
+                    count.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                    Ok(1)
+                }).unwrap(), 1);
+            });
+        }
+    });
+    assert_eq!(count.into_inner(), 1);
+    assert!(super::read_snapshot(&cache, "A", "next", || Err("离线".into())).is_err());
+    assert_eq!(super::read_snapshot(&cache, "A", "next", || Ok(2)).unwrap(), 2);
+    assert_eq!(super::read_snapshot(&cache, "B", "next", || Ok(3)).unwrap(), 3);
+}

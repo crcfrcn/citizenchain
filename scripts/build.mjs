@@ -5,7 +5,7 @@ import {createHash} from 'node:crypto';
 import {pathToFileURL} from 'node:url'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
 import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease} from './config.mjs';
 
-const applicationModules = ['personal', 'private', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
+const applicationModules = ['personal', 'private', 'offbank', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
 
 function tourStorePath(tools, env) {
   return env.CITIZENCHAIN_TOUR_STORE ??= join(tools, 'sources/tuyutour/pnpm');
@@ -17,7 +17,7 @@ export function prepareRunnerTools(root, work, tools, env, needed) {
   ok(realpathSync(work) === work, '在线资源准备目录不能经过符号链接');
   const stage = mkdtempSync(join(work, 'tuyu-tools-'));
   const bin = join(tools, 'bin');
-  const shared = JSON.parse(readFileSync(join(root, 'onapp/platform/frappe/sources.lock.json')));
+  const shared = JSON.parse(readFileSync(join(root, 'onapp/src/frappe/sources.lock.json')));
   const ticket = JSON.parse(readFileSync(join(root, 'onapp/tuyuticket/sources.lock.json')));
   const tour = JSON.parse(readFileSync(join(root, 'onapp/tuyutour/sources.lock.json')));
   const run = (command, args, cwd = stage) => execFileSync(command, args, {cwd, env, stdio: 'inherit'});
@@ -148,6 +148,31 @@ export function prepareTicketPhp(resources, target, name) {
   }
 }
 
+// Tauri 在资源装配之后才生成主程序。签名前核对它的动态库，禁止运行时加载构建机上的 OpenSSL。
+export function packageDarwinMain(artifact, root, run) {
+  const contents = join(artifact, 'Contents');
+  const executable = join(contents, 'MacOS', 'citizenchain');
+  const packaged = join(contents, 'Resources', 'postgres', 'macos', 'lib');
+  const libraries = () => [...run('/usr/bin/otool', ['-L', executable], root, 'pipe')
+    .matchAll(/^\s+(.+?) \(compatibility version/gm)].map(match => match[1]);
+  const changes = [];
+  for (const lib of libraries()) {
+    if (!lib.startsWith('/') || /^\/(?:System\/Library|usr\/lib)\//u.test(lib)) continue;
+    const name = basename(lib);
+    ok(['libssl.3.dylib', 'libcrypto.3.dylib'].includes(name), '主程序引用未知外部库 ' + lib);
+    const target = join(packaged, name);
+    ok(lstatSync(target).isFile() && realpathSync(target) === target, '主程序缺少随包库 ' + name);
+    changes.push('-change', lib, '@loader_path/' + relative(dirname(executable), target));
+  }
+  if (changes.length) run('/usr/bin/install_name_tool', [...changes, executable]);
+  for (const lib of libraries()) {
+    if (/^\/(?:System\/Library|usr\/lib)\//u.test(lib)) continue;
+    ok(lib.startsWith('@loader_path/'), '主程序动态库未定位到包内 ' + lib);
+    const target = realpathSync(resolve(dirname(executable), lib.slice('@loader_path/'.length)));
+    ok(target.startsWith(contents + sep) && lstatSync(target).isFile(), '主程序依赖越出应用包 ' + lib);
+  }
+}
+
 export function relocateDarwinLibraries({resources, pgOut, root, run, copy, initialFiles, appResources, catalog = []}) {
   // 资源包包含网页和 Python 源文件；先读文件头，再让系统工具认定候选可执行件。
   const signatures = new Set([0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca]);
@@ -243,7 +268,36 @@ export function validateModuleArtifact(directory, id, platform, version) {
   } else if (id !== 'onapp') {
     const entries = JSON.parse(readFileSync(join(resources, 'modules.json'), 'utf8'));
     ok(entries.length === 1 && entries[0].id === id, '链上应用候选包必须只包含指定模块');
-    ok(lstatSync(join(resources, 'frontend/index.html')).size > 0, '链上应用登录页缺失');
+    if (id === 'offbank') {
+      // 经营工作台独立交付，按宿主实际加载位置验包，禁止用公共登录页代替工作台。
+      const [entry] = entries;
+      ok(entry.name === release.title && entry.url === 'https://offbank.crcfrcn.com'
+        && entry.icon === 'bank.svg', '清算银行模块名称、管理域名或图标声明无效');
+      const file = (...parts) => {
+        let path = resources;
+        for (const [index,part] of parts.entries()) {
+          path = join(path, part);
+          const stat = lstatSync(path);
+          ok(index === parts.length-1 ? stat.isFile() && stat.size > 0 : stat.isDirectory(),
+            '清算银行资源缺失或类型错误：' + part);
+        }
+        return path;
+      };
+      const frontend = ['modules', id, 'frontend'];
+      const html = readFileSync(file(...frontend, 'index.html'), 'utf8');
+      ok(html.includes('src="/onapp-assets/assets/workspace.js"'), '清算银行工作台入口未引用独立脚本');
+      file(...frontend, 'assets', 'workspace.js');
+      const icon = readFileSync(file('icons', entry.icon));
+      const original = readFileSync(join(import.meta.dirname, '../assets/icons/bank.svg'));
+      ok(icon.equals(original) && icon.length <= 256 * 1024
+        && !/<(?:script|foreignObject|image|use|style)\b|\bon[a-z]+\s*=|href\s*=|url\s*\(/iu.test(icon.toString('utf8')),
+        '清算银行图标格式无效');
+      const contract = JSON.parse(readFileSync(file('offbank.json'), 'utf8'));
+      ok(contract.id === id && contract.routing === 'subject' && contract.host === actual.interface && contract.platform === platform
+        && /^[0-9a-f]{64}$/u.test(contract.database), '清算银行宿主合同与平台不符');
+    } else {
+      ok(lstatSync(join(resources, 'frontend/index.html')).size > 0, '链上应用登录页缺失');
+    }
   }
 }
 
@@ -332,16 +386,19 @@ if (local) { env.CARGO_NET_OFFLINE = 'true'; env.CITIZENCHAIN_LOCAL_BUILD = '1';
 if (selected) env.CITIZENCHAIN_SELECTED_MODULE = selected;
 else delete env.CITIZENCHAIN_SELECTED_MODULE;
 if (local && platform === 'macos') { env.CARGO = join(env.RUSTUP_HOME, 'toolchains', product.tools.rust + '-' + plan.target, 'bin/cargo'); env.RUSTC = join(dirname(env.CARGO), 'rustc'); }
-env.CITIZENCHAIN_RELEASE_VERSION ||= JSON.parse(readFileSync(join(root, 'node/tauri.conf.json'), 'utf8')).version;
+env.CITIZENCHAIN_RELEASE_VERSION ||= release?.version ?? JSON.parse(readFileSync(join(root, 'node/tauri.conf.json'), 'utf8')).version;
 // 本机安装任务收集标准输出，保留编译器的失败原因供重试诊断。
 const run = (cmd, args, cwd = root, stdio = 'inherit') => execFileSync(cmd, args, {
   cwd, env, stdio: stdio === 'inherit' && local ? ['inherit', 'inherit', 1] : stdio, encoding: 'utf8',
 });
 mkdirSync(work, {recursive: true}); ok(realpathSync(work) === work); for (const path of [output, resources, join(work, 'onstate-modules')]) rmSync(path, {recursive: true, force: true});
-const locks = selected === 'onapp' ? [] : selected ? ['crates/protocol/web/package-lock.json', 'onstate/platform/frontend/package-lock.json',
-    ...(['personal', 'private'].includes(selected) ? [`onapp/${selected}/frontend/package-lock.json`] : []),
-    ...(stateSelected && selected !== 'onstate' ? [`onstate/${selected}/frontend/package-lock.json`] : [])]
-  : product.locks.filter(path => path.endsWith('package-lock.json'));
+// 每个产品只准备自己的锁。公民付通过运行时公开模块加载。
+const locks = !selected ? product.locks.filter(path => path.endsWith('package-lock.json'))
+  : selected === 'onapp' ? []
+  : ['crates/protocol/web/package-lock.json', ...(stateSelected
+      ? ['onstate/src/frontend/package-lock.json',
+         ...(selected === 'onstate' ? [] : [`onstate/${selected}/frontend/package-lock.json`])]
+      : [`onapp/${['personal', 'offbank'].includes(selected) ? selected : 'private'}/frontend/package-lock.json`])];
 for (const lock of locks) {
   const packages = JSON.parse(readFileSync(join(root, lock), 'utf8')).packages;
   // 本地依赖可能由 npm 打包或创建链接，沿用各工程锁记录的形式。
@@ -399,7 +456,7 @@ if (stateSelected) {
 const localFrontend = local && !selected;
 if (localFrontend) {
   delete env.CITIZENCHAIN_ONAPP_MODULE;
-  run(node, ['onapp/platform/frontend/build.mjs']);
+  run(node, ['onapp/src/frontend/build.mjs']);
 }
 if (!selected) {
   run(node, ['scripts/onstate.mjs', 'native']);
@@ -415,12 +472,12 @@ if (!selected) {
 const applications = join(root, 'onapp'), appResources = join(resources, 'onapp-bin');
 const catalog = [];
 const postgresAddons = [];
-const frappe = join(applications, 'platform', 'frappe');
+const frappe = join(applications, 'src', 'frappe');
 for (const folder of readdirSync(applications, {withFileTypes: true}).filter(item => item.isDirectory()).map(item => item.name).sort()) {
   if (selected && selected !== folder) continue;
   const source = join(applications, folder), manifest = join(source, 'module.toml');
   if (!existsSync(manifest)) continue;
-  const recipe = join(source, ['personal', 'private'].includes(folder) ? 'src/build.mjs' : 'build.mjs');
+  const recipe = join(source, ['personal', 'private', 'offbank'].includes(folder) ? 'src/build.mjs' : 'build.mjs');
   const {enabled, runtimeScripts, postgresAddon, iconSource = "assets/icon.png"} = await import(pathToFileURL(recipe));
   if (!enabled(env, local)) continue;
   const info = Object.fromEntries(readFileSync(manifest, 'utf8').trim().split(/\r?\n/u).map(line => {
@@ -432,7 +489,7 @@ for (const folder of readdirSync(applications, {withFileTypes: true}).filter(ite
   delete info.version;
   const url = new URL(info.url);
   ok(info.id === folder && /^[a-z][a-z0-9-]*$/u.test(info.id)
-    && info.icon === info.id + '.png' && info.name.trim()
+    && info.icon === (folder === 'offbank' ? 'bank.svg' : info.id + '.png') && info.name.trim()
     && url.protocol === 'https:' && url.port === '' && url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password);
   ok(!catalog.some(item => new URL(item.url).origin === url.origin), '应用地址重复');
   run(node, [recipe]);
@@ -453,7 +510,7 @@ if (!selected) requireDesktopApplications(platform, catalog);
 if (catalog.length) {
   if (selected) env.CITIZENCHAIN_ONAPP_MODULE = selected;
   else delete env.CITIZENCHAIN_ONAPP_MODULE;
-  if (!localFrontend) run(node, ['onapp/platform/frontend/build.mjs']);
+  if (!localFrontend && selected !== 'offbank') run(node, ['onapp/src/frontend/build.mjs']);
   run(env.CARGO || 'cargo', ['--config', 'config.toml', 'build', '--release', '--locked',
     ...(selected ? [...(local ? ['--offline'] : []), '--no-default-features', '--features', selected] : []), '-p', 'onapp', '--bin', 'onapp']);
   const executable = platform === 'windows' ? 'onapp.exe' : 'onapp';
@@ -471,7 +528,7 @@ if (catalog.length) {
       if (existsSync(lock)) contract.update(readFileSync(lock));
     }
     writeFileSync(join(appResources, `${entry.id}.json`), JSON.stringify({
-      id: entry.id, host: 2, database: contract.digest('hex'), platform,
+      id: entry.id, host: 2, routing: 'subject', database: contract.digest('hex'), platform,
     }) + '\n');
   }
 }
@@ -522,7 +579,10 @@ run(node, [npm, 'run', 'build'], frontend); const config = {productName:bundleNa
 run(node, [join(frontend, 'node_modules/@tauri-apps/cli/tauri.js'), 'build', ...(local ? ['--runner', env.CARGO] : []), '--config', JSON.stringify(config), '--bundles', plan.bundle, '--ci', '--', '--locked', '--config', join(root, 'config.toml')], join(root, 'node'));
 const bundles = join(target, 'release/bundle', os === 'macos' ? 'macos' : plan.bundle), files = readdirSync(bundles).filter(file => file.endsWith(plan.extension));
 ok(files.length === 1); mkdirSync(output); const artifact = join(output, local ? 'citizenchain.app' : plan.output);
-if (os === 'macos') run('/usr/bin/ditto', [join(bundles, files[0]), artifact]);
+if (os === 'macos') {
+  run('/usr/bin/ditto', [join(bundles, files[0]), artifact]);
+  packageDarwinMain(artifact, root, run);
+}
 else if (os === 'linux') {
   // Wayland/GTK应用ID与桌面文件名保持一致，复用Debian打包工具。 / Match GTK/Wayland identity to the desktop filename using Debian tools.
   const stage=join(work,'deb-identity'); rmSync(stage,{recursive:true,force:true});

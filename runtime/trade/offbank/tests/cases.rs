@@ -1,0 +1,1099 @@
+//! 验证多行开户、清算行确认和最终结算。
+use super::*;
+use crate::solvency::MIN_CAPITAL;
+use crate::batch_item::{approval_hash, batch_signing_hash};
+
+fn user() -> AccountId32 {
+    AccountId32::new([1; 32])
+}
+fn signed() -> RuntimeOrigin {
+    RuntimeOrigin::signed(user())
+}
+fn admin() -> RuntimeOrigin {
+    RuntimeOrigin::signed(offbank_admin())
+}
+fn setup(amount: u128) {
+    Balances::make_free_balance_be(&user(), 1_000_000);
+    assert_ok!(OffbankTx::open(signed(), offbank_cid(), amount));
+}
+fn approval(amount: Option<u128>) -> Approval<u64> {
+    let account = Accounts::<Test>::get(offbank_cid(), user()).unwrap();
+    let mut a = Approval {
+        deposit_id: account.deposit_id,
+        withdraw_id: account.withdraw_id + u64::from(amount.is_some()),
+        max_fee: if amount.is_some() { 10 } else { 0 },
+        expires_at: 10,
+        actor_role_code: offbank_role_code(),
+        signer: offbank_admin(),
+        signature: vec![0; 64].try_into().unwrap(),
+    };
+    a.signature = offbank_admin_pair()
+        .sign(&approval_hash::<Test>(
+            System::block_hash(0),
+            System::account_nonce(user()),
+            &offbank_cid(),
+            &user(),
+            amount,
+            &a,
+        ))
+        .0.to_vec().try_into().unwrap();
+    a
+}
+
+#[test]
+fn open_many_offbanks_and_close_independently() {
+    new_test_ext().execute_with(|| {
+        setup(0);
+        assert_noop!(
+            OffbankTx::open(signed(), offbank_cid(), 0),
+            Error::<Test>::AlreadyOpen
+        );
+        assert_ok!(OffbankTx::open(signed(), offbank2_cid(), 2000));
+        assert_eq!(OffbankAccountCount::<Test>::get(offbank_cid()), 1);
+        let old = approval(None);
+        assert_ok!(OffbankTx::close(signed(), offbank_cid(), old.clone()));
+        assert!(!Accounts::<Test>::contains_key(offbank_cid(), user()));
+        assert_eq!(OffbankAccountCount::<Test>::get(offbank_cid()), 0);
+        assert_eq!(
+            Accounts::<Test>::get(offbank2_cid(), user())
+                .unwrap()
+                .deposit_id,
+            1
+        );
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank2_cid()), 2000);
+        // 模拟下一笔已签交易在系统扩展中递增 nonce。
+        System::inc_account_nonce(user());
+        assert_ok!(OffbankTx::open(signed(), offbank_cid(), 0));
+        assert_noop!(
+            OffbankTx::close(signed(), offbank_cid(), old),
+            Error::<Test>::InvalidApproval
+        );
+    });
+}
+#[test]
+fn failed_open_is_atomic() {
+    new_test_ext().execute_with(|| {
+        assert!(OffbankTx::open(signed(), offbank_cid(), 1000).is_err());
+        assert!(!Accounts::<Test>::contains_key(offbank_cid(), user()));
+        assert_eq!(OffbankAccountCount::<Test>::get(offbank_cid()), 0);
+        assert!(OffbankTx::open(signed(), Default::default(), 0).is_err());
+        assert_noop!(
+            OffbankTx::deposit(signed(), offbank_cid(), 1),
+            Error::<Test>::NotOpen
+        );
+    });
+}
+#[test]
+fn approval_rejects_oversize_and_non_envelope_proofs() {
+    new_test_ext().execute_with(|| {
+        setup(3000);
+        let mut proof = approval(Some(500));
+        for n in [0usize,63,65,3309,5260] {
+            proof.signature = vec![1u8;n].try_into().unwrap();
+            assert_noop!(OffbankTx::withdraw(signed(),offbank_cid(),500,proof.clone()),Error::<Test>::InvalidApproval);
+        }
+        assert!(crate::OperatorProof::try_from(vec![1u8;5262]).is_err());
+    });
+}
+
+#[test]
+fn approval_scope_expiry_and_sequence() {
+    new_test_ext().execute_with(|| {
+        setup(5000);
+        let close = approval(None);
+        assert_ok!(OffbankTx::deposit(signed(), offbank_cid(), 1000));
+        assert_noop!(
+            OffbankTx::close(signed(), offbank_cid(), close),
+            Error::<Test>::InvalidSequence
+        );
+        let a = approval(Some(1000));
+        assert_noop!(
+            OffbankTx::withdraw(signed(), offbank_cid(), 999, a.clone()),
+            Error::<Test>::InvalidApproval
+        );
+        assert_noop!(
+            OffbankTx::withdraw(signed(), offbank2_cid(), 1000, a.clone()),
+            Error::<Test>::NotOpen
+        );
+        let mut forged = a.clone();
+        forged.signature[0] ^= 1;
+        assert_noop!(
+            OffbankTx::withdraw(signed(), offbank_cid(), 1000, forged),
+            Error::<Test>::InvalidApproval
+        );
+        let before = Balances::free_balance(user());
+        assert_ok!(OffbankTx::withdraw(signed(), offbank_cid(), 1000, a.clone()));
+        assert_eq!(Balances::free_balance(user()), before + 1000);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 4990);
+        assert_noop!(
+            OffbankTx::withdraw(signed(), offbank_cid(), 1000, a),
+            Error::<Test>::InvalidSequence
+        );
+        let expired = approval(Some(500));
+        System::set_block_number(10);
+        assert_noop!(
+            OffbankTx::withdraw(signed(), offbank_cid(), 500, expired),
+            Error::<Test>::ExpiredApproval
+        );
+    });
+}
+#[test]
+fn uncovered_liabilities_reject_open_deposit_and_both_batch_sides() {
+    new_test_ext().execute_with(|| {
+        OffbankTotalDeposits::<Test>::insert(offbank_cid(), 2);
+        Balances::make_free_balance_be(&offbank_reserve(), 1);
+        assert_noop!(
+            OffbankTx::open(signed(), offbank_cid(), 0),
+            Error::<Test>::SolvencyProtected
+        );
+        OffbankTotalDeposits::<Test>::remove(offbank_cid());
+        Balances::make_free_balance_be(&offbank_reserve(), MIN_CAPITAL);
+        setup(3000);
+        Balances::make_free_balance_be(&offbank_reserve(), 2999);
+        assert_noop!(
+            OffbankTx::deposit(signed(), offbank_cid(), 1),
+            Error::<Test>::SolvencyProtected
+        );
+        assert_noop!(
+            submit(batch(vec![cross()], 1), admin()),
+            Error::<Test>::SolvencyProtected
+        );
+        Balances::make_free_balance_be(&offbank_reserve(), MIN_CAPITAL + 3000);
+        OffbankTotalDeposits::<Test>::insert(offbank2_cid(), 2);
+        Balances::make_free_balance_be(&offbank2_offbank(), 1);
+        assert_noop!(
+            submit(batch(vec![cross()], 1), admin()),
+            Error::<Test>::SolvencyProtected
+        );
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 3000);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank2_cid()), 2);
+    });
+}
+
+#[test]
+fn reserve_boundary_and_fee_rollback() {
+    new_test_ext().execute_with(|| {
+        setup(1010);
+        let a = approval(Some(1000));
+        Balances::make_free_balance_be(&offbank_reserve(), 1009);
+        assert_noop!(
+            OffbankTx::withdraw(signed(), offbank_cid(), 1000, a.clone()),
+            Error::<Test>::SolvencyProtected
+        );
+        Balances::make_free_balance_be(&offbank_reserve(), MIN_CAPITAL + 1010);
+        assert_ok!(OffbankTx::withdraw(signed(), offbank_cid(), 1000, a));
+        assert_eq!(Balances::free_balance(offbank_reserve()), MIN_CAPITAL);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 0);
+        assert_ok!(OffbankTx::close(signed(), offbank_cid(), approval(None)));
+    });
+}
+
+fn merchant() -> Item {
+    Item {
+        recipient_subject: Recipient::Institution(offbank2_cid()),
+        recipient_account_id: offbank2_pay(),
+        amount: 1000,
+        fee: 10,
+    }
+}
+fn cross() -> Item {
+    Item {
+        recipient_subject: Recipient::Offbank(offbank2_cid()),
+        recipient_account_id: offbank2_offbank(),
+        amount: 500,
+        fee: 0,
+    }
+}
+fn batch(items: Vec<Item>, seq: u64) -> Call<Test> {
+    let hash = H256::repeat_byte(2);
+    let digest = batch_signing_hash::<Test>(
+        System::block_hash(0),
+        &offbank_cid(),
+        &offbank_role_code(),
+        &offbank_main(),
+        seq,
+        &hash,
+        &items,
+    );
+    Call::settle {
+        actor_cid_number: offbank_cid(),
+        actor_role_code: offbank_role_code(),
+        institution_account_id: offbank_main(),
+        batch_seq: seq,
+        batch_hash: hash,
+        batch: items.try_into().unwrap(),
+        batch_signature: offbank_admin_pair()
+            .sign(&digest)
+            .0
+            .to_vec()
+            .try_into()
+            .unwrap(),
+    }
+}
+fn submit(call: Call<Test>, origin: RuntimeOrigin) -> sp_runtime::DispatchResult {
+    use frame_support::traits::UnfilteredDispatchable;
+    call.dispatch_bypass_filter(origin)
+        .map(|_| ())
+        .map_err(|e| e.error)
+}
+#[test]
+fn settle_merchants_and_interbank_net_once() {
+    new_test_ext().execute_with(|| {
+        setup(3000);
+        let call = batch(vec![merchant(), cross()], 1);
+        let before = Balances::free_balance(offbank2_pay());
+        assert_noop!(
+            submit(call.clone(), signed()),
+            Error::<Test>::UnauthorizedAdmin
+        );
+        assert_ok!(submit(call.clone(), admin()));
+        assert_eq!(Balances::free_balance(offbank2_pay()), before + 1000);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 1490);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank2_cid()), 500);
+        assert_noop!(submit(call, admin()), Error::<Test>::InvalidBatchSeq);
+        assert_noop!(
+            submit(batch(vec![merchant()], 3), admin()),
+            Error::<Test>::InvalidBatchSeq
+        );
+    });
+}
+#[test]
+fn batch_rejects_tampering_duplicate_and_partial_settlement() {
+    new_test_ext().execute_with(|| {
+        setup(5000);
+        let mut call = batch(vec![merchant()], 1);
+        if let Call::settle { batch_hash, .. } = &mut call {
+            *batch_hash = H256::zero();
+        }
+        assert_noop!(submit(call, admin()), Error::<Test>::InvalidBatchSignature);
+        assert_noop!(
+            submit(batch(vec![merchant(), merchant()], 1), admin()),
+            Error::<Test>::DuplicateRecipient
+        );
+        let mut bad = merchant();
+        bad.recipient_account_id = user();
+        assert_noop!(
+            submit(batch(vec![cross(), bad], 1), admin()),
+            Error::<Test>::InvalidRecipient
+        );
+        FAIL_CHARGE.set(true);
+        assert_noop!(
+            submit(batch(vec![merchant()], 1), admin()),
+            Error::<Test>::OffbankBatchOnchainFeeUnpaid
+        );
+    });
+}
+fn proofs(amount: u128) -> Vec<crate::RoleApproval<AccountId32>> {
+    proofs_for_port(amount, 9944)
+}
+
+fn proofs_for_port(amount: u128, port: u16) -> Vec<crate::RoleApproval<AccountId32>> {
+    registration_proofs(&crate::batch_item::registration_payload(
+        System::block_hash(0),
+        &offbank_cid(),
+        &offbank_role_code(),
+        &offbank_admin(),
+        b"12D3KooW12345678901234567890123456789012345678",
+        b"offbank.example",
+        port,
+        amount,
+        [1; 32],
+        600,
+        System::account_nonce(offbank_admin()),
+    ))
+}
+
+#[test]
+fn registration_approval_golden() {
+    let data = crate::batch_item::registration_payload(
+        [17u8; 32],
+        b"AH001-SCB0N-202605010-2026",
+        b"LR",
+        &user(),
+        b"12D3KooW12345678901234567890123456789012345678",
+        b"offbank.example",
+        9944,
+        MIN_CAPITAL,
+        [7; 32],
+        1_900_000_000,
+        1u32,
+    );
+    let signer = crate::ConfigurationSigner {
+        role: b"LR".to_vec(),
+        person: b"CN220-CTZN2-198805200-2026".to_vec(),
+    };
+    let message = crate::batch_item::approval_message(&data, &signer);
+    assert_eq!(
+        crate::batch_item::management_digest(&message),
+        [
+            30, 168, 206, 123, 2, 180, 143, 158, 31, 219, 142, 248, 243, 83, 97, 185,
+            30, 44, 12, 212, 238, 126, 222, 68, 82, 83, 93, 46, 158, 198, 66, 167
+        ]
+    );
+}
+
+#[test]
+fn offbank_https_ports() {
+    new_test_ext().execute_with(|| {
+        let domain = || b"offbank.example".to_vec().try_into().unwrap();
+        let register = |port| OffbankTx::register_offbank(
+            admin(), offbank_cid(), offbank_role_code(),
+            b"12D3KooW12345678901234567890123456789012345678".to_vec().try_into().unwrap(),
+            domain(), port, MIN_CAPITAL, [1; 32], 600, proofs_for_port(MIN_CAPITAL, port),
+        );
+        let update = |port| OffbankTx::update_offbank(
+            admin(), offbank_cid(), offbank_role_code(), domain(), port,
+        );
+        for port in [0, 80, 442, 444, 1023] {
+            assert_noop!(register(port), Error::<Test>::InvalidRpcPort);
+        }
+        assert_ok!(register(443));
+        assert_eq!(OffbankNodes::<Test>::get(offbank_cid()).unwrap().rpc_port, 443);
+        for port in [0, 80, 442, 444, 1023] {
+            assert_noop!(update(port), Error::<Test>::InvalidRpcPort);
+        }
+        for port in [1024, 8443, u16::MAX, 443] {
+            assert_ok!(update(port));
+            assert_eq!(OffbankNodes::<Test>::get(offbank_cid()).unwrap().rpc_port, port);
+        }
+    });
+}
+
+#[test]
+fn registration_capital_and_binding() {
+    new_test_ext().execute_with(|| {
+        let register = |amount, approvals| {
+            OffbankTx::register_offbank(
+                admin(),
+                offbank_cid(),
+                offbank_role_code(),
+                b"12D3KooW12345678901234567890123456789012345678"
+                    .to_vec()
+                    .try_into()
+                    .unwrap(),
+                b"offbank.example".to_vec().try_into().unwrap(),
+                9944,
+                amount,
+                [1; 32],
+                600,
+                approvals,
+            )
+        };
+        let before = Balances::free_balance(offbank_reserve());
+        let payer = Balances::free_balance(offbank_admin());
+        let main = Balances::free_balance(offbank_main());
+        assert_noop!(
+            register(MIN_CAPITAL - 1, proofs(MIN_CAPITAL - 1)),
+            Error::<Test>::CapitalTooLow
+        );
+        assert_noop!(
+            register(MIN_CAPITAL, vec![]),
+            Error::<Test>::InvalidApproval
+        );
+        assert_noop!(
+            register(MIN_CAPITAL + 1, proofs(MIN_CAPITAL)),
+            Error::<Test>::InvalidApproval
+        );
+        assert!(register(payer + 1, proofs(payer + 1)).is_err());
+        assert!(!OffbankNodes::<Test>::contains_key(offbank_cid()));
+        assert_ok!(register(MIN_CAPITAL + 1, proofs(MIN_CAPITAL + 1)));
+        assert_eq!(
+            Balances::free_balance(offbank_admin()),
+            payer - MIN_CAPITAL - 1
+        );
+        assert_eq!(
+            Balances::free_balance(offbank_reserve()),
+            before + MIN_CAPITAL + 1
+        );
+        assert_eq!(Balances::free_balance(offbank_main()), main);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 0);
+        assert_noop!(
+            register(MIN_CAPITAL, proofs(MIN_CAPITAL)),
+            Error::<Test>::OffbankAlreadyRegistered
+        );
+        assert!(!crate::solvency::can_withdraw(u128::MAX, u128::MAX, 0));
+    });
+}
+
+fn exit_proofs(amount: u128) -> Vec<crate::RoleApproval<AccountId32>> {
+    let info = OffbankNodes::<Test>::get(offbank_cid()).unwrap();
+    registration_proofs(&crate::batch_item::exit_payload(
+        System::block_hash(0),
+        &offbank_cid(),
+        &offbank_role_code(),
+        &offbank_admin(),
+        &info,
+        RegistrationId::<Test>::get(offbank_cid()).unwrap(),
+        &offbank_reserve(),
+        &offbank_main(),
+        amount,
+        [1; 32],
+        600,
+        System::account_nonce(offbank_admin()),
+    ))
+}
+#[test]
+fn management_and_exit_require_clear_accounts() {
+    new_test_ext().execute_with(|| {
+        let peer: crate::OffbankPeerId = b"12D3KooW12345678901234567890123456789012345678"
+            .to_vec()
+            .try_into()
+            .unwrap();
+        let domain = || b"offbank.example".to_vec().try_into().unwrap();
+        assert_ok!(OffbankTx::register_offbank(
+            admin(),
+            offbank_cid(),
+            offbank_role_code(),
+            peer.clone(),
+            domain(),
+            9944,
+            MIN_CAPITAL,
+            [1; 32],
+            600,
+            proofs(MIN_CAPITAL)
+        ));
+        assert_ok!(OffbankTx::update_offbank(
+            admin(),
+            offbank_cid(),
+            offbank_role_code(),
+            domain(),
+            9945
+        ));
+        assert!(OffbankTx::max_fee(signed(), 10).is_err());
+        assert_ok!(OffbankTx::max_fee(RuntimeOrigin::root(), 10));
+        assert_ok!(OffbankTx::fee_rate(
+            admin(),
+            offbank_cid(),
+            offbank_role_code(),
+            offbank_main(),
+            10
+        ));
+        assert_ok!(OffbankTx::max_fee(RuntimeOrigin::root(), 5));
+        assert_noop!(
+            OffbankTx::fee_rate(admin(), offbank_cid(), offbank_role_code(), offbank_main(), 6),
+            Error::<Test>::InvalidL2FeeRate
+        );
+        crate::fee_config::activate_pending_rates::<Test>(1681);
+        assert_eq!(crate::fee_config::current_rate_bp::<Test>(&offbank_cid()), 5);
+        setup(0);
+        let amount = Balances::free_balance(offbank_reserve());
+        let before = Balances::free_balance(offbank_main());
+        let sign = exit_proofs(amount);
+        let remove = || {
+            OffbankTx::unregister_offbank(
+                admin(),
+                offbank_cid(),
+                offbank_role_code(),
+                amount,
+                [1; 32],
+                600,
+                sign.clone(),
+            )
+        };
+        assert_noop!(remove(), Error::<Test>::OutstandingAccounts);
+        assert_ok!(OffbankTx::close(signed(), offbank_cid(), approval(None)));
+        OffbankTotalDeposits::<Test>::insert(offbank_cid(), 1);
+        assert_noop!(remove(), Error::<Test>::SolvencyProtected);
+        OffbankTotalDeposits::<Test>::remove(offbank_cid());
+        assert_noop!(
+            OffbankTx::unregister_offbank(
+                admin(),
+                offbank_cid(),
+                offbank_role_code(),
+                amount,
+                [1; 32],
+                600,
+                proofs(amount)
+            ),
+            Error::<Test>::InvalidApproval
+        );
+        Balances::make_free_balance_be(&offbank_reserve(), amount + 1);
+        assert_noop!(remove(), Error::<Test>::SolvencyProtected);
+        Balances::make_free_balance_be(&offbank_reserve(), amount);
+        use frame_support::traits::{LockableCurrency, WithdrawReasons};
+        Balances::set_lock(
+            *b"exitlock",
+            &offbank_reserve(),
+            amount,
+            WithdrawReasons::all(),
+        );
+        assert!(remove().is_err());
+        assert_eq!(Balances::free_balance(offbank_main()), before);
+        assert!(OffbankNodes::<Test>::contains_key(offbank_cid()));
+        Balances::remove_lock(*b"exitlock", &offbank_reserve());
+        assert_ok!(remove());
+        assert_eq!(Balances::free_balance(offbank_main()), before + amount);
+        assert_eq!(Balances::free_balance(offbank_reserve()), 0);
+        assert!(!RegistrationId::<Test>::contains_key(offbank_cid()));
+        assert!(!NodePeerToInstitution::<Test>::contains_key(peer));
+        assert_noop!(remove(), Error::<Test>::OffbankNodeNotFound);
+    });
+}
+
+#[test]
+fn stale_and_foreign_offbank_confirmations_cannot_spend() {
+    new_test_ext().execute_with(|| {
+        setup(3000);
+        assert_ok!(OffbankTx::open(signed(), offbank2_cid(), 3000));
+        let a = approval(Some(500));
+        assert!(OffbankTx::withdraw(signed(), offbank2_cid(), 500, a.clone()).is_err());
+        let mut low = a.clone();
+        low.max_fee = 0;
+        low.signature = offbank_admin_pair()
+            .sign(&approval_hash::<Test>(
+                System::block_hash(0),
+                System::account_nonce(user()),
+                &offbank_cid(),
+                &user(),
+                Some(500),
+                &low,
+            ))
+            .0.to_vec().try_into().unwrap();
+        assert_noop!(
+            OffbankTx::withdraw(signed(), offbank_cid(), 500, low),
+            Error::<Test>::FeeLimit
+        );
+        System::inc_account_nonce(user());
+        assert_noop!(
+            OffbankTx::withdraw(signed(), offbank_cid(), 500, a),
+            Error::<Test>::InvalidApproval
+        );
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank2_cid()), 3000);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 3000);
+    });
+}
+#[test]
+fn exhausted_counters_never_wrap() {
+    new_test_ext().execute_with(|| {
+        setup(3000);
+        Accounts::<Test>::insert(
+            offbank_cid(),
+            user(),
+            crate::Account {
+                deposit_id: u64::MAX,
+                withdraw_id: 0,
+            },
+        );
+        assert_noop!(
+            OffbankTx::deposit(signed(), offbank_cid(), 1),
+            Error::<Test>::Overflow
+        );
+        LastOffbankBatchSeq::<Test>::insert(offbank_cid(), u64::MAX);
+        assert_noop!(
+            submit(batch(vec![merchant()], u64::MAX), admin()),
+            Error::<Test>::InvalidBatchSeq
+        );
+    });
+}
+mod offbank {
+    use super::super::{Test, PROPERTY_ACCOUNT, PROPERTY_CID};
+    // 使用实际公开入口检查同一组CID输入，不扩大生产私有函数可见性。 / Use the actual public entrance to check the same set of CID inputs without expanding the visibility of the production private function.
+    fn accepts(cid: &[u8]) -> bool {
+        PROPERTY_CID.with(|value| *value.borrow_mut() = Some(cid.to_vec()));
+        let result = crate::offbank_check::is_offbank_account::<Test>(
+            &sp_runtime::AccountId32::new(PROPERTY_ACCOUNT),
+        );
+        PROPERTY_CID.with(|value| *value.borrow_mut() = None);
+        result
+    }
+
+    use crate::offbank_check::*;
+
+    #[test]
+    fn subject_property_s_accepted() {
+        assert!(accepts(b"AH001-SCB0V-123456789-2026"));
+    }
+
+    #[test]
+    fn subject_property_f_accepted() {
+        assert!(accepts(b"AH001-FCB0P-123456789-2026"));
+    }
+
+    #[test]
+    fn subject_property_g_rejected() {
+        assert!(!accepts(b"AH001-GCB0V-123456789-2026"));
+    }
+
+    #[test]
+    fn subject_property_too_short_rejected() {
+        assert!(!accepts(b"AH001"));
+    }
+
+    #[test]
+    fn noop_impl_returns_none_and_inactive() {
+        let addr: [u8; 32] = [0u8; 32];
+        assert!(<() as CidAccountQuery<[u8; 32]>>::account_info(&addr).is_none());
+        assert!(<() as CidAccountQuery<[u8; 32]>>::find_account(
+            b"AH001-SCB0V-123456789-2026",
+            b"main"
+        )
+        .is_none());
+        assert!(!<() as CidAccountQuery<[u8; 32]>>::account_exists(&addr));
+    }
+}
+
+mod fee {
+
+    use crate::fee_config::*;
+
+    #[test]
+    fn seven_day_delay_uses_fixed_six_minute_block_calendar() {
+        assert_eq!(genesis::pow_const::BLOCKS_PER_DAY, 240);
+        assert_eq!(RATE_CHANGE_DELAY_BLOCKS, 1_680);
+    }
+}
+
+/// 本机端到端调用耗时仅用于回归观察，不能代替正式 Wasm 权重测量。
+#[cfg(feature = "runtime-benchmarks")]
+#[test]
+fn measure_ten_offbank_calls() {
+    use frame_support::dispatch::GetDispatchInfo;
+    use std::time::Instant;
+    new_test_ext().execute_with(|| {
+        let mut measured = [false; 10];
+        let mut run = |call: Call<Test>, origin: RuntimeOrigin| {
+            use codec::Encode;
+            let index = call.encode()[0] as usize;
+            assert!(call.get_dispatch_info().call_weight.ref_time() > 0);
+            let start = Instant::now();
+            assert_ok!(submit(call, origin));
+            eprintln!("19:{index} {:?}", start.elapsed());
+            measured[index] = true;
+        };
+        let offbank = offbank_cid;
+        let role = offbank_role_code;
+        let domain = || b"offbank.example".to_vec().try_into().unwrap();
+        run(
+            Call::register_offbank {
+                actor_cid_number: offbank(),
+                actor_role_code: role(),
+                peer_id: b"12D3KooW12345678901234567890123456789012345678"
+                    .to_vec()
+                    .try_into()
+                    .unwrap(),
+                rpc_domain: domain(),
+                rpc_port: 9944, amount: MIN_CAPITAL, expected: [1;32], expires_at: 600, approvals: proofs(MIN_CAPITAL),
+            },
+            admin(),
+        );
+        run(
+            Call::update_offbank {
+                actor_cid_number: offbank(),
+                actor_role_code: role(),
+                new_domain: domain(),
+                new_port: 9945,
+            },
+            admin(),
+        );
+        run(Call::max_fee { new_max: 10 }, RuntimeOrigin::root());
+        run(
+            Call::fee_rate {
+                actor_cid_number: offbank(),
+                actor_role_code: role(),
+                institution_account_id: offbank_main(),
+                new_rate_bp: 5,
+            },
+            admin(),
+        );
+        Balances::make_free_balance_be(&user(), 100_000);
+        run(
+            Call::open {
+                offbank_cid: offbank(),
+                amount: 1010,
+            },
+            signed(),
+        );
+        run(
+            Call::deposit {
+                offbank_cid: offbank(),
+                amount: 1010,
+            },
+            signed(),
+        );
+        run(
+            Call::withdraw {
+                offbank_cid: offbank(),
+                amount: 1000,
+                approval: approval(Some(1000)),
+            },
+            signed(),
+        );
+        run(batch(vec![merchant()], 1), admin());
+        run(
+            Call::close {
+                offbank_cid: offbank(),
+                approval: approval(None),
+            },
+            signed(),
+        );
+        run(
+            Call::unregister_offbank {
+                amount:Balances::free_balance(offbank_reserve()),expected:[1;32],expires_at:600,
+                approvals:exit_proofs(Balances::free_balance(offbank_reserve())),
+                actor_cid_number: offbank(),
+                actor_role_code: role(),
+            },
+            admin(),
+        );
+        assert!(measured.into_iter().all(|ok| ok));
+    });
+}
+
+#[test]
+fn only_own_offbank_account_marks_income_without_principal() {
+    new_test_ext().execute_with(|| {
+        setup(3000);
+        let fees = Item {
+            recipient_subject: Recipient::Institution(offbank_cid()),
+            recipient_account_id: offbank_reserve(),
+            amount: 0,
+            fee: 10,
+        };
+        for wrong in [
+            Item {
+                fee: 0,
+                ..fees.clone()
+            },
+            Item {
+                recipient_account_id: offbank_pay(),
+                ..fees.clone()
+            },
+            Item {
+                recipient_account_id: offbank2_pay(),
+                ..fees.clone()
+            },
+            Item {
+                recipient_subject: Recipient::Institution(offbank2_cid()),
+                ..fees.clone()
+            },
+            Item {
+                recipient_subject: Recipient::Offbank(offbank_cid()),
+                ..fees.clone()
+            },
+        ] {
+            assert_noop!(
+                submit(batch(vec![wrong], 1), admin()),
+                Error::<Test>::InvalidTransferAmount
+            );
+        }
+        let old = Balances::free_balance(offbank_reserve());
+        let call = batch(vec![fees], 1);
+        assert_ok!(submit(call.clone(), admin()));
+        assert_eq!(Balances::free_balance(offbank_reserve()), old - 10);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 2990);
+        assert_noop!(submit(call, admin()), Error::<Test>::InvalidBatchSeq);
+    });
+}
+
+#[test]
+fn settlement_earns_income_and_pays_chain_fee_once() {
+    new_test_ext().execute_with(|| {
+        setup(900_000);
+        let old = Balances::free_balance(offbank_reserve());
+        let company = Balances::free_balance(offbank_main());
+        let signer = Balances::free_balance(offbank_admin());
+        let merchant_before = Balances::free_balance(offbank2_pay());
+        let receiving = Balances::free_balance(offbank2_offbank());
+        // 本行公民付地址未登记且被冻结，不能影响清算。
+        use frame_support::traits::{LockableCurrency, WithdrawReasons};
+        assert!(
+            <MockCid as crate::offbank_check::CidAccountQuery<AccountId32>>::find_account(
+                &offbank_cid(),
+                genesis::accounts::RESERVED_NAME_PAY
+            )
+            .is_none()
+        );
+        let pay = Balances::free_balance(offbank_pay());
+        Balances::set_lock(*b"testlock", &offbank_pay(), pay, WithdrawReasons::all());
+        let items = vec![
+            Item {
+                amount: 700_000,
+                fee: 12_000,
+                ..merchant()
+            },
+            Item {
+                fee: 3_000,
+                ..cross()
+            },
+            Item {
+                recipient_subject: Recipient::Institution(offbank_cid()),
+                recipient_account_id: offbank_reserve(),
+                amount: 0,
+                fee: 5_000,
+            },
+        ];
+        let call = batch(items, 1);
+        assert_ok!(submit(call.clone(), admin()));
+        // 本金 700500，收入 20000，链上费仅按收入收 20 分。
+        assert_eq!(Balances::free_balance(offbank_reserve()), old - 700_500 - 20);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 179_500);
+        assert_eq!(
+            Balances::free_balance(offbank2_pay()),
+            merchant_before + 700_000
+        );
+        assert_eq!(Balances::free_balance(offbank2_offbank()), receiving + 500);
+        assert_eq!(Balances::free_balance(offbank_pay()), pay);
+        assert_eq!(Balances::free_balance(offbank_main()), company);
+        assert_eq!(Balances::free_balance(offbank_admin()), signer);
+        assert_noop!(submit(call, admin()), Error::<Test>::InvalidBatchSeq);
+        CHARGES.with_borrow(|v| assert_eq!(v.as_slice(), &[(offbank_reserve(), 20_000, 20)]));
+        assert!(System::events().iter().any(|record| matches!(
+            record.event,
+            RuntimeEvent::OffbankTx(Event::OffbankBatchSettled {
+                total_debit: 720_500,
+                ..
+            })
+        )));
+    });
+}
+
+#[test]
+fn operating_fee_can_use_capital_but_never_user_funds() {
+    new_test_ext().execute_with(|| {
+        setup(5000);
+        Balances::make_free_balance_be(&offbank_pay(), 0);
+        Balances::make_free_balance_be(&offbank_reserve(), MIN_CAPITAL + 5000);
+        let small = Item {
+            fee: 1,
+            ..merchant()
+        };
+        assert_ok!(submit(batch(vec![small.clone()], 1), admin()));
+        let balance = Balances::free_balance(offbank_reserve());
+        assert_eq!(balance, MIN_CAPITAL + 3999 - 9);
+        assert_eq!(Balances::free_balance(offbank_pay()), 0);
+        assert!(!crate::solvency::can_withdraw(balance, 3999, 1));
+        assert_ok!(OffbankTx::deposit(signed(), offbank_cid(), 1));
+        assert_ok!(OffbankTx::withdraw(
+            signed(),
+            offbank_cid(),
+            1000,
+            approval(Some(1000))
+        ));
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 2990);
+        let call = batch(vec![small], 2);
+        Balances::make_free_balance_be(&offbank_reserve(), 2990 + 8);
+        assert_noop!(
+            submit(call.clone(), admin()),
+            Error::<Test>::SolvencyProtected
+        );
+        Balances::make_free_balance_be(&offbank_reserve(), 2990 + 9);
+        assert_ok!(submit(call, admin()));
+        assert_eq!(Balances::free_balance(offbank_reserve()), 1989);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 1989);
+    });
+}
+
+#[test]
+fn principal_alone_is_free_and_admin_must_preserve_capital() {
+    use crate::solvency::can_withdraw;
+    use codec::Encode;
+    assert!(can_withdraw(MIN_CAPITAL + 115, 100, 15));
+    assert!(!can_withdraw(MIN_CAPITAL + 115, 100, 16));
+    assert!(!can_withdraw(1, 100, u128::MAX));
+    new_test_ext().execute_with(|| {
+        setup(3000);
+        let old = Balances::free_balance(offbank_reserve());
+        assert_ok!(submit(batch(vec![cross()], 1), admin()));
+        assert_eq!(Balances::free_balance(offbank_reserve()), old - 500);
+        CHARGES.with_borrow(|v| assert!(v.is_empty()));
+        assert_noop!(
+            submit(
+                batch(
+                    vec![Item {
+                        fee: u128::MAX,
+                        ..merchant()
+                    }],
+                    2
+                ),
+                admin()
+            ),
+            Error::<Test>::Overflow
+        );
+        assert_eq!(Error::<Test>::OffbankAccountNotFound.encode(), [25]);
+        assert_eq!(Error::<Test>::CapitalTooLow.encode(), [44]);
+    });
+}
+
+#[test]
+fn offbank_income_address_and_batch_golden() {
+    use genesis::accounts::AccountKind;
+    let offbank = b"GD001-SFGF0-123456789-2026";
+    let shop = b"GD002-SFGF1-123456789-2026";
+    let source = AccountKind::InstitutionClearing { cid_number: offbank }.derive(42);
+    assert_eq!(
+        source,
+        [
+            183, 117, 111, 93, 148, 238, 103, 158, 243, 199, 76, 229, 120, 245, 68, 230, 150, 54,
+            37, 113, 224, 137, 10, 156, 213, 26, 180, 80, 212, 233, 138, 153
+        ]
+    );
+    let fee = Item {
+        recipient_subject: Recipient::Institution(offbank.to_vec().try_into().unwrap()),
+        recipient_account_id: source.into(),
+        amount: 0,
+        fee: 10,
+    };
+    let payment = Item {
+        recipient_subject: Recipient::Institution(shop.to_vec().try_into().unwrap()),
+        recipient_account_id: AccountKind::InstitutionPay { cid_number: shop }
+            .derive(42)
+            .into(),
+        amount: 1000,
+        fee: 5,
+    };
+    assert_eq!(
+        crate::batch_item::settlement_hash(&[fee.clone()], &[]).0,
+        [
+            248, 218, 2, 77, 132, 220, 87, 253, 190, 97, 75, 188, 15, 63, 112, 72, 71, 252, 116,
+            106, 117, 61, 143, 244, 151, 163, 199, 196, 78, 159, 92, 19
+        ]
+    );
+    assert_eq!(
+        crate::batch_item::settlement_hash(&[fee, payment], &[]).0,
+        [
+            231, 112, 99, 178, 161, 68, 101, 24, 62, 64, 71, 11, 55, 160, 210, 171, 125, 252, 184,
+            135, 65, 207, 112, 42, 58, 48, 55, 32, 210, 247, 133, 121
+        ]
+    );
+}
+
+#[test]
+fn offbank_index_golden() {
+    use crate::batch_item::{allocation_hash, settlement_hash};
+    let payer = b"GD001-SFGF0-123456789-2026".to_vec().try_into().unwrap();
+    let target: crate::InstitutionCidNumber =
+        b"GD002-SFGF1-123456789-2026".to_vec().try_into().unwrap();
+    let row = allocation_hash(
+        H256::repeat_byte(11),
+        &payer,
+        1,
+        &target,
+        &[([9; 32], AccountId32::new([8; 32]), 500)],
+    );
+    assert_eq!(
+        row.0,
+        [
+            140, 146, 46, 117, 161, 86, 93, 41, 23, 43, 150, 216, 99, 243, 171, 160, 237, 185, 144,
+            157, 117, 218, 183, 83, 2, 156, 200, 93, 212, 126, 185, 29
+        ]
+    );
+    let items = [Item {
+        recipient_subject: Recipient::Offbank(target.clone()),
+        recipient_account_id: AccountId32::new([7; 32]),
+        amount: 500,
+        fee: 10,
+    }];
+    assert_eq!(
+        settlement_hash(&items, &[(target, row)]).0,
+        [
+            228, 35, 33, 33, 20, 129, 106, 166, 52, 213, 253, 178, 33, 9, 220, 109, 96, 27, 53,
+            217, 159, 162, 221, 80, 242, 129, 160, 22, 53, 116, 71, 73
+        ]
+    );
+    assert_eq!(
+        settlement_hash(&items, &[]).0,
+        [
+            229, 216, 167, 23, 254, 155, 237, 18, 98, 63, 192, 110, 69, 108, 68, 24, 64, 250, 112,
+            136, 235, 125, 216, 159, 35, 79, 175, 239, 251, 12, 242, 118
+        ]
+    );
+}
+
+#[test]
+fn exit_approval_golden_binds_source_recipient_and_registration() {
+    let cid = b"GD001-SFGF0-123456789-2026";
+    let source = genesis::accounts::AccountKind::InstitutionClearing { cid_number: cid }
+        .derive(42)
+        .into();
+    let main = genesis::accounts::AccountKind::InstitutionMain { cid_number: cid }
+        .derive(42)
+        .into();
+    let info = crate::OffbankNodeInfo {
+        peer_id: b"12D3KooW12345678901234567890123456789012345678"
+            .to_vec()
+            .try_into()
+            .unwrap(),
+        rpc_domain: b"offbank.example".to_vec().try_into().unwrap(),
+        rpc_port: 9944,
+        registered_at: 1u32,
+        registrar_account_id: user(),
+    };
+    let bytes = crate::batch_item::exit_payload(
+        [17u8; 32],
+        cid,
+        b"LR",
+        &user(),
+        &info,
+        [3; 32],
+        &source,
+        &main,
+        99_999_991,
+        [7; 32],
+        1_900_000_000,
+        1u32,
+    );
+    let signer = crate::ConfigurationSigner {
+        role: b"LR".to_vec(),
+        person: b"CN220-CTZN2-198805200-2026".to_vec(),
+    };
+    assert_eq!(
+        crate::batch_item::management_digest(&crate::batch_item::approval_message(&bytes, &signer)),
+        [
+            251, 11, 161, 46, 82, 59, 35, 227, 70, 36, 118, 201, 243, 147, 77, 78,
+            186, 213, 29, 12, 73, 52, 84, 106, 11, 158, 245, 50, 255, 237, 145, 235
+        ]
+    );
+}
+
+
+#[test]
+fn two_merchants_receive_exact_principal_and_one_reserve_charge() {
+    new_test_ext().execute_with(|| {
+        setup(10_000);
+        let person = AccountId32::new([33; 32]);
+        let source = offbank_reserve();
+        let before = Balances::free_balance(&source);
+        let shop = Balances::free_balance(offbank2_pay());
+        let second = Item {
+            recipient_subject: Recipient::Person(
+                b"CN220-CTZN2-198805200-2026".to_vec().try_into().unwrap(),
+            ),
+            recipient_account_id: person.clone(),
+            amount: 1200,
+            fee: 3,
+        };
+        System::reset_events();
+        let call = batch(vec![merchant(), second], 1);
+        assert_ok!(submit(call.clone(), admin()));
+        let events = System::events();
+        let payments = events
+            .iter()
+            .filter_map(|r| match &r.event {
+                RuntimeEvent::Balances(pallet_balances::Event::Transfer { from, to, amount })
+                    if from == &source =>
+                {
+                    Some((to.clone(), *amount))
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(payments, [(offbank2_pay(), 1000), (person.clone(), 1200)]);
+        let fees = events
+            .iter()
+            .filter_map(|r| match &r.event {
+                RuntimeEvent::Balances(pallet_balances::Event::Withdraw { who, amount })
+                    if who == &source =>
+                {
+                    Some(*amount)
+                }
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(fees, [10]);
+        assert_eq!(Balances::free_balance(&source), before - 2210);
+        assert_eq!(Balances::free_balance(offbank2_pay()), shop + 1000);
+        assert_eq!(Balances::free_balance(person), 1200);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 7787);
+        assert_noop!(submit(call, admin()), Error::<Test>::InvalidBatchSeq);
+    });
+}

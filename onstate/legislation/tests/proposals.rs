@@ -232,8 +232,8 @@ macro_rules! legislation_proposals_tests {
             AdminAuthContext {
                 private_application: false,
                 wallet_epoch: "1".into(),
-                person_cid: onstate::testing::person_cid(),
-                roles: vec![onstate::authentication::login::AdminRole { code: "REGISTRAR".into(), province: Some("广东省".into()), city: None, town: None }],
+                person_cid: nodeon::testing::person_cid(),
+                roles: vec![nodeon::authentication::login::AdminRole { code: "REGISTRAR".into(), province: Some("广东省".into()), city: None, town: None }],
                 account_id: format!("0x{}", "11".repeat(32)),
                 institution_cid_number: cid(institution, province, city),
                 institution_code: institution.into(),
@@ -250,7 +250,7 @@ macro_rules! legislation_proposals_tests {
         fn city_context() -> AdminAuthContext {
             let mut ctx = context("CITY", "CSLF", "GD", "001");
             ctx.scope_city_name = Some(
-                onstate::cid::china::provinces()
+                nodeon::cid::china::provinces()
                     .iter()
                     .find(|province| province.province_code == "GD")
                     .unwrap()

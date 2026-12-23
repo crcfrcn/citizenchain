@@ -38,4 +38,4 @@ unicode-xid = "0.2.2"
 
 [[test]]
 name = "registry"
-path = "src/build.rs"
+path = "src/tests.rs"

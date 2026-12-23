@@ -2255,8 +2255,8 @@
   "@uiWalletDetails": {
     "description": "钱包详情"
   },
-  "uiClearingBank": "clearing bank",
-  "@uiClearingBank": {
+  "uiOffbank": "clearing bank",
+  "@uiOffbank": {
     "description": "清算行"
   },
   "uiScanTheCodeTo": "Scan the code to fill in the account",
@@ -2347,8 +2347,8 @@
       }
     }
   },
-  "uiSetUpClearingBank": "Set up clearing bank",
-  "@uiSetUpClearingBank": {
+  "uiSetUpOffbank": "Set up clearing bank",
+  "@uiSetUpOffbank": {
     "description": "设置清算行"
   },
   "uiNoResultYet": "No result yet",
@@ -2359,8 +2359,8 @@
   "@uiReadingCurrentBinding": {
     "description": "正在读取当前绑定"
   },
-  "uiClearingBankNotYet": "Clearing bank not yet bound",
-  "@uiClearingBankNotYet": {
+  "uiOffbankNotYet": "Clearing bank not yet bound",
+  "@uiOffbankNotYet": {
     "description": "尚未绑定清算行"
   },
   "uiSearchForInstitutionsThat": "Search for institutions that have joined the clearing network and then bind them",
@@ -2371,8 +2371,8 @@
   "@uiClearCache": {
     "description": "清除缓存"
   },
-  "uiSearchClearingBank": "Search clearing bank",
-  "@uiSearchClearingBank": {
+  "uiSearchOffbank": "Search clearing bank",
+  "@uiSearchOffbank": {
     "description": "搜索清算行"
   },
   "uiScanCodeToHandle": "Scan code to handle exceptions",
@@ -2681,15 +2681,6 @@
   "reviewAuthorizeLocalAccessTo": "Authorize local access to the {arg0} role",
   "@reviewAuthorizeLocalAccessTo": {
     "description": "授权{arg0}本机岗位访问",
-    "placeholders": {
-      "arg0": {
-        "type": "String"
-      }
-    }
-  },
-  "reviewAuthorizeClearingDecryptionFor": "Authorize clearing decryption for {arg0}",
-  "@reviewAuthorizeClearingDecryptionFor": {
-    "description": "清算解密授权 - {arg0}",
     "placeholders": {
       "arg0": {
         "type": "String"
@@ -3167,8 +3158,8 @@
       }
     }
   },
-  "reviewDeclareClearingBankNode": "Declare clearing bank node {arg0} at {arg1}:{arg2}",
-  "@reviewDeclareClearingBankNode": {
+  "reviewDeclareOffbankNode": "Declare clearing bank node {arg0} at {arg1}:{arg2}",
+  "@reviewDeclareOffbankNode": {
     "description": "声明清算行节点 {arg0} @ {arg1}:{arg2}",
     "placeholders": {
       "arg0": {
@@ -3182,8 +3173,8 @@
       }
     }
   },
-  "reviewUpdateClearingBankS": "Update clearing bank {arg0}''s endpoint to {arg1}:{arg2}",
-  "@reviewUpdateClearingBankS": {
+  "reviewUpdateOffbankS": "Update clearing bank {arg0}''s endpoint to {arg1}:{arg2}",
+  "@reviewUpdateOffbankS": {
     "description": "更新清算行 {arg0} 端点 → {arg1}:{arg2}",
     "placeholders": {
       "arg0": {
@@ -3197,8 +3188,8 @@
       }
     }
   },
-  "reviewDeregisterClearingBankNode": "Deregister clearing bank node {arg0}",
-  "@reviewDeregisterClearingBankNode": {
+  "reviewDeregisterOffbankNode": "Deregister clearing bank node {arg0}",
+  "@reviewDeregisterOffbankNode": {
     "description": "注销清算行节点 {arg0}",
     "placeholders": {
       "arg0": {
@@ -3206,8 +3197,8 @@
       }
     }
   },
-  "reviewClearingBankProposeSetting": "Clearing bank {arg0}: propose setting the off-chain fee rate to {arg1} basis points",
-  "@reviewClearingBankProposeSetting": {
+  "reviewOffbankProposeSetting": "Clearing bank {arg0}: propose setting the off-chain fee rate to {arg1} basis points",
+  "@reviewOffbankProposeSetting": {
     "description": "清算行 {arg0} 提案调整链下费率为 {arg1} BP",
     "placeholders": {
       "arg0": {
@@ -3235,21 +3226,6 @@
         "type": "String"
       },
       "arg1": {
-        "type": "String"
-      }
-    }
-  },
-  "reviewProposesANewPrice": "{arg0} proposes a new {arg1} price: {arg2}",
-  "@reviewProposesANewPrice": {
-    "description": "由 {arg0} 发起{arg1}调价提案：{arg2}",
-    "placeholders": {
-      "arg0": {
-        "type": "String"
-      },
-      "arg1": {
-        "type": "String"
-      },
-      "arg2": {
         "type": "String"
       }
     }
@@ -3422,10 +3398,6 @@
   "@reviewAuthorizeLocalRoleAccess": {
     "description": "本机岗位授权"
   },
-  "reviewAuthorizeClearingBankDecryption": "Authorize clearing bank decryption",
-  "@reviewAuthorizeClearingBankDecryption": {
-    "description": "清算行解密授权"
-  },
   "reviewSignRuntimeUpgrade": "Sign runtime upgrade",
   "@reviewSignRuntimeUpgrade": {
     "description": "Runtime 升级签名"
@@ -3562,36 +3534,36 @@
   "@reviewProposeSafetyFundTransfer": {
     "description": "发起安全基金转账"
   },
-  "reviewLinkClearingBank": "Link clearing bank",
-  "@reviewLinkClearingBank": {
+  "reviewLinkOffbank": "Link clearing bank",
+  "@reviewLinkOffbank": {
     "description": "绑定清算行"
   },
-  "reviewDepositToClearingBank": "Deposit to clearing bank",
-  "@reviewDepositToClearingBank": {
+  "reviewDepositToOffbank": "Deposit to clearing bank",
+  "@reviewDepositToOffbank": {
     "description": "充值到清算行"
   },
-  "reviewWithdrawFromClearingBank": "Withdraw from clearing bank",
-  "@reviewWithdrawFromClearingBank": {
+  "reviewWithdrawFromOffbank": "Withdraw from clearing bank",
+  "@reviewWithdrawFromOffbank": {
     "description": "从清算行提现"
   },
-  "reviewSwitchClearingBank": "Switch clearing bank",
-  "@reviewSwitchClearingBank": {
+  "reviewSwitchOffbank": "Switch clearing bank",
+  "@reviewSwitchOffbank": {
     "description": "切换清算行"
   },
-  "reviewProposeNewOffChain": "Propose new off-chain fee rate",
-  "@reviewProposeNewOffChain": {
+  "reviewProposeNewOffbank": "Propose new off-chain fee rate",
+  "@reviewProposeNewOffbank": {
     "description": "提案调整链下费率"
   },
-  "reviewRegisterClearingBank": "Register clearing bank",
-  "@reviewRegisterClearingBank": {
+  "reviewRegisterOffbank": "Register clearing bank",
+  "@reviewRegisterOffbank": {
     "description": "登记清算行"
   },
-  "reviewUpdateClearingBankEndpoint": "Update clearing bank endpoint",
-  "@reviewUpdateClearingBankEndpoint": {
+  "reviewUpdateOffbankEndpoint": "Update clearing bank endpoint",
+  "@reviewUpdateOffbankEndpoint": {
     "description": "更新清算行端点"
   },
-  "reviewDeregisterClearingBank": "Deregister clearing bank",
-  "@reviewDeregisterClearingBank": {
+  "reviewDeregisterOffbank": "Deregister clearing bank",
+  "@reviewDeregisterOffbank": {
     "description": "注销清算行"
   },
   "reviewInternalVote": "Internal vote",
@@ -3846,8 +3818,8 @@
   "@reviewAssetOriginChainGenesis": {
     "description": "资产发行链创世哈希"
   },
-  "reviewClearingBankCid": "Clearing bank CID",
-  "@reviewClearingBankCid": {
+  "reviewOffbankCid": "Clearing bank CID",
+  "@reviewOffbankCid": {
     "description": "清算行CID"
   },
   "reviewDeletionBatch": "Deletion batch",
@@ -3861,10 +3833,6 @@
   "reviewRecipientAccount": "Recipient account",
   "@reviewRecipientAccount": {
     "description": "收款账户"
-  },
-  "reviewBillingPeriod": "Billing period",
-  "@reviewBillingPeriod": {
-    "description": "计费周期"
   },
 
   "reviewDateOfBirth": "Date of birth",
@@ -3968,10 +3936,6 @@
     "description": "行政机构CID"
   },
 
-  "reviewExpectedPrice": "Expected price",
-  "@reviewExpectedPrice": {
-    "description": "预期价格"
-  },
   "reviewPreRegistrationInstitutionFingerprint": "Pre-registration institution fingerprint",
   "@reviewPreRegistrationInstitutionFingerprint": {
     "description": "登记前机构状态指纹"
@@ -4060,8 +4024,8 @@
   "@reviewNewLinkedAccount": {
     "description": "新绑定账户"
   },
-  "reviewNewClearingBankCid": "New clearing bank CID",
-  "@reviewNewClearingBankCid": {
+  "reviewNewOffbankCid": "New clearing bank CID",
+  "@reviewNewOffbankCid": {
     "description": "新清算行CID"
   },
   "reviewNewDomain": "New domain",
@@ -4072,16 +4036,12 @@
   "@reviewNewPort": {
     "description": "新端口"
   },
-  "reviewNewPlatformPrice": "New platform price",
-  "@reviewNewPlatformPrice": {
-    "description": "新平台价格"
-  },
   "reviewNewPublicKey": "New public key",
   "@reviewNewPublicKey": {
     "description": "新公钥"
   },
-  "reviewOffChainFeeRate": "Off-chain fee rate",
-  "@reviewOffChainFeeRate": {
+  "reviewOffbankFeeRate": "Off-chain fee rate",
+  "@reviewOffbankFeeRate": {
     "description": "链下费率"
   },
   "reviewNewThreshold": "New threshold",
@@ -4263,18 +4223,6 @@
   "reviewLawLevel": "Law level",
   "@reviewLawLevel": {
     "description": "法律层级"
-  },
-  "reviewTierId": "Tier ID",
-  "@reviewTierId": {
-    "description": "档位编号"
-  },
-  "reviewTierName": "Tier name",
-  "@reviewTierName": {
-    "description": "档位名称"
-  },
-  "reviewSetOfTiers": "Set of tiers",
-  "@reviewSetOfTiers": {
-    "description": "档位集合"
   },
   "reviewLawTitle": "Law title",
   "@reviewLawTitle": {
@@ -4772,27 +4720,6 @@
   "@reviewVideo": {
     "description": "视频"
   },
-  "reviewMonthlyBilling": "Monthly billing",
-  "@reviewMonthlyBilling": {
-    "description": "月付"
-  },
-  "reviewQuarterlyBilling": "Quarterly billing",
-  "@reviewQuarterlyBilling": {
-    "description": "季付"
-  },
-  "reviewAnnualBilling": "Annual billing",
-  "@reviewAnnualBilling": {
-    "description": "年付"
-  },
-  "reviewCreator": "Creator {arg0}",
-  "@reviewCreator": {
-    "description": "创作者 {arg0}",
-    "placeholders": {
-      "arg0": {
-        "type": "String"
-      }
-    }
-  },
   "reviewFreeze": "Freeze",
   "@reviewFreeze": {
     "description": "冻结"
@@ -5020,8 +4947,8 @@
   "@walletThisQrCodeDoes": {
     "description": "该收款码不支持扫码支付(未绑定清算行)"
   },
-  "walletTheRecipientSClearing": "The recipient’s clearing bank has not declared a node. Scan-to-pay is unavailable.",
-  "@walletTheRecipientSClearing": {
+  "walletTheRecipientSOffbank": "The recipient’s clearing bank has not declared a node. Scan-to-pay is unavailable.",
+  "@walletTheRecipientSOffbank": {
     "description": "收款方清算行尚未声明节点,无法扫码支付"
   },
   "walletPettyWalletBalanceOff": "Petty wallet balance (off-chain clearing bank)",
@@ -5066,20 +4993,20 @@
   "@walletConfirmWithdrawal": {
     "description": "确认提现"
   },
-  "walletClearingBankDepositBalance": "Clearing bank deposit balance: node not connected",
-  "@walletClearingBankDepositBalance": {
+  "walletOffbankDepositBalance": "Clearing bank deposit balance: node not connected",
+  "@walletOffbankDepositBalance": {
     "description": "当前清算行存款余额:未连接节点"
   },
   "walletBalanceLookupFailedThe": "Balance lookup failed. The node is unreachable.",
   "@walletBalanceLookupFailedThe": {
     "description": "查询余额失败:节点不可达"
   },
-  "walletLookingUpTheClearing": "Looking up the clearing bank deposit balance…",
-  "@walletLookingUpTheClearing": {
+  "walletLookingUpTheOffbank": "Looking up the clearing bank deposit balance…",
+  "@walletLookingUpTheOffbank": {
     "description": "正在查询清算行存款余额..."
   },
-  "walletCurrentClearingBankDeposit": "Current clearing bank deposit balance: ¥{arg0}",
-  "@walletCurrentClearingBankDeposit": {
+  "walletCurrentOffbankDeposit": "Current clearing bank deposit balance: ¥{arg0}",
+  "@walletCurrentOffbankDeposit": {
     "description": "当前清算行存款余额:¥{arg0}",
     "placeholders": {
       "arg0": {
@@ -5760,8 +5687,8 @@
       }
     }
   },
-  "linkAClearingBank": "Link a clearing bank before making a deposit.",
-  "@linkAClearingBank": {
+  "linkAOffbank": "Link a clearing bank before making a deposit.",
+  "@linkAOffbank": {
     "description": "请先绑定清算行后再充值。"
   },
   "transferFundsInto": "Transfer funds into {arg0}",
@@ -5794,8 +5721,8 @@
   "@confirmLinking": {
     "description": "确认绑定"
   },
-  "currentClearingBank": "Current clearing bank",
-  "@currentClearingBank": {
+  "currentOffbank": "Current clearing bank",
+  "@currentOffbank": {
     "description": "当前清算行"
   },
   "addedToContacts": "Added to contacts: {arg0}",
@@ -5983,7 +5910,7 @@
   "余额：": "Balance: ",
   "使用 公民钱包 扫描二维码，完成离线签名。": "Scan with CitizenWallet to sign offline.",
   "使用岗位": "Role to use",
-  "例如 l2.example.com": "For example, l2.example.com",
+  "例如 offbank.example.com": "For example, offbank.example.com",
   "保存中...": "Saving...",
   "保留原记录核查，不能重新准备签名。": "Keep the original record for investigation. Do not prepare another signature request.",
   "元": " units",
@@ -6246,7 +6173,8 @@
   "添加中...": "Adding...",
   "添加清算行": "Add clearing bank",
   "清算行": "Clearing bank",
-  "清算行节点(本机已声明)": "Clearing bank node (declared locally)",
+  "已登记清算行节点": "Registered clearing bank node",
+  "正在办理…": "Processing…",
   "激活": "Activate",
   "激活 · {{v0}}": "Activate · {v0}",
   "激活失败": "Activation failed",
@@ -7174,12 +7102,8 @@
   "已保存，重启节点后生效。": "Saved. Takes effect when the node restarts.",
   "未运行": "Not running",
   "reviewCitizenPayOnce": "Citizen Pay one-time payment",
-  "reviewCitizenPayStart": "Start Citizen Pay recurring payments",
-  "reviewCitizenPayTerminate": "End Citizen Pay agreement",
   "reviewCitizenPayPayer": "Payer",
   "reviewCitizenPayRecipient": "Recipient",
-  "reviewCitizenPayMonthly": "Monthly",
-  "reviewCitizenPayYearly": "Yearly",
   "法定代表人": "Legal representative",
   "系统管理员": "System administrator",
   "本机已有待生效换钥": "A local key rotation is already pending",

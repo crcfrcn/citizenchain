@@ -308,7 +308,7 @@ fn jointly_appointed_account_administrators_pay_without_governance_thresholds() 
         use entitybase::configuration::GovernanceMode;
         let appointment = SystemAppointmentRequest {
             change: SystemAppointment::AccountAdministrators(people.iter().map(|person| person.to_vec()).collect()),
-            expected: crate::manage::governance_state(&cid).unwrap().hash,
+            expected: crate::Manage::governance_state(&cid).unwrap().hash,
             expires_at: 2_000_000_000,
         };
         let approvals = approval_roles.into_iter().map(|(role, index)| {
@@ -316,7 +316,7 @@ fn jointly_appointed_account_administrators_pay_without_governance_thresholds() 
             let digest = system_appointment_message(&System::block_hash(0), GovernanceMode::LrAdministrators, &cid, &appointment, &signer);
             RoleApproval { role: role.to_vec(), signer: wallets[index].clone(), signature: keys[index].sign(&digest).0.to_vec() }
         }).collect();
-        assert_ok!(crate::manage::lr_administrators(RuntimeOrigin::signed(wallets[0].clone()), cid.clone(), LR.to_vec().try_into().unwrap(), appointment, approvals));
+        assert_ok!(crate::Manage::lr_administrators(RuntimeOrigin::signed(wallets[0].clone()), cid.clone(), LR.to_vec().try_into().unwrap(), appointment, approvals));
         let destination = AccountId::new([99; 32]);
         let old_next = VoteEngine::next_proposal_id();
         let payment = InstitutionPayment { kind: InstitutionPaymentKind::Native, institution: cid.clone(),
@@ -726,7 +726,7 @@ mod payouts {
                     seats: 4,
                 },
             );
-            let wallets = [0xca, 0xcb, 0xcc].map(|value| AccountId::new([value; 32]));
+            let wallets = [0xca, 0xcb, 0xcc, 0xcd].map(|value| AccountId::new([value; 32]));
             fixture_public_role_people(&cid, &role, &wallets);
             let source = AccountId::new(institution.pay_account);
             let target = AccountId::new([0xc8; 32]);
@@ -747,12 +747,37 @@ mod payouts {
                     max_fee: 10,
                     valid_until_ms: deadline,
                 };
+                let outsider = AccountId::new([0xce; 32]);
+                fixture_candidate(&outsider);
+                assert_noop!(
+                    CitizenPay::citizenpay_orgout(
+                        RuntimeOrigin::signed(outsider.clone()), actor.clone(), payout.clone()
+                    ),
+                    citizenpay::Error::<Runtime>::Unauthorized
+                );
+                let mut other_role = actor.clone();
+                other_role.role = entitybase::roles::ROLE_CODE_DIRECTOR.to_vec().try_into().unwrap();
+                assert_noop!(
+                    CitizenPay::citizenpay_orgout(
+                        RuntimeOrigin::signed(wallets[0].clone()), other_role, payout.clone()
+                    ),
+                    citizenpay::Error::<Runtime>::Unauthorized
+                );
                 assert_ok!(CitizenPay::citizenpay_orgout(
                     RuntimeOrigin::signed(wallets[0].clone()),
                     actor.clone(),
                     payout.clone()
                 ));
                 let id = citizenpay::NextOrgPayoutId::<Runtime>::get() - 1;
+                let request = citizenpay::OrgPayoutRequests::<Runtime>::get(&cid, id).unwrap();
+                assert_eq!(request.required, 3);
+                assert_eq!(request.signers.len(), 1);
+                assert_noop!(
+                    CitizenPay::sign_org_payout(
+                        RuntimeOrigin::signed(outsider.clone()), cid.clone(), id, payout.clone()
+                    ),
+                    citizenpay::Error::<Runtime>::Unauthorized
+                );
                 assert_eq!(VoteEngine::next_proposal_id(), old_next);
                 assert!(multisig::NextTransferId::<Runtime>::get().is_none());
                 assert_noop!(
@@ -769,19 +794,41 @@ mod payouts {
                     ),
                     citizenpay::Error::<Runtime>::OrgPayoutMismatch
                 );
+                // 名单中的账户管理员发生替换，即使门槛不变，原请求也不能继续签署。
+                let mut changed_roster = wallets.clone();
+                changed_roster[3] = outsider;
+                fixture_public_role_people(&cid, &actor.role, &changed_roster);
+                assert_noop!(
+                    CitizenPay::sign_org_payout(
+                        RuntimeOrigin::signed(wallets[1].clone()), cid.clone(), id, payout.clone()
+                    ),
+                    citizenpay::Error::<Runtime>::AdministratorRosterChanged
+                );
+                fixture_public_role_people(&cid, &actor.role, &wallets);
+                // 发起人和第二人合计正好一半，尚未过半。
+                let before = Balances::free_balance(&source);
+                assert_ok!(CitizenPay::sign_org_payout(
+                    RuntimeOrigin::signed(wallets[1].clone()), cid.clone(), id, payout.clone()
+                ));
+                assert_eq!(Balances::free_balance(&source), before);
+                assert!(!citizenpay::OrgPayoutReceipts::<Runtime>::contains_key(&cid, id));
                 if expire {
                     Timestamp::set_timestamp(deadline);
                     assert_noop!(
-                        CitizenPay::sign_org_payout(RuntimeOrigin::signed(wallets[1].clone()), cid.clone(), id, payout),
+                        CitizenPay::sign_org_payout(RuntimeOrigin::signed(wallets[2].clone()), cid.clone(), id, payout),
                         citizenpay::Error::<Runtime>::AuthorizationExpired
                     );
                     assert!(citizenpay::OrgPayoutReceipts::<Runtime>::get(&cid, id).is_none());
                 } else {
                     assert_ok!(CitizenPay::sign_org_payout(
-                        RuntimeOrigin::signed(wallets[1].clone()),
-                        cid.clone(), id,
-                        payout
+                        RuntimeOrigin::signed(wallets[2].clone()), cid.clone(), id, payout.clone()
                     ));
+                    assert_noop!(
+                        CitizenPay::sign_org_payout(
+                            RuntimeOrigin::signed(wallets[3].clone()), cid.clone(), id, payout
+                        ),
+                        citizenpay::Error::<Runtime>::OrgPayoutAlreadyExecuted
+                    );
                     let receipt = citizenpay::OrgPayoutReceipts::<Runtime>::get(&cid, id).unwrap();
                     assert_eq!(receipt.payout.amount, 500);
                     assert_eq!(receipt.payout.fee, 10);
@@ -797,86 +844,18 @@ mod payouts {
     }
 
     #[test]
-    fn retired_square_index_cannot_decode_calls() {
-        assert!(!Runtime::metadata_ir()
-            .pallets
-            .iter()
-            .any(|pallet| pallet.index == 34 || pallet.name == "Square"));
-        for call in 0..=6 {
-            let bytes = [34, call];
-            assert!(RuntimeCall::decode_all(&mut bytes.as_slice()).is_err());
-        }
+    fn unregistered_pallet_cannot_decode_calls() {
+        let metadata = Runtime::metadata_ir();
+        let index = (0..=u8::MAX)
+            .find(|index| metadata.pallets.iter().all(|p| p.index != *index))
+            .expect("unregistered pallet");
+        assert!(RuntimeCall::decode_all(&mut [index, 0].as_slice()).is_err());
     }
 
     #[test]
-    fn retired_square_leaves_due_renewals_and_balances_untouched() {
-        use codec::Encode;
-        use frame_support::{storage::storage_prefix as prefix, traits::OnInitialize};
-
-        new_test_ext().execute_with(|| {
-            let now = Timestamp::get();
-            let payer = AccountId::new([0x51; 32]);
-            let paused_payer = AccountId::new([0x52; 32]);
-            let platform = AccountId::new([0x53; 32]);
-            let _ = Balances::deposit_creating(&payer, 1_000_000);
-            let _ = Balances::deposit_creating(&paused_payer, 1_000_000);
-            let _ = Balances::deposit_creating(&platform, 1_000_000);
-            let active = test_cid_number(&real_cid_number("RETIRED-ACTIVE", "CTZN", "1"));
-            let paused = test_cid_number(&real_cid_number("RETIRED-PAUSED", "CTZN", "1"));
-            assert_ok!(self_occupy(payer.clone(), active.clone()));
-            assert_ok!(self_occupy(paused_payer.clone(), paused.clone()));
-
-            let storage_key = |table: &[u8], suffix: &[u8]| {
-                let mut key = prefix(b"Square", table).to_vec();
-                key.extend_from_slice(suffix);
-                key
-            };
-            let mut legacy = Vec::new();
-            for (cid, status, due) in [(active, 0u8, now), (paused, 4u8, now - 86_400_000)] {
-                // 原 Subscriptions 键是 (CID, 平台枚举 0)。 / The former key was (CID, platform variant 0).
-                let subscription = (cid, 0u8).encode();
-                let mut suffix = sp_io::hashing::blake2_128(&subscription).to_vec();
-                suffix.extend_from_slice(&subscription);
-                let mut schedule = storage_key(b"RenewalSchedule", &due.to_be_bytes());
-                schedule.extend_from_slice(&suffix);
-                legacy.push((schedule, Vec::new()));
-                legacy.push((storage_key(b"RenewalIndex", &suffix), due.encode()));
-                let state = (
-                    [0u8, 0], // Platform / Freedom
-                    due - 86_400_000,
-                    due - 43_200_000,
-                    100u128,
-                    due,
-                    status,
-                    100u128,
-                    Option::<u8>::None,
-                );
-                legacy.push((storage_key(b"Subscriptions", &suffix), state.encode()));
-            }
-            for (key, value) in &legacy {
-                sp_io::storage::set(key, value);
-            }
-            let balances = [&payer, &paused_payer, &platform].map(Balances::free_balance);
-
-            // 执行候选 Runtime 的全部区块初始化钩子，含首块到期与逾期补跑。
-            for block in 2..=4 {
-                System::set_block_number(block);
-                <AllPalletsWithSystem as OnInitialize<BlockNumber>>::on_initialize(block);
-                assert_eq!(
-                    [&payer, &paused_payer, &platform].map(Balances::free_balance),
-                    balances
-                );
-                for (key, value) in &legacy {
-                    assert_eq!(sp_io::storage::get(key).as_deref(), Some(value.as_slice()));
-                }
-            }
-        });
-    }
-
-    #[test]
-    fn citizenpay_real_runtime_charges_first_period_and_retries_next() {
-        use citizenpay::{AccountPolicy, Interval, PaymentStatus, RecipientSubject};
-        use frame_support::traits::{fungible::Mutate, OnInitialize};
+    fn citizenpay_single_payment_never_repeats_across_blocks() {
+        use citizenpay::{AccountPolicy, RecipientSubject};
+        use frame_support::{traits::{fungible::Mutate, Hooks}, weights::Weight};
         use genesis::cid::country::country_cb::COUNTRY_CB;
         let payer = AccountId::new([0xb4; 32]);
         let payee = AccountId::new(COUNTRY_CB[0].pay_account);
@@ -897,62 +876,29 @@ mod payouts {
             let before = amount * 4;
             Balances::set_balance(&payer, before);
             let auth = [0x5a; 32];
-            let id = citizenpay::agreement_id(&payer, auth);
+            let id = citizenpay::payment_id(&payer, auth);
             let old_payee = Balances::free_balance(&payee);
-            assert_ok!(CitizenPay::start_recurring(
-                RuntimeOrigin::signed(payer.clone()),
-                payer.clone(),
-                payee.clone(),
-                subject,
-                amount,
-                Interval::Monthly,
-                auth,
-                now + 1,
-                None
+            assert_ok!(CitizenPay::pay_once(
+                RuntimeOrigin::signed(payer.clone()), payer.clone(), payee.clone(),
+                subject, amount, auth, now + 1, None, None,
             ));
-            assert_eq!(Balances::free_balance(&payer), before - amount - fee);
-            assert_eq!(
-                Balances::free_balance(&payee),
-                old_payee + amount + fee / 10
-            );
-            assert_eq!(
-                citizenpay::Payments::<Runtime>::get(id, 0).unwrap().status,
-                PaymentStatus::Paid { fee }
-            );
-            let due = citizenpay::Agreements::<Runtime>::get(id)
-                .unwrap()
-                .next_attempt_ms;
-            Timestamp::set_timestamp(due);
-            Balances::set_balance(&payer, crate::EXISTENTIAL_DEPOSIT);
-            System::set_block_number(100);
-            CitizenPay::on_initialize(100);
-            assert!(matches!(
-                citizenpay::Payments::<Runtime>::get(id, 1).unwrap().status,
-                PaymentStatus::Retrying {
-                    next_attempt_block: 101,
-                    ..
-                }
-            ));
-            Balances::set_balance(&payer, before);
-            System::set_block_number(101);
-            CitizenPay::on_initialize(101);
-            CitizenPay::on_initialize(102);
-            assert_eq!(Balances::free_balance(&payer), before - amount - fee);
-            assert_eq!(
-                Balances::free_balance(&payee),
-                old_payee + (amount + fee / 10) * 2
-            );
-            assert_eq!(
-                citizenpay::Payments::<Runtime>::get(id, 1).unwrap().status,
-                PaymentStatus::Paid { fee }
-            );
+            assert_eq!(citizenpay::Payments::<Runtime>::get(id).unwrap().fee, fee);
+            for block in [100, 101] {
+                System::set_block_number(block);
+                Timestamp::set_timestamp(now + u64::from(block));
+                assert_eq!(CitizenPay::on_initialize(block), Weight::zero());
+                assert_eq!(CitizenPay::on_idle(block, Weight::MAX), Weight::zero());
+                assert_eq!(Balances::free_balance(&payer), before - amount - fee);
+                assert_eq!(Balances::free_balance(&payee), old_payee + amount + fee / 10);
+                assert_eq!(citizenpay::Payments::<Runtime>::iter().count(), 1);
+            }
         });
     }
 
     #[test]
     fn citizenpay_personal_receipts_keep_the_same_address_after_wallet_rebind() {
-        use citizenpay::{AccountPolicy, Interval, Party, RecipientSubject};
-        use frame_support::traits::{fungible::Mutate, OnInitialize};
+        use citizenpay::{AccountPolicy, RecipientSubject};
+        use frame_support::traits::fungible::Mutate;
         use identity::{AccountIdByCid, CidByAccountId, CidRegistry};
         let payer = AccountId::new([0xb4; 32]);
         let resident_cid = b"CN220-NATP5-198805200-2026";
@@ -994,54 +940,33 @@ mod payouts {
                     )
                     .unwrap(),
                 );
-                let id = citizenpay::agreement_id(&payer, [index as u8; 32]);
+                let id = citizenpay::payment_id(&payer, [index as u8; 32]);
                 assert!(
                     !crate::configs::RuntimeCitizenPayAccounts::eligible_recipient(
                         &subject,
                         &linked_wallet
                     )
                 );
-                assert_ok!(CitizenPay::start_recurring(
-                    RuntimeOrigin::signed(payer.clone()),
-                    payer.clone(),
-                    payee.clone(),
-                    subject.clone(),
-                    100_000,
-                    Interval::Yearly,
-                    [index as u8; 32],
-                    now + 10,
-                    None
+                assert_ok!(CitizenPay::pay_once(
+                    RuntimeOrigin::signed(payer.clone()), payer.clone(), payee.clone(),
+                    subject.clone(), 100_000, [index as u8; 32], now + 10, None, None,
                 ));
                 assert_eq!(
                     citizenpay::PersonalRecipientsByAccount::<Runtime>::get(&payee),
                     Some(cid.clone())
                 );
-                assert!(
-                    citizenpay::AgreementsByRecipientSubject::<Runtime>::contains_key(&subject, id)
-                );
-                assert!(
-                    citizenpay::PaymentsByRecipientSubject::<Runtime>::contains_key(&subject, (id, 0))
-                );
+                assert!(citizenpay::PaymentsByRecipientSubject::<Runtime>::contains_key(&subject, id));
                 assert_eq!(Balances::free_balance(&payee), 100_000);
                 let new_wallet = AccountId::new([0xc1 + index as u8; 32]);
                 CidByAccountId::<Runtime>::remove(linked_wallet);
                 AccountIdByCid::<Runtime>::insert(&cid, &new_wallet);
                 CidByAccountId::<Runtime>::insert(&new_wallet, &cid);
-                let due = citizenpay::Agreements::<Runtime>::get(id)
-                    .unwrap()
-                    .next_attempt_ms;
-                Timestamp::set_timestamp(due);
-                System::set_block_number(100 + index as u32);
-                CitizenPay::on_initialize(100 + index as u32);
-                let receipt = citizenpay::Payments::<Runtime>::get(id, 1).unwrap();
+                let receipt = citizenpay::Payments::<Runtime>::get(id).unwrap();
                 assert_eq!(receipt.recipient_subject, subject);
-                assert_eq!(receipt.credited_account_id, Some(payee.clone()));
-                assert_eq!(Balances::free_balance(&payee), 200_000);
-                assert!(
-                    citizenpay::PaymentsByRecipientSubject::<Runtime>::contains_key(&subject, (id, 1))
-                );
+                assert_eq!(receipt.recipient_account_id, payee);
+                assert_eq!(Balances::free_balance(&payee), 100_000);
                 let once_auth = [0x10 + index as u8; 32];
-                let once_id = citizenpay::agreement_id(&payer, once_auth);
+                let once_id = citizenpay::payment_id(&payer, once_auth);
                 assert_ok!(CitizenPay::pay_once(
                     RuntimeOrigin::signed(payer.clone()),
                     payer.clone(),
@@ -1049,37 +974,19 @@ mod payouts {
                     subject.clone(),
                     100_000,
                     once_auth,
-                    due + 10,
+                    now + 10,
                     None,
                     None
                 ));
-                assert_eq!(Balances::free_balance(&payee), 300_000);
-                assert!(
-                    citizenpay::PaymentsByRecipientSubject::<Runtime>::contains_key(
-                        &subject,
-                        (once_id, 0)
-                    )
-                );
-                assert!(!citizenpay::Agreements::<Runtime>::contains_key(once_id));
-                assert_noop!(
-                    CitizenPay::terminate(
-                        RuntimeOrigin::signed(new_wallet),
-                        id,
-                        payer.clone(),
-                        payee,
-                        Party::Recipient,
-                        None
-                    ),
-                    citizenpay::Error::<Runtime>::Unauthorized
-                );
-                Timestamp::set_timestamp(now);
+                assert_eq!(Balances::free_balance(&payee), 200_000);
+                assert!(citizenpay::PaymentsByRecipientSubject::<Runtime>::contains_key(&subject, once_id));
             }
         });
     }
 
     #[test]
     fn citizenpay_cid_v5_pays_only_from_the_current_bound_signer() {
-        use citizenpay::{Call, Error, PaymentStatus, RecipientSubject};
+        use citizenpay::{Call, Error, RecipientSubject};
         use codec::Encode;
         use frame_support::{
             storage::transactional::with_transaction_unchecked, traits::fungible::Mutate,
@@ -1187,21 +1094,21 @@ mod payouts {
                 let id = index as u8 + 1;
                 let raw = build(index, index, id, now + 60_000, &cid);
                 assert_eq!(apply(&raw).unwrap(), Ok(()));
-                let paid = citizenpay::Payments::<Runtime>::get(citizenpay::cid_payment_id(&cid, [id; 32]), 0).unwrap();
+                let paid = citizenpay::Payments::<Runtime>::get(citizenpay::cid_payment_id(&cid, [id; 32])).unwrap();
                 assert_eq!(paid.payer_account_id, *wallet);
-                assert_eq!(paid.credited_account_id, Some(recipient.clone()));
-                assert_eq!(paid.status, PaymentStatus::Paid { fee });
+                assert_eq!(paid.recipient_account_id, recipient);
+                assert_eq!(paid.fee, fee);
                 if let Some(dir) = proof_dir.as_ref().filter(|_| id == 1) {
                     let payment_id = citizenpay::cid_payment_id(&cid, [1; 32]);
                     let event = System::events().into_iter().find(|record| matches!(
                         &record.event,
                         RuntimeEvent::CitizenPay(citizenpay::Event::PaymentUpdated {
-                            agreement_id, period: 0, status: PaymentStatus::Paid { .. }
-                        }) if *agreement_id == payment_id
+                            payment_id: id, fee: paid_fee
+                        }) if *id == payment_id && *paid_fee == fee
                     )).unwrap();
                     std::fs::write(dir.join("paid.scale"), paid.encode()).unwrap();
                     std::fs::write(dir.join("payment.key"), format!("0x{}\n",
-                        hex::encode(citizenpay::Payments::<Runtime>::hashed_key_for(payment_id, 0)))).unwrap();
+                        hex::encode(citizenpay::Payments::<Runtime>::hashed_key_for(payment_id)))).unwrap();
                     std::fs::write(dir.join("event.scale"), event.encode()).unwrap();
                     let metadata = Runtime::metadata_at_version(15).unwrap();
                     std::fs::write(dir.join("metadata.hex"), format!("0x{}\n", hex::encode(metadata.as_slice()))).unwrap();
@@ -1222,7 +1129,7 @@ mod payouts {
             assert_eq!(apply(&build(3, 3, 4, now + 60_000, &cid)).unwrap(), Ok(()));
             assert_eq!(Balances::free_balance(&wallets[3]), 1_000_000 - amount - fee);
             assert_eq!(Balances::free_balance(&wallets[0]), 1_000_000 - amount - fee);
-            assert_eq!(citizenpay::Payments::<Runtime>::get(citizenpay::cid_payment_id(&cid, [4; 32]), 0)
+            assert_eq!(citizenpay::Payments::<Runtime>::get(citizenpay::cid_payment_id(&cid, [4; 32]))
                 .unwrap().payer_account_id, wallets[3]);
         });
     }
@@ -1344,4 +1251,247 @@ mod payouts {
             });
         }
     }
+}
+
+
+/// 使用真实 Runtime 的机构身份、共同签署、提款和注销，不预置本行公民付账户。
+#[test]
+fn offbank_full_lifecycle_separates_roles_and_settles_atomically() {
+    use entitybase::payment::{InstitutionPayment, InstitutionPaymentKind};
+    use entitybase::roles::{
+        ROLE_CODE_ACCOUNT_ADMINISTRATOR as CASH, ROLE_CODE_LEGAL_REPRESENTATIVE as LR,
+        ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN,
+    };
+    use frame_support::traits::fungible::Mutate;
+    use offbank::batch_item::{approval_message, management_digest};
+    new_test_ext().execute_with(|| {
+        let cid = test_cid_number(&real_cid_number("offbank-test", "SFGF", "1"));
+        let keys = (0..6)
+            .map(|_| sr25519::Pair::generate().0)
+            .collect::<Vec<_>>();
+        let wallets = keys
+            .iter()
+            .map(|k| AccountId::new(k.public().0))
+            .collect::<Vec<_>>();
+        let people = wallets.iter().map(fixture_candidate).collect::<Vec<_>>();
+        let office: privateentity::CidNumberOf<Runtime> =
+            b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap();
+        privateentity::InstitutionRegistrarByCid::<Runtime>::insert(&cid, office);
+        privateentity::Institutions::<Runtime>::insert(
+            &cid,
+            privateentity::InstitutionInfoOf::<Runtime> {
+                institution_code: *b"SFGF",
+                created_at: 1,
+                full_name: Default::default(),
+                short_name: Default::default(),
+                full_name_zh: Default::default(),
+                short_name_zh: Default::default(),
+                full_name_en: Default::default(),
+                short_name_en: Default::default(),
+                town_code: Default::default(),
+                legal_representative: Some(entitybase::LegalRepresentative {
+                    family_name: b"Test".to_vec().try_into().unwrap(),
+                    given_name: b"Offbank".to_vec().try_into().unwrap(),
+                    person_cid: people[0].clone(),
+                }),
+            },
+        );
+        assert_ok!(PrivateEntity::store_default_legal_representative_role(&cid));
+        let base = privateentity::InstitutionRoles::<Runtime>::get(
+            &cid,
+            privateentity::RoleCodeOf::truncate_from(LR.to_vec()),
+        )
+        .unwrap();
+        for (role, range) in [(LR, 0..1), (ADMIN, 1..3), (CASH, 3..6)] {
+            let code = privateentity::RoleCodeOf::truncate_from(role.to_vec());
+            let mut info = base.clone();
+            info.role_code = code.clone();
+            info.seats = range.len() as u32;
+            privateentity::InstitutionRoles::<Runtime>::insert(&cid, &code, info);
+            let rows: privateentity::roles::RoleAssignmentsOf<Runtime> = range
+                .map(|i| entitybase::InstitutionAssignment {
+                    cid_number: cid.clone(),
+                    person_cid: people[i].clone(),
+                    role_code: code.clone(),
+                    term_start: 0,
+                    term_end: 0,
+                    assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+                    assignment_source:
+                        entitybase::InstitutionAssignmentSource::NominationAppointment,
+                    assignment_source_ref: vec![1].try_into().unwrap(),
+                })
+                .collect::<Vec<_>>()
+                .try_into()
+                .unwrap();
+            privateentity::InstitutionRoleAssignments::<Runtime>::insert(&cid, code, rows);
+        }
+        let register_account = |name: &[u8]| {
+            let (id, _) = PrivateEntity::derive_institution_account(&cid, name).unwrap();
+            let account_name: privateentity::AccountNameOf<Runtime> =
+                name.to_vec().try_into().unwrap();
+            privateentity::InstitutionAccounts::<Runtime>::insert(
+                &cid,
+                &account_name,
+                privateentity::InstitutionAccountInfo {
+                    account_id: id.clone(),
+                    initial_balance: 0,
+                    created_at: 1,
+                },
+            );
+            privateentity::AccountRegisteredCid::<Runtime>::insert(
+                &id,
+                privateentity::RegisteredInstitution {
+                    cid_number: cid.clone(),
+                    account_name,
+                },
+            );
+            id
+        };
+        let main = register_account(genesis::accounts::RESERVED_NAME_MAIN);
+        let source = register_account(genesis::accounts::RESERVED_NAME_CLEARING);
+        let cap = offbank::solvency::MIN_CAPITAL;
+        let _ = Balances::set_balance(&main, 1000);
+        let _ = Balances::set_balance(&wallets[0], 3 * cap);
+        let peer: offbank::OffbankPeerId = b"12D3KooW12345678901234567890123456789012345678"
+            .to_vec()
+            .try_into()
+            .unwrap();
+        let state = crate::Manage::governance_state(&cid).unwrap();
+        let expiry = Timestamp::get() / 1000 + 600;
+        let sign = |payload: &[u8], indices: &[usize]| {
+            indices
+                .iter()
+                .map(|&i| {
+                    let seat = state
+                        .signers
+                        .iter()
+                        .find(|s| s.person == people[i].as_slice())
+                        .unwrap();
+                    offbank::RoleApproval {
+                        role: seat.role.clone(),
+                        signer: wallets[i].clone(),
+                        signature: keys[i]
+                            .sign(&management_digest(&approval_message(payload, seat)))
+                            .0
+                            .to_vec(),
+                    }
+                })
+                .collect::<Vec<_>>()
+        };
+        let origin = |i: usize| RuntimeOrigin::signed(wallets[i].clone());
+        let register = || {
+            let data = offbank::batch_item::registration_payload(
+                System::block_hash(0),
+                &cid,
+                LR,
+                &wallets[0],
+                &peer,
+                b"offbank.example",
+                9944,
+                cap,
+                state.hash,
+                expiry,
+                System::account_nonce(&wallets[0]),
+            );
+            Offbank::register_offbank(
+                origin(0),
+                cid.clone(),
+                LR.to_vec().try_into().unwrap(),
+                peer.clone(),
+                b"offbank.example".to_vec().try_into().unwrap(),
+                9944,
+                cap,
+                state.hash,
+                expiry,
+                sign(&data, &[0, 1]),
+            )
+        };
+        assert_ok!(register());
+        assert_eq!(Balances::free_balance(&wallets[0]), 2 * cap);
+        assert_eq!(Balances::free_balance(&source), cap);
+        let node = offbank::OffbankNodes::<Runtime>::get(&cid).unwrap();
+        let dest = AccountId::new([77; 32]);
+        let payment = InstitutionPayment {
+            kind: InstitutionPaymentKind::OffbankWithdrawal {
+                registration_id: offbank::RegistrationId::<Runtime>::get(&cid).unwrap(),
+            },
+            institution: cid.clone(),
+            source: source.clone(),
+            recipient: dest.clone(),
+            amount: 500,
+            remark: Default::default(),
+        };
+        let start = |i| Multisig::start_payment(origin(i), payment.clone());
+        assert!(start(0).is_err());
+        assert!(start(3).is_err());
+        offbank::OffbankTotalDeposits::<Runtime>::insert(&cid, 1000);
+        let _ = Balances::set_balance(&source, cap + 1510);
+        assert!(
+            Multisig::start_payment(
+                origin(3),
+                InstitutionPayment {
+                    kind: InstitutionPaymentKind::Native,
+                    ..payment.clone()
+                }
+            )
+            .is_err()
+        );
+        assert_ok!(start(3));
+        let id = multisig::NextTransferId::<Runtime>::get().unwrap() - 1;
+        let _ = Balances::set_balance(&source, cap + 1509);
+        assert!(!Multisig::can_sign_payment(&wallets[4], &cid, id));
+        assert!(Multisig::sign_payment(origin(4), id, payment.clone()).is_err());
+        assert_eq!(
+            multisig::TransferRequests::<Runtime>::get(&cid, id)
+                .unwrap()
+                .signers
+                .len(),
+            1
+        );
+        let _ = Balances::set_balance(&source, cap + 1510);
+        assert_ok!(Multisig::sign_payment(origin(4), id, payment.clone()));
+        assert_eq!(Balances::free_balance(&source), cap + 1000);
+        assert_eq!(Balances::free_balance(&dest), 500);
+        assert_eq!(offbank::OffbankTotalDeposits::<Runtime>::get(&cid), 1000);
+        offbank::OffbankTotalDeposits::<Runtime>::remove(&cid);
+        assert_ok!(start(3));
+        let stale = multisig::NextTransferId::<Runtime>::get().unwrap() - 1;
+        let amount = cap + 1000;
+        let data = offbank::batch_item::exit_payload(
+            System::block_hash(0),
+            &cid,
+            ADMIN,
+            &wallets[1],
+            &node,
+            offbank::RegistrationId::<Runtime>::get(&cid).unwrap(),
+            &source,
+            &main,
+            amount,
+            state.hash,
+            expiry,
+            System::account_nonce(&wallets[1]),
+        );
+        let exit = |indices: &[usize]| {
+            Offbank::unregister_offbank(
+                origin(1),
+                cid.clone(),
+                ADMIN.to_vec().try_into().unwrap(),
+                amount,
+                state.hash,
+                expiry,
+                sign(&data, indices),
+            )
+        };
+        assert!(exit(&[1]).is_err());
+        assert_ok!(exit(&[1, 2]));
+        assert_eq!(Balances::free_balance(&source), 0);
+        assert_eq!(Balances::free_balance(&main), 1000 + amount);
+        assert!(!offbank::OffbankNodes::<Runtime>::contains_key(&cid));
+        assert!(!Multisig::can_sign_payment(&wallets[4], &cid, stale));
+        System::set_block_number(2);
+        assert_ok!(register());
+        let _ = Balances::set_balance(&source, cap + 1000);
+        assert!(!Multisig::can_sign_payment(&wallets[4], &cid, stale));
+        assert!(exit(&[1, 2]).is_err());
+    });
 }

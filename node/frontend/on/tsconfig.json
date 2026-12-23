@@ -1,0 +1,22 @@
+{
+  "extends": "../tsconfig.json",
+  "compilerOptions": {
+    "paths": {
+      "@citizenchain/protocol": [
+        "../../../crates/protocol/web/index.ts"
+      ]
+    },
+    "target": "ES2022",
+    "lib": [
+      "ES2022",
+      "DOM",
+      "DOM.Iterable"
+    ]
+  },
+  "include": [
+    "*.ts",
+    "*.tsx",
+    "../tests/login.test.tsx"
+  ],
+  "exclude": []
+}

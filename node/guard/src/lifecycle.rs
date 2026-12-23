@@ -504,7 +504,7 @@ where
     F: Fn(&[u8]) -> Option<Vec<u8>>,
 {
     // 这里校验「必备账户是否都在」：主账户、公民付账户等恒必备项与父级无关，故传 None。 / Check here to check whether the required account is available: the main/cost and other permanent essential items have nothing to do with the parent level, so it is passed on.
-    // UNIN 的清算账户是否必备取决于父级（链上不保存），不算必备项；它的合法性 / Whether the clearing account of UNIN is required depends on the parent level (not saved on the chain), which is not a must; its legality
+    // UNIN 的清算账户是否必备取决于父级（链上不保存），不算必备项；它的合法性
     // 由「允许集」`allowed_protocol_account_kinds` 兜住。 / Pocketed by "allowed set" `allowed_protocol_account_kinds`.
     let required = entitybase::accounts::required_protocol_account_kinds(
         record.institution_code,
@@ -823,7 +823,7 @@ where
                         validate_account_record(&cid, &name, &account)?;
                         if let Some(protocol_kind) = institution_protocol_kind_by_name(&name) {
                             // 用「允许集」而非「必备集」：链上不保存 UNIN 的父级，守卫 / Use "Allowed Set" instead of "Required Set": do not save the parent level of UNIN on the chain, guard
-                            // 无从判定它是不是股份公司分支，故其清算账户必须可有可无。 / There is no reason to determine whether it is a branch of a joint-stock company, so its liquidation account must be dis dissable.
+                            // 无从判定它是不是股份公司分支，故其清算账户必须可有可无。
                             let allowed =
                                 entitybase::accounts::allowed_protocol_account_kinds(
                                     institution.institution_code,
@@ -973,7 +973,7 @@ where
                 .ok_or(crate::guard::cid_lifecycle::GuardError::AccountWithoutInstitution)?;
                 let institution: InstitutionRecord =
                     decode_exact(&institution_raw, "Institutions")?;
-                // 同上：用「允许集」，否则会把带清算账户的合法银行分支行判成非法。 / Same as above: Use "allow set", otherwise the legal bank branch with a clearing account will be judged as illegal.
+                // 同上：用「允许集」，否则会把带清算账户的合法银行分支行判成非法。
                 let allowed = entitybase::accounts::allowed_protocol_account_kinds(
                     institution.institution_code,
                     &cid,
@@ -1239,27 +1239,27 @@ pub mod storage_key {
         map_vec(CITIZEN_IDENTITY_PALLET, b"CandidateIdentityByCid", cid)
     }
 
-    pub fn institution_prefix(namespace: Namespace) -> Vec<u8> {
+    pub(crate) fn institution_prefix(namespace: Namespace) -> Vec<u8> {
         storage_prefix(namespace.pallet(), b"Institutions")
     }
 
-    pub fn institution(namespace: Namespace, cid: &[u8]) -> Vec<u8> {
+    pub(crate) fn institution(namespace: Namespace, cid: &[u8]) -> Vec<u8> {
         map_vec(namespace.pallet(), b"Institutions", cid)
     }
 
-    pub fn institution_account_prefix(namespace: Namespace) -> Vec<u8> {
+    pub(crate) fn institution_account_prefix(namespace: Namespace) -> Vec<u8> {
         storage_prefix(namespace.pallet(), b"InstitutionAccounts")
     }
 
-    pub fn institution_account_id(namespace: Namespace, cid: &[u8], name: &[u8]) -> Vec<u8> {
+    pub(crate) fn institution_account_id(namespace: Namespace, cid: &[u8], name: &[u8]) -> Vec<u8> {
         double_map_vec(namespace.pallet(), b"InstitutionAccounts", cid, name)
     }
 
-    pub fn account_registered_prefix(namespace: Namespace) -> Vec<u8> {
+    pub(crate) fn account_registered_prefix(namespace: Namespace) -> Vec<u8> {
         storage_prefix(namespace.pallet(), b"AccountRegisteredCid")
     }
 
-    pub fn account_registered(namespace: Namespace, account: &[u8; 32]) -> Vec<u8> {
+    pub(crate) fn account_registered(namespace: Namespace, account: &[u8; 32]) -> Vec<u8> {
         map_account(namespace.pallet(), b"AccountRegisteredCid", account)
     }
 

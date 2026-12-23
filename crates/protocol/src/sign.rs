@@ -33,14 +33,19 @@ pub const QR_ACTION_CITIZEN_IDENTITY: u16 = 2;
 pub const QR_ACTION_ONSTATE_CONFIRM: u16 = 3;
 /// 本机岗位授权。 / Local role authorization.
 pub const QR_ACTION_ROLE_ACCESS: u16 = 5;
-/// 清算行解密授权。 / Clearing bank decryption authorization.
-pub const QR_ACTION_CLEARING_DECRYPT: u16 = 6;
 /// Runtime 升级哈希直签。 / Direct Runtime upgrade hash signing.
 pub const QR_ACTION_RUNTIME_UPGRADE_HASH: u16 = 7;
 /// 广场账户动作使用 0x1D 域。 / Square account actions use domain 0x1D.
 pub const QR_ACTION_SQUARE_ACCOUNT: u16 = 9;
 /// 公民付资金批准签署完整出款载荷。 / Citizen Pay approval signs the complete payout.
 pub const QR_ACTION_CITIZENPAY_PAYOUT_APPROVAL: u16 = 22;
+pub const QR_ACTION_CITIZENPAY_AUTHORIZE: u16 = 33;
+pub const QR_ACTION_CITIZENPAY_CANCEL: u16 = 34;
+pub const QR_ACTION_OFFBANK_PAY: u16 = 35;
+/// 机构联署清算行注册，发起钱包另签 19:7 交易。
+pub const QR_ACTION_OFFBANK_APPROVAL: u16 = 36;
+/// 清算行注销及全额归还所属机构主账户。
+pub const QR_ACTION_OFFBANK_EXIT: u16 = 37;
 
 /// 机构配置逐岗审批，签署完整的 SCALE 配置请求。 / Approve an institution configuration in a specific role.
 pub const QR_ACTION_INSTITUTION_CONFIGURATION_APPROVAL: u16 = 23;
@@ -70,7 +75,7 @@ pub const fn qr_chain_action(pallet_index: u8, call_index: u8) -> u16 {
     ((pallet_index as u16) << 8) | call_index as u16
 }
 
-// 0x18 和 0x19 签原始载荷，其余现行哈希域见 SIGN_OP_TAGS。 / Tags 0x18 and 0x19 sign raw payloads. SIGN_OP_TAGS lists active hash domains.
+// 岗位授权直接签署原始载荷。其余现行哈希域见 SIGN_OP_TAGS。
 // 新增标签向上分配，保留 0x00–0x0F 和已撤销值。 / Allocate higher tags while reserving 0x00–0x0F and retired values.
 
 /// 公民档案上链确认。 / Confirm a citizen record on-chain.
@@ -87,15 +92,12 @@ pub const OP_SIGN_DEREGISTER: u8 = 0x14;
 /// L3 支付。 / L3 payment.
 pub const OP_SIGN_L3_PAY: u8 = 0x15;
 /// 链下批次结算。 / Off-chain batch settlement.
-pub const OP_SIGN_OFFCHAIN_BATCH: u8 = 0x16;
+pub const OP_SIGN_OFFBANK_BATCH: u8 = 0x16;
 /// L2 确认。 / L2 acknowledgement.
 pub const OP_SIGN_L2_ACK: u8 = 0x17;
 
 /// 岗位授权签原始二进制载荷。 / Role authorization signs the raw binary payload.
 pub const OP_SIGN_ROLE_ACCESS: u8 = 0x18;
-/// 解密授权签原始二进制载荷。 / Decryption authorization signs the raw binary payload.
-pub const OP_SIGN_CLEARING_DECRYPT: u8 = 0x19;
-
 /// 当前 CID 绑定账户授权 MLS 公钥登记。 / The CID-bound account authorizes MLS key registration.
 pub const OP_SIGN_MLS_DEVICE_BIND: u8 = 0x1C;
 /// 广场账户敏感操作的主钥授权。 / Primary-key authorization for sensitive Square actions.
@@ -112,6 +114,10 @@ pub const OP_SIGN_WALLET_MODE: u8 = 0x23;
 pub const OP_SIGN_PUBLISH: u8 = 0x24;
 /// 公民付余额出款授权。 / Citizen Pay balance payout authorization.
 pub const OP_SIGN_CITIZENPAY_PAYOUT: u8 = 0x26;
+/// 仅签原始 SCALE，动作编号不进入载荷。
+pub const OP_SIGN_CITIZENPAY_AUTHORIZE: u8 = 0x27;
+pub const OP_SIGN_CITIZENPAY_CANCEL: u8 = 0x28;
+pub const OP_SIGN_OFFBANK_PAY: u8 = 0x29;
 
 /// GMB 和操作标签合计四字节。 / GMB and the operation tag total four bytes.
 pub const BINARY_PREFIX_LEN: usize = 4;
@@ -120,12 +126,6 @@ pub const ROLE_ACCESS_CID_LEN: usize = CID_NUMBER_MAX_BYTES as usize;
 /// 岗位授权原文的总长度。 / Total length of the role signing preimage.
 pub const ROLE_ACCESS_PAYLOAD_LEN: usize =
     BINARY_PREFIX_LEN + ROLE_ACCESS_CID_LEN + 4 + 1 + 32 + 8 + 16;
-/// 解密授权的固定 CID 槽长。 / Fixed CID slot for decryption authorization.
-pub const CLEARING_DECRYPT_CID_LEN: usize = CID_NUMBER_MAX_BYTES as usize;
-/// 解密授权原文的总长度。 / Total length of the decryption signing preimage.
-pub const CLEARING_DECRYPT_PAYLOAD_LEN: usize =
-    BINARY_PREFIX_LEN + CLEARING_DECRYPT_CID_LEN + 32 + 8 + 16;
-
 /// 构造 GMB 加标签的四字节域头。 / Build the four-byte GMB and tag prefix.
 pub fn binary_domain_prefix(op_tag: u8) -> [u8; BINARY_PREFIX_LEN] {
     let mut prefix = [0u8; BINARY_PREFIX_LEN];
@@ -159,36 +159,15 @@ pub fn role_access_payload(
     Some(payload)
 }
 
-/// 构造清算解密原文。CID 槽固定 32 字节，时间戳用小端。 / Build the clearing preimage with a 32-byte CID slot and little-endian timestamp.
-#[cfg(feature = "signing")]
-pub fn clearing_decrypt_payload(
-    cid_number: &[u8],
-    signer_public_key: &[u8; 32],
-    timestamp: u64,
-    nonce: &[u8; 16],
-) -> Option<Vec<u8>> {
-    if cid_number.is_empty() || cid_number.len() > CLEARING_DECRYPT_CID_LEN {
-        return None;
-    }
-    let mut payload = Vec::with_capacity(CLEARING_DECRYPT_PAYLOAD_LEN);
-    payload.extend_from_slice(&binary_domain_prefix(OP_SIGN_CLEARING_DECRYPT));
-    payload.extend_from_slice(cid_number);
-    payload.resize(BINARY_PREFIX_LEN + CLEARING_DECRYPT_CID_LEN, 0);
-    payload.extend_from_slice(signer_public_key);
-    payload.extend_from_slice(&timestamp.to_le_bytes());
-    payload.extend_from_slice(nonce);
-    Some(payload)
-}
-
 /// 现行哈希域标签及其金标范围。 / Active hash tags covered by golden vectors.
-pub const SIGN_OP_TAGS: [u8; 16] = [
+pub const SIGN_OP_TAGS: [u8; 19] = [
     OP_SIGN_CITIZEN_IDENTITY,
     OP_SIGN_CID_REBIND,
     OP_SIGN_CID_OCCUPY,
     OP_SIGN_INST,
     OP_SIGN_DEREGISTER,
     OP_SIGN_L3_PAY,
-    OP_SIGN_OFFCHAIN_BATCH,
+    OP_SIGN_OFFBANK_BATCH,
     OP_SIGN_L2_ACK,
     OP_SIGN_MLS_DEVICE_BIND,
     OP_SIGN_SQUARE_ACTION,
@@ -198,6 +177,9 @@ pub const SIGN_OP_TAGS: [u8; 16] = [
     OP_SIGN_WALLET_MODE,
     OP_SIGN_PUBLISH,
     OP_SIGN_CITIZENPAY_PAYOUT,
+    OP_SIGN_CITIZENPAY_AUTHORIZE,
+    OP_SIGN_CITIZENPAY_CANCEL,
+    OP_SIGN_OFFBANK_PAY,
 ];
 
 /// 依次哈希 GMB、标签和 SCALE 载荷。 / Hash GMB, the tag, and SCALE payload in order.
@@ -208,4 +190,131 @@ pub fn signing_message(op_tag: u8, scale_payload: &[u8]) -> [u8; 32] {
     data.push(op_tag);
     data.extend_from_slice(scale_payload);
     blake2_256(&data)
+}
+
+fn cid(bytes: &[u8]) -> bool {
+    if !(26..=32).contains(&bytes.len())
+        || bytes[5] != b'-'
+        || bytes[11] != b'-'
+        || bytes[21] != b'-'
+    {
+        return false;
+    }
+    let code = |b: &u8| b.is_ascii_uppercase() || b.is_ascii_digit();
+    let year = &bytes[22..];
+    bytes[..5].iter().all(code)
+        && bytes[6..11].iter().all(code)
+        && bytes[12..21].iter().all(u8::is_ascii_digit)
+        && year.iter().all(u8::is_ascii_digit)
+        && (year.len() == 4 || year[0] != b'0')
+        && core::str::from_utf8(year)
+            .ok()
+            .and_then(|s| s.parse::<u32>().ok())
+            .is_some()
+}
+fn offbank(bytes: &[u8]) -> bool {
+    cid(bytes) && matches!(&bytes[6..10], b"SFGF" | b"UNIN")
+}
+
+pub fn valid_login_hex(value: &str) -> bool {
+    value.len() == 64 && value.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'a'..=b'f'))
+}
+
+/// 仅解析银行登录对象。开户、登记和端点由调用端按最终块核验。
+pub fn offbank_login_parts(system: &str) -> Option<(&str, &str)> {
+    let (genesis, institution) = system.strip_prefix("offbank/")?.split_once('/')?;
+    (valid_login_hex(genesis.strip_prefix("0x")?) && offbank(institution.as_bytes()))
+        .then_some((genesis, institution))
+}
+
+/// 动作 1 直接签 QR_V1 原文，调用端还须在消费时检查时钟与会话。
+#[cfg(feature = "signing")]
+pub fn offbank_login_message(id: &str, system: &str, expires_ms: u64, wallet: &str) -> Option<Vec<u8>> {
+    offbank_login_parts(system)?;
+    let account = wallet.strip_prefix("0x")?;
+    if !valid_login_hex(id) || !valid_login_hex(account) || expires_ms % 1000 != 0
+        || !(1000..=253_402_300_799_999).contains(&expires_ms) {
+        return None;
+    }
+    Some(alloc::format!("QR_V1|2|{id}|{system}|{}|{account}", expires_ms / 1000).into_bytes())
+}
+
+/// 链下资金授权唯一编码。整数固定宽度小端，只有字符串和 CID 使用 Compact 字节长度。
+#[cfg(feature = "native-transaction")]
+pub mod mandate {
+    use super::*;
+    use parity_scale_codec::{Decode, DecodeAll, Encode, Error, Input, Output};
+
+    pub const ORGANIZATION: u8 = 0;
+    pub const PERSON: u8 = 1;
+    pub const LAST_MS: u64 = 253_402_300_799_999;
+
+    macro_rules! payload {
+        ($name:ident,$tag:ident,$($field:ident:$ty:ty),+ $(,)?) => {
+            #[derive(Clone,Debug,PartialEq,Eq)]
+            pub struct $name {$(pub $field:$ty),+}
+            impl Encode for $name {
+                fn encode_to<W:Output+?Sized>(&self,out:&mut W){$(self.$field.encode_to(out);)+}
+            }
+            impl Decode for $name {
+                fn decode<I:Input>(input:&mut I)->Result<Self,Error>{
+                    Ok(Self{$($field:<$ty>::decode(input)?),+})
+                }
+            }
+            impl $name {
+                pub fn parse(bytes:&[u8])->Result<Self,Error>{
+                    if bytes.len()>512{return Err("oversized authorization".into());}
+                    let v=Self::decode_all(&mut &bytes[..])?;
+                    if !v.valid() || v.encode()!=bytes{return Err("invalid authorization".into());}
+                    Ok(v)
+                }
+                pub fn digest(&self)->[u8;32]{signing_message($tag,&self.encode())}
+            }
+        }
+    }
+
+    // subject 首字节 0 机构、1 个人，后跟标准 CID。
+    payload!(Authorization,OP_SIGN_CITIZENPAY_AUTHORIZE,
+        genesis_hash:[u8;32], offbank_cid:Vec<u8>, payer_cid:Vec<u8>, payer_account_id:[u8;32],
+        recipient_subject:(u8,Vec<u8>), recipient_account_id:[u8;32],
+        amount:u128, max_fee:u128, authorization_id:[u8;32], immediate:bool, valid_until_ms:u64);
+    payload!(Cancellation,OP_SIGN_CITIZENPAY_CANCEL,
+        genesis_hash:[u8;32],offbank_cid:Vec<u8>,payer_account_id:[u8;32],authorization_id:[u8;32],valid_until_ms:u64);
+
+    // 单次付款绑定收款行和钱包，仅 request_id 用于本次挑战。
+    payload!(OffbankPay,OP_SIGN_OFFBANK_PAY,
+        genesis_hash:[u8;32], offbank_cid:Vec<u8>, payer_account_id:[u8;32],
+        recipient_offbank_cid:Vec<u8>, recipient_account_id:[u8;32], amount:u128,
+        max_fee:u128, request_id:[u8;32], valid_until_ms:u64);
+    impl OffbankPay {
+        pub fn valid(&self) -> bool {
+            offbank(&self.offbank_cid) && offbank(&self.recipient_offbank_cid)
+                && self.amount > 0 && self.amount.checked_add(self.max_fee).is_some()
+                && self.request_id != [0; 32] && (1..=LAST_MS).contains(&self.valid_until_ms)
+        }
+    }
+    fn person(bytes: &[u8]) -> bool {
+        cid(bytes) && matches!(&bytes[6..10], b"CTZN" | b"NATP")
+    }
+    impl Authorization {
+        pub fn valid(&self) -> bool {
+            offbank(&self.offbank_cid)
+                && person(&self.payer_cid)
+                && cid(&self.recipient_subject.1)
+                && (self.recipient_subject.0 == PERSON) == person(&self.recipient_subject.1)
+                && matches!(self.recipient_subject.0, ORGANIZATION | PERSON)
+                && self.payer_account_id != self.recipient_account_id
+                && self.amount > 0
+                && self.amount.checked_add(self.max_fee).is_some()
+                && (1..=LAST_MS).contains(&self.valid_until_ms)
+                && self.authorization_id != [0; 32]
+        }
+    }
+    impl Cancellation {
+        pub fn valid(&self) -> bool {
+            offbank(&self.offbank_cid)
+                && self.authorization_id != [0; 32]
+                && (1..=LAST_MS).contains(&self.valid_until_ms)
+        }
+    }
 }

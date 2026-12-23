@@ -5,10 +5,6 @@
   "uiActivated": "已啟用",
   "uiActivationFailed": "啟用失敗",
   "reviewCitizenPayOnce": "公民付單次付款",
-  "reviewCitizenPayStart": "公民付續費簽約",
-  "reviewCitizenPayTerminate": "終止公民付合約",
   "reviewCitizenPayPayer": "付款方",
-  "reviewCitizenPayRecipient": "收款方",
-  "reviewCitizenPayMonthly": "按月",
-  "reviewCitizenPayYearly": "按年"
+  "reviewCitizenPayRecipient": "收款方"
 }

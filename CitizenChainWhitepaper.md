@@ -103,13 +103,14 @@
 
   [7.1. 简介](#71简介)
   [7.2. 框架](#72框架)
-  [7.3. 个人应用](#73个人应用)
-  [7.4. 私权机构](#74私权机构)
-  [7.5. 途遇餐饮](#75途遇餐饮)
-  [7.6. 途遇酒店](#76途遇酒店)
-  [7.7. 途遇活动](#77途遇活动)
-  [7.8. 途遇票务](#78途遇票务)
-  [7.9. 途遇厂家](#79途遇厂家)
+  [7.3. 清算银行](#73清算银行)
+  [7.4. 个人应用](#74个人应用)
+  [7.5. 私权机构](#75私权机构)
+  [7.6. 途遇餐饮](#76途遇餐饮)
+  [7.7. 途遇酒店](#77途遇酒店)
+  [7.8. 途遇活动](#78途遇活动)
+  [7.9. 途遇票务](#79途遇票务)
+  [7.10. 途遇厂家](#710途遇厂家)
   </details>
 
 - <details>
@@ -166,7 +167,7 @@
 | 链上中国平台             | OnState                                       | 公民链节点内置的机构业务平台，包含注册局、立法院、司法院和公民付等模块 |
 | 注册局 | Registry | 链上中国的注册业务机构，包括联邦注册局与市注册局。登记权限由专员岗位、有效任职和登记归属共同决定。 |
 | 身份识别码               | CID                                           | 注册局签发的统一身份号码，是公民身份、自然人和机构的身份编号字段 |
-| 清算行                  | clearing bank                                 | 链下清算行的简称，清算行是把现有的传统银行纳入公民链，让传统银行成为全节点实现链下交易清算。 |
+| 清算银行（清算行） | Clearing bank | 符合资格的机构经登记后在全节点经营的资金清算服务。清算账户承载存款准备金和银行自有资金，公民付账户用于收款。 |
 | 投票资格                | voting eligibility                            | 公民是否可参与投票的资格状态，由注册局根据公民护照状态判定 |
 | 投票范围                | voting scope                                  | 公民按居住地参与投票的地域范围                       |
 | 参选范围 | candidacy scope | 通用公民投票按提案范围和链上登记居住地校验参选人，并核验其参选身份。 |
@@ -280,7 +281,7 @@
 * 全节点是链同步、交易验证和新块铸块节点，按归档或普通模式保存链数据；链上中国和链上应用的公共宿主随节点运行，业务模块可按需启动；新区块特指除创世区块以外的所有区块，采用PoW共识机制获得铸块权；<br><span class="whitepaper-en">Full nodes are chain-synchronization, transaction-validation, and new-block minting nodes. They store chain data in archive or regular mode; OnState and OnApp platform hosts run with the node, and business modules start as needed. New blocks refer to all blocks other than the genesis block. Full nodes obtain block-minting rights through the PoW consensus mechanism.</span>
 * 全节点数量不限，部署运行citizenchain（中文：公民链）的即全节点，任何组织、任何人均可下载安装节点软件成为全节点，全节点只分为归档全节点和普通全节点两种模式，默认启动为归档全节点模式；<br><span class="whitepaper-en">The number of full nodes is unlimited. Any deployment that runs citizenchain (Chinese: 公民链) is a full node. Any organization or individual may download and install the node software to become a full node. Full nodes have only two modes: archive full node and regular full node. The default startup mode is archive full node.</span>
 * 清算行不是新的机构类型，而是全节点的链下清算角色。资格限定为私法人股份公司（SFGF），以及父级为该类股份公司的非法人分支机构（UNIN）；还须完成链上机构登记和清算行节点声明。<br><span class="whitepaper-en">A clearing bank is an off-chain clearing role of a full node, rather than a new institution type. Eligibility is limited to private joint-stock companies (SFGF) and their unincorporated branches (UNIN). On-chain institution registration and a clearing-bank node declaration are also required.</span>
-* 清算行节点须绑定机构身份、节点 PeerId 和可访问的 RPC 端点；用户存款由独立清算账户承载，公民付账户接收清算手续费，主账户与用户存款资金池分开。<br><span class="whitepaper-en">A clearing-bank node binds its institutional identity, PeerId, and reachable RPC endpoint. A separate clearing account holds user deposits, the Citizen Pay account receives clearing fees, and the main account is separate from the user-deposit pool.</span>
+* 机构须另行登记清算银行，关联机构 CID、节点 PeerId 和资金服务地址。存款进入本行独立清算账户。清算手续费收入和相应的链上费用支出均在该账户核算。<br><span class="whitepaper-en">The institution registers its clearing bank separately, linking its CID, node PeerId and funds endpoint. Deposits enter the bank’s dedicated clearing account, which also records clearing fee income and the associated on-chain costs.</span>
 * 清算网络是连接去中心化金融与传统金融的纽带，把符合资格并有能力部署全节点的银行、第三方支付机构和企业纳入公民链，为用户提供快速的去中心化金融服务。<br><span class="whitepaper-en">The clearing network links decentralized finance with traditional finance. It brings eligible banks, third-party payment providers, and enterprises capable of deploying full nodes into CitizenChain, providing users with fast decentralized financial services.</span>
 * 权威节点、权益节点和清算行节点必须是归档全节点，其他任意节点可自行选择归档全节点或普通全节点；归档全节点保存完整区块链数据，适合治理机构、清算行和需要完整历史数据的组织；普通全节点适用于大部分用户，使用剪裁后的链数据，同时保留挖矿和出块能力，以节约磁盘空间。链上中国和链上应用的公共宿主随节点运行，桌面可按业务模块选择默认启动。<br><span class="whitepaper-en">Authority nodes, stake nodes, and clearing-bank nodes must be archive full nodes. Any other node may choose archive full node or regular full node. Archive full nodes store complete blockchain data and are suitable for governance institutions, clearing banks, and organizations that need complete historical data. Regular full nodes are suitable for most users: they use pruned chain data while retaining mining and block-production capability, thereby saving disk space. OnState and OnApp platform hosts run with the node. The desktop settings select which business modules start by default.</span>
 
@@ -400,6 +401,7 @@
 
 * 主体使用 Rust 语言和 Substrate/Polkadot SDK 构建公民链，节点桌面端使用 Tauri 与 React，链上应用和链上中国使用 Rust Axum、PostgreSQL 与 React，移动端使用 Flutter；<br><span class="whitepaper-en">The core system uses Rust and Substrate/Polkadot SDK to build CitizenChain. The desktop node uses Tauri and React, OnApp and OnState use Rust Axum, PostgreSQL, and React, and the mobile clients use Flutter.</span>
 * 公民链的公民协议负责链上规则执行，节点程序负责网络、出块、守卫检查和本地服务。节点内置链上应用与链上中国，分别提供个人及经营应用、公权业务及公民付服务。公民软件包提供共享开发能力，公民与公民钱包分别承担联网轻节点和离线签名职责，公民服务端提供移动端所需的链下服务。<br><span class="whitepaper-en">The CitizenChain Runtime executes on-chain rules. The node handles networking, block production, guard checks, and local services. Its embedded OnApp and OnState platforms provide personal and business applications, and public institutional and Citizen Pay services, respectively. CitizenSDK supplies shared development components. CitizenApp acts as a connected light client, CitizenWallet handles offline signing, and CitizenServe supplies off-chain mobile services.</span>
+* 清算银行经营工作台用于管理银行。节点资金服务负责账本和清算，各产品的服务端自行处理订单、订阅和权益。<br><span class="whitepaper-en">Operators manage the bank through its workspace. The node maintains the ledger and settles payments. Each product manages its own orders, subscriptions and entitlements.</span>
 * 主体架构图<br><span class="whitepaper-en">Core architecture diagram:</span>
 
 ```
@@ -441,7 +443,7 @@ crcfrcn/
 ## 4.5.链上中国<br><span class="whitepaper-heading-en">4.5. OnState</span>
 
 * 链上中国提供注册局、立法院、司法院和公民付模块。平台按人员钱包签名、链上机构岗位及有效任职授予工作台访问权限，具体业务还须满足对应岗位权限。<br><span class="whitepaper-en">OnState provides registry, legislation, judicial, and Citizen Pay modules. Workspace access is based on wallet signatures, on-chain institutional roles, and active assignments. Each business operation requires the permissions of the applicable role.</span>
-* 注册局办理公民档案及各类机构登记，立法院提供法律文库和立法入口。链上投票引擎负责资格快照、计票和立法状态推进。公民付提供收款管理及获授权的机构出款入口。<br><span class="whitepaper-en">The registry administers citizen records and institutional registration. The legislation module provides a legal library and legislative workflows. The on-chain voting engine manages eligibility snapshots, tallying, and legislative state transitions. Citizen Pay supports collection management and authorized institutional payouts.</span>
+* 注册局办理公民档案及各类机构登记，立法院提供法律文库和立法入口。链上投票引擎负责资格快照、计票和立法状态推进。公民付提供固定账户收款码、到账记录及个人和机构出款入口。<br><span class="whitepaper-en">The registry administers citizen records and institutional registration. The legislation module provides a legal library and legislative workflows. The on-chain voting engine manages eligibility snapshots, tallying, and legislative state transitions. Citizen Pay provides fixed account QR codes, receipts and authorized payouts for individuals and institutions.</span>
 
 <a id="46以太坊兼容"></a>
 ## 4.6.以太坊兼容<br><span class="whitepaper-heading-en">4.6. Ethereum Compatibility</span>
@@ -533,7 +535,7 @@ crcfrcn/
 
 ## 5.3.治理模组<br><span class="whitepaper-heading-en">5.3. govern</span>
 
-* 治理模组 `govern` 包含协议升级 `upgrade`、决议销毁 `destroy` 和系统管理 `manage`。投票引擎管理升级和销毁的投票流程、提案状态、回调、重试、取消和清理。系统管理按联署规则办理本机构系统岗位任职和 GRANDPA 换钥。<br><span class="whitepaper-en">The govern group contains upgrade, destroy, and manage. The voting engine handles votes, proposal state, callbacks, retries, cancellation, and cleanup for upgrades and resolution destruction. The manage pallet handles appointments to an institution's own system roles and GRANDPA key changes under the applicable signature rules.</span>
+* 治理模组 `govern` 包含协议升级 `upgrade`、决议销毁 `destroy` 和系统管理 `Manage`。投票引擎管理升级和销毁的投票流程、提案状态、回调、重试、取消和清理。系统管理按联署规则办理本机构系统岗位任职和 GRANDPA 换钥。<br><span class="whitepaper-en">The govern group contains upgrade, destroy, and Manage. The voting engine handles votes, proposal state, callbacks, retries, cancellation, and cleanup for upgrades and resolution destruction. The Manage pallet handles appointments to an institution's own system roles and GRANDPA key changes under the applicable signature rules.</span>
 * 升级和销毁提案创建时写入 `ProposalOwner` 和对应 `MODULE_TAG`。投票引擎按提案归属校验写入与执行。<br><span class="whitepaper-en">Upgrade and destruction proposals record ProposalOwner and the corresponding MODULE_TAG at creation. The voting engine checks proposal ownership when updating or executing proposals.</span>
 
 ### 5.3.1.协议升级<br><span class="whitepaper-heading-en">5.3.1. upgrade</span>
@@ -549,9 +551,9 @@ crcfrcn/
 * 省储行可提案销毁所持有治理账户内的公民币，由任意省储行董事提案，本提案为内部投票提案。<br><span class="whitepaper-en">A Provincial Reserve Bank may propose destruction of GMB held in its governance accounts. The proposal may be initiated by any Provincial Reserve Bank director and is an internal voting proposal.</span>
 * 决议销毁只能销毁提案主体自身控制账户中的公民币，投票通过后由投票引擎 callback 调用 destroy 执行余额扣减和总供应量扣减；执行失败的已通过提案由投票引擎统一重试或转入执行失败终态。<br><span class="whitepaper-en">Resolution destruction may destroy only GMB in accounts controlled by the proposing subject itself. After approval, the voting-engine callback invokes destroy to reduce the balance and total supply. Passed proposals that fail execution are retried uniformly by the voting engine or moved to the execution-failed terminal state.</span>
 
-### 5.3.3.管理模块<br><span class="whitepaper-heading-en">5.3.3. manage</span>
+### 5.3.3.管理模块<br><span class="whitepaper-heading-en">5.3.3. Manage</span>
 
-* 系统管理 `manage` 统一校验机构的两种系统管理联署，并办理本机构系统岗位的任职。两种联署均要求本机构至少有四名有效系统管理员。`15:0` 必须有法定代表人签署，签名数须严格超过有效法代与系统管理员名册的半数。`15:1` 由全体有效系统管理员签署。法定代表人、系统管理员和账户管理员的任职由所属实体模块写入。联邦注册局专员和市注册局专员分别由本局按上述规则联署任职，由公权机构模块写入。<br><span class="whitepaper-en">The manage pallet verifies both institutional approval modes and authorizes appointments to an institution's own system roles. Both modes require at least four active system administrators. Call 15:0 requires the legal representative's signature and signatures from a strict majority of the eligible roster of legal representatives and system administrators. Call 15:1 requires all eligible system administrators to sign. The owning entity module records appointments of legal representatives, system administrators, and account administrators. Each registry approves appointments to its own Federal Registry Commissioner or City Registry Commissioner role under these rules, and the publicentity pallet records the appointments.</span>
+* 系统管理 `Manage` 统一校验机构的两种系统管理联署，并办理本机构系统岗位的任职。两种联署均要求本机构至少有两名有效系统管理员。`15:0` 必须有法定代表人签署，签名数须严格超过有效法代与系统管理员名册的半数。`15:1` 由全体有效系统管理员签署。法定代表人、系统管理员和账户管理员的任职由所属实体模块写入。联邦注册局专员和市注册局专员分别由本局按上述规则联署任职，由公权机构模块写入。<br><span class="whitepaper-en">The Manage pallet verifies both institutional approval modes and authorizes appointments to an institution's own system roles. Both modes require at least two active system administrators. Call 15:0 requires the legal representative's signature and signatures from a strict majority of the eligible roster of legal representatives and system administrators. Call 15:1 requires all eligible system administrators to sign. The owning entity module records appointments of legal representatives, system administrators, and account administrators. Each registry approves appointments to its own Federal Registry Commissioner or City Registry Commissioner role under these rules, and the publicentity pallet records the appointments.</span>
 * `15:2` 为 GRANDPA 密钥正常更换，`15:3` 为紧急更换。<br><span class="whitepaper-en">Call 15:2 handles routine GRANDPA key changes and call 15:3 handles emergency key changes.</span>
 * 国家储委会与各省储委会通过本机构的系统管理联署更换各自的 GRANDPA 权威密钥。可以选择由法定代表人和管理员按规定人数联署，或由全体系统管理员签署。<br><span class="whitepaper-en">The National Reserve Committee and each Provincial Reserve Committee replace their own GRANDPA authority keys using institutional system-management approvals. Either the legal representative and the required number of administrators approve, or all system administrators approve.</span>
 * 正常更换须证明同时持有旧钥和新钥，紧急恢复须证明持有新钥。两种更换均延迟生效。节点确认最终块中新权威已经生效、旧权威已经移除之后，才自动删除旧私钥。<br><span class="whitepaper-en">Routine rotation requires possession proofs for both the old and new keys. Emergency recovery requires proof for the new key. Both changes take effect after a delay. The node deletes the old private key only after the finalized state confirms the replacement.</span>
@@ -574,7 +576,7 @@ crcfrcn/
 ## 5.5.实体模组<br><span class="whitepaper-heading-en">5.5. entity</span>
 
 * 实体模组负责公权机构和私权机构的登记、机构资料、账户及生命周期管理，并保存各机构的岗位、岗位权限、人员任职和治理阈值。公权机构与私权机构分别保存自身状态，共用类型和查询接口由实体基础库提供；涉及投票的业务统一调用投票引擎。<br><span class="whitepaper-en">The entity modules manage registration, institutional information, accounts, and lifecycles for public and private institutions, together with their roles, role permissions, personnel assignments, and governance thresholds. Each institution module maintains its own state, while entitybase provides shared types and query interfaces. Business actions requiring votes use the voting engine.</span>
-* 本机构岗位配置由法代参与且有效名册签名严格过半，或由全体有效系统管理员签署。联署要求至少四名有效系统管理员。储委会委员和省储行董事的任职变更使用同一门槛，签名绑定目标机构、完整名册和审阅状态。固定岗位定义及固定权限由系统维护。<br><span class="whitepaper-en">An institution approves its own configuration with a strict majority of its eligible roster including its legal representative, or with all eligible system administrators. At least four eligible system administrators are required. Appointments of reserve committee members and provincial reserve bank directors use the same quorum and bind the target institution, the complete roster, and the reviewed state. The system maintains fixed roles and permissions.</span>
+* 本机构岗位配置由法代参与且有效名册签名严格过半，或由全体有效系统管理员签署。联署要求至少两名有效系统管理员。储委会委员和省储行董事的任职变更使用同一门槛，签名绑定目标机构、完整名册和审阅状态。固定岗位定义及固定权限由系统维护。<br><span class="whitepaper-en">An institution approves its own configuration with a strict majority of its eligible roster including its legal representative, or with all eligible system administrators. At least two eligible system administrators are required. Appointments of reserve committee members and provincial reserve bank directors use the same quorum and bind the target institution, the complete roster, and the reviewed state. The system maintains fixed roles and permissions.</span>
 * 三岗任免的 Runtime 校验范围为人数、在籍身份与联署，载荷记录完整人选。任期和连任限制仍由宪法规定。<br><span class="whitepaper-en">The Runtime checks roster size, registered identities, and joint approval. The payload records the full roster. The Constitution continues to prescribe term lengths and reelection limits.</span>
 * 总统府法定代表人与总统联署，通过 `30:7` 配置联邦注册局及由该局登记的合格国家级、省级政府机构。岗位及权限配置与 `30:2` 的相应人员任免分别办理。固定协议账户由登记规则建立，自定义账户由账户管理员联署开户或注销。链上岗位配置与节点本地岗位共用机构联署门槛。<br><span class="whitepaper-en">The Presidential Office's legal representative and the President jointly authorize configuration of the Federal Registry Bureau and eligible national- and provincial-level government institutions registered with it through call 30:7. Role and permission configuration is handled separately from the relevant personnel appointments under call 30:2. Registration establishes fixed protocol accounts. Account administrators jointly approve opening or closing custom accounts. On-chain role configuration and node-local roles use the institutional approval quorum.</span>
 
@@ -640,16 +642,17 @@ crcfrcn/
 * 投票引擎中按表决计费的调用，由签名者支付固定1元。登记及部分机构治理调用，由行权机构的公民付账户代付最低0.1元链上交易费。个人多签调用、机构多签及公民付出款的发起与收签、自定义账户开户与注销等调用，由提交人钱包支付最低0.1元链上交易费。资金执行手续费按各业务规则另行结算。小费固定为0，免费调用免收费用，未归类或付款关系不成立的调用直接拒绝。<br><span class="whitepaper-en">The signer pays a flat 1 yuan for voting-engine calls classified as votes. Registration and certain institutional governance calls are sponsored by the acting institution's Citizen Pay account at the minimum on-chain fee of 0.1 yuan. Personal multisig calls, initiation and approval of institutional multisig payments and Citizen Pay payouts, and opening or closing custom accounts charge the minimum on-chain fee of 0.1 yuan to the submitting wallet. Fees on funds movements are settled under the relevant business rules. Tips are fixed at zero, fee-free calls incur no fee, and unclassified calls or invalid payer relationships are rejected.</span>
 * 链上交易费按80%:10%:10%分配：80%给当前区块作者绑定的奖励钱包，10%给国家储委会公民付账户，10%给安全基金账户；<br><span class="whitepaper-en">On-chain transaction fees are distributed at 80%:10%:10%: 80% to the reward wallet bound by the current block author, 10% to the National Reserve Committee Citizen Pay account, and 10% to the safety fund account.</span>
 * 当区块作者缺失、奖励钱包未绑定、国家储委会公民付账户缺失或安全基金账户无法入账时，对应手续费份额销毁并留下链上事件，不会错误打入未知账户；<br><span class="whitepaper-en">If the block author is missing, the reward wallet is unbound, the National Reserve Committee Citizen Pay account is missing, or the safety fund account cannot receive funds, the corresponding fee share is destroyed with an on-chain event and is not misdirected to an unknown account.</span>
-* 批次上链时，清算本金和清算手续费由 offchain 模块按清算规则执行，链上手续费适配层不对清算本金重复收取0.1%的链上金额交易费。<br><span class="whitepaper-en">When a batch is submitted on-chain, the clearing principal and clearing fee are executed by the offchain module under off-chain clearing rules. The on-chain fee adapter does not duplicate the 0.1% on-chain amount fee on the clearing principal.</span>
+* 清算银行按批次汇总清算手续费，从清算账户支付这部分收入对应的链上交易费。结算本金不重复计收链上金额交易费。<br><span class="whitepaper-en">The bank aggregates clearing fees for each batch and pays the resulting on-chain fee from its clearing account. Settlement principal incurs no second amount-based on-chain fee.</span>
 
-### 5.7.2.链下交易<br><span class="whitepaper-heading-en">5.7.2. offchain</span>
+### 5.7.2.链下交易<br><span class="whitepaper-heading-en">5.7.2. offbank</span>
 
-* 链下交易由注册清算行全节点执行；用户绑定清算行建立存款账本关系，充值资金进入该机构的独立清算账户，提现资金从清算账户转回用户账户；<br><span class="whitepaper-en">Registered clearing-bank full nodes execute off-chain transactions. Binding a bank establishes the user’s deposit-ledger relationship. Deposits enter the institution’s separate clearing account, and withdrawals return funds from that clearing account to the user.</span>
-* 用户切换清算行前须先清空原清算行存款余额；链上按机构CID记录用户当前绑定清算行、用户存款余额和清算行总存款，并以清算账户余额核对用户存款准备金，主账户不作为用户存款资金池；<br><span class="whitepaper-en">Before switching banks, the user must clear the deposit balance at the previous bank. On-chain records keyed by institution CID track the user’s bound bank, individual deposits, and total bank deposits. The clearing-account balance is checked against user-deposit reserves; the main account is not the user-deposit pool.</span>
-* 扫码支付时，付款方用公民轻节点签署 PaymentIntent，PaymentIntent 包含付款方、付款方清算行、收款方、收款方清算行、金额、手续费、nonce 和过期区块；<br><span class="whitepaper-en">For QR-code payment, the payer signs a PaymentIntent with the citizen light node. The PaymentIntent contains the payer, payer clearing bank, recipient, recipient clearing bank, amount, fee, nonce, and expiration block.</span>
-* 公民把签名 PaymentIntent 发送给收款方清算行，收款方清算行攒批后提交 `submit_offchain_batch`；链上校验付款方签名、双方绑定清算行、批次序号、nonce、防重放、余额、费率和清算行有权岗位任职人员签名；<br><span class="whitepaper-en">CitizenApp sends the signed PaymentIntent to the recipient-side clearing bank, which batches payments and submits `submit_offchain_batch`. On-chain validation checks the payer signature, both users' bound clearing banks, batch sequence, nonce, anti-replay rules, balances, fee rate, and signature of an authorized clearing-bank role holder.</span>
-* 同行支付由同一清算行内部轧差，本金在存款账本内转移，手续费从清算账户转入本行公民付账户；跨行支付由收款方清算行主导 settlement，本金从付款方清算账户转入收款方清算账户，手续费从付款方清算账户转入收款方公民付账户；<br><span class="whitepaper-en">Same-bank payments move principal within the bank’s deposit ledger, while fees move from its clearing account to its Citizen Pay account. For cross-bank payments, the recipient-side bank leads settlement: principal moves from the payer-side clearing account to the recipient-side clearing account, and fees move from the payer-side clearing account to the recipient-side Citizen Pay account.</span>
-* 链下交易手续费由付款用户承担，费率范围为0.01%至0.1%，单笔最低0.01元；手续费归实际执行 settlement 的收款方清算行，不进入链上80%:10%:10%分账。<br><span class="whitepaper-en">The payer bears the off-chain transaction fee. The fee-rate range is 0.01% to 0.1%, with a minimum of 0.01 yuan per transaction. The fee belongs to the recipient-side clearing bank that actually executes settlement and does not enter the on-chain 80%:10%:10% fee split.</span>
+* 用户以钱包账户在选定的清算银行开户，可同时充值。同一钱包可在多家银行开户，每家银行限一个有效账户。<br><span class="whitepaper-en">Users open an account at a chosen clearing bank with their wallet and may fund it immediately. A wallet may hold one active account at each of several banks.</span>
+* 充值从用户钱包转入该行清算账户。零钱包可用余额以该行账本为准，冻结金额不可重复支用。提现转回本人钱包。结清余额、冻结和未完成事务后方可销户，其他银行的账户不受影响。<br><span class="whitepaper-en">Deposits move funds from the wallet to the bank’s clearing account. The bank ledger determines the spendable balance and excludes frozen funds. Withdrawals return to the owner’s wallet. Closure requires clearing the balance, holds and pending operations and leaves accounts at other banks intact.</span>
+* 付款人可签署一笔付款，也可签署持续授权。后续扣款须符合有效授权的收款主体、账户、金额及费用条件。付款人签署撤销后，该授权不能再用于新扣款。<br><span class="whitepaper-en">A payer can sign a single payment or grant a standing authorization. Subsequent debits must satisfy its recipient, account, amount and fee terms. A signed revocation prevents further debits under that authorization.</span>
+* 开户、充值、提现、销户分别使用 19:0～3。提现及销户须由用户签名，并附银行确认。19:4 用于批次结算。<br><span class="whitepaper-en">Calls 19:0 through 19:3 open, fund, withdraw from and close an account. Withdrawals and closures require the user’s signature and the bank’s confirmation. Call 19:4 settles batches.</span>
+* 清算银行核验付款依据并记账。结算时，有权岗位签署批次，链上按批次序号、清单承诺、收款账户和负债约束执行 Offbank.settle。银行的批次签名不能代替用户的付款授权。<br><span class="whitepaper-en">The bank verifies the payment authority and records the debit. Authorized officers sign the settlement batch. Offbank.settle checks the sequence, manifest commitment, destination accounts and liability constraints. A batch signature cannot replace the payer’s authorization.</span>
+* 同行资金在本行账本记账。跨行结算在两行清算账户之间划转本金，并相应调整双方存款负债。结算给商户的本金直接进入登记的个人或机构公民付账户。<br><span class="whitepaper-en">The bank records internal payments on its ledger. Interbank settlement transfers principal between clearing accounts and adjusts both banks’ deposit liabilities. Merchant principal goes directly to the registered individual or institutional Citizen Pay account.</span>
+* 清算手续费按银行适用费率和链上限额核算。结算时核减对应存款负债，手续费留在清算账户。公民付只按实际到账的商户本金记收款。<br><span class="whitepaper-en">Clearing fees follow the bank’s applicable rate and on-chain cap. Settlement releases the matching deposit liability while the fee stays in the clearing account. Citizen Pay records only the merchant principal actually received.</span>
 
 ### 5.7.3.多签交易<br><span class="whitepaper-heading-en">5.7.3. multisig</span>
 
@@ -682,7 +685,7 @@ crcfrcn/
 
 ### 5.7.5.公民付<br><span class="whitepaper-heading-en">5.7.5. Citizen Pay</span>
 
-* 公民付模块独立处理机构公民付账户出款的发起、收签和结算，保存出款请求及回执。付款来源须为该机构已登记的公民付账户。本机构须有至少三名有效账户管理员，签名按人员 CID 去重并严格过半。<br><span class="whitepaper-en">The Citizen Pay pallet independently initiates, collects approvals for, and settles payouts from institutional Citizen Pay accounts. It stores payout requests and receipts. The source must be the institution's registered Citizen Pay account. At least three account administrators must hold active assignments, and a strict majority must approve, counted by distinct person CIDs.</span>
+* 23:0 为链上单笔付款，每次签名支付一笔。23:1 为个人公民付账户出款，须由当前三个绑定钱包中的任意两个签署。23:2 发起机构出款，23:3 审批。机构至少须有三名有效账户管理员，发起人计首票，按人员 CID 去重，严格过半后执行一次。<br><span class="whitepaper-en">Call 23:0 pays once per signed transaction. Personal payouts under 23:1 require two of the three currently bound wallets. Calls 23:2 and 23:3 initiate and approve institutional payouts. At least three active account administrators are required. The initiator casts the first vote. Each person’s CID counts once and a strict majority executes the payout once.</span>
 
 ## 5.8.其他模组<br><span class="whitepaper-heading-en">5.8. other</span>
 
@@ -731,11 +734,12 @@ crcfrcn/
 * 治理机构节点以归档全节点形态运行，保存完整链数据并参与节点引导。链上治理由有权任职人员的钱包签名发起。决议发行、销毁和升级走相应投票引擎，人员任职、GRANDPA 换钥和机构账户操作分别使用规定的联署流程。<br><span class="whitepaper-en">Governance institution nodes run as archive full nodes, retain full chain data, and help bootstrap peers. Authorized role holders initiate governance actions using bound wallets. Resolution issuance, destruction, and upgrades use the appropriate voting engines. Appointments, GRANDPA key changes, and institutional account operations use their prescribed approval procedures.</span>
 * 国家储委会、省储委会、省储行属于节点桌面端治理范围，不作为普通链上中国网页登录主体；链上中国主要服务注册局和业务机构的有权岗位任职人员。<br><span class="whitepaper-en">The National Reserve Committee, Provincial Reserve Committees, and Provincial Reserve Banks belong to the node-desktop governance scope and are not ordinary OnState web-console login subjects. OnState mainly serves registries and authorized role holders of business institutions.</span>
 
-## 6.5.链下清算行<br><span class="whitepaper-heading-en">6.5. OffChain Clearing Banks</span>
+## 6.5.链下清算行<br><span class="whitepaper-heading-en">6.5. Offbank</span>
 
-* 链下清算行是全节点的链下清算角色，符合资格的私法人股份公司及其非法人分支机构须完成链上注册和节点声明。<br><span class="whitepaper-en">OffChain Clearing Banks are full nodes that perform off-chain clearing. Eligible private joint-stock companies or their unincorporated branches must complete on-chain registration and node declaration.</span>
-* 业务包括绑定、充值、提现、切换和扫码支付清算；扫码支付由公民端签署支付意图，收款方清算行批量提交链上结算，用户存款及结算本金均由独立清算账户承载。<br><span class="whitepaper-en">The services include binding, deposits, withdrawals, switching, and QR-payment clearing. CitizenApp signs payment intents, and the recipient-side clearing bank submits settlement batches. Separate clearing accounts hold user deposits and settlement principal.</span>
-* 链下清算校验清算账户余额、用户绑定关系、批次签名、nonce、防重放和清算行有权岗位任职人员签名；清算手续费进入实际执行 settlement 的收款方清算行公民付账户。<br><span class="whitepaper-en">The clearing rules validate clearing-account balances, user-bank bindings, batch signatures, nonces, replay protection, and signature of an authorized clearing-bank role holders. Clearing fees enter the Citizen Pay account of the recipient-side clearing bank that performs settlement.</span>
+* 链下清算行是全节点的链下清算角色，符合资格的私法人股份公司及其非法人分支机构须完成链上注册和节点声明。<br><span class="whitepaper-en">Offbank nodes are full nodes that perform off-chain clearing. Eligible private joint-stock companies or their unincorporated branches must complete on-chain registration and node declaration.</span>
+* 登记时须注入至少100万元自有资金。清算账户须覆盖本行存款负债。账户管理员按机构联署规则提款后，仍须在负债之外保留至少100万元。结算经营费用可动用自有资金，但不得侵占存款准备金。<br><span class="whitepaper-en">Registration requires at least one million yuan of the bank’s own funds. The clearing account must cover deposit liabilities. Authorized administrator withdrawals must leave at least one million yuan above liabilities. Settlement expenses may use bank capital while preserving deposit coverage.</span>
+* 19:5 提议本行费率，19:6 由 Root 设置费率上限。19:7～9 分别办理清算银行登记、资金服务地址更新和注销。<br><span class="whitepaper-en">Call 19:5 proposes a bank rate. Root sets the cap through 19:6. Calls 19:7 through 19:9 register the bank, update its funds endpoint and deregister the bank, respectively.</span>
+* 节点根据链上登记及岗位权限提供资金服务。银行核对账本、冻结和批次回执，用户支出须有本人签名或有效授权。用户销户与银行注销分别办理。银行注销须经联署，全部用户账户已关闭、存款负债清零且余额可全额转出后，清算账户余额转回本机构主账户。<br><span class="whitepaper-en">The node provides funds services according to on-chain registration and role permissions. The bank reconciles ledger entries, holds and batch receipts. Spending requires the payer’s signature or a valid authorization. Closing a user account is separate from deregistering a bank. Deregistration requires joint approval, no open accounts, zero deposit liabilities and a fully transferable balance. The remaining funds return to the institution’s main account.</span>
 
 <a id="66国家链接入与证明转发"></a>
 
@@ -756,7 +760,7 @@ crcfrcn/
 <a id="71简介"></a>
 ## 7.1.简介<br><span class="whitepaper-heading-en">7.1. Overview</span>
 
-* 链上应用面向个人、私权机构和经营者。用户在节点「链上应用」页签点击模块图标，节点启动对应主机，待模块就绪后用设备默认浏览器打开工作台。需要常驻的业务模块可在节点设置中按模块选择默认启动。<br><span class="whitepaper-en">OnApp serves individuals, private institutions, and operators. Selecting a module in the node’s OnApp tab starts its host and opens its workspace in the default browser when ready. Operators can select individual modules for automatic startup in node settings.</span>
+* 链上应用面向个人、私权机构、清算银行和经营者。用户在节点「链上应用」页签点击模块图标，节点启动对应主机，待模块就绪后用设备默认浏览器打开工作台。需要常驻的业务模块可在节点设置中按模块选择默认启动。<br><span class="whitepaper-en">OnApp serves individuals, private institutions, clearing banks, and operators. Selecting a module in the node’s OnApp tab starts its host and opens its workspace in the default browser when ready. Operators can select individual modules for automatic startup in node settings.</span>
 
 <a id="72框架"></a>
 ## 7.2.框架<br><span class="whitepaper-heading-en">7.2. Framework</span>
@@ -764,39 +768,49 @@ crcfrcn/
 * 应用宿主随节点启停，节点在统一的 HTTPS 443 入口按固定域名转发到独立模块。局域网中的其他设备配置所在网络的域名解析后，也可在各自浏览器中使用相同网址。<br><span class="whitepaper-en">The application host follows the node lifecycle and routes fixed domain names to separate module processes through a shared HTTPS listener on port 443. Other devices on the local network can use the same addresses in their browsers after the network’s name resolution is configured.</span>
 * 模块管理各自的工作台、业务接口和上游适配，复用节点的扫码登录、会话和权限基础能力。每个模块有自己的版本号，同一版本为四个桌面目标交付各自的运行包。节点从模块图标更新该模块，验证就绪后打开工作台。onpsql 统一管理本机 PostgreSQL 19.0，并按机构 CID 隔离业务库。主机和员工端以该机构的数据为准。<br><span class="whitepaper-en">Modules own their workspaces, business interfaces, and upstream integration, and use the node’s shared QR sign-in, session, and authorization facilities. Each module has its own version, with a native package for each of the four desktop targets. From the module icon, the node can update that module and open its workspace once it is ready. Onpsql manages local PostgreSQL 19.0 and isolates business databases by institution CID. Hosts and staff clients use the institution’s authoritative records.</span>
 
-<a id="73个人应用"></a>
-## 7.3.个人应用<br><span class="whitepaper-heading-en">7.3. Personal App</span>
+<a id="73清算银行"></a>
+## 7.3.清算银行<br><span class="whitepaper-heading-en">7.3. Clearing Bank</span>
 
-* 个人应用提供首页、公民付和收款项目。用户使用当前绑定的主钱包或副钱包扫码登录，查看归属个人 CID 的收款账户、项目和到账记录。会话校验和退出由个人应用自身处理。<br><span class="whitepaper-en">The Personal App provides a home workspace, Citizen Pay, and collection projects. Users sign in with a currently bound primary or secondary wallet to view the collection account, projects, and receipts associated with their person CID. The app handles its own session checks and sign-out.</span>
+* 清算银行经营工作台（offbank）从节点的「链上应用」打开，可在设置中选择默认启动。工作台可独立更新。资金服务随节点程序更新，关闭工作台不会停止资金服务。<br><span class="whitepaper-en">Open the clearing bank workspace (offbank) from OnApp or enable automatic startup in settings. The workspace updates independently. The funds service updates with the node and continues running when the workspace closes.</span>
+* 符合条件的股份公司及其非法人分支机构完成机构登记后，须另行登记清算银行。经营人员按岗位权限管理节点地址、费率和资金，注册资金与提款条件见6.5。<br><span class="whitepaper-en">Eligible joint-stock companies and their unincorporated branches register the bank separately after institutional registration. Staff manage node addresses, fee rates and funds according to their roles. Section 6.5 covers capital and withdrawal requirements.</span>
+* 银行按机构 CID 隔离账本，按钱包账户记录余额、冻结和流水。经营人员核对充值、提现、销户及结算记录。商户收款进入其公民付账户，清算手续费由银行在清算账户核算。<br><span class="whitepaper-en">Each bank isolates its ledger by institutional CID and tracks balances, holds and entries by wallet. Staff reconcile deposits, withdrawals, closures and settlements. Merchants receive principal in Citizen Pay accounts. Banks account for clearing fees in their clearing accounts.</span>
+* 工作台与对外资金服务使用独立的 HTTPS 入口。产品服务端可在授权范围内发起扣款请求，不能直接改写银行账本。支付授权与跨行结算见5.7.2。<br><span class="whitepaper-en">The workspace and public funds service use separate HTTPS endpoints. A product server may request authorized debits but cannot edit the bank ledger. Section 5.7.2 covers payment authority and interbank settlement.</span>
 
-<a id="74私权机构"></a>
-## 7.4.私权机构<br><span class="whitepaper-heading-en">7.4. Private Institutions</span>
+<a id="74个人应用"></a>
+## 7.4.个人应用<br><span class="whitepaper-heading-en">7.4. Personal App</span>
+
+* 个人应用支持绑定钱包登录、查看公民付固定账户收款码和到账记录。<br><span class="whitepaper-en">Sign in with a bound wallet to view the fixed Citizen Pay account QR code and receipts.</span>
+* 个人出款须由本人当前绑定的三个钱包中的两个签署。<br><span class="whitepaper-en">Personal payouts require signatures from two of the owner’s three currently bound wallets.</span>
+
+<a id="75私权机构"></a>
+## 7.5.私权机构<br><span class="whitepaper-heading-en">7.5. Private Institutions</span>
 
 * 私权机构模块提供本机构资料、账户、法定代表人、岗位、任职及治理工作台。以最终确认的机构归属和有效任职确定访问范围，授权绑定到所选机构 CID。注册局继续办理机构登记档案。<br><span class="whitepaper-en">The private-institution module provides its own workspace for organizational details, accounts, legal representatives, roles, assignments, and governance. Finalized entity ownership and active assignments determine access, and authorization is bound to the selected institution CID. Registries continue to administer registration records within their authority.</span>
-* 首次开业的机构可从模块登录页进入自主注册。注册流程核验法定代表人的链上姓名和至少四名系统管理员的有效 CID。法定代表人可兼任系统管理员，签名按岗位分别核验。管理员姓名可空。交易最终确认后，页面带机构 CID 返回原模块登录页，链上有效的法定代表人或系统管理员即可首次登录。<br><span class="whitepaper-en">A new institution can start self-registration from the module sign-in page. Registration requires an on-chain name for its legal representative and at least four distinct system administrators with valid CIDs. Administrator names are optional. The legal representative may also serve as an administrator and signs separately in each role. Once the transaction is finalized, the page returns to the originating sign-in page.</span>
+* 机构公民付账户出款由有效账户管理员联署，执行规则见5.7.5。<br><span class="whitepaper-en">Active account administrators jointly authorize institutional Citizen Pay payouts under section 5.7.5.</span>
+* 首次开业的机构可从模块登录页进入自主注册。注册流程核验法定代表人的链上姓名和至少两名系统管理员的有效 CID。法定代表人可兼任系统管理员，签名按岗位分别核验。管理员姓名可空。交易最终确认后，页面带机构 CID 返回原模块登录页，链上有效的法定代表人或系统管理员即可首次登录。<br><span class="whitepaper-en">A new institution can start self-registration from the module sign-in page. Registration requires an on-chain name for its legal representative and at least two distinct system administrators with valid CIDs. Administrator names are optional. The legal representative may also serve as an administrator and signs separately in each role. Once the transaction is finalized, the page returns to the originating sign-in page.</span>
 
-<a id="75途遇餐饮"></a>
-## 7.5.途遇餐饮<br><span class="whitepaper-heading-en">7.5. Tuyu Food</span>
+<a id="76途遇餐饮"></a>
+## 7.6.途遇餐饮<br><span class="whitepaper-heading-en">7.6. Tuyu Food</span>
 
 * 途遇餐饮复用 Frappe 与 URY 工作台，支持菜单、桌台、订单、收银和店铺官网。顾客可扫码打开店铺的堂食或自提点餐页。员工可从主机或途遇员工端处理门店启用的订单类型，按岗位权限办理收银。<br><span class="whitepaper-en">Tuyu Food uses Frappe and URY workspaces for menus, tables, orders, checkout, and store websites. Customers can scan a store QR code to place dine-in or pickup orders. Staff use the host or the Tuyu Staff app to process enabled order types and check out within their role permissions.</span>
 
-<a id="76途遇酒店"></a>
-## 7.6.途遇酒店<br><span class="whitepaper-heading-en">7.6. Tuyu Hotel</span>
+<a id="77途遇酒店"></a>
+## 7.7.途遇酒店<br><span class="whitepaper-heading-en">7.7. Tuyu Hotel</span>
 
 * 途遇酒店复用 Kamra，管理门店、房型、房价、房态、预订和账务。酒店员工通过途遇员工端办理预订、入住、退房和保洁。<br><span class="whitepaper-en">Tuyu Hotel uses Kamra to manage properties, room types, rates, room availability, bookings, and billing. Hotel staff use Tuyu Staff for reservations, check-in, check-out, and housekeeping.</span>
 
-<a id="77途遇活动"></a>
-## 7.7.途遇活动<br><span class="whitepaper-heading-en">7.7. Tuyu Activities</span>
+<a id="78途遇活动"></a>
+## 7.8.途遇活动<br><span class="whitepaper-heading-en">7.8. Tuyu Activities</span>
 
 * 途遇活动复用 Voyant，供旅行社和活动经营者管理产品、团期、预订和旅客。员工可查询团期和订单，也可按权限确认或取消预订。需要审批的业务以主机记录的状态为准。<br><span class="whitepaper-en">Tuyu Activities uses Voyant for tour and activity operators to manage products, departures, bookings, and travelers. Staff can view departures and orders and confirm or cancel bookings within their permissions. Operations that require approval follow the state recorded by the host.</span>
 
-<a id="78途遇票务"></a>
-## 7.8.途遇票务<br><span class="whitepaper-heading-en">7.8. Tuyu Ticketing</span>
+<a id="79途遇票务"></a>
+## 7.9.途遇票务<br><span class="whitepaper-heading-en">7.9. Tuyu Ticketing</span>
 
 * 途遇票务复用 Hi.Events 管理活动、票种、订单和验票名单。员工可在途遇员工端搜索持票人、扫票确认入场，或按权限撤销验票。<br><span class="whitepaper-en">Tuyu Ticketing uses Hi.Events to manage events, ticket types, orders, and check-in lists. Staff can search for ticket holders, scan tickets for admission, or undo check-in when authorized.</span>
 
-<a id="79途遇厂家"></a>
-## 7.9.途遇厂家<br><span class="whitepaper-heading-en">7.9. Tuyu Factory</span>
+<a id="710途遇厂家"></a>
+## 7.10.途遇厂家<br><span class="whitepaper-heading-en">7.10. Tuyu Factory</span>
 
 * 途遇厂家复用 ERPNext，管理商品、仓库、库存及销售单据。员工可在途遇员工端查看业务记录，按权限保存销售订单或入库草稿，再由有权人员在主机提交。<br><span class="whitepaper-en">Tuyu Factory uses ERPNext to manage products, warehouses, stock, and sales documents. Staff can view records and save sales orders or receipts as drafts within their permissions. Authorized staff submit those documents in the host workspace.</span>
 
@@ -840,7 +854,8 @@ crcfrcn/
 <a id="86公民付"></a>
 ## 8.6.公民付<br><span class="whitepaper-heading-en">8.6. citizenpay</span>
 
-* 链上中国的公民付模块为个人和机构提供收款工作台。有权用户可查看公民付账户、管理收款项目、生成待签付款请求、查看收款回执及定期付款协议，并按授权办理协议终止。<br><span class="whitepaper-en">The citizenpay module provides a collection workspace for individuals and institutions. Authorized users can view Citizen Pay accounts, manage collection projects, prepare payment requests for signature, view receipts and recurring agreements, and terminate agreements when authorized.</span>
+* 公民付支持个人和机构查看固定账户收款码、到账记录及按权限出款。<br><span class="whitepaper-en">Citizen Pay supports fixed account QR codes, receipts and authorized payouts for individuals and institutions.</span>
+* 普通转账只改变余额。工作台根据最终确认的单笔付款或清算到账凭据记录收款，不解析银行批次。管理员提款不计作商户收款。<br><span class="whitepaper-en">Ordinary transfers affect only the balance. The workspace records finalized single payments and merchant settlement credits without parsing bank batches. Administrator withdrawals do not count as merchant receipts.</span>
 * 机构公民付出款由本机构有效账户管理员逐笔发起和签署，达到链上门槛后由 Runtime 结算。链上中国制备待签交易，提交已签交易，并查询状态、展示回执。<br><span class="whitepaper-en">An institution’s active account administrators initiate and sign each institutional Citizen Pay payout. The Runtime settles the payout once its on-chain quorum is met. OnState prepares transactions for signature, submits signed transactions, queries their status, and displays receipts.</span>
 
 ****
@@ -851,8 +866,8 @@ crcfrcn/
 
 * 公民（CitizenApp）是公民链轻节点软件，iOS、Android端；公民承担热钱包、链上状态查询、交易提交、公民身份确认、投票交互、治理交互、去中心化通信和清算支付入口职责。<br><span class="whitepaper-en">CitizenApp is CitizenChain light-node software for iOS and Android. It serves as the entry point for the hot wallet, on-chain state queries, transaction submission, citizen identity confirmation, voting interaction, governance interaction, decentralized communication, and clearing payments.</span>
 * CitizenApp 的产品边界只包含 iOS、Android 移动端和移动端所需的本地实现；Cloudflare Worker、数据库、对象存储、队列和服务端发布流程不属于 CitizenApp 产品目录。<br><span class="whitepaper-en">The CitizenApp product boundary contains only the iOS and Android mobile clients and their required local implementation. Cloudflare Workers, databases, object storage, queues, and server deployment workflows are not part of the CitizenApp product directory.</span>
-* 公民端提供清算行绑定、充值、提现和扫码支付入口；扫码支付由公民端签署 PaymentIntent 并发送给收款方清算行，资金路径见5.7.2。<br><span class="whitepaper-en">CitizenApp provides interfaces for bank binding, deposits, withdrawals, and QR payments. It signs a PaymentIntent for a QR payment and sends it to the recipient-side clearing bank. Fund flows are described in Section 5.7.2.</span>
-* 公民的热钱包负责联网广播、余额查询、清算行绑定、扫码支付和投票交互；任何涉及资产、公民身份确认、投票或治理的敏感动作，均必须经过账户签名授权。钱包私钥不得交给注册局、Cloudflare 边缘服务、清算行、网站前端或任何链下服务。<br><span class="whitepaper-en">The CitizenApp hot wallet is responsible for networked broadcasting, balance queries, clearing-bank binding, QR-code payment, and voting interaction. Any sensitive action involving assets, citizen identity confirmation, voting, or governance must be authorized by an account signature. Wallet private keys must never be handed to registries, Cloudflare edge services, clearing banks, web frontends, or any off-chain service.</span>
+* 用户可在零钱包选择清算银行，分别办理开户、充值、提现和销户，也可签署单笔付款、持续授权及撤销。产品自行管理订阅条件和扣款时间，资金路径见5.7.2。<br><span class="whitepaper-en">Users choose a clearing bank in their spending wallet to open, fund, withdraw from or close an account. They can sign a payment, grant a standing authorization or revoke it. Each product manages its subscription terms and billing schedule. Section 5.7.2 describes the funds flow.</span>
+* 公民的热钱包负责联网广播、余额查询、银行账户管理、扫码支付和投票交互；任何涉及资产、公民身份确认、投票或治理的敏感动作，均必须经过账户签名授权。钱包私钥不得交给注册局、Cloudflare 边缘服务、清算行、网站前端或任何链下服务。<br><span class="whitepaper-en">The CitizenApp hot wallet is responsible for networked broadcasting, balance queries, bank account management, QR-code payment, and voting interaction. Any sensitive action involving assets, citizen identity confirmation, voting, or governance must be authorized by an account signature. Wallet private keys must never be handed to registries, Cloudflare edge services, clearing banks, web frontends, or any off-chain service.</span>
 * 公民提供隐私优先的即时通信能力；永久 `cid_number` 是聊天、会话、设备池和投递的唯一身份键，CID 当前 finalized 绑定的 `account_id` 只负责签名鉴权与付款。消息使用 OpenMLS 端到端加密，消息、会话和联系人本地记录保存在用户设备的系统保护私有目录；通讯录另有经设备认证的R2备份，备份记录包括联系人公民号、用户备注和R2对象更新时间，不保存账户地址、聊天正文或钱包私钥；不超过 100MB 的附件通过 WebRTC DataChannel 设备直连，超过 100MB 的薪火会员附件才允许以客户端加密密文进入 R2 瞬时中转，并在领取确认或 24 小时后删除。Cloudflare 不取得聊天和附件的解密密钥或正文，聊天链路提供瞬时密文信封/信令转发、无内容推送、一次性 KeyPackage 和上述限时附件密文中转；通讯录CID及备注则作为可读元数据单独存储在R2，按属主认证限制访问。<br><span class="whitepaper-en">CitizenApp provides privacy-first instant messaging. The permanent `cid_number` is the sole identity key for chats, conversations, device pools, and delivery; the CID's currently finalized `account_id` is used only for signature authorization and payment. Messages use OpenMLS end-to-end encryption, and local message, conversation, and contact records are stored in system-protected private directories on user devices. A separate device-authenticated R2 contact backup contains contact CIDs, user remarks, and R2 object update times, but no account addresses, chat bodies, or wallet private keys. Attachments up to 100 MB travel directly between devices over WebRTC DataChannel; only Spark-plan attachments above 100 MB may enter R2 as client-encrypted transient relay ciphertext and are deleted after acknowledgment or 24 hours. Cloudflare does not obtain chat or attachment decryption keys or plaintext. The chat path provides transient ciphertext-envelope and signaling relay, content-free notifications, one-time KeyPackages, and the time-limited encrypted attachment relay described above. Contact CIDs and remarks are stored separately in R2 as readable metadata, with access restricted by owner authentication.</span>
 * 钱包账户与MLS身份职责分离。公民 App 用户按完整 CID、登记链 ID 和创世哈希定位。设备首次登记或重新授权，由当前钱包对该设备的 MLS 公钥及服务端短期一次性挑战签署 0x1C 授权。日常会话和应用请求由同一 MLS 设备签署，依据服务端用户、设备与会话状态完成鉴权。聊天和附件使用MLS加密。通讯录备份以设备MLS身份认证，本地私有记录保存在系统保护目录。新设备须由有效MLS成员通过KeyPackage、Welcome和Commit加入；MLS历史状态全部丢失时，钱包签名不能恢复旧密文。接收设备不可达时，发送端保留本地待发送记录并按现有唤醒与重试规则处理。<br><span class="whitepaper-en">Wallet accounts and MLS identities have separate responsibilities. Each local device for a CID reuses one persistent MLS identity. Initial registration is authorized by the currently finalized wallet account signing that MLS public key under 0x1C; ordinary session and request authentication reuse the same MLS identity for bounded application proofs. Chats and attachments use MLS encryption. Contact backups authenticate with the device MLS identity, and private local records remain in system-protected directories. A new device joins through an authorized MLS member using KeyPackage, Welcome, and Commit. If all historical MLS state is lost, a wallet signature cannot recover old ciphertext. When a recipient is unavailable, the sender retains local pending records and follows the existing wake-up and retry rules.</span>
 * 公民的安全和隐私边界为：注册局在本市自治节点保存完整实名档案，对外只提供可验证身份、资格、行政区代码和钱包绑定关系等凭证，链上只接收账户地址、签名、凭证、哈希和必要状态，不接收完整实名档案或明文通信内容。<br><span class="whitepaper-en">The security and privacy boundary of CitizenApp is as follows: the Registry stores complete real-name records on each city's self-governing node and externally provides only credentials such as verifiable identities, eligibility, administrative-region codes, and wallet-binding relationships; the chain accepts only account addresses, signatures, credentials, hashes, and necessary states, and shall not receive complete real-name records or plaintext communication content.</span>
@@ -860,7 +875,7 @@ crcfrcn/
 <a id="92公民钱包"></a>
 ## 9.2.公民钱包<br><span class="whitepaper-heading-en">9.2. CitizenWallet</span>
 
-* 公民钱包（CitizenWallet）是公民链离线冷钱包，iOS、Android端；公民钱包只负责账户创建、账户导入、助记词和私钥本地保存、离线签名、扫码识别签名请求和输出签名结果，不承担轻节点、链上查询、交易广播、治理浏览、即时通信、清算行绑定或投票交互职责。<br><span class="whitepaper-en">CitizenWallet is the offline cold wallet of CitizenChain for iOS and Android. It is responsible only for account creation, account import, local storage of mnemonics and private keys, offline signing, QR-code signing-request recognition, and signing-result output. It does not act as a light node and does not perform on-chain queries, transaction broadcasting, governance browsing, instant messaging, clearing-bank binding, or voting interaction.</span>
+* 公民钱包（CitizenWallet）是公民链离线冷钱包，iOS、Android端；公民钱包只负责账户创建、账户导入、助记词和私钥本地保存、离线签名、扫码识别签名请求和输出签名结果，不承担轻节点、链上查询、交易广播、治理浏览、即时通信、银行账户管理或投票交互职责。<br><span class="whitepaper-en">CitizenWallet is the offline cold wallet of CitizenChain for iOS and Android. It is responsible only for account creation, account import, local storage of mnemonics and private keys, offline signing, QR-code signing-request recognition, and signing-result output. It does not act as a light node and does not perform on-chain queries, transaction broadcasting, governance browsing, instant messaging, bank account management, or voting interaction.</span>
 * 公民钱包的二维码签名请求必须展示可被用户理解的账户、收款方、金额、治理动作、登录动作或公民身份确认动作等语义；不得诱导用户签署无法解释的黑盒载荷。签名结果只证明账户私钥对特定载荷授权，不表示公民钱包接管链上执行、资格判断或链下清算流程。<br><span class="whitepaper-en">A CitizenWallet QR-code signing request must display user-understandable semantics such as the account, recipient, amount, governance action, login action, or citizen identity confirmation action. It must not induce the user to sign an opaque payload that cannot be explained. The signing result proves only that the account private key authorized a specific payload; it does not mean that CitizenWallet takes over on-chain execution, eligibility determination, or off-chain clearing flows.</span>
 * 公民钱包的账户签名遵循公民链的阶段规则：创世期支持经典签名与量子签名，运行期原生账户交易采用量子签名。两类账户按各自规则确定账户标识，阶段切换不会自动转换账户或迁移余额。钱包负责离线签名，链上协议负责验签、业务权限判断和交易执行。<br><span class="whitepaper-en">CitizenWallet follows CitizenChain's phase-dependent account-signature rules: the genesis phase supports classical and post-quantum signatures, while native account transactions in the operation phase use post-quantum signatures. Each account type determines its identifier under its own derivation rules; a phase transition does not automatically convert accounts or migrate balances. The wallet performs offline signing, while the on-chain protocol verifies signatures, checks business permissions, and executes transactions.</span>
 

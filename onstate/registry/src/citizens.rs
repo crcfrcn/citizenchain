@@ -25,9 +25,9 @@ pub(crate) mod admin_entry {
         passport_validity_years,
     };
     use crate::*;
-    use onstate::chain_identity::FinalizedCitizenIdentity;
-    use onstate::cid::{generate_cid_number, GenerateCidInput};
-    use onstate::crypto::pubkey::normalize_account_id;
+    use nodeon::chain_identity::FinalizedCitizenIdentity;
+    use nodeon::cid::{generate_cid_number, GenerateCidInput};
+    use nodeon::crypto::pubkey::normalize_account_id;
 
     /// 直接录入公民请求 DTO。 / Directly enter the citizen request DTO.
     ///
@@ -98,7 +98,7 @@ pub(crate) mod admin_entry {
 
     /// 校验建档输入(占号 prepare 阶段调用;不生成号、不落库,注册与创世目录 占号先行)。 / Check the file input (occupy number prepare stage call; do not generate number, do not drop in the library, registration and creation catalog occupy the number first).
     pub(crate) fn validate_citizen_input(
-        ctx: &onstate::authentication::login::AdminAuthContext,
+        ctx: &nodeon::authentication::login::AdminAuthContext,
         input: &AdminCreateCitizenInput,
     ) -> Result<ValidatedCitizenInput, axum::response::Response> {
         let cid_type = match input.cid_type.trim() {
@@ -114,7 +114,7 @@ pub(crate) mod admin_entry {
         };
         // 匿名占号:居住省/市取办理注册局作用域(给本地记录一个省分区键);其余档案(姓名/出生/ / Anonymous account: the province/city of residence takes the scope of the registration bureau (a provincial subdivision key for the local record); the remaining files (name/birth/
         // 性别/出生地/居住镇)后期在详情页编辑完善(现有严格逻辑),占号阶段一律留空。 / Gender/place of birth/town of residence) Edit and improve on the details page in the later stage (current strict logic), and leave all the number-occupying stage blank.
-        let scope = onstate::authorization::get_visible_scope(ctx);
+        let scope = nodeon::authorization::get_visible_scope(ctx);
         if !scope.can_write {
             return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无办理权限"));
         }
@@ -130,14 +130,14 @@ pub(crate) mod admin_entry {
                 "请选择居住省",
             ));
         };
-        let Some(province_code) = onstate::cid::china::province_code_by_name(province_name.as_str())
+        let Some(province_code) = nodeon::cid::china::province_code_by_name(province_name.as_str())
         else {
             return Err(api_error(StatusCode::BAD_REQUEST, 1001, "未知的办理省份"));
         };
         let province_code = province_code.to_string();
         let (city_name, city_code) = match scope.locked_city_name.clone() {
             Some(city_name) => {
-                let Some(city_code) = onstate::cid::china::city_code_by_name(
+                let Some(city_code) = nodeon::cid::china::city_code_by_name(
                     province_name.as_str(),
                     city_name.as_str(),
                 ) else {
@@ -206,7 +206,7 @@ pub(crate) mod admin_entry {
             let detail = format!("公民身份CID生成失败: {err}");
             api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, detail.as_str())
         })?;
-        if onstate::cid::validate_cid_number_format(cid_number.as_str()).is_err() {
+        if nodeon::cid::validate_cid_number_format(cid_number.as_str()).is_err() {
             return Err(api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 1004,
@@ -426,7 +426,7 @@ pub(crate) mod admin_entry {
             self.with_client(move |conn| {
                 let row = conn
                     .read_optional(
-                        onstate::sql::citizens::FIND_CITIZEN_BY_ACCOUNT_ID_SELECT,
+                        nodeon::sql::citizens::FIND_CITIZEN_BY_ACCOUNT_ID_SELECT,
                         &[&account_id],
                     )
                     .map_err(|e| format!("query citizen failed: {e}"))?;
@@ -630,7 +630,7 @@ pub(crate) mod admin_entry {
             if birth_filled != 3 {
                 return Err("出生地必须省市镇一并填写".to_string());
             }
-            let ok = onstate::cid::china::area_name_by_codes(
+            let ok = nodeon::cid::china::area_name_by_codes(
                 locked.birth_province_code.as_str(),
                 Some(locked.birth_city_code.as_str()),
                 Some(locked.birth_town_code.as_str()),
@@ -649,7 +649,7 @@ pub(crate) mod admin_entry {
         }
         if !residence_city.is_empty() {
             let town_arg = (!residence_town.is_empty()).then_some(residence_town);
-            let (city_ok, town_ok) = onstate::cid::china::area_name_by_codes(
+            let (city_ok, town_ok) = nodeon::cid::china::area_name_by_codes(
                 existing.province_code.as_str(),
                 Some(residence_city),
                 town_arg,
@@ -698,22 +698,22 @@ pub(crate) mod admin_entry {
     }
 
     async fn prepare_first_archive(
-        state: &onstate::AppState,
-        ctx: &onstate::authentication::login::AdminAuthContext,
+        state: &nodeon::AppState,
+        ctx: &nodeon::authentication::login::AdminAuthContext,
         cid: &str,
         actor_role_code: Option<&str>,
         province_name: Option<&str>,
-    ) -> Result<(onstate::authentication::login::AdminAuthContext, ValidatedCitizenInput, FinalizedCitizenIdentity), axum::response::Response> {
-        let ctx = onstate::authentication::login::select_citizen_occupy_role(
+    ) -> Result<(nodeon::authentication::login::AdminAuthContext, ValidatedCitizenInput, FinalizedCitizenIdentity), axum::response::Response> {
+        let ctx = nodeon::authentication::login::select_citizen_occupy_role(
             state, ctx, actor_role_code,
         ).await?;
-        let Some(canonical) = onstate::cid::canonical_person_search_cid(cid) else {
+        let Some(canonical) = nodeon::cid::canonical_person_search_cid(cid) else {
             return Err(api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号"));
         };
         if cid != canonical {
             return Err(api_error(StatusCode::BAD_REQUEST, 1001, "身份CID号格式有误"));
         }
-        let snapshot = onstate::chain_identity::read_finalized_citizen_identity(cid).await.map_err(|error| {
+        let snapshot = nodeon::chain_identity::read_finalized_citizen_identity(cid).await.map_err(|error| {
             tracing::warn!(%error, "read finalized CID for first archive failed");
             api_error(StatusCode::BAD_GATEWAY, 2004, "链上CID读取失败")
         })?;
@@ -725,7 +725,7 @@ pub(crate) mod admin_entry {
         }
         let profile = super::chain_identity::ChainCitizenProfile::from_snapshot(&snapshot);
         let known_province = profile.province_code.as_deref().and_then(|code|
-            onstate::cid::china::area_name_by_codes(code, None, None).map(|(name, _, _)| name));
+            nodeon::cid::china::area_name_by_codes(code, None, None).map(|(name, _, _)| name));
         let mut validated = validate_citizen_input(&ctx, &AdminCreateCitizenInput {
             province_name: known_province.map(str::to_owned).or_else(|| province_name.map(str::to_owned)),
             cid_type: cid[6..10].to_string(),
@@ -756,7 +756,7 @@ pub(crate) mod admin_entry {
     /// 出生地;护照号与有效期由服务端在出生日期就绪时确定性签发一次。居住省(CID 省/分区键) / Place of birth; the passport number and validity period shall be issued by the server once when the date of birth is ready. Province of residence (CID province/partition key)
     /// 与 CID 不变;链下正本(创建人、created_at)、链上承诺(onchain_*)、账户与状态一律保留。 / Remain unchanged with CID; the original under the chain (creator, created_at), on-chain commitment (onchain_*), account and status are all retained.
     pub(crate) async fn admin_update_citizen(
-        axum::extract::State(state): axum::extract::State<onstate::AppState>,
+        axum::extract::State(state): axum::extract::State<nodeon::AppState>,
         headers: HeaderMap,
         axum::extract::Path(cid_number): axum::extract::Path<String>,
         axum::Json(input): axum::Json<AdminEditCitizenInput>,
@@ -785,7 +785,7 @@ pub(crate) mod admin_entry {
             },
             Err(err) => {
                 tracing::error!(error = %err, "query citizen for edit failed");
-                return onstate::api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "公民档案查询失败");
+                return nodeon::api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "公民档案查询失败");
             }
         };
         let (ctx, initial) = match first_archive {
@@ -794,7 +794,7 @@ pub(crate) mod admin_entry {
         };
 
         // 本地档案编辑只消费一次 Passkey，早于护照分配和任何业务写入。 / Local file editing only consumes Passkey once, which is earlier than passport assignment and any business writing.
-        let passkey = match onstate::authentication::passkey::require_passkey_assertion(
+        let passkey = match nodeon::authentication::passkey::require_passkey_assertion(
             &state,
             &headers,
             &ctx.account_id,
@@ -810,7 +810,7 @@ pub(crate) mod admin_entry {
             Ok(Err(response)) => return response,
             Err(err) => {
                 tracing::error!(error = %err, "citizen edit transaction failed");
-                return onstate::api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "公民档案更新失败");
+                return nodeon::api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "公民档案更新失败");
             }
         };
         axum::Json(ApiResponse {
@@ -824,7 +824,7 @@ pub(crate) mod admin_entry {
     /// 绑定 -> CID -> 计数器的固定锁顺序；锁后再次校验，避免并发初始化覆盖不可变字段。 / Binding -> CID -> The fixed lock order of the counter; check again after locking to avoid concurrent initialization overwriting the immutable field.
     fn apply_citizen_edit_conn(
         conn: &mut postgres::Client,
-        ctx: &onstate::authentication::login::AdminAuthContext,
+        ctx: &nodeon::authentication::login::AdminAuthContext,
         expected_binding_id: &str,
         cid: &str,
         input: &AdminEditCitizenInput,
@@ -833,14 +833,14 @@ pub(crate) mod admin_entry {
         let mut tx = conn
             .begin()
             .map_err(|e| format!("begin citizen edit failed: {e}"))?;
-        onstate::authentication::repo::lock_node_binding_conn(&mut tx)?;
-        let binding = onstate::authentication::repo::get_active_node_binding_conn(&mut tx)?;
+        nodeon::authentication::repo::lock_node_binding_conn(&mut tx)?;
+        let binding = nodeon::authentication::repo::get_active_node_binding_conn(&mut tx)?;
         if !binding.is_some_and(|binding| {
             binding.binding_id == expected_binding_id
                 && binding.institution_cid_number == ctx.institution_cid_number
                 && binding.institution_code == ctx.institution_code
         }) {
-            return Ok(Err(onstate::api_error(
+            return Ok(Err(nodeon::api_error(
                 StatusCode::CONFLICT,
                 1005,
                 "节点绑定已改变，请重新登录",
@@ -939,7 +939,7 @@ pub(crate) mod admin_entry {
                     .begin()
                     .map_err(|e| format!("begin citizen write failed: {e}"))?;
                 // 固定锁顺序：绑定 -> CID -> ID 计数器，与批量实体投影一致。 / Fixed lock order: binding -> CID -> ID counter, consistent with batch entity projection.
-                onstate::authentication::repo::lock_node_binding_conn(&mut tx)?;
+                nodeon::authentication::repo::lock_node_binding_conn(&mut tx)?;
                 let id = Self::upsert_target_citizen_rows(&mut tx, &record)?;
                 tx.commit()
                     .map_err(|e| format!("commit citizen write failed: {e}"))?;
@@ -977,7 +977,7 @@ pub(crate) mod admin_entry {
             }
             let existing_id = conn
                 .read_optional(
-                    onstate::sql::citizens::UPSERT_TARGET_CITIZEN_ROWS_SELECT,
+                    nodeon::sql::citizens::UPSERT_TARGET_CITIZEN_ROWS_SELECT,
                     &[&cid_number],
                 )
                 .map_err(|e| format!("read citizen id failed: {e}"))?
@@ -1007,7 +1007,7 @@ pub(crate) mod admin_entry {
                 province_code.as_str(),
             )?;
             conn.write_rows(
-                onstate::sql::citizens::UPSERT_TARGET_CITIZEN_ROWS_INSERT,
+                nodeon::sql::citizens::UPSERT_TARGET_CITIZEN_ROWS_INSERT,
                 &[
                     &cid_number,
                     &province_code,
@@ -1019,7 +1019,7 @@ pub(crate) mod admin_entry {
             .map_err(|e| format!("upsert citizen subject failed: {e}"))?;
             let written = conn
                 .write_rows(
-                    onstate::sql::citizens::UPSERT_TARGET_CITIZEN_ROWS_INSERT_2,
+                    nodeon::sql::citizens::UPSERT_TARGET_CITIZEN_ROWS_INSERT_2,
                     &[
                         &cid_number,
                         &record.passport_no,
@@ -1060,7 +1060,7 @@ pub(crate) mod admin_entry {
             // 否则多条匿名记录会在 passport_no='' 主键冲突。 / Otherwise, multiple anonymous records will conflict with the primary key in passport_no=''.
             if !record.passport_no.trim().is_empty() {
                 conn.write_rows(
-                    onstate::sql::citizens::UPSERT_TARGET_CITIZEN_ROWS_INSERT_3,
+                    nodeon::sql::citizens::UPSERT_TARGET_CITIZEN_ROWS_INSERT_3,
                     &[
                         &record.passport_no,
                         &cid_number,
@@ -1076,7 +1076,7 @@ pub(crate) mod admin_entry {
         fn lock_citizen_conn(conn: &mut impl postgres::GenericClient, cid: &str) -> Result<(), String> {
             let key = format!("onstate-citizen:{cid}");
             conn.read_one(
-                onstate::sql::citizens::LOCK_CITIZEN_CONN_SELECT,
+                nodeon::sql::citizens::LOCK_CITIZEN_CONN_SELECT,
                 &[&key],
             )
             .map_err(|e| format!("lock citizen failed: {e}"))?;
@@ -1085,16 +1085,16 @@ pub(crate) mod admin_entry {
         fn allocate_citizen_id_conn(conn: &mut impl postgres::GenericClient) -> Result<i64, String> {
             if conn
                 .read_optional(
-                    onstate::sql::citizens::ALLOCATE_CITIZEN_ID_CONN_SELECT,
+                    nodeon::sql::citizens::ALLOCATE_CITIZEN_ID_CONN_SELECT,
                     &[],
                 )
                 .map_err(|e| format!("read citizen id counter failed: {e}"))?
                 .is_none()
             {
-                conn.write_rows(onstate::sql::citizens::ALLOCATE_CITIZEN_ID_CONN_INSERT, &[])
+                conn.write_rows(nodeon::sql::citizens::ALLOCATE_CITIZEN_ID_CONN_INSERT, &[])
                     .map_err(|e| format!("initialize citizen id counter failed: {e}"))?;
             }
-            let row = conn.read_optional(onstate::sql::citizens::ALLOCATE_CITIZEN_ID_CONN_UPDATE, &[])
+            let row = conn.read_optional(nodeon::sql::citizens::ALLOCATE_CITIZEN_ID_CONN_UPDATE, &[])
                 .map_err(|e| format!("allocate citizen id failed: {e}"))?
                 .ok_or_else(|| "citizen id capacity exhausted or counter invalid".to_string())?;
             Ok(row.get(0))
@@ -1120,7 +1120,7 @@ pub(crate) mod admin_entry {
                     .map_err(|_| "page_size too large".to_string())?;
                 let rows = conn
                     .read_rows(
-                        onstate::sql::citizens::LIST_CITIZENS_PAGE_SELECT,
+                        nodeon::sql::citizens::LIST_CITIZENS_PAGE_SELECT,
                         &[
                             &province_codes,
                             &city_code,
@@ -1152,10 +1152,10 @@ pub(crate) mod admin_entry {
     /// 原公民投影只在所属模块执行；回写仍与会话租约及完成标记同一事务。 / The original citizen projection is only executed in the module to which it belongs; the rewriting is still the same transaction as the session lease and completion marking.
     pub(crate) async fn commit_module_projection(
         db: &Db,
-        session: &onstate::transactions::session::ChainSignSession,
-        lease: &onstate::transactions::session::SessionLease,
-        finalized: &onstate::chain_submit::FinalizedChainSubmit,
-        verified_snapshot: Option<&onstate::chain_identity::FinalizedCitizenIdentity>,
+        session: &nodeon::transactions::session::ChainSignSession,
+        lease: &nodeon::transactions::session::SessionLease,
+        finalized: &nodeon::chain_submit::FinalizedChainSubmit,
+        verified_snapshot: Option<&nodeon::chain_identity::FinalizedCitizenIdentity>,
     ) -> Result<Option<serde_json::Value>, axum::response::Response> {
         use crate::citizens::occupy::{
             PURPOSE_CITIZEN_ADMIN_REBIND, PURPOSE_CITIZEN_IDENTITY_PUSH, PURPOSE_CITIZEN_OCCUPY,
@@ -1174,7 +1174,7 @@ pub(crate) mod admin_entry {
                 session.purpose.as_str(),
                 PURPOSE_CITIZEN_REVOKE | PURPOSE_CITIZEN_IDENTITY_PUSH
             ) {
-            extra_snapshot = match onstate::chain_identity::read_citizen_identity_at(
+            extra_snapshot = match nodeon::chain_identity::read_citizen_identity_at(
                 &cid_number,
                 Some(finalized.block_hash),
             )
@@ -1194,7 +1194,7 @@ pub(crate) mod admin_entry {
         } else {
             verified_snapshot
         };
-        onstate::transactions::handler::commit_projection(db, session, lease, &tx_hash, |tx| {
+        nodeon::transactions::handler::commit_projection(db, session, lease, &tx_hash, |tx| {
             let mut citizen_output = None;
             match session.purpose.as_str() {
                 PURPOSE_CITIZEN_OCCUPY => {
@@ -1235,7 +1235,7 @@ pub(crate) mod admin_entry {
                     let snapshot = finalized_cid_snapshot.ok_or("missing finalized CID snapshot")?;
                     if let Some(commitment) = session.context.get("real_name_archive").and_then(|v| v.as_str()) {
                         if snapshot.real_name.map(hex::encode).as_deref() != Some(commitment)
-                            || snapshot.cid_status != onstate::chain_identity::FinalizedCidStatus::Active
+                            || snapshot.cid_status != nodeon::chain_identity::FinalizedCidStatus::Active
                             || snapshot.registrar_cid_number.as_deref()
                                 != session.context.get("origin_institution_cid").and_then(|v| v.as_str()).map(str::as_bytes)
                         {
@@ -1290,9 +1290,9 @@ pub(crate) mod chain_identity {
     };
     use chrono::{Datelike, Duration, NaiveDate, Utc};
     use codec::{Compact, Encode};
-    use onstate::authentication::login::verify_admin_signature_bytes;
-    use onstate::authorization::rules::ensure_registry_admin;
-    use onstate::chain_identity::FinalizedCitizenIdentity;
+    use nodeon::authentication::login::verify_admin_signature_bytes;
+    use nodeon::authorization::rules::ensure_registry_admin;
+    use nodeon::chain_identity::FinalizedCitizenIdentity;
     use serde::{Deserialize, Serialize};
     use uuid::Uuid;
 
@@ -1300,7 +1300,7 @@ pub(crate) mod chain_identity {
         citizen_record_from_row, resolve_citizen_account, ResolvedCitizenAccount,
     };
     use crate::*;
-    use onstate::crypto::pubkey::same_account_id;
+    use nodeon::crypto::pubkey::same_account_id;
 
     /// 身份授权从首次签发起使用统一扫码期限。 / Identity authorization uses the shared QR window from first issuance.
     const CITIZEN_IDENTITY_AUTHORIZATION_LIFETIME_SECS: u64 =
@@ -1438,9 +1438,9 @@ pub(crate) mod chain_identity {
                 profile.birth_town_code = text(&candidate.birth_town_code);
             }
             (profile.province_name, profile.city_name, profile.town_name) =
-                onstate::citizen_region_names(profile.province_code.as_deref(), profile.city_code.as_deref(), profile.town_code.as_deref());
+                nodeon::citizen_region_names(profile.province_code.as_deref(), profile.city_code.as_deref(), profile.town_code.as_deref());
             (profile.birth_province_name, profile.birth_city_name, profile.birth_town_name) =
-                onstate::citizen_region_names(profile.birth_province_code.as_deref(), profile.birth_city_code.as_deref(), profile.birth_town_code.as_deref());
+                nodeon::citizen_region_names(profile.birth_province_code.as_deref(), profile.birth_city_code.as_deref(), profile.birth_town_code.as_deref());
             profile
         }
     }
@@ -1479,10 +1479,10 @@ pub(crate) mod chain_identity {
             return response;
         }
         let cid_number = cid_number.trim().to_string();
-        if onstate::cid::validate_cid_number_format(cid_number.as_str()).is_err() {
+        if nodeon::cid::validate_cid_number_format(cid_number.as_str()).is_err() {
             return api_error(StatusCode::BAD_REQUEST, 1001, "CID 格式错误");
         }
-        let snapshot = match onstate::chain_identity::read_finalized_citizen_identity(
+        let snapshot = match nodeon::chain_identity::read_finalized_citizen_identity(
             cid_number.as_str(),
         )
         .await
@@ -1597,16 +1597,16 @@ pub(crate) mod chain_identity {
             authorization_expires_at,
         );
         let request_id = format!("citizen-identity-{}", Uuid::new_v4());
-        let sign_request = match onstate::qr::build_sign_request_bytes(
+        let sign_request = match nodeon::qr::build_sign_request_bytes(
             request_id.as_str(),
             issued_at.timestamp(),
             expires_at.timestamp(),
             citizen_account.account_id.as_str(),
             &authorization_bytes,
             if payload.identity_level == CitizenOnchainIdentityLevel::RealName {
-                onstate::qr::action_citizen_real_name()
+                nodeon::qr::action_citizen_real_name()
             } else {
-                onstate::qr::action_citizen_identity()
+                nodeon::qr::action_citizen_identity()
             },
         ) {
             Ok(v) => v,
@@ -1642,7 +1642,7 @@ pub(crate) mod chain_identity {
                 account_id: citizen_account.account_id,
                 payload_hex: format!("0x{}", hex::encode(authorization_bytes)),
                 sign_request,
-                action_label_zh: onstate::qr::action_label_zh(
+                action_label_zh: nodeon::qr::action_label_zh(
                     if payload.identity_level == CitizenOnchainIdentityLevel::RealName {
                         "citizen_real_name"
                     } else {
@@ -1670,7 +1670,7 @@ pub(crate) mod chain_identity {
         }
         // 链上写(PasskeyColdSign 档):本步凭公民回签创建管理员冷签会话，是整个 / Write on the chain (PasskeyColdSign file): This step is to create an administrator cold signature session with citizen return, which is the whole
         // 公民上链操作真正被授权的那一刻，故这里消费本次操作唯一的一次 Passkey。 / The moment the citizen's on-chain operation is really authorized, so here is the only Passkey spent on this operation.
-        let passkey = match onstate::authentication::passkey::require_passkey_assertion(
+        let passkey = match nodeon::authentication::passkey::require_passkey_assertion(
             &state,
             &headers,
             ctx.account_id.as_str(),
@@ -1693,7 +1693,7 @@ pub(crate) mod chain_identity {
         if let Err(resp) = ensure_record_in_admin_scope(&ctx, &record) {
             return resp;
         }
-        let sign_response = match onstate::qr::parse_sign_response(input.sign_response.as_str()) {
+        let sign_response = match nodeon::qr::parse_sign_response(input.sign_response.as_str()) {
             Ok(v) => v,
             Err(err) => {
                 let detail = format!("公民钱包签名响应无效: {err}");
@@ -1804,7 +1804,7 @@ pub(crate) mod chain_identity {
             authorization_expires_at,
             &signature_bytes,
         );
-        let action = onstate::institutions::chain_action_code(
+        let action = nodeon::institutions::chain_action_code(
             CITIZEN_IDENTITY_PALLET_INDEX,
             payload.identity_level.call_index(),
         );
@@ -1812,7 +1812,7 @@ pub(crate) mod chain_identity {
         // CitizenWallet 只签名一次并显示响应二维码；OnState 回扫后经 / CitizenWallet only signs once and displays the response QR code; OnState scans back through
         // /api/admin/chain/submit 统一组装和提交。 / /Api/admin/chain/submit unified assembly and submission.
         let prepared =
-            match onstate::chain_submit::prepare_signing(&call, ctx.account_id.as_str()).await {
+            match nodeon::chain_submit::prepare_signing(&call, ctx.account_id.as_str()).await {
                 Ok(v) => v,
                 Err(err) => {
                     tracing::error!(error = %err, "prepare identity push signing failed");
@@ -1828,7 +1828,7 @@ pub(crate) mod chain_identity {
             return api_error(StatusCode::GONE, 1005, "公民签名授权已过期，请重新发起");
         };
         let request_id = format!("citizen-chain-{}", Uuid::new_v4());
-        let chain_sign_request = match onstate::qr::build_sign_request_bytes(
+        let chain_sign_request = match nodeon::qr::build_sign_request_bytes(
             request_id.as_str(),
             issued_at.timestamp(),
             expires_at.timestamp(),
@@ -1853,7 +1853,7 @@ pub(crate) mod chain_identity {
         }
 
         let real_name_archive = payload.archive_commitment.map(hex::encode);
-        let session = onstate::transactions::session::ChainSignSession {
+        let session = nodeon::transactions::session::ChainSignSession {
             request_id: request_id.clone(),
             purpose: crate::citizens::occupy::PURPOSE_CITIZEN_IDENTITY_PUSH.to_string(),
             account_id: ctx.account_id.clone(),
@@ -1951,10 +1951,10 @@ pub(crate) mod chain_identity {
         ) -> Result<(), String> {
             let operation = operation.clone();
             self.with_client(move |conn| {
-                conn.write_rows(onstate::sql::citizens::INSERT_CITIZEN_ONCHAIN_OPERATION_DELETE, &[])
+                conn.write_rows(nodeon::sql::citizens::INSERT_CITIZEN_ONCHAIN_OPERATION_DELETE, &[])
                     .map_err(|e| format!("delete expired citizen onchain operations failed: {e}"))?;
                 conn.write_rows(
-                    onstate::sql::citizens::INSERT_CITIZEN_ONCHAIN_OPERATION_INSERT,
+                    nodeon::sql::citizens::INSERT_CITIZEN_ONCHAIN_OPERATION_INSERT,
                     &[
                         &operation.operation_id,
                         &operation.registrar_account_id,
@@ -1981,7 +1981,7 @@ pub(crate) mod chain_identity {
             self.with_client(move |conn| {
                 let row = conn
                     .read_optional(
-                        onstate::sql::citizens::FIND_CITIZEN_ONCHAIN_OPERATION_SELECT,
+                        nodeon::sql::citizens::FIND_CITIZEN_ONCHAIN_OPERATION_SELECT,
                         &[&operation_id],
                     )
                     .map_err(|e| format!("query citizen onchain operation failed: {e}"))?;
@@ -2004,7 +2004,7 @@ pub(crate) mod chain_identity {
             let operation_id = operation_id.to_string();
             self.with_client(move |conn| {
                 conn.write_rows(
-                    onstate::sql::citizens::CONSUME_CITIZEN_ONCHAIN_OPERATION_UPDATE,
+                    nodeon::sql::citizens::CONSUME_CITIZEN_ONCHAIN_OPERATION_UPDATE,
                     &[&operation_id],
                 )
                 .map(|count| count == 1)
@@ -2029,7 +2029,7 @@ pub(crate) mod chain_identity {
             }
             let row = conn
                 .read_optional(
-                    onstate::sql::citizens::FIND_CITIZEN_BY_CID_CONN_SELECT,
+                    nodeon::sql::citizens::FIND_CITIZEN_BY_CID_CONN_SELECT,
                     &[&cid_number],
                 )
                 .map_err(|e| format!("query citizen by cid failed: {e}"))?;
@@ -2078,7 +2078,7 @@ pub(crate) mod chain_identity {
         out
     }
 
-    pub(crate) fn is_first_identity(snapshot: &onstate::chain_identity::FinalizedCitizenIdentity) -> bool {
+    pub(crate) fn is_first_identity(snapshot: &nodeon::chain_identity::FinalizedCitizenIdentity) -> bool {
         snapshot.real_name.is_none() && snapshot.voting.is_none() && snapshot.candidate.is_none()
     }
 
@@ -2088,11 +2088,11 @@ pub(crate) mod chain_identity {
     }
 
     pub(crate) async fn require_citizen_registrar(
-        ctx: &onstate::authentication::login::AdminAuthContext,
+        ctx: &nodeon::authentication::login::AdminAuthContext,
         cid: &str,
         first_registration: bool,
     ) -> Result<(), axum::response::Response> {
-        onstate::authorization::rules::ensure_registry_admin(ctx)?;
+        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
         let mock_snapshot: Option<FinalizedCitizenIdentity> = {
             #[cfg(test)]
             {
@@ -2107,14 +2107,14 @@ pub(crate) mod chain_identity {
         };
         let snapshot = match mock_snapshot {
             Some(snapshot) => snapshot,
-            None => onstate::chain_identity::read_finalized_citizen_identity(cid)
+            None => nodeon::chain_identity::read_finalized_citizen_identity(cid)
                 .await
                 .map_err(|error| {
                     tracing::warn!(%error, "read citizen registrar failed");
                     api_error(StatusCode::BAD_GATEWAY, 2004, "链上公民归属读取失败")
                 })?,
         };
-        if snapshot.cid_status == onstate::chain_identity::FinalizedCidStatus::Active
+        if snapshot.cid_status == nodeon::chain_identity::FinalizedCidStatus::Active
             && snapshot.registrar_cid_number.as_deref().is_some_and(|registrar|
                 entitybase::roles::registry_can_handle_person(
                     ctx.institution_cid_number.as_bytes(), registrar, first_registration && is_first_identity(&snapshot),
@@ -2127,16 +2127,16 @@ pub(crate) mod chain_identity {
     }
 
     pub(crate) fn ensure_record_in_admin_scope(
-        ctx: &onstate::authentication::login::AdminAuthContext,
+        ctx: &nodeon::authentication::login::AdminAuthContext,
         record: &CitizenRecord,
     ) -> Result<(), axum::response::Response> {
-        onstate::authorization::rules::ensure_registry_admin(ctx)?;
-        let scope = onstate::authorization::get_visible_scope(ctx);
+        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
+        let scope = nodeon::authorization::get_visible_scope(ctx);
         let province_name =
-            onstate::cid::china::area_name_by_codes(record.province_code.as_str(), None, None)
+            nodeon::cid::china::area_name_by_codes(record.province_code.as_str(), None, None)
                 .map(|(province, _, _)| province.to_string())
                 .unwrap_or_default();
-        let city_name = onstate::cid::china::area_name_by_codes(
+        let city_name = nodeon::cid::china::area_name_by_codes(
             record.province_code.as_str(),
             Some(record.city_code.as_str()),
             None,
@@ -2227,7 +2227,7 @@ pub(crate) mod chain_identity {
 
     fn build_selected_identity_payload(
         state: &AppState,
-        ctx: &onstate::authentication::login::AdminAuthContext,
+        ctx: &nodeon::authentication::login::AdminAuthContext,
         record: &CitizenRecord,
         snapshot: &FinalizedCitizenIdentity,
         signer: &ResolvedCitizenAccount,
@@ -2421,7 +2421,7 @@ pub(crate) mod chain_identity {
     pub(crate) fn active_registry_cid_number(
         state: &AppState,
     ) -> Result<String, axum::response::Response> {
-        let binding = onstate::authentication::repo::active_node_binding(&state.db).map_err(|err| {
+        let binding = nodeon::authentication::repo::active_node_binding(&state.db).map_err(|err| {
             tracing::error!(error = %err, "query active registry binding failed");
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -2483,7 +2483,7 @@ pub(crate) mod chain_joint_vote {
     use serde::{Deserialize, Serialize};
 
     use crate::*;
-    use onstate::chain_runtime::normalize_account_id;
+    use nodeon::chain_runtime::normalize_account_id;
 
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
@@ -2513,10 +2513,16 @@ pub(crate) mod chain_joint_vote {
             );
         };
 
+        // 根据最终块核验的登记关系选库，不从公开交易索引读取市级人员档案。
+        let mut state = state;
+        state.db = match state.db.citizen_registry("", &account_id).await {
+            Ok(db) => db,
+            Err(_) => return api_error(StatusCode::SERVICE_UNAVAILABLE, 5001, "登记注册局暂不可用"),
+        };
         let eligible_total = match state.db.with_client(|conn| {
             let row = conn
                 .read_one(
-                    onstate::sql::citizens::APP_VOTERS_COUNT_SELECT,
+                    nodeon::sql::citizens::APP_VOTERS_COUNT_SELECT,
                     &[],
                 )
                 .map_err(|e| format!("query eligible voters failed: {e}"))?;
@@ -2534,7 +2540,7 @@ pub(crate) mod chain_joint_vote {
             }
         };
 
-        onstate::audit_runtime::append_audit_log(
+        nodeon::audit_runtime::append_audit_log(
             &state,
             "APP_VOTERS_COUNT",
             "app",
@@ -2570,14 +2576,14 @@ pub(crate) mod chain_vote {
     use serde::{Deserialize, Serialize};
 
     use crate::*;
-    use onstate::chain_runtime::normalize_account_id;
+    use nodeon::chain_runtime::normalize_account_id;
 
     #[derive(Deserialize)]
     #[serde(deny_unknown_fields)]
     #[serde(rename_all = "camelCase")]
     pub(crate) struct AppVoteEligibilityInput {
         pub(crate) account_id: String,
-        #[serde(serialize_with = "onstate::response::serialize_decimal", deserialize_with = "onstate::response::deserialize_decimal")]
+        #[serde(serialize_with = "nodeon::response::serialize_decimal", deserialize_with = "nodeon::response::deserialize_decimal")]
         pub(crate) proposal_id: u128,
     }
 
@@ -2585,7 +2591,7 @@ pub(crate) mod chain_vote {
     #[serde(rename_all = "camelCase")]
     struct AppVoteEligibilityOutput {
         account_id: String,
-        #[serde(serialize_with = "onstate::response::serialize_decimal")]
+        #[serde(serialize_with = "nodeon::response::serialize_decimal")]
         proposal_id: u128,
         cid_number: String,
         citizen_status: CitizenStatus,
@@ -2641,6 +2647,12 @@ pub(crate) mod chain_vote {
                 "account_id must be lowercase 0x plus 64 hexadecimal characters",
             );
         };
+        // 根据最终块核验的登记关系选库，不从公开交易索引读取市级人员档案。
+        let mut state = state;
+        state.db = match state.db.citizen_registry("", &account_id).await {
+            Ok(db) => db,
+            Err(_) => return api_error(StatusCode::SERVICE_UNAVAILABLE, 5001, "登记注册局暂不可用"),
+        };
         let proposal_id = input.proposal_id;
 
         let record = match state.db.find_citizen_by_account_id(&account_id) {
@@ -2662,7 +2674,7 @@ pub(crate) mod chain_vote {
             return api_error(StatusCode::FORBIDDEN, 1003, "citizen not vote eligible");
         }
 
-        onstate::audit_runtime::append_audit_log(
+        nodeon::audit_runtime::append_audit_log(
             &state,
             "APP_VOTE_ELIGIBILITY",
             "app",
@@ -2727,7 +2739,7 @@ pub(crate) mod handler {
         let canonical_cid = if raw_cid.is_empty() {
             String::new()
         } else {
-            let Some(cid) = onstate::cid::canonical_person_search_cid(raw_cid) else {
+            let Some(cid) = nodeon::cid::canonical_person_search_cid(raw_cid) else {
                 return api_error(StatusCode::BAD_REQUEST, 1001, "请输入完整的身份CID号");
             };
             cid
@@ -2754,7 +2766,7 @@ pub(crate) mod handler {
             if cid.is_empty() {
                 return None;
             }
-            Some(onstate::chain_identity::read_finalized_citizen_identity(cid).await)
+            Some(nodeon::chain_identity::read_finalized_citizen_identity(cid).await)
         };
         let (chain, page) = tokio::join!(chain, local);
         let page = match page.map_err(|error| error.to_string()).and_then(|result| result) {
@@ -2777,7 +2789,7 @@ pub(crate) mod handler {
                 let registrar = match snapshot.registrar_cid_number.as_deref() {
                     Some(bytes) if !bytes.is_empty() && bytes != b"SELF" => {
                         let registrar = String::from_utf8_lossy(bytes);
-                        let name = match onstate::chain_identity::finalized_registrar_name(
+                        let name = match nodeon::chain_identity::finalized_registrar_name(
                             &registrar, snapshot.finalized_block_hash,
                         ).await {
                             Ok(name) => name,
@@ -2806,7 +2818,7 @@ pub(crate) mod handler {
             }
             None if !page.items.is_empty() => {
                 let cids = page.items.iter().map(|row| row.cid_number.as_str()).collect::<Vec<_>>();
-                match onstate::chain_identity::read_finalized_citizen_directory(&cids).await {
+                match nodeon::chain_identity::read_finalized_citizen_directory(&cids).await {
                     Ok(directory) => {
                         registrars = directory.registrars;
                         identity_levels = directory.identity_levels;
@@ -2839,10 +2851,10 @@ pub(crate) mod handler {
     type CitizenQueryScope = (Option<Vec<&'static str>>, Option<&'static str>, Option<&'static str>);
 
     fn citizen_query_scope(
-        ctx: &onstate::authentication::login::AdminAuthContext,
+        ctx: &nodeon::authentication::login::AdminAuthContext,
     ) -> Result<CitizenQueryScope, axum::response::Response> {
-        onstate::authorization::rules::ensure_registry_admin(ctx)?;
-        let scope = onstate::authorization::get_visible_scope(ctx);
+        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
+        let scope = nodeon::authorization::get_visible_scope(ctx);
         if !scope.can_write {
             return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无公民办理权限"));
         }
@@ -2850,16 +2862,16 @@ pub(crate) mod handler {
             return Ok((None, None, None));
         }
         let invalid_scope = || api_error(StatusCode::FORBIDDEN, 1003, "当前岗位辖区无效");
-        let provinces = scope.provinces.iter().map(|name| onstate::cid::china::province_code_by_name(name))
+        let provinces = scope.provinces.iter().map(|name| nodeon::cid::china::province_code_by_name(name))
             .collect::<Option<Vec<_>>>().filter(|codes| !codes.is_empty()).ok_or_else(invalid_scope)?;
         let Some(city) = scope.locked_city_name.as_deref() else {
             return Ok((Some(provinces), None, None));
         };
         let province = scope.locked_province_name.as_deref().ok_or_else(invalid_scope)?;
-        let city_code = onstate::cid::china::city_code_by_name(province, city)
+        let city_code = nodeon::cid::china::city_code_by_name(province, city)
             .ok_or_else(invalid_scope)?;
         let town_code = scope.locked_town_name.as_deref()
-            .map(|town| onstate::cid::china::town_code_by_name(province, city, town)
+            .map(|town| nodeon::cid::china::town_code_by_name(province, city, town)
                 .ok_or_else(invalid_scope))
             .transpose()?;
         Ok((Some(provinces), Some(city_code), town_code))
@@ -2881,9 +2893,9 @@ pub(crate) mod handler {
 
     fn legal_representative_scope_from_existing_target(
         state: &AppState,
-        auth_ctx: &onstate::authentication::login::AdminAuthContext,
+        auth_ctx: &nodeon::authentication::login::AdminAuthContext,
         target_cid_number: &str,
-    ) -> Result<onstate::institutions::LegalRepresentativeCitizenScope, axum::response::Response> {
+    ) -> Result<nodeon::institutions::LegalRepresentativeCitizenScope, axum::response::Response> {
         let Some((target, _)) = (match state.db.get_institution_with_accounts(target_cid_number) {
             Ok(v) => v,
             Err(err) => {
@@ -2901,7 +2913,7 @@ pub(crate) mod handler {
                 "institution not found",
             ));
         };
-        onstate::institutions::ensure_institution_visible_to_admin(&target, auth_ctx)?;
+        nodeon::institutions::ensure_institution_visible_to_admin(&target, auth_ctx)?;
 
         let parent = match target.parent_cid_number.as_deref() {
             Some(parent_cid) if !parent_cid.trim().is_empty() => {
@@ -2920,7 +2932,7 @@ pub(crate) mod handler {
             _ => None,
         };
         Ok(
-            onstate::institutions::resolve_legal_representative_scope_for_institution(
+            nodeon::institutions::resolve_legal_representative_scope_for_institution(
                 &target,
                 parent.as_ref(),
             ),
@@ -2929,9 +2941,9 @@ pub(crate) mod handler {
 
     fn legal_representative_scope_from_create_context(
         state: &AppState,
-        auth_ctx: &onstate::authentication::login::AdminAuthContext,
+        auth_ctx: &nodeon::authentication::login::AdminAuthContext,
         query: &LegalRepresentativeCitizenQuery,
-    ) -> Result<onstate::institutions::LegalRepresentativeCitizenScope, axum::response::Response> {
+    ) -> Result<nodeon::institutions::LegalRepresentativeCitizenScope, axum::response::Response> {
         let province_name = query
             .province_name
             .as_deref()
@@ -2944,7 +2956,7 @@ pub(crate) mod handler {
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "city_name is required"))?;
-        let scope = onstate::authorization::get_visible_scope(auth_ctx);
+        let scope = nodeon::authorization::get_visible_scope(auth_ctx);
         if !scope.includes_province(province_name) {
             return Err(api_error(
                 StatusCode::FORBIDDEN,
@@ -2965,14 +2977,14 @@ pub(crate) mod handler {
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "institution is required"))?;
-        let Some(province_code) = onstate::cid::china::province_code_by_name(province_name) else {
+        let Some(province_code) = nodeon::cid::china::province_code_by_name(province_name) else {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
                 1001,
                 "unknown province_name",
             ));
         };
-        let Some(city_code) = onstate::cid::china::city_code_by_name(province_name, city_name) else {
+        let Some(city_code) = nodeon::cid::china::city_code_by_name(province_name, city_name) else {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
                 1001,
@@ -2995,23 +3007,23 @@ pub(crate) mod handler {
                 }) else {
                     return Err(api_error(StatusCode::NOT_FOUND, 1004, "所属法人机构不存在"));
                 };
-                if !onstate::institutions::can_attach_to_parent(parent.institution_code.as_str()) {
+                if !nodeon::institutions::can_attach_to_parent(parent.institution_code.as_str()) {
                     return Err(api_error(
                         StatusCode::BAD_REQUEST,
                         1001,
-                        onstate::institutions::parent_subject_requirement_message(),
+                        nodeon::institutions::parent_subject_requirement_message(),
                     ));
                 }
                 Some(parent)
             }
-            _ if onstate::institutions::requires_parent(institution) => {
+            _ if nodeon::institutions::requires_parent(institution) => {
                 return Err(api_error(StatusCode::BAD_REQUEST, 1001, "请先选择所属法人"));
             }
             _ => None,
         };
 
         Ok(
-            onstate::institutions::resolve_legal_representative_scope_for_codes(
+            nodeon::institutions::resolve_legal_representative_scope_for_codes(
                 institution,
                 query.education_type.as_deref().map(str::trim),
                 province_code,
@@ -3030,7 +3042,7 @@ pub(crate) mod handler {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = onstate::authorization::rules::ensure_registry_admin(&auth_ctx) {
+        if let Err(resp) = nodeon::authorization::rules::ensure_registry_admin(&auth_ctx) {
             return resp;
         }
         let q = query.q.as_deref().map(str::trim).unwrap_or("").to_string();
@@ -3104,7 +3116,7 @@ pub(crate) mod handler {
                 "identity_code or account_id is required",
             );
         }
-        if !account_id.is_empty() && onstate::crypto::pubkey::normalize_account_id(account_id).is_none()
+        if !account_id.is_empty() && nodeon::crypto::pubkey::normalize_account_id(account_id).is_none()
         {
             return api_error(
                 StatusCode::BAD_REQUEST,
@@ -3113,6 +3125,12 @@ pub(crate) mod handler {
             );
         }
 
+        // 根据最终块核验的登记关系选库，不从公开交易索引读取市级人员档案。
+        let mut state = state;
+        state.db = match state.db.citizen_registry(identity_code, account_id).await {
+            Ok(db) => db,
+            Err(_) => return api_error(StatusCode::SERVICE_UNAVAILABLE, 5001, "登记注册局暂不可用"),
+        };
         let actor_ip = actor_ip_from_headers(&headers);
         let request_id = request_id_from_headers(&headers);
         let found = match state.db.with_client({
@@ -3121,7 +3139,7 @@ pub(crate) mod handler {
             move |conn| {
                 let row = conn
                     .read_optional(
-                        onstate::sql::citizens::PUBLIC_IDENTITY_SEARCH_SELECT,
+                        nodeon::sql::citizens::PUBLIC_IDENTITY_SEARCH_SELECT,
                         &[&identity_code, &account_id],
                     )
                     .map_err(|e| format!("public citizen lookup failed: {e}"))?;
@@ -3143,7 +3161,7 @@ pub(crate) mod handler {
             identity_code: found.as_ref().map(|r| r.0.clone()),
             account_id: found.as_ref().and_then(|r| r.1.clone()),
         };
-        onstate::audit_runtime::append_audit_log(
+        nodeon::audit_runtime::append_audit_log(
             &state,
             "PUBLIC_IDENTITY_SEARCH",
             "public",
@@ -3333,7 +3351,7 @@ pub(crate) mod model {
     }
 
     // 公民行展示转换归属注册局；字段和省市名称读取保持。 / The display and conversion of the citizen bank belongs to the registration bureau; the field and the name of the province and city are read and maintained.
-    use onstate::citizen_region_names;
+    use nodeon::citizen_region_names;
     pub(crate) fn citizen_status_text(status: &CitizenStatus) -> &'static str {
         match status {
             CitizenStatus::Normal => "NORMAL",
@@ -3404,8 +3422,8 @@ pub(crate) mod occupy {
     };
     use chrono::{Duration, Utc};
     use codec::{Compact, Encode};
-    use onstate::authorization::rules::ensure_registry_admin;
-    use onstate::chain_submit::parse_hex32;
+    use nodeon::authorization::rules::ensure_registry_admin;
+    use nodeon::chain_submit::parse_hex32;
     use serde::{Deserialize, Serialize};
     use uuid::Uuid;
 
@@ -3414,17 +3432,17 @@ pub(crate) mod occupy {
     };
     use crate::citizens::chain_identity::active_registry_cid_number;
     use crate::*;
-    use onstate::authentication::actions::require_admin_security_grant;
-    use onstate::authentication::login::parse_account_id_bytes;
-    use onstate::authentication::operation_auth::AdminActionType;
-    use onstate::chain_identity::{
+    use nodeon::authentication::actions::require_admin_security_grant;
+    use nodeon::authentication::login::parse_account_id_bytes;
+    use nodeon::authentication::operation_auth::AdminActionType;
+    use nodeon::chain_identity::{
         read_citizen_identity_at, read_finalized_citizen_identity as read_finalized_cid_binding,
         FinalizedCidStatus, FinalizedCitizenIdentity as FinalizedCidBinding,
     };
-    use onstate::chain_submit;
-    use onstate::crypto::pubkey::{normalize_account_id, same_account_id};
-    use onstate::transactions::handler::delete_session_best_effort;
-    use onstate::transactions::session::{ChainSignSession, SESSION_TTL_SECS};
+    use nodeon::chain_submit;
+    use nodeon::crypto::pubkey::{normalize_account_id, same_account_id};
+    use nodeon::transactions::handler::delete_session_best_effort;
+    use nodeon::transactions::session::{ChainSignSession, SESSION_TTL_SECS};
     use sp_core::{sr25519, Pair};
     use sp_crypto_hashing::blake2_256;
 
@@ -3484,7 +3502,7 @@ pub(crate) mod occupy {
             let block = i64::from(binding_block_number);
             Db::lock_citizen_conn(conn, &cid_number)?;
             conn.write_rows(
-                onstate::sql::citizens::MARK_CITIZEN_REVOKED_CONN_UPDATE,
+                nodeon::sql::citizens::MARK_CITIZEN_REVOKED_CONN_UPDATE,
                 &[&cid_number,&block,&binding_block_hash,&onchain_tx_hash,&account_id],
             )
             .map_err(|e| format!("mark citizen revoked failed: {e}"))
@@ -3512,7 +3530,7 @@ pub(crate) mod occupy {
             let hash = format!("0x{}", hex::encode(finalized.finalized_block_hash));
             Db::lock_citizen_conn(conn, &cid_number)?;
             conn.write_rows(
-                onstate::sql::citizens::CONFIRM_CITIZEN_IDENTITY_ONCHAIN_CONN_UPDATE,
+                nodeon::sql::citizens::CONFIRM_CITIZEN_IDENTITY_ONCHAIN_CONN_UPDATE,
                 &[&cid_number,&citizen_account_id,&block,&hash,&onchain_tx_hash,&registrar_account_id],
             )
             .map_err(|e| format!("confirm citizen identity onchain failed: {e}"))
@@ -3677,7 +3695,7 @@ pub(crate) mod occupy {
     fn verify_occupy_signature(account_id: &str, authorization: &[u8], signature_hex: &str) -> bool {
         let message =
             genesis::sign::signing_message(genesis::sign::OP_SIGN_CID_OCCUPY, authorization);
-        onstate::authentication::login::verify_admin_signature_bytes(account_id, &message, signature_hex)
+        nodeon::authentication::login::verify_admin_signature_bytes(account_id, &message, signature_hex)
     }
 
     fn read_wallet_account(account: &str) -> Option<[u8; 32]> {
@@ -3726,7 +3744,7 @@ pub(crate) mod occupy {
             genesis::sign::OP_SIGN_CID_REGISTRAR_REBIND,
             authorization,
         );
-        onstate::authentication::login::verify_admin_signature_bytes(account_id, &message, signature_hex)
+        nodeon::authentication::login::verify_admin_signature_bytes(account_id, &message, signature_hex)
     }
 
     /// 验当前账户对同一换绑授权载荷的签名；仅证明客户端可继承此前私有密文，不是注册局 / Check the signature of the current account to the same binding authorization load; only prove that the client can inherit the previous private ciphertext, not the registry.
@@ -3972,7 +3990,7 @@ pub(crate) mod occupy {
         if let Err(resp) = ensure_registry_admin(&ctx) {
             return resp;
         }
-        let ctx = match onstate::authentication::login::select_citizen_occupy_role(
+        let ctx = match nodeon::authentication::login::select_citizen_occupy_role(
             &state, &ctx, input.actor_role_code.as_deref(),
         ).await {
             Ok(ctx) => ctx,
@@ -4102,9 +4120,9 @@ pub(crate) mod occupy {
         );
         let mut citizen_sign_requests = Vec::with_capacity(3);
         for (slot, account_id) in account_ids.iter().enumerate() {
-            let request = onstate::qr::build_sign_request_bytes(
+            let request = nodeon::qr::build_sign_request_bytes(
                 &format!("{request_id}-{slot}"), issued_at.timestamp(), authorization_expires_at as i64,
-                account_id, &authorization, onstate::qr::action_occupy(),
+                account_id, &authorization, nodeon::qr::action_occupy(),
             );
             match request {
                 Ok(value) => citizen_sign_requests.push(value),
@@ -4112,7 +4130,7 @@ pub(crate) mod occupy {
             }
         }
 
-        onstate::audit_runtime::append_audit_log(
+        nodeon::audit_runtime::append_audit_log(
             &state,
             "CITIZEN_OCCUPY_PREPARE",
             &ctx.account_id,
@@ -4325,11 +4343,11 @@ pub(crate) mod occupy {
         };
 
         let issued_at = Utc::now();
-        let action = onstate::institutions::chain_action_code(
+        let action = nodeon::institutions::chain_action_code(
             CITIZEN_IDENTITY_PALLET_INDEX,
             OCCUPY_CID_CALL_INDEX,
         );
-        let sign_request = match onstate::qr::build_sign_request_bytes(
+        let sign_request = match nodeon::qr::build_sign_request_bytes(
             session.request_id.as_str(),
             issued_at.timestamp(),
             authorization_expires_at as i64,
@@ -4507,18 +4525,18 @@ pub(crate) mod occupy {
             &accounts,
             authorization_expires_at,
         );
-        let wallet_sign_request = match onstate::qr::build_sign_request_bytes(
+        let wallet_sign_request = match nodeon::qr::build_sign_request_bytes(
             request_id.as_str(),
             issued_at.timestamp(),
             authorization_expires_at as i64,
             &target_hex,
             &authorization,
-            onstate::qr::action_rebind(),
+            nodeon::qr::action_rebind(),
         ) {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        onstate::audit_runtime::append_audit_log(
+        nodeon::audit_runtime::append_audit_log(
             &state,
             "CITIZEN_ADMIN_REBIND_PREPARE",
             &ctx.account_id,
@@ -4787,11 +4805,11 @@ pub(crate) mod occupy {
         };
 
         let issued_at = Utc::now();
-        let action = onstate::institutions::chain_action_code(
+        let action = nodeon::institutions::chain_action_code(
             CITIZEN_IDENTITY_PALLET_INDEX,
             REGISTRAR_REBIND_CID_CALL_INDEX,
         );
-        let sign_request = match onstate::qr::build_sign_request_bytes(
+        let sign_request = match nodeon::qr::build_sign_request_bytes(
             session.request_id.as_str(),
             issued_at.timestamp(),
             authorization_expires_at as i64,
@@ -4905,11 +4923,11 @@ pub(crate) mod occupy {
         let issued_at = Utc::now();
         let expires_at = issued_at + Duration::seconds(SESSION_TTL_SECS);
         let request_id = format!("citizen-revoke-{}", Uuid::new_v4());
-        let action = onstate::institutions::chain_action_code(
+        let action = nodeon::institutions::chain_action_code(
             CITIZEN_IDENTITY_PALLET_INDEX,
             REVOKE_CID_CALL_INDEX,
         );
-        let sign_request = match onstate::qr::build_sign_request_bytes(
+        let sign_request = match nodeon::qr::build_sign_request_bytes(
             request_id.as_str(),
             issued_at.timestamp(),
             expires_at.timestamp(),
@@ -4942,7 +4960,7 @@ pub(crate) mod occupy {
             tracing::error!(error = %err, "insert revoke session failed");
             return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "吊销会话落库失败");
         }
-        onstate::audit_runtime::append_audit_log(
+        nodeon::audit_runtime::append_audit_log(
             &state,
             "CITIZEN_REVOKE_PREPARE",
             &ctx.account_id,
@@ -4976,7 +4994,7 @@ pub(crate) mod occupy {
     pub(crate) async fn safe_module_resubmit(session: &ChainSignSession) -> bool {
         match finalized_binding_expectation(session) {
             Ok(Some((cid, expectation))) => {
-                match onstate::chain_identity::read_finalized_citizen_identity(&cid).await {
+                match nodeon::chain_identity::read_finalized_citizen_identity(&cid).await {
                     Ok(snapshot) => {
                         finalized_target_state(&snapshot, &expectation) == FinalizedTargetState::Pending
                     }
@@ -4993,8 +5011,8 @@ pub(crate) mod occupy {
     /// 使用原绑定核验函数，错误响应及链上确认条件保持。 / Using the original binding verification function, the error response and on-chain confirmation conditions are maintained.
     pub(crate) async fn verify_module_finalized_binding(
         session: &ChainSignSession,
-        finalized: &onstate::chain_submit::FinalizedChainSubmit,
-    ) -> Result<Option<onstate::chain_identity::FinalizedCitizenIdentity>, axum::response::Response> {
+        finalized: &nodeon::chain_submit::FinalizedChainSubmit,
+    ) -> Result<Option<nodeon::chain_identity::FinalizedCitizenIdentity>, axum::response::Response> {
         let expectation = finalized_binding_expectation(session).map_err(|_| {
             api_error(
                 StatusCode::INTERNAL_SERVER_ERROR,
@@ -5195,7 +5213,7 @@ pub(crate) mod passport_no {
     ) -> Result<bool, String> {
         let row = conn
             .read_one(
-                onstate::sql::citizens::PASSPORT_NO_EXISTS_SELECT,
+                nodeon::sql::citizens::PASSPORT_NO_EXISTS_SELECT,
                 &[&passport_no],
             )
             .map_err(|e| format!("passport lookup failed: {e}"))?;
@@ -5209,7 +5227,7 @@ pub(crate) mod passport_no {
     ) -> Result<i64, String> {
         let row = conn
             .read_one(
-                onstate::sql::citizens::ALLOCATE_SEQUENCE_INSERT,
+                nodeon::sql::citizens::ALLOCATE_SEQUENCE_INSERT,
                 &[&seq_key],
             )
             .map_err(|e| format!("sequence alloc failed: {e}"))?;
@@ -5222,7 +5240,7 @@ pub(crate) mod passport_no {
     ) -> Result<Option<String>, String> {
         let row = conn
             .read_optional(
-                onstate::sql::citizens::CLAIM_RECYCLED_PASSPORT_NO_SELECT,
+                nodeon::sql::citizens::CLAIM_RECYCLED_PASSPORT_NO_SELECT,
                 &[],
             )
             .map_err(|e| format!("passport number recycle lookup failed: {e}"))?;
@@ -5234,7 +5252,7 @@ pub(crate) mod passport_no {
         let passport_no: String = row.get(1);
         let affected = conn
             .write_rows(
-                onstate::sql::citizens::CLAIM_RECYCLED_PASSPORT_NO_UPDATE,
+                nodeon::sql::citizens::CLAIM_RECYCLED_PASSPORT_NO_UPDATE,
                 &[&cid_number, &pool_id],
             )
             .map_err(|e| format!("passport number recycle claim failed: {e}"))?;
@@ -5263,7 +5281,7 @@ pub(crate) mod authorization {
         chain_identity::{ensure_record_in_admin_scope, IdentityOperations},
     };
     use axum::{http::StatusCode, response::Response};
-    use onstate::{
+    use nodeon::{
         api_error,
         authentication::login::AdminAuthContext,
         chain_identity::{
@@ -5332,7 +5350,7 @@ pub(crate) mod authorization {
         scope: Option<(&[u8], &[u8])>,
         frozen: Option<&str>,
     ) -> Result<String, Response> {
-        onstate::authorization::rules::ensure_registry_admin(ctx)?;
+        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
         let identity =
             identity_from_binding_parts(&ctx.institution_code, Some(&ctx.institution_cid_number))
                 .map_err(chain_read_error)?;
@@ -5414,8 +5432,8 @@ pub(crate) mod authorization {
         operation: CitizenOperation,
         frozen: Option<&str>,
     ) -> Result<(String, FinalizedCitizenIdentity), Response> {
-        onstate::authorization::rules::ensure_registry_admin(ctx)?;
-        onstate::cid::validate_cid_number_format(cid)
+        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
+        nodeon::cid::validate_cid_number_format(cid)
             .map_err(|_| api_error(StatusCode::BAD_REQUEST, 1001, "公民CID号格式错误"))?;
         let snapshot = read_finalized_citizen_identity(cid)
             .await
@@ -5510,7 +5528,7 @@ pub(crate) mod authorization {
     pub(crate) async fn recheck_submit(
         state: &AppState,
         ctx: &AdminAuthContext,
-        session: &onstate::transactions::session::ChainSignSession,
+        session: &nodeon::transactions::session::ChainSignSession,
     ) -> Result<(), Response> {
         use super::occupy::{
             PURPOSE_CITIZEN_ADMIN_REBIND, PURPOSE_CITIZEN_IDENTITY_PUSH, PURPOSE_CITIZEN_OCCUPY,
@@ -5536,7 +5554,7 @@ pub(crate) mod authorization {
                     ))
                 }
             },
-            _ => return onstate::authorization::rules::ensure_registry_admin(ctx),
+            _ => return nodeon::authorization::rules::ensure_registry_admin(ctx),
         };
         let cid = session.context.get("cid_number").and_then(|v| v.as_str());
         let role = session

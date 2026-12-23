@@ -206,7 +206,7 @@ impl frame_support::traits::PostInherents for FinalityTransition {
 
 pub(crate) fn apply_finality_transition(operation: bool) {
         use codec::{DecodeAll, Encode};
-        use frame_support::{traits::Get, dispatch::DispatchClass};
+        use frame_support::dispatch::DispatchClass;
         use genesis::core_const::{FinalityRule, FINALITY_RULE_ENGINE, FINALITY_RULE_STORAGE};
         use sp_consensus_grandpa::AuthorityId;
         use sp_core::ed25519;

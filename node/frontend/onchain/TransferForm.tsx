@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 单笔与批量共用当前钱包；分组仅用于输入，签名前展开为确定清单。 / Single and batch share the current wallet; grouping is only used for input, and it is expanded to determine the list before signing.
@@ -102,14 +103,14 @@ export function TransferForm({ activeWallet, batchEnabled = true, nodeReady = tr
     const amountInput = (value: string, change: (v: string) => void, label: string, placeholder = '请输入金额') => <input aria-label={t(label)} type="text" inputMode="decimal" placeholder={t(placeholder)} value={value} disabled={locked} onChange={e => change(e.target.value)}/>;
     return <div className="transfer-form">
     <div className="transfer-form-balance-row"><span className="transfer-form-balance-label">{activeWallet?.name ?? '-'}</span><span className="transfer-form-balance-value">{!activeWallet || !nodeReady ? '-' : balanceError ? t("查询失败") : balance != null ? t("{{v0}} 元", {v0: formatFen(balance)}) : t("查询中...")}</span></div>
-    {balanceError && <div className="error" role="alert">{t("余额查询失败：")}{t(balanceError ?? '')}{onRetryBalance && <button type="button" onClick={onRetryBalance}>{t("重试查询")}</button>}</div>}
+    {balanceError && <WindowNotice>{t("余额查询失败：")}{t(balanceError ?? '')}{onRetryBalance && <button type="button" onClick={onRetryBalance}>{t("重试查询")}</button>}</WindowNotice>}
     {!activeWallet && <p className="transfer-form-status-hint">{t("请先在钱包管理中添加钱包")}</p>}
     <div className="transfer-form-field"><div className="batch-transfer-label"><label>{t("收款地址")}</label><button type="button" className="metric-help-button" title={batchEnabled ? undefined : t("链上批量转账尚未启用")} disabled={locked || !batchEnabled} onClick={() => { setOpen(true); setError(null); }}>{t("批量转账")}</button></div><div className="address-input-row"><input aria-label={t("收款地址")} placeholder={t(ADDRESS_INPUT_PLACEHOLDER)} value={toAddress} disabled={locked} onChange={e => setToAddress(e.target.value)}/><button type="button" className="scan-icon-btn" title={t("扫码填入")} disabled={locked} onClick={() => setScan('single')}><ScanIcon /></button></div></div>
     <div className="transfer-form-field"><label>{t("转账金额")}</label><div className="transfer-form-amount-row">{amountInput(amount, setAmount, t("转账金额"), '0.00')}<img className="transfer-form-currency" src={citizenCoinLogo} alt={t("公民币")} title={t("公民币")}/></div></div>
     <div className="transfer-form-field"><label htmlFor="transfer-form-remark">{t("转账备注（选填）")}</label><textarea id="transfer-form-remark" className="transfer-form-remark" placeholder={t("输入备注收1.00元备注手续费。")} value={remark} disabled={locked} onChange={e => setRemark(e.target.value)}/><span className="transfer-form-remark-counter">{new TextEncoder().encode(remark).length}{t("/99 字节")}</span></div>
     <div className="transfer-form-summary"><div className="transfer-form-summary-line"><span>{t("预计手续费")}</span><span>{formatFen(singleFee)} {t("元")}</span></div><div className="transfer-form-summary-line total"><span>{t("合计")}</span><span>{formatFen(singleTotal)} {t("元")}</span></div></div>
-    {policyError && !open && <div className="error" role="alert">{policyError}</div>}
-    {(error || submitError) && !open && <div className="error" role="alert">{error ?? submitError}</div>}
+    {policyError && !open && <WindowNotice>{policyError}</WindowNotice>}
+    {(error || submitError) && !open && <WindowNotice>{error ?? submitError}</WindowNotice>}
     <button className="transfer-form-submit" disabled={locked || !toAddress.trim() || singleTotal === '0' || new TextEncoder().encode(remark).length > 99} onClick={() => submit(false)}>{disabled ? t("签名中...") : t("签名交易")}</button>
     {open && <div className="wallet-manager-modal-mask"><section ref={dialogRef} onKeyDown={event => {
                 // 说明弹窗经Portal进入原生顶层，键盘行为交由该弹窗处理。 / It means that the pop-up window enters the native top layer through Portal, and the keyboard behavior is handled by the pop-up window.
@@ -145,8 +146,8 @@ export function TransferForm({ activeWallet, batchEnabled = true, nodeReady = tr
                 value += '\n'; patch(g.id, { addresses: value }); }}/>
         <button type="button" className="scan-icon-btn" title={t("扫描第{{v0}}组地址", {v0: i + 1})} disabled={locked} onClick={() => setScan(g.id)}><ScanIcon /></button>
       </div>)}</div></div>
-      {policyError && <div className="error" role="alert">{policyError}</div>}
-      {(error || submitError || batchError) && groups.some(g => g.amount || g.addresses) && <div className="error" role="alert">{error ?? submitError ?? batchError}</div>}
+      {policyError && <WindowNotice>{policyError}</WindowNotice>}
+      {(error || submitError || batchError) && groups.some(g => g.amount || g.addresses) && <WindowNotice>{error ?? submitError ?? batchError}</WindowNotice>}
       <div className="transfer-form-summary batch-transfer-summary">{t("转账数量：")}{count} {t("笔｜转账金额：")}{formatFen(batchQuote?.amount ?? 0n)} {t("元｜预计手续费：")}{formatFen(batchQuote?.fee ?? 0n)} {t("元｜合计：")}{formatFen(batchQuote?.total ?? 0n)} {t("元")}</div>
       <footer className="batch-transfer-footer">
         <div className="batch-transfer-mode" role="group" aria-label={t("交易模式")} aria-disabled={locked}><span className="batch-transfer-mode-title">{t("交易模式")}</span><div className="batch-transfer-options"><label><input type="radio" name="batch-mode" disabled={locked} checked={mode === 'batch_all'} onChange={() => setMode('batch_all')}/>{t("整批成功")}</label><label><input type="radio" name="batch-mode" disabled={locked} checked={mode === 'force_batch'} onChange={() => setMode('force_batch')}/>{t("逐笔成功")}</label><MetricHelp title={t("交易模式说明")} items={[

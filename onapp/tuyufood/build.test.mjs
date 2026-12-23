@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { prepareUry, readLock, requireFrontendLocks, verifyAssets, verifyUryLock } from './build.mjs';
-import { installPythonWheels, readSharedLock, verifyRevision, workDirectory } from '../platform/frappe/build.mjs';
+import { installPythonWheels, readSharedLock, verifyRevision, workDirectory } from '../src/frappe/build.mjs';
 
 const root = resolve(import.meta.dirname, '../..');
 const platform = process.platform === 'darwin' ? 'macos'

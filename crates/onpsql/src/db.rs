@@ -36,147 +36,30 @@ pub fn postgres_error_text(err: &postgres::Error) -> String {
     parts.join("; ")
 }
 
-// 初始结构固定为已发布四版；今后字段变更只追加到此清单，新库和原库共用。 / Freeze the published version-four base; append field changes here for both new and existing databases.
-#[derive(Clone, Copy)]
-struct SchemaVersion {
-    version: u32,
-    tables: i64,
-    columns: i64,
-}
-
-#[derive(Clone, Copy)]
-struct SchemaChange {
-    target: SchemaVersion,
-    sql: &'static str,
-}
-
-const SCHEMA_BASE: SchemaVersion = SchemaVersion {
-    version: 4,
-    tables: 26,
-    columns: 204,
-};
-const REAL_NAME_SCHEMA_VERSION: SchemaVersion = SchemaVersion {
-    version: 14,
-    tables: 31,
-    columns: 235,
-};
-const REAL_NAME_SCHEMA: &str = "CREATE TABLE IF NOT EXISTS realname (
-    genesis_hash TEXT NOT NULL,
-    cid_number TEXT NOT NULL,
-    block_number BIGINT NOT NULL,
-    block_hash TEXT NOT NULL,
-    retry_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-    PRIMARY KEY (genesis_hash, cid_number)
-)";
-const SCHEMA_CHANGES: &[SchemaChange] = &[
-    SchemaChange {
-        target: SchemaVersion {
-            version: 5,
-            tables: 26,
-            columns: 208,
-        },
-        sql: "ALTER TABLE subject
-            ADD COLUMN full_name_zh TEXT,
-            ADD COLUMN short_name_zh TEXT,
-            ADD COLUMN full_name_en TEXT,
-            ADD COLUMN short_name_en TEXT",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 6, tables: 26, columns: 209 },
-        sql: "ALTER TABLE subject ADD COLUMN registrar_cid TEXT",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 7, tables: 26, columns: 209 },
-        sql: "ALTER TABLE session DROP CONSTRAINT session_payload_json_check;
-              ALTER TABLE session ADD CONSTRAINT session_payload_json_check CHECK ((
-                  jsonb_typeof(payload_json) = 'object'
-                  AND NOT (payload_json ? 'token')
-                  AND CASE WHEN payload_json->>'kind' = 'personal' THEN
-                      jsonb_typeof(payload_json->'expiresAt') = 'number'
-                      AND jsonb_typeof(payload_json->'identity') = 'object'
-                      AND (payload_json->'identity') ?& ARRAY['cid','wallet','mainWallet','genesisHash','bindingRevision']
-                      AND jsonb_typeof(payload_json->'identity'->'cid') = 'string'
-                      AND payload_json->'identity'->>'wallet' ~ '^0x[0-9a-f]{64}$'
-                      AND payload_json->'identity'->>'mainWallet' ~ '^0x[0-9a-f]{64}$'
-                      AND payload_json->'identity'->>'genesisHash' ~ '^0x[0-9a-f]{64}$'
-                      AND payload_json->'identity'->>'bindingRevision' ~ '^[1-9][0-9]*$'
-                  ELSE
-                      payload_json ?& ARRAY['accountId','institutionCode','candidateId','expiresAt','lastActiveAt'] AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'institutionCode') = 'string' AND jsonb_typeof(payload_json->'candidateId') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'lastActiveAt') = 'number' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$'
-                  END
-              ) IS TRUE)",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 8, tables: 26, columns: 209 },
-        sql: "DELETE FROM session WHERE payload_json->>'kind' = 'personal';
-              ALTER TABLE session DROP CONSTRAINT session_payload_json_check;
-              ALTER TABLE session ADD CONSTRAINT session_payload_json_check CHECK ((
-                  jsonb_typeof(payload_json) = 'object'
-                  AND NOT (payload_json ? 'token')
-                  AND CASE WHEN payload_json->>'kind' = 'personal' THEN
-                      jsonb_typeof(payload_json->'expiresAt') = 'number'
-                      AND jsonb_typeof(payload_json->'identity') = 'object'
-                      AND (payload_json->'identity') ?& ARRAY['cid','wallet','mainWallet','genesisHash']
-                      AND jsonb_typeof(payload_json->'identity'->'cid') = 'string'
-                      AND payload_json->'identity'->>'wallet' ~ '^0x[0-9a-f]{64}$'
-                      AND payload_json->'identity'->>'mainWallet' ~ '^0x[0-9a-f]{64}$'
-                      AND payload_json->'identity'->>'genesisHash' ~ '^0x[0-9a-f]{64}$'
-                      AND jsonb_typeof(payload_json->'checked') = 'object'
-                      AND jsonb_typeof(payload_json #> '{checked,height}') = 'number'
-                      AND CASE WHEN jsonb_typeof(payload_json #> '{checked,hash}') = 'array'
-                          THEN jsonb_array_length(payload_json #> '{checked,hash}') = 32
-                          ELSE FALSE END
-                  ELSE
-                      payload_json ?& ARRAY['accountId','institutionCode','candidateId','expiresAt','lastActiveAt'] AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'institutionCode') = 'string' AND jsonb_typeof(payload_json->'candidateId') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'lastActiveAt') = 'number' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$'
-                  END
-              ) IS TRUE)",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 9, tables: 27, columns: 213 },
-        sql: "DELETE FROM session WHERE payload_json ? 'bindingRevision';
-              ALTER TABLE credential RENAME COLUMN binding_revision TO wallet_epoch;
-              ALTER TABLE ceremony RENAME COLUMN binding_revision TO wallet_epoch;
-              ALTER TABLE assertion RENAME COLUMN binding_revision TO wallet_epoch;
-              ALTER TABLE citizen DROP COLUMN binding_revision;
-              CREATE TABLE wallet (
-                  genesis_hash BYTEA NOT NULL CHECK (octet_length(genesis_hash) = 32),
-                  person_cid TEXT NOT NULL,
-                  wallet_epoch TEXT NOT NULL UNIQUE CHECK (wallet_epoch ~ '^[1-9][0-9]{19,38}$'),
-                  checked_height BIGINT NOT NULL CHECK (checked_height BETWEEN 0 AND 4294967295),
-                  checked_hash BYTEA NOT NULL CHECK (octet_length(checked_hash) = 32),
-                  PRIMARY KEY (genesis_hash, person_cid)
-              )",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 10, tables: 30, columns: 231 },
-        sql: "CREATE TABLE payproject (
-            chain_genesis TEXT NOT NULL, owner_cid TEXT NOT NULL, project_id TEXT NOT NULL,
-            project_name TEXT NOT NULL, amount_fen TEXT NOT NULL, payment_mode TEXT NOT NULL,
-            revision_no BIGINT NOT NULL CHECK (revision_no > 0),
-            PRIMARY KEY (chain_genesis, owner_cid, project_id)
-        );
-        CREATE TABLE payreceipt (
-            chain_genesis TEXT NOT NULL, owner_cid TEXT NOT NULL, payment_id TEXT NOT NULL,
-            period_index NUMERIC(20) NOT NULL, recipient_account TEXT NOT NULL,
-            block_height BIGINT NOT NULL, block_hash TEXT NOT NULL, receipt_data JSONB NOT NULL,
-            PRIMARY KEY (chain_genesis, owner_cid, payment_id, period_index, block_height)
-        );
-        CREATE INDEX bypayreceipt ON payreceipt(chain_genesis, owner_cid, block_height DESC, payment_id DESC, period_index DESC);
-        CREATE TABLE paycursor (
-            chain_genesis TEXT PRIMARY KEY, block_height BIGINT NOT NULL, block_hash TEXT NOT NULL
-        )",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 11, tables: 30, columns: 229 },
-        sql: "DELETE FROM session WHERE payload_json->>'kind' IS DISTINCT FROM 'personal';
-              DELETE FROM login;
-              DELETE FROM result;
-              DELETE FROM enrollment;
-              DELETE FROM ceremony;
-              DELETE FROM assertion;
-              ALTER TABLE ceremony DROP COLUMN role_code;
-              ALTER TABLE assertion DROP COLUMN role_code;
-              ALTER TABLE session DROP CONSTRAINT session_payload_json_check;
-              ALTER TABLE session ADD CONSTRAINT session_payload_json_check CHECK ((
+// 每张业务表只定义一次。模块仅初始化其实际使用的表，结构不匹配时拒绝打开。
+const LOGIN: &[(&str, &str)] = &[
+    ("login", r#"CREATE TABLE login (
+                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['challengeId','sessionId','accountId','expiresAt','consumed'] AND jsonb_typeof(payload_json->'challengeId') = 'string' AND jsonb_typeof(payload_json->'sessionId') = 'string' AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'consumed') = 'boolean' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$')
+             );
+CREATE UNIQUE INDEX login_identity ON login((payload_json->>'challengeId'));
+CREATE INDEX login_expiry ON login(((payload_json->>'expiresAt')::bigint));
+CREATE INDEX login_account ON login((payload_json->>'accountId'));"#),
+    ("result", r#"CREATE TABLE result (
+                challenge_id TEXT PRIMARY KEY,
+                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['sessionId','accessToken','accountId','institutionCode','expiresAt','createdAt'] AND jsonb_typeof(payload_json->'sessionId') = 'string' AND jsonb_typeof(payload_json->'accessToken') = 'string' AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'institutionCode') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'createdAt') = 'string' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$')
+             );
+CREATE INDEX result_expiry ON result(((payload_json->>'expiresAt')::bigint));
+CREATE INDEX result_account ON result((payload_json->>'accountId'));
+CREATE INDEX result_session ON result((payload_json->>'sessionId'));"#),
+    ("enrollment", r#"CREATE TABLE enrollment (
+                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['bindingChallengeId','accountId','expiresAt','consumed'] AND jsonb_typeof(payload_json->'bindingChallengeId') = 'string' AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'consumed') = 'boolean' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$')
+             );
+CREATE UNIQUE INDEX enrollment_identity ON enrollment((payload_json->>'bindingChallengeId'));
+CREATE INDEX enrollment_expiry ON enrollment(((payload_json->>'expiresAt')::bigint));
+CREATE INDEX enrollment_account ON enrollment((payload_json->>'accountId'));"#),
+    ("session", r#"CREATE TABLE session (
+                token_hash TEXT PRIMARY KEY CHECK(token_hash ~ '^[0-9a-f]{64}$'),
+                payload_json JSONB NOT NULL CHECK ((
                   jsonb_typeof(payload_json) = 'object'
                   AND NOT (payload_json ? 'token')
                   AND CASE WHEN payload_json->>'kind' = 'personal' THEN
@@ -202,39 +85,149 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
                       AND jsonb_typeof(payload_json->'lastActiveAt') = 'number'
                       AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$'
                   END
-              ) IS TRUE)",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 12, tables: 30, columns: 230 },
-        sql: "ALTER TABLE paycursor ADD COLUMN index_version INTEGER NOT NULL DEFAULT 1",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 13, tables: 30, columns: 230 },
-        // 第 9 版保留的旧 u64 值无法匹配当前高位随机会话标识。 / The retained legacy u64 values cannot match the current high-range random session identifiers.
-        sql: "DELETE FROM credential
-              WHERE CASE WHEN wallet_epoch ~ '^[1-9][0-9]{0,19}$'
-                  THEN wallet_epoch::numeric <= 18446744073709551615
-                  ELSE FALSE
-              END",
-    },
-    SchemaChange {
-        target: REAL_NAME_SCHEMA_VERSION,
-        sql: REAL_NAME_SCHEMA,
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 15, tables: 31, columns: 234 },
-        // 将已签期限保留为唯一截止时间；旧回签的签名载荷不得被延长。 / Keep the signed deadline as the only expiry without extending old signatures.
-        sql: "UPDATE operation SET expires_at = to_timestamp(authorization_until);
-              ALTER TABLE operation DROP COLUMN authorization_until",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 16, tables: 33, columns: 243 },
-        sql: "CREATE TABLE localrolestate (
+              ) IS TRUE)
+             );
+CREATE INDEX session_expiry ON session(((payload_json->>'expiresAt')::bigint));
+CREATE INDEX session_account ON session((payload_json->>'accountId'));
+CREATE INDEX session_activity ON session((payload_json->>'institutionCode'),((payload_json->>'lastActiveAt')::bigint));"#),
+];
+
+const PAY: &[(&str, &str)] = &[
+    ("payreceipt", r#"CREATE TABLE payreceipt (
+            chain_genesis TEXT NOT NULL, owner_cid TEXT NOT NULL, payment_id TEXT NOT NULL,
+            recipient_account TEXT NOT NULL,
+            block_height BIGINT NOT NULL, block_hash TEXT NOT NULL, receipt_data JSONB NOT NULL,
+            PRIMARY KEY (chain_genesis, owner_cid, payment_id, block_height)
+        );
+CREATE INDEX bypayreceipt ON payreceipt(chain_genesis, owner_cid, block_height DESC, payment_id DESC);"#),
+    ("paycursor", r#"CREATE TABLE paycursor (
+            chain_genesis TEXT PRIMARY KEY, block_height BIGINT NOT NULL, block_hash TEXT NOT NULL, index_version INTEGER NOT NULL DEFAULT 1
+        );"#),
+];
+
+const OFFICE: &[(&str, &str)] = &[
+    ("signing", r#"CREATE TABLE signing (
+                request_id TEXT PRIMARY KEY,
+                sign_purpose TEXT NOT NULL,
+                account_id TEXT NOT NULL
+                    CHECK (account_id ~ '^0x[0-9a-f]{64}$'),
+                call_data TEXT NOT NULL,
+                nonce_value BIGINT NOT NULL,
+                signing_hash TEXT NOT NULL,
+                context_json JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                expires_at TIMESTAMPTZ NOT NULL,
+                consumed_at TIMESTAMPTZ,
+                processing_token TEXT,
+                processing_until TIMESTAMPTZ,
+                checked_at TIMESTAMPTZ
+             );
+CREATE INDEX idx_chain_sign_sessions_expiry
+                ON signing(expires_at) WHERE consumed_at IS NULL;"#),
+    ("challenge", r#"CREATE TABLE challenge (
+                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['actionId','actorAccountId','actionType','expiresAt','consumed'] AND jsonb_typeof(payload_json->'actionId') = 'string' AND jsonb_typeof(payload_json->'actorAccountId') = 'string' AND jsonb_typeof(payload_json->'actionType') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'consumed') = 'boolean' AND payload_json->>'actorAccountId' ~ '^0x[0-9a-f]{64}$')
+             );
+CREATE UNIQUE INDEX challenge_identity ON challenge((payload_json->>'actionId'));
+CREATE INDEX challenge_expiry ON challenge(((payload_json->>'expiresAt')::bigint));
+CREATE INDEX challenge_account ON challenge((payload_json->>'actorAccountId'));"#),
+    ("grant", r#"CREATE TABLE "grant" (
+                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['grantId','actorAccountId','actionType','expiresAt','consumed'] AND jsonb_typeof(payload_json->'grantId') = 'string' AND jsonb_typeof(payload_json->'actorAccountId') = 'string' AND jsonb_typeof(payload_json->'actionType') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'consumed') = 'boolean' AND payload_json->>'actorAccountId' ~ '^0x[0-9a-f]{64}$')
+             );
+CREATE UNIQUE INDEX grant_identity ON "grant"((payload_json->>'grantId'));
+CREATE INDEX grant_expiry ON "grant"(((payload_json->>'expiresAt')::bigint));
+CREATE INDEX grant_account ON "grant"((payload_json->>'actorAccountId'));"#),
+    ("binding", r#"CREATE TABLE binding (
+                binding_id TEXT PRIMARY KEY,
+                candidate_id TEXT NOT NULL,
+                institution_code TEXT NOT NULL,
+                institution_cid TEXT NOT NULL,
+                bound_account TEXT NOT NULL
+                    CHECK (bound_account ~ '^0x[0-9a-f]{64}$'),
+                bound_at TIMESTAMPTZ NOT NULL,
+                state_code TEXT NOT NULL CHECK (state_code IN ('ACTIVE', 'INACTIVE'))
+             );
+CREATE UNIQUE INDEX idx_node_binding_one_active
+                ON binding ((state_code)) WHERE state_code = 'ACTIVE';"#),
+    ("credential", r#"CREATE TABLE credential (
+                credential_id TEXT PRIMARY KEY,
+                person_cid TEXT NOT NULL,
+                wallet_epoch TEXT NOT NULL CHECK (wallet_epoch ~ '^([1-9][0-9]*|https://private[.]crcfrcn[.]com:[1-9][0-9]{19,38})$'),
+                account_id TEXT NOT NULL CHECK (account_id ~ '^0x[0-9a-f]{64}$'),
+                passkey_data JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+             );
+CREATE INDEX credential_binding
+                ON credential(person_cid,wallet_epoch,account_id);"#),
+    ("ceremony", r#"CREATE TABLE ceremony (
+                ceremony_id TEXT PRIMARY KEY,
+                institution_cid TEXT NOT NULL,
+                person_cid TEXT NOT NULL,
+                wallet_epoch TEXT NOT NULL CHECK (wallet_epoch ~ '^([1-9][0-9]*|https://private[.]crcfrcn[.]com:[1-9][0-9]{19,38})$'),
+                account_id TEXT NOT NULL CHECK (account_id ~ '^0x[0-9a-f]{64}$'),
+                record_kind TEXT NOT NULL CHECK (record_kind IN ('REG', 'AUTH')),
+                state_data JSONB NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL
+             );
+CREATE INDEX ceremony_expiry
+                ON ceremony(expires_at);"#),
+    ("assertion", r#"CREATE TABLE assertion (
+                assertion_id TEXT PRIMARY KEY,
+                institution_cid TEXT NOT NULL,
+                person_cid TEXT NOT NULL,
+                wallet_epoch TEXT NOT NULL CHECK (wallet_epoch ~ '^([1-9][0-9]*|https://private[.]crcfrcn[.]com:[1-9][0-9]{19,38})$'),
+                account_id TEXT NOT NULL CHECK (account_id ~ '^0x[0-9a-f]{64}$'),
+                expires_at TIMESTAMPTZ NOT NULL
+             );
+CREATE INDEX assertion_expiry
+                ON assertion(expires_at);"#),
+    ("transaction", r#"CREATE TABLE "transaction" (
+                row_id BIGSERIAL PRIMARY KEY,
+                block_number BIGINT NOT NULL,
+                extrinsic_index SMALLINT,
+                event_index SMALLINT NOT NULL,
+                tx_type TEXT NOT NULL,
+                sender_account TEXT
+                    CHECK (sender_account IS NULL OR sender_account ~ '^0x[0-9a-f]{64}$'),
+                recipient_account TEXT
+                    CHECK (recipient_account IS NULL OR recipient_account ~ '^0x[0-9a-f]{64}$'),
+                amount_fen BIGINT NOT NULL,
+                fee_fen BIGINT,
+                block_timestamp TIMESTAMPTZ,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+             );
+CREATE INDEX idx_tx_records_sender_account_id
+                ON "transaction"(sender_account, block_number DESC);
+CREATE INDEX idx_tx_records_recipient_account_id
+                ON "transaction"(recipient_account, block_number DESC);
+CREATE INDEX idx_tx_records_block
+                ON "transaction"(block_number DESC);
+CREATE INDEX idx_tx_records_type ON "transaction"(tx_type);
+CREATE UNIQUE INDEX idx_tx_records_event
+                ON "transaction"(block_number, event_index);"#),
+    ("projection", r#"CREATE TABLE projection (
+                projection_key TEXT PRIMARY KEY,
+                genesis_hash TEXT NOT NULL,
+                block_hash TEXT NOT NULL DEFAULT '',
+                block_number BIGINT,
+                item_count BIGINT NOT NULL DEFAULT 0,
+                account_count BIGINT NOT NULL DEFAULT 0,
+                state_code TEXT NOT NULL CHECK (state_code IN ('OK', 'FAILED')),
+                synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
+             );"#),
+    ("wallet", r#"CREATE TABLE wallet (
+                  genesis_hash BYTEA NOT NULL CHECK (octet_length(genesis_hash) = 32),
+                  person_cid TEXT NOT NULL,
+                  wallet_epoch TEXT NOT NULL UNIQUE CHECK (wallet_epoch ~ '^[1-9][0-9]{19,38}$'),
+                  checked_height BIGINT NOT NULL CHECK (checked_height BETWEEN 0 AND 4294967295),
+                  checked_hash BYTEA NOT NULL CHECK (octet_length(checked_hash) = 32),
+                  PRIMARY KEY (genesis_hash, person_cid)
+              );"#),
+    ("localrolestate", r#"CREATE TABLE localrolestate (
                   binding_id TEXT NOT NULL, institution_cid TEXT NOT NULL,
                   role_revision BIGINT NOT NULL CHECK (role_revision >= 0),
                   PRIMARY KEY(binding_id, institution_cid)
-              );
-              CREATE TABLE localrole (
+              );"#),
+    ("localrole", r#"CREATE TABLE localrole (
                   binding_id TEXT NOT NULL, institution_cid TEXT NOT NULL,
                   role_code TEXT NOT NULL, role_name TEXT NOT NULL,
                   role_permissions TEXT[] NOT NULL, person_cids TEXT[] NOT NULL,
@@ -242,29 +235,258 @@ const SCHEMA_CHANGES: &[SchemaChange] = &[
                   FOREIGN KEY(binding_id, institution_cid) REFERENCES localrolestate(binding_id, institution_cid),
                   UNIQUE(binding_id, institution_cid, role_name)
               );
-              CREATE INDEX localrole_people ON localrole USING GIN(person_cids)",
-    },
-    SchemaChange {
-        target: SchemaVersion { version: 17, tables: 33, columns: 243 },
-        // 保留公权钱包代次，并允许固定私权来源限定的代次。
-        sql: "ALTER TABLE credential DROP CONSTRAINT credential_binding_revision_check,
-                  ADD CONSTRAINT credential_wallet_epoch_check
-                  CHECK (wallet_epoch ~ '^([1-9][0-9]*|https://private[.]crcfrcn[.]com:[1-9][0-9]{19,38})$');
-              ALTER TABLE ceremony DROP CONSTRAINT ceremony_binding_revision_check,
-                  ADD CONSTRAINT ceremony_wallet_epoch_check
-                  CHECK (wallet_epoch ~ '^([1-9][0-9]*|https://private[.]crcfrcn[.]com:[1-9][0-9]{19,38})$');
-              ALTER TABLE assertion DROP CONSTRAINT assertion_binding_revision_check,
-                  ADD CONSTRAINT assertion_wallet_epoch_check
-                  CHECK (wallet_epoch ~ '^([1-9][0-9]*|https://private[.]crcfrcn[.]com:[1-9][0-9]{19,38})$')",
-    },
+CREATE INDEX localrole_people ON localrole USING GIN(person_cids);"#),
+    ("identity", r#"CREATE TABLE identity (
+                cid_number TEXT PRIMARY KEY,
+                record_kind TEXT NOT NULL CHECK (record_kind IN ('CITIZEN', 'PUBLIC', 'PRIVATE')),
+                province_code TEXT NOT NULL,
+                city_code TEXT,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+             );"#),
+    ("subject", r#"CREATE TABLE subject (
+                cid_number TEXT NOT NULL,
+                record_kind TEXT NOT NULL CHECK (record_kind IN ('CITIZEN', 'PUBLIC', 'PRIVATE')),
+                full_name TEXT,
+                full_name_zh TEXT, short_name_zh TEXT, full_name_en TEXT, short_name_en TEXT,
+                registrar_cid TEXT,
+                short_name TEXT,
+                state_code TEXT CHECK (state_code IN ('ACTIVE', 'REVOKED')),
+                chain_status TEXT CHECK (chain_status IN ('ACTIVE_ON_CHAIN', 'REVOKED_ON_CHAIN')),
+                subject_kind TEXT,
+                profit_kind TEXT,
+                province_code TEXT NOT NULL,
+                city_code TEXT,
+                town_code TEXT,
+                institution_code TEXT,
+                education_type TEXT,
+                private_type TEXT,
+                partnership_kind TEXT,
+                legal_personality BOOLEAN,
+                parent_cid TEXT,
+                family_name TEXT,
+                given_name TEXT,
+                representative_cid TEXT,
+
+                representative_account TEXT
+                    CHECK (representative_account IS NULL OR
+                           representative_account ~ '^0x[0-9a-f]{64}$'),
+                source_type TEXT,
+                creator_account TEXT
+                    CHECK (creator_account IS NULL OR creator_account ~ '^0x[0-9a-f]{64}$'),
+                updater_account TEXT
+                    CHECK (updater_account IS NULL OR updater_account ~ '^0x[0-9a-f]{64}$'),
+                created_at TIMESTAMPTZ NOT NULL,
+                updated_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (province_code, cid_number),
+                -- 私权副表收敛到主体；仅已分类私权记录承接原有效值和市级必需约束。
+                -- 法人属性保留主体原有NULL语义，不把旧副表派生的false写回主体。
+                CONSTRAINT subject_private CHECK (
+                    record_kind <> 'PRIVATE' OR private_type IS NULL OR (
+                        private_type IN ('SOLE', 'PARTNERSHIP', 'COMPANY', 'CORPORATION',
+                                         'WELFARE', 'ASSOCIATION')
+                        AND city_code IS NOT NULL AND city_code NOT IN ('', '000')
+                        AND institution_code IS NOT NULL
+                        AND profit_kind IS NOT NULL AND profit_kind IN ('0', '1')
+                        AND (partnership_kind IS NULL OR partnership_kind IN ('GENERAL', 'LIMITED'))
+                    )
+                )
+             ) PARTITION BY LIST (province_code);
+CREATE INDEX idx_subjects_city
+                ON subject(province_code, city_code, record_kind, cid_number);
+CREATE INDEX idx_subjects_town
+                ON subject(province_code, city_code, town_code, record_kind, cid_number);
+CREATE INDEX idx_subjects_scope_created
+                ON subject(subject_kind, province_code, city_code, created_at DESC, cid_number DESC);
+CREATE INDEX idx_subjects_exact_lookup
+                ON subject(subject_kind, province_code, city_code, cid_number, full_name, short_name);
+CREATE INDEX idx_subjects_legal_rep
+                ON subject(province_code, representative_cid);
+CREATE INDEX idx_subjects_education
+                ON subject(province_code, city_code, institution_code, education_type);"#),
+    ("government", r#"CREATE TABLE government (
+                cid_number TEXT NOT NULL,
+                province_code TEXT NOT NULL,
+                city_code TEXT,
+                town_code TEXT,
+                institution_code TEXT NOT NULL,
+                source_kind TEXT NOT NULL DEFAULT 'CHAIN' CHECK (source_kind IN ('CHAIN', 'MANUAL')),
+                PRIMARY KEY (province_code, cid_number)
+             ) PARTITION BY LIST (province_code);
+CREATE INDEX idx_gov_city
+                ON government(province_code, city_code, institution_code);"#),
+    ("account", r#"CREATE TABLE account (
+                cid_number TEXT NOT NULL,
+                province_code TEXT NOT NULL,
+                city_code TEXT,
+                account_name TEXT NOT NULL,
+                account_id TEXT
+                    CHECK (account_id IS NULL OR account_id ~ '^0x[0-9a-f]{64}$'),
+                created_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (province_code, cid_number, account_name)
+             ) PARTITION BY LIST (province_code);
+CREATE INDEX idx_accounts_cid ON account(province_code, cid_number);"#),
+    ("audit", r#"CREATE TABLE audit (
+                row_id BIGSERIAL,
+                province_code TEXT NOT NULL,
+                city_code TEXT,
+                actor_account TEXT
+                    CHECK (actor_account IS NULL OR actor_account ~ '^0x[0-9a-f]{64}$'),
+                action_kind TEXT NOT NULL,
+                target_cid TEXT,
+                detail_json JSONB NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (province_code, row_id)
+             ) PARTITION BY LIST (province_code);
+CREATE INDEX idx_audit_scope_time
+                ON audit(province_code, city_code, created_at DESC);"#),
+    ("photo", r#"CREATE TABLE photo (
+        file_path TEXT PRIMARY KEY,
+        file_name TEXT NOT NULL,
+        mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
+        file_data BYTEA NOT NULL CHECK (octet_length(file_data) BETWEEN 1 AND 5242880),
+        uploader_account TEXT NOT NULL,
+        institution_cid TEXT UNIQUE,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    );
+CREATE INDEX legal_representative_photos_pending
+        ON photo(created_at) WHERE institution_cid IS NULL;"#),
 ];
 
-fn schema_target(changes: &[SchemaChange]) -> &SchemaVersion {
-    changes
-        .last()
-        .map(|change| &change.target)
-        .unwrap_or(&SCHEMA_BASE)
-}
+const REGISTRY: &[(&str, &str)] = &[
+    ("operation", r#"CREATE TABLE operation (
+                operation_id TEXT PRIMARY KEY,
+                registrar_account TEXT NOT NULL
+                    CHECK (registrar_account ~ '^0x[0-9a-f]{64}$'),
+                institution_code TEXT NOT NULL,
+                actor_role TEXT NOT NULL,
+                cid_number TEXT NOT NULL,
+                citizen_account TEXT NOT NULL
+                    CHECK (citizen_account ~ '^0x[0-9a-f]{64}$'),
+                identity_level TEXT NOT NULL,
+                payload_hex TEXT NOT NULL,
+                identity_version BIGINT NOT NULL,
+                expires_at TIMESTAMPTZ NOT NULL,
+                signed_at TIMESTAMPTZ
+             );
+CREATE INDEX idx_citizen_onchain_operations_expiry
+                ON operation(expires_at);"#),
+    ("citizen", r#"CREATE TABLE citizen (
+                cid_number TEXT NOT NULL,
+                passport_no TEXT NOT NULL DEFAULT '',
+                family_name TEXT NOT NULL DEFAULT '',
+                given_name TEXT NOT NULL DEFAULT '',
+                citizen_sex TEXT NOT NULL DEFAULT '',
+                birth_date TEXT NOT NULL DEFAULT '',
+                province_code TEXT NOT NULL,
+                city_code TEXT NOT NULL,
+                row_id BIGINT,
+                account_id TEXT
+                    CHECK (account_id IS NULL OR account_id ~ '^0x[0-9a-f]{64}$'),
+                binding_block BIGINT,
+                binding_hash TEXT CHECK (
+                    binding_hash IS NULL OR
+                    binding_hash ~ '^0x[0-9a-f]{64}$'
+                ),
+                citizen_status TEXT NOT NULL,
+                voting_eligible BOOLEAN NOT NULL,
+                valid_from TEXT NOT NULL DEFAULT '',
+                valid_until TEXT NOT NULL DEFAULT '',
+                status_at BIGINT,
+                town_code TEXT NOT NULL DEFAULT '',
+                birth_province TEXT NOT NULL DEFAULT '',
+                birth_city TEXT NOT NULL DEFAULT '',
+                birth_town TEXT NOT NULL DEFAULT '',
+                archive_hash TEXT,
+                tx_hash TEXT,
+                block_number BIGINT,
+                onchain_at TIMESTAMPTZ,
+                creator_account TEXT NOT NULL
+                    CHECK (creator_account ~ '^0x[0-9a-f]{64}$'),
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                updater_account TEXT
+                    CHECK (updater_account IS NULL OR updater_account ~ '^0x[0-9a-f]{64}$'),
+                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (province_code, cid_number)
+             ) PARTITION BY LIST (province_code);
+CREATE INDEX idx_citizens_scope_created
+                ON citizen(province_code, city_code, created_at DESC, row_id DESC);
+CREATE INDEX idx_citizens_province_created
+                ON citizen(province_code, created_at DESC, row_id DESC);
+CREATE INDEX idx_citizens_exact_lookup
+                ON citizen(province_code, city_code, cid_number, passport_no, account_id);
+CREATE INDEX idx_citizens_passport_no ON citizen(passport_no);
+CREATE INDEX idx_citizens_account_id
+                ON citizen(account_id) WHERE account_id IS NOT NULL;
+CREATE INDEX idx_citizens_town_scope
+                ON citizen(province_code, city_code, town_code, created_at DESC, row_id DESC);
+CREATE INDEX idx_citizens_birth_scope
+                ON citizen(birth_province, birth_city, birth_town, created_at DESC, row_id DESC);"#),
+    ("document", r#"CREATE TABLE document (
+                row_id BIGSERIAL,
+                cid_number TEXT NOT NULL,
+                province_code TEXT NOT NULL,
+                city_code TEXT NOT NULL,
+                file_name TEXT NOT NULL,
+                document_type TEXT NOT NULL,
+                file_size BIGINT NOT NULL DEFAULT 0,
+                file_path TEXT NOT NULL,
+                file_hash TEXT NOT NULL,
+                uploader_account TEXT NOT NULL
+                    CHECK (uploader_account ~ '^0x[0-9a-f]{64}$'),
+                uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                PRIMARY KEY (province_code, row_id)
+             ) PARTITION BY LIST (province_code);
+CREATE INDEX idx_citizen_documents_cid
+                ON document(province_code, cid_number, uploaded_at DESC, row_id DESC);
+CREATE INDEX idx_citizen_documents_type
+                ON document(province_code, cid_number, document_type);"#),
+    ("attachment", r#"CREATE TABLE attachment (
+                row_id BIGSERIAL,
+                cid_number TEXT NOT NULL,
+                province_code TEXT NOT NULL,
+                city_code TEXT,
+                file_name TEXT NOT NULL,
+                doc_type TEXT NOT NULL,
+                file_size BIGINT NOT NULL DEFAULT 0,
+                file_path TEXT NOT NULL,
+                uploader_account TEXT NOT NULL
+                    CHECK (uploader_account ~ '^0x[0-9a-f]{64}$'),
+                uploaded_at TIMESTAMPTZ NOT NULL,
+                PRIMARY KEY (province_code, row_id)
+             ) PARTITION BY LIST (province_code);
+CREATE INDEX idx_docs_cid
+                ON attachment(province_code, cid_number, uploaded_at DESC);"#),
+    ("sequence", r#"CREATE TABLE sequence (
+                seq_key TEXT PRIMARY KEY,
+                last_value BIGINT NOT NULL
+             );"#),
+    ("passport", r#"CREATE TABLE passport (
+                passport_no TEXT PRIMARY KEY,
+                cid_number TEXT NOT NULL UNIQUE,
+                province_code TEXT NOT NULL,
+                city_code TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+             );"#),
+    ("recycle", r#"CREATE TABLE recycle (
+                pool_id TEXT PRIMARY KEY,
+                passport_no TEXT NOT NULL,
+                source_cid TEXT NOT NULL DEFAULT '',
+                deleted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                released_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                used_at TIMESTAMPTZ,
+                used_cid TEXT
+             );
+CREATE INDEX idx_passport_number_recycle_available
+                ON recycle(released_at, pool_id) WHERE used_at IS NULL;"#),
+    ("realname", r#"CREATE TABLE realname (
+    genesis_hash TEXT NOT NULL,
+    cid_number TEXT NOT NULL,
+    block_number BIGINT NOT NULL,
+    block_hash TEXT NOT NULL,
+    retry_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (genesis_hash, cid_number)
+);"#),
+];
 
 struct Clients(Vec<Mutex<postgres::Client>>);
 
@@ -287,11 +509,7 @@ pub struct Pool {
 impl Pool {
     /// 初始化或校验现有业务数据库，保留连接参数及结构版本。
     pub fn connect(config: postgres::Config, initialize: bool) -> Result<Self, String> {
-        Self::connect_role(config, initialize, None)
-    }
-
-    pub(crate) fn connect_as(config: postgres::Config, role: &str) -> Result<Self, String> {
-        Self::connect_role(config, false, Some(Arc::from(role)))
+        Self::connect_role(config, initialize, None, None)
     }
 
     fn set_role(client: &mut postgres::Client, role: Option<&str>) -> Result<(), String> {
@@ -310,13 +528,23 @@ impl Pool {
         Ok(())
     }
 
+    /// 途遇员工和访客回执只使用已开通的模块库，不加载机构工作台表。
+    pub(crate) fn connect_site(config: postgres::Config, name: String) -> Result<Self, String> {
+        Self::connect_role(config, false, None, Some(name))
+    }
+
+    pub(crate) fn connect_module(config: postgres::Config, name: String, role: String) -> Result<Self, String> {
+        Self::connect_role(config, false, Some(Arc::from(role)), Some(name))
+    }
+
     fn connect_role(
         config: postgres::Config,
         initialize: bool,
         role: Option<Arc<str>>,
+        site: Option<String>,
     ) -> Result<Self, String> {
         let config = Arc::new(config);
-        let pool_size = std::env::var("ONSTATE_PG_POOL_SIZE")
+        let pool_size = std::env::var("ONPSQL_POOL_SIZE")
             .ok()
             .and_then(|value| value.parse::<usize>().ok())
             .filter(|value| *value > 0)
@@ -327,10 +555,12 @@ impl Pool {
             let mut bootstrap = startup_config
                 .connect(postgres::NoTls)
                 .map_err(|err| format!("connect postgres failed: {}", postgres_error_text(&err)))?;
-            if initialize {
+            if let Some(name) = site {
+                crate::institution::verify_site(&mut bootstrap, &name)?;
+            } else if initialize {
                 Self::init_current_schema(&mut bootstrap)?;
             } else if !Self::schema_ready(&mut bootstrap)? {
-                return Err("onstate database is not initialized".into());
+                return Err("module database is not initialized".into());
             }
             Self::set_role(&mut bootstrap, startup_role.as_deref())?;
             let mut clients = Vec::with_capacity(pool_size);
@@ -432,16 +662,9 @@ impl Pool {
             (SELECT count(*) FROM pg_catalog.pg_attribute a JOIN pg_catalog.pg_class c ON c.oid=a.attrelid WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND NOT c.relispartition AND a.attnum>0 AND NOT a.attisdropped),
             NOT EXISTS(SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_attribute a ON a.attrelid=c.oid WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p') AND a.attnum>0 AND NOT a.attisdropped AND (c.relname !~ '^[a-z]+$' OR (a.attname !~ '^[a-z]+_[a-z]+$' AND NOT (a.attname IN ('full_name_zh','short_name_zh','full_name_en','short_name_en') AND (c.relname='subject' OR EXISTS(SELECT 1 FROM pg_catalog.pg_inherits i JOIN pg_catalog.pg_class p ON p.oid=i.inhparent WHERE i.inhrelid=c.oid AND p.relnamespace=n.oid AND p.relname='subject')))))),
             (SELECT count(*) FROM pg_catalog.pg_class c WHERE c.relnamespace=n.oid AND c.relkind IN ('r','p','v','m','f','S'))
-            FROM pg_catalog.pg_namespace n WHERE n.nspname=current_schema()", &[]).map_err(|e| format!("inspect onstate schema failed: {e}"))
+            FROM pg_catalog.pg_namespace n WHERE n.nspname=current_schema()", &[]).map_err(|e| format!("inspect module schema failed: {e}"))
     }
 
-    fn schema_matches(row: &postgres::Row, target: &SchemaVersion) -> bool {
-        row.get::<_, i64>(1) == target.tables
-            && row.get::<_, i64>(2) == target.columns
-            && row.get::<_, bool>(3)
-    }
-
-    // 既有回执表须与正式结构一致，才可原地纳入宿主版本。 / Adopt an existing receipt table only when it matches the managed schema.
     fn real_name_schema_matches(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
         conn.query_one(
             "SELECT EXISTS (
@@ -470,573 +693,73 @@ impl Pool {
         .map_err(|error| format!("inspect real-name receipt schema failed: {}", postgres_error_text(&error)))
     }
 
-    fn schema_state(
-        conn: &mut impl postgres::GenericClient,
-        changes: &[SchemaChange],
-    ) -> Result<Option<u32>, String> {
-        let row = Self::inspect_schema(conn)?;
-        let format: Option<String> = row.get(0);
-        let objects: i64 = row.get(4);
-        if objects == 0 && matches!(format.as_deref(), None | Some("standard public schema")) {
-            return Ok(None);
-        }
-        for target in
-            std::iter::once(&SCHEMA_BASE).chain(changes.iter().map(|change| &change.target))
-        {
-            if format.as_deref() == Some(format!("onstate:{}", target.version).as_str())
-                && Self::schema_matches(&row, target)
-                && (target.version < REAL_NAME_SCHEMA_VERSION.version
-                    || Self::real_name_schema_matches(conn)?)
-            {
-                return Ok(Some(target.version));
-            }
-        }
-        // 第 13 版在注册局启动后可能已多出回执表；按第 14 版迁移认领，既有行原地保留。
-        // A version 13 registry may have created the receipt table already. Version 14 adopts it in place.
-        if format.as_deref() == Some("onstate:13")
-            && schema_target(changes).version >= REAL_NAME_SCHEMA_VERSION.version
-            && Self::schema_matches(&row, &REAL_NAME_SCHEMA_VERSION)
-            && Self::real_name_schema_matches(conn)?
-        {
-            return Ok(Some(13));
-        }
-        Err("onstate database format mismatch; explicit data operation required".into())
+    fn tables(module: Option<crate::institution::Application>) -> Result<Vec<(&'static str, &'static str)>, String> {
+        use crate::institution::Application::*;
+        let groups: &[&[(&str, &str)]] = match module {
+            Some(Personal) => &[LOGIN],
+            Some(CitizenPay) => &[PAY],
+            Some(Registry) => &[LOGIN, OFFICE, REGISTRY],
+            Some(Private | Public | Judicial | Legislation) => &[LOGIN, OFFICE],
+            // 隔离夹具覆盖各模块的完整列及索引金标。
+            None => &[LOGIN, OFFICE, REGISTRY, PAY],
+            _ => return Err("专用账本或商业站点须由所属模块建表".into()),
+        };
+        Ok(groups.iter().flat_map(|group| group.iter().copied()).collect())
     }
 
-    // 模块只核验最终结构，所有原位更新均由宿主统一执行。 / Modules only inspect the final schema; the host owns all in-place changes.
-    pub fn schema_ready(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
-        match Self::schema_state(conn, SCHEMA_CHANGES)? {
-            None => Ok(false),
-            Some(version) if version == schema_target(SCHEMA_CHANGES).version => Ok(true),
-            Some(_) => Err("onstate database format mismatch; host must update schema".into()),
+    fn ready(conn: &mut impl postgres::GenericClient, module: Option<crate::institution::Application>) -> Result<bool, String> {
+        let row = Self::inspect_schema(conn)?;
+        let stamp: Option<String> = row.get(0);
+        if matches!(stamp.as_deref(), None | Some("standard public schema")) && row.get::<_, i64>(4) == 0 { return Ok(false); }
+        let tables = Self::tables(module)?;
+        let mut names: Vec<_> = tables.iter().map(|(name, _)| *name).collect();
+        names.sort_unstable();
+        let actual: Vec<String> = conn.query(
+            "SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace
+               AND relkind IN ('r','p') AND NOT relispartition ORDER BY relname COLLATE \"C\"", &[])
+            .map_err(|error| error.to_string())?.iter().map(|r|r.get(0)).collect();
+        let expected = format!("{}:1", module.map_or("fixture", |app|app.module()));
+        if stamp.as_deref() != Some(expected.as_str()) || actual != names || !row.get::<_,bool>(3)
+            || (names.contains(&"realname") && !Self::real_name_schema_matches(conn)?) {
+            return Err("模块数据库结构与声明不符".into());
         }
+        Ok(true)
+    }
+
+    pub fn schema_ready(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
+        Self::ready(conn, None)
     }
 
     pub fn init_current_schema(conn: &mut postgres::Client) -> Result<(), String> {
-        Self::update_schema(conn, SCHEMA_CHANGES)
+        Self::init_module(conn, None)
     }
 
-    /// 新库先建固定初始结构，原库从已记录版本续跑；全部变更和最终标记同事务提交。 / New databases start from the fixed base and existing databases resume from their recorded version; commit all changes and the final marker together.
-    fn update_schema(conn: &mut postgres::Client, changes: &[SchemaChange]) -> Result<(), String> {
-        let target = schema_target(changes);
-        if Self::schema_state(conn, changes)? == Some(target.version) {
-            return Ok(());
-        }
+    pub(crate) fn init_module(conn: &mut postgres::Client, module: Option<crate::institution::Application>) -> Result<(), String> {
+        if Self::ready(conn, module)? { return Ok(()); }
         let mut tx = conn.transaction().map_err(|e| e.to_string())?;
-        // 命名空间锁覆盖空库及已有库；锁后重读，避免并发宿主重复建表或更新。 / A namespace-scoped transaction lock covers both empty and existing schemas; recheck after locking.
-        tx.query_one(
-            "SELECT pg_advisory_xact_lock(current_schema()::regnamespace::oid::bigint)",
-            &[],
-        )
-        .map_err(|e| format!("lock onstate schema failed: {}", postgres_error_text(&e)))?;
-        let mut version = match Self::schema_state(&mut tx, changes)? {
-            Some(version) if version == target.version => {
-                return tx.commit().map_err(|e| e.to_string())
-            }
-            Some(version) => version,
-            None => {
-                Self::init_base_schema(&mut tx)?;
-                if !Self::schema_matches(&Self::inspect_schema(&mut tx)?, &SCHEMA_BASE) {
-                    return Err("onstate base schema initialization incomplete".into());
+        tx.query_one("SELECT pg_advisory_xact_lock(current_schema()::regnamespace::oid::bigint)", &[])
+            .map_err(|e| e.to_string())?;
+        if !Self::ready(&mut tx, module)? {
+            for (name, sql) in Self::tables(module)? {
+                tx.batch_execute(sql).map_err(|e|format!("创建 {name} 失败: {}",postgres_error_text(&e)))?;
+                if PARTITIONED_TABLES.contains(&name) {
+                    for code in &genesis::cid::code::PROVINCE_CODES {
+                        let province = genesis::cid::code::province_code_text(code).ok_or("无效省份")?;
+                        let part = format!("{}{}",name,province.to_ascii_lowercase());
+                        tx.batch_execute(&format!("CREATE TABLE {part} PARTITION OF {name} FOR VALUES IN ('{province}')"))
+                            .map_err(|e|postgres_error_text(&e))?;
+                    }
                 }
-                SCHEMA_BASE.version
             }
-        };
-        for change in changes {
-            if change.target.version <= version {
-                continue;
-            }
-            if version.checked_add(1) != Some(change.target.version) {
-                return Err("onstate schema change sequence is incomplete".into());
-            }
-            tx.batch_execute(change.sql).map_err(|e| {
-                format!("update onstate schema failed: {}", postgres_error_text(&e))
-            })?;
-            if !Self::schema_matches(&Self::inspect_schema(&mut tx)?, &change.target) {
-                return Err("onstate schema change is incomplete".into());
-            }
-            version = change.target.version;
+            let stamp = format!("{}:1", module.map_or("fixture", |app|app.module()));
+            let comment: String = tx.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)", &[&stamp])
+                .map_err(|e|e.to_string())?.get(0);
+            tx.batch_execute(&comment).map_err(|e| e.to_string())?;
+            if !Self::ready(&mut tx, module)? { return Err("模块结构初始化不完整".into()); }
         }
-        Self::set_schema_version(&mut tx, version)?;
-        if Self::schema_state(&mut tx, changes)? != Some(target.version) {
-            return Err("onstate schema initialization incomplete".into());
-        }
-        tx.commit()
-            .map_err(|e| format!("commit onstate schema failed: {e}"))
-    }
-
-    /// 固定的四版建表入口；后续字段不得在此单独增改。 / Fixed version-four base; subsequent field changes belong in SCHEMA_CHANGES.
-    fn init_base_schema(tx: &mut postgres::Transaction<'_>) -> Result<(), String> {
-        tx.batch_execute(
-            "CREATE TABLE IF NOT EXISTS operation (
-                operation_id TEXT PRIMARY KEY,
-                registrar_account TEXT NOT NULL
-                    CHECK (registrar_account ~ '^0x[0-9a-f]{64}$'),
-                institution_code TEXT NOT NULL,
-                actor_role TEXT NOT NULL,
-                cid_number TEXT NOT NULL,
-                citizen_account TEXT NOT NULL
-                    CHECK (citizen_account ~ '^0x[0-9a-f]{64}$'),
-                identity_level TEXT NOT NULL,
-                payload_hex TEXT NOT NULL,
-                identity_version BIGINT NOT NULL,
-                authorization_until BIGINT NOT NULL,
-                expires_at TIMESTAMPTZ NOT NULL,
-                signed_at TIMESTAMPTZ
-             );
-             CREATE INDEX IF NOT EXISTS idx_citizen_onchain_operations_expiry
-                ON operation(expires_at);
-
-             CREATE TABLE IF NOT EXISTS signing (
-                request_id TEXT PRIMARY KEY,
-                sign_purpose TEXT NOT NULL,
-                account_id TEXT NOT NULL
-                    CHECK (account_id ~ '^0x[0-9a-f]{64}$'),
-                call_data TEXT NOT NULL,
-                nonce_value BIGINT NOT NULL,
-                signing_hash TEXT NOT NULL,
-                context_json JSONB NOT NULL,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                expires_at TIMESTAMPTZ NOT NULL,
-                consumed_at TIMESTAMPTZ,
-                processing_token TEXT,
-                processing_until TIMESTAMPTZ,
-                checked_at TIMESTAMPTZ
-             );
-             CREATE INDEX IF NOT EXISTS idx_chain_sign_sessions_expiry
-                ON signing(expires_at) WHERE consumed_at IS NULL;
-
-             CREATE TABLE IF NOT EXISTS challenge (
-                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['actionId','actorAccountId','actionType','expiresAt','consumed'] AND jsonb_typeof(payload_json->'actionId') = 'string' AND jsonb_typeof(payload_json->'actorAccountId') = 'string' AND jsonb_typeof(payload_json->'actionType') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'consumed') = 'boolean' AND payload_json->>'actorAccountId' ~ '^0x[0-9a-f]{64}$')
-             );
-             CREATE UNIQUE INDEX IF NOT EXISTS challenge_identity ON challenge((payload_json->>'actionId'));
-             CREATE INDEX IF NOT EXISTS challenge_expiry ON challenge(((payload_json->>'expiresAt')::bigint));
-             CREATE INDEX IF NOT EXISTS challenge_account ON challenge((payload_json->>'actorAccountId'));
-
-             CREATE TABLE IF NOT EXISTS \"grant\" (
-                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['grantId','actorAccountId','actionType','expiresAt','consumed'] AND jsonb_typeof(payload_json->'grantId') = 'string' AND jsonb_typeof(payload_json->'actorAccountId') = 'string' AND jsonb_typeof(payload_json->'actionType') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'consumed') = 'boolean' AND payload_json->>'actorAccountId' ~ '^0x[0-9a-f]{64}$')
-             );
-             CREATE UNIQUE INDEX IF NOT EXISTS grant_identity ON \"grant\"((payload_json->>'grantId'));
-             CREATE INDEX IF NOT EXISTS grant_expiry ON \"grant\"(((payload_json->>'expiresAt')::bigint));
-             CREATE INDEX IF NOT EXISTS grant_account ON \"grant\"((payload_json->>'actorAccountId'));
-
-             CREATE TABLE IF NOT EXISTS login (
-                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['challengeId','sessionId','accountId','expiresAt','consumed'] AND jsonb_typeof(payload_json->'challengeId') = 'string' AND jsonb_typeof(payload_json->'sessionId') = 'string' AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'consumed') = 'boolean' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$')
-             );
-             CREATE UNIQUE INDEX IF NOT EXISTS login_identity ON login((payload_json->>'challengeId'));
-             CREATE INDEX IF NOT EXISTS login_expiry ON login(((payload_json->>'expiresAt')::bigint));
-             CREATE INDEX IF NOT EXISTS login_account ON login((payload_json->>'accountId'));
-
-             CREATE TABLE IF NOT EXISTS binding (
-                binding_id TEXT PRIMARY KEY,
-                candidate_id TEXT NOT NULL,
-                institution_code TEXT NOT NULL,
-                institution_cid TEXT NOT NULL,
-                bound_account TEXT NOT NULL
-                    CHECK (bound_account ~ '^0x[0-9a-f]{64}$'),
-                bound_at TIMESTAMPTZ NOT NULL,
-                state_code TEXT NOT NULL CHECK (state_code IN ('ACTIVE', 'INACTIVE'))
-             );
-             CREATE UNIQUE INDEX IF NOT EXISTS idx_node_binding_one_active
-                ON binding ((state_code)) WHERE state_code = 'ACTIVE';
-
-             CREATE TABLE IF NOT EXISTS enrollment (
-                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['bindingChallengeId','accountId','expiresAt','consumed'] AND jsonb_typeof(payload_json->'bindingChallengeId') = 'string' AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'consumed') = 'boolean' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$')
-             );
-             CREATE UNIQUE INDEX IF NOT EXISTS enrollment_identity ON enrollment((payload_json->>'bindingChallengeId'));
-             CREATE INDEX IF NOT EXISTS enrollment_expiry ON enrollment(((payload_json->>'expiresAt')::bigint));
-             CREATE INDEX IF NOT EXISTS enrollment_account ON enrollment((payload_json->>'accountId'));
-
-             CREATE TABLE IF NOT EXISTS result (
-                challenge_id TEXT PRIMARY KEY,
-                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['sessionId','accessToken','accountId','institutionCode','expiresAt','createdAt'] AND jsonb_typeof(payload_json->'sessionId') = 'string' AND jsonb_typeof(payload_json->'accessToken') = 'string' AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'institutionCode') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'createdAt') = 'string' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$')
-             );
-             CREATE INDEX IF NOT EXISTS result_expiry ON result(((payload_json->>'expiresAt')::bigint));
-             CREATE INDEX IF NOT EXISTS result_account ON result((payload_json->>'accountId'));
-             CREATE INDEX IF NOT EXISTS result_session ON result((payload_json->>'sessionId'));
-
-             CREATE TABLE IF NOT EXISTS session (
-                token_hash TEXT PRIMARY KEY CHECK(token_hash ~ '^[0-9a-f]{64}$'),
-                payload_json JSONB NOT NULL CHECK (jsonb_typeof(payload_json) = 'object' AND payload_json ?& ARRAY['accountId','institutionCode','candidateId','expiresAt','lastActiveAt'] AND jsonb_typeof(payload_json->'accountId') = 'string' AND jsonb_typeof(payload_json->'institutionCode') = 'string' AND jsonb_typeof(payload_json->'candidateId') = 'string' AND jsonb_typeof(payload_json->'expiresAt') = 'number' AND jsonb_typeof(payload_json->'lastActiveAt') = 'number' AND payload_json->>'accountId' ~ '^0x[0-9a-f]{64}$' AND NOT (payload_json ? 'token'))
-             );
-             CREATE INDEX IF NOT EXISTS session_expiry ON session(((payload_json->>'expiresAt')::bigint));
-             CREATE INDEX IF NOT EXISTS session_account ON session((payload_json->>'accountId'));
-             CREATE INDEX IF NOT EXISTS session_activity ON session((payload_json->>'institutionCode'),((payload_json->>'lastActiveAt')::bigint));
-
-             CREATE TABLE IF NOT EXISTS credential (
-                credential_id TEXT PRIMARY KEY,
-                person_cid TEXT NOT NULL,
-                binding_revision TEXT NOT NULL CHECK (binding_revision ~ '^[1-9][0-9]*$'),
-                account_id TEXT NOT NULL CHECK (account_id ~ '^0x[0-9a-f]{64}$'),
-                passkey_data JSONB NOT NULL,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-             );
-             CREATE INDEX IF NOT EXISTS credential_binding
-                ON credential(person_cid,binding_revision,account_id);
-
-             CREATE TABLE IF NOT EXISTS ceremony (
-                ceremony_id TEXT PRIMARY KEY,
-                institution_cid TEXT NOT NULL,
-                role_code TEXT NOT NULL,
-                person_cid TEXT NOT NULL,
-                binding_revision TEXT NOT NULL CHECK (binding_revision ~ '^[1-9][0-9]*$'),
-                account_id TEXT NOT NULL CHECK (account_id ~ '^0x[0-9a-f]{64}$'),
-                record_kind TEXT NOT NULL CHECK (record_kind IN ('REG', 'AUTH')),
-                state_data JSONB NOT NULL,
-                expires_at TIMESTAMPTZ NOT NULL
-             );
-             CREATE INDEX IF NOT EXISTS ceremony_expiry
-                ON ceremony(expires_at);
-
-             CREATE TABLE IF NOT EXISTS assertion (
-                assertion_id TEXT PRIMARY KEY,
-                institution_cid TEXT NOT NULL,
-                role_code TEXT NOT NULL,
-                person_cid TEXT NOT NULL,
-                binding_revision TEXT NOT NULL CHECK (binding_revision ~ '^[1-9][0-9]*$'),
-                account_id TEXT NOT NULL CHECK (account_id ~ '^0x[0-9a-f]{64}$'),
-                expires_at TIMESTAMPTZ NOT NULL
-             );
-             CREATE INDEX IF NOT EXISTS assertion_expiry
-                ON assertion(expires_at);
-
-             CREATE TABLE IF NOT EXISTS \"transaction\" (
-                row_id BIGSERIAL PRIMARY KEY,
-                block_number BIGINT NOT NULL,
-                extrinsic_index SMALLINT,
-                event_index SMALLINT NOT NULL,
-                tx_type TEXT NOT NULL,
-                sender_account TEXT
-                    CHECK (sender_account IS NULL OR sender_account ~ '^0x[0-9a-f]{64}$'),
-                recipient_account TEXT
-                    CHECK (recipient_account IS NULL OR recipient_account ~ '^0x[0-9a-f]{64}$'),
-                amount_fen BIGINT NOT NULL,
-                fee_fen BIGINT,
-                block_timestamp TIMESTAMPTZ,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-             );
-             CREATE INDEX IF NOT EXISTS idx_tx_records_sender_account_id
-                ON \"transaction\"(sender_account, block_number DESC);
-             CREATE INDEX IF NOT EXISTS idx_tx_records_recipient_account_id
-                ON \"transaction\"(recipient_account, block_number DESC);
-             CREATE INDEX IF NOT EXISTS idx_tx_records_block
-                ON \"transaction\"(block_number DESC);
-             CREATE INDEX IF NOT EXISTS idx_tx_records_type ON \"transaction\"(tx_type);
-             CREATE UNIQUE INDEX IF NOT EXISTS idx_tx_records_event
-                ON \"transaction\"(block_number, event_index);
-
-             CREATE TABLE IF NOT EXISTS projection (
-                projection_key TEXT PRIMARY KEY,
-                genesis_hash TEXT NOT NULL,
-                block_hash TEXT NOT NULL DEFAULT '',
-                block_number BIGINT,
-                item_count BIGINT NOT NULL DEFAULT 0,
-                account_count BIGINT NOT NULL DEFAULT 0,
-                state_code TEXT NOT NULL CHECK (state_code IN ('OK', 'FAILED')),
-                synced_at TIMESTAMPTZ NOT NULL DEFAULT now()
-             );",
-        )
-        .map_err(|err| format!("init core schema failed: {}", postgres_error_text(&err)))?;
-        Self::init_subject_partition_schema(tx)?;
-        tx.batch_execute(PHOTO_SCHEMA)
-            .map_err(|err| format!("init legal representative photos failed: {err}"))?;
-
-        Ok(())
-    }
-
-    fn set_schema_version(
-        conn: &mut impl postgres::GenericClient,
-        version: u32,
-    ) -> Result<(), String> {
-        let comment: String = conn
-            .query_one(
-                "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)",
-                &[&format!("onstate:{version}")],
-            )
-            .map_err(|e| e.to_string())?
-            .get(0);
-        conn.batch_execute(&comment).map_err(|e| {
-            format!(
-                "write onstate schema format failed: {}",
-                postgres_error_text(&e)
-            )
-        })?;
-        Ok(())
-    }
-
-    fn init_subject_partition_schema(
-        conn: &mut impl postgres::GenericClient,
-    ) -> Result<(), String> {
-        conn.batch_execute(
-            "CREATE TABLE IF NOT EXISTS identity (
-                cid_number TEXT PRIMARY KEY,
-                record_kind TEXT NOT NULL CHECK (record_kind IN ('CITIZEN', 'PUBLIC', 'PRIVATE')),
-                province_code TEXT NOT NULL,
-                city_code TEXT,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-             );
-
-             CREATE TABLE IF NOT EXISTS subject (
-                cid_number TEXT NOT NULL,
-                record_kind TEXT NOT NULL CHECK (record_kind IN ('CITIZEN', 'PUBLIC', 'PRIVATE')),
-                full_name TEXT,
-                short_name TEXT,
-                state_code TEXT CHECK (state_code IN ('ACTIVE', 'REVOKED')),
-                chain_status TEXT CHECK (chain_status IN ('ACTIVE_ON_CHAIN', 'REVOKED_ON_CHAIN')),
-                subject_kind TEXT,
-                profit_kind TEXT,
-                province_code TEXT NOT NULL,
-                city_code TEXT,
-                town_code TEXT,
-                institution_code TEXT,
-                education_type TEXT,
-                private_type TEXT,
-                partnership_kind TEXT,
-                legal_personality BOOLEAN,
-                parent_cid TEXT,
-                family_name TEXT,
-                given_name TEXT,
-                representative_cid TEXT,
-
-                representative_account TEXT
-                    CHECK (representative_account IS NULL OR
-                           representative_account ~ '^0x[0-9a-f]{64}$'),
-                source_type TEXT,
-                creator_account TEXT
-                    CHECK (creator_account IS NULL OR creator_account ~ '^0x[0-9a-f]{64}$'),
-                updater_account TEXT
-                    CHECK (updater_account IS NULL OR updater_account ~ '^0x[0-9a-f]{64}$'),
-                created_at TIMESTAMPTZ NOT NULL,
-                updated_at TIMESTAMPTZ NOT NULL,
-                PRIMARY KEY (province_code, cid_number),
-                -- 私权副表收敛到主体；仅已分类私权记录承接原有效值和市级必需约束。
-                -- 法人属性保留主体原有NULL语义，不把旧副表派生的false写回主体。
-                CONSTRAINT subject_private CHECK (
-                    record_kind <> 'PRIVATE' OR private_type IS NULL OR (
-                        private_type IN ('SOLE', 'PARTNERSHIP', 'COMPANY', 'CORPORATION',
-                                         'WELFARE', 'ASSOCIATION')
-                        AND city_code IS NOT NULL AND city_code NOT IN ('', '000')
-                        AND institution_code IS NOT NULL
-                        AND profit_kind IS NOT NULL AND profit_kind IN ('0', '1')
-                        AND (partnership_kind IS NULL OR partnership_kind IN ('GENERAL', 'LIMITED'))
-                    )
-                )
-             ) PARTITION BY LIST (province_code);
-
-             CREATE TABLE IF NOT EXISTS citizen (
-                cid_number TEXT NOT NULL,
-                passport_no TEXT NOT NULL DEFAULT '',
-                family_name TEXT NOT NULL DEFAULT '',
-                given_name TEXT NOT NULL DEFAULT '',
-                citizen_sex TEXT NOT NULL DEFAULT '',
-                birth_date TEXT NOT NULL DEFAULT '',
-                province_code TEXT NOT NULL,
-                city_code TEXT NOT NULL,
-                row_id BIGINT,
-                account_id TEXT
-                    CHECK (account_id IS NULL OR account_id ~ '^0x[0-9a-f]{64}$'),
-                binding_revision BIGINT NOT NULL DEFAULT 0 CHECK (binding_revision >= 0),
-                binding_block BIGINT,
-                binding_hash TEXT CHECK (
-                    binding_hash IS NULL OR
-                    binding_hash ~ '^0x[0-9a-f]{64}$'
-                ),
-                citizen_status TEXT NOT NULL,
-                voting_eligible BOOLEAN NOT NULL,
-                valid_from TEXT NOT NULL DEFAULT '',
-                valid_until TEXT NOT NULL DEFAULT '',
-                status_at BIGINT,
-                town_code TEXT NOT NULL DEFAULT '',
-                birth_province TEXT NOT NULL DEFAULT '',
-                birth_city TEXT NOT NULL DEFAULT '',
-                birth_town TEXT NOT NULL DEFAULT '',
-                archive_hash TEXT,
-                tx_hash TEXT,
-                block_number BIGINT,
-                onchain_at TIMESTAMPTZ,
-                creator_account TEXT NOT NULL
-                    CHECK (creator_account ~ '^0x[0-9a-f]{64}$'),
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                updater_account TEXT
-                    CHECK (updater_account IS NULL OR updater_account ~ '^0x[0-9a-f]{64}$'),
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                PRIMARY KEY (province_code, cid_number)
-             ) PARTITION BY LIST (province_code);
-
-             CREATE TABLE IF NOT EXISTS document (
-                row_id BIGSERIAL,
-                cid_number TEXT NOT NULL,
-                province_code TEXT NOT NULL,
-                city_code TEXT NOT NULL,
-                file_name TEXT NOT NULL,
-                document_type TEXT NOT NULL,
-                file_size BIGINT NOT NULL DEFAULT 0,
-                file_path TEXT NOT NULL,
-                file_hash TEXT NOT NULL,
-                uploader_account TEXT NOT NULL
-                    CHECK (uploader_account ~ '^0x[0-9a-f]{64}$'),
-                uploaded_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                PRIMARY KEY (province_code, row_id)
-             ) PARTITION BY LIST (province_code);
-
-             CREATE TABLE IF NOT EXISTS government (
-                cid_number TEXT NOT NULL,
-                province_code TEXT NOT NULL,
-                city_code TEXT,
-                town_code TEXT,
-                institution_code TEXT NOT NULL,
-                source_kind TEXT NOT NULL DEFAULT 'CHAIN' CHECK (source_kind IN ('CHAIN', 'MANUAL')),
-                PRIMARY KEY (province_code, cid_number)
-             ) PARTITION BY LIST (province_code);
-
-             CREATE TABLE IF NOT EXISTS account (
-                cid_number TEXT NOT NULL,
-                province_code TEXT NOT NULL,
-                city_code TEXT,
-                account_name TEXT NOT NULL,
-                account_id TEXT
-                    CHECK (account_id IS NULL OR account_id ~ '^0x[0-9a-f]{64}$'),
-                created_at TIMESTAMPTZ NOT NULL,
-                PRIMARY KEY (province_code, cid_number, account_name)
-             ) PARTITION BY LIST (province_code);
-
-             CREATE TABLE IF NOT EXISTS attachment (
-                row_id BIGSERIAL,
-                cid_number TEXT NOT NULL,
-                province_code TEXT NOT NULL,
-                city_code TEXT,
-                file_name TEXT NOT NULL,
-                doc_type TEXT NOT NULL,
-                file_size BIGINT NOT NULL DEFAULT 0,
-                file_path TEXT NOT NULL,
-                uploader_account TEXT NOT NULL
-                    CHECK (uploader_account ~ '^0x[0-9a-f]{64}$'),
-                uploaded_at TIMESTAMPTZ NOT NULL,
-                PRIMARY KEY (province_code, row_id)
-             ) PARTITION BY LIST (province_code);
-
-             CREATE TABLE IF NOT EXISTS audit (
-                row_id BIGSERIAL,
-                province_code TEXT NOT NULL,
-                city_code TEXT,
-                actor_account TEXT
-                    CHECK (actor_account IS NULL OR actor_account ~ '^0x[0-9a-f]{64}$'),
-                action_kind TEXT NOT NULL,
-                target_cid TEXT,
-                detail_json JSONB NOT NULL,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                PRIMARY KEY (province_code, row_id)
-             ) PARTITION BY LIST (province_code);
-
-             CREATE TABLE IF NOT EXISTS sequence (
-                seq_key TEXT PRIMARY KEY,
-                last_value BIGINT NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS passport (
-                passport_no TEXT PRIMARY KEY,
-                cid_number TEXT NOT NULL UNIQUE,
-                province_code TEXT NOT NULL,
-                city_code TEXT NOT NULL,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-             );
-             CREATE TABLE IF NOT EXISTS recycle (
-                pool_id TEXT PRIMARY KEY,
-                passport_no TEXT NOT NULL,
-                source_cid TEXT NOT NULL DEFAULT '',
-                deleted_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                released_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                used_at TIMESTAMPTZ,
-                used_cid TEXT
-             );
-
-             CREATE INDEX IF NOT EXISTS idx_passport_number_recycle_available
-                ON recycle(released_at, pool_id) WHERE used_at IS NULL;
-             CREATE INDEX IF NOT EXISTS idx_subjects_city
-                ON subject(province_code, city_code, record_kind, cid_number);
-             CREATE INDEX IF NOT EXISTS idx_subjects_town
-                ON subject(province_code, city_code, town_code, record_kind, cid_number);
-             CREATE INDEX IF NOT EXISTS idx_subjects_scope_created
-                ON subject(subject_kind, province_code, city_code, created_at DESC, cid_number DESC);
-             CREATE INDEX IF NOT EXISTS idx_subjects_exact_lookup
-                ON subject(subject_kind, province_code, city_code, cid_number, full_name, short_name);
-             CREATE INDEX IF NOT EXISTS idx_subjects_legal_rep
-                ON subject(province_code, representative_cid);
-             CREATE INDEX IF NOT EXISTS idx_subjects_education
-                ON subject(province_code, city_code, institution_code, education_type);
-             CREATE INDEX IF NOT EXISTS idx_citizens_scope_created
-                ON citizen(province_code, city_code, created_at DESC, row_id DESC);
-             CREATE INDEX IF NOT EXISTS idx_citizens_province_created
-                ON citizen(province_code, created_at DESC, row_id DESC);
-             CREATE INDEX IF NOT EXISTS idx_citizens_exact_lookup
-                ON citizen(province_code, city_code, cid_number, passport_no, account_id);
-             CREATE INDEX IF NOT EXISTS idx_citizens_passport_no ON citizen(passport_no);
-             CREATE INDEX IF NOT EXISTS idx_citizens_account_id
-                ON citizen(account_id) WHERE account_id IS NOT NULL;
-             CREATE INDEX IF NOT EXISTS idx_citizens_town_scope
-                ON citizen(province_code, city_code, town_code, created_at DESC, row_id DESC);
-             CREATE INDEX IF NOT EXISTS idx_citizens_birth_scope
-                ON citizen(birth_province, birth_city, birth_town, created_at DESC, row_id DESC);
-             CREATE INDEX IF NOT EXISTS idx_citizen_documents_cid
-                ON document(province_code, cid_number, uploaded_at DESC, row_id DESC);
-             CREATE INDEX IF NOT EXISTS idx_citizen_documents_type
-                ON document(province_code, cid_number, document_type);
-             CREATE INDEX IF NOT EXISTS idx_gov_city
-                ON government(province_code, city_code, institution_code);
-             CREATE INDEX IF NOT EXISTS idx_accounts_cid ON account(province_code, cid_number);
-             CREATE INDEX IF NOT EXISTS idx_docs_cid
-                ON attachment(province_code, cid_number, uploaded_at DESC);
-             CREATE INDEX IF NOT EXISTS idx_audit_scope_time
-                ON audit(province_code, city_code, created_at DESC);",
-        )
-        .map_err(|err| {
-            format!(
-                "init subject partition schema failed: {}",
-                postgres_error_text(&err)
-            )
-        })?;
-
-        for code in &genesis::cid::code::PROVINCE_CODES {
-            let province =
-                genesis::cid::code::province_code_text(code).ok_or("无效的省级分区代码")?;
-            Self::create_subject_partitions(conn, province)?;
-        }
-        Ok(())
-    }
-
-    fn create_subject_partitions(
-        conn: &mut impl postgres::GenericClient,
-        province_code: &str,
-    ) -> Result<(), String> {
-        for table in PARTITIONED_TABLES {
-            let partition_name = format!("{}{}", table, province_code.to_ascii_lowercase());
-            let sql = format!(
-                "CREATE TABLE IF NOT EXISTS {partition_name} PARTITION OF {table} \
-                 FOR VALUES IN ('{province_code}')"
-            );
-            conn.batch_execute(sql.as_str()).map_err(|err| {
-                format!(
-                    "init partition {partition_name} failed: {}",
-                    postgres_error_text(&err)
-                )
-            })?;
-        }
-        Ok(())
+        tx.commit().map_err(|e| e.to_string())
     }
 }
-
-const PHOTO_SCHEMA: &str = "
-    CREATE TABLE IF NOT EXISTS photo (
-        file_path TEXT PRIMARY KEY,
-        file_name TEXT NOT NULL,
-        mime_type TEXT NOT NULL CHECK (mime_type IN ('image/jpeg', 'image/png', 'image/webp')),
-        file_data BYTEA NOT NULL CHECK (octet_length(file_data) BETWEEN 1 AND 5242880),
-        uploader_account TEXT NOT NULL,
-        institution_cid TEXT UNIQUE,
-        created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-    );
-    CREATE INDEX IF NOT EXISTS legal_representative_photos_pending
-        ON photo(created_at) WHERE institution_cid IS NULL;
-";
 
 pub fn database_url_targets_local_host_only(database_url: &str) -> Result<bool, String> {
     let config = database_url
@@ -1064,9 +787,6 @@ pub mod embedded {
     use std::process::Command;
     use std::time::Duration;
 
-    /// 私有实例默认端口(避开系统 PG 的 5432)。 / The default port of the private instance (avoid the 5432 of the system PG).
-    /// onstate 业务库名 / 超级用户名(本机 trust 鉴权,口令为空)。 / Onstate business library name / super user name (this machine trust authentication, password is empty).
-    const PG_DB_NAME: &str = "onstate";
     const PG_SUPERUSER: &str = "postgres";
     /// 就绪探活:最多等待轮次 × 间隔。 / Ready to explore: the maximum waiting round × interval.
     const READY_MAX_ATTEMPTS: u32 = 60;
@@ -1087,8 +807,8 @@ pub mod embedded {
                 .join(format!("{name}{}", std::env::consts::EXE_SUFFIX))
         }
 
-        pub fn control(&self) -> String {
-            self.database_url_for(PG_DB_NAME)
+        pub fn maintenance(&self) -> String {
+            self.database_url_for("postgres")
         }
 
         fn database_url_for(&self, database: &str) -> String {
@@ -1145,9 +865,7 @@ pub mod embedded {
         Ok(directory)
     }
 
-    /// 确保内嵌 PG 已就绪并返回 onstate 业务库的 `DATABASE_URL`。 / Make sure that the embedded PG is ready and returns the `DATABASE_URL` of the onstate business library.
-    ///
-    /// 幂等:已 initdb 不重做;postmaster 已在跑则复用;`onstate` 库存在则跳过建库。 / Idempotent: do not rerun initdb after initialization; reuse a running postmaster; skip database creation if the onstate database already exists.
+    /// 仅启动实例并探活，启动阶段不创建任何业务数据库。
     pub fn ensure_started(config: &Config) -> Result<bool, String> {
         let data_dir = &config.data;
         let _directory = checked_pg_directory(&data_dir, true)?;
@@ -1209,9 +927,6 @@ pub mod embedded {
         // 3) 就绪探活(连 postgres 维护库)。 / 3) Ready to explore (even postgres maintenance library).
         wait_ready(config)?;
 
-        // 4) 幂等建 onstate 业务库。 / 4) Create the onstate application database idempotently.
-        ensure_database(config)?;
-
         Ok(!already_running)
     }
 
@@ -1267,7 +982,7 @@ pub mod embedded {
         let conf = data_dir.join("postgresql.conf");
         let original = std::fs::read_to_string(&conf)
             .map_err(|e| format!("read postgresql.conf failed: {e}"))?;
-        let marker = "# ── onstate 内嵌实例(Card 05)──";
+        let marker = "# ── 节点内嵌实例──";
         let retained = original
             .lines()
             .filter(|line| {
@@ -1314,27 +1029,6 @@ pub mod embedded {
             std::thread::sleep(READY_INTERVAL);
         }
         Err("embedded postgres did not become ready in time".to_string())
-    }
-
-    fn ensure_database(config: &Config) -> Result<(), String> {
-        let admin_url = config.database_url_for("postgres");
-        let mut client = postgres::Client::connect(admin_url.as_str(), postgres::NoTls)
-            .map_err(|e| format!("connect embedded postgres failed: {e}"))?;
-        let exists: bool = client
-            .query_one(
-                "SELECT EXISTS(SELECT 1 FROM pg_database WHERE datname = $1)",
-                &[&PG_DB_NAME],
-            )
-            .map_err(|e| format!("query onstate database failed: {e}"))?
-            .get(0);
-        if !exists {
-            // 库名为固定常量,无注入风险;CREATE DATABASE 不可在事务内。 / The library name is a fixed constant and there is no risk of injection; CREATE DATABASE cannot be in the transaction.
-            client
-                .batch_execute(&format!("CREATE DATABASE \"{PG_DB_NAME}\""))
-                .map_err(|e| format!("create onstate database failed: {e}"))?;
-            tracing::info!(db = PG_DB_NAME, "embedded postgres database created");
-        }
-        Ok(())
     }
 
     #[cfg(test)]
@@ -1493,7 +1187,7 @@ pub mod sql {
              ORDER BY bound_at DESC
              LIMIT 1";
         pub const LOCK_NODE_BINDING_CONN_SELECT: &str =
-            "SELECT pg_advisory_xact_lock(hashtextextended('onstate-node-binding', 0))";
+            "SELECT pg_advisory_xact_lock(hashtextextended('module-binding', 0))";
         pub const UPSERT_ACTIVE_NODE_BINDING_CONN_UPDATE: &str = "UPDATE binding
          SET state_code = 'INACTIVE'
          WHERE state_code = 'ACTIVE'";
@@ -2434,34 +2128,37 @@ pub mod sql {
             "DELETE FROM realname WHERE genesis_hash=$1 AND cid_number=$2
              AND block_number=$3 AND block_hash=$4";
     }
-    pub mod projects {
-        pub const LIST_SELECT: &str = "SELECT project_id,project_name,amount_fen,payment_mode,revision_no FROM payproject WHERE chain_genesis=$1 AND owner_cid=$2 ORDER BY project_name,project_id";
-        pub const SAVE_UPDATE: &str = "UPDATE payproject SET project_name=$4,amount_fen=$5,payment_mode=$6,revision_no=revision_no+1 WHERE chain_genesis=$1 AND owner_cid=$2 AND project_id=$3 AND revision_no=$7 RETURNING project_id,project_name,amount_fen,payment_mode,revision_no";
-        pub const SAVE_INSERT: &str = "INSERT INTO payproject(chain_genesis,owner_cid,project_id,project_name,amount_fen,payment_mode,revision_no) VALUES($1,$2,$3,$4,$5,$6,1) RETURNING project_id,project_name,amount_fen,payment_mode,revision_no";
-        pub const REQUEST_SELECT: &str = "SELECT project_id,project_name,amount_fen,payment_mode,revision_no FROM payproject WHERE chain_genesis=$1 AND owner_cid=$2 AND project_id=$3";
-    }
     pub mod receipts {
         pub const CHECKPOINT_SELECT: &str =
             "SELECT block_height,block_hash,index_version FROM paycursor WHERE chain_genesis=$1";
-        pub const INDEXED_OWNER_SELECT: &str = "SELECT DISTINCT owner_cid FROM payreceipt WHERE chain_genesis=$1 AND payment_id=$2 AND recipient_account=$3 AND block_height<$4 LIMIT 2";
+        pub const INDEXED_OWNER_SELECT: &str = "SELECT DISTINCT owner_cid FROM payreceipt WHERE chain_genesis=$1 AND payment_id=$2 AND recipient_account=$3 AND block_height<$4 AND receipt_data->'verified' = 'true'::jsonb LIMIT 2";
         pub const RECORD_BLOCK_SELECT: &str =
             "SELECT pg_advisory_xact_lock(hashtextextended($1, 0))";
-        pub const RECORD_BLOCK_SELECT_2: &str =
-            "SELECT block_height,index_version FROM paycursor WHERE chain_genesis=$1";
-        pub const RECORD_BLOCK_INSERT: &str = "INSERT INTO payreceipt(chain_genesis,owner_cid,payment_id,period_index,recipient_account,block_height,block_hash,receipt_data) VALUES($1,$2,$3,($4::text)::numeric,$5,$6,$7,$8) ON CONFLICT (chain_genesis,owner_cid,payment_id,period_index,block_height) DO UPDATE SET receipt_data=EXCLUDED.receipt_data";
+        pub const REPLAY_SELECT: &str = "SELECT owner_cid,payment_id,recipient_account,block_hash,receipt_data - 'verified'
+            FROM payreceipt WHERE chain_genesis=$1 AND block_height=$2 AND receipt_data->'verified' = 'true'::jsonb";
+        // 链级事务锁内判定原编号的归属。重扫只补核验标记，不改写回执业务内容。
+        // 身份、地址、区块或完整 JSON 不一致时影响零行，由公民付回滚整块。
+        pub const RECORD_BLOCK_INSERT: &str = "INSERT INTO payreceipt AS original
+            (chain_genesis,owner_cid,payment_id,recipient_account,block_height,block_hash,receipt_data)
+            SELECT $1,$2,$3,$4,$5,$6,$7::jsonb || '{\"verified\":true}'::jsonb
+            WHERE NOT EXISTS (
+                SELECT 1 FROM payreceipt WHERE chain_genesis=$1 AND payment_id=$3
+                AND (owner_cid<>$2 OR block_height<>$5))
+            ON CONFLICT (chain_genesis,owner_cid,payment_id,block_height) DO UPDATE
+            SET receipt_data=original.receipt_data || '{\"verified\":true}'::jsonb
+            WHERE original.recipient_account=EXCLUDED.recipient_account
+              AND original.block_hash=EXCLUDED.block_hash
+              AND original.receipt_data - 'verified' = EXCLUDED.receipt_data - 'verified'";
         pub const RECORD_BLOCK_INSERT_2: &str = "INSERT INTO paycursor(chain_genesis,block_height,block_hash,index_version) VALUES($1,$2,$3,$4)
                     ON CONFLICT (chain_genesis) DO UPDATE SET block_height=EXCLUDED.block_height,
                     block_hash=EXCLUDED.block_hash, index_version=EXCLUDED.index_version";
-        pub const LIST_SELECT: &str = "SELECT receipt_data,block_height,payment_id,period_index::text FROM (
-                SELECT DISTINCT ON (payment_id,period_index) receipt_data,block_height,payment_id,period_index
-                FROM payreceipt WHERE chain_genesis=$1 AND owner_cid=$2 AND block_height <= $3
-                    AND ($7::text IS NULL OR recipient_account = $7)
-                ORDER BY payment_id,period_index,block_height DESC
-            ) AS latest
-            WHERE ($4::bigint IS NULL OR (block_height,payment_id,period_index) < ($4,$5,($6::text)::numeric))
-            AND ($8::text = '' OR strpos(payment_id, $8) > 0
-                OR strpos(COALESCE(receipt_data->>'payer', ''), $8) > 0)
-            ORDER BY block_height DESC,payment_id DESC,period_index DESC LIMIT $9";
+        pub const LIST_SELECT: &str = "SELECT receipt_data - 'verified' AS receipt_data,block_height,payment_id
+            FROM payreceipt WHERE chain_genesis=$1 AND owner_cid=$2 AND block_height <= $3
+              AND receipt_data->'verified' = 'true'::jsonb
+              AND ($4::bigint IS NULL OR (block_height,payment_id) < ($4,$5))
+              AND ($6::text IS NULL OR recipient_account=$6)
+              AND ($7::text='' OR strpos(payment_id,$7)>0 OR strpos(receipt_data->>'payer',$7)>0)
+            ORDER BY block_height DESC,payment_id DESC LIMIT $8";
     }
     pub mod laws {
         pub const RESOLVE_INSTITUTION_CID_NUMBER_SELECT: &str = "SELECT cid_number FROM subject \

@@ -1,8 +1,8 @@
 //! 接入机构登记、岗位授权与资金用途规则。
 
 use crate::{
-    Agreements, AuthorizationId, Config, Error, InstitutionActor, Payments,
-    RecipientCid, RecipientSubject,
+    AuthorizationId, Config, Error, InstitutionActor, PaymentId, Payments, RecipientCid,
+    RecipientSubject,
 };
 use codec::Encode;
 use frame_support::ensure;
@@ -23,16 +23,17 @@ pub trait AccountPolicy<AccountId> {
     fn verify_payout_signature(account: &AccountId, message: &[u8; 32], signature: &[u8]) -> bool;
 
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_orgout(roles: u32) -> (AccountId, crate::OrgPayoutActor, crate::OrgPayout<AccountId>);
+    fn benchmark_orgout() -> (
+        alloc::vec::Vec<AccountId>,
+        crate::OrgPayoutActor,
+        crate::OrgPayout<AccountId>,
+    );
 
     #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_orgout_id() -> u128;
-
-    #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_verify_orgout(id: u128);
-
-    #[cfg(feature = "runtime-benchmarks")]
-    fn benchmark_recipient() -> (RecipientSubject, AccountId);
+    fn benchmark_approvals(
+        cid: &RecipientCid,
+        message: &[u8; 32],
+    ) -> [(AccountId, alloc::vec::Vec<u8>); 2];
 
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_personal_recipient() -> (RecipientSubject, AccountId);
@@ -41,15 +42,15 @@ pub trait AccountPolicy<AccountId> {
     fn benchmark_personal_payer() -> (RecipientCid, AccountId);
 }
 
-pub fn agreement_id<AccountId: Encode>(
+pub fn payment_id<AccountId: Encode>(
     payer: &AccountId,
     authorization_id: AuthorizationId,
-) -> [u8; 32] {
+) -> PaymentId {
     sp_io::hashing::blake2_256(&(b"citizenpay/v1", payer, authorization_id).encode())
 }
 
 /// 同一 CID 的绑定钱包共用同一个成功付款幂等键。
-pub fn cid_payment_id(cid: &RecipientCid, authorization_id: AuthorizationId) -> [u8; 32] {
+pub fn cid_payment_id(cid: &RecipientCid, authorization_id: AuthorizationId) -> PaymentId {
     sp_io::hashing::blake2_256(&(b"citizenpay/cid/v1", cid, authorization_id).encode())
 }
 
@@ -64,7 +65,7 @@ pub(crate) fn authorize<T: Config>(
     now_ms: u64,
     actor: Option<&InstitutionActor>,
     payer_cid: Option<&RecipientCid>,
-) -> Result<[u8; 32], DispatchError> {
+) -> Result<PaymentId, DispatchError> {
     ensure!(actor.is_none(), Error::<T>::PayerRestricted);
     ensure!(T::AccountPolicy::ready(), Error::<T>::Unavailable);
     ensure!(payer != recipient, Error::<T>::SelfPayment);
@@ -87,10 +88,10 @@ pub(crate) fn authorize<T: Config>(
             );
             cid_payment_id(cid, authorization_id)
         }
-        None => agreement_id(payer, authorization_id),
+        None => payment_id(payer, authorization_id),
     };
     ensure!(
-        !Agreements::<T>::contains_key(id) && !Payments::<T>::contains_key(id, 0),
+        !Payments::<T>::contains_key(id),
         Error::<T>::DuplicateAuthorization
     );
     Ok(id)

@@ -35,7 +35,7 @@
       "get"
     ],
     "handlers": [
-      "onstate::institutions::search_parent_institutions"
+      "nodeon::institutions::search_parent_institutions"
     ],
     "owner": "registry"
   },
@@ -46,7 +46,7 @@
       "post"
     ],
     "handlers": [
-      "onstate::institutions::upload_legal_representative_photo"
+      "nodeon::institutions::upload_legal_representative_photo"
     ],
     "owner": "registry"
   },
@@ -168,7 +168,7 @@
       "get"
     ],
     "handlers": [
-      "onstate::institutions::get_federal_registry"
+      "nodeon::institutions::get_federal_registry"
     ],
     "owner": "registry"
   },
@@ -179,7 +179,7 @@
       "get"
     ],
     "handlers": [
-      "onstate::audit::admin_list_audit_logs"
+      "nodeon::audit::admin_list_audit_logs"
     ],
     "owner": "registry"
   },

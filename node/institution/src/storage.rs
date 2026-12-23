@@ -262,6 +262,33 @@ pub fn entity_at(
     }
     Ok(found)
 }
+// 每家固定机构仅保留一个最终块。全局锁只保护目录，同一机构的并发查询共享一份读取。
+type Cell<T> = std::sync::Arc<std::sync::Mutex<Option<(String, T)>>>;
+pub(crate) type DisplayCache<T> = std::sync::Mutex<BTreeMap<String, Cell<T>>>;
+
+pub(crate) fn read_snapshot<T: Clone>(
+    cache: &DisplayCache<T>, cid: &str, at: &str, read: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    let entry = cache.lock().map_err(|_| "机构缓存不可用")?
+        .entry(cid.to_owned()).or_default().clone();
+    let mut cached = entry.lock().map_err(|_| "机构读取中断")?;
+    if let Some((_, value)) = cached.as_ref().filter(|(hash, _)| hash == at) {
+        return Ok(value.clone());
+    }
+    let value = read()?;
+    *cached = Some((at.to_owned(), value.clone()));
+    Ok(value)
+}
+
+// 仅供桌面展示。任职和激活状态共用同一快照，签名和权限校验仍走实时查询。
+pub(crate) fn display_roles(cid: &str, at: &str) -> Result<Option<InstitutionRolesState>, String> {
+    static CACHE: DisplayCache<Option<InstitutionRolesState>> = std::sync::Mutex::new(BTreeMap::new());
+    if crate::registry::find_institution(cid).is_none() {
+        return fetch_roles_at(cid, at);
+    }
+    read_snapshot(&CACHE, cid, at, || fetch_roles_at(cid, at))
+}
+
 pub fn fetch_roles(cid: &str) -> Result<Option<InstitutionRolesState>, String> {
     let at = nodeclient::query::fetch_finalized_head()?;
     fetch_roles_at(cid, &at)

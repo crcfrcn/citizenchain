@@ -1,6 +1,5 @@
 //! 启动和监督链上中国宿主进程，接收实际HTTPS监听地址。 / Start and supervise the Chinese host process on the chain to receive the actual HTTPS listening address.
 
-#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 // 测试断言失败必须立即终止；保留带上下文的 unwrap/expect，生产构建不受此豁免影响。 / Test assertions failure must be terminated immediately; keep unwrap/expect with context, and the production construction is not affected by this exemption.
 #![cfg_attr(test, allow(clippy::expect_used, clippy::unwrap_used))]
 #![warn(missing_docs)]
@@ -262,7 +261,7 @@ fn apply_onstate_env(app: &AppHandle, cmd: &mut Command) -> Result<(), String> {
     let (Some(res), Some(_)) = (resources, pg_bin_dir) else {
         return Ok(());
     };
-    cmd.env("ONSTATE_CHINA_DB", res.join("china.sqlite"));
+    cmd.env("CITIZENCHAIN_CHINA_DB", res.join("china.sqlite"));
     cmd.env(
         "ONSTATE_FRONTEND_DIST",
         res.join("onstate-frontend").join("dist"),
@@ -659,13 +658,13 @@ pub(crate) fn start_defaults(app: &AppHandle, epoch: u64, enabled: &std::collect
 pub(crate) fn listen_for_install(app: AppHandle) -> Result<(), String> {
     let root = nodedesktop::security::national_data_dir(&app)?.join("onstate/packages");
     for id in std::iter::once("onstate").chain(MODULES.map(|(id, _, _)| id)) {
-        crate::onapp::listen_for_module_install(app.clone(), id.into(), root.join(id), install_module)?;
+        crate::on::listen_for_module_install(app.clone(), id.into(), root.join(id), install_module)?;
     }
     Ok(())
 }
 
 pub(crate) fn install_module(app: &AppHandle, id: &str, version: &str) -> Result<(), String> {
-    let version = crate::onapp::version_dir(version)?;
+    let version = crate::on::version_dir(version)?;
     let epoch = crate::on::node_epoch();
     if !crate::on::current(epoch) {
         return Err("公民链节点尚未就绪".into());

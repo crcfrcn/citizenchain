@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
     Json,
 };
-use onstate::{
+use nodeon::{
     api_error,
     authentication::login::{registry_commissioner_context, require_admin_any},
     response::ApiResponse,
@@ -42,7 +42,7 @@ impl City {
         {
             return Err(Error::bad("省市代码无效"));
         }
-        if !onstate::cid::china::provinces().iter().any(|province| {
+        if !nodeon::cid::china::provinces().iter().any(|province| {
             province.province_code == self.province_code
                 && province
                     .cities
@@ -57,7 +57,7 @@ impl City {
         if town.len() != 3
             || !town.bytes().all(|n| n.is_ascii_digit())
             || town == "000"
-            || !onstate::cid::china::town_exists(&self.province_code, &self.city_code, town)
+            || !nodeon::cid::china::town_exists(&self.province_code, &self.city_code, town)
         {
             return Err(Error::bad("镇代码无效"));
         }
@@ -564,7 +564,7 @@ fn center_db(city: &City) -> Result<Connection, Error> {
 fn require_federal_center(state: &AppState) -> Result<(), Error> {
     use genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
     central()?;
-    let binding = onstate::authentication::repo::active_node_binding(&state.db)
+    let binding = nodeon::authentication::repo::active_node_binding(&state.db)
         .map_err(|_| Error::unavailable())?;
     if binding.is_some_and(|binding| binding.institution_cid_number == FEDERAL_REGISTRY_CID) {
         Ok(())
@@ -877,7 +877,7 @@ pub(crate) mod handler {
         if !may_write_city(&ctx.institution_cid_number, &edit.city) {
             return Err(Error::forbidden().into_response());
         }
-        onstate::authentication::passkey::require_passkey_assertion(
+        nodeon::authentication::passkey::require_passkey_assertion(
             &state,
             &headers,
             &ctx.account_id,
@@ -1133,7 +1133,7 @@ mod tests {
     }
 
     fn city() -> City {
-        let first = onstate::cid::china::provinces()
+        let first = nodeon::cid::china::provinces()
             .iter()
             .find_map(|p| {
                 p.cities
@@ -1149,7 +1149,7 @@ mod tests {
     }
 
     fn record(city: &City, code: u16) -> Change {
-        let town = onstate::cid::china::provinces()
+        let town = nodeon::cid::china::provinces()
             .iter()
             .find(|p| p.province_code == city.province_code)
             .unwrap()

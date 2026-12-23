@@ -1,0 +1,82 @@
+# 节点与两个浏览器宿主共享的工作台能力。独立模块不链接桌面启动器。
+[package]
+name = "nodeon"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+autotests = false
+
+[lints]
+workspace = true
+
+[features]
+node-passkey = ["dep:webauthn-rs"]
+test-support = []
+
+[dependencies]
+offbank = { path = "../../runtime/trade/offbank", default-features = true }
+sp-runtime = { workspace = true, default-features = true }
+axum-server = { version = "=0.8.0", features = ["tls-rustls-no-provider"] }
+uuid = { version = "1", features = ["v4", "v5", "serde"] }
+base64 = "=0.22.1"
+onpsql = { path = "../../crates/onpsql" }
+private = { path = "../../crates/private" }
+codec = { workspace = true, default-features = true }
+frame-system = { workspace = true, default-features = true }
+genesis = { path = "../../runtime/genesis" }
+manage = { path = "../../runtime/govern/manage", default-features = true }
+hex = "=0.4.3"
+identity = { path = "../../runtime/other/identity", default-features = true }
+reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "query", "rustls"] }
+rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std"] }
+runtime = { workspace = true, default-features = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, default-features = true, features = ["raw_value"] }
+sp-core = { workspace = true, default-features = true }
+sp-crypto-hashing = { workspace = true, default-features = true }
+tokio = { workspace = true, default-features = true, features = ["macros", "rt-multi-thread", "time", "signal", "sync", "net", "io-util"] }
+zeroize = "=1.9.0"
+axum = { version = "=0.8.9", features = ["multipart"] }
+rcgen = { version = "=0.13.2", default-features = false, features = ["ring", "pem", "x509-parser"] }
+instant-acme = { version = "=0.8.5", default-features = false, features = ["ring"] }
+rpassword = "=7.5.4"
+bytes = "1"
+http-body-util = "0.1"
+webpki-roots = "1"
+x509-parser = { version = "0.16", default-features = false, features = ["verify"] }
+time = "0.3"
+tower = { version = "=0.5.3", features = ["util"] }
+tower-http = { version = "0.6", features = ["cors", "fs"] }
+chrono = { version = "0.4", features = ["serde"] }
+bs58 = "=0.5.1"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+postgres = { version = "0.19", features = ["with-chrono-0_4", "with-serde_json-1"] }
+rusqlite = { version = "0.32", features = ["bundled"] }
+blake2 = "=0.10.6"
+sha2 = "=0.10.9"
+schnorrkel = "=0.11.5"
+twox-hash = "=2.1.4"
+subxt = { version = "0.43.1", default-features = false, features = ["jsonrpsee", "native"] }
+libc = "0.2"
+dashmap = "6.1"
+async-trait = "=0.1.92"
+qr-protocol = { path = "../../crates/protocol" } # 仓库级 QR_V1 协议真源 / Repository-level QR_V1 protocol true source
+entitybase = { path = "../../runtime/entity/entitybase" }
+webauthn-rs = { version = "0.5.5", features = ["danger-allow-state-serialisation"], optional = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+system-configuration = "=0.7.0"
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+if-addrs = "=0.15.0"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_NetworkManagement_IpHelper", "Win32_NetworkManagement_Ndis", "Win32_Networking_WinSock"] }
+
+[dev-dependencies]
+webauthn-rs = { version = "0.5.5", features = ["danger-allow-state-serialisation"] }
+webauthn-authenticator-rs = { version = "0.5.5", features = ["softpasskey"] }
+legislation = { path = "../../runtime/public/legislation" }
+frame-support = { workspace = true, default-features = true }

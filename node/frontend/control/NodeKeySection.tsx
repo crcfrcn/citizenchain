@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 始终展示本机节点配置状态，按有效岗位授权和设备密码管理密钥导入。 / Always display the configuration status of the local node and import it according to the valid job authorization and device password management key.
@@ -197,8 +198,8 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
           {saving && pendingAction === 'onstate' ? t("上传中...") : t("上传私钥")}
         </button>
       </div>
-      {hostKeyStatus.error && <p className="section-inline-error">{t(hostKeyStatus.error)}</p>}
-      {!pendingAction && error && <p className="section-inline-error">{t(error ?? '')}</p>}
+      {hostKeyStatus.error && <WindowNotice>{t(hostKeyStatus.error)}</WindowNotice>}
+      {!pendingAction && error && <WindowNotice>{t(error ?? '')}</WindowNotice>}
 
       {pendingAction && (
         <div className="unlock-modal-mask" onClick={closePasswordModal}>
@@ -212,7 +213,7 @@ export function NodeKeySection({ canManage, nodeKey, onUpdated, onApplied }: Pro
               placeholder={t("请输入设备开机密码")}
               disabled={saving || !canManage}
             />
-            {error && <p className="section-inline-error">{t(error ?? '')}</p>}
+            {error && <WindowNotice>{t(error ?? '')}</WindowNotice>}
             <div className="unlock-modal-actions">
               <button onClick={closePasswordModal} disabled={saving || !canManage}>{t("取消")}</button>
               <button onClick={uploadKey} disabled={saving || !canManage}>

@@ -13,7 +13,7 @@ pub(crate) mod chain_read {
     use codec::{Decode, DecodeAll, Encode};
     use subxt::dynamic;
 
-    use onstate::chain_url;
+    use nodeon::chain_url;
 
     #[derive(Decode, Encode)]
     struct RoleSubjectMirror {
@@ -240,7 +240,7 @@ pub(crate) mod chain_read {
                 return Err("代表冻结人员不是规范公民CID".into());
             }
             let person = String::from_utf8(person).map_err(|_| "冻结人员CID非UTF-8")?;
-            let identity = onstate::chain_identity::read_citizen_identity_at(&person, Some(at)).await?;
+            let identity = nodeon::chain_identity::read_citizen_identity_at(&person, Some(at)).await?;
             let account_id = identity
                 .active_binding()
                 .map(|a| format!("0x{}", hex::encode(a)));
@@ -288,9 +288,9 @@ pub(crate) mod handler {
     use tokio::sync::Mutex;
 
     use crate::{api_error, AppState};
-    use onstate::authentication::repo;
-    use onstate::chain_runtime::identity_from_binding_parts;
-    use onstate::response::ApiResponse;
+    use nodeon::authentication::repo;
+    use nodeon::chain_runtime::identity_from_binding_parts;
+    use nodeon::response::ApiResponse;
 
     use super::model::DisplayBoard;
     use super::service;
@@ -495,8 +495,8 @@ pub(crate) mod service {
     use std::collections::HashMap;
 
     use crate::chain_read_proposal::{fetch_proposal_state_at, LegProposalState};
-    use onstate::chain_runtime::NodeInstitutionIdentity;
-    use onstate::institutions::fetch_active_assignments_onchain;
+    use nodeon::chain_runtime::NodeInstitutionIdentity;
+    use nodeon::institutions::fetch_active_assignments_onchain;
 
     use super::chain_read::{
         fetch_active_proposal_ids, fetch_frozen_seats, fetch_representative_ballots, BallotKey,
@@ -517,12 +517,12 @@ pub(crate) mod service {
         short_name: Option<String>,
         scope_label: String,
     ) -> Result<DisplayBoard, String> {
-        let at = onstate::chain_runtime::finalized_block_hash().await?;
+        let at = nodeon::chain_runtime::finalized_block_hash().await?;
         let roster = fetch_active_assignments_onchain(identity)
             .await?
             .unwrap_or_default();
         // FRG 是唯一机构身份；其任职地域不产生立法提案。 / FRG is the only institutional identity; its area of office does not produce legislative proposals.
-        let active_ids = if onstate::chain_runtime::is_tier1_registry(&institution_code) {
+        let active_ids = if nodeon::chain_runtime::is_tier1_registry(&institution_code) {
             Vec::new()
         } else {
             fetch_active_proposal_ids(&identity.cid_number, at).await?

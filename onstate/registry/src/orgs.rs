@@ -9,8 +9,8 @@ pub(crate) mod government {
 
     pub(crate) mod chain_audit {
         //! 注册局显式全量目录验收，启动抽样由平台负责。 / The registration bureau explicitly accepts the full catalog, and the platform is responsible for the start-up sampling.
-        use onstate::audit_runtime::catalog::{audit_one, constant_institutions, names_match, AuditError};
-        use onstate::chain_runtime;
+        use nodeon::audit_runtime::catalog::{audit_one, constant_institutions, names_match, AuditError};
+        use nodeon::chain_runtime;
         use std::collections::BTreeMap;
         pub(crate) fn full_audit_blocking() -> Result<(), String> {
             let rt = tokio::runtime::Runtime::new().map_err(|e| format!("audit runtime: {e}"))?;
@@ -89,11 +89,11 @@ pub(crate) mod government {
         };
 
         use crate::*;
-        use onstate::authentication::login::require_admin_any;
-        use onstate::authorization::get_visible_scope;
-        use onstate::cid::china::{city_code_by_name, province_code_by_name, town_code_by_name};
-        use onstate::institutions::InstitutionListRow;
-        use onstate::response::ApiResponse;
+        use nodeon::authentication::login::require_admin_any;
+        use nodeon::authorization::get_visible_scope;
+        use nodeon::cid::china::{city_code_by_name, province_code_by_name, town_code_by_name};
+        use nodeon::institutions::InstitutionListRow;
+        use nodeon::response::ApiResponse;
 
         // 注册局原辖区查询参数。 / Query parameters of the original jurisdiction of the registry.
 
@@ -140,7 +140,7 @@ pub(crate) mod government {
                 Ok(v) => v,
                 Err(resp) => return resp,
             };
-            if let Err(resp) = onstate::authorization::rules::ensure_registry_admin(&ctx) {
+            if let Err(resp) = nodeon::authorization::rules::ensure_registry_admin(&ctx) {
                 return resp;
             }
             let scope = get_visible_scope(&ctx);
@@ -185,7 +185,7 @@ pub(crate) mod government {
             let province = scope.select_province(query.province_name.as_deref());
             let province_names: Vec<_> = match province {
                 Some(name) => vec![name],
-                None if scope.nationwide => onstate::cid::china::provinces().iter().map(|province| province.province_name).collect(),
+                None if scope.nationwide => nodeon::cid::china::provinces().iter().map(|province| province.province_name).collect(),
                 None => scope.provinces.iter().map(String::as_str).collect(),
             };
             let Some(province_codes) = province_names.iter().map(|name| province_code_by_name(name))
@@ -240,7 +240,7 @@ pub(crate) mod government {
         //! 注册局辖区内公权机构列表查询；公共投影由平台提供。 / Query the list of public authorities within the jurisdiction of the Registry Bureau; public projection is provided by the platform.
         use crate::*;
         use axum::response::{IntoResponse, Response};
-        use onstate::indexer::db::government::{chain_projection_ready, current_chain_projection_version};
+        use nodeon::indexer::db::government::{chain_projection_ready, current_chain_projection_version};
         pub(crate) fn list_official(
             state: &AppState,
             registrar: &str,
@@ -257,7 +257,12 @@ pub(crate) mod government {
                 .as_deref()
                 .map(str::trim)
                 .filter(|v| !v.is_empty());
-            let mut page = match state.db.list_official_institutions_scope(
+            // 公开目录在联邦索引内按已核验的辖区过滤，市级登记和写入仍使用当前注册局。
+            let index = match state.db.public_index() {
+                Ok(index) => index,
+                Err(_) => return api_error(StatusCode::SERVICE_UNAVAILABLE, 1004, "公开机构目录暂不可用"),
+            };
+            let mut page = match index.list_official_institutions_scope(
                 province_codes,
                 city_code,
                 town_code,
@@ -282,10 +287,10 @@ pub(crate) mod government {
                 }
                 item.can_manage_registration = Some(item.registrar_cid_number.as_deref() == Some(registrar));
             }
-            page.manifest_version = current_chain_projection_version(&state.db);
+            page.manifest_version = current_chain_projection_version(&index);
             page.catalog_status = Some("OK".to_string());
             if page.items.is_empty() {
-                match chain_projection_ready(&state.db) {
+                match chain_projection_ready(&index) {
                     Ok(false) => {
                         return api_error(
                             StatusCode::CONFLICT,
@@ -327,8 +332,8 @@ pub(crate) mod private {
         };
         use crate::institutions::private::participants::{ParticipantRole, ASSOCIATION_ROLES};
         use crate::institutions::registration::{self, ListInstitutionQuery};
-        use onstate::institutions::CreateInstitutionInput;
-        use onstate::AppState;
+        use nodeon::institutions::CreateInstitutionInput;
+        use nodeon::AppState;
 
         #[derive(Debug, Clone, Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -368,7 +373,7 @@ pub(crate) mod private {
             Json(mut input): Json<CreateInstitutionInput>,
         ) -> Response {
             if let Err(msg) = lock_input(&mut input) {
-                return onstate::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
+                return nodeon::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
             }
             registration::create_private_institution(state, headers, input).await
         }
@@ -389,7 +394,7 @@ pub(crate) mod private {
         use serde::{Deserialize, Serialize};
 
         use crate::institutions::private::participants::ParticipantRole;
-        use onstate::institutions::CreateInstitutionInput;
+        use nodeon::institutions::CreateInstitutionInput;
 
         /// 私权机构业务类型。 / Business type of private rights institutions.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -406,24 +411,24 @@ pub(crate) mod private {
         impl PrivateType {
             pub(crate) fn from_str(value: &str) -> Option<Self> {
                 match value.trim() {
-                    onstate::institutions::PRIVATE_TYPE_SOLE => Some(Self::Sole),
-                    onstate::institutions::PRIVATE_TYPE_PARTNERSHIP => Some(Self::Partnership),
-                    onstate::institutions::PRIVATE_TYPE_COMPANY => Some(Self::Company),
-                    onstate::institutions::PRIVATE_TYPE_CORPORATION => Some(Self::Corporation),
-                    onstate::institutions::PRIVATE_TYPE_WELFARE => Some(Self::Welfare),
-                    onstate::institutions::PRIVATE_TYPE_ASSOCIATION => Some(Self::Association),
+                    nodeon::institutions::PRIVATE_TYPE_SOLE => Some(Self::Sole),
+                    nodeon::institutions::PRIVATE_TYPE_PARTNERSHIP => Some(Self::Partnership),
+                    nodeon::institutions::PRIVATE_TYPE_COMPANY => Some(Self::Company),
+                    nodeon::institutions::PRIVATE_TYPE_CORPORATION => Some(Self::Corporation),
+                    nodeon::institutions::PRIVATE_TYPE_WELFARE => Some(Self::Welfare),
+                    nodeon::institutions::PRIVATE_TYPE_ASSOCIATION => Some(Self::Association),
                     _ => None,
                 }
             }
 
             pub(crate) fn as_code(self) -> &'static str {
                 match self {
-                    Self::Sole => onstate::institutions::PRIVATE_TYPE_SOLE,
-                    Self::Partnership => onstate::institutions::PRIVATE_TYPE_PARTNERSHIP,
-                    Self::Company => onstate::institutions::PRIVATE_TYPE_COMPANY,
-                    Self::Corporation => onstate::institutions::PRIVATE_TYPE_CORPORATION,
-                    Self::Welfare => onstate::institutions::PRIVATE_TYPE_WELFARE,
-                    Self::Association => onstate::institutions::PRIVATE_TYPE_ASSOCIATION,
+                    Self::Sole => nodeon::institutions::PRIVATE_TYPE_SOLE,
+                    Self::Partnership => nodeon::institutions::PRIVATE_TYPE_PARTNERSHIP,
+                    Self::Company => nodeon::institutions::PRIVATE_TYPE_COMPANY,
+                    Self::Corporation => nodeon::institutions::PRIVATE_TYPE_CORPORATION,
+                    Self::Welfare => nodeon::institutions::PRIVATE_TYPE_WELFARE,
+                    Self::Association => nodeon::institutions::PRIVATE_TYPE_ASSOCIATION,
                 }
             }
 
@@ -595,8 +600,8 @@ pub(crate) mod private {
         };
         use crate::institutions::private::participants::{ParticipantRole, COMPANY_ROLES};
         use crate::institutions::registration::{self, ListInstitutionQuery};
-        use onstate::institutions::CreateInstitutionInput;
-        use onstate::AppState;
+        use nodeon::institutions::CreateInstitutionInput;
+        use nodeon::AppState;
 
         #[derive(Debug, Clone, Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -636,7 +641,7 @@ pub(crate) mod private {
             Json(mut input): Json<CreateInstitutionInput>,
         ) -> Response {
             if let Err(msg) = lock_input(&mut input) {
-                return onstate::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
+                return nodeon::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
             }
             registration::create_private_institution(state, headers, input).await
         }
@@ -667,8 +672,8 @@ pub(crate) mod private {
         };
         use crate::institutions::private::participants::{ParticipantRole, CORPORATION_ROLES};
         use crate::institutions::registration::{self, ListInstitutionQuery};
-        use onstate::institutions::CreateInstitutionInput;
-        use onstate::AppState;
+        use nodeon::institutions::CreateInstitutionInput;
+        use nodeon::AppState;
 
         #[derive(Debug, Clone, Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -710,7 +715,7 @@ pub(crate) mod private {
             Json(mut input): Json<CreateInstitutionInput>,
         ) -> Response {
             if let Err(msg) = lock_input(&mut input) {
-                return onstate::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
+                return nodeon::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
             }
             registration::create_private_institution(state, headers, input).await
         }
@@ -810,8 +815,8 @@ pub(crate) mod private {
         };
         use crate::institutions::private::participants::{ParticipantRole, PARTNERSHIP_ROLES};
         use crate::institutions::registration::{self, ListInstitutionQuery};
-        use onstate::institutions::CreateInstitutionInput;
-        use onstate::AppState;
+        use nodeon::institutions::CreateInstitutionInput;
+        use nodeon::AppState;
 
         /// 合伙企业特有资料边界。 / The unique information boundary of the partnership.
         #[derive(Debug, Clone, Serialize)]
@@ -869,7 +874,7 @@ pub(crate) mod private {
             Json(mut input): Json<CreateInstitutionInput>,
         ) -> Response {
             if let Err(msg) = lock_input(&mut input) {
-                return onstate::api_error(StatusCode::BAD_REQUEST, 1001, msg);
+                return nodeon::api_error(StatusCode::BAD_REQUEST, 1001, msg);
             }
             registration::create_private_institution(state, headers, input).await
         }
@@ -900,8 +905,8 @@ pub(crate) mod private {
         };
         use crate::institutions::private::participants::{ParticipantRole, SOLE_ROLES};
         use crate::institutions::registration::{self, ListInstitutionQuery};
-        use onstate::institutions::CreateInstitutionInput;
-        use onstate::AppState;
+        use nodeon::institutions::CreateInstitutionInput;
+        use nodeon::AppState;
 
         /// 个体经营特有资料边界。 / Self-employed people have unique information boundaries.
         #[derive(Debug, Clone, Serialize)]
@@ -949,7 +954,7 @@ pub(crate) mod private {
             Json(mut input): Json<CreateInstitutionInput>,
         ) -> Response {
             if let Err(msg) = lock_input(&mut input) {
-                return onstate::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
+                return nodeon::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
             }
             registration::create_private_institution(state, headers, input).await
         }
@@ -980,8 +985,8 @@ pub(crate) mod private {
         };
         use crate::institutions::private::participants::WELFARE_ROLES;
         use crate::institutions::registration::{self, ListInstitutionQuery};
-        use onstate::institutions::CreateInstitutionInput;
-        use onstate::AppState;
+        use nodeon::institutions::CreateInstitutionInput;
+        use nodeon::AppState;
 
         #[derive(Debug, Clone, Serialize)]
         #[serde(rename_all = "camelCase")]
@@ -1024,7 +1029,7 @@ pub(crate) mod private {
             Json(mut input): Json<CreateInstitutionInput>,
         ) -> Response {
             if let Err(msg) = lock_input(&mut input) {
-                return onstate::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
+                return nodeon::api_error(axum::http::StatusCode::BAD_REQUEST, 1001, msg);
             }
             registration::create_private_institution(state, headers, input).await
         }
@@ -1054,11 +1059,11 @@ pub(crate) mod registration {
     use crate::citizens::chain_identity::{IdentityOperations, ensure_record_in_admin_scope};
     use crate::*;
     use entitybase::institution_name::{Field as NameField, Scope as NameScope};
-    use onstate::authentication::login::{AdminAuthContext, require_admin_any};
-    use onstate::authorization::get_visible_scope;
-    use onstate::chain_runtime::InstitutionNameConflicts;
-    use onstate::cid::china::{city_code_by_name, province_code_by_name};
-    use onstate::institutions::{CreateInstitutionInput, InstitutionListFilter, InstitutionListRow};
+    use nodeon::authentication::login::{AdminAuthContext, require_admin_any};
+    use nodeon::authorization::get_visible_scope;
+    use nodeon::chain_runtime::InstitutionNameConflicts;
+    use nodeon::cid::china::{city_code_by_name, province_code_by_name};
+    use nodeon::institutions::{CreateInstitutionInput, InstitutionListFilter, InstitutionListRow};
     use genesis::cid::{code, number};
 
     pub(crate) async fn create_institution(
@@ -1106,7 +1111,7 @@ pub(crate) mod registration {
         headers: &HeaderMap,
     ) -> Result<AdminAuthContext, Response> {
         let ctx = require_admin_any(state, headers)?;
-        onstate::authentication::login::registry_commissioner_context(state, &ctx, None).await
+        nodeon::authentication::login::registry_commissioner_context(state, &ctx, None).await
     }
 
     async fn registration_actor(
@@ -1115,7 +1120,7 @@ pub(crate) mod registration {
         target: &str,
         institution: code::InstitutionCode,
     ) -> Result<AdminAuthContext, Response> {
-        let candidates = onstate::authentication::login::registry_commissioner_context(state, ctx, None).await?;
+        let candidates = nodeon::authentication::login::registry_commissioner_context(state, ctx, None).await?;
         candidates.roles.iter().find_map(|role| {
             entitybase::roles::registry_role_in_scope(
                 ctx.institution_cid_number.as_bytes(), role.code.as_bytes(), target.as_bytes(), institution,
@@ -1199,7 +1204,7 @@ pub(crate) mod registration {
                 "公权任职必须使用公民身份CID号"
             }));
         }
-        let identity = onstate::chain_identity::read_citizen_identity_at(cid, block_hash)
+        let identity = nodeon::chain_identity::read_citizen_identity_at(cid, block_hash)
             .await
             .map_err(chain_read_error)?;
         if identity.active_binding().is_none() {
@@ -1273,8 +1278,8 @@ pub(crate) mod registration {
             let (code, is_private) = registration_kind(&query.institution, parent)?;
             let code_text =
                 code::institution_code_text(&code).ok_or_else(|| registration_error("机构类型无效"))?;
-            let target = onstate::cid::generator::generate_cid_number(
-                onstate::cid::generator::GenerateCidInput {
+            let target = nodeon::cid::generator::generate_cid_number(
+                nodeon::cid::generator::GenerateCidInput {
                     seed: "registration-person-lookup",
                     p1: if is_private { "1" } else { "0" },
                     province_name: province,
@@ -1372,7 +1377,7 @@ pub(crate) mod registration {
                             "机构所在地不在当前岗位辖区",
                         ));
                     }
-                    let province_code = onstate::cid::china::province_code_by_name(province)
+                    let province_code = nodeon::cid::china::province_code_by_name(province)
                         .and_then(|value| value.as_bytes().try_into().ok())
                         .ok_or_else(|| registration_error("所在省无效"))?;
                     let city_code = city_code_by_name(province, city)
@@ -1385,7 +1390,7 @@ pub(crate) mod registration {
             };
             let (entries, available) = super::directory::lookup(name);
             let conflicts =
-                onstate::chain_runtime::institution_name_conflicts_at(&[(field, name)], scope, None)
+                nodeon::chain_runtime::institution_name_conflicts_at(&[(field, name)], scope, None)
                     .await
                     .map_err(chain_read_error)?;
             if let InstitutionNameConflicts::Checked(fields) = conflicts {
@@ -1394,7 +1399,7 @@ pub(crate) mod registration {
             let entries = if available {
                 entries
             } else {
-                onstate::chain_runtime::read_institution_directory()
+                nodeon::chain_runtime::read_institution_directory()
                     .await
                     .map_err(chain_read_error)?
             };
@@ -1419,9 +1424,9 @@ pub(crate) mod registration {
         allow_private: bool,
     ) -> Result<serde_json::Value, Response> {
         use codec::Encode;
-        use onstate::authentication::passkey;
-        use onstate::cid::generator::{GenerateCidInput, generate_cid_number};
-        use onstate::institutions::{
+        use nodeon::authentication::passkey;
+        use nodeon::cid::generator::{GenerateCidInput, generate_cid_number};
+        use nodeon::institutions::{
             InstitutionChainSignRequest, build_chain_sign_output, chain_action_code,
         };
         let ctx = require_registration_permission(state, headers).await?;
@@ -1448,7 +1453,7 @@ pub(crate) mod registration {
         let (code, is_private) = registration_kind(&input.institution, parent)?;
         let code_text =
             code::institution_code_text(&code).ok_or_else(|| registration_error("机构类型无效"))?;
-        let subject_property = onstate::institutions::Institution::subject_property_for_code(code_text)
+        let subject_property = nodeon::institutions::Institution::subject_property_for_code(code_text)
             .map_err(|_| registration_error("机构主体属性无效"))?;
         if input.subject_property.trim() != subject_property {
             return Err(registration_error("机构主体属性与机构类型不一致"));
@@ -1503,7 +1508,7 @@ pub(crate) mod registration {
         let ctx = registration_actor(state, &ctx, &cid, code).await?;
         let role = ctx.role().ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "岗位已失效"))?;
         let passkey = passkey::require_passkey_assertion(state, headers, &ctx.account_id)?;
-        let block_hash = onstate::chain_runtime::finalized_block_hash()
+        let block_hash = nodeon::chain_runtime::finalized_block_hash()
             .await
             .map_err(chain_read_error)?;
         let person =
@@ -1535,7 +1540,7 @@ pub(crate) mod registration {
                 input.full_name_en.as_deref().unwrap_or_default().trim(),
             ),
         ];
-        let conflict = match onstate::chain_runtime::institution_name_conflicts_at(
+        let conflict = match nodeon::chain_runtime::institution_name_conflicts_at(
             &full_names,
             scope,
             Some(block_hash),
@@ -1552,7 +1557,7 @@ pub(crate) mod registration {
                 ));
             }
             InstitutionNameConflicts::Legacy => {
-                let directory = onstate::chain_runtime::read_institution_names_at(block_hash)
+                let directory = nodeon::chain_runtime::read_institution_names_at(block_hash)
                     .await
                     .map_err(chain_read_error)?;
                 full_names
@@ -1576,7 +1581,7 @@ pub(crate) mod registration {
             .map(str::trim)
             .filter(|name| !name.is_empty())
             .map(|name| {
-                onstate::cid::china::town_code_by_name(province, city, name)
+                nodeon::cid::china::town_code_by_name(province, city, name)
                     .ok_or_else(|| registration_error("所在镇无效"))
             })
             .transpose()?
@@ -1591,7 +1596,7 @@ pub(crate) mod registration {
             return Err(registration_error("市镇公权机构须由属地市注册局登记"));
         }
         let registration = entitybase::institution_governance::NewInstitutionRegistration {
-            initial: onstate::institutions::initial_institution_roles(
+            initial: nodeon::institutions::initial_institution_roles(
                 input.initial_system_administrators,
                 input.initial_account_administrators,
                 input.initial_roles,
@@ -1606,7 +1611,7 @@ pub(crate) mod registration {
             },
         };
         let pallet = if is_private { 31 } else { 30 };
-        let available = onstate::chain_runtime::institution_registration_available(pallet)
+        let available = nodeon::chain_runtime::institution_registration_available(pallet)
             .await
             .map_err(|error| {
                 tracing::warn!(%error, "registration runtime metadata unavailable");
@@ -1657,18 +1662,18 @@ pub(crate) mod registration {
 
     pub(crate) async fn commit_registration(
         db: &Db,
-        session: &onstate::transactions::session::ChainSignSession,
-        lease: &onstate::transactions::session::SessionLease,
-        finalized: &onstate::chain_submit::FinalizedChainSubmit,
+        session: &nodeon::transactions::session::ChainSignSession,
+        lease: &nodeon::transactions::session::SessionLease,
+        finalized: &nodeon::chain_submit::FinalizedChainSubmit,
     ) -> Result<Option<serde_json::Value>, Response> {
         async fn resolve(
-            session: &onstate::transactions::session::ChainSignSession,
+            session: &nodeon::transactions::session::ChainSignSession,
             hash: [u8; 32],
         ) -> Result<
             (
-                onstate::institutions::Institution,
+                nodeon::institutions::Institution,
                 String,
-                Vec<onstate::chain_runtime::OnChainInstitutionAccount>,
+                Vec<nodeon::chain_runtime::OnChainInstitutionAccount>,
             ),
             String,
         > {
@@ -1678,26 +1683,26 @@ pub(crate) mod registration {
             let actor = session.context["origin_institution_cid"]
                 .as_str()
                 .ok_or("registration actor missing")?;
-            let actual = onstate::chain_runtime::institution_registrar_at(cid, Some(hash)).await?;
+            let actual = nodeon::chain_runtime::institution_registrar_at(cid, Some(hash)).await?;
             if actual.as_deref() != Some(actor) {
                 return Err("finalized institution registrar mismatch".into());
             }
-            let info = onstate::chain_runtime::institution_lookup_at(cid, Some(hash))
+            let info = nodeon::chain_runtime::institution_lookup_at(cid, Some(hash))
                 .await?
                 .ok_or("finalized institution record missing")?;
-            let accounts = onstate::chain_runtime::read_finalized_registration_accounts(
+            let accounts = nodeon::chain_runtime::read_finalized_registration_accounts(
                 cid,
                 &info.institution_code,
                 hash,
             )
             .await?;
-            let mut chain = onstate::institutions::chain_institution_from_lookup(cid, info)?;
+            let mut chain = nodeon::institutions::chain_institution_from_lookup(cid, info)?;
             chain.is_private = session.call_data.first() == Some(&31);
-            let scope = onstate::institutions::NodeScope {
+            let scope = nodeon::institutions::NodeScope {
                 province_code: chain.province_code.clone(),
                 city_code: chain.city_code.clone(),
             };
-            let mut row = onstate::institutions::merge_institution_record(
+            let mut row = nodeon::institutions::merge_institution_record(
                 &chain,
                 None,
                 &scope,
@@ -1720,13 +1725,13 @@ pub(crate) mod registration {
         }
         let result = async {
             let (row, registrar, accounts) = resolve(session, finalized.block_hash).await?;
-            onstate::transactions::handler::commit_projection(
+            nodeon::transactions::handler::commit_projection(
                 db,
                 session,
                 lease,
                 &finalized.tx_hash,
                 move |tx| {
-                    onstate::Db::persist_registered_institution(
+                    nodeon::Db::persist_registered_institution(
                         tx, &row, &registrar, &accounts,
                     )?;
                     Ok(None)
@@ -1783,7 +1788,7 @@ pub(crate) mod registration {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = onstate::authorization::rules::ensure_registry_admin(&ctx) {
+        if let Err(resp) = nodeon::authorization::rules::ensure_registry_admin(&ctx) {
             return resp;
         }
         let scope = get_visible_scope(&ctx);
@@ -1840,7 +1845,7 @@ pub(crate) mod registration {
         let province = scope.select_province(query.province_name.as_deref());
         let province_names: Vec<_> = match province {
             Some(name) => vec![name],
-            None if scope.nationwide => onstate::cid::china::provinces().iter().map(|province| province.province_name).collect(),
+            None if scope.nationwide => nodeon::cid::china::provinces().iter().map(|province| province.province_name).collect(),
             None => scope.provinces.iter().map(String::as_str).collect(),
         };
         let Some(province_codes) = province_names.iter().map(|name| province_code_by_name(name))
@@ -1910,8 +1915,8 @@ pub(crate) mod registration {
         }
         let mut chain_available = super::directory::available();
         if !keyword.is_empty() {
-            let (matches, available) = if onstate::cid::validate_cid_number_format(keyword).is_ok() {
-                match onstate::chain_runtime::read_institution_directory_entry(keyword).await {
+            let (matches, available) = if nodeon::cid::validate_cid_number_format(keyword).is_ok() {
+                match nodeon::chain_runtime::read_institution_directory_entry(keyword).await {
                     Ok(entry) => (entry.into_iter().collect(), true),
                     Err(error) => {
                         tracing::warn!(%error, "exact institution CID lookup failed");
@@ -1986,14 +1991,14 @@ pub(crate) mod registration {
     }
 
     fn public_search_row(
-        entry: &onstate::chain_runtime::InstitutionDirectoryEntry,
+        entry: &nodeon::chain_runtime::InstitutionDirectoryEntry,
         filter: InstitutionListFilter,
         private_type: Option<&str>,
     ) -> Option<serde_json::Value> {
         let code = genesis::cid::code::institution_code_from_str(&entry.code)?;
         let education = genesis::cid::code::is_education_institution_code(&code)
             || matches!(entry.code.as_str(), "NED" | "CEDU");
-        let subtype = onstate::institutions::private_type_code_from_institution_code(&entry.code);
+        let subtype = nodeon::institutions::private_type_code_from_institution_code(&entry.code);
         let category = match filter {
             InstitutionListFilter::Education if education => "EDUCATION_FORM",
             InstitutionListFilter::Gov if !entry.is_private && !education && entry.code != "CREG" => {
@@ -2007,7 +2012,7 @@ pub(crate) mod registration {
             _ => return None,
         };
         let (province, city) = genesis::cid::number::cid_scope_codes(entry.cid.as_bytes()).ok()?;
-        let (province_name, city_name, _) = onstate::cid::china::area_display_names(
+        let (province_name, city_name, _) = nodeon::cid::china::area_display_names(
             std::str::from_utf8(&province).ok()?,
             Some(std::str::from_utf8(&city).ok()?),
             None,
@@ -2017,7 +2022,7 @@ pub(crate) mod registration {
             "institutionCode": entry.code,
             "category": category,
             "status": "ACTIVE",
-            "subjectProperty": onstate::institutions::Institution::subject_property_for_code(&entry.code).ok()?,
+            "subjectProperty": nodeon::institutions::Institution::subject_property_for_code(&entry.code).ok()?,
             "provinceName": province_name,
             "cityName": city_name,
             "privateType": subtype,
@@ -2032,7 +2037,7 @@ pub(crate) mod registration {
         ctx: &AdminAuthContext,
         payload: &serde_json::Value,
     ) -> Result<(), String> {
-        let scope = onstate::authorization::rules::get_visible_scope(ctx);
+        let scope = nodeon::authorization::rules::get_visible_scope(ctx);
         let province = payload.get("provinceName").and_then(|v| v.as_str());
         if scope.select_province(province).is_none() {
             return Err("http:forbidden:institution out of current admin scope".into());
@@ -2078,7 +2083,7 @@ pub(crate) mod directory {
     //! 全国最终确认公开机构目录。机构档案始终由本节点数据库单独管理。
 
     use entitybase::institution_name::{Field, Scope};
-    use onstate::chain_runtime::InstitutionDirectoryEntry;
+    use nodeon::chain_runtime::InstitutionDirectoryEntry;
     use std::collections::{BTreeSet, HashMap};
     use std::sync::{LazyLock, RwLock};
     use std::time::Duration;
@@ -2131,7 +2136,7 @@ pub(crate) mod directory {
         loop {
             match tokio::time::timeout(
                 Duration::from_secs(60),
-                onstate::chain_runtime::read_institution_directory(),
+                nodeon::chain_runtime::read_institution_directory(),
             )
             .await
             {
@@ -2202,7 +2207,7 @@ pub(crate) mod directory {
     pub(crate) fn registrar_name(cid: &str) -> String {
         if let Ok(snapshot) = SNAPSHOT.read() {
             if let Some(entry) = snapshot.directory.entries.get(cid) {
-                if onstate::chain_runtime::is_tier1_registry(&entry.code) {
+                if nodeon::chain_runtime::is_tier1_registry(&entry.code) {
                     return "联邦注册局".to_owned();
                 }
                 for name in [&entry.names[2], &entry.names[0]] {

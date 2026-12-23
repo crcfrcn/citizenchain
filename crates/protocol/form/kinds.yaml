@@ -78,7 +78,7 @@
       field_key: memo
       constraint: text
     - wire_key: l
-      field_key: bank_cid_number
+      field_key: offbank_cid_number
       constraint: cid_number
 
 - kind_key: account_id_code
@@ -88,3 +88,21 @@
     - wire_key: n
       field_key: account_id
       constraint: account_id
+
+- kind_key: pay_account
+  kind_code: 8
+  temporary: false
+  fields:
+    - wire_key: g
+      field_key: genesis_hash
+      constraint: hash32
+    - wire_key: c
+      field_key: cid_number
+      constraint: cid_number
+    - wire_key: n
+      field_key: account_id
+      constraint: account_id
+    - wire_key: s
+      field_key: recipient_kind
+      constraint: enum_int
+      allowed_ints: [0, 1]

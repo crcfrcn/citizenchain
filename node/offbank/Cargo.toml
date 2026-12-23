@@ -1,0 +1,74 @@
+# 提供链下清算服务和签名功能。 / Provide off-chain clearing service and signature function.
+[package]
+name = "nodeoffbank"
+description = "CitizenChain nodeoffbank"
+publish = false
+edition.workspace = true
+version.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+license.workspace = true
+autotests = false
+
+[lints]
+workspace = true
+
+[dependencies]
+nodeon = { path = "../on" }
+libp2p-identity = { version = "0.2", features = ["ed25519", "peerid"] }
+qr-protocol = { path = "../../crates/protocol", default-features = false, features = ["native-transaction"] }
+reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "rustls"] }
+blake2b_simd = "1"
+aes-gcm = { version = "=0.10.3", default-features = false, features = ["aes", "alloc"] }
+scrypt = { version = "=0.11.0", default-features = false }
+codec = { workspace = true, default-features = true }
+frame-support = { workspace = true, default-features = true }
+frame-system = { workspace = true, default-features = true }
+frame-system-rpc-runtime-api = { workspace = true, default-features = true }
+futures = { workspace = true }
+hex = "=0.4.3"
+identity = { path = "../../runtime/other/identity", default-features = true }
+jsonrpsee = { workspace = true }
+log = { workspace = true, default-features = true }
+nodeclient = { path = "../client" }
+nodecontrol = { path = "../control" }
+nodedesktop = { path = "../desktop" }
+postgres = "0.19"
+onpsql = { path = "../../crates/onpsql" }
+offbank = { path = "../../runtime/trade/offbank", default-features = true }
+genesis = { path = "../../runtime/genesis" }
+rand = { workspace = true, default-features = true }
+runtime = { workspace = true }
+sc-client-api = { workspace = true, default-features = true }
+sc-service = { workspace = true, default-features = true }
+sc-transaction-pool = { workspace = true, default-features = true }
+sc-transaction-pool-api = { workspace = true, default-features = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true, default-features = true }
+sp-api = { workspace = true, default-features = true }
+sp-blockchain = { workspace = true, default-features = true }
+sp-core = { workspace = true, default-features = true }
+sp-io = { workspace = true, default-features = true }
+sp-runtime = { workspace = true, default-features = true }
+sp-storage = { workspace = true, default-features = true }
+tauri = { version = "=2.11.5", features = [] }
+tokio = { workspace = true, default-features = true, features = ["time"] }
+zeroize = "=1.9.0"
+
+rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std"] }
+base64 = "=0.22.1"
+tauri-plugin-dialog = "=2.6.0"
+x509-parser = { version = "=0.16.0", default-features = false }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "=3.7.0"
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "=0.61.2", features = ["Win32_Foundation", "Win32_Security_Cryptography"] }
+
+[dev-dependencies]
+rcgen = { version = "=0.13.2", default-features = false, features = ["ring"] }
+sp-crypto-hashing = { workspace = true, default-features = true }
+
+[features]

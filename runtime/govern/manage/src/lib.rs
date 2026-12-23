@@ -28,8 +28,7 @@ pub mod pallet {
     use frame_system::pallet_prelude::*;
 
     #[pallet::config]
-    pub trait Config: frame_system::Config + pallet_grandpa::Config {
-        type RuntimeEvent: From<Event<Self>> + IsType<<Self as frame_system::Config>::RuntimeEvent>;
+    pub trait Config: frame_system::Config<RuntimeEvent: From<Event<Self>>> + pallet_grandpa::Config {
         type Institutions: crate::Institutions<Self::AccountId>;
         type TimeProvider: UnixTime;
         type GrandpaChangeDelay: Get<BlockNumberFor<Self>>;

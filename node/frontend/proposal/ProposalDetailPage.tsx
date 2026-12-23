@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 展示提案详情、阶段和计票，提供当前用户可用的投票入口。 / Display the details, stages and vote count of the proposal, and provide the voting entrance available to current users.
@@ -96,7 +97,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
     return (
       <div className="governance-section">
         <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
-        <div className="error">{t(error ?? '')}</div>
+        <WindowNotice>{t(error ?? '')}</WindowNotice>
       </div>
     );
   }
@@ -127,7 +128,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
         </span>
       </header>
 
-      {error && <div role="alert" className="error">{t("读取失败：")}{t(error ?? '')}</div>}
+      {error && <WindowNotice>{t("读取失败：")}{t(error ?? '')}</WindowNotice>}
       {votingTicket && (
         <VoteSigningFlow key={JSON.stringify(votingTicket)}
           proposalId={meta.proposalId} proposalKind={meta.kind}
@@ -191,10 +192,10 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
         const memberCount = new Set(roles.flatMap(role => role.voters.map(voter => voter.personCid ?? voter.accountId).filter(Boolean))).size;
         return <div className="institution-info-section">
           <h3>{t("管理员投票状态（")}{memberCount} {t("人）")}</h3>
-          {view.scopeError && <p className="error">{t(view.scopeError ?? '')}</p>}
-          {cardData.key === displayKey && cardData.error && <p className="error">{t(cardData.error)}</p>}
-          {roles.filter(role => role.error && !role.voters.length).map(role => <p key={role.roleCode} className="error">{t(role.error ?? '')}</p>)}
-          {!roles.length && <p className="error">{t("原提案中没有该机构的冻结票据")}</p>}
+          {view.scopeError && <WindowNotice>{t(view.scopeError ?? '')}</WindowNotice>}
+          {cardData.key === displayKey && cardData.error && <WindowNotice>{t(cardData.error)}</WindowNotice>}
+          {roles.filter(role => role.error && !role.voters.length).map(role => <WindowNotice key={role.roleCode}>{t(role.error ?? '')}</WindowNotice>)}
+          {!roles.length && <WindowNotice>{t("原提案中没有该机构的冻结票据")}</WindowNotice>}
           <div className="institution-row-grid proposal-detail-vote-grid">
             {roles.flatMap((role,roleIndex) => role.voters.map((voter,voterIndex) => {
                 const binding: FrozenVoteBinding | null = !voter.personCid||!voter.accountId ? null : {
@@ -224,7 +225,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
                     <span className="admin-card-index">{index}</span>
                     <div className="institution-assignment-person"><span className="institution-assignment-role">{roleName}</span><span className="institution-assignment-dot" aria-hidden="true"/><span className="institution-assignment-name">{name}</span></div>
                     <div className="institution-assignment-top-action">
-                  {voter.voteError ? <p className="error">{t("投票状态未知：")}{t(voter.voteError ?? '')}</p> :
+                  {voter.voteError ? <WindowNotice>{t("投票状态未知：")}{t(voter.voteError ?? '')}</WindowNotice> :
                     voter.vote === true ? <span className="vote-result-tag vote-yes-tag">{t("赞成")}</span> :
                     voter.vote === false ? <span className="vote-result-tag vote-no-tag">{t("反对")}</span> :
                     <span className="vote-result-tag">{pending ? t("已签名，等待链上确认") : t("未投票")}</span>}
@@ -241,8 +242,8 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
                     <div className="institution-assignment-field"><span className="institution-assignment-label">{t("身份CID号:")}</span><span className="institution-assignment-value"><IdentityCidText value={voter.personCid??'—'}/></span></div>
                     <div className="institution-assignment-field"><span className="institution-assignment-label">{t("绑定账户:")}</span><span className="institution-assignment-value">{voter.accountId?accountIdToCc58(voter.accountId):t("无有效当前绑定")}</span></div>
                   </div>
-                  {role.error && <p className="error">{t(role.error ?? '')}</p>}
-                  {pendingError && <p className="error">{t(pendingError)}</p>}
+                  {role.error && <WindowNotice>{t(role.error ?? '')}</WindowNotice>}
+                  {pendingError && <WindowNotice>{t(pendingError)}</WindowNotice>}
                 </div>;
               }))}
           </div>

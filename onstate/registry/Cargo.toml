@@ -24,7 +24,7 @@ workspace = true
 
 [dependencies]
 onpsql = { path = "../../crates/onpsql" }
-onstate = { path = "../platform" }
+nodeon = { path = "../../node/on" }
 private = { path = "../../crates/private" }
 chains = { path = "../../crates/chains" }
 axum = { version = "=0.8.9", features = ["multipart"] }
@@ -54,5 +54,5 @@ axum-server = { version = "=0.8.0", features = ["tls-rustls-no-provider"] }
 rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std"] }
 rcgen = { version = "=0.13.2", default-features = false, features = ["ring", "pem"] }
 # 仅开发测试链接所属公共辅助，正式包不启用测试特性。 / Only the development test link belongs to the public assistance, and the official package does not enable the test features.
-onstate = { path = "../platform", features = ["test-support"] }
+nodeon = { path = "../../node/on", features = ["test-support"] }
 tower = { version = "=0.5.3", features = ["util"] }

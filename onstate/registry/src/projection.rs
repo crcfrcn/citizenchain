@@ -9,21 +9,21 @@ mod test_sources;
 use crate::citizens::admin_entry::CitizenWrites;
 use crate::citizens::chain_identity::IdentityOperations;
 use chrono::{DateTime, Utc};
-use onstate::institutions::{
+use nodeon::institutions::{
     apply_institution_projection_conn, chain_institution_from_lookup, chain_or_local_str,
     r5_province_city, ChainInstitution, NodeScope,
 };
 
 use crate::citizens::model::{CitizenRecord, CitizenStatus};
-use onstate::chain_runtime::{
+use nodeon::chain_runtime::{
     institution_lookup, institution_lookup_at, is_tier1_registry, read_chain_citizen_detail,
     read_chain_citizen_detail_at, OnChainCitizenDetail,
 };
 #[cfg(test)]
-use onstate::cid::InstitutionCategory;
-use onstate::Db;
+use nodeon::cid::InstitutionCategory;
+use nodeon::Db;
 #[cfg(test)]
-use onstate::institutions::LegalRepresentative;
+use nodeon::institutions::LegalRepresentative;
 
 /// 链上公民数据(由 chain_read 层从 CidRegistry/VotingIdentity/AccountId/Candidate 读出)。 / On-chain citizen data (read from CidRegistry/VotingIdentity/AccountId/Candidate by chain_read layer).
 ///
@@ -223,7 +223,7 @@ pub(crate) async fn project_citizen_by_cid_at(
         let mut tx = conn
             .begin()
             .map_err(|e| format!("begin citizen projection failed: {e}"))?;
-        onstate::authentication::repo::lock_node_binding_conn(&mut tx)?;
+        nodeon::authentication::repo::lock_node_binding_conn(&mut tx)?;
         let changed = apply_citizen_projection_conn(&mut tx, &chain, scope)?;
         tx.commit()
             .map_err(|e| format!("commit citizen projection failed: {e}"))?;
@@ -252,7 +252,7 @@ pub(crate) async fn project_private_institution_by_cid(
     cid_number: &str,
     scope: &NodeScope,
 ) -> Result<bool, String> {
-    let registrar = onstate::chain_runtime::institution_registrar_at(cid_number, None).await?;
+    let registrar = nodeon::chain_runtime::institution_registrar_at(cid_number, None).await?;
     let Some(registrar) = registrar else { return Ok(false); };
     let Some(oci) = institution_lookup(cid_number).await? else {
         return Ok(false);
@@ -265,8 +265,8 @@ pub(crate) async fn project_private_institution_by_cid(
         let mut tx = conn
             .begin()
             .map_err(|e| format!("begin institution projection failed: {e}"))?;
-        onstate::authentication::repo::lock_node_binding_conn(&mut tx)?;
-        let binding = onstate::authentication::repo::get_active_node_binding_conn(&mut tx)?;
+        nodeon::authentication::repo::lock_node_binding_conn(&mut tx)?;
+        let binding = nodeon::authentication::repo::get_active_node_binding_conn(&mut tx)?;
         if !binding.is_some_and(|binding| binding.institution_cid_number == registrar) {
             return Ok(false);
         }
@@ -298,19 +298,19 @@ impl ProjectionBinding {
         )
     }
 
-    fn matches(&self, binding: &onstate::authentication::login::NodeInstitutionBinding) -> bool {
+    fn matches(&self, binding: &nodeon::authentication::login::NodeInstitutionBinding) -> bool {
         binding.binding_id == self.binding_id
             && binding.institution_cid_number == self.institution_cid_number
-            && onstate::chain_runtime::is_subordinate_registry(&binding.institution_code)
+            && nodeon::chain_runtime::is_subordinate_registry(&binding.institution_code)
     }
 }
 
 /// 只有下级注册局使用常驻实体投影；联邦按市查看仍走既有 drill-in。 / Only the lower registry uses the resident entity projection; the federal government still uses the existing drill-in to view by city.
 pub(crate) fn projection_binding(db: &Db) -> Result<Option<ProjectionBinding>, String> {
-    let Some(binding) = onstate::authentication::repo::active_node_binding(db)? else {
+    let Some(binding) = nodeon::authentication::repo::active_node_binding(db)? else {
         return Ok(None);
     };
-    if !onstate::chain_runtime::is_subordinate_registry(&binding.institution_code) {
+    if !nodeon::chain_runtime::is_subordinate_registry(&binding.institution_code) {
         return Ok(None);
     }
     let (province_code, city_code) = r5_province_city(&binding.institution_cid_number)?;
@@ -337,7 +337,7 @@ fn read_projection_cursor_conn(
     key: &str,
     genesis: &str,
 ) -> Result<Option<(i64, String)>, String> {
-    let row = conn.read_optional(onstate::sql::projection::READ_PROJECTION_CURSOR_CONN_SELECT, &[&key, &genesis])
+    let row = conn.read_optional(nodeon::sql::projection::READ_PROJECTION_CURSOR_CONN_SELECT, &[&key, &genesis])
         .map_err(|e| format!("read registry projection cursor failed: {e}"))?;
     row.map(|row| {
         let number = row
@@ -345,7 +345,7 @@ fn read_projection_cursor_conn(
             .filter(|number| *number >= 0)
             .ok_or_else(|| "invalid entity projection cursor number".to_string())?;
         let hash: String = row.get(1);
-        if onstate::chain_submit::parse_hex32(&hash).is_none() {
+        if nodeon::chain_submit::parse_hex32(&hash).is_none() {
             return Err("invalid entity projection cursor hash".to_string());
         }
         Ok((number, hash))
@@ -371,7 +371,7 @@ pub(crate) async fn prepare_projection_batch(
         if let Some(detail) = institution_lookup_at(cid, Some(block_hash)).await? {
             let institution = chain_institution_from_lookup(cid, detail)?;
             if institution.is_private {
-                if let Some(registrar) = onstate::chain_runtime::institution_registrar_at(cid, Some(block_hash)).await? {
+                if let Some(registrar) = nodeon::chain_runtime::institution_registrar_at(cid, Some(block_hash)).await? {
                     batch.institutions.push((institution, registrar));
                 }
             }
@@ -386,7 +386,7 @@ pub(crate) async fn prepare_projection_snapshot(
     block_hash: [u8; 32],
 ) -> Result<ProjectionBatch, String> {
     let mut citizens = Vec::new();
-    onstate::chain_runtime::for_each_chain_citizen_cid_in_scope_at(
+    nodeon::chain_runtime::for_each_chain_citizen_cid_in_scope_at(
         &scope.province_code,
         &scope.city_code,
         Some(block_hash),
@@ -395,7 +395,7 @@ pub(crate) async fn prepare_projection_snapshot(
     .await?;
     let local = db.with_client(|conn| {
         conn.read_rows(
-            onstate::sql::projection::PREPARE_PROJECTION_SNAPSHOT_SELECT,
+            nodeon::sql::projection::PREPARE_PROJECTION_SNAPSHOT_SELECT,
             &[&scope.province_code, &scope.city_code],
         )
         .map(|rows| {
@@ -409,7 +409,7 @@ pub(crate) async fn prepare_projection_snapshot(
     citizens.sort();
     citizens.dedup();
     let mut all_institutions = Vec::new();
-    onstate::chain_runtime::for_each_chain_private_institution_cid_at(Some(block_hash), |cid| {
+    nodeon::chain_runtime::for_each_chain_private_institution_cid_at(Some(block_hash), |cid| {
         all_institutions.push(cid)
     })
     .await?;
@@ -459,8 +459,8 @@ pub(crate) fn commit_projection_batch(
     let key = binding.key(genesis);
     db.with_client(|conn| {
         let mut tx = conn.begin().map_err(|e| format!("begin entity projection failed: {e}"))?;
-        onstate::authentication::repo::lock_node_binding_conn(&mut tx)?;
-        let active = onstate::authentication::repo::get_active_node_binding_conn(&mut tx)?;
+        nodeon::authentication::repo::lock_node_binding_conn(&mut tx)?;
+        let active = nodeon::authentication::repo::get_active_node_binding_conn(&mut tx)?;
         if !active.as_ref().is_some_and(|active| binding.matches(active)) { return Ok(false); }
         let current = read_projection_cursor_conn(&mut tx, &key, genesis)?.map(|(number, _)| number);
         if current != previous || !valid_projection_advance(previous, block_number) { return Err("entity projection cursor changed or noncontiguous".to_string()); }
@@ -471,7 +471,7 @@ pub(crate) fn commit_projection_batch(
                 apply_institution_projection_conn(&mut tx, institution, &scope)?;
             }
         }
-        tx.write_rows(onstate::sql::projection::COMMIT_PROJECTION_BATCH_INSERT,
+        tx.write_rows(nodeon::sql::projection::COMMIT_PROJECTION_BATCH_INSERT,
             &[&key, &genesis, &block_hash, &block_number, &i64::try_from(batch.citizens.len()+batch.institutions.len()).map_err(|_| "entity count exceeds i64")?])
             .map_err(|e| format!("save entity projection cursor failed: {e}"))?;
         tx.commit().map_err(|e| format!("commit entity projection failed: {e}"))?;
@@ -492,7 +492,7 @@ pub(crate) async fn drill_in_project_scope(
 ) -> Result<(usize, usize), String> {
     // 公民:按链上 residence 枚举本市 CID。 / Citizens: Enumerate the CID of the city according to the residence on the chain.
     let mut citizen_cids: Vec<String> = Vec::new();
-    onstate::chain_runtime::for_each_chain_citizen_cid_in_scope(
+    nodeon::chain_runtime::for_each_chain_citizen_cid_in_scope(
         scope.province_code.as_str(),
         scope.city_code.as_str(),
         |cid| citizen_cids.push(cid),
@@ -500,7 +500,7 @@ pub(crate) async fn drill_in_project_scope(
     .await?;
     let mut citizens = 0usize;
     for cid in citizen_cids {
-        let snapshot = onstate::chain_identity::read_finalized_citizen_identity(&cid).await?;
+        let snapshot = nodeon::chain_identity::read_finalized_citizen_identity(&cid).await?;
         if snapshot.registrar_cid_number.as_deref()
             == Some(::genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes())
             && project_citizen_by_cid_at(db, &cid, scope, Some(snapshot.finalized_block_hash)).await?
@@ -520,7 +520,7 @@ pub(crate) async fn drill_in_project_private_scope(
     scope: &NodeScope,
 ) -> Result<usize, String> {
     let mut inst_cids: Vec<String> = Vec::new();
-    onstate::chain_runtime::for_each_chain_private_institution_cid(|cid| inst_cids.push(cid))
+    nodeon::chain_runtime::for_each_chain_private_institution_cid(|cid| inst_cids.push(cid))
         .await?;
     let mut institutions = 0usize;
     for cid in inst_cids {
@@ -548,40 +548,40 @@ pub(crate) struct DrillInProjectQuery {
 
 /// 联邦专员可以进入全国各市，投影本局登记的档案。
 pub(crate) async fn drill_in_project_city(
-    axum::extract::State(state): axum::extract::State<onstate::AppState>,
+    axum::extract::State(state): axum::extract::State<nodeon::AppState>,
     headers: axum::http::HeaderMap,
     axum::extract::Query(query): axum::extract::Query<DrillInProjectQuery>,
 ) -> axum::response::Response {
     use axum::http::StatusCode;
     use axum::response::IntoResponse;
 
-    let ctx = match onstate::require_admin_any(&state, &headers) {
+    let ctx = match nodeon::require_admin_any(&state, &headers) {
         Ok(v) => v,
         Err(resp) => return resp,
     };
     if !is_tier1_registry(ctx.institution_code.as_str()) {
-        return onstate::api_error(StatusCode::FORBIDDEN, 1003, "只有联邦注册局可以按市投影");
+        return nodeon::api_error(StatusCode::FORBIDDEN, 1003, "只有联邦注册局可以按市投影");
     }
-    if let Err(response) = onstate::authorization::rules::ensure_registry_admin(&ctx) {
+    if let Err(response) = nodeon::authorization::rules::ensure_registry_admin(&ctx) {
         return response;
     }
     let Some(province_code) =
-        onstate::cid::china::province_code_by_name(query.province_name.as_str())
+        nodeon::cid::china::province_code_by_name(query.province_name.as_str())
     else {
-        return onstate::api_error(StatusCode::BAD_REQUEST, 1001, "未知省名");
+        return nodeon::api_error(StatusCode::BAD_REQUEST, 1001, "未知省名");
     };
-    let Some(city_code) = onstate::cid::china::city_code_by_name(
+    let Some(city_code) = nodeon::cid::china::city_code_by_name(
         query.province_name.as_str(),
         query.city_name.as_str(),
     ) else {
-        return onstate::api_error(StatusCode::BAD_REQUEST, 1001, "未知市名");
+        return nodeon::api_error(StatusCode::BAD_REQUEST, 1001, "未知市名");
     };
     let scope = NodeScope {
         province_code: province_code.to_string(),
         city_code: city_code.to_string(),
     };
     match drill_in_project_scope(&state.db, &scope).await {
-        Ok((citizens, institutions)) => axum::Json(onstate::response::ApiResponse {
+        Ok((citizens, institutions)) => axum::Json(nodeon::response::ApiResponse {
             code: 0,
             message: "ok".to_string(),
             data: serde_json::json!({
@@ -592,7 +592,7 @@ pub(crate) async fn drill_in_project_city(
         .into_response(),
         Err(err) => {
             tracing::warn!(error = %err, "drill-in projection failed");
-            onstate::api_error(StatusCode::BAD_GATEWAY, 5002, "链读投影失败(链不可达)")
+            nodeon::api_error(StatusCode::BAD_GATEWAY, 5002, "链读投影失败(链不可达)")
         }
     }
 }
@@ -612,13 +612,13 @@ pub(crate) mod genesis {
     use chrono::Utc;
 
     use crate::citizens::model::{CitizenRecord, CitizenStatus};
-    use onstate::authentication::repo::active_node_binding;
-    use onstate::chain_identity::{read_finalized_citizen_identity, FinalizedCidStatus};
-    use onstate::chain_runtime::{institution_lookup, is_tier1_registry};
-    use onstate::cid::InstitutionCategory;
-    use onstate::Db;
-    use onstate::institutions::Institution;
-    use onstate::institutions::LegalRepresentative;
+    use nodeon::authentication::repo::active_node_binding;
+    use nodeon::chain_identity::{read_finalized_citizen_identity, FinalizedCidStatus};
+    use nodeon::chain_runtime::{institution_lookup, is_tier1_registry};
+    use nodeon::cid::InstitutionCategory;
+    use nodeon::Db;
+    use nodeon::institutions::Institution;
+    use nodeon::institutions::LegalRepresentative;
 
     use genesis::genesis::{
         CITIZENCHAIN_FOUNDATION, LEGAL_REPRESENTATIVE_CITIZEN_CID_NUMBER,
@@ -644,7 +644,7 @@ pub(crate) mod genesis {
         db.with_client(move |conn| {
             let row = conn
                 .read_optional(
-                    onstate::sql::projection::CITIZEN_EXISTS_SELECT,
+                    nodeon::sql::projection::CITIZEN_EXISTS_SELECT,
                     &[&province_code, &cid_number],
                 )
                 .map_err(|e| format!("query genesis citizen existence failed: {e}"))?;
@@ -744,7 +744,7 @@ pub(crate) mod genesis {
         db.with_client(move |conn| {
             let row = conn
                 .read_optional(
-                    onstate::sql::projection::INSTITUTION_EXISTS_SELECT,
+                    nodeon::sql::projection::INSTITUTION_EXISTS_SELECT,
                     &[&cid_number],
                 )
                 .map_err(|e| format!("query genesis institution existence failed: {e}"))?;
@@ -798,7 +798,7 @@ pub(crate) mod genesis {
             });
         let now = Utc::now();
         // 私权列表 SQL 要求 private_type 非空;链上无此字段,按机构码确定性派生(基金会 SFGY → WELFARE)。 / Private rights list SQL requires private_type to be non-empty; there is no such field on the chain, derived according to institutional code certainty (foundation SFGY → WELFARE).
-        let derived_private_type = onstate::institutions::private_type_code_from_institution_code(
+        let derived_private_type = nodeon::institutions::private_type_code_from_institution_code(
             &parts.institution_code_text,
         )
         .map(str::to_string);
@@ -850,13 +850,13 @@ pub(crate) mod genesis {
 pub(crate) fn queue_real_name(
     tx: &mut postgres::Transaction<'_>,
     cid: &str,
-    snapshot: &onstate::chain_identity::FinalizedCitizenIdentity,
+    snapshot: &nodeon::chain_identity::FinalizedCitizenIdentity,
 ) -> Result<(), String> {
     let genesis_hash = format!("0x{}", hex::encode(snapshot.genesis_hash));
     let block_number = i64::from(snapshot.finalized_block_number);
     let block_hash = format!("0x{}", hex::encode(snapshot.finalized_block_hash));
     tx.write_rows(
-        onstate::sql::projection::QUEUE_REAL_NAME_INSERT,
+        nodeon::sql::projection::QUEUE_REAL_NAME_INSERT,
         &[&genesis_hash, &cid, &block_number, &block_hash],
     )
     .map(|_| ())
@@ -892,7 +892,7 @@ pub(crate) async fn real_name_worker(db: Db) {
 async fn send_real_name(db: &Db, client: &reqwest::Client, key: &str) -> Result<(), String> {
     let rows = db.with_client(|conn| {
         conn.read_rows(
-            onstate::sql::projection::SEND_REAL_NAME_WITH,
+            nodeon::sql::projection::SEND_REAL_NAME_WITH,
             &[],
         )
         .map_err(|error| error.to_string())
@@ -922,7 +922,7 @@ async fn send_real_name(db: &Db, client: &reqwest::Client, key: &str) -> Result<
     }
     db.with_client(|conn| {
         conn.write_rows(
-            onstate::sql::projection::SEND_REAL_NAME_DELETE,
+            nodeon::sql::projection::SEND_REAL_NAME_DELETE,
             &[&genesis, &cid, &block_number, &block_hash],
         )
         .map(|_| ())
@@ -943,8 +943,8 @@ async fn project_entities_once(db_pool: &Db) -> Result<(), String> {
     let Some(binding) = projection::projection_binding(db_pool)? else {
         return Ok(());
     };
-    let ws_url = onstate::chain_url::chain_ws_url()?;
-    let rpc_client = onstate::chain_url::rpc_client(&ws_url).await?;
+    let ws_url = nodeon::chain_url::chain_ws_url()?;
+    let rpc_client = nodeon::chain_url::rpc_client(&ws_url).await?;
     let rpc =
         subxt::backend::legacy::LegacyRpcMethods::<subxt::PolkadotConfig>::new(rpc_client.clone());
     let client = subxt::OnlineClient::<subxt::PolkadotConfig>::from_rpc_client(rpc_client)
@@ -1008,7 +1008,7 @@ async fn project_entities_once(db_pool: &Db) -> Result<(), String> {
             .await
             .map_err(|e| format!("read entity events failed: {e}"))?;
         let (citizens, institutions) =
-            onstate::indexer::event_parser::collect_entity_projection_cids(&events)?;
+            nodeon::indexer::event_parser::collect_entity_projection_cids(&events)?;
         let batch = projection::prepare_projection_batch(&citizens, &institutions, hash.0).await?;
         let hash_text = format!("{hash:#x}");
         if !projection::commit_projection_batch(
@@ -1028,4 +1028,4 @@ async fn project_entities_once(db_pool: &Db) -> Result<(), String> {
 }
 
 #[cfg(test)]
-use onstate::institutions::merge_institution_record;
+use nodeon::institutions::merge_institution_record;

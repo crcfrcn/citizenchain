@@ -197,8 +197,9 @@ pub mod pallet {
 
     impl<T: Config> Pallet<T> {
         fn payment_weight() -> Weight {
+            // 覆盖清算提款在收签、执行前后对登记、账户、负债及余额的复核。
             T::DbWeight::get()
-                .reads_writes(70, 36)
+                .reads_writes(106, 36)
                 .saturating_add(Weight::from_parts(1_200_000_000, 850_000))
         }
 

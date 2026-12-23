@@ -1,6 +1,6 @@
 //! 启动独立司法模块服务，连接平台公共库和本包业务。 / Launch the independent judicial module service to connect the platform public library and this package business.
 
-use onstate::modules;
+use nodeon::modules;
 use std::sync::Arc;
 
 #[cfg(test)]
@@ -12,15 +12,15 @@ mod module {
     //! 声明司法模块的能力、工作台、业务路由和回调。 / Declare the capabilities, workbench, business routing and callback of the judicial module.
 
     use crate::*;
-    use onstate::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};
+    use nodeon::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};
     #[derive(Default)]
     pub(crate) struct Module;
     fn declaration(
         code: &str,
     ) -> Option<(
         modules::capability::CapabilitySet,
-        onstate::workspace::model::WorkspaceKind,
-        Vec<onstate::workspace::model::WorkspaceSection>,
+        nodeon::workspace::model::WorkspaceKind,
+        Vec<nodeon::workspace::model::WorkspaceSection>,
     )> {
         if code != "NJD" {
             return None;
@@ -28,7 +28,7 @@ mod module {
         let caps = modules::capability::base_capabilities(code);
         Some((
             caps,
-            onstate::workspace::model::WorkspaceKind::Judicial,
+            nodeon::workspace::model::WorkspaceKind::Judicial,
             crate::workspace::judicial_sections(caps),
         ))
     }
@@ -69,15 +69,15 @@ mod module {
 pub(crate) mod workspace {
     //! 生成司法工作台分区及其能力条件。 / Generate judicial workbench subdivisions and their competency conditions.
 
-    use onstate::modules::capability::CapabilitySet;
-    use onstate::workspace::manifest::{action, section};
-    use onstate::workspace::model::{WorkspaceSection, WorkspaceSectionKind};
+    use nodeon::modules::capability::CapabilitySet;
+    use nodeon::workspace::manifest::{action, section};
+    use nodeon::workspace::model::{WorkspaceSection, WorkspaceSectionKind};
     mod operations {
         //! 生成司法操作入口并保留未开放动作的禁用条件。 / Generate a judicial operation entrance and keep the disabled conditions for unopened actions.
 
-        use onstate::modules::capability::CapabilitySet;
-        use onstate::workspace::manifest::action;
-        use onstate::workspace::model::WorkspaceActionItem;
+        use nodeon::modules::capability::CapabilitySet;
+        use nodeon::workspace::manifest::action;
+        use nodeon::workspace::model::WorkspaceActionItem;
         pub(super) fn judicial_operations(capabilities: CapabilitySet) -> Vec<WorkspaceActionItem> {
             vec![
                 action(
@@ -124,5 +124,5 @@ fn local_module() -> Option<Arc<dyn modules::model::ModuleBusiness>> {
     Some(Arc::new(module::Module::default()))
 }
 fn main() {
-    onstate::run_backend(local_module());
+    nodeon::serve_modules(local_module(), Vec::new);
 }

@@ -1,3 +1,4 @@
+import {DesktopReads, DesktopReadContext} from '../institution/council';
 // 验证机构岗位与升级提案交互、IPC参数及失败重试状态。 / Verify the interaction between the position of the institution and the upgrade proposal, IPC parameters and failure retry status.
 
 import { signingQrLifetimeSeconds } from './setup';
@@ -1020,4 +1021,26 @@ it.each([1,2])('省级类型%s空席卡片保留身份CID号及绑定账户结�
  const cards=view.container.querySelectorAll('.institution-assignment-card');expect(cards).toHaveLength(9);
  for(const card of cards){expect(Array.from(card.querySelectorAll('.institution-assignment-account > .institution-assignment-field .institution-assignment-label')).map(node=>node.textContent)).toEqual(['账户余额:','身份CID号:','绑定账户:']);expect(card.querySelectorAll('[data-identity-cid]')).toHaveLength(0);expect(card.querySelector('button')).toBeNull();}
  expect(screen.queryByText('岗位空缺')).toBeNull();expect(screen.queryByText(/暂无数据/)).toBeNull();view.unmount();
+});
+
+it('机构详情和岗位返回时同步展示，同一最终块只取一次，切块保留旧内容',async()=>{
+ const reads=new DesktopReads();
+ const cid=mockRosterInterface(1);
+ const page=(height:number,roster:boolean)=><DesktopReadContext.Provider value={{reads,height}}>
+  {roster?<AssignmentsPage cidNumber={cid} accountRef={{cidNumber:cid}} orgType={1} onBack={()=>{}}/>:
+   <InstitutionDetailPage cidNumber={cid} onBack={()=>{}}/>}
+ </DesktopReadContext.Provider>;
+ const view=render(page(100,false));
+ await screen.findByRole('table');
+ view.rerender(page(100,true));await screen.findByText('123.45 元');
+ view.rerender(page(100,false));expect(screen.getByRole('table')).toBeTruthy();
+ view.rerender(page(100,true));expect(screen.getByText('123.45 元')).toBeTruthy();
+ await act(async()=>{});
+ for(const method of ['get_institution_detail','get_institution_roles','get_role_access','get_account_balances','get_institution_proposal_page'])
+  expect(mocks.invoke.mock.calls.filter(([name])=>name===method),method).toHaveLength(1);
+ view.rerender(page(101,true));
+ expect(screen.getByText('123.45 元')).toBeTruthy();
+ expect(screen.queryByText('读取中…')).toBeNull();
+ await waitFor(()=>expect(mocks.invoke.mock.calls.filter(([name])=>name==='get_institution_roles')).toHaveLength(2));
+ view.unmount();
 });

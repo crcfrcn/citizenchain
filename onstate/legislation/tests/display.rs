@@ -65,7 +65,7 @@ macro_rules! legislation_display_tests {
                         cid_number: b"LN001-NRP0G-000000001-2026".to_vec(),
                         role_code: b"HOUSE_MEMBER".to_vec(),
                     },
-                    person_cid: onstate::testing::person_cid().into_bytes(),
+                    person_cid: nodeon::testing::person_cid().into_bytes(),
                 },
             )
                 .encode();
@@ -88,7 +88,7 @@ macro_rules! legislation_display_tests {
             assert_eq!(ticket.role_subject.role_code, b"HOUSE_MEMBER");
             assert_eq!(
                 ticket.person_cid,
-                onstate::testing::person_cid().into_bytes()
+                nodeon::testing::person_cid().into_bytes()
             );
 
             storage_key.push(0);
@@ -130,7 +130,7 @@ macro_rules! legislation_display_tests {
         fn profile(seed: &str, name: &str) -> FrozenSeat {
             FrozenSeat {
                 body_index: 0,
-                person_cid: onstate::testing::person_for("CTZN", seed),
+                person_cid: nodeon::testing::person_for("CTZN", seed),
                 account_id: Some(format!("0x{}", seed.repeat(64))),
                 role_code: "MEMBER".into(),
                 role_name: "委员".into(),
@@ -162,7 +162,7 @@ macro_rules! legislation_display_tests {
                 body_index: 0,
                 institution_cid_number: "institution-a".into(),
                 role_code: role.into(),
-                person_cid: onstate::testing::person_for("CTZN", digit),
+                person_cid: nodeon::testing::person_for("CTZN", digit),
             }
         }
         #[test]

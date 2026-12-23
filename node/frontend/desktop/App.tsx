@@ -1,4 +1,5 @@
 import {t} from 'i18next';
+import {NoticeCenter} from './MetricHelp';
 import {useTranslation} from 'react-i18next';
 import {changeLanguage, i18n, languages, selectedLanguage, refreshDeviceLanguage, type Language} from '../client/format';
 // 装配节点桌面导航、首页双面板及各业务页面。 / Assemble node desktop navigation, home page double panel and various business pages.
@@ -7,7 +8,7 @@ import {ExchangeSection} from "../exchange/Section";
 import { NrcSection } from "../institution/NrcSection";
 import { PrcSection } from "../institution/PrcSection";
 import { PrbSection } from "../institution/PrbSection";
-import { ClearingBankSection } from "../offchain/section";
+import { OffbankSection } from "../offbank/section";
 import { HomeNodeSection, OtherTabsSection, SettingsSection } from "../control/index";
 import { TransactionPanel, TransactionHistorySection } from "../onchain/TransactionPanel";
 import { MiningDashboardSection } from "../mining/index";
@@ -16,7 +17,8 @@ import { OnAppPlatformSection } from "../control/OnAppPlatformSection";
 import { homeNodeApi, settingsApi } from "../control/api";
 import type { DesktopInstaller, DesktopUpdateInfo, DesktopUpdateProgress, NodeStatus, NodeIdentity } from "../control/types";
 // 顶级入口顺序：首页、挖矿、链上应用、链上中国、跨链交易、交易记录及其余入口。 / Navigation places the two platforms before cross-chain transactions and history.
-import { useCallback, useEffect, useRef, useState } from 'react';
+import {DesktopReadContext, DesktopReads} from '../institution/council';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 
 type TabKey =
@@ -27,7 +29,7 @@ type TabKey =
   | 'nrc'
   | 'prc'
   | 'prb'
-  | 'clearing-bank'
+  | 'offbank'
   | 'whitepaper'
   | 'constitution'
   | 'onapp'
@@ -140,6 +142,39 @@ export default function App() {
     return () => {alive=false;sessionRevision.current+=1;globalThis.clearInterval(timer);for(const deadline of deadlines)globalThis.clearTimeout(deadline);};
   }, []);
   const countryCode = nodeSession.identity?.countryCode ?? null;
+  // 只在查看链上数据时追踪最终高度。停止、切链和钱包目录变化立即隔离旧数据。
+  const [walletRevision, setWalletRevision] = useState(0);
+  useEffect(() => {
+    const changed = () => setWalletRevision(value => value + 1);
+    window.addEventListener('wallet-directory-changed', changed);
+    return () => window.removeEventListener('wallet-directory-changed', changed);
+  }, []);
+  const scope = JSON.stringify([countryCode, nodeSession.identity?.genesisHash, nodeSession.status?.running, walletRevision]);
+  const reads = useMemo(() => new DesktopReads(), [scope]);
+  const [head, setHead] = useState<{reads: DesktopReads; height: number} | null>(null);
+  const height = head?.reads === reads ? head.height : nodeSession.status?.running ? -2 : -1;
+  const watching = ['history','nrc','prc','prb'].includes(tab) && !!nodeSession.status?.running;
+  useEffect(() => {
+    if (!watching) return;
+    let active = true, busy = false;
+    const refresh = async () => {
+      if (busy) return;
+      busy = true;
+      try {
+        const {finalizedHeight: value} = await homeNodeApi.getChainStatus();
+        if (active && value !== null && Number.isSafeInteger(value) && value >= 0) {
+          setHead(old => old?.reads === reads && old.height === value ? old : {reads, height:value});
+        }
+        else if (active) setHead(old => old?.reads===reads ? old : {reads,height:-1});
+      } catch {
+        if (active) setHead(old => old?.reads===reads ? old : {reads,height:-1});
+      }
+      finally { busy = false; }
+    };
+    void refresh();
+    const timer = setInterval(refresh, 5000);
+    return () => {active = false; clearInterval(timer);};
+  }, [watching, reads]);
   const isMac = /mac/i.test(navigator.platform);
   const code = countryCode && /^[A-Z]{2}$/.test(countryCode) ? countryCode : null;
   const [desktopUpdate, setDesktopUpdate] = useState<DesktopInstaller | null>(null);
@@ -211,7 +246,7 @@ export default function App() {
   }, [desktopUpdate, desktopUpdateInfo.status, desktopUpdateInfo.latestVersion, applyUpdateProgress]);
 
   return (
-    <div className={`page${isMac ? ' platform-macos' : ''}`}>
+    <NoticeCenter><div className={`page${isMac ? ' platform-macos' : ''}`}>
       <header className="app-titlebar" data-tauri-drag-region>
         <span className="app-brand" dir="ltr" data-tauri-drag-region>
           {t("公民链")}{code && <span className="country-code-capsule" aria-label={t("国家代码 {{v0}}", {v0: code})}><span>{code}</span></span>}
@@ -266,7 +301,7 @@ export default function App() {
         <button className={tab === 'nrc' ? 'active' : ''} onClick={() => setTab('nrc')}>{t("国家储委会")}</button>
         <button className={tab === 'prc' ? 'active' : ''} onClick={() => setTab('prc')}>{t("省储委会")}</button>
         <button className={tab === 'prb' ? 'active' : ''} onClick={() => setTab('prb')}>{t("省储行")}</button>
-        <button className={tab === 'clearing-bank' ? 'active' : ''} onClick={() => setTab('clearing-bank')}>{t("清算行")}</button>
+        <button className={tab === 'offbank' ? 'active' : ''} onClick={() => setTab('offbank')}>{t("清算行")}</button>
         <button className={tab === 'whitepaper' ? 'active' : ''} onClick={() => setTab('whitepaper')}>{t("白皮书")}</button>
         <button className={tab === 'constitution' ? 'active' : ''} onClick={() => setTab('constitution')}>{t("公民宪法")}</button>
         <button
@@ -281,7 +316,8 @@ export default function App() {
         <HomePanels session={{...nodeSession,applyStatus}} />
       ) : tab === 'exchange' ? null : (
         <main className="app">
-          <section className={`content${['nrc', 'prc', 'prb', 'clearing-bank'].includes(tab) ? ' institution-pages' : ''}`}>
+          <DesktopReadContext.Provider key={['history','nrc','prc','prb'].includes(tab)?scope:'static'} value={{reads, height}}>
+          <section className={`content${['nrc', 'prc', 'prb', 'offbank'].includes(tab) ? ' institution-pages' : ''}`}>
             {tab === 'onapp' ? <OnAppPlatformSection /> : null}
             {tab === 'onstate' ? <OnStatePlatformSection /> : null}
 
@@ -310,8 +346,8 @@ export default function App() {
               <PrbSection />
             ) : null}
 
-            {tab === 'clearing-bank' ? (
-              <ClearingBankSection />
+            {tab === 'offbank' ? (
+              <OffbankSection />
             ) : null}
 
             {tab === 'whitepaper' ? (
@@ -322,8 +358,9 @@ export default function App() {
               <OtherTabsSection activeKey="constitution" />
             ) : null}
           </section>
+          </DesktopReadContext.Provider>
         </main>
       )}
-    </div>
+    </div></NoticeCenter>
   );
 }

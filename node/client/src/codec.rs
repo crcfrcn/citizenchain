@@ -333,7 +333,37 @@ impl RuntimeStorage {
                 return Err("地址模块退役版本键或完成标记不一致".into());
             }
         }
+        let square = sp_crypto_hashing::twox_128(runtime::RETIRED_SQUARE);
+        let obsolete = runtime::PERSONAL_VERSIONS.map(|p| sp_crypto_hashing::twox_128(p));
+        let old_bank = sp_crypto_hashing::twox_128(runtime::OFFBANK_PREVIOUS_NAME.as_bytes());
+        let bank = sp_crypto_hashing::twox_128(b"Offbank");
+        let switching_bank = self.key(&bank, true) == old_bank && post.key(&bank, true) == bank;
+        let mut removed = Vec::new();
         for (key, value) in raw {
+            if switching_bank && key.starts_with(&square) {
+                if value.is_some() || removed.len() >= 10 { return Err("退役广场写入或删除范围非法".into()); }
+                let old = read_parent(key)?.ok_or("广场清理缺少原记录")?;
+                removed.push((key.clone(), old));
+                continue;
+            }
+            if switching_bank && obsolete.iter().any(|prefix| key.starts_with(prefix)) {
+                if key.len() != 32 || key[16..] != version[16..] || value.is_some()
+                    || read_parent(key)?.as_deref() != Some(&[0,0][..]) {
+                    return Err("旧个人模块只能删除零版本键".into());
+                }
+                continue;
+            }
+            if switching_bank && key.starts_with(&old_bank) {
+                let target = runtime::guard_migration_target(key).map_err(|_| "旧清算行键非法")?
+                    .ok_or("旧清算行键无目标")?;
+                let previous = read_parent(key)?.ok_or("旧清算行记录缺失")?;
+                if value.is_some() || read_parent(&target)?.is_some()
+                    || raw.get(&target).and_then(Option::as_ref) != Some(&previous) {
+                    return Err("清算行迁移必须保留原值且目标为空".into());
+                }
+                grouped.entry(target).or_default().push((key,value));
+                continue;
+            }
             if key == &version {
                 grouped.entry(key.clone()).or_default().push((key, value));
                 continue;
@@ -356,21 +386,49 @@ impl RuntimeStorage {
             };
             grouped.entry(logical).or_default().push((key, value));
         }
+        if !removed.is_empty() && !runtime::approved_square_rows(&removed) {
+            return Err("广场退役必须与核准清单完全一致".into());
+        }
         let mut delta = BTreeMap::new();
         let grandpa = sp_crypto_hashing::twox_128(b"GrandpaKey");
-        let manage = sp_crypto_hashing::twox_128(b"manage");
+        let previous_manage = sp_crypto_hashing::twox_128(b"manage");
+        let manage = sp_crypto_hashing::twox_128(b"Manage");
         let key_tables = [b"CurrentGrandpaKeys".as_slice(), b"GrandpaKeyOwnerByKey"]
             .map(sp_crypto_hashing::twox_128);
         let old_version = storage_key(b"GrandpaKey", b":__STORAGE_VERSION__:");
         for (logical, records) in grouped {
             let target = post.key(&logical, true);
+            // 模块 15 切换前缀时，目标写入不能遗漏对应来源删除。
+            if target.starts_with(&manage) {
+                let prior = self.key(&logical, true);
+                if prior.starts_with(&previous_manage) && raw.get(&prior) != Some(&None) {
+                    return Err("管理模块迁移缺少来源删除".into());
+                }
+            }
             let mut source = None;
             for (key, value) in &records {
                 let vote_engine_move = self.key(&logical, true) == **key
                     && runtime::guard_vote_engine_migration_target(key).as_ref() == Some(&logical);
                 // 仅核对同一模块编号上的旧键删除与新键写入。 / Verify the source deletion and destination write at the same pallet index.
                 let mut key_move = false;
-                if value.is_none() && key.starts_with(&grandpa) && target.starts_with(&manage)
+                if key.starts_with(&previous_manage) && target.starts_with(&manage) {
+                    // 旧模块 15 的同名表必须成对删除、写入，禁止覆盖或变更内容。
+                    if value.is_some() || self.key(&logical, true) != **key
+                        || runtime::guard_manage_target(key).as_ref() != Some(&target)
+                        || read_parent(&target)?.is_some()
+                    {
+                        return Err("管理模块迁移来源或目标非法".into());
+                    }
+                    let previous = read_parent(key)?.ok_or("管理模块迁移来源缺失")?;
+                    if raw.get(&target).and_then(Option::as_ref) != Some(&previous)
+                        || (key.len() == 32 && key[16..] == old_version[16..] && previous != [0, 0])
+                    {
+                        return Err("管理模块迁移记录不一致".into());
+                    }
+                    key_move = true;
+                }
+                if value.is_none() && key.starts_with(&grandpa)
+                    && (target.starts_with(&manage) || target.starts_with(&previous_manage))
                     && self.key(&logical, true) == **key && key[16..] == target[16..]
                 {
                     let previous = read_parent(key)?.ok_or("旧终局性记录不存在")?;
@@ -449,7 +507,6 @@ impl RuntimeStorage {
         client: &crate::types::FullClient,
         at: <runtime::opaque::Block as sp_runtime::traits::Block>::Hash,
     ) -> Result<Self, String> {
-        use sc_client_api::HeaderBackend as _;
         use sp_api::{Metadata as _, ProvideRuntimeApi as _};
         use sp_runtime::traits::Header as _;
         let header = client

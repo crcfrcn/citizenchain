@@ -21,8 +21,6 @@ use core::convert::TryFrom;
 mod address_format;
 mod error;
 mod registry;
-#[cfg(test)]
-mod tests;
 mod token;
 
 pub use address_format::{from_address_format, Cc58AddressFormat};

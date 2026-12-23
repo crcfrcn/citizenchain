@@ -4,18 +4,18 @@ mod orgs;
 pub use orgs::allows;
 
 use axum::{Router, middleware};
-use onstate::{AppState, ApplicationAudience};
+use nodeon::{AppState, ApplicationAudience};
 
 pub const ID: &str = "private";
 pub const WORKBENCH: &str = "/workbench";
 
 pub fn router(state: AppState) -> Router {
     let audience = ApplicationAudience::Private;
-    let business = onstate::institution_routes(orgs::routes(), state.clone());
-    let routes = onstate::application_auth(audience)
-        .route("/api/public/cid/labels", onstate::institution_labels())
+    let business = nodeon::institution_routes(orgs::routes(), state.clone());
+    let routes = nodeon::application_auth(audience)
+        .route("/api/public/cid/labels", nodeon::institution_labels())
         .merge(business);
-    onstate::application_routes(routes, state.clone(), audience)
+    nodeon::application_routes(routes, state.clone(), audience)
         .layer(middleware::from_fn_with_state(state, orgs::own_institution))
 }
 

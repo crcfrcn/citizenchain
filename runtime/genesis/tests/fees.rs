@@ -22,10 +22,10 @@ fn shared_fee_equals_one_yuan() {
 
 /// 校验链下费率范围。 / Validate the off-chain rate range.
 #[test]
-fn offchain_rate_bounds_consistent() {
+fn offbank_rate_bounds_consistent() {
     assert!(
-        OFFCHAIN_FEE_RATE_MIN.deconstruct() <= OFFCHAIN_FEE_RATE_MAX.deconstruct(),
-        "OFFCHAIN_FEE_RATE_MIN must not exceed OFFCHAIN_FEE_RATE_MAX"
+        OFFBANK_FEE_RATE_MIN.deconstruct() <= OFFBANK_FEE_RATE_MAX.deconstruct(),
+        "OFFBANK_FEE_RATE_MIN must not exceed OFFBANK_FEE_RATE_MAX"
     );
 }
 
@@ -60,9 +60,9 @@ fn onchain_fee_handles_u128_max_without_distortion() {
 
 /// 校验 Perbill 到基点的换算。 / Verify conversion from Perbill to basis points.
 #[test]
-fn offchain_perbill_to_bp_conversion_stable() {
-    assert_eq!(OFFCHAIN_FEE_RATE_MIN.deconstruct() / 100_000, 1);
-    assert_eq!(OFFCHAIN_FEE_RATE_MAX.deconstruct() / 100_000, 10);
+fn offbank_perbill_to_bp_conversion_stable() {
+    assert_eq!(OFFBANK_FEE_RATE_MIN.deconstruct() / 100_000, 1);
+    assert_eq!(OFFBANK_FEE_RATE_MAX.deconstruct() / 100_000, 10);
 }
 
 #[test]

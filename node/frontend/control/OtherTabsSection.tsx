@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 加载并呈现白皮书和其他随包说明文档。 / Load and present the white paper and other package description documents.
@@ -79,7 +80,7 @@ export function OtherTabsSection({ activeKey }: Props) {
       <section className="section other-tab-section" key="whitepaper">
         {whitepaperError ? (
           <div className="runtime-constitution-message">
-            <pre className="error">{t(whitepaperError ?? '')}</pre>
+            <WindowNotice>{t(whitepaperError ?? '')}</WindowNotice>
             <button type="button" onClick={() => setWhitepaperAttempt((value) => value + 1)}>{t("重试")}</button>
           </div>
         ) : whitepaperDoc ? (
@@ -92,7 +93,7 @@ export function OtherTabsSection({ activeKey }: Props) {
   }
 
   if (error) {
-    return <pre className="error">{t(error ?? '')}</pre>;
+    return <WindowNotice>{t(error ?? '')}</WindowNotice>;
   }
 
   if (!payload) {

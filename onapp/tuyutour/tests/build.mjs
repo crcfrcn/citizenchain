@@ -89,7 +89,7 @@ test('macOS Runner 复用完整 Python Framework，缺少框架组件时重新�
   const work = mkdtempSync(join(realpathSync(tmpdir()), 'citizenchain-framework-'));
   t.after(() => rmSync(work, {recursive: true, force: true}));
   const tools = join(work, 'tataku');
-  const lock = JSON.parse(readFileSync(join(root, 'onapp/platform/frappe/sources.lock.json')));
+  const lock = JSON.parse(readFileSync(join(root, 'onapp/src/frappe/sources.lock.json')));
   const home = join(tools, 'python/Frameworks/Python.framework/Versions', lock.python.split('.').slice(0, 2).join('.'));
   const env = { NODE: process.execPath, PATH: join(work, 'no-download') };
   mkdirSync(join(tools, 'yarn/lib'), {recursive: true});

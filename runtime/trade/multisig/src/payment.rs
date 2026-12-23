@@ -2,7 +2,6 @@
 
 use alloc::vec::Vec;
 use core::marker::PhantomData;
-use voteengine::CitizenIdentityReader;
 use entitybase::accounts::{InstitutionAsset, InstitutionAssetAction};
 use entitybase::{
     InstitutionMultisigQuery, ProtectedSourceChecker,
@@ -17,6 +16,7 @@ use genesis::{
     core_const::{OnchainFeeCharger, calculate_transfer_fee},
 };
 use sp_runtime::{AccountId32, DispatchError, DispatchResult};
+use voteengine::CitizenIdentityReader;
 
 type CidLimit = ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>;
 
@@ -109,8 +109,19 @@ where
             InstitutionAssetAction::MultisigTransferExecute
         };
         ensure!(
-            Asset::can_spend(&payment.source, action)
-                && !Protected::is_protected(&payment.recipient),
+            !Protected::is_protected(&payment.recipient)
+                && match payment.kind {
+                    InstitutionPaymentKind::OffbankWithdrawal { registration_id } => payment
+                        .amount
+                        .checked_add(Self::native_fee(payment))
+                        .is_some_and(|debit| Asset::offbank_withdrawal(
+                            &payment.institution,
+                            &payment.source,
+                            registration_id,
+                            debit
+                        )),
+                    _ => Asset::can_spend(&payment.source, action),
+                },
             DispatchError::Other("institution payment account is restricted")
         );
         ensure!(
@@ -167,6 +178,19 @@ where
                 !sweep || C::free_balance(&payment.source) == 0,
                 DispatchError::Other("account balance changed")
             );
+            // 最后一签后复核实扣费和剩余资金，任何不符回滚本笔付款。
+            if let InstitutionPaymentKind::OffbankWithdrawal { registration_id } = payment.kind {
+                ensure!(
+                    fee == Self::native_fee(payment)
+                        && Asset::offbank_withdrawal(
+                            &payment.institution,
+                            &payment.source,
+                            registration_id,
+                            0
+                        ),
+                    DispatchError::Other("clearing withdrawal exceeds available capital")
+                );
+            }
             Ok((payment.source.clone(), fee))
         })
     }

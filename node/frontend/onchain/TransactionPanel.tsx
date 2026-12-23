@@ -1,7 +1,9 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import i18n, {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 组织钱包选择、余额及链上转账界面。 / Organize the wallet selection, balance and on-chain transfer interface.
 import { sanitizeError } from "../client/tauri";
+import {useDesktopReads} from '../institution/council';
 import { transactionApi as api } from "./api";
 import type { TransferDraft, Wallet, WalletStore, WalletBalanceState, TransferSubmitResult, TransactionCursor, TransactionRecord } from "./types";
 import { WalletManagerModal } from "./WalletManagerModal";
@@ -38,12 +40,9 @@ export function TransactionPanel({ nodeReady }: {
         draft: TransferDraft;
     }[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const noticeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showNotice = useCallback((key:string, values?:Record<string,number>) => {
-    if(noticeTimer.current)clearTimeout(noticeTimer.current);
-    setNotice({key,values});noticeTimer.current=setTimeout(()=>setNotice(null),3000);
+    setNotice({key,values});
   },[]);
-  useEffect(()=>()=>{if(noticeTimer.current)clearTimeout(noticeTimer.current);},[]);
   const activeWallet = wallets.find((wallet) => wallet.accountId === activeAccountId) ?? null;
   const balanceState = nodeReady && balanceResult?.accountId === activeWallet?.accountId
     ? balanceResult?.state : undefined;
@@ -86,9 +85,11 @@ export function TransactionPanel({ nodeReady }: {
     return () => { cancelled = true; clearInterval(interval); };
   }, [activeWallet?.accountId, balanceRetry, nodeReady]);
   const handleWalletUpdate = useCallback((store: WalletStore) => {
+    if (store.wallets.map(w=>w.accountId).join() !== wallets.map(w=>w.accountId).join())
+      window.dispatchEvent(new Event('wallet-directory-changed'));
     setWallets(store.wallets);
     setActiveAccountId(store.activeAccountId);
-  }, []);
+  }, [wallets]);
   // 弹窗中选中钱包后，立即更新余额 / After selecting the wallet in the pop-up window, update the balance immediately.
   const handleWalletSelect = useCallback((wallet: Wallet, state: WalletBalanceState) => {
     setBalanceResult({ accountId: wallet.accountId, state });
@@ -196,7 +197,7 @@ export function TransactionPanel({ nodeReady }: {
         </div>
       </div>
 
-      {notice && <div className="transfer-notice" role="status">{t(notice.key,notice.values ?? {})}</div>}
+      {notice && <WindowNotice className="transfer-notice" tone={notice.key==="转账失败"?"error":"success"}>{t(notice.key,notice.values ?? {})}</WindowNotice>}
 
       <TransferForm activeWallet={activeWallet} batchEnabled={policy.batchEnabled} nodeReady={nodeReady} balance={balanceState?.status === 'ready' ? balanceState.balance : null} balanceError={balanceState?.status === 'error' ? balanceState.message : null} onRetryBalance={() => setBalanceRetry((value) => value + 1)} onSubmit={handleTransferSubmit} disabled={signingFlow != null || preparing} policyError={policy.error && t(policy.error)} submitError={error?.startsWith('结果待确认：') ? t('结果待确认：{{v0}}',{v0:error.slice('结果待确认：'.length)}) : t(error ?? '')} resetVersion={resetVersion}/>
 
@@ -216,37 +217,75 @@ export function TransactionPanel({ nodeReady }: {
 
 
 // 按钱包逐笔列出真实收支；已读取记录在本地分页，读取更多才继续请求较早最终块。 / List the real income and expenditure by wallet; the read record is in the local paging, and read more before continuing to request the earlier final block.
+type HistoryView = {
+  wallets: Wallet[];
+  records: TransactionRecord[];
+  cursor: TransactionCursor | null;
+  height: number;
+  page: number;
+  size: number;
+};
+
 export function TransactionHistorySection(){
   useTranslation();
-  const [wallets,setWallets]=useState<Wallet[]>([]);
-  const [records,setRecords]=useState<TransactionRecord[]>([]);
-  const [cursor,setCursor]=useState<TransactionCursor|null>(null);
-  const [loading,setLoading]=useState(true),[error,setError]=useState<string|null>(null);
-  const [pageIndex,setPageIndex]=useState(0),[pageSize,setPageSize]=useState(10);
+  const {reads,height}=useDesktopReads();
+  const saved=reads.peek<HistoryView>('history');
+  const [wallets,setWallets]=useState<Wallet[]>(saved?.wallets??[]);
+  const [records,setRecords]=useState<TransactionRecord[]>(saved?.records??[]);
+  const [cursor,setCursor]=useState<TransactionCursor|null>(saved?.cursor??null);
+  const [loading,setLoading]=useState(!saved),[error,setError]=useState<string|null>(null);
+  const [pageIndex,setPageIndex]=useState(saved?.page??0),[pageSize,setPageSize]=useState(saved?.size??10);
   const body=useRef<HTMLDivElement>(null);
   const epoch=useRef(0),inFlight=useRef(false);
-  const load=async(start:TransactionCursor|null,append:boolean)=>{
-    if(inFlight.current)return;
-    const id=++epoch.current;inFlight.current=true;setLoading(true);setError(null);
-    if(!append){setRecords([]);setCursor(null);setPageIndex(0);}
+  const latest=useRef(height);
+  latest.current=height;
+  useEffect(()=>{
+    const current=reads.peek<HistoryView>('history');
+    if(current){current.page=pageIndex;current.size=pageSize;}
+  },[pageIndex,pageSize,records,reads]);
+  const load=async(start:TransactionCursor|null,append:boolean,manual=true)=>{
+    const old=reads.peek<HistoryView>('history');
+    if(inFlight.current || (!manual && height===-2))return;
+    if(!manual && old && old.height===height)return;
+    const id=++epoch.current;inFlight.current=true;
+    setLoading(!old||manual);setError(null);
     try{
-      if(!append){const store=await api.getWallets();if(id!==epoch.current)return;setWallets(store.wallets);}
-      let position=start;
-      while(true){
-        const result=await api.getTransactionHistory(position);
+      const list=manual&&!append?(await api.getWallets()).wallets:
+        old?.wallets??(await reads.read('history-wallets',0,api.getWallets)).wallets;
+      if(id!==epoch.current)return;
+      const delta=!append && old && old.height>=0 && height>=old.height
+        && list.map(w=>w.accountId).join()===old.wallets.map(w=>w.accountId).join();
+      const after=delta?old.height:undefined;
+      let position=append?start:height>=0?{blockNumber:height,eventIndex:null}:null;
+      const incoming:TransactionRecord[]=[];
+      let next:TransactionCursor|null=null;
+      // 增量窗口必须读完，包含同一区块分成多页的情形。老记录的翻页游标独立保留。
+      while(!delta || height!==after){
+        const at=position;
+        const result=await reads.read('history-page:'+JSON.stringify([at,after]),height,
+          ()=>api.getTransactionHistory(at,after));
         if(id!==epoch.current)return;
-        if(result.cursor&&position&&(result.cursor.blockNumber>position.blockNumber||result.cursor.blockNumber===position.blockNumber&&(result.cursor.eventIndex??Infinity)>=(position.eventIndex??Infinity)))throw Error('交易记录游标未前进');
-        if(result.records.length||result.cursor===null){
-          if(append){setRecords(previous=>[...previous,...result.records]);setPageIndex(Math.floor(records.length/pageSize));}
-          else setRecords(result.records);
-          setCursor(result.cursor);break;
-        }
-        position=result.cursor;
+        reads.invalidate('history-page:'+JSON.stringify([at,after]));
+        next=result.cursor;
+        if(next&&position&&(next.blockNumber>position.blockNumber||next.blockNumber===position.blockNumber&&(next.eventIndex??Infinity)>=(position.eventIndex??Infinity)))throw Error('交易记录游标未前进');
+        incoming.push(...result.records);
+        if(!next || (!delta && incoming.length) || (after!==undefined && next.blockNumber<=after)) break;
+        position=next;
       }
+      const merged=append?[...(old?.records??[]),...incoming]:delta?[...incoming,...old.records]:incoming;
+      const page=append?Math.floor((old?.records.length??0)/pageSize):manual?0:(old?.page??0);
+      const view={wallets:list,records:merged,cursor:delta?old.cursor:next,height:append&&old?old.height:height,page,size:pageSize};
+      reads.save('history',view.height,view);
+      setWallets(list);setRecords(merged);setCursor(view.cursor);setPageIndex(page);
     }catch(e){if(id===epoch.current)setError(sanitizeError(e));}
     finally{if(id===epoch.current){inFlight.current=false;setLoading(false);}}
   };
-  useEffect(()=>{void load(null,false);return()=>{++epoch.current;inFlight.current=false;};},[]);
+  useEffect(()=>()=>{++epoch.current;inFlight.current=false;},[reads]);
+  useEffect(()=>{void load(null,false,false);},[height,reads]);
+  useEffect(()=>{
+    if(!error && !loading && latest.current>=0 && reads.peek<HistoryView>('history')?.height!==latest.current)
+      void load(null,false,false);
+  },[records,loading,error,height,reads]);
   useEffect(()=>{
     const element=body.current;
     if(!element||typeof ResizeObserver==='undefined')return;
@@ -263,7 +302,7 @@ export function TransactionHistorySection(){
       <button className="wallet-manage-btn transaction-history-more" disabled={loading||cursor===null} onClick={()=>void load(cursor,true)}>{t("加载更多")}</button>
       <button className="wallet-manage-btn" disabled={loading} onClick={()=>void load(null,false)}>{t("刷新")}</button>
     </div></header>
-    {error&&<div className="error" role="alert">{t(error ?? '')}</div>}
+    {error&&<WindowNotice>{t(error ?? '')}</WindowNotice>}
     <div className="transaction-history-body" ref={body}>
       {visible.length>0&&<table className="transaction-history-table"><thead><tr><th>{t("时间")}</th><th>{t("钱包")}</th><th>{t("类型")}</th><th>{t("金额")}</th><th>{t("手续费")}</th><th>{t("状态")}</th></tr></thead><tbody>{visible.map(record=>{
         const date=new Date(record.timestamp),income=record.direction==='received';

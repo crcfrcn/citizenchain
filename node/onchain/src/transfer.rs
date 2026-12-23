@@ -12,7 +12,7 @@ use crate::wallet::WalletStore;
 
 use crate::types::TransferSubmitResult;
 use std::collections::HashSet;
-use frame_support::{dispatch::GetDispatchInfo,traits::Get};
+use frame_support::dispatch::GetDispatchInfo;
 
 const TRANSFER_RPC_TIMEOUT: Duration = Duration::from_secs(45);
 

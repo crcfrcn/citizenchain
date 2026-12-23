@@ -257,206 +257,6 @@ pub fn sign_transaction(
     ))
 }
 
-/// SDK 与钱包共用原生接口，不依赖 FRAME，不创建句柄或由原生端持有的缓冲区。 / SDK shares a native interface with the wallet, does not rely on FRAME, does not create handles or buffers held by the native end.
-#[cfg(all(feature = "ffi", not(target_os = "none")))]
-pub mod ffi {
-    use super::*;
-    use crate::mldsa::{encode_pq_signature, public_key, sign_with_public, verify};
-    use core::{ptr, slice};
-    #[no_mangle]
-    pub extern "C" fn gmb_mldsa_default_algorithm() -> u8 {
-        AccountAlgorithm::default() as u8
-    }
-    fn guarded(body: impl FnOnce() -> Result<(), &'static str>) -> i32 {
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(body)).map_or(-1, |result| {
-            if result.is_ok() {
-                0
-            } else {
-                -1
-            }
-        })
-    }
-    unsafe fn input<'a>(
-        bytes: *const u8,
-        length: usize,
-        bound: usize,
-    ) -> Result<&'a [u8], &'static str> {
-        if length > bound || (length > 0 && bytes.is_null()) {
-            return Err("invalid input");
-        }
-        Ok(if length == 0 {
-            &[]
-        } else {
-            unsafe { slice::from_raw_parts(bytes, length) }
-        })
-    }
-    /// 调用方须提供可读的 32 字节种子及可写的 1952 字节输出缓冲区。 / The caller must provide a readable 32-byte seed and a writable 1952-byte output buffer.
-    #[no_mangle]
-    pub unsafe extern "C" fn gmb_mldsa_public_key(child: *const u8, out: *mut u8) -> i32 {
-        guarded(|| {
-            if out.is_null() {
-                return Err("missing output");
-            }
-            let child: &[u8; 32] = unsafe { input(child, 32, 32)? }
-                .try_into()
-                .map_err(|_| "seed length")?;
-            let public = public_key(child);
-            unsafe { ptr::copy_nonoverlapping(public.0.as_ptr(), out, PUBLIC_KEY_BYTES) };
-            Ok(())
-        })
-    }
-    /// 调用方须提供容纳 1952 字节公钥与 3309 字节签名的输出缓冲区。 / The caller must provide an output buffer containing 1952 bytes of public key and 3309 bytes of signatures.
-    #[no_mangle]
-    pub unsafe extern "C" fn gmb_mldsa_sign(
-        child: *const u8,
-        message: *const u8,
-        length: usize,
-        public_out: *mut u8,
-        signature_out: *mut u8,
-    ) -> i32 {
-        guarded(|| {
-            if public_out.is_null() || signature_out.is_null() {
-                return Err("missing output");
-            }
-            let child: &[u8; 32] = unsafe { input(child, 32, 32)? }
-                .try_into()
-                .map_err(|_| "seed length")?;
-            let message = unsafe { input(message, length, 16 * 1024 * 1024)? };
-            let (public, signature) = sign_with_public(child, message)?;
-            unsafe {
-                ptr::copy_nonoverlapping(public.0.as_ptr(), public_out, PUBLIC_KEY_BYTES);
-                ptr::copy_nonoverlapping(signature.0.as_ptr(), signature_out, SIGNATURE_BYTES);
-            }
-            Ok(())
-        })
-    }
-    /// 调用方提供固定长度公钥、签名及可写的完整信封缓冲区。 / The caller provides a fixed-length public key, signature and a writeable full envelope buffer.
-    #[no_mangle]
-    pub unsafe extern "C" fn gmb_mldsa_signature_encode(
-        public: *const u8,
-        signature: *const u8,
-        out: *mut u8,
-    ) -> i32 {
-        guarded(|| {
-            if out.is_null() {
-                return Err("缺少签名信封输出");
-            }
-            let public = PublicKey(
-                unsafe { input(public, PUBLIC_KEY_BYTES, PUBLIC_KEY_BYTES)? }
-                    .try_into()
-                    .map_err(|_| "公钥长度无效")?,
-            );
-            let signature = Signature(
-                unsafe { input(signature, SIGNATURE_BYTES, SIGNATURE_BYTES)? }
-                    .try_into()
-                    .map_err(|_| "签名长度无效")?,
-            );
-            let wire = encode_pq_signature(&public, &signature);
-            unsafe { ptr::copy_nonoverlapping(wire.as_ptr(), out, wire.len()) };
-            Ok(())
-        })
-    }
-
-    /// 输出缓冲区分别容纳最大公钥和签名，算法编号决定各输出的有效长度。 / The output buffer accommodates the maximum public key and signature respectively, and the algorithm number determines the effective length of each output.
-    #[no_mangle]
-    pub unsafe extern "C" fn gmb_mldsa_signature_decode(
-        wire: *const u8,
-        length: usize,
-        public_out: *mut u8,
-        signature_out: *mut u8,
-        algorithm_out: *mut u8,
-    ) -> i32 {
-        guarded(|| {
-            if public_out.is_null() || signature_out.is_null() || algorithm_out.is_null() {
-                return Err("缺少签名解码输出");
-            }
-            let (public, signature) =
-                signature_parts(unsafe { input(wire, length, SIGNATURE_ENVELOPE_BYTES)? })?;
-            if let Some(public) = public {
-                unsafe { ptr::copy_nonoverlapping(public.as_ptr(), public_out, public.len()) };
-            }
-            unsafe {
-                ptr::copy_nonoverlapping(signature.as_ptr(), signature_out, signature.len());
-                ptr::write(
-                    algorithm_out,
-                    if public.is_some() {
-                        MLDSA65_ALGORITHM
-                    } else {
-                        SR25519_ALGORITHM
-                    },
-                );
-            }
-            Ok(())
-        })
-    }
-
-    #[no_mangle]
-    pub unsafe extern "C" fn gmb_mldsa_account_id(public: *const u8, out: *mut u8) -> i32 {
-        guarded(|| {
-            if out.is_null() {
-                return Err("missing output");
-            }
-            let public = PublicKey(
-                unsafe { input(public, PUBLIC_KEY_BYTES, PUBLIC_KEY_BYTES)? }
-                    .try_into()
-                    .map_err(|_| "public length")?,
-            );
-            unsafe { ptr::copy_nonoverlapping(account_id(&public).as_ptr(), out, 32) };
-            Ok(())
-        })
-    }
-    #[no_mangle]
-    pub unsafe extern "C" fn gmb_mldsa_verify(
-        public: *const u8,
-        signature: *const u8,
-        message: *const u8,
-        length: usize,
-    ) -> i32 {
-        guarded(|| {
-            let public = PublicKey(
-                unsafe { input(public, PUBLIC_KEY_BYTES, PUBLIC_KEY_BYTES)? }
-                    .try_into()
-                    .map_err(|_| "public length")?,
-            );
-            let signature = Signature(
-                unsafe { input(signature, SIGNATURE_BYTES, SIGNATURE_BYTES)? }
-                    .try_into()
-                    .map_err(|_| "signature length")?,
-            );
-            if !verify(
-                &public,
-                unsafe { input(message, length, 16 * 1024 * 1024)? },
-                &signature,
-            ) {
-                return Err("bad signature");
-            }
-            Ok(())
-        })
-    }
-    #[no_mangle]
-    pub unsafe extern "C" fn gmb_mldsa_review_message(
-        account: *const u8,
-        review: *const u8,
-        length: usize,
-        out: *mut u8,
-    ) -> i32 {
-        guarded(|| {
-            if out.is_null() {
-                return Err("missing output");
-            }
-            let account = unsafe { input(account, 32, 32)? }
-                .try_into()
-                .map_err(|_| "account length")?;
-            let message =
-                review_message(account, unsafe { input(review, length, 16 * 1024 * 1024)? });
-            unsafe { ptr::copy_nonoverlapping(message.as_ptr(), out, 32) };
-            Ok(())
-        })
-    }
-
-}
-
-
 #[cfg(feature = "chain-runtime")]
 mod chain {
     use super::{Proof,PublicKey,transaction_message};
@@ -887,7 +687,14 @@ mod chain {
                 RuntimeCall::Balances(_) => false,
                 // 外部资产管理调用保持关闭；国家货币映射仅由跨链协议操作。 / External asset management remains closed; only the cross-chain protocol manages currency representations.
                 RuntimeCall::Assets(_) => false,
-                RuntimeCall::Offchain(_) => false,
+                // 仅接受明确列出的清算调用，岗位、签名和 Root 在调用内核验。
+                RuntimeCall::Offbank(call) => matches!(call,
+                    offbank::Call::open { .. } | offbank::Call::deposit { .. }
+                    | offbank::Call::withdraw { .. } | offbank::Call::close { .. }
+                    | offbank::Call::settle { .. } | offbank::Call::fee_rate { .. }
+                    | offbank::Call::max_fee { .. } | offbank::Call::register_offbank { .. }
+                    | offbank::Call::update_offbank { .. } | offbank::Call::unregister_offbank { .. }
+                ),
 
                 // ── 放行:逐 pallet 显式列出,不设 `_` 通配分支 ── / ── Release: explicitly listed by pallet, without `_` universal branch ──
                 // 与`fee_route` 保持同一策略:新增 pallet 会触发编译期 / Maintain the same policy as `fee_route`: adding pallet will trigger the compilation period
@@ -911,7 +718,7 @@ mod chain {
                 // 治理与协议升级。 / Governance and protocol upgrade.
                 RuntimeCall::Upgrade(_)
                 | RuntimeCall::Destroy(_)
-                | RuntimeCall::manage(_)
+                | RuntimeCall::Manage(_)
                 | RuntimeCall::Legislation(_) => true,
                 // 机构实体生命周期和独立个人多签。 / Institutional entity lifecycle and independent individual multi-sign.
                 RuntimeCall::PublicEntity(_)
@@ -923,7 +730,7 @@ mod chain {
         }
     }
 
-    use frame_support::{storage::types::StorageMap, traits::{Get, OriginTrait, StorageInstance}, Identity};
+    use frame_support::{storage::types::StorageMap, traits::{OriginTrait, StorageInstance}, Identity};
     use sp_runtime::{AccountId32, traits::AsTransactionAuthorizedOrigin};
 
     pub struct AccountKeyStorage;

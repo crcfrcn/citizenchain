@@ -1,3 +1,4 @@
+import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 展示首页节点状态并执行节点启动和停止。 / Display the status of the home page node and perform the node start and stop.
@@ -307,8 +308,8 @@ export function HomeNodeSection({ onNodeReadyChange, session }: {
       <ChainSection chain={chain} nodeRunning={nodeRunning} />
       <IdentitySection identity={identity} minerAddress={minerAddress} />
       <IssuanceSection issuance={issuance} stake={stake} frozen={frozen} />
-      {status?.lastError ? <pre className="error">{t(status.lastError ?? '')}</pre> : null}
-      {error ? <pre className="error">{t(error ?? '')}</pre> : null}
+      {status?.lastError ? <WindowNotice>{t(status.lastError ?? '')}</WindowNotice> : null}
+      {error ? <WindowNotice>{t(error ?? '')}</WindowNotice> : null}
       {pendingNodeAction ? (
         <div className="node-lifecycle-confirm-mask" onClick={closeNodeConfirm}>
           <div

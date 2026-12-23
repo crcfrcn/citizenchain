@@ -47,6 +47,15 @@ use super::{
 };
 
 sp_api::decl_runtime_apis! {
+    /// 宿主按同一最终块核对清算节点正反登记、机构资格、岗位与实际主账户。
+    pub trait OffbankApi {
+        /// 仅读取当前绑定和固定收款账户，不触发个人账户写入。
+        fn offbank_parties(payer:AccountId, cid:Vec<u8>, recipient:AccountId, subject:offbank::Recipient) -> bool;
+        fn offbank_signature(wallet:AccountId, digest:[u8;32], proof:Vec<u8>) -> bool;
+        fn offbank_operator(offbank: offbank::InstitutionCidNumber, peer: offbank::OffbankPeerId,
+            role: offbank::ActorRoleCode, signer: AccountId) -> Option<AccountId>;
+    }
+
     #[api_version(6)]
     pub trait InstitutionApi {
         /// 按当前区块查询已登记机构的固定系统管理员岗位。 / Query the fixed system administrator role for a registered institution at this block.
@@ -106,6 +115,37 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
     impl frame_support::view_functions::runtime_api::RuntimeViewFunction<Block> for Runtime {
         fn execute_view_function(id: frame_support::view_functions::ViewFunctionId, input: Vec<u8>) -> Result<Vec<u8>, frame_support::view_functions::ViewFunctionDispatchError> {
             Runtime::execute_view_function(id, input)
+        }
+    }
+
+    impl crate::apis::OffbankApi<Block> for Runtime {
+        fn offbank_parties(payer:AccountId, cid:Vec<u8>, recipient:AccountId, subject:offbank::Recipient) -> bool {
+            use citizenpay::AccountPolicy;
+            type Policy = <Runtime as citizenpay::Config>::AccountPolicy;
+            let subject = match subject {
+                offbank::Recipient::Institution(id) => citizenpay::RecipientSubject::Institution(id),
+                offbank::Recipient::Person(id) => citizenpay::RecipientSubject::Person(id),
+                _ => return false,
+            };
+            Policy::person_cid(&payer).is_some_and(|bound| bound.as_slice()==cid.as_slice())
+                && Policy::eligible_recipient(&subject,&recipient)
+        }
+        fn offbank_signature(wallet:AccountId,digest:[u8;32],proof:Vec<u8>)->bool {
+            use citizenpay::AccountPolicy;
+            <Runtime as citizenpay::Config>::AccountPolicy::verify_payout_signature(&wallet,&digest,&proof)
+        }
+        fn offbank_operator(offbank: offbank::InstitutionCidNumber, peer: offbank::OffbankPeerId,
+            role: offbank::ActorRoleCode, signer: AccountId) -> Option<AccountId> {
+            use offbank::offbank_check::{CidAccountQuery, ACCOUNT_NAME_MAIN};
+            type Query = <Runtime as offbank::Config>::CidAccountQuery;
+            let node = offbank::OffbankNodes::<Runtime>::get(&offbank)?;
+            if node.peer_id != peer || offbank::NodePeerToInstitution::<Runtime>::get(&peer).as_ref() != Some(&offbank)
+                || offbank::offbank_check::ensure_can_be_bound::<Runtime>(&offbank).is_err()
+                || !Query::is_institution_role_authorized(&offbank, &role, &signer,
+                    entitybase::business_action::ACTION_OFFBANK_SUBMIT_BATCH) {
+                return None;
+            }
+            Query::find_account(&offbank, ACCOUNT_NAME_MAIN)
         }
     }
 
@@ -210,7 +250,7 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
             crate::PublicEntity::presidential_configuration_review(&who, &cid, &actor, &role)
         }
         fn system_management_state(cid: Vec<u8>) -> Option<entitybase::configuration::ConfigurationState> {
-            crate::manage::governance_state(&cid)
+            crate::Manage::governance_state(&cid)
         }
 
         fn configuration_state(cid: Vec<u8>) -> Option<entitybase::institution_governance::ConfigurationState> {

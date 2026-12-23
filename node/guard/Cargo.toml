@@ -33,7 +33,7 @@ legislatevote = { path = "../../runtime/vote/legislatevote", default-features = 
 log = { workspace = true, default-features = true }
 nodeclient = { path = "../client" }
 nodedesktop = { path = "../desktop" }
-offchain = { path = "../../runtime/trade/offchain", default-features = true }
+offbank = { path = "../../runtime/trade/offbank", default-features = true }
 onchain = { path = "../../runtime/trade/onchain", default-features = true }
 pallet-timestamp = { workspace = true, default-features = true }
 publicentity = { path = "../../runtime/entity/publicentity", default-features = true }

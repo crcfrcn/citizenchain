@@ -240,7 +240,7 @@ pub trait SafetyFundAccountProvider<AccountId> {
 /// - 实际投票固定收取 `FLAT_FEE`，普通链上转账非空备注额外收取一次同额费用 / - The actual vote is fixedly charged `FLAT_FEE`, and the non-empty note of ordinary on-chain transfer will be charged an additional fee of the same amount.
 /// - 机构操作按 actor CID 的唯一公民付账户收取最低链上交易费 / - Institutional operation charges the minimum on-chain transaction fee according to the unique Citizen Pay account of actor CID
 /// - 链上资金交易按 `ONCHAIN_FEE_RATE` 和 `ONCHAIN_MIN_FEE` 计算 / - ON-CHAIN FUND TRANSACTIONS ARE CALCULATED ACCORDING TO `ONCHAIN_FEE_RATE` AND `ONCHAIN_MIN_FEE`
-/// - 链下清算手续费由清算模块执行，不重复进入链上手续费分账 / - The off-chain liquidation handling fee is executed by the clearing module, and the on-chain handling fee is not repeated.
+/// - 链下清算手续费由清算模块执行，不重复进入链上手续费分账
 /// - 免费调用不扣基础费 / - No basic fee will be deducted for free calls
 pub struct OnchainChargeAdapter<Currency, Router, FeeRouteProvider>(
     PhantomData<(Currency, Router, FeeRouteProvider)>,
@@ -540,7 +540,7 @@ fn emit_fee_share_burn<T: pallet::Config>(reason: pallet::BurnReason, amount: u1
     pallet::Pallet::<T>::deposit_event(pallet::Event::FeeShareBurnt { reason, amount });
 }
 
-/// 现有外层收费明细：收费时携带确切付款账户及金额，免费或业务内清算时为 None。 / Existing external charge details: bring the exact payment account and amount when charging, and None when it is free or business settlement.
+/// 现有外层收费明细：收费时携带确切付款账户及金额，免费或业务内清算时为 None。
 pub type ChargeDetails<AccountId, Balance> = Option<(AccountId, Balance)>;
 
 /// 只读查询现有收费明细，供交易报价与实际扣款共同使用。 / Read-only query the existing charge details for the joint use of transaction quotation and actual deduction.
@@ -590,7 +590,7 @@ where
     match FeeRouteProvider::fee_route(who, call) {
         FeeRoute::Onchain { fee_amount, payer_account_id, timing } => Ok(Some((payer_account_id, fee_amount, timing))),
         FeeRoute::Vote { payer_account_id } => Ok(Some((payer_account_id, genesis::core_const::FLAT_FEE.saturated_into(), FeeTiming::Outer))),
-        FeeRoute::Offchain { .. } | FeeRoute::Free => Ok(None),
+        FeeRoute::Offbank { .. } | FeeRoute::Free => Ok(None),
         FeeRoute::Reject => Err(InvalidTransaction::Call.into()),
     }
 }

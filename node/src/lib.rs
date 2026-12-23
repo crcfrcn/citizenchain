@@ -1,4 +1,4 @@
-//! 节点核心服务与应用装配。 / Node core service and application assembly.
+//! 公民链节点核心和桌面程序入口。
 
 #[cfg(feature = "runtime-benchmarks")]
 pub mod benchmarks;

@@ -110,8 +110,8 @@ jobs:
           target/build/windows/cargo-target/release/deps
           target/build/windows/cargo-target/release/incremental
           target/cache/windows/npm
-        key: &cacheKey citizenchain-windows-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/platform/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: 'citizenchain-windows-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/platform/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
+        key: &cacheKey citizenchain-windows-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: 'citizenchain-windows-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/src/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
     - name: 执行锁定源码测试
       if: ${{ !inputs.module }}
       run: |
@@ -126,7 +126,7 @@ jobs:
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
         path: "${{ runner.temp }}/tataku"
-        key: tuyu-desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/platform/frappe/sources.lock.json', 'onapp/tuyufood/ury.lock.json', 'scripts/config.mjs') }}
+        key: tuyu-desktop-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/src/frappe/sources.lock.json', 'onapp/tuyufood/ury.lock.json', 'scripts/config.mjs') }}
     - name: 编译并归档指定模块
       if: ${{ inputs.module }}
       env:
@@ -165,12 +165,13 @@ jobs:
         ONSTATE_TEST_MODULE_ROOT="$(node -p 'require("node:fs").realpathSync(require("node:path").join(process.env.CITIZENCHAIN_WORK_DIR, "onstate-modules"))')"
         export ONSTATE_TEST_MODULE_ROOT
         export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay"]'
-        node --test --test-name-pattern='实际模块产物' onstate/platform/tests/structure.test.mjs
-        npm --prefix onstate/platform/frontend test -- -t '实际IIFE装载'
+        node --test --test-name-pattern='实际模块产物' onstate/src/tests/structure.test.mjs
+        npm --prefix onstate/src/frontend test -- -t '实际IIFE装载'
         npm --prefix node/frontend test
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
-        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onstate --lib
+        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p nodeon --lib
+        cargo --config config.toml test --locked --release -p onstate --bin onstate
     - name: 记录实际产物原始字节
       if: ${{ !inputs.module }}
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd

@@ -1,3 +1,4 @@
+import {WindowNotice} from './MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 统一呈现待签二维码、响应扫描及签名状态反馈。 / Uniformly present the QR code to be signed, response scan and signature status feedback.
@@ -132,7 +133,7 @@ export function CitizenSignaturePanel({
         ) : (
           <div className={`citizen-signature-status citizen-signature-status-${status}`}>
             <strong>{typeof title === 'string' ? t(title) : title}</strong>
-            {status === 'error' && error ? <p>{t(error ?? '')}</p> : statusMessage ? <p>{typeof statusMessage === 'string' ? t(statusMessage) : statusMessage}</p> : null}
+            {status === 'error' && error ? <WindowNotice>{t(error ?? '')}</WindowNotice> : statusMessage ? <p>{typeof statusMessage === 'string' ? t(statusMessage) : statusMessage}</p> : null}
           </div>
         )}
       </section>

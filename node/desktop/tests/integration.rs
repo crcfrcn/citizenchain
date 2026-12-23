@@ -1,7 +1,5 @@
 //! 验证受限配置原子替换及各类链存储键布局。 / Verify the restricted configuration of atomic replacement and various chain storage key layouts.
 
-use super::*;
-
 use crate::storage::blake2_128_concat;
 use crate::storage::blake2_map;
 use crate::storage::prefix;

@@ -36,6 +36,31 @@ body {
 
 /* 名称沿用32px窗控行居中；国家胶囊位于右侧。 / Center the name in the 32px control row; place the country capsule beside it. */
 .app-titlebar { position:relative; flex:none; display:flex; align-items:center; justify-content:flex-start; direction:ltr; height:44px; margin:-8px -8px 12px; padding:0 8px; user-select:none; }
+/* 只覆盖标题栏中间的空白，不改变 44px 高度或标签间距。 */
+.window-notice {
+  position: fixed;
+  inset: 6px auto auto 50%;
+  transform: translateX(-50%);
+  width: min(420px, max(120px, calc(100vw - 440px)));
+  height: 32px;
+  box-sizing: border-box;
+  padding: 0 12px;
+  margin: 0;
+  border: 1px solid currentColor;
+  border-radius: 8px;
+  background: var(--bg-card);
+  color: #93c5fd;
+  font: 13px/30px -apple-system, BlinkMacSystemFont, sans-serif;
+  text-align: center;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  z-index: 10000;
+  -webkit-app-region: no-drag;
+}
+.window-notice[data-tone="error"] {color:#fca5a5;}
+.window-notice[data-tone="warning"] {color:#fbbf24;}
+.window-notice[data-tone="success"] {color:#6ee7b7;}
 .app-brand { position:relative; display:inline-flex; align-self:flex-start; align-items:center; height:32px; font-weight:600; font-size:14px; padding-right:36px; pointer-events:none; }
 .language-picker { position:relative; margin-left:auto; margin-right:114px; z-index:1101; -webkit-app-region:no-drag; }
 /* macOS标题与原生按钮同排，名称紧随按钮右侧，避免覆盖按钮。 / Align the title beside native macOS controls, reserving their left-hand area. */
@@ -697,11 +722,6 @@ body {
   gap: 10px;
 }
 
-.section-inline-error {
-  margin: 8px 0 0;
-  font-size: 13px;
-  color: #b91c1c;
-}
 
 .section-inline-hint {
   margin: 8px 0 0;
@@ -786,25 +806,7 @@ select option:checked {
   color: #ffffff;
 }
 
-.error {
-  margin-top: 16px;
-  padding: 10px;
-  white-space: pre-wrap;
-  background: rgba(239, 68, 68, 0.1);
-  border: 1px solid rgba(239, 68, 68, 0.3);
-  border-radius: 8px;
-  color: #fca5a5;
-}
 
-.warning {
-  margin-top: 16px;
-  padding: 10px;
-  white-space: pre-wrap;
-  background: rgba(245, 158, 11, 0.1);
-  border: 1px solid rgba(245, 158, 11, 0.3);
-  border-radius: 8px;
-  color: #fbbf24;
-}
 
 /* 挖矿页固定统计、收益与标题，仅出块记录内部滚动。 / The mining page has fixed statistics, income and titles, and only the internal scrolling of the block record. */
 .app:has(.mining-records-section) {
@@ -2157,11 +2159,6 @@ select option:checked {
   text-align: center;
 }
 
-.address-scan-error {
-  color: #ef4444;
-  font-size: 13px;
-  margin: 8px 0 0;
-}
 
 .wallet-form-actions {
   display: flex;
@@ -3981,22 +3978,6 @@ select option:checked {
   margin: 8px 0;
 }
 
-.transfer-notice {
-  position: fixed;
-  left: 50%;
-  bottom: 24px;
-  transform: translateX(-50%);
-  z-index: 4000;
-  max-width: calc(100vw - 32px);
-  padding: 10px 18px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 13px;
-  text-align: center;
-  pointer-events: none;
-}
 
 .transaction-panel-actions {display:flex;align-items:center;gap:8px;}
 .app:has(.transaction-history-section) {display:flex;flex-direction:column;overflow:hidden;}
@@ -4100,8 +4081,8 @@ select option:checked {
 .onapp-icon {
   display: grid;
   place-items: center;
-  width: 52px;
-  height: 52px;
+  width: 50px;
+  height: 50px;
   border-radius: 12px;
   overflow: hidden;
   isolation: isolate;
@@ -4110,7 +4091,10 @@ select option:checked {
 
 .onapp-open[data-module="personal"] .onapp-icon { background: #03A9F4; }
 .onapp-open[data-module="private"] .onapp-icon { background: #0097A7; }
-.onapp-open:is([data-module="citizenapp"], [data-module="citizenwallet"]) .onapp-icon { background: #008CB4; }
+/* 公民和公民钱包的原图自带底色，铺满容器，避免露出外圈。 */
+.onapp-open:is([data-module="citizenapp"], [data-module="citizenwallet"]) .onapp-icon { background: transparent; }
+.onapp-open[data-module="offbank"] .onapp-icon { background: #10B981; }
+.onapp-icon img { display: block; width: 100%; height: 100%; object-fit: contain; }
 
 .onapp-open[data-module="tuyufood"] .onapp-icon { background: #E91E63; }
 .onapp-open[data-module="tuyuhotel"] .onapp-icon { background: #009688; }
@@ -4119,11 +4103,14 @@ select option:checked {
 .onapp-open[data-module="tuyufactory"] .onapp-icon { background: #3F51B5; }
 .onapp-open[data-module="tuyustaff"] .onapp-icon { background: #E64A19; }
 
-.onapp-open:is([data-module="personal"], [data-module="private"]) img {
-  width: 44px;
-  height: 44px;
+.onapp-open:is([data-module="offbank"], [data-module="personal"], [data-module="private"]) img {
+  box-sizing: border-box;
+  padding: 4px;
   filter: brightness(0) invert(1);
 }
+
+/* 银行 SVG 的纵向留白较少，与相邻私权机构的白色标识对齐。 */
+.onapp-open[data-module="offbank"] .onapp-icon img { padding: 7px; }
 
 /* 每个途遇模块读取自己的原标识。保留白色标识，由图标容器提供模块底色。 */
 .onapp-open[data-module^="tuyu"] img {

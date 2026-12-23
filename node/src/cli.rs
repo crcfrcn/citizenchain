@@ -23,27 +23,27 @@ pub(crate) struct Cli {
     #[arg(long)]
     pub no_gpu: bool,
 
-    /// 把本节点以清算行角色启动，参数为清算行机构 CID。 / Start this node with the role of the clearing line, and the parameter is the clearing line institution CID.
-    /// 主账户由 CID 和统一账户派生协议确定，不再作为机构身份参数输入。若不设则节点不启动清算行组件 / The main account is determined by the CID and the unified account derivative agreement, and is no longer entered as an institutional identity parameter. If it is not set, the node will not start the clearing line component.
-    /// (RPC / ledger / settlement/listener 全部跳过)。 / (Skip all RPC / ledger / settlement / listener).
-    #[arg(long = "clearing-bank-cid-number", value_name = "CID_NUMBER")]
-    pub bank_cid: Option<String>,
+    /// 显式选择资金岗位所在机构。仅启用本地 HTTPS 设置时只提供节点身份探测。
+    #[arg(long = "offbank-cid-number", value_name = "CID_NUMBER")]
+    pub offbank_cid: Option<String>,
 
-    /// 清算批次提交岗位码；必须与清算行 CID 和已解锁签名钱包的有效任职一致。 / The liquidation batch submits the job code; it must be consistent with the CID of the clearing bank and the valid position of the unlocked signature wallet.
-    #[arg(long = "clearing-bank-role-code", value_name = "ROLE_CODE")]
-    pub bank_role: Option<String>,
+    /// 清算批次提交岗位码；必须与清算行 CID 和已解锁签名钱包的有效任职一致。
+    #[arg(long = "offbank-role-code", value_name = "ROLE_CODE")]
+    pub offbank_role: Option<String>,
 
-    /// 解锁 `nodeoffchain::keystore` 里清算行 / Unlock the clearing line in `nodeoffchain::keystore`
-    /// 管理员 sr25519 私钥的密码。不提供时签名密钥保持 `None`,节点只保留 / The password of the administrator sr25519 private key. When not provided, the signature key remains `None`, and the node is only kept.
-    /// 查询 RPC;扫码提交需要生成 L2 ACK 签名,packer 上链也需要批次签名, / Query RPC; scanning submission needs to generate L2 ACK signature, and packer on-chain also needs batch signatures,
-    /// 二者都会 fail-fast,直到密码提供并重启。 / Both will fail-fast until the password is provided and restarted.
-    #[arg(long, value_name = "PASSWORD")]
-    pub clearing_bank_password: Option<String>,
+    /// 仅由显式授权的启动方通过非交互标准输入提供一次岗位口令。
+    #[arg(long, requires_all = ["offbank_cid", "offbank_role"])]
+    pub offbank_unlock_stdin: bool,
 
-    /// `nodeoffchain::reserve` 主账对账触发周期(秒)。 / `nodeoffchain::reserve` main account reconciliation trigger cycle (seconds).
+    /// 一次性岗位凭据管理；操作名以外的材料只允许由受控标准输入提供。
+    #[arg(long, requires = "offbank_unlock_stdin",
+        value_parser = ["import-sr25519","import-ml-dsa-65","rotate-sr25519","rotate-ml-dsa-65","remove"])]
+    pub offbank_key_action: Option<String>,
+
+    /// `nodeoffbank` 主账对账触发周期(秒)。 / `nodeoffbank` main account reconciliation trigger cycle (seconds).
     /// 缺省 300(5 分钟)。设为 0 则关闭对账 worker(不推荐,仅用于排障)。 / The default is 300 (5 minutes). If it is set to 0, the reconciliation worker will be closed (not recommended, only for troubleshooting).
-    /// 仅在 `--clearing-bank-cid-number` 生效时启用。 / Enable only when `--clearing-bank-cid-number` takes effect.
-    #[arg(long = "clearing-reserve-monitor-interval-secs", value_name = "SECS")]
+    /// 仅在提供 --offbank-cid-number 时启用，不改变批次提交间隔。
+    #[arg(long = "offbank-reserve-monitor-interval-secs", value_name = "SECS")]
     pub reserve_interval_secs: Option<u64>,
 }
 
@@ -103,6 +103,14 @@ pub(crate) enum Subcommand {
 }
 
 impl Cli {
+    pub(crate) fn offbank_access(&self) -> Result<Option<nodeoffbank::keystore::Access>, String> {
+        use std::io::IsTerminal;
+        if !self.offbank_unlock_stdin { return Ok(None); }
+        let input = std::io::stdin();
+        if input.is_terminal() { return Err("岗位凭据须经受控管道提供".into()); }
+        nodeoffbank::keystore::Access::read(self.offbank_key_action.as_deref(), input.lock()).map(Some)
+    }
+
     /// 必须先准备P2P路径，再让SDK进行权威节点存在性检查。 / Prepare P2P paths before SDK authority-key checks.
     pub(crate) fn prepare_run_paths(&mut self) -> Result<std::path::PathBuf, String> {
         use sc_cli::SubstrateCli;

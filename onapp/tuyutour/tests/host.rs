@@ -66,7 +66,7 @@ async fn stock_voyant_works_through_the_host_and_keeps_booking_state() {
             port,
         })
         .unwrap();
-        let store = Store::open(&cluster.control_url(), true).unwrap();
+        let store = Store::open(&cluster.maintenance_url()).unwrap();
         (cluster, store)
     })
     .await
@@ -167,15 +167,15 @@ async fn stock_voyant_works_through_the_host_and_keeps_booking_state() {
     tokio::task::spawn_blocking(move || {
         let db=saved.application_database(Application::Tour,&owner,&secret).unwrap();
         let mut connection=postgres::Config::new().host(&db.host).port(db.port).user("postgres").dbname(&db.name).connect(NoTls).unwrap();
-        connection.execute("INSERT INTO module_voyant.bookings(id,booking_number,status,sell_currency,sell_amount_cents,hold_expires_at)
+        connection.execute("INSERT INTO public.bookings(id,booking_number,status,sell_currency,sell_amount_cents,hold_expires_at)
             VALUES($1,'ONAPP-TRIP-1','on_hold','CNY',12500,now()+interval '1 day')", &[&seeded]).unwrap();
         connection.batch_execute("
-            INSERT INTO module_voyant.products(id,name,status,sell_currency,sell_amount_cents)
+            INSERT INTO public.products(id,name,status,sell_currency,sell_amount_cents)
                 VALUES('prod_fixture','Onapp Tour','active','CNY',12500);
-            INSERT INTO module_voyant.availability_slots(id,product_id,date_local,starts_at,timezone,remaining_pax)
+            INSERT INTO public.availability_slots(id,product_id,date_local,starts_at,timezone,remaining_pax)
                 VALUES('slot_fixture','prod_fixture',current_date + 14,now()+interval '14 days','UTC',9);
         ").unwrap();
-        connection.execute("INSERT INTO module_voyant.booking_travelers(id,booking_id,first_name,last_name)
+        connection.execute("INSERT INTO public.booking_travelers(id,booking_id,first_name,last_name)
             VALUES('travel_fixture',$1,'Onapp','Traveler')",&[&seeded]).unwrap();
     }).await.unwrap();
 
@@ -276,6 +276,7 @@ async fn stock_voyant_works_through_the_host_and_keeps_booking_state() {
         let owned = store
             .application_database(Application::Tour, &cid, &"a".repeat(64))
             .unwrap();
+        assert_eq!(owned.name, format!("{cid}_tuyutour"));
         assert_ne!(owned.name, other.name);
         let mut institution = postgres::Config::new()
             .host(&owned.host)
@@ -286,13 +287,13 @@ async fn stock_voyant_works_through_the_host_and_keeps_booking_state() {
             .connect(NoTls)
             .unwrap();
         let applied: i64 = institution
-            .query_one("SELECT count(*) FROM module_voyant.workflow", &[])
+            .query_one("SELECT count(*) FROM public.workflow", &[])
             .unwrap()
             .get(0);
         assert_eq!(applied, expected_workflows);
         let current: i64 = institution
             .query_one(
-                "SELECT count(*) FROM module_voyant.voyant_workflow_manifests WHERE is_current",
+                "SELECT count(*) FROM public.voyant_workflow_manifests WHERE is_current",
                 &[],
             )
             .unwrap()

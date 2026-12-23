@@ -19,7 +19,8 @@ export const transactionApi = {
         batchEnabled: boolean;
     }>('get_transfer_policy'),
     getTransferResult: (txHash: string, cursor: number) => invoke<TransferResult>('get_transfer_result', { txHash, cursor }),
-    getTransactionHistory: (cursor:TransactionCursor|null) => invoke<TransactionHistory>('get_transaction_history', {cursor}),
+    getTransactionHistory: (cursor:TransactionCursor|null, afterBlock?: number) =>
+      invoke<TransactionHistory>('get_transaction_history', afterBlock === undefined ? {cursor} : {cursor, afterBlock}),
     submitColdTransfer: (accountId: string, requestId: string, expectedPayloadHash: string, callDataHex: string, signNonce: number, signBlockNumber: number, responseJson: string) => invoke<TransferSubmitResult>('submit_cold_transfer', {
       accountId: accountId,
       requestId: requestId,

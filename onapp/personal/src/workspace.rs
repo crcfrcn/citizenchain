@@ -4,12 +4,12 @@
 mod session;
 
 use axum::{routing::{get, post}, Router};
-use onstate::{ApplicationAudience, AppState};
+use nodeon::{ApplicationAudience, AppState};
 
 pub(crate) const ID: &str = "personal";
 
 pub(crate) fn allows(method: &str, path: &str) -> bool {
-    onstate::onauth::allows(method, path) || matches!((method, path),
+    nodeon::onauth::allows(method, path) || matches!((method, path),
         ("GET", "/api/personal/auth/check") | ("POST", "/api/personal/auth/logout"))
 }
 
@@ -17,6 +17,6 @@ pub(crate) fn router(state: AppState) -> Router {
     let routes = Router::new()
         .route("/api/personal/auth/check", get(session::check))
         .route("/api/personal/auth/logout", post(session::logout))
-        .merge(onstate::application_auth(ApplicationAudience::Personal));
-    onstate::application_routes(routes, state, ApplicationAudience::Personal)
+        .merge(nodeon::application_auth(ApplicationAudience::Personal));
+    nodeon::application_routes(routes, state, ApplicationAudience::Personal)
 }

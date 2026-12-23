@@ -11,12 +11,9 @@ use entitybase::{
     RolePermissionOperation, RoleSubject,
 };
 use frame_benchmarking::v2::*;
-use frame_support::{ensure, traits::{Currency, Get, UnixTime}};
+use frame_support::{ensure, traits::{Get, UnixTime}};
 use frame_system::RawOrigin;
-use sp_runtime::{
-    sp_std::{vec, vec::Vec},
-    traits::SaturatedConversion,
-};
+use sp_runtime::sp_std::{vec, vec::Vec};
 
 /// 注册局上下文由Runtime复用其真实地址授权准备入口；不修改生产鉴权接口。 / The context of the registry is authorized by Runtime to reuse its real address to prepare the entrance; the production authentication interface is not modified.
 pub struct Registry<AccountId> {
@@ -352,6 +349,7 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
     let max = T::MaxAccountNameLength::get() as usize;
     let registration = entitybase::institution_governance::NewInstitutionRegistration {
         initial: entitybase::registration::InitialInstitutionRoles {
+            system_administrators: (0..2).map(|n| fixture_person::<T>(account("registration-system-admin", n, 0)).cid_number.to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person::<T>(account("registration-payment-admin", n, 0)).cid_number.to_vec()).collect(),
             ..Default::default()
         },
