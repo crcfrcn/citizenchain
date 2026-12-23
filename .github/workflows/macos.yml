@@ -107,14 +107,17 @@ jobs:
           brew install pkgconf xz libffi sqlite readline libpq libzip libiconv gettext libsodium oniguruma icu4c jpeg-turbo webp freetype libpng libxml2 curl
           echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
           echo "LIBICONV_PREFIX=$(brew --prefix libiconv)" >> "$GITHUB_ENV"
+          gettext_prefix="$(brew --prefix gettext)"
+          test -f "$gettext_prefix/include/libintl.h"
+          echo "GETTEXT_PREFIX=$gettext_prefix" >> "$GITHUB_ENV"
           echo "$(brew --prefix libpq)/bin" >> "$GITHUB_PATH"
           paths=""
           for formula in openssl@3 libffi sqlite readline libpq libzip libsodium oniguruma icu4c jpeg-turbo webp freetype libpng libxml2 curl; do
             paths="$(brew --prefix "$formula")/lib/pkgconfig:$paths"
           done
           echo "PKG_CONFIG_PATH=$paths" >> "$GITHUB_ENV"
-          echo "CPPFLAGS=-I$(brew --prefix gettext)/include" >> "$GITHUB_ENV"
-          echo "LDFLAGS=-L$(brew --prefix gettext)/lib -Wl,-headerpad_max_install_names" >> "$GITHUB_ENV"
+          echo "CPPFLAGS=-I$gettext_prefix/include" >> "$GITHUB_ENV"
+          echo "LDFLAGS=-L$gettext_prefix/lib -Wl,-headerpad_max_install_names" >> "$GITHUB_ENV"
         fi
         PATH="$(brew --prefix bison)/bin:$(brew --prefix flex)/bin:$PATH"; export PATH
         openssl="$(brew --prefix openssl@3)"

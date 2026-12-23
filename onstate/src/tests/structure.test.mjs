@@ -61,7 +61,7 @@ test('清算银行独立自动化与四平台产物使用相同模块合同',asy
    const write=(file,data)=>{mkdirSync(dirname(file),{recursive:true});writeFileSync(file,data);};
    const put=(name,data)=>write(join(resources,name),JSON.stringify(data));
    const entry={id,name:title,url:'https://offbank.crcfrcn.com',icon:'bank.svg'};
-   const contract={id,host:2,platform:target,database:'a'.repeat(64)};
+   const contract={id,host:2,routing:'subject',platform:target,database:'a'.repeat(64)};
    const manifest={id,version,target,interface:2};
    const html=join(resources,'modules/offbank/frontend/index.html');
    const script=join(dirname(html),'assets/workspace.js');
@@ -95,7 +95,10 @@ test('清算银行独立自动化与四平台产物使用相同模块合同',asy
     put('module.json',{...manifest,...change});assert.throws(valid);
    }
    put('module.json',manifest);
-   put('offbank.json',{...contract,platform:'other'});assert.throws(valid,/宿主合同/u);
+   // 缺失路由或仍使用公共库的包均不得通过主体分库校验。
+   for(const change of [{platform:'other'},{routing:undefined},{routing:'shared'}]){
+    put('offbank.json',{...contract,...change});assert.throws(valid,/宿主合同/u);
+   }
    put('offbank.json',contract);assert.doesNotThrow(valid);
   }
  }finally{rmSync(staging,{recursive:true,force:true});}

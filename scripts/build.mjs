@@ -102,7 +102,10 @@ export function prepareRunnerTools(root, work, tools, env, needed) {
           ...(process.platform === 'darwin' ? ['--with-iconv=' + env.LIBICONV_PREFIX] : []),
           '--disable-phpdbg', '--enable-cgi', '--enable-bcmath', '--enable-intl', '--enable-mbstring',
           '--enable-pcntl', '--enable-sockets', '--enable-exif', '--enable-gd', '--with-jpeg', '--with-freetype', '--with-webp',
-          '--with-curl', '--with-openssl', '--with-pdo-pgsql', '--with-zip', '--with-zlib', '--with-gettext', '--with-sodium',
+          '--with-curl', '--with-openssl', '--with-pdo-pgsql', '--with-zip', '--with-zlib',
+          // PHP 的 gettext 配置会直接检查前缀下的 include/libintl.h。
+          process.platform === 'darwin' ? '--with-gettext=' + env.GETTEXT_PREFIX : '--with-gettext',
+          '--with-sodium',
         ]);
       }
       ok(versionIs(php, check, ticket.php) && existsSync(cgi), '票务 PHP 版本、扩展或 CGI 与产品锁不符');
