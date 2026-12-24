@@ -40,7 +40,8 @@ export default defineConfig(async (): Promise<UserConfig> => ({
   define: { __SIGNING_QR_LIFETIME_SECONDS__: signingLifetime[1], __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
   resolve: {
     alias: [{ find: '@citizenchain/protocol', replacement: resolve(repository, 'crates/protocol/web/index.ts') }, ...platformAliases(), ...['antd', '@ant-design/icons'].map(name => ({ find: name, replacement: resolve(browserDependencies, name) }))],
-    dedupe: ['react', 'react-dom', 'intl-messageformat', '@citizenchain/protocol'],
+    // 只统一宿主上下文和协议实例；语言包依赖由其所属包正常解析，不强制转向测试根。
+    dedupe: ['react', 'react-dom', '@citizenchain/protocol'],
   },
   server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url))] } },
   test: {

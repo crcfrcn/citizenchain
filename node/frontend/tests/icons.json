@@ -12,6 +12,8 @@
   },
   "tuyudriver": {
     "background": "#F59E0B",
-    "mark": "#FFFFFF"
+    "mark": "#FFFFFF",
+    "asset": "assets/icons/tuyu-mark.png",
+    "sourceBackground": "#008255"
   }
 }

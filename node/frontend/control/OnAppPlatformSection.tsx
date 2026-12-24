@@ -9,12 +9,14 @@ import { useTranslation } from 'react-i18next';
 import citizenLogo from '../../../assets/icons/citizenapp-mark.png';
 import tuyuLogo from '../../../assets/icons/tuyu-mark.png';
 
-// 保留原品牌图形，只将工作端图片的绿色底映射为橙色；白色和透明度保持不变。
-function WorkIcon() {
+// 工作端和司机端共用途遇原品牌图形，只映射各自底色；白色标识和透明度保持不变。
+function TuyuIcon({driver = false}: {driver?: boolean}) {
   const filterId=useId();
   return <svg width="50" height="50" viewBox="0 0 500 500" aria-hidden="true">
     <defs><filter id={filterId} colorInterpolationFilters="sRGB">
-      <feColorMatrix type="matrix" values="0.0980392157 0 0 0 0.9019607843 0 1.448 0 0 -0.448 0 0 1.3529411765 0 -0.3529411765 0 0 0 1 0" />
+      <feColorMatrix type="matrix" values={driver
+        ? "0.0392156863 0 0 0 0.9607843137 0 0.776 0 0 0.224 0 0 1.4352941176 0 -0.4352941176 0 0 0 1 0"
+        : "0.0980392157 0 0 0 0.9019607843 0 1.448 0 0 -0.448 0 0 1.3529411765 0 -0.3529411765 0 0 0 1 0"} />
     </filter></defs>
     <image href={tuyuLogo} width="500" height="500" filter={`url(#${filterId})`} />
   </svg>;
@@ -210,9 +212,9 @@ export function OnAppPlatformSection() {
       </div>}
       {privateIndex === -1 && mobileEntries}
       <DownloadEntry id="tuyuwork" title="途遇工作端"
-        icon={<WorkIcon />} platforms={workPlatforms} />
+        icon={<TuyuIcon />} platforms={workPlatforms} />
       <DownloadEntry id="tuyudriver" title="途遇司机端"
-        icon={<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M3 10h7m4 0h7m-9 4v7"/></svg>} platforms={mobilePlatforms} />
+        icon={<TuyuIcon driver />} platforms={mobilePlatforms} />
     </div>
   </section>;
 }

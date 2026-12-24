@@ -111,7 +111,11 @@ it('司机端紧随工作端且仅提供两个移动平台', async () => {
   const driver=screen.getByRole('button',{name:'途遇司机端'});
   expect(work.compareDocumentPosition(driver) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   expect(driver.dataset.module).toBe('tuyudriver');
-  expect(driver.querySelector('svg')).not.toBeNull();
+  // 司机端与其它途遇入口共用品牌资源，不能再出现手绘方向盘。
+  expect(driver.querySelector('image')?.getAttribute('href')).toBe(work.querySelector('image')?.getAttribute('href'));
+  expect(driver.querySelector('image')?.getAttribute('href')).toContain('tuyu-mark.png');
+  expect(driver.querySelector('circle, path')).toBeNull();
+  expect(driver.querySelector('filter')?.id).not.toBe(work.querySelector('filter')?.id);
   const dialog=stubDownloadDialog(driver);
   fireEvent.click(driver);
   const chooser=within(screen.getByRole('dialog',{name:'途遇司机端'}));
@@ -933,10 +937,11 @@ it.each(Object.entries(iconPalette))('独立产品%s的桌面图标色值符合�
 });
 
 // 验证实际图像色彩映射，而非只检查会被不透明图片覆盖的容器背景。
-it('工作端保持独立橙色且保留白色品牌标识和透明度',()=>{
+it.each([['途遇工作端',iconPalette.tuyuwork],['途遇司机端',iconPalette.tuyudriver]] as const)('%s共用品牌Logo并保持底色、白色标识和透明度',(title,expected)=>{
   mocks.invoke.mockResolvedValue([]);
   render(<OnAppPlatformSection />);
-  const entry=screen.getByRole('button',{name:'途遇工作端'});
+  const entry=screen.getByRole('button',{name:title});
+  expect(entry.querySelector('image')?.getAttribute('href')).toContain(expected.asset.split('/').pop());
   const matrix=entry.querySelector('feColorMatrix');
   const values=matrix?.getAttribute('values')?.split(' ').map(Number) ?? [];
   expect(values).toHaveLength(20);
@@ -945,8 +950,8 @@ it('工作端保持独立橙色且保留白色品牌标识和透明度',()=>{
   expect(entry.querySelector('image')?.getAttribute('filter')).toBe(`url(#${filter?.id})`);
   const rgb=(hex:string)=>[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)/255);
   const map=(input:number[])=>[0,1,2,3].map(row=>values.slice(row*5,row*5+4).reduce((sum,value,column)=>sum+value*input[column],values[row*5+4]));
-  const actual=map([...rgb(iconPalette.tuyuwork.sourceBackground),1]);
-  rgb(iconPalette.tuyuwork.background).forEach((value,index)=>expect(actual[index]).toBeCloseTo(value,7));
+  const actual=map([...rgb(expected.sourceBackground),1]);
+  rgb(expected.background).forEach((value,index)=>expect(actual[index]).toBeCloseTo(value,7));
   map([1,1,1,1]).forEach(value=>expect(value).toBeCloseTo(1,7));
   expect(map([0,0,0,0])[3]).toBe(0);
 });
