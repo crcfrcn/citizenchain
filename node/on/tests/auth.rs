@@ -226,7 +226,7 @@ macro_rules! auth_tests {
                 const COMPLETE: &str = "/api/admin/auth/qr/complete";
                 const CHECK: &str = "/api/personal/auth/check";
                 assert_eq!(personal_request(&app, START, Some(start(3, "unbound-test")), None).await.0,
-                    StatusCode::UNAUTHORIZED, "尚未绑定的钱包不能发起扫码");
+                    StatusCode::FORBIDDEN, "尚未绑定的钱包不能发起扫码");
 
                 let old = Request::builder().uri(START).method("POST")
                     .header("origin", "https://onstate.crcfrcn.com")
@@ -297,7 +297,7 @@ macro_rules! auth_tests {
                 assert_eq!(personal_request(&app, CHECK, None, Some(&tokens[1])).await.0,
                     StatusCode::UNAUTHORIZED, "解绑钱包的原会话应立即失效");
                 assert_eq!(personal_request(&app, START, Some(start(1, "removed-wallet")), None).await.0,
-                    StatusCode::UNAUTHORIZED, "解绑钱包不能发起新的扫码");
+                    StatusCode::FORBIDDEN, "解绑钱包不能发起新的扫码");
                 assert_eq!(personal_request(&app, START, Some(start(3, "replacement-wallet")), None).await.0,
                     StatusCode::OK);
                 set_head(3, false);

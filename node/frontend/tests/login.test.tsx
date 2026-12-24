@@ -225,7 +225,10 @@ describe('节点统一扫码登录与二维码传输', () => {
             await c.click('重新扫描账户码');expect(scan().disabled).toBe(false);
         }finally{vi.doUnmock('../on/auth');vi.doUnmock('../on/controls');await c.disposePage();}
     },15000);
-    it('无链上用户的真实提示可见且自动消失，恢复账户码入口',async()=>{
+    it.each([
+        ['ONSTATE_LOGIN_USER_NOT_ONCHAIN','该二维码没有链上用户，请更换账户后重试。'],
+        ['ONSTATE_LOGIN_NO_ASSIGNMENT','该用户没有任职，请更换用户登录'],
+    ])('%s真实提示可见且自动消失，恢复账户码入口',async(errorCode,message)=>{
         const c=await signaturePage();
 
         vi.doUnmock('../on/controls');
@@ -235,13 +238,15 @@ describe('节点统一扫码登录与二维码传输', () => {
             const {LoginView}=await import('../on/login');
             const {notice: report}=await import('../on/controls');
             await c.React.act(async()=>c.root.render(c.React.createElement(LoginView, { report })));await c.flush();
-            c.fetcher.mockResolvedValueOnce(new Response(JSON.stringify({code:2002,errorCode:'ONSTATE_LOGIN_USER_NOT_ONCHAIN',message:'该二维码没有链上用户，请更换账户后重试。'}),{status:403,headers:{'content-type':'application/json'}}));
+            c.fetcher.mockResolvedValueOnce(new Response(JSON.stringify({code:2002,errorCode,message}),{status:403,headers:{'content-type':'application/json'}}));
             await c.click('识别账户码');
             await c.React.act(async()=>{await c.camera.detect!(JSON.stringify({p:'QR_V1',k:5,b:{n:account(4)}}));});await c.flush();await c.flush();
-            expect(document.querySelector('.ant-message-notice-content')?.textContent).toBe('该二维码没有链上用户，请更换账户后重试。');
+            expect(document.querySelector('.ant-message-notice-content')?.textContent).toBe(message);
             expect(document.querySelector('[aria-hidden="true"] svg')).not.toBeNull();
             expect([...document.querySelectorAll('button')].find(b=>b.textContent==='识别账户码')!.disabled).toBe(false);
             expect(c.calls).toEqual([]);expect(c.fetcher).toHaveBeenCalledTimes(1);
+            expect(document.body.textContent).not.toContain('登录已过期');
+            expect([...document.querySelectorAll('button')].some(b=>b.textContent==='扫描签名响应' && !b.disabled)).toBe(false);
             await new Promise(resolve=>setTimeout(resolve,2800));await c.flush();
             expect(document.querySelector('.ant-message-notice-content')).toBeNull();
         } finally {

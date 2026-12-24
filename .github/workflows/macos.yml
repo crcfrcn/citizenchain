@@ -69,7 +69,8 @@ jobs:
       CARGO_TARGET_DIR: "${{ github.workspace }}/target/build/macos/cargo-target"
       CITIZENCHAIN_SOURCE_ROOT: "${{ github.workspace }}"
       CITIZENCHAIN_WORK_DIR: "${{ github.workspace }}/target/build/macos"
-      CARGO_INCREMENTAL: '1'
+      # 本Run逐阶段完成验收，不保留占用大量磁盘的编译器增量现场。
+      CARGO_INCREMENTAL: '0'
       # Cargo官方构建依赖覆盖：macOS宏动态库保留符号，避免strip破坏LINKEDIT对齐。 / Cargo official build depends on overlay: macOS macro dynamic library retains symbols to avoid strip destroying LINKEDIT alignment.
       CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: 'none'
       npm_config_cache: "${{ github.workspace }}/target/cache/macos/npm"
@@ -94,7 +95,6 @@ jobs:
           target/build/macos/cargo-target/release/.fingerprint
           target/build/macos/cargo-target/release/build
           target/build/macos/cargo-target/release/deps
-          target/build/macos/cargo-target/release/incremental
           target/cache/macos/npm
           target/cache/macos/postgresql-*
         key: &cacheKey citizenchain-macos-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
@@ -142,6 +142,8 @@ jobs:
     - name: 执行锁定源码测试
       if: ${{ !inputs.module }}
       run: |
+        # 旧官方缓存可能包含已停用的增量目录，只清理本Run恢复的编译中间文件。
+        rm -rf "$CARGO_TARGET_DIR/release/incremental"
         NODE="$(node -p 'process.execPath')"; export NODE
         TAURI_CONFIG="$(node -e 'console.log(JSON.stringify({build:{frontendDist:"frontend"}}))')"; export TAURI_CONFIG
         export DYLD_FALLBACK_LIBRARY_PATH="$LIBCLANG_PATH:/usr/lib"
@@ -149,6 +151,8 @@ jobs:
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm"
         export SKIP_WASM_BUILD=1
         cargo test --manifest-path crates/protocol/Cargo.toml --locked
+        # 单独结束协议测试的增量编译目录，给完整节点验收和签名包留出磁盘空间。 / Free protocol test build products before the complete node acceptance and signing package.
+        rm -rf "$CARGO_TARGET_DIR/debug"
     - name: 恢复本平台途遇锁定构建资源
       if: ${{ !inputs.module || startsWith(inputs.module, 'tuyu') }}
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
@@ -234,7 +238,9 @@ jobs:
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
         export DYLD_FALLBACK_LIBRARY_PATH="$LIBCLANG_PATH:/usr/lib"
         cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p nodeon --lib
+        rm -rf "$CARGO_TARGET_DIR/release/deps" "$CARGO_TARGET_DIR/release/incremental"
         cargo --config config.toml test --locked --release -p onstate --bin onstate
+        rm -rf "$CARGO_TARGET_DIR/release/deps" "$CARGO_TARGET_DIR/release/incremental"
     - name: 验收唯一签名安装包
       if: ${{ !inputs.module }}
       run: |
@@ -294,6 +300,12 @@ jobs:
         path: "target/build/macos/artifact/公民链.zip"
         if-no-files-found: error
         compression-level: 0
+    - name: 释放本轮验收中间文件
+      if: ${{ always() && !inputs.module }}
+      run: |
+        # 失败时也先释放中间文件再压缩缓存；工具未退出则保留现场，不清理正式产物。
+        test ! -e "$CITIZENCHAIN_WORK_DIR/.retain-runtime-work"
+        rm -rf "$CARGO_TARGET_DIR/debug" "$CARGO_TARGET_DIR/release/deps" "$CARGO_TARGET_DIR/release/incremental"
     - name: 保存本平台官方增量缓存
       if: ${{ !inputs.module && (success() || failure()) }}
       continue-on-error: true

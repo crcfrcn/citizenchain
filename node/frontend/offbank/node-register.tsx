@@ -1,3 +1,4 @@
+import { formatAmount } from "../client/format";
 import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
@@ -332,7 +333,7 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
           <fieldset disabled={!!draft || step==='testing'}>
           {!exit && <>
           <div className="form-group">
-            <label>注册注资（元）<input inputMode="decimal" value={amount} onChange={e=>setAmount(e.target.value)}/></label>
+            <label>注册注资（元）<input inputMode="decimal" value={(formatAmount(amount) ?? "")} onChange={e=>setAmount(e.target.value.replace(/,/g, ""))}/></label>
           </div>
           <div className="form-group">
             <label>{t("本机 PeerId(自动获取,不可改)")}</label>

@@ -1048,7 +1048,7 @@ fn recovery_version_exit() {
         storage.top.insert(b":code".to_vec(),original.clone());
         spec.set_storage(storage);
         let config=config_with_spec("exit",rt.handle().clone(),spec);
-        let executor=sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor);
+        let executor=nodeclient::types::Executor::new(sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor));
         let (client, _backend, _keystore, _manager)=sc_service::new_full_parts::<Block,runtime::apis::RuntimeApi,_>(&config,None,executor,vec![]).unwrap();
         let hash=client.info().genesis_hash;
         assert_eq!(client.runtime_api().version(hash).unwrap().spec_version,version);

@@ -70,23 +70,27 @@ async fn context(
                             None
                         }
                     };
-                    let accounts = [merchant.account, wallets.main]
-                        .into_iter()
-                        .chain(wallets.backups.into_iter().flatten());
+                    let mut accounts = vec![merchant.account, wallets.main];
+                    accounts.extend(wallets.backups.into_iter().flatten());
+                    accounts.sort();
+                    accounts.dedup();
                     let mut balances = serde_json::Map::new();
-                    for account in accounts {
-                        match nodeon::chain_runtime::account_free_balance_at(
-                            &merchant.view,
-                            &account,
-                        )
-                        .await
-                        {
-                            Ok(fen) => {
-                                balances.insert(chain::hex_id(&account), json!(fen.to_string()));
+                    // 最多四个账户在同一最终块并发读取，并去除重复账户。
+                    let read = |index: usize| {
+                        let account = accounts.get(index).copied();
+                        let view = &merchant.view;
+                        async move {
+                            match account {
+                                Some(account) => Some((account, nodeon::chain_runtime::account_free_balance_at(view, &account).await)),
+                                None => None,
                             }
-                            Err(_) => {
-                                tracing::warn!("personal citizenpay chain balance unavailable")
-                            }
+                        }
+                    };
+                    let (a, b, c, d) = tokio::join!(read(0), read(1), read(2), read(3));
+                    for (account, result) in [a, b, c, d].into_iter().flatten() {
+                        match result {
+                            Ok(fen) => { balances.insert(chain::hex_id(&account), json!(fen.to_string())); }
+                            Err(_) => tracing::warn!("personal citizenpay chain balance unavailable"),
                         }
                     }
                     context["userName"] = json!(user_name);

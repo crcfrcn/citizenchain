@@ -184,7 +184,13 @@ fn direct_institution_registration_weights_cover_benchmarks_and_fit_normal_dispa
             RuntimeCall::PrivateEntity(privateentity::Call::register_institution {registration, ..}) => registration.initial.work(),
             _ => unreachable!(),
         };
-        assert_eq!(dispatch.call_weight, expected.saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(initial_work)), "{action}");
+        let index = &fixture["assignment_index_surcharge"];
+        let index_weight = Weight::from_parts(number(index, "ref_time_ps_per_work"), number(index, "proof_bytes_per_work"))
+            .saturating_mul(initial_work)
+            .saturating_add(db.reads_writes(number(index, "reads_per_work").saturating_mul(initial_work), number(index, "writes_per_work").saturating_mul(initial_work)));
+        assert_eq!(dispatch.call_weight, expected
+            .saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(initial_work))
+            .saturating_add(index_weight), "{action}");
         assert!(
             dispatch.total_weight().all_lte(
                 blocks

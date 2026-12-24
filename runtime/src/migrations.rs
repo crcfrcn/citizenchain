@@ -406,9 +406,16 @@ impl MoveManageStorage {
             // 以旧前缀清空为完成条件，不依赖更早的 GrandpaKeyToManage 标记。
             let Some(mut key) = sp_io::storage::next_key(&old).filter(|k| k.starts_with(&old))
                 else { return Ok::<_, DispatchError>(()) };
-            charge(probe.saturating_mul(2))?;
+            charge(probe.saturating_mul(4))?;
+            // FRAME 在自定义迁移前为新模块写入版本键，只接受已知版本的标记。
+            let marker = frame_support::storage::storage_prefix(crate::Manage::name().as_bytes(), b":__STORAGE_VERSION__:");
+            let mut first = sp_io::storage::next_key(&new);
+            if first.as_deref() == Some(&marker[..]) {
+                frame_support::ensure!(sp_io::storage::get(&marker).as_deref() == Some(&[0, 0][..]), "管理模块目标版本不符");
+                first = sp_io::storage::next_key(&marker);
+            }
             frame_support::ensure!(!sp_io::storage::exists(&new)
-                && !sp_io::storage::next_key(&new).is_some_and(|k| k.starts_with(&new)), "管理模块目标已占用");
+                && !first.is_some_and(|k| k.starts_with(&new)), "管理模块目标已占用");
             let version = frame_support::storage::storage_prefix(b"manage", b":__STORAGE_VERSION__:");
             loop {
                 charge(probe.saturating_mul(3))?;
@@ -950,7 +957,10 @@ impl OnRuntimeUpgrade for RenameFederalSecurityBureauDirector {
         let renamed =
             Self::migrate().expect("preserve the federal security bureau director atomically");
         if renamed {
-            DbWeight::get().reads_writes(7, 7)
+            let entries = u64::from(entitybase::roles::capacity(&entitybase::roles::FSC_DIRECTOR,
+                <Runtime as publicentity::Config>::MaxRoleEntries::get()));
+            DbWeight::get().reads_writes(8, 7u64.saturating_add(entries.saturating_mul(2)))
+                .saturating_add(Weight::from_parts(100_000_000, 4096).saturating_mul(entries.saturating_mul(2).saturating_add(1)))
         } else {
             DbWeight::get().reads(1)
         }
@@ -989,7 +999,7 @@ impl RenameFederalSecurityBureauDirector {
                     && !InstitutionRolePermissions::<Runtime>::contains_key(&cid, &new),
                 "联邦安全局局长岗位登记冲突"
             );
-            let mut members = InstitutionRoleAssignments::<Runtime>::take(&cid, &old);
+            let mut members = crate::PublicEntity::take_role_assignments(&cid, &old);
             frame_support::ensure!(
                 entitybase::roles::valid_assignment_count(FSC_DIRECTOR.seats, members.len()),
                 "联邦安全局局长任职人数不符"
@@ -1013,7 +1023,7 @@ impl RenameFederalSecurityBureauDirector {
             role.role_code = new.clone();
             InstitutionRoles::<Runtime>::remove(&cid, &old);
             InstitutionRoles::<Runtime>::insert(&cid, &new, role);
-            InstitutionRoleAssignments::<Runtime>::insert(&cid, &new, members);
+            crate::PublicEntity::put_role_assignments(&cid, &new, members);
             InstitutionRolePermissions::<Runtime>::insert(&cid, &new, permissions);
             UsedRoleCodes::<Runtime>::insert(&cid, &new, true);
             Ok(true)
@@ -1045,7 +1055,7 @@ impl OnRuntimeUpgrade for ConsolidateFederalRegistryCommissioners {
             code::PROVINCE_CODE_INFOS, country::country_zf::FEDERAL_REGISTRY_CID,
         };
         use publicentity::{
-            InstitutionRoleAssignments, InstitutionRolePermissions, InstitutionRoles, Institutions,
+            InstitutionRolePermissions, InstitutionRoles, Institutions,
             RoleCodeOf, UsedRoleCodes,
         };
 
@@ -1064,7 +1074,8 @@ impl OnRuntimeUpgrade for ConsolidateFederalRegistryCommissioners {
             return DbWeight::get().reads(2);
         }
 
-        with_storage_layer(|| {
+        let removed = with_storage_layer(|| {
+            let mut removed = 0u64;
             for province in &PROVINCE_CODE_INFOS {
                 let retired: RoleCodeOf = [
                     b"PROVINCE_COMMISSIONER_".as_slice(),
@@ -1074,7 +1085,7 @@ impl OnRuntimeUpgrade for ConsolidateFederalRegistryCommissioners {
                 .try_into()
                 .expect("historical FRG role code fits");
                 InstitutionRoles::<Runtime>::remove(&cid, &retired);
-                InstitutionRoleAssignments::<Runtime>::remove(&cid, &retired);
+                removed = removed.saturating_add(crate::PublicEntity::take_role_assignments(&cid, &retired).len() as u64);
                 InstitutionRolePermissions::<Runtime>::remove(&cid, &retired);
                 UsedRoleCodes::<Runtime>::remove(&cid, &retired);
             }
@@ -1099,12 +1110,14 @@ impl OnRuntimeUpgrade for ConsolidateFederalRegistryCommissioners {
                 },
             );
             UsedRoleCodes::<Runtime>::insert(&cid, &role, true);
-            publicentity::Pallet::<Runtime>::store_genesis_fixed_role_permissions(&cid, &role)
+            publicentity::Pallet::<Runtime>::store_genesis_fixed_role_permissions(&cid, &role)?;
+            Ok::<_, sp_runtime::DispatchError>(removed)
         })
         .expect("replace the FRG provincial roles atomically");
 
         DbWeight::get()
-            .reads_writes(4, PROVINCE_CODE_INFOS.len() as u64 * 4 + 3)
+            .reads_writes(4 + PROVINCE_CODE_INFOS.len() as u64, PROVINCE_CODE_INFOS.len() as u64 * 4 + 3 + removed)
+            .saturating_add(Weight::from_parts(100_000_000, 4096).saturating_mul(removed))
             .saturating_add(Weight::from_parts(50_000_000, 512 * 1024))
     }
 }
@@ -2183,5 +2196,60 @@ impl OnRuntimeUpgrade for CrossChainFinality {
             Ok(())
         }).expect("跨链最终性规则必须在升级块登记");
         meter.consumed()
+    }
+}
+
+/// 升级只登记人员任职索引回填，实际扫描使用各实体模块的剩余权重。
+pub struct StartAssignmentIndexes;
+impl OnRuntimeUpgrade for StartAssignmentIndexes {
+    fn on_runtime_upgrade() -> Weight {
+        crate::PublicEntity::start_assignment_index()
+            .saturating_add(crate::PrivateEntity::start_assignment_index())
+    }
+}
+
+
+/// 本轮用户指定的两个矿工钱包之间一次性划转；不读取或保存钱包私钥。
+pub struct TransferMinerFunds;
+struct MinerFunds;
+impl StorageInstance for MinerFunds {
+    fn pallet_prefix() -> &'static str { "RuntimeMigrations" }
+    const STORAGE_PREFIX: &'static str = "MinerFundsTransferred";
+}
+type MinerFundsTransferred = StorageValue<MinerFunds, bool>;
+impl TransferMinerFunds {
+    pub(crate) fn accounts() -> (AccountId, AccountId) {
+        (
+            AccountId::new(hex_literal::hex!("faa834601ddf8761e2568a3eb0e0ad7c850b9aba15f30294204db0249f8a858c")),
+            AccountId::new(hex_literal::hex!("2a6ae7dd6faffff19c24a46abb141fec6c06bc60a548efc8152e1128c76bde65")),
+        )
+    }
+    pub(crate) fn migrate() -> Result<u128, sp_runtime::DispatchError> {
+        use frame_support::traits::{Currency, ExistenceRequirement};
+        with_storage_layer(|| {
+            if MinerFundsTransferred::get() == Some(true) { return Ok(0); }
+            frame_support::ensure!(crate::System::block_hash(0) == sp_core::H256::from(genesis::genesis::GENESIS_HASH), "矿工划转只允许指定创世链");
+            let (from, to) = Self::accounts();
+            let data = crate::System::account(&from).data;
+            // 不解除冻结或保留，不把他人账户和后续新增收款纳入重复划转。
+            frame_support::ensure!(data.reserved == 0 && data.frozen == 0, "矿工钱包存在保留或冻结资金");
+            let issuance = crate::Balances::total_issuance();
+            let amount = data.free;
+            if amount != 0 {
+                <crate::Balances as Currency<AccountId>>::transfer(&from, &to, amount, ExistenceRequirement::AllowDeath)?;
+            }
+            frame_support::ensure!(crate::Balances::free_balance(&from) == 0, "矿工来源余额未清空");
+            frame_support::ensure!(crate::Balances::total_issuance() == issuance, "矿工划转不得改变总发行量");
+            MinerFundsTransferred::put(true);
+            Ok(amount)
+        })
+    }
+}
+impl OnRuntimeUpgrade for TransferMinerFunds {
+    fn on_runtime_upgrade() -> Weight {
+        // 其它创世链不适用本次定向操作，也不得写入完成标记。
+        if crate::System::block_hash(0) != sp_core::H256::from(genesis::genesis::GENESIS_HASH) { return DbWeight::get().reads(1); }
+        Self::migrate().expect("指定矿工钱包资金必须原子划转，禁止解除冻结或保留限制");
+        DbWeight::get().reads_writes(8, 6).saturating_add(Weight::from_parts(100_000_000, 8_192))
     }
 }

@@ -132,7 +132,7 @@
   [9.3. 公民服务端](#93公民服务端)
   [9.4. 公民软件包](#94公民软件包)
   [9.5. 途遇](#95途遇)
-  [9.6. 途遇员工端](#96途遇员工端)
+  [9.6. 途遇工作端](#96途遇工作端)
   [9.7. 途遇司机端](#97途遇司机端)
   [9.8. 途遇服务端](#98途遇服务端)
   </details>
@@ -416,6 +416,12 @@ crcfrcn/
 ├── citizenwallet/      # 离线冷钱包 / Offline cold wallet
 ├── citizenserve/       # 公民服务端 / CitizenServe
 └── citizenweb/         # 官网与白皮书 / Official website and whitepaper
+
+tuyutata/
+├── tuyulove/           # 途遇：iOS、Android / TuyuLove: iOS and Android
+├── tuyuwork/           # 途遇工作端：四平台 / TuyuWork: four platforms
+├── tuyudriver/         # 途遇司机端：iOS、Android / TuyuDriver: iOS and Android
+└── tuyuserve/          # 途遇服务端 / Tuyu Serve
 ```
 
 ****
@@ -762,6 +768,8 @@ crcfrcn/
 
 * 链上应用面向个人、私权机构、清算银行和经营者。用户在节点「链上应用」页签点击模块图标，节点启动对应主机，待模块就绪后用设备默认浏览器打开工作台。需要常驻的业务模块可在节点设置中按模块选择默认启动。<br><span class="whitepaper-en">OnApp serves individuals, private institutions, clearing banks, and operators. Selecting a module in the node’s OnApp tab starts its host and opens its workspace in the default browser when ready. Operators can select individual modules for automatic startup in node settings.</span>
 
+* 链上应用也展示独立客户端的下载入口。私权机构右侧依次为「途遇」「公民」「公民钱包」；「途遇」对应 `tuyutata/tuyulove`，仅提供 iOS 和 Android 选项。途遇司机端位于途遇工作端右侧。途遇使用绿色 `#008255`，工作端使用橙色 `#E64A19`，均配白色品牌标识；司机端使用琥珀色 `#F59E0B` 与白色方向盘。这些入口不启动节点业务主机，未正式发布的平台显示未发布提示。<br><span class="whitepaper-en">OnApp also displays download entry points for independent clients. Immediately after Private Institutions are TuyuLove, CitizenApp, and CitizenWallet. TuyuLove corresponds to `tuyutata/tuyulove` and offers only iOS and Android. TuyuDriver appears immediately after TuyuWork. TuyuLove uses green `#008255` and TuyuWork uses orange `#E64A19`, both with a white brand mark; TuyuDriver uses amber `#F59E0B` with a white steering wheel. These entries do not start node business hosts. Platforms without a production release show an unpublished notice.</span>
+
 <a id="72框架"></a>
 ## 7.2.框架<br><span class="whitepaper-heading-en">7.2. Framework</span>
 
@@ -792,12 +800,12 @@ crcfrcn/
 <a id="76途遇餐饮"></a>
 ## 7.6.途遇餐饮<br><span class="whitepaper-heading-en">7.6. Tuyu Food</span>
 
-* 途遇餐饮复用 Frappe 与 URY 工作台，支持菜单、桌台、订单、收银和店铺官网。顾客可扫码打开店铺的堂食或自提点餐页。员工可从主机或途遇员工端处理门店启用的订单类型，按岗位权限办理收银。<br><span class="whitepaper-en">Tuyu Food uses Frappe and URY workspaces for menus, tables, orders, checkout, and store websites. Customers can scan a store QR code to place dine-in or pickup orders. Staff use the host or the Tuyu Staff app to process enabled order types and check out within their role permissions.</span>
+* 途遇餐饮复用 Frappe 与 URY 工作台，支持菜单、桌台、订单、收银和店铺官网。顾客可扫码打开店铺的堂食或自提点餐页。员工可从主机或途遇工作端处理门店启用的订单类型，按岗位权限办理收银。<br><span class="whitepaper-en">Tuyu Food uses Frappe and URY workspaces for menus, tables, orders, checkout, and store websites. Customers can scan a store QR code to place dine-in or pickup orders. Staff use the host or the TuyuWork app to process enabled order types and check out within their role permissions.</span>
 
 <a id="77途遇酒店"></a>
 ## 7.7.途遇酒店<br><span class="whitepaper-heading-en">7.7. Tuyu Hotel</span>
 
-* 途遇酒店复用 Kamra，管理门店、房型、房价、房态、预订和账务。酒店员工通过途遇员工端办理预订、入住、退房和保洁。<br><span class="whitepaper-en">Tuyu Hotel uses Kamra to manage properties, room types, rates, room availability, bookings, and billing. Hotel staff use Tuyu Staff for reservations, check-in, check-out, and housekeeping.</span>
+* 途遇酒店复用 Kamra，管理门店、房型、房价、房态、预订和账务。酒店员工通过途遇工作端办理预订、入住、退房和保洁。<br><span class="whitepaper-en">Tuyu Hotel uses Kamra to manage properties, room types, rates, room availability, bookings, and billing. Hotel staff use TuyuWork for reservations, check-in, check-out, and housekeeping.</span>
 
 <a id="78途遇活动"></a>
 ## 7.8.途遇活动<br><span class="whitepaper-heading-en">7.8. Tuyu Activities</span>
@@ -807,12 +815,12 @@ crcfrcn/
 <a id="79途遇票务"></a>
 ## 7.9.途遇票务<br><span class="whitepaper-heading-en">7.9. Tuyu Ticketing</span>
 
-* 途遇票务复用 Hi.Events 管理活动、票种、订单和验票名单。员工可在途遇员工端搜索持票人、扫票确认入场，或按权限撤销验票。<br><span class="whitepaper-en">Tuyu Ticketing uses Hi.Events to manage events, ticket types, orders, and check-in lists. Staff can search for ticket holders, scan tickets for admission, or undo check-in when authorized.</span>
+* 途遇票务复用 Hi.Events 管理活动、票种、订单和验票名单。员工可在途遇工作端搜索持票人、扫票确认入场，或按权限撤销验票。<br><span class="whitepaper-en">Tuyu Ticketing uses Hi.Events to manage events, ticket types, orders, and check-in lists. Staff can search for ticket holders, scan tickets for admission, or undo check-in when authorized.</span>
 
 <a id="710途遇厂家"></a>
 ## 7.10.途遇厂家<br><span class="whitepaper-heading-en">7.10. Tuyu Factory</span>
 
-* 途遇厂家复用 ERPNext，管理商品、仓库、库存及销售单据。员工可在途遇员工端查看业务记录，按权限保存销售订单或入库草稿，再由有权人员在主机提交。<br><span class="whitepaper-en">Tuyu Factory uses ERPNext to manage products, warehouses, stock, and sales documents. Staff can view records and save sales orders or receipts as drafts within their permissions. Authorized staff submit those documents in the host workspace.</span>
+* 途遇厂家复用 ERPNext，管理商品、仓库、库存及销售单据。员工可在途遇工作端查看业务记录，按权限保存销售订单或入库草稿，再由有权人员在主机提交。<br><span class="whitepaper-en">Tuyu Factory uses ERPNext to manage products, warehouses, stock, and sales documents. Staff can view records and save sales orders or receipts as drafts within their permissions. Authorized staff submit those documents in the host workspace.</span>
 
 ****
 # 8.链上中国<br><span class="whitepaper-heading-en">8. OnState</span>
@@ -894,22 +902,22 @@ crcfrcn/
 * CitizenSDK提供二维码生成、图像识别和摄像头扫码能力，用于地址、登录、身份确认、转账和治理签名；采用统一Rust核心，提供公开C接口及Flutter接入，应用负责业务界面，公民协议负责链上规则与最终执行。<br><span class="whitepaper-en">CitizenSDK provides QR-code generation, image recognition, and camera scanning for addresses, login, identity confirmation, transfers, and governance signing. Its shared Rust core exposes public C interfaces and Flutter integration. Applications provide business interfaces; the Runtime governs on-chain rules and final execution.</span>
 
 <a id="95途遇"></a>
-## 9.5.途遇<br><span class="whitepaper-heading-en">9.5. Tuyu</span>
+## 9.5.途遇<br><span class="whitepaper-heading-en">9.5. TuyuLove</span>
 
-* 途遇旅行是面向顾客的 iOS 和 Android 应用，提供商家与服务发现、实时查询、预订入口、聊天和游记。商品价格、库存和履约状态由提供服务的商家确认。<br><span class="whitepaper-en">Tuyu Travel is the customer app for iOS and Android. It provides merchant and service discovery, availability queries, booking, chat, and travel journals. The merchant providing a service confirms pricing, inventory, and fulfillment status.</span>
+* 途遇是 `tuyutata` 组织的独立产品，仓库为 `tuyutata/tuyulove`，与公民链分别维护源码及产品流程。应用仅支持 iOS 和 Android，面向顾客提供商家与服务发现、实时查询、预订入口、聊天和游记。商品价格、库存和履约状态由提供服务的商家确认。<br><span class="whitepaper-en">TuyuLove is an independent product of the `tuyutata` organization, maintained in `tuyutata/tuyulove` with source code and product workflows separate from CitizenChain. It supports only iOS and Android and provides customers with merchant and service discovery, availability queries, booking, chat, and travel journals. The merchant providing a service confirms pricing, inventory, and fulfillment status.</span>
 
-<a id="96途遇员工端"></a>
-## 9.6.途遇员工端<br><span class="whitepaper-heading-en">9.6. Tuyu Staff</span>
+<a id="96途遇工作端"></a>
+## 9.6.途遇工作端<br><span class="whitepaper-heading-en">9.6. TuyuWork</span>
 
-* 途遇员工端是餐饮、酒店、活动、票务和厂家的共用分机，使用 Flutter，提供 iOS、Android、macOS 和 Windows 入口。员工使用公民软件包完成设备签名，凭主机签发的配对码及本人的业务账号连接相应机构和模块。模块岗位决定可办理的业务，业务记录归机构主机。<br><span class="whitepaper-en">Tuyu Staff is the shared Flutter client for food, hotel, activities, ticketing, and factory modules on iOS, Android, macOS, and Windows. Staff use CitizenSDK to sign from their device and connect to the institution and module with a host-issued pairing code and their own business account. Module roles determine available operations, and business records remain with the institution’s host.</span>
+* 途遇工作端是独立产品，仓库为 `tuyutata/tuyuwork`，不属于公民链内部模块。它是餐饮、酒店、活动、票务和厂家的共用 Flutter 工作客户端，支持 iOS、Android、macOS 和 Windows，以唯一工作端产品身份交付。员工使用公民软件包完成设备签名，凭主机签发的配对码及本人的业务账号连接相应机构和模块。模块岗位决定可办理的业务，业务记录归机构主机。<br><span class="whitepaper-en">TuyuWork is an independent product in `tuyutata/tuyuwork`, separate from CitizenChain modules. It is the shared Flutter work client for food, hotel, activities, ticketing, and factory modules on iOS, Android, macOS, and Windows, delivered under one work-client product identity. Staff use CitizenSDK to sign from their device and connect to the institution and module with a host-issued pairing code and their own business account. Module roles determine available operations, and business records remain with the institution’s host.</span>
 
 <a id="97途遇司机端"></a>
-## 9.7.途遇司机端<br><span class="whitepaper-heading-en">9.7. Tuyu Driver</span>
+## 9.7.途遇司机端<br><span class="whitepaper-heading-en">9.7. TuyuDriver</span>
 
-* 途遇司机端规划用于履约配送。商家接单后，由商家派发适用的外卖订单，司机接收配送任务并回传进度。商家主机保存订单和派送处理结果。该流程待与链上应用和途遇服务端联验。<br><span class="whitepaper-en">Tuyu Driver is planned as a delivery client. After accepting an order, the merchant dispatches applicable deliveries. Drivers receive assignments and report delivery progress. The merchant host keeps the order and dispatch outcome. Integration with OnApp and Tuyu Serve is pending verification.</span>
+* 途遇司机端是 `tuyutata/tuyudriver` 独立产品，仅支持 iOS 和 Android。当前已建立独立 Flutter 工程、链上应用入口和控制台真实工程检查任务；履约配送业务仍处于规划阶段。商家接单后，由商家派发适用的外卖订单，司机接收配送任务并回传进度。商家主机保存订单和派送处理结果。该流程待与链上应用和途遇服务端联验。<br><span class="whitepaper-en">TuyuDriver is an independent product in `tuyutata/tuyudriver` supporting only iOS and Android. Its independent Flutter project, OnApp entry point, and executable console project-check tasks are in place; delivery business functionality remains planned. After accepting an order, the merchant dispatches applicable deliveries. Drivers receive assignments and report delivery progress. The merchant host keeps the order and dispatch outcome. Integration with OnApp and Tuyu Serve is pending verification.</span>
 
 <a id="98途遇服务端"></a>
 ## 9.8.途遇服务端<br><span class="whitepaper-heading-en">9.8. Tuyu Serve</span>
 
-* 途遇服务端提供途遇账户、公开商家及商品发现、游记和软件下载。公开目录承载经允许公开的摘要，价格、库存、订单与履约以商家主机记录为准。<br><span class="whitepaper-en">Tuyu Serve provides Tuyu accounts, public merchant and product discovery, travel journals, and software downloads. Its catalog contains approved public summaries. The merchant host remains authoritative for pricing, stock, orders, and fulfillment.</span>
+* 途遇服务端提供途遇账户、公开商家及商品发现、游记和软件下载。公开目录承载经允许公开的摘要，价格、库存、订单与履约以商家主机记录为准。<br><span class="whitepaper-en">Tuyu Serve provides TuyuLove accounts, public merchant and product discovery, travel journals, and software downloads. Its catalog contains approved public summaries. The merchant host remains authoritative for pricing, stock, orders, and fulfillment.</span>
 * 链上应用的订单桥接规划由途遇服务端接入商家公开商品，把顾客订单送到对应商家主机并返回受理结果。配送单由商家在接单后派给可用司机。当前餐饮门店的直连扫码点餐由餐饮主机提供。<br><span class="whitepaper-en">The planned OnApp order integration will use Tuyu Serve to surface merchant products, send customer orders to the corresponding host, and return the acceptance result. Merchants assign delivery orders to available drivers after acceptance. Direct store QR ordering is currently served by the Tuyu Food host.</span>

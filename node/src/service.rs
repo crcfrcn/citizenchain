@@ -724,7 +724,9 @@ fn new_partial_inner(
         .map(|path| private::Directory::open(path, true))
         .transpose()
         .map_err(ServiceError::Other)?;
-    let executor = sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor);
+    let executor = nodeclient::types::Executor::new(
+        sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor),
+    );
     let (client, backend, keystore_container, mut task_manager) =
         sc_service::new_full_parts::<Block, RuntimeApi, _>(
             config,

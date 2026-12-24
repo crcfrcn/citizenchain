@@ -1,5 +1,6 @@
 // 个人与私权入口使用应用自己的锁定依赖。整包及商业登录使用同一套私权前端工具。
 import { browserOutput } from '../../../scripts/config.mjs';
+import { readNodeCatalog } from '../../../crates/language/src/prepare.mjs';
 import { createRequire } from 'node:module';
 import { join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -27,6 +28,8 @@ await build({
   resolve: { alias: dependencies, dedupe: ['react', 'react-dom', 'antd'] },
   oxc: { jsx: { runtime: 'automatic' } },
   define: {
+    // 所有链上应用入口与桌面节点使用同一语言目录真源。
+    __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()),
     __CITIZEN_QR_WASM__: qrWasmDefinition(),
     __ONAPP_PRIVATE__: JSON.stringify(!process.env.CITIZENCHAIN_ONAPP_MODULE || process.env.CITIZENCHAIN_ONAPP_MODULE === 'private'),
     __ONAPP_PERSONAL__: JSON.stringify(!process.env.CITIZENCHAIN_ONAPP_MODULE || process.env.CITIZENCHAIN_ONAPP_MODULE === 'personal'),

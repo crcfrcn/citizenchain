@@ -293,7 +293,7 @@ pub(super) fn fixture_public_role_people(
         .collect::<Vec<_>>()
         .try_into()
         .unwrap();
-    publicentity::InstitutionRoleAssignments::<Runtime>::insert(cid, role, rows);
+    PublicEntity::put_role_assignments(cid, role, rows);
 }
 
 /// 用固定机构账户夹具建立指定岗位的人员身份与任职。 / Use fixed institutional account fixtures to establish the identity and position of the designated position.
@@ -428,7 +428,7 @@ pub(super) fn setup_frg_citizen_identity_admin() -> (
         }]
         .try_into()
         .expect("assignment fits");
-    publicentity::InstitutionRoleAssignments::<Runtime>::insert(
+    PublicEntity::put_role_assignments(
         cid_number.clone(),
         role_code.clone(),
         assignments,

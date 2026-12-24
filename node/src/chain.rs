@@ -1,12 +1,12 @@
 //! 构造链配置和新鲜创世状态，并校验节点守卫创世资料。 / Construct chain configuration and fresh creation state, and verify the node to guard the creation data.
 
+use genesis::cid::code::COUNTRY_ENTRY;
 use genesis::core_const::{
     CC58_FORMAT, CHAIN_ID, CHAIN_NAME, ETHEREUM_CHAIN_ID, EVM_DECIMALS, TOKEN_DECIMALS,
     TOKEN_SYMBOL, WEBSITE,
 };
 use sc_chain_spec::ChainSpec as _;
 use sc_chain_spec::ChainType;
-use genesis::cid::code::COUNTRY_ENTRY;
 
 use sc_chain_spec::Properties;
 use sc_network::config::MultiaddrWithPeerId;
@@ -168,30 +168,37 @@ pub fn fresh_genesis_config() -> Result<ChainSpec, String> {
     // 汇总配置类型，在 host 构出完整 JSON，再 `with_genesis_config_patch` 注入。 / Summarize the configuration type, construct the complete JSON in host, and then inject `with_genesis_config_patch`.
     let genesis_patch = genesis::chain::genesis_config::<runtime::RuntimeGenesisConfig>();
 
-    Ok(
-        crate::chain::ChainSpec::builder(wasm, Extensions {
+    Ok(crate::chain::ChainSpec::builder(
+        wasm,
+        Extensions {
             description: COUNTRY_ENTRY.description.into(),
             ..Extensions::default()
-        })
-            .with_name(CHAIN_NAME)
-            .with_id(CHAIN_ID)
-            .with_chain_type(chain_type)
-            .with_protocol_id(COUNTRY_ENTRY.protocol_id)
-            .with_properties(properties)
-            .with_boot_nodes(boot_nodes)
-            .with_genesis_config_patch(genesis_patch)
-            .build(),
+        },
     )
+    .with_name(CHAIN_NAME)
+    .with_id(CHAIN_ID)
+    .with_chain_type(chain_type)
+    .with_protocol_id(COUNTRY_ENTRY.protocol_id)
+    .with_properties(properties)
+    .with_boot_nodes(boot_nodes)
+    .with_genesis_config_patch(genesis_patch)
+    .build())
 }
 
 /// 正式守卫唯一基准：冻结chainspec在内存构建并验证，不读取链库块0或生成新创世。 / The only benchmark for official guard: freeze chainspec in memory construction and verification, do not read chain library block 0 or generate new creation.
-pub(crate) fn guard_genesis() -> Result<std::sync::Arc<nodeguard::guard::GenesisState>, String> {
+pub(crate) fn guard_genesis() -> Result<std::sync::Arc<nodeguard::guard::PreparedGenesis>, String> {
     static GENESIS: std::sync::OnceLock<
-        Result<std::sync::Arc<nodeguard::guard::GenesisState>, String>,
+        Result<std::sync::Arc<nodeguard::guard::PreparedGenesis>, String>,
     > = std::sync::OnceLock::new();
     GENESIS
         .get_or_init(|| {
+            let started = std::time::Instant::now();
             let storage = chain_config()?.as_storage_builder().build_storage()?;
+            eprintln!(
+                "[节点守卫] 冻结创世存储构建耗时{}毫秒",
+                started.elapsed().as_millis()
+            );
+            let verified = std::time::Instant::now();
             let executor = sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(
                 &sc_service::config::ExecutorConfiguration::default(),
             );
@@ -200,7 +207,15 @@ pub(crate) fn guard_genesis() -> Result<std::sync::Arc<nodeguard::guard::Genesis
                 sp_runtime::traits::BlakeTwo256,
             >(&storage, &executor)
             .map_err(|error| format!("读取冻结创世状态版本失败:{error}"))?;
-            nodeguard::guard::GenesisState::new(storage, version).map(std::sync::Arc::new)
+            nodeguard::guard::GenesisState::new(storage, version).map(|state| {
+                eprintln!(
+                    "[节点守卫] 冻结创世根及块0身份核验耗时{}毫秒",
+                    verified.elapsed().as_millis()
+                );
+                std::sync::Arc::new(nodeguard::guard::PreparedGenesis::new(std::sync::Arc::new(
+                    state,
+                )))
+            })
         })
         .clone()
 }

@@ -41,7 +41,7 @@ it('跨链表单切换English保留外来币精度、本币收费、账户和输
  const amount=screen.getByLabelText('转出金额');fireEvent.change(amount,{target:{value:'1000'}});
  await act(()=>changeLanguage('en'));
  expect(screen.getByLabelText('Amount to send')).toBe(amount);
- expect(amount).toHaveProperty('value','1000');
+ expect(amount).toHaveProperty('value','1,000');
  expect(screen.getByLabelText('Recipient address')).toHaveProperty('value',account);
  expect(screen.queryByText(/Fees are charged only/)).toBeNull();
  expect(api.prepare).not.toHaveBeenCalled();

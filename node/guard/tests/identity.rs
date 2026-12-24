@@ -176,3 +176,81 @@ fn invalid_or_unreadable_genesis_is_rejected_at_import_gate() {
         assert_eq!(inner.imports.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 }
+
+#[test]
+fn borrowed_genesis_roots_match_sdk_memory_state_for_both_versions_and_children() {
+    use crate::guard::GenesisState;
+    for version in [sp_storage::StateVersion::V0, sp_storage::StateVersion::V1] {
+        for with_child in [false, true] {
+            let mut storage = sp_storage::Storage::default();
+            storage.top.insert(b"key".to_vec(), vec![7; 80]);
+            if with_child {
+                let info = sp_storage::ChildInfo::new_default(b"fixture");
+                storage.children_default.insert(
+                    b"fixture".to_vec(),
+                    sp_storage::StorageChild {
+                        data: [(b"child-key".to_vec(), vec![9; 90])].into_iter().collect(),
+                        child_info: info,
+                    },
+                );
+            }
+            let borrowed = GenesisState::storage_root(&storage, version);
+            assert_eq!(
+                borrowed,
+                GenesisState::memory_state(&storage, version).0,
+                "主/子trie根必须保持SDK原算法与状态版本语义"
+            );
+            storage.top.insert(b"key".to_vec(), vec![8; 80]);
+            assert_ne!(
+                borrowed,
+                GenesisState::storage_root(&storage, version),
+                "篡改任一主存储值必须改变根"
+            );
+            if with_child {
+                let root = GenesisState::storage_root(&storage, version);
+                storage
+                    .children_default
+                    .get_mut(b"fixture".as_slice())
+                    .unwrap()
+                    .data
+                    .insert(b"child-key".to_vec(), vec![1; 90]);
+                assert_ne!(
+                    root,
+                    GenesisState::storage_root(&storage, version),
+                    "子存储不得遗漏"
+                );
+            }
+            let empty = sp_storage::Storage::default();
+            assert_eq!(
+                GenesisState::storage_root(&empty, version),
+                GenesisState::memory_state(&empty, version).0
+            );
+        }
+    }
+}
+
+#[test]
+fn prepared_genesis_releases_input_and_shares_only_required_references() {
+    use crate::guard::{GenesisState, PreparedGenesis};
+    use std::sync::Arc;
+    let mut storage = sp_storage::Storage::default();
+    storage
+        .top
+        .insert(b"unrelated-payload".to_vec(), vec![7; 1024 * 1024]);
+    let input = Arc::new(GenesisState::from_storage(
+        storage,
+        sp_storage::StateVersion::V1,
+    ));
+    let weak = Arc::downgrade(&input);
+    let prepared = Arc::new(PreparedGenesis::new(input));
+    assert!(weak.upgrade().is_none(), "准备结果不得持有完整创世输入");
+    assert!(
+        prepared.constitution.is_err(),
+        "缺失宪法不能被空基准冒充成功"
+    );
+    assert!(!prepared.issues.is_empty(), "原始制度检查失败必须保留");
+    let shared = prepared.clone();
+    assert!(Arc::ptr_eq(&shared, &prepared));
+    assert_eq!(shared.hash, prepared.hash);
+    assert_eq!(shared.state_root, prepared.state_root);
+}

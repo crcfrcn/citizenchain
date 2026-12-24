@@ -1158,7 +1158,7 @@
   "席位容量：": "Kapasitas tempat duduk: ",
   "席位数据不可用，请重新读取机构资料": "Data kursi tidak tersedia; isi ulang detail institusi",
   "席）": " kursi)",
-  "途遇员工端": "Aplikasi Staf Tuyu",
+  "途遇工作端": "TuyuWork",
   "{{v0}}尚未正式发布，敬请期待。": "{v0} belum dirilis secara resmi.",
   "默认启动": "Mulai otomatis",
   "设置默认启动模块": "Atur modul mulai otomatis",
@@ -2077,5 +2077,7 @@
   "公民链「投票引擎」由内部投票、联合投票、立法投票和公民投票共4个模块组成，「投票引擎」负责链上投票。": "Mesin pemungutan suara CitizenChain terdiri dari empat modul: pemungutan suara internal, bersama, legislatif, dan warga. Mesin ini menangani pemungutan suara di blockchain.",
   "正在提交付款签名…": "Mengirim tanda tangan pembayaran…",
   "付款请求已提交，请在链上中国机构资金页面继续签署": "Permintaan pembayaran telah diajukan. Lanjutkan penandatanganan di halaman dana lembaga di OnState.",
-  "收签": "Kumpulkan tanda tangan"
+  "收签": "Kumpulkan tanda tangan",
+  "途遇": "TuyuLove",
+  "途遇司机端": "TuyuDriver"
 }

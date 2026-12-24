@@ -182,7 +182,10 @@ export function LoginView<Admin = never, Personal = never>({
       setPendingQrLogin(result);
     } catch (err) {
       notice.error(err, '账户码读取失败');
+      // 识别失败立即清理上一个账户的候选和挑战，不能继续签名。
       setPendingQrLogin(null);
+      setPendingChoice(null);
+      setSelectedCandidateId('');
     } finally {
       creating.current = false;
       setChallengeLoading(false);
@@ -247,7 +250,7 @@ export function LoginView<Admin = never, Personal = never>({
     } catch (err) {
       const msg = err instanceof Error ? err.message : '';
       if (msg.toLowerCase().includes('admin not found')) {
-        notice.error('没有当前有效的机构岗位任职');
+        notice.error('该用户没有任职，请更换用户登录');
       } else {
         notice.error(err, '登录签名响应处理失败');
       }

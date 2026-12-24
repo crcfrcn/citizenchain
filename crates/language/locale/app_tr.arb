@@ -1155,7 +1155,7 @@
   "席位容量：": "Koltuk kapasitesi: ",
   "席位数据不可用，请重新读取机构资料": "Koltuk verileri mevcut değil; kurum detaylarını yeniden yükleyin",
   "席）": " koltuklar)",
-  "途遇员工端": "Tuyu Personel Uygulaması",
+  "途遇工作端": "TuyuWork",
   "{{v0}}尚未正式发布，敬请期待。": "{v0} henüz resmî olarak yayımlanmadı.",
   "默认启动": "Otomatik başlatma",
   "设置默认启动模块": "Otomatik başlatılan modülleri ayarla",
@@ -2077,5 +2077,7 @@
   "公民链「投票引擎」由内部投票、联合投票、立法投票和公民投票共4个模块组成，「投票引擎」负责链上投票。": "CitizenChain oylama motoru dört modülden oluşur: iç oylama, ortak oylama, yasama oylaması ve yurttaş oylaması. Motor, zincir üzerindeki oylamaları yürütür.",
   "正在提交付款签名…": "Ödeme imzası gönderiliyor…",
   "付款请求已提交，请在链上中国机构资金页面继续签署": "Ödeme talebi gönderildi. OnState’daki kurum fonları sayfasında imzalamaya devam edin.",
-  "收签": "İmza topla"
+  "收签": "İmza topla",
+  "途遇": "TuyuLove",
+  "途遇司机端": "TuyuDriver"
 }

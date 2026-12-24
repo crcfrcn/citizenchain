@@ -1,4 +1,5 @@
 import {browserOutput} from './config.mjs';
+import {readNodeCatalog} from '../crates/language/src/prepare.mjs';
 import {execFileSync} from 'node:child_process';
 import {cpSync, existsSync, readFileSync, writeFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -12,9 +13,10 @@ const cargo = (args, env = process.env, stdio = 'inherit') => execFileSync(env.C
 const browserPackages = ['react', 'react-dom', 'antd', '@ant-design/icons', '@citizenchain/protocol', '@noble/hashes'];
 async function front(dir, action, outDir, module) {
   if (action === 'typecheck') {
-    const ts = req(dir)('typescript'), options = {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, strict: true, skipLibCheck: true, noEmit: true, types: ['node', 'vite/client']};
+    const ts = req(dir)('typescript'), options = {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, strict: true, skipLibCheck: true, noEmit: true, allowJs: true, types: ['node', 'vite/client']};
     const modules = join(host, 'node_modules');
     options.paths = {
+      'language': [join(root, 'crates/language/src/index.mjs')],
       'react': [join(modules, '@types/react/index.d.ts')],
       'react/*': [join(modules, '@types/react/*')],
       'react-dom': [join(modules, '@types/react-dom/index.d.ts')],
@@ -59,7 +61,8 @@ async function front(dir, action, outDir, module) {
     join(root, 'node/frontend/client'), join(root, 'crates/protocol/web')]}};
 
   const {developmentTLS, qrWasmDefinition, qrNoticePlugin} = await import('../node/frontend/vite.config.ts');
-  Object.assign(config, {publicDir: false, plugins: [qrNoticePlugin()], define: {__CITIZEN_QR_WASM__: qrWasmDefinition()}});
+  // 宿主直接使用共享格式化模块，生产与开发都须注入所属语言资源。
+  Object.assign(config, {publicDir: false, plugins: [qrNoticePlugin()], define: {__LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), __CITIZEN_QR_WASM__: qrWasmDefinition()}});
   if (action === 'build') return vite.build(config);
   const https = developmentTLS(process.env.ONSTATE_TLS_CERT_FILE, process.env.ONSTATE_TLS_KEY_FILE);
   if (action === 'dev') { const server = await vite.createServer({...config, server: {...config.server, https}}); await server.listen(); return server.printUrls(); }

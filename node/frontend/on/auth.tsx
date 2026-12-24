@@ -631,6 +631,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children, personalOn
   const logoutRef = useRef(logout);
   logoutRef.current = logout;
   useEffect(() => {
+    // 未建立会话时不注册过期登出回调。
+    if (!auth?.accessToken && !personalAuth?.accessToken) {
+      setOnUnauthorized(null);
+      return;
+    }
     setOnUnauthorized(() => {
       notice.warning('登录已过期，请重新登录');
       logoutRef.current();

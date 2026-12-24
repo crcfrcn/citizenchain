@@ -1006,3 +1006,118 @@ fn direct_registration_initializes_without_vote_and_preserves_registrar_ownershi
         ), Error::<Test>::RegistryAuthorityDenied);
     });
 }
+
+// 人员索引与任职原记录必须在同一事务保持一致。
+#[test]
+fn person_assignment_index_updates_replaces_and_rolls_back() {
+    new_test_ext().execute_with(|| {
+        let cid: pallet::CidNumberOf<Test> = b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap();
+        let role: crate::roles::RoleCodeOf = b"SYSTEM_ADMINISTRATOR".to_vec().try_into().unwrap();
+        let person = fixture_person(&admin(1), "CTZN");
+        let second = fixture_person(&admin(2), "CTZN");
+        let make = |person_cid| entitybase::InstitutionAssignment {
+            cid_number: cid.clone(), person_cid, role_code: role.clone(), term_start: 0, term_end: 0,
+            assignment_source: entitybase::InstitutionAssignmentSource::Registry,
+            assignment_source_ref: BoundedVec::default(),
+            assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+        };
+        let rows: crate::roles::RoleAssignmentsOf<Test> = vec![make(person.clone())].try_into().unwrap();
+        Pallet::<Test>::put_role_assignments(&cid, &role, rows);
+        assert!(pallet::PersonAssignments::<Test>::contains_key(&person, (&cid, &role)));
+        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        let failed: Result<(), ()> = Pallet::<Test>::change_role_assignments(&cid, &role, |rows| { rows.clear(); Err(()) });
+        assert!(failed.is_err());
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
+        let rows: crate::roles::RoleAssignmentsOf<Test> = vec![make(second.clone())].try_into().unwrap();
+        Pallet::<Test>::put_role_assignments(&cid, &role, rows);
+        assert!(!pallet::PersonAssignments::<Test>::contains_key(&person, (&cid, &role)));
+        assert!(pallet::PersonAssignments::<Test>::contains_key(&second, (&cid, &role)));
+        let mut revoked = make(second.clone());
+        revoked.assignment_status = entitybase::InstitutionAssignmentStatus::Ended;
+        let rows: crate::roles::RoleAssignmentsOf<Test> = vec![revoked].try_into().unwrap();
+        Pallet::<Test>::put_role_assignments(&cid, &role, rows);
+        assert!(!pallet::PersonAssignments::<Test>::contains_key(&second, (&cid, &role)));
+        Pallet::<Test>::remove_role_assignments(&cid, &role);
+        assert!(!pallet::InstitutionRoleAssignments::<Test>::contains_key(&cid, &role));
+    });
+}
+
+#[test]
+fn person_assignment_index_backfill_is_bounded_and_idempotent() {
+    new_test_ext().execute_with(|| {
+        let cid: pallet::CidNumberOf<Test> = b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap();
+        let role: crate::roles::RoleCodeOf = b"SYSTEM_ADMINISTRATOR".to_vec().try_into().unwrap();
+        let person = fixture_person(&admin(1), "CTZN");
+        let row = entitybase::InstitutionAssignment {
+            cid_number: cid.clone(), person_cid: person.clone(), role_code: role.clone(), term_start: 0, term_end: 0,
+            assignment_source: entitybase::InstitutionAssignmentSource::Registry,
+            assignment_source_ref: BoundedVec::default(),
+            assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+        };
+        // 旧最终状态有任职而没有反向索引，回填不得改写该原始值。
+        let rows: crate::roles::RoleAssignmentsOf<Test> = vec![row].try_into().unwrap();
+        pallet::InstitutionRoleAssignments::<Test>::insert(&cid, &role, &rows);
+        pallet::AssignmentIndexReady::<Test>::kill();
+        Pallet::<Test>::start_assignment_index();
+        Pallet::<Test>::backfill_assignment_index(frame_support::weights::Weight::zero());
+        assert!(!pallet::AssignmentIndexReady::<Test>::get());
+        assert!(!pallet::PersonAssignments::<Test>::contains_key(&person, (&cid, &role)));
+        Pallet::<Test>::backfill_assignment_index(frame_support::weights::Weight::MAX);
+        assert!(pallet::AssignmentIndexReady::<Test>::get());
+        assert!(pallet::AssignmentIndexCursor::<Test>::get().is_empty());
+        assert!(pallet::PersonAssignments::<Test>::contains_key(&person, (&cid, &role)));
+        assert_eq!(pallet::InstitutionRoleAssignments::<Test>::get(&cid, &role), rows);
+        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        Pallet::<Test>::start_assignment_index();
+        Pallet::<Test>::backfill_assignment_index(frame_support::weights::Weight::MAX);
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
+    });
+}
+
+// 只验证存储编码合同的非敏感字节向量，不用于身份注册或签名。
+#[test]
+fn person_assignment_storage_key_golden() {
+    let person: pallet::CidNumberOf<Test> = b"ZS001-CTZN0-000000001-2026".to_vec().try_into().unwrap();
+    let cid: pallet::CidNumberOf<Test> = b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap();
+    let role: crate::roles::RoleCodeOf = b"SYSTEM_ADMINISTRATOR".to_vec().try_into().unwrap();
+    let actual = pallet::PersonAssignments::<Test>::hashed_key_for(&person, (&cid, &role));
+    assert_eq!(actual.iter().map(|byte| format!("{byte:02x}")).collect::<String>(), "9486a2a105ce8d81520ca297db10327e89e7c41184909a9ef4dc92957c6185102b754b8d1f31a9835ee7a8bb195dc639685a533030312d43545a4e302d3030303030303030312d32303236cb04aec159e439248c2a3438c164e4a0685a533030312d46524730372d3234393437343530332d323032365053595354454d5f41444d494e4953545241544f52");
+}
+
+#[test]
+fn person_assignment_index_resumes_with_concurrent_membership_changes() {
+    new_test_ext().execute_with(|| {
+        let cid: pallet::CidNumberOf<Test> = b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap();
+        let person = fixture_person(&admin(1), "CTZN");
+        let second = fixture_person(&admin(2), "CTZN");
+        for i in 0..20 {
+            let role: crate::roles::RoleCodeOf = format!("INDEX_ROLE_{i}").into_bytes().try_into().unwrap();
+            let row = entitybase::InstitutionAssignment {
+                cid_number: cid.clone(), person_cid: person.clone(), role_code: role.clone(), term_start: 0, term_end: 0,
+                assignment_source: entitybase::InstitutionAssignmentSource::Registry,
+                assignment_source_ref: BoundedVec::default(),
+                assignment_status: entitybase::InstitutionAssignmentStatus::Active,
+            };
+            let rows: crate::roles::RoleAssignmentsOf<Test> = vec![row].try_into().unwrap();
+            pallet::InstitutionRoleAssignments::<Test>::insert(&cid, &role, rows);
+        }
+        pallet::AssignmentIndexReady::<Test>::kill();
+        Pallet::<Test>::start_assignment_index();
+        let budget = frame_support::weights::Weight::from_parts(1_000_000_000, 65_536);
+        let used = Pallet::<Test>::backfill_assignment_index(budget);
+        assert!(used.all_lte(budget));
+        let first: Vec<_> = pallet::PersonAssignments::<Test>::iter_prefix(&person).collect();
+        assert!(!first.is_empty() && first.len() < 20);
+        assert!(!pallet::AssignmentIndexReady::<Test>::get());
+        let ((_, role), ()) = &first[0];
+        // 已经越过的记录发生正常成员替换，回填恢复不得把旧人员重新加入。
+        Pallet::<Test>::change_role_assignments(&cid, role, |rows| -> Result<(), ()> {
+            rows[0].person_cid = second.clone(); Ok(())
+        }).unwrap();
+        Pallet::<Test>::backfill_assignment_index(frame_support::weights::Weight::MAX);
+        assert!(pallet::AssignmentIndexReady::<Test>::get());
+        assert_eq!(pallet::PersonAssignments::<Test>::iter_prefix(&person).count(), 19);
+        assert!(pallet::PersonAssignments::<Test>::contains_key(&second, (&cid, role)));
+        assert!(!pallet::PersonAssignments::<Test>::contains_key(&person, (&cid, role)));
+    });
+}

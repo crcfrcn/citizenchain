@@ -60,10 +60,13 @@ export async function adminRequest<T>(
 
 export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   // 只允许请求发起时所属的会话处理401，旧请求不能清退后来登录的会话。 / Only the session to which the request was initiated is allowed to process 401, and the old request cannot clear the session logged in later.
-  const unauthorized = onUnauthorized;
+  const authenticated = /^Bearer\s+\S+/i.test(new Headers(init?.headers).get('authorization') ?? '');
+  const unauthorized = authenticated ? onUnauthorized : null;
   let resp: Response;
   try {
-    resp = await fetch(path, init);
+    const deadline = (init?.method ?? 'GET').toUpperCase() === 'GET' ? AbortSignal.timeout(15000) : undefined;
+    const signal = deadline && init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline ?? init?.signal;
+    resp = await fetch(path, { ...init, signal });
   } catch (error) {
     const msg = error instanceof Error ? error.message : String(error);
     throw new Error(`无法连接服务器：${msg}`);
@@ -74,15 +77,16 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     body = text ? JSON.parse(text) : null;
   } catch {
-    // Axum 参数拒绝可返回纯文本；先保留 HTTP 状态，401 仍必须清退会话。 / Axum parameter rejection can return plain text; keep the HTTP status first, and 401 must still clear the session.
+    // 参数拒绝可返回纯文本；是否清退会话由本次请求实际携带的凭证决定。
   }
 
-  if (resp.status === 401) {
+  // 登录前的401是业务拒绝；只有携带会话凭证的请求才能报告会话过期。
+  if (resp.status === 401 && authenticated) {
     if (unauthorized && onUnauthorized === unauthorized && !unauthorizedFired) {
       unauthorizedFired = true;
       unauthorized();
     }
-    // 401 只代表管理员登录态失效;必须抛错中断业务流程,不能返回 undefined。 / 401 only means that the administrator's login state is invalid; the business process must be interrupted by mistake, and undefined cannot be returned.
+    // 已认证请求必须抛错中断业务流程，不能返回空结果。
     throw new AuthExpiredError(resp.status, body);
   }
 

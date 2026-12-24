@@ -1,0 +1,14 @@
+{
+  "途遇": {
+    "id": "tuyulove",
+    "en": "TuyuLove"
+  },
+  "途遇工作端": {
+    "id": "tuyuwork",
+    "en": "TuyuWork"
+  },
+  "途遇司机端": {
+    "id": "tuyudriver",
+    "en": "TuyuDriver"
+  }
+}

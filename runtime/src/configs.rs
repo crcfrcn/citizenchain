@@ -157,6 +157,7 @@ impl frame_system::Config for Runtime {
     type MultiBlockMigrator = ();
     type MaxConsumers = frame_support::traits::ConstU32<16>;
     type SingleBlockMigrations = (
+        crate::migrations::StartAssignmentIndexes,
         crate::migrations::MoveVoteEngineStorage,
         crate::migrations::MoveOffbankStorage,
         InitializePresidentialOffice,
@@ -172,6 +173,7 @@ impl frame_system::Config for Runtime {
         crate::migrations::MoveGrandpaKeys,
         crate::migrations::MoveAccountKeys,
         crate::migrations::CrossChainFinality,
+        crate::migrations::TransferMinerFunds,
     );
 }
 

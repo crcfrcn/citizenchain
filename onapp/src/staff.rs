@@ -232,7 +232,7 @@ fn signing_message(
     challenge: &onpsql::institution::StaffChallenge,
 ) -> String {
     format!(
-        "TUYUSTAFF|1|{origin}|{module}|{}|{}|{}|{}|{}|{}",
+        "TUYUWORK|1|{origin}|{module}|{}|{}|{}|{}|{}|{}",
         input.institution_cid,
         input.grant_id,
         input.device_id,
@@ -354,7 +354,7 @@ fn staff_signature_is_bound_to_the_selected_device_and_institution() {
     assert_eq!(
         message,
         format!(
-            "TUYUSTAFF|1|https://food.tuyulove.com|example|institution|grant|device|request|1800|{account}"
+            "TUYUWORK|1|https://food.tuyulove.com|example|institution|grant|device|request|1800|{account}"
         )
     );
     let signature = format!("0x{}", hex::encode(signer.sign(message.as_bytes()).0));

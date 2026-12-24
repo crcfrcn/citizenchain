@@ -49,67 +49,137 @@ fn guard_accepts_same_pay_address_with_updated_indexes_and_rejects_deletion() {
             year: 2026,
             institution: "SFGQ",
         },
-    ).unwrap().into_bytes();
+    )
+    .unwrap()
+    .into_bytes();
     let namespace = Namespace::Private;
     let old_name = "费用账户".as_bytes();
     let new_name = genesis::accounts::RESERVED_NAME_PAY;
-    let address = genesis::accounts::AccountKind::InstitutionPay { cid_number: &cid }.derive(CC58_FORMAT);
+    let address =
+        genesis::accounts::AccountKind::InstitutionPay { cid_number: &cid }.derive(CC58_FORMAT);
     let old_key = storage_key::institution_account_id(namespace, &cid, old_name);
     let new_key = storage_key::institution_account_id(namespace, &cid, new_name);
     let reverse_key = storage_key::account_registered(namespace, &address);
-    let account = InstitutionAccountRecord { address, initial_balance: 10, created_at: 4 };
-    let reverse = |name: &[u8]| RegisteredInstitution { cid_number: cid.clone(), account_name: name.to_vec() }.encode();
+    let account = InstitutionAccountRecord {
+        address,
+        initial_balance: 10,
+        created_at: 4,
+    };
+    let reverse = |name: &[u8]| {
+        RegisteredInstitution {
+            cid_number: cid.clone(),
+            account_name: name.to_vec(),
+        }
+        .encode()
+    };
     let institution = private_record();
     let mut before = BTreeMap::from([
-        (storage_key::institution(namespace, &cid), institution.encode()),
+        (
+            storage_key::institution(namespace, &cid),
+            institution.encode(),
+        ),
         (old_key.clone(), account.encode()),
         (reverse_key.clone(), reverse(old_name)),
     ]);
-    for kind in entitybase::accounts::required_protocol_account_kinds(institution.institution_code, &cid, None).unwrap() {
+    for kind in entitybase::accounts::required_protocol_account_kinds(
+        institution.institution_code,
+        &cid,
+        None,
+    )
+    .unwrap()
+    {
         let name = institution_protocol_account_name(*kind);
-        if name == new_name { continue; }
-        let address = institution_kind_by_name(&cid, name).unwrap().derive(CC58_FORMAT);
-        before.insert(storage_key::institution_account_id(namespace, &cid, name),
-            InstitutionAccountRecord { address, initial_balance: 0, created_at: 4 }.encode());
-        before.insert(storage_key::account_registered(namespace, &address), reverse(name));
+        if name == new_name {
+            continue;
+        }
+        let address = institution_kind_by_name(&cid, name)
+            .unwrap()
+            .derive(CC58_FORMAT);
+        before.insert(
+            storage_key::institution_account_id(namespace, &cid, name),
+            InstitutionAccountRecord {
+                address,
+                initial_balance: 0,
+                created_at: 4,
+            }
+            .encode(),
+        );
+        before.insert(
+            storage_key::account_registered(namespace, &address),
+            reverse(name),
+        );
     }
-    let check = |delta: BTreeMap<Vec<u8>, Option<Vec<u8>>>| check_transition(
-        11, &delta, |key| before.get(key).cloned(),
-        |key| delta.get(key).cloned().unwrap_or_else(|| before.get(key).cloned()),
-        &GenesisReference::default(),
-    );
+    let check = |delta: BTreeMap<Vec<u8>, Option<Vec<u8>>>| {
+        check_transition(
+            11,
+            &delta,
+            |key| before.get(key).cloned(),
+            |key| {
+                delta
+                    .get(key)
+                    .cloned()
+                    .unwrap_or_else(|| before.get(key).cloned())
+            },
+            &GenesisReference::default(),
+        )
+    };
     let renamed = BTreeMap::from([
         (old_key.clone(), None),
         (new_key.clone(), Some(account.encode())),
         (reverse_key.clone(), Some(reverse(new_name))),
     ]);
     assert_eq!(check(renamed.clone()), Ok(()));
-    assert_eq!(check(BTreeMap::from([(old_key.clone(), None), (reverse_key.clone(), None)])), Err(GuardError::ProtocolAccountDeleted));
-    assert_eq!(check(BTreeMap::from([(reverse_key.clone(), None)])), Err(GuardError::ProtocolAccountDeleted));
+    assert_eq!(
+        check(BTreeMap::from([
+            (old_key.clone(), None),
+            (reverse_key.clone(), None)
+        ])),
+        Err(GuardError::ProtocolAccountDeleted)
+    );
+    assert_eq!(
+        check(BTreeMap::from([(reverse_key.clone(), None)])),
+        Err(GuardError::ProtocolAccountDeleted)
+    );
     let mut duplicate = renamed.clone();
     duplicate.remove(&old_key);
-    assert_eq!(check(duplicate), Err(GuardError::AccountReverseIndexMismatch));
+    assert_eq!(
+        check(duplicate),
+        Err(GuardError::AccountReverseIndexMismatch)
+    );
     let mut stale_reverse = renamed.clone();
     stale_reverse.remove(&reverse_key);
-    assert_eq!(check(stale_reverse), Err(GuardError::AccountReverseIndexMismatch));
+    assert_eq!(
+        check(stale_reverse),
+        Err(GuardError::AccountReverseIndexMismatch)
+    );
     let mut changed_account = renamed;
-    changed_account.insert(new_key, Some(InstitutionAccountRecord { initial_balance: 11, ..account }.encode()));
-    assert_eq!(check(changed_account), Err(GuardError::ProtocolAccountDeleted));
+    changed_account.insert(
+        new_key,
+        Some(
+            InstitutionAccountRecord {
+                initial_balance: 11,
+                ..account
+            }
+            .encode(),
+        ),
+    );
+    assert_eq!(
+        check(changed_account),
+        Err(GuardError::ProtocolAccountDeleted)
+    );
 }
 
 fn citizen_cid_number(tag: &str) -> Vec<u8> {
-    genesis::cid::generator::generate_cid_number(
-        genesis::cid::generator::GenerateCidNumberInput {
-            public_key: tag,
-            p1: "1",
-            province_code: "GD",
-            province_name: "广东省",
-            city_code: "001",
-            city_name: "荔湾市",
-            year: 2026,
-            institution: "CTZN",
-        },
-    )
+    genesis::cid::generator::generate_cid_number(genesis::cid::generator::GenerateCidNumberInput {
+        public_key: tag,
+        p1: "1",
+        province_code: "GD",
+        province_name: "广东省",
+        city_code: "001",
+        city_name: "荔湾市",
+        year: 2026,
+        institution: "CTZN",
+    })
     .expect("valid citizen CID")
     .into_bytes()
 }
@@ -411,18 +481,39 @@ fn candidate_identity_can_only_be_deleted_with_cid_and_voting_revocation() {
 
 #[test]
 fn person_cid_country_guard_uses_the_single_national_selector() {
-    let own=citizen_cid_number("country-guard");
-    let parsed=genesis::cid::number::parse_cid_number_parts_bytes(&own).unwrap();
-    assert_eq!(parse_cid(&own).unwrap(),parsed.institution);
-    let country=genesis::cid::code::COUNTRY_CODE;
-    let other=if country==*b"CN"{*b"US"}else{*b"CN"};
-    let r5=format!("{}{}",std::str::from_utf8(&other).unwrap(),&parsed.r5[2..]);
-    let year=std::str::from_utf8(&own).unwrap().split('-').last().unwrap();
-    let payload=format!("{}{}{}{}",r5,parsed.institution_code_text,parsed.n9,year);
-    let check=genesis::cid::number::checksum_char_m1(&payload,parsed.profit);
-    let foreign=format!("{}-{}{}-{}-{}",r5,parsed.institution_code_text,check,parsed.n9,year).into_bytes();
-    assert!(genesis::cid::number::parse_cid_number_parts_bytes(&foreign).is_ok(),"外来CID夹具必须结构及校验和有效");
-    assert!(parse_cid(&foreign).is_err(),"有效的其它国家人主体CID也不能写入本国身份命名空间");
+    let own = citizen_cid_number("country-guard");
+    let parsed = genesis::cid::number::parse_cid_number_parts_bytes(&own).unwrap();
+    assert_eq!(parse_cid(&own).unwrap(), parsed.institution);
+    let country = genesis::cid::code::COUNTRY_CODE;
+    let other = if country == *b"CN" { *b"US" } else { *b"CN" };
+    let r5 = format!(
+        "{}{}",
+        std::str::from_utf8(&other).unwrap(),
+        &parsed.r5[2..]
+    );
+    let year = std::str::from_utf8(&own)
+        .unwrap()
+        .split('-')
+        .last()
+        .unwrap();
+    let payload = format!(
+        "{}{}{}{}",
+        r5, parsed.institution_code_text, parsed.n9, year
+    );
+    let check = genesis::cid::number::checksum_char_m1(&payload, parsed.profit);
+    let foreign = format!(
+        "{}-{}{}-{}-{}",
+        r5, parsed.institution_code_text, check, parsed.n9, year
+    )
+    .into_bytes();
+    assert!(
+        genesis::cid::number::parse_cid_number_parts_bytes(&foreign).is_ok(),
+        "外来CID夹具必须结构及校验和有效"
+    );
+    assert!(
+        parse_cid(&foreign).is_err(),
+        "有效的其它国家人主体CID也不能写入本国身份命名空间"
+    );
 }
 
 #[test]
@@ -466,6 +557,13 @@ fn frozen_institution_identity_is_read_from_original_records_and_cannot_be_delet
         .unwrap();
     let state = crate::guard::GenesisState::new(storage, version).unwrap();
     let reference = GenesisReference::from_frozen(&state).unwrap();
+    let state = std::sync::Arc::new(state);
+    let prepared = crate::guard::PreparedGenesis::new(state.clone());
+    assert_eq!(
+        prepared.cid.as_ref().unwrap().institutions,
+        reference.institutions,
+        "冻结创世机构身份金标不得因精简丢失或改写"
+    );
     assert!(!reference.institutions.is_empty());
     let ((namespace, cid), identity) = reference.institutions.iter().next().unwrap();
     let namespace = if *namespace == Namespace::Public.id() {
@@ -550,12 +648,9 @@ fn institution_layout_conversion_keeps_genesis_identity_rules() {
     assert_eq!(before, historical);
     let key = storage_key::institution(Namespace::Private, &cid);
     let mut accounts = BTreeMap::new();
-    for kind in entitybase::accounts::required_protocol_account_kinds(
-        record.institution_code,
-        &cid,
-        None,
-    )
-    .unwrap()
+    for kind in
+        entitybase::accounts::required_protocol_account_kinds(record.institution_code, &cid, None)
+            .unwrap()
     {
         let name = institution_protocol_account_name(*kind);
         let address = institution_kind_by_name(&cid, name)
@@ -620,4 +715,25 @@ fn institution_layout_conversion_keeps_genesis_identity_rules() {
     let mut corrupt = legacy;
     corrupt.push(0);
     assert!(runtime::guard_institution(&corrupt, runtime::InstitutionLayout::Legacy).is_err());
+}
+
+#[test]
+fn indexed_province_city_check_matches_every_city_in_the_single_area_source() {
+    use genesis::cid::country::area::{for_each_area, AreaItem};
+    let mut cities = 0;
+    for_each_area(|item| {
+        if let AreaItem::City(city) = item {
+            let r5 = [city.province_code.as_bytes(), city.city_code.as_bytes()].concat();
+            let cid = cid_with_unchecked_tail(&r5, b"NRC", b'0', b"X", b"");
+            assert_eq!(parse_cid(&cid), Ok(*b"NRC\0"), "索引不得漏掉真实省市组合");
+            cities += 1;
+        }
+    });
+    assert_eq!(
+        cities, 2872,
+        "沿用既有地区真源金标，不能通过减少地区绕过检查"
+    );
+    for r5 in [b"GDZZZ", b"ZZ001"] {
+        assert!(parse_cid(&cid_with_unchecked_tail(r5, b"NRC", b'0', b"X", b"")).is_err());
+    }
 }

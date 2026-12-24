@@ -16,9 +16,9 @@ pub trait WeightInfo {
         Weight::from_parts(1_000_000_000_000, 8192)
             .saturating_add(Weight::from_parts(20_000_000_000, 8192).saturating_mul(r.into()))
             .saturating_add(Weight::from_parts(500_000_000, 512).saturating_mul(p.into()))
-            .saturating_add(Weight::from_parts(1_000_000_000, 2048).saturating_mul(a.into()))
+            .saturating_add(Weight::from_parts(1_100_000_000, 4096).saturating_mul(a.into()))
             .saturating_add(Weight::from_parts(10_000_000, 256).saturating_mul(n.into()))
-            .saturating_add(RocksDbWeight::get().reads_writes(u64::from(r)*6 + u64::from(a)*4 + 8, u64::from(r)*2 + 2))
+            .saturating_add(RocksDbWeight::get().reads_writes(u64::from(r)*7 + u64::from(a)*5 + 8, u64::from(r)*2 + u64::from(a)*2 + 2))
     }
 
     /// Conservative bound for actual-wallet roster replacement, old/new address histories,

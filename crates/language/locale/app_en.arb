@@ -6027,7 +6027,7 @@
   "席位容量：": "Seat capacity: ",
   "席位数据不可用，请重新读取机构资料": "Seat data unavailable; reload institution details",
   "席）": " seats)",
-  "途遇员工端": "Tuyu Staff App",
+  "途遇工作端": "TuyuWork",
   "{{v0}}尚未正式发布，敬请期待。": "{v0} has not been officially released yet. Stay tuned.",
   "@{{v0}}尚未正式发布，敬请期待。": {
     "placeholders": {
@@ -7136,5 +7136,7 @@
   "公民链「投票引擎」由内部投票、联合投票、立法投票和公民投票共4个模块组成，「投票引擎」负责链上投票。": "CitizenChain’s voting engine consists of four modules: internal voting, joint voting, legislative voting, and citizen voting. The voting engine handles on-chain voting.",
   "正在提交付款签名…": "Submitting payment signature…",
   "付款请求已提交，请在链上中国机构资金页面继续签署": "Payment request submitted. Continue signing on the institution’s funds page in OnState.",
-  "收签": "Collect signature"
+  "收签": "Collect signature",
+  "途遇": "TuyuLove",
+  "途遇司机端": "TuyuDriver"
 }

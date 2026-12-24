@@ -1,0 +1,17 @@
+{
+  "tuyulove": {
+    "background": "#008255",
+    "mark": "#FFFFFF",
+    "asset": "assets/icons/tuyu-mark.png"
+  },
+  "tuyuwork": {
+    "background": "#E64A19",
+    "mark": "#FFFFFF",
+    "asset": "assets/icons/tuyu-mark.png",
+    "sourceBackground": "#008255"
+  },
+  "tuyudriver": {
+    "background": "#F59E0B",
+    "mark": "#FFFFFF"
+  }
+}

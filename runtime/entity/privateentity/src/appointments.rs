@@ -243,7 +243,7 @@ impl<T: Config> Pallet<T> {
                 info.legal_representative = representative;
             }
         });
-        InstitutionRoleAssignments::<T>::insert(cid, &role_code, assignments);
+        Self::put_role_assignments(cid, &role_code, assignments);
         Ok(())
     }
 
@@ -256,7 +256,7 @@ impl<T: Config> Pallet<T> {
     ) -> DispatchResult {
         ensure!(previous != person, Error::<T>::GovernanceResultEmpty);
         let role = Self::system_administrator(cid).ok_or(Error::<T>::AssignmentRoleNotFound)?;
-        InstitutionRoleAssignments::<T>::try_mutate(cid, &role.role_code, |rows| {
+        Self::change_role_assignments(cid, &role.role_code, |rows| {
             if let Some(person) = person.as_ref() {
                 ensure!(
                     rows.iter().all(|row| row.person_cid.as_slice() != person),

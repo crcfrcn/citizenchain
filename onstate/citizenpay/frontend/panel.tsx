@@ -1,4 +1,4 @@
-import { Alert, Button, Descriptions, Input, Modal, Select, Space, Spin, Tabs, Typography } from 'antd';
+import { Alert, Button, Descriptions, Input, Modal, Select, Space, Skeleton, Tabs, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { request } from '@citizenchain/onstate-platform/http';
@@ -29,12 +29,48 @@ type PersonalView = 'account' | 'receipts';
 
 function AccountCode({ value }: { value: string }) {
   const [open, setOpen] = useState(false);
+  const [ready, setReady] = useState(false);
+  const picture = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open || !picture.current) return;
+    const update = () => setReady(!!picture.current?.querySelector('svg'));
+    const observer = new MutationObserver(update);
+    observer.observe(picture.current, { childList: true, subtree: true });
+    update();
+    return () => observer.disconnect();
+  }, [open]);
+  const download = () => {
+    const svg = picture.current?.querySelector('svg');
+    if (!svg) return;
+    const url = URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(svg)], { type: 'image/svg+xml;charset=utf-8' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = '公民付收款码.svg';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 0);
+  };
   return <>
-    <Button onClick={() => setOpen(true)}>查看收款码</Button>
+    <style>{`.citizenpay-code-thumb .citizen-qr{width:48px}.citizenpay-code-modal .citizen-qr{margin-inline:auto}`}</style>
+    <button type="button" aria-label="公民付收款码" className="citizenpay-code-thumb"
+      onClick={() => { setReady(false); setOpen(true); }}
+      style={{ display: 'block', marginLeft: 'auto', width: 48, height: 48, padding: 0, border: 0, background: 'white', cursor: 'pointer' }}>
+      <SigningQr value={value} size={48} />
+    </button>
     <Modal open={open} title="公民付收款码" footer={null} onCancel={() => setOpen(false)}>
-      {open && <SigningQr value={value} />}
+      <div className="citizenpay-code-modal" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
+        <div ref={picture} style={{ width: '100%' }}>{open && <SigningQr value={value} />}</div>
+        <Button type="primary" size="small" disabled={!ready} onClick={download}>下载二维码</Button>
+      </div>
     </Modal>
   </>;
+}
+
+function TransferTrigger({ onClick }: { onClick: () => void }) {
+  return <button type="button" aria-label="转账" onClick={onClick} style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 8, width: 48, padding: '12px 0', marginBottom: 12, border: 0, background: 'transparent', color: 'inherit', cursor: 'pointer' }}>
+    <span style={{ display: 'grid', placeItems: 'center', width: 48, height: 48, borderRadius: 8, background: 'var(--ant-color-primary, #0d9488)', color: '#fff' }}>
+      <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><path d="M4 7h15m-4-4 4 4-4 4M20 17H5m4-4-4 4 4 4" /></svg>
+    </span><span style={{ lineHeight: '20px' }}>转账</span>
+  </button>;
 }
 
 function Address({ account }: { account?: string }) {
@@ -78,7 +114,7 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: 
   }, [accessToken, call, personalView]);
 
   if (personalView === 'receipts') return <Receipts key={accessToken} call={call} personal />;
-  if (result?.token !== accessToken) return <Spin />;
+  if (result?.token !== accessToken) return <Skeleton active paragraph={{ rows: 4 }} />;
   if (!result.data) return <Alert type="error" showIcon message={result.error} />;
   const merchant = result.data;
   if (personalView && merchant.kind !== 'personal') return null;
@@ -87,10 +123,11 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: 
       key, label: <AccountLabel name={name} kind={kind} />,
       children: <AccountValue account={account} fen={account ? merchant.balances?.[account] : undefined} />,
     });
-    return <DirectoryCard title="公民付"><AccountCode value={merchant.qr} />{merchant.anchor && <PayoutControl key={`${merchant.anchor.genesisHash}:${merchant.account}`} call={call} merchant={merchant} />}<Descriptions bordered column={1} styles={{ label: { width: 'clamp(8.25rem, 16%, 10.5rem)' } }} items={[
-      { key: 'name', label: '用户姓名', children: merchant.userName || '匿名用户' },
+    return <DirectoryCard title="公民付">{merchant.anchor && <PayoutControl key={`${merchant.anchor.genesisHash}:${merchant.account}`} call={call} merchant={merchant} />}<Descriptions bordered column={1} styles={{ label: { width: 'clamp(8.25rem, 16%, 10.5rem)' } }} items={[
+      { key: 'name', label: '用户姓名', children: merchant.userName === undefined ? '—' : merchant.userName || '匿名用户' },
       { key: 'cid', label: '身份CID号', children: merchant.cid },
       accountRow('account', '公民付账户', '收款账户', merchant.account),
+      { key: 'qr', label: '公民付收款码', children: <AccountCode value={merchant.qr} /> },
       accountRow('main', '绑定主账户', '签名账户', merchant.mainWallet),
       accountRow('first', '绑定副账户', '签名账户', merchant.backupWallets?.[0]),
       accountRow('second', '绑定副账户', '签名账户', merchant.backupWallets?.[1]),
@@ -98,14 +135,14 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: 
   }
   if (merchant.kind !== 'institution' || (institutionAuth && merchant.cid !== institutionAuth.institutionCidNumber)) return null;
   return <section key={accessToken} aria-label="公民付" style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+    {merchant.anchor && institutionAuth && <OrgoutControl call={call} merchant={merchant} auth={institutionAuth} />}
     <Descriptions bordered column={1} items={[
       { key: 'cid', label: '收款 CID', children: merchant.cid },
-      { key: 'account', label: '机构公民付账户', children: <Address account={merchant.account} /> },
+      { key: 'account', label: '公民付账户', children: <Address account={merchant.account} /> },
+      { key: 'qr', label: '公民付收款码', children: <AccountCode value={merchant.qr} /> },
     ]} />
-    {merchant.anchor && institutionAuth && <OrgoutControl call={call} merchant={merchant} auth={institutionAuth} />}
     {!merchant.compatible && <Alert type="info" showIcon message="当前链尚未开放可用的公民付接口。" />}
     <Tabs className="onstate-citizenpay-tabs" items={[
-      { key: 'code', label: '收款码', children: <AccountCode value={merchant.qr} /> },
       { key: 'receipts', label: '到账记录', children: <Receipts call={call} /> },
     ]} />
   </section>;
@@ -231,7 +268,7 @@ function PayoutControl({ call, merchant }: {
 
   if (attempt === undefined) return <Alert type="error" message="无法核对本机出款记录" />;
   return <>
-    <Button onClick={() => setOpen(true)}>{attempt ? '查看出款' : '公民付出款'}</Button>
+    <TransferTrigger onClick={() => setOpen(true)} />
     <Modal title="公民付出款" open={open} onCancel={() => (!busy || attempt !== null) && setOpen(false)}
       footer={null} maskClosable={false} closable={!busy || attempt !== null}>
       <Space direction="vertical" style={{ width: '100%' }}>
@@ -438,7 +475,7 @@ function OrgoutControl({ call, merchant, auth }: {
   const roleOptions = auth.roleCodes.filter(code => code === 'ACCOUNT_ADMINISTRATOR').map(code => ({value: code, label: '账户管理员'}));
   if (attempt === undefined) return <Alert type="error" message="无法核对本机出款记录" />;
   return <>
-    <Button onClick={() => setOpen(true)}>机构公民付出款</Button>
+    <TransferTrigger onClick={() => setOpen(true)} />
     <Modal title="机构公民付出款" open={open} footer={null} onCancel={() => setOpen(false)}>
       <Space direction="vertical" style={{width: '100%'}}>
         {error && <Alert type="error" message={error} />}

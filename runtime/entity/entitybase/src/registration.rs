@@ -423,7 +423,7 @@ macro_rules! impl_institution_registration {
                         .map_err(|_| Error::<T>::AssignmentSourceRefEmpty)?,
                     assignment_status: InstitutionAssignmentStatus::Active,
                 };
-                InstitutionRoleAssignments::<T>::try_mutate(&cid, &legal_role, |rows| {
+                Self::change_role_assignments(&cid, &legal_role, |rows| {
                     rows.try_push(assignment)
                         .map_err(|_| Error::<T>::TooManyInstitutionAssignments)
                 })?;

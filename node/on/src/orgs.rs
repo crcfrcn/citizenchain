@@ -2996,7 +2996,7 @@ mod roles {
         };
         parts.institution == *b"CTZN" || owner == EntityPallet::Private && parts.institution == *b"NATP"
     }
-    fn effective(role: &Role, assignment: &Assignment, day: u32) -> bool {
+    pub(crate) fn effective(role: &Role, assignment: &Assignment, day: u32) -> bool {
         role.role_status == entitybase::InstitutionRoleStatus::Active
             && assignment.assignment_status == entitybase::InstitutionAssignmentStatus::Active
             && if role.term_required {
@@ -3056,16 +3056,6 @@ mod roles {
     }
 
     impl RegistrationSnapshot {
-        /// 机构候选只用当前任职快照的简称，不逐个打开机构库。
-        pub(crate) fn login_name(&self) -> String {
-            let info = &self.institution;
-            [&info.short_name, &info.short_name_zh, &info.short_name_en].into_iter()
-                .filter_map(|raw| std::str::from_utf8(raw).ok())
-                .map(str::trim).find(|text| !text.is_empty())
-                .unwrap_or("机构简称缺失").to_owned()
-        }
-    }
-    impl RegistrationSnapshot {
         pub fn module_tag(&self) -> &'static [u8] {
             self.owner.module_tag()
         }
@@ -3121,10 +3111,8 @@ mod roles {
     pub async fn fetch_registration_snapshot(cid: &str) -> Result<RegistrationSnapshot, String> {
         registration_snapshot_at(cid, &FinalizedChainView::connect().await?).await
     }
-    pub(crate) async fn registration_snapshot_at(
-        cid: &str,
-        view: &FinalizedChainView,
-    ) -> Result<RegistrationSnapshot, String> {
+    /// 登录只读取命中机构资料，不装载该机构全部岗位、权限和任职。
+    pub(crate) async fn login_institution_at(cid: &str, view: &FinalizedChainView) -> Result<(EntityPallet, Institution), String> {
         let parts = genesis::cid::number::parse_cid_number_parts_bytes(cid.as_bytes())
             .map_err(|_| "invalid institution CID")?;
         let mut found = None;
@@ -3146,6 +3134,35 @@ mod roles {
         {
             return Err("institution namespace mismatch".into());
         }
+        Ok((owner, institution))
+    }
+
+    pub(crate) fn institution_login_name(info: &Institution) -> String {
+        [&info.short_name, &info.short_name_zh, &info.short_name_en].into_iter()
+            .filter_map(|raw| std::str::from_utf8(raw).ok()).map(str::trim)
+            .find(|text| !text.is_empty()).unwrap_or("机构简称缺失").to_owned()
+    }
+
+    /// 派生系统管理员岗位仍使用所属Runtime的公开接口。
+    pub(crate) async fn login_role_at(cid: &str, code: &[u8], owner: EntityPallet, view: &FinalizedChainView) -> Result<Role, String> {
+        let role = if code == entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR {
+            let raw = view.rpc.state_call(entitybase::roles::SYSTEM_ADMINISTRATOR_API,
+                Some(&cid.as_bytes().encode()), Some(view.block_hash)).await.map_err(|e| e.to_string())?;
+            Option::<Role>::decode_all(&mut raw.as_slice()).map_err(|e| e.to_string())?
+        } else {
+            value::<Role>(view, &owner.pallet_name(&view.client.metadata())?, "InstitutionRoles", &[cid.as_bytes(), code]).await?
+        }.ok_or("person assignment references a missing role")?;
+        if role.cid_number != cid.as_bytes() || role.role_code != code || role.seats == 0 {
+            return Err("person assignment role subject mismatch".into());
+        }
+        Ok(role)
+    }
+
+    pub(crate) async fn registration_snapshot_at(
+        cid: &str,
+        view: &FinalizedChainView,
+    ) -> Result<RegistrationSnapshot, String> {
+        let (owner, institution) = login_institution_at(cid, view).await?;
         let pallet = owner.pallet_name(&view.client.metadata())?;
         let mut roles = BTreeMap::new();
         let mut iter = view
@@ -4993,7 +5010,8 @@ pub use projection::{
     apply_institution_projection_conn, chain_institution_from_lookup, chain_or_local_str,
     merge_institution_record, r5_province_city, resolve_node_scope, ChainInstitution, NodeScope,
 };
-pub(crate) use roles::{active_assignments_from_snapshot, fetch_active_assignments_at, person_allowed, registration_snapshot_at};
+pub(crate) use roles::{
+    login_institution_at, institution_login_name, login_role_at, effective,active_assignments_from_snapshot, fetch_active_assignments_at, person_allowed, registration_snapshot_at};
 pub use roles::{
     fetch_active_assignments_onchain, fetch_authorized_roles_at, fetch_registry_commissioners_at, fetch_governance_state,
     fetch_registration_snapshot,

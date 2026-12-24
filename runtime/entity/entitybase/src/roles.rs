@@ -1023,3 +1023,116 @@ pub fn allocate_code<Code: TryFrom<Vec<u8>>, Error>(
     }
     Err(exhausted)
 }
+
+/// 公私机构共用的任职索引写入和有界回填，索引不承载授权事实。
+#[macro_export]
+macro_rules! assignment_index {
+    () => {
+        impl<T: crate::pallet::Config> crate::pallet::Pallet<T> {
+            /// 同一次任职写入同步人员定位键，结束成员立即删除反向键。
+            pub fn put_role_assignments<C, R, A>(cid: C, role: R, rows: A)
+            where C: core::borrow::Borrow<crate::pallet::CidNumberOf<T>>,
+                  R: core::borrow::Borrow<crate::roles::RoleCodeOf>,
+                  A: core::borrow::Borrow<crate::roles::RoleAssignmentsOf<T>> {
+                let cid = cid.borrow(); let role = role.borrow(); let rows = rows.borrow();
+                let old = crate::pallet::InstitutionRoleAssignments::<T>::get(cid, role);
+                for row in &old {
+                    if !rows.iter().any(|next| next.person_cid == row.person_cid
+                        && next.assignment_status == $crate::InstitutionAssignmentStatus::Active) {
+                        crate::pallet::PersonAssignments::<T>::remove(&row.person_cid, (cid, role));
+                    }
+                }
+                for row in rows.iter().filter(|row| row.assignment_status == $crate::InstitutionAssignmentStatus::Active) {
+                    crate::pallet::PersonAssignments::<T>::insert(&row.person_cid, (cid, role), ());
+                }
+                crate::pallet::InstitutionRoleAssignments::<T>::insert(cid, role, rows);
+            }
+
+            /// 取出并删除任职时同步清除对应人员定位键。
+            pub fn take_role_assignments<C, R>(cid: C, role: R) -> crate::roles::RoleAssignmentsOf<T>
+            where C: core::borrow::Borrow<crate::pallet::CidNumberOf<T>>,
+                  R: core::borrow::Borrow<crate::roles::RoleCodeOf> {
+                let cid = cid.borrow(); let role = role.borrow();
+                let rows = crate::pallet::InstitutionRoleAssignments::<T>::take(cid, role);
+                for row in &rows { crate::pallet::PersonAssignments::<T>::remove(&row.person_cid, (cid, role)); }
+                rows
+            }
+
+            /// 删除岗位任职不保留可被登录发现的人员定位键。
+            pub fn remove_role_assignments<C, R>(cid: C, role: R)
+            where C: core::borrow::Borrow<crate::pallet::CidNumberOf<T>>,
+                  R: core::borrow::Borrow<crate::roles::RoleCodeOf> {
+                Self::take_role_assignments(cid, role);
+            }
+
+            /// 先在内存应用校验，闭包失败不会写任职或反向索引。
+            pub fn change_role_assignments<C, R, F, O, E>(cid: C, role: R, change: F) -> Result<O, E>
+            where C: core::borrow::Borrow<crate::pallet::CidNumberOf<T>>,
+                  R: core::borrow::Borrow<crate::roles::RoleCodeOf>,
+                  F: FnOnce(&mut crate::roles::RoleAssignmentsOf<T>) -> Result<O, E> {
+                let cid = cid.borrow(); let role = role.borrow();
+                let mut rows = crate::pallet::InstitutionRoleAssignments::<T>::get(cid, role);
+                let result = change(&mut rows)?;
+                Self::put_role_assignments(cid, role, rows);
+                Ok(result)
+            }
+
+            /// 重复升级保留既有进度，不重建已经完成的人员索引。
+            pub fn start_assignment_index() -> frame_support::weights::Weight {
+                use frame_support::traits::Get;
+                let db = T::DbWeight::get();
+                if !crate::pallet::AssignmentIndexReady::<T>::exists() {
+                    crate::pallet::AssignmentIndexReady::<T>::put(false);
+                    crate::pallet::AssignmentIndexCursor::<T>::kill();
+                    db.reads_writes(1, 2)
+                } else { db.reads(1) }
+            }
+
+            /// 使用剩余权重逐条回填，游标与每条派生索引一起保存。
+            pub fn backfill_assignment_index(budget: frame_support::weights::Weight) -> frame_support::weights::Weight {
+                use frame_support::traits::{Get, PalletInfoAccess};
+                let db = T::DbWeight::get();
+                let mut meter = frame_support::weights::WeightMeter::with_limit(budget);
+                let probe = db.reads(1).saturating_add(frame_support::weights::Weight::from_parts(20_000_000, 4096));
+                if meter.try_consume(probe).is_err() { return meter.consumed(); }
+                if crate::pallet::AssignmentIndexReady::<T>::get() { return meter.consumed(); }
+                if meter.try_consume(probe).is_err() { return meter.consumed(); }
+                let prefix = frame_support::storage::storage_prefix(Self::name().as_bytes(), b"InstitutionRoleAssignments");
+                let saved = crate::pallet::AssignmentIndexCursor::<T>::get();
+                let mut cursor = if saved.is_empty() { prefix.to_vec() } else { saved.into_inner() };
+                loop {
+                    if meter.try_consume(probe.saturating_mul(2)).is_err() { break; }
+                    let Some(key) = sp_io::storage::next_key(&cursor).filter(|k| k.starts_with(&prefix)) else {
+                        if meter.try_consume(db.writes(2)).is_ok() {
+                            crate::pallet::AssignmentIndexReady::<T>::put(true);
+                            crate::pallet::AssignmentIndexCursor::<T>::kill();
+                        }
+                        break;
+                    };
+                    let Some(len) = sp_io::storage::read(&key, &mut [], 0) else { break; };
+                    if meter.try_consume(db.reads(1).saturating_add(frame_support::weights::Weight::from_parts(u64::from(len).saturating_mul(100_000), u64::from(len).saturating_add(4096)))).is_err() { break; }
+                    let Some(raw) = frame_support::storage::unhashed::get_raw(&key) else { break; };
+                    let parsed = (|| -> Result<_, codec::Error> {
+                        let mut suffix = key.get(48..).ok_or("任职索引源键不完整")?;
+                        let cid = <crate::pallet::CidNumberOf<T> as codec::Decode>::decode(&mut suffix)?;
+                        let mut suffix = suffix.get(16..).ok_or("任职索引岗位键不完整")?;
+                        let role = <crate::roles::RoleCodeOf as codec::DecodeAll>::decode_all(&mut suffix)?;
+                        let rows = <crate::roles::RoleAssignmentsOf<T> as codec::DecodeAll>::decode_all(&mut raw.as_slice())?;
+                        Ok((cid, role, rows))
+                    })();
+                    let Ok((cid, role, rows)) = parsed else { break; };
+                    if key != crate::pallet::InstitutionRoleAssignments::<T>::hashed_key_for(&cid, &role) { break; }
+                    let writes = rows.iter().filter(|row| row.assignment_status == $crate::InstitutionAssignmentStatus::Active).count() as u64;
+                    if meter.try_consume(db.writes(writes.saturating_add(1)).saturating_add(frame_support::weights::Weight::from_parts(100_000_000, 4096).saturating_mul(writes))).is_err() { break; }
+                    let Ok(next) = frame_support::BoundedVec::<u8, frame_support::traits::ConstU32<256>>::try_from(key.clone()) else { break; };
+                    for row in rows.iter().filter(|row| row.assignment_status == $crate::InstitutionAssignmentStatus::Active) {
+                        crate::pallet::PersonAssignments::<T>::insert(&row.person_cid, (&cid, &role), ());
+                    }
+                    crate::pallet::AssignmentIndexCursor::<T>::put(next);
+                    cursor = key;
+                }
+                meter.consumed()
+            }
+        }
+    };
+}

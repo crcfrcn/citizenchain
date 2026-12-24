@@ -93,9 +93,10 @@ fn genesis_input_errors_are_retained_as_diagnostics() {
 #[test]
 fn frozen_chainspec_builds_verified_constitution_reference_without_block_zero_database() {
     use sc_service::ChainSpec;
-    let spec =
-        node::chain::ChainSpec::from_json_bytes(include_bytes!("../../../chains/citizenchain-cn.json").to_vec())
-            .unwrap();
+    let spec = node::chain::ChainSpec::from_json_bytes(
+        include_bytes!("../../../chains/citizenchain-cn.json").to_vec(),
+    )
+    .unwrap();
     let mut storage = spec.as_storage_builder().build_storage().unwrap();
     let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
     let version =
@@ -114,10 +115,30 @@ fn frozen_chainspec_builds_verified_constitution_reference_without_block_zero_da
         genesis.read_baseline(&current_law).is_some(),
         "固定原始前缀必须能构造基准"
     );
+    let input = Arc::new(genesis);
+    let expected = ConstitutionGuard::<CountingImport>::build_reference(Ok(input.clone())).unwrap();
+    let weak = Arc::downgrade(&input);
+    let prepared = Arc::new(crate::guard::PreparedGenesis::new(input));
     assert!(
-        ConstitutionGuard::<CountingImport>::build_reference(Ok(std::sync::Arc::new(genesis)))
-            .is_ok()
+        weak.upgrade().is_none(),
+        "必要基准不得延长完整冻结输入的生命周期"
     );
+    let actual = prepared.constitution.as_ref().unwrap();
+    assert_eq!(
+        actual.articles, expected.articles,
+        "不可修改条款金标逐字节保持"
+    );
+    assert_eq!(
+        actual.core_articles, expected.core_articles,
+        "核心章档位基准保持"
+    );
+    assert_eq!(actual.houses, expected.houses);
+    assert_eq!(actual.manifest, expected.manifest);
+    let shared = prepared.clone();
+    assert!(Arc::ptr_eq(
+        prepared.constitution.as_ref().unwrap(),
+        shared.constitution.as_ref().unwrap()
+    ));
     storage.top.insert(b"tampered-genesis".to_vec(), vec![1]);
     assert!(
         crate::guard::GenesisState::new(storage, version).is_err(),
@@ -144,9 +165,8 @@ fn constitution_fixture() -> &'static (ImmutableReference, BTreeMap<Vec<u8>, Vec
         let genesis = crate::guard::GenesisState::new(storage, version).unwrap();
         let prefix = crate::constitution::storage_key::pallet_prefix();
         let rows = genesis
-            .baseline_entries()
-            .into_iter()
-            .filter(|(key, _)| key.starts_with(&prefix))
+            .prefix_entries(prefix.to_vec())
+            .map(|(key, value)| (key, value.clone()))
             .collect();
         let reference =
             ConstitutionGuard::<CountingImport>::build_reference(Ok(Arc::new(genesis))).unwrap();
@@ -293,13 +313,41 @@ fn constitutional_wasm_rejection_distinguishes_tampering_from_read_failure() {
     let layout = legislation_layout("Legislation");
     let state = physical_constitution(&layout);
     let code = sp_storage::well_known_keys::CODE.to_vec();
-    let law = layout.key(&crate::constitution::storage_key::law(CONSTITUTION_LAW_ID), true);
+    let law = layout.key(
+        &crate::constitution::storage_key::law(CONSTITUTION_LAW_ID),
+        true,
+    );
     let invalid = BTreeMap::from([(code.clone(), Some(vec![1])), (law, None)]);
-    assert!(matches!(check_transition(&constitution_fixture().0, &layout, &layout, &invalid,
-        |key| Ok(state.get(key).cloned())), Err(GuardFailure::Violation(_))));
+    assert!(matches!(
+        check_transition(
+            &constitution_fixture().0,
+            &layout,
+            &layout,
+            &invalid,
+            |key| Ok(state.get(key).cloned())
+        ),
+        Err(GuardFailure::Violation(_))
+    ));
     let upgrade = BTreeMap::from([(code, Some(vec![1]))]);
-    assert_eq!(check_transition(&constitution_fixture().0, &layout, &layout, &upgrade,
-        |_| Err("合成读取故障".into())), Err(GuardFailure::Unavailable("合成读取故障".into())));
-    assert_eq!(check_transition(&constitution_fixture().0, &layout, &layout, &upgrade,
-        |key| Ok(state.get(key).cloned())), Ok(()), "故障消失后合法输入仍可通过");
+    assert_eq!(
+        check_transition(
+            &constitution_fixture().0,
+            &layout,
+            &layout,
+            &upgrade,
+            |_| Err("合成读取故障".into())
+        ),
+        Err(GuardFailure::Unavailable("合成读取故障".into()))
+    );
+    assert_eq!(
+        check_transition(
+            &constitution_fixture().0,
+            &layout,
+            &layout,
+            &upgrade,
+            |key| Ok(state.get(key).cloned())
+        ),
+        Ok(()),
+        "故障消失后合法输入仍可通过"
+    );
 }

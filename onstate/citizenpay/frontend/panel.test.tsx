@@ -47,12 +47,14 @@ it('本机构普通成员可查看收款码及到账记录', async () => {
   try {
     await act(async () => root.render(<CitizenPayPanel accessToken="institution-member"
       institutionAuth={{ institutionCidNumber: cid, roleCodes: [] } as never} />));
-    expect(element.textContent).toContain('查看收款码');
+    expect(element.querySelector('button[aria-label="公民付收款码"]')).not.toBeNull();
+    expect(element.textContent).not.toContain('查看收款码');
+    expect(element.querySelector('button[aria-label="转账"]')?.textContent).toBe('转账');
     await open('到账记录');
     expect(element.textContent).toContain('101 分');
     expect(element.textContent).toContain('结算到账');
     expect(element.textContent).toContain(encodeCc58('0x' + '77'.repeat(32)));
-    await act(async () => [...element.querySelectorAll('button')].find(b => b.textContent === '机构公民付出款')!.click());
+    await act(async () => [...element.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === '转账')!.click());
     expect(document.body.textContent).not.toContain('签名发起出款');
     expect(document.body.textContent).not.toContain('签署出款');
   } finally {
@@ -161,7 +163,7 @@ it('个人绑定钱包变化后仍查询已提交出款的原哈希', async () =
   }
   try {
     await act(async () => root.render(<CitizenPayPanel accessToken="current-wallet" personalView="account" />));
-    await act(async () => button('查看出款').click());
+    await act(async () => button('转账').click());
     await act(async () => button('查询原交易').click());
     expect(JSON.parse(localStorage.getItem(key)!)).toEqual({ ...attempt, cursor });
     await act(async () => button('查询原交易').click());
@@ -234,7 +236,7 @@ it.each(['propose', 'sign'])('机构出款 %s 按原哈希找回请求编号，�
   try {
     await act(async () => root.render(<CitizenPayPanel accessToken="institution-member"
       institutionAuth={{ institutionCidNumber: cid, accountId: signer, personCid, roleCodes: ['ACCOUNT_ADMINISTRATOR'] } as never} />));
-    await click('机构公民付出款');
+    await click('转账');
     await click('查询原交易');
     expect(document.body.textContent).toContain('原交易与出款请求编号尚未核对');
     expect(JSON.parse(localStorage.getItem(key)!).txHash).toBe(txHash);
@@ -307,7 +309,7 @@ it('机构末签余额不足不签名，存储失败不广播，广播失联只�
   try {
     await act(async () => root.render(<CitizenPayPanel accessToken="member"
       institutionAuth={{institutionCidNumber: cid, personCid, accountId: signer, roleCodes: ['ACCOUNT_ADMINISTRATOR']} as never} />));
-    await click('机构公民付出款');
+    await click('转账');
     const field = document.querySelector<HTMLInputElement>('[aria-label="出款请求编号"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '7');

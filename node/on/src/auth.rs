@@ -1083,7 +1083,8 @@ pub mod login {
         pub(crate) enum GateError {
             NoUser,
             NoAssignment,
-            ChainUnreachable(String),
+            ChainUnavailable(String),
+            Membership(chain_runtime::MembershipError),
             BindingInvalid(String),
             BindingExpired,
             BindingMismatch,
@@ -1112,12 +1113,23 @@ pub mod login {
                     2002,
                     "该二维码没有链上用户，请更换账户后重试。",
                 ),
-                GateError::NoAssignment | GateError::BindingMismatch => {
-                    api_error(StatusCode::FORBIDDEN, 2002, "没有当前有效的机构岗位任职")
+                GateError::NoAssignment => {
+                    api_error(StatusCode::FORBIDDEN, 2002, "该用户没有任职，请更换用户登录")
                 }
-                GateError::ChainUnreachable(e) => {
+                GateError::BindingMismatch => api_error(StatusCode::FORBIDDEN, 2003, "所选机构或模块与当前有效岗位不匹配，请重新选择机构"),
+                GateError::ChainUnavailable(e) => {
                     tracing::warn!(error=%e,"read current person assignments failed");
-                    api_error(StatusCode::BAD_GATEWAY, 5002, "chain unreachable")
+                    // 连接、最终块和元数据准备任一失败都不能断言节点未启动。
+                    api_error(StatusCode::BAD_GATEWAY, 5002, "暂无法读取链上状态，请稍后重试")
+                }
+                GateError::Membership(error) => {
+                    tracing::warn!(?error, "login membership verification failed");
+                    let status = match error {
+                        chain_runtime::MembershipError::RuntimeUnsupported => StatusCode::CONFLICT,
+                        chain_runtime::MembershipError::IndexPending | chain_runtime::MembershipError::Local(_) => StatusCode::SERVICE_UNAVAILABLE,
+                        chain_runtime::MembershipError::Query(_) => StatusCode::BAD_GATEWAY,
+                    };
+                    api_error(status, 5002, &error.to_string())
                 }
                 GateError::BindingInvalid(e) => api_error(StatusCode::BAD_REQUEST, 1001, &e),
                 GateError::BindingExpired => {
@@ -1170,14 +1182,20 @@ pub mod login {
             Ok(candidate)
         }
         pub(super) async fn validate_login_identity(
-            account: &str,
+            state: &AppState, account: &str, module: Option<&str>,
         ) -> Result<(String, Vec<chain_runtime::ActiveMembership>), GateError> {
-            let normalized = chain_runtime::normalize_account_id(account).ok_or(GateError::NoAssignment)?;
-            let memberships = chain_runtime::find_active_memberships(&normalized)
-                .await
-                .map_err(GateError::ChainUnreachable)?;
-            let memberships = require_memberships(memberships)?;
-            Ok((normalized, memberships))
+            let normalized = chain_runtime::normalize_account_id(account).ok_or(GateError::NoUser)?;
+            let wallet = super::parse_account_id_bytes(&normalized).ok_or(GateError::NoUser)?;
+            let view = chain_runtime::FinalizedChainView::connect().await.map_err(GateError::ChainUnavailable)?;
+            let person = crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), wallet)
+                .await.map_err(|e| GateError::Membership(e.into()))?.ok_or(GateError::NoUser)?;
+            let person = String::from_utf8(person).map_err(|e| GateError::BindingInvalid(e.to_string()))?;
+            let mut memberships = chain_runtime::find_active_memberships_at(&view, wallet, &person)
+                .await.map_err(GateError::Membership)?;
+            // 与候选和会话签发使用同一最终块的链上及本地有效岗位。
+            memberships.extend(crate::local_roles::login_memberships(&state.db, &person, &view, module)
+                .await.map_err(GateError::Db)?);
+            Ok((normalized, require_memberships(Some(memberships))?))
         }
 
         // 无绑定用户与无有效任职分别拒绝，不能混为同一种登录错误。 / Reject an unbound user and a user without an active appointment separately; do not conflate them into one login error.
@@ -1200,14 +1218,14 @@ pub mod login {
         ) -> Result<GateOutcome, GateError> {
             let account = chain_runtime::normalize_account_id(account).ok_or(GateError::NoAssignment)?;
             let wallet = super::parse_account_id_bytes(&account).ok_or(GateError::NoAssignment)?;
-            let view = chain_runtime::FinalizedChainView::connect().await.map_err(GateError::ChainUnreachable)?;
+            let view = chain_runtime::FinalizedChainView::connect().await.map_err(GateError::ChainUnavailable)?;
             let person = crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), wallet)
-                .await.map_err(GateError::ChainUnreachable)?.ok_or(GateError::NoUser)?;
+                .await.map_err(|e| GateError::Membership(e.into()))?.ok_or(GateError::NoUser)?;
             let person = String::from_utf8(person).map_err(|e| GateError::BindingInvalid(e.to_string()))?;
             let mut memberships = chain_runtime::find_active_memberships_at(&view, wallet, &person)
-                .await.map_err(GateError::ChainUnreachable)?;
-            memberships.extend(crate::local_roles::login_memberships(&state.db, &person, &view).await
-                .map_err(GateError::ChainUnreachable)?);
+                .await.map_err(GateError::Membership)?;
+            memberships.extend(crate::local_roles::login_memberships(&state.db, &person, &view, module).await
+                .map_err(GateError::Db)?);
             let membership = memberships.iter()
                 .find(|membership| membership.cid_number == selected)
                 .ok_or(GateError::BindingMismatch)?;
@@ -1271,7 +1289,7 @@ pub mod login {
             {
                 return Err(GateError::BindingMismatch);
             }
-            let (_, memberships) = validate_login_identity(&challenge.account_id).await?;
+            let (_, memberships) = validate_login_identity(state, &challenge.account_id, challenge.module.as_deref()).await?;
             let membership = memberships
                 .iter()
                 .find(|m| m.cid_number == selected)
@@ -1336,17 +1354,17 @@ pub mod login {
                     .map_err(GateError::BindingInvalid)?;
             let view = chain_runtime::FinalizedChainView::connect()
                 .await
-                .map_err(GateError::ChainUnreachable)?;
+                .map_err(GateError::ChainUnavailable)?;
             let snapshot = crate::institutions::registration_snapshot_at(cid, &view)
-                .await.map_err(GateError::ChainUnreachable)?;
+                .await.map_err(|e| GateError::Membership(e.into()))?;
             if (snapshot.owner == chain_runtime::EntityPallet::Private) != private_application {
                 return Err(GateError::BindingMismatch);
             }
             let rows = crate::institutions::active_assignments_from_snapshot(&identity, &snapshot, &view, Some(account))
-                .await.map_err(GateError::ChainUnreachable)?;
+                .await.map_err(|e| GateError::Membership(e.into()))?;
             let wallet = super::parse_account_id_bytes(account).ok_or(GateError::NoAssignment)?;
             if crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), wallet)
-                .await.map_err(GateError::ChainUnreachable)?.as_deref() != Some(candidate.person_cid.as_bytes())
+                .await.map_err(|e| GateError::Membership(e.into()))?.as_deref() != Some(candidate.person_cid.as_bytes())
             { return Err(GateError::NoAssignment); }
             let assignments = rows.iter().filter(|assignment| assignment.person_cid == candidate.person_cid);
             let onchain_assignment = assignments.clone().next();
@@ -1397,7 +1415,7 @@ pub mod login {
             };
             let may_initialize_private = private_application
                 && crate::institutions::application_manager(cid, account, &view)
-                    .await.map_err(GateError::ChainUnreachable)?;
+                    .await.map_err(|e| GateError::Membership(e.into()))?;
             let mut identify = state.db.institution(cid, async {
                 // 仅在已核验的主体工作台内初始化绑定。
                 if state.db.store.is_routed() {
@@ -1427,7 +1445,7 @@ pub mod login {
                 }
                 let mut identify = AdminIdentifyOutput {
                     wallet_epoch: super::wallet::current_epoch(&state.db, &view, &candidate.person_cid)
-                        .await.map_err(GateError::ChainUnreachable)?,
+                        .await.map_err(|e| GateError::Membership(e.into()))?,
                     person_cid: candidate.person_cid.clone(),
                     role_codes,
                     account_id: account.into(),
@@ -1537,6 +1555,30 @@ pub mod login {
         mod login_tests {
             use super::*;
             #[tokio::test]
+            async fn membership_failures_keep_distinct_status_and_message() {
+                use chain_runtime::MembershipError;
+                let response = gate_error_response(GateError::ChainUnavailable("fixture".into()));
+                assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
+                let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(body["message"], "暂无法读取链上状态，请稍后重试");
+                assert_eq!(body["errorCode"], "ONSTATE_LOGIN_CHAIN_UNAVAILABLE");
+                // 错误响应金标只使用合成内部原因，不包含真实用户或数据库内容。
+                for (error, status, code, message) in [
+                    (MembershipError::RuntimeUnsupported, 409, "ONSTATE_LOGIN_RUNTIME_UNSUPPORTED", "当前链上Runtime缺少任职索引，请升级Runtime"),
+                    (MembershipError::IndexPending, 503, "ONSTATE_LOGIN_INDEX_PENDING", "人员任职索引初始化中，请稍后重试"),
+                    (MembershipError::Query("fixture".into()), 502, "ONSTATE_LOGIN_MEMBERSHIP_UNAVAILABLE", "暂无法核验链上任职，请稍后重试"),
+                    (MembershipError::Local("fixture".into()), 503, "ONSTATE_LOGIN_LOCAL_ROLE_UNAVAILABLE", "暂无法读取本机任职，请稍后重试"),
+                ] {
+                    let response = gate_error_response(GateError::Membership(error));
+                    assert_eq!(response.status().as_u16(), status);
+                    let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+                    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                    assert_eq!(body["errorCode"], code); assert_eq!(body["message"], message);
+                    assert!(body.get("data").is_none_or(|data| data.is_null()));
+                }
+            }
+            #[tokio::test]
             async fn absent_identity_and_missing_assignment_have_distinct_errors() {
                 let absent = require_memberships(None).err().unwrap();
                 assert!(matches!(absent, GateError::NoUser));
@@ -1555,7 +1597,13 @@ pub mod login {
                     .await
                     .unwrap();
                 let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                assert_eq!(body["message"], "没有当前有效的机构岗位任职");
+                assert_eq!(body["message"], "该用户没有任职，请更换用户登录");
+                assert_eq!(body["errorCode"], "ONSTATE_LOGIN_NO_ASSIGNMENT");
+                let response = gate_error_response(GateError::BindingMismatch);
+                let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+                assert_eq!(body["code"], 2003);
+                assert_eq!(body["message"], "所选机构或模块与当前有效岗位不匹配，请重新选择机构");
             }
         }
     }
@@ -2508,7 +2556,7 @@ pub mod personal {
                 PersonalHistory::Chain(view) => {
                     let account = super::login::parse_account_id_bytes(&self.identity.wallet)
                         .ok_or("invalid signer account")?;
-                    chain_runtime::find_active_memberships_at(view, account, &self.identity.cid).await?
+                    chain_runtime::find_active_memberships_at(view, account, &self.identity.cid).await.map_err(|e| e.to_string())?
                 }
                 #[cfg(test)]
                 PersonalHistory::Fixture => Vec::new(),
@@ -2521,13 +2569,13 @@ pub mod personal {
             }).map(|entry| (entry.cid_number, entry.short_name)).collect())
         }
 
-        pub(crate) async fn memberships(&self, db: &Db) -> Result<Vec<chain_runtime::ActiveMembership>, String> {
+        pub(crate) async fn memberships(&self, db: &Db, module: Option<&str>) -> Result<Vec<chain_runtime::ActiveMembership>, chain_runtime::MembershipError> {
             match &self.history {
                 PersonalHistory::Chain(view) => {
                     let account = super::login::parse_account_id_bytes(&self.identity.wallet)
                         .ok_or("invalid signer account")?;
                     let mut memberships = chain_runtime::find_active_memberships_at(view, account, &self.identity.cid).await?;
-                    memberships.extend(crate::local_roles::login_memberships(db, &self.identity.cid, view).await?);
+                    memberships.extend(crate::local_roles::login_memberships(db, &self.identity.cid, view, module).await.map_err(chain_runtime::MembershipError::Local)?);
                     Ok(memberships)
                 }
                 #[cfg(test)]
@@ -2587,7 +2635,7 @@ pub mod personal {
         if let Ok(result) = PERSONAL_BINDING.try_with(|fixture| {
             let fixture = fixture.borrow();
             if !chain_identity::is_current_cid_wallet(wallet, fixture.main, Some(fixture.backups)) {
-                return Err(api_error(StatusCode::UNAUTHORIZED, 2002, "该钱包没有有效的个人 CID"));
+                return Err(api_error(StatusCode::FORBIDDEN, 2002, "该钱包没有有效的个人 CID"));
             }
             Ok(VerifiedPersonalWallet {
                 identity: PersonalIdentity {
@@ -2607,7 +2655,7 @@ pub mod personal {
         let (cid, main_wallet) = chain_identity::read_personal_wallet_at(&view.storage(), wallet)
             .await
             .map_err(chain_error)?
-            .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, 2002, "该钱包没有有效的个人 CID"))?;
+            .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 2002, "该钱包没有有效的个人 CID"))?;
         Ok(VerifiedPersonalWallet {
             identity: PersonalIdentity {
                 cid,
@@ -2675,10 +2723,11 @@ pub mod personal {
             return Err(api_error(StatusCode::UNAUTHORIZED, 2002, "个人会话已过期"));
         }
         let current = match verify_wallet(&session.identity.wallet).await {
-            Err(response) if response.status() == StatusCode::UNAUTHORIZED => {
+            Err(response) if response.status() == StatusCode::FORBIDDEN => {
+                // 登录前识别失败是403；已有会话确认解绑后必须撤销并返回401。
                 // 已确认解绑的登录钱包即使日后重新绑定，也不能复用旧令牌。
                 delete(db, token).map_err(storage_error)?;
-                return Err(response);
+                return Err(api_error(StatusCode::UNAUTHORIZED, 2002, "个人钱包绑定已变更，请重新登录"));
             }
             result => result?,
         };

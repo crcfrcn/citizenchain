@@ -116,6 +116,13 @@ fn onstate_error_code(status: StatusCode, message: &str) -> &'static str {
         "account_id must match targeted account_id" => "ONSTATE_LOGIN_SIGNER_MISMATCH",
         "login signature verify failed" => "ONSTATE_LOGIN_SIGNATURE_VERIFY_FAILED",
         "该二维码没有链上用户，请更换账户后重试。" => "ONSTATE_LOGIN_USER_NOT_ONCHAIN",
+        "该用户没有任职，请更换用户登录" => "ONSTATE_LOGIN_NO_ASSIGNMENT",
+        "该钱包没有有效的个人 CID" => "ONSTATE_LOGIN_WALLET_NOT_BOUND",
+        "当前链上Runtime缺少任职索引，请升级Runtime" => "ONSTATE_LOGIN_RUNTIME_UNSUPPORTED",
+        "人员任职索引初始化中，请稍后重试" => "ONSTATE_LOGIN_INDEX_PENDING",
+        "暂无法核验链上任职，请稍后重试" => "ONSTATE_LOGIN_MEMBERSHIP_UNAVAILABLE",
+        "暂无法读取本机任职，请稍后重试" => "ONSTATE_LOGIN_LOCAL_ROLE_UNAVAILABLE",
+        "暂无法读取链上状态，请稍后重试" => "ONSTATE_LOGIN_CHAIN_UNAVAILABLE",
         "chain unreachable" => "ONSTATE_LOGIN_CHAIN_UNREACHABLE",
         "desktop governance institution is not supported by OnState" => {
             "ONSTATE_LOGIN_DESKTOP_GOVERNANCE_UNSUPPORTED"

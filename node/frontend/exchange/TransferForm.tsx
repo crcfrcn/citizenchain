@@ -1,3 +1,4 @@
+import { formatAmount } from "../client/format";
 import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
@@ -67,7 +68,7 @@ export function TransferForm({chain,account,busy,onPrepared}:Props){
     <p>{t('余额：')}{asset?`${display(asset.balance,asset.decimals)} ${asset.symbol}`:'—'}</p>
     <div className="exchange-field"><span>{t('接收链')}</span><ExchangePicker label={t('接收链')} value={destination} placeholder={t('请选择接收链')} options={[{value:'',label:t('请选择接收链')},...(chain&&asset&&asset.id!==null?[{value:chain.genesis,label:chain.country+t('（本链转账）')}]:[]),...(chain?.peers.map(p=>({value:p.genesis,label:p.country}))??[])]} disabled={busy||pending||!asset} onChange={setDestination}/></div>
     <div className="exchange-recipient"><label htmlFor="exchange-recipient">{t('收款地址')}</label><div className="address-input-row"><input id="exchange-recipient" value={recipient} autoComplete="off" placeholder={t(ADDRESS_INPUT_PLACEHOLDER)} disabled={busy||pending} onChange={e=>setRecipient(e.target.value)}/><button type="button" className="scan-icon-btn" title={t('扫码填入')} aria-label={t('扫码填入')} disabled={busy||pending} onClick={()=>setScanOpen(true)}><span className="transfer-scan-icon" aria-hidden="true"/></button></div></div>
-    <label>{t('转出金额')}<input value={amount} inputMode="decimal" placeholder="0.00" disabled={busy||pending} onChange={e=>setAmount(e.target.value)}/></label>
+    <label>{t('转出金额')}<input value={(formatAmount(amount) ?? "")} inputMode="decimal" placeholder="0.00" disabled={busy||pending} onChange={e=>setAmount(e.target.value.replace(/,/g, ""))}/></label>
     <p className="exchange-fee-row"><span>{t('转账手续费')}</span><span>{t('待报价')}</span></p>
     <button type="button" disabled={busy||pending||!asset||!destination||!recipient||!amount} onClick={()=>void prepare()}>{pending?t('正在制备…'):t('查看并核对转账')}</button>
     {error&&<WindowNotice>{t(error)}</WindowNotice>}

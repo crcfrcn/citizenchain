@@ -1,4 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Android 按系统版本选择资源，位图继续引用既有权威副本。 / Android selects resources by system version; bitmaps continue referencing the existing authoritative copies. -->
-<bitmap xmlns:android="http://schemas.android.com/apk/res/android"
-    android:src="@mipmap/ic_launcher" android:gravity="fill" android:filter="true" />

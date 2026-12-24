@@ -977,6 +977,13 @@ fn manage_prefix_move_preserves_all_tables_and_rejects_conflicts() {
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
         sp_io::storage::clear(&unknown);
         assert!(MoveManageStorage::migrate(Weight::zero()).is_err());
+        // 复现 FRAME 在 SingleBlockMigrations 前预置新模块版本键的真实顺序。
+        let marker = prefix(b"Manage", b":__STORAGE_VERSION__:");
+        sp_io::storage::set(&marker, &[1, 0]);
+        let root = sp_io::storage::root(sp_runtime::StateVersion::V1);
+        assert!(MoveManageStorage::migrate(Weight::MAX).is_err());
+        assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
+        sp_io::storage::set(&marker, &[0, 0]);
         MoveManageStorage::migrate(Weight::MAX).unwrap();
         for (old, new, value) in rows {
             assert!(!sp_io::storage::exists(&old));
@@ -988,6 +995,49 @@ fn manage_prefix_move_preserves_all_tables_and_rejects_conflicts() {
         MoveManageStorage::migrate(Weight::MAX).unwrap();
         assert_eq!(sp_io::storage::root(sp_runtime::StateVersion::V1), root);
     });
+}
+
+/// 从真实最终状态验证替代 WASM 初始化，逐键核对管理数据和旧前缀清理。
+#[test]
+#[ignore = "requires RESCUE_STATE and RESCUE_WASM from the finalized recovery snapshot"]
+fn manage_recovery_wasm_preserves_finalized_state() {
+    use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
+    use sp_runtime::traits::Header as _;
+    let snapshot: serde_json::Value = serde_json::from_slice(&std::fs::read(std::env::var("RESCUE_STATE").unwrap()).unwrap()).unwrap();
+    let bytes = |s: &str| hex::decode(s.strip_prefix("0x").unwrap()).unwrap();
+    let state: std::collections::BTreeMap<Vec<u8>, Vec<u8>> = snapshot["rows"].as_array().unwrap().iter()
+        .map(|r| (bytes(r[0].as_str().unwrap()), bytes(r[1].as_str().unwrap()))).collect();
+    let mut backend = sp_state_machine::new_in_mem::<sp_runtime::traits::BlakeTwo256>();
+    backend.insert([(None, state.iter().map(|(k,v)| (k.clone(),Some(v.clone()))).collect::<Vec<_>>())], sp_runtime::StateVersion::V0);
+    assert_eq!(backend.root().as_bytes(), bytes(snapshot["header"]["stateRoot"].as_str().unwrap()));
+    let wasm = std::fs::read(std::env::var("RESCUE_WASM").unwrap()).unwrap();
+    let fetcher = WrappedRuntimeCode(wasm.as_slice().into());
+    let code = RuntimeCode { code_fetcher: &fetcher, heap_pages: None, hash: sp_io::hashing::blake2_256(&wasm).to_vec() };
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let mut ext = sp_state_machine::BasicExternalities::new_empty();
+    ext.register_extension(sp_core::traits::ReadRuntimeVersionExt::new(executor.clone()));
+    let height = u32::from_str_radix(snapshot["header"]["number"].as_str().unwrap().trim_start_matches("0x"),16).unwrap();
+    let header = crate::opaque::Header::new(height+1, Default::default(), Default::default(), sp_core::H256::from_slice(&bytes(snapshot["at"].as_str().unwrap())), Default::default());
+    let mut overlay = sp_state_machine::OverlayedChanges::default();
+    sp_state_machine::StateMachine::new(&backend, &mut overlay, &executor, "Core_initialize_block", &header.encode(), ext.extensions(), &code, CallContext::Onchain { import: false }).execute().unwrap();
+    let changes = overlay.drain_storage_changes(&backend,sp_runtime::StateVersion::V0).unwrap();
+    let delta: std::collections::BTreeMap<_,_> = changes.main_storage_changes.into_iter().collect();
+    let post = |k: &[u8]| delta.get(k).cloned().unwrap_or_else(|| state.get(k).cloned());
+    let mut moved = 0;
+    for (key,value) in &state {
+        if key.starts_with(&sp_io::hashing::twox_128(b"manage")) {
+            let target = crate::migrations::guard_manage_target(key).unwrap();
+            assert_eq!(post(key),None); assert_eq!(post(&target).as_ref(),Some(value)); moved+=1;
+        }
+    }
+    assert_eq!(moved,89);
+    for (name,expected) in [(b"manage".as_slice(),89),(b"Offchain",1),(b"Square",10),(b"PersonalManage",1),(b"PersonalAdmins",1)] {
+        let prefix=sp_io::hashing::twox_128(name);
+        assert_eq!(state.keys().filter(|k| k.starts_with(&prefix)).count(),expected);
+        assert!(state.keys().chain(delta.keys()).filter(|k| k.starts_with(&prefix)).all(|k| post(k).is_none()));
+    }
+    assert_eq!(post(&prefix(b"Offbank",b":__STORAGE_VERSION__:")),Some(vec![0,0]));
+    println!("verified snapshot {} rows, 89 management values preserved, 102 retired source keys removed",state.len());
 }
 
 #[test]
@@ -1031,4 +1081,209 @@ fn approved_retirement_snapshot_is_atomic() {
         RetireLegacyStorage::migrate(Weight::MAX).unwrap();
         assert!(rows.iter().all(|(key,_)| !sp_io::storage::exists(key)));
     });
+}
+
+// 公私权使用真实Runtime装配，索引初始化及回填不能改写任职原记录。
+#[test]
+fn assignment_indexes_initialize_once_and_preserve_source_records() {
+    use frame_support::traits::OnRuntimeUpgrade;
+    new_test_ext().execute_with(|| {
+        let public = publicentity::InstitutionRoleAssignments::<Runtime>::iter().collect::<Vec<_>>();
+        let private = privateentity::InstitutionRoleAssignments::<Runtime>::iter().collect::<Vec<_>>();
+        publicentity::AssignmentIndexReady::<Runtime>::kill();
+        privateentity::AssignmentIndexReady::<Runtime>::kill();
+        crate::migrations::StartAssignmentIndexes::on_runtime_upgrade();
+        assert!(!publicentity::AssignmentIndexReady::<Runtime>::get());
+        assert!(!privateentity::AssignmentIndexReady::<Runtime>::get());
+        PublicEntity::backfill_assignment_index(frame_support::weights::Weight::MAX);
+        PrivateEntity::backfill_assignment_index(frame_support::weights::Weight::MAX);
+        assert!(publicentity::AssignmentIndexReady::<Runtime>::get());
+        assert!(privateentity::AssignmentIndexReady::<Runtime>::get());
+        let before = sp_io::storage::root(VERSION.state_version());
+        crate::migrations::StartAssignmentIndexes::on_runtime_upgrade();
+        assert_eq!(sp_io::storage::root(VERSION.state_version()), before);
+        assert_eq!(publicentity::InstitutionRoleAssignments::<Runtime>::iter().collect::<Vec<_>>(), public);
+        assert_eq!(privateentity::InstitutionRoleAssignments::<Runtime>::iter().collect::<Vec<_>>(), private);
+    });
+}
+
+
+#[test]
+fn miner_transfer_is_exact_once_and_preserves_supply_and_other_accounts() {
+    use crate::migrations::TransferMinerFunds;
+    new_test_ext().execute_with(|| {
+        frame_system::BlockHash::<Runtime>::insert(0, sp_core::H256::from(genesis::genesis::GENESIS_HASH));
+        let (from, to) = TransferMinerFunds::accounts();
+        assert_eq!(from.to_string(), "w5HFTMvWt6zzM7Q9PQpHx2stVmPGPgmEHAxyLkZ9kmF23oVY1");
+        assert_eq!(to.to_string(), "w5CYRC62aFf9ErMupisbVAjf1zN3k6LuDhUVV8pnx95ra43hE");
+        let other = AccountId::new([83; 32]);
+        let _ = Balances::make_free_balance_be(&from, 2_520_467_756);
+        let _ = Balances::make_free_balance_be(&to, 9_999_832);
+        let _ = Balances::make_free_balance_be(&other, 1000);
+        let issuance = Balances::total_issuance();
+        let other_before = System::account(&other);
+        assert_eq!(TransferMinerFunds::migrate(), Ok(2_520_467_756));
+        assert_eq!(Balances::free_balance(&from), 0);
+        assert_eq!(Balances::free_balance(&to), 2_530_467_588);
+        assert_eq!(Balances::total_issuance(), issuance);
+        assert_eq!(System::account(&other), other_before);
+        // 成功后新入账保留，不会在下一次升级被再次扫走。
+        let _ = Balances::make_free_balance_be(&from, 1000);
+        let root = sp_io::storage::root(VERSION.state_version());
+        assert_eq!(TransferMinerFunds::migrate(), Ok(0));
+        assert_eq!(sp_io::storage::root(VERSION.state_version()), root);
+    });
+}
+
+#[test]
+fn miner_transfer_rejects_wrong_chain_reserved_and_frozen_without_writes() {
+    use crate::migrations::TransferMinerFunds;
+    for mode in [0, 1, 2] {
+        new_test_ext().execute_with(|| {
+            let (from, _) = TransferMinerFunds::accounts();
+            let _ = Balances::make_free_balance_be(&from, 1000);
+            if mode != 0 { frame_system::BlockHash::<Runtime>::insert(0, sp_core::H256::from(genesis::genesis::GENESIS_HASH)); }
+            frame_system::Account::<Runtime>::mutate(&from, |account| {
+                if mode == 1 {account.data.reserved = 100;}
+                if mode == 2 {account.data.frozen = 100;}
+            });
+            let root = sp_io::storage::root(VERSION.state_version());
+            assert!(TransferMinerFunds::migrate().is_err());
+            assert_eq!(sp_io::storage::root(VERSION.state_version()), root);
+        });
+    }
+}
+
+
+/// 只在显式交付的只读最终块副本上排演；逐钩子差异与真实Executive结果必须一致。
+#[test]
+#[ignore = "requires CITIZENCHAIN_TEST_UPGRADE_SNAPSHOT from a verified finalized block"]
+fn replay_finalized_upgrade_hooks() {
+    use frame_support::traits::{BeforeAllRuntimeMigrations, OnRuntimeUpgrade};
+    use std::collections::BTreeMap;
+    let path = std::path::PathBuf::from(std::env::var_os("CITIZENCHAIN_TEST_UPGRADE_SNAPSHOT").unwrap());
+    let document: serde_json::Value = serde_json::from_reader(std::fs::File::open(&path).unwrap()).unwrap();
+    let decode = |v: &str| hex::decode(v.strip_prefix("0x").unwrap()).unwrap();
+    let mut state: BTreeMap<Vec<u8>,Vec<u8>> = document["genesis"]["raw"]["top"].as_object().unwrap().iter()
+        .map(|(k,v)| (decode(k),decode(v.as_str().unwrap()))).collect();
+    let version = sp_runtime::StateVersion::try_from(document["version"]["stateVersion"].as_u64().unwrap() as u8).unwrap();
+    let code = state[b":code".as_slice()].clone();
+    let build = |top| sp_io::TestExternalities::new_with_code_and_state(&code, sp_runtime::Storage {top, ..Default::default()}, version);
+    let mut canonical = build(state.clone());
+    assert_eq!(format!("{:#x}",canonical.backend.root()),document["header"]["stateRoot"].as_str().unwrap());
+    let (from,to) = crate::migrations::TransferMinerFunds::accounts();
+    let original_balances = canonical.execute_with(|| (Balances::free_balance(&from),Balances::free_balance(&to),Balances::total_issuance()));
+    let expected_weight = canonical.execute_with(Executive::execute_on_runtime_upgrade);
+    canonical.commit_all().unwrap();
+    let expected_root = *canonical.backend.root();
+    drop(canonical);
+    let mut ext = build(state.clone());
+    let mut report = Vec::new();
+    // 只读取overlay本次真正变更的键，不为每个钩子复制或遍历完整状态。
+    fn apply(ext: &mut sp_io::TestExternalities, state: &mut BTreeMap<Vec<u8>,Vec<u8>>, name: &str, run: impl FnOnce() -> Weight) -> (Weight,serde_json::Value) {
+        let started = std::time::Instant::now();
+        let weight = ext.execute_with(run);
+        let keys = ext.overlayed_changes().changes().map(|(k,_)|k.clone()).collect::<Vec<_>>();
+        let edits = ext.execute_with(||keys.into_iter().map(|key|{let value=sp_io::storage::get(&key).map(|v|v.to_vec());(key,value)}).collect::<Vec<_>>());
+        let (mut inserted,mut updated,mut removed) = (0,0,0);
+        let mut tables = BTreeMap::<String,usize>::new();
+        for (key,value) in edits {
+            if state.get(&key) == value.as_ref() {continue;}
+            *tables.entry(hex::encode(&key[..key.len().min(32)])).or_default() += 1;
+            match value {
+                Some(value) => {if state.insert(key,value).is_some(){updated+=1}else{inserted+=1}},
+                None => {assert!(state.remove(&key).is_some());removed+=1},
+            }
+        }
+        ext.commit_all().unwrap();
+        let row = serde_json::json!({"name":name,"inserted":inserted,"updated":updated,"removed":removed,"tables":tables,
+            "ref_time":weight.ref_time(),"proof_size":weight.proof_size(),"elapsed_ms":started.elapsed().as_millis(),"state_root":format!("{:#x}",ext.backend.root())});
+        println!("UPGRADE_HOOK {row}");
+        (weight,row)
+    }
+    let (mut weight,row)=apply(&mut ext,&mut state,"FRAME.before_all",AllPalletsWithSystem::before_all_runtime_migrations);report.push(row);
+    macro_rules! hook {($name:ident)=>{{let (used,row)=apply(&mut ext,&mut state,stringify!($name),crate::migrations::$name::on_runtime_upgrade);weight=weight.saturating_add(used);report.push(row);}}}
+    hook!(StartAssignmentIndexes);hook!(MoveVoteEngineStorage);hook!(MoveOffbankStorage);hook!(InitializePresidentialOffice);
+    hook!(RenameInstitutionPayAccounts);hook!(MovePersonalThresholds);hook!(ConsolidateFederalRegistryCommissioners);
+    hook!(RemoveFederalRegistryGovernanceThreshold);hook!(RenameFederalSecurityBureauDirector);hook!(ReassignLocalPublicRegistrars);
+    hook!(RetireAddressRegistry);hook!(RetireLegacyStorage);hook!(MoveManageStorage);hook!(MoveGrandpaKeys);hook!(MoveAccountKeys);hook!(CrossChainFinality);hook!(TransferMinerFunds);
+    let (used,row)=apply(&mut ext,&mut state,"FRAME.pallet_hooks",AllPalletsWithSystem::on_runtime_upgrade);weight=weight.saturating_add(used);report.push(row);
+    assert_eq!(*ext.backend.root(),expected_root,"逐钩子排演必须等于真实Executive");
+    assert_eq!(weight,expected_weight);
+    let limits=RuntimeBlockWeights::get();let budget=limits.max_block.saturating_sub(limits.base_block);
+    assert!(weight.all_lte(budget),"升级钩子总权重不得超出升级块预算: {weight:?}, {budget:?}");
+    ext.execute_with(||{
+        assert_eq!(Balances::free_balance(&from),0);
+        assert_eq!(Balances::free_balance(&to),original_balances.0+original_balances.1);
+        assert_eq!(Balances::total_issuance(),original_balances.2);
+    });
+    let mut blocks=0;
+    while !ext.execute_with(||publicentity::AssignmentIndexReady::<Runtime>::get() && privateentity::AssignmentIndexReady::<Runtime>::get()) {
+        ext.execute_with(|| {let used=PublicEntity::backfill_assignment_index(budget);PrivateEntity::backfill_assignment_index(budget.saturating_sub(used));});
+        blocks+=1;assert!(blocks<10000,"任职索引必须有界推进");
+    }
+    ext.commit_all().unwrap();
+    let summary=serde_json::json!({"block":document["blockHash"],"hooks":report,"source_fen":original_balances.0.to_string(),"destination_before_fen":original_balances.1.to_string(),"destination_after_fen":(original_balances.0+original_balances.1).to_string(),"issuance_fen":original_balances.2.to_string(),"index_idle_blocks":blocks,"upgrade_root":format!("{expected_root:#x}"),"ready_root":format!("{:#x}",ext.backend.root())});
+    std::fs::write(path.with_file_name("hooks.json"),serde_json::to_vec_pretty(&summary).unwrap()).unwrap();
+    println!("UPGRADE_REPLAY_VERIFIED {summary}");
+}
+
+/// 候选WASM只在最终状态副本替换代码并执行下一块初始化，绝不提交真实区块。
+#[test]
+#[ignore = "requires verified finalized snapshot and CITIZENCHAIN_TEST_UPGRADE_WASM"]
+fn replay_finalized_candidate_wasm() {
+    use codec::DecodeAll;
+    use sp_core::traits::{CallContext, RuntimeCode, WrappedRuntimeCode};
+    use sp_runtime::traits::Header as _;
+    let path = std::path::PathBuf::from(std::env::var_os("CITIZENCHAIN_TEST_UPGRADE_SNAPSHOT").unwrap());
+    let doc: serde_json::Value = serde_json::from_reader(std::fs::File::open(&path).unwrap()).unwrap();
+    let bytes = |v:&str|hex::decode(v.strip_prefix("0x").unwrap()).unwrap();
+    let mut state: std::collections::BTreeMap<Vec<u8>,Vec<u8>> = doc["genesis"]["raw"]["top"].as_object().unwrap().iter()
+        .map(|(k,v)|(bytes(k),bytes(v.as_str().unwrap()))).collect();
+    let state_version = sp_runtime::StateVersion::try_from(doc["version"]["stateVersion"].as_u64().unwrap() as u8).unwrap();
+    let mut backend = sp_state_machine::new_in_mem::<sp_runtime::traits::BlakeTwo256>();
+    backend.insert([(None,state.iter().map(|(k,v)|(k.clone(),Some(v.clone()))).collect::<Vec<_>>())],state_version);
+    assert_eq!(format!("{:#x}",backend.root()),doc["header"]["stateRoot"].as_str().unwrap());
+    let wasm = std::fs::read(std::env::var_os("CITIZENCHAIN_TEST_UPGRADE_WASM").unwrap()).unwrap();
+    // :code只替换在内存副本；父块、生产数据库及运行节点不变。
+    backend.insert([(None,vec![(b":code".to_vec(),Some(wasm.clone()))])],state_version);
+    state.insert(b":code".to_vec(),wasm.clone());
+    let fetcher = WrappedRuntimeCode(wasm.as_slice().into());
+    let code = RuntimeCode {code_fetcher:&fetcher,heap_pages:None,hash:sp_io::hashing::blake2_256(&wasm).to_vec()};
+    let executor = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let mut ext = sp_state_machine::BasicExternalities::new_empty();
+    ext.register_extension(sp_core::traits::ReadRuntimeVersionExt::new(executor.clone()));
+    let height = u32::from_str_radix(doc["header"]["number"].as_str().unwrap().trim_start_matches("0x"),16).unwrap();
+    let header = crate::opaque::Header::new(height+1,Default::default(),Default::default(),sp_core::H256::from_slice(&bytes(doc["blockHash"].as_str().unwrap())),Default::default());
+    let mut overlay = sp_state_machine::OverlayedChanges::default();
+    sp_state_machine::StateMachine::new(&backend,&mut overlay,&executor,"Core_initialize_block",&header.encode(),ext.extensions(),&code,CallContext::Onchain{import:false}).execute().unwrap();
+    let changes = overlay.drain_storage_changes(&backend,state_version).unwrap();
+    let delta:std::collections::BTreeMap<_,_> = changes.main_storage_changes.into_iter().collect();
+    let post=|key:&[u8]|delta.get(key).cloned().unwrap_or_else(||state.get(key).cloned());
+    type Info = frame_system::AccountInfo<u32,pallet_balances::AccountData<u128>>;
+    let (from,to)=crate::migrations::TransferMinerFunds::accounts();
+    let from_key=frame_system::Account::<Runtime>::hashed_key_for(&from);
+    let to_key=frame_system::Account::<Runtime>::hashed_key_for(&to);
+    let before_from=Info::decode_all(&mut state[&from_key].as_slice()).unwrap();
+    let before_to=Info::decode_all(&mut state[&to_key].as_slice()).unwrap();
+    let after_to=Info::decode_all(&mut post(&to_key).unwrap().as_slice()).unwrap();
+    assert!(post(&from_key).is_none());
+    assert_eq!(after_to.data.free,before_from.data.free+before_to.data.free);
+    assert_eq!(after_to.data.reserved,before_to.data.reserved);
+    assert_eq!(after_to.data.frozen,before_to.data.frozen);
+    let supply=pallet_balances::TotalIssuance::<Runtime>::hashed_key();
+    assert_eq!(post(&supply).as_ref(),state.get(supply.as_slice()));
+    let account_prefix=frame_support::storage::storage_prefix(b"System",b"Account");
+    for (key,value) in &state {
+        if key.starts_with(&account_prefix) && key!=&from_key && key!=&to_key {assert_eq!(post(key).as_ref(),Some(value));}
+    }
+    for key in [publicentity::AssignmentIndexReady::<Runtime>::hashed_key(),privateentity::AssignmentIndexReady::<Runtime>::hashed_key()] {
+        assert_eq!(post(&key),Some(vec![0]));
+    }
+    let metadata_result=sp_state_machine::StateMachine::new(&backend,&mut sp_state_machine::OverlayedChanges::default(),&executor,"Metadata_metadata",&[],ext.extensions(),&code,CallContext::Onchain{import:false}).execute().unwrap();
+    let metadata=Vec::<u8>::decode_all(&mut metadata_result.as_slice()).unwrap();
+    for name in [b"AssignmentIndexReady".as_slice(),b"PersonAssignments".as_slice()] {assert!(metadata.windows(name.len()).any(|part|part==name));}
+    let summary=serde_json::json!({"block":doc["blockHash"],"initialized_height":height+1,"source_fen":before_from.data.free.to_string(),"destination_fen":after_to.data.free.to_string(),"supply_unchanged":true,"other_accounts_unchanged":true,"index_markers_pending":true,"changed_keys":delta.len()});
+    std::fs::write(path.with_file_name("candidate-replay.json"),serde_json::to_vec_pretty(&summary).unwrap()).unwrap();
+    println!("WASM_UPGRADE_REPLAY_VERIFIED {summary}");
 }

@@ -181,15 +181,18 @@ pub(crate) fn memberships(
 }
 
 pub(crate) async fn login_memberships(
-    db: &Db,
-    person: &str,
-    view: &crate::chain_runtime::FinalizedChainView,
+    db: &Db, person: &str, view: &crate::chain_runtime::FinalizedChainView,
+    module: Option<&str>,
 ) -> Result<Vec<crate::chain_runtime::ActiveMembership>, String> {
     if !db.store.is_routed() { return bound_memberships(db, person, view).await; }
     use onpsql::institution::Application;
+    let applications = match module {
+        Some(id) => vec![Application::from_module(id)?],
+        None => vec![Application::Registry, Application::Public, Application::Private,
+                     Application::Legislation, Application::Judicial],
+    };
     let mut result = Vec::new();
-    for module in [Application::Registry, Application::Public, Application::Private,
-                   Application::Legislation, Application::Judicial] {
+    for module in applications {
         for cid in db.store.subjects(module)? {
             let worker = db.worker_database(&cid, module)?;
             result.extend(bound_memberships(&worker, person, view).await?);
@@ -213,17 +216,17 @@ async fn bound_memberships(
     if roles.is_empty() {
         return Ok(Vec::new());
     }
-    let snapshot = crate::institutions::registration_snapshot_at(&binding.institution_cid_number, view).await?;
+    let (owner, institution) = crate::institutions::login_institution_at(&binding.institution_cid_number, view).await?;
     Ok(roles.into_iter()
         .map(|role| crate::chain_runtime::ActiveMembership {
-            short_name: snapshot.login_name(),
-            owner: snapshot.owner,
+            short_name: crate::institutions::institution_login_name(&institution),
+            owner,
             institution_code,
             cid_number: binding.institution_cid_number.clone(),
             person_cid: person.to_owned(),
             role_name: role.code.clone(),
             role_code: role.code,
-            town_code: snapshot.institution.town_code.clone(),
+            town_code: institution.town_code.clone(),
         })
         .collect())
 }

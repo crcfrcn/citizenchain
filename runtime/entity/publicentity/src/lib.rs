@@ -242,6 +242,19 @@ pub mod pallet {
         ValueQuery,
     >;
 
+    /// 人员到机构岗位的定位索引，授权仍以原任职和有效期为准。
+    #[pallet::storage]
+    pub type PersonAssignments<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, CidNumberOf<T>, Blake2_128Concat,
+        (CidNumberOf<T>, crate::roles::RoleCodeOf), (), OptionQuery,
+    >;
+
+    /// 一次性回填的物理游标；完成后不再扫描任职表。
+    #[pallet::storage]
+    pub type AssignmentIndexCursor<T: Config> = StorageValue<_, BoundedVec<u8, ConstU32<256>>, ValueQuery>;
+    #[pallet::storage]
+    pub type AssignmentIndexReady<T: Config> = StorageValue<_, bool, ValueQuery>;
+
     /// 机构岗位原生业务权限；岗位改名不改变权限，普通政策可原子替换。 / Native business permissions for institution roles; renaming a role does not change its permissions, and ordinary policies may replace them atomically.
     #[pallet::storage]
     #[pallet::getter(fn institution_role_permissions)]
@@ -320,7 +333,10 @@ pub mod pallet {
 
     #[pallet::genesis_build]
     impl<T: Config> BuildGenesisConfig for GenesisConfig<T> {
-        fn build(&self) {}
+        fn build(&self) {
+            // 新链的后续创世任职全部经过索引写入；旧链由升级有界回填。
+            AssignmentIndexReady::<T>::put(true);
+        }
     }
 
     #[pallet::event]
@@ -602,7 +618,8 @@ pub mod pallet {
     #[pallet::hooks]
     impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
         fn on_idle(_: BlockNumberFor<T>, remaining_weight: Weight) -> Weight {
-            <Self as entitybase::institution_name::NameIndex>::backfill_names(remaining_weight)
+            let names = <Self as entitybase::institution_name::NameIndex>::backfill_names(remaining_weight);
+            names.saturating_add(Self::backfill_assignment_index(remaining_weight.saturating_sub(names)))
         }
     }
 
@@ -627,7 +644,9 @@ pub mod pallet {
         #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution()
             .saturating_add(T::DbWeight::get().reads_writes(30, 6))
             .saturating_add(Weight::from_parts(50_000_000, 80_000))
-            .saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(registration.initial.work())))]
+            .saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(registration.initial.work()))
+            .saturating_add(T::DbWeight::get().reads_writes(registration.initial.work(), registration.initial.work().saturating_mul(2)))
+            .saturating_add(Weight::from_parts(100_000_000, 2048).saturating_mul(registration.initial.work())))]
         #[frame_support::transactional]
         pub fn register_institution(
             origin: OriginFor<T>,

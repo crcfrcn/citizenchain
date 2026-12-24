@@ -257,6 +257,9 @@ pub fn sign_transaction(
     ))
 }
 
+/// 准入错误码 1 专用于发送账户自由余额为零，区别于手续费不足。
+pub const SENDER_BALANCE_ZERO: u8 = 1;
+
 #[cfg(feature = "chain-runtime")]
 mod chain {
     use super::{Proof,PublicKey,transaction_message};
@@ -480,7 +483,7 @@ mod chain {
                     return Err(InvalidTransaction::Call.into());
                 }
                 if Balances::free_balance(who) == 0 {
-                    return Err(InvalidTransaction::Payment.into());
+                    return Err(InvalidTransaction::Custom(super::SENDER_BALANCE_ZERO).into());
                 }
             }
             Ok((Default::default(), (), origin))

@@ -1,6 +1,9 @@
 // 验证节点控制IPC、失败不重放及精确发行金额和安装更新入口。 / Verify the node control IPC, failure does not replay and accurate issuance amount and install-update availability.
 
 import {beforeEach, expect, it, vi} from 'vitest';
+import {readFileSync} from 'node:fs';
+const desktopStyles=readFileSync(`${process.cwd()}/desktop/global.css`,'utf8');
+import iconPalette from './icons.json';
 import {homeNodeApi} from '../control/api';
 const mocks=vi.hoisted(()=>({invoke:vi.fn(), moduleInvoke:vi.fn()}));
 vi.mock('@tauri-apps/api/core', async importOriginal => {
@@ -58,29 +61,66 @@ function stubDownloadDialog(entry: HTMLElement) {
 it('员工端弹窗的四个平台都只显示未发布提示', async () => {
   mocks.invoke.mockResolvedValue([]);
   render(<OnAppPlatformSection />);
-  const entry = screen.getByRole('button', { name: '途遇员工端' });
+  const entry = screen.getByRole('button', { name: '途遇工作端' });
   const dialog = stubDownloadDialog(entry);
   await waitFor(() => expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('get_onapp_modules'));
-  expect(entry.dataset.module).toBe('tuyustaff');
-  expect(entry.querySelector('img')?.getAttribute('src')).toContain('tuyu_logo.png');
+  expect(entry.dataset.module).toBe('tuyuwork');
+  expect(entry.querySelector('image')?.getAttribute('href')).toContain('tuyu-mark.png');
   expect(screen.queryByRole('dialog')).toBeNull();
 
   const platforms = ['iOS', 'Android', 'macOS', 'Windows'];
   for (const platform of platforms) {
     fireEvent.click(entry);
-    const chooser = within(screen.getByRole('dialog', { name: '途遇员工端' }));
+    const chooser = within(screen.getByRole('dialog', { name: '途遇工作端' }));
     expect(chooser.getAllByRole('button').map(button => button.lastElementChild?.textContent)).toEqual(platforms);
     expect(document.activeElement).toBe(dialog.querySelector('.onapp-download-options'));
     expect(dialog.dataset.placement).toBe('below');
     expect(chooser.queryByRole('status')).toBeNull();
-    fireEvent.click(chooser.getByRole('button', { name: `途遇员工端 ${platform}` }));
-    expect(chooser.getByRole('status').textContent).toBe('途遇员工端尚未正式发布，敬请期待。');
+    fireEvent.click(chooser.getByRole('button', { name: `途遇工作端 ${platform}` }));
+    expect(chooser.getByRole('status').textContent).toBe('途遇工作端尚未正式发布，敬请期待。');
     expect(chooser.queryByRole('link')).toBeNull();
     fireEvent.click(dialog);
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(document.activeElement).toBe(entry);
   }
   expect(mocks.invoke).toHaveBeenCalledTimes(1);
+});
+
+it('途遇入口对应独立tuyulove产品且只提供iOS与Android', async () => {
+  mocks.invoke.mockResolvedValue([]);
+  render(<OnAppPlatformSection />);
+  const entry=screen.getByRole('button',{name:'途遇'});
+  expect(entry.dataset.module).toBe('tuyulove');
+  expect(entry.querySelector('img')?.getAttribute('src')).toContain('tuyu-mark.png');
+  const dialog=stubDownloadDialog(entry);
+  for(const platform of ['iOS','Android']){
+    fireEvent.click(entry);
+    const chooser=within(screen.getByRole('dialog',{name:'途遇'}));
+    expect(chooser.getAllByRole('button').map(button=>button.lastElementChild?.textContent)).toEqual(['iOS','Android']);
+    fireEvent.click(chooser.getByRole('button',{name:'途遇 '+platform}));
+    expect(chooser.getByRole('status').textContent).toBe('途遇尚未正式发布，敬请期待。');
+    fireEvent.click(dialog);
+  }
+  expect(mocks.invoke).not.toHaveBeenCalledWith('open_onapp_module',expect.anything());
+});
+
+it('司机端紧随工作端且仅提供两个移动平台', async () => {
+  mocks.invoke.mockResolvedValue([]);
+  render(<OnAppPlatformSection />);
+  const work=screen.getByRole('button',{name:'途遇工作端'});
+  const driver=screen.getByRole('button',{name:'途遇司机端'});
+  expect(work.compareDocumentPosition(driver) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(driver.dataset.module).toBe('tuyudriver');
+  expect(driver.querySelector('svg')).not.toBeNull();
+  const dialog=stubDownloadDialog(driver);
+  fireEvent.click(driver);
+  const chooser=within(screen.getByRole('dialog',{name:'途遇司机端'}));
+  expect(chooser.getAllByRole('button').map(button=>button.lastElementChild?.textContent)).toEqual(['iOS','Android']);
+  fireEvent.click(chooser.getByRole('button',{name:'途遇司机端 iOS'}));
+  expect(chooser.getByRole('status').textContent).toBe('途遇司机端尚未正式发布，敬请期待。');
+  fireEvent.click(dialog);
+  expect(document.activeElement).toBe(driver);
+  expect(mocks.invoke).not.toHaveBeenCalledWith('open_onapp_module',expect.anything());
 });
 
 it('清算银行只通过模块标识打开管理工作台',async()=>{
@@ -94,7 +134,7 @@ it('清算银行只通过模块标识打开管理工作台',async()=>{
   await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('open_onapp_module',{moduleId:'offbank'}));
 });
 
-it('公民和公民钱包紧随私权机构，两个平台分别提示对应应用未发布', async () => {
+it('途遇、公民和公民钱包依次紧随私权机构，各有两个移动平台', async () => {
   const iconData = 'data:image/png;base64,iVBORw0KGgo=';
   mocks.invoke.mockResolvedValue([
     { id: 'offbank', name: '清算银行', iconData },
@@ -105,7 +145,7 @@ it('公民和公民钱包紧随私权机构，两个平台分别提示对应应�
   const { container } = render(<OnAppPlatformSection />);
   await screen.findByRole('button', { name: '私权机构' });
   expect([...container.querySelectorAll<HTMLButtonElement>('.onapp-open')].map(button => button.dataset.module))
-    .toEqual(['offbank', 'personal', 'private', 'citizenapp', 'citizenwallet', 'tuyufood', 'tuyustaff']);
+    .toEqual(['offbank', 'personal', 'private', 'tuyulove', 'citizenapp', 'citizenwallet', 'tuyufood', 'tuyuwork', 'tuyudriver']);
   for (const image of container.querySelectorAll('.onapp-icon img')) {
     expect(image.getAttribute('width')).toBe('50');
     expect(image.getAttribute('height')).toBe('50');
@@ -133,7 +173,7 @@ it('公民和公民钱包紧随私权机构，两个平台分别提示对应应�
   expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('get_onapp_modules');
 });
 
-it.each(['公民', '公民钱包', '途遇员工端'])('%s 弹窗空间不足时向上展开，箭头仍指向图标', async name => {
+it.each(['公民', '公民钱包', '途遇工作端'])('%s 弹窗空间不足时向上展开，箭头仍指向图标', async name => {
   mocks.invoke.mockResolvedValue([]);
   render(<OnAppPlatformSection />);
   const entry = screen.getByRole('button', { name });
@@ -882,4 +922,31 @@ it('工作台启动失败在入口显示原因并允许再次打开',async()=>{
   expect((await screen.findByRole('alert')).textContent).toContain('合成入口不可用');
   expect((button as HTMLButtonElement).disabled).toBe(false);
   view.unmount();
+});
+
+// 色值金标验证真实桌面样式，避免品牌图片与容器透明边缘出现异色。
+it.each(Object.entries(iconPalette))('独立产品%s的桌面图标色值符合金标', (id, expected) => {
+  const rule=desktopStyles.split(`.onapp-open[data-module="${id}"] .onapp-icon {`)[1]?.split('}')[0];
+  expect(rule).toBeDefined();
+  const background=rule?.split('background:')[1]?.split(';')[0].trim();
+  expect(background?.toUpperCase()).toBe(expected.background);
+});
+
+// 验证实际图像色彩映射，而非只检查会被不透明图片覆盖的容器背景。
+it('工作端保持独立橙色且保留白色品牌标识和透明度',()=>{
+  mocks.invoke.mockResolvedValue([]);
+  render(<OnAppPlatformSection />);
+  const entry=screen.getByRole('button',{name:'途遇工作端'});
+  const matrix=entry.querySelector('feColorMatrix');
+  const values=matrix?.getAttribute('values')?.split(' ').map(Number) ?? [];
+  expect(values).toHaveLength(20);
+  const filter=entry.querySelector('filter');
+  expect(filter?.getAttribute('color-interpolation-filters')).toBe('sRGB');
+  expect(entry.querySelector('image')?.getAttribute('filter')).toBe(`url(#${filter?.id})`);
+  const rgb=(hex:string)=>[1,3,5].map(offset=>parseInt(hex.slice(offset,offset+2),16)/255);
+  const map=(input:number[])=>[0,1,2,3].map(row=>values.slice(row*5,row*5+4).reduce((sum,value,column)=>sum+value*input[column],values[row*5+4]));
+  const actual=map([...rgb(iconPalette.tuyuwork.sourceBackground),1]);
+  rgb(iconPalette.tuyuwork.background).forEach((value,index)=>expect(actual[index]).toBeCloseTo(value,7));
+  map([1,1,1,1]).forEach(value=>expect(value).toBeCloseTo(1,7));
+  expect(map([0,0,0,0])[3]).toBe(0);
 });

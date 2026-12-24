@@ -1,3 +1,4 @@
+import { formatAmount } from "../client/format";
 import { moduleView } from './http';
 import React from 'react';
 import type { AdminAuth } from './auth';
@@ -748,7 +749,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
         <Input aria-label="付款账户地址" value={source ? tryEncodeCc58(source) : ''} readOnly/>
         <label>收款账户</label>
         <Input aria-label="收款账户" value={target} disabled={locked} onChange={event => setTarget(event.target.value)}/>
-        <label>金额（元）</label><Input aria-label="资金金额" inputMode="decimal" value={dialog?.kind === 'close' ? fundsMoney(input?.amountFen) : amount} disabled={locked || dialog?.kind === 'close'} onChange={event => setAmount(event.target.value)}/>
+        <label>金额（元）</label><Input aria-label="资金金额" inputMode="decimal" value={dialog?.kind === 'close' ? fundsMoney(input?.amountFen) : (formatAmount(amount) ?? "")} disabled={locked || dialog?.kind === 'close'} onChange={event => setAmount(event.target.value.replace(/,/g, ""))}/>
         <label>备注</label><Input aria-label="资金备注" value={remark} disabled={locked || dialog?.kind === 'close'} onChange={event => setRemark(event.target.value)}/>
         {quoted && <Descriptions column={1} size="small" bordered>
           <Descriptions.Item label="执行手续费">{fundsMoney(quoted.executionFeeFen)}</Descriptions.Item>

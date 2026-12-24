@@ -1090,7 +1090,7 @@
   "席位容量：": "Sức chứa ghế: ",
   "席位数据不可用，请重新读取机构资料": "Dữ liệu ghế không khả dụng; tải lại chi tiết cơ sở giáo dục",
   "席）": " ghế)",
-  "途遇员工端": "Ứng dụng nhân viên Tuyu",
+  "途遇工作端": "TuyuWork",
   "{{v0}}尚未正式发布，敬请期待。": "{v0} chưa được phát hành chính thức.",
   "默认启动": "Tự động khởi động",
   "设置默认启动模块": "Thiết lập mô-đun tự động khởi động",
@@ -2077,5 +2077,7 @@
   "公民链「投票引擎」由内部投票、联合投票、立法投票和公民投票共4个模块组成，「投票引擎」负责链上投票。": "Công cụ bỏ phiếu của CitizenChain gồm bốn mô-đun: bỏ phiếu nội bộ, bỏ phiếu chung, bỏ phiếu lập pháp và bỏ phiếu công dân. Công cụ này xử lý việc bỏ phiếu trên chuỗi.",
   "正在提交付款签名…": "Đang gửi chữ ký thanh toán…",
   "付款请求已提交，请在链上中国机构资金页面继续签署": "Đã gửi yêu cầu thanh toán. Tiếp tục ký tại trang quỹ của tổ chức trên OnState.",
-  "收签": "Thu thập chữ ký"
+  "收签": "Thu thập chữ ký",
+  "途遇": "TuyuLove",
+  "途遇司机端": "TuyuDriver"
 }

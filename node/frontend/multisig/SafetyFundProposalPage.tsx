@@ -1,3 +1,4 @@
+import { formatAmount } from "../client/format";
 import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
@@ -198,7 +199,7 @@ export function SafetyFundProposalPage({ actorCidNumber, fullName, institutionAc
           <div className="wallet-form-field">
             <label htmlFor="transfer-amount">{t("转账金额（元，最少 1.11）")}</label>
             <input id="transfer-amount"
-              type="text" inputMode="decimal" value={amountYuan}
+              type="text" inputMode="decimal" value={formatAmount(amountYuan) ?? ""}
               onChange={(e) => {
                 const v = e.target.value.replace(/[^0-9.,]/g, '');
                 const clean = v.replace(/,/g, '');

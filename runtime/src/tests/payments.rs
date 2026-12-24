@@ -1086,7 +1086,8 @@ mod payouts {
             });
 
             let first = build(0, 0, 1, now + 60_000, &cid);
-            assert_eq!(apply(&first), Err(TransactionValidityError::Invalid(InvalidTransaction::Payment)));
+            // 原生交易认证先拒绝零余额发送人；复用现行认证错误码。
+            assert_eq!(apply(&first), Err(TransactionValidityError::Invalid(InvalidTransaction::Custom(crate::extrinsic::SENDER_BALANCE_ZERO))));
             for wallet in &wallets {
                 Balances::set_balance(wallet, 1_000_000);
             }

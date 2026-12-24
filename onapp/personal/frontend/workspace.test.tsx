@@ -101,8 +101,10 @@ it('个人应用显示本人姓名，退出后丢弃旧会话迟到的姓名', a
 
 it('装载失败和重试留在内容区，两个 Tab 使用各自的公民付视图', async () => {
   let fail!: (error: Error) => void;
+  const pending = new Promise((_resolve, reject) => { fail = reject; });
   loadPanel.mockReset()
-    .mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject; }))
+    .mockReturnValueOnce(pending)
+    .mockReturnValueOnce(pending)
     .mockResolvedValueOnce(FixturePanel);
   sessionStorage.clear();
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
@@ -124,9 +126,9 @@ it('装载失败和重试留在内容区，两个 Tab 使用各自的公民付�
     await click('first');
     expect(host.querySelector('header')?.textContent).toContain('个人·张三');
     expect(host.querySelectorAll('[role="tab"]')).toHaveLength(2);
-    expect(current()?.querySelector('[role="status"]')).toBeTruthy();
+    expect(current()?.querySelector('[role="status"], .ant-skeleton')).toBeTruthy();
     await click('公民付');
-    expect(current()?.querySelector('[role="status"]')).toBeTruthy();
+    expect(current()?.querySelector('[role="status"], .ant-skeleton')).toBeTruthy();
     await act(async () => fail(new Error('fixture HTTP 404')));
     expect(current()?.textContent).toContain('公民付暂不可用');
     expect(host.querySelector('header')).toBeTruthy();
@@ -245,27 +247,47 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
     expect(visible().querySelector('.ant-card-head-title')?.textContent).toBe('公民付');
     const accountRows = [...visible().querySelectorAll('tr')];
     expect(accountRows.map(row => row.querySelector('th')?.textContent)).toEqual([
-      '用户姓名', '身份CID号', '公民付账户（收款账户）', '绑定主账户（签名账户）',
+      '用户姓名', '身份CID号', '公民付账户（收款账户）', '公民付收款码', '绑定主账户（签名账户）',
       '绑定副账户（签名账户）', '绑定副账户（签名账户）',
     ]);
     expect(accountRows[0]?.querySelector('td')?.textContent).toBe('测试用户');
     expect(accountRows[1]?.querySelector('td')?.textContent).toBe(cid);
-    expect(accountRows.slice(2).map(row => row.querySelector('[aria-label="链上余额"]')?.textContent))
+    expect(accountRows.filter(row => row.querySelector('[aria-label="链上余额"]')).map(row => row.querySelector('[aria-label="链上余额"]')?.textContent))
       .toEqual(['123.45元', '0.00元', '0.40元', '9007199254740993.01元']);
     expect(visible().textContent).not.toContain('收款地址');
     for (const [index, value] of [account, mainWallet, ...backups].entries()) {
-      expect(accountRows[index + 2]?.textContent).toContain(encodeCc58(value));
-      expect(accountRows[index + 2]?.textContent).not.toContain(value);
+      expect(accountRows[index === 0 ? 2 : index + 3]?.textContent).toContain(encodeCc58(value));
+      expect(accountRows[index === 0 ? 2 : index + 3]?.textContent).not.toContain(value);
     }
     await act(async () => visible().querySelector<HTMLElement>('.ant-typography-copy')!.click());
     expect(copied).toBe(encodeCc58(account));
-    const showCode = [...visible().querySelectorAll('button')].find(button => button.textContent === '查看收款码')!;
+    const showCode = [...visible().querySelectorAll('button')].find(button => button.getAttribute('aria-label') === '公民付收款码')!;
     const requestsBeforeCode = fetcher.mock.calls.length;
     await act(async () => showCode.click());
     await vi.waitFor(async () => {
       await act(async () => {});
       expect(document.querySelector('.citizen-qr-image')).not.toBeNull();
     });
+    expect(visible().querySelector('button[aria-label="公民付收款码"]')?.getAttribute('style')).toContain('margin-left: auto');
+    const modal = document.querySelector<HTMLElement>('.ant-modal-body')!;
+    expect(modal.querySelector('.citizenpay-code-modal')?.getAttribute('style')).toContain('align-items: center');
+    const download = [...modal.querySelectorAll('button')].find(button => button.textContent === '下载二维码')!;
+    await vi.waitFor(async () => { await act(async () => {}); expect(download.disabled).toBe(false); });
+    const oldCreate = URL.createObjectURL, oldRevoke = URL.revokeObjectURL;
+    const create = vi.fn((_blob: Blob) => 'blob:citizenpay-test');
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = vi.fn();
+    const save = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      await act(async () => download.click());
+      expect(create).toHaveBeenCalledOnce();
+      const blob = create.mock.calls[0]![0] as Blob;
+      expect(blob.type).toContain('image/svg+xml');
+      expect(blob.size).toBeGreaterThan(0);
+      expect((save.mock.instances[0] as unknown as HTMLAnchorElement)?.download).toBe('公民付收款码.svg');
+      await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:citizenpay-test');
+    } finally { save.mockRestore(); URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke; }
     expect(fetcher.mock.calls).toHaveLength(requestsBeforeCode);
     await act(async () => document.querySelector<HTMLButtonElement>('.ant-modal-close')!.click());
     await open('首页');
@@ -278,7 +300,7 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
     await open('公民付');
     const anonymousRows = [...visible().querySelectorAll('tr')];
     expect(anonymousRows[0]?.querySelector('td')?.textContent).toBe('匿名用户');
-    expect(anonymousRows.slice(2).map(row => row.querySelector('[aria-label="链上余额"]')?.textContent))
+    expect(anonymousRows.filter(row => row.querySelector('[aria-label="链上余额"]')).map(row => row.querySelector('[aria-label="链上余额"]')?.textContent))
       .toEqual(['—', '—', '—', '—']);
   } finally {
     await act(async () => root.unmount());
@@ -289,4 +311,30 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
     else Reflect.deleteProperty(document, 'execCommand');
     vi.unstubAllGlobals();
   }
+});
+
+it('页面读取有超时且保留调用方取消，资金提交不套用读取超时', async () => {
+  const { request } = await import('../../../node/frontend/on/http');
+  const deadline = new AbortController();
+  const timeout = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation((_path, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new Error('读取已终止')), { once: true });
+  }));
+  try {
+    const first = request('/api/citizenpay/context');
+    const rejection = expect(first).rejects.toThrow('读取已终止');
+    expect(timeout).toHaveBeenLastCalledWith(15000);
+    deadline.abort();
+    await rejection;
+    const caller = new AbortController();
+    timeout.mockReturnValue(new AbortController().signal);
+    const second = request('/api/citizenpay/receipts', { signal: caller.signal });
+    const cancelled = expect(second).rejects.toThrow('读取已终止');
+    caller.abort();
+    await cancelled;
+    timeout.mockClear();
+    fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: {} })));
+    await request('/api/citizenpay/payout/submit', { method: 'POST' });
+    expect(timeout).not.toHaveBeenCalled();
+  } finally { fetcher.mockRestore(); timeout.mockRestore(); }
 });

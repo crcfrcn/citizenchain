@@ -1,3 +1,4 @@
+import { formatAmount } from "../client/format";
 import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
@@ -37,10 +38,10 @@ export function SwapForm({chain,account,busy,onPrepared}:Props){
   return <section className="exchange-card" aria-label={t('跨链兑换')}><h2>{t('跨链兑换')}</h2>
     <div className="exchange-field"><span>{t('支付货币')}</span><ExchangePicker label={t('支付货币')} value={a?.origin??''} placeholder={t(assets.length?'请选择资产':'待链上资产资料就绪')} options={assets.map(x=>({value:x.origin,label:currencySymbol(x),currency:true,title:x.symbol}))} disabled={busy||pending||!assets.length} onChange={value=>{setInput(value);setOutput('');reset();}}/></div>
     <div className="exchange-field"><span>{t('接收货币')}</span><ExchangePicker label={t('接收货币')} value={output} placeholder={t('请选择资产')} options={[{value:'',label:t('请选择资产')},...assets.filter(x=>a&&x.origin!==a.origin&&(a.id===null||x.id===null)).map(x=>({value:x.origin,label:currencySymbol(x),currency:true,title:x.symbol}))]} disabled={busy||pending||!a} onChange={value=>{setOutput(value);reset();}}/></div>
-    <label>{t('支付金额')}<input value={amount} inputMode="decimal" placeholder="0.00" disabled={busy||pending} onChange={e=>{setAmount(e.target.value);reset();}}/></label>
+    <label>{t('支付金额')}<input value={(formatAmount(amount) ?? "")} inputMode="decimal" placeholder="0.00" disabled={busy||pending} onChange={e=>{setAmount(e.target.value.replace(/,/g, ""));reset();}}/></label>
     <button type="button" disabled={busy||pending||!a||!b||!amount} onClick={()=>void getQuote()}>{pending?t('正在查询…'):t('获取链上报价')}</button>
     <p>{t('预计获得 ')}{quote&&b?`${display(quote.amountOut,b.decimals)} ${b.symbol}`:t('待报价')}</p>
-    <label>{t('最少到账金额')}<input value={limit} inputMode="decimal" placeholder={t('获取报价后填写')} disabled={busy||pending||!quote||!b} onChange={e=>setLimit(e.target.value)}/></label>
+    <label>{t('最少到账金额')}<input value={(formatAmount(limit) ?? "")} inputMode="decimal" placeholder={t('获取报价后填写')} disabled={busy||pending||!quote||!b} onChange={e=>setLimit(e.target.value.replace(/,/g, ""))}/></label>
     <p>{t('LP费率')}{quote?` ${quote.lpFeeParts/10_000}% · ${t('已计入资金池报价')}`:` ${t('待报价')}`}</p>
     <button type="button" disabled={busy||pending||!quote||!limit||!a||!b} onClick={()=>void prepare()}>{t('核对兑换')}</button>
     {error&&<WindowNotice>{t(error)}</WindowNotice>}

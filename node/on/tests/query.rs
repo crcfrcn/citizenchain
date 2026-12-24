@@ -250,6 +250,43 @@ macro_rules! chain_tests {
         }
 
         #[test]
+        fn assignment_index_contract_rejects_missing_runtime_storage() {
+            use super::{EntityPallet, MembershipError, require_assignment_index};
+            use codec::{Decode, Encode};
+            use subxt::ext::frame_metadata::{RuntimeMetadata, RuntimeMetadataPrefixed};
+            let bytes = runtime::Runtime::metadata().encode();
+            let metadata = subxt::Metadata::decode(&mut bytes.as_slice()).unwrap();
+            for owner in [EntityPallet::Public, EntityPallet::Private] {
+                let pallet = owner.pallet_name(&metadata).unwrap();
+                assert_eq!(require_assignment_index(&metadata, &pallet), Ok(()));
+            }
+            // 逐项删除必需存储，模拟运行中Runtime缺项；不可静默当作无任职。
+            for missing in ["AssignmentIndexReady", "PersonAssignments", "InstitutionRoleAssignments"] {
+                let mut raw = RuntimeMetadataPrefixed::decode(&mut bytes.as_slice()).unwrap();
+                macro_rules! remove {
+                    ($pallets:expr) => {
+                        for pallet in &mut $pallets {
+                            if [30, 31].contains(&pallet.index) {
+                                pallet.storage.as_mut().unwrap().entries.retain(|e| e.name != missing);
+                            }
+                        }
+                    };
+                }
+                match &mut raw.1 {
+                    RuntimeMetadata::V14(m) => remove!(m.pallets),
+                    RuntimeMetadata::V15(m) => remove!(m.pallets),
+                    RuntimeMetadata::V16(m) => remove!(m.pallets),
+                    _ => panic!("unsupported test metadata"),
+                }
+                let metadata = subxt::Metadata::decode(&mut raw.encode().as_slice()).unwrap();
+                for owner in [EntityPallet::Public, EntityPallet::Private] {
+                    let pallet = owner.pallet_name(&metadata).unwrap();
+                    assert_eq!(require_assignment_index(&metadata, &pallet), Err(MembershipError::RuntimeUnsupported));
+                }
+            }
+        }
+
+        #[test]
         fn institution_projection_rejects_wallet_layout_instead_of_reading_wallet_as_code() {
             use codec::{Decode, DecodeAll, Encode};
             // 原格式在永久CID后仍有32字节账户；即使账户字节恰好可当作机构码，也必须拒绝。 / The original format still has a 32-byte account after the permanent CID; even if the account byte can be used as an institution code, it must be rejected.

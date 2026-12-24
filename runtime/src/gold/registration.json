@@ -123,5 +123,12 @@
       "reads": 35,
       "writes": 19
     }
+  },
+  "assignment_index_surcharge": {
+    "basis": "Conservative per initial-work bound for reverse assignment keys; original measured profiles are unchanged",
+    "ref_time_ps_per_work": 100000000,
+    "proof_bytes_per_work": 2048,
+    "reads_per_work": 1,
+    "writes_per_work": 2
   }
 }

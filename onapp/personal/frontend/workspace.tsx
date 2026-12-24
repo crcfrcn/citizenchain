@@ -1,4 +1,4 @@
-import { Alert, Button, ConfigProvider, Spin } from 'antd';
+import { Alert, Button, ConfigProvider, Skeleton } from 'antd';
 import { useEffect, useId, useState } from 'react';
 import { AuthProvider, useAuthContext } from '../../../node/frontend/on/auth';
 import type { PersonalAuth, PersonalIdentity } from '../../../node/frontend/on/auth';
@@ -108,13 +108,15 @@ export function PersonalWorkspace({ auth }: { auth: PersonalAuth }) {
             setContent({});
             setAttempt(value => value + 1);
           }}>重试</Button>} />
-          : <div role="status" aria-label="正在加载公民付"><Spin /></div>)}
+          : <div role="status" aria-label="正在加载公民付"><Skeleton active paragraph={{ rows: 4 }} /></div>)}
       </div>)}
     </div>
   );
 }
 
 function PersonalLogin() {
+  // 登录扫码期间预装载公开模块资源，登录后复用同一装载任务。
+  useEffect(() => { void loadApplicationCitizenPayPanel().catch(() => {}); }, []);
   const { personalAuth, setPersonalAuth } = useAuthContext();
   const [header, setHeader] = useState<{ token: string; name: string }>();
   const token = personalAuth?.accessToken;

@@ -492,3 +492,49 @@ test('清算行浏览器工作台、公共层和应用宿主均不解析桌面�
  }
  assert.doesNotMatch(readFileSync(join(root,'node/src/on.rs'),'utf8'),/\boffbank_(?:funds|payment)\b/);
 });
+
+// 用真实生产入口和分包执行启动，不从Vitest注入构建常量。
+test('实际生产宿主启动包含语言资源且渲染登录页', {skip: !process.env.ONSTATE_TEST_HOST_ROOT}, async () => {
+ const {createRequire}=await import('node:module');
+ const {SourceTextModule}=await import('node:vm');
+ const require=createRequire(join(root,'node/frontend/package.json'));
+ const {JSDOM}=require('jsdom');
+ const work=resolve(process.env.ONSTATE_TEST_HOST_ROOT);
+ assert.ok(work.startsWith(join(root,'target/test')+sep));
+ for(const kind of ['onstate','private','personal']){
+  const dist=kind==='onstate'?join(work,kind,'onstate-frontend/dist'):join(work,kind,'resources/onapp-bin/frontend');
+  const html=readFileSync(join(dist,'index.html'),'utf8');
+  const entry=html.match(/<script[^>]*src="([^"]+)"/u)?.[1]; assert.ok(entry);
+  const dom=new JSDOM(html,{url:kind==='onstate'?'https://onstate.example/?module=registry':'https://'+kind+'.example/',runScripts:'outside-only',pretendToBeVisual:true});
+  const context=dom.getInternalVMContext();
+  const errors=[];
+  Object.assign(context,{TextEncoder,TextDecoder,AbortController,AbortSignal,Request,Response,Headers,IS_REACT_ACT_ENVIRONMENT:false});
+  context.console={...console,error:(...args)=>errors.push(args.map(String).join(' '))};
+  context.matchMedia=()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){}});
+  context.fetch=async path=>new Response(JSON.stringify(String(path).includes('/api/onapp/boot')
+   ?{moduleId:kind,name:kind==='private'?'私权机构':'个人应用',signed:false,links:[],workbench:'/'}
+   :{code:0,data:{modules:[]}}),{headers:{'content-type':'application/json'}});
+  const modules=new Map();
+  const moduleFor=file=>{
+   if(modules.has(file))return modules.get(file);
+   assert.ok(file.startsWith(dist+sep));
+   const source=readFileSync(file,'utf8');
+   assert.ok(!source.includes('__LANGUAGE_CATALOG__'),'生产分包遗留未注入语言常量 '+file);
+   const module=new SourceTextModule(source,{context,identifier:file,initializeImportMeta:meta=>{meta.url='file://'+file;},importModuleDynamically:async(specifier,from)=>{
+    const child=moduleFor(resolve(dirname(from.identifier),specifier));
+    if(child.status==='unlinked')await child.link(linker);
+    if(child.status==='linked')await child.evaluate();
+    return child;
+   }});modules.set(file,module);return module;
+  };
+  const linker=(specifier,from)=>moduleFor(resolve(dirname(from.identifier),specifier));
+  try{
+   const module=moduleFor(join(dist,entry.replace(/^\/onapp-assets\//u,'').replace(/^\//u,'')));
+   await module.link(linker);await module.evaluate();
+   const end=Date.now()+5000;
+   while(!dom.window.document.querySelector('.citizen-login-page')&&Date.now()<end)await new Promise(resolve=>setTimeout(resolve,20));
+   assert.ok(dom.window.document.querySelector('.citizen-login-page'),kind+' 未渲染登录页 '+errors.join('\n'));
+   assert.ok(!errors.some(text=>text.includes('ReferenceError')||text.includes('__LANGUAGE_CATALOG__')),errors.join('\n'));
+  }finally{dom.window.close();}
+ }
+});

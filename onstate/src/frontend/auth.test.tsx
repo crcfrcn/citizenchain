@@ -64,6 +64,27 @@ describe('首次设置与已有密钥变更的客户端通路', () => {
 });
 
 describe('查询字段与非JSON拒绝响应', () => {
+  // 响应文案与错误码是登录前错误的金标；不得被全局会话回调覆盖。
+  it.each([
+    [401, 'ONSTATE_LOGIN_WALLET_NOT_BOUND', '该钱包没有有效的个人 CID'],
+    [403, 'ONSTATE_LOGIN_NO_ASSIGNMENT', '该用户没有任职，请更换用户登录'],
+    [409, 'ONSTATE_LOGIN_RUNTIME_UNSUPPORTED', '当前链上Runtime缺少任职索引，请升级Runtime'],
+    [503, 'ONSTATE_LOGIN_INDEX_PENDING', '人员任职索引初始化中，请稍后重试'],
+    [502, 'ONSTATE_LOGIN_CHAIN_UNAVAILABLE', '暂无法读取链上状态，请稍后重试'],
+    [502, 'ONSTATE_LOGIN_MEMBERSHIP_UNAVAILABLE', '暂无法核验链上任职，请稍后重试'],
+  ])('登录前%s保留业务原因且不清退任何会话', async (status, errorCode, message) => {
+    const {request, ApiError, AuthExpiredError, setOnUnauthorized} = await import('../../../node/frontend/on/http');
+    const {normalizeNoticeText} = await import('../../../node/frontend/on/controls');
+    const expired = vi.fn(); setOnUnauthorized(expired);
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({code:2002,errorCode,message}), {status}));
+    try {
+      const error = await request('/api/admin/auth/qr/sign-request', {method:'POST'}).catch(e => e);
+      expect(error).toBeInstanceOf(ApiError); expect(error).not.toBeInstanceOf(AuthExpiredError);
+      expect(normalizeNoticeText(error)).toBe(message);
+      expect(expired).not.toHaveBeenCalled();
+    } finally {setOnUnauthorized(null); fetcher.mockRestore();}
+  });
+
   it('城市与登录轮询使用后端严格驼峰参数，保留中文及特殊字符', async () => {
     const { listCidCities } = await import('../../../node/frontend/on/codes');
     const { loginApi } = await import('../../../node/frontend/on/login');
@@ -80,7 +101,7 @@ describe('查询字段与非JSON拒绝响应', () => {
     } finally { fetcher.mockRestore(); }
   });
 
-  it('纯文本400保留状态，纯文本401仍触发一次登录失效，正常和业务响应保持', async () => {
+  it('纯文本400保留状态，带凭证401只触发一次登录失效，正常和业务响应保持', async () => {
     const { request, ApiError, AuthExpiredError, setOnUnauthorized } = await import('../../../node/frontend/on/http');
     const { normalizeNoticeText } = await import('../../../node/frontend/on/controls');
     const unauthorized = vi.fn();
@@ -97,7 +118,7 @@ describe('查询字段与非JSON拒绝响应', () => {
       expect(unauthorized).not.toHaveBeenCalled();
       for (let index = 0; index < 2; index++) {
         fetcher.mockResolvedValueOnce(new Response('unauthorized', { status: 401 }));
-        await expect(request('/fixture')).rejects.toBeInstanceOf(AuthExpiredError);
+        await expect(request('/fixture', {headers:{authorization:'Bearer fixture-session'}})).rejects.toBeInstanceOf(AuthExpiredError);
       }
       expect(unauthorized).toHaveBeenCalledTimes(1);
       fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: 1001, message: '姓名不能为空' }), { status: 400 }));
@@ -126,7 +147,7 @@ describe('查询字段与非JSON拒绝响应', () => {
     const { request, adminBlobRequest, AuthExpiredError, setOnUnauthorized } = await import('../../../node/frontend/on/http');
     const fetcher = vi.spyOn(globalThis, 'fetch');
     try {
-      for (const run of [() => request('/fixture'), () => adminBlobRequest('/fixture', { accessToken: 'fixture-session' } as never)]) {
+      for (const run of [() => request('/fixture', {headers:{authorization:'Bearer fixture-session'}}), () => adminBlobRequest('/fixture', { accessToken: 'fixture-session' } as never)]) {
         const previous = vi.fn(), current = vi.fn();
         setOnUnauthorized(previous);
         let complete!: (value: Response) => void;

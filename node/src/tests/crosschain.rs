@@ -285,7 +285,7 @@ struct Chain {
     seed: u32,
     importer: Option<Box<dyn BlockImport<Block, Error = sp_consensus::Error>>>,
     identity: nodeguard::guard::testing::TestGenesisIdentity,
-    genesis: Result<Arc<nodeguard::guard::GenesisState>, String>,
+    genesis: Result<Arc<nodeguard::guard::PreparedGenesis>, String>,
 }
 impl Chain {
     fn new(handle: tokio::runtime::Handle, seed: u32, country: [u8; 2]) -> Self {
@@ -398,7 +398,7 @@ impl Chain {
     fn importer(
         partial: &Service,
         identity: nodeguard::guard::testing::TestGenesisIdentity,
-        genesis: Result<Arc<nodeguard::guard::GenesisState>, String>,
+        genesis: Result<Arc<nodeguard::guard::PreparedGenesis>, String>,
     ) -> Box<dyn BlockImport<Block, Error = sp_consensus::Error>> {
         let raw = sc_consensus_pow::PowBlockImport::new(
             partial.other.0.clone(),

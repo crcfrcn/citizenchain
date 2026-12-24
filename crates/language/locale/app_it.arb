@@ -1175,7 +1175,7 @@
   "席位容量：": "Capacità dei sedili: ",
   "席位数据不可用，请重新读取机构资料": "Dati del posto non disponibili; ricarica i dettagli dell''istituzione",
   "席）": " sedili)",
-  "途遇员工端": "App per il personale Tuyu",
+  "途遇工作端": "TuyuWork",
   "{{v0}}尚未正式发布，敬请期待。": "{v0} non è ancora disponibile ufficialmente.",
   "默认启动": "Avvio automatico",
   "设置默认启动模块": "Imposta i moduli ad avvio automatico",
@@ -2077,5 +2077,7 @@
   "公民链「投票引擎」由内部投票、联合投票、立法投票和公民投票共4个模块组成，「投票引擎」负责链上投票。": "Il motore di voto di CitizenChain è composto da quattro moduli: voto interno, voto congiunto, voto legislativo e voto dei cittadini. Il motore gestisce le votazioni sulla blockchain.",
   "正在提交付款签名…": "Invio della firma del pagamento…",
   "付款请求已提交，请在链上中国机构资金页面继续签署": "Richiesta di pagamento inviata. Continua a firmare nella pagina dei fondi dell’istituzione su OnState.",
-  "收签": "Raccogli la firma"
+  "收签": "Raccogli la firma",
+  "途遇": "TuyuLove",
+  "途遇司机端": "TuyuDriver"
 }

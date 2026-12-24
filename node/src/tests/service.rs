@@ -611,13 +611,17 @@ fn ordinary_identity_and_finality_observer_can_still_use_pruning() {
 
 #[test]
 fn archive_frozen_genesis_is_verified_once_without_chain_database() {
+    let started = std::time::Instant::now();
     let first =
         crate::chain::guard_genesis().unwrap_or_else(|error| panic!("冻结输入校验失败:{error}"));
+    let preparation = started.elapsed();
+    let reused = std::time::Instant::now();
     let second = crate::chain::guard_genesis().unwrap();
     assert!(
         std::sync::Arc::ptr_eq(&first, &second),
-        "网络和挖矿必须共享同一只读输入"
+        "网络和挖矿必须共享同一必要基准，不保留完整创世输入"
     );
+    eprintln!("冻结基准首次准备 {:?}，再次取用 {:?}", preparation, reused.elapsed());
 }
 
 #[cfg(feature = "runtime-tests")]
@@ -740,7 +744,7 @@ fn archive_old_constrained_database_is_not_silently_relabelled() {
         .unwrap();
     // SDK已有库的模式不能被产品开关伪改；数值窗口仍由SDK解释。 / A product switch cannot relabel an existing SDK database mode.
     config.state_pruning = Some(sc_service::PruningMode::blocks_pruning(256));
-    let executor = sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor);
+    let executor = nodeclient::types::Executor::new(sc_service::new_wasm_executor::<sp_io::SubstrateHostFunctions>(&config.executor));
     let (client, backend, keys, manager) = {
         let _enter = rt.enter();
         sc_service::new_full_parts::<runtime::opaque::Block, runtime::apis::RuntimeApi, _>(

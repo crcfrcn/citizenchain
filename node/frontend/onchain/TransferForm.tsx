@@ -1,3 +1,4 @@
+import { formatAmount } from "../client/format";
 import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
@@ -100,7 +101,7 @@ export function TransferForm({ activeWallet, batchEnabled = true, nodeReady = tr
             setError(e instanceof Error ? e.message : String(e));
         }
     };
-    const amountInput = (value: string, change: (v: string) => void, label: string, placeholder = '请输入金额') => <input aria-label={t(label)} type="text" inputMode="decimal" placeholder={t(placeholder)} value={value} disabled={locked} onChange={e => change(e.target.value)}/>;
+    const amountInput = (value: string, change: (v: string) => void, label: string, placeholder = '请输入金额') => <input aria-label={t(label)} type="text" inputMode="decimal" placeholder={t(placeholder)} value={(formatAmount(value) ?? "")} disabled={locked} onChange={e => change(e.target.value.replace(/,/g, ""))}/>;
     return <div className="transfer-form">
     <div className="transfer-form-balance-row"><span className="transfer-form-balance-label">{activeWallet?.name ?? '-'}</span><span className="transfer-form-balance-value">{!activeWallet || !nodeReady ? '-' : balanceError ? t("查询失败") : balance != null ? t("{{v0}} 元", {v0: formatFen(balance)}) : t("查询中...")}</span></div>
     {balanceError && <WindowNotice>{t("余额查询失败：")}{t(balanceError ?? '')}{onRetryBalance && <button type="button" onClick={onRetryBalance}>{t("重试查询")}</button>}</WindowNotice>}

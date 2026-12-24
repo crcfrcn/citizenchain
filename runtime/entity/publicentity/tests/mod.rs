@@ -346,7 +346,7 @@ pub fn grant_close_role(cid_number: &pallet::CidNumberOf<Test>) -> crate::RoleCo
             assignment_status: entitybase::InstitutionAssignmentStatus::Active,
         })
         .collect::<Vec<_>>();
-    pallet::InstitutionRoleAssignments::<Test>::insert(
+    Pallet::<Test>::put_role_assignments(
         cid_number,
         &role_code,
         crate::roles::RoleAssignmentsOf::<Test>::try_from(assignments)
@@ -407,7 +407,7 @@ pub fn grant_governance_role(cid_number: &pallet::CidNumberOf<Test>) -> crate::R
             assignment_status: entitybase::InstitutionAssignmentStatus::Active,
         })
         .collect::<Vec<_>>();
-    pallet::InstitutionRoleAssignments::<Test>::insert(
+    Pallet::<Test>::put_role_assignments(
         cid_number,
         &role_code,
         crate::roles::RoleAssignmentsOf::<Test>::try_from(assignments)

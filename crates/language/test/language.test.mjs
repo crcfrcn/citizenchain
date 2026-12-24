@@ -11,7 +11,7 @@ test('手机与桌面保留同一语言资源，菜单共用国家排序',()=>{
  const all=readCatalog(),catalog=readNodeCatalog(),languages=languagesFor(catalog);
  assert.equal(Object.keys(all.index.locales).length,116);
  assert.deepEqual(languages.map(x=>x.code),['zh-CN','zh-TW','en','de','fr','ja','ko','hi','th','id','ar','es','it','pt','ru','tr','vi']);
- assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,771);
+ assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,810);
  for(const key of ['剪裁全节点','保留全部主链历史，清理淘汰分叉。','保留最近128个最终块的数据，减少存储占用。','已保存，重启节点后生效。','未运行']){
   assert.ok(all.index.node.keys.includes(key));
   assert.equal(typeof resourcesFor(catalog).en.translation[key],'string');
@@ -76,4 +76,18 @@ test('共享菜单缺项、重复或未知语言均明确拒绝',()=>{
   const file=join(work,'locale/index.json'),index=JSON.parse(readFileSync(file,'utf8'));
   for(const menu of [undefined,index.menu.slice(1),[...index.menu.slice(1),index.menu[1]],[...index.menu.slice(1),'invalid']]){writeFileSync(file,JSON.stringify({...index,menu}));assert.throws(()=>readCatalog({source:work}),/语言菜单顺序声明无效/u);}
  }finally{rmSync(work,{recursive:true,force:true});}
+});
+
+// 产品名使用固定英文品牌；源消息ID和仓库标识保持原有小写。
+test('三款独立途遇产品的英文名称符合金标',()=>{
+ const golden=JSON.parse(readFileSync(new URL('./products.json',import.meta.url),'utf8'));
+ const catalog=readNodeCatalog();
+ for(const [label,expected]of Object.entries(golden)){
+  assert.match(expected.id,/^[a-z]+$/u);
+  assert.equal(catalog.resources.en.translation[label],expected.en);
+  assert.equal(catalog.resources['zh-CN'].translation[label],label);
+  for(const [locale,pack]of Object.entries(catalog.resources)){
+   if(!locale.startsWith('zh'))assert.equal(pack.translation[label],expected.en,locale+' '+label);
+  }
+ }
 });

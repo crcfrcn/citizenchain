@@ -816,6 +816,12 @@ mod pq_runtime {
             let _ = Balances::make_free_balance_be(&AccountId::new([0x69; 32]), 1000);
             let unfunded_seed = [0x47; 32];
             let unfunded = AccountId::new(crate::mldsa::account_id(&crate::mldsa::public_key(&unfunded_seed)));
+            assert_eq!(
+                Executive::validate_transaction(TransactionSource::External,
+                    pq_transaction(&unfunded_seed, 0, true, false), System::block_hash(0)),
+                Err(sp_runtime::transaction_validity::InvalidTransaction::Custom(
+                    crate::extrinsic::SENDER_BALANCE_ZERO).into())
+            );
             assert!(
                 Executive::apply_extrinsic(pq_transaction(&unfunded_seed, 0, true, false)).is_err()
             );

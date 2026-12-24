@@ -19,7 +19,7 @@ impl TestGenesisIdentity {
     /// 测试也使用声明的创世输入；不把数据库当前状态作为期望基准。 / The test also uses the declared creation input; the current state of the database is not used as the expected benchmark.
     pub fn genesis_state(
         spec: &dyn sc_service::ChainSpec,
-    ) -> Result<Arc<crate::guard::GenesisState>, String> {
+    ) -> Result<Arc<crate::guard::PreparedGenesis>, String> {
         let storage = spec.as_storage_builder().build_storage()?;
         if storage
             .top
@@ -29,10 +29,9 @@ impl TestGenesisIdentity {
         {
             return Err("测试创世必须使用本次内置的准确WASM".into());
         }
-        Ok(Arc::new(crate::guard::GenesisState::from_storage(
-            storage,
-            runtime::VERSION.state_version(),
-        )))
+        Ok(Arc::new(crate::guard::PreparedGenesis::new(Arc::new(
+            crate::guard::GenesisState::from_storage(storage, runtime::VERSION.state_version()),
+        ))))
     }
 
     pub fn from_chain_spec(spec: &dyn sc_service::ChainSpec) -> Result<Self, String> {
@@ -61,7 +60,7 @@ impl<I> NodeGuard<I> {
         client: Arc<FullClient>,
         backend: Arc<FullBackend>,
         identity: TestGenesisIdentity,
-        genesis: Result<Arc<crate::guard::GenesisState>, String>,
+        genesis: Result<Arc<crate::guard::PreparedGenesis>, String>,
     ) -> Self {
         Self::assemble(
             inner,

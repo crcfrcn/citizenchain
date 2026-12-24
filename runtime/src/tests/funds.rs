@@ -85,10 +85,12 @@ fn native_signed_transactions_require_balance_and_keep_nonce_after_reap() {
         let remark = RuntimeCall::System(frame_system::Call::remark {
             remark: b"nonce".to_vec(),
         });
+        // 真实认证扩展先拒绝零余额发送人，再进入付款检查；断言专用错误码。
+        let zero_balance_error = TransactionValidityError::Invalid(InvalidTransaction::Custom(crate::extrinsic::SENDER_BALANCE_ZERO));
         let payment_error = TransactionValidityError::Invalid(InvalidTransaction::Payment);
         let fee_before = Balances::set_balance(&fee, 2_000);
         assert_eq!(Balances::free_balance(&wallet), 0);
-        assert_eq!(apply(tx.clone()), Err(payment_error));
+        assert_eq!(apply(tx.clone()), Err(zero_balance_error));
         assert_eq!(Balances::free_balance(&fee), fee_before);
 
         // 模拟旧机构已写入的引用，证明零余额限制独立于 CheckNonce 的账户存在检查。 / Simulate the reference written by the old institution to prove that the zero balance limit is independent of the account existence check of CheckNonce.
@@ -96,8 +98,8 @@ fn native_signed_transactions_require_balance_and_keep_nonce_after_reap() {
         assert!(
             frame_system::CheckNonce::<Runtime>::validate_nonce_for_account(&wallet, 0).is_ok()
         );
-        assert_eq!(apply(tx.clone()), Err(payment_error));
-        assert_eq!(apply(sign(remark.clone(), 0, false)), Err(payment_error));
+        assert_eq!(apply(tx.clone()), Err(zero_balance_error));
+        assert_eq!(apply(sign(remark.clone(), 0, false)), Err(zero_balance_error));
         assert_eq!(Balances::free_balance(&fee), fee_before);
         System::dec_sufficients(&wallet);
 
@@ -117,7 +119,7 @@ fn native_signed_transactions_require_balance_and_keep_nonce_after_reap() {
         Balances::set_balance(&wallet, 0);
         assert!(!frame_system::Account::<Runtime>::contains_key(&wallet));
         assert_eq!(Identity::person_account(&person), Some(wallet.clone()));
-        assert_eq!(apply(tx.clone()), Err(payment_error));
+        assert_eq!(apply(tx.clone()), Err(zero_balance_error));
         let _ = Balances::deposit_creating(&wallet, EXISTENTIAL_DEPOSIT);
         assert_eq!(System::account_nonce(&wallet), 1);
         assert_eq!(

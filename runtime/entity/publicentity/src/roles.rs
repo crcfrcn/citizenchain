@@ -219,7 +219,7 @@ impl<T: Config> Pallet<T> {
                 .try_into()
                 .map_err(|_| Error::<T>::TooManyInstitutionAssignments)?;
             InstitutionRoles::<T>::insert(cid_number, &role.role_code, role.clone());
-            InstitutionRoleAssignments::<T>::insert(
+            Self::put_role_assignments(
                 cid_number,
                 &role.role_code,
                 bounded_assignments,
@@ -310,7 +310,7 @@ impl<T: Config> Pallet<T> {
                 seats,
             },
         );
-        InstitutionRoleAssignments::<T>::insert(
+        Self::put_role_assignments(
             cid_number,
             &role_code,
             RoleAssignmentsOf::<T>::default(),
@@ -1201,7 +1201,7 @@ impl<T: Config> Pallet<T> {
             for role_code in &role_deletes {
                 InstitutionRoles::<T>::remove(&cid_number, role_code);
                 InstitutionRolePermissions::<T>::remove(&cid_number, role_code);
-                InstitutionRoleAssignments::<T>::remove(&cid_number, role_code);
+                Self::remove_role_assignments(&cid_number, role_code);
             }
             for (role_code, role) in &role_writes {
                 InstitutionRoles::<T>::insert(&cid_number, role_code, role.clone());
@@ -1215,14 +1215,14 @@ impl<T: Config> Pallet<T> {
                 UsedRoleCodes::<T>::insert(&cid_number, role_code, true);
             }
             for (role_code, assignments) in &created_assignment_writes {
-                InstitutionRoleAssignments::<T>::insert(
+                Self::put_role_assignments(
                     &cid_number,
                     role_code,
                     assignments.clone(),
                 );
             }
             for (role_code, assignments) in &assignment_changes {
-                InstitutionRoleAssignments::<T>::insert(
+                Self::put_role_assignments(
                     &cid_number,
                     role_code,
                     assignments.clone(),
@@ -1445,7 +1445,7 @@ impl<T: Config> Pallet<T> {
         let assignments = Self::build_governance_assignments(
             cid, &role_code, &role, targets, None, Some((source, reference)),
         )?;
-        InstitutionRoleAssignments::<T>::insert(cid, role_code, assignments);
+        Self::put_role_assignments(cid, role_code, assignments);
         Ok(())
     }
 
@@ -1492,7 +1492,7 @@ impl<T: Config> Pallet<T> {
         )?;
         InstitutionRoles::<T>::insert(cid, &code, role);
         UsedRoleCodes::<T>::insert(cid, &code, true);
-        InstitutionRoleAssignments::<T>::insert(cid, &code, assignments);
+        Self::put_role_assignments(cid, &code, assignments);
         Ok(())
     }
 
@@ -1527,3 +1527,6 @@ impl<T: Config> Pallet<T> {
             .collect()
     }
 }
+
+// 所有任职写入和索引回填使用共享实现。
+entitybase::assignment_index!();

@@ -7,12 +7,25 @@ import { onAppApi, type OnAppModule } from './api';
 import { t } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import citizenLogo from '../../../assets/icons/citizenapp-mark.png';
-import staffLogo from '../../../onapp/tuyustaff/tuyu_logo.png';
+import tuyuLogo from '../../../assets/icons/tuyu-mark.png';
+
+// 保留原品牌图形，只将工作端图片的绿色底映射为橙色；白色和透明度保持不变。
+function WorkIcon() {
+  const filterId=useId();
+  return <svg width="50" height="50" viewBox="0 0 500 500" aria-hidden="true">
+    <defs><filter id={filterId} colorInterpolationFilters="sRGB">
+      <feColorMatrix type="matrix" values="0.0980392157 0 0 0 0.9019607843 0 1.448 0 0 -0.448 0 0 1.3529411765 0 -0.3529411765 0 0 0 1 0" />
+    </filter></defs>
+    <image href={tuyuLogo} width="500" height="500" filter={`url(#${filterId})`} />
+  </svg>;
+}
 
 const mobilePlatforms = ['iOS', 'Android'] as const;
-const staffPlatforms = [...mobilePlatforms, 'macOS', 'Windows'] as const;
+const workPlatforms = [...mobilePlatforms, 'macOS', 'Windows'] as const;
 
+// 独立移动产品依次排列在私权机构之后。
 const mobileApps = [
+  { id: 'tuyulove', title: '途遇' },
   { id: 'citizenapp', title: 'citizenTab' },
   { id: 'citizenwallet', title: 'citizenWallet' },
 ];
@@ -156,7 +169,7 @@ export function OnAppPlatformSection() {
   // 下载入口独立于已安装模块。存在私权机构时紧随其后。
   const privateIndex = modules.findIndex(module => module.id === 'private');
   const mobileEntries = mobileApps.map(app => <DownloadEntry key={app.id} {...app}
-    icon={<img alt="" src={citizenLogo} width="50" height="50" />} platforms={mobilePlatforms} />);
+    icon={<img alt="" src={app.id === 'tuyulove' ? tuyuLogo : citizenLogo} width="50" height="50" />} platforms={mobilePlatforms} />);
 
   return <section className="onapp-section" aria-label={t('链上应用')}>
     {openError && <WindowNotice>{openError}</WindowNotice>}
@@ -196,8 +209,10 @@ export function OnAppPlatformSection() {
         </button>
       </div>}
       {privateIndex === -1 && mobileEntries}
-      <DownloadEntry id="tuyustaff" title="途遇员工端"
-        icon={<img alt="" src={staffLogo} width="50" height="50" />} platforms={staffPlatforms} />
+      <DownloadEntry id="tuyuwork" title="途遇工作端"
+        icon={<WorkIcon />} platforms={workPlatforms} />
+      <DownloadEntry id="tuyudriver" title="途遇司机端"
+        icon={<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="2"/><path d="M3 10h7m4 0h7m-9 4v7"/></svg>} platforms={mobilePlatforms} />
     </div>
   </section>;
 }

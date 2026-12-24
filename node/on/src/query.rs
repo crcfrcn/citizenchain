@@ -1704,19 +1704,54 @@ pub mod chain_runtime {
     }
 
     /// 钱包先解析identity，再从实体岗位任职枚举候选；一人可有多个机构和岗位。 / The wallet first analyzes identity, and then enumerates candidates from physical positions; one person can have multiple institutions and positions.
-    pub(crate) async fn find_active_memberships(
-        account: &str,
-    ) -> Result<Option<Vec<ActiveMembership>>, String> {
-        let account = parse_account_id_bytes(account).ok_or("invalid signer account")?;
-        let view = FinalizedChainView::connect().await?;
-        let Some(person) =
-            crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), account)
-                .await?
-        else {
-            return Ok(None);
-        };
-        let person = String::from_utf8(person).map_err(|_| "person CID is not UTF-8")?;
-        find_active_memberships_at(&view, account, &person).await.map(Some)
+    // 全键重算可同时拒绝尾字节、错误人员及不规范的SCALE索引键。
+    fn indexed_assignment_key(key: &[u8], pallet: &str, person: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
+        let mut suffix = key.get(48..).ok_or("person assignment index key malformed")?;
+        let indexed_person = Vec::<u8>::decode(&mut suffix).map_err(|e| e.to_string())?;
+        let mut suffix = suffix.get(16..).ok_or("person assignment reference malformed")?;
+        let reference = <(Vec<u8>, Vec<u8>)>::decode_all(&mut suffix).map_err(|e| e.to_string())?;
+        if indexed_person != person { return Err("person assignment index owner mismatch".into()); }
+        let encoded_person = indexed_person.encode(); let encoded_reference = reference.encode();
+        let expected = [twox_128(pallet.as_bytes()).as_slice(), twox_128(b"PersonAssignments").as_slice(),
+            sp_crypto_hashing::blake2_128(&encoded_person).as_slice(), &encoded_person,
+            sp_crypto_hashing::blake2_128(&encoded_reference).as_slice(), &encoded_reference].concat();
+        if expected != key { return Err("person assignment index key mismatch".into()); }
+        Ok(reference)
+    }
+
+    /// 任职查询失败不等于节点离线，也不能作为“没有任职”的依据。
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) enum MembershipError {
+        RuntimeUnsupported,
+        IndexPending,
+        Query(String),
+        Local(String),
+    }
+    impl From<String> for MembershipError {
+        fn from(value: String) -> Self { Self::Query(value) }
+    }
+    impl From<&str> for MembershipError {
+        fn from(value: &str) -> Self { Self::Query(value.into()) }
+    }
+    impl std::fmt::Display for MembershipError {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str(match self {
+                Self::RuntimeUnsupported => "当前链上Runtime缺少任职索引，请升级Runtime",
+                Self::IndexPending => "人员任职索引初始化中，请稍后重试",
+                Self::Query(_) => "暂无法核验链上任职，请稍后重试",
+                Self::Local(_) => "暂无法读取本机任职，请稍后重试",
+            })
+        }
+    }
+
+    /// 先检查本次最终块实际执行元数据，不猜测存储名，也不回退全链扫描。
+    fn require_assignment_index(metadata: &subxt::Metadata, pallet: &str) -> Result<(), MembershipError> {
+        let storage = metadata.pallet_by_name(pallet).and_then(|p| p.storage())
+            .ok_or(MembershipError::RuntimeUnsupported)?;
+        for name in ["AssignmentIndexReady", "PersonAssignments", "InstitutionRoleAssignments"] {
+            if storage.entry_by_name(name).is_none() { return Err(MembershipError::RuntimeUnsupported); }
+        }
+        Ok(())
     }
 
     /// 从已验证扫码账户的同一最终块读取机构任职。 / Read institutional assignments at the same finalized block as the scanned wallet.
@@ -1724,80 +1759,62 @@ pub mod chain_runtime {
         view: &FinalizedChainView,
         account: [u8; 32],
         person: &str,
-    ) -> Result<Vec<ActiveMembership>, String> {
-        // 先扫描真实任职记录筛选人员，再读取命中机构；不逐一查询全量机构目录。 / Scan the real service record to screen the personnel first, and then read the hit institutions; do not query the full institutional catalog one by one.
+    ) -> Result<Vec<ActiveMembership>, MembershipError> {
+        // 按人员CID定点枚举反向索引，再核对任职原记录；不遍历全链任职。
+        if crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), account).await?.as_deref() != Some(person.as_bytes()) {
+            return Err("person assignment signer binding mismatch".into());
+        }
         let mut candidates = BTreeMap::new();
         for owner in [EntityPallet::Public, EntityPallet::Private] {
-            if !crate::institutions::person_allowed(person.as_bytes(), owner) {
-                continue;
+            if !crate::institutions::person_allowed(person.as_bytes(), owner) { continue; }
+            let pallet = owner.pallet_name(&view.client.metadata())?;
+            require_assignment_index(&view.client.metadata(), &pallet)?;
+            let ready = view.storage().fetch(&dynamic::storage(pallet.clone(), "AssignmentIndexReady", Vec::<dynamic::Value>::new()))
+                .await.map_err(|e| e.to_string())?;
+            let ready = ready.map(|row| bool::decode_all(&mut row.encoded()).map_err(|e| e.to_string())).transpose()?.unwrap_or(false);
+            if !ready {
+                return Err(MembershipError::IndexPending);
             }
-            let mut iter = view
-                .storage()
-                .iter(dynamic::storage(
-                    owner.pallet_name(&view.client.metadata())?,
-                    "InstitutionRoleAssignments",
-                    Vec::<dynamic::Value>::new(),
-                ))
-                .await
-                .map_err(|e| e.to_string())?;
+            let mut iter = view.storage().iter(dynamic::storage(pallet.clone(), "PersonAssignments",
+                vec![dynamic::Value::from_bytes(person.as_bytes())]))
+                .await.map_err(|e| e.to_string())?;
             while let Some(row) = iter.next().await {
                 let row = row.map_err(|e| e.to_string())?;
-                let rows =
-                    Vec::<entitybase::InstitutionAssignment<Vec<u8>, Vec<u8>, Vec<u8>>>::decode_all(
-                        &mut row.value.encoded(),
-                    )
+                if !row.value.encoded().is_empty() { return Err("person assignment index marker malformed".into()); }
+                let (cid, role) = indexed_assignment_key(&row.key_bytes, &pallet, person.as_bytes())?;
+                let raw = view.storage().fetch(&dynamic::storage(pallet.clone(), "InstitutionRoleAssignments",
+                    vec![dynamic::Value::from_bytes(&cid), dynamic::Value::from_bytes(&role)]))
+                    .await.map_err(|e| e.to_string())?.ok_or("person assignment index source missing")?;
+                let rows = Vec::<entitybase::InstitutionAssignment<Vec<u8>, Vec<u8>, Vec<u8>>>::decode_all(&mut raw.encoded())
                     .map_err(|e| e.to_string())?;
-                if !rows.iter().any(|a| a.person_cid == person.as_bytes()) {
-                    continue;
-                }
-                let mut key = row.key_bytes.get(48..).ok_or("assignment key malformed")?;
-                let cid = Vec::<u8>::decode(&mut key).map_err(|e| e.to_string())?;
-                let mut role = key.get(16..).ok_or("assignment role key malformed")?;
-                let role = Vec::<u8>::decode_all(&mut role).map_err(|e| e.to_string())?;
-                if rows
-                    .iter()
-                    .any(|a| a.cid_number != cid || a.role_code != role)
-                {
-                    return Err("assignment subject mismatch".into());
+                if rows.iter().any(|a| a.cid_number != cid || a.role_code != role)
+                    || !rows.iter().any(|a| a.person_cid == person.as_bytes() && a.assignment_status == entitybase::InstitutionAssignmentStatus::Active) {
+                    return Err("person assignment index does not match source".into());
                 }
                 let cid = String::from_utf8(cid).map_err(|_| "institution CID malformed")?;
-                if candidates
-                    .insert(cid, owner)
-                    .is_some_and(|existing| existing != owner)
-                {
-                    return Err("institution exists in both namespaces".into());
-                }
+                let entry = candidates.entry(cid).or_insert_with(|| (owner, BTreeMap::new()));
+                if entry.0 != owner { return Err("institution exists in both namespaces".into()); }
+                if entry.1.insert(role, rows).is_some() { return Err("duplicate person assignment reference".into()); }
             }
         }
         let mut result = Vec::new();
-        let signer = format!("0x{}", hex::encode(account));
-        for (cid, owner) in candidates {
-            let code = genesis::cid::code::institution_code_from_cid_number(&cid)
-                .ok_or("invalid institution code")?;
-            if console_login_block_reason(&code).is_some() {
-                continue;
-            }
-            let snapshot = crate::institutions::registration_snapshot_at(&cid, view).await?;
-            if snapshot.owner != owner {
-                return Err("assignment namespace mismatch".into());
-            }
-            let identity = NodeInstitutionIdentity {
-                entity_pallets: vec![owner],
-                cid_number: cid.clone(),
-            };
-            for a in crate::institutions::active_assignments_from_snapshot(&identity, &snapshot, view, Some(&signer))
-                .await?
-            {
-                result.push(ActiveMembership {
-                    short_name: snapshot.login_name(),
-                    owner,
-                    institution_code: code,
-                    cid_number: cid.clone(),
-                    person_cid: person.to_owned(),
-                    role_code: a.role_code,
-                    role_name: a.role_name,
-                    town_code: snapshot.institution.town_code.clone(),
-                });
+        let day = view.current_day().await?;
+        for (cid, (owner, roles)) in candidates {
+            let code = genesis::cid::code::institution_code_from_cid_number(&cid).ok_or("invalid institution code")?;
+            if console_login_block_reason(&code).is_some() { continue; }
+            let (actual_owner, institution) = crate::institutions::login_institution_at(&cid, view).await?;
+            if actual_owner != owner { return Err("assignment namespace mismatch".into()); }
+            let name = crate::institutions::institution_login_name(&institution);
+            for (role_code, rows) in roles {
+                let role = crate::institutions::login_role_at(&cid, &role_code, owner, view).await?;
+                if rows.iter().any(|a| a.person_cid == person.as_bytes() && crate::institutions::effective(&role, a, day)) {
+                    result.push(ActiveMembership {
+                        short_name: name.clone(), owner, institution_code: code, cid_number: cid.clone(),
+                        person_cid: person.to_owned(), role_code: String::from_utf8(role_code).map_err(|_| "role code is not UTF-8")?,
+                        role_name: String::from_utf8(role.role_name).map_err(|_| "role name is not UTF-8")?,
+                        town_code: institution.town_code.clone(),
+                    });
+                }
             }
         }
         result.sort_by_key(|m| m.candidate_id());
@@ -1835,6 +1852,23 @@ pub mod chain_runtime {
     #[cfg(test)]
     mod tests {
         chain_tests!(chain_runtime);
+
+        #[test]
+        fn person_assignment_index_key_matches_pallet_gold_and_rejects_tampering() {
+            use super::*;
+            let person = b"ZS001-CTZN0-000000001-2026";
+            let suffix = "9e7c41184909a9ef4dc92957c6185102b754b8d1f31a9835ee7a8bb195dc639685a533030312d43545a4e302d3030303030303030312d32303236cb04aec159e439248c2a3438c164e4a0685a533030312d46524730372d3234393437343530332d323032365053595354454d5f41444d494e4953545241544f52";
+            for (pallet, prefix) in [("PublicEntity", "9486a2a105ce8d81520ca297db10327e8"), ("PrivateEntity", "8c2af005d5ef53afe0f670ec471ad47b8")] {
+                let key = hex::decode(format!("{prefix}{suffix}")).unwrap();
+                assert_eq!(indexed_assignment_key(&key, pallet, person).unwrap(), (b"ZS001-FRG07-249474503-2026".to_vec(), b"SYSTEM_ADMINISTRATOR".to_vec()));
+                assert!(indexed_assignment_key(&key, pallet, b"different-person").is_err());
+                let mut corrupt = key.clone(); corrupt[32] ^= 1;
+                assert!(indexed_assignment_key(&corrupt, pallet, person).is_err());
+                let mut trailing = key.clone(); trailing.push(0);
+                assert!(indexed_assignment_key(&trailing, pallet, person).is_err());
+                assert!(indexed_assignment_key(&key[..47], pallet, person).is_err());
+            }
+        }
 
         #[test]
         fn historic_pay_label_is_read_using_the_registered_cid_and_address() {

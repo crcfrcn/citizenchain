@@ -247,11 +247,11 @@ pub(crate) async fn admin_auth_qr_sign_request(
     if crate::ApplicationAudience::from_origin(&origin)
         != Some(crate::ApplicationAudience::Personal)
     {
-        memberships = match binding.memberships(&state.db).await {
+        memberships = match binding.memberships(&state.db, input.module.as_deref()).await {
             Ok(memberships) => memberships,
             Err(error) => {
                 return onchain_gate::gate_error_response(
-                    onchain_gate::GateError::ChainUnreachable(error),
+                    onchain_gate::GateError::Membership(error),
                 );
             }
         };

@@ -284,18 +284,8 @@ fn valid_province_city(code: InstitutionCode, r5: &[u8]) -> bool {
     if province_code_text(&province).is_none() {
         return false;
     }
-    let city = &r5[2..];
-    let mut found = false;
-    genesis::cid::country::area::for_each_area(|item| {
-        if let genesis::cid::country::area::AreaItem::City(candidate) = item {
-            if candidate.province_code.as_bytes() == province
-                && candidate.city_code.as_bytes() == city
-            {
-                found = true;
-            }
-        }
-    });
-    found
+    // 复用同一地区真源的编译期城市索引，不扫描镇记录或重复解析全国名称。
+    genesis::cid::country::area::city_area(r5).is_some()
 }
 
 /// 节点只背书省市码、机构码、盈利属性和校验码四项制度规则。 / The node only endorses the four institutional rules of provincial and municipal code, institutional code, profit attributes and verification code.
@@ -506,16 +496,12 @@ where
     // 这里校验「必备账户是否都在」：主账户、公民付账户等恒必备项与父级无关，故传 None。 / Check here to check whether the required account is available: the main/cost and other permanent essential items have nothing to do with the parent level, so it is passed on.
     // UNIN 的清算账户是否必备取决于父级（链上不保存），不算必备项；它的合法性
     // 由「允许集」`allowed_protocol_account_kinds` 兜住。 / Pocketed by "allowed set" `allowed_protocol_account_kinds`.
-    let required = entitybase::accounts::required_protocol_account_kinds(
-        record.institution_code,
-        cid,
-        None,
-    )
-    .ok_or(crate::guard::cid_lifecycle::GuardError::InstitutionIdentityChanged)?;
+    let required =
+        entitybase::accounts::required_protocol_account_kinds(record.institution_code, cid, None)
+            .ok_or(crate::guard::cid_lifecycle::GuardError::InstitutionIdentityChanged)?;
     for kind in required {
         let pay_address = (*kind == InstitutionProtocolAccountKind::Pay).then(|| {
-            genesis::accounts::AccountKind::InstitutionPay { cid_number: cid }
-                .derive(CC58_FORMAT)
+            genesis::accounts::AccountKind::InstitutionPay { cid_number: cid }.derive(CC58_FORMAT)
         });
         let registered_name;
         let name = if let Some(address) = pay_address {
@@ -787,9 +773,15 @@ where
                         let account: InstitutionAccountRecord =
                             decode_exact(&before, "InstitutionAccounts")?;
                         if institution.is_some()
-                            && genesis::accounts::is_institution_pay_account(&cid, &account.address, CC58_FORMAT)
+                            && genesis::accounts::is_institution_pay_account(
+                                &cid,
+                                &account.address,
+                                CC58_FORMAT,
+                            )
                         {
-                            validate_retained_pay_account(namespace, &cid, &name, &before, &account, &parent, &post)?;
+                            validate_retained_pay_account(
+                                namespace, &cid, &name, &before, &account, &parent, &post,
+                            )?;
                             touched_institutions.insert((namespace_id, cid));
                             continue;
                         }
@@ -824,12 +816,13 @@ where
                         if let Some(protocol_kind) = institution_protocol_kind_by_name(&name) {
                             // 用「允许集」而非「必备集」：链上不保存 UNIN 的父级，守卫 / Use "Allowed Set" instead of "Required Set": do not save the parent level of UNIN on the chain, guard
                             // 无从判定它是不是股份公司分支，故其清算账户必须可有可无。
-                            let allowed =
-                                entitybase::accounts::allowed_protocol_account_kinds(
-                                    institution.institution_code,
-                                    &cid,
-                                )
-                                .ok_or(crate::guard::cid_lifecycle::GuardError::InstitutionIdentityChanged)?;
+                            let allowed = entitybase::accounts::allowed_protocol_account_kinds(
+                                institution.institution_code,
+                                &cid,
+                            )
+                            .ok_or(
+                                crate::guard::cid_lifecycle::GuardError::InstitutionIdentityChanged,
+                            )?;
                             if !allowed.contains(&protocol_kind) {
                                 return Err(crate::guard::cid_lifecycle::GuardError::UnexpectedProtocolAccount);
                             }
@@ -849,14 +842,26 @@ where
                     .map(|raw| decode_exact::<RegisteredInstitution>(&raw, "AccountRegisteredCid"))
                     .transpose()?;
                 if let Some(raw) = parent(key) {
-                    let previous: RegisteredInstitution = decode_exact(&raw, "AccountRegisteredCid")?;
-                    if genesis::accounts::is_institution_pay_account(&previous.cid_number, &account, CC58_FORMAT)
-                        && post(&storage_key::institution(namespace, &previous.cid_number)).is_some()
+                    let previous: RegisteredInstitution =
+                        decode_exact(&raw, "AccountRegisteredCid")?;
+                    if genesis::accounts::is_institution_pay_account(
+                        &previous.cid_number,
+                        &account,
+                        CC58_FORMAT,
+                    ) && post(&storage_key::institution(namespace, &previous.cid_number))
+                        .is_some()
                     {
-                        let retained = registered.as_ref().ok_or(GuardError::ProtocolAccountDeleted)?;
+                        let retained = registered
+                            .as_ref()
+                            .ok_or(GuardError::ProtocolAccountDeleted)?;
                         if retained.cid_number != previous.cid_number
                             || (retained.account_name != previous.account_name
-                                && post(&storage_key::institution_account_id(namespace, &previous.cid_number, &previous.account_name)).is_some())
+                                && post(&storage_key::institution_account_id(
+                                    namespace,
+                                    &previous.cid_number,
+                                    &previous.account_name,
+                                ))
+                                .is_some())
                         {
                             return Err(GuardError::AccountReverseIndexMismatch);
                         }
@@ -1083,12 +1088,9 @@ impl GenesisReference {
         let mut institutions = BTreeMap::new();
         for pallet in [b"PublicManage".as_slice(), b"PrivateManage".as_slice()] {
             let prefix = nodedesktop::storage::prefix(pallet, b"Institutions");
-            for key in state.keys().iter().filter(|k| k.starts_with(&prefix)) {
+            for (key, raw) in state.entries_with_prefix(prefix.clone()) {
                 let cid = parse_vec_map_key(key, &prefix, "冻结Institutions")?;
-                let raw = state
-                    .read(key)
-                    .ok_or(GuardError::GenesisInstitutionDeleted)?;
-                let record = runtime::guard_institution(&raw, runtime::InstitutionLayout::Legacy)
+                let record = runtime::guard_institution(raw, runtime::InstitutionLayout::Legacy)
                     .map_err(|_| GuardError::StorageValueDecodeFailed("冻结Institutions"))?;
                 let code = parse_cid(&cid)?;
                 if code != record.institution_code {

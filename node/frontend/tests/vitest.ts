@@ -42,7 +42,7 @@ export default defineConfig(async (): Promise<UserConfig> => ({
     alias: [{ find: '@citizenchain/protocol', replacement: resolve(repository, 'crates/protocol/web/index.ts') }, ...platformAliases(), ...['antd', '@ant-design/icons'].map(name => ({ find: name, replacement: resolve(browserDependencies, name) }))],
     dedupe: ['react', 'react-dom', 'intl-messageformat', '@citizenchain/protocol'],
   },
-  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../onapp/tuyustaff/tuyu_logo.png', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url))] } },
+  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url))] } },
   test: {
     environment: 'jsdom',
     env: {ONSTATE_TEST_DOM: createRequire(resolve(testRoot, 'package.json')).resolve('jsdom')},

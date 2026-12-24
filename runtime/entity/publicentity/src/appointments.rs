@@ -761,7 +761,7 @@ impl<T: Config> Pallet<T> {
         } else if role.as_slice() == ROLE_CODE_COMMANDER {
             Self::sync_joint_staff(change.previous.as_deref(), None, reference)?;
         }
-        InstitutionRoleAssignments::<T>::insert(cid, &role, rows);
+        Self::put_role_assignments(cid, &role, rows);
         GovernmentOfficeCases::<T>::remove(cid, role);
         Ok(())
     }
@@ -798,7 +798,7 @@ impl<T: Config> Pallet<T> {
             role_status: entitybase::InstitutionRoleStatus::Active,
             seats: entitybase::roles::capacity(&spec, T::MaxRoleEntries::get()),
         };
-        InstitutionRoleAssignments::<T>::try_mutate(&cid, &role, |rows| -> DispatchResult {
+        Self::change_role_assignments(&cid, &role, |rows| -> DispatchResult {
             if let Some(previous) = previous {
                 rows.retain(|row| row.person_cid.as_slice() != previous);
             }
@@ -1316,7 +1316,7 @@ impl<T: Config> Pallet<T> {
                 info.legal_representative = representative;
             }
         });
-        InstitutionRoleAssignments::<T>::insert(cid, &role_code, assignments);
+        Self::put_role_assignments(cid, &role_code, assignments);
         Ok(())
     }
 
@@ -1329,7 +1329,7 @@ impl<T: Config> Pallet<T> {
     ) -> DispatchResult {
         ensure!(previous != person, Error::<T>::GovernanceResultEmpty);
         let role = Self::system_administrator(cid).ok_or(Error::<T>::AssignmentRoleNotFound)?;
-        InstitutionRoleAssignments::<T>::try_mutate(cid, &role.role_code, |rows| {
+        Self::change_role_assignments(cid, &role.role_code, |rows| {
             if let Some(person) = person.as_ref() {
                 ensure!(
                     rows.iter().all(|row| row.person_cid.as_slice() != person),
@@ -1427,7 +1427,7 @@ impl<T: Config> Pallet<T> {
                 .map_err(|_| Error::<T>::TooManyInstitutionAssignments)?;
         }
         ensure!(assignments != previous, Error::<T>::GovernanceResultEmpty);
-        InstitutionRoleAssignments::<T>::insert(cid, &role_code, assignments);
+        Self::put_role_assignments(cid, &role_code, assignments);
         Ok(())
     }
 
@@ -1527,7 +1527,7 @@ impl<T: Config> Pallet<T> {
                     assignment_source_ref: Default::default(),
                     assignment_status: InstitutionAssignmentStatus::Active,
                 }].try_into().expect("one security office appointment per role");
-                InstitutionRoleAssignments::<T>::insert(&cid, role_code, rows);
+                Self::put_role_assignments(&cid, role_code, rows);
             }
         }
         crate::InstitutionGovernanceThresholds::<T>::insert(&cid, FSC_GOVERNANCE_THRESHOLD);

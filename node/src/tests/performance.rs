@@ -17,8 +17,10 @@ fn native_partial_service_assembly_budget() {
     let path = config.base_path.path().to_path_buf();
     let start = std::time::Instant::now();
     let partial = super::testing::new_partial_for_test(&config).expect("真实原生partial服务装配");
+    let elapsed = start.elapsed();
+    eprintln!("全新测试创世partial装配耗时 {:?}，显式预算 {} 毫秒", elapsed, budget);
     assert!(
-        start.elapsed().as_millis() <= budget,
+        elapsed.as_millis() <= budget,
         "真实服务装配超过显式预算"
     );
     drop(partial);

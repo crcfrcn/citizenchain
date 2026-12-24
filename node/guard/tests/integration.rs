@@ -1300,9 +1300,26 @@ fn candidate_runtime_interface_rules_are_enforced() {
     .is_err());
 }
 
+// 注册局归属迁移真实要求联邦注册局存在。补全合成状态的前置机构，
+// 不写迁移完成标志，不跳过迁移，也不改余额保持与账户改名断言。
+fn candidate_genesis() -> sp_storage::Storage {
+    let mut storage = sp_storage::Storage::default();
+    let cid: publicentity::CidNumberOf<runtime::Runtime> = genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes().to_vec().try_into().unwrap();
+    let name = b"Fixture federal registry".to_vec();
+    let record = publicentity::InstitutionInfoOf::<runtime::Runtime> {
+        full_name: name.clone().try_into().unwrap(), short_name: name.clone().try_into().unwrap(),
+        full_name_zh: name.clone().try_into().unwrap(), short_name_zh: name.clone().try_into().unwrap(),
+        full_name_en: name.clone().try_into().unwrap(), short_name_en: name.try_into().unwrap(),
+        town_code: Default::default(), legal_representative: None,
+        institution_code: genesis::cid::code::FRG, created_at: 0,
+    };
+    storage.top.insert(publicentity::Institutions::<runtime::Runtime>::hashed_key_for(&cid), record.encode());
+    storage
+}
+
 #[test]
 #[ignore = "requires explicitly supplied WASM_FILE"]
-fn candidate_wasm_renames_pay_account_during_normal_blocks() {
+fn candidate_wasm_renames_pay_account_in_upgrade_block() {
     use crate::guard::cid_lifecycle::{check_transition, storage_key, GenesisReference, Namespace};
     use codec::DecodeAll;
     use genesis::accounts::{AccountKind, RESERVED_NAME_MAIN, RESERVED_NAME_PAY};
@@ -1322,10 +1339,12 @@ fn candidate_wasm_renames_pay_account_during_normal_blocks() {
     let new_key = storage_key::institution_account_id(namespace, byte_cid, RESERVED_NAME_PAY);
     let reverse_key = storage_key::account_registered(namespace, &address);
     let pay_balance_key = frame_system::Account::<runtime::Runtime>::hashed_key_for(&pay);
-    let mut storage = sp_storage::Storage::default();
+    let mut storage = candidate_genesis();
     let top = &mut storage.top;
     top.insert(frame_system::BlockHash::<runtime::Runtime>::hashed_key_for(0), genesis.encode());
     top.insert(publicentity::PresidentialOfficeInitialized::<runtime::Runtime>::hashed_key().to_vec(), true.encode());
+    // 当前合同只在升级块消费待完成旧迁移键，并在该块原子完成；不再依赖普通块分批处理。
+    top.insert(nodedesktop::storage::prefix(b"InstitutionPayAccountRename", b"State"), vec![0]);
     for (id, amount) in [(&alice, 1_000_000_000_000u128), (&pay, 123_456)] {
         let mut account = sp_io::TestExternalities::default().execute_with(|| runtime::System::account(id));
         account.providers = 1;
@@ -1397,13 +1416,10 @@ fn candidate_wasm_renames_pay_account_during_normal_blocks() {
             if let Some(value) = value { storage.top.insert(key, value); } else { storage.top.remove(&key); }
         }
         assert_eq!(storage.top[&pay_balance_key], balance);
-        if number == 1 {
-            assert_eq!(storage.top[&old_key], account);
-        } else {
-            assert!(!storage.top.contains_key(&old_key));
-            assert_eq!(storage.top[&new_key], account);
-            assert_eq!(storage.top[&reverse_key], (cid.clone(), RESERVED_NAME_PAY.to_vec()).encode());
-        }
+        assert!(!storage.top.contains_key(&old_key), "升级块必须完成更名，后续普通块不得恢复旧名");
+        assert_eq!(storage.top[&new_key], account);
+        assert_eq!(storage.top[&reverse_key], (cid.clone(), RESERVED_NAME_PAY.to_vec()).encode());
+        assert!(!storage.top.contains_key(&nodedesktop::storage::prefix(b"InstitutionPayAccountRename", b"State")));
     }
 }
 
@@ -1437,7 +1453,7 @@ fn candidate_initialization_preserves_account_balances() {
         })
         .collect();
 
-    let mut storage = sp_storage::Storage::default();
+    let mut storage = candidate_genesis();
     storage.top.extend(balances.iter().cloned());
     storage.top.insert(nodedesktop::storage::prefix(b"System", b"Number"), 1u32.encode());
     storage.top.insert(
@@ -1993,4 +2009,145 @@ fn manage_storage_migration_checks_both_key_indices_at_the_same_height() {
     let reverse = nodedesktop::storage::blake2_map(b"Manage", b"GrandpaKeyOwnerByKey", &public).to_vec();
     changes.insert(reverse, Some(vec![0]));
     assert!(before.transition_changes(&after, &changes, parent).is_err());
+}
+
+#[test]
+fn runtime_real_genesis_version_and_metadata_match_the_guarded_executor() {
+    use sp_core::traits::RuntimeCode;
+    use sc_executor::RuntimeVersionOf;
+    let spec: serde_json::Value = serde_json::from_str(include_str!("../../../chains/citizenchain-cn.json")).unwrap();
+    let encoded = spec["genesis"]["runtimeGenesis"]["code"].as_str().unwrap();
+    let wasm = hex::decode(encoded.trim_start_matches("0x")).unwrap();
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use sp_core::traits::FetchRuntimeCode;
+    struct Code(Vec<u8>, AtomicUsize);
+    impl FetchRuntimeCode for Code {
+        fn fetch_runtime_code(&self) -> Option<std::borrow::Cow<'_,[u8]>> {
+            self.1.fetch_add(1,Ordering::SeqCst); Some(self.0.as_slice().into())
+        }
+    }
+    let fetcher = Code(wasm.clone(), AtomicUsize::new(0));
+    let code = RuntimeCode { code_fetcher: &fetcher, heap_pages: None, hash: sp_io::hashing::blake2_256(&wasm).to_vec() };
+    use sp_core::traits::{CallContext, CodeExecutor};
+    let raw = sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    let guarded = nodeclient::types::Executor::new(sc_executor::WasmExecutor::builder()
+        .with_runtime_cache_size(1).build());
+    let mut ext = sp_state_machine::BasicExternalities::new_empty();
+    let start = std::time::Instant::now();
+    let expected = raw.runtime_version(&mut ext, &code).unwrap();
+    eprintln!("Legacy version query elapsed {:?}", start.elapsed());
+    let expected_metadata = raw.call(&mut ext, &code, "Metadata_metadata", &[], CallContext::Offchain).0.unwrap();
+    let start = std::time::Instant::now();
+    for _ in 0..100 { assert_eq!(guarded.runtime_version(&mut ext, &code).unwrap(), expected); }
+    eprintln!("Guarded 100 version queries elapsed {:?}", start.elapsed());
+    assert_eq!(guarded.call(&mut ext, &code, "Metadata_metadata", &[], CallContext::Offchain).0.unwrap(), expected_metadata);
+    // 内层缓存只有一个槽。模拟另一个历史代码标识占用该槽后，再查原元数据不能触发重新准备。
+    let historical = RuntimeCode { hash: vec![0x77;32], ..code.clone() };
+    assert!(guarded.call(&mut ext, &historical, "Core_version", &[], CallContext::Offchain).0.is_ok());
+    let prepared_reads = fetcher.1.load(Ordering::SeqCst);
+    for _ in 0..100 {
+        assert_eq!(guarded.call(&mut ext, &code, "Metadata_metadata", &[], CallContext::Offchain).0.unwrap(), expected_metadata);
+    }
+    assert_eq!(fetcher.1.load(Ordering::SeqCst), prepared_reads);
+    eprintln!("100 repeated metadata queries after inner-cache eviction: 0 new code reads");
+    let unsupported = 999u32.encode();
+    assert_eq!(guarded.call(&mut ext, &code, "Metadata_metadata_at_version", &unsupported, CallContext::Offchain).0.unwrap(), vec![0]);
+    assert!(guarded.call(&mut ext, &historical, "Core_version", &[], CallContext::Offchain).0.is_ok());
+    let reads = fetcher.1.load(Ordering::SeqCst);
+    for _ in 0..100 {
+        assert_eq!(guarded.call(&mut ext, &code, "Metadata_metadata_at_version", &unsupported, CallContext::Offchain).0.unwrap(), vec![0]);
+    }
+    assert_eq!(fetcher.1.load(Ordering::SeqCst), reads);
+    eprintln!("100 unsupported-version queries after eviction: 0 new code reads");
+
+}
+
+#[test]
+fn runtime_failed_preparation_is_shared_by_concurrent_queries_and_code_changes_retry() {
+    use sp_core::traits::{CallContext, CodeExecutor, FetchRuntimeCode, RuntimeCode};
+    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};
+    struct Invalid(AtomicUsize);
+    impl FetchRuntimeCode for Invalid {
+        fn fetch_runtime_code(&self) -> Option<std::borrow::Cow<'_, [u8]>> {
+            self.0.fetch_add(1, Ordering::SeqCst);
+            Some(std::borrow::Cow::Borrowed(b"invalid wasm"))
+        }
+    }
+    let source = Invalid(AtomicUsize::new(0));
+    let executor = Arc::new(nodeclient::types::Executor::new(Default::default()));
+    let gate = std::sync::Barrier::new(8);
+    std::thread::scope(|scope| {
+        let jobs = (0..8).map(|_| scope.spawn(|| {
+            let clone = executor.as_ref().clone();
+            gate.wait();
+            let code = RuntimeCode { code_fetcher: &source, heap_pages: None, hash: vec![1; 32] };
+            let mut ext = sp_state_machine::BasicExternalities::new_empty();
+            let (result, native) = clone.call(&mut ext, &code, "Metadata_metadata", &[], CallContext::Offchain);
+            assert!(!native);
+            result.unwrap_err().to_string()
+        })).collect::<Vec<_>>();
+        let results = jobs.into_iter().map(|j|j.join().unwrap()).collect::<Vec<_>>();
+        assert!(results.windows(2).all(|w|w[0]==w[1]));
+    });
+    // 同一份失败代码只读取和准备一次。改变 Runtime 后不沿用旧错误。
+    assert_eq!(source.0.load(Ordering::SeqCst), 1);
+    let mut ext = sp_state_machine::BasicExternalities::new_empty();
+    let code = RuntimeCode { code_fetcher: &source, heap_pages: None, hash: vec![2; 32] };
+    assert!(executor.call(&mut ext, &code, "Metadata_metadata", &[], CallContext::Offchain).0.is_err());
+    assert_eq!(source.0.load(Ordering::SeqCst), 2);
+    let code = RuntimeCode { heap_pages: Some(64), ..code };
+    assert!(executor.call(&mut ext, &code, "Metadata_metadata", &[], CallContext::Offchain).0.is_err());
+    assert_eq!(source.0.load(Ordering::SeqCst), 3);
+}
+
+#[test]
+fn runtime_version_queries_do_not_compile_a_module_with_embedded_version() {
+    use codec::{DecodeAll, Encode};
+    use sp_core::traits::{CallContext, CodeExecutor, FetchRuntimeCode, RuntimeCode};
+    use sc_executor::RuntimeVersionOf;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    fn leb(mut n: usize) -> Vec<u8> {
+        let mut bytes = Vec::new();
+        loop { let b = (n & 127) as u8; n >>= 7; bytes.push(b | if n == 0 { 0 } else { 128 }); if n == 0 { return bytes; } }
+    }
+    fn section(wasm: &mut Vec<u8>, name: &str, content: &[u8]) {
+        let mut body=leb(name.len()); body.extend(name.as_bytes()); body.extend(content);
+        wasm.push(0); wasm.extend(leb(body.len())); wasm.extend(body);
+    }
+    struct Code(Vec<u8>, AtomicUsize);
+    impl FetchRuntimeCode for Code {
+        fn fetch_runtime_code(&self) -> Option<std::borrow::Cow<'_,[u8]>> {
+            self.1.fetch_add(1, Ordering::SeqCst); Some(self.0.as_slice().into())
+        }
+    }
+    let mut expected=runtime::VERSION.clone();
+    let apis=expected.apis.clone(); expected.apis=Default::default();
+    let mut wasm=b"\0asm\x01\0\0\0".to_vec();
+    // 版本段完整，但导入本机不存在的函数。完整实例化必定失败，静态版本读取仍应成功。
+    wasm.extend([1, 4, 1, 0x60, 0, 0]);
+    wasm.extend([2, 15, 1, 3, b'e', b'n', b'v', 7, b'm', b'i', b's', b's', b'i', b'n', b'g', 0, 0]);
+    section(&mut wasm,"runtime_version",&expected.encode());
+    section(&mut wasm,"runtime_apis",&apis.iter().flat_map(|(id,version)|[id.as_slice(),version.to_le_bytes().as_slice()].concat()).collect::<Vec<_>>());
+    expected.apis=apis;
+    let source=Code(wasm,AtomicUsize::new(0));
+    let code=RuntimeCode {code_fetcher:&source,hash:vec![3;32],heap_pages:None};
+    let executor=nodeclient::types::Executor::new(Default::default());
+    for _ in 0..100 {
+        let mut ext=sp_state_machine::BasicExternalities::new_empty();
+        assert_eq!(executor.runtime_version(&mut ext,&code).unwrap(),expected);
+    }
+    assert_eq!(source.1.load(Ordering::SeqCst),1);
+    let mut original_error = None;
+    for _ in 0..100 {
+        let mut ext=sp_state_machine::BasicExternalities::new_empty();
+        let clone=executor.clone();
+        let error=clone.call(&mut ext,&code,"Metadata_metadata",&[],CallContext::Offchain).0.unwrap_err().to_string();
+        if let Some(first)=&original_error { assert_eq!(first,&error); } else { original_error=Some(error); }
+    }
+    assert_eq!(source.1.load(Ordering::SeqCst),2,"真正的模块准备失败只能尝试一次");
+    // 缺失导入必须继续阻止实际执行。版本查询不应为读取静态版本而触发编译。
+    let mut ext=sp_state_machine::BasicExternalities::new_empty();
+    let raw=sc_executor::WasmExecutor::<sp_io::SubstrateHostFunctions>::default();
+    assert!(raw.runtime_version(&mut ext,&code).is_err());
+    assert!(sc_executor::RuntimeVersion::decode_all(&mut expected.encode().as_slice()).is_ok());
 }

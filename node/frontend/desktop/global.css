@@ -4101,7 +4101,10 @@ select option:checked {
 .onapp-open[data-module="tuyuticket"] .onapp-icon { background: #9C27B0; }
 .onapp-open[data-module="tuyutour"] .onapp-icon { background: #008255; }
 .onapp-open[data-module="tuyufactory"] .onapp-icon { background: #3F51B5; }
-.onapp-open[data-module="tuyustaff"] .onapp-icon { background: #E64A19; }
+/* 途遇保留品牌绿色；工作端映射为橙色，司机端使用琥珀色。 */
+.onapp-open[data-module="tuyulove"] .onapp-icon { background: #008255; }
+.onapp-open[data-module="tuyuwork"] .onapp-icon { background: #E64A19; }
+.onapp-open[data-module="tuyudriver"] .onapp-icon { background: #F59E0B; color: #fff; }
 
 .onapp-open:is([data-module="offbank"], [data-module="personal"], [data-module="private"]) img {
   box-sizing: border-box;

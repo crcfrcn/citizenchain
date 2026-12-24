@@ -361,7 +361,8 @@ function extractMessage(input: unknown, fallback: string): string {
 }
 
 function apiErrorText(error: ApiError, fallback: string): string {
-  if (error.status === 401) return '登录已过期，请重新登录';
+  // 登录前业务拒绝保留真实原因；会话过期只由 AuthExpiredError 表达。
+  if (error.status === 401) return translateKnownMessage(error.message, fallback);
   // 参数提取器的非业务错误没有 code，不能把英文解析原文作为用户提示。 / The non-business error of the parameter extractor does not have a code, and the original English parsing cannot be used as a user prompt.
   if (error.status === 400 && error.code === undefined) return '请求参数错误，请重试或联系管理员';
   // 403 既可能是通用权限不足,也可能是精确的跨省/跨市业务原因。 / 403 It may be both the lack of general permissions or the exact reason for cross-provincial/cross-city business.

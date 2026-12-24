@@ -24,9 +24,9 @@ use sp_runtime::traits::Block as BlockT;
 use sp_runtime::traits::Header as HeaderT;
 use sp_storage::StorageKey;
 use std::collections::BTreeMap;
-use std::sync::Arc;
 use std::future::Future;
 use std::pin::Pin;
+use std::sync::Arc;
 
 use nodeclient::codec::RuntimeStorage;
 
@@ -35,15 +35,17 @@ pub struct NodeGuard<I> {
     inner: I,
     client: Arc<FullClient>,
     backend: Arc<FullBackend>,
-    cid_lifecycle: Option<crate::guard::cid_lifecycle::GenesisReference>,
-    genesis: Result<Arc<GenesisState>, String>,
+    cid_lifecycle: Option<Arc<crate::guard::cid_lifecycle::GenesisReference>>,
+    genesis: Result<Arc<PreparedGenesis>, String>,
     expected_hash: sp_core::H256,
     expected_root: sp_core::H256,
     upgrade_rejection: Option<UpgradeRejection>,
 }
 
 /// 两层守卫仅交付父块和准确交易哈希，由节点服务拥有交易池操作。 / Guards deliver only the parent and exact transaction hash; the service owns pool mutation.
-pub type UpgradeRejection = Arc<dyn Fn(sp_core::H256, sp_core::H256) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync>;
+pub type UpgradeRejection = Arc<
+    dyn Fn(sp_core::H256, sp_core::H256) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send + Sync,
+>;
 
 /// 明确违反规则与无法完成检查必须分开；后者不能作为删池依据。 / Distinguish a rule violation from an unavailable verification before invalidating a transaction.
 #[derive(Debug, PartialEq, Eq)]
@@ -53,16 +55,22 @@ pub(crate) enum GuardFailure {
 }
 
 impl From<String> for GuardFailure {
-    fn from(reason: String) -> Self { Self::Unavailable(reason) }
+    fn from(reason: String) -> Self {
+        Self::Unavailable(reason)
+    }
 }
 
 impl From<&str> for GuardFailure {
-    fn from(reason: &str) -> Self { Self::Unavailable(reason.into()) }
+    fn from(reason: &str) -> Self {
+        Self::Unavailable(reason.into())
+    }
 }
 
 impl std::fmt::Display for GuardFailure {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self { Self::Violation(reason) | Self::Unavailable(reason) => formatter.write_str(reason) }
+        match self {
+            Self::Violation(reason) | Self::Unavailable(reason) => formatter.write_str(reason),
+        }
     }
 }
 
@@ -76,21 +84,33 @@ pub(crate) fn rejected_upgrades(
     use codec::Encode;
     use sp_runtime::traits::{BlakeTwo256, Hash as _};
     let parent = *params.header.parent_hash();
-    if parent != client.info().best_hash { return Ok(Vec::new()); }
+    if parent != client.info().best_hash {
+        return Ok(Vec::new());
+    }
     let body = params.body.as_ref().ok_or("归因区块缺少正文")?;
-    let metadata = client.runtime_api().metadata(parent).map_err(|_| "归因元数据不可读")?;
+    let metadata = client
+        .runtime_api()
+        .metadata(parent)
+        .map_err(|_| "归因元数据不可读")?;
     let indices = crate::guard::runtime_policy::upgrade_indices(body, &metadata, intrinsic)?;
     // 接口本身明确非法时，已验证的后置:code就是责任证据；匹配相同程序的外层交易，不构造非法空块。 / A proven code-interface violation is intrinsic; match the verified resulting program without constructing an empty block.
     if intrinsic.is_some() {
-        return Ok(indices.into_iter().map(|index| BlakeTwo256::hash(&body[index].encode())).collect());
+        return Ok(indices
+            .into_iter()
+            .map(|index| BlakeTwo256::hash(&body[index].encode()))
+            .collect());
     }
     let prefix = |length: usize| -> Result<BlockImportParams<Block>, String> {
         let mut api = client.runtime_api();
         // 与SDK BlockBuilder使用相同的上下文和事务提交语义，仅构造父Runtime的只读前缀。 / Match the SDK builder context and transaction semantics when rebuilding the parent-runtime prefix.
         api.set_call_context(sp_core::traits::CallContext::Onchain { import: false });
         let mut header = params.header.clone();
-        header.digest_mut().logs.retain(|item| !matches!(item, sp_runtime::DigestItem::Seal(_, _)));
-        api.initialize_block(parent, &header).map_err(|_| "归因初始化失败")?;
+        header
+            .digest_mut()
+            .logs
+            .retain(|item| !matches!(item, sp_runtime::DigestItem::Seal(_, _)));
+        api.initialize_block(parent, &header)
+            .map_err(|_| "归因初始化失败")?;
         for extrinsic in body[..length].iter().cloned() {
             api.execute_in_transaction(|api| match api.apply_extrinsic(parent, extrinsic) {
                 Ok(Ok(_)) => sp_runtime::TransactionOutcome::Commit(Ok(())),
@@ -104,9 +124,13 @@ pub(crate) fn rejected_upgrades(
         Ok(rebuilt)
     };
     for index in indices {
-        if !has_user_transaction(index) { continue; }
+        if !has_user_transaction(index) {
+            continue;
+        }
         // 先前状态已违规时不能把当前WASM当成责任交易，也不信任网络传入的状态差量。 / An already-invalid prefix cannot implicate this WASM; never trust incoming state changes.
-        if check(&mut prefix(index)?)? { return Ok(Vec::new()); }
+        if check(&mut prefix(index)?)? {
+            return Ok(Vec::new());
+        }
         if check(&mut prefix(index + 1)?)? {
             return Ok(vec![BlakeTwo256::hash(&body[index].encode())]);
         }
@@ -122,7 +146,11 @@ pub(crate) fn remove_rejected_upgrade(
     check: impl FnMut(&mut BlockImportParams<Block>) -> Result<bool, String>,
 ) -> impl Future<Output = ()> + Send + 'static {
     // 同步完成归因，异步删池只持有哈希，不跨await持有非Sync的区块导入参数。 / Finish attribution before awaiting; carry hashes rather than non-Sync import parameters.
-    let rejected = if callback.is_some() { rejected_upgrades(client, params, intrinsic, check) } else { Ok(Vec::new()) };
+    let rejected = if callback.is_some() {
+        rejected_upgrades(client, params, intrinsic, check)
+    } else {
+        Ok(Vec::new())
+    };
     let parent = *params.header.parent_hash();
     let client = client.clone();
     let callback = callback.cloned();
@@ -131,7 +159,9 @@ pub(crate) fn remove_rejected_upgrade(
             Ok(hashes) => {
                 if let Some(callback) = callback {
                     for hash in hashes {
-                        if client.info().best_hash != parent { break; }
+                        if client.info().best_hash != parent {
+                            break;
+                        }
                         callback(parent, hash).await;
                     }
                 }
@@ -139,6 +169,157 @@ pub(crate) fn remove_rejected_upgrade(
             // 只记录固定诊断，不输出原始交易或可能携带签名材料的解码错误。 / Do not log transaction bytes or decoding errors that could contain signature material.
             Err(_) => log::warn!(target: "node-guard", "WASM拒绝未能准确归因，保留交易池内容"),
         }
+    }
+}
+
+/// 仅保存两层守卫后续实际使用的可信基准；不持有完整创世存储。
+/// 网络与挖矿导入器共享同一个值，客户端身份检查不进入本缓存。
+pub struct PreparedGenesis {
+    hash: sp_core::H256,
+    state_root: sp_core::H256,
+    cid: Option<Arc<crate::guard::cid_lifecycle::GenesisReference>>,
+    issues: Vec<String>,
+    pub(crate) constitution: Result<Arc<crate::constitution::ImmutableReference>, String>,
+}
+
+impl PreparedGenesis {
+    /// 消费本次准备所需的临时输入；返回后不再保留其 Arc、Storage 或内存 trie。
+    pub fn new(state: Arc<GenesisState>) -> Self {
+        let started = std::time::Instant::now();
+        let mut startup_issues = Vec::new();
+        let cid = {
+            let read = |key: &[u8]| state.read_baseline(key);
+            let keys = [
+                crate::guard::national_body_composition::storage_key::threshold_prefix(),
+                crate::guard::national_body_composition::storage_key::proposal_prefix(),
+            ]
+            .into_iter()
+            .flat_map(|prefix| state.prefix_entries(prefix).map(|(key, _)| key))
+            .collect::<Vec<_>>();
+            // 冻结块0只存在准确的旧实体布局；按已验证创世输入核对真实成员， / Freeze block 0 only has an accurate old entity layout; check the real members according to the verified Genesis input,
+            // 不能因新命名空间没有记录而误判为尚未组成。 / The new namespace should not be mistakenly judged as not yet to be composed because there is no record.
+            let composition_error = std::cell::RefCell::new(None);
+            let composition_read = |key: &[u8]| {
+                if !state.is_frozen() {
+                    return state.read(key);
+                }
+                let (source, target) = runtime::guard_entity_names(true);
+                let target_prefix = sp_crypto_hashing::twox_128(target);
+                let Some(suffix) = key.strip_prefix(target_prefix.as_slice()) else {
+                    return read(key);
+                };
+                let physical = [sp_crypto_hashing::twox_128(source).as_slice(), suffix].concat();
+                let raw = state.read(&physical)?;
+                if suffix.get(..16) == Some(sp_crypto_hashing::twox_128(b"Institutions").as_slice())
+                {
+                    match runtime::guard_institution(&raw, runtime::InstitutionLayout::Legacy) {
+                        Ok(info) => Some(codec::Encode::encode(&info)),
+                        Err(error) => {
+                            *composition_error.borrow_mut() =
+                                Some(format!("冻结机构解码失败:{error:?}"));
+                            None
+                        }
+                    }
+                } else {
+                    Some(raw)
+                }
+            };
+            if let Err(reason) =
+                crate::guard::national_body_composition::check_full_state_with_layout(
+                    composition_read,
+                    |_| state.is_frozen(),
+                )
+            {
+                startup_issues.push(format!("国家机构组成校验失败:{reason:?}"));
+            }
+            if let Some(reason) = composition_error.into_inner() {
+                startup_issues.push(reason);
+            }
+            if let Err(reason) =
+                crate::guard::national_body_composition::check_vote_state_keys(&keys, &read)
+            {
+                startup_issues.push(format!("固定治理阈值校验失败:{reason:?}"));
+            }
+            if let Err(reason) = crate::guard::fullnode_issuance::check_genesis(&read) {
+                startup_issues.push(format!("全节点发行校验失败:{reason:?}"));
+            }
+            let bank_keys = crate::guard::provincialbank_interest::relevant_import_keys();
+            let bank_prefix = crate::guard::provincialbank_interest::storage_key::pallet_prefix();
+            let mut bank = state
+                .prefix_entries(bank_prefix.to_vec())
+                .map(|(key, value)| (key, value.clone()))
+                .collect::<BTreeMap<_, _>>();
+            for key in bank_keys {
+                if let Some(value) = read(&key) {
+                    bank.insert(key, value);
+                }
+            }
+            if let Err(reason) =
+                crate::guard::provincialbank_interest::check_recorded_state(0, bank.iter())
+            {
+                startup_issues.push(format!("省储行固定发行校验失败:{reason:?}"));
+            }
+            let citizen_prefix = crate::guard::citizen_issuance::storage_key::pallet_prefix();
+            let citizen = state
+                .prefix_entries(citizen_prefix.to_vec())
+                .collect::<Vec<_>>();
+            if let Err(reason) = crate::guard::citizen_issuance::check_genesis_key_values(
+                citizen.iter().map(|(key, value)| (key, *value)),
+            ) {
+                startup_issues.push(format!("公民认证发行校验失败:{reason:?}"));
+            }
+            if let Err(reason) = crate::guard::genesis_pallet::check_genesis(&read) {
+                startup_issues.push(format!("创世固定事实校验失败:{reason:?}"));
+            }
+            let fee_prefix = sp_crypto_hashing::twox_128(b"Offbank");
+            let fees = state
+                .prefix_entries(fee_prefix.to_vec())
+                .collect::<Vec<_>>();
+            if let Err(reason) = crate::guard::runtime_policy::check_imported_state(
+                fees.iter().map(|(key, value)| (key, *value)),
+            ) {
+                startup_issues.push(format!("手续费制度校验失败:{reason}"));
+            }
+            let reference = if state.is_frozen() {
+                crate::guard::cid_lifecycle::GenesisReference::from_frozen(&state)
+            } else {
+                crate::guard::cid_lifecycle::GenesisReference::from_genesis(
+                    &state.storage.top.keys().cloned().collect::<Vec<_>>(),
+                    &read,
+                )
+            };
+            match reference {
+                Ok(reference) => Some(reference),
+                Err(reason) => {
+                    startup_issues.push(format!("CID创世基准校验失败:{reason:?}"));
+                    None
+                }
+            }
+        };
+        let constitution =
+            crate::constitution::guard::ConstitutionGuard::<()>::build_reference(Ok(state.clone()))
+                .map(Arc::new);
+        let prepared = Self {
+            hash: state.hash,
+            state_root: state.state_root,
+            cid: cid.map(Arc::new),
+            issues: startup_issues,
+            constitution,
+        };
+        // 正式入口交付唯一输入引用；释放在返回之前完成，不让进程缓存延长整表生命周期。
+        drop(state);
+        eprintln!(
+            "[节点守卫] 创世必要基准准备及输入释放耗时{}毫秒",
+            started.elapsed().as_millis()
+        );
+        prepared
+    }
+
+    fn verify(&self, hash: sp_core::H256, root: sp_core::H256) -> Result<(), String> {
+        if self.hash != hash || self.state_root != root {
+            return Err("守卫创世输入与声明的状态根或区块哈希不匹配".into());
+        }
+        Ok(())
     }
 }
 
@@ -153,7 +334,7 @@ impl GenesisState {
     /// 按冻结输入自身的状态版本计算全部主/子trie；只分配内存，不打开链库。 / Calculate all the main/sub-trie according to the frozen input of its own status version; only allocate memory and do not open the chain library.
     fn from_storage(storage: sp_storage::Storage, version: sp_storage::StateVersion) -> Self {
         use sp_runtime::traits::{BlakeTwo256, Hash as _};
-        let (state_root, _) = Self::memory_state(&storage, version);
+        let state_root = Self::storage_root(&storage, version);
         let header = runtime::opaque::Header::new(
             0,
             BlakeTwo256::trie_root(Vec::new(), version),
@@ -166,6 +347,33 @@ impl GenesisState {
             hash: header.hash(),
             state_root,
         }
+    }
+
+    fn storage_root(
+        storage: &sp_storage::Storage,
+        version: sp_storage::StateVersion,
+    ) -> sp_core::H256 {
+        use sp_state_machine::Backend as _;
+        let state = sp_state_machine::new_in_mem::<sp_runtime::traits::BlakeTwo256>();
+        // SDK 负责子根并入主根；仅借用输入，不预先复制整张键值表。
+        state
+            .full_storage_root(
+                storage
+                    .top
+                    .iter()
+                    .map(|(key, value)| (key.as_slice(), Some(value.as_slice()))),
+                storage.children_default.values().map(|child| {
+                    (
+                        &child.child_info,
+                        child
+                            .data
+                            .iter()
+                            .map(|(key, value)| (key.as_slice(), Some(value.as_slice()))),
+                    )
+                }),
+                version,
+            )
+            .0
     }
 
     fn memory_state(
@@ -266,25 +474,31 @@ impl GenesisState {
         }
     }
 
-    pub(crate) fn baseline_entries(&self) -> BTreeMap<Vec<u8>, Vec<u8>> {
+    /// 只借用目标前缀中的值；逻辑键逐条交付，不复制整表或全部键。
+    pub(crate) fn prefix_entries(
+        &self,
+        prefix: Vec<u8>,
+    ) -> impl Iterator<Item = (Vec<u8>, &Vec<u8>)> {
+        let physical = if self.is_frozen() {
+            Self::baseline_key(&prefix, true)
+        } else {
+            prefix.clone()
+        };
         self.storage
             .top
-            .iter()
-            .map(|(key, value)| {
-                (
-                    if self.is_frozen() {
-                        Self::baseline_key(key, false)
-                    } else {
-                        key.clone()
-                    },
-                    value.clone(),
-                )
-            })
-            .collect()
+            .range(physical.clone()..)
+            .take_while(move |(key, _)| key.starts_with(&physical))
+            .map(move |(key, value)| ([prefix.as_slice(), &key[prefix.len()..]].concat(), value))
     }
 
-    pub(crate) fn keys(&self) -> Vec<Vec<u8>> {
-        self.storage.top.keys().cloned().collect()
+    pub(crate) fn entries_with_prefix(
+        &self,
+        prefix: Vec<u8>,
+    ) -> impl Iterator<Item = (&Vec<u8>, &Vec<u8>)> {
+        self.storage
+            .top
+            .range(prefix.clone()..)
+            .take_while(move |(key, _)| key.starts_with(&prefix))
     }
 }
 
@@ -482,7 +696,7 @@ impl<I> NodeGuard<I> {
         inner: I,
         client: Arc<FullClient>,
         backend: Arc<FullBackend>,
-        genesis: Result<Arc<GenesisState>, String>,
+        genesis: Result<Arc<PreparedGenesis>, String>,
     ) -> Self {
         Self::assemble(
             inner,
@@ -498,7 +712,7 @@ impl<I> NodeGuard<I> {
         inner: I,
         client: Arc<FullClient>,
         backend: Arc<FullBackend>,
-        genesis: Result<Arc<GenesisState>, String>,
+        genesis: Result<Arc<PreparedGenesis>, String>,
         expected_hash: sp_core::H256,
         expected_root: sp_core::H256,
     ) -> Self {
@@ -506,114 +720,16 @@ impl<I> NodeGuard<I> {
             state.verify(expected_hash, expected_root)?;
             Ok(state)
         });
-        let mut startup_issues = Vec::new();
+        let mut startup_issues = genesis
+            .as_ref()
+            .map(|state| state.issues.clone())
+            .unwrap_or_else(|reason| vec![reason.clone()]);
         if let Err(reason) =
             verify_genesis_identity_against(client.as_ref(), expected_hash, expected_root)
         {
             startup_issues.push(reason);
         }
-        let cid_lifecycle = match &genesis {
-            Err(reason) => {
-                startup_issues.push(reason.clone());
-                None
-            }
-            Ok(state) => {
-                let read = |key: &[u8]| state.read_baseline(key);
-                let entries = state.baseline_entries();
-                let keys = entries.keys().cloned().collect::<Vec<_>>();
-                // 冻结块0只存在准确的旧实体布局；按已验证创世输入核对真实成员， / Freeze block 0 only has an accurate old entity layout; check the real members according to the verified Genesis input,
-                // 不能因新命名空间没有记录而误判为尚未组成。 / The new namespace should not be mistakenly judged as not yet to be composed because there is no record.
-                let composition_error = std::cell::RefCell::new(None);
-                let composition_read = |key: &[u8]| {
-                    if !state.is_frozen() {
-                        return state.read(key);
-                    }
-                    let (source, target) = runtime::guard_entity_names(true);
-                    let target_prefix = sp_crypto_hashing::twox_128(target);
-                    let Some(suffix) = key.strip_prefix(target_prefix.as_slice()) else {
-                        return read(key);
-                    };
-                    let physical =
-                        [sp_crypto_hashing::twox_128(source).as_slice(), suffix].concat();
-                    let raw = state.read(&physical)?;
-                    if suffix.get(..16)
-                        == Some(sp_crypto_hashing::twox_128(b"Institutions").as_slice())
-                    {
-                        match runtime::guard_institution(&raw, runtime::InstitutionLayout::Legacy) {
-                            Ok(info) => Some(codec::Encode::encode(&info)),
-                            Err(error) => {
-                                *composition_error.borrow_mut() =
-                                    Some(format!("冻结机构解码失败:{error:?}"));
-                                None
-                            }
-                        }
-                    } else {
-                        Some(raw)
-                    }
-                };
-                if let Err(reason) =
-                    crate::guard::national_body_composition::check_full_state_with_layout(
-                        composition_read,
-                        |_| state.is_frozen(),
-                    )
-                {
-                    startup_issues.push(format!("国家机构组成校验失败:{reason:?}"));
-                }
-                if let Some(reason) = composition_error.into_inner() {
-                    startup_issues.push(reason);
-                }
-                if let Err(reason) =
-                    crate::guard::national_body_composition::check_vote_state_keys(&keys, &read)
-                {
-                    startup_issues.push(format!("固定治理阈值校验失败:{reason:?}"));
-                }
-                if let Err(reason) = crate::guard::fullnode_issuance::check_genesis(&read) {
-                    startup_issues.push(format!("全节点发行校验失败:{reason:?}"));
-                }
-                let bank_keys = crate::guard::provincialbank_interest::relevant_import_keys();
-                let bank_prefix =
-                    crate::guard::provincialbank_interest::storage_key::pallet_prefix();
-                let bank = entries
-                    .iter()
-                    .filter(|(key, _)| key.starts_with(&bank_prefix) || bank_keys.contains(*key));
-                if let Err(reason) =
-                    crate::guard::provincialbank_interest::check_recorded_state(0, bank)
-                {
-                    startup_issues.push(format!("省储行固定发行校验失败:{reason:?}"));
-                }
-                let citizen_prefix = crate::guard::citizen_issuance::storage_key::pallet_prefix();
-                if let Err(reason) = crate::guard::citizen_issuance::check_genesis_key_values(
-                    entries
-                        .iter()
-                        .filter(|(key, _)| key.starts_with(&citizen_prefix)),
-                ) {
-                    startup_issues.push(format!("公民认证发行校验失败:{reason:?}"));
-                }
-                if let Err(reason) = crate::guard::genesis_pallet::check_genesis(&read) {
-                    startup_issues.push(format!("创世固定事实校验失败:{reason:?}"));
-                }
-                let fee_prefix = sp_crypto_hashing::twox_128(b"Offbank");
-                if let Err(reason) = crate::guard::runtime_policy::check_imported_state(
-                    entries
-                        .iter()
-                        .filter(|(key, _)| key.starts_with(&fee_prefix)),
-                ) {
-                    startup_issues.push(format!("手续费制度校验失败:{reason}"));
-                }
-                let reference = if state.is_frozen() {
-                    crate::guard::cid_lifecycle::GenesisReference::from_frozen(state)
-                } else {
-                    crate::guard::cid_lifecycle::GenesisReference::from_genesis(&keys, &read)
-                };
-                match reference {
-                    Ok(reference) => Some(reference),
-                    Err(reason) => {
-                        startup_issues.push(format!("CID创世基准校验失败:{reason:?}"));
-                        None
-                    }
-                }
-            }
-        };
+        let cid_lifecycle = genesis.as_ref().ok().and_then(|state| state.cid.clone());
         if startup_issues.is_empty() {
             log::info!(target: "node-guard", "节点守卫启动自检通过");
         } else {
@@ -773,7 +889,8 @@ impl<I> NodeGuard<I> {
             &BTreeMap::new(),
             code,
             None,
-        ).map_err(|reason| reason.to_string())?;
+        )
+        .map_err(|reason| reason.to_string())?;
         Ok(())
     }
 
@@ -821,13 +938,22 @@ impl<I> NodeGuard<I> {
     }
 
     /// 对正常执行型区块统一预执行一次，并检查当前已注册的全部节点永久策略。 / Pre-execute the normal execution block once, and check the permanent policies of all currently registered nodes.
-    fn detect_violation(&self, params: &mut BlockImportParams<Block>) -> Result<(bool, Option<sp_core::H256>), String> {
+    fn detect_violation(
+        &self,
+        params: &mut BlockImportParams<Block>,
+    ) -> Result<(bool, Option<sp_core::H256>), String> {
         let mut intrinsic = None;
         let violation = self.check_block_rules(params, true, false, &mut intrinsic)?;
         Ok((violation, intrinsic))
     }
 
-    fn check_block_rules(&self, params: &mut BlockImportParams<Block>, require_user: bool, full_state: bool, intrinsic: &mut Option<sp_core::H256>) -> Result<bool, String> {
+    fn check_block_rules(
+        &self,
+        params: &mut BlockImportParams<Block>,
+        require_user: bool,
+        full_state: bool,
+        intrinsic: &mut Option<sp_core::H256>,
+    ) -> Result<bool, String> {
         let body = params
             .body
             .clone()
@@ -1100,7 +1226,8 @@ impl<I> NodeGuard<I> {
             return Err("CID 生命周期启动基准不可用".into());
         }
 
-        if crate::guard::cid_lifecycle::needs_full_check(&post_delta) || phase_changed || full_state {
+        if crate::guard::cid_lifecycle::needs_full_check(&post_delta) || phase_changed || full_state
+        {
             let Some(cid_lifecycle) = self.cid_lifecycle.as_ref() else {
                 log::error!(
                     target: "node-guard",
@@ -1171,8 +1298,8 @@ impl<I> NodeGuard<I> {
                 return violation();
             }
             if post_delta.contains_key(sp_storage::well_known_keys::CODE) {
-                let candidate_code =
-                    read_post(sp_storage::well_known_keys::CODE).ok_or("runtime 升级后缺少 :code")?;
+                let candidate_code = read_post(sp_storage::well_known_keys::CODE)
+                    .ok_or("runtime 升级后缺少 :code")?;
                 if let Err(reason) = crate::guard::runtime_policy::check_candidate_runtime(
                     &parent_state,
                     parent_hash,
@@ -1190,7 +1317,9 @@ impl<I> NodeGuard<I> {
                         GuardFailure::Violation(_) => violation(),
                         GuardFailure::Unavailable(reason) => Err(reason),
                     };
-                    if matches!(&verdict, Ok(true)) { *intrinsic = Some(sp_crypto_hashing::blake2_256(&candidate_code).into()); }
+                    if matches!(&verdict, Ok(true)) {
+                        *intrinsic = Some(sp_crypto_hashing::blake2_256(&candidate_code).into());
+                    }
                     return verdict;
                 }
             }
@@ -1321,10 +1450,16 @@ where
 
         let verdict = match self.detect_violation(&mut params) {
             Ok((true, intrinsic)) => {
-                remove_rejected_upgrade(&self.client, &params, self.upgrade_rejection.as_ref(), intrinsic,
-                    |prefix| self.check_block_rules(prefix, false, true, &mut None)).await;
+                remove_rejected_upgrade(
+                    &self.client,
+                    &params,
+                    self.upgrade_rejection.as_ref(),
+                    intrinsic,
+                    |prefix| self.check_block_rules(prefix, false, true, &mut None),
+                )
+                .await;
                 Err("节点永久规则明确判定为违规".to_string())
-            },
+            }
             Ok((false, _)) => Ok(()),
             // 沿用现有 fail-closed 口径：无法完成节点规则检查时不导入未经验证的区块。 / Follow the existing fail-closed caliber: do not import unverified blocks when the node rule check cannot be completed.
             Err(reason) => {

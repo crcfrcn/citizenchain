@@ -271,7 +271,7 @@ impl<T: Config> Pallet<T> {
             let mut rows = RoleAssignmentsOf::<T>::default();
             rows.try_push(appointment)
                 .map_err(|_| Error::<T>::TooManyInstitutionAssignments)?;
-            InstitutionRoleAssignments::<T>::insert(&cid, &president, rows);
+            Self::put_role_assignments(&cid, &president, rows);
         }
         crate::pallet::PresidentialOfficeInitialized::<T>::put(true);
         Ok(())
