@@ -28,7 +28,10 @@
       "@citizenchain/onstate-platform/codes/identityCid": [
         "../../src/frontend/index.ts"
       ],
-      "@citizenchain/onstate-platform/http": [
+      "@citizenchain/onstate-platform/controls/cardStyles": [
+      "../../src/frontend/index.ts"
+    ],
+    "@citizenchain/onstate-platform/http": [
         "../../src/frontend/index.ts"
       ],
       "@citizenchain/onstate-platform/institutions/AssignmentsView": [

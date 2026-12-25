@@ -4,6 +4,8 @@ import {useTranslation} from 'react-i18next';
 
 import { IdentityCidText } from '../client/identityCid';
 import { institutionReadApi } from "../institution/api";
+import { OffbankSettings } from "./settings";
+import { offbankApi } from "./api";
 import { OffbankAddPage } from "./register";
 import { OffbankInstitutionDetailPage } from "../institution/institution-detail";
 import { OtherAccountsListPage } from "../institution/other-accounts";
@@ -61,6 +63,13 @@ export function OffbankSection() {
   }, []);
 
   const [adding,setAdding] = useState<{cid?:string}|null>(null);
+  const [settingsCid,setSettingsCid]=useState<string|null>(null);
+  const [setting,setSetting]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    offbankApi.settingsCid().then(cid=>{if(live)setSettingsCid(cid);}).catch(()=>{});
+    return ()=>{live=false;};
+  },[view]);
   const goAdd = useCallback(() => setAdding({}), []);
 
   const goInstitutionDetail = useCallback((cidNumber: string, fullName?: string) => {
@@ -73,10 +82,15 @@ export function OffbankSection() {
 
   return (
     <div className="governance-section offbank-section">
+      {setting&&settingsCid ? <OffbankSettings cid={settingsCid} onBack={()=>setSetting(false)}/> : <>
+      {settingsCid&&view.kind!=='empty'&&<div className="offbank-settings-shortcut">
+        <button type="button" onClick={()=>setSetting(true)}>设置</button>
+      </div>}
       {view.kind === 'empty' && (
         <EmptyView
           knownCids={knownCids}
           onAdd={goAdd}
+          onSettings={settingsCid?()=>setSetting(true):undefined}
           onOpen={(s) => goInstitutionDetail(s.cidNumber, s.fullName)}
         />
       )}
@@ -126,6 +140,7 @@ export function OffbankSection() {
           goInstitutionDetail(candidate.cidNumber,candidate.fullName || candidate.cidNumber);
           setAdding(null);
         }}/>}
+      </>}
     </div>
   );
 }
@@ -139,10 +154,12 @@ export function OffbankSection() {
 function EmptyView({
   knownCids: initialKnown,
   onAdd,
+  onSettings,
   onOpen,
 }: {
   knownCids: KnownCidEntry[];
   onAdd: () => void;
+  onSettings?: () => void;
   onOpen: (entry: KnownCidEntry) => void;
 }) {
   useTranslation();
@@ -176,7 +193,10 @@ function EmptyView({
     <>
       <div className="institution-list-header">
         <h2>{t("清算行")}</h2>
-        <button className="primary-button" onClick={onAdd}>{t("+ 添加清算行")}</button>
+        <div>
+          <button className="primary-button" onClick={onAdd}>{t("+ 添加清算行")}</button>
+          {onSettings&&<button type="button" onClick={onSettings}>设置</button>}
+        </div>
       </div>
       {knownCids.length > 0 && (
         <div className="institution-row-grid">

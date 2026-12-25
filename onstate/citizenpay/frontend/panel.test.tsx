@@ -5,6 +5,7 @@ import { createRoot } from 'react-dom/client';
 import * as signing from '@citizenchain/onstate-platform/qr/useChainSign';
 import * as security from '@citizenchain/onstate-platform/authentication/security';
 import { encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
+import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { CitizenPayPanel, type MerchantRequest } from './panel';
 import { Receipts } from './receipts';
 
@@ -57,6 +58,22 @@ it('本机构普通成员可查看收款码及到账记录', async () => {
     await act(async () => [...element.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === '转账')!.click());
     expect(document.body.textContent).not.toContain('签名发起出款');
     expect(document.body.textContent).not.toContain('签署出款');
+    await act(async () => root.render(<CitizenPayPanel key="framed" accessToken="institution-member"
+      institutionAuth={{ institutionCidNumber: cid, roleCodes: [] } as never} frame={DirectoryCard} />));
+    const frame = element.querySelector('.onstate-directory-card')!;
+    expect(element.querySelectorAll('.onstate-directory-card')).toHaveLength(1);
+    expect(frame.querySelector('.ant-card-head-title')?.textContent).toBe('公民付');
+    const transfer = frame.querySelector<HTMLButtonElement>('.ant-card-extra button[aria-label="转账"]')!;
+    expect(transfer.classList.contains('ant-btn-primary')).toBe(true);
+    expect(transfer.querySelector('.anticon-plus')).not.toBeNull();
+    expect(frame.querySelector('.ant-card-extra input[aria-label="查询收款记录"]')).not.toBeNull();
+    const body = frame.querySelector<HTMLElement>('.ant-card-body')!;
+    expect([body.style.paddingLeft, body.style.paddingRight, body.style.paddingBottom]).toEqual(['24px', '24px', '24px']);
+    expect(body.querySelector('button[aria-label="公民付收款码"]')).not.toBeNull();
+    expect(body.textContent).toContain('101 分');
+    await act(async () => transfer.click());
+    expect(document.body.textContent).toContain('机构公民付出款');
+    expect(document.body.textContent).not.toContain('签名发起出款');
   } finally {
     await act(async () => root.unmount());
     element.remove();

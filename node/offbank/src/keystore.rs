@@ -77,97 +77,31 @@ use nodeon::offbank::verify;
 /// 由启动方显式提供一次，禁止 Debug、序列化或复制口令及子账户材料。
 pub struct Access {
     password: Zeroizing<String>,
-    action: Action,
-}
-
-enum Action {
-    Unlock,
-    Import {
-        algorithm: u8,
-        child: Seed,
-    },
-    Rotate {
-        algorithm: u8,
-        child: Seed,
-        next: Zeroizing<String>,
-    },
-    Remove,
 }
 
 impl Access {
-    pub(crate) fn management(&self) -> bool {
-        !matches!(self.action, Action::Unlock)
-    }
-    pub(crate) fn removal(&self) -> bool {
-        matches!(self.action, Action::Remove)
-    }
-    pub fn read(action: Option<&str>, mut input: impl std::io::BufRead) -> Result<Self, String> {
+    /// 命令行只保留解锁，首次设置与更换统一走本机设置入口。
+    pub fn read(mut input: impl std::io::BufRead) -> Result<Self, String> {
         use std::io::{BufRead, Read};
-        let mut line = || -> Result<Zeroizing<String>, String> {
-            let mut value = Zeroizing::new(String::with_capacity(4097));
-            input
-                .by_ref()
-                .take(4097)
-                .read_line(&mut value)
-                .map_err(|_| "岗位凭据读取失败")?;
-            if value.len() > 4096 {
-                return Err("岗位凭据过长".into());
-            }
-            if value.ends_with('\n') {
-                value.pop();
-            }
-            if value.ends_with('\r') {
-                value.pop();
-            }
-            if value.is_empty() {
-                return Err("岗位凭据不能为空".into());
-            }
-            Ok(value)
-        };
-        let password = line()?;
-        let action = match action {
-            None => Action::Unlock,
-            Some("remove") => Action::Remove,
-            Some(name) => {
-                let algorithm = match name {
-                    "import-sr25519" | "rotate-sr25519" => runtime::extrinsic::SR25519_ALGORITHM,
-                    "import-ml-dsa-65" | "rotate-ml-dsa-65" => runtime::extrinsic::MLDSA65_ALGORITHM,
-                    _ => return Err("无效岗位密钥操作".into()),
-                };
-                let next = if name.starts_with("rotate-") {
-                    Some(line()?)
-                } else {
-                    None
-                };
-                let raw = line()?;
-                let mut child = Zeroizing::new([0u8; 32]);
-                hex::decode_to_slice(raw.as_bytes(), child.as_mut()).map_err(|_| "子账户材料无效")?;
-                if *child == [0; 32] {
-                    return Err("子账户材料无效".into());
-                }
-                match next {
-                    Some(next) => Action::Rotate {
-                        algorithm,
-                        child,
-                        next,
-                    },
-                    None => Action::Import { algorithm, child },
-                }
-            }
-        };
-        Ok(Self { password, action })
+        let mut value = Zeroizing::new(String::with_capacity(4097));
+        input.by_ref().take(4097).read_line(&mut value).map_err(|_| "岗位口令读取失败")?;
+        if value.len()>4096 {return Err("岗位口令过长".into());}
+        if value.ends_with('\n'){value.pop();}
+        if value.ends_with('\r'){value.pop();}
+        if value.is_empty(){return Err("岗位口令不能为空".into());}
+        Ok(Self{password:value})
     }
 }
 
 #[derive(Serialize, Deserialize, Encode, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
-struct Binding {
+pub(crate) struct Binding {
     genesis: [u8; 32],
     cid: String,
     role: String,
     registration: [u8; 32],
     algorithm: u8,
-    signer: [u8; 32],
+    pub(crate) signer: [u8; 32],
 }
 impl Binding {
     fn aad(&self) -> Vec<u8> {
@@ -183,10 +117,78 @@ impl Binding {
 
 #[derive(Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Record {
-    binding: Binding,
+pub(crate) struct Record {
+    pub(crate) binding: Binding,
     protected: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    transition: Option<Transition>,
 }
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+enum Transition {
+    Staged { next: Box<Record>, expires: u64 },
+    Retiring {
+        previous: Box<Record>,
+        #[serde(default)]
+        confirmation: Option<Confirmation>,
+    },
+}
+
+/// 本地接管凭据绑定实际新签名钱包及前一代记录。
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Confirmation {
+    nonce: [u8;32],
+    signature: Vec<u8>,
+}
+
+impl Confirmation {
+    fn digest(nonce:[u8;32], next:&Binding, previous:Option<&Binding>) -> [u8;32] {
+        sp_io::hashing::blake2_256(&(b"offbank/local-key-takeover/v1",next,previous,nonce).encode())
+    }
+
+    fn verify(&self,next:&Binding,previous:Option<&Binding>)->bool {
+        nodeon::offbank::verify(&AccountId32::new(next.signer),
+            &Self::digest(self.nonce,next,previous),&self.signature)
+    }
+
+    fn sign(next:&Binding,previous:Option<&Binding>,
+        sign:impl FnOnce(&[u8;32])->Result<Vec<u8>,String>) -> Result<Self,String> {
+        let nonce=rand::random::<[u8;32]>();
+        let confirmation=Self{nonce,signature:sign(&Self::digest(nonce,next,previous))?};
+        if !confirmation.verify(next,previous){return Err("新钱包本地接管签名无效".into());}
+        Ok(confirmation)
+    }
+}
+
+impl Record {
+    /// 没有有效本地接管签名的记录不能在重启后选择新钱包。
+    fn confirmed_or_previous(mut self) -> Self {
+        self.transition=match self.transition.take() {
+            Some(Transition::Retiring{previous,confirmation})=>{
+                if !confirmation.as_ref().is_some_and(|proof|proof.verify(&self.binding,Some(&previous.binding))) {
+                    return previous.confirmed_or_previous();
+                }
+                Some(Transition::Retiring{previous,confirmation})
+            }
+            other=>other,
+        };
+        self
+    }
+
+    pub(crate) fn pending(&self, now:u64) -> Option<[u8;32]> {
+        match &self.transition {
+            Some(Transition::Staged{next,expires}) if *expires>now => Some(next.binding.signer),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn retiring(&self) -> bool {
+        matches!(self.transition, Some(Transition::Retiring{..}))
+    }
+}
+
 
 fn cipher(password: &str, salt: &[u8]) -> Result<Aes256Gcm, String> {
     if password.is_empty() {
@@ -246,115 +248,174 @@ pub(crate) struct OffbankKeystore<'a> {
 }
 
 impl OffbankKeystore<'_> {
-    /// 轮换须先验证原口令，再核对新签名人的链上岗位。管理操作不自动开放资金入口。
-    pub fn apply(
+    pub(crate) fn record(&self) -> Result<Option<Record>,String> {
+        let Some(text)=security::read_text(&self.base.join(FILE))? else {return Ok(None);};
+        let record:Record=serde_json::from_str(&text).map_err(|_|"岗位凭据记录损坏")?;
+        Ok(Some(record.confirmed_or_previous()))
+    }
+
+    fn write(&self, record:&Record) -> Result<(),String> {
+        let text=serde_json::to_string(record).map_err(|_|"岗位凭据编码失败")?;
+        security::write_secret_text_atomic(&self.base.join(FILE),&text)
+    }
+
+    /// 候选先在本机密封并复核；首次设置只在完成接管确认后落盘。
+    pub(crate) fn candidate(&self,
+        (key,algorithm,child,password):(SigningKey,u8,Seed,Zeroizing<String>),
+    ) -> Result<(SigningKey,Record),String> {
+        let binding=Binding{genesis:self.genesis.0,cid:self.cid.into(),role:self.role.into(),
+            registration:self.registration,algorithm,signer:key.account().into()};
+        let protected=platform::seal(&binding.label(),&encrypt(&binding,&password,&child)?)?;
+        let record=Record{binding,protected,transition:None};
+        if *record.unlock(&password)?!=*child {return Err("新凭据复核失败".into());}
+        Ok((key,record))
+    }
+
+    fn matches(&self,record:&Record)->bool {
+        record.binding.genesis==self.genesis.0 && record.binding.registration==self.registration &&
+            record.binding.cid==self.cid && record.binding.role==self.role && record.transition.is_none()
+    }
+
+    /// 暂存更换只附加候选，旧签名钱包仍是唯一可解锁的凭据。
+    pub(crate) fn stage(&self, expected:[u8;32], next:Record, expires:u64) -> Result<(),String> {
+        let mut old=self.record()?.ok_or("缺少原签名钱包")?;
+        if old.binding.signer!=expected || old.binding.genesis!=self.genesis.0 || old.binding.cid!=self.cid {
+            return Err("当前签名钱包或归属已变化".into());
+        }
+        if old.retiring(){return Err("上次更换的旧凭据尚未回收".into());}
+        if !self.matches(&next) || next.binding.signer==expected {
+            return Err("候选钱包或登记不符".into());
+        }
+        old.transition=Some(Transition::Staged{next:Box::new(next),expires});
+        self.write(&old)
+    }
+
+    pub(crate) fn install(&self, next:Record, signer:[u8;32], expires:u64,
+        now:impl Fn()->Result<u64,String>, sign:impl FnOnce(&[u8;32])->Result<Vec<u8>,String>,
+    ) -> Result<(),String> {
+        if self.record()?.is_some() || !self.matches(&next) || next.binding.signer!=signer {
+            return Err("已有签名钱包或登记已变化".into());
+        }
+        if expires<=now()? {return Err("首次设置已过期".into());}
+        Confirmation::sign(&next.binding,None,sign)?;
+        if expires<=now()? {return Err("首次设置已过期".into());}
+        self.write(&next)
+    }
+
+    /// 预检失败或启动中断时只丢弃候选，绝不解封或回收原钱包。
+    pub(crate) fn discard_staged(&self) -> Result<(),String> {
+        if let Some(mut current)=self.record()? {
+            if matches!(current.transition,Some(Transition::Staged{..})) {
+                current.transition=None;
+                self.write(&current)?;
+            }
+        }
+        Ok(())
+    }
+
+    /// 调用方持有交接锁。签名确认和第二次期限检查通过前，磁盘仍指向旧凭据。
+    pub(crate) fn promote(&self, old:[u8;32], signer:[u8;32],
+        now:impl Fn()->Result<u64,String>, sign:impl FnOnce(&[u8;32])->Result<Vec<u8>,String>,
+    ) -> Result<(),String> {
+        let mut current=self.record()?.ok_or("缺少原签名钱包")?;
+        let Some(Transition::Staged{mut next,expires})=current.transition.take()
+        else {return Err("没有待接管签名钱包".into());};
+        if current.binding.signer!=old || next.binding.signer!=signer || !self.matches(&next) {
+            return Err("签名钱包或登记状态已变化".into());
+        }
+        if expires<=now()? {return Err("更换授权已过期".into());}
+        let confirmation=Confirmation::sign(&next.binding,Some(&current.binding),sign)?;
+        if expires<=now()? {return Err("本地接管确认期间更换授权已过期".into());}
+        next.transition=Some(Transition::Retiring{previous:Box::new(current),confirmation:Some(confirmation)});
+        self.write(&next)
+    }
+
+    /// 仅已上线的新签名器能签署这个本机回收挑战。
+    pub(crate) fn finish_retirement(&self, signer:&AccountId32,
+        sign:impl FnOnce(&[u8;32])->Result<Vec<u8>,String>) -> Result<(),String> {
+        let Some(mut current)=self.record()? else {return Ok(());};
+        let Some(Transition::Retiring{previous,..})=current.transition.take() else {return Ok(());};
+        if AccountId32::new(current.binding.signer)!=*signer ||
+            current.binding.genesis!=self.genesis.0 || current.binding.registration!=self.registration ||
+            current.binding.cid!=self.cid || current.binding.role!=self.role {
+            return Err("仅已接管的新签名钱包可以回收旧凭据".into());
+        }
+        let digest=sp_io::hashing::blake2_256(&(b"offbank/local-key-retire/v1", &current.binding,
+            &previous.binding,rand::random::<[u8;32]>()).encode());
+        if !nodeon::offbank::verify(signer,&digest,&sign(&digest)?) {
+            return Err("新钱包本地回收签名无效".into());
+        }
+        platform::retire_previous(&previous.binding.label(),&previous.protected)?;
+        self.write(&current)
+    }
+
+    pub(crate) fn apply(
         &self,
         access: Access,
         authorize: impl Fn(&SigningKey) -> Result<(), String>,
     ) -> Result<Option<SigningKey>, String> {
-        let path = self.base.join(FILE);
-        if self.cid.is_empty() || self.role.trim().is_empty() || self.role.trim() != self.role {
-            return Err("岗位身份无效".into());
+        let record=self.record()?.ok_or("未配置岗位凭据")?;
+        let binding=&record.binding;
+        if binding.genesis!=self.genesis.0 || binding.cid!=self.cid || binding.role!=self.role
+            || binding.registration!=self.registration {
+            return Err("岗位凭据归属或登记不符".into());
         }
-        let old = security::read_text(&path)?
-            .map(|text| serde_json::from_str::<Record>(&text))
-            .transpose()
-            .map_err(|_| "岗位凭据记录损坏")?;
-        let Access { password, action } = access;
-        if let Some(record) = &old {
-            let b = &record.binding;
-            if b.genesis != self.genesis.0 || b.cid != self.cid || b.role != self.role {
-                return Err("岗位凭据归属不符".into());
-            }
-            if matches!(action, Action::Import { .. }) {
-                return Err("已有岗位凭据，请显式轮换".into());
-            }
-            let child = record.unlock(&password)?;
-            match action {
-                Action::Unlock => {
-                    if b.registration != self.registration {
-                        return Err("登记已变化，请显式轮换".into());
-                    }
-                    let key = SigningKey::from_child(b.algorithm, child)?;
-                    if key.account() != AccountId32::new(b.signer) {
-                        return Err("签名账户不符".into());
-                    }
-                    authorize(&key)?;
-                    return Ok(Some(key));
-                }
-                Action::Remove => {
-                    platform::retire(&record.protected)?;
-                    std::fs::remove_file(&path).map_err(|_| "岗位凭据记录移除失败")?;
-                    return Ok(None);
-                }
-                _ => {}
-            }
-        }
-        let (algorithm, child, password) = match action {
-            Action::Import { algorithm, child } => (algorithm, child, password),
-            Action::Rotate {
-                algorithm,
-                child,
-                next,
-            } if old.is_some() => (algorithm, child, next),
-            _ => return Err("未配置岗位凭据".into()),
-        };
-        let key = SigningKey::from_child(algorithm, child.clone())?;
+        let key=SigningKey::from_child(binding.algorithm,record.unlock(&access.password)?)?;
+        if key.account()!=AccountId32::new(binding.signer){return Err("签名账户不符".into());}
         authorize(&key)?;
-        let binding = Binding {
-            genesis: self.genesis.0,
-            cid: self.cid.to_owned(),
-            role: self.role.to_owned(),
-            registration: self.registration,
-            algorithm,
-            signer: key.account().into(),
-        };
-        let sealed = encrypt(&binding, &password, &child)?;
-        let protected = platform::seal(&binding.label(), &sealed)?;
-        let record = Record { binding, protected };
-        let result = (|| -> Result<(), String> {
-            let restored = record.unlock(&password)?;
-            if *restored != *child {
-                return Err("系统凭据复核失败".into());
-            }
-            authorize(&key)?;
-            let text = serde_json::to_string(&record).map_err(|_| "岗位凭据编码失败")?;
-            security::write_secret_text_atomic(&path, &text)
-        })();
-        if let Err(e) = result {
-            platform::retire(&record.protected)?;
-            return Err(e);
-        }
-        if let Some(previous) = old {
-            platform::retire(&previous.protected).map_err(|_| "新岗位凭据已保存，旧系统凭据回收失败")?;
-        }
-        Ok(None)
+        Ok(Some(key))
     }
 }
 
 #[cfg(target_os = "macos")]
 mod platform {
     use super::*;
-    use security_framework::passwords::{
-        delete_generic_password, get_generic_password, set_generic_password,
-    };
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    use security_framework::passwords::{delete_generic_password,get_generic_password,set_generic_password};
     const SERVICE: &str = "citizenchain.offbank.signing";
-    pub(super) fn seal(name: &str, bytes: &[u8]) -> Result<String, String> {
-        let slot = format!("{name}-{}", hex::encode(rand::random::<[u8; 16]>()));
-        set_generic_password(SERVICE, &slot, bytes).map_err(|_| "清算岗位钥匙串写入失败")?;
-        Ok(slot)
+    const WRAPPER: &str = "node-record-wrap-v1";
+
+    fn wrapper(allow_create:bool) -> Result<Aes256Gcm,String> {
+        let key=match get_generic_password(SERVICE,WRAPPER) {
+            Ok(key)=>Zeroizing::new(key),
+            // 只在明确没有该项时生成包装密钥；拒绝覆写不可访问的凭据。
+            Err(e) if allow_create&&e.code()==-25300=>{
+                let key=Zeroizing::new(rand::random::<[u8;32]>().to_vec());
+                set_generic_password(SERVICE,WRAPPER,&key).map_err(|_|"岗位系统保护不可用")?;
+                key
+            }
+            Err(_)=>return Err("岗位系统保护不可用".into()),
+        };
+        Aes256Gcm::new_from_slice(&key).map_err(|_|"岗位保护密钥无效".into())
     }
-    pub(super) fn open(name: &str, slot: &str) -> Result<Secret, String> {
-        if !slot.starts_with(&format!("{name}-")) {
-            return Err("岗位钥匙串归属错误".into());
+
+    // 系统凭据库保存包装密钥；钱包只存在于单一原子替换的加密记录内。
+    pub(super) fn seal(name:&str, bytes:&[u8])->Result<String,String>{
+        let nonce=rand::random::<[u8;12]>();
+        let mut out=Zeroizing::new(bytes.to_vec());
+        let tag=wrapper(true)?.encrypt_in_place_detached(Nonce::from_slice(&nonce),name.as_bytes(),out.as_mut())
+            .map_err(|_|"系统凭据封装失败")?;
+        Ok(STANDARD.encode([nonce.as_slice(),out.as_slice(),tag.as_slice()].concat()))
+    }
+    pub(super) fn open(name:&str,value:&str)->Result<Secret,String>{
+        let mut bytes=Zeroizing::new(STANDARD.decode(value).map_err(|_|"密文错误")?);
+        if bytes.len()!=104{return Err("岗位系统凭据长度无效".into());}
+        let (nonce,body)=bytes.split_at_mut(12);
+        let (data,tag)=body.split_at_mut(76);
+        wrapper(false)?.decrypt_in_place_detached(Nonce::from_slice(nonce),name.as_bytes(),data,Tag::from_slice(tag))
+            .map_err(|_|"岗位系统凭据归属错误")?;
+        Ok(Zeroizing::new(data.to_vec()))
+    }
+    pub(super) fn retire_previous(label:&str,value:&str)->Result<(),String>{
+        let Some(index)=value.strip_prefix(&format!("{label}-")) else {return Ok(());};
+        if index.len()!=32 || !index.bytes().all(|b|b.is_ascii_hexdigit()) {return Err("旧凭据引用异常".into());}
+        match delete_generic_password(SERVICE,value) {
+            Ok(())=>Ok(()),
+            Err(e) if e.code()==-25300=>Ok(()),
+            Err(_)=>Err("旧凭据回收失败".into()),
         }
-        get_generic_password(SERVICE, slot)
-            .map(Zeroizing::new)
-            .map_err(|_| "岗位钥匙串不可用".into())
     }
-    pub(super) fn retire(slot: &str) -> Result<(), String> {
-        delete_generic_password(SERVICE, slot).map_err(|_| "旧岗位钥匙串记录未能清除".into())
-    }
+
 }
 #[cfg(target_os = "windows")]
 mod platform {
@@ -419,11 +480,10 @@ mod platform {
     pub(super) fn seal(name: &str, key: &[u8]) -> Result<String, String> {
         Ok(STANDARD.encode(protect(name, key, true)?.as_slice()))
     }
+    pub(super) fn retire_previous(_: &str, _: &str)->Result<(),String>{Ok(())}
+
     pub(super) fn open(name: &str, value: &str) -> Result<Secret, String> {
         protect(name, &STANDARD.decode(value).map_err(|_| "密文错误")?, false)
-    }
-    pub(super) fn retire(_: &str) -> Result<(), String> {
-        Ok(())
     }
 }
 
@@ -466,11 +526,10 @@ mod platform {
     pub(super) fn seal(name: &str, key: &[u8]) -> Result<String, String> {
         Ok(STANDARD.encode(transform(name, key, "encrypt")?.as_slice()))
     }
+    pub(super) fn retire_previous(_: &str, _: &str)->Result<(),String>{Ok(())}
+
     pub(super) fn open(name: &str, value: &str) -> Result<Secret, String> {
         transform(name, &STANDARD.decode(value).map_err(|_| "密文错误")?, "decrypt")
-    }
-    pub(super) fn retire(_: &str) -> Result<(), String> {
-        Ok(())
     }
 }
 

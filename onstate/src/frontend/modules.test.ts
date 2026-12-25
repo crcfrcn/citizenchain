@@ -52,21 +52,37 @@ describe('模块前端装载与重启边界', () => {
       }));
       return new Response(JSON.stringify({ code: 0, data: { modules: wire } }));
     });
-    const loader = { ...await import('./modules'), ...await import('../../../node/frontend/on/http') };
+    const loader = { ...await import('../../../node/frontend/on/http'), ...await import('./modules') };
     return { loader, fetcher, elements, views,
       reports: () => fetcher.mock.calls.filter(([url]) => url === '/api/client-diagnostics/module-load').map(([, init]) => JSON.parse(String(init?.body))),
       healthAttempts: () => healthAttempts, dispose: () => { fetcher.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); } };
   }
 
-  it('公民付清单 404 后可重新装载，不重复加载已就绪的资源', async () => {
-    const context = await fixture([{ ...asset('citizenpay'), exports: ['CitizenPayPanel'] }], { firstStatus: 404 });
+  it('模块清单 404 后合并并发重试，不重复加载已就绪的资源', async () => {
+    const context = await fixture([asset('example')], { firstStatus: 404 });
+    const load = (retry = false) => context.loader.loadModuleView('/api/fixture/manifest', 'example', 'Workspace', retry);
     try {
-      await expect(context.loader.loadApplicationCitizenPayPanel()).rejects.toThrow('404');
+      await expect(load()).rejects.toThrow('404');
       expect(context.elements).toHaveLength(0);
-      await expect(context.loader.loadApplicationCitizenPayPanel(true)).resolves.toBe(context.views.citizenpay);
-      await expect(context.loader.loadApplicationCitizenPayPanel()).resolves.toBe(context.views.citizenpay);
+      await expect(Promise.all([load(true), load(true)])).resolves.toEqual([context.views.example, context.views.example]);
+      await expect(load()).resolves.toBe(context.views.example);
       expect(context.healthAttempts()).toBe(2);
       expect(context.elements).toHaveLength(2);
+    } finally { context.dispose(); }
+  });
+
+  it('模块资源装载失败后可重试，失败节点不留在页面', async () => {
+    const options = { badStyle: 'example' };
+    const context = await fixture([asset('example')], options);
+    const load = (retry = false) => context.loader.loadModuleView('/api/fixture/manifest', 'example', 'Workspace', retry);
+    try {
+      await expect(load()).rejects.toThrow('样式装载失败');
+      expect(context.elements).toHaveLength(2);
+      expect(context.elements.every(element => element.removed)).toBe(true);
+      options.badStyle = '';
+      await expect(load(true)).resolves.toBe(context.views.example);
+      expect(context.elements.filter(element => !element.removed)).toHaveLength(2);
+      expect(context.healthAttempts()).toBe(2);
     } finally { context.dispose(); }
   });
 
@@ -285,7 +301,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   let stored = '';
   vi.stubGlobal('sessionStorage', { getItem: () => stored || null, setItem: (_key: string, value: string) => { stored = value; }, removeItem: () => { stored = ''; } });
   try {
-    const loader = { ...await import('./modules'), ...await import('../../../node/frontend/on/http') };
+    const loader = await import('./modules');
     await loader.initializeModules();
     for (const asset of assets) {
       for (const name of asset.exports) expect(typeof loader.moduleView(asset.id, name)).toBe('function');

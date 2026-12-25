@@ -47,6 +47,19 @@ export function OffbankHttps({ cid, domain, port, onRestore, registrationStatus 
   const [pending, setPending] = useState<HttpsAction>();
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState('');
+  const certificate = useRef<HTMLTextAreaElement>(null);
+  const privateKey = useRef<HTMLInputElement>(null);
+  const certificateFile = useRef<HTMLInputElement>(null);
+  const privateFile = useRef<HTMLInputElement>(null);
+  async function loadCredential(file:File|undefined,isPrivate:boolean) {
+    if(!file)return;
+    if(file.size>(isPrivate?131072:262144)) {setFeedback('文件过长');return;}
+    try{
+      const value=await file.text();
+      if(isPrivate&&privateKey.current)privateKey.current.value='pem-base64:'+btoa(value);
+      if(!isPrivate&&certificate.current)certificate.current.value=value;
+    }catch{setFeedback('证书或私钥文件读取失败');}
+  }
   const refresh = async (action?: HttpsAction) => {
     if (busy) return;
     setBusy(true);
@@ -54,14 +67,19 @@ export function OffbankHttps({ cid, domain, port, onRestore, registrationStatus 
     setFeedback('');
     try {
       const origin = action === 'keychain';
-      const host = origin ? 'offbanks.crcfrcn.com' : status?.domain || (onRestore ? domain : localDomain).trim();
-      const publicPort = origin ? 443 : status?.domain ? status.port : onRestore ? port : Number(localPort);
-      const enabled = action === 'stop' ? false : origin || action === 'start' || !!status?.enabled;
+      const host = origin ? 'offbanks.crcfrcn.com' : action === 'server' && onRestore ? domain.trim() : status?.domain || (onRestore ? domain : localDomain).trim();
+      const publicPort = origin ? 443 : action === 'server' && onRestore ? port : status?.domain ? status.port : onRestore ? port : Number(localPort);
+      const enabled = action === 'stop' ? false : origin || action === 'server' || action === 'start' || !!status?.enabled;
       if (action && (!host || !validOffbankPort(publicPort))) {
         throw Error('请填写公网域名及有效端口');
       }
+      const entered = action === 'server' ? {
+        ...(certificate.current?.value ? {certificate:certificate.current.value} : {}),
+        ...(privateKey.current?.value ? {privateKey:privateKey.current.value} : {}),
+      } : {};
+      if (privateKey.current) privateKey.current.value='';
       const current = action
-        ? await offbankApi.configureHttps({ cid, domain: host, port: publicPort, listen: origin ? '127.0.0.1:8443' : listen.trim(), enabled, action })
+        ? await offbankApi.configureHttps({ cid, domain: host, port: publicPort, listen: origin ? '127.0.0.1:8443' : listen.trim(), enabled, action, ...entered })
         : await offbankApi.httpsStatus(cid);
       setStatus(current);
       setListen(current.listen);
@@ -103,20 +121,34 @@ export function OffbankHttps({ cid, domain, port, onRestore, registrationStatus 
     status?.running ? (status.funds ? '资金服务可用' : '仅身份自测') :
     status?.enabled ? 'HTTPS 启动失败' : inRegistration || !status?.domain ? 'HTTPS未启动' : 'HTTPS 已停止';
   return <fieldset disabled={busy} className="form-group">
+    <div className="offbank-registration-grid">
+      <div><label>HTTPS 证书<textarea ref={certificate} rows={2} spellCheck={false} autoComplete="off"/></label>
+        <input hidden ref={certificateFile} type="file" accept=".pem,.crt" onChange={e=>{void loadCredential(e.target.files?.[0],false);e.target.value='';}}/>
+        <button type="button" onClick={()=>certificateFile.current?.click()}>上传证书</button></div>
+      <div><label>HTTPS 私钥<input ref={privateKey} type="password" autoComplete="off" spellCheck={false}
+        onPaste={event=>{
+          const pem=event.clipboardData.getData('text');
+          if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(pem)) {
+            event.preventDefault();
+            // 单行密码框不保留换行，用编码标记原文交给本机原生端。
+            try {event.currentTarget.value='pem-base64:'+btoa(pem);} catch {setFeedback('私钥必须是 PEM 文本');}
+          }
+        }}/></label>
+        <input hidden ref={privateFile} type="file" accept=".pem,.key" onChange={e=>{void loadCredential(e.target.files?.[0],true);e.target.value='';}}/>
+        <button type="button" onClick={()=>privateFile.current?.click()}>上传私钥</button></div>
+    </div>
+    <button type="button" onClick={()=>refresh('server')}>保存 HTTPS 身份</button>
     {registrationStatus && <OffbankRegistrationStatus {...registrationStatus} status={statusText}/>}
     <button type="button" onClick={() => refresh()}>{status ? '刷新 HTTPS 状态' : '清算行 HTTPS 设置'}</button>
     {status && <>
       {!inRegistration && <p>{status.running || status.domain ? statusText : '未关联机构'}</p>}
       {status.keychain && !status.domain &&
         <button type="button" onClick={() => refresh('keychain')}>关联机构并启动 HTTPS</button>}
-      {!status.keychain && <>
-        {!onRestore && !status.domain && <>
+      {!onRestore && !status.domain && <>
           <label>公网域名<input value={localDomain} onChange={e => setLocalDomain(e.target.value)}/></label>
           <label>公网端口<input type="number" min={443} max={65535} value={localPort} onChange={e => setLocalPort(e.target.value)}/></label>
-        </>}
-        <label>本机监听地址<input value={listen} onChange={e => setListen(e.target.value)}/></label>
-        <button type="button" onClick={() => refresh('server')}>导入服务端证书和私钥</button>
       </>}
+      {!inRegistration && <label>本机监听地址<input value={listen} onChange={e => setListen(e.target.value)}/></label>}
       {status.domain && <>
         {!status.running && <button type="button" onClick={() => refresh('start')}>启动 HTTPS</button>}
         {(status.running || status.enabled) && <button type="button" onClick={() => refresh('stop')}>停止 HTTPS</button>}

@@ -4,7 +4,7 @@ import { AuthProvider, useAuthContext } from '../../../node/frontend/on/auth';
 import type { PersonalAuth, PersonalIdentity } from '../../../node/frontend/on/auth';
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
 import { cidTheme, notice } from '../../../node/frontend/on/controls';
-import { loadApplicationCitizenPayPanel } from '../../../node/frontend/on/http';
+import type { CitizenPayLoader } from '../../src/frontend/main';
 
 import { request } from '../../../node/frontend/on/http';
 
@@ -25,18 +25,18 @@ const personalTabs = [
   { key: 'account', title: '公民付' },
 ] as const;
 
-export function PersonalWorkspace({ auth }: { auth: PersonalAuth }) {
+export function PersonalWorkspace({ auth, loadCitizenPay }: { auth: PersonalAuth; loadCitizenPay: CitizenPayLoader }) {
   const [{ active, visited }, setTabs] = useState({
     active: 'receipts' as PayView, visited: new Set<PayView>(['receipts']),
   });
   const [attempt, setAttempt] = useState(0);
   const [content, setContent] = useState<{
-    panel?: Awaited<ReturnType<typeof loadApplicationCitizenPayPanel>>;
+    panel?: Awaited<ReturnType<CitizenPayLoader>>;
     failed?: boolean;
   }>({});
   useEffect(() => {
     let current = true;
-    void loadApplicationCitizenPayPanel(attempt > 0).then(panel => {
+    void loadCitizenPay(attempt > 0).then(panel => {
       if (current) setContent({ panel });
     }).catch(error => {
       if (current) {
@@ -45,7 +45,7 @@ export function PersonalWorkspace({ auth }: { auth: PersonalAuth }) {
       }
     });
     return () => { current = false; };
-  }, [attempt]);
+  }, [attempt, loadCitizenPay]);
   const Panel = content.panel;
 
   const select = (key: PayView) => {
@@ -114,9 +114,9 @@ export function PersonalWorkspace({ auth }: { auth: PersonalAuth }) {
   );
 }
 
-function PersonalLogin() {
+function PersonalLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) {
   // 登录扫码期间预装载公开模块资源，登录后复用同一装载任务。
-  useEffect(() => { void loadApplicationCitizenPayPanel().catch(() => {}); }, []);
+  useEffect(() => { void loadCitizenPay().catch(() => {}); }, [loadCitizenPay]);
   const { personalAuth, setPersonalAuth } = useAuthContext();
   const [header, setHeader] = useState<{ token: string; name: string }>();
   const token = personalAuth?.accessToken;
@@ -164,11 +164,11 @@ function PersonalLogin() {
       </div>
     </header>
     <div style={{ padding: 'clamp(12px, 2vw, 24px)', flex: 1, minHeight: 0, minWidth: 0 }}>
-      <PersonalWorkspace key={personalAuth.accessToken} auth={personalAuth} />
+      <PersonalWorkspace key={personalAuth.accessToken} auth={personalAuth} loadCitizenPay={loadCitizenPay} />
     </div>
   </section></ConfigProvider>;
 }
 
-export function PersonalApplication() {
-  return <AuthProvider personalOnly><PersonalLogin /></AuthProvider>;
+export function PersonalApplication({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) {
+  return <AuthProvider personalOnly><PersonalLogin loadCitizenPay={loadCitizenPay} /></AuthProvider>;
 }

@@ -5,6 +5,9 @@
   ],
   "compilerOptions": {
     "paths": {
+      "language": [
+        "../../../crates/language/src/index.mjs"
+      ],
       "react": [
         "../../private/frontend/node_modules/@types/react/index.d.ts"
       ],

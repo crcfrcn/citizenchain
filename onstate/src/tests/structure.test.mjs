@@ -344,6 +344,21 @@ test('节点共用后端和前端各有独立目录，两产品不引用对方�
  }
 });
 
+test('共用装载器由节点提供，各产品选择清单，各模块消费产品入口',()=>{
+ const owner=layout.frontendLoading;
+ const text=file=>readFileSync(join(root,file),'utf8');
+ assert.match(text(owner.shared),/export async function loadModuleView\b/u);
+ assert.doesNotMatch(text(owner.shared),/['"]\/api\/(?:health['"]|onapp\/)|loadApplicationCitizenPayPanel/u);
+ assert.match(text(owner.state),/loadManifest\('\/api\/health'\)/u);
+ assert.match(text(owner.application),/loadModuleView<CitizenPayProps>\('\/api\/onapp\/citizenpay-manifest', 'citizenpay', 'CitizenPayPanel', retry\)/u);
+ for(const [index,consumer] of owner.applicationConsumers.entries()){
+  const entry=['PersonalApplication','PrivateApplication'][index];
+  assert.match(text(owner.application),new RegExp('<'+entry+' loadCitizenPay=\\{loadCitizenPay\\}','u'));
+  assert.match(text(consumer),/import type \{ CitizenPayLoader \} from '\.\.\/\.\.\/src\/frontend\/main'/u,consumer);
+  assert.doesNotMatch(text(consumer),/\/api\/onapp\/citizenpay-manifest|loadApplicationCitizenPayPanel|loadModuleView/u,consumer);
+ }
+});
+
 test('链上应用消费工作台接口，私权自行装配业务路由',()=>{
  for(const path of ['onapp/src/Cargo.toml','onapp/private/Cargo.toml',
                     'onapp/personal/frontend/package.json','onapp/private/frontend/package.json']){

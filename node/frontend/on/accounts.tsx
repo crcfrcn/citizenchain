@@ -132,6 +132,8 @@ interface Props {
   onCreate?: () => void;
   createDisabled?: boolean;
   beforeList?: ReactNode;
+  afterList?: ReactNode;
+  frame?: typeof DirectoryCard;
 }
 
 const STATUS_LABEL: Record<MultisigChainStatus, string> = {
@@ -156,6 +158,8 @@ export const AccountList: React.FC<Props> = ({
   onCreate,
   createDisabled,
   beforeList,
+  afterList,
+  frame: Frame = DirectoryCard,
 }) => {
   const [search, setSearch] = useState('');
   const [keyword, setKeyword] = useState('');
@@ -229,7 +233,7 @@ export const AccountList: React.FC<Props> = ({
       ) : <span style={{ color: '#999', fontSize: 12 }}>-</span>,
     });
   }
-  return <DirectoryCard title={`账户列表(${accounts.length})`} actions={
+  return <Frame title={`账户列表(${accounts.length})`} actions={
     <DirectorySearch label="查询账户" placeholder="请输入账户名称或地址查询"
       value={search} onChange={setSearch} onSearch={value => { setKeyword(value); pager.first(); }}
       onCreate={onCreate} createDisabled={createDisabled} />
@@ -242,7 +246,8 @@ export const AccountList: React.FC<Props> = ({
     <DirectoryPager page={pager.page} busy={loading} first={pager.first} previous={pager.previous}
       next={offset + size < matches.length ? () => pager.next(offset + size) : undefined} />
     </div>
-  </DirectoryCard>;
+    {afterList}
+  </Frame>;
 };
 
 // 采集自定义账户名称并发起机构账户创建提案。 / Collect custom account names and initiate institutional account creation proposals.
@@ -370,15 +375,17 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
 export type AccountManageSectionProps = {
   auth: AdminAuth;
+  frame?: typeof DirectoryCard;
 };
 
-export function InstitutionCitizenPay({ auth, cidNumber = auth.institutionCidNumber, accounts = [] }: {
+export function InstitutionCitizenPay({ auth, cidNumber = auth.institutionCidNumber, accounts = [], frame: Frame }: {
   auth: AdminAuth;
   cidNumber?: string;
   accounts?: InstitutionAccount[];
+  frame?: typeof DirectoryCard;
 }) {
   const key = `${auth.accessToken}:${auth.roleCodes.join()}:${cidNumber}`;
-  let Panel: React.ComponentType<{ accessToken: string; institutionAuth: AdminAuth }> | undefined;
+  let Panel: React.ComponentType<{ accessToken: string; institutionAuth: AdminAuth; frame?: typeof DirectoryCard }> | undefined;
   if (cidNumber && auth.institutionCidNumber === cidNumber) {
     try {
       Panel = moduleView('citizenpay', 'CitizenPayPanel');
@@ -387,10 +394,11 @@ export function InstitutionCitizenPay({ auth, cidNumber = auth.institutionCidNum
     }
   }
   const account = accounts.find(row => row.cidNumber === cidNumber && row.accountKind === 'pay');
-  if (Panel) return <Panel key={key} accessToken={auth.accessToken} institutionAuth={auth} />;
-  return <Descriptions bordered column={1} items={[
+  if (Panel) return <Panel key={key} accessToken={auth.accessToken} institutionAuth={auth} frame={Frame} />;
+  const details = <Descriptions bordered column={1} items={[
     { key: 'pay', label: '机构公民付账户', children: tryEncodeCc58(account?.accountId) },
   ]} />;
+  return Frame ? <Frame title="公民付">{details}</Frame> : details;
 }
 
 function useAccountProposers(auth: AdminAuth, cidNumber: string) {
@@ -433,7 +441,7 @@ export function InstitutionAccounts({ auth, cidNumber, fullName, accounts, loadi
   </>;
 }
 
-export function AccountManageSection({ auth }: AccountManageSectionProps) {
+export function AccountManageSection({ auth, frame }: AccountManageSectionProps) {
   const [cidNumber, setCidNumber] = useState('');
   const [fullName, setFullName] = useState('');
   const [accounts, setAccounts] = useState<InstitutionAccount[]>([]);
@@ -508,11 +516,7 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
     }
   }
 
-  return (
-    <>
-      <AccountList accounts={accounts} loading={loading} canDelete={proposerRoles.length > 0}
-        onDelete={name => signOperation('close', name)}
-        onCreate={() => setCreateOpen(true)} createDisabled={proposerRoles.length === 0 || busy} />
+  const operationList = <>
       {operations.length > 0 && <Table aria-label="账户操作联署" rowKey="id" pagination={false}
         dataSource={operations} columns={[
           { title: '操作', render: (_, row) => row.kind === 'open' ? '开户' : '注销' },
@@ -522,6 +526,14 @@ export function AccountManageSection({ auth }: AccountManageSectionProps) {
             <Button disabled={busy} onClick={() => void signOperation(row.kind, row.names[0], row.id)}>签署</Button> },
         ]} />}
       {operationCursor && <Button disabled={busy} onClick={() => void loadMoreOperations()}>更多账户联署</Button>}
+    </>;
+  return (
+    <>
+      <AccountList accounts={accounts} loading={loading} canDelete={proposerRoles.length > 0}
+        onDelete={name => signOperation('close', name)}
+        onCreate={() => setCreateOpen(true)} createDisabled={proposerRoles.length === 0 || busy}
+        frame={frame} afterList={frame ? operationList : undefined} />
+      {!frame && operationList}
       <CreateAccountModal
         auth={auth}
         cidNumber={cidNumber}

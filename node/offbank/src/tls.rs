@@ -67,6 +67,9 @@ pub struct Settings {
     pub port: u16,
     pub listen: SocketAddr,
     pub enabled: bool,
+    // 文本仅在本机 IPC 内传入，配置中只持久化证书与系统凭据引用。
+    pub certificate: Option<String>,
+    pub private_key: Option<String>,
     pub action: Action,
 }
 
@@ -697,6 +700,11 @@ fn read_chain(path: &Path) -> Result<Vec<String>> {
 pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Result<Status> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     let _guard = CHANGE.try_lock().map_err(|_| "正在修改清算行设置")?;
+    let entered_key = input.private_key.take().map(Zeroizing::new);
+    let entered_cert = input.certificate.take();
+    if input.action != Action::Server && (entered_key.is_some() || entered_cert.is_some()) {
+        return Err("仅服务端证书导入允许文本凭据".into());
+    }
     let mut old = Profile::load(dir)?;
     match input.action {
         Action::Keychain => {
@@ -757,7 +765,10 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
             if client && old.as_ref().is_none_or(|p| p.roots.is_empty()) {
                 return Err("请先导入服务端证书和客户端信任根".into());
             }
-            let chain = if input.action == Action::Keychain { Vec::new() } else { select_chain(
+            let chain = if let Some(certificate) = entered_cert {
+                if certificate.len() > 262144 { return Err("证书链过长".into()); }
+                certificates(certificate.as_bytes())?
+            } else if input.action == Action::Keychain { Vec::new() } else { select_chain(
                 app,
                 if client {
                     "选择银行间客户端证书"
@@ -771,8 +782,15 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
                 }
                 "cloudflare".to_owned()
             } else {
-                let key = read_private(&pick(app, "选择对应的 PEM 私钥")?)
-                    .map_err(|_| "请检查私钥格式和文件访问权限")?;
+                let key = if let Some(private) = entered_key {
+                    if private.len() > 131072 { return Err("私钥过长".into()); }
+                    if let Some(encoded) = private.strip_prefix("pem-base64:") {
+                        Zeroizing::new(STANDARD.decode(encoded).map_err(|_| "私钥文本编码无效")?)
+                    } else { Zeroizing::new(private.as_bytes().to_vec()) }
+                } else {
+                    read_private(&pick(app, "选择对应的 PEM 私钥")?)
+                        .map_err(|_| "请检查私钥格式和文件访问权限")?
+                };
                 identity(&chain, &key, (!client).then_some(input.domain.as_str()))?;
                 if key
                     .windows(b"BEGIN CERTIFICATE".len())

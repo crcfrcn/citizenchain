@@ -103,3 +103,7 @@
 .offbank-registration-candidate:has(:checked) { outline: 1px solid var(--primary); }
 .offbank-registration-ok { color: var(--success, #218464); margin-inline-start: 5px; }
 @media (max-width: 560px) { .offbank-registration-seats { grid-template-columns: 1fr; } }
+
+/* 文件仅由明确选择触发，不占登记表单输入位置。 */
+.offbank-registration-grid input[hidden] { display: none; }
+.offbank-settings-shortcut { display: flex; justify-content: flex-end; }

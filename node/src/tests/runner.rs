@@ -204,9 +204,8 @@ fn offbank_cli_parses_cid_and_role_without_implicit_credentials() {
     assert!(explicit.offbank_unlock_stdin);
     for action in ["import-sr25519","import-ml-dsa-65","rotate-sr25519","rotate-ml-dsa-65","remove"] {
         assert!(crate::cli::Cli::parse_archive_from(["node","--offbank-key-action",action]).is_err());
-        let parsed=crate::cli::Cli::parse_archive_from(["node","--offbank-cid-number",CID,
-            "--offbank-role-code","LR","--offbank-unlock-stdin","--offbank-key-action",action]).unwrap();
-        assert_eq!(parsed.offbank_key_action.as_deref(),Some(action));
+        assert!(crate::cli::Cli::parse_archive_from(["node","--offbank-cid-number",CID,
+            "--offbank-role-code","LR","--offbank-unlock-stdin","--offbank-key-action",action]).is_err());
     }
     for flag in ["--offbank-cid-number", "--offbank-role-code", "--offbank-password"] {
         assert!(crate::cli::Cli::parse_archive_from(["node", flag]).is_err());

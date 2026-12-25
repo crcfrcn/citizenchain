@@ -16,6 +16,7 @@ export type Result = { cursor:number; state?:'registered'|'updated'|'closed'|'fa
 export type HttpsAction = 'start' | 'stop' | 'reload' | 'server' | 'keychain' | 'trust' | 'client';
 export type HttpsSettings = {
   cid: string; domain: string; port: number; listen: string; enabled: boolean;
+  certificate?: string; privateKey?: string;
 };
 export type HttpsStatus = Omit<HttpsSettings, 'cid'> & {
   client: boolean; trusted: boolean; running: boolean; funds: boolean; keychain: boolean;
@@ -29,7 +30,18 @@ export type SignedRegistration = {
   signNonce:number;signBlockNumber:number;responseJson:string;
 };
 
+export type OffbankKeyStatus = { current:string|null; pending?:string|null; retiring?:boolean; failure?:string|null; cards:{person:string;wallets:string[]}[] };
+export type OffbankKeyRequest = { requestId:string;requestJson:string };
 export const offbankApi = {
+  settingsCid:()=>invoke<string|null>('offbank_settings_cid'),
+  keyStatus:(cid:string)=>invoke<OffbankKeyStatus>('offbank_key_status',{cid}),
+  activateKey:(cid:string,person:string,privateKey:string,password:string)=>
+    invoke<OffbankKeyStatus>('activate_offbank_key',{cid,person,privateKey,password}),
+  prepareKeyChange:(cid:string,author:string,person:string,privateKey:string,password:string)=>
+    invoke<OffbankKeyRequest>('prepare_offbank_key_change',{cid,author,person,privateKey,password}),
+  cancelKeyChange:(requestId:string)=>invoke<void>('cancel_offbank_key_change',{requestId}),
+  confirmKeyChange:(requestId:string,responseJson:string)=>
+    invoke<OffbankKeyStatus>('confirm_offbank_key_change',{requestId,responseJson}),
   findRegistrationCandidates: (wallet:string) =>
     invoke<RegistrationCandidate[]>('find_offbank_registration_candidates',{wallet}),
   quoteRegistration: (amount:string) => invoke<string>('quote_offbank_registration',{amount}),

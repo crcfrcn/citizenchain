@@ -55,6 +55,8 @@
     ]
   },
   "layout": {
+    "titles": ["任免职记录", "公民付", "账户列表(0)", "任职列表", "链上岗位", "本机构信息"],
+    "inset": 24,
     "listTitle": "任职列表",
     "listAction": "任免职",
     "listColumns": [

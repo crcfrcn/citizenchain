@@ -549,6 +549,24 @@
     - amount_yuan
     - governance_detail
 
+- action_key: offbank_key_change
+  action_code: 38
+  action_label_zh: 更换清算行节点签名钱包
+  kind: offbank_sign
+  qr_kind: sign_request
+  pallet:
+  call:
+  decoder: offbank_key_change
+  hash_only_allowed: false
+  signing_category: offbank_auth
+  required_fields:
+    - genesis_hash
+    - actor_cid_number
+    - peer_id
+    - source_account_id
+    - recipient_account_id
+    - governance_detail
+
 - action_key: grandpa_key_approval
   action_code: 30
   action_label_zh: 签署 GRANDPA 密钥更换

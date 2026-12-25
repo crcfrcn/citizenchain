@@ -979,6 +979,8 @@ function PhotoContent({ auth, path, name }: PhotoProps) {
 
 export type OwnInstitutionInfoProps = {
   auth: AdminAuth;
+  frame?: typeof DirectoryCard;
+  children?: React.ReactNode;
 };
 
 const STATUS_LABEL: Record<string, string> = {
@@ -1031,7 +1033,7 @@ function accountText(accountId?: string | null): string {
   return tryEncodeCc58(accountId);
 }
 
-export function OwnInstitutionInfoPanel({ auth }: OwnInstitutionInfoProps) {
+export function OwnInstitutionInfoPanel({ auth, frame: Frame, children }: OwnInstitutionInfoProps) {
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const institutionLabels = useInstitutionCodeLabels();
@@ -1066,9 +1068,7 @@ export function OwnInstitutionInfoPanel({ auth }: OwnInstitutionInfoProps) {
     .join(' / ') || '全国';
 
   // 机构详情来自当前 active binding,不接受前端传入 cid_number,因此这里仅负责展示。 / The details of the institution come from the current active binding, and the front-end input cid_number is not accepted, so it is only responsible for display here.
-  return (
-    <Card title="本机构信息" bordered={false} style={{ background: '#ffffff', borderRadius: 8 }}>
-      <Spin spinning={loading}>
+  const content = <Spin spinning={loading}>
         <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small">
           <Descriptions.Item label="机构全称">
             {displayValue(inst?.fullName ?? auth.shortName)}
@@ -1142,9 +1142,10 @@ export function OwnInstitutionInfoPanel({ auth }: OwnInstitutionInfoProps) {
           ) : null}
           <Descriptions.Item label="创建时间">{displayValue(inst?.createdAt)}</Descriptions.Item>
         </Descriptions>
-      </Spin>
-    </Card>
-  );
+      </Spin>;
+  return Frame
+    ? <Frame title="本机构信息">{content}{children}</Frame>
+    : <Card title="本机构信息" bordered={false} style={{ background: '#ffffff', borderRadius: 8 }}>{content}</Card>;
 }
 
 // 汇总机构治理草稿、当前链状态和提交审阅。 / Summarize the draft of institutional governance, the current chain status and submit for review.
@@ -1822,11 +1823,14 @@ function PermissionSummary({ role, onMore }: { role: GovernanceRole; onMore: () 
     </div>;
 }
 
-export function RolesView(props: GovernanceViewProps) {
+type RolesViewProps = GovernanceViewProps & { frame?: typeof DirectoryCard };
+
+export function RolesView(props: RolesViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
     return <GovernanceTarget props={props} render={cid => <RolesPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${cid}`} {...props} cidNumber={cid}/>} />;
 }
-function RolesPanel(props: GovernanceViewProps) {
+function RolesPanel(props: RolesViewProps) {
+    const Frame = props.frame ?? DirectoryCard;
     const { state, error, loading, reload } = useGovernanceState(props);
     const [query, setQuery] = useState('');
     const [creating, setCreating] = useState(false);
@@ -1847,8 +1851,10 @@ function RolesPanel(props: GovernanceViewProps) {
     const [threshold, setThreshold] = useState<number>();
     const [draft, setDraft] = useState<GovernanceDraft | null>(null);
     const [permissionDetails, setPermissionDetails] = useState<GovernanceRole | null>(null);
-    if (!state)
-        return <GovernanceStatus loading={loading} error={error} reload={reload}/>;
+    if (!state) {
+        const status = <GovernanceStatus loading={loading} error={error} reload={reload}/>;
+        return props.frame ? <Frame title="岗位管理">{status}</Frame> : status;
+    }
     const own = props.auth.institutionCidNumber === state.cidNumber;
     const presidential = !own && !!state.presidentialReview;
     const writeReview = own ? state.configurationReview : state.presidentialReview;
@@ -1896,12 +1902,13 @@ function RolesPanel(props: GovernanceViewProps) {
         } catch (error) { notice.error(error, '岗位校验失败'); }
     };
     if (roleSource === 'local' && props.auth.institutionCidNumber === props.cidNumber) {
+        const back = <Button onClick={() => { setRoleSource('chain'); setLocalCreate(false); }}>查看链上岗位</Button>;
+        if (props.frame) return <LocalRolesPanel auth={props.auth} createOnOpen={localCreate} frame={Frame} actions={back}/>;
         return <Space direction="vertical" style={{width:'100%'}}>
-            <Button onClick={() => { setRoleSource('chain'); setLocalCreate(false); }}>查看链上岗位</Button>
-            <LocalRolesPanel auth={props.auth} createOnOpen={localCreate}/>
+            {back}<LocalRolesPanel auth={props.auth} createOnOpen={localCreate}/>
         </Space>;
     }
-    return <DirectoryCard title="链上岗位" actions={<Space wrap>
+    return <Frame title="链上岗位" actions={<Space wrap>
       {props.auth.institutionCidNumber === props.cidNumber && <Button onClick={() => setRoleSource('local')}>查看链下岗位</Button>}
       <Input.Search aria-label="搜索岗位名称" placeholder="搜索岗位名称" value={query} onChange={e => setQuery(e.target.value)} style={{ maxWidth: 360 }}/>
       <Button onClick={() => { setPermissionDetails(null); reload(); }}>刷新</Button>
@@ -1986,7 +1993,7 @@ function RolesPanel(props: GovernanceViewProps) {
     }} okText="核对变更"><InputNumber aria-label="共同阈值" min={2} precision={0} value={threshold} onChange={value => setThreshold(value ?? undefined)}/></Modal>
 
     <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
-  </DirectoryCard>;
+  </Frame>;
 }
 
 /** 创建与政策替换共用权限编辑器，链上权限由原生规则最终校验。 / Create a shared permission editor with policy replacement, and the on-chain permissions are finally verified by native rules. */

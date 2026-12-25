@@ -9,23 +9,29 @@ import type { GovernanceRole } from '@citizenchain/onstate-platform/institutions
 
 const fixture = JSON.parse(readFileSync('../tests/appointment-flow.json','utf8')) as {
   navigation:string[]; roles:string[]; firstApproval:{status:string;submissions:number}; finalReceipt:{status:string;submissions:number};
-  layout:{listTitle:string;listAction:string;listColumns:string[];informationTitle:string;informationGap:number;representativeTitle:string;representativeFields:string[]};
+  layout:{titles:string[];inset:number;listTitle:string;listAction:string;listColumns:string[];informationTitle:string;informationGap:number;representativeTitle:string;representativeFields:string[]};
   federalRoleCatalog:{code:string;name:string;active:boolean;catalogOnly:boolean}[];
 };
+type Frame = React.ComponentType<{title:string;children:ReactNode}>;
 const mocks = vi.hoisted(() => ({ call:vi.fn(), scan:vi.fn() }));
 vi.mock('@citizenchain/onstate-platform/http',()=>({adminRequest:mocks.call}));
 vi.mock('@citizenchain/onstate-platform/authentication/security',()=>({passkeySubmitHeaders:async()=>({'content-type':'application/json'})}));
 vi.mock('@citizenchain/onstate-platform/qr/useChainSign',()=>({ScanAccountModal:()=>null,useChainSign:()=>({signChain:mocks.scan,chainSignModal:null})}));
 vi.mock('@citizenchain/onstate-platform/institutions/governance',()=>({
-  RolesView:()=>null, AssignmentsView:()=>null,
-  OwnInstitutionInfoPanel:()=><h2>{fixture.layout.informationTitle}</h2>,
+  RolesView:({frame:Frame}:{frame:Frame})=><Frame title="链上岗位"><div/></Frame>,
+  AssignmentsView:()=><div>专用任免</div>,
+  OwnInstitutionInfoPanel:({frame:Frame,children}:{frame:Frame;children:ReactNode})=><Frame title={fixture.layout.informationTitle}>{children}</Frame>,
   getGovernanceState:async()=>({roles:[],representative:{familyName:'张',givenName:'三',personCid:first}}),
   getOwnInstitution:async()=>({institution:{cidNumber:actor,legalRepresentative:{cid_number:first},photoPath:'/photo/fixture'}}),
   LegalRepresentativePhoto:({path}:{path?:string})=><div data-photo={path}/>,
 }));
 vi.mock('@citizenchain/onstate-platform/codes/identityCid',()=>({IdentityCidText:({value}:{value:string})=><span>{value}</span>}));
-vi.mock('@citizenchain/onstate-platform/accounts/AccountManageSection',()=>({AccountManageSection:()=>null,InstitutionCitizenPay:()=>null}));
-vi.mock('antd',()=>{
+vi.mock('@citizenchain/onstate-platform/accounts/AccountManageSection',()=>({
+  AccountManageSection:({frame:Frame}:{frame:Frame})=><Frame title="账户列表(0)"><div/></Frame>,
+  InstitutionCitizenPay:({frame:Frame}:{frame:Frame})=><Frame title="公民付"><div/></Frame>,
+}));
+vi.mock('antd',async original=>{
+  const antd=await original<typeof import('antd')>();
   const Wrapper = ({children}: {children?:ReactNode})=><div>{children}</div>;
   const Modal = ({open,children,onOk,onCancel,okText,cancelText,okButtonProps}:{
     open:boolean; children:ReactNode; onOk:()=>void; onCancel:()=>void; okText:string; cancelText:string; okButtonProps:{disabled:boolean};
@@ -39,11 +45,13 @@ vi.mock('antd',()=>{
   const Input = Object.assign(({onPressEnter,...props}:React.InputHTMLAttributes<HTMLInputElement>&{onPressEnter?:()=>void})=>
     <input {...props} onKeyDown={event=>{if(event.key==='Enter')onPressEnter?.();}}/>,{});
   return {
+    ...antd,
     Alert:({message}:{message:string})=><div>{message}</div>, Button:({children,onClick,disabled,'aria-label':aria}:{
       children?:ReactNode;onClick?:()=>void;disabled?:boolean;'aria-label'?:string;
     })=><button aria-label={aria} onClick={onClick} disabled={disabled}>{children}</button>,
-    Card:({title,extra,children}:{title?:ReactNode;extra?:ReactNode;children?:ReactNode})=>
-      <section><header><h2>{title}</h2>{extra}</header>{children}</section>,
+    Card:({title,extra,children,className,styles}:{title?:ReactNode;extra?:ReactNode;children?:ReactNode;className?:string;styles?:{body?:React.CSSProperties}})=>
+      <section className={className}><header><h2>{title}</h2>{extra}</header><div style={styles?.body}>{children}</div></section>,
+    Spin:Wrapper,
     Descriptions:Object.assign(({children}:{children?: ReactNode})=><div>{children}</div>,{Item:Detail}),
     Form:Object.assign(Wrapper,{Item:Wrapper}), Input, Modal, Select,
     Space:Object.assign(Wrapper,{Compact:Wrapper}),
@@ -129,10 +137,19 @@ it('总统府自己的横向导航位于内容上方，保持产品顺序并可�
   expect(items.map(item=>item.textContent)).toEqual(fixture.navigation);
   expect(bar.parentElement?.style.flexDirection).toBe('column');
   expect(bar.nextElementSibling?.getAttribute('role')).toBe('tabpanel');
-  await act(async()=>items[3].click());
-  expect(items[3].getAttribute('aria-selected')).toBe('true');
-  expect(host.querySelectorAll('[role="tabpanel"]:not([hidden])')).toHaveLength(1);
-  expect(host.querySelector('[role="tabpanel"]:not([hidden]) h2')?.textContent).toBe(fixture.layout.listTitle);
+  expect(host.textContent).not.toContain('专用任免');
+  for (const [index, item] of items.entries()) {
+    await act(async()=>item.click());
+    expect(item.getAttribute('aria-selected')).toBe('true');
+    const panels=host.querySelectorAll('[role="tabpanel"]:not([hidden])');
+    expect(panels).toHaveLength(1);
+    const frames=panels[0].querySelectorAll('.onstate-directory-card');
+    expect(frames).toHaveLength(1);
+    expect(frames[0].querySelector('header h2')?.textContent).toBe(fixture.layout.titles[index]);
+    const body=frames[0].querySelector<HTMLElement>('header + div')!;
+    expect([body.style.paddingLeft,body.style.paddingRight,body.style.paddingBottom])
+      .toEqual(Array(3).fill(fixture.layout.inset+'px'));
+  }
 });
 
 it('任职管理只有一个列表，左标题右任免按钮',async()=>{
@@ -154,7 +171,7 @@ it('机构信息在上，法定代表人有间距并按照片、姓名及身份C
   const panel=host.querySelector('[role="tabpanel"]:not([hidden])')!;
   expect([...panel.querySelectorAll('h2')].map(item=>item.textContent))
     .toEqual([fixture.layout.informationTitle,fixture.layout.representativeTitle]);
-  expect(panel.querySelector<HTMLElement>('h2')?.parentElement?.style.gap).toBe(fixture.layout.informationGap+'px');
+  expect(panel.querySelector<HTMLElement>('section[aria-label="法定代表人"]')?.style.marginTop).toBe(fixture.layout.informationGap+'px');
   expect(panel.querySelector('[data-photo]')?.getAttribute('data-photo')).toBe('/photo/fixture');
   expect(fixture.layout.representativeFields.every(label=>panel.textContent?.includes(label))).toBe(true);
   expect(panel.textContent).toContain('张三');

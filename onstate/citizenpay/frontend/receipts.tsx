@@ -1,5 +1,5 @@
 import { Alert, Button, Space, Table, Tag, Typography } from 'antd';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { decodeCc58, encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import type { Anchor, MerchantRequest } from './panel';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
@@ -17,7 +17,12 @@ type Page = { items: Receipt[]; anchor: Anchor | null; cursor: string | null; st
 
 const labels: Record<string, string> = { paid: '已到账' };
 
-export function Receipts({ call, personal = false }: { call: MerchantRequest; personal?: boolean }) {
+export function Receipts({
+  call, personal = false, frame: Frame = DirectoryCard, title, actions, children,
+}: {
+  call: MerchantRequest; personal?: boolean; frame?: typeof DirectoryCard;
+  title?: string; actions?: ReactNode; children?: ReactNode;
+}) {
   const [result, setResult] = useState<Page>();
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -60,11 +65,13 @@ export function Receipts({ call, personal = false }: { call: MerchantRequest; pe
     pager.first();
   };
   const next = !busy && result?.anchor && result.cursor ? { anchor: result.anchor, cursor: result.cursor } : undefined;
-  return <DirectoryCard title={personal ? '收款记录' : '到账记录'} actions={<Space wrap>
+  return <Frame title={title ?? (personal ? '收款记录' : '到账记录')} actions={<Space wrap>
     <DirectorySearch label="查询收款记录" placeholder="按付款账户或付款编号查询"
       value={search} onChange={setSearch} onSearch={onSearch} />
     <Button disabled={busy} onClick={() => { pager.first(); setRefresh(value => value + 1); }}>刷新</Button>
+    {actions}
   </Space>}>
+    {children}
     <div ref={frame} style={directoryListStyle}>
       {error && <Alert type="error" showIcon message={error} />}
       {!personal && result?.state === 'protocol_pending' && <Alert type="info" showIcon message="链上回执接口暂不可用" />}
@@ -88,5 +95,5 @@ export function Receipts({ call, personal = false }: { call: MerchantRequest; pe
       <DirectoryPager page={page} busy={busy} first={pager.first} previous={pager.previous}
         next={next ? () => pager.next(next) : undefined} />
     </div>
-  </DirectoryCard>;
+  </Frame>;
 }

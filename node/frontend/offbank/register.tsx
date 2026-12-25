@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { cc58AccountId } from '../client/cc58';
 import { signatureSecondsRemaining } from '../client/citizenQr';
-import { formatBalance } from '../client/format';
+import { formatAmount, formatBalance } from '../client/format';
 import { IdentityCidText } from '../client/identityCid';
 import { sanitizeError } from '../client/tauri';
 import { AddressScanModal } from '../desktop/scanner';
@@ -241,7 +241,7 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
         <section className="offbank-registration-card">
           <h3>注册资本与签署模式</h3>
           <div className="offbank-registration-grid">
-            <label>注册资本（元）<input inputMode="decimal" value={capital} onChange={e=>{const next=e.target.value.replace(/,/g,'');if(next!==capital){invalidate();setFee('');setFeeError('');setCapital(next);}}}/></label>
+            <label>注册资本（元）<input inputMode="decimal" value={formatAmount(capital) ?? ""} onChange={e=>{const next=e.target.value.replace(/,/g,'');if(next!==capital){invalidate();setFee('');setFeeError('');setCapital(next);}}}/></label>
             <label>签名模式<select value={allAdmins?'admins':'representative'}
               onChange={e=>{invalidate();setAllAdmins(e.target.value==='admins');}}>
               <option value="representative">法定代表人参与</option><option value="admins">全体系统管理员</option>

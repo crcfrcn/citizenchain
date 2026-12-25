@@ -1,12 +1,12 @@
 import { AccountManageSection, InstitutionCitizenPay } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
 import { OwnInstitutionInfoPanel } from '@citizenchain/onstate-platform/institutions/InfoPanel';
-import { AssignmentsView } from '@citizenchain/onstate-platform/institutions/AssignmentsView';
 import { RolesView } from '@citizenchain/onstate-platform/institutions/RolesView';
 import { getGovernanceState, getOwnInstitution } from '@citizenchain/onstate-platform/institutions/governance';
 import { LegalRepresentativePhoto } from '@citizenchain/onstate-platform/institutions/Photo';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
-import { Alert, Card, Descriptions } from 'antd';
+import { Alert, Descriptions, Spin } from 'antd';
+import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { Appointments } from './appointments';
 
@@ -42,9 +42,10 @@ function InstitutionInfo({ auth }: { auth: AdminAuth }) {
     height: 40, boxSizing: 'border-box', padding: '8px 16px', fontSize: 14,
     lineHeight: '20px', verticalAlign: 'middle',
   } as const;
-  return <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-    <OwnInstitutionInfoPanel auth={auth}/>
-    <Card title="法定代表人" loading={representative === undefined && !failed}>
+  return <OwnInstitutionInfoPanel auth={auth} frame={DirectoryCard}>
+    <section aria-label="法定代表人" style={{ marginTop: 16 }}>
+      <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
+      <Spin spinning={representative === undefined && !failed}>
       {failed ? <Alert type="error" message="暂无法读取法定代表人"/> :
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
           <div style={{ flexShrink: 0 }}>
@@ -61,8 +62,9 @@ function InstitutionInfo({ auth }: { auth: AdminAuth }) {
             </span></Descriptions.Item>
           </Descriptions>
         </div>}
-    </Card>
-  </div>;
+      </Spin>
+    </section>
+  </OwnInstitutionInfoPanel>;
 }
 
 const tabs = [
@@ -78,12 +80,11 @@ export function CourtyardWorkspace({ auth }: { auth: AdminAuth }) {
   const id = useId();
   const [active, setActive] = useState<(typeof tabs)[number]['key']>('workbench');
   const content = {
-    workbench: <><Appointments auth={auth} overview/>{auth.roleCodes.some(role => role === 'LR' || role === 'PRESIDENT') &&
-      <AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber} officesOnly/>}</>,
-    citizenpay: <InstitutionCitizenPay auth={auth}/>,
-    accounts: <AccountManageSection auth={auth}/>,
+    workbench: <Appointments auth={auth} overview/>,
+    citizenpay: <InstitutionCitizenPay auth={auth} frame={DirectoryCard}/>,
+    accounts: <AccountManageSection auth={auth} frame={DirectoryCard}/>,
     assignments: <Appointments auth={auth}/>,
-    roles: <RolesView auth={auth} cidNumber={auth.institutionCidNumber}/>,
+    roles: <RolesView auth={auth} cidNumber={auth.institutionCidNumber} frame={DirectoryCard}/>,
     info: <InstitutionInfo auth={auth}/>,
   };
   function navigate(event: KeyboardEvent<HTMLButtonElement>, index: number) {

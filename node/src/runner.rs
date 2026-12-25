@@ -230,15 +230,15 @@ pub(crate) fn start_node_in_process(
     );
 
     // 此处只传递取库函数，登记前的身份探测不启动数据库。
+    let owner = app.clone();
+    let database: nodeoffbank::Database = Box::new(move || crate::on::database_connection(&owner));
     let offbank = if std::env::args_os().any(|value| value == "--offbank-cid-number"
         || value.to_string_lossy().starts_with("--offbank-cid-number=")) {
         let cli = crate::cli::Cli::parse_archive_from(std::env::args_os())
             .map_err(|_| "清算行启动参数无效".to_string())?;
-        let owner = app.clone();
-        let database: nodeoffbank::Database = Box::new(move || crate::on::database_connection(&owner));
         let secret = cli.offbank_access()?;
         (cli.offbank_cid, cli.offbank_role, secret, cli.reserve_interval_secs, Some(database))
-    } else { (None,None,None,None,None) };
+    } else { (None,None,None,None,Some(database)) };
 
     let (startup_tx, startup_rx) = std::sync::mpsc::channel::<Result<
         (Option<sc_service::PruningMode>, sc_service::BlocksPruning), String>>();

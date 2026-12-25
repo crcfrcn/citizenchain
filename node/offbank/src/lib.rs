@@ -36,7 +36,31 @@ pub(crate) struct Operator {
     registration: [u8;32],
     pub(crate) tls: Arc<NetworkIdentity>,
     pub key: RwLock<Option<SigningKey>>,
+    generation: std::sync::atomic::AtomicU64,
 }
+
+/// 单一运行中签名器槽。轮换与批次提交互斥，已发交易继续由账本核对。
+pub(crate) struct Handover {
+    pub old: [u8;32],
+    pub author: AccountId32,
+}
+
+pub(crate) enum Setup {
+    First(keystore::Record),
+    Replace(Handover),
+}
+
+pub(crate) struct PendingSigner {
+    pub cid: String,
+    pub registration: [u8;32],
+    pub key: SigningKey,
+    pub expires: u64,
+    pub setup: Setup,
+}
+pub(crate) static SIGNER_CHANGE: std::sync::Mutex<Option<PendingSigner>> = std::sync::Mutex::new(None);
+pub(crate) static HANDOVER_FAILURE: std::sync::Mutex<Option<(String,String)>> = std::sync::Mutex::new(None);
+pub(crate) static SIGNER_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+use std::sync::atomic::Ordering;
 
 /// 先检查最终登记，再核对解锁密钥，最后用同一最终块查询岗位。任何一步失败即停止。
 fn check_access(
@@ -91,6 +115,9 @@ impl Operator {
     }
 
     pub fn authorize(&self, at: Head) -> Result<AccountId32, String> {
+        if self.generation.load(Ordering::Acquire) != SIGNER_GENERATION.load(Ordering::Acquire) {
+            return Err("清算签名钱包已更换或删除".into());
+        }
         // 旧登记即使以同一 CID、节点和岗位重新注册，也不能继承已解锁的资金会话。
         let current = self.value::<[u8;32]>(at,
             offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(&self.offbank))?;
@@ -260,6 +287,23 @@ fn connect(operator:&Arc<Operator>, database:&Database) -> Result<Arc<rpc::Offba
     })
 }
 
+/// 只有取得入口锁和旧签名锁之后，才调用交接提交逻辑。
+fn with_handover_locks<A,K,T>(active:&RwLock<A>, old_key:Option<&RwLock<K>>,
+    commit:impl FnOnce(&mut A,Option<&mut K>)->Result<T,String>) -> Result<T,String> {
+    let mut slot=active.write().map_err(|_|"清算入口锁异常")?;
+    let mut old=old_key.map(|key|key.write()).transpose().map_err(|_|"原签名锁异常")?;
+    commit(&mut slot,old.as_deref_mut())
+}
+
+fn signing_now() -> Option<u64> { nodeclient::signing::now_secs().ok() }
+
+fn retire_live(store:&OffbankKeystore<'_>,endpoint:&Endpoint,operator:&Arc<Operator>) {
+    if !endpoint.funds().is_some_and(|rpc| Arc::ptr_eq(&rpc.operator,operator)) {return;}
+    if let Err(error)=store.finish_retirement(&operator.signer,|digest|SigningKey::sign_batch(&operator.key,digest)){
+        log::warn!("新签名钱包已接管，旧凭据留待回收：{error}");
+    }
+}
+
 /// 节点保留身份签名所需的公开上下文，关联机构无需重建公民链服务。
 pub struct Control {
     pub base: std::path::PathBuf,
@@ -268,12 +312,13 @@ pub struct Control {
     peer: String,
     cid: Option<String>,
     launch: Option<Box<dyn FnOnce(Arc<Endpoint>) + Send>>,
+    startup: Arc<std::sync::Mutex<Option<keystore::Access>>>,
 }
 
 impl Control {
     /// 仅构造身份探测环境，不分配任何资金能力。
     pub fn probe(base: &Path, genesis: [u8;32], peer: String) -> Result<Self,String> {
-        Ok(Self {base:base.to_owned(), changes:tls::attach(base)?, genesis, peer, cid:None, launch:None})
+        Ok(Self {base:base.to_owned(), changes:tls::attach(base)?, genesis, peer, cid:None, launch:None,startup:Default::default()})
     }
 
     pub fn endpoint(&self, profile: Arc<tls::Profile>) -> Result<Arc<Endpoint>,String> {
@@ -286,7 +331,7 @@ impl Control {
 
     // 一次性 CLI 凭据只参与本次节点初始化，不能等待未来任意一次界面启动。
     pub fn finish_startup(&mut self) {
-        self.launch.take();
+        if let Ok(mut startup)=self.startup.lock(){startup.take();}
     }
 
     pub fn activate(&mut self, endpoint: &Arc<Endpoint>, trusted: bool) -> Result<(),String> {
@@ -311,101 +356,27 @@ pub fn start_from_cli(
     peer: String,
     database: Option<Database>,
 ) -> Option<Control> {
-    // 管理命令使用独立的一次性授权，不需要 TLS 身份，不打开账本或启动结算。
-    if access.as_ref().is_some_and(|a| a.management()) {
-        let result = (|| -> Result<(), String> {
-            let access = access.ok_or("未提供岗位凭据")?;
-            let cid = offbank_cid.ok_or("缺少清算行")?;
-            let role = offbank_role.ok_or("缺少结算岗位")?;
-            let id: InstitutionCidNumber = cid.as_bytes().to_vec().try_into().map_err(|_| "机构越界")?;
-            let at = client.info().finalized_hash;
-            let registration = if access.removal() { [0;32] } else {
-                let storage = StorageKey(offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(&id));
-                let value = client.storage(at, &storage).map_err(|_| "登记不可读")?.ok_or("清算行未最终登记")?;
-                <[u8;32]>::decode_all(&mut value.0.as_slice()).map_err(|_| "清算登记无效")?
-            };
-            let store = OffbankKeystore{base, genesis:client.info().genesis_hash,cid,role,registration};
-            store.apply(access, |key| {
-                let latest = client.info().finalized_hash;
-                let storage = StorageKey(offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(&id));
-                let current = client.storage(latest,&storage).map_err(|_| "登记不可读")?.ok_or("登记已撤销")?;
-                if current.0.as_slice()!=registration {return Err("登记已变化".into());}
-                account_state(&client,latest,key)?;
-                client.runtime_api().offbank_operator(latest,id.clone(),
-                    peer.as_bytes().to_vec().try_into().map_err(|_|"节点编号越界")?,
-                    role.as_bytes().to_vec().try_into().map_err(|_|"岗位越界")?,key.account())
-                    .map_err(|_|"岗位查询失败")?.ok_or("未授权的清算岗位")?;
-                Ok(())
-            })?;
-            Ok(())
-        })();
-        match result {
-            Ok(()) => log::info!("清算岗位凭据操作完成，未解锁资金服务"),
-            Err(e) => log::warn!("清算岗位凭据操作失败：{e}"),
-        }
-        return None;
-    }
     let mut control = Control::probe(base,client.info().genesis_hash.0,peer.clone())
         .map_err(|e|log::warn!("{e}")).ok()?;
     let base = base.to_owned();
     let role = offbank_cid.and(offbank_role).map(str::to_owned);
     let handle = manager.spawn_handle();
-    // 仅在监听和信任根就绪后消费一次岗位凭据，启停不复制口令。
+    // 启动口令仍是一次性的。设置页交付的新密钥从唯一运行槽读取。
+    *control.startup.lock().ok()?=access;
+    let startup=control.startup.clone();
     let launch = Box::new(move |endpoint: Arc<Endpoint>| {
         let weak = Arc::downgrade(&endpoint);
         let profile = endpoint.tls.clone();
         let cid = endpoint.identity.offbank_cid.clone();
+        let mut access=startup.lock().ok().and_then(|mut slot|slot.take());
         handle.spawn_blocking("offbank", Some("offbank"), async move {
-        let (Some(role),Some(access),Some(database)) = (role,access,database) else {
-            log::warn!("清算行仅提供身份自测，资金配置未齐备");
-            return;
-        };
+        let Some(database)=database else {return;};
+        let system_role=entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR;
+        let Ok(role_code): Result<ActorRoleCode,_> = system_role.to_vec().try_into() else {return};
         let Ok(id) = InstitutionCidNumber::try_from(cid.as_bytes().to_vec()) else {return};
+        let Ok(peer_code): Result<OffbankPeerId,_> = peer.into_bytes().try_into() else {return};
         let registration_key=StorageKey(offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(&id));
-        // 登记仅入池或仅出现在最佳块时，仍只允许身份自测。
-        let registration=loop {
-            let Some(current) = weak.upgrade() else {return};
-            if !current.running.read().is_ok_and(|v| *v) {
-                tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-                continue;
-            }
-            let finalized=client.info().finalized_hash;
-            if let Ok(Some(value))=client.storage(finalized,&registration_key) {
-                if let Ok(registration)=<[u8;32]>::decode_all(&mut value.0.as_slice()) {
-                    break registration;
-                }
-            }
-            tokio::time::sleep(std::time::Duration::from_secs(3)).await;
-        };
-        let prepare = || -> Result<Operator,String> {
-            if role.trim().is_empty() {return Err("缺少岗位或解锁凭据".into());}
-            if has_unverified_ledger(&base).map_err(|_| "无法核对原账本")? {
-                return Err("存在未核验原账本，禁止开空库".into());
-            }
-            let store=OffbankKeystore{base:&base,genesis:client.info().genesis_hash,cid:&cid,role:&role,registration};
-            let signing=store.apply(access,|key|account_state(&client,client.info().finalized_hash,key).map(|_| ()))?
-                .ok_or("未解锁清算岗位")?;
-            Ok(Operator {
-                client,
-                offbank: id,
-                tls: profile,
-                registration,
-                peer: peer.into_bytes().try_into().map_err(|_| "PeerId 过长")?,
-                role: role.into_bytes().try_into().map_err(|_| "结算岗位码过长")?,
-                signer: signing.account(),
-                key: RwLock::new(Some(signing)),
-            })
-        };
-        let prepared = {
-            let Some(current) = weak.upgrade() else {return};
-            let Ok(running) = current.running.read() else {return};
-            if !*running {return;}
-            prepare()
-        };
-        let operator = match prepared {
-            Ok(op)=>Arc::new(op),
-            Err(reason)=>{log::warn!("清算行仅提供身份自测：{reason}");return;}
-        };
+        let mut operator:Option<Arc<Operator>>=None;
         let period = std::time::Duration::from_secs(interval.unwrap_or(300));
         let mut checked = None;
         let mut last_head = None;
@@ -416,22 +387,139 @@ pub fn start_from_cli(
             timer.tick().await;
             let Some(endpoint)=weak.upgrade() else {return};
             let Ok(running) = endpoint.running.read() else {return};
+            // 交接和批次提交串行。只有当前轮完成后，候选才可进入接管流程。
+            let Ok(mut change)=SIGNER_CHANGE.lock() else {return};
+            let finalized=client.info().finalized_hash;
+            let registration=client.storage(finalized,&registration_key).ok().flatten()
+                .and_then(|value| <[u8;32]>::decode_all(&mut value.0.as_slice()).ok());
+            let Some(registration)=registration else {
+                let _=endpoint.publish(None);
+                if let Some(old)=operator.take(){
+                    if let Ok(mut key)=old.key.write(){key.take();}
+                }
+                if let Some(pending)=change.take() {
+                    if matches!(pending.setup,Setup::Replace(_)) {
+                        let stored=OffbankKeystore{base:&base,genesis:client.info().genesis_hash,cid:&cid,
+                            role:std::str::from_utf8(system_role).expect("系统管理员岗位码"),registration:pending.registration};
+                        let _=stored.discard_staged();
+                        if let Ok(mut failure)=HANDOVER_FAILURE.lock(){
+                            *failure=Some((cid.clone(),"无法读取最终登记，保留原签名钱包".into()));
+                        }
+                    }
+                }
+                // 保留磁盘上的当前记录。稍后按最终登记复核，不能在未知状态接管。
+                last_head=None;
+                continue;
+            };
+            let store=OffbankKeystore{base:&base,genesis:client.info().genesis_hash,cid:&cid,
+                role:std::str::from_utf8(system_role).expect("系统管理员岗位码"),registration};
+            let expired=change.as_ref().is_some_and(|pending|signing_now().is_none_or(|now|pending.expires<=now));
+            if change.is_none() || expired {
+                if let Err(error)=store.discard_staged() {
+                    log::warn!("无法清理未接管的候选密钥：{error}");
+                }
+                if expired {
+                    change.take();
+                    if let Ok(mut failure)=HANDOVER_FAILURE.lock(){
+                        *failure=Some((cid.clone(),"钱包接管请求已过期，原凭据保持不变".into()));
+                    }
+                }
+            }
             if !*running {last_head=None;next_sync=std::time::Instant::now();continue;}
-            let at=operator.head();
+            let generation=SIGNER_GENERATION.load(Ordering::Acquire);
+            let build_operator=|key:SigningKey| Arc::new(Operator{client:client.clone(),offbank:id.clone(),
+                registration,peer:peer_code.clone(),role:role_code.clone(),signer:key.account(),
+                tls:profile.clone(),key:RwLock::new(Some(key)),generation:std::sync::atomic::AtomicU64::new(generation)});
+
+            if let Some(pending)=change.take() {
+                let attempt=(|| -> Result<Arc<Operator>,String> {
+                    if pending.cid!=cid || pending.registration!=registration {
+                        return Err("清算行登记已变化".into());
+                    }
+                    if has_unverified_ledger(&base).map_err(|_|"无法核对原账本")? {
+                        return Err("存在未核验原账本".into());
+                    }
+                    let next=build_operator(pending.key);
+                    let preflight=std::thread::scope(|s|s.spawn(||connect(&next,&database)).join())
+                        .map_err(|_|"新签名器账本预检中断")??;
+                    let latest=next.head();
+                    next.authorize(latest)?;
+                    if let Setup::Replace(ref handover)=pending.setup {
+                        client.runtime_api().offbank_operator(latest.hash,id.clone(),peer_code.clone(),
+                            role_code.clone(),handover.author.clone())
+                            .map_err(|_|"无法复核更换授权")?.ok_or("更换授权钱包已失效")?;
+                    }
+                    let old_key=operator.as_ref().map(|old|&old.key);
+                    with_handover_locks(&endpoint.active,old_key,|slot,old_key|{
+                        let now=|| {
+                            if next.head()!=latest {return Err("最终块已变化，请重新设置".to_owned());}
+                            signing_now().ok_or_else(||"系统时间不可用".to_owned())
+                        };
+                        if pending.expires<=now()? {return Err("签名钱包设置请求已过期".into());}
+                        let previous=slot.replace(preflight);
+                        let sign=|digest:&[u8;32]|SigningKey::sign_batch(&next.key,digest);
+                        let persisted=match pending.setup {
+                            Setup::First(record)=>store.install(record,next.signer.clone().into(),pending.expires,now,sign),
+                            Setup::Replace(handover)=>store.promote(handover.old,next.signer.clone().into(),now,sign),
+                        };
+                        if let Err(error)=persisted {
+                            *slot=previous;
+                            return Err(error);
+                        }
+                        let epoch=generation.wrapping_add(1);
+                        next.generation.store(epoch,Ordering::Release);
+                        SIGNER_GENERATION.store(epoch,Ordering::Release);
+                        if let Some(key)=old_key{key.take();}
+                        Ok(())
+                    })?;
+                    Ok(next)
+                })();
+                match attempt {
+                    Ok(next)=>{
+                        operator=Some(next.clone());
+                        last_head=None;
+                        next_sync=std::time::Instant::now();
+                        // 新服务已经发布，才回收已经确认接管的旧凭据。
+                        retire_live(&store,&endpoint,&next);
+                    }
+                    Err(error)=>{
+                        let detail=if store.discard_staged().is_ok() {error}
+                            else {format!("{error}，未能清理候选凭据")};
+                        if let Ok(mut failure)=HANDOVER_FAILURE.lock(){
+                            *failure=Some((cid.clone(),detail));
+                        }
+                    }
+                }
+            }
+
+            if operator.is_none() && !has_unverified_ledger(&base).unwrap_or(true) {
+                if let Some(unlock)=access.take() {
+                    if role.as_deref().map(str::as_bytes)==Some(system_role) {
+                        match store.apply(unlock,|key|account_state(&client,finalized,key).map(|_|())) {
+                            Ok(Some(key))=>operator=Some(build_operator(key)),
+                            Ok(None)=>{},
+                            Err(error)=>log::warn!("清算岗位解锁失败：{error}"),
+                        }
+                    }
+                }
+            }
+            let Some(active)=operator.clone() else {continue;};
+            let at=active.head();
             let now=std::time::Instant::now();
             // 等待最终块期间仅查资格。授权变化立即关停，资金调度仍每 30 秒一次。
             if last_head==Some(at) && now<next_sync {continue;}
             last_head=Some(at);
-            if operator.authorize(at).is_err() {
+            if active.authorize(at).is_err() {
                 let _ = endpoint.publish(None);
-                if let Ok(mut slot) = operator.key.write() { slot.take(); }
-                return;
+                if let Ok(mut slot) = active.key.write() { slot.take(); }
+                operator=None;
+                continue;
             }
             let service=match endpoint.funds() {
                 Some(_) if now<next_sync => continue,
                 Some(rpc)=>rpc,
                 None=>{
-                    let result=std::thread::scope(|scope|scope.spawn(||connect(&operator,&database)).join());
+                    let result=std::thread::scope(|scope|scope.spawn(||connect(&active,&database)).join());
                     match result {
                         Ok(Ok(rpc))=>rpc,
                         _=>{
@@ -444,13 +532,13 @@ pub fn start_from_cli(
             };
             next_sync=now+std::time::Duration::from_secs(30);
             let ledger=&service.ledger;
-            let result=sync_finalized(&operator,ledger,&service.sessions).and_then(|_| {
-                operator.authorize(operator.head())?;
+            let result=sync_finalized(&active,ledger,&service.sessions).and_then(|_| {
+                active.authorize(active.head())?;
                 if ledger.has_pending()? {
-                    submitter::settle(&operator,ledger,&pool)?;
+                    submitter::settle(&active,ledger,&pool)?;
                     checked=Some(std::time::Instant::now());
                 } else if !period.is_zero() && checked.is_none_or(|t:std::time::Instant|t.elapsed()>=period) {
-                    check_reserve(&operator,ledger,operator.head())?;
+                    check_reserve(&active,ledger,active.head())?;
                     checked=Some(std::time::Instant::now());
                 }
                 Ok::<(),String>(())
@@ -458,7 +546,10 @@ pub fn start_from_cli(
             if let Err(error)=result {
                 log::warn!("清算业务暂停，保留原流水：{error}");
                 if endpoint.publish(None).is_err() {return;}
-            } else if endpoint.publish(Some(service)).is_err() {return;}
+            } else {
+                if endpoint.publish(Some(service)).is_err() {return;}
+                retire_live(&store,&endpoint,&active);
+            }
         }
         });
     });

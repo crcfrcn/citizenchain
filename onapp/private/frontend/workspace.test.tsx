@@ -38,10 +38,6 @@ vi.mock('../../../node/frontend/on/orgs', async original => ({
   RolesView: () => <span>岗位视图</span>,
   AssignmentsView: () => <span>任职视图</span>,
 }));
-vi.mock('../../../node/frontend/on/http', async original => ({
-  ...await original<typeof import('../../../node/frontend/on/http')>(),
-  loadApplicationCitizenPayPanel: passkey.loadPay,
-}));
 
 const auth = (kind: string) => ({ workspace: { workspace_kind: kind, workspace_modules: [] } }) as never;
 beforeEach(() => {
@@ -57,7 +53,7 @@ describe('私权本机构工作台', () => {
     const previous = passkey.auth;
     try {
       passkey.auth = null;
-      const html = renderToStaticMarkup(<PrivateApplication />);
+      const html = renderToStaticMarkup(<PrivateApplication loadCitizenPay={passkey.loadPay} />);
       expect(html).toContain('<h1>私权机构</h1>');
       expect(html).toContain('href="/register"');
       expect(html).toMatch(/class="citizen-login-stage"><div data-citizen-login-card/);
@@ -68,7 +64,7 @@ describe('私权本机构工作台', () => {
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const host = document.createElement('div');
     const root = createRoot(host);
-    const render = () => act(async () => root.render(<PrivateApplication />));
+    const render = () => act(async () => root.render(<PrivateApplication loadCitizenPay={passkey.loadPay} />));
     const button = () => Array.from(host.querySelectorAll('button')).find(item => item.textContent === '设置密钥');
     try {
       passkey.auth!.setupRequired = true;
@@ -94,11 +90,11 @@ describe('私权本机构工作台', () => {
     }
   });
   it('缺少工作台和其他机构工作台均不渲染', () => {
-    expect(renderToStaticMarkup(<PrivateInstitutionWorkspace auth={{} as never} />)).toBe('');
-    for (const kind of ['registry', 'judicial', 'legislation']) expect(renderToStaticMarkup(<PrivateInstitutionWorkspace auth={auth(kind)} />)).toBe('');
+    expect(renderToStaticMarkup(<PrivateInstitutionWorkspace loadCitizenPay={passkey.loadPay} auth={{} as never} />)).toBe('');
+    for (const kind of ['registry', 'judicial', 'legislation']) expect(renderToStaticMarkup(<PrivateInstitutionWorkspace loadCitizenPay={passkey.loadPay} auth={auth(kind)} />)).toBe('');
   });
   it('私权机构仅展示已登记的七个页签', () => {
-    const normal = renderToStaticMarkup(<PrivateInstitutionWorkspace auth={auth('private')} />);
+    const normal = renderToStaticMarkup(<PrivateInstitutionWorkspace loadCitizenPay={passkey.loadPay} auth={auth('private')} />);
     expect(normal).toContain('机构 CID'); expect(normal).not.toContain('管理员'); expect(normal).not.toContain('ant-spin');
     expect([...normal.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(tab => tab[1]))
       .toEqual(['首页', '公民付', '账户管理', '机构治理', '岗位管理', '任职管理', '机构信息']);
@@ -124,7 +120,7 @@ it('七个页签分别打开自己的内容，顶栏与退出在公民付失败�
   });
   const panel = () => host.querySelector('[role="tabpanel"]:not([hidden])');
   try {
-    await act(async () => root.render(<PrivateApplication/>));
+    await act(async () => root.render(<PrivateApplication loadCitizenPay={passkey.loadPay}/>));
     const header = host.querySelector('header');
     expect(header?.textContent).toContain('示例机构·李四');
     expect(header?.querySelector('button')?.classList.contains('ant-btn-dangerous')).toBe(true);

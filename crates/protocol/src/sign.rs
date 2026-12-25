@@ -46,6 +46,9 @@ pub const QR_ACTION_OFFBANK_PAY: u16 = 35;
 pub const QR_ACTION_OFFBANK_APPROVAL: u16 = 36;
 /// 清算行注销及全额归还所属机构主账户。
 pub const QR_ACTION_OFFBANK_EXIT: u16 = 37;
+/// 仅批准本节点单一签名钱包的更换。
+pub const QR_ACTION_OFFBANK_KEY_CHANGE: u16 = 38;
+pub const OFFBANK_KEY_CHANGE_DOMAIN: &[u8] = b"offbank/node-key-change/v2";
 
 /// 机构配置逐岗审批，签署完整的 SCALE 配置请求。 / Approve an institution configuration in a specific role.
 pub const QR_ACTION_INSTITUTION_CONFIGURATION_APPROVAL: u16 = 23;

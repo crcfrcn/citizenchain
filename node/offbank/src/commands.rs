@@ -1030,3 +1030,297 @@ fn sign_request(signer: &str, call_data: Vec<u8>) -> Result<VoteSignRequestResul
 #[cfg(test)]
 #[path = "../tests/signing.rs"]
 mod signing_tests;
+
+const SYSTEM_ADMIN: &str = "SYSTEM_ADINISTRATOR";
+
+/// 只有本机 PeerId 对应已最终登记的清算行才可管理本地签名凭据。
+struct KeyContext {
+    at: String,
+    cid: String,
+    peer: String,
+    chain: [u8;32],
+    registration: [u8;32],
+    base: std::path::PathBuf,
+}
+impl KeyContext {
+    fn load(app: &AppHandle, cid:String) -> Result<Self,String> {
+        let at=nodeclient::query::fetch_finalized_head()?;
+        let snapshot=Snapshot::read(rpc_post,&at,&cid)?;
+        let peer=std::str::from_utf8(snapshot.info.peer_id.as_slice()).map_err(|_|"登记节点无效")?.to_owned();
+        if rpc_post("system_localPeerId",json!([]))?.as_str()!=Some(peer.as_str()) {
+            return Err("仅本行最终登记的节点能管理清算密钥".into());
+        }
+        Ok(Self{at,cid,peer,chain:signing::fetch_genesis_hash()?,registration:snapshot.registration_id,
+            base:nodedesktop::security::national_data_dir(app)?})
+    }
+    fn store(&self) -> crate::keystore::OffbankKeystore<'_> {
+        crate::keystore::OffbankKeystore{base:&self.base,genesis:self.chain.into(),cid:&self.cid,
+            role:SYSTEM_ADMIN,registration:self.registration}
+    }
+    fn current(&self) -> Result<Option<[u8;32]>,String> {
+        Ok(self.store().record()?.map(|r|r.binding.signer))
+    }
+    fn read(&self,key:&[u8]) -> Result<Option<Vec<u8>>,sp_runtime::DispatchError> {
+        nodeclient::query::fetch_storage_at(&format!("0x{}",hex::encode(key)),&self.at)
+            .map_err(|_|sp_runtime::DispatchError::Other("无法读取链上钱包"))?
+            .map(|raw|hex::decode(raw.trim_start_matches("0x"))
+                .map_err(|_|sp_runtime::DispatchError::Other("钱包绑定编码无效"))).transpose()
+    }
+    fn admin_person(&self, wallet:&AccountId32) -> Result<Vec<u8>,String> {
+        let person=identity::Pallet::<runtime::Runtime>::person_cid_at(wallet,|key|self.read(key))
+            .map_err(|_|"无法核验钱包绑定")?.ok_or("钱包没有有效的链上人员绑定")?;
+        let roster=roster_at(&self.cid,&self.at)?.ok_or("没有有效管理员名册")?;
+        if !roster.signers.iter().any(|s|s.role==SYSTEM_ADMIN.as_bytes() && s.person.as_slice()==person.as_slice()) {
+            return Err("钱包不属于本行现任系统管理员".into());
+        }
+        Ok(person.to_vec())
+    }
+    fn admins(&self) -> Result<Value,String> {
+        let roster=roster_at(&self.cid,&self.at)?.ok_or("没有有效管理员名册")?;
+        let record=self.store().record()?;
+        let current=record.as_ref().map(|r|r.binding.signer);
+        let now=signing::now_secs()?;
+        let pending=record.as_ref().and_then(|r|r.pending(now));
+        let retiring=record.as_ref().is_some_and(|r|r.retiring());
+        let failure=crate::HANDOVER_FAILURE.lock().map_err(|_|"接管状态不可读")?.as_ref()
+            .filter(|(cid,_)|cid==&self.cid).map(|(_,error)|error.clone())
+            .or_else(|| (pending.is_none() && record.as_ref().and_then(|r|r.pending(0)).is_some())
+                .then(||"更换授权已过期，原凭据仍然有效".into()));
+        let mut cards=Vec::new();
+        for s in roster.signers.into_iter().filter(|s|s.role==SYSTEM_ADMIN.as_bytes()) {
+            let id=identity::CidNumberBound::try_from(s.person.clone()).map_err(|_|"人员 CID 无效")?;
+            let read=|key:&str|nodeclient::query::fetch_storage_at(key,&self.at);
+            let main:Option<AccountId32>=registration_storage(&read,identity::AccountIdByCid::<runtime::Runtime>::hashed_key_for(&id))?;
+            let backups:Option<[AccountId32;2]>=registration_storage(&read,identity::BackupAccountsByCid::<runtime::Runtime>::hashed_key_for(&id))?;
+            let mut wallets=Vec::new();
+            for wallet in main.into_iter().chain(backups.into_iter().flatten()) {
+                let person=identity::Pallet::<runtime::Runtime>::person_cid_at(&wallet,|key|self.read(key))
+                    .map_err(|_|"无法核验管理员钱包")?;
+                if person.as_ref()==Some(&id) {wallets.push(format!("0x{}",hex::encode(wallet.encode())));}
+            }
+            cards.push(json!({"person":String::from_utf8(s.person).map_err(|_|"人员 CID 无效")?,"wallets":wallets}));
+        }
+        Ok(json!({"cards":cards,"current":current.map(|a|format!("0x{}",hex::encode(a))),
+            "pending":pending.map(|a|format!("0x{}",hex::encode(a))),"retiring":retiring,"failure":failure}))
+    }
+}
+
+type NewSigner = (crate::keystore::SigningKey,u8,zeroize::Zeroizing<[u8;32]>,zeroize::Zeroizing<String>);
+
+fn new_admin_key(context:&KeyContext,person:&str, private:zeroize::Zeroizing<String>,password:zeroize::Zeroizing<String>) -> Result<NewSigner,String> {
+    use crate::keystore::SigningKey;
+    use zeroize::Zeroizing;
+    if password.is_empty() {return Err("请设置凭据保护口令".into());}
+    let mut child=Zeroizing::new([0u8;32]);
+    hex::decode_to_slice(private.trim().trim_start_matches("0x"),child.as_mut()).map_err(|_|"仅接受 32 字节钱包子账户私钥")?;
+    if *child==[0;32] {return Err("钱包私钥无效".into());}
+    let mut found=None;
+    for algorithm in [runtime::extrinsic::MLDSA65_ALGORITHM,runtime::extrinsic::SR25519_ALGORITHM] {
+        let key=SigningKey::from_child(algorithm,child.clone())?;
+        let wallet=key.account();
+        let bound=identity::Pallet::<runtime::Runtime>::person_cid_at(&wallet,|storage_key|context.read(storage_key))
+            .map_err(|_|"无法核验新钱包归属")?;
+        if bound.as_ref().is_some_and(|p|p.as_slice()==person.as_bytes()) {
+            context.admin_person(&wallet)?;
+            if found.is_some() {return Err("私钥对应多个钱包算法，无法确定唯一签名账户".into());}
+            found=Some((key,algorithm));
+        }
+    }
+    let (key,algorithm)=found.ok_or("私钥不属于所选系统管理员的有效钱包")?;
+    if algorithm==runtime::extrinsic::SR25519_ALGORITHM {
+        let read=|key:&str|nodeclient::query::fetch_storage_at(key,&context.at);
+        let phase:Option<genesis::chain::ChainPhase>=registration_storage(&read,genesis::chain::Phase::<runtime::Runtime>::hashed_key())?;
+        if phase==Some(genesis::chain::ChainPhase::Operation) || !runtime::extrinsic::legacy_derivation_allowed() {
+            return Err("当前链阶段不允许 sr25519 清算签名".into());
+        }
+    }
+    Ok((key,algorithm,child,password))
+}
+
+#[derive(Serialize, PartialEq, Eq)]
+struct KeyChallenge {
+    chain:String, cid:String, peer:String, registration:String,
+    old:String, next:String, operation:&'static str, id:String, expires:u64, author:String,
+}
+struct KeyChange {
+    challenge:KeyChallenge,
+    candidate:NewSigner,
+}
+static KEY_CHALLENGE:std::sync::Mutex<Option<KeyChange>>=std::sync::Mutex::new(None);
+
+fn key_challenge(context:&KeyContext,old:[u8;32],author:&AccountId32,next:AccountId32,
+    id:String, expires:u64) -> Result<KeyChallenge,String> {
+    if AccountId32::new(old)==*author {return Err("被更换的钱包不能授权".into());}
+    if next==AccountId32::new(old) {return Err("新钱包必须不同于当前签名钱包".into());}
+    Ok(KeyChallenge{chain:format!("0x{}",hex::encode(context.chain)),cid:context.cid.clone(),
+        peer:context.peer.clone(),registration:format!("0x{}",hex::encode(context.registration)),
+        old:format!("0x{}",hex::encode(old)),operation:"replace",
+        next:format!("0x{}",hex::encode(next.encode())),id,expires,
+        author:format!("0x{}",hex::encode(author.encode()))})
+}
+
+fn key_change_bytes(challenge:&KeyChallenge) -> Result<Vec<u8>,String> {
+    serde_json::to_vec(challenge).map_err(|_|"密钥变更挑战编码失败".into())
+}
+
+fn save_key_change(app:&AppHandle, context:&KeyContext, expected:Option<[u8;32]>,
+    candidate:NewSigner, proof:Option<(AccountId32,u64)>) -> Result<Value,String> {
+    let mut active=crate::SIGNER_CHANGE.lock().map_err(|_|"签名钱包锁异常")?;
+    let now=signing::now_secs()?;
+    if active.as_ref().is_some_and(|p|p.expires<=now) {
+        active.take();
+    }
+    if active.is_some(){return Err("已有钱包等待接管".into());}
+    let latest=KeyContext::load(app,context.cid.clone())?;
+    if latest.registration!=context.registration || latest.peer!=context.peer || latest.chain!=context.chain {
+        return Err("清算行登记已变化".into());
+    }
+    let handover=match (expected,proof) {
+        (Some(old),Some((author,expires))) if author!=AccountId32::new(old) && expires>signing::now_secs()? => {
+            latest.admin_person(&author)?;
+            Some((crate::Handover{old,author},expires))
+        }
+        (None,None)=>None,
+        _=>return Err("缺少其他有效管理员钱包签署的更换授权".into()),
+    };
+    latest.admin_person(&candidate.0.account())?;
+    let mut cards=latest.admins()?;
+    let mut failure=crate::HANDOVER_FAILURE.lock().map_err(|_|"接管状态不可写")?;
+    let store=latest.store();
+    let (key,record)=store.candidate(candidate)?;
+    let (setup,expires)=match handover {
+        Some((handover,expires))=>{
+            if expires<=signing::now_secs()? {return Err("更换授权已过期".into());}
+            store.stage(handover.old,record,expires)?;
+            (crate::Setup::Replace(handover),expires)
+        }
+        None=>{
+            if store.record()?.is_some(){return Err("已有签名钱包，必须经过更换授权".into());}
+            (crate::Setup::First(record),signing::now_secs()?+signing::DEFAULT_TTL_SECS)
+        }
+    };
+    cards["pending"]=format!("0x{}",hex::encode(key.account().encode())).into();
+    cards["failure"]=Value::Null;
+    failure.take();
+    *active=Some(crate::PendingSigner{cid:latest.cid,registration:latest.registration,key,setup,expires});
+    Ok(cards)
+}
+
+#[tauri::command]
+pub async fn offbank_key_status(app:AppHandle,cid:String)->Result<Value,String>{
+    tauri::async_runtime::spawn_blocking(move||{
+        let active=crate::SIGNER_CHANGE.lock().map_err(|_|"签名钱包锁异常")?;
+        let context=KeyContext::load(&app,cid)?;
+        let mut cards=context.admins()?;
+        let now=signing::now_secs()?;
+        if let Some(pending)=active.as_ref().filter(|p| p.cid==context.cid &&
+            p.registration==context.registration && matches!(p.setup,crate::Setup::First(_))) {
+            if pending.expires>now {
+                cards["pending"]=format!("0x{}",hex::encode(pending.key.account().encode())).into();
+            } else {
+                cards["failure"]="首次设置请求已过期，请重新设置".into();
+            }
+        }
+        Ok(cards)
+    }).await.map_err(|_|"清算签名设置读取中断")?
+}
+#[tauri::command]
+pub async fn activate_offbank_key(app:AppHandle,cid:String,person:String,private_key:String,password:String)->Result<Value,String>{
+    let private_key=zeroize::Zeroizing::new(private_key);
+    let password=zeroize::Zeroizing::new(password);
+    tauri::async_runtime::spawn_blocking(move||{
+        let context=KeyContext::load(&app,cid)?;
+        if context.current()?.is_some(){return Err("已有签名钱包，必须完成更换授权".into());}
+        let candidate=new_admin_key(&context,&person,private_key,password)?;
+        save_key_change(&app,&context,None,candidate,None)
+    }).await.map_err(|_|"清算签名设置中断")?
+}
+#[tauri::command]
+pub async fn prepare_offbank_key_change(app:AppHandle,cid:String,author:String,person:String,
+    private_key:String,password:String)->Result<Value,String>{
+    let private_key=zeroize::Zeroizing::new(private_key);
+    let password=zeroize::Zeroizing::new(password);
+    tauri::async_runtime::spawn_blocking(move||{
+        let context=KeyContext::load(&app,cid)?;
+        let author=account(&author)?;
+        context.admin_person(&author)?;
+        let previous=context.current()?.ok_or("没有可变更的签名钱包")?;
+        let candidate=new_admin_key(&context,&person,private_key,password)?;
+        let id=signing::generate_request_id_public("offbank-key");
+        let expires=signing::now_secs()?+signing::DEFAULT_TTL_SECS;
+        let challenge=key_challenge(&context,previous,&author,candidate.0.account(),id.clone(),expires)?;
+        let qr=signing::QrSignRequest{proto:signing::QR_V1.into(),kind:signing::QR_KIND_SIGN_REQUEST,id:id.clone(),
+            expires_at:expires,body:signing::SignRequestBody{action:qr_protocol::sign::QR_ACTION_OFFBANK_KEY_CHANGE,
+                sig_alg:0,signer_public_key:signing::public_key_b64(author.as_ref())?,
+                payload:signing::payload_b64(&key_change_bytes(&challenge)?)}};
+        *KEY_CHALLENGE.lock().map_err(|_|"密钥变更状态异常")?=Some(KeyChange{challenge,candidate});
+        let cleanup=id.clone();
+        std::thread::spawn(move||{
+            std::thread::sleep(Duration::from_secs(signing::DEFAULT_TTL_SECS));
+            if let Ok(mut slot)=KEY_CHALLENGE.lock() {
+                if slot.as_ref().is_some_and(|pending|pending.challenge.id==cleanup){slot.take();}
+            }
+        });
+        Ok(json!({"requestId":id,"requestJson":serde_json::to_string(&qr).map_err(|_|"密钥请求编码失败")?}))
+    }).await.map_err(|_|"密钥变更准备中断")?
+}
+#[tauri::command]
+pub fn cancel_offbank_key_change(request_id:String)->Result<(),String>{
+    let mut slot=KEY_CHALLENGE.lock().map_err(|_|"密钥变更状态异常")?;
+    if slot.as_ref().is_some_and(|pending|pending.challenge.id==request_id){slot.take();}
+    Ok(())
+}
+fn verify_key_change_response(c:&KeyChallenge,response:&signing::QrSignResponse,now:u64) -> Result<(),String>{
+    if response.id!=c.id || response.expires_at!=c.expires || c.expires<=now ||
+        response.proto!=signing::QR_V1 || response.kind!=signing::QR_KIND_SIGN_RESPONSE ||
+        response.body.signer_public_key!=c.author {
+        return Err("密钥变更回执不匹配或已过期".into());
+    }
+    let author:[u8;32]=account(&c.author)?.into();
+    let raw=key_change_bytes(c)?;
+    let digest=sp_io::hashing::blake2_256(&[qr_protocol::sign::OFFBANK_KEY_CHANGE_DOMAIN,raw.as_slice()].concat());
+    if !signing::verify_message_signature(&author,&digest,&response.body)? {
+        return Err("密钥变更授权验签失败".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn confirm_offbank_key_change(app:AppHandle,request_id:String,response_json:String)->Result<Value,String>{
+    tauri::async_runtime::spawn_blocking(move||{
+        let response:signing::QrSignResponse=serde_json::from_str(&response_json).map_err(|_|"密钥变更回执无效")?;
+        let mut slot=KEY_CHALLENGE.lock().map_err(|_|"密钥变更状态异常")?;
+        let pending=slot.as_ref().filter(|p|p.challenge.id==request_id).ok_or("密钥挑战无效或已使用")?;
+        let c=&pending.challenge;
+        verify_key_change_response(c,&response,signing::now_secs()?)?;
+        let context=KeyContext::load(&app,c.cid.clone())?;
+        let previous=context.current()?.ok_or("当前签名钱包不存在")?;
+        let author=account(&c.author)?;
+        context.admin_person(&author)?;
+        context.admin_person(&pending.candidate.0.account())?;
+        let current=key_challenge(&context,previous,&author,pending.candidate.0.account(),request_id,c.expires)?;
+        if &current!=c {return Err("登记或签名钱包已变化".into());}
+        let pending=slot.take().ok_or("密钥挑战已经使用")?;
+        drop(slot);
+        save_key_change(&app,&context,Some(previous),pending.candidate,Some((author,pending.challenge.expires)))
+    }).await.map_err(|_|"密钥变更验签中断")?
+}
+
+/// 从本机 PeerId 的链上正反登记定位设置页面，不依赖本地收藏列表。
+#[tauri::command]
+pub async fn offbank_settings_cid() -> Result<Option<String>,String>{
+    tauri::async_runtime::spawn_blocking(move||{
+        let at=nodeclient::query::fetch_finalized_head()?;
+        let value=rpc_post("system_localPeerId",json!([]))?;
+        let peer=offbank::OffbankPeerId::try_from(value.as_str().ok_or("本机 PeerId 无效")?.as_bytes().to_vec())
+            .map_err(|_|"本机 PeerId 无效")?;
+        let read=|key:&str|nodeclient::query::fetch_storage_at(key,&at);
+        let cid:Option<offbank::InstitutionCidNumber>=registration_storage(&read,
+            offbank::NodePeerToInstitution::<runtime::Runtime>::hashed_key_for(&peer))?;
+        let Some(cid)=cid else {return Ok(None);};
+        let cid=String::from_utf8(cid.to_vec()).map_err(|_|"登记机构 CID 无效")?;
+        let snap=Snapshot::read(rpc_post,&at,&cid)?;
+        if snap.info.peer_id!=peer{return Err("清算行登记节点不一致".into());}
+        Ok(Some(cid))
+    }).await.map_err(|_|"清算行设置查询中断")?
+}

@@ -6,10 +6,6 @@ import { PersonalApplication, PersonalWorkspace } from './workspace';
 
 const { loadPanel } = vi.hoisted(() => ({ loadPanel: vi.fn() }));
 const FixturePanel = ({ personalView }: { personalView: string }) => <div data-view={personalView}>{personalView}</div>;
-vi.mock('../../../node/frontend/on/http', async importOriginal => ({
-  ...await importOriginal<typeof import('../../../node/frontend/on/http')>(),
-  loadApplicationCitizenPayPanel: loadPanel,
-}));
 
 vi.mock('../../../node/frontend/on/login', async original => ({
   ...await original<typeof import('../../../node/frontend/on/login')>(),
@@ -28,7 +24,7 @@ describe('个人工作台', () => {
   it('链上应用独立渲染横向导航，首页默认选中', () => {
     const wallet = '0x' + '11'.repeat(32);
     const mainWallet = '0x' + '22'.repeat(32);
-    const html = renderToStaticMarkup(<PersonalWorkspace auth={{
+    const html = renderToStaticMarkup(<PersonalWorkspace loadCitizenPay={loadPanel} auth={{
       cid: 'CN-PERSON', wallet, mainWallet, genesisHash: '0x03', accessToken: 'session',
     }} />);
     expect([...html.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(tab => tab[1]))
@@ -67,7 +63,7 @@ it('个人应用显示本人姓名，退出后丢弃旧会话迟到的姓名', a
     button!.click();
   });
   try {
-    await act(async () => root.render(<PersonalApplication />));
+    await act(async () => root.render(<PersonalApplication loadCitizenPay={loadPanel} />));
     expect(host.querySelector('.citizen-login-page h1')?.textContent).toBe('个人应用');
     expect(host.querySelector('a[href="/register"]')).toBeNull();
     await click('first');
@@ -122,7 +118,7 @@ it('装载失败和重试留在内容区，两个 Tab 使用各自的公民付�
   });
   const current = () => host.querySelector('[role="tabpanel"]:not([hidden])');
   try {
-    await act(async () => root.render(<PersonalApplication />));
+    await act(async () => root.render(<PersonalApplication loadCitizenPay={loadPanel} />));
     await click('first');
     expect(host.querySelector('header')?.textContent).toContain('个人·张三');
     expect(host.querySelectorAll('[role="tab"]')).toHaveLength(2);
@@ -152,7 +148,6 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
   const { CitizenPayPanel } = await import('../../../onstate/citizenpay/frontend/panel');
   const { encodeCc58 } = await import('../../../node/frontend/on/codes');
   const shared = await vi.importActual<typeof import('../../../node/frontend/on/http')>('../../../node/frontend/on/http');
-  loadPanel.mockReset().mockImplementation(shared.loadApplicationCitizenPayPanel);
   const cid = 'CN220-CTZN2-198805200-2026';
   const chainId = '0x' + '11'.repeat(32);
   const account = '0x' + 'cf51eed165f4de34e5145665c0ad6542fa23ae3c9f0ffe26a73aab09a387f6f9';
@@ -175,6 +170,8 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
     },
   };
   const manifestPath = '/api/onapp/citizenpay-manifest';
+  loadPanel.mockReset().mockImplementation((retry?: boolean) =>
+    shared.loadModuleView(manifestPath, 'citizenpay', 'CitizenPayPanel', retry));
   const module = { id: 'citizenpay', version: '1.0.0', interface_version: 2 };
   const assets = {
     ...module, exports: ['CitizenPayPanel'], institution_codes: [], workspace: null,
@@ -229,7 +226,7 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
   };
   const visible = () => element.querySelector('[role="tabpanel"]:not([aria-hidden="true"])')!;
   try {
-    await act(async () => root.render(<PersonalWorkspace auth={{ ...identity, accessToken: 'personal-session' }} />));
+    await act(async () => root.render(<PersonalWorkspace loadCitizenPay={loadPanel} auth={{ ...identity, accessToken: 'personal-session' }} />));
     expect([...element.querySelectorAll('[role="tab"]')].map(item => item.textContent))
       .toEqual(['首页', '公民付']);
     expect(visible().querySelector('.ant-card-head-title')?.textContent).toBe('收款记录');
@@ -296,7 +293,7 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
     expect(visible().querySelector('[role="tablist"]')).toBeNull();
     expect(fetcher.mock.calls.filter(([url]) => String(url).endsWith('/context?view=account'))).toHaveLength(1);
 
-    await act(async () => root.render(<PersonalWorkspace key="anonymous" auth={{ ...identity, accessToken: 'anonymous-session' }} />));
+    await act(async () => root.render(<PersonalWorkspace loadCitizenPay={loadPanel} key="anonymous" auth={{ ...identity, accessToken: 'anonymous-session' }} />));
     await open('公民付');
     const anonymousRows = [...visible().querySelectorAll('tr')];
     expect(anonymousRows[0]?.querySelector('td')?.textContent).toBe('匿名用户');

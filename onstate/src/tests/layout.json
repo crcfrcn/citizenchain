@@ -317,6 +317,15 @@
     "../onapp/private/frontend/workspace.tsx",
     "judicial/frontend/workspace.tsx"
   ],
+  "frontendLoading": {
+    "shared": "node/frontend/on/http.ts",
+    "state": "onstate/src/frontend/modules.ts",
+    "application": "onapp/src/frontend/main.tsx",
+    "applicationConsumers": [
+      "onapp/personal/frontend/workspace.tsx",
+      "onapp/private/frontend/workspace.tsx"
+    ]
+  },
   "onstateOnlyPatterns": [
     "(?<![\\w/])src/(?:accounts|address|admins|auth|authentication|budget|citizens|client|codes|core|crypto|display|docs|domains|government|indexer|institution|law|legislation|personnel|platform|private|protocol|scope|subjects|workspace|cid)/",
     "(?<![\\w/])(?:core/useChainSign\\.tsx|citizens/api\\.ts|admins/securityApi\\.ts|src/capabilityMap\\.ts|legislation/shared/labels\\.ts)",

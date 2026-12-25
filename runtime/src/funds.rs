@@ -1297,6 +1297,12 @@ impl offbank::offbank_check::CidAccountQuery<AccountId> for MultisigCidAccountQu
         who: &AccountId,
         action_code: u32,
     ) -> bool {
+        // 清算签名固定为本行有效系统管理员，钱包归属由当前链上绑定核验。
+        if action_code == entitybase::business_action::ACTION_OFFBANK_SUBMIT_BATCH {
+            return role_code == entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR
+                && <privateentity::Pallet<Runtime> as entitybase::InstitutionRoleQuery<AccountId>>
+                    ::is_active_assignment(cid_number, who, role_code);
+        }
         RuntimeInstitutionRoleAuthorization::is_authorized(
             who,
             &entitybase::RoleSubject {

@@ -1,10 +1,11 @@
 import { Alert, Button, Descriptions, Input, Modal, Select, Space, Skeleton, Tabs, Typography } from 'antd';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { request } from '@citizenchain/onstate-platform/http';
 import { decodeCc58, encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
+import { PlusOutlined } from '@ant-design/icons';
 import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { SigningQr } from '@citizenchain/onstate-platform/qr/SigningQr';
 import { Receipts } from './receipts';
@@ -92,8 +93,8 @@ function AccountValue({ account, fen }: { account?: string; fen?: string }) {
   </div>;
 }
 
-export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: {
-  accessToken: string; institutionAuth?: AdminAuth; personalView?: PersonalView;
+export function CitizenPayPanel({ accessToken, institutionAuth, personalView, frame: Frame }: {
+  accessToken: string; institutionAuth?: AdminAuth; personalView?: PersonalView; frame?: typeof DirectoryCard;
 }) {
   const call: MerchantRequest = useCallback(<T,>(path: string, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
@@ -114,8 +115,12 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: 
   }, [accessToken, call, personalView]);
 
   if (personalView === 'receipts') return <Receipts key={accessToken} call={call} personal />;
-  if (result?.token !== accessToken) return <Skeleton active paragraph={{ rows: 4 }} />;
-  if (!result.data) return <Alert type="error" showIcon message={result.error} />;
+  if (result?.token !== accessToken || !result.data) {
+    const status = result?.token === accessToken
+      ? <Alert type="error" showIcon message={result.error} />
+      : <Skeleton active paragraph={{ rows: 4 }} />;
+    return Frame ? <Frame title="公民付">{status}</Frame> : status;
+  }
   const merchant = result.data;
   if (personalView && merchant.kind !== 'personal') return null;
   if (personalView === 'account') {
@@ -134,14 +139,23 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView }: 
     ]} /></DirectoryCard>;
   }
   if (merchant.kind !== 'institution' || (institutionAuth && merchant.cid !== institutionAuth.institutionCidNumber)) return null;
-  return <section key={accessToken} aria-label="公民付" style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
-    {merchant.anchor && institutionAuth && <OrgoutControl call={call} merchant={merchant} auth={institutionAuth} />}
-    <Descriptions bordered column={1} items={[
+  const details = <><Descriptions bordered column={1} items={[
       { key: 'cid', label: '收款 CID', children: merchant.cid },
       { key: 'account', label: '公民付账户', children: <Address account={merchant.account} /> },
       { key: 'qr', label: '公民付收款码', children: <AccountCode value={merchant.qr} /> },
     ]} />
-    {!merchant.compatible && <Alert type="info" showIcon message="当前链尚未开放可用的公民付接口。" />}
+    {!merchant.compatible && <Alert type="info" showIcon message="当前链尚未开放可用的公民付接口。" />}</>;
+  const out = merchant.anchor && institutionAuth
+    ? { call, merchant, auth: institutionAuth } : undefined;
+  if (Frame) {
+    // 收款详情、到账列表和出款操作共用嵌入方提供的一个底框。
+    const render = (actions?: ReactNode, dialog?: ReactNode) =>
+      <Receipts call={call} frame={Frame} title="公民付" actions={actions}>{details}{dialog}</Receipts>;
+    return out ? <OrgoutControl key={accessToken} {...out} render={render}/> : render();
+  }
+  return <section key={accessToken} aria-label="公民付" style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
+    {out && <OrgoutControl {...out}/>}
+    {details}
     <Tabs className="onstate-citizenpay-tabs" items={[
       { key: 'receipts', label: '到账记录', children: <Receipts call={call} /> },
     ]} />
@@ -380,8 +394,9 @@ type OrgoutProposal = {
   canSign: boolean; receipt: { amount: string; fee: string; blockNumber: number } | null;
 };
 
-function OrgoutControl({ call, merchant, auth }: {
+function OrgoutControl({ call, merchant, auth, render }: {
   call: MerchantRequest; merchant: Context; auth: AdminAuth;
+  render?: (actions?: ReactNode, dialog?: ReactNode) => ReactNode;
 }) {
   const key = `citizenpay:orgout:${merchant.anchor.genesisHash}:${merchant.cid}:${auth.personCid}`;
   const [attempt, setAttempt] = useState(() => savedAttempt<OrgoutAttempt>(key, false));
@@ -473,9 +488,11 @@ function OrgoutControl({ call, merchant, auth }: {
   }
 
   const roleOptions = auth.roleCodes.filter(code => code === 'ACCOUNT_ADMINISTRATOR').map(code => ({value: code, label: '账户管理员'}));
-  if (attempt === undefined) return <Alert type="error" message="无法核对本机出款记录" />;
-  return <>
-    <TransferTrigger onClick={() => setOpen(true)} />
+  if (attempt === undefined) {
+    const alert = <Alert type="error" message="无法核对本机出款记录" />;
+    return render ? render(undefined, alert) : alert;
+  }
+  const dialog = <>
     <Modal title="机构公民付出款" open={open} footer={null} onCancel={() => setOpen(false)}>
       <Space direction="vertical" style={{width: '100%'}}>
         {error && <Alert type="error" message={error} />}
@@ -519,4 +536,8 @@ function OrgoutControl({ call, merchant, auth }: {
     </Modal>
     {chainSignModal}
   </>;
+  const openTransfer = () => setOpen(true);
+  return render
+    ? render(<Button type="primary" icon={<PlusOutlined />} aria-label="转账" onClick={openTransfer}>转账</Button>, dialog)
+    : <><TransferTrigger onClick={openTransfer}/>{dialog}</>;
 }

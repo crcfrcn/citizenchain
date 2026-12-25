@@ -9,8 +9,8 @@ import * as react from 'react';
 import * as react_jsx_runtime from 'react/jsx-runtime';
 import * as antd from 'antd';
 import * as ant_design_icons from '@ant-design/icons';
-import { request as payRequest } from '../../../node/frontend/on/http';
-import { passkeySubmitHeaders } from '../../../node/frontend/on/auth';
+import { loadModuleView, request as payRequest } from '../../../node/frontend/on/http';
+import { passkeySubmitHeaders, type AdminAuth } from '../../../node/frontend/on/auth';
 import { decodeCc58, encodeCc58 } from '../../../node/frontend/on/codes';
 import { useChainSign, SigningQr } from '../../../node/frontend/on/exchange';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '../../../node/frontend/on/controls';
@@ -27,6 +27,19 @@ if (__ONAPP_PRIVATE__ || __ONAPP_PERSONAL__) {
     directoryListStyle, useDirectoryCursor, useDirectorySize,
   });
 }
+
+type CitizenPayProps = {
+  accessToken: string;
+  institutionAuth?: AdminAuth;
+  personalView?: 'account' | 'receipts';
+};
+
+// 链上应用统一选择公民付清单，个人和私权工作台共享这个装载入口。
+function loadCitizenPay(retry = false) {
+  return loadModuleView<CitizenPayProps>('/api/onapp/citizenpay-manifest', 'citizenpay', 'CitizenPayPanel', retry);
+}
+
+export type CitizenPayLoader = typeof loadCitizenPay;
 
 const PrivateApplication = __ONAPP_PRIVATE__
   ? lazy(() => import('../../private/frontend/workspace').then(module => ({ default: module.PrivateApplication })))
@@ -90,9 +103,9 @@ function Screen() {
   return <ConfigProvider><main className={signingUp ? 'registration-page' : undefined}>
     {error && <Alert type="error" message={error}/>}
     {PrivateApplication && boot && !signingUp && boot.moduleId === 'private' &&
-      <Suspense fallback={null}><PrivateApplication/></Suspense>}
+      <Suspense fallback={null}><PrivateApplication loadCitizenPay={loadCitizenPay}/></Suspense>}
     {PersonalApplication && boot && !signingUp && boot.moduleId === 'personal' &&
-      <Suspense fallback={null}><PersonalApplication/></Suspense>}
+      <Suspense fallback={null}><PersonalApplication loadCitizenPay={loadCitizenPay}/></Suspense>}
     {boot && !signingUp && !managingStaff && !workspace && <LoginPage title={boot.name} actions={<>
       {boot.signed && <a href={boot.workbench}>进入工作台</a>}
       {boot.signed && boot.links.map(([label,path]) => <a key={path} href={path}>{label}</a>)}

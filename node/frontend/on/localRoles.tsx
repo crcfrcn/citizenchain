@@ -3,7 +3,7 @@ import { Alert, Button, Card, Checkbox, Form, Input, Modal, Select, Space, Table
 import type { AdminAuth } from './auth';
 import { passkeySubmitHeaders } from './auth';
 import { adminRequest } from './http';
-import { notice } from './controls';
+import { notice, type DirectoryCard } from './controls';
 import { useChainSign } from './exchange';
 import { configurationCanSubmit } from './orgs';
 
@@ -23,8 +23,8 @@ function post<T>(auth: AdminAuth, path: string, body: unknown, headers: HeadersI
   return adminRequest<T>(endpoint + path, auth, { method: 'POST', headers, body: JSON.stringify(body) });
 }
 
-export function LocalRolesPanel({ auth, editable = true, createOnOpen = false }: {
-  auth: AdminAuth; editable?: boolean; createOnOpen?: boolean;
+export function LocalRolesPanel({ auth, editable = true, createOnOpen = false, frame: Frame, actions }: {
+  auth: AdminAuth; editable?: boolean; createOnOpen?: boolean; frame?: typeof DirectoryCard; actions?: React.ReactNode;
 }) {
   const [roles, setRoles] = useState<LocalRole[]>([]);
   const [error, setError] = useState<unknown>();
@@ -112,7 +112,8 @@ export function LocalRolesPanel({ auth, editable = true, createOnOpen = false }:
     } finally { setBusy(false); }
   }
 
-  return <Card title="链下岗位" extra={canEdit && <Button onClick={() => begin()}>新增链下岗位</Button>}>
+  const create = canEdit && <Button onClick={() => begin()}>新增链下岗位</Button>;
+  const content = <>
     {error ? <Alert type="error" message="无法读取本节点岗位" action={<Button onClick={() => setReload(value => value + 1)}>重试</Button>}/>
       : <Table rowKey="code" dataSource={roles} pagination={false} columns={[
         { title: '名称', dataIndex: 'name' },
@@ -161,5 +162,7 @@ export function LocalRolesPanel({ auth, editable = true, createOnOpen = false }:
       </Space>
     </Modal>
     {chainSignModal}
-  </Card>;
+  </>;
+  return Frame ? <Frame title="链下岗位" actions={<Space wrap>{actions}{create}</Space>}>{content}</Frame>
+    : <Card title="链下岗位" extra={create}>{content}</Card>;
 }

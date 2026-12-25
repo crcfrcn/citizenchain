@@ -1408,6 +1408,22 @@ fn offbank_full_lifecycle_separates_roles_and_settles_atomically() {
             )
         };
         assert_ok!(register());
+        // 初次登记后，所有现任管理员钱包都可用，其他机构岗位不得签批次。
+        use offbank::offbank_check::CidAccountQuery;
+        let can_batch=|wallet:&AccountId,role:&[u8]| MultisigCidAccountQuery::is_institution_role_authorized(
+            &cid,role,wallet,entitybase::business_action::ACTION_OFFBANK_SUBMIT_BATCH);
+        assert!(can_batch(&wallets[1],ADMIN) && can_batch(&wallets[2],ADMIN));
+        assert!(!can_batch(&wallets[0],LR) && !can_batch(&wallets[3],CASH));
+        let backup=AccountId::new([91;32]);
+        let backup2=AccountId::new([92;32]);
+        identity::BackupAccountsByCid::<Runtime>::insert(&people[1],[backup.clone(),backup2.clone()]);
+        identity::CidByAccountId::<Runtime>::insert(&backup,&people[1]);
+        identity::CidByAccountId::<Runtime>::insert(&backup2,&people[1]);
+        assert!(can_batch(&backup,ADMIN));
+        identity::CidByAccountId::<Runtime>::remove(&backup);
+        assert!(!can_batch(&backup,ADMIN));
+        identity::CidByAccountId::<Runtime>::remove(&backup2);
+        identity::BackupAccountsByCid::<Runtime>::remove(&people[1]);
         assert_eq!(Balances::free_balance(&wallets[0]), 2 * cap);
         assert_eq!(Balances::free_balance(&source), cap);
         let node = offbank::OffbankNodes::<Runtime>::get(&cid).unwrap();

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Button, Card, Descriptions, Form, Input, Modal, Select, Space, Table, Tag } from 'antd';
+import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
+import { Alert, Button, Descriptions, Form, Input, Modal, Select, Space, Table, Tag } from 'antd';
 import { ScanOutlined } from '@ant-design/icons';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
@@ -101,7 +102,7 @@ export function Appointments({ auth, overview = false }: { auth: AdminAuth; over
   useEffect(() => { void refresh(); }, [refresh]);
   const current = records.find(item => item.decision.id === detail);
 
-  if (current) return <Card title="总统府任免职决定" extra={<Button onClick={() => setDetail(undefined)}>返回列表</Button>}>
+  if (current) return <DirectoryCard title="总统府任免职决定" actions={<Button onClick={() => setDetail(undefined)}>返回列表</Button>}>
     <Descriptions items={[
       { key:'cid', label:'机构', children:current.decision.cidNumber },
       { key:'role', label:'岗位', children:subject(current.decision.change).role },
@@ -111,11 +112,11 @@ export function Appointments({ auth, overview = false }: { auth: AdminAuth; over
       ...(current.txHash ? [{ key:'receipt',label:'交易哈希',children:current.txHash }] : []),
     ]}/>
     <DecisionForm key={current.decision.id} auth={auth} record={current} onClose={() => setDetail(undefined)} onSaved={refresh}/>
-  </Card>;
+  </DirectoryCard>;
 
   return <>
-    <Card title={overview ? '任免职记录' : '任职列表'}
-      extra={overview ? undefined : <Button type="primary" onClick={() => setForm(true)}>任免职</Button>}>
+    <DirectoryCard title={overview ? '任免职记录' : '任职列表'}
+      actions={overview ? undefined : <Button type="primary" onClick={() => setForm(true)}>任免职</Button>}>
       {error && <Alert type="error" message={error} action={<Button onClick={() => void refresh()}>刷新</Button>}/>}
       <Table rowKey={row => row.decision.id} dataSource={records} columns={[
         { title:'机构', render: (_, row) => row.decision.cidNumber },
@@ -123,7 +124,7 @@ export function Appointments({ auth, overview = false }: { auth: AdminAuth; over
         { title:'状态', render: (_, row) => <Tag>{decisionStatus(row)}</Tag> },
         { title:'操作', render: (_, row) => <Button type="link" onClick={() => setDetail(row.decision.id)}>详情</Button> },
       ]}/>
-    </Card>
+    </DirectoryCard>
     {form && <DecisionForm auth={auth} onClose={() => setForm(false)} onSaved={refresh}/>}
   </>;
 }

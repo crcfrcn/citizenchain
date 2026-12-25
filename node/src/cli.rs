@@ -35,11 +35,6 @@ pub(crate) struct Cli {
     #[arg(long, requires_all = ["offbank_cid", "offbank_role"])]
     pub offbank_unlock_stdin: bool,
 
-    /// 一次性岗位凭据管理；操作名以外的材料只允许由受控标准输入提供。
-    #[arg(long, requires = "offbank_unlock_stdin",
-        value_parser = ["import-sr25519","import-ml-dsa-65","rotate-sr25519","rotate-ml-dsa-65","remove"])]
-    pub offbank_key_action: Option<String>,
-
     /// `nodeoffbank` 主账对账触发周期(秒)。 / `nodeoffbank` main account reconciliation trigger cycle (seconds).
     /// 缺省 300(5 分钟)。设为 0 则关闭对账 worker(不推荐,仅用于排障)。 / The default is 300 (5 minutes). If it is set to 0, the reconciliation worker will be closed (not recommended, only for troubleshooting).
     /// 仅在提供 --offbank-cid-number 时启用，不改变批次提交间隔。
@@ -108,7 +103,7 @@ impl Cli {
         if !self.offbank_unlock_stdin { return Ok(None); }
         let input = std::io::stdin();
         if input.is_terminal() { return Err("岗位凭据须经受控管道提供".into()); }
-        nodeoffbank::keystore::Access::read(self.offbank_key_action.as_deref(), input.lock()).map(Some)
+        nodeoffbank::keystore::Access::read(input.lock()).map(Some)
     }
 
     /// 必须先准备P2P路径，再让SDK进行权威节点存在性检查。 / Prepare P2P paths before SDK authority-key checks.

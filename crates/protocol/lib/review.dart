@@ -812,6 +812,9 @@ class PayloadDecoder {
       if (expectedAction == 'system_appointment_approval') {
         return _decodeSystemAppointment(raw, approval: true);
       }
+      if (expectedAction == 'offbank_key_change') {
+        return _decodeOffbankKeyChange(raw);
+      }
       if (expectedAction == 'offbank_exit') {
         return _decodeUnregisterOffbank(raw, approval:true);
       }
@@ -6781,6 +6784,17 @@ class QrReviewService {
       }
     }
 
+    if (decoded.action == 'offbank_key_change') {
+      final expiry=int.tryParse(decoded.fields['expires_at'] ?? '');
+      final now=DateTime.now().millisecondsSinceEpoch ~/ 1000;
+      if (network==null || network.genesisHash!=domainGenesis || expiry==null ||
+          expiry<=now || expiry>now+GeneratedQrActionRegistry.maxRequestLifetimeSeconds ||
+          body.expiresAt!=expiry || body.requestId!=decoded.fields['request_id'] ||
+          body.signerAccountId!=decoded.fields['signer_public_key']) {
+        return OfflineSignVerification(decoded:decoded,status:SignDecisionStatus.reject,
+          actionLabel:qrActionLabel,rejectReason:context.formatText('清算行密钥变更授权无效'));
+      }
+    }
     if (const {'offbank_approval','register_offbank','offbank_exit','unregister_offbank'}.contains(decoded.action)) {
       final now = DateTime.now().millisecondsSinceEpoch ~/ 1000;
       final expiry = int.tryParse(decoded.fields['expires_at'] ?? '');
@@ -7086,6 +7100,30 @@ class QrReviewService {
 
 final _loginId = RegExp(r'^[0-9a-f]{64}$');
 
+DecodedPayload? _decodeOffbankKeyChange(List<int> raw) {
+  if (raw.length > 2048) return null;
+  final value = jsonDecode(utf8.decode(raw));
+  const names = {'chain','cid','peer','registration','old','next','operation','id','expires','author'};
+  if (value is! Map<String,dynamic> || value.keys.toSet().length != names.length ||
+      !names.every(value.containsKey)) return null;
+  bool hash(Object? v) => v is String && RegExp(r'^0x[0-9a-f]{64}$').hasMatch(v);
+  final cid=value['cid'], peer=value['peer'], operation=value['operation'], expiry=value['expires'];
+  if (cid is! String || !_validOffbankCid(cid) ||
+      peer is! String || !RegExp(r'^[1-9A-HJ-NP-Za-km-z]{20,64}$').hasMatch(peer) ||
+      !hash(value['chain']) || !hash(value['registration']) || !hash(value['old']) ||
+      !hash(value['author']) || value['author']==value['old'] ||
+      value['id'] is! String || !RegExp(r'^[A-Za-z0-9_-]{1,128}$').hasMatch(value['id'] as String) ||
+      expiry is! int || expiry<=0 || operation!='replace' ||
+      !hash(value['next']) || value['next']==value['old']) return null;
+  return DecodedPayload(action:'offbank_key_change', summary:'更换清算行节点签名钱包', fields:{
+    'genesis_hash':value['chain'] as String,'actor_cid_number':cid,'peer_id':peer,
+    'source_account_id':value['old'] as String,
+    'recipient_account_id':value['next'] as String,
+    'governance_detail':'更换节点清算签名钱包',
+    'expires_at':expiry.toString(),'request_id':value['id'] as String,'signer_public_key':value['author'] as String,
+  });
+}
+
 bool _validOffbankCid(String cid) =>
     PayloadDecoder._isStructuredInstitutionCid(cid) &&
     const ['SFGF', 'UNIN'].contains(PayloadDecoder._registrationKind(cid));
@@ -7156,6 +7194,9 @@ Uint8List qrSigningBytes(
   }
   if (GeneratedQrActionRegistry.actionCodeForKey('self_registration_approval') == action) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('private-registration-approval-v1'), ...payload]));
+  }
+  if (action == GeneratedQrActionRegistry.actionCodeForKey('offbank_key_change')) {
+    return _qrDigest(Uint8List.fromList([...ascii.encode('offbank/node-key-change/v2'), ...payload]));
   }
   if (action == GeneratedQrActionRegistry.actionCodeForKey('offbank_exit')) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('offbank/exit/v1'), ...payload]));

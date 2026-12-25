@@ -1,7 +1,7 @@
 // 私权机构工作台。
 
 import { RolesView, AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel } from '../../../node/frontend/on/orgs';
-import { loadApplicationCitizenPayPanel } from '../../../node/frontend/on/http';
+import type { CitizenPayLoader } from '../../src/frontend/main';
 import { Alert, Button, ConfigProvider, Descriptions, Spin } from 'antd';
 import { useEffect, useId, useState } from 'react';
 import { AuthProvider, useAdminLoginSession, useAuth, useAuthContext, usePasskeyRegistration } from "../../../node/frontend/on/auth";
@@ -20,17 +20,18 @@ import { cidTheme, notice } from '../../../node/frontend/on/controls';
 
 export type PrivateInstitutionWorkspaceProps = {
   auth: AdminAuth;
+  loadCitizenPay: CitizenPayLoader;
 };
 
-function PrivateCitizenPay({ auth }: PrivateInstitutionWorkspaceProps) {
+function PrivateCitizenPay({ auth, loadCitizenPay }: PrivateInstitutionWorkspaceProps) {
   const [attempt, setAttempt] = useState(0);
   const [content, setContent] = useState<{
-    panel?: Awaited<ReturnType<typeof loadApplicationCitizenPayPanel>>;
+    panel?: Awaited<ReturnType<CitizenPayLoader>>;
     failed?: boolean;
   }>({});
   useEffect(() => {
     let current = true;
-    void loadApplicationCitizenPayPanel(attempt > 0).then(panel => {
+    void loadCitizenPay(attempt > 0).then(panel => {
       if (current) setContent({ panel });
     }).catch(error => {
       if (current) {
@@ -39,7 +40,7 @@ function PrivateCitizenPay({ auth }: PrivateInstitutionWorkspaceProps) {
       }
     });
     return () => { current = false; };
-  }, [attempt]);
+  }, [attempt, loadCitizenPay]);
 
   const Panel = content.panel;
   if (Panel) return <Panel accessToken={auth.accessToken} institutionAuth={auth}/>;
@@ -52,7 +53,7 @@ function PrivateCitizenPay({ auth }: PrivateInstitutionWorkspaceProps) {
   return <div role="status" aria-label="正在加载公民付"><Spin/></div>;
 }
 
-export function PrivateInstitutionWorkspace({ auth }: PrivateInstitutionWorkspaceProps) {
+export function PrivateInstitutionWorkspace({ auth, loadCitizenPay }: PrivateInstitutionWorkspaceProps) {
   const [active, setActive] = useState('home');
   const id = useId();
   if (auth.workspace?.workspace_kind !== 'private') return null;
@@ -62,7 +63,7 @@ export function PrivateInstitutionWorkspace({ auth }: PrivateInstitutionWorkspac
     { key: 'home', label: '首页', content: <Descriptions bordered items={[
       { key: 'cid', label: '机构 CID', children: <IdentityCidText value={cidNumber}/> },
     ]}/> },
-    { key: 'citizenpay', label: '公民付', content: <PrivateCitizenPay auth={auth}/> },
+    { key: 'citizenpay', label: '公民付', content: <PrivateCitizenPay auth={auth} loadCitizenPay={loadCitizenPay}/> },
     { key: 'accounts', label: '账户管理', content: <AccountManageSection auth={auth}/> },
     { key: 'governance', label: '机构治理', content: <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} layout="governance"/> },
     { key: 'roles', label: '岗位管理', content: <RolesView auth={auth} cidNumber={cidNumber}/> },
@@ -116,7 +117,7 @@ export function PrivateInstitutionWorkspace({ auth }: PrivateInstitutionWorkspac
   </div>;
 }
 
-function PrivateLogin() {
+function PrivateLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) {
   const { auth } = useAuth();
   const { logout } = useAuthContext();
   const acceptLogin = useAdminLoginSession();
@@ -155,11 +156,11 @@ function PrivateLogin() {
     <div style={{ padding: 'clamp(12px, 2vw, 24px)', flex: 1, minHeight: 0, minWidth: 0 }}>
       {auth.setupRequired
         ? <Button type="primary" loading={busy} onClick={() => void register()}>设置密钥</Button>
-        : <PrivateInstitutionWorkspace key={auth.accessToken} auth={auth}/>}
+        : <PrivateInstitutionWorkspace key={auth.accessToken} auth={auth} loadCitizenPay={loadCitizenPay}/>}
     </div>
   </section></ConfigProvider>;
 }
 
-export function PrivateApplication() {
-  return <AuthProvider><PrivateLogin /></AuthProvider>;
+export function PrivateApplication({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) {
+  return <AuthProvider><PrivateLogin loadCitizenPay={loadCitizenPay} /></AuthProvider>;
 }

@@ -303,3 +303,30 @@ fn first_stage_ledger_is_detected_independently_of_module_name() {
     std::fs::remove_dir(&root).unwrap();
     assert!(super::has_unverified_ledger(&root).is_err());
 }
+
+
+#[test]
+fn offbank_handover_checks_time_only_after_waiting_for_old_key() {
+    use std::sync::{RwLock, atomic::{AtomicU64,Ordering}, mpsc};
+    let entry=RwLock::new(false);
+    let old=RwLock::new(());
+    let token=old.write().unwrap();
+    let time=AtomicU64::new(99);
+    std::thread::scope(|scope|{
+        let (started,received)=mpsc::channel();
+        let (entry, old, time)=(&entry,&old,&time);
+        let task=scope.spawn(move||{
+            started.send(()).unwrap();
+            super::with_handover_locks(entry,Some(old),|published,_|{
+                if time.load(Ordering::Acquire)>=100 {return Err("更换授权已过期".into());}
+                *published=true;
+                Ok(())
+            })
+        });
+        received.recv().unwrap();
+        time.store(100,Ordering::Release);
+        drop(token);
+        assert_eq!(task.join().unwrap().unwrap_err(),"更换授权已过期");
+    });
+    assert!(!*entry.read().unwrap());
+}

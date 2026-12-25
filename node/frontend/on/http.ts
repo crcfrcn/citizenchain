@@ -347,7 +347,7 @@ async function loadManifest(endpoint: string): Promise<{ modules: (HealthModuleA
   throw new Error('模块清单装载失败');
 }
 
-export function initializeModules(endpoint = "/api/health"): Promise<void> {
+export function initializeModules(endpoint: string): Promise<void> {
   if (initialization) return initialization;
   initialization = (async () => {
     const health = await loadManifest(endpoint);
@@ -377,22 +377,22 @@ export function initializeModules(endpoint = "/api/health"): Promise<void> {
   });
   return initialization;
 }
-type CitizenPayProps = {
-  accessToken: string;
-  institutionAuth?: AdminAuth;
-  personalView?: 'account' | 'receipts';
-};
-
-/** 两个工作台共用同源模块装载器，重试只清理本次公民付的失败结果。 */
-export async function loadApplicationCitizenPayPanel(retry = false): Promise<ComponentType<CitizenPayProps>> {
-  if (retry && (initializationError || failures.has('citizenpay') || !globalThis.OnStateModules.citizenpay)) {
-    initialization = null;
-    initializationError = null;
-    failures.delete('citizenpay');
-    delete globalThis.OnStateModules.citizenpay;
+/** 产品提供清单地址和模块声明，节点负责合并并发重试及校验资源。 */
+export async function loadModuleView<Props extends object>(
+  endpoint: string, id: string, name: string, retry = false,
+): Promise<ComponentType<Props>> {
+  if (retry && initialization) {
+    const previous = initialization;
+    await previous.catch(() => undefined);
+    if (initialization === previous && (initializationError || failures.has(id) || !globalThis.OnStateModules[id])) {
+      initialization = null;
+      initializationError = null;
+      failures.delete(id);
+      delete globalThis.OnStateModules[id];
+    }
   }
-  await initializeModules('/api/onapp/citizenpay-manifest');
-  return moduleView<CitizenPayProps>('citizenpay', 'CitizenPayPanel');
+  await initializeModules(endpoint);
+  return moduleView<Props>(id, name);
 }
 
 export function moduleLoadFailure(id: string): string {

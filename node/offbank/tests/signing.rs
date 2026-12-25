@@ -334,3 +334,32 @@ fn offbank_registration_index_rejects_tampered_storage_keys() {
     corrupt[hex::decode(prefix.trim_start_matches("0x")).unwrap().len()]^=1;
     assert!(super::registration_assignment(&format!("0x{}",hex::encode(corrupt)),&prefix,&person).is_err());
 }
+
+#[test]
+fn offbank_key_change_uses_other_wallet_and_exact_one_time_message() {
+    use super::{KeyContext,key_challenge,key_change_bytes,verify_key_change_response};
+    use sp_core::{sr25519,Pair};
+    let context=KeyContext{at:"fixture".into(),cid:"GD001-SFGF9-204717965-2026".into(),
+        peer:"fixture-peer".into(),chain:[1;32],registration:[2;32],base:Default::default()};
+    let old=[3;32];
+    let pair=sr25519::Pair::from_seed(&[5;32]);
+    let author=sp_runtime::AccountId32::new(pair.public().0);
+    let next=sp_runtime::AccountId32::new([4;32]);
+    let make=|next|key_challenge(&context,old,&author,next,"one-time".into(),100);
+    assert!(key_challenge(&context,old,&sp_runtime::AccountId32::new(old),next.clone(),"forbidden".into(),100).is_err());
+    assert!(make(sp_runtime::AccountId32::new(old)).is_err());
+    let valid=make(next).unwrap();
+    let digest=sp_io::hashing::blake2_256(&[qr_protocol::sign::OFFBANK_KEY_CHANGE_DOMAIN,&key_change_bytes(&valid).unwrap()].concat());
+    let response=nodeclient::signing::QrSignResponse{
+        proto:nodeclient::signing::QR_V1.into(),kind:nodeclient::signing::QR_KIND_SIGN_RESPONSE,
+        id:valid.id.clone(),expires_at:valid.expires,body:nodeclient::signing::SignResponseBody{
+            signer_public_key:valid.author.clone(),signature:format!("0x{}",hex::encode(pair.sign(&digest).0)),pq_public_key:None,
+        }};
+    assert!(verify_key_change_response(&valid,&response,99).is_ok());
+    assert!(verify_key_change_response(&valid,&response,100).is_err());
+    let old_domain=sp_io::hashing::blake2_256(&[b"offbank/node-key-change/v1".as_slice(),&key_change_bytes(&valid).unwrap()].concat());
+    let mut stale=response;
+    assert!(verify_key_change_response(&make(sp_runtime::AccountId32::new([6;32])).unwrap(),&stale,99).is_err());
+    stale.body.signature=format!("0x{}",hex::encode(pair.sign(&old_domain).0));
+    assert!(verify_key_change_response(&valid,&stale,99).is_err());
+}
