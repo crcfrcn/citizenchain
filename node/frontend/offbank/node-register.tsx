@@ -1,8 +1,7 @@
-import { formatAmount } from "../client/format";
 import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
-// 填写清算行节点资料，检测连通性并冷签登记。
+// 节点清算行 HTTPS 设置与注销。
 
 import { signatureSecondsRemaining } from '../client/citizenQr';
 
@@ -16,19 +15,28 @@ import { CitizenSignatureModal } from "../desktop/signing";
 import type { RoleSigner } from "../institution/council";
 import type { VoteSignRequestResult } from "../client/signing";
 import { offbankApi, type HttpsAction, type HttpsStatus, waitOffbank, OffbankFailure, type ExitSnapshot, type Registration, type Approval } from "./api";
-import type { ConnectivityTestReport } from "./types";
-// 先由发起人及其余有效席位联署，再由同一发起钱包签署注资交易。
-import { useCallback, useEffect, useRef, useState } from 'react';
+// 注销先由机构岗位联署，再由发起钱包签署交易。
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 
 export function validOffbankPort(port: number) {
   return Number.isInteger(port) && (port === 443 || (port >= 1024 && port <= 65535));
 }
 
+export function OffbankRegistrationStatus({peer,status,action}:{peer:string;status:string;action:ReactNode}) {
+  return <div className="offbank-registration-status">
+    <div className="offbank-registration-status-info">
+      <span>本节点P2P地址</span><span aria-hidden="true">/</span><span role="status">{status}</span>
+      {peer&&<code className="offbank-registration-peer" title={peer}>{peer}</code>}
+    </div>
+    {action}
+  </div>;
+}
+
 // 证书和私钥在系统选择器中导入，前端仅接收配置状态。
-export function OffbankHttps({ cid, domain, port, onRestore, peerLine }: {
+export function OffbankHttps({ cid, domain, port, onRestore, registrationStatus }: {
   cid: string; domain: string; port: number;
   onRestore?: (domain: string, port: number) => void;
-  peerLine?: string;
+  registrationStatus?: {peer:string;action:ReactNode};
 }) {
   const [status, setStatus] = useState<HttpsStatus | null>(null);
   const [listen, setListen] = useState('127.0.0.1:8443');
@@ -71,8 +79,9 @@ export function OffbankHttps({ cid, domain, port, onRestore, peerLine }: {
       setBusy(false);
     }
   };
+  const inRegistration = !!registrationStatus;
   useEffect(()=>{
-    if(!peerLine)return;
+    if(!inRegistration)return;
     let current=true;
     offbankApi.httpsStatus(cid).then(value=>{
       if(!current)return;
@@ -86,16 +95,16 @@ export function OffbankHttps({ cid, domain, port, onRestore, peerLine }: {
     }).catch(error=>{if(current)setFeedback(sanitizeError(error));});
     return ()=>{current=false;};
     // 只在首次关联所选机构时读取实际 HTTPS 状态，避免每次表单刷新都覆盖输入。
-  },[cid,peerLine]);
+  },[cid,inRegistration]);
   const statusText = pending === 'stop' ? '正在停止 HTTPS' : pending === 'reload' ? '正在重新加载证书' :
     pending === 'keychain' || pending === 'start' ? '正在启动 HTTPS' :
     status?.running ? (status.funds ? '资金服务可用' : '仅身份自测') :
-    status?.enabled ? 'HTTPS 启动失败' : peerLine || !status?.domain ? 'HTTPS 未启动' : 'HTTPS 已停止';
+    status?.enabled ? 'HTTPS 启动失败' : inRegistration || !status?.domain ? 'HTTPS未启动' : 'HTTPS 已停止';
   return <fieldset disabled={busy} className="form-group">
-    {peerLine && <div className="offbank-registration-status"><span>{peerLine}</span><span role="status">{statusText}</span></div>}
+    {registrationStatus && <OffbankRegistrationStatus {...registrationStatus} status={statusText}/>}
     <button type="button" onClick={() => refresh()}>{status ? '刷新 HTTPS 状态' : '清算行 HTTPS 设置'}</button>
     {status && <>
-      {!peerLine && <p>{status.running || status.domain ? statusText : '未关联机构'}</p>}
+      {!inRegistration && <p>{status.running || status.domain ? statusText : '未关联机构'}</p>}
       {status.keychain && !status.domain &&
         <button type="button" onClick={() => refresh('keychain')}>关联机构并启动 HTTPS</button>}
       {!status.keychain && <>
@@ -124,30 +133,23 @@ export function OffbankHttps({ cid, domain, port, onRestore, peerLine }: {
 type Props = {
   cidNumber: string;
   fullName: string;
-  exit?:ExitSnapshot;
+  exit: ExitSnapshot;
   onBack: () => void;
   onSuccess: () => void;
 };
 
-type Step = 'form' | 'testing' | 'tested' | 'qr' | 'submit' | 'done' | 'error';
+type Step = 'form' | 'qr' | 'submit' | 'done' | 'error';
 
-export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess, exit }: Props) {
+export function OffbankUnregisterPage({ cidNumber, fullName, onBack, onSuccess, exit }: Props) {
   useTranslation();
   const [step, setStep] = useState<Step>('form');
   const [error, setError] = useState<string | null>(null);
 
-  const title=exit?"注销清算行":"声明清算行节点";
-  // 表单 / Form
-  const [peerId, setPeerId] = useState('');
-  const [rpcDomain, setRpcDomain] = useState('offbanks.crcfrcn.com');
-  const [rpcPort, setRpcPort] = useState<string>('443');
-  const [amount,setAmount]=useState('1000000');
   const [ready,setReady]=useState(false);
   const [draft,setDraft]=useState<Registration|null>(null);
   const [approval,setApproval]=useState<Approval|null>(null);
   const [member,setMember]=useState<RoleSigner|null>(null);
   const [roster,setRoster]=useState<RoleSigner[]>([]);
-  const [report, setReport] = useState<ConnectivityTestReport | null>(null);
 
   // 按人员与岗位选择激活记录；同一钱包的不同岗位分别展示。 / Activate the record according to the selection of personnel and positions; different positions in the same wallet are displayed separately.
   const [signers, setSigners] = useState<RoleSigner[]>([]);
@@ -162,19 +164,16 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
   const signRequestRef = useRef(signRequest);
   signRequestRef.current = signRequest;
 
-  // 初始化：读取本机 PeerId、现行岗位及匹配的激活记录。 / Initialization: Read the local PeerId, the current position and the matching activation record.
+  // 注销只使用机构当前岗位及匹配的激活记录。
   useEffect(() => {
     let cancelled = false;
-    setReport(null);
     setSigners([]);
     setSelectedSigner(null);
     Promise.all([
-      offbankApi.queryLocalPeerId().catch(() => ''),
       rolesApi.getRoleAccess(cidNumber, { cidNumber }),
       rolesApi.getInstitutionRoles({cidNumber}),
-    ]).then(([pid, aa, state]) => {
+    ]).then(([aa, state]) => {
       if (cancelled) return;
-      setPeerId(pid);
       const roles=(state?.roles??[]).filter(r=>r.active && ['LR','SYSTEM_ADINISTRATOR'].includes(r.roleCode));
       const matches=selectedRoleSigners(roles,aa);
       setRoster(roles.flatMap(r=>r.assignments.filter(a=>a.effective && a.accountId).map(a=>({
@@ -199,43 +198,14 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
     return () => clearTimeout(t);
   }, [step, countdown, signRequest,approval]);
 
-  const runConnectivityTest = useCallback(async () => {
-    setError(null);
-    if (!peerId) {
-      setError('本机 PeerId 尚未取到,请确认节点正在运行');
-      return;
-    }
-    if (!rpcDomain.trim()) {
-      setError('请填写对外 RPC 域名');
-      return;
-    }
-    const portNum = Number(rpcPort);
-    if (!validOffbankPort(portNum)) {
-      setError('HTTPS 端口必须是 443 或 1024–65535');
-      return;
-    }
-    setStep('testing');
-    try {
-      const r = await offbankApi.testOffbankEndpointConnectivity(rpcDomain.trim(), portNum, peerId, cidNumber);
-      setReport(r);
-      setStep('tested');
-    } catch (e) {
-      setError(sanitizeError(e));
-      setStep('form');
-    }
-  }, [peerId, rpcDomain, rpcPort, cidNumber]);
-
   async function collect(signer: RoleSigner) {
-    if (!selectedSigner || (!exit && !report?.allOk)) return;
+    if (!selectedSigner) return;
     setError(null);
     try {
-      if(!exit && !/^[1-9][0-9]{0,36}(?:[.][0-9]{1,2})?$/.test(amount)) throw new Error('请输入整分金额');
-      const [yuan,fen='']=amount.split('.');
-      const value=exit?BigInt(exit.balance):BigInt(yuan)*100n+BigInt(fen.padEnd(2,'0'));
-      if(!exit && value<100000000n)throw new Error('最低注资一百万元');
       setStep('submit');
+      // 注销目标从链上快照核验，登记用的端点参数不参与该动作。
       const result=await offbankApi.offbankApproval(selectedSigner.accountId,cidNumber,selectedSigner.roleCode,
-        peerId,rpcDomain.trim(),Number(rpcPort),value.toString(),draft,signer.roleCode,signer.personCid,!!exit);
+        '', '', 0, exit.balance,draft,signer.roleCode,signer.personCid,true);
       if(!result.qr) throw new Error("缺少联署签名请求");
       setMember(signer);
       setSignRequest(null);
@@ -250,44 +220,32 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
       setError('请先完成机构联署');
       return;
     }
-    if (!exit && !report?.allOk) {
-      setError('连通性自测未全部通过,无法提交');
-      return;
-    }
-    const portNum = Number(rpcPort);
     setError(null);
     setSignRequest(null);
     setCountdown(0);
     setStep('qr');
     try {
-      const r = exit ? await offbankApi.buildUnregisterOffbankRequest(
-        selectedSigner.accountId,cidNumber,selectedSigner.roleCode,draft) : await offbankApi.buildRegisterOffbankRequest(
-        selectedSigner.accountId,
-        cidNumber,
-        selectedSigner.roleCode,
-        peerId,
-        rpcDomain.trim(),
-        portNum, draft,
-      );
+      const r = await offbankApi.buildUnregisterOffbankRequest(
+        selectedSigner.accountId,cidNumber,selectedSigner.roleCode,draft);
       setSignRequest(r);
       setCountdown(signatureSecondsRemaining(r.requestJson));
     } catch (e) {
       setError(sanitizeError(e));
       setStep('error');
     }
-  }, [selectedSigner, report, cidNumber, peerId, rpcDomain, rpcPort,draft,exit]);
+  }, [selectedSigner,cidNumber,draft]);
 
   const confirm = useCallback(async(hash:string,from:number)=>{
     setStep('submit');setError(null);
     try{
-      await waitOffbank(hash,from,[exit?'closed':'registered']);
+      await waitOffbank(hash,from,['closed']);
       setStep('done');
       setTimeout(onSuccess,1500);
     }catch(e){
       if(e instanceof OffbankFailure){setTxHash(null);setDraft(null);setReady(false);}
       setError(sanitizeError(e));setStep('error');
     }
-  },[exit,onSuccess]);
+  },[onSuccess]);
 
   const handleScan = useCallback(async (responseJson: string) => {
     if(approval?.qr && member && selectedSigner){
@@ -297,10 +255,10 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
       setApproval(null);
       try {
         const checked=await offbankApi.offbankApproval(selectedSigner.accountId,cidNumber,selectedSigner.roleCode,
-          peerId,rpcDomain.trim(),Number(rpcPort),d.amount,updated,null,null,!!exit);
+          '', '', 0, d.amount,updated,null,null,true);
         setDraft(checked.draft);
         setReady(checked.ready);
-        setStep('tested');
+        setStep('form');
       } catch(e){setError(sanitizeError(e));setStep('error');}
       return;
     }
@@ -309,21 +267,8 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
     setStep('submit');
     try {
       const {cursor}=await offbankApi.result(null,0);
-      const r = exit ? await offbankApi.submitUnregisterOffbank(sr.requestId,selectedSigner.accountId,
-        sr.expectedPayloadHash,cidNumber,selectedSigner.roleCode,draft,sr.signNonce,sr.signBlockNumber,responseJson)
-        : await offbankApi.submitRegisterOffbank(
-        sr.requestId,
-        selectedSigner.accountId,
-        sr.expectedPayloadHash,
-        cidNumber,
-        selectedSigner.roleCode,
-        peerId,
-        rpcDomain.trim(),
-        Number(rpcPort),
-        draft, sr.signNonce,
-        sr.signBlockNumber,
-        responseJson,
-      );
+      const r = await offbankApi.submitUnregisterOffbank(sr.requestId,selectedSigner.accountId,
+        sr.expectedPayloadHash,cidNumber,selectedSigner.roleCode,draft,sr.signNonce,sr.signBlockNumber,responseJson);
       setTxHash(r.txHash);
       setCursor(cursor);
       await confirm(r.txHash,cursor);
@@ -331,59 +276,29 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
       setError(sanitizeError(e));
       setStep('error');
     }
-  }, [selectedSigner, cidNumber, peerId, rpcDomain, rpcPort, confirm,approval,member,draft,exit]);
+  }, [selectedSigner,cidNumber,confirm,approval,member,draft]);
 
   return (
     <>
       <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
       <div className="institution-list-header">
-        <h2>{t(title)}</h2>
+        <h2>{t("注销清算行")}</h2>
         <span className="institution-list-summary">{fullName} (<IdentityCidText value={cidNumber} />)</span>
       </div>
 
-      {step === 'form' || step === 'testing' || step === 'tested' || step === 'error' ? (
+      {step === 'form' || step === 'error' ? (
         <>
-          {exit && <dl>
+          <dl>
             <dt>清算账户</dt><dd>{accountIdToCc58(exit.source)}</dd>
             <dt>全部余额转入机构主账户</dt><dd>{accountIdToCc58(exit.main)} · {formatBalance(exit.balance)}</dd>
             <dt>发起钱包支付交易费</dt><dd>{formatBalance(exit.exitFee)}</dd>
-          </dl>}
+          </dl>
           {txHash ? <button onClick={()=>confirm(txHash,cursor)}>查询原交易</button> : <>
-          <fieldset disabled={!!draft || step==='testing'}>
-          {!exit && <>
-          <div className="form-group">
-            <label>注册注资（元）<input inputMode="decimal" value={(formatAmount(amount) ?? "")} onChange={e=>setAmount(e.target.value.replace(/,/g, ""))}/></label>
-          </div>
-          <div className="form-group">
-            <label>{t("本机 PeerId(自动获取,不可改)")}</label>
-            <code className="institution-card-address">{peerId || t("加载中…")}</code>
-          </div>
-          <div className="form-group">
-            <label>{t("对外 RPC 域名")}</label>
-            <input
-              type="text"
-              placeholder={t("例如 offbank.example.com")}
-              value={rpcDomain}
-              onChange={(e) => {setRpcDomain(e.target.value);setReport(null);}}
-            />
-          </div>
-          <div className="form-group">
-            <label>{t("RPC 端口")}</label>
-            <input
-              type="number"
-              min={443}
-              max={65535}
-              value={rpcPort}
-              onChange={(e) => {setRpcPort(e.target.value);setReport(null);}}
-            />
-          </div>
-          <OffbankHttps key={cidNumber} cid={cidNumber} domain={rpcDomain} port={Number(rpcPort)}
-            onRestore={(domain, port) => {setRpcDomain(domain);setRpcPort(String(port));setReport(null);}}/>
-          </>}
+          <fieldset disabled={!!draft}>
           <div className="form-group">
             <label>{t("已授权岗位")}</label>
             {signers.length === 0 ? (
-              <p className="muted">{t("本机构尚无可声明节点的有效激活记录，请先在岗位任职页完成激活。")}</p>
+              <p className="muted">{t("本机构尚无可发起注销的有效岗位，请先完成岗位激活。")}</p>
             ) : signers.length === 1 ? (
               <code className="institution-card-address">{accountIdToCc58(signers[0].accountId)}</code>
             ) : (
@@ -409,32 +324,16 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
             <p>已收集 {draft.receipts.length} 份联署回执</p>
             {!ready && roster.filter(s=>!draft.receipts.some(r=>r.role===s.roleCode && r.person===s.personCid)).map(s=>
               <button key={s.personCid+s.roleCode} onClick={()=>collect(s)}>联署 {s.roleName} · {s.personCid}</button>)}
-            <button onClick={()=>{setDraft(null);setReady(false);setError(null);setStep('tested');}}>重新联署</button>
+            <button onClick={()=>{setDraft(null);setReady(false);setError(null);setStep('form');}}>重新联署</button>
           </>}
           <div className="form-actions">
-            {!exit && <button className="secondary-button" onClick={runConnectivityTest} disabled={!!draft || step === 'testing'}>
-              {step === 'testing' ? t("自测中…") : t("运行连通性自测")}
-            </button>}
             <button
               className="primary-button"
               onClick={()=>draft ? startSign() : selectedSigner && collect(selectedSigner)}
-              disabled={(!exit && !report?.allOk) || !selectedSigner || (!!draft && !ready)}
+              disabled={!selectedSigner || (!!draft && !ready)}
             >
               {draft?t('扫码签名并提交'):'发起联署'}</button>
           </div>
-
-          {report && (
-            <div className="connectivity-report">
-              <h3>{t("自测结果 ")}{report.allOk ? '✅' : '❌'}</h3>
-              <ul>
-                {report.checks.map((c, i) => (
-                  <li key={i} className={c.ok ? 'ok' : 'fail'}>
-                    <strong>{t(c.label)}</strong>:{c.ok ? t("通过") : (c.detail ?? t("失败"))}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          )}
 
           </>}
           {txHash && <code>{txHash}</code>}
@@ -444,12 +343,12 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
 
       <CitizenSignatureModal
         open={step === 'qr' && (approval!=null || signRequest != null)}
-        title={approval ? `${exit?"注销":"注册"}联署 · ${member?.roleName} · 发起人交易费 ${formatBalance(approval.fee)} · 清算账户 ${accountIdToCc58("0x"+approval.reserve)}` : t(title)}
+        title={approval ? `注销联署 · ${member?.roleName} · 发起人交易费 ${formatBalance(approval.fee)} · 清算账户 ${accountIdToCc58("0x"+approval.reserve)}` : t("注销清算行")}
         qrValue={approval?.qr?.requestJson ?? signRequest?.requestJson ?? ''}
         countdownSeconds={countdown}
         onScan={handleScan}
         onScanError={(e) => { setError(e); setStep('error'); }}
-        onCancel={() => {setApproval(null);setStep('tested');}}
+        onCancel={() => {setApproval(null);setStep('form');}}
       />
 
       {step === 'submit' && (
@@ -464,7 +363,7 @@ export function OffbankDeclareNodePage({ cidNumber, fullName, onBack, onSuccess,
       {step === 'done' && txHash && (
         <div className="modal-overlay">
           <div className="modal-content">
-            <p>{t(exit?"注销完成，余额已转入机构主账户":"注册完成")}</p>
+            <p>{t("注销完成，余额已转入机构主账户")}</p>
             <code className="institution-card-address">{txHash}</code>
           </div>
         </div>

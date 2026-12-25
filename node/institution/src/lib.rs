@@ -4,7 +4,6 @@ pub mod account;
 pub mod activation;
 pub mod balance;
 pub mod chain;
-pub mod cid;
 pub mod commands;
 pub mod council;
 pub mod registry;

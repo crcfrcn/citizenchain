@@ -26,7 +26,6 @@ nodecontrol = { path = "../control" }
 nodedesktop = { path = "../desktop" }
 genesis = { path = "../../runtime/genesis" }
 rand = { workspace = true, default-features = true }
-reqwest = { version = "=0.13.4", default-features = false, features = ["blocking", "json", "query", "rustls"] }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, default-features = true }
 sp-core = { workspace = true, default-features = true }

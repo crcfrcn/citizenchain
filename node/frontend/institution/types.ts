@@ -1,23 +1,10 @@
-// 定义清算行候选、账户余额和机构查询的公开类型。
+// 定义账户余额和机构查询的公开类型。
 
 import type { InstitutionRoleInfo } from "./assignments";
 
 
 // 清算行机构身份只读 DTO，与 Tauri 后端 node/institution/src/types.rs 对齐。
 
-export type EligibleOffbankCandidate = {
-  cidNumber: string;
-  fullName: string;
-  refProperty: string;
-  subType?: string | null;
-  parentCidNumber?: string | null;
-  parentFullName?: string | null;
-  parentRefProperty?: string | null;
-  provinceName: string;
-  cityName: string;
-  mainAccountId?: string | null;
-  payAccountId?: string | null;
-};
 
 export type AccountWithBalance = {
   accountName: string;

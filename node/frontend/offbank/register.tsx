@@ -7,9 +7,9 @@ import { sanitizeError } from '../client/tauri';
 import { AddressScanModal } from '../desktop/scanner';
 import { CitizenSignatureModal } from '../desktop/signing';
 import { ScanIcon } from '../onchain/TransferForm';
-import { offbankApi, OffbankFailure, waitOffbank } from '../offbank/api';
-import type { Registration, RegistrationCandidate, RegistrationSeat, SignedRegistration } from '../offbank/api';
-import { OffbankHttps, validOffbankPort } from '../offbank/node-register';
+import { offbankApi, OffbankFailure, waitOffbank } from './api';
+import type { Registration, RegistrationCandidate, RegistrationSeat, SignedRegistration } from './api';
+import { OffbankHttps, OffbankRegistrationStatus, validOffbankPort } from './node-register';
 import type { VoteSignRequestResult } from '../client/signing';
 
 type Props = {
@@ -201,15 +201,22 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   }
   const locked=busy||!!tracking;
   const signedSeats=new Set(draft?.receipts.map(seatKey));
-  return <dialog ref={dialog} className="offbank-registration-dialog" aria-labelledby="offbank-registration-title"
+  const probeButton=<button type="button" disabled={!cid||!peer} onClick={probe}>连通测试</button>;
+  const canConfirm=!busy&&!challenge&&!scanner&&!tracking&&!!approved&&quorum&&!signatureExpired;
+  return <dialog ref={dialog} className="wallet-manager-modal offbank-registration-dialog" aria-labelledby="offbank-registration-title"
       onCancel={event=>{event.preventDefault();if(!locked&&!scanner&&!challenge)onClose();}}>
-    <h2 id="offbank-registration-title">添加清算行</h2>
-    <main className="offbank-registration-content">
+    <div className="wallet-manager-body offbank-registration-body">
+      <header className="wallet-manager-header offbank-registration-header">
+        <button type="button" disabled={locked||!!challenge||scanner} onClick={onClose}>取消</button>
+        <h3 id="offbank-registration-title">添加清算行</h3>
+        <button type="button" className="primary-button" disabled={!canConfirm} onClick={confirm}>确认</button>
+      </header>
+      <main className="offbank-registration-content">
       <fieldset disabled={locked||!!challenge||scanner}>
-        <label htmlFor="offbank-registration-wallet">钱包账户地址</label>
+        <label htmlFor="offbank-registration-wallet">发起人账户</label>
         <div className="address-input-row">
           <input id="offbank-registration-wallet" value={wallet} onChange={e=>changeWallet(e.target.value)} autoFocus
-            placeholder="请输入钱包账户地址"/>
+            placeholder="请输入发起人账户"/>
           <button type="button" className="scan-icon-btn" aria-label="扫码填入" onClick={()=>setScanner(true)}><ScanIcon/></button>
         </div>
         {lookup==='loading'&&<p role="status">正在查询机构…</p>}
@@ -226,10 +233,9 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
             <label>公网端口<input value={port} inputMode="numeric" onChange={e=>{invalidate();setPassed(false);setPort(e.target.value)}}/></label>
           </div>
           {cid ? <OffbankHttps key={cid} cid={cid} domain={domain} port={Number(port)}
-            peerLine="本机 PeerId 自动读取" onRestore={(host,value)=>{invalidate();setPassed(false);setDomain(host);setPort(String(value));}}/>
-            : <div className="offbank-registration-status"><span>本机 PeerId 自动读取</span><span>HTTPS 未启动</span></div>}
-          {peer&&<code className="offbank-registration-peer">{peer}</code>}
-          <button type="button" disabled={!cid||!peer} onClick={probe}>连通性自测</button>
+            registrationStatus={{peer, action:probeButton}}
+            onRestore={(host,value)=>{invalidate();setPassed(false);setDomain(host);setPort(String(value));}}/>
+            : <OffbankRegistrationStatus peer={peer} status="HTTPS未启动" action={probeButton}/>}
           {passed&&<span role="status" className="offbank-registration-ok">自测通过</span>}
         </section>
         <section className="offbank-registration-card">
@@ -241,8 +247,8 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
               <option value="representative">法定代表人参与</option><option value="admins">全体系统管理员</option>
             </select></label>
           </div>
-          <div>最低 100 万元 · 注册资本和链上交易费由上方钱包承担</div>
-          <div aria-live="polite">链上交易费 <strong>{fee||'—'}</strong></div>
+          <div className="offbank-registration-capital-note">最低注册资本 100 万元 · 注册资本和链上交易费由发起人承担</div>
+          <div className="offbank-registration-fee" aria-live="polite">链上交易费 <strong>{fee||'—'}</strong></div>
           {feeError&&<div role="alert">{feeError}</div>}
           {candidate&&!actor&&<p role="status">当前钱包无法以此模式发起登记</p>}
           <div className="offbank-registration-seats">
@@ -264,12 +270,8 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
       {tracking&&<div><p role="status">等待链上确认 <code>{tracking.hash}</code></p>
         <button type="button" disabled={busy} onClick={confirm}>查询原交易</button></div>}
       {error&&<p role="alert">{error}</p>}
-    </main>
-    <footer>
-      <button type="button" disabled={locked} onClick={onClose}>取消</button>
-      <button type="button" className="primary-button" disabled={busy||!!challenge||scanner||!!tracking||!approved||!quorum||signatureExpired}
-        onClick={confirm}>确认</button>
-    </footer>
+      </main>
+    </div>
     {scanner&&<AddressScanModal onClose={()=>setScanner(false)} onResult={result=>{setScanner(false);changeWallet(result.cc58Address);}}/>}
     {challenge&&<CitizenSignatureModal open title={'扫码签名 · '+('seat' in challenge?roleLabel(challenge.seat):'最终交易')}
       qrValue={challenge.requestJson} countdownSeconds={seconds} status={busy?'submitting':'ready'} error={error}

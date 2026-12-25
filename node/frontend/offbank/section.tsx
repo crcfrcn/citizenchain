@@ -4,10 +4,9 @@ import {useTranslation} from 'react-i18next';
 
 import { IdentityCidText } from '../client/identityCid';
 import { institutionReadApi } from "../institution/api";
-import { OffbankAddPage } from "../institution/add-candidate";
+import { OffbankAddPage } from "./register";
 import { OffbankInstitutionDetailPage } from "../institution/institution-detail";
 import { OtherAccountsListPage } from "../institution/other-accounts";
-import type { AccountWithBalance, EligibleOffbankCandidate, InstitutionDetail } from "../institution/types";
 import type { OffbankView } from "./types";
 import { OffbankAssignmentsPage } from "./assignments";
 // 清算行 tab 主入口。视图状态机驱动机构查看/节点声明流程。
@@ -204,6 +203,3 @@ function EmptyView({
     </>
   );
 }
-
-// AccountWithBalance 来自 types(被 view kind 中的字段引用,确保 import 有效)。 / AccountWithBalance comes from types (referenced by the field in view kind to ensure that import is valid).
-export type _Reexport = AccountWithBalance | EligibleOffbankCandidate | InstitutionDetail;

@@ -197,26 +197,194 @@ fn roster_at(cid: &str, at: &str) -> Result<Option<offbank::ConfigurationState>,
         .map_err(|_| "名册损坏".into())
 }
 
-/// 钱包归属和席位均在反查机构所用的最终块复核，仅返回公有登记资料。
-pub fn registration_candidate(at: &str, cid: &str, full_name: &str, wallet: [u8; 32]) -> Result<Option<Value>, String> {
-    let key = nodeclient::query::map_key("Offbank", "OffbankNodes", &cid.as_bytes().encode());
-    if nodeclient::query::fetch_storage_at(&key, at)?.is_some() {
+type PrivateCid = privateentity::CidNumberOf<runtime::Runtime>;
+type AccountName = privateentity::AccountNameOf<runtime::Runtime>;
+
+/// 节点登记从一个最终块读取链上资料。任职索引仅用于定位机构，席位由链上现任名册复核。
+#[tauri::command]
+pub async fn find_offbank_registration_candidates(wallet: String) -> Result<Vec<Value>, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let wallet = account(&wallet)?;
+        let at = nodeclient::query::fetch_finalized_head()?;
+        registration_candidates(
+            &wallet,
+            &|key| nodeclient::query::fetch_storage_at(key, &at),
+            &|prefix, cursor| nodeclient::query::fetch_keys_paged_at(prefix, 128, cursor, &at),
+            &|cid| roster_at(cid, &at),
+        )
+    }).await.map_err(|_| "清算行机构查询中断")?
+}
+
+type ReadStorage<'a> = dyn Fn(&str) -> Result<Option<String>, String> + 'a;
+
+fn registration_storage<T: DecodeAll>(read: &ReadStorage<'_>, key: impl AsRef<[u8]>) -> Result<Option<T>, String> {
+    decode_registration_storage(read, &format!("0x{}", hex::encode(key)))
+}
+
+fn decode_registration_storage<T: DecodeAll>(read: &ReadStorage<'_>, key: &str) -> Result<Option<T>, String> {
+    read(key)?.map(|raw| {
+        let bytes = hex::decode(raw.strip_prefix("0x").ok_or("链上记录缺少十六进制前缀")?)
+            .map_err(|_| "链上记录编码无效")?;
+        T::decode_all(&mut bytes.as_slice()).map_err(|_| "链上记录无法解码".into())
+    }).transpose()
+}
+
+fn registration_candidates(
+    wallet: &AccountId32,
+    read: &ReadStorage<'_>,
+    page: &dyn Fn(&str, Option<&str>) -> Result<Vec<String>, String>,
+    roster: &dyn Fn(&str) -> Result<Option<offbank::ConfigurationState>, String>,
+) -> Result<Vec<Value>, String> {
+    let Some(person): Option<identity::CidNumberBound> =
+        registration_storage(read, identity::CidByAccountId::<runtime::Runtime>::hashed_key_for(wallet))?
+    else { return Ok(Vec::new()); };
+    if !genesis::cid::number::parse_cid_number_parts_bytes(&person)
+        .is_ok_and(|parts| matches!(&parts.institution, b"CTZN" | b"NATP"))
+        || registration_wallet(read, &person)?.as_ref() != Some(wallet)
+    { return Ok(Vec::new()); }
+    let record: Option<identity::CidRecord<runtime::BlockNumber>> =
+        registration_storage(read, identity::CidRegistry::<runtime::Runtime>::hashed_key_for(&person))?;
+    if !record.is_some_and(|r| r.status == identity::CidRecordStatus::Active && r.revoked_at.is_none()) {
+        return Ok(Vec::new());
+    }
+
+    if !registration_storage::<bool>(read, privateentity::AssignmentIndexReady::<runtime::Runtime>::hashed_key())?
+        .unwrap_or(false)
+    {
+        return Err("链上人员任职索引尚未就绪".into());
+    }
+
+    let prefix = nodeclient::query::map_key("PrivateEntity", "PersonAssignments", &person.encode());
+    let mut cursor: Option<String> = None;
+    let mut institutions = std::collections::BTreeSet::new();
+    loop {
+        let keys = page(&prefix, cursor.as_deref())?;
+        if keys.is_empty() { break; }
+        if keys.len() > 128 { return Err("机构任职索引分页无效".into()); }
+        for key in keys {
+            if cursor.as_ref().is_some_and(|prev| prev >= &key) {
+                return Err("机构任职索引未向前分页".into());
+            }
+            let (cid, role) = registration_assignment(&key, &prefix, &person)?;
+            if [entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE, entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR]
+                .contains(&role.as_slice())
+            {
+                institutions.insert(cid);
+            }
+            cursor = Some(key);
+        }
+    }
+    let mut candidates = Vec::new();
+    for cid in institutions {
+        if let Some(candidate) = registration_candidate(read, roster, &cid, wallet)? {
+            candidates.push(candidate);
+        }
+    }
+    Ok(candidates)
+}
+
+/// 只接受本人的规范索引键，拒绝越界、错误哈希及尾部数据。
+fn registration_assignment(
+    key: &str, prefix: &str, person: &identity::CidNumberBound,
+) -> Result<(PrivateCid, privateentity::roles::RoleCodeOf), String> {
+    let suffix = key.strip_prefix(prefix).and_then(|s| s.get(32..)).ok_or("机构任职索引无效")?;
+    let tail = hex::decode(suffix).map_err(|_| "机构任职索引无效")?;
+    let reference = <(PrivateCid, privateentity::roles::RoleCodeOf)>::decode_all(&mut tail.as_slice())
+        .map_err(|_| "机构任职索引无法解码")?;
+    let expected = privateentity::PersonAssignments::<runtime::Runtime>::hashed_key_for(person, &reference);
+    if key != format!("0x{}", hex::encode(expected)) {
+        return Err("机构任职索引键不匹配".into());
+    }
+    Ok(reference)
+}
+
+fn registered_institution(
+    read: &ReadStorage<'_>, cid: &PrivateCid,
+) -> Result<Option<privateentity::InstitutionInfoOf<runtime::Runtime>>, String> {
+    use genesis::cid::{code, number};
+    let self_key = privateentity::SelfRegistrations::<runtime::Runtime>::hashed_key_for(cid);
+    if read(&format!("0x{}", hex::encode(self_key)))?.is_some() {
         return Ok(None);
     }
-    let Some(state) = roster_at(cid, at)? else { return Ok(None); };
+    let Some(registrar): Option<PrivateCid> = registration_storage(
+        read, privateentity::InstitutionRegistrarByCid::<runtime::Runtime>::hashed_key_for(cid),
+    )? else { return Ok(None); };
+    if !number::parse_cid_number_parts_bytes(&registrar)
+        .is_ok_and(|p| p.institution == code::FRG || p.institution == *b"CREG")
+    { return Ok(None); }
+    let info: Option<privateentity::InstitutionInfoOf<runtime::Runtime>> = registration_storage(
+        read, privateentity::Institutions::<runtime::Runtime>::hashed_key_for(cid),
+    )?;
+    Ok(info.filter(|i| number::parse_cid_number_parts_bytes(cid)
+        .is_ok_and(|p| p.institution == i.institution_code)))
+}
+
+/// 节点仅筛选登记候选，正式注册仍由现行 Runtime 校验资格和账户。
+fn registration_institution(
+    read: &ReadStorage<'_>, cid: &PrivateCid,
+) -> Result<Option<(String, AccountId32, AccountId32)>, String> {
+    use genesis::cid::code;
+    let Some(info) = registered_institution(read, cid)? else { return Ok(None); };
+    match info.institution_code {
+        code::SFGF => {},
+        code::UNIN => {
+            let Some(parent): Option<PrivateCid> = registration_storage(
+                read, privateentity::RegisteredParent::<runtime::Runtime>::hashed_key_for(cid),
+            )? else { return Ok(None); };
+            if !entitybase::institution::institution_parent_covers(&parent, cid)
+                || !registered_institution(read, &parent)?.is_some_and(|p| p.institution_code == code::SFGF)
+            { return Ok(None); }
+        }
+        _ => return Ok(None),
+    }
+    let Some(main) = registration_account(read, cid, offbank::offbank_check::ACCOUNT_NAME_MAIN)? else { return Ok(None); };
+    let Some(reserve) = registration_account(read, cid, offbank::offbank_check::ACCOUNT_NAME_CLEARING)? else { return Ok(None); };
+    let name = if info.full_name_zh.is_empty() { info.full_name } else { info.full_name_zh };
+    Ok(Some((String::from_utf8(name.to_vec()).map_err(|_| "机构名称编码无效")?, main, reserve)))
+}
+
+fn registration_account(
+    read: &ReadStorage<'_>, cid: &PrivateCid, name: &[u8],
+) -> Result<Option<AccountId32>, String> {
+    let name = AccountName::try_from(name.to_vec()).map_err(|_| "机构账户名越界")?;
+    // 排除公权分区同名或同地址记录，消费链上实际账户正反向索引。
+    if read(&nodeclient::query::double_map_key("PublicEntity", "InstitutionAccounts", &cid.encode(), &name.encode()))?.is_some() {
+        return Ok(None);
+    }
+    let Some(info): Option<privateentity::InstitutionAccountInfoOf<runtime::Runtime>> = registration_storage(
+        read, privateentity::InstitutionAccounts::<runtime::Runtime>::hashed_key_for(cid, &name),
+    )? else { return Ok(None); };
+    if read(&nodeclient::query::map_key("PublicEntity", "AccountRegisteredCid", &info.account_id.encode()))?.is_some() {
+        return Ok(None);
+    }
+    let owner: Option<entitybase::accounts::RegisteredInstitution<PrivateCid, AccountName>> =
+        registration_storage(read, privateentity::AccountRegisteredCid::<runtime::Runtime>::hashed_key_for(&info.account_id))?;
+    Ok(owner.filter(|r| &r.cid_number == cid && r.account_name == name).map(|_| info.account_id))
+}
+
+fn registration_candidate(
+    read: &ReadStorage<'_>, roster: &dyn Fn(&str) -> Result<Option<offbank::ConfigurationState>, String>,
+    cid: &PrivateCid, wallet: &AccountId32,
+) -> Result<Option<Value>, String> {
+    let key = nodeclient::query::map_key("Offbank", "OffbankNodes", &cid.encode());
+    if read(&key)?.is_some() { return Ok(None); }
+    let Some((full_name, main, reserve)) = registration_institution(read, cid)? else { return Ok(None); };
+    if reserve == main || &reserve == wallet { return Ok(None); }
+    let cid = std::str::from_utf8(cid.as_slice()).map_err(|_| "机构 CID 无效")?;
+    let Some(state) = roster(cid)? else { return Ok(None); };
     let mut seats = Vec::new();
     let mut can_start = false;
     for signer in &state.signers {
         let role = std::str::from_utf8(&signer.role).map_err(|_| "岗位无效")?;
         let person = std::str::from_utf8(&signer.person).map_err(|_| "人员 CID 无效")?;
-        let account = seat_wallet(at, &signer.person)?;
-        let mine = account.as_ref().is_some_and(|account| account == &AccountId32::new(wallet));
+        let account = registration_wallet(read, &signer.person)?;
+        let mine = account.as_ref() == Some(wallet);
         can_start |= mine;
         seats.push(json!({"role":role,"person":person,"mine":mine,"bound":account.is_some(),
-            "representative":role=="LR"}));
+            "representative":signer.role==entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE}));
     }
     Ok(can_start.then(||json!({"cidNumber":cid,"fullName":full_name,
-        "walletKey":format!("0x{}",hex::encode(wallet)),"seats":seats})))
+        "walletKey":format!("0x{}",hex::encode(wallet.encode())),"seats":seats})))
 }
 
 #[tauri::command]
@@ -244,15 +412,18 @@ fn seat(
 
 /// 区分链上未绑定与读取失败，候选界面不得把查询失败显示成无结果。
 fn seat_wallet(at: &str, person: &[u8]) -> Result<Option<AccountId32>, String> {
-    let lookup = |item, bytes: Vec<u8>| -> Result<Option<Vec<u8>>, String> {
-        let key = nodeclient::query::map_key("Identity", item, &bytes);
-        nodeclient::query::fetch_storage_at(&key, at)?
-            .map(|raw| hex::decode(raw.trim_start_matches("0x")).map_err(|_| "钱包绑定无效".into()))
-            .transpose()
-    };
-    let Some(bytes) = lookup("AccountIdByCid", person.encode())? else { return Ok(None); };
-    let wallet = AccountId32::decode_all(&mut bytes.as_slice()).map_err(|_| "钱包无效")?;
-    Ok((lookup("CidByAccountId", wallet.encode())?.as_deref() == Some(person.encode().as_slice())).then_some(wallet))
+    registration_wallet(&|key|nodeclient::query::fetch_storage_at(key, at), person)
+}
+
+fn registration_wallet(read: &ReadStorage<'_>, person: &[u8]) -> Result<Option<AccountId32>, String> {
+    let person = identity::CidNumberBound::try_from(person.to_vec()).map_err(|_| "人员 CID 无效")?;
+    let Some(wallet): Option<AccountId32> = registration_storage(
+        read, identity::AccountIdByCid::<runtime::Runtime>::hashed_key_for(&person),
+    )? else { return Ok(None); };
+    let reverse: Option<identity::CidNumberBound> = registration_storage(
+        read, identity::CidByAccountId::<runtime::Runtime>::hashed_key_for(&wallet),
+    )?;
+    Ok((reverse.as_ref() == Some(&person)).then_some(wallet))
 }
 
 struct VerifiedRegistration {

@@ -1,27 +1,7 @@
-//! 定义机构概览、清算行候选和带余额账户的公开模型。
+//! 定义机构概览和带余额账户的公开模型。
 
 use genesis::cid::code::InstitutionCode;
 use serde::Serialize;
-
-/// 节点桌面"添加清算行"页用的候选机构记录(序列化给 Tauri 前端)。
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct EligibleOffbankCandidate {
-    pub cid_number: String,
-    /// 机构中文名;两步式未命名时为空串。 / The Chinese name of the institution; the two-step type is empty when it is not named.
-    pub full_name: String,
-    pub ref_property: String,
-    pub sub_type: Option<String>,
-    pub parent_cid_number: Option<String>,
-    pub parent_full_name: Option<String>,
-    pub parent_ref_property: Option<String>,
-    pub province_name: String,
-    pub city_name: String,
-
-    pub main_account_id: Option<String>,
-
-    pub pay_account_id: Option<String>,
-}
 
 /// 单账户的链上展示形态。 / The on-chain display form of a single account.
 #[derive(Debug, Clone, Serialize)]

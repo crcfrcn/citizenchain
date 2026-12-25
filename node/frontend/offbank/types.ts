@@ -6,7 +6,6 @@ import type { AccountWithBalance } from "../institution/types";
 
 export type {
   AccountWithBalance,
-  EligibleOffbankCandidate,
   InstitutionDetail,
 } from '../institution/types';
 

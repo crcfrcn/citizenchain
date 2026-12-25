@@ -203,3 +203,134 @@ fn offbank_registration_quote_reuses_chain_fee_in_fen() {
     assert!(super::quote_offbank_registration("1.50".into()).is_err());
     assert!(super::quote_offbank_registration("-1".into()).is_err());
 }
+
+#[test]
+fn offbank_registration_uses_local_chain_index_and_current_seats() {
+    use super::{PrivateCid, registration_candidates};
+    use identity::{CidNumberBound, CidRecord, CidRecordStatus};
+    use serde_json::json;
+    use sp_runtime::AccountId32;
+    use std::collections::BTreeMap;
+    type Runtime = runtime::Runtime;
+    fn key(bytes: impl AsRef<[u8]>) -> String { format!("0x{}",hex::encode(bytes)) }
+    fn put<E: Encode>(data: &mut BTreeMap<String,String>, storage_key: impl AsRef<[u8]>, value:E) {
+        data.insert(key(storage_key),key(value.encode()));
+    }
+
+    let cid: PrivateCid = b"GD001-SFGF9-204717965-2026".to_vec().try_into().unwrap();
+    assert_eq!(genesis::cid::number::parse_cid_number_parts_bytes(&cid).unwrap().institution,genesis::cid::code::SFGF);
+    let cid_text = std::str::from_utf8(cid.as_slice()).unwrap();
+    let person: CidNumberBound = b"CN220-CTZN2-198805200-2026".to_vec().try_into().unwrap();
+    let office: PrivateCid = b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap();
+    let wallet=AccountId32::new([31;32]);
+    let role=entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE;
+    let index_role=privateentity::roles::RoleCodeOf::try_from(role.to_vec()).unwrap();
+    let reference=privateentity::PersonAssignments::<Runtime>::hashed_key_for(&person,&(cid.clone(),index_role));
+    let person_prefix=nodeclient::query::map_key("PrivateEntity","PersonAssignments",&person.encode());
+    assert!(key(&reference).starts_with(&person_prefix));
+
+    let roster=offbank::ConfigurationState {hash:[1;32],signers:vec![
+        offbank::ConfigurationSigner {role:role.to_vec(),person:person.to_vec()}
+    ]};
+    let mut storage=BTreeMap::new();
+    put(&mut storage, identity::CidByAccountId::<Runtime>::hashed_key_for(&wallet),&person);
+    put(&mut storage, identity::AccountIdByCid::<Runtime>::hashed_key_for(&person),&wallet);
+    put(&mut storage, identity::CidRegistry::<Runtime>::hashed_key_for(&person), CidRecord::<runtime::BlockNumber>{
+        registrar_cid_number:office.clone(),commitment:[0;32],residence_province_code:Default::default(),
+        residence_city_code:Default::default(),status:CidRecordStatus::Active,registered_at:1,revoked_at:None,
+    });
+    let ready_key=privateentity::AssignmentIndexReady::<Runtime>::hashed_key();
+    put(&mut storage,&ready_key,true);
+    put(&mut storage,&reference,());
+    put(&mut storage,privateentity::InstitutionRegistrarByCid::<Runtime>::hashed_key_for(&cid),&office);
+    put(&mut storage,privateentity::Institutions::<Runtime>::hashed_key_for(&cid),
+        privateentity::InstitutionInfoOf::<Runtime>{
+            full_name:b"Test Company".to_vec().try_into().unwrap(),short_name:Default::default(),
+            full_name_zh:"测试股份公司".as_bytes().to_vec().try_into().unwrap(),short_name_zh:Default::default(),
+            full_name_en:Default::default(),short_name_en:Default::default(),town_code:Default::default(),
+            legal_representative:None,institution_code:genesis::cid::code::SFGF,created_at:1,
+        });
+    let mut reserve_reverse=Vec::new();
+    for (index,name) in [offbank::offbank_check::ACCOUNT_NAME_MAIN, offbank::offbank_check::ACCOUNT_NAME_CLEARING].into_iter().enumerate(){
+        let account=AccountId32::new([40+index as u8;32]);
+        let name=privateentity::AccountNameOf::<Runtime>::try_from(name.to_vec()).unwrap();
+        let reverse=privateentity::AccountRegisteredCid::<Runtime>::hashed_key_for(&account);
+        if index==1 {reserve_reverse=reverse.clone();}
+        put(&mut storage,privateentity::InstitutionAccounts::<Runtime>::hashed_key_for(&cid,&name),
+            privateentity::InstitutionAccountInfoOf::<Runtime>{account_id:account,initial_balance:0,created_at:1});
+        put(&mut storage,reverse,entitybase::RegisteredInstitution{cid_number:cid.clone(),account_name:name});
+    }
+    let query = |data: &BTreeMap<String,String>, current_roster: &offbank::ConfigurationState| {
+        registration_candidates(&wallet,&|key|Ok(data.get(key).cloned()),
+            &|prefix,start|{
+                assert_eq!(prefix,person_prefix);
+                Ok(data.keys().filter(|k|k.starts_with(prefix)&&start.is_none_or(|old|k.as_str()>old)).cloned().collect())
+            },
+            &|candidate|{assert_eq!(candidate,cid_text);Ok(Some(current_roster.clone()))})
+    };
+    assert_eq!(query(&storage,&roster).unwrap(),vec![json!({
+        "cidNumber":cid_text,"fullName":"测试股份公司","walletKey":key(wallet.encode()),
+        "seats":[{"role":"LR","person":"CN220-CTZN2-198805200-2026","mine":true,"bound":true,"representative":true}]
+    })]);
+
+    // 同一最终块内的直属分支采用真实 CID 规则以及同一类型账户记录。
+    let branch=genesis::cid::generator::generate_cid_number(genesis::cid::generator::GenerateCidNumberInput{
+        public_key:"offbank-local-branch-fixture",p1:"1",province_code:"GD",province_name:"广东省",
+        city_code:"001",city_name:"荔湾市",year:2026,institution:"UNIN",
+    }).unwrap();
+    let branch: PrivateCid=branch.into_bytes().try_into().unwrap();
+    let mut branch_data=storage.clone();
+    let company_key=privateentity::Institutions::<Runtime>::hashed_key_for(&cid);
+    let raw=hex::decode(branch_data[&key(company_key)].trim_start_matches("0x")).unwrap();
+    let mut branch_info=privateentity::InstitutionInfoOf::<Runtime>::decode_all(&mut raw.as_slice()).unwrap();
+    branch_info.institution_code=genesis::cid::code::UNIN;
+    put(&mut branch_data,privateentity::Institutions::<Runtime>::hashed_key_for(&branch),branch_info);
+    put(&mut branch_data,privateentity::InstitutionRegistrarByCid::<Runtime>::hashed_key_for(&branch),&office);
+    for (index,name) in [offbank::offbank_check::ACCOUNT_NAME_MAIN,offbank::offbank_check::ACCOUNT_NAME_CLEARING].into_iter().enumerate(){
+        let account=AccountId32::new([50+index as u8;32]);
+        let name=privateentity::AccountNameOf::<Runtime>::try_from(name.to_vec()).unwrap();
+        put(&mut branch_data,privateentity::InstitutionAccounts::<Runtime>::hashed_key_for(&branch,&name),
+            privateentity::InstitutionAccountInfoOf::<Runtime>{account_id:account.clone(),initial_balance:0,created_at:1});
+        put(&mut branch_data,privateentity::AccountRegisteredCid::<Runtime>::hashed_key_for(account),
+            entitybase::RegisteredInstitution{cid_number:branch.clone(),account_name:name});
+    }
+    let qualification = |data: &BTreeMap<String,String>| super::registration_institution(&|key|Ok(data.get(key).cloned()),&branch);
+    assert!(qualification(&branch_data).unwrap().is_none());
+    let parent=privateentity::RegisteredParent::<Runtime>::hashed_key_for(&branch);
+    put(&mut branch_data,&parent,&branch);
+    assert!(qualification(&branch_data).unwrap().is_none());
+    put(&mut branch_data,&parent,&cid);
+    assert!(qualification(&branch_data).unwrap().is_some());
+
+    let mut data=storage.clone();
+    data.remove(&key(&reserve_reverse));
+    assert!(query(&data,&roster).unwrap().is_empty());
+    let mut data=storage.clone();
+    put(&mut data,privateentity::SelfRegistrations::<Runtime>::hashed_key_for(&cid),None::<PrivateCid>);
+    assert!(query(&data,&roster).unwrap().is_empty());
+    let mut data=storage.clone();
+    data.insert(nodeclient::query::map_key("Offbank","OffbankNodes",&cid.encode()),"0x00".into());
+    assert!(query(&data,&roster).unwrap().is_empty());
+    let vacant=offbank::ConfigurationState{hash:roster.hash,signers:vec![]};
+    assert!(query(&storage,&vacant).unwrap().is_empty());
+    let mut data=storage.clone();
+    put(&mut data,&ready_key,false);
+    assert_eq!(query(&data,&roster).unwrap_err(),"链上人员任职索引尚未就绪");
+    assert!(registration_candidates(&wallet,&|_|Err("节点读取失败".into()),
+        &|_,_|panic!("读取失败不得继续"),&|_|panic!("读取失败不得继续")).is_err());
+}
+
+#[test]
+fn offbank_registration_index_rejects_tampered_storage_keys() {
+    let person: identity::CidNumberBound=b"CN220-CTZN2-198805200-2026".to_vec().try_into().unwrap();
+    let cid: super::PrivateCid=b"GD001-SFGF9-204717965-2026".to_vec().try_into().unwrap();
+    let role=privateentity::roles::RoleCodeOf::try_from(b"LR".to_vec()).unwrap();
+    let prefix=nodeclient::query::map_key("PrivateEntity","PersonAssignments",&person.encode());
+    let encoded=privateentity::PersonAssignments::<runtime::Runtime>::hashed_key_for(&person,&(cid.clone(),role.clone()));
+    let key=format!("0x{}",hex::encode(&encoded));
+    assert_eq!(super::registration_assignment(&key,&prefix,&person).unwrap(),(cid,role));
+    assert!(super::registration_assignment(&format!("{key}00"),&prefix,&person).is_err());
+    let mut corrupt=encoded;
+    corrupt[hex::decode(prefix.trim_start_matches("0x")).unwrap().len()]^=1;
+    assert!(super::registration_assignment(&format!("0x{}",hex::encode(corrupt)),&prefix,&person).is_err());
+}

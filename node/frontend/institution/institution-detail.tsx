@@ -19,11 +19,11 @@ import type { InstitutionDetail, InstitutionProposalItem } from "./types";
 // 数据源全部走链上 PublicEntity/PrivateEntity,通过 institutionReadApi.fetchInstitutionDetail 获取。 / All data sources go to PublicEntity/PrivateEntity on the chain and obtain them through institutionReadApi.fetchInstitutionDetail.
 //
 // 顶部按钮根据本机是否已声明清算行节点切换:
-//   - 未声明 → "声明本机为清算行节点" → declare-node
+//   - 未声明 → "声明本机为清算行节点" → 登记弹窗
 //   - 已声明 → 内联展示节点对外端点信息 / - Declared → Inline display node external endpoint information
 
 import { useEffect, useState } from 'react';
-import { OffbankDeclareNodePage, OffbankHttps, validOffbankPort } from '../offbank/node-register';
+import { OffbankUnregisterPage, OffbankHttps, validOffbankPort } from '../offbank/node-register';
 import { rolesApi } from './roles';
 import {roleSigners, canPropose, type RoleSigner} from './assignments';
 import type {VoteSignRequestResult} from '../client/signing';
@@ -314,7 +314,7 @@ function OffbankManagement({detail,node,onBack}:{detail:InstitutionDetail;node:O
     if(snapshot.count!=='0'||snapshot.liability!=='0')throw Error('仍有开户或用户负债，不能注销');
     setExit(snapshot);
   }
-  if(exit)return <OffbankDeclareNodePage cidNumber={cid} fullName={detail.fullName} exit={exit}
+  if(exit)return <OffbankUnregisterPage cidNumber={cid} fullName={detail.fullName} exit={exit}
     onBack={()=>setExit(null)} onSuccess={onBack}/>;
   return <section className="institution-info-section">
     <h3>清算行管理</h3>

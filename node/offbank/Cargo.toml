@@ -29,6 +29,8 @@ frame-system-rpc-runtime-api = { workspace = true, default-features = true }
 futures = { workspace = true }
 hex = "=0.4.3"
 identity = { path = "../../runtime/other/identity", default-features = true }
+entitybase = { path = "../../runtime/entity/entitybase", default-features = true }
+privateentity = { path = "../../runtime/entity/privateentity", default-features = true }
 jsonrpsee = { workspace = true }
 log = { workspace = true, default-features = true }
 nodeclient = { path = "../client" }

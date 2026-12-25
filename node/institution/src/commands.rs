@@ -1,5 +1,5 @@
 //! 读取准确机构的实体岗位与任职，账户余额仍由原独立入口提供。 / Read the physical position and position of the accurate institution, and the account balance is still provided by the original independent entrance.
-use crate::types::{EligibleOffbankCandidate, InstitutionDetail, InstitutionProposalPage};
+use crate::types::{InstitutionDetail, InstitutionProposalPage};
 use std::collections::BTreeMap;
 use tauri::AppHandle;
 #[tauri::command]
@@ -54,25 +54,6 @@ pub async fn get_account_balances(
     })
     .await
     .map_err(|e| format!("account balances task failed: {e}"))?
-}
-
-/// 搜索资格白名单内的清算行候选机构(包含未激活,供"添加清算行"页选择)。
-#[tauri::command]
-pub async fn search_eligible_offbanks(
-    app: AppHandle,
-    query: String,
-    limit: Option<u32>,
-) -> Result<Vec<EligibleOffbankCandidate>, String> {
-    let limit = limit.unwrap_or(20);
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::cid::search_eligible_offbanks(
-            &query,
-            limit,
-            nodedesktop::cid::deployment(&app)?,
-        )
-    })
-    .await
-    .map_err(|e| format!("search_eligible_offbanks task failed:{e}"))?
 }
 
 /// 链上查询某机构的多签信息。返回 `None` = 该 cid_number 链上尚未创建机构。 / Check the multi-sign information of an institution on the chain. Return `None` = No institutions have been created on the cid_number chain.
