@@ -205,15 +205,15 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   const canConfirm=!busy&&!challenge&&!scanner&&!tracking&&!!approved&&quorum&&!signatureExpired;
   return <dialog ref={dialog} className="wallet-manager-modal offbank-registration-dialog" aria-labelledby="offbank-registration-title"
       onCancel={event=>{event.preventDefault();if(!locked&&!scanner&&!challenge)onClose();}}>
+    <header className="wallet-manager-header offbank-registration-header">
+      <button type="button" disabled={locked||!!challenge||scanner} onClick={onClose}>取消</button>
+      <h3 id="offbank-registration-title">添加清算行</h3>
+      <button type="button" className="primary-button" disabled={!canConfirm} onClick={confirm}>确认</button>
+    </header>
     <div className="wallet-manager-body offbank-registration-body">
-      <header className="wallet-manager-header offbank-registration-header">
-        <button type="button" disabled={locked||!!challenge||scanner} onClick={onClose}>取消</button>
-        <h3 id="offbank-registration-title">添加清算行</h3>
-        <button type="button" className="primary-button" disabled={!canConfirm} onClick={confirm}>确认</button>
-      </header>
       <main className="offbank-registration-content">
       <fieldset disabled={locked||!!challenge||scanner}>
-        <label htmlFor="offbank-registration-wallet">发起人账户</label>
+        <label className="offbank-registration-wallet-label" htmlFor="offbank-registration-wallet">发起人账户</label>
         <div className="address-input-row">
           <input id="offbank-registration-wallet" value={wallet} onChange={e=>changeWallet(e.target.value)} autoFocus
             placeholder="请输入发起人账户"/>
@@ -228,7 +228,7 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
         </label>)}
         <section className="offbank-registration-card">
           <h3>节点与 HTTPS</h3>
-          <div className="offbank-registration-grid">
+          <div className="offbank-registration-grid offbank-registration-endpoint">
             <label>公网 HTTPS 域名<input value={domain} onChange={e=>{invalidate();setPassed(false);setDomain(e.target.value)}}/></label>
             <label>公网端口<input value={port} inputMode="numeric" onChange={e=>{invalidate();setPassed(false);setPort(e.target.value)}}/></label>
           </div>

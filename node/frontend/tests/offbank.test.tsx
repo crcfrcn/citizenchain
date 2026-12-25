@@ -309,8 +309,14 @@ it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在�
     await screen.findByText('1,000.00 元');
     expect(screen.getByText('最低注册资本 100 万元 · 注册资本和链上交易费由发起人承担').nextElementSibling?.textContent)
       .toBe('链上交易费 1,000.00 元');
-    expect(screen.getByText('本节点P2P地址').parentElement?.textContent).toContain('本节点P2P地址/HTTPS未启动');
-    expect(screen.getByText('本节点P2P地址').closest('.offbank-registration-status')?.querySelector('button')?.textContent).toBe('连通测试');
+    const networkStatus=screen.getByText('本节点P2P地址').closest('.offbank-registration-status');
+    expect(networkStatus?.textContent).toContain('本节点P2P地址/HTTPS未启动');
+    expect(networkStatus?.querySelector('button')?.textContent).toBe('连通测试');
+    const peerAddress=await screen.findByText('fixture-peer');
+    expect(networkStatus?.contains(peerAddress)).toBe(false);
+    expect(networkStatus?.nextElementSibling).toBe(peerAddress);
+    expect(screen.getByLabelText('公网端口').closest('.offbank-registration-endpoint'))
+      .toBe(screen.getByLabelText('公网 HTTPS 域名').closest('.offbank-registration-endpoint'));
     fireEvent.change(screen.getByLabelText('注册资本（元）'),{target:{value:'2000000'}});
     await screen.findByText('2,000.00 元');
     fireEvent.click(screen.getByRole('button',{name:'扫码填入'}));

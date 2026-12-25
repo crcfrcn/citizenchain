@@ -23,13 +23,15 @@ export function validOffbankPort(port: number) {
 }
 
 export function OffbankRegistrationStatus({peer,status,action}:{peer:string;status:string;action:ReactNode}) {
-  return <div className="offbank-registration-status">
-    <div className="offbank-registration-status-info">
-      <span>本节点P2P地址</span><span aria-hidden="true">/</span><span role="status">{status}</span>
-      {peer&&<code className="offbank-registration-peer" title={peer}>{peer}</code>}
+  return <>
+    <div className="offbank-registration-status">
+      <div className="offbank-registration-status-info">
+        <span>本节点P2P地址</span><span aria-hidden="true">/</span><span role="status">{status}</span>
+      </div>
+      {action}
     </div>
-    {action}
-  </div>;
+    {peer&&<code className="offbank-registration-peer" title={peer}>{peer}</code>}
+  </>;
 }
 
 // 证书和私钥在系统选择器中导入，前端仅接收配置状态。

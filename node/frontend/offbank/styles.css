@@ -37,34 +37,48 @@
 .balance { font-size: 16px; font-weight: 600; margin: 4px 0; }
 .countdown { color: #fbbf24; font-size: 13px; }
 
-/* 登记弹窗与钱包管理共用主题，标题栏和地址行处于同一滚动区域。 */
+/* 标题栏跨越整个弹窗，内容单独滚动并共用左右留白。 */
 .offbank-registration-dialog {
   width: min(730px, calc(100vw - 32px));
   min-width: 0;
   padding: 0;
   margin: auto;
   color: var(--text-primary);
+  --offbank-dialog-gutter: 20px;
 }
 .offbank-registration-dialog:not([open]) { display: none; }
 .offbank-registration-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
-.offbank-registration-body { padding: 0 20px 18px; }
+.offbank-registration-body { padding: 12px var(--offbank-dialog-gutter) 18px; }
 .offbank-registration-header {
-  position: sticky;
-  top: 0;
-  z-index: 1;
+  flex: none;
   align-items: center;
-  padding: 13px 0 11px;
-  margin: 0 0 12px;
+  padding: 10px var(--offbank-dialog-gutter);
+  margin: 0;
   border-bottom: 1px solid var(--border);
   background: var(--bg-app);
 }
 .offbank-registration-header h3 { color: var(--text-primary); font-size: 19px; font-weight: 650; transform: none; }
+.offbank-registration-header > button,
+.offbank-registration-header > .primary-button {
+  box-sizing: border-box;
+  min-height: 0;
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 9px;
+  font-size: 12px;
+  line-height: normal;
+}
 .offbank-registration-header > button:first-child { justify-self: start; }
 .offbank-registration-header > button:last-child { justify-self: end; }
 .offbank-registration-content > fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
+.offbank-registration-wallet-label { display: block; margin-bottom: 8px; }
 .offbank-registration-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 .offbank-registration-card h3 { margin: 0 0 8px; font-size: 1em; }
 .offbank-registration-grid, .offbank-registration-seats { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 10px; }
+.offbank-registration-endpoint { grid-template-columns: minmax(0,3fr) minmax(0,1fr); }
+.offbank-registration-endpoint input { font-size: 15px; }
 .offbank-registration-grid input, .offbank-registration-grid select { display: block; width: 100%; margin: 4px 0; }
 .offbank-registration-content .address-input-row input,
 .offbank-registration-grid input, .offbank-registration-grid select {
@@ -81,7 +95,7 @@
 .offbank-registration-status-info { display: flex; min-width: 0; gap: 4px; align-items: baseline; white-space: nowrap; }
 .offbank-registration-status > button { justify-self: end; white-space: nowrap; }
 .offbank-registration-status-info, .offbank-registration-capital-note { color: var(--text-muted); font-size: 12px; }
-.offbank-registration-peer { min-width: 0; overflow: hidden; text-overflow: ellipsis; margin-inline-start: 5px; user-select: all; }
+.offbank-registration-peer { display: block; margin: 0 0 6px; overflow-wrap: anywhere; user-select: all; }
 .offbank-registration-fee { margin-top: 10px; }
 .offbank-registration-candidate, .offbank-registration-seat { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 6px 8px; margin-top: 4px; border-radius: 6px; background: var(--bg-card); }
 .offbank-registration-seat { display: grid; grid-template-columns: minmax(0,1fr) auto auto; }
