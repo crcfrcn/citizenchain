@@ -1,0 +1,162 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "skipLibCheck": true,
+    "noEmit": true,
+    "allowJs": true,
+    "types": [
+      "node",
+      "vite/client"
+    ],
+    "paths": {
+      "@ant-design/icons": [
+        "./node_modules/@ant-design/icons"
+      ],
+      "@citizenchain/onstate-platform": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/accounts/AccountList": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/accounts/AccountManageSection": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/authentication/Context": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/authentication/passkeyClient": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/authentication/security": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/authentication/types": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/authentication/useAuth": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/authentication/usePasskey": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/authorization/registryTier": [
+        "./access.ts"
+      ],
+      "@citizenchain/onstate-platform/authorization/useScope": [
+        "./access.ts"
+      ],
+      "@citizenchain/onstate-platform/codes/api": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/codes/cache": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/codes/cc58": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/codes/identityCid": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/controls/IdentityCidInput": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/controls/cardStyles": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/controls/modalStack": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/controls/notice": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/documents/Library": [
+        "./docs.tsx"
+      ],
+      "@citizenchain/onstate-platform/http": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/AssignmentsView": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/GovernanceReview": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/InfoPanel": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/Photo": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/RepresentativeView": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/RolesView": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/api": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/governance": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/institutionLabels": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/institutions/labels": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/qr/CitizenSignatureModal": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/qr/ScanAccountModal": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/qr/SigningQr": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/qr/parseSignedPayload": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/qr/useChainSign": [
+        "./index.ts"
+      ],
+      "@citizenchain/onstate-platform/testing": [
+        "./testing.ts"
+      ],
+      "@citizenchain/onstate-platform/workspace/DetailLayout": [
+        "./workspace.tsx"
+      ],
+      "@citizenchain/onstate-platform/workspace/WorkspaceShell": [
+        "./workspace.tsx"
+      ],
+      "@citizenchain/onstate-platform/workspace/modules": [
+        "./modules.ts"
+      ],
+      "@citizenchain/protocol": [
+        "./node_modules/@citizenchain/protocol/index.ts"
+      ],
+      "antd": [
+        "./node_modules/antd"
+      ],
+      "language": [
+        "../../../crates/language/src/index.mjs"
+      ],
+      "react": [
+        "./node_modules/@types/react/index.d.ts"
+      ],
+      "react-dom": [
+        "./node_modules/@types/react-dom/index.d.ts"
+      ],
+      "react-dom/*": [
+        "./node_modules/@types/react-dom/*"
+      ],
+      "react/*": [
+        "./node_modules/@types/react/*"
+      ]
+    }
+  }
+}

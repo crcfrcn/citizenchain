@@ -398,11 +398,19 @@ body {
   stroke-linejoin: round;
 }
 
-.onstate-legislation-icon {
+.onstate-legislation-icon,
+.onstate-courtyard-icon {
   width: 22px;
   height: 22px;
   background-color: currentColor;
+}
+
+.onstate-legislation-icon {
   mask: url('../../../assets/icons/congress.svg') center / contain no-repeat;
+}
+
+.onstate-courtyard-icon {
+  mask: url('../../../assets/icons/courtyard.svg') center / contain no-repeat;
 }
 
 .onstate-module-copy {

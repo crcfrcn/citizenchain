@@ -189,7 +189,7 @@ pub(crate) async fn login_memberships(
     let applications = match module {
         Some(id) => vec![Application::from_module(id)?],
         None => vec![Application::Registry, Application::Public, Application::Private,
-                     Application::Legislation, Application::Judicial],
+                     Application::Legislation, Application::Judicial, Application::Courtyard],
     };
     let mut result = Vec::new();
     for module in applications {

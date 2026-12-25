@@ -106,7 +106,7 @@ test('清算银行独立自动化与四平台产物使用相同模块合同',asy
 const onstate=join(root,'onstate');
 const layout=JSON.parse(readFileSync(join(import.meta.dirname,'layout.json'),'utf8'));
 const expected=JSON.parse(readFileSync(join(import.meta.dirname,'routes.json'),'utf8'));
-for(const owner of ['registry','legislation','citizenpay'])expected.routes.push(...JSON.parse(readFileSync(join(onstate,owner,'tests/routes.json'),'utf8')));
+for(const owner of ['registry','legislation','citizenpay','courtyard'])expected.routes.push(...JSON.parse(readFileSync(join(onstate,owner,'tests/routes.json'),'utf8')));
 let metadata;
 function cargoMetadata(){return metadata??=JSON.parse(execFileSync(process.env.CARGO||'cargo',['metadata','--no-deps','--format-version','1','--locked','--offline'],{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024,env:{...process.env,CARGO_NET_OFFLINE:'true'}}));}
 const source=path=>readFileSync(join(onstate,path),'utf8');
@@ -126,7 +126,11 @@ function routeRecords(text,owner){
  }
  return result;
 }
-const routeSource=owner=>owner==='platform'?'src/http.rs':layout.moduleTargets[owner];
+const routeSource=owner=>{
+ if(owner==='platform')return 'src/http.rs';
+ if(owner==='courtyard')return 'courtyard/src/appointments.rs';
+ return layout.moduleTargets[owner];
+};
 const ordered=routes=>routes.toSorted((a,b)=>(a.group+' '+a.path).localeCompare(b.group+' '+b.path));
 function definitionOwners(kind,name){
  const pattern=new RegExp('\\b'+kind+'\\s+'+name+'\\b','u');
@@ -228,6 +232,30 @@ test('显式Rust模块、include及前端相对导入都指向实际文件',()=>
  }
  assert.equal(existsSync(join(onstate,'tsconfig.json')),false);
 
+});
+
+test('前端类型配置继承同一份平台公开入口映射',()=>{
+ const shared=join(onstate,'src/frontend');
+ const manifest=JSON.parse(readFileSync(join(shared,'package.json'),'utf8'));
+ const baseFile=join(shared,'tsconfig.base.json');
+ const base=JSON.parse(readFileSync(baseFile,'utf8'));
+ // 平台公开入口变更时，编辑器和正式检查都必须解析到同一份源码。
+ const publicPaths=Object.fromEntries(Object.entries(manifest.exports).map(([name,entry])=>[
+  manifest.name+name.slice(1),[typeof entry==='string'?entry:entry.types],
+ ]));
+ const platformPaths=Object.fromEntries(Object.entries(base.compilerOptions.paths).filter(([name])=>
+  name===manifest.name||name.startsWith(manifest.name+'/')
+ ));
+ assert.deepEqual(platformPaths,publicPaths);
+ for(const [name,[entry]] of Object.entries(publicPaths)){
+  assert.ok(existsSync(resolve(shared,entry)),name);
+ }
+ for(const owner of ['src','registry','citizenpay','judicial','legislation']){
+  const frontend=join(onstate,owner,'frontend');
+  const config=JSON.parse(readFileSync(join(frontend,'tsconfig.json'),'utf8'));
+  assert.equal(resolve(frontend,config.extends),baseFile,owner);
+  assert.equal(config.compilerOptions?.paths,undefined,owner);
+ }
 });
 
 test('公共机构信息面板只定义在平台且原有消费者引用同一实现',()=>{
@@ -336,8 +364,13 @@ test('业务层的 PostgreSQL 执行由 onpsql 提供',()=>{
   const text=readFileSync(file,'utf8');
   assert.doesNotMatch(text,/\b(?:conn|tx)\s*\.(?:query|query_opt|query_one|execute|batch_execute|transaction)\(/u,file);
  }
- for (const entry of ['authentication','passkey','wallet_index','government_projection','roles']) {
+ for (const entry of ['authentication','passkey','wallet_index','government_projection','roles','appointment']) {
   assert.match(readFileSync(join(root,'crates/onpsql/src/institution.rs'),'utf8'),new RegExp('pub mod '+entry+' \\{','u'));
+ }
+ const courtyard=source(routeSource('courtyard'));
+ assert.doesNotMatch(courtyard,/\b(?:SELECT|INSERT INTO|UPDATE|DELETE FROM)\s/u);
+ for(const operation of ['find','save','list','matches_submission','record_failure','complete']){
+  assert.match(courtyard,new RegExp('appointment::'+operation+'\\b','u'));
  }
 });
 test('仓库消费者不再引用退役输入，Runtime继续使用既有冻结行政区产物',()=>{

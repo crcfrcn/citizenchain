@@ -1,99 +1,278 @@
-import {WindowNotice} from '../desktop/MetricHelp';
-import {t} from 'i18next';
-import {useTranslation} from 'react-i18next';
-// 搜索和添加清算行候选机构。
-
+import { useEffect, useRef, useState } from 'react';
+import { cc58AccountId } from '../client/cc58';
+import { signatureSecondsRemaining } from '../client/citizenQr';
+import { formatBalance } from '../client/format';
 import { IdentityCidText } from '../client/identityCid';
-import { sanitizeError } from "../client/tauri";
-import { institutionReadApi } from "./api";
-import type { EligibleOffbankCandidate } from "./types";
-// "添加清算行"页:输入 cid_number
-// 回车直接选第一个候选,cidNumber 字符串透传,链上判定由 check-multisig 视图统一处理。 / The return car directly selects the first candidate, the cidNumber string is transmitted, and the on-chain judgment is processed by the check-multisig view.
-
-import { useEffect, useState } from 'react';
+import { sanitizeError } from '../client/tauri';
+import { AddressScanModal } from '../desktop/scanner';
+import { CitizenSignatureModal } from '../desktop/signing';
+import { ScanIcon } from '../onchain/TransferForm';
+import { offbankApi, OffbankFailure, waitOffbank } from '../offbank/api';
+import type { Registration, RegistrationCandidate, RegistrationSeat, SignedRegistration } from '../offbank/api';
+import { OffbankHttps, validOffbankPort } from '../offbank/node-register';
+import type { VoteSignRequestResult } from '../client/signing';
 
 type Props = {
-  onBack: () => void;
-  onSelectCandidate: (c: EligibleOffbankCandidate) => void;
-  /** 已知 cid_number 直接进入下一步(empty 视图列表 → 直接 check-multisig)。 / Known cid_number goes directly to the next step (empty view list → directly check-multisig). */
-  onSelectKnownCid: (cidNumber: string) => void;
+  institutionCid?: string;
+  onClose: () => void;
+  onRegistered: (candidate: RegistrationCandidate) => void;
 };
+type Challenge = { requestJson:string; requestId:string } & (
+  { seat: RegistrationSeat; draft: Registration } |
+  { transaction: VoteSignRequestResult; draft: Registration }
+);
+const seatKey = (seat: Pick<RegistrationSeat,'role'|'person'>) => JSON.stringify([seat.role,seat.person]);
+const roleLabel = (seat: RegistrationSeat) => seat.representative ? '法定代表人' : '系统管理员';
 
-export function OffbankAddPage({ onBack, onSelectCandidate, onSelectKnownCid: _onSelectKnownCid }: Props) {
-  useTranslation();
-  const [query, setQuery] = useState('');
-  const [results, setResults] = useState<EligibleOffbankCandidate[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+export function registrationSeats(candidate: RegistrationCandidate, allAdmins: boolean) {
+  return candidate.seats.filter(seat=>!allAdmins || !seat.representative);
+}
 
-  // 输入防抖 300ms 后调 CID / Input anti-shake 300ms rear adjustment CID
-  useEffect(() => {
-    if (query.trim().length === 0) {
-      setResults([]);
-      setError(null);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    const timer = setTimeout(async () => {
+// 两种模式共用链上联署验签，界面还须满足用户当前选定的模式。
+export function matchesRegistrationMode(seats: RegistrationSeat[], allAdmins:boolean, draft: Registration): boolean {
+  const signed=new Set(draft.receipts.map(seatKey));
+  if(!seats.length)return false;
+  if(allAdmins)return seats.every(seat=>signed.has(seatKey(seat)));
+  const count=seats.filter(seat=>signed.has(seatKey(seat))).length;
+  return count>seats.length/2 && seats.some(seat=>seat.representative&&signed.has(seatKey(seat)));
+}
+
+export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const operation = useRef(false);
+  const [wallet,setWallet] = useState('');
+  const [candidates,setCandidates] = useState<RegistrationCandidate[]>([]);
+  const [cid,setCid] = useState('');
+  const [lookup,setLookup] = useState<'idle'|'loading'|'done'|'error'>('idle');
+  const [scanner,setScanner] = useState(false);
+  const [peer,setPeer] = useState('');
+  const [domain,setDomain] = useState('offbanks.crcfrcn.com');
+  const [port,setPort] = useState('443');
+  const [capital,setCapital] = useState('1000000');
+  const [fee,setFee] = useState('');
+  const [feeError,setFeeError] = useState('');
+  const [allAdmins,setAllAdmins] = useState(false);
+  const [draft,setDraft] = useState<Registration|null>(null);
+  const [quorum,setQuorum] = useState(false);
+  const [challenge,setChallenge] = useState<Challenge|null>(null);
+  const [seconds,setSeconds] = useState(0);
+  const [approved,setApproved] = useState<{ signed: SignedRegistration; hash: string }|null>(null);
+  const [tracking,setTracking] = useState<{ hash: string; cursor: number }|null>(null);
+  const [passed,setPassed] = useState(false);
+  const [busy,setBusy] = useState(false);
+  const [error,setError] = useState('');
+  const candidate = candidates.find(item=>item.cidNumber===cid);
+  const seats = candidate ? registrationSeats(candidate,allAdmins) : [];
+  const actor = seats.find(seat=>seat.mine && seat.representative) ?? seats.find(seat=>seat.mine);
+  const amount = /^[0-9]{1,36}(\.[0-9]{1,2})?$/.test(capital)
+    ? (BigInt(capital.split('.')[0])*100n+BigInt((capital.split('.')[1]??'').padEnd(2,'0'))).toString() : '';
+  const valid = amount!=='' && BigInt(amount)>=100000000n;
+  const target: [string,string, string, string,string,number] | null =
+    candidate && actor ? [candidate.walletKey,cid,actor.role,peer,domain.trim(),Number(port)] : null;
+  const signatureExpired = !!draft && draft.expiresAt<=Math.floor(Date.now()/1000);
+
+  useEffect(()=>{
+    dialog.current?.showModal();
+    let active=true;
+    offbankApi.queryLocalPeerId().then(value=>{if(active)setPeer(value)}).catch(e=>{if(active)setError(sanitizeError(e));});
+    return ()=>{active=false;};
+  },[]);
+  useEffect(()=>{
+    if(!wallet.trim())return;
+    let active=true;
+    const timer=setTimeout(async()=>{
       try {
-        const r = await institutionReadApi.searchEligibleOffbanks(query.trim(), 20);
-        setResults(r);
-      } catch (e) {
-        setError(sanitizeError(e));
-      } finally {
-        setLoading(false);
+        const list=(await offbankApi.findRegistrationCandidates(cc58AccountId(wallet)))
+          .filter(item=>!institutionCid||item.cidNumber===institutionCid);
+        if (!active)return;
+        setCandidates(list);setCid(list.length===1?list[0].cidNumber:'');setLookup('done');
+      } catch(e){if(active){setLookup('error');setError(sanitizeError(e));}}
+    },250);
+    return ()=>{active=false;clearTimeout(timer)};
+  },[wallet,institutionCid]);
+  useEffect(()=>{
+    if(!amount)return;
+    let active=true;
+    offbankApi.quoteRegistration(amount).then(value=>{if(active)setFee(formatBalance(value));})
+      .catch(e=>{if(active)setFeeError(sanitizeError(e));});
+    return ()=>{active=false};
+  },[amount]);
+  useEffect(()=>{
+    if(!challenge && !draft)return;
+    const tick=()=>{
+      const remaining=challenge?signatureSecondsRemaining(challenge.requestJson):
+        Math.max(0,(draft?.expiresAt??0)-Math.floor(Date.now()/1000));
+      setSeconds(remaining);
+      if(!remaining && !operation.current){
+        setChallenge(null);setApproved(null);
+        setDraft(null);setQuorum(false);setError('签名已过期，请重新签署');
       }
-    }, 300);
-    return () => clearTimeout(timer);
-  }, [query]);
+    };
+    tick();
+    const timer=setInterval(tick,1000);
+    return ()=>clearInterval(timer);
+  },[challenge,draft]);
 
-  return (
-    <>
-      <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
-      <div className="institution-list-header">
-        <h2>{t("添加清算行")}</h2>
-      </div>
-      <div className="form-group">
-        <input
-          autoFocus
-          type="text"
-          placeholder={t("身份CID号或机构名称关键字(自动搜索)")}
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => {
-            // 回车选中第一个候选(无候选时静默) / Return to select the first candidate (silence when there is no candidate)
-            if (e.key === 'Enter' && results.length > 0) onSelectCandidate(results[0]);
-          }}
-        />
-      </div>
-
-      {loading && <p>{t("搜索中…")}</p>}
-      {error && <WindowNotice>{t(error ?? '')}</WindowNotice>}
-
-      {!loading && results.length > 0 && (
-        <div className="institution-row-grid">
-          {results.map((r) => (
-            <div
-              key={r.cidNumber}
-              className="metric-card institution-row-card"
-              role="button"
-              tabIndex={0}
-              onClick={() => onSelectCandidate(r)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') onSelectCandidate(r);
-              }}
-            >
-              <strong>{r.fullName}</strong>
-              <code className="institution-card-address"><IdentityCidText value={r.cidNumber} /></code>
-            </div>
-          ))}
+  // 钱包、机构、资金或接入参数变化后，旧回执不再属于当前登记。
+  function invalidate() {
+    setDraft(null);setQuorum(false);setChallenge(null);setApproved(null);setError('');
+  }
+  function changeWallet(value:string) {
+    if(value===wallet){setScanner(false);return;}
+    invalidate();setPassed(false);setCandidates([]);setCid('');
+    setWallet(value);setLookup(value.trim()?'loading':'idle');
+  }
+  async function run(work:()=>Promise<void>) {
+    if(operation.current)return;
+    operation.current=true;setBusy(true);setError('');
+    try {await work();}
+    catch(e){setError(sanitizeError(e));}
+    finally{operation.current=false;setBusy(false);}
+  }
+  async function probe() {
+    setPassed(false);invalidate();
+    await run(async()=>{
+      if(!peer||!cid||!domain.trim()||!validOffbankPort(Number(port)))throw Error('请核对节点和 HTTPS 设置');
+      const report=await offbankApi.testOffbankEndpointConnectivity(domain.trim(),Number(port),peer,cid);
+      setPassed(report.allOk);
+      if(!report.allOk)throw Error(report.checks.filter(check=>!check.ok).map(check=>check.detail||check.label).join('；')||'连通性自测失败');
+    });
+  }
+  async function requestSignature(seat:RegistrationSeat) {
+    if(!target||!valid||!passed||!seat.bound||(!draft&&actor&&seatKey(actor)!==seatKey(seat)))return;
+    await run(async()=>{
+      const approval=await offbankApi.offbankApproval(...target,amount,draft,seat.role,seat.person);
+      if(!approval.qr)throw Error('未取得签名挑战');
+      setChallenge({...approval.qr,seat,draft:approval.draft});
+    });
+  }
+  async function signTransaction() {
+    if(!target||!draft||!quorum||signatureExpired)return;
+    await run(async()=>{
+      const transaction=await offbankApi.buildRegisterOffbankRequest(...target,draft);
+      setChallenge({...transaction,transaction,draft});
+    });
+  }
+  async function scanResponse(responseJson:string) {
+    if(!challenge||!target)return;
+    await run(async()=>{
+      if('seat' in challenge){
+        const receipt={role:challenge.seat.role,person:challenge.seat.person,requestId:challenge.requestId,response:responseJson};
+        const next={...challenge.draft,receipts:[...challenge.draft.receipts,receipt]};
+        const checked=await offbankApi.offbankApproval(...target,amount,next,null,null);
+        setApproved(null);setDraft(checked.draft);
+        setQuorum(checked.ready&&matchesRegistrationMode(seats,allAdmins,checked.draft));setChallenge(null);
+      } else {
+        const [expectedPublicKey,actorCidNumber,actorRoleCode,peerId,rpcDomain,rpcPort]=target;
+        const tx=challenge.transaction;
+        const signed={requestId:tx.requestId,expectedPublicKey,expectedPayloadHash:tx.expectedPayloadHash,
+          actorCidNumber,actorRoleCode,peerId,rpcDomain,rpcPort,registration:challenge.draft,
+          signNonce:tx.signNonce,signBlockNumber:tx.signBlockNumber,responseJson};
+        const hash=await offbankApi.verifyRegistrationSignature(signed);
+        setApproved({signed,hash});setChallenge(null);
+      }
+    });
+  }
+  async function checkFinal(hash:string,cursor:number,item:RegistrationCandidate) {
+    try {
+      await waitOffbank(hash,cursor,['registered']);
+      onRegistered(item);
+    } catch(e) {
+      if(e instanceof OffbankFailure){setTracking(null);invalidate();}
+      throw e;
+    }
+  }
+  async function confirm() {
+    if(!candidate)return;
+    if(tracking){await run(()=>checkFinal(tracking.hash,tracking.cursor,candidate));return;}
+    if(!approved||!quorum||!passed||!valid||signatureExpired)return;
+    await run(async()=>{
+      const {hash,signed:x}=approved;
+      const {cursor}=await offbankApi.result(null,0);
+      setTracking({hash,cursor});setApproved(null);
+      // 先锁定原交易哈希。应答异常后只核对该笔交易，避免重复广播。
+      try {
+        const sent=await offbankApi.submitRegisterOffbank(x.requestId,x.expectedPublicKey,x.expectedPayloadHash,
+          x.actorCidNumber,x.actorRoleCode,x.peerId,x.rpcDomain,x.rpcPort,x.registration,x.signNonce,x.signBlockNumber,x.responseJson);
+        if(sent.txHash!==hash)throw Error('提交回执与原交易不一致，请查询原交易');
+      } catch(e){throw Error(sanitizeError(e)+'。请查询原交易');}
+      await checkFinal(hash,cursor,candidate);
+    });
+  }
+  const locked=busy||!!tracking;
+  const signedSeats=new Set(draft?.receipts.map(seatKey));
+  return <dialog ref={dialog} className="offbank-registration-dialog" aria-labelledby="offbank-registration-title"
+      onCancel={event=>{event.preventDefault();if(!locked&&!scanner&&!challenge)onClose();}}>
+    <h2 id="offbank-registration-title">添加清算行</h2>
+    <main className="offbank-registration-content">
+      <fieldset disabled={locked||!!challenge||scanner}>
+        <label htmlFor="offbank-registration-wallet">钱包账户地址</label>
+        <div className="address-input-row">
+          <input id="offbank-registration-wallet" value={wallet} onChange={e=>changeWallet(e.target.value)} autoFocus
+            placeholder="请输入钱包账户地址"/>
+          <button type="button" className="scan-icon-btn" aria-label="扫码填入" onClick={()=>setScanner(true)}><ScanIcon/></button>
         </div>
-      )}
-
-      {!loading && query.trim() && results.length === 0 && !error && (
-        <p className="no-data">{t("没有匹配的清算行候选。可能机构未在 CID 注册,或不属于资格白名单。")}</p>
-      )}
-    </>
-  );
+        {lookup==='loading'&&<p role="status">正在查询机构…</p>}
+        {lookup==='done'&&!candidates.length&&<p role="status">没有可添加的机构</p>}
+        {candidates.map(item=><label className="offbank-registration-candidate" key={item.cidNumber}>
+          <input type="radio" name="offbank-institution" checked={cid===item.cidNumber}
+            onChange={()=>{invalidate();setPassed(false);setCid(item.cidNumber)}}/>
+          <strong>{item.fullName}</strong><IdentityCidText value={item.cidNumber}/>
+        </label>)}
+        <section className="offbank-registration-card">
+          <h3>节点与 HTTPS</h3>
+          <div className="offbank-registration-grid">
+            <label>公网 HTTPS 域名<input value={domain} onChange={e=>{invalidate();setPassed(false);setDomain(e.target.value)}}/></label>
+            <label>公网端口<input value={port} inputMode="numeric" onChange={e=>{invalidate();setPassed(false);setPort(e.target.value)}}/></label>
+          </div>
+          {cid ? <OffbankHttps key={cid} cid={cid} domain={domain} port={Number(port)}
+            peerLine="本机 PeerId 自动读取" onRestore={(host,value)=>{invalidate();setPassed(false);setDomain(host);setPort(String(value));}}/>
+            : <div className="offbank-registration-status"><span>本机 PeerId 自动读取</span><span>HTTPS 未启动</span></div>}
+          {peer&&<code className="offbank-registration-peer">{peer}</code>}
+          <button type="button" disabled={!cid||!peer} onClick={probe}>连通性自测</button>
+          {passed&&<span role="status" className="offbank-registration-ok">自测通过</span>}
+        </section>
+        <section className="offbank-registration-card">
+          <h3>注册资本与签署模式</h3>
+          <div className="offbank-registration-grid">
+            <label>注册资本（元）<input inputMode="decimal" value={capital} onChange={e=>{const next=e.target.value.replace(/,/g,'');if(next!==capital){invalidate();setFee('');setFeeError('');setCapital(next);}}}/></label>
+            <label>签名模式<select value={allAdmins?'admins':'representative'}
+              onChange={e=>{invalidate();setAllAdmins(e.target.value==='admins');}}>
+              <option value="representative">法定代表人参与</option><option value="admins">全体系统管理员</option>
+            </select></label>
+          </div>
+          <div>最低 100 万元 · 注册资本和链上交易费由上方钱包承担</div>
+          <div aria-live="polite">链上交易费 <strong>{fee||'—'}</strong></div>
+          {feeError&&<div role="alert">{feeError}</div>}
+          {candidate&&!actor&&<p role="status">当前钱包无法以此模式发起登记</p>}
+          <div className="offbank-registration-seats">
+            {seats.map(seat=>{
+              const signed=signedSeats.has(seatKey(seat));
+              return <div className="offbank-registration-seat" key={seatKey(seat)}>
+                <span title={roleLabel(seat)+' · '+seat.person}>{roleLabel(seat)} <IdentityCidText value={seat.person}/></span>
+                <button type="button" disabled={signed||!valid||!passed||!actor||!seat.bound||
+                  (!draft&&seatKey(seat)!==seatKey(actor))} onClick={()=>requestSignature(seat)}>扫码签名</button>
+                {signed&&<span className="offbank-registration-ok">已签名</span>}
+                {!seat.bound&&<span>钱包未绑定</span>}
+              </div>;
+            })}
+          </div>
+          {quorum&&!approved&&!tracking&&<button type="button" onClick={signTransaction}>签署最终交易</button>}
+          {approved&&<p role="status">最终交易已签名</p>}
+        </section>
+      </fieldset>
+      {tracking&&<div><p role="status">等待链上确认 <code>{tracking.hash}</code></p>
+        <button type="button" disabled={busy} onClick={confirm}>查询原交易</button></div>}
+      {error&&<p role="alert">{error}</p>}
+    </main>
+    <footer>
+      <button type="button" disabled={locked} onClick={onClose}>取消</button>
+      <button type="button" className="primary-button" disabled={busy||!!challenge||scanner||!!tracking||!approved||!quorum||signatureExpired}
+        onClick={confirm}>确认</button>
+    </footer>
+    {scanner&&<AddressScanModal onClose={()=>setScanner(false)} onResult={result=>{setScanner(false);changeWallet(result.cc58Address);}}/>}
+    {challenge&&<CitizenSignatureModal open title={'扫码签名 · '+('seat' in challenge?roleLabel(challenge.seat):'最终交易')}
+      qrValue={challenge.requestJson} countdownSeconds={seconds} status={busy?'submitting':'ready'} error={error}
+      onScan={scanResponse} onScanError={setError} onCancel={()=>{if(!busy)setChallenge(null);}}/>}
+  </dialog>;
 }

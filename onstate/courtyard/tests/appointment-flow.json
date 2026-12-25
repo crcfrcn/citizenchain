@@ -1,0 +1,106 @@
+{
+  "navigation": [
+    "工作台",
+    "公民付",
+    "账户管理",
+    "任职管理",
+    "岗位管理",
+    "机构信息"
+  ],
+  "roles": [
+    "法定代表人签名",
+    "总统签名"
+  ],
+  "firstApproval": {
+    "status": "待继续签署",
+    "submissions": 0
+  },
+  "finalReceipt": {
+    "status": "已生效",
+    "submissions": 1
+  },
+  "capabilities": {
+    "code": "PRS",
+    "owner": "courtyard",
+    "kind": "public",
+    "flags": [],
+    "sections": [
+      {
+        "workspace_section": "operations",
+        "workspace_section_title": "操作",
+        "workspace_actions": []
+      },
+      {
+        "workspace_section": "display",
+        "workspace_section_title": "显示",
+        "workspace_actions": [
+          {
+            "action": "view_institution_profile",
+            "title": "本机构信息",
+            "enabled": true
+          }
+        ]
+      },
+      {
+        "workspace_section": "records",
+        "workspace_section_title": "记录",
+        "workspace_actions": [
+          {
+            "action": "view_operation_records",
+            "title": "操作记录",
+            "enabled": false
+          }
+        ]
+      }
+    ]
+  },
+  "layout": {
+    "listTitle": "任职列表",
+    "listAction": "任免职",
+    "listColumns": [
+      "机构",
+      "岗位",
+      "状态",
+      "操作"
+    ],
+    "informationTitle": "本机构信息",
+    "informationGap": 16,
+    "representativeTitle": "法定代表人",
+    "representativeFields": [
+      "姓名",
+      "身份CID号"
+    ]
+  },
+  "federalRoleCatalog": [
+    {
+      "code": "LR",
+      "name": "法定代表人",
+      "active": true,
+      "catalogOnly": false
+    },
+    {
+      "code": "SYSTEM_ADINISTRATOR",
+      "name": "系统管理员",
+      "active": true,
+      "catalogOnly": false
+    },
+    {
+      "code": "DISABLED_ROLE",
+      "name": "停用岗位",
+      "active": false,
+      "catalogOnly": false
+    },
+    {
+      "code": "FEDERAL_REGISTRY_COMMISSIONER",
+      "name": "联邦注册局专员",
+      "active": true,
+      "catalogOnly": false
+    },
+    {
+      "code": "ACCOUNT_ADMINISTRATOR",
+      "name": "账户管理员",
+      "active": true,
+      "catalogOnly": true
+    }
+  ]
+}

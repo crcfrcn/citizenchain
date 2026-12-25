@@ -58,7 +58,7 @@ fn local_build_work(original: &Path, task: &Path, platform: &str) -> bool {
 }
 fn module_build_work(original: &Path, task: &Path, platform: &str) -> bool {
     const MODULES: &[&str] = &[
-        "onstate", "onapp", "citizenpay", "registry", "legislation", "judicial", "personal",
+        "onstate", "onapp", "citizenpay", "courtyard", "registry", "legislation", "judicial", "personal",
         "private", "offbank", "tuyufood", "tuyuhotel", "tuyuticket", "tuyutour", "tuyufactory",
     ];
     matches!(platform, "macos" | "windows" | "linux-arm" | "linux-amd")

@@ -181,6 +181,7 @@ pub(crate) fn subject_module(cid: &str) -> Result<onpsql::institution::Applicati
     } else {
         match label {
             "NJD" => Application::Judicial,
+            "PRS" if cid.as_bytes() == entitybase::institution::presidential_office_cid() => Application::Courtyard,
             "NRP" | "PRP" | "CLEG" | "NED" | "NSN" | "PSN" | "CEDU" | "CSLF" => Application::Legislation,
             _ => Application::Public,
         }

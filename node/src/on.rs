@@ -379,6 +379,9 @@ pub fn run_desktop() {
             nodeonchain::commands::get_transfer_policy,
             nodeonchain::commands::prepare_transfer,
             // ─── 清算行 offbank tab ───
+            find_offbank_registration_candidates,
+            nodeoffbank::commands::quote_offbank_registration,
+            nodeoffbank::commands::verify_offbank_registration_signature,
             nodeinstitution::commands::search_eligible_offbanks,
             nodeoffbank::commands::offbank_https_status,
             nodeoffbank::commands::configure_offbank_https,
@@ -1159,4 +1162,24 @@ mod dns_tests {
         assert!(bind_dns(port).await.unwrap_err().starts_with("TCP "));
         let _udp = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).await.unwrap();
     }
+}
+
+
+/// 钱包任职取自确定的最终块，资格复用清算行原有搜索入口。
+#[tauri::command]
+async fn find_offbank_registration_candidates(app: AppHandle, wallet: String) -> Result<Vec<serde_json::Value>, String> {
+    let account = runtime::Transaction::parse_sr25519_public_key(&wallet)?.0;
+    let (at, cids) = nodeon::chain_runtime::offbank_memberships(account).await?;
+    let at = format!("0x{}",hex::encode(at));
+    let mut results = Vec::new();
+    for cid in cids {
+        let candidates = nodeinstitution::commands::search_eligible_offbanks(app.clone(), cid.clone(), Some(20)).await?;
+        let Some(found) = candidates.into_iter().find(|c| c.cid_number==cid) else { continue };
+        let block = at.clone();
+        let candidate = tauri::async_runtime::spawn_blocking(move||
+            nodeoffbank::commands::registration_candidate(&block,&cid,&found.full_name,account))
+            .await.map_err(|_|"清算行机构查询中断")??;
+        if let Some(candidate) = candidate { results.push(candidate); }
+    }
+    Ok(results)
 }

@@ -38,7 +38,7 @@ export type NodeModeState = {
   options: NodeModeOption[];
 };
 
-export type OnStateModuleId = 'registry' | 'legislation' | 'judicial';
+export type OnStateModuleId = 'registry' | 'legislation' | 'judicial' | 'courtyard';
 
 
 export type DesktopUpdateStatus =

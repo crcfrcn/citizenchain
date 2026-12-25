@@ -41,6 +41,7 @@ pub enum Application {
     Public,
     Private,
     Registry,
+    Courtyard,
     Legislation,
     Judicial,
     CitizenPay,
@@ -60,7 +61,7 @@ impl Application {
             Self::Hotel => "module_tuyuhotel",
             Self::Factory => "module_tuyufactory",
             Self::Ticket | Self::Tour | Self::Offbank | Self::Personal | Self::Public | Self::Private
-            | Self::Registry | Self::Legislation | Self::Judicial | Self::CitizenPay => "public",
+            | Self::Registry | Self::Courtyard | Self::Legislation | Self::Judicial | Self::CitizenPay => "public",
         }
     }
 
@@ -70,6 +71,7 @@ impl Application {
             Self::Public => "public",
             Self::Private => "private",
             Self::Registry => "registry",
+            Self::Courtyard => "courtyard",
             Self::Legislation => "legislation",
             Self::Judicial => "judicial",
             Self::CitizenPay => "citizenpay",
@@ -83,7 +85,7 @@ impl Application {
     }
 
     pub fn from_module(id: &str) -> Result<Self, String> {
-        [Self::Personal, Self::Public, Self::Private, Self::Registry, Self::Judicial, Self::Legislation,
+        [Self::Personal, Self::Public, Self::Private, Self::Registry, Self::Courtyard, Self::Judicial, Self::Legislation,
          Self::CitizenPay, Self::Offbank, Self::Food, Self::Tour, Self::Ticket, Self::Factory, Self::Hotel]
             .into_iter().find(|app| app.module() == id).ok_or_else(|| "未知数据库模块".into())
     }
@@ -101,6 +103,10 @@ impl Application {
             return Err("无效的数据库主体".into());
         }
         match self {
+            Self::Courtyard if parts.institution != genesis::cid::code::PRS
+                || !genesis::cid::country::country_zf::COUNTRY_ZF.iter().any(|row| row.cid_number == cid) => {
+                return Err("总统府模块仅接受总统府主体".into());
+            }
             Self::Personal if !person => return Err("个人应用需要人员 CID".into()),
             Self::Personal => {}
             Self::CitizenPay if person => {
@@ -2491,6 +2497,107 @@ pub mod government_projection {
 
 }
 
+
+/// 总统府任免决定的数据访问。调用方负责分库、授权和批准校验。
+pub mod appointment {
+    use postgres::{GenericClient, Row};
+    use serde_json::Value;
+
+    pub struct Record {
+        pub decision_body: Value,
+        pub approval_list: Value,
+        pub request_id: Option<String>,
+        pub receipt_hash: Option<String>,
+        pub receipt_block: Option<i64>,
+    }
+
+    pub struct ListEntry {
+        pub record: Record,
+        pub failure_reason: Option<String>,
+        pub unsubmitted_session_unavailable: bool,
+    }
+
+    fn record(row: &Row) -> Record {
+        Record {
+            decision_body: row.get(0),
+            approval_list: row.get(1),
+            request_id: row.get(2),
+            receipt_hash: row.get(3),
+            receipt_block: row.get(4),
+        }
+    }
+
+    pub fn find(db: &mut impl GenericClient, id: &str) -> Result<Option<Record>, String> {
+        db.query_opt(
+            "SELECT decision_body, approval_list, request_id, receipt_hash, receipt_block
+             FROM appointment WHERE decision_id=$1",
+            &[&id],
+        ).map(|row| row.as_ref().map(record)).map_err(|error| error.to_string())
+    }
+
+    // 一个条件写入同时保护决定内容、已有批准和唯一提交请求。
+    pub fn save(
+        db: &mut impl GenericClient, id: &str, body: &Value, approvals: &Value, request: Option<&str>,
+    ) -> Result<bool, String> {
+        db.execute(
+            "INSERT INTO appointment(decision_id,decision_body,approval_list,request_id)
+             VALUES($1,$2,$3,$4)
+             ON CONFLICT(decision_id) DO UPDATE SET approval_list=EXCLUDED.approval_list, request_id=EXCLUDED.request_id
+             WHERE appointment.decision_body=EXCLUDED.decision_body AND appointment.request_id IS NULL
+             AND EXCLUDED.approval_list @> appointment.approval_list",
+            &[&id, body, approvals, &request],
+        ).map(|updated| updated == 1).map_err(|error| error.to_string())
+    }
+
+    pub fn list(db: &mut impl GenericClient) -> Result<Vec<ListEntry>, String> {
+        db.query(
+            "SELECT a.decision_body,a.approval_list,a.request_id,a.receipt_hash,a.receipt_block,
+                    a.failure_reason,
+                    CASE WHEN a.request_id IS NOT NULL AND a.receipt_hash IS NULL
+                      AND (s.request_id IS NULL OR (s.expires_at<=now()
+                        AND NOT (s.context_json ? 'submitted_tx_hash') AND NOT (s.context_json ? 'finalized_tx_hash')))
+                    THEN true ELSE false END
+             FROM appointment a LEFT JOIN signing s ON s.request_id=a.request_id
+             ORDER BY a.created_at DESC,a.decision_id LIMIT 200",
+            &[],
+        ).map(|rows| rows.iter().map(|row| ListEntry {
+            record: record(row),
+            failure_reason: row.get(5),
+            unsubmitted_session_unavailable: row.get(6),
+        }).collect()).map_err(|error| error.to_string())
+    }
+
+    pub fn matches_submission(
+        db: &mut impl GenericClient, id: &str, request: &str, body: &Value, approvals: &Value,
+    ) -> Result<bool, String> {
+        db.query_one(
+            "SELECT EXISTS (SELECT 1 FROM appointment WHERE decision_id=$1 AND request_id=$2
+             AND decision_body=$3 AND approval_list=$4 AND receipt_hash IS NULL AND failure_reason IS NULL)",
+            &[&id, &request, body, approvals],
+        ).map(|row| row.get(0)).map_err(|error| error.to_string())
+    }
+
+    pub fn record_failure(
+        db: &mut impl GenericClient, id: &str, request: &str, reason: &str,
+    ) -> Result<bool, String> {
+        db.execute(
+            "UPDATE appointment SET failure_reason=$3 WHERE decision_id=$1 AND request_id=$2
+             AND receipt_hash IS NULL AND (failure_reason IS NULL OR failure_reason=$3)",
+            &[&id, &request, &reason],
+        ).map(|updated| updated == 1).map_err(|error| error.to_string())
+    }
+
+    /// 使用调用者的事务，使任免回执与签名会话在同一事务完成。
+    pub fn complete(
+        tx: &mut postgres::Transaction<'_>, id: &str, request: &str, hash: &str, block: i64,
+    ) -> Result<bool, String> {
+        tx.execute(
+            "UPDATE appointment SET receipt_hash=$3,receipt_block=$4
+             WHERE decision_id=$1 AND request_id=$2 AND receipt_hash IS NULL AND failure_reason IS NULL",
+            &[&id, &request, &hash, &block],
+        ).map(|updated| updated == 1).map_err(|error| error.to_string())
+    }
+}
 
 /// 本地岗位的存储和版本事务。机构审批和链上任职由调用方核验。
 pub mod roles {

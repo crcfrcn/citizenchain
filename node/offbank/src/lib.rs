@@ -178,6 +178,10 @@ impl NetworkIdentity {
     pub(crate) fn interbank(&self, server:&str) -> Result<rustls::ClientConfig,String> {
         self.0.read().map_err(|_|"清算网络身份不可用")?.interbank(server)
     }
+
+    pub(crate) fn merchant(&self) -> Result<rustls::ClientConfig, String> {
+        self.0.read().map_err(|_| "清算网络身份不可用")?.merchant()
+    }
 }
 
 /// 身份探测只依赖节点身份，资金入口在最终授权并同步账本后才发布。

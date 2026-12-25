@@ -1,0 +1,37 @@
+[
+  {
+    "group": "admin",
+    "path": "/api/admin/courtyard/decisions",
+    "methods": [
+      "get",
+      "post"
+    ],
+    "handlers": [
+      "courtyard_list",
+      "courtyard_save"
+    ],
+    "owner": "courtyard"
+  },
+  {
+    "group": "admin",
+    "path": "/api/admin/courtyard/lookup",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "courtyard_lookup"
+    ],
+    "owner": "courtyard"
+  },
+  {
+    "group": "admin",
+    "path": "/api/admin/courtyard/sign",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "courtyard_sign"
+    ],
+    "owner": "courtyard"
+  }
+]

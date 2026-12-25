@@ -234,6 +234,10 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   // 从三个公权工作台所属模块直接读取能力金标。
   const capabilityCases = ['registry', 'legislation', 'judicial'].flatMap(owner =>
     JSON.parse(readFileSync(join(onstate, owner, 'tests/capabilities.json'), 'utf8')) as CapabilityCase[]);
+  const courtyard = JSON.parse(readFileSync(join(onstate, 'courtyard/tests/appointment-flow.json'), 'utf8')) as {
+    navigation: string[]; capabilities: CapabilityCase;
+  };
+  capabilityCases.push(courtyard.capabilities);
   const assets: import('./modules').ModuleAsset[] = [];
   const scripts = new Map<string, string>();
   const execute = promisify(execFile);
@@ -319,6 +323,14 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
       const html = renderToString(React.createElement(AuthProvider, null,
         React.createElement(View, { auth, capabilities, passkeyRegistered: true, cidMeta: null, setCidMeta: () => {} })));
       expect(typeof html).toBe('string');
+      if (asset.id === 'courtyard') {
+        const positions = courtyard.navigation.map(label => html.indexOf('>' + label + '<'));
+        expect(positions.every(position => position >= 0)).toBe(true);
+        expect(positions).toEqual([...positions].sort((left, right) => left - right));
+        expect(loader.resolveModuleLanding(auth, 'courtyard')).toBe('workspace');
+        expect(loader.resolveModuleLanding({ ...auth, institutionCode: 'FRG' }, 'courtyard')).toBe('forbidden');
+      }
+
       expect(sandbox.OnStatePlatform.react).toBe(React);
       expect(sandbox.OnStatePlatform.platform_authentication_AuthContext).toBe(bindings.SharedSDK.platform_authentication_AuthContext);
     }

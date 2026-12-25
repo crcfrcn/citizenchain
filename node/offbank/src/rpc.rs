@@ -359,7 +359,9 @@ struct Confirmation {
     valid_until_ms: u64,
 }
 
-fn verify_remote(merchant: &str, query: &serde_json::Value) -> Result<Confirmation, String> {
+fn verify_remote(
+    merchant: &str, query: &serde_json::Value, tls: rustls::ClientConfig,
+) -> Result<Confirmation, String> {
     let sources: std::collections::BTreeMap<String, String> = serde_json::from_str(
         &std::env::var("CITIZENCHAIN_OFFBANK_MERCHANTS").map_err(|_| "商户未登记")?,
     )
@@ -367,7 +369,9 @@ fn verify_remote(merchant: &str, query: &serde_json::Value) -> Result<Confirmati
     let url = sources.get(merchant).ok_or("收款方未登记")?;
     if url.contains(['{','}']) {return Err("收款方入口必须固定".into());}
     std::thread::scope(|s| {
-        s.spawn(|| remote(url, query, reqwest::blocking::Client::builder()))
+        s.spawn(move || remote(
+            url, query, reqwest::blocking::Client::builder().tls_backend_preconfigured(tls),
+        ))
             .join()
             .map_err(|_| "资金请求核验中断")?
     })
@@ -480,7 +484,8 @@ impl OffbankRpcImpl {
         let query = serde_json::json!({"operation":operation,"offbank":offbank,"merchant":merchant,
             "authorizationId":hex::encode(a.authorization_id),"digest":hex::encode(a.digest()),
             "requestId":request_id,"genesisHash":format!("0x{}",hex::encode(a.genesis_hash))});
-        let remote = verify_remote(merchant,&query).map_err(rejected)?;
+        let tls = self.operator.tls.merchant().map_err(unavailable)?;
+        let remote = verify_remote(merchant,&query,tls).map_err(unavailable)?;
         let head = self.verified(offbank).map_err(unavailable)?;
         let wallet: AccountId32 = a.payer_account_id.into();
         let current = self

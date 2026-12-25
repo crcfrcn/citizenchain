@@ -33,9 +33,10 @@ type StartWaiter = (String, mpsc::SyncSender<Result<(), String>>);
 static MODULE_STARTS: Mutex<BTreeMap<String, StartWaiter>> = Mutex::new(BTreeMap::new());
 static START_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) const MODULES: [(&str, &str, bool); 4] = [
+pub(crate) const MODULES: [(&str, &str, bool); 5] = [
     ("citizenpay", "公民付", true),
     ("registry", "注册局", false),
+    ("courtyard", "总统府", false),
     ("legislation", "立法院", false),
     ("judicial", "司法院", false),
 ];

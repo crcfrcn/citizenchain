@@ -25,11 +25,11 @@ pub mod handler {
     #[derive(Deserialize, Serialize)]
     #[serde(deny_unknown_fields)]
     #[serde(rename_all = "camelCase")]
-    pub(crate) struct ChainSubmitInput {
-        pub(crate) request_id: String,
+    pub struct ChainSubmitInput {
+        pub request_id: String,
         /// 冷钱包扫码回签(前端已从响应 QR 解析);后端按会话签名字节重新验签。 / The cold wallet scans the code to sign back (the front-end has been resolved from the response QR); the back-end re-signature verification according to the session signature byte.
-        pub(crate) account_id: String,
-        pub(crate) signature: String,
+        pub account_id: String,
+        pub signature: String,
     }
 
     #[derive(Serialize)]
@@ -396,8 +396,42 @@ pub mod handler {
         ))
     }
 
+    // 内置任免只接收公共会话字段；携带未知业务上下文的旧会话留作人工核对。
+    fn validate_builtin_appointment_context(session: &ChainSignSession) -> Result<(), String> {
+        if session.purpose != crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT {
+            return Ok(());
+        }
+        let context = session.context.as_object().ok_or("任免会话缺少公共上下文")?;
+        if !context.iter().all(|(key, value)| match key.as_str() {
+            "module" => value.is_null(),
+            "cid_number" | "actor_cid_number" | "actor_role_code"
+            | "origin_person_cid" | "origin_wallet_epoch" | "origin_role_code"
+            | "origin_binding_id" | "origin_institution_cid" | "origin_institution_code"
+            | "submitted_tx_hash" | "submitted_block_number" | "submitted_block_hash"
+            | "recovery_block_number" | "recovery_block_hash"
+            | "finalized_tx_hash" | "finalized_block_number" | "finalized_block_hash" => true,
+            _ => false,
+        }) {
+            return Err("内置任免用途不接受额外业务上下文，请先核对原交易状态".into());
+        }
+        Ok(())
+    }
+
+    // 只有已证实的失败才通知业务模块。仍可能最终确认的广播不改变业务状态。
+    async fn notify_terminal_failure(
+        state: &AppState, session: &ChainSignSession,
+        failure: crate::modules::model::SubmitFailure,
+    ) -> Result<(), String> {
+        if let Some(module) = &state.modules.local {
+            if module.record_submit_failure(&state.db, session, failure).await? {
+                delete_session_best_effort(state, &session.request_id, "module terminal failure");
+            }
+        }
+        Ok(())
+    }
+
     /// 核验签名者，组装并提交交易池，确认最终块成功后按用途更新投影。 / Verify the signer, submit the assembled transaction to the pool, and update projections after finalized success.
-    pub(crate) async fn submit_chain_sign(
+    pub async fn submit_chain_sign(
         State(state): State<AppState>,
         headers: HeaderMap,
         Json(input): Json<ChainSubmitInput>,
@@ -434,6 +468,9 @@ pub mod handler {
             || state.modules.local.is_some()
         {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, "module unavailable");
+        }
+        if let Err(error) = validate_builtin_appointment_context(&session) {
+            return api_error(StatusCode::CONFLICT, 1005, &error);
         }
         if session.consumed_at.is_some() {
             if funds_purpose(&session.purpose) {
@@ -624,6 +661,9 @@ pub mod handler {
                     }
                     Err(err) => {
                         if err == chain_submit::FINALIZED_EXECUTION_FAILED {
+                            if let Err(error) = notify_terminal_failure(&state, &session, crate::modules::model::SubmitFailure::Finalized).await {
+                                tracing::error!(%error, "module terminal receipt retained for recovery");
+                            }
                             let detail = format!("交易 {} 已最终确认，但链上执行失败", attempt.tx_hash);
                             return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, &detail);
                         }
@@ -673,10 +713,16 @@ pub mod handler {
                         }),
                     );
                     if err.pool_rejected() {
+                        if let Err(error) = notify_terminal_failure(&state, &session, crate::modules::model::SubmitFailure::PoolRejected).await {
+                                tracing::error!(%error, "module terminal receipt retained for recovery");
+                            }
                         let detail = format!("链节点拒绝交易({tx_hash}): {err}");
                         return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, &detail);
                     }
                     if err.finalized_failed() {
+                        if let Err(error) = notify_terminal_failure(&state, &session, crate::modules::model::SubmitFailure::Finalized).await {
+                                tracing::error!(%error, "module terminal receipt retained for recovery");
+                            }
                         let detail = format!("交易 {tx_hash} 已最终确认，但链上执行失败: {err}");
                         return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, &detail);
                     }
@@ -891,6 +937,7 @@ pub mod handler {
         let Some(session) = state.db.find_chain_sign_session(id)? else {
             return Ok(());
         };
+        validate_builtin_appointment_context(&session)?;
         let Some(binding) = crate::authentication::repo::active_node_binding(&state.db)? else {
             return Ok(());
         };
@@ -910,20 +957,25 @@ pub mod handler {
                 attempt.recovery_block_number,
                 attempt.recovery_block_hash,
             )
-            .await?
+            .await
             {
-                chain_submit::FinalizedRecoveryScan::Found(finalized) => {
+                Err(error) if error == chain_submit::FINALIZED_EXECUTION_FAILED => {
+                    notify_terminal_failure(state, &session, crate::modules::model::SubmitFailure::Finalized).await?;
+                    return Ok(());
+                }
+                Err(error) => return Err(error),
+                Ok(chain_submit::FinalizedRecoveryScan::Found(finalized)) => {
                     persist_finalized_submit(&session, &lease, &finalized)?;
                     finalized
                 }
-                chain_submit::FinalizedRecoveryScan::Continue {
+                Ok(chain_submit::FinalizedRecoveryScan::Continue {
                     cursor_block_number,
                     cursor_block_hash,
-                } => {
+                }) => {
                     persist_recovery_cursor(&session, &lease, cursor_block_number, cursor_block_hash)?;
                     return Ok(());
                 }
-                chain_submit::FinalizedRecoveryScan::Exhausted => {
+                Ok(chain_submit::FinalizedRecoveryScan::Exhausted) => {
                     clear_recovery_cursor(&session, &lease)?;
                     return Ok(());
                 }
@@ -1306,7 +1358,7 @@ pub mod chain_submit {
     }
 
     #[derive(Debug)]
-    pub(crate) struct ChainSubmitError {
+    pub struct ChainSubmitError {
         message: String,
         submitted_tx_hash: Option<String>,
         outcome: SubmitOutcome,
@@ -1477,7 +1529,7 @@ pub mod chain_submit {
         })
     }
 
-    pub(crate) async fn assemble_approved_call(
+    pub async fn assemble_approved_call(
         call_data: &[u8], account_id: &str, signature_hex: &str, nonce: u32,
         expected_signing_hash: &str,
     ) -> Result<Vec<u8>, ChainSubmitError> {

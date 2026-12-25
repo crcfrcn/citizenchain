@@ -11,6 +11,7 @@ import { useState, type CSSProperties } from 'react';
 import { useApplicationUpdates } from './updateIndicator';
 
 const modules: { id: OnStateModuleId; title: string; description: string; icon?: string }[] = [
+  { id: 'courtyard', title: '总统府', description: '总统府任免与机构管理' },
   { id: 'registry', title: '注册局', description: '公民和机构登记、资料管理', icon: 'M3 5h18v14H3z M7 14c0-3 6-3 6 0 M10 8a1.5 1.5 0 1 0 0 3a1.5 1.5 0 0 0 0-3 M16 10h2 M16 14h2' },
   { id: 'legislation', title: '立法院', description: '查看立法提案，按权限发起或表决' },
   { id: 'judicial', title: '司法院', description: '司法院工作台、机构资料和管理员', icon: 'M3 8l9-5 9 5z M5 11v7 M10 11v7 M14 11v7 M19 11v7 M3 21h18' },
@@ -68,7 +69,8 @@ export function OnStatePlatformSection() {
                 <span className="onstate-module-icon" aria-hidden="true"
                   data-updating={update?.progress !== undefined || undefined}
                   style={{ '--module-progress': `${update?.progress ?? 0}%` } as CSSProperties}>
-                  {id === 'legislation' ? <span className="onstate-legislation-icon" />
+                  {id === 'courtyard' ? <span className="onstate-courtyard-icon" />
+                    : id === 'legislation' ? <span className="onstate-legislation-icon" />
                     : icon ? <svg viewBox="0 0 24 24"><path d={icon} /></svg> : '◈'}
                 </span>
                 <span className="onstate-module-copy">

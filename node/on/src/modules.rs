@@ -69,6 +69,12 @@ pub mod model {
     }
 
     /// 每个二进制只提供自己的业务实现；共用流程在公开回调处交接。 / Each binary only provides its own business implementation; the shared process is handed over at the public callback.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SubmitFailure {
+        PoolRejected,
+        Finalized,
+    }
+
     #[async_trait::async_trait]
     pub trait ModuleBusiness: Send + Sync {
         fn describe(&self) -> ModuleDescription;
@@ -104,6 +110,15 @@ pub mod model {
             _session: &crate::transactions::session::ChainSignSession,
         ) -> bool {
             true
+        }
+        /// 返回 true 表示业务已保存确定失败，可结束该签名会话。
+        async fn record_submit_failure(
+            &self,
+            _db: &crate::Db,
+            _session: &crate::transactions::session::ChainSignSession,
+            _failure: SubmitFailure,
+        ) -> Result<bool, String> {
+            Ok(false)
         }
         async fn verify_finalized_binding(
             &self,
@@ -574,7 +589,7 @@ impl ModuleCatalog {
         let permits = Arc::new(tokio::sync::Semaphore::new(MODULE_CONCURRENCY));
         for (id, sources) in module_sources(&directory, bundle.as_deref())? {
             // 只识别本产品可安装的模块，避免从其他产品或未知目录启动程序。
-            if !matches!(id.to_str(), Some("registry" | "legislation" | "judicial" | "citizenpay")) {
+            if !matches!(id.to_str(), Some("registry" | "legislation" | "judicial" | "citizenpay" | "courtyard")) {
                 continue;
             }
             let permits = permits.clone();

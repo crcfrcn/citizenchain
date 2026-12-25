@@ -1,0 +1,11 @@
+{
+  "extends": "../../src/frontend/tsconfig.base.json",
+  "include": [
+    "**/*.ts",
+    "**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "build"
+  ]
+}

@@ -7,6 +7,14 @@ macro_rules! http_tests {
         use super::*;
         use tower::ServiceExt;
 
+        #[test]
+        fn module_appointments_are_not_platform_routes() {
+            let routes = platform_routes();
+            assert!(routes.iter().all(|route| !route.description.path.starts_with("/api/admin/courtyard/")));
+            assert!(routes.iter().any(|route| route.description.path == "/api/admin/institution/appointment/prepare"));
+            assert!(routes.iter().any(|route| route.description.path == "/api/admin/chain/submit"));
+        }
+
         #[tokio::test]
         #[ignore = "使用塔塔交付的独立 PostgreSQL 实例"]
         async fn federal_index_is_pinned_even_inside_a_city_session() {

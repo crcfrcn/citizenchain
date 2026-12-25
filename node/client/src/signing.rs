@@ -419,6 +419,43 @@ pub fn verify_and_submit_with_handoff(
     response_json: &str,
     handoff: impl FnOnce(&str) -> Result<(), String>,
 ) -> Result<VoteSubmitResult, String> {
+    let (extrinsic_hex, tx_hash) = checked_chain_transaction(
+        request_id, expected_public_key, expected_payload_hash, call_data,
+        sign_nonce, sign_block_number, response_json, true)?;
+    // 先将确切签名交易交付持久队列，再广播；回调失败时绝不提交。
+    handoff(&extrinsic_hex)?;
+
+    let result = rpc_post(
+        "author_submitExtrinsic",
+        Value::Array(vec![Value::String(extrinsic_hex)]),
+    )?;
+
+    if result.as_str() != Some(tx_hash.as_str()) {
+        return Err("提交应答与确切签名交易哈希不一致；继续核对原交易".into());
+    }
+
+    // 被交易池接受 ≠ 已上链（nonce 错位时交易进 future 队列，永不 / Accepted by the trading pool ≠ has been on the chain (when nonce is misplaced, the transaction enters the future queue, never
+    // 被打包且不广播）。后台延迟核对一次 nonce 是否被消费，只打日志不阻塞。 / Packed and not broadcasted). Delay in the background to check whether nonce is consumed, only log without blocking.
+    let signer_account_id = signer_account_id_from_public_key(&expected_public_key)?;
+    spawn_post_submit_audit(signer_account_id, sign_nonce, tx_hash.clone());
+
+    Ok(VoteSubmitResult { tx_hash })
+}
+
+/// 在明确提交前验证回执并返回原交易哈希，保留一次性签名会话。
+pub fn verify_chain_response(
+    request_id: &str, expected_public_key: &str, expected_payload_hash: &str,
+    call_data: &[u8], nonce: u32, block: u64, response: &str,
+) -> Result<String,String> {
+    checked_chain_transaction(request_id, expected_public_key, expected_payload_hash,
+        call_data, nonce, block, response, false).map(|(_,hash)|hash)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn checked_chain_transaction(
+    request_id: &str, expected_public_key: &str, expected_payload_hash: &str,
+    call_data: &[u8], sign_nonce: u32, sign_block_number: u64, response_json: &str, consume:bool,
+) -> Result<(String,String),String> {
     // 解析响应 / Parse response
     let response: QrSignResponse =
         serde_json::from_str(response_json).map_err(|e| format!("解析签名响应失败: {e}"))?;
@@ -440,7 +477,12 @@ pub fn verify_and_submit_with_handoff(
     if response.id != request_id {
         return Err("请求 ID 不匹配,可能扫描了其他交易的签名".to_string());
     }
-    let session = take_chain_sign_session(request_id)?;
+    let session = if consume {
+        take_chain_sign_session(request_id)?
+    } else {
+        chain_sign_sessions().lock().map_err(|_| "链交易签名 session 状态异常")?
+            .get(request_id).cloned().ok_or("未找到本地签名 session，请重新生成二维码")?
+    };
     let now = now_secs()?;
     if session.expires_at <= now {
         return Err("签名 session 已过期，请重新生成二维码".to_string());
@@ -534,24 +576,7 @@ pub fn verify_and_submit_with_handoff(
     let extrinsic_hex = format!("0x{}", hex::encode(&full_extrinsic));
     let tx_hash = format!("0x{}", hex::encode(sp_crypto_hashing::blake2_256(&full_extrinsic)));
 
-    // 先将确切签名交易交付持久队列，再广播；回调失败时绝不提交。
-    handoff(&extrinsic_hex)?;
-
-    let result = rpc_post(
-        "author_submitExtrinsic",
-        Value::Array(vec![Value::String(extrinsic_hex)]),
-    )?;
-
-    if result.as_str() != Some(tx_hash.as_str()) {
-        return Err("提交应答与确切签名交易哈希不一致；继续核对原交易".into());
-    }
-
-    // 被交易池接受 ≠ 已上链（nonce 错位时交易进 future 队列，永不 / Accepted by the trading pool ≠ has been on the chain (when nonce is misplaced, the transaction enters the future queue, never
-    // 被打包且不广播）。后台延迟核对一次 nonce 是否被消费，只打日志不阻塞。 / Packed and not broadcasted). Delay in the background to check whether nonce is consumed, only log without blocking.
-    let signer_account_id = signer_account_id_from_public_key(&expected_public_key)?;
-    spawn_post_submit_audit(signer_account_id, sign_nonce, tx_hash.clone());
-
-    Ok(VoteSubmitResult { tx_hash })
+    Ok((extrinsic_hex, tx_hash))
 }
 
 /// 提交后的后台核对：短暂等待交易池更新后检查账户 nonce 是否前进。 / Background check after submission: wait for the trading pool to be updated for a while and check whether the account nonce is moving forward.

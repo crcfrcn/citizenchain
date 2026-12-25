@@ -1,33 +1,18 @@
-import {WindowNotice} from '../desktop/MetricHelp';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 组织清算行列表、已知CID存储及详情和管理页面。
 
 import { IdentityCidText } from '../client/identityCid';
-import { sanitizeError } from "../client/tauri";
 import { institutionReadApi } from "../institution/api";
 import { OffbankAddPage } from "../institution/add-candidate";
 import { OffbankInstitutionDetailPage } from "../institution/institution-detail";
 import { OtherAccountsListPage } from "../institution/other-accounts";
 import type { AccountWithBalance, EligibleOffbankCandidate, InstitutionDetail } from "../institution/types";
-import { offbankApi } from "./api";
 import type { OffbankView } from "./types";
-import { OffbankDeclareNodePage } from "./node-register";
 import { OffbankAssignmentsPage } from "./assignments";
 // 清算行 tab 主入口。视图状态机驱动机构查看/节点声明流程。
 //
-// 状态机: / State machine:
-//   empty                        列表 + ＋添加清算行
-//   add-input-cid               输入 cid_number 自动 debounce 搜索 CID 候选(不带"查询"按钮) / Add-input-cid enter cid_number automatically debounce to search for CID candidates (without "query" button)
-//   check-multisig               链上查 Institutions[cid_number] / Check-multisig Check Institutions on the chain[cid_number]
-//                                  ├─ 已存在 → institution-detail / ├─ Already exists → institution-detail
-//                                  └─ 不存在 → 提示去 onstate 控制台创建机构(节点不承接创建) / └─ Does not exist → Prompt to go to the onstate console to create the institution (node does not undertake the creation)
-//   institution-detail           机构详情 = 卡片栅格 + 折叠卡片(其他账户 / 岗位任职) + 节点信息 / Institution-detail Institution details = card grid + folding card (other accounts / position) + node information
-//                                顶部按钮:未声明节点 → declare-node;已声明 → 内联展示节点信息 / Top button: undeclared node → declare-node; declared → inline display node information
-//   other-accounts-list          子页:其他账户列表 / Other-accounts-list subpage: list of other accounts
-//   assignments                  子页:岗位任职 / Assignments subpage: position
-//   declare-node                 多签 Active 但本机未声明节点 → 填 RPC + 自测 + 签名声明 / Declare-node multi-sign Active but the local machine does not declare the node → fill in RPC + self-test + signature declaration
-
+// 添加与声明共用一个弹窗，列表及机构详情保留在背景。
 import { useEffect, useState, useCallback } from 'react';
 import './styles.css';
 
@@ -76,13 +61,8 @@ export function OffbankSection() {
     setView({ kind: 'empty' });
   }, []);
 
-  const goAdd = useCallback(() => setView({ kind: 'add-input-cid' }), []);
-
-  const goCheckMultisig = useCallback((cidNumber: string, fullName: string) => {
-    // **不在此处** saveKnownCid。用户只是选了候选,链上未必存在。 / **Not here** saveKnownCid. The user only selects the candidate, and it may not exist on the chain.
-    // 只有 goInstitutionDetail(链上确认存在)才调 saveKnownCid。 / Only goInstitutionDetail (confirmed to exist on the chain) will adjust saveKnownCid.
-    setView({ kind: 'check-multisig', cidNumber, fullName });
-  }, []);
+  const [adding,setAdding] = useState<{cid?:string}|null>(null);
+  const goAdd = useCallback(() => setAdding({}), []);
 
   const goInstitutionDetail = useCallback((cidNumber: string, fullName?: string) => {
     if (fullName) {
@@ -99,23 +79,6 @@ export function OffbankSection() {
           knownCids={knownCids}
           onAdd={goAdd}
           onOpen={(s) => goInstitutionDetail(s.cidNumber, s.fullName)}
-        />
-      )}
-
-      {view.kind === 'add-input-cid' && (
-        <OffbankAddPage
-          onBack={goEmpty}
-          onSelectCandidate={(c) => goCheckMultisig(c.cidNumber, c.fullName)}
-          onSelectKnownCid={(s) => goCheckMultisig(s, '')}
-        />
-      )}
-
-      {view.kind === 'check-multisig' && (
-        <CheckMultisigView
-          cidNumber={view.cidNumber}
-          fullName={view.fullName}
-          onBack={goEmpty}
-          onExists={() => goInstitutionDetail(view.cidNumber, view.fullName)}
         />
       )}
 
@@ -138,9 +101,7 @@ export function OffbankSection() {
               threshold: detail.threshold,
             })
           }
-          onDeclareNode={(cidNumber, fullName) =>
-            setView({ kind: 'declare-node', cidNumber, fullName })
-          }
+          onDeclareNode={(cid) => setAdding({cid})}
         />
       )}
 
@@ -161,14 +122,11 @@ export function OffbankSection() {
         />
       )}
 
-      {view.kind === 'declare-node' && (
-        <OffbankDeclareNodePage
-          cidNumber={view.cidNumber}
-          fullName={view.fullName}
-          onBack={goEmpty}
-          onSuccess={() => goInstitutionDetail(view.cidNumber, view.fullName)}
-        />
-      )}
+      {adding && <OffbankAddPage institutionCid={adding.cid} onClose={()=>setAdding(null)}
+        onRegistered={candidate=>{
+          goInstitutionDetail(candidate.cidNumber,candidate.fullName || candidate.cidNumber);
+          setAdding(null);
+        }}/>}
     </div>
   );
 }
@@ -242,56 +200,6 @@ function EmptyView({
             </div>
           ))}
         </div>
-      )}
-    </>
-  );
-}
-
-// ─── 子组件:链上查机构是否已存在,已存在跳详情,不存在提示去 onstate 创建 ─── / ─── Subcomponent: Check whether the mechanism already exists on the chain, jump details already exist, there is no prompt to create onstate ───
-function CheckMultisigView({
-  cidNumber,
-  fullName,
-  onBack,
-  onExists,
-}: {
-  cidNumber: string;
-  fullName: string;
-  onBack: () => void;
-  onExists: () => void;
-}) {
-  useTranslation();
-  const [error, setError] = useState<string | null>(null);
-  const [missing, setMissing] = useState(false);
-
-  useEffect(() => {
-    let cancelled = false;
-    setError(null);
-    setMissing(false);
-    institutionReadApi
-      .fetchInstitutionDetail(cidNumber)
-      .then((detail) => {
-        if (cancelled) return;
-        if (detail) onExists();
-        else setMissing(true);
-      })
-      .catch((e) => {
-        if (!cancelled) setError(sanitizeError(e));
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [cidNumber, onExists]);
-
-  return (
-    <>
-      <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
-      {error ? (
-        <WindowNotice>{t(error ?? '')}</WindowNotice>
-      ) : missing ? (
-        <div className="no-data">
-          <IdentityCidText value={fullName || cidNumber} /> {t("链上尚未创建机构多签。机构创建已迁至链上中国控制台,请由对应机构岗位人员在链上中国完成创建并经投票生效后,再回本页声明清算行节点。")}</div>
-      ) : (
-        <p>{t("正在判定 ")}<IdentityCidText value={fullName || cidNumber} /> {t("链上多签状态…")}</p>
       )}
     </>
   );

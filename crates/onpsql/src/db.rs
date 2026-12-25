@@ -352,6 +352,21 @@ CREATE INDEX legal_representative_photos_pending
         ON photo(created_at) WHERE institution_cid IS NULL;"#),
 ];
 
+// 任免决定与机构登录、交易签名会话分开，决议和回执只在总统府库保存。
+const COURTYARD: &[(&str, &str)] = &[
+    ("appointment", r#"CREATE TABLE appointment (
+        decision_id TEXT PRIMARY KEY,
+        decision_body JSONB NOT NULL,
+        approval_list JSONB NOT NULL CHECK (jsonb_typeof(approval_list) = 'array'),
+        request_id TEXT UNIQUE,
+        receipt_hash TEXT,
+        receipt_block BIGINT,
+        failure_reason TEXT,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+        CHECK ((receipt_hash IS NULL) = (receipt_block IS NULL))
+    );"#),
+];
+
 const REGISTRY: &[(&str, &str)] = &[
     ("operation", r#"CREATE TABLE operation (
                 operation_id TEXT PRIMARY KEY,
@@ -699,9 +714,10 @@ impl Pool {
             Some(Personal) => &[LOGIN],
             Some(CitizenPay) => &[PAY],
             Some(Registry) => &[LOGIN, OFFICE, REGISTRY],
+            Some(Courtyard) => &[LOGIN, OFFICE, COURTYARD],
             Some(Private | Public | Judicial | Legislation) => &[LOGIN, OFFICE],
             // 隔离夹具覆盖各模块的完整列及索引金标。
-            None => &[LOGIN, OFFICE, REGISTRY, PAY],
+            None => &[LOGIN, OFFICE, REGISTRY, PAY, COURTYARD],
             _ => return Err("专用账本或商业站点须由所属模块建表".into()),
         };
         Ok(groups.iter().flat_map(|group| group.iter().copied()).collect())

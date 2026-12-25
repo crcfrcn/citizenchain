@@ -1,12 +1,18 @@
 {
   "parts": [
     "citizenpay",
+    "courtyard",
     "judicial",
     "legislation",
     "registry",
     "src"
   ],
   "functions": {
+    "courtyard": [
+      "frontend",
+      "src",
+      "tests"
+    ],
     "judicial": [
       "frontend",
       "src",
@@ -34,6 +40,15 @@
     ]
   },
   "requiredFiles": [
+    "courtyard/Cargo.toml",
+    "courtyard/src/workspace.rs",
+    "courtyard/src/appointments.rs",
+    "courtyard/frontend/package.json",
+    "courtyard/frontend/package-lock.json",
+    "courtyard/frontend/tsconfig.json",
+    "courtyard/tests/appointment-flow.json",
+    "courtyard/tests/appointments.rs",
+    "courtyard/tests/routes.json",
     "judicial/Cargo.toml",
     "judicial/frontend/.npmrc",
     "judicial/frontend/workspace.test.tsx",
@@ -69,7 +84,6 @@
     "judicial/frontend/Operations.tsx",
     "judicial/frontend/Records.tsx",
     "judicial/frontend/operations.test.tsx",
-    "judicial/frontend/tsconfig.json",
     "judicial/frontend/tsconfig.node.json",
     "judicial/frontend/vite-env.d.ts",
     "judicial/frontend/vite.config.ts",
@@ -350,9 +364,14 @@
     "registry": "registry/src/workspace.rs",
     "legislation": "legislation/src/workspace.rs",
     "judicial": "judicial/src/workspace.rs",
+    "courtyard": "courtyard/src/workspace.rs",
     "citizenpay": "citizenpay/src/module.rs"
   },
   "frontendPackages": {
+    "courtyard": {
+      "path": "courtyard/frontend",
+      "name": "@citizenchain/onstate-courtyard"
+    },
     "platform": {
       "path": "src/frontend",
       "name": "@citizenchain/onstate-platform"
@@ -375,6 +394,26 @@
     }
   },
   "packageRoots": {
+    "courtyard": [
+      "Cargo.toml"
+    ],
+    "courtyard/src": [
+      "appointments.rs",
+      "workspace.rs"
+    ],
+    "courtyard/tests": [
+      "appointment-flow.json",
+      "appointments.rs",
+      "routes.json"
+    ],
+    "courtyard/frontend": [
+      "appointments.test.tsx",
+      "appointments.tsx",
+      "package-lock.json",
+      "package.json",
+      "tsconfig.json",
+      "workspace.tsx"
+    ],
     "registry": [
       "Cargo.toml"
     ],
@@ -401,6 +440,8 @@
       "package-lock.json",
       "package.json",
       "testing.ts",
+      "tsconfig.base.json",
+      "tsconfig.json",
       "workspace.test.tsx",
       "workspace.tsx"
     ],
@@ -414,6 +455,7 @@
       "package-lock.json",
       "package.json",
       "regions.tsx",
+      "tsconfig.json",
       "workspace.test.tsx",
       "workspace.tsx"
     ],
@@ -424,12 +466,14 @@
       "package-lock.json",
       "package.json",
       "proposals.test.ts",
-      "proposals.tsx"
+      "proposals.tsx",
+      "tsconfig.json"
     ],
     "judicial/frontend": [
       ".npmrc",
       "package-lock.json",
       "package.json",
+      "tsconfig.json",
       "workspace.test.tsx",
       "workspace.tsx"
     ],
@@ -442,7 +486,8 @@
       "package.json",
       "panel.test.tsx",
       "panel.tsx",
-      "receipts.tsx"
+      "receipts.tsx",
+      "tsconfig.json"
     ],
     "registry/src": [
       "citizens.rs",

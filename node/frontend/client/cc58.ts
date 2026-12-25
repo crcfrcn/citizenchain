@@ -84,6 +84,13 @@ export function normalizeCc58Address(input: string, emptyMessage = '请输入 CC
   return value;
 }
 
+/** 将与收款框同口径的 CC58 地址转换为 32 字节账户。 */
+export function cc58AccountId(input: string): string {
+  const bytes = decodeBase58(normalizeCc58Address(input));
+  const {prefixLen} = decodeCc58Prefix(bytes);
+  return '0x' + Array.from(bytes.slice(prefixLen, prefixLen + 32), b => b.toString(16).padStart(2, '0')).join('');
+}
+
 function encodeCc58Prefix(prefix: number): Uint8Array {
   if (prefix <= 63) {
     return new Uint8Array([prefix]);

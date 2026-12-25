@@ -66,7 +66,7 @@ describe('首次设置与已有密钥变更的客户端通路', () => {
 describe('查询字段与非JSON拒绝响应', () => {
   // 响应文案与错误码是登录前错误的金标；不得被全局会话回调覆盖。
   it.each([
-    [401, 'ONSTATE_LOGIN_WALLET_NOT_BOUND', '该钱包没有有效的个人 CID'],
+    [401, 'ONSTATE_LOGIN_WALLET_NOT_BOUND', '该账户没有有效的个人身份CID号，请确认。'],
     [403, 'ONSTATE_LOGIN_NO_ASSIGNMENT', '该用户没有任职，请更换用户登录'],
     [409, 'ONSTATE_LOGIN_RUNTIME_UNSUPPORTED', '当前链上Runtime缺少任职索引，请升级Runtime'],
     [503, 'ONSTATE_LOGIN_INDEX_PENDING', '人员任职索引初始化中，请稍后重试'],

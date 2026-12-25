@@ -26,7 +26,7 @@ const PROTOCOL_HELP = [
   '节点程序的宪法守卫和节点守卫是公民链节点拒绝非法协议的防火墙，新版公民协议必须遵守宪法守卫和节点守卫。',
 ];
 
-const publicModules = ['citizenchain', 'citizenpay', 'offbank', 'registry', 'legislation', 'judicial'];
+const publicModules = ['citizenchain', 'citizenpay', 'courtyard', 'offbank', 'registry', 'legislation', 'judicial'];
 
 function AutostartSettings() {
   const [open, setOpen] = useState(false);

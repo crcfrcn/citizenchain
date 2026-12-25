@@ -21,7 +21,20 @@ export type HttpsStatus = Omit<HttpsSettings, 'cid'> & {
   client: boolean; trusted: boolean; running: boolean; funds: boolean; keychain: boolean;
 };
 
+export type RegistrationSeat = {role:string;person:string;mine:boolean;bound:boolean;representative:boolean};
+export type RegistrationCandidate = {cidNumber:string;fullName:string;walletKey:string;seats:RegistrationSeat[]};
+export type SignedRegistration = {
+  requestId:string;expectedPublicKey:string;expectedPayloadHash:string;actorCidNumber:string;
+  actorRoleCode:string;peerId:string;rpcDomain:string;rpcPort:number;registration:Registration;
+  signNonce:number;signBlockNumber:number;responseJson:string;
+};
+
 export const offbankApi = {
+  findRegistrationCandidates: (wallet:string) =>
+    invoke<RegistrationCandidate[]>('find_offbank_registration_candidates',{wallet}),
+  quoteRegistration: (amount:string) => invoke<string>('quote_offbank_registration',{amount}),
+  verifyRegistrationSignature: (signed:SignedRegistration) =>
+    invoke<string>('verify_offbank_registration_signature',{...signed}),
   httpsStatus: (cid: string) => invoke<HttpsStatus>('offbank_https_status', { cid }),
   configureHttps: (settings: HttpsSettings & { action: HttpsAction }) =>
     invoke<HttpsStatus>('configure_offbank_https', { settings }),

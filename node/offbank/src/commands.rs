@@ -179,6 +179,10 @@ fn account(key: &str) -> Result<AccountId32, String> {
 fn roster(cid: &str) -> Result<(String, offbank::ConfigurationState), String> {
     let block = signing::rpc_post("chain_getFinalizedHead", json!([]))?;
     let at = block.as_str().ok_or("缺少最终块")?;
+    Ok((at.into(), roster_at(cid, at)?.ok_or("机构未登记")?))
+}
+
+fn roster_at(cid: &str, at: &str) -> Result<Option<offbank::ConfigurationState>, String> {
     let raw = signing::rpc_post(
         "state_call",
         json!([
@@ -189,10 +193,36 @@ fn roster(cid: &str) -> Result<(String, offbank::ConfigurationState), String> {
     )?;
     let bytes = hex::decode(raw.as_str().ok_or("名册无效")?.trim_start_matches("0x"))
         .map_err(|_| "名册无效")?;
-    let state = Option::<offbank::ConfigurationState>::decode_all(&mut bytes.as_slice())
-        .map_err(|_| "名册损坏")?
-        .ok_or("机构未登记")?;
-    Ok((at.into(), state))
+    Option::<offbank::ConfigurationState>::decode_all(&mut bytes.as_slice())
+        .map_err(|_| "名册损坏".into())
+}
+
+/// 钱包归属和席位均在反查机构所用的最终块复核，仅返回公有登记资料。
+pub fn registration_candidate(at: &str, cid: &str, full_name: &str, wallet: [u8; 32]) -> Result<Option<Value>, String> {
+    let key = nodeclient::query::map_key("Offbank", "OffbankNodes", &cid.as_bytes().encode());
+    if nodeclient::query::fetch_storage_at(&key, at)?.is_some() {
+        return Ok(None);
+    }
+    let Some(state) = roster_at(cid, at)? else { return Ok(None); };
+    let mut seats = Vec::new();
+    let mut can_start = false;
+    for signer in &state.signers {
+        let role = std::str::from_utf8(&signer.role).map_err(|_| "岗位无效")?;
+        let person = std::str::from_utf8(&signer.person).map_err(|_| "人员 CID 无效")?;
+        let account = seat_wallet(at, &signer.person)?;
+        let mine = account.as_ref().is_some_and(|account| account == &AccountId32::new(wallet));
+        can_start |= mine;
+        seats.push(json!({"role":role,"person":person,"mine":mine,"bound":account.is_some(),
+            "representative":role=="LR"}));
+    }
+    Ok(can_start.then(||json!({"cidNumber":cid,"fullName":full_name,
+        "walletKey":format!("0x{}",hex::encode(wallet)),"seats":seats})))
+}
+
+#[tauri::command]
+pub fn quote_offbank_registration(amount: String) -> Result<String,String> {
+    let fen = amount.parse::<u128>().map_err(|_|"注册资本金额无效")?;
+    Ok(genesis::core_const::calculate_onchain_fee(fen).to_string())
 }
 
 fn seat(
@@ -208,18 +238,21 @@ fn seat(
     if !state.signers.contains(&signer) {
         return Err("无有效任职".into());
     }
-    let lookup = |item, bytes: Vec<u8>| -> Result<Vec<u8>, String> {
-        let key = nodeclient::query::map_key("Identity", item, &bytes);
-        let raw = nodeclient::query::fetch_storage_at(&key, at)?.ok_or("缺少签署钱包")?;
-        hex::decode(raw.trim_start_matches("0x")).map_err(|_| "钱包绑定无效".into())
-    };
-    let wallet =
-        AccountId32::decode_all(&mut lookup("AccountIdByCid", signer.person.encode())?.as_slice())
-            .map_err(|_| "钱包无效")?;
-    if lookup("CidByAccountId", wallet.encode())? != signer.person.encode() {
-        return Err("钱包已换绑".into());
-    }
+    let wallet = seat_wallet(at, &signer.person)?.ok_or("缺少有效签署钱包")?;
     Ok((signer, wallet))
+}
+
+/// 区分链上未绑定与读取失败，候选界面不得把查询失败显示成无结果。
+fn seat_wallet(at: &str, person: &[u8]) -> Result<Option<AccountId32>, String> {
+    let lookup = |item, bytes: Vec<u8>| -> Result<Option<Vec<u8>>, String> {
+        let key = nodeclient::query::map_key("Identity", item, &bytes);
+        nodeclient::query::fetch_storage_at(&key, at)?
+            .map(|raw| hex::decode(raw.trim_start_matches("0x")).map_err(|_| "钱包绑定无效".into()))
+            .transpose()
+    };
+    let Some(bytes) = lookup("AccountIdByCid", person.encode())? else { return Ok(None); };
+    let wallet = AccountId32::decode_all(&mut bytes.as_slice()).map_err(|_| "钱包无效")?;
+    Ok((lookup("CidByAccountId", wallet.encode())?.as_deref() == Some(person.encode().as_slice())).then_some(wallet))
 }
 
 struct VerifiedRegistration {
@@ -506,6 +539,26 @@ pub async fn submit_register_offbank(
     })
     .await
     .map_err(|e| format!("submit_register_offbank task failed:{e}"))?
+}
+
+/// 扫回最终交易签名后先验签，只有点击确认才广播。
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn verify_offbank_registration_signature(
+    request_id:String, expected_public_key:String, expected_payload_hash:String,
+    actor_cid_number:String, actor_role_code:String, peer_id:String, rpc_domain:String,
+    rpc_port:u16, registration:Registration, sign_nonce:u32, sign_block_number:u64, response_json:String,
+) -> Result<String,String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        if sign_nonce != registration.nonce { return Err("登记序号已变化".into()); }
+        let (verified,_,ready) = registration.verify(&expected_public_key,&actor_cid_number,
+            &actor_role_code,&peer_id,&rpc_domain,rpc_port,None,None)?;
+        if !ready { return Err("机构联署尚未完成".into()); }
+        let data = build_register_call_data(&actor_cid_number,&actor_role_code,&peer_id,
+            &rpc_domain,rpc_port,&verified)?;
+        signing::verify_chain_response(&request_id,&expected_public_key,&expected_payload_hash,
+            &data,sign_nonce,sign_block_number,&response_json)
+    }).await.map_err(|_|"清算行登记验签中断")?
 }
 
 #[tauri::command]

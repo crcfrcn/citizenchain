@@ -2635,7 +2635,7 @@ pub mod personal {
         if let Ok(result) = PERSONAL_BINDING.try_with(|fixture| {
             let fixture = fixture.borrow();
             if !chain_identity::is_current_cid_wallet(wallet, fixture.main, Some(fixture.backups)) {
-                return Err(api_error(StatusCode::FORBIDDEN, 2002, "该钱包没有有效的个人 CID"));
+                return Err(api_error(StatusCode::FORBIDDEN, 2002, "该账户没有有效的个人身份CID号，请确认。"));
             }
             Ok(VerifiedPersonalWallet {
                 identity: PersonalIdentity {
@@ -2655,7 +2655,7 @@ pub mod personal {
         let (cid, main_wallet) = chain_identity::read_personal_wallet_at(&view.storage(), wallet)
             .await
             .map_err(chain_error)?
-            .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 2002, "该钱包没有有效的个人 CID"))?;
+            .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 2002, "该账户没有有效的个人身份CID号，请确认。"))?;
         Ok(VerifiedPersonalWallet {
             identity: PersonalIdentity {
                 cid,

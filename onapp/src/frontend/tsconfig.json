@@ -7,7 +7,9 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
+    "allowJs": true,
     "paths": {
+      "language": ["../../../crates/language/src/index.mjs"],
       "react": ["../../private/frontend/node_modules/@types/react/index.d.ts"],
       "react/jsx-runtime": ["../../private/frontend/node_modules/@types/react/jsx-runtime.d.ts"],
       "react/jsx-dev-runtime": ["../../private/frontend/node_modules/@types/react/jsx-dev-runtime.d.ts"],

@@ -2484,7 +2484,7 @@ async fn institution_workers(state: AppState) {
             Ok(app) => vec![app],
             Err(error) => { warn!(%error, "未知工作器模块"); return; }
         },
-        None => vec![Application::Registry, Application::Judicial, Application::Legislation,
+        None => vec![Application::Registry, Application::Courtyard, Application::Judicial, Application::Legislation,
                      Application::Public],
     };
     loop {

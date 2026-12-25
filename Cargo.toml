@@ -30,6 +30,7 @@ members = [
     "node/libp2p",                 # 本地覆盖的 libp2p WebSocket 传输(经 [patch.crates-io] 生效) / Locally covered libp2p WebSocket transmission (effective through [patch.crates-io])
     "onstate/src",           # 链上中国宿主 / OnState host
     "onstate/registry",
+    "onstate/courtyard",
     "onstate/legislation",
     "onapp/private",
     "onapp/offbank",

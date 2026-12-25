@@ -795,6 +795,15 @@ it('链上中国保留三个原模块入口，点击仅传所选模块 ID', asyn
   fireEvent.click(legislation);
   expect(mocks.invoke).toHaveBeenLastCalledWith('open_onstate_module', { moduleId: 'legislation' });
   await act(async () => ready());
+  const courtyard = screen.getByRole<HTMLButtonElement>('button', { name: /^总统府/ });
+  expect(courtyard.parentElement?.querySelector('.onstate-module-icon .onstate-courtyard-icon')).toBeTruthy();
+  expect(courtyard.parentElement?.querySelector('.onstate-module-icon svg')).toBeNull();
+  expect(desktopStyles).toContain(".onstate-courtyard-icon {\n  mask: url('../../../assets/icons/courtyard.svg')");
+  fireEvent.click(courtyard);
+  expect(mocks.invoke).toHaveBeenLastCalledWith('open_onstate_module', { moduleId: 'courtyard' });
+  expect(courtyard.disabled).toBe(true);
+  await act(async () => ready());
+  expect(courtyard.disabled).toBe(false);
 });
 
 it('默认启动弹窗把公民链放在公民付上方，保存单项并回读失败后的状态', async () => {
@@ -808,6 +817,7 @@ it('默认启动弹窗把公民链放在公民付上方，保存单项并回读�
     { id: 'tuyufactory', name: '途遇厂家', enabled: false, fixed: false },
     { id: 'citizenchain', name: '公民链', enabled: false, fixed: false },
     { id: 'citizenpay', name: '公民付', enabled: true, fixed: true },
+    { id: 'courtyard', name: '总统府', enabled: false, fixed: false },
     { id: 'offbank', name: '清算银行', enabled: false, fixed: false },
     { id: 'registry', name: '注册局', enabled: true, fixed: false },
     { id: 'legislation', name: '立法院', enabled: false, fixed: false },
@@ -842,9 +852,11 @@ it('默认启动弹窗把公民链放在公民付上方，保存单项并回读�
   expect(pay.checked).toBe(true);
   expect(pay.disabled).toBe(true);
   expect(registry.checked).toBe(true);
-  expect(dialog.getAllByRole('checkbox')).toHaveLength(13);
+  expect(dialog.getAllByRole('checkbox')).toHaveLength(14);
   const offbank = dialog.getByRole<HTMLInputElement>('checkbox', {name:'清算行'});
-  expect(pay.parentElement?.nextElementSibling).toBe(offbank.parentElement);
+  const courtyard = dialog.getByRole<HTMLInputElement>('checkbox', {name:'总统府'});
+  expect(pay.parentElement?.nextElementSibling).toBe(courtyard.parentElement);
+  expect(courtyard.parentElement?.nextElementSibling).toBe(offbank.parentElement);
   expect(offbank.disabled || offbank.checked).toBe(false);
   fireEvent.click(offbank);
   await waitFor(() => expect(offbank.checked).toBe(true));

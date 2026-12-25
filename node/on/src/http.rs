@@ -117,7 +117,7 @@ fn onstate_error_code(status: StatusCode, message: &str) -> &'static str {
         "login signature verify failed" => "ONSTATE_LOGIN_SIGNATURE_VERIFY_FAILED",
         "该二维码没有链上用户，请更换账户后重试。" => "ONSTATE_LOGIN_USER_NOT_ONCHAIN",
         "该用户没有任职，请更换用户登录" => "ONSTATE_LOGIN_NO_ASSIGNMENT",
-        "该钱包没有有效的个人 CID" => "ONSTATE_LOGIN_WALLET_NOT_BOUND",
+        "该账户没有有效的个人身份CID号，请确认。" => "ONSTATE_LOGIN_WALLET_NOT_BOUND",
         "当前链上Runtime缺少任职索引，请升级Runtime" => "ONSTATE_LOGIN_RUNTIME_UNSUPPORTED",
         "人员任职索引初始化中，请稍后重试" => "ONSTATE_LOGIN_INDEX_PENDING",
         "暂无法核验链上任职，请稍后重试" => "ONSTATE_LOGIN_MEMBERSHIP_UNAVAILABLE",

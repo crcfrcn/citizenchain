@@ -441,6 +441,22 @@ impl Profile {
         self.active_client.get().is_some() && self.client.as_ref().is_some_and(|c| decode(&c.chain).is_ok())
     }
 
+    /// 回查使用银行已启用的网络客户端身份，按正常 HTTPS 规则验证回查主机。
+    pub(crate) fn merchant(&self) -> Result<rustls::ClientConfig> {
+        let client = self.active_client.get().ok_or("银行回查客户端身份未启用")?.clone();
+        let roots = self.trust()?;
+        if roots.is_empty() {
+            return Err("银行回查缺少服务端信任根".into());
+        }
+        Ok(rustls::ClientConfig::builder_with_provider(
+            Arc::new(rustls::crypto::ring::default_provider()),
+        )
+        .with_safe_default_protocol_versions()
+        .map_err(|_| "TLS 版本不可用")?
+        .with_root_certificates(roots)
+        .with_client_cert_resolver(Arc::new(SingleCertAndKey::from(client))))
+    }
+
     pub(crate) fn interbank(&self, server: &str) -> Result<rustls::ClientConfig> {
         if !self.can_deliver() {
             return Err("银行间客户端身份不可用".into());
@@ -923,6 +939,9 @@ mod tests {
         profile.roots = vec![STANDARD.encode(issuer.der().as_ref())];
         assert!(profile.build_server(&secret).unwrap().1);
         assert!(!profile.can_deliver());
+        assert!(profile.merchant().is_err());
+        assert!(profile.active_client.set(identity(&client, &secret, None).unwrap()).is_ok());
+        assert!(profile.merchant().is_ok());
         let mut roots = RootCertStore::empty();
         roots.add(issuer.der().clone()).unwrap();
         let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(

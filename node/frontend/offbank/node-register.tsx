@@ -25,9 +25,10 @@ export function validOffbankPort(port: number) {
 }
 
 // 证书和私钥在系统选择器中导入，前端仅接收配置状态。
-export function OffbankHttps({ cid, domain, port, onRestore }: {
+export function OffbankHttps({ cid, domain, port, onRestore, peerLine }: {
   cid: string; domain: string; port: number;
   onRestore?: (domain: string, port: number) => void;
+  peerLine?: string;
 }) {
   const [status, setStatus] = useState<HttpsStatus | null>(null);
   const [listen, setListen] = useState('127.0.0.1:8443');
@@ -70,13 +71,31 @@ export function OffbankHttps({ cid, domain, port, onRestore }: {
       setBusy(false);
     }
   };
+  useEffect(()=>{
+    if(!peerLine)return;
+    let current=true;
+    offbankApi.httpsStatus(cid).then(value=>{
+      if(!current)return;
+      setStatus(value);
+      setListen(value.listen);
+      if(value.domain){
+        setLocalDomain(value.domain);
+        setLocalPort(String(value.port));
+        onRestore?.(value.domain,value.port);
+      }
+    }).catch(error=>{if(current)setFeedback(sanitizeError(error));});
+    return ()=>{current=false;};
+    // 只在首次关联所选机构时读取实际 HTTPS 状态，避免每次表单刷新都覆盖输入。
+  },[cid,peerLine]);
+  const statusText = pending === 'stop' ? '正在停止 HTTPS' : pending === 'reload' ? '正在重新加载证书' :
+    pending === 'keychain' || pending === 'start' ? '正在启动 HTTPS' :
+    status?.running ? (status.funds ? '资金服务可用' : '仅身份自测') :
+    status?.enabled ? 'HTTPS 启动失败' : peerLine || !status?.domain ? 'HTTPS 未启动' : 'HTTPS 已停止';
   return <fieldset disabled={busy} className="form-group">
+    {peerLine && <div className="offbank-registration-status"><span>{peerLine}</span><span role="status">{statusText}</span></div>}
     <button type="button" onClick={() => refresh()}>{status ? '刷新 HTTPS 状态' : '清算行 HTTPS 设置'}</button>
     {status && <>
-      <p>{pending === 'stop' ? '正在停止 HTTPS' : pending === 'reload' ? '正在重新加载证书' :
-        pending === 'keychain' || pending === 'start' ? '正在启动 HTTPS' :
-        status.running ? (status.funds ? '资金服务可用' : '仅身份自测') :
-        !status.domain ? '未关联机构' : status.enabled ? 'HTTPS 启动失败' : 'HTTPS 已停止'}</p>
+      {!peerLine && <p>{status.running || status.domain ? statusText : '未关联机构'}</p>}
       {status.keychain && !status.domain &&
         <button type="button" onClick={() => refresh('keychain')}>关联机构并启动 HTTPS</button>}
       {!status.keychain && <>

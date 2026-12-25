@@ -37,7 +37,7 @@ function completeAddress(value: string) {
         return false;
     }
 }
-function ScanIcon() {
+export function ScanIcon() {
    return <span aria-hidden="true" className="transfer-scan-icon"/>; }
 export function TransferForm({ activeWallet, batchEnabled = true, nodeReady = true, balance, balanceError, policyError, submitError, onRetryBalance, onSubmit, disabled, resetVersion = 0 }: Props) {
   useTranslation();

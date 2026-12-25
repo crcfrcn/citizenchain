@@ -336,10 +336,10 @@ fn module_link_only_uses_the_deployment_origin_and_loaded_modules() {
 
 // 用隔离子进程接收桌面启动命令，浏览器目标来自正式的就绪和网址构造逻辑。
 #[test]
-fn legislation_and_judicial_start_requests_open_their_own_ready_entry() {
+fn onstate_start_requests_open_their_own_ready_entry() {
     let base = reqwest::Url::parse("https://onstate.crcfrcn.com/").unwrap();
     let address = parse_listen_address("127.0.0.1:24001").unwrap();
-    for (module, other) in [("legislation", "judicial"), ("judicial", "legislation")] {
+    for (module, other) in [("legislation", "judicial"), ("judicial", "legislation"), ("courtyard", "registry")] {
         let mut child = Some(Command::new(std::env::current_exe().expect("test executable"))
             .args(["--ignored", "--exact", PIPE_CHILD])
             .env("ONSTATE_PIPE_CHILD_TEST", "1")

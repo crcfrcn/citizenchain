@@ -1154,6 +1154,7 @@ export type GovernanceViewProps = {
     auth: AdminAuth;
     cidNumber: string;
     canWrite?: boolean;
+    officesOnly?: boolean;
 };
 type AppointmentChange =
     | { kind: 'representative'; personCid?: string; familyName?: string; givenName?: string }
@@ -1618,7 +1619,10 @@ function AssignmentsPanel(props: GovernanceViewProps) {
     const [draft, setDraft] = useState<GovernanceDraft | null>(null);
     if (!state)
         return <GovernanceStatus loading={loading} error={error} reload={reload}/>;
-    const role = state.roles.find(r => r.roleCode === roleCode) ?? state.roles[0];
+    const positions = props.officesOnly
+        ? state.roles.filter(item => state.governmentOffices?.some(office => office.roleCode === item.roleCode))
+        : state.roles;
+    const role = positions.find(item => item.roleCode === roleCode) ?? positions[0];
     const writable = props.canWrite !== false && (governanceProposers(props.auth, state).length > 0 ||
         (props.auth.institutionCidNumber === state.cidNumber && !!state.configurationReview?.signers.some(
             signer => signer.personCid === props.auth.personCid && props.auth.roleCodes.includes(signer.roleCode))));
@@ -1664,12 +1668,12 @@ function AssignmentsPanel(props: GovernanceViewProps) {
             notice.error(e, '任职校验失败');
         }
     };
-    return <DirectoryCard title="任职管理" actions={<Space><Button onClick={reload}>刷新</Button><Button type="primary" disabled={!role?.active || !!governmentOffice || !(protectedWritable || (writable && !role.assignmentLocked))} onClick={() => { setRows(role.assignments.map(a => ({ personCid: a.personCid, start: dateFromDay(a.termStart), end: dateFromDay(a.termEnd) }))); setEdit(true); }}>发起任职变更</Button></Space>}>
-    <Space style={{ marginBottom: 16 }}><Typography.Text>岗位</Typography.Text><Select aria-label="所选岗位" style={{ minWidth: 240 }} value={role?.roleCode} onChange={setRoleCode} options={state.roles.map(r => ({ value: r.roleCode, label: r.roleName }))}/></Space>
+    return <DirectoryCard title={props.officesOnly ? "专用任免" : "任职管理"} actions={<Space><Button onClick={reload}>刷新</Button>{!props.officesOnly && <Button type="primary" disabled={!role?.active || !!governmentOffice || !(protectedWritable || (writable && !role.assignmentLocked))} onClick={() => { setRows(role.assignments.map(a => ({ personCid: a.personCid, start: dateFromDay(a.termStart), end: dateFromDay(a.termEnd) }))); setEdit(true); }}>发起任职变更</Button>}</Space>}>
+    <Space style={{ marginBottom: 16 }}><Typography.Text>岗位</Typography.Text><Select aria-label="所选岗位" style={{ minWidth: 240 }} value={role?.roleCode} onChange={setRoleCode} options={positions.map(r => ({ value: r.roleCode, label: r.roleName }))}/></Space>
     {role && governmentOffice && <GovernmentOfficePanel key={role.roleCode} office={governmentOffice}
         role={role} auth={props.auth} canWrite={props.canWrite !== false} onDraft={setDraft}/>}
     {canCertifyResidence && <GovernmentResidencePanel onDraft={setDraft}/>}
-    {role?.assignmentLocked && !governmentOffice && !protectedWritable && <Alert style={{ marginTop: 16 }} type="info" message={role.roleCode === state.legalRoleCode ? '法定代表人专属任职请在法定代表人页面办理' : '该岗位涉及专属治理或专属人员任免，本页只读'}/>}
+    {role?.assignmentLocked && !governmentOffice && !protectedWritable && <Alert style={{ marginTop: 16 }} type="info" message="该岗位涉及专属治理或专属人员任免，本页只读"/>}
     <Table className="onstate-list-surface" rowKey="personCid" pagination={false} dataSource={role?.assignments ?? []} columns={[
             { title: '任职人员', render: (_, a) => a.personCid },
             { title: '任期开始', render: (_, a) => role?.termRequired ? dateFromDay(a.termStart) || '-' : '无任期' },

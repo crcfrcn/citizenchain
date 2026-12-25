@@ -1484,7 +1484,7 @@ mod governance {
 
     #[derive(Deserialize)]
     #[serde(tag = "phase", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
-    enum ConfigurationSigning {
+    pub enum ConfigurationSigning {
         Approval { role_code: String, person_cid: String, account_id: Option<String> },
         Verify { role_code: String, person_cid: String, account_id: String, signature: String },
         Transaction { role_code: String, approvals: Vec<ConfigurationProof> },
@@ -1492,10 +1492,10 @@ mod governance {
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    struct ConfigurationProof {
-        role_code: String,
-        account_id: String,
-        signature: String,
+    pub struct ConfigurationProof {
+        pub role_code: String,
+        pub account_id: String,
+        pub signature: String,
     }
 
     use entitybase::institution_governance::{
@@ -1894,19 +1894,19 @@ mod governance {
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    pub(crate) struct AppointmentInput {
-        cid_number: String,
-        actor_role_code: String,
-        change: AppointmentChange,
-        mode: Option<u8>,
-        expected_state_hash: Option<String>,
-        expires_at: Option<u64>,
-        signing: Option<ConfigurationSigning>,
+    pub struct AppointmentInput {
+        pub cid_number: String,
+        pub actor_role_code: String,
+        pub change: AppointmentChange,
+        pub mode: Option<u8>,
+        pub expected_state_hash: Option<String>,
+        pub expires_at: Option<u64>,
+        pub signing: Option<ConfigurationSigning>,
     }
 
     #[derive(Deserialize)]
     #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase", deny_unknown_fields)]
-    enum AppointmentChange {
+    pub enum AppointmentChange {
         Representative { person_cid: Option<String>, family_name: Option<String>, given_name: Option<String> },
         Administrator { previous: Option<String>, person: Option<String> },
         AccountAdministrators { people: Vec<String> },
@@ -1917,11 +1917,11 @@ mod governance {
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase")]
-    enum GovernmentAction { Nominate, Apply }
+    pub enum GovernmentAction { Nominate, Apply }
 
     #[derive(Deserialize)]
     #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    struct AppointmentMember { person_cid: String, term_start: u32, term_end: u32 }
+    pub struct AppointmentMember { person_cid: String, term_start: u32, term_end: u32 }
 
     impl AppointmentChange {
         fn into_chain(self) -> Result<InstitutionAppointment, axum::response::Response> {
@@ -2048,7 +2048,7 @@ mod governance {
 
     async fn prepare_system_appointment(
         state: &AppState, headers: &HeaderMap, ctx: &crate::authentication::login::AdminAuthContext,
-        view: &crate::chain_runtime::FinalizedChainView, input: AppointmentInput, index: u8,
+        view: &crate::chain_runtime::FinalizedChainView, input: AppointmentInput, index: u8, module: Option<(&'static str, &serde_json::Value)>,
     ) -> Result<serde_json::Value, axum::response::Response> {
         let mode = system_mode(index)?;
         let cid = input.cid_number.as_bytes();
@@ -2120,9 +2120,9 @@ mod governance {
                 call_data.extend((cid, role, request, proofs).encode());
                 let passkey = crate::authentication::passkey::require_passkey_assertion(state,headers,&ctx.account_id)?;
                 let output = build_chain_sign_output(state,InstitutionChainSignRequest {
-                    account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:PURPOSE_INSTITUTION_APPOINTMENT,
+                    account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:module.map_or(PURPOSE_INSTITUTION_APPOINTMENT, |(purpose, _)| purpose),
                     call_data,chain_action:super::chain_action_code(15,index),
-                    context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":input.actor_role_code}),
+                    context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":input.actor_role_code,"module":module.map(|(_, data)|data)}),
                 },&passkey).await?;
                 serde_json::to_value(output).map_err(|error| read_error(error.to_string()))
             }
@@ -2137,7 +2137,7 @@ mod governance {
             .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前岗位无权办理该机构任免"))
     }
 
-    async fn appointment_review_at(
+    pub async fn appointment_review_at(
         view: &crate::chain_runtime::FinalizedChainView, ctx: &crate::authentication::login::AdminAuthContext,
         cid: &[u8], role: &[u8], change: &InstitutionAppointment,
     ) -> Result<Option<ConfigurationState>, axum::response::Response> {
@@ -2227,7 +2227,7 @@ mod governance {
         Ok(())
     }
 
-    pub(crate) async fn recheck_appointment(
+    pub async fn recheck_appointment(
         ctx: &crate::authentication::login::AdminAuthContext, call: &[u8],
     ) -> Result<(), axum::response::Response> {
         use codec::DecodeAll;
@@ -2256,11 +2256,33 @@ mod governance {
     pub(crate) async fn prepare_institution_appointment(
         State(state): State<AppState>, headers: HeaderMap, Json(input): Json<AppointmentInput>,
     ) -> axum::response::Response {
+        prepare_appointment(state, headers, input, None).await
+    }
+
+    /// 模块只能为自己声明的用途创建冷签会话，业务上下文不覆盖公共会话字段。
+    pub async fn prepare_module_appointment(
+        state: AppState, headers: HeaderMap, input: AppointmentInput,
+        purpose: &'static str, context: Option<&serde_json::Value>,
+    ) -> axum::response::Response {
+        if !state.modules.owner_of_purpose(purpose).is_some_and(|owner| state.modules.local_owns(&owner)) {
+            return api_error(StatusCode::FORBIDDEN, 1003, "任免签名用途不属于当前模块");
+        }
+        if matches!(&input.signing, Some(ConfigurationSigning::Transaction { .. }))
+            && !context.is_some_and(serde_json::Value::is_object)
+        {
+            return input_error("模块交易缺少业务上下文".into());
+        }
+        prepare_appointment(state, headers, input, context.map(|data| (purpose, data))).await
+    }
+
+    async fn prepare_appointment(
+        state: AppState, headers: HeaderMap, input: AppointmentInput, module: Option<(&'static str, &serde_json::Value)>,
+    ) -> axum::response::Response {
         let result = async {
             let ctx = require_admin_any(&state, &headers)?;
             let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(read_error)?;
             if let Some(index) = input.mode {
-                return prepare_system_appointment(&state, &headers, &ctx, &view, input, index).await;
+                return prepare_system_appointment(&state, &headers, &ctx, &view, input, index, module).await;
             }
             let cid = input.cid_number.as_bytes();
             let role = input.actor_role_code.as_bytes();
@@ -2326,9 +2348,9 @@ mod governance {
                     call_data.extend((cid,ctx.institution_cid_number.as_bytes(),role,request,proofs).encode());
                     let passkey = crate::authentication::passkey::require_passkey_assertion(&state,&headers,&ctx.account_id)?;
                     let output = build_chain_sign_output(&state,InstitutionChainSignRequest {
-                        account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:PURPOSE_INSTITUTION_APPOINTMENT,
+                        account_id:&ctx.account_id,cid_number:&input.cid_number,purpose:module.map_or(PURPOSE_INSTITUTION_APPOINTMENT, |(purpose, _)| purpose),
                         call_data,chain_action:super::chain_action_code(pallet,call_index),
-                        context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":input.actor_role_code}),
+                        context:serde_json::json!({"cid_number":input.cid_number,"actor_cid_number":ctx.institution_cid_number,"actor_role_code":input.actor_role_code,"module":module.map(|(_, data)|data)}),
                     },&passkey).await?;
                     serde_json::to_value(output).map_err(|error| read_error(error.to_string()))
                 }
@@ -2339,6 +2361,7 @@ mod governance {
             Err(error) => error,
         }
     }
+
 
     fn input_error(error: String) -> axum::response::Response {
         api_error(StatusCode::BAD_REQUEST, 1001, &error)
@@ -3158,7 +3181,7 @@ mod roles {
         Ok(role)
     }
 
-    pub(crate) async fn registration_snapshot_at(
+    pub async fn registration_snapshot_at(
         cid: &str,
         view: &FinalizedChainView,
     ) -> Result<RegistrationSnapshot, String> {
@@ -3702,7 +3725,7 @@ mod roles {
         }).collect())
     }
 
-    pub(super) async fn configuration_review_at(
+    pub async fn configuration_review_at(
         cid: &str,
         view: &FinalizedChainView,
     ) -> Result<Option<ConfigurationReview>, String> {
@@ -4988,14 +5011,16 @@ pub use chain_call::{
 };
 pub use entitybase::{business_action, BusinessActionId};
 pub use governance::{
-    build_chain_sign_output, code_bytes, parse_role_action, validate_action_people, initial_institution_roles,
+    build_chain_sign_output, prepare_module_appointment, recheck_appointment, appointment_review_at,
+    AppointmentInput, AppointmentChange, AppointmentMember, GovernmentAction, ConfigurationSigning, ConfigurationProof,
+    code_bytes, parse_role_action, validate_action_people, initial_institution_roles,
     InstitutionAssignmentChangeInput, InstitutionAssignmentTargetInput,
     InstitutionChainSignRequest, InstitutionRoleMutationInput, InstitutionRolePermissionInput,
     PrepareInstitutionChainOutput,
 };
 pub(crate) use governance::{
     decode_configuration_call, get_governance_state, prepare_institution_configuration, prepare_institution_governance,
-    recheck_configuration, recheck_appointment, prepare_institution_appointment, PURPOSE_INSTITUTION_APPOINTMENT, PURPOSE_INSTITUTION_CONFIGURATION, PURPOSE_INSTITUTION_GOVERNANCE,
+    recheck_configuration, prepare_institution_appointment, PURPOSE_INSTITUTION_APPOINTMENT, PURPOSE_INSTITUTION_CONFIGURATION, PURPOSE_INSTITUTION_GOVERNANCE,
     decode_presidential_configuration_call, prepare_presidential_configuration, recheck_presidential_configuration, PURPOSE_PRESIDENTIAL_CONFIGURATION,
 };
 pub use model::{
@@ -5011,10 +5036,10 @@ pub use projection::{
     merge_institution_record, r5_province_city, resolve_node_scope, ChainInstitution, NodeScope,
 };
 pub(crate) use roles::{
-    login_institution_at, institution_login_name, login_role_at, effective,active_assignments_from_snapshot, fetch_active_assignments_at, person_allowed, registration_snapshot_at};
+    login_institution_at, institution_login_name, login_role_at, effective,active_assignments_from_snapshot, fetch_active_assignments_at, person_allowed};
 pub use roles::{
     fetch_active_assignments_onchain, fetch_authorized_roles_at, fetch_registry_commissioners_at, fetch_governance_state,
-    fetch_registration_snapshot,
+    fetch_registration_snapshot, registration_snapshot_at, configuration_review_at,
     GovernanceAssignment, GovernancePermission, GovernanceRepresentative, GovernanceRole,
     GovernanceState, InstitutionAssignmentView, GovernanceRoleChoice, RegistrationSnapshot,
 };

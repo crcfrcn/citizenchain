@@ -68,18 +68,18 @@ export const product=Object.freeze({id:'citizenchain',title:'公民链',reposito
     wasm:{name:'WASM',entry:'scripts/runtime.mjs',workflow:'wasm.yml',host:'linux',arch:'x64',target:'wasm32v1-none',files:['runtime.wasm','runtime.compact.wasm','runtime.compact.compressed.wasm']},
   }),
   tools:Object.freeze({node:'25.2.1',rust:'1.97.1',protoc:'35.0',postgres:'19.0',xcode:'27.0',solc:'0.8.30',resolc:'1.0.0'}),
-  locks:Object.freeze(['onapp/src/frappe/sources.lock.json','onapp/tuyufood/sources.lock.json','onapp/tuyufood/ury.lock.json','onapp/tuyuhotel/sources.lock.json','onapp/tuyuticket/sources.lock.json','onapp/tuyutour/sources.lock.json','onapp/tuyufactory/sources.lock.json','Cargo.lock','crates/protocol/Cargo.lock','crates/protocol/web/package-lock.json','node/frontend/package-lock.json','onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onapp/offbank/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json','onapp/personal/frontend/package-lock.json','onstate/citizenpay/frontend/package-lock.json']),
+  locks:Object.freeze(['onapp/src/frappe/sources.lock.json','onapp/tuyufood/sources.lock.json','onapp/tuyufood/ury.lock.json','onapp/tuyuhotel/sources.lock.json','onapp/tuyuticket/sources.lock.json','onapp/tuyutour/sources.lock.json','onapp/tuyufactory/sources.lock.json','Cargo.lock','crates/protocol/Cargo.lock','crates/protocol/web/package-lock.json','node/frontend/package-lock.json','onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/courtyard/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onapp/offbank/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json','onapp/personal/frontend/package-lock.json','onstate/citizenpay/frontend/package-lock.json']),
 });
 
 // 模块版本由所属声明决定，同一正式版本交付全部桌面平台。
 export const moduleIds = Object.freeze([
-  'onstate', 'onapp', 'citizenpay', 'registry', 'legislation', 'judicial',
+  'onstate', 'onapp', 'citizenpay', 'courtyard', 'registry', 'legislation', 'judicial',
   'personal', 'private', 'offbank', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory',
 ]);
 
 export function moduleRelease(id) {
   if (!moduleIds.includes(id)) throw Error('未知节点模块');
-  const group = ['registry', 'legislation', 'judicial', 'citizenpay', 'onstate'].includes(id) ? 'onstate' : 'onapp';
+  const group = ['registry', 'legislation', 'judicial', 'citizenpay', 'courtyard', 'onstate'].includes(id) ? 'onstate' : 'onapp';
   const hosts = id === group;
   const manifest = hosts ? `${group}/src/Cargo.toml`
     : group === 'onstate' ? `onstate/${id}/Cargo.toml` : `onapp/${id}/module.toml`;
@@ -88,7 +88,7 @@ export function moduleRelease(id) {
   if (!version) throw Error('模块版本无效：' + manifest);
   const title = /^name = "([^"]+)"$/mu.exec(text)?.[1];
   const stateNames = {onstate:'链上中国基础宿主', onapp:'链上应用基础宿主', citizenpay:'公民付',
-    registry:'注册局', legislation:'立法院', judicial:'司法院'};
+    registry:'注册局', courtyard:'总统府', legislation:'立法院', judicial:'司法院'};
   return {id, group, version, title: stateNames[id] ?? title, manifest};
 }
 

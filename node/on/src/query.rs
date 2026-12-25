@@ -685,6 +685,11 @@ pub mod chain_runtime {
             })
         }
 
+        /// 只读查询固定到当前授权使用的最终块。
+        pub async fn raw_storage(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
+            self.rpc.state_get_storage(key, Some(self.block_hash)).await.map_err(|error| error.to_string())
+        }
+
         pub fn block_height(&self) -> u32 {
             self.block_number
         }
@@ -1820,6 +1825,24 @@ pub mod chain_runtime {
         result.sort_by_key(|m| m.candidate_id());
         result.dedup_by_key(|m| m.candidate_id());
         Ok(result)
+    }
+
+    /// 仅返回持有有效清算登记岗位的机构，沿用同一最终块上的钱包反查。
+    pub async fn offbank_memberships(account: [u8; 32]) -> Result<([u8; 32], Vec<String>), String> {
+        let view = FinalizedChainView::connect().await?;
+        let block = view.block_hash.0;
+        let Some(person) = crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), account).await?
+        else { return Ok((block, Vec::new())); };
+        let person = std::str::from_utf8(&person).map_err(|_| "人员 CID 无效")?;
+        let mut cids: Vec<_> = find_active_memberships_at(&view, account, person).await
+            .map_err(|e| e.to_string())?.into_iter()
+            .filter(|row| row.owner == EntityPallet::Private &&
+                [entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE,
+                 entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR].contains(&row.role_code.as_bytes()))
+            .map(|row| row.cid_number).collect();
+        cids.sort_unstable();
+        cids.dedup();
+        Ok((block, cids))
     }
 
     pub async fn finalized_block_hash() -> Result<[u8; 32], String> {

@@ -124,6 +124,10 @@ fn module_table_golden() {
         assert!(!actual.contains(&"passport") && !actual.contains(&"payreceipt"));
     }
     assert_eq!(names(Registry).len(), 30);
+    let mut expected = names(Public);
+    expected.push("appointment");
+    assert_eq!(names(Courtyard), expected);
+    assert!(!names(Registry).contains(&"appointment"));
     assert!(Db::tables(Some(Offbank)).is_err());
     assert!(Db::tables(Some(Food)).is_err());
 }
@@ -324,7 +328,7 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
             (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                 &[],
             ).map_err(|e| e.to_string())?;
-            for (index,expected) in [32_i64,235,52,7,301].into_iter().enumerate() {
+            for (index,expected) in [33_i64,243,52,7,301].into_iter().enumerate() {
                 assert_eq!(counts.get::<_,i64>(index),expected);
             }
             for table in ["admin","member","replay","request","nonce","private"] {

@@ -194,3 +194,12 @@ fn workbench_report_reads_existing_database_only(){
         assert_eq!(ledger.total(head).unwrap(),125);
     });
 }
+
+#[test]
+fn offbank_registration_quote_reuses_chain_fee_in_fen() {
+    assert_eq!(super::quote_offbank_registration("100000000".into()).unwrap(), "100000");
+    assert_eq!(super::quote_offbank_registration("100000500".into()).unwrap(), "100001");
+    assert_eq!(super::quote_offbank_registration("1".into()).unwrap(), "10");
+    assert!(super::quote_offbank_registration("1.50".into()).is_err());
+    assert!(super::quote_offbank_registration("-1".into()).is_err());
+}

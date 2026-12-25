@@ -13,27 +13,9 @@ const cargo = (args, env = process.env, stdio = 'inherit') => execFileSync(env.C
 const browserPackages = ['react', 'react-dom', 'antd', '@ant-design/icons', '@citizenchain/protocol', '@noble/hashes'];
 async function front(dir, action, outDir, module) {
   if (action === 'typecheck') {
-    const ts = req(dir)('typescript'), options = {target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext, moduleResolution: ts.ModuleResolutionKind.Bundler, jsx: ts.JsxEmit.ReactJSX, strict: true, skipLibCheck: true, noEmit: true, allowJs: true, types: ['node', 'vite/client']};
-    const modules = join(host, 'node_modules');
-    options.paths = {
-      'language': [join(root, 'crates/language/src/index.mjs')],
-      'react': [join(modules, '@types/react/index.d.ts')],
-      'react/*': [join(modules, '@types/react/*')],
-      'react-dom': [join(modules, '@types/react-dom/index.d.ts')],
-      'react-dom/*': [join(modules, '@types/react-dom/*')],
-      'antd': [join(modules, 'antd')],
-      '@ant-design/icons': [join(modules, '@ant-design/icons')],
-      '@citizenchain/protocol': [join(modules, '@citizenchain/protocol/index.ts')],
-    };
-    // 当前工作区的公开导出包含对节点扫码源码的相对引用，类型检查必须从源码位置解析。
-    const platform = json(host);
-    for (const [key, entry] of Object.entries(platform.exports)) {
-      const source = typeof entry === 'string' ? entry : entry.types;
-      if (source) options.paths[platform.name + key.slice(1)] = [resolve(host, source)];
-    }
-    const compiler = ts.createCompilerHost(options); compiler.getCurrentDirectory = () => dir;
-    const diagnostics = ts.getPreEmitDiagnostics(ts.createProgram(ts.sys.readDirectory(dir, ['.ts', '.tsx'], ['node_modules', 'build']), options, compiler));
-    if (diagnostics.length) throw Error(ts.formatDiagnosticsWithColorAndContext(diagnostics, compiler)); return;
+    // 编辑器和正式类型检查均读取前端自己的项目配置。
+    execFileSync(process.execPath, [req(dir).resolve('typescript/bin/tsc'), '-p', 'tsconfig.json'], {cwd: dir, stdio: 'inherit'});
+    return;
   }
   const vite = await load(dir, 'vite'), project = json(dir);
   const config = {configFile: false, root: dir, resolve: {dedupe: ['react', 'react-dom']}, oxc: {jsx: {runtime: 'automatic'}}, build: {outDir, emptyOutDir: true}};
@@ -69,7 +51,7 @@ async function front(dir, action, outDir, module) {
   (await vite.preview({...config, preview: {https}})).printUrls(); }
 const [action, flag, folder] = process.argv.slice(2), selected = flag === '--frontend' ? resolve(folder) : undefined;
 const nativeModule = flag === '--module' && action === 'native' ? folder : undefined;
-if (flag && !selected && !['onstate','registry','legislation','judicial','citizenpay'].includes(nativeModule)) {
+if (flag && !selected && !['onstate','registry','legislation','judicial','citizenpay','courtyard'].includes(nativeModule)) {
   throw Error('无效链上中国模块编译命令');
 }
 const work = resolve(process.env.CITIZENCHAIN_WORK_DIR || join(root, 'target/build/onstate')), cargoTarget = join(work, 'cargo-target'), dist = join(work, 'onstate-frontend/dist');

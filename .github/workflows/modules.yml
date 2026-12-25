@@ -8,7 +8,7 @@ run-name: 公民链模块·${{ inputs.module }}
         description: 独立模块
         required: true
         type: choice
-        options: [onstate, onapp, citizenpay, registry, legislation, judicial, personal, private, offbank, tuyufood, tuyuhotel, tuyuticket, tuyutour, tuyufactory]
+        options: [onstate, onapp, citizenpay, courtyard, registry, legislation, judicial, personal, private, offbank, tuyufood, tuyuhotel, tuyuticket, tuyutour, tuyufactory]
 permissions: {contents: read, actions: read}
 concurrency:
   group: "${{ github.repository }}-module-${{ inputs.module }}"

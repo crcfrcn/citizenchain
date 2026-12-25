@@ -239,3 +239,148 @@ it('证书换载失败保留原监听，停用后刷新不启动服务', async (
       'offbank_https_status','configure_offbank_https','configure_offbank_https','offbank_https_status']);
   } finally { view.unmount(); }
 });
+
+
+// 单屏登记使用合成钱包、席位和回执，所有链上调用由夹具捕获。
+import { OffbankAddPage, matchesRegistrationMode, registrationSeats } from '../institution/add-candidate';
+import { accountIdToCc58 } from '../client/cc58';
+import { OffbankSection } from '../offbank/section';
+const addressKey='0x'+'11'.repeat(32);
+const address=accountIdToCc58(addressKey);
+const candidate={cidNumber:'demo-one',fullName:'示例股份公司',walletKey:addressKey,seats:[
+  {role:'LR',person:'rep',mine:true,bound:true,representative:true},
+  {role:'SYSTEM_ADINISTRATOR',person:'admin-a',mine:false,bound:true,representative:false},
+  {role:'SYSTEM_ADINISTRATOR',person:'admin-b',mine:false,bound:true,representative:false},
+]};
+vi.mock('../desktop/scanner',()=>({
+  AddressScanModal:({onResult}:{onResult:(result:{cc58Address:string})=>void})=>
+    <button onClick={()=>onResult({cc58Address:address})}>模拟扫描账户</button>
+}));
+
+it('所选签名模式严格约束人员回执',()=>{
+  const receipts=candidate.seats.slice(1).map(({role,person})=>({role,person,requestId:'fixture',response:'fixture'}));
+  const admins={...registration,receipts};
+  expect(matchesRegistrationMode(registrationSeats(candidate,false),false,admins)).toBe(false);
+  expect(matchesRegistrationMode(registrationSeats(candidate,true),true,admins)).toBe(true);
+  const representative={...registration,receipts:[{role:'LR',person:'rep',requestId:'r',response:'fixture'},receipts[0]]};
+  expect(matchesRegistrationMode(registrationSeats(candidate,false),false,representative)).toBe(true);
+  expect(matchesRegistrationMode(registrationSeats(candidate,true),true,representative)).toBe(false);
+});
+
+function registrationDialog(onRegistered=vi.fn()){
+  const prototype=HTMLDialogElement.prototype;
+  const previous=Object.getOwnPropertyDescriptor(prototype,'showModal');
+  Object.defineProperty(prototype,'showModal',{configurable:true,value(this:HTMLDialogElement){this.open=true;}});
+  const view=render(<OffbankAddPage onClose={()=>{}} onRegistered={onRegistered}/>);
+  return {onRegistered, close:()=>{
+    view.unmount();
+    if(previous)Object.defineProperty(prototype,'showModal',previous);
+    else Reflect.deleteProperty(prototype,'showModal');
+  }};
+}
+
+it('清算行页保留在弹窗背景，取消不会写入已添加列表',()=>{
+  const previous=Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,'showModal');
+  Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value(this:HTMLDialogElement){this.open=true;}});
+  mocks.invoke.mockResolvedValue('');
+  const view=render(<OffbankSection/>);
+  try {
+    const add=screen.getByRole('button',{name:/添加清算行/});
+    fireEvent.click(add);
+    expect(screen.getByRole('dialog',{name:'添加清算行'})).toBeTruthy();
+    expect(add.isConnected).toBe(true);
+    fireEvent.click(screen.getByRole('button',{name:'取消'}));
+    expect(screen.queryByRole('dialog',{name:'添加清算行'})).toBeNull();
+    expect(window.localStorage.getItem('gmb-offbank-known-cids')).toBeNull();
+  }finally {
+    view.unmount();
+    if(previous)Object.defineProperty(HTMLDialogElement.prototype,'showModal',previous);
+    else Reflect.deleteProperty(HTMLDialogElement.prototype,'showModal');
+  }
+});
+
+it.each([0,1,2])('按钱包地址反查时，%i 条结果具有对应选择状态',async count=>{
+  mocks.invoke.mockImplementation(async (name:string)=>{
+    if(name==='find_offbank_registration_candidates')return [candidate,{...candidate,cidNumber:'demo-two',fullName:'示例第二股份公司'}].slice(0,count);
+    if(name==='query_local_peer_id')return 'fixture-peer';
+    if(name==='offbank_https_status')return {domain:'',port:443,listen:'127.0.0.1:8443',enabled:false,running:false,funds:false,keychain:true,trusted:false,client:false};
+    if(name==='quote_offbank_registration')return '100000';
+    throw Error(name);
+  });
+  const view=registrationDialog();
+  try{
+    fireEvent.change(screen.getByLabelText('钱包账户地址'),{target:{value:address}});
+    await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('find_offbank_registration_candidates',{wallet:addressKey}));
+    if(!count)await screen.findByText('没有可添加的机构');
+    else {
+      const radios=await screen.findAllByRole('radio');
+      expect(radios).toHaveLength(count);
+      expect(radios.filter(r=>(r as HTMLInputElement).checked)).toHaveLength(count===1?1:0);
+      if(count===2){fireEvent.click(radios[1]);expect((radios[1] as HTMLInputElement).checked).toBe(true);}
+    }
+    expect((screen.getByRole('button',{name:'确认'}) as HTMLButtonElement).disabled).toBe(true);
+  }finally{view.close()}
+});
+
+it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在最终事件为 registered 时保存（%s）',async terminal=>{
+  const expiresAt=Math.floor(Date.now()/1000)+120;
+  const qr={requestId:'challenge',requestJson:JSON.stringify({e:expiresAt})};
+  let finalize:(result:{state:string;cursor:number})=>void=()=>{};
+  const finalized=new Promise<{state:string;cursor:number}>(resolve=>{finalize=resolve;});
+  mocks.invoke.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
+    switch(name){
+      case 'query_local_peer_id': return 'fixture-peer';
+      case 'offbank_https_status': return {domain:'',port:443,listen:'127.0.0.1:8443',enabled:false,running:false,funds:false,keychain:true,trusted:false,client:false};
+      case 'find_offbank_registration_candidates': return [candidate];
+      case 'quote_offbank_registration': return args.amount==='200000000'?'200000':'100000';
+      case 'test_offbank_endpoint_connectivity': return {allOk:true,checks:[]};
+      case 'offbank_approval': {
+        const draft=(args.registration??{amount:args.amount,expected:'fixture',expiresAt,nonce:3,receipts:[]}) as typeof registration;
+        return {draft,qr:args.role?qr:null,ready:draft.receipts.length===2};
+      }
+      case 'build_register_offbank_request': return {...qr,expectedPayloadHash:'payload',signNonce:3,signBlockNumber:0};
+      case 'verify_offbank_registration_signature': return 'original-hash';
+      case 'offbank_result': return args.txHash?finalized:{cursor:9};
+      case 'submit_register_offbank': return {txHash:'original-hash'};
+      default: throw Error(name);
+    }
+  });
+  const view=registrationDialog();
+  try{
+    await screen.findByText('1,000.00 元');
+    expect(screen.getByText('最低 100 万元 · 注册资本和链上交易费由上方钱包承担').nextElementSibling?.textContent)
+      .toBe('链上交易费 1,000.00 元');
+    expect(screen.getByText('本机 PeerId 自动读取').nextElementSibling?.textContent).toBe('HTTPS 未启动');
+    fireEvent.change(screen.getByLabelText('注册资本（元）'),{target:{value:'2000000'}});
+    await screen.findByText('2,000.00 元');
+    fireEvent.click(screen.getByRole('button',{name:'扫码填入'}));
+    fireEvent.click(await screen.findByText('模拟扫描账户'));
+    await screen.findByText('示例股份公司');
+    expect((screen.getByLabelText('钱包账户地址') as HTMLInputElement).value).toBe(address);
+    expect(screen.queryByText('发起岗位')).toBeNull();
+    fireEvent.click(screen.getByText('连通性自测'));
+    await screen.findByText('自测通过');
+    for(const index of [0,1]){
+      fireEvent.click(screen.getAllByRole('button',{name:'扫码签名'})[index]);
+      fireEvent.click(await screen.findByText('扫描回执'));
+      await waitFor(()=>expect(screen.getAllByText('已签名')).toHaveLength(index+1));
+    }
+    const confirm=screen.getByRole('button',{name:'确认'}) as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(screen.getByText('签署最终交易'));
+    fireEvent.click(await screen.findByText('扫描回执'));
+    await waitFor(()=>expect(confirm.disabled).toBe(false));
+    expect(mocks.invoke.mock.calls.some(([name])=>name==='submit_register_offbank')).toBe(false);
+    fireEvent.click(confirm);fireEvent.click(confirm);
+    await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('offbank_result',{txHash:'original-hash',cursor:9}));
+    expect(mocks.invoke.mock.calls.filter(([name])=>name==='submit_register_offbank')).toHaveLength(1);
+    expect(view.onRegistered).not.toHaveBeenCalled();
+    finalize({state:terminal,cursor:10});
+    if(terminal==='registered') {
+      await waitFor(()=>expect(view.onRegistered).toHaveBeenCalledExactlyOnceWith(candidate));
+    } else {
+      await screen.findByText(/交易执行失败/);
+      expect(view.onRegistered).not.toHaveBeenCalled();
+    }
+  }finally{view.close()}
+});

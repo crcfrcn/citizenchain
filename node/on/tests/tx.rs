@@ -69,6 +69,26 @@ macro_rules! tx_tests {
             assert!(chain_resume_phase(&damaged_cursor).is_err());
         }
 
+        #[test]
+        fn builtin_appointment_rejects_context_owned_by_business_modules() {
+            let mut session = chain_session_with_context(serde_json::json!({
+                "cid_number": "fixture-target",
+                "actor_role_code": "LR",
+                "module": null,
+                "submitted_tx_hash": format!("0x{}", "11".repeat(32)),
+                "submitted_block_number": 8,
+                "submitted_block_hash": format!("0x{}", "22".repeat(32))
+            }));
+            session.purpose = crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT.into();
+            assert!(validate_builtin_appointment_context(&session).is_ok());
+            session.context["fixture_decision"] = serde_json::json!("protected");
+            assert!(validate_builtin_appointment_context(&session).is_err());
+            session.context = serde_json::json!({"cid_number":"fixture-target","module":{"decisionId":"fixture"}});
+            assert!(validate_builtin_appointment_context(&session).is_err());
+            session.purpose = "fixture_module_appointment".into();
+            assert!(validate_builtin_appointment_context(&session).is_ok());
+        }
+
         // 两个提交阶段都调用同一所属模块回调；未登记业务和卸载模块必须拒绝。 / Both submission stages call the same module callback; unregistered business and uninstalled modules must be rejected.
         #[tokio::test]
         async fn first_submit_and_safe_resubmit_share_registered_authorization() {
