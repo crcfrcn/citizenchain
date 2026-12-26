@@ -764,7 +764,10 @@ describe('公民业务后端自动授权的前端契约', () => {
 });
 
 const browserTest = process.env.ONSTATE_TEST_DOM ? it : it.skip;
-browserTest('新增公民不显示岗位输入，取消无认证，占号保留公民签名及管理员冷签', async () => {
+browserTest.each([
+  { description: '单岗位自动选岗', multiple: false, code: 'SYSTEM_ADINISTRATOR' },
+  { description: '兼岗须显式选择法定代表人', multiple: true, code: 'LR' },
+])('新增公民：$description，保留公民签名及管理员冷签', async ({ multiple, code }) => {
   vi.resetModules();
   const { createRequire } = await import('node:module');
   const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
@@ -799,12 +802,29 @@ browserTest('新增公民不显示岗位输入，取消无认证，占号保留�
   const root = createRoot(document.getElementById('root')!);
   try {
     const { CitizenCreateModal } = await import('../frontend/citizens');
+    const area = { province: '宁夏回族自治区', city: '吴忠市' };
     const auth = { accessToken: 'fixture-session', accountId: 'fixture-admin',
-      occupyRoles: [{ code: 'SYSTEM_ADINISTRATOR', province: '测试省', city: '测试市' }] } as never;
+      institutionCode: 'CREG', institutionCidNumber: 'NX013-CREGN-937676656-2026',
+      occupyRoles: [{ code: 'SYSTEM_ADINISTRATOR', ...area }, ...(multiple ? [{ code: 'LR', ...area }] : [])] } as never;
     await React.act(async () => root.render(React.createElement(CitizenCreateModal, { auth, open: true, onClose, onCreated })));
     const click = async (text: string) => { const button = [...document.querySelectorAll('button')].find(node => node.textContent?.replace(/\s/g, '') === text); expect(button).toBeTruthy(); await React.act(async () => button!.click()); };
-    expect(document.body.textContent).not.toContain('岗位');
-    expect(document.querySelector('input[placeholder*=岗位]')).toBeNull();
+    const submitButton = () => [...document.querySelectorAll('button')]
+      .find(button => button.textContent?.replace(/\s/g, '') === '发起占号')!;
+    if (multiple) {
+      expect(submitButton().disabled).toBe(true);
+      await click('发起占号');
+      expect(assertion).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
+      const roleInput = document.getElementById('actorRoleCode')!;
+      const selector = roleInput.closest('.ant-select')!.querySelector('.ant-select-selector')!;
+      await React.act(async () => selector.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
+      const option = document.querySelector<HTMLElement>('.ant-select-item-option[title^="法定代表人"]');
+      expect(option).not.toBeNull();
+      await React.act(async () => option!.click());
+      expect(submitButton().disabled).toBe(false);
+    } else {
+      expect(document.body.textContent).not.toContain('岗位');
+    }
     expect(fetcher).not.toHaveBeenCalled();
     await click('取消');
     expect(onClose).toHaveBeenCalledTimes(1);
@@ -825,7 +845,7 @@ browserTest('新增公民不显示岗位输入，取消无认证，占号保留�
     expect(adminSign).toHaveBeenCalledTimes(1);
     expect(submit).toHaveBeenCalledTimes(1);
     expect(onCreated).toHaveBeenCalledWith('fixture-cid');
-    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ cidType: 'CTZN', actorRoleCode: 'SYSTEM_ADINISTRATOR', accountIds: ['main', 'first', 'second'] });
+    expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body))).toEqual({ cidType: 'CTZN', actorRoleCode: code, accountIds: ['main', 'first', 'second'] });
     expect(error).not.toHaveBeenCalled();
   } finally {
     await React.act(async () => root.unmount());

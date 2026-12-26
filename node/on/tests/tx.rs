@@ -267,6 +267,113 @@ macro_rules! tx_tests {
         }
 
         #[tokio::test]
+        #[ignore = "需要独立 onpsql_test PostgreSQL"]
+        async fn chain_submit_route_rejects_revoked_role_and_only_projects_finalized_receipt() {
+            use axum::{Router, body::{Body, to_bytes}, http::Request, routing::post};
+            use codec::Encode;
+            use crate::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};
+            use tower::ServiceExt;
+
+            struct RegistryNames;
+            impl ModuleBusiness for RegistryNames {
+                fn describe(&self) -> ModuleDescription {
+                    let mut description = crate::modules::test_support::fixture_description();
+                    description.id = "registry".into();
+                    description.purposes = vec!["institution_names".into()];
+                    description
+                }
+
+                fn routes(&self) -> Vec<ModuleRoute> {
+                    Vec::new()
+                }
+            }
+
+            let sandbox = crate::institutions::IsolatedTestDb::new();
+            let (mut state, headers, admin) = crate::testing::session_fixture(&sandbox.db, false);
+            state.modules = Arc::new(crate::modules::ModuleCatalog::new(Some(Arc::new(RegistryNames))));
+            let current = admin.context().with_roles(vec![crate::authentication::login::AdminRole {
+                code: "SYSTEM_ADINISTRATOR".into(), province: None, city: None, town: None,
+            }]);
+            *state.db.role_snapshot.lock().unwrap() = Some(current);
+            let router = Router::new().route("/api/node/chain/submit", post(submit_chain_sign))
+                .with_state(state);
+            let finalized = chain_submit::FinalizedChainSubmit {
+                tx_hash: format!("0x{}", "33".repeat(32)), block_number: 9, block_hash: [0x44; 32],
+            };
+            let completed_hash = finalized.tx_hash.clone();
+            let account = admin.account_id.clone();
+            let institution = admin.institution_cid_number.clone();
+            let target = "NX013-CREGN-937676656-2026";
+
+            chain_submit::ROUTE_TEST_CHAIN.scope(finalized, async {
+                for (request_id, submitted_hash, expected_status) in [
+                    ("fresh", None, StatusCode::FORBIDDEN),
+                    ("retry", Some(format!("0x{}", "22".repeat(32))), StatusCode::FORBIDDEN),
+                    ("recover", Some(completed_hash.clone()), StatusCode::OK),
+                    ("project", Some(completed_hash.clone()), StatusCode::OK),
+                ] {
+                    let mut context = serde_json::json!({
+                        "origin_binding_id": "fixture-binding", "origin_institution_code": "FRG",
+                        "origin_institution_cid": institution, "origin_person_cid": admin.person_cid,
+                        "origin_wallet_epoch": admin.wallet_epoch, "origin_role_code": "LR",
+                        "actor_role_code": "LR", "cid_number": target,
+                    });
+                    if let Some(hash) = submitted_hash {
+                        context["submitted_tx_hash"] = serde_json::json!(hash);
+                        context["submitted_block_number"] = serde_json::json!(8);
+                        context["submitted_block_hash"] = serde_json::json!(format!("0x{}", "11".repeat(32)));
+                    }
+                    if request_id == "project" {
+                        context["finalized_tx_hash"] = serde_json::json!(completed_hash);
+                        context["finalized_block_number"] = serde_json::json!(9);
+                        context["finalized_block_hash"] = serde_json::json!(format!("0x{}", "44".repeat(32)));
+                    }
+                    let mut session = chain_session_with_context(context);
+                    session.request_id = request_id.into();
+                    session.purpose = "institution_names".into();
+                    session.account_id = account.clone();
+                    session.call_data = vec![30, 1];
+                    session.call_data.extend((
+                        target.as_bytes(), [b"Updated institution name".as_slice(); 6],
+                        institution.as_bytes(), b"LR".as_slice(),
+                    ).encode());
+                    sandbox.db.with_client(|conn| {
+                        conn.write_rows(
+                            "INSERT INTO signing(request_id,sign_purpose,account_id,call_data,nonce_value,signing_hash,context_json,expires_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+                            &[&session.request_id,&session.purpose,&session.account_id,&hex::encode(&session.call_data),
+                                &i64::from(session.nonce),&session.signing_hash,&session.context,&session.expires_at],
+                        ).map_err(|error| error.to_string())?;
+                        Ok(())
+                    }).unwrap();
+                    let post = || Request::post("/api/node/chain/submit")
+                        .header("authorization", headers["authorization"].clone())
+                        .header("content-type", "application/json")
+                        .body(Body::from(serde_json::json!({
+                            "requestId":request_id, "accountId":account, "signature":"unused-offline-fixture",
+                        }).to_string())).unwrap();
+                    let response = router.clone().oneshot(post()).await.unwrap();
+                    let status = response.status();
+                    let bytes = to_bytes(response.into_body(), 4096).await.unwrap();
+                    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                    assert_eq!(status, expected_status, "{request_id}: {body}");
+                    if status == StatusCode::FORBIDDEN {
+                        assert_eq!(body["message"], "原办理岗位已失效");
+                    } else {
+                        assert_eq!(body["data"]["txHash"], completed_hash);
+                        assert_eq!(body["data"]["blockNumber"], 9);
+                        assert_eq!(router.clone().oneshot(post()).await.unwrap().status(), StatusCode::NOT_FOUND);
+                    }
+                    let kept = sandbox.db.find_chain_sign_session(request_id).unwrap();
+                    assert_eq!(kept.is_some(), request_id == "retry");
+                    if let Some(kept) = kept {
+                        assert_eq!(kept.context["submitted_tx_hash"], format!("0x{}", "22".repeat(32)));
+                        assert!(kept.context["finalized_tx_hash"].is_null());
+                    }
+                }
+            }).await;
+        }
+
+        #[tokio::test]
         async fn stale_signing_revision_is_rejected_before_any_business_or_chain_call() {
             let state = AppState {
                 db: Db::empty_for_route_test(),

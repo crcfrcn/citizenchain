@@ -407,7 +407,7 @@ describe('机构治理只使用本机构当前岗位', () => {
 
 describe('注册局机构浏览与读取失败', () => {
   const browserTest = process.env.ONSTATE_TEST_DOM ? it : it.skip;
-  async function browser() {
+  async function browser(stubCitizens = false) {
     vi.resetModules();
     const { createRequire } = await import('node:module');
     const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
@@ -419,11 +419,12 @@ describe('注册局机构浏览与读取失败', () => {
     const React = await import('react'); const { createRoot } = await import('react-dom/client');
     const root = createRoot(document.getElementById('registry-root')!);
     vi.doMock('../frontend/orgs', async original => ({ ...await original<typeof import('../frontend/orgs')>(), GovDetailPage: ({ cidNumber, onBack }: { cidNumber: string; onBack?: () => void }) => React.createElement('article', { 'data-cid': cidNumber }, '机构详情', onBack && React.createElement('button', { onClick: onBack }, '返回目录')) }));
+    if (stubCitizens) vi.doMock('../frontend/citizens', () => ({ CitizensView: () => React.createElement('div', { 'data-page': 'citizens' }) }));
     const { RegistryView } = await import('../frontend/workspace');
     const auth = { ...regIdentity, accountId: regAccount(8), accessToken: 'registry-read', institutionCidNumber: 'ZS001-FRG07-249474503-2026', institutionCode: 'FRG', adminLevel: 'NATIONAL', scopeProvinceName: '贵州省' } as never;
     const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
     const click = async (label: string) => { await React.act(async () => [...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === label)!.click()); await flush(); };
-    return { React, root, RegistryView, auth, flush, click, dispose: async () => { await React.act(async () => root.unmount()); vi.doUnmock('../frontend/orgs'); dom.window.close(); vi.unstubAllGlobals(); vi.resetModules(); } };
+    return { React, root, RegistryView, auth, flush, click, dispose: async () => { await React.act(async () => root.unmount()); vi.doUnmock('../frontend/orgs'); if (stubCitizens) vi.doUnmock('../frontend/citizens'); dom.window.close(); vi.unstubAllGlobals(); vi.resetModules(); } };
   }
   browserTest('八种机构列表共用 460 px 搜索框及新增按钮', async () => {
     const c = await browser();
@@ -803,11 +804,11 @@ describe('注册局机构浏览与读取失败', () => {
       expect(document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe(regCid);
     } finally { fetcher.mockRestore(); await c.dispose(); }
   });
-  browserTest('从联邦页切到持旧能力的市局会话时，不再显示或加载联邦详情', async () => {
-    const c = await browser();
+  browserTest('手动选中联邦标签后切到持旧能力的市局会话时，不再显示或加载联邦详情', async () => {
+    const c = await browser(true);
     const { RegistryWorkspace } = await import('../frontend/workspace');
     const { EMPTY_CAPABILITIES } = await import('@citizenchain/onstate-platform/workspace/modules');
-    const capabilities = { ...EMPTY_CAPABILITIES, canViewFederalRegistry: true };
+    const capabilities = { ...EMPTY_CAPABILITIES, canViewCitizens: true, canViewFederalRegistry: true };
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       new Response(JSON.stringify({ code: 0, data: { institution: { cidNumber: 'federal-cid' }, accounts: [] } })));
     try {
@@ -815,6 +816,9 @@ describe('注册局机构浏览与读取失败', () => {
         c.React.act(async () => c.root.render(c.React.createElement(RegistryWorkspace, { auth, capabilities })));
       await render(c.auth);
       await c.flush();
+      expect(document.querySelector('[data-page="citizens"]')).not.toBeNull();
+      expect(fetcher).not.toHaveBeenCalled();
+      await c.click('联邦注册局');
       expect(document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('federal-cid');
       expect(fetcher).toHaveBeenCalledTimes(1);
       for (const role of ['LR', 'SYSTEM_ADINISTRATOR', 'CITY_REGISTRY_COMMISSIONER']) {
@@ -824,6 +828,7 @@ describe('注册局机构浏览与读取失败', () => {
         await c.flush();
         expect(document.body.textContent).not.toContain('联邦注册局');
         expect(document.querySelector('[data-cid]')).toBeNull();
+        expect(document.querySelector('[data-page="citizens"]')).not.toBeNull();
         expect(fetcher).toHaveBeenCalledTimes(1);
       }
     } finally { fetcher.mockRestore(); await c.dispose(); }

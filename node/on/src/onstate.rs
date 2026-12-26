@@ -262,6 +262,7 @@ fn apply_onstate_env(app: &AppHandle, cmd: &mut Command) -> Result<(), String> {
     let (Some(res), Some(_)) = (resources, pg_bin_dir) else {
         return Ok(());
     };
+    cmd.env("ONSTATE_BUNDLE_VERSIONS", res.join("modules.json"));
     cmd.env("CITIZENCHAIN_CHINA_DB", res.join("china.sqlite"));
     cmd.env(
         "ONSTATE_FRONTEND_DIST",
@@ -427,10 +428,9 @@ fn package_root(app: &AppHandle, id: &str) -> Result<PathBuf, String> {
 
 fn active_platform(app: &AppHandle) -> Result<Option<PathBuf>, String> {
     let root = package_root(app, "onstate")?;
-    let Some((version, _)) = nodecontrol::module::active(&root, "onstate")? else {
+    let Some(package) = crate::on::active_module_package(app, &root, "onstate")? else {
         return Ok(None);
     };
-    let package = nodecontrol::module::candidate(&root, "onstate", &version)?;
     let modules = nodedesktop::security::national_data_dir(app)?.join("modules");
     if check_platform_interface(&nodecontrol::module::program(&package, "onstate"), &modules).is_err() {
         return Ok(None);
@@ -679,6 +679,7 @@ pub(crate) fn install_module(app: &AppHandle, id: &str, version: &str) -> Result
         return Err("公民链节点尚未就绪".into());
     }
     let root = package_root(app, id)?;
+    crate::on::require_newer_module(app, id, version)?;
     let candidate = nodecontrol::module::candidate(&root, id, version)?;
     if id == "onstate" {
         let _exclusive = INSTALL_SCOPE.write().map_err(|_| "无法锁定基础宿主更新")?;

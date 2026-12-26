@@ -1679,7 +1679,8 @@ mod modules {
 
     use nodeon::modules::{
         model::{ModuleDescription, RouteDescription},
-        route_keys, valid_id, validate_description, Frontend, ModuleCatalog, ModuleProcess, RemoteModule,
+        compare_package_versions, route_keys, valid_id, validate_description, Frontend, ModuleCatalog,
+        ModuleProcess, RemoteModule,
     };
     use sha2::{Digest, Sha256};
     use std::{
@@ -1706,7 +1707,23 @@ mod modules {
         description: ModuleDescription,
         executable: PathBuf,
         frontend: Frontend,
+        bundled_version: Option<String>,
     }
+
+    impl PreparedModule {
+        fn require_newer(&self, version: &str) -> Result<(), String> {
+            // A developer-run host may only have an activity directory.
+            if let Some(bundled) = &self.bundled_version {
+                if !compare_package_versions(version, bundled)?.is_gt() {
+                    return Err(format!("独立包版本 {version} 必须高于整包内置版本 {bundled}"));
+                }
+            } else {
+                compare_package_versions(version, version)?;
+            }
+            Ok(())
+        }
+    }
+
     #[derive(Debug)]
     pub struct StartError {
         pub stage: &'static str,
@@ -1755,7 +1772,11 @@ mod modules {
             ]);
             let mut descriptions = tokio::task::JoinSet::new();
             let permits = Arc::new(tokio::sync::Semaphore::new(MODULE_CONCURRENCY));
-            for (id, sources) in module_sources(&directory, bundle.as_deref())? {
+            let versions = bundled_versions()?;
+            if !versions.is_empty() && allowed_modules.iter().any(|id| !versions.contains_key(*id)) {
+                return Err("整包模块版本目录缺少已声明的模块".into());
+            }
+            for (id, sources) in module_sources(&directory, bundle.as_deref(), &versions)? {
                 // 只识别本产品可安装的模块，避免从其他产品或未知目录启动程序。
                 if !id.to_str().is_some_and(|id| allowed_modules.contains(&id)) {
                     continue;
@@ -1821,8 +1842,8 @@ mod modules {
                 return Ok(());
             }
             let _permit = self.starts.acquire().await.map_err(|_| StartError::new("load", "startup queue closed"))?;
-            let selected = self.selected.lock().map_err(|_| StartError::new("load", "module selection unavailable"))?.get(id).cloned();
-            let selected = selected.or_else(|| configured_module(module).ok().flatten());
+            let selected = self.selected_package(id, module)
+                .map_err(|error| StartError::new("load", error))?;
             let remote = Self::start_one(selected.as_deref().unwrap_or(module), database_url).await?;
             self.catalog.publish_remote(remote).map_err(|reason| StartError::new("publish", reason))?;
             if let Some(selected) = selected {
@@ -1835,14 +1856,17 @@ mod modules {
             let module = self.installed.get().and_then(|installed| installed.get(id))
                 .ok_or_else(|| format!("module {id} is not installed"))?;
             let _starting = module.start.lock().await;
+            let software_version = version.split_once('-').filter(|_| valid_package_version(version))
+                .ok_or("模块版本标识无效")?.0;
+            module.require_newer(software_version)?;
             let directory = public_packages(id)?;
             let path = package_path(&directory, id, version)?;
             let module_id = id.to_owned();
-            let candidate = tokio::task::spawn_blocking(move || prepare_package(&path, &module_id))
+            let selection = version.to_owned();
+            let candidate = tokio::task::spawn_blocking(move || prepare_package(&path, &module_id, &selection))
                 .await.map_err(|e| e.to_string())??;
             validate_update(&module.description, &candidate.description)?;
-            let selected = self.selected.lock().map_err(|_| "module selection lock poisoned")?.get(id).cloned();
-            let previous = selected.or_else(|| configured_module(module).ok().flatten());
+            let previous = self.selected_package(id, module)?;
             let running = self.catalog.remote(id);
             if let Some(remote) = &running {
                 stop_remote(remote).await?;
@@ -1867,6 +1891,20 @@ mod modules {
                 return Err(error);
             }
             Ok(())
+        }
+
+        fn selected_package(&self, id: &str, base: &PreparedModule) -> Result<Option<Arc<PreparedModule>>, String> {
+            let cached = self.selected.lock().map_err(|_| "module selection lock poisoned")?.get(id).cloned();
+            if let Some(cached) = cached.filter(|candidate| base.require_newer(&candidate.description.version).is_ok()) {
+                return Ok(Some(cached));
+            }
+            match configured_module(base) {
+                Ok(selected) => Ok(selected),
+                Err(error) => {
+                    tracing::warn!(module = id, %error, "independent module ignored");
+                    Ok(None)
+                }
+            }
         }
 
         // 独立启动链上中国宿主的部署继续沿用安装目录中的模块。
@@ -1987,7 +2025,9 @@ mod modules {
             return Err("module directory and description mismatch".into());
         }
         let frontend = verify_frontend(&directory, &description)?;
-        Ok(PreparedModule { start: tokio::sync::Mutex::new(()), description, executable, frontend })
+        Ok(PreparedModule {
+            start: tokio::sync::Mutex::new(()), description, executable, frontend, bundled_version: None,
+        })
     }
 
     fn public_packages(id: &str) -> Result<PathBuf, String> {
@@ -1999,10 +2039,8 @@ mod modules {
 
     fn valid_package_version(version: &str) -> bool {
         let Some((number, serial)) = version.split_once('-') else { return false; };
-        let fields = number.split('.').collect::<Vec<_>>();
         version.len() <= 80 && serial.len() == 32 && serial.bytes().all(|byte| byte.is_ascii_hexdigit())
-            && fields.len() == 3
-            && fields.iter().all(|field| !field.is_empty() && field.bytes().all(|byte| byte.is_ascii_digit()))
+            && compare_package_versions(number, number).is_ok()
     }
 
     fn package_path(directory: &Path, id: &str, version: &str) -> Result<PathBuf, String> {
@@ -2011,9 +2049,9 @@ mod modules {
         Ok(directory.join("versions").join(version).join(name))
     }
 
-    fn prepare_package(path: &Path, id: &str) -> Result<PreparedModule, String> {
+    fn prepare_package(path: &Path, id: &str, selection: &str) -> Result<PreparedModule, String> {
         let root = path.join("Contents");
-        private::Directory::open(&root.join("Resources"), false)?;
+        let resources = private::Directory::open(&root.join("Resources"), false)?;
         #[cfg(target_os = "macos")]
         {
             let requirement = format!(r#"-R=identifier "macOS.citizenchain.{id}" and anchor apple generic and certificate leaf[subject.OU] = "MHYMVRN6FC""#);
@@ -2022,9 +2060,20 @@ mod modules {
                 .arg(path).status().map_err(|error| error.to_string())?;
             if !status.success() { return Err("链上中国模块签名无效".into()); }
         }
+        let expected = selection.split_once('-').ok_or("模块版本标识无效")?.0;
+        let manifest = resources.open_file("module.json")?.ok_or("缺少模块安装清单")?;
+        let fields: serde_json::Value = serde_json::from_reader(manifest.take(8193))
+            .map_err(|error| format!("模块安装清单无效：{error}"))?;
+        if fields["id"] != id || fields["version"] != expected {
+            return Err("模块安装清单的标识或版本与安装目录不一致".into());
+        }
         let bin = if cfg!(target_os = "macos") { "MacOS" } else { "bin" };
         let executable = format!("onstate-{id}{}", std::env::consts::EXE_SUFFIX);
-        prepare_files(id, root.join(bin).join(executable), root.join("Resources/frontend"))
+        let module = prepare_files(id, root.join(bin).join(executable), root.join("Resources/frontend"))?;
+        if module.description.version != expected {
+            return Err("模块程序声明版本与安装清单不一致".into());
+        }
+        Ok(module)
     }
 
     fn validate_update(current: &ModuleDescription, candidate: &ModuleDescription) -> Result<(), String> {
@@ -2044,14 +2093,22 @@ mod modules {
     }
 
     fn configured_module(base: &PreparedModule) -> Result<Option<Arc<PreparedModule>>, String> {
-        let directory = public_packages(&base.description.id)?;
-        if !directory.exists() { return Ok(None); }
-        let directory_handle = private::Directory::open(&directory, false)?;
+        configured_package(base, &public_packages(&base.description.id)?)
+    }
+
+    fn configured_package(base: &PreparedModule, directory: &Path) -> Result<Option<Arc<PreparedModule>>, String> {
+        if !directory.try_exists().map_err(|error| error.to_string())? { return Ok(None); }
+        let directory_handle = private::Directory::open(directory, false)?;
         let Some(file) = directory_handle.open_file("current")? else { return Ok(None); };
         let mut version = String::new();
         std::io::Read::read_to_string(&mut std::io::Read::take(file, 81), &mut version).map_err(|error| error.to_string())?;
-        let path = package_path(&directory, &base.description.id, version.trim())?;
-        let module = prepare_package(&path, &base.description.id)?;
+        let selection = version.trim();
+        let path = package_path(directory, &base.description.id, selection)?;
+        let software_version = selection.split_once('-').ok_or("模块版本标识无效")?.0;
+        if base.require_newer(software_version).is_err() {
+            return Ok(None);
+        }
+        let module = prepare_package(&path, &base.description.id, selection)?;
         validate_update(&base.description, &module.description)?;
         Ok(Some(Arc::new(module)))
     }
@@ -2075,10 +2132,41 @@ mod modules {
         }
     }
 
+    #[derive(serde::Deserialize)]
+    struct BundledVersion {
+        id: String,
+        group: String,
+        version: String,
+    }
+
+    fn bundled_versions() -> Result<BTreeMap<String, String>, String> {
+        let Some(path) = std::env::var_os("ONSTATE_BUNDLE_VERSIONS").map(PathBuf::from) else {
+            return Ok(BTreeMap::new());
+        };
+        let parent = path.parent().ok_or("整包模块版本目录无效")?;
+        let directory = private::Directory::open(parent, false)?;
+        let name = path.file_name().and_then(std::ffi::OsStr::to_str).ok_or("整包模块版本目录无效")?;
+        let file = directory.open_file(name)?.ok_or("缺少整包模块版本目录")?;
+        let rows: Vec<BundledVersion> = serde_json::from_reader(file.take(65537))
+            .map_err(|error| format!("整包模块版本目录无效：{error}"))?;
+        let mut versions = BTreeMap::new();
+        for row in rows.into_iter().filter(|row| row.group == "onstate") {
+            compare_package_versions(&row.version, &row.version)?;
+            if !valid_id(&row.id) || versions.insert(row.id, row.version).is_some() {
+                return Err("整包模块版本目录的模块标识无效".into());
+            }
+        }
+        if versions.is_empty() {
+            return Err("整包模块版本目录缺少链上中国模块".into());
+        }
+        Ok(versions)
+    }
+
     #[derive(Default)]
     struct ModuleSources {
         installed: Option<PathBuf>,
         bundled: Option<PathBuf>,
+        bundled_version: Option<String>,
     }
 
     impl ModuleSources {
@@ -2092,44 +2180,28 @@ mod modules {
             };
             let installed = self.installed.and_then(prepare);
             let bundled = self.bundled.and_then(prepare);
-            match (installed, bundled) {
-                (Some(installed), Some(bundled)) => {
-                    if compare_module_versions(
-                        &installed.description.version,
-                        &bundled.description.version,
-                    )
-                    .is_gt()
-                    {
-                        Some(installed)
-                    } else {
-                        Some(bundled)
-                    }
-                }
-                (installed, bundled) => installed.or(bundled),
-            }
+            let floor = self.bundled_version.or_else(|| bundled.as_ref().map(|module| module.description.version.clone()));
+            let bundled = bundled.filter(|module| floor.as_deref() == Some(&module.description.version));
+            let installed = installed.filter(|module| floor.as_ref().is_none_or(|version| {
+                compare_package_versions(&module.description.version, version).is_ok_and(|order| order.is_gt())
+            }));
+            let mut selected = installed.or(bundled)?;
+            selected.bundled_version = floor;
+            Some(selected)
         }
-    }
-
-    fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
-        // Descriptions allow decimal components of any length. Compare numerically
-        // without overflowing or letting leading zeroes influence the result.
-        fn components(version: &str) -> impl Iterator<Item = (usize, &str)> {
-            version.split('.').map(|part| {
-                let digits = part.trim_start_matches('0');
-                (digits.len(), digits)
-            })
-        }
-        components(left).cmp(components(right))
     }
 
     fn module_sources(
         directory: &Path,
         bundle: Option<&Path>,
+        versions: &BTreeMap<String, String>,
     ) -> Result<BTreeMap<std::ffi::OsString, ModuleSources>, String> {
         let mut sources = BTreeMap::<_, ModuleSources>::new();
-        for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            sources.entry(entry.file_name()).or_default().installed = Some(entry.path());
+        if directory.try_exists().map_err(|e| e.to_string())? {
+            for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
+                let entry = entry.map_err(|e| e.to_string())?;
+                sources.entry(entry.file_name()).or_default().installed = Some(entry.path());
+            }
         }
         if let Some(bundle) = bundle {
             let bundle = separate_module_bundle(directory, bundle)?;
@@ -2137,6 +2209,9 @@ mod modules {
                 let entry = entry.map_err(|e| e.to_string())?;
                 sources.entry(entry.file_name()).or_default().bundled = Some(entry.path());
             }
+        }
+        for (id, sources) in &mut sources {
+            sources.bundled_version = id.to_str().and_then(|id| versions.get(id)).cloned();
         }
         Ok(sources)
     }
@@ -2348,14 +2423,18 @@ mod modules {
         if !valid_id(id) {
             return Err("invalid module id".into());
         }
-        let executable = module_directory()?
-            .join(id)
-            .join(format!("onstate-{id}{}", std::env::consts::EXE_SUFFIX));
-        let description = read_description(&executable)?;
-        validate_description(&description)?;
-        if description.id != id {
-            return Err("module identity mismatch".into());
-        }
+        let directory = module_directory()?;
+        let bundle = std::env::var_os("ONSTATE_BUNDLE_DIR").map(PathBuf::from);
+        let versions = bundled_versions()?;
+        let base = module_sources(&directory, bundle.as_deref(), &versions)?
+            .remove(std::ffi::OsStr::new(id))
+            .and_then(ModuleSources::prepare)
+            .ok_or("module maintenance executable unavailable")?;
+        let active = configured_module(&base).unwrap_or_else(|error| {
+            tracing::warn!(module = id, %error, "independent module ignored");
+            None
+        });
+        let executable = &active.as_deref().unwrap_or(&base).executable;
         let status = Command::new(executable)
             .arg(command)
             .env("DATABASE_URL", database_url)

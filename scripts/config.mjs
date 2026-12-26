@@ -131,3 +131,333 @@ export async function describeAction({flow,platform,inputs={}}){
  }
  throw Error('本产品未声明该流程：'+flow+'·'+platform);
 }
+
+// One remote, fast-forward-only Git ref per module. Commit messages carry the
+// ledger, and the original source tree is reused without changing any files.
+export function moduleVersionParts(version) {
+  if (typeof version !== 'string' || !/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]?)\.(0|[1-9][0-9]?)$/u.test(version)) {
+    throw Error('模块版本必须使用三段百进制数字');
+  }
+  return version.split('.').map(BigInt);
+}
+
+export function compareModuleVersions(left, right) {
+  const a = moduleVersionParts(left), b = moduleVersionParts(right);
+  for (let i = 0; i < 3; i++) {
+    if (a[i] !== b[i]) return a[i] > b[i] ? 1 : -1;
+  }
+  return 0;
+}
+
+export function nextModuleVersion(value) {
+  const parts = moduleVersionParts(value);
+  parts[2] += 1n;
+  for (let i = 2; i > 0; i--) {
+    if (parts[i] === 100n) {
+      parts[i] = 0n;
+      parts[i - 1] += 1n;
+    }
+  }
+  return parts.join('.');
+}
+
+const moduleLedgerPrefix = 'CitizenChain module versions v1\n';
+const sourcePattern = /^[a-f0-9]{40}$/u;
+const localRunPattern = /^[a-f0-9]{32}$/u;
+const cloudRunPattern = /^cloud-([1-9][0-9]*)-([1-9][0-9]*)$/u;
+
+function checkVersionOwner(owner) {
+  if (!localRunPattern.test(owner) && !cloudRunPattern.test(owner)) throw Error('模块版本任务标识无效');
+}
+
+export function moduleVersionTransition(state, request) {
+  const {id, operation, owner, source} = request;
+  const declaration = moduleRelease(id);
+  checkVersionOwner(owner);
+  if (source != null && !sourcePattern.test(source)) throw Error('模块构建源码标识无效');
+  state ??= {id, confirmed: [], pending: null};
+  if (state.id !== id) throw Error('模块版本记录归属错误');
+
+  const run = operation === 'reserve' && cloudRunPattern.exec(owner)?.[1];
+  const done = state.confirmed.find(record => record.owner === owner
+    || (run && cloudRunPattern.exec(record.owner)?.[1] === run));
+  if (done) return {state, record: done, committed: true};
+  let pending = state.pending;
+  if (operation === 'reserve') {
+    if (pending?.owner === owner) return {state, record: pending};
+    if (pending) throw Error('同一模块已有候选版本，须先核对原任务');
+    const versions = [declaration.version, ...(request.baselines ?? []), ...state.confirmed.map(record => record.version)];
+    const highest = versions.reduce((a, b) => compareModuleVersions(a, b) >= 0 ? a : b);
+    pending = {owner, version: nextModuleVersion(highest), source: source ?? null, phase: 'reserved'};
+    return {state: {...state, pending}, record: pending};
+  }
+  if (pending?.owner !== owner) {
+    if (operation === 'release') return {state};
+    throw Error('模块候选已失效或属于其他任务');
+  }
+  if (operation === 'handoff') {
+    if (pending.phase === 'handoff') return {state, record: pending};
+    pending = {...pending, phase: 'handoff'};
+    return {state: {...state, pending}, record: pending};
+  }
+  if (operation === 'release') {
+    if (pending.phase === 'handoff' && request.provenFailure !== true) {
+      throw Error('模块已交付，须先核对安装或发布结果');
+    }
+    return {state: {...state, pending: null}};
+  }
+  if (operation === 'confirm' && pending.phase === 'handoff') {
+    const record = {owner, version: pending.version, source: source === pending.source ? pending.source : null};
+    return {state: {...state, confirmed: [...state.confirmed, record], pending: null}, record, committed: true};
+  }
+  throw Error('模块版本记账操作与当前阶段不符');
+}
+
+export function bundledModuleVersions(records, includesSource) {
+  const versions = {};
+  for (const id of moduleIds) {
+    let version = moduleRelease(id).version;
+    for (const record of records[id]?.confirmed ?? []) {
+      if (record.source && compareModuleVersions(record.version, version) > 0 && includesSource(record.source)) {
+        version = record.version;
+      }
+    }
+    versions[id] = version;
+  }
+  return versions;
+}
+
+export function moduleVersionGitHub(token, fetcher = fetch) {
+  const repository = 'https://api.github.com/repos/' + product.repository;
+  const headers = {
+    accept: 'application/vnd.github+json',
+    ...(token ? {authorization: 'Bearer ' + token} : {}),
+    'x-github-api-version': '2022-11-28',
+  };
+  return async (path, method = 'GET', body) => {
+    const response = await fetcher(repository + path, {
+      method, headers: body ? {...headers, 'content-type': 'application/json'} : headers,
+      body: body && JSON.stringify(body), redirect: 'error', signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok && response.status !== 404 && response.status !== 409 && response.status !== 422) {
+      throw Error('GitHub 模块版本记录操作失败（HTTP ' + response.status + '）');
+    }
+    return {status: response.status, value: response.status === 204 ? null : await response.json()};
+  };
+}
+
+export function moduleVersionStore(api) {
+  const ref = id => 'heads/module-versions/' + moduleRelease(id).id;
+  async function read(id) {
+    const result = await api('/git/ref/' + ref(id));
+    if (result.status === 404) return {};
+    if (result.status !== 200) throw Error('模块版本引用不可读');
+    const sha = result.value.object?.sha;
+    if (!sourcePattern.test(sha)) throw Error('模块版本引用无效');
+    const {status, value} = await api('/git/commits/' + sha);
+    if (status !== 200 || !value.message.startsWith(moduleLedgerPrefix) || !sourcePattern.test(value.tree?.sha)) {
+      throw Error('模块版本记录无效');
+    }
+    const state = JSON.parse(value.message.slice(moduleLedgerPrefix.length));
+    if (state.id !== id || !Array.isArray(state.confirmed)) throw Error('模块版本记录归属错误');
+    return {sha, tree: value.tree.sha, state};
+  }
+  async function write(id, old, state) {
+    let tree = old.tree;
+    let parent = old.sha;
+    if (!tree) {
+      // Initialization uses a remote object even when the local source commit has not been pushed.
+      const head = await api('/git/ref/heads/main');
+      if (head.status !== 200 || !sourcePattern.test(head.value.object?.sha)) throw Error('缺少公民链 main 源码提交');
+      parent = head.value.object.sha;
+      const {status, value} = await api('/git/commits/' + parent);
+      if (status !== 200 || !sourcePattern.test(value.tree?.sha)) throw Error('缺少模块版本记录的初始源码树');
+      tree = value.tree.sha;
+    }
+    const commit = await api('/git/commits', 'POST', {
+      message: moduleLedgerPrefix + JSON.stringify(state), tree, parents: [parent],
+      author: {name: 'CitizenChain module versions', email: 'actions@users.noreply.github.com'},
+    });
+    if (commit.status !== 201 || !sourcePattern.test(commit.value.sha)) throw Error('无法建立模块版本事务');
+    const next = commit.value.sha;
+    // No force. Two different commits with the same parent cannot both advance the ref.
+    const update = old.sha
+      ? await api('/git/refs/' + ref(id), 'PATCH', {sha: next, force: false})
+      : await api('/git/refs', 'POST', {ref: 'refs/' + ref(id), sha: next});
+    if (update.status === 200 || update.status === 201) return true;
+    if (update.status === 409 || update.status === 422) {
+      if ((await read(id)).sha !== old.sha) return false;
+    }
+    throw Error('模块版本引用无法推进（HTTP ' + update.status + '）');
+  }
+  async function apply(request) {
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const old = await read(request.id);
+      const outcome = moduleVersionTransition(old.state, request);
+      if (outcome.state === old.state || (!old.state && !outcome.state.pending && !outcome.state.confirmed.length)) {
+        return outcome;
+      }
+      if (await write(request.id, old, outcome.state)) return outcome;
+    }
+    throw Error('模块版本记录已被其他任务修改，请重试');
+  }
+  return {read, apply};
+}
+
+function moduleReleaseProof(release) {
+  const lines = release.body?.split('\n').filter(line => line.startsWith('<!-- automation:') && line.endsWith(' -->')) ?? [];
+  if (lines.length !== 1) return null;
+  try { return JSON.parse(lines[0].slice('<!-- automation:'.length, -4)); } catch { return null; }
+}
+
+async function officialModuleVersions(api, id) {
+  const versions = [];
+  for (let page = 1; ; page++) {
+    const {status, value} = await api('/releases?per_page=100&page=' + page);
+    if (status !== 200 || !Array.isArray(value)) throw Error('无法核对已有模块正式版本');
+    for (const release of value) {
+      const proof = moduleReleaseProof(release);
+      if (!release.draft && !release.prerelease && proof?.module_id === id && proof.workflow === '.github/workflows/modules.yml'
+          && proof.repository === product.repository && proof.tag === release.tag_name
+          && release.tag_name === moduleRelease(id).title + '·全平台·v' + proof.version) {
+        moduleVersionParts(proof.version);
+        versions.push(proof.version);
+      }
+    }
+    if (value.length < 100) return versions;
+  }
+}
+
+export function verifyModuleReleaseReceipt(release, id, pending, sha) {
+  const match = cloudRunPattern.exec(pending.owner);
+  const proof = moduleReleaseProof(release);
+  if (!match || !proof || proof.schema !== 2 || proof.interface !== 2 || proof.repository !== product.repository
+      || proof.workflow !== '.github/workflows/modules.yml' || proof.module_id !== id || proof.tag !== release.tag_name
+      || String(proof.run_id) !== match[1] || String(proof.run_attempt) !== match[2] || proof.version !== pending.version
+      || proof.source_sha !== pending.source || release.target_commitish !== pending.source) return false;
+  if (release.draft || release.prerelease || sha !== pending.source) return false;
+  const targets = ['macos', 'windows', 'linux-arm', 'linux-amd'];
+  if (proof.assets?.length !== targets.length || release.assets?.length !== targets.length) return false;
+  return targets.every(target => {
+    const entry = proof.assets.find(asset => asset.target === target);
+    const name = id + '-' + target + '-v' + pending.version + '.tar.gz';
+    const actual = release.assets.find(asset => asset.name === name);
+    return entry?.name === name && actual?.size === entry.size && entry.size > 0
+      && /^[a-f0-9]{64}$/u.test(entry.sha256) && actual.digest === 'sha256:' + entry.sha256;
+  });
+}
+
+async function reconcileModuleRelease(api, store, id, pending, publishDraft) {
+  if (pending.phase === 'reserved' && !publishDraft) {
+    return store.apply({id, operation: 'release', owner: pending.owner});
+  }
+  const tag = moduleRelease(id).title + '·全平台·v' + pending.version;
+  const encoded = encodeURIComponent(tag);
+  let {status, value} = await api('/releases/tags/' + encoded);
+  // The tag endpoint can omit drafts. Locate them by exact tag before releasing a reservation.
+  if (status === 404) {
+    for (let page = 1; ; page++) {
+      const list = await api('/releases?per_page=100&page=' + page);
+      if (list.status !== 200 || !Array.isArray(list.value)) throw Error('无法核对模块发布回执');
+      value = list.value.find(release => release.tag_name === tag);
+      if (value) { status = 200; break; }
+      if (list.value.length < 100) break;
+    }
+  }
+  if (status === 200 && !value.draft) {
+    const ref = await api('/git/ref/tags/' + encoded);
+    if (ref.status !== 200 || ref.value.object?.type !== 'commit'
+        || !verifyModuleReleaseReceipt(value, id, pending, ref.value.object.sha)) {
+      throw Error('正式版回执尚不能核验，保留候选号');
+    }
+    return store.apply({id, operation: 'confirm', owner: pending.owner, source: pending.source});
+  }
+  if (status !== 200 && (publishDraft || status !== 404)) throw Error('模块发布结果尚未确认，保留候选号');
+  if (status === 200) {
+    const proof = moduleReleaseProof(value), match = cloudRunPattern.exec(pending.owner);
+    if (proof?.repository !== product.repository || proof.workflow !== '.github/workflows/modules.yml'
+        || proof.tag !== tag || proof.module_id !== id || proof.source_sha !== pending.source
+        || proof.version !== pending.version || String(proof.run_id) !== match[1] || String(proof.run_attempt) !== match[2]) {
+      throw Error('候选草稿归属不明，保留候选号');
+    }
+    if (publishDraft) {
+      if (!verifyModuleReleaseReceipt({...value, draft: false}, id, pending, pending.source)) {
+        throw Error('模块发布草稿的四平台附件未通过核验');
+      }
+      const finalized = await api('/releases/' + value.id, 'PATCH', {draft: false, make_latest: 'false'});
+      if (finalized.status !== 200) throw Error('模块正式发布待核对，保留候选号');
+      const formal = await api('/releases/' + value.id);
+      const tagRef = await api('/git/ref/tags/' + encoded);
+      if (formal.status !== 200 || tagRef.status !== 200 || tagRef.value.object?.type !== 'commit'
+          || !verifyModuleReleaseReceipt(formal.value, id, pending, tagRef.value.object.sha)) {
+        throw Error('模块正式发布回执待核对，保留候选号');
+      }
+      return store.apply({id, operation: 'confirm', owner: pending.owner, source: pending.source});
+    }
+    const tagRef = await api('/git/ref/tags/' + encoded);
+    if (tagRef.status !== 404) {
+      if (tagRef.status !== 200 || tagRef.value.object?.type !== 'commit' || tagRef.value.object.sha !== pending.source
+          || (await api('/git/refs/tags/' + encoded, 'DELETE')).status !== 204) {
+        throw Error('模块失败草稿的标签清理未确认');
+      }
+    }
+    if ((await api('/releases/' + value.id, 'DELETE')).status !== 204) throw Error('模块失败草稿清理未确认');
+  }
+  // A create-release attempt can leave a tag even when its draft is missing.
+  // Only release the number if there is no remaining tag to collide with a retry.
+  if ((await api('/git/ref/tags/' + encoded)).status !== 404) throw Error('模块候选标签仍存在，保留候选号');
+  return store.apply({id, operation: 'release', owner: pending.owner, provenFailure: true});
+}
+
+export async function moduleVersionCommand(request, token, fetcher = fetch) {
+  if (!token) throw Error('缺少公民链模块版本记录授权');
+  const {id, operation, owner} = request;
+  moduleRelease(id);
+  const api = moduleVersionGitHub(token, fetcher), store = moduleVersionStore(api);
+  if (operation === 'inspect') return (await store.read(id)).state?.pending ?? null;
+  checkVersionOwner(owner);
+  if (operation === 'settle-cloud') {
+    const state = (await store.read(id)).state;
+    if (state?.pending?.owner === owner && cloudRunPattern.test(owner)) {
+      return reconcileModuleRelease(api, store, id, state.pending, request.publishDraft);
+    }
+    const record = state?.confirmed.find(record => record.owner === owner);
+    if (request.publishDraft && !record) throw Error('模块发布候选记录不一致');
+    return {record, committed: Boolean(record)};
+  }
+  if (operation === 'reserve') {
+    const run = cloudRunPattern.exec(owner)?.[1];
+    const previousSuccess = state => run && state?.confirmed
+      .find(record => cloudRunPattern.exec(record.owner)?.[1] === run);
+    const previous = (await store.read(id)).state;
+    let already = previousSuccess(previous);
+    if (already) return {record: already, committed: true};
+    const pending = previous?.pending;
+    const match = pending && cloudRunPattern.exec(pending.owner);
+    if (match && pending.owner !== owner) {
+      const prior = await api('/actions/runs/' + match[1] + '/attempts/' + match[2]);
+      if (prior.status === 200 && prior.value.status === 'completed' && prior.value.path === '.github/workflows/modules.yml'
+          && prior.value.head_sha === pending.source && prior.value.display_title === '公民链模块·' + id) {
+        const reconciled = await reconcileModuleRelease(api, store, id, pending, false);
+        already = previousSuccess(reconciled.state ?? (await store.read(id)).state);
+        if (already) return {record: already, committed: true};
+      }
+    }
+    request.baselines = [...(request.baselines ?? []), ...await officialModuleVersions(api, id)];
+  }
+  const {record, committed} = await store.apply(request);
+  return {record, committed};
+}
+
+if (import.meta.main && process.argv[2] === 'module-version') {
+  const request = JSON.parse(readFileSync(0, 'utf8'));
+  const token = request.token ?? process.env.GH_TOKEN;
+  delete request.token;
+  try {
+    const result = await moduleVersionCommand(request, token);
+    console.log(JSON.stringify(result));
+  } catch (error) {
+    console.error('Error: ' + error.message);
+    process.exitCode = 1;
+  }
+}

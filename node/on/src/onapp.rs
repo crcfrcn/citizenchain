@@ -122,7 +122,7 @@ pub(crate) fn module(root: &Path, id: &str) -> Result<Module, String> {
 }
 
 fn command(app: &AppHandle, root: &Path, data: &Path, module: &Module) -> Result<Command, String> {
-    let installed = active_package(&packages(data, &module.id), root, module)?;
+    let installed = active_package(app, &packages(data, &module.id), root, module)?;
     application_command(app, root, data, module, installed.as_deref())
 }
 
@@ -204,17 +204,14 @@ fn worker_command(app: &AppHandle, root: &Path, data: &Path, package: Option<&Pa
     Ok(command)
 }
 
-fn active_worker(data: &Path) -> Result<Option<PathBuf>, String> {
-    let root = packages(data, "onapp");
-    nodecontrol::module::active(&root, "onapp")?.map(|(version, _)| {
-        nodecontrol::module::candidate(&root, "onapp", &version)
-    }).transpose()
+fn active_worker(app: &AppHandle, data: &Path) -> Result<Option<PathBuf>, String> {
+    crate::on::active_module_package(app, &packages(data, "onapp"), "onapp")
 }
 
 fn ensure_worker(app: &AppHandle, root: &Path, data: &Path, epoch: u64) -> Result<(), String> {
     PLATFORM_PROCESS.lock().map_err(|_| "无法获取链上应用公共宿主")?.ensure(
         PLATFORM, || {
-            let package = active_worker(data)?;
+            let package = active_worker(app, data)?;
             worker_command(app, root, data, package.as_deref())
         }, PLATFORM_TIMEOUT, || crate::on::current(epoch),
     )
@@ -223,9 +220,10 @@ fn ensure_worker(app: &AppHandle, root: &Path, data: &Path, epoch: u64) -> Resul
 fn install_worker(app: &AppHandle, data: &Path, version: &str, epoch: u64) -> Result<(), String> {
     let root = bundled(app)?;
     let directory = packages(data, "onapp");
+    crate::on::require_newer_module(app, "onapp", version)?;
     let candidate = nodecontrol::module::candidate(&directory, "onapp", version)?;
     let mut worker = PLATFORM_PROCESS.lock().map_err(|_| "无法获取链上应用公共宿主")?;
-    let previous = active_worker(data)?;
+    let previous = active_worker(app, data)?;
     worker.replace(
         PLATFORM, worker_command(app, &root, data, Some(&candidate))?,
         worker_command(app, &root, data, previous.as_deref())?, PLATFORM_TIMEOUT, STOP_TIMEOUT,
@@ -627,10 +625,12 @@ fn verify_package(path: &Path, root: &Path, entry: &Module) -> Result<(), String
     Ok(())
 }
 
-fn active_package(packages: &Path, root: &Path, entry: &Module) -> Result<Option<PathBuf>, String> {
-    let Some((version, _)) = nodecontrol::module::active(packages, &entry.id)? else { return Ok(None); };
-    let path = nodecontrol::module::candidate(packages, &entry.id, &version)?;
-    verify_package(&path, root, entry)?;
+fn active_package(app: &AppHandle, packages: &Path, root: &Path, entry: &Module) -> Result<Option<PathBuf>, String> {
+    let Some(path) = crate::on::active_module_package(app, packages, &entry.id)? else { return Ok(None); };
+    if let Err(error) = verify_package(&path, root, entry) {
+        eprintln!("[链上应用] {} 独立包合同校验失败，使用内置包：{error}", entry.id);
+        return Ok(None);
+    }
     Ok(Some(path))
 }
 
@@ -645,14 +645,15 @@ pub(crate) fn install_package(app: &AppHandle, id: &str, request: &str) -> Resul
     }
     let root = bundled(app)?;
     let entry = module(&root, id)?;
-    ensure_platform(app, &root, &data, epoch)?;
     let packages = packages(&data, id);
     let version = version_dir(request)?;
+    crate::on::require_newer_module(app, id, version)?;
     let path = nodecontrol::module::candidate(&packages, id, version)?;
     verify_package(&path, &root, &entry)?;
+    ensure_platform(app, &root, &data, epoch)?;
     let process = module_process(id)?;
     let mut apps = process.lock().map_err(|_| "无法锁定模块进程")?;
-    let previous = active_package(&packages, &root, &entry)?;
+    let previous = active_package(app, &packages, &root, &entry)?;
     if previous.as_deref() == Some(path.as_path()) {
         apps.ensure(
             id,

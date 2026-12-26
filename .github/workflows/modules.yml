@@ -17,9 +17,12 @@ jobs:
   version:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
+    permissions: {contents: write, actions: read}
     outputs:
       number: ${{ steps.version.outputs.number }}
       title: ${{ steps.version.outputs.title }}
+      owner: ${{ steps.version.outputs.owner }}
+      replayed: ${{ steps.version.outputs.replayed }}
     steps:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
         with: {ref: "${{ github.sha }}", persist-credentials: false}
@@ -28,40 +31,48 @@ jobs:
       - id: version
         env:
           MODULE_ID: ${{ inputs.module }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           node --input-type=module -e '
-            import {moduleRelease} from "./scripts/config.mjs";
-            const {version,title}=moduleRelease(process.env.MODULE_ID);
-            console.log("number="+version+"\ntitle="+title);
+            import {moduleRelease,moduleVersionCommand} from "./scripts/config.mjs";
+            const {MODULE_ID:id,GITHUB_RUN_ID:run,GITHUB_RUN_ATTEMPT:attempt,GITHUB_SHA:source,GH_TOKEN}=process.env;
+            const {record,committed}=await moduleVersionCommand({id,owner:"cloud-"+run+"-"+attempt,source,operation:"reserve"},GH_TOKEN);
+            if (!record) throw Error("缺少本轮模块版本预留");
+            console.log("number="+record.version+"\ntitle="+moduleRelease(id).title
+              +"\nowner="+record.owner+"\nreplayed="+Boolean(committed));
           ' >> "$GITHUB_OUTPUT"
   macos:
     needs: version
+    if: needs.version.outputs.replayed != 'true'
     # 平台工作流包含旧整包发布权限，复用时仅执行它的只读模块构建作业。
     permissions: {contents: write, actions: write}
     uses: ./.github/workflows/macos.yml
-    with: {module: "${{ inputs.module }}", version: "${{ needs.version.outputs.number }}"}
+    with: {module: "${{ inputs.module }}", version: "${{ needs.version.outputs.number }}", version_owner: "${{ needs.version.outputs.owner }}"}
     secrets:
       APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
   windows:
     needs: version
+    if: needs.version.outputs.replayed != 'true'
     # 平台工作流包含旧整包发布权限，复用时仅执行它的只读模块构建作业。
     permissions: {contents: write, actions: write}
     uses: ./.github/workflows/windows.yml
-    with: {module: "${{ inputs.module }}", version: "${{ needs.version.outputs.number }}"}
+    with: {module: "${{ inputs.module }}", version: "${{ needs.version.outputs.number }}", version_owner: "${{ needs.version.outputs.owner }}"}
   linuxarm:
     needs: version
+    if: needs.version.outputs.replayed != 'true'
     # 平台工作流包含旧整包发布权限，复用时仅执行它的只读模块构建作业。
     permissions: {contents: write, actions: write}
     uses: ./.github/workflows/linuxarm.yml
-    with: {module: "${{ inputs.module }}", version: "${{ needs.version.outputs.number }}"}
+    with: {module: "${{ inputs.module }}", version: "${{ needs.version.outputs.number }}", version_owner: "${{ needs.version.outputs.owner }}"}
   linuxamd:
     needs: version
+    if: needs.version.outputs.replayed != 'true'
     # 平台工作流包含旧整包发布权限，复用时仅执行它的只读模块构建作业。
     permissions: {contents: write, actions: write}
     uses: ./.github/workflows/linuxamd.yml
-    with: {module: "${{ inputs.module }}", version: "${{ needs.version.outputs.number }}"}
+    with: {module: "${{ inputs.module }}", version: "${{ needs.version.outputs.number }}", version_owner: "${{ needs.version.outputs.owner }}"}
   publish:
     needs: [version, macos, windows, linuxarm, linuxamd]
     runs-on: ubuntu-24.04
@@ -73,11 +84,15 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {ref: "${{ github.sha }}", persist-credentials: false}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: {node-version: '25.2.1'}
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           pattern: "module-${{ inputs.module }}-*"
           path: "${{ runner.temp }}/modules"
-      - name: 核对四个附件并发布同一个正式版本
+      - name: 核对四个附件并交付同版本草稿
         run: |
           set -euo pipefail
           tag="$MODULE_TITLE·全平台·v$MODULE_VERSION"
@@ -96,35 +111,46 @@ jobs:
           body="<!-- automation:$proof -->"
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name' > "$RUNNER_TEMP/module-release-tags"
           if grep -Fx -- "$tag" "$RUNNER_TEMP/module-release-tags"; then
-            echo '模块版本已有正式版或草稿，请先更新模块自己的版本号。' >&2
+            echo '模块候选号已有正式版或草稿，须先核对原任务。' >&2
             exit 1
           fi
+          jq -cn --arg id "$MODULE_ID" --arg owner "cloud-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"             '{id:$id,owner:$owner,operation:"handoff"}' | node scripts/config.mjs module-version
           gh release create "$tag" --target "$GITHUB_SHA" --title "$tag" --notes "$body" --draft --latest=false
-          cleanup() {
-            if [ "$(gh release view "$tag" --json isDraft --jq '.isDraft')" = true ]; then
-              gh release delete "$tag" --yes
-            fi
-          }
-          trap cleanup EXIT
           gh release upload "$tag" "${files[@]}"
           release=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq ".[] | select(.body == $(jq -n --arg body "$body" '$body'))")
           jq -e --argjson proof "$proof" '[.assets[] | {name,size,sha256:(.digest|sub("^sha256:";""))}] | sort_by(.name) == ($proof.assets|map(del(.target))|sort_by(.name))' <<<"$release"
-          gh release edit "$tag" --draft=false --latest=false
-          encoded=$(jq -rn --arg tag "$tag" '$tag|@uri')
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$encoded" --jq '.object | select(.type == "commit").sha' | grep -Fx "$GITHUB_SHA"
-          gh release view "$tag" --json isDraft,isPrerelease,body | jq -e --arg body "$body" '.body == $body and .isDraft == false and .isPrerelease == false'
-          trap - EXIT
 
+  settle:
+    if: ${{ always() && github.ref == 'refs/heads/main' && needs.version.result == 'success' && needs.version.outputs.replayed != 'true' }}
+    needs: [version, publish]
+    runs-on: ubuntu-24.04
+    permissions: {contents: write, actions: read}
+    env:
+      MODULE_ID: ${{ inputs.module }}
+      GH_TOKEN: ${{ github.token }}
+      PUBLISH_RESULT: ${{ needs.publish.result }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with: {ref: "${{ github.sha }}", persist-credentials: false}
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with: {node-version: '25.2.1'}
+      - name: 正式发布并确认或释放候选号
+        run: |
+          set -euo pipefail
+          jq -cn --arg id "$MODULE_ID" --arg owner "cloud-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --arg result "$PUBLISH_RESULT" \
+            '{id:$id,owner:$owner,operation:"settle-cloud",publishDraft:($result=="success")}' | node scripts/config.mjs module-version
 
   # 塔塔第28条：按模块保留最近成功1条、失败1条，清理已完成历史并回读。
   cleanup:
     if: ${{ always() && github.ref == 'refs/heads/main' }}
-    needs: [version, macos, windows, linuxarm, linuxamd, publish]
+    needs: [version, macos, windows, linuxarm, linuxamd, publish, settle]
+    continue-on-error: true
     runs-on: ubuntu-24.04
     permissions: {contents: write, actions: write}
     env:
       MODULE_ID: ${{ inputs.module }}
-      RESULTS: "${{ needs.version.result }} ${{ needs.macos.result }} ${{ needs.windows.result }} ${{ needs.linuxarm.result }} ${{ needs.linuxamd.result }} ${{ needs.publish.result }}"
+      REPLAYED: ${{ needs.version.outputs.replayed }}
+      RESULTS: "${{ needs.version.result }} ${{ needs.macos.result }} ${{ needs.windows.result }} ${{ needs.linuxarm.result }} ${{ needs.linuxamd.result }} ${{ needs.publish.result }} ${{ needs.settle.result }}"
     steps:
       - uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
         with:
@@ -140,10 +166,10 @@ jobs:
             if(!belongs(current)||current.head_sha!==context.sha||current.run_attempt!==Number(process.env.GITHUB_RUN_ATTEMPT))
               throw Error('本轮模块Run身份变化');
             const jobs=process.env.RESULTS.split(' ');
-            if(jobs.length!==6||jobs.some(value=>!['success','failure','skipped','cancelled'].includes(value)))
+            if(jobs.length!==7||jobs.some(value=>!['success','failure','skipped','cancelled'].includes(value)))
               throw Error('模块作业结果无效');
             const result=run=>run.id===current.id && run.status!=='completed'
-              ? jobs.every(value=>value==='success')?'success':'failure'
+              ? (process.env.REPLAYED==='true'||jobs.every(value=>value==='success'))?'success':'failure'
               : run.conclusion==='success'?'success':'failure';
             const completed=(await rows()).filter(run=>belongs(run)&&run.status==='completed'&&run.id!==current.id);
             const ordered=[...completed,current].sort((a,b)=>b.run_number-a.run_number||b.id-a.id);

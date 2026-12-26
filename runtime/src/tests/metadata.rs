@@ -178,8 +178,9 @@ fn institution_call(name: &str) -> RuntimeCall {
                     actor_role_code: role.to_vec().try_into().unwrap(),
                 }
             } else if name.starts_with("update_") {
+                let (actor, role) = registry_registration_actor(private);
                 $module::Call::<Runtime>::update_institution {
-                    cid_number: cid.as_bytes().to_vec().try_into().unwrap(),
+                    cid_number: registry_registration_target(private).into_bytes().try_into().unwrap(),
                     full_name: INSTITUTION_NAMES[0]
                         .1
                         .as_bytes()
@@ -216,8 +217,8 @@ fn institution_call(name: &str) -> RuntimeCall {
                         .to_vec()
                         .try_into()
                         .unwrap(),
-                    actor_cid_number: b"ZS001-FRG07-249474503-2026".to_vec(),
-                    actor_role_code: b"RCHAIR".to_vec(),
+                    actor_cid_number: actor.into_bytes(),
+                    actor_role_code: role.to_vec(),
                 }
             } else if name.starts_with("configure_") {
                 let is_policy = name.ends_with("_policy");
@@ -337,19 +338,11 @@ fn encode_calls(value: &mut Value) {
                 .into_iter()
                 .map(|(key, value)| (key.into(), json!(value)))
                 .collect();
-            fields.insert(
-                "cid_number".into(),
-                json!(if pallet == 30 {
-                    "LN001-CGOV0-944805165-2026"
-                } else {
-                    "LN001-CCOR0-944805165-2026"
-                }),
-            );
-            fields.insert(
-                "actor_cid_number".into(),
-                json!("ZS001-FRG07-249474503-2026"),
-            );
-            fields.insert("actor_role_code".into(), json!("RCHAIR"));
+            let private = pallet == 31;
+            let (actor, role) = registry_registration_actor(private);
+            fields.insert("cid_number".into(), json!(registry_registration_target(private)));
+            fields.insert("actor_cid_number".into(), json!(actor));
+            fields.insert("actor_role_code".into(), json!(std::str::from_utf8(role).unwrap()));
             json!({"name": name, "pallet_index": pallet, "call_index": 1, "fields": fields})
         })
         .collect(),

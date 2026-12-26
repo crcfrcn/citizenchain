@@ -120,6 +120,31 @@ pub(crate) fn default_modules(app: &AppHandle) -> Result<BTreeSet<String>, Strin
     Ok(settings(&national_data_dir(app)?.join("onapp.json"))?.autostart)
 }
 
+pub(crate) fn bundled_module(app: &tauri::AppHandle, id: &str) -> Result<nodecontrol::module::Module, String> {
+    nodecontrol::module::catalog(app)?.into_iter().find(|item| item.id == id)
+        .ok_or_else(|| format!("整包模块目录缺少 {id} 的版本"))
+}
+
+pub(crate) fn active_module_package(
+    app: &tauri::AppHandle, root: &Path, id: &str,
+) -> Result<Option<PathBuf>, String> {
+    // Explicit development deployments without an installed package need no bundle catalog.
+    if root.join("current").symlink_metadata().is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
+        return Ok(None);
+    }
+    match bundled_module(app, id).and_then(|bundled| nodecontrol::module::newer_active(root, &bundled)) {
+        Ok(active) => Ok(active.map(|(_, path)| path)),
+        Err(error) => {
+            eprintln!("[模块启动] {id} 独立包不可用，使用内置包：{error}");
+            Ok(None)
+        }
+    }
+}
+
+pub(crate) fn require_newer_module(app: &tauri::AppHandle, id: &str, selection: &str) -> Result<(), String> {
+    nodecontrol::module::require_newer(selection, &bundled_module(app, id)?.version)
+}
+
 pub(crate) fn version_dir(version: &str) -> Result<&str, String> {
     nodecontrol::module::valid_selection(version).then_some(version).ok_or_else(|| "模块版本目录无效".into())
 }

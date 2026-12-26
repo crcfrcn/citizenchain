@@ -7,9 +7,135 @@ import {tmpdir} from 'node:os';
 import {resolve,dirname,join,relative,isAbsolute,sep} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
-import {describeAction,moduleRelease} from '../../../scripts/config.mjs';
+import {bundledModuleVersions,describeAction,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
+ moduleVersionTransition,nextModuleVersion,verifyModuleReleaseReceipt} from '../../../scripts/config.mjs';
 
 const root=resolve(import.meta.dirname,'../../..');
+
+test('模块百进制版本在成功后才推进并可按原回执补记',()=>{
+ const id='registry', source='a'.repeat(40), a='a'.repeat(32), b='b'.repeat(32);
+ assert.equal(nextModuleVersion('1.0.98'),'1.0.99');
+ assert.equal(nextModuleVersion('1.0.99'),'1.1.0');
+ assert.equal(nextModuleVersion('1.99.99'),'2.0.0');
+ assert.throws(()=>moduleVersionParts('1.0.100'));
+ const advance=(state,owner,operation,more={})=>moduleVersionTransition(state,{id,owner,operation,source,...more});
+ const first=advance(undefined,a,'reserve',{baselines:['1.0.99']});
+ assert.equal(first.record.version,'1.1.0');
+ assert.throws(()=>advance(first.state,b,'reserve'),/已有候选/);
+ const handoff=advance(first.state,a,'handoff');
+ assert.throws(()=>advance(handoff.state,a,'release'),/须先核对/);
+ const failure=advance(handoff.state,a,'release',{provenFailure:true});
+ const retry=advance(failure.state,b,'reserve',{baselines:['1.0.99']});
+ assert.equal(retry.record.version,first.record.version);
+ const success=advance(advance(retry.state,b,'handoff').state,b,'confirm');
+ assert.equal(success.committed,true);
+ assert.equal(success.state.confirmed.length,1);
+ assert.equal(advance(success.state,b,'confirm').state,success.state);
+ assert.equal(advance(success.state,a,'reserve').record.version,'1.1.1');
+ assert.equal(bundledModuleVersions({[id]:success.state},sha=>sha===source)[id],'1.1.0');
+ assert.equal(bundledModuleVersions({[id]:success.state},()=>false)[id],moduleRelease(id).version);
+});
+
+test('模块版本远程记录只能快进，同模块争用不影响其他模块',async()=>{
+ const main='a'.repeat(40), tree='b'.repeat(40);
+ const commits=new Map([[main,{tree:{sha:tree}}]]), heads=new Map([['heads/main',main]]);
+ let serial=1, nonFastForward=0;
+ const reply=(status,value={})=>({status,value});
+ const api=async(path, method='GET',body)=>{
+  if (path.startsWith('/git/ref/')) {
+   const sha=heads.get(path.slice('/git/ref/'.length));
+   return sha?reply(200,{object:{sha}}):reply(404);
+  }
+  if (path.startsWith('/git/commits/')) {
+   const commit=commits.get(path.split('/').at(-1));
+   return commit?reply(200,commit):reply(404);
+  }
+  if (path==='/git/commits' && method==='POST') {
+   const sha=(serial++).toString(16).padStart(40,'0');
+   commits.set(sha,{...body,tree:{sha:body.tree}});
+   return reply(201,{sha});
+  }
+  if (path==='/git/refs' && method==='POST') {
+   const key=body.ref.slice('refs/'.length);
+   if(heads.has(key)){nonFastForward++;return reply(422);}
+   heads.set(key,body.sha);return reply(201);
+  }
+  if (path.startsWith('/git/refs/') && method==='PATCH') {
+   assert.equal(body.force,false);
+   const key=path.slice('/git/refs/'.length);
+   if(commits.get(body.sha).parents[0]!==heads.get(key)){nonFastForward++;return reply(422);}
+   heads.set(key,body.sha);return reply(200);
+  }
+  assert.fail('unexpected operation '+path);
+ };
+ const first=moduleVersionStore(api), second=moduleVersionStore(api);
+ const local='a'.repeat(32), cloud='cloud-1234-1';
+ const reserve=(id,owner)=>({id,owner,source:main,operation:'reserve'});
+ const raced=await Promise.allSettled([first.apply(reserve('registry',local)),second.apply(reserve('registry',cloud)),
+   second.apply(reserve('private',cloud))]);
+ assert.equal(raced.slice(0,2).filter(result=>result.status==='fulfilled').length,1);
+ assert.equal(raced[2].status,'fulfilled');
+ assert.ok(nonFastForward>0);
+ const winner=(await first.read('registry')).state.pending;
+ await first.apply({...reserve('registry',winner.owner),operation:'handoff'});
+ const confirm={...reserve('registry',winner.owner),operation:'confirm'};
+ await Promise.all([first.apply(confirm),second.apply(confirm)]);
+ assert.equal((await first.read('registry')).state.confirmed.length,1);
+});
+
+test('模块正式发布补记须由原任务的四平台附件共同证实',async()=>{
+ const source='a'.repeat(40), version='1.0.1', id='registry';
+ const pending={owner:'cloud-1234-2',version,source,phase:'handoff'};
+ const tag='注册局·全平台·v'+version;
+ const assets=['macos','windows','linux-arm','linux-amd'].map(target=>({
+  target,name:id+'-'+target+'-v'+version+'.tar.gz',size:123,sha256:'a'.repeat(64),
+ }));
+ const proof={schema:2,interface:2,repository:'crcfrcn/citizenchain',workflow:'.github/workflows/modules.yml',
+  module_id:id,tag,version,source_sha:source,run_id:1234,run_attempt:2,assets};
+ const release={tag_name:tag,target_commitish:source,draft:false,prerelease:false,
+  body:'<!-- automation:'+JSON.stringify(proof)+' -->',
+  assets:assets.map(({name,size,sha256})=>({name,size,digest:'sha256:'+sha256}))};
+ assert.equal(verifyModuleReleaseReceipt(release,id,pending,source),true);
+ assert.equal(verifyModuleReleaseReceipt({...release,draft:true},id,pending,source),false);
+ assert.equal(verifyModuleReleaseReceipt({...release,assets:release.assets.slice(1)},id,pending,source),false);
+ assert.equal(verifyModuleReleaseReceipt(release,id,{...pending,owner:'cloud-1234-1'},source),false);
+ assert.equal(verifyModuleReleaseReceipt(release,id,pending,'c'.repeat(40)),false);
+ // 模拟发布完成后回执丢失。下一次结算只补记现有正式版，重复结算无需再写。
+ const prefix='CitizenChain module versions v1\n', tree='c'.repeat(40), before='b'.repeat(40), after='d'.repeat(40);
+ let head=before, ledger={id,confirmed:[],pending:{...pending,phase:'handoff'}}, pushes=0;
+ const fetcher=async(url,{method,body})=>{
+  const path=new URL(url).pathname.replace('/repos/crcfrcn/citizenchain','');
+  const request=body && JSON.parse(body);
+  const reply=(status,value)=>Response.json(value,{status});
+  if(path.startsWith('/git/ref/heads/')) return reply(200,{object:{sha:head}});
+  if(path==='/git/commits/'+head) return reply(200,{tree:{sha:tree},message:prefix+JSON.stringify(ledger)});
+  if(path.startsWith('/releases/tags/')) return reply(200,release);
+  if(path.startsWith('/git/ref/tags/')) return reply(200,{object:{type:'commit',sha:source}});
+  if(path==='/git/commits' && method==='POST') {
+   assert.deepEqual(request.parents,[before]);
+   ledger=JSON.parse(request.message.slice(prefix.length));
+   return reply(201,{sha:after});
+  }
+  if(path.startsWith('/git/refs/heads/') && method==='PATCH') {
+   pushes++;head=request.sha;return reply(200,{object:{sha:head}});
+  }
+  assert.fail('actual publication must not be invoked during receipt recovery: '+path);
+ };
+ const request={id,owner:pending.owner,operation:'settle-cloud',publishDraft:false};
+ assert.equal((await moduleVersionCommand(request,'fixture',fetcher)).committed,true);
+ assert.equal((await moduleVersionCommand(request,'fixture',fetcher)).committed,true);
+ assert.equal(pushes,1);
+ assert.equal(ledger.confirmed[0].version,version);
+ const rerun=await moduleVersionCommand({id,owner:'cloud-1234-3',operation:'reserve',source},'fixture',fetcher);
+ assert.equal(rerun.committed,true);
+ assert.equal(rerun.record.version,version);
+ assert.equal(pushes,1);
+ for(const file of ['macos','windows','linuxarm','linuxamd']){
+  const workflow=readFileSync(join(root,'.github/workflows',file+'.yml'),'utf8');
+  assert.match(workflow,/MODULE_VERSION: \$\{\{ inputs.version \}\}/u);
+  assert.match(workflow,/export CITIZENCHAIN_MODULE_VERSION="\$MODULE_VERSION"/u);
+ }
+});
 
 test('四种桌面整包都要求交付完整的八个链上应用',()=>{
  const catalog=['offbank','personal','private','tuyufood','tuyuhotel','tuyuticket','tuyutour','tuyufactory'].map(id=>({id}));

@@ -30,21 +30,23 @@ import {OtherTabsSection} from '../control/docs';
 import {OnAppPlatformSection} from '../control/onapp';
 import type {NodeStatus} from '../control/types';
 
-it('餐饮图标只显示入口，点击只提交模块 ID', async () => {
+it.each([
+  { id: 'tuyufood', name: '途遇餐饮', url: 'https://food.tuyulove.com' },
+  { id: 'tuyutour', name: '途遇旅行', url: 'https://tour.tuyulove.com' },
+])('$name图标显示模块名称，点击只提交模块 ID', async ({ id, name, url }) => {
   const iconData = 'data:image/png;base64,iVBORw0KGgo=';
   mocks.invoke.mockImplementation(async (command: string) => {
     if (command === 'get_onapp_modules') {
-      return [{ id: 'tuyufood', name: '途遇餐饮', icon: 'tuyufood.png', iconData,
-        url: 'https://food.tuyulove.com' }];
+      return [{ id, name, icon: `${id}.png`, iconData, url }];
     }
   });
   render(<OnAppPlatformSection />);
-  const icon = await screen.findByRole('button', { name: '途遇餐饮' });
+  const icon = await screen.findByRole('button', { name, exact: true });
   expect(icon.querySelector('img')?.getAttribute('src')).toBe(iconData);
   expect(screen.queryByRole('switch')).toBeNull();
   expect(screen.queryByRole('checkbox')).toBeNull();
   fireEvent.click(icon);
-  await waitFor(() => expect(mocks.invoke).toHaveBeenLastCalledWith('open_onapp_module', { moduleId: 'tuyufood' }));
+  await waitFor(() => expect(mocks.invoke).toHaveBeenLastCalledWith('open_onapp_module', { moduleId: id }));
 });
 
 function stubDownloadDialog(entry: HTMLElement) {
@@ -813,7 +815,7 @@ it('默认启动弹窗把公民链放在公民付上方，保存单项并回读�
     { id: 'tuyufood', name: '途遇餐饮', enabled: false, fixed: false },
     { id: 'tuyuhotel', name: '途遇酒店', enabled: false, fixed: false },
     { id: 'tuyuticket', name: '途遇票务', enabled: false, fixed: false },
-    { id: 'tuyutour', name: '途遇活动', enabled: false, fixed: false },
+    { id: 'tuyutour', name: '途遇旅行', enabled: false, fixed: false },
     { id: 'tuyufactory', name: '途遇厂家', enabled: false, fixed: false },
     { id: 'citizenchain', name: '公民链', enabled: false, fixed: false },
     { id: 'citizenpay', name: '公民付', enabled: true, fixed: true },

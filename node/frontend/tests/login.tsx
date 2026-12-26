@@ -91,9 +91,16 @@ describe('节点统一扫码登录与二维码传输', () => {
         } finally { vi.doUnmock('../on/controls'); await c.disposePage(); }
     }, 15000);
 
-    for (const moduleName of ['途遇餐饮', '途遇酒店', '途遇票务', '途遇活动', '途遇厂家']) it(`${moduleName}只用账户扫码、挑战签名和回扫登录`, async () => {
+    const merchantPages = [
+        { name:'途遇餐饮', id:'tuyufood', load:() => import('../../../onapp/tuyufood/frontend/login') },
+        { name:'途遇酒店', id:'tuyuhotel', load:() => import('../../../onapp/tuyuhotel/frontend/login') },
+        { name:'途遇票务', id:'tuyuticket', load:() => import('../../../onapp/tuyuticket/frontend/login') },
+        { name:'途遇旅行', id:'tuyutour', load:() => import('../../../onapp/tuyutour/frontend/login') },
+        { name:'途遇厂家', id:'tuyufactory', load:() => import('../../../onapp/tuyufactory/frontend/login') },
+    ];
+    for (const { name:moduleName, id, load } of merchantPages) it(`${moduleName}在自己的登录页完成账户扫码、挑战签名和回扫`, async () => {
         const c = await signaturePage(true);
-        const { LoginPage, LoginView } = await import('../on/login');
+        const { LoginView } = await import('../on/login');
         const origin = window.location.origin;
         const wallet = account(4);
         const cid = 'NX013-SFGY1-937676656-2026';
@@ -120,13 +127,15 @@ describe('节点统一扫码登录与二维码传输', () => {
             return new Response(JSON.stringify({code:0,data:{status:'SUCCESS',path:'/workbench'}}));
         });
         try {
+            const { default: LoginPage } = await load();
             await c.React.act(async () => c.root.render(
                 <LoginPage title={moduleName}>
                     <LoginView onMerchantLogin={receipt} report={report} />
                 </LoginPage>,
             ));
-            expect(document.querySelector('.citizen-login-stage > [data-citizen-login-card]')).toBeTruthy();
-            expect(document.querySelector('.citizen-login-header h1')?.textContent).toBe(moduleName);
+            expect(document.querySelector(`.${id}-login-stage > [data-citizen-login-card]`)).toBeTruthy();
+            expect(document.querySelector(`.${id}-login-header h1`)?.textContent).toBe(moduleName);
+            expect(document.querySelector(`.${id}-login-header a`)?.getAttribute('href')).toBe('/register');
             expect(document.querySelector('[data-citizen-login-card] input, [data-citizen-login-card] textarea')).toBeNull();
             expect(document.body.textContent).not.toContain('生成登录挑战码');
             await c.click('识别账户码');

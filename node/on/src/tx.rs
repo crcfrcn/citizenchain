@@ -260,6 +260,8 @@ pub mod handler {
         signature: &str,
         lease: &SessionLease,
     ) -> Result<chain_submit::FinalizedChainSubmit, chain_submit::ChainSubmitError> {
+        #[cfg(test)]
+        assert!(chain_submit::ROUTE_TEST_CHAIN.try_with(|_| ()).is_err(), "test unexpectedly reached broadcast");
         chain_submit::assemble_and_submit(
             &session.call_data,
             session.account_id.as_str(),
@@ -1313,6 +1315,7 @@ pub mod chain_submit {
     const FINALIZED_RECOVERY_BATCH_BLOCKS: usize = 128;
 
     #[derive(Debug, PartialEq, Eq)]
+    #[cfg_attr(test, derive(Clone))]
     pub struct FinalizedChainSubmit {
         pub tx_hash: String,
         pub block_number: u64,
@@ -1483,8 +1486,18 @@ pub mod chain_submit {
         Ok(public.to_cc58check_with_version(sp_core::crypto::Cc58AddressFormat::custom(2027)))
     }
 
+    #[cfg(test)]
+    tokio::task_local! {
+        // The route test drives recovery through the HTTP handler without reaching a live chain.
+        pub(crate) static ROUTE_TEST_CHAIN: FinalizedChainSubmit;
+    }
+
     /// 实时读链上 nonce(死规则 P-SIGN-001:nonce 只来自链,不缓存不自增)。 / Real-time reading on the chain nonce (dead rule P-SIGN-001:nonce only comes from the chain, no cache and no self-increment).
     pub(crate) async fn fetch_nonce(account_id: &str) -> Result<u32, String> {
+        #[cfg(test)]
+        if ROUTE_TEST_CHAIN.try_with(|_| ()).is_ok() {
+            return Ok(3);
+        }
         let cc58 = public_key_to_cc58(account_id)?;
         let result = rpc_post(
             "system_accountNextIndex",
@@ -1688,6 +1701,16 @@ pub mod chain_submit {
         if recovery_block_number.is_some() != recovery_block_hash.is_some() {
             return Err("finalized recovery cursor is incomplete".to_string());
         }
+        #[cfg(test)]
+        if let Ok(result) = ROUTE_TEST_CHAIN.try_with(|finalized| {
+            if finalized.tx_hash == tx_hash_hex {
+                Ok(FinalizedRecoveryScan::Found(finalized.clone()))
+            } else {
+                Ok(FinalizedRecoveryScan::Exhausted)
+            }
+        }) {
+            return result;
+        }
         let raw = hex::decode(tx_hash_hex.strip_prefix("0x").unwrap_or(tx_hash_hex))
             .map_err(|e| format!("submitted tx hash decode failed: {e}"))?;
         let target_hash = subxt::utils::H256(
@@ -1775,6 +1798,19 @@ pub mod chain_submit {
     pub(crate) async fn verify_finalized_submit(
         finalized: &FinalizedChainSubmit,
     ) -> Result<(), String> {
+        #[cfg(test)]
+        if let Ok(result) = ROUTE_TEST_CHAIN.try_with(|expected| {
+            if expected.tx_hash == finalized.tx_hash
+                && expected.block_number == finalized.block_number
+                && expected.block_hash == finalized.block_hash
+            {
+                Ok(())
+            } else {
+                Err("stored result does not match the finalized test receipt".into())
+            }
+        }) {
+            return result;
+        }
         let view = crate::chain_runtime::FinalizedChainView::connect().await?;
         if finalized.block_number > u64::from(view.block_number) {
             return Err("stored result is not finalized".into());

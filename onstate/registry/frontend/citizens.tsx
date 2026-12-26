@@ -1489,7 +1489,7 @@ function CitizenDetailContent({
         newWalletSigned.currentAccountId,
         newWalletSigned.currentAccountSignature,
       );
-      // 段2→3:注册局经办人冷签换绑 extrinsic。 / Section 2→3: The registry commissioner is cold to change the binding extrinsic.
+      // 段2→3:注册局经办人冷签换绑 extrinsic。 / Section 2→3: The registry officer cold-signs the wallet rebind transaction.
       const adminSigned = await signChain(admin.requestId, admin.signRequest);
       const submitted = await submitChainSign(
         auth,

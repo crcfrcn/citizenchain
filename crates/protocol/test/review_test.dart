@@ -679,6 +679,23 @@ void reviewInstitutionRegistration() {
       ), isNull);
     }
 
+    final renameRows = (fixture['institution_names'] as List)
+        .cast<Map<String, dynamic>>();
+    expect(renameRows, hasLength(2));
+    for (final row in renameRows) {
+      final action = row['name'] as String;
+      final call = row['expected_call_data_hex'] as String;
+      final decoded = PayloadDecoder.decode(
+        '$call$suffix', expectedAction: action, context: context,
+      );
+      expect(decoded?.action, action);
+      expect(decoded?.fields['actor_role_code'],
+          action == 'update_public_institution_info' ? 'LR' : 'SYSTEM_ADINISTRATOR');
+      for (final field in (row['fields'] as Map<String, dynamic>).entries) {
+        expect(decoded?.fields[field.key], field.value, reason: field.key);
+      }
+    }
+
   });
 }
 

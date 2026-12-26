@@ -179,6 +179,27 @@ pub fn active(root: &Path, id: &str) -> Result<Option<(String, PathBuf)>, String
     )))
 }
 
+/// Checks the requested package's formal version against the bundled module.
+pub fn require_newer(selection: &str, bundled: &str) -> Result<(), String> {
+    let (version, _) = selection.split_once('-').filter(|_| valid_selection(selection))
+        .ok_or("模块候选版本标识无效")?;
+    if version_parts(version)? <= version_parts(bundled)? {
+        return Err(format!("独立包版本 {version} 必须高于整包内置版本 {bundled}"));
+    }
+    Ok(())
+}
+
+/// Resolves and verifies the active independent package only if it can override the bundle.
+pub fn newer_active(root: &Path, item: &Module) -> Result<Option<(String, PathBuf)>, String> {
+    let Some((selection, _)) = active(root, &item.id)? else { return Ok(None); };
+    let (version, _) = selection.split_once('-').ok_or("模块当前版本记录无效")?;
+    if version_parts(version)? <= version_parts(&item.version)? {
+        return Ok(None);
+    }
+    let path = candidate(root, &item.id, &selection)?;
+    Ok(Some((version.to_owned(), path)))
+}
+
 pub fn candidate(root: &Path, id: &str, selection: &str) -> Result<PathBuf, String> {
     if !valid_id(id) || !valid_selection(selection) {
         return Err("模块候选标识无效".into());
@@ -303,14 +324,26 @@ fn github_client() -> Result<reqwest::Client, String> {
         .map_err(|e| e.to_string())
 }
 
-async fn confirm_release(client: &reqwest::Client, release: &Release) -> Result<bool, String> {
+// A publish receipt can be recovered after its workflow attempt was interrupted.
+fn recovered_release_record(commit: &Value, id: &str, release: &Release) -> bool {
+    const PREFIX: &str = "CitizenChain module versions v1\n";
+    let Some(message) = commit["message"].as_str().and_then(|value| value.strip_prefix(PREFIX)) else {
+        return false;
+    };
+    let Ok(record) = serde_json::from_str::<Value>(message) else { return false; };
+    let owner = format!("cloud-{}-{}", release.run, release.attempt);
+    record["id"] == id && record["confirmed"].as_array().is_some_and(|rows| rows.iter().any(|row| {
+        row["owner"] == owner && row["version"] == release.version && row["source"] == release.commit
+    }))
+}
+
+async fn confirm_release(client: &reqwest::Client, id: &str, release: &Release) -> Result<bool, String> {
     let run = github_json(
         client,
         &format!("actions/runs/{}/attempts/{}", release.run, release.attempt),
     )
     .await?;
     if run["status"] != "completed"
-        || run["conclusion"] != "success"
         || run["path"] != WORKFLOW
         || run["head_branch"] != "main"
         || run["event"] != "workflow_dispatch"
@@ -320,6 +353,15 @@ async fn confirm_release(client: &reqwest::Client, release: &Release) -> Result<
         || run["run_attempt"] != release.attempt
     {
         return Ok(false);
+    }
+    if run["conclusion"] != "success" {
+        let ledger = github_json(client, &format!("git/ref/heads/module-versions/{id}")).await?;
+        let sha = ledger["object"]["sha"].as_str().filter(|sha| sha.len() == 40
+            && sha.bytes().all(|byte| byte.is_ascii_hexdigit())).ok_or("模块版本记录引用无效")?;
+        let record = github_json(client, &format!("git/commits/{sha}")).await?;
+        if !recovered_release_record(&record, id, release) {
+            return Ok(false);
+        }
     }
     let reference = github_json(client, &github_tag_path(&release.tag)?).await?;
     Ok(reference["object"]["type"] == "commit" && reference["object"]["sha"] == release.commit)
@@ -336,12 +378,8 @@ pub async fn available(app: &AppHandle) -> Result<BTreeMap<String, String>, Stri
 async fn releases(app: &AppHandle) -> Result<BTreeMap<String, Release>, String> {
     let mut items = catalog(app)?;
     for item in &mut items {
-        match active(&directory(app, item)?, &item.id) {
-            Ok(Some((version, _))) => {
-                if let Some((number, _)) = version.split_once('-') {
-                    item.version = number.to_owned();
-                }
-            }
+        match newer_active(&directory(app, item)?, item) {
+            Ok(Some((version, _))) => item.version = version,
             Ok(None) => {}
             Err(error) => eprintln!("[模块更新] {} 当前选择不可读：{error}", item.id),
         }
@@ -370,7 +408,7 @@ async fn releases(app: &AppHandle) -> Result<BTreeMap<String, Release>, String> 
     for (id, mut releases) in candidates {
         releases.sort_by_key(|release| std::cmp::Reverse(version_parts(&release.version).ok()));
         for release in releases {
-            match confirm_release(&client, &release).await {
+            match confirm_release(&client, &id, &release).await {
                 Ok(true) => {
                     selected.insert(id, release);
                     break;
@@ -745,6 +783,33 @@ mod tests {
     use serde_json::json;
 
     #[test]
+    fn same_and_older_packages_never_replace_the_bundled_version() {
+        let item = Module {
+            id: "registry".into(), group: "onstate".into(),
+            title: "注册局".into(), version: "1.10.0".into(),
+        };
+        let root = std::env::temp_dir().canonicalize().expect("fixture root")
+            .join(format!("citizenchain-module-floor-{}", uuid::Uuid::new_v4()));
+        fs::create_dir(&root).expect("fixture directory");
+        let marker = root.join("current");
+        for selection in [
+            "1.9.99-11111111111111111111111111111111",
+            "1.10.0-ffffffffffffffffffffffffffffffff",
+        ] {
+            fs::write(&marker, selection).expect("fixture current");
+            assert!(require_newer(selection, &item.version).is_err());
+            assert!(newer_active(&root, &item).expect("valid selection").is_none());
+            assert_eq!(fs::read_to_string(&marker).expect("current preserved"), selection);
+        }
+        let newer = "1.10.1-00000000000000000000000000000000";
+        assert!(require_newer(newer, &item.version).is_ok());
+        fs::write(&marker, newer).expect("fixture current");
+        assert!(newer_active(&root, &item).is_err(), "newer version still needs a valid signed package");
+        assert!(require_newer("01.11.0-00000000000000000000000000000000", &item.version).is_err());
+        fs::remove_dir_all(root).expect("remove fixture");
+    }
+
+    #[test]
     fn offbank_belongs_to_application_host_only() {
         assert_eq!(group("offbank"),Some("onapp"));
         assert!(valid_id("offbank"));
@@ -833,6 +898,29 @@ mod tests {
         }
         module.version = "1.0.1".into();
         assert!(release_candidate(&entry, &module, "macos").is_none());
+    }
+
+    #[test]
+    fn recovered_receipt_is_bound_to_module_run_attempt_version_and_source() {
+        let (module, entry) = release();
+        let release = release_candidate(&entry, &module, "macos").expect("confirmed attachments");
+        let witness = json!({
+            "owner": "cloud-21-1", "version": release.version, "source": release.commit,
+        });
+        let ledger = |id: &str, witness: &Value| {
+            json!({"message": format!("CitizenChain module versions v1\n{}", json!({
+                "id": id, "confirmed": [witness], "pending": null,
+            }))})
+        };
+        assert!(recovered_release_record(&ledger(&module.id, &witness), &module.id, &release));
+        assert!(!recovered_release_record(&ledger("registry", &witness), &module.id, &release));
+        for (field, bad) in [
+            ("owner", json!("cloud-21-2")), ("version", json!("1.0.2")), ("source", json!("b".repeat(40))),
+        ] {
+            let mut unrelated = witness.clone();
+            unrelated[field] = bad;
+            assert!(!recovered_release_record(&ledger(&module.id, &unrelated), &module.id, &release));
+        }
     }
 
     #[test]

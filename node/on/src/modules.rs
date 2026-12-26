@@ -247,9 +247,14 @@ pub fn describe_module(
             workspaces.insert(code.into(), WorkspaceDeclaration { kind, sections });
         }
     }
+    // The build stamps only versions proven to belong to its modules.
+    let version = option_env!("CITIZENCHAIN_MODULE_VERSION_MAP")
+        .and_then(|map| serde_json::from_str::<std::collections::BTreeMap<String, String>>(map).ok())
+        .and_then(|versions| versions.get(id).cloned())
+        .unwrap_or_else(|| version.to_owned());
     ModuleDescription {
         id: id.into(),
-        version: version.into(),
+        version,
         interface_version: model::MODULE_INTERFACE_VERSION,
         frontend_source: frontend_source.into(),
         frontend_exports: exports.iter().map(|v| (*v).into()).collect(),
@@ -676,6 +681,28 @@ fn valid_version(value: &str) -> bool {
             .iter()
             .all(|part| !part.is_empty() && part.bytes().all(|v| v.is_ascii_digit()))
 }
+/// Compare formal module versions. Installation selection identifiers are not versions.
+pub fn compare_package_versions(left: &str, right: &str) -> Result<std::cmp::Ordering, String> {
+    fn parts(version: &str) -> Result<[u64; 3], String> {
+        let mut fields = version.split('.');
+        let mut numbers = [0; 3];
+        for number in &mut numbers {
+            let field = fields.next().ok_or("模块版本必须包含三个数字分量")?;
+            if field.is_empty() || !field.bytes().all(|byte| byte.is_ascii_digit())
+                || (field.len() > 1 && field.starts_with('0'))
+            {
+                return Err("模块版本分量无效".into());
+            }
+            *number = field.parse().map_err(|_| "模块版本分量超出范围")?;
+        }
+        if fields.next().is_some() {
+            return Err("模块版本必须包含三个数字分量".into());
+        }
+        Ok(numbers)
+    }
+    Ok(parts(left)?.cmp(&parts(right)?))
+}
+
 pub fn validate_description(value: &ModuleDescription) -> Result<(), String> {
     if !valid_id(&value.id)
         || value.interface_version != model::MODULE_INTERFACE_VERSION

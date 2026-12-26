@@ -47,6 +47,9 @@
       "../private/frontend/node_modules/@types"
     ]
   },
+  "files": [
+    "../private/frontend/node_modules/vite/client.d.ts"
+  ],
   "include": [
     "frontend/**/*.ts",
     "frontend/**/*.tsx",

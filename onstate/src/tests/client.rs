@@ -658,6 +658,55 @@ macro_rules! host_http_tests {
             assert!(!valid_package_version("1.0.1-not-a-release"));
             assert!(valid_package_version("1.0.1-1234567890abcdef1234567890abcdef"));
         }
+
+        #[test]
+        fn installed_selection_and_rollback_use_the_bundled_version_floor() {
+            let root = std::env::temp_dir().canonicalize().unwrap()
+                .join(format!("onstate-selection-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&root).unwrap();
+            let mut description = nodeon::modules::test_support::fixture_description();
+            description.version = "1.10.0".into();
+            let base = PreparedModule {
+                start: tokio::sync::Mutex::new(()), description,
+                executable: root.join("bundled"),
+                frontend: Frontend { directory: root.clone(), script_hash: String::new(), stylesheet_hash: String::new() },
+                bundled_version: Some("1.10.0".into()),
+            };
+            for selection in [
+                "1.9.9-1234567890abcdef1234567890abcdef",
+                "1.10.0-abcdef1234567890abcdef1234567890",
+            ] {
+                std::fs::write(root.join("current"), selection).unwrap();
+                assert!(configured_package(&base, &root).unwrap().is_none());
+                assert_eq!(std::fs::read_to_string(root.join("current")).unwrap(), selection);
+                assert!(base.require_newer(selection.split_once('-').unwrap().0).is_err());
+            }
+            assert!(base.require_newer("1.10.1").is_ok());
+            std::fs::write(root.join("current"), "1.10.1-1234567890abcdef1234567890abcdef").unwrap();
+            assert!(configured_package(&base, &root).is_err(), "strictly newer packages still must pass package verification");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+
+        #[tokio::test]
+        async fn same_version_install_is_rejected_before_resolving_the_package_directory() {
+            let catalog = Arc::new(ModuleCatalog::new(None));
+            let modules = InstalledModules::new(catalog.clone());
+            let description = nodeon::modules::test_support::fixture_description();
+            let id = description.id.clone();
+            let version = description.version.clone();
+            let base = PreparedModule {
+                start: tokio::sync::Mutex::new(()),
+                description,
+                executable: PathBuf::new(),
+                frontend: Frontend { directory: PathBuf::new(), script_hash: String::new(), stylesheet_hash: String::new() },
+                bundled_version: Some(version.clone()),
+            };
+            assert!(modules.installed.set(BTreeMap::from([(id.clone(), base)])).is_ok());
+            let selection = format!("{version}-ffffffffffffffffffffffffffffffff");
+            let error = modules.replace(&id, &selection, "").await.unwrap_err();
+            assert!(error.contains("必须高于整包内置版本"));
+            assert!(catalog.remote(&id).is_none());
+        }
     };
 
     (modules) => {
@@ -751,7 +800,7 @@ macro_rules! host_http_tests {
             write_module_fixture(&packaged, "1.0.0", "// bundled", "/* installed */");
             let old = InstalledModules::prepare_one(&installed).unwrap();
             let read_selected = || {
-                module_sources(&active, Some(&bundle)).unwrap()
+                module_sources(&active, Some(&bundle), &BTreeMap::new()).unwrap()
                     .remove(std::ffi::OsStr::new("fixture")).unwrap().prepare().unwrap()
             };
             let selected = read_selected();
@@ -780,8 +829,12 @@ macro_rules! host_http_tests {
             write_module_fixture(&packaged, "2.0.0", "// newer bundle", "");
             assert_eq!(read_selected().frontend.directory, packaged.join("frontend"));
 
-            // A broken candidate must not hide a complete independent module.
+            // Packaged deployments retain the version floor even if a bundled asset is missing.
             std::fs::remove_file(packaged.join("frontend/module.css")).unwrap();
+            let versions = BTreeMap::from([("fixture".into(), "2.0.0".into())]);
+            assert!(module_sources(&active, Some(&bundle), &versions).unwrap()
+                .remove(std::ffi::OsStr::new("fixture")).unwrap().prepare().is_none());
+            // An explicit developer deployment can still start its own complete module.
             assert_eq!(read_selected().frontend.directory, installed.join("frontend"));
             std::fs::remove_dir_all(root).unwrap();
         }

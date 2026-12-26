@@ -12,6 +12,9 @@ run-name: 公民链·Windows·${{ github.run_number }}
       version:
         type: string
         required: true
+      version_owner:
+        type: string
+        required: true
 concurrency:
   group: "${{ github.repository }}-windows-${{ github.event_name }}-${{ inputs.module || 'node' }}"
   cancel-in-progress: false
@@ -38,7 +41,7 @@ jobs:
       run: |
         set -euo pipefail
         if [ -n "$MODULE_ID" ]; then
-          node --input-type=module -e 'import {moduleRelease} from "./scripts/config.mjs"; if(moduleRelease(process.env.MODULE_ID).version !== process.env.MODULE_VERSION) throw Error("模块版本与已核验源码不符");'
+          node --input-type=module -e 'import {moduleRelease,moduleVersionParts} from "./scripts/config.mjs"; moduleRelease(process.env.MODULE_ID); moduleVersionParts(process.env.MODULE_VERSION);'
           echo "version=$MODULE_VERSION" >> "$GITHUB_OUTPUT"
           exit
         fi
@@ -132,10 +135,16 @@ jobs:
       env:
         MODULE_ID: ${{ inputs.module }}
         MODULE_VERSION: ${{ inputs.version }}
+        MODULE_VERSION_OWNER: ${{ inputs.version_owner }}
       run: |
         set -euo pipefail
         test "$(git rev-parse HEAD)" = "$CITIZENCHAIN_SOURCE_SHA"
         export CITIZENCHAIN_TATAKU="${CITIZENCHAIN_TATAKU:-$RUNNER_TEMP/tataku}"
+        if [ "$MODULE_VERSION_OWNER" != "cloud-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" ]; then
+          echo '本轮候选号来自另一尝试，请重新运行整个模块任务。' >&2
+          exit 1
+        fi
+        export CITIZENCHAIN_MODULE_VERSION="$MODULE_VERSION"
         node scripts/build.mjs "$PLATFORM" "$MODULE_ID"
         artifact="target/build/$PLATFORM/$MODULE_ID/artifact"
         export COPYFILE_DISABLE=1

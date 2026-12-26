@@ -311,6 +311,17 @@ fn package_contract_rejects_other_modules_and_unsafe_versions() {
 }
 
 #[test]
+fn application_host_and_all_business_packages_use_formal_versions() {
+    use crate::modules::compare_package_versions;
+    for version in ["1.9.9", "1.10.0"] {
+        assert!(!compare_package_versions(version, "1.10.0").unwrap().is_gt());
+    }
+    assert!(compare_package_versions("1.10.1", "1.10.0").unwrap().is_gt());
+    assert!(compare_package_versions("1.10.0-00000000000000000000000000000000", "1.10.0").is_err());
+    assert!(compare_package_versions("01.10.0", "1.10.0").is_err());
+}
+
+#[test]
 fn replacing_food_restarts_only_food_and_rolls_back_before_committing() {
     let mut apps = Apps::default();
     let peers = [

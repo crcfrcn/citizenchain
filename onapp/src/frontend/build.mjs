@@ -33,6 +33,7 @@ await build({
     __CITIZEN_QR_WASM__: qrWasmDefinition(),
     __ONAPP_PRIVATE__: JSON.stringify(!process.env.CITIZENCHAIN_ONAPP_MODULE || process.env.CITIZENCHAIN_ONAPP_MODULE === 'private'),
     __ONAPP_PERSONAL__: JSON.stringify(!process.env.CITIZENCHAIN_ONAPP_MODULE || process.env.CITIZENCHAIN_ONAPP_MODULE === 'personal'),
+    __ONAPP_BUILD_MODULE__: JSON.stringify(process.env.CITIZENCHAIN_ONAPP_MODULE ?? ''),
   },
   build: { rolldownOptions: { output: browserOutput() }, outDir: join(work, 'resources', 'onapp-bin', 'frontend'), emptyOutDir: true },
 });

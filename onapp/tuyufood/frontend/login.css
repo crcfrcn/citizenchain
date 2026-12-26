@@ -11,7 +11,7 @@ body:has(.tuyufood-login-page) {
   min-height: 100svh;
   display: grid;
   grid-template-rows: auto 1fr;
-  background: #f6f1e9 url('./login-background.webp') left center / cover no-repeat;
+  background: #f6f1e9 url('./login.webp') left center / cover no-repeat;
   color: var(--food-login-ink);
   font-family: system-ui, sans-serif;
 }

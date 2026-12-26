@@ -108,7 +108,7 @@
   [7.5. 私权机构](#75私权机构)
   [7.6. 途遇餐饮](#76途遇餐饮)
   [7.7. 途遇酒店](#77途遇酒店)
-  [7.8. 途遇活动](#78途遇活动)
+  [7.8. 途遇旅行](#78途遇旅行)
   [7.9. 途遇票务](#79途遇票务)
   [7.10. 途遇厂家](#710途遇厂家)
   </details>
@@ -807,10 +807,10 @@ tuyutata/
 
 * 途遇酒店复用 Kamra，管理门店、房型、房价、房态、预订和账务。酒店员工通过途遇工作端办理预订、入住、退房和保洁。<br><span class="whitepaper-en">Tuyu Hotel uses Kamra to manage properties, room types, rates, room availability, bookings, and billing. Hotel staff use TuyuWork for reservations, check-in, check-out, and housekeeping.</span>
 
-<a id="78途遇活动"></a>
-## 7.8.途遇活动<br><span class="whitepaper-heading-en">7.8. Tuyu Activities</span>
+<a id="78途遇旅行"></a>
+## 7.8.途遇旅行<br><span class="whitepaper-heading-en">7.8. Tuyu Activities</span>
 
-* 途遇活动复用 Voyant，供旅行社和活动经营者管理产品、团期、预订和旅客。员工可查询团期和订单，也可按权限确认或取消预订。需要审批的业务以主机记录的状态为准。<br><span class="whitepaper-en">Tuyu Activities uses Voyant for tour and activity operators to manage products, departures, bookings, and travelers. Staff can view departures and orders and confirm or cancel bookings within their permissions. Operations that require approval follow the state recorded by the host.</span>
+* 途遇旅行复用 Voyant，供旅行社和活动经营者管理产品、团期、预订和旅客。员工可查询团期和订单，也可按权限确认或取消预订。需要审批的业务以主机记录的状态为准。<br><span class="whitepaper-en">Tuyu Activities uses Voyant for tour and activity operators to manage products, departures, bookings, and travelers. Staff can view departures and orders and confirm or cancel bookings within their permissions. Operations that require approval follow the state recorded by the host.</span>
 
 <a id="79途遇票务"></a>
 ## 7.9.途遇票务<br><span class="whitepaper-heading-en">7.9. Tuyu Ticketing</span>
