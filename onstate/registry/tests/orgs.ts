@@ -719,9 +719,17 @@ describe('注册局机构浏览与读取失败', () => {
       vi.doUnmock(chainSign);
     }
   }, 20_000);
-  browserTest('公益组织的链上行可打开只读详情，失败可重试并返回列表', async () => {
+  browserTest('公益组织、股权公司和公权机构的链上详情共用只读页签', async () => {
     const c = await browser();
-    const { PrivateShell } = await import('../frontend/orgs');
+    const { PrivateShell, GovDetailPage } = await vi.importActual<typeof import('../frontend/orgs')>('../frontend/orgs');
+    const { WorkbenchLayout } = await import('../../../node/frontend/on/controls');
+    const { workspaceLayout } = await import('@citizenchain/onstate-platform/controls/cardStyles');
+    const render = async (view: import('react').ReactNode) => {
+      await c.React.act(async () => c.root.render(c.React.createElement(
+        WorkbenchLayout.Provider, { value: workspaceLayout }, view,
+      )));
+      await c.flush();
+    };
     const foundation = {
       cidNumber: 'GZ018-SFGYR-201206100-2026', fullName: '公民链技术发展基金会',
       shortName: '公民链基金会', status: 'ACTIVE', category: 'PRIVATE_INSTITUTION',
@@ -729,28 +737,49 @@ describe('注册局机构浏览与读取失败', () => {
       subjectProperty: 'S', p1: '0', provinceName: '贵州省', cityName: '绥阳市',
       registrarName: '联邦注册局', hasLocalRecord: false, canManageRegistration: false,
     };
-    const detailPath = '/api/onstate/registry/institutions/list';
+    const company = { ...foundation, cidNumber: 'GZ018-SFGQ1-100000001-2026', fullName: '测试股权公司', institutionCode: 'SFGQ', privateType: 'COMPANY' };
+    const government = { ...foundation, cidNumber: 'GZ018-CREG1-100000002-2026', fullName: '测试公权机构', category: 'GOV_INSTITUTION', institutionCode: 'CREG', subjectProperty: 'G' };
+    const personCid = 'GZ018-100000001-2026';
+    const fixture = (institution: typeof foundation) => {
+      const empty = institution === government;
+      return {
+        publicInstitution: institution,
+        chainDetail: {
+          blockHash: '0x' + 'a'.repeat(64), blockNumber: 321,
+          representative: empty ? null : { familyName: '张', givenName: '代表', personCid },
+          roles: empty ? [] : [{
+            roleCode: 'LR', roleName: '法定代表人岗位', termRequired: true, seats: 1, active: true,
+            assignments: [{ personCid, termStart: 20500, termEnd: 20865, active: true, effective: true, sourceLabel: '初始登记' }],
+          }],
+          accounts: empty ? [] : [{
+            cidNumber: institution.cidNumber, accountName: '主账户', accountId: regAccount(9),
+            accountKind: 'main', balanceFen: '1200', canClose: false, canDelete: false, chainStatus: 'ACTIVE_ON_CHAIN',
+          }],
+        },
+      };
+    };
     let reads = 0;
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const { pathname } = new URL(String(input), document.location.origin);
+      const { pathname, searchParams } = new URL(String(input), document.location.origin);
       expect(init?.method ?? 'GET').toBe('GET');
-      if (pathname === '/api/onstate/registry/private/welfare') {
-        return new Response(JSON.stringify({ code: 0, data: { items: [foundation], page_size: 10, has_more: false } }));
+      if (pathname.startsWith('/api/onstate/registry/private/')) {
+        const institution = pathname.endsWith('/welfare') ? foundation : company;
+        return new Response(JSON.stringify({ code: 0, data: { items: [institution], page_size: 10, has_more: false } }));
       }
-      if (pathname === detailPath) {
-        expect(new URL(String(input), document.location.origin).searchParams.get('detailCid')).toBe(foundation.cidNumber);
+      if (pathname === '/api/onstate/registry/institutions/list') {
+        const institution = [foundation, company, government].find(item => item.cidNumber === searchParams.get('detailCid'));
+        expect(institution).toBeDefined();
         reads++;
         if (reads === 1) return new Response(JSON.stringify({ code: 5002, message: '链上机构资料查询失败' }), { status: 502 });
-        return new Response(JSON.stringify({ code: 0, data: { publicInstitution: foundation } }));
+        return new Response(JSON.stringify({ code: 0, data: fixture(institution!) }));
       }
       if (pathname.endsWith('/cid/labels')) return new Response(JSON.stringify({ code: 0, data: [] }));
       throw new Error('unexpected request: ' + pathname);
     });
     try {
-      await c.React.act(async () => c.root.render(c.React.createElement(PrivateShell, {
+      await render(c.React.createElement(PrivateShell, {
         auth: c.auth, cidMeta: null, privateType: 'WELFARE',
-      })));
-      await c.flush();
+      }));
       const row = document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!;
       expect(row.textContent).toContain('有法人资格');
       await c.React.act(async () => row.click());
@@ -760,7 +789,21 @@ describe('注册局机构浏览与读取失败', () => {
       expect(reads).toBe(2);
       expect(document.body.textContent).toContain(foundation.fullName);
       expect(document.body.textContent).toContain('有法人资格');
-      for (const label of ['机构治理', '岗位管理', '账户列表', '资料库', '编辑']) {
+      const tab = async (label: string) => {
+        const button = [...document.querySelectorAll('button')].find(item => item.textContent?.includes(label));
+        expect(button).toBeDefined();
+        await c.React.act(async () => button!.click());
+        await c.flush();
+      };
+      await tab('法定代表人');
+      expect(document.body.textContent).toContain('张代表');
+      await tab('岗位管理');
+      expect(document.body.textContent).toContain('法定代表人岗位');
+      await tab('任职管理');
+      expect(document.body.textContent).toContain('初始登记');
+      await tab('账户列表');
+      expect(document.body.textContent).toContain('主账户');
+      for (const label of ['机构治理', '资料库', '编辑', '新增账户', '关闭账户']) {
         expect(document.body.textContent).not.toContain(label);
       }
       const back = [...document.querySelectorAll('button')]
@@ -769,6 +812,26 @@ describe('注册局机构浏览与读取失败', () => {
       await c.React.act(async () => back!.click());
       await c.flush();
       expect(document.body.textContent).toContain('公益组织机构列表');
+      await render(c.React.createElement(PrivateShell, { key: 'company', auth: c.auth, cidMeta: null, privateType: 'COMPANY' }));
+      await c.React.act(async () => document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!.click());
+      await c.flush();
+      expect(document.body.textContent).toContain(company.fullName);
+      await tab('法定代表人');
+      expect(document.body.textContent).toContain('张代表');
+
+      await render(c.React.createElement(GovDetailPage, {
+        auth: c.auth, cidNumber: government.cidNumber, chainOnly: true, canWrite: false,
+      }));
+      expect(document.body.textContent).toContain(government.fullName);
+      await tab('法定代表人');
+      expect(document.body.textContent).toContain('链上暂无在任法定代表人');
+      await tab('岗位管理');
+      expect(document.body.textContent).toContain('链上暂无岗位');
+      await tab('任职管理');
+      expect(document.body.textContent).toContain('链上暂无任职记录');
+      await tab('账户列表');
+      expect(document.querySelector('tbody tr[data-row-key]')).toBeNull();
+
     } finally {
       fetcher.mockRestore();
       await c.dispose();

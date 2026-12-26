@@ -2665,9 +2665,11 @@ pub(crate) mod registration {
                 }
                 Some("registered") => {
                     let id = input.trade_proof_id.as_deref().ok_or_else(|| registration_error("请上传商标证书"))?;
-                    let evidence = crate::documents::institution::trade_name_evidence(
-                        &state.db, id, &ctx.institution_cid_number, &ctx.account_id, &normalized,
-                    ).map_err(|_| registration_error("无法读取本局商标档案"))?
+                    let evidence = state.db.with_client(|conn| {
+                        onpsql::institution::trade_proof::trade_name_evidence(
+                            conn, id, &ctx.institution_cid_number, &ctx.account_id, &normalized,
+                        )
+                    }).map_err(|_| registration_error("无法读取本局商标档案"))?
                         .ok_or_else(|| registration_error("商标证书与当前商号或办理局不符，请重新上传"))?;
                     trade.proof = Some(match protected {
                         Some(known) if known.certificate == evidence => TradeProof { evidence, ..known },
@@ -2913,9 +2915,11 @@ pub(crate) mod registration {
         if let (Some(id), Some(proof)) = (
             input.trade_proof_id.as_deref(), registration.trade_name.as_ref().and_then(|trade| trade.proof.as_ref()),
         ) {
-            crate::documents::institution::bind_trade_name_proof(
-                &state.db, id, &ctx.institution_cid_number, &ctx.account_id, &cid, proof.evidence,
-            ).map_err(|_| registration_error("商标证书无法用于本次登记，请重新上传"))?;
+            state.db.with_client(|conn| {
+                onpsql::institution::trade_proof::bind_trade_name_proof(
+                    conn, id, &ctx.institution_cid_number, &ctx.account_id, &cid, proof.evidence,
+                )
+            }).map_err(|_| registration_error("商标证书无法用于本次登记，请重新上传"))?;
         }
         let context = serde_json::json!({
             "cid_number": cid, "private_type": input.private_type,
@@ -3029,7 +3033,7 @@ pub(crate) mod registration {
                         tx, &row, &registrar, &accounts,
                     )?;
                     if let Some(proof) = proof {
-                        crate::documents::institution::archive_trade_name_proof(
+                        onpsql::institution::trade_proof::archive_trade_name_proof(
                             tx, &proof, &registrar, &actor, &row.cid_number, &row.province_code, &row.city_code,
                         )?;
                     }
@@ -3364,6 +3368,27 @@ pub(crate) mod registration {
         Some(item)
     }
 
+    fn scoped_chain_summary(
+        registrar: &str,
+        local_owner: Option<&str>,
+        entry: &nodeon::chain_runtime::InstitutionDirectoryEntry,
+        scope: &nodeon::authorization::rules::VisibleScope,
+    ) -> Result<serde_json::Value, Response> {
+        let out_of_scope = || api_error(StatusCode::FORBIDDEN, 1003, "机构不属于本局查询范围");
+        if entry.registrar.as_deref().or(local_owner) != Some(registrar) {
+            return Err(out_of_scope());
+        }
+        let item = public_institution(entry)
+            .ok_or_else(|| api_error(StatusCode::BAD_GATEWAY, 5002, "链上机构资料无效"))?;
+        if !scope.includes_institution(
+            &entry.cid, item["provinceName"].as_str().unwrap_or_default(),
+            item["cityName"].as_str().unwrap_or_default(), "",
+        ) {
+            return Err(out_of_scope());
+        }
+        Ok(item)
+    }
+
     async fn get_registry_institution(
         state: AppState,
         headers: HeaderMap,
@@ -3398,23 +3423,20 @@ pub(crate) mod registration {
         let registrar = ctx.institution_cid_number.as_str();
         let local_owner = local_registrar.as_deref();
         let scope = registry_business_scope(&ctx);
-        let entry = nodeon::chain_runtime::read_institution_directory_entry(&cid).await.map_err(|error| {
+        let chain_error = |error| {
             tracing::warn!(%error, "registry public institution detail unavailable");
             api_error(StatusCode::BAD_GATEWAY, 5002, "链上机构资料查询失败")
-        })?;
+        };
+        let view = nodeon::chain_runtime::FinalizedChainView::connect().await.map_err(chain_error)?;
+        let entry = nodeon::chain_runtime::read_institution_directory_entry_at(&cid, &view)
+            .await.map_err(chain_error)?;
         let out_of_scope = || api_error(StatusCode::FORBIDDEN, 1003, "机构不属于本局查询范围");
-        let finalized_owner = entry.as_ref().and_then(|entry| entry.registrar.as_deref());
+        let mut chain_detail = None;
         let summary = if let Some(entry) = &entry {
-            if finalized_owner.or(local_owner) != Some(registrar) {
-                return Err(out_of_scope());
-            }
-            let item = public_institution(&entry)
-                .ok_or_else(|| api_error(StatusCode::BAD_GATEWAY, 5002, "链上机构资料无效"))?;
-            if !scope.includes_institution(
-                &cid, item["provinceName"].as_str().unwrap_or_default(),
-                item["cityName"].as_str().unwrap_or_default(), "",
-            ) {
-                return Err(out_of_scope());
+            let item = scoped_chain_summary(registrar, local_owner, entry, &scope)?;
+            if local.is_none() {
+                chain_detail = Some(nodeon::institutions::read_chain_institution_detail_at(&cid, &view)
+                    .await.map_err(chain_error)?);
             }
             item
         } else if let Some(inst) = &local {
@@ -3437,10 +3459,14 @@ pub(crate) mod registration {
             return Err(api_error(StatusCode::NOT_FOUND, 1004, "机构不存在"));
         };
 
+        let data = match chain_detail {
+            Some(detail) => serde_json::json!({"publicInstitution": summary, "chainDetail": detail}),
+            None => serde_json::json!({"publicInstitution": summary}),
+        };
         Ok(Json(ApiResponse {
             code: 0,
             message: "ok".to_string(),
-            data: serde_json::json!({"publicInstitution": summary}),
+            data,
         }).into_response())
     }
 

@@ -11,6 +11,7 @@ import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCi
 import { useEffect, useRef, useState, useMemo, useCallback, type ReactNode } from 'react';
 import { Alert, Button, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Spin, Typography, AutoComplete, Col, Row, Card, Tag, Table, Popconfirm, Upload } from 'antd';
 import { notice, normalizeNoticeText } from '@citizenchain/onstate-platform/controls/notice';
+import { AccountList } from '@citizenchain/onstate-platform/accounts/AccountList';
 import { InstitutionAccounts, InstitutionCitizenPay, InstitutionFundsPanel } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
 import { SearchOutlined, UploadOutlined, DownloadOutlined, DeleteOutlined } from '@ant-design/icons';
 import type { EducationType, PartnershipKind, PrivateType, InstitutionDetail, InstitutionListRow, LegalRepresentativePhoto, PageResult, InstitutionCategory, Institution } from '@citizenchain/onstate-platform/institutions/api';
@@ -25,7 +26,7 @@ import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, use
 import type { InstitutionCodeLabelMap } from '@citizenchain/onstate-platform/institutions/institutionLabels';
 import { tryEncodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import { CID_MODAL_Z_INDEX } from '@citizenchain/onstate-platform/controls/modalStack';
-import { InstitutionGovernancePolicyContext, type InstitutionGovernancePolicy, type GovernanceDraft } from '@citizenchain/onstate-platform/institutions/governance';
+import { dateFromDay, InstitutionGovernancePolicyContext, type InstitutionGovernancePolicy, type GovernanceDraft } from '@citizenchain/onstate-platform/institutions/governance';
 import { onstateGovernancePolicy } from '@citizenchain/onstate-platform/institutions/onstatePolicy';
 import type { UploadFile } from 'antd/es/upload/interface';
 import { hasRegistryCommissionerRole, getCidMeta, listCidTowns, loadCachedCidCities, useScope, readRegistryCache, writeRegistryCache, type CidCityItem, type CidTownItem, type CidMetaResult } from './regions';
@@ -1731,7 +1732,34 @@ export async function searchParentInstitutions(
   );
 }
 
-type RegistryInstitutionDetail = InstitutionDetail | { publicInstitution: InstitutionListRow };
+type ChainInstitutionRole = {
+  roleCode: string;
+  roleName: string;
+  termRequired: boolean;
+  seats: number;
+  active: boolean;
+  assignments: {
+    personCid: string;
+    termStart: number;
+    termEnd: number;
+    active: boolean;
+    effective: boolean;
+    sourceLabel: string;
+  }[];
+};
+
+type ChainInstitutionDetail = {
+  blockHash: string;
+  blockNumber: number;
+  representative: { familyName: string; givenName: string; personCid: string } | null;
+  roles: ChainInstitutionRole[];
+  accounts: InstitutionDetail['accounts'];
+};
+
+type RegistryInstitutionDetail = InstitutionDetail | {
+  publicInstitution: InstitutionListRow;
+  chainDetail?: ChainInstitutionDetail;
+};
 
 export async function getInstitution(
   auth: AdminAuth,
@@ -2543,18 +2571,53 @@ function RegistryDetailError({ error, onBack, onReload }: {
   </Space>} />;
 }
 
-function RegistryPublicInstitution({ institution, onBack }: {
-  institution: InstitutionListRow; onBack?: () => void;
+function RegistryPublicInstitution({ institution, chainDetail, onBack }: {
+  institution: InstitutionListRow; chainDetail?: ChainInstitutionDetail; onBack?: () => void;
 }) {
+  const representative = chainDetail?.representative;
+  const assignments = chainDetail?.roles.flatMap(role => role.assignments.map(assignment => ({
+    ...assignment, roleCode: role.roleCode, roleName: role.roleName, termRequired: role.termRequired,
+  }))) ?? [];
   return <InstitutionDetailNavLayout
     backAction={onBack ? { label: '返回列表', onClick: onBack } : undefined}
     title={institution.fullName ?? institution.shortName ?? institution.cidNumber}
     subtitle={<IdentityCidText value={institution.cidNumber} />}
-    items={[{ key: 'info', label: '机构信息', content:
-      <Card title="机构信息">
+    items={[
+      { key: 'info', label: '机构信息', content: <Card title="机构信息">
         <InstitutionInfoTable detail={{ institution }} />
         {institution.registrarName && <Typography.Text>注册局：{institution.registrarName}</Typography.Text>}
-      </Card> }]}
+      </Card> },
+      ...(chainDetail ? [
+        { key: 'representative', label: '法定代表人', content: <Card title="法定代表人">
+          {representative ? <Descriptions column={1}>
+            <Descriptions.Item label="姓名">{representative.familyName + representative.givenName}</Descriptions.Item>
+            <Descriptions.Item label="身份CID号"><IdentityCidText value={representative.personCid} /></Descriptions.Item>
+          </Descriptions> : <Typography.Text type="secondary">链上暂无在任法定代表人</Typography.Text>}
+        </Card> },
+        { key: 'roles', label: '岗位管理', content: <Card title="岗位管理">
+          <Table size="small" dataSource={chainDetail.roles} rowKey="roleCode"
+            locale={{ emptyText: '链上暂无岗位' }} columns={[
+              { title: '岗位名称', dataIndex: 'roleName' },
+              { title: '岗位代码', dataIndex: 'roleCode' },
+              { title: '席位', dataIndex: 'seats' },
+              { title: '状态', render: (_, role) => role.active ? '启用' : '停用' },
+            ]} />
+        </Card> },
+        { key: 'assignments', label: '任职管理', content: <Card title="任职管理">
+          <Table size="small" dataSource={assignments} rowKey={row => row.roleCode + ':' + row.personCid}
+            locale={{ emptyText: '链上暂无任职记录' }} columns={[
+              { title: '岗位', dataIndex: 'roleName' },
+              { title: '人员身份CID号', render: (_, row) => <IdentityCidText value={row.personCid} /> },
+              { title: '任期开始', render: (_, row) => row.termRequired ? dateFromDay(row.termStart) || '—' : '无任期' },
+              { title: '任期结束', render: (_, row) => row.termRequired ? dateFromDay(row.termEnd) || '—' : '无任期' },
+              { title: '来源', dataIndex: 'sourceLabel' },
+              { title: '状态', render: (_, row) => row.effective ? '有效' : row.active ? '未生效或已到期' : '已结束' },
+            ]} />
+        </Card> },
+        { key: 'accounts', label: '账户列表', content: <AccountList accounts={chainDetail.accounts}
+          loading={false} canDelete={false} /> },
+      ] : []),
+    ]}
   />;
 }
 
@@ -2568,7 +2631,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
   const { result, loading, error, onReload: load } = useRegistryInstitutionDetail(auth, cidNumber, chainOnly, loadDetail);
   if (error) return <RegistryDetailError error={error} onBack={onBack} onReload={load} />;
   if (result && 'publicInstitution' in result) {
-    return <RegistryPublicInstitution institution={result.publicInstitution} onBack={onBack} />;
+    return <RegistryPublicInstitution institution={result.publicInstitution} chainDetail={result.chainDetail} onBack={onBack} />;
   }
   const detail = result;
   const inst = detail?.institution;
@@ -3249,7 +3312,7 @@ export const PrivateDetailPage: React.FC<PrivateDetailPageProps> = ({ auth, cidN
   const { result, loading, error, onReload: load } = useRegistryInstitutionDetail(auth, cidNumber, chainOnly);
   if (error) return <RegistryDetailError error={error} onBack={onBack} onReload={load} />;
   if (result && 'publicInstitution' in result) {
-    return <RegistryPublicInstitution institution={result.publicInstitution} onBack={onBack} />;
+    return <RegistryPublicInstitution institution={result.publicInstitution} chainDetail={result.chainDetail} onBack={onBack} />;
   }
   const detail = result;
   const inst = detail?.institution;

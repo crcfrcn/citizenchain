@@ -341,3 +341,84 @@ fn postgres_isolates_subjects_and_modules() {
         WriteReceipt::First
     ));
 }
+
+#[test]
+#[ignore = "需要独占的 PostgreSQL 测试库"]
+fn trade_name_proof_is_archived_once_in_the_original_registry() {
+    let config: postgres::Config = std::env::var("ONPSQL_TEST_DATABASE_URL").unwrap().parse().unwrap();
+    assert!(config.get_dbname().is_some_and(|name| name.starts_with("onpsql_test")));
+    #[cfg(unix)]
+    assert!(config.get_hosts().iter().all(|host| matches!(host, postgres::config::Host::Unix(_))));
+    let mut connection = config.connect(postgres::NoTls).unwrap();
+    let mut tx = connection.transaction().unwrap();
+    tx.batch_execute("CREATE TEMP TABLE tradeproof (
+        proof_id TEXT PRIMARY KEY, registry_cid TEXT, uploader_account TEXT, target_cid TEXT,
+        institution_cid TEXT, trade_name TEXT, holder_hash BYTEA, file_digest BYTEA,
+        file_name TEXT, file_data BYTEA, created_at TIMESTAMPTZ DEFAULT now());
+        CREATE TEMP TABLE signing (
+        request_id TEXT PRIMARY KEY, consumed_at TIMESTAMPTZ, expires_at TIMESTAMPTZ,
+        processing_until TIMESTAMPTZ, context_json JSONB);
+        CREATE TEMP TABLE attachment (
+        row_id BIGSERIAL PRIMARY KEY, cid_number TEXT, province_code TEXT, city_code TEXT,
+        file_name TEXT, doc_type TEXT, file_size BIGINT, file_path TEXT, uploader_account TEXT,
+        uploaded_at TIMESTAMPTZ);").unwrap();
+    let certificate: &[u8] = b"%PDF-certificate fixture";
+    tx.execute(
+        "INSERT INTO tradeproof(proof_id,registry_cid,uploader_account,target_cid,file_name,file_data,created_at)
+         VALUES ('proof','registry','officer','target','certificate.pdf',$1,now()-interval '3 days'),
+                ('unused','registry','officer',NULL,'unused.pdf',$1,now()-interval '2 days'),
+                ('abandoned','registry','officer','abandoned','abandoned.pdf',$1,now()-interval '3 days'),
+                ('busy','registry','officer','busy','busy.pdf',$1,now()-interval '3 days'),
+                ('waiting','registry','officer','waiting','waiting.pdf',$1,now()-interval '3 days'),
+                ('seen','registry','officer','seen','seen.pdf',$1,now()-interval '3 days'),
+                ('failed','registry','officer','failed','failed.pdf',$1,now()-interval '3 days')", &[&certificate],
+    ).unwrap();
+    let digest = [7u8; 32];
+    trade_proof::insert(&mut tx, trade_proof::StagedProof {
+        id: "fresh", registry: "registry", actor: "officer", name: "商号",
+        digest: &digest, filename: "fresh.pdf", bytes: certificate,
+    }).unwrap();
+    assert_eq!(trade_proof::trade_name_evidence(&mut tx, "fresh", "registry", "officer", "商号").unwrap(), Some(digest));
+    assert_eq!(trade_proof::trade_name_evidence(&mut tx, "fresh", "other-registry", "officer", "商号").unwrap(), None);
+    assert!(trade_proof::bind_trade_name_proof(&mut tx, "fresh", "registry", "officer", "fresh-target", [8; 32]).is_err());
+    trade_proof::bind_trade_name_proof(&mut tx, "fresh", "registry", "officer", "fresh-target", digest).unwrap();
+    assert!(trade_proof::recoverable_trade_proof(&mut tx, "fresh", "registry", "officer", "fresh-target").unwrap());
+    assert!(trade_proof::bind_trade_name_proof(&mut tx, "fresh", "registry", "officer", "other-target", digest).is_err());
+    for (id, key) in [
+        ("proof", "finalized_tx_hash"), ("seen", "submitted_tx_hash"),
+        ("busy", "processing"), ("waiting", "unsubmitted"), ("failed", "submitted_tx_hash"),
+    ] {
+        tx.execute("INSERT INTO signing(request_id, context_json, expires_at, processing_until)
+            VALUES ($1::text, jsonb_build_object('trade_proof_id',$1::text,$2::text,'active'),
+            now() + CASE WHEN $2='unsubmitted' THEN interval '1 hour' ELSE interval '-1 hour' END,
+            CASE WHEN $2='processing' THEN now()+interval '1 minute' END)", &[&id, &key]).unwrap();
+    }
+    assert_eq!(trade_proof::prune_trade_name_proofs(&mut tx).unwrap(), 2);
+    assert!(!trade_proof::finish_failed_trade_registration(&mut tx, "proof", "proof", "active").unwrap());
+    assert!(!trade_proof::finish_failed_trade_registration(&mut tx, "waiting", "waiting", "active").unwrap());
+    assert!(!trade_proof::finish_failed_trade_registration(&mut tx, "failed", "seen", "active").unwrap());
+    assert!(!trade_proof::finish_failed_trade_registration(&mut tx, "failed", "failed", "wrong-hash").unwrap());
+    assert!(trade_proof::finish_failed_trade_registration(&mut tx, "failed", "failed", "active").unwrap());
+    assert!(!trade_proof::finish_failed_trade_registration(&mut tx, "failed", "failed", "active").unwrap());
+    assert_eq!(trade_proof::prune_trade_name_proofs(&mut tx).unwrap(), 1);
+    let remaining: Vec<String> = tx.query("SELECT proof_id FROM tradeproof ORDER BY proof_id", &[])
+        .unwrap().iter().map(|row| row.get(0)).collect();
+    assert_eq!(remaining, ["busy", "fresh", "proof", "seen", "waiting"]);
+    assert!(trade_proof::archive_trade_name_proof(&mut tx, "proof", "other-registry", "officer", "target", "GD", "001").is_err());
+    assert!(trade_proof::archive_trade_name_proof(&mut tx, "proof", "registry", "other-officer", "target", "GD", "001").is_err());
+    assert!(trade_proof::archive_trade_name_proof(&mut tx, "proof", "registry", "officer", "other-target", "GD", "001").is_err());
+    trade_proof::archive_trade_name_proof(&mut tx, "proof", "registry", "officer", "target", "GD", "001").unwrap();
+    trade_proof::archive_trade_name_proof(&mut tx, "proof", "registry", "officer", "target", "GD", "001").unwrap();
+    tx.execute("DELETE FROM signing", &[]).unwrap();
+    assert_eq!(trade_proof::prune_trade_name_proofs(&mut tx).unwrap(), 3);
+    let row = tx.query_one(
+        "SELECT t.file_data, a.cid_number, a.doc_type FROM tradeproof t JOIN attachment a
+         ON a.file_path='registry-db:trade-name:' || t.proof_id AND a.cid_number=t.institution_cid", &[],
+    ).unwrap();
+    assert_eq!(row.get::<_, Vec<u8>>(0), certificate);
+    assert_eq!(row.get::<_, String>(1), "target");
+    assert_eq!(row.get::<_, String>(2), "商标注册证书");
+    assert_eq!(trade_proof::archived_bytes(&mut tx, "proof", "target").unwrap().as_deref(), Some(certificate));
+    assert!(trade_proof::archived_bytes(&mut tx, "proof", "other-target").unwrap().is_none());
+    tx.rollback().unwrap();
+}

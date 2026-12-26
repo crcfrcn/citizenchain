@@ -457,6 +457,20 @@ pub mod chain_runtime {
     pub async fn fetch_account_balances_onchain(
         account_ids: &[String],
     ) -> Result<BTreeMap<String, Option<String>>, String> {
+        fetch_account_balances(account_ids, None).await
+    }
+
+    pub(crate) async fn fetch_account_balances_at(
+        account_ids: &[String],
+        view: &FinalizedChainView,
+    ) -> Result<BTreeMap<String, Option<String>>, String> {
+        fetch_account_balances(account_ids, Some(view.block_hash.0)).await
+    }
+
+    async fn fetch_account_balances(
+        account_ids: &[String],
+        block_hash: Option<[u8; 32]>,
+    ) -> Result<BTreeMap<String, Option<String>>, String> {
         let mut result = BTreeMap::new();
         let mut unique_accounts: BTreeMap<String, [u8; 32]> = BTreeMap::new();
         for account_id in account_ids {
@@ -474,7 +488,10 @@ pub mod chain_runtime {
 
         let http_url = super::chain_url::chain_http_url()?;
         let client = super::chain_url::rpc_http_client()?;
-        let finalized_hash = fetch_finalized_head_via_http(&client, http_url.as_str()).await?;
+        let finalized_hash = match block_hash {
+            Some(hash) => format!("0x{}", hex::encode(hash)),
+            None => fetch_finalized_head_via_http(&client, http_url.as_str()).await?,
+        };
         let mut id_to_account = BTreeMap::new();
         let requests = unique_accounts
             .iter()
@@ -1256,9 +1273,16 @@ pub mod chain_runtime {
     /// Exact CID lookup uses the live finalized record independently of the name index.
     pub async fn read_institution_directory_entry(cid: &str) -> Result<Option<InstitutionDirectoryEntry>, String> {
         let view = FinalizedChainView::connect().await?;
+        read_institution_directory_entry_at(cid, &view).await
+    }
+
+    pub async fn read_institution_directory_entry_at(
+        cid: &str,
+        view: &FinalizedChainView,
+    ) -> Result<Option<InstitutionDirectoryEntry>, String> {
         let metadata = view.client.metadata();
         let storage = view.storage();
-        let registrar = institution_registrar_at(cid, Some(view.block_hash.0)).await?;
+        let registrar = institution_registrar_in_view(cid, view).await?;
         let mut found = None;
         for index in [30, 31] {
             let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
@@ -1434,13 +1458,22 @@ pub mod chain_runtime {
         if snapshot.institution.institution_code != *institution_code {
             return Err("institution code mismatch".into());
         }
+        institution_accounts_from_snapshot(&snapshot, finalized).await
+    }
+
+    pub(crate) async fn institution_accounts_from_snapshot(
+        snapshot: &crate::institutions::RegistrationSnapshot,
+        finalized: &FinalizedChainView,
+    ) -> Result<Vec<OnChainInstitutionAccount>, String> {
+        let institution_code = snapshot.institution.institution_code;
+        let cid_number = &snapshot.cid_number;
         let pallet = snapshot.owner.pallet_name(&finalized.client.metadata())?;
         let storage = finalized.storage();
         // 前缀迭代:首键锁定本机构 cid,只返回该机构名下账户。 / Prefix iteration: the first key pinned the institution cid, and only returns the account under the name of the institution.
         let query = dynamic::storage(
             &pallet,
             "InstitutionAccounts",
-            vec![dynamic::Value::from_bytes(cid_number.as_bytes())],
+            vec![dynamic::Value::from_bytes(cid_number.as_slice())],
         );
         let mut iter = storage
             .iter(query)
@@ -1468,10 +1501,10 @@ pub mod chain_runtime {
             core::str::from_utf8(&account_name).map_err(|_| "invalid account name UTF-8")?;
             let kind = registered_account_kind(&cid, &account_name, &info.address)
                 .ok_or("invalid institution account name in chain registration")?;
-            if cid.as_slice() != cid_number.as_bytes()
+            if cid.as_slice() != cid_number.as_slice()
                 || kind.derive(genesis::core_const::CC58_FORMAT) != info.address
                 || kind.institution_protocol_kind().is_some_and(|kind| {
-                    !entitybase::accounts::allowed_protocol_account_kinds(*institution_code, &cid)
+                    !entitybase::accounts::allowed_protocol_account_kinds(institution_code, &cid)
                         .is_some_and(|allowed| allowed.contains(&kind))
                 }) {
                 return Err("invalid institution account derivation or kind".into());

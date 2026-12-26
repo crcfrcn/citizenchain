@@ -9,7 +9,7 @@ import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
 import {bundledModuleVersions,compareModuleVersions,describeAction,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
- moduleVersionTransition,nextModuleVersion,verifyModuleReleaseReceipt,wasmReleaseDecision} from '../../../scripts/config.mjs';
+ moduleVersionTransition,nextModuleVersion,runtimeUpgrade,verifyModuleReleaseReceipt,wasmReleaseDecision} from '../../../scripts/config.mjs';
 
 const root=resolve(import.meta.dirname,'../../..');
 
@@ -139,20 +139,23 @@ test('模块正式发布补记须由原任务的四平台附件共同证实',asy
 });
 
 test('同版本 WASM 只复用相同提交和摘要，保留冲突的发布和标签',()=>{
- const source='a'.repeat(40), hash='b'.repeat(64), tag='公民链·WASM·v17';
+ const source='a'.repeat(40), tag='公民链·WASM·v17';
+ const assets=runtimeUpgrade.files.map((name,index)=>({name,size:10+index,sha256:(index+1).toString().repeat(64)}));
  const proof={schema:1,repository:'crcfrcn/citizenchain',product_id:'citizenchain',platform:'wasm',
   workflow:'.github/workflows/wasm.yml',version:'17',tag,source_sha:source,run_id:1,
   runtime:{source_sha:source,spec_name:'citizenchain',genesis_hash:'0x01',base_spec_version:16,base_transaction_version:2,spec_version:17,transaction_version:3},
-  assets:[{name:'runtime.wasm',size:10,sha256:hash}]};
+  assets};
  const ref={object:{type:'commit',sha:source}};
- const release={draft:false,prerelease:false,tag_name:tag,target_commitish:source,
-  body:'<!-- automation:'+JSON.stringify(proof)+' -->',assets:[{name:'runtime.wasm',size:10,digest:'sha256:'+hash}]};
+ const release={id:123,draft:false,prerelease:false,tag_name:tag,target_commitish:source,
+  body:'<!-- automation:'+JSON.stringify(proof)+' -->',
+  assets:assets.map(({name,size,sha256})=>({name,size,digest:'sha256:'+sha256}))};
  assert.equal(wasmReleaseDecision(null,null,proof),'create');
  assert.equal(wasmReleaseDecision(release,ref,{...proof,run_id:2}),'reuse');
  assert.throws(()=>wasmReleaseDecision(null,ref,proof),/保留现有发布/);
+ assert.throws(()=>wasmReleaseDecision({...release,id:undefined},ref,proof),/保留现有发布/);
  assert.throws(()=>wasmReleaseDecision({...release,draft:true},ref,proof),/保留现有发布/);
  assert.throws(()=>wasmReleaseDecision(release,{object:{type:'commit',sha:'c'.repeat(40)}},proof),/保留现有发布/);
- assert.throws(()=>wasmReleaseDecision({...release,assets:[{...release.assets[0],digest:'sha256:'+'c'.repeat(64)}]},ref,proof),/保留现有发布/);
+ assert.throws(()=>wasmReleaseDecision({...release,assets:[{...release.assets[0],digest:'sha256:'+'c'.repeat(64)},...release.assets.slice(1)]},ref,proof),/保留现有发布/);
 });
 
 test('四种桌面整包都要求交付完整的八个链上应用',()=>{

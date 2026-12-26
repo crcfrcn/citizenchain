@@ -309,6 +309,7 @@ mod audit_log {
 mod module {
     //! 声明注册局业务能力、工作台、HTTP路由和提交回调。 / Declare the business capability of the registry, workbench, HTTP routing and submission callback.
 
+    use onpsql::{db::SqlConnection, institution::trade_proof};
     use crate::*;
     use nodeon::modules::model::{ModuleBusiness, ModuleDescription, ModuleRoute};
     #[derive(Default)]
@@ -736,7 +737,7 @@ mod module {
                 return Ok(false);
             }
             db.with_client(|conn| {
-                documents::institution::recoverable_trade_proof(conn, id, registry, &session.account_id, cid)
+                trade_proof::recoverable_trade_proof(conn, id, registry, &session.account_id, cid)
                     .map_err(|error| error.to_string())
             })
         }
@@ -755,14 +756,14 @@ mod module {
                 return Ok(false);
             }
             db.with_client(|conn| {
-                let mut tx = conn.transaction().map_err(|error| error.to_string())?;
+                let mut tx = conn.begin().map_err(|error| error.to_string())?;
                 lease.verify_conn(&mut tx)?;
-                if !documents::institution::recoverable_trade_proof(&mut tx, id, registry, &session.account_id, cid)
+                if !trade_proof::recoverable_trade_proof(&mut tx, id, registry, &session.account_id, cid)
                     .map_err(|error| error.to_string())?
                 {
                     return Ok(false);
                 }
-                let completed = documents::institution::finish_failed_trade_registration(
+                let completed = trade_proof::finish_failed_trade_registration(
                     &mut tx, &session.request_id, id, tx_hash,
                 ).map_err(|error| error.to_string())?;
                 tx.commit().map_err(|error| error.to_string())?;

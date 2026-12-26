@@ -627,6 +627,30 @@ macro_rules! registry_org_scope_tests {
         }
 
         #[test]
+        fn chain_detail_requires_the_existing_registrar_and_jurisdiction_for_each_kind() {
+            use nodeon::authorization::rules::VisibleScope;
+            for (serial, code) in [(1, "SFGY"), (2, "SFGQ"), (3, "CREG")] {
+                let record = entry(code, ("GZ", "018"), serial, Some("own"));
+                let summary = public_institution(&record).unwrap();
+                let city = VisibleScope::city(
+                    summary["provinceName"].as_str().unwrap().to_owned(),
+                    summary["cityName"].as_str().unwrap().to_owned(),
+                );
+                let other_city = VisibleScope::city(
+                    summary["provinceName"].as_str().unwrap().to_owned(), "其他市".into(),
+                );
+                assert!(scoped_chain_summary("own", None, &record, &city).is_ok());
+                for result in [
+                    scoped_chain_summary("other", Some("other"), &record, &city),
+                    scoped_chain_summary("own", None, &record, &other_city),
+                    scoped_chain_summary("own", None, &record, &VisibleScope::empty()),
+                ] {
+                    assert_eq!(result.unwrap_err().status(), axum::http::StatusCode::FORBIDDEN);
+                }
+            }
+        }
+
+        #[test]
         fn local_archive_wins_for_the_same_cid_and_never_inherits_a_foreign_owner() {
             let record = entry("SFGY", ("GZ", "018"), 3, Some("own"));
             let mut rows = chain_list_page(

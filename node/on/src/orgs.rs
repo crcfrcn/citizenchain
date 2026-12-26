@@ -342,6 +342,23 @@ mod accounts {
         rows
     }
 
+    pub(super) async fn readonly_account_rows_at(
+        accounts: &[OnChainInstitutionAccount],
+        view: &crate::chain_runtime::FinalizedChainView,
+    ) -> Vec<ChainAccountRow> {
+        let mut rows = sorted_account_rows(accounts);
+        let account_ids = rows.iter().filter_map(|row| row.account_id.clone()).collect::<Vec<_>>();
+        match crate::chain_runtime::fetch_account_balances_at(&account_ids, view).await {
+            Ok(balances) => attach_account_balances(&mut rows, &balances),
+            Err(error) => tracing::warn!(%error, "finalized institution account balances unavailable"),
+        }
+        for row in &mut rows {
+            row.can_close = false;
+            row.can_delete = false;
+        }
+        rows
+    }
+
     /// 共用链端类别顺序：主账户、公民付账户、其它协议账户、自定义账户；不使用存储哈希遍历顺序。 / Use protocol kind order, followed by named accounts, rather than storage hash order.
     fn sorted_account_rows(accounts: &[OnChainInstitutionAccount]) -> Vec<ChainAccountRow> {
         let mut ordered = accounts.iter().collect::<Vec<_>>();
@@ -3349,6 +3366,51 @@ mod roles {
             })
         }
     }
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct ChainInstitutionDetail {
+        block_hash: String,
+        block_number: u32,
+        representative: Option<GovernanceRepresentative>,
+        roles: Vec<ChainInstitutionRole>,
+        accounts: Vec<super::accounts::ChainAccountRow>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ChainInstitutionRole {
+        role_code: String,
+        role_name: String,
+        term_required: bool,
+        seats: u32,
+        active: bool,
+        assignments: Vec<GovernanceAssignment>,
+    }
+
+    pub async fn read_chain_institution_detail_at(
+        cid: &str,
+        view: &FinalizedChainView,
+    ) -> Result<ChainInstitutionDetail, String> {
+        let snapshot = registration_snapshot_at(cid, view).await?;
+        let mut governance = snapshot.governance_state(&[])?;
+        append_fixed_role_catalog(cid, view, &mut governance).await?;
+        let accounts = crate::chain_runtime::institution_accounts_from_snapshot(&snapshot, view).await?;
+        Ok(ChainInstitutionDetail {
+            block_hash: governance.block_hash,
+            block_number: governance.block_number,
+            representative: governance.representative,
+            roles: governance.roles.into_iter().filter(|role| !role.catalog_only).map(|role| ChainInstitutionRole {
+                role_code: role.role_code,
+                role_name: role.role_name,
+                term_required: role.term_required,
+                seats: role.seats,
+                active: role.active,
+                assignments: role.assignments,
+            }).collect(),
+            accounts: super::accounts::readonly_account_rows_at(&accounts, view).await,
+        })
+    }
+
     pub async fn fetch_governance_state(
         identity: &NodeInstitutionIdentity,
         specialized: Option<&super::SpecializedRolePolicy>,
@@ -4089,7 +4151,8 @@ pub(crate) use roles::{
 pub use roles::{
     configuration_state_at,
     fetch_active_assignments_at, fetch_active_assignments_onchain, fetch_authorized_roles_at, fetch_governance_state,
-    fetch_registration_snapshot, registration_snapshot_at, configuration_review_at,
+    fetch_registration_snapshot, registration_snapshot_at, configuration_review_at, read_chain_institution_detail_at,
+    ChainInstitutionDetail,
     GovernanceAssignment, GovernancePermission, GovernanceRepresentative, GovernanceRole,
     GovernanceState, InstitutionAssignmentView, GovernanceRoleChoice, RegistrationSnapshot,
 };

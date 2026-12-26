@@ -2572,6 +2572,128 @@ pub mod government_projection {
 
 
 /// 总统府任免决定的数据访问。调用方负责分库、授权和批准校验。
+pub mod trade_proof {
+    use crate::db::sql::documents::INSERT_DOCUMENT_INSERT;
+    use chrono::Utc;
+    use postgres::{Error, GenericClient};
+
+    pub struct StagedProof<'a> {
+        pub id: &'a str,
+        pub registry: &'a str,
+        pub actor: &'a str,
+        pub name: &'a str,
+        pub digest: &'a [u8],
+        pub filename: &'a str,
+        pub bytes: &'a [u8],
+    }
+
+    pub fn insert(conn: &mut impl GenericClient, proof: StagedProof<'_>) -> Result<(), Error> {
+        // 台账仍要求两个摘要列，新上传统一从证书文件取值。
+        conn.execute(
+            "INSERT INTO tradeproof(proof_id,registry_cid,uploader_account,trade_name,holder_hash,file_digest,file_name,file_data)
+             VALUES($1,$2,$3,$4,$5,$5,$6,$7)",
+            &[&proof.id, &proof.registry, &proof.actor, &proof.name, &proof.digest, &proof.filename, &proof.bytes],
+        ).map(|_| ())
+    }
+
+    pub fn trade_name_evidence(
+        conn: &mut impl GenericClient, id: &str, registry: &str, actor: &str, name: &str,
+    ) -> Result<Option<[u8; 32]>, String> {
+        conn.query_opt(
+            "SELECT file_digest FROM tradeproof WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
+             AND trade_name=$4 AND institution_cid IS NULL AND created_at > now() - interval '1 day'",
+            &[&id, &registry, &actor, &name],
+        ).map_err(|error| error.to_string())?.map(|row| {
+            let digest: Vec<u8> = row.get(0);
+            digest.try_into().map_err(|_| "invalid proof digest".to_owned())
+        }).transpose()
+    }
+
+    pub fn bind_trade_name_proof(
+        conn: &mut impl GenericClient, id: &str, registry: &str, actor: &str, cid: &str, digest: [u8; 32],
+    ) -> Result<(), String> {
+        let rows = conn.execute(
+            "UPDATE tradeproof SET target_cid=$4 WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
+             AND institution_cid IS NULL AND (target_cid IS NULL OR target_cid=$4) AND file_digest=$5
+             AND created_at > now() - interval '1 day'",
+            &[&id, &registry, &actor, &cid, &&digest[..]],
+        ).map_err(|error| error.to_string())?;
+        if rows == 1 { Ok(()) } else { Err("证书已绑定另一笔登记或已经过期".into()) }
+    }
+
+    pub fn recoverable_trade_proof(
+        conn: &mut impl GenericClient, id: &str, registry: &str, actor: &str, cid: &str,
+    ) -> Result<bool, Error> {
+        conn.query_opt(
+            "SELECT 1 FROM tradeproof WHERE proof_id=$1 AND registry_cid=$2
+             AND uploader_account=$3 AND target_cid=$4 AND institution_cid IS NULL",
+            &[&id, &registry, &actor, &cid],
+        ).map(|row| row.is_some())
+    }
+
+    pub fn finish_failed_trade_registration(
+        conn: &mut impl GenericClient,
+        request_id: &str,
+        proof_id: &str,
+        tx_hash: &str,
+    ) -> Result<bool, Error> {
+        conn.execute(
+            "UPDATE signing SET consumed_at=now() WHERE request_id=$1 AND consumed_at IS NULL
+             AND context_json->>'trade_proof_id'=$2 AND context_json->>'submitted_tx_hash'=$3
+             AND NOT (context_json ? 'finalized_tx_hash')",
+            &[&request_id, &proof_id, &tx_hash],
+        ).map(|updated| updated == 1)
+    }
+
+    pub fn prune_trade_name_proofs(conn: &mut impl GenericClient) -> Result<u64, Error> {
+        // 已绑定的证书多保留一天，覆盖签名会话写入前的窗口。
+        conn.execute(
+            "DELETE FROM tradeproof AS proof WHERE institution_cid IS NULL
+             AND created_at <= now() - CASE WHEN target_cid IS NULL THEN interval '1 day' ELSE interval '2 days' END
+             AND NOT EXISTS (
+                 SELECT 1 FROM signing WHERE consumed_at IS NULL
+                 AND context_json->>'trade_proof_id'=proof.proof_id
+                 AND (expires_at > now() OR processing_until > now()
+                      OR context_json ? 'submitted_tx_hash' OR context_json ? 'finalized_tx_hash')
+             )",
+            &[],
+        )
+    }
+
+    pub fn archive_trade_name_proof(
+        tx: &mut impl GenericClient, id: &str, registry: &str, actor: &str, cid: &str,
+        province: &str, city: &str,
+    ) -> Result<(), String> {
+        let row = tx.query_opt(
+            "UPDATE tradeproof SET institution_cid=$4 WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
+             AND target_cid=$4 AND institution_cid IS NULL RETURNING file_name,octet_length(file_data)::bigint",
+            &[&id, &registry, &actor, &cid],
+        ).map_err(|error| error.to_string())?;
+        let Some(row) = row else {
+            return tx.query_opt(
+                "SELECT 1 FROM tradeproof WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
+                 AND target_cid=$4 AND institution_cid=$4",
+                &[&id, &registry, &actor, &cid],
+            ).map_err(|error| error.to_string())?.map(|_| ()).ok_or("商标档案与登记回执不符".into());
+        };
+        let filename: String = row.get(0);
+        let size: i64 = row.get(1);
+        let path = format!("registry-db:trade-name:{id}");
+        tx.query_one(INSERT_DOCUMENT_INSERT,
+            &[&cid, &province, &city, &filename, &"商标注册证书", &size, &path, &actor, &Utc::now()],
+        ).map(|_| ()).map_err(|error| error.to_string())
+    }
+
+    pub fn archived_bytes(
+        conn: &mut impl GenericClient, id: &str, cid: &str,
+    ) -> Result<Option<Vec<u8>>, Error> {
+        conn.query_opt(
+            "SELECT file_data FROM tradeproof WHERE proof_id=$1 AND institution_cid=$2",
+            &[&id, &cid],
+        ).map(|row| row.map(|value| value.get(0)))
+    }
+}
+
 pub mod appointment {
     use postgres::{GenericClient, Row};
     use serde_json::Value;

@@ -101,11 +101,14 @@ macro_rules! registry_workspace_tests {
                 }).unwrap();
             };
             sandbox.db.with_client(|conn| {
-                conn.execute("INSERT INTO tradeproof(proof_id,registry_cid,uploader_account,trade_name,
-                    holder_hash,file_digest,file_name,file_data,target_cid,created_at)
-                    VALUES('certificate',$1,$2,'商号',$3,$3,'certificate.pdf',$4,'target',now()-interval '3 days')",
-                    &[&owner, &session.account_id, &&[0u8;32][..], &&b"%PDF-test"[..]])
-                    .map_err(|error| error.to_string())?;
+                let digest = [0u8; 32];
+                onpsql::institution::trade_proof::insert(conn, onpsql::institution::trade_proof::StagedProof {
+                    id: "certificate", registry: owner, actor: &session.account_id, name: "商号",
+                    digest: &digest, filename: "certificate.pdf", bytes: b"%PDF-test",
+                }).map_err(|error| error.to_string())?;
+                onpsql::institution::trade_proof::bind_trade_name_proof(
+                    conn, "certificate", owner, &session.account_id, "target", digest,
+                )?;
                 for id in [&session.request_id[..], "other-request", "successful-request"] {
                     conn.execute("INSERT INTO signing(request_id,sign_purpose,account_id,call_data,nonce_value,signing_hash,context_json,expires_at)
                         VALUES($1,$2,$3,'',3,$4,$5,$6)",
@@ -124,7 +127,7 @@ macro_rules! registry_workspace_tests {
             bind("other-registry", other, "CREG");
             assert!(!recover_session_with_finalized_fixture(&wrong_state, &session.request_id, &hash, Some(false)).await.unwrap());
             assert!(recover_session_with_finalized_fixture(&state, &session.request_id, &hash, None).await.unwrap());
-            assert_eq!(state.db.with_client(|conn| documents::institution::prune_trade_name_proofs(conn)
+            assert_eq!(state.db.with_client(|conn| onpsql::institution::trade_proof::prune_trade_name_proofs(conn)
                 .map_err(|error| error.to_string())).unwrap(), 0);
 
             assert!(recover_session_with_finalized_fixture(&state, "successful-request", &hash, Some(true)).await.unwrap());
@@ -141,11 +144,14 @@ macro_rules! registry_workspace_tests {
             }).unwrap();
             assert!(recover_session_with_finalized_fixture(&state, &session.request_id, &hash, Some(false)).await.unwrap());
             assert!(!recover_session_with_finalized_fixture(&state, &session.request_id, &hash, Some(false)).await.unwrap());
-            assert_eq!(state.db.with_client(|conn| documents::institution::prune_trade_name_proofs(conn)
+            assert_eq!(state.db.with_client(|conn| onpsql::institution::trade_proof::prune_trade_name_proofs(conn)
                 .map_err(|error| error.to_string())).unwrap(), 0);
             assert!(recover_session_with_finalized_fixture(&state, "other-request", &hash, Some(false)).await.unwrap());
-            assert_eq!(state.db.with_client(|conn| documents::institution::prune_trade_name_proofs(conn)
-                .map_err(|error| error.to_string())).unwrap(), 1);
+            for id in [&session.request_id[..], "other-request"] {
+                assert!(state.db.find_chain_sign_session(id).unwrap().is_none());
+            }
+            assert_eq!(state.db.with_client(|conn| onpsql::institution::trade_proof::prune_trade_name_proofs(conn)
+                .map_err(|error| error.to_string())).unwrap(), 0);
         }
 
         #[test]
