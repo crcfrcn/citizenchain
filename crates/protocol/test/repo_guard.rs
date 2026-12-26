@@ -248,13 +248,13 @@ fn validate_workflow_stages(
         == vec![Some("prepare"), Some("build")];
     if triggers.len() != 2
         || !document["on"]["workflow_dispatch"].is_mapping()
-        || module_inputs.len() != 2
-        || ["module", "version"].iter().any(|key| {
+        || module_inputs.len() != 3
+        || ["module", "version", "version_owner"].iter().any(|key| {
             let input = &call_inputs[*key];
             input["type"].as_str() != Some("string") || input["required"].as_bool() != Some(true)
         })
     {
-        return Err("节点四端必须支持整包手动触发及明确模块和版本的复用入口".into());
+        return Err("节点四端必须支持整包手动触发及明确模块、版本和候选归属的复用入口".into());
     }
     if jobs.len() != names.len() || names.iter().any(|name| !document["jobs"][*name].is_mapping())
         || jobs.keys().last().and_then(serde_yaml::Value::as_str) != Some("cleanup")

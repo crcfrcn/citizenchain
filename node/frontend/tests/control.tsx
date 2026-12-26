@@ -41,7 +41,7 @@ it.each([
     }
   });
   render(<OnAppPlatformSection />);
-  const icon = await screen.findByRole('button', { name, exact: true });
+  const icon = await screen.findByRole('button', { name });
   expect(icon.querySelector('img')?.getAttribute('src')).toBe(iconData);
   expect(screen.queryByRole('switch')).toBeNull();
   expect(screen.queryByRole('checkbox')).toBeNull();

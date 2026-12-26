@@ -317,9 +317,9 @@
   "commonPanel": "../node/frontend/on/orgs.tsx",
   "commonPanelConsumers": [
     "src/frontend/workspace.tsx",
-    "../onapp/private/frontend/workspace.tsx",
     "judicial/frontend/workspace.tsx"
   ],
+  "privatePanelConsumer": "../onapp/private/frontend/workspace.tsx",
   "frontendLoading": {
     "shared": "node/frontend/on/http.ts",
     "state": "onstate/src/frontend/modules.ts",

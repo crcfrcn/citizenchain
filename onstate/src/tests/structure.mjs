@@ -390,13 +390,18 @@ test('前端类型配置继承同一份平台公开入口映射',()=>{
  }
 });
 
-test('公共机构信息面板只定义在平台且原有消费者引用同一实现',()=>{
+test('平台与司法复用公共机构面板，私权布局复用本机构查询和代表人组件',()=>{
  const candidates=[...files(onstate),...files(join(root,'node/frontend/on'))].filter(file=>/\.(?:ts|tsx)$/u.test(file)&&/export function OwnInstitutionInfoPanel\b/u.test(readFileSync(file,'utf8')));
  assert.deepEqual(candidates.map(file=>relative(onstate,file).split(sep).join('/')),[layout.commonPanel]);
  for(const file of layout.commonPanelConsumers){
   const text=source(file);assert.match(text,/import[^;]*OwnInstitutionInfoPanel[^;]*(?:institutions\/InfoPanel|\.\/orgs|node\/frontend\/on\/orgs)['"]/u,file);
   assert.doesNotMatch(text,/import[^;]*OwnInstitutionInfoPanel[^;]*judicial_JudicialDisplay/u,file);
  }
+ const privatePanel=source(layout.privatePanelConsumer);
+ assert.match(privatePanel,/import[^;]*RepresentativeView[^;]*getOwnInstitution[^;]*node\/frontend\/on\/orgs['"]/u);
+ assert.match(privatePanel,/getOwnInstitution\(auth\)/u);
+ assert.match(privatePanel,/<RepresentativeView\s+auth=\{auth\}[^>]*\bembedded\b/u);
+ assert.doesNotMatch(privatePanel,/OwnInstitutionInfoPanel/u);
 });
 
 test('生产源码、注释和根技术文档不含退役目录或错误协议真源',()=>{
