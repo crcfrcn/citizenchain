@@ -231,6 +231,10 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   if (!initializer) throw new Error('宿主公开对象初始化声明不存在');
   const sdk = runInNewContext(initializer[1], bindings) as Readonly<Record<string, unknown>>;
   const { AuthProvider, readStoredAuth } = await import('../../../node/frontend/on/auth');
+  const { WorkbenchLayout } = await import('../../../node/frontend/on/controls');
+  const { workspaceLayout } = await import('../frontend/cards');
+  const withLayout = (view: import('react').ReactNode) =>
+    React.createElement(WorkbenchLayout.Provider, { value: workspaceLayout }, view);
   const { EMPTY_CAPABILITIES } = await import('../frontend/modules');
   type CapabilityCase = {
     code: string;
@@ -332,7 +336,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
       expect(readStoredAuth()).toEqual(auth);
       const View = loader.moduleView<Record<string, unknown>>(asset.id, asset.workspace ?? asset.exports[0]);
       const html = renderToString(React.createElement(AuthProvider, null,
-        React.createElement(View, { auth, capabilities, passkeyRegistered: true, cidMeta: null, setCidMeta: () => {} })));
+        withLayout(React.createElement(View, { auth, capabilities, passkeyRegistered: true, cidMeta: null, setCidMeta: () => {} }))));
       expect(typeof html).toBe('string');
       if (asset.id === 'courtyard') {
         const positions = courtyard.navigation.map(label => html.indexOf('>' + label + '<'));
@@ -403,7 +407,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           for (const [role,allowed] of Object.entries(courtyard.layout.roleActions)) {
             const roleAuth = {...auth,roleCodes:[role]};
             await React.act(async () => root.render(React.createElement(AuthProvider,{
-              key:role, children:React.createElement(View,{auth:roleAuth}),
+              key:role, children:withLayout(React.createElement(View,{auth:roleAuth})),
             })));
             await click('下一页',pager());
             expect(pager().textContent).toContain('第2页');

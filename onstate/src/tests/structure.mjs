@@ -6,6 +6,7 @@ import {readFileSync,readdirSync,existsSync,statSync,realpathSync,mkdirSync,mkdt
 import {tmpdir} from 'node:os';
 import {resolve,dirname,join,relative,isAbsolute,sep} from 'node:path';
 import {execFileSync} from 'node:child_process';
+import {createRequire} from 'node:module';
 import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
 import {bundledModuleVersions,compareModuleVersions,describeAction,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
  moduleVersionTransition,nextModuleVersion,verifyModuleReleaseReceipt,wasmReleaseDecision} from '../../../scripts/config.mjs';
@@ -359,6 +360,29 @@ test('通用会话、提交和注册局办理函数只在所属功能中定义',
 });
 
 test('显式Rust模块、include及前端相对导入都指向实际文件',()=>{
+ const ts=createRequire(new URL('../frontend/package.json',import.meta.url))('typescript');
+ const imports=(name,text)=>{
+  const specifiers=[];
+  function visit(node){
+   let specifier;
+   if(ts.isImportDeclaration(node)||ts.isExportDeclaration(node))specifier=node.moduleSpecifier;
+   if(ts.isExternalModuleReference(node))specifier=node.expression;
+   if(ts.isImportTypeNode(node)&&ts.isLiteralTypeNode(node.argument))specifier=node.argument.literal;
+   if(ts.isCallExpression(node)&&node.expression.kind===ts.SyntaxKind.ImportKeyword)specifier=node.arguments[0];
+   if(specifier&&ts.isStringLiteralLike(specifier)&&/^\.\.?\//u.test(specifier.text))specifiers.push(specifier.text);
+   ts.forEachChild(node,visit);
+  }
+  visit(ts.createSourceFile(name,text,ts.ScriptTarget.Latest));
+  return specifiers;
+ };
+ assert.deepEqual(imports('fixture.ts',`
+  expect(source).toContain('export * from "./not-a-module"');
+  // import './not-a-module';
+  import type { Value } from './types';
+  export * from './view';
+  const chunk = import('./chunk');
+  type Props = import('./props').Props;
+ `),['./types','./view','./chunk','./props']);
  const candidates=value=>[value,...['.ts','.tsx','.js','.jsx','.json','.css'].map(ext=>value+ext),...['.ts','.tsx','.js'].map(ext=>join(value,'index'+ext))];
  for(const file of files(onstate)){
   const text=/\.(?:rs|ts|tsx)$/u.test(file)?readFileSync(file,'utf8'):'';
@@ -366,8 +390,8 @@ test('显式Rust模块、include及前端相对导入都指向实际文件',()=>
    for(const match of text.matchAll(/#\[path\s*=\s*"([^"]+)"\]/gu))assert.ok(existsSync(resolve(dirname(file),match[1])),file+': '+match[1]);
    for(const match of text.matchAll(/include!\("([^"]+)"\)/gu))assert.ok(existsSync(resolve(dirname(file),match[1])),file+': '+match[1]);
   }
-  if(/\.(?:ts|tsx)$/u.test(file))for(const match of text.matchAll(/(?:\bfrom\s*|\bimport\s*(?:\(\s*)?)["'](\.[^"'\n]+)["']/gu)){
-   const value=resolve(dirname(file),match[1].split('?')[0]);assert.ok(candidates(value).some(path=>existsSync(path)&&statSync(path).isFile()),file+': '+match[1]);
+  if(/\.(?:ts|tsx)$/u.test(file))for(const specifier of imports(file,text)){
+   const value=resolve(dirname(file),specifier.split('?')[0]);assert.ok(candidates(value).some(path=>existsSync(path)&&statSync(path).isFile()),file+': '+specifier);
   }
  }
  assert.match(source('src/frontend/index.html'),/src="\/main\.tsx"/u);
