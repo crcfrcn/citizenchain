@@ -50,6 +50,8 @@ const PersonalApplication = __ONAPP_PERSONAL__
   ? lazy(() => import('../../personal/frontend/workspace').then(module => ({ default: module.PersonalApplication })))
   : null;
 
+const TuyuFoodLogin = lazy(() => import('../../tuyufood/frontend/login'));
+
 type Boot = { moduleId: string; name: string; signed: boolean; workbench: string; staff: StaffLabels; links: [string,string][] };
 type Choice = { code: string; label: string };
 type Kind = Choice & { branch: boolean; chooseProfit: boolean };
@@ -98,6 +100,8 @@ function Screen() {
       }).catch(cause=>{if(active)setError(String(cause));});
     return()=>{active=false;};
   },[signingUp]);
+  const food = boot?.moduleId === 'tuyufood';
+  const MerchantLoginPage = food ? TuyuFoodLogin : LoginPage;
   const workspace = boot?.moduleId === 'personal' || boot?.moduleId === 'private';
   const parameters = new URLSearchParams(location.search);
   const login = (cid?: string) => query('/login', cid ? { institutionCid: cid } : {});
@@ -107,17 +111,19 @@ function Screen() {
       <Suspense fallback={null}><PrivateApplication loadCitizenPay={loadCitizenPay}/></Suspense>}
     {PersonalApplication && boot && !signingUp && boot.moduleId === 'personal' &&
       <Suspense fallback={null}><PersonalApplication loadCitizenPay={loadCitizenPay}/></Suspense>}
-    {boot && !signingUp && !managingStaff && !workspace && <LoginPage title={boot.name} actions={<>
-      {boot.signed && <a href={boot.workbench}>进入工作台</a>}
-      {boot.signed && boot.links.map(([label,path]) => <a key={path} href={path}>{label}</a>)}
-      <a href="/register">注册</a>
-      <a href="/staff">员工设备</a>
-    </>}>
-      <LoginView preferredInstitutionCid={parameters.get('institutionCid') ?? undefined}
-        onMerchantLogin={path => {
-          if (path === boot.workbench) location.assign(parameters.get('next') === 'staff' ? '/staff' : path);
-        }} />
-    </LoginPage>}
+    {boot && !signingUp && !managingStaff && !workspace && <Suspense fallback={null}>
+      <MerchantLoginPage title={food ? '途遇餐饮管理系统' : boot.name} actions={!food && <>
+        {boot.signed && <a href={boot.workbench}>进入工作台</a>}
+        {boot.signed && boot.links.map(([label,path]) => <a key={path} href={path}>{label}</a>)}
+        <a href="/register">注册</a>
+        <a href="/staff">员工设备</a>
+      </>}>
+        <LoginView preferredInstitutionCid={parameters.get('institutionCid') ?? undefined}
+          onMerchantLogin={path => {
+            if (path === boot.workbench) location.assign(parameters.get('next') === 'staff' ? '/staff' : path);
+          }} />
+      </MerchantLoginPage>
+    </Suspense>}
     {boot && managingStaff && !workspace && <h1>{boot.name}</h1>}
     {boot && managingStaff && !workspace && (boot.signed
       ? <StaffManagement labels={boot.staff} workbench={boot.workbench}/>
