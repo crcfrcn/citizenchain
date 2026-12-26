@@ -306,7 +306,7 @@ jobs:
           const rows=()=>github.paginate(github.rest.actions.listWorkflowRuns,{...repo,workflow_id:workflow,branch:'main',per_page:100});
           const results=JSON.parse(process.env.JOB_RESULTS);
           if(Object.keys(results).sort().join(',')!=='build,prepare,release'
-            ||Object.values(results).some(value=>!['success','failure','skipped','cancelled'].includes(value)))throw Error('本轮前置作业结果无效');
+            ||Object.values(results).some(value=>!['success','failure','skipped','cancelled','abandoned'].includes(value)))throw Error('本轮前置作业结果无效');
           const current=(await github.rest.actions.getWorkflowRun({...repo,run_id:context.runId})).data;
           if(current.path!=='.github/workflows/'+workflow||current.event!=='workflow_dispatch'||current.head_branch!=='main'
             ||current.head_sha!==context.sha||current.run_attempt!==Number(process.env.GITHUB_RUN_ATTEMPT))throw Error('本轮Run身份变化');
