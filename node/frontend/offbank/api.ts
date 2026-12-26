@@ -8,7 +8,7 @@ import type { OffbankNodeOnChainInfo, ConnectivityTestReport } from "./types";
 // 清算行 offbank 网络专用 Tauri API。机构身份只读命令归相邻目录 ../institution/api.ts。
 export type Registration = {
   amount:string; expected:string; expiresAt:number; nonce:number;
-  receipts:{role:string;person:string;requestId:string;response:string}[];
+  receipts:{role:string;person:string;requestId:string;wallet?:string;response:string}[];
 };
 export type Approval = {fee:string;draft:Registration; ready:boolean; qr:{requestId:string;requestJson:string}|null; reserve:string};
 export type ExitSnapshot = { balance:string; liability:string; count:string; source:string; main:string; exitFee:string };
@@ -53,9 +53,9 @@ export const offbankApi = {
   exitSnapshot:(cid:string)=>invoke<ExitSnapshot>('offbank_exit_snapshot',{cid}),
   result:(txHash:string|null,cursor:number)=>invoke<Result>('offbank_result',{txHash,cursor}),
   offbankApproval: (signerPublicKey:string,actorCidNumber:string,actorRoleCode:string,peerId:string,
-    rpcDomain:string,rpcPort:number,amount:string,registration:Registration|null,role:string|null,person:string|null,exit=false) =>
+    rpcDomain:string,rpcPort:number,amount:string,registration:Registration|null,role:string|null,person:string|null,exit=false,wallet?:string) =>
     invoke<Approval>('offbank_approval',{signerPublicKey,actorCidNumber,actorRoleCode,peerId,
-      rpcDomain,rpcPort,amount,registration,role,person,exit}),
+      rpcDomain,rpcPort,amount,registration,role,person,exit,...(wallet ? {wallet} : {})}),
   queryOffbankNodeInfo: (cidNumber: string) =>
     invoke<OffbankNodeOnChainInfo | null>('query_offbank_node_info', {
       cidNumber: cidNumber,

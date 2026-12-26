@@ -57,7 +57,6 @@
     "./qr/CitizenSignatureModal": "./on/signing.tsx",
     "./qr/SigningQr": "./on/signing.tsx",
     "./qr/ScanAccountModal": "./on/signing.tsx",
-    "./controls/cardStyles": "./on/controls.tsx",
     "./controls/modalStack": "./on/controls.tsx",
     "./qr/useChainSign": "./on/signing.tsx",
     "./http": "./on/http.ts",

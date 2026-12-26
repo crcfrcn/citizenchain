@@ -4,7 +4,7 @@ import { Button, Form, Input, InputNumber, Modal, Table } from 'antd';
 import { adminHeaders, request } from '@citizenchain/onstate-platform/http';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
-import { DirectoryCard, DirectoryPager, directoryActionStyle } from '@citizenchain/onstate-platform/controls/cardStyles';
+import { DirectoryCard, DirectoryPager, directoryActionStyle, directoryListStyle } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { notice } from '@citizenchain/onstate-platform/controls/notice';
 
 type Scope = { provinceCode: string; cityCode: string; townCode: string; q?: string };
@@ -100,7 +100,8 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
       {canWriteCity && <Button onClick={() => openEditor()}>新增</Button>}
     </Form>
   }>
-    <Table<Address> dataSource={listing?.items ?? []} loading={loading} pagination={false}
+    <div style={directoryListStyle}>
+    <Table<Address> className="onstate-directory-table" tableLayout="fixed" scroll={{ x: 780 }} dataSource={listing?.items ?? []} loading={loading} pagination={false}
       locale={{ emptyText: currentResult && !listing ? <Button onClick={() => setRefresh(value => value + 1)}>查询失败，重试</Button> : undefined }}
       rowKey={row => JSON.stringify([row.townCode, row.addressCode, row.addressNumber, row.addressDetail])}
       columns={[
@@ -113,6 +114,7 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
       ]} />
     <DirectoryPager page={cursors.length} first={() => setCursors([0])} previous={() => setCursors(values => values.length > 1 ? values.slice(0,-1) : values)}
       busy={loading} next={nextCursor == null ? undefined : () => setCursors(values => [...values, nextCursor])} />
+    </div>
     <Modal open={canWriteCity && !!editing} title={editing?.row ? '编辑地址' : '新增地址'} confirmLoading={saving}
       onCancel={() => setEditing(undefined)} onOk={() => void save()}
       footer={(_, { OkBtn, CancelBtn }) => <>

@@ -12,7 +12,8 @@ import { AccountManageSection, InstitutionFundsPanel } from "../../../node/front
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
 import { request } from '../../../node/frontend/on/http';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
-import { cidTheme, DirectoryCard, notice, WORKSPACE_INSET } from '../../../node/frontend/on/controls';
+import { cidTheme, notice } from '../../../node/frontend/on/controls';
+import { DirectoryCard, WORKSPACE_INSET } from '../../src/frontend/cards';
 
 // 私权机构本机构工作台。 / The workbench of the private power institution.
 //

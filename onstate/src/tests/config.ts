@@ -2,7 +2,8 @@
 import { expect, it } from 'vitest';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { createRequire } from 'node:module';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 it('独立前端只保留必需根文件，公开入口指向当前唯一实现', () => {
   const root = resolve(import.meta.dirname, '../../../onstate');
   const layout = JSON.parse(readFileSync(join(root, 'src/tests/layout.json'), 'utf8'));
@@ -36,22 +37,26 @@ it('独立前端只保留必需根文件，公开入口指向当前唯一实现'
 });
 
 // 配置只从公开声明读取，不导入已删除的编译实现或启动宿主。 / The configuration is only read from the public declaration, and does not import the deleted compilation implementation or start the host.
-it('办证授权只属于运行期，公开配置不读取构建环境或配置代理', async () => {
-  const file = resolve(import.meta.dirname, '../../../scripts/config.mjs');
-  const {manifest, describeConfiguration} = createRequire(import.meta.url)(file);
-  expect(manifest.runtime.certificate).toEqual({command:'onstate authorize-tls',input:'hidden-terminal',storage:'private-files'});
-  expect(manifest.configuration.items.some((item: {name: string}) => item.name === 'ONSTATE_CERT_AUTHORIZATION')).toBe(false);
-  const {vi} = await import('vitest');
-  const before = describeConfiguration();
-  vi.stubEnv('ONSTATE_BASE_URL','invalid-build-only');
-  try {
-    const config = describeConfiguration();
-    expect(config).toEqual(before);
-    expect(config).not.toHaveProperty('runtime');
-    expect(config).not.toHaveProperty('server');
-    expect(config).not.toHaveProperty('preview');
-    expect(Object.keys(config).sort()).toEqual(['configuration', 'product_id', 'schema']);
-  } finally { vi.unstubAllEnvs(); }
+it('办证授权只属于运行期，公开配置不读取构建环境或配置代理', () => {
+  const file = pathToFileURL(resolve(import.meta.dirname, '../../../scripts/config.mjs'));
+  // 配置入口是带顶层 await 的 ESM，在原生 Node 中加载公开声明。
+  const {certificate, keys, hasCertificateInput, unchanged} = JSON.parse(execFileSync(process.execPath,
+    ['--input-type=module', '--eval', `
+      import {manifest, describeConfiguration} from ${JSON.stringify(file.href)};
+      const before = describeConfiguration();
+      process.env.ONSTATE_BASE_URL = 'invalid-build-only';
+      const after = describeConfiguration();
+      console.log(JSON.stringify({
+        certificate: manifest.runtime.certificate,
+        keys: Object.keys(after).sort(),
+        hasCertificateInput: manifest.configuration.items.some(item => item.name === 'ONSTATE_CERT_AUTHORIZATION'),
+        unchanged: JSON.stringify(before) === JSON.stringify(after),
+      }));
+    `], {encoding:'utf8'}));
+  expect(certificate).toEqual({command:'onstate authorize-tls',input:'hidden-terminal',storage:'private-files'});
+  expect(hasCertificateInput).toBe(false);
+  expect(unchanged).toBe(true);
+  expect(keys).toEqual(['configuration', 'product_id', 'schema']);
 });
 
 it('实际生产HTML允许二维码WASM而不开放任意脚本求值', () => {
@@ -66,7 +71,7 @@ it('共享空列表处理移除 AntD 默认空提示并保留非列表控件的�
   const { createElement } = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { ConfigProvider, List, Table } = await import('antd');
-  const { renderEmptyCollection } = await import('../../../node/frontend/on/controls');
+  const { renderEmptyCollection } = await import('../frontend/cards');
 
   const html = renderToStaticMarkup(createElement(ConfigProvider, { renderEmpty: renderEmptyCollection },
     createElement(Table, { columns: [{ title: '姓名', dataIndex: 'name' }], dataSource: [] }),
@@ -77,4 +82,19 @@ it('共享空列表处理移除 AntD 默认空提示并保留非列表控件的�
   expect(html).not.toContain('ant-empty-description');
   expect(html).not.toContain('No data');
   expect(renderEmptyCollection('Select')).toBeNull();
+});
+
+
+// 两个宿主各自交付底框，桌面节点只有可注入的布局契约。
+it('底框仅由链上中国和链上应用各自的宿主提供', () => {
+  const root = resolve(import.meta.dirname, '../../..');
+  const read = (file: string) => readFileSync(join(root, file), 'utf8');
+  const node = JSON.parse(read('node/frontend/package.json'));
+  expect(node.exports).not.toHaveProperty('./controls/cardStyles');
+  for (const file of ['controls', 'accounts', 'orgs']) {
+    expect(read(`node/frontend/on/${file}.tsx`)).not.toMatch(/DirectoryCard|DirectoryPager|DirectorySearch|WORKSPACE_INSET|onstate-directory|onstate-list-surface/);
+  }
+  expect(read('onstate/src/frontend/index.ts')).toContain('platform_core_cardStyles from "./cards"');
+  expect(read('onapp/src/frontend/main.tsx')).toMatch(/useDirectorySize, directoryStyles, workspaceLayout } from '\.\/cards'/);
+  expect(read('onapp/src/frontend/cards.tsx')).not.toContain('onstate/src');
 });

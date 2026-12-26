@@ -206,7 +206,7 @@ fn offbank_registration_quote_reuses_chain_fee_in_fen() {
 
 #[test]
 fn offbank_registration_uses_local_chain_index_and_current_seats() {
-    use super::{PrivateCid, registration_candidates};
+    use super::{PrivateCid, registration_candidates, registration_seat_wallet};
     use identity::{CidNumberBound, CidRecord, CidRecordStatus};
     use serde_json::json;
     use sp_runtime::AccountId32;
@@ -272,6 +272,34 @@ fn offbank_registration_uses_local_chain_index_and_current_seats() {
         "cidNumber":cid_text,"fullName":"测试股份公司","walletKey":key(wallet.encode()),
         "seats":[{"role":"LR","person":"CN220-CTZN2-198805200-2026","mine":true,"bound":true,"representative":true}]
     })]);
+
+    // 主副账户均可发起同一机构登记，只有同一人员的当前绑定账户可获得联署挑战。
+    let backup = AccountId32::new([32; 32]);
+    let other_backup = AccountId32::new([33; 32]);
+    let mut with_backups = storage.clone();
+    let backup_index = identity::BackupAccountsByCid::<Runtime>::hashed_key_for(&person);
+    put(&mut with_backups, &backup_index, [backup.clone(), other_backup.clone()]);
+    for account in [&backup, &other_backup] {
+        put(&mut with_backups, identity::CidByAccountId::<Runtime>::hashed_key_for(account), &person);
+    }
+    let resolve = |data: &BTreeMap<String, String>, cid: &[u8], account: &AccountId32| {
+        registration_seat_wallet(&|storage_key| Ok(data.get(storage_key).cloned()), cid, &key(account.encode()))
+    };
+    for account in [&wallet, &backup, &other_backup] {
+        assert_eq!(&resolve(&with_backups, &person, account).unwrap(), account);
+    }
+    assert!(resolve(&with_backups, b"unrelated", &backup).is_err());
+    let from_backup = registration_candidates(
+        &backup,
+        &|storage_key| Ok(with_backups.get(storage_key).cloned()),
+        &|prefix, start| Ok(with_backups.keys()
+            .filter(|k| k.starts_with(prefix) && start.is_none_or(|old| k.as_str() > old)).cloned().collect()),
+        &|_| Ok(Some(roster.clone())),
+    ).unwrap();
+    assert_eq!(from_backup[0]["walletKey"], key(backup.encode()));
+    assert_eq!(from_backup[0]["seats"][0]["mine"], true);
+    with_backups.remove(&key(backup_index));
+    assert!(resolve(&with_backups, &person, &backup).is_err());
 
     // 同一最终块内的直属分支采用真实 CID 规则以及同一类型账户记录。
     let branch=genesis::cid::generator::generate_cid_number(genesis::cid::generator::GenerateCidNumberInput{

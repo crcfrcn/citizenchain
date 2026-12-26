@@ -9,7 +9,8 @@ import type { AdminAuth, AdminIdentifyResult, CapabilitySet } from '../../../nod
 import { AccountManageSection, InstitutionCitizenPay, InstitutionFundsPanel } from '../../../node/frontend/on/accounts';
 import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, workspaceView, initializeModules } from './modules';
 import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, passkeySubmitHeaders, checkAdminAuth, confirmNodeBinding, useAdminLoginSession } from '../../../node/frontend/on/auth';
-import { directoryStyles, notice, WORKSPACE_INSET, type DirectoryCard } from '../../../node/frontend/on/controls';
+import { directoryStyles, WORKSPACE_INSET, workspaceLayout } from './cards';
+import { notice, WorkbenchLayout, type PanelFrame } from '../../../node/frontend/on/controls';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
 import { adminRequest, request } from '../../../node/frontend/on/http';
 import { useChainSign } from '../../../node/frontend/on/signing';
@@ -120,7 +121,9 @@ export const InstitutionDetailNavLayout: React.FC<Props> = ({
         minHeight: '100%',
         display: 'flex',
         flexDirection: 'column',
-        padding: 14,
+        padding: '14px var(--detail-inset, 14px) var(--detail-inset, 14px)',
+        boxSizing: 'border-box',
+        flex: 1,
         borderRadius: 18,
         background: 'linear-gradient(180deg, rgba(240,253,250,0.96), rgba(248,250,252,0.96))',
         border: '1px solid rgba(204,251,241,0.8)',
@@ -282,7 +285,7 @@ export const InstitutionDetailNavLayout: React.FC<Props> = ({
             display: 'flex',
             flexDirection: 'column',
             minWidth: 0,
-            padding: 18,
+            padding: '18px var(--detail-inset, 18px) var(--detail-inset, 18px)',
             border: '1px solid #d7ede8',
             background: '#ffffff',
             borderRadius: '0 14px 14px 0',
@@ -819,11 +822,9 @@ function AppInner() {
         </LoginPage>
       ) : (
         <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>
-          <WorkspaceRouter
-            requestedModule={requestedModule}
-            auth={auth}
-            capabilities={capabilities}
-          />
+          <WorkbenchLayout.Provider value={workspaceLayout}>
+            <WorkspaceRouter requestedModule={requestedModule} auth={auth} capabilities={capabilities} />
+          </WorkbenchLayout.Provider>
         </Content>
       )}
     </Layout>
@@ -859,7 +860,7 @@ function post<T>(auth: AdminAuth, path: string, body: unknown, headers: HeadersI
 }
 
 export function LocalRolesPanel({ auth, editable = true, createOnOpen = false, frame: Frame, actions }: {
-  auth: AdminAuth; editable?: boolean; createOnOpen?: boolean; frame?: typeof DirectoryCard; actions?: React.ReactNode;
+  auth: AdminAuth; editable?: boolean; createOnOpen?: boolean; frame?: PanelFrame; actions?: React.ReactNode;
 }) {
   const [roles, setRoles] = useState<LocalRole[]>([]);
   const [error, setError] = useState<unknown>();

@@ -77,6 +77,8 @@ describe('机构资金治理沿用原岗位权限',()=>{
     for(const key of ['window','document','navigator','sessionStorage','HTMLElement','HTMLBodyElement','Element','ShadowRoot','SVGElement','getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame'])vi.stubGlobal(key,dom.window[key]);
     dom.window.matchMedia=()=>({matches:false,addListener(){},removeListener(){},addEventListener(){},removeEventListener(){},dispatchEvent(){return false;}});vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
     const React=await import('react'),{createRoot}=await import('react-dom/client'),{LegislationView}=await import('../frontend/proposals');
+    const {WorkbenchLayout}=await import('../../../node/frontend/on/controls');
+    const {workspaceLayout}=await import('@citizenchain/onstate-platform/controls/cardStyles');
     const cid='fixture-legislative-institution';
     const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async(path)=>new Response(JSON.stringify({code:0,data:String(path).endsWith('/funds')?{cidNumber:cid,accounts:[],canTransfer:false,canSafety:false,minimumBalanceFen:'1',blockHash:'0x01'}:String(path).includes('/funds/proposals')?{items:[],nextCursor:null,blockHash:'0x01'}:[]})));
     const root=createRoot(document.getElementById('funds-legislation')!);
@@ -88,7 +90,7 @@ describe('机构资金治理沿用原岗位权限',()=>{
         setupRequired: false, familyName: '合成', givenName: '人员',
         capabilities: { ...EMPTY_CAPABILITIES, canProposeLegislation: true },
       };
-      await React.act(async()=>{root.render(React.createElement(LegislationView,{auth}));await new Promise(r=>setTimeout(r,35));});
+      await React.act(async()=>{root.render(React.createElement(WorkbenchLayout.Provider,{value:workspaceLayout},React.createElement(LegislationView,{auth})));await new Promise(r=>setTimeout(r,35));});
       await React.act(async()=>{await new Promise(r=>setTimeout(r,35));});
       for(const label of ['转账'])expect([...document.querySelectorAll<HTMLButtonElement>('button')].find(button=>(button.textContent??'').replace(/\s/g,'')===label)?.disabled).toBe(true);
       expect(fetcher.mock.calls.some(([path])=>String(path).endsWith('/funds'))).toBe(true);

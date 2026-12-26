@@ -544,7 +544,7 @@ export function LegislationView({ auth }: LegislationViewProps) {
   const canVote = !!auth.capabilities?.canCastRepresentativeVote;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
       <InstitutionFundsPanel auth={auth} cidNumber={auth.institutionCidNumber}/>
       <Card
         style={glassCardStyle}
@@ -583,7 +583,7 @@ export function LegislationView({ auth }: LegislationViewProps) {
         </Card>
       )}
 
-      <Card style={glassCardStyle} headStyle={glassCardHeadStyle} title="表决与进度">
+      <Card style={{ ...glassCardStyle, flex: 1 }} headStyle={glassCardHeadStyle} title="表决与进度">
         {canVote && <RepresentativeVotePanel auth={auth} />}
         <div style={{ marginTop: canVote ? 16 : 0 }}>
           <ProposalProgressView auth={auth} />

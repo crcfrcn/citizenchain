@@ -19,7 +19,7 @@ export * as platform_authentication_usePasskey from "../../../node/frontend/on/a
 export * as platform_core_CitizenSignatureModal from "../../../node/frontend/on/signing";
 export * as platform_core_InstitutionDetailNavLayout from "./workspace";
 export * as platform_core_ScanAccountModal from "../../../node/frontend/on/signing";
-export * as platform_core_cardStyles from "../../../node/frontend/on/controls";
+export * as platform_core_cardStyles from "./cards";
 export * as platform_core_modalStack from "../../../node/frontend/on/controls";
 export * as platform_core_useChainSign from "../../../node/frontend/on/signing";
 export * as platform_helpers_http from "../../../node/frontend/on/http";
@@ -49,6 +49,7 @@ export * as platform_controls_IdentityCidInput from "../../../node/frontend/on/c
 export * from '../../../node/frontend/on/auth';
 export * from '../../../node/frontend/on/http';
 export * from '../../../node/frontend/on/controls';
+export * from './cards';
 export * from '../../../node/frontend/client/cid';
 export * from '../../../node/frontend/on/codes';
 export * from '../../../node/frontend/on/orgs';

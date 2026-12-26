@@ -48,7 +48,7 @@
         "../../node/frontend/on/codes.tsx"
       ],
       "@citizenchain/onstate-platform/controls/cardStyles": [
-        "../../node/frontend/on/controls.tsx"
+        "../src/frontend/cards.tsx"
       ],
       "@citizenchain/onstate-platform/http": [
         "../../node/frontend/on/http.ts"

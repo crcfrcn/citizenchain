@@ -268,9 +268,12 @@ export function RegistryWorkspace({
   );
 
   return (
-    <WorkspaceTabs label="机构工作台" tabs={tabs} active={activeView}
-      onChange={key => tabs.find(tab => tab.key === key)?.onClick()}>
-      {key => key === activeView ? content : null}
-    </WorkspaceTabs>
+    <div data-registry-workspace style={{ height: '100%', minWidth: 0 }}>
+      <WorkspaceTabs label="机构工作台" tabs={tabs} active={activeView}
+        onChange={key => tabs.find(tab => tab.key === key)?.onClick()}>
+        {key => key === activeView ? <div data-registry-content
+          style={{ minHeight: '100%', minWidth: 0, display: 'flex', flexDirection: 'column' }}>{content}</div> : null}
+      </WorkspaceTabs>
+    </div>
   );
 }

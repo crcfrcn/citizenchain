@@ -40,9 +40,13 @@ const platformAliases = () => {
   const pkg = JSON.parse(readFileSync(resolve(host, 'package.json'), 'utf8'));
   const desktop = resolve(repository, 'node/frontend');
   const shared = JSON.parse(readFileSync(resolve(desktop, 'package.json'), 'utf8')).exports;
+  const appCardStyles = testRoot === resolve(repository, 'onapp/personal/frontend')
+    ? resolve(repository, 'onapp/src/frontend/cards.tsx') : null;
   return Object.entries(pkg.exports as Record<string, string | { types: string }>)
     .filter(([key]) => key !== '.')
-    .map(([key, entry]) => ({find: pkg.name + key.slice(1), replacement: shared[key] && entry === './index.ts' ? resolve(desktop, shared[key]) : resolve(host, typeof entry === 'string' ? entry : entry.types)}));
+    .map(([key, entry]) => ({find: pkg.name + key.slice(1), replacement: key === './controls/cardStyles' && appCardStyles
+      ? appCardStyles
+      : shared[key] && entry === './index.ts' ? resolve(desktop, shared[key]) : resolve(host, typeof entry === 'string' ? entry : entry.types)}));
 };
 
 export default defineConfig(async (): Promise<UserConfig> => ({

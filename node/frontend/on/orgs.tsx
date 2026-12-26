@@ -5,7 +5,7 @@ import { passkeySubmitHeaders, usePasskeyRegistration } from './auth';
 import { Button, Image, Modal, Card, Descriptions, Spin, Tag, Alert, Select, Space, Typography, Checkbox, Form, Input, InputNumber, Steps, Table } from 'antd';
 import { IdentityCidText } from '../client/cid';
 import { tryEncodeCc58, IdentityCidInput } from './codes';
-import { notice, CID_MODAL_Z_INDEX, DirectoryCard } from './controls';
+import { notice, CID_MODAL_Z_INDEX, useWorkbenchLayout, type PanelFrame } from './controls';
 import { submitChainSign, useChainSign } from './signing';
 import type { CSSProperties } from 'react';
 
@@ -475,7 +475,7 @@ function PhotoContent({ auth, path, name }: PhotoProps) {
 
 export type OwnInstitutionInfoProps = {
   auth: AdminAuth;
-  frame?: typeof DirectoryCard;
+  frame?: PanelFrame;
   children?: React.ReactNode;
 };
 
@@ -666,7 +666,7 @@ type LocalRolePanelProps = {
     auth: AdminAuth;
     editable?: boolean;
     createOnOpen?: boolean;
-    frame?: typeof DirectoryCard;
+    frame?: PanelFrame;
     actions?: React.ReactNode;
 };
 
@@ -1101,7 +1101,7 @@ export function AssignmentEditor({ state, termRequired, rows, onChange }: {
     <Button onClick={() => onChange([...rows, { personCid: '', start: '', end: '' }])}>添加任职人员</Button>
   </Space>;
 }
-type AssignmentsViewProps = GovernanceViewProps & { frame?: typeof DirectoryCard };
+type AssignmentsViewProps = GovernanceViewProps & { frame?: PanelFrame };
 
 export function AssignmentsView(props: AssignmentsViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
@@ -1122,7 +1122,8 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
     const [edit, setEdit] = useState(false);
     const [rows, setRows] = useState<AssignmentRow[]>([]);
     const [draft, setDraft] = useState<GovernanceDraft | null>(null);
-    const Frame = props.frame ?? DirectoryCard;
+    const { Frame: hostFrame, surfaceClass } = useWorkbenchLayout();
+    const Frame = props.frame ?? hostFrame;
     const title = props.officesOnly ? '专用任免' : '任职管理';
     if (!state) {
         const status = <GovernanceStatus loading={loading} error={error} reload={reload}/>;
@@ -1180,7 +1181,7 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
         role={role} auth={props.auth} canWrite={props.canWrite !== false} onDraft={setDraft}/>}
     {policy.renderAssignmentActions?.(props, state, setDraft)}
     {role?.assignmentLocked && !governmentOffice && !protectedWritable && <Alert style={{ marginTop: 16 }} type="info" message="该岗位涉及专属治理或专属人员任免，本页只读"/>}
-    <Table className="onstate-list-surface" rowKey="personCid" pagination={false} dataSource={role?.assignments ?? []} columns={[
+    <Table className={surfaceClass} rowKey="personCid" pagination={false} dataSource={role?.assignments ?? []} columns={[
             { title: '任职人员', render: (_, a) => a.personCid },
             { title: '任期开始', render: (_, a) => role?.termRequired ? dateFromDay(a.termStart) || '-' : '无任期' },
             { title: '任期结束', render: (_, a) => role?.termRequired ? dateFromDay(a.termEnd) || '-' : '无任期' },
@@ -1297,7 +1298,7 @@ function PermissionSummary({ role, onMore }: { role: GovernanceRole; onMore: () 
     </div>;
 }
 
-export type RolesViewProps = GovernanceViewProps & { frame?: typeof DirectoryCard; localRolesPanel?: React.ComponentType<LocalRolePanelProps> };
+export type RolesViewProps = GovernanceViewProps & { frame?: PanelFrame; localRolesPanel?: React.ComponentType<LocalRolePanelProps> };
 
 export function RolesView(props: RolesViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
@@ -1305,7 +1306,8 @@ export function RolesView(props: RolesViewProps) {
 }
 function RolesPanel(props: RolesViewProps) {
     const policy = useContext(InstitutionGovernancePolicyContext);
-    const Frame = props.frame ?? DirectoryCard;
+    const { Frame: hostFrame, surfaceClass } = useWorkbenchLayout();
+    const Frame = props.frame ?? hostFrame;
     const { state, error, loading, reload } = useGovernanceState(props);
     const [query, setQuery] = useState('');
     const [creating, setCreating] = useState(false);
@@ -1397,7 +1399,7 @@ function RolesPanel(props: RolesViewProps) {
           } else setChoosingKind(true);
       }}>新增岗位</Button>
     </Space>}>
-    <Table className="onstate-list-surface" rowKey="roleCode" pagination={false} tableLayout="fixed" scroll={{ x: 960 }} dataSource={state.roles.filter(r => r.roleName.includes(query))} columns={[
+    <Table className={surfaceClass} rowKey="roleCode" pagination={false} tableLayout="fixed" scroll={{ x: 960 }} dataSource={state.roles.filter(r => r.roleName.includes(query))} columns={[
             { title: '岗位名称', dataIndex: 'roleName', width: 160 }, { title: '席位容量', dataIndex: 'seats', width: 88 }, { title: '岗位类型', width: 100, render: (_, r) => r.fixed ? '固定岗位' : '自定义' },
             { title: '权限摘要', render: (_, r) => <PermissionSummary role={r} onMore={() => setPermissionDetails(r)}/> },
             { title: '有效任职', width: 88, render: (_, r) => `${r.assignments.filter(a => a.effective).length} 人` },

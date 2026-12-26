@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { cc58AccountId } from '../client/cc58';
+import { parseAddressQr } from '../client/address';
 import { signatureSecondsRemaining } from '../client/qr';
 import { formatAmount, formatBalance } from '../client/format';
 import { IdentityCidText } from '../client/cid';
@@ -18,7 +19,7 @@ type Props = {
   onRegistered: (candidate: RegistrationCandidate) => void;
 };
 type Challenge = { requestJson:string; requestId:string } & (
-  { seat: RegistrationSeat; draft: Registration } |
+  { seat: RegistrationSeat; wallet: string; draft: Registration } |
   { transaction: VoteSignRequestResult; draft: Registration }
 );
 const seatKey = (seat: Pick<RegistrationSeat,'role'|'person'>) => JSON.stringify([seat.role,seat.person]);
@@ -56,6 +57,8 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   const [allAdmins,setAllAdmins] = useState(false);
   const [draft,setDraft] = useState<Registration|null>(null);
   const [quorum,setQuorum] = useState(false);
+  const [scanSeat,setScanSeat] = useState<RegistrationSeat|null>(null);
+  const [scanVersion,setScanVersion] = useState(0);
   const [challenge,setChallenge] = useState<Challenge|null>(null);
   const [seconds,setSeconds] = useState(0);
   const [approved,setApproved] = useState<{ signed: SignedRegistration; hash: string }|null>(null);
@@ -66,11 +69,18 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   const probeRevision = useRef(0);
   const endpointEdited = useRef(false);
   const httpsStatus = https?.cid===cid ? https.status : undefined;
-  const [passed,setPassed] = useState(false);
+  const [connectivity,setConnectivity] = useState<'untested'|'passed'|'failed'>('untested');
+  const passed = connectivity==='passed';
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
   const candidate = candidates.find(item=>item.cidNumber===cid);
   const seats = candidate ? registrationSeats(candidate,allAdmins) : [];
+  const people = new Map<string,RegistrationSeat[]>();
+  for(const seat of seats) {
+    const assigned=people.get(seat.person)??[];
+    assigned.push(seat);
+    people.set(seat.person,assigned);
+  }
   const actor = seats.find(seat=>seat.mine && seat.representative) ?? seats.find(seat=>seat.mine);
   const amount = /^[0-9]{1,36}(\.[0-9]{1,2})?$/.test(capital)
     ? (BigInt(capital.split('.')[0])*100n+BigInt((capital.split('.')[1]??'').padEnd(2,'0'))).toString() : '';
@@ -126,7 +136,7 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
         Math.max(0,(draft?.expiresAt??0)-Math.floor(Date.now()/1000));
       setSeconds(remaining);
       if(!remaining && !operation.current){
-        setChallenge(null);setApproved(null);
+        setChallenge(null);setScanSeat(null);setApproved(null);
         setDraft(null);setQuorum(false);setError('签名已过期，请重新签署');
       }
     };
@@ -137,11 +147,11 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
 
   // 钱包、机构、资金或接入参数变化后，旧回执不再属于当前登记。
   function invalidate() {
-    setDraft(null);setQuorum(false);setChallenge(null);setApproved(null);setError('');
+    setDraft(null);setQuorum(false);setChallenge(null);setScanSeat(null);setApproved(null);setError('');
   }
   function changeWallet(value:string) {
     if(value===wallet){setScanner(false);return;}
-    invalidate();setPassed(false);setCandidates([]);setCid('');
+    invalidate();setConnectivity('untested');setCandidates([]);setCid('');
     setWallet(value);setLookup(value.trim()?'loading':'idle');
   }
   async function run(work:()=>Promise<void>) {
@@ -152,36 +162,52 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
     finally{operation.current=false;setBusy(false);}
   }
   async function probe() {
-    setPassed(false);invalidate();
+    if(operation.current)return;
+    setConnectivity('untested');invalidate();
     await run(async()=>{
-      if(!peer||!cid||!domain.trim()||!validOffbankPort(Number(port)))throw Error('请核对节点和 HTTPS 设置');
-      // 文件仅在自测时读入本机 IPC。原生端验证整对身份后才切换监听。
-      probeRevision.current++;
-      const status=await offbankApi.configureHttps({
-        action:'register',cid,domain:domain.trim(),port:Number(port),listen:'127.0.0.1:8443',enabled:true,
-        certificate:certificate ? await certificate.text() : undefined,
-        privateKey:privateKey ? await privateKey.text() : undefined,
-      });
-      if(!status.running)throw Error('HTTPS 未启动');
-      setHttps({cid,status});setCertificate(undefined);setPrivateKey(undefined);
-      const report=await offbankApi.testOffbankEndpointConnectivity(domain.trim(),Number(port),peer,cid);
-      setPassed(report.allOk);
-      if(!report.allOk)throw Error(report.checks.filter(check=>!check.ok).map(check=>check.detail||check.label).join('；')||'连通性自测失败');
+      try {
+        if(!peer||!cid||!domain.trim()||!validOffbankPort(Number(port)))throw Error('请核对节点和 HTTPS 设置');
+        // 文件仅在自测时读入本机 IPC。原生端验证整对身份后才切换监听。
+        probeRevision.current++;
+        const status=await offbankApi.configureHttps({
+          action:'register',cid,domain:domain.trim(),port:Number(port),listen:'127.0.0.1:8443',enabled:true,
+          certificate:certificate ? await certificate.text() : undefined,
+          privateKey:privateKey ? await privateKey.text() : undefined,
+        });
+        if(!status.running)throw Error('HTTPS 未启动');
+        setHttps({cid,status});setCertificate(undefined);setPrivateKey(undefined);
+        const report=await offbankApi.testOffbankEndpointConnectivity(domain.trim(),Number(port),peer,cid);
+        if(!report.allOk)throw Error(report.checks.filter(check=>!check.ok).map(check=>check.detail||check.label).join('；')||'连通性自测失败');
+        setConnectivity('passed');
+      } catch (error) {
+        setConnectivity('failed');
+        throw error;
+      }
     });
   }
   function selectCredential(file:File|undefined, isPrivate:boolean) {
     if(!file)return;
     if(!file.size||file.size>(isPrivate?131072:262144)){setError('凭据文件为空或过长');return;}
-    invalidate();setPassed(false);
+    invalidate();setConnectivity('untested');
     if(isPrivate)setPrivateKey(file);
     else setCertificate(file);
   }
-  async function requestSignature(seat:RegistrationSeat) {
+  function requestSignature(seat:RegistrationSeat) {
     if(!target||!valid||!passed||!seat.bound||(!draft&&actor&&seatKey(actor)!==seatKey(seat)))return;
+    setError('');
+    setScanSeat(seat);
+  }
+  async function scanWallet(raw:string) {
+    if(!scanSeat||!target)return;
+    const seat=scanSeat;
     await run(async()=>{
-      const approval=await offbankApi.offbankApproval(...target,amount,draft,seat.role,seat.person);
+      // 用户出示账户码；节点按人员 CID 核验该账户后才签发定向挑战。
+      setScanVersion(value=>value+1);
+      const wallet=cc58AccountId(parseAddressQr(raw).cc58Address);
+      const approval=await offbankApi.offbankApproval(...target,amount,draft,seat.role,seat.person,false,wallet);
       if(!approval.qr)throw Error('未取得签名挑战');
-      setChallenge({...approval.qr,seat,draft:approval.draft});
+      setChallenge({...approval.qr,seat,wallet,draft:approval.draft});
+      setScanSeat(null);
     });
   }
   async function signTransaction() {
@@ -194,8 +220,9 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   async function scanResponse(responseJson:string) {
     if(!challenge||!target)return;
     await run(async()=>{
+      setScanVersion(value=>value+1);
       if('seat' in challenge){
-        const receipt={role:challenge.seat.role,person:challenge.seat.person,requestId:challenge.requestId,response:responseJson};
+        const receipt={role:challenge.seat.role,person:challenge.seat.person,requestId:challenge.requestId,wallet:challenge.wallet,response:responseJson};
         const next={...challenge.draft,receipts:[...challenge.draft.receipts,receipt]};
         const checked=await offbankApi.offbankApproval(...target,amount,next,null,null);
         setApproved(null);setDraft(checked.draft);
@@ -239,18 +266,18 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   }
   const locked=busy||!!tracking;
   const signedSeats=new Set(draft?.receipts.map(seatKey));
-  const probeButton=<button type="button" disabled={!cid||!peer} onClick={probe}>连通测试</button>;
-  const canConfirm=!busy&&!challenge&&!scanner&&!tracking&&!!approved&&quorum&&!signatureExpired;
+  const signatureOpen=!!scanSeat||!!challenge;
+  const canConfirm=!busy&&!signatureOpen&&!scanner&&!tracking&&!!approved&&quorum&&!signatureExpired;
   return <dialog ref={dialog} className="wallet-manager-modal offbank-registration-dialog" aria-labelledby="offbank-registration-title"
-      onCancel={event=>{event.preventDefault();if(!locked&&!scanner&&!challenge)onClose();}}>
+      onCancel={event=>{event.preventDefault();if(!locked&&!scanner&&!signatureOpen)onClose();}}>
     <header className="wallet-manager-header offbank-registration-header">
-      <button type="button" className="offbank-registration-cancel" disabled={locked||!!challenge||scanner} onClick={onClose}>取消</button>
+      <button type="button" className="offbank-registration-cancel" disabled={locked||signatureOpen||scanner} onClick={onClose}>取消</button>
       <h3 id="offbank-registration-title">添加清算行</h3>
       <button type="button" className="primary-button" disabled={!canConfirm} onClick={confirm}>确认</button>
     </header>
     <div className="wallet-manager-body offbank-registration-body">
       <main className="offbank-registration-content">
-      <fieldset disabled={locked||!!challenge||scanner}>
+      <fieldset disabled={locked||signatureOpen||scanner}>
         <label className="offbank-registration-wallet-label" htmlFor="offbank-registration-wallet">发起人账户</label>
         <div className="address-input-row">
           <input id="offbank-registration-wallet" value={wallet} onChange={e=>changeWallet(e.target.value)} autoFocus
@@ -261,14 +288,14 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
         {lookup==='done'&&!candidates.length&&<p role="status">没有可添加的机构</p>}
         {candidates.map(item=><label className="offbank-registration-candidate" key={item.cidNumber}>
           <input type="radio" name="offbank-institution" checked={cid===item.cidNumber}
-            onChange={()=>{invalidate();setPassed(false);setCid(item.cidNumber)}}/>
+            onChange={()=>{invalidate();setConnectivity('untested');setCid(item.cidNumber)}}/>
           <strong>{item.fullName}</strong><IdentityCidText value={item.cidNumber}/>
         </label>)}
         <section className="offbank-registration-network">
-          <h3>节点与 HTTPS</h3>
+          <h3 className="offbank-registration-wallet-label">节点配置</h3>
           <div className="offbank-registration-grid offbank-registration-endpoint">
-            <label>公网 HTTPS 域名<input value={domain} onChange={e=>{endpointEdited.current=true;invalidate();setPassed(false);setDomain(e.target.value)}}/></label>
-            <label>公网端口<input value={port} inputMode="numeric" onChange={e=>{endpointEdited.current=true;invalidate();setPassed(false);setPort(e.target.value)}}/></label>
+            <label><span>域名</span><input value={domain} onChange={e=>{endpointEdited.current=true;invalidate();setConnectivity('untested');setDomain(e.target.value)}}/></label>
+            <label><span>端口</span><input value={port} inputMode="numeric" onChange={e=>{endpointEdited.current=true;invalidate();setConnectivity('untested');setPort(e.target.value)}}/></label>
           </div>
           <div className="offbank-registration-credentials">
             <div>
@@ -283,19 +310,13 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
                 onChange={e=>{selectCredential(e.target.files?.[0],true);e.target.value='';}}/>
               <span>{privateKey||httpsStatus?.privateKeyPresent?'已上传':'未上传'}</span>
             </div>
-          </div>
-          <div className="offbank-registration-status">
-            <div className="offbank-registration-status-info">
-              <span>本节点P2P地址</span><span aria-hidden="true">/</span>
-              <span role="status">{httpsStatus?.running?(httpsStatus.funds?'资金服务可用':'仅身份自测'):'HTTPS未启动'}</span>
+            <div>
+              <button type="button" disabled={!cid||!peer} onClick={probe}>连通测试</button>
+              <span role="status">{connectivity==='passed'?'已通过':connectivity==='failed'?'未连通':'未测试'}</span>
             </div>
-            {probeButton}
           </div>
-          {peer&&<code className="offbank-registration-peer" title={peer}>{peer}</code>}
-          {passed&&<span role="status" className="offbank-registration-ok">自测通过</span>}
         </section>
-        <section className="offbank-registration-card">
-          <h3>注册资本与签署模式</h3>
+        <section className="offbank-registration-capital offbank-registration-card">
           <div className="offbank-registration-grid">
             <label>注册资本（元）<input inputMode="decimal" value={formatAmount(capital) ?? ""} onChange={e=>{const next=e.target.value.replace(/,/g,'');if(next!==capital){invalidate();setFee('');setFeeError('');setCapital(next);}}}/></label>
             <label>签名模式<select value={allAdmins?'admins':'representative'}
@@ -306,22 +327,27 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
           <div className="offbank-registration-capital-note">最低注册资本 100 万元 · 注册资本和链上交易费由发起人承担</div>
           <div className="offbank-registration-fee" aria-live="polite">链上交易费 <strong>{fee||'—'}</strong></div>
           {feeError&&<div role="alert">{feeError}</div>}
-          {candidate&&!actor&&<p role="status">当前钱包无法以此模式发起登记</p>}
+        </section>
+        {candidate&&<section className="offbank-registration-card" aria-label="签名">
+          {!actor&&<p role="status">当前钱包无法以此模式发起登记</p>}
           <div className="offbank-registration-seats">
-            {seats.map(seat=>{
-              const signed=signedSeats.has(seatKey(seat));
-              return <div className="offbank-registration-seat" key={seatKey(seat)}>
-                <span title={roleLabel(seat)+' · '+seat.person}>{roleLabel(seat)} <IdentityCidText value={seat.person}/></span>
-                <button type="button" disabled={signed||!valid||!passed||!actor||!seat.bound||
-                  (!draft&&seatKey(seat)!==seatKey(actor))} onClick={()=>requestSignature(seat)}>扫码签名</button>
-                {signed&&<span className="offbank-registration-ok">已签名</span>}
-                {!seat.bound&&<span>钱包未绑定</span>}
-              </div>;
-            })}
+            {[...people].map(([person,roles])=><div className="offbank-registration-seat" key={person}>
+              <IdentityCidText value={person}/>
+              {roles.map(seat=>{
+                const signed=signedSeats.has(seatKey(seat));
+                return <div className="offbank-registration-seat-role" key={seatKey(seat)}>
+                  <span>{roleLabel(seat)}</span>
+                  <button type="button" disabled={signed||!valid||!passed||!actor||!seat.bound||
+                    (!draft&&seatKey(seat)!==seatKey(actor))} onClick={()=>requestSignature(seat)}>签名</button>
+                  {signed&&<span className="offbank-registration-ok">已签名</span>}
+                  {!seat.bound&&<span>钱包未绑定</span>}
+                </div>;
+              })}
+            </div>)}
           </div>
           {quorum&&!approved&&!tracking&&<button type="button" onClick={signTransaction}>签署最终交易</button>}
           {approved&&<p role="status">最终交易已签名</p>}
-        </section>
+        </section>}
       </fieldset>
       {tracking&&<div><p role="status">等待链上确认 <code>{tracking.hash}</code></p>
         <button type="button" disabled={busy} onClick={confirm}>查询原交易</button></div>}
@@ -329,8 +355,10 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
       </main>
     </div>
     {scanner&&<AddressScanModal onClose={()=>setScanner(false)} onResult={result=>{setScanner(false);changeWallet(result.cc58Address);}}/>}
-    {challenge&&<CitizenSignatureModal open title={'扫码签名 · '+('seat' in challenge?roleLabel(challenge.seat):'最终交易')}
-      qrValue={challenge.requestJson} countdownSeconds={seconds} status={busy?'submitting':'ready'} error={error}
-      onScan={scanResponse} onScanError={setError} onCancel={()=>{if(!busy)setChallenge(null);}}/>}
+    {signatureOpen&&<CitizenSignatureModal open title={'扫码签名 · '+(scanSeat?roleLabel(scanSeat):challenge&&'seat' in challenge?roleLabel(challenge.seat):'最终交易')}
+      qrValue={challenge?.requestJson} scanVersion={scanVersion} countdownSeconds={challenge?seconds:undefined}
+      status={busy?'submitting':'ready'} statusTitle={busy&&scanSeat?'正在核验钱包':undefined} error={error}
+      onScan={challenge?scanResponse:scanWallet} onScanError={setError}
+      onCancel={()=>{if(!operation.current){setChallenge(null);setScanSeat(null);setError('');}}}/>}
   </dialog>;
 }

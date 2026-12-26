@@ -13,7 +13,8 @@ import { loadModuleView, request as payRequest } from '../../../node/frontend/on
 import { passkeySubmitHeaders, type AdminAuth } from '../../../node/frontend/on/auth';
 import { decodeCc58, encodeCc58 } from '../../../node/frontend/on/codes';
 import { useChainSign, SigningQr } from '../../../node/frontend/on/signing';
-import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '../../../node/frontend/on/controls';
+import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize, directoryStyles, workspaceLayout } from './cards';
+import { WorkbenchLayout } from '../../../node/frontend/on/controls';
 import { StaffManagement, type StaffLabels } from './staff';
 
 declare const __ONAPP_PRIVATE__: boolean;
@@ -42,6 +43,10 @@ function loadCitizenPay(retry = false) {
 }
 
 export type CitizenPayLoader = typeof loadCitizenPay;
+
+function Workspace({children}: {children: react.ReactNode}) {
+  return <WorkbenchLayout.Provider value={workspaceLayout}><style>{directoryStyles}</style>{children}</WorkbenchLayout.Provider>;
+}
 
 const PrivateApplication = __ONAPP_PRIVATE__
   ? lazy(() => import('../../private/frontend/workspace').then(module => ({ default: module.PrivateApplication })))
@@ -118,9 +123,9 @@ function Screen() {
   return <ConfigProvider><main className={signingUp ? 'registration-page' : undefined}>
     {error && <Alert type="error" message={error}/>}
     {PrivateApplication && boot && !signingUp && boot.moduleId === 'private' &&
-      <Suspense fallback={null}><PrivateApplication loadCitizenPay={loadCitizenPay}/></Suspense>}
+      <Suspense fallback={null}><Workspace><PrivateApplication loadCitizenPay={loadCitizenPay}/></Workspace></Suspense>}
     {PersonalApplication && boot && !signingUp && boot.moduleId === 'personal' &&
-      <Suspense fallback={null}><PersonalApplication loadCitizenPay={loadCitizenPay}/></Suspense>}
+      <Suspense fallback={null}><Workspace><PersonalApplication loadCitizenPay={loadCitizenPay}/></Workspace></Suspense>}
     {boot && !signingUp && !managingStaff && !workspace && <Suspense fallback={null}>
       <MerchantLoginPage title={tuyuLogin ? `${boot.name}管理系统` : boot.name} actions={!tuyuLogin && <>
         {boot.signed && <a href={boot.workbench}>进入工作台</a>}

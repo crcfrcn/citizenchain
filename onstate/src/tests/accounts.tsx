@@ -5,7 +5,14 @@ import { createRequire } from 'node:module';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { AccountList, createAccount, InstitutionAccounts, InstitutionCitizenPay } from '../../../node/frontend/on/accounts';
 import * as session from '../../../node/frontend/on/auth';
+import { WorkbenchLayout } from '../../../node/frontend/on/controls';
+import { workspaceLayout } from '../frontend/cards';
+import type { ReactNode } from 'react';
 import type { InstitutionAccount } from '../../../node/frontend/on/orgs';
+
+function withLayout(children:ReactNode) {
+  return <WorkbenchLayout.Provider value={workspaceLayout}>{children}</WorkbenchLayout.Provider>;
+}
 
 const account = (name: string, balanceFen?: string | null): InstitutionAccount => ({
   cidNumber: 'GZ018-CREGM-159197206-2026', accountName: name,
@@ -15,11 +22,11 @@ const account = (name: string, balanceFen?: string | null): InstitutionAccount =
 });
 
 it('shared account list preserves zero, decimal precision and unavailable balances', () => {
-  const html = renderToStaticMarkup(<AccountList accounts={[
+  const html = renderToStaticMarkup(withLayout(<AccountList accounts={[
     account('零余额', '0'), account('普通余额', '123456789'),
     account('大额余额', '340282366920938463463374607431768211455'),
     account('余额未读取', null), account('旧响应兼容'),
-  ]} loading={false} canDelete={false} />);
+  ]} loading={false} canDelete={false} />));
   expect(html).toContain('0.00 元');
   expect(html).toContain('1,234,567.89 元');
   expect(html).toContain('3,402,823,669,209,384,634,633,746,074,317,682,114.55 元');
@@ -53,7 +60,7 @@ browserTest('balance column is between the complete account address and chain st
   const root = createRoot(document.getElementById('root')!);
   const rows = [account('主账户', '0'), account('公民付账户', null)];
   try {
-    await act(async () => root.render(<AccountList accounts={rows} loading={false} canDelete={false} />));
+    await act(async () => root.render(withLayout(<AccountList accounts={rows} loading={false} canDelete={false} />)));
     expect([...document.querySelectorAll('thead th')].map(cell => cell.textContent)).toEqual([
       '序号', '账户名称', '账户地址', '账户余额', '链上状态', '创建时间',
     ]);
@@ -80,8 +87,8 @@ browserTest('balance column is between the complete account address and chain st
 
     const extra = () => document.querySelector('.ant-card-extra')!;
     const create = () => [...extra().querySelectorAll('button')].find(button => button.textContent === '新增')!;
-    await act(async () => root.render(<InstitutionAccounts auth={auth} cidNumber={pay.cidNumber} fullName="机构"
-      accounts={rows} loading={false} onReload={() => {}} />));
+    await act(async () => root.render(withLayout(<InstitutionAccounts auth={auth} cidNumber={pay.cidNumber} fullName="机构"
+      accounts={rows} loading={false} onReload={() => {}} />)));
     expect(document.querySelector('.ant-card-head-title')?.textContent).toBe('账户列表(2)');
     expect(extra().querySelector('input[aria-label="查询账户"]')).not.toBeNull();
     expect(create().disabled).toBe(true);
@@ -94,8 +101,8 @@ browserTest('balance column is between the complete account address and chain st
       ],
     } })));
     try {
-      await act(async () => root.render(<InstitutionAccounts auth={own} cidNumber={pay.cidNumber} fullName="机构"
-        accounts={rows} loading={false} onReload={() => {}} />));
+      await act(async () => root.render(withLayout(<InstitutionAccounts auth={own} cidNumber={pay.cidNumber} fullName="机构"
+        accounts={rows} loading={false} onReload={() => {}} />)));
       expect(create().disabled).toBe(false);
       await act(async () => create().click());
       expect(document.querySelector('[role="dialog"]')?.textContent).toContain('新建账户');

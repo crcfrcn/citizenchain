@@ -164,6 +164,8 @@ struct Receipt {
     role: String,
     person: String,
     request_id: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    wallet: Option<String>,
     response: String,
 }
 
@@ -235,18 +237,7 @@ fn registration_candidates(
     page: &dyn Fn(&str, Option<&str>) -> Result<Vec<String>, String>,
     roster: &dyn Fn(&str) -> Result<Option<offbank::ConfigurationState>, String>,
 ) -> Result<Vec<Value>, String> {
-    let Some(person): Option<identity::CidNumberBound> =
-        registration_storage(read, identity::CidByAccountId::<runtime::Runtime>::hashed_key_for(wallet))?
-    else { return Ok(Vec::new()); };
-    if !genesis::cid::number::parse_cid_number_parts_bytes(&person)
-        .is_ok_and(|parts| matches!(&parts.institution, b"CTZN" | b"NATP"))
-        || registration_wallet(read, &person)?.as_ref() != Some(wallet)
-    { return Ok(Vec::new()); }
-    let record: Option<identity::CidRecord<runtime::BlockNumber>> =
-        registration_storage(read, identity::CidRegistry::<runtime::Runtime>::hashed_key_for(&person))?;
-    if !record.is_some_and(|r| r.status == identity::CidRecordStatus::Active && r.revoked_at.is_none()) {
-        return Ok(Vec::new());
-    }
+    let Some(person) = bound_registration_person(read, wallet)? else { return Ok(Vec::new()); };
 
     if !registration_storage::<bool>(read, privateentity::AssignmentIndexReady::<runtime::Runtime>::hashed_key())?
         .unwrap_or(false)
@@ -276,7 +267,7 @@ fn registration_candidates(
     }
     let mut candidates = Vec::new();
     for cid in institutions {
-        if let Some(candidate) = registration_candidate(read, roster, &cid, wallet)? {
+        if let Some(candidate) = registration_candidate(read, roster, &cid, wallet, &person)? {
             candidates.push(candidate);
         }
     }
@@ -364,7 +355,7 @@ fn registration_account(
 
 fn registration_candidate(
     read: &ReadStorage<'_>, roster: &dyn Fn(&str) -> Result<Option<offbank::ConfigurationState>, String>,
-    cid: &PrivateCid, wallet: &AccountId32,
+    cid: &PrivateCid, wallet: &AccountId32, wallet_person: &identity::CidNumberBound,
 ) -> Result<Option<Value>, String> {
     let key = nodeclient::query::map_key("Offbank", "OffbankNodes", &cid.encode());
     if read(&key)?.is_some() { return Ok(None); }
@@ -378,7 +369,7 @@ fn registration_candidate(
         let role = std::str::from_utf8(&signer.role).map_err(|_| "岗位无效")?;
         let person = std::str::from_utf8(&signer.person).map_err(|_| "人员 CID 无效")?;
         let account = registration_wallet(read, &signer.person)?;
-        let mine = account.as_ref() == Some(wallet);
+        let mine = wallet_person.as_slice() == signer.person.as_slice();
         can_start |= mine;
         seats.push(json!({"role":role,"person":person,"mine":mine,"bound":account.is_some(),
             "representative":signer.role==entitybase::roles::ROLE_CODE_LEGAL_REPRESENTATIVE}));
@@ -393,11 +384,40 @@ pub fn quote_offbank_registration(amount: String) -> Result<String,String> {
     Ok(genesis::core_const::calculate_onchain_fee(fen).to_string())
 }
 
+// 与链上联署使用同一绑定规则，按同一最终块核验主、副钱包及人员状态。
+fn bound_registration_person(
+    read: &ReadStorage<'_>,
+    wallet: &AccountId32,
+) -> Result<Option<identity::CidNumberBound>, String> {
+    identity::Pallet::<runtime::Runtime>::person_cid_at(wallet, |key| {
+        read(&format!("0x{}", hex::encode(key)))
+            .map_err(|_| sp_runtime::DispatchError::Other("无法读取钱包绑定"))?
+            .map(|raw| hex::decode(raw.trim_start_matches("0x"))
+                .map_err(|_| sp_runtime::DispatchError::Other("钱包绑定编码无效")))
+            .transpose()
+    }).map_err(|_| "无法核验钱包绑定".into())
+}
+
+fn registration_seat_wallet(
+    read: &ReadStorage<'_>,
+    person: &[u8],
+    scanned_wallet: &str,
+) -> Result<AccountId32, String> {
+    let wallet = account(scanned_wallet)?;
+    let owner = bound_registration_person(read, &wallet)?;
+    if !owner.is_some_and(|cid| cid.as_slice() == person) {
+        return Err("扫码钱包未有效绑定该人员 CID".into());
+    }
+    Ok(wallet)
+}
+
 fn seat(
     at: &str,
     state: &offbank::ConfigurationState,
     role: &str,
     person: &str,
+    scanned_wallet: Option<&str>,
+    exit: bool,
 ) -> Result<(offbank::ConfigurationSigner, AccountId32), String> {
     let signer = offbank::ConfigurationSigner {
         role: role.as_bytes().to_vec(),
@@ -406,13 +426,13 @@ fn seat(
     if !state.signers.contains(&signer) {
         return Err("无有效任职".into());
     }
-    let wallet = seat_wallet(at, &signer.person)?.ok_or("缺少有效签署钱包")?;
+    let read = |key: &str| nodeclient::query::fetch_storage_at(key, at);
+    let wallet = if exit {
+        registration_wallet(&read, &signer.person)?.ok_or("缺少有效签署钱包")?
+    } else {
+        registration_seat_wallet(&read, &signer.person, scanned_wallet.ok_or("请先扫描钱包账户码")?)?
+    };
     Ok((signer, wallet))
-}
-
-/// 区分链上未绑定与读取失败，候选界面不得把查询失败显示成无结果。
-fn seat_wallet(at: &str, person: &[u8]) -> Result<Option<AccountId32>, String> {
-    registration_wallet(&|key|nodeclient::query::fetch_storage_at(key, at), person)
 }
 
 fn registration_wallet(read: &ReadStorage<'_>, person: &[u8]) -> Result<Option<AccountId32>, String> {
@@ -442,7 +462,7 @@ impl Registration {
         peer: &str,
         domain: &str,
         port: u16,
-        next: Option<(&str, &str)>,
+        next: Option<(&str, &str, Option<&str>)>,
         exit: Option<&LedgerReader>,
     ) -> Result<(VerifiedRegistration, Option<Value>, bool), String> {
         use offbank::batch_item::{approval_message, management_digest, registration_payload};
@@ -499,7 +519,7 @@ impl Registration {
         let mut signed = std::collections::BTreeSet::new();
         let mut approvals = Vec::new();
         for r in &self.receipts {
-            let (signer, wallet) = seat(&at, &state, &r.role, &r.person)?;
+            let (signer, wallet) = seat(&at, &state, &r.role, &r.person, r.wallet.as_deref(), exit.is_some())?;
             let response: signing::QrSignResponse =
                 serde_json::from_str(&r.response).map_err(|_| "联署回执无效")?;
             let hash = management_digest(&approval_message(&payload, &signer));
@@ -523,8 +543,8 @@ impl Registration {
             .iter()
             .any(|a| a.signer == who && a.role == role.as_bytes())
             && runtime::configs::offbank_quorum(&state.signers, &signed);
-        let request = if let Some((r, p)) = next {
-            let (signer, wallet) = seat(&at, &state, r, p)?;
+        let request = if let Some((r, p, scanned_wallet)) = next {
+            let (signer, wallet) = seat(&at, &state, r, p, scanned_wallet, exit.is_some())?;
             if signed.contains(&signer) {
                 return Err("已联署".into());
             }
@@ -581,6 +601,7 @@ pub async fn offbank_approval(
     registration: Option<Registration>,
     role: Option<String>,
     person: Option<String>,
+    wallet: Option<String>,
 ) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         if !exit && !offbank::valid_offbank_port(rpc_port) {
@@ -592,7 +613,7 @@ pub async fn offbank_approval(
                 expires_at:signing::now_secs()?+signing::DEFAULT_TTL_SECS,
                 nonce:signing::fetch_nonce(&signing::signer_account_id_from_public_key(&signer_public_key)?)?,receipts:vec![]}
         };
-        let (_,qr,ready)=draft.verify(&signer_public_key,&actor_cid_number,&actor_role_code,&peer_id,&rpc_domain,rpc_port,role.as_deref().zip(person.as_deref()), if exit {Some(app.state::<LedgerReader>().inner())} else {None})?;
+        let (_,qr,ready)=draft.verify(&signer_public_key,&actor_cid_number,&actor_role_code,&peer_id,&rpc_domain,rpc_port,role.as_deref().zip(person.as_deref()).map(|(role, person)| (role, person, wallet.as_deref())), if exit {Some(app.state::<LedgerReader>().inner())} else {None})?;
         let fee = genesis::core_const::calculate_onchain_fee(draft.amount.parse().map_err(|_|"金额无效")?);
         Ok(json!({"draft":draft,"ready":ready,"qr":qr,"fee":fee.to_string(),"reserve":hex::encode(onapp_offbank::operations::settlement::reserve_account(actor_cid_number.as_bytes()))}))
     }).await.map_err(|e|e.to_string())?

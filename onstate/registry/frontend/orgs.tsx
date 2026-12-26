@@ -2488,7 +2488,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
   };
 
   return (
-    <div>
+    <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       {loading && !inst && <Typography.Text type="secondary">加载中...</Typography.Text>}
 
       {inst && detail && (
@@ -3099,7 +3099,7 @@ export const PrivateDetailPage: React.FC<PrivateDetailPageProps> = ({ auth, cidN
   const inst = detail?.institution;
 
   return (
-    <div>
+    <div style={{ display: 'flex', flexDirection: 'column', minHeight: 0 }}>
       {loading && !inst && <Typography.Text type="secondary">加载中...</Typography.Text>}
 
       {inst && detail && (

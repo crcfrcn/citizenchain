@@ -7,7 +7,8 @@ import ErrorBoundary from '../../../node/frontend/on/controls';
 import 'antd/dist/reset.css';
 import { ConfigProvider } from 'antd';
 import { initializeModules, moduleView } from './modules';
-import { cidTheme, emptyCollectionStyles, renderEmptyCollection } from '../../../node/frontend/on/controls';
+import { emptyCollectionStyles, renderEmptyCollection } from './cards';
+import { cidTheme } from '../../../node/frontend/on/controls';
 
 // 挂载管理端应用并装配共享样式和模块入口。 / Moit the management application and assemble the shared style and module entrance.
 

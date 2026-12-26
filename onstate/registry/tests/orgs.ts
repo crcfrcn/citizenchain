@@ -302,11 +302,15 @@ describe('机构详情非管理员治理入口', () => {
     vi.doMock('@citizenchain/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({}) }));
     vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain: vi.fn(), chainSignModal: null }), submitChainSign: vi.fn() }));
     try {
+      const { WorkbenchLayout } = await import('../../../node/frontend/on/controls');
+      const { workspaceLayout } = await import('@citizenchain/onstate-platform/controls/cardStyles');
+      const renderDetail = (view: import('react').ReactNode) => renderToStaticMarkup(
+        React.createElement(WorkbenchLayout.Provider, {value:workspaceLayout}, view));
       const { GovDetailPage } = await import('../frontend/orgs');
       const { PrivateDetailLayout } = await import('../frontend/orgs');
       const auth = { ...regIdentity, accessToken: 'fixture-session', accountId: 'fixture-account', institutionCidNumber: detail.institution.cidNumber, institutionCode: 'SFGY' } as never;
-      const official = renderToStaticMarkup(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: true, initialActiveKey: 'governance' }));
-      const privatePage = renderToStaticMarkup(React.createElement(PrivateDetailLayout, { auth, detail: { ...detail, institution: { ...detail.institution, category: 'PRIVATE_INSTITUTION' } } as never, canWrite: true, loading: false, onReload: () => {} }));
+      const official = renderDetail(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: true, initialActiveKey: 'governance' }));
+      const privatePage = renderDetail(React.createElement(PrivateDetailLayout, { auth, detail: { ...detail, institution: { ...detail.institution, category: 'PRIVATE_INSTITUTION' } } as never, canWrite: true, loading: false, onReload: () => {} }));
       for (const html of [official, privatePage]) {
         for (const label of ['岗位管理', '任职管理', '法定代表人', '机构治理', '账户列表']) expect(html).toContain(label);
         expect(html).toMatch(/>账户列表<.*>公民付<.*>资料库</s);
@@ -321,7 +325,7 @@ describe('机构详情非管理员治理入口', () => {
       expect(official).not.toContain('注册局直接登记管理员');
       expect(official).not.toContain('管理员集合');
       expect(official).not.toContain('首次治理配置');
-      const readOnly = renderToStaticMarkup(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: false }));
+      const readOnly = renderDetail(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: false }));
       for (const label of ['岗位管理', '任职管理', '法定代表人']) expect(readOnly).toContain(label);
       expect(readOnly).not.toContain('>机构治理<');
     } finally {
@@ -379,6 +383,8 @@ describe('机构治理只使用本机构当前岗位', () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT',true);
   vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(),useChainSign:()=>({signChain:vi.fn(),chainSignModal:null}),submitChainSign:vi.fn()}));
   const React=await import('react');const {createRoot}=await import('react-dom/client');
+  const {WorkbenchLayout}=await import('../../../node/frontend/on/controls');
+  const {workspaceLayout}=await import('@citizenchain/onstate-platform/controls/cardStyles');
   const {InstitutionConfigurationPanel}=await import('../frontend/orgs');
   const state={...registrationState(),governanceThreshold:null};
   const fetcher=vi.spyOn(globalThis,'fetch').mockImplementation(async path => {
@@ -393,7 +399,7 @@ describe('机构治理只使用本机构当前岗位', () => {
   const root=createRoot(document.getElementById('wallet-root')!);
   const props={auth:{...regIdentity,accessToken:'wallet-form',accountId:regAccount(8),institutionCidNumber:'ZS001-FRG07-249474503-2026'} as never,cidNumber:regCid,canWrite:true};
   try{
-    await React.act(async()=>{root.render(React.createElement(InstitutionConfigurationPanel,props));});
+    await React.act(async()=>{root.render(React.createElement(WorkbenchLayout.Provider,{value:workspaceLayout},React.createElement(InstitutionConfigurationPanel,props)));});
     await React.act(async()=>{await new Promise(r=>setTimeout(r,30));});
     const buttons=[...document.querySelectorAll<HTMLButtonElement>('.ant-card-head button')];
     expect(buttons.map(button=>(button.textContent??'').replace(/\s/g,''))).toContain('转账');

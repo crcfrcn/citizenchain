@@ -241,6 +241,9 @@ describe('治理独立页面真实DOM交互', () => {
         });
         const React = await import('react');
         const { createRoot } = await import('react-dom/client');
+        const { WorkbenchLayout } = await import('../../../node/frontend/on/controls');
+        const { workspaceLayout } = await import('../frontend/cards');
+        const withLayout = (view: import('react').ReactNode) => React.createElement(WorkbenchLayout.Provider,{value:workspaceLayout},view);
         const { RolesView } = await import('../frontend/workspace');
         const { AssignmentsView } = await import('../../../node/frontend/on/orgs');
         const { RepresentativeView } = await import('../../../node/frontend/on/orgs');
@@ -265,7 +268,7 @@ describe('治理独立页面真实DOM交互', () => {
         const element = options.commissioner || options.cityCommissioner
             ? React.createElement((await import('../../registry/frontend/orgs')).RegistryGovernance, { children: view })
             : React.createElement((await import('../frontend/workspace')).OnstateGovernance, { children: view });
-        await React.act(async () => { root.render(element); });
+        await React.act(async () => { root.render(withLayout(element)); });
         await flush();
         const button = (text: string) => [...document.querySelectorAll('button')].find(b => (b.textContent || '').replace(/\s/g, '') === text) as HTMLButtonElement;
         const click = async (text: string) => { expect(button(text), text).toBeTruthy(); await React.act(async () => button(text).click()); await flush(); };
@@ -300,8 +303,8 @@ describe('治理独立页面真实DOM交互', () => {
             await click('签名提交配置');
         };
         const unmount = () => React.act(async () => root.unmount());
-        const changeSession = () => React.act(async () => root.render(React.createElement(View, { auth: { ...auth, accessToken: 'another-session' }, cidNumber: state.cidNumber, ...representativeProps })));
-        const changeRole = () => React.act(async () => root.render(React.createElement(View, { auth: {...auth,roleCodes:["OTHER"]},cidNumber:state.cidNumber, ...representativeProps })));
+        const changeSession = () => React.act(async () => root.render(withLayout(React.createElement(View, { auth: { ...auth, accessToken: 'another-session' }, cidNumber: state.cidNumber, ...representativeProps }))));
+        const changeRole = () => React.act(async () => root.render(withLayout(React.createElement(View, { auth: {...auth,roleCodes:["OTHER"]},cidNumber:state.cidNumber, ...representativeProps }))));
         const finalize = async () => { expect(releaseFinalization).toBeDefined(); releaseFinalization!(); await flush(); };
         return { finalize, changeRole, changeSession, registerPasskey, assertion, signChain, submit, fetcher, click, fill, collect, confirm, button, flush, unmount, releaseKey: () => releaseKey('fixture-assertion'), dispose: async () => { await unmount(); fetcher.mockRestore(); passkey.mockRestore(); for (const measurement of measurements) measurement.mockRestore(); vi.doUnmock('../../../node/frontend/on/auth'); vi.doUnmock('../../../node/frontend/on/signing'); vi.doUnmock('../../../node/frontend/on/controls'); dom.window.close(); vi.unstubAllGlobals(); } };
     }

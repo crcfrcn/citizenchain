@@ -88,19 +88,18 @@
 }
 .offbank-registration-header > button:last-child { justify-self: end; }
 .offbank-registration-content > fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
-.offbank-registration-wallet-label { display: block; margin-bottom: 8px; }
+.offbank-registration-wallet-label { display: block; margin: 0 0 8px; font: inherit; }
 .offbank-registration-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
-.offbank-registration-card h3 { margin: 0 0 8px; font-size: 1em; }
+.offbank-registration-capital { padding: 6px 8px; }
 .offbank-registration-grid, .offbank-registration-seats { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 10px; }
 .offbank-registration-network { margin-top: 10px; }
-.offbank-registration-network h3 { margin: 0 0 8px; font-size: 1em; }
-/* 两项文件选择共用一行，已上传和未上传使用同一副标题样式。 */
-.offbank-registration-credentials { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 8px 0; }
+/* 三项操作同宽等距，状态统一使用副标题样式。 */
+.offbank-registration-credentials { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 8px 0; }
 .offbank-registration-credentials > div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
 .offbank-registration-credentials > div > span { color: var(--text-muted); font-size: 12px; }
-.offbank-registration-credentials button { padding: 6px 9px; }
+.offbank-registration-credentials button { inline-size: max-content; padding: 6px 8px; font-size: 12px; }
 .offbank-registration-endpoint { grid-template-columns: minmax(0,3fr) minmax(0,1fr); }
-.offbank-registration-endpoint input { font-size: 15px; }
+
 .offbank-registration-grid input, .offbank-registration-grid select { display: block; width: 100%; margin: 4px 0; }
 .offbank-registration-content .address-input-row input,
 .offbank-registration-grid input, .offbank-registration-grid select {
@@ -113,15 +112,47 @@
   background-color: var(--bg-card);
 }
 .offbank-registration-grid select { appearance: none; padding-inline-end: 33px; background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%2364748b' stroke-width='1.4'/%3E%3C/svg%3E"); background-repeat: no-repeat; background-position: right 11px center; background-size: 14px; }
-.offbank-registration-status { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: center; gap: 8px; margin: 6px 0; }
-.offbank-registration-status-info { display: flex; min-width: 0; gap: 4px; align-items: baseline; white-space: nowrap; }
-.offbank-registration-status > button { justify-self: end; white-space: nowrap; }
-.offbank-registration-status-info, .offbank-registration-capital-note { color: var(--text-muted); font-size: 12px; }
-.offbank-registration-peer { display: block; margin: 0 0 6px; overflow-wrap: anywhere; user-select: all; }
+/* 三处间距共用一个值，输入框外框覆盖标签和值。 */
+.offbank-registration-endpoint > label {
+  --endpoint-inset: 8px;
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  height: var(--scan-icon-size);
+  min-width: 0;
+  padding-inline-start: var(--endpoint-inset);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-card);
+}
+.offbank-registration-endpoint > label:focus-within { outline: 1px solid var(--primary); }
+.offbank-registration-endpoint > label > span {
+  flex: none;
+  border-inline-end: 1px solid var(--border);
+  padding-inline-end: var(--endpoint-inset);
+}
+.offbank-registration-endpoint > label > input {
+  min-width: 0;
+  height: 100%;
+  margin: 0;
+  padding: 0 var(--endpoint-inset);
+  border: 0;
+  outline: none;
+  background: transparent;
+  font-size: 15px;
+}
+.offbank-registration-capital-note { color: var(--text-muted); font-size: 12px; }
 .offbank-registration-fee { margin-top: 10px; }
-.offbank-registration-candidate, .offbank-registration-seat { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 6px 8px; margin-top: 4px; border-radius: 6px; background: var(--bg-card); }
-.offbank-registration-seat { display: grid; grid-template-columns: minmax(0,1fr) auto auto; }
-.offbank-registration-seat > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.offbank-registration-candidate { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 6px 8px; margin-top: 4px; border-radius: 6px; background: var(--bg-card); }
+.offbank-registration-seat {
+  min-width: 0;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  overflow-wrap: anywhere;
+}
+.offbank-registration-seat-role { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.offbank-registration-seat-role button { padding: 4px 8px; }
 .offbank-registration-candidate:has(:checked) { outline: 1px solid var(--primary); }
 .offbank-registration-ok { color: var(--success, #218464); margin-inline-start: 5px; }
 @media (max-width: 560px) { .offbank-registration-seats { grid-template-columns: 1fr; } }

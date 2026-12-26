@@ -1,5 +1,6 @@
 // 验证清算行端点、登记命令及失败不重放。
 
+import qrFixtures from '../../../crates/protocol/test/qr.json';
 import { signingQrLifetimeSeconds } from './setup';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {offbankApi} from '../offbank/api';
@@ -29,7 +30,16 @@ it('银行端口允许 HTTPS 默认值和自定义范围', () => {
   for (const port of [443, 1024, 8443, 65535]) expect(validOffbankPort(port)).toBe(true);
   for (const port of [0, 80, 442, 444, 1023, 1024.5, 65536, NaN]) expect(validOffbankPort(port)).toBe(false);
 });
-vi.mock('../desktop/signing',()=>({CitizenSignatureModal:({open,onScan}:{open:boolean;onScan:(v:string)=>void})=>open?<button onClick={()=>onScan('fixture-response')}>扫描回执</button>:null}));
+vi.mock('../desktop/signing',()=>({
+  CitizenSignatureModal:({open,qrValue,onScan}:{open:boolean;qrValue?:string;onScan:(v:string)=>void})=>open&&(
+    qrValue ? <button onClick={()=>onScan('fixture-response')}>扫描回执</button> :
+      <div>
+        <button onClick={()=>onScan('invalid')}>扫描错误码</button>
+        {[addressKey,backupKey].map((wallet,index)=><button key={wallet} onClick={()=>onScan(JSON.stringify({
+          ...qrFixtures.account_id_code,b:{n:wallet},
+        }))}>识别账户码 {index+1}</button>)}
+      </div>)
+}));
 
 const exitFixture={balance:'99999991',liability:'0',count:'0',
   source:'0x'+'07'.repeat(32),main:'0x'+'02'.repeat(32),exitFee:'100000'};
@@ -203,15 +213,28 @@ import { accountIdToCc58 } from '../client/cc58';
 import { OffbankSection } from '../offbank/page';
 const addressKey='0x'+'11'.repeat(32);
 const address=accountIdToCc58(addressKey);
+const backupKey='0x'+'22'.repeat(32);
 const candidate={cidNumber:'demo-one',fullName:'示例股份公司',walletKey:addressKey,seats:[
   {role:'LR',person:'rep',mine:true,bound:true,representative:true},
   {role:'SYSTEM_ADINISTRATOR',person:'admin-a',mine:false,bound:true,representative:false},
   {role:'SYSTEM_ADINISTRATOR',person:'admin-b',mine:false,bound:true,representative:false},
 ]};
 vi.mock('../desktop/scanner',()=>({
+  QrScanner:()=> <span>摄像头扫码</span>,
   AddressScanModal:({onResult}:{onResult:(result:{cc58Address:string})=>void})=>
     <button onClick={()=>onResult({cc58Address:address})}>模拟扫描账户</button>
 }));
+
+it('统一签名弹窗在没有挑战码时先显示账户码扫描',async()=>{
+  const {CitizenSignatureModal}=await vi.importActual<typeof import('../desktop/signing')>('../desktop/signing');
+  const view=render(<CitizenSignatureModal open title="扫码签名" onScan={vi.fn()} onScanError={vi.fn()} onCancel={vi.fn()}/>);
+  try{
+    expect(screen.getByText('识别账户码')).toBeTruthy();
+    expect(screen.getByText('摄像头扫码')).toBeTruthy();
+    expect(screen.queryByText('识别签名')).toBeNull();
+    expect(view.container.querySelector('.citizen-signature-qr-box')).toBeNull();
+  }finally{view.unmount();}
+});
 
 it('所选签名模式严格约束人员回执',()=>{
   const receipts=candidate.seats.slice(1).map(({role,person})=>({role,person,requestId:'fixture',response:'fixture'}));
@@ -272,7 +295,7 @@ it.each([[false,false],[true,false],[false,true],[true,true]])(
   });
   const view=registrationDialog();
   try{
-    const endpoint=screen.getByLabelText('公网端口').closest('.offbank-registration-endpoint');
+    const endpoint=screen.getByLabelText('端口').closest('.offbank-registration-endpoint');
     const cert=screen.getByRole<HTMLButtonElement>('button',{name:'上传证书'});
     const key=screen.getByRole<HTMLButtonElement>('button',{name:'上传私钥'});
     expect(endpoint?.nextElementSibling?.children[0]).toBe(cert.parentElement);
@@ -323,19 +346,20 @@ it('只在选中机构后用连通测试校验并启动 HTTPS，凭据失败禁�
     await waitFor(()=>expect(probe.disabled).toBe(false));
     fireEvent.click(probe);
     await screen.findByText(/私钥与证书不匹配/);
+    expect(screen.getByText('未连通')).toBeTruthy();
     expect(mocks.invoke.mock.calls.some(([name])=>name==='test_offbank_endpoint_connectivity')).toBe(false);
-    expect(screen.getAllByRole<HTMLButtonElement>('button',{name:'扫码签名'}).every(button=>button.disabled)).toBe(true);
+    expect(screen.getAllByRole<HTMLButtonElement>('button',{name:'签名'}).every(button=>button.disabled)).toBe(true);
     expect(key.parentElement?.lastElementChild?.textContent).toBe('已上传');
     fail=false;
     fireEvent.click(probe);
-    await screen.findByText('自测通过');
+    await screen.findByText('已通过');
     expect(mocks.invoke).toHaveBeenCalledWith('configure_offbank_https',{settings:{
       cid:candidate.cidNumber,domain:'offbanks.crcfrcn.com',port:443,listen:'127.0.0.1:8443',
       enabled:true,action:'register',certificate:undefined,privateKey:'fixture-private-key',
     }});
     await act(async()=>{finishStatus(inactive);});
     expect(screen.getAllByText('已上传')).toHaveLength(2);
-    expect(screen.getByText('仅身份自测')).toBeTruthy();
+    expect(screen.getByText('已通过')).toBeTruthy();
   }finally{view.close();}
 });
 
@@ -376,6 +400,7 @@ it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在�
       case 'configure_offbank_https': return selfTest;
       case 'test_offbank_endpoint_connectivity': return {allOk:true,checks:[]};
       case 'offbank_approval': {
+        if(args.role==='LR'&&args.wallet!==addressKey)throw Error('扫码钱包未有效绑定该人员 CID');
         const draft=(args.registration??{amount:args.amount,expected:'fixture',expiresAt,nonce:3,receipts:[]}) as typeof registration;
         return {draft,qr:args.role?qr:null,ready:draft.receipts.length===2};
       }
@@ -391,14 +416,17 @@ it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在�
     await screen.findByText('1,000.00 元');
     expect(screen.getByText('最低注册资本 100 万元 · 注册资本和链上交易费由发起人承担').nextElementSibling?.textContent)
       .toBe('链上交易费 1,000.00 元');
-    const networkStatus=screen.getByText('本节点P2P地址').closest('.offbank-registration-status');
-    expect(networkStatus?.textContent).toContain('本节点P2P地址/HTTPS未启动');
-    expect(networkStatus?.querySelector('button')?.textContent).toBe('连通测试');
-    const peerAddress=await screen.findByText('fixture-peer');
-    expect(networkStatus?.contains(peerAddress)).toBe(false);
-    expect(networkStatus?.nextElementSibling).toBe(peerAddress);
-    expect(screen.getByLabelText('公网端口').closest('.offbank-registration-endpoint'))
-      .toBe(screen.getByLabelText('公网 HTTPS 域名').closest('.offbank-registration-endpoint'));
+    const operations=screen.getByText('未测试').closest('.offbank-registration-credentials');
+    expect([...operations!.querySelectorAll('button')].map(button=>button.textContent))
+      .toEqual(['上传证书','上传私钥','连通测试']);
+    expect(screen.queryByText('本节点P2P地址')).toBeNull();
+    expect(screen.queryByText('HTTPS未启动')).toBeNull();
+    expect(screen.queryByText('fixture-peer')).toBeNull();
+    expect(screen.queryByText('注册资本与签署模式')).toBeNull();
+    expect(screen.getByText('节点配置').nextElementSibling)
+      .toBe(screen.getByLabelText('域名').closest('.offbank-registration-endpoint'));
+    expect(screen.getByLabelText('端口').closest('.offbank-registration-endpoint'))
+      .toBe(screen.getByLabelText('域名').closest('.offbank-registration-endpoint'));
     const capital=screen.getByRole('textbox',{name:'注册资本（元）'}) as HTMLInputElement;
     expect(capital.value).toBe('1,000,000');
     fireEvent.change(capital,{target:{value:'2000000.50'}});
@@ -413,16 +441,41 @@ it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在�
     expect((screen.getByLabelText('发起人账户') as HTMLInputElement).value).toBe(address);
     expect(screen.queryByText('发起岗位')).toBeNull();
     fireEvent.click(screen.getByText('连通测试'));
-    await screen.findByText('自测通过');
-    const endpoint=screen.getByLabelText('公网 HTTPS 域名');
+    await screen.findByText('已通过');
+    const endpoint=screen.getByLabelText('域名');
     fireEvent.change(endpoint,{target:{value:'changed.example'}});
-    expect((screen.getAllByRole('button',{name:'扫码签名'})[0] as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText('未测试')).toBeTruthy();
+    expect((screen.getAllByRole('button',{name:'签名'})[0] as HTMLButtonElement).disabled).toBe(true);
     fireEvent.change(endpoint,{target:{value:'offbanks.crcfrcn.com'}});
     fireEvent.click(screen.getByText('连通测试'));
-    await screen.findByText('自测通过');
+    await screen.findByText('已通过');
+    const signing=screen.getByRole('region',{name:'签名'});
+    const mode=screen.getByLabelText('签名模式');
+    expect(within(signing).getAllByRole('button',{name:'签名'})).toHaveLength(3);
+    fireEvent.change(mode,{target:{value:'admins'}});
+    expect(within(signing).getAllByRole('button',{name:'签名'})).toHaveLength(2);
+    expect(within(signing).queryByText('法定代表人')).toBeNull();
+    fireEvent.change(mode,{target:{value:'representative'}});
     for(const index of [0,1]){
-      fireEvent.click(screen.getAllByRole('button',{name:'扫码签名'})[index]);
+      const calls=mocks.invoke.mock.calls.length;
+      const wallet=index===0?addressKey:backupKey;
+      fireEvent.click(within(signing).getAllByRole('button',{name:'签名'})[index]);
+      expect(screen.queryByText('扫描回执')).toBeNull();
+      expect(mocks.invoke.mock.calls).toHaveLength(calls);
+      if(index===0){
+        fireEvent.click(screen.getByText('扫描错误码'));
+        await screen.findByRole('alert');
+        expect(mocks.invoke.mock.calls).toHaveLength(calls);
+        fireEvent.click(screen.getByText('识别账户码 2'));
+        await screen.findByText(/扫码钱包未有效绑定/);
+        expect(screen.queryByText('扫描回执')).toBeNull();
+      }
+      fireEvent.click(screen.getByText('识别账户码 '+(index+1)));
       fireEvent.click(await screen.findByText('扫描回执'));
+      expect(mocks.invoke).toHaveBeenCalledWith('offbank_approval',expect.objectContaining({wallet}));
+      await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('offbank_approval',expect.objectContaining({
+        role:null,registration:expect.objectContaining({receipts:expect.arrayContaining([expect.objectContaining({wallet})])}),
+      })));
       await waitFor(()=>expect(screen.getAllByText('已签名')).toHaveLength(index+1));
     }
     const confirm=screen.getByRole('button',{name:'确认'}) as HTMLButtonElement;

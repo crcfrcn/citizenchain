@@ -11,7 +11,7 @@ import { IdentityCidText } from '../client/cid';
 import { tryEncodeCc58 } from './codes';
 import { useEffect, useState, Fragment, useRef } from 'react';
 import { submitChainSign, useChainSign } from './signing';
-import { notice, CID_MODAL_Z_INDEX, DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize, WORKSPACE_INSET } from './controls';
+import { notice, CID_MODAL_Z_INDEX, useWorkbenchLayout, type PanelFrame } from './controls';
 import type { ReactNode } from 'react';
 import { BankOutlined, SwapOutlined } from '@ant-design/icons';
 import { getGovernanceState, getOwnInstitution } from './orgs';
@@ -134,7 +134,7 @@ interface Props {
   createDisabled?: boolean;
   beforeList?: ReactNode;
   afterList?: ReactNode;
-  frame?: typeof DirectoryCard;
+  frame?: PanelFrame;
 }
 
 const STATUS_LABEL: Record<MultisigChainStatus, string> = {
@@ -160,12 +160,14 @@ export const AccountList: React.FC<Props> = ({
   createDisabled,
   beforeList,
   afterList,
-  frame: Frame = DirectoryCard,
+  frame: customFrame,
 }) => {
   const [search, setSearch] = useState('');
   const [keyword, setKeyword] = useState('');
-  const { frame, size } = useDirectorySize();
-  const pager = useDirectoryCursor<number>(JSON.stringify([accounts[0]?.cidNumber, keyword, size]));
+  const { Frame: hostFrame, Search, Pager, listStyle, tableClass, usePageSize, usePageCursor } = useWorkbenchLayout();
+  const Frame = customFrame ?? hostFrame;
+  const { frame, size } = usePageSize();
+  const pager = usePageCursor<number>(JSON.stringify([accounts[0]?.cidNumber, keyword, size]));
   const offset = pager.cursor ?? 0;
   const term = keyword.toLowerCase();
   const matches = accounts.filter(row => !term || row.accountName.toLowerCase().includes(term)
@@ -235,17 +237,17 @@ export const AccountList: React.FC<Props> = ({
     });
   }
   return <Frame title={`账户列表(${accounts.length})`} actions={
-    <DirectorySearch label="查询账户" placeholder="请输入账户名称或地址查询"
+    <Search label="查询账户" placeholder="请输入账户名称或地址查询"
       value={search} onChange={setSearch} onSearch={value => { setKeyword(value); pager.first(); }}
       onCreate={onCreate} createDisabled={createDisabled} />
   }>
     {beforeList}
-    <div ref={frame} style={directoryListStyle}>
-    <Table<InstitutionAccount> className="onstate-directory-table" tableLayout="fixed"
+    <div ref={frame} style={listStyle}>
+    <Table<InstitutionAccount> className={tableClass} tableLayout="fixed"
       scroll={{ x: 1100 }} rowKey={row => `${row.cidNumber}|${row.accountName}`}
       loading={loading} dataSource={matches.slice(offset, offset + size)} pagination={false} columns={columns} />
     {afterList}
-    <DirectoryPager page={pager.page} busy={loading} first={pager.first} previous={pager.previous}
+    <Pager page={pager.page} busy={loading} first={pager.first} previous={pager.previous}
       next={offset + size < matches.length ? () => pager.next(offset + size) : undefined} />
     </div>
   </Frame>;
@@ -376,17 +378,17 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
 export type AccountManageSectionProps = {
   auth: AdminAuth;
-  frame?: typeof DirectoryCard;
+  frame?: PanelFrame;
 };
 
 export function InstitutionCitizenPay({ auth, cidNumber = auth.institutionCidNumber, accounts = [], frame: Frame }: {
   auth: AdminAuth;
   cidNumber?: string;
   accounts?: InstitutionAccount[];
-  frame?: typeof DirectoryCard;
+  frame?: PanelFrame;
 }) {
   const key = `${auth.accessToken}:${auth.roleCodes.join()}:${cidNumber}`;
-  let Panel: React.ComponentType<{ accessToken: string; institutionAuth: AdminAuth; frame?: typeof DirectoryCard }> | undefined;
+  let Panel: React.ComponentType<{ accessToken: string; institutionAuth: AdminAuth; frame?: PanelFrame }> | undefined;
   if (cidNumber && auth.institutionCidNumber === cidNumber) {
     try {
       Panel = moduleView('citizenpay', 'CitizenPayPanel');
@@ -570,7 +572,7 @@ type FundsPanelProps = {
   cidNumber: string;
   canWrite?: boolean;
   layout?: 'governance';
-  frame?: typeof DirectoryCard;
+  frame?: PanelFrame;
   children?: ReactNode;
 };
 type FundsDialog = { kind: FundsKind; source: string; title: string };
@@ -580,6 +582,7 @@ export function InstitutionFundsPanel(props: FundsPanelProps) {
   return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.cidNumber}`} {...props}/>;
 }
 function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, children }: FundsPanelProps) {
+  const { inset, listStyle, surfaceClass } = useWorkbenchLayout();
   const isGovernance = layout === 'governance';
   const tiled = isGovernance && !Frame;
   const [expandedProposalIds, setExpandedProposalIds] = useState<string[]>([]);
@@ -726,7 +729,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, ch
     {receipt && <Typography.Paragraph role="status">{receipt}</Typography.Paragraph>}
     {pending && <Alert type="warning" message="原交易结果尚未确认" description="继续恢复原请求，不重新认证或签名。" action={<Button loading={busy} onClick={() => void resume()}>恢复原交易</Button>}/>}
     {pageError && <Alert type="error" message="付款请求读取失败" description={pageError} action={<Button onClick={reload}>重试</Button>}/>}
-    <Table<FundsProposal> className="onstate-list-surface" rowKey="proposalId" loading={pageBusy} pagination={false} dataSource={proposals} expandable={{
+    <Table<FundsProposal> className={surfaceClass} rowKey="proposalId" loading={pageBusy} pagination={false} dataSource={proposals} expandable={{
       ...(isGovernance ? { showExpandColumn: false, expandedRowKeys: expandedProposalIds } : {}),
       expandedRowRender: row => <Descriptions size="small" column={1} bordered items={[
       {key:'source',label:'付款账户',children:tryEncodeCc58(row.sourceAccountId)},
@@ -747,7 +750,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, ch
         )}>签署付款</Button>}
       </Space> },
     ]}/>
-    {cursor && <div style={{ alignSelf: 'flex-end', marginTop: Frame ? 'auto' : 0, paddingTop: WORKSPACE_INSET }}>
+    {cursor && <div style={{ alignSelf: 'flex-end', marginTop: Frame ? 'auto' : 0, paddingTop: inset }}>
       <Button loading={pageBusy} onClick={() => void more()}>加载更多付款请求</Button>
     </div>}
     <Modal title={dialog?.title} open={!!dialog} onCancel={() => { if (!locked) { quoteGeneration.current++; setDialog(null); setQuoting(false); } }} maskClosable={!locked} closable={!locked} zIndex={CID_MODAL_Z_INDEX.business}
@@ -775,8 +778,8 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, ch
   const refresh = <Button disabled={busy} onClick={reload}>刷新资金状态</Button>;
   if (Frame) return <Frame title="机构治理" actions={<Space wrap>{actions}{refresh}</Space>}>{content}</Frame>;
   return <Card title={isGovernance ? actions : '机构资金治理'} extra={isGovernance ? undefined : refresh}
-    style={{ ...directoryListStyle, minHeight: isGovernance ? '100%' : 0 }}
-    styles={{ body: { ...directoryListStyle, padding: WORKSPACE_INSET },
+    style={{ ...listStyle, minHeight: isGovernance ? '100%' : 0 }}
+    styles={{ body: { ...listStyle, padding: inset },
       ...(isGovernance ? { header: { paddingBlock: 16 }, title: { whiteSpace: 'normal', overflow: 'visible' } } : {}) }}>
     {content}
   </Card>;

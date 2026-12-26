@@ -20,7 +20,7 @@ const passkey = vi.hoisted(() => ({
   ownInstitution: vi.fn(),
 }));
 
-type Frame = typeof import('../../../node/frontend/on/controls').DirectoryCard;
+type Frame = typeof import('../../src/frontend/cards').DirectoryCard;
 
 vi.mock('../../../node/frontend/on/auth', async original => ({
   ...await original<typeof import('../../../node/frontend/on/auth')>(),
@@ -147,7 +147,7 @@ it('七个页签分别打开自己的内容，顶栏与退出在公民付失败�
   const panel = () => host.querySelector('[role="tabpanel"]:not([hidden])');
   function expectFrame() {
     expect(panel()?.hasAttribute('data-workspace-panel')).toBe(true);
-    expect(panel()?.querySelectorAll('.onstate-directory-card')).toHaveLength(1);
+    expect(panel()?.querySelectorAll('.onapp-directory-card')).toHaveLength(1);
     const body = panel()?.querySelector<HTMLElement>('.ant-card-body');
     expect([body?.style.paddingLeft,body?.style.paddingRight,body?.style.paddingBottom]).toEqual(['24px','24px','24px']);
   }

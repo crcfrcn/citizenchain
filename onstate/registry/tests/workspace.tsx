@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from 'react-dom/server';
 import { expect, it, vi } from 'vitest';
 import { RegistryWorkspace } from '../frontend/workspace';
+import { directoryStyles, WORKSPACE_INSET } from '@citizenchain/onstate-platform/controls/cardStyles';
 import catalog from './capabilities.json';
 
 vi.mock('../frontend/citizens', () => ({ CitizensView: () => null }));
@@ -14,6 +15,12 @@ it('联邦注册局工作台按实际模块权限显示原有标签', () => {
   />);
   expect([...html.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(match => match[1]))
     .toEqual(registry.tabs);
+  expect(html).toContain('data-registry-workspace');
+  expect(html.match(/data-registry-content/g)).toHaveLength(1);
+  expect(WORKSPACE_INSET).toBe(24);
+  expect(directoryStyles).toContain('--detail-inset: 24px');
+  expect(directoryStyles).toContain('padding-inline: 24px');
+  expect(directoryStyles).toContain('padding-block-end: 24px');
 });
 
 it.each(['LR', 'SYSTEM_ADINISTRATOR', 'CITY_REGISTRY_COMMISSIONER'])(
