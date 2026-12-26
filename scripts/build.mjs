@@ -443,6 +443,12 @@ for (const lock of locks) {
   run(node, [npm, 'ci', `--install-links=${installLinks}`, '--include=dev',
     selected && local ? '--offline' : '--prefer-offline'], join(root, dirname(lock)));
 }
+// Check both desktop TypeScript projects before building native modules or packaging resources.
+if (!selected) {
+  const tsc = join(frontend, 'node_modules/typescript/bin/tsc');
+  run(node, [tsc, '-p', 'on/tsconfig.json'], frontend);
+  run(node, [tsc, '-p', 'tsconfig.json'], frontend);
+}
 const copy = (from, to) => {
   mkdirSync(dirname(to), {recursive: true});
   cpSync(from, to, {recursive: true, dereference: true});
@@ -612,9 +618,7 @@ if (os === 'linux') {
   const desktop=join(installer,'citizenchain.desktop');
   writeFileSync(desktop,readFileSync(join(root,'node/desktop/installer/linux.desktop'),'utf8').replace('{{identifier}}',applicationIdentifier(platform)));
 }
-// 链上中国页面与桌面主前端各用自己的编辑器配置执行类型检查。
-run(node, [join(frontend, 'node_modules/typescript/bin/tsc'), '-p', 'on/tsconfig.json'], frontend);
-run(node, [npm, 'run', 'build'], frontend); const config = {productName:bundleName(platform),identifier:applicationIdentifier(platform),version, build: {beforeBuildCommand: null, frontendDist: env.CITIZENCHAIN_FRONTEND_DIST}, bundle: {...(os==='linux'?{linux:{deb:{desktopTemplate:join(installer,'citizenchain.desktop')}}}:{}),resources: {[resources + sep]: '.'}, ...(env.CITIZENCHAIN_MAC_PROFILE ? {macOS: {files: {'embedded.provisionprofile': env.CITIZENCHAIN_MAC_PROFILE}}} : {})}};
+run(node, [join(frontend, 'node_modules/vite/bin/vite.js'), 'build'], frontend); const config = {productName:bundleName(platform),identifier:applicationIdentifier(platform),version, build: {beforeBuildCommand: null, frontendDist: env.CITIZENCHAIN_FRONTEND_DIST}, bundle: {...(os==='linux'?{linux:{deb:{desktopTemplate:join(installer,'citizenchain.desktop')}}}:{}),resources: {[resources + sep]: '.'}, ...(env.CITIZENCHAIN_MAC_PROFILE ? {macOS: {files: {'embedded.provisionprofile': env.CITIZENCHAIN_MAC_PROFILE}}} : {})}};
 run(node, [join(frontend, 'node_modules/@tauri-apps/cli/tauri.js'), 'build', ...(local ? ['--runner', env.CARGO] : []), '--config', JSON.stringify(config), '--bundles', plan.bundle, '--ci', '--', '--locked', '--config', join(root, 'config.toml')], join(root, 'node'));
 const bundles = join(target, 'release/bundle', os === 'macos' ? 'macos' : plan.bundle), files = readdirSync(bundles).filter(file => file.endsWith(plan.extension));
 ok(files.length === 1); mkdirSync(output); const artifact = join(output, local ? 'citizenchain.app' : plan.output);

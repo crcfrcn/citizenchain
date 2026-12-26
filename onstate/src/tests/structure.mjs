@@ -7,8 +7,8 @@ import {tmpdir} from 'node:os';
 import {resolve,dirname,join,relative,isAbsolute,sep} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
-import {bundledModuleVersions,describeAction,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
- moduleVersionTransition,nextModuleVersion,verifyModuleReleaseReceipt} from '../../../scripts/config.mjs';
+import {bundledModuleVersions,compareModuleVersions,describeAction,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
+ moduleVersionTransition,nextModuleVersion,verifyModuleReleaseReceipt,wasmReleaseDecision} from '../../../scripts/config.mjs';
 
 const root=resolve(import.meta.dirname,'../../..');
 
@@ -135,6 +135,23 @@ test('模块正式发布补记须由原任务的四平台附件共同证实',asy
   assert.match(workflow,/MODULE_VERSION: \$\{\{ inputs.version \}\}/u);
   assert.match(workflow,/export CITIZENCHAIN_MODULE_VERSION="\$MODULE_VERSION"/u);
  }
+});
+
+test('同版本 WASM 只复用相同提交和摘要，保留冲突的发布和标签',()=>{
+ const source='a'.repeat(40), hash='b'.repeat(64), tag='公民链·WASM·v17';
+ const proof={schema:1,repository:'crcfrcn/citizenchain',product_id:'citizenchain',platform:'wasm',
+  workflow:'.github/workflows/wasm.yml',version:'17',tag,source_sha:source,run_id:1,
+  runtime:{source_sha:source,spec_name:'citizenchain',genesis_hash:'0x01',base_spec_version:16,base_transaction_version:2,spec_version:17,transaction_version:3},
+  assets:[{name:'runtime.wasm',size:10,sha256:hash}]};
+ const ref={object:{type:'commit',sha:source}};
+ const release={draft:false,prerelease:false,tag_name:tag,target_commitish:source,
+  body:'<!-- automation:'+JSON.stringify(proof)+' -->',assets:[{name:'runtime.wasm',size:10,digest:'sha256:'+hash}]};
+ assert.equal(wasmReleaseDecision(null,null,proof),'create');
+ assert.equal(wasmReleaseDecision(release,ref,{...proof,run_id:2}),'reuse');
+ assert.throws(()=>wasmReleaseDecision(null,ref,proof),/保留现有发布/);
+ assert.throws(()=>wasmReleaseDecision({...release,draft:true},ref,proof),/保留现有发布/);
+ assert.throws(()=>wasmReleaseDecision(release,{object:{type:'commit',sha:'c'.repeat(40)}},proof),/保留现有发布/);
+ assert.throws(()=>wasmReleaseDecision({...release,assets:[{...release.assets[0],digest:'sha256:'+'c'.repeat(64)}]},ref,proof),/保留现有发布/);
 });
 
 test('四种桌面整包都要求交付完整的八个链上应用',()=>{
@@ -579,10 +596,32 @@ test('宿主生产装配和公开前端不再静态编译其他业务模块',()=
 });
 
 
+function assertBundledModuleVersion(catalog, module, description, headers) {
+ const entries=catalog.filter(entry=>entry.id===module.id && entry.group==='onstate');
+ assert.equal(entries.length,1,'整包必须唯一声明 '+module.id+' 的版本');
+ const [{version}]=entries;
+ assert.ok(compareModuleVersions(version,module.baseline)>=0,'内置版本不能低于源码声明');
+ assert.equal(description.id,module.id);
+ assert.equal(description.version,version,'后端声明必须与整包清单一致');
+ for(const header of headers) assert.deepEqual(header,{id:module.id,version,interface_version:description.interface_version});
+}
+
+test('整包内置版本可以高于 Cargo 声明且与前后端一致',()=>{
+ const module={id:'registry',baseline:'1.0.0'};
+ const catalog=[{id:module.id,group:'onstate',version:'1.0.1'}];
+ const description={id:module.id,version:'1.0.1',interface_version:3};
+ assert.doesNotThrow(()=>assertBundledModuleVersion(catalog,module,description,[description,description]));
+ assert.throws(()=>assertBundledModuleVersion(catalog,module,{...description,version:'1.0.0'},[description]));
+ assert.throws(()=>assertBundledModuleVersion(catalog,module,description,[{...description,version:'1.0.0'}]));
+ assert.throws(()=>assertBundledModuleVersion([...catalog,...catalog],module,description,[description]));
+});
+
 // 编译阶段显式登记此项；普通测试没有产物输入时跳过，不隐式构建或启动业务服务。 / This item is explicitly registered in the compilation stage; the general test does not skip when there are artifacts input, and the business service is not implicitly built or started.
 test('实际模块产物的程序声明与JS/CSS首行逐项一致', {skip: !process.env.ONSTATE_TEST_MODULE_ROOT}, async()=>{
  const directory=process.env.ONSTATE_TEST_MODULE_ROOT;
  assert.ok(isAbsolute(directory));assert.equal(realpathSync(directory),directory);
+ const catalog=JSON.parse(readFileSync(join(dirname(directory),'resources/modules.json'),'utf8'));
+ assert.ok(Array.isArray(catalog),'整包模块版本清单');
  // Cargo及模块自己的--describe是产物真源，不重建已删除编译脚本的帮助函数。 / Cargo and the module's own--describe is the true source of artifacts, which does not rebuild the help function of the deleted compiled script.
  const cargo=cargoMetadata();assert.equal(cargo.version,1);
  assert.ok(Array.isArray(cargo.workspace_members));
@@ -607,7 +646,7 @@ test('实际模块产物的程序声明与JS/CSS首行逐项一致', {skip: !pro
   const base=join(directory,id),executable=join(base,target.name+(process.platform==='win32'?'.exe':''));
   assert.equal(realpathSync(base),base);assert.equal(realpathSync(executable),executable);
   const description=JSON.parse(execFileSync(executable,['--describe'],{encoding:'utf8',timeout:10000,maxBuffer:1024*1024}));
-  assert.equal(description.id,id);assert.equal(description.version,pkg.version);
+  assert.equal(description.id,id);
   assert.match(description.version,/^\d+\.\d+\.\d+$/u);
   assert.ok(Number.isSafeInteger(description.interface_version));
   const version=/pub(?:\(crate\))? const MODULE_INTERFACE_VERSION: u32 = (\d+);/u.exec(source('../node/on/src/modules.rs'));
@@ -617,12 +656,13 @@ test('实际模块产物的程序声明与JS/CSS首行逐项一致', {skip: !pro
   assert.ok(Array.isArray(description.frontend_exports)&&description.frontend_exports.length>0);
   assert.equal(new Set(description.frontend_exports).size,description.frontend_exports.length);
   assert.ok(description.frontend_exports.every(value=>typeof value==='string'&&/^[A-Za-z0-9_]+$/u.test(value)));
-  for(const name of ['module.js','module.css']){
+  const headers=['module.js','module.css'].map(name=>{
    const path=join(base,'frontend',name);assert.equal(realpathSync(path),path);
    const header=readFileSync(path,'utf8').split(/\r?\n/u)[0];
    assert.ok(header.startsWith('/*onstate:')&&header.endsWith('*/'),name);
-   assert.deepEqual(JSON.parse(header.slice(10,-2)),{id:description.id,version:description.version,interface_version:description.interface_version});
-  }
+   return JSON.parse(header.slice(10,-2));
+  });
+  assertBundledModuleVersion(catalog,{id,baseline:pkg.version},description,headers);
  }
 });
 

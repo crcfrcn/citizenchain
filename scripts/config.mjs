@@ -328,6 +328,30 @@ async function officialModuleVersions(api, id) {
   }
 }
 
+// This check is read-only. A matching formal release is reused and a version
+// conflict never grants permission to delete an existing release or tag.
+export function wasmReleaseDecision(release, reference, expected) {
+  if (!release && !reference) return 'create';
+  const proof = release && moduleReleaseProof(release);
+  const identity = ['schema','repository','product_id','platform','workflow','version','tag','source_sha'];
+  const runtime = ['source_sha','spec_name','genesis_hash','base_spec_version','base_transaction_version','spec_version','transaction_version'];
+  if (!proof || release.draft !== false || release.prerelease !== false
+      || release.tag_name !== expected.tag || release.target_commitish !== expected.source_sha
+      || reference?.object?.type !== 'commit' || reference.object.sha !== expected.source_sha
+      || !identity.every(field => proof[field] === expected[field])
+      || !runtime.every(field => proof.runtime?.[field] === expected.runtime?.[field])
+      || proof.assets?.length !== expected.assets.length || release.assets?.length !== expected.assets.length
+      || !expected.assets.every(asset => {
+        const recorded = proof.assets.find(item => item.name === asset.name);
+        const uploaded = release.assets.find(item => item.name === asset.name);
+        return recorded?.size === asset.size && recorded.sha256 === asset.sha256
+          && uploaded?.size === asset.size && uploaded.digest === 'sha256:' + asset.sha256;
+      })) {
+    throw Error('同版本 WASM Release 或 Tag 已存在，但提交、基线或附件不一致，保留现有发布');
+  }
+  return 'reuse';
+}
+
 export function verifyModuleReleaseReceipt(release, id, pending, sha) {
   const match = cloudRunPattern.exec(pending.owner);
   const proof = moduleReleaseProof(release);

@@ -125,6 +125,8 @@ jobs:
     needs: build
     runs-on: ubuntu-24.04
     permissions: {contents: write, actions: read}
+    outputs:
+      reused: ${{ steps.publish.outputs.reused }}
     env:
       GH_TOKEN: "${{ github.token }}"
       SOURCE_ASSETS: "${{ needs.build.outputs.assets }}"
@@ -133,13 +135,14 @@ jobs:
       with: {ref: "${{ github.sha }}", persist-credentials: false}
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with: {name: "公民链·WASM·v${{ inputs.version }}", path: "${{ runner.temp }}/artifact"}
-    - name: 创建并回读正式Tag与Release
+    - name: 创建或复用已核验的正式 WASM 发布
+      id: publish
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
       with:
         retries: 0
         script: |
           const {createHash}=require('node:crypto'), {readFileSync}=require('node:fs'), {join}=require('node:path');
-          const {product}=await import(require('node:url').pathToFileURL(join(process.env.GITHUB_WORKSPACE,'scripts/config.mjs')).href);
+          const {product,wasmReleaseDecision}=await import(require('node:url').pathToFileURL(join(process.env.GITHUB_WORKSPACE,'scripts/config.mjs')).href);
           const p=process.env.PLATFORM, version=process.env.CITIZENCHAIN_RELEASE_VERSION, platform=product.platforms[p];
           const tag=product.title+'·'+platform.name+'·v'+version, repo=context.repo;
           const assets=JSON.parse(process.env.SOURCE_ASSETS);
@@ -155,26 +158,36 @@ jobs:
             if(data.length!==asset.size || createHash('sha256').update(data).digest('hex')!==asset.sha256)throw Error('产物下载校验失败');
             return {asset,data};
           });
-          // 同版本先删旧Release和Tag，再按原流程发布；不判断是否已消费。 / Delete the same-version release and tag before publishing, without consumption checks.
-          try {
-            const {data: old}=await github.rest.repos.getReleaseByTag({...repo,tag});
-            await github.rest.repos.deleteRelease({...repo,release_id:old.id});
-          }catch(error){if(error.status!==404)throw error;}
-          try {
-            await github.rest.git.getRef({...repo,ref:'tags/'+tag});
-            await github.rest.git.deleteRef({...repo,ref:'tags/'+tag});
-          }catch(error){if(error.status!==404)throw error;}
+          const find=async call=>{
+            try{return (await call()).data;}catch(error){if(error.status!==404)throw error;return null;}
+          };
+          let existing=await find(()=>github.rest.repos.getReleaseByTag({...repo,tag}));
+          if(!existing){
+            const matches=(await github.paginate(github.rest.repos.listReleases,{...repo,per_page:100}))
+              .filter(item=>item.tag_name===tag);
+            if(matches.length>1)throw Error('同版本存在多个发布记录，保留原记录');
+            existing=matches[0]??null;
+          }
+          const reference=await find(()=>github.rest.git.getRef({...repo,ref:'tags/'+tag}));
+          if(wasmReleaseDecision(existing,reference,proof)==='reuse'){
+            core.setOutput('reused','true');
+            core.info('同版本、同提交及同摘要的正式 WASM 已存在，复用原发布');
+            return;
+          }
           const {data: release}=await create();
           try {
             for(const {asset,data} of inputs){
               const {data: uploaded}=await github.rest.repos.uploadReleaseAsset({...repo,release_id:release.id,data,name:asset.name,label:asset.label});
               if(uploaded.size!==asset.size||uploaded.digest!=='sha256:'+asset.sha256)throw Error('上传附件校验失败');
             }
+            const prePublish=await find(()=>github.rest.git.getRef({...repo,ref:'tags/'+tag}));
+            if(prePublish && (prePublish.object.type!=='commit'||prePublish.object.sha!==context.sha))
+              throw Error('WASM 发布期间出现相冲突的 Tag，保留现有 Tag');
             await github.rest.repos.updateRelease({...repo,release_id:release.id,draft:false});
             const {data: ref}=await github.rest.git.getRef({...repo,ref:'tags/'+tag});
-            if(ref.object.type!=='commit'||ref.object.sha!==context.sha)throw Error('发布 Tag 提交不符');
             const {data: published}=await github.rest.repos.getRelease({...repo,release_id:release.id});
-            if(published.draft||published.body!==body||published.assets.length!==assets.length)throw Error('Release 回读不符');
+            wasmReleaseDecision(published,ref,proof);
+            core.setOutput('reused','false');
           }catch(error){
             const {data: current}=await github.rest.repos.getRelease({...repo,release_id:release.id});
             if(current.draft)await github.rest.repos.deleteRelease({...repo,release_id:release.id});
@@ -192,6 +205,7 @@ jobs:
       actions: write
     env:
       PLATFORM: wasm
+      REUSED_RELEASE: ${{ needs.release.outputs.reused }}
       JOB_RESULTS: '{"prepare":"${{ needs.prepare.result }}","build":"${{ needs.build.result }}","release":"${{ needs.release.result }}"}'
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
@@ -203,6 +217,10 @@ jobs:
       with:
         retries: 0
         script: |
+          if(process.env.REUSED_RELEASE==='true'){
+            core.info('本轮复用正式 WASM，保留原发布持有者和附件');
+            return;
+          }
           const {pathToFileURL}=await import('node:url');
           const {product}=await import(pathToFileURL(process.env.GITHUB_WORKSPACE+'/scripts/config.mjs').href);
           const p=process.env.PLATFORM,repo=context.repo,workflow=product.platforms[p].workflow;
