@@ -1,4 +1,4 @@
-//! 按市保存公共地址并同步本地副本。 / Store public addresses by city and synchronize local copies.
+//! 按市维护公共地址及本地副本，提供登记使用的 CID 和行政区选项。
 
 use axum::{
     extract::{Query, State},
@@ -8,7 +8,7 @@ use axum::{
 };
 use nodeon::{
     api_error,
-    authentication::login::{registry_commissioner_context, require_admin_any},
+    authentication::login::require_admin_any,
     response::ApiResponse,
     AppState,
 };
@@ -580,7 +580,7 @@ async fn fetch(
     let (client, endpoint, token) = remote;
     let mut url = endpoint.clone();
     if after.is_none() {
-        url.set_path("/api/public/address/snapshot");
+        url.set_path("/api/onstate/registry/address/snapshot");
     }
     url.query_pairs_mut()
         .append_pair("provinceCode", &city.province_code)
@@ -631,7 +631,7 @@ async fn sync(city: &City) -> Result<i64, Error> {
     let remote = if central().is_err() {
         Some((
             client()?,
-            endpoint("/api/public/address/changes")?,
+            endpoint("/api/onstate/registry/address/changes")?,
             read_token()?,
         ))
     } else {
@@ -714,7 +714,7 @@ fn apply_batch(db: &mut Connection, city: &City, batch: &Feed) -> Result<i64, Er
 
 // 每个已下载的市独立跟进中心版本。 / Follow center revisions independently for each downloaded city.
 pub(crate) fn start_sync() {
-    if root().is_err() || (central().is_err() && endpoint("/api/public/address/changes").is_err()) {
+    if root().is_err() || (central().is_err() && endpoint("/api/onstate/registry/address/changes").is_err()) {
         return;
     }
     tokio::spawn(async {
@@ -873,7 +873,7 @@ pub(crate) mod handler {
         Json(edit): Json<Edit>,
     ) -> Result<Response, Response> {
         let ctx = require_admin_any(&state, &headers)?;
-        let ctx = registry_commissioner_context(&state, &ctx, None).await?;
+        let ctx = onstate::access::registry_business_context(&state, &ctx, None).await?;
         if !may_write_city(&ctx.institution_cid_number, &edit.city) {
             return Err(Error::forbidden().into_response());
         }
@@ -897,7 +897,7 @@ pub(crate) mod handler {
                     .map_err(|_| Error::unavailable())?;
                 send_edit(
                     &client()?,
-                    endpoint("/api/public/address/edit")?,
+                    endpoint("/api/onstate/registry/address/replicas/edit")?,
                     &secret,
                     &edit,
                 )
@@ -917,407 +917,205 @@ pub(crate) mod handler {
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    registry_address_tests!(address);
+}
 
-    #[tokio::test]
-    async fn https_replica_rebuilds_after_gap_and_center_rollback() {
-        use axum::{
-            routing::{get, post},
-            Router,
-        };
-        use axum_server::tls_rustls::RustlsConfig;
-        use std::{
-            net::TcpListener,
-            sync::{Arc, Mutex},
-        };
+pub(crate) mod registration_options {
+    //! 登记表单依赖的机构码、省市镇选项和省级可见范围。
 
-        struct Fixture(PathBuf);
-        impl Drop for Fixture {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let fixture = Fixture(
-            std::env::temp_dir()
-                .canonicalize()
-                .unwrap()
-                .join(uuid::Uuid::new_v4().to_string()),
-        );
-        std::fs::create_dir(&fixture.0).unwrap();
-        let city = city();
-        let mut center = database();
-        for code in [1, 2] {
-            commit(&mut center, record(&city, code), None, true).unwrap();
-        }
-        let center = Arc::new(Mutex::new(center));
-        let valid = format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
-        let (feed_db, feed_token) = (center.clone(), valid.clone());
-        let (snapshot_db, snapshot_token) = (center.clone(), valid.clone());
-        let write_db = center.clone();
-        let write_city = city.key().unwrap();
-        let write_token = format!("{}{}", uuid::Uuid::new_v4(), uuid::Uuid::new_v4());
-        let server_write_token = write_token.clone();
-        let router = Router::new()
-            .route(
-                "/api/public/address/changes",
-                get(move |headers: HeaderMap, Query(query): Query<FeedQuery>| {
-                    let (db, secret) = (feed_db.clone(), feed_token.clone());
-                    async move {
-                        if !token(&headers, &secret) {
-                            return Err(Error::forbidden());
-                        }
-                        query.city.key()?;
-                        feed(&db.lock().unwrap(), query.after).map(Json)
-                    }
-                }),
-            )
-            .route(
-                "/api/public/address/snapshot",
-                get(move |headers: HeaderMap, Query(query): Query<City>| {
-                    let (db, secret) = (snapshot_db.clone(), snapshot_token.clone());
-                    async move {
-                        if !token(&headers, &secret) {
-                            return Err(Error::forbidden());
-                        }
-                        query.key()?;
-                        snapshot(&db.lock().unwrap()).map(Json)
-                    }
-                }),
-            )
-            .route(
-                "/api/public/address/edit",
-                post(move |headers: HeaderMap, Json(edit): Json<Edit>| {
-                    let (db, city, secret) = (
-                        write_db.clone(),
-                        write_city.clone(),
-                        server_write_token.clone(),
-                    );
-                    async move {
-                        if !token(&headers, &secret) || edit.city.key()? != city {
-                            return Err(Error::forbidden());
-                        }
-                        validate_edit(&edit)?;
-                        commit(
-                            &mut db.lock().unwrap(),
-                            edit.change,
-                            Some(edit.request_id),
-                            true,
-                        )
-                        .map(Json)
-                    }
-                }),
-            );
-        let _ = rustls::crypto::ring::default_provider().install_default();
-        let ca_key = rcgen::KeyPair::generate().unwrap();
-        let mut ca_params = rcgen::CertificateParams::default();
-        ca_params.is_ca = rcgen::IsCa::Ca(rcgen::BasicConstraints::Unconstrained);
-        let ca = ca_params.self_signed(&ca_key).unwrap();
-        let key = rcgen::KeyPair::generate().unwrap();
-        let leaf = rcgen::CertificateParams::new(vec!["127.0.0.1".into()])
-            .unwrap()
-            .signed_by(&key, &ca, &ca_key)
-            .unwrap();
-        let config =
-            RustlsConfig::from_pem(leaf.pem().into_bytes(), key.serialize_pem().into_bytes())
-                .await
-                .unwrap();
-        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
-        listener.set_nonblocking(true).unwrap();
-        let url = reqwest::Url::parse(&format!(
-            "https://{}/api/public/address/changes",
-            listener.local_addr().unwrap()
-        ))
-        .unwrap();
-        let server = tokio::spawn(
-            axum_server::from_tcp_rustls(listener, config)
-                .unwrap()
-                .serve(router.into_make_service()),
-        );
-        let anchored = reqwest::Client::builder()
-            .no_proxy()
-            .add_root_certificate(reqwest::Certificate::from_pem(ca.pem().as_bytes()).unwrap())
-            .timeout(std::time::Duration::from_secs(5))
-            .build()
-            .unwrap();
-        let invalid = (
-            anchored.clone(),
-            url.clone(),
-            uuid::Uuid::new_v4().to_string(),
-        );
-        assert!(fetch(&invalid, &city, Some(0)).await.is_err());
-        let remote = (anchored, url, valid);
-        assert_eq!(
-            sync_city(&fixture.0, &city, Some(&remote)).await.unwrap(),
-            2
-        );
-        let mut edit_url = remote.1.clone();
-        edit_url.set_path("/api/public/address/edit");
-        let edit = Edit {
-            city: city.clone(),
-            request_id: uuid::Uuid::new_v4(),
-            change: record(&city, 3),
-        };
-        assert!(send_edit(&remote.0, edit_url.clone(), &remote.2, &edit)
-            .await
-            .is_err());
-        assert_eq!(
-            send_edit(&remote.0, edit_url.clone(), &write_token, &edit)
-                .await
-                .unwrap(),
-            3
-        );
-        assert_eq!(
-            send_edit(&remote.0, edit_url.clone(), &write_token, &edit)
-                .await
-                .unwrap(),
-            3
-        );
-        let next = Edit {
-            city: city.clone(),
-            request_id: uuid::Uuid::new_v4(),
-            change: record(&city, 4),
-        };
-        assert_eq!(
-            send_edit(&remote.0, edit_url, &write_token, &next)
-                .await
-                .unwrap(),
-            4
-        );
-        {
-            let center = center.lock().unwrap();
-            center
-                .execute("DELETE FROM change WHERE revision=3", [])
-                .unwrap();
-        }
-        assert_eq!(
-            sync_city(&fixture.0, &city, Some(&remote)).await.unwrap(),
-            4
-        );
-        {
-            let mut center = center.lock().unwrap();
-            *center = database();
-            commit(&mut center, record(&city, 5), None, true).unwrap();
-        }
-        assert_eq!(
-            sync_city(&fixture.0, &city, Some(&remote)).await.unwrap(),
-            1
-        );
-        let local = open(&fixture.0, &city, false).unwrap();
-        let codes = local
-            .prepare("SELECT address_code FROM address")
-            .unwrap()
-            .query_map([], |row| row.get::<_, i64>(0))
-            .unwrap()
-            .collect::<Result<Vec<_>, _>>()
-            .unwrap();
-        assert_eq!(codes, [5]);
-        server.abort();
+    #![allow(clippy::result_large_err)]
+
+    use axum::{
+        Json,
+        extract::{Query, State},
+        http::{HeaderMap, StatusCode},
+        response::IntoResponse,
+    };
+    use nodeon::cid::{admin::institution_code_items, china::provinces, model::CidInstitutionCodeItem};
+    use nodeon::{ApiResponse, AppState, api_error, require_admin_any};
+    use serde::{Deserialize, Serialize};
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(crate) struct CidProvinceItem {
+        pub(crate) province_name: String,
+        pub(crate) province_code: String,
     }
 
-    #[test]
-    fn commissioner_scope_distinguishes_federal_and_city() {
-        use genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
-        let local = City {
-            province_code: "NX".into(),
-            city_code: "013".into(),
-        };
-        let other = City {
-            province_code: "GZ".into(),
-            city_code: "027".into(),
-        };
-        let city_registrar = "NX013-CREGN-937676656-2026";
-        assert!(may_write_city(city_registrar, &local));
-        assert!(!may_write_city(city_registrar, &other));
-        assert!(may_write_city(FEDERAL_REGISTRY_CID, &local));
-        assert!(may_write_city(FEDERAL_REGISTRY_CID, &other));
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(crate) struct CidCityItem {
+        pub(crate) city_name: String,
+        pub(crate) city_code: String,
     }
 
-    fn city() -> City {
-        let first = nodeon::cid::china::provinces()
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(crate) struct CidTownItem {
+        pub(crate) town_name: String,
+        pub(crate) town_code: String,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub(crate) struct AdminCidMetaOutput {
+        pub(crate) institution_options: Vec<CidInstitutionCodeItem>,
+        pub(crate) provinces: Vec<CidProvinceItem>,
+        pub(crate) all_provinces: Vec<CidProvinceItem>,
+        pub(crate) scoped_province_name: Option<String>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    #[serde(rename_all = "camelCase")]
+    pub(crate) struct AdminCidCitiesQuery {
+        pub(crate) province_name: String,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    #[serde(rename_all = "camelCase")]
+    pub(crate) struct AdminCidTownsQuery {
+        pub(crate) province_name: String,
+        pub(crate) city_code: String,
+    }
+
+    pub(crate) async fn admin_cid_meta(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+    ) -> impl IntoResponse {
+        let admin_ctx = match require_admin_any(&state, &headers) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        let scope = onstate::access::registry_business_scope(&admin_ctx);
+        let scoped = admin_ctx.scope_province_name.as_deref();
+        let mut all_provinces: Vec<CidProvinceItem> = provinces()
             .iter()
-            .find_map(|p| {
-                p.cities
-                    .iter()
-                    .find(|c| !c.towns.is_empty())
-                    .map(|c| (p, c))
+            .map(|p| CidProvinceItem {
+                province_name: p.province_name.to_string(),
+                province_code: p.province_code.to_string(),
             })
-            .unwrap();
-        City {
-            province_code: first.0.province_code.into(),
-            city_code: first.1.city_code.into(),
-        }
+            .collect();
+        let mut provinces_rows: Vec<CidProvinceItem> = provinces()
+            .iter()
+            .filter(|p| {
+                if nodeon::chain_runtime::is_tier1_registry(&admin_ctx.institution_code) {
+                    scope.includes_province(p.province_name)
+                } else {
+                    scoped.is_none_or(|name| name == p.province_name)
+                }
+            })
+            .map(|p| CidProvinceItem {
+                province_name: p.province_name.to_string(),
+                province_code: p.province_code.to_string(),
+            })
+            .collect();
+        provinces_rows.sort_by(|a, b| a.province_code.cmp(&b.province_code));
+        all_provinces.sort_by(|a, b| a.province_code.cmp(&b.province_code));
+        Json(ApiResponse {
+            code: 0,
+            message: "ok".to_string(),
+            data: AdminCidMetaOutput {
+                // 机构码选项由 genesis/cid/code.rs 单源派生(104 码,与 public_cid_labels 同源); / The agency code option is derived from a single source of genesis/cid/code.rs (104 codes, the same source as public_cid_labels);
+                // 机构类别由机构码派生,不单列。 / The category of institution is derived from the institution code and is not listed alone.
+                institution_options: institution_code_items(),
+                provinces: provinces_rows,
+                all_provinces,
+                scoped_province_name: scoped.map(str::to_owned),
+            },
+        })
+        .into_response()
     }
 
-    fn record(city: &City, code: u16) -> Change {
-        let town = nodeon::cid::china::provinces()
+    fn ok<T: Serialize>(data: T) -> axum::response::Response {
+        Json(ApiResponse {
+            code: 0,
+            message: "ok".to_string(),
+            data,
+        })
+        .into_response()
+    }
+
+    fn trimmed(value: &str, field: &str) -> Result<String, axum::response::Response> {
+        let value = value.trim();
+        if value.is_empty() {
+            let message = format!("{field} is required");
+            return Err(api_error(StatusCode::BAD_REQUEST, 1001, message.as_str()));
+        }
+        Ok(value.to_string())
+    }
+
+    pub(crate) async fn admin_china_cities(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Query(query): Query<AdminCidCitiesQuery>,
+    ) -> impl IntoResponse {
+        let _admin_ctx = match require_admin_any(&state, &headers) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        let province_name = match trimmed(&query.province_name, "province_name") {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        let Some(p) = provinces()
             .iter()
-            .find(|p| p.province_code == city.province_code)
-            .unwrap()
+            .find(|p| p.province_name == province_name)
+        else {
+            return api_error(StatusCode::NOT_FOUND, 1004, "province not found");
+        };
+        let mut rows: Vec<CidCityItem> = p
             .cities
             .iter()
-            .find(|c| c.city_code == city.city_code)
-            .unwrap()
-            .towns[0]
-            .town_code;
-        Change {
-            address: Address {
-                town_code: town.into(),
-                address_code: code,
-                address_name: "中华路".into(),
-                address_number: "1".into(),
-                address_detail: "云端社区3栋".into(),
-                postal_code: "564500".into(),
-                record_version: 0,
-            },
-            previous: None,
-            remove: false,
-        }
-    }
-    fn database() -> Connection {
-        let db = Connection::open_in_memory().unwrap();
-        db.execute_batch("PRAGMA foreign_keys=ON;").unwrap();
-        db.execute_batch(SCHEMA).unwrap();
-        db
+            .map(|c| CidCityItem {
+                city_name: c.city_name.to_string(),
+                city_code: c.city_code.to_string(),
+            })
+            .collect();
+        rows.sort_by(|a, b| a.city_code.cmp(&b.city_code));
+        ok(rows)
     }
 
-    #[test]
-    fn two_local_replicas_download_only_their_selected_city() {
-        struct Fixture(PathBuf);
-        impl Drop for Fixture {
-            fn drop(&mut self) {
-                let _ = std::fs::remove_dir_all(&self.0);
-            }
-        }
-        let fixture = Fixture(std::env::temp_dir().join(uuid::Uuid::new_v4().to_string()));
-        let city = City {
-            province_code: "GZ".into(),
-            city_code: "027".into(),
+    pub(crate) async fn admin_china_towns(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Query(query): Query<AdminCidTownsQuery>,
+    ) -> impl IntoResponse {
+        let _admin_ctx = match require_admin_any(&state, &headers) {
+            Ok(v) => v,
+            Err(resp) => return resp,
         };
-        let other = City {
-            province_code: "NX".into(),
-            city_code: "013".into(),
+        let province_name = match trimmed(&query.province_name, "province_name") {
+            Ok(v) => v,
+            Err(resp) => return resp,
         };
-        let mut center = open(&fixture.0.join("center"), &city, true).unwrap();
-        commit(
-            &mut center,
-            record(&city, 1),
-            Some(uuid::Uuid::new_v4()),
-            true,
-        )
-        .unwrap();
-        let mut city_a = open(&fixture.0.join("node-a"), &city, true).unwrap();
-        let mut city_b = open(&fixture.0.join("node-b"), &city, true).unwrap();
-        let initial = feed(&center, 0).unwrap();
-        apply_batch(&mut city_a, &city, &initial).unwrap();
-        apply_batch(&mut city_b, &city, &initial).unwrap();
-
-        commit(
-            &mut center,
-            record(&city, 2),
-            Some(uuid::Uuid::new_v4()),
-            true,
-        )
-        .unwrap();
-        let change = feed(&center, revision(&city_b).unwrap()).unwrap();
-        assert_eq!(change.entries.len(), 1);
-        apply_batch(&mut city_b, &city, &change).unwrap();
-        drop(center);
-        drop(city_a);
-        drop(city_b);
-        let city_a = open(&fixture.0.join("node-a"), &city, false).unwrap();
-        let city_b = open(&fixture.0.join("node-b"), &city, false).unwrap();
-        assert_eq!(revision(&city_a).unwrap(), 1);
-        assert_eq!(revision(&city_b).unwrap(), 2);
-        assert!(open(&fixture.0.join("node-b"), &other, false).is_err());
-    }
-
-    #[test]
-    fn duplicate_name_distinct_code_and_versioned_replay() {
-        let city = city();
-        let mut center = database();
-        let mut local = database();
-        let first = record(&city, 17);
-        let second = record(&city, 42);
-        let id = uuid::Uuid::new_v4();
-        first.address.validate(&city).unwrap();
-        assert_eq!(
-            commit(&mut center, first.clone(), Some(id), true).unwrap(),
-            1
-        );
-        assert_eq!(
-            commit(&mut center, first.clone(), Some(id), true).unwrap(),
-            1
-        );
-        assert_eq!(
-            commit(&mut center, second, Some(uuid::Uuid::new_v4()), true).unwrap(),
-            2
-        );
-        assert_eq!(revision(&local).unwrap(), 0);
-        let first_copy = feed(&center, 0).unwrap();
-        assert_eq!(apply_batch(&mut local, &city, &first_copy).unwrap(), 2);
-        assert_eq!(apply_batch(&mut local, &city, &first_copy).unwrap(), 2);
-        let mut edited = first.clone();
-        edited.address.record_version = 1;
-        edited.address.postal_code = "564501".into();
-        let conflicting = edited.clone();
-        assert_eq!(
-            commit(&mut center, edited, Some(uuid::Uuid::new_v4()), true).unwrap(),
-            3
-        );
-        assert_eq!(
-            commit(&mut center, conflicting, Some(uuid::Uuid::new_v4()), true)
-                .unwrap_err()
-                .0,
-            StatusCode::CONFLICT
-        );
-        let delta = feed(&center, 2).unwrap();
-        assert_eq!(delta.entries.len(), 1);
-        apply_batch(&mut local, &city, &delta).unwrap();
-        let value: String = local
-            .query_row(
-                "SELECT postal_code FROM address WHERE address_code=17",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(value, "564501");
-        let count: i64 = local
-            .query_row(
-                "SELECT count(*) FROM segment WHERE address_name='中华路'",
-                [],
-                |r| r.get(0),
-            )
-            .unwrap();
-        assert_eq!(count, 2);
-    }
-
-    #[test]
-    fn code_boundaries_and_missing_revision_are_rejected_without_writes() {
-        let city = city();
-        for code in [0, 10000] {
-            assert!(record(&city, code).address.validate(&city).is_err());
-        }
-        for code in [1, 9999] {
-            assert!(record(&city, code).address.validate(&city).is_ok());
-        }
-        let mut local = database();
-        let broken = Feed {
-            entries: vec![
-                Entry {
-                    revision: 1,
-                    change: record(&city, 17),
-                },
-                Entry {
-                    revision: 3,
-                    change: record(&city, 42),
-                },
-            ],
+        let city_code = match trimmed(&query.city_code, "city_code") {
+            Ok(v) => v,
+            Err(resp) => return resp,
         };
-        assert!(apply_batch(&mut local, &city, &broken).is_err());
-        assert_eq!(revision(&local).unwrap(), 0);
-        let count: i64 = local
-            .query_row("SELECT count(*) FROM address", [], |r| r.get(0))
-            .unwrap();
-        assert_eq!(count, 0);
+        let Some(p) = provinces()
+            .iter()
+            .find(|p| p.province_name == province_name)
+        else {
+            return api_error(StatusCode::NOT_FOUND, 1004, "province not found");
+        };
+        let Some(c) = p
+            .cities
+            .iter()
+            .find(|c| c.city_code.eq_ignore_ascii_case(city_code.as_str()))
+        else {
+            return api_error(StatusCode::NOT_FOUND, 1004, "city not found");
+        };
+        let mut rows: Vec<CidTownItem> = c
+            .towns
+            .iter()
+            .map(|t| CidTownItem {
+                town_name: t.town_name.to_string(),
+                town_code: t.town_code.to_string(),
+            })
+            .collect();
+        rows.sort_by(|a, b| a.town_code.cmp(&b.town_code));
+        ok(rows)
     }
 }

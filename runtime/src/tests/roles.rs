@@ -1229,7 +1229,10 @@ mod appointments {
             appointment_message, appointment_review_hash, AppointmentRequest, InstitutionAppointment,
             NewInstitutionRegistration, RegistryAppointmentAuthority, RoleApproval,
         };
-        use entitybase::roles::{ROLE_CODE_CITY_REGISTRY_COMMISSIONER as OFFICER, ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN};
+        use entitybase::roles::{
+            ROLE_CODE_CITY_REGISTRY_COMMISSIONER as OFFICER, ROLE_CODE_LEGAL_REPRESENTATIVE as LR,
+            ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN,
+        };
         use entitybase::{InstitutionAssignmentSource, InstitutionAssignmentStatus, InstitutionAssignmentTarget};
         use sp_core::Pair as _;
 
@@ -1256,6 +1259,8 @@ mod appointments {
                 }
             });
             fixture_public_role_people(&city, ADMIN, &[wallets[0].clone(), wallets[3].clone()]);
+
+            fixture_public_role_people(&city, LR, &wallets[4..]);
 
             let make_cid = |scope: &str, kind: &str| {
                 let check = genesis::cid::number::checksum_char_m1(&format!("{scope}{kind}0000000012026"), kind == "SFLP");
@@ -1293,10 +1298,17 @@ mod appointments {
                 assert!(!publicentity::Institutions::<Runtime>::contains_key(&public));
                 assert!(!privateentity::Institutions::<Runtime>::contains_key(&private));
             }
-            assert_ok!(register_public(public.clone(), b"Municipal public institution"));
+            assert_noop!(PublicEntity::register_institution(
+                RuntimeOrigin::signed(wallets[3].clone()), outside.clone(), registration(b"Outside city"),
+                city.clone(), publicentity::RoleCodeOf::truncate_from(ADMIN.to_vec()),
+            ), publicentity::Error::<Runtime>::RegistryAuthorityDenied);
+            assert_ok!(PublicEntity::register_institution(
+                RuntimeOrigin::signed(wallets[4].clone()), public.clone(), registration(b"Municipal public institution"),
+                city.clone(), publicentity::RoleCodeOf::truncate_from(LR.to_vec()),
+            ));
             assert_ok!(PrivateEntity::register_institution(
-                RuntimeOrigin::signed(wallets[0].clone()), private.clone(), registration(b"Municipal private institution"),
-                city.clone(), officer_role.clone(),
+                RuntimeOrigin::signed(wallets[3].clone()), private.clone(), registration(b"Municipal private institution"),
+                city.clone(), publicentity::RoleCodeOf::truncate_from(ADMIN.to_vec()),
             ));
             assert_eq!(PublicEntity::account_administrator_roster(&public).len(), 3);
             assert_eq!(PrivateEntity::account_administrator_roster(&private).len(), 3);
@@ -1309,6 +1321,10 @@ mod appointments {
                 )).0.to_vec(),
             };
             let change = InstitutionAppointment::Administrator { previous: None, person: Some(people[4].to_vec()) };
+            for (wallet, role) in [(3, ADMIN), (4, LR)] {
+                let role = publicentity::RoleCodeOf::truncate_from(role.to_vec());
+                assert!(PublicEntity::appointment_signers(&wallets[wallet], &public, &city, &role, &change).is_none());
+            }
             let roster = PublicEntity::appointment_signers(&wallets[0], &public, &city, &officer_role, &change).unwrap();
             let expected = appointment_review_hash(
                 PublicEntity::appointment_state_hash(&public, &change).unwrap(), &city, &roster,
@@ -1322,6 +1338,22 @@ mod appointments {
             assert_noop!(submit(vec![]), publicentity::Error::<Runtime>::PermissionDenied);
             assert_noop!(submit(vec![officer.clone()]), publicentity::Error::<Runtime>::PermissionDenied);
             assert_noop!(submit(vec![officer.clone(), proof(&public, &request, 0, ADMIN)]),
+                publicentity::Error::<Runtime>::PermissionDenied);
+            let backup_key = sp_core::sr25519::Pair::from_seed(&[147; 32]);
+            let backup = AccountId::new(backup_key.public().0);
+            let other_backup = AccountId::new([148; 32]);
+            identity::BackupAccountsByCid::<Runtime>::insert(&people[0], [backup.clone(), other_backup.clone()]);
+            identity::CidByAccountId::<Runtime>::insert(&backup, &people[0]);
+            identity::CidByAccountId::<Runtime>::insert(other_backup, &people[0]);
+            assert_eq!(Identity::person_cid(&backup), Some(people[0].clone()));
+            let backup_admin = RoleApproval {
+                role: ADMIN.to_vec(),
+                signer: backup,
+                signature: backup_key.sign(&RegistryAppointmentAuthority::City.message(
+                    &System::block_hash(0), &city, &public, &request, ADMIN, &people[0],
+                )).0.to_vec(),
+            };
+            assert_noop!(submit(vec![officer.clone(), backup_admin]),
                 publicentity::Error::<Runtime>::PermissionDenied);
             let mut wrong_domain = officer.clone();
             wrong_domain.signature = keys[0].sign(&appointment_message(

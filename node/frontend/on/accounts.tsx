@@ -7,9 +7,10 @@ import type { PrepareInstitutionChainOutput, InstitutionAccount, MultisigChainSt
 import { adminRequest, ApiError } from './http';
 import { Button, Popconfirm, Table, Tag, Form, Input, Modal, Typography, Alert, Card, Descriptions, Select, Space } from 'antd';
 import type { TableColumnsType } from 'antd';
-import { tryEncodeCc58, IdentityCidText } from './codes';
+import { IdentityCidText } from '../client/cid';
+import { tryEncodeCc58 } from './codes';
 import { useEffect, useState, Fragment, useRef } from 'react';
-import { submitChainSign, useChainSign } from './exchange';
+import { submitChainSign, useChainSign } from './signing';
 import { notice, CID_MODAL_Z_INDEX, DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize, WORKSPACE_INSET } from './controls';
 import type { ReactNode } from 'react';
 import { BankOutlined, SwapOutlined } from '@ant-design/icons';
@@ -27,7 +28,7 @@ export async function createAccount(
   requestId?: string,
 ): Promise<PrepareInstitutionChainOutput> {
   return adminRequest<PrepareInstitutionChainOutput>(
-    `/api/institutions/${encodeURIComponent(cidNumber)}/account/create`,
+    `/api/node/institutions/${encodeURIComponent(cidNumber)}/account/create`,
     auth,
     {
       method: 'POST',
@@ -42,7 +43,7 @@ export async function listAccounts(
   cidNumber: string,
 ): Promise<InstitutionAccount[]> {
   return adminRequest<InstitutionAccount[]>(
-    `/api/institutions/${encodeURIComponent(cidNumber)}/accounts`,
+    `/api/node/institutions/${encodeURIComponent(cidNumber)}/accounts`,
     auth,
   );
 }
@@ -54,7 +55,7 @@ export async function deleteAccount(
   requestId?: string,
 ): Promise<PrepareInstitutionChainOutput> {
   return adminRequest<PrepareInstitutionChainOutput>(
-    `/api/institutions/${encodeURIComponent(cidNumber)}/account/${encodeURIComponent(accountName)}`,
+    `/api/node/institutions/${encodeURIComponent(cidNumber)}/account/${encodeURIComponent(accountName)}`,
     auth,
     {
       method: 'DELETE',
@@ -68,7 +69,7 @@ type AccountOperation = { id: string; kind: 'open' | 'close'; names: string[]; s
 type AccountOperationPage = { items: AccountOperation[]; nextCursor?: string };
 function getAccountOperations(auth: AdminAuth, cid: string, cursor?: string) {
   const query = cursor ? '?' + new URLSearchParams({ cursor }) : '';
-  return adminRequest<AccountOperationPage>(`/api/institutions/${encodeURIComponent(cid)}/account-operations${query}`, auth);
+  return adminRequest<AccountOperationPage>(`/api/node/institutions/${encodeURIComponent(cid)}/account-operations${query}`, auth);
 }
 
 export type FundsKind = 'transfer' | 'fund' | 'close' | 'withdrawal';
@@ -88,21 +89,21 @@ export type FundsProposal = {
   signed: number; required: number; canSign: boolean;
 };
 export type FundsPage = { items: FundsProposal[]; nextCursor: string | null; blockHash: string };
-export const getFunds = (auth: AdminAuth, cid: string) => adminRequest<FundsState>(`/api/institutions/${encodeURIComponent(cid)}/funds`, auth);
-export const quoteFunds = (auth: AdminAuth, cid: string, input: FundsInput) => adminRequest<FundsQuote>(`/api/institutions/${encodeURIComponent(cid)}/funds/quote`, auth,
+export const getFunds = (auth: AdminAuth, cid: string) => adminRequest<FundsState>(`/api/node/institutions/${encodeURIComponent(cid)}/funds`, auth);
+export const quoteFunds = (auth: AdminAuth, cid: string, input: FundsInput) => adminRequest<FundsQuote>(`/api/node/institutions/${encodeURIComponent(cid)}/funds/quote`, auth,
   { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(input) });
 export async function prepareFunds(auth: AdminAuth, cid: string, input: FundsInput, signal?: AbortSignal): Promise<PrepareInstitutionChainOutput> {
   const headers = await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }); signal?.throwIfAborted();
-  return adminRequest(`/api/institutions/${encodeURIComponent(cid)}/funds/prepare`, auth,
+  return adminRequest(`/api/node/institutions/${encodeURIComponent(cid)}/funds/prepare`, auth,
     { method: 'POST', headers, signal, body: JSON.stringify(input) });
 }
 export function listFundsProposals(auth: AdminAuth, cid: string, cursor?: string | null, at?: string) {
   const query = new URLSearchParams(); if (cursor) query.set('cursor', cursor); if (at) query.set('at', at);
-  return adminRequest<FundsPage>(`/api/institutions/${encodeURIComponent(cid)}/funds/proposals${query.size ? '?' + query : ''}`, auth);
+  return adminRequest<FundsPage>(`/api/node/institutions/${encodeURIComponent(cid)}/funds/proposals${query.size ? '?' + query : ''}`, auth);
 }
 export async function prepareFundsSign(auth: AdminAuth, cid: string, input: FundsSign, signal?: AbortSignal): Promise<PrepareInstitutionChainOutput> {
   const headers = await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }); signal?.throwIfAborted();
-  return adminRequest(`/api/institutions/${encodeURIComponent(cid)}/funds/sign/prepare`, auth,
+  return adminRequest(`/api/node/institutions/${encodeURIComponent(cid)}/funds/sign/prepare`, auth,
     { method: 'POST', headers, signal, body: JSON.stringify(input) });
 }
 

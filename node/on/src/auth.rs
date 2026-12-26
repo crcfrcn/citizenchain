@@ -205,7 +205,7 @@ pub mod login {
         }
 
         /// 机构会话的授权范围只从当前最终块的任职派生。 / Derive institutional authority from current finalized assignments.
-        pub(crate) async fn current_context(
+        pub async fn current_context(
             state: &AppState,
             ctx: &AdminAuthContext,
         ) -> Result<AdminAuthContext, axum::response::Response> {
@@ -245,7 +245,7 @@ pub mod login {
         }
 
         /// 从完整满足操作权限的有效岗位中选择，明确指定的岗位必须独立满足条件。 / Select an eligible role, requiring a specified role to qualify on its own.
-        pub(super) async fn permission_context(
+        pub async fn permission_context(
             state: &AppState,
             ctx: &AdminAuthContext,
             module: Option<&[u8]>,
@@ -305,52 +305,6 @@ pub mod login {
                 .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前岗位没有该业务发起权限"))
         }
 
-        /// 注册局人员及机构办理以当前专员任职为准。
-        pub async fn registry_commissioner_context(
-            state: &AppState,
-            ctx: &AdminAuthContext,
-            requested: Option<&str>,
-        ) -> Result<AdminAuthContext, axum::response::Response> {
-            crate::authorization::rules::ensure_registry_admin(ctx)?;
-            let current = current_context(state, ctx).await?;
-            let roles: Vec<_> = current.roles.iter().filter(|role| {
-                requested.is_none_or(|code| code == role.code)
-                    && ctx.roles.iter().any(|candidate| candidate.code == role.code)
-                    && entitybase::roles::is_registry_commissioner_role(
-                        ctx.institution_cid_number.as_bytes(), role.code.as_bytes(),
-                    )
-            }).cloned().collect();
-            if roles.is_empty() {
-                return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前人员没有有效的注册局专员任职"));
-            }
-            Ok(current.with_roles(roles))
-        }
-
-        pub(super) async fn citizen_occupy_context(
-            state: &AppState,
-            ctx: &AdminAuthContext,
-            requested: Option<&str>,
-        ) -> Result<AdminAuthContext, axum::response::Response> {
-            let current = registry_commissioner_context(state, ctx, requested).await?;
-            if !crate::authorization::get_visible_scope(&current).can_write {
-                return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前注册局缺少有效办理辖区"));
-            }
-            Ok(current)
-        }
-
-        pub async fn select_citizen_occupy_role(
-            state: &AppState,
-            ctx: &AdminAuthContext,
-            requested: Option<&str>,
-        ) -> Result<AdminAuthContext, axum::response::Response> {
-            let current = citizen_occupy_context(state, ctx, requested).await?;
-            match current.roles.as_slice() {
-                [] => Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无办理权限")),
-                [_] => Ok(current),
-                _ => Err(api_error(StatusCode::BAD_REQUEST, 1001, "请选择本次办理岗位")),
-            }
-        }
-
         pub async fn validate_selected_permission(
             state: &AppState,
             ctx: &AdminAuthContext,
@@ -388,9 +342,9 @@ pub mod login {
             // 准确列出首次设置通路，不能用业务就绪门把尚未有凭证的管理员锁死。 / Accurately list the first setting path, and do not use the business readiness door to lock the administrator who does not have a certificate.
             let bootstrap = matches!(
                 (request.method().as_str(), request.uri().path()),
-                ("POST", "/api/admin/auth/passkey/register/begin")
-                    | ("POST", "/api/admin/auth/passkey/register/finish")
-                    | ("GET" | "HEAD", "/api/admin/auth/passkey/status")
+                ("POST", "/api/node/auth/passkey/register/begin")
+                    | ("POST", "/api/node/auth/passkey/register/finish")
+                    | ("GET" | "HEAD", "/api/node/auth/passkey/status")
             );
             let context = if bootstrap {
                 super::guards::require_admin_session(&state, request.headers())
@@ -403,14 +357,12 @@ pub mod login {
             };
             let cid = context.institution_cid_number.clone();
             if context.private_application
-                && !request.uri().path().starts_with("/api/institutions/legal-representative/photo/")
-                && request.uri().path().strip_prefix("/api/institutions/")
-                    .is_some_and(|path| path.split('/').next() != Some(cid.as_str()))
+                && crate::http::institution_cid_from_route(&request).is_some_and(|target| target != cid)
             {
                 return api_error(StatusCode::FORBIDDEN, 1003, "工作台仅可办理本机构业务");
             }
             match state.db.institution(&cid, async {
-                if request.uri().path() == "/api/admin/chain/submit" {
+                if request.uri().path() == "/api/node/chain/submit" {
                     return next.run(request).await;
                 }
                 let mut context = match super::guards::current_context(&state, &context).await {
@@ -421,43 +373,20 @@ pub mod login {
                 if context.roles.iter().all(|role| crate::local_roles::is_local(&role.code)) {
                     let read = matches!(*request.method(), axum::http::Method::GET | axum::http::Method::HEAD);
                     let allowed = bootstrap
-                        || path.starts_with("/api/admin/auth/")
-                        || (read && (path == "/api/admin/institution/local-roles"));
-                    let profile = read && (path == "/api/admin/own-institution"
-                        || path.strip_prefix("/api/institutions/") == Some(context.institution_cid_number.as_str()))
+                        || path.starts_with("/api/node/auth/")
+                        || (read && (path == "/api/onstate/host/local-roles"));
+                    let profile = read && (path == "/api/node/institutions/own"
+                        || path.strip_prefix("/api/node/institutions/") == Some(context.institution_cid_number.as_str()))
                         && crate::local_roles::permissions(&state.db, &context)
                             .is_ok_and(|permissions| crate::local_roles::profile_allowed(&permissions));
                     if !allowed && !profile {
                         return api_error(StatusCode::FORBIDDEN, 1003, "链下岗位未获准访问此功能");
                     }
                 }
-                let local_write = !matches!(request.method().as_str(), "GET" | "HEAD" | "OPTIONS")
-                    && (path.starts_with("/api/institutions/")
-                        && (request.method() == axum::http::Method::PATCH
-                            || path.contains("/docs")
-                            || path.contains("legal-representative/photo"))
-                        || path.starts_with("/api/admin/citizens/")
-                            && (path.ends_with("/edit") || path.contains("/documents")));
-                if local_write {
-                    let permission = if path.starts_with("/api/admin/citizens/")
-                        || matches!(context.institution_code.as_str(), "FRG" | "CREG")
-                    {
-                        super::guards::registry_commissioner_context(&state, &context, None).await
-                    } else {
-                        super::guards::permission_context(
-                            &state,
-                            &context,
-                            None,
-                            Some(entitybase::business_action::ACTION_INSTITUTION_GOVERNANCE),
-                            None,
-                        )
-                        .await
-                    };
-                    context = match permission {
-                        Ok(context) => context,
-                        Err(response) => return response,
-                    };
-                }
+                context = match state.modules.authorize_admin_request(&state, context, request.method(), path).await {
+                    Ok(context) => context,
+                    Err(response) => return response,
+                };
                 let Some(token) = bearer_token(request.headers()) else {
                     return api_error(StatusCode::UNAUTHORIZED, 1002, "admin auth required");
                 };
@@ -487,8 +416,7 @@ pub mod login {
                     crate::local_roles::permissions(&state.db, &ctx).unwrap_or_default()
                 } else { Vec::new() };
                 let scope_province_names = ctx.province_names();
-                let occupy_roles = super::guards::citizen_occupy_context(&state, &ctx, None)
-                    .await.map(|current| current.roles).unwrap_or_default();
+                let occupy_roles = state.modules.admin_profile_roles(&state, &ctx).await;
                 let (family_name, given_name) = if let Some(view) = &view {
                     crate::authentication::header_person_name(&state.db, view, &ctx.person_cid).await
                 } else {
@@ -1022,51 +950,7 @@ pub mod login {
         }
         #[cfg(test)]
         mod tests {
-            use onpsql::db::SqlConnection;
-            use super::*;
-
-            #[tokio::test]
-            #[ignore = "由控制台为机构会话提供隔离 PostgreSQL"]
-            async fn institutional_wallet_checkpoint_rotates_epoch_on_hidden_rebinding() {
-                let sandbox = crate::institutions::IsolatedTestDb::new();
-                let db = &sandbox.db;
-                let cid = crate::testing::person_cid();
-                let genesis = [19; 32];
-                let from = (1, [1; 32]);
-                let unchanged = |_, _| std::future::ready(Ok(false));
-                let epoch = observe_at(db, genesis, from, &cid, None, unchanged).await.unwrap().unwrap();
-                let token_hash = "42".repeat(32);
-                let payload = serde_json::json!({"accountId":format!("0x{}", "11".repeat(32)),
-                    "personCid":cid,"institutionCode":"CREG","institutionCidNumber":"NX013-CREGN-937676656-2026",
-                    "walletEpoch":epoch,"expiresAt":2_000_000_000_000i64,"lastActiveAt":1});
-                db.with_client(|conn| conn.write_rows(
-                    onpsql::db::sql::auth::INSTITUTIONAL_WALLET_CHECKPOINT_ROTATES_EPOCH_ON_HIDDEN_REBINDING_INSERT, &[&token_hash,&payload],
-                ).map_err(|error| error.to_string())).unwrap();
-                let old = Some(epoch.as_str());
-                assert_eq!(
-                    observe_at(db, genesis, (2, [2; 32]), &cid, old, unchanged).await.unwrap(),
-                    Some(epoch.clone()),
-                );
-                let history_unavailable = |_, _| std::future::ready(Err("historical block unavailable".into()));
-                assert!(observe_at(db, genesis, (4, [4; 32]), &cid, old, history_unavailable).await.is_err());
-                let has_token = || db.with_client(|conn| conn.read_one(
-                    onpsql::db::sql::auth::INSTITUTIONAL_WALLET_CHECKPOINT_ROTATES_EPOCH_ON_HIDDEN_REBINDING_SELECT, &[&token_hash],
-                ).map(|row| row.get::<_, bool>(0)).map_err(|error| error.to_string())).unwrap();
-                assert!(has_token());
-                let rebound_and_restored = |height, hash| {
-                    assert_eq!((height, hash), (2, [2; 32]));
-                    std::future::ready(Ok(true))
-                };
-                assert_eq!(
-                    observe_at(db, genesis, (4, [4; 32]), &cid, old, rebound_and_restored).await.unwrap(),
-                    None,
-                );
-                assert!(!has_token());
-                assert_eq!(observe_at(db, genesis, (4, [4; 32]), &cid, old, unchanged).await.unwrap(), None);
-                let fresh = observe_at(db, genesis, (4, [4; 32]), &cid, None, unchanged).await.unwrap().unwrap();
-                assert_ne!(fresh, epoch);
-                assert!(observe_at(db, [20; 32], (4, [4; 32]), &cid, Some(&fresh), unchanged).await.unwrap().is_none());
-            }
+            auth_tests!(wallet_checkpoint);
         }
     }
 
@@ -1508,7 +1392,7 @@ pub mod login {
             }).await.map_err(GateError::Db)?.map_err(GateError::Db)?;
             Ok((token, expires, identify))
         }
-        pub(crate) async fn revoke_stale_admin_sessions_loop(db: Db) {
+        pub async fn revoke_stale_admin_sessions_loop(db: Db) {
             let mut ticker = tokio::time::interval(std::time::Duration::from_secs(45));
             loop {
                 ticker.tick().await;
@@ -1553,58 +1437,7 @@ pub mod login {
 
         #[cfg(test)]
         mod login_tests {
-            use super::*;
-            #[tokio::test]
-            async fn membership_failures_keep_distinct_status_and_message() {
-                use chain_runtime::MembershipError;
-                let response = gate_error_response(GateError::ChainUnavailable("fixture".into()));
-                assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
-                let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
-                let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-                assert_eq!(body["message"], "暂无法读取链上状态，请稍后重试");
-                assert_eq!(body["errorCode"], "ONSTATE_LOGIN_CHAIN_UNAVAILABLE");
-                // 错误响应金标只使用合成内部原因，不包含真实用户或数据库内容。
-                for (error, status, code, message) in [
-                    (MembershipError::RuntimeUnsupported, 409, "ONSTATE_LOGIN_RUNTIME_UNSUPPORTED", "当前链上Runtime缺少任职索引，请升级Runtime"),
-                    (MembershipError::IndexPending, 503, "ONSTATE_LOGIN_INDEX_PENDING", "人员任职索引初始化中，请稍后重试"),
-                    (MembershipError::Query("fixture".into()), 502, "ONSTATE_LOGIN_MEMBERSHIP_UNAVAILABLE", "暂无法核验链上任职，请稍后重试"),
-                    (MembershipError::Local("fixture".into()), 503, "ONSTATE_LOGIN_LOCAL_ROLE_UNAVAILABLE", "暂无法读取本机任职，请稍后重试"),
-                ] {
-                    let response = gate_error_response(GateError::Membership(error));
-                    assert_eq!(response.status().as_u16(), status);
-                    let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
-                    let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
-                    assert_eq!(body["errorCode"], code); assert_eq!(body["message"], message);
-                    assert!(body.get("data").is_none_or(|data| data.is_null()));
-                }
-            }
-            #[tokio::test]
-            async fn absent_identity_and_missing_assignment_have_distinct_errors() {
-                let absent = require_memberships(None).err().unwrap();
-                assert!(matches!(absent, GateError::NoUser));
-                let response = gate_error_response(absent);
-                assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
-                let body = axum::body::to_bytes(response.into_body(), 4096)
-                    .await
-                    .unwrap();
-                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                assert_eq!(body["message"], "该二维码没有链上用户，请更换账户后重试。");
-                assert_eq!(body["errorCode"], "ONSTATE_LOGIN_USER_NOT_ONCHAIN");
-                let no_job = require_memberships(Some(Vec::new())).err().unwrap();
-                assert!(matches!(no_job, GateError::NoAssignment));
-                let response = gate_error_response(no_job);
-                let body = axum::body::to_bytes(response.into_body(), 4096)
-                    .await
-                    .unwrap();
-                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                assert_eq!(body["message"], "该用户没有任职，请更换用户登录");
-                assert_eq!(body["errorCode"], "ONSTATE_LOGIN_NO_ASSIGNMENT");
-                let response = gate_error_response(GateError::BindingMismatch);
-                let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
-                let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
-                assert_eq!(body["code"], 2003);
-                assert_eq!(body["message"], "所选机构或模块与当前有效岗位不匹配，请重新选择机构");
-            }
+            auth_tests!(login_errors);
         }
     }
     mod signature {
@@ -1714,7 +1547,10 @@ pub mod login {
     }
 
     pub(crate) use guards::current_chain_context;
-    pub use guards::{registry_commissioner_context, require_admin_any, require_admin_session, select_citizen_occupy_role, select_permission_role, validate_selected_permission};
+    pub use guards::{
+        current_context as refresh_admin_context, permission_context,
+        require_admin_any, require_admin_session, select_permission_role, validate_selected_permission,
+    };
     pub(crate) use handler::{
         admin_auth_check, admin_auth_confirm_node_binding, admin_logout,
         require_admin_session_middleware,
@@ -1723,7 +1559,7 @@ pub mod login {
     pub(crate) use model::{
         AdminInstitutionCandidate, AdminSession, NodeBindingChallenge,
     };
-    pub(crate) use onchain_gate::revoke_stale_admin_sessions_loop;
+    pub use onchain_gate::revoke_stale_admin_sessions_loop;
     pub use signature::parse_account_id_bytes;
     pub use signature::verify_admin_signature_bytes;
 
@@ -1736,38 +1572,44 @@ pub mod passkey {
     #![allow(clippy::result_large_err)]
 
     /// 两个 HTTPS 宿主只转发浏览器请求，由节点完成 WebAuthn。
+    pub fn router() -> axum::Router<crate::AppState> {
+        routes().into_iter().fold(axum::Router::new(), |router, route| {
+            router.route(&route.description.path, route.handler)
+        })
+    }
+
     pub(crate) fn routes() -> [crate::modules::model::ModuleRoute; 5] {
         use axum::routing::{get, post};
         use crate::modules::model::ModuleRoute;
 
         [
             ModuleRoute::new(
-                "admin",
-                "/api/admin/auth/passkey/register/begin",
+                "auth",
+                "/api/node/auth/passkey/register/begin",
                 &["POST"],
                 post(forward),
             ),
             ModuleRoute::new(
-                "admin",
-                "/api/admin/auth/passkey/register/finish",
+                "auth",
+                "/api/node/auth/passkey/register/finish",
                 &["POST"],
                 post(forward),
             ),
             ModuleRoute::new(
-                "admin",
-                "/api/admin/auth/passkey/assert/begin",
+                "auth",
+                "/api/node/auth/passkey/assert/begin",
                 &["POST"],
                 post(forward),
             ),
             ModuleRoute::new(
-                "admin",
-                "/api/admin/auth/passkey/assert/finish",
+                "auth",
+                "/api/node/auth/passkey/assert/finish",
                 &["POST"],
                 post(forward),
             ),
             ModuleRoute::new(
-                "admin",
-                "/api/admin/auth/passkey/status",
+                "auth",
+                "/api/node/auth/passkey/status",
                 &["GET"],
                 get(forward),
             ),
@@ -2541,40 +2383,29 @@ pub mod personal {
         Fixture,
     }
 
-    pub(crate) struct VerifiedPersonalWallet {
-        pub(crate) identity: PersonalIdentity,
+    pub struct VerifiedPersonalWallet {
+        pub identity: PersonalIdentity,
         checkpoint: PersonalCheckpoint,
         history: PersonalHistory,
     }
 
     impl VerifiedPersonalWallet {
-        pub(crate) async fn merchant_institutions(&self, genesis: [u8; 32]) -> Result<std::collections::BTreeMap<String,String>, String> {
-            if self.identity.genesis_hash != format!("0x{}", hex::encode(genesis)) {
-                return Err("节点创世链已改变".into());
-            }
-            let memberships = match &self.history {
+        pub async fn chain_memberships(&self) -> Result<Vec<chain_runtime::ActiveMembership>, chain_runtime::MembershipError> {
+            match &self.history {
                 PersonalHistory::Chain(view) => {
                     let account = super::login::parse_account_id_bytes(&self.identity.wallet)
                         .ok_or("invalid signer account")?;
-                    chain_runtime::find_active_memberships_at(view, account, &self.identity.cid).await.map_err(|e| e.to_string())?
+                    chain_runtime::find_active_memberships_at(view, account, &self.identity.cid).await
                 }
                 #[cfg(test)]
-                PersonalHistory::Fixture => Vec::new(),
-            };
-            Ok(memberships.into_iter().filter(|entry| {
-                crate::institutions::is_application_manager_role(&entry.role_code)
-                    && chain_runtime::identity_from_binding_parts(
-                        &chain_runtime::institution_code_label(&entry.institution_code), Some(&entry.cid_number),
-                    ).is_ok_and(|identity| identity.entity_pallets.contains(&entry.owner))
-            }).map(|entry| (entry.cid_number, entry.short_name)).collect())
+                PersonalHistory::Fixture => Ok(Vec::new()),
+            }
         }
 
         pub(crate) async fn memberships(&self, db: &Db, module: Option<&str>) -> Result<Vec<chain_runtime::ActiveMembership>, chain_runtime::MembershipError> {
             match &self.history {
                 PersonalHistory::Chain(view) => {
-                    let account = super::login::parse_account_id_bytes(&self.identity.wallet)
-                        .ok_or("invalid signer account")?;
-                    let mut memberships = chain_runtime::find_active_memberships_at(view, account, &self.identity.cid).await?;
+                    let mut memberships = self.chain_memberships().await?;
                     memberships.extend(crate::local_roles::login_memberships(db, &self.identity.cid, view, module).await.map_err(chain_runtime::MembershipError::Local)?);
                     Ok(memberships)
                 }
@@ -2628,7 +2459,7 @@ pub mod personal {
         static PERSONAL_BINDING: std::cell::RefCell<PersonalBindingFixture>;
     }
 
-    pub(crate) async fn verify_wallet(wallet: &str) -> Result<VerifiedPersonalWallet, Response> {
+    pub async fn verify_wallet(wallet: &str) -> Result<VerifiedPersonalWallet, Response> {
         let wallet = super::login::parse_account_id_bytes(wallet)
             .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "无效的钱包账户"))?;
         #[cfg(test)]

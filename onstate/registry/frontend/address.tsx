@@ -1,3 +1,4 @@
+// 注册局公共地址工作台，负责按市查询和维护地址。
 import React, { useEffect, useState } from 'react';
 import { Button, Form, Input, InputNumber, Modal, Table } from 'antd';
 import { adminHeaders, request } from '@citizenchain/onstate-platform/http';
@@ -29,6 +30,9 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
   const [editing, setEditing] = useState<{ row?: Address; requestId: string }>();
   const [refresh, setRefresh] = useState(0);
   const city = scope && { provinceCode: scope.provinceCode, cityCode: scope.cityCode };
+  const municipalArea = /^([A-Z]{2})([0-9]{3})-CREG[A-Z0-9]-/.exec(auth.institutionCidNumber);
+  const canWriteCity = canWrite && !!city && (auth.institutionCode !== 'CREG' ||
+    (city.provinceCode === municipalArea?.[1] && city.cityCode === municipalArea?.[2]));
   const cursor = cursors[cursors.length - 1];
   const currentResult = result?.auth === auth && result.scope === scope && result.cursor === cursor && result.refresh === refresh
     ? result : undefined;
@@ -42,7 +46,7 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
     const query = new URLSearchParams({ provinceCode: scope.provinceCode, cityCode: scope.cityCode, townCode: scope.townCode,
       q: scope.q ?? '', cursor: String(cursor) });
     const queryResult = { auth, scope, cursor, refresh };
-    request<Page>(`/api/admin/address/items?${query}`, { headers: adminHeaders(auth) })
+    request<Page>(`/api/onstate/registry/address/items?${query}`, { headers: adminHeaders(auth) })
       .then(page => { if (current) setResult({ ...queryResult, page }); })
       .catch(() => { if (current) setResult(queryResult); });
     return () => { current = false; };
@@ -51,7 +55,7 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
   async function synchronize() {
     if (!city) return;
     try {
-      await request('/api/admin/address/sync', {
+      await request('/api/onstate/registry/address/sync', {
         method: 'POST', headers: { ...adminHeaders(auth), 'content-type': 'application/json' }, body: JSON.stringify(city),
       });
       setRefresh(value => value + 1);
@@ -59,19 +63,20 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
   }
 
   function openEditor(row?: Address) {
+    if (!canWriteCity) return;
     editor.resetFields();
     editor.setFieldsValue(row ?? emptyAddress);
     setEditing({ row, requestId: crypto.randomUUID() });
   }
 
   async function save(remove = false) {
-    if (!city || !scope || !editing) return;
+    if (!canWriteCity || !city || !scope || !editing) return;
     const values = remove ? editing.row : await editor.validateFields();
     if (!values) return;
     setSaving(true);
     try {
       const address = { ...emptyAddress, ...values, townCode: scope.townCode, recordVersion: editing.row?.recordVersion ?? 0 };
-      const { synchronized } = await request<{ synchronized: boolean }>('/api/admin/address/edit', {
+      const { synchronized } = await request<{ synchronized: boolean }>('/api/onstate/registry/address/edit', {
         method: 'POST',
         headers: await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }),
         body: JSON.stringify({ city, requestId: editing.requestId, change: { address, previous: remove ? undefined : editing.row, remove } }),
@@ -92,7 +97,7 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
       <Form.Item name="q"><Input placeholder="地址名称或编号" allowClear /></Form.Item>
       <Button htmlType="submit">查询</Button>
       <Button disabled={!scope} onClick={() => void synchronize()}>同步本市</Button>
-      {canWrite && <Button disabled={!scope} onClick={() => openEditor()}>新增</Button>}
+      {canWriteCity && <Button onClick={() => openEditor()}>新增</Button>}
     </Form>
   }>
     <Table<Address> dataSource={listing?.items ?? []} loading={loading} pagination={false}
@@ -104,11 +109,11 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
         { title: '编号', dataIndex: 'addressNumber' },
         { title: '详细地址', dataIndex: 'addressDetail' },
         { title: '邮编', dataIndex: 'postalCode' },
-        ...(canWrite ? [{ title: '操作', render: (_: unknown, row: Address) => <Button onClick={() => openEditor(row)}>编辑</Button> }] : []),
+        ...(canWriteCity ? [{ title: '操作', render: (_: unknown, row: Address) => <Button onClick={() => openEditor(row)}>编辑</Button> }] : []),
       ]} />
     <DirectoryPager page={cursors.length} first={() => setCursors([0])} previous={() => setCursors(values => values.length > 1 ? values.slice(0,-1) : values)}
       busy={loading} next={nextCursor == null ? undefined : () => setCursors(values => [...values, nextCursor])} />
-    <Modal open={!!editing} title={editing?.row ? '编辑地址' : '新增地址'} confirmLoading={saving}
+    <Modal open={canWriteCity && !!editing} title={editing?.row ? '编辑地址' : '新增地址'} confirmLoading={saving}
       onCancel={() => setEditing(undefined)} onOk={() => void save()}
       footer={(_, { OkBtn, CancelBtn }) => <>
         {editing?.row && <Button danger disabled={saving} onClick={() => void save(true)}>删除</Button>}

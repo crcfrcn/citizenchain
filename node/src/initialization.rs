@@ -182,33 +182,5 @@ pub(crate) fn needs_local_chain_initialization(
 
 #[cfg(test)]
 mod path_tests {
-    use super::*;
-    #[test]
-    fn genesis_copy_never_follows_another_country_directory() {
-        let root = PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap())
-            .join(format!("genesis-link-test-{}", std::process::id()));
-        let source = root.join("source");
-        let other = root.join("other");
-        fs::create_dir_all(&source).unwrap();
-        fs::create_dir_all(&other).unwrap();
-        fs::write(other.join("key"), b"other-country secret fixture").unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(&other, source.join("linked")).unwrap();
-        #[cfg(windows)]
-        assert!(std::process::Command::new("cmd")
-            .args(["/C", "mklink", "/J"])
-            .arg(source.join("linked"))
-            .arg(&other)
-            .status()
-            .unwrap()
-            .success());
-        let target = root.join("target");
-        assert!(copy_dir_recursive(&source, &target).is_err());
-        assert!(!target.join("linked/key").exists());
-        assert_eq!(
-            fs::read(other.join("key")).unwrap(),
-            b"other-country secret fixture"
-        );
-        fs::remove_dir_all(root).unwrap();
-    }
+    node_tests!(initialization);
 }

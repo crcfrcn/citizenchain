@@ -7,7 +7,7 @@ export type StaffLabels = {account:string; charge?:string; charging?:string; bas
 type Device = {grantId:string; personCid:string; userName:string; paired:boolean; canCharge:boolean};
 
 async function staff<T>(path:string, body?:unknown): Promise<T> {
-  const response=await fetch('/api/staff'+path,body===undefined?{}:{
+  const response=await fetch('/api/onapp/staff'+path,body===undefined?{}:{
     method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),
   });
   if(response.status===204) return undefined as T;

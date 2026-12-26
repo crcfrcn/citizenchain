@@ -622,6 +622,16 @@ pub fn is_registry_commissioner_role(registry: &[u8], role: &[u8]) -> bool {
         && number::cid_scope_codes(registry).is_ok_and(|(_, city)| city != *b"000")
 }
 
+/// Ordinary registration uses the existing statutory roles of the same registry.
+pub fn is_registry_business_role(registry: &[u8], role: &[u8]) -> bool {
+    if is_registry_commissioner_role(registry, role) {
+        return true;
+    }
+    matches!(role, ROLE_CODE_LEGAL_REPRESENTATIVE | ROLE_CODE_SYSTEM_ADMINISTRATOR)
+        && (registry == FEDERAL_REGISTRY_CID.as_bytes()
+            || is_registry_commissioner_role(registry, ROLE_CODE_CITY_REGISTRY_COMMISSIONER))
+}
+
 pub fn appointment_in_scope(
     actor: &[u8],
     role: &[u8],
@@ -669,6 +679,9 @@ pub fn registry_role_in_scope(
         code::{self, AdminLevel},
         number,
     };
+    if !is_registry_business_role(actor, role) {
+        return false;
+    }
     let Ok(parts) = number::parse_cid_number_parts_bytes(actor) else {
         return false;
     };
@@ -694,7 +707,7 @@ pub fn registry_role_in_scope(
         return false;
     };
     if parts.institution == code::FRG {
-        return is_registry_commissioner_role(actor, role);
+        return true;
     }
     parts.institution == *b"CREG"
         && code != *b"CREG"

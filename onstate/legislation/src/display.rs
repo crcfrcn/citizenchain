@@ -272,7 +272,7 @@ pub(crate) mod chain_read {
         legislation_display_tests!(display_chain_read);
     }
 }
-/// 免登录只读 HTTP 入口(`GET /api/public/legislation/display/board`)。 / Login-free read-only HTTP entry (`GET /api/public/legislation/display/board`).
+/// 免登录只读 HTTP 入口(`GET /api/onstate/legislation/display/board`)。 / Login-free read-only HTTP entry (`GET /api/onstate/legislation/display/board`).
 pub(crate) mod handler {
     //! 按节点绑定机构提供免登录立法大屏快照及短期缓存。 / By node binding agency provides login-free legislative large-screen snapshots and short-term caches.
 

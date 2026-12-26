@@ -123,79 +123,79 @@ impl ModuleBusiness for CitizenPay {
         vec![
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/payout/quote",
+                "/api/onstate/citizenpay/payout/quote",
                 &["POST"],
                 post(chain::payout_quote),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/payout/review",
+                "/api/onstate/citizenpay/payout/review",
                 &["POST"],
                 post(chain::payout_review),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/payout/prepare",
+                "/api/onstate/citizenpay/payout/prepare",
                 &["POST"],
                 post(chain::payout_prepare),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/payout/pack",
+                "/api/onstate/citizenpay/payout/pack",
                 &["POST"],
                 post(chain::payout_pack),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/payout/submit",
+                "/api/onstate/citizenpay/payout/submit",
                 &["POST"],
                 post(chain::payout_submit),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/payout/status",
+                "/api/onstate/citizenpay/payout/status",
                 &["POST"],
                 post(chain::payout_status),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/orgout/prepare",
+                "/api/onstate/citizenpay/orgout/prepare",
                 &["POST"],
                 post(chain::orgout_prepare),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/orgout/pack",
+                "/api/onstate/citizenpay/orgout/pack",
                 &["POST"],
                 post(chain::orgout_pack),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/orgout/submit",
+                "/api/onstate/citizenpay/orgout/submit",
                 &["POST"],
                 post(chain::orgout_submit),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/orgout/status",
+                "/api/onstate/citizenpay/orgout/status",
                 &["POST"],
                 post(chain::orgout_status),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/orgout/proposal",
+                "/api/onstate/citizenpay/orgout/proposal",
                 &["POST"],
                 post(chain::orgout_proposal),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/context",
+                "/api/onstate/citizenpay/context",
                 &["GET"],
                 get(context),
             ),
             ModuleRoute::new(
                 "recipient",
-                "/api/citizenpay/receipts",
+                "/api/onstate/citizenpay/receipts",
                 &["GET"],
                 get(receipts::list),
             ),
@@ -208,7 +208,7 @@ impl ModuleBusiness for CitizenPay {
 }
 
 fn main() {
-    nodeon::serve_modules(Some(Arc::new(CitizenPay)), Vec::new);
+    onstate::serve_modules(Some(Arc::new(CitizenPay)), Vec::new);
 }
 
 #[cfg(test)]

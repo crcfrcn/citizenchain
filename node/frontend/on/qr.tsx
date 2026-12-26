@@ -4,7 +4,7 @@ import { ScannerView, createQrAssembler, SigningQr } from '@citizenchain/protoco
 import { Alert, Button, Input, Space, Typography } from 'antd';
 import { ScanOutlined } from '@ant-design/icons';
 
-import { parseQrEnvelope, QrParseError, type SignResponseBody } from '../client/citizenQr';
+import { parseQrEnvelope, QrParseError, type SignResponseBody } from '../client/qr';
 
 // 解析登录和业务签名响应，核对统一信封字段。 / Parse the login and business signature response, and check the unified envelope field.
 

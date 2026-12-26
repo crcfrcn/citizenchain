@@ -122,7 +122,7 @@ fn exact_principal_fee_and_atomic_recovery() {
         crate::reconcile_block(&l.offbank, before, after, &original, &checked).unwrap();
         // 同一块另一个交易的入金只改变总账，不得拿来抵补本笔本金。
         let mut mixed = original.clone();
-        let source = crate::ledger::reserve_account(&l.offbank);
+        let source = onapp_offbank::operations::settlement::reserve_account(&l.offbank);
         for event in [
             E::Balances(A::Transfer {
                 from: user(),

@@ -23,6 +23,7 @@ frontend = "frontend"
 workspace = true
 
 [dependencies]
+onstate = { path = "../src" }
 nodeon = { path = "../../node/on" }
 async-trait = "=0.1.92"
 

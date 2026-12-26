@@ -317,7 +317,7 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
             conn.batch_execute("BEGIN READ ONLY").map_err(|e| e.to_string())?;
             Db::init_current_schema(conn)?;
             conn.batch_execute("ROLLBACK").map_err(|e| e.to_string())?;
-            assert_eq!(Db::inspect_schema(conn)?.get::<_,String>(0), "fixture:1");
+            assert_eq!(Db::inspect_schema(conn)?.get::<_,String>(0), "fixture:2");
             // 直接核对PostgreSQL目录，覆盖逻辑表、列、显式索引和全部省分区。 / Check the PostgreSQL directory directly, covering logical tables, columns, explicit indexes and all provincial partitions.
             let counts = conn.query_one(
                 "SELECT
@@ -343,6 +343,40 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
             }
             Ok(())
         }).unwrap();
+}
+
+#[test]
+#[ignore = "由控制台交付本机onpsql_test隔离数据库后执行"]
+fn old_photo_address_is_converted_atomically_without_changing_contents() {
+    use crate::institution::Application;
+    for module in [None, Some(Application::Registry), Some(Application::Private)] {
+        let sandbox = schema_fixture(false);
+        sandbox.db.with_client(|conn| {
+            Db::init_module(conn, module)?;
+            let old = "/api/institutions/legal-representative/photo/12345678-1234-1234-1234-123456789abc";
+            let new = "/api/node/institutions/legal-representative/photo/12345678-1234-1234-1234-123456789abc";
+            let current = "/api/node/institutions/legal-representative/photo/12345678-1234-1234-1234-123456789abd";
+            let photo: &[u8] = b"photo-fixture";
+            for path in [old, current] {
+                conn.execute("INSERT INTO photo(file_path,file_name,mime_type,file_data,uploader_account)
+                    VALUES($1,'fixture.png','image/png',$2,'fixture')", &[&path, &photo]).map_err(|e| e.to_string())?;
+            }
+            let stamp = format!("{}:1", module.map_or("fixture", |app| app.module()));
+            let comment: String = conn.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)", &[&stamp])
+                .map_err(|e| e.to_string())?.get(0);
+            conn.batch_execute(&comment).map_err(|e| e.to_string())?;
+            Db::init_module(conn, module)?;
+            Db::init_module(conn, module)?;
+            assert!(Db::ready_at(conn, module, 2)?);
+            let rows = conn.query("SELECT file_path,file_data FROM photo ORDER BY file_path", &[]).map_err(|e| e.to_string())?;
+            assert_eq!(rows.len(), 2);
+            for (row, path) in rows.iter().zip([new, current]) {
+                assert_eq!(row.get::<_, String>(0), path);
+                assert_eq!(row.get::<_, Vec<u8>>(1), photo);
+            }
+            Ok(())
+        }).unwrap();
+    }
 }
 
 #[test]
@@ -455,7 +489,7 @@ fn citizenpay_module_schema_golden_reopens_without_replacing_objects() {
     sandbox.db.with_client(|conn| {
         let schema = Some(CitizenPay);
         Db::init_module(conn, schema)?;
-        assert!(Db::ready(conn, schema)?);
+        assert!(Db::ready_at(conn, schema, 1)?);
         let snapshot = |c: &mut postgres::Client| {
             c.query("SELECT relname,oid::bigint FROM pg_class WHERE relnamespace=current_schema()::regnamespace
                 AND relkind IN ('r','i') ORDER BY relname COLLATE \"C\"", &[]).unwrap()

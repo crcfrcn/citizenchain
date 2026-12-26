@@ -1,3 +1,4 @@
+// 注册局公民工作台，负责公民档案、身份和办理流程。
 import dayjs from 'dayjs';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { assertPasskey, PASSKEY_ASSERTION_HEADER } from '@citizenchain/onstate-platform/authentication/passkeyClient';
@@ -6,8 +7,7 @@ import { adminHeaders, adminRequest, request } from '@citizenchain/onstate-platf
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { Alert, Button, DatePicker, Form, Input, Modal, Select, Switch, Card, ConfigProvider, Descriptions, Popconfirm, Space, Table, Tag, Typography, Upload } from 'antd';
 import type { Dayjs } from 'dayjs';
-import { getCidMeta, listCidCities, listCidTowns } from '@citizenchain/onstate-platform/codes/api';
-import type { CidCityItem, CidProvinceItem, CidTownItem } from '@citizenchain/onstate-platform/codes/api';
+import { getCidMeta, listCidCities, listCidTowns, useScope, type CidCityItem, type CidProvinceItem, type CidTownItem } from './regions';
 import { notice } from '@citizenchain/onstate-platform/controls/notice';
 import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
 import { IdentityCidText, formatIdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
@@ -20,10 +20,16 @@ import { CitizenSignatureModal } from '@citizenchain/onstate-platform/qr/Citizen
 import { ScanAccountModal } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
 import type { ColumnsType } from 'antd/es/table';
 import { useAuth } from '@citizenchain/onstate-platform/authentication/useAuth';
-import { useScope } from '@citizenchain/onstate-platform/authorization/useScope';
 
 // 调用公民录入、编辑、身份查询及办理签名接口。 / Call the interface of citizen entry, editing, identity inquiry and signature processing.
 
+
+const registryRoleLabels: Record<string, string> = {
+  FEDERAL_REGISTRY_COMMISSIONER: '联邦注册局专员',
+  CITY_REGISTRY_COMMISSIONER: '市注册局专员',
+  LR: '法定代表人',
+  SYSTEM_ADINISTRATOR: '系统管理员',
+};
 
 export type CitizenState = 'NORMAL' | 'REVOKED';
 export type CitizenSex = 'MALE' | 'FEMALE';
@@ -188,7 +194,7 @@ export async function listCitizens(
   const params = new URLSearchParams({ pageSize: String(pageSize) });
   if (cidNumber) params.set('cidNumber', cidNumber);
   if (cursor) params.set('cursor', cursor);
-  return request<CitizenPage>(`/api/admin/citizens?${params.toString()}`, {
+  return request<CitizenPage>(`/api/onstate/registry/citizens?${params.toString()}`, {
     headers: adminHeaders(auth),
   });
 }
@@ -222,7 +228,7 @@ export async function editCitizen(
   payload: EditCitizenInput,
 ): Promise<CitizenRow> {
   return adminRequest<CitizenRow>(
-    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/edit`,
+    `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/edit`,
     auth,
     {
       method: 'POST',
@@ -246,7 +252,7 @@ export async function searchLegalRepresentativeCitizens(
     const trimmed = typeof value === 'string' ? value.trim() : '';
     if (trimmed) params.set(key, trimmed);
   });
-  return request<string[]>(`/api/admin/citizens/legal-representatives?${params.toString()}`, {
+  return request<string[]>(`/api/onstate/registry/citizens/legal-representatives?${params.toString()}`, {
     headers: adminHeaders(auth),
   });
 }
@@ -328,7 +334,7 @@ export async function prepareCitizenOccupy(
   // 链上写(occupy_cid)= passkey + 冷签:prepare 段消费一次 passkey 断言(冷签在段3 chain/submit)。 / Write on the chain (occupy_cid) = passkey + cold sign: prepare segment consumes passkey assertions once (cold sign in paragraph 3 chain/submit).
   const assertion = await assertPasskey(auth);
   const headers = { ...jsonAdminHeaders(auth), [PASSKEY_ASSERTION_HEADER]: assertion };
-  return request<PrepareCitizenOccupyResult>('/api/admin/citizens', {
+  return request<PrepareCitizenOccupyResult>('/api/onstate/registry/citizens', {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),
@@ -344,7 +350,7 @@ export async function submitCitizenOccupy(
   requestId: string,
   signatures: string[],
 ): Promise<SubmitCitizenOccupyResult> {
-  return request<SubmitCitizenOccupyResult>('/api/admin/citizens/occupy/submit', {
+  return request<SubmitCitizenOccupyResult>('/api/onstate/registry/citizens/occupy/submit', {
     method: 'POST',
     headers: jsonAdminHeaders(auth),
     body: JSON.stringify({ requestId, signatures }),
@@ -365,7 +371,7 @@ export async function prepareCitizenRebind(
   // 链上写(registrar_rebind_cid)= passkey + 冷签:prepare 段消费一次 passkey 断言(冷签在段3)。 / On-chain writing (registrar_rebind_cid) = passkey + cold signature: prepare segment consumes one passkey assertions (cold signature in paragraph 3).
   const assertion = await assertPasskey(auth);
   const headers = { ...jsonAdminHeaders(auth), [PASSKEY_ASSERTION_HEADER]: assertion };
-  return request<PrepareCitizenRebindResult>('/api/admin/citizens/rebind/prepare', {
+  return request<PrepareCitizenRebindResult>('/api/onstate/registry/citizens/rebind/prepare', {
     method: 'POST',
     headers,
     body: JSON.stringify({ cidNumber, slot, newAccountId }),
@@ -384,7 +390,7 @@ export async function submitCitizenRebind(
   currentAccountId?: string,
   currentAccountSignature?: string,
 ): Promise<SubmitCitizenRebindResult> {
-  return request<SubmitCitizenRebindResult>('/api/admin/citizens/rebind/submit', {
+  return request<SubmitCitizenRebindResult>('/api/onstate/registry/citizens/rebind/submit', {
     method: 'POST',
     headers: jsonAdminHeaders(auth),
     body: JSON.stringify({
@@ -404,7 +410,7 @@ export async function fetchFinalizedCitizenBinding(
   cidNumber: string,
 ): Promise<FinalizedCitizenBinding> {
   return request<FinalizedCitizenBinding>(
-    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/binding`,
+    `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/binding`,
     { headers: adminHeaders(auth) },
   );
 }
@@ -420,7 +426,7 @@ export async function prepareCitizenRevoke(
   const assertion = await assertPasskey(auth);
   const headers = { ...jsonAdminHeaders(auth), [PASSKEY_ASSERTION_HEADER]: assertion };
   return request<PrepareCitizenRevokeResult>(
-    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/onchain/revoke/prepare`,
+    `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/onchain/revoke/prepare`,
     {
       method: 'POST',
       headers,
@@ -438,7 +444,7 @@ export async function prepareCitizenOnchainSignature(
   // 此阶段只准备公民授权，Passkey 留到 complete 创建管理员冷签会话时验证。 / At this stage, only citizen authorization is prepared, and Passkey is left for verification when the complete creates the administrator's cold signature session.
   const headers = jsonAdminHeaders(auth);
   return request<PrepareCitizenOnchainResult>(
-    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/onchain/prepare`,
+    `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/onchain/prepare`,
     {
       method: 'POST',
       headers,
@@ -460,7 +466,7 @@ export async function completeCitizenOnchainSignature(
   const assertion = await assertPasskey(auth);
   const headers = { ...jsonAdminHeaders(auth), [PASSKEY_ASSERTION_HEADER]: assertion };
   return request<CompleteCitizenOnchainResult>(
-    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/onchain/complete`,
+    `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/onchain/complete`,
     {
       method: 'POST',
       headers,
@@ -478,7 +484,7 @@ export async function listCitizenDocuments(
   cidNumber: string,
 ): Promise<CitizenDocument[]> {
   return adminRequest<CitizenDocument[]>(
-    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/documents`,
+    `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/documents`,
     auth,
   );
 }
@@ -494,7 +500,7 @@ export async function uploadCitizenDocument(
   formData.append('file', file);
   formData.append('document_type', documentType);
   return adminRequest<CitizenDocument>(
-    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/documents`,
+    `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/documents`,
     auth,
     {
       method: 'POST',
@@ -511,7 +517,7 @@ export async function downloadCitizenDocument(
   fileName: string,
 ): Promise<void> {
   const resp = await fetch(
-    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/documents/${docId}/download`,
+    `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/documents/${docId}/download`,
     { headers: adminHeaders(auth) },
   );
   if (!resp.ok) throw new Error(`下载失败 (${resp.status})`);
@@ -530,7 +536,7 @@ export async function deleteCitizenDocument(
   docId: number,
 ): Promise<void> {
   await adminRequest<string>(
-    `/api/admin/citizens/${encodeURIComponent(cidNumber)}/documents/${docId}`,
+    `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/documents/${docId}`,
     auth,
     { method: 'DELETE', headers: await passkeySubmitHeaders(auth) },
   );
@@ -776,7 +782,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
         {newArchive && roles.length !== 1 && <Form.Item label="办理岗位" name="actorRoleCode"
           rules={[{ required: true, message: '请选择办理岗位' }]}>
           <Select placeholder="选择居住地对应的办理岗位"
-            options={roles.map(role => ({ value: role.code, label: [role.province, role.city].filter(Boolean).join(' · ') }))}
+            options={roles.map(role => ({ value: role.code, label: [registryRoleLabels[role.code] ?? role.code, role.province, role.city].filter(Boolean).join(' · ') }))}
             onChange={() => form.setFieldsValue({ cityCode: '', townCode: '' })}
           />
         </Form.Item>}
@@ -924,12 +930,12 @@ export function CitizenCreateModal({
 }: CitizenCreateModalProps) {
   const [form] = Form.useForm<CitizenCreateModalFormValues>();
   const [submitting, setSubmitting] = useState(false);
-  // 两次扫码:公民本人扫「占号签名」,注册局管理员扫「链上占即绑冷签」。 / Scan the code twice: the citizen himself scans the "signature of the account", and the administrator of the registry scans the "on-chain occupation is tied to the cold signature".
+  // 两次扫码:公民本人扫「占号签名」,注册局经办人扫「链上占即绑冷签」。 / Scan the code twice: the citizen himself scans the "signature of the account", and the registry officer scans the "on-chain occupation is tied to the cold signature".
   const { signChain: signCitizen, chainSignModal: citizenSignModal } = useChainSign(
     '请公民本人用公民钱包 / 公民App 扫码占号',
   );
   const { signChain: signAdmin, chainSignModal: adminSignModal } = useChainSign(
-    '注册局管理员冷签占号交易',
+    '注册局经办人冷签占号交易',
   );
 
   const roles = auth?.occupyRoles ?? [];
@@ -978,7 +984,7 @@ export function CitizenCreateModal({
         prepared.requestId,
         signatures,
       );
-      // 段2→3:注册局管理员冷签占即绑 extrinsic 并提交进块。 / Section 2→3: The registry administrator's cold signature immediately binds extrinsic and submits it into the block.
+      // 段2→3:注册局经办人冷签占即绑 extrinsic 并提交进块。 / Section 2→3: The registry administrator's cold signature immediately binds extrinsic and submits it into the block.
       const adminSigned = await signAdmin(admin.requestId, admin.signRequest);
       const submitted = await submitChainSign<CreateCitizenResult>(
         auth,
@@ -1028,13 +1034,13 @@ export function CitizenCreateModal({
           type="info"
           showIcon
           style={{ marginBottom: 16 }}
-          message="先填主账户和两个副账户。三个钱包分别扫码授权后，由注册局管理员冷签上链。"
+          message="先填主账户和两个副账户。三个钱包分别扫码授权后，由注册局经办人冷签上链。"
         />
         <Form form={form} layout="vertical" onFinish={onSubmit} initialValues={{ cidType: 'CTZN' }}>
           {roles.length > 1 && <Form.Item name="actorRoleCode" label="办理岗位"
             rules={[{ required: true, message: '请选择办理岗位' }]}>
             <Select options={roles.map(role => ({
-              value: role.code, label: [role.province, role.city, role.code].filter(Boolean).join(' · '),
+              value: role.code, label: [registryRoleLabels[role.code] ?? role.code, role.province, role.city].filter(Boolean).join(' · '),
             }))} />
           </Form.Item>}
 
@@ -1412,8 +1418,8 @@ function CitizenDetailContent({
       );
       if (!alive.current) return;
       setPrepared(null);
-      notice.success('公民钱包签名已验证，请用注册局管理员公民钱包签名并提交上链');
-      // 身份上链交易由 OnState 组装提交，注册局管理员 CitizenWallet 只签名一次并显示响应二维码。 / Identity on-chain transactions are assembled and submitted by OnState, and CitizenWallet, the administrator of the registry, only signs once and displays the response QR code.
+      notice.success('公民钱包签名已验证，请用注册局经办人公民钱包签名并提交上链');
+      // 身份上链交易由 OnState 组装提交，注册局经办人 CitizenWallet 只签名一次并显示响应二维码。 / Identity on-chain transactions are assembled and submitted by OnState, and CitizenWallet, the registry officer, only signs once and displays the response QR code.
       const signed = await signChain(output.requestId, output.identitySignRequest, { expiresAt: output.expiresAt });
       if (!alive.current) return;
       setChainSubmitting(true);
@@ -1483,7 +1489,7 @@ function CitizenDetailContent({
         newWalletSigned.currentAccountId,
         newWalletSigned.currentAccountSignature,
       );
-      // 段2→3:注册局管理员冷签换绑 extrinsic。 / Section 2→3: The administrator of the registry is cold to change the binding extrinsic.
+      // 段2→3:注册局经办人冷签换绑 extrinsic。 / Section 2→3: The registry commissioner is cold to change the binding extrinsic.
       const adminSigned = await signChain(admin.requestId, admin.signRequest);
       const submitted = await submitChainSign(
         auth,

@@ -1,10 +1,10 @@
-import {WindowNotice} from './MetricHelp';
+import {WindowNotice} from './help';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 管理桌面二维码扫描及地址码识别弹窗。 / Manage desktop QR code scanning and address code recognition pop-up windows.
 
 import { ScannerView, createQrAssembler } from "@citizenchain/protocol";
-import { parseAddressQr, type AddressScanResult } from "../client/parseAddressQr";
+import { parseAddressQr, type AddressScanResult } from "../client/address";
 import { useState, useCallback, useEffect, useRef } from "react";
 
 

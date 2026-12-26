@@ -1,0 +1,19 @@
+{
+  "extends": "./frontend/tsconfig.base.json",
+  "compilerOptions": {
+    "typeRoots": [
+      "./frontend/node_modules/@types",
+      "./frontend/node_modules"
+    ]
+  },
+  "include": [
+    "frontend/**/*.ts",
+    "frontend/**/*.tsx",
+    "tests/*.ts",
+    "tests/*.tsx"
+  ],
+  "exclude": [
+    "frontend/node_modules",
+    "frontend/build"
+  ]
+}

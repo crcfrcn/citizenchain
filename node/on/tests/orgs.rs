@@ -4,23 +4,6 @@ macro_rules! orgs_tests {
     (institutions_accounts_handler_detail_tests) => {
         // 验证账户读取归属、岗位辖区、账户状态、真实余额及缺失展示数据。 / Verify account-read ownership, role jurisdiction, account status, real balances and missing display data.
 
-        #[test]
-        fn registration_requires_distinct_system_administrators() {
-            let person = |number: u32| {
-                let code = genesis::cid::number::checksum_char_m1(&format!("CN220CTZN{number}2026"), true);
-                format!("CN220-CTZN{code}-{number}-2026")
-            };
-            let a = person(100000001);
-            let b = person(100000002);
-            let build = |system| crate::institutions::initial_institution_roles(
-                system, vec![a.clone(), b.clone(), person(100000003)], vec![]);
-            assert!(build(vec![]).is_err());
-            assert!(build(vec![a.clone()]).is_err());
-            assert!(build(vec![a.clone(), a.to_lowercase().replace('-', "")]).is_err());
-            assert!(build(vec![a.clone(), String::new()]).is_err());
-            assert!(build(vec![a.clone(), b.clone()]).is_ok());
-        }
-
         fn account_reader() -> super::AdminAuthContext {
             super::AdminAuthContext {
                 private_application: false,
@@ -54,9 +37,8 @@ macro_rules! orgs_tests {
             let ctx = account_reader();
             let own = account_institution(&ctx.institution_cid_number, "中枢特区", "中枢市");
             let outside = account_institution("fixture-outside", "安徽省", "合肥市");
-            assert!(super::can_read_accounts(&ctx, &own));
-            assert!(super::can_read_accounts(&ctx, &outside));
-            assert!(super::get_visible_scope(&ctx).nationwide);
+            assert!(super::can_read_accounts(&ctx, &own, &super::VisibleScope::national()));
+            assert!(super::can_read_accounts(&ctx, &outside, &super::VisibleScope::national()));
         }
 
         #[test]
@@ -69,8 +51,8 @@ macro_rules! orgs_tests {
             ctx.scope_city_name = Some("本市".into());
             let local = account_institution("fixture-local-institution", "宁夏回族自治区", "本市");
             let outside = account_institution("fixture-outside", "安徽省", "合肥市");
-            assert!(super::can_read_accounts(&ctx, &local));
-            assert!(!super::can_read_accounts(&ctx, &outside));
+            assert!(super::can_read_accounts(&ctx, &local, &super::VisibleScope::city("宁夏回族自治区".into(), "本市".into())));
+            assert!(!super::can_read_accounts(&ctx, &outside, &super::VisibleScope::city("宁夏回族自治区".into(), "本市".into())));
         }
 
         #[test]
@@ -89,10 +71,10 @@ macro_rules! orgs_tests {
             let mut other_city = account_institution("fixture-other-city-registry", "安徽省", "芜湖市");
             other_city.institution_code = "CREG".into();
             assert_eq!(previous.person_cid, current.person_cid);
-            assert!(super::can_read_accounts(&previous, &old_institution));
-            assert!(super::can_read_accounts(&current, &own));
-            assert!(!super::can_read_accounts(&current, &old_institution));
-            assert!(!super::can_read_accounts(&current, &other_city));
+            assert!(super::can_read_accounts(&previous, &old_institution, &super::VisibleScope::national()));
+            assert!(super::can_read_accounts(&current, &own, &super::VisibleScope::city("安徽省".into(), "合肥市".into())));
+            assert!(!super::can_read_accounts(&current, &old_institution, &super::VisibleScope::city("安徽省".into(), "合肥市".into())));
+            assert!(!super::can_read_accounts(&current, &other_city, &super::VisibleScope::city("安徽省".into(), "合肥市".into())));
         }
 
         #[test]
@@ -100,10 +82,10 @@ macro_rules! orgs_tests {
             let mut ctx = account_reader();
             let own = account_institution(&ctx.institution_cid_number, "中枢特区", "中枢市");
             ctx.institution_cid_number = "fixture-federal".into();
-            assert!(!super::can_read_accounts(&ctx, &own));
+            assert!(!super::can_read_accounts(&ctx, &own, &super::VisibleScope::empty()));
             ctx.institution_cid_number.clear();
-            assert!(!super::can_read_accounts(&ctx, &own));
-            assert!(!super::can_read_accounts(&ctx, &account_institution("", "中枢特区", "中枢市")));
+            assert!(!super::can_read_accounts(&ctx, &own, &super::VisibleScope::empty()));
+            assert!(!super::can_read_accounts(&ctx, &account_institution("", "中枢特区", "中枢市"), &super::VisibleScope::empty()));
         }
 
         #[test]
@@ -563,20 +545,14 @@ macro_rules! orgs_tests {
         }
         #[test]
         fn unassigned_roles_and_unique_legal_seat_are_visible_without_member_list() {
-            use entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
-
             let s = fixture();
             let state = s.governance_state(&[]).unwrap();
             let role_codes: Vec<_> = state.roles.iter().map(|role| role.role_code.as_bytes()).collect();
-            assert_eq!(role_codes, [b"LR".as_slice(), b"R_EDIT".as_slice(), ROLE_CODE_CITY_REGISTRY_COMMISSIONER]);
+            assert_eq!(role_codes, [b"LR".as_slice(), b"R_EDIT".as_slice()]);
             let representative = &state.roles[0];
             assert_eq!(representative.seats, 1);
             assert!(representative.fixed && representative.assignment_locked);
             assert!(representative.assignments.is_empty());
-            let commissioner = &state.roles[2];
-            assert_eq!(commissioner.seats, s.max_seats);
-            assert!(commissioner.fixed && commissioner.assignment_locked);
-            assert!(commissioner.assignments.is_empty());
             let json = serde_json::to_value(state).unwrap();
             assert!(json.get("members").is_none());
             assert!(json.get("walletRevision").is_none());
@@ -784,78 +760,6 @@ macro_rules! orgs_tests {
         use super::*;
 
         #[test]
-        #[ignore = "由控制台交付本机 onpsql_test 隔离数据库后执行"]
-        fn institution_photo_uses_one_record_and_checks_ownership() {
-            let sandbox = crate::institutions::IsolatedTestDb::new();
-            let db = &sandbox.db;
-            let actor = format!("0x{}", "11".repeat(32));
-            let cid = format!(
-                "GZ018-CREG{}-000000001-2026",
-                genesis::cid::number::checksum_char_m1("GZ018CREG0000000012026", false)
-            );
-            let mut inst: Institution = serde_json::from_value(serde_json::json!({
-                "status":"ACTIVE", "subjectProperty":"G", "chainStatus":"ACTIVE_ON_CHAIN",
-                "cidNumber":cid, "fullName":"测试机构", "shortName":"测试",
-                "category":"GOV_INSTITUTION", "p1":"0", "provinceName":"贵州省",
-                "cityName":"绥阳市", "provinceCode":"GZ", "cityCode":"018",
-                "institutionCode":"CREG", "createdAt":chrono::Utc::now()
-            }))
-            .unwrap();
-            db.upsert_institution_row(&inst).unwrap();
-            let photo = db
-                .insert_legal_representative_photo(
-                    "test.png".into(),
-                    "image/png".into(),
-                    b"synthetic-image".to_vec(),
-                    actor.clone(),
-                )
-                .unwrap();
-            inst.photo_path = Some(photo.file_path.clone());
-            inst.photo_name = Some("forged-name".into());
-            inst.photo_mime = Some("image/jpeg".into());
-            inst.photo_size = Some(999);
-            assert!(db
-                .save_institution_with_photo(inst.clone(), "other-owner".into())
-                .unwrap()
-                .is_none());
-            let saved = db
-                .save_institution_with_photo(inst, actor.clone())
-                .unwrap()
-                .unwrap();
-            assert_eq!(saved.photo_name.as_deref(), Some("test.png"));
-            assert_eq!(saved.photo_mime.as_deref(), Some("image/png"));
-            assert_eq!(saved.photo_size, Some(15));
-            let actual = db.get_institution_with_accounts(&cid).unwrap().unwrap().0;
-            assert_eq!(actual.photo_path, saved.photo_path);
-            assert_eq!(actual.photo_size, saved.photo_size);
-            let replacement = db
-                .insert_legal_representative_photo(
-                    "next.webp".into(),
-                    "image/webp".into(),
-                    vec![1, 2],
-                    actor.clone(),
-                )
-                .unwrap();
-            let mut next = actual;
-            next.photo_path = Some(replacement.file_path.clone());
-            let saved = db
-                .save_institution_with_photo(next, actor)
-                .unwrap()
-                .unwrap();
-            assert_eq!(saved.photo_size, Some(2));
-            assert!(db
-                .read_legal_representative_photo(photo.file_path)
-                .unwrap()
-                .is_none());
-            let stored = db
-                .read_legal_representative_photo(replacement.file_path)
-                .unwrap()
-                .unwrap();
-            assert_eq!(stored.institution_cid_number.as_deref(), Some(cid.as_str()));
-            assert_eq!(stored.content, vec![1, 2]);
-        }
-
-        #[test]
         fn photo_reference_must_be_a_database_record_url() {
             let id = "e46f0324-1275-42b4-916a-78824e66d320";
             assert!(valid_photo_path(&format!("{PHOTO_URL_PREFIX}{id}")));
@@ -887,359 +791,16 @@ macro_rules! orgs_tests {
             assert!(validate_account_name(&too_long).is_err());
         }
 
-        #[test]
-        fn institution_information_input_excludes_representative_and_photo_writes() {
-            let input: crate::institutions::UpdateInstitutionInput =
-                serde_json::from_value(serde_json::json!({ "parentCidNumber": "fixture-parent" })).unwrap();
-            assert_eq!(input.parent_cid_number.as_deref(), Some("fixture-parent"));
-            let clear: crate::institutions::UpdateInstitutionInput =
-                serde_json::from_value(serde_json::json!({ "clearParent": true })).unwrap();
-            assert!(clear.clear_parent);
-            assert!(clear.parent_cid_number.is_none());
-            assert!(serde_json::from_value::<crate::institutions::UpdateInstitutionInput>(serde_json::json!({})).is_ok());
-            for field in ["fullName", "familyName", "givenName", "representativeCid", "photoPath", "photoName", "photoMime", "photoSize"] {
-                let value = serde_json::json!({field: "forbidden"});
-                assert!(serde_json::from_value::<crate::institutions::UpdateInstitutionInput>(value).is_err(), "{field}");
-            }
-        }
-
-        fn information_fixture(number: u32) -> Institution {
-            let digits = format!("{number:09}");
-            let check = genesis::cid::number::checksum_char_m1(&format!("GZ018UNIN{digits}2026"), false);
-            serde_json::from_value(serde_json::json!({
-                "status":"ACTIVE", "subjectProperty":"F", "chainStatus":"ACTIVE_ON_CHAIN",
-                "cidNumber":format!("GZ018-UNIN{check}-{digits}-2026"),
-                "fullName":"合成机构", "shortName":"合成", "fullNameZh":"合成中文全称",
-                "shortNameZh":"合成中文简称", "fullNameEn":"Synthetic Full", "shortNameEn":"Synthetic",
-                "category":"PRIVATE_INSTITUTION", "p1":"0", "provinceName":"贵州省",
-                "cityName":"绥阳市", "provinceCode":"GZ", "cityCode":"018",
-                "institutionCode":"UNIN", "createdAt":"2026-01-01T00:00:00Z"
-            })).unwrap()
-        }
-
-        #[test]
-        #[ignore = "由控制台交付本轮独占临时PostgreSQL后执行"]
-        fn institution_information_parent_update_preserves_all_other_data() {
-            let sandbox = crate::institutions::IsolatedTestDb::new();
-            let db = &sandbox.db;
-            let mut inst = information_fixture(1);
-            inst.parent_cid_number = Some("fixture-old-parent".into());
-            db.upsert_institution_row(&inst).unwrap();
-            let cid = inst.cid_number.clone();
-            db.with_client(move |conn| {
-                conn.execute(
-                    "INSERT INTO account (cid_number, province_code, city_code, account_name, account_id, created_at)
-             VALUES ($1, 'GZ', '018', '主账户', $2, '2026-01-01T00:00:00Z')",
-                    &[&cid, &format!("0x{}", "33".repeat(32))],
-                ).map(|_| ()).map_err(|error| error.to_string())
-            }).unwrap();
-            let actor = format!("0x{}", "11".repeat(32));
-            let photo = db.insert_legal_representative_photo(
-                "fixture.png".into(), "image/png".into(), b"synthetic-photo".to_vec(), actor.clone(),
-            ).unwrap();
-            inst.photo_path = Some(photo.file_path.clone());
-            let original = db.save_institution_with_photo(inst, actor).unwrap().unwrap();
-            // 读取之后的法代及名称更新不能被机构信息旧快照覆盖。
-            let mut latest = original.clone();
-            latest.full_name_en = Some("New Synthetic Name".into());
-            latest.legal_representative = Some(crate::institutions::LegalRepresentative {
-                family_name: "合成".into(), given_name: "人员".into(), cid_number: "fixture-person".into(),
-                account_id: Some(format!("0x{}", "22".repeat(32))),
-            });
-            db.upsert_institution_row(&latest).unwrap();
-            let before = db.get_institution_with_accounts(&original.cid_number).unwrap().unwrap();
-            let saved = db.update_institution_parent(&original, Some(Some("fixture-new-parent"))).unwrap().unwrap();
-            let mut expected = serde_json::to_value(&before.0).unwrap();
-            expected["parentCidNumber"] = serde_json::json!("fixture-new-parent");
-            assert_eq!(serde_json::to_value(&saved).unwrap(), expected);
-            let after = db.get_institution_with_accounts(&original.cid_number).unwrap().unwrap();
-            let accounts = |rows: Vec<crate::institutions::InstitutionAccount>| rows.into_iter()
-                .map(|row| (row.cid_number, row.account_name, row.account_id, row.creator_account_id, row.created_at))
-                .collect::<Vec<_>>();
-            assert_eq!(accounts(before.1), accounts(after.1));
-            assert_eq!(db.read_legal_representative_photo(photo.file_path).unwrap().unwrap().content, b"synthetic-photo");
-            assert!(db.update_institution_parent(&original, Some(Some("fixture-stale-parent"))).unwrap().is_none());
-            assert_eq!(db.get_institution_with_accounts(&original.cid_number).unwrap().unwrap().0.parent_cid_number.as_deref(), Some("fixture-new-parent"));
-        }
-
-        #[test]
-        #[ignore = "由控制台交付本轮独占临时PostgreSQL后执行"]
-        fn institution_information_without_representative_or_photo_is_updatable() {
-            let sandbox = crate::institutions::IsolatedTestDb::new();
-            let db = &sandbox.db;
-            let inst = information_fixture(2);
-            db.upsert_institution_row(&inst).unwrap();
-            let current = db.get_institution_with_accounts(&inst.cid_number).unwrap().unwrap().0;
-            let unchanged = db.update_institution_parent(&current, None).unwrap().unwrap();
-            assert_eq!(serde_json::to_value(&unchanged).unwrap(), serde_json::to_value(&current).unwrap());
-            let saved = db.update_institution_parent(&current, Some(Some("fixture-parent"))).unwrap().unwrap();
-            assert!(saved.legal_representative.is_none());
-            assert!(saved.photo_path.is_none());
-            assert_eq!(saved.parent_cid_number.as_deref(), Some("fixture-parent"));
-            let mut moved = saved.clone();
-            moved.city_code = "019".into();
-            assert!(db.update_institution_parent(&moved, Some(Some("fixture-denied"))).unwrap().is_none());
-        }
     };
 
-    (institutions_subjects_unincorporated_org) => {
-        // 验证非法人组织的父主体资格与省市范围约束。 / Verify the parent qualification of the unincorporated organization and the constraints of provinces and cities.
 
-        use super::*;
-
-        #[test]
-        fn education_school_parent_requires_same_city() {
-            // 公立学校(GSCH)和私立学校(SFSC)父级都锁同市(分校与本部同市) / Public schools (GSCH) and private schools (SFSC) are both locked in the same city (the branch school and the headquarters are in the same city)
-            assert_eq!(parent_locality_rule("GSCH"), ParentLocalityRule::SameCity);
-            assert_eq!(parent_locality_rule("SFSC"), ParentLocalityRule::SameCity);
-        }
-
-        #[test]
-        fn private_parent_is_nationwide() {
-            assert_eq!(parent_locality_rule("SFGQ"), ParentLocalityRule::Nationwide);
-        }
-
-        #[test]
-        fn gov_parent_locality_follows_institution_code_level() {
-            // 市级机构码 → 同市 / Municipal institution code → the same city
-            assert_eq!(parent_locality_rule("CGOV"), ParentLocalityRule::SameCity);
-            // 镇级机构码 → 同市 / Town-level institution code → the same city
-            assert_eq!(parent_locality_rule("TGOV"), ParentLocalityRule::SameCity);
-            // 监管本体(公民教育委员会 CEDU)是市级公权机构,不是学校 / Supervision Ontology (Citizen Education Commission CEDU) is a municipal public authority, not a school.
-            assert_eq!(parent_locality_rule("CEDU"), ParentLocalityRule::SameCity);
-            // 省级机构码 → 同省 / Provincial institution code → same province
-            assert_eq!(
-                parent_locality_rule("PGV"),
-                ParentLocalityRule::SameProvince
-            );
-            // 国家级机构码 → 全国 / National Institution Code → Nationwide
-            for code in ["NLG", "MFA", "FRG"] {
-                assert_eq!(parent_locality_rule(code), ParentLocalityRule::Nationwide);
-            }
-        }
-
-        #[test]
-        fn locality_violation_checks_province_and_city() {
-            assert!(locality_violation(
-                ParentLocalityRule::Nationwide,
-                "广东",
-                "广州",
-                "安徽",
-                "合肥"
-            )
-            .is_none());
-            assert!(locality_violation(
-                ParentLocalityRule::SameProvince,
-                "广东",
-                "广州",
-                "广东",
-                "深圳"
-            )
-            .is_none());
-            assert!(locality_violation(
-                ParentLocalityRule::SameProvince,
-                "广东",
-                "广州",
-                "安徽",
-                "合肥"
-            )
-            .is_some());
-            assert!(
-                locality_violation(ParentLocalityRule::SameCity, "广东", "广州", "广东", "广州").is_none()
-            );
-            assert!(
-                locality_violation(ParentLocalityRule::SameCity, "广东", "广州", "广东", "深圳").is_some()
-            );
-        }
-
-        #[test]
-        fn unincorporated_org_attaches_to_any_legal_parent() {
-            // UNIN 通用从属:挂学校/政府/公司都不报机构码错(父级合法性另由 can_attach_to_parent 校验) / UNIN general subordinate: hang school/government/company do not report the error of the institution code (parent legality is verified by can_attach_to_parent)
-            assert!(code_consistency_violation("UNIN", "GSCH").is_none());
-            assert!(code_consistency_violation("UNIN", "CGOV").is_none());
-            assert!(code_consistency_violation("UNIN", "SFGQ").is_none());
-        }
-
-        #[test]
-        fn schools_recognized_committees_are_not() {
-            // 学校/大学码 → 学校;教育委员会(CEDU)不是学校 / School/University Code → School; Board of Education (CEDU) is not a school
-            assert!(parent_is_education_school("GSCH"));
-            assert!(parent_is_education_school("SFSC"));
-            assert!(parent_is_education_school("GUN"));
-            assert!(!parent_is_education_school("CEDU"));
-        }
-
-        #[test]
-        fn p1_inherits_from_parent() {
-            // 公法人父级(PGV)恒非盈利;私法人父级(SFGQ)继承其 p1。 / The public legal person (PGV) is always non-profitable; the private legal person (SFGQ) inherits its p1.
-            assert_eq!(inherited_p1("PGV", "0"), "0");
-            assert_eq!(inherited_p1("PGV", "1"), "0"); // 公法人恒非盈利,容错 / Public and legal persons are always non-profitable, tolerate mistakes
-            assert_eq!(inherited_p1("SFGQ", "1"), "1");
-            assert_eq!(inherited_p1("SFGQ", "0"), "0");
-        }
-    };
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod database_records {
-    use super::*;
     use crate::Db;
     use crate::institutions::IsolatedTestDb;
-    use onpsql::postgres_error_text;
-
-        #[test]
-        #[ignore = "由控制台交付本机 onpsql_test 数据库后执行隔离 PostgreSQL 集成回归"]
-        fn registry_db_decodes_lists_and_details_by_column_name() {
-            use crate::institutions::InstitutionListFilter;
-
-            let sandbox = IsolatedTestDb::new();
-            let db = &sandbox.db;
-            db.with_client(|conn| {
-                conn.batch_execute("
-                    INSERT INTO subject (cid_number,record_kind,subject_kind,profit_kind,
-                        province_code,city_code,institution_code,private_type,full_name,
-                        registrar_cid,state_code,created_at,updated_at)
-                    SELECT cid,kind,category,profit,province,'018',code,private_type,
-                        cid,'city-one','ACTIVE',now(),now()
-                    FROM (VALUES
-                        ('city-one','PUBLIC','GOV_INSTITUTION','0','GZ','CREG',NULL),
-                        ('city-two','PUBLIC','GOV_INSTITUTION','0','GZ','CREG',NULL),
-                        ('federal','PUBLIC','GOV_INSTITUTION','0','ZS','FRG',NULL),
-                        ('public','PUBLIC','GOV_INSTITUTION','0','GZ','PJD',NULL),
-                        ('school','PUBLIC','GOV_INSTITUTION','0','GZ','CEDU',NULL),
-                        ('sole','PRIVATE','PRIVATE_INSTITUTION','0','GZ','SFGT','SOLE'),
-                        ('partnership','PRIVATE','PRIVATE_INSTITUTION','1','GZ','SFGP','PARTNERSHIP'),
-                        ('company','PRIVATE','PRIVATE_INSTITUTION','1','GZ','SFGQ','COMPANY'),
-                        ('corporation','PRIVATE','PRIVATE_INSTITUTION','1','GZ','SFGF','CORPORATION'),
-                        ('welfare','PRIVATE','PRIVATE_INSTITUTION','0','GZ','SFGY','WELFARE'),
-                        ('association','PRIVATE','PRIVATE_INSTITUTION','0','GZ','SFAS','ASSOCIATION')
-                    ) AS fixture(cid,kind,category,profit,province,code,private_type);
-                    INSERT INTO government (cid_number,province_code,city_code,institution_code)
-                    VALUES ('city-one','GZ','018','CREG'),('city-two','GZ','018','CREG'),
-                           ('federal','ZS','018','FRG'),('public','GZ','018','PJD');
-                    INSERT INTO account (cid_number,province_code,city_code,account_name,created_at)
-                    VALUES ('federal','ZS','018','fixture',now());
-                ").map_err(|error| postgres_error_text(&error))
-            }).unwrap();
-
-            let city = |offset| {
-                db.list_official_institutions_scope(&["GZ"], Some("018"), None, "", Some("CREG"), offset, 1)
-            };
-            let first = city(0).unwrap();
-            let next = first.next_cursor.as_deref().unwrap().parse().unwrap();
-            assert_eq!(first.items[0].cid_number, "city-one");
-            assert_eq!(first.items[0].registrar_cid_number.as_deref(), Some("city-one"));
-            assert_eq!(city(next).unwrap().items[0].cid_number, "city-two");
-            assert_eq!(db.chain_public_institution_cid_by_code("FRG").unwrap().as_deref(), Some("federal"));
-            let (federal, accounts) = db.get_institution_with_accounts("federal").unwrap().unwrap();
-            assert_eq!(federal.status, "ACTIVE");
-            assert_eq!(federal.photo_size, None);
-            assert_eq!(accounts.len(), 1);
-            assert_eq!(accounts[0].account_name, "fixture");
-
-            for (filter, kind, cid) in [
-                (InstitutionListFilter::Gov, None, "public"),
-                (InstitutionListFilter::Education, None, "school"),
-                (InstitutionListFilter::Private, Some("SOLE"), "sole"),
-                (InstitutionListFilter::Private, Some("PARTNERSHIP"), "partnership"),
-                (InstitutionListFilter::Private, Some("COMPANY"), "company"),
-                (InstitutionListFilter::Private, Some("CORPORATION"), "corporation"),
-                (InstitutionListFilter::Private, Some("WELFARE"), "welfare"),
-                (InstitutionListFilter::Private, Some("ASSOCIATION"), "association"),
-            ] {
-                let page = db.list_institutions_exact(filter, kind, &["GZ"], Some("018"), "", None, 20).unwrap();
-                assert_eq!(page.items.len(), 1, "{filter:?} {kind:?}");
-                assert_eq!(page.items[0].cid_number, cid);
-                assert_eq!(page.items[0].registrar_cid_number.as_deref(), Some("city-one"));
-                assert!(db.list_institutions_exact(filter, kind, &["GZ"], Some("001"), "", None, 20)
-                    .unwrap().items.is_empty());
-            }
-
-            let union = db.list_institutions_exact(
-                InstitutionListFilter::Gov, None, &["GZ", "ZS"], None, "", None, 20,
-            ).unwrap();
-            let mut institutions: Vec<_> = union.items.iter().map(|row| row.cid_number.as_str()).collect();
-            institutions.sort_unstable();
-            assert_eq!(institutions, ["federal", "public"]);
-
-            db.with_client(|conn| {
-                conn.batch_execute("UPDATE subject SET state_code=NULL WHERE cid_number='city-one'")
-                    .map_err(|error| postgres_error_text(&error))
-            }).unwrap();
-            assert!(city(0).err().unwrap().contains("institution column state_code"));
-            assert_eq!(city(1).unwrap().items[0].cid_number, "city-two");
-            assert!(db.get_institution_with_accounts("city-one").unwrap_err()
-                .contains("institution column state_code"));
-            assert!(db.with_client(|conn| conn.simple_query("SELECT 1").map(|_| ()).map_err(|e| e.to_string())).is_ok());
-        }
-
-        #[test]
-        #[ignore = "由控制台交付本机 onpsql_test 数据库后执行隔离 PostgreSQL 集成回归"]
-        fn institution_search_normalizes_full_cids_and_preserves_name_queries() {
-            use crate::institutions::InstitutionListFilter;
-            use genesis::cid::number::checksum_char_m1;
-
-            let company = format!("GZ018-SFGQ{}-000000001-2026",
-                checksum_char_m1("GZ018SFGQ0000000012026", true));
-            let registrar = format!("GZ018-CREG{}-000000002-2026",
-                checksum_char_m1("GZ018CREG0000000022026", false));
-            assert_eq!(canonical_search_cid(&company).as_deref(), Some(company.as_str()));
-            assert_eq!(canonical_search_cid(&registrar).as_deref(), Some(registrar.as_str()));
-            let sandbox = IsolatedTestDb::new();
-            let db = &sandbox.db;
-            db.with_client(|conn| {
-                conn.execute(
-                    "INSERT INTO subject (cid_number,record_kind,subject_kind,profit_kind,
-                        province_code,city_code,institution_code,private_type,full_name,full_name_en,
-                        state_code,created_at,updated_at)
-                     VALUES ($1,'PRIVATE','PRIVATE_INSTITUTION','1','GZ','018','SFGQ','COMPANY',
-                             '示例股权公司','Ex-Ample Holdings','ACTIVE',now(),now()),
-                            ($2,'PUBLIC','GOV_INSTITUTION','0','GZ','018','CREG',NULL,
-                             '贵阳登记窗口',NULL,'ACTIVE',now(),now())",
-                    &[&company, &registrar],
-                ).map_err(|error| postgres_error_text(&error))?;
-                conn.execute(
-                    "INSERT INTO government (cid_number,province_code,city_code,institution_code)
-                     VALUES ($1,'GZ','018','CREG')", &[&registrar],
-                ).map_err(|error| postgres_error_text(&error))?;
-                Ok(())
-            }).unwrap();
-
-            let exact = |word: &str, city: &str| db.list_institutions_exact(
-                InstitutionListFilter::Private, Some("COMPANY"), &["GZ"], Some(city), word, None, 10,
-            ).unwrap();
-            let official = |word: &str, city: &str| db.list_official_institutions_scope(
-                &["GZ"], Some(city), None, word, Some("CREG"), 0, 10,
-            ).unwrap();
-            let forms = |cid: &str| [
-                cid.to_owned(),
-                format!("{}{}", &cid[..5], cid[5..].to_ascii_lowercase()),
-                format!(" {} ", cid.replace('-', "").to_ascii_lowercase()),
-            ];
-            for word in forms(&company) {
-                let page = exact(&word, "018");
-                assert_eq!(page.items.len(), 1);
-                assert_eq!(page.items[0].cid_number, company);
-                assert!(exact(&word, "001").items.is_empty());
-            }
-            for word in forms(&registrar) {
-                let page = official(&word, "018");
-                assert_eq!(page.items.len(), 1);
-                assert_eq!(page.items[0].cid_number, registrar);
-                assert!(official(&word, "001").items.is_empty());
-            }
-            let mut invalid = company.clone();
-            invalid.replace_range(10..11, if &company[10..11] == "0" { "1" } else { "0" });
-            assert!(exact(&invalid, "018").items.is_empty());
-            assert!(canonical_search_cid(&invalid.replace('-', "")).is_none());
-            assert!(canonical_search_cid(company.rsplit_once('-').unwrap().0).is_none());
-            assert!(canonical_search_cid("贵阳市").is_none());
-            assert_eq!(exact("ex-ample holdings", "018").items[0].cid_number, company);
-            assert!(exact("Ex-Ample", "018").items.is_empty());
-            assert_eq!(official("登记窗口", "018").items[0].cid_number, registrar);
-            assert_eq!(official("GZ018-CREG", "018").items[0].cid_number, registrar);
-        }
 
         #[test]
         #[ignore = "由控制台交付本机onpsql_test隔离数据库后执行"]

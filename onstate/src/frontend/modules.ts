@@ -2,11 +2,11 @@ import type { ComponentType } from 'react';
 import type { AdminAuth } from '../../../node/frontend/on/auth';
 import { availableModules, initializeModules as loadManifest, moduleView, type ModuleAsset } from '../../../node/frontend/on/http';
 export { EMPTY_CAPABILITIES, type CapabilitySet } from '../../../node/frontend/on/auth';
-export { moduleLoadFailure, reportMissingModule, moduleView, type ModuleAsset, type LoadedModule, type ModuleMetadata } from '../../../node/frontend/on/http';
+export { moduleLoadFailure, moduleView, type ModuleAsset, type LoadedModule, type ModuleMetadata } from '../../../node/frontend/on/http';
 
 // 链上中国自己选择模块清单，由节点共用装载器完成校验。
 export function initializeModules() {
-  return loadManifest('/api/health');
+  return loadManifest('/api/onstate/host/health');
 }
 
 /** 实例入口排在前面；类型声明只提供页面入口，不能代替服务端业务授权。 / The instance entrance is in the front; the type declaration only provides the page entrance and cannot replace the server-side business authorization. */

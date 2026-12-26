@@ -7,6 +7,7 @@ import { pathToFileURL } from 'node:url';
 import { checkout, runner, workDirectory } from '../src/frappe/build.mjs';
 
 const lock = JSON.parse(readFileSync(join(import.meta.dirname, 'sources.lock.json'), 'utf8'));
+export const iconSource = '../../assets/icons/tuyutour.png';
 export const runtimeScripts = false;
 
 export function enabled(env) {

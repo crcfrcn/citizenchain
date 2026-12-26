@@ -10,39 +10,61 @@ macro_rules! http_tests {
         #[test]
         fn module_appointments_are_not_platform_routes() {
             let routes = platform_routes();
-            assert!(routes.iter().all(|route| !route.description.path.starts_with("/api/admin/courtyard/")));
-            assert!(routes.iter().any(|route| route.description.path == "/api/admin/institution/appointment/prepare"));
-            assert!(routes.iter().any(|route| route.description.path == "/api/admin/chain/submit"));
+            assert!(routes.iter().all(|route| !route.description.path.starts_with("/api/onstate/courtyard/")));
+            assert!(routes.iter().any(|route| route.description.path == "/api/node/institutions/appointment/prepare"));
+            assert!(routes.iter().any(|route| route.description.path == "/api/node/chain/submit"));
         }
 
+
         #[tokio::test]
-        #[ignore = "使用塔塔交付的独立 PostgreSQL 实例"]
-        async fn federal_index_is_pinned_even_inside_a_city_session() {
-            use onpsql::institution::Application;
-            use axum::{body::{Body, to_bytes}, http::Request};
-            let url = std::env::var("ONPSQL_TEST_ROUTED_DATABASE_URL").unwrap();
-            assert_eq!(url.parse::<postgres::Config>().unwrap().get_dbname(), Some("onpsql_test_recipient"));
-            let store = onpsql::Store::open(&url).unwrap();
-            let state = crate::application_state(store.clone()).unwrap();
-            let city = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
-            let federal = genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
-            let expected = format!("{federal}_registry");
-            let name = |db: &crate::Db| db.with_client(|conn| conn.query_one("SELECT current_database()", &[])
-                .map(|row| row.get::<_, String>(0)).map_err(|e| e.to_string())).unwrap();
-            let direct = state.db.public_index().unwrap();
-            let probe = modules::model::ModuleRoute::new("app", "/api/app/test-index", &["GET"],
-                get(move |State(state): State<AppState>| async move { name(&state.db) }));
-            let router = assemble_routes(state.clone(), vec![probe]);
-            store.scope(&city, Application::Registry, async {
-                assert_eq!(name(&state.db), format!("{city}_registry"));
-                assert_eq!(name(&direct), expected);
-                let reply = router.oneshot(Request::builder().uri("/api/app/test-index")
-                    .header("x-institution-cid", &city).body(Body::empty()).unwrap()).await.unwrap();
-                assert_eq!(reply.status(), StatusCode::OK);
-                assert_eq!(to_bytes(reply.into_body(), 100).await.unwrap().as_ref(), expected.as_bytes());
-                assert_eq!(name(&state.db), format!("{city}_registry"));
-            }).await.unwrap();
-            assert!(store.subjects(Application::Public).unwrap().is_empty());
+        async fn institution_scope_uses_matched_route_and_rejects_retired_paths() {
+            let state = AppState {
+                db: Db::empty_for_route_test(),
+                rate_limiter: Arc::new(LocalRateLimiter::new()),
+                modules: Arc::new(modules::ModuleCatalog::new(local_module())),
+            };
+            let retired = build_routes(state);
+            let guarded = |request: axum::extract::Request| async move {
+                match institution_cid_from_route(&request) {
+                    None => StatusCode::NO_CONTENT,
+                    Some("current-cid") => StatusCode::OK,
+                    Some(_) => StatusCode::FORBIDDEN,
+                }
+            };
+            let router = Router::new()
+                .route("/api/node/institutions/own", get(guarded))
+                .route("/api/node/institutions/governance/prepare", post(guarded))
+                .route("/api/node/institutions/appointment/prepare", post(guarded))
+                .route("/api/node/institutions/configuration/prepare", post(guarded))
+                .route("/api/node/institutions/legal-representative/photo/{photo_id}", get(guarded))
+                .route("/api/node/institutions/{cid_number}/accounts", get(guarded))
+                .route("/api/node/institutions/{cid_number}/funds/sign/prepare", post(guarded));
+            for (method, path, expected) in [
+                ("GET", "/api/node/institutions/own", StatusCode::NO_CONTENT),
+                ("POST", "/api/node/institutions/governance/prepare", StatusCode::NO_CONTENT),
+                ("POST", "/api/node/institutions/appointment/prepare", StatusCode::NO_CONTENT),
+                ("POST", "/api/node/institutions/configuration/prepare", StatusCode::NO_CONTENT),
+                ("GET", "/api/node/institutions/legal-representative/photo/id", StatusCode::NO_CONTENT),
+                ("GET", "/api/node/institutions/current-cid/accounts", StatusCode::OK),
+                ("GET", "/api/node/institutions/other-cid/accounts", StatusCode::FORBIDDEN),
+                ("POST", "/api/node/institutions/other-cid/funds/sign/prepare", StatusCode::FORBIDDEN),
+                ("GET", "/api/node/institutions/appointment/prepare", StatusCode::METHOD_NOT_ALLOWED),
+            ] {
+                let response = router.clone().oneshot(axum::http::Request::builder()
+                    .method(method).uri(path).body(axum::body::Body::empty()).unwrap()).await.unwrap();
+                assert_eq!(response.status(), expected, "{method} {path}");
+            }
+            for (method, path) in [
+                ("GET", "/api/admin/auth/check"),
+                ("GET", "/api/institutions/own"),
+                ("POST", "/api/institutions/appointment/prepare"),
+                ("POST", "/api/onstate/host/client-diagnostics/module-load"),
+            ] {
+                let response = retired.clone().oneshot(axum::http::Request::builder()
+                    .method(method).uri(path).body(axum::body::Body::empty()).unwrap()).await.unwrap();
+                assert_eq!(response.status(), StatusCode::NOT_FOUND, "{method} {path}");
+                assert!(response.headers().get(axum::http::header::LOCATION).is_none());
+            }
         }
 
         #[test]
@@ -73,8 +95,8 @@ macro_rules! http_tests {
                         .collect()
                 });
             let router = build_routes(state);
-            let mut requests = vec![("POST".to_string(), "/api/admin/chain/submit".to_string())];
-            for route in declared.into_iter().filter(|r| r.group == "admin") {
+            let mut requests = vec![("POST".to_string(), "/api/node/chain/submit".to_string())];
+            for route in declared.into_iter().filter(|r| r.group == "institution") {
                 let mut path = route.path.clone();
                 while let Some(start) = path.find('{') {
                     let end = path[start..].find('}').unwrap() + start;
@@ -106,7 +128,7 @@ macro_rules! http_tests {
                 .clone()
                 .oneshot(
                     axum::http::Request::builder()
-                        .uri("/api/not-installed/operation")
+                        .uri("/api/onstate/not-installed/operation")
                         .body(axum::body::Body::empty())
                         .unwrap(),
                 )
@@ -126,7 +148,7 @@ macro_rules! http_tests {
                 .oneshot(
                     axum::http::Request::builder()
                         .method("DELETE")
-                        .uri("/api/health")
+                        .uri("/api/onstate/host/health")
                         .body(axum::body::Body::empty())
                         .unwrap(),
                 )
@@ -147,7 +169,7 @@ macro_rules! http_tests {
             let activate = fixture.defer_activation();
             let router = host(fixture.catalog.clone());
             for (method, path, expected) in [
-                ("POST", "/api/example/module-test/one", StatusCode::SERVICE_UNAVAILABLE),
+                ("POST", "/api/onstate/example/module-test/one", StatusCode::SERVICE_UNAVAILABLE),
                 ("GET", "/modules/example/module.js", StatusCode::NOT_FOUND),
             ] {
                 let response = router.clone().oneshot(
@@ -161,7 +183,7 @@ macro_rules! http_tests {
             assert_eq!(fixture.catalog.assets()[0].id, "example");
             let request = axum::http::Request::builder()
                 .method("POST")
-                .uri("/api/example/module-test/one?value=kept")
+                .uri("/api/onstate/example/module-test/one?value=kept")
                 .header("authorization", "Bearer fixture-session")
                 .header("x-passkey-assertion", "fixture-proof")
                 .header("x-cid-security-grant", "fixture-grant")
@@ -175,7 +197,7 @@ macro_rules! http_tests {
                 .unwrap();
             let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
             assert_eq!(body["method"], "POST");
-            assert_eq!(body["uri"], "/api/example/module-test/one?value=kept");
+            assert_eq!(body["uri"], "/api/onstate/example/module-test/one?value=kept");
             assert_eq!(body["body"], "original-body");
             assert_eq!(body["authorization"], "Bearer fixture-session");
             assert_eq!(body["passkey"], "fixture-proof");
@@ -185,7 +207,7 @@ macro_rules! http_tests {
                 .oneshot(
                     axum::http::Request::builder()
                         .method("POST")
-                        .uri("/api/example/module-test/one")
+                        .uri("/api/onstate/example/module-test/one")
                         .body(axum::body::Body::from(vec![0u8; 1025]))
                         .unwrap(),
                 )
@@ -197,7 +219,7 @@ macro_rules! http_tests {
                 .oneshot(
                     axum::http::Request::builder()
                         .method("POST")
-                        .uri("/api/example/module-test/one")
+                        .uri("/api/onstate/example/module-test/one")
                         .body(axum::body::Body::empty())
                         .unwrap(),
                 )
@@ -211,7 +233,7 @@ macro_rules! http_tests {
                 .oneshot(
                     axum::http::Request::builder()
                         .method("POST")
-                        .uri("/api/example/module-test/two")
+                        .uri("/api/onstate/example/module-test/two")
                         .body(axum::body::Body::empty())
                         .unwrap(),
                 )
@@ -243,7 +265,7 @@ macro_rules! http_tests {
                 .oneshot(
                     axum::http::Request::builder()
                         .method("POST")
-                        .uri("/api/example/module-test/one")
+                        .uri("/api/onstate/example/module-test/one")
                         .body(axum::body::Body::empty())
                         .unwrap(),
                 )
@@ -339,9 +361,235 @@ macro_rules! http_tests {
             let routes=platform_routes();
             let funds=routes.iter().filter(|r|r.description.path.contains("/funds")).collect::<Vec<_>>();
             assert_eq!(funds.len(),5);
-            assert!(funds.iter().all(|r|r.description.group=="admin"));
+            assert!(funds.iter().all(|r|r.description.group=="institution"));
             assert_eq!(funds.iter().filter(|r|r.description.methods==["GET"]).count(),2);
-            assert!(!routes.iter().any(|r|r.description.path=="/api/institutions/{cid_number}/funds/submit"));
+            assert!(!routes.iter().any(|r|r.description.path=="/api/node/institutions/{cid_number}/funds/submit"));
+        }
+    };
+
+    (private_session) => {
+        #[tokio::test]
+        async fn private_application_session_stays_within_origin_and_workbench_routes() {
+            use tower::ServiceExt;
+
+            let policy = modules::AdminPolicy {
+                specialized_roles: None,
+                appointment_policy: |_, _| None,
+                allows_application_route: |_, method, path| method == "GET" && matches!(path, "/api/onstate/citizenpay/receipts" | "/api/onstate/citizenpay/context"),
+                external_configuration: None,
+                can_review_external_governance: |_, _| false,
+                can_update_registered_names: |_, _| false,
+                visible_scope: |ctx| crate::authorization::rules::VisibleScope::own(&ctx.institution_cid_number),
+                authorize_registrar: |_| unreachable!("read-only HTTP test"),
+                authorize_request: |_, ctx, _, _| Box::pin(async move { Ok(ctx) }),
+                profile_roles: |_, _| Box::pin(async { Vec::new() }),
+            };
+            let state = AppState::with_modules(
+                Db::from_pool(onpsql::Store::empty()).unwrap(),
+                Arc::new(modules::ModuleCatalog::new(None).with_admin_policy(policy)),
+            );
+            let app = Router::new()
+                .fallback(|| async { StatusCode::NO_CONTENT })
+                .layer(middleware::from_fn_with_state(state, public_application_scope));
+            let private = crate::PRIVATE_APPLICATION_ORIGIN;
+            let registry = "https://onstate.crcfrcn.com";
+            for (origin, token, method, path, expected) in [
+                (private, "private-app.fixture", "GET", "/api/onstate/citizenpay/receipts", StatusCode::NO_CONTENT),
+                (registry, "fixture", "POST", "/api/onstate/registry/private/sole", StatusCode::NO_CONTENT),
+                (registry, "private-app.fixture", "GET", "/api/node/auth/check", StatusCode::FORBIDDEN),
+                (private, "private-app.fixture", "POST", "/api/onstate/registry/private/sole", StatusCode::FORBIDDEN),
+                (private, "private-app.fixture", "POST", "/api/node/auth/node-binding/confirm", StatusCode::FORBIDDEN),
+                (private, "fixture", "GET", "/api/onstate/citizenpay/receipts", StatusCode::FORBIDDEN),
+                (crate::PERSONAL_APPLICATION_ORIGIN, "personal-app.fixture", "GET", "/api/onstate/citizenpay/receipts", StatusCode::NO_CONTENT),
+                (crate::PERSONAL_APPLICATION_ORIGIN, "personal-app.fixture", "POST", "/api/onstate/citizenpay/orgout/submit", StatusCode::FORBIDDEN),
+                (crate::PERSONAL_APPLICATION_ORIGIN, "private-app.fixture", "GET", "/api/onstate/citizenpay/context", StatusCode::FORBIDDEN),
+                (private, "personal-app.fixture", "GET", "/api/onstate/citizenpay/context", StatusCode::FORBIDDEN),
+                (registry, "personal-app.fixture", "GET", "/api/onapp/personal/auth/check", StatusCode::FORBIDDEN),
+            ] {
+                let request = axum::extract::Request::builder()
+                    .method(method).uri(path).header("origin", origin)
+                    .header("authorization", format!("Bearer {token}"))
+                    .body(axum::body::Body::empty()).unwrap();
+                assert_eq!(app.clone().oneshot(request).await.unwrap().status(), expected, "{method} {path}");
+            }
+        }
+    };
+
+    (platform_https) => {
+        use super::*;
+        use rustls::{ClientConfig, ClientConnection, RootCertStore, pki_types::ServerName};
+
+        #[test]
+        fn desktop_passkey_listener_starts_on_plain_thread_and_releases_port() {
+            std::thread::spawn(|| {
+                assert!(tokio::runtime::Handle::try_current().is_err());
+                nodedesktop::tls::prepare_desktop_rpc_tls().unwrap();
+                let listener = std::net::TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+                listener.set_nonblocking(true).unwrap();
+                let address = listener.local_addr().unwrap();
+                let tls = axum_server::tls_rustls::RustlsConfig::from_config(nodedesktop::tls::desktop_tls_config().unwrap());
+                let server = passkey_listener(listener, tls).unwrap();
+                assert!(std::net::TcpListener::bind(address).is_err());
+                drop(server);
+                assert!(std::net::TcpListener::bind(address).is_ok());
+            }).join().unwrap();
+        }
+
+        fn client_hello(host: &'static str) -> Vec<u8> {
+            let config = ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+                .with_safe_default_protocol_versions().expect("TLS versions")
+                .with_root_certificates(RootCertStore::empty())
+                .with_no_client_auth();
+            let mut client = ClientConnection::new(Arc::new(config), ServerName::try_from(host).expect("host"))
+                .expect("client hello");
+            let mut message = Vec::new();
+            client.write_tls(&mut message).expect("hello bytes");
+            message
+        }
+
+        #[tokio::test]
+        async fn shared_https_routes_each_domain_and_rejects_unknown_domains() {
+            let routes = SharedRoutes::default();
+            let mut upstreams = JoinSet::new();
+            for (host, marker) in [("onstate.crcfrcn.com", b's'), ("food.tuyulove.com", b'f')] {
+                let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("module listener");
+                let address = listener.local_addr().expect("module address");
+                routes.lock().expect("routes").insert(host.into(), Arc::new(Route {
+                    owner: host.into(),
+                    address: watch::channel(Some(address)).0,
+                    activate: None,
+                    requested: AtomicBool::new(false),
+                    streams: Semaphore::new(1),
+                }));
+                upstreams.spawn(async move {
+                    let (mut connection, _) = listener.accept().await.expect("module connection");
+                    let (actual, _) = hello(&mut connection).await.expect("forwarded ClientHello");
+                    assert_eq!(actual, host);
+                    connection.write_u8(marker).await.expect("module response");
+                });
+            }
+            let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.expect("test ingress");
+            let address = listener.local_addr().expect("test ingress address");
+            let (stop, stopped) = oneshot::channel();
+            let ingress = tokio::spawn(serve_https(listener, routes, stopped));
+            for (host, marker) in [("food.tuyulove.com", b'f'), ("onstate.crcfrcn.com", b's')] {
+                let mut connection = TcpStream::connect(address).await.expect("ingress connection");
+                connection.write_all(&client_hello(host)).await.expect("client hello");
+                assert_eq!(connection.read_u8().await.expect("routed response"), marker);
+            }
+            let mut unknown = TcpStream::connect(address).await.expect("unknown connection");
+            unknown.write_all(&client_hello("unknown.example")).await.expect("unknown hello");
+            assert_eq!(unknown.read(&mut [0]).await.expect("unknown route closed"), 0);
+            while let Some(result) = upstreams.join_next().await {
+                result.expect("upstream assertions");
+            }
+            stop.send(()).expect("stop ingress");
+            ingress.await.expect("ingress task").expect("ingress shutdown");
+        }
+    };
+
+    (platform_dns) => {
+        use super::*;
+        use hickory_proto::{op::Query, rr::Name};
+        use serde::Deserialize;
+
+        #[derive(Deserialize)]
+        struct DnsGold {
+            domains: Vec<String>,
+            outside: Vec<String>,
+            ttl: u32,
+        }
+
+        fn query(host: &str, kind: RecordType) -> Vec<u8> {
+            let mut request = Message::new();
+            request.set_id(79).set_recursion_desired(true)
+                .add_query(Query::query(Name::from_ascii(host).unwrap(), kind));
+            request.to_vec().unwrap()
+        }
+
+        #[tokio::test]
+        async fn udp_and_tcp_serve_only_the_nine_registered_domains() {
+            let gold: DnsGold = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/dns.json"))).unwrap();
+            assert_eq!(gold.domains.len(), 9);
+            assert!(gold.domains.iter().any(|host|host=="offbank.crcfrcn.com"));
+            assert!(gold.outside.iter().any(|host|host=="offbanks.crcfrcn.com"));
+            let port = if std::env::var_os("CITIZENCHAIN_TEST_BIND_DNS_53").is_some() { DNS_PORT } else { 0 };
+            let (udp, tcp) = bind_dns(port).await.expect("node DNS listener");
+            let address = SocketAddrV4::new(Ipv4Addr::LOCALHOST, udp.local_addr().unwrap().port());
+            assert_eq!(tcp.local_addr().unwrap().port(), address.port());
+            let routes = SharedRoutes::default();
+            let task = tokio::spawn(serve_dns(udp, tcp, routes.clone()));
+
+            tokio::time::timeout(Duration::from_secs(5), async {
+                let client = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+                client.connect(address).await.unwrap();
+                let mut packet = [0; MAX_DNS_QUERY];
+                let first = &gold.domains[0];
+                client.send(&query(first, RecordType::A)).await.unwrap();
+                let count = client.recv(&mut packet).await.unwrap();
+                let reply = Message::from_vec(&packet[..count]).unwrap();
+                assert_eq!(reply.response_code(), ResponseCode::Refused);
+
+                for host in &gold.domains {
+                    routes.lock().unwrap().insert(host.clone(), Arc::new(Route {
+                        owner: host.clone(),
+                        address: watch::channel(None).0,
+                        activate: None,
+                        requested: AtomicBool::new(false),
+                        streams: Semaphore::new(1),
+                    }));
+                }
+                for host in &gold.domains {
+                    client.send(&query(&host.to_uppercase(), RecordType::A)).await.unwrap();
+                    let count = client.recv(&mut packet).await.unwrap();
+                    let reply = Message::from_vec(&packet[..count]).unwrap();
+                    assert_eq!(reply.response_code(), ResponseCode::NoError);
+                    assert_eq!(reply.id(), 79);
+                    assert!(reply.authoritative());
+                    assert!(!reply.recursion_available());
+                    let [record] = reply.answers() else { panic!("expected one address for {host}") };
+                    assert_eq!(record.ttl(), gold.ttl);
+                    assert_eq!(record.data(), &RData::A(A(Ipv4Addr::LOCALHOST)));
+                }
+                for host in &gold.outside {
+                    client.send(&query(host, RecordType::A)).await.unwrap();
+                    let count = client.recv(&mut packet).await.unwrap();
+                    let reply = Message::from_vec(&packet[..count]).unwrap();
+                    assert_eq!(reply.response_code(), ResponseCode::Refused);
+                    assert!(reply.answers().is_empty());
+                }
+
+                let mut stream = TcpStream::connect(address).await.unwrap();
+                let request = query("onstate.crcfrcn.com", RecordType::A);
+                stream.write_u16(request.len().try_into().unwrap()).await.unwrap();
+                stream.write_all(&request).await.unwrap();
+                let count = usize::from(stream.read_u16().await.unwrap());
+                stream.read_exact(&mut packet[..count]).await.unwrap();
+                let reply = Message::from_vec(&packet[..count]).unwrap();
+                assert_eq!(reply.answers()[0].data(), &RData::A(A(Ipv4Addr::LOCALHOST)));
+
+                client.send(&query(first, RecordType::AAAA)).await.unwrap();
+                let count = client.recv(&mut packet).await.unwrap();
+                let reply = Message::from_vec(&packet[..count]).unwrap();
+                assert_eq!(reply.response_code(), ResponseCode::NoError);
+                assert!(reply.authoritative());
+                assert!(reply.answers().is_empty());
+            }).await.expect("DNS responses before timeout");
+            task.abort();
+            assert!(task.await.unwrap_err().is_cancelled());
+        }
+
+        #[tokio::test]
+        async fn bind_reports_the_failing_transport_and_releases_the_other_socket() {
+            let udp = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+            let port = udp.local_addr().unwrap().port();
+            assert!(bind_dns(port).await.unwrap_err().starts_with("UDP "));
+            drop(udp);
+
+            let tcp = TcpListener::bind((Ipv4Addr::UNSPECIFIED, 0)).await.unwrap();
+            let port = tcp.local_addr().unwrap().port();
+            assert!(bind_dns(port).await.unwrap_err().starts_with("TCP "));
+            let _udp = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port)).await.unwrap();
         }
     };
 }

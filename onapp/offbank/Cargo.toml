@@ -13,6 +13,15 @@ path = "src/workspace.rs"
 workspace = true
 
 [dependencies]
+chrono = "0.4"
+codec = { workspace = true, default-features = true }
+frame-system = { workspace = true, default-features = true }
+genesis = { path = "../../runtime/genesis" }
+offbank = { path = "../../runtime/trade/offbank", default-features = true }
+runtime = { workspace = true }
+sp-core = { workspace = true, default-features = true }
+sp-crypto-hashing = { workspace = true, default-features = true }
+sp-runtime = { workspace = true, default-features = true }
 axum = "=0.8.9"
 hex = "=0.4.3"
 nodeon = { path = "../../node/on" }
@@ -27,4 +36,3 @@ uuid = { version = "1", features = ["v4"] }
 qr-protocol = { path = "../../crates/protocol", default-features = false, features = ["registry"] }
 rcgen = { version = "=0.13.2", default-features = false, features = ["ring"] }
 rustls = { version = "=0.23.43", default-features = false, features = ["ring", "std"] }
-sp-core = { workspace = true, default-features = true }

@@ -221,7 +221,7 @@ pub mod chain_runtime {
     }
 
     /// 返回已经通过启动校验缓存的链创世哈希。 / Return the chain creation hash that has passed the activation verification cache.
-    pub(crate) fn cached_chain_genesis_hash_hex() -> Option<String> {
+    pub fn cached_chain_genesis_hash_hex() -> Option<String> {
         CHAIN_GENESIS_HASH
             .get()
             .map(|hash| format!("0x{}", hex::encode(hash)))
@@ -268,9 +268,9 @@ pub mod chain_runtime {
     }
 
     #[derive(Debug, Clone)]
-    pub(crate) struct ChainFinalizedAnchor {
-        pub(crate) block_hash: String,
-        pub(crate) block_number: i64,
+    pub struct ChainFinalizedAnchor {
+        pub block_hash: String,
+        pub block_number: i64,
     }
 
     #[derive(Deserialize)]
@@ -395,7 +395,7 @@ pub mod chain_runtime {
     }
 
     /// 读取当前 finalized head 作为链投影版本锚点。 / Read the current finalized head as the anchor point of the chain projection version.
-    pub(crate) async fn fetch_finalized_anchor() -> Result<ChainFinalizedAnchor, String> {
+    pub async fn fetch_finalized_anchor() -> Result<ChainFinalizedAnchor, String> {
         let http_url = super::chain_url::chain_http_url()?;
         let client = super::chain_url::rpc_http_client()?;
         let block_hash = fetch_finalized_head_via_http(&client, http_url.as_str()).await?;
@@ -527,7 +527,7 @@ pub mod chain_runtime {
 
     /// 启动时从区块链 RPC 获取创世哈希并缓存。 / Get the creation hash from the blockchain RPC and cache it at startup.
     /// 调用一次后，之后的 resolve_chain_genesis_hash() 直接返回缓存值。 / After calling once, the subsequent resolve_chain_genesis_hash() directly returns the cache value.
-    pub(crate) async fn init_genesis_hash_from_chain() -> Result<(), String> {
+    pub async fn init_genesis_hash_from_chain() -> Result<(), String> {
         if CHAIN_GENESIS_HASH.get().is_some() {
             return Ok(());
         }
@@ -617,7 +617,7 @@ pub mod chain_runtime {
         pub(crate) fn new(client: &OnlineClient<PolkadotConfig>, hash: subxt::utils::H256) -> Self {
             Self { storage: client.storage().at(hash), metadata: client.metadata() }
         }
-        pub(crate) fn pallet_name(&self, index: u8) -> Result<String, String> {
+        pub fn pallet_name(&self, index: u8) -> Result<String, String> {
             runtime_pallet_name(&self.metadata, index)
         }
     }
@@ -654,7 +654,7 @@ pub mod chain_runtime {
             Self::connect_at(None).await
         }
 
-        pub(crate) async fn connect_at(block_hash: Option<[u8; 32]>) -> Result<Self, String> {
+        pub async fn connect_at(block_hash: Option<[u8; 32]>) -> Result<Self, String> {
             let ws_url = super::chain_url::chain_ws_url()?;
             let rpc_client = super::chain_url::rpc_client(ws_url.as_str())
                 .await
@@ -688,6 +688,10 @@ pub mod chain_runtime {
         /// 只读查询固定到当前授权使用的最终块。
         pub async fn raw_storage(&self, key: &[u8]) -> Result<Option<Vec<u8>>, String> {
             self.rpc.state_get_storage(key, Some(self.block_hash)).await.map_err(|error| error.to_string())
+        }
+
+        pub async fn runtime_call(&self, method: &str, payload: &[u8]) -> Result<Vec<u8>, String> {
+            self.rpc.state_call(method, Some(payload), Some(self.block_hash)).await.map_err(|error| error.to_string())
         }
 
         pub fn block_height(&self) -> u32 {
@@ -781,15 +785,15 @@ pub mod chain_runtime {
         pub cid_number: String,
     }
     #[derive(Debug, Clone)]
-    pub(crate) struct ActiveMembership {
-        pub(crate) short_name: String,
-        pub(crate) owner: EntityPallet,
-        pub(crate) institution_code: [u8; 4],
-        pub(crate) cid_number: String,
-        pub(crate) person_cid: String,
-        pub(crate) role_code: String,
-        pub(crate) role_name: String,
-        pub(crate) town_code: Vec<u8>,
+    pub struct ActiveMembership {
+        pub short_name: String,
+        pub owner: EntityPallet,
+        pub institution_code: [u8; 4],
+        pub cid_number: String,
+        pub person_cid: String,
+        pub role_code: String,
+        pub role_name: String,
+        pub town_code: Vec<u8>,
     }
     impl ActiveMembership {
         pub(crate) fn permits_module(&self, catalog: &crate::modules::ModuleCatalog, module: Option<&str>) -> bool {
@@ -1046,7 +1050,7 @@ pub mod chain_runtime {
         institution_registrar_in_view(cid, &view).await
     }
 
-    async fn institution_registrar_in_view(
+    pub async fn institution_registrar_in_view(
         cid: &str,
         view: &FinalizedChainView,
     ) -> Result<Option<String>, String> {
@@ -1075,37 +1079,6 @@ pub mod chain_runtime {
         Ok(registrar)
     }
 
-    pub async fn require_institution_registrar(
-        ctx: &crate::authentication::login::AdminAuthContext,
-        cid: &str,
-        block_hash: Option<[u8; 32]>,
-    ) -> Result<(), axum::response::Response> {
-        crate::authorization::rules::ensure_registry_admin(ctx)?;
-        if !is_tier1_registry(&ctx.institution_code) {
-            let scope = genesis::cid::number::cid_scope_codes(ctx.institution_cid_number.as_bytes()).ok();
-            if scope.is_none() || scope != genesis::cid::number::cid_scope_codes(cid.as_bytes()).ok() {
-                return Err(crate::api_error(axum::http::StatusCode::FORBIDDEN, 1003, "机构不在本市"));
-            }
-        }
-        let unavailable = |error: String| {
-            tracing::warn!(%error, "institution registrar lookup failed");
-            crate::api_error(axum::http::StatusCode::BAD_GATEWAY, 5002, "登记注册局链上查询失败")
-        };
-        let view = FinalizedChainView::connect_at(block_hash).await.map_err(unavailable)?;
-        let actor = &ctx.institution_cid_number;
-        if !is_tier1_registry(&ctx.institution_code)
-            && institution_registrar_in_view(actor, &view).await.map_err(unavailable)?.as_deref()
-                != Some(genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID)
-        {
-            return Err(crate::api_error(axum::http::StatusCode::FORBIDDEN, 1003, "市注册局登记归属无效"));
-        }
-        let registrar = institution_registrar_in_view(cid, &view).await.map_err(unavailable)?;
-        if registrar.as_deref() != Some(actor.as_str()) {
-            return Err(crate::api_error(axum::http::StatusCode::FORBIDDEN, 1003, "只有登记注册局可以办理该机构"));
-        }
-        Ok(())
-    }
-
     /// Public registry directory snapshot. No representative, wallet or local archive fields.
     #[derive(Clone)]
     pub struct InstitutionDirectoryEntry {
@@ -1114,27 +1087,6 @@ pub mod chain_runtime {
         pub is_private: bool,
         pub names: [String; 6],
         pub registrar: Option<String>,
-    }
-
-    fn directory_cid_key(key: &[u8]) -> Result<String, String> {
-        let mut suffix = key.get(48..).ok_or("institution directory key too short")?;
-        let bytes = Vec::<u8>::decode_all(&mut suffix).map_err(|error| error.to_string())?;
-        String::from_utf8(bytes).map_err(|error| error.to_string())
-    }
-
-    pub async fn institution_registration_available(index: u8) -> Result<bool, String> {
-        let view = FinalizedChainView::connect().await?;
-        let metadata = view.client.metadata();
-        let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
-        Ok(metadata.runtime_api_trait_by_name("InstitutionApi").is_some()
-            && pallet.call_variant_by_index(0).is_some_and(|call| call.name == "register_institution"))
-    }
-
-    pub async fn read_finalized_registration_accounts(
-        cid: &str, code: &[u8; 4], block_hash: [u8; 32],
-    ) -> Result<Vec<OnChainInstitutionAccount>, String> {
-        let view = FinalizedChainView::connect_at(Some(block_hash)).await?;
-        institution_accounts_lookup_at(code, cid, &view).await
     }
 
     /// Exact CID lookup uses the live finalized record independently of the name index.
@@ -1166,141 +1118,12 @@ pub mod chain_runtime {
         }
     }
 
-    pub async fn read_institution_directory() -> Result<Vec<InstitutionDirectoryEntry>, String> {
-        read_institution_directory_at(&FinalizedChainView::connect().await?, true).await
-    }
-
-    pub async fn read_institution_names_at(
-        block_hash: [u8; 32],
-    ) -> Result<Vec<InstitutionDirectoryEntry>, String> {
-        read_institution_directory_at(
-            &FinalizedChainView::connect_at(Some(block_hash)).await?,
-            false,
-        )
-        .await
-    }
-
-    async fn read_institution_directory_at(
-        view: &FinalizedChainView,
-        include_registrar: bool,
-    ) -> Result<Vec<InstitutionDirectoryEntry>, String> {
-        let storage = view.storage();
-        let mut directory = Vec::new();
-        for index in [30, 31] {
-            let metadata = view.client.metadata();
-            let pallet = metadata.pallet_by_index(index).ok_or("institution pallet missing")?;
-            let mut registrars = std::collections::HashMap::new();
-            if include_registrar
-                && pallet
-                    .storage()
-                    .and_then(|storage| storage.entry_by_name(INSTITUTION_REGISTRAR_STORAGE))
-                    .is_some()
-            {
-                let query = dynamic::storage(
-                    pallet.name(),
-                    INSTITUTION_REGISTRAR_STORAGE,
-                    Vec::<dynamic::Value>::new(),
-                );
-                let mut entries = storage
-                    .iter(query)
-                    .await
-                    .map_err(|error| error.to_string())?;
-                while let Some(entry) = entries.next().await {
-                    let entry = entry.map_err(|error| error.to_string())?;
-                    let cid = directory_cid_key(&entry.key_bytes)?;
-                    let registrar = Vec::<u8>::decode_all(&mut entry.value.encoded())
-                        .map_err(|error| error.to_string())?;
-                    registrars.insert(cid, String::from_utf8(registrar).map_err(|error| error.to_string())?);
-                }
-            }
-            let query = dynamic::storage(pallet.name(), "Institutions", Vec::<dynamic::Value>::new());
-            let mut entries = storage.iter(query).await.map_err(|error| error.to_string())?;
-            while let Some(entry) = entries.next().await {
-                let entry = entry.map_err(|error| error.to_string())?;
-                let cid = directory_cid_key(&entry.key_bytes)?;
-                let info = RawInstitutionInfo::decode_all(&mut entry.value.encoded())
-                    .map_err(|error| error.to_string())?;
-                let registrar = registrars.remove(&cid);
-                directory.push(directory_entry(cid, index == 31, info, registrar));
-            }
-        }
-        Ok(directory)
-    }
-
-    pub enum InstitutionNameConflicts {
-        Legacy,
-        Building,
-        Checked(Vec<entitybase::institution_name::Field>),
-    }
-
-    pub async fn institution_name_conflicts_at(
-        names: &[(entitybase::institution_name::Field, &str)],
-        scope: entitybase::institution_name::Scope,
-        block_hash: Option<[u8; 32]>,
-    ) -> Result<InstitutionNameConflicts, String> {
-        use entitybase::institution_name::{IndexProgress, conflict_keys};
-        let view = FinalizedChainView::connect_at(block_hash).await?;
-        let storage = view.storage();
-        let pallets = [storage.pallet_name(30)?, storage.pallet_name(31)?];
-        let metadata = view.client.metadata();
-        let mut all_ready = true;
-        for pallet in &pallets {
-            if metadata
-                .pallet_by_name(pallet)
-                .and_then(|pallet| pallet.storage())
-                .and_then(|storage| storage.entry_by_name("InstitutionNameIndex"))
-                .is_none()
-            {
-                return Ok(InstitutionNameConflicts::Legacy);
-            }
-            let address = dynamic::storage(
-                pallet.clone(),
-                "InstitutionNameIndex",
-                Vec::<dynamic::Value>::new(),
-            );
-            let progress = storage
-                .fetch(&address)
-                .await
-                .map_err(|error| error.to_string())?;
-            all_ready &= progress
-                .as_ref()
-                .map(|value| {
-                    IndexProgress::<Vec<u8>>::decode_all(&mut value.encoded())
-                        .map(|progress| progress.ready)
-                })
-                .transpose()
-                .map_err(|error| error.to_string())?
-                .unwrap_or(false);
-        }
-        if !all_ready {
-            return Ok(InstitutionNameConflicts::Building);
-        }
-        let mut conflicts = Vec::new();
-        for &(field, name) in names {
-            'keys: for key in conflict_keys(field, name, scope).into_iter().flatten() {
-                for pallet in &pallets {
-                    let address = dynamic::storage(
-                        pallet.clone(),
-                        "InstitutionNameCounts",
-                        vec![dynamic::Value::from_bytes(key)],
-                    );
-                    let exists = storage
-                        .fetch(&address)
-                        .await
-                        .map_err(|error| error.to_string())?
-                        .as_ref()
-                        .map(|value| u32::decode_all(&mut value.encoded()).map(|count| count != 0))
-                        .transpose()
-                        .map_err(|error| error.to_string())?
-                        .unwrap_or(false);
-                    if exists {
-                        conflicts.push(field);
-                        break 'keys;
-                    }
-                }
-            }
-        }
-        Ok(InstitutionNameConflicts::Checked(conflicts))
+    /// Decode an institution row fetched through finalized chain storage.
+    pub fn decode_institution_directory_entry(
+        cid: String, is_private: bool, encoded: &[u8], registrar: Option<String>,
+    ) -> Result<InstitutionDirectoryEntry, String> {
+        let raw = RawInstitutionInfo::decode_all(&mut &encoded[..]).map_err(|error| error.to_string())?;
+        Ok(directory_entry(cid, is_private, raw, registrar))
     }
 
     /// 全量遍历链上 `PublicEntity::Institutions`(部署验收对账用), / `PublicEntity::Institutions` (for deployment, acceptance and reconciliation) on the full traversal chain,
@@ -1312,7 +1135,7 @@ pub mod chain_runtime {
         for_each_chain_institution_at(&finalized, f).await
     }
 
-    pub(crate) async fn for_each_chain_institution_at(
+    pub async fn for_each_chain_institution_at(
         finalized: &FinalizedChainView,
         mut f: impl FnMut(Vec<u8>, OnChainInstitution),
     ) -> Result<usize, String> {
@@ -1362,7 +1185,7 @@ pub mod chain_runtime {
     /// 全量遍历链上 `PublicEntity::InstitutionAccounts`。 / Full traversal of `PublicEntity::InstitutionAccounts` on the chain.
     ///
     /// 只读取链上 storage,不按本地行政区或模板派生账户;本地 PostgreSQL 仅作为投影缓存。 / Read on-chain storage only; do not derive accounts from local administrative regions or templates. Local PostgreSQL is only a projection cache.
-    pub(crate) async fn for_each_chain_institution_account_at(
+    pub async fn for_each_chain_institution_account_at(
         finalized: &FinalizedChainView,
         mut f: impl FnMut(OnChainInstitutionAccount),
     ) -> Result<usize, String> {
@@ -1507,207 +1330,6 @@ pub mod chain_runtime {
         Ok(out)
     }
 
-    /// 链上公民竞选身份专属公开档案(投票身份为 None)。 / Exclusive public file of on-chain citizen election status (voting identity is None).
-    pub struct OnChainCandidate {
-        pub family_name: Vec<u8>,
-        pub given_name: Vec<u8>,
-        pub citizen_sex: u8,
-        pub birth_date: u32,
-        pub birth_province_code: String,
-        pub birth_city_code: String,
-        pub birth_town_code: String,
-    }
-
-    /// 链上单个公民的完整投影数据(供 registry::projection 映射为 ChainCitizen)。 / The complete projection data of a single citizen on the chain (for registry::projection mapping to ChainCitizen).
-    pub struct OnChainCitizenDetail {
-        pub cid_number: String,
-        /// 居住省/市/镇码(= 归属地);优先取 VotingIdentity,回落 CidRegistry(镇为空)。 / Residence province/city/town code (= place of residence); priority is given to VotingIdentity, and back to CidRegistry (town is empty).
-        pub residence_province_code: String,
-        pub residence_city_code: String,
-        pub residence_town_code: String,
-        /// 绑定链账户的 raw 32 字节(未绑定为 None)。 / The raw 32 bytes of the binding chain account (not bound as None).
-        pub account_id: Option<[u8; 32]>,
-        pub binding_block_number: u32,
-        pub binding_block_hash: [u8; 32],
-        /// citizen_status == Normal / CidRecord.status == Active。
-        pub status_normal: bool,
-        pub passport_valid_from: Option<u32>,
-        pub passport_valid_until: Option<u32>,
-        pub candidate: Option<OnChainCandidate>,
-    }
-
-    fn on_chain_bytes_to_string(bytes: Vec<u8>) -> String {
-        String::from_utf8_lossy(&bytes).into_owned()
-    }
-
-    /// 读链上单个公民完整身份；底层统一走同一 finalized 区块的六读闭环快照。 / Read the complete identity of a single citizen on the chain; the bottom of the six-read closed-loop snapshot of the same finalized block.
-    /// `None` = 该 CID 未占号；residence/status 优先取 VotingIdentity，回落 CidRegistry。 / `None` = The CID is not occupied; residence/status takes VotingIdentity first and goes back to CidRegistry.
-    pub async fn read_chain_citizen_detail(
-        cid_number: &str,
-    ) -> Result<Option<OnChainCitizenDetail>, String> {
-        read_chain_citizen_detail_at(cid_number, None).await
-    }
-
-    /// 在指定 finalized 区块读取单个公民；indexer 用事件所在块，普通查询用最新 finalized。 / Read a single citizen in the specified finalized block; indexer uses the block where the event is located, and general queries use the latest finalized.
-    pub async fn read_chain_citizen_detail_at(
-        cid_number: &str,
-        block_hash: Option<[u8; 32]>,
-    ) -> Result<Option<OnChainCitizenDetail>, String> {
-        use crate::chain_identity::{read_citizen_identity_at, FinalizedCidStatus};
-
-        let snapshot = read_citizen_identity_at(cid_number, block_hash).await?;
-        if snapshot.cid_status == FinalizedCidStatus::Missing {
-            return Ok(None);
-        }
-        let candidate = snapshot.candidate.map(|candidate| OnChainCandidate {
-            family_name: candidate.family_name,
-            given_name: candidate.given_name,
-            citizen_sex: candidate.citizen_sex,
-            birth_date: candidate.birth_date,
-            birth_province_code: on_chain_bytes_to_string(candidate.birth_province_code),
-            birth_city_code: on_chain_bytes_to_string(candidate.birth_city_code),
-            birth_town_code: on_chain_bytes_to_string(candidate.birth_town_code),
-        });
-
-        // residence + status:优先 VotingIdentity,回落 CidRegistry(status: 0=Normal/Active)。 / Residence + status: priority VotingIdentity, back to CidRegistry(status: 0=Normal/Active).
-        let (province, city, town, status_normal, valid_from, valid_until) = match &snapshot.voting {
-            Some(v) => (
-                v.residence_province_code.clone(),
-                v.residence_city_code.clone(),
-                v.residence_town_code.clone(),
-                snapshot.cid_status == FinalizedCidStatus::Active && v.citizen_status == 0,
-                Some(v.passport_valid_from),
-                Some(v.passport_valid_until),
-            ),
-            None => (
-                snapshot.residence_province_code.clone(),
-                snapshot.residence_city_code.clone(),
-                Vec::new(),
-                snapshot.cid_status == FinalizedCidStatus::Active,
-                None,
-                None,
-            ),
-        };
-
-        Ok(Some(OnChainCitizenDetail {
-            cid_number: cid_number.to_string(),
-            residence_province_code: on_chain_bytes_to_string(province),
-            residence_city_code: on_chain_bytes_to_string(city),
-            residence_town_code: on_chain_bytes_to_string(town),
-            // Revoked 记录可能仍保留链上映射供审计，但本地不得把它展示成有效当前账户。 / The Revoked record may still retain the mapping on the chain for audit, but it may not be displayed locally as a valid current account.
-            account_id: (snapshot.cid_status == FinalizedCidStatus::Active)
-                .then_some(snapshot.account_id)
-                .flatten(),
-            binding_block_number: snapshot.finalized_block_number,
-            binding_block_hash: snapshot.finalized_block_hash,
-            status_normal,
-            passport_valid_from: valid_from,
-            passport_valid_until: valid_until,
-            candidate,
-        }))
-    }
-
-    /// 前缀扫描链上 `Identity::CidRegistry`,回调 residence 落在指定 (省,市) 的公民 CID。 / Scan the prefix `Identity::CidRegistry` on the chain, and call back residence to the citizen CID of the designated (provincial, city).
-    /// 供联邦 drill-in 按市枚举本市公民(链上无按市索引,故过滤全表 residence)。 / For federal drill-in to list the citizens of the city by city (there is no city index on the chain, so the full list residence is filtered).
-    pub async fn for_each_chain_citizen_cid_in_scope(
-        province_code: &str,
-        city_code: &str,
-        f: impl FnMut(String),
-    ) -> Result<usize, String> {
-        for_each_chain_citizen_cid_in_scope_at(province_code, city_code, None, f).await
-    }
-
-    pub async fn for_each_chain_citizen_cid_in_scope_at(
-        province_code: &str,
-        city_code: &str,
-        block_hash: Option<[u8; 32]>,
-        mut f: impl FnMut(String),
-    ) -> Result<usize, String> {
-        #[derive(Decode)]
-        struct RawCidRecord {
-            _registrar_cid_number: Vec<u8>,
-            _commitment: [u8; 32],
-            province: Vec<u8>,
-            city: Vec<u8>,
-            _status: u8,
-            _registered_at: u32,
-            _revoked_at: Option<u32>,
-        }
-        let finalized = FinalizedChainView::connect_at(block_hash).await?;
-        let storage = finalized.storage();
-        let query = dynamic::storage(storage.pallet_name(10)?, "CidRegistry", Vec::<dynamic::Value>::new());
-        let mut iter = storage
-            .iter(query)
-            .await
-            .map_err(|e| format!("iterate CidRegistry failed: {e}"))?;
-        let mut count = 0usize;
-        while let Some(item) = iter.next().await {
-            let kv = item.map_err(|e| format!("read CidRegistry entry failed: {e}"))?;
-            // 键 = 32 前缀 + 16 blake2_128 + SCALE(cid);取尾段解出号字节。 / Key = 32 prefix + 16 blake2_128 + SCALE(cid); take the last paragraph to solve the number byte.
-            let mut cursor = kv
-                .key_bytes
-                .get(48..)
-                .ok_or("entity storage key too short")?;
-            let cid: Vec<u8> = codec::Decode::decode(&mut cursor)
-                .map_err(|e| format!("decode CidRegistry key failed: {e}"))?;
-            let mut raw = kv.value.encoded();
-            let record = RawCidRecord::decode(&mut raw)
-                .map_err(|e| format!("decode CidRegistry record failed: {e}"))?;
-            let cid_str = String::from_utf8(cid).map_err(|_| "citizen CID is not UTF-8")?;
-            let voting = crate::chain_identity::read_voting_identity_at(&storage, &cid_str).await?;
-            let (province, city) = match voting {
-                Some(voting) => (voting.residence_province_code, voting.residence_city_code),
-                None => (record.province, record.city),
-            };
-            if on_chain_bytes_to_string(province) == province_code
-                && on_chain_bytes_to_string(city) == city_code
-            {
-                f(cid_str);
-                count += 1;
-            }
-        }
-        Ok(count)
-    }
-
-    /// 前缀扫描链上 `PrivateEntity::Institutions`,回调每个私权机构 CID 字符串。 / The prefix scans `PrivateEntity::Institutions` on the chain and calls back the CID string of each private authority.
-    /// 归属市由 CID 市码决定,过滤在调用方(或投影层按作用域再判)。 / The belonging city is determined by the CID city code, and the filtering is on the caller (or the projection layer is judged according to the scope).
-    pub async fn for_each_chain_private_institution_cid(
-        f: impl FnMut(String),
-    ) -> Result<usize, String> {
-        for_each_chain_private_institution_cid_at(None, f).await
-    }
-
-    pub async fn for_each_chain_private_institution_cid_at(
-        block_hash: Option<[u8; 32]>,
-        mut f: impl FnMut(String),
-    ) -> Result<usize, String> {
-        let finalized = FinalizedChainView::connect_at(block_hash).await?;
-        let storage = finalized.storage();
-        let query = dynamic::storage(
-            storage.pallet_name(31)?,
-            "Institutions",
-            Vec::<dynamic::Value>::new(),
-        );
-        let mut iter = storage
-            .iter(query)
-            .await
-            .map_err(|e| format!("iterate private institutions failed: {e}"))?;
-        let mut count = 0usize;
-        while let Some(item) = iter.next().await {
-            let kv = item.map_err(|e| format!("read private institution entry failed: {e}"))?;
-            let mut cursor = kv
-                .key_bytes
-                .get(48..)
-                .ok_or("entity storage key too short")?;
-            let cid: Vec<u8> = codec::Decode::decode(&mut cursor)
-                .map_err(|e| format!("decode private institution key failed: {e}"))?;
-            let cid_str = String::from_utf8(cid).map_err(|_| "institution CID is not UTF-8")?;
-            f(cid_str);
-            count += 1;
-        }
-        Ok(count)
-    }
-
     /// 钱包先解析identity，再从实体岗位任职枚举候选；一人可有多个机构和岗位。 / The wallet first analyzes identity, and then enumerates candidates from physical positions; one person can have multiple institutions and positions.
     // 全键重算可同时拒绝尾字节、错误人员及不规范的SCALE索引键。
     fn indexed_assignment_key(key: &[u8], pallet: &str, person: &[u8]) -> Result<(Vec<u8>, Vec<u8>), String> {
@@ -1726,7 +1348,7 @@ pub mod chain_runtime {
 
     /// 任职查询失败不等于节点离线，也不能作为“没有任职”的依据。
     #[derive(Debug, PartialEq, Eq)]
-    pub(crate) enum MembershipError {
+    pub enum MembershipError {
         RuntimeUnsupported,
         IndexPending,
         Query(String),
@@ -1857,48 +1479,7 @@ pub mod chain_runtime {
     #[cfg(test)]
     mod tests {
         chain_tests!(chain_runtime);
-
-        #[test]
-        fn person_assignment_index_key_matches_pallet_gold_and_rejects_tampering() {
-            use super::*;
-            let person = b"ZS001-CTZN0-000000001-2026";
-            let suffix = "9e7c41184909a9ef4dc92957c6185102b754b8d1f31a9835ee7a8bb195dc639685a533030312d43545a4e302d3030303030303030312d32303236cb04aec159e439248c2a3438c164e4a0685a533030312d46524730372d3234393437343530332d323032365053595354454d5f41444d494e4953545241544f52";
-            for (pallet, prefix) in [("PublicEntity", "9486a2a105ce8d81520ca297db10327e8"), ("PrivateEntity", "8c2af005d5ef53afe0f670ec471ad47b8")] {
-                let key = hex::decode(format!("{prefix}{suffix}")).unwrap();
-                assert_eq!(indexed_assignment_key(&key, pallet, person).unwrap(), (b"ZS001-FRG07-249474503-2026".to_vec(), b"SYSTEM_ADMINISTRATOR".to_vec()));
-                assert!(indexed_assignment_key(&key, pallet, b"different-person").is_err());
-                let mut corrupt = key.clone(); corrupt[32] ^= 1;
-                assert!(indexed_assignment_key(&corrupt, pallet, person).is_err());
-                let mut trailing = key.clone(); trailing.push(0);
-                assert!(indexed_assignment_key(&trailing, pallet, person).is_err());
-                assert!(indexed_assignment_key(&key[..47], pallet, person).is_err());
-            }
-        }
-
-        #[test]
-        fn historic_pay_label_is_read_using_the_registered_cid_and_address() {
-            use super::*;
-            use genesis::accounts::AccountKind;
-            let cid = b"test-institution";
-            let cc58 = genesis::core_const::CC58_FORMAT;
-            let pay = AccountKind::InstitutionPay { cid_number: cid }.derive(cc58);
-            let custom = AccountKind::InstitutionNamed {
-                cid_number: cid, account_name: HISTORIC_PAY_ACCOUNT_NAME,
-            }.derive(cc58);
-            assert!(is_registered_pay_account(cid, HISTORIC_PAY_ACCOUNT_NAME, &pay));
-            assert!(is_registered_pay_account(cid, genesis::accounts::RESERVED_NAME_PAY, &pay));
-            assert!(!is_registered_pay_account(b"other-institution", HISTORIC_PAY_ACCOUNT_NAME, &pay));
-            assert!(!is_registered_pay_account(cid, HISTORIC_PAY_ACCOUNT_NAME, &custom));
-            assert!(!is_registered_pay_account(cid, b"arbitrary-name", &pay));
-            assert!(matches!(
-                registered_account_kind(cid, HISTORIC_PAY_ACCOUNT_NAME, &pay),
-                Some(AccountKind::InstitutionPay { .. })
-            ));
-            assert!(matches!(
-                registered_account_kind(cid, HISTORIC_PAY_ACCOUNT_NAME, &custom),
-                Some(AccountKind::InstitutionNamed { .. })
-            ));
-        }
+        chain_tests!(assignment_and_pay);
     }
 
     // 资金治理读取始终固定finalized；仅解释所属模块公开的SCALE存储，不保存影子资金账。
@@ -2218,12 +1799,12 @@ pub mod chain_identity {
     }
 
     #[derive(Decode)]
-    struct RawCidRecord {
-        registrar_cid_number: Vec<u8>,
+    pub struct RawCidRecord {
+        pub registrar_cid_number: Vec<u8>,
         commitment: [u8; 32],
         residence_province_code: Vec<u8>,
         residence_city_code: Vec<u8>,
-        status: u8,
+        pub status: u8,
         _registered_at: u32,
         _revoked_at: Option<u32>,
     }
@@ -2441,7 +2022,7 @@ pub mod chain_identity {
     }
 
     /// 钱包必须同时出现在当前绑定集合及该 CID 的反向索引。
-    pub(crate) async fn read_active_cid_number_by_account_id_at(
+    pub async fn read_active_cid_number_by_account_id_at(
         storage: &crate::chain_runtime::ChainStorage,
         account: [u8; 32],
     ) -> Result<Option<Vec<u8>>, String> {
@@ -2465,7 +2046,7 @@ pub mod chain_identity {
     }
 
     /// 读取最新 finalized CID 身份快照。 / Read the latest finalized CID identity snapshot.
-    async fn read_cid_record(
+    pub async fn read_cid_record(
         storage: &crate::chain_runtime::ChainStorage,
         cid_number: &str,
     ) -> Result<Option<RawCidRecord>, String> {
@@ -2480,96 +2061,6 @@ pub mod chain_identity {
             )?),
             None => None,
         })
-    }
-
-    pub struct FinalizedCitizenDirectory {
-        pub registrars: std::collections::HashMap<String, Option<String>>,
-        pub identity_levels: std::collections::HashMap<String, &'static str>,
-    }
-
-    pub async fn read_finalized_citizen_directory(
-        cid_numbers: &[&str],
-    ) -> Result<FinalizedCitizenDirectory, String> {
-        let view = crate::chain_runtime::FinalizedChainView::connect().await?;
-        let storage = view.storage();
-        let pallet = storage.pallet_name(10)?;
-        let supports_real_name = view.metadata().pallet_by_name(&pallet)
-            .and_then(|pallet| pallet.storage())
-            .and_then(|entries| entries.entry_by_name("RealNameIdentityByCid"))
-            .is_some();
-        let mut names = std::collections::HashMap::new();
-        let mut directory = FinalizedCitizenDirectory {
-            registrars: std::collections::HashMap::new(),
-            identity_levels: std::collections::HashMap::new(),
-        };
-        for cid in cid_numbers {
-            let record = read_cid_record(&storage, cid).await?;
-            if let Some(record) = &record {
-                let key = || vec![dynamic::Value::from_bytes(cid.as_bytes())];
-                let level = if record.status == 1 {
-                    "REVOKED"
-                } else if record.status != 0 {
-                    return Err(format!("unknown CID status {}", record.status));
-                } else if storage.fetch(&dynamic::storage(pallet.as_str(), "CandidateIdentityByCid", key())).await
-                    .map_err(|error| error.to_string())?.is_some() {
-                    "CANDIDATE"
-                } else if storage.fetch(&dynamic::storage(pallet.as_str(), "VotingIdentityByCid", key())).await
-                    .map_err(|error| error.to_string())?.is_some() {
-                    "VOTING"
-                } else if supports_real_name && storage.fetch(
-                    &dynamic::storage(pallet.as_str(), "RealNameIdentityByCid", key())
-                ).await.map_err(|error| error.to_string())?.is_some() {
-                    "REAL_NAME"
-                } else {
-                    "ANONYMOUS"
-                };
-                directory.identity_levels.insert((*cid).to_owned(), level);
-            }
-            let registrar = match record {
-                Some(record) if !record.registrar_cid_number.is_empty()
-                    && record.registrar_cid_number != b"SELF" =>
-                {
-                    let registrar = String::from_utf8(record.registrar_cid_number)
-                        .map_err(|e| format!("invalid registrar CID: {e}"))?;
-                    let name = if let Some(name) = names.get(&registrar) {
-                        String::clone(name)
-                    } else {
-                        let name = match finalized_registrar_name(&registrar, view.block_hash.0).await {
-                            Ok(name) => name,
-                            Err(error) => {
-                                tracing::warn!(%error, "resolve citizen registrar name failed");
-                                registrar.clone()
-                            }
-                        };
-                        names.insert(registrar, name.clone());
-                        name
-                    };
-                    Some(name)
-                }
-                _ => None,
-            };
-            directory.registrars.insert((*cid).to_owned(), registrar);
-        }
-        Ok(directory)
-    }
-
-    pub async fn finalized_registrar_name(cid: &str, block_hash: [u8; 32]) -> Result<String, String> {
-        let Some(inst) = crate::chain_runtime::institution_lookup_at(cid, Some(block_hash)).await? else {
-            return Ok(cid.to_owned());
-        };
-        if crate::chain_runtime::is_tier1_registry(
-            std::str::from_utf8(&inst.institution_code).unwrap_or_default(),
-        ) {
-            return Ok("联邦注册局".to_owned());
-        }
-        for name in [inst.full_name_zh, inst.full_name] {
-            if let Ok(name) = String::from_utf8(name) {
-                if !name.is_empty() {
-                    return Ok(name);
-                }
-            }
-        }
-        Ok(cid.to_owned())
     }
 
     pub async fn read_finalized_citizen_identity(
@@ -2778,7 +2269,7 @@ pub mod chain_identity {
     }
 
     /// 在调用方已经固定的 storage 视图读取投票身份，供全量地域枚举与完整快照共用。 / Read the voting identity in the storage view that has been fixed by the caller, so that the full geographical enumeration can be shared with the complete snapshot.
-    pub(crate) async fn read_voting_identity_at(
+    pub async fn read_voting_identity_at(
         storage: &crate::chain_runtime::ChainStorage,
         cid_number: &str,
     ) -> Result<Option<FinalizedVotingIdentity>, String> {

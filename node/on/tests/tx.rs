@@ -168,6 +168,37 @@ macro_rules! tx_tests {
                 ctx.account_id = "active".into();
             }
             assert_eq!(calls.load(Ordering::SeqCst), 4);
+            // The account, person, wallet epoch and institution stay valid after revocation.
+            // The other ordinary business role must not authorize the original signed call.
+            use codec::Encode;
+            let original_role = crate::authentication::login::AdminRole {
+                code: "LR".into(), province: None, city: None, town: None,
+            };
+            let remaining_role = crate::authentication::login::AdminRole {
+                code: "SYSTEM_ADINISTRATOR".into(), province: None, city: None, town: None,
+            };
+            let signed_actor = ctx.clone().with_roles(vec![original_role, remaining_role.clone()]);
+            let mut signed = chain_session_with_context(serde_json::json!({
+                "origin_role_code": "LR", "origin_person_cid": ctx.person_cid,
+                "origin_wallet_epoch": ctx.wallet_epoch, "origin_institution_cid": ctx.institution_cid_number,
+            }));
+            signed.purpose = "FIXTURE_SUBMIT".into();
+            signed.call_data = vec![30, 1];
+            signed.call_data.extend((b"target".as_slice(), [b"name".as_slice(); 6],
+                ctx.institution_cid_number.as_bytes(), b"LR".as_slice()).encode());
+            *state.db.role_snapshot.lock().unwrap() = Some(signed_actor.clone());
+            assert!(recheck_chain_submit_authorization(&state, &signed_actor, &signed).await.is_ok());
+            *state.db.role_snapshot.lock().unwrap() = Some(ctx.clone().with_roles(vec![remaining_role]));
+            assert_eq!(recheck_chain_submit_authorization(&state, &signed_actor, &signed)
+                .await.unwrap_err().status(), StatusCode::FORBIDDEN);
+            signed.context["submitted_tx_hash"] = serde_json::json!(format!("0x{}", "11".repeat(32)));
+            signed.context["submitted_block_number"] = serde_json::json!(8);
+            signed.context["submitted_block_hash"] = serde_json::json!(format!("0x{}", "22".repeat(32)));
+            assert!(matches!(required_resume_phase(&signed), ChainResumePhase::Recover(_)));
+            assert_eq!(recheck_chain_submit_authorization(&state, &signed_actor, &signed)
+                .await.unwrap_err().status(), StatusCode::FORBIDDEN);
+            assert_eq!(calls.load(Ordering::SeqCst), 5);
+
             let mut unknown = chain_session_with_context(serde_json::json!({}));
             unknown.purpose = "MISSING_MODULE".into();
             assert_eq!(
@@ -340,61 +371,6 @@ macro_rules! tx_tests {
         // 验证签名材料、调用尾随拒绝及提交不确定时的恢复锚点。 / Verify the signature material, call the tailing rejection, and submit the recovery anchor when it is uncertain.
 
         use codec::Encode;
-
-        #[test]
-        fn citizenpay_payout_event_golden_rejects_prefix_trailing_and_changed_fields() {
-            use subxt::events::Phase::ApplyExtrinsic;
-            let expected = ([1u8; 32], [2u8; 32], ([3u8; 32], 500u128, 10u128, 8u32));
-            // 来源、编号、收款地址各 32 字节，本金和费用各 16 字节，执行高度 4 字节。
-            let mut golden = [0u8; 132];
-            golden[..32].fill(1);
-            golden[32..64].fill(2);
-            golden[64..96].fill(3);
-            golden[96..98].copy_from_slice(&[0xf4, 0x01]);
-            golden[112] = 10;
-            golden[128] = 8;
-            assert_eq!(expected.encode(), golden);
-            let verify = |bytes: &[u8]| {
-                let mut check = super::PayoutCheck::default();
-                check.observe(3, &expected, ApplyExtrinsic(3), "CitizenPay", "PayoutExecuted", bytes)
-                    && check.observe(3, &expected, ApplyExtrinsic(3), "System", "ExtrinsicSuccess", &[])
-                    && check.confirmed()
-            };
-            assert!(verify(&golden));
-            for offset in [0, 32, 64, 96, 112, 128] {
-                let mut changed = golden;
-                changed[offset] ^= 1;
-                assert!(!verify(&changed));
-            }
-            for end in [0, 64, 96, 131] { assert!(!verify(&golden[..end])); }
-            assert!(!verify(&[golden.as_slice(), &[0]].concat()));
-        }
-
-        #[test]
-        fn citizenpay_payout_requires_one_success_in_the_original_phase() {
-            use subxt::events::Phase::ApplyExtrinsic;
-            let expected = ([1u8; 32], [2u8; 32], ([3u8; 32], 500u128, 10u128, 8u32));
-            let paid = |check: &mut super::PayoutCheck, tx| check.observe(3, &expected,
-                ApplyExtrinsic(tx), "CitizenPay", "PayoutExecuted", &expected.encode());
-            let outcome = |check: &mut super::PayoutCheck, tx, name| check.observe(3, &expected,
-                ApplyExtrinsic(tx), "System", name, &[]);
-            let mut state = super::PayoutCheck::default();
-            assert!(paid(&mut state, 4));
-            assert!(outcome(&mut state, 3, "ExtrinsicSuccess"));
-            assert!(!state.confirmed());
-            let mut state = super::PayoutCheck::default();
-            assert!(paid(&mut state, 3));
-            assert!(outcome(&mut state, 4, "ExtrinsicSuccess"));
-            assert!(!state.confirmed());
-            let mut state = super::PayoutCheck::default();
-            assert!(paid(&mut state, 3));
-            assert!(!paid(&mut state, 3));
-            assert!(!outcome(&mut state, 3, "ExtrinsicFailed"));
-            let mut state = super::PayoutCheck::default();
-            assert!(paid(&mut state, 3));
-            assert!(outcome(&mut state, 3, "ExtrinsicSuccess"));
-            assert!(!outcome(&mut state, 3, "ExtrinsicSuccess"));
-        }
 
         /// 材料构建离线自洽:同输入同产物,call 解码回等值,>256B 审阅载荷仍完整保留。 / Material construction offline self-consistent: the same input as the same artifacts, call decode back equal value, >256B review load is still fully retained.
         #[test]

@@ -11,7 +11,7 @@
     "module": "ESNext",
     "skipLibCheck": true,
     "moduleResolution": "Bundler",
-    "allowImportingTsExtensions": false,
+    "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
     "noEmit": true,
@@ -42,7 +42,7 @@
   "exclude": [
     "dist",
     "node_modules",
-    "tests/login.test.tsx",
+    "tests/login.tsx",
     "on"
   ]
 }

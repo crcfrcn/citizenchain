@@ -1,19 +1,19 @@
 import {t} from 'i18next';
-import {NoticeCenter} from './MetricHelp';
+import {NoticeCenter} from './help';
 import {useTranslation} from 'react-i18next';
 import {changeLanguage, i18n, languages, selectedLanguage, refreshDeviceLanguage, type Language} from '../client/format';
 // 装配节点桌面导航、首页双面板及各业务页面。 / Assemble node desktop navigation, home page double panel and various business pages.
 
-import {ExchangeSection} from "../exchange/Section";
-import { NrcSection } from "../institution/NrcSection";
-import { PrcSection } from "../institution/PrcSection";
-import { PrbSection } from "../institution/PrbSection";
-import { OffbankSection } from "../offbank/section";
+import {ExchangeSection} from "../exchange/page";
+import { NrcSection } from "../institution/nrc";
+import { PrcSection } from "../institution/prc";
+import { PrbSection } from "../institution/prb";
+import { OffbankSection } from "../offbank/page";
 import { HomeNodeSection, OtherTabsSection, SettingsSection } from "../control/index";
-import { TransactionPanel, TransactionHistorySection } from "../onchain/TransactionPanel";
+import { TransactionPanel, TransactionHistorySection } from "../onchain/panel";
 import { MiningDashboardSection } from "../mining/index";
-import { OnStatePlatformSection } from "../control/OnStatePlatformSection";
-import { OnAppPlatformSection } from "../control/OnAppPlatformSection";
+import { OnStatePlatformSection } from "../control/onstate";
+import { OnAppPlatformSection } from "../control/onapp";
 import { homeNodeApi, settingsApi } from "../control/api";
 import type { DesktopInstaller, DesktopUpdateInfo, DesktopUpdateProgress, NodeStatus, NodeIdentity } from "../control/types";
 // 顶级入口顺序：首页、挖矿、链上应用、链上中国、跨链交易、交易记录及其余入口。 / Navigation places the two platforms before cross-chain transactions and history.
@@ -36,7 +36,7 @@ type TabKey =
   | 'onstate'
   | 'settings';
 
-function HomePanels({session}: {session: import("../control/HomeNodeSection").NodeSession}) {
+function HomePanels({session}: {session: import("../control/node").NodeSession}) {
 
   const [nodeReady, setNodeReady] = useState(false);
 

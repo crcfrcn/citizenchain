@@ -1,6 +1,7 @@
 //! 节点管理的链上应用宿主。
 
 #[cfg(test)]
+#[macro_use]
 #[path = "tests/host.rs"]
 mod host_tests;
 mod modules;
@@ -39,7 +40,7 @@ async fn serve() -> Result<(), String> {
     let module = match args.as_slice() {
         [verb, zone] if verb == "authorize-tls" && cfg!(feature = "platform") => {
             let zone = zone.to_owned();
-            return tokio::task::spawn_blocking(move || nodeon::ApplicationCertificate::authorize(&data, &zone))
+            return tokio::task::spawn_blocking(move || crate::web::authorize_certificate(&data, &zone))
                 .await.map_err(|error| error.to_string())?;
         }
         [verb] if verb == "serve" && cfg!(feature = "platform") => None,

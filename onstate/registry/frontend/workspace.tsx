@@ -1,14 +1,12 @@
+// 注册局工作台入口，装配获准访问的业务分区。
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Spin, Table } from 'antd';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import type { InstitutionDetail, InstitutionListRow, PrivateType } from '@citizenchain/onstate-platform/institutions/api';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
-import { useScope, normalizeScopeProvinceName } from '@citizenchain/onstate-platform/authorization/useScope';
-import { TIER2_REGISTRY_CODE } from '@citizenchain/onstate-platform/authorization/registryTier';
+import { hasRegistryCommissionerRole, loadCachedCidMeta, normalizeScopeProvinceName, TIER2_REGISTRY_CODE, useScope, type CidMetaResult } from './regions';
 import { getFederalRegistry, listOfficialInstitutions, GovDetailPage, GovView, PrivateShell, EducationView } from './orgs';
 import type { CapabilitySet } from '@citizenchain/onstate-platform/authentication/Context';
-import type { CidMetaResult } from '@citizenchain/onstate-platform/codes/api';
-import { loadCachedCidMeta } from '@citizenchain/onstate-platform/codes/cache';
 import { notice } from '@citizenchain/onstate-platform/controls/notice';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { WorkspaceTabs } from '@citizenchain/onstate-platform/workspace/WorkspaceShell';
@@ -82,7 +80,8 @@ function RegistryPanel({ auth, mode }: Props) {
     const inCityScope = scope.canWriteCity(selected.provinceName, selected.cityName);
     return <GovDetailPage auth={auth} cidNumber={selected.cidNumber}
       canWrite={selected.canManageRegistration === true && inCityScope}
-      canWriteGovernance={auth.institutionCode === TIER2_REGISTRY_CODE && inCityScope}
+      canWriteGovernance={auth.institutionCode === TIER2_REGISTRY_CODE &&
+        (auth.institutionCidNumber === selected.cidNumber || (hasRegistryCommissionerRole(auth) && inCityScope))}
       onBack={() => setSelected(null)} backLabel="返回市注册局"/>;
   }
   return <DirectoryCard title="市注册局列表" actions={
@@ -134,8 +133,6 @@ type ActiveView =
 export type RegistryWorkspaceProps = {
   auth: AdminAuth;
   capabilities: CapabilitySet;
-  cidMeta: CidMetaResult | null;
-  setCidMeta: (next: CidMetaResult | null) => void;
 };
 
 function privateTypeForView(view: ActiveView): PrivateType | null {
@@ -157,13 +154,13 @@ function privateTypeForView(view: ActiveView): PrivateType | null {
   }
 }
 
-function firstBusinessView(capabilities: CapabilitySet): ActiveView | null {
+function firstBusinessView(capabilities: CapabilitySet, canViewFederalRegistry: boolean): ActiveView | null {
   if (capabilities.canViewCitizens) return 'citizens';
   if (capabilities.canViewInstitutions) return 'gov';
   if (capabilities.canViewPrivate) return 'private-sole';
   if (capabilities.canViewEducation) return 'education';
   if (capabilities.canViewCityRegistry) return 'city-registry';
-  if (capabilities.canViewFederalRegistry) return 'federal-registry';
+  if (canViewFederalRegistry) return 'federal-registry';
   if (capabilities.canViewLegislation) return 'legislation';
   return null;
 }
@@ -171,13 +168,18 @@ function firstBusinessView(capabilities: CapabilitySet): ActiveView | null {
 export function RegistryWorkspace({
   auth,
   capabilities,
-  cidMeta,
-  setCidMeta,
 }: RegistryWorkspaceProps) {
+  const scope = useScope(auth);
+  const canViewFederalRegistry = capabilities.canViewFederalRegistry
+    && auth.institutionCode === 'FRG'
+    && auth.institutionCidNumber === 'ZS001-FRG07-249474503-2026';
   const [selection, setSelection] = useState<{
     accountId: string; institutionCidNumber: string; view: ActiveView;
   } | null>(null);
   const [viewResetToken, setViewResetToken] = useState(0);
+  const [cidMeta, setCidMeta] = useState<CidMetaResult | null>(null);
+
+  useEffect(() => setCidMeta(null), [auth.accountId, auth.institutionCidNumber, auth.accessToken]);
 
   const loadCidMetaForInstitutions = async () => {
     if (cidMeta) return;
@@ -218,10 +220,10 @@ export function RegistryWorkspace({
     { key: 'address' as const, title: '地址库', visible: capabilities.canViewInstitutions, onClick: () => switchView('address') },
     { key: 'legislation' as const, title: '立法与表决', visible: capabilities.canViewLegislation, onClick: () => switchView('legislation') },
     { key: 'city-registry' as const, title: '市注册局', visible: capabilities.canViewCityRegistry, onClick: () => switchView('city-registry') },
-    { key: 'federal-registry' as const, title: '联邦注册局', visible: capabilities.canViewFederalRegistry, onClick: () => switchView('federal-registry') },
+    { key: 'federal-registry' as const, title: '联邦注册局', visible: canViewFederalRegistry, onClick: () => switchView('federal-registry') },
   ] as const).filter((tab) => tab.visible);
-  // 首次密钥设置由宿主路由统一守卫；业务页只消费后端能力。 / The first key setting is guarded by the host routing; the business page only consumes back-end capabilities.
-  const defaultView = firstBusinessView(capabilities);
+  // 已选页面与默认页面都使用当前会话可见的标签。
+  const defaultView = firstBusinessView(capabilities, canViewFederalRegistry);
   const selectedView = selection && selection.accountId === auth.accountId
     && selection.institutionCidNumber === auth.institutionCidNumber ? selection.view : null;
   const activeView = tabs.some(tab => tab.key === selectedView) ? selectedView
@@ -241,11 +243,11 @@ export function RegistryWorkspace({
   ) : activeView === 'education' && capabilities.canViewEducation ? (
     <EducationView key={`education-${viewResetToken}`} auth={auth} cidMeta={cidMeta} />
   ) : activeView === 'address' && capabilities.canViewInstitutions ? (
-    <AddressManageView key={`address-${viewResetToken}`} auth={auth} canWrite={capabilities.canBusinessWrite} />
+    <AddressManageView key={`address-${viewResetToken}`} auth={auth} canWrite={capabilities.canBusinessWrite && scope.canWrite} />
 
   ) : activeView === 'city-registry' && capabilities.canViewCityRegistry ? (
     <RegistryView key={`city-registry-${viewResetToken}`} auth={auth} mode="city-registry" />
-  ) : activeView === 'federal-registry' && capabilities.canViewFederalRegistry ? (
+  ) : activeView === 'federal-registry' && canViewFederalRegistry ? (
     <RegistryView key={`federal-registry-${viewResetToken}`} auth={auth} mode="federal-registry" />
   ) : activeView === 'legislation' && capabilities.canViewLegislation ? (
     <LegislationView key={`legislation-${viewResetToken}`} auth={auth} />

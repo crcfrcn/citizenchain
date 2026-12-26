@@ -124,5 +124,5 @@ fn local_module() -> Option<Arc<dyn modules::model::ModuleBusiness>> {
     Some(Arc::new(module::Module::default()))
 }
 fn main() {
-    nodeon::serve_modules(local_module(), Vec::new);
+    onstate::serve_modules(local_module(), Vec::new);
 }

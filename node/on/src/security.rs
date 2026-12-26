@@ -1,157 +1,9 @@
 //! 工作台 HTTPS、访问防护、后台任务与账户编码。
 
 use crate::*;
-use onpsql::database_url_targets_local_host_only;
-use crate::indexer::{init_chain_genesis_hash_blocking, log_gov_projection_report, run_gov_chain_projection_command};
 
 #[cfg(test)]
 include!("../tests/security.rs");
-
-pub(crate) mod module_diagnostics {
-    use axum::{http::{header::ORIGIN, HeaderMap, StatusCode}, Json};
-    use serde::{Deserialize, Serialize};
-    use std::{
-        io::{Seek, SeekFrom, Write},
-        path::Path,
-        sync::Mutex,
-    };
-
-    const LOG_NAME: &str = "onstate-module-diagnostics.log";
-    const MAX_LOG_BYTES: u64 = 256 * 1024;
-    static LOG_LOCK: Mutex<()> = Mutex::new(());
-
-    #[derive(Deserialize, Serialize)]
-    #[serde(rename_all = "snake_case")]
-    enum FailureReason {
-        HealthNetwork,
-        HealthTimeout,
-        HealthHttp,
-        ManifestInvalid,
-        ModuleMissing,
-        DeclarationInvalid,
-        DuplicateDeclaration,
-        AssetAddress,
-        StylesheetError,
-        ScriptError,
-        StylesheetTimeout,
-        ScriptTimeout,
-        AssetsTimeout,
-        MetadataMissing,
-        MetadataMismatch,
-        ExportsMissing,
-    }
-
-    #[derive(Deserialize, Serialize)]
-    #[serde(rename_all = "camelCase", deny_unknown_fields)]
-    pub(crate) struct ModuleDiagnostic {
-        reason: FailureReason,
-        module_id: Option<String>,
-        attempt: u8,
-        elapsed_ms: u32,
-        observed_at: u64,
-        status: Option<u16>,
-        trace_id: Option<uuid::Uuid>,
-    }
-
-    impl ModuleDiagnostic {
-        fn valid(&self) -> bool {
-            (1..=2).contains(&self.attempt)
-                && self.elapsed_ms <= 60_000
-                && self.status.is_none_or(|code| (100..=599).contains(&code))
-                && self.module_id.as_deref().is_none_or(|id| {
-                    id.len() <= 64
-                        && id.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
-                        && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-                })
-        }
-    }
-
-    fn append_at(base: &Path, event: &ModuleDiagnostic) -> Result<(), String> {
-        let _guard = LOG_LOCK.lock().map_err(|_| "module diagnostic log lock poisoned")?;
-        let directory = private::Directory::open(base, false)?;
-        if let Some(file) = directory.open_file(LOG_NAME)? {
-            let size = file.metadata().map_err(|e| e.to_string())?.len();
-            drop(file);
-            if size >= MAX_LOG_BYTES {
-                std::fs::rename(base.join(LOG_NAME), base.join(format!("{LOG_NAME}.1")))
-                    .or_else(|error| {
-                        // Windows rename cannot replace an existing destination.
-                        if cfg!(windows) && error.kind() == std::io::ErrorKind::AlreadyExists {
-                            std::fs::remove_file(base.join(format!("{LOG_NAME}.1")))?;
-                            std::fs::rename(base.join(LOG_NAME), base.join(format!("{LOG_NAME}.1")))
-                        } else {
-                            Err(error)
-                        }
-                    }).map_err(|e| e.to_string())?;
-            }
-        }
-        let mut file = directory.create_file(LOG_NAME, false)?;
-        file.seek(SeekFrom::End(0)).map_err(|e| e.to_string())?;
-        let entry = serde_json::json!({ "receivedAt": chrono::Utc::now(), "moduleLoad": event });
-        writeln!(file, "{entry}").map_err(|e| e.to_string())
-    }
-
-    pub(crate) async fn record(
-        headers: HeaderMap,
-        Json(event): Json<ModuleDiagnostic>,
-    ) -> axum::response::Response {
-        use axum::response::IntoResponse;
-        if headers.get(ORIGIN).and_then(|value| value.to_str().ok())
-            != Some(crate::platform_url().trim_end_matches('/'))
-        {
-            return crate::api_error(StatusCode::FORBIDDEN, 1003, "模块诊断仅接受平台同源请求");
-        }
-        if !event.valid() {
-            return crate::api_error(StatusCode::BAD_REQUEST, 1001, "模块诊断字段无效");
-        }
-        let result = tokio::task::spawn_blocking(move || {
-            let base = private::national_data_dir(genesis::core_const::CHAIN_ID)?;
-            append_at(&base, &event)
-        }).await.map_err(|e| e.to_string()).and_then(|result| result);
-        match result {
-            Ok(()) => StatusCode::NO_CONTENT.into_response(),
-            Err(error) => {
-                tracing::warn!(%error, "write module diagnostic log failed");
-                crate::api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, "模块诊断日志写入失败")
-            }
-        }
-    }
-
-    #[cfg(test)]
-    mod tests {
-        use super::*;
-
-        #[test]
-        fn module_diagnostics_are_structured_and_reject_fields_outside_the_contract() {
-            let path = std::env::temp_dir().join(format!("onstate-module-log-{}", uuid::Uuid::new_v4()));
-            std::fs::create_dir(&path).unwrap();
-            let path = std::fs::canonicalize(path).unwrap();
-            let result = (|| {
-                let event: ModuleDiagnostic = serde_json::from_value(serde_json::json!({
-                    "moduleId":"registry","reason":"script_timeout","attempt":1,
-                    "elapsedMs":15000,"observedAt":1700000000000_u64
-                })).unwrap();
-                assert!(event.valid());
-                append_at(&path, &event).unwrap();
-                append_at(&path, &event).unwrap();
-                let log = std::fs::read_to_string(path.join(LOG_NAME)).unwrap();
-                let entries: Vec<serde_json::Value> = log.lines()
-                    .map(|line| serde_json::from_str(line).unwrap()).collect();
-                assert_eq!(entries.len(), 2);
-                assert_eq!(entries[0]["moduleLoad"]["reason"], "script_timeout");
-                assert_eq!(entries[0]["moduleLoad"]["moduleId"], "registry");
-                let mut invalid = serde_json::to_value(&event).unwrap();
-                invalid["moduleId"] = "../registry".into();
-                assert!(!serde_json::from_value::<ModuleDiagnostic>(invalid).unwrap().valid());
-                let mut extra = serde_json::to_value(&event).unwrap();
-                extra["body"] = "arbitrary text".into();
-                assert!(serde_json::from_value::<ModuleDiagnostic>(extra).is_err());
-            })();
-            std::fs::remove_dir_all(path).unwrap();
-            result
-        }
-    }
-}
 
 pub mod crypto {
     //! 组织业务无关的账户公钥和低层密码学辅助接口。 / Organization business-related account public key and low-level cryptographic auxiliary interface.
@@ -344,13 +196,6 @@ pub(crate) mod security_http {
         response
     }
 
-    pub(crate) fn required_env(key: &str) -> String {
-        match std::env::var(key) {
-            Ok(v) if !v.trim().is_empty() => v.trim().to_string(),
-            _ => panic!("{key} is required and must be non-empty"),
-        }
-    }
-
     pub(crate) fn optional_env(key: &str) -> Option<String> {
         std::env::var(key)
             .ok()
@@ -527,7 +372,7 @@ pub(crate) mod security_http {
     }
 }
 
-pub(crate) mod lan {
+pub mod lan {
     //! 只为宿主选择物理局域网监听地址。同机业务模块继续监听回环地址。 / Only select the physical LAN listening address for the host. The same-machine business module continues to listen to the loop address.
     use std::net::{Ipv4Addr, SocketAddr};
 
@@ -781,51 +626,11 @@ pub(crate) mod lan {
 
     #[cfg(test)]
     mod tests {
-        use super::*;
-
-        fn candidate(medium: Medium, rank: usize, ip: [u8; 4]) -> Candidate {
-            Candidate {
-                medium,
-                priority: (rank, 0),
-                ip: ip.into(),
-            }
-        }
-
-        #[test]
-        fn wired_priority_precedes_wifi_and_uses_system_order() {
-            assert_eq!(
-                select([
-                    candidate(Medium::Wifi, 0, [172, 16, 0, 3]),
-                    candidate(Medium::Ethernet, 4, [192, 168, 0, 4]),
-                    candidate(Medium::Ethernet, 2, [10, 0, 0, 2]),
-                ]),
-                Some(Ipv4Addr::new(10, 0, 0, 2))
-            );
-        }
-
-        #[test]
-        fn only_usable_lan_addresses_are_selected() {
-            assert_eq!(
-                select([
-                    candidate(Medium::Ethernet, 0, [169, 254, 0, 2]),
-                    candidate(Medium::Wifi, 1, [172, 16, 0, 3]),
-                ]),
-                Some(Ipv4Addr::new(172, 16, 0, 3))
-            );
-            assert_eq!(
-                select([
-                    candidate(Medium::Ethernet, 0, [8, 8, 8, 8]),
-                    candidate(Medium::Wifi, 0, [127, 0, 0, 1]),
-                ]),
-                None
-            );
-            // 接口发现已排除 VPN；只有 VPN 或断网时不会产生候选。 / The interface has found that VPN has been excluded; only VPN will not generate candidates when the network is disconnected.
-            assert_eq!(select([]), None);
-        }
+        security_tests!(lan_selection);
     }
 }
 
-pub(crate) mod tls {
+pub mod tls {
     //! 固定局域网入口的公信 HTTPS：标准 ACME、DNS-01、私密文件和证书热加载。 / Public trust HTTPS of fixed LAN entrance: standard ACME, DNS-01, private files and certificate hot loading.
     //! 宿主和模块读取同一份公信证书与服务私钥，只有宿主申请和续期。 / The host and the module read the same public trust certificate and service private key, and only the host applies and renews.
 
@@ -975,7 +780,7 @@ pub(crate) mod tls {
     }
 
     /// 域名所有者在主机执行一次；输入隐藏，不经参数、环境变量、日志或配置文件交付机密。 / The domain name owner executes it once on the host; the input is hidden, and the confidentiality is delivered without parameters, environment variables, logs or configuration files.
-    pub(crate) fn authorize() -> Result<(), String> {
+    pub fn authorize() -> Result<(), String> {
         authorize_in(&tls_dir()?)
     }
 
@@ -997,7 +802,7 @@ pub(crate) mod tls {
     }
 
     /// 公开证书及独立的 private 子目录与节点数据同根。 / Public certificates and independent private subdirectories are rooted in the same root as the node data.
-    pub(crate) fn tls_dir() -> Result<PathBuf, String> {
+    pub fn tls_dir() -> Result<PathBuf, String> {
         if let Some(value) = std::env::var_os("ONSTATE_TLS_DIR").filter(|value| !value.is_empty()) {
             return Ok(PathBuf::from(value));
         }
@@ -1114,7 +919,7 @@ pub(crate) mod tls {
         validate_material_for(crate::PLATFORM_HOST, certificate, &key, roots, now())
     }
 
-    pub(crate) fn host_key_configured() -> Result<bool, String> {
+    pub fn host_key_configured() -> Result<bool, String> {
         let Some(key) = FileVault::new(&tls_dir()?).get(SERVER_KEY)? else {
             return Ok(false);
         };
@@ -1122,7 +927,7 @@ pub(crate) mod tls {
         Ok(true)
     }
 
-    pub(crate) fn import_host_key_from_stdin() -> Result<(), String> {
+    pub fn import_host_key_from_stdin() -> Result<(), String> {
         let mut key = Zeroizing::new(String::new());
         std::io::stdin()
             .lock()
@@ -1580,7 +1385,7 @@ pub(crate) mod tls {
         validate_material_for(&provider.host, certificate, &key, roots, now())
     }
 
-    pub(crate) async fn cancelled(receiver: &mut watch::Receiver<bool>) {
+    pub async fn cancelled(receiver: &mut watch::Receiver<bool>) {
         loop {
             if *receiver.borrow() {
                 return;
@@ -1649,7 +1454,7 @@ pub(crate) mod tls {
     }
 
     /// 有效证书直接使用；宿主在缺少有效公信证书时签发，模块只加载同一份证书。 / Valid certificates are used directly; the host issues a valid certificate when there is no valid certificate, and the module only loads the same certificate.
-    pub(crate) async fn prepare(
+    pub async fn prepare(
         host: bool,
         cancel: watch::Receiver<bool>,
     ) -> Result<RustlsConfig, String> {
@@ -1669,7 +1474,7 @@ pub(crate) mod tls {
     }
 
     /// 宿主后台续期，宿主和模块都轮询公开证书更新并热加载；失败不覆盖当前有效证书。 / The host is renewed in the background, and both the host and the module are polling for the public certificate update and hot loading; failure does not overwrite the current valid certificate.
-    pub(crate) async fn maintain(
+    pub async fn maintain(
         config: RustlsConfig,
         host: bool,
         mut cancel: watch::Receiver<bool>,
@@ -1716,40 +1521,30 @@ pub(crate) mod tls {
         }
     }
 
-    /// 节点从受保护目录获取所在 DNS 区域的授权，模块共用 DNS-01 签发和续期实现。
-    pub struct ApplicationCertificate {
+    /// 完成已选服务域名的公信证书签发、加载和续期。
+    pub struct ServiceCertificate {
         host: String,
         directory: PathBuf,
         vault: FileVault,
         authorization: FileVault,
     }
 
-    const APPLICATION_ZONES: [&str; 2] = ["tuyulove.com", "crcfrcn.com"];
+    pub fn authorize_certificate_directory(directory: &Path) -> Result<(), String> {
+        authorize_in(directory)
+    }
 
-    impl ApplicationCertificate {
-        /// 部署方一次性导入区域级授权，应用启动与续期自动使用。
-        pub fn authorize(data: &Path, zone: &str) -> Result<(), String> {
-            if !data.is_absolute() || !APPLICATION_ZONES.contains(&zone) {
-                return Err("应用办证区域或数据目录无效".into());
-            }
-            authorize_in(&data.join("dns").join(zone))
-        }
+    pub fn certificate_authorization_configured(directory: &Path) -> Result<bool, String> {
+        Ok(FileVault::new(directory).get(AUTHORIZATION)?.is_some())
+    }
 
-        pub fn new(host: &str, directory: &Path, data: &Path) -> Result<Self, String> {
-            let zone = APPLICATION_ZONES.into_iter()
-                .find(|zone| host.strip_suffix(zone).is_some_and(|prefix| prefix.len() > 1 && prefix.ends_with('.')))
-                .ok_or("应用域名没有节点办证区域")?;
+    impl ServiceCertificate {
+        pub fn new(host: &str, directory: &Path, authorization: &Path) -> Result<Self, String> {
             ServerName::try_from(host).map_err(|_| "应用域名声明无效")?;
-            let provisioned = FileVault::new(&data.join("dns").join(zone));
-            let authorization = if zone == "crcfrcn.com" && provisioned.get(AUTHORIZATION)?.is_none() {
-                FileVault::new(&tls_dir()?)
-            } else {
-                provisioned
-            };
             Ok(Self {
-                host: host.into(), directory: directory.into(),
+                host: host.into(),
+                directory: directory.into(),
                 vault: FileVault(directory.join(PRIVATE_DIR), Some(directory.join("key.pem"))),
-                authorization,
+                authorization: FileVault::new(authorization),
             })
         }
 
@@ -1810,80 +1605,23 @@ pub(crate) mod tls {
     }
 }
 
-// 宿主和同机模块只通过统一公信 HTTPS 提供服务；证书任务跟随所属进程退出。 / The host and the same-machine module only provide services through unified public HTTPS; the certificate task exits with the process to which it belongs.
-fn report_startup_error(error: &str) {
-    // 标准输出是本产品公开诊断通道；只交付已去除机密的产品错误。 / The standard output is the public diagnosis channel of this product; only product errors that have been removed from confidentiality are delivered.
-    println!("{}", serde_json::json!({"onstate_error": error}));
-}
-async fn serve_console(
-    listener: std::net::TcpListener,
-    app: axum::Router,
-    config: axum_server::tls_rustls::RustlsConfig,
-    host: bool,
-    stop: tokio::sync::watch::Sender<bool>,
-    mut cancel: tokio::sync::watch::Receiver<bool>,
-) {
-    listener
-        .set_nonblocking(true)
-        .unwrap_or_else(|_| panic!("HTTPS listener nonblocking configuration failed"));
-    let service = app.into_make_service_with_connect_info::<SocketAddr>();
-    let handle = axum_server::Handle::new();
-    let shutdown = handle.clone();
-    let mut renewal = tokio::spawn(crate::tls::maintain(config.clone(), host, cancel.clone()));
-    let signal = tokio::spawn(async move {
-        crate::tls::cancelled(&mut cancel).await;
-        shutdown.graceful_shutdown(Some(std::time::Duration::from_secs(10)));
-    });
-    let server = axum_server::from_tcp_rustls(listener, config)
-        .unwrap_or_else(|error| panic!("HTTPS listener failed: {error}"))
-        .handle(handle.clone())
-        .serve(service);
-    tokio::pin!(server);
-    // 预留 TCP 端口不代表 HTTPS 就绪；只在证书、数据库、模块及监听都就绪后回传地址。 / Reserving the TCP port does not mean that HTTPS is ready; the address is only sent back after the certificate, database, module and listening are ready.
-    let mut report_address = host && std::env::var_os("ONSTATE_PARENT_PIPE").is_some();
-    let result = loop {
-        tokio::select! {
-            result = &mut server => break result.map_err(|_| "链上中国 HTTPS 服务异常退出".to_string()),
-            result = &mut renewal => {
-                handle.graceful_shutdown(Some(std::time::Duration::from_secs(10)));
-                let _ = server.await;
-                break result.unwrap_or_else(|_| Err("HTTPS 证书管理任务异常退出".into()));
-            }
-            address = handle.listening(), if report_address => {
-                report_address = false;
-                if let Some(address) = address {
-                    println!("{}", serde_json::json!({"onstate_listening": address}));
-                }
-            }
-        }
-    };
-    let _ = stop.send(true);
-    if !renewal.is_finished() {
-        let _ = renewal.await;
-    }
-    signal.abort();
-    if let Err(error) = result {
-        report_startup_error(&error);
-    }
-}
-
 /// 父管道先接收节点的模块请求，EOF 在初始化与运行阶段都触发关闭。
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ModuleUpdate {
-    module: String,
-    version: String,
-    request: String,
+pub struct ModuleUpdate {
+    pub module: String,
+    pub version: String,
+    pub request: String,
 }
 
 #[derive(serde::Deserialize)]
 #[serde(deny_unknown_fields)]
-pub(crate) struct ModuleStart {
-    module: String,
-    request: String,
+pub struct ModuleStart {
+    pub module: String,
+    pub request: String,
 }
 
-pub(crate) enum ModuleRequest {
+pub enum ModuleRequest {
     Start(ModuleStart),
     Update(ModuleUpdate),
 }
@@ -1909,7 +1647,7 @@ impl ModuleRequest {
     }
 }
 
-pub(crate) fn parent_shutdown(
+pub fn parent_shutdown(
     requests: Option<tokio::sync::mpsc::Sender<ModuleRequest>>,
 ) -> tokio::sync::watch::Receiver<bool> {
     let (sender, receiver) = tokio::sync::watch::channel(false);
@@ -1940,51 +1678,8 @@ pub(crate) fn parent_shutdown(
     receiver
 }
 
-async fn start_requested(
-    mut requests: tokio::sync::mpsc::Receiver<ModuleRequest>,
-    catalog: Arc<modules::ModuleCatalog>,
-    database_url: String,
-    mut stop: tokio::sync::watch::Receiver<bool>,
-) {
-    let mut starts = tokio::task::JoinSet::new();
-    loop {
-        tokio::select! {
-            biased;
-            _ = crate::tls::cancelled(&mut stop) => break,
-            Some(result) = starts.join_next(), if !starts.is_empty() => {
-                if let Err(error) = result {
-                    tracing::error!(%error, "module startup task failed");
-                }
-            }
-            request = requests.recv() => {
-                let Some(request) = request else { break; };
-                let (catalog, database_url) = (catalog.clone(), database_url.clone());
-                starts.spawn(async move {
-                    match request {
-                        ModuleRequest::Start(start) => {
-                            let failure = catalog.start(&start.module, &database_url).await.err()
-                                .map(|error| serde_json::json!({"stage": error.stage, "reason": error.reason}));
-                            println!("{}", serde_json::json!({
-                                "onstate_module": start.module, "request": start.request, "failure": failure,
-                            }));
-                        }
-                        ModuleRequest::Update(update) => {
-                            let error = catalog.replace(&update.module, &update.version, &database_url).await
-                                .err().map(|error| error.chars().filter(|c| !c.is_control()).take(512).collect::<String>());
-                            println!("{}", serde_json::json!({
-                                "onstate_update": update.request, "error": error,
-                            }));
-                        }
-                    }
-                });
-            }
-        }
-    }
-    starts.shutdown().await;
-}
-
 /// Ctrl-C/SIGTERM与父管道共用关闭路径；失去独立启动的发送端不等于父进程退出。 / Ctrl-C/SIGTERM shares the closing path with the parent pipeline; losing the sender of independent startup does not mean that the parent process exits.
-pub(crate) async fn shutdown_signal(mut parent: tokio::sync::watch::Receiver<bool>) {
+pub async fn shutdown_signal(mut parent: tokio::sync::watch::Receiver<bool>) {
     let parent_exit = async move {
         loop {
             if *parent.borrow() {
@@ -2011,236 +1706,7 @@ pub(crate) async fn shutdown_signal(mut parent: tokio::sync::watch::Receiver<boo
 // 全局 rate limiter 防滥用,凭证签名本身就是反伪造保护。 / Global rate limiter prevents abuse, and the voucher signature itself is anti-counterfeiting protection.
 
 /// 宿主管理公共资源；模块只接入已有数据库并运行自己的业务。 / The host manages public resources; the module only accesses the existing database and runs its own business.
-pub fn serve_modules(
-    local: Option<Arc<dyn modules::model::ModuleBusiness>>,
-    product_routes: fn() -> Vec<modules::model::ModuleRoute>,
-) {
-    if std::env::args().nth(1).as_deref() == Some("--describe") {
-        let value = match &local {
-            Some(module) => serde_json::to_value(module.describe()),
-            None => serde_json::to_value(serde_json::json!({
-                "id":"platform", "interface_version":modules::model::MODULE_INTERFACE_VERSION,
-                "module_directory":modules::module_directory().unwrap_or_else(|e| panic!("{e}")),
-                "deployment": { "host": PLATFORM_HOST, "port": PLATFORM_PORT, "url": platform_url() }
-            })),
-        }
-        .unwrap_or_else(|e| panic!("describe backend failed: {e}"));
-        println!("{value}");
-        return;
-    }
-    disable_core_dumps();
-    if local.is_none() {
-        let operation = match std::env::args().nth(1).as_deref() {
-            Some("tls-key-status") => Some(crate::tls::host_key_configured().map(|configured| {
-                println!("{}", if configured { "configured" } else { "missing" });
-            })),
-            Some("import-tls-key") if std::env::args().len() == 2 => {
-                Some(crate::tls::import_host_key_from_stdin())
-            }
-            Some("import-tls-key") => Some(Err("HTTPS 私钥只接受标准输入".into())),
-            _ => None,
-        };
-        if let Some(result) = operation {
-            if let Err(error) = result {
-                eprintln!("{error}");
-                std::process::exit(1);
-            }
-            return;
-        }
-    }
-    if local.is_none() && std::env::args().nth(1).as_deref() == Some("authorize-tls") {
-        if std::env::args().len() != 2 {
-            eprintln!("办证授权只接受主机终端隐藏输入，禁止通过命令参数传递");
-            std::process::exit(1);
-        }
-        crate::tls::authorize().unwrap_or_else(|error| {
-            eprintln!("{error}");
-            std::process::exit(1)
-        });
-        return;
-    }
-    tracing_subscriber::fmt()
-        .with_env_filter("info")
-        .with_target(false)
-        .compact()
-        .with_writer(std::io::stderr)
-        .init();
-    let command = parse_backend_command();
-    let is_host = local.is_none();
-    let (requests, module_requests) = (is_host && std::env::var_os("ONSTATE_PARENT_PIPE").is_some())
-        .then(|| tokio::sync::mpsc::channel(16))
-        .map_or((None, None), |(send, receive)| (Some(send), Some(receive)));
-    let parent = parent_shutdown(requests);
-    let runtime = tokio::runtime::Builder::new_multi_thread()
-        .enable_all()
-        .build()
-        .unwrap_or_else(|e| panic!("build tokio runtime failed: {e}"));
-    let (stop, cancel) = tokio::sync::watch::channel(false);
-    let signal_sender = stop.clone();
-    let signal_parent = parent.clone();
-    runtime.spawn(async move {
-        shutdown_signal(signal_parent).await;
-        let _ = signal_sender.send(true);
-    });
-    // 先选择并绑定监听地址，再准备证书；启动失败不初始化数据库或链任务。 / Select and bind the listening address first, and then prepare the certificate; if the startup fails, the database or chain task will not be initialized.
-    let listener = if matches!(command, BackendCommand::Serve) {
-        let address = if is_host && std::env::var_os("ONSTATE_PARENT_PIPE").is_some() {
-            SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, 0))
-        } else if is_host {
-            lan::listen_address(PLATFORM_PORT).unwrap_or_else(|error| {
-                report_startup_error(&error);
-                std::process::exit(1)
-            })
-        } else {
-            let address: SocketAddr = required_env("ONSTATE_MODULE_BIND")
-                .parse()
-                .unwrap_or_else(|_| panic!("invalid module bind"));
-            assert!(
-                address.ip().is_loopback(),
-                "module listener must be loopback"
-            );
-            address
-        };
-        let listener = std::net::TcpListener::bind(address).unwrap_or_else(|error| {
-            let detail = match error.kind() {
-                std::io::ErrorKind::AddrInUse => format!("链上中国监听地址 {address} 已被占用"),
-                std::io::ErrorKind::AddrNotAvailable => {
-                    format!("链上中国监听地址 {address} 已不可用，请检查网络后重试")
-                }
-                _ => format!("无法监听链上中国地址 {address}：{}", error.kind()),
-            };
-            report_startup_error(&detail);
-            std::process::exit(1)
-        });
-        Some(listener)
-    } else {
-        None
-    };
-    let tls_config = if listener.is_some() {
-        match runtime.block_on(crate::tls::prepare(is_host, cancel.clone())) {
-            Ok(config) => Some(config),
-            Err(error) => {
-                if *cancel.borrow() {
-                    return;
-                }
-                report_startup_error(&error);
-                std::process::exit(1)
-            }
-        }
-    } else {
-        None
-    };
-
-    let database_url = required_env("DATABASE_URL");
-    if database_url
-        .to_ascii_lowercase()
-        .contains("sslmode=disable")
-    {
-        panic!("DATABASE_URL must not use sslmode=disable");
-    }
-    let db_is_local =
-        database_url_targets_local_host_only(&database_url).unwrap_or_else(|e| panic!("{e}"));
-    if !db_is_local {
-        panic!("工作台只允许访问本机节点管理的 PostgreSQL 实例");
-    }
-    let db = Db::open(&database_url).unwrap_or_else(|e| panic!("init database failed: {e}"));
-    let catalog = Arc::new(modules::ModuleCatalog::new(local.clone()));
-    let state = AppState {
-        db,
-        rate_limiter: Arc::new(LocalRateLimiter::new()),
-        modules: catalog,
-    };
-    if *parent.borrow() {
-        return;
-    }
-    if is_host && matches!(command, BackendCommand::AuditChainCatalog) {
-        modules::run_module_command("registry", "audit-chain-catalog", &database_url)
-            .unwrap_or_else(|e| panic!("{e}"));
-        return;
-    }
-    if run_gov_chain_projection_command(&state, command) {
-        return;
-    }
-    init_chain_genesis_hash_blocking()
-        .unwrap_or_else(|e| panic!("init chain genesis hash failed: {e}"));
-    if is_host {
-        let frontend = std::path::PathBuf::from(required_env("ONSTATE_FRONTEND_DIST"));
-        if !frontend.is_absolute() || !frontend.join("index.html").is_file() {
-            panic!("链上中国宿主缺少明确的前端发布目录");
-        }
-        // 首次启动无需等管理员登录。公开索引只使用创世联邦注册局的 registry 库。
-        state.db.public_index().unwrap_or_else(|e| panic!("联邦注册局公开索引初始化失败: {e}"));
-        if std::env::var("ONSTATE_GOV_CHAIN_AUDIT")
-            .map(|v| v != "0")
-            .unwrap_or(true)
-        {
-            crate::audit_runtime::catalog::startup_sample_audit_blocking()
-                .unwrap_or_else(|e| panic!("创世机构目录链上对账失败(fail-closed): {e}"));
-        } else {
-            warn!("ONSTATE_GOV_CHAIN_AUDIT=0,已跳过创世机构目录链上对账(仅限开发)");
-        }
-    }
-    if *parent.borrow() {
-        return;
-    }
-    runtime.block_on(async {
-        if is_host {
-            let reserved = platform_routes()
-                .into_iter().chain(product_routes())
-                .map(|r| r.description)
-                .collect::<Vec<_>>();
-            let stopped = tokio::select! {
-                biased;
-                _ = shutdown_signal(parent.clone()) => true,
-                result = async {
-                    state.modules.discover(&reserved).await?;
-                    if module_requests.is_none() {
-                        state.modules.start_installed(&database_url).await;
-                    }
-                    Ok::<(), String>(())
-                } => {
-                    result.unwrap_or_else(|e| panic!("module discovery failed: {e}"));
-                    false
-                }
-            };
-            if stopped {
-                while let Err(error) = state.modules.stop_all() {
-                    tracing::error!(%error, "modules still stopping");
-                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                }
-                return;
-            }
-        }
-        if let Some(module) = &local { module.start_service(); }
-        tokio::spawn(institution_workers(state.clone()));
-        let app = http::assemble_routes(state.clone(), product_routes());
-        let activation = module_requests.map(|requests| {
-            tokio::spawn(start_requested(requests, state.modules.clone(), database_url, cancel.clone()))
-        });
-        serve_console(
-            listener.expect("服务命令必须持有监听"),
-            app,
-            tls_config.expect("服务命令必须准备公信证书"),
-            is_host,
-            stop,
-            cancel,
-        )
-        .await;
-        if let Some(activation) = activation {
-            let _ = activation.await;
-        }
-        // 没有确认子模块退出就不退出宿主；节点超时只返回失败，不能误报可替换文件。 / If the submodule exits without confirmation, it will not exit the host; the node timeout will only return failure and cannot misreport the replaceable file.
-        while let Err(error) = state.modules.stop_all() {
-            tracing::error!(%error, "modules still stopping");
-            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-        }
-    });
-    // 后台任务清理期间保留数据库连接池，最后由同步线程释放。 / The database connection pool is retained during the background task cleaning, and finally released by the synchronous thread.
-    drop(runtime);
-    drop(state);
-}
-
-pub(crate) fn disable_core_dumps() {
+pub fn disable_core_dumps() {
     #[cfg(unix)]
     {
         let limit = libc::rlimit {
@@ -2258,292 +1724,5 @@ pub(crate) fn disable_core_dumps() {
                 "failed to disable core dumps"
             );
         }
-    }
-}
-
-#[derive(Debug, Clone)]
-pub(crate) enum BackendCommand {
-    Serve,
-    SyncGov,
-    PurgeLegacyCid {
-        dry_run: bool,
-    },
-    PurgeOrphanInstitutions {
-        dry_run: bool,
-        backup_path: Option<String>,
-    },
-    /// 创世机构目录全量链上双向比对(部署验收,注册与创世目录)。 / Two-way comparison on the full chain of Genesis institution catalog (deployment acceptance, registration and Genesis catalog).
-    AuditChainCatalog,
-}
-
-pub(crate) fn parse_backend_command() -> BackendCommand {
-    let args = std::env::args().skip(1).collect::<Vec<_>>();
-    let Some(command) = args.first().map(String::as_str) else {
-        return BackendCommand::Serve;
-    };
-    match command {
-        "serve" => BackendCommand::Serve,
-        "sync-gov" => BackendCommand::SyncGov,
-        "audit-chain-catalog" => BackendCommand::AuditChainCatalog,
-        "purge-legacy-cid" => BackendCommand::PurgeLegacyCid {
-            dry_run: args.iter().any(|arg| arg == "--dry-run"),
-        },
-        "purge-orphan-institutions" => {
-            // 默认 dry-run(只回报不删);必须显式 --apply 才落库,--apply 与 / Default dry-run (only return without deletion); must be explicitly --apply to be dropped into the library,--apply and
-            // --dry-run 同时出现按 dry-run 处理(更安全)。--backup <path> 可覆盖默认备份文件名。 / --Dry-run is processed by dry-run at the same time (more secure). --backup <path> can override the default backup file name.
-            let apply = args.iter().any(|arg| arg == "--apply");
-            let dry_run = !apply || args.iter().any(|arg| arg == "--dry-run");
-            BackendCommand::PurgeOrphanInstitutions {
-                dry_run,
-                backup_path: parse_cli_option(&args, "--backup"),
-            }
-        }
-        other => panic!("unknown onstate command: {other}"),
-    }
-}
-
-fn parse_cli_option(args: &[String], name: &str) -> Option<String> {
-    args.windows(2)
-        .find(|pair| pair[0] == name)
-        .map(|pair| pair[1].trim().to_string())
-        .filter(|v| !v.is_empty())
-}
-
-
-pub(crate) fn run_purge_legacy_cid(state: &AppState, dry_run: bool) {
-    let report = state
-        .db
-        .purge_legacy_cid_rows(dry_run)
-        .unwrap_or_else(|e| panic!("purge-legacy-cid failed: {e}"));
-    let per_table = report
-        .per_table_deleted
-        .iter()
-        .map(|(table, count)| format!("{table}={count}"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    info!(
-        dry_run = report.dry_run,
-        legacy_count = report.legacy_count,
-        private_permanently_deleted = report.private_count,
-        citizen_permanently_deleted = report.citizen_count,
-        per_table = %per_table,
-        "cid legacy purge finished"
-    );
-    if report.dry_run {
-        info!("purge-legacy-cid dry-run: no rows changed; re-run without --dry-run to apply");
-        return;
-    }
-    if report.legacy_count == 0 {
-        info!("purge-legacy-cid: no legacy cid rows; skip chain projection sync");
-        return;
-    }
-    if report.private_count > 0 || report.citizen_count > 0 {
-        warn!(
-            private_permanently_deleted = report.private_count,
-            citizen_permanently_deleted = report.citizen_count,
-            "purge-legacy-cid removed user-created PRIVATE/CITIZEN rows; they must be re-created/re-bound to get new-scheme cid"
-        );
-    }
-    init_chain_genesis_hash_blocking()
-        .unwrap_or_else(|e| panic!("purge-legacy-cid init chain genesis hash failed: {e}"));
-    let projection = crate::indexer::db::government::sync_gov_chain_projection_blocking(&state.db)
-        .unwrap_or_else(|e| panic!("purge-legacy-cid chain projection sync failed: {e}"));
-    log_gov_projection_report("purge-legacy-cid", &projection);
-}
-
-// 一条孤儿机构记录(subjects 行 town_code 指向 china.sqlite 已退役/不存在的镇)。 / An orphanage record (subjects line town_code points to china.sqlite retired/non-existent town).
-// 清理孤儿机构 CLI。 / Clean up the orphanage CLI.
-// `purge-orphan-institutions [--dry-run|--apply] [--backup <path>]`,默认 dry-run。 / `purge-orphan-institutions [--dry-run|--apply] [--backup <path>]`, default dry-run.
-// 孤儿 = subjects.town_code 非空 + (province_code,city_code,town_code) 不在 china.sqlite 内存树。 / Orphan = subjects.town_code non-empty + (province_code,city_code,town_code) is not in the china.sqlite memory tree.
-//   - dry-run:只打印孤儿清单(onstate/town/town_code/category/institution_code/原因)+ 总数, / - dry-run: Only print the orphan list (onstate/town/town_code/category/institution_code/reason) + the total number,
-//     供人工核对无一命中冻结常量号(储委会/部委)。 / For manual verification of no hit frozen constant number (preservation committee/ministry).
-//   - apply:先把待删行导出到 purge_orphan_backup_<...>.sql(删除唯一回滚保证), / - apply: First export the line to be deleted to purge_orphan_backup_<... >.sql (delete the unique rollback guarantee),
-//     再逐省单事务级联删(accounts→docs→audit→gov|private→ids→subjects)。 / Then delete the accounts→docs→audit→gov|private→ids→subjects.
-// 红线:绝不动 cid_number;绝不删空 town_code 行(已在扫描层白名单过滤);不碰号生成/链/省市码。 / Red line: never move cid_number; never delete the empty town_code line (it has been filtered in the white list of the scanning layer); do not touch the number to generate/chain/provincial city code.
-pub(crate) fn run_purge_orphan_institutions(state: &AppState, dry_run: bool, backup_path: Option<&str>) {
-    let orphans = state
-        .db
-        .scan_orphan_institutions()
-        .unwrap_or_else(|e| panic!("purge-orphan-institutions scan failed: {e}"));
-
-    if orphans.is_empty() {
-        info!(
-            dry_run,
-            "purge-orphan-institutions: no orphan institutions found; nothing to do"
-        );
-        return;
-    }
-
-    // 打印孤儿清单(dry-run 与 apply 都先打,apply 时即删除前留痕)。 / Print the orphan list (dry-run and apply are typed first, and leave a mark before deleting when applying).
-    for o in &orphans {
-        info!(
-            cid_number = %o.cid_number,
-            kind = %o.kind,
-            province_code = %o.province_code,
-            city_code = %o.city_code,
-            town_code = %o.town_code,
-            town_name = %o.town_name,
-            category = %o.category,
-            institution_code = %o.institution_code,
-            reason = "town (province_code,city_code,town_code) not found in china.sqlite (retired/reused town code)",
-            "orphan institution"
-        );
-    }
-    info!(
-        dry_run,
-        orphan_total = orphans.len(),
-        "purge-orphan-institutions scan finished"
-    );
-
-    if dry_run {
-        info!(
-            "purge-orphan-institutions dry-run: no rows changed; review the list above (verify no frozen-constant cid e.g. reserve-committee/ministry is hit) then re-run with --apply to delete"
-        );
-        return;
-    }
-
-    // 按省分组 + 按 kind 拆 gov/private,供逐省事务级联删与备份导出复用。 / Group by province + divide gov/private by kind, for provincial transaction cascal deletion and backup export reuse.
-    let mut gov_by_province: std::collections::BTreeMap<String, Vec<String>> =
-        std::collections::BTreeMap::new();
-    let mut private_by_province: std::collections::BTreeMap<String, Vec<String>> =
-        std::collections::BTreeMap::new();
-    let mut all_by_province: std::collections::BTreeMap<String, Vec<String>> =
-        std::collections::BTreeMap::new();
-    for o in &orphans {
-        all_by_province
-            .entry(o.province_code.clone())
-            .or_default()
-            .push(o.cid_number.clone());
-        match o.kind.as_str() {
-            "PRIVATE" => private_by_province
-                .entry(o.province_code.clone())
-                .or_default()
-                .push(o.cid_number.clone()),
-            // PUBLIC 及其它(默认按公权机构 gov 表处理)。 / PUBLIC and others (defaultly handled according to the gov form of the public authority).
-            _ => gov_by_province
-                .entry(o.province_code.clone())
-                .or_default()
-                .push(o.cid_number.clone()),
-        }
-    }
-
-    // 1. 删除前导出待删行(删除唯一回滚保证)。 / 1. Export the line to be deleted before deleting (delete the unique rollback guarantee).
-    let resolved_backup = backup_path.map(str::to_string).unwrap_or_else(|| {
-        format!(
-            "purge_orphan_backup_{}.sql",
-            Utc::now().format("%Y%m%d%H%M%S")
-        )
-    });
-    state
-        .db
-        .export_orphan_backup(&all_by_province, &resolved_backup)
-        .unwrap_or_else(|e| panic!("purge-orphan-institutions backup failed: {e}"));
-    info!(
-        backup = %resolved_backup,
-        provinces = all_by_province.len(),
-        orphan_total = orphans.len(),
-        "purge-orphan-institutions backup written before delete"
-    );
-
-    // 2. 逐省单事务级联删(禁止跨省一条 SQL)。 / 2. Provincial single transaction casced deletion (cross-provincial one SQL is prohibited).
-    let mut deleted_total: u64 = 0;
-    for province in all_by_province.keys() {
-        let gov_cids = gov_by_province.get(province).cloned().unwrap_or_default();
-        let private_cids = private_by_province
-            .get(province)
-            .cloned()
-            .unwrap_or_default();
-        let deleted = state
-            .db
-            .delete_orphan_institutions_by_province(province, &gov_cids, &private_cids)
-            .unwrap_or_else(|e| panic!("purge-orphan-institutions delete failed: {e}"));
-        info!(
-            province_code = %province,
-            gov_deleted = gov_cids.len(),
-            private_deleted = private_cids.len(),
-            subjects_deleted = deleted,
-            "purge-orphan-institutions province purged"
-        );
-        deleted_total += deleted;
-    }
-    warn!(
-        orphan_total = orphans.len(),
-        subjects_deleted = deleted_total,
-        backup = %resolved_backup,
-        "purge-orphan-institutions applied: orphan institutions removed (rollback only via backup file)"
-    );
-}
-
-
-// 后台任务不继承 HTTP task-local；每个机构工作器携带固定的数据库连接。
-async fn institution_workers(state: AppState) {
-    use onpsql::institution::Application;
-    let mut active = std::collections::BTreeSet::new();
-    let modules = match state.modules.local_description() {
-        Some(local) => match Application::from_module(&local.id) {
-            Ok(app) => vec![app],
-            Err(error) => { warn!(%error, "未知工作器模块"); return; }
-        },
-        None => vec![Application::Registry, Application::Courtyard, Application::Judicial, Application::Legislation,
-                     Application::Public],
-    };
-    loop {
-        for &module in &modules {
-            let store = state.db.store.clone();
-            match tokio::task::spawn_blocking(move || store.subjects(module)).await {
-                Ok(Ok(cids)) => {
-                    for cid in cids {
-                        let job = (module.module(), cid.clone());
-                        if active.contains(&job) { continue; }
-                        let db = state.db.clone();
-                        let key = cid.clone();
-                        let Ok(Ok(db)) = tokio::task::spawn_blocking(move || db.worker_database(&key, module)).await else {
-                            warn!("机构数据库工作器暂未就绪");
-                            continue;
-                        };
-                        let mut scoped = state.clone();
-                        scoped.db = db;
-                        if let Some(local) = &scoped.modules.local {
-                            let setup = scoped.clone();
-                            let service = local.clone();
-                            if !matches!(tokio::task::spawn_blocking(move || service.startup(&setup)).await, Ok(Ok(()))) {
-                                warn!("模块主体初始化失败，稍后重试");
-                                continue;
-                            }
-                            local.spawn_workers(&scoped);
-                        } else {
-                            // 全链目录和交易流只由联邦注册局工作器追赶。其余模块只刷新自身绑定。
-                            if matches!(module, Application::Registry)
-                                && cid == genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID
-                            {
-                                let index = scoped.db.clone();
-                                if !matches!(tokio::task::spawn_blocking(move || -> Result<(), String> {
-                                    if !indexer::db::government::chain_projection_matches_current_head_blocking(&index)? {
-                                        let report = indexer::db::government::sync_gov_chain_projection_blocking(&index)?;
-                                        log_gov_projection_report("federal-registry", &report);
-                                    }
-                                    Ok(())
-                                }).await, Ok(Ok(()))) {
-                                    warn!("联邦注册局公开索引尚未就绪，稍后重试");
-                                    continue;
-                                }
-                                tokio::spawn(indexer::indexer_worker(scoped.db.clone()));
-                            }
-                            tokio::spawn(indexer::bound_institution_projection_worker(scoped.db.clone()));
-                            tokio::spawn(authentication::login::revoke_stale_admin_sessions_loop(
-                                scoped.db.clone(),
-                            ));
-                        }
-                        if !matches!(module, Application::CitizenPay) {
-                            tokio::spawn(transactions::handler::recover_chain_sessions_loop(scoped));
-                        }
-                        active.insert(job);
-                    }
-                }
-                Ok(Err(error)) => warn!(%error, "机构数据库工作器目录暂不可用"),
-                Err(error) => warn!(%error, "无法获取主体模块数据库目录"),
-            }
-        }
-        tokio::time::sleep(std::time::Duration::from_secs(5)).await;
     }
 }

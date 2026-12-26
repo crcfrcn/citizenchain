@@ -150,13 +150,81 @@ fn courtyard_immutability(
     Ok(())
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Flow { Presidential, System }
+
+impl Flow {
+    pub(super) fn allows_role(self, role: &str) -> bool {
+        match self {
+            Self::Presidential => matches!(role, "LR" | "PRESIDENT"),
+            Self::System => role == "LR" || role.as_bytes() == ROLE_CODE_SYSTEM_ADMINISTRATOR,
+        }
+    }
+
+    pub(super) fn accepts(self, mode: Option<u8>, own: bool) -> bool {
+        match self {
+            Self::Presidential => mode.is_none() && !own,
+            Self::System => mode == Some(0) && own,
+        }
+    }
+
+    fn validate(self, ctx: &nodeon::authentication::login::AdminAuthContext, decision: &CourtyardDecision)
+        -> Result<(), Response> {
+        if !self.accepts(decision.mode, decision.cid_number == ctx.institution_cid_number) {
+            return Err(input_error("任免决定与当前签署流程不匹配".into()));
+        }
+        if !ctx.roles.iter().any(|role| self.allows_role(&role.code)) {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前岗位无权办理此项任免"));
+        }
+        Ok(())
+    }
+}
+
 async fn courtyard_sign(
     State(state): State<AppState>, headers: HeaderMap, Json(input): Json<CourtyardSign>,
-) -> axum::response::Response {
-    if let Err(error) = courtyard_ctx(&state, &headers).and_then(|_| courtyard_immutability(&state.db, &input.decision)) {
-        return error;
-    }
+) -> Response {
+    sign(Flow::Presidential, state, headers, input).await
+}
+
+async fn system_sign(
+    State(state): State<AppState>, headers: HeaderMap, Json(input): Json<CourtyardSign>,
+) -> Response {
+    sign(Flow::System, state, headers, input).await
+}
+
+async fn sign(flow: Flow, state: AppState, headers: HeaderMap, input: CourtyardSign) -> Response {
+    let checked = (|| {
+        let ctx = courtyard_ctx(&state, &headers)?;
+        flow.validate(&ctx, &input.decision)?;
+        if !flow.allows_role(&input.actor_role_code)
+            || !ctx.roles.iter().any(|role| role.code == input.actor_role_code) {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前会话没有该签署岗位"));
+        }
+        let allowed = match &input.step {
+            CourtyardStep::Review => true,
+            CourtyardStep::Approval { role_code, .. } => flow.allows_role(role_code),
+            CourtyardStep::Verify { proof } => flow.allows_role(&proof.role_code),
+            CourtyardStep::Transaction { approvals } => approvals.iter().all(|proof| flow.allows_role(&proof.role_code)),
+        };
+        if !allowed { return Err(input_error("批准岗位不属于当前签署流程".into())); }
+        courtyard_immutability(&state.db, &input.decision)
+    })();
+    if let Err(error) = checked { return error; }
     if let Err(error) = verify_courtyard_target(&input.decision).await { return error; }
+    if matches!(flow, Flow::System) && matches!(&input.step, CourtyardStep::Review) {
+        let target = &input.decision.cid_number;
+        let check = async {
+            let view = nodeon::chain_runtime::FinalizedChainView::connect().await.map_err(read_error)?;
+            let roster = configuration_review_at(target, &view).await.map_err(read_error)?
+                .ok_or_else(|| input_error("本机构没有可用的任免联署名册".into()))?;
+            if roster.signers.iter().filter(|signer| signer.role_code.as_bytes() == ROLE_CODE_SYSTEM_ADMINISTRATOR).count()
+                < entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS {
+                return Err(input_error("本机构有效系统管理员不足两人".into()));
+            }
+            Ok(())
+        }.await;
+        if let Err(error) = check { return error; }
+    }
     let details = match &input.step {
         CourtyardStep::Transaction { approvals } => Some(serde_json::json!({
             "decisionId":input.decision.id,"body":input.decision,"approvals":approvals
@@ -193,10 +261,23 @@ fn approvals_contain(previous: &serde_json::Value, current: &serde_json::Value) 
 // 首签只写任免决定。签名服务器复核与数据库写入是两个步骤，条件写入负责排除并发覆盖。
 async fn courtyard_save(
     State(state): State<AppState>, headers: HeaderMap, Json(input): Json<CourtyardSave>,
-) -> axum::response::Response {
-    use axum::response::IntoResponse;
+) -> Response {
+    save(Flow::Presidential, state, headers, input).await
+}
+
+async fn system_save(
+    State(state): State<AppState>, headers: HeaderMap, Json(input): Json<CourtyardSave>,
+) -> Response {
+    save(Flow::System, state, headers, input).await
+}
+
+async fn save(flow: Flow, state: AppState, headers: HeaderMap, input: CourtyardSave) -> Response {
     let result = async {
         let ctx = courtyard_ctx(&state, &headers)?;
+        flow.validate(&ctx, &input.decision)?;
+        if input.approvals.iter().any(|proof| !flow.allows_role(&proof.role_code)) {
+            return Err(input_error("批准岗位不属于当前签署流程".into()));
+        }
         let id = input.decision.id.to_string();
         let body = serde_json::to_value(&input.decision).map_err(|error| input_error(error.to_string()))?;
         let approvals = serde_json::to_value(&input.approvals).map_err(|error| input_error(error.to_string()))?;
@@ -231,6 +312,7 @@ async fn courtyard_save(
                 || session.context["module"].get("decisionId").and_then(serde_json::Value::as_str) != Some(id.as_str())
                 || session.context["module"].get("body").is_none_or(|expected| expected != &body)
                 || session.context["module"].get("approvals").is_none_or(|expected| expected != &approvals)
+                || !bound_call_matches(body.get("mode"), &session.call_data)
                 || submission.account_id != session.account_id {
                 return Err(input_error("交易签名请求与任免决定不匹配".into()));
             }
@@ -243,11 +325,8 @@ async fn courtyard_save(
         }
         if existing_request.is_none() {
             // 保存首签只锁定已核验的决定。提交交易仍要求发起岗位本人签名。
-            let actor = ctx.roles.iter().find(|role| match input.decision.mode {
-                Some(1) => role.code.as_bytes() == ROLE_CODE_SYSTEM_ADMINISTRATOR,
-                Some(0) => role.code == "LR" || role.code.as_bytes() == ROLE_CODE_SYSTEM_ADMINISTRATOR,
-                _ => matches!(role.code.as_str(), "LR" | "PRESIDENT"),
-            }).ok_or_else(|| input_error("当前岗位不能保存该任免决定".into()))?;
+            let actor = ctx.roles.iter().find(|role| flow.allows_role(&role.code))
+                .ok_or_else(|| input_error("当前岗位不能保存该任免决定".into()))?;
             for proof in &input.approvals {
                 let signing = ConfigurationSigning::Verify {
                     role_code: proof.role_code.clone(), person_cid: proof.person_cid.clone(),
@@ -299,13 +378,14 @@ pub(super) fn appointment_role_choices(roles: &[GovernanceRole], own: bool) -> V
 
 pub(super) async fn target_roles(
     view: &nodeon::chain_runtime::FinalizedChainView, target: &str, own: bool,
+    specialized: Option<&nodeon::institutions::SpecializedRolePolicy>,
 ) -> Result<Vec<GovernanceRole>, Response> {
     let code = genesis::cid::code::institution_code_from_cid_number(target)
         .and_then(|code| genesis::cid::code::institution_code_text(&code))
         .ok_or_else(|| input_error("目标机构 CID 无效".into()))?;
     let identity = nodeon::chain_runtime::identity_from_binding_parts(code, Some(target)).map_err(input_error)?;
     // 固定目录包含尚未补任的系统管理员岗位；目录只提供候选，不授予任免权。
-    let data = fetch_governance_state(&identity).await.map_err(read_error)?;
+    let data = fetch_governance_state(&identity, specialized).await.map_err(read_error)?;
     if data.block_hash != format!("0x{}", hex::encode(view.hash())) {
         return Err(api_error(StatusCode::CONFLICT, 1001, "链上状态已变化，请重新选择机构"));
     }
@@ -318,8 +398,20 @@ struct CourtyardLookup { account: Option<String>, target: Option<String>, query:
 async fn courtyard_lookup(
     State(state): State<AppState>, headers: HeaderMap, axum::extract::Query(input): axum::extract::Query<CourtyardLookup>,
 ) -> axum::response::Response {
+    lookup(Flow::Presidential, state, headers, input).await
+}
+
+async fn system_lookup(
+    State(state): State<AppState>, headers: HeaderMap, axum::extract::Query(input): axum::extract::Query<CourtyardLookup>,
+) -> Response {
+    lookup(Flow::System, state, headers, input).await
+}
+
+async fn lookup(flow: Flow, state: AppState, headers: HeaderMap, input: CourtyardLookup) -> Response {
     let result = async {
         let ctx = courtyard_ctx(&state, &headers)?;
+        let role = ctx.roles.iter().find(|role| flow.allows_role(&role.code))
+            .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "当前岗位无权办理此项任免"))?;
         let view = nodeon::chain_runtime::FinalizedChainView::connect().await.map_err(read_error)?;
         if let Some(account) = input.account {
             let value = account.trim();
@@ -339,32 +431,24 @@ async fn courtyard_lookup(
             let name = nodeon::chain_identity::read_candidate_name_at(&view.storage(), &person).await.map_err(read_error)?;
             return Ok(courtyard_json(serde_json::json!({"personCid":person,"familyName":name.0,"givenName":name.1})));
         }
-        let role = ctx.roles.iter().find(|role| matches!(role.code.as_str(),"LR" | "PRESIDENT"));
         let lid = ctx.institution_cid_number.as_bytes();
+        if matches!(flow, Flow::System) {
+            if input.query.is_some() || input.target.as_deref().is_some_and(|target| target.as_bytes() != lid) {
+                return Err(input_error("系统设置只办理本机构任免".into()));
+            }
+            let roles = target_roles(&view, &ctx.institution_cid_number, true, state.modules.specialized_roles()).await?;
+            return Ok(courtyard_json(serde_json::json!({"roles":roles})));
+        }
+        let actor = role;
         let target_review = InstitutionAppointment::Representative(entitybase::InstitutionLegalRepresentativeChange::Clear);
         if let Some(target) = input.target {
-            let own = target.as_bytes() == lid;
-            let mode = if own {
-                let roster = configuration_review_at(&target,&view).await.map_err(read_error)?
-                    .ok_or_else(|| input_error("本机构没有可用的任免联署名册".into()))?;
-                if roster.signers.iter().filter(|signer| signer.role_code.as_bytes() == ROLE_CODE_SYSTEM_ADMINISTRATOR).count()
-                    < entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS {
-                    return Err(input_error("本机构有效系统管理员不足两人".into()));
-                }
-                if roster.signers.iter().any(|signer| signer.role_code == "LR" && signer.person_cid == ctx.person_cid) { Some(0) }
-                else if ctx.roles.iter().any(|role| role.code.as_bytes() == ROLE_CODE_SYSTEM_ADMINISTRATOR) { Some(1) }
-                else { return Err(input_error("当前岗位无权办理本机构系统任免".into())); }
-            } else {
-                let actor = role.ok_or_else(|| input_error("当前岗位不能办理对外任免".into()))?;
-                if appointment_review_at(&view,&ctx,target.as_bytes(),actor.code.as_bytes(),&target_review).await?.is_none() {
-                    return Err(input_error("当前岗位不能任免该机构".into()));
-                }
-                None
-            };
-            let entries = target_roles(&view, &target, own).await?;
-            return Ok(courtyard_json(serde_json::json!({"roles":entries,"mode":mode})));
+            if target.as_bytes() == lid
+                || appointment_review_at(&view,&ctx,target.as_bytes(),actor.code.as_bytes(),&target_review).await?.is_none() {
+                return Err(input_error("当前岗位不能办理该机构的总统任免".into()));
+            }
+            let roles = target_roles(&view, &target, false, state.modules.specialized_roles()).await?;
+            return Ok(courtyard_json(serde_json::json!({"roles":roles})));
         }
-        let actor = role.ok_or_else(|| input_error("当前岗位不能办理对外任免".into()))?;
         let query = input.query.as_deref().unwrap_or("").trim();
         let mut entries = Vec::new();
         let federal = genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
@@ -373,7 +457,7 @@ async fn courtyard_lookup(
             entries.push(serde_json::json!({"cidNumber":federal,"name":"联邦注册局"}));
         }
         if !query.is_empty() {
-            let page = state.db.public_index().and_then(|db| db.list_official_institutions_scope(&[],None,None,query,None,0,40)).map_err(read_error)?;
+            let page = onstate::client::catalog::public_index(&state.db).and_then(|db| db.list_official_institutions_scope(&[],None,None,query,None,0,40)).map_err(read_error)?;
             for row in page.items {
                 if row.cid_number == federal || row.cid_number.as_bytes() == lid
                     || !entitybase::institution::is_federal_government_institution(row.cid_number.as_bytes()) { continue; }
@@ -391,9 +475,13 @@ pub(super) fn routes() -> Vec<nodeon::modules::model::ModuleRoute> {
     use axum::routing::{get, post};
     use nodeon::modules::model::ModuleRoute;
     vec![
-        ModuleRoute::new("admin","/api/admin/courtyard/decisions",&["GET","POST"],get(courtyard_list).post(courtyard_save)),
-        ModuleRoute::new("admin","/api/admin/courtyard/sign",&["POST"],post(courtyard_sign)),
-        ModuleRoute::new("admin","/api/admin/courtyard/lookup",&["GET"],get(courtyard_lookup)),
+        ModuleRoute::new("institution", "/api/onstate/courtyard/presidential-configuration/prepare", &["POST"], post(configuration::prepare)),
+        ModuleRoute::new("institution","/api/onstate/courtyard/decisions",&["GET","POST"],get(courtyard_list).post(courtyard_save)),
+        ModuleRoute::new("institution","/api/onstate/courtyard/sign",&["POST"],post(courtyard_sign)),
+        ModuleRoute::new("institution","/api/onstate/courtyard/lookup",&["GET"],get(courtyard_lookup)),
+        ModuleRoute::new("institution","/api/onstate/courtyard/system/decisions",&["POST"],post(system_save)),
+        ModuleRoute::new("institution","/api/onstate/courtyard/system/sign",&["POST"],post(system_sign)),
+        ModuleRoute::new("institution","/api/onstate/courtyard/system/lookup",&["GET"],get(system_lookup)),
     ]
 }
 
@@ -411,13 +499,28 @@ pub(super) async fn recheck_submit(
     session: &nodeon::transactions::session::ChainSignSession,
 ) -> Result<(), Response> {
     let id = decision_id(session).map_err(input_error)?;
+    let body = &session.context["module"]["body"];
+    // 已绑定的历史决定仍按其原调用复核；新入口只签发总统双签或法代联署。
+    if !bound_call_matches(body.get("mode"), &session.call_data) {
+        return Err(input_error("任免交易调用与签署流程不匹配".into()));
+    }
     let confirmed = state.db.with_client(|conn| appointment::matches_submission(
-        conn, id, &session.request_id, &session.context["module"]["body"], &session.context["module"]["approvals"],
+        conn, id, &session.request_id, body, &session.context["module"]["approvals"],
     )).map_err(read_error)?;
     if !confirmed {
         return Err(api_error(StatusCode::CONFLICT, 1005, "任免决定尚未确认提交"));
     }
-    nodeon::institutions::recheck_appointment(ctx, &session.call_data).await
+    nodeon::institutions::recheck_appointment(state, ctx, &session.call_data).await
+}
+
+pub(super) fn bound_call_matches(mode: Option<&serde_json::Value>, call: &[u8]) -> bool {
+    match mode {
+        None => matches!(call.get(..2), Some([30 | 31, 2])),
+        Some(mode) => match mode.as_u64() {
+            Some(index @ (0 | 1)) => call.starts_with(&[15, index as u8]),
+            _ => false,
+        },
+    }
 }
 
 pub(super) fn record_failure(
@@ -448,4 +551,32 @@ pub(super) fn commit_receipt(
         }
         Ok(None)
     }).map_err(read_error)
+}
+
+pub(super) mod configuration {
+    //! 总统府专用配置签名路由与提交复核。
+    use axum::{Json, extract::State, http::HeaderMap, response::Response};
+    use nodeon::{AppState, authentication::login::AdminAuthContext, institutions::ConfigurationInput};
+    use onstate::access::configuration::PRESIDENTIAL_CONFIGURATION;
+
+    pub(crate) const PURPOSE: &str = PRESIDENTIAL_CONFIGURATION.purpose;
+
+    pub(crate) async fn prepare(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Json(input): Json<ConfigurationInput>,
+    ) -> Response {
+        nodeon::institutions::prepare_external_configuration(
+            state,
+            headers,
+            input,
+            &PRESIDENTIAL_CONFIGURATION,
+        )
+        .await
+    }
+
+    pub(crate) async fn recheck(ctx: &AdminAuthContext, call: &[u8]) -> Result<(), Response> {
+        nodeon::institutions::recheck_external_configuration(ctx, call, &PRESIDENTIAL_CONFIGURATION)
+            .await
+    }
 }

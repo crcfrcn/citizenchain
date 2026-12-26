@@ -89,7 +89,7 @@ export interface HouseRef {
   cidNumber: string;
 }
 
-/** 本机构可发起的提案候选(发起菜单单源自后端 /api/legislation/proposable)。 / Proposal candidates that can be initiated by this institution (the initiation menu comes from the back-end /api/legislation/proposable). */
+/** 本机构可发起的提案候选(发起菜单单源自后端 /api/onstate/legislation/proposable)。 / Proposal candidates that can be initiated by this institution (the initiation menu comes from the back-end /api/onstate/legislation/proposable). */
 export interface ProposableCandidate {
   category: ProposalCategory;
   tier: number;
@@ -282,7 +282,7 @@ export function representativeRuleLabel(rule: number): string {
 
 /** GET 本机构可发起的提案候选(category×tier×voteTypes)。 / GET Proposal candidates (category×tier×voteTypes) that can be launched by this institution. */
 export async function getProposable(auth: AdminAuth): Promise<ProposableCandidate[]> {
-  return adminRequest<ProposableCandidate[]>('/api/legislation/proposable', auth);
+  return adminRequest<ProposableCandidate[]>('/api/onstate/legislation/proposable', auth);
 }
 
 /** GET 本级已生效/在册法律列表(层级由调用方传入，地域取会话)。 / GET This level has taken effect/in the list of registered laws (the level is passed by the caller, and the region takes the session). */
@@ -291,19 +291,19 @@ export async function listLaws(
   tier: number,
 ): Promise<LawView[]> {
   return adminRequest<LawView[]>(
-    `/api/legislation/laws?tier=${tier}`,
+    `/api/onstate/legislation/laws?tier=${tier}`,
     auth,
   );
 }
 
 /** GET 本节点绑定机构层级/辖区的法律(会话派生 scope,前端不传码)。 / GET This node binds the law of the hierarchy/jurisdiction of the institution (sesage derivation scope, front-end does not transmit code). */
 export async function listMyLaws(auth: AdminAuth): Promise<LawView[]> {
-  return adminRequest<LawView[]>('/api/legislation/laws/mine', auth);
+  return adminRequest<LawView[]>('/api/onstate/legislation/laws/mine', auth);
 }
 
 /** GET 单部法律办理端展示版本全文。 / GET single legal processing terminal display version full text. */
 export async function getLaw(auth: AdminAuth, lawId: number): Promise<LawView> {
-  return adminRequest<LawView>(`/api/legislation/laws/${lawId}`, auth);
+  return adminRequest<LawView>(`/api/onstate/legislation/laws/${lawId}`, auth);
 }
 
 /** GET 提案进度只读投影。 / GET the read-only projection of proposal progress. */
@@ -311,7 +311,7 @@ export async function getProposalState(
   auth: AdminAuth,
   proposalId: string,
 ): Promise<LegProposalState> {
-  return adminRequest<LegProposalState>(`/api/legislation/proposals/${proposalId}`, auth);
+  return adminRequest<LegProposalState>(`/api/onstate/legislation/proposals/${proposalId}`, auth);
 }
 
 /** POST 发起法律案，先完成一次Passkey，再返回原统一链签名准备结果。 / POST a legislative proposal, complete one Passkey check first, then return the original unified chain-signing preparation result. */
@@ -319,7 +319,7 @@ export async function proposeLegislation(
   auth: AdminAuth,
   input: ProposeLawInput,
 ): Promise<ChainSignPrepare> {
-  return adminRequest<ChainSignPrepare>('/api/legislation/propose', auth, {
+  return adminRequest<ChainSignPrepare>('/api/onstate/legislation/propose', auth, {
     method: 'POST',
     headers: await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }),
     body: JSON.stringify(input),
@@ -333,7 +333,7 @@ export async function castRepresentativeVote(
   voterRoleCode: string,
   approve: boolean,
 ): Promise<ChainSignPrepare> {
-  return adminRequest<ChainSignPrepare>('/api/legislation/representative-vote', auth, {
+  return adminRequest<ChainSignPrepare>('/api/onstate/legislation/representative-vote', auth, {
     method: 'POST',
     headers: await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }),
     body: JSON.stringify({ proposalId, voterRoleCode, approve }),

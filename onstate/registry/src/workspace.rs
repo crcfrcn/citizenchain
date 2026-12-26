@@ -1,4 +1,4 @@
-//! 启动独立注册局服务并连接平台公共接口。 / Start the independent registry service and connect to the platform public interface.
+//! 注册局进程入口，负责路由、工作台能力、链上回调和本局审计查询。
 
 #[cfg(test)]
 #[macro_use]
@@ -7,11 +7,11 @@ mod test_sources;
 
 use axum::{
     http::StatusCode,
-    routing::{delete, get, post},
+    routing::{delete, get, patch, post},
     Json,
 };
 use nodeon::*;
-use nodeon::{authentication, authorization, modules, transactions};
+use nodeon::{authentication, modules, transactions};
 use std::sync::Arc;
 
 pub(crate) use citizens::model::*;
@@ -29,6 +29,25 @@ pub(crate) mod documents;
 pub(crate) mod institutions;
 
 pub(crate) mod projection;
+
+pub(crate) fn ensure_registry_admin(
+    ctx: &nodeon::authentication::login::AdminAuthContext,
+) -> Result<(), axum::response::Response> {
+    if onstate::access::has_commissioner_role(ctx) {
+        Ok(())
+    } else {
+        Err(api_error(
+            StatusCode::FORBIDDEN,
+            1003,
+            "只有注册局专员可以办理该业务",
+        ))
+    }
+}
+
+#[cfg(test)]
+mod registry_scope_tests {
+    registry_scope_tests!();
+}
 
 pub(crate) mod workspace {
     //! 按机构能力生成注册局工作台分区。 / Generate the workbench subdivision of the registry bureau according to the capacity of the institution.
@@ -119,9 +138,12 @@ pub(crate) mod workspace {
                     preview_security_action(action_type, payload)
                 }
                 AdminActionType::InstitutionCreateAccount
-                | AdminActionType::InstitutionDeleteAccount
-                | AdminActionType::InstitutionDeleteDocument => {
-                    precheck_institution_target_scope_conn(conn, ctx, payload)?;
+                | AdminActionType::InstitutionDeleteAccount => {
+                    precheck_institution_target_scope_conn(conn, &onstate::access::get_visible_scope(ctx), payload)?;
+                    preview_security_action(action_type, payload)
+                }
+                AdminActionType::InstitutionDeleteDocument => {
+                    precheck_institution_target_scope_conn(conn, &onstate::access::registry_business_scope(ctx), payload)?;
                     preview_security_action(action_type, payload)
                 }
                 _ => preview_security_action(action_type, payload),
@@ -142,6 +164,145 @@ pub(crate) mod workspace {
                 ),
             }
         }
+    }
+}
+
+mod audit_log {
+    //! 注册局专员的只读日志，按可见辖区筛选。
+
+    use onpsql::db::SqlConnection;
+    use axum::{
+        extract::{Query, State},
+        http::{HeaderMap, StatusCode},
+        response::IntoResponse,
+        Json,
+    };
+    use chrono::{DateTime, Utc};
+    use serde::{Deserialize, Serialize};
+
+    use nodeon::*;
+
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    #[serde(rename_all = "camelCase")]
+    pub struct AuditLogEntry {
+        pub seq: u64,
+        pub action: String,
+        pub actor_account_id: Option<String>,
+        pub target_cid: Option<String>,
+        #[serde(default)]
+        pub request_id: Option<String>,
+        #[serde(default)]
+        pub actor_ip: Option<String>,
+        pub result: String,
+        /// 审计事实保留原始键和值，前端负责显示。
+        pub detail: serde_json::Value,
+        pub created_at: DateTime<Utc>,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    #[serde(rename_all = "camelCase")]
+    pub struct AuditLogsQuery {
+        pub action: Option<String>,
+        pub actor_account_id: Option<String>,
+        pub target_cid: Option<String>,
+        pub keyword: Option<String>,
+        pub limit: Option<usize>,
+    }
+
+    /// 联邦注册局专员 / 市注册局专员 均可访问审计日志(只读)。 / Federal and Municipal Registry Commissioners can access audit logs (read-only).
+    pub async fn admin_list_audit_logs(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Query(query): Query<AuditLogsQuery>,
+    ) -> impl IntoResponse {
+        let ctx = match require_admin_any(&state, &headers) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        if let Err(resp) = crate::ensure_registry_admin(&ctx) {
+            return resp;
+        }
+
+        let limit = query.limit.unwrap_or(50).clamp(1, 200);
+        let action = query.action.unwrap_or_default().trim().to_uppercase();
+        let actor = query
+            .actor_account_id
+            .unwrap_or_default()
+            .trim()
+            .to_string();
+        if !actor.is_empty() && nodeon::crypto::pubkey::normalize_account_id(&actor).is_none() {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                1001,
+                "actor_account_id must be lowercase 0x plus 64 hexadecimal characters",
+            );
+        }
+        let target_cid = query.target_cid.unwrap_or_default().trim().to_string();
+        let keyword = query.keyword.unwrap_or_default().trim().to_lowercase();
+        let scope = onstate::access::get_visible_scope(&ctx);
+        let province_codes = scope.provinces.iter()
+            .map(|name| nodeon::cid::china::province_code_by_name(name))
+            .collect::<Option<Vec<_>>>();
+        let Some(province_codes) = province_codes.filter(|codes| scope.nationwide || !codes.is_empty()) else {
+            return api_error(StatusCode::FORBIDDEN, 1003, "audit scope unavailable");
+        };
+        let city_code = match (
+            ctx.scope_province_name.as_deref(),
+            ctx.scope_city_name.as_deref(),
+        ) {
+            (Some(province), Some(city)) => nodeon::cid::china::city_code_by_name(province, city),
+            _ => None,
+        };
+        let result = state.db.with_client(move |conn| {
+            let limit_i64 = i64::try_from(limit).map_err(|_| "limit too large".to_string())?;
+            let rows = conn
+                .read_rows(
+                    onpsql::db::sql::audit::ADMIN_LIST_AUDIT_LOGS_SELECT,
+                    &[
+                        &province_codes,
+                        &city_code,
+                        &action,
+                        &actor,
+                        &target_cid,
+                        &keyword,
+                        &limit_i64,
+                        &scope.nationwide,
+                    ],
+                )
+                .map_err(|e| format!("query audit logs failed: {e}"))?;
+            let mut output = Vec::with_capacity(rows.len());
+            for row in rows {
+                let seq: i64 = row.get(0);
+                output.push(AuditLogEntry {
+                    seq: u64::try_from(seq).unwrap_or(0),
+                    action: row.get(1),
+                    actor_account_id: row.get(2),
+                    target_cid: row.get(3),
+                    request_id: None,
+                    actor_ip: None,
+                    result: "SUCCESS".to_string(),
+                    detail: row.get(4),
+                    created_at: row.get(5),
+                });
+            }
+            Ok(output)
+        });
+        let rows = match result {
+            Ok(v) => v,
+            Err(err) => {
+                let message = format!("query audit logs failed: {err}");
+                return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, message.as_str());
+            }
+        };
+
+        Json(ApiResponse {
+            code: 0,
+            message: "ok".to_string(),
+            data: rows,
+        })
+        .into_response()
     }
 }
 
@@ -178,7 +339,6 @@ mod module {
         can_register_institutions: true,
         can_business_write: true,
         view_city_registry: true,
-        view_federal_registry: true,
         ..EMPTY
     };
 
@@ -209,6 +369,7 @@ mod module {
             citizens::occupy::PURPOSE_CITIZEN_REVOKE.into(),
             citizens::occupy::PURPOSE_CITIZEN_IDENTITY_PUSH.into(),
             institutions::registration::PURPOSE.into(),
+            institutions::registration::information::PURPOSE_INSTITUTION_NAMES.into(),
         ]
     }
     fn actions() -> Vec<String> {
@@ -234,162 +395,213 @@ mod module {
         fn routes(&self) -> Vec<ModuleRoute> {
             vec![
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/registry/drill-in-project",
+                    "institution",
+                    "/api/onstate/registry/cid/meta",
+                    &["GET"],
+                    get(crate::address::registration_options::admin_cid_meta),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution",
+                    "/api/onstate/registry/cid/china/cities",
+                    &["GET"],
+                    get(crate::address::registration_options::admin_china_cities),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution",
+                    "/api/onstate/registry/cid/china/towns",
+                    &["GET"],
+                    get(crate::address::registration_options::admin_china_towns),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution",
+                    &onstate::access::registry_write_routes().institution,
+                    &["PATCH"],
+                    patch(institutions::registration::information::update_institution),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution",
+                    "/api/onstate/registry/institutions/{cid_number}/names/prepare",
+                    &["POST"],
+                    post(institutions::registration::information::prepare_institution_names),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution",
+                    &onstate::access::registry_write_routes().documents,
+                    &["GET", "POST"],
+                    get(documents::institution::list_documents)
+                        .post(documents::institution::upload_document)
+                        .layer(nodeon::upload_body_limit()),
+                )
+                .body_limit(nodeon::MAX_REQUEST_BYTES),
+                modules::model::ModuleRoute::new(
+                    "institution",
+                    "/api/onstate/registry/institutions/{cid_number}/docs/{doc_id}/download",
+                    &["GET"],
+                    get(documents::institution::download_document),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution",
+                    &onstate::access::registry_write_routes().document,
+                    &["DELETE"],
+                    delete(documents::institution::delete_document),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution",
+                    "/api/onstate/registry/drill-in-project",
                     &["POST"],
                     post(crate::projection::drill_in_project_city),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/institutions/check-cid-full-name",
+                    "institution",
+                    "/api/onstate/registry/institutions/check-cid-full-name",
                     &["GET"],
                     get(crate::institutions::registration::check_registration_name),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/institutions/registration/person",
+                    "institution",
+                    "/api/onstate/registry/institutions/registration/person",
                     &["GET"],
                     get(crate::institutions::registration::registration_person),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/institutions/search-parents",
+                    "institution",
+                    "/api/onstate/registry/institutions/search-parents",
                     &["GET"],
-                    get(nodeon::institutions::search_parent_institutions),
+                    get(institutions::registration::information::search_parent_institutions),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/institutions/legal-representative/photo",
+                    "institution",
+                    &onstate::access::registry_write_routes().photo,
                     &["POST"],
-                    post(nodeon::institutions::upload_legal_representative_photo).layer(
+                    post(institutions::registration::information::upload_legal_representative_photo).layer(
                         axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024 + 64 * 1024),
                     ),
                 )
                 .body_limit(5 * 1024 * 1024 + 64 * 1024),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/institutions/create",
+                    "institution",
+                    "/api/onstate/registry/institutions/create",
                     &["POST"],
                     post(crate::institutions::registration::create_institution),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/private/sole",
+                    "institution",
+                    "/api/onstate/registry/private/sole",
                     &["GET", "POST"],
                     get(crate::institutions::private::sole::list)
                         .post(crate::institutions::private::sole::create),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/private/partnership",
+                    "institution",
+                    "/api/onstate/registry/private/partnership",
                     &["GET", "POST"],
                     get(crate::institutions::private::partnership::list)
                         .post(crate::institutions::private::partnership::create),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/private/company",
+                    "institution",
+                    "/api/onstate/registry/private/company",
                     &["GET", "POST"],
                     get(crate::institutions::private::company::list)
                         .post(crate::institutions::private::company::create),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/private/corporation",
+                    "institution",
+                    "/api/onstate/registry/private/corporation",
                     &["GET", "POST"],
                     get(crate::institutions::private::corporation::list)
                         .post(crate::institutions::private::corporation::create),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/private/welfare",
+                    "institution",
+                    "/api/onstate/registry/private/welfare",
                     &["GET", "POST"],
                     get(crate::institutions::private::welfare::list)
                         .post(crate::institutions::private::welfare::create),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/private/association",
+                    "institution",
+                    "/api/onstate/registry/private/association",
                     &["GET", "POST"],
                     get(crate::institutions::private::association::list)
                         .post(crate::institutions::private::association::create),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/institutions/list",
+                    "institution",
+                    "/api/onstate/registry/institutions/list",
                     &["GET"],
                     get(crate::institutions::registration::list_institutions),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/institutions/gov",
+                    "institution",
+                    "/api/onstate/registry/institutions/gov",
                     &["GET"],
                     get(crate::institutions::government::handler::list_official_institutions),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/institutions/federal-registry",
+                    "institution",
+                    "/api/onstate/registry/institutions/federal-registry",
                     &["GET"],
-                    get(nodeon::institutions::get_federal_registry),
+                    get(institutions::registration::information::get_federal_registry),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/audit-logs",
+                    "institution",
+                    "/api/onstate/registry/audit-logs",
                     &["GET"],
-                    get(nodeon::audit::admin_list_audit_logs),
+                    get(crate::audit_log::admin_list_audit_logs),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens",
+                    "institution",
+                    "/api/onstate/registry/citizens",
                     &["GET", "POST"],
                     get(crate::citizens::handler::admin_list_citizens)
                         .post(crate::citizens::occupy::prepare_citizen_occupy),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/occupy/submit",
+                    "institution",
+                    "/api/onstate/registry/citizens/occupy/submit",
                     &["POST"],
                     post(crate::citizens::occupy::submit_citizen_occupy),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/rebind/prepare",
+                    "institution",
+                    "/api/onstate/registry/citizens/rebind/prepare",
                     &["POST"],
                     post(crate::citizens::occupy::prepare_citizen_rebind),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/rebind/submit",
+                    "institution",
+                    "/api/onstate/registry/citizens/rebind/submit",
                     &["POST"],
                     post(crate::citizens::occupy::submit_citizen_rebind),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/{cid_number}/binding",
+                    "institution",
+                    "/api/onstate/registry/citizens/{cid_number}/binding",
                     &["GET"],
                     get(crate::citizens::chain_identity::finalized_citizen_binding),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/{cid_number}/edit",
+                    "institution",
+                    "/api/onstate/registry/citizens/{cid_number}/edit",
                     &["POST"],
                     post(crate::citizens::admin_entry::admin_update_citizen),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/{cid_number}/onchain/revoke/prepare",
+                    "institution",
+                    "/api/onstate/registry/citizens/{cid_number}/onchain/revoke/prepare",
                     &["POST"],
                     post(crate::citizens::occupy::prepare_citizen_revoke),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/legal-representatives",
+                    "institution",
+                    "/api/onstate/registry/citizens/legal-representatives",
                     &["GET"],
                     get(crate::citizens::handler::admin_search_legal_representative_citizens),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/{cid_number}/documents",
+                    "institution",
+                    "/api/onstate/registry/citizens/{cid_number}/documents",
                     &["GET", "POST"],
                     get(crate::documents::handler::list_citizen_documents)
                         .post(crate::documents::handler::upload_citizen_document)
@@ -397,50 +609,50 @@ mod module {
                 )
                 .body_limit(nodeon::MAX_REQUEST_BYTES),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/{cid_number}/documents/{doc_id}/download",
+                    "institution",
+                    "/api/onstate/registry/citizens/{cid_number}/documents/{doc_id}/download",
                     &["GET"],
                     get(crate::documents::handler::download_citizen_document),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/{cid_number}/documents/{doc_id}",
+                    "institution",
+                    "/api/onstate/registry/citizens/{cid_number}/documents/{doc_id}",
                     &["DELETE"],
                     delete(crate::documents::handler::delete_citizen_document),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/{cid_number}/onchain/prepare",
+                    "institution",
+                    "/api/onstate/registry/citizens/{cid_number}/onchain/prepare",
                     &["POST"],
                     post(crate::citizens::chain_identity::prepare_citizen_onchain_signature),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/admin/citizens/{cid_number}/onchain/complete",
+                    "institution",
+                    "/api/onstate/registry/citizens/{cid_number}/onchain/complete",
                     &["POST"],
                     post(crate::citizens::chain_identity::complete_citizen_onchain_signature),
                 ),
-                modules::model::ModuleRoute::new("admin", "/api/admin/address/items", &["GET"], get(crate::address::handler::list)),
-                modules::model::ModuleRoute::new("admin", "/api/admin/address/sync", &["POST"], post(crate::address::handler::synchronize)),
-                modules::model::ModuleRoute::new("admin", "/api/admin/address/edit", &["POST"], post(crate::address::handler::edit)),
-                modules::model::ModuleRoute::new("public", "/api/public/address/changes", &["GET"], get(crate::address::handler::changes)),
-                modules::model::ModuleRoute::new("public", "/api/public/address/snapshot", &["GET"], get(crate::address::handler::city_snapshot)),
-                modules::model::ModuleRoute::new("public", "/api/public/address/edit", &["POST"], post(crate::address::handler::peer_edit)),
+                modules::model::ModuleRoute::new("institution", "/api/onstate/registry/address/items", &["GET"], get(crate::address::handler::list)),
+                modules::model::ModuleRoute::new("institution", "/api/onstate/registry/address/sync", &["POST"], post(crate::address::handler::synchronize)),
+                modules::model::ModuleRoute::new("institution", "/api/onstate/registry/address/edit", &["POST"], post(crate::address::handler::edit)),
+                modules::model::ModuleRoute::new("public", "/api/onstate/registry/address/changes", &["GET"], get(crate::address::handler::changes)),
+                modules::model::ModuleRoute::new("public", "/api/onstate/registry/address/snapshot", &["GET"], get(crate::address::handler::city_snapshot)),
+                modules::model::ModuleRoute::new("public", "/api/onstate/registry/address/replicas/edit", &["POST"], post(crate::address::handler::peer_edit)),
                 modules::model::ModuleRoute::new(
                     "public",
-                    "/api/public/identity/search",
+                    "/api/onstate/registry/identity/search",
                     &["GET"],
                     get(crate::citizens::handler::public_identity_search),
                 ),
                 modules::model::ModuleRoute::new(
                     "app",
-                    "/api/app/voters/count",
+                    "/api/onstate/registry/voters/count",
                     &["GET"],
                     get(crate::citizens::chain_joint_vote::app_voters_count),
                 ),
                 modules::model::ModuleRoute::new(
                     "app",
-                    "/api/app/vote/eligibility",
+                    "/api/onstate/registry/vote/eligibility",
                     &["POST"],
                     post(crate::citizens::chain_vote::app_vote_eligibility),
                 ),
@@ -478,11 +690,11 @@ mod module {
             ctx: &authentication::login::AdminAuthContext,
             session: &transactions::session::ChainSignSession,
         ) -> Result<(), axum::response::Response> {
-            authorization::rules::ensure_registry_admin(ctx)?;
+            if session.purpose == institutions::registration::information::PURPOSE_INSTITUTION_NAMES {
+                return institutions::registration::information::recheck_names_update(state, ctx, session).await;
+            }
             if session.purpose == institutions::registration::PURPOSE {
-                return authentication::login::registry_commissioner_context(
-                    state, ctx, ctx.role().map(|role| role.code.as_str()),
-                ).await.map(|_| ());
+                return institutions::registration::recheck_registration(state, ctx, session).await;
             }
             citizens::authorization::recheck_submit(state, ctx, session).await
         }
@@ -513,6 +725,13 @@ mod module {
         ) -> Result<Option<serde_json::Value>, axum::response::Response> {
             if session.purpose == institutions::registration::PURPOSE {
                 return institutions::registration::commit_registration(db, session, lease, finalized).await;
+            }
+            if session.purpose == institutions::registration::information::PURPOSE_INSTITUTION_NAMES {
+                return transactions::handler::commit_projection(db, session, lease, &finalized.tx_hash, |_| Ok(None))
+                    .map_err(|error| {
+                        tracing::error!(%error, "finalized business projection retained for recovery");
+                        api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "链上交易已完成，本地投影尚未完成，会话已保留")
+                    });
             }
             citizens::admin_entry::commit_module_projection(db, session, lease, finalized, snapshot)
                 .await
@@ -554,7 +773,7 @@ fn local_module() -> Option<Arc<dyn modules::model::ModuleBusiness>> {
     Some(Arc::new(module::Module::default()))
 }
 fn main() {
-    nodeon::serve_modules(local_module(), Vec::new);
+    onstate::serve_modules(local_module(), Vec::new);
 }
 
 // 注册局专属数据库操作只由本包扩展trait提供。 / The exclusive database operation of the registry is only provided by this package extension trait.

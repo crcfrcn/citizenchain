@@ -96,7 +96,7 @@ fn request_proof(host:&str, nonce:[u8;32], builder:reqwest::blocking::ClientBuil
 /// 登记前和更新端点共用同一自测。HTTPS 证明可达，节点签名证明由指定 PeerId 回答。
 pub(crate) fn run_endpoint_connectivity_test(domain:&str, port:u16, expected:&Identity) -> ConnectivityTestReport {
     if domain.eq_ignore_ascii_case(crate::tls::MANAGEMENT_HOST) ||
-        (domain==crate::tls::FUNDING_HOST && port!=443) {
+        (domain==onapp_offbank::operations::settlement::FUNDING_HOST && port!=443) {
         return finalize(vec![skip_check("HTTPS 地址","请使用清算行公网资金端点")]);
     }
     let Some(host)=authority(domain,port) else {

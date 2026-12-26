@@ -146,4 +146,59 @@ macro_rules! codes_tests {
             assert!(crate::crypto::pubkey::normalize_account_id("citizen-local-0x0123456789abcdef").is_none());
         }
     };
+
+    (person_cid) => {
+        #[test]
+        fn person_cid_search_accepts_case_and_compact_forms() {
+            use genesis::cid::number::checksum_char_m1;
+
+            for kind in ["CTZN", "NATP"] {
+                let check = checksum_char_m1(&format!("CN220{kind}1000000012026"), true);
+                let cid = format!("CN220-{kind}{check}-100000001-2026");
+                let compact = cid.replace('-', "");
+                for variant in [
+                    cid.clone(),
+                    cid.to_ascii_lowercase(),
+                    compact.clone(),
+                    compact.to_ascii_lowercase(),
+                ] {
+                    assert_eq!(canonical_person_search_cid(&variant).as_deref(), Some(cid.as_str()));
+                }
+                assert!(canonical_person_search_cid(&compact[..19]).is_none());
+                let wrong_check = if check == '0' { '1' } else { '0' };
+                assert!(canonical_person_search_cid(
+                    &format!("CN220-{kind}{wrong_check}-100000001-2026")
+                ).is_none());
+            }
+            assert!(canonical_person_search_cid("ZS001-FRG07-249474503-2026").is_none());
+        }
+
+        #[tokio::test]
+        #[ignore = "需要本机节点和真实人员 CID 测试输入"]
+        async fn person_cid_search_reads_local_finalized_state() {
+            let url = crate::chain_url::chain_ws_url().unwrap();
+            assert_eq!(reqwest::Url::parse(&url).unwrap().host_str(), Some("127.0.0.1"));
+            let fixture = std::env::var("ONSTATE_LOCAL_PERSON_CID_FIXTURES").unwrap();
+            let mut anchor = None;
+            let verify_real_name = std::env::var_os("ONSTATE_TEST_EXPECT_REAL_NAME").is_some();
+            for (sample, kind) in fixture.split(',').zip(["CTZN", "NATP"]) {
+                let compact = sample.replace('-', "");
+                let canonical = canonical_person_search_cid(&compact.to_ascii_lowercase()).unwrap();
+                assert_eq!(canonical, sample);
+                assert_eq!(&canonical[6..10], kind);
+                let snapshot = crate::chain_identity::read_citizen_identity_at(&canonical, anchor)
+                    .await
+                    .unwrap();
+                assert_eq!(snapshot.cid_status, crate::chain_identity::FinalizedCidStatus::Active);
+                assert!(snapshot.active_binding().is_some());
+                if verify_real_name {
+                    assert!(snapshot.supports_real_name);
+                    assert_eq!(snapshot.identity_level(),
+                        if kind == "CTZN" { Some("ANONYMOUS") } else { Some("REAL_NAME") });
+                }
+                anchor = Some(snapshot.finalized_block_hash);
+            }
+            assert_eq!(fixture.split(',').count(), 2);
+        }
+    };
 }

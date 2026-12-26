@@ -72,7 +72,7 @@ impl SigningKey {
 }
 
 #[cfg(test)]
-use nodeon::offbank::verify;
+use onapp_offbank::operations::settlement::verify;
 
 /// 由启动方显式提供一次，禁止 Debug、序列化或复制口令及子账户材料。
 pub struct Access {
@@ -149,7 +149,7 @@ impl Confirmation {
     }
 
     fn verify(&self,next:&Binding,previous:Option<&Binding>)->bool {
-        nodeon::offbank::verify(&AccountId32::new(next.signer),
+        onapp_offbank::operations::settlement::verify(&AccountId32::new(next.signer),
             &Self::digest(self.nonce,next,previous),&self.signature)
     }
 
@@ -342,7 +342,7 @@ impl OffbankKeystore<'_> {
         }
         let digest=sp_io::hashing::blake2_256(&(b"offbank/local-key-retire/v1", &current.binding,
             &previous.binding,rand::random::<[u8;32]>()).encode());
-        if !nodeon::offbank::verify(signer,&digest,&sign(&digest)?) {
+        if !onapp_offbank::operations::settlement::verify(signer,&digest,&sign(&digest)?) {
             return Err("新钱包本地回收签名无效".into());
         }
         platform::retire_previous(&previous.binding.label(),&previous.protected)?;

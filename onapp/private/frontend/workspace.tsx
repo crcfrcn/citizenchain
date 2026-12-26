@@ -10,7 +10,7 @@ import { AccountManageSection, InstitutionFundsPanel } from "../../../node/front
 
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
 import { request } from '../../../node/frontend/on/http';
-import { IdentityCidText } from '../../../node/frontend/on/codes';
+import { IdentityCidText } from '../../../node/frontend/client/cid';
 import { cidTheme, notice } from '../../../node/frontend/on/controls';
 
 // 私权机构本机构工作台。 / The workbench of the private power institution.

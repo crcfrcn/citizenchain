@@ -583,4 +583,48 @@ macro_rules! chain_tests {
             assert_eq!(accepted.load(Ordering::SeqCst), 4);
         }
     };
+
+    (assignment_and_pay) => {
+        #[test]
+        fn person_assignment_index_key_matches_pallet_gold_and_rejects_tampering() {
+            use super::*;
+            let person = b"ZS001-CTZN0-000000001-2026";
+            let suffix = "9e7c41184909a9ef4dc92957c6185102b754b8d1f31a9835ee7a8bb195dc639685a533030312d43545a4e302d3030303030303030312d32303236cb04aec159e439248c2a3438c164e4a0685a533030312d46524730372d3234393437343530332d323032365053595354454d5f41444d494e4953545241544f52";
+            for (pallet, prefix) in [("PublicEntity", "9486a2a105ce8d81520ca297db10327e8"), ("PrivateEntity", "8c2af005d5ef53afe0f670ec471ad47b8")] {
+                let key = hex::decode(format!("{prefix}{suffix}")).unwrap();
+                assert_eq!(indexed_assignment_key(&key, pallet, person).unwrap(), (b"ZS001-FRG07-249474503-2026".to_vec(), b"SYSTEM_ADMINISTRATOR".to_vec()));
+                assert!(indexed_assignment_key(&key, pallet, b"different-person").is_err());
+                let mut corrupt = key.clone(); corrupt[32] ^= 1;
+                assert!(indexed_assignment_key(&corrupt, pallet, person).is_err());
+                let mut trailing = key.clone(); trailing.push(0);
+                assert!(indexed_assignment_key(&trailing, pallet, person).is_err());
+                assert!(indexed_assignment_key(&key[..47], pallet, person).is_err());
+            }
+        }
+
+        #[test]
+        fn historic_pay_label_is_read_using_the_registered_cid_and_address() {
+            use super::*;
+            use genesis::accounts::AccountKind;
+            let cid = b"test-institution";
+            let cc58 = genesis::core_const::CC58_FORMAT;
+            let pay = AccountKind::InstitutionPay { cid_number: cid }.derive(cc58);
+            let custom = AccountKind::InstitutionNamed {
+                cid_number: cid, account_name: HISTORIC_PAY_ACCOUNT_NAME,
+            }.derive(cc58);
+            assert!(is_registered_pay_account(cid, HISTORIC_PAY_ACCOUNT_NAME, &pay));
+            assert!(is_registered_pay_account(cid, genesis::accounts::RESERVED_NAME_PAY, &pay));
+            assert!(!is_registered_pay_account(b"other-institution", HISTORIC_PAY_ACCOUNT_NAME, &pay));
+            assert!(!is_registered_pay_account(cid, HISTORIC_PAY_ACCOUNT_NAME, &custom));
+            assert!(!is_registered_pay_account(cid, b"arbitrary-name", &pay));
+            assert!(matches!(
+                registered_account_kind(cid, HISTORIC_PAY_ACCOUNT_NAME, &pay),
+                Some(AccountKind::InstitutionPay { .. })
+            ));
+            assert!(matches!(
+                registered_account_kind(cid, HISTORIC_PAY_ACCOUNT_NAME, &custom),
+                Some(AccountKind::InstitutionNamed { .. })
+            ));
+        }
+    };
 }

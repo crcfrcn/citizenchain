@@ -10,9 +10,8 @@ pub mod admin {
 
     #![allow(clippy::expect_used)]
 
-    use axum::{extract::State, http::HeaderMap, response::IntoResponse, Json};
+    use axum::{response::IntoResponse, Json};
 
-    use crate::cid::china::provinces;
     use crate::cid::code as institution_code;
     use crate::*;
 
@@ -21,7 +20,7 @@ pub mod admin {
 
     /// 机构码→中文标签全集(genesis/cid/code.rs 单源,ALL_CODES = 104 码)。 / Organization code → complete collection of Chinese labels (genesis/cid/code.rs single source, ALL_CODES = 104 codes).
     /// admin_cid_meta 与 public_cid_labels 共用,保证前后端标签同源。 / admin_cid_meta is shared with public_cid_labels to ensure that the front-end and back-end labels are from the same source.
-    fn institution_code_items() -> Vec<CidInstitutionCodeItem> {
+    pub fn institution_code_items() -> Vec<CidInstitutionCodeItem> {
         institution_code::ALL_CODES
             .iter()
             .map(|c| CidInstitutionCodeItem {
@@ -31,54 +30,6 @@ pub mod admin {
                     .expect("known CID institution code"),
             })
             .collect()
-    }
-
-    pub(crate) async fn admin_cid_meta(
-        State(state): State<AppState>,
-        headers: HeaderMap,
-    ) -> impl IntoResponse {
-        let admin_ctx = match require_admin_any(&state, &headers) {
-            Ok(v) => v,
-            Err(resp) => return resp,
-        };
-        let scope = crate::authorization::get_visible_scope(&admin_ctx);
-        let scoped = admin_ctx.scope_province_name.as_deref();
-        let mut all_provinces: Vec<CidProvinceItem> = provinces()
-            .iter()
-            .map(|p| CidProvinceItem {
-                province_name: p.province_name.to_string(),
-                province_code: p.province_code.to_string(),
-            })
-            .collect();
-        let mut provinces_rows: Vec<CidProvinceItem> = provinces()
-            .iter()
-            .filter(|p| {
-                if crate::chain_runtime::is_tier1_registry(&admin_ctx.institution_code) {
-                    scope.includes_province(p.province_name)
-                } else {
-                    scoped.is_none_or(|name| name == p.province_name)
-                }
-            })
-            .map(|p| CidProvinceItem {
-                province_name: p.province_name.to_string(),
-                province_code: p.province_code.to_string(),
-            })
-            .collect();
-        provinces_rows.sort_by(|a, b| a.province_code.cmp(&b.province_code));
-        all_provinces.sort_by(|a, b| a.province_code.cmp(&b.province_code));
-        Json(ApiResponse {
-            code: 0,
-            message: "ok".to_string(),
-            data: AdminCidMetaOutput {
-                // 机构码选项由 genesis/cid/code.rs 单源派生(104 码,与 public_cid_labels 同源); / The agency code option is derived from a single source of genesis/cid/code.rs (104 codes, the same source as public_cid_labels);
-                // 机构类别由机构码派生,不单列。 / The category of institution is derived from the institution code and is not listed alone.
-                institution_options: institution_code_items(),
-                provinces: provinces_rows,
-                all_provinces,
-                scoped_province_name: scoped.map(str::to_owned),
-            },
-        })
-        .into_response()
     }
 
     /// 公开机构码标签表(免登录):前端 `useInstitutionCodeLabels` 拉取,替代原硬编码 INSTITUTION_CODE_LABEL。 / Public institution code label table (login-free): front-end `useInstitutionCodeLabels` pull, replacing the original hard code INSTITUTION_CODE_LABEL.
@@ -111,115 +62,6 @@ pub mod category {
 pub mod china {
     //! 组织随包SQLite行政区划真源及行政范围查询。 / Organize the query of the real source and administrative scope of the administrative division of SQLite.
 
-    pub mod admin {
-        //! 行政区划管理员只读接口。 / Administrative division administrator read-only interface.
-
-        // 参数校验辅助函数直接返回统一 Axum Response，错误仅发生在请求拒绝路径。 / The parameter verification auxiliary function directly returns a unified Axum Response, and the error only occurs in the request rejection path.
-        #![allow(clippy::result_large_err)]
-
-        use axum::{
-            extract::{Query, State},
-            http::{HeaderMap, StatusCode},
-            response::IntoResponse,
-            Json,
-        };
-        use serde::Serialize;
-
-        use crate::cid::china::provinces;
-        use crate::cid::model::{AdminCidCitiesQuery, AdminCidTownsQuery, CidCityItem, CidTownItem};
-        use crate::*;
-
-        fn ok<T: Serialize>(data: T) -> axum::response::Response {
-            Json(ApiResponse {
-                code: 0,
-                message: "ok".to_string(),
-                data,
-            })
-            .into_response()
-        }
-
-        fn trimmed(value: &str, field: &str) -> Result<String, axum::response::Response> {
-            let value = value.trim();
-            if value.is_empty() {
-                let message = format!("{field} is required");
-                return Err(api_error(StatusCode::BAD_REQUEST, 1001, message.as_str()));
-            }
-            Ok(value.to_string())
-        }
-
-        pub(crate) async fn admin_china_cities(
-            State(state): State<AppState>,
-            headers: HeaderMap,
-            Query(query): Query<AdminCidCitiesQuery>,
-        ) -> impl IntoResponse {
-            let _admin_ctx = match require_admin_any(&state, &headers) {
-                Ok(v) => v,
-                Err(resp) => return resp,
-            };
-            let province_name = match trimmed(&query.province_name, "province_name") {
-                Ok(v) => v,
-                Err(resp) => return resp,
-            };
-            let Some(p) = provinces()
-                .iter()
-                .find(|p| p.province_name == province_name)
-            else {
-                return api_error(StatusCode::NOT_FOUND, 1004, "province not found");
-            };
-            let mut rows: Vec<CidCityItem> = p
-                .cities
-                .iter()
-                .map(|c| CidCityItem {
-                    city_name: c.city_name.to_string(),
-                    city_code: c.city_code.to_string(),
-                })
-                .collect();
-            rows.sort_by(|a, b| a.city_code.cmp(&b.city_code));
-            ok(rows)
-        }
-
-        pub(crate) async fn admin_china_towns(
-            State(state): State<AppState>,
-            headers: HeaderMap,
-            Query(query): Query<AdminCidTownsQuery>,
-        ) -> impl IntoResponse {
-            let _admin_ctx = match require_admin_any(&state, &headers) {
-                Ok(v) => v,
-                Err(resp) => return resp,
-            };
-            let province_name = match trimmed(&query.province_name, "province_name") {
-                Ok(v) => v,
-                Err(resp) => return resp,
-            };
-            let city_code = match trimmed(&query.city_code, "city_code") {
-                Ok(v) => v,
-                Err(resp) => return resp,
-            };
-            let Some(p) = provinces()
-                .iter()
-                .find(|p| p.province_name == province_name)
-            else {
-                return api_error(StatusCode::NOT_FOUND, 1004, "province not found");
-            };
-            let Some(c) = p
-                .cities
-                .iter()
-                .find(|c| c.city_code.eq_ignore_ascii_case(city_code.as_str()))
-            else {
-                return api_error(StatusCode::NOT_FOUND, 1004, "city not found");
-            };
-            let mut rows: Vec<CidTownItem> = c
-                .towns
-                .iter()
-                .map(|t| CidTownItem {
-                    town_name: t.town_name.to_string(),
-                    town_code: t.town_code.to_string(),
-                })
-                .collect();
-            rows.sort_by(|a, b| a.town_code.cmp(&b.town_code));
-            ok(rows)
-        }
-    }
     pub mod model {
         //! 定义省市镇及完整地址的行政区划运行模型。 / Define the administrative division operation model of provinces, cities, towns and complete addresses.
 
@@ -627,43 +469,13 @@ pub mod generator {
 pub mod model {
     //! CID 行政区 / 选项元数据 DTO(管理员控制台元信息接口使用)。 / CID administrative region / option metadata DTO (administrator console metadata interface use).
 
-    use serde::{Deserialize, Serialize};
+    use serde::Serialize;
 
     #[derive(Serialize)]
     #[serde(rename_all = "camelCase")]
-    pub(crate) struct CidInstitutionCodeItem {
+    pub struct CidInstitutionCodeItem {
         pub(crate) institution_code: &'static str,
         pub(crate) institution_code_label: &'static str,
-    }
-
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct CidProvinceItem {
-        pub(crate) province_name: String,
-        pub(crate) province_code: String,
-    }
-
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct CidCityItem {
-        pub(crate) city_name: String,
-        pub(crate) city_code: String,
-    }
-
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct CidTownItem {
-        pub(crate) town_name: String,
-        pub(crate) town_code: String,
-    }
-
-    #[derive(Serialize)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct AdminCidMetaOutput {
-        pub(crate) institution_options: Vec<CidInstitutionCodeItem>,
-        pub(crate) provinces: Vec<CidProvinceItem>,
-        pub(crate) all_provinces: Vec<CidProvinceItem>,
-        pub(crate) scoped_province_name: Option<String>,
     }
 
     /// 公开机构码标签表(免登录):前端替代原硬编码 INSTITUTION_CODE_LABEL 的单一真源。 / PUBLIC INSTITUTION CODE LABEL TABLE (LOGIN-FREE): THE FRONT-END REPLACES THE SINGLE TRUE SOURCE OF THE ORIGINAL HARD CODE INSTITUTION_CODE_LABEL.
@@ -673,20 +485,7 @@ pub mod model {
         pub(crate) institution_labels: Vec<CidInstitutionCodeItem>,
     }
 
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct AdminCidCitiesQuery {
-        pub(crate) province_name: String,
-    }
 
-    #[derive(Deserialize)]
-    #[serde(deny_unknown_fields)]
-    #[serde(rename_all = "camelCase")]
-    pub(crate) struct AdminCidTownsQuery {
-        pub(crate) province_name: String,
-        pub(crate) city_code: String,
-    }
 }
 
 pub use category::InstitutionCategory;
@@ -729,59 +528,7 @@ pub fn canonical_person_search_cid(keyword: &str) -> Option<String> {
 }
 
 #[cfg(test)]
-#[test]
-fn person_cid_search_accepts_case_and_compact_forms() {
-    use genesis::cid::number::checksum_char_m1;
-
-    for kind in ["CTZN", "NATP"] {
-        let check = checksum_char_m1(&format!("CN220{kind}1000000012026"), true);
-        let cid = format!("CN220-{kind}{check}-100000001-2026");
-        let compact = cid.replace('-', "");
-        for variant in [
-            cid.clone(),
-            cid.to_ascii_lowercase(),
-            compact.clone(),
-            compact.to_ascii_lowercase(),
-        ] {
-            assert_eq!(canonical_person_search_cid(&variant).as_deref(), Some(cid.as_str()));
-        }
-        assert!(canonical_person_search_cid(&compact[..19]).is_none());
-        let wrong_check = if check == '0' { '1' } else { '0' };
-        assert!(canonical_person_search_cid(
-            &format!("CN220-{kind}{wrong_check}-100000001-2026")
-        ).is_none());
-    }
-    assert!(canonical_person_search_cid("ZS001-FRG07-249474503-2026").is_none());
-}
-
-#[cfg(test)]
-#[tokio::test]
-#[ignore = "需要本机节点和真实人员 CID 测试输入"]
-async fn person_cid_search_reads_local_finalized_state() {
-    let url = crate::chain_url::chain_ws_url().unwrap();
-    assert_eq!(reqwest::Url::parse(&url).unwrap().host_str(), Some("127.0.0.1"));
-    let fixture = std::env::var("ONSTATE_LOCAL_PERSON_CID_FIXTURES").unwrap();
-    let mut anchor = None;
-    let verify_real_name = std::env::var_os("ONSTATE_TEST_EXPECT_REAL_NAME").is_some();
-    for (sample, kind) in fixture.split(',').zip(["CTZN", "NATP"]) {
-        let compact = sample.replace('-', "");
-        let canonical = canonical_person_search_cid(&compact.to_ascii_lowercase()).unwrap();
-        assert_eq!(canonical, sample);
-        assert_eq!(&canonical[6..10], kind);
-        let snapshot = crate::chain_identity::read_citizen_identity_at(&canonical, anchor)
-            .await
-            .unwrap();
-        assert_eq!(snapshot.cid_status, crate::chain_identity::FinalizedCidStatus::Active);
-        assert!(snapshot.active_binding().is_some());
-        if verify_real_name {
-            assert!(snapshot.supports_real_name);
-            assert_eq!(snapshot.identity_level(),
-                if kind == "CTZN" { Some("ANONYMOUS") } else { Some("REAL_NAME") });
-        }
-        anchor = Some(snapshot.finalized_block_hash);
-    }
-    assert_eq!(fixture.split(',').count(), 2);
-}
+codes_tests!(person_cid);
 
 pub fn citizen_region_names(
     province_code: Option<&str>,

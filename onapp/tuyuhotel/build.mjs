@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { product } from '../../scripts/config.mjs';
 import { checkout, excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../src/frappe/build.mjs';
 
+export const iconSource = '../../assets/icons/tuyuhotel.png';
 export const runtimeScripts = 'frappe';
 
 export function enabled(env, local) {

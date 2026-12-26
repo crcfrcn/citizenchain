@@ -43,7 +43,7 @@ export interface DisplayBoard {
 
 /** 拉取本节点大屏看板快照(名册 × 活跃立法提案 × 逐席投票)。 / Pull the snapshot of the large-screen board of this node (roster × active legislative proposal × vote by seat). */
 export function getDisplayBoard(): Promise<DisplayBoard> {
-  return request<DisplayBoard>('/api/public/legislation/display/board');
+  return request<DisplayBoard>('/api/onstate/legislation/display/board');
 }
 
 // 以席位色块和图例呈现代表的赞成、反对及未投票状态。 / The approval, opposition and non-voting status of the representative are presented with seat color blocks and legends.

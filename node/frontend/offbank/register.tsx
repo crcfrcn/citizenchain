@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { cc58AccountId } from '../client/cc58';
-import { signatureSecondsRemaining } from '../client/citizenQr';
+import { signatureSecondsRemaining } from '../client/qr';
 import { formatAmount, formatBalance } from '../client/format';
-import { IdentityCidText } from '../client/identityCid';
+import { IdentityCidText } from '../client/cid';
 import { sanitizeError } from '../client/tauri';
 import { AddressScanModal } from '../desktop/scanner';
 import { CitizenSignatureModal } from '../desktop/signing';
-import { ScanIcon } from '../onchain/TransferForm';
+import { ScanIcon } from '../onchain/transfer';
 import { offbankApi, OffbankFailure, waitOffbank } from './api';
 import type { Registration, RegistrationCandidate, RegistrationSeat, SignedRegistration } from './api';
-import { OffbankHttps, OffbankRegistrationStatus, validOffbankPort } from './node-register';
+import { OffbankHttps, validOffbankPort } from './node';
 import type { VoteSignRequestResult } from '../client/signing';
 
 type Props = {
@@ -232,10 +232,10 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
             <label>公网 HTTPS 域名<input value={domain} onChange={e=>{invalidate();setPassed(false);setDomain(e.target.value)}}/></label>
             <label>公网端口<input value={port} inputMode="numeric" onChange={e=>{invalidate();setPassed(false);setPort(e.target.value)}}/></label>
           </div>
-          {cid ? <OffbankHttps key={cid} cid={cid} domain={domain} port={Number(port)}
+          {/* 表单始终挂载，选中机构前可准备凭据，但不会调用节点保存命令。 */}
+          <OffbankHttps cid={candidate?.cidNumber ?? ''} domain={domain} port={Number(port)}
             registrationStatus={{peer, action:probeButton}}
             onRestore={(host,value)=>{invalidate();setPassed(false);setDomain(host);setPort(String(value));}}/>
-            : <OffbankRegistrationStatus peer={peer} status="HTTPS未启动" action={probeButton}/>}
           {passed&&<span role="status" className="offbank-registration-ok">自测通过</span>}
         </section>
         <section className="offbank-registration-card">

@@ -273,7 +273,7 @@ macro_rules! module_fixtures {
                     );
                     // 只报告本夹具健康请求的失败；原重试、超时、证书与主机名校验不变。 / Only report the failure of this fixtures health request; the original retry, timeout, certificate and host name verification remain unchanged.
                     if let Ok(response) = client
-                        .get(format!("{endpoint}/api/health"))
+                        .get(format!("{endpoint}/api/node/modules/health"))
                         .timeout(Duration::from_millis(250))
                         .send()
                         .await
@@ -305,7 +305,7 @@ macro_rules! module_fixtures {
                 }
                 let route = RouteDescription {
                     group: "public".into(),
-                    path: format!("/api/{}/module-test/{{id}}", self.id),
+                    path: format!("/api/onstate/{}/module-test/{{id}}", self.id),
                     methods: vec!["POST".into()],
                     body_limit: 1024,
                 };
@@ -333,17 +333,14 @@ macro_rules! module_fixtures {
                 for name in ["module.js", "module.css"] {
                     std::fs::write(frontend.join(name), &marker).unwrap();
                 }
-                let frontend = verify_frontend(&frontend, &description).unwrap();
+                let asset_hash = hex::encode(<sha2::Sha256 as sha2::Digest>::digest(marker.as_bytes()));
+                let frontend = Frontend {
+                    directory: frontend,
+                    script_hash: asset_hash.clone(),
+                    stylesheet_hash: asset_hash,
+                };
                 self.catalog = Arc::new(ModuleCatalog::new(None));
-                assert!(self.catalog.installed.set(BTreeMap::from([(
-                    self.id.clone(),
-                    PreparedModule {
-                        start: tokio::sync::Mutex::new(()),
-                        description: description.clone(),
-                        executable: std::env::current_exe().unwrap(),
-                        frontend: frontend.clone(),
-                    },
-                )])).is_ok());
+                self.catalog.install_descriptions(BTreeMap::from([(self.id.clone(), description.clone())])).unwrap();
                 self.catalog
                     .remotes
                     .lock()

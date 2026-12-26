@@ -534,7 +534,7 @@ impl ServerCertVerifier for PeerVerifier {
 }
 
 pub const MANAGEMENT_HOST: &str = "offbank.crcfrcn.com";
-pub use nodeon::offbank::FUNDING_HOST;
+use onapp_offbank::operations::settlement::FUNDING_HOST;
 
 fn funding_endpoint(domain: &str, port: u16, listen: SocketAddr) -> Result<()> {
     if domain.eq_ignore_ascii_case(MANAGEMENT_HOST) ||

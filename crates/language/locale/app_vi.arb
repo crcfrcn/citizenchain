@@ -1,4 +1,6 @@
 {
+  "本机构尚无可发起注销的有效岗位，请先完成岗位激活。": "Tổ chức này chưa có vai trò đang hoạt động được phép khởi tạo việc hủy đăng ký. Hãy kích hoạt một vai trò đủ điều kiện trước.",
+  "注销完成，余额已转入机构主账户": "Đã hủy đăng ký. Số dư đã được chuyển vào tài khoản chính của tổ chức.",
   "@@locale": "vi",
   "@@reviewStatus": "machine-draft",
   "languageName": "Tiếng Việt",

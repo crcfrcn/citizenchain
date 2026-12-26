@@ -16,10 +16,32 @@ path = "src/module.rs"
 [package.metadata.onstate]
 frontend = "frontend"
 
+[package.metadata.application-routes]
+shared = [
+    "GET /api/onstate/citizenpay/context",
+    "GET /api/onstate/citizenpay/receipts",
+]
+personal = [
+    "POST /api/onstate/citizenpay/payout/quote",
+    "POST /api/onstate/citizenpay/payout/review",
+    "POST /api/onstate/citizenpay/payout/prepare",
+    "POST /api/onstate/citizenpay/payout/pack",
+    "POST /api/onstate/citizenpay/payout/submit",
+    "POST /api/onstate/citizenpay/payout/status",
+]
+private = [
+    "POST /api/onstate/citizenpay/orgout/prepare",
+    "POST /api/onstate/citizenpay/orgout/pack",
+    "POST /api/onstate/citizenpay/orgout/submit",
+    "POST /api/onstate/citizenpay/orgout/status",
+    "POST /api/onstate/citizenpay/orgout/proposal",
+]
+
 [lints]
 workspace = true
 
 [dependencies]
+onstate = { path = "../src" }
 onpsql = { path = "../../crates/onpsql" }
 nodeon = { path = "../../node/on" }
 axum = "=0.8.9"

@@ -1,4 +1,6 @@
 {
+  "本机构尚无可发起注销的有效岗位，请先完成岗位激活。": "Diese Institution hat keine aktive Rolle, die eine Abmeldung einleiten kann. Aktivieren Sie zuerst eine berechtigte Rolle.",
+  "注销完成，余额已转入机构主账户": "Die Abmeldung ist abgeschlossen. Das Guthaben wurde auf das Hauptkonto der Institution übertragen.",
   "@@locale": "de",
   "@@reviewStatus": "machine-draft",
   "languageName": "Deutsch",

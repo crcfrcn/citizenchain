@@ -12,7 +12,7 @@ import * as ant_design_icons from '@ant-design/icons';
 import { loadModuleView, request as payRequest } from '../../../node/frontend/on/http';
 import { passkeySubmitHeaders, type AdminAuth } from '../../../node/frontend/on/auth';
 import { decodeCc58, encodeCc58 } from '../../../node/frontend/on/codes';
-import { useChainSign, SigningQr } from '../../../node/frontend/on/exchange';
+import { useChainSign, SigningQr } from '../../../node/frontend/on/signing';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '../../../node/frontend/on/controls';
 import { StaffManagement, type StaffLabels } from './staff';
 
@@ -36,7 +36,7 @@ type CitizenPayProps = {
 
 // 链上应用统一选择公民付清单，个人和私权工作台共享这个装载入口。
 function loadCitizenPay(retry = false) {
-  return loadModuleView<CitizenPayProps>('/api/onapp/citizenpay-manifest', 'citizenpay', 'CitizenPayPanel', retry);
+  return loadModuleView<CitizenPayProps>('/api/onapp/host/citizenpay-manifest', 'citizenpay', 'CitizenPayPanel', retry);
 }
 
 export type CitizenPayLoader = typeof loadCitizenPay;
@@ -67,14 +67,14 @@ const query = (path: string, fields: Record<string, string>) => {
   return search ? `${path}?${search}` : path;
 };
 const registration: SelfRegistrationApi = {
-  cities: province => request(query('/api/registration/cities', {province})),
-  cityRegistry: (province, city) => request(query('/api/registration/city-registry', {province,city})),
-  representative: cid => request(query('/api/registration/representative', {cid})),
-  administrator: cid => request(query('/api/registration/administrator', {cid})),
-  approval: input => request('/api/registration/approval', input),
-  prepare: input => request('/api/registration/prepare', input),
-  submit: (requestId, response) => request('/api/registration/submit', {requestId,response}),
-  status: requestId => request(`/api/registration/status/${encodeURIComponent(requestId)}`),
+  cities: province => request(query('/api/onapp/registration/cities', {province})),
+  cityRegistry: (province, city) => request(query('/api/onapp/registration/city-registry', {province,city})),
+  representative: cid => request(query('/api/onapp/registration/representative', {cid})),
+  administrator: cid => request(query('/api/onapp/registration/administrator', {cid})),
+  approval: input => request('/api/onapp/registration/approval', input),
+  prepare: input => request('/api/onapp/registration/prepare', input),
+  submit: (requestId, response) => request('/api/onapp/registration/submit', {requestId,response}),
+  status: requestId => request(`/api/onapp/registration/status/${encodeURIComponent(requestId)}`),
 };
 
 type RegistrationChoices = { kinds: Kind[]; provinces: Choice[]; minimumAdministrators: number };
@@ -87,8 +87,8 @@ function Screen() {
   const [error,setError]=useState('');
   useEffect(()=>{
     let active=true;
-    request<Boot>('/api/onapp/boot').then(result=>{if(active)setBoot(result);}).catch(cause=>{if(active)setError(String(cause));});
-    if(signingUp)request<RegistrationChoices>('/api/registration/choices')
+    request<Boot>('/api/onapp/host/boot').then(result=>{if(active)setBoot(result);}).catch(cause=>{if(active)setError(String(cause));});
+    if(signingUp)request<RegistrationChoices>('/api/onapp/registration/choices')
       .then(result=>{
         if (!Number.isSafeInteger(result.minimumAdministrators) || result.minimumAdministrators < 1) {
           throw new Error('无法读取自主注册选项');

@@ -15,6 +15,7 @@ const uryLock = join(import.meta.dirname, 'ury.lock.json');
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 
 // 餐饮运行件的平台工具归模块判断，共用打包入口只处理已就绪的模块。
+export const iconSource = '../../assets/icons/tuyufood.png';
 export const runtimeScripts = 'frappe';
 
 export function enabled(env, local) {

@@ -13,7 +13,7 @@ pub mod model {
 
     /// 软件装载接口版本，只约束宿主与模块，不涉及链上Runtime版本。 / The software loads the interface version, which only constrains the host and module, and does not involve the on-chain Runtime version.
     // 公信证书共享替代旧私有CA；拒绝旧模块启动后覆盖当前证书。 / Public trust certificate sharing replaces the old private CA; rejects the old module to overwrite the current certificate after starting.
-    pub(crate) const MODULE_INTERFACE_VERSION: u32 = 2;
+    pub const MODULE_INTERFACE_VERSION: u32 = 3;
     #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
     pub struct RouteDescription {
         pub group: String,
@@ -176,7 +176,7 @@ pub mod model {
             action: &crate::authentication::operation_auth::AdminActionType,
             payload: &serde_json::Value,
         ) -> Result<crate::authentication::actions::ActionPreview, String> {
-            crate::authentication::actions::preview_action_conn(conn, ctx, action, payload)
+            crate::authentication::actions::preview_action_conn(conn, &crate::authorization::rules::VisibleScope::own(&ctx.institution_cid_number), action, payload)
         }
         fn preview_admin_transaction(
             &self,
@@ -185,7 +185,7 @@ pub mod model {
             action: &crate::authentication::operation_auth::AdminActionType,
             payload: &serde_json::Value,
         ) -> Result<crate::authentication::actions::ActionPreview, String> {
-            crate::authentication::actions::preview_action_conn(conn, ctx, action, payload)
+            crate::authentication::actions::preview_action_conn(conn, &crate::authorization::rules::VisibleScope::own(&ctx.institution_cid_number), action, payload)
         }
         fn apply_admin_transaction(
             &self,
@@ -213,13 +213,10 @@ use model::{
     WorkspaceKind, WorkspaceSection,
 };
 use serde::Serialize;
-use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::Read,
-    net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
-    process::{Child, Command, Stdio},
+    process::Child,
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -267,18 +264,18 @@ pub fn describe_module(
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub(crate) struct ModuleAsset {
-    pub(crate) id: String,
-    pub(crate) version: String,
-    pub(crate) interface_version: u32,
-    pub(crate) script: String,
-    pub(crate) stylesheet: String,
-    pub(crate) exports: Vec<String>,
-    pub(crate) institution_codes: Vec<String>,
-    pub(crate) workspace: Option<String>,
+pub struct ModuleAsset {
+    pub id: String,
+    pub version: String,
+    pub interface_version: u32,
+    pub script: String,
+    pub stylesheet: String,
+    pub exports: Vec<String>,
+    pub institution_codes: Vec<String>,
+    pub workspace: Option<String>,
 }
 // 启动中或异步任务取消时仍持有进程所有权，不能让尚未登记的模块成为孤儿。 / The ownership of the process is still held when the startup or the asynchronous task is canceled, and the unregistered modules cannot be orphaned.
-struct ModuleProcess(Child);
+pub struct ModuleProcess(pub Child);
 impl std::ops::Deref for ModuleProcess {
     type Target = Child;
     fn deref(&self) -> &Child {
@@ -300,13 +297,13 @@ impl Drop for ModuleProcess {
     }
 }
 #[derive(Clone)]
-struct Frontend {
-    directory: PathBuf,
-    script_hash: String,
-    stylesheet_hash: String,
+pub struct Frontend {
+    pub directory: PathBuf,
+    pub script_hash: String,
+    pub stylesheet_hash: String,
 }
 
-fn module_asset(
+pub fn module_asset(
     description: &ModuleDescription,
     script_revision: &str,
     stylesheet_revision: &str,
@@ -326,20 +323,14 @@ fn module_asset(
     }
 }
 
-struct PreparedModule {
-    start: tokio::sync::Mutex<()>,
-    description: ModuleDescription,
-    executable: PathBuf,
-    frontend: Frontend,
-}
 const MODULE_CONCURRENCY: usize = 4;
 const WORKSPACE_TIMEOUT: Duration = Duration::from_secs(5);
-struct RemoteModule {
-    description: ModuleDescription,
-    client: reqwest::Client,
-    endpoint: String,
-    frontend: Frontend,
-    child: Mutex<ModuleProcess>,
+pub struct RemoteModule {
+    pub description: ModuleDescription,
+    pub client: reqwest::Client,
+    pub endpoint: String,
+    pub frontend: Frontend,
+    pub child: Mutex<ModuleProcess>,
 }
 impl RemoteModule {
     fn available(&self) -> bool {
@@ -349,45 +340,104 @@ impl RemoteModule {
             .is_some_and(|mut child| matches!(child.try_wait(), Ok(None)))
     }
 }
-#[derive(Debug)]
-pub(crate) struct StartError {
-    pub(crate) stage: &'static str,
-    pub(crate) reason: String,
-}
+pub type AdminPolicyFuture<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = T> + Send + 'a>>;
+type AdminContext = crate::authentication::login::AdminAuthContext;
+type AdminPolicyResult = Result<AdminContext, axum::response::Response>;
 
-impl StartError {
-    fn new(stage: &'static str, reason: impl Into<String>) -> Self {
-        Self { stage, reason: reason.into() }
-    }
-}
-
-impl std::fmt::Display for StartError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{}: {}", self.stage, self.reason)
-    }
+/// 产品提供模块相关的请求授权及会话资料，公共认证层只负责调用。
+pub struct AdminPolicy {
+    pub specialized_roles: Option<&'static crate::institutions::SpecializedRolePolicy>,
+    pub appointment_policy: fn(&[u8], &[u8]) -> Option<&'static crate::institutions::AppointmentPolicy>,
+    pub allows_application_route: fn(crate::ApplicationAudience, &str, &str) -> bool,
+    pub external_configuration: Option<&'static crate::institutions::ExternalConfiguration>,
+    pub can_review_external_governance: fn(&AdminContext, &crate::institutions::Institution) -> bool,
+    pub can_update_registered_names: fn(&AdminContext, &crate::institutions::Institution) -> bool,
+    pub visible_scope: fn(&AdminContext) -> crate::authorization::rules::VisibleScope,
+    pub authorize_registrar: fn(&AdminContext) -> Result<(), axum::response::Response>,
+    pub authorize_request: for<'a> fn(&'a AppState, AdminContext, &'a Method, &'a str) -> AdminPolicyFuture<'a, AdminPolicyResult>,
+    pub profile_roles: for<'a> fn(&'a AppState, &'a AdminContext) -> AdminPolicyFuture<'a, Vec<crate::authentication::login::AdminRole>>,
 }
 
 /// 一次启动对应一个目录；故障或缺失模块不会删除其会话及业务数据。 / One startup corresponds to a directory; faulty or missing modules will not delete their sessions and business data.
 pub struct ModuleCatalog {
+    admin_policy: Option<AdminPolicy>,
     pub local: Option<Arc<dyn ModuleBusiness>>,
     remotes: Mutex<Vec<Arc<RemoteModule>>>,
-    installed: std::sync::OnceLock<BTreeMap<String, PreparedModule>>,
-    starts: tokio::sync::Semaphore,
-    selected: Mutex<BTreeMap<String, Arc<PreparedModule>>>,
+    installed: std::sync::OnceLock<BTreeMap<String, ModuleDescription>>,
     local_description: Option<ModuleDescription>,
 }
 impl ModuleCatalog {
     pub fn new(local: Option<Arc<dyn ModuleBusiness>>) -> Self {
         let local_description = local.as_ref().map(|module| module.describe());
         Self {
+            admin_policy: None,
             local,
             local_description,
             remotes: Mutex::new(Vec::new()),
             installed: std::sync::OnceLock::new(),
-            selected: Mutex::new(BTreeMap::new()),
-            starts: tokio::sync::Semaphore::new(MODULE_CONCURRENCY),
         }
     }
+    pub fn with_admin_policy(mut self, policy: AdminPolicy) -> Self {
+        self.admin_policy = Some(policy);
+        self
+    }
+
+    pub(crate) fn allows_application_route(&self, audience: crate::ApplicationAudience, method: &str, path: &str) -> bool {
+        self.admin_policy.as_ref().is_some_and(|policy| (policy.allows_application_route)(audience, method, path))
+    }
+
+    pub fn specialized_roles(&self) -> Option<&'static crate::institutions::SpecializedRolePolicy> {
+        self.admin_policy.as_ref()?.specialized_roles
+    }
+
+    pub(crate) fn appointment_policy(&self, actor: &[u8], target: &[u8]) -> Option<&'static crate::institutions::AppointmentPolicy> {
+        (self.admin_policy.as_ref()?.appointment_policy)(actor, target)
+    }
+
+    pub(crate) fn external_configuration(&self) -> Option<&'static crate::institutions::ExternalConfiguration> {
+        self.admin_policy.as_ref()?.external_configuration
+    }
+
+    pub(crate) fn can_review_external_governance(&self, context: &AdminContext, institution: &crate::institutions::Institution) -> bool {
+        self.admin_policy.as_ref().is_some_and(|policy| (policy.can_review_external_governance)(context, institution))
+    }
+
+    pub(crate) fn can_update_registered_names(&self, context: &AdminContext, institution: &crate::institutions::Institution) -> bool {
+        self.admin_policy.as_ref().is_some_and(|policy| (policy.can_update_registered_names)(context, institution))
+    }
+
+    pub fn visible_scope(&self, context: &AdminContext) -> crate::authorization::rules::VisibleScope {
+        match &self.admin_policy {
+            Some(policy) => (policy.visible_scope)(context),
+            None => crate::authorization::rules::VisibleScope::own(&context.institution_cid_number),
+        }
+    }
+
+    pub(crate) fn authorize_registrar(&self, context: &AdminContext) -> Result<(), axum::response::Response> {
+        match &self.admin_policy {
+            Some(policy) => (policy.authorize_registrar)(context),
+            None => Err(crate::api_error(axum::http::StatusCode::FORBIDDEN, 1003, "当前人员没有有效的注册局业务任职")),
+        }
+    }
+
+    pub(crate) async fn authorize_admin_request(
+        &self, state: &AppState, context: AdminContext, method: &Method, path: &str,
+    ) -> AdminPolicyResult {
+        match &self.admin_policy {
+            Some(policy) => (policy.authorize_request)(state, context, method, path).await,
+            None => Ok(context),
+        }
+    }
+
+    pub(crate) async fn admin_profile_roles(
+        &self, state: &AppState, context: &AdminContext,
+    ) -> Vec<crate::authentication::login::AdminRole> {
+        match &self.admin_policy {
+            Some(policy) => (policy.profile_roles)(state, context).await,
+            None => Vec::new(),
+        }
+    }
+
     fn descriptions(&self) -> Vec<ModuleDescription> {
         if let Some(description) = &self.local_description {
             return vec![description.clone()];
@@ -443,7 +493,7 @@ impl ModuleCatalog {
             .find(|m| m.actions.iter().any(|p| p == action))
             .map(|m| m.id.clone())
     }
-    pub(crate) fn local_description(&self) -> Option<&ModuleDescription> {
+    pub fn local_description(&self) -> Option<&ModuleDescription> {
         self.local_description.as_ref()
     }
     pub(crate) fn local_owns(&self, owner: &str) -> bool {
@@ -486,7 +536,7 @@ impl ModuleCatalog {
     pub fn routes(&self) -> Vec<(String, RouteDescription)> {
         let descriptions = self.installed.get().map_or_else(
             || self.descriptions(),
-            |modules| modules.values().map(|module| module.description.clone()).collect(),
+            |modules| modules.values().cloned().collect(),
         );
         descriptions.into_iter().flat_map(|module| {
             let id = module.id;
@@ -502,10 +552,10 @@ impl ModuleCatalog {
     pub(crate) fn frontend_directory(&self, id: &str) -> Option<PathBuf> {
         self.remote(id).map(|module| module.frontend.directory.clone())
     }
-    pub(crate) fn available(&self, id: &str) -> bool {
+    pub fn available(&self, id: &str) -> bool {
         self.remote(id).is_some()
     }
-    fn remote(&self, id: &str) -> Option<Arc<RemoteModule>> {
+    pub fn remote(&self, id: &str) -> Option<Arc<RemoteModule>> {
         self.remotes
             .lock()
             .ok()?
@@ -535,7 +585,7 @@ impl ModuleCatalog {
                 // 只限制内部只读查询；正式交易转发仍保留原有等待语义。 / Only internal read-only queries are restricted; formal transaction forwarding still retains the original waiting semantics.
                 let response = remote
                     .client
-                    .get(format!("{}/internal/workspace", remote.endpoint))
+                    .get(format!("{}/api/node/modules/workspace", remote.endpoint))
                     .headers(headers)
                     .timeout(WORKSPACE_TIMEOUT)
                     .send()
@@ -567,102 +617,11 @@ impl ModuleCatalog {
         }
         ordered.into_values().flatten().collect()
     }
-    /// 验证已安装模块的路由声明，服务进程只在收到独立请求时启动。
-    pub(crate) async fn discover(&self, reserved: &[RouteDescription]) -> Result<(), String> {
-        let directory = module_directory()?;
-        let bundle = std::env::var_os("ONSTATE_BUNDLE_DIR").map(PathBuf::from);
-        initialize_modules(&directory, bundle.as_deref())?;
-        if !directory.exists() {
-            return Ok(());
-        }
-        let mut occupied = route_keys(reserved)?;
-        let mut purposes: BTreeSet<String> = crate::transactions::handler::builtin_purposes()
-            .into_iter()
-            .map(str::to_string)
-            .collect();
-        let mut actions = BTreeSet::from([
-            crate::authentication::operation_auth::AdminActionType::NodeBindingUnbind
-                .as_str()
-                .to_string(),
-        ]);
-        let mut descriptions = tokio::task::JoinSet::new();
-        let permits = Arc::new(tokio::sync::Semaphore::new(MODULE_CONCURRENCY));
-        for (id, sources) in module_sources(&directory, bundle.as_deref())? {
-            // 只识别本产品可安装的模块，避免从其他产品或未知目录启动程序。
-            if !matches!(id.to_str(), Some("registry" | "legislation" | "judicial" | "citizenpay" | "courtyard")) {
-                continue;
-            }
-            let permits = permits.clone();
-            descriptions.spawn(async move {
-                let permit = permits.acquire_owned().await.map_err(|e| e.to_string())?;
-                // Keep synchronous module inspection off the HTTPS executor.
-                tokio::task::spawn_blocking(move || {
-                    let _permit = permit;
-                    (id, sources.prepare())
-                })
-                .await
-                .map_err(|e| e.to_string())
-            });
-        }
-        let mut ordered = BTreeMap::new();
-        while let Some(result) = descriptions.join_next().await {
-            match result {
-                Ok(Ok((id, Some(prepared)))) => {
-                    ordered.insert(id, prepared);
-                }
-                Ok(Ok((_, None))) => {}
-                Ok(Err(error)) => tracing::error!(%error, "module description task failed"),
-                Err(error) => tracing::error!(%error, "module description task failed"),
-            }
-        }
-        // 按模块 ID 稳定校验路由和操作归属，通过校验后保留声明供按需启动。
-        let mut catalog = BTreeMap::new();
-        for prepared in ordered.into_values() {
-            let keys = route_keys(&prepared.description.routes)?;
-            if !occupied.is_disjoint(&keys)
-                || prepared
-                    .description
-                    .purposes
-                    .iter()
-                    .any(|v| purposes.contains(v))
-                || prepared
-                    .description
-                    .actions
-                    .iter()
-                    .any(|v| actions.contains(v))
-            {
-                tracing::error!(module = %prepared.executable.display(), "module route or ownership conflict");
-                continue;
-            }
-            occupied.extend(keys);
-            purposes.extend(prepared.description.purposes.iter().cloned());
-            actions.extend(prepared.description.actions.iter().cloned());
-            catalog.insert(prepared.description.id.clone(), prepared);
-        }
-        self.installed
-            .set(catalog)
-            .map_err(|_| "module catalog already initialized".to_string())
+    pub fn install_descriptions(&self, catalog: BTreeMap<String, ModuleDescription>) -> Result<(), String> {
+        self.installed.set(catalog).map_err(|_| "module catalog already initialized".to_string())
     }
 
-    pub(crate) async fn start(&self, id: &str, database_url: &str) -> Result<(), StartError> {
-        let module = self.installed.get().and_then(|installed| installed.get(id))
-            .ok_or_else(|| StartError::new("load", "module was not accepted into the installed catalog"))?;
-        let _starting = module.start.lock().await;
-        if self.available(id) {
-            return Ok(());
-        }
-        let _permit = self.starts.acquire().await.map_err(|_| StartError::new("load", "startup queue closed"))?;
-        let selected = self.selected.lock().map_err(|_| StartError::new("load", "module selection unavailable"))?.get(id).cloned();
-        let selected = selected.or_else(|| configured_module(module).ok().flatten());
-        let remote = Self::start_one(selected.as_deref().unwrap_or(module), database_url).await?;
-        self.publish_remote(remote).map_err(|reason| StartError::new("publish", reason))?;
-        if let Some(selected) = selected {
-            self.selected.lock().map_err(|_| StartError::new("load", "module selection unavailable"))?.insert(id.into(), selected);
-        }
-        Ok(())
-    }
-
-    fn publish_remote(&self, remote: RemoteModule) -> Result<(), String> {
+    pub fn publish_remote(&self, remote: RemoteModule) -> Result<(), String> {
         let mut remotes = self.remotes.lock().map_err(|_| "module catalog lock poisoned")?;
         remotes.retain(|other| other.description.id != remote.description.id);
         remotes.push(Arc::new(remote));
@@ -670,145 +629,7 @@ impl ModuleCatalog {
         Ok(())
     }
 
-    pub(crate) async fn replace(&self, id: &str, version: &str, database_url: &str) -> Result<(), String> {
-        let module = self.installed.get().and_then(|installed| installed.get(id))
-            .ok_or_else(|| format!("module {id} is not installed"))?;
-        let _starting = module.start.lock().await;
-        let directory = public_packages(id)?;
-        let path = package_path(&directory, id, version)?;
-        let module_id = id.to_owned();
-        let candidate = tokio::task::spawn_blocking(move || prepare_package(&path, &module_id))
-            .await.map_err(|e| e.to_string())??;
-        validate_update(&module.description, &candidate.description)?;
-        let selected = self.selected.lock().map_err(|_| "module selection lock poisoned")?.get(id).cloned();
-        let previous = selected.or_else(|| configured_module(module).ok().flatten());
-        let running = self.remote(id);
-        if let Some(remote) = &running {
-            stop_remote(remote).await?;
-        }
-        let result = async {
-            let candidate_remote = Self::start_one(&candidate, database_url).await.map_err(|error| error.to_string())?;
-            if let Err(error) = private::write_secret_bytes_atomic(&directory.join("current"), version.as_bytes()) {
-                stop_remote(&candidate_remote).await?;
-                return Err(format!("保存模块版本失败: {error}"));
-            }
-            self.publish_remote(candidate_remote)?;
-            self.selected.lock().map_err(|_| "module selection lock poisoned")?
-                .insert(id.into(), Arc::new(candidate));
-            Ok(())
-        }.await;
-        if let Err(error) = result {
-            if running.is_some() {
-                let old = Self::start_one(previous.as_deref().unwrap_or(module), database_url)
-                    .await.map_err(|restore| format!("模块更新失败: {error}; 原版本恢复失败: {restore}"))?;
-                self.publish_remote(old)?;
-            }
-            return Err(error);
-        }
-        Ok(())
-    }
-
-    // 独立启动链上中国宿主的部署继续沿用安装目录中的模块。
-    pub(crate) async fn start_installed(self: &Arc<Self>, database_url: &str) {
-        let mut starts = tokio::task::JoinSet::new();
-        for id in self.installed.get().into_iter().flat_map(|modules| modules.keys()) {
-            let (catalog, id, database_url) = (self.clone(), id.clone(), database_url.to_owned());
-            starts.spawn(async move { catalog.start(&id, &database_url).await });
-        }
-        while let Some(result) = starts.join_next().await {
-            match result {
-                Ok(Ok(())) => {}
-                Ok(Err(error)) => tracing::error!(%error, "module not loaded"),
-                Err(error) => tracing::error!(%error, "module startup task failed"),
-            }
-        }
-    }
-
-    fn prepare_one(directory: &Path) -> Result<PreparedModule, String> {
-        let metadata = std::fs::symlink_metadata(directory).map_err(|e| e.to_string())?;
-        if !metadata.is_dir() || metadata.file_type().is_symlink() {
-            return Err("module must be an actual directory".into());
-        }
-        let id = directory
-            .file_name()
-            .and_then(|v| v.to_str())
-            .ok_or("invalid module directory")?;
-        if !valid_id(id) {
-            return Err("invalid module id".into());
-        }
-        prepare_files(id, directory.join(format!("onstate-{id}{}", std::env::consts::EXE_SUFFIX)),
-            directory.join("frontend"))
-    }
-
-    async fn start_one(
-        prepared: &PreparedModule,
-        database_url: &str,
-    ) -> Result<RemoteModule, StartError> {
-        let PreparedModule { description, executable, frontend, .. } = prepared;
-        let socket = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))
-            .map_err(|error| StartError::new("bind", error.kind().to_string()))?;
-        let address = socket.local_addr().map_err(|error| StartError::new("bind", error.kind().to_string()))?;
-        drop(socket);
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .redirect(reqwest::redirect::Policy::none())
-            .https_only(true)
-            .resolve(crate::PLATFORM_HOST, address)
-            .connect_timeout(Duration::from_secs(5))
-            .build()
-            .map_err(|_| StartError::new("health", "unable to create HTTPS client"))?;
-        let mut child = ModuleProcess(
-            Command::new(executable)
-                .env("DATABASE_URL", database_url)
-                .env("ONSTATE_MODULE_BIND", address.to_string())
-                .env("ONSTATE_TLS_DIR", crate::tls::tls_dir().map_err(|_| StartError::new("spawn", "TLS directory unavailable"))?)
-                .stdin(Stdio::piped())
-                .stdout(Stdio::null())
-                .stderr(Stdio::inherit())
-                .spawn()
-                .map_err(|error| StartError::new("spawn", error.kind().to_string()))?,
-        );
-        let endpoint = format!("https://{}:{}", crate::PLATFORM_HOST, address.port());
-        let start = Instant::now();
-        loop {
-            if let Some(status) = child.try_wait()
-                .map_err(|error| StartError::new("exit", error.kind().to_string()))?
-            {
-                return Err(StartError::new("exit", status.to_string()));
-            }
-            if start.elapsed() > Duration::from_secs(120) {
-                return Err(StartError::new("health", "module did not answer with the expected HTTPS health status and version"));
-            }
-            if let Ok(response) = client
-                .get(format!("{endpoint}/api/health"))
-                .timeout(Duration::from_secs(2))
-                .send()
-                .await
-            {
-                if let Ok(value) = response.json::<serde_json::Value>().await {
-                    if value.pointer("/data/status").and_then(|v| v.as_str()) == Some("UP")
-                        && value.pointer("/data/module_id").and_then(|v| v.as_str())
-                            == Some(description.id.as_str())
-                        && value
-                            .pointer("/data/module_version")
-                            .and_then(|v| v.as_str())
-                            == Some(description.version.as_str())
-                    {
-                        break;
-                    }
-                }
-            }
-            tokio::time::sleep(Duration::from_millis(100)).await;
-        }
-        Ok(RemoteModule {
-            description: description.clone(),
-            client,
-            endpoint,
-            frontend: frontend.clone(),
-            child: Mutex::new(child),
-        })
-    }
-    pub(crate) fn stop_all(&self) -> Result<(), String> {
+    pub fn stop_all(&self) -> Result<(), String> {
         let remotes = self
             .remotes
             .lock()
@@ -840,302 +661,7 @@ impl ModuleCatalog {
     }
 }
 
-fn prepare_files(id: &str, executable: PathBuf, directory: PathBuf) -> Result<PreparedModule, String> {
-    let metadata = std::fs::symlink_metadata(&executable).map_err(|e| e.to_string())?;
-    if !metadata.is_file() || metadata.file_type().is_symlink() {
-        return Err("module executable must be a regular file".into());
-    }
-    let description = read_description(&executable)?;
-    validate_description(&description)?;
-    if description.id != id {
-        return Err("module directory and description mismatch".into());
-    }
-    let frontend = verify_frontend(&directory, &description)?;
-    Ok(PreparedModule { start: tokio::sync::Mutex::new(()), description, executable, frontend })
-}
-
-fn public_packages(id: &str) -> Result<PathBuf, String> {
-    if !valid_id(id) { return Err("模块标识无效".into()); }
-    let root = std::env::var_os("ONSTATE_PACKAGE_DIR").map(PathBuf::from)
-        .filter(|path| path.is_absolute()).ok_or("未提供链上中国模块安装目录")?;
-    Ok(root.join(id))
-}
-
-fn valid_package_version(version: &str) -> bool {
-    let Some((number, serial)) = version.split_once('-') else { return false; };
-    let fields = number.split('.').collect::<Vec<_>>();
-    version.len() <= 80 && serial.len() == 32 && serial.bytes().all(|byte| byte.is_ascii_hexdigit())
-        && fields.len() == 3
-        && fields.iter().all(|field| !field.is_empty() && field.bytes().all(|byte| byte.is_ascii_digit()))
-}
-
-fn package_path(directory: &Path, id: &str, version: &str) -> Result<PathBuf, String> {
-    if !valid_package_version(version) { return Err("模块版本标识无效".into()); }
-    let name = if cfg!(target_os = "macos") { format!("{id}.app") } else { id.to_owned() };
-    Ok(directory.join("versions").join(version).join(name))
-}
-
-fn prepare_package(path: &Path, id: &str) -> Result<PreparedModule, String> {
-    let root = path.join("Contents");
-    private::Directory::open(&root.join("Resources"), false)?;
-    #[cfg(target_os = "macos")]
-    {
-        let requirement = format!(r#"-R=identifier "macOS.citizenchain.{id}" and anchor apple generic and certificate leaf[subject.OU] = "MHYMVRN6FC""#);
-        let status = Command::new("/usr/bin/codesign")
-            .args(["--verify", "--deep", "--strict", "--all-architectures", &requirement])
-            .arg(path).status().map_err(|error| error.to_string())?;
-        if !status.success() { return Err("链上中国模块签名无效".into()); }
-    }
-    let bin = if cfg!(target_os = "macos") { "MacOS" } else { "bin" };
-    let executable = format!("onstate-{id}{}", std::env::consts::EXE_SUFFIX);
-    prepare_files(id, root.join(bin).join(executable), root.join("Resources/frontend"))
-}
-
-fn validate_update(current: &ModuleDescription, candidate: &ModuleDescription) -> Result<(), String> {
-    let mut old = current.clone();
-    old.version = candidate.version.clone();
-    if serde_json::to_value(&old).map_err(|error| error.to_string())?
-        != serde_json::to_value(candidate).map_err(|error| error.to_string())?
-    {
-        return Err("独立模块与宿主的路由或权限合同不兼容".into());
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-mod update_tests {
-    use super::*;
-
-    #[test]
-    fn independent_update_can_change_software_version_without_expanding_permissions() {
-        let base = super::test_support::fixture_description();
-        let mut candidate = base.clone();
-        candidate.version = "1.0.1".into();
-        assert!(validate_update(&base, &candidate).is_ok());
-        candidate.actions.push("unexpected_action".into());
-        assert!(validate_update(&base, &candidate).is_err());
-        assert!(!valid_package_version("../current"));
-        assert!(!valid_package_version("1.0.1-not-a-release"));
-        assert!(valid_package_version("1.0.1-1234567890abcdef1234567890abcdef"));
-    }
-}
-
-fn configured_module(base: &PreparedModule) -> Result<Option<Arc<PreparedModule>>, String> {
-    let directory = public_packages(&base.description.id)?;
-    if !directory.exists() { return Ok(None); }
-    let directory_handle = private::Directory::open(&directory, false)?;
-    let Some(file) = directory_handle.open_file("current")? else { return Ok(None); };
-    let mut version = String::new();
-    std::io::Read::read_to_string(&mut std::io::Read::take(file, 81), &mut version).map_err(|error| error.to_string())?;
-    let path = package_path(&directory, &base.description.id, version.trim())?;
-    let module = prepare_package(&path, &base.description.id)?;
-    validate_update(&base.description, &module.description)?;
-    Ok(Some(Arc::new(module)))
-}
-
-async fn stop_remote(remote: &RemoteModule) -> Result<(), String> {
-    let deadline = Instant::now() + Duration::from_secs(12);
-    drop(remote.child.lock().map_err(|_| "module process lock poisoned")?.stdin.take());
-    loop {
-        {
-            let mut child = remote.child.lock().map_err(|_| "module process lock poisoned")?;
-            if child.try_wait().map_err(|error| error.to_string())?.is_some() {
-                return Ok(());
-            }
-            if Instant::now() >= deadline {
-                child.kill().map_err(|error| error.to_string())?;
-                child.wait().map_err(|error| error.to_string())?;
-                return Ok(());
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(25)).await;
-    }
-}
-
-#[derive(Default)]
-struct ModuleSources {
-    installed: Option<PathBuf>,
-    bundled: Option<PathBuf>,
-}
-
-impl ModuleSources {
-    fn prepare(self) -> Option<PreparedModule> {
-        let prepare = |path: PathBuf| match ModuleCatalog::prepare_one(&path) {
-            Ok(module) => Some(module),
-            Err(error) => {
-                tracing::error!(module = %path.display(), %error, "module candidate rejected");
-                None
-            }
-        };
-        let installed = self.installed.and_then(prepare);
-        let bundled = self.bundled.and_then(prepare);
-        match (installed, bundled) {
-            (Some(installed), Some(bundled)) => {
-                if compare_module_versions(
-                    &installed.description.version,
-                    &bundled.description.version,
-                )
-                .is_gt()
-                {
-                    Some(installed)
-                } else {
-                    Some(bundled)
-                }
-            }
-            (installed, bundled) => installed.or(bundled),
-        }
-    }
-}
-
-fn compare_module_versions(left: &str, right: &str) -> std::cmp::Ordering {
-    // Descriptions allow decimal components of any length. Compare numerically
-    // without overflowing or letting leading zeroes influence the result.
-    fn components(version: &str) -> impl Iterator<Item = (usize, &str)> {
-        version.split('.').map(|part| {
-            let digits = part.trim_start_matches('0');
-            (digits.len(), digits)
-        })
-    }
-    components(left).cmp(components(right))
-}
-
-fn module_sources(
-    directory: &Path,
-    bundle: Option<&Path>,
-) -> Result<BTreeMap<std::ffi::OsString, ModuleSources>, String> {
-    let mut sources = BTreeMap::<_, ModuleSources>::new();
-    for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        sources.entry(entry.file_name()).or_default().installed = Some(entry.path());
-    }
-    if let Some(bundle) = bundle {
-        let bundle = separate_module_bundle(directory, bundle)?;
-        for entry in std::fs::read_dir(bundle).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            sources.entry(entry.file_name()).or_default().bundled = Some(entry.path());
-        }
-    }
-    Ok(sources)
-}
-
-fn separate_module_bundle(directory: &Path, bundle: &Path) -> Result<PathBuf, String> {
-    let metadata = std::fs::symlink_metadata(bundle).map_err(|e| e.to_string())?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err("bundle must be a separate actual directory".into());
-    }
-    let actual_directory = if directory.exists() {
-        directory.canonicalize().map_err(|e| e.to_string())?
-    } else {
-        let parent = directory.parent().ok_or("module parent missing")?;
-        parent
-            .canonicalize()
-            .map_err(|e| e.to_string())?
-            .join(directory.file_name().ok_or("module root name missing")?)
-    };
-    let bundle = bundle.canonicalize().map_err(|e| e.to_string())?;
-    if actual_directory.starts_with(&bundle) || bundle.starts_with(&actual_directory) {
-        return Err("bundle and activity roots overlap through their actual parents".into());
-    }
-    Ok(bundle)
-}
-
-/// Seed the independent module directory on first start without overwriting it.
-fn initialize_modules(directory: &Path, bundle: Option<&Path>) -> Result<(), String> {
-    // 检查实际模块目录及祖先，不能只检查国家根目录。 / Check the actual module directory and ancestors, not just its national root.
-    let _activity = if directory.exists() {
-        Some(private::Directory::open(directory, false)?)
-    } else {
-        let parent = directory.parent().ok_or("module parent missing")?;
-        Some(private::Directory::open(parent, true)?)
-    };
-    if !directory.is_absolute() || bundle.is_some_and(|path| !path.is_absolute()) {
-        return Err("module directories must be absolute".into());
-    }
-    if let Ok(metadata) = std::fs::symlink_metadata(directory) {
-        return if metadata.is_dir() && !metadata.file_type().is_symlink() {
-            Ok(())
-        } else {
-            Err("module root must be an actual directory".into())
-        };
-    }
-    let Some(bundle) = bundle else {
-        return Ok(());
-    };
-    let bundle = separate_module_bundle(directory, bundle)?;
-    let parent = directory.parent().ok_or("module parent missing")?;
-    let parent = parent.canonicalize().map_err(|e| e.to_string())?;
-    let actual_target = parent.join(directory.file_name().ok_or("module root name missing")?);
-    let lock = parent.join(format!(
-        ".{}-initializing",
-        directory
-            .file_name()
-            .ok_or("module root name missing")?
-            .to_string_lossy()
-    ));
-    std::fs::create_dir(&lock)
-        .map_err(|e| format!("module initialization already owned or unavailable: {e}"))?;
-    // 独立临时根与活动根同盘；完整校验后一次rename，失败只清理本次临时根。 / The independent temporary root is in the same disk as the active root; after a complete verification, one rename, and only this temporary root will be cleaned up if it fails.
-    let staging = parent.join(format!(".onstate-modules-{}", uuid::Uuid::new_v4()));
-    let result = (|| {
-        std::fs::create_dir(&staging).map_err(|e| e.to_string())?;
-        copy_module_files(&bundle, &staging)?;
-        let entries = std::fs::read_dir(&staging)
-            .map_err(|e| e.to_string())?
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|e| e.to_string())?;
-        if entries.is_empty() {
-            return Err("module bundle is empty".into());
-        }
-        for entry in entries {
-            ModuleCatalog::prepare_one(&entry.path())?;
-        }
-        // 其他初始化者已提交时拒绝覆盖，不能替换已有活动模块。 / When other initializers have been submitted, they refuse to overwrite and cannot replace existing active modules.
-        if actual_target.try_exists().map_err(|e| e.to_string())? {
-            return Err("module root appeared during initialization".into());
-        }
-        std::fs::rename(&staging, &actual_target).map_err(|e| e.to_string())
-    })();
-    let cleanup = if result.is_err() && staging.exists() {
-        std::fs::remove_dir_all(&staging)
-            .map_err(|e| format!("module initialization cleanup failed: {e}"))
-    } else {
-        Ok(())
-    };
-    std::fs::remove_dir(&lock)
-        .map_err(|e| format!("module initialization lock cleanup failed: {e}"))?;
-    cleanup?;
-    result
-}
-
-/// 仅复制普通文件及真实目录，禁止通过链接逃逸随包来源。 / Only copy ordinary files and real directories, and it is forbidden to escape from the source of the package through the link.
-fn copy_module_files(source: &Path, target: &Path) -> Result<(), String> {
-    for entry in std::fs::read_dir(source).map_err(|e| e.to_string())? {
-        let entry = entry.map_err(|e| e.to_string())?;
-        let kind = entry.file_type().map_err(|e| e.to_string())?;
-        let destination = target.join(entry.file_name());
-        if kind.is_dir() {
-            std::fs::create_dir(&destination).map_err(|e| e.to_string())?;
-            copy_module_files(&entry.path(), &destination)?;
-        } else if kind.is_file() {
-            std::fs::copy(entry.path(), destination).map_err(|e| e.to_string())?;
-        } else {
-            return Err("module bundle contains a link or special file".into());
-        }
-    }
-    Ok(())
-}
-
-pub(crate) fn module_directory() -> Result<PathBuf, String> {
-    if let Some(value) = std::env::var_os("ONSTATE_MODULE_DIR") {
-        let path = PathBuf::from(value);
-        if !path.is_absolute() {
-            return Err("ONSTATE_MODULE_DIR must be absolute".into());
-        }
-        return Ok(path);
-    }
-    Ok(private::national_data_dir(genesis::core_const::CHAIN_ID)?.join("modules"))
-}
-pub(crate) fn valid_id(id: &str) -> bool {
+pub fn valid_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= 64
         && id
@@ -1150,7 +676,7 @@ fn valid_version(value: &str) -> bool {
             .iter()
             .all(|part| !part.is_empty() && part.bytes().all(|v| v.is_ascii_digit()))
 }
-pub(crate) fn validate_description(value: &ModuleDescription) -> Result<(), String> {
+pub fn validate_description(value: &ModuleDescription) -> Result<(), String> {
     if !valid_id(&value.id)
         || value.interface_version != model::MODULE_INTERFACE_VERSION
         || !valid_version(&value.version)
@@ -1210,11 +736,19 @@ pub(crate) fn validate_description(value: &ModuleDescription) -> Result<(), Stri
     }
     Ok(())
 }
-fn route_keys(routes: &[RouteDescription]) -> Result<BTreeSet<(String, String)>, String> {
+pub fn route_keys(routes: &[RouteDescription]) -> Result<BTreeSet<(String, String)>, String> {
     let mut keys = BTreeSet::new();
     for route in routes {
-        if !matches!(route.group.as_str(), "auth" | "admin" | "public" | "app" | "recipient")
-            || !route.path.starts_with("/api/")
+        let mut segments = route.path.strip_prefix("/api/").unwrap_or_default().split('/');
+        let namespace = |part: Option<&str>| part.is_some_and(|part| {
+            !part.is_empty() && part != "admin" && part.bytes()
+                .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-')
+        });
+        if !matches!(route.group.as_str(), "auth" | "institution" | "public" | "app" | "recipient")
+            || !namespace(segments.next())
+            || !namespace(segments.next())
+            || !segments.next().is_some_and(|segment| !segment.is_empty())
+            || route.path.split('/').skip(1).any(|segment| segment.is_empty() || matches!(segment, "admin" | "." | ".."))
             || route.methods.is_empty()
             || route.body_limit == 0
             || route.body_limit > crate::MAX_REQUEST_BYTES
@@ -1263,87 +797,6 @@ fn route_keys(routes: &[RouteDescription]) -> Result<BTreeSet<(String, String)>,
     Ok(keys)
 }
 
-fn read_description(path: &Path) -> Result<ModuleDescription, String> {
-    let mut child = ModuleProcess(
-        Command::new(path)
-            .arg("--describe")
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|e| e.to_string())?,
-    );
-    let stdout = child
-        .stdout
-        .take()
-        .ok_or("module description pipe missing")?;
-    let reader = std::thread::spawn(move || {
-        let mut bytes = Vec::new();
-        stdout
-            .take(1024 * 1024 + 1)
-            .read_to_end(&mut bytes)
-            .map(|_| bytes)
-            .map_err(|e| e.to_string())
-    });
-    let start = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            break status;
-        }
-        if start.elapsed() > Duration::from_secs(10) {
-            let _ = child.kill();
-            let _ = child.wait();
-            let _ = reader.join();
-            return Err("module description timed out".into());
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    };
-    let bytes = reader
-        .join()
-        .map_err(|_| "module description reader failed")??;
-    if !status.success() || bytes.len() > 1024 * 1024 {
-        return Err("module description failed or exceeded limit".into());
-    }
-    serde_json::from_slice(&bytes).map_err(|e| format!("invalid module description: {e}"))
-}
-fn verify_frontend(directory: &Path, module: &ModuleDescription) -> Result<Frontend, String> {
-    let metadata = std::fs::symlink_metadata(directory).map_err(|e| e.to_string())?;
-    if !metadata.is_dir() || metadata.file_type().is_symlink() {
-        return Err("module frontend must be an actual directory".into());
-    }
-    let verify_asset = |name: &str| -> Result<String, String> {
-        let script = directory.join(name);
-        let metadata = std::fs::symlink_metadata(&script).map_err(|e| e.to_string())?;
-        if !metadata.is_file() || metadata.file_type().is_symlink() {
-            return Err("module frontend must be a regular file".into());
-        }
-        let text = std::fs::read_to_string(script).map_err(|e| e.to_string())?;
-        let line = text
-            .lines()
-            .next()
-            .ok_or("module frontend header missing")?;
-        let json = line
-            .strip_prefix("/*onstate:")
-            .and_then(|v| v.strip_suffix("*/"))
-            .ok_or("module frontend header invalid")?;
-        let value: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-        if value["id"] != module.id
-            || value["version"] != module.version
-            || value
-                .get("interface_version")
-                .or_else(|| value.get("interfaceVersion"))
-                != Some(&serde_json::Value::from(module.interface_version))
-        {
-            return Err("module backend/frontend versions mismatch".into());
-        }
-        Ok(hex::encode(Sha256::digest(text.as_bytes())))
-    };
-    Ok(Frontend {
-        directory: directory.to_owned(),
-        script_hash: verify_asset("module.js")?,
-        stylesheet_hash: verify_asset("module.css")?,
-    })
-}
 pub(crate) async fn forward_request(
     state: &AppState,
     owner: &str,
@@ -1484,34 +937,6 @@ pub(crate) fn session_headers(token: &str) -> HeaderMap {
     headers
 }
 
-/// 旧显式维护入口由所属模块执行；启动宿主不调用这些维护命令。 / The old explicit maintenance entrance is executed by the affiliated module; the startup host does not call these maintenance commands.
-pub(crate) fn run_module_command(
-    id: &str,
-    command: &str,
-    database_url: &str,
-) -> Result<(), String> {
-    if !valid_id(id) {
-        return Err("invalid module id".into());
-    }
-    let executable = module_directory()?
-        .join(id)
-        .join(format!("onstate-{id}{}", std::env::consts::EXE_SUFFIX));
-    let description = read_description(&executable)?;
-    validate_description(&description)?;
-    if description.id != id {
-        return Err("module identity mismatch".into());
-    }
-    let status = Command::new(executable)
-        .arg(command)
-        .env("DATABASE_URL", database_url)
-        .status()
-        .map_err(|e| e.to_string())?;
-    if status.success() {
-        Ok(())
-    } else {
-        Err("module maintenance failed".into())
-    }
-}
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod tests {
@@ -1522,75 +947,45 @@ mod tests {
 #[cfg(any(test, feature = "test-support"))]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 pub mod test_support {
+    use std::{net::{Ipv4Addr, TcpListener}, process::{Command, Stdio}};
     module_fixtures!(shared);
 }
 
 #[cfg(test)]
 #[allow(clippy::expect_used, clippy::unwrap_used)]
 mod composition_tests {
-    use super::*;
+    module_process_tests!(composition);
+}
 
-    /// 两个真实HTTPS实例共享机构类型时，页面能力和入口同时保留。 / When two real HTTPS instances share the institutional type, the page capacity and entrance are retained at the same time.
-    #[tokio::test]
-    async fn same_institution_keeps_multiple_modules_and_instance_features() {
-        let first = test_support::https_fixture("first").await;
-        let second = test_support::https_fixture("second").await;
-        let catalog = ModuleCatalog::new(None);
-        for (fixture, caps) in [
-            (
-                &first,
-                capability::CapabilitySet {
-                    can_view_citizens: true,
-                    ..capability::EMPTY
-                },
-            ),
-            (
-                &second,
-                capability::CapabilitySet {
-                    can_view_education: true,
-                    ..capability::EMPTY
-                },
-            ),
-        ] {
-            let mut remotes = fixture.catalog.remotes.lock().unwrap();
-            let remote = Arc::get_mut(&mut remotes[0]).unwrap();
-            remote.description.capabilities.insert("FRG".into(), caps);
-            remote.description.workspaces.insert(
-                "FRG".into(),
-                WorkspaceDeclaration {
-                    kind: WorkspaceKind::Registry,
-                    sections: Vec::new(),
-                },
-            );
-            catalog.remotes.lock().unwrap().push(remotes[0].clone());
-        }
-        let caps = catalog.capabilities("FRG").unwrap();
-        assert!(caps.can_view_citizens && caps.can_view_education);
-        assert!(!caps.can_register_institutions && !caps.can_propose_legislation);
-        assert!(catalog.capabilities("NJD").is_none());
-        assert_eq!(catalog.workspace_ids("FRG"), vec!["first", "second"]);
-        let membership = crate::chain_runtime::ActiveMembership {
-            owner: crate::chain_runtime::EntityPallet::Public,
-            institution_code: *b"FRG\0", cid_number: "fixture".into(), short_name: "测试注册局".into(),
-            person_cid: crate::testing::person_cid(), role_code: "REGISTRAR".into(),
-            role_name: "登记员".into(), town_code: vec![],
+/// 模块发布清单声明浏览器应用可访问的精确方法和路径。
+#[derive(serde::Deserialize)]
+pub struct ApplicationRoutes {
+    shared: Vec<String>,
+    personal: Vec<String>,
+    private: Vec<String>,
+}
+
+impl ApplicationRoutes {
+    pub fn from_manifest(manifest: &str) -> Result<Self, String> {
+        let manifest: toml::Value =
+            toml::from_str(manifest).map_err(|error| error.to_string())?;
+        manifest
+            .get("package")
+            .and_then(|package| package.get("metadata"))
+            .and_then(|metadata| metadata.get("application-routes"))
+            .ok_or_else(|| "模块未声明应用路由".to_owned())?
+            .clone()
+            .try_into()
+            .map_err(|error: toml::de::Error| error.to_string())
+    }
+
+    pub fn allows(&self, audience: crate::ApplicationAudience, method: &str, path: &str) -> bool {
+        let audience_routes = match audience {
+            crate::ApplicationAudience::Personal => &self.personal,
+            crate::ApplicationAudience::Private => &self.private,
         };
-        assert!(membership.permits_module(&catalog, Some("first")));
-        assert!(membership.permits_module(&catalog, Some("second")));
-        assert!(!membership.permits_module(&catalog, Some("judicial")));
-        assert!(catalog.workspace_ids("NJD").is_empty());
-        let workspace = crate::workspace::build_institution_workspace(
-            &catalog,
-            "FRG",
-            Some("测试机构"),
-            caps,
-            vec!["first".into(), "instance_feature".into()],
-        );
-        assert_eq!(
-            workspace.workspace_modules,
-            vec!["first", "instance_feature", "second"]
-        );
-        assert_eq!(workspace.workspace_kind, WorkspaceKind::Registry);
-        catalog.stop_all().unwrap();
+        self.shared.iter().chain(audience_routes).any(|route| {
+            route.split_once(' ') == Some((method, path))
+        })
     }
 }

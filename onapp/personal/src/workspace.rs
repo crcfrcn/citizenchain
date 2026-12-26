@@ -10,13 +10,13 @@ pub(crate) const ID: &str = "personal";
 
 pub(crate) fn allows(method: &str, path: &str) -> bool {
     nodeon::onauth::allows(method, path) || matches!((method, path),
-        ("GET", "/api/personal/auth/check") | ("POST", "/api/personal/auth/logout"))
+        ("GET", "/api/onapp/personal/auth/check") | ("POST", "/api/onapp/personal/auth/logout"))
 }
 
 pub(crate) fn router(state: AppState) -> Router {
     let routes = Router::new()
-        .route("/api/personal/auth/check", get(session::check))
-        .route("/api/personal/auth/logout", post(session::logout))
-        .merge(nodeon::application_auth(ApplicationAudience::Personal));
+        .route("/api/onapp/personal/auth/check", get(session::check))
+        .route("/api/onapp/personal/auth/logout", post(session::logout))
+        .merge(nodeon::onauth::qr_router());
     nodeon::application_routes(routes, state, ApplicationAudience::Personal)
 }

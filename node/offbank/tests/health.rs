@@ -104,7 +104,7 @@ fn https_settings_keep_public_port_and_local_socket_separate() {
     let cid = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
     let listen = "127.0.0.1:8443".parse().unwrap();
     // 公网身份签名绑定复数资金域名，回环端口不能进入对外身份。
-    let public = crate::tls::validate(&cid, crate::tls::FUNDING_HOST, 443, listen).unwrap();
+    let public = crate::tls::validate(&cid, onapp_offbank::operations::settlement::FUNDING_HOST, 443, listen).unwrap();
     assert_eq!(public, "offbanks.crcfrcn.com");
     assert_ne!(public, crate::tls::MANAGEMENT_HOST);
     assert_eq!(crate::tls::validate(&cid, "offbank.example", 443, listen).unwrap(), "offbank.example");
@@ -116,7 +116,7 @@ fn https_settings_keep_public_port_and_local_socket_separate() {
 #[test]
 fn management_and_local_port_never_start_public_self_test() {
     let id = super::Identity {genesis_hash:"01".repeat(32),offbank_cid:"fixture".into(),peer_id:"fixture".into()};
-    for (host,port) in [(crate::tls::MANAGEMENT_HOST,443),(crate::tls::FUNDING_HOST,8443)] {
+    for (host,port) in [(crate::tls::MANAGEMENT_HOST,443),(onapp_offbank::operations::settlement::FUNDING_HOST,8443)] {
         let report=super::run_endpoint_connectivity_test(host,port,&id);
         assert!(!report.all_ok);
         assert_eq!(report.checks.len(),1);

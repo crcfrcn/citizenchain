@@ -1,0 +1,74 @@
+{
+  "extends": "../src/tsconfig.json",
+  "include": [
+    "frontend/**/*.ts",
+    "frontend/**/*.tsx",
+    "tests/*.ts",
+    "tests/*.tsx"
+  ],
+  "compilerOptions": {
+    "paths": {
+      "language": [
+        "../../crates/language/src/index.mjs"
+      ],
+      "react": [
+        "../private/frontend/node_modules/@types/react/index.d.ts"
+      ],
+      "react/jsx-runtime": [
+        "../private/frontend/node_modules/@types/react/jsx-runtime.d.ts"
+      ],
+      "react/jsx-dev-runtime": [
+        "../private/frontend/node_modules/@types/react/jsx-dev-runtime.d.ts"
+      ],
+      "react-dom/client": [
+        "../private/frontend/node_modules/@types/react-dom/client.d.ts"
+      ],
+      "@ant-design/icons": [
+        "../private/frontend/node_modules/@ant-design/icons"
+      ],
+      "antd": [
+        "../private/frontend/node_modules/antd"
+      ],
+      "@citizenchain/protocol": [
+        "../../crates/protocol/web/index.ts"
+      ],
+      "@testing-library/react": [
+        "../../node/frontend/node_modules/@testing-library/react"
+      ],
+      "vitest": [
+        "../../node/frontend/node_modules/vitest"
+      ],
+      "@citizenchain/onstate-platform/authentication/security": [
+        "../../node/frontend/on/auth.tsx"
+      ],
+      "@citizenchain/onstate-platform/authentication/types": [
+        "../../node/frontend/on/auth.tsx"
+      ],
+      "@citizenchain/onstate-platform/codes/cc58": [
+        "../../node/frontend/on/codes.tsx"
+      ],
+      "@citizenchain/onstate-platform/controls/cardStyles": [
+        "../../node/frontend/on/controls.tsx"
+      ],
+      "@citizenchain/onstate-platform/http": [
+        "../../node/frontend/on/http.ts"
+      ],
+      "@citizenchain/onstate-platform/qr/SigningQr": [
+        "../../node/frontend/on/signing.tsx"
+      ],
+      "@citizenchain/onstate-platform/qr/useChainSign": [
+        "../../node/frontend/on/signing.tsx"
+      ],
+      "react-dom/*": [
+        "../private/frontend/node_modules/@types/react-dom/*"
+      ]
+    },
+    "typeRoots": [
+      "./frontend/node_modules/@types"
+    ]
+  },
+  "exclude": [
+    "frontend/node_modules",
+    "frontend/build"
+  ]
+}

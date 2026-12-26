@@ -1,7 +1,64 @@
 [
   {
-    "group": "admin",
-    "path": "/api/admin/registry/drill-in-project",
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/names/prepare",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "institutions::registration::information::prepare_institution_names"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}",
+    "methods": [
+      "patch"
+    ],
+    "handlers": [
+      "institutions::registration::information::update_institution"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/docs",
+    "methods": [
+      "get",
+      "post"
+    ],
+    "handlers": [
+      "documents::institution::list_documents",
+      "documents::institution::upload_document"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/docs/{doc_id}/download",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "documents::institution::download_document"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/docs/{doc_id}",
+    "methods": [
+      "delete"
+    ],
+    "handlers": [
+      "documents::institution::delete_document"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/drill-in-project",
     "methods": [
       "post"
     ],
@@ -11,8 +68,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/institutions/check-cid-full-name",
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/check-cid-full-name",
     "methods": [
       "get"
     ],
@@ -22,37 +79,41 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/institutions/registration/person",
-    "methods": ["get"],
-    "handlers": ["institutions::registration::registration_person"],
-    "owner": "registry"
-  },
-  {
-    "group": "admin",
-    "path": "/api/institutions/search-parents",
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/registration/person",
     "methods": [
       "get"
     ],
     "handlers": [
-      "nodeon::institutions::search_parent_institutions"
+      "institutions::registration::registration_person"
     ],
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/institutions/legal-representative/photo",
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/search-parents",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "institutions::registration::information::search_parent_institutions"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/legal-representative/photo",
     "methods": [
       "post"
     ],
     "handlers": [
-      "nodeon::institutions::upload_legal_representative_photo"
+      "institutions::registration::information::upload_legal_representative_photo"
     ],
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/institutions/create",
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/create",
     "methods": [
       "post"
     ],
@@ -62,8 +123,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/private/sole",
+    "group": "institution",
+    "path": "/api/onstate/registry/private/sole",
     "methods": [
       "get",
       "post"
@@ -75,8 +136,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/private/partnership",
+    "group": "institution",
+    "path": "/api/onstate/registry/private/partnership",
     "methods": [
       "get",
       "post"
@@ -88,8 +149,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/private/company",
+    "group": "institution",
+    "path": "/api/onstate/registry/private/company",
     "methods": [
       "get",
       "post"
@@ -101,8 +162,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/private/corporation",
+    "group": "institution",
+    "path": "/api/onstate/registry/private/corporation",
     "methods": [
       "get",
       "post"
@@ -114,8 +175,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/private/welfare",
+    "group": "institution",
+    "path": "/api/onstate/registry/private/welfare",
     "methods": [
       "get",
       "post"
@@ -127,8 +188,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/private/association",
+    "group": "institution",
+    "path": "/api/onstate/registry/private/association",
     "methods": [
       "get",
       "post"
@@ -140,8 +201,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/institutions/list",
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/list",
     "methods": [
       "get"
     ],
@@ -151,8 +212,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/institutions/gov",
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/gov",
     "methods": [
       "get"
     ],
@@ -162,30 +223,30 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/institutions/federal-registry",
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/federal-registry",
     "methods": [
       "get"
     ],
     "handlers": [
-      "nodeon::institutions::get_federal_registry"
+      "institutions::registration::information::get_federal_registry"
     ],
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/audit-logs",
+    "group": "institution",
+    "path": "/api/onstate/registry/audit-logs",
     "methods": [
       "get"
     ],
     "handlers": [
-      "nodeon::audit::admin_list_audit_logs"
+      "audit_log::admin_list_audit_logs"
     ],
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens",
     "methods": [
       "get",
       "post"
@@ -197,8 +258,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/occupy/submit",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/occupy/submit",
     "methods": [
       "post"
     ],
@@ -208,8 +269,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/rebind/prepare",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/rebind/prepare",
     "methods": [
       "post"
     ],
@@ -219,8 +280,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/rebind/submit",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/rebind/submit",
     "methods": [
       "post"
     ],
@@ -230,8 +291,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/binding",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/{cid_number}/binding",
     "methods": [
       "get"
     ],
@@ -241,8 +302,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/edit",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/{cid_number}/edit",
     "methods": [
       "post"
     ],
@@ -252,8 +313,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/onchain/revoke/prepare",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/{cid_number}/onchain/revoke/prepare",
     "methods": [
       "post"
     ],
@@ -263,8 +324,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/legal-representatives",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/legal-representatives",
     "methods": [
       "get"
     ],
@@ -274,8 +335,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/documents",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/{cid_number}/documents",
     "methods": [
       "get",
       "post"
@@ -287,8 +348,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/documents/{doc_id}/download",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/{cid_number}/documents/{doc_id}/download",
     "methods": [
       "get"
     ],
@@ -298,8 +359,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/documents/{doc_id}",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/{cid_number}/documents/{doc_id}",
     "methods": [
       "delete"
     ],
@@ -309,8 +370,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/onchain/prepare",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/{cid_number}/onchain/prepare",
     "methods": [
       "post"
     ],
@@ -320,8 +381,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/citizens/{cid_number}/onchain/complete",
+    "group": "institution",
+    "path": "/api/onstate/registry/citizens/{cid_number}/onchain/complete",
     "methods": [
       "post"
     ],
@@ -331,8 +392,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/address/items",
+    "group": "institution",
+    "path": "/api/onstate/registry/address/items",
     "methods": [
       "get"
     ],
@@ -342,8 +403,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/address/sync",
+    "group": "institution",
+    "path": "/api/onstate/registry/address/sync",
     "methods": [
       "post"
     ],
@@ -353,8 +414,8 @@
     "owner": "registry"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/address/edit",
+    "group": "institution",
+    "path": "/api/onstate/registry/address/edit",
     "methods": [
       "post"
     ],
@@ -365,7 +426,7 @@
   },
   {
     "group": "public",
-    "path": "/api/public/address/changes",
+    "path": "/api/onstate/registry/address/changes",
     "methods": [
       "get"
     ],
@@ -376,14 +437,18 @@
   },
   {
     "group": "public",
-    "path": "/api/public/address/snapshot",
-    "methods": ["get"],
-    "handlers": ["address::handler::city_snapshot"],
+    "path": "/api/onstate/registry/address/snapshot",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "address::handler::city_snapshot"
+    ],
     "owner": "registry"
   },
   {
     "group": "public",
-    "path": "/api/public/address/edit",
+    "path": "/api/onstate/registry/address/replicas/edit",
     "methods": [
       "post"
     ],
@@ -394,7 +459,7 @@
   },
   {
     "group": "public",
-    "path": "/api/public/identity/search",
+    "path": "/api/onstate/registry/identity/search",
     "methods": [
       "get"
     ],
@@ -405,7 +470,7 @@
   },
   {
     "group": "app",
-    "path": "/api/app/voters/count",
+    "path": "/api/onstate/registry/voters/count",
     "methods": [
       "get"
     ],
@@ -416,12 +481,45 @@
   },
   {
     "group": "app",
-    "path": "/api/app/vote/eligibility",
+    "path": "/api/onstate/registry/vote/eligibility",
     "methods": [
       "post"
     ],
     "handlers": [
       "citizens::chain_vote::app_vote_eligibility"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/cid/meta",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "address::registration_options::admin_cid_meta"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/cid/china/cities",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "address::registration_options::admin_china_cities"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/cid/china/towns",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "address::registration_options::admin_china_towns"
     ],
     "owner": "registry"
   }

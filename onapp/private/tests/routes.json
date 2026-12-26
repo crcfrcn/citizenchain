@@ -1,51 +1,51 @@
 [
   [
     "POST",
-    "/api/admin/auth/qr/sign-request",
+    "/api/node/auth/qr/sign-request",
     true
   ],
-  ["POST", "/api/admin/auth/passkey/register/begin", true],
-  ["POST", "/api/admin/auth/passkey/register/finish", true],
-  ["POST", "/api/admin/auth/passkey/assert/begin", true],
-  ["POST", "/api/admin/auth/passkey/assert/finish", true],
+  ["POST", "/api/node/auth/passkey/register/begin", true],
+  ["POST", "/api/node/auth/passkey/register/finish", true],
+  ["POST", "/api/node/auth/passkey/assert/begin", true],
+  ["POST", "/api/node/auth/passkey/assert/finish", true],
   [
     "GET",
-    "/api/citizenpay/receipts",
+    "/api/onstate/citizenpay/receipts",
     true
   ],
   [
     "POST",
-    "/api/citizenpay/orgout/submit",
+    "/api/onstate/citizenpay/orgout/submit",
     true
   ],
   [
     "GET",
-    "/api/institutions/GD001-SFGQ6-535265949-2026/accounts",
+    "/api/node/institutions/GD001-SFGQ6-535265949-2026/accounts",
     true
   ],
   [
     "GET",
-    "/api/institutions/GZ018-UNINZ-000123456-2026/accounts",
+    "/api/node/institutions/GZ018-UNINZ-000123456-2026/accounts",
     true
   ],
   [
     "GET",
-    "/api/institutions/NX013-CREGN-937676656-2026/accounts",
+    "/api/node/institutions/NX013-CREGN-937676656-2026/accounts",
     false
   ],
   [
     "POST",
-    "/api/admin/citizens/CN220-CTZN2-198805200-2026/onchain/prepare",
+    "/api/onstate/registry/citizens/CN220-CTZN2-198805200-2026/onchain/prepare",
     false
   ],
   [
     "POST",
-    "/api/admin/auth/node-binding/confirm",
+    "/api/node/auth/node-binding/confirm",
     false
   ],
   [
     "POST",
-    "/api/private/sole",
+    "/api/onstate/registry/private/sole",
     false
   ]
 ]

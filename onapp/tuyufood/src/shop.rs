@@ -13,7 +13,8 @@ use sha2::{Digest, Sha256};
 use std::io::Read;
 
 const SCRIPT: &str = "/onapp-shop.js";
-const RPC: &str = "/api/method/ury.ury.api.self_ordering.";
+const RPC: &str = "/api/onapp/tuyufood/ordering/";
+const UPSTREAM_RPC: &str = "/api/method/ury.ury.api.self_ordering.";
 const BODY_LIMIT: usize = 64 * 1024;
 const RESPONSE_LIMIT: usize = 512 * 1024;
 
@@ -103,7 +104,7 @@ impl Host {
             // 重投也需通过原版会话校验，过期会话既不能读回执也不能占用请求号。
             let (client, internal) = self.frappe.link(&shop.institution_cid).await?;
             let mut status = origin.clone();
-            status.set_path(&format!("{RPC}get_order_status"));
+            status.set_path(&format!("{UPSTREAM_RPC}get_order_status"));
             status.query_pairs_mut().append_pair("session", session);
             let status = Request::get(status.as_str())
                 .body(Body::empty())
@@ -150,6 +151,13 @@ impl Host {
             request = Request::from_parts(parts, Body::from(bytes));
         }
 
+        // 转发已通过本模块白名单的操作；上游只接收 URY 本身的协议。
+        if let Some(action) = path.strip_prefix(RPC) {
+            let mut upstream = joined;
+            upstream.set_path(&format!("{UPSTREAM_RPC}{action}"));
+            *request.uri_mut() = upstream.as_str().parse()
+                .map_err(|_| fail(StatusCode::BAD_REQUEST, "店铺上游地址无效"))?;
+        }
         let (client, internal) = self.frappe.link(&shop.institution_cid).await?;
         let mut response = forward(&client, &internal, &origin, None, request).await?;
         if path.starts_with("/assets/") || path.starts_with("/files/") {
@@ -330,62 +338,10 @@ fn allowed(shop: &Shop, method: &Method, path: &str) -> Option<Operation> {
 }
 
 #[cfg(test)]
-#[test]
-fn shop_routes_limit_guest_access() {
-    let fixture = Shop {
-        origin: "https://shop.example.invalid".into(),
-        institution_cid: "fixture".into(),
-        pages: vec!["/".into(), "/menu".into()],
-    };
-    assert!(page_path("/menu"));
-    assert!(!page_path("/desk/user"));
-    assert!(allowed(&fixture, &Method::GET, "/menu").is_some());
-    assert!(
-        allowed(
-            &fixture,
-            &Method::POST,
-            "/api/method/ury.ury.api.self_ordering.add_customer_items"
-        ) == Some(Operation::Add)
-    );
-    assert!(
-        allowed(
-            &fixture,
-            &Method::POST,
-            "/api/method/ury.ury.api.self_ordering.generate_qr_token"
-        )
-        .is_none()
-    );
-    assert!(allowed(&fixture, &Method::GET, "/assets/%2e%2e/private").is_none());
-}
+shop_tests!(order);
 
 #[cfg(test)]
-#[test]
-fn shop_origins_cannot_select_another_institution() {
-    let mut shops = [
-        Shop {
-            origin: "https://first.example.invalid".into(),
-            institution_cid: "first".into(),
-            pages: vec!["/menu".into()],
-        },
-        Shop {
-            origin: "https://second.example.invalid".into(),
-            institution_cid: "second".into(),
-            pages: vec!["/about".into()],
-        },
-    ];
-    let first = reqwest::Url::parse(&shops[0].origin).unwrap();
-    let second = reqwest::Url::parse(&shops[1].origin).unwrap();
-    assert_eq!(
-        select_shop(&shops, &first).unwrap().institution_cid,
-        "first"
-    );
-    let scope = select_shop(&shops, &second).unwrap();
-    assert_eq!(scope.institution_cid, "second");
-    assert!(allowed(scope, &Method::GET, "/menu").is_none());
-    shops[1].origin = shops[0].origin.clone();
-    assert!(select_shop(&shops, &first).is_err());
-    assert!(select_shop(&shops, &second).is_err());
-}
+shop_tests!(customer);
 
 impl Host {
     /// 桌码由原版 URY 签发，使用随站点交付的编码器呈现。

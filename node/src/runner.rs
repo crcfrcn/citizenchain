@@ -231,7 +231,7 @@ pub(crate) fn start_node_in_process(
 
     // 此处只传递取库函数，登记前的身份探测不启动数据库。
     let owner = app.clone();
-    let database: nodeoffbank::Database = Box::new(move || crate::on::database_connection(&owner));
+    let database: nodeoffbank::Database = Box::new(move || nodeon::on::database_connection(&owner));
     let offbank = if std::env::args_os().any(|value| value == "--offbank-cid-number"
         || value.to_string_lossy().starts_with("--offbank-cid-number=")) {
         let cli = crate::cli::Cli::parse_archive_from(std::env::args_os())

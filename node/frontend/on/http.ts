@@ -127,7 +127,7 @@ export async function adminBlobRequest(
 
 // 公开(免登录)端点的取数变体。`request` 本身不带任何鉴权头(adminRequest 才注入 Bearer), / The number variant of the public (login-free) endpoint. `request` itself does not have any authentication header (adminRequest is injected into Bearer),
 // 故公开读取直接复用同一相对路径 + {code,message,data} 解包逻辑;仅用语义化别名区分调用意图。 / Therefore, public reading directly reuses the same relative path + {code,message,data} unpacking logic; only semantic aliases are used to distinguish the call intention.
-// 大屏只读看板(/api/public/legislation/display/board)经此拉取。 / The large screen read-only board (/api/public/legislation/display/board) is pulled through this.
+// 大屏只读看板(/api/onstate/legislation/display/board)经此拉取。 / The large screen read-only board (/api/onstate/legislation/display/board) is pulled through this.
 
 export type ModuleAsset = {
   id: string; version: string; interface_version: number; script: string; stylesheet: string;
@@ -149,13 +149,10 @@ let assets: ModuleAsset[] = [];
 let initialization: Promise<void> | null = null;
 let initializationError: Error | null = null;
 const failures = new Map<string, Error>();
-const DIAGNOSTICS_PATH = '/api/client-diagnostics/module-load';
-const DIAGNOSTICS_KEY = 'onstate-module-diagnostics';
-const MAX_PENDING_DIAGNOSTICS = 12;
 const MODULE_ID = /^[a-z][a-z0-9_]{0,63}$/;
 
 type FailureReason = 'health_network' | 'health_timeout' | 'health_http' | 'manifest_invalid'
-  | 'module_missing' | 'declaration_invalid' | 'duplicate_declaration' | 'asset_address'
+  | 'declaration_invalid' | 'duplicate_declaration' | 'asset_address'
   | 'stylesheet_error' | 'script_error' | 'stylesheet_timeout' | 'script_timeout' | 'assets_timeout'
   | 'metadata_missing' | 'metadata_mismatch' | 'exports_missing';
 
@@ -163,75 +160,6 @@ class ModuleLoadError extends Error {
   constructor(readonly reason: FailureReason, message: string) {
     super(message);
   }
-}
-
-type ModuleDiagnostic = {
-  reason: FailureReason; moduleId?: string; attempt: number; elapsedMs: number;
-  observedAt: number; status?: number; traceId?: string;
-};
-
-let pendingDiagnostics: ModuleDiagnostic[] | undefined;
-let diagnosticDelivery: Promise<void> | undefined;
-const reportedMissing = new Set<string>();
-
-function diagnosticQueue(): ModuleDiagnostic[] {
-  if (pendingDiagnostics) return pendingDiagnostics;
-  try {
-    const stored = sessionStorage.getItem(DIAGNOSTICS_KEY);
-    const queue: unknown = stored && stored.length <= 8192 ? JSON.parse(stored) : null;
-    pendingDiagnostics = Array.isArray(queue) ? queue.slice(-MAX_PENDING_DIAGNOSTICS) : [];
-  } catch {
-    pendingDiagnostics = [];
-  }
-  return pendingDiagnostics;
-}
-
-function saveDiagnosticQueue(queue: ModuleDiagnostic[]) {
-  try {
-    if (queue.length) sessionStorage.setItem(DIAGNOSTICS_KEY, JSON.stringify(queue));
-    else sessionStorage.removeItem(DIAGNOSTICS_KEY);
-  } catch { /* Memory remains available if browser storage is disabled. */ }
-}
-
-function flushDiagnostics() {
-  const queue = diagnosticQueue();
-  if (diagnosticDelivery || queue.length === 0) return;
-  diagnosticDelivery = (async () => {
-    while (queue.length) {
-      const event = queue[0];
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 4000);
-      try {
-        const response = await fetch(DIAGNOSTICS_PATH, {
-          method: 'POST', credentials: 'omit', keepalive: true, signal: controller.signal,
-          headers: { 'content-type': 'application/json' }, body: JSON.stringify(event),
-        });
-        // Invalid old entries cannot block the queue. Retain valid reports while the server is unavailable.
-        if (!response.ok && response.status !== 400 && response.status !== 422) return;
-        const index = queue.indexOf(event);
-        if (index !== -1) queue.splice(index, 1);
-        saveDiagnosticQueue(queue);
-      } catch {
-        return;
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-  })().finally(() => { diagnosticDelivery = undefined; });
-}
-
-function reportFailure(reason: FailureReason, startedAt: number, attempt: number, moduleId?: string, api?: ApiError) {
-  const now = Date.now();
-  const queue = diagnosticQueue();
-  queue.push({
-    reason, attempt, elapsedMs: Math.max(0, Math.min(60000, now - startedAt)), observedAt: now,
-    moduleId: moduleId && MODULE_ID.test(moduleId) ? moduleId : undefined,
-    status: api?.status,
-    traceId: api?.traceId && /^[0-9a-f-]{36}$/i.test(api.traceId) ? api.traceId : undefined,
-  });
-  if (queue.length > MAX_PENDING_DIAGNOSTICS) queue.shift();
-  saveDiagnosticQueue(queue);
-  flushDiagnostics();
 }
 
 function sameOriginAsset(value: string, id: string): string {
@@ -246,7 +174,7 @@ function sameOriginAsset(value: string, id: string): string {
 const MODULE_LOAD_TIMEOUT_MS = 15000;
 async function loadModule(asset: ModuleAsset): Promise<void> {
   if (!MODULE_ID.test(asset.id) || !/^\d+\.\d+\.\d+$/.test(asset.version)
-      || asset.interface_version !== 2 || !Array.isArray(asset.exports) || !Array.isArray(asset.institution_codes)) {
+      || asset.interface_version !== 3 || !Array.isArray(asset.exports) || !Array.isArray(asset.institution_codes)) {
     throw new ModuleLoadError('declaration_invalid', '模块声明无效或接口版本不匹配');
   }
   // 两个地址都校验完成才创建节点，失败不能留下半套资源。 / Both addresses will be verified before creating a node, and half a set of resources cannot be left if it fails.
@@ -312,7 +240,7 @@ async function loadModule(asset: ModuleAsset): Promise<void> {
 }
 async function loadManifest(endpoint: string): Promise<{ modules: (HealthModuleAsset | ModuleAsset)[] }> {
   for (const attempt of [1, 2]) {
-    const startedAt = Date.now();
+
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), MODULE_LOAD_TIMEOUT_MS);
     try {
@@ -330,7 +258,7 @@ async function loadManifest(endpoint: string): Promise<{ modules: (HealthModuleA
         : controller.signal.aborted ? 'health_timeout'
         : api?.status === 200 ? 'manifest_invalid'
         : api ? 'health_http' : 'health_network';
-      reportFailure(reason, startedAt, attempt, undefined, api);
+
       const retry = reason === 'health_timeout' || reason === 'health_network'
         || reason === 'health_http' && !!api && (api.status === 408 || api.status >= 500);
       if (!retry || attempt === 2) {
@@ -351,7 +279,7 @@ export function initializeModules(endpoint: string): Promise<void> {
   if (initialization) return initialization;
   initialization = (async () => {
     const health = await loadManifest(endpoint);
-    flushDiagnostics();
+
     assets = health.modules.map(asset => {
       if ('interfaceVersion' in asset) {
         const { interfaceVersion, institutionCodes, ...fields } = asset;
@@ -361,7 +289,7 @@ export function initializeModules(endpoint: string): Promise<void> {
     });
     const ids = new Set<string>();
     await Promise.all(assets.map(async asset => {
-      const startedAt = Date.now();
+
       try {
         if (ids.has(asset.id)) throw new ModuleLoadError('duplicate_declaration', '重复模块声明');
         ids.add(asset.id); await loadModule(asset);
@@ -369,7 +297,7 @@ export function initializeModules(endpoint: string): Promise<void> {
         const failure = error instanceof ModuleLoadError ? error
           : new ModuleLoadError('declaration_invalid', '模块声明无效');
         failures.set(asset.id, failure);
-        reportFailure(failure.reason, startedAt, 1, asset.id);
+
       }
     }));
   })().catch(error => {
@@ -399,13 +327,6 @@ export function moduleLoadFailure(id: string): string {
   return (initializationError ?? failures.get(id))?.message ?? '模块清单未包含所选模块';
 }
 
-export function reportMissingModule(id: string) {
-  if (!initializationError && !failures.has(id) && !assets.some(asset => asset.id === id)
-      && !reportedMissing.has(id)) {
-    reportedMissing.add(id);
-    reportFailure('module_missing', Date.now(), 1, id);
-  }
-}
 
 export function moduleView<Props extends object>(id: string, name: string): ComponentType<Props> {
   const failure = failures.get(id) ?? initializationError; if (failure) throw failure;

@@ -419,7 +419,8 @@ fn pq_offbank_stage_recover_and_finalize_once(){
 }
 
 fn cross_offbank_round_trip(use_pq: bool){
-    use crate::ledger::{Event,Delivery,wire,offbank_text};
+    use crate::ledger::{Event,Delivery,offbank_text};
+    use onapp_offbank::operations::settlement::wire;
     use sp_core::{sr25519,Pair};
     use codec::Encode;
     isolated(|store,_|{
@@ -450,7 +451,7 @@ fn cross_offbank_round_trip(use_pq: bool){
         assert_eq!(batch.items.len(),1);
         assert_eq!(batch.items[0].amount,800);
         assert_eq!(batch.items[0].fee,cost-800);
-        assert_eq!(batch.items[0].recipient_account_id,crate::ledger::reserve_account(&target.offbank));
+        assert_eq!(batch.items[0].recipient_account_id,onapp_offbank::operations::settlement::reserve_account(&target.offbank));
         assert_eq!(batch.groups[&target.offbank].len(),2);
         let role=b"OFFBANK_OPERATOR".to_vec().try_into().unwrap();
         use crate::keystore::SigningKey;

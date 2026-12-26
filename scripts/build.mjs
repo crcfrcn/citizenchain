@@ -480,8 +480,8 @@ for (const folder of readdirSync(applications, {withFileTypes: true}).filter(ite
   if (selected && selected !== folder) continue;
   const source = join(applications, folder), manifest = join(source, 'module.toml');
   if (!existsSync(manifest)) continue;
-  const recipe = join(source, ['personal', 'private', 'offbank'].includes(folder) ? 'src/build.mjs' : 'build.mjs');
-  const {enabled, runtimeScripts, postgresAddon, iconSource = "assets/icon.png"} = await import(pathToFileURL(recipe));
+  const recipe = join(source, 'build.mjs');
+  const {enabled, runtimeScripts, postgresAddon, iconSource} = await import(pathToFileURL(recipe));
   if (!enabled(env, local)) continue;
   const info = Object.fromEntries(readFileSync(manifest, 'utf8').trim().split(/\r?\n/u).map(line => {
     const entry = /^(id|name|icon|url|version) = ("[^"]+")$/u.exec(line);

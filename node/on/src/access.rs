@@ -286,7 +286,7 @@ pub mod actions {
                 return crate::modules::forward_json(
                     &state,
                     &owner,
-                    "/api/admin/actions/prepare",
+                    "/api/node/actions/prepare",
                     &headers,
                     &input,
                 )
@@ -300,7 +300,7 @@ pub mod actions {
         } else if input.action_type.requires_module() {
             return api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, "module unavailable");
         }
-        if let Err(resp) = ensure_action_role_allowed(&ctx, &input.action_type) {
+        if let Err(resp) = ensure_action_role_allowed(&state.modules, &ctx, &input.action_type) {
             return resp;
         }
         if !input.action_type.can_prepare() {
@@ -335,13 +335,17 @@ pub mod actions {
             let action_type = input.action_type.clone();
             let payload = input.payload.clone();
             let module = state.modules.local.clone();
+            let catalog = state.modules.clone();
             move |conn| {
                 let mut rejected = "http:forbidden:no current assignment".to_string();
                 for role in &ctx.roles {
                     let Some(actor) = ctx.for_role(&role.code) else { continue };
+                    if ensure_action_role_allowed(&catalog, &actor, &action_type).is_err() {
+                        continue;
+                    }
                     let preview = match &module {
                         Some(module) => module.preview_admin(conn, &actor, &action_type, &payload),
-                        None => preview_action_conn(conn, &actor, &action_type, &payload),
+                        None => preview_action_conn(conn, &catalog.visible_scope(&actor), &action_type, &payload),
                     };
                     match preview {
                         Ok(preview) => return Ok((actor, preview)),
@@ -461,7 +465,7 @@ pub mod actions {
                 return crate::modules::forward_json(
                     &state,
                     &owner,
-                    "/api/admin/actions/commit",
+                    "/api/node/actions/commit",
                     &headers,
                     &input,
                 )
@@ -530,7 +534,7 @@ pub mod actions {
                 }
             }
         }
-        if let Err(resp) = ensure_action_role_allowed(&ctx, &action_type) {
+        if let Err(resp) = ensure_action_role_allowed(&state.modules, &ctx, &action_type) {
             return resp;
         }
         // 防御:只读档(Session)不产生可 commit 的动作;历史残留 grant 一律拒绝。 / Defense: the read-only Session tier produces no committable action; reject every residual historical grant.
@@ -598,6 +602,7 @@ pub mod actions {
             let ctx = ctx.clone();
             let challenge = challenge.clone();
             let module = state.modules.local.clone();
+            let scope = state.modules.visible_scope(&ctx);
             move |conn| {
                 let mut tx = conn.begin().map_err(|e| format!("begin action commit failed: {e}"))?;
                 repo::lock_node_binding_conn(&mut tx)?;
@@ -622,7 +627,7 @@ pub mod actions {
                     return Err("http:unprocessable:admin action expired".to_string());
                 }
                 let output: Result<CommitAdminActionOutput, String> = if action_type.is_governance() {
-                    recheck_preview_conn(conn, &ctx, &current, module.as_deref())?;
+                    recheck_preview_conn(conn, &scope, &ctx, &current, module.as_deref())?;
                     let applied = apply_action_conn(conn, &ctx, &current, module.as_deref())?;
                     current.consumed = true;
                     repo::upsert_action_challenge_conn(conn, &current)?;
@@ -688,7 +693,7 @@ pub mod actions {
         // (`Db::insert_chain_sign_session`)的必填参数,把"链上写必须先过 passkey" / (`Db::insert_chain_sign_session`)'s required parameters, put "on-chain writing must passkey first"
         // 从运行期约定升级成编译期约束,调用方拿不到凭证就发不出链交易。 / From the runtime agreement to the compilation period constraint, the caller cannot issue chain transactions if it can't get the credentials.
     ) -> Result<crate::authentication::passkey::PasskeyProof, axum::response::Response> {
-        ensure_action_role_allowed(ctx, &action_type)?;
+        ensure_action_role_allowed(&state.modules, ctx, &action_type)?;
         // 本地写(Passkey):会话 + passkey 断言 + 角色校验;不再有只会话的写动作。 / Local writing (Passkey): session + passkey assertions + role verification; there is no more writing action for only session.
         if action_type.auth_type() == AdminOperationAuth::Passkey {
             let passkey = crate::authentication::passkey::require_passkey_assertion(
@@ -696,7 +701,7 @@ pub mod actions {
                 headers,
                 &ctx.account_id,
             )?;
-            ensure_action_role_allowed(ctx, &action_type)?;
+            ensure_action_role_allowed(&state.modules, ctx, &action_type)?;
             return Ok(passkey);
         }
         consume_admin_security_grant(state, headers, ctx, action_type, target, request_payload)
@@ -719,7 +724,7 @@ pub mod actions {
         ),
         axum::response::Response,
     > {
-        ensure_action_role_allowed(ctx, &action_type)?;
+        ensure_action_role_allowed(&state.modules, ctx, &action_type)?;
         if action_type.auth_type() != AdminOperationAuth::PasskeyColdSign {
             return Err(api_error(
                 StatusCode::BAD_REQUEST,
@@ -804,7 +809,7 @@ pub mod actions {
 
     pub fn preview_action_conn(
         conn: &mut impl postgres::GenericClient,
-        ctx: &AdminAuthContext,
+        scope: &crate::authorization::rules::VisibleScope,
         action_type: &AdminActionType,
         payload: &serde_json::Value,
     ) -> Result<ActionPreview, String> {
@@ -813,7 +818,7 @@ pub mod actions {
             AdminActionType::InstitutionCreateAccount
             | AdminActionType::InstitutionDeleteAccount
             | AdminActionType::InstitutionDeleteDocument => {
-                precheck_institution_target_scope_conn(conn, ctx, payload)?;
+                precheck_institution_target_scope_conn(conn, scope, payload)?;
                 preview_security_action(action_type, payload)
             }
             action if action.requires_module() => {
@@ -827,7 +832,7 @@ pub mod actions {
     /// 与业务 handler 共用准确机构与注册局辖区规则；prepare 和最终写入均独立校验。 / Share accurate institutional and registry rules with business handler; prepare and final write are independently verified.
     pub fn precheck_institution_target_scope_conn(
         conn: &mut impl postgres::GenericClient,
-        ctx: &AdminAuthContext,
+        scope: &crate::authorization::rules::VisibleScope,
         payload: &serde_json::Value,
     ) -> Result<(), String> {
         let cid_number = payload
@@ -840,7 +845,6 @@ pub mod actions {
         let Some((inst, _accounts)) = Db::get_institution_with_accounts_conn(conn, cid_number)? else {
             return Err("http:not_found:institution not found".to_string());
         };
-        let scope = crate::authorization::rules::get_visible_scope(ctx);
         if !scope.includes_institution(
             &inst.cid_number,
             &inst.province_name,
@@ -875,6 +879,7 @@ pub mod actions {
 
     fn recheck_preview_conn(
         conn: &mut postgres::Transaction<'_>,
+        scope: &crate::authorization::rules::VisibleScope,
         ctx: &AdminAuthContext,
         challenge: &AdminActionChallenge,
         module: Option<&dyn crate::modules::model::ModuleBusiness>,
@@ -885,7 +890,7 @@ pub mod actions {
             Some(module) => {
                 module.preview_admin_transaction(conn, ctx, &action, &challenge.request_payload)?
             }
-            None => preview_action_conn(conn, ctx, &action, &challenge.request_payload)?,
+            None => preview_action_conn(conn, scope, &action, &challenge.request_payload)?,
         };
         if preview.before_hash != challenge.before_hash {
             return Err("http:conflict:admin action state changed".into());
@@ -1190,6 +1195,7 @@ pub mod operation_auth {
     }
 
     pub(crate) fn ensure_action_role_allowed(
+        policy: &crate::modules::ModuleCatalog,
         ctx: &AdminAuthContext,
         action_type: &AdminActionType,
     ) -> Result<(), axum::response::Response> {
@@ -1201,7 +1207,7 @@ pub mod operation_auth {
                 | AdminActionType::InstitutionUploadDocument
                 | AdminActionType::InstitutionDeleteDocument
         ) {
-            crate::authorization::rules::ensure_registry_admin(ctx)?;
+            policy.authorize_registrar(ctx)?;
         }
         Ok(())
     }

@@ -1,14 +1,14 @@
 [
-  "/api/admin/auth/qr/sign-request",
-  "/api/admin/auth/qr/complete",
-  "/api/offbank/logout",
-  "/api/offbank/overview",
-  "/api/offbank/accounts",
-  "/api/offbank/entries",
-  "/api/offbank/settlements",
-  "/api/offbank/audit",
-  "/api/offbank/quote",
-  "/api/offbank/prepare",
-  "/api/offbank/submit",
-  "/api/offbank/result"
+  "/api/node/auth/qr/sign-request",
+  "/api/node/auth/qr/complete",
+  "/api/onapp/offbank/logout",
+  "/api/onapp/offbank/overview",
+  "/api/onapp/offbank/accounts",
+  "/api/onapp/offbank/entries",
+  "/api/onapp/offbank/settlements",
+  "/api/onapp/offbank/audit",
+  "/api/onapp/offbank/quote",
+  "/api/onapp/offbank/prepare",
+  "/api/onapp/offbank/submit",
+  "/api/onapp/offbank/result"
 ]

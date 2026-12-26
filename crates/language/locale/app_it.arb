@@ -1,4 +1,6 @@
 {
+  "本机构尚无可发起注销的有效岗位，请先完成岗位激活。": "Questa istituzione non ha un ruolo attivo autorizzato ad avviare la cancellazione. Attiva prima un ruolo idoneo.",
+  "注销完成，余额已转入机构主账户": "Cancellazione completata. Il saldo è stato trasferito al conto principale dell’istituzione.",
   "@@locale": "it",
   "@@reviewStatus": "machine-draft",
   "languageName": "Italiano",

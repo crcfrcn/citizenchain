@@ -1,6 +1,7 @@
 // 原版点餐页面沿用自身请求。未收到明确结果时，重试复用同一个操作编号。
 (() => {
-  const prefix = '/api/method/ury.ury.api.self_ordering.';
+  const prefix = '/api/onapp/tuyufood/ordering/';
+  const ury = '/api/method/ury.ury.api.self_ordering.';
   const writes = new Set(['add_customer_items', 'request_bill'].map(name => prefix + name));
   const pending = new Map();
   const intents = new WeakMap();
@@ -8,6 +9,10 @@
   const {open, send} = browser;
   browser.open = function(method, target, ...rest) {
     const url = new URL(target, location.href);
+    if (url.origin === location.origin && url.pathname.startsWith(ury)) {
+      url.pathname = prefix + url.pathname.slice(ury.length);
+      target = url.href;
+    }
     intents.delete(this);
     if (String(method).toUpperCase() === 'POST' && url.origin === location.origin && writes.has(url.pathname)) {
       intents.set(this, url.pathname);

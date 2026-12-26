@@ -36,7 +36,7 @@ macro_rules! judicial_tests {
             let module = std::sync::Arc::new(Module::default());
             let declared = module.describe().routes;
             let router = nodeon::testing::router_for(module);
-            for route in declared.iter().filter(|route| route.group == "admin") {
+            for route in declared.iter().filter(|route| route.group == "institution") {
                 let mut path = route.path.clone();
                 while let Some(start) = path.find('{') {
                     let end = path[start..].find('}').unwrap() + start;
@@ -64,7 +64,7 @@ macro_rules! judicial_tests {
             let missing = router
                 .oneshot(
                     axum::http::Request::builder()
-                        .uri("/api/not-installed/operation")
+                        .uri("/api/onstate/not-installed/operation")
                         .body(axum::body::Body::empty())
                         .unwrap(),
                 )

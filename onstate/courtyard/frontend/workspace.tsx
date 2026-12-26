@@ -1,8 +1,6 @@
 import { AccountManageSection, InstitutionCitizenPay } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
-import { OwnInstitutionInfoPanel } from '@citizenchain/onstate-platform/institutions/InfoPanel';
 import { RolesView } from '@citizenchain/onstate-platform/institutions/RolesView';
-import { getGovernanceState, getOwnInstitution } from '@citizenchain/onstate-platform/institutions/governance';
-import { LegalRepresentativePhoto } from '@citizenchain/onstate-platform/institutions/Photo';
+import { getOwnInstitution, InstitutionCategoryLabel } from '@citizenchain/onstate-platform/institutions/governance';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { Alert, Descriptions, Spin } from 'antd';
@@ -10,61 +8,42 @@ import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyle
 import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { Appointments } from './appointments';
 
-type Representative = Awaited<ReturnType<typeof getGovernanceState>>['representative'];
 type Institution = Awaited<ReturnType<typeof getOwnInstitution>>['institution'];
 
 function InstitutionInfo({ auth }: { auth: AdminAuth }) {
-  const [representative, setRepresentative] = useState<Representative>();
   const [institution, setInstitution] = useState<Institution>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     let active = true;
-    setRepresentative(undefined);
     setInstitution(undefined);
     setFailed(false);
-    getGovernanceState(auth, auth.institutionCidNumber)
-      .then(state => { if (active) setRepresentative(state.representative); })
-      .catch(() => { if (active) setFailed(true); });
     getOwnInstitution(auth)
       .then(({ institution: detail }) => { if (active) setInstitution(detail); })
-      .catch(() => { /* 机构资料区独立处理读取失败；未核对照片时显示占位。 */ });
+      .catch(() => { if (active) setFailed(true); });
     return () => { active = false; };
   }, [auth]);
 
-  // 只展示与当前机构、当前链上法代同时匹配的照片。
-  const photo = representative && institution?.cidNumber === auth.institutionCidNumber
-    && institution.legalRepresentative?.cid_number === representative.personCid ? institution : undefined;
-  const valueStyle = {
-    display: 'block', height: 20, lineHeight: '20px',
-    whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-  } as const;
-  const detailCell = {
-    height: 40, boxSizing: 'border-box', padding: '8px 16px', fontSize: 14,
-    lineHeight: '20px', verticalAlign: 'middle',
-  } as const;
-  return <OwnInstitutionInfoPanel auth={auth} frame={DirectoryCard}>
-    <section aria-label="法定代表人" style={{ marginTop: 16 }}>
-      <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
-      <Spin spinning={representative === undefined && !failed}>
-      {failed ? <Alert type="error" message="暂无法读取法定代表人"/> :
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
-          <div style={{ flexShrink: 0 }}>
-            <LegalRepresentativePhoto auth={auth} path={photo?.photoPath} name={photo?.photoName}/>
-          </div>
-          <Descriptions className="courtyard-representative-details" column={1} size="small" bordered
-            style={{ flex: '1 1 320px', minWidth: 0 }}
-            styles={{ label: { ...detailCell, width: 120, minWidth: 120, maxWidth: 120 }, content: { ...detailCell, overflow: 'hidden' } }}>
-            <Descriptions.Item label="姓名"><span style={valueStyle}>
-              {representative ? representative.familyName + representative.givenName : '暂无法定代表人'}
-            </span></Descriptions.Item>
-            <Descriptions.Item label="身份CID号"><span style={valueStyle}>
-              <IdentityCidText value={representative?.personCid ?? '-'}/>
-            </span></Descriptions.Item>
-          </Descriptions>
-        </div>}
-      </Spin>
-    </section>
-  </OwnInstitutionInfoPanel>;
+  const scope = institution ? [institution.provinceName, institution.cityName, institution.townName]
+    : [auth.scopeProvinceName, auth.scopeCityName, auth.scopeTownName];
+  const status = institution?.status;
+  return <DirectoryCard title="本机构信息">
+    {failed ? <Alert type="error" message="暂无法读取机构信息"/> : <Spin spinning={!institution}>
+      <Descriptions bordered column={3} layout="vertical" styles={{ content: { overflowWrap:'anywhere' } }}>
+        <Descriptions.Item label="机构全称">{institution?.fullName || '—'}</Descriptions.Item>
+        <Descriptions.Item label="机构简称">{institution?.shortName || '—'}</Descriptions.Item>
+        <Descriptions.Item label="机构码">总统府（PRS）</Descriptions.Item>
+        <Descriptions.Item label="中文全称">{institution?.fullNameZh || '—'}</Descriptions.Item>
+        <Descriptions.Item label="中文简称">{institution?.shortNameZh || '—'}</Descriptions.Item>
+        <Descriptions.Item label="机构类别">{institution?.category ? InstitutionCategoryLabel[institution.category] : '—'}</Descriptions.Item>
+        <Descriptions.Item label="英文全称">{institution?.fullNameEn || '—'}</Descriptions.Item>
+        <Descriptions.Item label="英文简称">{institution?.shortNameEn || '—'}</Descriptions.Item>
+        <Descriptions.Item label="主体状态">{status === 'ACTIVE' ? '正常' : status === 'REVOKED' ? '已注销' : status || '—'}</Descriptions.Item>
+        <Descriptions.Item label="身份CID号"><IdentityCidText value={institution?.cidNumber || auth.institutionCidNumber}/></Descriptions.Item>
+        <Descriptions.Item label="盈利属性">{institution?.p1 === '0' ? '非盈利' : institution?.p1 === '1' ? '盈利' : '—'}</Descriptions.Item>
+        <Descriptions.Item label="辖区">{scope.filter(Boolean).join(' / ') || '全国'}</Descriptions.Item>
+      </Descriptions>
+    </Spin>}
+  </DirectoryCard>;
 }
 
 const tabs = [
@@ -104,7 +83,6 @@ export function CourtyardWorkspace({ auth }: { auth: AdminAuth }) {
 
   // 总统府自己的顶部导航，版式与注册局一致；外层状态栏由平台统一显示。
   return <div style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-    <style>{'.courtyard-representative-details.ant-descriptions-bordered > .ant-descriptions-view > table { table-layout: fixed; } .courtyard-representative-details .ant-descriptions-row { height: 40px; }'}</style>
     <div role="tablist" aria-label="总统府" style={{
       display: 'flex', gap: 6, marginBottom: 20, padding: '8px 12px',
       background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(12px)',

@@ -12,21 +12,22 @@ use axum::{
     response::{Html, IntoResponse, Redirect, Response},
     routing::{get, post},
 };
-use nodeon::onauth::{MerchantLogin, FLOW_COOKIE as FLOW, SESSION_COOKIE as TOKEN};
+use crate::session::merchant::{MerchantLogin, FLOW_COOKIE as FLOW, SESSION_COOKIE as TOKEN};
 use serde::Deserialize;
 use serde_json::json;
-use std::{collections::BTreeMap, net::TcpListener, sync::Arc, time::Duration};
+use std::{collections::BTreeMap, net::TcpListener, path::Path as FsPath, sync::Arc, time::Duration};
 use tokio::sync::{Mutex, oneshot, watch};
 use tower_http::services::ServeDir;
 use uuid::Uuid;
 
 const INSTANCE: &str = "x-onapp-instance";
-type HttpError = (StatusCode, Json<serde_json::Value>);
+pub type HttpError = (StatusCode, Json<serde_json::Value>);
 pub(crate) type Http<T> = Result<T, HttpError>;
 
 pub(crate) fn fail(code: StatusCode, message: impl Into<String>) -> HttpError {
     (code, Json(json!({"message": message.into()})))
 }
+
 
 pub(crate) fn invalid(error: String) -> HttpError {
     fail(StatusCode::BAD_REQUEST, error)
@@ -74,7 +75,7 @@ pub(crate) async fn serve(
         let host = config.origin.host_str().ok_or("链上应用缺少域名")?;
         let directory = config.certificate.parent().ok_or("模块证书目录无效")?;
         let data = config.data.parent().ok_or("链上应用数据目录无效")?;
-        let manager = nodeon::ApplicationCertificate::new(host, directory, data)?;
+        let manager = service_certificate(host, directory, data)?;
         let certificate = manager.prepare(stopping.clone()).await?;
         enrollment = Some(manager);
         certificate
@@ -118,7 +119,7 @@ pub(crate) async fn serve(
     let check = async {
         handle.listening().await.ok_or("模块 HTTPS 未监听")?;
         // 给回环宿主用真实域名进行 TLS 核验，转发表发布在就绪回执之后。
-        let mut url = origin.join("api/onapp/health").map_err(|error| error.to_string())?;
+        let mut url = origin.join("/api/onapp/host/health").map_err(|error| error.to_string())?;
         let mut client = reqwest::Client::builder()
             .no_proxy()
             .redirect(reqwest::redirect::Policy::none())
@@ -168,11 +169,10 @@ pub(crate) async fn serve(
 
 pub(crate) fn router(state: App) -> Router {
     // 清算行独立页面及会话只暴露本模块路由，不能继承注册、员工和其他应用接口。
-    #[cfg(feature="offbank")]
-    if state.config.module.id==onapp_offbank::ID {
+    if state.module.isolated_workspace() {
         return Router::new()
             .route("/",get(page)).route("/login",get(page)).route(crate::modules::WORKSPACE,get(page))
-            .route("/api/onapp/health",get(|State(app):State<App>|async move {
+            .route("/api/onapp/host/health",get(|State(app):State<App>|async move {
                 ([(INSTANCE,app.instance)],StatusCode::NO_CONTENT)
             }))
             .nest_service("/onapp-assets/assets",ServeDir::new(state.config.assets.join("assets")))
@@ -187,24 +187,24 @@ pub(crate) fn router(state: App) -> Router {
         .route("/login", get(page))
         .route("/register", get(page))
         .route("/staff", get(page))
-        .nest("/api/staff", crate::staff::router())
+        .nest("/api/onapp/staff", crate::staff::router())
         .route(
-            "/api/onapp/health",
+            "/api/onapp/host/health",
             get(|State(app): State<App>| async move {
                 ([(INSTANCE, app.instance)], StatusCode::NO_CONTENT)
             }),
         )
-        .route("/api/onapp/boot", get(boot))
-        .route("/api/onapp/logout", post(logout))
-        .route("/api/registration/cities", get(cities))
-        .route("/api/registration/choices", get(choices))
-        .route("/api/registration/city-registry", get(registry))
-        .route("/api/registration/representative", get(representative))
-        .route("/api/registration/administrator", get(administrator))
-        .route("/api/registration/approval", post(approval))
-        .route("/api/registration/prepare", post(prepare).layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
-        .route("/api/registration/submit", post(submit))
-        .route("/api/registration/status/{id}", get(status))
+        .route("/api/onapp/host/boot", get(boot))
+        .route("/api/onapp/host/logout", post(logout))
+        .route("/api/onapp/registration/cities", get(cities))
+        .route("/api/onapp/registration/choices", get(choices))
+        .route("/api/onapp/registration/city-registry", get(registry))
+        .route("/api/onapp/registration/representative", get(representative))
+        .route("/api/onapp/registration/administrator", get(administrator))
+        .route("/api/onapp/registration/approval", post(approval))
+        .route("/api/onapp/registration/prepare", post(prepare).layer(DefaultBodyLimit::max(2 * 1024 * 1024)))
+        .route("/api/onapp/registration/submit", post(submit))
+        .route("/api/onapp/registration/status/{id}", get(status))
         .nest_service(
             "/onapp-assets/assets",
             ServeDir::new(state.config.assets.join("assets")),
@@ -236,7 +236,7 @@ async fn citizenpay_manifest(State(app): State<App>, request: Request) -> Http<R
 // 顾客域名先交给应用自己的入口。共用登录与管理员路由只在模块主机域名运行。
 async fn public_host(State(app): State<App>, request: Request, next: Next) -> Response {
     // 清算行管理台只接受节点的局域网 TLS 透传，不能通过公网反向代理登录。
-    if app.config.module.id=="offbank" && request.headers().keys().any(|name|{
+    if app.module.isolated_workspace() && request.headers().keys().any(|name|{
         matches!(name.as_str(),"forwarded"|"cf-connecting-ip"|"cf-ray"|"x-real-ip")
             || name.as_str().starts_with("x-forwarded-")
     }) {
@@ -262,8 +262,8 @@ async fn public_host(State(app): State<App>, request: Request, next: Next) -> Re
     if origin.origin() == app.config.origin.origin() {
         let path = request.uri().path();
         if app.config.module.id == "personal"
-            && (matches!(path, "/register" | "/staff") || path.starts_with("/api/registration/")
-                || path.starts_with("/api/staff/"))
+            && (matches!(path, "/register" | "/staff") || path.starts_with("/api/onapp/registration/")
+                || path.starts_with("/api/onapp/staff/"))
         {
             return StatusCode::NOT_FOUND.into_response();
         }
@@ -274,9 +274,9 @@ async fn public_host(State(app): State<App>, request: Request, next: Next) -> Re
 
 async fn private_replies(request: Request, next: Next) -> Response {
     let path = request.uri().path();
-    let private = path.starts_with("/api/onapp/")
-        || path.starts_with("/api/registration/")
-        || path.starts_with("/api/staff/")
+    let private = path.starts_with("/api/onapp/host/")
+        || path.starts_with("/api/onapp/registration/")
+        || path.starts_with("/api/onapp/staff/")
         || nodeon::onauth::allows(request.method().as_str(), path);
     let mut response = next.run(request).await;
     if private {
@@ -533,10 +533,10 @@ async fn status(
 
 async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
     let path = request.uri().path();
-    if path.starts_with("/api/registration/") || path.starts_with("/api/onapp/") {
+    if path.starts_with("/api/onapp/registration/") || path.starts_with("/api/onapp/host/") {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }
-    if path.starts_with("/api/admin/auth/qr/") && !nodeon::onauth::allows(request.method().as_str(), path) {
+    if path.starts_with("/api/node/auth/qr/") && !nodeon::onauth::allows(request.method().as_str(), path) {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }
 
@@ -559,4 +559,41 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
         return Ok(Redirect::to("/login").into_response());
     };
     app.module.admin(&access.cid, &access.digest, request).await
+}
+
+use nodeon::tls::{
+    ServiceCertificate, authorize_certificate_directory, certificate_authorization_configured,
+    tls_dir,
+};
+
+const APPLICATION_ZONES: [&str; 2] = ["tuyulove.com", "crcfrcn.com"];
+
+pub(crate) fn authorize_certificate(data: &FsPath, zone: &str) -> Result<(), String> {
+    if !data.is_absolute() || !APPLICATION_ZONES.contains(&zone) {
+        return Err("应用办证区域或数据目录无效".into());
+    }
+    authorize_certificate_directory(&data.join("dns").join(zone))
+}
+
+pub(crate) fn service_certificate(
+    host: &str,
+    directory: &FsPath,
+    data: &FsPath,
+) -> Result<ServiceCertificate, String> {
+    let zone = APPLICATION_ZONES
+        .into_iter()
+        .find(|zone| {
+            host.strip_suffix(zone)
+                .is_some_and(|prefix| prefix.len() > 1 && prefix.ends_with('.'))
+        })
+        .ok_or("应用域名没有节点办证区域")?;
+    rustls::pki_types::ServerName::try_from(host).map_err(|_| "应用域名声明无效")?;
+    let provisioned = data.join("dns").join(zone);
+    let authorization =
+        if zone == "crcfrcn.com" && !certificate_authorization_configured(&provisioned)? {
+            tls_dir()?
+        } else {
+            provisioned
+        };
+    ServiceCertificate::new(host, directory, &authorization)
 }

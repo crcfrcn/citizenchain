@@ -11,11 +11,16 @@ autotests = false
 workspace = true
 
 [features]
+desktop-host = ["node-passkey", "dep:hickory-proto", "dep:nodecontrol", "dep:nodedesktop", "dep:tauri", "dep:tauri-plugin-opener"]
 node-passkey = ["dep:webauthn-rs"]
 test-support = []
 
 [dependencies]
-offbank = { path = "../../runtime/trade/offbank", default-features = true }
+hickory-proto = { version = "=0.25.2", default-features = false, optional = true }
+nodecontrol = { path = "../control", optional = true }
+nodedesktop = { path = "../desktop", optional = true }
+tauri = { version = "=2.11.5", optional = true }
+tauri-plugin-opener = { version = "=2.5.5", optional = true }
 sp-runtime = { workspace = true, default-features = true }
 axum-server = { version = "=0.8.0", features = ["tls-rustls-no-provider"] }
 uuid = { version = "1", features = ["v4", "v5", "serde"] }
@@ -33,6 +38,7 @@ rustls = { version = "=0.23.43", default-features = false, features = ["ring", "
 runtime = { workspace = true, default-features = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, default-features = true, features = ["raw_value"] }
+toml = "=0.8.23"
 sp-core = { workspace = true, default-features = true }
 sp-crypto-hashing = { workspace = true, default-features = true }
 tokio = { workspace = true, default-features = true, features = ["macros", "rt-multi-thread", "time", "signal", "sync", "net", "io-util"] }

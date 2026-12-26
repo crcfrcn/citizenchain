@@ -41,7 +41,7 @@ pub(crate) struct Balance {
 
 pub(crate) type Groups = BTreeMap<InstitutionCidNumber, Vec<Allocation>>;
 
-pub(crate) use nodeon::offbank::reserve_account;
+use onapp_offbank::operations::settlement::{reserve_account, wire};
 
 pub(crate) struct Batch {
     pub seq: u64,
@@ -1241,7 +1241,6 @@ pub(crate) struct Delivery {
     pub rows:String, pub role:String, pub main:String, pub signer:String, pub signature:String,
 }
 
-pub(crate) use nodeon::offbank::wire;
 fn decode_field<T:DecodeAll+Encode>(value:&str)->Result<T>{
     let raw=hex::decode(value.strip_prefix("0x").ok_or("缺少十六进制前缀")?).map_err(|_|"交付字段无效")?;
     if raw.len()>32768 || wire(&raw)!=value {return Err("交付编码不规范".into());}
@@ -1317,7 +1316,7 @@ impl Delivery {
         let raw = self.signature.strip_prefix("0x").ok_or("缺少岗位签名前缀")?;
         if raw.len()>runtime::mldsa::SIGNATURE_ENVELOPE_BYTES*2 {return Err("岗位签名过长".into());}
         let signature=hex::decode(raw).map_err(|_|"岗位签名编码错误")?;
-        if wire(&signature)!=self.signature || !nodeon::offbank::verify(&signer,&digest,&signature) {
+        if wire(&signature)!=self.signature || !onapp_offbank::operations::settlement::verify(&signer,&digest,&signature) {
             return Err("付款行签名不符".into());
         }
         Ok(Verified{payer,seq,hash,rows,role,main,signer,items,signature})

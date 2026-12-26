@@ -30,7 +30,7 @@ export type ConnectivityTestReport = {
 };
 
 /**
- * offbank/section.tsx 状态机。 / Offbank/section.tsx state machine.
+ * 清算行页面状态。 / Clearing page state.
  *
  *   empty                        初始 — 顶部 +添加清算行 按钮 / Empty initial - top + add offbank line button
  *   institution-detail           机构详情卡片栅格 + 折叠子页入口 + 节点信息内联 / Institution-detail institution details card grid + folding subpage entrance + node information inline

@@ -1,4 +1,6 @@
 {
+  "本机构尚无可发起注销的有效岗位，请先完成岗位激活。": "Cette institution ne dispose d’aucun rôle actif autorisé à demander la radiation. Activez d’abord un rôle habilité.",
+  "注销完成，余额已转入机构主账户": "Radiation terminée. Le solde a été transféré sur le compte principal de l’institution.",
   "@@locale": "fr",
   "@@reviewStatus": "machine-draft",
   "languageName": "Français",

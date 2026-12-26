@@ -250,6 +250,7 @@ pub async fn credited_personal_recipient(
 }
 
 #[cfg(test)]
+#[macro_use]
 #[path = "../tests/chain.rs"]
 mod tests;
 
@@ -534,7 +535,7 @@ pub async fn payout_pack(
     Json(input): Json<SignedPayout>,
 ) -> Result<Response, Response> {
     let (call, anchor) = signed_call(&state, &session, &input).await?;
-    let hash = chain_submit::signed_payout_hash(&call, &input.submitter, &input.signature, input.nonce, &input.signing_hash)
+    let hash = submission::signed_payout_hash(&call, &input.submitter, &input.signature, input.nonce, &input.signing_hash)
         .await.map_err(invalid)?;
     Ok(payout_ok(json!({ "txHash": hash, "anchor": anchor })))
 }
@@ -551,8 +552,8 @@ pub async fn payout_submit(
     };
     let hash = input.tx_hash.as_deref().ok_or_else(|| invalid("缺少原交易哈希"))?;
     parse_id(hash).map_err(invalid)?;
-    use chain_submit::PayoutSubmission;
-    let result = match chain_submit::submit_payout(
+    use submission::PayoutSubmission;
+    let result = match submission::submit_payout(
         &call, &input.submitter, &input.signature, input.nonce, &input.signing_hash, hash,
     ).await {
         PayoutSubmission::Finalized(finalized) => json!({
@@ -603,7 +604,7 @@ pub async fn payout_status(
         }
         let block = merchant.view.at_height(receipt.block_number).await.map_err(crate::access::chain_error)?;
         let expected = (merchant.account, id, receipt);
-        if !chain_submit::verify_payout_receipt(&block, tx_hash, &expected,
+        if !submission::verify_payout_receipt(&block, tx_hash, &expected,
             |call| matches_payout(call, block.genesis(), &person, &expected))
             .await.map_err(crate::access::chain_error)? {
             return Ok(mismatch());
@@ -860,7 +861,7 @@ pub async fn orgout_pack(
     Json(input): Json<SignedPayout>,
 ) -> Result<Response, Response> {
     let (call, anchor) = signed_orgout_call(&state, &session, &input).await?;
-    let hash = chain_submit::signed_orgout_hash(&call, &input.submitter, &input.signature, input.nonce, &input.signing_hash)
+    let hash = submission::signed_orgout_hash(&call, &input.submitter, &input.signature, input.nonce, &input.signing_hash)
         .await.map_err(invalid)?;
     Ok(payout_ok(json!({ "txHash": hash, "anchor": anchor })))
 }
@@ -879,8 +880,8 @@ pub async fn orgout_submit(
     }
     let hash = input.tx_hash.as_deref().ok_or_else(|| invalid("缺少原交易哈希"))?;
     parse_id(hash).map_err(invalid)?;
-    use chain_submit::PayoutSubmission;
-    let result = match chain_submit::submit_orgout(
+    use submission::PayoutSubmission;
+    let result = match submission::submit_orgout(
         &call, &input.submitter, &input.signature, input.nonce, &input.signing_hash, hash,
     ).await {
         PayoutSubmission::Finalized(_) | PayoutSubmission::Pending => json!({"status":"pending", "txHash":hash}),
@@ -953,4 +954,162 @@ pub async fn orgout_proposal(
     let merchant = crate::access::merchant(&state, &session).await?;
     let id = input.proposal_id.parse::<u128>().map_err(invalid)?;
     Ok(payout_ok(orgout_details(&merchant, who, id).await?))
+}
+
+mod submission {
+    //! 公民付签名提交和原交易回执核对。
+
+    use nodeon::chain_runtime::FinalizedChainView;
+    use nodeon::chain_submit::{assemble_approved_call, assemble_and_submit, FinalizedChainSubmit};
+    use nodeon::chain_url::{chain_ws_url, online_client};
+    use subxt::tx::SubmittableTransaction;
+
+    fn ensure_payout_call(call: &[u8]) -> Result<(), String> {
+        use codec::DecodeAll;
+        if call.starts_with(&[23, 1]) && matches!(
+            runtime::RuntimeCall::decode_all(&mut &call[..]),
+            Ok(runtime::RuntimeCall::CitizenPay(_))
+        ) {
+            return Ok(());
+        }
+        Err("出款接口只接受公民付余额出款调用".into())
+    }
+
+    fn ensure_orgout_call(call: &[u8]) -> Result<(), String> {
+        use codec::DecodeAll;
+        match runtime::RuntimeCall::decode_all(&mut &call[..]) {
+            Ok(runtime::RuntimeCall::CitizenPay(_)) if matches!(call.get(1), Some(2 | 3)) => Ok(()),
+            _ => Err("机构出款接口只接受发起付款或单笔签名".into()),
+        }
+    }
+
+    /// 计算待广播字节的哈希，供调用方在提交前保存。
+    pub async fn signed_payout_hash(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+    ) -> Result<String, String> {
+        ensure_payout_call(call)?;
+        signed_call_hash(call, account, signature, nonce, signing_hash).await
+    }
+
+    pub async fn signed_orgout_hash(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+    ) -> Result<String, String> {
+        ensure_orgout_call(call)?;
+        signed_call_hash(call, account, signature, nonce, signing_hash).await
+    }
+
+    async fn signed_call_hash(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+    ) -> Result<String, String> {
+        let bytes = assemble_approved_call(call, account, signature, nonce, signing_hash)
+            .await.map_err(|error| error.to_string())?;
+        let client = online_client(chain_ws_url()?.as_str()).await.map_err(|e| e.to_string())?;
+        Ok(format!("{:#x}", SubmittableTransaction::from_bytes(client, bytes).hash()))
+    }
+
+    pub enum PayoutSubmission {
+        Finalized(FinalizedChainSubmit),
+        Pending,
+        Unsubmitted(String),
+    }
+
+    /// 通过交易池提交出款，广播前核对原交易哈希。 / Submit the payout through the pool after checking its original hash.
+    pub async fn submit_payout(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+        original_hash: &str,
+    ) -> PayoutSubmission {
+        if let Err(error) = ensure_payout_call(call) {
+            return PayoutSubmission::Unsubmitted(error);
+        }
+        submit_original_call(call, account, signature, nonce, signing_hash, original_hash).await
+    }
+
+    pub async fn submit_orgout(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+        original_hash: &str,
+    ) -> PayoutSubmission {
+        if let Err(error) = ensure_orgout_call(call) {
+            return PayoutSubmission::Unsubmitted(error);
+        }
+        submit_original_call(call, account, signature, nonce, signing_hash, original_hash).await
+    }
+
+    async fn submit_original_call(
+        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
+        original_hash: &str,
+    ) -> PayoutSubmission {
+        match assemble_and_submit(call, account, signature, nonce, signing_hash, |attempt| {
+            if attempt.tx_hash == original_hash {
+                Ok(())
+            } else {
+                Err("已签交易字节发生变化，拒绝替换原哈希".into())
+            }
+        }).await {
+            Ok(finalized) => PayoutSubmission::Finalized(finalized),
+            Err(error) if error.submitted_tx_hash().is_some() && !error.pool_rejected() => PayoutSubmission::Pending,
+            Err(error) => PayoutSubmission::Unsubmitted(error.to_string()),
+        }
+    }
+
+    // 按交易位置只接受一次出款事件和一次执行成功。由公民付提供真实回执类型，
+    // 完整解码可同时拒绝相同前缀、截断和附加字段，不另建事件结构。
+    #[derive(Default)]
+    struct PayoutCheck {
+        paid: bool,
+        success: bool,
+    }
+
+    impl PayoutCheck {
+        fn observe<R: codec::Decode + PartialEq>(
+            &mut self, index: u32, expected: &R, phase: subxt::events::Phase,
+            pallet: &str, name: &str, mut fields: &[u8],
+        ) -> bool {
+            use codec::DecodeAll;
+            if phase != subxt::events::Phase::ApplyExtrinsic(index) { return true; }
+            match (pallet, name) {
+                ("System", "ExtrinsicFailed") => return false,
+                ("System", "ExtrinsicSuccess") => {
+                    if self.success { return false; }
+                    self.success = true;
+                }
+                ("CitizenPay", "PayoutExecuted") => {
+                    if self.paid || self.success || R::decode_all(&mut fields).as_ref().ok() != Some(expected) {
+                        return false;
+                    }
+                    self.paid = true;
+                }
+                _ => {}
+            }
+            true
+        }
+
+        fn confirmed(self) -> bool { self.paid && self.success }
+    }
+
+    /// 从同一最终块视图读取原交易和执行事件，避免重新连接后混用另一条链的状态。
+    pub async fn verify_payout_receipt<R: codec::Decode + PartialEq>(
+        block: &FinalizedChainView,
+        tx_hash: [u8; 32],
+        expected: &R,
+        matches_call: impl FnOnce(&[u8]) -> bool,
+    ) -> Result<bool, String> {
+        let calls = block.extrinsics().await?;
+        let mut matching = calls.iter().filter(|tx| tx.hash().0 == tx_hash);
+        let Some(tx) = matching.next() else { return Ok(false) };
+        if matching.next().is_some() || !matches_call(tx.call_bytes()) { return Ok(false); }
+        let mut check = PayoutCheck::default();
+        for event in block.events().await?.iter() {
+            let event = event.map_err(|e| e.to_string())?;
+            if !check.observe(tx.index(), expected, event.phase(), event.pallet_name(),
+                event.variant_name(), event.field_bytes()) {
+                return Ok(false);
+            }
+        }
+        Ok(check.confirmed())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        submission_tests!();
+    }
 }

@@ -2,7 +2,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/payout/quote",
+    "path": "/api/onstate/citizenpay/payout/quote",
     "methods": [
       "post"
     ],
@@ -13,7 +13,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/payout/review",
+    "path": "/api/onstate/citizenpay/payout/review",
     "methods": [
       "post"
     ],
@@ -24,7 +24,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/payout/prepare",
+    "path": "/api/onstate/citizenpay/payout/prepare",
     "methods": [
       "post"
     ],
@@ -35,7 +35,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/payout/pack",
+    "path": "/api/onstate/citizenpay/payout/pack",
     "methods": [
       "post"
     ],
@@ -46,7 +46,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/payout/submit",
+    "path": "/api/onstate/citizenpay/payout/submit",
     "methods": [
       "post"
     ],
@@ -57,7 +57,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/payout/status",
+    "path": "/api/onstate/citizenpay/payout/status",
     "methods": [
       "post"
     ],
@@ -68,7 +68,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/orgout/prepare",
+    "path": "/api/onstate/citizenpay/orgout/prepare",
     "methods": [
       "post"
     ],
@@ -79,7 +79,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/orgout/pack",
+    "path": "/api/onstate/citizenpay/orgout/pack",
     "methods": [
       "post"
     ],
@@ -90,7 +90,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/orgout/submit",
+    "path": "/api/onstate/citizenpay/orgout/submit",
     "methods": [
       "post"
     ],
@@ -101,7 +101,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/orgout/status",
+    "path": "/api/onstate/citizenpay/orgout/status",
     "methods": [
       "post"
     ],
@@ -112,7 +112,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/orgout/proposal",
+    "path": "/api/onstate/citizenpay/orgout/proposal",
     "methods": [
       "post"
     ],
@@ -123,7 +123,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/context",
+    "path": "/api/onstate/citizenpay/context",
     "methods": [
       "get"
     ],
@@ -134,7 +134,7 @@
   {
     "owner": "citizenpay",
     "group": "recipient",
-    "path": "/api/citizenpay/receipts",
+    "path": "/api/onstate/citizenpay/receipts",
     "methods": [
       "get"
     ],

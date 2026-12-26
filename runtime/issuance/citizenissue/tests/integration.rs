@@ -244,7 +244,7 @@ fn registrar_cid_number() -> CidNumberBound {
         .expect("registrar cid number should fit")
 }
 
-/// 测试经办人须在任联邦注册局专员才能占号和登记身份。 / The test registrar must hold an active Federal Registry Commissioner appointment to reserve a CID and register an identity.
+/// 本夹具用有效的联邦注册局专员任职办理占号和身份登记。 / This fixture uses an active Federal Registry Commissioner to reserve a CID and register an identity.
 fn registrar_role_code() -> identity::RoleCodeBound {
     entitybase::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER
         .to_vec()

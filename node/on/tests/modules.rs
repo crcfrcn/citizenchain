@@ -24,12 +24,12 @@ macro_rules! module_capability_tests {
         }
 
         #[test]
-        fn subordinate_registry_can_browse_federal_institution() {
+        fn only_federal_registry_has_the_federal_workspace_view() {
             let federal = capabilities_for("FRG");
             let city = capabilities_for("CREG");
 
             // CREG 保留正常机构浏览；具体写权仍由对应业务和岗位授权核验。 / CREG reserves normal institutional browsing; the specific writing right is still authorized and verified by the corresponding business and position.
-            assert!(city.view_federal_registry);
+            assert!(!city.view_federal_registry);
             assert!(federal.view_federal_registry);
         }
 
@@ -139,12 +139,12 @@ macro_rules! module_process_tests {
             let id = std::env::var("ONSTATE_TEST_MODULE_ID").unwrap();
             let health_id = id.clone();
             let workspace_id = id.clone();
-            let route = format!("/api/{id}/module-test/{{id}}");
+            let route = format!("/api/onstate/{id}/module-test/{{id}}");
             let version = std::env::var("ONSTATE_TEST_VERSION").unwrap();
             let health_version = version.clone();
             let slow = std::env::var("ONSTATE_TEST_SLOW_WORKSPACE").unwrap() == "1";
             let app = axum::Router::new()
-                    .route("/api/health", axum::routing::get(move || {
+                    .route("/api/node/modules/health", axum::routing::get(move || {
                         let version = health_version.clone();
                         let id = health_id.clone();
                         async move { Json(serde_json::json!({"code":0,"data":{"status":"UP","module_id":id,"module_version":version}})) }
@@ -162,7 +162,7 @@ macro_rules! module_process_tests {
                             (StatusCode::CREATED, [("x-module-version", version)], Json(response))
                         }
                     }))
-                    .route("/internal/workspace", axum::routing::get(move || {
+                    .route("/api/node/modules/workspace", axum::routing::get(move || {
                         let id = workspace_id.clone();
                         async move {
                         if slow { tokio::time::sleep(Duration::from_secs(60)).await; }
@@ -275,7 +275,7 @@ macro_rules! module_process_tests {
                 .unwrap();
             assert!(untrusted
                 .get(format!(
-                    "https://onstate.crcfrcn.com:{}/api/health",
+                    "https://onstate.crcfrcn.com:{}/api/node/modules/health",
                     fixture.address.port()
                 ))
                 .send()
@@ -291,7 +291,7 @@ macro_rules! module_process_tests {
                 .unwrap();
             assert!(wrong_host
                 .get(format!(
-                    "https://wrong.invalid:{}/api/health",
+                    "https://wrong.invalid:{}/api/node/modules/health",
                     fixture.address.port()
                 ))
                 .send()
@@ -303,30 +303,35 @@ macro_rules! module_process_tests {
         #[test]
         fn route_conflicts_include_method_and_path() {
             let route = RouteDescription {
-                group: "admin".into(),
-                path: "/api/example/{id}".into(),
+                group: "institution".into(),
+                path: "/api/onstate/example/{id}".into(),
                 methods: vec!["GET".into()],
                 body_limit: 2 * 1024 * 1024,
             };
             assert!(route_keys(&[route.clone()]).is_ok());
+            for path in ["/api/admin/courtyard/decisions", "/api/courtyard/decisions",
+                "/api/onstate/courtyard/admin/decisions", "/api/onstate/courtyard/"] {
+                assert!(route_keys(&[RouteDescription { path: path.into(), ..route.clone() }]).is_err(), "{path}");
+            }
+            assert!(route_keys(&[RouteDescription { group: "admin".into(), ..route.clone() }]).is_err());
             assert!(route_keys(&[route.clone(), route]).is_err());
         }
         #[test]
         fn implicit_head_and_parameter_names_cannot_bypass_conflicts() {
             let get = RouteDescription {
-                group: "admin".into(),
-                path: "/api/example/{id}".into(),
+                group: "institution".into(),
+                path: "/api/onstate/example/{id}".into(),
                 methods: vec!["GET".into()],
                 body_limit: 1,
             };
             let head = RouteDescription {
                 methods: vec!["HEAD".into()],
-                path: "/api/example/{cid_number}".into(),
+                path: "/api/onstate/example/{cid_number}".into(),
                 ..get.clone()
             };
             assert!(route_keys(&[get.clone(), head]).is_err());
             let invalid = RouteDescription {
-                path: "/api/example/{*all}".into(),
+                path: "/api/onstate/example/{*all}".into(),
                 ..get.clone()
             };
             assert!(route_keys(&[invalid]).is_err());
@@ -387,176 +392,73 @@ macro_rules! module_process_tests {
             }
         }
 
-        #[cfg(unix)]
-        fn write_module_fixture(package: &Path, version: &str, script: &str, stylesheet: &str) {
-            use std::os::unix::fs::PermissionsExt;
+    };
 
-            std::fs::create_dir_all(package.join("frontend")).unwrap();
-            let mut description = test_support::fixture_description();
-            description.version = version.into();
-            description.capabilities.clear();
-            description.workspaces.clear();
-            let executable = package.join("onstate-fixture");
-            std::fs::write(
-                &executable,
-                format!(
-                    "#!/bin/sh\ncat <<'ONSTATE_TEST'\n{}\nONSTATE_TEST\n",
-                    serde_json::to_string(&description).unwrap()
-                ),
-            )
-            .unwrap();
-            std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o700)).unwrap();
-            let header = format!(
-                "/*onstate:{}*/\n",
-                serde_json::json!({"id":"fixture","version":version,"interface_version":model::MODULE_INTERFACE_VERSION})
-            );
-            for (name, content) in [("module.js", script), ("module.css", stylesheet)] {
-                std::fs::write(package.join("frontend").join(name), format!("{header}{content}")).unwrap();
-            }
-        }
+    (composition) => {
+        use super::*;
 
-        /// 首次随包初始化必须完整校验并原子提交；已有活动目录不能被新版本覆盖。 / The first package initialization must be fully checked and submitted atomically; the existing active directory cannot be overwritten by the new version.
-        #[cfg(unix)]
-        #[test]
-        fn bundled_modules_initialize_once_and_failed_copy_leaves_no_active_root() {
-            let root = std::env::temp_dir()
-                .canonicalize()
-                .unwrap()
-                .join(format!("onstate-bundle-{}", uuid::Uuid::new_v4()));
-            std::fs::create_dir(&root).unwrap();
-            let bundle = root.join("bundle");
-            let package = bundle.join("fixture");
-            write_module_fixture(&package, "1.0.0", "", "");
-            let active = root.join("active");
-            initialize_modules(&active, Some(&bundle)).unwrap();
-            assert!(active.join("fixture/onstate-fixture").is_file());
-            std::fs::write(
-                active.join("fixture/frontend/module.js"),
-                "independent update",
-            )
-            .unwrap();
-            initialize_modules(&active, Some(&bundle)).unwrap();
-            assert_eq!(
-                std::fs::read_to_string(active.join("fixture/frontend/module.js")).unwrap(),
-                "independent update"
-            );
-            // 来源校验失败必须清理本次临时根，不能发布可装载的半包。 / If the source verification fails, the temporary root must be cleaned up, and the loadable half package cannot be released.
-            std::fs::remove_file(package.join("frontend/module.css")).unwrap();
-            let failed = root.join("failed");
-            assert!(initialize_modules(&failed, Some(&bundle)).is_err());
-            assert!(!failed.exists());
-            assert!(!root.join(".failed-initializing").exists());
-            assert!(!std::fs::read_dir(&root).unwrap().any(|e| e
-                .unwrap()
-                .file_name()
-                .to_string_lossy()
-                .starts_with(".onstate-modules-")));
-            assert!(initialize_modules(Path::new("relative"), Some(&bundle)).is_err());
-            std::os::unix::fs::symlink(&bundle, root.join("linked")).unwrap();
-            assert!(initialize_modules(&root.join("other"), Some(&root.join("linked"))).is_err());
-            assert!(initialize_modules(&root.join("linked/nested"), Some(&bundle)).is_err());
-            assert!(!bundle.join("nested").exists());
-            std::fs::remove_dir_all(root).unwrap();
-        }
-
-        #[cfg(unix)]
-        #[test]
-        fn module_selection_prefers_the_bundle_on_ties_and_hashes_the_served_files() {
-            let root = std::env::temp_dir()
-                .canonicalize()
-                .unwrap()
-                .join(format!("onstate-bundle-{}", uuid::Uuid::new_v4()));
-            std::fs::create_dir(&root).unwrap();
-            let active = root.join("active");
-            let bundle = root.join("bundle");
-            let installed = active.join("fixture");
-            let packaged = bundle.join("fixture");
-            write_module_fixture(&installed, "1.0.0", "// installed", "/* installed */");
-            write_module_fixture(&packaged, "1.0.0", "// bundled", "/* installed */");
-            let old = ModuleCatalog::prepare_one(&installed).unwrap();
-            let read_selected = || {
-                module_sources(&active, Some(&bundle)).unwrap()
-                    .remove(std::ffi::OsStr::new("fixture")).unwrap().prepare().unwrap()
-            };
-            let selected = read_selected();
-            assert_eq!(selected.executable, packaged.join("onstate-fixture"));
-            assert_eq!(selected.frontend.directory, packaged.join("frontend"));
-            let asset = |module: &PreparedModule| {
-                module_asset(&module.description, &module.frontend.script_hash, &module.frontend.stylesheet_hash)
-            };
-            let old_assets = asset(&old);
-            let bundle_assets = asset(&selected);
-            assert_eq!(bundle_assets.version, "1.0.0");
-            assert_ne!(old_assets.script, bundle_assets.script);
-            assert_eq!(old_assets.stylesheet, bundle_assets.stylesheet);
-            let content = std::fs::read(selected.frontend.directory.join("module.js")).unwrap();
-            assert_eq!(bundle_assets.script, format!("/modules/fixture/module.js?v={}", hex::encode(Sha256::digest(content))));
-
-            write_module_fixture(&packaged, "1.0.0", "// bundled", "/* bundled */");
-            let updated = asset(&read_selected());
-            assert_eq!(updated.script, bundle_assets.script);
-            assert_ne!(updated.stylesheet, bundle_assets.stylesheet);
-
-            write_module_fixture(&installed, "1.10.0", "// newer install", "");
-            write_module_fixture(&packaged, "1.9.0", "// older bundle", "");
-            assert_eq!(read_selected().frontend.directory, installed.join("frontend"));
-
-            write_module_fixture(&packaged, "2.0.0", "// newer bundle", "");
-            assert_eq!(read_selected().frontend.directory, packaged.join("frontend"));
-
-            // A broken candidate must not hide a complete independent module.
-            std::fs::remove_file(packaged.join("frontend/module.css")).unwrap();
-            assert_eq!(read_selected().frontend.directory, installed.join("frontend"));
-            std::fs::remove_dir_all(root).unwrap();
-        }
-
-        #[test]
-        #[ignore = "isolated child for national default-path verification"]
-        fn national_defaults_child() {
-            let expected = private::country_dir(&private::data_root().unwrap(),genesis::core_const::CHAIN_ID).unwrap();
-            assert_eq!(module_directory().unwrap(),expected.join("modules"));
-            assert_eq!(crate::tls::tls_dir().unwrap(),expected.join("onstate-tls"));
-            std::env::set_var("ONSTATE_MODULE_DIR",expected.join("custom-modules"));
-            std::env::set_var("ONSTATE_TLS_DIR",expected.join("custom-tls"));
-            assert_eq!(module_directory().unwrap(),expected.join("custom-modules"));
-            assert_eq!(crate::tls::tls_dir().unwrap(),expected.join("custom-tls"));
-        }
-
-        #[test]
-        fn standalone_defaults_and_explicit_overrides_are_national_in_both_profiles() {
-            let root = std::env::current_dir().unwrap().join("target/national-default-path-test");
-            std::fs::create_dir_all(&root).unwrap();
-            let root = root.canonicalize().unwrap();
-            for profile in ["production","development"] {
-                assert!(std::process::Command::new(std::env::current_exe().unwrap())
-                    .args(["national_defaults_child","--ignored"])
-                    .env("HOME",&root).env("APPDATA",&root).env("XDG_DATA_HOME",&root)
-                    .env("CITIZENCHAIN_DATA_PROFILE",profile)
-                    .status().unwrap().success());
-            }
-            assert!(!root.join("gmb").exists());
-            assert!(!root.join("gmb.dev").exists());
-            std::fs::remove_dir_all(root).unwrap();
-        }
-
+        /// 两个真实HTTPS实例共享机构类型时，页面能力和入口同时保留。 / When two real HTTPS instances share the institutional type, the page capacity and entrance are retained at the same time.
         #[tokio::test]
-        async fn absent_module_reports_load_stage() {
+        async fn same_institution_keeps_multiple_modules_and_instance_features() {
+            let first = test_support::https_fixture("first").await;
+            let second = test_support::https_fixture("second").await;
             let catalog = ModuleCatalog::new(None);
-            let error = catalog.start("judicial", "unused").await.expect_err("module is absent");
-            assert_eq!(error.stage, "load");
-        }
-
-        #[test]
-        fn installed_module_root_never_follows_another_country_junction() {
-            let root=std::env::current_dir().unwrap().join("target").join(format!("module-leaf-link-{}",std::process::id()));
-            let other=root.join("other-modules");std::fs::create_dir_all(&other).unwrap();
-            std::fs::write(other.join("marker"),b"foreign module fixture").unwrap();
-            let alias=root.join("national-modules");
-            #[cfg(unix)] std::os::unix::fs::symlink(&other,&alias).unwrap();
-            #[cfg(windows)] assert!(std::process::Command::new("cmd").args(["/C","mklink","/J"]).arg(&alias).arg(&other).status().unwrap().success());
-            assert!(initialize_modules(&alias,None).is_err());
-            assert_eq!(std::fs::read(other.join("marker")).unwrap(),b"foreign module fixture");
-            std::fs::remove_dir_all(root).unwrap();
+            for (fixture, caps) in [
+                (
+                    &first,
+                    capability::CapabilitySet {
+                        can_view_citizens: true,
+                        ..capability::EMPTY
+                    },
+                ),
+                (
+                    &second,
+                    capability::CapabilitySet {
+                        can_view_education: true,
+                        ..capability::EMPTY
+                    },
+                ),
+            ] {
+                let mut remotes = fixture.catalog.remotes.lock().unwrap();
+                let remote = Arc::get_mut(&mut remotes[0]).unwrap();
+                remote.description.capabilities.insert("FRG".into(), caps);
+                remote.description.workspaces.insert(
+                    "FRG".into(),
+                    WorkspaceDeclaration {
+                        kind: WorkspaceKind::Registry,
+                        sections: Vec::new(),
+                    },
+                );
+                catalog.remotes.lock().unwrap().push(remotes[0].clone());
+            }
+            let caps = catalog.capabilities("FRG").unwrap();
+            assert!(caps.can_view_citizens && caps.can_view_education);
+            assert!(!caps.can_register_institutions && !caps.can_propose_legislation);
+            assert!(catalog.capabilities("NJD").is_none());
+            assert_eq!(catalog.workspace_ids("FRG"), vec!["first", "second"]);
+            let membership = crate::chain_runtime::ActiveMembership {
+                owner: crate::chain_runtime::EntityPallet::Public,
+                institution_code: *b"FRG\0", cid_number: "fixture".into(), short_name: "测试注册局".into(),
+                person_cid: crate::testing::person_cid(), role_code: "REGISTRAR".into(),
+                role_name: "登记员".into(), town_code: vec![],
+            };
+            assert!(membership.permits_module(&catalog, Some("first")));
+            assert!(membership.permits_module(&catalog, Some("second")));
+            assert!(!membership.permits_module(&catalog, Some("judicial")));
+            assert!(catalog.workspace_ids("NJD").is_empty());
+            let workspace = crate::workspace::build_institution_workspace(
+                &catalog,
+                "FRG",
+                Some("测试机构"),
+                caps,
+                vec!["first".into(), "instance_feature".into()],
+            );
+            assert_eq!(
+                workspace.workspace_modules,
+                vec!["first", "instance_feature", "second"]
+            );
+            assert_eq!(workspace.workspace_kind, WorkspaceKind::Registry);
+            catalog.stop_all().unwrap();
         }
     };
 }

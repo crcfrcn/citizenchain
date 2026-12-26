@@ -275,7 +275,7 @@ export async function confirmNodeBinding(input: {
   bindingChallengeId: string;
   candidateId: string;
 }): Promise<AdminVerifyResult> {
-  return request<AdminVerifyResult>('/api/admin/auth/node-binding/confirm', {
+  return request<AdminVerifyResult>('/api/node/auth/node-binding/confirm', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(input),
@@ -285,7 +285,7 @@ export async function confirmNodeBinding(input: {
 /** 主动登出:通知后端销毁 session。best-effort,不阻塞前端退出流程。 / Active logout: notify the back-end to destroy the session. Best-effort, do not block the front-end exit process. */
 export async function adminLogout(auth: AdminAuth): Promise<void> {
   try {
-    await request<string>('/api/admin/auth/logout', {
+    await request<string>('/api/node/auth/logout', {
       method: 'POST',
       headers: adminHeaders(auth),
     });
@@ -295,7 +295,7 @@ export async function adminLogout(auth: AdminAuth): Promise<void> {
 }
 
 export async function checkAdminAuth(auth: AdminAuth, signal?: AbortSignal): Promise<AdminAuthCheck> {
-  return request<AdminAuthCheck>('/api/admin/auth/check', {
+  return request<AdminAuthCheck>('/api/node/auth/check', {
     headers: adminHeaders(auth), signal,
   });
 }
@@ -412,7 +412,7 @@ export async function registerPasskey(auth: AdminAuth): Promise<void> {
   // 首次强制初始化不能要求尚不存在的旧密钥；已有凭证变更验证一次现有Passkey。 / The first forced initialization cannot require an old key that does not exist; the existing pass is changed to verify the existing Passkey once.
   const assertion = auth.setupRequired ? null : await assertPasskey(auth);
   const begin = await adminRequest<PasskeyBeginResponse<ServerCreationOptions>>(
-    "/api/admin/auth/passkey/register/begin",
+    "/api/node/auth/passkey/register/begin",
     auth,
     { method: "POST" },
   );
@@ -454,7 +454,7 @@ export async function registerPasskey(auth: AdminAuth): Promise<void> {
       extensions: credential.getClientExtensionResults(),
     },
   };
-  await adminRequest("/api/admin/auth/passkey/register/finish", auth, {
+  await adminRequest("/api/node/auth/passkey/register/finish", auth, {
     method: "POST",
     headers: { "content-type": "application/json", ...(assertion ? { [PASSKEY_ASSERTION_HEADER]: assertion } : {}) },
     body: JSON.stringify(body),
@@ -465,7 +465,7 @@ export async function registerPasskey(auth: AdminAuth): Promise<void> {
 export async function assertPasskey(auth: AdminAuth): Promise<string> {
   ensurePasskeyAvailable();
   const begin = await adminRequest<PasskeyBeginResponse<ServerRequestOptions>>(
-    "/api/admin/auth/passkey/assert/begin",
+    "/api/node/auth/passkey/assert/begin",
     auth,
     { method: "POST" },
   );
@@ -503,7 +503,7 @@ export async function assertPasskey(auth: AdminAuth): Promise<string> {
     },
   };
   const result = await adminRequest<PasskeyAssertionResponse>(
-    "/api/admin/auth/passkey/assert/finish",
+    "/api/node/auth/passkey/assert/finish",
     auth,
     {
       method: "POST",
@@ -523,7 +523,7 @@ interface PasskeyStatusResponse {
 /** 查询当前管理员是否已注册 passkey(驱动操作列红点 / 登录默认跳转)。 / Query whether the current administrator has registered passkey (driver operation column red dot / login default jump). */
 export async function getPasskeyStatus(auth: AdminAuth): Promise<boolean> {
   const result = await adminRequest<PasskeyStatusResponse>(
-    "/api/admin/auth/passkey/status",
+    "/api/node/auth/passkey/status",
     auth,
     { method: "GET" },
   );
@@ -540,7 +540,6 @@ export const PASSKEY_ASSERTION_HEADER = "x-passkey-assertion";
 // 维护唯一管理员登录上下文、后端能力及会话密钥状态。 / Maintain the unique administrator login context, back-end capability and session key status.
 
 
-// CapabilitySet 定义在 modules.ts;此处 re-export 保持既有引用路径。 / CapabilitySet is defined in modules.ts; here re-export maintains the existing reference path.
 
 
 export type PasskeyState =
@@ -770,7 +769,7 @@ export async function prepareAdminAction(
   actionType: AdminActionType,
   payload: unknown,
 ): Promise<PrepareAdminActionOutput> {
-  return adminRequest<PrepareAdminActionOutput>('/api/admin/actions/prepare', auth, {
+  return adminRequest<PrepareAdminActionOutput>('/api/node/actions/prepare', auth, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ actionType: actionType, payload }),
@@ -792,7 +791,7 @@ export async function commitAdminAction<T>(
   const headers = ['CREATE_SUBORDINATE_REGISTRY', 'DELETE_SUBORDINATE_REGISTRY', 'NODE_BINDING_UNBIND'].includes(actionType)
     ? await passkeySubmitHeaders(auth, { 'content-type': 'application/json' })
     : { 'content-type': 'application/json' };
-  return adminRequest<T>('/api/admin/actions/commit', auth, {
+  return adminRequest<T>('/api/node/actions/commit', auth, {
     method: 'POST',
     headers,
     body: JSON.stringify(payload),

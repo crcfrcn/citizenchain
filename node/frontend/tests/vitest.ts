@@ -1,4 +1,4 @@
-import {readNodeCatalog} from 'language/prepare';
+import {readNodeCatalog} from '../../../crates/language/src/prepare.mjs';
 // 提供节点前端测试共用的Vitest辅助接口。 / Provide the Vitest auxiliary interface shared by the node front-end test.
 
 import { defineConfig, type UserConfig } from 'vitest/config';
@@ -20,6 +20,19 @@ const testRoot = process.cwd();
 const browserDependencies = resolve(testRoot, 'node_modules');
 // 只有链上中国的业务测试和个人公民付联验需要加载公民付的公开宿主依赖。
 const repository = fileURLToPath(new URL('../../../', import.meta.url));
+const onstateFrontendWithTestDirectory = [
+  'onstate/registry/frontend',
+  'onstate/src/frontend',
+  'onstate/legislation/frontend',
+  'onstate/judicial/frontend',
+  'onstate/courtyard/frontend',
+  'onstate/citizenpay/frontend',
+].some(folder => testRoot === resolve(repository, folder));
+const desktopFrontend = testRoot === resolve(repository, 'node/frontend');
+const onappFrontendWithTestDirectory = [
+  'onapp/personal/frontend', 'onapp/private/frontend', 'onapp/offbank/frontend',
+].some(folder => testRoot === resolve(repository, folder));
+const hasSiblingTests = onstateFrontendWithTestDirectory || onappFrontendWithTestDirectory;
 const platformAliases = () => {
   if (relative(repository, testRoot).split(/[\\/]/)[0] !== 'onstate' &&
       testRoot !== resolve(repository, 'onapp/personal/frontend')) return [];
@@ -29,7 +42,7 @@ const platformAliases = () => {
   const shared = JSON.parse(readFileSync(resolve(desktop, 'package.json'), 'utf8')).exports;
   return Object.entries(pkg.exports as Record<string, string | { types: string }>)
     .filter(([key]) => key !== '.')
-    .map(([key, entry]) => ({find: pkg.name + key.slice(1), replacement: shared[key] ? resolve(desktop, shared[key]) : resolve(host, typeof entry === 'string' ? entry : entry.types)}));
+    .map(([key, entry]) => ({find: pkg.name + key.slice(1), replacement: shared[key] && entry === './index.ts' ? resolve(desktop, shared[key]) : resolve(host, typeof entry === 'string' ? entry : entry.types)}));
 };
 
 export default defineConfig(async (): Promise<UserConfig> => ({
@@ -41,14 +54,21 @@ export default defineConfig(async (): Promise<UserConfig> => ({
   resolve: {
     alias: [{ find: '@citizenchain/protocol', replacement: resolve(repository, 'crates/protocol/web/index.ts') }, ...platformAliases(), ...['antd', '@ant-design/icons'].map(name => ({ find: name, replacement: resolve(browserDependencies, name) }))],
     // 只统一宿主上下文和协议实例；语言包依赖由其所属包正常解析，不强制转向测试根。
-    dedupe: ['react', 'react-dom', '@citizenchain/protocol'],
+    dedupe: ['react', 'react-dom', '@citizenchain/protocol', ...(desktopFrontend ? ['@testing-library/react', '@testing-library/dom'] : [])],
   },
-  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url))] } },
+  server: { fs: { allow: [fileURLToPath(new URL('../', import.meta.url)), fileURLToPath(new URL('../../../assets/icons', import.meta.url)), fileURLToPath(new URL('../../../crates/protocol', import.meta.url)),fileURLToPath(new URL('../../../crates/language', import.meta.url)), ...(hasSiblingTests ? [resolve(testRoot, '..')] : []), ...(desktopFrontend ? [resolve(repository, 'onapp/src')] : [])] } },
   test: {
     environment: 'jsdom',
     env: {ONSTATE_TEST_DOM: createRequire(resolve(testRoot, 'package.json')).resolve('jsdom')},
     // Node 25宿主的实验性WebStorage不得覆盖jsdom提供的浏览器存储。 / The experimental WebStorage of the Node 25 host shall not override the browser storage provided by jsdom.
     poolOptions: { forks: { execArgv: ['--no-experimental-webstorage'] } },
-    include: ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'test/**/*.test.ts', 'test/**/*.test.tsx', '*.test.ts', '*.test.tsx'], exclude: ['tests/documents.test.tsx'], setupFiles: existsSync(resolve(testRoot,'tests/setup.ts')) ? ['tests/setup.ts'] : [], restoreMocks: true,
+    include: desktopFrontend
+      ? ['tests/*.ts', 'tests/*.tsx', '../../onapp/src/tests/*.ts', '../../onapp/src/tests/*.tsx']
+      : hasSiblingTests
+        ? ['../tests/*.ts', '../tests/*.tsx']
+        : ['tests/**/*.test.ts', 'tests/**/*.test.tsx', 'test/**/*.test.ts', 'test/**/*.test.tsx', '*.test.ts', '*.test.tsx'],
+    exclude: desktopFrontend ? ['tests/docs.tsx', 'tests/setup.ts', 'tests/vitest.ts'] : [],
+    setupFiles: existsSync(resolve(testRoot, 'tests/setup.ts')) ? ['tests/setup.ts'] : [],
+    restoreMocks: true,
   },
 }));

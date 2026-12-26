@@ -243,6 +243,26 @@ fn creg_commissioner_business_uses_effective_appointment_and_local_scope() {
                 &officer, &city, b"LR", action
             ));
         }
+        for business_role in [LR, ADMIN] {
+            assert!(RuntimeCitizenIdentityAuthority::can_manage_voting_identity(
+                &wallets[0], &city, business_role, b"NX", b"013",
+                identity::CitizenIdentityLevel::Voting, ACTION_REGISTER_VOTING_IDENTITY,
+            ));
+            assert!(!RuntimeCitizenIdentityAuthority::can_manage_voting_identity(
+                &wallets[0], &city, business_role, b"NX", b"014",
+                identity::CitizenIdentityLevel::Voting, ACTION_REGISTER_VOTING_IDENTITY,
+            ));
+            assert!(RuntimeCitizenIdentityAuthority::can_manage_voting_identity(
+                &wallets[0], &federal, business_role, b"GD", b"001",
+                identity::CitizenIdentityLevel::Voting, ACTION_REGISTER_VOTING_IDENTITY,
+            ));
+            assert!(!RuntimeCitizenIdentityAuthority::can_manage_anonymous_cid(
+                &officer, &federal, business_role, ACTION_OCCUPY_CID,
+            ));
+            assert!(RuntimeCitizenIdentityAuthority::can_manage_anonymous_cid(
+                &wallets[0], &city, business_role, ACTION_OCCUPY_CID,
+            ));
+        }
         let target_checksum =
             genesis::cid::number::checksum_char_m1("NX013CLEG0000000012026", false);
         let target = format!("NX013-CLEG{target_checksum}-000000001-2026");

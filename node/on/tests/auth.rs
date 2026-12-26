@@ -121,13 +121,13 @@ macro_rules! auth_tests {
                     axum::Json(json!({"database":"institution"}))
                 }
             };
-            let app = Router::new().route("/api/citizenpay/context", get(handler))
+            let app = Router::new().route("/api/onstate/citizenpay/context", get(handler))
                 .route_layer(middleware::from_fn_with_state(state.clone(), require_recipient_session));
-            let (status, body) = personal_request(&app, "/api/citizenpay/context", None, Some(&session.token)).await;
+            let (status, body) = personal_request(&app, "/api/onstate/citizenpay/context", None, Some(&session.token)).await;
             assert_eq!(status, StatusCode::OK);
             assert_eq!(body["database"], "institution");
             state.db.role_snapshot.lock().unwrap().as_mut().unwrap().wallet_epoch = "changed".into();
-            let (status, _) = personal_request(&app, "/api/citizenpay/context", None, Some(&session.token)).await;
+            let (status, _) = personal_request(&app, "/api/onstate/citizenpay/context", None, Some(&session.token)).await;
             assert_eq!(status, StatusCode::UNAUTHORIZED);
         }
 
@@ -164,15 +164,15 @@ macro_rules! auth_tests {
             };
             // 只验节点公开会话接口，不把个人应用的后端文件编译进公共库。
             let routes = Router::new()
-                .route("/api/personal/auth/check", axum::routing::get(
+                .route("/api/onapp/personal/auth/check", axum::routing::get(
                     |axum::extract::State(app): axum::extract::State<AppState>, headers: HeaderMap| async move {
                         session_details(&app, &headers).await.map(axum::Json)
                     }))
-                .route("/api/personal/auth/logout", axum::routing::post(
+                .route("/api/onapp/personal/auth/logout", axum::routing::post(
                     |axum::extract::State(app): axum::extract::State<AppState>, headers: HeaderMap| async move {
                         logout(&app, &headers).map(|()| axum::Json(json!({})))
                     }))
-                .merge(crate::application_auth(crate::ApplicationAudience::Personal));
+                .merge(crate::onauth::qr_router());
             let app = crate::application_routes(routes, state, crate::ApplicationAudience::Personal);
             let wallets = [1, 2, 3, 4].map(|seed| sr25519::Pair::from_seed(&[seed; 32]));
             let accounts = wallets.each_ref().map(|wallet| wallet.public().0);
@@ -222,9 +222,9 @@ macro_rules! auth_tests {
             };
             let scenario = async {
                 set_head(1, false);
-                const START: &str = "/api/admin/auth/qr/sign-request";
-                const COMPLETE: &str = "/api/admin/auth/qr/complete";
-                const CHECK: &str = "/api/personal/auth/check";
+                const START: &str = "/api/node/auth/qr/sign-request";
+                const COMPLETE: &str = "/api/node/auth/qr/complete";
+                const CHECK: &str = "/api/onapp/personal/auth/check";
                 assert_eq!(personal_request(&app, START, Some(start(3, "unbound-test")), None).await.0,
                     StatusCode::FORBIDDEN, "尚未绑定的钱包不能发起扫码");
 
@@ -288,7 +288,7 @@ macro_rules! auth_tests {
                     tokens.push(token);
                 }
 
-                assert_eq!(personal_request(&app, "/api/personal/auth/logout", Some(json!({})), Some(&tokens[2])).await.0,
+                assert_eq!(personal_request(&app, "/api/onapp/personal/auth/logout", Some(json!({})), Some(&tokens[2])).await.0,
                     StatusCode::OK, "退出必须撤销个人应用会话");
                 assert_eq!(personal_request(&app, CHECK, None, Some(&tokens[2])).await.0,
                     StatusCode::UNAUTHORIZED, "退出后的令牌不能继续访问个人工作台");
@@ -708,9 +708,9 @@ macro_rules! auth_tests {
                 AdminActionType::InstitutionUploadDocument,
                 AdminActionType::InstitutionDeleteDocument,
             ] {
-                assert!(ensure_action_role_allowed(&admin, &action).is_err());
+                assert!(ensure_action_role_allowed(&crate::modules::ModuleCatalog::new(None), &admin, &action).is_err());
             }
-            assert!(ensure_action_role_allowed(&admin, &AdminActionType::NodeBindingUnbind).is_ok());
+            assert!(ensure_action_role_allowed(&crate::modules::ModuleCatalog::new(None), &admin, &AdminActionType::NodeBindingUnbind).is_ok());
         }
 
         #[test]
@@ -1043,9 +1043,12 @@ macro_rules! auth_tests {
 
             let node = NodePasskeyFixture::new(state.clone());
             let audience = crate::ApplicationAudience::Private;
-            let app = node.attach(crate::application_routes(crate::application_auth(audience), state, audience));
+            let routes = crate::onauth::qr_router()
+                .merge(crate::admin_session_routes())
+                .merge(crate::authentication::passkey::router());
+            let app = node.attach(crate::application_routes(routes, state, audience));
             let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-            let endpoint = format!("https://127.0.0.1:{}/api/admin/auth/passkey/register/begin", node.proxy.port);
+            let endpoint = format!("https://127.0.0.1:{}/api/node/auth/passkey/register/begin", node.proxy.port);
             let request = || node.proxy.client.post(&endpoint).bearer_auth(&session.token)
                 .header("origin", "https://onstate.crcfrcn.com")
                 .json(&serde_json::json!({}));
@@ -1056,17 +1059,17 @@ macro_rules! auth_tests {
             }).unwrap();
             assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
             let (status, begin) = runtime.block_on(call_token(app.clone(),
-                "/api/admin/auth/passkey/register/begin", Some(serde_json::json!({})), None, &session.token));
+                "/api/node/auth/passkey/register/begin", Some(serde_json::json!({})), None, &session.token));
             assert_eq!(status, StatusCode::OK, "{begin}");
             let origin = Url::parse(crate::PRIVATE_APPLICATION_ORIGIN).unwrap();
             let credential = WebauthnAuthenticator::new(SoftPasskey::new(true)).do_registration(origin,
                 serde_json::from_value(begin["data"]["challenge"].clone()).unwrap()).unwrap();
             let payload = serde_json::json!({"ceremonyId": begin["data"]["ceremonyId"], "credential": credential});
             let (status, finish) = runtime.block_on(call_token(app.clone(),
-                "/api/admin/auth/passkey/register/finish", Some(payload.clone()), None, &session.token));
+                "/api/node/auth/passkey/register/finish", Some(payload.clone()), None, &session.token));
             assert_eq!(status, StatusCode::OK, "{finish}");
             let replay = runtime.block_on(call_token(app,
-                "/api/admin/auth/passkey/register/finish", Some(payload), None, &session.token));
+                "/api/node/auth/passkey/register/finish", Some(payload), None, &session.token));
             assert_eq!(replay.0, StatusCode::FORBIDDEN);
             assert_eq!(pool.with_client(|conn| conn.query_one("SELECT current_database()", &[])
                 .map(|row| row.get::<_,String>(0)).map_err(|err| err.to_string())).unwrap(), format!("{cid}_private"));
@@ -1099,7 +1102,7 @@ macro_rules! auth_tests {
             for token in [&session.token, &other.token] {
                 let (status, begin) = runtime.block_on(call_token(
                     app.clone(),
-                    "/api/admin/auth/passkey/register/begin",
+                    "/api/node/auth/passkey/register/begin",
                     Some(serde_json::json!({})),
                     None,
                     token,
@@ -1133,7 +1136,7 @@ macro_rules! auth_tests {
                             runtime
                                 .block_on(call_token(
                                     app,
-                                    "/api/admin/auth/passkey/register/finish",
+                                    "/api/node/auth/passkey/register/finish",
                                     Some(body),
                                     None,
                                     &token,
@@ -1246,38 +1249,38 @@ macro_rules! auth_tests {
                 .build()
                 .unwrap();
             runtime.block_on(async {
-                let (status, check) = call(app.clone(), "/api/admin/auth/check", None, None).await;
+                let (status, check) = call(app.clone(), "/api/node/auth/check", None, None).await;
                 assert_eq!(status, StatusCode::OK);
                 assert_eq!(check["data"]["setupRequired"], true);
-                let (status, rejected) = call(app.clone(), "/api/admin/cid/meta", None, None).await;
+                let (status, rejected) = call(app.clone(), "/api/onstate/registry/cid/meta", None, None).await;
                 assert_eq!(status, StatusCode::FORBIDDEN);
                 assert_eq!(rejected["errorCode"], "ONSTATE_PASSKEY_SETUP_REQUIRED");
                 let origin = Url::parse("https://onstate.crcfrcn.com").unwrap();
                 let mut authenticator = WebauthnAuthenticator::new(SoftPasskey::new(true));
-                let (status, begin) = call(app.clone(), "/api/admin/auth/passkey/register/begin", Some(serde_json::json!({})), None).await;
+                let (status, begin) = call(app.clone(), "/api/node/auth/passkey/register/begin", Some(serde_json::json!({})), None).await;
                 assert_eq!(status, StatusCode::OK);
                 let registration = authenticator.do_registration(origin.clone(), serde_json::from_value(begin["data"]["challenge"].clone()).unwrap()).unwrap();
                 let body = serde_json::json!({"ceremonyId":begin["data"]["ceremonyId"],"credential":registration});
-                assert_eq!(call(app.clone(), "/api/admin/auth/passkey/register/finish", Some(body), None).await.0, StatusCode::OK);
-                assert_eq!(call(app.clone(), "/api/admin/cid/meta", None, None).await.0, StatusCode::OK);
+                assert_eq!(call(app.clone(), "/api/node/auth/passkey/register/finish", Some(body), None).await.0, StatusCode::OK);
+                assert_eq!(call(app.clone(), "/api/onstate/registry/cid/meta", None, None).await.0, StatusCode::OK);
                 assert!(!sandbox.db.with_client(|conn| Ok(crate::authentication::repo::get_admin_session_conn(conn, &session.token)?.unwrap().setup_required)).unwrap());
 
                 // 已有凭证再注册：无旧密钥断言必须拒绝，不能复用首次初始化特例。 / Re-registration with existing credentials: assertions without old keys must be rejected, and the first initialization exception cannot be reused.
-                let (_, begin) = call(app.clone(), "/api/admin/auth/passkey/register/begin", Some(serde_json::json!({})), None).await;
+                let (_, begin) = call(app.clone(), "/api/node/auth/passkey/register/begin", Some(serde_json::json!({})), None).await;
                 let registration = authenticator.do_registration(origin.clone(), serde_json::from_value(begin["data"]["challenge"].clone()).unwrap()).unwrap();
                 let body = serde_json::json!({"ceremonyId":begin["data"]["ceremonyId"],"credential":registration});
-                assert_eq!(call(app.clone(), "/api/admin/auth/passkey/register/finish", Some(body.clone()), None).await.0, StatusCode::FORBIDDEN);
-                let (_, assertion_begin) = call(app.clone(), "/api/admin/auth/passkey/assert/begin", Some(serde_json::json!({})), None).await;
+                assert_eq!(call(app.clone(), "/api/node/auth/passkey/register/finish", Some(body.clone()), None).await.0, StatusCode::FORBIDDEN);
+                let (_, assertion_begin) = call(app.clone(), "/api/node/auth/passkey/assert/begin", Some(serde_json::json!({})), None).await;
                 let credential = authenticator.do_authentication(origin, serde_json::from_value(assertion_begin["data"]["challenge"].clone()).unwrap()).unwrap();
-                let (status, assertion_finish) = call(app.clone(), "/api/admin/auth/passkey/assert/finish", Some(serde_json::json!({"ceremonyId":assertion_begin["data"]["ceremonyId"],"credential":credential})), None).await;
+                let (status, assertion_finish) = call(app.clone(), "/api/node/auth/passkey/assert/finish", Some(serde_json::json!({"ceremonyId":assertion_begin["data"]["ceremonyId"],"credential":credential})), None).await;
                 assert_eq!(status, StatusCode::OK);
                 let assertion = assertion_finish["data"]["assertionId"].as_str().unwrap();
                 let mut invalid = body.clone();
                 invalid["credential"]["response"]["clientDataJSON"] = serde_json::json!("e30");
-                assert_eq!(call(app.clone(), "/api/admin/auth/passkey/register/finish", Some(invalid), Some(assertion)).await.0, StatusCode::BAD_REQUEST);
+                assert_eq!(call(app.clone(), "/api/node/auth/passkey/register/finish", Some(invalid), Some(assertion)).await.0, StatusCode::BAD_REQUEST);
                 // 校验失败应回滚断言与ceremony消费；正确重试只写入一次。 / If the verification fails, you should roll back assertions and ceremony consumption; try to retry correctly and write only once.
-                assert_eq!(call(app.clone(), "/api/admin/auth/passkey/register/finish", Some(body.clone()), Some(assertion)).await.0, StatusCode::OK);
-                assert_eq!(call(app, "/api/admin/auth/passkey/register/finish", Some(body), Some(assertion)).await.0, StatusCode::FORBIDDEN);
+                assert_eq!(call(app.clone(), "/api/node/auth/passkey/register/finish", Some(body.clone()), Some(assertion)).await.0, StatusCode::OK);
+                assert_eq!(call(app, "/api/node/auth/passkey/register/finish", Some(body), Some(assertion)).await.0, StatusCode::FORBIDDEN);
                 let count: i64 = sandbox.db.with_client(|conn| Ok(conn.query_one("SELECT COUNT(*) FROM credential", &[]).unwrap().get(0))).unwrap();
                 assert_eq!(count, 2);
             });
@@ -1980,7 +1983,7 @@ macro_rules! auth_tests {
             let app = crate::build_routes(state.clone());
             let call = |token: &str| {
                 axum::http::Request::builder()
-                    .uri("/api/admin/auth/check")
+                    .uri("/api/node/auth/check")
                     .header("authorization", format!("Bearer {token}"))
                     .body(axum::body::Body::empty())
                     .unwrap()
@@ -1994,36 +1997,8 @@ macro_rules! auth_tests {
             assert_eq!(profile["data"]["shortName"], "当前简称");
             assert_eq!(profile["data"]["familyName"], "");
             assert_eq!(profile["data"]["givenName"], "");
-            assert_eq!(profile["data"]["occupyRoles"][0]["code"], official_role);
-            assert!(profile["data"]["occupyRoles"][0]["province"].is_null());
-            let ctx = current;
-            let selected = crate::authentication::login::select_citizen_occupy_role(&state, &ctx, None).await.unwrap();
-            assert!(selected.role().unwrap().province.is_none());
-            assert!(crate::authentication::login::select_citizen_occupy_role(&state, &ctx, Some("FORGED")).await.is_err());
-
-            let original = sandbox.db.role_snapshot.lock().unwrap().clone().unwrap();
-            let other_role = "ANOTHER_TEST_ROLE".to_owned();
-            let mut multi = original.clone();
-            multi.roles.push(crate::authentication::login::AdminRole {
-                code: other_role.clone(), province: Some("广东省".into()), city: None, town: None,
-            });
-            *sandbox.db.role_snapshot.lock().unwrap() = Some(multi);
-            sandbox.db.role_permissions.lock().unwrap().push(entitybase::RoleBusinessPermission {
-                role_subject: entitybase::RoleSubject {
-                    cid_number: session.institution_cid_number.as_bytes().to_vec(),
-                    role_code: other_role.as_bytes().to_vec(),
-                },
-                business_action_id: entitybase::BusinessActionId {
-                    module_tag: entitybase::business_action::MODULE_CITIZEN_IDENTITY.to_vec(),
-                    action_code: entitybase::business_action::ACTION_OCCUPY_CID,
-                },
-                operation: entitybase::RolePermissionOperation::Propose,
-            });
-            let all_roles = sandbox.db.role_snapshot.lock().unwrap().clone().unwrap();
-            let selected = crate::authentication::login::select_citizen_occupy_role(&state, &all_roles, None).await.unwrap();
-            assert_eq!(selected.role().unwrap().code, official_role);
-            assert!(crate::authentication::login::select_citizen_occupy_role(&state, &all_roles, Some(&other_role)).await.is_err());
-            *sandbox.db.role_snapshot.lock().unwrap() = Some(original.clone());
+            assert_eq!(profile["data"]["occupyRoles"], serde_json::json!([]));
+            let original = current;
 
             for mutation in ["version", "wallet", "institution", "last-role"] {
                 let mut actual = original.clone();
@@ -2063,12 +2038,10 @@ macro_rules! auth_tests {
                 &state, &session.context(), Some(b"pub-mgmt"), Some(99), None,
             ).await.unwrap();
             assert_eq!(legal.role().unwrap().code, "LR");
-            assert!(!crate::authorization::get_visible_scope(&legal).includes_province("贵州省"));
             let registration = crate::authentication::login::select_permission_role(
                 &state, &session.context(), Some(b"ins-reg"), Some(0), None,
             ).await.unwrap();
             assert_eq!(registration.role().unwrap().code, official_role);
-            assert!(crate::authorization::get_visible_scope(&registration).nationwide);
             assert!(crate::authentication::login::select_permission_role(
                 &state, &session.context(), Some(b"ins-reg"), Some(0), Some("LR"),
             ).await.is_err());
@@ -2135,6 +2108,109 @@ macro_rules! auth_tests {
                     "{field}"
                 );
             }
+        }
+    };
+
+    (wallet_checkpoint) => {
+        use onpsql::db::SqlConnection;
+        use super::*;
+
+        #[tokio::test]
+        #[ignore = "由控制台为机构会话提供隔离 PostgreSQL"]
+        async fn institutional_wallet_checkpoint_rotates_epoch_on_hidden_rebinding() {
+            let sandbox = crate::institutions::IsolatedTestDb::new();
+            let db = &sandbox.db;
+            let cid = crate::testing::person_cid();
+            let genesis = [19; 32];
+            let from = (1, [1; 32]);
+            let unchanged = |_, _| std::future::ready(Ok(false));
+            let epoch = observe_at(db, genesis, from, &cid, None, unchanged).await.unwrap().unwrap();
+            let token_hash = "42".repeat(32);
+            let payload = serde_json::json!({"accountId":format!("0x{}", "11".repeat(32)),
+                "personCid":cid,"institutionCode":"CREG","institutionCidNumber":"NX013-CREGN-937676656-2026",
+                "walletEpoch":epoch,"expiresAt":2_000_000_000_000i64,"lastActiveAt":1});
+            db.with_client(|conn| conn.write_rows(
+                onpsql::db::sql::auth::INSTITUTIONAL_WALLET_CHECKPOINT_ROTATES_EPOCH_ON_HIDDEN_REBINDING_INSERT, &[&token_hash,&payload],
+            ).map_err(|error| error.to_string())).unwrap();
+            let old = Some(epoch.as_str());
+            assert_eq!(
+                observe_at(db, genesis, (2, [2; 32]), &cid, old, unchanged).await.unwrap(),
+                Some(epoch.clone()),
+            );
+            let history_unavailable = |_, _| std::future::ready(Err("historical block unavailable".into()));
+            assert!(observe_at(db, genesis, (4, [4; 32]), &cid, old, history_unavailable).await.is_err());
+            let has_token = || db.with_client(|conn| conn.read_one(
+                onpsql::db::sql::auth::INSTITUTIONAL_WALLET_CHECKPOINT_ROTATES_EPOCH_ON_HIDDEN_REBINDING_SELECT, &[&token_hash],
+            ).map(|row| row.get::<_, bool>(0)).map_err(|error| error.to_string())).unwrap();
+            assert!(has_token());
+            let rebound_and_restored = |height, hash| {
+                assert_eq!((height, hash), (2, [2; 32]));
+                std::future::ready(Ok(true))
+            };
+            assert_eq!(
+                observe_at(db, genesis, (4, [4; 32]), &cid, old, rebound_and_restored).await.unwrap(),
+                None,
+            );
+            assert!(!has_token());
+            assert_eq!(observe_at(db, genesis, (4, [4; 32]), &cid, old, unchanged).await.unwrap(), None);
+            let fresh = observe_at(db, genesis, (4, [4; 32]), &cid, None, unchanged).await.unwrap().unwrap();
+            assert_ne!(fresh, epoch);
+            assert!(observe_at(db, [20; 32], (4, [4; 32]), &cid, Some(&fresh), unchanged).await.unwrap().is_none());
+        }
+    };
+
+    (login_errors) => {
+        use super::*;
+        #[tokio::test]
+        async fn membership_failures_keep_distinct_status_and_message() {
+            use chain_runtime::MembershipError;
+            let response = gate_error_response(GateError::ChainUnavailable("fixture".into()));
+            assert_eq!(response.status(), axum::http::StatusCode::BAD_GATEWAY);
+            let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            assert_eq!(body["message"], "暂无法读取链上状态，请稍后重试");
+            assert_eq!(body["errorCode"], "ONSTATE_LOGIN_CHAIN_UNAVAILABLE");
+            // 错误响应金标只使用合成内部原因，不包含真实用户或数据库内容。
+            for (error, status, code, message) in [
+                (MembershipError::RuntimeUnsupported, 409, "ONSTATE_LOGIN_RUNTIME_UNSUPPORTED", "当前链上Runtime缺少任职索引，请升级Runtime"),
+                (MembershipError::IndexPending, 503, "ONSTATE_LOGIN_INDEX_PENDING", "人员任职索引初始化中，请稍后重试"),
+                (MembershipError::Query("fixture".into()), 502, "ONSTATE_LOGIN_MEMBERSHIP_UNAVAILABLE", "暂无法核验链上任职，请稍后重试"),
+                (MembershipError::Local("fixture".into()), 503, "ONSTATE_LOGIN_LOCAL_ROLE_UNAVAILABLE", "暂无法读取本机任职，请稍后重试"),
+            ] {
+                let response = gate_error_response(GateError::Membership(error));
+                assert_eq!(response.status().as_u16(), status);
+                let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(body["errorCode"], code); assert_eq!(body["message"], message);
+                assert!(body.get("data").is_none_or(|data| data.is_null()));
+            }
+        }
+        #[tokio::test]
+        async fn absent_identity_and_missing_assignment_have_distinct_errors() {
+            let absent = require_memberships(None).err().unwrap();
+            assert!(matches!(absent, GateError::NoUser));
+            let response = gate_error_response(absent);
+            assert_eq!(response.status(), axum::http::StatusCode::FORBIDDEN);
+            let body = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["message"], "该二维码没有链上用户，请更换账户后重试。");
+            assert_eq!(body["errorCode"], "ONSTATE_LOGIN_USER_NOT_ONCHAIN");
+            let no_job = require_memberships(Some(Vec::new())).err().unwrap();
+            assert!(matches!(no_job, GateError::NoAssignment));
+            let response = gate_error_response(no_job);
+            let body = axum::body::to_bytes(response.into_body(), 4096)
+                .await
+                .unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["message"], "该用户没有任职，请更换用户登录");
+            assert_eq!(body["errorCode"], "ONSTATE_LOGIN_NO_ASSIGNMENT");
+            let response = gate_error_response(GateError::BindingMismatch);
+            let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+            let body: serde_json::Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(body["code"], 2003);
+            assert_eq!(body["message"], "所选机构或模块与当前有效岗位不匹配，请重新选择机构");
         }
     };
 }

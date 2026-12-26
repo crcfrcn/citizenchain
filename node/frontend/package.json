@@ -9,12 +9,12 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test:local-doc": "node -e \"const fs=require('node:fs');const ts=require('typescript');const Module=require('node:module');const path=require('node:path');const file=path.resolve('tests/documents.test.tsx');const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText;const testModule=new Module(file,module);testModule.filename=file;testModule.paths=Module._nodeModulePaths(path.dirname(file));testModule._compile(code,file);\"",
-    "test:transfer": "vitest run --config tests/vitest.ts tests/onchain.test.tsx",
+    "test:local-doc": "node -e \"const fs=require('node:fs');const ts=require('typescript');const Module=require('node:module');const path=require('node:path');const file=path.resolve('tests/docs.tsx');const code=ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,target:ts.ScriptTarget.ES2020,esModuleInterop:true}}).outputText;const testModule=new Module(file,module);testModule.filename=file;testModule.paths=Module._nodeModulePaths(path.dirname(file));testModule._compile(code,file);\"",
+    "test:transfer": "vitest run --config tests/vitest.ts tests/onchain.tsx",
     "preview": "vite preview",
     "test": "vitest run --config tests/vitest.ts",
     "test:types": "tsc --noEmit",
-    "test:metamask": "node --test tests/metamask.test.mjs"
+    "test:metamask": "node --test tests/metamask.mjs"
   },
   "dependencies": {
     "@citizenchain/protocol": "file:../../crates/protocol/web",
@@ -54,17 +54,15 @@
     "./authentication/passkeyClient": "./on/auth.tsx",
     "./authentication/types": "./on/auth.tsx",
     "./authentication/usePasskey": "./on/auth.tsx",
-    "./codes/api": "./on/codes.tsx",
-    "./codes/cache": "./on/codes.tsx",
-    "./qr/CitizenSignatureModal": "./on/exchange.tsx",
-    "./qr/SigningQr": "./on/exchange.tsx",
-    "./qr/ScanAccountModal": "./on/exchange.tsx",
+    "./qr/CitizenSignatureModal": "./on/signing.tsx",
+    "./qr/SigningQr": "./on/signing.tsx",
+    "./qr/ScanAccountModal": "./on/signing.tsx",
     "./controls/cardStyles": "./on/controls.tsx",
     "./controls/modalStack": "./on/controls.tsx",
-    "./qr/useChainSign": "./on/exchange.tsx",
+    "./qr/useChainSign": "./on/signing.tsx",
     "./http": "./on/http.ts",
     "./controls/notice": "./on/controls.tsx",
-    "./qr/parseSignedPayload": "./on/exchange.tsx",
+    "./qr/parseSignedPayload": "./on/signing.tsx",
     "./codes/cc58": "./on/codes.tsx",
     "./authentication/useAuth": "./on/auth.tsx",
     "./institutions/InfoPanel": "./on/orgs.tsx",
@@ -76,7 +74,7 @@
     "./institutions/AssignmentsView": "./on/orgs.tsx",
     "./institutions/RepresentativeView": "./on/orgs.tsx",
     "./institutions/GovernanceReview": "./on/orgs.tsx",
-    "./codes/identityCid": "./on/codes.tsx",
+    "./codes/identityCid": "./client/cid.tsx",
     "./controls/IdentityCidInput": "./on/codes.tsx"
   }
 }

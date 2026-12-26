@@ -813,6 +813,50 @@ macro_rules! security_tests {
             fs::remove_dir_all(root).unwrap();
         }
     };
+
+    (lan_selection) => {
+        use super::*;
+
+        fn candidate(medium: Medium, rank: usize, ip: [u8; 4]) -> Candidate {
+            Candidate {
+                medium,
+                priority: (rank, 0),
+                ip: ip.into(),
+            }
+        }
+
+        #[test]
+        fn wired_priority_precedes_wifi_and_uses_system_order() {
+            assert_eq!(
+                select([
+                    candidate(Medium::Wifi, 0, [172, 16, 0, 3]),
+                    candidate(Medium::Ethernet, 4, [192, 168, 0, 4]),
+                    candidate(Medium::Ethernet, 2, [10, 0, 0, 2]),
+                ]),
+                Some(Ipv4Addr::new(10, 0, 0, 2))
+            );
+        }
+
+        #[test]
+        fn only_usable_lan_addresses_are_selected() {
+            assert_eq!(
+                select([
+                    candidate(Medium::Ethernet, 0, [169, 254, 0, 2]),
+                    candidate(Medium::Wifi, 1, [172, 16, 0, 3]),
+                ]),
+                Some(Ipv4Addr::new(172, 16, 0, 3))
+            );
+            assert_eq!(
+                select([
+                    candidate(Medium::Ethernet, 0, [8, 8, 8, 8]),
+                    candidate(Medium::Wifi, 0, [127, 0, 0, 1]),
+                ]),
+                None
+            );
+            // 接口发现已排除 VPN；只有 VPN 或断网时不会产生候选。 / The interface has found that VPN has been excluded; only VPN will not generate candidates when the network is disconnected.
+            assert_eq!(select([]), None);
+        }
+    };
 }
 
         #[test]

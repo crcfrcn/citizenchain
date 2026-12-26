@@ -1,4 +1,6 @@
 {
+  "本机构尚无可发起注销的有效岗位，请先完成岗位激活。": "Esta instituição não tem uma função ativa autorizada a iniciar o cancelamento do registro. Ative primeiro uma função habilitada.",
+  "注销完成，余额已转入机构主账户": "Cancelamento do registro concluído. O saldo foi transferido para a conta principal da instituição.",
   "@@locale": "pt",
   "@@reviewStatus": "machine-draft",
   "languageName": "Português",

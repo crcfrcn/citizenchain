@@ -1,4 +1,4 @@
-//! 组织公民档案、电子护照、CID办理和链上身份推送。 / Organize citizen files, electronic passports, CID processing and on-chain identity push.
+//! 注册局公民业务。维护公民档案、护照、链上身份和办理授权。
 
 #[cfg(test)]
 #[macro_use]
@@ -114,7 +114,7 @@ pub(crate) mod admin_entry {
         };
         // 匿名占号:居住省/市取办理注册局作用域(给本地记录一个省分区键);其余档案(姓名/出生/ / Anonymous account: the province/city of residence takes the scope of the registration bureau (a provincial subdivision key for the local record); the remaining files (name/birth/
         // 性别/出生地/居住镇)后期在详情页编辑完善(现有严格逻辑),占号阶段一律留空。 / Gender/place of birth/town of residence) Edit and improve on the details page in the later stage (current strict logic), and leave all the number-occupying stage blank.
-        let scope = nodeon::authorization::get_visible_scope(ctx);
+        let scope = onstate::access::registry_business_scope(ctx);
         if !scope.can_write {
             return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无办理权限"));
         }
@@ -704,7 +704,7 @@ pub(crate) mod admin_entry {
         actor_role_code: Option<&str>,
         province_name: Option<&str>,
     ) -> Result<(nodeon::authentication::login::AdminAuthContext, ValidatedCitizenInput, FinalizedCitizenIdentity), axum::response::Response> {
-        let ctx = nodeon::authentication::login::select_citizen_occupy_role(
+        let ctx = super::authorization::select_citizen_occupy_role(
             state, ctx, actor_role_code,
         ).await?;
         let Some(canonical) = nodeon::cid::canonical_person_search_cid(cid) else {
@@ -1291,7 +1291,7 @@ pub(crate) mod chain_identity {
     use chrono::{Datelike, Duration, NaiveDate, Utc};
     use codec::{Compact, Encode};
     use nodeon::authentication::login::verify_admin_signature_bytes;
-    use nodeon::authorization::rules::ensure_registry_admin;
+    use onstate::access::ensure_registry_business;
     use nodeon::chain_identity::FinalizedCitizenIdentity;
     use serde::{Deserialize, Serialize};
     use uuid::Uuid;
@@ -1328,7 +1328,7 @@ pub(crate) mod chain_identity {
             }
         }
 
-        fn call_index(self) -> u8 {
+        pub(super) fn call_index(self) -> u8 {
             match self {
                 CitizenOnchainIdentityLevel::Voting => REGISTER_VOTING_IDENTITY_CALL_INDEX,
                 CitizenOnchainIdentityLevel::Candidate => UPGRADE_TO_CANDIDATE_IDENTITY_CALL_INDEX,
@@ -1475,7 +1475,7 @@ pub(crate) mod chain_identity {
             Ok(value) => value,
             Err(response) => return response,
         };
-        if let Err(response) = ensure_registry_admin(&ctx) {
+        if let Err(response) = ensure_registry_business(&ctx) {
             return response;
         }
         let cid_number = cid_number.trim().to_string();
@@ -1543,7 +1543,7 @@ pub(crate) mod chain_identity {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = ensure_registry_admin(&ctx) {
+        if let Err(resp) = ensure_registry_business(&ctx) {
             return resp;
         }
         // 本步只构造待公民签名的载荷，不产生 extrinsic、不建冷签会话，属 Session 档。 / This step only constructs the load to be signed by citizens. It does not generate extrinsic and does not build cold signature sessions. It belongs to the Session file.
@@ -1665,7 +1665,7 @@ pub(crate) mod chain_identity {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = ensure_registry_admin(&ctx) {
+        if let Err(resp) = ensure_registry_business(&ctx) {
             return resp;
         }
         // 链上写(PasskeyColdSign 档):本步凭公民回签创建管理员冷签会话，是整个 / Write on the chain (PasskeyColdSign file): This step is to create an administrator cold signature session with citizen return, which is the whole
@@ -1810,7 +1810,7 @@ pub(crate) mod chain_identity {
         );
         // QR 载荷 = 完整 runtime 签名载荷(与钱包解码器扩展尾规则对齐), / QR load = complete runtime signature load (aligned with the wallet decoder extension tail rule),
         // CitizenWallet 只签名一次并显示响应二维码；OnState 回扫后经 / CitizenWallet only signs once and displays the response QR code; OnState scans back through
-        // /api/admin/chain/submit 统一组装和提交。 / /Api/admin/chain/submit unified assembly and submission.
+        // /api/node/chain/submit 统一组装和提交。 / /Api/admin/chain/submit unified assembly and submission.
         let prepared =
             match nodeon::chain_submit::prepare_signing(&call, ctx.account_id.as_str()).await {
                 Ok(v) => v,
@@ -2092,7 +2092,7 @@ pub(crate) mod chain_identity {
         cid: &str,
         first_registration: bool,
     ) -> Result<(), axum::response::Response> {
-        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
+        onstate::access::ensure_registry_business(ctx)?;
         let mock_snapshot: Option<FinalizedCitizenIdentity> = {
             #[cfg(test)]
             {
@@ -2130,8 +2130,8 @@ pub(crate) mod chain_identity {
         ctx: &nodeon::authentication::login::AdminAuthContext,
         record: &CitizenRecord,
     ) -> Result<(), axum::response::Response> {
-        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
-        let scope = nodeon::authorization::get_visible_scope(ctx);
+        onstate::access::ensure_registry_business(ctx)?;
+        let scope = onstate::access::registry_business_scope(ctx);
         let province_name =
             nodeon::cid::china::area_name_by_codes(record.province_code.as_str(), None, None)
                 .map(|(province, _, _)| province.to_string())
@@ -2499,7 +2499,7 @@ pub(crate) mod chain_joint_vote {
         account_id: String,
     }
 
-    /// `GET /api/app/voters/count?account_id=0x...`
+    /// `GET /api/onstate/registry/voters/count?account_id=0x...`
     pub(crate) async fn app_voters_count(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -2605,36 +2605,10 @@ pub(crate) mod chain_vote {
 
     #[cfg(test)]
     mod tests {
-        use super::*;
-
-        #[test]
-        fn vote_eligibility_preserves_u128_proposal_ids_as_decimal_strings() {
-            for proposal_id in [0, 9_007_199_254_740_993, u64::MAX as u128 + 1, u128::MAX] {
-                let output = AppVoteEligibilityOutput {
-                    account_id: format!("0x{}", "07".repeat(32)),
-                    proposal_id,
-                    cid_number: "CN001-CTZN-TEST-2026".into(),
-                    citizen_status: CitizenStatus::Normal,
-                    identity_status: CitizenStatus::Normal,
-                    vote_status: CitizenStatus::Normal,
-                    eligible: true,
-                    province_code: "001".into(),
-                    city_code: "001".into(),
-                    town_code: "001".into(),
-                };
-                let json = serde_json::to_value(output).unwrap();
-                assert_eq!(json["proposalId"], proposal_id.to_string());
-                let input: AppVoteEligibilityInput = serde_json::from_value(serde_json::json!({
-                    "accountId": json["accountId"],
-                    "proposalId": json["proposalId"],
-                }))
-                .unwrap();
-                assert_eq!(input.proposal_id, proposal_id);
-            }
-        }
+        registry_vote_tests!(vote);
     }
 
-    /// `POST /api/app/vote/eligibility`
+    /// `POST /api/onstate/registry/vote/eligibility`
     pub(crate) async fn app_vote_eligibility(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -2722,6 +2696,127 @@ pub(crate) mod handler {
 
     use crate::*;
 
+    mod finalized_directory {
+        //! 读取公民身份等级和登记机构名称，供公民目录显示。
+
+        use nodeon::chain_identity::read_cid_record;
+        use subxt::dynamic;
+
+        pub(super) struct FinalizedCitizenDirectory {
+            pub registrars: std::collections::HashMap<String, Option<String>>,
+            pub identity_levels: std::collections::HashMap<String, &'static str>,
+        }
+
+        pub(super) async fn read_finalized_citizen_directory(
+            cid_numbers: &[&str],
+        ) -> Result<FinalizedCitizenDirectory, String> {
+            let view = nodeon::chain_runtime::FinalizedChainView::connect().await?;
+            let storage = view.storage();
+            let pallet = storage.pallet_name(10)?;
+            let supports_real_name = view.metadata().pallet_by_name(&pallet)
+                .and_then(|pallet| pallet.storage())
+                .and_then(|entries| entries.entry_by_name("RealNameIdentityByCid"))
+                .is_some();
+            let mut names = std::collections::HashMap::new();
+            let mut directory = FinalizedCitizenDirectory {
+                registrars: std::collections::HashMap::new(),
+                identity_levels: std::collections::HashMap::new(),
+            };
+            for cid in cid_numbers {
+                let record = read_cid_record(&storage, cid).await?;
+                if let Some(record) = &record {
+                    let key = || vec![dynamic::Value::from_bytes(cid.as_bytes())];
+                    let level = if record.status == 1 {
+                        "REVOKED"
+                    } else if record.status != 0 {
+                        return Err(format!("unknown CID status {}", record.status));
+                    } else if storage.fetch(&dynamic::storage(pallet.as_str(), "CandidateIdentityByCid", key())).await
+                        .map_err(|error| error.to_string())?.is_some() {
+                        "CANDIDATE"
+                    } else if storage.fetch(&dynamic::storage(pallet.as_str(), "VotingIdentityByCid", key())).await
+                        .map_err(|error| error.to_string())?.is_some() {
+                        "VOTING"
+                    } else if supports_real_name && storage.fetch(
+                        &dynamic::storage(pallet.as_str(), "RealNameIdentityByCid", key())
+                    ).await.map_err(|error| error.to_string())?.is_some() {
+                        "REAL_NAME"
+                    } else {
+                        "ANONYMOUS"
+                    };
+                    directory.identity_levels.insert((*cid).to_owned(), level);
+                }
+                let registrar = match record {
+                    Some(record) if !record.registrar_cid_number.is_empty()
+                        && record.registrar_cid_number != b"SELF" =>
+                    {
+                        let registrar = String::from_utf8(record.registrar_cid_number)
+                            .map_err(|e| format!("invalid registrar CID: {e}"))?;
+                        let name = if let Some(name) = names.get(&registrar) {
+                            String::clone(name)
+                        } else {
+                            let name = match finalized_registrar_name(&registrar, view.hash()).await {
+                                Ok(name) => name,
+                                Err(error) => {
+                                    tracing::warn!(%error, "resolve citizen registrar name failed");
+                                    registrar.clone()
+                                }
+                            };
+                            names.insert(registrar, name.clone());
+                            name
+                        };
+                        Some(name)
+                    }
+                    _ => None,
+                };
+                directory.registrars.insert((*cid).to_owned(), registrar);
+            }
+            Ok(directory)
+        }
+
+        pub(super) async fn finalized_registrar_name(cid: &str, block_hash: [u8; 32]) -> Result<String, String> {
+            let Some(inst) = nodeon::chain_runtime::institution_lookup_at(cid, Some(block_hash)).await? else {
+                return Ok(cid.to_owned());
+            };
+            if nodeon::chain_runtime::is_tier1_registry(
+                std::str::from_utf8(&inst.institution_code).unwrap_or_default(),
+            ) {
+                return Ok("联邦注册局".to_owned());
+            }
+            for name in [inst.full_name_zh, inst.full_name] {
+                if let Ok(name) = String::from_utf8(name) {
+                    if !name.is_empty() {
+                        return Ok(name);
+                    }
+                }
+            }
+            Ok(cid.to_owned())
+        }
+    }
+
+    fn search_legal_representative_citizens_in_scope(
+        db: &nodeon::Db,
+        q: &str,
+        page_size: usize,
+        scope: &nodeon::institutions::LegalRepresentativeCitizenScope,
+    ) -> Result<Vec<String>, String> {
+        let q = q.trim().to_string();
+        let province_code = scope.province_code().map(str::to_string);
+        let city_code = scope.city_code().map(str::to_string);
+        db.with_client(move |conn| {
+            let limit = i64::try_from(page_size).map_err(|_| "page_size too large".to_string())?;
+            let rows = conn
+                .read_rows(
+                    onpsql::db::sql::institutions::SEARCH_LEGAL_REPRESENTATIVE_CITIZENS_IN_SCOPE_SELECT,
+                    &[&province_code, &city_code, &q, &limit],
+                )
+                .map_err(|e| format!("query legal representative citizens failed: {e}"))?;
+            Ok(rows
+                .iter()
+                .map(|row| row.get::<_, String>(0))
+                .collect::<Vec<_>>())
+        })
+    }
+
     pub(crate) async fn admin_list_citizens(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -2789,7 +2884,7 @@ pub(crate) mod handler {
                 let registrar = match snapshot.registrar_cid_number.as_deref() {
                     Some(bytes) if !bytes.is_empty() && bytes != b"SELF" => {
                         let registrar = String::from_utf8_lossy(bytes);
-                        let name = match nodeon::chain_identity::finalized_registrar_name(
+                        let name = match finalized_directory::finalized_registrar_name(
                             &registrar, snapshot.finalized_block_hash,
                         ).await {
                             Ok(name) => name,
@@ -2818,7 +2913,7 @@ pub(crate) mod handler {
             }
             None if !page.items.is_empty() => {
                 let cids = page.items.iter().map(|row| row.cid_number.as_str()).collect::<Vec<_>>();
-                match nodeon::chain_identity::read_finalized_citizen_directory(&cids).await {
+                match finalized_directory::read_finalized_citizen_directory(&cids).await {
                     Ok(directory) => {
                         registrars = directory.registrars;
                         identity_levels = directory.identity_levels;
@@ -2853,8 +2948,8 @@ pub(crate) mod handler {
     fn citizen_query_scope(
         ctx: &nodeon::authentication::login::AdminAuthContext,
     ) -> Result<CitizenQueryScope, axum::response::Response> {
-        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
-        let scope = nodeon::authorization::get_visible_scope(ctx);
+        onstate::access::ensure_registry_business(ctx)?;
+        let scope = onstate::access::registry_business_scope(ctx);
         if !scope.can_write {
             return Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无公民办理权限"));
         }
@@ -2913,7 +3008,7 @@ pub(crate) mod handler {
                 "institution not found",
             ));
         };
-        nodeon::institutions::ensure_institution_visible_to_admin(&target, auth_ctx)?;
+        nodeon::institutions::ensure_institution_visible_to_admin(&target, &onstate::access::registry_business_scope(auth_ctx))?;
 
         let parent = match target.parent_cid_number.as_deref() {
             Some(parent_cid) if !parent_cid.trim().is_empty() => {
@@ -2956,7 +3051,7 @@ pub(crate) mod handler {
             .map(str::trim)
             .filter(|v| !v.is_empty())
             .ok_or_else(|| api_error(StatusCode::BAD_REQUEST, 1001, "city_name is required"))?;
-        let scope = nodeon::authorization::get_visible_scope(auth_ctx);
+        let scope = onstate::access::registry_business_scope(auth_ctx);
         if !scope.includes_province(province_name) {
             return Err(api_error(
                 StatusCode::FORBIDDEN,
@@ -3007,16 +3102,16 @@ pub(crate) mod handler {
                 }) else {
                     return Err(api_error(StatusCode::NOT_FOUND, 1004, "所属法人机构不存在"));
                 };
-                if !nodeon::institutions::can_attach_to_parent(parent.institution_code.as_str()) {
+                if !crate::institutions::parentage::can_attach_to_parent(parent.institution_code.as_str()) {
                     return Err(api_error(
                         StatusCode::BAD_REQUEST,
                         1001,
-                        nodeon::institutions::parent_subject_requirement_message(),
+                        crate::institutions::parentage::parent_subject_requirement_message(),
                     ));
                 }
                 Some(parent)
             }
-            _ if nodeon::institutions::requires_parent(institution) => {
+            _ if crate::institutions::parentage::requires_parent(institution) => {
                 return Err(api_error(StatusCode::BAD_REQUEST, 1001, "请先选择所属法人"));
             }
             _ => None,
@@ -3042,7 +3137,7 @@ pub(crate) mod handler {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = nodeon::authorization::rules::ensure_registry_admin(&auth_ctx) {
+        if let Err(resp) = onstate::access::ensure_registry_business(&auth_ctx) {
             return resp;
         }
         let q = query.q.as_deref().map(str::trim).unwrap_or("").to_string();
@@ -3076,7 +3171,8 @@ pub(crate) mod handler {
             },
         };
         let page_size = query.page_size.unwrap_or(20).clamp(1, 50);
-        let rows = match state.db.search_legal_representative_citizens_in_scope(
+        let rows = match search_legal_representative_citizens_in_scope(
+            &state.db,
             &q,
             page_size,
             &legal_representative_scope,
@@ -3422,7 +3518,7 @@ pub(crate) mod occupy {
     };
     use chrono::{Duration, Utc};
     use codec::{Compact, Encode};
-    use nodeon::authorization::rules::ensure_registry_admin;
+    use onstate::access::ensure_registry_business;
     use nodeon::chain_submit::parse_hex32;
     use serde::{Deserialize, Serialize};
     use uuid::Uuid;
@@ -3448,8 +3544,8 @@ pub(crate) mod occupy {
 
     pub(crate) const CITIZEN_IDENTITY_PALLET_INDEX: u8 = 10;
     pub(crate) const OCCUPY_CID_CALL_INDEX: u8 = 6;
-    const REGISTRAR_REBIND_CID_CALL_INDEX: u8 = 7;
-    const REVOKE_CID_CALL_INDEX: u8 = 8;
+    pub(super) const REGISTRAR_REBIND_CID_CALL_INDEX: u8 = 7;
+    pub(super) const REVOKE_CID_CALL_INDEX: u8 = 8;
     /// 发号碰撞重试上限(对齐 n9 桶 1000 次重试死规则)。 / The upper limit of the collision retry (align the n9 barrel 1000 times retry rule).
     const CID_GENERATE_MAX_RETRY: u32 = 1000;
     /// 占号与换绑授权的统一扫码期限。 / Shared QR window for occupancy and rebinding authorization.
@@ -3987,10 +4083,10 @@ pub(crate) mod occupy {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = ensure_registry_admin(&ctx) {
+        if let Err(resp) = ensure_registry_business(&ctx) {
             return resp;
         }
-        let ctx = match nodeon::authentication::login::select_citizen_occupy_role(
+        let ctx = match super::authorization::select_citizen_occupy_role(
             &state, &ctx, input.actor_role_code.as_deref(),
         ).await {
             Ok(ctx) => ctx,
@@ -4169,7 +4265,7 @@ pub(crate) mod occupy {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = ensure_registry_admin(&ctx) {
+        if let Err(resp) = ensure_registry_business(&ctx) {
             return resp;
         }
         let session = match state.db.find_chain_sign_session(input.request_id.as_str()) {
@@ -4409,7 +4505,7 @@ pub(crate) mod occupy {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = ensure_registry_admin(&ctx) {
+        if let Err(resp) = ensure_registry_business(&ctx) {
             return resp;
         }
         let cid_number = input.cid_number.trim().to_string();
@@ -4573,7 +4669,7 @@ pub(crate) mod occupy {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = ensure_registry_admin(&ctx) {
+        if let Err(resp) = ensure_registry_business(&ctx) {
             return resp;
         }
         let session = match state.db.find_chain_sign_session(input.request_id.as_str()) {
@@ -4864,7 +4960,7 @@ pub(crate) mod occupy {
             Ok(v) => v,
             Err(resp) => return resp,
         };
-        if let Err(resp) = ensure_registry_admin(&ctx) {
+        if let Err(resp) = ensure_registry_business(&ctx) {
             return resp;
         }
         let (actor_role_code, _) = match resolve_operation_role(
@@ -5288,9 +5384,57 @@ pub(crate) mod authorization {
             read_finalized_citizen_identity, FinalizedCidStatus, FinalizedCitizenIdentity,
         },
         chain_runtime::identity_from_binding_parts,
-        institutions::fetch_registry_commissioners_at,
         AppState,
     };
+
+    async fn citizen_occupy_context(
+        state: &AppState,
+        ctx: &AdminAuthContext,
+        requested: Option<&str>,
+    ) -> Result<AdminAuthContext, axum::response::Response> {
+        let current = onstate::access::registry_business_context(state, ctx, requested).await?;
+        if !onstate::access::registry_business_scope(&current).can_write {
+            return Err(api_error(
+                StatusCode::FORBIDDEN,
+                1003,
+                "当前注册局缺少有效办理辖区",
+            ));
+        }
+        Ok(current)
+    }
+
+    pub(super) async fn select_citizen_occupy_role(
+        state: &AppState,
+        ctx: &AdminAuthContext,
+        requested: Option<&str>,
+    ) -> Result<AdminAuthContext, axum::response::Response> {
+        let current = citizen_occupy_context(state, ctx, requested).await?;
+        match current.roles.as_slice() {
+            [] => Err(api_error(StatusCode::FORBIDDEN, 1003, "当前登录无办理权限")),
+            [_] => Ok(current),
+            _ => Err(api_error(
+                StatusCode::BAD_REQUEST,
+                1001,
+                "请选择本次办理岗位",
+            )),
+        }
+    }
+
+    async fn fetch_registry_business_assignments_at(
+        identity: &nodeon::chain_runtime::NodeInstitutionIdentity,
+        signer: &str,
+        block: [u8; 32],
+    ) -> Result<Vec<nodeon::institutions::InstitutionAssignmentView>, String> {
+        use nodeon::institutions::fetch_active_assignments_at;
+
+        let view = nodeon::chain_runtime::FinalizedChainView::connect_at(Some(block)).await?;
+        let assignments = fetch_active_assignments_at(identity, &view, Some(signer)).await?;
+        Ok(assignments.into_iter().filter(|assignment|
+            entitybase::roles::is_registry_business_role(
+                identity.cid_number.as_bytes(), assignment.role_code.as_bytes(),
+            )
+        ).collect())
+    }
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub(crate) enum CitizenOperation {
@@ -5311,6 +5455,18 @@ pub(crate) mod authorization {
             }
         }
 
+        fn call_index(self) -> u8 {
+            use super::occupy::{OCCUPY_CID_CALL_INDEX, REGISTRAR_REBIND_CID_CALL_INDEX, REVOKE_CID_CALL_INDEX};
+            match self {
+                Self::OccupyCid => OCCUPY_CID_CALL_INDEX,
+                Self::RegisterVotingIdentity => CitizenOnchainIdentityLevel::Voting.call_index(),
+                Self::UpgradeCandidateIdentity => CitizenOnchainIdentityLevel::Candidate.call_index(),
+                Self::RegisterRealNameIdentity => CitizenOnchainIdentityLevel::RealName.call_index(),
+                Self::RebindWallet => REGISTRAR_REBIND_CID_CALL_INDEX,
+                Self::RevokeIdentity => REVOKE_CID_CALL_INDEX,
+            }
+        }
+
     }
 
     pub(crate) fn occupy_scope(validated: &super::admin_entry::ValidatedCitizenInput) -> (&[u8], &[u8]) {
@@ -5319,7 +5475,7 @@ pub(crate) mod authorization {
     }
 
     fn role_in_scope(actor_cid: &[u8], role_code: &[u8], scope: Option<(&[u8], &[u8])>) -> bool {
-        if !entitybase::roles::is_registry_commissioner_role(actor_cid, role_code) {
+        if !entitybase::roles::is_registry_business_role(actor_cid, role_code) {
             return false;
         }
         let Some((province, city)) = scope else {
@@ -5350,17 +5506,18 @@ pub(crate) mod authorization {
         scope: Option<(&[u8], &[u8])>,
         frozen: Option<&str>,
     ) -> Result<String, Response> {
-        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
+        onstate::access::ensure_registry_business(ctx)?;
         let identity =
             identity_from_binding_parts(&ctx.institution_code, Some(&ctx.institution_cid_number))
                 .map_err(chain_read_error)?;
         let roles =
-            fetch_registry_commissioners_at(&identity, &ctx.account_id, block_hash)
+            fetch_registry_business_assignments_at(&identity, &ctx.account_id, block_hash)
                 .await
                 .map_err(chain_read_error)?
                 .into_iter()
                 .filter(|assignment| {
-                    ctx.roles.iter().any(|role| role.code == assignment.role_code)
+                    assignment.person_cid == ctx.person_cid
+                        && ctx.roles.iter().any(|role| role.code == assignment.role_code)
                         && role_in_scope(
                             identity.cid_number.as_bytes(),
                             assignment.role_code.as_bytes(),
@@ -5432,7 +5589,7 @@ pub(crate) mod authorization {
         operation: CitizenOperation,
         frozen: Option<&str>,
     ) -> Result<(String, FinalizedCitizenIdentity), Response> {
-        nodeon::authorization::rules::ensure_registry_admin(ctx)?;
+        onstate::access::ensure_registry_business(ctx)?;
         nodeon::cid::validate_cid_number_format(cid)
             .map_err(|_| api_error(StatusCode::BAD_REQUEST, 1001, "公民CID号格式错误"))?;
         let snapshot = read_finalized_citizen_identity(cid)
@@ -5524,6 +5681,32 @@ pub(crate) mod authorization {
         Ok((role, snapshot))
     }
 
+    fn check_identity_revision(
+        operation: CitizenOperation,
+        mut payload: &[u8],
+        current_version: u64,
+    ) -> Result<(), Response> {
+        use codec::Decode;
+        match operation {
+            CitizenOperation::RegisterVotingIdentity =>
+                identity::VotingIdentityPayload::<[u8; 32]>::decode(&mut payload).map(|_| ()),
+            CitizenOperation::UpgradeCandidateIdentity =>
+                identity::CandidateIdentityPayload::<[u8; 32]>::decode(&mut payload).map(|_| ()),
+            CitizenOperation::RegisterRealNameIdentity =>
+                identity::RealNameIdentityPayload::<[u8; 32]>::decode(&mut payload).map(|_| ()),
+            _ => return Ok(()),
+        }
+        .and_then(|()| u64::decode(&mut payload))
+        .map_err(|_| api_error(StatusCode::CONFLICT, 1005, "原交易身份版本无法读取"))
+        .and_then(|expected| {
+            if expected == current_version {
+                Ok(())
+            } else {
+                Err(api_error(StatusCode::CONFLICT, 1005, "身份版本已变化，请重新签名"))
+            }
+        })
+    }
+
     /// 只复查尚未提交的业务，已 finalized 的投影恢复不依赖当前岗位权限。 / Only review the business that has not been submitted, and the projection recovery that has been finalized does not depend on the current position authority.
     pub(crate) async fn recheck_submit(
         state: &AppState,
@@ -5554,7 +5737,7 @@ pub(crate) mod authorization {
                     ))
                 }
             },
-            _ => return nodeon::authorization::rules::ensure_registry_admin(ctx),
+            _ => return onstate::access::ensure_registry_business(ctx),
         };
         let cid = session.context.get("cid_number").and_then(|v| v.as_str());
         let role = session
@@ -5580,7 +5763,27 @@ pub(crate) mod authorization {
                 "签名会话授权信息缺失",
             ));
         };
+        use codec::Encode;
+        let mut call_prefix = vec![super::occupy::CITIZEN_IDENTITY_PALLET_INDEX, operation.call_index()];
+        (ctx.institution_cid_number.as_bytes(), role.as_bytes()).encode_to(&mut call_prefix);
+        let payload_start = call_prefix.len();
+        cid.as_bytes().encode_to(&mut call_prefix);
+        if session.context["origin_role_code"].as_str() != Some(role)
+            || !session.call_data.starts_with(&call_prefix)
+        {
+            return Err(api_error(StatusCode::FORBIDDEN, 1003, "原交易与办理机构、岗位或目标不一致"));
+        }
         let (current_role, snapshot) = resolve_operation_role(state, ctx, cid, operation, Some(role)).await?;
+        check_identity_revision(operation, &session.call_data[payload_start..], snapshot.identity_version)?;
+        if operation == CitizenOperation::RebindWallet {
+            use super::occupy::{FinalizedTargetState, finalized_binding_expectation, finalized_target_state};
+            let (_, expectation) = finalized_binding_expectation(session)
+                .map_err(|_| api_error(StatusCode::CONFLICT, 1005, "换绑会话缺少原钱包状态"))?
+                .ok_or_else(|| api_error(StatusCode::CONFLICT, 1005, "换绑会话缺少原钱包状态"))?;
+            if finalized_target_state(&snapshot, &expectation) != FinalizedTargetState::Pending {
+                return Err(api_error(StatusCode::CONFLICT, 1005, "原钱包状态或换绑授权已变化，请重新签名"));
+            }
+        }
         if operation == CitizenOperation::RegisterRealNameIdentity {
             let record = state.db.find_citizen_by_cid(cid).map_err(chain_read_error)?
                 .ok_or_else(|| api_error(StatusCode::NOT_FOUND, 1004, "实名档案不存在"))?;

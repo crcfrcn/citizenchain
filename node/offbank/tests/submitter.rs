@@ -80,7 +80,7 @@ fn sign_key_slot_none_returns_err() {
 fn income_marker_roundtrip_rejects_pay_account() {
     use genesis::accounts::AccountKind;
     let cid = crate::ledger::tests::offbank(b"GZ018");
-    let source = crate::ledger::reserve_account(&cid);
+    let source = onapp_offbank::operations::settlement::reserve_account(&cid);
     let item = Item {
         recipient_subject: offbank::Recipient::Institution(cid.clone()),
         recipient_account_id: source.clone(),

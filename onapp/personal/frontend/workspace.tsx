@@ -11,11 +11,11 @@ import { request } from '../../../node/frontend/on/http';
 type PersonalAuthCheck = Omit<PersonalAuth, "accessToken"> & { familyName: string; givenName: string };
 
 function checkPersonalAuth(auth: PersonalAuth, signal?: AbortSignal): Promise<PersonalAuthCheck> {
-  return request('/api/personal/auth/check', { headers: { Authorization: `Bearer ${auth.accessToken}` }, signal });
+  return request('/api/onapp/personal/auth/check', { headers: { Authorization: `Bearer ${auth.accessToken}` }, signal });
 }
 
 function personalLogout(auth: PersonalAuth): Promise<void> {
-  return request('/api/personal/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${auth.accessToken}` } });
+  return request('/api/onapp/personal/auth/logout', { method: 'POST', headers: { Authorization: `Bearer ${auth.accessToken}` } });
 }
 
 type PayView = 'account' | 'receipts';

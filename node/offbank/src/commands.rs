@@ -97,12 +97,12 @@ pub async fn test_offbank_endpoint_connectivity(
 pub struct LedgerReader(pub fn(&str) -> Result<onpsql::Pool, String>);
 
 use tauri::Manager;
-use nodeon::offbank::Snapshot;
+use onapp_offbank::operations::settlement::Snapshot;
 fn check_exit(snapshot: &Snapshot, at: &str, cid: &str, amount: u128, reader: &LedgerReader) -> Result<(), String> {
         if snapshot.count != 0 || snapshot.liability != 0 {
             return Err("仍有开户或用户负债".into());
         }
-        if snapshot.free != amount || nodeon::offbank::balance(rpc_post,at, &snapshot.reserve)?.data.reserved != 0 {
+        if snapshot.free != amount || onapp_offbank::operations::settlement::balance(rpc_post,at, &snapshot.reserve)?.data.reserved != 0 {
             return Err("余额已变更或仍有保留资金".into());
         }
         if rpc_post("system_localPeerId", json!([]))?
@@ -129,8 +129,8 @@ pub async fn offbank_exit_snapshot(cid: String) -> Result<Value, String> {
         let at = nodeclient::query::fetch_finalized_head()?;
         let snap = Snapshot::read(rpc_post, &at, &cid)?;
         Ok(json!({"balance":snap.free.to_string(),"liability":snap.liability.to_string(),
-            "count":snap.count.to_string(),"source":nodeon::offbank::wire(snap.reserve.encode()),
-            "main":nodeon::offbank::wire(snap.main.encode()),
+            "count":snap.count.to_string(),"source":onapp_offbank::operations::settlement::wire(snap.reserve.encode()),
+            "main":onapp_offbank::operations::settlement::wire(snap.main.encode()),
             "exitFee":genesis::core_const::calculate_onchain_fee(snap.free).to_string()}))
     }).await.map_err(|_|"注销预核任务中断".to_string())?
 }
@@ -139,7 +139,7 @@ pub async fn offbank_exit_snapshot(cid: String) -> Result<Value, String> {
 #[tauri::command]
 pub async fn offbank_result(tx_hash: Option<String>, cursor: u32) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let value=nodeon::offbank::result(|method, params| nodedesktop::rpc::rpc_post(
+        let value=onapp_offbank::operations::settlement::result(|method, params| nodedesktop::rpc::rpc_post(
             method,params,Duration::from_secs(15),nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE),tx_hash,cursor)?;
         if !matches!(value["state"].as_str(), None|Some("registered"|"updated"|"closed"|"failed"|"pending")){
             return Err("不属于登记管理交易".into());
@@ -594,7 +594,7 @@ pub async fn offbank_approval(
         };
         let (_,qr,ready)=draft.verify(&signer_public_key,&actor_cid_number,&actor_role_code,&peer_id,&rpc_domain,rpc_port,role.as_deref().zip(person.as_deref()), if exit {Some(app.state::<LedgerReader>().inner())} else {None})?;
         let fee = genesis::core_const::calculate_onchain_fee(draft.amount.parse().map_err(|_|"金额无效")?);
-        Ok(json!({"draft":draft,"ready":ready,"qr":qr,"fee":fee.to_string(),"reserve":hex::encode(crate::ledger::reserve_account(actor_cid_number.as_bytes()))}))
+        Ok(json!({"draft":draft,"ready":ready,"qr":qr,"fee":fee.to_string(),"reserve":hex::encode(onapp_offbank::operations::settlement::reserve_account(actor_cid_number.as_bytes()))}))
     }).await.map_err(|e|e.to_string())?
 }
 

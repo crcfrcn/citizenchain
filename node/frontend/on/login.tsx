@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { Button, Modal, Radio, Space, Typography, message } from 'antd';
 import { QrcodeOutlined } from '@ant-design/icons';
 import { CitizenSignaturePanel, parseSignedLoginPayload } from './qr';
-import { parseQrEnvelope } from '../client/citizenQr';
+import { parseQrEnvelope } from '../client/qr';
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 type Binding = { bindingChallengeId: string; candidateId: string };
@@ -62,13 +62,13 @@ export function loginApi<Admin = never, Personal = never>(request: Request = req
   });
   return {
     start: (input: IdentityScan & { candidateCid?: string }) =>
-      post<StartResult>('/api/admin/auth/qr/sign-request', input),
+      post<StartResult>('/api/node/auth/qr/sign-request', input),
     complete: (input: {module?: string; challengeId: string; sessionId: string; candidateCid: string; accountId: string;
-      signature: string; response?: string}) => post<LoginResult<Admin, Personal>>('/api/admin/auth/qr/complete', input),
+      signature: string; response?: string}) => post<LoginResult<Admin, Personal>>('/api/node/auth/qr/complete', input),
     result: (challengeId: string, sessionId: string, candidateCid?: string) => {
       const query = new URLSearchParams({ challengeId, sessionId });
       if (candidateCid) query.set("candidateCid", candidateCid);
-      return request<LoginResult<Admin, Personal>>(`/api/admin/auth/qr/result?${query}`, { method: 'GET' });
+      return request<LoginResult<Admin, Personal>>(`/api/node/auth/qr/result?${query}`, { method: 'GET' });
     },
   };
 }

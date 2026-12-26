@@ -6,6 +6,7 @@ import { pathToFileURL } from 'node:url';
 import { checkout, runner, workDirectory } from '../src/frappe/build.mjs';
 
 const lock = JSON.parse(readFileSync(join(import.meta.dirname, 'sources.lock.json'), 'utf8'));
+export const iconSource = '../../assets/icons/tuyuticket.png';
 export const runtimeScripts = false;
 export const postgresAddon = true;
 

@@ -1,12 +1,12 @@
-import {WindowNotice} from '../desktop/MetricHelp';
+import {WindowNotice} from '../desktop/help';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
 // 清算行以岗位组织人员任职；余额仅展示当前有效绑定账户。
 import {useEffect,useState} from 'react';
 import {rolesApi} from '../institution/roles';
 import {assignmentRows,type InstitutionRoleInfo} from '../institution/assignments';
-import {InstitutionAssignmentCard} from '../institution/InstitutionAssignmentCard';
-import {IdentityCidText} from '../client/identityCid';
+import {InstitutionAssignmentCard} from '../institution/card';
+import {IdentityCidText} from '../client/cid';
 export function OffbankAssignmentsPage({cidNumber,roles,threshold,onBack}:{cidNumber:string;roles:InstitutionRoleInfo[];threshold:number;onBack:()=>void}){
   useTranslation();
  const rows=assignmentRows(roles);const accounts=[...new Set(rows.flatMap(a=>a.accountId?[a.accountId]:[]))];

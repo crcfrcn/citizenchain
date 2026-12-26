@@ -55,7 +55,7 @@ impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
         target_institution_code: genesis::cid::code::InstitutionCode,
     ) -> bool {
         if !Self::can_initialize_registration_roles(actor_cid_number)
-            || !is_registry_commissioner(registrar, actor_cid_number, actor_role_code)
+            || !is_registry_business_officer(registrar, actor_cid_number, actor_role_code)
         {
             return false;
         }
@@ -211,8 +211,8 @@ impl entitybase::InstitutionCapabilityPolicy for RuntimeInstitutionCapabilityPol
     }
 }
 
-fn is_registry_commissioner(who: &AccountId, cid_number: &[u8], role_code: &[u8]) -> bool {
-    entitybase::roles::is_registry_commissioner_role(cid_number, role_code)
+fn is_registry_business_officer(who: &AccountId, cid_number: &[u8], role_code: &[u8]) -> bool {
+    entitybase::roles::is_registry_business_role(cid_number, role_code)
         && institution_role_directory(cid_number) == Some(true)
         && PublicEntity::is_active_assignment(cid_number, who, role_code)
 }
@@ -233,7 +233,7 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
     ) -> bool {
         if residence_province_code.is_empty()
             || residence_city_code.is_empty()
-            || !is_registry_commissioner(registrar, actor_cid_number, actor_role_code)
+            || !is_registry_business_officer(registrar, actor_cid_number, actor_role_code)
         {
             return false;
         }
@@ -303,7 +303,7 @@ impl identity::CitizenIdentityAuthority<AccountId, identity::pallet::SignatureOf
         actor_role_code: &[u8],
         _action_code: u32,
     ) -> bool {
-        is_registry_commissioner(registrar, actor_cid_number, actor_role_code)
+        is_registry_business_officer(registrar, actor_cid_number, actor_role_code)
     }
 
     fn verify_occupy_signature(

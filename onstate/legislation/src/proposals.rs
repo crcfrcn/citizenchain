@@ -523,7 +523,7 @@ pub(crate) mod handler {
         Ok(scope)
     }
 
-    /// GET /api/legislation/laws?tier= —— 本级已生效/在册法律列表。 / GET /api/legislation/laws? Tier= —— This level has taken effect/a list of registered laws.
+    /// GET /api/onstate/legislation/laws?tier= —— 本级已生效/在册法律列表。 / GET /api/onstate/legislation/laws? Tier= —— This level has taken effect/a list of registered laws.
     pub(crate) async fn list_laws(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -558,7 +558,7 @@ pub(crate) mod handler {
         vote_types: Vec<u8>,
     }
 
-    /// GET /api/legislation/proposable —— 本机构可发起的提案候选(category×tier×voteTypes)。 / GET /api/legislation/proposable - Proposal candidates (category×tier×voteTypes) that can be launched by this institution.
+    /// GET /api/onstate/legislation/proposable —— 本机构可发起的提案候选(category×tier×voteTypes)。 / GET /api/onstate/legislation/proposable - Proposal candidates (category×tier×voteTypes) that can be launched by this institution.
     ///
     /// 发起菜单单源自后端 `category::proposable_candidates`(参议会/非立法机构返回空); / The initiation menu comes from the back-end `category::proposable_candidates` (senator/non-legislative body returns empty);
     /// 前端据此渲染可选立法动作与表决类型,不复刻分类逻辑。 / The front-end renders optional legislative actions and voting types according to this, and does not reproduce the classification logic.
@@ -586,7 +586,7 @@ pub(crate) mod handler {
         .into_response()
     }
 
-    /// GET /api/legislation/laws/mine —— 本节点绑定机构层级/辖区的全部法律(会话派生 scope,前端不传码)。 / GET /api/legislation/laws/mine - This node binds all the laws of the institutional hierarchy/jurisdiction (session derivation scope, front-end does not transmit code).
+    /// GET /api/onstate/legislation/laws/mine —— 本节点绑定机构层级/辖区的全部法律(会话派生 scope,前端不传码)。 / GET /api/onstate/legislation/laws/mine - This node binds all the laws of the institutional hierarchy/jurisdiction (session derivation scope, front-end does not transmit code).
     ///
     /// 国家级并入宪法与国家法律；省/市用原省代码和省内市编号匹配机构 CID。 / The national level is merged into the constitution and the national law; the provincial/city uses the original provincial code and the provincial city number to match the agency CID.
     /// 范围始终取会话与机构 CID，不接受前端地域占位值。 / The scope always takes the session and institution CID, and does not accept the front-end geographical occupying value.
@@ -655,7 +655,7 @@ pub(crate) mod handler {
         views
     }
 
-    /// GET /api/legislation/laws/{law_id} —— 单部法律办理端展示版本全文。 / GET /api/legislation/laws/{law_id} - The full text of the single legal processing terminal display version.
+    /// GET /api/onstate/legislation/laws/{law_id} —— 单部法律办理端展示版本全文。 / GET /api/onstate/legislation/laws/{law_id} - The full text of the single legal processing terminal display version.
     pub(crate) async fn law(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -702,7 +702,7 @@ pub(crate) mod handler {
         .into_response()
     }
 
-    /// GET /api/legislation/proposals/{proposal_id} —— 提案进度只读投影。 / GET /api/legislation/proposals/{proposal_id} - Proposal progress read-only projection.
+    /// GET /api/onstate/legislation/proposals/{proposal_id} —— 提案进度只读投影。 / GET /api/onstate/legislation/proposals/{proposal_id} - Proposal progress read-only projection.
     pub(crate) async fn get_proposal_state(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -723,7 +723,7 @@ pub(crate) mod handler {
         }
     }
 
-    /// POST /api/legislation/propose —— 发起法律案，返回统一链签名准备结果。 / POST /api/legislation/propose: initiate a legislative proposal and return the unified chain-signing preparation result.
+    /// POST /api/onstate/legislation/propose —— 发起法律案，返回统一链签名准备结果。 / POST /api/onstate/legislation/propose: initiate a legislative proposal and return the unified chain-signing preparation result.
     pub(crate) async fn propose_legislation(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -830,7 +830,7 @@ pub(crate) mod handler {
         }
     }
 
-    /// POST /api/legislation/representative-vote —— 当前代表机构表决。 / POST /api/legislation/representative-vote - The current vote of the representative body.
+    /// POST /api/onstate/legislation/representative-vote —— 当前代表机构表决。 / POST /api/onstate/legislation/representative-vote - The current vote of the representative body.
     pub(crate) async fn cast_representative_vote(
         State(state): State<AppState>,
         headers: HeaderMap,

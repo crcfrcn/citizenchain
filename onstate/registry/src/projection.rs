@@ -1,4 +1,10 @@
-//! 合并链上公民事实，事务更新本地注册局投影及增量同步进度。 / Merge the citizen facts on the chain, and update the local registry projection and incremental synchronization progress.
+//! 本局公民和机构投影。从最终块读取快照，按原辖区更新本地数据和同步游标。
+
+use self::finalized::{
+    OnChainCitizenDetail, for_each_chain_citizen_cid_in_scope, for_each_chain_citizen_cid_in_scope_at,
+    for_each_chain_private_institution_cid, for_each_chain_private_institution_cid_at,
+    read_chain_citizen_detail, read_chain_citizen_detail_at,
+};
 
 use onpsql::db::SqlConnection;
 #[cfg(test)]
@@ -16,8 +22,7 @@ use nodeon::institutions::{
 
 use crate::citizens::model::{CitizenRecord, CitizenStatus};
 use nodeon::chain_runtime::{
-    institution_lookup, institution_lookup_at, is_tier1_registry, read_chain_citizen_detail,
-    read_chain_citizen_detail_at, OnChainCitizenDetail,
+    institution_lookup, institution_lookup_at, is_tier1_registry,
 };
 #[cfg(test)]
 use nodeon::cid::InstitutionCategory;
@@ -25,7 +30,7 @@ use nodeon::Db;
 #[cfg(test)]
 use nodeon::institutions::LegalRepresentative;
 
-/// 链上公民数据(由 chain_read 层从 CidRegistry/VotingIdentity/AccountId/Candidate 读出)。 / On-chain citizen data (read from CidRegistry/VotingIdentity/AccountId/Candidate by chain_read layer).
+/// 链上公民数据(从最终块的 CID、投票身份、账户绑定和竞选身份读出)。 / On-chain citizen data (read from CidRegistry/VotingIdentity/AccountId/Candidate at the finalized block).
 ///
 /// `family_name` 等竞选专属字段只有竞选身份存在时才是 `Some`;投票身份公民链上无姓名,为 `None`, / Campaign-specific fields such as `family_name` are `Some` only when the campaign identity exists; there is no name on the voting identity CitizenChain, which is `None`,
 /// 此时保留本地正本姓名(如注册局补录)。 / At this time, keep the local original name (such as the registry supplement).
@@ -386,7 +391,7 @@ pub(crate) async fn prepare_projection_snapshot(
     block_hash: [u8; 32],
 ) -> Result<ProjectionBatch, String> {
     let mut citizens = Vec::new();
-    nodeon::chain_runtime::for_each_chain_citizen_cid_in_scope_at(
+    for_each_chain_citizen_cid_in_scope_at(
         &scope.province_code,
         &scope.city_code,
         Some(block_hash),
@@ -409,7 +414,7 @@ pub(crate) async fn prepare_projection_snapshot(
     citizens.sort();
     citizens.dedup();
     let mut all_institutions = Vec::new();
-    nodeon::chain_runtime::for_each_chain_private_institution_cid_at(Some(block_hash), |cid| {
+    for_each_chain_private_institution_cid_at(Some(block_hash), |cid| {
         all_institutions.push(cid)
     })
     .await?;
@@ -492,7 +497,7 @@ pub(crate) async fn drill_in_project_scope(
 ) -> Result<(usize, usize), String> {
     // 公民:按链上 residence 枚举本市 CID。 / Citizens: Enumerate the CID of the city according to the residence on the chain.
     let mut citizen_cids: Vec<String> = Vec::new();
-    nodeon::chain_runtime::for_each_chain_citizen_cid_in_scope(
+    for_each_chain_citizen_cid_in_scope(
         scope.province_code.as_str(),
         scope.city_code.as_str(),
         |cid| citizen_cids.push(cid),
@@ -520,7 +525,7 @@ pub(crate) async fn drill_in_project_private_scope(
     scope: &NodeScope,
 ) -> Result<usize, String> {
     let mut inst_cids: Vec<String> = Vec::new();
-    nodeon::chain_runtime::for_each_chain_private_institution_cid(|cid| inst_cids.push(cid))
+    for_each_chain_private_institution_cid(|cid| inst_cids.push(cid))
         .await?;
     let mut institutions = 0usize;
     for cid in inst_cids {
@@ -562,7 +567,7 @@ pub(crate) async fn drill_in_project_city(
     if !is_tier1_registry(ctx.institution_code.as_str()) {
         return nodeon::api_error(StatusCode::FORBIDDEN, 1003, "只有联邦注册局可以按市投影");
     }
-    if let Err(response) = nodeon::authorization::rules::ensure_registry_admin(&ctx) {
+    if let Err(response) = crate::ensure_registry_admin(&ctx) {
         return response;
     }
     let Some(province_code) =
@@ -1008,7 +1013,7 @@ async fn project_entities_once(db_pool: &Db) -> Result<(), String> {
             .await
             .map_err(|e| format!("read entity events failed: {e}"))?;
         let (citizens, institutions) =
-            nodeon::indexer::event_parser::collect_entity_projection_cids(&events)?;
+            onstate::client::indexer::event_parser::collect_entity_projection_cids(&events)?;
         let batch = projection::prepare_projection_batch(&citizens, &institutions, hash.0).await?;
         let hash_text = format!("{hash:#x}");
         if !projection::commit_projection_batch(
@@ -1029,3 +1034,212 @@ async fn project_entities_once(db_pool: &Db) -> Result<(), String> {
 
 #[cfg(test)]
 use nodeon::institutions::merge_institution_record;
+
+mod finalized {
+    //! 只读最终块扫描，供本局投影、补录和按市同步。
+
+    use codec::Decode;
+    use nodeon::chain_runtime::FinalizedChainView;
+    use subxt::dynamic;
+
+    /// 链上公民竞选身份专属公开档案(投票身份为 None)。 / Exclusive public file of on-chain citizen election status (voting identity is None).
+    pub(super) struct OnChainCandidate {
+        pub family_name: Vec<u8>,
+        pub given_name: Vec<u8>,
+        pub citizen_sex: u8,
+        pub birth_date: u32,
+        pub birth_province_code: String,
+        pub birth_city_code: String,
+        pub birth_town_code: String,
+    }
+
+    /// 链上单个公民的完整投影数据(供 registry::projection 映射为 ChainCitizen)。 / The complete projection data of a single citizen on the chain (for registry::projection mapping to ChainCitizen).
+    pub(super) struct OnChainCitizenDetail {
+        pub cid_number: String,
+        /// 居住省/市/镇码(= 归属地);优先取 VotingIdentity,回落 CidRegistry(镇为空)。 / Residence province/city/town code (= place of residence); priority is given to VotingIdentity, and back to CidRegistry (town is empty).
+        pub residence_province_code: String,
+        pub residence_city_code: String,
+        pub residence_town_code: String,
+        /// 绑定链账户的 raw 32 字节(未绑定为 None)。 / The raw 32 bytes of the binding chain account (not bound as None).
+        pub account_id: Option<[u8; 32]>,
+        pub binding_block_number: u32,
+        pub binding_block_hash: [u8; 32],
+        /// citizen_status == Normal / CidRecord.status == Active。
+        pub status_normal: bool,
+        pub passport_valid_from: Option<u32>,
+        pub passport_valid_until: Option<u32>,
+        pub candidate: Option<OnChainCandidate>,
+    }
+
+    fn on_chain_bytes_to_string(bytes: Vec<u8>) -> String {
+        String::from_utf8_lossy(&bytes).into_owned()
+    }
+
+    /// 读链上单个公民完整身份；底层统一走同一 finalized 区块的六读闭环快照。 / Read the complete identity of a single citizen on the chain; the bottom of the six-read closed-loop snapshot of the same finalized block.
+    /// `None` = 该 CID 未占号；residence/status 优先取 VotingIdentity，回落 CidRegistry。 / `None` = The CID is not occupied; residence/status takes VotingIdentity first and goes back to CidRegistry.
+    pub(super) async fn read_chain_citizen_detail(
+        cid_number: &str,
+    ) -> Result<Option<OnChainCitizenDetail>, String> {
+        read_chain_citizen_detail_at(cid_number, None).await
+    }
+
+    /// 在指定 finalized 区块读取单个公民；indexer 用事件所在块，普通查询用最新 finalized。 / Read a single citizen in the specified finalized block; indexer uses the block where the event is located, and general queries use the latest finalized.
+    pub(super) async fn read_chain_citizen_detail_at(
+        cid_number: &str,
+        block_hash: Option<[u8; 32]>,
+    ) -> Result<Option<OnChainCitizenDetail>, String> {
+        use nodeon::chain_identity::{read_citizen_identity_at, FinalizedCidStatus};
+
+        let snapshot = read_citizen_identity_at(cid_number, block_hash).await?;
+        if snapshot.cid_status == FinalizedCidStatus::Missing {
+            return Ok(None);
+        }
+        let candidate = snapshot.candidate.map(|candidate| OnChainCandidate {
+            family_name: candidate.family_name,
+            given_name: candidate.given_name,
+            citizen_sex: candidate.citizen_sex,
+            birth_date: candidate.birth_date,
+            birth_province_code: on_chain_bytes_to_string(candidate.birth_province_code),
+            birth_city_code: on_chain_bytes_to_string(candidate.birth_city_code),
+            birth_town_code: on_chain_bytes_to_string(candidate.birth_town_code),
+        });
+
+        // residence + status:优先 VotingIdentity,回落 CidRegistry(status: 0=Normal/Active)。 / Residence + status: priority VotingIdentity, back to CidRegistry(status: 0=Normal/Active).
+        let (province, city, town, status_normal, valid_from, valid_until) = match &snapshot.voting {
+            Some(v) => (
+                v.residence_province_code.clone(),
+                v.residence_city_code.clone(),
+                v.residence_town_code.clone(),
+                snapshot.cid_status == FinalizedCidStatus::Active && v.citizen_status == 0,
+                Some(v.passport_valid_from),
+                Some(v.passport_valid_until),
+            ),
+            None => (
+                snapshot.residence_province_code.clone(),
+                snapshot.residence_city_code.clone(),
+                Vec::new(),
+                snapshot.cid_status == FinalizedCidStatus::Active,
+                None,
+                None,
+            ),
+        };
+
+        Ok(Some(OnChainCitizenDetail {
+            cid_number: cid_number.to_string(),
+            residence_province_code: on_chain_bytes_to_string(province),
+            residence_city_code: on_chain_bytes_to_string(city),
+            residence_town_code: on_chain_bytes_to_string(town),
+            // Revoked 记录可能仍保留链上映射供审计，但本地不得把它展示成有效当前账户。 / The Revoked record may still retain the mapping on the chain for audit, but it may not be displayed locally as a valid current account.
+            account_id: (snapshot.cid_status == FinalizedCidStatus::Active)
+                .then_some(snapshot.account_id)
+                .flatten(),
+            binding_block_number: snapshot.finalized_block_number,
+            binding_block_hash: snapshot.finalized_block_hash,
+            status_normal,
+            passport_valid_from: valid_from,
+            passport_valid_until: valid_until,
+            candidate,
+        }))
+    }
+
+    /// 前缀扫描链上 `Identity::CidRegistry`,回调 residence 落在指定 (省,市) 的公民 CID。 / Scan the prefix `Identity::CidRegistry` on the chain, and call back residence to the citizen CID of the designated (provincial, city).
+    /// 供联邦 drill-in 按市枚举本市公民(链上无按市索引,故过滤全表 residence)。 / For federal drill-in to list the citizens of the city by city (there is no city index on the chain, so the full list residence is filtered).
+    pub(super) async fn for_each_chain_citizen_cid_in_scope(
+        province_code: &str,
+        city_code: &str,
+        f: impl FnMut(String),
+    ) -> Result<usize, String> {
+        for_each_chain_citizen_cid_in_scope_at(province_code, city_code, None, f).await
+    }
+
+    pub(super) async fn for_each_chain_citizen_cid_in_scope_at(
+        province_code: &str,
+        city_code: &str,
+        block_hash: Option<[u8; 32]>,
+        mut f: impl FnMut(String),
+    ) -> Result<usize, String> {
+        #[derive(Decode)]
+        struct RawCidRecord {
+            _registrar_cid_number: Vec<u8>,
+            _commitment: [u8; 32],
+            province: Vec<u8>,
+            city: Vec<u8>,
+            _status: u8,
+            _registered_at: u32,
+            _revoked_at: Option<u32>,
+        }
+        let finalized = FinalizedChainView::connect_at(block_hash).await?;
+        let storage = finalized.storage();
+        let query = dynamic::storage(storage.pallet_name(10)?, "CidRegistry", Vec::<dynamic::Value>::new());
+        let mut iter = storage
+            .iter(query)
+            .await
+            .map_err(|e| format!("iterate CidRegistry failed: {e}"))?;
+        let mut count = 0usize;
+        while let Some(item) = iter.next().await {
+            let kv = item.map_err(|e| format!("read CidRegistry entry failed: {e}"))?;
+            // 键 = 32 前缀 + 16 blake2_128 + SCALE(cid);取尾段解出号字节。 / Key = 32 prefix + 16 blake2_128 + SCALE(cid); take the last paragraph to solve the number byte.
+            let mut cursor = kv
+                .key_bytes
+                .get(48..)
+                .ok_or("entity storage key too short")?;
+            let cid: Vec<u8> = codec::Decode::decode(&mut cursor)
+                .map_err(|e| format!("decode CidRegistry key failed: {e}"))?;
+            let mut raw = kv.value.encoded();
+            let record = RawCidRecord::decode(&mut raw)
+                .map_err(|e| format!("decode CidRegistry record failed: {e}"))?;
+            let cid_str = String::from_utf8(cid).map_err(|_| "citizen CID is not UTF-8")?;
+            let voting = nodeon::chain_identity::read_voting_identity_at(&storage, &cid_str).await?;
+            let (province, city) = match voting {
+                Some(voting) => (voting.residence_province_code, voting.residence_city_code),
+                None => (record.province, record.city),
+            };
+            if on_chain_bytes_to_string(province) == province_code
+                && on_chain_bytes_to_string(city) == city_code
+            {
+                f(cid_str);
+                count += 1;
+            }
+        }
+        Ok(count)
+    }
+
+    /// 前缀扫描链上 `PrivateEntity::Institutions`,回调每个私权机构 CID 字符串。 / The prefix scans `PrivateEntity::Institutions` on the chain and calls back the CID string of each private authority.
+    /// 归属市由 CID 市码决定,过滤在调用方(或投影层按作用域再判)。 / The belonging city is determined by the CID city code, and the filtering is on the caller (or the projection layer is judged according to the scope).
+    pub(super) async fn for_each_chain_private_institution_cid(
+        f: impl FnMut(String),
+    ) -> Result<usize, String> {
+        for_each_chain_private_institution_cid_at(None, f).await
+    }
+
+    pub(super) async fn for_each_chain_private_institution_cid_at(
+        block_hash: Option<[u8; 32]>,
+        mut f: impl FnMut(String),
+    ) -> Result<usize, String> {
+        let finalized = FinalizedChainView::connect_at(block_hash).await?;
+        let storage = finalized.storage();
+        let query = dynamic::storage(
+            storage.pallet_name(31)?,
+            "Institutions",
+            Vec::<dynamic::Value>::new(),
+        );
+        let mut iter = storage
+            .iter(query)
+            .await
+            .map_err(|e| format!("iterate private institutions failed: {e}"))?;
+        let mut count = 0usize;
+        while let Some(item) = iter.next().await {
+            let kv = item.map_err(|e| format!("read private institution entry failed: {e}"))?;
+            let mut cursor = kv
+                .key_bytes
+                .get(48..)
+                .ok_or("entity storage key too short")?;
+            let cid: Vec<u8> = codec::Decode::decode(&mut cursor)
+                .map_err(|e| format!("decode private institution key failed: {e}"))?;
+            let cid_str = String::from_utf8(cid).map_err(|_| "institution CID is not UTF-8")?;
+            f(cid_str);
+            count += 1;
+        }
+        Ok(count)
+    }
+}

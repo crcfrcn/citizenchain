@@ -673,24 +673,49 @@ macro_rules! registry_citizens_tests {
         }
 
         #[test]
-        fn only_the_registered_commissioner_role_is_recognized() {
+        fn city_registry_business_accepts_statutory_roles_inside_its_jurisdiction() {
             let cid = b"NX013-CREGN-937676656-2026";
-            let role = entitybase::roles::ROLE_CODE_CITY_REGISTRY_COMMISSIONER;
-            assert!(role_in_scope(cid, role, Some((b"NX", b"013"))));
-            assert!(!role_in_scope(cid, role, Some((b"NX", b"014"))));
-            assert!(!role_in_scope(cid, b"LR", Some((b"NX", b"013"))));
+            use entitybase::roles::{ROLE_CODE_CITY_REGISTRY_COMMISSIONER, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
+            for role in [ROLE_CODE_CITY_REGISTRY_COMMISSIONER, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR] {
+                assert!(role_in_scope(cid, role, Some((b"NX", b"013"))));
+                assert!(!role_in_scope(cid, role, Some((b"NX", b"014"))));
+            }
+            assert!(!role_in_scope(cid, b"LOCAL_LR", Some((b"NX", b"013"))));
         }
 
         #[test]
-        fn federal_commissioner_has_nationwide_business_scope() {
+        fn federal_registry_business_has_nationwide_scope() {
+            use entitybase::roles::{ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
             let registry = entitybase::institution::federal_registry_institution();
             let cid = registry.cid_number.as_bytes();
-            let role = entitybase::roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER;
-            assert!(role_in_scope(cid, role, None));
-            assert!(role_in_scope(cid, role, Some((b"GD", b"001"))));
-            assert!(role_in_scope(cid, role, Some((b"GZ", b"001"))));
+            for role in [ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR] {
+                assert!(role_in_scope(cid, role, None));
+                assert!(role_in_scope(cid, role, Some((b"GD", b"001"))));
+                assert!(role_in_scope(cid, role, Some((b"GZ", b"001"))));
+            }
             assert!(!role_in_scope(cid, b"PROVINCE_COMMISSIONER_GD", Some((b"GD", b"001"))));
-            assert!(!role_in_scope(cid, b"LR", Some((b"GD", b"001"))));
+        }
+
+        #[test]
+        fn cold_identity_submit_compares_the_version_in_the_original_scale_payload() {
+            use codec::Encode;
+
+            let payload = identity::RealNameIdentityPayload {
+                cid_number: identity::CidNumberBound::try_from(b"CN220-CTZN2-198805200-2026".to_vec()).unwrap(),
+                account_id: [0x11_u8; 32],
+                registrar_cid_number: identity::CidNumberBound::try_from(b"ZS001-FRG07-249474503-2026".to_vec()).unwrap(),
+                archive_commitment: [0x22; 32],
+                residence_province_code: b"GZ".to_vec().try_into().unwrap(),
+                residence_city_code: b"018".to_vec().try_into().unwrap(),
+            };
+            let scheduled_version = 7_u64;
+            let wire = (payload, scheduled_version, 1_800_000_600_u64, vec![0x33_u8; 64]).encode();
+            let operation = CitizenOperation::RegisterRealNameIdentity;
+            assert!(check_identity_revision(operation, &wire, scheduled_version).is_ok());
+            assert_eq!(check_identity_revision(operation, &wire, scheduled_version + 1).unwrap_err().status(),
+                StatusCode::CONFLICT);
+            assert_eq!(check_identity_revision(operation, &wire[..31], scheduled_version).unwrap_err().status(),
+                StatusCode::CONFLICT);
         }
 
         #[test]
@@ -752,17 +777,17 @@ macro_rules! registry_citizens_tests {
             use tower::ServiceExt;
             let app = nodeon::testing::router_for(std::sync::Arc::new(crate::module::Module::default()));
             for (path, body) in [
-                ("/api/admin/citizens", serde_json::json!({"cidType":"CTZN"})),
+                ("/api/onstate/registry/citizens", serde_json::json!({"cidType":"CTZN"})),
                 (
-                    "/api/admin/citizens/rebind/prepare",
+                    "/api/onstate/registry/citizens/rebind/prepare",
                     serde_json::json!({"cidNumber":"fixture"}),
                 ),
                 (
-                    "/api/admin/citizens/fixture/onchain/revoke/prepare",
+                    "/api/onstate/registry/citizens/fixture/onchain/revoke/prepare",
                     serde_json::json!({}),
                 ),
                 (
-                    "/api/admin/citizens/fixture/onchain/prepare",
+                    "/api/onstate/registry/citizens/fixture/onchain/prepare",
                     serde_json::json!({"accountId":"wallet","identityLevel":"voting"}),
                 ),
             ] {
@@ -1307,9 +1332,9 @@ macro_rules! registry_citizens_tests {
         #[test]
         fn occupy_request_accepts_role_choice_without_accepting_client_jurisdiction() {
             let input: crate::citizens::admin_entry::AdminCreateCitizenInput =
-                serde_json::from_value(serde_json::json!({"cidType":"NATP","actorRoleCode":"REGISTRAR"})).unwrap();
+                serde_json::from_value(serde_json::json!({"cidType":"NATP","actorRoleCode":"LR"})).unwrap();
             assert_eq!(input.cid_type, "NATP");
-            assert_eq!(input.actor_role_code.as_deref(), Some("REGISTRAR"));
+            assert_eq!(input.actor_role_code.as_deref(), Some("LR"));
             assert!(
                 serde_json::from_value::<crate::citizens::admin_entry::AdminCreateCitizenInput>(
                     serde_json::json!({"cidType":"CTZN","provinceCode":"FORGED"})
@@ -1422,6 +1447,40 @@ macro_rules! registry_citizens_tests {
             assert_eq!(values.len(), 32);
             assert_eq!(values.first(), Some(&1));
             assert_eq!(values.last(), Some(&32));
+        }
+    };
+}
+
+
+#[cfg(test)]
+macro_rules! registry_vote_tests {
+    (vote) => {
+        use super::*;
+
+        #[test]
+        fn vote_eligibility_preserves_u128_proposal_ids_as_decimal_strings() {
+            for proposal_id in [0, 9_007_199_254_740_993, u64::MAX as u128 + 1, u128::MAX] {
+                let output = AppVoteEligibilityOutput {
+                    account_id: format!("0x{}", "07".repeat(32)),
+                    proposal_id,
+                    cid_number: "CN001-CTZN-TEST-2026".into(),
+                    citizen_status: CitizenStatus::Normal,
+                    identity_status: CitizenStatus::Normal,
+                    vote_status: CitizenStatus::Normal,
+                    eligible: true,
+                    province_code: "001".into(),
+                    city_code: "001".into(),
+                    town_code: "001".into(),
+                };
+                let json = serde_json::to_value(output).unwrap();
+                assert_eq!(json["proposalId"], proposal_id.to_string());
+                let input: AppVoteEligibilityInput = serde_json::from_value(serde_json::json!({
+                    "accountId": json["accountId"],
+                    "proposalId": json["proposalId"],
+                }))
+                .unwrap();
+                assert_eq!(input.proposal_id, proposal_id);
+            }
         }
     };
 }

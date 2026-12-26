@@ -58,20 +58,15 @@
     "titles": ["任免职记录", "公民付", "账户列表(0)", "任职列表", "链上岗位", "本机构信息"],
     "inset": 24,
     "listTitle": "任职列表",
-    "listAction": "任免职",
-    "listColumns": [
-      "机构",
-      "岗位",
-      "状态",
-      "操作"
-    ],
+    "roleActions": {
+      "LR": ["总统任免职", "系统设置"],
+      "PRESIDENT": ["总统任免职"],
+      "SYSTEM_ADINISTRATOR": ["系统设置"]
+    },
+    "dialogTitles": ["总统府总统任免职决定", "总统府系统设置"],
+    "listColumns": ["机构", "岗位", "状态", "操作"],
     "informationTitle": "本机构信息",
-    "informationGap": 16,
-    "representativeTitle": "法定代表人",
-    "representativeFields": [
-      "姓名",
-      "身份CID号"
-    ]
+    "informationFields": ["机构全称", "机构简称", "机构码", "中文全称", "中文简称", "机构类别", "英文全称", "英文简称", "主体状态", "身份CID号", "盈利属性", "辖区"]
   },
   "federalRoleCatalog": [
     {

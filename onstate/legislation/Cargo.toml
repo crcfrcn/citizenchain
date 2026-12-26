@@ -23,6 +23,7 @@ frontend = "frontend"
 workspace = true
 
 [dependencies]
+onstate = { path = "../src" }
 onpsql = { path = "../../crates/onpsql" }
 nodeon = { path = "../../node/on" }
 axum = { version = "=0.8.9", features = ["multipart"] }

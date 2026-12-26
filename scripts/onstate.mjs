@@ -13,8 +13,8 @@ const cargo = (args, env = process.env, stdio = 'inherit') => execFileSync(env.C
 const browserPackages = ['react', 'react-dom', 'antd', '@ant-design/icons', '@citizenchain/protocol', '@noble/hashes'];
 async function front(dir, action, outDir, module) {
   if (action === 'typecheck') {
-    // 编辑器和正式类型检查均读取前端自己的项目配置。
-    execFileSync(process.execPath, [req(dir).resolve('typescript/bin/tsc'), '-p', 'tsconfig.json'], {cwd: dir, stdio: 'inherit'});
+    // 与编辑器一样沿目录查找项目配置，源码和模块测试使用同一项目。
+    execFileSync(process.execPath, [req(dir).resolve('typescript/bin/tsc')], {cwd: dir, stdio: 'inherit'});
     return;
   }
   const vite = await load(dir, 'vite'), project = json(dir);

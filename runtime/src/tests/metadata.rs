@@ -45,6 +45,25 @@ fn initial_admin_people() -> Vec<Vec<u8>> {
         .map(|person| person.as_bytes().to_vec()).collect()
 }
 
+fn registry_registration_target(private: bool) -> String {
+    let (code, profit) = if private { ("SFLP", true) } else { ("CGOV", false) };
+    let checksum = genesis::cid::number::checksum_char_m1(&format!("LN001{code}9448051652026"), profit);
+    format!("LN001-{code}{checksum}-944805165-2026")
+}
+
+fn registry_registration_actor(private: bool) -> (String, &'static [u8]) {
+    use entitybase::roles::{ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
+    if private {
+        (
+            genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.into(),
+            ROLE_CODE_SYSTEM_ADMINISTRATOR,
+        )
+    } else {
+        let checksum = genesis::cid::number::checksum_char_m1("LN001CREG0000000012026", false);
+        (format!("LN001-CREG{checksum}-000000001-2026"), ROLE_CODE_LEGAL_REPRESENTATIVE)
+    }
+}
+
 fn institution_call(name: &str) -> RuntimeCall {
     if matches!(name, "self_registration" | "self_registration_minimum") {
         let count = if name == "self_registration_minimum" {
@@ -120,12 +139,16 @@ fn institution_call(name: &str) -> RuntimeCall {
                 name,
                 "register_public_institution" | "register_private_institution"
             ) {
+                let (actor, role) = registry_registration_actor(private);
+                let target = registry_registration_target(private);
+                let institution = genesis::cid::number::parse_cid_number_parts(&target).unwrap().institution;
+                assert!(entitybase::roles::registry_role_in_scope(actor.as_bytes(), role, target.as_bytes(), institution));
                 $module::Call::<Runtime>::register_institution {
-                    cid_number: base.as_bytes().to_vec().try_into().unwrap(),
+                    cid_number: target.into_bytes().try_into().unwrap(),
                     registration: entitybase::institution_governance::NewInstitutionRegistration {
                         initial: if name == "register_public_institution" {
                             entitybase::registration::InitialInstitutionRoles {
-                                system_administrators: vec![PEOPLE[0].as_bytes().to_vec()],
+                                system_administrators: initial_admin_people(),
                                 account_administrators: initial_admin_people(),
                                 roles: vec![InstitutionRoleMutation::Create {
                                     role_name: b"Payment operator".to_vec(),
@@ -136,7 +159,11 @@ fn institution_call(name: &str) -> RuntimeCall {
                                 }],
                             }
                         } else {
-                            entitybase::registration::InitialInstitutionRoles { account_administrators: initial_admin_people(), ..Default::default() }
+                            entitybase::registration::InitialInstitutionRoles {
+                                system_administrators: initial_admin_people(),
+                                account_administrators: initial_admin_people(),
+                                ..Default::default()
+                            }
                         },
                         names: INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec()),
                         town_code: vec![],
@@ -147,8 +174,8 @@ fn institution_call(name: &str) -> RuntimeCall {
                             person_cid: PEOPLE[0].as_bytes().to_vec(),
                         },
                     },
-                    actor_cid_number: b"ZS001-FRG07-249474503-2026".to_vec().try_into().unwrap(),
-                    actor_role_code: b"RCHAIR".to_vec().try_into().unwrap(),
+                    actor_cid_number: actor.into_bytes().try_into().unwrap(),
+                    actor_role_code: role.to_vec().try_into().unwrap(),
                 }
             } else if name.starts_with("update_") {
                 $module::Call::<Runtime>::update_institution {
@@ -338,19 +365,10 @@ fn encode_calls(value: &mut Value) {
                 .into_iter()
                 .map(|(key, value)| (key.into(), json!(value)))
                 .collect();
-            fields.insert(
-                "cid_number".into(),
-                json!(if pallet == 30 {
-                    "LN001-CGOV0-944805165-2026"
-                } else {
-                    "LN001-CCOR0-944805165-2026"
-                }),
-            );
-            fields.insert(
-                "actor_cid_number".into(),
-                json!("ZS001-FRG07-249474503-2026"),
-            );
-            fields.insert("actor_role_code".into(), json!("RCHAIR"));
+            fields.insert("cid_number".into(), json!(registry_registration_target(pallet == 31)));
+            let (actor, role) = registry_registration_actor(pallet == 31);
+            fields.insert("actor_cid_number".into(), json!(actor));
+            fields.insert("actor_role_code".into(), json!(std::str::from_utf8(role).unwrap()));
             fields.insert("representative_family_name".into(), json!("李"));
             fields.insert("representative_given_name".into(), json!("明"));
             fields.insert("representative_person_cid".into(), json!(PEOPLE[0]));

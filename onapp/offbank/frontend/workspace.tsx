@@ -26,7 +26,7 @@ export function yuan(raw:string){
 }
 export function visible(canPay:boolean){return (Object.keys(pages) as Page[]).filter(p=>canPay||p!=='payment')}
 async function post<T>(action:string,data:object={}):Promise<T>{
-  const r=await fetch('/api/offbank/'+action,{method:'POST',credentials:'same-origin',redirect:'error',
+  const r=await fetch('/api/onapp/offbank/'+action,{method:'POST',credentials:'same-origin',redirect:'error',
     headers:{'content-type':'application/json'},cache:'no-store',body:JSON.stringify(data)});
   if([401,403].includes(r.status))location.replace('/login');
   const out=await r.json();

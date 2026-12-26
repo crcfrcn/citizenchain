@@ -663,6 +663,8 @@ void reviewInstitutionRegistration() {
         '$call$suffix', expectedAction: action, context: context,
       );
       expect(decoded?.action, action);
+      expect(decoded?.fields['actor_role_code'],
+          action == 'register_public_institution' ? 'LR' : 'SYSTEM_ADINISTRATOR');
       for (final field in (row['fields'] as Map<String, dynamic>).entries) {
         expect(decoded?.fields[field.key], field.value, reason: field.key);
       }

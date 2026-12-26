@@ -100,7 +100,7 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView, fr
     const headers = new Headers(init?.headers);
     headers.set('Authorization', `Bearer ${accessToken}`);
     if (init?.body) headers.set('Content-Type', 'application/json');
-    return request<T>(`/api/citizenpay/${path}`, { ...init, headers });
+    return request<T>(`/api/onstate/citizenpay/${path}`, { ...init, headers });
   }, [accessToken]);
   const [result, setResult] = useState<{ token: string; data?: Context; error?: string }>();
   useEffect(() => {

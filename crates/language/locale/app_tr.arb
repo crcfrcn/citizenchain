@@ -1,4 +1,6 @@
 {
+  "本机构尚无可发起注销的有效岗位，请先完成岗位激活。": "Bu kurumda kaydın silinmesini başlatabilecek etkin bir görev yok. Önce yetkili bir görevi etkinleştirin.",
+  "注销完成，余额已转入机构主账户": "Kayıt silindi. Bakiye kurumun ana hesabına aktarıldı.",
   "@@locale": "tr",
   "@@reviewStatus": "machine-draft",
   "languageName": "Türkçe",

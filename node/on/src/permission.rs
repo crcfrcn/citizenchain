@@ -8,9 +8,6 @@ include!("../tests/permission.rs");
 pub mod rules {
     //! 按管理员机构和行政层级计算数据可见范围，核对注册局权限。 / Calculate the visible range of data according to the administrator and administrative level, and check the authority of the registry.
 
-    use crate::api_error;
-    use crate::authentication::login::AdminAuthContext;
-    use axum::http::StatusCode;
 
     /// 登录管理员可见的数据范围。 / The data range visible to the login administrator.
     #[derive(Debug, Clone)]
@@ -174,58 +171,8 @@ pub mod rules {
         }
     }
 
-    pub fn is_registry_context(ctx: &AdminAuthContext) -> bool {
-        crate::chain_runtime::is_tier1_registry(&ctx.institution_code)
-            || crate::chain_runtime::is_subordinate_registry(&ctx.institution_code)
-    }
-
-    fn has_commissioner_role(ctx: &AdminAuthContext) -> bool {
-        is_registry_context(ctx) && ctx.roles.iter().any(|role| {
-            entitybase::roles::is_registry_commissioner_role(
-                ctx.institution_cid_number.as_bytes(), role.code.as_bytes(),
-            )
-        })
-    }
-
-    /// 地理范围与办理对象的登记归属分别核验。
-    pub fn get_visible_scope(ctx: &AdminAuthContext) -> VisibleScope {
-        if !has_commissioner_role(ctx) {
-            return VisibleScope::own(&ctx.institution_cid_number);
-        }
-        if crate::chain_runtime::is_tier1_registry(&ctx.institution_code) {
-            return VisibleScope::national();
-        }
-        scope_city_or_empty(ctx)
-    }
-
-    fn scope_city_or_empty(ctx: &AdminAuthContext) -> VisibleScope {
-        let (Some(province), Some(city)) =
-            (ctx.scope_province_name.clone(), ctx.scope_city_name.clone())
-        else {
-            return VisibleScope::empty();
-        };
-        VisibleScope::city(province, city)
-    }
-
     #[cfg(test)]
     mod tests {
         access_tests!(authorization_rules);
     }
-
-    // 共用原注册局资格检查，检查条件及错误保持。 / Share the qualification inspection of the original registry, and maintain the inspection conditions and errors.
-    pub fn ensure_registry_admin(
-        ctx: &crate::authentication::login::AdminAuthContext,
-    ) -> Result<(), axum::response::Response> {
-        if has_commissioner_role(ctx) {
-            Ok(())
-        } else {
-            Err(api_error(
-                StatusCode::FORBIDDEN,
-                1003,
-                "只有注册局管理员可以办理该业务",
-            ))
-        }
-    }
 }
-
-pub use rules::get_visible_scope;

@@ -318,9 +318,6 @@ pub mod handler {
         ctx: &AdminAuthContext,
         session: &ChainSignSession,
     ) -> Result<(), axum::response::Response> {
-        if session.purpose == crate::institutions::PURPOSE_INSTITUTION_NAMES {
-            return crate::institutions::recheck_names_update(ctx, &session.call_data).await;
-        }
         if let Some(owner) = state.modules.owner_of_purpose(&session.purpose) {
             if state.modules.local_owns(&owner) {
                 return state
@@ -346,13 +343,10 @@ pub mod handler {
                 return crate::institutions::recheck_funds(ctx, session).await;
             }
             if session.purpose == crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT {
-                return crate::institutions::recheck_appointment(ctx, &session.call_data).await;
+                return crate::institutions::recheck_appointment(state, ctx, &session.call_data).await;
             }
             if session.purpose == crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION {
                 return crate::institutions::recheck_configuration(ctx, &session.call_data).await;
-            }
-            if session.purpose == crate::institutions::PURPOSE_PRESIDENTIAL_CONFIGURATION {
-                return crate::institutions::recheck_presidential_configuration(ctx, &session.call_data).await;
             }
             match session.purpose.as_str() {
                 crate::institutions::PURPOSE_INSTITUTION_ADD_ACCOUNT => {
@@ -458,7 +452,7 @@ pub mod handler {
                 return crate::modules::forward_json(
                     &state,
                     &owner,
-                    "/api/admin/chain/submit",
+                    "/api/node/chain/submit",
                     &headers,
                     &input,
                 )
@@ -882,15 +876,13 @@ pub mod handler {
         })
     }
 
-    pub(crate) fn builtin_purposes() -> Vec<&'static str> {
+    pub fn builtin_purposes() -> Vec<&'static str> {
         vec![
-            crate::institutions::PURPOSE_INSTITUTION_NAMES,
             crate::institutions::PURPOSE_FUNDS_TRANSFER,
             crate::institutions::PURPOSE_FUNDS_FUND,
             crate::institutions::PURPOSE_FUNDS_SIGN,
             crate::institutions::PURPOSE_INSTITUTION_APPOINTMENT,
             crate::institutions::PURPOSE_INSTITUTION_CONFIGURATION,
-            crate::institutions::PURPOSE_PRESIDENTIAL_CONFIGURATION,
             crate::institutions::PURPOSE_INSTITUTION_GOVERNANCE,
             crate::institutions::PURPOSE_INSTITUTION_ADD_ACCOUNT,
             crate::institutions::PURPOSE_INSTITUTION_CLOSE_ACCOUNT,
@@ -905,7 +897,7 @@ pub mod handler {
     }
 
     /// 后台只恢复已留有提交/最终确认锚点的会话；不需要原管理员仍在职，不会代替用户签名或重提。 / The background only restores sessions with submission/final confirmation anchor points; the original administrator does not need to be still on duty, and will not sign or re-re-replace on behalf of the user.
-    pub(crate) async fn recover_chain_sessions_loop(state: AppState) {
+    pub async fn recover_chain_sessions_loop(state: AppState) {
         loop {
             if let Err(error) = recover_chain_sessions_once(&state).await {
                 tracing::warn!(error = %error, "chain session recovery paused");
@@ -1026,7 +1018,7 @@ pub mod handler {
                 Some((cid, role))
             }
             Some(7) if call[0] == 30 => {
-                let (_, role, _, _) = crate::institutions::decode_presidential_configuration_call(call)?;
+                let (_, role, _, _) = crate::institutions::decode_external_configuration_call(call, [30, 7])?;
                 Some((entitybase::institution::presidential_office_cid().to_vec(), role))
             }
             Some(4) => {
@@ -1328,8 +1320,8 @@ pub mod chain_submit {
     }
 
     #[derive(Debug, PartialEq, Eq)]
-    pub(crate) struct SubmissionAttempt {
-        pub(crate) tx_hash: String,
+    pub struct SubmissionAttempt {
+        pub tx_hash: String,
         pub(crate) from_block_number: u64,
         pub(crate) from_block_hash: [u8; 32],
         pub(crate) recovery_block_number: Option<u64>,
@@ -1404,7 +1396,7 @@ pub mod chain_submit {
             }
         }
 
-        pub(crate) fn pool_rejected(&self) -> bool {
+        pub fn pool_rejected(&self) -> bool {
             self.outcome == SubmitOutcome::PoolRejected
         }
 
@@ -1412,7 +1404,7 @@ pub mod chain_submit {
             self.outcome == SubmitOutcome::FinalizedFailed
         }
 
-        pub(crate) fn submitted_tx_hash(&self) -> Option<&str> {
+        pub fn submitted_tx_hash(&self) -> Option<&str> {
             self.submitted_tx_hash.as_deref()
         }
     }
@@ -1581,188 +1573,8 @@ pub mod chain_submit {
 
     }
 
-    /// 仅为链上应用自主登记验签并组装交易，发送前由宿主持久保存原交易哈希。
-    pub async fn assemble_self_registration(
-        call: &[u8], wallet: &str, signature: &str, nonce: u32, expected: &str,
-    ) -> Result<Vec<u8>, String> {
-        use codec::DecodeAll;
-        if !call.starts_with(&[31, 7]) || !matches!(runtime::RuntimeCall::decode_all(&mut &call[..]),
-            Ok(runtime::RuntimeCall::PrivateEntity(_))) {
-            return Err("该入口只接受私权机构自主登记".into());
-        }
-        assemble_approved_call(call, wallet, signature, nonce, expected).await.map_err(|error| error.to_string())
-    }
-
-    fn ensure_payout_call(call: &[u8]) -> Result<(), String> {
-        use codec::DecodeAll;
-        if call.starts_with(&[23, 1]) && matches!(
-            runtime::RuntimeCall::decode_all(&mut &call[..]),
-            Ok(runtime::RuntimeCall::CitizenPay(_))
-        ) {
-            return Ok(());
-        }
-        Err("出款接口只接受公民付余额出款调用".into())
-    }
-
-    fn ensure_orgout_call(call: &[u8]) -> Result<(), String> {
-        use codec::DecodeAll;
-        match runtime::RuntimeCall::decode_all(&mut &call[..]) {
-            Ok(runtime::RuntimeCall::CitizenPay(_)) if matches!(call.get(1), Some(2 | 3)) => Ok(()),
-            _ => Err("机构出款接口只接受发起付款或单笔签名".into()),
-        }
-    }
-
-    /// 计算待广播字节的哈希，供调用方在提交前保存。
-    pub async fn signed_payout_hash(
-        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
-    ) -> Result<String, String> {
-        ensure_payout_call(call)?;
-        signed_call_hash(call, account, signature, nonce, signing_hash).await
-    }
-
-    pub async fn signed_orgout_hash(
-        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
-    ) -> Result<String, String> {
-        ensure_orgout_call(call)?;
-        signed_call_hash(call, account, signature, nonce, signing_hash).await
-    }
-
-    async fn signed_call_hash(
-        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
-    ) -> Result<String, String> {
-        let bytes = assemble_approved_call(call, account, signature, nonce, signing_hash)
-            .await.map_err(|error| error.to_string())?;
-        let client = online_client(chain_ws_url()?.as_str()).await.map_err(|e| e.to_string())?;
-        Ok(format!("{:#x}", SubmittableTransaction::from_bytes(client, bytes).hash()))
-    }
-
-    pub enum PayoutSubmission {
-        Finalized(FinalizedChainSubmit),
-        Pending,
-        Unsubmitted(String),
-    }
-
-    /// 通过交易池提交出款，广播前核对原交易哈希。 / Submit the payout through the pool after checking its original hash.
-    pub async fn submit_payout(
-        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
-        original_hash: &str,
-    ) -> PayoutSubmission {
-        if let Err(error) = ensure_payout_call(call) {
-            return PayoutSubmission::Unsubmitted(error);
-        }
-        submit_original_call(call, account, signature, nonce, signing_hash, original_hash).await
-    }
-
-    pub async fn submit_orgout(
-        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
-        original_hash: &str,
-    ) -> PayoutSubmission {
-        if let Err(error) = ensure_orgout_call(call) {
-            return PayoutSubmission::Unsubmitted(error);
-        }
-        submit_original_call(call, account, signature, nonce, signing_hash, original_hash).await
-    }
-
-    async fn submit_original_call(
-        call: &[u8], account: &str, signature: &str, nonce: u32, signing_hash: &str,
-        original_hash: &str,
-    ) -> PayoutSubmission {
-        match assemble_and_submit(call, account, signature, nonce, signing_hash, |attempt| {
-            if attempt.tx_hash == original_hash {
-                Ok(())
-            } else {
-                Err("已签交易字节发生变化，拒绝替换原哈希".into())
-            }
-        }).await {
-            Ok(finalized) => PayoutSubmission::Finalized(finalized),
-            Err(error) if error.submitted_tx_hash().is_some() && !error.pool_rejected() => PayoutSubmission::Pending,
-            Err(error) => PayoutSubmission::Unsubmitted(error.to_string()),
-        }
-    }
-
-    /// 只从对应交易读取公民付出款编号。
-    pub async fn orgout_proposal_id(tx_hash: &str, block_hash: [u8; 32]) -> Result<Option<u128>, String> {
-        use codec::DecodeAll;
-        let client = online_client(chain_ws_url()?.as_str()).await.map_err(|error| error.to_string())?;
-        let block = client.blocks().at(subxt::utils::H256(block_hash)).await.map_err(|error| error.to_string())?;
-        let extrinsics = block.extrinsics().await.map_err(|error| error.to_string())?;
-        for extrinsic in extrinsics.iter() {
-            if format!("{:#x}", extrinsic.hash()) != tx_hash {
-                continue;
-            }
-            let events = extrinsic.events().await.map_err(|error| error.to_string())?;
-            for event in events.iter() {
-                let event = event.map_err(|error| error.to_string())?;
-                if event.pallet_name() == "CitizenPay" && event.variant_name() == "OrgPayoutRequested" {
-                    let (_, id, _, _) = <(Vec<u8>, u128, Vec<u8>, u32)>::decode_all(
-                        &mut event.field_bytes(),
-                    ).map_err(|error| error.to_string())?;
-                    return Ok(Some(id));
-                }
-            }
-        }
-        Ok(None)
-    }
-
-    // 按交易位置只接受一次出款事件和一次执行成功。由公民付提供真实回执类型，
-    // 完整解码可同时拒绝相同前缀、截断和附加字段，不另建事件结构。
-    #[derive(Default)]
-    struct PayoutCheck {
-        paid: bool,
-        success: bool,
-    }
-
-    impl PayoutCheck {
-        fn observe<R: codec::Decode + PartialEq>(
-            &mut self, index: u32, expected: &R, phase: subxt::events::Phase,
-            pallet: &str, name: &str, mut fields: &[u8],
-        ) -> bool {
-            use codec::DecodeAll;
-            if phase != subxt::events::Phase::ApplyExtrinsic(index) { return true; }
-            match (pallet, name) {
-                ("System", "ExtrinsicFailed") => return false,
-                ("System", "ExtrinsicSuccess") => {
-                    if self.success { return false; }
-                    self.success = true;
-                }
-                ("CitizenPay", "PayoutExecuted") => {
-                    if self.paid || self.success || R::decode_all(&mut fields).as_ref().ok() != Some(expected) {
-                        return false;
-                    }
-                    self.paid = true;
-                }
-                _ => {}
-            }
-            true
-        }
-
-        fn confirmed(self) -> bool { self.paid && self.success }
-    }
-
-    /// 从同一最终块视图读取原交易和执行事件，避免重新连接后混用另一条链的状态。
-    pub async fn verify_payout_receipt<R: codec::Decode + PartialEq>(
-        block: &crate::chain_runtime::FinalizedChainView,
-        tx_hash: [u8; 32],
-        expected: &R,
-        matches_call: impl FnOnce(&[u8]) -> bool,
-    ) -> Result<bool, String> {
-        let calls = block.extrinsics().await?;
-        let mut matching = calls.iter().filter(|tx| tx.hash().0 == tx_hash);
-        let Some(tx) = matching.next() else { return Ok(false) };
-        if matching.next().is_some() || !matches_call(tx.call_bytes()) { return Ok(false); }
-        let mut check = PayoutCheck::default();
-        for event in block.events().await?.iter() {
-            let event = event.map_err(|e| e.to_string())?;
-            if !check.observe(tx.index(), expected, event.phase(), event.pallet_name(),
-                event.variant_name(), event.field_bytes()) {
-                return Ok(false);
-            }
-        }
-        Ok(check.confirmed())
-    }
-
     /// 本地验签后提交交易池，只在最终块确认执行成功时返回。 / Verify the signature locally, submit to the pool, and return after finalized execution succeeds.
-    pub(crate) async fn assemble_and_submit<F>(
+    pub async fn assemble_and_submit<F>(
         call_data: &[u8],
         account_id: &str,
         signature_hex: &str,

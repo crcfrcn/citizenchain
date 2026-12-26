@@ -19,10 +19,17 @@ path = "src/workspace.rs"
 # 唯一工程配对声明；前端自有npm声明、锁与公开exports。 / The only engineering pairing statement; the front-end has its own npm declaration, lock and public exports.
 frontend = "frontend"
 
+[package.metadata.onstate.registry-write-routes]
+institution = "/api/onstate/registry/institutions/{cid_number}"
+documents = "/api/onstate/registry/institutions/{cid_number}/docs"
+document = "/api/onstate/registry/institutions/{cid_number}/docs/{doc_id}"
+photo = "/api/onstate/registry/institutions/legal-representative/photo"
+
 [lints]
 workspace = true
 
 [dependencies]
+onstate = { path = "../src" }
 onpsql = { path = "../../crates/onpsql" }
 nodeon = { path = "../../node/on" }
 private = { path = "../../crates/private" }

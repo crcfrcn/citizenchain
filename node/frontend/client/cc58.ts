@@ -1,7 +1,7 @@
 // 在32字节账户和规范公民链CC58地址之间转换。 / Convert between a 32-byte account and a standardized CitizenChain CC58 address.
 
 import { blake2b } from '@noble/hashes/blake2.js';
-import { id, properties } from '../../../chains/citizenchain-cn.json';
+import * as chain from '../../../chains/citizenchain-cn.json';
 
 export const ADDRESS_INPUT_PLACEHOLDER = '请输入公民链或以太坊地址';
 
@@ -14,7 +14,14 @@ export function normalizeAccountAddress(input: string): string {
   return normalizeCc58Address(address, ADDRESS_INPUT_PLACEHOLDER);
 }
 
-// Vite只保留所导入的JSON元数据，完整创世资料不进入浏览器包。 / Import only JSON metadata; genesis is not bundled.
+type ChainMetadata = {
+  id: string;
+  properties: { cc58Format: number; enabled: boolean; countryCode: string };
+};
+
+// 静态读取所需字段，构建时剔除创世资料。 / Statically access the metadata so the build drops genesis data.
+const id = (chain as ChainMetadata).id;
+const properties = (chain as ChainMetadata).properties;
 const CC58_PREFIX = properties.cc58Format;
 if (!properties.enabled || id !== 'citizenchain-' + properties.countryCode.toLowerCase()
     || !Number.isInteger(CC58_PREFIX) || CC58_PREFIX < 0 || CC58_PREFIX >= 16384 || [46, 47].includes(CC58_PREFIX)) {

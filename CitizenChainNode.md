@@ -93,7 +93,7 @@ GRANDPA密钥功能包括：
 
 ### 共用扫码登录
 
-链上中国、个人应用、私权机构和五个途遇模块直接挂载节点的 `node/frontend/on/login.tsx`。浏览器扫码面板在 `node/frontend/on/qr.tsx`，二维码协议解析沿用 `node/frontend/client/citizenQr.ts`。后端三条扫码路由和签名挑战归 `node/on/src/onauth.rs`。各宿主使用原 HTTPS 域名和权限规则，登录成功后进入原工作台。
+链上中国、个人应用、私权机构和五个途遇模块直接挂载节点的 `node/frontend/on/login.tsx`。浏览器扫码面板在 `node/frontend/on/qr.tsx`，二维码协议解析沿用 `node/frontend/client/qr.ts`。后端三条扫码路由和签名挑战归 `node/on/src/onauth.rs`。各宿主使用原 HTTPS 域名和权限规则，登录成功后进入原工作台。
 
 ## 日常使用
 
@@ -136,3 +136,5 @@ GRANDPA密钥功能包括：
 `node` 和 `runtime` 分别是桌面节点与链上协议。链上应用、链上中国的业务模块及基础宿主使用各自的版本。一次模块正式发布在同一 GitHub Release 交付四个原生附件，桌面节点按当前平台下载并核对正式自动化、源码提交、附件大小及 SHA-256，再调用对应模块宿主切换。macOS 另核对 Apple 开发者签名。通过启动与健康检查才提交活动版本。
 
 `node/desktop/installer/module.rs` 负责候选核验与下载。已安装包放在国家数据根的 `onapp/packages/<模块ID>/versions/` 或 `onstate/packages/<模块ID>/versions/`，同级 `current` 指向活动版本。软件目录与 PostgreSQL 数据目录分离。两个基础宿主及公民付跟随节点启停。
+
+桌面总装在 `node/src/lib.rs` 的 `desktop` 分区，平台启停和节点侧接入在 `node/on/src/`。两产品共用的节点能力放在节点共享层，各产品公共能力和业务实现分别由产品 `src/` 与各业务模块维护。

@@ -2,23 +2,49 @@
 use super::*;
 
 #[test]
+fn presidential_and_system_flows_reject_crossed_modes_targets_and_roles() {
+    use appointments::Flow::{Presidential, System};
+    for (mode, own) in [(None, true), (Some(0), false), (Some(1), true), (Some(1), false)] {
+        assert!(!Presidential.accepts(mode, own));
+        assert!(!System.accepts(mode, own));
+    }
+    assert!(Presidential.accepts(None, false));
+    assert!(System.accepts(Some(0), true));
+    assert!(!Presidential.accepts(Some(0), true));
+    assert!(!System.accepts(None, false));
+    let administrator = std::str::from_utf8(entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR).unwrap();
+    assert!(Presidential.allows_role("LR") && Presidential.allows_role("PRESIDENT"));
+    assert!(System.allows_role("LR") && System.allows_role(administrator));
+    assert!(!Presidential.allows_role(administrator));
+    assert!(!System.allows_role("PRESIDENT"));
+    let system = serde_json::json!(0);
+    let historical = serde_json::json!(1);
+    assert!(appointments::bound_call_matches(None, &[30, 2]));
+    assert!(appointments::bound_call_matches(Some(&system), &[15, 0]));
+    assert!(appointments::bound_call_matches(Some(&historical), &[15, 1]));
+    assert!(!appointments::bound_call_matches(None, &[15, 0]));
+    assert!(!appointments::bound_call_matches(Some(&system), &[30, 2]));
+    assert!(!appointments::bound_call_matches(Some(&system), &[15, 1]));
+}
+
+#[test]
 fn manifest_owns_presidential_routes_and_signature_purpose() {
     let module = Courtyard.describe();
     assert_eq!(module.id, "courtyard");
     assert_eq!(module.frontend_workspace.as_deref(), Some("CourtyardWorkspace"));
     assert_eq!(module.workspaces.keys().map(String::as_str).collect::<Vec<_>>(), ["PRS"]);
-    assert_eq!(module.purposes, [appointments::PURPOSE]);
+    assert_eq!(module.purposes, [appointments::PURPOSE, appointments::configuration::PURPOSE]);
     let fixture: Vec<serde_json::Value> = serde_json::from_str(include_str!("routes.json")).unwrap();
     let expected = fixture.into_iter().map(|row| {
         assert_eq!(row["owner"], "courtyard");
-        assert_eq!(row["group"], "admin");
+        assert_eq!(row["group"], "institution");
         let path = row["path"].as_str().unwrap().to_owned();
         let methods = row["methods"].as_array().unwrap().iter()
             .map(|method| method.as_str().unwrap().to_ascii_uppercase()).collect();
         (path, methods)
     }).collect::<std::collections::BTreeMap<String, Vec<String>>>();
     let actual = module.routes.into_iter().map(|route| {
-        assert_eq!(route.group, "admin");
+        assert_eq!(route.group, "institution");
         (route.path, route.methods)
     }).collect::<std::collections::BTreeMap<_,_>>();
     assert_eq!(actual, expected);
@@ -167,7 +193,7 @@ async fn live_federal_registry_fixed_administrator_is_selectable() {
     assert!(endpoint.starts_with("wss://127.0.0.1:"));
     assert!(std::env::var_os("ONCHAIN_LOCAL_RPC_CERTIFICATE").is_some());
     let view = nodeon::chain_runtime::FinalizedChainView::connect().await.unwrap();
-    let roles = appointments::target_roles(&view, genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID, false)
+    let roles = appointments::target_roles(&view, genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID, false, onstate::access::admin_policy().specialized_roles)
         .await.unwrap();
     assert_eq!(roles.iter().map(|r| r.role_code.as_str()).collect::<Vec<_>>(), ["LR", std::str::from_utf8(entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR).unwrap()]);
     let administrator = &roles[1];

@@ -2,7 +2,7 @@
   "routes": [
     {
       "group": "auth",
-      "path": "/api/admin/auth/check",
+      "path": "/api/node/auth/check",
       "methods": [
         "get"
       ],
@@ -13,7 +13,7 @@
     },
     {
       "group": "auth",
-      "path": "/api/admin/auth/logout",
+      "path": "/api/node/auth/logout",
       "methods": [
         "post"
       ],
@@ -24,7 +24,7 @@
     },
     {
       "group": "auth",
-      "path": "/api/admin/auth/qr/sign-request",
+      "path": "/api/node/auth/qr/sign-request",
       "methods": [
         "post"
       ],
@@ -35,7 +35,7 @@
     },
     {
       "group": "auth",
-      "path": "/api/admin/auth/qr/complete",
+      "path": "/api/node/auth/qr/complete",
       "methods": [
         "post"
       ],
@@ -46,7 +46,7 @@
     },
     {
       "group": "auth",
-      "path": "/api/admin/auth/qr/result",
+      "path": "/api/node/auth/qr/result",
       "methods": [
         "get"
       ],
@@ -57,7 +57,7 @@
     },
     {
       "group": "auth",
-      "path": "/api/admin/auth/node-binding/confirm",
+      "path": "/api/node/auth/node-binding/confirm",
       "methods": [
         "post"
       ],
@@ -67,8 +67,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/actions/prepare",
+      "group": "institution",
+      "path": "/api/node/actions/prepare",
       "methods": [
         "post"
       ],
@@ -78,8 +78,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/actions/commit",
+      "group": "institution",
+      "path": "/api/node/actions/commit",
       "methods": [
         "post"
       ],
@@ -89,8 +89,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/auth/passkey/register/begin",
+      "group": "auth",
+      "path": "/api/node/auth/passkey/register/begin",
       "methods": [
         "post"
       ],
@@ -100,8 +100,8 @@
       "owner": "node-passkey"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/auth/passkey/register/finish",
+      "group": "auth",
+      "path": "/api/node/auth/passkey/register/finish",
       "methods": [
         "post"
       ],
@@ -111,8 +111,8 @@
       "owner": "node-passkey"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/auth/passkey/assert/begin",
+      "group": "auth",
+      "path": "/api/node/auth/passkey/assert/begin",
       "methods": [
         "post"
       ],
@@ -122,8 +122,8 @@
       "owner": "node-passkey"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/auth/passkey/assert/finish",
+      "group": "auth",
+      "path": "/api/node/auth/passkey/assert/finish",
       "methods": [
         "post"
       ],
@@ -133,8 +133,8 @@
       "owner": "node-passkey"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/auth/passkey/status",
+      "group": "auth",
+      "path": "/api/node/auth/passkey/status",
       "methods": [
         "get"
       ],
@@ -144,8 +144,8 @@
       "owner": "node-passkey"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/own-institution",
+      "group": "institution",
+      "path": "/api/node/institutions/own",
       "methods": [
         "get"
       ],
@@ -155,8 +155,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/institution/governance/prepare",
+      "group": "institution",
+      "path": "/api/node/institutions/governance/prepare",
       "methods": [
         "post"
       ],
@@ -166,8 +166,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/institution/local-roles",
+      "group": "institution",
+      "path": "/api/onstate/host/local-roles",
       "methods": [
         "get"
       ],
@@ -177,8 +177,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/institution/local-roles/review",
+      "group": "institution",
+      "path": "/api/onstate/host/local-roles/review",
       "methods": [
         "post"
       ],
@@ -188,8 +188,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/institution/local-roles/sign",
+      "group": "institution",
+      "path": "/api/onstate/host/local-roles/sign",
       "methods": [
         "post"
       ],
@@ -199,8 +199,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/institution/local-roles/apply",
+      "group": "institution",
+      "path": "/api/onstate/host/local-roles/apply",
       "methods": [
         "post"
       ],
@@ -210,8 +210,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/institution/appointment/prepare",
+      "group": "institution",
+      "path": "/api/node/institutions/appointment/prepare",
       "methods": [
         "post"
       ],
@@ -221,8 +221,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/institution/configuration/prepare",
+      "group": "institution",
+      "path": "/api/node/institutions/configuration/prepare",
       "methods": [
         "post"
       ],
@@ -232,19 +232,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/institution/presidential-configuration/prepare",
-      "methods": [
-        "post"
-      ],
-      "handlers": [
-        "institutions::prepare_presidential_configuration"
-      ],
-      "owner": "platform"
-    },
-    {
-      "group": "admin",
-      "path": "/api/institutions/legal-representative/photo/{photo_id}",
+      "group": "institution",
+      "path": "/api/node/institutions/legal-representative/photo/{photo_id}",
       "methods": [
         "get"
       ],
@@ -254,8 +243,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/account/create",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/account/create",
       "methods": [
         "post"
       ],
@@ -265,21 +254,19 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}",
       "methods": [
-        "get",
-        "patch"
+        "get"
       ],
       "handlers": [
-        "institutions::get_institution",
-        "institutions::update_institution"
+        "institutions::get_institution"
       ],
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/account-operations",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/account-operations",
       "methods": [
         "get"
       ],
@@ -289,8 +276,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/accounts",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/accounts",
       "methods": [
         "get"
       ],
@@ -300,8 +287,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/account/{account_name}",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/account/{account_name}",
       "methods": [
         "delete"
       ],
@@ -311,43 +298,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/docs",
-      "methods": [
-        "get",
-        "post"
-      ],
-      "handlers": [
-        "documents::handler::list_documents",
-        "documents::handler::upload_document"
-      ],
-      "owner": "platform"
-    },
-    {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/docs/{doc_id}/download",
-      "methods": [
-        "get"
-      ],
-      "handlers": [
-        "documents::handler::download_document"
-      ],
-      "owner": "platform"
-    },
-    {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/docs/{doc_id}",
-      "methods": [
-        "delete"
-      ],
-      "handlers": [
-        "documents::handler::delete_document"
-      ],
-      "owner": "platform"
-    },
-    {
-      "group": "admin",
-      "path": "/api/admin/chain/submit",
+      "group": "institution",
+      "path": "/api/node/chain/submit",
       "methods": [
         "post"
       ],
@@ -357,41 +309,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/admin/cid/meta",
-      "methods": [
-        "get"
-      ],
-      "handlers": [
-        "cid::admin::admin_cid_meta"
-      ],
-      "owner": "platform"
-    },
-    {
-      "group": "admin",
-      "path": "/api/admin/cid/china/cities",
-      "methods": [
-        "get"
-      ],
-      "handlers": [
-        "cid::china::admin::admin_china_cities"
-      ],
-      "owner": "platform"
-    },
-    {
-      "group": "admin",
-      "path": "/api/admin/cid/china/towns",
-      "methods": [
-        "get"
-      ],
-      "handlers": [
-        "cid::china::admin::admin_china_towns"
-      ],
-      "owner": "platform"
-    },
-    {
       "group": "public",
-      "path": "/api/health",
+      "path": "/api/onstate/host/health",
       "methods": [
         "get"
       ],
@@ -402,18 +321,7 @@
     },
     {
       "group": "public",
-      "path": "/api/client-diagnostics/module-load",
-      "methods": [
-        "post"
-      ],
-      "handlers": [
-        "security::module_diagnostics::record"
-      ],
-      "owner": "platform"
-    },
-    {
-      "group": "public",
-      "path": "/api/public/cid/labels",
+      "path": "/api/node/cid/labels",
       "methods": [
         "get"
       ],
@@ -424,84 +332,73 @@
     },
     {
       "group": "app",
-      "path": "/api/app/accounts/{account_id}/transactions",
+      "path": "/api/onstate/host/accounts/{account_id}/transactions",
       "methods": [
         "get"
       ],
       "handlers": [
-        "indexer::api::account_transactions"
+        "client::indexer::api::account_transactions"
       ],
       "owner": "platform"
     },
     {
       "group": "app",
-      "path": "/api/app/institutions/search",
+      "path": "/api/onstate/host/institutions/search",
       "methods": [
         "get"
       ],
       "handlers": [
-        "citizenapp::chain_multisig_info::app_search_institutions"
+        "client::chain_multisig_info::app_search_institutions"
       ],
       "owner": "platform"
     },
     {
       "group": "app",
-      "path": "/api/app/institutions/{cid_number}",
+      "path": "/api/onstate/host/institutions/{cid_number}",
       "methods": [
         "get"
       ],
       "handlers": [
-        "citizenapp::chain_multisig_info::app_get_institution"
+        "client::chain_multisig_info::app_get_institution"
       ],
       "owner": "platform"
     },
     {
       "group": "app",
-      "path": "/api/app/institutions/{cid_number}/accounts",
+      "path": "/api/onstate/host/institutions/{cid_number}/accounts",
       "methods": [
         "get"
       ],
       "handlers": [
-        "citizenapp::chain_multisig_info::app_list_accounts"
+        "client::chain_multisig_info::app_list_accounts"
       ],
       "owner": "platform"
     },
     {
       "group": "app",
-      "path": "/api/app/public-institutions",
+      "path": "/api/onstate/host/public-institutions",
       "methods": [
         "get"
       ],
       "handlers": [
-        "citizenapp::public_institution::list_public_institutions"
+        "client::public_institution::list_public_institutions"
       ],
       "owner": "platform"
     },
     {
       "group": "app",
-      "path": "/api/app/public-institutions/version",
+      "path": "/api/onstate/host/public-institutions/version",
       "methods": [
         "get"
       ],
       "handlers": [
-        "citizenapp::public_institution::public_institutions_version"
+        "client::public_institution::public_institutions_version"
       ],
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/names/prepare",
-      "methods": [
-        "post"
-      ],
-      "handlers": [
-        "institutions::prepare_institution_names"
-      ],
-      "owner": "platform"
-    },
-    {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/governance",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/governance",
       "methods": [
         "get"
       ],
@@ -511,8 +408,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/funds",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/funds",
       "methods": [
         "get"
       ],
@@ -522,8 +419,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/funds/quote",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/funds/quote",
       "methods": [
         "post"
       ],
@@ -533,8 +430,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/funds/prepare",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/funds/prepare",
       "methods": [
         "post"
       ],
@@ -544,8 +441,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/funds/proposals",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/funds/proposals",
       "methods": [
         "get"
       ],
@@ -555,8 +452,8 @@
       "owner": "platform"
     },
     {
-      "group": "admin",
-      "path": "/api/institutions/{cid_number}/funds/sign/prepare",
+      "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/funds/sign/prepare",
       "methods": [
         "post"
       ],
@@ -567,16 +464,17 @@
     }
   ],
   "personalRoutes": [
-    "/api/personal/auth/check",
-    "/api/personal/auth/logout"
+    "/api/onapp/personal/auth/check",
+    "/api/onapp/personal/auth/logout"
   ],
   "applicationMiddleware": [
     "global_rate_limit_middleware"
   ],
-  "adminMiddleware": [
+  "institutionMiddleware": [
     "authentication::login::require_admin_session_middleware"
   ],
   "globalMiddleware": [
+    "public_application_scope",
     "global_rate_limit_middleware",
     "build_cors_layer"
   ],
@@ -585,79 +483,79 @@
   ],
   "privateRoutes": [
     {
-      "path": "/api/admin/own-institution",
+      "path": "/api/node/institutions/own",
       "handler": "Own"
     },
     {
-      "path": "/api/institutions/{cid_number}/governance",
+      "path": "/api/node/institutions/{cid_number}/governance",
       "handler": "Governance"
     },
     {
-      "path": "/api/admin/institution/governance/prepare",
+      "path": "/api/node/institutions/governance/prepare",
       "handler": "PrepareGovernance"
     },
     {
-      "path": "/api/admin/institution/appointment/prepare",
+      "path": "/api/node/institutions/appointment/prepare",
       "handler": "PrepareAppointment"
     },
     {
-      "path": "/api/admin/institution/configuration/prepare",
+      "path": "/api/node/institutions/configuration/prepare",
       "handler": "PrepareConfiguration"
     },
     {
-      "path": "/api/institutions/legal-representative/photo/{photo_id}",
+      "path": "/api/node/institutions/legal-representative/photo/{photo_id}",
       "handler": "Photo"
     },
     {
-      "path": "/api/institutions/{cid_number}",
+      "path": "/api/node/institutions/{cid_number}",
       "handler": "Detail"
     },
     {
-      "path": "/api/institutions/{cid_number}/account/create",
+      "path": "/api/node/institutions/{cid_number}/account/create",
       "handler": "CreateAccount"
     },
     {
-      "path": "/api/institutions/{cid_number}/accounts",
+      "path": "/api/node/institutions/{cid_number}/accounts",
       "handler": "Accounts"
     },
     {
-      "path": "/api/institutions/{cid_number}/account-operations",
+      "path": "/api/node/institutions/{cid_number}/account-operations",
       "handler": "AccountOperations"
     },
     {
-      "path": "/api/institutions/{cid_number}/account/{account_name}",
+      "path": "/api/node/institutions/{cid_number}/account/{account_name}",
       "handler": "DeleteAccount"
     },
     {
-      "path": "/api/institutions/{cid_number}/funds",
+      "path": "/api/node/institutions/{cid_number}/funds",
       "handler": "Funds"
     },
     {
-      "path": "/api/institutions/{cid_number}/funds/quote",
+      "path": "/api/node/institutions/{cid_number}/funds/quote",
       "handler": "FundsQuote"
     },
     {
-      "path": "/api/institutions/{cid_number}/funds/prepare",
+      "path": "/api/node/institutions/{cid_number}/funds/prepare",
       "handler": "FundsPrepare"
     },
     {
-      "path": "/api/institutions/{cid_number}/funds/proposals",
+      "path": "/api/node/institutions/{cid_number}/funds/proposals",
       "handler": "FundsProposals"
     },
     {
-      "path": "/api/institutions/{cid_number}/funds/sign/prepare",
+      "path": "/api/node/institutions/{cid_number}/funds/sign/prepare",
       "handler": "FundsSign"
     },
     {
-      "path": "/api/admin/actions/prepare",
+      "path": "/api/node/actions/prepare",
       "handler": "PrepareAction"
     },
     {
-      "path": "/api/admin/actions/commit",
+      "path": "/api/node/actions/commit",
       "handler": "CommitAction"
     },
     {
-      "path": "/api/admin/chain/submit",
+      "path": "/api/node/chain/submit",
       "handler": "Submit"
     }
   ]

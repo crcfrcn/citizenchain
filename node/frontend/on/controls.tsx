@@ -4,7 +4,7 @@ import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { createElement, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { IdentityCidText } from './codes';
+import { IdentityCidText } from '../client/cid';
 type ArgsProps = Parameters<typeof message.open>[0];
 import type { ModalFuncProps, ThemeConfig } from 'antd';
 import { ApiError, AuthExpiredError } from './http';
@@ -147,7 +147,7 @@ export const directoryStyles = `
 `;
 
 export function DirectoryCard({ title, actions, children }: {
-  title: string;
+  title: React.ReactNode;
   actions?: React.ReactNode;
   children: React.ReactNode;
 }) {
@@ -211,14 +211,15 @@ export function useDirectoryCursor<Cursor>(key: string) {
   };
 }
 
-export function DirectoryPager({ page, busy, first, previous, next }: {
+export function DirectoryPager({ page, busy, first, previous, next, header = false }: {
   page: number;
   busy?: boolean;
   first: () => void;
   previous: () => void;
   next?: () => void;
+  header?: boolean;
 }) {
-  return <Space data-directory-pager style={{ marginTop: 'auto', paddingTop: WORKSPACE_INSET, justifyContent: 'flex-end', width: '100%' }} wrap>
+  return <Space data-directory-pager style={header ? undefined : { marginTop: 'auto', paddingTop: WORKSPACE_INSET, justifyContent: 'flex-end', width: '100%' }} wrap>
     <Button disabled={busy || page <= 1} onClick={first}>首页</Button>
     <Button disabled={busy || page <= 1} onClick={previous}>上一页</Button>
     <span aria-live="polite">第{page}页</span>
@@ -449,7 +450,6 @@ function translateErrorCode(code: string): string | null {
     ONSTATE_LOGIN_SCOPE_UNAVAILABLE:
       '无法确定该管理员的行政作用域，登录被拒绝。重试无效，请核对该机构的 CID 与省市编码',
     ONSTATE_BIND_SIGNATURE_VERIFY_FAILED: '签名验签失败，请重新扫码签名',
-    ONSTATE_REGISTRY_MAIN_ACCOUNT_MISSING: '当前注册局缺少机构主账户绑定，请重新登录绑定本节点或检查链上投影',
   };
   return map[code] ?? null;
 }

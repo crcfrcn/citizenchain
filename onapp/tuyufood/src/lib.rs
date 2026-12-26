@@ -1,5 +1,9 @@
 //! 途遇餐饮选择原版 URY 及其固定依赖，站点进程由共用 Frappe 运行层管理。
 pub mod host;
+#[cfg(test)]
+#[macro_use]
+#[path = "../tests/staff.rs"]
+mod shop_test_sources;
 mod shop;
 pub mod staff;
 

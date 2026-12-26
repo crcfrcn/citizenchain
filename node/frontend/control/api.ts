@@ -3,7 +3,6 @@
 import { Channel } from '@tauri-apps/api/core';
 import { invoke } from "../client/tauri";
 import type { BootnodeKey, BootnodeOption, DesktopInstaller, DesktopUpdateProgress, GrandpaKey, OnStateModuleId, NodeMode, NodeModeState, RewardAccount, ChainStatus, NodeIdentity, NodeStatus, TotalIssuance, TotalStake, TotalFrozen, OtherTabsPayload, WhitepaperDocument } from "./types";
-import type { RuntimeConstitutionDocument } from "../guard/types";
 
 
 // 设置页专用 Tauri API。 / Set up the dedicated Tauri API on the page.

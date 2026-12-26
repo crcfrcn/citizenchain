@@ -1,4 +1,6 @@
 {
+  "本机构尚无可发起注销的有效岗位，请先完成岗位激活。": "Lembaga ini tidak memiliki peran aktif yang dapat memulai pembatalan pendaftaran. Aktifkan dahulu peran yang berwenang.",
+  "注销完成，余额已转入机构主账户": "Pembatalan pendaftaran selesai. Saldo telah ditransfer ke rekening utama lembaga.",
   "@@locale": "id",
   "@@reviewStatus": "machine-draft",
   "languageName": "Bahasa Indonesia",

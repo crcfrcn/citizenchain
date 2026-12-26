@@ -8,7 +8,7 @@ test('同一在途单复用编号，取得回执后下一张同内容订单使�
   const code=readFileSync(new URL('../src/shop.js', import.meta.url), 'utf8');
   class Request extends EventTarget {
     headers=new Map();
-    open() {}
+    open(_method, url) { this.url = url; }
     send() {}
     setRequestHeader(name,value) {this.headers.set(name,value);}
     complete(status) {this.status=status;this.dispatchEvent(new Event('loadend'));}
@@ -23,6 +23,7 @@ test('同一在途单复用编号，取得回执后下一张同内容订单使�
     return req;
   };
   const first=send();
+  assert.equal(new URL(first.url).pathname, '/api/onapp/tuyufood/ordering/add_customer_items');
   assert.equal(first.headers.get('Idempotency-Key'), 'test-request-1');
   const retry=send();
   assert.equal(first.headers.get('Idempotency-Key'), retry.headers.get('Idempotency-Key'));

@@ -1,4 +1,6 @@
 {
+  "本机构尚无可发起注销的有效岗位，请先完成岗位激活。": "This institution has no active role that can initiate deregistration. Activate an eligible role first.",
+  "注销完成，余额已转入机构主账户": "Deregistration completed. The balance was transferred to the institution’s main account.",
   "@@locale": "en",
   "@@reviewStatus": "machine-draft",
   "languageName": "English",

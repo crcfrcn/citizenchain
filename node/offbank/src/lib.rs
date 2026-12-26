@@ -565,7 +565,7 @@ mod tests;
 /// 只按最终链顺序补读事件。
 type Record = frame_system::EventRecord<runtime::RuntimeEvent, H256>;
 
-use nodeon::offbank::Execution;
+use onapp_offbank::operations::settlement::Execution;
 
 type Executions = std::collections::BTreeMap<(InstitutionCidNumber, u64), Execution>;
 
@@ -806,7 +806,7 @@ fn reconcile_block(
     proofs: &Executions,
 ) -> Result<(), String> {
     use runtime::{RuntimeEvent as E, configs::AccountEvent as A};
-    let source = ledger::reserve_account(offbank);
+    let source = onapp_offbank::operations::settlement::reserve_account(offbank);
     for r in records {
         match &r.event {
             E::Balances(A::Transfer { from, to, amount }) => {
@@ -936,7 +936,7 @@ fn chain_state(
         <runtime::Runtime as frame_system::Config>::AccountData,
     >;
     let account =
-        frame_system::Account::<runtime::Runtime>::hashed_key_for(ledger::reserve_account(&ledger.offbank));
+        frame_system::Account::<runtime::Runtime>::hashed_key_for(onapp_offbank::operations::settlement::reserve_account(&ledger.offbank));
     let balance = operator
         .value::<Info>(at, account)?
         .ok_or("清算账户缺失")?

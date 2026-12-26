@@ -149,4 +149,4 @@ if (directEntry) {
   } else process.stdout.write(installHtml);
 }
 
-// 所有页面测试归属tests/metamask.test.mjs。 / All page tests belong to tests/metamask.test.mjs.
+// 所有页面测试归属tests/metamask.mjs。 / All page tests belong to tests/metamask.mjs.

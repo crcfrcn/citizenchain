@@ -10,15 +10,14 @@ use axum::{
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use serde::Serialize;
-use std::{net::SocketAddr, sync::Arc};
-use tracing::{info, warn};
+use std::sync::Arc;
+use tracing::warn;
 use uuid::Uuid;
 
 #[cfg(any(test, feature = "test-support"))]
 include!("../tests/fixtures.rs");
 
 pub mod audit;
-pub mod offbank;
 pub use audit::audit_runtime;
 #[path = "access.rs"]
 pub mod authentication;
@@ -33,24 +32,20 @@ pub const MAX_FILE_BYTES: usize = 10 * 1024 * 1024;
 pub const MAX_REQUEST_BYTES: usize = MAX_FILE_BYTES + 64 * 1024;
 
 #[path = "roles.rs"]
-mod local_roles;
+pub mod local_roles;
 pub use http::response;
-pub use http::{application_auth, application_routes, application_state, institution_labels, institution_operation, institution_routes, InstitutionOperation, api_error, decode_db_page_cursor, page_from_rows, DbPageCursor};
+pub use http::{admin_session_routes, application_routes, application_state, institution_labels, institution_operation, institution_routes, InstitutionOperation, api_error, decode_db_page_cursor, page_from_rows, DbPageCursor};
 pub use http::{offset_page_from_window, upload_body_limit, valid_file_size};
-pub(crate) use http::platform_routes;
+pub use http::{assemble_routes, platform_routes};
 #[cfg(any(test, feature = "test-support"))]
 pub(crate) use http::build_routes;
-pub mod indexer;
 #[path = "orgs.rs"]
 pub mod institutions;
-pub(crate) use institutions::institution_category_from_text;
 pub mod modules;
 pub mod qr;
 mod security;
-pub use security::{crypto, serve_modules, tls::ApplicationCertificate};
-pub(crate) use security::{security_http, tls};
-#[cfg(test)]
-pub(crate) use security::{parent_shutdown, shutdown_signal};
+pub use security::{crypto, disable_core_dumps, lan, parent_shutdown, shutdown_signal, tls, ModuleRequest};
+pub(crate) use security::security_http;
 #[path = "tx.rs"]
 pub mod transactions;
 pub use transactions::chain_submit;
@@ -63,6 +58,13 @@ pub use crate::response::*;
 pub use crate::security_http::*;
 pub use authentication::login::{parse_account_id_bytes, require_admin_any};
 pub mod onauth;
+
+#[cfg(feature = "desktop-host")]
+pub mod on;
+#[cfg(feature = "desktop-host")]
+pub mod onapp;
+#[cfg(feature = "desktop-host")]
+pub mod onstate;
 
 /// HTTPS 入口唯一真源；宿主通过 --describe 向节点公开。 / HTTPS is the only true source of the entrance; the host is open to the node through --describe.
 pub const PLATFORM_HOST: &str = "onstate.crcfrcn.com";
@@ -107,18 +109,6 @@ impl ApplicationAudience {
         else { None }
     }
 
-    /// 公民付仍使用原宿主上的公开模块接口，按应用身份限制可用操作。
-    pub fn allows_citizenpay(self, method: &str, path: &str) -> bool {
-        let Some(path) = path.strip_prefix("/api/citizenpay/") else { return false };
-        match (self, method, path) {
-            (_, "GET", "context" | "receipts")
-            | (Self::Personal, "POST", "payout/quote" | "payout/review" | "payout/prepare" |
-                "payout/pack" | "payout/submit" | "payout/status")
-            | (Self::Private, "POST", "orgout/prepare" | "orgout/pack" |
-                "orgout/submit" | "orgout/status" | "orgout/proposal") => true,
-            _ => false,
-        }
-    }
 }
 
 #[derive(Clone)]
@@ -133,3 +123,9 @@ pub struct AppState {
 use testing::local_module;
 
 mod http;
+
+impl AppState {
+    pub fn with_modules(db: Db, modules: Arc<modules::ModuleCatalog>) -> Self {
+        Self { db, rate_limiter: Arc::new(LocalRateLimiter::new()), modules }
+    }
+}

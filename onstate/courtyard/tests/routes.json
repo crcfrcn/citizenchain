@@ -1,7 +1,7 @@
 [
   {
-    "group": "admin",
-    "path": "/api/admin/courtyard/decisions",
+    "group": "institution",
+    "path": "/api/onstate/courtyard/decisions",
     "methods": [
       "get",
       "post"
@@ -13,8 +13,8 @@
     "owner": "courtyard"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/courtyard/lookup",
+    "group": "institution",
+    "path": "/api/onstate/courtyard/lookup",
     "methods": [
       "get"
     ],
@@ -24,13 +24,57 @@
     "owner": "courtyard"
   },
   {
-    "group": "admin",
-    "path": "/api/admin/courtyard/sign",
+    "group": "institution",
+    "path": "/api/onstate/courtyard/sign",
     "methods": [
       "post"
     ],
     "handlers": [
       "courtyard_sign"
+    ],
+    "owner": "courtyard"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/courtyard/system/decisions",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "system_save"
+    ],
+    "owner": "courtyard"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/courtyard/system/sign",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "system_sign"
+    ],
+    "owner": "courtyard"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/courtyard/system/lookup",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "system_lookup"
+    ],
+    "owner": "courtyard"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/courtyard/presidential-configuration/prepare",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "configuration::prepare"
     ],
     "owner": "courtyard"
   }

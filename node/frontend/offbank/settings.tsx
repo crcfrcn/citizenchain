@@ -1,16 +1,16 @@
 // 仅管理本节点登记清算行的 HTTPS 和唯一清算签名钱包。
 import { useEffect, useRef, useState } from 'react';
 import { accountIdToCc58 } from '../client/cc58';
-import { signatureSecondsRemaining } from '../client/citizenQr';
-import { IdentityCidText } from '../client/identityCid';
+import { signatureSecondsRemaining } from '../client/qr';
+import { IdentityCidText } from '../client/cid';
 import { sanitizeError } from '../client/tauri';
 import { QrScanner } from '../desktop/scanner';
 import { CitizenSignatureModal } from '../desktop/signing';
-import { ScanIcon } from '../onchain/TransferForm';
+import { ScanIcon } from '../onchain/transfer';
 import { rolesApi } from '../institution/roles';
 import { offbankApi } from './api';
 import type { OffbankKeyRequest, OffbankKeyStatus } from './api';
-import { OffbankHttps } from './node-register';
+import { OffbankHttps } from './node';
 import type { OffbankNodeOnChainInfo } from './types';
 
 export function OffbankSettings({cid,onBack}:{cid:string;onBack:()=>void}) {

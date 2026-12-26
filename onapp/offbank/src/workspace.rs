@@ -1,8 +1,10 @@
 //! 经营台只验证本机登记机构，身份、出款和后台资金签名器相互隔离。
-mod operations;
 #[cfg(test)]
+#[macro_use]
 #[path = "../tests/workspace.rs"]
 mod tests;
+
+pub mod operations;
 
 use axum::{
     body::to_bytes,
@@ -22,22 +24,22 @@ pub const ID: &str = "offbank";
 pub const ORIGIN: &str = "https://offbank.crcfrcn.com";
 const FLOW: &str = "__Host-onapp-flow";
 const COOKIE: &str = "__Host-offbank-management";
-const START: &str = "/api/admin/auth/qr/sign-request";
-const COMPLETE: &str = "/api/admin/auth/qr/complete";
-const LOGOUT: &str = "/api/offbank/logout";
+const START: &str = "/api/node/auth/qr/sign-request";
+const COMPLETE: &str = "/api/node/auth/qr/complete";
+const LOGOUT: &str = "/api/onapp/offbank/logout";
 const ROUTES: &[&str] = &[
     START,
     COMPLETE,
     LOGOUT,
-    "/api/offbank/overview",
-    "/api/offbank/accounts",
-    "/api/offbank/entries",
-    "/api/offbank/settlements",
-    "/api/offbank/audit",
-    "/api/offbank/quote",
-    "/api/offbank/prepare",
-    "/api/offbank/submit",
-    "/api/offbank/result",
+    "/api/onapp/offbank/overview",
+    "/api/onapp/offbank/accounts",
+    "/api/onapp/offbank/entries",
+    "/api/onapp/offbank/settlements",
+    "/api/onapp/offbank/audit",
+    "/api/onapp/offbank/quote",
+    "/api/onapp/offbank/prepare",
+    "/api/onapp/offbank/submit",
+    "/api/onapp/offbank/result",
 ];
 
 fn cookie(headers: &HeaderMap, name: &str) -> Option<String> {
@@ -142,7 +144,7 @@ pub struct Workspace {
     cid: String,
     // 限制同一工作台的并发链查询，避免大量浏览器请求耗尽节点后台线程。
     slots: Arc<tokio::sync::Semaphore>,
-    pending: Arc<std::sync::Mutex<std::collections::BTreeMap<String, nodeon::offbank::Pending>>>,
+    pending: Arc<std::sync::Mutex<std::collections::BTreeMap<String, operations::settlement::Pending>>>,
     receipts: Arc<std::sync::Mutex<std::collections::BTreeMap<String, (String, u64)>>>,
 }
 impl Workspace {
@@ -311,7 +313,7 @@ impl Workspace {
             }
         };
         // 只查本次会话实际提交的交易。请求方知道其他机构的哈希也不能据此查询。
-        if path == "/api/offbank/result" {
+        if path == "/api/onapp/offbank/result" {
             let transaction = text(&input, "txHash")?;
             let mut receipts = self.receipts.lock().map_err(|_| "会话锁异常")?;
             receipts.retain(|_, (_, until)| *until > now);

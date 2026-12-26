@@ -1,4 +1,4 @@
-import {readNodeCatalog} from 'language/prepare';
+import {readNodeCatalog} from '../../crates/language/src/prepare.mjs';
 // 配置节点React前端构建、测试及链原语常量注入。 / Configure node React front-end construction, testing and chain original constant injection.
 
 import {fileURLToPath} from 'node:url';

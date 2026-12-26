@@ -230,16 +230,18 @@ jobs:
       if: ${{ !inputs.module }}
       run: |
         export ONSTATE_TEST_MODULE_ROOT="$CITIZENCHAIN_WORK_DIR/onstate-modules"
-        export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay"]'
-        node --test --test-name-pattern='实际模块产物' onstate/src/tests/structure.test.mjs
+        export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay","courtyard"]'
+        node --test --test-name-pattern='实际模块产物' onstate/src/tests/structure.mjs
         npm --prefix onstate/src/frontend test -- -t '实际IIFE装载'
         npm --prefix node/frontend test
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
         export DYLD_FALLBACK_LIBRARY_PATH="$LIBCLANG_PATH:/usr/lib"
-        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p nodeon --lib
+        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onstate -p nodeon --lib
         rm -rf "$CARGO_TARGET_DIR/release/deps" "$CARGO_TARGET_DIR/release/incremental"
         cargo --config config.toml test --locked --release -p onstate --bin onstate
+        cargo --config config.toml test --locked --release -p onapp --bin onapp
+        cargo --config config.toml test --locked --release -p onapp-private --lib
         rm -rf "$CARGO_TARGET_DIR/release/deps" "$CARGO_TARGET_DIR/release/incremental"
     - name: 验收唯一签名安装包
       if: ${{ !inputs.module }}

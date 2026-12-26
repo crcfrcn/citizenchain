@@ -169,14 +169,16 @@ jobs:
       if: ${{ !inputs.module }}
       run: |
         export ONSTATE_TEST_MODULE_ROOT="$CITIZENCHAIN_WORK_DIR/onstate-modules"
-        export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay"]'
-        node --test --test-name-pattern='实际模块产物' onstate/src/tests/structure.test.mjs
+        export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay","courtyard"]'
+        node --test --test-name-pattern='实际模块产物' onstate/src/tests/structure.mjs
         npm --prefix onstate/src/frontend test -- -t '实际IIFE装载'
         npm --prefix node/frontend test
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
-        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p nodeon --lib
+        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onstate -p nodeon --lib
         cargo --config config.toml test --locked --release -p onstate --bin onstate
+        cargo --config config.toml test --locked --release -p onapp --bin onapp
+        cargo --config config.toml test --locked --release -p onapp-private --lib
     - name: 记录实际产物原始字节
       if: ${{ !inputs.module }}
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd

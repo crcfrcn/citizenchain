@@ -723,7 +723,7 @@ impl Pool {
         Ok(groups.iter().flat_map(|group| group.iter().copied()).collect())
     }
 
-    fn ready(conn: &mut impl postgres::GenericClient, module: Option<crate::institution::Application>) -> Result<bool, String> {
+    fn ready_at(conn: &mut impl postgres::GenericClient, module: Option<crate::institution::Application>, version: u32) -> Result<bool, String> {
         let row = Self::inspect_schema(conn)?;
         let stamp: Option<String> = row.get(0);
         if matches!(stamp.as_deref(), None | Some("standard public schema")) && row.get::<_, i64>(4) == 0 { return Ok(false); }
@@ -734,7 +734,7 @@ impl Pool {
             "SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace
                AND relkind IN ('r','p') AND NOT relispartition ORDER BY relname COLLATE \"C\"", &[])
             .map_err(|error| error.to_string())?.iter().map(|r|r.get(0)).collect();
-        let expected = format!("{}:1", module.map_or("fixture", |app|app.module()));
+        let expected = format!("{}:{version}", module.map_or("fixture", |app|app.module()));
         if stamp.as_deref() != Some(expected.as_str()) || actual != names || !row.get::<_,bool>(3)
             || (names.contains(&"realname") && !Self::real_name_schema_matches(conn)?) {
             return Err("模块数据库结构与声明不符".into());
@@ -743,7 +743,7 @@ impl Pool {
     }
 
     pub fn schema_ready(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
-        Self::ready(conn, None)
+        Self::ready_at(conn, None, 2)
     }
 
     pub fn init_current_schema(conn: &mut postgres::Client) -> Result<(), String> {
@@ -751,11 +751,26 @@ impl Pool {
     }
 
     pub(crate) fn init_module(conn: &mut postgres::Client, module: Option<crate::institution::Application>) -> Result<(), String> {
-        if Self::ready(conn, module)? { return Ok(()); }
+        let stores_photos = Self::tables(module)?.iter().any(|(name, _)| *name == "photo");
+        let version = if stores_photos { 2 } else { 1 };
+        let owner = module.map_or("fixture", |app|app.module());
+        let previous = format!("{owner}:1");
+        let stamp: Option<String> = Self::inspect_schema(conn)?.get(0);
+        if !(stores_photos && stamp.as_deref() == Some(previous.as_str()))
+            && Self::ready_at(conn, module, version)? { return Ok(()); }
         let mut tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.query_one("SELECT pg_advisory_xact_lock(current_schema()::regnamespace::oid::bigint)", &[])
             .map_err(|e| e.to_string())?;
-        if !Self::ready(&mut tx, module)? {
+        let stamp: Option<String> = Self::inspect_schema(&mut tx)?.get(0);
+        if stores_photos && stamp.as_deref() == Some(previous.as_str()) {
+            Self::ready_at(&mut tx, module, 1)?;
+            // 照片主键保存了完整路由。事务中一次性转换 UUID 路径，原内容与主体保持。
+            tx.execute(
+                "UPDATE photo SET file_path = '/api/node/institutions/legal-representative/photo/' || right(file_path, 36)
+                 WHERE file_path ~ '^/api/institutions/legal-representative/photo/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'",
+                &[],
+            ).map_err(|error| error.to_string())?;
+        } else if !Self::ready_at(&mut tx, module, version)? {
             for (name, sql) in Self::tables(module)? {
                 tx.batch_execute(sql).map_err(|e|format!("创建 {name} 失败: {}",postgres_error_text(&e)))?;
                 if PARTITIONED_TABLES.contains(&name) {
@@ -767,12 +782,14 @@ impl Pool {
                     }
                 }
             }
-            let stamp = format!("{}:1", module.map_or("fixture", |app|app.module()));
-            let comment: String = tx.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)", &[&stamp])
-                .map_err(|e|e.to_string())?.get(0);
-            tx.batch_execute(&comment).map_err(|e| e.to_string())?;
-            if !Self::ready(&mut tx, module)? { return Err("模块结构初始化不完整".into()); }
+        } else {
+            return tx.commit().map_err(|e| e.to_string());
         }
+        let stamp = format!("{owner}:{version}");
+        let comment: String = tx.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)", &[&stamp])
+            .map_err(|e| e.to_string())?.get(0);
+        tx.batch_execute(&comment).map_err(|e| e.to_string())?;
+        if !Self::ready_at(&mut tx, module, version)? { return Err("模块结构初始化不完整".into()); }
         tx.commit().map_err(|e| e.to_string())
     }
 }

@@ -331,46 +331,4 @@ fn reply(status: u16, body: String) -> Http<Response> {
 }
 
 #[cfg(test)]
-#[test]
-fn staff_signature_is_bound_to_the_selected_device_and_institution() {
-    use sp_core::Pair;
-    let signer = sp_core::sr25519::Pair::from_seed(&[17; 32]);
-    let account = format!("0x{}", hex::encode(signer.public().0));
-    let mut input = Login {
-        institution_cid: "institution".into(),
-        grant_id: "grant".into(),
-        device_id: "device".into(),
-        request_id: "request".into(),
-        signature: String::new(),
-        password: String::new(),
-    };
-    let challenge = onpsql::institution::StaffChallenge {
-        person_cid: "person".into(),
-        wallet: account.clone(),
-        expires: 1800,
-    };
-    let origin = "https://food.tuyulove.com";
-    let message = signing_message(origin, "example", &input, &challenge);
-    assert_eq!(
-        message,
-        format!(
-            "TUYUWORK|1|https://food.tuyulove.com|example|institution|grant|device|request|1800|{account}"
-        )
-    );
-    let signature = format!("0x{}", hex::encode(signer.sign(message.as_bytes()).0));
-    let verify = nodeon::authentication::login::verify_admin_signature_bytes;
-    assert!(verify(&account, message.as_bytes(), &signature));
-    input.device_id = "other-device".into();
-    assert!(!verify(
-        &account,
-        signing_message(origin, "example", &input, &challenge).as_bytes(),
-        &signature
-    ));
-    input.device_id = "device".into();
-    input.institution_cid = "other-institution".into();
-    assert!(!verify(
-        &account,
-        signing_message(origin, "example", &input, &challenge).as_bytes(),
-        &signature
-    ));
-}
+staff_host_tests!(staff);

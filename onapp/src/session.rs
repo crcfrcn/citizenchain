@@ -409,7 +409,7 @@ impl Ports for Auth {
         {
             return Err("自主登记签名与原请求不符或已过期".into());
         }
-        let bytes = nodeon::chain_submit::assemble_self_registration(
+        let bytes = assemble_self_registration(
             &session.call,
             &wallet,
             &response.body.signature,
@@ -610,5 +610,344 @@ impl Ports for Auth {
             registrar_cid: registrar,
             parent_cid: parent,
         }))
+    }
+}
+
+/// 仅为链上应用自主登记验签并组装交易，发送前由宿主持久保存原交易哈希。
+async fn assemble_self_registration(
+    call: &[u8], wallet: &str, signature: &str, nonce: u32, expected: &str,
+) -> Result<Vec<u8>, String> {
+    use codec::DecodeAll;
+    if !call.starts_with(&[31, 7]) || !matches!(runtime::RuntimeCall::decode_all(&mut &call[..]),
+        Ok(runtime::RuntimeCall::PrivateEntity(_))) {
+        return Err("该入口只接受私权机构自主登记".into());
+    }
+    nodeon::chain_submit::assemble_approved_call(call, wallet, signature, nonce, expected).await.map_err(|error| error.to_string())
+}
+
+/// 经营模块扫码登录与浏览器会话。
+pub(crate) mod merchant {
+    use axum::{
+        Json, Router,
+        extract::{Query, State},
+        http::{HeaderMap, Method, StatusCode, header},
+        response::{IntoResponse, Response},
+        routing::{get, post},
+    };
+    use chrono::Utc;
+    use nodeon::onauth::{
+        AdminQrCompleteInput, AdminQrResultQuery, AdminQrSignRequestInput, LoginCandidate, LoginKind,
+        login_routes, new_login_challenge, verify_login_signature,
+    };
+    use nodeon::{ApiResponse, api_error};
+    use serde_json::json;
+    use sha2::{Digest, Sha256};
+    use std::sync::Arc;
+    use uuid::Uuid;
+
+    const MERCHANT_LOGIN_SECONDS: i64 = 120;
+    const MERCHANT_SESSION_SECONDS: i64 = 900;
+    /// 浏览器在指定模块的登录页领取的流程 Cookie。
+    pub const FLOW_COOKIE: &str = "__Host-onapp-flow";
+    /// 经营模块原有主机会话 Cookie。
+    pub const SESSION_COOKIE: &str = "__Host-onapp-session";
+
+    /// 工作台地址、已登记域名和机构库范围由经营模块宿主交付。
+    #[derive(Clone)]
+    pub struct MerchantLogin {
+        pub store: onpsql::Store,
+        pub genesis: [u8; 32],
+        pub module: Arc<str>,
+        pub origin: Arc<str>,
+        pub workbench: &'static str,
+    }
+
+    impl MerchantLogin {
+        /// 挂载节点登录路由，其他请求由宿主自己的路由处理。
+        pub fn routes<S: Clone + Send + Sync + 'static>(self) -> Router<S> {
+            login_routes(
+                post(merchant_start),
+                post(merchant_complete),
+                get(merchant_result),
+            )
+            .into_iter()
+            .fold(Router::new(), |router, (path, _, handler)| {
+                router.route(path, handler)
+            })
+            .with_state(self)
+        }
+
+        fn persistence(
+            &self,
+            cid: &str,
+            create: bool,
+        ) -> Result<onpsql::institution::ApplicationStore<'_>, Response> {
+            self.store
+                .application(
+                    cid,
+                    &self.module,
+                    format!("0x{}", hex::encode(self.genesis)),
+                    create,
+                )
+                .map_err(merchant_error)
+        }
+
+        fn flow(&self, headers: &HeaderMap, session: &str, method: Method) -> Result<String, Response> {
+            let origin = headers
+                .get(header::ORIGIN)
+                .and_then(|value| value.to_str().ok());
+            if (method == Method::POST || origin.is_some()) && origin != Some(self.origin.as_ref()) {
+                return Err(api_error(
+                    StatusCode::FORBIDDEN,
+                    1003,
+                    "请求来源不是当前模块",
+                ));
+            }
+            let flow = headers
+                .get_all(header::COOKIE)
+                .iter()
+                .filter_map(|value| value.to_str().ok())
+                .flat_map(|line| line.split(';'))
+                .filter_map(|part| part.trim().split_once('='))
+                .find_map(|(name, value)| (name == FLOW_COOKIE).then_some(value));
+            let flow = flow
+                .and_then(|value| Uuid::parse_str(value).ok())
+                .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "请从当前模块登录页发起登录"))?;
+            if session.is_empty()
+                || session.len() > 80
+                || !session
+                    .bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b == b'-')
+            {
+                return Err(api_error(StatusCode::BAD_REQUEST, 1001, "登录会话标识无效"));
+            }
+            Ok(format!("{flow}:{session}"))
+        }
+
+        async fn require_manager(&self, cid: &str, wallet: &str) -> Result<(), Response> {
+            let head = nodeon::chain_runtime::FinalizedChainView::connect()
+                .await
+                .map_err(merchant_error)?;
+            if head.genesis() != self.genesis {
+                return Err(merchant_error("节点创世链已改变"));
+            }
+            if !nodeon::institutions::application_manager(cid, wallet, &head)
+                .await
+                .map_err(merchant_error)?
+            {
+                return Err(api_error(
+                    StatusCode::FORBIDDEN,
+                    1003,
+                    "该钱包没有所选机构的现行主机管理岗位",
+                ));
+            }
+            Ok(())
+        }
+    }
+
+    fn merchant_error(error: impl ToString) -> Response {
+        api_error(StatusCode::BAD_REQUEST, 1001, &error.to_string())
+    }
+
+    async fn merchant_start(
+        State(auth): State<MerchantLogin>,
+        headers: HeaderMap,
+        Json(input): Json<AdminQrSignRequestInput>,
+    ) -> Result<Response, Response> {
+        let session = input
+            .session_id
+            .as_deref()
+            .ok_or_else(|| merchant_error("缺少登录会话标识"))?;
+        let flow = auth.flow(&headers, session, Method::POST)?;
+        if input.origin.as_deref() != Some(auth.origin.as_ref()) {
+            return Err(api_error(
+                StatusCode::FORBIDDEN,
+                1003,
+                "请求来源不是当前模块",
+            ));
+        }
+        let wallet = nodeon::qr::parse_account_id_code(&input.identity_qr).map_err(merchant_error)?;
+        let verified = nodeon::authentication::personal::verify_wallet(&wallet).await?;
+        if input.module.is_some() {
+            return Err(merchant_error("经营入口不接受其他目标模块"));
+        }
+        if verified.identity.genesis_hash != format!("0x{}", hex::encode(auth.genesis)) {
+            return Err(merchant_error("节点创世链已改变"));
+        }
+        let names: std::collections::BTreeMap<_, _> = verified
+            .chain_memberships()
+            .await
+            .map_err(merchant_error)?
+            .into_iter()
+            .filter(|entry| {
+                nodeon::institutions::is_application_manager_role(&entry.role_code)
+                    && nodeon::chain_runtime::identity_from_binding_parts(
+                        genesis::cid::code::institution_code_text(&entry.institution_code)
+                            .unwrap_or(""),
+                        Some(&entry.cid_number),
+                    )
+                    .is_ok_and(|identity| identity.entity_pallets.contains(&entry.owner))
+            })
+            .map(|entry| (entry.cid_number, entry.short_name))
+            .collect();
+        let institutions = names.keys().cloned().collect::<Vec<_>>();
+        let candidates: Vec<_> = institutions
+            .iter()
+            .map(|cid| LoginCandidate {
+                cid: cid.clone(),
+                kind: LoginKind::Institution,
+                name: names.get(cid).cloned(),
+            })
+            .collect();
+        let cid = match select_merchant_institution(&institutions, input.candidate_cid.as_deref())? {
+            Some(cid) => cid,
+            None => {
+                return Ok(Json(ApiResponse {
+                    code: 0,
+                    message: "ok".into(),
+                    data: json!({ "candidates": candidates }),
+                })
+                .into_response());
+            }
+        };
+        let now = Utc::now().timestamp();
+        let expires = now + MERCHANT_LOGIN_SECONDS;
+        let (id, wire) =
+            new_login_challenge(&auth.origin, &wallet, now, expires).map_err(merchant_error)?;
+        auth.persistence(cid, true)?
+            .put_challenge(&id, &flow, cid, &wallet, now, expires)
+            .map_err(merchant_error)?;
+        Ok(Json(ApiResponse {
+            code: 0,
+            message: "ok".into(),
+            data: json!({
+                "candidates": [{"cid": cid, "kind": "institution", "name": names.get(cid)}],
+                "challengeId": id, "sessionId": input.session_id,
+                "loginQrPayload": wire, "expiresAt": expires,
+            }),
+        })
+        .into_response())
+    }
+
+    fn select_merchant_institution<'a>(
+        eligible: &'a [String],
+        selected: Option<&str>,
+    ) -> Result<Option<&'a str>, Response> {
+        match (selected, eligible) {
+            (None, []) => {}
+            (None, [only]) => return Ok(Some(only)),
+            (None, _) => return Ok(None),
+            (Some(selected), _) => {
+                if let Some(cid) = eligible.iter().find(|cid| cid.as_str() == selected) {
+                    return Ok(Some(cid));
+                }
+            }
+        }
+        Err(api_error(
+            StatusCode::FORBIDDEN,
+            1003,
+            "该钱包没有所选机构的现行主机管理岗位",
+        ))
+    }
+
+    async fn merchant_complete(
+        State(auth): State<MerchantLogin>,
+        headers: HeaderMap,
+        Json(input): Json<AdminQrCompleteInput>,
+    ) -> Result<Response, Response> {
+        let flow = auth.flow(&headers, &input.session_id, Method::POST)?;
+        Uuid::parse_str(&input.challenge_id).map_err(merchant_error)?;
+        let (cid, wallet, expires) = auth
+            .persistence(&input.candidate_cid, false)?
+            .challenge(&input.challenge_id, &flow)
+            .map_err(merchant_error)?;
+        let raw = input
+            .response
+            .as_deref()
+            .ok_or_else(|| merchant_error("缺少完整签名响应"))?;
+        let response = nodeon::qr::parse_sign_response(raw).map_err(merchant_error)?;
+        let now = Utc::now().timestamp();
+        if input.module.is_some()
+            || input.candidate_cid != cid
+            || input.account_id != wallet
+            || response.id.as_deref() != Some(input.challenge_id.as_str())
+            || response.expires_at != Some(expires)
+            || expires <= now
+            || response.body.account_id != wallet
+        {
+            return Err(merchant_error("登录签名与请求不匹配或已过期"));
+        }
+        if !verify_login_signature(
+            &wallet,
+            &input.challenge_id,
+            &auth.origin,
+            expires,
+            &response.body.signature,
+        ) {
+            return Err(api_error(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                2004,
+                "登录签名无效",
+            ));
+        }
+        auth.require_manager(&cid, &wallet).await?;
+        let token = format!("{cid}.{}", Uuid::new_v4().simple());
+        let digest = hex::encode(Sha256::digest(token.as_bytes()));
+        auth.persistence(&cid, false)?
+            .redeem_challenge(
+                &input.challenge_id,
+                &flow,
+                &digest,
+                Utc::now().timestamp(),
+                now + MERCHANT_SESSION_SECONDS,
+            )
+            .map_err(merchant_error)?;
+        let cookie = format!(
+            "{SESSION_COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={MERCHANT_SESSION_SECONDS}"
+        );
+        Ok((
+            [(header::SET_COOKIE, cookie)],
+            Json(ApiResponse {
+                code: 0,
+                message: "ok".into(),
+                data: json!({"status":"SUCCESS","path":auth.workbench}),
+            }),
+        )
+            .into_response())
+    }
+
+    async fn merchant_result(
+        State(auth): State<MerchantLogin>,
+        headers: HeaderMap,
+        Query(query): Query<AdminQrResultQuery>,
+    ) -> Result<Response, Response> {
+        let flow = auth.flow(&headers, &query.session_id, Method::GET)?;
+        Uuid::parse_str(&query.challenge_id).map_err(merchant_error)?;
+        let (_, _, expires) = auth
+            .persistence(
+                query
+                    .candidate_cid
+                    .as_deref()
+                    .ok_or_else(|| merchant_error("缺少登录主体"))?,
+                false,
+            )?
+            .challenge(&query.challenge_id, &flow)
+            .map_err(|_| api_error(StatusCode::NOT_FOUND, 1004, "登录请求不存在"))?;
+        let status = if expires <= Utc::now().timestamp() {
+            "EXPIRED"
+        } else {
+            "PENDING"
+        };
+        Ok(Json(ApiResponse {
+            code: 0,
+            message: "ok".into(),
+            data: json!({"status":status}),
+        })
+        .into_response())
+    }
+
+    #[cfg(test)]
+    mod tests {
+        merchant_tests!(login);
     }
 }

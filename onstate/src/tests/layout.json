@@ -36,6 +36,7 @@
     ],
     "src": [
       "frontend",
+
       "tests"
     ]
   },
@@ -45,13 +46,15 @@
     "courtyard/src/appointments.rs",
     "courtyard/frontend/package.json",
     "courtyard/frontend/package-lock.json",
-    "courtyard/frontend/tsconfig.json",
+    "courtyard/tsconfig.json",
+    "courtyard/tests/appointments.tsx",
     "courtyard/tests/appointment-flow.json",
     "courtyard/tests/appointments.rs",
     "courtyard/tests/routes.json",
     "judicial/Cargo.toml",
     "judicial/frontend/.npmrc",
-    "judicial/frontend/workspace.test.tsx",
+    "judicial/tests/workspace.tsx",
+    "judicial/tsconfig.json",
     "judicial/frontend/workspace.tsx",
     "judicial/frontend/package-lock.json",
     "judicial/frontend/package.json",
@@ -249,7 +252,7 @@
     "ModuleCatalog": "../node/on/src/modules.rs"
   },
   "retiredPatterns": [
-    "prepare_register_institution_roles|PrepareRegisterInstitutionRolesInput|INSTITUTION_REGISTER_ROLES|/api/admin/institution/roles/register/prepare",
+    "prepare_register_institution_roles|PrepareRegisterInstitutionRolesInput|INSTITUTION_REGISTER_ROLES|/api/node/institutions/roles/register/prepare",
     "(?:onstate/(?:backend|frontend)|on(?:app|state)/(?:platform|src/src))(?:/|\\b)",
     "onstate/Cargo\\.toml",
     "crates/protocol/registry\\.json",
@@ -364,8 +367,8 @@
     "for_each_chain_institution_account"
   ],
   "uploadRoutes": [
-    "/api/institutions/{cid_number}/docs",
-    "/api/admin/citizens/{cid_number}/documents"
+    "/api/onstate/registry/institutions/{cid_number}/docs",
+    "/api/onstate/registry/citizens/{cid_number}/documents"
   ],
   "rootFiles": [],
   "moduleTargets": {
@@ -404,7 +407,8 @@
   },
   "packageRoots": {
     "courtyard": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "tsconfig.json"
     ],
     "courtyard/src": [
       "appointments.rs",
@@ -413,59 +417,58 @@
     "courtyard/tests": [
       "appointment-flow.json",
       "appointments.rs",
+      "appointments.tsx",
       "routes.json"
     ],
     "courtyard/frontend": [
-      "appointments.test.tsx",
       "appointments.tsx",
       "package-lock.json",
       "package.json",
-      "tsconfig.json",
       "workspace.tsx"
     ],
     "registry": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "tsconfig.json"
     ],
     "legislation": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "tsconfig.json"
     ],
     "judicial": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "tsconfig.json"
     ],
     "src/frontend": [
       ".npmrc",
-      "access.ts",
-      "accounts.test.tsx",
-      "auth.test.tsx",
-      "codes.test.tsx",
-      "config.test.ts",
-      "docs.tsx",
       "index.html",
       "index.ts",
       "main.tsx",
-      "modules.test.ts",
       "modules.ts",
-      "orgs.test.tsx",
       "package-lock.json",
       "package.json",
       "testing.ts",
       "tsconfig.base.json",
-      "tsconfig.json",
-      "workspace.test.tsx",
       "workspace.tsx"
     ],
     "registry/frontend": [
       ".npmrc",
       "address.tsx",
-      "citizens.test.tsx",
       "citizens.tsx",
-      "orgs.test.ts",
       "orgs.tsx",
       "package-lock.json",
       "package.json",
       "regions.tsx",
-      "tsconfig.json",
-      "workspace.test.tsx",
+      "workspace.tsx"
+    ],
+    "registry/tests": [
+      "capabilities.json",
+      "citizens.rs",
+      "citizens.tsx",
+      "orgs.rs",
+      "orgs.ts",
+      "projection.rs",
+      "routes.json",
+      "workspace.rs",
       "workspace.tsx"
     ],
     "legislation/frontend": [
@@ -474,29 +477,24 @@
       "laws.tsx",
       "package-lock.json",
       "package.json",
-      "proposals.test.ts",
-      "proposals.tsx",
-      "tsconfig.json"
+      "proposals.tsx"
     ],
     "judicial/frontend": [
       ".npmrc",
       "package-lock.json",
       "package.json",
-      "tsconfig.json",
-      "workspace.test.tsx",
       "workspace.tsx"
     ],
     "citizenpay": [
-      "Cargo.toml"
+      "Cargo.toml",
+      "tsconfig.json"
     ],
     "citizenpay/frontend": [
       ".npmrc",
       "package-lock.json",
       "package.json",
-      "panel.test.tsx",
       "panel.tsx",
-      "receipts.tsx",
-      "tsconfig.json"
+      "receipts.tsx"
     ],
     "registry/src": [
       "citizens.rs",
@@ -525,9 +523,47 @@
     "src": [
       "Cargo.toml",
       "client.rs",
-      "docs.rs",
       "http.rs",
-      "main.rs"
+      "main.rs",
+      "tsconfig.json"
+    ],
+    "src/tests": [
+      "accounts.tsx",
+      "auth.tsx",
+      "client.rs",
+      "codes.tsx",
+      "config.ts",
+      "layout.json",
+      "modules.ts",
+      "orgs.tsx",
+      "routes.json",
+      "structure.mjs",
+      "workspace.tsx"
+    ],
+    "legislation/tests": [
+      "budget.rs",
+      "capabilities.json",
+      "display.rs",
+      "laws.rs",
+      "personnel.rs",
+      "proposals.rs",
+      "proposals.ts",
+      "routes.json",
+      "workspace.rs"
+    ],
+    "judicial/tests": [
+      "capabilities.json",
+      "workspace.rs",
+      "workspace.tsx"
+    ],
+    "citizenpay/tests": [
+      "access.rs",
+      "capabilities.json",
+      "chain.rs",
+      "module.rs",
+      "panel.tsx",
+      "receipts.rs",
+      "routes.json"
     ]
   },
   "shared": {
@@ -537,11 +573,12 @@
       "auth.rs",
       "cid.rs",
       "http.rs",
-      "indexer.rs",
       "lib.rs",
       "modules.rs",
-      "offbank.rs",
+      "on.rs",
+      "onapp.rs",
       "onauth.rs",
+      "onstate.rs",
       "orgs.rs",
       "permission.rs",
       "qr.rs",
@@ -555,13 +592,14 @@
       "auth.rs",
       "capabilities.json",
       "codes.rs",
+      "dns.json",
       "fixtures.rs",
       "http.rs",
-      "indexer.rs",
       "modules.rs",
-      "offbank.rs",
+      "onapp.rs",
       "orgs.rs",
       "permission.rs",
+      "platform.rs",
       "qr.rs",
       "query.rs",
       "security.rs",
@@ -572,22 +610,23 @@
       "auth.tsx",
       "codes.tsx",
       "controls.tsx",
-      "exchange.tsx",
       "http.ts",
-      "localRoles.tsx",
       "login.tsx",
       "orgs.tsx",
       "qr.tsx",
+      "signing.tsx",
       "tsconfig.json"
     ]
   },
   "appHostFiles": [
     "Cargo.toml",
     "main.rs",
+
     "modules.rs",
     "self.rs",
     "session.rs",
     "staff.rs",
+    "tsconfig.json",
     "web.rs"
   ]
 }

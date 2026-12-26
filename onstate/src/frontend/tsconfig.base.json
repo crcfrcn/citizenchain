@@ -43,18 +43,6 @@
       "@citizenchain/onstate-platform/authentication/usePasskey": [
         "./index.ts"
       ],
-      "@citizenchain/onstate-platform/authorization/registryTier": [
-        "./access.ts"
-      ],
-      "@citizenchain/onstate-platform/authorization/useScope": [
-        "./access.ts"
-      ],
-      "@citizenchain/onstate-platform/codes/api": [
-        "./index.ts"
-      ],
-      "@citizenchain/onstate-platform/codes/cache": [
-        "./index.ts"
-      ],
       "@citizenchain/onstate-platform/codes/cc58": [
         "./index.ts"
       ],
@@ -72,9 +60,6 @@
       ],
       "@citizenchain/onstate-platform/controls/notice": [
         "./index.ts"
-      ],
-      "@citizenchain/onstate-platform/documents/Library": [
-        "./docs.tsx"
       ],
       "@citizenchain/onstate-platform/http": [
         "./index.ts"
@@ -95,7 +80,10 @@
         "./index.ts"
       ],
       "@citizenchain/onstate-platform/institutions/RolesView": [
-        "./index.ts"
+        "./workspace.tsx"
+      ],
+      "@citizenchain/onstate-platform/institutions/onstatePolicy": [
+        "./workspace.tsx"
       ],
       "@citizenchain/onstate-platform/institutions/api": [
         "./index.ts"
@@ -156,6 +144,9 @@
       ],
       "react/*": [
         "./node_modules/@types/react/*"
+      ],
+      "vitest": [
+        "./node_modules/vitest/dist/index.d.ts"
       ]
     }
   }

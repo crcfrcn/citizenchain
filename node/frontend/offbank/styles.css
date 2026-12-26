@@ -37,9 +37,10 @@
 .balance { font-size: 16px; font-weight: 600; margin: 4px 0; }
 .countdown { color: #fbbf24; font-size: 13px; }
 
-/* 标题栏跨越整个弹窗，内容单独滚动并共用左右留白。 */
-.offbank-registration-dialog {
-  width: min(730px, calc(100vw - 32px));
+/* 专用弹窗样式优先于后加载的通用钱包样式。标题栏跨越整个弹窗。 */
+.wallet-manager-modal.offbank-registration-dialog {
+  box-sizing: border-box;
+  width: min(650px, calc(100vw - 32px));
   min-width: 0;
   padding: 0;
   margin: auto;
@@ -49,7 +50,7 @@
 .offbank-registration-dialog:not([open]) { display: none; }
 .offbank-registration-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
 .offbank-registration-body { padding: 12px var(--offbank-dialog-gutter) 18px; }
-.offbank-registration-header {
+.wallet-manager-header.offbank-registration-header {
   flex: none;
   align-items: center;
   padding: 10px var(--offbank-dialog-gutter);
@@ -57,7 +58,15 @@
   border-bottom: 1px solid var(--border);
   background: var(--bg-app);
 }
-.offbank-registration-header h3 { color: var(--text-primary); font-size: 19px; font-weight: 650; transform: none; }
+/* 标题行高决定标题栏内容区的高度，上下各留 10px，较矮的按钮按标题中线居中。 */
+.wallet-manager-header.offbank-registration-header h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 19px;
+  font-weight: 650;
+  line-height: 28px;
+  transform: none;
+}
 .offbank-registration-header > button,
 .offbank-registration-header > .primary-button {
   box-sizing: border-box;

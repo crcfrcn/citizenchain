@@ -128,7 +128,7 @@ impl OffbankRpcImpl {
             let digest = offbank::batch_item::approval_hash::<runtime::Runtime>(
                 self.ledger.genesis, nonce, &self.ledger.offbank, &user, amount, &saved);
             if saved.signer != self.operator.signer || saved.actor_role_code != self.operator.role ||
-                !nodeon::offbank::verify(&saved.signer,&digest,&saved.signature) {
+                !onapp_offbank::operations::settlement::verify(&saved.signer,&digest,&saved.signature) {
                 return Err("原确认待核对".into());
             }
             return Ok((outer,bytes));
@@ -646,7 +646,8 @@ impl OffbankRpcImpl {
     }
 }
 
-use crate::ledger::{Delivery,offbank_text,wire};
+use crate::ledger::{Delivery,offbank_text};
+use onapp_offbank::operations::settlement::wire;
 use offbank::InstitutionCidNumber as OffbankId;
 use sp_core::H256;
 

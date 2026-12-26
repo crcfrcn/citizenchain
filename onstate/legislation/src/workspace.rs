@@ -19,7 +19,7 @@ pub(crate) use proposals::{category, chain_read_proposal, handler, model};
 
 /// 大屏只读看板(Phase 3)——本节点机构名册 × 活跃提案 × 逐席投票聚合,免登录只读。 / Large-screen read-only board (Phase 3) - this node institutional roster × active proposal × seat-by-seat voting aggregation, no login-only read-only.
 pub(crate) mod display;
-/// 立法与表决 HTTP handler(/api/legislation/* 发起/表决/读法律/读提案)。 / Legislation and voting HTTP handler (/api/legislation/* initiate/ vote/read the law/read the proposal).
+/// 立法与表决 HTTP handler(/api/onstate/legislation/* 发起/表决/读法律/读提案)。 / Legislation and voting HTTP handler (/api/onstate/legislation/* initiate/ vote/read the law/read the proposal).
 
 /// 法律案——章节条款提案 + 院内/两院表决 + 签署的链交互编码器(Phase 1)。 / Legal case - chapter clause proposal + court/two court voting + signed chain interactive encoder (Phase 1).
 #[path = "laws.rs"]
@@ -92,50 +92,50 @@ mod module {
         fn routes(&self) -> Vec<ModuleRoute> {
             vec![
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/legislation/proposable",
+                    "institution",
+                    "/api/onstate/legislation/proposable",
                     &["GET"],
                     get(crate::handler::list_proposable),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/legislation/propose",
+                    "institution",
+                    "/api/onstate/legislation/propose",
                     &["POST"],
                     post(crate::handler::propose_legislation),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/legislation/representative-vote",
+                    "institution",
+                    "/api/onstate/legislation/representative-vote",
                     &["POST"],
                     post(crate::handler::cast_representative_vote),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/legislation/laws",
+                    "institution",
+                    "/api/onstate/legislation/laws",
                     &["GET"],
                     get(crate::handler::list_laws),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/legislation/laws/mine",
+                    "institution",
+                    "/api/onstate/legislation/laws/mine",
                     &["GET"],
                     get(crate::handler::list_my_laws),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/legislation/laws/{law_id}",
+                    "institution",
+                    "/api/onstate/legislation/laws/{law_id}",
                     &["GET"],
                     get(crate::handler::law),
                 ),
                 modules::model::ModuleRoute::new(
-                    "admin",
-                    "/api/legislation/proposals/{proposal_id}",
+                    "institution",
+                    "/api/onstate/legislation/proposals/{proposal_id}",
                     &["GET"],
                     get(crate::handler::get_proposal_state),
                 ),
                 modules::model::ModuleRoute::new(
                     "public",
-                    "/api/public/legislation/display/board",
+                    "/api/onstate/legislation/display/board",
                     &["GET"],
                     get(crate::display::handler::display_board),
                 ),
@@ -217,5 +217,5 @@ fn local_module() -> Option<Arc<dyn modules::model::ModuleBusiness>> {
     Some(Arc::new(module::Module::default()))
 }
 fn main() {
-    nodeon::serve_modules(local_module(), Vec::new);
+    onstate::serve_modules(local_module(), Vec::new);
 }

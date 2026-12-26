@@ -207,3 +207,64 @@ fn payout_runtime_event_matches_full_scale_golden() {
     assert_eq!(receipt.recipient_account_id, [3; 32]);
     assert_eq!((receipt.amount, receipt.fee, receipt.block_number), (500, 10, 8));
 }
+
+macro_rules! submission_tests {
+    () => {
+        use codec::Encode;
+
+        #[test]
+        fn citizenpay_payout_event_golden_rejects_prefix_trailing_and_changed_fields() {
+            use subxt::events::Phase::ApplyExtrinsic;
+            let expected = ([1u8; 32], [2u8; 32], ([3u8; 32], 500u128, 10u128, 8u32));
+            // 来源、编号、收款地址各 32 字节，本金和费用各 16 字节，执行高度 4 字节。
+            let mut golden = [0u8; 132];
+            golden[..32].fill(1);
+            golden[32..64].fill(2);
+            golden[64..96].fill(3);
+            golden[96..98].copy_from_slice(&[0xf4, 0x01]);
+            golden[112] = 10;
+            golden[128] = 8;
+            assert_eq!(expected.encode(), golden);
+            let verify = |bytes: &[u8]| {
+                let mut check = super::PayoutCheck::default();
+                check.observe(3, &expected, ApplyExtrinsic(3), "CitizenPay", "PayoutExecuted", bytes)
+                    && check.observe(3, &expected, ApplyExtrinsic(3), "System", "ExtrinsicSuccess", &[])
+                    && check.confirmed()
+            };
+            assert!(verify(&golden));
+            for offset in [0, 32, 64, 96, 112, 128] {
+                let mut changed = golden;
+                changed[offset] ^= 1;
+                assert!(!verify(&changed));
+            }
+            for end in [0, 64, 96, 131] { assert!(!verify(&golden[..end])); }
+            assert!(!verify(&[golden.as_slice(), &[0]].concat()));
+        }
+
+        #[test]
+        fn citizenpay_payout_requires_one_success_in_the_original_phase() {
+            use subxt::events::Phase::ApplyExtrinsic;
+            let expected = ([1u8; 32], [2u8; 32], ([3u8; 32], 500u128, 10u128, 8u32));
+            let paid = |check: &mut super::PayoutCheck, tx| check.observe(3, &expected,
+                ApplyExtrinsic(tx), "CitizenPay", "PayoutExecuted", &expected.encode());
+            let outcome = |check: &mut super::PayoutCheck, tx, name| check.observe(3, &expected,
+                ApplyExtrinsic(tx), "System", name, &[]);
+            let mut state = super::PayoutCheck::default();
+            assert!(paid(&mut state, 4));
+            assert!(outcome(&mut state, 3, "ExtrinsicSuccess"));
+            assert!(!state.confirmed());
+            let mut state = super::PayoutCheck::default();
+            assert!(paid(&mut state, 3));
+            assert!(outcome(&mut state, 4, "ExtrinsicSuccess"));
+            assert!(!state.confirmed());
+            let mut state = super::PayoutCheck::default();
+            assert!(paid(&mut state, 3));
+            assert!(!paid(&mut state, 3));
+            assert!(!outcome(&mut state, 3, "ExtrinsicFailed"));
+            let mut state = super::PayoutCheck::default();
+            assert!(paid(&mut state, 3));
+            assert!(outcome(&mut state, 3, "ExtrinsicSuccess"));
+            assert!(!outcome(&mut state, 3, "ExtrinsicSuccess"));
+        }
+    };
+}

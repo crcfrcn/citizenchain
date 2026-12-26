@@ -1,4 +1,4 @@
-//! 注册局公民资料库入口；机构资料库由平台 documents 功能拥有。 / The entrance of the citizen database of the registry; the institutional database is owned by the documents function of the platform.
+//! 注册局档案。公民证件与机构资料按各自的主体、辖区和授权规则处理。
 pub(crate) mod handler {
     //! 公民证件资料库，保持原有接口、鉴权和文件访问行为。 / The citizen certificate database maintains the original interface, authentication and document access behavior.
     #![allow(clippy::result_large_err)]
@@ -188,8 +188,8 @@ pub(crate) mod handler {
         auth_ctx: &nodeon::authentication::login::AdminAuthContext,
         cid_number: &str,
     ) -> Result<CitizenRecord, axum::response::Response> {
-        nodeon::authorization::rules::ensure_registry_admin(auth_ctx)?;
-        let scope = nodeon::authorization::get_visible_scope(auth_ctx);
+        onstate::access::ensure_registry_business(auth_ctx)?;
+        let scope = onstate::access::registry_business_scope(auth_ctx);
         if !scope.can_write {
             return Err(api_error(
                 StatusCode::FORBIDDEN,
@@ -549,216 +549,7 @@ pub(crate) mod handler {
     #[cfg(test)]
     #[allow(clippy::unwrap_used)]
     mod tests {
-        use onpsql::db::SqlConnection;
-        use super::*;
-        use axum::{Extension, Router, body::to_bytes, http::Request};
-        use nodeon::{institutions::IsolatedTestDb, modules::model::ModuleBusiness};
-        use tower::ServiceExt;
-
-        #[tokio::test]
-        #[ignore = "由控制台提供隔离 PostgreSQL 和临时文件目录"]
-        async fn citizen_photo_round_trip() {
-            let sandbox = IsolatedTestDb::new();
-            let root = PathBuf::from(std::env::var_os("CITIZENCHAIN_WORK_DIR").unwrap())
-                .join(Uuid::new_v4().to_string());
-            std::fs::create_dir(&root).unwrap();
-            let cid = nodeon::testing::person_for("CTZN", "registry-photo-fixture");
-            let institution = format!(
-                "GD001-CREG{}-000000001-2026",
-                genesis::cid::number::checksum_char_m1("GD001CREG0000000012026", false),
-            );
-            let institution_for_db = institution.clone();
-            let (_, city_name, _) = nodeon::cid::china::area_name_by_codes("GD", Some("001"), None).unwrap();
-            let person = nodeon::testing::person_cid();
-            let account = format!("0x{}", "51".repeat(32));
-            let token = "registry-photo-fixture-session";
-            let cid_for_db = cid.clone();
-            let account_for_db = account.clone();
-            sandbox.db.with_client(move |conn| {
-                let now = Utc::now();
-                let institution = institution_for_db.as_str();
-                let binding = authentication::login::NodeInstitutionBinding {
-                    binding_id: "photo-fixture-binding".into(),
-                    candidate_id: "photo-fixture-candidate".into(),
-                    institution_code: "CREG".into(),
-                    institution_cid_number: institution.into(),
-                    bound_account_id: account_for_db.clone(),
-                    bound_at: now,
-                    status: "ACTIVE".into(),
-                };
-                authentication::repo::upsert_active_node_binding_conn(conn, &binding)?;
-                let expires = now + chrono::Duration::minutes(10);
-                let session = serde_json::json!({
-                    "walletEpoch":"1","personCid":person,"accountId":account_for_db,
-                    "institutionCode":"CREG","institutionCidNumber":institution,"adminLevel":"CITY",
-                    "familyName":"测","givenName":"试","capabilities":modules::capability::EMPTY,
-                    "workspace":{"workspace_kind":"registry","workspace_title":"fixture",
-                        "workspace_sections":[],"workspace_modules":[]},
-                    "setupRequired":false,"expiresAt":expires.timestamp_millis(),
-                    "lastActiveAt":now.timestamp_millis()
-                });
-                let token_hash = hex::encode(Sha256::digest(token.as_bytes()));
-                conn.write_rows(nodeon::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_INSERT,
-                    &[&token_hash, &session]).map_err(|e| e.to_string())?;
-                for assertion in ["photo-upload", "photo-delete", "photo-write-failure"] {
-                    conn.write_rows(
-                        nodeon::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_INSERT_2,
-                        &[&assertion,&person,&account_for_db,&institution,&expires],
-                    ).map_err(|e| e.to_string())?;
-                }
-                conn.write_rows(
-                    nodeon::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_INSERT_3,
-                    &[&cid_for_db,&account_for_db],
-                ).map_err(|e| e.to_string())?;
-                Ok(())
-            }).unwrap();
-
-            // 调用实际登记的资料路由，隔离会话与断言代替外部链登录。 / Exercise the registered document routes with an isolated session and assertion in place of external chain login.
-            let module = Arc::new(crate::module::Module::default());
-            let mut router = Router::new();
-            for route in module.routes().into_iter().filter(|route| {
-                route.description.path.starts_with("/api/admin/citizens/{cid_number}/documents")
-            }) {
-                router = router.route(&route.description.path, route.handler);
-            }
-            let router = router.layer(Extension(root.clone()))
-                .with_state(nodeon::testing::state_for(sandbox.db.clone(), module));
-            use crate::citizens::chain_identity::TEST_CITIZEN_REGISTRAR;
-            use nodeon::chain_identity::{FinalizedCidStatus, FinalizedCitizenIdentity};
-            let snapshot = FinalizedCitizenIdentity {
-                genesis_hash: [0; 32],
-                finalized_block_hash: [0; 32],
-                finalized_block_number: 1,
-                chain_now_seconds: 0,
-                cid_status: FinalizedCidStatus::Active,
-                registrar_cid_number: Some(institution.as_bytes().to_vec()),
-                commitment: None,
-                residence_province_code: b"GD".to_vec(),
-                residence_city_code: b"001".to_vec(),
-                account_id: None,
-                backups: None,
-                identity_version: 0,
-                supports_real_name: true,
-                real_name: None,
-                voting: None,
-                candidate: None,
-            };
-            let context = authentication::login::AdminAuthContext {
-                private_application: false,
-                wallet_epoch: "1".into(),
-                person_cid: nodeon::testing::person_cid(),
-                account_id: account,
-                institution_cid_number: institution,
-                institution_code: "CREG".into(),
-                admin_level: Some("CITY".into()),
-                roles: vec![authentication::login::AdminRole {
-                    code: "CITY_REGISTRY_COMMISSIONER".into(),
-                    province: Some("广东省".into()),
-                    city: city_name.map(str::to_owned),
-                    town: None,
-                }],
-                family_name: "测".into(),
-                given_name: "试".into(),
-                scope_province_name: Some("广东省".into()),
-                scope_city_name: city_name.map(str::to_owned),
-                scope_town_name: None,
-                short_name: None,
-            };
-            let scenario = TEST_CITIZEN_REGISTRAR.scope((cid.clone(), snapshot.clone()), async {
-                let path = format!("/api/admin/citizens/{cid}/documents");
-                let photo = hex::decode(concat!(
-                    "89504e470d0a1a0a0000000d4948445200000001000000010804000000b51c0c02",
-                    "0000000b4944415478da63fcff1f0003030200ee7e6cf70000000049454e44ae426082",
-                )).unwrap();
-                let upload = |field: &str, assertion: Option<&str>| {
-                    let mut builder = Request::builder().method("POST").uri(&path)
-                        .header("authorization", format!("Bearer {token}"))
-                        .header("content-type", "multipart/form-data; boundary=photo-fixture");
-                    if let Some(assertion) = assertion {
-                        builder = builder.header("x-passkey-assertion", assertion);
-                    }
-                    let mut body = b"--photo-fixture\r\nContent-Disposition: form-data; name=\"file\"; filename=\"photo.png\"\r\nContent-Type: image/png\r\n\r\n".to_vec();
-                    body.extend_from_slice(&photo);
-                    body.extend_from_slice(format!(
-                        "\r\n--photo-fixture\r\nContent-Disposition: form-data; name=\"{field}\"\r\n\r\n证件照片\r\n--photo-fixture--\r\n"
-                    ).as_bytes());
-                    builder.body(Body::from(body)).unwrap()
-                };
-                for (field, assertion, status) in [
-                    ("documentType", Some("photo-upload"), StatusCode::BAD_REQUEST),
-                    ("document_type", None, StatusCode::FORBIDDEN),
-                ] {
-                    let response = router.clone().oneshot(upload(field, assertion)).await.unwrap();
-                    assert_eq!(response.status(), status);
-                    assert!(std::fs::read_dir(&root).unwrap().next().is_none());
-                }
-                let response = router.clone().oneshot(upload("document_type", Some("photo-upload"))).await.unwrap();
-                let status = response.status();
-                let uploaded: serde_json::Value = serde_json::from_slice(
-                    &to_bytes(response.into_body(), 16_384).await.unwrap(),
-                ).unwrap();
-                assert_eq!(status, StatusCode::OK, "{uploaded}");
-                let id = uploaded["data"]["id"].as_u64().unwrap();
-                assert_eq!(uploaded["data"]["documentType"], "证件照片");
-                assert_eq!(uploaded["data"]["fileName"], "photo.png");
-                assert_eq!(uploaded["data"]["fileHash"], format!("0x{}", hex::encode(Sha256::digest(&photo))));
-                let stored = sandbox.db.get_citizen_document("GD", &cid, id).unwrap().unwrap();
-                let photo_path = std::path::Path::new(&stored.file_path);
-                assert_eq!(photo_path.parent().unwrap(), root.join("citizen-documents").join(&cid));
-                assert_eq!(std::fs::read(photo_path).unwrap(), photo);
-                assert_eq!(router.clone().oneshot(upload("document_type", Some("photo-upload")))
-                    .await.unwrap().status(), StatusCode::FORBIDDEN);
-
-                let request = |method: &str, uri: &str, assertion: Option<&str>| {
-                    let mut builder = Request::builder().method(method).uri(uri)
-                        .header("authorization", format!("Bearer {token}"));
-                    if let Some(assertion) = assertion {
-                        builder = builder.header("x-passkey-assertion", assertion);
-                    }
-                    builder.body(Body::empty()).unwrap()
-                };
-                let mut foreign = snapshot.clone();
-                foreign.registrar_cid_number = Some(genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes().to_vec());
-                let denied = TEST_CITIZEN_REGISTRAR.scope(
-                    (cid.clone(), foreign),
-                    router.clone().oneshot(request("GET", &path, None)),
-                ).await.unwrap();
-                assert_eq!(denied.status(), StatusCode::FORBIDDEN);
-                let response = router.clone().oneshot(request("GET", &path, None)).await.unwrap();
-                assert_eq!(response.status(), StatusCode::OK);
-                let listing: serde_json::Value = serde_json::from_slice(
-                    &to_bytes(response.into_body(), 16_384).await.unwrap(),
-                ).unwrap();
-                let documents = listing["data"].as_array().unwrap();
-                assert_eq!(documents.len(), 1);
-                for field in ["id", "documentType", "fileName", "fileSize", "fileHash"] {
-                    assert_eq!(documents[0][field], uploaded["data"][field]);
-                }
-                let download = format!("{path}/{id}/download");
-                let response = router.clone().oneshot(request("GET", &download, None)).await.unwrap();
-                assert_eq!(response.status(), StatusCode::OK);
-                assert_eq!(to_bytes(response.into_body(), 4096).await.unwrap().as_ref(), photo.as_slice());
-
-                let file = format!("{path}/{id}");
-                let response = router.clone().oneshot(request("DELETE", &file, Some("photo-delete"))).await.unwrap();
-                assert_eq!(response.status(), StatusCode::OK);
-                assert!(!photo_path.exists());
-                assert!(sandbox.db.list_citizen_documents("GD", &cid).unwrap().is_empty());
-                assert_eq!(router.clone().oneshot(request("GET", &download, None))
-                    .await.unwrap().status(), StatusCode::NOT_FOUND);
-
-                sandbox.db.with_client(|conn| {
-                    conn.execute_batch(nodeon::sql::registry_documents::CITIZEN_PHOTO_ROUND_TRIP_ALTER)
-                        .map_err(|e| e.to_string())
-                }).unwrap();
-                let response = router.oneshot(upload("document_type", Some("photo-write-failure"))).await.unwrap();
-                assert_eq!(response.status(), StatusCode::INTERNAL_SERVER_ERROR);
-                assert!(std::fs::read_dir(photo_path.parent().unwrap()).unwrap().next().is_none());
-                assert!(sandbox.db.list_citizen_documents("GD", &cid).unwrap().is_empty());
-                std::fs::remove_dir_all(root).unwrap();
-            });
-            authentication::login::with_test_admin(token, context, scenario).await;
-        }
+        registry_document_tests!(citizen_docs);
     }
 }
 pub(crate) mod model {
@@ -780,13 +571,8 @@ pub(crate) mod model {
         }
     }
 
-    #[test]
-    fn real_name_documents_depend_on_person_type_and_age() {
-        assert_eq!(required_real_name_documents(false, false), ["护照相片", "出生证明"]);
-        assert_eq!(required_real_name_documents(false, true), ["护照相片", "监护人护照"]);
-        assert_eq!(required_real_name_documents(true, false), ["证件照片"]);
-        assert_eq!(required_real_name_documents(true, true), ["证件照片"]);
-    }
+    #[cfg(test)]
+    registry_document_tests!(document_types);
 
     /// 公民独立资料库文件元数据。 / Civil independent database file metadata.
     ///
@@ -803,5 +589,544 @@ pub(crate) mod model {
         pub(crate) file_hash: String,
         pub(crate) uploader_account_id: String,
         pub(crate) uploaded_at: DateTime<Utc>,
+    }
+}
+
+pub(crate) mod institution {
+    //! 机构档案列表、上传、下载、删除与文件元数据。
+
+    use onpsql::db::SqlConnection;
+    use axum::{
+        body::Body,
+        extract::{Multipart, Path, State},
+        http::{header, HeaderMap, StatusCode},
+        response::IntoResponse,
+        Json,
+    };
+    use chrono::Utc;
+    use uuid::Uuid;
+
+    use crate::authentication::actions::require_admin_security_grant;
+    use crate::authentication::login::require_admin_any;
+    use crate::authentication::operation_auth::AdminActionType;
+    use nodeon::institutions::ensure_institution_visible_to_admin;
+    use crate::response::ApiResponse;
+    use crate::*;
+
+    use chrono::DateTime;
+    use serde::{Deserialize, Serialize};
+
+    /// 机构资料库文档(注册文件/许可证/章程等)。 / Institutional database documents (registration documents/licenses/articles of association, etc.).
+    #[derive(Debug, Clone, Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    #[serde(rename_all = "camelCase")]
+    pub struct InstitutionDocument {
+        /// 自增文档 ID。 / Self-increment document ID.
+        pub id: u64,
+        /// 所属机构 cid_number。 / Affiliated institution cid_number.
+        pub cid_number: String,
+        /// 原始文件名。 / The name of the original file.
+        pub file_name: String,
+        /// 文档类型(公司章程/营业许可证/股东会决议/法人授权书/其他)。 / Document type (articles of association/business license/shareholders' meeting resolution/legal person power of attorney/others).
+        pub doc_type: String,
+        /// 文件大小(字节)。 / File size (bytes).
+        pub file_size: u64,
+        /// 服务端存储路径(相对于 data/documents/)。 / Server-side storage path (relational to data/documents/).
+        pub file_path: String,
+        /// 上传人账户 ID。 / Uploader account ID.
+        pub uploader_account_id: String,
+        pub uploaded_at: DateTime<Utc>,
+    }
+
+    /// 文档类型枚举值。 / Document type enumeration value.
+    pub const VALID_DOC_TYPES: &[&str] =
+        &["公司章程", "营业许可证", "股东会决议", "法人授权书", "其他"];
+    fn list_documents_for_subject(
+        db: &Db,
+        cid_number: &str,
+    ) -> Result<Vec<InstitutionDocument>, String> {
+        let cid_number = cid_number.trim().to_string();
+        db.with_client(move |conn| {
+            let rows = conn
+                .read_rows(
+                    onpsql::db::sql::documents::LIST_DOCUMENTS_FOR_SUBJECT_SELECT,
+                    &[&cid_number],
+                )
+                .map_err(|e| format!("query documents failed: {e}"))?;
+            rows.iter()
+                .map(|row| {
+                    let id: i64 = row.get(0);
+                    let file_size: i64 = row.get(4);
+                    Ok(InstitutionDocument {
+                        id: u64::try_from(id).unwrap_or(0),
+                        cid_number: row.get(1),
+                        file_name: row.get(2),
+                        doc_type: row.get(3),
+                        file_size: u64::try_from(file_size).unwrap_or(0),
+                        file_path: row.get(5),
+                        uploader_account_id: row.get(6),
+                        uploaded_at: row.get(7),
+                    })
+                })
+                .collect()
+        })
+    }
+
+    fn insert_document(db: &Db, doc: &InstitutionDocument) -> Result<InstitutionDocument, String> {
+        let doc = doc.clone();
+        db.with_client(move |conn| {
+            let (province_code, city_code) = Db::scope_codes_from_cid(doc.cid_number.as_str());
+            let file_size = i64::try_from(doc.file_size)
+                .map_err(|_| "document file size too large".to_string())?;
+            let row = conn
+                .read_one(
+                    onpsql::db::sql::documents::INSERT_DOCUMENT_INSERT,
+                    &[
+                        &doc.cid_number,
+                        &province_code,
+                        &city_code,
+                        &doc.file_name,
+                        &doc.doc_type,
+                        &file_size,
+                        &doc.file_path,
+                        &doc.uploader_account_id,
+                        &doc.uploaded_at,
+                    ],
+                )
+                .map_err(|e| format!("insert document failed: {e}"))?;
+            let id: i64 = row.get(0);
+            Ok(InstitutionDocument {
+                id: u64::try_from(id).unwrap_or(0),
+                ..doc
+            })
+        })
+    }
+
+    fn get_document(
+        db: &Db,
+        cid_number: &str,
+        doc_id: u64,
+    ) -> Result<Option<InstitutionDocument>, String> {
+        let cid_number = cid_number.trim().to_string();
+        let doc_id = i64::try_from(doc_id).map_err(|_| "document id too large".to_string())?;
+        db.with_client(move |conn| {
+            let row = conn
+                .read_optional(
+                    onpsql::db::sql::documents::GET_DOCUMENT_SELECT,
+                    &[&cid_number, &doc_id],
+                )
+                .map_err(|e| format!("query document failed: {e}"))?;
+            Ok(row.map(|row| {
+                let id: i64 = row.get(0);
+                let file_size: i64 = row.get(4);
+                InstitutionDocument {
+                    id: u64::try_from(id).unwrap_or(0),
+                    cid_number: row.get(1),
+                    file_name: row.get(2),
+                    doc_type: row.get(3),
+                    file_size: u64::try_from(file_size).unwrap_or(0),
+                    file_path: row.get(5),
+                    uploader_account_id: row.get(6),
+                    uploaded_at: row.get(7),
+                }
+            }))
+        })
+    }
+
+    fn remove_document(db: &Db, cid_number: &str, doc_id: u64) -> Result<bool, String> {
+        let cid_number = cid_number.trim().to_string();
+        let doc_id = i64::try_from(doc_id).map_err(|_| "document id too large".to_string())?;
+        db.with_client(move |conn| {
+            let affected = conn
+                .write_rows(
+                    onpsql::db::sql::documents::DELETE_DOCUMENT_DELETE,
+                    &[&cid_number, &doc_id],
+                )
+                .map_err(|e| format!("delete document failed: {e}"))?;
+            Ok(affected > 0)
+        })
+    }
+
+    pub(crate) async fn list_documents(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Path(cid_number): Path<String>,
+    ) -> impl IntoResponse {
+        let ctx = match require_admin_any(&state, &headers) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        if onstate::access::is_registry_context(&ctx) {
+            if let Err(response) = crate::institutions::registration::require_institution_registrar(&ctx, &cid_number, None).await {
+                return response;
+            }
+        }
+        let Some((inst, _)) = (match state.db.get_institution_with_accounts(&cid_number) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::error!(error = %err, "query institution failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    1004,
+                    "institution query failed",
+                );
+            }
+        }) else {
+            return api_error(StatusCode::NOT_FOUND, 1004, "institution not found");
+        };
+        if let Err(resp) = ensure_institution_visible_to_admin(&inst, &onstate::access::registry_business_scope(&ctx)) {
+            return resp;
+        }
+        let docs = match list_documents_for_subject(&state.db, &cid_number) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::error!(error = %err, "list documents failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    1004,
+                    "documents query failed",
+                );
+            }
+        };
+        Json(ApiResponse {
+            code: 0,
+            message: "ok".to_string(),
+            data: docs,
+        })
+        .into_response()
+    }
+
+    pub(crate) async fn upload_document(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Path(cid_number): Path<String>,
+        mut multipart: Multipart,
+    ) -> impl IntoResponse {
+        let ctx = match require_admin_any(&state, &headers) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        if onstate::access::is_registry_context(&ctx) {
+            if let Err(response) = crate::institutions::registration::require_institution_registrar(&ctx, &cid_number, None).await {
+                return response;
+            }
+        }
+        let Some((inst, _)) = (match state.db.get_institution_with_accounts(&cid_number) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::error!(error = %err, "query institution failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    1004,
+                    "institution query failed",
+                );
+            }
+        }) else {
+            return api_error(StatusCode::NOT_FOUND, 1004, "institution not found");
+        };
+        if let Err(resp) = ensure_institution_visible_to_admin(&inst, &onstate::access::registry_business_scope(&ctx)) {
+            return resp;
+        }
+
+        let mut file_name: Option<String> = None;
+        let mut file_data: Option<Vec<u8>> = None;
+        let mut doc_type: Option<String> = None;
+        loop {
+            let field = match multipart.next_field().await {
+                Ok(Some(field)) => field,
+                Ok(None) => break,
+                Err(error) => return api_error(error.status(), 1001, "资料上传流无效或超过请求体限制"),
+            };
+            let name = field.name().unwrap_or("").to_string();
+            match name.as_str() {
+                "file" => {
+                    file_name = field.file_name().map(|s| s.to_string());
+                    match field.bytes().await {
+                        Ok(bytes) => file_data = Some(bytes.to_vec()),
+                        Err(e) => {
+                            let message = format!("读取文件失败: {e}");
+                            return api_error(e.status(), 1001, message.as_str());
+                        }
+                    }
+                }
+                "doc_type" => match field.text().await {
+                    Ok(text) => doc_type = Some(text.trim().to_string()),
+                    Err(error) => return api_error(error.status(), 1001, "资料类型字段读取失败"),
+                },
+                _ => {}
+            }
+        }
+        let file_name = match file_name.filter(|s| !s.trim().is_empty()) {
+            Some(v) => v,
+            None => return api_error(StatusCode::BAD_REQUEST, 1001, "file is required"),
+        };
+        let file_data = match file_data.filter(|d| !d.is_empty()) {
+            Some(v) => v,
+            None => return api_error(StatusCode::BAD_REQUEST, 1001, "file is empty"),
+        };
+        let doc_type = match doc_type.filter(|s| VALID_DOC_TYPES.contains(&s.as_str())) {
+            Some(v) => v,
+            None => return api_error(StatusCode::BAD_REQUEST, 1001, "invalid doc_type"),
+        };
+        if !nodeon::valid_file_size(file_data.len()) {
+            return api_error(StatusCode::BAD_REQUEST, 1001, "文件大小不能超过 10MB");
+        }
+        if let Err(resp) = require_admin_security_grant(
+            &state,
+            &headers,
+            &ctx,
+            AdminActionType::InstitutionUploadDocument,
+            cid_number.as_str(),
+            None,
+        ) {
+            return resp;
+        }
+
+        let doc_dir = format!("data/documents/{cid_number}");
+        if let Err(e) = std::fs::create_dir_all(&doc_dir) {
+            tracing::error!(error = %e, "create document dir failed");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "create dir failed");
+        }
+        let file_ext = std::path::Path::new(&file_name)
+            .extension()
+            .and_then(|e| e.to_str())
+            .unwrap_or("bin");
+        let stored_name = format!(
+            "{}_{}.{}",
+            Utc::now().format("%Y%m%d%H%M%S"),
+            Uuid::new_v4().as_simple(),
+            file_ext
+        );
+        let stored_path = format!("{doc_dir}/{stored_name}");
+        if let Err(e) = std::fs::write(&stored_path, &file_data) {
+            if let Err(cleanup) = std::fs::remove_file(&stored_path) {
+                if cleanup.kind() != std::io::ErrorKind::NotFound {
+                    tracing::error!(error = %cleanup, "remove partial upload failed");
+                }
+            }
+            tracing::error!(error = %e, "write document file failed");
+            return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "write file failed");
+        }
+        let doc = InstitutionDocument {
+            id: 0,
+            cid_number: cid_number.clone(),
+            file_name,
+            doc_type,
+            file_size: file_data.len() as u64,
+            file_path: stored_path.clone(),
+            uploader_account_id: ctx.account_id.clone(),
+            uploaded_at: Utc::now(),
+        };
+        let doc = match insert_document(&state.db, &doc) {
+            Ok(v) => v,
+            Err(err) => {
+                if let Err(cleanup) = std::fs::remove_file(&stored_path) {
+                    if cleanup.kind() != std::io::ErrorKind::NotFound {
+                        tracing::error!(error = %cleanup, "remove uncommitted upload failed");
+                    }
+                }
+                tracing::error!(error = %err, "insert document failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    1004,
+                    "document write failed",
+                );
+            }
+        };
+        crate::audit_runtime::append_audit_log(
+            &state,
+            "INSTITUTION_DOCUMENT_UPLOAD",
+            &ctx.account_id,
+            Some(cid_number.clone()),
+            serde_json::json!({
+                "cidNumber": cid_number.clone(),
+                "docId": doc.id,
+                "fileName": doc.file_name.clone(),
+                "docType": doc.doc_type.clone(),
+                "fileSize": doc.file_size,
+            }),
+        );
+        Json(ApiResponse {
+            code: 0,
+            message: "ok".to_string(),
+            data: doc,
+        })
+        .into_response()
+    }
+
+    pub(crate) async fn download_document(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Path((cid_number, doc_id)): Path<(String, u64)>,
+    ) -> impl IntoResponse {
+        let ctx = match require_admin_any(&state, &headers) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        if onstate::access::is_registry_context(&ctx) {
+            if let Err(response) = crate::institutions::registration::require_institution_registrar(&ctx, &cid_number, None).await {
+                return response;
+            }
+        }
+        let Some((inst, _)) = (match state.db.get_institution_with_accounts(&cid_number) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::error!(error = %err, "query institution failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    1004,
+                    "institution query failed",
+                );
+            }
+        }) else {
+            return api_error(StatusCode::NOT_FOUND, 1004, "institution not found");
+        };
+        if let Err(resp) = ensure_institution_visible_to_admin(&inst, &onstate::access::registry_business_scope(&ctx)) {
+            return resp;
+        }
+        let doc = match get_document(&state.db, &cid_number, doc_id) {
+            Ok(Some(v)) => v,
+            Ok(None) => return api_error(StatusCode::NOT_FOUND, 1004, "document not found"),
+            Err(err) => {
+                tracing::error!(error = %err, "query document failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    1004,
+                    "document query failed",
+                );
+            }
+        };
+        let data = match std::fs::read(&doc.file_path) {
+            Ok(v) => v,
+            Err(_) => return api_error(StatusCode::NOT_FOUND, 1004, "file not found"),
+        };
+        crate::audit_runtime::append_audit_log(
+            &state,
+            "INSTITUTION_DOCUMENT_DOWNLOAD",
+            &ctx.account_id,
+            Some(cid_number.clone()),
+            serde_json::json!({
+                "cidNumber": cid_number.clone(),
+                "docId": doc.id,
+                "fileName": doc.file_name.clone(),
+                "docType": doc.doc_type.clone(),
+                "fileSize": doc.file_size,
+            }),
+        );
+        let safe_name = doc
+            .file_name
+            .bytes()
+            .map(|b: u8| {
+                if b.is_ascii_alphanumeric() || b == b'.' || b == b'-' || b == b'_' {
+                    b as char
+                } else {
+                    '_'
+                }
+            })
+            .collect::<String>();
+        (
+            [
+                (header::CONTENT_TYPE, "application/octet-stream".to_string()),
+                (
+                    header::CONTENT_DISPOSITION,
+                    format!("attachment; filename=\"{safe_name}\""),
+                ),
+            ],
+            Body::from(data),
+        )
+            .into_response()
+    }
+
+    pub(crate) async fn delete_document(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Path((cid_number, doc_id)): Path<(String, u64)>,
+    ) -> impl IntoResponse {
+        let ctx = match require_admin_any(&state, &headers) {
+            Ok(v) => v,
+            Err(resp) => return resp,
+        };
+        if onstate::access::is_registry_context(&ctx) {
+            if let Err(response) = crate::institutions::registration::require_institution_registrar(&ctx, &cid_number, None).await {
+                return response;
+            }
+        }
+        let Some((inst, _)) = (match state.db.get_institution_with_accounts(&cid_number) {
+            Ok(v) => v,
+            Err(err) => {
+                tracing::error!(error = %err, "query institution failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    1004,
+                    "institution query failed",
+                );
+            }
+        }) else {
+            return api_error(StatusCode::NOT_FOUND, 1004, "institution not found");
+        };
+        if let Err(resp) = ensure_institution_visible_to_admin(&inst, &onstate::access::registry_business_scope(&ctx)) {
+            return resp;
+        }
+        let doc = match get_document(&state.db, &cid_number, doc_id) {
+            Ok(Some(v)) => v,
+            Ok(None) => return api_error(StatusCode::NOT_FOUND, 1004, "document not found"),
+            Err(err) => {
+                tracing::error!(error = %err, "query document failed");
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    1004,
+                    "document query failed",
+                );
+            }
+        };
+        if let Err(resp) = require_admin_security_grant(
+            &state,
+            &headers,
+            &ctx,
+            AdminActionType::InstitutionDeleteDocument,
+            cid_number.as_str(),
+            None,
+        ) {
+            return resp;
+        }
+        if let Err(err) = remove_document(&state.db, &cid_number, doc_id) {
+            tracing::error!(error = %err, "delete document failed");
+            return api_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                1004,
+                "document delete failed",
+            );
+        }
+        let _ = std::fs::remove_file(&doc.file_path);
+        crate::audit_runtime::append_audit_log(
+            &state,
+            "INSTITUTION_DOCUMENT_DELETE",
+            &ctx.account_id,
+            Some(cid_number.clone()),
+            serde_json::json!({
+                "cidNumber": cid_number.clone(),
+                "docId": doc.id,
+                "fileName": doc.file_name.clone(),
+                "docType": doc.doc_type.clone(),
+                "fileSize": doc.file_size,
+            }),
+        );
+        #[derive(serde::Serialize)]
+        #[serde(rename_all = "camelCase")]
+        struct DeleteOutput {
+            deleted: bool,
+        }
+        Json(ApiResponse {
+            code: 0,
+            message: "ok".to_string(),
+            data: DeleteOutput { deleted: true },
+        })
+        .into_response()
+    }
+
+    #[cfg(test)]
+    #[allow(clippy::expect_used, clippy::unwrap_used)]
+    mod tests {
+        registry_document_tests!(institution_docs);
     }
 }

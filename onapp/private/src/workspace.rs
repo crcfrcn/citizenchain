@@ -12,11 +12,13 @@ pub const WORKBENCH: &str = "/workbench";
 pub fn router(state: AppState) -> Router {
     let audience = ApplicationAudience::Private;
     let business = nodeon::institution_routes(orgs::routes(), state.clone());
-    let routes = nodeon::application_auth(audience)
-        .route("/api/public/cid/labels", nodeon::institution_labels())
+    let routes = nodeon::onauth::qr_router()
+        .merge(nodeon::admin_session_routes())
+        .merge(nodeon::authentication::passkey::router())
+        .route("/api/node/cid/labels", nodeon::institution_labels())
         .merge(business);
     nodeon::application_routes(routes, state.clone(), audience)
-        .layer(middleware::from_fn_with_state(state, orgs::own_institution))
+        .layer(middleware::from_fn(orgs::own_institution))
 }
 
 #[cfg(test)]

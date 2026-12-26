@@ -5,6 +5,7 @@ import { basename, delimiter, join } from 'node:path';
 import { product } from '../../scripts/config.mjs';
 import { excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../src/frappe/build.mjs';
 
+export const iconSource = '../../assets/icons/tuyufactory.png';
 export const runtimeScripts = 'frappe';
 
 export function enabled(env, local) {

@@ -1,7 +1,7 @@
 // 定义提案元数据、展示号、计票及用户投票状态。 / Define the proposal metadata, display number, vote counting and user voting status.
 
 import type { RuntimeUpgradeDetail } from '../upgrade/types';
-import type { ResolutionIssuanceDetail } from './resolutionissue';
+import type { ResolutionIssuanceDetail } from './issue';
 import type { ResolutionDestroyDetail } from './destroy';
 import type { MultisigTransferProposalDetails } from "../multisig/types";
 

@@ -1,4 +1,6 @@
 {
+  "本机构尚无可发起注销的有效岗位，请先完成岗位激活。": "Esta institución no tiene ningún cargo activo que pueda iniciar la baja. Active primero un cargo habilitado.",
+  "注销完成，余额已转入机构主账户": "Baja completada. El saldo se transfirió a la cuenta principal de la institución.",
   "@@locale": "es",
   "@@reviewStatus": "machine-draft",
   "languageName": "Español",
