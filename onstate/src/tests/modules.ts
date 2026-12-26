@@ -244,7 +244,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
     JSON.parse(readFileSync(join(onstate, owner, 'tests/capabilities.json'), 'utf8')) as CapabilityCase[]);
   const courtyard = JSON.parse(readFileSync(join(onstate, 'courtyard/tests/appointment-flow.json'), 'utf8')) as {
     navigation: string[]; capabilities: CapabilityCase;
-    layout: { roleActions: Record<string, string[]>; dialogTitles: string[]; informationFields: string[] };
+    layout: { roleActions: Record<string, string[]>; dialogTitles: string[]; informationFields: string[]; representativeFields: string[] };
   };
   capabilityCases.push(courtyard.capabilities);
   const assets: import('../frontend/modules').ModuleAsset[] = [];
@@ -369,6 +369,9 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             if (path === '/api/onstate/courtyard/lookup') data = [];
             if (path === '/api/onstate/courtyard/system/lookup') data = {roles:[]};
             if (path === '/api/node/institutions/own') data = {institution};
+            if (path === `/api/node/institutions/${auth.institutionCidNumber}/governance`) {
+              data = {representative:{familyName:'张',givenName:'三',personCid:'CN990-CTZN1-000000001-2026'}};
+            }
           }
           if (data === undefined) {
             unexpected.push(path);
@@ -381,6 +384,13 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
         dom.document.body.append(container);
         const root = createRoot(container);
         const panel = () => container.querySelector('[role="tabpanel"]:not([hidden])')!;
+        const pager = () => {
+          expect(panel().querySelector('.ant-card-extra [data-directory-pager]')).toBeNull();
+          const footer = panel().querySelector<HTMLElement>('.ant-card-body [data-directory-pager]')!;
+          expect(footer.previousElementSibling?.querySelector('table')).not.toBeNull();
+          expect(footer.style.justifyContent).toBe('flex-end');
+          return footer;
+        };
         const button = (name: string, area: ParentNode) => {
           const value = [...area.querySelectorAll('button')].find(item => item.textContent?.replace(/\s+/gu,'') === name);
           if (!value) throw new Error('未找到按钮 ' + name);
@@ -395,11 +405,10 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             await React.act(async () => root.render(React.createElement(AuthProvider,{
               key:role, children:React.createElement(View,{auth:roleAuth}),
             })));
-            expect(panel().querySelector('.ant-card-extra [data-directory-pager]')).not.toBeNull();
-            await click('下一页');
-            expect(panel().querySelector('.ant-card-extra')?.textContent).toContain('第2页');
+            await click('下一页',pager());
+            expect(pager().textContent).toContain('第2页');
             await click('任职管理',container);
-            expect(panel().querySelector('.ant-card-extra [data-directory-pager]')).not.toBeNull();
+            expect(pager().textContent).toContain('第1页');
             const actions = panel().querySelector('.ant-card-extra')!;
             expect([...actions.querySelectorAll('button')].map(item=>item.textContent?.replace(/\s+/gu,''))
               .filter(text=>text==='总统任免职'||text==='系统设置')).toEqual(allowed);
@@ -412,8 +421,8 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
               await click('取消',dialog);
             }
           }
-          await click('下一页');
-          expect(panel().querySelector('.ant-card-extra')?.textContent).toContain('第2页');
+          await click('下一页',pager());
+          expect(pager().textContent).toContain('第2页');
           await click('详情');
           const detail=panel().querySelector<HTMLElement>('.ant-card-head-title > div')!;
           expect(detail.querySelector<HTMLElement>(':scope > span')?.style.textAlign).toBe('center');
@@ -421,12 +430,19 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(button('返回列表',detail.firstElementChild!).querySelector('.anticon-left')).not.toBeNull();
           expect(panel().textContent).toContain('fixture-hash');
           await click('返回列表');
-          expect(panel().querySelector('.ant-card-extra')?.textContent).toContain('第2页');
+          expect(pager().textContent).toContain('第2页');
           await click('机构信息',container);
-          const labelRows=[...panel().querySelectorAll('tr')].map(row=>
-            [...row.querySelectorAll('.ant-descriptions-item-label')].map(item=>item.textContent?.trim())).filter(row=>row.length);
-          expect(labelRows.map(row=>row.length)).toEqual([3,3,3,3]);
-          expect(labelRows.flat()).toEqual(courtyard.layout.informationFields);
+          const fields = (table: Element) => [...table.querySelectorAll('.ant-descriptions-item-label')].map(label => {
+            expect(label.nextElementSibling?.matches('.ant-descriptions-item-content')).toBe(true);
+            return label.textContent?.trim();
+          });
+          const info = panel().querySelector('.ant-descriptions table')!;
+          expect([...info.querySelectorAll('tr')].map(row=>row.querySelectorAll('.ant-descriptions-item-label').length)).toEqual([3,3,3,3]);
+          expect(fields(info)).toEqual(courtyard.layout.informationFields);
+          const representative = panel().querySelector('section[aria-label="法定代表人"]')!;
+          expect(info.compareDocumentPosition(representative) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+          expect(fields(representative)).toEqual(courtyard.layout.representativeFields);
+          expect(representative.textContent).toContain('张三');
           expect(unexpected).toEqual([]);
         } finally {
           await React.act(async () => root.unmount());

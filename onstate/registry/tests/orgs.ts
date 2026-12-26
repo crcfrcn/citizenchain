@@ -445,7 +445,18 @@ describe('注册局机构浏览与读取失败', () => {
     const calls: URL[] = [];
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
       calls.push(new URL(String(input), document.location.origin));
-      return new Response(JSON.stringify({ code: 0, data: { items: [], hasMore: false, pageSize: 20 } }));
+      const row = {
+        cidNumber: 'GZ018-SFGQ1-100000001-2026',
+        shortName: '测试机构',
+        registrarName: '归属局简称',
+        hasLocalRecord: false,
+        canManageRegistration: false,
+        institutionCode: 'SFGQ',
+        privateType: 'COMPANY',
+        provinceName: '贵州省',
+        cityName: '贵阳市',
+      };
+      return new Response(JSON.stringify({ code: 0, data: { items: [row], has_more: false, page_size: 10 } }));
     });
     const keyword = 'gZ018sfGq10000000012026';
     const fill = async (input: HTMLInputElement, value: string) => {
@@ -471,7 +482,15 @@ describe('注册局机构浏览与读取失败', () => {
         expect(head.style.fontWeight).toBe('600');
         expect(head.querySelector('.ant-card-extra')?.contains(added() ?? null)).toBe(true);
         expect(added()?.querySelector('.anticon-plus')).toBeTruthy();
-        expect(calls.some(url => url.pathname === path)).toBe(true);
+        const request = calls.filter(url => url.pathname === path).at(-1);
+        expect(request?.searchParams.get('pageSize')).toBe('10');
+        expect(request?.searchParams.has('q')).toBe(false);
+        const headers = [...document.querySelectorAll('thead th')];
+        const registrar = headers.findIndex(header => header.textContent === '注册局');
+        expect(registrar).toBeGreaterThanOrEqual(0);
+        const rows = document.querySelectorAll<HTMLTableRowElement>('tbody tr[data-row-key]');
+        expect(rows).toHaveLength(1);
+        expect(rows[0].cells[registrar]?.textContent).toBe('归属局简称');
         await fill(input, keyword);
         await c.React.act(async () => search.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
         await c.flush();

@@ -2846,8 +2846,10 @@ pub(crate) mod handler {
         }
 
         let db = state.db.clone();
+        let registrar = auth_ctx.institution_cid_number.clone();
         let local_cid = cid.to_owned();
         let local = tokio::task::spawn_blocking(move || {
+            let db = db.worker_database(&registrar, onpsql::institution::Application::Registry)?;
             db.list_citizens_page(
                 &local_cid,
                 province,

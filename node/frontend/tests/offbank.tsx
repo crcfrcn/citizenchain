@@ -258,53 +258,83 @@ it('清算行页保留在弹窗背景，取消不会写入已添加列表',()=>{
   }
 });
 
-it('登记弹窗从打开时就可准备 HTTPS 凭据，选中机构后才保存并启动自测服务',async()=>{
-  const inactive={domain:'',port:443,listen:'127.0.0.1:8443',enabled:false,running:false,funds:false,keychain:true,trusted:false,client:false};
+const inactive={domain:'',port:443,listen:'127.0.0.1:8443',enabled:false,running:false,funds:false,keychain:true,
+  trusted:false,client:false,certificatePresent:false,privateKeyPresent:false};
+const selfTest={...inactive,domain:'offbanks.crcfrcn.com',enabled:true,running:true,certificatePresent:true,privateKeyPresent:true};
+
+it.each([[false,false],[true,false],[false,true],[true,true]])(
+ '登记打开即分别读取证书（%s）和私钥（%s）状态',async(certificatePresent,privateKeyPresent)=>{
+  mocks.invoke.mockImplementation(async(name:string)=>{
+    if(name==='offbank_https_status')return {...inactive,certificatePresent,privateKeyPresent};
+    if(name==='query_local_peer_id')return 'fixture-peer';
+    if(name==='quote_offbank_registration')return '100000';
+    throw Error(name);
+  });
+  const view=registrationDialog();
+  try{
+    const endpoint=screen.getByLabelText('公网端口').closest('.offbank-registration-endpoint');
+    const cert=screen.getByRole<HTMLButtonElement>('button',{name:'上传证书'});
+    const key=screen.getByRole<HTMLButtonElement>('button',{name:'上传私钥'});
+    expect(endpoint?.nextElementSibling?.children[0]).toBe(cert.parentElement);
+    expect(endpoint?.nextElementSibling?.children[1]).toBe(key.parentElement);
+    await waitFor(()=>{
+      expect(cert.parentElement?.lastElementChild?.textContent).toBe(certificatePresent?'已上传':'未上传');
+      expect(key.parentElement?.lastElementChild?.textContent).toBe(privateKeyPresent?'已上传':'未上传');
+    });
+    expect(cert.disabled||key.disabled).toBe(false);
+    expect(screen.queryByRole('button',{name:'保存 HTTPS 身份'})).toBeNull();
+    expect(screen.queryByRole('button',{name:'清算行 HTTPS 设置'})).toBeNull();
+    expect(endpoint?.nextElementSibling?.querySelector('textarea,input:not([type=file])')).toBeNull();
+    expect(screen.getByRole('button',{name:'取消'}).classList.contains('offbank-registration-cancel')).toBe(true);
+    expect(screen.getByRole<HTMLButtonElement>('button',{name:'连通测试'}).disabled).toBe(true);
+    expect(mocks.invoke).toHaveBeenCalledWith('offbank_https_status',{cid:''});
+    expect(mocks.invoke.mock.calls.some(([name])=>name==='configure_offbank_https')).toBe(false);
+  }finally{view.close();}
+});
+
+it('只在选中机构后用连通测试校验并启动 HTTPS，凭据失败禁止探测和签署',async()=>{
+  let fail=true;
   let finishStatus:(status:typeof inactive)=>void=()=>{};
   const initialStatus=new Promise<typeof inactive>(resolve=>{finishStatus=resolve;});
-  mocks.invoke.mockImplementation(async(name:string)=>{
+  mocks.invoke.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
     switch(name){
       case 'query_local_peer_id': return 'fixture-peer';
       case 'quote_offbank_registration': return '100000';
       case 'find_offbank_registration_candidates': return [candidate];
-      case 'offbank_https_status': return initialStatus;
-      case 'configure_offbank_https': return {...inactive,domain:'offbanks.crcfrcn.com',enabled:true,running:true};
+      case 'offbank_https_status': return args.cid ? initialStatus : {...inactive,certificatePresent:true};
+      case 'configure_offbank_https':
+        if(fail)throw Error('私钥与证书不匹配');
+        return selfTest;
+      case 'test_offbank_endpoint_connectivity': return {allOk:true,checks:[]};
       default: throw Error(name);
     }
   });
   const view=registrationDialog();
   try{
-    const endpoint=screen.getByLabelText('公网端口').closest('.offbank-registration-endpoint');
-    const cert=screen.getByLabelText<HTMLTextAreaElement>('HTTPS 证书');
-    const key=screen.getByLabelText<HTMLInputElement>('HTTPS 私钥');
-    const save=screen.getByRole<HTMLButtonElement>('button',{name:'保存 HTTPS 身份'});
-    expect(endpoint?.nextElementSibling?.contains(cert)).toBe(true);
-    expect(endpoint?.nextElementSibling?.contains(key)).toBe(true);
-    expect(screen.getByRole<HTMLButtonElement>('button',{name:'上传证书'}).disabled).toBe(false);
-    expect(screen.getByRole<HTMLButtonElement>('button',{name:'上传私钥'}).disabled).toBe(false);
-    expect(save.disabled).toBe(true);
-    fireEvent.click(save);
-    expect(mocks.invoke.mock.calls.map(([command])=>command)).not.toContain('configure_offbank_https');
-    expect(mocks.invoke.mock.calls.map(([command])=>command)).not.toContain('offbank_https_status');
-
-    fireEvent.change(cert,{target:{value:'fixture-certificate'}});
-    const keyFile=Object.assign(new File(['fixture-private-key'],'origin.key'),{text:async()=> 'fixture-private-key'});
-    fireEvent.change(key.closest('div')!.querySelector('input[type=file]')!,{target:{files:[keyFile]}});
-    const encodedKey='pem-base64:'+btoa('fixture-private-key');
-    await waitFor(()=>expect(key.value).toBe(encodedKey));
+    const key=screen.getByRole('button',{name:'上传私钥'});
+    const file=Object.assign(new File(['fixture-private-key'],'origin.key'),{text:async()=> 'fixture-private-key'});
+    const input=key.parentElement!.querySelector('input[type=file]')!;
+    fireEvent.change(input,{target:{files:[file]}});
+    fireEvent.change(input,{target:{files:[]}});
+    expect(key.parentElement?.lastElementChild?.textContent).toBe('已上传');
 
     fireEvent.change(screen.getByLabelText('发起人账户'),{target:{value:address}});
-    await waitFor(()=>expect(save.disabled).toBe(false));
-    expect(cert.value).toBe('fixture-certificate');
-    expect(key.value).toBe(encodedKey);
-    fireEvent.click(save);
-    await screen.findByText('仅身份自测');
+    const probe=screen.getByRole<HTMLButtonElement>('button',{name:'连通测试'});
+    await waitFor(()=>expect(probe.disabled).toBe(false));
+    fireEvent.click(probe);
+    await screen.findByText(/私钥与证书不匹配/);
+    expect(mocks.invoke.mock.calls.some(([name])=>name==='test_offbank_endpoint_connectivity')).toBe(false);
+    expect(screen.getAllByRole<HTMLButtonElement>('button',{name:'扫码签名'}).every(button=>button.disabled)).toBe(true);
+    expect(key.parentElement?.lastElementChild?.textContent).toBe('已上传');
+    fail=false;
+    fireEvent.click(probe);
+    await screen.findByText('自测通过');
     expect(mocks.invoke).toHaveBeenCalledWith('configure_offbank_https',{settings:{
       cid:candidate.cidNumber,domain:'offbanks.crcfrcn.com',port:443,listen:'127.0.0.1:8443',
-      enabled:true,action:'server',certificate:'fixture-certificate',privateKey:encodedKey,
+      enabled:true,action:'register',certificate:undefined,privateKey:'fixture-private-key',
     }});
-    expect(key.value).toBe('');
     await act(async()=>{finishStatus(inactive);});
+    expect(screen.getAllByText('已上传')).toHaveLength(2);
     expect(screen.getByText('仅身份自测')).toBeTruthy();
   }finally{view.close();}
 });
@@ -343,6 +373,7 @@ it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在�
       case 'offbank_https_status': return {domain:'',port:443,listen:'127.0.0.1:8443',enabled:false,running:false,funds:false,keychain:true,trusted:false,client:false};
       case 'find_offbank_registration_candidates': return [candidate];
       case 'quote_offbank_registration': return args.amount==='200000000'?'200000':'100000';
+      case 'configure_offbank_https': return selfTest;
       case 'test_offbank_endpoint_connectivity': return {allOk:true,checks:[]};
       case 'offbank_approval': {
         const draft=(args.registration??{amount:args.amount,expected:'fixture',expiresAt,nonce:3,receipts:[]}) as typeof registration;

@@ -143,16 +143,16 @@ macro_rules! registry_orgs_tests {
                 (InstitutionListFilter::Private, Some("WELFARE"), "welfare"),
                 (InstitutionListFilter::Private, Some("ASSOCIATION"), "association"),
             ] {
-                let page = list_institutions_exact(db, filter, kind, &["GZ"], Some("018"), "", None, 20).unwrap();
+                let page = list_institutions_exact(db, filter, kind, &["GZ"], Some("018"), "", "city-one", &[], None, 20).unwrap();
                 assert_eq!(page.items.len(), 1, "{filter:?} {kind:?}");
                 assert_eq!(page.items[0].cid_number, cid);
                 assert_eq!(page.items[0].registrar_cid_number.as_deref(), Some("city-one"));
-                assert!(list_institutions_exact(db, filter, kind, &["GZ"], Some("001"), "", None, 20)
+                assert!(list_institutions_exact(db, filter, kind, &["GZ"], Some("001"), "", "city-one", &[], None, 20)
                     .unwrap().items.is_empty());
             }
 
             let union = list_institutions_exact(db,
-                InstitutionListFilter::Gov, None, &["GZ", "ZS"], None, "", None, 20,
+                InstitutionListFilter::Gov, None, &["GZ", "ZS"], None, "", "city-one", &[], None, 20,
             ).unwrap();
             let mut institutions: Vec<_> = union.items.iter().map(|row| row.cid_number.as_str()).collect();
             institutions.sort_unstable();
@@ -186,11 +186,11 @@ macro_rules! registry_orgs_tests {
                 conn.execute(
                     "INSERT INTO subject (cid_number,record_kind,subject_kind,profit_kind,
                         province_code,city_code,institution_code,private_type,full_name,full_name_en,
-                        state_code,created_at,updated_at)
+                        registrar_cid,state_code,created_at,updated_at)
                      VALUES ($1,'PRIVATE','PRIVATE_INSTITUTION','1','GZ','018','SFGQ','COMPANY',
-                             '示例股权公司','Ex-Ample Holdings','ACTIVE',now(),now()),
+                             '示例股权公司','Ex-Ample Holdings',$2,'ACTIVE',now(),now()),
                             ($2,'PUBLIC','GOV_INSTITUTION','0','GZ','018','CREG',NULL,
-                             '贵阳登记窗口',NULL,'ACTIVE',now(),now())",
+                             '贵阳登记窗口',NULL,NULL,'ACTIVE',now(),now())",
                     &[&company, &registrar],
                 ).map_err(|error| postgres_error_text(&error))?;
                 conn.execute(
@@ -201,7 +201,7 @@ macro_rules! registry_orgs_tests {
             }).unwrap();
 
             let exact = |word: &str, city: &str| list_institutions_exact(db,
-                InstitutionListFilter::Private, Some("COMPANY"), &["GZ"], Some(city), word, None, 10,
+                InstitutionListFilter::Private, Some("COMPANY"), &["GZ"], Some(city), word, &registrar, &[], None, 10,
             ).unwrap();
             let official = |word: &str, city: &str| db.list_official_institutions_scope(
                 &["GZ"], Some(city), None, word, Some("CREG"), 0, 10,
@@ -518,6 +518,82 @@ macro_rules! registry_org_scope_tests {
             assert!(!valid_institution_names(&names));
             names[5].clear();
             assert!(!valid_institution_names(&names));
+        }
+    };
+
+    (listing) => {
+        use super::*;
+        use nodeon::chain_runtime::InstitutionDirectoryEntry;
+
+        fn entry(code: &str, place: (&str, &str), serial: u32, registrar: Option<&str>) -> InstitutionDirectoryEntry {
+            let (province, city) = place;
+            let serial = format!("{serial:09}");
+            let stem = format!("{province}{city}{code}{serial}2026");
+            let private = matches!(code, "SFGY" | "SFGQ");
+            let check = genesis::cid::number::checksum_char_m1(&stem, code == "SFGQ");
+            InstitutionDirectoryEntry {
+                cid: format!("{province}{city}-{code}{check}-{serial}-2026"),
+                code: code.into(),
+                is_private: private,
+                names: ["目录机构", "机构", "目录机构", "机构", "Directory Institution", "DI"].map(str::to_owned),
+                registrar: registrar.map(str::to_owned),
+            }
+        }
+
+        #[test]
+        fn default_pages_select_owner_jurisdiction_and_category_before_counting_rows() {
+            let records = [
+                entry("CREG", ("GZ", "018"), 1, Some("own")),
+                entry("SFGY", ("GZ", "018"), 2, Some("other")),
+                entry("SFGY", ("GZ", "018"), 3, Some("own")),
+                entry("SFGY", ("GZ", "018"), 4, None),
+                entry("SFGY", ("GZ", "018"), 5, Some("own")),
+                entry("SFGY", ("GZ", "019"), 6, Some("own")),
+                entry("SFGY", ("GD", "018"), 7, Some("own")),
+                entry("SFGQ", ("GZ", "018"), 8, Some("own")),
+            ];
+            let page = |filter, kind, cursor| chain_list_page(
+                records.iter(), "own", filter, kind, &["GZ"], Some("018"), cursor, 1,
+            );
+
+            let (first, more, cursor) = combined_list_page(
+                page(InstitutionListFilter::Private, Some("WELFARE"), None), 1,
+            );
+            assert_eq!(first[0]["cidNumber"].as_str(), Some(records[2].cid.as_str()));
+            assert_eq!(first[0]["hasLocalRecord"], false);
+            assert_eq!(first[0]["canManageRegistration"], false);
+            assert!(more);
+            let (second, more, last) = combined_list_page(
+                page(InstitutionListFilter::Private, Some("WELFARE"), cursor.as_deref()), 1,
+            );
+            assert_eq!(second[0]["cidNumber"].as_str(), Some(records[4].cid.as_str()));
+            assert!(!more);
+            assert!(last.is_none());
+
+            assert_eq!(page(InstitutionListFilter::CityRegistries, None, None).len(), 1);
+            assert_eq!(page(InstitutionListFilter::Private, Some("COMPANY"), None).len(), 1);
+            assert!(page(InstitutionListFilter::Education, None, None).is_empty());
+        }
+
+        #[test]
+        fn local_archive_wins_for_the_same_cid_and_never_inherits_a_foreign_owner() {
+            let record = entry("SFGY", ("GZ", "018"), 3, Some("own"));
+            let mut rows = chain_list_page(
+                [&record].into_iter(), "own", InstitutionListFilter::Private, Some("WELFARE"),
+                &["GZ"], Some("018"), None, 1,
+            );
+            rows.insert(record.cid.clone(), serde_json::json!({
+                "cidNumber": record.cid, "hasLocalRecord": true,
+            }));
+            let (rows, more, _) = combined_list_page(rows, 1);
+            assert_eq!(rows.len(), 1);
+            assert_eq!(rows[0]["hasLocalRecord"], true);
+            assert!(!more);
+            assert!(local_listing_owner(Some("own"), None, "own"));
+            assert!(local_listing_owner(None, Some("own"), "own"));
+            assert!(!local_listing_owner(Some("foreign"), Some("own"), "own"));
+            assert!(!local_listing_owner(Some("own"), Some("foreign"), "own"));
+            assert!(!local_listing_owner(None, None, "own"));
         }
     };
 

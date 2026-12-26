@@ -57,6 +57,8 @@ pub struct Status {
     running: bool,
     funds: bool,
     keychain: bool,
+    certificate_present: bool,
+    private_key_present: bool,
 }
 
 #[derive(Deserialize)]
@@ -80,6 +82,7 @@ pub enum Action {
     Stop,
     Reload,
     Server,
+    Register,
     Keychain,
     Client,
     Trust,
@@ -594,8 +597,31 @@ pub fn listening(endpoint: Option<&Arc<crate::Endpoint>>) {
     }
 }
 
+fn registration_chain(profile: Option<&Profile>) -> Result<Vec<String>> {
+    match profile {
+        Some(p) if p.server.protected != "cloudflare" => {
+            decode(&p.server.chain)?;
+            Ok(p.server.chain.clone())
+        }
+        _ => origin_chain(),
+    }
+}
+
+fn registration_key(profile: Option<&Profile>) -> Result<Secret> {
+    match profile {
+        Some(p) => p.key(false),
+        None => vault::open("", "cloudflare", Some(FUNDING_HOST)),
+    }
+}
+
 pub fn status(dir: &Path, cid: &str) -> Result<Status> {
-    let saved = Profile::load(dir)?.filter(|p| p.cid == cid);
+    let profile = Profile::load(dir)?;
+    let saved = profile.as_ref().filter(|p| p.cid == cid || cid.is_empty());
+    // 未选机构时只公开本机凭据存在状态。选中其他机构时不复用原机构凭据。
+    let can_read = saved.is_some() || profile.is_none();
+    let certificate_present = can_read && registration_chain(saved).is_ok_and(|chain| !chain.is_empty());
+    let private_key_present = can_read && registration_key(saved).is_ok_and(|key| !key.is_empty());
+    let saved = saved.filter(|_| !cid.is_empty());
     let live = LIVE
         .lock()
         .map_err(|_| "服务状态不可用")?
@@ -614,6 +640,8 @@ pub fn status(dir: &Path, cid: &str) -> Result<Status> {
         running: live.is_some(),
         funds: live.is_some_and(|ep| ep.funds().is_some()),
         keychain: cfg!(target_os = "macos"),
+        certificate_present,
+        private_key_present,
     })
 }
 
@@ -702,10 +730,34 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
     let _guard = CHANGE.try_lock().map_err(|_| "正在修改清算行设置")?;
     let entered_key = input.private_key.take().map(Zeroizing::new);
     let entered_cert = input.certificate.take();
-    if input.action != Action::Server && (entered_key.is_some() || entered_cert.is_some()) {
+    if !matches!(input.action, Action::Server | Action::Register) && (entered_key.is_some() || entered_cert.is_some()) {
         return Err("仅服务端证书导入允许文本凭据".into());
     }
     let mut old = Profile::load(dir)?;
+    if input.action == Action::Register {
+        validate(&input.cid, &input.domain, input.port, input.listen)?;
+        funding_endpoint(&input.domain, input.port, input.listen)?;
+        if old.as_ref().is_some_and(|p| p.cid != input.cid) {
+            return Err("本节点已有另一家清算行的配置".into());
+        }
+        input.enabled = true;
+        if entered_cert.is_none() && entered_key.is_none() {
+            if old.as_ref().is_some_and(|p| {
+                p.domain == input.domain && p.port == input.port && p.listen == input.listen
+            }) {
+                let current = status(dir, &input.cid)?;
+                if current.running && current.certificate_present && current.private_key_present {
+                    return Ok(current);
+                }
+                input.action = Action::Start;
+            } else if old.is_none() && cfg!(target_os = "macos") {
+                // 未上传文件时，两个预置来源都可读才走已有源站关联。
+                registration_chain(None).map_err(|_| "请上传 HTTPS 证书")?;
+                registration_key(None).map_err(|_| "请上传 HTTPS 私钥")?;
+                input.action = Action::Keychain;
+            }
+        }
+    }
     match input.action {
         Action::Keychain => {
             if !cfg!(target_os="macos") || old.is_some() {return Err("无法重复关联源站".into());}
@@ -733,7 +785,7 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
         Action::Start => "启动 HTTPS",
         Action::Stop => "停止 HTTPS",
         Action::Reload => "重新加载证书",
-        Action::Server => "导入服务端证书与私钥",
+        Action::Server | Action::Register => "导入服务端证书与私钥",
         Action::Client => "导入银行间客户端证书与私钥",
         Action::Trust => "更换客户端信任根",
         Action::Keychain => "关联本机 Cloudflare 源站钥匙串项目",
@@ -761,13 +813,15 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
             }
             p
         }
-        Action::Server | Action::Keychain | Action::Client => {
+        Action::Server | Action::Register | Action::Keychain | Action::Client => {
             if client && old.as_ref().is_none_or(|p| p.roots.is_empty()) {
                 return Err("请先导入服务端证书和客户端信任根".into());
             }
             let chain = if let Some(certificate) = entered_cert {
                 if certificate.len() > 262144 { return Err("证书链过长".into()); }
                 certificates(certificate.as_bytes())?
+            } else if input.action == Action::Register {
+                registration_chain(old.as_ref()).map_err(|_| "请上传 HTTPS 证书")?
             } else if input.action == Action::Keychain { Vec::new() } else { select_chain(
                 app,
                 if client {
@@ -787,6 +841,8 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
                     if let Some(encoded) = private.strip_prefix("pem-base64:") {
                         Zeroizing::new(STANDARD.decode(encoded).map_err(|_| "私钥文本编码无效")?)
                     } else { Zeroizing::new(private.as_bytes().to_vec()) }
+                } else if input.action == Action::Register {
+                    registration_key(old.as_ref()).map_err(|_| "请上传 HTTPS 私钥")?
                 } else {
                     read_private(&pick(app, "选择对应的 PEM 私钥")?)
                         .map_err(|_| "请检查私钥格式和文件访问权限")?
@@ -1049,12 +1105,53 @@ mod tests {
     }
 
     #[test]
+    fn registration_reports_local_certificate_without_exposing_credentials() {
+        let dir = std::env::temp_dir().join(format!("offbank-status-{}", rand::random::<u64>()));
+        std::fs::create_dir(&dir).unwrap();
+        #[cfg(unix)]
+        let dir = dir.canonicalize().unwrap();
+        let key = KeyPair::generate().unwrap();
+        let certificate = CertificateParams::new(vec![FUNDING_HOST.into()]).unwrap()
+            .self_signed(&key).unwrap();
+        let profile = Profile {
+            cid: genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap(),
+            domain: FUNDING_HOST.into(),
+            port: 443,
+            listen: "127.0.0.1:8443".parse().unwrap(),
+            enabled: false,
+            server: Credential {
+                chain: certificates(certificate.pem().as_bytes()).unwrap(),
+                protected: "!".into(),
+            },
+            client: None,
+            roots: vec![],
+            active_client: Default::default(),
+        };
+        profile.write(&dir).unwrap();
+        for cid in ["", profile.cid.as_str()] {
+            let public = serde_json::to_value(status(&dir, cid).unwrap()).unwrap();
+            assert_eq!(public["certificatePresent"], true);
+            assert_eq!(public["privateKeyPresent"], false);
+            assert!(public.get("chain").is_none());
+            assert!(public.get("protected").is_none());
+            assert!(public.get("privateKey").is_none());
+        }
+        let other = status(&dir, "other").unwrap();
+        assert!(!other.certificate_present && !other.private_key_present);
+        std::fs::remove_file(dir.join(FILE)).unwrap();
+        std::fs::remove_dir(&dir).unwrap();
+    }
+
+    #[test]
     fn ipc_rejects_private_fields() {
         let request = serde_json::json!({
             "cid":"fixture", "domain":"offbank.example", "port":443,
             "listen":"127.0.0.1:8443", "enabled":true, "action":"server",
         });
         assert!(serde_json::from_value::<Settings>(request.clone()).is_ok());
+        let mut registration = request.clone();
+        registration["action"] = serde_json::json!("register");
+        assert!(matches!(serde_json::from_value::<Settings>(registration).unwrap().action, Action::Register));
         for field in ["password", "key", "path", "protected"] {
             let mut invalid = request.clone();
             invalid[field] = serde_json::json!("invalid");

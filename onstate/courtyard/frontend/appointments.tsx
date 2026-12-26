@@ -144,11 +144,9 @@ export function Appointments({ auth, overview = false }: { auth: AdminAuth; over
   const CreateForm = form === 'system' ? SystemSettingsForm : DecisionForm;
   return <>
     <DirectoryCard title={overview ? '任免职记录' : '任职列表'}
-      actions={<Space wrap>
-        <DirectoryPager header page={currentPage} first={() => setPage(1)} previous={() => setPage(currentPage - 1)}
-          next={currentPage < lastPage ? () => setPage(currentPage + 1) : undefined}/>
-        {!overview && actorRole(auth,'presidential') && <Button type="primary" onClick={() => setForm('presidential')}>总统任免职</Button>}
-        {!overview && actorRole(auth,'system') && <Button onClick={() => setForm('system')}>系统设置</Button>}
+      actions={overview ? undefined : <Space wrap>
+        {actorRole(auth,'presidential') && <Button type="primary" onClick={() => setForm('presidential')}>总统任免职</Button>}
+        {actorRole(auth,'system') && <Button onClick={() => setForm('system')}>系统设置</Button>}
       </Space>}>
       {error && <Alert type="error" message={error} action={<Button onClick={() => void refresh()}>刷新</Button>}/>}
       <Table rowKey={row => row.decision.id} pagination={false} dataSource={records.slice((currentPage - 1) * pageSize,currentPage * pageSize)} columns={[
@@ -157,6 +155,8 @@ export function Appointments({ auth, overview = false }: { auth: AdminAuth; over
         { title:'状态', render: (_, row) => <Tag>{decisionStatus(row)}</Tag> },
         { title:'操作', render: (_, row) => <Button type="link" onClick={() => setDetail(row.decision.id)}>详情</Button> },
       ]}/>
+      <DirectoryPager page={currentPage} first={() => setPage(1)} previous={() => setPage(currentPage - 1)}
+        next={currentPage < lastPage ? () => setPage(currentPage + 1) : undefined}/>
     </DirectoryCard>
     {form && <CreateForm auth={auth} onClose={() => setForm(undefined)} onSaved={refresh}/>}
   </>;

@@ -360,7 +360,14 @@ macro_rules! registry_citizens_tests {
             newer.id = sandbox.db.upsert_citizen_row(&newer).unwrap();
             assert!(older.id < newer.id);
             let scope = || Some(vec!["GZ"]);
-            let page = sandbox.db.list_citizens_page("", scope(), Some("018"), None, None, 1).unwrap();
+            let db = sandbox.db.clone();
+            let page = std::thread::spawn(move || {
+                let db = db.worker_database(
+                    genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID,
+                    onpsql::institution::Application::Registry,
+                ).unwrap();
+                db.list_citizens_page("", scope(), Some("018"), None, None, 1).unwrap()
+            }).join().unwrap();
             assert_eq!(page.items[0].cid_number, newer.cid_number);
             assert!(page.has_more);
             let cursor = page.next_cursor.as_deref().unwrap();

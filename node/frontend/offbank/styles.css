@@ -79,13 +79,26 @@
   font-size: 12px;
   line-height: normal;
 }
-.offbank-registration-header > button:first-child { justify-self: start; }
+.offbank-registration-header > .offbank-registration-cancel {
+  justify-self: start;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+}
 .offbank-registration-header > button:last-child { justify-self: end; }
 .offbank-registration-content > fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .offbank-registration-wallet-label { display: block; margin-bottom: 8px; }
 .offbank-registration-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 .offbank-registration-card h3 { margin: 0 0 8px; font-size: 1em; }
 .offbank-registration-grid, .offbank-registration-seats { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 10px; }
+.offbank-registration-network { margin-top: 10px; }
+.offbank-registration-network h3 { margin: 0 0 8px; font-size: 1em; }
+/* 两项文件选择共用一行，已上传和未上传使用同一副标题样式。 */
+.offbank-registration-credentials { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px; margin: 8px 0; }
+.offbank-registration-credentials > div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
+.offbank-registration-credentials > div > span { color: var(--text-muted); font-size: 12px; }
+.offbank-registration-credentials button { padding: 6px 9px; }
 .offbank-registration-endpoint { grid-template-columns: minmax(0,3fr) minmax(0,1fr); }
 .offbank-registration-endpoint input { font-size: 15px; }
 .offbank-registration-grid input, .offbank-registration-grid select { display: block; width: 100%; margin: 4px 0; }

@@ -25,7 +25,7 @@ fn rpc_post(method: &str, params: Value) -> Result<Value, String> {
     )
 }
 
-/// 仅返回非机密设置和实际运行状态。密钥选择与导入全部在原生端完成。
+/// 仅返回非机密设置、运行状态和本机凭据是否存在，不返回凭据内容。
 #[tauri::command]
 pub async fn offbank_https_status(app: AppHandle, cid: String) -> Result<crate::tls::Status, String> {
     tauri::async_runtime::spawn_blocking(move || {

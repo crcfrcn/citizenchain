@@ -13,13 +13,13 @@ export type Registration = {
 export type Approval = {fee:string;draft:Registration; ready:boolean; qr:{requestId:string;requestJson:string}|null; reserve:string};
 export type ExitSnapshot = { balance:string; liability:string; count:string; source:string; main:string; exitFee:string };
 export type Result = { cursor:number; state?:'registered'|'updated'|'closed'|'failed'|'pending' };
-export type HttpsAction = 'start' | 'stop' | 'reload' | 'server' | 'keychain' | 'trust' | 'client';
+export type HttpsAction = 'start' | 'stop' | 'reload' | 'server' | 'register' | 'keychain' | 'trust' | 'client';
 export type HttpsSettings = {
   cid: string; domain: string; port: number; listen: string; enabled: boolean;
   certificate?: string; privateKey?: string;
 };
-export type HttpsStatus = Omit<HttpsSettings, 'cid'> & {
-  client: boolean; trusted: boolean; running: boolean; funds: boolean; keychain: boolean;
+export type HttpsStatus = Omit<HttpsSettings, 'cid' | 'certificate' | 'privateKey'> & {
+  client: boolean; trusted: boolean; running: boolean; funds: boolean; keychain: boolean; certificatePresent: boolean; privateKeyPresent: boolean;
 };
 
 export type RegistrationSeat = {role:string;person:string;mine:boolean;bound:boolean;representative:boolean};

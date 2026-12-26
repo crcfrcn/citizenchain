@@ -2524,8 +2524,7 @@ export const GovListTable: React.FC<GovListTableProps> = ({
         align: 'center',
         render: (v: string) => statusTag(v, GovListTableSUBJECT_STATUS_LABEL),
       },
-      { title: '注册局', dataIndex: 'registrarName', width: 170, align: 'center', render: (name, row) =>
-        <>{name ?? '未记录'}{row.hasLocalRecord === false && <span> · 本局无档案</span>}</> },
+      { title: '注册局', dataIndex: 'registrarName', width: 170, align: 'center' },
       { title: '账户数', dataIndex: 'accountCount', width: 90, align: 'center' },
     ];
   }, [page, size, institutionLabels]);
@@ -2829,8 +2828,7 @@ export const EducationListTable: React.FC<EducationListTableProps> = ({
         ),
       },
       { title: '省/市', render: (_v, r) => `${r.provinceName}/${r.cityName}`, width: 160, align: 'center' },
-      { title: '注册局', dataIndex: 'registrarName', width: 170, align: 'center', render: (name, row) =>
-        <>{name ?? '未记录'}{row.hasLocalRecord === false && <span> · 本局无档案</span>}</> },
+      { title: '注册局', dataIndex: 'registrarName', width: 170, align: 'center' },
       { title: '账户数', dataIndex: 'accountCount', width: 90, align: 'center' },
     ],
     [page, size],
@@ -3129,8 +3127,7 @@ export const PrivateListTable: React.FC<PrivateListTableProps> = ({
           </Tag>
         ),
       },
-      { title: '注册局', dataIndex: 'registrarName', width: 170, align: 'center', render: (name, row) =>
-        <>{name ?? '未记录'}{row.hasLocalRecord === false && <span> · 本局无档案</span>}</> },
+      { title: '注册局', dataIndex: 'registrarName', width: 170, align: 'center' },
       { title: '账户数', dataIndex: 'accountCount', width: 90, align: 'center' },
     ],
     [page, size],

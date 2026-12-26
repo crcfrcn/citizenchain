@@ -1643,7 +1643,7 @@ pub mod sql {
         }
 
         pub fn list(filter_clause: &'static str) -> String {
-            format!("SELECT s.cid_number, s.subject_kind,
+            format!("SELECT DISTINCT ON (s.cid_number COLLATE \"C\") s.cid_number, s.subject_kind,
 		                                    s.profit_kind, s.province_code, s.city_code, s.institution_code,
 				                                    s.private_type, s.partnership_kind, s.legal_personality,
 				                                    s.parent_cid, s.creator_account, s.created_at,
@@ -1662,11 +1662,12 @@ pub mod sql {
 	                             ) ac ON ac.province_code = s.province_code AND ac.cid_number = s.cid_number
 	                             WHERE s.record_kind IN ('PUBLIC', 'PRIVATE')
 	                               {filter_clause}
-	                               AND ($6::text IS NULL OR s.private_type = $6)
+	                               AND ($5::text IS NULL OR s.private_type = $5)
+		                               AND (s.registrar_cid = $8::text OR s.cid_number = ANY($9::text[]))
 	                               AND s.province_code = ANY($1::text[])
 	                               AND ($2::text IS NULL OR s.city_code = $2)
 	                               AND (
-	                                    $3 = '' OR s.cid_number = $8::text
+	                                    $3 = '' OR s.cid_number = $7::text OR s.cid_number = ANY($9::text[])
 	                                    OR lower(COALESCE(s.full_name, '')) = lower($3)
 	                                    OR lower(COALESCE(s.short_name, '')) = lower($3)
                                         OR lower(COALESCE(s.full_name_zh, '')) = lower($3)
@@ -1674,15 +1675,9 @@ pub mod sql {
                                         OR lower(COALESCE(s.full_name_en, '')) = lower($3)
                                         OR lower(COALESCE(s.short_name_en, '')) = lower($3)
 	                               )
-	                               AND (
-	                                    $7::text IS NULL
-                                        OR ($3 = '' AND (s.created_at, s.cid_number COLLATE \"C\") < ($4::timestamptz, $7))
-                                        OR ($3 <> '' AND s.cid_number COLLATE \"C\" > $7)
-	                               )
-	                             ORDER BY (CASE WHEN $3 = '' THEN s.created_at END) DESC,
-	                                      (CASE WHEN $3 = '' THEN s.cid_number END) COLLATE \"C\" DESC,
-	                                      s.cid_number COLLATE \"C\" ASC
-	                             LIMIT $5")
+		                               AND ($6::text IS NULL OR s.cid_number COLLATE \"C\" > $6)
+		                             ORDER BY s.cid_number COLLATE \"C\", s.created_at DESC
+		                             LIMIT $4")
         }
 
         pub fn delete_legacy_rows(table: &str) -> Result<String, String> {

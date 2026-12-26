@@ -120,12 +120,13 @@ pub(crate) mod government {
             headers: HeaderMap,
             axum::extract::Query(query): axum::extract::Query<ListOfficialInstitutionQuery>,
         ) -> impl IntoResponse {
-            if query.institution_code.is_none() && query.town_name.is_none() {
+            if query.town_name.is_none() && matches!(query.institution_code.as_deref(), None | Some("CREG")) {
                 return super::super::registration::list_institutions_inner(
                     state,
                     headers,
                     super::super::registration::ListInstitutionQuery {
                         category: Some("GOV_INSTITUTION".into()),
+                        city_registries: query.institution_code.is_some(),
                         private_type: None,
                         province_name: query.province_name,
                         city_name: query.city_name,
@@ -1070,7 +1071,6 @@ pub(crate) mod registration {
     pub(in crate::institutions) mod records {
         //! 登记请求字段、首任岗位及本局登记列表。
 
-        use chrono::{DateTime, Utc};
         use nodeon::{Db, PageResult};
         use nodeon::cid::canonical_search_cid;
         use nodeon::institutions::{InstitutionListRow, InstitutionRoleMutationInput, institution_row_from_pg_row, permission};
@@ -1138,6 +1138,7 @@ pub(crate) mod registration {
             Private,
             Gov,
             Education,
+            CityRegistries,
         }
 
         impl InstitutionListFilter {
@@ -1156,6 +1157,7 @@ pub(crate) mod registration {
                               AND s.institution_code NOT IN ('NED', 'CEDU', 'GUN', 'SUN', 'JUN', 'GSCH', 'SFSC', 'JSCH')
                               AND par.subject_kind = 'GOV_INSTITUTION'))"
                     }
+                    Self::CityRegistries => "AND s.record_kind = 'PUBLIC' AND s.institution_code = 'CREG'",
                     Self::Education => {
                         "AND (s.institution_code IN ('NED', 'CEDU', 'GUN', 'SUN', 'JUN', 'GSCH', 'SFSC', 'JSCH')
                            OR s.education_type IS NOT NULL)"
@@ -1214,20 +1216,15 @@ pub(crate) mod registration {
             province_codes: &[&str],
             city_code: Option<&str>,
             keyword: &str,
+            registrar: &str,
+            chain_cids: &[String],
             cursor: Option<&str>,
             page_size: usize,
         ) -> Result<PageResult<InstitutionListRow>, String> {
             let keyword = keyword.trim();
-            let cursor = cursor.map(|cursor| {
-                let (time, cid) = if keyword.is_empty() {
-                    let (time, cid) = cursor.split_once('|').ok_or("invalid page cursor")?;
-                    (Some(time.parse::<DateTime<Utc>>().map_err(|_| "invalid page cursor")?), cid)
-                } else {
-                    (None, cursor)
-                };
+            if let Some(cid) = cursor {
                 nodeon::cid::validate_cid_number_format(cid).map_err(|_| "invalid page cursor")?;
-                Ok::<_, &str>((time, cid.to_owned()))
-            }).transpose()?;
+            }
             let private_type = private_type
                 .map(str::trim)
                 .filter(|v| !v.is_empty())
@@ -1237,8 +1234,6 @@ pub(crate) mod registration {
             let cid = canonical_search_cid(keyword);
             let keyword = keyword.to_owned();
             db.with_client(move |conn| {
-                let cursor_created_at = cursor.as_ref().and_then(|c| c.0);
-                let cursor_row_id = cursor.as_ref().map(|c| c.1.as_str());
                 let fetch_limit = i64::try_from(page_size.saturating_add(1))
                     .map_err(|_| "page_size too large".to_string())?;
                 // 过滤子句来自 InstitutionListFilter 的静态字面量(教育=手动 JY 行, / The filter clause comes from the static literal of InstitutionListFilter (education = manual JY line,
@@ -1252,11 +1247,12 @@ pub(crate) mod registration {
                             &province_codes,
                             &city_code,
                             &keyword,
-                            &cursor_created_at,
                             &fetch_limit,
                             &private_type,
-                            &cursor_row_id,
+                            &cursor,
                             &cid,
+                            &registrar,
+                            &chain_cids,
                         ],
                     )
                     .map_err(|e| format!("query subjects failed: {e}"))?;
@@ -1266,7 +1262,7 @@ pub(crate) mod registration {
                     .collect::<Result<Vec<_>, _>>()
                     .map_err(|error| format!("decode institution list failed: {error}"))?;
                 let next_cursor = has_more.then(|| items.last()).flatten()
-                    .map(|item| if keyword.is_empty() { format!("{}|{}", item.created_at.to_rfc3339(), item.cid_number) } else { item.cid_number.clone() });
+                    .map(|item| item.cid_number.clone());
                 Ok(PageResult {
                     items, page_size, next_cursor, has_more,
                     manifest_version: None, catalog_status: None,
@@ -2680,6 +2676,8 @@ pub(crate) mod registration {
     #[serde(rename_all = "camelCase")]
     pub(crate) struct ListInstitutionQuery {
         pub category: Option<String>,
+        #[serde(skip)]
+        pub city_registries: bool,
         pub private_type: Option<String>,
         pub province_name: Option<String>,
         pub city_name: Option<String>,
@@ -2729,6 +2727,7 @@ pub(crate) mod registration {
                 }
                 InstitutionListFilter::Private
             }
+            Some("GOV_INSTITUTION") if query.city_registries => InstitutionListFilter::CityRegistries,
             Some("GOV_INSTITUTION") => InstitutionListFilter::Gov,
             Some("EDUCATION_FORM") => InstitutionListFilter::Education,
             _ => {
@@ -2787,134 +2786,145 @@ pub(crate) mod registration {
             },
             None => None,
         };
-        let page = match list_institutions_exact(
-            &state.db,
-            filter,
-            query.private_type.as_deref(),
-            &province_codes,
-            city_code,
-            query.q.as_deref().unwrap_or(""),
-            query.cursor.as_deref(),
-            page_size,
-        ) {
-            Ok(v) => v,
-            Err(e) if e == "invalid page cursor" => {
-                return api_error(StatusCode::BAD_REQUEST, 1001, "invalid page cursor");
-            }
-            Err(err) => {
-                let message = format!("institution query failed: {err}");
-                return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, message.as_str());
-            }
-        };
+        let cursor = query.cursor.as_deref();
+        if cursor.is_some_and(|cid| nodeon::cid::validate_cid_number_format(cid).is_err()) {
+            return api_error(StatusCode::BAD_REQUEST, 1001, "invalid page cursor");
+        }
         let keyword = query.q.as_deref().unwrap_or_default().trim();
-        let mut items = Vec::with_capacity(page.items.len());
-        for item in &page.items {
-            let Ok(mut value) = serde_json::to_value(item) else {
-                return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, "机构列表编码失败");
-            };
-            if item
-                .registrar_cid_number
-                .as_deref()
-                .is_some_and(|registrar| registrar != ctx.institution_cid_number)
-            {
-                continue;
+        let (snapshot, mut chain_available) = super::directory::snapshot();
+        let exact = if !keyword.is_empty() && nodeon::cid::validate_cid_number_format(keyword).is_ok() {
+            match nodeon::chain_runtime::read_institution_directory_entry(keyword).await {
+                Ok(entry) => {
+                    chain_available = true;
+                    Some(entry)
+                }
+                Err(error) => {
+                    tracing::warn!(%error, "exact institution CID lookup failed");
+                    chain_available = false;
+                    None
+                }
             }
-            value["registrarName"] = serde_json::json!(
-                item.registrar_cid_number
-                    .as_deref()
-                    .map(super::directory::registrar_name)
-            );
-            if let Some(entry) = super::directory::entry(&item.cid_number) {
-                if entry
-                    .registrar
-                    .as_deref()
-                    .is_some_and(|registrar| registrar != ctx.institution_cid_number)
-                {
+        } else {
+            None
+        };
+
+        let registrar = ctx.institution_cid_number.as_str();
+        let entries: Box<dyn Iterator<Item = &nodeon::chain_runtime::InstitutionDirectoryEntry>> =
+            match &exact {
+                Some(entry) => Box::new(entry.iter()),
+                None => snapshot.listing(keyword),
+            };
+        let mut items = chain_list_page(
+            entries, registrar, filter, query.private_type.as_deref(), &province_codes,
+            city_code, cursor, page_size,
+        );
+        let chain_cids: Vec<_> = items.keys().cloned().collect();
+        let registrar_name = super::directory::registrar_name(registrar);
+        let mut local_cursor = query.cursor.clone();
+        let mut local_count = 0;
+        loop {
+            let page = match list_institutions_exact(
+                &state.db, filter, query.private_type.as_deref(), &province_codes, city_code,
+                keyword, registrar, &chain_cids, local_cursor.as_deref(), page_size + 1,
+            ) {
+                Ok(page) => page,
+                Err(err) => {
+                    tracing::warn!(%err, "institution query failed");
+                    return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, "institution query failed");
+                }
+            };
+            for item in page.items {
+                let cid = item.cid_number.as_str();
+                let entry = match &exact {
+                    Some(entry) if cid == keyword => entry.as_ref(),
+                    _ => snapshot.entry(cid),
+                };
+                let registered_to = entry.and_then(|entry| entry.registrar.as_deref());
+                if !local_listing_owner(item.registrar_cid_number.as_deref(), registered_to, registrar) {
                     continue;
                 }
-                super::directory::enrich(&mut value, &entry);
-            }
-            value["hasLocalRecord"] = true.into();
-            value["canManageRegistration"] = (value["registrarCidNumber"].as_str()
-                == Some(ctx.institution_cid_number.as_str()))
-            .into();
-            items.push(value);
-        }
-        let mut chain_available = super::directory::available();
-        if !keyword.is_empty() {
-            let (matches, available) = if nodeon::cid::validate_cid_number_format(keyword).is_ok() {
-                match nodeon::chain_runtime::read_institution_directory_entry(keyword).await {
-                    Ok(entry) => (entry.into_iter().collect(), true),
-                    Err(error) => {
-                        tracing::warn!(%error, "exact institution CID lookup failed");
-                        (super::directory::lookup(keyword).0, false)
-                    }
+                let Ok(mut value) = serde_json::to_value(&item) else {
+                    return api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, "机构列表编码失败");
+                };
+                if let Some(entry) = entry {
+                    super::directory::enrich(&mut value, entry);
                 }
-            } else {
-                super::directory::lookup(keyword)
-            };
-            chain_available = available;
-            for entry in matches.into_iter().filter(|entry| {
-                query
-                    .cursor
-                    .as_deref()
-                    .is_none_or(|cursor| entry.cid.as_str() > cursor)
-            }) {
-                if let Some(item) = items
-                    .iter_mut()
-                    .find(|item| item["cidNumber"].as_str() == Some(&entry.cid))
-                {
-                    if entry
-                        .registrar
-                        .as_deref()
-                        .is_some_and(|registrar| registrar != ctx.institution_cid_number)
-                    {
-                        if let Some(public) =
-                            public_search_row(&entry, filter, query.private_type.as_deref())
-                        {
-                            *item = public;
-                        }
-                    } else {
-                        super::directory::enrich(item, &entry);
-                        item["canManageRegistration"] = (entry.registrar.as_deref()
-                            == Some(ctx.institution_cid_number.as_str()))
-                        .into();
-                    }
-                } else if let Some(item) =
-                    public_search_row(&entry, filter, query.private_type.as_deref())
-                {
-                    items.push(item);
-                }
+                // 办理入口仍由已核验的登记归属决定。
+                value["canManageRegistration"] = (value["registrarCidNumber"].as_str() == Some(registrar)).into();
+                value["registrarName"] = serde_json::json!(registrar_name);
+                value["hasLocalRecord"] = true.into();
+                items.insert(item.cid_number, value);
+                local_count += 1;
+                if local_count > page_size { break; }
             }
+            if local_count > page_size || page.next_cursor.is_none() { break; }
+            local_cursor = page.next_cursor;
         }
-        let (has_more, next_cursor) = if keyword.is_empty() {
-            (page.has_more, page.next_cursor)
-        } else {
-            items.sort_by(|left, right| left["cidNumber"].as_str().cmp(&right["cidNumber"].as_str()));
-            let has_more = page.has_more || items.len() > page_size;
-            items.truncate(page_size);
-            let next_cursor = if has_more {
-                items
-                    .last()
-                    .and_then(|row| row["cidNumber"].as_str())
-                    .map(str::to_owned)
-            } else {
-                None
-            };
-            (has_more, next_cursor)
-        };
+        let (items, has_more, next_cursor) = combined_list_page(items, page_size);
         Json(ApiResponse {
             code: 0,
             message: "ok".to_string(),
             data: serde_json::json!({
                 "items": items,
-                "page_size": page.page_size,
+                "page_size": page_size,
                 "next_cursor": next_cursor,
                 "has_more": has_more,
                 "chain_unavailable": !chain_available,
             }),
         })
         .into_response()
+    }
+
+    fn local_listing_owner(local: Option<&str>, finalized: Option<&str>, registrar: &str) -> bool {
+        if local.is_some_and(|owner| owner != registrar) {
+            return false;
+        }
+        finalized.or(local) == Some(registrar)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn chain_list_page<'a>(
+        entries: impl Iterator<Item = &'a nodeon::chain_runtime::InstitutionDirectoryEntry>,
+        registrar: &str,
+        filter: InstitutionListFilter,
+        private_type: Option<&str>,
+        province_codes: &[&str],
+        city_code: Option<&str>,
+        cursor: Option<&str>,
+        page_size: usize,
+    ) -> std::collections::BTreeMap<String, serde_json::Value> {
+        entries.filter(|entry| {
+            if entry.registrar.as_deref() != Some(registrar)
+                || cursor.is_some_and(|last| entry.cid.as_str() <= last) {
+                return false;
+            }
+            let Ok((province, city)) = genesis::cid::number::cid_scope_codes(entry.cid.as_bytes()) else {
+                return false;
+            };
+            province_codes.iter().any(|code| code.as_bytes() == province)
+                && city_code.is_none_or(|code| code.as_bytes() == city)
+        }).filter_map(|entry| {
+            public_search_row(entry, filter, private_type).map(|row| (entry.cid.clone(), row))
+        }).take(page_size + 1).collect()
+    }
+
+    fn combined_list_page(
+        items: std::collections::BTreeMap<String, serde_json::Value>,
+        page_size: usize,
+    ) -> (Vec<serde_json::Value>, bool, Option<String>) {
+        let has_more = items.len() > page_size;
+        let items: Vec<_> = items.into_values().take(page_size).collect();
+        let cursor = if has_more {
+            items.last().and_then(|row| row["cidNumber"].as_str()).map(str::to_owned)
+        } else {
+            None
+        };
+        (items, has_more, cursor)
+    }
+
+    #[cfg(test)]
+    mod listing_tests {
+        registry_org_scope_tests!(listing);
     }
 
     fn public_search_row(
@@ -2931,6 +2941,7 @@ pub(crate) mod registration {
             InstitutionListFilter::Gov if !entry.is_private && !education && entry.code != "CREG" => {
                 "GOV_INSTITUTION"
             }
+            InstitutionListFilter::CityRegistries if !entry.is_private && entry.code == "CREG" => "GOV_INSTITUTION",
             InstitutionListFilter::Private
                 if entry.is_private && !education && private_type == subtype =>
             {
@@ -2954,6 +2965,7 @@ pub(crate) mod registration {
             "cityName": city_name,
             "privateType": subtype,
             "hasLocalRecord": false,
+            "canManageRegistration": false,
         });
         super::directory::enrich(&mut item, entry);
         Some(item)
@@ -3162,13 +3174,13 @@ pub(crate) mod directory {
 
     use entitybase::institution_name::{Field, Scope};
     use nodeon::chain_runtime::InstitutionDirectoryEntry;
-    use std::collections::{BTreeSet, HashMap};
-    use std::sync::{LazyLock, RwLock};
+    use std::collections::{BTreeMap, BTreeSet, HashMap};
+    use std::sync::{Arc, LazyLock, RwLock};
     use std::time::Duration;
 
     #[derive(Default)]
-    struct Directory {
-        entries: HashMap<String, InstitutionDirectoryEntry>,
+    pub(crate) struct Directory {
+        entries: BTreeMap<String, InstitutionDirectoryEntry>,
         names: HashMap<String, BTreeSet<String>>,
     }
 
@@ -3187,24 +3199,29 @@ pub(crate) mod directory {
             }
             result
         }
-        fn lookup(&self, query: &str) -> Vec<InstitutionDirectoryEntry> {
-            let mut cids = self
-                .names
-                .get(&query.to_lowercase())
-                .cloned()
-                .unwrap_or_default();
+        pub(crate) fn entry(&self, cid: &str) -> Option<&InstitutionDirectoryEntry> {
+            self.entries.get(cid)
+        }
+
+        pub(crate) fn listing<'a>(&'a self, query: &str) -> Box<dyn Iterator<Item = &'a InstitutionDirectoryEntry> + 'a> {
+            if query.is_empty() {
+                return Box::new(self.entries.values());
+            }
+            let mut cids = self.names.get(&query.to_lowercase()).cloned().unwrap_or_default();
             if self.entries.contains_key(query) {
                 cids.insert(query.to_owned());
             }
-            cids.iter()
-                .filter_map(|cid| self.entries.get(cid).cloned())
-                .collect()
+            Box::new(cids.into_iter().filter_map(|cid| self.entries.get(&cid)))
+        }
+
+        fn lookup(&self, query: &str) -> Vec<InstitutionDirectoryEntry> {
+            self.listing(query).cloned().collect()
         }
     }
 
     #[derive(Default)]
     struct Snapshot {
-        directory: Directory,
+        directory: Arc<Directory>,
         available: bool,
     }
 
@@ -3219,7 +3236,7 @@ pub(crate) mod directory {
             .await
             {
                 Ok(Ok(entries)) => {
-                    let directory = Directory::new(entries);
+                    let directory = Arc::new(Directory::new(entries));
                     if let Ok(mut snapshot) = SNAPSHOT.write() {
                         *snapshot = Snapshot {
                             directory,
@@ -3251,6 +3268,12 @@ pub(crate) mod directory {
         (snapshot.directory.lookup(query), snapshot.available)
     }
 
+    pub(crate) fn snapshot() -> (Arc<Directory>, bool) {
+        SNAPSHOT.read().map_or_else(|_| (Arc::default(), false), |snapshot| {
+            (snapshot.directory.clone(), snapshot.available)
+        })
+    }
+
     pub(crate) fn name_exists<'a>(
         entries: impl IntoIterator<Item = &'a InstitutionDirectoryEntry>,
         field: Field,
@@ -3279,31 +3302,22 @@ pub(crate) mod directory {
             row[field] = serde_json::json!(name);
         }
         row["registrarCidNumber"] = serde_json::json!(entry.registrar);
-        row["registrarName"] = serde_json::json!(entry.registrar.as_deref().map(registrar_name));
+        row["registrarName"] = serde_json::json!(entry.registrar.as_deref().and_then(registrar_name));
     }
 
-    pub(crate) fn registrar_name(cid: &str) -> String {
-        if let Ok(snapshot) = SNAPSHOT.read() {
-            if let Some(entry) = snapshot.directory.entries.get(cid) {
-                if nodeon::chain_runtime::is_tier1_registry(&entry.code) {
-                    return "联邦注册局".to_owned();
-                }
-                for name in [&entry.names[2], &entry.names[0]] {
-                    if !name.is_empty() {
-                        return name.clone();
-                    }
-                }
-            }
-        }
-        cid.to_owned()
+    pub(crate) fn registrar_name(cid: &str) -> Option<String> {
+        let (snapshot, _) = snapshot();
+        let entry = snapshot.entry(cid)?;
+        let short_name = if entry.names[3].trim().is_empty() {
+            &entry.names[1]
+        } else {
+            &entry.names[3]
+        };
+        (!short_name.trim().is_empty()).then(|| short_name.clone())
     }
 
     pub(crate) fn entry(cid: &str) -> Option<InstitutionDirectoryEntry> {
         SNAPSHOT.read().ok()?.directory.entries.get(cid).cloned()
-    }
-
-    pub(crate) fn available() -> bool {
-        SNAPSHOT.read().is_ok_and(|snapshot| snapshot.available)
     }
 
     #[cfg(test)]

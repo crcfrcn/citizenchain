@@ -66,6 +66,8 @@
     "dialogTitles": ["总统府总统任免职决定", "总统府系统设置"],
     "listColumns": ["机构", "岗位", "状态", "操作"],
     "informationTitle": "本机构信息",
+    "informationLayout": "horizontal",
+    "representativeFields": ["姓名", "身份CID号"],
     "informationFields": ["机构全称", "机构简称", "机构码", "中文全称", "中文简称", "机构类别", "英文全称", "英文简称", "主体状态", "身份CID号", "盈利属性", "辖区"]
   },
   "federalRoleCatalog": [

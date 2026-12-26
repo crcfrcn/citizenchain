@@ -8,8 +8,8 @@ import { AddressScanModal } from '../desktop/scanner';
 import { CitizenSignatureModal } from '../desktop/signing';
 import { ScanIcon } from '../onchain/transfer';
 import { offbankApi, OffbankFailure, waitOffbank } from './api';
-import type { Registration, RegistrationCandidate, RegistrationSeat, SignedRegistration } from './api';
-import { OffbankHttps, validOffbankPort } from './node';
+import type { HttpsStatus, Registration, RegistrationCandidate, RegistrationSeat, SignedRegistration } from './api';
+import { validOffbankPort } from './node';
 import type { VoteSignRequestResult } from '../client/signing';
 
 type Props = {
@@ -40,6 +40,8 @@ export function matchesRegistrationMode(seats: RegistrationSeat[], allAdmins:boo
 export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const operation = useRef(false);
+  const certificateInput = useRef<HTMLInputElement>(null);
+  const privateKeyInput = useRef<HTMLInputElement>(null);
   const [wallet,setWallet] = useState('');
   const [candidates,setCandidates] = useState<RegistrationCandidate[]>([]);
   const [cid,setCid] = useState('');
@@ -58,6 +60,12 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   const [seconds,setSeconds] = useState(0);
   const [approved,setApproved] = useState<{ signed: SignedRegistration; hash: string }|null>(null);
   const [tracking,setTracking] = useState<{ hash: string; cursor: number }|null>(null);
+  const [certificate,setCertificate] = useState<File>();
+  const [privateKey,setPrivateKey] = useState<File>();
+  const [https,setHttps] = useState<{cid:string; status:HttpsStatus}>();
+  const probeRevision = useRef(0);
+  const endpointEdited = useRef(false);
+  const httpsStatus = https?.cid===cid ? https.status : undefined;
   const [passed,setPassed] = useState(false);
   const [busy,setBusy] = useState(false);
   const [error,setError] = useState('');
@@ -77,6 +85,20 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
     offbankApi.queryLocalPeerId().then(value=>{if(active)setPeer(value)}).catch(e=>{if(active)setError(sanitizeError(e));});
     return ()=>{active=false;};
   },[]);
+  useEffect(()=>{
+    let active=true;
+    const revision=probeRevision.current;
+    offbankApi.httpsStatus(cid).then(status=>{
+      if(!active||revision!==probeRevision.current)return;
+      setHttps({cid,status});
+      // 已配置本机端点可回填，异步回执不能覆盖用户正在修改的地址。
+      if(cid&&status.domain&&!endpointEdited.current){
+        setDomain(status.domain);
+        setPort(String(status.port));
+      }
+    }).catch(e=>{if(active&&revision===probeRevision.current)setError(sanitizeError(e));});
+    return ()=>{active=false;};
+  },[cid]);
   useEffect(()=>{
     if(!wallet.trim())return;
     let active=true;
@@ -133,10 +155,26 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
     setPassed(false);invalidate();
     await run(async()=>{
       if(!peer||!cid||!domain.trim()||!validOffbankPort(Number(port)))throw Error('请核对节点和 HTTPS 设置');
+      // 文件仅在自测时读入本机 IPC。原生端验证整对身份后才切换监听。
+      probeRevision.current++;
+      const status=await offbankApi.configureHttps({
+        action:'register',cid,domain:domain.trim(),port:Number(port),listen:'127.0.0.1:8443',enabled:true,
+        certificate:certificate ? await certificate.text() : undefined,
+        privateKey:privateKey ? await privateKey.text() : undefined,
+      });
+      if(!status.running)throw Error('HTTPS 未启动');
+      setHttps({cid,status});setCertificate(undefined);setPrivateKey(undefined);
       const report=await offbankApi.testOffbankEndpointConnectivity(domain.trim(),Number(port),peer,cid);
       setPassed(report.allOk);
       if(!report.allOk)throw Error(report.checks.filter(check=>!check.ok).map(check=>check.detail||check.label).join('；')||'连通性自测失败');
     });
+  }
+  function selectCredential(file:File|undefined, isPrivate:boolean) {
+    if(!file)return;
+    if(!file.size||file.size>(isPrivate?131072:262144)){setError('凭据文件为空或过长');return;}
+    invalidate();setPassed(false);
+    if(isPrivate)setPrivateKey(file);
+    else setCertificate(file);
   }
   async function requestSignature(seat:RegistrationSeat) {
     if(!target||!valid||!passed||!seat.bound||(!draft&&actor&&seatKey(actor)!==seatKey(seat)))return;
@@ -206,7 +244,7 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   return <dialog ref={dialog} className="wallet-manager-modal offbank-registration-dialog" aria-labelledby="offbank-registration-title"
       onCancel={event=>{event.preventDefault();if(!locked&&!scanner&&!challenge)onClose();}}>
     <header className="wallet-manager-header offbank-registration-header">
-      <button type="button" disabled={locked||!!challenge||scanner} onClick={onClose}>取消</button>
+      <button type="button" className="offbank-registration-cancel" disabled={locked||!!challenge||scanner} onClick={onClose}>取消</button>
       <h3 id="offbank-registration-title">添加清算行</h3>
       <button type="button" className="primary-button" disabled={!canConfirm} onClick={confirm}>确认</button>
     </header>
@@ -226,16 +264,34 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
             onChange={()=>{invalidate();setPassed(false);setCid(item.cidNumber)}}/>
           <strong>{item.fullName}</strong><IdentityCidText value={item.cidNumber}/>
         </label>)}
-        <section className="offbank-registration-card">
+        <section className="offbank-registration-network">
           <h3>节点与 HTTPS</h3>
           <div className="offbank-registration-grid offbank-registration-endpoint">
-            <label>公网 HTTPS 域名<input value={domain} onChange={e=>{invalidate();setPassed(false);setDomain(e.target.value)}}/></label>
-            <label>公网端口<input value={port} inputMode="numeric" onChange={e=>{invalidate();setPassed(false);setPort(e.target.value)}}/></label>
+            <label>公网 HTTPS 域名<input value={domain} onChange={e=>{endpointEdited.current=true;invalidate();setPassed(false);setDomain(e.target.value)}}/></label>
+            <label>公网端口<input value={port} inputMode="numeric" onChange={e=>{endpointEdited.current=true;invalidate();setPassed(false);setPort(e.target.value)}}/></label>
           </div>
-          {/* 表单始终挂载，选中机构前可准备凭据，但不会调用节点保存命令。 */}
-          <OffbankHttps cid={candidate?.cidNumber ?? ''} domain={domain} port={Number(port)}
-            registrationStatus={{peer, action:probeButton}}
-            onRestore={(host,value)=>{invalidate();setPassed(false);setDomain(host);setPort(String(value));}}/>
+          <div className="offbank-registration-credentials">
+            <div>
+              <button type="button" onClick={()=>certificateInput.current?.click()}>上传证书</button>
+              <input ref={certificateInput} hidden type="file" accept=".pem,.crt"
+                onChange={e=>{selectCredential(e.target.files?.[0],false);e.target.value='';}}/>
+              <span>{certificate||httpsStatus?.certificatePresent?'已上传':'未上传'}</span>
+            </div>
+            <div>
+              <button type="button" onClick={()=>privateKeyInput.current?.click()}>上传私钥</button>
+              <input ref={privateKeyInput} hidden type="file" accept=".pem,.key"
+                onChange={e=>{selectCredential(e.target.files?.[0],true);e.target.value='';}}/>
+              <span>{privateKey||httpsStatus?.privateKeyPresent?'已上传':'未上传'}</span>
+            </div>
+          </div>
+          <div className="offbank-registration-status">
+            <div className="offbank-registration-status-info">
+              <span>本节点P2P地址</span><span aria-hidden="true">/</span>
+              <span role="status">{httpsStatus?.running?(httpsStatus.funds?'资金服务可用':'仅身份自测'):'HTTPS未启动'}</span>
+            </div>
+            {probeButton}
+          </div>
+          {peer&&<code className="offbank-registration-peer" title={peer}>{peer}</code>}
           {passed&&<span role="status" className="offbank-registration-ok">自测通过</span>}
         </section>
         <section className="offbank-registration-card">

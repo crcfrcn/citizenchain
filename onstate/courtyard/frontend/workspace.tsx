@@ -1,6 +1,7 @@
 import { AccountManageSection, InstitutionCitizenPay } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
 import { RolesView } from '@citizenchain/onstate-platform/institutions/RolesView';
-import { getOwnInstitution, InstitutionCategoryLabel } from '@citizenchain/onstate-platform/institutions/governance';
+import { getGovernanceState, getOwnInstitution, InstitutionCategoryLabel } from '@citizenchain/onstate-platform/institutions/governance';
+import { LegalRepresentativePhoto } from '@citizenchain/onstate-platform/institutions/Photo';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { Alert, Descriptions, Spin } from 'antd';
@@ -9,26 +10,37 @@ import { useEffect, useId, useState, type KeyboardEvent } from 'react';
 import { Appointments } from './appointments';
 
 type Institution = Awaited<ReturnType<typeof getOwnInstitution>>['institution'];
+type Representative = Awaited<ReturnType<typeof getGovernanceState>>['representative'];
 
 function InstitutionInfo({ auth }: { auth: AdminAuth }) {
   const [institution, setInstitution] = useState<Institution>();
   const [failed, setFailed] = useState(false);
+  const [representative, setRepresentative] = useState<Representative | null>();
+  const [representativeFailed, setRepresentativeFailed] = useState(false);
   useEffect(() => {
     let active = true;
     setInstitution(undefined);
     setFailed(false);
+    setRepresentative(undefined);
+    setRepresentativeFailed(false);
     getOwnInstitution(auth)
       .then(({ institution: detail }) => { if (active) setInstitution(detail); })
       .catch(() => { if (active) setFailed(true); });
+    getGovernanceState(auth, auth.institutionCidNumber)
+      .then(({ representative: current }) => { if (active) setRepresentative(current ?? null); })
+      .catch(() => { if (active) setRepresentativeFailed(true); });
     return () => { active = false; };
   }, [auth]);
 
   const scope = institution ? [institution.provinceName, institution.cityName, institution.townName]
     : [auth.scopeProvinceName, auth.scopeCityName, auth.scopeTownName];
   const status = institution?.status;
+  // 照片须同时对应当前机构与链上在任法代。
+  const photo = representative && institution?.cidNumber === auth.institutionCidNumber
+    && institution.legalRepresentative?.cid_number === representative.personCid ? institution : undefined;
   return <DirectoryCard title="本机构信息">
     {failed ? <Alert type="error" message="暂无法读取机构信息"/> : <Spin spinning={!institution}>
-      <Descriptions bordered column={3} layout="vertical" styles={{ content: { overflowWrap:'anywhere' } }}>
+      <Descriptions bordered column={3} layout="horizontal" styles={{ content: { overflowWrap:'anywhere' } }}>
         <Descriptions.Item label="机构全称">{institution?.fullName || '—'}</Descriptions.Item>
         <Descriptions.Item label="机构简称">{institution?.shortName || '—'}</Descriptions.Item>
         <Descriptions.Item label="机构码">总统府（PRS）</Descriptions.Item>
@@ -43,6 +55,23 @@ function InstitutionInfo({ auth }: { auth: AdminAuth }) {
         <Descriptions.Item label="辖区">{scope.filter(Boolean).join(' / ') || '全国'}</Descriptions.Item>
       </Descriptions>
     </Spin>}
+    <section aria-label="法定代表人" style={{ marginTop: 24 }}>
+      <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
+      {representativeFailed ? <Alert type="error" message="暂无法读取法定代表人"/> :
+        <Spin spinning={representative === undefined}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
+            <div style={{ flexShrink: 0 }}>
+              <LegalRepresentativePhoto auth={auth} path={photo?.photoPath} name={photo?.photoName}/>
+            </div>
+            <Descriptions bordered column={1} size="small" layout="horizontal"
+              style={{ flex: '1 1 320px', minWidth: 0 }}
+              styles={{ label: { width: 120 }, content: { overflowWrap: 'anywhere' } }}>
+              <Descriptions.Item label="姓名">{representative ? representative.familyName + representative.givenName : '暂无法定代表人'}</Descriptions.Item>
+              <Descriptions.Item label="身份CID号"><IdentityCidText value={representative?.personCid ?? '-'}/></Descriptions.Item>
+            </Descriptions>
+          </div>
+        </Spin>}
+    </section>
   </DirectoryCard>;
 }
 

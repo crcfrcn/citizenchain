@@ -10,7 +10,7 @@ import type { GovernanceRole } from '@citizenchain/onstate-platform/institutions
 
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, 'appointment-flow.json'), 'utf8')) as {
   navigation:string[]; roles:string[]; firstApproval:{status:string;submissions:number}; finalReceipt:{status:string;submissions:number};
-  layout:{titles:string[];inset:number;listTitle:string;roleActions:Record<string,string[]>;dialogTitles:string[];listColumns:string[];informationTitle:string;informationFields:string[]};
+  layout:{titles:string[];inset:number;listTitle:string;roleActions:Record<string,string[]>;dialogTitles:string[];listColumns:string[];informationTitle:string;informationFields:string[];informationLayout:string;representativeFields:string[]};
   federalRoleCatalog:{code:string;name:string;active:boolean;catalogOnly:boolean}[];
 };
 type Frame = React.ComponentType<{title:string;children:ReactNode}>;
@@ -21,6 +21,7 @@ vi.mock('@citizenchain/onstate-platform/qr/useChainSign',()=>({ScanAccountModal:
 vi.mock('@citizenchain/onstate-platform/institutions/governance',()=>({
   RolesView:({frame:Frame}:{frame:Frame})=><Frame title="链上岗位"><div/></Frame>,
   AssignmentsView:()=><div>专用任免</div>,
+  LegalRepresentativePhoto:()=><div/>,
   getGovernanceState:async()=>({roles:[],representative:{familyName:'张',givenName:'三',personCid:first}}),
   InstitutionCategoryLabel:{GOV_INSTITUTION:'公权机构'},
   getOwnInstitution:async()=>({institution:{
@@ -59,10 +60,11 @@ vi.mock('antd',async original=>{
     Card:({title,extra,children,className,styles}:{title?:ReactNode;extra?:ReactNode;children?:ReactNode;className?:string;styles?:{body?:React.CSSProperties}})=>
       <section className={className}><header><h2>{title}</h2>{extra}</header><div style={styles?.body}>{children}</div></section>,
     Spin:Wrapper,
-    Descriptions:Object.assign(({children,items,column}:{children?: ReactNode;items?:{key:string;label:ReactNode;children:ReactNode}[];column?:number})=>
-      <div data-columns={column}>{children}{items?.map(({key,label,children})=><Detail key={key} label={label}>{children}</Detail>)}</div>,{Item:Detail}),
+    Descriptions:Object.assign(({children,items,column,layout}:{children?: ReactNode;items?:{key:string;label:ReactNode;children:ReactNode}[];column?:number;layout?:string})=>
+      <div data-columns={column} data-layout={layout}>{children}{items?.map(({key,label,children})=><Detail key={key} label={label}>{children}</Detail>)}</div>,{Item:Detail}),
     Form:Object.assign(Wrapper,{Item:Wrapper}), Input, Modal, Select,
-    Space:Object.assign(Wrapper,{Compact:Wrapper}),
+    Space:Object.assign(({children,style,'data-directory-pager':pager}:{children?:ReactNode;style?:React.CSSProperties;'data-directory-pager'?:boolean})=>
+      <div style={style} data-directory-pager={pager}>{children}</div>,{Compact:Wrapper}),
     Table:({columns,dataSource,pagination}:{columns:{title:string;render?:(_:unknown,row:unknown)=>ReactNode}[];dataSource:unknown[];pagination?:boolean})=>
       <table data-row-count={dataSource.length} data-pagination={pagination}><thead><tr>{columns.map(column=><th key={column.title}>{column.title}</th>)}</tr></thead>
         <tbody>{dataSource.map((row,index)=><tr key={index}>{columns.map(column=><td key={column.title}>{column.render?.(undefined,row)}</td>)}</tr>)}</tbody>
@@ -166,23 +168,32 @@ it('任职管理只有一个列表，左标题右任免按钮',async()=>{
   const sections=host.querySelectorAll('section');
   expect(sections).toHaveLength(1);
   expect(sections[0].querySelector('header h2')?.textContent).toBe(fixture.layout.listTitle);
-  expect([...sections[0].querySelectorAll('header > button, header button')].map(button=>button.textContent)).toEqual(['首页','上一页','下一页',...fixture.layout.roleActions.LR]);
+  expect([...sections[0].querySelectorAll('header button')].map(button=>button.textContent)).toEqual(fixture.layout.roleActions.LR);
   expect([...sections[0].querySelectorAll('th')].map(th=>th.textContent)).toEqual(fixture.layout.listColumns);
   expect(sections[0].querySelectorAll('table')).toHaveLength(1);
   expect(sections[0].querySelector('table')?.dataset.rowCount).toBe('1');
   expect(host.textContent).not.toContain('任职人员');
 });
 
-it('机构信息按三列表显示确认的十二项字段',async()=>{
+it('机构信息三列左右显示名称和值，法定代表人独立显示在下方',async()=>{
   await act(async()=>root.render(<CourtyardWorkspace auth={auth}/>));
   await click('机构信息');
   const panel=host.querySelector('[role="tabpanel"]:not([hidden])')!;
   const grid=panel.querySelector('[data-columns="3"]')!;
+  expect(grid.getAttribute('data-layout')).toBe(fixture.layout.informationLayout);
   expect([...grid.querySelectorAll(':scope > div > span:first-child')].map(item=>item.textContent))
     .toEqual(fixture.layout.informationFields);
   expect(grid.textContent).toContain('Presidential Office of the Federal Republic of the Chinese Nation');
   expect(grid.textContent).toContain('非盈利');
-  for (const label of ['主账户','法定代表人','创建时间','行政层级']) expect(panel.textContent).not.toContain(label);
+  for (const label of ['主账户','法定代表人','创建时间','行政层级']) expect(grid.textContent).not.toContain(label);
+  const representative=panel.querySelector('section[aria-label="法定代表人"]')!;
+  expect(grid.compareDocumentPosition(representative) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const detail=representative.querySelector('[data-columns="1"]')!;
+  expect(detail.getAttribute('data-layout')).toBe(fixture.layout.informationLayout);
+  expect([...detail.querySelectorAll(':scope > div > span:first-child')].map(item=>item.textContent))
+    .toEqual(fixture.layout.representativeFields);
+  expect(detail.textContent).toContain('张三');
+  expect(detail.textContent).toContain(first);
 });
 
 it('按岗位显示入口，两个弹窗的标题居中并使用不同查询入口',async()=>{
@@ -227,16 +238,20 @@ it('系统设置只签本机构法代加管理员事务，全部写入走系统�
   expect(mocks.call.mock.calls.filter(([, ,init])=>init?.method==='POST').every(([url])=>url.includes('/courtyard/system/'))).toBe(true);
 });
 
-it('工作台和任职管理在标题右侧分页，详情居中并从左侧返回',async()=>{
+it.each([true,false])('工作台和任职管理在底框右下角分页，详情居中并从左侧返回（工作台=%s）',async(overview)=>{
   mocks.call.mockResolvedValueOnce(Array.from({length:21},(_,i)=>({
     decision:{...decision,id:decision.id+'-'+i},approvals:[proof],requestId:'fixture-request',txHash:'fixture-hash',blockNumber:42,
   })));
-  await act(async()=>root.render(<Appointments auth={auth} overview/>));
-  expect(host.querySelector('header button')?.textContent).toBe('首页');
+  await act(async()=>root.render(<Appointments auth={auth} overview={overview}/>));
+  const pager=()=>host.querySelector<HTMLElement>('[data-directory-pager]')!;
+  expect(host.querySelector('header [data-directory-pager]')).toBeNull();
+  expect(host.querySelector('table')?.nextElementSibling).toBe(pager());
+  expect(pager().style.justifyContent).toBe('flex-end');
+  expect(pager().style.marginTop).toBe('auto');
   expect(host.querySelector('table')?.dataset.rowCount).toBe('20');
   expect(host.querySelector('table')?.dataset.pagination).toBe('false');
   await click('下一页');
-  expect(host.querySelector('header')?.textContent).toContain('第2页');
+  expect(pager().textContent).toContain('第2页');
   expect(host.querySelector('table')?.dataset.rowCount).toBe('1');
   await click('详情');
   expect(host.querySelector('header button')?.textContent).toBe('返回列表');
@@ -246,7 +261,7 @@ it('工作台和任职管理在标题右侧分页，详情居中并从左侧返�
   expect(host.textContent).toContain('fixture-hash');
   expect(host.textContent).toContain('最终区块42');
   await click('返回列表');
-  expect(host.querySelector('header')?.textContent).toContain('第2页');
+  expect(pager().textContent).toContain('第2页');
 });
 
 it('联邦注册局的固定系统管理员空岗出现在任职下拉，不能当成在任人员免职',async()=>{
