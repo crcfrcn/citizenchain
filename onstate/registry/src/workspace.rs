@@ -7,7 +7,7 @@ mod test_sources;
 
 use axum::{
     http::StatusCode,
-    routing::{delete, get, post},
+    routing::{delete, get, patch, post},
     Json,
 };
 use nodeon::*;
@@ -415,9 +415,8 @@ mod module {
                 modules::model::ModuleRoute::new(
                     "institution",
                     &onstate::access::registry_write_routes().institution,
-                    &["GET", "PATCH"],
-                    get(institutions::registration::get_registry_institution)
-                        .patch(institutions::registration::information::update_institution),
+                    &["PATCH"],
+                    patch(institutions::registration::information::update_institution),
                 ),
                 modules::model::ModuleRoute::new(
                     "institution",
@@ -463,12 +462,6 @@ mod module {
                     "/api/onstate/registry/institutions/registration/person",
                     &["GET"],
                     get(crate::institutions::registration::registration_person),
-                ),
-                modules::model::ModuleRoute::new(
-                    "institution",
-                    "/api/onstate/registry/institutions/registration/approval",
-                    &["POST"],
-                    post(crate::institutions::registration::registration_approval),
                 ),
                 modules::model::ModuleRoute::new(
                     "institution",

@@ -4,7 +4,8 @@ import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/ty
 import { adminHeaders, adminRequest } from '@citizenchain/onstate-platform/http';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
-import { WalletAddressInput } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
+import { ScanAccountModal } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
+import { ScanOutlined } from '@ant-design/icons';
 import { CitizenSignatureModal } from '@citizenchain/onstate-platform/qr/CitizenSignatureModal';
 import { IdentityCidInput } from '@citizenchain/onstate-platform/controls/IdentityCidInput';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
@@ -23,7 +24,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { useInstitutionCodeLabels } from '@citizenchain/onstate-platform/institutions/institutionLabels';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
 import type { InstitutionCodeLabelMap } from '@citizenchain/onstate-platform/institutions/institutionLabels';
-import { tryEncodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
+import { encodeCc58, tryEncodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import { CID_MODAL_Z_INDEX } from '@citizenchain/onstate-platform/controls/modalStack';
 import { InstitutionGovernancePolicyContext, type InstitutionGovernancePolicy, type GovernanceDraft } from '@citizenchain/onstate-platform/institutions/governance';
 import { onstateGovernancePolicy } from '@citizenchain/onstate-platform/institutions/onstatePolicy';
@@ -568,6 +569,8 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
   onChange(card: RegistrationCard): void;
   actions?: ReactNode;
 }) {
+  const [scanOpen, setScanOpen] = useState(false);
+  const updateWallet = (wallet: string) => onChange({ ...card, wallet, person: undefined, manualName: '' });
   const [error, setError] = useState('');
   const current = useRef({ card, read, onChange });
   current.current = { card, read, onChange };
@@ -602,8 +605,16 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
   return <Card size="small" title={card.role} style={{ marginBottom: 12 }}>
     <div style={{ display: 'flex', gap: 16, alignItems: 'end' }}>
       <div style={{ flex: 1 }}>签名钱包
-        <WalletAddressInput label={card.role + '签名钱包'} value={card.wallet} disabled={disabled}
-          onChange={wallet => onChange({ ...card, wallet, person: undefined, manualName: '' })} />
+        <Space.Compact block>
+          <Input aria-label={card.role + '签名钱包'} value={card.wallet} disabled={disabled}
+            onChange={event => updateWallet(event.target.value)} />
+          <Button icon={<ScanOutlined />} aria-label="扫描账户码" title="扫描账户码"
+            disabled={disabled} onClick={() => setScanOpen(true)} />
+        </Space.Compact>
+        {scanOpen && <ScanAccountModal open onClose={() => setScanOpen(false)} onResolved={accountId => {
+          setScanOpen(false);
+          updateWallet(encodeCc58(accountId));
+        }} />}
       </div>
       {representative ? <>{cid}{name}</> : actions}
     </div>
@@ -1156,6 +1167,10 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     };
   };
 
+  const registrationPath = isPrivate && privateType
+    ? '/api/onstate/registry/private/' + privateType.toLowerCase()
+    : '/api/onstate/registry/institutions/create';
+
   const beginApproval = async (card: RegistrationCard) => {
     if (generatingApproval || submitting) return;
     if (approvalExpiresAt && approvalExpiresAt * 1000 <= Date.now()) {
@@ -1173,9 +1188,9 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         .flatMap(({ role }) => registrationCards.filter(row => row.role === role).map(row => row.id));
       const index = adminIds.indexOf(card.id);
       const reply = await adminRequest<{ signRequest: string; expiresAt: number }>(
-        '/api/onstate/registry/institutions/registration/approval', auth, {
+        registrationPath, auth, {
           method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ draft: buildInstitutionCreatePayload(draft), index }),
+          body: JSON.stringify({ ...buildInstitutionCreatePayload(draft), approvalIndex: index }),
         });
       if (approvalRevision.current !== revision) return;
       setApprovalExpiresAt(reply.expiresAt);
@@ -1195,9 +1210,9 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     if (!draft) return;
     setGeneratingApproval(true);
     try {
-      await adminRequest<{ state: 'signed' }>('/api/onstate/registry/institutions/registration/approval', auth, {
+      await adminRequest<{ state: 'signed' }>(registrationPath, auth, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ draft: buildInstitutionCreatePayload(draft), index: request.index, response }),
+        body: JSON.stringify({ ...buildInstitutionCreatePayload(draft), approvalIndex: request.index, approvalResponse: response }),
       });
       if (approvalRevision.current !== revision) return;
       setApprovalResponses(replies => ({ ...replies, [request.id]: response }));
@@ -1567,7 +1582,7 @@ export async function getInstitution(
   cidNumber: string,
 ): Promise<RegistryInstitutionDetail> {
   return adminRequest<RegistryInstitutionDetail>(
-    `/api/onstate/registry/institutions/${encodeURIComponent(cidNumber)}`,
+    `/api/onstate/registry/institutions/list?detailCid=${encodeURIComponent(cidNumber)}`,
     auth,
   );
 }

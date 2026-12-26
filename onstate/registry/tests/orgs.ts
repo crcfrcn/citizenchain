@@ -554,7 +554,7 @@ describe('注册局机构浏览与读取失败', () => {
       subjectProperty: 'S', p1: '0', provinceName: '贵州省', cityName: '绥阳市',
       registrarName: '联邦注册局', hasLocalRecord: false, canManageRegistration: false,
     };
-    const detailPath = '/api/onstate/registry/institutions/' + foundation.cidNumber;
+    const detailPath = '/api/onstate/registry/institutions/list';
     let reads = 0;
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const { pathname } = new URL(String(input), document.location.origin);
@@ -563,6 +563,7 @@ describe('注册局机构浏览与读取失败', () => {
         return new Response(JSON.stringify({ code: 0, data: { items: [foundation], page_size: 10, has_more: false } }));
       }
       if (pathname === detailPath) {
+        expect(new URL(String(input), document.location.origin).searchParams.get('detailCid')).toBe(foundation.cidNumber);
         reads++;
         if (reads === 1) return new Response(JSON.stringify({ code: 5002, message: '链上机构资料查询失败' }), { status: 502 });
         return new Response(JSON.stringify({ code: 0, data: { publicInstitution: foundation } }));

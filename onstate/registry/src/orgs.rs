@@ -126,6 +126,7 @@ pub(crate) mod government {
                     headers,
                     super::super::registration::ListInstitutionQuery {
                         category: Some("GOV_INSTITUTION".into()),
+                        detail_cid: None,
                         city_registries: query.institution_code.is_some(),
                         private_type: None,
                         province_name: query.province_name,
@@ -1125,6 +1126,8 @@ pub(crate) mod registration {
             pub approval_expires_at: Option<i64>,
             #[serde(default)]
             pub approval_responses: Vec<String>,
+            pub approval_index: Option<usize>,
+            pub approval_response: Option<String>,
         }
 
         /// 注册局机构列表的筛选项，与数据库机构分类分别处理。
@@ -1966,10 +1969,15 @@ pub(crate) mod registration {
     async fn create_institution_inner(
         state: AppState,
         headers: HeaderMap,
-        input: CreateInstitutionInput,
+        mut input: CreateInstitutionInput,
         allow_private: bool,
     ) -> Response {
-        match prepare_registration(&state, &headers, input, allow_private, None).await {
+        let response = input.approval_response.take();
+        let approval = input.approval_index.take().map(|index| (index, response.as_deref()));
+        if approval.is_none() && response.is_some() {
+            return registration_error("管理员席位无效");
+        }
+        match prepare_registration(&state, &headers, input, allow_private, approval).await {
             Ok(data) => Json(ApiResponse {
                 code: 0,
                 message: "ok".into(),
@@ -2341,34 +2349,6 @@ pub(crate) mod registration {
             return Err(registration_error("钱包地址不是当前公民链格式"));
         }
         Ok(wallet.0)
-    }
-
-    #[derive(serde::Deserialize)]
-    #[serde(deny_unknown_fields)]
-    pub(crate) struct RegistrationApprovalRequest {
-        draft: CreateInstitutionInput,
-        index: usize,
-        response: Option<String>,
-    }
-
-    pub(crate) async fn registration_approval(
-        State(state): State<AppState>,
-        headers: HeaderMap,
-        Json(input): Json<RegistrationApprovalRequest>,
-    ) -> Response {
-        let mut draft = input.draft;
-        let allow_private = draft.private_type.is_some();
-        if let Some(private_type) = draft.private_type.as_deref() {
-            let rule = super::private::common::resolve_private_type_rule(private_type, draft.partnership_kind.as_deref());
-            match rule {
-                Ok(rule) => super::private::common::lock_input_to_rule(&mut draft, rule),
-                Err(error) => return registration_error(error),
-            }
-        }
-        match prepare_registration(&state, &headers, draft, allow_private, Some((input.index, input.response.as_deref()))).await {
-            Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
-            Err(response) => response,
-        }
     }
 
     #[derive(serde::Serialize)]
@@ -2795,6 +2775,7 @@ pub(crate) mod registration {
     #[serde(rename_all = "camelCase")]
     pub(crate) struct ListInstitutionQuery {
         pub category: Option<String>,
+        pub detail_cid: Option<String>,
         #[serde(skip)]
         pub city_registries: bool,
         pub private_type: Option<String>,
@@ -2809,7 +2790,12 @@ pub(crate) mod registration {
         State(state): State<AppState>,
         headers: HeaderMap,
         axum::extract::Query(query): axum::extract::Query<ListInstitutionQuery>,
-    ) -> impl IntoResponse {
+    ) -> Response {
+        if let Some(cid) = query.detail_cid {
+            return match get_registry_institution(state, headers, cid).await {
+                Ok(response) | Err(response) => response,
+            };
+        }
         list_institutions_inner(state, headers, query, false).await
     }
 
@@ -3100,10 +3086,10 @@ pub(crate) mod registration {
         Some(item)
     }
 
-    pub(crate) async fn get_registry_institution(
-        State(state): State<AppState>,
+    async fn get_registry_institution(
+        state: AppState,
         headers: HeaderMap,
-        axum::extract::Path(cid): axum::extract::Path<String>,
+        cid: String,
     ) -> Result<Response, Response> {
         let ctx = require_admin_any(&state, &headers)?;
         nodeon::cid::validate_cid_number_format(&cid)
