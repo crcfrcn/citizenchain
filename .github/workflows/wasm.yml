@@ -146,6 +146,8 @@ jobs:
           const p=process.env.PLATFORM, version=process.env.CITIZENCHAIN_RELEASE_VERSION, platform=product.platforms[p];
           const tag=product.title+'·'+platform.name+'·v'+version, repo=context.repo;
           const assets=JSON.parse(process.env.SOURCE_ASSETS);
+          if(assets.length!==platform.files.length||!platform.files.every(name=>
+            assets.some(asset=>asset.name===name&&asset.output===name)))throw Error('WASM 三个固定附件不齐全');
           const proof={schema:1,repository:product.repository,product_id:product.id,platform:p,workflow:'.github/workflows/'+platform.workflow,version,tag,source_sha:context.sha,run_id:context.runId,run_attempt:Number(process.env.GITHUB_RUN_ATTEMPT),assets:assets.map(({output,...asset})=>asset)};
           if(p==='wasm'){
             const base=JSON.parse(process.env.CITIZENCHAIN_RUNTIME_BASE);
@@ -179,7 +181,7 @@ jobs:
           const old=replacing?wasmReplacementIdentity(existing,reference,proof):null;
           if(replacing)proof.replaces=old;
           const body='<!-- automation:'+JSON.stringify(proof)+' -->';
-          const draftTag=replacing?tag+'-draft-'+context.runId+'-'+process.env.GITHUB_RUN_ATTEMPT:tag;
+          const draftTag=tag+'-draft-'+context.runId+'-'+process.env.GITHUB_RUN_ATTEMPT;
           const {data: release}=await github.rest.repos.createRelease({
             ...repo,tag_name:draftTag,name:tag,target_commitish:context.sha,body,draft:true
           });
@@ -192,27 +194,58 @@ jobs:
               const current=wasmReplacementIdentity(await readRelease(),await readTag(),proof);
               if(JSON.stringify(current)!==JSON.stringify(old))throw Error('旧 WASM 发布身份已变化');
               core.info('候选附件已验收，等待塔塔控制台读取本机节点和待签请求');
-              core.setOutput('replacement_pending','true');
+              core.setOutput('pending_proof',JSON.stringify(proof));
+              core.setOutput('pending_release_id',String(release.id));
               return;
             }
-            const current=await readRelease();
-            if((current && current.id!==release.id)||await readTag())
-              throw Error('WASM 发布期间目标已占用，保留现有发布');
+            if(await readRelease()||await readTag())throw Error('WASM 发布期间目标已占用');
+            try {
+              await github.rest.git.createRef({...repo,ref:'refs/tags/'+tag,sha:context.sha});
+            }catch(error){
+              // 非分支最新提交可能需要控制台的仓库工作流写授权。
+              if(![403,404].includes(error.status))throw error;
+              core.warning('本轮固定提交需通过控制台授权创建 Tag');
+              core.setOutput('pending_proof',JSON.stringify(proof));
+              core.setOutput('pending_release_id',String(release.id));
+              return;
+            }
             await github.rest.repos.updateRelease({
               ...repo,release_id:release.id,tag_name:tag,target_commitish:context.sha,draft:false
             });
-            const {data: ref}=await github.rest.git.getRef({...repo,ref:'tags/'+tag});
-            const {data: published}=await github.rest.repos.getRelease({...repo,release_id:release.id});
-            wasmReleaseDecision(published,ref,proof);
+            wasmReleaseDecision(await readRelease(),await readTag(),proof);
             core.setOutput('reused','false');
           }catch(error){
-            const {data: current}=await github.rest.repos.getRelease({...repo,release_id:release.id});
-            if(current.draft)await github.rest.repos.deleteRelease({...repo,release_id:release.id});
+            core.warning('WASM 发布未确认，保留已上传的草稿附件供核对');
             throw error;
           }
-    - name: 等待塔塔控制台核对同版本替换
-      if: ${{ steps.publish.outputs.replacement_pending == 'true' }}
-      run: echo 'WASM 候选已验收，旧正式发布仍可用。'
+    - name: 等待正式 WASM 发布回读
+      if: ${{ steps.publish.outputs.pending_proof != '' }}
+      timeout-minutes: 30
+      env:
+        PENDING_WASM_PROOF: ${{ steps.publish.outputs.pending_proof }}
+        PENDING_WASM_RELEASE_ID: ${{ steps.publish.outputs.pending_release_id }}
+      uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
+      with:
+        retries: 0
+        script: |
+          const {pathToFileURL}=await import('node:url');
+          const {wasmReleaseDecision}=await import(pathToFileURL(process.env.GITHUB_WORKSPACE+'/scripts/config.mjs').href);
+          const proof=JSON.parse(process.env.PENDING_WASM_PROOF), repo=context.repo;
+          const find=async call=>{
+            try{return (await call()).data;}catch(error){if(error.status!==404)throw error;return null;}
+          };
+          for(let retry=0;retry<110;retry++){
+            const release=await find(()=>github.rest.repos.getReleaseByTag({...repo,tag:proof.tag}));
+            if(release?.draft===false&&String(release.id)===process.env.PENDING_WASM_RELEASE_ID&&release.target_commitish===proof.source_sha){
+              const ref=await find(()=>github.rest.git.getRef({...repo,ref:'tags/'+proof.tag}));
+              if(ref?.object?.sha===proof.source_sha&&wasmReleaseDecision(release,ref,proof)==='reuse'){
+                core.info('本轮正式 Release、Tag 和三个附件回读一致');
+                return;
+              }
+            }
+            await new Promise(resolve=>setTimeout(resolve,15000));
+          }
+          throw Error('本轮 WASM 未确认正式发布，保留草稿供接续');
   # 必须保留最近成功1条、失败1条；修复验收后禁止改动。 / Retain the latest successful record and the latest failed record; do not change the implementation after the fix has passed acceptance.
   cleanup:
     name: 公民链·WASM·v${{ inputs.version }}
