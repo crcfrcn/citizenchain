@@ -606,6 +606,9 @@
     - account_id
     - authorization_expires_at
     - governance_detail
+    - trade_name
+    - trade_name_mode
+    - protected_trade_name
 
 - action_key: citizenpay_perout
   action_code: 0x1701
@@ -1231,6 +1234,11 @@
     - actor_cid_number
     - actor_role_code
     - fee_payer_description
+    - payer_account_id
+    - recipient_account_id
+    - registration_principal_yuan
+    - registration_fee_yuan
+    - registration_total_yuan
 
 - action_key: propose_close_private_institution
   action_code: 0x1f06
@@ -1362,6 +1370,14 @@
     - actor_cid_number
     - actor_role_code
     - fee_payer_description
+    - payer_account_id
+    - recipient_account_id
+    - registration_principal_yuan
+    - registration_fee_yuan
+    - registration_total_yuan
+    - trade_name
+    - trade_name_mode
+    - protected_trade_name
 
 - action_key: self_registration
   action_code: 0x1f07
@@ -1387,6 +1403,14 @@
     - representative_given_name
     - representative_person_cid
     - governance_detail
+    - fee_payer_description
+    - recipient_account_id
+    - registration_principal_yuan
+    - registration_fee_yuan
+    - registration_total_yuan
+    - trade_name
+    - trade_name_mode
+    - protected_trade_name
 
 - action_key: start_institution_payment
   action_code: 0x1100

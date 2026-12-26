@@ -423,7 +423,7 @@ fn generated_dart_registries_are_current() {
     assert_eq!(expected, include_str!("../lib/model.dart"));
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "88cc957ea562d4a78b907b5413c632d34a654b6d6c08a1d1bedbc50d025ecd8e",
+        "371732c958e487020a75cf0e7b165215b65e1989c1ee7ff3423d8bd9df5fe845",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }

@@ -86,6 +86,12 @@ jobs:
       with: {node-version: '25.2.1'}
     - uses: dtolnay/rust-toolchain@032958afbdc797a9164d3bc0b56325c1308924a5
       with: {toolchain: '1.97.1', targets: 'aarch64-apple-darwin, wasm32v1-none, wasm32-unknown-unknown', components: rust-src}
+    - name: 核对 Apple Silicon 与 Xcode 27
+      run: |
+        test "$(uname -m)" = arm64
+        xcode_version=$(xcodebuild -version)
+        printf '%s\n' "$xcode_version"
+        grep -Eq '^Xcode 27([. ]|$)' <<< "$xcode_version"
     - name: 核对仓内 CC58 与锁文件
       run: node --input-type=module -e "const {verifyCc58}=await import('./scripts/runtime.mjs'); verifyCc58();"
     - name: 恢复本平台官方增量缓存
@@ -550,7 +556,7 @@ jobs:
           const rows=()=>github.paginate(github.rest.actions.listWorkflowRuns,{...repo,workflow_id:workflow,branch:'main',per_page:100});
           const results=JSON.parse(process.env.JOB_RESULTS);
           if(Object.keys(results).sort().join(',')!=='build,prepare,release'
-            ||Object.values(results).some(value=>!['success','failure','skipped','cancelled'].includes(value)))throw Error('本轮前置作业结果无效');
+            ||Object.values(results).some(value=>!['success','failure','skipped','cancelled','abandoned'].includes(value)))throw Error('本轮前置作业结果无效');
           const current=(await github.rest.actions.getWorkflowRun({...repo,run_id:context.runId})).data;
           if(current.path!=='.github/workflows/'+workflow||current.event!=='workflow_dispatch'||current.head_branch!=='main'
             ||current.head_sha!==context.sha||current.run_attempt!==Number(process.env.GITHUB_RUN_ATTEMPT))throw Error('本轮Run身份变化');

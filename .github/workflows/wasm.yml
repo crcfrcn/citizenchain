@@ -135,14 +135,14 @@ jobs:
       with: {ref: "${{ github.sha }}", persist-credentials: false}
     - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
       with: {name: "公民链·WASM·v${{ inputs.version }}", path: "${{ runner.temp }}/artifact"}
-    - name: 创建或复用已核验的正式 WASM 发布
+    - name: 交付已验收的正式 WASM 发布
       id: publish
       uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd
       with:
         retries: 0
         script: |
           const {createHash}=require('node:crypto'), {readFileSync}=require('node:fs'), {join}=require('node:path');
-          const {product,wasmReleaseDecision}=await import(require('node:url').pathToFileURL(join(process.env.GITHUB_WORKSPACE,'scripts/config.mjs')).href);
+          const {product,wasmReleaseDecision,wasmReplacementIdentity}=await import(require('node:url').pathToFileURL(join(process.env.GITHUB_WORKSPACE,'scripts/config.mjs')).href);
           const p=process.env.PLATFORM, version=process.env.CITIZENCHAIN_RELEASE_VERSION, platform=product.platforms[p];
           const tag=product.title+'·'+platform.name+'·v'+version, repo=context.repo;
           const assets=JSON.parse(process.env.SOURCE_ASSETS);
@@ -151,8 +151,6 @@ jobs:
             const base=JSON.parse(process.env.CITIZENCHAIN_RUNTIME_BASE);
             proof.runtime={source_sha:context.sha,spec_name:base.specName,genesis_hash:base.genesisHash,base_block_hash:base.blockHash,base_spec_version:base.specVersion,base_transaction_version:base.transactionVersion,spec_version:Number(version),transaction_version:Number(process.env.CITIZENCHAIN_RUNTIME_TRANSACTION_VERSION)};
           }
-          const body='<!-- automation:'+JSON.stringify(proof)+' -->';
-          const create=()=>github.rest.repos.createRelease({...repo,tag_name:tag,name:tag,target_commitish:context.sha,body,draft:true});
           const inputs=assets.map(asset=>{
             const data=readFileSync(join(process.env.RUNNER_TEMP,'artifact',asset.output));
             if(data.length!==asset.size || createHash('sha256').update(data).digest('hex')!==asset.sha256)throw Error('产物下载校验失败');
@@ -161,29 +159,48 @@ jobs:
           const find=async call=>{
             try{return (await call()).data;}catch(error){if(error.status!==404)throw error;return null;}
           };
-          let existing=await find(()=>github.rest.repos.getReleaseByTag({...repo,tag}));
+          const readTag=()=>find(()=>github.rest.git.getRef({...repo,ref:'tags/'+tag}));
+          const readRelease=()=>find(()=>github.rest.repos.getReleaseByTag({...repo,tag}));
+          let existing=await readRelease();
           if(!existing){
             const matches=(await github.paginate(github.rest.repos.listReleases,{...repo,per_page:100}))
               .filter(item=>item.tag_name===tag);
             if(matches.length>1)throw Error('同版本存在多个发布记录，保留原记录');
             existing=matches[0]??null;
           }
-          const reference=await find(()=>github.rest.git.getRef({...repo,ref:'tags/'+tag}));
-          if(wasmReleaseDecision(existing,reference,proof)==='reuse'){
+          const reference=await readTag();
+          const decision=wasmReleaseDecision(existing,reference,proof);
+          if(decision==='reuse'){
             core.setOutput('reused','true');
             core.info('同版本、同提交及同摘要的正式 WASM 已存在，复用原发布');
             return;
           }
-          const {data: release}=await create();
+          const replacing=decision==='replace';
+          const old=replacing?wasmReplacementIdentity(existing,reference,proof):null;
+          if(replacing)proof.replaces=old;
+          const body='<!-- automation:'+JSON.stringify(proof)+' -->';
+          const draftTag=replacing?tag+'-draft-'+context.runId+'-'+process.env.GITHUB_RUN_ATTEMPT:tag;
+          const {data: release}=await github.rest.repos.createRelease({
+            ...repo,tag_name:draftTag,name:tag,target_commitish:context.sha,body,draft:true
+          });
           try {
             for(const {asset,data} of inputs){
               const {data: uploaded}=await github.rest.repos.uploadReleaseAsset({...repo,release_id:release.id,data,name:asset.name,label:asset.label});
               if(uploaded.size!==asset.size||uploaded.digest!=='sha256:'+asset.sha256)throw Error('上传附件校验失败');
             }
-            const prePublish=await find(()=>github.rest.git.getRef({...repo,ref:'tags/'+tag}));
-            if(prePublish && (prePublish.object.type!=='commit'||prePublish.object.sha!==context.sha))
-              throw Error('WASM 发布期间出现相冲突的 Tag，保留现有 Tag');
-            await github.rest.repos.updateRelease({...repo,release_id:release.id,draft:false});
+            if(replacing){
+              const current=wasmReplacementIdentity(await readRelease(),await readTag(),proof);
+              if(JSON.stringify(current)!==JSON.stringify(old))throw Error('旧 WASM 发布身份已变化');
+              core.info('候选附件已验收，等待塔塔控制台读取本机节点和待签请求');
+              core.setOutput('replacement_pending','true');
+              return;
+            }
+            const current=await readRelease();
+            if((current && current.id!==release.id)||await readTag())
+              throw Error('WASM 发布期间目标已占用，保留现有发布');
+            await github.rest.repos.updateRelease({
+              ...repo,release_id:release.id,tag_name:tag,target_commitish:context.sha,draft:false
+            });
             const {data: ref}=await github.rest.git.getRef({...repo,ref:'tags/'+tag});
             const {data: published}=await github.rest.repos.getRelease({...repo,release_id:release.id});
             wasmReleaseDecision(published,ref,proof);
@@ -193,6 +210,9 @@ jobs:
             if(current.draft)await github.rest.repos.deleteRelease({...repo,release_id:release.id});
             throw error;
           }
+    - name: 等待塔塔控制台核对同版本替换
+      if: ${{ steps.publish.outputs.replacement_pending == 'true' }}
+      run: echo 'WASM 候选已验收，旧正式发布仍可用。'
   # 必须保留最近成功1条、失败1条；修复验收后禁止改动。 / Retain the latest successful record and the latest failed record; do not change the implementation after the fix has passed acceptance.
   cleanup:
     name: 公民链·WASM·v${{ inputs.version }}
@@ -201,7 +221,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
-      contents: write
+      contents: read
       actions: write
     env:
       PLATFORM: wasm
@@ -240,23 +260,10 @@ jobs:
           const keep=new Set([builds.find(run=>result(run)==='success')?.id,builds.find(run=>result(run)==='failure')?.id]);
           const obsolete=terminal.filter(run=>run.event==='workflow_dispatch'&&!keep.has(run.id)
             ||run.event==='repository_dispatch'&&run.display_title.startsWith(prefix));
-          const releases=await github.paginate(github.rest.repos.listReleases,{...repo,per_page:100});
           for(const old of obsolete){
             const current=(await github.rest.actions.getWorkflowRun({...repo,run_id:old.id})).data;
             if(current.status!=='completed'||current.head_sha!==old.head_sha||current.run_attempt!==old.run_attempt||current.conclusion!==old.conclusion)throw Error('旧Run终态变化，停止删除');
-            for(const release of releases.filter(value=>value.tag_name.startsWith(prefix))){
-              const lines=String(release.body||'').split(/\r?\n/u).filter(line=>line.startsWith('<!-- automation:')&&line.endsWith(' -->'));
-              if(lines.length!==1)continue;
-              const proof=JSON.parse(lines[0].slice(16,-4));
-              if(proof.run_id!==old.id)continue;
-              if(proof.source_sha!==old.head_sha||release.target_commitish!==old.head_sha||proof.tag!==release.tag_name)throw Error('旧Release归属不符');
-              try{
-                const tag=(await github.rest.git.getRef({...repo,ref:'tags/'+release.tag_name})).data;
-                if(tag.object.type!=='commit'||tag.object.sha!==old.head_sha)throw Error('旧Tag提交变化');
-                await github.rest.git.deleteRef({...repo,ref:'tags/'+release.tag_name});
-              }catch(error){if(error.status!==404)throw error;}
-              await github.rest.repos.deleteRelease({...repo,release_id:release.id});
-            }
+            // 历史 Run 的保留名额与已发布的 WASM 版本独立。
             await github.rest.actions.deleteWorkflowRun({...repo,run_id:old.id});
             let removed=false;
             for(const delay of [0,250,500,1000,2000,4000]){

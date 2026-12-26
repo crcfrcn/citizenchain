@@ -1,6 +1,7 @@
 // 声明公民链节点的平台、配置需求和控制台动作。 / Declare the platform, configuration requirements and console actions of the CitizenChain node.
 
 import {readFileSync} from 'node:fs';
+import {isDeepStrictEqual} from 'node:util';
 
 // 目录身份读取既有冻结链规，不另建国家名称表。 / Read directory identity from the existing frozen specification without another country table.
 export const chainId=JSON.parse(readFileSync(new URL('../chains/citizenchain-cn.json',import.meta.url),'utf8')).id;
@@ -304,7 +305,7 @@ export function moduleVersionStore(api) {
   return {read, apply};
 }
 
-function moduleReleaseProof(release) {
+export function moduleReleaseProof(release) {
   const lines = release.body?.split('\n').filter(line => line.startsWith('<!-- automation:') && line.endsWith(' -->')) ?? [];
   if (lines.length !== 1) return null;
   try { return JSON.parse(lines[0].slice('<!-- automation:'.length, -4)); } catch { return null; }
@@ -328,28 +329,79 @@ async function officialModuleVersions(api, id) {
   }
 }
 
-// This check is read-only. A matching formal release is reused and a version
-// conflict never grants permission to delete an existing release or tag.
+// 发布检查只读。替换必须另行通过链上和升级引用检查。
 export function wasmReleaseDecision(release, reference, expected) {
   if (!release && !reference) return 'create';
   const proof = release && moduleReleaseProof(release);
-  const identity = ['schema','repository','product_id','platform','workflow','version','tag','source_sha'];
-  const runtime = ['source_sha','spec_name','genesis_hash','base_spec_version','base_transaction_version','spec_version','transaction_version'];
+  const identity = ['schema','repository','product_id','platform','workflow','version','tag'];
+  const runtime = ['spec_name','genesis_hash','base_spec_version','base_transaction_version','spec_version','transaction_version'];
+  const sha = value => typeof value === 'string' && /^[a-f0-9]{40}$/u.test(value);
   if (!proof || release.draft !== false || release.prerelease !== false
-      || release.tag_name !== expected.tag || release.target_commitish !== expected.source_sha
-      || reference?.object?.type !== 'commit' || reference.object.sha !== expected.source_sha
+      || !Number.isSafeInteger(release.id) || release.id < 1
+      || !sha(proof.source_sha) || !sha(expected.source_sha)
+      || release.tag_name !== expected.tag || release.target_commitish !== proof.source_sha
+      || reference?.object?.type !== 'commit' || reference.object.sha !== proof.source_sha
       || !identity.every(field => proof[field] === expected[field])
+      || proof.runtime?.source_sha !== proof.source_sha || expected.runtime?.source_sha !== expected.source_sha
       || !runtime.every(field => proof.runtime?.[field] === expected.runtime?.[field])
       || proof.assets?.length !== expected.assets.length || release.assets?.length !== expected.assets.length
       || !expected.assets.every(asset => {
         const recorded = proof.assets.find(item => item.name === asset.name);
         const uploaded = release.assets.find(item => item.name === asset.name);
-        return recorded?.size === asset.size && recorded.sha256 === asset.sha256
-          && uploaded?.size === asset.size && uploaded.digest === 'sha256:' + asset.sha256;
+        return Number.isSafeInteger(recorded?.size) && recorded.size > 0 && /^[a-f0-9]{64}$/u.test(recorded.sha256)
+          && uploaded?.size === recorded.size && uploaded.digest === 'sha256:' + recorded.sha256;
       })) {
-    throw Error('同版本 WASM Release 或 Tag 已存在，但提交、基线或附件不一致，保留现有发布');
+    throw Error('同版本 WASM 的发布身份、Runtime 基线或附件无法核验，保留现有发布');
+  }
+  if (proof.source_sha !== expected.source_sha) {
+    if (release.immutable === true) throw Error('旧 WASM 发布已锁定，保留现有发布');
+    return 'replace';
+  }
+  if (!expected.assets.every(asset => proof.assets.some(recorded =>
+    recorded.name === asset.name && recorded.size === asset.size && recorded.sha256 === asset.sha256))) {
+    throw Error('同一提交的 WASM 附件不同，保留现有发布');
   }
   return 'reuse';
+}
+
+export function wasmReplacementIdentity(release, reference, expected) {
+  if (wasmReleaseDecision(release, reference, expected) !== 'replace') {
+    throw Error('当前 WASM 发布不需要替换');
+  }
+  const proof = moduleReleaseProof(release);
+  return {
+    releaseId: release.id,
+    source: reference.object.sha,
+    tag: release.tag_name,
+    artifacts: proof.assets.map(({name, size, sha256}) => ({name, size, sha256}))
+      .sort((a, b) => a.name.localeCompare(b.name)),
+  };
+}
+
+export async function verifyWasmReplacement({
+  existing, expected, compare, readChain, checkReferences, readCurrent,
+}) {
+  const comparison = await compare(existing.source, expected.source_sha);
+  if (comparison.status !== 'ahead' || comparison.merge_base_commit?.sha !== existing.source) {
+    throw Error('本轮提交必须是原 WASM 发布提交的后继');
+  }
+  const runtime = expected.runtime;
+  const sourceBase = {specName: runtime.spec_name, genesisHash: runtime.genesis_hash,
+    specVersion: runtime.base_spec_version, transactionVersion: runtime.base_transaction_version};
+  const chain = await readChain();
+  if (!Object.entries(sourceBase).every(([key, value]) => chain[key] === value)
+      || chain.specVersion >= runtime.spec_version || chain.transactionVersion >= runtime.transaction_version) {
+    throw Error('链上 Runtime 基线已变化，保留现有 WASM 发布');
+  }
+  if (await checkReferences(chain, existing) !== true) {
+    throw Error('旧 WASM 升级引用未获确认为空，保留现有发布');
+  }
+  const latest = await readChain();
+  const current = await readCurrent();
+  if (!Object.entries(chain).every(([key, value]) => latest[key] === value)
+      || !isDeepStrictEqual(current, existing)) {
+    throw Error('WASM 替换核对已失效，保留现有发布');
+  }
 }
 
 export function verifyModuleReleaseReceipt(release, id, pending, sha) {

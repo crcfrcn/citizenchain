@@ -374,3 +374,21 @@
   field_label_zh: 立即支付首笔
 - field_key: recipient_kind
   field_label_zh: 收款主体类型
+
+- field_key: trade_name
+  field_label_zh: 商号
+
+- field_key: trade_name_mode
+  field_label_zh: 商号模式
+
+- field_key: protected_trade_name
+  field_label_zh: 保护来源
+
+- field_key: registration_principal_yuan
+  field_label_zh: 注册费本金（元）
+
+- field_key: registration_fee_yuan
+  field_label_zh: 登记手续费（元）
+
+- field_key: registration_total_yuan
+  field_label_zh: 合计扣款（元）
