@@ -2161,6 +2161,148 @@ macro_rules! auth_tests {
 
     (login_errors) => {
         use super::*;
+
+        #[test]
+        #[ignore = "需要独占 PostgreSQL 19.0 和已配置证书的本机回环 WSS，只读最终块"]
+        fn private_login_projects_own_subject_and_enables_workspace_reads() {
+            // 调试构建同时轮询两次真实登录及路由，请求 Future 需要独立的测试线程栈。
+            std::thread::Builder::new().stack_size(16 * 1024 * 1024)
+                .spawn(verify_private_login_projection).expect("启动私权登录回归线程")
+                .join().expect("私权登录回归失败");
+        }
+
+        fn verify_private_login_projection() {
+            use axum::{body::{to_bytes, Body}, http::Request};
+            use onpsql::{institution::Application, Cluster, Store};
+            use std::{net::{Ipv4Addr, TcpListener}, path::PathBuf, sync::Arc};
+            use tower::ServiceExt;
+
+            struct Scratch(PathBuf);
+            impl Drop for Scratch {
+                fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+            }
+
+            let chain_url = reqwest::Url::parse(&crate::chain_url::chain_ws_url().expect("缺少只读本机 WSS 测试入口")).unwrap();
+            assert_eq!(chain_url.scheme(), "wss");
+            assert_eq!(chain_url.host_str(), Some("127.0.0.1"));
+            assert!(std::env::var_os("ONCHAIN_LOCAL_RPC_CERTIFICATE").is_some());
+            let bin = PathBuf::from(std::env::var_os("ONPSQL_TEST_PG_BIN").expect("塔塔控制台交付 PostgreSQL"));
+            let scratch = Scratch(std::env::temp_dir().canonicalize().unwrap().join(format!("private-projection-{}", Uuid::new_v4().as_simple())));
+            std::fs::create_dir(&scratch.0).unwrap();
+            let port = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap().local_addr().unwrap().port();
+            let cluster = Cluster::start(onpsql::db::embedded::Config { bin, data: scratch.0.join("pgdata"), archive: None, port }).unwrap();
+            let store = Store::open(&cluster.maintenance_url()).unwrap();
+            let db = Db::from_pool(store.clone()).unwrap();
+            let cid = genesis::genesis::CITIZENCHAIN_FOUNDATION.cid_number;
+            let pool = store.subject(cid, Application::Private).unwrap();
+            let registry = store.subject(genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID, Application::Registry).unwrap();
+            assert_eq!(pool.with_client(|conn| conn.query_one("SHOW server_version_num", &[])
+                .map(|row| row.get::<_, String>(0)).map_err(|error| error.to_string())).unwrap(), "190000");
+
+            let state = AppState {
+                db, rate_limiter: Arc::new(crate::LocalRateLimiter::new()),
+                modules: Arc::new(crate::modules::ModuleCatalog::new(None)),
+            };
+            let inspect = |conn: &mut postgres::Client| {
+                Ok((repo::get_active_node_binding_conn(conn)?, Db::get_institution_with_accounts_conn(conn, cid)?.map(|(row, _)| row)))
+            };
+            assert!(pool.with_client(inspect).unwrap().0.is_none());
+            assert!(pool.with_client(inspect).unwrap().1.is_none());
+            // 隔离库主动拒绝 PRIVATE 行，确认登录事务不会留下单独提交的绑定。
+            pool.with_client(|conn| conn.batch_execute("ALTER TABLE subject ADD CONSTRAINT fixture_reject_private CHECK (record_kind <> 'PRIVATE')")
+                .map_err(|error| error.to_string())).unwrap();
+
+            tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap().block_on(async {
+                let chain = chain_runtime::institution_lookup(cid).await.unwrap().unwrap();
+                let account = chain.legal_representative.unwrap().account_id.unwrap();
+                let account = format!("0x{}", hex::encode(account));
+                // 从已验签的登录入口继续，链上只核验实际钱包和任职，数据库仅为独占实例。
+                let login = || async {
+                    state.db.institution(cid, issue_session_after_onchain_gate(&state, &account, cid, Utc::now(), true, None))
+                        .await.map_err(GateError::Db)?
+                };
+                assert!(matches!(login().await, Err(GateError::Db(_))));
+                let (binding, projection) = pool.with_client(inspect).unwrap();
+                assert!(binding.is_none() && projection.is_none());
+                pool.with_client(|conn| conn.batch_execute("ALTER TABLE subject DROP CONSTRAINT fixture_reject_private")
+                    .map_err(|error| error.to_string())).unwrap();
+
+                match login().await {
+                    Ok(GateOutcome::Session { .. }) => {},
+                    Err(GateError::Db(error)) => panic!("首次私权登录写入失败：{error}"),
+                    Err(error) => panic!("首次私权登录失败：HTTP {}", gate_error_response(error).status()),
+                    _ => panic!("首次私权登录未签发会话"),
+                }
+                let (binding, projection) = pool.with_client(inspect).unwrap();
+                let original_binding = binding.unwrap().binding_id;
+                let original = projection.unwrap();
+                assert_eq!(original.cid_number, cid);
+                assert_eq!(original.institution_code, "SFGY");
+                assert_eq!(original.category, crate::cid::InstitutionCategory::PrivateInstitution);
+                assert!(original.legal_representative.is_some());
+
+                // 模拟已有档案的原创建时间，再登录不得覆盖；随后只在隔离库制造缺行。
+                pool.with_client(|conn| {
+                    conn.execute("UPDATE subject SET created_at = '2000-01-01 00:00:00+00' WHERE cid_number=$1", &[&cid])
+                        .map(|_| ()).map_err(|error| error.to_string())
+                }).unwrap();
+                let saved_at = pool.with_client(inspect).unwrap().1.unwrap().created_at;
+                assert!(matches!(login().await, Ok(GateOutcome::Session { .. })));
+                assert_eq!(pool.with_client(inspect).unwrap().1.unwrap().created_at, saved_at);
+                pool.with_client(|conn| conn.execute("DELETE FROM subject WHERE cid_number=$1", &[&cid])
+                    .map(|_| ()).map_err(|error| error.to_string())).unwrap();
+                let (left, right) = tokio::join!(login(), login());
+                assert!(matches!(right, Ok(GateOutcome::Session { .. })));
+                let Ok(GateOutcome::Session { access_token, .. }) = left else { panic!("已有绑定重新登录失败") };
+                let (binding, projection) = pool.with_client(inspect).unwrap();
+                assert_eq!(binding.unwrap().binding_id, original_binding);
+                assert_eq!(projection.unwrap().full_name, original.full_name);
+                pool.with_client(|conn| {
+                    assert_eq!(conn.query_one("SELECT count(*) FROM subject WHERE cid_number=$1", &[&cid]).unwrap().get::<_, i64>(0), 1);
+                    // 用隔离夹具模拟设置完成，下面四个 GET 走实际会话及链上读接口。
+                    let session = repo::get_admin_session_conn(conn, &access_token)?.expect("测试会话缺失");
+                    repo::complete_passkey_setup_conn(conn, &session.context())
+                }).unwrap();
+                assert!(registry.with_client(|conn| Db::get_institution_with_accounts_conn(conn, cid)).unwrap().is_none());
+
+                use crate::InstitutionOperation::*;
+                let endpoints = [
+                    ("/api/node/institutions/own", Own, "institution"),
+                    ("/api/node/institutions/{cid_number}/governance", Governance, "roles"),
+                    ("/api/node/institutions/{cid_number}/funds", Funds, "accounts"),
+                    ("/api/node/institutions/{cid_number}/funds/proposals", FundsProposals, "items"),
+                ];
+                let router = endpoints.iter().fold(axum::Router::new(), |router, (path, operation, _)|
+                    router.route(path, crate::institution_operation(*operation)));
+                let router = crate::application_routes(crate::institution_routes(router, state.clone()), state.clone(), crate::ApplicationAudience::Private);
+                for (path, _, field) in endpoints {
+                    let uri = path.replace("{cid_number}", cid);
+                    let response = router.clone().oneshot(Request::builder().uri(uri)
+                        .header("origin", crate::PRIVATE_APPLICATION_ORIGIN)
+                        .header("authorization", format!("Bearer {access_token}"))
+                        .body(Body::empty()).unwrap()).await.unwrap();
+                    let status = response.status();
+                    let payload: serde_json::Value = serde_json::from_slice(&to_bytes(response.into_body(), 1_048_576).await.unwrap()).unwrap();
+                    assert_eq!(status.as_u16(), 200, "{path}: {:?}", payload.get("message"));
+                    assert_eq!(payload["code"], 0, "{path}");
+                    assert!(payload["data"].get(field).is_some(), "{path} 缺少 {field}");
+                    if field == "institution" {
+                        assert_eq!(payload["data"][field]["cidNumber"], cid);
+                    } else {
+                        assert!(payload["data"][field].is_array(), "{path}");
+                    }
+                    println!("{path}: HTTP 200");
+                }
+                let foreign = format!("/api/node/institutions/{}/governance",
+                    genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID);
+                let response = router.oneshot(Request::builder().uri(foreign)
+                    .header("origin", crate::PRIVATE_APPLICATION_ORIGIN)
+                    .header("authorization", format!("Bearer {access_token}"))
+                    .body(Body::empty()).unwrap()).await.unwrap();
+                assert_eq!(response.status().as_u16(), 403);
+            });
+        }
+
         #[tokio::test]
         async fn membership_failures_keep_distinct_status_and_message() {
             use chain_runtime::MembershipError;

@@ -3915,17 +3915,27 @@ mod subjects {
         }) else {
             return api_error(StatusCode::NOT_FOUND, 1004, "institution not found");
         };
-        let scope = state.modules.visible_scope(&ctx);
+        institution_detail_if_visible(&state, &ctx, inst)
+            .await
+            .unwrap_or_else(|| api_error(StatusCode::FORBIDDEN, 1003, "out of admin scope"))
+    }
+
+    pub async fn institution_detail_if_visible(
+        state: &AppState,
+        ctx: &AdminAuthContext,
+        inst: Institution,
+    ) -> Option<axum::response::Response> {
+        let scope = state.modules.visible_scope(ctx);
         let can_read_full_detail = scope.includes_institution(
             &inst.cid_number,
             &inst.province_name,
             &inst.city_name,
             &inst.town_name,
         );
-        if !can_read_full_detail && !state.modules.can_update_registered_names(&ctx, &inst) {
-            return api_error(StatusCode::FORBIDDEN, 1003, "out of admin scope");
+        if !can_read_full_detail && !state.modules.can_update_registered_names(ctx, &inst) {
+            return None;
         }
-        build_institution_detail(&state, &ctx, inst, can_read_full_detail).await
+        Some(build_institution_detail(state, ctx, inst, can_read_full_detail).await)
     }
 
     pub async fn institution_detail_response(state: &AppState, ctx: &AdminAuthContext, inst: Institution) -> axum::response::Response {
@@ -4076,7 +4086,7 @@ pub use service::{
     MAX_PERSON_NAME_CHARS,
 };
 pub use subjects::{
-    ensure_institution_visible_to_admin, institution_detail_response,
+    ensure_institution_visible_to_admin, institution_detail_if_visible, institution_detail_response,
 };
 pub(crate) use subjects::{
     get_institution, read_legal_representative_photo, service_error_to_response,
@@ -4314,11 +4324,16 @@ mod projection {
         if chain.province_code != scope.province_code || chain.city_code != scope.city_code {
             return None;
         }
+        let subject_property = Institution::subject_property_for_code(&chain.institution_code).ok()?;
+        let has_legal_personality = if chain.is_private {
+            Some(subject_property == "S")
+        } else {
+            existing.and_then(|row| row.has_legal_personality)
+        };
         Some(Institution {
             status: "ACTIVE".to_string(),
             chain_status: Some("ACTIVE_ON_CHAIN".to_string()),
-            subject_property: Institution::subject_property_for_code(&chain.institution_code)
-                .ok()?,
+            subject_property,
             cid_number: chain.cid_number.clone(),
             full_name: Some(chain.full_name.clone()),
             short_name: Some(chain.short_name.clone()),
@@ -4351,11 +4366,7 @@ mod projection {
                 .map(str::to_string)
             }),
             partnership_kind: existing.and_then(|e| e.partnership_kind.clone()),
-            has_legal_personality: if chain.is_private {
-                Some(true) // 私权法人 / Private legal person
-            } else {
-                existing.and_then(|e| e.has_legal_personality)
-            },
+            has_legal_personality,
             parent_cid_number: existing.and_then(|e| e.parent_cid_number.clone()),
             // ── 链上来源:法定代表人(姓名/CID/账户)投影权威 ── / ── On-chain source: legal representative (name/CID/account) projection authority ──
             legal_representative: chain.legal_representative.clone(),

@@ -237,13 +237,23 @@ impl Ports for Auth {
     }
 
     fn decode_wallet(&self, address: &str) -> Result<Account, String> {
-        runtime::Transaction::parse_sr25519_public_key(address).map(|key| key.0)
+        use sp_core::crypto::{Cc58AddressFormat, Cc58Codec};
+        let address = address.trim();
+        if let Some(account) = nodeon::parse_account_id_bytes(address) {
+            return Ok(account);
+        }
+        let (wallet, format) = sp_core::sr25519::Public::from_cc58check_with_version(address)
+            .map_err(|_| "请输入有效的公民链钱包地址")?;
+        if format != Cc58AddressFormat::custom(genesis::core_const::CC58_FORMAT) {
+            return Err("钱包地址不是当前公民链格式".into());
+        }
+        Ok(wallet.0)
     }
 
     fn encode_wallet(&self, account: &Account) -> Result<String, String> {
         use sp_core::crypto::{Cc58AddressFormat, Cc58Codec};
         Ok(sp_core::sr25519::Public::from_raw(*account)
-            .to_cc58check_with_version(Cc58AddressFormat::custom(2027)))
+            .to_cc58check_with_version(Cc58AddressFormat::custom(genesis::core_const::CC58_FORMAT)))
     }
 
     async fn finalized_head(&self, scope: &Scope) -> Result<Anchor, String> {
@@ -278,6 +288,15 @@ impl Ports for Auth {
                 })
             })
             .transpose()
+    }
+
+    async fn person_cid_at(&self, scope: &Scope, at: Hash, wallet: Account) -> Result<Option<String>, String> {
+        let view = FinalizedChainView::connect_at(Some(at)).await?;
+        if view.genesis() != scope.genesis_hash {
+            return Err("钱包身份来自另一条链".into());
+        }
+        Ok(nodeon::chain_identity::read_personal_wallet_at(&view.storage(), wallet)
+            .await?.map(|(cid, _)| cid))
     }
 
     async fn person_at(

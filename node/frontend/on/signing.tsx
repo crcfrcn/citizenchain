@@ -2,7 +2,9 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { ScannerView, createQrAssembler } from '@citizenchain/protocol';
 export { SigningQr } from '@citizenchain/protocol';
-import { Button, Typography, Modal } from 'antd';
+import { Button, Input, Space, Typography, Modal } from 'antd';
+import { ScanOutlined } from '@ant-design/icons';
+import { encodeCc58 } from './codes';
 import { CID_MODAL_Z_INDEX, notice } from './controls';
 import type { AdminAuth, PrepareAdminActionOutput } from './auth';
 import { adminHeaders, request } from './http';
@@ -52,6 +54,25 @@ export function CitizenSignatureModal({
 
 // 扫描固定账户码并向业务表单交付规范账户标识。 / Scan the fixed account code and deliver the standardized account identification to the business form.
 
+
+export function WalletAddressInput({ label, value, disabled, onChange }: {
+  label: string;
+  value: string;
+  disabled?: boolean;
+  onChange(value: string): void;
+}) {
+  const [open, setOpen] = useState(false);
+  return <>
+    <Space.Compact block>
+      <Input aria-label={label} value={value} disabled={disabled} onChange={event => onChange(event.target.value)} />
+      <Button icon={<ScanOutlined />} aria-label="扫描账户码" title="扫描账户码" disabled={disabled} onClick={() => setOpen(true)} />
+    </Space.Compact>
+    {open && <ScanAccountModal open={open} onClose={() => setOpen(false)} onResolved={accountId => {
+      setOpen(false);
+      onChange(encodeCc58(accountId));
+    }} />}
+  </>;
+}
 
 export function ScanAccountModal(props: {
   open: boolean;

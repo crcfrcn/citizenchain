@@ -1101,7 +1101,9 @@ export function AssignmentEditor({ state, termRequired, rows, onChange }: {
     <Button onClick={() => onChange([...rows, { personCid: '', start: '', end: '' }])}>添加任职人员</Button>
   </Space>;
 }
-export function AssignmentsView(props: GovernanceViewProps) {
+type AssignmentsViewProps = GovernanceViewProps & { frame?: typeof DirectoryCard };
+
+export function AssignmentsView(props: AssignmentsViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
     return <GovernanceTarget props={props} render={cid => <AssignmentsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${cid}`} {...props} cidNumber={cid}/>} />;
 }
@@ -1113,15 +1115,19 @@ function AssignmentPasskeyButton() {
     </Button>;
 }
 
-function AssignmentsPanel(props: GovernanceViewProps) {
+function AssignmentsPanel(props: AssignmentsViewProps) {
     const policy = useContext(InstitutionGovernancePolicyContext);
     const { state, error, loading, reload } = useGovernanceState(props);
     const [roleCode, setRoleCode] = useState<string>();
     const [edit, setEdit] = useState(false);
     const [rows, setRows] = useState<AssignmentRow[]>([]);
     const [draft, setDraft] = useState<GovernanceDraft | null>(null);
-    if (!state)
-        return <GovernanceStatus loading={loading} error={error} reload={reload}/>;
+    const Frame = props.frame ?? DirectoryCard;
+    const title = props.officesOnly ? '专用任免' : '任职管理';
+    if (!state) {
+        const status = <GovernanceStatus loading={loading} error={error} reload={reload}/>;
+        return props.frame ? <Frame title={title}>{status}</Frame> : status;
+    }
     const positions = props.officesOnly
         ? state.roles.filter(item => state.governmentOffices?.some(office => office.roleCode === item.roleCode))
         : state.roles;
@@ -1167,8 +1173,9 @@ function AssignmentsPanel(props: GovernanceViewProps) {
             notice.error(e, '任职校验失败');
         }
     };
-    return <DirectoryCard title={props.officesOnly ? "专用任免" : "任职管理"} actions={<Space><Button onClick={reload}>刷新</Button>{!props.officesOnly && <Button type="primary" disabled={!role?.active || !!governmentOffice || !(protectedWritable || (writable && !role.assignmentLocked))} onClick={() => { setRows(role.assignments.map(a => ({ personCid: a.personCid, start: dateFromDay(a.termStart), end: dateFromDay(a.termEnd) }))); setEdit(true); }}>发起任职变更</Button>}</Space>}>
-    <Space style={{ marginBottom: 16 }}><Typography.Text>岗位</Typography.Text><Select aria-label="所选岗位" style={{ minWidth: 240 }} value={role?.roleCode} onChange={setRoleCode} options={positions.map(r => ({ value: r.roleCode, label: r.roleName }))}/></Space>
+    const positionSelect = <Select aria-label="所选岗位" style={{ minWidth: 240 }} value={role?.roleCode} onChange={setRoleCode} options={positions.map(r => ({ value: r.roleCode, label: r.roleName }))}/>;
+    return <Frame title={title} actions={<Space wrap>{props.frame && positionSelect}<Button onClick={reload}>刷新</Button>{!props.officesOnly && <Button type="primary" disabled={!role?.active || !!governmentOffice || !(protectedWritable || (writable && !role.assignmentLocked))} onClick={() => { setRows(role.assignments.map(a => ({ personCid: a.personCid, start: dateFromDay(a.termStart), end: dateFromDay(a.termEnd) }))); setEdit(true); }}>发起任职变更</Button>}</Space>}>
+    {!props.frame && <Space style={{ marginBottom: 16 }}><Typography.Text>岗位</Typography.Text>{positionSelect}</Space>}
     {role && governmentOffice && <GovernmentOfficePanel key={role.roleCode} office={governmentOffice}
         role={role} auth={props.auth} canWrite={props.canWrite !== false} onDraft={setDraft}/>}
     {policy.renderAssignmentActions?.(props, state, setDraft)}
@@ -1188,7 +1195,7 @@ function AssignmentsPanel(props: GovernanceViewProps) {
       {role && <AssignmentEditor state={state} termRequired={role.termRequired} rows={rows} onChange={setRows}/>}
     </Modal>
     <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
-  </DirectoryCard>;
+  </Frame>;
 }
 
 function GovernmentOfficePanel({ office, role, auth, canWrite, onDraft }: {
@@ -1479,7 +1486,7 @@ function PermissionEditor({ permissions, onChange, moduleTag }: { permissions: G
 // 法代始终对应唯一LR岗位，以人员CID任免，不编辑独立机构钱包。 / The legal representative always corresponds to the only LR position, appoints and dismisses according to personnel CID, and does not edit the wallet of independent institutions.
 
 
-type RepresentativeProps = GovernanceViewProps & { institution?: Institution };
+type RepresentativeProps = GovernanceViewProps & { institution?: Institution; embedded?: boolean };
 
 const detailCell: CSSProperties = {
   height: 40, boxSizing: 'border-box', padding: '8px 16px', fontSize: 14,
@@ -1513,7 +1520,14 @@ function RepresentativePanel(props: RepresentativeProps) {
       .catch(() => { if (!controller.signal.aborted) setPhotoError(true); });
     return () => controller.abort();
   }, [representativeCid, state?.blockHash, props.institution, props.cidNumber, props.auth.accessToken, photoRevision]);
-  if (!state) return <GovernanceStatus loading={loading} error={error} reload={reload}/>;
+  const sectionStyle = { marginTop: 24 };
+  const heading = <h2 style={{ margin: 0, fontSize: 16 }}>法定代表人</h2>;
+  if (!state) {
+    const status = <GovernanceStatus loading={loading} error={error} reload={reload}/>;
+    return props.embedded ? <section aria-label="法定代表人" style={sectionStyle}>
+      <header style={{ marginBottom: 16 }}>{heading}</header>{status}
+    </section> : status;
+  }
   const role = state.roles.find(r => r.roleCode === state.legalRoleCode && r.active);
   const writable = role?.seats === 1 &&
       (policy.canAppoint?.(props.auth, state) ?? true) &&
@@ -1534,18 +1548,18 @@ function RepresentativePanel(props: RepresentativeProps) {
       ] }); setOpen(false);
     } catch (failure) { notice.error(failure, '法定代表人变更校验失败'); }
   };
-  return <Card title="法定代表人"
-    extra={<Space><Button onClick={reload}>刷新</Button>{current && writable && <Button danger onClick={() => setDraft({
+  const actions = <Space wrap><Button onClick={reload}>刷新</Button>{current && writable && <Button danger onClick={() => setDraft({
         title: '确认解除法定代表人任职', changes: {}, appointment: {kind:'representative'},
         rows:[{label:'法定代表人',before:current.personCid,after:'空缺'}]
-    })}>解除任职</Button>}<Button type="primary" disabled={!writable} onClick={() => { setPersonCid(''); setFamilyName(''); setGivenName(''); setOpen(true); }}>{current ? '更换' : '设置'}</Button></Space>}>
+    })}>解除任职</Button>}<Button type="primary" disabled={!writable} onClick={() => { setPersonCid(''); setFamilyName(''); setGivenName(''); setOpen(true); }}>{current ? '更换' : '设置'}</Button></Space>;
+  const content = <>
     <style>{`.representative-details.ant-descriptions-bordered > .ant-descriptions-view > table { table-layout: fixed; } .representative-details .ant-descriptions-row { height: 40px; }`}</style>
     <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
       <div style={{ flexShrink: 0 }}>
         <LegalRepresentativePhoto auth={props.auth} path={photo?.photoPath} name={photo?.photoName}/>
         {photoError && <div style={{ maxWidth: 120, marginTop: 8, fontSize: 12 }}>照片资料读取失败<Button type="link" size="small" onClick={() => setPhotoRevision(value => value + 1)}>重试</Button></div>}
       </div>
-      <Descriptions className="representative-details" column={1} size="small" bordered
+      <Descriptions className="representative-details" column={1} size="small" bordered layout="horizontal"
         style={{ flex: '1 1 320px', minWidth: 0 }} styles={{ label: { ...detailCell, width: 120, minWidth: 120, maxWidth: 120 }, content: { ...detailCell, overflow: 'hidden' } }}>
         <Descriptions.Item label="姓名"><RepresentativeValue value={current ? `${current.familyName}${current.givenName}` : '暂无法定代表人'}/></Descriptions.Item>
         <Descriptions.Item label="身份CID号"><RepresentativeValue value={current?.personCid || '-'} cid/></Descriptions.Item>
@@ -1557,5 +1571,11 @@ function RepresentativePanel(props: RepresentativeProps) {
       <Input aria-label="法定代表人名" placeholder="名" value={givenName} onChange={e => setGivenName(e.target.value)} style={{ marginTop: 12 }}/>
     </Modal>
     <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
-  </Card>;
+  </>;
+  return props.embedded ? <section aria-label="法定代表人" style={sectionStyle}>
+    <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 16 }}>
+      {heading}{actions}
+    </header>
+    {content}
+  </section> : <Card title="法定代表人" extra={actions}>{content}</Card>;
 }

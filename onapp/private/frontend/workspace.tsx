@@ -1,6 +1,7 @@
 // 私权机构工作台。
 
-import { RolesView, AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel } from '../../../node/frontend/on/orgs';
+import { RolesView, AssignmentsView, RepresentativeView, getOwnInstitution, InstitutionCategoryLabel,
+  PRIVATE_TYPE_LABEL, PARTNERSHIP_KIND_LABEL, useInstitutionCodeLabels, type Institution } from '../../../node/frontend/on/orgs';
 import type { CitizenPayLoader } from '../../src/frontend/main';
 import { Alert, Button, ConfigProvider, Descriptions, Spin } from 'antd';
 import { useEffect, useId, useState } from 'react';
@@ -11,7 +12,7 @@ import { AccountManageSection, InstitutionFundsPanel } from "../../../node/front
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
 import { request } from '../../../node/frontend/on/http';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
-import { cidTheme, notice } from '../../../node/frontend/on/controls';
+import { cidTheme, DirectoryCard, notice, WORKSPACE_INSET } from '../../../node/frontend/on/controls';
 
 // 私权机构本机构工作台。 / The workbench of the private power institution.
 //
@@ -43,14 +44,57 @@ function PrivateCitizenPay({ auth, loadCitizenPay }: PrivateInstitutionWorkspace
   }, [attempt, loadCitizenPay]);
 
   const Panel = content.panel;
-  if (Panel) return <Panel accessToken={auth.accessToken} institutionAuth={auth}/>;
-  if (content.failed) return <Alert type="error" showIcon message="公民付暂不可用" action={
+  if (Panel) return <Panel accessToken={auth.accessToken} institutionAuth={auth} frame={DirectoryCard}/>;
+  return <DirectoryCard title="公民付">{content.failed ? <Alert type="error" showIcon message="公民付暂不可用" action={
     <Button size="small" onClick={() => {
       setContent({});
       setAttempt(value => value + 1);
     }}>重试</Button>
-  }/>;
-  return <div role="status" aria-label="正在加载公民付"><Spin/></div>;
+  }/> : <div role="status" aria-label="正在加载公民付"><Spin/></div>}</DirectoryCard>;
+}
+
+function PrivateInstitutionInfo({ auth }: { auth: AdminAuth }) {
+  const [institution, setInstitution] = useState<Institution>();
+  const [failed, setFailed] = useState(false);
+  const codes = useInstitutionCodeLabels();
+  useEffect(() => {
+    let active = true;
+    setInstitution(undefined);
+    setFailed(false);
+    // 只读取当前会话的本机构，避免把旧机构资料带入新会话。
+    getOwnInstitution(auth)
+      .then(({ institution: detail }) => { if (active) setInstitution(detail); })
+      .catch(() => { if (active) setFailed(true); });
+    return () => { active = false; };
+  }, [auth]);
+
+  const code = institution?.institutionCode || auth.institutionCode;
+  const scope = institution ? [institution.provinceName, institution.cityName, institution.townName]
+    : [auth.scopeProvinceName, auth.scopeCityName, auth.scopeTownName];
+  return <DirectoryCard title="本机构信息">
+    {failed ? <Alert type="error" message="暂无法读取机构信息"/> : <Spin spinning={!institution}>
+      <Descriptions bordered column={{ xs: 1, sm: 2, lg: 3 }} layout="horizontal"
+        styles={{ content: { overflowWrap: 'anywhere' } }}>
+        <Descriptions.Item label="机构全称">{institution?.fullName || '—'}</Descriptions.Item>
+        <Descriptions.Item label="机构简称">{institution?.shortName || '—'}</Descriptions.Item>
+        <Descriptions.Item label="机构码">{codes[code] ? `${codes[code]}（${code}）` : code || '—'}</Descriptions.Item>
+        <Descriptions.Item label="中文全称">{institution?.fullNameZh || '—'}</Descriptions.Item>
+        <Descriptions.Item label="中文简称">{institution?.shortNameZh || '—'}</Descriptions.Item>
+        <Descriptions.Item label="机构类别">{institution ? InstitutionCategoryLabel[institution.category] : '—'}</Descriptions.Item>
+        <Descriptions.Item label="英文全称">{institution?.fullNameEn || '—'}</Descriptions.Item>
+        <Descriptions.Item label="英文简称">{institution?.shortNameEn || '—'}</Descriptions.Item>
+        <Descriptions.Item label="主体状态">{institution?.status === 'ACTIVE' ? '正常' : institution?.status === 'REVOKED' ? '已注销' : '—'}</Descriptions.Item>
+        <Descriptions.Item label="身份CID号"><IdentityCidText value={institution?.cidNumber || auth.institutionCidNumber}/></Descriptions.Item>
+        <Descriptions.Item label="盈利属性">{institution?.p1 === '0' ? '非盈利' : institution?.p1 === '1' ? '盈利' : '—'}</Descriptions.Item>
+        <Descriptions.Item label="辖区">{scope.filter(Boolean).join(' / ') || '全国'}</Descriptions.Item>
+        {institution?.privateType && <Descriptions.Item label="私权类型">{PRIVATE_TYPE_LABEL[institution.privateType]}</Descriptions.Item>}
+        {institution?.hasLegalPersonality != null && <Descriptions.Item label="法人资格">{institution.hasLegalPersonality ? '具有法人资格' : '不具有法人资格'}</Descriptions.Item>}
+        {institution?.partnershipKind && <Descriptions.Item label="合伙类型">{PARTNERSHIP_KIND_LABEL[institution.partnershipKind]}</Descriptions.Item>}
+        {institution?.parentCidNumber && <Descriptions.Item label="所属法人身份CID号"><IdentityCidText value={institution.parentCidNumber}/></Descriptions.Item>}
+      </Descriptions>
+    </Spin>}
+    <RepresentativeView auth={auth} cidNumber={auth.institutionCidNumber} institution={institution} embedded/>
+  </DirectoryCard>;
 }
 
 export function PrivateInstitutionWorkspace({ auth, loadCitizenPay }: PrivateInstitutionWorkspaceProps) {
@@ -60,18 +104,15 @@ export function PrivateInstitutionWorkspace({ auth, loadCitizenPay }: PrivateIns
 
   const cidNumber = auth.institutionCidNumber;
   const tabs = [
-    { key: 'home', label: '首页', content: <Descriptions bordered items={[
+    { key: 'home', label: '首页', content: <DirectoryCard title="首页"><Descriptions bordered items={[
       { key: 'cid', label: '机构 CID', children: <IdentityCidText value={cidNumber}/> },
-    ]}/> },
+    ]}/></DirectoryCard> },
     { key: 'citizenpay', label: '公民付', content: <PrivateCitizenPay auth={auth} loadCitizenPay={loadCitizenPay}/> },
-    { key: 'accounts', label: '账户管理', content: <AccountManageSection auth={auth}/> },
-    { key: 'governance', label: '机构治理', content: <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} layout="governance"/> },
-    { key: 'roles', label: '岗位管理', content: <RolesView auth={auth} cidNumber={cidNumber}/> },
-    { key: 'assignments', label: '任职管理', content: <AssignmentsView auth={auth} cidNumber={cidNumber}/> },
-    { key: 'information', label: '机构信息', content: <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <OwnInstitutionInfoPanel auth={auth}/>
-      <RepresentativeView auth={auth} cidNumber={cidNumber}/>
-    </div> },
+    { key: 'accounts', label: '账户管理', content: <AccountManageSection auth={auth} frame={DirectoryCard}/> },
+    { key: 'governance', label: '机构治理', content: <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} layout="governance" frame={DirectoryCard}/> },
+    { key: 'roles', label: '岗位管理', content: <RolesView auth={auth} cidNumber={cidNumber} frame={DirectoryCard}/> },
+    { key: 'assignments', label: '任职管理', content: <AssignmentsView auth={auth} cidNumber={cidNumber} frame={DirectoryCard}/> },
+    { key: 'information', label: '机构信息', content: <PrivateInstitutionInfo auth={auth}/> },
   ];
 
   return <div style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
@@ -110,7 +151,7 @@ export function PrivateInstitutionWorkspace({ auth, loadCitizenPay }: PrivateIns
       })}
     </div>
     {tabs.map(tab => <div key={tab.key} id={id + '-panel-' + tab.key} role="tabpanel"
-      aria-labelledby={id + '-' + tab.key} hidden={tab.key !== active}
+      aria-labelledby={id + '-' + tab.key} hidden={tab.key !== active} data-workspace-panel
       style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto' }}>
       {tab.key === active && tab.content}
     </div>)}
@@ -153,7 +194,7 @@ function PrivateLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) 
         }} onClick={logout}>退出</Button>
       </div>
     </header>
-    <div style={{ padding: 'clamp(12px, 2vw, 24px)', flex: 1, minHeight: 0, minWidth: 0 }}>
+    <div style={{ padding: WORKSPACE_INSET, flex: 1, minHeight: 0, minWidth: 0 }}>
       {auth.setupRequired
         ? <Button type="primary" loading={busy} onClick={() => void register()}>设置密钥</Button>
         : <PrivateInstitutionWorkspace key={auth.accessToken} auth={auth} loadCitizenPay={loadCitizenPay}/>}

@@ -241,6 +241,9 @@ pub trait Ports: Sync {
         at: Hash,
         cid: &str,
     ) -> impl Future<Output = Answer<Option<Institution>>> + Send;
+    fn person_cid_at(
+        &self, scope: &Scope, at: Hash, wallet: Account,
+    ) -> impl Future<Output = Answer<Option<String>>> + Send;
     fn person_at(
         &self,
         scope: &Scope,
@@ -415,29 +418,26 @@ impl<P: Ports> SelfRegistration<'_, P> {
         Ok((person, name))
     }
 
-    pub async fn representative(&self, cid: &str) -> Answer<PersonChoice> {
-        let cid = validate_cid_number_format(cid).map_err(|_| "人员 CID 格式无效")?;
+    pub async fn registration_person(&self, wallet: &str, representative: bool) -> Answer<PersonChoice> {
         let anchor = self.ports.finalized_head(self.scope).await?;
-        let (person, name) = self.representative_at(&anchor, &cid).await?;
-        let wallets = person
-            .wallets
-            .iter()
-            .map(|account| self.ports.encode_wallet(account))
-            .collect::<Answer<Vec<_>>>()?;
-        Ok(PersonChoice {
-            cid,
-            name: Some(name),
-            wallets,
-        })
-    }
-
-    pub async fn administrator(&self, cid: &str) -> Answer<PersonChoice> {
-        let cid = validate_cid_number_format(cid).map_err(|_| "人员 CID 格式无效")?;
-        let at = self.ports.finalized_head(self.scope).await?.hash;
-        let (_, person) = self.person_at(at, &cid).await?;
-        let wallets = person.wallets.iter().map(|account| self.ports.encode_wallet(account))
-            .collect::<Answer<Vec<_>>>()?;
-        Ok(PersonChoice { cid, name: person.candidate_name, wallets })
+        let wallet = self.ports.decode_wallet(wallet.trim())?;
+        let cid = self.ports.person_cid_at(self.scope, anchor.hash, wallet)
+            .await?.ok_or("钱包未绑定有效公民或居民身份")?;
+        let (person, name) = if representative {
+            let (person, name) = self.representative_at(&anchor, &cid).await?;
+            (person, Some(name))
+        } else {
+            let (_, person) = self.person_at(anchor.hash, &cid).await?;
+            let name = person.candidate_name.clone().filter(|name| {
+                valid_name(name.family_name.as_bytes()) && valid_name(name.given_name.as_bytes())
+            });
+            (person, name)
+        };
+        if !person.wallets.contains(&wallet) {
+            return Err("钱包绑定已失效".into());
+        }
+        let wallets = person.wallets.iter().map(|account| self.ports.encode_wallet(account)).collect::<Answer<Vec<_>>>()?;
+        Ok(PersonChoice { cid, name, wallets })
     }
 
     async fn candidate(&self, draft: Draft, expires_at: u64) -> Answer<Candidate> {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Alert, Button, Input, Typography } from 'antd';
+import { WalletAddressInput } from '../../../node/frontend/on/signing';
 
 type Choice = { code: string; label: string };
 type Kind = Choice & { chooseProfit: boolean };
@@ -69,56 +70,62 @@ function RequiredLabel({ children }: { children: string }) {
   return <span>{children}<span className="registration-required" aria-hidden="true"/></span>;
 }
 
-function PersonFields({ role, read, wallet, disabled, onChange }: {
+function PersonFields({ role, read, wallet, disabled, onChange, actions }: {
   role: '法定代表人' | '系统管理员';
-  read(cid: string): Promise<Person>;
+  read(wallet: string): Promise<Person>;
   wallet: string;
   disabled: boolean;
-  onChange(person?: Person, wallet?: string): void;
+  onChange(person: Person | undefined, wallet: string): void;
+  actions: ReactNode;
 }) {
-  const [cid, setCid] = useState('');
   const [person, setPerson] = useState<Person>();
+  const [manualName, setManualName] = useState('');
   const [error, setError] = useState('');
   const change = useRef(onChange);
+  const latestWallet = useRef(wallet);
   change.current = onChange;
+  latestWallet.current = wallet;
   useEffect(() => {
-    const query = cid.trim();
+    const query = wallet.trim();
     if (!query) return;
     let current = true;
     const timer = setTimeout(() => void read(query).then(value => {
-      if (!current) return;
+      if (!current || latestWallet.current !== wallet) return;
       if (role === '法定代表人' && !displayName(value)) {
-        setError('该 CID 在链上没有姓名，不能担任法定代表人。');
+        setError('该钱包在链上没有姓名，不能担任法定代表人。');
         return;
       }
       setPerson(value);
-      change.current(value, value.wallets[0] ?? '');
+      change.current(value, wallet);
     }).catch(cause => {
       if (current) setError(errorMessage(cause));
     }), 250);
     return () => { current = false; clearTimeout(timer); };
-  }, [cid, read, role]);
+  }, [wallet, read, role]);
   const representative = role === '法定代表人';
   const identity = <>
-    <label className="registration-cid"><RequiredLabel>身份CID号</RequiredLabel><Input required disabled={disabled}
-      aria-label={role + '身份CID号'} value={cid}
-      aria-invalid={Boolean(error)} onChange={event => {
-        setCid(event.target.value);
-        setPerson(undefined);
-        setError('');
-        onChange();
-      }}/></label>
+    <label className="registration-cid"><RequiredLabel>身份CID号</RequiredLabel>
+      <Input readOnly aria-label={role + '身份CID号'} value={person?.cid ?? ''} />
+    </label>
     <label className="registration-name">{representative ? <RequiredLabel>姓名</RequiredLabel> : '姓名'}
-      <Input readOnly aria-required={representative || undefined} aria-label={role + '姓名'} value={person ? displayName(person) : ''}/>
+      <Input readOnly={representative || !person || Boolean(person.name)} disabled={disabled}
+        aria-label={role + '姓名'} value={person?.name ? displayName(person) : manualName}
+        onChange={event => setManualName(event.target.value)} />
     </label>
   </>;
   return <>
-    {representative ? identity : <div className="registration-identity">{identity}</div>}
-    <label className="registration-wallet"><RequiredLabel>签名钱包</RequiredLabel><select required aria-label={role + '签名钱包'} value={wallet}
-      disabled={disabled || !person} onChange={event => onChange(person, event.target.value)}>
-      <option value="">请选择</option>
-      {person?.wallets.map(value => <option key={value} value={value}>{value}</option>)}
-    </select></label>
+    <div className="registration-wallet"><RequiredLabel>签名钱包</RequiredLabel>
+      <WalletAddressInput label={role + '签名钱包'} value={wallet} disabled={disabled} onChange={address => {
+        latestWallet.current = address;
+        setPerson(undefined);
+        setManualName('');
+        setError('');
+        onChange(undefined, address);
+      }}/>
+    </div>
+    {representative ? identity : actions}
+    {!representative && <div className="registration-identity">{identity}</div>}
+    {representative && actions}
     {error && <div className="registration-error" role="alert">{error}</div>}
   </>;
 }
@@ -402,9 +409,8 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
                 invalidate();
                 setRepresentative(person);
                 setSigner(wallet);
-              }}/>
-            <Button className="registration-request" disabled={!ready || !allApproved || busy || pending || !!prepared}
-              onClick={() => void sign()}>生成签名请求</Button>
+              }} actions={<Button className="registration-request" disabled={!ready || !allApproved || busy || pending || !!prepared}
+              onClick={() => void sign()}>生成签名请求</Button>}/>
             {signature && <span className="registration-signed" role="status">已签名</span>}
             {prepared && !pending && !signature && <div className="registration-exchange">
               {renderSign(prepared.signRequest, setSignature)}
@@ -426,9 +432,8 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
                       if (prepared) return;
                       invalidate();
                       setAdmins(previous => previous.map(row => row.id === admin.id ? { ...row, person, wallet } : row));
-                    }}/>
-                  <Button className="registration-request" disabled={!ready || busy || pending || !!prepared || !!approvals[admin.id]}
-                    onClick={() => void sign(index)}>生成签名请求</Button>
+                    }} actions={<Button className="registration-request" disabled={!ready || busy || pending || !!prepared || !!approvals[admin.id]}
+                    onClick={() => void sign(index)}>生成签名请求</Button>}/>
                   {approvals[admin.id] && <span className="registration-signed" role="status">已签名</span>}
                   {approvalRequests[admin.id] && !approvals[admin.id] && <div className="registration-exchange">
                     {renderSign(approvalRequests[admin.id], response => void sign(index, response))}

@@ -32,6 +32,7 @@ type CitizenPayProps = {
   accessToken: string;
   institutionAuth?: AdminAuth;
   personalView?: 'account' | 'receipts';
+  frame?: typeof DirectoryCard;
 };
 
 // 链上应用统一选择公民付清单，个人和私权工作台共享这个装载入口。
@@ -69,8 +70,8 @@ const query = (path: string, fields: Record<string, string>) => {
 const registration: SelfRegistrationApi = {
   cities: province => request(query('/api/onapp/registration/cities', {province})),
   cityRegistry: (province, city) => request(query('/api/onapp/registration/city-registry', {province,city})),
-  representative: cid => request(query('/api/onapp/registration/representative', {cid})),
-  administrator: cid => request(query('/api/onapp/registration/administrator', {cid})),
+  representative: wallet => request(query('/api/onapp/registration/representative', {wallet})),
+  administrator: wallet => request(query('/api/onapp/registration/administrator', {wallet})),
   approval: input => request('/api/onapp/registration/approval', input),
   prepare: input => request('/api/onapp/registration/prepare', input),
   submit: (requestId, response) => request('/api/onapp/registration/submit', {requestId,response}),

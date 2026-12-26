@@ -244,10 +244,10 @@ export const AccountList: React.FC<Props> = ({
     <Table<InstitutionAccount> className="onstate-directory-table" tableLayout="fixed"
       scroll={{ x: 1100 }} rowKey={row => `${row.cidNumber}|${row.accountName}`}
       loading={loading} dataSource={matches.slice(offset, offset + size)} pagination={false} columns={columns} />
+    {afterList}
     <DirectoryPager page={pager.page} busy={loading} first={pager.first} previous={pager.previous}
       next={offset + size < matches.length ? () => pager.next(offset + size) : undefined} />
     </div>
-    {afterList}
   </Frame>;
 };
 
@@ -526,7 +526,8 @@ export function AccountManageSection({ auth, frame }: AccountManageSectionProps)
           { title: '办理', render: (_, row) => row.canSign &&
             <Button disabled={busy} onClick={() => void signOperation(row.kind, row.names[0], row.id)}>签署</Button> },
         ]} />}
-      {operationCursor && <Button disabled={busy} onClick={() => void loadMoreOperations()}>更多账户联署</Button>}
+      {operationCursor && <Button style={frame ? { alignSelf: 'flex-end' } : undefined}
+        disabled={busy} onClick={() => void loadMoreOperations()}>更多账户联署</Button>}
     </>;
   return (
     <>
@@ -569,6 +570,7 @@ type FundsPanelProps = {
   cidNumber: string;
   canWrite?: boolean;
   layout?: 'governance';
+  frame?: typeof DirectoryCard;
   children?: ReactNode;
 };
 type FundsDialog = { kind: FundsKind; source: string; title: string };
@@ -577,8 +579,9 @@ type PendingFunds = { requestId: string; accountId: string; signature: string };
 export function InstitutionFundsPanel(props: FundsPanelProps) {
   return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.cidNumber}`} {...props}/>;
 }
-function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: FundsPanelProps) {
+function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, children }: FundsPanelProps) {
   const isGovernance = layout === 'governance';
+  const tiled = isGovernance && !Frame;
   const [expandedProposalIds, setExpandedProposalIds] = useState<string[]>([]);
   const [model, setModel] = useState<FundsState | null>(null), [error, setError] = useState('');
   const [proposals, setProposals] = useState<FundsProposal[]>([]), [pageError, setPageError] = useState('');
@@ -686,17 +689,17 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
       disabled={disabled}
       loading={loading}
       onClick={onClick}
-      style={isGovernance ? {
+      style={tiled ? {
         width: 88, height: 88, borderRadius: 12, padding: 6, whiteSpace: 'normal',
         flexDirection: 'column', lineHeight: 1.25, overflowWrap: 'anywhere',
       } : undefined}
     >
-      {isGovernance && <span aria-hidden="true" style={{ fontSize: 22 }}>{icon}</span>}
+      {tiled && <span aria-hidden="true" style={{ fontSize: 22 }}>{icon}</span>}
       <span>{label}</span>
     </Button>
   );
   const actions = (
-    <Space wrap size={isGovernance ? 12 : undefined} style={isGovernance ? undefined : { marginBottom: 16, marginTop: error ? 12 : 0 }}>
+    <Space wrap size={tiled ? 12 : undefined} style={isGovernance || Frame ? undefined : { marginBottom: 16, marginTop: error ? 12 : 0 }}>
       {actionButton('转账', <SwapOutlined/>, locked || !own || !model?.canTransfer || !first?.accountId,
         () => open({ kind: 'transfer', source: first?.accountId ?? '', title: '转账' }))}
       {clearing?.accountId && actionButton('清算行提款', <BankOutlined/>, locked || !own || !model?.canTransfer,
@@ -716,16 +719,10 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
       ? ids.filter(id => id !== proposalId) : [...ids, proposalId]);
   };
 
-  return <Card
-    title={isGovernance ? actions : '机构资金治理'}
-    extra={isGovernance ? undefined : <Button disabled={busy} onClick={reload}>刷新资金状态</Button>}
-    style={{ ...directoryListStyle, minHeight: isGovernance ? '100%' : 0 }}
-    styles={{ body: { ...directoryListStyle, padding: WORKSPACE_INSET },
-      ...(isGovernance ? { header: { paddingBlock: 16 }, title: { whiteSpace: 'normal', overflow: 'visible' } } : {}) }}
-  >
+  const content = <>
     {children}
     {error && <Alert type="error" message="机构资金状态读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>}
-    {!isGovernance && actions}
+    {!Frame && !isGovernance && actions}
     {receipt && <Typography.Paragraph role="status">{receipt}</Typography.Paragraph>}
     {pending && <Alert type="warning" message="原交易结果尚未确认" description="继续恢复原请求，不重新认证或签名。" action={<Button loading={busy} onClick={() => void resume()}>恢复原交易</Button>}/>}
     {pageError && <Alert type="error" message="付款请求读取失败" description={pageError} action={<Button onClick={reload}>重试</Button>}/>}
@@ -750,7 +747,9 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
         )}>签署付款</Button>}
       </Space> },
     ]}/>
-    {cursor && <Button style={{ marginTop: WORKSPACE_INSET, alignSelf: 'flex-end' }} loading={pageBusy} onClick={() => void more()}>加载更多付款请求</Button>}
+    {cursor && <div style={{ alignSelf: 'flex-end', marginTop: Frame ? 'auto' : 0, paddingTop: WORKSPACE_INSET }}>
+      <Button loading={pageBusy} onClick={() => void more()}>加载更多付款请求</Button>
+    </div>}
     <Modal title={dialog?.title} open={!!dialog} onCancel={() => { if (!locked) { quoteGeneration.current++; setDialog(null); setQuoting(false); } }} maskClosable={!locked} closable={!locked} zIndex={CID_MODAL_Z_INDEX.business}
       footer={<Space><Button disabled={locked} onClick={() => { quoteGeneration.current++; setDialog(null); setQuoting(false); }}>取消</Button><Button disabled={!input || locked} loading={quoting} onClick={() => void estimate()}>估算费用</Button>
         {pending ? <Button type="primary" loading={busy} onClick={() => void resume()}>恢复原交易</Button> : <Button type="primary" disabled={!quoted || !own} loading={busy} onClick={submit}>签名发起付款</Button>}</Space>}>
@@ -772,5 +771,13 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, children }: Fund
         </Descriptions>}
       </Space>
     </Modal>{chainSignModal}
+  </>;
+  const refresh = <Button disabled={busy} onClick={reload}>刷新资金状态</Button>;
+  if (Frame) return <Frame title="机构治理" actions={<Space wrap>{actions}{refresh}</Space>}>{content}</Frame>;
+  return <Card title={isGovernance ? actions : '机构资金治理'} extra={isGovernance ? undefined : refresh}
+    style={{ ...directoryListStyle, minHeight: isGovernance ? '100%' : 0 }}
+    styles={{ body: { ...directoryListStyle, padding: WORKSPACE_INSET },
+      ...(isGovernance ? { header: { paddingBlock: 16 }, title: { whiteSpace: 'normal', overflow: 'visible' } } : {}) }}>
+    {content}
   </Card>;
 }

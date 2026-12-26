@@ -531,6 +531,7 @@ macro_rules! registration_tests {
         struct Store {
             institutions: HashMap<String, Institution>,
             people: HashMap<String, Person>,
+            wallet_owners: HashMap<Account, String>,
             sessions: HashMap<String, (Scope, Session)>,
             outcome: Option<ChainStatus>,
             registration: Option<RegistrationState>,
@@ -577,6 +578,10 @@ macro_rules! registration_tests {
                 assert_eq!(at, [1; 32]);
                 Ok(self.store.lock().unwrap().institutions.get(cid).cloned())
             }
+            async fn person_cid_at(&self, _: &Scope, _: Hash, wallet: Account) -> Answer<Option<String>> {
+                Ok(self.store.lock().unwrap().wallet_owners.get(&wallet).cloned())
+            }
+
             async fn person_at(&self, _: &Scope, at: Hash, cid: &str) -> Answer<Option<Person>> {
                 assert_eq!(at, [1; 32]);
                 Ok(self.store.lock().unwrap().people.get(cid).cloned())
@@ -758,12 +763,14 @@ macro_rules! registration_tests {
             {
                 let mut store = ports.store.lock().unwrap();
                 add_institution(&mut store, city_registry, "属地市注册局");
+                store.wallet_owners.insert(SECONDARY, citizen.clone());
                 store.people.insert(citizen.clone(), Person {
                     active: true, wallets: vec![SIGNER, SECONDARY],
                     candidate_name: Some(Name { family_name: "张".into(), given_name: "民".into() }),
                 });
                 for index in 0..3 {
                     let cid = cid("NATP", &format!("fixture-resident-{index}"), &area);
+                    if index == 0 { store.wallet_owners.insert(SIGNER, cid.clone()); }
                     store.people.insert(cid.clone(), Person {
                         active: true, wallets: vec![SIGNER], candidate_name: None,
                     });
@@ -801,12 +808,12 @@ macro_rules! registration_tests {
                 scope: &scope,
             };
             let registry = execute(service.city_registry(&draft.province, &draft.city)).unwrap();
-            assert!(execute(service.administrator(&draft.administrators[0].cid))
+            assert!(execute(service.registration_person(&draft.administrators[0].wallet, false))
                 .unwrap()
                 .name
                 .is_none());
             assert_eq!(
-                execute(service.representative(&draft.representative_cid))
+                execute(service.registration_person(&draft.signer, true))
                     .unwrap()
                     .wallets
                     .len(),
@@ -867,11 +874,11 @@ macro_rules! registration_tests {
             let (ports, mut draft) = fixture();
             let scope = scope();
             let service = SelfRegistration { ports: &ports, scope: &scope };
-            let resident = draft.administrators[0].cid.clone();
-            let person = execute(service.administrator(&resident)).unwrap();
+            let resident = &draft.administrators[0].wallet;
+            let person = execute(service.registration_person(resident, false)).unwrap();
             assert!(person.name.is_none());
             assert_eq!(person.wallets, vec!["primary"]);
-            assert!(execute(service.representative(&resident)).is_err());
+            assert!(execute(service.registration_person(resident, true)).is_err());
 
             let less = request(Draft { administrators: draft.administrators[..1].to_vec(), ..draft.clone() });
             assert_eq!(execute(service.prepare(less)).unwrap_err(), "请填写至少2名系统管理员");

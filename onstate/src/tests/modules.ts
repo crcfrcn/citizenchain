@@ -427,7 +427,9 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           const detail=panel().querySelector<HTMLElement>('.ant-card-head-title > div')!;
           expect(detail.querySelector<HTMLElement>(':scope > span')?.style.textAlign).toBe('center');
           expect(detail.querySelector(':scope > span')?.textContent).toBe(courtyard.layout.dialogTitles[0]);
-          expect(button('返回列表',detail.firstElementChild!).querySelector('.anticon-left')).not.toBeNull();
+          const back = button('返回列表',detail.firstElementChild!);
+          expect(back.querySelector('.anticon-left')).not.toBeNull();
+          expect(back.classList.contains('ant-btn-text')).toBe(true);
           expect(panel().textContent).toContain('fixture-hash');
           await click('返回列表');
           expect(pager().textContent).toContain('第2页');

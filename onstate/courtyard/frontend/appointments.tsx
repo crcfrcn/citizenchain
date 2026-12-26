@@ -110,24 +110,31 @@ export function Appointments({ auth, overview = false }: { auth: AdminAuth; over
     const Form = flow === 'system' ? SystemSettingsForm : DecisionForm;
     const name = decision.change.kind === 'representative'
       ? [decision.change.familyName, decision.change.givenName].filter(Boolean).join('') : '';
-    return <DirectoryCard title={<div style={{ display:'grid', gridTemplateColumns:'minmax(0,1fr) auto minmax(0,1fr)', alignItems:'center', gap:8 }}>
-      <div><Button icon={<LeftOutlined/>} onClick={() => setDetail(undefined)}>返回列表</Button></div>
-      <span style={{ textAlign:'center' }}>{titles[flow]}</span>
+    const fieldsStyle = { label:{ whiteSpace:'nowrap' as const }, content:{ overflowWrap:'anywhere' as const } };
+    return <DirectoryCard title={<div style={{ display:'grid', gridTemplateColumns:'minmax(0,1fr) minmax(0,2fr) minmax(0,1fr)', alignItems:'center', gap:8 }}>
+      <div><Button type="text" icon={<LeftOutlined/>} style={{ paddingInline:0 }} onClick={() => setDetail(undefined)}>返回列表</Button></div>
+      <span style={{ textAlign:'center', whiteSpace:'normal' }}>{titles[flow]}</span>
     </div>}>
-      <Descriptions items={[
-        { key:'id', label:'决定编号', children:decision.id },
+      <Descriptions bordered size="small" column={{ xs:1, sm:2 }} layout="horizontal" styles={fieldsStyle} items={[
+        { key:'id', label:'决定编号', span:'filled', children:decision.id },
         { key:'cid', label:'机构身份CID号', children:decision.cidNumber },
         { key:'role', label:'岗位', children:positionLabel(decision.change) },
         { key:'operation', label:'任免职操作', children:decision.operation === 'appoint' ? '任职' : '免职' },
+        { key:'status', label:'状态', children:decisionStatus(current) },
         { key:'person', label:'人员身份CID号', children:decision.personCid },
         ...(name ? [{ key:'name', label:'任免人员姓名', children:name }] : []),
         ...(decision.change.kind === 'accountAdministrators' ? [{
-          key:'roster', label:'变更后的账户管理员', children:decision.change.people.join('、') || '无',
+          key:'roster', label:'变更后的账户管理员', span:'filled' as const, children:decision.change.people.join('、') || '无',
         }] : []),
-        { key:'status', label:'状态', children:decisionStatus(current) },
-        { key:'approvals', label:'已签岗位', children:current.approvals.length ? current.approvals.map(proof =>
-          <Tag key={proof.roleCode + ':' + proof.personCid}>{label(proof.roleCode)} · {proof.personCid}</Tag>) : '—' },
-        ...(decision.expiresAt ? [{ key:'expiry', label:'签署截止时间', children:new Date(decision.expiresAt * 1000).toISOString() }] : []),
+      ]}/>
+      {/* 签署人和链上回执各占独立行，长标识保持可见。 */}
+      <Descriptions bordered size="small" column={1} layout="horizontal" styles={fieldsStyle} style={{ marginTop:16 }} items={[
+        { key:'approvals', label:'已签岗位', children:current.approvals.length ? <ul style={{ listStyle:'none', margin:0, padding:0 }}>
+          {current.approvals.map(proof => <li key={proof.roleCode + ':' + proof.personCid}>
+            <Tag>{label(proof.roleCode)}</Tag>{proof.personCid}
+          </li>)}
+        </ul> : '—' },
+        ...(decision.expiresAt ? [{ key:'expiry', label:'签署截止时间', children:new Date(decision.expiresAt * 1000).toISOString().replace('T',' ').replace(/\.000Z$/u,' UTC') }] : []),
         ...(current.requestId ? [{ key:'request', label:'交易请求编号', children:current.requestId }] : []),
         ...(current.txHash ? [{ key:'receipt', label:'交易哈希', children:current.txHash }] : []),
         ...(current.blockNumber != null ? [{ key:'block', label:'最终区块', children:current.blockNumber }] : []),

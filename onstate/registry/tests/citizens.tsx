@@ -158,7 +158,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
           });
         }
         return response({ items: [{
-          id: 1, cidNumber: 'GZ018-CTZN1-100000000-2026',
+          id: 1, cidNumber: options.cidNumber ?? 'GZ018-CTZN1-100000000-2026',
           familyName: '测试', givenName: '档案', voteStatus: 'NORMAL',
         }], registrars: {}, chainLookup: null, chainUnavailable: false });
       }
@@ -303,6 +303,26 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     } finally { await c.dispose(); }
   });
 
+  for (const [label, cid] of [
+    ['公民', 'CN583-CTZN2-763721825-2026'],
+    ['居民', 'CN220-NATP1-100000001-2026'],
+  ]) {
+    browserTest(label + '档案行可点击进入统一详情', async () => {
+      const c = await mount({ listView: true, cidNumber: cid, stableWallet: true });
+      try {
+        const { act } = await import('react');
+        const row = document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!;
+        expect(row.dataset.rowKey).toBe(cid);
+        expect(row.textContent).toContain(label);
+        await act(async () => row.click());
+        await c.flush();
+        expect(c.row('身份CID号').textContent).toContain(cid.slice(0, 5));
+        expect(c.fetcher.mock.calls.some(([url]) => String(url).endsWith('/' + cid + '/binding'))).toBe(true);
+        expect(c.writes()).toHaveLength(0);
+      } finally { await c.dispose(); }
+    });
+  }
+
   for (const [slot, byte] of ['22', '66', '77'].entries()) {
     browserTest(`居民证件照片齐备后可用位置${slot}的钱包实名`, async () => {
       const c = await mount({ supportsRealName: true, cidNumber: 'CN220-NATP1-100000001-2026',
@@ -330,11 +350,13 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     });
   }
 
-  browserTest('只在链上的搜索结果可用键盘进入统一详情，读取不建档', async () => {
-    const c = await mount({ listView: true, chainOnly: true, stableWallet: true, supportsRealName: true });
+  for (const [label, cid] of [
+    ['公民', 'CN583-CTZN2-763721825-2026'],
+    ['居民', 'CN220-NATP1-100000001-2026'],
+  ]) browserTest('仅链上' + label + '可用键盘进入统一详情，读取不建档', async () => {
+    const c = await mount({ listView: true, chainOnly: true, stableWallet: true, supportsRealName: true, cidNumber: cid });
     try {
       const { act } = await import('react');
-      const cid = 'CN583-CTZN2-763721825-2026';
       const search = document.querySelector<HTMLInputElement>('.ant-input-search input')!;
       await act(async () => {
         Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, cid);
@@ -349,7 +371,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       await act(async () => result.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
       await c.flush();
       expect(c.row('姓名').querySelector('.ant-descriptions-item-content')?.textContent).toBe('');
-      expect(c.row('身份CID号').textContent).toContain('CN583');
+      expect(c.row('身份CID号').textContent).toContain(cid.slice(0, 5));
       expect(c.button('编辑资料')?.disabled).toBe(false);
       expect(c.fetcher.mock.calls.some(([url]) => String(url).endsWith(`/${cid}/binding`))).toBe(true);
       expect(c.fetcher.mock.calls.some(([url]) => String(url).endsWith('/documents'))).toBe(false);

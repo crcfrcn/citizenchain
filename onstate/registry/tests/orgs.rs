@@ -1,6 +1,36 @@
 // Regression tests, expanded in their original module scopes.
 
 macro_rules! registry_orgs_tests {
+    (registration_approval) => {
+        use super::*;
+        use sp_core::Pair;
+
+        #[test]
+        fn registry_receipt_rejects_a_different_wallet_draft_request_or_expiry() {
+            let pair = sp_core::sr25519::Pair::from_seed(&[42; 32]);
+            let signer = format!("0x{}", hex::encode(pair.public().0));
+            let payload = b"fixture registry registration confirmation";
+            let expires = 1_800_000_000;
+            let id = "fixture-approval";
+            let digest = genesis::sign::signing_message(genesis::sign::OP_SIGN_ONSTATE_CONFIRM, payload);
+            let sig = pair.sign(&digest);
+            let envelope: serde_json::Value = serde_json::from_str(
+                &nodeon::qr::build_sign_request_bytes(
+                    id, expires - 60, expires, &signer, &sig.0, genesis::sign::QR_ACTION_ONSTATE_CONFIRM,
+                ).unwrap(),
+            ).unwrap();
+            let response = serde_json::json!({
+                "p": "QR_V1", "k": 2, "i": id, "e": expires,
+                "b": {"u": envelope["b"]["u"], "s": envelope["b"]["d"]},
+            }).to_string();
+            assert!(verify_registration_reply(id, &signer, expires, payload, &response).is_ok());
+            assert!(verify_registration_reply("different-request", &signer, expires, payload, &response).is_err());
+            assert!(verify_registration_reply(id, &signer, expires + 1, payload, &response).is_err());
+            assert!(verify_registration_reply(id, &signer, expires, b"another registration", &response).is_err());
+            assert!(verify_registration_reply(id, &format!("0x{}", "01".repeat(32)), expires, payload, &response).is_err());
+        }
+    };
+
     (institutions_private_common) => {
         // 验证注册协会实例营利属性及其他机构固定属性。 / Verify the profit-tor-profit attributes of the registered association instance and the fixed attributes of other institutions.
 
@@ -562,6 +592,10 @@ macro_rules! registry_org_scope_tests {
             assert_eq!(first[0]["cidNumber"].as_str(), Some(records[2].cid.as_str()));
             assert_eq!(first[0]["hasLocalRecord"], false);
             assert_eq!(first[0]["canManageRegistration"], false);
+            assert_eq!(first[0]["hasLegalPersonality"], true);
+            for field in ["legalRepresentative", "accounts", "photoPath", "creatorAccountId"] {
+                assert!(first[0].get(field).is_none());
+            }
             assert!(more);
             let (second, more, last) = combined_list_page(
                 page(InstitutionListFilter::Private, Some("WELFARE"), cursor.as_deref()), 1,

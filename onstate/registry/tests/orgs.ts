@@ -296,7 +296,7 @@ describe('机构详情非管理员治理入口', () => {
     const React = await import('react');
     const { renderToStaticMarkup } = await import('react-dom/server');
     const detail = { institution: { cidNumber: 'fixture-institution', institutionCode: 'SFGY', category: 'PUBLIC_INSTITUTION', status: 'ACTIVE', fullName: '测试机构', createdAt: '2026-01-01T00:00:00Z' }, accounts: [] };
-    const cacheKey = 'cid:institution-detail:institution-detail:fixture-account:SFGY:fixture-institution';
+    const cacheKey = 'cid:institution-detail:institution-detail:fixture-account:SFGY:fixture-institution:fixture-institution';
     const previous = localStorage.getItem(cacheKey);
     localStorage.setItem(cacheKey, JSON.stringify({ cacheId: 'institution-detail', data: detail }));
     vi.doMock('@citizenchain/onstate-platform/institutions/institutionLabels', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/institutions/institutionLabels')>(), useInstitutionCodeLabels: () => ({}) }));
@@ -518,6 +518,87 @@ describe('注册局机构浏览与读取失败', () => {
       await c.dispose();
     }
   }, 15_000);
+  browserTest('注册局新增机构底部使用三组钱包卡片和扫码入口', async () => {
+    const c = await browser();
+    const { SolePage } = await import('../frontend/orgs');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(
+      JSON.stringify({ code: 0, data: { items: [], has_more: false, page_size: 10 } }),
+    ));
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement(SolePage, {
+        auth: c.auth, provinceName: '贵州省', cityName: '贵阳市', canWrite: true, onSelectInstitution: vi.fn(),
+      })));
+      await c.flush();
+      await c.click('新增');
+      const dialog = document.querySelector('[role="dialog"]')!;
+      expect(dialog).toBeTruthy();
+      expect(dialog.querySelectorAll('input[aria-label="法定代表人签名钱包"]')).toHaveLength(1);
+      expect(dialog.querySelectorAll('input[aria-label="系统管理员签名钱包"]')).toHaveLength(2);
+      expect(dialog.querySelectorAll('input[aria-label="账户管理员签名钱包"]')).toHaveLength(3);
+      expect(dialog.querySelectorAll('button[aria-label="扫描账户码"]')).toHaveLength(6);
+      expect(dialog.querySelectorAll('input[aria-label$="身份CID号"][readonly]')).toHaveLength(6);
+      for (const retired of ['首任系统管理员', '首任账户管理员', '新增初始岗位']) {
+        expect(dialog.textContent).not.toContain(retired);
+      }
+      await c.click('添加账户管理员');
+      expect(dialog.querySelectorAll('input[aria-label="账户管理员签名钱包"]')).toHaveLength(4);
+    } finally { fetcher.mockRestore(); await c.dispose(); }
+  });
+  browserTest('公益组织的链上行可打开只读详情，失败可重试并返回列表', async () => {
+    const c = await browser();
+    const { PrivateShell } = await import('../frontend/orgs');
+    const foundation = {
+      cidNumber: 'GZ018-SFGYR-201206100-2026', fullName: '公民链技术发展基金会',
+      shortName: '公民链基金会', status: 'ACTIVE', category: 'PRIVATE_INSTITUTION',
+      institutionCode: 'SFGY', privateType: 'WELFARE', hasLegalPersonality: true,
+      subjectProperty: 'S', p1: '0', provinceName: '贵州省', cityName: '绥阳市',
+      registrarName: '联邦注册局', hasLocalRecord: false, canManageRegistration: false,
+    };
+    const detailPath = '/api/onstate/registry/institutions/' + foundation.cidNumber;
+    let reads = 0;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+      const { pathname } = new URL(String(input), document.location.origin);
+      expect(init?.method ?? 'GET').toBe('GET');
+      if (pathname === '/api/onstate/registry/private/welfare') {
+        return new Response(JSON.stringify({ code: 0, data: { items: [foundation], page_size: 10, has_more: false } }));
+      }
+      if (pathname === detailPath) {
+        reads++;
+        if (reads === 1) return new Response(JSON.stringify({ code: 5002, message: '链上机构资料查询失败' }), { status: 502 });
+        return new Response(JSON.stringify({ code: 0, data: { publicInstitution: foundation } }));
+      }
+      if (pathname.endsWith('/cid/labels')) return new Response(JSON.stringify({ code: 0, data: [] }));
+      throw new Error('unexpected request: ' + pathname);
+    });
+    try {
+      await c.React.act(async () => c.root.render(c.React.createElement(PrivateShell, {
+        auth: c.auth, cidMeta: null, privateType: 'WELFARE',
+      })));
+      await c.flush();
+      const row = document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!;
+      expect(row.textContent).toContain('有法人资格');
+      await c.React.act(async () => row.click());
+      await c.flush();
+      expect(document.querySelector('[role="alert"]')?.textContent).toContain('链上机构资料查询失败');
+      await c.click('重试');
+      expect(reads).toBe(2);
+      expect(document.body.textContent).toContain(foundation.fullName);
+      expect(document.body.textContent).toContain('有法人资格');
+      for (const label of ['机构治理', '岗位管理', '账户列表', '资料库', '编辑']) {
+        expect(document.body.textContent).not.toContain(label);
+      }
+      const back = [...document.querySelectorAll('button')]
+        .find(button => button.textContent?.endsWith('返回列表'));
+      expect(back).toBeTruthy();
+      await c.React.act(async () => back!.click());
+      await c.flush();
+      expect(document.body.textContent).toContain('公益组织机构列表');
+    } finally {
+      fetcher.mockRestore();
+      await c.dispose();
+    }
+  });
+
   browserTest('地址库在统一卡头查询，并保留省市镇三个筛选字段', async () => {
     const c = await browser();
     const { AddressManageView } = await import('../frontend/address');
@@ -763,7 +844,7 @@ describe('注册局机构浏览与读取失败', () => {
 
 
 describe('机构直接登记请求', () => {
-  it('按名称字段查重，并按完整人员CID查询任职姓名', async () => {
+  it('按名称字段查重，并按钱包查询任职 CID 和姓名', async () => {
     const { checkFullName, lookupRegistrationPerson } = await import('../frontend/orgs');
     const cid = regPerson(1);
     const auth = { accessToken: 'fixture-session' } as never;
@@ -777,11 +858,13 @@ describe('机构直接登记请求', () => {
     try {
       await expect(checkFullName(auth, '示例', 'G', '贵阳市', 'fullNameZh')).resolves.toEqual({ exists: false });
       await expect(checkFullName(auth, 'Example', 'S', undefined, 'fullNameEn')).resolves.toEqual({ exists: true });
+      const wallet = regAccount(8);
       await expect(lookupRegistrationPerson(auth, {
-        cidNumber: cid, institution: 'CGOV', provinceName: '贵州省', cityName: '贵阳市',
+        wallet, administrator: true, institution: 'CGOV', provinceName: '贵州省', cityName: '贵阳市',
       }, new AbortController().signal)).resolves.toEqual({ cidNumber: cid, familyName: '李', givenName: '明' });
       const request = new URL(String(fetcher.mock.calls[2][0]), 'https://registry.test');
-      expect(request.searchParams.get('cidNumber')).toBe(cid);
+      expect(request.searchParams.get('wallet')).toBe(wallet);
+      expect(request.searchParams.get('administrator')).toBe('true');
       expect(request.searchParams.get('institution')).toBe('CGOV');
     } finally {
       fetcher.mockRestore();
@@ -805,8 +888,9 @@ describe('机构直接登记请求', () => {
     const representative = regPerson(8);
     const input = {
       subjectProperty: 'G', provinceName: '贵州省', cityName: '贵阳市', institution: 'CGOV',
-      representativeFamilyName: ' 李 ', representativeGivenName: '明',
-      representativePersonCid: representative,
+      representativeWallet: regAccount(8), representativePersonCid: representative,
+      initialSystemAdministrators: [regPerson(1), regPerson(2)],
+      initialAccountAdministrators: [regPerson(3), regPerson(4), regPerson(5)],
     };
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       new Response(JSON.stringify({ code: 0, data: {
@@ -824,7 +908,7 @@ describe('机构直接登记请求', () => {
         const body = JSON.parse(String(init?.body));
         expect(body).toMatchObject({
           provinceName: '贵州省', cityName: '贵阳市',
-          representativeFamilyName: '李', representativeGivenName: '明',
+          representativeWallet: regAccount(8),
           representativePersonCid: representative,
         });
         expect(body).not.toHaveProperty('registrarCidNumber');

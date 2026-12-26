@@ -79,6 +79,7 @@ function RegistryPanel({ auth, mode }: Props) {
   if (selected) {
     const inCityScope = scope.canWriteCity(selected.provinceName, selected.cityName);
     return <GovDetailPage auth={auth} cidNumber={selected.cidNumber}
+      chainOnly={selected.hasLocalRecord === false}
       canWrite={selected.canManageRegistration === true && inCityScope}
       canWriteGovernance={auth.institutionCode === TIER2_REGISTRY_CODE &&
         (auth.institutionCidNumber === selected.cidNumber || (hasRegistryCommissionerRole(auth) && inCityScope))}
@@ -92,7 +93,16 @@ function RegistryPanel({ auth, mode }: Props) {
       {error ? <Alert type="error" message="市注册局读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/> :
         <Table rowKey="cidNumber" loading={loading} dataSource={rows} pagination={false}
           className="onstate-directory-table" tableLayout="fixed" scroll={{ x: 950 }}
-          onRow={row => ({ onClick: () => setSelected(row), style: { cursor: 'pointer' } })} columns={[
+          onRow={row => ({
+            onClick: () => setSelected(row),
+            onKeyDown: event => {
+              if (event.target !== event.currentTarget || (event.key !== 'Enter' && event.key !== ' ')) return;
+              event.preventDefault();
+              setSelected(row);
+            },
+            tabIndex: 0,
+            style: { cursor: 'pointer' },
+          })} columns={[
             { title: '序号', width: 65, align: 'center', render: (_, _row, index) => (page - 1) * size + index + 1 },
             { title: '身份CID号', width: 245, align: 'center', render: (_, row) => <IdentityCidText value={row.cidNumber}/> },
             { title: '机构全称', width: 190, align: 'center', ellipsis: true, render: (_, row) => row.fullName || '—' },

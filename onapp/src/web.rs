@@ -384,8 +384,8 @@ struct Province {
     province: String,
 }
 #[derive(Deserialize)]
-struct Cid {
-    cid: String,
+struct RegistrationWallet {
+    wallet: String,
 }
 
 async fn choices(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_json::Value>> {
@@ -428,7 +428,7 @@ async fn registry(
 async fn representative(
     State(app): State<App>,
     headers: HeaderMap,
-    Query(input): Query<Cid>,
+    Query(input): Query<RegistrationWallet>,
 ) -> Http<Json<self_registration::PersonChoice>> {
     let scope = scope(&app, &headers)?;
     Ok(Json(
@@ -436,7 +436,7 @@ async fn representative(
             ports: &app.auth,
             scope: &scope,
         })
-        .representative(&input.cid)
+        .registration_person(&input.wallet, true)
         .await
         .map_err(invalid)?,
     ))
@@ -445,7 +445,7 @@ async fn representative(
 async fn administrator(
     State(app): State<App>,
     headers: HeaderMap,
-    Query(input): Query<Cid>,
+    Query(input): Query<RegistrationWallet>,
 ) -> Http<Json<self_registration::PersonChoice>> {
     let scope = scope(&app, &headers)?;
     Ok(Json(
@@ -453,7 +453,7 @@ async fn administrator(
             ports: &app.auth,
             scope: &scope,
         })
-        .administrator(&input.cid)
+        .registration_person(&input.wallet, false)
         .await
         .map_err(invalid)?,
     ))

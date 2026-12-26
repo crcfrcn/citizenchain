@@ -2,7 +2,7 @@
 <html lang="zh-CN">
   <head><meta charset="utf-8" /><meta name="viewport" content="width=device-width, initial-scale=1" /><title>链上应用</title>
   <style>
-    body:has(.onapp-personal-workspace), body:has(.registration-page) { margin: 0; font-family: system-ui, sans-serif; }
+    body:has(.onapp-personal-workspace), body:has(.onapp-private-workspace), body:has(.registration-page) { margin: 0; font-family: system-ui, sans-serif; }
     .registration-header { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 28px; }
     .registration-page { background: #f3f7f6; color: #18262c; min-height: 100svh; }
     .registration-header { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); background: white; border-bottom: 1px solid #dce7e6; min-height: 36px; }
@@ -35,10 +35,10 @@
     .registration-minimum { margin-inline-start: 8px; font-size: 13px; font-weight: 400; }
     .registration-person { grid-template-columns: minmax(0, 1.15fr) minmax(0, .85fr) auto; align-items: end; }
     .registration-representative { grid-template-columns: minmax(0, 1.15fr) minmax(0, .8fr) minmax(0, 1.05fr); }
-    /* 管理员第一行独立分配宽度，第二行签名钱包沿用原网格。 */
+    /* 钱包及签名请求在上，人员身份在下。 */
     .registration-identity { grid-column: 1/-1; display: grid; grid-template-columns: minmax(0, 7fr) minmax(0, 3fr); column-gap: 16px; }
-    .registration-admin .registration-wallet { grid-column: 1/3; grid-row: 2; }
-    .registration-admin .registration-request { grid-column: 3; grid-row: 2; }
+    .registration-admin .registration-wallet { grid-column: 1/3; grid-row: 1; }
+    .registration-admin .registration-request { grid-column: 3; grid-row: 1; }
     .registration-request.ant-btn { justify-self: end; min-height: 40px; color: #145c54; }
     .registration-representative .registration-request { grid-column: 3; }
     .registration-error, .registration-exchange, .registration-signed { grid-column: 1/-1; font-size: 13px; }

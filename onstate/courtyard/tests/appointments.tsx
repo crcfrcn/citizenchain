@@ -54,9 +54,9 @@ vi.mock('antd',async original=>{
     <input {...props} onKeyDown={event=>{if(event.key==='Enter')onPressEnter?.();}}/>,{});
   return {
     ...antd,
-    Alert:({message}:{message:string})=><div>{message}</div>, Button:({children,icon,onClick,disabled,'aria-label':aria}:{
-      children?:ReactNode;icon?:ReactNode;onClick?:()=>void;disabled?:boolean;'aria-label'?:string;
-    })=><button aria-label={aria} onClick={onClick} disabled={disabled}>{icon}{children}</button>,
+    Alert:({message}:{message:string})=><div>{message}</div>, Button:({children,icon,onClick,disabled,type,'aria-label':aria}:{
+      children?:ReactNode;icon?:ReactNode;onClick?:()=>void;disabled?:boolean;type?:string;'aria-label'?:string;
+    })=><button aria-label={aria} data-button-type={type} onClick={onClick} disabled={disabled}>{icon}{children}</button>,
     Card:({title,extra,children,className,styles}:{title?:ReactNode;extra?:ReactNode;children?:ReactNode;className?:string;styles?:{body?:React.CSSProperties}})=>
       <section className={className}><header><h2>{title}</h2>{extra}</header><div style={styles?.body}>{children}</div></section>,
     Spin:Wrapper,
@@ -239,8 +239,10 @@ it('系统设置只签本机构法代加管理员事务，全部写入走系统�
 });
 
 it.each([true,false])('工作台和任职管理在底框右下角分页，详情居中并从左侧返回（工作台=%s）',async(overview)=>{
+  const requestId = 'institution-governance-2eda3ccd-b5d9-4647-9ae9-9dd8447f9f02';
+  const txHash = '0x' + 'ab'.repeat(32);
   mocks.call.mockResolvedValueOnce(Array.from({length:21},(_,i)=>({
-    decision:{...decision,id:decision.id+'-'+i},approvals:[proof],requestId:'fixture-request',txHash:'fixture-hash',blockNumber:42,
+    decision:{...decision,id:decision.id+'-'+i},approvals:[proof,signers[1]],requestId,txHash,blockNumber:42,
   })));
   await act(async()=>root.render(<Appointments auth={auth} overview={overview}/>));
   const pager=()=>host.querySelector<HTMLElement>('[data-directory-pager]')!;
@@ -255,10 +257,15 @@ it.each([true,false])('工作台和任职管理在底框右下角分页，详情
   expect(host.querySelector('table')?.dataset.rowCount).toBe('1');
   await click('详情');
   expect(host.querySelector('header button')?.textContent).toBe('返回列表');
+  expect(host.querySelector('header button')?.getAttribute('data-button-type')).toBe('text');
   expect(host.querySelector('header button .anticon-left')).not.toBeNull();
   expect(host.querySelector('header')?.textContent).toContain(fixture.layout.dialogTitles[0]);
-  expect(host.textContent).toContain('fixture-request');
-  expect(host.textContent).toContain('fixture-hash');
+  const details = [...host.querySelectorAll('[data-layout="horizontal"]')];
+  expect(details[0].textContent).toContain('人员身份CID号');
+  expect(details[0].textContent).not.toContain('交易哈希');
+  expect(details[1].querySelectorAll('li')).toHaveLength(2);
+  expect(details[1].textContent).toContain(requestId);
+  expect(details[1].textContent).toContain(txHash);
   expect(host.textContent).toContain('最终区块42');
   await click('返回列表');
   expect(pager().textContent).toContain('第2页');

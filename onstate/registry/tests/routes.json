@@ -1,6 +1,13 @@
 [
   {
     "group": "institution",
+    "path": "/api/onstate/registry/institutions/registration/approval",
+    "methods": ["post"],
+    "handlers": ["institutions::registration::registration_approval"],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
     "path": "/api/onstate/registry/institutions/{cid_number}/names/prepare",
     "methods": [
       "post"
@@ -14,9 +21,11 @@
     "group": "institution",
     "path": "/api/onstate/registry/institutions/{cid_number}",
     "methods": [
+      "get",
       "patch"
     ],
     "handlers": [
+      "institutions::registration::get_registry_institution",
       "institutions::registration::information::update_institution"
     ],
     "owner": "registry"

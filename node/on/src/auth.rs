@@ -1222,6 +1222,48 @@ pub mod login {
                 .map_err(GateError::Db)?;
             issue_session_for_candidate(state, &challenge.account_id, &candidate, now, false).await
         }
+        fn initialize_private_workspace(
+            db: &Db,
+            cid: &str,
+            code: &str,
+            new_binding: Option<NodeInstitutionBinding>,
+            projection: Option<&crate::institutions::ChainInstitution>,
+        ) -> Result<(), String> {
+            db.with_client(|conn| {
+                let mut tx = conn.begin().map_err(|error| error.to_string())?;
+                repo::lock_node_binding_conn(&mut tx)?;
+                // 复核当前库的绑定。首次写入和投影共用事务，任一步失败均回滚。
+                let binding = match repo::get_active_node_binding_conn(&mut tx)? {
+                    Some(binding) => binding,
+                    None => {
+                        let binding = new_binding.ok_or("当前钱包无法初始化私权机构工作台")?;
+                        repo::upsert_active_node_binding_conn(&mut tx, &binding)?;
+                        binding
+                    }
+                };
+                if binding.institution_cid_number != cid || binding.institution_code != code {
+                    return Err("私权工作库绑定与当前机构不一致".into());
+                }
+                // 持锁复查，避免并发登录重写已保存的机构档案。
+                if let Some((stored, _)) = Db::get_institution_with_accounts_conn(&mut tx, cid)? {
+                    if stored.category != crate::cid::InstitutionCategory::PrivateInstitution
+                        || stored.institution_code != code {
+                        return Err("私权工作库机构投影与当前机构不一致".into());
+                    }
+                } else {
+                    let chain = projection.filter(|chain| {
+                        chain.is_private && chain.cid_number == cid && chain.institution_code == code
+                    }).ok_or("缺少当前私权机构的链上投影")?;
+                    let (province_code, city_code) = crate::institutions::r5_province_city(cid)?;
+                    let scope = crate::institutions::NodeScope { province_code, city_code };
+                    if !crate::institutions::apply_institution_projection_conn(&mut tx, chain, &scope)? {
+                        return Err("私权机构投影未写入".into());
+                    }
+                }
+                tx.commit().map_err(|error| error.to_string())
+            })
+        }
+
         async fn issue_session_for_candidate(
             state: &AppState,
             account: &str,
@@ -1301,25 +1343,35 @@ pub mod login {
                 && crate::institutions::application_manager(cid, account, &view)
                     .await.map_err(|e| GateError::Membership(e.into()))?;
             let mut identify = state.db.institution(cid, async {
-                // 仅在已核验的主体工作台内初始化绑定。
-                if state.db.store.is_routed() {
+                if private_application {
+                    // 仅缺行时读取已核验的最终块，网络读取在数据库事务之外。
+                    let projection = if state.db.get_institution_with_accounts(cid).map_err(GateError::Db)?.is_none() {
+                        let detail = chain_runtime::institution_lookup_at(cid, Some(view.block_hash.0)).await
+                            .map_err(GateError::ChainUnavailable)?
+                            .ok_or_else(|| GateError::ChainUnavailable("当前最终块缺少私权机构资料".into()))?;
+                        let mut chain = crate::institutions::chain_institution_from_lookup(cid, detail)
+                            .map_err(GateError::ChainUnavailable)?;
+                        // 私权非法人分支和公权分支共用 CID 类别，归属取已核验的链上命名空间。
+                        chain.is_private = snapshot.owner == chain_runtime::EntityPallet::Private;
+                        Some(chain)
+                    } else { None };
+                    let binding = may_initialize_private.then(|| NodeInstitutionBinding {
+                        binding_id: Uuid::new_v4().to_string(),
+                        candidate_id: candidate.candidate_id.clone(),
+                        institution_code: candidate.institution_code.clone(),
+                        institution_cid_number: cid.into(),
+                        bound_account_id: account.into(),
+                        bound_at: now,
+                        status: "ACTIVE".into(),
+                    });
+                    initialize_private_workspace(&state.db, cid, &candidate.institution_code, binding, projection.as_ref())
+                        .map_err(GateError::Db)?;
+                } else if state.db.store.is_routed() {
                     state.db.with_client(|conn| {
                         let mut tx = conn.begin().map_err(|error| error.to_string())?;
                         repo::lock_node_binding_conn(&mut tx)?;
                         if repo::get_active_node_binding_conn(&mut tx)?.is_none() {
-                            let mut binding = match public_binding {
-                                Some(binding) => binding,
-                                None if may_initialize_private => NodeInstitutionBinding {
-                                    binding_id: Uuid::new_v4().to_string(),
-                                    candidate_id: candidate.candidate_id.clone(),
-                                    institution_code: candidate.institution_code.clone(),
-                                    institution_cid_number: cid.into(),
-                                    bound_account_id: account.into(),
-                                    bound_at: now,
-                                    status: "ACTIVE".into(),
-                                },
-                                None => return Err("当前钱包无法初始化私权机构工作台".into()),
-                            };
+                            let mut binding = public_binding.ok_or("节点绑定不可用")?;
                             binding.institution_cid_number = cid.into();
                             binding.institution_code = candidate.institution_code.clone();
                             repo::upsert_active_node_binding_conn(&mut tx, &binding)?;

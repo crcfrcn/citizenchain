@@ -18,15 +18,15 @@ function fixture(overrides: Partial<SelfRegistrationApi> = {}) {
       cid: province + city,
       fullName: province === 'A1' ? '甲市注册局' : '乙市注册局',
     })),
-    representative: vi.fn(async cid => ({
-      cid,
+    representative: vi.fn(async () => ({
+      cid: 'person-cid',
       name: { familyName: '王', givenName: '民' },
       wallets: ['main-wallet', 'secondary-wallet'],
     })),
-    administrator: vi.fn(async cid => ({
-      cid,
-      name: cid === 'named-admin' ? { familyName: '李', givenName: '安' } : null,
-      wallets: ['admin-wallet'],
+    administrator: vi.fn(async wallet => ({
+      cid: wallet.replace('wallet-', ''),
+      name: wallet === 'wallet-named-admin' ? { familyName: '李', givenName: '安' } : null,
+      wallets: [wallet],
     })),
     approval: vi.fn<SelfRegistrationApi['approval']>(async ({ index, response }) => response
       ? { state: 'signed' } : { state: 'ready', signRequest: 'approval-' + index, expiresAt: deadline }),
@@ -59,21 +59,20 @@ async function completeForm() {
   ['机构全称', '机构简称', '中文全称', '中文简称', '英文全称', '英文简称']
     .forEach((name, index) => typeInto(name, '机构' + index));
   await selectCity();
-  typeInto('法定代表人身份CID号', 'person-cid');
-  await screen.findByDisplayValue('王民');
   typeInto('法定代表人签名钱包', 'secondary-wallet');
+  await screen.findByDisplayValue('王民');
 
 }
 
 const adminCards = () => screen.getAllByRole('article', { name: '系统管理员' });
 const adminInput = (index: number, cid: string) => fireEvent.change(
-  within(adminCards()[index]).getByLabelText('系统管理员身份CID号'), { target: { value: cid } },
+  within(adminCards()[index]).getByLabelText('系统管理员签名钱包'), { target: { value: 'wallet-' + cid } },
 );
 
 async function fillAdmins(cids = ['named-admin', 'unnamed-admin']) {
   cids.forEach((cid, index) => adminInput(index, cid));
-  await waitFor(() => adminCards().forEach(card =>
-    expect(within(card).getByLabelText('系统管理员签名钱包')).toHaveProperty('value', 'admin-wallet')));
+  await waitFor(() => cids.forEach((cid, index) =>
+    expect(within(adminCards()[index]).getByLabelText('系统管理员身份CID号')).toHaveProperty('value', cid)));
 }
 
 async function signAll() {
@@ -117,7 +116,7 @@ describe('私权机构自主注册', () => {
     render(<SelfRegistration {...props} />);
     const info = screen.getByRole('group', { name: '机构信息' });
     expect(within(info).getByRole('heading', { name: '机构信息' }).closest('.registration-card')).toBe(info);
-    const marked = (input: HTMLElement) => Boolean(input.closest('label')?.querySelector('.registration-required'));
+    const marked = (input: HTMLElement) => Boolean(input.closest('label, .registration-wallet')?.querySelector('.registration-required'));
     for (const name of ['机构类型', '所在省', '所在市', '机构全称', '机构简称', '中文全称', '中文简称', '英文全称', '英文简称']) {
       expect(marked(within(info).getByLabelText(name))).toBe(true);
     }
@@ -156,14 +155,21 @@ describe('私权机构自主注册', () => {
     expect(adminCards()).toHaveLength(2);
     click('添加管理员');
     await fillAdmins(['named-admin', 'unnamed-admin', 'person-cid']);
-    expect(within(adminCards()[1]).getByLabelText('系统管理员姓名')).toHaveProperty('value', '');
+    const named = within(adminCards()[0]);
+    const unnamed = within(adminCards()[1]);
+    expect(named.getByLabelText('系统管理员姓名')).toHaveProperty('readOnly', true);
+    expect(unnamed.getByLabelText('系统管理员身份CID号')).toHaveProperty('readOnly', true);
+    expect(unnamed.getByLabelText('系统管理员姓名')).toHaveProperty('readOnly', false);
+    fireEvent.change(unnamed.getByLabelText('系统管理员姓名'), { target: { value: '登记姓名' } });
+    expect(unnamed.getByLabelText('系统管理员姓名')).toHaveProperty('value', '登记姓名');
+    expect(unnamed.getByRole('button', { name: '扫描账户码' })).toBeTruthy();
     await signAll();
     expect(api.approval).toHaveBeenCalledTimes(6);
     expect(api.prepare).toHaveBeenCalledWith({
       draft: expect.objectContaining({
         institution: 'SFLP', representativeCid: 'person-cid',
         administrators: ['named-admin', 'unnamed-admin', 'person-cid']
-          .map(cid => ({ cid, wallet: 'admin-wallet' })),
+          .map(cid => ({ cid, wallet: 'wallet-' + cid })),
       }),
       expiresAt: deadline, approvals: Array(3).fill('isolated-signature'),
     });
@@ -174,9 +180,9 @@ describe('私权机构自主注册', () => {
       representative: vi.fn(async cid => ({ cid, name: null, wallets: ['main-wallet'] })),
     });
     render(<SelfRegistration {...props} />);
-    typeInto('法定代表人身份CID号', 'person-cid');
-    await screen.findByText('该 CID 在链上没有姓名，不能担任法定代表人。');
-    expect(screen.getByLabelText('法定代表人签名钱包')).toHaveProperty('disabled', true);
+    typeInto('法定代表人签名钱包', 'main-wallet');
+    await screen.findByText('该钱包在链上没有姓名，不能担任法定代表人。');
+    expect(screen.getByLabelText('法定代表人身份CID号')).toHaveProperty('readOnly', true);
     expect(api.prepare).not.toHaveBeenCalled();
   });
 
