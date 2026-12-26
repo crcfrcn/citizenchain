@@ -139,6 +139,15 @@ describe('私权机构自主注册', () => {
       expect(marked(within(info).getByLabelText(name))).toBe(true);
     }
     expect(marked(within(info).getByLabelText('所属市注册局'))).toBe(false);
+    expect([...info.querySelectorAll('.registration-scope > label')].map(label => label.firstChild?.textContent))
+      .toEqual(['机构类型', '所在省', '所在市', '所属市注册局']);
+    expect([...info.querySelectorAll('.registration-names > label')].map(label => label.firstChild?.textContent))
+      .toEqual(['机构名称抬头', '商号', '机构全称']);
+    expect(screen.queryByText('先选机构类型与所在地')).toBeNull();
+    expect(screen.getAllByRole('button', { name: '扫描账户码' })).toHaveLength(3);
+    expect(screen.getAllByRole('button', { name: '扫码签名' }).every(button => button.classList.contains('ant-btn-link')))
+      .toBe(true);
+
     for (const name of ['法定代表人身份CID号', '法定代表人姓名', '法定代表人签名钱包']) {
       expect(marked(screen.getByLabelText(name))).toBe(true);
     }

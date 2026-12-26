@@ -269,7 +269,12 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   const signatureOpen=!!scanSeat||!!challenge;
   const canConfirm=!busy&&!signatureOpen&&!scanner&&!tracking&&!!approved&&quorum&&!signatureExpired;
   return <dialog ref={dialog} className="wallet-manager-modal offbank-registration-dialog" aria-labelledby="offbank-registration-title"
-      onCancel={event=>{event.preventDefault();if(!locked&&!scanner&&!signatureOpen)onClose();}}>
+      onCancel={event=>{
+        // 文件选择器的取消事件会冒泡，只处理弹窗自身的关闭请求。
+        if(event.target!==event.currentTarget)return;
+        event.preventDefault();
+        if(!locked&&!scanner&&!signatureOpen)onClose();
+      }}>
     <header className="wallet-manager-header offbank-registration-header">
       <button type="button" className="offbank-registration-cancel" disabled={locked||signatureOpen||scanner} onClick={onClose}>取消</button>
       <h3 id="offbank-registration-title">添加清算行</h3>
@@ -320,8 +325,8 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
         </section>
         <section className="offbank-registration-capital offbank-registration-card">
           <div className="offbank-registration-grid">
-            <label>注册资本（元）<input inputMode="decimal" value={formatAmount(capital) ?? ""} onChange={e=>{const next=e.target.value.replace(/,/g,'');if(next!==capital){invalidate();setFee('');setFeeError('');setCapital(next);}}}/></label>
-            <label>签名模式<select value={allAdmins?'admins':'representative'}
+            <label><span>注册资本（元）</span><input inputMode="decimal" value={formatAmount(capital) ?? ""} onChange={e=>{const next=e.target.value.replace(/,/g,'');if(next!==capital){invalidate();setFee('');setFeeError('');setCapital(next);}}}/></label>
+            <label><span>签名模式</span><select value={allAdmins?'admins':'representative'}
               onChange={e=>{invalidate();setAllAdmins(e.target.value==='admins');}}>
               <option value="representative">法定代表人参与</option><option value="admins">全体系统管理员</option>
             </select></label>

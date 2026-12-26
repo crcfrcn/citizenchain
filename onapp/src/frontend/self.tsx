@@ -71,14 +71,13 @@ function RequiredLabel({ children }: { children: string }) {
   return <span>{children}<span className="registration-required" aria-hidden="true"/></span>;
 }
 
-function PersonFields({ role, read, wallet, disabled, onChange, actions, hint, titleId }: {
+function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId }: {
   role: '法定代表人' | '系统管理员';
   read(wallet: string): Promise<Person>;
   wallet: string;
   disabled: boolean;
   onChange(person: Person | undefined, wallet: string): void;
   actions: ReactNode;
-  hint?: string;
   titleId?: string;
 }) {
   const [person, setPerson] = useState<Person>();
@@ -107,7 +106,7 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, hint, t
   }, [wallet, read, role]);
   const representative = role === '法定代表人';
   return <>
-    <RegistrationSignerFields role={role} actions={actions} hint={hint} titleId={titleId}
+    <RegistrationSignerFields role={role} actions={actions} titleId={titleId}
       wallet={<div className="registration-wallet"><RequiredLabel>签名钱包</RequiredLabel>
         <WalletAddressInput label={role + '签名钱包'} value={wallet} disabled={disabled} onChange={address => {
           latestWallet.current = address;
@@ -228,7 +227,6 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
   const areaLabel = tradeArea === 'province' ? provinceLabel : tradeArea === 'city' ? cityLabel : provinceLabel + cityLabel;
   const duplicateName = nameCheck?.status === 'duplicate';
   const checkingName = nameCheck?.status === 'checking';
-  const scopeHint = institution && province && city ? undefined : '先选机构类型与所在地';
   const ready = Boolean(kind && registry && representative?.name && signer &&
     (!kind.chooseProfit || profit) &&
     !duplicateName && !checkingName && tradeName.trim() && admins.length >= minimumAdministrators && admins.every(admin => admin.person && admin.wallet));
@@ -420,7 +418,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
             <option value="">请选择</option><option value="yes">营利</option><option value="no">非营利</option>
           </select></label>}
           <div className="registration-names">
-            <label>行政区写法<select value={tradeArea} onChange={event => setTradeArea(event.target.value)}>
+            <label>机构名称抬头<select value={tradeArea} onChange={event => setTradeArea(event.target.value)}>
               <option value="provinceCity">{provinceLabel + cityLabel || '省＋市'}</option>
               <option value="province">{provinceLabel || '省'}</option>
               <option value="city">{cityLabel || '市'}</option>
@@ -441,7 +439,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
           </div>
         </fieldset>
         <section className="registration-card" aria-labelledby="representative-title">
-          <PersonFields role="法定代表人" titleId="representative-title" hint={scopeHint} read={api.representative} wallet={signer}
+          <PersonFields role="法定代表人" titleId="representative-title" read={api.representative} wallet={signer}
             disabled={busy || pending || !!prepared} onChange={(person, wallet = '') => {
               if (prepared) return;
               invalidate();
@@ -459,7 +457,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
           <div className="registration-admins">
             {admins.map((admin, index) => (
               <article key={admin.id} className="registration-admin" aria-label="系统管理员">
-                <PersonFields role="系统管理员" hint={scopeHint} read={api.administrator} wallet={admin.wallet}
+                <PersonFields role="系统管理员" read={api.administrator} wallet={admin.wallet}
                   disabled={busy || pending || !!prepared} onChange={(person, wallet = '') => {
                     if (prepared) return;
                     invalidate();

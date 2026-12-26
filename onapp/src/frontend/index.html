@@ -13,7 +13,7 @@
     .registration h2 { font-size: 17px; margin: 0 0 12px; font-weight: 700; }
     .registration h3 { font-size: 15px; margin: 0; }
     .registration label { display: grid; gap: 4px; min-width: 0; font-size: 13px; font-weight: 600; }
-    .registration input, .registration select { width: 100%; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid #cbdad9; border-radius: 7px; font: inherit; box-sizing: border-box; background: white; }
+    .registration input:not(.ant-input), .registration select, .registration label > .ant-input, .registration label > .ant-input-affix-wrapper { width: 100%; min-width: 0; height: 40px; padding: 0 10px; border: 1px solid #cbdad9; border-radius: 7px; font: inherit; box-sizing: border-box; background: white; }
     .registration select {
       appearance: none;
       padding-right: 25px;
@@ -23,15 +23,16 @@
       background-repeat: no-repeat;
     }
     .registration-required::after { content: "*"; color: #bf2934; margin-inline-start: 4px; }
-    .registration input[readonly] { background: #f4f8f7; }
+    .registration label > .ant-input[readonly] { background: #f4f8f7; }
     .registration-card { border: 1px solid #dce7e6; border-radius: 14px; padding: 14px 20px; min-width: 0; margin: 0 0 14px; background: white; }
+    .registration label > .ant-input-affix-wrapper > .ant-input { font: inherit; }
     .registration-scope, .registration-names, .registration-admins { display: grid; gap: 12px 16px; }
-    .registration-scope { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-    .registration-names { grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 12px; }
+    .registration-scope, .registration-names { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+    .registration-names { margin-top: 12px; align-items: start; }
+    .registration-names > :last-child { grid-column: span 2; }
     .registration-admins { grid-template-columns: minmax(0, 1fr); margin-bottom: 14px; }
     .registration-admin { border: 1px solid #dce7e6; border-radius: 10px; padding: 12px 14px; }
     .registration-minimum { margin-inline-start: 8px; font-size: 13px; font-weight: 400; }
-    /* 钱包及签名请求在上，人员身份在下。 */
     .registration-error, .registration-signed { font-size: 13px; }
     .registration-error { color: #a32e25; }
     .registration-signed { color: #08664e; }

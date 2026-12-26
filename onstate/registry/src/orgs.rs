@@ -2665,16 +2665,16 @@ pub(crate) mod registration {
                 }
                 Some("registered") => {
                     let id = input.trade_proof_id.as_deref().ok_or_else(|| registration_error("请上传商标证书"))?;
-                    let (holder, evidence) = crate::documents::institution::trade_name_evidence(
+                    let evidence = crate::documents::institution::trade_name_evidence(
                         &state.db, id, &ctx.institution_cid_number, &ctx.account_id, &normalized,
                     ).map_err(|_| registration_error("无法读取本局商标档案"))?
                         .ok_or_else(|| registration_error("商标证书与当前商号或办理局不符，请重新上传"))?;
                     trade.proof = Some(match protected {
-                        Some(known) if known.holder == holder => TradeProof { evidence, ..known },
-                        Some(_) => return Err(registration_error("权利人与受保护商号不符")),
+                        Some(known) if known.certificate == evidence => TradeProof { evidence, ..known },
+                        Some(_) => return Err(registration_error("证书与受保护商号不符，请上传原证书文件")),
                         None => TradeProof {
                             root: normalized.into_bytes().try_into().map_err(|_| registration_error("商号过长"))?,
-                            holder, certificate: evidence, evidence,
+                            holder: evidence, certificate: evidence, evidence,
                         },
                     });
                 }

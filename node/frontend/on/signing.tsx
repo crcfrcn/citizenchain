@@ -48,13 +48,12 @@ export function SigningDialog({ open, title, onCancel, zIndex = CID_MODAL_Z_INDE
     keyboard={false} width={760} zIndex={zIndex}>{children}</Modal>;
 }
 
-export function RegistrationSignerFields({ role, titleId, hint, actions, wallet, cid, name }: {
-  role: string; titleId?: string; hint?: string; actions: ReactNode; wallet: ReactNode; cid: ReactNode; name: ReactNode;
+export function RegistrationSignerFields({ role, titleId, actions, wallet, cid, name }: {
+  role: string; titleId?: string; actions: ReactNode; wallet: ReactNode; cid: ReactNode; name: ReactNode;
 }) {
   return <>
-    <header style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+    <header style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 4 }}>
       <div role="heading" aria-level={titleId ? 2 : 3} id={titleId} style={{ fontWeight: 600 }}>{role}</div>
-      <Typography.Text type="secondary" style={{ textAlign: 'center' }}>{hint}</Typography.Text>
       <Space wrap style={{ justifyContent: 'flex-end' }}>{actions}</Space>
     </header>
     <div data-registration-fields style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: '8px 16px' }}>
@@ -67,7 +66,8 @@ export function RegistrationSignerFields({ role, titleId, hint, actions, wallet,
 
 export function RegistrationSignButton({ disabled, onClick }: { disabled: boolean; onClick(): void }) {
   return <ConfigProvider theme={cidTheme}>
-    <Button type="primary" htmlType="button" disabled={disabled} onClick={onClick}>扫码签名</Button>
+    <Button type="link" htmlType="button" disabled={disabled} onClick={onClick}
+      style={{ height: 22, padding: 0, color: disabled ? undefined : cidTheme.token?.colorPrimary }}>扫码签名</Button>
   </ConfigProvider>;
 }
 
@@ -90,10 +90,10 @@ export function WalletAddressInput({ label, value, disabled, onChange }: {
 }) {
   const [open, setOpen] = useState(false);
   return <>
-    <Space.Compact block>
+    <ConfigProvider theme={cidTheme}><Space.Compact block>
       <Input aria-label={label} value={value} disabled={disabled} onChange={event => onChange(event.target.value)} />
       <Button icon={<ScanOutlined />} aria-label="扫描账户码" title="扫描账户码" disabled={disabled} onClick={() => setOpen(true)} />
-    </Space.Compact>
+    </Space.Compact></ConfigProvider>
     {open && <ScanAccountModal open={open} onClose={() => setOpen(false)} onResolved={accountId => {
       setOpen(false);
       onChange(encodeCc58(accountId));

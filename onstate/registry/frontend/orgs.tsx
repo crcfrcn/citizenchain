@@ -566,14 +566,14 @@ function initialRegistrationCards(): RegistrationCard[] {
     .map((role, id) => ({ id, role, wallet: '', manualName: '' }));
 }
 
-function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, actions, hint }: {
+function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, actions, scopeReady }: {
   card: RegistrationCard;
   lookupKey: string;
   disabled: boolean;
   read(wallet: string, administrator: boolean, signal: AbortSignal): Promise<RegistrationPerson>;
   onChange(card: RegistrationCard): void;
   actions?: ReactNode;
-  hint?: string;
+  scopeReady: boolean;
 }) {
   const updateWallet = (wallet: string) => onChange({ ...card, wallet, person: undefined, manualName: '' });
   const [error, setError] = useState('');
@@ -583,7 +583,7 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
   useEffect(() => {
     setError('');
     const address = card.wallet.trim();
-    if (!address || hint) return;
+    if (!address || !scopeReady) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void current.current.read(address, !representative, controller.signal).then(person => {
@@ -595,11 +595,11 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
       });
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [card.wallet, lookupKey, representative, hint]);
+  }, [card.wallet, lookupKey, representative, scopeReady]);
 
   const chainName = [card.person?.familyName, card.person?.givenName].filter(Boolean).join('');
   return <Card size="small" style={{ marginBottom: 12 }}>
-    <RegistrationSignerFields role={card.role} hint={hint} actions={actions}
+    <RegistrationSignerFields role={card.role} actions={actions}
       wallet={<div>签名钱包<WalletAddressInput label={card.role + '签名钱包'} value={card.wallet}
         disabled={disabled} onChange={updateWallet} /></div>}
       cid={<label>身份CID号<Input aria-label={card.role + '身份CID号'} readOnly value={card.person?.cidNumber ?? ''} /></label>}
@@ -683,7 +683,6 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const [tradeName, setTradeName] = useState('');
   const [tradeArea, setTradeArea] = useState('provinceCity');
   const [tradeMode, setTradeMode] = useState('unregistered');
-  const [tradeHolder, setTradeHolder] = useState('');
   const [tradeProof, setTradeProof] = useState<{ id: string; fileName: string }>();
   const [tradeCheck, setTradeCheck] = useState<'checking' | 'protected' | 'available' | 'error'>();
   const [protectedTradeRoot, setProtectedTradeRoot] = useState<string>();
@@ -1094,7 +1093,6 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     setTradeName('');
     setTradeArea('provinceCity');
     setTradeMode('unregistered');
-    setTradeHolder('');
     setTradeProof(undefined);
     setTradeCheck(undefined);
   }, [open]);
@@ -1162,18 +1160,16 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     const data = new FormData();
     data.set('file', file);
     data.set('tradeName', tradeName.trim());
-    data.set('holder', tradeHolder.trim());
     return submitTradeProof(data);
   }
 
-  const registrationHint = !selectedProvinceName || !watchedCityName || !watchedInstitution
-    || (requiresTown && !watchedTownName) || (requiresParent && !selectedParent)
-    ? '先选类型与所在地，挂靠另选所属法人' : undefined;
+  const registrationScopeReady = Boolean(selectedProvinceName && watchedCityName && watchedInstitution
+    && (!requiresTown || watchedTownName) && (!requiresParent || selectedParent));
   const readRegistrationWallet = async (wallet: string, administrator: boolean, signal: AbortSignal) => {
     const values = form.getFieldsValue();
     if (!values.provinceName || !values.cityName || !values.institution
       || (requiresTown && !values.townName) || (requiresParent && !selectedParent)) {
-      throw new Error('先选类型与所在地，挂靠另选所属法人');
+      throw new Error('登记辖区或所属法人资料缺失');
     }
     const institution = isEducation
       ? computeEducationInstitutionCode(values.subjectProperty.trim(), values.educationType, values.schoolOperator)
@@ -1453,6 +1449,13 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
               />
             </Form.Item>
           </Col>
+          {usesTradeName && (
+            <Col xs={24} sm={8}><Form.Item label="机构名称抬头">
+              <Select value={tradeArea} options={[
+                { value: 'provinceCity', label: '省＋市' }, { value: 'province', label: '省' }, { value: 'city', label: '市' },
+              ]} onChange={value => { setTradeArea(value); invalidateApprovals(); }} />
+            </Form.Item></Col>
+          )}
           {requiresTown && (
             <Col xs={24} sm={8}>
               <Form.Item label="镇" name="townName" rules={[{ required: true, message: '请选择镇' }]}>
@@ -1568,56 +1571,45 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
             </Row>
           );
         })}
-        {usesTradeName && <>
-          <Row gutter={16}>
-            <Col xs={24} sm={8}><Form.Item label="商号模式">
-              <Select aria-label="商号模式" value={tradeMode} options={[{ value: 'unregistered', label: '非注册商号' }, { value: 'registered', label: '注册商号' }]}
-                onChange={value => {
-                  ++tradeUploadAttempt.current;
-                  setTradeMode(value);
-                  setTradeProof(undefined);
-                  invalidateApprovals();
-                }} />
-            </Form.Item></Col>
-            <Col xs={24} sm={8}><Form.Item label="行政区写法">
-              <Select value={tradeArea} options={[
-                { value: 'provinceCity', label: '省＋市' }, { value: 'province', label: '省' }, { value: 'city', label: '市' },
-              ]} onChange={value => { setTradeArea(value); invalidateApprovals(); }} />
-            </Form.Item></Col>
-            {tradeMode === 'registered' && <Col xs={24} sm={8}><Form.Item label="商标权利人标识">
-              <Input aria-label="商标权利人标识" value={tradeHolder} maxLength={128} onChange={event => {
+        {usesTradeName && <Row gutter={16}>
+          <Col xs={24} sm={4}><Form.Item label="商号模式">
+            <Select aria-label="商号模式" value={tradeMode} options={[{ value: 'unregistered', label: '非注册商号' }, { value: 'registered', label: '注册商号' }]}
+              onChange={value => {
                 ++tradeUploadAttempt.current;
-                setTradeHolder(event.target.value);
+                setTradeMode(value);
                 setTradeProof(undefined);
                 invalidateApprovals();
               }} />
-            </Form.Item></Col>}
-          </Row>
-          <Form.Item label="商号" extra={tradeCheck === 'protected' && tradeMode === 'unregistered'
-            ? `该商号受注册商号保护${protectedTradeRoot ? `（${protectedTradeRoot}）` : ''}，请按注册商号办理`
-            : tradeCheck === 'error' ? '商号查询失败' : tradeCheck === 'available' ? '商号可用' : undefined}>
-            <Space.Compact block>
-              <Input aria-label="商号" value={tradeName} maxLength={96} onChange={event => {
-                tradeCheckRequest.current?.abort();
-                ++tradeUploadAttempt.current;
-                setTradeName(event.target.value);
-                setTradeCheck(undefined);
-                setTradeProof(undefined);
-                invalidateApprovals();
-              }} suffix={<SearchSuffix label="查询商号" loading={tradeCheck === 'checking'} onSearch={() => void checkTradeName()} />} />
-              {tradeMode === 'registered' && <Button loading={uploadingTradeProof} disabled={!tradeName.trim() || !tradeHolder.trim()}
-                onClick={() => tradeFile.current?.click()}>上传商标证书</Button>}
-            </Space.Compact>
-            {tradeMode === 'registered' && <input ref={tradeFile} type="file" hidden accept="application/pdf,image/png,image/jpeg"
-              onChange={event => {
-                const file = event.currentTarget.files?.[0];
-                event.currentTarget.value = '';
-                if (file) void uploadTradeProof(file);
-              }} />}
-            {tradeProof && <span role="status">已上传 {tradeProof.fileName}</span>}
-          </Form.Item>
-          <Form.Item label="机构全称"><Input readOnly value={fullTradeName} /></Form.Item>
-        </>}
+          </Form.Item></Col>
+          <Col xs={24} sm={8}>
+            <Form.Item label="商号" extra={tradeCheck === 'protected' && tradeMode === 'unregistered'
+              ? `该商号受注册商号保护${protectedTradeRoot ? `（${protectedTradeRoot}）` : ''}，请按注册商号办理`
+              : tradeCheck === 'error' ? '商号查询失败' : tradeCheck === 'available' ? '商号可用' : undefined}>
+              <Space.Compact block>
+                <Input aria-label="商号" value={tradeName} maxLength={96} onChange={event => {
+                  tradeCheckRequest.current?.abort();
+                  ++tradeUploadAttempt.current;
+                  setTradeName(event.target.value);
+                  setTradeCheck(undefined);
+                  setTradeProof(undefined);
+                  invalidateApprovals();
+                }} suffix={<SearchSuffix label="查询商号" loading={tradeCheck === 'checking'} onSearch={() => void checkTradeName()} />} />
+                {tradeMode === 'registered' && <Button loading={uploadingTradeProof} disabled={!tradeName.trim()}
+                  onClick={() => tradeFile.current?.click()}>上传商标证书</Button>}
+              </Space.Compact>
+              {tradeMode === 'registered' && <input ref={tradeFile} type="file" hidden accept="application/pdf,image/png,image/jpeg"
+                onChange={event => {
+                  const file = event.currentTarget.files?.[0];
+                  event.currentTarget.value = '';
+                  if (file) void uploadTradeProof(file);
+                }} />}
+              {tradeProof && <span role="status">已上传 {tradeProof.fileName}</span>}
+            </Form.Item>
+          </Col>
+          <Col xs={24} sm={12}>
+            <Form.Item label="机构全称"><Input readOnly value={fullTradeName} /></Form.Item>
+          </Col>
+        </Row>}
         {occupiedPublicSlot && <Alert type="warning" message={occupiedPublicSlot} />}
         {registrationQuote && <Typography.Paragraph>
           收款注册局：{registrationQuote.registryCid} · 公民付账户：{registrationQuote.recipient}<br />
@@ -1630,8 +1622,8 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
             {minimum > 1 && <Typography.Title level={5}>{role}（至少 {minimum} 名）</Typography.Title>}
             {cards.map(card => <RegistrationWalletCard key={card.id} card={card}
               lookupKey={lookupKey} disabled={submitting} read={readRegistrationWallet}
-              onChange={changeRegistrationCard} hint={registrationHint} actions={<>
-                <RegistrationSignButton disabled={!card.person || !!registrationHint || generatingApproval || submitting || Boolean(approvalResponses[card.id])}
+              onChange={changeRegistrationCard} scopeReady={registrationScopeReady} actions={<>
+                <RegistrationSignButton disabled={!card.person || !registrationScopeReady || generatingApproval || submitting || Boolean(approvalResponses[card.id])}
                   onClick={() => void beginApproval(card)} />
                 {approvalResponses[card.id] && <Tag color="green">已回签</Tag>}
                 {cards.length > minimum && <Button danger disabled={submitting} onClick={() => {

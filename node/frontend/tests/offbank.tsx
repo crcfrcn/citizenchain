@@ -321,6 +321,15 @@ it('清算行页保留在弹窗背景，取消不会写入已添加列表',()=>{
     expect([...modal.querySelector('header')!.children].map(node=>node.textContent)).toEqual(['取消','添加清算行','确认']);
     expect(modal.querySelector('footer')).toBeNull();
     expect(add.isConnected).toBe(true);
+    const domain=within(modal).getByLabelText<HTMLInputElement>('域名');
+    fireEvent.change(domain,{target:{value:'fixture.example'}});
+    const files=modal.querySelectorAll('input[type=file]');
+    expect(files).toHaveLength(2);
+    for(const input of files){
+      fireEvent(input,new Event('cancel',{bubbles:true}));
+      expect(screen.getByRole('dialog',{name:'添加清算行'})).toBe(modal);
+      expect(domain.value).toBe('fixture.example');
+    }
     fireEvent.click(screen.getByRole('button',{name:'取消'}));
     expect(screen.queryByRole('dialog',{name:'添加清算行'})).toBeNull();
     expect(window.localStorage.getItem('gmb-offbank-known-cids')).toBeNull();

@@ -90,6 +90,8 @@
 .offbank-registration-header > button:last-child { justify-self: end; }
 .offbank-registration-content > fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .offbank-registration-wallet-label { display: block; margin: 0 0 8px; font: inherit; }
+.offbank-registration-wallet-label,
+.offbank-registration-capital .offbank-registration-grid > label > span { font-size: 14px; }
 .offbank-registration-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
 .offbank-registration-initiator,
 .offbank-registration-network,

@@ -800,13 +800,11 @@ pub(crate) mod institution {
         filename: String,
         bytes: Vec<u8>,
         name: String,
-        holder: Vec<u8>,
     }
 
     async fn read_trade_proof_upload(mut body: Multipart) -> Result<TradeProofUpload, axum::response::Response> {
-        use sha2::{Digest, Sha256};
         let invalid = |message: &str| api_error(StatusCode::BAD_REQUEST, 1001, message);
-        let (mut file, mut name, mut holder) = (None, None, None);
+        let (mut file, mut name) = (None, None);
         while let Some(field) = body.next_field().await.map_err(|_| invalid("商标证书上传格式有误"))? {
             match field.name() {
                 Some("file") if file.is_none() => {
@@ -824,21 +822,12 @@ pub(crate) mod institution {
                     let text = field.text().await.map_err(|_| invalid("商号无效"))?;
                     name = Some(entitybase::institution_name::normalize_trade_name(text.as_bytes()).map_err(invalid)?);
                 }
-                Some("holder") if holder.is_none() => {
-                    let text = field.text().await.map_err(|_| invalid("权利人标识无效"))?;
-                    let text = text.trim();
-                    if text.is_empty() || text.len() > 128 || text.chars().any(char::is_control) {
-                        return Err(invalid("请输入商标权利人标识"));
-                    }
-                    holder = Some(Sha256::digest(text.as_bytes()).to_vec());
-                }
                 _ => return Err(invalid("商标证书字段无效或重复")),
             }
         }
         let name = name.ok_or_else(|| invalid("请先填写商号"))?;
         let (filename, bytes) = file.ok_or_else(|| invalid("请选择商标证书"))?;
-        let holder = holder.ok_or_else(|| invalid("请输入商标权利人标识"))?;
-        Ok(TradeProofUpload { filename, bytes, name, holder })
+        Ok(TradeProofUpload { filename, bytes, name })
     }
 
     pub(crate) async fn upload_trade_name_proof(
@@ -847,15 +836,16 @@ pub(crate) mod institution {
         use sha2::{Digest, Sha256};
         let ctx = crate::institutions::registration::require_registration_permission(&state, &headers).await?;
         nodeon::authentication::passkey::require_passkey_assertion(&state, &headers, &ctx.account_id)?;
-        let TradeProofUpload { filename, bytes, name, holder } = read_trade_proof_upload(body).await?;
+        let TradeProofUpload { filename, bytes, name } = read_trade_proof_upload(body).await?;
         let digest = Sha256::digest(&bytes).to_vec();
         let id = Uuid::new_v4().to_string();
         let record = id.clone();
         let label = filename.clone();
+        // 台账仍要求两个摘要列，新上传统一从证书文件取值。
         state.db.with_client(move |conn| {
             conn.write_rows(
-                "INSERT INTO tradeproof(proof_id,registry_cid,uploader_account,trade_name,holder_hash,file_digest,file_name,file_data) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
-                &[&record, &ctx.institution_cid_number, &ctx.account_id, &name, &holder, &digest, &filename, &bytes],
+                "INSERT INTO tradeproof(proof_id,registry_cid,uploader_account,trade_name,holder_hash,file_digest,file_name,file_data) VALUES($1,$2,$3,$4,$5,$5,$6,$7)",
+                &[&record, &ctx.institution_cid_number, &ctx.account_id, &name, &digest, &filename, &bytes],
             ).map(|_| ()).map_err(|error| error.to_string())
         }).map_err(|error| {
             tracing::error!(%error, "保存注册局商标档案失败");
@@ -920,17 +910,16 @@ pub(crate) mod institution {
 
     pub(crate) fn trade_name_evidence(
         db: &Db, id: &str, registry: &str, actor: &str, name: &str,
-    ) -> Result<Option<([u8; 32], [u8; 32])>, String> {
+    ) -> Result<Option<[u8; 32]>, String> {
         let (id, registry, actor, name) = (id.to_owned(), registry.to_owned(), actor.to_owned(), name.to_owned());
         db.with_client(move |conn| {
             conn.read_optional(
-                "SELECT holder_hash,file_digest FROM tradeproof WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
+                "SELECT file_digest FROM tradeproof WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
                  AND trade_name=$4 AND institution_cid IS NULL AND created_at > now() - interval '1 day'",
                 &[&id, &registry, &actor, &name],
             ).map_err(|error| error.to_string())?.map(|row| {
-                let holder: Vec<u8> = row.get(0);
-                let digest: Vec<u8> = row.get(1);
-                Ok((holder.try_into().map_err(|_| "invalid proof holder")?, digest.try_into().map_err(|_| "invalid proof digest")?))
+                let digest: Vec<u8> = row.get(0);
+                digest.try_into().map_err(|_| "invalid proof digest".to_owned())
             }).transpose()
         })
     }
@@ -1327,7 +1316,7 @@ pub(crate) mod institution {
         registry_document_tests!(institution_docs);
 
         #[tokio::test]
-        async fn trade_proof_upload_rejects_the_retired_review_request() {
+        async fn trade_proof_upload_accepts_only_the_trade_name_and_certificate() {
             use axum::{
                 Router, body::Body, extract::Multipart,
                 http::{Request, StatusCode, header}, response::IntoResponse, routing::post,
@@ -1339,12 +1328,12 @@ pub(crate) mod institution {
                     .map(|_| StatusCode::NO_CONTENT).into_response()
             }));
             let name = "content-disposition: form-data; name=\"tradeName\"\r\n\r\n途遇\r\n";
-            let upload = concat!(
-                "content-disposition: form-data; name=\"holder\"\r\n\r\nholder\r\n--proof\r\n",
-                "content-disposition: form-data; name=\"file\"; filename=\"certificate.pdf\"\r\n\r\n%PDF-fixture\r\n",
-            );
-            let retired = "content-disposition: form-data; name=\"reviewId\"\r\n\r\nold-proof\r\n";
-            for (fields, expected) in [(upload, StatusCode::NO_CONTENT), (retired, StatusCode::BAD_REQUEST)] {
+            let upload = "content-disposition: form-data; name=\"file\"; filename=\"certificate.pdf\"\r\n\r\n%PDF-fixture\r\n";
+            for (fields, expected) in [
+                (upload.to_owned(), StatusCode::NO_CONTENT),
+                (format!("{upload}--proof\r\ncontent-disposition: form-data; name=\"reviewId\"\r\n\r\nold-proof\r\n"), StatusCode::BAD_REQUEST),
+                (format!("{upload}--proof\r\ncontent-disposition: form-data; name=\"holder\"\r\n\r\nold-holder\r\n"), StatusCode::BAD_REQUEST),
+            ] {
                 let response = router.clone().oneshot(Request::post("/proof")
                     .header(header::CONTENT_TYPE, "multipart/form-data; boundary=proof")
                     .body(Body::from(format!("--proof\r\n{name}--proof\r\n{fields}--proof--\r\n"))).unwrap())

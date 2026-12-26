@@ -566,14 +566,14 @@ describe('注册局机构浏览与读取失败', () => {
       await c.React.act(async () => (registered as HTMLElement).click());
       await c.flush();
       expect(upload()?.closest('.ant-space-compact')?.querySelector('input[aria-label="商号"]')).toBeTruthy();
-      for (const [label, value] of [['商号', '途遇科技'], ['商标权利人标识', 'fixture-holder']]) {
-        const input = dialog.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
-        expect(input).toBeTruthy();
-        await c.React.act(async () => {
-          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
-          input.dispatchEvent(new window.Event('input', { bubbles: true }));
-        });
-      }
+      const tradeName = dialog.querySelector<HTMLInputElement>('input[aria-label="商号"]')!;
+      expect(tradeName).toBeTruthy();
+      await c.React.act(async () => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(tradeName), 'value')!.set!.call(tradeName, '途遇科技');
+        tradeName.dispatchEvent(new window.Event('input', { bubbles: true }));
+      });
+      expect(dialog.querySelector('input[aria-label="商标权利人标识"]')).toBeNull();
+      expect(dialog.textContent).not.toContain('先选类型与所在地，挂靠另选所属法人');
       expect(upload()?.disabled).toBe(false);
       const file = dialog.querySelector<HTMLInputElement>('input[type="file"][accept*="application/pdf"]')!;
       Object.defineProperty(file, 'files', { configurable: true, value: [new File(['%PDF-test'], 'certificate.pdf')] });
@@ -585,7 +585,7 @@ describe('注册局机构浏览与读取失败', () => {
       expect(uploads).toHaveLength(1);
       expect(uploads[0][1]?.method).toBe('POST');
       const payload = uploads[0][1]?.body as FormData;
-      expect([...payload.keys()]).toEqual(['file', 'tradeName', 'holder']);
+      expect([...payload.keys()]).toEqual(['file', 'tradeName']);
       expect(payload.get('tradeName')).toBe('途遇科技');
       expect(new Headers(uploads[0][1]?.headers).get(PASSKEY_ASSERTION_HEADER)).toBe('fake-passkey-assertion');
       expect(assertion).toHaveBeenCalledTimes(1);
