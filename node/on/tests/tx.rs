@@ -578,6 +578,26 @@ macro_rules! tx_tests {
         // 通用交易会话测试辅助，只在测试模式链接。 / General trading session test assistance, only linked in test mode.
         use super::*;
         use chrono::Duration;
+        pub async fn recover_session_with_finalized_fixture(
+            state: &AppState, id: &str, expected_hash: &str, success: Option<bool>,
+        ) -> Result<bool, String> {
+            let mut scanned = false;
+            recover_chain_session_with(state, id, async |attempt| {
+                assert_eq!(attempt.tx_hash, expected_hash);
+                scanned = true;
+                match success {
+                    Some(false) => Err(chain_submit::FINALIZED_EXECUTION_FAILED.into()),
+                    Some(true) => Ok(chain_submit::FinalizedRecoveryScan::Found(chain_submit::FinalizedChainSubmit {
+                        tx_hash: expected_hash.into(),
+                        block_number: attempt.from_block_number + 1,
+                        block_hash: [0x55; 32],
+                    })),
+                    None => Ok(chain_submit::FinalizedRecoveryScan::Exhausted),
+                }
+            }).await?;
+            Ok(scanned)
+        }
+
         pub fn chain_session_with_context(context: serde_json::Value) -> ChainSignSession {
             ChainSignSession {
                 request_id: "request-1".to_string(),

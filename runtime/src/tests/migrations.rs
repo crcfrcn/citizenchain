@@ -1203,7 +1203,7 @@ fn replay_finalized_upgrade_hooks() {
     }
     let (mut weight,row)=apply(&mut ext,&mut state,"FRAME.before_all",AllPalletsWithSystem::before_all_runtime_migrations);report.push(row);
     macro_rules! hook {($name:ident)=>{{let (used,row)=apply(&mut ext,&mut state,stringify!($name),crate::migrations::$name::on_runtime_upgrade);weight=weight.saturating_add(used);report.push(row);}}}
-    hook!(StartAssignmentIndexes);hook!(MoveVoteEngineStorage);hook!(MoveOffbankStorage);hook!(InitializePresidentialOffice);
+    hook!(StartAssignmentIndexes);hook!(MoveVoteEngineStorage);hook!(StartInstitutionCleanupMigration);hook!(MoveOffbankStorage);hook!(InitializePresidentialOffice);
     hook!(RenameInstitutionPayAccounts);hook!(MovePersonalThresholds);hook!(ConsolidateFederalRegistryCommissioners);
     hook!(RemoveFederalRegistryGovernanceThreshold);hook!(RenameFederalSecurityBureauDirector);hook!(ReassignLocalPublicRegistrars);
     hook!(RetireAddressRegistry);hook!(RetireLegacyStorage);hook!(MoveManageStorage);hook!(MoveGrandpaKeys);hook!(MoveAccountKeys);hook!(CrossChainFinality);hook!(TransferMinerFunds);

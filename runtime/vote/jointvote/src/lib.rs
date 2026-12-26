@@ -139,7 +139,7 @@ pub mod pallet {
         /// 联合投票内部阶段由 NRC、PRC 和 PRB 的冻结岗位投票。 / The internal stage of the joint voting is voted by the frozen posts of the NRC, PRC and PRB.
         /// 业务实现挂在 [`super::jointinternal`]。 / Business implementation hangs in [`super::jointinternal`].
         #[pallet::call_index(0)]
-        #[pallet::weight(<T as Config>::WeightInfo::cast_role_vote().saturating_add(voteengine::Pallet::<T>::frozen_vote_weight()))]
+        #[pallet::weight(<T as Config>::WeightInfo::cast_role_vote().saturating_add(voteengine::Pallet::<T>::frozen_vote_weight()).saturating_add(voteengine::Pallet::<T>::institution_cleanup_schedule_weight()))]
         pub fn cast_role_vote(
             origin: OriginFor<T>,
             proposal_id: u128,

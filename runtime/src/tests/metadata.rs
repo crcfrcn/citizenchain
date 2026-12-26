@@ -71,10 +71,17 @@ fn institution_call(name: &str) -> RuntimeCall {
         } else {
             4
         };
+        let cid_number = test_cid_number(&real_cid_number("self-registration-golden-partnership", "SFLP", "1"));
+        let trade = entitybase::institution_name::TradeName::unregistered(
+            entitybase::institution_name::TradeArea::City, "样本商号".as_bytes(),
+        ).unwrap();
+        let names = trade.full_names(&cid_number).unwrap().map(|name| name.try_into().unwrap());
         return RuntimeCall::PrivateEntity(privateentity::Call::self_registration {
-            cid_number: test_cid_number(&real_cid_number("self-registration-golden-partnership", "SFLP", "1")),
+            cid_number,
             registration: privateentity::self_registration::Registration {
-                names: INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec().try_into().unwrap()),
+                trade_name: Some(trade),
+                recipient: [0x32; 32],
+                names,
                 parent_cid: None,
                 representative: entitybase::LegalRepresentative {
                     family_name: "李".as_bytes().to_vec().try_into().unwrap(),
@@ -137,15 +144,34 @@ fn institution_call(name: &str) -> RuntimeCall {
         ($module:ident, $variant:ident) => {{
             let call = if matches!(
                 name,
-                "register_public_institution" | "register_private_institution"
+                "register_public_institution" | "register_private_institution" | "register_private_institution_registered_trade"
             ) {
                 let (actor, role) = registry_registration_actor(private);
                 let target = registry_registration_target(private);
                 let institution = genesis::cid::number::parse_cid_number_parts(&target).unwrap().institution;
                 assert!(entitybase::roles::registry_role_in_scope(actor.as_bytes(), role, target.as_bytes(), institution));
+                let trade = private.then(|| {
+                    use entitybase::institution_name::{TradeArea, TradeName, TradeProof};
+                    let mut trade = TradeName::unregistered(TradeArea::City, "样本商号".as_bytes()).unwrap();
+                    if name == "register_private_institution_registered_trade" {
+                        trade = TradeName::unregistered(TradeArea::City, "途遇科技".as_bytes()).unwrap();
+                        trade.proof = Some(TradeProof {
+                            root: "途遇".as_bytes().to_vec().try_into().unwrap(),
+                            holder: [0x41; 32], certificate: [0x42; 32], evidence: [0x43; 32],
+                        });
+                    }
+                    trade
+                });
+                let names = trade.as_ref().map(|trade| trade.full_names(target.as_bytes()).unwrap())
+                    .unwrap_or_else(|| INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec()));
                 $module::Call::<Runtime>::register_institution {
                     cid_number: target.into_bytes().try_into().unwrap(),
                     registration: entitybase::institution_governance::NewInstitutionRegistration {
+                        trade_name: trade,
+                        payment: Some(entitybase::registration::RegistrationPayment {
+                            wallet: [0x31; 32], recipient: [0x32; 32], expires_at: 2_000_000_000,
+                            signature: vec![0x33; 64].try_into().unwrap(),
+                        }),
                         initial: if name == "register_public_institution" {
                             entitybase::registration::InitialInstitutionRoles {
                                 system_administrators: initial_admin_people(),
@@ -165,7 +191,7 @@ fn institution_call(name: &str) -> RuntimeCall {
                                 ..Default::default()
                             }
                         },
-                        names: INSTITUTION_NAMES.map(|(_, name)| name.as_bytes().to_vec()),
+                        names,
                         town_code: vec![],
                         parent_cid: None,
                         representative: entitybase::LegalRepresentative {
@@ -310,6 +336,7 @@ pub(super) fn call_for(name: &str) -> RuntimeCall {
         }
         "register_public_institution"
         | "register_private_institution"
+        | "register_private_institution_registered_trade"
         | "update_public_institution_info"
         | "update_private_institution_info"
         | "propose_public_institution_governance"
@@ -351,6 +378,7 @@ fn encode_calls(value: &mut Value) {
         [
             ("register_public_institution", 30),
             ("register_private_institution", 31),
+            ("register_private_institution_registered_trade", 31),
         ]
         .into_iter()
         .map(|(name, pallet)| {
@@ -358,6 +386,22 @@ fn encode_calls(value: &mut Value) {
                 .into_iter()
                 .map(|(key, value)| (key.into(), json!(value)))
                 .collect();
+            if pallet == 31 {
+                let registered = name == "register_private_institution_registered_trade";
+                let trade_name = if registered { "途遇科技" } else { "样本商号" };
+                fields.insert("trade_name".into(), json!(trade_name));
+                fields.insert("trade_name_mode".into(), json!(if registered { "注册商号" } else { "非注册商号" }));
+                if registered {
+                    fields.insert("protected_trade_name".into(), json!("途遇"));
+                }
+                let trade = entitybase::institution_name::TradeName::unregistered(
+                    entitybase::institution_name::TradeArea::City, trade_name.as_bytes(),
+                ).unwrap();
+                let names = trade.full_names(registry_registration_target(true).as_bytes()).unwrap();
+                for ((key, _), value) in INSTITUTION_NAMES.into_iter().zip(names) {
+                    fields.insert(key.into(), json!(String::from_utf8(value).unwrap()));
+                }
+            }
             fields.insert("cid_number".into(), json!(registry_registration_target(pallet == 31)));
             let (actor, role) = registry_registration_actor(pallet == 31);
             fields.insert("actor_cid_number".into(), json!(actor));
@@ -736,6 +780,36 @@ fn citizen_vote_uses_new_referendum_call_and_retires_joint_selector() {
     ));
     encoded[..2].copy_from_slice(&[21, 1]);
     assert!(RuntimeCall::decode_all(&mut encoded.as_slice()).is_err());
+}
+
+#[test]
+fn proposal_publication_storage_matches_gold() {
+    use voteengine::ProposalPublication;
+
+    let last_vote_end = 7_201u32;
+    let states = [
+        ProposalPublication::Institution { last_vote_end, announcement_end: None },
+        ProposalPublication::Institution {
+            last_vote_end,
+            announcement_end: Some(last_vote_end + 21_600),
+        },
+        ProposalPublication::CitizenReferendum,
+    ];
+    let names = ["institution_voting", "institution_announced", "citizen_referendum"];
+    let fixture: Value = serde_json::from_str(include_str!("../gold/proposal_publication.json")).unwrap();
+    let id = fixture["proposal_id"].as_str().unwrap().parse::<u128>().unwrap();
+    let key = voteengine::ProposalPublications::<Runtime>::hashed_key_for(id);
+    assert_eq!(fixture["storage_key_hex"], hex(&key));
+    let metadata = Runtime::metadata_ir();
+    let storage = metadata.pallets.iter().find(|pallet| pallet.index == 9).unwrap().storage.as_ref().unwrap();
+    assert_eq!(storage.prefix, "VoteEngine");
+    assert!(storage.entries.iter().any(|entry| entry.name == "ProposalPublications"));
+    let encoded: Vec<_> = states.into_iter().zip(names).map(|(state, name)| {
+        let bytes = state.encode();
+        assert_eq!(ProposalPublication::<u32>::decode_all(&mut &bytes[..]).unwrap(), state);
+        json!({"state": name, "value_hex": hex(bytes)})
+    }).collect();
+    assert_eq!(fixture["cases"], json!(encoded));
 }
 
 #[test]

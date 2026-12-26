@@ -69,7 +69,8 @@ pub struct PersonChoice {
 #[derive(Clone, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Draft {
-    pub names: [String; 6],
+    pub trade_name: String,
+    pub trade_area: String,
     pub institution: String,
     pub profitable: Option<bool>,
     pub province: String,
@@ -235,6 +236,11 @@ pub trait Ports: Sync {
     fn decode_wallet(&self, address: &str) -> Answer<Account>;
     fn encode_wallet(&self, account: &Account) -> Answer<String>;
     fn finalized_head(&self, scope: &Scope) -> impl Future<Output = Answer<Anchor>> + Send;
+    fn registry_pay_account(
+        &self, scope: &Scope, at: Hash, cid: &str,
+    ) -> impl Future<Output = Answer<Account>> + Send;
+    fn protected_trade_name(&self, scope: &Scope, name: &str)
+        -> impl Future<Output = Answer<Option<String>>> + Send;
     fn institution_at(
         &self,
         scope: &Scope,
@@ -388,10 +394,23 @@ impl<P: Ports> SelfRegistration<'_, P> {
             .map_err(|_| "无法核验属地市注册局".into())
     }
 
+    #[cfg(test)]
     pub async fn city_registry(&self, province: &str, city: &str) -> Answer<Institution> {
         let at = self.ports.finalized_head(self.scope).await?.hash;
         self.city_registry_at(at, format!("{province}{city}").as_bytes())
             .await
+    }
+
+    pub async fn city_registration_quote(&self, province: &str, city: &str) -> Answer<serde_json::Value> {
+        let anchor = self.ports.finalized_head(self.scope).await?;
+        let area = city_area(format!("{province}{city}").as_bytes()).ok_or("请选择有效的省市")?;
+        let registry = self.city_registry_at(anchor.hash, format!("{}{}", area.province_code, area.city_code).as_bytes()).await?;
+        let recipient = self.ports.registry_pay_account(self.scope, anchor.hash, &registry.cid).await?;
+        let (principal, fee) = genesis::core_const::institution_registration_quote(true);
+        Ok(serde_json::json!({
+            "cid": registry.cid, "fullName": registry.full_name,
+            "recipient": self.ports.encode_wallet(&recipient)?, "principal": principal, "fee": fee,
+        }))
     }
 
     async fn person_at(&self, at: Hash, cid: &str) -> Answer<(InstitutionCode, Person)> {
@@ -416,6 +435,11 @@ impl<P: Ports> SelfRegistration<'_, P> {
             .filter(|name| valid_name(name.family_name.as_bytes()) && valid_name(name.given_name.as_bytes()))
             .ok_or("该 CID 在链上没有有效姓名，不能担任法定代表人")?;
         Ok((person, name))
+    }
+
+    pub async fn check_trade_name(&self, name: &str) -> Answer<Option<String>> {
+        let name = entitybase::institution_name::normalize_trade_name(name.as_bytes())?;
+        self.ports.protected_trade_name(self.scope, &name).await
     }
 
     pub async fn registration_person(&self, wallet: &str, representative: bool) -> Answer<PersonChoice> {
@@ -448,10 +472,6 @@ impl<P: Ports> SelfRegistration<'_, P> {
         if draft.administrators.len() < entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS {
             return Err(format!("请填写至少{}名系统管理员", entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS));
         }
-        let names = draft.names.map(|name| name.trim().as_bytes().to_vec());
-        if names.iter().any(|name| !valid_name(name)) {
-            return Err("请填写完整、有效的机构名称".into());
-        }
         let kind = code::institution_code_from_str(&draft.institution)
             .filter(private_kind)
             .ok_or("请选择私权机构类型")?;
@@ -467,6 +487,18 @@ impl<P: Ports> SelfRegistration<'_, P> {
             Some(policy) => policy == ProfitPolicy::Profit,
             None => return Err("机构类型无效".into()),
         };
+        use entitybase::institution_name::{TradeArea, TradeName, trade_full_name_at};
+        let trade = TradeName {
+            area: TradeArea::parse(&draft.trade_area)?,
+            name: draft.trade_name.trim().as_bytes().to_vec().try_into().map_err(|_| "商号过长")?,
+            proof: None,
+        };
+        if self.check_trade_name(&draft.trade_name).await?.is_some() {
+            return Err("该商号受注册商号保护，请由注册局按注册商号办理".into());
+        }
+        let full = trade_full_name_at(r5.as_bytes(), &kind, &trade)?.into_bytes();
+        let names: [Vec<u8>; 6] = core::array::from_fn(|index| if index % 2 == 0 { full.clone() } else { trade.name.to_vec() });
+        if names.iter().any(|name| !valid_name(name)) { return Err("机构名称无效或过长".into()); }
         let full_name = std::str::from_utf8(&names[0]).map_err(|_| "机构名称无效")?;
         let institution = code::institution_code_text(&kind).ok_or("机构类型无效")?;
         let seed = format!(
@@ -519,10 +551,11 @@ impl<P: Ports> SelfRegistration<'_, P> {
             given_name: name.given_name.into_bytes(),
             person_cid: representative_cid.as_bytes().to_vec(),
         };
+        let recipient = self.ports.registry_pay_account(self.scope, anchor.hash, &registry.cid).await?;
         Ok(Candidate {
             anchor, cid, registry, representative: representative_cid, signer,
             registration: Registration {
-                names, parent_cid: None, representative, expires_at, administrators,
+                names, parent_cid: None, representative, expires_at, administrators, recipient, trade_name: Some(trade),
             },
         })
     }
@@ -593,6 +626,11 @@ impl<P: Ports> SelfRegistration<'_, P> {
         let session = self.load(id).await?;
         if session.submission.is_some() {
             return self.status(id).await;
+        }
+        let kind = parse_cid_number_parts(&session.institution_cid)
+            .map_err(|_| "机构 CID 无效")?.institution;
+        if !private_kind(&kind) {
+            return Err("该机构类型须由注册局办理".into());
         }
         let anchor = self.ports.finalized_head(self.scope).await?;
         let (person, _) = self.representative_at(&anchor, &session.representative_cid).await?;

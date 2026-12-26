@@ -64,16 +64,7 @@ pub async fn get_institution_proposals(
     if !status.running {
         return Err("节点未运行，无法查询提案".to_string());
     }
-    tauri::async_runtime::spawn_blocking(move || {
-        let ids = crate::query::fetch_active_proposal_ids(&cid_number)?;
-        let mut items = Vec::new();
-        for id in ids.iter().rev() {
-            if let Ok(page) = crate::query::fetch_proposal_page(*id, 1) {
-                items.extend(page.items);
-            }
-        }
-        Ok(items)
-    })
+    tauri::async_runtime::spawn_blocking(move || crate::query::fetch_active_institution_proposals(&cid_number))
     .await
     .map_err(|e| format!("institution proposals task failed: {e}"))?
 }
@@ -100,6 +91,17 @@ pub async fn get_institution_proposal_page(
     })
     .await
     .map_err(|e| format!("institution proposal page task failed: {e}"))?
+}
+
+/// 清算行旧命令继续使用原入参，查询由机构提案分页统一处理。
+#[tauri::command]
+pub async fn fetch_offbank_institution_proposals(
+    app: AppHandle,
+    cid_number: String,
+    start_id: String,
+    page_size: u32,
+) -> Result<crate::types::ProposalPageResult, String> {
+    get_institution_proposal_page(app, cid_number, start_id, page_size).await
 }
 
 // ──── 双层 ID 与反向索引 ──── / ──── Double-layer ID and reverse index ────

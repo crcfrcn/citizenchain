@@ -46,6 +46,7 @@
   margin: auto;
   color: var(--text-primary);
   --offbank-dialog-gutter: 20px;
+  --offbank-registration-card-inset: 8px;
 }
 .offbank-registration-dialog:not([open]) { display: none; }
 .offbank-registration-dialog::backdrop { background: rgba(0, 0, 0, 0.6); }
@@ -53,7 +54,7 @@
 .wallet-manager-header.offbank-registration-header {
   flex: none;
   align-items: center;
-  padding: 10px var(--offbank-dialog-gutter);
+  padding: 10px calc(var(--offbank-dialog-gutter) + var(--offbank-registration-card-inset) + 1px);
   margin: 0;
   border-bottom: 1px solid var(--border);
   background: var(--bg-app);
@@ -90,14 +91,46 @@
 .offbank-registration-content > fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .offbank-registration-wallet-label { display: block; margin: 0 0 8px; font: inherit; }
 .offbank-registration-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; margin-top: 10px; }
-.offbank-registration-capital { padding: 6px 8px; }
+.offbank-registration-initiator,
+.offbank-registration-network,
+.offbank-registration-capital { padding: 6px var(--offbank-registration-card-inset); }
+.offbank-registration-initiator { margin-top: 0; }
+.offbank-registration-network,
+.offbank-registration-capital { margin-top: 14px; }
 .offbank-registration-grid, .offbank-registration-seats { display: grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 8px 10px; }
-.offbank-registration-network { margin-top: 10px; }
-/* 三项操作同宽等距，状态统一使用副标题样式。 */
-.offbank-registration-credentials { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 8px; margin: 8px 0; }
-.offbank-registration-credentials > div { display: flex; align-items: center; gap: 8px; white-space: nowrap; }
-.offbank-registration-credentials > div > span { color: var(--text-muted); font-size: 12px; }
-.offbank-registration-credentials button { inline-size: max-content; padding: 6px 8px; font-size: 12px; }
+/* 三个按钮之间的弹性列等宽，末尾测试按钮与端口框共用右边缘。 */
+.offbank-registration-credentials {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr) max-content minmax(0, 1fr) max-content;
+  align-items: center;
+  margin: 12px 0;
+}
+.offbank-registration-credentials > div { display: contents; }
+.offbank-registration-credentials > div > span {
+  grid-row: 1;
+  color: var(--text-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.offbank-registration-credentials button {
+  grid-row: 1;
+  inline-size: max-content;
+  padding: 6px 8px;
+  font-size: 12px;
+}
+.offbank-registration-credentials > div:first-child > button { grid-column: 1; }
+.offbank-registration-credentials > div:first-child > span { grid-column: 2; margin-inline-start: 8px; }
+.offbank-registration-credentials > div:nth-child(2) > button { grid-column: 3; }
+.offbank-registration-credentials > div:nth-child(2) > span { grid-column: 4; margin-inline-start: 8px; }
+.offbank-registration-credentials > div:last-child > span { grid-column: 4; justify-self: end; margin-inline-end: 8px; }
+.offbank-registration-credentials > div:last-child > button { grid-column: 5; }
+.offbank-registration-credentials input[hidden] { display: none; }
+@media (max-width: 440px) {
+  .offbank-registration-credentials { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+  .offbank-registration-credentials > div { display: flex; align-items: center; gap: 4px; }
+  .offbank-registration-credentials > div:nth-child(n) > span { margin-inline: 0; }
+  .offbank-registration-credentials > div:last-child { margin-inline-start: auto; }
+}
 .offbank-registration-endpoint { grid-template-columns: minmax(0,3fr) minmax(0,1fr); }
 
 .offbank-registration-grid input, .offbank-registration-grid select { display: block; width: 100%; margin: 4px 0; }
@@ -130,6 +163,8 @@
   flex: none;
   border-inline-end: 1px solid var(--border);
   padding-inline-end: var(--endpoint-inset);
+  color: var(--text-muted);
+  font-size: 12px;
 }
 .offbank-registration-endpoint > label > input {
   min-width: 0;
@@ -142,7 +177,7 @@
   font-size: 15px;
 }
 .offbank-registration-capital-note { color: var(--text-muted); font-size: 12px; }
-.offbank-registration-fee { margin-top: 10px; }
+.offbank-registration-fee { margin-top: 10px; font-size: 13px; text-align: end; }
 .offbank-registration-candidate { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; padding: 6px 8px; margin-top: 4px; border-radius: 6px; background: var(--bg-card); }
 .offbank-registration-seat {
   min-width: 0;

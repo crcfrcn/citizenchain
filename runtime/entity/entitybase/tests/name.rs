@@ -15,3 +15,15 @@ fn normalized_english_name_does_not_release_a_reserved_name() {
     )
     .is_ok());
 }
+
+
+#[test]
+fn protected_trade_name_candidates_are_exact_or_industry_suffixes() {
+    use crate::institution_name::{normalize_trade_name, trade_name_candidates};
+    let normalized = normalize_trade_name(" 途遇旅行科技 ".as_bytes()).unwrap();
+    assert_eq!(trade_name_candidates(&normalized), ["途遇旅行科技", "途遇旅行", "途遇"]);
+    let first = normalize_trade_name("ＴＵＹＵ科技".as_bytes()).unwrap();
+    assert_eq!(trade_name_candidates(&first), ["tuyu科技", "tuyu"]);
+    assert_eq!(trade_name_candidates("新途遇"), ["新途遇"]);
+    assert!(normalize_trade_name("途 遇科技".as_bytes()).is_err());
+}

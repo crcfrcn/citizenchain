@@ -120,6 +120,23 @@ pub mod model {
         ) -> Result<bool, String> {
             Ok(false)
         }
+        /// 仅允许在固定主体库核对原提交的终局结果。
+        async fn may_check_submission_after_binding_change(
+            &self,
+            _db: &crate::Db,
+            _session: &crate::transactions::session::ChainSignSession,
+        ) -> Result<bool, String> {
+            Ok(false)
+        }
+        async fn record_finalized_submit_failure(
+            &self,
+            db: &crate::Db,
+            session: &crate::transactions::session::ChainSignSession,
+            _lease: &crate::transactions::session::SessionLease,
+            _tx_hash: &str,
+        ) -> Result<bool, String> {
+            self.record_submit_failure(db, session, SubmitFailure::Finalized).await
+        }
         async fn verify_finalized_binding(
             &self,
             _session: &crate::transactions::session::ChainSignSession,

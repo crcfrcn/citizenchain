@@ -225,6 +225,7 @@ pub(crate) mod chain_read_proposal {
         /// 阶段起止块。 / Stage start and end block.
         pub start_block: u32,
         pub end_block: u32,
+        pub announcement_end: Option<u32>,
         /// 当前代表机构计票。 / At present, the representative agency counts votes.
         pub representative_tally: VoteTally,
         /// 公投计票(非特别案为 0/0)。 / Vote counting for the referendum (0/0 for non-special cases).
@@ -257,6 +258,7 @@ pub(crate) mod chain_read_proposal {
                 .collect(),
             start_block: proposal.start,
             end_block: proposal.end,
+            announcement_end: None,
             representative_tally: VoteTally {
                 yes: representative_tally.yes as u64,
                 no: representative_tally.no as u64,
@@ -294,24 +296,113 @@ pub(crate) mod chain_read_proposal {
             .map_err(|e| format!("decode {pallet}::{item} failed: {e}"))
     }
 
-    /// 读取法律提案完整投影（两类元数据必存，tally 缺省 0/0）。 / Read the complete projection of the legal proposal (two types of metadata must be saved, tally defaults to 0/0).
-    pub async fn fetch_proposal_state(proposal_id: u128) -> Result<Option<LegProposalState>, String> {
-        fetch_proposal_state_at(
-            proposal_id,
-            nodeon::chain_runtime::finalized_block_hash().await?,
-        )
-        .await
+    use nodeon::chain_runtime::FinalizedChainView;
+    use voteengine::{ProposalPublication, ScheduledCleanup, has_institutional_announcement, institutional_announcement_end};
+
+    pub(crate) const ANNOUNCEMENT_EXPIRED: &str = "提案公告期已结束";
+
+    async fn publication_value<V: DecodeAll>(
+        view: &FinalizedChainView, id: u128, item: &str,
+    ) -> Result<Option<V>, String> {
+        if !view.metadata().pallet_by_name("VoteEngine").is_some_and(|pallet| {
+            pallet.storage().is_some_and(|storage| storage.entry_by_name(item).is_some())
+        }) {
+            // 旧最终块的元数据没有新增的公告存储。
+            return Ok(None);
+        }
+        let address = dynamic::storage("VoteEngine", item, vec![dynamic::Value::u128(id)]);
+        view.storage().fetch(&address).await.map_err(|error| error.to_string())?
+            .map(|value| V::decode_all(&mut value.encoded())
+                .map_err(|error| format!("decode VoteEngine::{item} failed: {error}")))
+            .transpose()
     }
-    /// 在调用方固定的最终块读取完整提案，所有元数据和计票共用该块。 / Read the complete proposal in the final block fixed by the caller, and all metadata and counting share the block.
+
+    fn visible_announcement_end(
+        proposal: &OnChainProposal,
+        height: u32,
+        deadline: Option<u32>,
+        publication: Option<ProposalPublication<u32>>,
+    ) -> Result<Option<u32>, String> {
+        let end = institutional_announcement_end(
+            proposal.kind, proposal.stage, proposal.status,
+            proposal.actor_cid_number.is_some(), deadline, publication,
+        );
+        if end.is_some_and(|end| height >= end) {
+            return Err(ANNOUNCEMENT_EXPIRED.into());
+        }
+        Ok(end)
+    }
+
+    async fn legacy_deadline(view: &FinalizedChainView, proposal_id: u128) -> Result<Option<u32>, String> {
+        let address = dynamic::storage("VoteEngine", "ScheduledCleanups", Vec::<dynamic::Value>::new());
+        let mut tasks = view.storage().iter(address).await.map_err(|error| error.to_string())?;
+        let mut deadline = None;
+        while let Some(row) = tasks.next().await {
+            let row = row.map_err(|error| error.to_string())?;
+            let task = ScheduledCleanup::<u32>::decode_all(&mut row.value.encoded())
+                .map_err(|error| format!("decode VoteEngine::ScheduledCleanups failed: {error}"))?;
+            if task.proposal_id == proposal_id {
+                deadline = Some(deadline.map_or(task.cleanup_at, |old: u32| old.min(task.cleanup_at)));
+            }
+        }
+        Ok(deadline)
+    }
+
+    /// 单条进度和看板读取共用固定最终块；看板跳过已到期的机构提案。
+    pub async fn fetch_proposal_state(proposal_id: u128) -> Result<Option<LegProposalState>, String> {
+        read_proposal_state(proposal_id, &FinalizedChainView::connect().await?).await
+    }
+
     pub async fn fetch_proposal_state_at(
         proposal_id: u128,
         at: [u8; 32],
     ) -> Result<Option<LegProposalState>, String> {
-        let proposal_key = || vec![dynamic::Value::u128(proposal_id as u128)];
+        match read_proposal_state(proposal_id, &FinalizedChainView::connect_at(Some(at)).await?).await {
+            Err(error) if error == ANNOUNCEMENT_EXPIRED => Ok(None),
+            result => result,
+        }
+    }
+
+    async fn read_proposal_state(
+        proposal_id: u128,
+        view: &FinalizedChainView,
+    ) -> Result<Option<LegProposalState>, String> {
+        let at = view.hash();
+        let proposal_key = || vec![dynamic::Value::u128(proposal_id)];
         let Some(proposal) =
             fetch_value::<OnChainProposal>("VoteEngine", "Proposals", proposal_key(), at).await?
         else {
             return Ok(None);
+        };
+        let announcement_end = if has_institutional_announcement::<u32>(
+            proposal.kind, proposal.stage, proposal.status,
+            proposal.actor_cid_number.is_some(), None,
+        ) {
+            let publication = publication_value::<ProposalPublication<u32>>(
+                view, proposal_id, "ProposalPublications",
+            ).await?;
+            if matches!(publication, Some(ProposalPublication::CitizenReferendum)) {
+                None
+            } else {
+                let deadline = publication_value::<u32>(
+                    view, proposal_id, "InstitutionCleanupDeadline",
+                ).await?;
+                let mut end = visible_announcement_end(&proposal, view.block_height(), deadline, publication)?;
+                if end.is_none() {
+                    // 旧分块清理开始后，兼容查询也视为已到期。
+                    let address = dynamic::storage(
+                        "VoteEngine", "PendingProposalCleanups", proposal_key(),
+                    );
+                    if view.storage().fetch(&address).await.map_err(|error| error.to_string())?.is_some() {
+                        return Err(ANNOUNCEMENT_EXPIRED.into());
+                    }
+                    let legacy = legacy_deadline(view, proposal_id).await?;
+                    end = visible_announcement_end(&proposal, view.block_height(), legacy, publication)?;
+                }
+                end
+            }
+        } else {
+            None
         };
         let Some(representative_meta) = fetch_value::<OnChainRepresentativeMeta>(
             "LegislateVote",
@@ -353,14 +444,16 @@ pub(crate) mod chain_read_proposal {
         )
         .await?
         .unwrap_or_default();
-        Ok(Some(build_leg_proposal_state(
+        let mut result = build_leg_proposal_state(
             proposal_id,
             &proposal,
             &representative_meta,
             &legislation_meta,
             &representative_tally,
             &referendum_tally,
-        )))
+        );
+        result.announcement_end = announcement_end;
+        Ok(Some(result))
     }
 
     /// 代表路线以机构CID和岗位码表达，供冻结席位读取复用同一解码器。 / The representative route is expressed in the institutional CID and job code, so that the frozen seat can be read and reused by the same decoder.
@@ -719,6 +812,8 @@ pub(crate) mod handler {
             })
             .into_response(),
             Ok(None) => api_error(StatusCode::NOT_FOUND, 1004, "proposal not found"),
+            Err(err) if err == chain_read_proposal::ANNOUNCEMENT_EXPIRED =>
+                api_error(StatusCode::GONE, 1005, chain_read_proposal::ANNOUNCEMENT_EXPIRED),
             Err(err) => api_error(StatusCode::BAD_GATEWAY, 5002, err.as_str()),
         }
     }

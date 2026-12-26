@@ -6,6 +6,10 @@ use super::*;
 fn joint_proposal_binds_role_plan_and_never_writes_admin_snapshot() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_joint_proposal();
+        assert_eq!(VoteEngine::proposal_publication(proposal_id), Some(voteengine::ProposalPublication::Institution {
+            last_vote_end: VoteEngine::proposals(proposal_id).unwrap().end,
+            announcement_end: None,
+        }));
         let plan = voteengine::ProposalVotePlans::<Test>::get(proposal_id)
             .expect("joint proposal must bind vote plan");
         assert_eq!(plan.voter_subjects.len(), COUNTRY_CB.len() + COUNTRY_CH.len());
@@ -120,6 +124,11 @@ fn all_105_weight_via_cast_role_vote_passes_and_executes() {
             VoteEngine::proposals(proposal_id).unwrap().status,
             STATUS_EXECUTED
         );
+        let vote_end = VoteEngine::proposals(proposal_id).unwrap().end;
+        assert_eq!(VoteEngine::proposal_publication(proposal_id), Some(voteengine::ProposalPublication::Institution {
+            last_vote_end: vote_end,
+            announcement_end: Some(vote_end + 21_600),
+        }));
     });
 }
 
@@ -131,8 +140,31 @@ fn one_institution_rejection_via_cast_role_vote_enters_referendum() {
         finalize_institution(proposal_id, voteengine::PRC, cid_number, false);
 
         let proposal = VoteEngine::proposals(proposal_id).expect("proposal should exist");
+        assert_eq!(VoteEngine::proposal_publication(proposal_id),
+            Some(voteengine::ProposalPublication::CitizenReferendum));
         assert_eq!(proposal.stage, STAGE_REFERENDUM);
         assert_eq!(proposal.status, STATUS_VOTING);
+    });
+}
+
+#[test]
+fn joint_referendum_handoff_rolls_back_when_the_public_expiry_bucket_is_full() {
+    use voteengine::ProposalTracks;
+
+    new_test_ext().execute_with(|| {
+        let id = create_joint_proposal();
+        let original = VoteEngine::proposal_publication(id);
+        System::set_block_number(System::block_number() + 1);
+        let public_expiry = System::block_number() + u64::from(genesis::core_const::VOTING_DURATION_BLOCKS) + 1;
+        voteengine::ProposalsByExpiry::<Test>::mutate(public_expiry, |ids| {
+            while ids.try_push(999).is_ok() {}
+        });
+        assert_noop!(
+            <<Test as voteengine::Config>::TrackHandlers as ProposalTracks<u64, AccountId32>>::start_referendum(id).unwrap(),
+            voteengine::Error::<Test>::TooManyProposalsAtExpiry
+        );
+        assert_eq!(VoteEngine::proposal_publication(id), original);
+        assert_eq!(VoteEngine::proposals(id).unwrap().stage, voteengine::STAGE_JOINT);
     });
 }
 

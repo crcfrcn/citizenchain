@@ -1044,3 +1044,68 @@ it('机构详情和岗位返回时同步展示，同一最终块只取一次，�
  await waitFor(()=>expect(mocks.invoke.mock.calls.filter(([name])=>name==='get_institution_roles')).toHaveLength(2));
  view.unmount();
 });
+
+it.each([false, true])('最终块到达公告截止后移除原提案并保留公投翻页，刷新失败 %s', async (refreshFails) => {
+  const reads = new DesktopReads();
+  const cid = mockRosterInterface(0);
+  const base = mocks.invoke.getMockImplementation()!;
+  const old = { proposalId: '2', displayId: '2026000002', kindLabel: '内部投票', statusLabel: '已执行', status: 3, announcementEnd: 21703 };
+  const civic = { proposalId: '1', displayId: '2026000001', kindLabel: '联合投票', statusLabel: '已移交公投', status: 3 };
+  let expired = false;
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command !== 'get_institution_proposal_page') return base(command, args);
+    if (args.startId === '1') return { items: [civic], hasMore: false, nextStartId: null };
+    if (expired && refreshFails) throw new Error('合成节点暂时不可读');
+    return { items: expired ? [] : [old], hasMore: true, nextStartId: '1' };
+  });
+  const page = (height: number) => <DesktopReadContext.Provider value={{reads, height}}>
+    <InstitutionDetailPage cidNumber={cid} onBack={vi.fn()} />
+  </DesktopReadContext.Provider>;
+  const view = render(page(21702));
+  try {
+    expect(await screen.findByText(old.displayId)).toBeTruthy();
+    expired = true;
+    view.rerender(page(21703));
+    expect(screen.queryByText(old.displayId)).toBeNull();
+    if (refreshFails) expect(await screen.findByText(/提案列表刷新失败/)).toBeTruthy();
+    const next = await screen.findByRole('button', { name: '加载更多' });
+    expect((next as HTMLButtonElement).disabled).toBe(false);
+    fireEvent.click(next);
+    expect(await screen.findByText(civic.displayId)).toBeTruthy();
+    expect(mocks.invoke).toHaveBeenCalledWith('get_institution_proposal_page', expect.objectContaining({ startId: '1' }));
+  } finally {
+    view.unmount();
+  }
+});
+
+
+it('旧机构页面同一最终块连续刷新失败后自动恢复', async () => {
+  const reads = new DesktopReads();
+  const cid = mockRosterInterface(0);
+  const base = mocks.invoke.getMockImplementation()!;
+  let attempts = 0;
+  mocks.invoke.mockImplementation(async (command, args) => {
+    if (command !== 'get_institution_proposal_page') return base(command, args);
+    if (++attempts === 1) throw new Error('合成节点暂时不可读');
+    if (attempts === 2) return { items: [], hasMore: false, warning: '旧队列读取失败' };
+    return { items: [{ proposalId: '0', displayId: '2026000000', kindLabel: '内部投票', status: 3,
+      statusLabel: '已执行', announcementEnd: 21703 }], hasMore: false, nextStartId: null };
+  });
+  vi.useFakeTimers();
+  const view = render(<DesktopReadContext.Provider value={{reads, height: 21702}}>
+    <InstitutionDetailPage cidNumber={cid} onBack={vi.fn()} />
+  </DesktopReadContext.Provider>);
+  try {
+    await act(async () => {});
+    expect(screen.getByText(/提案列表刷新失败/)).toBeTruthy();
+    for (let retry = 0; retry < 2; retry += 1) {
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    }
+    expect(attempts).toBe(3);
+    expect(screen.getByText('2026000000')).toBeTruthy();
+    expect(screen.queryByText(/提案列表刷新失败/)).toBeNull();
+  } finally {
+    view.unmount();
+    vi.useRealTimers();
+  }
+});

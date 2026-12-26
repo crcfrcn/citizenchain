@@ -13,6 +13,7 @@ const receipt: Receipt = { institutionCid: 'institution-1', txHash: 'tx-1', fina
 
 function fixture(overrides: Partial<SelfRegistrationApi> = {}) {
   const api: SelfRegistrationApi = {
+    checkTradeName: vi.fn(async () => ({ exists: false })),
     cities: vi.fn(async province => province === 'A1' ? [{ code: '001', label: '甲市' }] : [{ code: '002', label: '乙市' }]),
     cityRegistry: vi.fn(async (province, city) => ({
       cid: province + city,
@@ -56,8 +57,7 @@ async function selectCity(province = 'A1', city = '001', name = '甲市') {
 
 async function completeForm() {
   typeInto('机构类型', 'SFLP');
-  ['机构全称', '机构简称', '中文全称', '中文简称', '英文全称', '英文简称']
-    .forEach((name, index) => typeInto(name, '机构' + index));
+  typeInto('商号', '测试机构');
   await selectCity();
   typeInto('法定代表人签名钱包', 'secondary-wallet');
   await screen.findByDisplayValue('王民');
@@ -78,13 +78,13 @@ async function fillAdmins(cids = ['named-admin', 'unnamed-admin']) {
 async function signAll() {
   for (const card of adminCards()) {
     const current = within(card);
-    fireEvent.click(current.getByRole('button', { name: '生成签名请求' }));
-    fireEvent.click(await current.findByRole('button', { name: '提交签名' }));
+    fireEvent.click(current.getByRole('button', { name: '扫码签名' }));
+    fireEvent.click(await screen.findByRole('button', { name: '提交签名' }));
     await current.findByText('已签名');
   }
   const representative = within(screen.getByRole('region', { name: '法定代表人' }));
-  fireEvent.click(representative.getByRole('button', { name: '生成签名请求' }));
-  fireEvent.click(await representative.findByRole('button', { name: '提交签名' }));
+  fireEvent.click(representative.getByRole('button', { name: '扫码签名' }));
+  fireEvent.click(await screen.findByRole('button', { name: '提交签名' }));
   await representative.findByText('已签名');
 }
 
@@ -92,6 +92,24 @@ beforeEach(() => sessionStorage.clear());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('私权机构自主注册', () => {
+  it('禁止受保护的商号变体，并忽略取消查询后的迟到响应', async () => {
+    let reply!: (value: { exists: boolean }) => void;
+    const checkTradeName = vi.fn<SelfRegistrationApi['checkTradeName']>(async name =>
+      name === '原名称' ? new Promise(resolve => { reply = resolve; }) : { exists: name === '途遇科技', root: '途遇' });
+    const { props } = fixture({ checkTradeName });
+    render(<SelfRegistration {...props} />);
+    typeInto('商号', '原名称');
+    click('查询商号');
+    typeInto('商号', '新名称');
+    await act(async () => reply({ exists: true }));
+    expect(checkTradeName.mock.calls[0][1].aborted).toBe(true);
+    expect(screen.queryByText(/受注册商号保护/u)).toBeNull();
+    typeInto('商号', '途遇科技');
+    click('查询商号');
+    expect(await screen.findByText(/受注册商号保护（途遇）/u)).toBeTruthy();
+    expect(screen.queryByRole('button', {name:'上传商标证书'})).toBeNull();
+  });
+
   it('联动省市并丢弃前一省的迟到结果，属地市注册局只读', async () => {
     let finishFirst!: (value: { code: string; label: string }[]) => void;
     const { props } = fixture({
@@ -117,7 +135,7 @@ describe('私权机构自主注册', () => {
     const info = screen.getByRole('group', { name: '机构信息' });
     expect(within(info).getByRole('heading', { name: '机构信息' }).closest('.registration-card')).toBe(info);
     const marked = (input: HTMLElement) => Boolean(input.closest('label, .registration-wallet')?.querySelector('.registration-required'));
-    for (const name of ['机构类型', '所在省', '所在市', '机构全称', '机构简称', '中文全称', '中文简称', '英文全称', '英文简称']) {
+    for (const name of ['机构类型', '所在省', '所在市', '商号']) {
       expect(marked(within(info).getByLabelText(name))).toBe(true);
     }
     expect(marked(within(info).getByLabelText('所属市注册局'))).toBe(false);
@@ -132,9 +150,9 @@ describe('私权机构自主注册', () => {
       expect(marked(cid)).toBe(true);
       expect(marked(name)).toBe(false);
       expect(marked(wallet)).toBe(true);
-      expect(cid.closest('.registration-identity')).toBe(name.closest('.registration-identity'));
-      expect(cid.closest('.registration-identity')).not.toBeNull();
-      expect(wallet.closest('.registration-identity')).toBeNull();
+      expect(cid.closest('[data-registration-fields]')).not.toBeNull();
+      expect(cid.closest('[data-registration-fields]')).toBe(name.closest('[data-registration-fields]'));
+      expect(wallet.closest('[data-registration-fields]')).toBe(cid.closest('[data-registration-fields]'));
     }
   });
 
@@ -186,11 +204,11 @@ describe('私权机构自主注册', () => {
     expect(api.prepare).not.toHaveBeenCalled();
   });
 
-  it('自主注册不包含股份公司和分支机构', async () => {
+  it('自主注册不显示股份公司、分支机构和四类学校', async () => {
     const { api, props } = fixture();
     render(<SelfRegistration {...props} />);
     await completeForm();
-    expect(screen.queryByRole('option', { name: /股份公司|分支/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /股份公司|分支|私立大学|教会大学|私立学校|教会学校/ })).toBeNull();
     expect(screen.queryByLabelText('上级法人身份CID号')).toBeNull();
     await fillAdmins();
     await signAll();

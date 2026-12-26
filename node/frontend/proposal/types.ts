@@ -37,6 +37,7 @@ export type ProposalListItem = {
   stageLabel: string;
   status: number;
   statusLabel: string;
+  announcementEnd?: number | null;
   fullName: string | null;
   summary: string;
   card?: {
@@ -50,6 +51,7 @@ export type ProposalListItem = {
 export type ProposalPageResult = {
   items: ProposalListItem[];
   hasMore: boolean;
+  nextStartId?: string | null;
   warning: string | null;
 };
 
@@ -74,6 +76,7 @@ export type ProposalMeta = {
 
 export type ProposalFullInfo = MultisigTransferProposalDetails & {
   meta: ProposalMeta;
+  announcementEnd?: number | null;
   resolutionIssuanceDetail: ResolutionIssuanceDetail | null;
   resolutionDestroyDetail: ResolutionDestroyDetail | null;
   runtimeUpgradeDetail: RuntimeUpgradeDetail | null;
@@ -88,6 +91,24 @@ export type ProposalFullInfo = MultisigTransferProposalDetails & {
 // 原提案的完整票据身份；版本使用字符串，避免JS整数精度丢失。 / The identity of the complete bill of the original proposal; the version uses strings to avoid the loss of JS integer accuracy.
 export type FrozenVoteBinding = { genesisHash: string; proposalId: string; cidNumber: string; roleCode: string; accountId: string; personCid: string };
 export type FrozenVoter = { personCid:string|null; accountId: string|null; vote: boolean | null; voteError: string | null };
-export type FrozenRoleSnapshot = { cidNumber: string; roleCode: string; error: string | null; voters: FrozenVoter[] };
+export type FrozenRoleSnapshot = { historicalWallets?: boolean; cidNumber: string; roleCode: string; error: string | null; voters: FrozenVoter[] };
 export type FrozenVoteView = { proposalId:string; genesisHash: string; blockHash: string; blockNumber: string; endBlock: string; kind: number; stage: number; status: number; actorCidNumber: string | null; scopeError: string | null; roles: FrozenRoleSnapshot[] };
 export type ProposalVoteSubmitResult = { txHash: string | null; observed: boolean };
+
+export const FIRST_PROPOSAL_CURSOR = ((1n << 128n) - 1n).toString();
+
+export function nextProposalStart(page: ProposalPageResult): string | null {
+  if (page.nextStartId !== undefined) return page.nextStartId;
+  const last = BigInt(page.items[page.items.length - 1]?.proposalId ?? 0);
+  return last > 0n ? (last - 1n).toString() : null;
+}
+
+// 读取警告表示本页可能漏项。保留当前游标，等原页完整返回再前进。
+export function requireCompleteProposalPage(page: ProposalPageResult): ProposalPageResult {
+  if (page.warning) throw new Error(page.warning);
+  return page;
+}
+
+export function isAnnouncementExpired(end: number | null | undefined, finalizedHeight: number): boolean {
+  return end != null && finalizedHeight >= end;
+}

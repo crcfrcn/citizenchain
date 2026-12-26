@@ -153,7 +153,7 @@ export default function App() {
   const reads = useMemo(() => new DesktopReads(), [scope]);
   const [head, setHead] = useState<{reads: DesktopReads; height: number} | null>(null);
   const height = head?.reads === reads ? head.height : nodeSession.status?.running ? -2 : -1;
-  const watching = ['history','nrc','prc','prb'].includes(tab) && !!nodeSession.status?.running;
+  const watching = ['history','nrc','prc','prb','offbank'].includes(tab) && !!nodeSession.status?.running;
   useEffect(() => {
     if (!watching) return;
     let active = true, busy = false;
@@ -316,7 +316,7 @@ export default function App() {
         <HomePanels session={{...nodeSession,applyStatus}} />
       ) : tab === 'exchange' ? null : (
         <main className="app">
-          <DesktopReadContext.Provider key={['history','nrc','prc','prb'].includes(tab)?scope:'static'} value={{reads, height}}>
+          <DesktopReadContext.Provider key={['history','nrc','prc','prb','offbank'].includes(tab)?scope:'static'} value={{reads, height}}>
           <section className={`content${['nrc', 'prc', 'prb', 'offbank'].includes(tab) ? ' institution-pages' : ''}`}>
             {tab === 'onapp' ? <OnAppPlatformSection /> : null}
             {tab === 'onstate' ? <OnStatePlatformSection /> : null}

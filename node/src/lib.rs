@@ -222,7 +222,7 @@ pub mod desktop {
                 nodeoffbank::commands::build_unregister_offbank_request,
                 nodeoffbank::commands::submit_unregister_offbank,
                 nodeinstitution::commands::fetch_offbank_institution_detail,
-                nodeinstitution::commands::fetch_offbank_institution_proposals
+                nodeproposal::commands::fetch_offbank_institution_proposals
             ])
             .setup(|app| {
                 #[cfg(target_os = "linux")]

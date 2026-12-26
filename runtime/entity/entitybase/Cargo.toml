@@ -11,6 +11,8 @@ license = "MIT"
 [dependencies]
 codec = { workspace = true }
 scale-info = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
 frame-support = { workspace = true }
 sp-runtime = { workspace = true }
 genesis = { path = "../../genesis", default-features = false }

@@ -132,7 +132,7 @@ pub mod pallet {
     impl<T: Config> Pallet<T> {
         /// 内部投票。个人多签使用管理员账户；机构使用建案时冻结的岗位任职快照。 / Internal voting. Individuals sign more to use the administrator account; the institution uses the snapshot of the position frozen when the case is built.
         #[pallet::call_index(0)]
-        #[pallet::weight(<T as Config>::WeightInfo::cast().saturating_add(voteengine::Pallet::<T>::frozen_vote_weight()))]
+        #[pallet::weight(<T as Config>::WeightInfo::cast().saturating_add(voteengine::Pallet::<T>::frozen_vote_weight()).saturating_add(voteengine::Pallet::<T>::institution_cleanup_schedule_weight()))]
         pub fn cast(
             origin: OriginFor<T>,
             proposal_id: u128,
@@ -290,6 +290,9 @@ impl<T: Config> Pallet<T> {
         threshold: u32,
     ) -> TransactionOutcome<Result<u128, DispatchError>> {
         InternalThresholdSnapshot::<T>::insert(id, threshold);
+        if proposal.actor_cid_number.is_some() {
+            voteengine::Pallet::<T>::begin_institution_publication(id, end);
+        }
         Proposals::<T>::insert(id, proposal);
         if let Err(err) = <voteengine::Pallet<T>>::schedule_proposal_expiry(id, end) {
             return TransactionOutcome::Rollback(Err(err));

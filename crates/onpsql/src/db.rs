@@ -369,6 +369,21 @@ const COURTYARD: &[(&str, &str)] = &[
     );"#),
 ];
 
+const TRADE_PROOF: &str = r#"CREATE TABLE tradeproof (
+    proof_id TEXT PRIMARY KEY,
+    registry_cid TEXT NOT NULL,
+    uploader_account TEXT NOT NULL,
+    trade_name TEXT NOT NULL,
+    holder_hash BYTEA NOT NULL CHECK (octet_length(holder_hash) = 32),
+    file_digest BYTEA NOT NULL CHECK (octet_length(file_digest) = 32),
+    file_name TEXT NOT NULL,
+    file_data BYTEA NOT NULL CHECK (octet_length(file_data) BETWEEN 1 AND 5242880),
+    institution_cid TEXT,
+    target_cid TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);"#;
+const REGISTRY_TRADE: &[(&str, &str)] = &[("tradeproof", TRADE_PROOF)];
+
 const REGISTRY: &[(&str, &str)] = &[
     ("operation", r#"CREATE TABLE operation (
                 operation_id TEXT PRIMARY KEY,
@@ -969,11 +984,11 @@ impl Pool {
         let groups: &[&[(&str, &str)]] = match module {
             Some(Personal) => &[LOGIN],
             Some(CitizenPay) => &[PAY],
-            Some(Registry) => &[LOGIN, OFFICE, REGISTRY],
+            Some(Registry) => &[LOGIN, OFFICE, REGISTRY, REGISTRY_TRADE],
             Some(Courtyard) => &[LOGIN, OFFICE, COURTYARD],
             Some(Private | Public | Judicial | Legislation) => &[LOGIN, OFFICE],
             // 隔离夹具覆盖各模块的完整列及索引金标。
-            None => &[LOGIN, OFFICE, REGISTRY, PAY, COURTYARD],
+            None => &[LOGIN, OFFICE, REGISTRY, REGISTRY_TRADE, PAY, COURTYARD],
             _ => return Err("专用账本或商业站点须由所属模块建表".into()),
         };
         Ok(groups.iter().flat_map(|group| group.iter().copied()).collect())
@@ -984,7 +999,8 @@ impl Pool {
         let stamp: Option<String> = row.get(0);
         if matches!(stamp.as_deref(), None | Some("standard public schema")) && row.get::<_, i64>(4) == 0 { return Ok(false); }
         let tables = Self::tables(module)?;
-        let mut names: Vec<_> = tables.iter().map(|(name, _)| *name).collect();
+        let mut names: Vec<_> = tables.iter().map(|(name, _)| *name)
+            .filter(|name| version >= 3 || *name != "tradeproof").collect();
         names.sort_unstable();
         let actual: Vec<String> = conn.query(
             "SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace
@@ -999,7 +1015,7 @@ impl Pool {
     }
 
     pub fn schema_ready(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
-        Self::ready_at(conn, None, 2)
+        Self::ready_at(conn, None, 4)
     }
 
     pub fn init_current_schema(conn: &mut postgres::Client) -> Result<(), String> {
@@ -1007,12 +1023,17 @@ impl Pool {
     }
 
     pub(crate) fn init_module(conn: &mut postgres::Client, module: Option<crate::institution::Application>) -> Result<(), String> {
-        let stores_photos = Self::tables(module)?.iter().any(|(name, _)| *name == "photo");
-        let version = if stores_photos { 2 } else { 1 };
+        let tables = Self::tables(module)?;
+        let stores_photos = tables.iter().any(|(name, _)| *name == "photo");
+        let stores_trade = tables.iter().any(|(name, _)| *name == "tradeproof");
+        let version = if stores_trade { 4 } else if stores_photos { 2 } else { 1 };
         let owner = module.map_or("fixture", |app|app.module());
         let previous = format!("{owner}:1");
+        let before_trade = format!("{owner}:2");
+        let before_single_upload = format!("{owner}:3");
         let stamp: Option<String> = Self::inspect_schema(conn)?.get(0);
-        if !(stores_photos && stamp.as_deref() == Some(previous.as_str()))
+        if !(stores_photos && stamp.as_deref() == Some(previous.as_str())
+            || stores_trade && matches!(stamp.as_deref(), Some(value) if value == before_trade || value == before_single_upload))
             && Self::ready_at(conn, module, version)? { return Ok(()); }
         let mut tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.query_one("SELECT pg_advisory_xact_lock(current_schema()::regnamespace::oid::bigint)", &[])
@@ -1026,6 +1047,13 @@ impl Pool {
                  WHERE file_path ~ '^/api/institutions/legal-representative/photo/[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$'",
                 &[],
             ).map_err(|error| error.to_string())?;
+            if stores_trade { tx.batch_execute(TRADE_PROOF).map_err(|error| error.to_string())?; }
+        } else if stores_trade && stamp.as_deref() == Some(before_trade.as_str()) {
+            Self::ready_at(&mut tx, module, 2)?;
+            tx.batch_execute(TRADE_PROOF).map_err(|error| error.to_string())?;
+        } else if stores_trade && stamp.as_deref() == Some(before_single_upload.as_str()) {
+            Self::ready_at(&mut tx, module, 3)?;
+            tx.batch_execute("ALTER TABLE tradeproof DROP COLUMN IF EXISTS reviewed_at").map_err(|error| error.to_string())?;
         } else if !Self::ready_at(&mut tx, module, version)? {
             for (name, sql) in Self::tables(module)? {
                 tx.batch_execute(sql).map_err(|e|format!("创建 {name} 失败: {}",postgres_error_text(&e)))?;

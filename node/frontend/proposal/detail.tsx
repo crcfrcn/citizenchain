@@ -11,8 +11,8 @@ import { IdentityCidText } from '../client/cid';
 import { rolesApi } from '../institution/roles';
 import type { InstitutionRolesState } from '../institution/assignments';
 import { MultisigTransferProposalDetailSection } from "../multisig/detail";
-import type { ProposalFullInfo, FrozenVoteBinding } from "./types";
-import type { RoleSigner } from "../institution/council";
+import { isAnnouncementExpired, type ProposalFullInfo, type FrozenVoteBinding } from "./types";
+import { useDesktopReads, type RoleSigner } from "../institution/council";
 import { VoteSigningFlow, readPendingFrozenVote, clearPendingFrozenVote } from "./signing";
 // 提案详情页：提案元数据 + 业务详情模块挂载 + 投票进度 + 冻结人员投票状态列表。 / Proposal details page: proposal metadata + business details module mounting + voting progress + frozen personnel voting status list.
 // 投票资格来自原提案；现任人员不继承旧票。 / The voting qualification comes from the original proposal; the current personnel will not inherit the old votes.
@@ -29,24 +29,28 @@ type Props = {
 // 不从当前任职目录重算历史投票人。 / Do not recount historical voters from the current service directory.
 export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, cidNumber: externalCidNumber, onBack }: Props) {
   useTranslation();
+  const {height} = useDesktopReads();
   const [info, setInfo] = useState<ProposalFullInfo | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [votingTicket, setVotingTicket] = useState<FrozenVoteBinding | null>(null);
   const [displayMeta, setDisplayMeta] = useState<import('./types').ProposalDisplayMeta | null>(null);
   const epoch = useRef(0);
+  const requestNumber = useRef(0);
+  const latestResponse = useRef(0);
   const previousChain = useRef<string | null>(null);
   const signersKey = JSON.stringify(externalSigners.map(s => [s.personCid, s.roleCode, s.accountId]).sort());
   const displayCid = externalCidNumber ?? info?.meta.actorCidNumber ?? info?.meta.subjectCidNumbers[0];
   const displayRoles = info?.frozenVoteView?.roles.filter(role => role.cidNumber === displayCid) ?? [];
   const displayKey = JSON.stringify([proposalId, displayCid, info?.frozenVoteView?.genesisHash,
-    displayRoles.map(role => [role.roleCode, role.voters.map(voter => [voter.personCid, voter.accountId])])]);
+    displayRoles.map(role => [role.roleCode, role.historicalWallets, role.voters.map(voter => [voter.personCid, voter.accountId])])]);
   const [cardData, setCardData] = useState<{key:string; roles:InstitutionRolesState|null; balances:Record<string,string|null>; error:string|null}>({key:'', roles:null, balances:{}, error:null});
   // 现行任职只补齐同一人员的卡片资料；卡片数量、投票资格和状态仍只取原票据。 / The current position only completes the card information of the same person; the number of cards, voting qualifications and status are still only taken from the original ticket.
   useEffect(() => {
     let active = true;
-    if (!displayCid || !displayRoles.some(role => role.voters.length)) return () => { active = false; };
-    const accounts = [...new Set(displayRoles.flatMap(role => role.voters.flatMap(voter => voter.accountId ? [voter.accountId] : [])))];
+    const currentRoles = displayRoles.filter(role => !role.historicalWallets);
+    if (!displayCid || !currentRoles.some(role => role.voters.length)) return () => { active = false; };
+    const accounts = [...new Set(currentRoles.flatMap(role => role.voters.flatMap(voter => voter.accountId ? [voter.accountId] : [])))];
     void Promise.allSettled([
       rolesApi.getInstitutionRoles({cidNumber:displayCid}),
       accounts.length ? rolesApi.getAccountBalances(accounts) : Promise.resolve({}),
@@ -61,9 +65,12 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
   }, [displayKey]);
   const refreshData = useCallback(async () => {
     const token = epoch.current;
+    const request = ++requestNumber.current;
+    const isCurrent = () => token === epoch.current && request >= latestResponse.current;
     try {
       const data = await proposalApi.getProposalDetail(proposalId);
-      if (token !== epoch.current) return;
+      if (!isCurrent()) return;
+      latestResponse.current = request;
       const chain = data.frozenVoteView?.genesisHash ?? null;
       if (previousChain.current !== chain) setVotingTicket(null);
       previousChain.current = chain;
@@ -76,8 +83,19 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
         const pending = readPendingFrozenVote(binding);
         if (pending?.approve === voter.vote) clearPendingFrozenVote(binding);
       }
-    } catch (e) { if (token === epoch.current) setError(sanitizeError(e)); }
-    finally { if (token === epoch.current) setLoading(false); }
+    } catch (e) {
+      if (isCurrent()) {
+        latestResponse.current = request;
+        const message = sanitizeError(e);
+        if (message === '提案公告期已结束' || /^提案 \d+ 不存在$/.test(message)) {
+          setInfo(null);
+          setVotingTicket(null);
+          setDisplayMeta(null);
+        }
+        setError(message);
+      }
+    }
+    finally { if (isCurrent()) setLoading(false); }
   }, [proposalId]);
   useEffect(() => {
     const token = ++epoch.current;
@@ -93,11 +111,12 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
   if (loading) {
     return <div className="governance-section"><p>{t("加载提案详情…")}</p></div>;
   }
-  if (error && !info) {
+  const expired = isAnnouncementExpired(info?.announcementEnd, height);
+  if (expired || (error && !info)) {
     return (
       <div className="governance-section">
         <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
-        <WindowNotice>{t(error ?? '')}</WindowNotice>
+        <WindowNotice>{t(expired ? "提案公告期已结束" : error ?? '')}</WindowNotice>
       </div>
     );
   }
@@ -116,6 +135,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
       {info.fullName && (
         <p className="proposal-institution-name">{info.fullName}</p>
       )}
+      {info.announcementEnd != null && <p>{t("公告截止区块")} {info.announcementEnd}</p>}
     </div>
   );
 
@@ -208,9 +228,9 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
                 const canVote = !pendingError && !error && !view.scopeError && !role.error && !voter.voteError && binding && voter.vote == null &&
                   view.status === 0 && ((view.kind === 0 && view.stage === 0) || (view.kind === 1 && view.stage === 1)) &&
                   BigInt(view.blockNumber) <= BigInt(view.endBlock);
-                const profileRole = cardData.key === displayKey ? cardData.roles?.roles.find(item => item.roleCode === role.roleCode) : null;
+                const profileRole = !role.historicalWallets && cardData.key === displayKey ? cardData.roles?.roles.find(item => item.roleCode === role.roleCode) : null;
                 const person = voter.personCid ? profileRole?.assignments.find(item => item.personCid === voter.personCid && item.accountId === voter.accountId) : null;
-                const name = person ? `${person.familyName}${person.givenName}`.trim() || '未填写' : '未填写';
+                const name = person ? `${person.familyName}${person.givenName}`.trim() || '未填写' : role.historicalWallets ? t('历史钱包') : '未填写';
                 const roleName = profileRole?.roleName ?? (role.roleCode === 'COMMITTEE_MEMBER' ? '委员' : role.roleCode === 'DIRECTOR' ? '董事' : '岗位未记录');
                 const day = (value:number) => {
                   if (!value) return '';
@@ -218,7 +238,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
                   return `${date.getUTCFullYear()}/${String(date.getUTCMonth()+1).padStart(2,'0')}/${String(date.getUTCDate()).padStart(2,'0')}`;
                 };
                 const term = !person ? '—' : !profileRole?.termRequired ? '无固定任期' : person.termStart || person.termEnd ? `${day(person.termStart)||'—'}-${day(person.termEnd)||'—'}` : '待写入';
-                const balance = cardData.key === displayKey && voter.accountId ? cardData.balances[voter.accountId] : null;
+                const balance = !role.historicalWallets && cardData.key === displayKey && voter.accountId ? cardData.balances[voter.accountId] : null;
                 const index = roles.slice(0,roleIndex).reduce((count,item)=>count+item.voters.length,0)+voterIndex+1;
                 return <div className={`metric-card institution-assignment-card institution-assignment-compact-vote ${voter.vote===true?'admin-card-voted-yes':voter.vote===false?'admin-card-voted-no':''}`} key={`${role.cidNumber}:${role.roleCode}:${voter.personCid??voter.accountId??voterIndex}`}>
                   <div className="institution-assignment-top">
@@ -240,7 +260,7 @@ export function ProposalDetailPage({ proposalId, roleSigners: externalSigners, c
                     </div>
                     <div className="institution-assignment-field"><span className="institution-assignment-label">{t("账户余额:")}</span><span className="institution-assignment-value">{balance!=null?formatBalance(balance):'—'}</span></div>
                     <div className="institution-assignment-field"><span className="institution-assignment-label">{t("身份CID号:")}</span><span className="institution-assignment-value"><IdentityCidText value={voter.personCid??'—'}/></span></div>
-                    <div className="institution-assignment-field"><span className="institution-assignment-label">{t("绑定账户:")}</span><span className="institution-assignment-value">{voter.accountId?accountIdToCc58(voter.accountId):t("无有效当前绑定")}</span></div>
+                    <div className="institution-assignment-field"><span className="institution-assignment-label">{t(role.historicalWallets ? "历史账户" : "绑定账户:")}</span><span className="institution-assignment-value">{voter.accountId?accountIdToCc58(voter.accountId):t("无有效当前绑定")}</span></div>
                   </div>
                   {role.error && <WindowNotice>{t(role.error ?? '')}</WindowNotice>}
                   {pendingError && <WindowNotice>{t(pendingError)}</WindowNotice>}

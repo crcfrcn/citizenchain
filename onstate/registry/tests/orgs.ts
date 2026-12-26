@@ -127,7 +127,7 @@ describe('机构信息通用字段与法代分离', () => {
     const root = createRoot(document.getElementById('root')!);
     const auth = { ...regIdentity, setupRequired: false, accessToken: 'fixture-session', institutionCode: 'FRG' };
     const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 40)); });
-    const render = (canWrite = true, patch: Record<string, unknown> = {}, canUpdateNames = false) => React.act(async () => root.render(React.createElement(PrivateDetailLayout, { auth: auth as never, detail: { ...detail(patch), canUpdateNames } as never, canWrite, loading: false, onReload })));
+    const render = (canWrite = true, patch: Record<string, unknown> = {}, canUpdateNames = false, structuredTradeName = false) => React.act(async () => root.render(React.createElement(PrivateDetailLayout, { auth: auth as never, detail: { ...detail(patch), canUpdateNames, structuredTradeName } as never, canWrite, loading: false, onReload })));
     const button = (text: string) => [...document.querySelectorAll('button')].find(node => node.textContent?.replace(/\s/g, '') === text)!;
     const click = async (text: string) => { expect(button(text)).toBeTruthy(); await React.act(async () => button(text).click()); await flush(); };
     try {
@@ -161,6 +161,15 @@ describe('机构信息通用字段与法代分离', () => {
       expect(signChain).toHaveBeenCalledWith('names', 'fixture-qr');
       expect(submitChainSign).toHaveBeenCalledWith(auth, 'names', regAccount(8), 'fixture-signature');
       expect(onReload).toHaveBeenCalledTimes(2);
+      await render(true, { institutionCode: 'SFGT' }, true, true); await flush();
+      await click('修改名称');
+      for (const label of ['全称', '中文全称', '英文全称']) {
+        expect(document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.readOnly).toBe(true);
+      }
+      for (const label of ['简称', '中文简称', '英文简称']) {
+        expect(document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)?.readOnly).toBe(false);
+      }
+
     } finally {
       await React.act(async () => root.unmount()); fetcher.mockRestore(); dom.window.close(); vi.unstubAllGlobals();
       for (const path of ['@citizenchain/onstate-platform/institutions/institutionLabels', '@citizenchain/onstate-platform/qr/useChainSign', '@citizenchain/onstate-platform/controls/notice']) vi.doUnmock(path);
@@ -528,8 +537,14 @@ describe('注册局机构浏览与读取失败', () => {
   browserTest('注册局新增机构底部使用三组钱包卡片和扫码入口', async () => {
     const c = await browser();
     const { SolePage } = await import('../frontend/orgs');
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(
-      JSON.stringify({ code: 0, data: { items: [], has_more: false, page_size: 10 } }),
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
+    const assertion = vi.mocked(assertPasskey);
+    assertion.mockClear();
+    const uploadPath = '/api/onstate/registry/institutions/registration/trade-name-proof';
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => new Response(
+      JSON.stringify({ code: 0, data: String(path) === uploadPath
+        ? { id: 'certificate-record', fileName: 'certificate.pdf' }
+        : { items: [], has_more: false, page_size: 10 } }),
     ));
     try {
       await c.React.act(async () => c.root.render(c.React.createElement(SolePage, {
@@ -539,11 +554,50 @@ describe('注册局机构浏览与读取失败', () => {
       await c.click('新增');
       const dialog = document.querySelector('[role="dialog"]')!;
       expect(dialog).toBeTruthy();
+      const upload = () => [...dialog.querySelectorAll('button')].find(button => button.textContent?.includes('上传商标证书'));
+      expect(upload()).toBeUndefined();
+      const mode = dialog.querySelector('input[aria-label="商号模式"]')!.closest('.ant-select')!;
+      await c.React.act(async () => mode.querySelector('.ant-select-selector')!.dispatchEvent(
+        new window.MouseEvent('mousedown', { bubbles: true }),
+      ));
+      await c.flush();
+      const registered = [...document.querySelectorAll('.ant-select-item-option')].find(option => option.getAttribute('title') === '注册商号');
+      expect(registered).toBeTruthy();
+      await c.React.act(async () => (registered as HTMLElement).click());
+      await c.flush();
+      expect(upload()?.closest('.ant-space-compact')?.querySelector('input[aria-label="商号"]')).toBeTruthy();
+      for (const [label, value] of [['商号', '途遇科技'], ['商标权利人标识', 'fixture-holder']]) {
+        const input = dialog.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+        expect(input).toBeTruthy();
+        await c.React.act(async () => {
+          Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+          input.dispatchEvent(new window.Event('input', { bubbles: true }));
+        });
+      }
+      expect(upload()?.disabled).toBe(false);
+      const file = dialog.querySelector<HTMLInputElement>('input[type="file"][accept*="application/pdf"]')!;
+      Object.defineProperty(file, 'files', { configurable: true, value: [new File(['%PDF-test'], 'certificate.pdf')] });
+      await c.React.act(async () => file.dispatchEvent(new window.Event('change', { bubbles: true })));
+      await c.flush();
+      expect(dialog.textContent).toContain('已上传 certificate.pdf');
+      expect(dialog.querySelector('[role="status"]')?.textContent).toBe('已上传 certificate.pdf');
+      const uploads = fetcher.mock.calls.filter(([path]) => String(path) === uploadPath);
+      expect(uploads).toHaveLength(1);
+      expect(uploads[0][1]?.method).toBe('POST');
+      const payload = uploads[0][1]?.body as FormData;
+      expect([...payload.keys()]).toEqual(['file', 'tradeName', 'holder']);
+      expect(payload.get('tradeName')).toBe('途遇科技');
+      expect(new Headers(uploads[0][1]?.headers).get(PASSKEY_ASSERTION_HEADER)).toBe('fake-passkey-assertion');
+      expect(assertion).toHaveBeenCalledTimes(1);
+
       expect(dialog.querySelectorAll('input[aria-label="法定代表人签名钱包"]')).toHaveLength(1);
       expect(dialog.querySelectorAll('input[aria-label="系统管理员签名钱包"]')).toHaveLength(2);
       expect(dialog.querySelectorAll('input[aria-label="账户管理员签名钱包"]')).toHaveLength(3);
       expect(dialog.querySelectorAll('button[aria-label="扫描账户码"]')).toHaveLength(6);
       expect(dialog.querySelectorAll('input[aria-label$="身份CID号"][readonly]')).toHaveLength(6);
+      expect(dialog.querySelectorAll('[data-registration-fields]')).toHaveLength(6);
+      expect([...dialog.querySelectorAll('header button')].filter(button => button.textContent?.replace(/\s/gu, '') === '扫码签名')).toHaveLength(6);
+
       for (const retired of ['首任系统管理员', '首任账户管理员', '新增初始岗位']) {
         expect(dialog.textContent).not.toContain(retired);
       }
@@ -551,6 +605,120 @@ describe('注册局机构浏览与读取失败', () => {
       expect(dialog.querySelectorAll('input[aria-label="账户管理员签名钱包"]')).toHaveLength(4);
     } finally { fetcher.mockRestore(); await c.dispose(); }
   });
+  browserTest('新增教育机构用教会类型登记大学和学校', async () => {
+    const signatureModal = '@citizenchain/onstate-platform/qr/CitizenSignatureModal';
+    const chainSign = '@citizenchain/onstate-platform/qr/useChainSign';
+    const signChain = vi.fn().mockResolvedValue({ accountId: regAccount(8), signature: 'final-signature' });
+    const submitChainSign = vi.fn().mockResolvedValue({});
+    const mockSigning = async (original: () => Promise<object>) => {
+      const React = await import('react');
+      return {
+        ...await original(),
+        useChainSign: () => ({ signChain, chainSignModal: null }), submitChainSign,
+        CitizenSignatureModal: ({ onDetected }: { onDetected(value: string): void }) =>
+          React.createElement('button', { onClick: () => onDetected('approval-signature') }, '回扫签名'),
+      };
+    };
+    vi.doMock(signatureModal, mockSigning);
+    vi.doMock(chainSign, mockSigning);
+    const c = await browser();
+    const { EducationCreateModal, computeEducationInstitutionCode } = await import('../frontend/orgs');
+    const onCreated = vi.fn();
+    const walletKinds: string[] = [];
+    const createRequests: Record<string, unknown>[] = [];
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+      const url = new URL(String(path), location.origin);
+      let data: unknown = { provinces: [{ provinceName: '贵州省' }], allProvinces: [{ provinceName: '贵州省' }] };
+      if (url.pathname.endsWith('/cities')) data = [{ cityName: '贵阳市', cityCode: '018' }];
+      if (url.pathname.endsWith('/check-cid-full-name')) data = { exists: false };
+      if (url.pathname.endsWith('/registration/person')) {
+        walletKinds.push(url.searchParams.get('institution')!);
+        const wallet = url.searchParams.get('wallet')!;
+        data = { cidNumber: regPerson(parseInt(wallet.slice(-2), 16)), familyName: '张', givenName: '明' };
+      }
+      if (url.pathname.endsWith('/institutions/create')) {
+        const body = JSON.parse(String(init?.body));
+        createRequests.push(body);
+        data = body.approvalResponse ? { state: 'signed' }
+          : body.approveRepresentative || body.approvalIndex != null
+            ? { signRequest: 'approval-qr', expiresAt: Math.floor(Date.now() / 1000) + 600 }
+            : { requestId: 'final', cidNumber: 'test-school', institutionCreateSignRequest: 'final-qr' };
+      }
+      return new Response(JSON.stringify({ code: 0, data }));
+    });
+    const choose = async (selector: string, label: string) => {
+      const input = document.querySelector(selector);
+      expect(input).toBeTruthy();
+      const select = input!.closest('.ant-select')!;
+      await c.React.act(async () => select.querySelector('.ant-select-selector')!.dispatchEvent(
+        new window.MouseEvent('mousedown', { bubbles: true }),
+      ));
+      await c.flush();
+      const option = [...document.querySelectorAll<HTMLElement>('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')]
+        .find(item => item.getAttribute('title') === label);
+      expect(option).toBeTruthy();
+      await c.React.act(async () => option!.click());
+      await c.flush();
+    };
+    const type = (input: HTMLInputElement, value: string) => {
+      Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
+      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+    };
+    try {
+      expect(computeEducationInstitutionCode('G', 'UNIVERSITY', 'church')).toBe('GUN');
+      expect(computeEducationInstitutionCode('G', 'PRIMARY_SCHOOL', 'church')).toBe('GSCH');
+      expect(computeEducationInstitutionCode('S', 'UNIVERSITY')).toBe('SUN');
+      expect(computeEducationInstitutionCode('S', 'PRIMARY_SCHOOL')).toBe('SFSC');
+      expect(computeEducationInstitutionCode('F', 'UNIVERSITY', 'church')).toBe('UNIN');
+      await c.React.act(async () => c.root.render(c.React.createElement(EducationCreateModal, {
+        auth: c.auth, open: true, lockedProvinceName: '贵州省', lockedCityName: '贵阳市',
+        onCancel: vi.fn(), onCreated,
+      })));
+      await c.flush();
+      expect(document.querySelector('[aria-label="办学类型"]')).toBeNull();
+      await choose('input[aria-label="主体属性"]', '私法人');
+      await choose('input[aria-label="办学类型"]', '教会');
+      await choose('input#p1', '非盈利');
+      await c.React.act(async () => type(document.querySelector('input[aria-label="商号"]')!, '示例'));
+      await c.React.act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="查询商号"]')!.click());
+      await c.flush();
+
+      for (const [level, label, institution] of [['大学', '教会大学', 'JUN'], ['小学', '教会学校', 'JSCH']]) {
+        await choose('input[aria-label="教育机构类型"]', level);
+        const dialog = document.querySelector('[role="dialog"]')!;
+        expect(dialog.textContent).toContain(label);
+        expect([...dialog.querySelectorAll<HTMLInputElement>('input[readonly]')].some(input => input.value === '贵州省贵阳市示例' + label)).toBe(true);
+        const start = createRequests.length;
+        await c.React.act(async () => {
+          [...dialog.querySelectorAll<HTMLInputElement>('input[aria-label$="签名钱包"]')]
+            .forEach((input, i) => type(input, regAccount(i + 1)));
+          await new Promise(resolve => setTimeout(resolve, 320));
+        });
+        const signingButtons = () => [...dialog.querySelectorAll<HTMLButtonElement>('header button')]
+          .filter(button => button.textContent?.replace(/\s/gu, '') === '扫码签名');
+        await vi.waitFor(() => expect(signingButtons().filter(button => !button.disabled)).toHaveLength(6));
+        for (let i = 0; i < 6; ++i) {
+          await c.React.act(async () => signingButtons()[i].click());
+          await c.flush();
+          expect(createRequests).toHaveLength(start + i * 2 + 1);
+          await c.click('回扫签名');
+        }
+        await c.click('确认登记');
+        const sent = createRequests.slice(start);
+        expect(sent).toHaveLength(13);
+        expect(sent.every(body => body.institution === institution && body.subjectProperty === 'S')).toBe(true);
+        expect(sent.at(-1)).toMatchObject({ representativeApprovalResponse: 'approval-signature' });
+        expect(walletKinds.slice(-6)).toEqual(Array(6).fill(institution));
+      }
+      expect(onCreated).toHaveBeenCalledTimes(2);
+      expect(submitChainSign).toHaveBeenCalledTimes(2);
+    } finally {
+      fetcher.mockRestore();
+      await c.dispose();
+      vi.doUnmock(signatureModal);
+      vi.doUnmock(chainSign);
+    }
+  }, 20_000);
   browserTest('公益组织的链上行可打开只读详情，失败可重试并返回列表', async () => {
     const c = await browser();
     const { PrivateShell } = await import('../frontend/orgs');
@@ -901,6 +1069,7 @@ describe('机构直接登记请求', () => {
     const input = {
       subjectProperty: 'G', provinceName: '贵州省', cityName: '贵阳市', institution: 'CGOV',
       representativeWallet: regAccount(8), representativePersonCid: representative,
+      representativeApprovalResponse: 'fixture-representative-approval',
       initialSystemAdministrators: [regPerson(1), regPerson(2)],
       initialAccountAdministrators: [regPerson(3), regPerson(4), regPerson(5)],
     };
@@ -918,6 +1087,7 @@ describe('机构直接登记请求', () => {
       expect(assertPasskey).toHaveBeenCalledTimes(3);
       for (const [, init] of fetcher.mock.calls) {
         const body = JSON.parse(String(init?.body));
+        expect(body.representativeApprovalResponse).toBe('fixture-representative-approval');
         expect(body).toMatchObject({
           provinceName: '贵州省', cityName: '贵阳市',
           representativeWallet: regAccount(8),

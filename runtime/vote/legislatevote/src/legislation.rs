@@ -156,6 +156,7 @@ pub mod referendum {
                     return TransactionOutcome::Rollback(Err(err));
                 }
                 <voteengine::Pallet<T>>::release_internal_proposal_mutexes(proposal_id);
+                <voteengine::Pallet<T>>::hand_off_publication_to_referendum(proposal_id);
                 <voteengine::Pallet<T>>::emit_proposal_advanced_to_referendum(
                     proposal_id,
                     end,

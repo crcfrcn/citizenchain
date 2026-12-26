@@ -26,6 +26,8 @@ pub struct Registration<Cid, Name, Administrators> {
     pub representative: entitybase::LegalRepresentative<Name, Cid>,
     pub expires_at: u64,
     pub administrators: Administrators,
+    pub recipient: [u8; 32],
+    pub trade_name: Option<entitybase::institution_name::TradeName>,
 }
 
 pub type RegistrationOf<T> = Registration<
@@ -39,9 +41,10 @@ pub trait Identity<Cid, Name> {
     fn eligible_name(representative: &entitybase::LegalRepresentative<Name, Cid>) -> bool;
 }
 
-/// 股份公司和所有非法人分支只接受注册局登记，其他非法人类型仍按原规则办理。
+/// 股份公司、非法人分支和教育机构由注册局办理。
 pub fn allowed_kind(kind: &genesis::cid::code::InstitutionCode) -> bool {
     !matches!(*kind, code::SFGF | code::UNIN)
+        && !code::is_education_institution_code(kind)
         && (code::is_private_legal_code(kind) || code::is_unincorporated_code(kind))
 }
 
@@ -58,7 +61,7 @@ pub fn approval_payload<Hash: Encode, Account: Encode, Cid: Encode, Name: Encode
         .collect();
     (
         genesis, cid, &registration.names, &registration.parent_cid, &registration.representative,
-        wallet, registration.expires_at, roster,
+        wallet, registration.expires_at, roster, &registration.trade_name,
     ).encode()
 }
 
@@ -71,6 +74,40 @@ pub fn approval_message(payload: &[u8], index: u32) -> [u8; 32] {
 }
 
 impl<T: Config> Pallet<T> {
+    pub(crate) fn record_trade_name(
+        cid: &CidNumberOf<T>, full_name: &[u8], trade: Option<&entitybase::institution_name::TradeName>,
+        from_registry: bool,
+    ) -> DispatchResult {
+        use entitybase::institution_name::{normalize_trade_name, trade_full_name, trade_name_candidates, trade_name_key};
+        let trade = trade.ok_or(sp_runtime::DispatchError::Other("TradeNameRequired"))?;
+        let normalized = normalize_trade_name(&trade.name).map_err(sp_runtime::DispatchError::Other)?;
+        ensure!(
+            trade_full_name(cid, trade).map_err(sp_runtime::DispatchError::Other)?.as_bytes() == full_name,
+            sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"),
+        );
+        let matched = trade_name_candidates(&normalized).into_iter()
+            .find_map(|candidate| RegisteredTradeNames::<T>::get(trade_name_key(candidate)));
+        match (&trade.proof, matched) {
+            (None, None) => (),
+            (None, Some(_)) => return Err(sp_runtime::DispatchError::Other("ProtectedTradeName")),
+            (Some(proof), matched) => {
+                ensure!(from_registry, sp_runtime::DispatchError::Other("TradeNameProofRequiresRegistry"));
+                ensure!(proof.holder != [0; 32] && proof.certificate != [0; 32] && proof.evidence != [0; 32],
+                    sp_runtime::DispatchError::Other("TradeNameProofInvalid"));
+                if let Some(existing) = matched {
+                    ensure!(proof.root == existing.root && proof.holder == existing.holder && proof.certificate == existing.certificate,
+                        sp_runtime::DispatchError::Other("TradeNameProofMismatch"));
+                } else {
+                    ensure!(proof.root.as_slice() == normalized.as_bytes() && proof.certificate == proof.evidence,
+                        sp_runtime::DispatchError::Other("TradeNameRootMismatch"));
+                    RegisteredTradeNames::<T>::insert(trade_name_key(&normalized), proof);
+                }
+            }
+        }
+        InstitutionTradeNames::<T>::insert(cid, trade);
+        Ok(())
+    }
+
     pub(crate) fn register_self(
         who: T::AccountId,
         cid: CidNumberOf<T>,
@@ -96,6 +133,8 @@ impl<T: Config> Pallet<T> {
             representative,
             expires_at: _,
             administrators,
+            recipient,
+            trade_name,
         } = registration;
         let parts =
             number::parse_cid_number_parts_bytes(&cid).map_err(|_| Error::<T>::InvalidCidNumber)?;
@@ -142,6 +181,11 @@ impl<T: Config> Pallet<T> {
                 Error::<T>::InvalidRegistrationApproval
             );
         }
+
+        ensure!(names[0] == names[2] && names[0] == names[4],
+            sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"));
+        Self::record_trade_name(&cid, &names[0], trade_name.as_ref(), false)?;
+        T::RegistryAuthority::settle_self_registration(&who, &registrar, &recipient)?;
 
         let reference = entitybase::institution_governance::registration_reference(
             b"private-self-registration",

@@ -91,6 +91,7 @@ pub struct ReferendumVoteTally {
 #[serde(rename_all = "camelCase")]
 pub struct ProposalFullInfo {
     pub meta: ProposalMeta,
+    pub announcement_end: Option<u32>,
     #[serde(flatten)]
     pub business_details: nodemultisig::types::ProposalDetails,
     pub runtime_upgrade_detail: Option<RuntimeUpgradeDetail>,
@@ -150,6 +151,7 @@ pub struct ProposalListItem {
     pub stage_label: String,
     pub status: u8,
     pub status_label: String,
+    pub announcement_end: Option<u32>,
     pub full_name: Option<String>,
     /// 简要描述（转账提案：金额+备注，升级提案：reason 前 50 字）。 / Brief description (transfer proposal: amount + remarks, escalation proposal: the first 50 words of reason).
     pub summary: String,
@@ -163,6 +165,7 @@ pub struct ProposalPageResult {
     pub items: Vec<ProposalListItem>,
     /// 是否还有更多。 / Is there more?
     pub has_more: bool,
+    pub next_start_id: Option<String>,
     pub warning: Option<String>,
 }
 
@@ -173,6 +176,7 @@ pub struct ProposalPageResult {
 ///
 /// 每种变体用 `Box` 包裹是为了控制 enum 大小(`ResolutionIssuance` 含 Vec 较重)。 / Each variant is wrapped in `Box` to control the size of the enum (`ResolutionIssuance` contains a heavier Vec).
 pub(crate) enum ProposalAction {
+    LegacyTransfer(Box<nodemultisig::types::TransferProposalDetail>),
     RuntimeUpgrade(Box<RuntimeUpgradeDetail>),
     ResolutionIssuance(Box<ResolutionIssuanceDetail>),
     ResolutionDestroy(Box<ResolutionDestroyDetail>),
@@ -223,6 +227,7 @@ pub struct FrozenVoteView {
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct FrozenRoleSnapshot {
+    pub historical_wallets: bool,
     pub cid_number: String,
     pub role_code: String,
     pub error: Option<String>,

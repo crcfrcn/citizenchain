@@ -68,6 +68,86 @@ macro_rules! registry_workspace_tests {
             assert!(declaration("PMUL").is_none());
         }
 
+        #[tokio::test]
+        #[ignore = "需要独占的 PostgreSQL 测试库"]
+        async fn trade_name_proof_recovery_after_binding_change_stays_in_the_original_registry() {
+            use nodeon::authentication::{login::NodeInstitutionBinding, repo};
+            use nodeon::transactions::handler::test_support::{
+                chain_session_with_context, recover_session_with_finalized_fixture,
+            };
+            let sandbox = nodeon::institutions::IsolatedTestDb::new();
+            let owner = genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
+            let other = "NX013-CREGN-937676656-2026";
+            let state = nodeon::testing::state_for(sandbox.db.worker_database(owner, onpsql::institution::Application::Registry).unwrap(),
+                Arc::new(Module::default()));
+            let wrong_state = nodeon::testing::state_for(sandbox.db.worker_database(other, onpsql::institution::Application::Registry).unwrap(),
+                Arc::new(Module::default()));
+            let hash = format!("0x{}", "11".repeat(32));
+            let mut session = chain_session_with_context(serde_json::json!({
+                "submitted_tx_hash": hash, "submitted_block_hash": format!("0x{}", "22".repeat(32)),
+                "submitted_block_number": 8, "origin_binding_id": "original",
+                "origin_institution_cid": owner, "origin_institution_code": "FRG",
+                "cid_number": "target", "trade_proof_id": "certificate",
+            }));
+            session.purpose = institutions::registration::PURPOSE.into();
+            let bind = |binding_id: &str, cid: &str, code: &str| {
+                sandbox.db.with_client(|conn| {
+                    repo::upsert_active_node_binding_conn(conn, &NodeInstitutionBinding {
+                        binding_id: binding_id.into(), candidate_id: binding_id.into(),
+                        institution_code: code.into(), institution_cid_number: cid.into(),
+                        bound_account_id: session.account_id.clone(), bound_at: chrono::Utc::now(),
+                        status: "ACTIVE".into(),
+                    })
+                }).unwrap();
+            };
+            sandbox.db.with_client(|conn| {
+                conn.execute("INSERT INTO tradeproof(proof_id,registry_cid,uploader_account,trade_name,
+                    holder_hash,file_digest,file_name,file_data,target_cid,created_at)
+                    VALUES('certificate',$1,$2,'商号',$3,$3,'certificate.pdf',$4,'target',now()-interval '3 days')",
+                    &[&owner, &session.account_id, &&[0u8;32][..], &&b"%PDF-test"[..]])
+                    .map_err(|error| error.to_string())?;
+                for id in [&session.request_id[..], "other-request", "successful-request"] {
+                    conn.execute("INSERT INTO signing(request_id,sign_purpose,account_id,call_data,nonce_value,signing_hash,context_json,expires_at)
+                        VALUES($1,$2,$3,'',3,$4,$5,$6)",
+                        &[&id,&session.purpose,&session.account_id,&session.signing_hash,&session.context,&session.expires_at])
+                        .map_err(|error| error.to_string())?;
+                }
+                Ok(())
+            }).unwrap();
+
+            bind("original", owner, "FRG");
+            assert!(recover_session_with_finalized_fixture(&state, &session.request_id, &hash, None).await.unwrap());
+            bind("same-registry-rebound", owner, "FRG");
+            assert!(recover_session_with_finalized_fixture(&state, &session.request_id, &hash, None).await.unwrap());
+            sandbox.db.with_client(repo::deactivate_active_node_binding_conn).unwrap();
+            assert!(recover_session_with_finalized_fixture(&state, &session.request_id, &hash, None).await.unwrap());
+            bind("other-registry", other, "CREG");
+            assert!(!recover_session_with_finalized_fixture(&wrong_state, &session.request_id, &hash, Some(false)).await.unwrap());
+            assert!(recover_session_with_finalized_fixture(&state, &session.request_id, &hash, None).await.unwrap());
+            assert_eq!(state.db.with_client(|conn| documents::institution::prune_trade_name_proofs(conn)
+                .map_err(|error| error.to_string())).unwrap(), 0);
+
+            assert!(recover_session_with_finalized_fixture(&state, "successful-request", &hash, Some(true)).await.unwrap());
+            let saved = state.db.find_chain_sign_session("successful-request").unwrap().unwrap();
+            assert_eq!(saved.context["finalized_tx_hash"], hash);
+            assert!(saved.consumed_at.is_none());
+            assert!(!recover_session_with_finalized_fixture(&state, "successful-request", &hash, Some(false)).await.unwrap());
+
+            // 成功会话继续占用证书。单独删除测试夹具可验证另一笔未明会话也会保护同一证书。
+            state.db.with_client(|conn| {
+                conn.execute("DELETE FROM signing WHERE request_id='successful-request'", &[])
+                    .map_err(|error| error.to_string())?;
+                Ok(())
+            }).unwrap();
+            assert!(recover_session_with_finalized_fixture(&state, &session.request_id, &hash, Some(false)).await.unwrap());
+            assert!(!recover_session_with_finalized_fixture(&state, &session.request_id, &hash, Some(false)).await.unwrap());
+            assert_eq!(state.db.with_client(|conn| documents::institution::prune_trade_name_proofs(conn)
+                .map_err(|error| error.to_string())).unwrap(), 0);
+            assert!(recover_session_with_finalized_fixture(&state, "other-request", &hash, Some(false)).await.unwrap());
+            assert_eq!(state.db.with_client(|conn| documents::institution::prune_trade_name_proofs(conn)
+                .map_err(|error| error.to_string())).unwrap(), 1);
+        }
+
         #[test]
         fn module_routes_match_owner_golden() {
             let expected: serde_json::Value = serde_json::from_str(include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/routes.json"))).unwrap();

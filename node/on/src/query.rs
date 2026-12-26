@@ -608,6 +608,170 @@ pub mod chain_runtime {
         pub(crate) block_number: u32,
     }
 
+    pub enum InstitutionNameConflicts {
+        Legacy,
+        Building,
+        Checked(Vec<entitybase::institution_name::Field>),
+    }
+
+    pub fn trade_registration_supported(view: &FinalizedChainView) -> bool {
+        view.storage().pallet_name(31).ok().and_then(|name| {
+            view.metadata().pallet_by_name(&name).and_then(|pallet| pallet.storage())
+                .and_then(|storage| storage.entry_by_name("RegisteredTradeNames")).map(|_| ())
+        }).is_some()
+    }
+
+    pub async fn institution_trade_name(
+        view: &FinalizedChainView, cid: &str,
+    ) -> Result<Option<entitybase::institution_name::TradeName>, String> {
+        if !trade_registration_supported(view) {
+            return Ok(None);
+        }
+        let storage = view.storage();
+        let address = dynamic::storage(storage.pallet_name(31)?, "InstitutionTradeNames",
+            vec![dynamic::Value::from_bytes(cid.as_bytes())]);
+        storage.fetch(&address).await.map_err(|error| error.to_string())?
+            .map(|value| entitybase::institution_name::TradeName::decode_all(&mut value.encoded()))
+            .transpose().map_err(|error| error.to_string())
+    }
+
+    pub async fn registered_trade_name(
+        view: &FinalizedChainView, name: &[u8],
+    ) -> Result<Option<entitybase::institution_name::TradeProof>, String> {
+        use entitybase::institution_name::{TradeProof, normalize_trade_name, trade_name_candidates, trade_name_key};
+        let normalized = normalize_trade_name(name)?;
+        let storage = view.storage();
+        let pallet = storage.pallet_name(31)?;
+        for candidate in trade_name_candidates(&normalized) {
+            let address = dynamic::storage(pallet.clone(), "RegisteredTradeNames",
+                vec![dynamic::Value::from_bytes(trade_name_key(candidate))]);
+            if let Some(value) = storage.fetch(&address).await.map_err(|error| error.to_string())? {
+                return TradeProof::decode_all(&mut value.encoded()).map(Some).map_err(|error| error.to_string());
+            }
+        }
+        Ok(None)
+    }
+
+    pub fn registration_payment_supported(view: &FinalizedChainView) -> bool {
+        view.storage().pallet_name(30).ok().and_then(|name| {
+            view.metadata().pallet_by_name(&name).and_then(|pallet| pallet.storage())
+                .and_then(|storage| storage.entry_by_name("PublicRegistrationIndex")).map(|_| ())
+        }).is_some()
+    }
+
+    pub async fn public_registration_taken(
+        view: &FinalizedChainView, keys: &[[u8; 32]],
+    ) -> Result<bool, String> {
+        if keys.is_empty() { return Ok(false); }
+        let storage = view.storage();
+        let pallet = storage.pallet_name(30)?;
+        let progress = dynamic::storage(pallet.clone(), "PublicRegistrationIndex", Vec::<dynamic::Value>::new());
+        let ready = storage.fetch(&progress).await.map_err(|error| error.to_string())?
+            .map(|value| entitybase::institution_name::IndexProgress::<Vec<u8>>::decode_all(&mut value.encoded()))
+            .transpose().map_err(|error| error.to_string())?.is_some_and(|progress| progress.ready);
+        if !ready { return Err("公权登记索引正在初始化".into()); }
+        for key in keys {
+            let address = dynamic::storage(pallet.clone(), "PublicRegistrationKeys", vec![dynamic::Value::from_bytes(*key)]);
+            if let Some(value) = storage.fetch(&address).await.map_err(|error| error.to_string())? {
+                if u32::decode_all(&mut value.encoded()).map_err(|error| error.to_string())? != 0 {
+                    return Ok(true);
+                }
+            }
+        }
+        Ok(false)
+    }
+
+    pub async fn registered_parent_at(
+        view: &FinalizedChainView, cid: &str, private: bool,
+    ) -> Result<Option<String>, String> {
+        let storage = view.storage();
+        let pallet = storage.pallet_name(if private { 31 } else { 30 })?;
+        let address = dynamic::storage(pallet, "RegisteredParent", vec![dynamic::Value::from_bytes(cid.as_bytes())]);
+        let value = storage.fetch(&address).await.map_err(|error| error.to_string())?;
+        value.map(|value| {
+            let bytes = Vec::<u8>::decode_all(&mut value.encoded()).map_err(|error| error.to_string())?;
+            String::from_utf8(bytes).map_err(|error| error.to_string())
+        }).transpose()
+    }
+
+    pub async fn institution_name_conflicts_at(
+        names: &[(entitybase::institution_name::Field, &str)],
+        scope: entitybase::institution_name::Scope,
+        block_hash: Option<[u8; 32]>,
+    ) -> Result<InstitutionNameConflicts, String> {
+        let view = FinalizedChainView::connect_at(block_hash).await?;
+        institution_name_conflicts_in_view(&view, names, scope).await
+    }
+
+    pub async fn institution_name_conflicts_in_view(
+        view: &FinalizedChainView,
+        names: &[(entitybase::institution_name::Field, &str)],
+        scope: entitybase::institution_name::Scope,
+    ) -> Result<InstitutionNameConflicts, String> {
+        use entitybase::institution_name::{IndexProgress, conflict_keys};
+        let storage = view.storage();
+        let pallets = [storage.pallet_name(30)?, storage.pallet_name(31)?];
+        let metadata = view.metadata();
+        let mut all_ready = true;
+        for pallet in &pallets {
+            if metadata
+                .pallet_by_name(pallet)
+                .and_then(|pallet| pallet.storage())
+                .and_then(|storage| storage.entry_by_name("InstitutionNameIndex"))
+                .is_none()
+            {
+                return Ok(InstitutionNameConflicts::Legacy);
+            }
+            let address = dynamic::storage(
+                pallet.clone(),
+                "InstitutionNameIndex",
+                Vec::<dynamic::Value>::new(),
+            );
+            let progress = storage
+                .fetch(&address)
+                .await
+                .map_err(|error| error.to_string())?;
+            all_ready &= progress
+                .as_ref()
+                .map(|value| {
+                    IndexProgress::<Vec<u8>>::decode_all(&mut value.encoded())
+                        .map(|progress| progress.ready)
+                })
+                .transpose()
+                .map_err(|error| error.to_string())?
+                .unwrap_or(false);
+        }
+        if !all_ready {
+            return Ok(InstitutionNameConflicts::Building);
+        }
+        let mut conflicts = Vec::new();
+        for &(field, name) in names {
+            'keys: for key in conflict_keys(field, name, scope).into_iter().flatten() {
+                for pallet in &pallets {
+                    let address = dynamic::storage(
+                        pallet.clone(),
+                        "InstitutionNameCounts",
+                        vec![dynamic::Value::from_bytes(key)],
+                    );
+                    let exists = storage
+                        .fetch(&address)
+                        .await
+                        .map_err(|error| error.to_string())?
+                        .as_ref()
+                        .map(|value| u32::decode_all(&mut value.encoded()).map(|count| count != 0))
+                        .transpose()
+                        .map_err(|error| error.to_string())?
+                        .unwrap_or(false);
+                    if exists {
+                        conflicts.push(field);
+                        break 'keys;
+                    }
+                }
+            }
+        }
+        Ok(InstitutionNameConflicts::Checked(conflicts))
+    }
+
     /// 固定区块的存储与实际执行元数据必须同行，禁止用候选模块名定位运行链。 / The storage of the fixed block must be accompanied by the actual execution metadata, and it is forbidden to locate the running chain with the candidate module name.
     pub struct ChainStorage {
         storage: subxt::storage::Storage<PolkadotConfig, OnlineClient<PolkadotConfig>>,

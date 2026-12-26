@@ -37,22 +37,3 @@ pub struct InstitutionDetail {
     pub created_at: u64,
     pub account_count: u32,
 }
-
-/// 机构提案列表分页结果。 / The results of the page of the list of institutional proposals.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstitutionProposalPage {
-    pub items: Vec<InstitutionProposalItem>,
-    pub has_more: bool,
-}
-
-/// 提案列表条目。提案完整字段由 governance 模块掌握,这里只透传必需展示项。 / Proposal list items. The complete field of the proposal is controlled by the governance module, and only the necessary display items are transmitted here.
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct InstitutionProposalItem {
-    #[serde(serialize_with = "nodeclient::codec::serialize_decimal")]
-    pub proposal_id: u128,
-    pub kind_label: String,
-    pub status_label: String,
-    pub summary: String,
-}

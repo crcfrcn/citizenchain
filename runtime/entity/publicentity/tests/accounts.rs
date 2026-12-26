@@ -6,6 +6,8 @@ use frame_support::{assert_noop, assert_ok};
 pub(super) fn register(cid: &pallet::CidNumberOf<Test>) -> sp_runtime::DispatchResult {
     let person_cid = fixture_person(&admin(9), "CTZN").to_vec();
     let payload = entitybase::registration::NewInstitutionRegistration {
+        trade_name: None,
+        payment: None,
         initial: entitybase::registration::InitialInstitutionRoles {
             system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),

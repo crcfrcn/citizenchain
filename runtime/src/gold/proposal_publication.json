@@ -1,0 +1,18 @@
+{
+  "proposal_id": "0",
+  "storage_key_hex": "0x0a075c9503b885061576e97655613a3ac037e7d5f2cc43a4e32bd62b67721ffc463be1d58a72e9618ea59884367c435800000000000000000000000000000000",
+  "cases": [
+    {
+      "state": "institution_voting",
+      "value_hex": "0x00211c000000"
+    },
+    {
+      "state": "institution_announced",
+      "value_hex": "0x00211c00000181700000"
+    },
+    {
+      "state": "citizen_referendum",
+      "value_hex": "0x01"
+    }
+  ]
+}

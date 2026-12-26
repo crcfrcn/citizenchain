@@ -69,8 +69,8 @@ type Boot = { moduleId: string; name: string; signed: boolean; workbench: string
 type Choice = { code: string; label: string };
 type Kind = Choice & { branch: boolean; chooseProfit: boolean };
 
-async function request<T>(path: string, data?: unknown): Promise<T> {
-  const response = await fetch(path, data === undefined ? {} : {
+async function request<T>(path: string, data?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, data === undefined ? { signal } : {
     method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify(data),
   });
   const result = await response.json();
@@ -83,6 +83,7 @@ const query = (path: string, fields: Record<string, string>) => {
   return search ? `${path}?${search}` : path;
 };
 const registration: SelfRegistrationApi = {
+  checkTradeName: (name, signal) => request(query('/api/onapp/registration/check-trade-name', {name}), undefined, signal),
   cities: province => request(query('/api/onapp/registration/cities', {province})),
   cityRegistry: (province, city) => request(query('/api/onapp/registration/city-registry', {province,city})),
   representative: wallet => request(query('/api/onapp/registration/representative', {wallet})),

@@ -301,3 +301,198 @@ fn vote_entry_accepts_only_exact_original_vote_call() {
     assert!(crate::vote::decode_vote_call(&call).is_err());
     assert!(crate::vote::decode_vote_call(&[]).is_err());
 }
+
+fn legacy_publication_gold() -> serde_json::Value {
+    serde_json::from_str(include_str!("legacy_publication.json")).unwrap()
+}
+
+#[test]
+fn reverse_index_reads_past_the_first_thousand_raw_keys() {
+    let gold = legacy_publication_gold();
+    let first_count = gold["reverse_index_first_page"].as_u64().unwrap();
+    let later_id = gold["reverse_index_later_id"].as_str().unwrap().parse::<u128>().unwrap();
+    let raw_key = |order: u128, id: u128| {
+        format!("0x{}{}", hex::encode(order.to_be_bytes()), hex::encode(id.to_le_bytes()))
+    };
+    let first: Vec<_> = (1..=first_count)
+        .map(|order| raw_key(u128::from(order), u128::from(order)))
+        .collect();
+    let last = first.last().unwrap().clone();
+    let later = raw_key(u128::from(first_count) + 1, later_id);
+    let zero = raw_key(u128::from(first_count) + 2, 0);
+    let ids = crate::query::read_proposal_index(|cursor| match cursor {
+        None => Ok(first.clone()),
+        Some(key) if key == last => Ok(vec![later.clone(), zero.clone()]),
+        Some(key) if key == zero => Ok(Vec::new()),
+        _ => panic!("unexpected storage cursor {cursor:?}"),
+    }).unwrap();
+    assert_eq!(ids.len(), first_count as usize + 2);
+    assert_eq!(&ids[ids.len() - 2..], &[later_id, 0]);
+    assert!(crate::query::read_proposal_index(|_| Ok(vec![later.clone()])).is_err());
+}
+
+#[test]
+fn finalized_list_filters_at_effective_cutoff_and_keeps_civic_handoffs() {
+    use codec::Encode;
+    use voteengine::{ProposalPublication, PROPOSAL_KIND_INTERNAL, PROPOSAL_KIND_JOINT, STAGE_REFERENDUM};
+    use crate::query::read_proposal_list_snapshot;
+
+    let gold = legacy_publication_gold();
+    let end = gold["effective_end"].as_u64().unwrap() as u32;
+    let payload = hex::decode(gold["payload_hex"].as_str().unwrap()).unwrap();
+    let mut map = std::collections::BTreeMap::new();
+    let insert = |map: &mut std::collections::BTreeMap<String, String>, id: u128, name, bytes: Vec<u8>| {
+        map.insert(nodeclient::query::map_key("VoteEngine", name, &id.to_le_bytes()), format!("0x{}", hex::encode(bytes)));
+    };
+    let cid: voteengine::CidNumber = gold["institution_cid"].as_str().unwrap().as_bytes().to_vec().try_into().unwrap();
+    for (id, kind, stage) in [(0u128, PROPOSAL_KIND_INTERNAL, 0), (1, PROPOSAL_KIND_JOINT, STAGE_REFERENDUM), (2, PROPOSAL_KIND_INTERNAL, 0)] {
+        let proposal = voteengine::Proposal::<u32, sp_runtime::AccountId32> {
+            kind, stage, status: 3, internal_code: None,
+            actor_cid_number: Some(cid.clone()), execution_account_id: None,
+            subject_cid_numbers: vec![cid.clone()].try_into().unwrap(),
+            start: 88, end: 7288,
+        };
+        insert(&mut map, id, "Proposals", proposal.encode());
+        insert(&mut map, id, "InstitutionCleanupDeadline", end.encode());
+    }
+    insert(&mut map, 0, "ProposalDisplayId", (2026u32, 0u64).encode());
+    insert(&mut map, 0, "ProposalData", payload.encode());
+    insert(&mut map, 0, "ProposalPublications", ProposalPublication::<u32>::Institution {
+        last_vote_end: 7288, announcement_end: Some(gold["provisional_end"].as_u64().unwrap() as u32),
+    }.encode());
+    insert(&mut map, 1, "ProposalPublications", ProposalPublication::<u32>::CitizenReferendum.encode());
+
+    let read = |key: &str| Ok(map.get(key).cloned());
+    let before = read_proposal_list_snapshot([1, 0], None, end - 1, read, |_| Ok(None)).unwrap();
+    let row = &before.items[1];
+    assert_eq!(row.display_id, gold["display_id"].as_str().unwrap());
+    assert_eq!(row.announcement_end, Some(end));
+    assert_eq!(row.card.as_ref().unwrap().amount_fen.as_deref(), gold["amount_fen"].as_str());
+    assert_eq!(row.card.as_ref().unwrap().remark.as_deref(), gold["remark"].as_str());
+
+    let after = read_proposal_list_snapshot([1, 0], None, end, read, |_| Ok(None)).unwrap();
+    assert_eq!(after.items.iter().map(|item| item.proposal_id).collect::<Vec<_>>(), [1]);
+    assert_eq!(after.items[0].announcement_end, None);
+
+    let skipped = read_proposal_list_snapshot([2], Some(1), end, read, |_| Ok(None)).unwrap();
+    assert!(skipped.items.is_empty());
+    assert!(skipped.has_more);
+    assert_eq!(skipped.next_start_id.as_deref(), Some("1"));
+    let deleted = read_proposal_list_snapshot([3], None, end + 1, read, |_| Ok(None)).unwrap();
+    assert!(deleted.items.is_empty());
+
+    let legacy = |key: &str| {
+        let storage_key = |table| nodeclient::query::map_key("VoteEngine", table, &0u128.to_le_bytes());
+        if key == storage_key("PendingProposalCleanups") {
+            Ok(Some("0x00".into()))
+        } else if key == storage_key("InstitutionCleanupDeadline")
+            || key == storage_key("ProposalPublications")
+        {
+            Ok(None)
+        } else {
+            read(key)
+        }
+    };
+    let legacy_cleanup = read_proposal_list_snapshot([0], None, end, legacy, |_| Ok(None)).unwrap();
+    assert!(legacy_cleanup.items.is_empty());
+
+    let raw_task = hex::decode(gold["legacy_schedule_value_hex"].as_str().unwrap()).unwrap();
+    let task = <voteengine::ScheduledCleanup<u32> as codec::DecodeAll>::decode_all(&mut raw_task.as_slice()).unwrap();
+    assert_eq!(task.proposal_id, 0);
+    assert_eq!(task.cleanup_at, end);
+    let unmigrated = |key: &str| {
+        if key == nodeclient::query::map_key("VoteEngine", "PendingProposalCleanups", &0u128.to_le_bytes()) {
+            Ok(None)
+        } else {
+            legacy(key)
+        }
+    };
+    let queued = |id| {
+        assert_eq!(id, task.proposal_id, "公投须绕过旧机构截止读取");
+        Ok(Some(task.cleanup_at))
+    };
+    let before = read_proposal_list_snapshot([1, 0], None, end - 1, unmigrated, queued).unwrap();
+    assert_eq!(before.items[1].announcement_end, Some(end));
+    let after = read_proposal_list_snapshot([1, 0], None, end, unmigrated, queued).unwrap();
+    assert_eq!(after.items.iter().map(|row| row.proposal_id).collect::<Vec<_>>(), [1]);
+}
+
+#[test]
+fn archived_wallet_tickets_show_history_without_granting_voting_eligibility() {
+    use codec::Encode;
+    let gold = legacy_publication_gold();
+    let (mut fixture, binding) = fixture_map(0, false, true);
+    let role = voteengine::RoleSubject {
+        cid_number: binding.cid_number.as_bytes().to_vec().try_into().unwrap(),
+        role_code: binding.role_code.as_bytes().to_vec().try_into().unwrap(),
+    };
+    let count = gold["wallet_count"].as_u64().unwrap() as u8;
+    let yes = gold["yes"].as_u64().unwrap() as u8;
+    let no = gold["no"].as_u64().unwrap() as u8;
+    let accounts = (1..=count).map(|n| [n; 32]).collect::<Vec<_>>();
+    fixture.insert(
+        crate::query::historical_wallet_snapshot_key(7, &role),
+        format!("0x{}", hex::encode(accounts.encode())),
+    );
+    for n in 1..=yes + no {
+        fixture.insert(crate::tally::historical_internal_vote_key(7, &role, &[n; 32]),
+            if n <= yes { "0x01".into() } else { "0x00".into() });
+    }
+    fixture.insert(
+        nodeclient::query::map_key("InternalVote", "InternalTallies", &7u128.to_le_bytes()),
+        format!("0x{}", hex::encode((u32::from(yes), u32::from(no)).encode())),
+    );
+    let at = crate::query::read_frozen_vote_view(7, "finalized", 20, &binding.genesis_hash, |key| Ok(fixture.get(key).cloned())).unwrap();
+    let archived = &at.roles[0];
+    assert!(archived.error.is_none() && archived.historical_wallets);
+    assert!(archived.voters.iter().all(|voter| voter.person_cid.is_none()));
+    assert_eq!(archived.voters.iter().filter(|v| v.vote == Some(true)).count(), usize::from(yes));
+    assert_eq!(archived.voters.iter().filter(|v| v.vote == Some(false)).count(), usize::from(no));
+    assert_eq!(archived.voters.iter().filter(|v| v.vote.is_none()).count(), usize::from(count - yes - no));
+    assert!(crate::vote::frozen_ticket(&at, &binding).is_err());
+
+    fixture.remove(&crate::tally::historical_internal_vote_key(7, &role, &[1; 32]));
+    let partial = crate::query::read_frozen_vote_view(7, "finalized", 20, &binding.genesis_hash, |key| Ok(fixture.get(key).cloned())).unwrap();
+    assert!(partial.roles[0].voters.iter().filter(|v| v.vote.is_none()).all(|v| v.vote_error.is_some()));
+
+    let key = nodeclient::query::map_key("VoteEngine", "Proposals", &7u128.to_le_bytes());
+    let mut open = hex::decode(fixture[&key].trim_start_matches("0x")).unwrap();
+    open[2] = 0;
+    fixture.insert(key, format!("0x{}", hex::encode(open)));
+    let live = crate::query::read_frozen_vote_view(7, "finalized", 20, &binding.genesis_hash, |key| Ok(fixture.get(key).cloned())).unwrap();
+    assert!(live.roles[0].voters.is_empty());
+    assert!(live.roles[0].error.is_some());
+}
+
+#[test]
+#[ignore = "只读核对本机现有节点，需要公开 RPC 证书"]
+fn live_finalized_2026000000_restores_wallet_votes_and_transfer() {
+    let cert_file = std::env::var_os("PROPOSAL_TEST_RPC_CERT").expect("提供本机节点的公开证书");
+    let cert = hex::decode(std::fs::read_to_string(cert_file).unwrap().trim()).unwrap();
+    nodedesktop::rpc::bind_host_rpc("wss://127.0.0.1:9944", &cert).unwrap();
+
+    let gold = legacy_publication_gold();
+    let cid = gold["institution_cid"].as_str().unwrap();
+    let id = gold["proposal_id"].as_str().unwrap().parse().unwrap();
+    let list = crate::query::fetch_institution_proposal_page(cid, u128::MAX, 10).unwrap();
+    let row = list.items.iter().find(|row| row.proposal_id == id).expect("该历史提案仍在公告期");
+    assert_eq!(row.display_id, gold["display_id"].as_str().unwrap());
+    assert_eq!(row.announcement_end.map(u64::from), gold["effective_end"].as_u64());
+    assert!(crate::query::fetch_proposal_display_id(id).unwrap().is_some());
+    assert!(crate::query::fetch_proposals_by_cid(cid).unwrap().contains(&id));
+
+    let detail = crate::query::fetch_proposal_full(id).unwrap();
+    assert_eq!(detail.announcement_end, row.announcement_end);
+    assert_eq!(detail.meta.status, 3);
+    let transfer = detail.business_details.transfer_detail.unwrap();
+    assert_eq!(transfer.amount_fen, gold["amount_fen"].as_str().unwrap());
+    assert_eq!(transfer.remark, gold["remark"].as_str().unwrap());
+    let view = detail.frozen_vote_view.unwrap();
+    let role = view.roles.iter().find(|role| role.cid_number == cid && Some(role.role_code.as_str()) == gold["role_code"].as_str()).unwrap();
+    assert!(role.error.is_none() && role.historical_wallets);
+    assert_eq!(role.voters.len() as u64, gold["wallet_count"].as_u64().unwrap());
+    assert_eq!(role.voters.iter().filter(|v| v.vote == Some(true)).count() as u64, gold["yes"].as_u64().unwrap());
+    assert_eq!(role.voters.iter().filter(|v| v.vote == Some(false)).count() as u64, gold["no"].as_u64().unwrap());
+    assert!(role.voters.iter().all(|v| v.person_cid.is_none() && v.vote_error.is_none()));
+    println!("{} finalized_at={} wallets={} transfer_fen={}", row.display_id, view.block_number, role.voters.len(), transfer.amount_fen);
+}

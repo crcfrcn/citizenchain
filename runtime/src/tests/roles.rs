@@ -1089,6 +1089,29 @@ mod appointments {
         });
     }
 
+    fn authorize_registration_payment(
+        registration: &mut entitybase::registration::NewInstitutionRegistration, key: &sp_core::sr25519::Pair,
+        registrar_wallet: &AccountId, cid: &[u8], registrar: &[u8], role: &[u8], private: bool,
+    ) {
+        use entitybase::{InstitutionMultisigQuery, registration::{RegistrationPayment, RegistrationPaymentIntent}};
+        use sp_core::Pair as _;
+        let wallet = key.public().0;
+        let recipient = crate::configs::RuntimeInstitutionQuery::lookup_institution_account(
+            registrar, genesis::accounts::RESERVED_NAME_PAY,
+        ).unwrap();
+        let recipient = *recipient.as_ref();
+        let expires_at = Timestamp::get() / 1000 + 60;
+        let (_, payload) = RegistrationPaymentIntent {
+            genesis: System::block_hash(0).as_ref(), registrar_wallet: registrar_wallet.as_ref(),
+            cid: core::str::from_utf8(cid).unwrap(), registrar: core::str::from_utf8(registrar).unwrap(),
+            role, registration, wallet: &wallet, recipient: &recipient, private, expires_at,
+        }.payload().unwrap();
+        let digest = genesis::sign::signing_message(genesis::sign::OP_SIGN_ONSTATE_CONFIRM, &payload);
+        registration.payment = Some(RegistrationPayment {
+            wallet, recipient, expires_at, signature: key.sign(&digest).0.to_vec().try_into().unwrap(),
+        });
+    }
+
     #[test]
     fn federal_registration_and_protected_appointments_apply_their_own_signature_rules() {
         use entitybase::institution_governance::{
@@ -1100,6 +1123,7 @@ mod appointments {
         use sp_core::Pair as _;
 
         new_test_ext().execute_with(|| {
+            publicentity::PublicRegistrationIndex::<Runtime>::mutate(|progress| progress.ready = true);
             publicentity::InstitutionNameIndex::<Runtime>::mutate(|progress| progress.ready = true);
             privateentity::InstitutionNameIndex::<Runtime>::mutate(|progress| progress.ready = true);
             let (officer, wallet, federal, officer_role) = setup_frg_citizen_identity_admin();
@@ -1116,6 +1140,8 @@ mod appointments {
             let municipal = test_cid_number(format!("NX013-CGOV{checksum}-000000001-2026").as_bytes());
             let cid = test_cid_number(&real_cid_number("federal-school-registration", "GUN", "0"));
             let mut registration = NewInstitutionRegistration {
+                trade_name: None,
+                payment: None,
                 names: core::array::from_fn(|_| b"Federal registration fixture".to_vec()),
                 town_code: vec![],
                 parent_cid: None,
@@ -1159,7 +1185,19 @@ mod appointments {
             assert_noop!(register(invalid), publicentity::Error::<Runtime>::FixedRoleSeatsMismatch);
             assert!(!publicentity::Institutions::<Runtime>::contains_key(&cid));
             assert!(!publicentity::InstitutionRegistrarByCid::<Runtime>::contains_key(&cid));
+            let _ = Balances::deposit_creating(&wallets[0], 2_000_000 + EXISTENTIAL_DEPOSIT);
+            authorize_registration_payment(&mut registration, &pairs[0], &wallet, &cid, &federal, &officer_role, false);
+            let recipient = AccountId::new(registration.payment.as_ref().unwrap().recipient);
+            let payer_before = Balances::free_balance(&wallets[0]);
+            let recipient_before = Balances::free_balance(&recipient);
+            let mut forged = registration.clone();
+            forged.payment.as_mut().unwrap().signature[0] ^= 1;
+            assert!(register(forged).is_err());
+            assert_eq!(Balances::free_balance(&wallets[0]), payer_before);
+            assert_eq!(Balances::free_balance(&recipient), recipient_before);
             assert_ok!(register(registration.clone()));
+            assert_eq!(Balances::free_balance(&wallets[0]), payer_before - 1_001_000);
+            assert_eq!(Balances::free_balance(&recipient), recipient_before + 1_000_000);
             registration.initial.system_administrators.clear();
             assert!(register(registration).is_err());
             assert_eq!(publicentity::InstitutionRegistrarByCid::<Runtime>::get(&cid), Some(federal.clone()));
@@ -1270,6 +1308,8 @@ mod appointments {
             let private = make_cid("NX013", "SFLP");
             let outside = make_cid("NX014", "CGOV");
             let registration = |name: &[u8]| NewInstitutionRegistration {
+                trade_name: None,
+                payment: None,
                 names: core::array::from_fn(|_| name.to_vec()), town_code: vec![], parent_cid: None,
                 representative: entitybase::LegalRepresentative {
                     family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(), person_cid: people[0].to_vec(),
@@ -1302,14 +1342,45 @@ mod appointments {
                 RuntimeOrigin::signed(wallets[3].clone()), outside.clone(), registration(b"Outside city"),
                 city.clone(), publicentity::RoleCodeOf::truncate_from(ADMIN.to_vec()),
             ), publicentity::Error::<Runtime>::RegistryAuthorityDenied);
+            publicentity::PublicRegistrationIndex::<Runtime>::mutate(|progress| progress.ready = true);
+            let _ = Balances::deposit_creating(&wallets[0], 2_000_000 + EXISTENTIAL_DEPOSIT);
+            let mut public_draft = registration(b"Municipal public institution");
+            authorize_registration_payment(&mut public_draft, &keys[0], &wallets[4], &public, &city, LR, false);
             assert_ok!(PublicEntity::register_institution(
-                RuntimeOrigin::signed(wallets[4].clone()), public.clone(), registration(b"Municipal public institution"),
+                RuntimeOrigin::signed(wallets[4].clone()), public.clone(), public_draft,
                 city.clone(), publicentity::RoleCodeOf::truncate_from(LR.to_vec()),
             ));
+            let checksum = genesis::cid::number::checksum_char_m1("NX013CGOV0000000022026", false);
+            let occupied = test_cid_number(format!("NX013-CGOV{checksum}-000000002-2026").as_bytes());
+            let mut duplicate = registration(b"Another independent name");
+            authorize_registration_payment(&mut duplicate, &keys[0], &wallets[4], &occupied, &city, LR, false);
+            let recipient = AccountId::new(duplicate.payment.as_ref().unwrap().recipient);
+            let payer_before = Balances::free_balance(&wallets[0]);
+            let recipient_before = Balances::free_balance(&recipient);
+            let _ = Balances::deposit_creating(&wallets[0], 1_001_000);
+            assert_noop!(PublicEntity::register_institution(
+                RuntimeOrigin::signed(wallets[4].clone()), occupied.clone(), duplicate,
+                city.clone(), publicentity::RoleCodeOf::truncate_from(LR.to_vec()),
+            ), publicentity::Error::<Runtime>::PublicRegistrationAlreadyExists);
+            assert_eq!(Balances::free_balance(&wallets[0]), payer_before + 1_001_000);
+            assert_eq!(Balances::free_balance(&recipient), recipient_before);
+            assert!(!publicentity::Institutions::<Runtime>::contains_key(&occupied));
+            let mut private_draft = registration(b"Municipal private institution");
+            let trade = entitybase::institution_name::TradeName::unregistered(
+                entitybase::institution_name::TradeArea::City, b"MunicipalFixture",
+            ).unwrap();
+            private_draft.names = trade.full_names(&private).unwrap();
+            private_draft.trade_name = Some(trade);
+            authorize_registration_payment(&mut private_draft, &keys[0], &wallets[3], &private, &city, ADMIN, true);
+            let recipient = AccountId::new(private_draft.payment.as_ref().unwrap().recipient);
+            let payer_before = Balances::free_balance(&wallets[0]);
+            let recipient_before = Balances::free_balance(&recipient);
             assert_ok!(PrivateEntity::register_institution(
-                RuntimeOrigin::signed(wallets[3].clone()), private.clone(), registration(b"Municipal private institution"),
+                RuntimeOrigin::signed(wallets[3].clone()), private.clone(), private_draft,
                 city.clone(), publicentity::RoleCodeOf::truncate_from(ADMIN.to_vec()),
             ));
+            assert_eq!(Balances::free_balance(&wallets[0]), payer_before - 10_010);
+            assert_eq!(Balances::free_balance(&recipient), recipient_before + 10_000);
             assert_eq!(PublicEntity::account_administrator_roster(&public).len(), 3);
             assert_eq!(PrivateEntity::account_administrator_roster(&private).len(), 3);
             assert_eq!(privateentity::InstitutionRegistrarByCid::<Runtime>::get(&private), Some(city.clone()));

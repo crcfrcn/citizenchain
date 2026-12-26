@@ -514,7 +514,11 @@ void reviewCitizenRegistration() {
 }
 
 void reviewInstitutionRegistration() {
-  test('自主注册审阅 Runtime 31:7 金标并拒绝股份公司与分支', () {
+  const schoolCids = [
+    'GD001-SUN01-376193214-2026', 'GD001-JUN01-376193214-2026',
+    'GD001-SFSC1-376193214-2026', 'GD001-JSCH1-376193214-2026',
+  ];
+  test('自主注册审阅 Runtime 31:7 金标并拒绝股份公司、分支和四类学校', () {
     final fixtures = jsonDecode(File('../../runtime/genesis/gold/call.json').readAsStringSync()) as Map;
     for (final name in ['self_registration', 'self_registration_minimum']) {
       final call = (fixtures[name] as Map)['expected_call_data_hex'] as String;
@@ -525,9 +529,13 @@ void reviewInstitutionRegistration() {
       expect(QrActions.isChainAction(0x1f07), isTrue);
       expect(decoded?.fields['cid_number'], 'GD001-SFLP3-446948617-2026');
       expect(decoded?.fields['registry_scope'], 'GD001');
+      expect(decoded?.fields['registration_total_yuan'], '100.10');
+      expect(decoded?.fields['recipient_account_id'], '0x${'32' * 32}');
+      expect(PayloadDecoder.decode('${call.substring(0, call.length - 64)}$tail',
+          expectedAction: 'self_registration', context: context), isNull);
       expect(decoded?.fields['institution_code'], 'SFLP');
       expect(decoded?.fields.containsKey('parent_cid_number'), isFalse);
-      for (final forbidden in ['GD001-UNIN5-376193214-2026', 'GD001-SFGF0-376193214-2026']) {
+      for (final forbidden in ['GD001-UNIN5-376193214-2026', 'GD001-SFGF0-376193214-2026', ...schoolCids]) {
         final altered = call.replaceFirst(hex(utf8.encode('GD001-SFLP3-446948617-2026')).substring(2), hex(utf8.encode(forbidden)).substring(2));
         expect(PayloadDecoder.decode('$altered$tail', expectedAction: 'self_registration', context: context), isNull);
       }
@@ -554,6 +562,14 @@ void reviewInstitutionRegistration() {
       expect(hex(qrSigningBytes(SignReviewRequest(action: 32, payloadBytes: bytes,
         signerAccountId: signer, expiresAt: 2000000000), accountId: signer)), golden['expected_digest_hex']);
       expect(PayloadDecoder.decode('${payload}01', expectedAction: 'self_registration_approval', context: context), isNull);
+      for (final schoolCid in schoolCids) {
+        final altered = payload.replaceFirst(
+          hex(utf8.encode('GD001-SFLP3-446948617-2026')).substring(2),
+          hex(utf8.encode(schoolCid)).substring(2),
+        );
+        expect(altered, isNot(payload));
+        expect(PayloadDecoder.decode(altered, expectedAction: 'self_registration_approval', context: context), isNull);
+      }
     }
   });
 
@@ -655,9 +671,10 @@ void reviewInstitutionRegistration() {
     final suffix = tail.map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
     final rows = (fixture['institution_registrations'] as List)
         .cast<Map<String, dynamic>>();
-    expect(rows, hasLength(2));
+    expect(rows, hasLength(3));
     for (final row in rows) {
-      final action = row['name'] as String;
+      final action = row['name'] == 'register_private_institution_registered_trade'
+          ? 'register_private_institution' : row['name'] as String;
       final call = row['expected_call_data_hex'] as String;
       final decoded = PayloadDecoder.decode(
         '$call$suffix', expectedAction: action, context: context,
@@ -669,6 +686,10 @@ void reviewInstitutionRegistration() {
         expect(decoded?.fields[field.key], field.value, reason: field.key);
       }
       expect(decoded?.fields['fee_payer_description'], isNotEmpty);
+      expect(decoded?.fields['payer_account_id'], '0x${'31' * 32}');
+      expect(decoded?.fields['recipient_account_id'], '0x${'32' * 32}');
+      expect(decoded?.fields['registration_total_yuan'],
+          action == 'register_public_institution' ? '10010.00' : '100.10');
       if (action == 'register_public_institution') {
         expect(decoded?.fields['governance_detail'], contains('Payment operator'));
         expect(decoded?.fields['governance_detail'], contains('CN220-CTZN2-198805200-2026'));

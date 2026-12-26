@@ -113,6 +113,17 @@
   },
   {
     "group": "institution",
+    "path": "/api/onstate/registry/institutions/registration/trade-name-proof",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "documents::institution::upload_trade_name_proof"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
     "path": "/api/onstate/registry/institutions/create",
     "methods": [
       "post"

@@ -26,6 +26,12 @@ pub struct Registry<AccountId> {
 pub trait BenchmarkSetup: Config {
     fn registry() -> Registry<Self::AccountId>;
 
+    fn registration_payer() -> Self::AccountId;
+    fn registration_payment(
+        registry: &Registry<Self::AccountId>, cid: &[u8],
+        registration: &entitybase::registration::NewInstitutionRegistration,
+    ) -> entitybase::registration::RegistrationPayment;
+
     fn prepare_name_index() {
         crate::InstitutionNameIndex::<Self>::put(entitybase::institution_name::IndexProgress {
             cursor: None,
@@ -329,7 +335,7 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
 ) {
     T::prepare_name_index();
     frame_system::Pallet::<T>::set_block_number(1u32.into());
-    let representative = fixture_person::<T>(account("registration-representative", 0, 0));
+    let representative = fixture_person::<T>(T::registration_payer());
     let cid: CidNumberOf<T> = genesis::cid::generator::generate_cid_number(
         genesis::cid::generator::GenerateCidNumberInput {
             public_key: "benchmark-direct-registration",
@@ -347,14 +353,28 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
     .try_into()
     .unwrap();
     let max = T::MaxAccountNameLength::get() as usize;
-    let registration = entitybase::institution_governance::NewInstitutionRegistration {
+    let mut town_code = Vec::new();
+    if !branch {
+        genesis::cid::country::area::for_each_area(|area| {
+            if let genesis::cid::country::area::AreaItem::Town(town) = area {
+                if town_code.is_empty() && town.province_code.as_bytes() == registry.province
+                    && town.city_code.as_bytes() == registry.city {
+                    town_code = town.town_code.as_bytes().to_vec();
+                }
+            }
+        });
+        assert!(!town_code.is_empty(), "benchmark registry must cover a town");
+    }
+    let mut registration = entitybase::institution_governance::NewInstitutionRegistration {
+        trade_name: None,
+        payment: None,
         initial: entitybase::registration::InitialInstitutionRoles {
             system_administrators: (0..2).map(|n| fixture_person::<T>(account("registration-system-admin", n, 0)).cid_number.to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person::<T>(account("registration-payment-admin", n, 0)).cid_number.to_vec()).collect(),
             ..Default::default()
         },
         names: core::array::from_fn(|index| vec![b'a' + index as u8; max]),
-        town_code: if branch { Vec::new() } else { vec![b'T'; max] },
+        town_code,
         parent_cid: branch.then(|| direct_registration_parent::<T>(&registry, "CGOV")),
         representative: entitybase::LegalRepresentative {
             family_name: vec![b'f'; max],
@@ -362,6 +382,7 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
             person_cid: representative.cid_number.to_vec(),
         },
     };
+    registration.payment = Some(T::registration_payment(&registry, &cid, &registration));
     (registry, cid, registration)
 }
 

@@ -109,13 +109,25 @@ async fn public_host_routes_and_scope_match_golden() {
             .unwrap();
         let choices: Value = serde_json::from_slice(&body).unwrap();
         assert_eq!(choices["minimumAdministrators"], 2);
-        assert!(!choices["kinds"].as_array().unwrap().is_empty());
+        let kinds = choices["kinds"].as_array().unwrap();
+        assert!(kinds.iter().any(|kind| kind["code"] == "SFLP"));
+        for school in ["SUN", "JUN", "SFSC", "JSCH"] {
+            assert!(kinds.iter().all(|kind| kind["code"] != school));
+        }
+        let retired = app.clone().oneshot(
+            Request::get("/api/onapp/registration/check-name?name=Example&field=full&trade=true")
+                .header(header::HOST, "app.example.invalid")
+                .header(header::COOKIE, flow)
+                .body(Body::empty()).unwrap(),
+        ).await.unwrap();
+        assert_eq!(retired.status(), StatusCode::NOT_FOUND);
     }
     for (route, expected) in [
         (key("health"), StatusCode::NO_CONTENT),
         (crate::modules::CITIZENPAY_MANIFEST, StatusCode::NOT_FOUND),
         (key("workbench"), StatusCode::SEE_OTHER),
         ("/api/onapp/registration/choices", StatusCode::UNAUTHORIZED),
+        ("/api/onapp/registration/check-trade-name?name=Example", StatusCode::UNAUTHORIZED),
     ] {
         let result = app
             .clone()
@@ -352,6 +364,7 @@ async fn personal_application_serves_login_and_rejects_registration_and_staff() 
         ("/workbench", StatusCode::OK),
         ("/register", StatusCode::NOT_FOUND),
         ("/api/onapp/registration/choices", StatusCode::NOT_FOUND),
+        ("/api/onapp/registration/check-trade-name?name=Example", StatusCode::NOT_FOUND),
         ("/staff", StatusCode::NOT_FOUND),
         ("/api/onapp/staff/status", StatusCode::NOT_FOUND),
         ("/api/onstate/registry/private/sole", StatusCode::NOT_FOUND),
@@ -569,6 +582,12 @@ macro_rules! registration_tests {
                     timestamp_secs: 100,
                 })
             }
+            async fn registry_pay_account(&self, _: &Scope, _: Hash, _: &str) -> Answer<Account> {
+                Ok([90; 32])
+            }
+            async fn protected_trade_name(&self, _: &Scope, name: &str) -> Answer<Option<String>> {
+                Ok(matches!(name, "途遇" | "途遇科技").then(|| "途遇".into()))
+            }
             async fn institution_at(
                 &self,
                 _: &Scope,
@@ -779,15 +798,8 @@ macro_rules! registration_tests {
                 administrators.push(Admin { cid: citizen.clone(), wallet: "secondary".into() });
             }
             let draft = Draft {
-                names: [
-                    "测试机构",
-                    "机构",
-                    "测试机构",
-                    "机构",
-                    "Test Entity",
-                    "Entity",
-                ]
-                .map(str::to_owned),
+                trade_name: "测试机构".into(),
+                trade_area: "city".into(),
                 institution: "SFLP".into(),
                 profitable: None,
                 province: area.province_code.into(),
@@ -797,6 +809,29 @@ macro_rules! registration_tests {
                 administrators,
             };
             (ports, draft)
+        }
+
+        #[test]
+        fn trade_name_check_validates_input_and_returns_the_protected_root() {
+            let (ports, _) = fixture();
+            let scope = scope();
+            let service = SelfRegistration { ports: &ports, scope: &scope };
+            assert_eq!(execute(service.check_trade_name(" 途遇科技 ")).unwrap().as_deref(), Some("途遇"));
+            assert_eq!(execute(service.check_trade_name("其他商号")).unwrap(), None);
+            assert!(execute(service.check_trade_name(" ")).is_err());
+        }
+
+        #[test]
+        fn autonomous_registration_rejects_protected_trade_name_variants() {
+            let (ports, mut draft) = fixture();
+            let scope = scope();
+            let service = SelfRegistration { ports: &ports, scope: &scope };
+            for name in ["途遇", "途遇科技"] {
+                draft.trade_name = name.into();
+                assert!(execute(service.approval(ApprovalRequest {
+                    draft: draft.clone(), index: 0, expires_at: None, response: None,
+                })).err().unwrap().contains("受注册商号保护"));
+            }
         }
 
         #[test]
@@ -843,7 +878,7 @@ macro_rules! registration_tests {
                 ports: &ports,
                 scope: &scope,
             };
-            for blocked in ["CREG", "UNIN", "SFGF"] {
+            for blocked in ["CREG", "UNIN", "SFGF", "SUN", "JUN", "SFSC", "JSCH"] {
                 assert!(!kinds().iter().any(|kind| kind.choice.code == blocked));
                 let mut invalid = draft.clone();
                 invalid.institution = blocked.into();
@@ -971,6 +1006,47 @@ macro_rules! registration_tests {
                 }
             );
             assert_eq!(ports.store.lock().unwrap().broadcasts, 1);
+        }
+
+        #[test]
+        fn stops_new_school_submissions_but_recovers_historical_school_receipts() {
+            let (ports, draft) = fixture();
+            let scope = scope();
+            let service = SelfRegistration { ports: &ports, scope: &scope };
+            let area = city_area(format!("{}{}", draft.province, draft.city).as_bytes()).unwrap();
+            let prepared = execute(service.prepare(request(draft))).unwrap();
+            let id = &prepared.request_id;
+            for school in ["SUN", "JUN", "SFSC", "JSCH"] {
+                let institution_cid = cid(school, "historical-school", &area);
+                ports.store.lock().unwrap().sessions.get_mut(id).unwrap().1.institution_cid = institution_cid;
+                assert_eq!(execute(service.submit(id, "isolated-valid-signature")).unwrap_err(), "该机构类型须由注册局办理");
+            }
+            let stored = execute(service.load(id)).unwrap();
+            let expected = RegistrationState {
+                institution_cid: stored.institution_cid,
+                registrar_cid: stored.registrar_cid,
+                parent_cid: None,
+            };
+            {
+                let mut store = ports.store.lock().unwrap();
+                store.sessions.get_mut(id).unwrap().1.submission = Some(Submission {
+                    hash: TX_HASH, from: execute(ports.finalized_head(&scope)).unwrap(), pool_rejection: None,
+                });
+                store.outcome = Some(ChainStatus::Finalized {
+                    block_hash: BLOCK_HASH,
+                    system_success: true,
+                    event: Some(RegistrationEvent { state: expected.clone(), submitter: SECONDARY }),
+                });
+                store.registration = Some(expected.clone());
+            }
+            assert_eq!(execute(service.submit(id, "")).unwrap(), Status::Finalized {
+                receipt: Receipt {
+                    institution_cid: expected.institution_cid,
+                    tx_hash: hash_text(TX_HASH),
+                    finalized_block_hash: hash_text(BLOCK_HASH),
+                },
+            });
+            assert_eq!(ports.store.lock().unwrap().broadcasts, 0);
         }
 
         #[test]

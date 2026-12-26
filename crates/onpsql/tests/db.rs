@@ -123,7 +123,9 @@ fn module_table_golden() {
         assert!(actual.contains(&"signing") && actual.contains(&"credential"));
         assert!(!actual.contains(&"passport") && !actual.contains(&"payreceipt"));
     }
-    assert_eq!(names(Registry).len(), 30);
+    assert_eq!(names(Registry).len(), 31);
+    assert!(names(Registry).contains(&"tradeproof"));
+    assert!(!names(Private).contains(&"tradeproof"));
     let mut expected = names(Public);
     expected.push("appointment");
     assert_eq!(names(Courtyard), expected);
@@ -295,7 +297,7 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
             conn.batch_execute("BEGIN READ ONLY").map_err(|e| e.to_string())?;
             Db::init_current_schema(conn)?;
             conn.batch_execute("ROLLBACK").map_err(|e| e.to_string())?;
-            assert_eq!(Db::inspect_schema(conn)?.get::<_,String>(0), "fixture:2");
+            assert_eq!(Db::inspect_schema(conn)?.get::<_,String>(0), "fixture:4");
             // 直接核对PostgreSQL目录，覆盖逻辑表、列、显式索引和全部省分区。 / Check the PostgreSQL directory directly, covering logical tables, columns, explicit indexes and all provincial partitions.
             let counts = conn.query_one(
                 "SELECT
@@ -306,7 +308,7 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
             (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                 &[],
             ).map_err(|e| e.to_string())?;
-            for (index,expected) in [33_i64,243,52,7,301].into_iter().enumerate() {
+            for (index,expected) in [34_i64,254,52,7,301].into_iter().enumerate() {
                 assert_eq!(counts.get::<_,i64>(index),expected);
             }
             for table in ["admin","member","replay","request","nonce","private"] {
@@ -339,13 +341,17 @@ fn old_photo_address_is_converted_atomically_without_changing_contents() {
                 conn.execute("INSERT INTO photo(file_path,file_name,mime_type,file_data,uploader_account)
                     VALUES($1,'fixture.png','image/png',$2,'fixture')", &[&path, &photo]).map_err(|e| e.to_string())?;
             }
+            let registry_schema = matches!(module, None | Some(Application::Registry));
+            if registry_schema {
+                conn.batch_execute("DROP TABLE tradeproof").map_err(|error| error.to_string())?;
+            }
             let stamp = format!("{}:1", module.map_or("fixture", |app| app.module()));
             let comment: String = conn.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)", &[&stamp])
                 .map_err(|e| e.to_string())?.get(0);
             conn.batch_execute(&comment).map_err(|e| e.to_string())?;
             Db::init_module(conn, module)?;
             Db::init_module(conn, module)?;
-            assert!(Db::ready_at(conn, module, 2)?);
+            assert!(Db::ready_at(conn, module, if registry_schema { 4 } else { 2 })?);
             let rows = conn.query("SELECT file_path,file_data FROM photo ORDER BY file_path", &[]).map_err(|e| e.to_string())?;
             assert_eq!(rows.len(), 2);
             for (row, path) in rows.iter().zip([new, current]) {
@@ -355,6 +361,50 @@ fn old_photo_address_is_converted_atomically_without_changing_contents() {
             Ok(())
         }).unwrap();
     }
+}
+
+#[test]
+#[ignore = "需要独占的 PostgreSQL 测试库"]
+fn trade_name_proof_upgrade_preserves_existing_registry_archives() {
+    use crate::institution::Application::Registry;
+    let sandbox = schema_fixture(false);
+    sandbox.db.with_client(|conn| {
+        Db::init_module(conn, Some(Registry))?;
+        conn.batch_execute("DROP TABLE tradeproof").map_err(|e| e.to_string())?;
+        let stamp: String = conn.query_one(
+            "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'registry:2')", &[],
+        ).map_err(|e| e.to_string())?.get(0);
+        conn.batch_execute(&stamp).map_err(|e| e.to_string())?;
+        let bytes: &[u8] = b"old fixture";
+        conn.execute("INSERT INTO photo(file_path,file_name,mime_type,file_data,uploader_account)
+            VALUES('fixture','fixture.png','image/png',$1,'fixture')", &[&bytes]).map_err(|e| e.to_string())?;
+        Db::init_module(conn, Some(Registry))?;
+        assert!(Db::ready_at(conn, Some(Registry), 4)?);
+        conn.batch_execute("ALTER TABLE tradeproof ADD COLUMN reviewed_at TIMESTAMPTZ")
+            .map_err(|e| e.to_string())?;
+        let stamp: String = conn.query_one(
+            "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'registry:3')", &[],
+        ).map_err(|e| e.to_string())?.get(0);
+        conn.batch_execute(&stamp).map_err(|e| e.to_string())?;
+        conn.execute("INSERT INTO tradeproof(proof_id,registry_cid,uploader_account,trade_name,holder_hash,
+            file_digest,file_name,file_data,target_cid,institution_cid,reviewed_at)
+            VALUES('proof','registry','officer','商号',$1,$1,'fixture.pdf',$2,'institution','institution',now())",
+            &[&&[0u8; 32][..], &bytes]).map_err(|e| e.to_string())?;
+        Db::init_module(conn, Some(Registry))?;
+        assert!(Db::ready_at(conn, Some(Registry), 4)?);
+        let archived: Vec<u8> = conn.query_one("SELECT file_data FROM tradeproof WHERE institution_cid='institution'", &[])
+            .map_err(|e| e.to_string())?.get(0);
+        assert_eq!(archived, bytes);
+        let review_column: bool = conn.query_one(
+            "SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema()
+             AND table_name='tradeproof' AND column_name='reviewed_at')", &[],
+        ).map_err(|e| e.to_string())?.get(0);
+        assert!(!review_column);
+        let actual: Vec<u8> = conn.query_one("SELECT file_data FROM photo WHERE file_path='fixture'", &[])
+            .map_err(|e| e.to_string())?.get(0);
+        assert_eq!(actual, bytes);
+        Ok(())
+    }).unwrap();
 }
 
 #[test]

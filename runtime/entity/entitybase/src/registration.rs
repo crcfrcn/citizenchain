@@ -46,6 +46,19 @@ pub trait RegistryAuthority<AccountId> {
         frame_support::weights::Weight::zero()
     }
 
+    fn settle_registry_registration(
+        _registrar: &AccountId, _cid: &[u8], _actor: &[u8], _role: &[u8],
+        _registration: &NewInstitutionRegistration, _private: bool,
+    ) -> frame_support::dispatch::DispatchResult {
+        Err(sp_runtime::DispatchError::Other("Registration payment unavailable"))
+    }
+
+    fn settle_self_registration(
+        _payer: &AccountId, _registrar: &[u8], _recipient: &[u8; 32],
+    ) -> frame_support::dispatch::DispatchResult {
+        Err(sp_runtime::DispatchError::Other("Registration payment unavailable"))
+    }
+
     /// 岗位审批的离线签署。 / Detached role approval.
     fn verify_role_signature(_who: &AccountId, _message: &[u8; 32], _signature: &[u8]) -> bool {
         false
@@ -83,7 +96,92 @@ pub struct NewInstitutionRegistration {
     pub parent_cid: Option<Vec<u8>>,
     pub representative: crate::LegalRepresentative<Vec<u8>, Vec<u8>>,
     pub initial: InitialInstitutionRoles,
+    pub payment: Option<RegistrationPayment>,
+    pub trade_name: Option<crate::institution_name::TradeName>,
 }
+
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
+pub struct RegistrationPayment {
+    pub wallet: [u8; 32],
+    pub recipient: [u8; 32],
+    pub expires_at: u64,
+    pub signature: frame_support::BoundedVec<u8, frame_support::traits::ConstU32<8192>>,
+}
+
+pub struct RegistrationPaymentIntent<'a> {
+    pub genesis: &'a [u8],
+    pub registrar_wallet: &'a [u8; 32],
+    pub cid: &'a str,
+    pub registrar: &'a str,
+    pub role: &'a [u8],
+    pub registration: &'a NewInstitutionRegistration,
+    pub wallet: &'a [u8; 32],
+    pub recipient: &'a [u8; 32],
+    pub private: bool,
+    pub expires_at: u64,
+}
+
+// Struct serialization fixes field order across the node and Wasm builds.
+#[derive(serde::Serialize)]
+struct RegistrationPaymentReview<'a> {
+    domain: &'static str,
+    qr_proto: &'static str,
+    action_type: &'static str,
+    actor_cid_number: &'a str,
+    actor_province_name: &'static str,
+    account_id: &'a str,
+    target: &'a str,
+    before_hash: &'static str,
+    after_hash: &'a str,
+    action_id: &'a str,
+    request_hash: &'a str,
+    expires_at: u64,
+}
+
+fn payment_hex(bytes: &[u8]) -> alloc::string::String {
+    use core::fmt::Write;
+    let mut inventory = alloc::string::String::from("0x");
+    for byte in bytes {
+        let _ = write!(inventory, "{byte:02x}");
+    }
+    inventory
+}
+
+impl RegistrationPaymentIntent<'_> {
+    pub fn payload(&self) -> Result<(alloc::string::String, Vec<u8>), &'static str> {
+        use sp_runtime::traits::{BlakeTwo256, Hash};
+        let (principal, fee) = genesis::core_const::institution_registration_quote(self.private);
+        let commitment = BlakeTwo256::hash_of(&(
+            b"institution-registration-payment-v1", self.genesis, self.registrar_wallet,
+            self.cid.as_bytes(), self.registrar.as_bytes(), self.role, self.registration.draft(),
+            self.wallet, self.recipient, principal, fee, self.expires_at,
+        ));
+        let request = payment_hex(commitment.as_bytes());
+        let name = core::str::from_utf8(&self.registration.names[0]).map_err(|_| "Invalid institution name")?;
+        let target = alloc::format!(
+            "{} · {} · 收款 {} · 注册费 {}.{:02} 元 · 手续费 {}.{:02} 元 · 合计 {}.{:02} 元",
+            name, self.cid, payment_hex(self.recipient), principal / 100, principal % 100,
+            fee / 100, fee % 100, (principal + fee) / 100, (principal + fee) % 100,
+        );
+        let account_id = payment_hex(self.wallet);
+        let payload = serde_json::to_vec(&RegistrationPaymentReview {
+            domain: "onstate_admin_governance",
+            qr_proto: "QR_V1",
+            action_type: "确认担任法定代表人并支付注册费",
+            actor_cid_number: self.registrar,
+            actor_province_name: "",
+            account_id: &account_id,
+            target: &target,
+            before_hash: "",
+            after_hash: &request,
+            action_id: &request,
+            request_hash: &request,
+            expires_at: self.expires_at,
+        }).map_err(|_| "Invalid registration payment payload")?;
+        Ok((request, payload))
+    }
+}
+
 
 #[derive(Default, Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
 pub struct InitialInstitutionRoles {
@@ -106,6 +204,11 @@ impl InitialInstitutionRoles {
 }
 
 impl NewInstitutionRegistration {
+    /// 管理员仍对原登记资料编码签名，不包含法定代表人的付款回执。
+    pub fn draft(&self) -> impl Encode + '_ {
+        (&self.names, &self.town_code, &self.parent_cid, &self.representative, &self.initial, &self.trade_name)
+    }
+
     pub fn valid_scope_lengths(&self, max_name: usize, max_cid: usize) -> bool {
         self.town_code.len() <= max_name
             && self
@@ -401,7 +504,7 @@ macro_rules! impl_institution_registration {
                 )?;
                 let reference = institution_governance::registration_reference(
                     crate::MODULE_TAG,
-                    &(&cid, &actor, &role, &registration),
+                    &(&cid, &actor, &role, registration.draft()),
                 );
                 Institutions::<T>::insert(&cid, info);
                 InstitutionRegistrarByCid::<T>::insert(&cid, &actor);
@@ -433,14 +536,13 @@ macro_rules! impl_institution_registration {
                         .ok_or(Error::<T>::InvalidInstitutionCode)?;
                 Self::register_protocol_accounts(&cid, kinds, now)?;
 
-                let initial = registration.initial;
                 let mut seen = sp_std::collections::btree_set::BTreeSet::new();
-                for person in initial.system_administrators {
-                    ensure!(seen.insert(person.clone()), Error::<T>::DuplicateAssignment);
-                    Self::appoint_administrator(&cid, None, Some(person), reference, InstitutionAssignmentSource::Registry)?;
+                for person in &initial.system_administrators {
+                    ensure!(seen.insert(person), Error::<T>::DuplicateAssignment);
+                    Self::appoint_administrator(&cid, None, Some(person.clone()), reference, InstitutionAssignmentSource::Registry)?;
                 }
                 {
-                    let targets = initial.account_administrators.into_iter().map(|person_cid|
+                    let targets = initial.account_administrators.iter().cloned().map(|person_cid|
                         entitybase::InstitutionAssignmentTarget {
                             person_cid, term_start: 0, term_end: 0,
                             assignment_source: InstitutionAssignmentSource::Registry,
@@ -452,11 +554,15 @@ macro_rules! impl_institution_registration {
                 }
                 if !initial.roles.is_empty() {
                     Self::apply_role_changes(
-                        code, cid.to_vec(), initial.roles, Vec::new(), None, reference.to_vec(),
+                        code, cid.to_vec(), initial.roles.clone(), Vec::new(), None, reference.to_vec(),
                         None, Some(InstitutionAssignmentSource::Registry),
                     )?;
                     Self::ensure_configuration(&cid)?;
                 }
+
+                T::RegistryAuthority::settle_registry_registration(
+                    &registrar, &cid, &actor, &role, &registration, $private,
+                )?;
 
                 Self::deposit_event(Event::<T>::InstitutionRegistered {
                     cid_number: cid,

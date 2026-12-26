@@ -17,7 +17,7 @@ import { SafetyFundProposalPage } from "../multisig/safety";
 import { GrandpaKeyChangePage } from "../grandpa/keys";
 import { ProtocolUpgradeProposalPage } from "../upgrade/index";
 import type { RoleAccess, RoleSigner, InstitutionBalanceUpdate, InstitutionDetail } from "./council";
-import type { ProposalListItem } from "../proposal/types";
+import { FIRST_PROPOSAL_CURSOR, isAnnouncementExpired, nextProposalStart, requireCompleteProposalPage, type ProposalListItem } from "../proposal/types";
 import {roleSigners as selectedRoleSigners} from './assignments';
 // 机构详情页：机构信息 → 委员／董事入口 → 发起提案 → 提案列表（分页）。 / Organization Details Page: Organization Information → Member/Director Entrance → Initiate Proposal → Proposal List (Paging).
 // 委员／董事列表与激活在独立的AssignmentsPage，点击入口卡片右箭头进入。 / The list of members/directors and activation are in the independent AssignmentsPage. Click the right arrow of the entrance card to enter.
@@ -127,9 +127,10 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   const [detail, setDetail] = useState<InstitutionDetail | null>(() => reads.peek(detailKey) ?? null);
   const [proposals, setProposals] = useState<ProposalListItem[]>(initialPage?.items ?? []);
   const [proposalHasMore, setProposalHasMore] = useState(initialPage?.hasMore ?? false);
-  const [proposalNextStartId, setProposalNextStartId] = useState<string | null>(null);
+  const [proposalNextStartId, setProposalNextStartId] = useState<string | null>(() => initialPage ? nextProposalStart(initialPage) : null);
   const [loadingMoreProposals, setLoadingMoreProposals] = useState(false);
   const [proposalRefreshError, setProposalRefreshError] = useState<string | null>(null);
+  const [firstPageFailures, setFirstPageFailures] = useState(0);
   const proposalPageGeneration = useRef(0);
   const [roleAccess, setRoleAccess] = useState<RoleAccess[]>(() => reads.peek(accessKey) ?? []);
   const [error, setError] = useState<string | null>(null);
@@ -147,17 +148,22 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   const refreshProposals = useCallback(async (force = true) => {
     if (force) reads.invalidate(proposalKey);
     const generation = ++proposalPageGeneration.current;
-    if (force || !reads.peek(proposalKey)) setLoadingMoreProposals(true);
+    setLoadingMoreProposals(true);
     setProposalRefreshError(null);
     try {
-      const page = await reads.read(proposalKey, height, () => proposalApi.getInstitutionProposalPage(cidNumber, ((1n << 128n) - 1n).toString(), PROPOSAL_PAGE_SIZE));
+      const page = await reads.read(proposalKey, height, () => proposalApi.getInstitutionProposalPage(cidNumber, FIRST_PROPOSAL_CURSOR, PROPOSAL_PAGE_SIZE)
+        .then(requireCompleteProposalPage));
       if (generation !== proposalPageGeneration.current) return;
+      setFirstPageFailures(0);
       setProposals(page.items);
-      setProposalHasMore(page.hasMore);
-      const lastId = page.items[page.items.length - 1]?.proposalId ?? 0;
-      setProposalNextStartId(BigInt(lastId) > 0n ? (BigInt(lastId) - 1n).toString() : null);
+      const next = nextProposalStart(page);
+      setProposalHasMore(page.hasMore && next !== null);
+      setProposalNextStartId(next);
     } catch (e) {
-      if (generation === proposalPageGeneration.current) setProposalRefreshError(sanitizeError(e));
+      if (generation === proposalPageGeneration.current) {
+        setProposalRefreshError(sanitizeError(e));
+        setFirstPageFailures(failures => failures + 1);
+      }
     } finally {
       if (generation === proposalPageGeneration.current) setLoadingMoreProposals(false);
     }
@@ -182,6 +188,12 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
     void refreshProposals(false);
     return () => {cancelled = true; proposalPageGeneration.current++;};
   }, [cidNumber, reads, height, detailKey, accessKey, refreshProposals]);
+
+  useEffect(() => {
+    if (firstPageFailures === 0 || height === -2) return;
+    const timer = setTimeout(() => { void refreshProposals(false); }, 5000);
+    return () => clearTimeout(timer);
+  }, [height, firstPageFailures, refreshProposals]);
 
   // 只刷新链上金额和告警，不改现有页面结构。 / Only refresh the amount and alarm on the chain, and do not change the existing page structure.
   useEffect(() => {
@@ -217,21 +229,19 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
     if (loadingMoreProposals || proposalNextStartId == null || !proposalHasMore) return;
     const generation = proposalPageGeneration.current;
     setLoadingMoreProposals(true);
+    if (firstPageFailures === 0) setProposalRefreshError(null);
     proposalApi.getInstitutionProposalPage(cidNumber, proposalNextStartId, PROPOSAL_PAGE_SIZE)
+      .then(requireCompleteProposalPage)
       .then((page) => {
         if (generation !== proposalPageGeneration.current) return;
         setProposals(prev => [...prev, ...page.items]);
-        setProposalHasMore(page.hasMore);
-        if (page.items.length > 0) {
-          const lastId = page.items[page.items.length - 1].proposalId;
-          setProposalNextStartId(BigInt(lastId) > 0n ? (BigInt(lastId) - 1n).toString() : null);
-        } else {
-          setProposalHasMore(false);
-        }
+        const next = nextProposalStart(page);
+        setProposalHasMore(page.hasMore && next !== null);
+        setProposalNextStartId(next);
       })
-      .catch(() => { if (generation === proposalPageGeneration.current) setProposalHasMore(false); })
+      .catch(e => { if (generation === proposalPageGeneration.current) setProposalRefreshError(sanitizeError(e)); })
       .finally(() => { if (generation === proposalPageGeneration.current) setLoadingMoreProposals(false); });
-  }, [cidNumber, loadingMoreProposals, proposalNextStartId, proposalHasMore]);
+  }, [cidNumber, loadingMoreProposals, proposalNextStartId, proposalHasMore, firstPageFailures]);
 
   if (loading) {
     return <div className="governance-section"><p>{t("加载中…")}</p></div>;
@@ -323,14 +333,15 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
       )}
     </div>
   );
-  const proposalTitle = <h3>{t("提案列表")}{proposals.length > 0 ? `（${proposals.length}${proposalHasMore ? '+' : ''}）` : ''}</h3>;
+  const visibleProposals = proposals.filter(proposal => !isAnnouncementExpired(proposal.announcementEnd, height));
+  const proposalTitle = <h3>{t("提案列表")}{visibleProposals.length > 0 ? `（${visibleProposals.length}${proposalHasMore ? '+' : ''}）` : ''}</h3>;
   const proposalList = (
     <>
-      {proposals.length === 0 ? (
+      {visibleProposals.length === 0 ? (
         <p className="no-data">{t("暂无提案")}</p>
       ) : (
         <div className="proposal-list">
-          {proposals.map((item) => (
+          {visibleProposals.map((item) => (
             <div
               key={item.proposalId}
               className="proposal-card clickable"

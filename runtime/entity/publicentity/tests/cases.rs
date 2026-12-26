@@ -941,6 +941,8 @@ fn direct_registration_initializes_without_vote_and_preserves_registrar_ownershi
         let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
         let first = fixture_person(&admin(0), "CTZN").to_vec();
         let mut payload = entitybase::institution_governance::NewInstitutionRegistration {
+            trade_name: None,
+            payment: None,
             initial: entitybase::registration::InitialInstitutionRoles {
             system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
@@ -985,6 +987,31 @@ fn direct_registration_initializes_without_vote_and_preserves_registrar_ownershi
             ),
             Error::<Test>::InstitutionNameInUse
         );
+        let occupied = generated_cid("direct-registry-another-name", "CGOV");
+        let mut changed = entitybase::institution_governance::NewInstitutionRegistration {
+            trade_name: None,
+            payment: None,
+            names: core::array::from_fn(|_| b"Unique department name".to_vec()),
+            town_code: vec![], parent_cid: None,
+            representative: entitybase::LegalRepresentative {
+                family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(), person_cid: first.clone(),
+            },
+            initial: entitybase::registration::InitialInstitutionRoles {
+                system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
+                account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
+                ..Default::default()
+            },
+        };
+        let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
+        let register = |id, data| PublicEntity::register_institution(
+            RuntimeOrigin::signed(creator_account_id()), id, data, actor.clone(), role.clone(),
+        );
+        assert_noop!(register(occupied.clone(), changed.clone()), Error::<Test>::PublicRegistrationAlreadyExists);
+        assert!(!pallet::Institutions::<Test>::contains_key(&occupied));
+        changed.parent_cid = Some(cid.to_vec());
+        let branch = generated_cid("direct-registry-branch", "UNIN");
+        assert_ok!(register(branch.clone(), changed));
+        assert_eq!(pallet::RegisteredParent::<Test>::get(branch), Some(cid.clone()));
         assert_eq!(
             pallet::InstitutionRegistrarByCid::<Test>::get(&cid),
             Some(actor)
@@ -1120,4 +1147,48 @@ fn person_assignment_index_resumes_with_concurrent_membership_changes() {
         assert!(pallet::PersonAssignments::<Test>::contains_key(&second, (&cid, role)));
         assert!(!pallet::PersonAssignments::<Test>::contains_key(&person, (&cid, role)));
     });
+}
+
+
+#[test]
+fn public_school_registration_keys_allow_distinct_names_and_separate_school_codes() {
+    new_test_ext().execute_with(|| {
+        let first = generated_cid("school-first", "GUN");
+        let second = generated_cid("school-second", "GUN");
+        let primary = generated_cid("school-primary", "GSCH");
+        let names = [b"Municipal University".as_slice(), b"Local University", b"Municipal University"];
+        let renamed = [b"Industrial University".as_slice(), b"Industrial local", b"Industrial University"];
+        assert_ok!(PublicEntity::update_public_registration_keys(&first, b"", None, names));
+        assert_noop!(
+            PublicEntity::update_public_registration_keys(&second, b"", None, names),
+            Error::<Test>::PublicRegistrationAlreadyExists,
+        );
+        assert_ok!(PublicEntity::update_public_registration_keys(&second, b"", None, renamed));
+        assert_ok!(PublicEntity::update_public_registration_keys(&primary, b"", None, names));
+        assert_noop!(
+            PublicEntity::update_public_registration_keys(&first, b"", Some(names), renamed),
+            Error::<Test>::PublicRegistrationAlreadyExists,
+        );
+    });
+}
+
+
+#[test]
+fn public_town_registration_requires_a_real_town_in_the_selected_city() {
+    let mut fixture = None;
+    genesis::cid::country::area::for_each_area(|area| {
+        if let genesis::cid::country::area::AreaItem::Town(town) = area {
+            if fixture.is_none() {
+                let cid = genesis::cid::generator::generate_cid_number(genesis::cid::generator::GenerateCidNumberInput {
+                    public_key: "test-town-slot", p1: "0", province_code: town.province_code, province_name: town.province_name,
+                    city_code: town.city_code, city_name: town.city_name, year: 2026, institution: "TGOV",
+                }).unwrap();
+                fixture = Some((cid, town.town_code.as_bytes().to_vec()));
+            }
+        }
+    });
+    let (cid, town) = fixture.unwrap();
+    let names = [b"Town authority".as_slice(); 3];
+    assert!(entitybase::institution_name::public_registration_keys(cid.as_bytes(), &town, names).is_ok());
+    assert!(entitybase::institution_name::public_registration_keys(cid.as_bytes(), b"@@@", names).is_err());
 }

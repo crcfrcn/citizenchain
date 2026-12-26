@@ -285,7 +285,7 @@ pub mod pallet {
 
         /// 管理员按当前代表机构席位投票。 / The administrator votes according to the current representative seat.
         #[pallet::call_index(1)]
-        #[pallet::weight(<T as Config>::WeightInfo::cast_representative_vote().saturating_add(voteengine::Pallet::<T>::frozen_vote_weight()))]
+        #[pallet::weight(<T as Config>::WeightInfo::cast_representative_vote().saturating_add(voteengine::Pallet::<T>::frozen_vote_weight()).saturating_add(voteengine::Pallet::<T>::institution_cleanup_schedule_weight()))]
         pub fn cast_representative_vote(
             origin: OriginFor<T>,
             proposal_id: u128,
@@ -315,7 +315,7 @@ pub mod pallet {
             <T as Config>::WeightInfo::executive_sign().saturating_add(T::DbWeight::get().reads(12)).max(
                 Weight::from_parts(38_000_000, 67_187)
                     .saturating_add(T::DbWeight::get().reads_writes(7, 5))
-            ).saturating_add(voteengine::Pallet::<T>::frozen_vote_weight().saturating_mul(1))
+            ).saturating_add(voteengine::Pallet::<T>::frozen_vote_weight().saturating_mul(1)).saturating_add(voteengine::Pallet::<T>::institution_cleanup_schedule_weight())
         )]
         pub fn executive_sign(
             origin: OriginFor<T>,
@@ -333,8 +333,8 @@ pub mod pallet {
             <T as Config>::WeightInfo::override_sign().max(
                 Weight::from_parts(45_000_000, 67_187)
                     .saturating_add(T::DbWeight::get().reads_writes(10, 2))
-            ).saturating_add(voteengine::Pallet::<T>::frozen_vote_weight().saturating_mul(3)
-            )
+            ).saturating_add(voteengine::Pallet::<T>::frozen_vote_weight().saturating_mul(3))
+                .saturating_add(voteengine::Pallet::<T>::institution_cleanup_schedule_weight())
         )]
         pub fn override_sign(
             origin: OriginFor<T>,
@@ -351,7 +351,7 @@ pub mod pallet {
             <T as Config>::WeightInfo::guard_vote().max(
                 Weight::from_parts(35_000_000, 30_000)
                     .saturating_add(T::DbWeight::get().reads_writes(5, 1))
-            ).saturating_add(voteengine::Pallet::<T>::frozen_vote_weight().saturating_mul(1))
+            ).saturating_add(voteengine::Pallet::<T>::frozen_vote_weight().saturating_mul(1)).saturating_add(voteengine::Pallet::<T>::institution_cleanup_schedule_weight())
         )]
         pub fn guard_vote(origin: OriginFor<T>, proposal_id: u128, approve: bool,
         ) -> DispatchResult {

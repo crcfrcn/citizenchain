@@ -2,7 +2,6 @@
 
 use crate::types::AccountWithBalance;
 use crate::types::InstitutionDetail;
-use crate::types::InstitutionProposalPage;
 use codec::DecodeAll;
 use codec::Encode;
 use nodedesktop::constants::RPC_RESPONSE_LIMIT_SMALL;
@@ -348,22 +347,6 @@ fn decode_account_name_from_key(full_key_hex: &str, cid_prefix_hex: &str) -> Opt
     String::from_utf8(after_bytes[consumed..consumed + len].to_vec()).ok()
 }
 
-/// 机构提案列表分页。 / Paging of the list of institutional proposals.
-///
-/// 当前阶段返回空列表占位。提案存储在 `voteengine::Proposals[id]`, / At the current stage, return the empty list to occupy the place. The proposal is stored in `voteengine::Proposals[id]`,
-/// 按 cid_number 过滤需要扫描全表 + 对照 ProposalMeta.actor_cid_number， / Filter by cid_number to scan the full table + compare ProposalMeta.actor_cid_number,
-///
-/// 前端 UI 展示"暂无提案"行兜底,未来填充时无需改 UI 结构。 / The frontend falls back to a No proposals yet row, so populating the data later requires no UI structural change.
-pub(crate) fn fetch_institution_proposals(
-    _cid_number: &str,
-    _start_id: u128,
-    _page_size: u32,
-) -> Result<InstitutionProposalPage, String> {
-    Ok(InstitutionProposalPage {
-        items: Vec::new(),
-        has_more: false,
-    })
-}
 #[cfg(test)]
 #[path = "../tests/chain.rs"]
 mod tests;

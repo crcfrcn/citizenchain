@@ -196,6 +196,7 @@ pub(crate) fn router(state: App) -> Router {
         )
         .route("/api/onapp/host/boot", get(boot))
         .route("/api/onapp/host/logout", post(logout))
+        .route("/api/onapp/registration/check-trade-name", get(check_trade_name))
         .route("/api/onapp/registration/cities", get(cities))
         .route("/api/onapp/registration/choices", get(choices))
         .route("/api/onapp/registration/city-registry", get(registry))
@@ -412,14 +413,14 @@ async fn registry(
     State(app): State<App>,
     headers: HeaderMap,
     Query(input): Query<City>,
-) -> Http<Json<self_registration::Institution>> {
+) -> Http<Json<serde_json::Value>> {
     let scope = scope(&app, &headers)?;
     Ok(Json(
         (self_registration::SelfRegistration {
             ports: &app.auth,
             scope: &scope,
         })
-        .city_registry(&input.province, &input.city)
+        .city_registration_quote(&input.province, &input.city)
         .await
         .map_err(invalid)?,
     ))
@@ -457,6 +458,26 @@ async fn administrator(
         .await
         .map_err(invalid)?,
     ))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct TradeNameQuery {
+    name: String,
+}
+
+async fn check_trade_name(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Query(input): Query<TradeNameQuery>,
+) -> Http<Json<serde_json::Value>> {
+    let scope = scope(&app, &headers)?;
+    let service = self_registration::SelfRegistration { ports: &app.auth, scope: &scope };
+    let root = service.check_trade_name(&input.name).await.map_err(invalid)?;
+    Ok(Json(match root {
+        Some(root) => json!({ "exists": true, "root": root }),
+        None => json!({ "exists": false }),
+    }))
 }
 
 async fn approval(

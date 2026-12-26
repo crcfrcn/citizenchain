@@ -24,6 +24,12 @@ macro_rules! registry_orgs_tests {
                 "b": {"u": envelope["b"]["u"], "s": envelope["b"]["d"]},
             }).to_string();
             assert!(verify_registration_reply(id, &signer, expires, payload, &response).is_ok());
+            assert!(require_representative_approval(id, &signer, expires, payload, None).is_err());
+            assert!(require_representative_approval(id, &signer, expires, payload, Some("")).is_err());
+            assert!(require_representative_approval(id, &signer, expires, payload, Some(&response)).is_ok());
+            assert!(require_representative_approval("administrator-seat", &signer, expires, payload, Some(&response)).is_err());
+            assert!(require_representative_approval(id, &signer, expires, b"another registration", Some(&response)).is_err());
+
             assert!(verify_registration_reply("different-request", &signer, expires, payload, &response).is_err());
             assert!(verify_registration_reply(id, &signer, expires + 1, payload, &response).is_err());
             assert!(verify_registration_reply(id, &signer, expires, b"another registration", &response).is_err());
@@ -53,6 +59,17 @@ macro_rules! registry_orgs_tests {
         // 验证机构登记范围预检使用机构辖区且拒绝退役名单字段。 / Verify the registration scope of the institution, pre-check the jurisdiction of the institution and refuse to retire the list field.
 
         use super::*;
+
+        #[test]
+        fn church_schools_keep_their_distinct_private_education_codes() {
+            for institution in ["JUN", "JSCH"] {
+                let (code, is_private) = registration_kind(institution, None).unwrap();
+                assert!(is_private);
+                assert!(genesis::cid::code::is_education_institution_code(&code));
+                assert_eq!(genesis::cid::code::institution_code_text(&code), Some(institution));
+                assert_eq!(nodeon::institutions::Institution::subject_property_for_code(institution).unwrap(), "S");
+            }
+        }
 
         #[test]
         fn scope_precheck_keeps_location_and_rejects_retired_admin_fields() {

@@ -172,6 +172,7 @@ export interface PageResult<T> {
 export interface InstitutionDetail {
   institution: Institution;
   canUpdateNames?: boolean;
+  structuredTradeName?: boolean;
   accounts: InstitutionAccount[];
   /** 创建该机构的登录管理员姓、名；页面只在展示时合并。 / Create the surname and first name of the login administrator of the institution; the page is only merged when displayed. */
   creatorFamilyName?: string | null;

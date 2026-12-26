@@ -76,6 +76,86 @@ fn terminal_state_cannot_be_reopened_or_executed_again() {
 }
 
 #[test]
+fn announcement_uses_the_later_of_the_vote_window_and_execution() {
+    ext().execute_with(|| {
+        let retention = crate::cleanup::retention_blocks::<Test>();
+        assert_eq!(retention, 21_600);
+
+        for (id, pass_at, execute_at, announcement_start) in [(1, 2, 3, 10), (2, 6, 12, 12)] {
+            seed(id, 10);
+            Proposals::<Test>::mutate(id, |proposal| {
+                proposal.as_mut().unwrap().actor_cid_number = Some(b"institution".to_vec().try_into().unwrap());
+            });
+            VoteEngine::begin_institution_publication(id, 10);
+            System::set_block_number(pass_at);
+            assert_ok!(VoteEngine::set_status_and_emit(id, STATUS_PASSED));
+            assert_eq!(VoteEngine::proposal_publication(id), Some(ProposalPublication::Institution {
+                last_vote_end: 10, announcement_end: None,
+            }));
+            System::set_block_number(execute_at);
+            VoteEngine::process_pending_proposal_executions(execute_at, ExecutionBudget::get());
+            assert_eq!(Proposals::<Test>::get(id).unwrap().status, STATUS_EXECUTED);
+            assert_eq!(VoteEngine::proposal_publication(id), Some(ProposalPublication::Institution {
+                last_vote_end: 10, announcement_end: Some(announcement_start + retention),
+            }));
+            assert_eq!(VoteEngine::institution_cleanup_deadline(id), Some(announcement_start + retention));
+            assert_eq!(ScheduledCleanupTail::<Test>::get(), 0);
+            VoteEngine::update_institution_vote_end(id, 20);
+            assert_eq!(VoteEngine::proposal_publication(id), Some(ProposalPublication::Institution {
+                last_vote_end: 10, announcement_end: Some(announcement_start + retention),
+            }));
+        }
+        assert!(!PendingProposalCleanups::<Test>::contains_key(1));
+        assert!(!PendingProposalCleanups::<Test>::contains_key(2));
+    });
+}
+
+#[test]
+fn handoff_stays_with_citizen_referendum_after_a_later_institutional_stage() {
+    ext().execute_with(|| {
+        let id = 1;
+        seed(id, 10);
+        VoteEngine::begin_institution_publication(id, 10);
+        VoteEngine::hand_off_publication_to_referendum(id);
+        Proposals::<Test>::mutate(id, |proposal| {
+            let proposal = proposal.as_mut().unwrap();
+            proposal.kind = PROPOSAL_KIND_LEGISLATION;
+            proposal.stage = STAGE_LEG_CONSTITUTION_GUARD;
+        });
+        VoteEngine::begin_institution_publication(id, 21);
+        VoteEngine::update_institution_vote_end(id, 22);
+        VoteEngine::record_institution_announcement(id, 30);
+        assert_eq!(VoteEngine::proposal_publication(id), Some(ProposalPublication::CitizenReferendum));
+    });
+}
+
+#[test]
+fn legacy_institution_proposals_get_the_original_deadline_when_they_end() {
+    ext().execute_with(|| {
+        seed(1, 10);
+        Proposals::<Test>::mutate(1, |proposal| {
+            proposal.as_mut().unwrap().actor_cid_number =
+                Some(b"institution".to_vec().try_into().unwrap());
+        });
+        VoteEngine::start_institution_cleanup_migration();
+        VoteEngine::update_institution_vote_end(1, 30);
+        System::set_block_number(12);
+        assert_ok!(VoteEngine::set_status_and_emit(1, STATUS_REJECTED));
+        let due = 12 + crate::cleanup::retention_blocks::<Test>();
+        assert!(VoteEngine::proposal_publication(1).is_none());
+        assert_eq!(VoteEngine::institution_cleanup_deadline(1), Some(due));
+        assert_eq!(ScheduledCleanupTail::<Test>::get(), 0);
+        VoteEngine::process_institution_cleanups(due - 1, Weight::MAX);
+        assert!(Proposals::<Test>::contains_key(1));
+        VoteEngine::process_institution_cleanups(due, Weight::MAX);
+        assert!(!Proposals::<Test>::contains_key(1));
+
+        VoteEngine::hand_off_publication_to_referendum(2);
+        assert_eq!(VoteEngine::proposal_publication(2), Some(ProposalPublication::CitizenReferendum));
+    });
+}
+
+#[test]
 fn active_limit_releases_only_the_removed_proposal() {
     ext().execute_with(|| {
         let subject = ProposalSubject::PersonalAccount(1);
@@ -195,4 +275,25 @@ impl<T: Config> crate::Pallet<T> {
             Ok(())
         })
     }
+}
+
+#[test]
+fn institution_terminal_removes_the_actual_shifted_execution_retry_bucket() {
+    ext().execute_with(|| {
+        let id = 1u128;
+        seed(id, 10);
+        Proposals::<Test>::mutate(id, |maybe| {
+            let proposal = maybe.as_mut().unwrap();
+            proposal.actor_cid_number = Some(b"institution".to_vec().try_into().unwrap());
+            proposal.status = STATUS_PASSED;
+        });
+        VoteEngine::begin_institution_publication(id, 10);
+        assert_ok!(VoteEngine::queue_execution_retry_deadline(id, 13));
+        assert_ok!(VoteEngine::queue_execution_retry_deadline(2, 13));
+        assert_eq!(InstitutionCleanupRetryBucket::<Test>::get(id), Some(13));
+        assert_ok!(VoteEngine::set_status_and_emit(id, STATUS_EXECUTION_FAILED));
+        assert_eq!(ExecutionRetryDeadlines::<Test>::get(13), vec![2]);
+        assert!(InstitutionCleanupRetryBucket::<Test>::get(id).is_none());
+        assert_eq!(VoteEngine::institution_cleanup_deadline(id), Some(21_610));
+    });
 }

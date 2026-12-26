@@ -5,6 +5,8 @@ use super::*;
 pub(super) fn register(cid: &pallet::CidNumberOf<Test>) -> sp_runtime::DispatchResult {
     let person_cid = fixture_person(&admin(9), "CTZN").to_vec();
     let payload = entitybase::registration::NewInstitutionRegistration {
+        trade_name: None,
+        payment: None,
         initial: entitybase::registration::InitialInstitutionRoles {
             system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
@@ -19,6 +21,12 @@ pub(super) fn register(cid: &pallet::CidNumberOf<Test>) -> sp_runtime::DispatchR
             person_cid,
         },
     };
+    let mut payload = payload;
+    let trade = entitybase::institution_name::TradeName::unregistered(
+        entitybase::institution_name::TradeArea::City, b"Accountfixture",
+    ).unwrap();
+    payload.names = trade.full_names(&cid).unwrap();
+    payload.trade_name = Some(trade);
     PrivateEntity::register_institution(
         RuntimeOrigin::signed(registrar()),
         cid.clone(),
@@ -109,6 +117,20 @@ fn update_and_add_account_keep_cid_as_the_target_key() {
             &cid_number,
             pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap(),
         );
+        assert_noop!(PrivateEntity::update_institution(
+            RuntimeOrigin::signed(registrar()),
+            cid_number.clone(),
+            account_name("更新后的机构全称".as_bytes()),
+            account_name("更新简称".as_bytes()),
+            account_name("更新后的机构全称".as_bytes()),
+            account_name("更新简称".as_bytes()),
+            account_name("Updated Institution".as_bytes()),
+            account_name("Updated Inst.".as_bytes()),
+            b"GD001-FRG00-000000001-2026".to_vec(),
+            b"REGISTRY-ROLE".to_vec(),
+        ), sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"));
+        // Legacy institutions retain the existing maintenance flow.
+        pallet::InstitutionTradeNames::<Test>::remove(&cid_number);
         assert_ok!(PrivateEntity::update_institution(
             RuntimeOrigin::signed(registrar()),
             cid_number.clone(),

@@ -39,6 +39,7 @@ async-trait = "=0.1.92"
 genesis = { path = "../../runtime/genesis" }
 codec = { workspace = true, default-features = true }
 entitybase = { path = "../../runtime/entity/entitybase" }
+voteengine = { path = "../../runtime/vote/voteengine" }
 
 [dev-dependencies]
 # 仅开发测试链接所属公共辅助，正式包不启用测试特性。 / Only the development test link belongs to the public assistance, and the official package does not enable the test features.

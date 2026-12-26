@@ -89,6 +89,20 @@ pub(crate) fn institution_vote_key(
     ))
 }
 
+/// 旧版 InternalVote 以 (机构岗位、历史钱包) 为票据。仅供终态展示。
+pub(crate) fn historical_internal_vote_key(
+    pid: u128,
+    role: &voteengine::types::RoleSubject<voteengine::CidNumber, voteengine::RoleCode>,
+    wallet: &[u8; 32],
+) -> String {
+    let mut ticket = vec![1];
+    role.encode_to(&mut ticket);
+    ticket.extend(wallet);
+    nodeclient::query::double_map_key(
+        "InternalVote", "InternalVotesByTicket", &pid.to_le_bytes(), &ticket,
+    )
+}
+
 /// 输入是32字节账户ID；PQ公钥不属于票据键。机构只查询原快照，个人分支保持原键。 / The input is a 32-byte account ID; PQ public key is not a ticket key. The agency only queries the original snapshot, and the personal branch keeps the original key.
 pub(crate) fn fetch_user_vote_status(
     pid: u128,
@@ -99,6 +113,7 @@ pub(crate) fn fetch_user_vote_status(
     let wallet = nodedesktop::validation::normalize_account_id(wallet)?;
     let at = nodeclient::query::fetch_finalized_head()?;
     let meta = crate::query::fetch_proposal_meta_at(pid, &at)?.ok_or("提案不存在")?;
+    crate::query::visible_announcement_end_at(&meta, &at)?;
     let vote = match (cid, role) {
         (Some(cid), Some(role)) => {
             let view = crate::query::load_frozen_vote_view_at(pid, &at)?;

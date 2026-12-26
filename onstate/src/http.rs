@@ -1076,6 +1076,7 @@ pub mod access {
         pub documents: String,
         pub document: String,
         pub photo: String,
+        pub trade_name_proof: String,
     }
 
     pub fn registry_write_routes() -> &'static RegistryWriteRoutes {
@@ -1102,7 +1103,7 @@ pub mod access {
             };
             match method {
                 "PATCH" => matches_path(&self.institution),
-                "POST" => path == self.photo || matches_path(&self.documents),
+                "POST" => path == self.photo || path == self.trade_name_proof || matches_path(&self.documents),
                 "DELETE" => matches_path(&self.document),
                 _ => false,
             }

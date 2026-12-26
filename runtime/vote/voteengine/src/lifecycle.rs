@@ -139,7 +139,14 @@ impl<T: Config> Pallet<T> {
             Error::<T>::InvalidProposalStatus
         );
         let now = frame_system::Pallet::<T>::block_number();
-        cleanup::schedule_cleanup::<T>(proposal_id, now)?;
+        if Self::schedule_institution_terminal(proposal_id, now) {
+            Self::forget_institution_retry_bucket(proposal_id);
+            if let Some(state) = ProposalExecutionRetryStates::<T>::get(proposal_id) {
+                Self::remove_retry_bucket_reference(proposal_id, state.retry_deadline);
+            }
+        } else {
+            cleanup::schedule_cleanup::<T>(proposal_id, now)?;
+        }
         ProposalExecutionRetryStates::<T>::remove(proposal_id);
         PendingExecutionRetryExpirations::<T>::remove(proposal_id);
         PendingTerminalCleanups::<T>::remove(proposal_id);
@@ -169,10 +176,20 @@ impl<T: Config> Pallet<T> {
         proposal_id: u128,
         target: BlockNumberFor<T>,
     ) -> DispatchResult {
-        Ok(ExecutionRetryDeadlines::<T>::try_mutate(target, |ids| {
+        ExecutionRetryDeadlines::<T>::try_mutate(target, |ids| {
             ids.try_push(proposal_id)
                 .map_err(|_| Error::<T>::TooManyExecutionRetryDeadlines)
-        })?)
+        })?;
+        let publication = ProposalPublications::<T>::get(proposal_id);
+        if !matches!(publication, Some(ProposalPublication::CitizenReferendum))
+            && Proposals::<T>::get(proposal_id).is_some_and(|proposal| {
+                proposal.actor_cid_number.is_some()
+                    && is_institutional_proposal_stage(proposal.kind, proposal.stage)
+            })
+        {
+            InstitutionCleanupRetryBucket::<T>::insert(proposal_id, target);
+        }
+        Ok(())
     }
 
     pub(crate) fn reschedule_execution_retry_deadline(

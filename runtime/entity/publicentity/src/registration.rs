@@ -66,6 +66,61 @@ impl<T: Config> Pallet<T> {
             .saturating_add(Weight::from_parts(60_000_000, 18_000).saturating_mul(people))
     }
 
+    pub(crate) fn update_public_registration_keys(
+        cid: &CidNumberOf<T>, town: &[u8], old: Option<[&[u8]; 3]>, names: [&[u8]; 3],
+    ) -> DispatchResult {
+        use entitybase::institution_name::public_registration_keys;
+        let keys = public_registration_keys(cid, town, names).map_err(|_| Error::<T>::InvalidCidNumber)?;
+        if keys.is_empty() { return Ok(()); }
+        ensure!(PublicRegistrationIndex::<T>::get().ready, Error::<T>::PublicRegistrationIndexBuilding);
+        let old = match old {
+            Some(old) => public_registration_keys(cid, town, old).map_err(|_| Error::<T>::InvalidCidNumber)?,
+            None => Vec::new(),
+        };
+        for key in keys.iter().filter(|key| !old.contains(key)) {
+            ensure!(PublicRegistrationKeys::<T>::get(key) == 0, Error::<T>::PublicRegistrationAlreadyExists);
+            PublicRegistrationKeys::<T>::insert(key, 1);
+        }
+        for key in old.iter().filter(|key| !keys.contains(key)) {
+            PublicRegistrationKeys::<T>::mutate_exists(key, |count| {
+                *count = count.and_then(|value| value.checked_sub(1)).filter(|value| *value != 0);
+            });
+        }
+        Ok(())
+    }
+
+    // 独立游标补齐创世与存量。补齐前拒绝占用新的公权类型或学校名称。
+    pub(crate) fn backfill_public_registration(remaining: Weight) -> Weight {
+        let db = T::DbWeight::get();
+        let mut weight = db.reads(1);
+        if !weight.all_lte(remaining) { return Weight::zero(); }
+        let mut progress = PublicRegistrationIndex::<T>::get();
+        if progress.ready { return weight; }
+        let row = db.reads_writes(5, 4).saturating_add(Weight::from_parts(20_000_000, 32_768));
+        let mut entries = match progress.cursor.as_ref() {
+            Some(cid) => Institutions::<T>::iter_from_key(cid),
+            None => Institutions::<T>::iter(),
+        };
+        while weight.saturating_add(row).all_lte(remaining) {
+            weight = weight.saturating_add(row);
+            let Some((cid, info)) = entries.next() else {
+                progress.ready = true;
+                PublicRegistrationIndex::<T>::put(progress);
+                break;
+            };
+            if let Ok(keys) = entitybase::institution_name::public_registration_keys(
+                &cid, &info.town_code, [&info.full_name, &info.full_name_zh, &info.full_name_en],
+            ) {
+                for key in keys {
+                    PublicRegistrationKeys::<T>::mutate(key, |count| *count = count.saturating_add(1));
+                }
+            }
+            progress.cursor = Some(cid);
+            PublicRegistrationIndex::<T>::put(&progress);
+        }
+        weight
+    }
+
     /// 校验公权机构生命周期允许的机构码。 / Check the institutional code allowed by the public authority lifecycle.
     pub(crate) fn ensure_lifecycle_institution_code(
         institution_code: &InstitutionCode,

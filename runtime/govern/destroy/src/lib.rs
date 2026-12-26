@@ -135,7 +135,7 @@ pub mod pallet {
     impl<T: Config> Pallet<T> {
         /// 发起“决议销毁”内部投票提案。 / Launch the internal voting proposal of "resolution destruction".
         #[pallet::call_index(0)]
-        #[pallet::weight(<T as pallet::Config>::WeightInfo::propose_destroy())]
+        #[pallet::weight(<T as pallet::Config>::WeightInfo::propose_destroy().saturating_add(voteengine::Pallet::<T>::proposal_publication_weight()))]
         pub fn propose_destroy(
             origin: OriginFor<T>,
             actor_cid_number: CidNumber,

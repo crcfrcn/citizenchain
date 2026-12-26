@@ -339,6 +339,7 @@ impl<T: Config> Pallet<T> {
             if let Err(err) = <voteengine::Pallet<T>>::schedule_proposal_expiry(id, end) {
                 return TransactionOutcome::Rollback(Err(err));
             }
+            voteengine::Pallet::<T>::begin_institution_publication(id, end);
             <voteengine::Pallet<T>>::emit_proposal_created(
                 id,
                 PROPOSAL_KIND_LEGISLATION,
@@ -494,6 +495,7 @@ impl<T: Config> Pallet<T> {
                 {
                     return TransactionOutcome::Rollback(Err(err));
                 }
+                voteengine::Pallet::<T>::update_institution_vote_end(proposal_id, end);
                 Self::deposit_event(pallet::Event::<T>::RepresentativeBodyAdvanced {
                     proposal_id,
                     next_body: next,

@@ -39,6 +39,151 @@ pub enum Scope {
     Nationwide,
 }
 
+pub fn public_school(code: &code::InstitutionCode) -> bool {
+    matches!(code::institution_code_text(code), Some("GUN" | "GSCH"))
+}
+
+pub fn public_school_key(
+    province: [u8; 2], city: [u8; 3], code: code::InstitutionCode, field: Field, name: &str,
+) -> NameKey {
+    BlakeTwo256::hash_of(&(b"public-school", province, city, code, field.index() as u8, field.normalize(name).as_bytes())).0
+}
+
+pub fn public_registration_keys(cid: &[u8], town: &[u8], names: [&[u8]; 3]) -> Result<alloc::vec::Vec<NameKey>, &'static str> {
+    use code::AdminLevel;
+    let parts = number::parse_cid_number_parts_bytes(cid)?;
+    let code = parts.institution;
+    if !code::is_public_legal_code(&code) {
+        return Ok(alloc::vec::Vec::new());
+    }
+    let (province, city) = number::cid_scope_codes(cid)?;
+    if public_school(&code) {
+        return Field::ALL.into_iter().zip(names).filter(|(_, name)| !name.is_empty())
+            .map(|(field, name)| Ok(public_school_key(province, city, code, field, core::str::from_utf8(name).map_err(|_| "Invalid school name")?)))
+            .collect();
+    }
+    let key = match code::admin_level(&code).ok_or("Invalid public institution level")? {
+        AdminLevel::National => BlakeTwo256::hash_of(&(b"public-national", code)),
+        AdminLevel::Province => BlakeTwo256::hash_of(&(b"public-province", province, code)),
+        AdminLevel::City => BlakeTwo256::hash_of(&(b"public-city", province, city, code)),
+        AdminLevel::Town => {
+            if !genesis::cid::country::area::town_belongs_to_city(parts.r5.as_bytes(), town) {
+                return Err("Invalid town registration scope");
+            }
+            BlakeTwo256::hash_of(&(b"public-town", province, city, town, code))
+        }
+    };
+    Ok(alloc::vec![key.0])
+}
+
+/// 商号键与地域、机构类型无关。
+pub const TRADE_SUFFIXES: &[&str] = &[
+    "科技", "旅行", "旅游", "技术", "信息", "咨询", "贸易", "商贸", "网络", "文化", "教育",
+    "传媒", "物流", "酒店", "餐饮", "电子", "软件", "实业", "投资", "服务", "制造",
+];
+pub const MAX_TRADE_NAME_BYTES: usize = 96;
+pub type TradeText = frame_support::BoundedVec<u8, frame_support::traits::ConstU32<96>>;
+
+#[derive(codec::Encode, codec::Decode, codec::DecodeWithMemTracking, codec::MaxEncodedLen, scale_info::TypeInfo, Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TradeArea { ProvinceCity, Province, City }
+
+#[derive(codec::Encode, codec::Decode, codec::DecodeWithMemTracking, codec::MaxEncodedLen, scale_info::TypeInfo, Clone, Debug, PartialEq, Eq)]
+pub struct TradeProof {
+    pub root: TradeText,
+    pub holder: [u8; 32],
+    pub certificate: [u8; 32],
+    pub evidence: [u8; 32],
+}
+
+#[derive(codec::Encode, codec::Decode, codec::DecodeWithMemTracking, codec::MaxEncodedLen, scale_info::TypeInfo, Clone, Debug, PartialEq, Eq)]
+pub struct TradeName {
+    pub area: TradeArea,
+    pub name: TradeText,
+    pub proof: Option<TradeProof>,
+}
+
+pub fn normalize_trade_name(name: &[u8]) -> Result<alloc::string::String, &'static str> {
+    let name = core::str::from_utf8(name).map_err(|_| "商号编码无效")?.trim();
+    if name.is_empty() || name.len() > MAX_TRADE_NAME_BYTES {
+        return Err("商号为空或超过长度限制");
+    }
+    name.chars().map(|character| {
+        let character = match character as u32 {
+            code @ 0xff10..=0xff19 | code @ 0xff21..=0xff3a | code @ 0xff41..=0xff5a =>
+                char::from_u32(code - 0xfee0).ok_or("商号字符无效")?,
+            _ => character,
+        };
+        if character.is_ascii_alphanumeric() || matches!(character, '\u{3400}'..='\u{4dbf}' | '\u{4e00}'..='\u{9fff}') {
+            Ok(character.to_ascii_lowercase())
+        } else {
+            Err("商号只能使用汉字、英文字母和数字")
+        }
+    }).collect()
+}
+
+/// 从完整名称开始，只沿末尾行业词向前检查，优先匹配最长保护来源。
+pub fn trade_name_candidates(normalized: &str) -> alloc::vec::Vec<&str> {
+    let mut positions = [false; MAX_TRADE_NAME_BYTES + 1];
+    if normalized.len() > MAX_TRADE_NAME_BYTES { return alloc::vec::Vec::new(); }
+    positions[normalized.len()] = true;
+    let mut candidates = alloc::vec::Vec::new();
+    for end in (1..=normalized.len()).rev() {
+        if !positions[end] { continue; }
+        let prefix = &normalized[..end];
+        candidates.push(prefix);
+        for suffix in TRADE_SUFFIXES {
+            if let Some(root) = prefix.strip_suffix(suffix) { positions[root.len()] = true; }
+        }
+    }
+    candidates
+}
+
+pub fn trade_name_key(normalized: &str) -> NameKey {
+    BlakeTwo256::hash_of(&(b"private-trade-name", normalized.as_bytes())).0
+}
+
+impl TradeArea {
+    pub fn parse(value: &str) -> Result<Self, &'static str> {
+        match value {
+            "provinceCity" => Ok(Self::ProvinceCity),
+            "province" => Ok(Self::Province),
+            "city" => Ok(Self::City),
+            _ => Err("行政区名称写法无效"),
+        }
+    }
+}
+
+impl TradeName {
+    pub fn unregistered(area: TradeArea, name: &[u8]) -> Result<Self, &'static str> {
+        normalize_trade_name(name)?;
+        Ok(Self { area, name: name.to_vec().try_into().map_err(|_| "商号过长")?, proof: None })
+    }
+
+    pub fn full_names(&self, cid: &[u8]) -> Result<[alloc::vec::Vec<u8>; 6], &'static str> {
+        let full = trade_full_name(cid, self)?.into_bytes();
+        Ok(core::array::from_fn(|index| if index % 2 == 0 { full.clone() } else { self.name.to_vec() }))
+    }
+}
+
+pub fn trade_full_name(cid: &[u8], trade: &TradeName) -> Result<alloc::string::String, &'static str> {
+    normalize_trade_name(&trade.name)?;
+    let parts = number::parse_cid_number_parts_bytes(cid)?;
+    trade_full_name_at(parts.r5.as_bytes(), &parts.institution, trade)
+}
+
+pub fn trade_full_name_at(r5: &[u8], code: &code::InstitutionCode, trade: &TradeName) -> Result<alloc::string::String, &'static str> {
+    normalize_trade_name(&trade.name)?;
+    let area = genesis::cid::country::area::city_area(r5).ok_or("商号登记地无效")?;
+    let (province, city) = match trade.area {
+        TradeArea::ProvinceCity => (area.province_name, area.city_name),
+        TradeArea::Province => (area.province_name, ""),
+        TradeArea::City => ("", area.city_name),
+    };
+    let kind = code::institution_code_label(code).ok_or("机构类型无效")?;
+    let name = core::str::from_utf8(&trade.name).map_err(|_| "商号编码无效")?.trim();
+    Ok(alloc::format!("{province}{city}{name}{kind}"))
+}
+
 pub type NameKey = [u8; 32];
 
 #[derive(Encode)]
@@ -185,11 +330,13 @@ pub trait NameIndex {
             return Err(Self::BUILDING);
         }
         let scope = Scope::for_cid(cid.as_ref()).map_err(|_| Self::INVALID_CID)?;
+        let school = number::parse_cid_number_parts_bytes(cid.as_ref())
+            .ok().is_some_and(|parts| public_school(&parts.institution));
         update_names(
             old,
             new,
             scope,
-            |key| Self::Counts::get(key) != 0 || Self::Sibling::institution_name_count(key) != 0,
+            |key| !school && (Self::Counts::get(key) != 0 || Self::Sibling::institution_name_count(key) != 0),
             Self::change_name_count,
         )
         .map_err(|_| Self::CONFLICT)

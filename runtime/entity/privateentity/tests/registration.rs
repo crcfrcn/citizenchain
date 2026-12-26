@@ -1,5 +1,7 @@
 //! 登记和名称索引 / Registration and name indexing
 
+use entitybase::institution_name::{TradeArea, TradeName};
+
 use super::*;
 use voteengine::InternalVoteEngine as _;
 use frame_support::traits::GetCallName;
@@ -69,6 +71,8 @@ fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_repr
         let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
         let first = fixture_person(&admin(1), "CTZN").to_vec();
         let mut payload = entitybase::institution_governance::NewInstitutionRegistration {
+            trade_name: None,
+            payment: None,
             initial: entitybase::registration::InitialInstitutionRoles {
             system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
@@ -83,6 +87,9 @@ fn private_direct_registration_rolls_back_ownership_and_accounts_on_invalid_repr
                 person_cid: vec![0; 33],
             },
         };
+        let trade = TradeName::unregistered(TradeArea::City, b"Registryfixture").unwrap();
+        payload.names = trade.full_names(&cid).unwrap();
+        payload.trade_name = Some(trade);
         let proposal_before = VoteEngine::next_proposal_id();
         let result = PrivateEntity::register_institution(
             RuntimeOrigin::signed(registrar()),
@@ -145,6 +152,8 @@ fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
             (second.clone(), b"Second".as_slice()),
         ] {
             let registration = entitybase::institution_governance::NewInstitutionRegistration {
+                trade_name: None,
+                payment: None,
                 initial: entitybase::registration::InitialInstitutionRoles {
             system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
@@ -159,6 +168,11 @@ fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
                     person_cid: rep.clone(),
                 },
             };
+            let mut registration = registration;
+            let trade = TradeName::unregistered(TradeArea::City, name).unwrap();
+            registration.names = trade.full_names(&cid).unwrap();
+            registration.trade_name = Some(trade);
+            let legacy_cid = cid.clone();
             assert_ok!(PrivateEntity::register_institution(
                 RuntimeOrigin::signed(registrar()),
                 cid,
@@ -166,6 +180,13 @@ fn name_backfill_keeps_legacy_duplicates_reserved_until_the_last_rename() {
                 actor.clone(),
                 role.clone(),
             ));
+            pallet::InstitutionTradeNames::<Test>::remove(&legacy_cid);
+            pallet::Institutions::<Test>::mutate(&legacy_cid, |record| {
+                let record = record.as_mut().unwrap();
+                record.full_name = account_name(name);
+                record.full_name_zh = account_name(name);
+                record.full_name_en = account_name(name);
+            });
         }
         pallet::Institutions::<Test>::mutate(&second, |record| {
             record.as_mut().unwrap().full_name_en = b"FIRST".to_vec().try_into().unwrap();
@@ -209,6 +230,8 @@ fn self_registration_fixture(
 ) -> crate::self_registration::RegistrationOf<Test> {
     use crate::self_registration::{Administrator, Registration, approval_message, approval_payload};
     let mut registration: crate::self_registration::RegistrationOf<Test> = Registration {
+        trade_name: None,
+        recipient: [0; 32],
         names: [b"Self full".as_slice(), b"Self short", b"Local full", b"Local short", b"English full", b"English short"]
             .map(account_name),
         parent_cid,
@@ -223,6 +246,9 @@ fn self_registration_fixture(
             Administrator { cid, wallet, signature: Default::default() }
         }).collect::<Vec<_>>().try_into().unwrap(),
     };
+    let trade = TradeName::unregistered(TradeArea::City, b"SelfFixture").unwrap();
+    registration.names = trade.full_names(cid).unwrap().map(|name| account_name(&name));
+    registration.trade_name = Some(trade);
     let payload = approval_payload(&System::block_hash(0), cid, who, &registration);
     for (index, administrator) in registration.administrators.iter_mut().enumerate() {
         administrator.signature = approval_message(&payload, index as u32).to_vec().try_into().unwrap();
@@ -351,6 +377,46 @@ fn self_registration_rejects_public_codes_and_unattached_branches() {
 }
 
 #[test]
+fn private_and_church_schools_require_registry_registration() {
+    new_test_ext().execute_with(|| {
+        let representative = admin(1);
+        let actor = pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap();
+        let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
+        for kind in ["SUN", "JUN", "SFSC", "JSCH"] {
+            let cid = generated_cid(kind, kind);
+            enable_self_registration_city(&cid);
+            let self_registration = self_registration_fixture(&representative, &cid, None, 2);
+            frame_support::assert_noop!(
+                PrivateEntity::self_registration(RuntimeOrigin::signed(representative.clone()), cid.clone(), self_registration),
+                pallet::Error::<Test>::InvalidInstitutionCode,
+            );
+            let trade = TradeName::unregistered(TradeArea::City, kind.as_bytes()).unwrap();
+            let registration = entitybase::institution_governance::NewInstitutionRegistration {
+                names: trade.full_names(&cid).unwrap(),
+                trade_name: Some(trade),
+                payment: None,
+                initial: entitybase::registration::InitialInstitutionRoles {
+                    system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
+                    account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
+                    ..Default::default()
+                },
+                town_code: vec![],
+                parent_cid: None,
+                representative: entitybase::LegalRepresentative {
+                    family_name: b"Li".to_vec(), given_name: b"Ming".to_vec(),
+                    person_cid: fixture_person(&representative, "CTZN").to_vec(),
+                },
+            };
+            assert_ok!(PrivateEntity::register_institution(
+                RuntimeOrigin::signed(registrar()), cid.clone(), registration, actor.clone(), role.clone(),
+            ));
+            assert_eq!(pallet::InstitutionRegistrarByCid::<Test>::get(&cid), Some(actor.clone()));
+            assert!(!pallet::SelfRegistrations::<Test>::contains_key(&cid));
+        }
+    });
+}
+
+#[test]
 fn registry_stores_joint_stock_parent_atomically() {
     new_test_ext().execute_with(|| {
         let actor = pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap();
@@ -368,6 +434,8 @@ fn registry_stores_joint_stock_parent_atomically() {
             (branch.clone(), Some(company.to_vec()), "Branch"),
         ] {
             let data = entitybase::institution_governance::NewInstitutionRegistration {
+                trade_name: None,
+                payment: None,
                 initial: entitybase::registration::InitialInstitutionRoles {
                     system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
                     account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
@@ -381,10 +449,78 @@ fn registry_stores_joint_stock_parent_atomically() {
                     person_cid: fixture_person(&admin(1), "CTZN").to_vec(),
                 },
             };
+            let mut data = data;
+            let trade = TradeName::unregistered(TradeArea::City, name.as_bytes()).unwrap();
+            data.names = trade.full_names(&cid).unwrap();
+            data.trade_name = Some(trade);
             assert_ok!(PrivateEntity::register_institution(RuntimeOrigin::signed(registrar()), cid.clone(), data, actor.clone(), role.clone()));
             assert!(!pallet::SelfRegistrations::<Test>::contains_key(&cid));
             assert!(pallet::InstitutionAccounts::<Test>::contains_key(&cid,account_name(genesis::accounts::RESERVED_NAME_CLEARING)));
         }
         assert_eq!(pallet::RegisteredParent::<Test>::get(&branch), Some(company));
+    });
+}
+
+
+#[test]
+fn registered_trade_name_blocks_nonregistered_variants_and_checks_reuse_proof() {
+    use entitybase::institution_name::TradeProof;
+    new_test_ext().execute_with(|| {
+        let cid = generated_cid("trade-root", "SFLP");
+        let other = generated_cid("trade-variant", "SFLP");
+        let actor = pallet::CidNumberOf::<Test>::try_from(b"GD001-FRG00-000000001-2026".to_vec()).unwrap();
+        let role = crate::RoleCodeOf::try_from(b"REGISTRY-ROLE".to_vec()).unwrap();
+        let register = |target: &CidNumberOf<Test>, trade: TradeName| {
+            let payload = entitybase::institution_governance::NewInstitutionRegistration {
+                names: trade.full_names(target).unwrap(),
+                trade_name: Some(trade),
+                payment: None,
+                initial: entitybase::registration::InitialInstitutionRoles {
+                    system_administrators: (0..2).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
+                    account_administrators: (0..3).map(|n| fixture_person(&admin(n), "CTZN").to_vec()).collect(),
+                    ..Default::default()
+                },
+                town_code: vec![],
+                parent_cid: None,
+                representative: entitybase::LegalRepresentative {
+                    family_name: b"Li".to_vec(),
+                    given_name: b"Ming".to_vec(),
+                    person_cid: fixture_person(&admin(1), "CTZN").to_vec(),
+                },
+            };
+            PrivateEntity::register_institution(
+                RuntimeOrigin::signed(registrar()), target.clone(), payload, actor.clone(), role.clone(),
+            )
+        };
+        let mut root = TradeName::unregistered(TradeArea::City, "途遇".as_bytes()).unwrap();
+        let proof = TradeProof {
+            root: "途遇".as_bytes().to_vec().try_into().unwrap(),
+            holder: [1; 32], certificate: [2; 32], evidence: [2; 32],
+        };
+        root.proof = Some(proof.clone());
+        assert_ok!(register(&cid, root));
+        let mut variant = TradeName::unregistered(TradeArea::City, "途遇科技".as_bytes()).unwrap();
+        frame_support::assert_noop!(register(&other, variant.clone()), sp_runtime::DispatchError::Other("ProtectedTradeName"));
+
+        use crate::self_registration::{approval_message, approval_payload};
+        let who = admin(1);
+        enable_self_registration_city(&other);
+        let mut registration = self_registration_fixture(&who, &other, None, 2);
+        registration.names = variant.full_names(&other).unwrap().map(|name| account_name(&name));
+        registration.trade_name = Some(variant.clone());
+        let payload = approval_payload(&System::block_hash(0), &other, &who, &registration);
+        for (index, administrator) in registration.administrators.iter_mut().enumerate() {
+            administrator.signature = approval_message(&payload, index as u32).to_vec().try_into().unwrap();
+        }
+        frame_support::assert_noop!(
+            PrivateEntity::self_registration(RuntimeOrigin::signed(who), other.clone(), registration),
+            sp_runtime::DispatchError::Other("ProtectedTradeName"),
+        );
+
+        variant.proof = Some(TradeProof { holder: [3; 32], evidence: [4; 32], ..proof.clone() });
+        frame_support::assert_noop!(register(&other, variant.clone()), sp_runtime::DispatchError::Other("TradeNameProofMismatch"));
+        variant.proof = Some(TradeProof { evidence: [4; 32], ..proof });
+        assert_ok!(register(&other, variant.clone()));
+        assert_eq!(InstitutionTradeNames::<Test>::get(other), Some(variant));
     });
 }

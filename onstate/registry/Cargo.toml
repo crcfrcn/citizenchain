@@ -24,6 +24,7 @@ institution = "/api/onstate/registry/institutions/{cid_number}"
 documents = "/api/onstate/registry/institutions/{cid_number}/docs"
 document = "/api/onstate/registry/institutions/{cid_number}/docs/{doc_id}"
 photo = "/api/onstate/registry/institutions/legal-representative/photo"
+trade_name_proof = "/api/onstate/registry/institutions/registration/trade-name-proof"
 
 [lints]
 workspace = true

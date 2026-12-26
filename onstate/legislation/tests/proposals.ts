@@ -179,3 +179,80 @@ it('提案进度URL完整保留十进制u128字符串', async () => {
     }
   } finally { fetcher.mockRestore(); }
 });
+
+it('立法进度查询保留公告到期的 410 状态', async () => {
+  const { getProposalState } = await import('../frontend/proposals');
+  const auth = { accessToken: 'test-session' } as never;
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(
+    JSON.stringify({ code: 1005, message: '提案公告期已结束' }),
+    { status: 410 },
+  ));
+  try {
+    await expect(getProposalState(auth, '0')).rejects.toMatchObject({
+      status: 410,
+      code: 1005,
+      message: '提案公告期已结束',
+    });
+  } finally {
+    fetcher.mockRestore();
+  }
+});
+
+it('已打开的立法公告详情暂时读取失败后自动恢复，到期后停止刷新', async () => {
+  const React = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { ProposalProgressView } = await import('../frontend/laws');
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const auth = { accessToken: 'test-session' } as AdminAuth;
+  const state = {
+    proposalId: '0', kind: 2, stage: 10, status: 3, representativeRule: 0,
+    currentBody: 0, voteProcedure: 0, needsGuard: false, representativeBodies: [],
+    startBlock: 1, endBlock: 7201, announcementEnd: 21703,
+    representativeTally: { yes: 1, no: 0 }, referendumTally: { yes: 0, no: 0 },
+  };
+  const response = () => new Response(JSON.stringify({ code: 0, data: state }));
+  const fetcher = vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(response())
+    .mockRejectedValueOnce(new Error('合成连接中断'))
+    .mockResolvedValueOnce(response())
+    .mockResolvedValueOnce(new Response(JSON.stringify({ code: 1005, message: '提案公告期已结束' }), { status: 410 }));
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('matchMedia', (media: string) => ({
+    media, matches: false, addListener() {}, removeListener() {},
+    addEventListener() {}, removeEventListener() {}, dispatchEvent() { return false; },
+  }));
+  vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+  try {
+    await React.act(async () => root.render(React.createElement(ProposalProgressView, { auth })));
+    const input = container.querySelector('input')!;
+    await React.act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '0');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const query = [...container.querySelectorAll('button')].find(button => button.textContent?.includes('查询进度'))!;
+    expect(query.disabled).toBe(false);
+    await React.act(async () => query.click());
+    expect(container.textContent).toContain('公告截止区块 21703');
+
+    const advance = () => React.act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await advance();
+    expect(container.textContent).toContain('合成连接中断');
+    expect(container.textContent).not.toContain('公告截止区块 21703');
+    await advance();
+    expect(container.textContent).toContain('公告截止区块 21703');
+    expect(container.textContent).not.toContain('合成连接中断');
+    await advance();
+    expect(container.textContent).toContain('提案公告期已结束');
+    expect(container.textContent).not.toContain('公告截止区块 21703');
+    await advance();
+    expect(fetcher).toHaveBeenCalledTimes(4);
+  } finally {
+    await React.act(async () => root.unmount());
+    container.remove();
+    fetcher.mockRestore();
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  }
+});

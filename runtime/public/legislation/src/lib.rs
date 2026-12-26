@@ -645,7 +645,7 @@ pub mod pallet {
     impl<T: Config> Pallet<T> {
         /// 立法(新法):立法机构议员/委员发起,走立法投票。 / Legislation (new law): Initiated by members/members of the legislature, go through the legislative vote.
         #[pallet::call_index(0)]
-        #[pallet::weight(<T as Config>::WeightInfo::propose_enact_law().max(<T as Config>::WeightInfo::enact_text()).saturating_add(Weight::from_parts(0, chapters.encoded_size() as u64)))]
+        #[pallet::weight(<T as Config>::WeightInfo::propose_enact_law().max(<T as Config>::WeightInfo::enact_text()).saturating_add(Weight::from_parts(0, chapters.encoded_size() as u64)).saturating_add(voteengine::Pallet::<T>::proposal_publication_weight()))]
         pub fn propose_enact_law(
             origin: OriginFor<T>,
             tier: Tier,
@@ -715,7 +715,7 @@ pub mod pallet {
 
         /// 修法:针对既有法律提交新版本(整部全文快照),走立法投票。 / Law revision: Submit a new version of the existing law (full text snapshot) and vote on the legislation.
         #[pallet::call_index(1)]
-        #[pallet::weight(<T as Config>::WeightInfo::propose_amend_law().max(<T as Config>::WeightInfo::amend_text()).saturating_add(Weight::from_parts(0, chapters.encoded_size() as u64)))]
+        #[pallet::weight(<T as Config>::WeightInfo::propose_amend_law().max(<T as Config>::WeightInfo::amend_text()).saturating_add(Weight::from_parts(0, chapters.encoded_size() as u64)).saturating_add(voteengine::Pallet::<T>::proposal_publication_weight()))]
         pub fn propose_amend_law(
             origin: OriginFor<T>,
             law_id: u64,
@@ -803,7 +803,7 @@ pub mod pallet {
 
         /// 废法:废止既有法律,走立法投票。宪法不可整体废止。 / Abolition of the law: abolish the existing law and vote through legislation. The Constitution cannot be abolished as a whole.
         #[pallet::call_index(2)]
-        #[pallet::weight(<T as Config>::WeightInfo::propose_repeal_law())]
+        #[pallet::weight(<T as Config>::WeightInfo::propose_repeal_law().saturating_add(voteengine::Pallet::<T>::proposal_publication_weight()))]
         pub fn propose_repeal_law(
             origin: OriginFor<T>,
             law_id: u64,

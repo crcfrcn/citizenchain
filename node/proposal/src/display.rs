@@ -6,7 +6,6 @@ use noderesolutionissue::summary::format_issuance_summary;
 
 use nodedestroy::summary::format_destroy_summary;
 
-use crate::query::resolve_proposal_action;
 use crate::types::{FeeRateProposalDetail, ProposalAction, ProposalCardContent};
 
 use crate::types::ProposalDisplayMeta;
@@ -70,14 +69,8 @@ pub(crate) fn resolve_full_name_by_subjects(subject_cid_numbers: &[String]) -> O
     })
 }
 
-/// 一次解析业务动作，同时生成既有摘要和机构简介卡片字段。 / Analyze business actions at a time, and generate existing summary and institutional introduction card fields at the same time.
-///
-/// 与 [`fetch_proposal_full`] 共用 [`resolve_proposal_action`],保证两条路径对同一提案看到一致内容。 / Share [`resolve_proposal_action`] with [`fetch_proposal_full`] to ensure that the two paths see the same content for the same proposal.
-pub(crate) fn fetch_proposal_display(
-    proposal_id: u128,
-    meta: &ProposalMeta,
-) -> Result<ProposalDisplayInfo, String> {
-    let action = resolve_proposal_action(proposal_id, meta)?;
+/// 同块解码的业务动作同时生成摘要和列表卡片。
+pub(crate) fn proposal_display(meta: &ProposalMeta, action: ProposalAction) -> ProposalDisplayInfo {
     let card = proposal_card_content(&action);
     let (summary, status, status_label_s) = match action {
         crate::types::ProposalAction::RuntimeUpgrade(d) => (
@@ -100,22 +93,28 @@ pub(crate) fn fetch_proposal_display(
             meta.status,
             status_label(meta.status).to_string(),
         ),
+        ProposalAction::LegacyTransfer(detail) => (
+            format!("机构多签转账 {}", detail.remark),
+            meta.status,
+            status_label(meta.status).to_string(),
+        ),
         crate::types::ProposalAction::Unknown => (
             "（无详情数据）".to_string(),
             meta.status,
             status_label(meta.status).to_string(),
         ),
     };
-    Ok(ProposalDisplayInfo {
+    ProposalDisplayInfo {
         summary,
         card,
         status,
         status_label: status_label_s,
-    })
+    }
 }
 
 fn proposal_card_content(action: &ProposalAction) -> Option<ProposalCardContent> {
     let (action_label, amount, remark) = match action {
+        ProposalAction::LegacyTransfer(detail) => ("机构多签转账", Some(&detail.amount_fen), Some(detail.remark.clone())),
         ProposalAction::RuntimeUpgrade(_) => ("协议升级", None, None),
         ProposalAction::ResolutionIssuance(detail) => {
             ("决议发行", Some(&detail.total_amount_fen), None)

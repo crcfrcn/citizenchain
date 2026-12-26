@@ -11,7 +11,9 @@ import { offbankApi, waitOffbank, OffbankFailure, type Result, type ExitSnapshot
 import type { OffbankNodeOnChainInfo } from "./types";
 import { onAppApi } from "../control/api";
 import { institutionReadApi } from "../institution/api";
-import type { InstitutionDetail, InstitutionProposalItem } from "../institution/types";
+import type { InstitutionDetail } from "../institution/types";
+import { useDesktopReads } from '../institution/council';
+import { FIRST_PROPOSAL_CURSOR, isAnnouncementExpired, nextProposalStart, requireCompleteProposalPage, type ProposalListItem } from '../proposal/types';
 
 // 清算行机构详情页(链上 PublicEntity/PrivateEntity::Institutions[cid_number] 已存在时展示)。
 //
@@ -22,7 +24,7 @@ import type { InstitutionDetail, InstitutionProposalItem } from "../institution/
 //   - 未声明 → "声明本机为清算行节点" → 登记弹窗
 //   - 已声明 → 内联展示节点对外端点信息 / - Declared → Inline display node external endpoint information
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { OffbankUnregisterPage, OffbankHttps, validOffbankPort } from './node';
 import { rolesApi } from '../institution/roles';
 import {roleSigners, canPropose, type RoleSigner} from '../institution/assignments';
@@ -50,8 +52,12 @@ export function OffbankInstitutionDetailPage({
   useTranslation();
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
   const [nodeInfo, setNodeInfo] = useState<OffbankNodeOnChainInfo | null>(null);
-  const [proposals, setProposals] = useState<InstitutionProposalItem[]>([]);
-  const [proposalHasMore, setProposalHasMore] = useState(false);
+  const {height} = useDesktopReads();
+  const [proposals, setProposals] = useState<{cidNumber: string; items: ProposalListItem[]; cursor: string | null} | null>(null);
+  const [proposalError, setProposalError] = useState<string | null>(null);
+  const [proposalLoading, setProposalLoading] = useState(false);
+  const proposalGeneration = useRef(0);
+  const page = proposals?.cidNumber === cidNumber ? proposals : null;
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
 
@@ -62,16 +68,11 @@ export function OffbankInstitutionDetailPage({
     Promise.all([
       institutionReadApi.fetchInstitutionDetail(cidNumber),
       offbankApi.queryOffbankNodeInfo(cidNumber),
-      institutionReadApi
-        .fetchInstitutionProposals(cidNumber, '0', PROPOSAL_PAGE_SIZE)
-        .catch(() => ({ items: [], hasMore: false })),
     ])
-      .then(([d, n, page]) => {
+      .then(([d, n]) => {
         if (cancelled) return;
         setDetail(d);
         setNodeInfo(n);
-        setProposals(page.items);
-        setProposalHasMore(page.hasMore);
       })
       .catch((e) => {
         if (!cancelled) setError(sanitizeError(e));
@@ -83,6 +84,50 @@ export function OffbankInstitutionDetailPage({
       cancelled = true;
     };
   }, [cidNumber]);
+
+  // 提案刷新独立于账户详情，链上暂时不可读时保留最后一页并重试。
+  useEffect(() => {
+    const generation = ++proposalGeneration.current;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    const refresh = async () => {
+      setProposalLoading(true);
+      try {
+        const result = await institutionReadApi.fetchInstitutionProposals(
+          cidNumber, FIRST_PROPOSAL_CURSOR, PROPOSAL_PAGE_SIZE,
+        ).then(requireCompleteProposalPage);
+        if (generation !== proposalGeneration.current) return;
+        setProposals({cidNumber, items: result.items, cursor: result.hasMore ? nextProposalStart(result) : null});
+        setProposalError(null);
+      } catch (e) {
+        if (generation !== proposalGeneration.current) return;
+        setProposalError(sanitizeError(e));
+        retry = setTimeout(refresh, 5000);
+      } finally {
+        if (generation === proposalGeneration.current) setProposalLoading(false);
+      }
+    };
+    void refresh();
+    return () => { ++proposalGeneration.current; clearTimeout(retry); };
+  }, [cidNumber, height]);
+
+  const loadMoreProposals = async () => {
+    if (!page?.cursor || proposalLoading) return;
+    const generation = proposalGeneration.current;
+    setProposalLoading(true);
+    try {
+      const result = await institutionReadApi.fetchInstitutionProposals(cidNumber, page.cursor, PROPOSAL_PAGE_SIZE)
+        .then(requireCompleteProposalPage);
+      if (generation !== proposalGeneration.current) return;
+      setProposals({cidNumber, items: [...page.items, ...result.items], cursor: result.hasMore ? nextProposalStart(result) : null});
+      setProposalError(null);
+    } catch (e) {
+      if (generation === proposalGeneration.current) setProposalError(sanitizeError(e));
+    } finally {
+      if (generation === proposalGeneration.current) setProposalLoading(false);
+    }
+  };
+
+  const visibleProposals = (page?.items ?? []).filter(item => !isAnnouncementExpired(item.announcementEnd, height));
 
   if (loading) {
     return (
@@ -210,19 +255,19 @@ export function OffbankInstitutionDetailPage({
       </div>
 
       {nodeInfo && <OffbankManagement detail={detail} node={nodeInfo} onBack={onBack}/>}
-      {/* 提案列表(分页占位,full scan 留 follow-up) / List of proposals (paging, full scan follow-up) */}
+      {/* 与机构治理页面共用最终块提案查询。 */}
       <div className="institution-info-section">
         <h3>
-          {t("提案列表")}{proposals.length > 0 ? `（${proposals.length}${proposalHasMore ? '+' : ''}）` : ''}
+          {t("提案列表")}{visibleProposals.length > 0 ? `（${visibleProposals.length}${page?.cursor ? '+' : ''}）` : ''}
         </h3>
-        {proposals.length === 0 ? (
+        {visibleProposals.length === 0 ? (
           <p className="no-data">{t("暂无提案")}</p>
         ) : (
           <div className="proposal-list">
-            {proposals.map((item) => (
+            {visibleProposals.map((item) => (
               <div key={item.proposalId} className="proposal-card">
                 <div className="proposal-card-header">
-                  <span className="proposal-id">#{item.proposalId}</span>
+                  <span className="proposal-id">{item.displayId}</span>
                   <span className="proposal-status">{t(item.statusLabel)}</span>
                 </div>
                 <div className="proposal-card-body">
@@ -232,6 +277,12 @@ export function OffbankInstitutionDetailPage({
               </div>
             ))}
           </div>
+        )}
+        {proposalError && <WindowNotice>{t("提案列表刷新失败：")}{proposalError}</WindowNotice>}
+        {page?.cursor && (
+          <button className="load-more-button" disabled={proposalLoading} onClick={loadMoreProposals}>
+            {t(proposalLoading ? '加载中…' : '加载更多')}
+          </button>
         )}
       </div>
     </>

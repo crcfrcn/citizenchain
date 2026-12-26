@@ -153,6 +153,34 @@ macro_rules! legislation_proposals_tests {
             assert!(OnChainLegislationMeta::decode_all(&mut &golden[..golden.len() - 1]).is_err());
         }
 
+        #[test]
+        fn announcement_visibility_keeps_civic_and_legacy_routes() {
+            let mut proposal = OnChainProposal {
+                kind: voteengine::PROPOSAL_KIND_LEGISLATION,
+                stage: voteengine::STAGE_LEG_REPRESENTATIVE,
+                status: voteengine::STATUS_REJECTED,
+                internal_code: None,
+                actor_cid_number: Some(b"LN001-NRP0G-000000001-2026".to_vec()),
+                execution_account_id: None,
+                subject_cid_numbers: Vec::new(),
+                start: 100,
+                end: 200,
+            };
+            let publication = Some(ProposalPublication::Institution {
+                last_vote_end: 200,
+                announcement_end: Some(300),
+            });
+            assert_eq!(visible_announcement_end(&proposal, 259, Some(260), publication), Ok(Some(260)));
+            assert_eq!(visible_announcement_end(&proposal, 260, Some(260), publication), Err(ANNOUNCEMENT_EXPIRED.into()));
+            assert_eq!(visible_announcement_end(&proposal, 260, None, None), Ok(None));
+            assert_eq!(
+                visible_announcement_end(&proposal, 260, Some(260), Some(ProposalPublication::CitizenReferendum)),
+                Ok(None),
+            );
+            proposal.stage = voteengine::STAGE_LEG_CONSTITUTION_GUARD;
+            assert_eq!(visible_announcement_end(&proposal, 260, Some(260), None), Ok(None));
+        }
+
         /// VoteCount 镜像解码 + 组装 LegProposalState(计票加宽、houses→HouseRef)。 / VoteCount mirror decoding + assembly LegProposalState (vote counting broadens, houses→HouseRef).
         #[test]
         fn build_state_projects_tally_and_houses() {
@@ -194,6 +222,7 @@ macro_rules! legislation_proposals_tests {
                 &referendum_tally,
             );
             assert_eq!(state.proposal_id, 7);
+            assert_eq!(state.announcement_end, None);
             assert_eq!(state.stage, 10);
             assert_eq!(state.current_body, 1);
             assert_eq!(state.representative_bodies.len(), 2);

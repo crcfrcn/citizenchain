@@ -426,6 +426,20 @@ pub mod handler {
         Ok(())
     }
 
+    async fn notify_finalized_failure(
+        state: &AppState,
+        session: &ChainSignSession,
+        lease: &SessionLease,
+        tx_hash: &str,
+    ) -> Result<(), String> {
+        if let Some(module) = &state.modules.local {
+            if module.record_finalized_submit_failure(&state.db, session, lease, tx_hash).await? {
+                delete_session_best_effort(state, &session.request_id, "module finalized failure");
+            }
+        }
+        Ok(())
+    }
+
     /// 核验签名者，组装并提交交易池，确认最终块成功后按用途更新投影。 / Verify the signer, submit the assembled transaction to the pool, and update projections after finalized success.
     pub async fn submit_chain_sign(
         State(state): State<AppState>,
@@ -657,7 +671,7 @@ pub mod handler {
                     }
                     Err(err) => {
                         if err == chain_submit::FINALIZED_EXECUTION_FAILED {
-                            if let Err(error) = notify_terminal_failure(&state, &session, crate::modules::model::SubmitFailure::Finalized).await {
+                            if let Err(error) = notify_finalized_failure(&state, &session, &lease, &attempt.tx_hash).await {
                                 tracing::error!(%error, "module terminal receipt retained for recovery");
                             }
                             let detail = format!("交易 {} 已最终确认，但链上执行失败", attempt.tx_hash);
@@ -716,7 +730,7 @@ pub mod handler {
                         return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, &detail);
                     }
                     if err.finalized_failed() {
-                        if let Err(error) = notify_terminal_failure(&state, &session, crate::modules::model::SubmitFailure::Finalized).await {
+                        if let Err(error) = notify_finalized_failure(&state, &session, &lease, tx_hash).await {
                                 tracing::error!(%error, "module terminal receipt retained for recovery");
                             }
                         let detail = format!("交易 {tx_hash} 已最终确认，但链上执行失败: {err}");
@@ -924,7 +938,30 @@ pub mod handler {
         Ok(())
     }
 
+    async fn may_check_submission_after_binding_change(
+        state: &AppState, session: &ChainSignSession,
+    ) -> Result<bool, String> {
+        let Some(module) = &state.modules.local else { return Ok(false) };
+        let Some(subject) = state.db.worker_subject() else { return Ok(false) };
+        if session.context["origin_institution_cid"].as_str() != Some(subject) {
+            return Ok(false);
+        }
+        module.may_check_submission_after_binding_change(&state.db, session).await
+    }
+
     async fn recover_one_chain_session(state: &AppState, id: &str) -> Result<(), String> {
+        recover_chain_session_with(state, id, async |attempt| {
+            chain_submit::find_finalized_success(
+                &attempt.tx_hash, attempt.from_block_number, attempt.from_block_hash,
+                attempt.recovery_block_number, attempt.recovery_block_hash,
+            ).await
+        }).await
+    }
+
+    async fn recover_chain_session_with(
+        state: &AppState, id: &str,
+        scan: impl AsyncFnOnce(&chain_submit::SubmissionAttempt) -> Result<chain_submit::FinalizedRecoveryScan, String>,
+    ) -> Result<(), String> {
         let Some(lease) = SessionLease::acquire(&state.db, id)? else {
             return Ok(());
         };
@@ -932,29 +969,25 @@ pub mod handler {
             return Ok(());
         };
         validate_builtin_appointment_context(&session)?;
-        let Some(binding) = crate::authentication::repo::active_node_binding(&state.db)? else {
-            return Ok(());
-        };
-        if !origin_matches_binding(&session, &binding) {
-            return Ok(());
+        let binding = crate::authentication::repo::active_node_binding(&state.db)?;
+        let original_binding = binding.as_ref().is_some_and(|binding| origin_matches_binding(&session, binding));
+        let phase = chain_resume_phase(&session)?;
+        if !original_binding {
+            if !matches!(phase, ChainResumePhase::Recover(_))
+                || !may_check_submission_after_binding_change(state, &session).await?
+            {
+                return Ok(());
+            }
         }
-        let finalized = match chain_resume_phase(&session)? {
+        let finalized = match phase {
             ChainResumePhase::Submit => return Ok(()),
             ChainResumePhase::Project(finalized) => {
                 chain_submit::verify_finalized_submit(&finalized).await?;
                 finalized
             }
-            ChainResumePhase::Recover(attempt) => match chain_submit::find_finalized_success(
-                &attempt.tx_hash,
-                attempt.from_block_number,
-                attempt.from_block_hash,
-                attempt.recovery_block_number,
-                attempt.recovery_block_hash,
-            )
-            .await
-            {
+            ChainResumePhase::Recover(attempt) => match scan(&attempt).await {
                 Err(error) if error == chain_submit::FINALIZED_EXECUTION_FAILED => {
-                    notify_terminal_failure(state, &session, crate::modules::model::SubmitFailure::Finalized).await?;
+                    notify_finalized_failure(state, &session, &lease, &attempt.tx_hash).await?;
                     return Ok(());
                 }
                 Err(error) => return Err(error),
@@ -975,8 +1008,10 @@ pub mod handler {
                 }
             },
         };
-        let _ = finish_finalized_session(state, &HeaderMap::new(), &session, &finalized, true, &lease)
-            .await;
+        if original_binding {
+            let _ = finish_finalized_session(state, &HeaderMap::new(), &session, &finalized, true, &lease)
+                .await;
+        }
         Ok(())
     }
 
@@ -1279,7 +1314,7 @@ pub mod session {
         }
 
         /// 在正式写事务中核对租约并锁住会话，防止超时请求覆盖另一个恢复者。 / Check the lease and lock the session in the formal write transaction to prevent the timeout request from overwriting another restorer.
-        pub(crate) fn verify_conn(
+        pub fn verify_conn(
             &self,
             conn: &mut impl postgres::GenericClient,
         ) -> Result<(), String> {

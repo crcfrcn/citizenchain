@@ -174,6 +174,16 @@ pub mod pallet {
     pub type InstitutionNameIndex<T: Config> =
         StorageValue<_, entitybase::institution_name::IndexProgress<CidNumberOf<T>>, ValueQuery>;
 
+    #[pallet::storage]
+    pub type RegisteredTradeNames<T: Config> = StorageMap<
+        _, Blake2_128Concat, entitybase::institution_name::NameKey, entitybase::institution_name::TradeProof, OptionQuery,
+    >;
+
+    #[pallet::storage]
+    pub type InstitutionTradeNames<T: Config> = StorageMap<
+        _, Blake2_128Concat, CidNumberOf<T>, entitybase::institution_name::TradeName, OptionQuery,
+    >;
+
     /// 机构登记归属，由成功登记交易写入。 / Registry ownership established by a successful registration.
     #[pallet::storage]
     pub type InstitutionRegistrarByCid<T: Config> =
@@ -628,8 +638,8 @@ pub mod pallet {
         /// 登记机构和初始配置。 / Register an institution and its initial configuration.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution()
-            .saturating_add(T::DbWeight::get().reads_writes(16, 7))
-            .saturating_add(Weight::from_parts(50_000_000, 80_000))
+            .saturating_add(T::DbWeight::get().reads_writes(50, 17))
+            .saturating_add(Weight::from_parts(1_100_000_000, 160_000))
             .saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(registration.initial.work()))
             .saturating_add(T::DbWeight::get().reads_writes(registration.initial.work(), registration.initial.work().saturating_mul(2)))
             .saturating_add(Weight::from_parts(100_000_000, 2048).saturating_mul(registration.initial.work())))]
@@ -642,6 +652,11 @@ pub mod pallet {
             actor_role_code: super::roles::RoleCodeOf,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
+            Self::record_trade_name(&cid_number, &registration.names[0], registration.trade_name.as_ref(), true)?;
+            ensure!(
+                registration.names[0] == registration.names[2] && registration.names[0] == registration.names[4],
+                sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"),
+            );
             let parent = registration.parent_cid.clone();
             Self::register_new_institution(registrar, cid_number.clone(), registration, actor_cid_number, actor_role_code)?;
             if let Some(parent) = parent {
@@ -671,6 +686,13 @@ pub mod pallet {
             actor_role_code: Vec<u8>,
         ) -> DispatchResult {
             let submitter = ensure_signed(origin)?;
+            if let Some(trade) = InstitutionTradeNames::<T>::get(&cid_number) {
+                let canonical = entitybase::institution_name::trade_full_name(&cid_number, &trade)
+                    .map_err(sp_runtime::DispatchError::Other)?;
+                ensure!([&full_name, &full_name_zh, &full_name_en].iter().all(|name| name.as_slice() == canonical.as_bytes()),
+                    sp_runtime::DispatchError::Other("TradeNameFullNameMismatch"));
+            }
+
             crate::registration::do_update_institution_info::<T>(
                 submitter,
                 cid_number,
@@ -721,7 +743,7 @@ pub mod pallet {
 
         /// 办理机构内部治理。 / Propose an internal institutional decision.
         #[pallet::call_index(4)]
-        #[pallet::weight(Pallet::<T>::governance_weight(&cid_number, &action))]
+        #[pallet::weight(Pallet::<T>::governance_weight(&cid_number, &action).saturating_add(voteengine::Pallet::<T>::proposal_publication_weight()))]
         #[allow(clippy::too_many_arguments)]
         pub fn institution_governance(
             origin: OriginFor<T>,
@@ -770,7 +792,9 @@ pub mod pallet {
 
         /// 由法代的现绑钱包自主登记。 / Register an institution from the representative's current wallet.
         #[pallet::call_index(7)]
-        #[pallet::weight(<T as Config>::WeightInfo::self_registration(registration.administrators.len() as u32))]
+        #[pallet::weight(<T as Config>::WeightInfo::self_registration(registration.administrators.len() as u32)
+            .saturating_add(T::DbWeight::get().reads_writes(34, 10))
+            .saturating_add(Weight::from_parts(200_000_000, 80_000)))]
         #[frame_support::transactional]
         pub fn self_registration(
             origin: OriginFor<T>,

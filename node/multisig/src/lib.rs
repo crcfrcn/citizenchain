@@ -2,6 +2,7 @@
 
 pub mod account;
 pub mod commands;
+pub mod proposal;
 pub mod signing;
 pub mod types;
 

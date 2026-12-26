@@ -65,7 +65,7 @@ fn check_registration_call(head: &FinalizedChainView, call: &[u8]) -> Result<(),
     decode_as_type(&mut payload, cid.ty.id, metadata.types()).map_err(|_| invalid())?;
     let registration = decode_as_type(&mut payload, registration.ty.id, metadata.types())
         .map_err(|_| invalid())?;
-    if !payload.is_empty() || registration.at("expires_at").is_none() {
+    if !payload.is_empty() || registration.at("expires_at").is_none() || registration.at("trade_name").is_none() {
         return Err(invalid());
     }
     Ok(())
@@ -272,6 +272,23 @@ impl Ports for Auth {
         })
     }
 
+    async fn registry_pay_account(&self, scope: &Scope, at: Hash, cid: &str) -> Result<Account, String> {
+        let view = FinalizedChainView::connect_at(Some(at)).await?;
+        if view.genesis() != scope.genesis_hash || scope.genesis_hash != self.genesis || scope.module_id != self.module_id.as_ref() {
+            return Err("自主登记上下文已变化".into());
+        }
+        chain_runtime::institution_accounts_lookup_at(b"CREG", cid, &view).await?
+            .into_iter().find(|account| account.account_name == genesis::accounts::RESERVED_NAME_PAY)
+            .map(|account| account.account_id).ok_or_else(|| "市注册局公民付账户不可用".into())
+    }
+
+    async fn protected_trade_name(&self, scope: &Scope, name: &str) -> Result<Option<String>, String> {
+        let view = self.scoped(scope).await?;
+        chain_runtime::registered_trade_name(&view, name.as_bytes()).await?
+            .map(|proof| String::from_utf8(proof.root.into_inner()).map_err(|error| error.to_string()))
+            .transpose()
+    }
+
     async fn institution_at(
         &self,
         scope: &Scope,
@@ -369,6 +386,9 @@ impl Ports for Auth {
         let head = self.scoped(scope).await?;
         if head.hash() != at.hash {
             return Err("最终块已变化，请重新核验登记资料".into());
+        }
+        if !chain_runtime::registration_payment_supported(&head) {
+            return Err("当前链上版本尚未启用登记收费".into());
         }
         check_registration_call(&head, call)?;
         let id = Uuid::new_v4().to_string();
@@ -594,9 +614,9 @@ impl Ports for Auth {
         if view.hash() != block {
             return Err("登记块不在当前最终链上".into());
         }
-        let Some(registrant) = chain_runtime::institution_lookup_at(cid, Some(block)).await? else {
+        if chain_runtime::institution_lookup_at(cid, Some(block)).await?.is_none() {
             return Ok(None);
-        };
+        }
         let Some(registrar) = chain_runtime::institution_registrar_at(cid, Some(block)).await?
         else {
             return Ok(None);
@@ -620,8 +640,8 @@ impl Ports for Auth {
             .map(String::from_utf8)
             .transpose()
             .map_err(|error| error.to_string())?;
-        if parent.is_some() || !privateentity::self_registration::allowed_kind(&registrant.institution_code)
-        {
+        // 历史回执按最终块中的登记记录确认。
+        if parent.is_some() {
             return Ok(None);
         }
         Ok(Some(RegistrationState {

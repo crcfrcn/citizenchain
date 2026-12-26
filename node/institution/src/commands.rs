@@ -1,5 +1,5 @@
 //! 读取准确机构的实体岗位与任职，账户余额仍由原独立入口提供。 / Read the physical position and position of the accurate institution, and the account balance is still provided by the original independent entrance.
-use crate::types::{InstitutionDetail, InstitutionProposalPage};
+use crate::types::InstitutionDetail;
 use std::collections::BTreeMap;
 use tauri::AppHandle;
 #[tauri::command]
@@ -71,26 +71,4 @@ pub async fn fetch_offbank_institution_detail(
     })
     .await
     .map_err(|e| format!("fetch_offbank_institution_detail task failed:{e}"))?
-}
-
-/// 机构提案分页查询。本阶段返回空列表占位。 / Institutional proposal paging query. At this stage, the empty list is returned to occupy the place.
-#[tauri::command]
-pub async fn fetch_offbank_institution_proposals(
-    app: AppHandle,
-    cid_number: String,
-    start_id: String,
-    page_size: u32,
-) -> Result<InstitutionProposalPage, String> {
-    let start_id = start_id
-        .parse::<u128>()
-        .map_err(|_| "提案 ID 超出 u128 范围")?;
-    let status = nodecontrol::identity::current_status(&app)?;
-    if !status.running {
-        return Err("节点未运行,无法查询链上数据".to_string());
-    }
-    tauri::async_runtime::spawn_blocking(move || {
-        crate::chain::fetch_institution_proposals(&cid_number, start_id, page_size)
-    })
-    .await
-    .map_err(|e| format!("fetch_offbank_institution_proposals task failed:{e}"))?
 }

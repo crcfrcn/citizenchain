@@ -2606,6 +2606,7 @@ mod model {
     pub struct InstitutionDetailOutput {
         pub institution: Institution,
         pub can_update_names: bool,
+        pub structured_trade_name: bool,
         pub accounts: Vec<crate::institutions::ChainAccountRow>,
         /// 创建该机构的登录管理员姓(仅显示业务记录中实际保存的历史资料) / Create the surname of the login administrator of the institution (only show the historical data actually saved in the business record)
         #[serde(skip_serializing_if = "Option::is_none")]
@@ -3952,6 +3953,22 @@ mod subjects {
             Ok(allowed) => allowed,
             Err(response) => return response,
         };
+        let structured_trade_name = if can_update_names && matches!(inst.subject_property.as_str(), "S" | "F") {
+            use crate::chain_runtime::{FinalizedChainView, institution_trade_name};
+            let name = async {
+                let view = FinalizedChainView::connect().await?;
+                institution_trade_name(&view, &inst.cid_number).await
+            }.await;
+            match name {
+                Ok(value) => value.is_some(),
+                Err(error) => {
+                    tracing::warn!(%error, "institution trade name unavailable");
+                    return api_error(StatusCode::BAD_GATEWAY, 5002, "链上机构商号查询失败");
+                }
+            }
+        } else {
+            false
+        };
         let accounts = if can_read_full_detail {
             match crate::institutions::detail_accounts(&inst.institution_code, &inst.cid_number).await {
                 Ok(accounts) => accounts,
@@ -3972,6 +3989,7 @@ mod subjects {
             data: InstitutionDetailOutput {
                 institution: inst,
                 can_update_names,
+                structured_trade_name,
                 accounts,
                 creator_family_name,
                 creator_given_name,
@@ -4181,6 +4199,7 @@ pub(crate) async fn get_own_institution(
         data: InstitutionDetailOutput {
             institution: inst,
             can_update_names: false,
+            structured_trade_name: false,
             accounts,
             creator_family_name,
             creator_given_name,

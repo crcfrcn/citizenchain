@@ -36,6 +36,7 @@ mod exchange;
 #[path = "genesis.rs"]
 mod genesis_state;
 mod governance;
+mod institution_cleanup;
 mod metadata;
 mod migrations;
 mod payments;

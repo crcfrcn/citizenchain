@@ -2,6 +2,7 @@ import React from 'react';
 import { Tag, Alert, Button, Spin, Switch, Divider, Input, InputNumber, Modal, Space, Typography, message, Table, Select } from 'antd';
 import { useEffect, useState, useMemo } from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
+import { ApiError } from '@citizenchain/onstate-platform/http';
 import { getLaw, proposeLegislation, listMyLaws, getProposalState, ProposalTallyPanel, getProposable } from './proposals';
 import type { LawChapter, LawView, LawActionInput, LawArticle, LawClause, LawSection, ProposeLawInput, LegProposalState, ProposableCandidate } from './proposals';
 import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
@@ -669,6 +670,7 @@ interface ProposalProgressViewProps {
 
 export function ProposalProgressView({ auth }: ProposalProgressViewProps) {
   const [proposalId, setProposalId] = useState<string | null>(null);
+  const [queriedId, setQueriedId] = useState<string | null>(null);
   const [state, setState] = useState<LegProposalState | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -680,15 +682,47 @@ export function ProposalProgressView({ auth }: ProposalProgressViewProps) {
     setLoading(true);
     setError(null);
     setState(null);
+    setQueriedId(null);
     try {
       const result = await getProposalState(auth, proposalId);
       setState(result);
+      setQueriedId(proposalId);
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : '查询提案进度失败');
     } finally {
       setLoading(false);
     }
   };
+
+  // 机构表决和公告详情继续核对。暂时失败时暂停展示，恢复后继续刷新。
+  const shouldRefresh = state != null && (state.announcementEnd != null
+    || ([10, 12, 13, 15].includes(state.stage) && (state.status === 0 || state.status === 1)));
+  useEffect(() => {
+    if (queriedId === null || !shouldRefresh) return;
+    let active = true;
+    let pending = false;
+    const timer = setInterval(async () => {
+      if (pending) return;
+      pending = true;
+      try {
+        const result = await getProposalState(auth, queriedId);
+        if (active) {
+          setState(result);
+          setError(null);
+        }
+      } catch (e) {
+        if (!active) return;
+        if (e instanceof ApiError && [401, 403, 404, 410].includes(e.status)) {
+          setState(null);
+          setQueriedId(null);
+        }
+        setError(e instanceof Error ? e.message : '查询提案进度失败');
+      } finally {
+        pending = false;
+      }
+    }, 5000);
+    return () => { active = false; clearInterval(timer); };
+  }, [auth, queriedId, shouldRefresh]);
 
   return (
     <div>
@@ -712,7 +746,7 @@ export function ProposalProgressView({ auth }: ProposalProgressViewProps) {
         </div>
       )}
 
-      {state && (
+      {state && !error && (
         <div style={{ marginTop: 16 }}>
           <ProposalTallyPanel state={state} />
         </div>

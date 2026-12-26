@@ -47,6 +47,53 @@ impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
         crate::extrinsic::verify_account(who, message, signature)
     }
 
+    fn settle_registry_registration(
+        registrar: &AccountId, cid: &[u8], actor: &[u8], role: &[u8],
+        registration: &entitybase::registration::NewInstitutionRegistration, private: bool,
+    ) -> frame_support::dispatch::DispatchResult {
+        use entitybase::InstitutionMultisigQuery;
+        use sp_runtime::DispatchError;
+        use voteengine::CitizenIdentityReader;
+        let invalid = DispatchError::Other("Invalid representative registration payment");
+        let payment = registration.payment.as_ref().ok_or(invalid)?;
+        let now = crate::Timestamp::get() / 1000;
+        if payment.expires_at <= now || payment.expires_at > now.saturating_add(genesis::sign::QR_SIGN_REQUEST_LIFETIME_SECS) {
+            return Err(invalid);
+        }
+        let payer = AccountId::new(payment.wallet);
+        if RuntimeCitizenIdentityReader::person_cid(&payer).as_ref().map(|cid| cid.as_slice()) != Some(registration.representative.person_cid.as_slice()) {
+            return Err(invalid);
+        }
+        let recipient = RuntimeInstitutionQuery::lookup_institution_account(actor, genesis::accounts::RESERVED_NAME_PAY)
+            .ok_or(invalid)?;
+        if recipient != AccountId::new(payment.recipient) {
+            return Err(invalid);
+        }
+        let genesis = System::block_hash(0);
+        let (_, payload) = entitybase::registration::RegistrationPaymentIntent {
+            genesis: genesis.as_ref(), registrar_wallet: registrar.as_ref(),
+            cid: core::str::from_utf8(cid).map_err(|_| invalid)?,
+            registrar: core::str::from_utf8(actor).map_err(|_| invalid)?,
+            role, registration, wallet: &payment.wallet, recipient: recipient.as_ref(), private,
+            expires_at: payment.expires_at,
+        }.payload().map_err(|_| invalid)?;
+        let message = genesis::sign::signing_message(genesis::sign::OP_SIGN_ONSTATE_CONFIRM, &payload);
+        if !Self::verify_role_signature(&payer, &message, &payment.signature) {
+            return Err(invalid);
+        }
+        super::funds::settle_registration_payment(&payer, actor, private)
+    }
+
+    fn settle_self_registration(payer: &AccountId, registrar: &[u8], recipient: &[u8; 32]) -> frame_support::dispatch::DispatchResult {
+        use entitybase::InstitutionMultisigQuery;
+        if RuntimeInstitutionQuery::lookup_institution_account(registrar, genesis::accounts::RESERVED_NAME_PAY)
+            != Some(AccountId::new(*recipient))
+        {
+            return Err(sp_runtime::DispatchError::Other("Registration recipient mismatch"));
+        }
+        super::funds::settle_registration_payment(payer, registrar, true)
+    }
+
     fn can_register_institution_origin(
         registrar: &AccountId,
         actor_cid_number: &[u8],

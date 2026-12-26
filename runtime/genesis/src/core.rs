@@ -193,6 +193,12 @@ pub fn calculate_onchain_fee(amount: u128) -> u128 {
     mul_perbill_round(amount, ONCHAIN_FEE_RATE).max(ONCHAIN_MIN_FEE)
 }
 
+/// 机构登记本金及其普通链上手续费，单位均为分。
+pub fn institution_registration_quote(private: bool) -> (u128, u128) {
+    let principal = if private { 10_000 } else { 1_000_000 };
+    (principal, calculate_onchain_fee(principal))
+}
+
 /// 单笔和批次子项共用整分报价。 / Shared whole-fen quotes for single payments and batch items.
 pub fn calculate_transfer_fee(amount: u128, has_remark: bool) -> u128 {
     calculate_onchain_fee(amount).saturating_add(if has_remark { FLAT_FEE } else { 0 })

@@ -329,6 +329,8 @@ fn create_requires_actor_cid_admin_even_when_vote_route_is_valid() {
 /// 两院全过后推进至行政签署阶段(辅助):返回处于 STAGE_LEG_SIGN 的提案。 / After the two houses are complete, it will be promoted to the administrative signing stage (auxiliary): return to the proposal in STAGE_LEG_SIGN.
 fn two_houses_passed_to_sign() -> u128 {
     let pid = create(member(1), two_houses(), RepresentativeVoteRule::Major);
+    let first_end = voteengine::Proposals::<Test>::get(pid).unwrap().end;
+    System::set_block_number(System::block_number() + 1);
     for i in 1u8..=8 {
         assert_ok!(cast(member(i), pid, true));
     }
@@ -340,6 +342,12 @@ fn two_houses_passed_to_sign() -> u128 {
         RepresentativeMetas::<Test>::get(pid).unwrap().current_body,
         1
     );
+    let second_end = voteengine::Proposals::<Test>::get(pid).unwrap().end;
+    assert!(second_end > first_end);
+    assert_eq!(voteengine::Pallet::<Test>::proposal_publication(pid),
+        Some(voteengine::ProposalPublication::Institution {
+            last_vote_end: second_end, announcement_end: None,
+        }));
     for i in 11u8..=18 {
         assert_ok!(cast(member(i), pid, true));
     }
@@ -399,15 +407,25 @@ fn same_account_id_can_vote_once_in_each_representative_body() {
 fn two_houses_exec_veto_then_three_sign_passes() {
     new_test_ext().execute_with(|| {
         let pid = two_houses_passed_to_sign();
+        let Some(voteengine::ProposalPublication::Institution { last_vote_end, announcement_end: None }) =
+            voteengine::Pallet::<Test>::proposal_publication(pid) else { panic!("expected representative deadline") };
+        System::set_block_number(System::block_number() + 10);
         // 省长/总统否决 → 退回三人会签。 / Governor/President veto → Return the three-person meeting to sign.
         assert_ok!(exec_sign(exec_rep(), pid, false));
         assert_eq!(stage(pid), STAGE_LEG_OVERRIDE);
+        assert_ne!(voteengine::Proposals::<Test>::get(pid).unwrap().end, last_vote_end);
+        assert_eq!(voteengine::Pallet::<Test>::proposal_publication(pid),
+            Some(voteengine::ProposalPublication::Institution { last_vote_end, announcement_end: None }));
         // 三人:院长(leg_rep)+ 众议长(member 1)+ 参议长(member 11) 全签 → 生效。 / Three people: President (leg_rep) + Speaker of the House (member 1) + Speaker of the Council (member 11) All signed → Effective.
         assert_ok!(override_sign(leg_rep(), pid, true));
         assert_ok!(override_sign(member(1), pid, true));
         assert_eq!(status(pid), STATUS_VOTING);
         assert_ok!(override_sign(member(11), pid, true));
         assert_eq!(status(pid), STATUS_EXECUTED);
+        assert_eq!(voteengine::Pallet::<Test>::proposal_publication(pid),
+            Some(voteengine::ProposalPublication::Institution {
+                last_vote_end, announcement_end: Some(last_vote_end.max(System::block_number()) + 21_600),
+            }));
     });
 }
 
@@ -477,6 +495,8 @@ fn special_case_advances_to_referendum_then_passes() {
             assert_ok!(cast(member(i), pid, false));
         }
         assert_eq!(stage(pid), STAGE_LEG_REFERENDUM);
+        assert_eq!(voteengine::Pallet::<Test>::proposal_publication(pid),
+            Some(voteengine::ProposalPublication::CitizenReferendum));
         assert_eq!(status(pid), STATUS_VOTING); // 公投尚未结算 / The referendum has not been settled yet.
 
         // 公投:参与 70(56 赞成 14 反对)→ 达 ≥70% 参与 + ≥70% 赞成。 / Public vote: participation 70 (56 in favor and 14 against) → up to ≥70% participation + ≥70% in favor.
@@ -491,6 +511,8 @@ fn special_case_advances_to_referendum_then_passes() {
         System::set_block_number(p.end + 1);
         finalize_referendum(pid);
         assert_eq!(status(pid), STATUS_EXECUTED);
+        assert_eq!(voteengine::Pallet::<Test>::proposal_publication(pid),
+            Some(voteengine::ProposalPublication::CitizenReferendum));
     });
 }
 

@@ -2711,16 +2711,58 @@ class PayloadDecoder {
     if (roles == null) return null;
     fields['governance_detail'] = details.join('；');
     offset = roles.$2;
+    // SCALE Option<RegistrationPayment>: payer, recipient, expiry, detached proof.
+    if (offset >= bytes.length || bytes[offset++] != 1 || offset + 72 > bytes.length) return null;
+    fields['payer_account_id'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    fields['recipient_account_id'] = _bytesToLowerHex(bytes.sublist(offset + 32, offset + 64));
+    final expiry = _readU64Le(bytes, offset + 64);
+    if (expiry <= 0) return null;
+    final proofEnd = _readProofs(bytes, offset + 72, 1);
+    if (proofEnd == null) return null;
+    offset = proofEnd;
+    final trade = _readRegistrationTradeName(bytes, offset, fields, expected: !isPublic);
+    if (trade == null) return null;
+    offset = trade;
+    _setRegistrationFees(fields, private: !isPublic);
     final actor = _readCidNumber(bytes, offset);
     if (actor == null) return null;
     final role = _readRoleCode(bytes, actor.$2);
     if (role == null || !_hasValidSigningTail(bytes, role.$2)) return null;
     fields['actor_cid_number'] = actor.$1;
     fields['actor_role_code'] = role.$1;
-    fields['fee_payer_description'] = _reviewValue('fee_payer_description', {
-      'actor_cid_number': actor.$1,
-    });
+    fields['fee_payer_description'] = _text("法定代表人钱包");
     return DecodedPayload(action: action, summary: fields['full_name']!, fields: fields);
+  }
+
+  static int? _readRegistrationTradeName(
+    Uint8List bytes, int offset, Map<String, String> fields,
+    {required bool expected, bool allowProof = true}
+  ) {
+    if (offset >= bytes.length) return null;
+    final present = bytes[offset++];
+    if (!expected) return present == 0 ? offset : null;
+    if (present != 1 || offset >= bytes.length || bytes[offset++] > 2) return null;
+    final name = _readStrictBoundedUtf8(bytes, offset, maxLength: 96);
+    if (name == null || name.$1.isEmpty || name.$2 >= bytes.length) return null;
+    fields['trade_name'] = name.$1;
+    offset = name.$2;
+    final proof = bytes[offset++];
+    if (proof == 0) {
+      fields['trade_name_mode'] = _text("非注册商号");
+      return offset;
+    }
+    if (proof != 1 || !allowProof) return null;
+    final root = _readStrictBoundedUtf8(bytes, offset, maxLength: 96);
+    if (root == null || root.$1.isEmpty || root.$2 + 96 > bytes.length) return null;
+    fields['trade_name_mode'] = _text("注册商号");
+    fields['protected_trade_name'] = root.$1;
+    return root.$2 + 96;
+  }
+
+  static void _setRegistrationFees(Map<String, String> fields, {required bool private}) {
+    fields['registration_principal_yuan'] = private ? '100.00' : '10000.00';
+    fields['registration_fee_yuan'] = private ? '0.10' : '10.00';
+    fields['registration_total_yuan'] = private ? '100.10' : '10010.00';
   }
 
   static String _registrationKind(String cid) {
@@ -2735,7 +2777,7 @@ class PayloadDecoder {
     final cid = _readCidNumber(bytes, start);
     if (cid == null || !_isStructuredInstitutionCid(cid.$1)) return null;
     final kind = _registrationKind(cid.$1);
-    if (kind == 'SFGF' || kind == 'UNIN' ||
+    if (const {'SFGF', 'UNIN', 'SUN', 'JUN', 'SFSC', 'JSCH'}.contains(kind) ||
         (!InstitutionCode.isPrivateLegal(kind) && !InstitutionCode.isUnincorporated(kind))) return null;
     var offset = cid.$2;
     final fields = <String, String>{'cid_number': cid.$1, 'institution_code': kind, 'registry_scope': cid.$1.split('-').first};
@@ -2777,6 +2819,9 @@ class PayloadDecoder {
       people[person.$1] = _bytesToLowerHex(bytes.sublist(person.$2, person.$2 + 32));
       offset = person.$2 + 32;
     }
+    final trade = _readRegistrationTradeName(bytes, offset, fields, expected: true, allowProof: false);
+    if (trade == null) return null;
+    offset = trade;
     if (offset + 4 != bytes.length) return null;
     final index = ByteData.sublistView(bytes).getUint32(offset, Endian.little);
     if (index >= people.length) return null;
@@ -2808,6 +2853,14 @@ class PayloadDecoder {
       if (end == null) return null;
       offset = end;
     }
+    if (offset + 32 > bytes.length) return null;
+    fields['recipient_account_id'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+    offset += 32;
+    fields['fee_payer_description'] = _text("法定代表人钱包");
+    final trade = _readRegistrationTradeName(bytes, offset, fields, expected: true, allowProof: false);
+    if (trade == null) return null;
+    offset = trade;
+    _setRegistrationFees(fields, private: true);
     if (!_hasValidSigningTail(bytes, offset)) return null;
     fields['authorization_expires_at'] = _readU64Le(bytes, start).toString();
     fields['governance_detail'] = '系统管理员：${people.join('、')}';

@@ -5,7 +5,6 @@ use crate::query::encode_compact_u32;
 use crate::query::split_action_into_details;
 use crate::types::FeeRateProposalDetail;
 use codec::Encode;
-use nodeclient::codec::truncate_chars;
 use nodedestroy::summary::format_destroy_summary;
 use nodedestroy::types::ResolutionDestroyDetail;
 use noderesolutionissue::decode::decode_resolution_issuance_action;

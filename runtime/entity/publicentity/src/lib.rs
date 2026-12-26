@@ -171,6 +171,18 @@ pub mod pallet {
 
     /// 机构登记归属，由成功登记交易写入。 / Registry ownership established by a successful registration.
     #[pallet::storage]
+    pub type PublicRegistrationKeys<T: Config> =
+        StorageMap<_, Blake2_128Concat, entitybase::institution_name::NameKey, u32, ValueQuery>;
+
+    #[pallet::storage]
+    pub type PublicRegistrationIndex<T: Config> =
+        StorageValue<_, entitybase::institution_name::IndexProgress<CidNumberOf<T>>, ValueQuery>;
+
+    #[pallet::storage]
+    pub type RegisteredParent<T: Config> =
+        StorageMap<_, Blake2_128Concat, CidNumberOf<T>, CidNumberOf<T>, OptionQuery>;
+
+    #[pallet::storage]
     pub type InstitutionRegistrarByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberOf<T>, CidNumberOf<T>, OptionQuery>;
 
@@ -607,6 +619,8 @@ pub mod pallet {
         StalePolicyState,
         InstitutionNameIndexBuilding,
         InstitutionNameInUse,
+        PublicRegistrationIndexBuilding,
+        PublicRegistrationAlreadyExists,
     }
 
     /// 提案操作类型标记：存储在 ProposalData 的第一个字节。 / Proposal operation type tag: the first byte stored in ProposalData.
@@ -619,7 +633,10 @@ pub mod pallet {
     impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
         fn on_idle(_: BlockNumberFor<T>, remaining_weight: Weight) -> Weight {
             let names = <Self as entitybase::institution_name::NameIndex>::backfill_names(remaining_weight);
-            names.saturating_add(Self::backfill_assignment_index(remaining_weight.saturating_sub(names)))
+            let registration = Self::backfill_public_registration(remaining_weight.saturating_sub(names));
+            names.saturating_add(registration).saturating_add(
+                Self::backfill_assignment_index(remaining_weight.saturating_sub(names).saturating_sub(registration)),
+            )
         }
     }
 
@@ -642,8 +659,8 @@ pub mod pallet {
         /// 登记机构和初始配置。 / Register an institution and its initial configuration.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution()
-            .saturating_add(T::DbWeight::get().reads_writes(30, 6))
-            .saturating_add(Weight::from_parts(50_000_000, 80_000))
+            .saturating_add(T::DbWeight::get().reads_writes(48, 15))
+            .saturating_add(Weight::from_parts(1_050_000_000, 140_000))
             .saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(registration.initial.work()))
             .saturating_add(T::DbWeight::get().reads_writes(registration.initial.work(), registration.initial.work().saturating_mul(2)))
             .saturating_add(Weight::from_parts(100_000_000, 2048).saturating_mul(registration.initial.work())))]
@@ -656,14 +673,27 @@ pub mod pallet {
             actor_role_code: super::roles::RoleCodeOf,
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
-            Self::register_new_institution(registrar, cid_number, registration, actor_cid_number, actor_role_code)
+            ensure!(registration.trade_name.is_none(), Error::<T>::InvalidInstitutionCode);
+            let parent = registration.parent_cid.as_ref()
+                .map(|parent| CidNumberOf::<T>::try_from(parent.clone()).map_err(|_| Error::<T>::InvalidCidNumber))
+                .transpose()?;
+            Self::register_new_institution(registrar, cid_number.clone(), registration, actor_cid_number, actor_role_code)?;
+            let info = Institutions::<T>::get(&cid_number).ok_or(Error::<T>::InstitutionNotFound)?;
+            Self::update_public_registration_keys(
+                &cid_number, &info.town_code, None,
+                [&info.full_name, &info.full_name_zh, &info.full_name_en],
+            )?;
+            if let Some(parent) = parent {
+                RegisteredParent::<T>::insert(cid_number, parent);
+            }
+            Ok(())
         }
 
         /// 维护已登记机构的普通资料。 / Update ordinary records of a registered institution.
         #[pallet::call_index(1)]
         #[pallet::weight(<T as pallet::Config>::WeightInfo::update_institution()
-            .saturating_add(T::DbWeight::get().reads_writes(27, 12))
-            .saturating_add(Weight::from_parts(50_000_000, 80_000)))]
+            .saturating_add(T::DbWeight::get().reads_writes(36, 18))
+            .saturating_add(Weight::from_parts(100_000_000, 112_000)))]
         #[frame_support::transactional]
         #[allow(clippy::too_many_arguments)]
         pub fn update_institution(
@@ -679,6 +709,14 @@ pub mod pallet {
             actor_role_code: Vec<u8>,
         ) -> DispatchResult {
             let submitter = ensure_signed(origin)?;
+            if let Some(info) = Institutions::<T>::get(&cid_number) {
+                if entitybase::institution_name::public_school(&info.institution_code) {
+                    Self::update_public_registration_keys(
+                        &cid_number, &info.town_code, Some([&info.full_name, &info.full_name_zh, &info.full_name_en]),
+                        [&full_name, &full_name_zh, &full_name_en],
+                    )?;
+                }
+            }
             crate::registration::do_update_institution_info::<T>(
                 submitter,
                 cid_number,
@@ -730,7 +768,7 @@ pub mod pallet {
 
         /// 办理机构内部治理。 / Propose an internal institutional decision.
         #[pallet::call_index(4)]
-        #[pallet::weight(Pallet::<T>::governance_weight(&cid_number, &action))]
+        #[pallet::weight(Pallet::<T>::governance_weight(&cid_number, &action).saturating_add(voteengine::Pallet::<T>::proposal_publication_weight()))]
         #[allow(clippy::too_many_arguments)]
         pub fn institution_governance(
             origin: OriginFor<T>,

@@ -16,8 +16,6 @@ use nodedestroy::decode::decode_resolution_destroy_action;
 
 use nodeclient::codec::decode_u128_vec;
 
-use nodeclient::codec::read_compact_u32;
-
 use nodeclient::codec::decode_cid_number;
 
 use nodeclient::codec::decode_subject_cid_numbers;
@@ -25,8 +23,10 @@ use nodeclient::codec::decode_subject_cid_numbers;
 use genesis::cid::code::InstitutionCode;
 
 use codec::{DecodeAll, Encode};
+use std::collections::BTreeMap;
+use voteengine::{ProposalPublication, ScheduledCleanup, has_institutional_announcement, institutional_announcement_end};
 
-use crate::display::fetch_proposal_display;
+use crate::display::proposal_display;
 use crate::display::format_proposal_id;
 use crate::display::kind_label;
 use crate::display::resolve_full_name_by_subjects;
@@ -80,25 +80,100 @@ fn proposal_page_ids(start_id: u128, count: u32) -> (impl Iterator<Item = u128>,
     )
 }
 
-/// 检查提案是否为机构管理提案（创建/关闭机构多签账户），这类提案不在治理列表中显示。 / Check whether the proposal is an institutional management proposal (create/close an institutional multi-sign account). Such proposals are not displayed in the governance list.
-/// 机构管理已拆公权/私权两 pallet,命中 `pub-mgmt` 或 `pri-mgmt` 任一前缀即认定。 / The agency management has dismantled the two pallets of public/private rights, and hit any prefix `pub-mgmt` or `pri-mgmt` to be recognized.
-fn is_institution_manage_proposal(proposal_id: u128) -> bool {
-    let Ok(Some(raw)) = fetch_proposal_data_raw(proposal_id) else {
-        return false;
-    };
-    if raw.is_empty() {
-        return false;
+pub(crate) const ANNOUNCEMENT_EXPIRED: &str = "提案公告期已结束";
+
+fn finalized_height(at: &str) -> Result<u32, String> {
+    let header = nodeclient::signing::rpc_post("chain_getHeader", serde_json::json!([at]))?;
+    u32::from_str_radix(
+        header["number"].as_str().ok_or("最终块高度缺失")?.trim_start_matches("0x"),
+        16,
+    ).map_err(|_| "最终块高度损坏".into())
+}
+
+fn legacy_cleanup_deadlines(at: &str) -> Result<BTreeMap<u128, u32>, String> {
+    let prefix = nodedesktop::storage::to_hex(&nodedesktop::storage::prefix(
+        b"VoteEngine", b"ScheduledCleanups",
+    ));
+    let mut cursor = None;
+    let mut deadlines = BTreeMap::<u128, u32>::new();
+    loop {
+        let keys = nodeclient::query::fetch_keys_paged_at(&prefix, 256, cursor.as_deref(), at)?;
+        if keys.is_empty() {
+            return Ok(deadlines);
+        }
+        for key in &keys {
+            let raw = nodeclient::query::fetch_storage_at(key, at)?.ok_or("旧清理任务缺失")?;
+            let task = ScheduledCleanup::<u32>::decode_all(&mut decode_hex_storage(&raw)?.as_slice())
+                .map_err(|error| format!("旧清理任务损坏: {error}"))?;
+            deadlines.entry(task.proposal_id)
+                .and_modify(|end| *end = (*end).min(task.cleanup_at))
+                .or_insert(task.cleanup_at);
+        }
+        cursor = keys.into_iter().last();
     }
-    // ProposalData 存储为 BoundedVec<u8>：Compact<len> + bytes / ProposalData is stored as BoundedVec<u8>: Compact<len> + bytes
-    let Ok((vec_len, len_bytes)) = read_compact_u32(&raw, 0) else {
-        return false;
-    };
-    let offset = len_bytes;
-    [TAG_PUBLIC_MANAGE, TAG_PRIVATE_MANAGE].iter().any(|tag| {
-        offset + tag.len() <= raw.len()
-            && (vec_len as usize) >= tag.len()
-            && raw[offset..offset + tag.len()] == **tag
-    })
+}
+
+fn legacy_deadline_reader(at: &str) -> impl FnMut(u128) -> Result<Option<u32>, String> + '_ {
+    // 同一列表只按需读取一次旧队列，且与提案使用同一个最终块。
+    let mut deadlines = None;
+    move |id| deadlines.get_or_insert_with(|| legacy_cleanup_deadlines(at))
+        .as_ref().map(|map| map.get(&id).copied()).map_err(Clone::clone)
+}
+
+fn read_announcement_end(
+    meta: &ProposalMeta,
+    mut read: impl FnMut(&str) -> Result<Option<String>, String>,
+    legacy_deadline: &mut impl FnMut(u128) -> Result<Option<u32>, String>,
+) -> Result<Option<u32>, String> {
+    let actor = meta.actor_cid_number.is_some();
+    if !has_institutional_announcement::<u32>(meta.kind, meta.stage, meta.status, actor, None) {
+        return Ok(None);
+    }
+    fn decode_optional<V: DecodeAll>(raw: Option<String>) -> Result<Option<V>, String> {
+        raw.map(|hex| {
+            V::decode_all(&mut decode_hex_storage(&hex)?.as_slice())
+                .map_err(|error| format!("机构公告状态损坏: {error}"))
+        }).transpose()
+    }
+    let id = meta.proposal_id.to_le_bytes();
+    let publication = decode_optional::<ProposalPublication<u32>>(
+        read(&nodeclient::query::map_key("VoteEngine", "ProposalPublications", &id))?,
+    )?;
+    if matches!(publication, Some(ProposalPublication::CitizenReferendum)) {
+        return Ok(None);
+    }
+    let deadline = decode_optional::<u32>(
+        read(&nodeclient::query::map_key("VoteEngine", "InstitutionCleanupDeadline", &id))?,
+    )?;
+    let end = institutional_announcement_end(meta.kind, meta.stage, meta.status, actor, deadline, publication);
+    if end.is_some() {
+        return Ok(end);
+    }
+    if read(&nodeclient::query::map_key("VoteEngine", "PendingProposalCleanups", &id))?.is_some() {
+        // 旧分块清理任务已激活，提案已经到期。
+        return Ok(Some(0));
+    }
+    legacy_deadline(meta.proposal_id)
+}
+
+fn visible_announcement_end(
+    meta: &ProposalMeta,
+    height: u32,
+    read: impl FnMut(&str) -> Result<Option<String>, String>,
+    legacy_deadline: &mut impl FnMut(u128) -> Result<Option<u32>, String>,
+) -> Result<Option<u32>, String> {
+    let deadline = read_announcement_end(meta, read, legacy_deadline)?;
+    if deadline.is_some_and(|end| height >= end) {
+        return Err(ANNOUNCEMENT_EXPIRED.into());
+    }
+    Ok(deadline)
+}
+
+pub(crate) fn visible_announcement_end_at(meta: &ProposalMeta, at: &str) -> Result<Option<u32>, String> {
+    visible_announcement_end(
+        meta, finalized_height(at)?, |key| nodeclient::query::fetch_storage_at(key, at),
+        &mut legacy_deadline_reader(at),
+    )
 }
 
 /// 分页查询提案列表(从 start_id 往前 count 个,按 ID 倒序)。 / Page query the list of proposals (count from start_id to the front, in reverse order by ID).
@@ -109,60 +184,90 @@ pub(crate) fn fetch_proposal_page(
     start_id: u128,
     count: u32,
 ) -> Result<ProposalPageResult, String> {
-    let mut items = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
-
     let (ids, has_more) = proposal_page_ids(start_id, count);
-    for id in ids {
-        match fetch_proposal_meta(id) {
-            Ok(Some(meta)) => {
-                // 多签管理提案(创建/关闭多签账户)不在治理列表中显示。 / The multi-sign management proposal (create/close the multi-sign account) is not displayed in the governance list.
-                if is_institution_manage_proposal(id) {
-                    continue;
-                }
-                // 协议升级摘要只保存展示字段，真实状态统一读取 voteengine。 / The protocol upgrade summary only saves the display field, and the real state reads voteengine uniformly.
-                let display = match fetch_proposal_display(id, &meta) {
-                    Ok(v) => v,
-                    Err(_) => ProposalDisplayInfo {
-                        summary: "(详情查询失败)".to_string(),
-                        card: None,
-                        status: meta.status,
-                        status_label: status_label(meta.status).to_string(),
-                    },
-                };
-                let full_name = resolve_full_name_by_subjects(&meta.subject_cid_numbers);
-                // 双层 ID：展示号从 ProposalDisplayId 反查；查不到时回退为 `#id`。 / Double-layer ID: The display number is checked back from ProposalDisplayId; when it cannot be found, it will be reversed to `#id`.
-                let display_meta = fetch_proposal_display_id(id).ok().flatten();
+    let next_start_id = if has_more { start_id.checked_sub(u128::from(count)) } else { None };
+    read_proposal_list(ids, next_start_id)
+}
 
-                items.push(ProposalListItem {
-                    proposal_id: id,
-                    display_id: format_proposal_id(id, display_meta.as_ref()),
-                    kind: meta.kind,
-                    kind_label: kind_label(meta.kind).to_string(),
-                    stage: meta.stage,
-                    stage_label: stage_label(meta.stage).to_string(),
-                    status: display.status,
-                    status_label: display.status_label,
-                    full_name,
-                    summary: display.summary,
-                    card: display.card,
-                });
+fn read_proposal_list(
+    ids: impl IntoIterator<Item = u128>,
+    next_start_id: Option<u128>,
+) -> Result<ProposalPageResult, String> {
+    let at = nodeclient::query::fetch_finalized_head()?;
+    let height = finalized_height(&at)?;
+    read_proposal_list_at(ids, next_start_id, height, &at)
+}
+
+fn read_proposal_list_at(
+    ids: impl IntoIterator<Item = u128>,
+    next_start_id: Option<u128>,
+    height: u32,
+    at: &str,
+) -> Result<ProposalPageResult, String> {
+    read_proposal_list_snapshot(
+        ids, next_start_id, height, |key| nodeclient::query::fetch_storage_at(key, at),
+        legacy_deadline_reader(at),
+    )
+}
+
+pub(crate) fn read_proposal_list_snapshot(
+    ids: impl IntoIterator<Item = u128>,
+    next_start_id: Option<u128>,
+    height: u32,
+    mut read: impl FnMut(&str) -> Result<Option<String>, String>,
+    mut legacy_deadline: impl FnMut(u128) -> Result<Option<u32>, String>,
+) -> Result<ProposalPageResult, String> {
+    let mut items = Vec::new();
+    let mut warnings = Vec::new();
+    for id in ids {
+        let row = (|| -> Result<Option<ProposalListItem>, String> {
+            let key = |table| nodeclient::query::map_key("VoteEngine", table, &id.to_le_bytes());
+            let Some(raw) = read(&key("Proposals"))? else { return Ok(None) };
+            let meta = decode_proposal_meta(id, &decode_hex_storage(&raw)?).ok_or("提案元数据损坏")?;
+            let announcement_end = match visible_announcement_end(&meta, height, &mut read, &mut legacy_deadline) {
+                Err(error) if error == ANNOUNCEMENT_EXPIRED => return Ok(None),
+                result => result?,
+            };
+            let action = read(&key("ProposalData")).and_then(decode_optional_payload);
+            if action.as_ref().ok().and_then(Option::as_deref)
+                .is_some_and(|data| data.starts_with(TAG_PUBLIC_MANAGE) || data.starts_with(TAG_PRIVATE_MANAGE)) {
+                return Ok(None);
             }
-            Ok(None) => {} // 提案不存在,跳过 / The proposal does not exist, skip
-            Err(e) => {
-                warnings.push(format!("查询提案 {id} 失败: {e}"));
-            }
+            let display = match action {
+                Ok(Some(data)) => proposal_display(&meta, decode_proposal_action(id, &meta, &data)),
+                Ok(None) => proposal_display(&meta, ProposalAction::Unknown),
+                Err(_) => ProposalDisplayInfo {
+                    summary: "(详情查询失败)".into(), card: None, status: meta.status,
+                    status_label: status_label(meta.status).into(),
+                },
+            };
+            let display_meta = read(&key("ProposalDisplayId")).and_then(decode_display_meta).ok().flatten();
+            Ok(Some(ProposalListItem {
+                proposal_id: id,
+                display_id: format_proposal_id(id, display_meta.as_ref()),
+                kind: meta.kind,
+                kind_label: kind_label(meta.kind).into(),
+                stage: meta.stage,
+                stage_label: stage_label(meta.stage).into(),
+                status: display.status,
+                status_label: display.status_label,
+                announcement_end,
+                full_name: resolve_full_name_by_subjects(&meta.subject_cid_numbers),
+                summary: display.summary,
+                card: display.card,
+            }))
+        })();
+        match row {
+            Ok(Some(item)) => items.push(item),
+            Ok(None) => {},
+            Err(error) => warnings.push(format!("查询提案 {id} 失败: {error}")),
         }
     }
-
     Ok(ProposalPageResult {
         items,
-        has_more,
-        warning: if warnings.is_empty() {
-            None
-        } else {
-            Some(warnings.join(";"))
-        },
+        has_more: next_start_id.is_some(),
+        next_start_id: next_start_id.map(|id| id.to_string()),
+        warning: (!warnings.is_empty()).then(|| warnings.join("；")),
     })
 }
 
@@ -175,8 +280,9 @@ pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo,
     let meta = fetch_proposal_meta_at(proposal_id, &at)?
         .ok_or_else(|| format!("提案 {proposal_id} 不存在"))?;
 
+    let announcement_end = visible_announcement_end_at(&meta, &at)?;
     // 业务动作:一次性解析,按变体分发到 7 个 *_detail 字段。 / Business action: one-time analysis, distributed to 7 *_detail fields by variant.
-    let action = resolve_proposal_action(proposal_id, &meta)?;
+    let action = resolve_proposal_action(proposal_id, &meta, &at)?;
     let (
         business_details,
         runtime_upgrade_detail,
@@ -221,6 +327,7 @@ pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo,
 
     Ok(ProposalFullInfo {
         meta,
+        announcement_end,
         business_details,
         runtime_upgrade_detail,
         fee_rate_detail,
@@ -278,6 +385,10 @@ fn split_action_into_details(
             None,
             Some(*d),
         ),
+        ProposalAction::LegacyTransfer(detail) => (
+            nodemultisig::types::ProposalDetails { transfer_detail: Some(*detail), safety_fund_detail: None },
+            None, None, None, None,
+        ),
         crate::types::ProposalAction::Unknown => (
             nodemultisig::types::ProposalDetails::default(),
             None,
@@ -297,91 +408,29 @@ pub(crate) fn fetch_institution_proposal_page(
     start_id: u128,
     count: u32,
 ) -> Result<ProposalPageResult, String> {
-    let mut items = Vec::new();
-    let mut warnings: Vec<String> = Vec::new();
-
-    // 双层 ID：走 ProposalsByCid 反向索引，复杂度为 O（本机构提案数）， / Double-layer ID: Go to ProposalsByCid reverse index, the complexity is O (the number of proposals of the institution),
-    // 不再扫主键 + 客户端过滤。 / No more sweeping the primary key + client filtering.
-    let mut ids = fetch_proposals_by_cid(cid_number)?;
-    ids.sort_by(|a, b| b.cmp(a)); // 降序(主键单调,降序即按时间倒序) / Descending order (the primary key is monotonous, and the descending order is in reverse order of time)
-
-    // start_id 是上一次翻页返回的最后一个 id - 1。本次取 ids 中 ≤ start_id 的部分。 / Start_id is the last id - 1 returned from the last page turn. This time, take the part of ≤ start_id in ids.
-    let from_idx = ids
-        .iter()
-        .position(|id| *id <= start_id)
-        .unwrap_or(ids.len());
-    let take_ids: Vec<u128> = ids
-        .iter()
-        .skip(from_idx)
-        .take(count as usize)
-        .copied()
-        .collect();
-    let next_idx = from_idx + take_ids.len();
-
-    for id in take_ids {
-        if is_institution_manage_proposal(id) {
-            // 防御性过滤：多签管理提案不属于治理机构列表，详情页不展示。 / Defensive filtering: The multi-sign management proposal is not in the list of governance institutions, and the details page is not displayed.
-            continue;
-        }
-        match fetch_proposal_meta(id) {
-            Ok(Some(meta)) => {
-                let display = match fetch_proposal_display(id, &meta) {
-                    Ok(v) => v,
-                    Err(_) => ProposalDisplayInfo {
-                        summary: "(详情查询失败)".to_string(),
-                        card: None,
-                        status: meta.status,
-                        status_label: status_label(meta.status).to_string(),
-                    },
-                };
-                let full_name = resolve_full_name_by_subjects(&meta.subject_cid_numbers);
-                let display_meta = fetch_proposal_display_id(id).ok().flatten();
-                items.push(ProposalListItem {
-                    proposal_id: id,
-                    display_id: format_proposal_id(id, display_meta.as_ref()),
-                    kind: meta.kind,
-                    kind_label: kind_label(meta.kind).to_string(),
-                    stage: meta.stage,
-                    stage_label: stage_label(meta.stage).to_string(),
-                    status: display.status,
-                    status_label: display.status_label,
-                    full_name,
-                    summary: display.summary,
-                    card: display.card,
-                });
-            }
-            Ok(None) => {} // 提案不存在,跳过 / The proposal does not exist, skip
-            Err(e) => {
-                warnings.push(format!("查询提案 {id} 失败: {e}"));
-            }
-        }
-    }
-
-    let has_more = next_idx < ids.len();
-
-    Ok(ProposalPageResult {
-        items,
-        has_more,
-        warning: if warnings.is_empty() {
-            None
-        } else {
-            Some(warnings.join("；"))
-        },
-    })
+    let at = nodeclient::query::fetch_finalized_head()?;
+    // 枚举索引、公告截止和列表字段固定在同一最终确认块。
+    let cid_key = cid_number_key(cid_number)?;
+    let mut ids = fetch_proposal_ids_by_index_at("ProposalsByCid", &cid_key, &at)?;
+    ids.retain(|id| *id <= start_id);
+    ids.sort_unstable_by(|a, b| b.cmp(a));
+    let count = count as usize;
+    let next_start_id = if count > 0 && ids.len() > count {
+        ids[count - 1].checked_sub(1)
+    } else {
+        None
+    };
+    read_proposal_list_at(ids.into_iter().take(count), next_start_id, finalized_height(&at)?, &at)
 }
 
-/// 查询机构的活跃提案 ID 列表。 / Query the list of active proposal IDs of the institution.
-pub(crate) fn fetch_active_proposal_ids(cid_number: &str) -> Result<Vec<u128>, String> {
+/// 机构活跃列表使用同一个最终块的索引和提案数据。
+pub(crate) fn fetch_active_institution_proposals(cid_number: &str) -> Result<Vec<ProposalListItem>, String> {
+    let at = nodeclient::query::fetch_finalized_head()?;
     let subject_key = proposal_subject_institution_cid_key(cid_number)?;
     let key = nodeclient::query::map_key("VoteEngine", "ActiveProposalsBySubject", &subject_key);
-    // (最终确认块读取):活跃提案索引按 finalized 口径读取,避免 best 漂移漏列。 / (Final confirmation block reading): The active proposal index is read according to the finalized caliber to avoid the best drift omission column.
-    match nodeclient::query::fetch_finalized_storage(&key)? {
-        None => Ok(Vec::new()),
-        Some(hex_data) => {
-            let data = decode_hex_storage(&hex_data)?;
-            decode_u128_vec(&data)
-        }
-    }
+    let Some(raw) = nodeclient::query::fetch_storage_at(&key, &at)? else { return Ok(Vec::new()) };
+    let ids = decode_u128_vec(&decode_hex_storage(&raw)?)?;
+    Ok(read_proposal_list_at(ids.into_iter().rev(), None, finalized_height(&at)?, &at)?.items)
 }
 
 // ──── 内部查询 ──── / ──── Internal inquiry ────
@@ -403,65 +452,45 @@ pub(crate) fn fetch_proposal_meta_at(
         .transpose()
 }
 
-fn fetch_proposal_data_raw(proposal_id: u128) -> Result<Option<Vec<u8>>, String> {
-    let key =
-        nodeclient::query::map_key("VoteEngine", "ProposalData", &proposal_id.to_le_bytes());
-    // 提案动作里包含金额字段,详情和摘要按 finalized 口径展示。 / The proposal action includes the amount field, and the details and summaries are displayed according to the finalized caliber.
-    match nodeclient::query::fetch_finalized_storage(&key)? {
-        None => Ok(None),
-        Some(hex_data) => {
-            let data = decode_hex_storage(&hex_data)?;
-            Ok(Some(data))
-        }
-    }
+fn decode_optional_payload(raw: Option<String>) -> Result<Option<Vec<u8>>, String> {
+    raw.map(|raw| {
+        Vec::<u8>::decode_all(&mut decode_hex_storage(&raw)?.as_slice())
+            .map_err(|error| format!("提案载荷损坏: {error}"))
+    }).transpose()
 }
 
-/// 按优先级依次查询所有提案动作来源,返回命中的第一个业务动作。 / Query the source of all proposal actions in order of priority, and return the first business action that hits.
-///
-/// 查找顺序(命中即返回,不重复查询): / Search order (return as soon as you hit, do not repeat the query):
-/// 1. `VoteEngine::ProposalData`(业务模块/升级/发行/销毁,按 kind 分流) / 1. `VoteEngine::ProposalData` (business module/upgrade/release/destruction, diversion by kind)
-/// 2. 业务模块独立 storage 动作 / 2. Business module independent storage action
-/// 3. 全部未命中 → [`ProposalAction::Unknown`] / 3. All missed → [`ProposalAction::Unknown`]
-///
-/// 常见提案(业务模块/升级/销毁/发行)1 次 RPC 即可命中;少量业务 detail / Common proposals (business module/upgrade/destruction/issue) 1 RPC can be hit; a small amount of business detail
-/// 存在独立 pallet 存储,会多查 1~2 次,但这几类提案频率极低。 / There is an independent pallet storage, which will be checked 1~2 times more, but the frequency of these types of proposals is extremely low.
+/// 列表和详情共用同块载荷解码。历史转账只作为只读业务明细。
 pub(crate) fn resolve_proposal_action(
     proposal_id: u128,
     meta: &ProposalMeta,
+    at: &str,
 ) -> Result<ProposalAction, String> {
-    // ── Step 1:尝试从 VoteEngine::ProposalData 解码 ── / —— Step 1: Try to decode from VoteEngine::ProposalData ──
-    if let Some(raw) = fetch_proposal_data_raw(proposal_id)? {
-        if !raw.is_empty() {
-            // ProposalData 存储为 BoundedVec<u8>:Compact<len> + bytes / ProposalData is stored as BoundedVec<u8>:Compact<len> + bytes
-            let (vec_len, len_bytes) = read_compact_u32(&raw, 0)?;
-            let offset = len_bytes;
-            if offset + vec_len as usize <= raw.len() {
-                let data = &raw[offset..offset + vec_len as usize];
-                if meta.kind == 1 {
-                    // 联合投票:先 runtime 升级,再决议发行 / Joint vote: upgrade the runtime first, and then decide to issue
-                    if let Some(detail) = decode_runtime_upgrade_action(proposal_id, data) {
-                        return Ok(crate::types::ProposalAction::RuntimeUpgrade(Box::new(
-                            detail,
-                        )));
-                    }
-                    if let Some(detail) = decode_resolution_issuance_action(proposal_id, data) {
-                        return Ok(crate::types::ProposalAction::ResolutionIssuance(Box::new(
-                            detail,
-                        )));
-                    }
-                } else {
-                    // 内部投票的销毁业务使用本模块解码。
-                    if let Some(detail) = decode_resolution_destroy_action(proposal_id, data) {
-                        return Ok(crate::types::ProposalAction::ResolutionDestroy(Box::new(
-                            detail,
-                        )));
-                    }
-                }
+    let key = nodeclient::query::map_key("VoteEngine", "ProposalData", &proposal_id.to_le_bytes());
+    Ok(decode_optional_payload(nodeclient::query::fetch_storage_at(&key, at)?)?
+        .map_or(ProposalAction::Unknown, |data| decode_proposal_action(proposal_id, meta, &data)))
+}
+
+pub(crate) fn decode_proposal_action(proposal_id: u128, meta: &ProposalMeta, data: &[u8]) -> ProposalAction {
+    if meta.kind == 1 {
+        if let Some(detail) = decode_runtime_upgrade_action(proposal_id, data) {
+            return ProposalAction::RuntimeUpgrade(Box::new(detail));
+        }
+        if let Some(detail) = decode_resolution_issuance_action(proposal_id, data) {
+            return ProposalAction::ResolutionIssuance(Box::new(detail));
+        }
+    } else {
+        if meta.kind == 0 && matches!(meta.status, 2 | 3 | 4) {
+            if let Some(detail) = nodemultisig::proposal::decode_legacy_transfer(proposal_id, data)
+                .filter(|detail| detail.actor_cid_number == meta.actor_cid_number)
+            {
+                return ProposalAction::LegacyTransfer(Box::new(detail));
             }
         }
+        if let Some(detail) = decode_resolution_destroy_action(proposal_id, data) {
+            return ProposalAction::ResolutionDestroy(Box::new(detail));
+        }
     }
-
-    Ok(crate::types::ProposalAction::Unknown)
+    ProposalAction::Unknown
 }
 
 fn decode_proposal_meta(proposal_id: u128, data: &[u8]) -> Option<ProposalMeta> {
@@ -560,16 +589,23 @@ fn proposal_subject_institution_cid_key(cid_number: &str) -> Result<Vec<u8>, Str
 pub(crate) fn fetch_proposal_display_id(
     proposal_id: u128,
 ) -> Result<Option<ProposalDisplayMeta>, String> {
+    let at = nodeclient::query::fetch_finalized_head()?;
+    let Some(meta) = fetch_proposal_meta_at(proposal_id, &at)? else { return Ok(None) };
+    match visible_announcement_end_at(&meta, &at) {
+        Err(error) if error == ANNOUNCEMENT_EXPIRED => return Ok(None),
+        result => { result?; }
+    }
     let key = nodeclient::query::map_key(
         "VoteEngine",
         "ProposalDisplayId",
         &proposal_id.to_le_bytes(),
     );
     // (最终确认块读取):展示号反查按 finalized 口径读取,禁止 best。 / (Final confirmation block reading): The display number is reversed and read according to the finalized caliber, and best is prohibited.
-    let hex_value = match nodeclient::query::fetch_finalized_storage(&key)? {
-        Some(s) => s,
-        None => return Ok(None),
-    };
+    decode_display_meta(nodeclient::query::fetch_storage_at(&key, &at)?)
+}
+
+fn decode_display_meta(value: Option<String>) -> Result<Option<ProposalDisplayMeta>, String> {
+    let Some(hex_value) = value else { return Ok(None) };
     let raw = hex::decode(hex_value.trim_start_matches("0x"))
         .map_err(|e| format!("解析 ProposalDisplayId hex 失败: {e}"))?;
     if raw.len() != 12 {
@@ -583,23 +619,49 @@ pub(crate) fn fetch_proposal_display_id(
 /// 通用反向索引迭代器:列举 `StorageDoubleMap<_, Twox64Concat, K1, Twox64Concat, u128, ()>` / Universal reverse index iterator: enumerate `StorageDoubleMap<_, Twox64Concat, K1, Twox64Concat, u128, ()>`
 /// 在指定 K1 下的所有 proposal_id。每条 key 末 16 字节 = u128 LE = proposal_id。 / All proposal_id under the specified K1. 16 bytes at the end of each key = u128 LE = proposal_id.
 fn fetch_proposal_ids_by_index(storage_name: &str, key1: &[u8]) -> Result<Vec<u128>, String> {
-    let prefix = nodeclient::query::twox64_concat_prefix("VoteEngine", storage_name, key1);
-    // (最终确认块读取):反向索引列举按 finalized 口径,best 漂移会列出半新半旧 key 集。 / (Final confirmation block reading): The reverse index enumeration is according to the finalized caliber, and the best drift will list the semi-new and half-old key sets.
-    let keys = nodeclient::query::fetch_finalized_keys_paged(&prefix, 1000, None)?;
-    let mut ids = Vec::with_capacity(keys.len());
-    for s in &keys {
-        let bytes = match hex::decode(s.trim_start_matches("0x")) {
-            Ok(b) => b,
-            Err(_) => continue,
-        };
-        if bytes.len() < 16 {
-            continue;
+    let at = nodeclient::query::fetch_finalized_head()?;
+    let height = finalized_height(&at)?;
+    let mut legacy_deadline = legacy_deadline_reader(&at);
+    let mut visible_ids = Vec::new();
+    for id in fetch_proposal_ids_by_index_at(storage_name, key1, &at)? {
+        let Some(meta) = fetch_proposal_meta_at(id, &at)? else { continue };
+        match visible_announcement_end(
+            &meta, height, |key| nodeclient::query::fetch_storage_at(key, &at), &mut legacy_deadline,
+        ) {
+            Ok(_) => visible_ids.push(id),
+            Err(error) if error == ANNOUNCEMENT_EXPIRED => {}
+            Err(error) => return Err(error),
         }
-        let mut tail = [0u8; 16];
-        tail.copy_from_slice(&bytes[bytes.len() - 16..]);
-        ids.push(u128::from_le_bytes(tail));
     }
-    Ok(ids)
+    Ok(visible_ids)
+}
+
+fn fetch_proposal_ids_by_index_at(storage_name: &str, key1: &[u8], at: &str) -> Result<Vec<u128>, String> {
+    let prefix = nodeclient::query::twox64_concat_prefix("VoteEngine", storage_name, key1);
+    read_proposal_index(|cursor| nodeclient::query::fetch_keys_paged_at(&prefix, 1000, cursor, at))
+}
+
+/// 原始键顺序取决于哈希，须读取全部页后再按提案主键排序或过滤。
+pub(crate) fn read_proposal_index(
+    mut fetch: impl FnMut(Option<&str>) -> Result<Vec<String>, String>,
+) -> Result<Vec<u128>, String> {
+    let mut ids = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let keys = fetch(cursor.as_deref())?;
+        let Some(last) = keys.last() else { return Ok(ids) };
+        if cursor.as_ref().is_some_and(|previous| last <= previous) {
+            return Err("提案反向索引游标未推进".into());
+        }
+        for key in &keys {
+            if let Ok(bytes) = hex::decode(key.trim_start_matches("0x")) {
+                if let Some(id) = bytes.last_chunk::<16>() {
+                    ids.push(u128::from_le_bytes(*id));
+                }
+            }
+        }
+        cursor = Some(last.clone());
+    }
 }
 
 /// 反向索引:`ProposalsByCode[institution_code]` → 该机构码下所有 proposal_id。 / Reverse index: `ProposalsByCode[institution_code]` → All proposals_id under the institution code.
@@ -647,15 +709,7 @@ pub(crate) fn load_frozen_vote_view_at(
     pid: u128,
     at: &str,
 ) -> Result<crate::types::FrozenVoteView, String> {
-    let header = nodeclient::signing::rpc_post("chain_getHeader", serde_json::json!([at]))?;
-    let height = u64::from_str_radix(
-        header["number"]
-            .as_str()
-            .ok_or("最终块高度缺失")?
-            .trim_start_matches("0x"),
-        16,
-    )
-    .map_err(|_| "最终块高度损坏")?;
+    let height = u64::from(finalized_height(at)?);
     let genesis = format!(
         "0x{}",
         hex::encode(nodeclient::signing::fetch_genesis_hash()?)
@@ -667,7 +721,63 @@ pub(crate) fn load_frozen_vote_view_at(
     Ok(view)
 }
 
-/// 可注入只读同块读取器，测试不得连接或写运行链。 / A read-only same-block reader can be injected, and the test must not be connected or written to the running chain.
+/// 归档的首键保留提案主键，次键保留旧的机构授权主体编码。
+pub(crate) fn historical_wallet_snapshot_key(
+    pid: u128,
+    role: &voteengine::RoleSubject<voteengine::CidNumber, voteengine::RoleCode>,
+) -> String {
+    let mut subject = vec![0];
+    role.encode_to(&mut subject);
+    nodeclient::query::double_map_key(
+        "RuntimeMigrations", "VoterSnapshot", &pid.to_le_bytes(), &subject,
+    )
+}
+
+fn read_historical_internal_voters(
+    pid: u128,
+    role: &voteengine::RoleSubject<voteengine::CidNumber, voteengine::RoleCode>,
+    read: &mut impl FnMut(&str) -> Result<Option<String>, String>,
+) -> Result<Option<Vec<crate::types::FrozenVoter>>, String> {
+    let Some(raw) = read(&historical_wallet_snapshot_key(pid, role))? else { return Ok(None) };
+    let wallets = Vec::<[u8; 32]>::decode_all(&mut decode_hex_storage(&raw)?.as_slice())
+        .map_err(|error| format!("历史钱包快照损坏: {error}"))?;
+    if wallets.is_empty() || wallets.len() > 1989 {
+        return Err("历史钱包快照数目无效".into());
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut voters = Vec::with_capacity(wallets.len());
+    for wallet in wallets {
+        if !seen.insert(wallet) { return Err("历史钱包快照包含重复账户".into()); }
+        let key = crate::tally::historical_internal_vote_key(pid, role, &wallet);
+        let (vote, vote_error) = match read(&key)
+            .and_then(|raw| crate::tally::decode_option_vote(raw.as_deref()))
+        {
+            Ok(vote) => (vote, None),
+            Err(error) => (None, Some(error)),
+        };
+        voters.push(crate::types::FrozenVoter {
+            person_cid: None,
+            account_id: Some(format!("0x{}", hex::encode(wallet))),
+            vote,
+            vote_error,
+        });
+    }
+    // A legacy cleanup may have removed some tickets before removing the proposal.
+    // Compare against the frozen tally before interpreting absent keys as abstentions.
+    let tally_key = nodeclient::query::map_key("InternalVote", "InternalTallies", &pid.to_le_bytes());
+    let tally = read(&tally_key)?.ok_or("历史计票已不可读")?;
+    let (yes, no) = <(u32, u32)>::decode_all(&mut decode_hex_storage(&tally)?.as_slice())
+        .map_err(|error| format!("历史计票损坏: {error}"))?;
+    let observed = |approve| voters.iter().filter(|voter| voter.vote == Some(approve)).count() as u32;
+    if (yes, no) != (observed(true), observed(false)) {
+        for voter in voters.iter_mut().filter(|voter| voter.vote.is_none() && voter.vote_error.is_none()) {
+            voter.vote_error = Some("历史票据与计票不完整，无法确认是否投票".into());
+        }
+    }
+    Ok(Some(voters))
+}
+
+/// 从注入的读取器读取同一最终块的快照和票据。
 pub(crate) fn read_frozen_vote_view(
     pid: u128,
     at: &str,
@@ -725,6 +835,7 @@ pub(crate) fn read_frozen_vote_view(
             &role.encode(),
         );
         let mut voters = Vec::new();
+        let mut historical_wallets = false;
         let mut error = None;
         if let Some(raw) = read(&key)? {
             let persons = Vec::<Vec<u8>>::decode_all(&mut decode_hex_storage(&raw)?.as_slice())
@@ -764,12 +875,25 @@ pub(crate) fn read_frozen_vote_view(
                     vote_error,
                 });
             }
-        } else if proposal.status != 0 {
-            error = Some("终态提案的冻结人员快照缺失或已清理".into());
+        } else if matches!(proposal.status, 2 | 3 | 4) {
+            if proposal.kind == 0 && proposal.actor_cid_number.as_ref() == Some(&role.cid_number) {
+                match read_historical_internal_voters(pid, role, &mut read) {
+                    Ok(Some(historical)) => {
+                        historical_wallets = true;
+                        voters = historical;
+                    }
+                    Ok(None) => {},
+                    Err(reason) => error = Some(reason),
+                }
+            }
+            if voters.is_empty() && error.is_none() {
+                error = Some("终态提案的冻结人员快照缺失或已清理".into());
+            }
         } else {
             error = Some("冻结人员快照缺失，不能取得机构投票资格".into())
         }
         roles.push(FrozenRoleSnapshot {
+            historical_wallets,
             cid_number: cid,
             role_code: code,
             error,

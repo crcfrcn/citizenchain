@@ -213,6 +213,7 @@ impl<T: Config> Pallet<T> {
             if let Err(err) = <voteengine::Pallet<T>>::schedule_proposal_expiry(id, end) {
                 return TransactionOutcome::Rollback(Err(err));
             }
+            voteengine::Pallet::<T>::begin_institution_publication(id, end);
             <voteengine::Pallet<T>>::emit_proposal_created(
                 id,
                 PROPOSAL_KIND_JOINT,

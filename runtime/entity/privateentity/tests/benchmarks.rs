@@ -28,6 +28,13 @@ pub trait BenchmarkSetup: Config {
     fn registration_wallet(index: u32) -> Self::AccountId;
     fn registration_signature(index: u32, message: &[u8; 32]) -> Vec<u8>;
 
+    fn registration_payer() -> Self::AccountId;
+    fn registration_payment(
+        registry: &Registry<Self::AccountId>, cid: &[u8],
+        registration: &entitybase::registration::NewInstitutionRegistration,
+    ) -> entitybase::registration::RegistrationPayment;
+    fn registration_recipient(registrar: &[u8]) -> [u8; 32];
+
     fn prepare_name_index() {
         crate::InstitutionNameIndex::<Self>::put(entitybase::institution_name::IndexProgress {
             cursor: None,
@@ -356,7 +363,7 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
 ) {
     T::prepare_name_index();
     frame_system::Pallet::<T>::set_block_number(1u32.into());
-    let representative = fixture_person::<T>(account("registration-representative", 0, 0));
+    let representative = fixture_person::<T>(T::registration_payer());
     let cid: CidNumberOf<T> = genesis::cid::generator::generate_cid_number(
         genesis::cid::generator::GenerateCidNumberInput {
             public_key: "benchmark-direct-registration",
@@ -374,7 +381,9 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
     .try_into()
     .unwrap();
     let max = T::MaxAccountNameLength::get() as usize;
-    let registration = entitybase::institution_governance::NewInstitutionRegistration {
+    let mut registration = entitybase::institution_governance::NewInstitutionRegistration {
+        trade_name: None,
+        payment: None,
         initial: entitybase::registration::InitialInstitutionRoles {
             system_administrators: (0..2).map(|n| fixture_person::<T>(account("registration-system-admin", n, 0)).cid_number.to_vec()).collect(),
             account_administrators: (0..3).map(|n| fixture_person::<T>(account("registration-payment-admin", n, 0)).cid_number.to_vec()).collect(),
@@ -389,6 +398,12 @@ fn direct_registration_fixture<T: BenchmarkSetup>(
             person_cid: representative.cid_number.to_vec(),
         },
     };
+    let trade = entitybase::institution_name::TradeName::unregistered(
+        entitybase::institution_name::TradeArea::City, &[b'a'; 96],
+    ).unwrap();
+    registration.names = trade.full_names(&cid).unwrap();
+    registration.trade_name = Some(trade);
+    registration.payment = Some(T::registration_payment(&registry, &cid, &registration));
     (registry, cid, registration)
 }
 
@@ -544,6 +559,8 @@ mod benchmarks {
         let who = T::CitizenIdentityReader::person_account(&person).unwrap();
         let name = |text: &[u8]| AccountNameOf::<T>::try_from(text.to_vec()).unwrap();
         let mut registration: RegistrationOf<T> = Registration {
+            trade_name: fixture.trade_name,
+            recipient: T::registration_recipient(&registry.cid),
             names: fixture.names.map(|value| value.try_into().unwrap()),
             parent_cid: None,
             representative: entitybase::LegalRepresentative {

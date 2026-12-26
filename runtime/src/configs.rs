@@ -159,6 +159,7 @@ impl frame_system::Config for Runtime {
     type SingleBlockMigrations = (
         crate::migrations::StartAssignmentIndexes,
         crate::migrations::MoveVoteEngineStorage,
+        crate::migrations::StartInstitutionCleanupMigration,
         crate::migrations::MoveOffbankStorage,
         InitializePresidentialOffice,
         crate::migrations::RenameInstitutionPayAccounts,

@@ -179,7 +179,7 @@ impl MoveVoteEngineStorage {
                     charge(db.reads_writes(1, 1))?;
                     let mut value = unhashed::get_raw(&key)
                         .ok_or(DispatchError::Other("投票引擎迁移源值缺失"))?;
-                    // 旧清理阶段 6 已在本次迁移完成；排队任务直接转入原下一阶段 2。 / This upgrade completes legacy cleanup stage 6; queued jobs advance to their original next stage, 2.
+                    // 旧钱包快照移入归档；排队任务从旧阶段 6 转到原下一阶段 2。机构提案到期时清理其归档。
                     if key.starts_with(&cleanups) && value == [6] {
                         value = codec::Encode::encode(&voteengine::PendingCleanupStage::InstitutionTicketCounts);
                     }
@@ -204,6 +204,15 @@ impl OnRuntimeUpgrade for MoveVoteEngineStorage {
         let limits = crate::configs::RuntimeBlockWeights::get();
         Self::migrate(limits.max_block.saturating_sub(limits.base_block))
             .expect("投票引擎存储迁移必须完整通过校验")
+    }
+}
+
+/// 只在升级时冻结旧清理队列边界；搬迁由 VoteEngine 在后续块分批完成。
+pub struct StartInstitutionCleanupMigration;
+
+impl OnRuntimeUpgrade for StartInstitutionCleanupMigration {
+    fn on_runtime_upgrade() -> Weight {
+        crate::VoteEngine::start_institution_cleanup_migration()
     }
 }
 

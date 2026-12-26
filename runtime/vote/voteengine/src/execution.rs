@@ -54,7 +54,9 @@ impl<T: Config> Pallet<T> {
                 .saturating_add(T::WeightInfo::cleanup_final(T::MaxInternalProposalMutexBindings::get()))
                 .saturating_add(Self::terminal_weight(kind))
                 .saturating_add(<<T as frame_system::Config>::SystemWeightInfo as frame_system::weights::WeightInfo>::set_code())
-                .max(Self::execution_peak()).saturating_add(Weight::from_parts(0,object));
+                .max(Self::execution_peak())
+                .saturating_add(Weight::from_parts(0,object))
+                .saturating_add(Self::institution_cleanup_schedule_weight());
             if weight.saturating_add(item_weight).any_gt(execution_budget) {
                 break;
             }

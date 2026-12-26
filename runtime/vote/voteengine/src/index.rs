@@ -50,6 +50,21 @@ pub mod index {
                 if let Some(institution_code) = proposal.internal_code {
                     ProposalsByCode::<T>::remove(institution_code, proposal_id);
                 }
+                // 顺序立法会换院，建案时的机构码仍可从参加表决的机构反查。
+                if proposal.kind == crate::PROPOSAL_KIND_LEGISLATION {
+                    let codes: sp_std::collections::btree_set::BTreeSet<_> = proposal
+                        .subject_cid_numbers
+                        .iter()
+                        .filter_map(|cid| {
+                            crate::institution_code_from_cid_number(core::str::from_utf8(cid).ok()?)
+                        })
+                        .collect();
+                    for code in codes {
+                        if Some(code) != proposal.internal_code {
+                            ProposalsByCode::<T>::remove(code, proposal_id);
+                        }
+                    }
+                }
                 if let Some(cid_number) = proposal.actor_cid_number {
                     ProposalsByCid::<T>::remove(cid_number, proposal_id);
                 }

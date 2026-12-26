@@ -36,15 +36,3 @@ export type InstitutionDetail = {
   createdAt: number;
   accountCount: number;
 };
-
-export type InstitutionProposalItem = {
-  proposalId: string;
-  kindLabel: string;
-  statusLabel: string;
-  summary: string;
-};
-
-export type InstitutionProposalPage = {
-  items: InstitutionProposalItem[];
-  hasMore: boolean;
-};

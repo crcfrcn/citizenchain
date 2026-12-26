@@ -233,7 +233,7 @@ pub mod pallet {
         /// 本模块只提交决议发行业务内容；人口快照、联合签名、 / This module only submits the business content of resolution issuance; population snapshots, joint signatures,
         /// 投票资格和计票流程全部由 voteengine 负责。 / VoteEngine is responsible for the voting qualification and counting process.
         #[pallet::call_index(0)]
-        #[pallet::weight(<T as Config>::WeightInfo::propose_issuance())]
+        #[pallet::weight(<T as Config>::WeightInfo::propose_issuance().saturating_add(voteengine::Pallet::<T>::proposal_publication_weight()))]
         pub fn propose_issuance(
             origin: OriginFor<T>,
             actor_cid_number: voteengine::types::CidNumber,

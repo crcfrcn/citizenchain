@@ -26,7 +26,7 @@ export const proposalApi = {
     invoke<ProposalDisplayMeta | null>('get_proposal_display', { proposalId }),
 
   listProposalsByInstitutionCode: (institutionCode: string) =>
-    invoke<string[]>('list_proposals_by_institution_code', { institutionCode }),
+    invoke<string[]>('list_proposals_by_institution', { institutionCode }),
 
   listProposalsByCid: (cidNumber: string) =>
     invoke<string[]>('list_proposals_by_cid', { cidNumber }),

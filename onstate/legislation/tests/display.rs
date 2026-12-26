@@ -151,6 +151,7 @@ macro_rules! legislation_display_tests {
                 representative_bodies: vec![],
                 start_block: 100,
                 end_block: 200,
+                announcement_end: None,
                 representative_tally: VoteTally { yes: 1, no: 1 },
                 referendum_tally: VoteTally { yes: 0, no: 0 },
             }

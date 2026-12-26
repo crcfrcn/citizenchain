@@ -119,6 +119,8 @@ it('端点更新只按原交易哈希核对，失败或错误事件不能确认�
 
 
 import {OffbankInstitutionDetailPage} from '../offbank/detail';
+import { DesktopReadContext, DesktopReads } from '../institution/council';
+import { FIRST_PROPOSAL_CURSOR } from '../proposal/types';
 it('账户管理员只能进入经营工作台，桌面不开放经营或注销', async()=>{
  const signer='0x'+'01'.repeat(32);
  const roles=[{roleCode:'ACCOUNT_ADMINISTRATOR',roleName:'账户管理员',active:true,seats:3,permissions:[],
@@ -139,6 +141,54 @@ it('账户管理员只能进入经营工作台，桌面不开放经营或注销'
    expect(screen.queryByRole('button',{name:'注销清算行'})).toBeNull();
    expect(mocks.invoke.mock.calls.some(([cmd])=>['offbank_funds','offbank_payment','offbank_exit_snapshot'].includes(cmd))).toBe(false);
  }finally{view.unmount();}
+});
+
+it('清算行从最新提案开始翻页，到期后隐藏缓存记录并保留公投', async () => {
+  const accountId = '0x' + '01'.repeat(32);
+  const reads = new DesktopReads();
+  const expired = { proposalId: '2', displayId: '2026000002', kindLabel: '内部投票',
+    statusLabel: '已执行', summary: '执行完成', announcementEnd: 21703 };
+  const civic = { proposalId: '0', displayId: '2026000000', kindLabel: '联合投票',
+    statusLabel: '已移交公投', summary: '公投' };
+  let firstPageReads = 0;
+  let moreReads = 0;
+  mocks.invoke.mockImplementation(async (command: string, args) => {
+    if (command === 'fetch_offbank_institution_detail') return {
+      fullName: '测试行', cidNumber: 'fixture', roles: [], threshold: 2,
+      mainAccountInfo: {accountId, balanceFen: '200'}, payAccountInfo: null, otherAccounts: [],
+    };
+    if (command === 'fetch_offbank_institution_proposals') {
+      if (args.startId === '0') {
+        if (++moreReads === 1) throw new Error('合成翻页失败');
+        return {items: [civic], hasMore: false, nextStartId: null};
+      }
+      return {items: ++firstPageReads === 1 ? [expired] : [civic], hasMore: firstPageReads === 1,
+        nextStartId: firstPageReads === 1 ? '0' : null};
+    }
+    if (command === 'query_offbank_node_info') return null;
+    throw new Error(command);
+  });
+  const page = (height: number) => <DesktopReadContext.Provider value={{reads, height}}>
+    <OffbankInstitutionDetailPage cidNumber="fixture" onBack={() => {}} onOpenOtherAccounts={() => {}}
+      onOpenAssignments={() => {}} onDeclareNode={() => {}} />
+  </DesktopReadContext.Provider>;
+  const view = render(page(21702));
+  try {
+    expect(await screen.findByText(expired.displayId)).toBeTruthy();
+    expect(mocks.invoke).toHaveBeenCalledWith('fetch_offbank_institution_proposals', {
+      cidNumber: 'fixture', startId: FIRST_PROPOSAL_CURSOR, pageSize: 10,
+    });
+    fireEvent.click(screen.getByRole('button', {name: '加载更多'}));
+    expect(await screen.findByText(/合成翻页失败/)).toBeTruthy();
+    fireEvent.click(await screen.findByRole('button', {name: '加载更多'}));
+    expect(await screen.findByText(civic.displayId)).toBeTruthy();
+    expect(moreReads).toBe(2);
+    view.rerender(page(21703));
+    expect(screen.queryByText(expired.displayId)).toBeNull();
+    expect(await screen.findByText(civic.displayId)).toBeTruthy();
+  } finally {
+    view.unmount();
+  }
 });
 
 it('HTTPS 设置只传公开参数，区分监听和资金状态', async () => {
@@ -419,6 +469,15 @@ it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在�
     const operations=screen.getByText('未测试').closest('.offbank-registration-credentials');
     expect([...operations!.querySelectorAll('button')].map(button=>button.textContent))
       .toEqual(['上传证书','上传私钥','连通测试']);
+    expect(screen.getByText('未测试').nextElementSibling).toBe(screen.getByRole('button',{name:'连通测试'}));
+    const panels=[
+      screen.getByLabelText('发起人账户'),
+      screen.getByRole('heading',{name:'节点配置'}),
+      screen.getByLabelText('签名模式'),
+    ].map(control=>control.closest('.offbank-registration-card'));
+    expect(panels.every(panel=>panel instanceof HTMLElement)).toBe(true);
+    expect(panels[0]?.nextElementSibling).toBe(panels[1]);
+    expect(panels[1]?.nextElementSibling).toBe(panels[2]);
     expect(screen.queryByText('本节点P2P地址')).toBeNull();
     expect(screen.queryByText('HTTPS未启动')).toBeNull();
     expect(screen.queryByText('fixture-peer')).toBeNull();

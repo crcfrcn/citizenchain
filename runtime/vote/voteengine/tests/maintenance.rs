@@ -274,3 +274,162 @@ fn role_snapshot_cleanup_advances_directly_to_institution_counts() {
         assert!(!RoleVoters::<Test>::contains_key(71, role_subject));
     });
 }
+
+#[test]
+fn existing_final_cleanup_removes_publication_state_by_proposal_id() {
+    ext().execute_with(|| {
+        seed(71, 30);
+        VoteEngine::begin_institution_publication(71, 30);
+        VoteEngine::hand_off_publication_to_referendum(72);
+        VoteEngine::begin_institution_publication(73, 32);
+
+        for id in [71, 72] {
+            let (next, _) =
+                VoteEngine::process_pending_cleanup_step(id, PendingCleanupStage::FinalCleanup, 2);
+            assert_eq!(next, None);
+            assert!(VoteEngine::proposal_publication(id).is_none());
+        }
+        assert!(VoteEngine::proposal_publication(73).is_some());
+    });
+}
+
+fn seed_institution_cleanup(id: u128, status: u8, end: u64) {
+    seed(id, end);
+    Proposals::<Test>::mutate(id, |proposal| {
+        let proposal = proposal.as_mut().unwrap();
+        proposal.actor_cid_number = Some(b"institution".to_vec().try_into().unwrap());
+        proposal.status = status;
+    });
+}
+
+#[test]
+fn due_institution_proposal_is_erased_atomically_and_uses_no_pending_fifo() {
+    use frame_support::{storage::storage_prefix, Blake2_128Concat, StorageHasher};
+
+    ext().execute_with(|| {
+        let id = 1;
+        seed_institution_cleanup(id, STATUS_VOTING, 10);
+        VoteEngine::begin_institution_publication(id, 10);
+        assert_ok!(VoteEngine::register_proposal_data(id, b"owner", vec![1], 1));
+        assert_ok!(VoteEngine::set_status_and_emit(id, STATUS_REJECTED));
+        let due = 10 + 21_600;
+        let prefix = storage_prefix(b"RuntimeMigrations", b"VoterSnapshot");
+        let archived = [prefix.as_slice(), &Blake2_128Concat::hash(&id.to_le_bytes()), b"role"].concat();
+        let old = [prefix.as_slice(), &Blake2_128Concat::hash(&(id as u64).to_le_bytes()), b"role"].concat();
+        let other_archive = [prefix.as_slice(), &Blake2_128Concat::hash(&90u128.to_le_bytes()), b"keep"].concat();
+        for key in [&archived, &old, &other_archive] { sp_io::storage::set(key, &[1, 2]); }
+
+        VoteEngine::process_institution_cleanups(due - 1, Weight::MAX);
+        assert!(Proposals::<Test>::contains_key(id));
+        VoteEngine::process_institution_cleanups(due, VoteEngine::compact_institution_cleanup_weight());
+        assert!(Proposals::<Test>::contains_key(id), "budget must include index inspection");
+        VoteEngine::process_institution_cleanups(due, Weight::MAX);
+        assert!(!Proposals::<Test>::contains_key(id));
+        assert!(!ProposalData::<Test>::contains_key(id));
+        assert!(!ProposalDisplayId::<Test>::contains_key(id));
+        assert!(!ProposalsByYear::<Test>::contains_key(2026, id));
+        assert!(!ProposalPublications::<Test>::contains_key(id));
+        assert!(!InstitutionCleanupDeadline::<Test>::contains_key(id));
+        assert_eq!(InstitutionCleanupByExpiry::<Test>::iter().count(), 0);
+        assert_eq!(PendingCleanupQueueTail::<Test>::get(), 0);
+        assert!(!sp_io::storage::exists(&archived));
+        assert!(!sp_io::storage::exists(&old));
+        assert!(sp_io::storage::exists(&other_archive));
+    });
+}
+
+#[test]
+fn ordered_cleanup_keeps_other_due_proposals_in_the_index_when_budget_runs_out() {
+    ext().execute_with(|| {
+        for id in [2, 1] {
+            seed_institution_cleanup(id, STATUS_REJECTED, 10);
+            VoteEngine::insert_institution_cleanup(id, 12);
+        }
+        let budget = VoteEngine::compact_institution_cleanup_weight()
+            .saturating_add(Weight::from_parts(2_000_000, 20_000))
+            .saturating_add(<Test as frame_system::Config>::DbWeight::get().reads_writes(7, 9));
+        VoteEngine::process_institution_cleanups(12, budget);
+        assert!(!Proposals::<Test>::contains_key(1));
+        assert!(Proposals::<Test>::contains_key(2));
+        assert_eq!(VoteEngine::institution_cleanup_deadline(2), Some(12));
+        VoteEngine::process_institution_cleanups(13, budget);
+        assert!(!Proposals::<Test>::contains_key(2));
+    });
+}
+
+#[test]
+fn same_block_deadlines_clear_every_proposal_covered_by_the_budget() {
+    ext().execute_with(|| {
+        for id in [2, 1] {
+            seed_institution_cleanup(id, STATUS_REJECTED, 10);
+            VoteEngine::insert_institution_cleanup(id, 12);
+        }
+        VoteEngine::process_institution_cleanups(11, Weight::MAX);
+        assert!(Proposals::<Test>::contains_key(1) && Proposals::<Test>::contains_key(2));
+        let budget = VoteEngine::compact_institution_cleanup_weight().saturating_mul(2)
+            .saturating_add(Weight::from_parts(6_000_000, 60_000))
+            .saturating_add(<Test as frame_system::Config>::DbWeight::get().reads_writes(21, 27));
+        assert!(VoteEngine::process_institution_cleanups(12, budget).all_lte(budget));
+        assert!(!Proposals::<Test>::contains_key(1) && !Proposals::<Test>::contains_key(2));
+        assert_eq!(PendingCleanupQueueTail::<Test>::get(), 0);
+        assert_eq!(InstitutionCleanupDeadline::<Test>::iter().count(), 0);
+    });
+}
+
+#[test]
+fn migration_preserves_old_due_heights_and_keeps_civic_or_started_jobs_in_place() {
+    ext().execute_with(|| {
+        for id in 1..=5 {
+            seed_institution_cleanup(id, STATUS_REJECTED, 10);
+            ScheduledCleanups::<Test>::insert(id as u64 - 1, ScheduledCleanup {
+                cleanup_at: 22 + id as u64, proposal_id: id,
+            });
+        }
+        VoteEngine::hand_off_publication_to_referendum(2);
+        PendingProposalCleanups::<Test>::insert(3, PendingCleanupStage::TrackData);
+        Proposals::<Test>::mutate(4, |proposal| {
+            let proposal = proposal.as_mut().unwrap();
+            proposal.kind = PROPOSAL_KIND_LEGISLATION;
+            proposal.stage = STAGE_LEG_CONSTITUTION_GUARD;
+        });
+        Proposals::<Test>::mutate(5, |proposal| proposal.as_mut().unwrap().actor_cid_number = None);
+        ScheduledCleanupTail::<Test>::put(5);
+        VoteEngine::start_institution_cleanup_migration();
+        assert_eq!(InstitutionCleanupMigration::<Test>::get(), Some((0, 5)));
+        crate::cleanup::process_scheduled_cleanups::<Test>(50, Weight::MAX);
+        assert_eq!(ScheduledCleanupHead::<Test>::get(), 0, "unclassified due jobs wait for migration");
+        let db = <Test as frame_system::Config>::DbWeight::get();
+        let budget = Weight::from_parts(0, 31_500).saturating_add(db.reads_writes(7, 4));
+        VoteEngine::migrate_institution_cleanup(budget);
+        assert_eq!(InstitutionCleanupMigration::<Test>::get(), Some((1, 5)));
+        assert_eq!(VoteEngine::institution_cleanup_deadline(1), Some(23));
+        for _ in 0..4 { VoteEngine::migrate_institution_cleanup(Weight::MAX); }
+        assert!(InstitutionCleanupMigration::<Test>::get().is_none());
+        VoteEngine::start_institution_cleanup_migration();
+        assert!(InstitutionCleanupMigration::<Test>::get().is_none());
+        for id in 2..=5 {
+            assert!(ScheduledCleanups::<Test>::contains_key(id - 1));
+            assert!(VoteEngine::institution_cleanup_deadline(id as u128).is_none());
+        }
+    });
+}
+
+#[test]
+fn malformed_institution_index_cannot_consume_existing_civic_cleanup() {
+    ext().execute_with(|| {
+        let id = 1u128;
+        seed_institution_cleanup(id, STATUS_EXECUTED, 10);
+        VoteEngine::hand_off_publication_to_referendum(id);
+        let date = 25u64;
+        ScheduledCleanups::<Test>::insert(0, ScheduledCleanup { cleanup_at: date, proposal_id: id });
+        ScheduledCleanupTail::<Test>::put(1);
+        VoteEngine::insert_institution_cleanup(id, date);
+
+        VoteEngine::process_institution_cleanups(date, Weight::MAX);
+        assert!(Proposals::<Test>::contains_key(id));
+        assert!(PendingProposalCleanups::<Test>::get(id).is_none());
+        assert_eq!(ScheduledCleanups::<Test>::get(0).unwrap().proposal_id, id);
+        assert_eq!(VoteEngine::proposal_publication(id), Some(ProposalPublication::CitizenReferendum));
+        assert!(VoteEngine::institution_cleanup_deadline(id).is_none());
+    });
+}

@@ -156,6 +156,7 @@ export interface LegProposalState {
   representativeBodies: HouseRef[];
   startBlock: number;
   endBlock: number;
+  announcementEnd?: number | null;
   representativeTally: VoteTally;
   referendumTally: VoteTally;
 }
@@ -392,6 +393,7 @@ export function ProposalTallyPanel({ state }: Props) {
         <Tag color={status.color}>{status.text}</Tag>
         <span>表决规则:{representativeRuleLabel(state.representativeRule)}</span>
         <span>当前代表机构:第 {state.currentBody + 1} 个</span>
+        {state.announcementEnd != null && <span>公告截止区块 {state.announcementEnd}</span>}
         {state.needsGuard && <Tag color="volcano">需护宪终审</Tag>}
         {state.representativeRule === 2 && <Tag color="gold">特别案公投</Tag>}
       </Space>

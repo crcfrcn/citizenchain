@@ -194,6 +194,13 @@ impl entitybase::RegistryAuthority<AccountId32> for TestRegistryAuthority {
 
     fn can_initialize_registration_roles(_actor: &[u8]) -> bool { true }
 
+    fn settle_registry_registration(
+        _: &AccountId32, _: &[u8], _: &[u8], _: &[u8],
+        _: &entitybase::registration::NewInstitutionRegistration, _: bool,
+    ) -> frame_support::dispatch::DispatchResult { Ok(()) }
+
+    fn settle_self_registration(_: &AccountId32, _: &[u8], _: &[u8; 32]) -> frame_support::dispatch::DispatchResult { Ok(()) }
+
     fn verify_role_signature(_who: &AccountId32, message: &[u8; 32], signature: &[u8]) -> bool {
         signature == message
     }

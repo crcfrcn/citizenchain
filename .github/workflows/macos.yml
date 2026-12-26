@@ -252,12 +252,11 @@ jobs:
         cargo --config config.toml test --locked --release -p onapp --bin onapp
         cargo --config config.toml test --locked --release -p onapp-private --lib
         rm -rf "$CARGO_TARGET_DIR/release/deps" "$CARGO_TARGET_DIR/release/incremental"
-    - name: 验收唯一签名安装包
+    - name: 签署完整安装包
       if: ${{ !inputs.module }}
       run: |
         set -euo pipefail
-        dir="$CITIZENCHAIN_WORK_DIR/artifact"
-        app="$dir/公民链.app"
+        app="$CITIZENCHAIN_WORK_DIR/artifact/公民链.app"
         wrapper="$CITIZENCHAIN_WORK_DIR/install/公民链.app"
         for name in libecpg libecpg_compat libpgtypes libpq; do
           lib="$app/Contents/Resources/postgres/macos/lib/$name.dylib"
@@ -272,19 +271,157 @@ jobs:
         ditto "$app" "$wrapper/Contents/Helpers/citizenchain.app"
         codesign --force --options runtime --timestamp --sign "$APPLE_SIGNING_IDENTITY" "$wrapper"
         codesign --verify --deep --strict "$wrapper"
-        ditto -c -k --keepParent "$wrapper" "$dir/公民链.zip"
-        notarization=$(xcrun notarytool submit "$dir/公民链.zip" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" --team-id "$APPLE_TEAM_ID" --wait --output-format json)
-        test "$(jq -r .status <<< "$notarization")" = Accepted
+      env:
+        APPLE_SIGNING_IDENTITY: 'Developer ID Application: WEI CHENG (MHYMVRN6FC)'
+    - name: 提交 Apple 公证并保存请求 ID
+      if: ${{ !inputs.module }}
+      id: notary_submit
+      env: &notaryCredentials
+        APPLE_TEAM_ID: MHYMVRN6FC
+        APPLE_ID: "${{ secrets.APPLE_ID }}"
+        APPLE_PASSWORD: "${{ secrets.APPLE_PASSWORD }}"
+      run: |
+        set -euo pipefail
+        diagnostics="$RUNNER_TEMP/citizenchain-notary-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        mkdir -p "$diagnostics"
+        archive="$CITIZENCHAIN_WORK_DIR/install/公民链-v$CITIZENCHAIN_RELEASE_VERSION-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.zip"
+        ditto -c -k --keepParent "$CITIZENCHAIN_WORK_DIR/install/公民链.app" "$archive"
+        printf '%s\n' "${archive##*/}" > "$diagnostics/archive-name.txt"
+        submit_exit=0
+        xcrun notarytool submit "$archive" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" \
+          --team-id "$APPLE_TEAM_ID" --output-format json \
+          > "$diagnostics/submit.json" 2> "$diagnostics/submit.stderr" || submit_exit=$?
+        printf '%s\n' "$submit_exit" > "$diagnostics/submit-exit.txt"
+
+        request_id=$(jq -ser 'select(length == 1) | .[0].id | strings |
+          select(test("^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$"))
+        ' \
+          "$diagnostics/submit.json" 2>/dev/null || true)
+        if [[ -n "$request_id" ]]; then
+          printf '%s\n' "$request_id" > "$diagnostics/request-id.txt"
+          printf 'request_id=%s\n' "$request_id" >> "$GITHUB_OUTPUT"
+          printf 'Apple 公证请求 ID %s\n' "$request_id"
+        fi
+        if [[ "$submit_exit" -ne 0 || -z "$request_id" ]]; then
+          echo '::error::Apple 公证提交未正常完成，请查看公证诊断附件。'
+          exit 1
+        fi
+    - name: 等待 Apple 公证并核对状态
+      if: ${{ !inputs.module }}
+      id: notary_wait
+      env: *notaryCredentials
+      run: |
+        set -euo pipefail
+        diagnostics="$RUNNER_TEMP/citizenchain-notary-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        request_id=$(cat "$diagnostics/request-id.txt")
+        wait_exit=0
+        xcrun notarytool wait "$request_id" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" \
+          --team-id "$APPLE_TEAM_ID" --timeout 45m --output-format json \
+          > "$diagnostics/wait.json" 2> "$diagnostics/wait.stderr" || wait_exit=$?
+        printf '%s\n' "$wait_exit" > "$diagnostics/wait-exit.txt"
+
+        read_status() {
+          jq -ser --arg id "$request_id" '
+            select(length == 1) | .[0] | select((.id | ascii_downcase) == ($id | ascii_downcase)) | .status | strings |
+            select(. == "Accepted" or . == "Invalid" or . == "Rejected" or . == "In Progress")
+          ' "$1" 2>/dev/null
+        }
+        status=$(read_status "$diagnostics/wait.json" || true)
+        status_exit=$wait_exit
+        if [[ "$wait_exit" -ne 0 || -z "$status" ]]; then
+          info_exit=0
+          xcrun notarytool info "$request_id" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" --output-format json \
+            > "$diagnostics/info.json" 2> "$diagnostics/info.stderr" || info_exit=$?
+          printf '%s\n' "$info_exit" > "$diagnostics/info-exit.txt"
+          info_status=$(read_status "$diagnostics/info.json" || true)
+          if [[ "$info_exit" -eq 0 && -n "$info_status" ]]; then
+            status=$info_status
+            status_exit=0
+          fi
+        fi
+        status=${status:-Unknown}
+        printf '%s\n' "$status" > "$diagnostics/status.txt"
+        if [[ "$status" != Accepted || "$status_exit" -ne 0 ]]; then
+          printf '::error::Apple 公证验收未通过，状态为 %s，请查看公证诊断附件。\n' "$status"
+          exit 1
+        fi
+        printf 'status=%s\n' "$status" >> "$GITHUB_OUTPUT"
+    - name: 贴附公证票据并验收安装包
+      if: ${{ !inputs.module && steps.notary_wait.outputs.status == 'Accepted' }}
+      run: |
+        set -euo pipefail
+        dir="$CITIZENCHAIN_WORK_DIR/artifact"
+        wrapper="$CITIZENCHAIN_WORK_DIR/install/公民链.app"
         xcrun stapler staple "$wrapper"
         xcrun stapler validate "$wrapper"
         ditto -c -k --keepParent "$wrapper" "$dir/公民链.zip"
         ditto -x -k "$dir/公民链.zip" "$RUNNER_TEMP/release-check"
         codesign --verify --deep --strict "$RUNNER_TEMP/release-check/公民链.app"
-      env:
-        APPLE_SIGNING_IDENTITY: 'Developer ID Application: WEI CHENG (MHYMVRN6FC)'
-        APPLE_TEAM_ID: MHYMVRN6FC
-        APPLE_ID: "${{ secrets.APPLE_ID }}"
-        APPLE_PASSWORD: "${{ secrets.APPLE_PASSWORD }}"
+    - name: 收集 Apple 公证诊断
+      if: ${{ always() && !inputs.module }}
+      id: notary_diagnostics
+      env: *notaryCredentials
+      run: |
+        set -euo pipefail
+        diagnostics="$RUNNER_TEMP/citizenchain-notary-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        mkdir -p "$diagnostics"
+        request_id=未取得
+        status=Unknown
+        if [[ -s "$diagnostics/request-id.txt" ]]; then
+          request_id=$(cat "$diagnostics/request-id.txt")
+          log_exit=0
+          xcrun notarytool log "$request_id" --apple-id "$APPLE_ID" --password "$APPLE_PASSWORD" \
+            --team-id "$APPLE_TEAM_ID" "$diagnostics/apple-log.json" \
+            > "$diagnostics/log.stdout" 2> "$diagnostics/log.stderr" || log_exit=$?
+          printf '%s\n' "$log_exit" > "$diagnostics/log-exit.txt"
+          if [[ "$log_exit" -eq 0 ]]; then
+            log_status=$(jq -ser --arg id "$request_id" '
+              select(length == 1) | .[0] | select((.jobId | ascii_downcase) == ($id | ascii_downcase)) | .status | strings |
+              select(. == "Accepted" or . == "Invalid" or . == "Rejected")
+            ' "$diagnostics/apple-log.json" 2>/dev/null || true)
+            status=${log_status:-Unknown}
+          fi
+        fi
+        if [[ -s "$diagnostics/status.txt" && "$status" == Unknown ]]; then
+          status=$(cat "$diagnostics/status.txt")
+        fi
+        printf '%s\n' "$status" > "$diagnostics/status.txt"
+        {
+          printf '### macOS Apple 公证\n\n- 请求 ID：%s\n- 最新状态：%s\n' "$request_id" "$status"
+          for stage in submit wait info log; do
+            if [[ -f "$diagnostics/$stage-exit.txt" ]]; then
+              printf -- '- %s 退出码：%s\n' "$stage" "$(cat "$diagnostics/$stage-exit.txt")"
+            fi
+          done
+          printf '\n完整回执和错误输出见本次运行的 Apple 公证诊断附件。\n'
+        } > "$diagnostics/summary.md"
+        # Actions 的日志掩码不会处理附件内容。
+        node --input-type=module - "$diagnostics" <<'JS'
+        import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+        import { join } from 'node:path';
+        const directory = process.argv[2];
+        const secrets = [process.env.APPLE_ID, process.env.APPLE_PASSWORD].filter(Boolean);
+        for (const name of readdirSync(directory)) {
+          const file = join(directory, name);
+          const original = readFileSync(file, 'utf8');
+          let clean = original;
+          for (const value of secrets) {
+            for (const secret of [value, JSON.stringify(value).slice(1, -1), encodeURIComponent(value)]) {
+              clean = clean.split(secret).join('***');
+            }
+          }
+          if (clean !== original) writeFileSync(file, clean);
+        }
+        JS
+        cat "$diagnostics/summary.md" >> "$GITHUB_STEP_SUMMARY"
+    - name: 上传 Apple 公证诊断附件
+      if: ${{ always() && !inputs.module && steps.notary_diagnostics.outcome == 'success' }}
+      uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+      with:
+        name: "公民链·macOS·公证诊断·${{ github.run_id }}-${{ github.run_attempt }}"
+        path: "${{ runner.temp }}/citizenchain-notary-${{ github.run_id }}-${{ github.run_attempt }}/"
+        if-no-files-found: error
     - name: 归档复核并记录正式附件字节
       if: ${{ !inputs.module }}
       id: assets

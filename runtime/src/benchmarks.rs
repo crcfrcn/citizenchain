@@ -390,12 +390,65 @@ fn registry_fixture(
 }
 
 #[cfg(feature = "runtime-benchmarks")]
+fn benchmark_registration_recipient(actor: &[u8]) -> [u8; 32] {
+    use entitybase::{InstitutionMultisigQuery, accounts::AccountRegistry};
+    if let Some(account) = RuntimeInstitutionQuery::lookup_institution_account(actor, genesis::accounts::RESERVED_NAME_PAY) {
+        return *account.as_ref();
+    }
+    let cid = publicentity::CidNumberOf::<Runtime>::try_from(actor.to_vec()).unwrap();
+    let code = genesis::cid::number::parse_cid_number_parts_bytes(actor).unwrap().institution;
+    PublicEntity::seed_protocol_accounts(&cid, code, None, System::block_number());
+    *RuntimeInstitutionQuery::lookup_institution_account(actor, genesis::accounts::RESERVED_NAME_PAY).unwrap().as_ref()
+}
+
+#[cfg(feature = "runtime-benchmarks")]
+fn benchmark_registration_payer() -> AccountId {
+    use frame_support::traits::Currency;
+    let seed = [0x97; 32];
+    let who = AccountId::new(crate::mldsa::account_id(&crate::mldsa::public_key(&seed)));
+    let _ = Balances::deposit_creating(&who, 2_000_000 + crate::EXISTENTIAL_DEPOSIT);
+    who
+}
+
+#[cfg(feature = "runtime-benchmarks")]
+fn benchmark_registration_payment(
+    caller: &AccountId, actor: &[u8], role: &[u8], cid: &[u8],
+    registration: &entitybase::registration::NewInstitutionRegistration, private: bool,
+) -> entitybase::registration::RegistrationPayment {
+    use entitybase::registration::{RegistrationPayment, RegistrationPaymentIntent};
+    let seed = [0x97; 32];
+    let public = crate::mldsa::public_key(&seed);
+    let wallet = crate::mldsa::account_id(&public);
+    let recipient = benchmark_registration_recipient(actor);
+    let expires_at = crate::Timestamp::get() / 1000 + 60;
+    let (_, payload) = RegistrationPaymentIntent {
+        genesis: System::block_hash(0).as_ref(), registrar_wallet: caller.as_ref(),
+        cid: core::str::from_utf8(cid).unwrap(), registrar: core::str::from_utf8(actor).unwrap(),
+        role, registration, wallet: &wallet, recipient: &recipient, private, expires_at,
+    }.payload().unwrap();
+    let message = genesis::sign::signing_message(genesis::sign::OP_SIGN_ONSTATE_CONFIRM, &payload);
+    let signature = crate::mldsa::encode_pq_signature(&public, &crate::mldsa::sign(&seed, &message).unwrap())
+        .try_into().unwrap();
+    RegistrationPayment { wallet, recipient, expires_at, signature }
+}
+
+#[cfg(feature = "runtime-benchmarks")]
 impl publicentity::benchmarks::BenchmarkSetup for Runtime {
+    fn registration_payer() -> AccountId { benchmark_registration_payer() }
+
+    fn registration_payment(
+        registry: &publicentity::benchmarks::Registry<AccountId>, cid: &[u8],
+        registration: &entitybase::registration::NewInstitutionRegistration,
+    ) -> entitybase::registration::RegistrationPayment {
+        benchmark_registration_payment(&registry.caller, &registry.cid, &registry.role, cid, registration, false)
+    }
+
     fn prepare_name_index() {
         let ready = entitybase::institution_name::IndexProgress {
             cursor: None,
             ready: true,
         };
+        publicentity::PublicRegistrationIndex::<Runtime>::put(&ready);
         publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
         privateentity::InstitutionNameIndex::<Runtime>::put(ready);
     }
@@ -415,6 +468,17 @@ impl publicentity::benchmarks::BenchmarkSetup for Runtime {
 
 #[cfg(feature = "runtime-benchmarks")]
 impl privateentity::benchmarks::BenchmarkSetup for Runtime {
+    fn registration_payer() -> AccountId { benchmark_registration_payer() }
+
+    fn registration_payment(
+        registry: &privateentity::benchmarks::Registry<AccountId>, cid: &[u8],
+        registration: &entitybase::registration::NewInstitutionRegistration,
+    ) -> entitybase::registration::RegistrationPayment {
+        benchmark_registration_payment(&registry.caller, &registry.cid, &registry.role, cid, registration, true)
+    }
+
+    fn registration_recipient(registrar: &[u8]) -> [u8; 32] { benchmark_registration_recipient(registrar) }
+
     fn registration_wallet(index: u32) -> AccountId {
         let seed = sp_io::hashing::blake2_256(&[b"registration-admin" as &[u8], &index.to_le_bytes()].concat());
         AccountId::new(crate::mldsa::account_id(&crate::mldsa::public_key(&seed)))

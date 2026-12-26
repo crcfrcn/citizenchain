@@ -796,6 +796,184 @@ pub(crate) mod institution {
         .into_response()
     }
 
+    struct TradeProofUpload {
+        filename: String,
+        bytes: Vec<u8>,
+        name: String,
+        holder: Vec<u8>,
+    }
+
+    async fn read_trade_proof_upload(mut body: Multipart) -> Result<TradeProofUpload, axum::response::Response> {
+        use sha2::{Digest, Sha256};
+        let invalid = |message: &str| api_error(StatusCode::BAD_REQUEST, 1001, message);
+        let (mut file, mut name, mut holder) = (None, None, None);
+        while let Some(field) = body.next_field().await.map_err(|_| invalid("商标证书上传格式有误"))? {
+            match field.name() {
+                Some("file") if file.is_none() => {
+                    let filename = field.file_name().filter(|value| !value.is_empty() && value.len() <= 255)
+                        .ok_or_else(|| invalid("证书文件名无效"))?.to_owned();
+                    let bytes = field.bytes().await.map_err(|_| invalid("证书读取失败或超过大小上限"))?;
+                    if bytes.len() > 5 * 1024 * 1024 || !matches!(
+                        bytes.as_ref(), [b'%', b'P', b'D', b'F', b'-', ..] | [0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a, ..] | [0xff, 0xd8, 0xff, ..]
+                    ) {
+                        return Err(invalid("商标证书仅支持 5 MB 以内的 PDF、PNG 或 JPEG"));
+                    }
+                    file = Some((filename, bytes.to_vec()));
+                }
+                Some("tradeName") if name.is_none() => {
+                    let text = field.text().await.map_err(|_| invalid("商号无效"))?;
+                    name = Some(entitybase::institution_name::normalize_trade_name(text.as_bytes()).map_err(invalid)?);
+                }
+                Some("holder") if holder.is_none() => {
+                    let text = field.text().await.map_err(|_| invalid("权利人标识无效"))?;
+                    let text = text.trim();
+                    if text.is_empty() || text.len() > 128 || text.chars().any(char::is_control) {
+                        return Err(invalid("请输入商标权利人标识"));
+                    }
+                    holder = Some(Sha256::digest(text.as_bytes()).to_vec());
+                }
+                _ => return Err(invalid("商标证书字段无效或重复")),
+            }
+        }
+        let name = name.ok_or_else(|| invalid("请先填写商号"))?;
+        let (filename, bytes) = file.ok_or_else(|| invalid("请选择商标证书"))?;
+        let holder = holder.ok_or_else(|| invalid("请输入商标权利人标识"))?;
+        Ok(TradeProofUpload { filename, bytes, name, holder })
+    }
+
+    pub(crate) async fn upload_trade_name_proof(
+        State(state): State<AppState>, headers: HeaderMap, body: Multipart,
+    ) -> Result<impl IntoResponse, axum::response::Response> {
+        use sha2::{Digest, Sha256};
+        let ctx = crate::institutions::registration::require_registration_permission(&state, &headers).await?;
+        nodeon::authentication::passkey::require_passkey_assertion(&state, &headers, &ctx.account_id)?;
+        let TradeProofUpload { filename, bytes, name, holder } = read_trade_proof_upload(body).await?;
+        let digest = Sha256::digest(&bytes).to_vec();
+        let id = Uuid::new_v4().to_string();
+        let record = id.clone();
+        let label = filename.clone();
+        state.db.with_client(move |conn| {
+            conn.write_rows(
+                "INSERT INTO tradeproof(proof_id,registry_cid,uploader_account,trade_name,holder_hash,file_digest,file_name,file_data) VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
+                &[&record, &ctx.institution_cid_number, &ctx.account_id, &name, &holder, &digest, &filename, &bytes],
+            ).map(|_| ()).map_err(|error| error.to_string())
+        }).map_err(|error| {
+            tracing::error!(%error, "保存注册局商标档案失败");
+            api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "保存商标证书失败")
+        })?;
+        Ok(Json(ApiResponse { code: 0, message: "ok".into(), data: serde_json::json!({ "id": id, "fileName": label }) }))
+    }
+
+    pub(crate) fn recoverable_trade_proof(
+        conn: &mut impl postgres::GenericClient, id: &str, registry: &str, actor: &str, cid: &str,
+    ) -> Result<bool, postgres::Error> {
+        conn.query_opt(
+            "SELECT 1 FROM tradeproof WHERE proof_id=$1 AND registry_cid=$2
+             AND uploader_account=$3 AND target_cid=$4 AND institution_cid IS NULL",
+            &[&id, &registry, &actor, &cid],
+        ).map(|row| row.is_some())
+    }
+
+    pub(crate) fn finish_failed_trade_registration(
+        conn: &mut impl postgres::GenericClient,
+        request_id: &str,
+        proof_id: &str,
+        tx_hash: &str,
+    ) -> Result<bool, postgres::Error> {
+        conn.execute(
+            "UPDATE signing SET consumed_at=now() WHERE request_id=$1 AND consumed_at IS NULL
+             AND context_json->>'trade_proof_id'=$2 AND context_json->>'submitted_tx_hash'=$3
+             AND NOT (context_json ? 'finalized_tx_hash')",
+            &[&request_id, &proof_id, &tx_hash],
+        ).map(|updated| updated == 1)
+    }
+
+    pub(crate) fn prune_trade_name_proofs(conn: &mut impl postgres::GenericClient) -> Result<u64, postgres::Error> {
+        // 已绑定的证书多保留一天，覆盖签名会话写入前的窗口。
+        conn.execute(
+            "DELETE FROM tradeproof AS proof WHERE institution_cid IS NULL
+             AND created_at <= now() - CASE WHEN target_cid IS NULL THEN interval '1 day' ELSE interval '2 days' END
+             AND NOT EXISTS (
+                 SELECT 1 FROM signing WHERE consumed_at IS NULL
+                 AND context_json->>'trade_proof_id'=proof.proof_id
+                 AND (expires_at > now() OR processing_until > now()
+                      OR context_json ? 'submitted_tx_hash' OR context_json ? 'finalized_tx_hash')
+             )",
+            &[],
+        )
+    }
+
+    pub(crate) async fn trade_name_proof_worker(db: Db) {
+        let mut tick = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            tick.tick().await;
+            let db = db.clone();
+            match tokio::task::spawn_blocking(move || db.with_client(|conn| {
+                prune_trade_name_proofs(conn).map_err(|error| error.to_string())
+            })).await {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => tracing::warn!(%error, "清理过期商标证书暂存失败"),
+                Err(error) => tracing::warn!(%error, "商标证书暂存清理任务失败"),
+            }
+        }
+    }
+
+    pub(crate) fn trade_name_evidence(
+        db: &Db, id: &str, registry: &str, actor: &str, name: &str,
+    ) -> Result<Option<([u8; 32], [u8; 32])>, String> {
+        let (id, registry, actor, name) = (id.to_owned(), registry.to_owned(), actor.to_owned(), name.to_owned());
+        db.with_client(move |conn| {
+            conn.read_optional(
+                "SELECT holder_hash,file_digest FROM tradeproof WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
+                 AND trade_name=$4 AND institution_cid IS NULL AND created_at > now() - interval '1 day'",
+                &[&id, &registry, &actor, &name],
+            ).map_err(|error| error.to_string())?.map(|row| {
+                let holder: Vec<u8> = row.get(0);
+                let digest: Vec<u8> = row.get(1);
+                Ok((holder.try_into().map_err(|_| "invalid proof holder")?, digest.try_into().map_err(|_| "invalid proof digest")?))
+            }).transpose()
+        })
+    }
+
+    pub(crate) fn bind_trade_name_proof(
+        db: &Db, id: &str, registry: &str, actor: &str, cid: &str, digest: [u8; 32],
+    ) -> Result<(), String> {
+        let (id, registry, actor, cid) = (id.to_owned(), registry.to_owned(), actor.to_owned(), cid.to_owned());
+        db.with_client(move |conn| {
+            let rows = conn.write_rows(
+                "UPDATE tradeproof SET target_cid=$4 WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
+                 AND institution_cid IS NULL AND (target_cid IS NULL OR target_cid=$4) AND file_digest=$5
+                 AND created_at > now() - interval '1 day'",
+                &[&id, &registry, &actor, &cid, &&digest[..]],
+            ).map_err(|error| error.to_string())?;
+            if rows == 1 { Ok(()) } else { Err("证书已绑定另一笔登记或已经过期".into()) }
+        })
+    }
+
+    pub(crate) fn archive_trade_name_proof(
+        tx: &mut impl postgres::GenericClient, id: &str, registry: &str, actor: &str, cid: &str,
+        province: &str, city: &str,
+    ) -> Result<(), String> {
+        let row = tx.query_opt(
+            "UPDATE tradeproof SET institution_cid=$4 WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
+             AND target_cid=$4 AND institution_cid IS NULL RETURNING file_name,octet_length(file_data)::bigint",
+            &[&id, &registry, &actor, &cid],
+        ).map_err(|error| error.to_string())?;
+        let Some(row) = row else {
+            return tx.query_opt(
+                "SELECT 1 FROM tradeproof WHERE proof_id=$1 AND registry_cid=$2 AND uploader_account=$3
+                 AND target_cid=$4 AND institution_cid=$4",
+                &[&id, &registry, &actor, &cid],
+            ).map_err(|error| error.to_string())?.map(|_| ()).ok_or("商标档案与登记回执不符".into());
+        };
+        let filename: String = row.get(0);
+        let size: i64 = row.get(1);
+        let path = format!("registry-db:trade-name:{id}");
+        tx.query_one(onpsql::db::sql::documents::INSERT_DOCUMENT_INSERT,
+            &[&cid, &province, &city, &filename, &"商标注册证书", &size, &path, &actor, &Utc::now()],
+        ).map(|_| ()).map_err(|error| error.to_string())
+    }
+
     pub(crate) async fn upload_document(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -996,9 +1174,24 @@ pub(crate) mod institution {
                 );
             }
         };
-        let data = match std::fs::read(&doc.file_path) {
-            Ok(v) => v,
-            Err(_) => return api_error(StatusCode::NOT_FOUND, 1004, "file not found"),
+        let data = if let Some(id) = doc.file_path.strip_prefix("registry-db:trade-name:") {
+            if let Err(response) = crate::institutions::registration::require_registration_permission(&state, &headers).await {
+                return response;
+            }
+            let id = id.to_owned();
+            let cid = cid_number.clone();
+            match state.db.with_client(move |conn| {
+                conn.read_optional("SELECT file_data FROM tradeproof WHERE proof_id=$1 AND institution_cid=$2", &[&id, &cid])
+                    .map(|row| row.map(|value| value.get::<_, Vec<u8>>(0))).map_err(|error| error.to_string())
+            }) {
+                Ok(Some(bytes)) => bytes,
+                _ => return api_error(StatusCode::NOT_FOUND, 1004, "商标证书档案不可用"),
+            }
+        } else {
+            match std::fs::read(&doc.file_path) {
+                Ok(bytes) => bytes,
+                Err(_) => return api_error(StatusCode::NOT_FOUND, 1004, "file not found"),
+            }
         };
         crate::audit_runtime::append_audit_log(
             &state,
@@ -1079,6 +1272,10 @@ pub(crate) mod institution {
                 );
             }
         };
+        if doc.file_path.starts_with("registry-db:trade-name:") {
+            return api_error(StatusCode::FORBIDDEN, 1003, "登记凭据不可通过普通档案删除");
+        }
+
         if let Err(resp) = require_admin_security_grant(
             &state,
             &headers,
@@ -1128,5 +1325,101 @@ pub(crate) mod institution {
     #[allow(clippy::expect_used, clippy::unwrap_used)]
     mod tests {
         registry_document_tests!(institution_docs);
+
+        #[tokio::test]
+        async fn trade_proof_upload_rejects_the_retired_review_request() {
+            use axum::{
+                Router, body::Body, extract::Multipart,
+                http::{Request, StatusCode, header}, response::IntoResponse, routing::post,
+            };
+            use tower::ServiceExt;
+
+            let router = Router::new().route("/proof", post(|body: Multipart| async {
+                super::read_trade_proof_upload(body).await
+                    .map(|_| StatusCode::NO_CONTENT).into_response()
+            }));
+            let name = "content-disposition: form-data; name=\"tradeName\"\r\n\r\n途遇\r\n";
+            let upload = concat!(
+                "content-disposition: form-data; name=\"holder\"\r\n\r\nholder\r\n--proof\r\n",
+                "content-disposition: form-data; name=\"file\"; filename=\"certificate.pdf\"\r\n\r\n%PDF-fixture\r\n",
+            );
+            let retired = "content-disposition: form-data; name=\"reviewId\"\r\n\r\nold-proof\r\n";
+            for (fields, expected) in [(upload, StatusCode::NO_CONTENT), (retired, StatusCode::BAD_REQUEST)] {
+                let response = router.clone().oneshot(Request::post("/proof")
+                    .header(header::CONTENT_TYPE, "multipart/form-data; boundary=proof")
+                    .body(Body::from(format!("--proof\r\n{name}--proof\r\n{fields}--proof--\r\n"))).unwrap())
+                    .await.unwrap();
+                assert_eq!(response.status(), expected);
+            }
+        }
+
+        #[test]
+        #[ignore = "需要独占的 PostgreSQL 测试库"]
+        fn trade_name_proof_is_archived_once_in_the_original_registry() {
+            let config: postgres::Config = std::env::var("ONPSQL_TEST_DATABASE_URL").unwrap().parse().unwrap();
+            assert!(config.get_dbname().is_some_and(|name| name.starts_with("onpsql_test")));
+            #[cfg(unix)]
+            assert!(config.get_hosts().iter().all(|host| matches!(host, postgres::config::Host::Unix(_))));
+            let mut connection = config.connect(postgres::NoTls).unwrap();
+            let mut tx = connection.transaction().unwrap();
+            tx.batch_execute("CREATE TEMP TABLE tradeproof (
+                proof_id TEXT PRIMARY KEY, registry_cid TEXT, uploader_account TEXT, target_cid TEXT,
+                institution_cid TEXT, file_name TEXT, file_data BYTEA, created_at TIMESTAMPTZ DEFAULT now());
+                CREATE TEMP TABLE signing (
+                request_id TEXT PRIMARY KEY, consumed_at TIMESTAMPTZ, expires_at TIMESTAMPTZ,
+                processing_until TIMESTAMPTZ, context_json JSONB);
+                CREATE TEMP TABLE attachment (
+                row_id BIGSERIAL PRIMARY KEY, cid_number TEXT, province_code TEXT, city_code TEXT,
+                file_name TEXT, doc_type TEXT, file_size BIGINT, file_path TEXT, uploader_account TEXT,
+                uploaded_at TIMESTAMPTZ);").unwrap();
+            let certificate: &[u8] = b"%PDF-certificate fixture";
+            tx.execute(
+                "INSERT INTO tradeproof(proof_id,registry_cid,uploader_account,target_cid,file_name,file_data,created_at)
+                 VALUES ('proof','registry','officer','target','certificate.pdf',$1,now()-interval '3 days'),
+                        ('unused','registry','officer',NULL,'unused.pdf',$1,now()-interval '2 days'),
+                        ('abandoned','registry','officer','abandoned','abandoned.pdf',$1,now()-interval '3 days'),
+                        ('busy','registry','officer','busy','busy.pdf',$1,now()-interval '3 days'),
+                        ('waiting','registry','officer','waiting','waiting.pdf',$1,now()-interval '3 days'),
+                        ('seen','registry','officer','seen','seen.pdf',$1,now()-interval '3 days'),
+                        ('failed','registry','officer','failed','failed.pdf',$1,now()-interval '3 days'),
+                        ('fresh','registry','officer',NULL,'fresh.pdf',$1,now())", &[&certificate],
+            ).unwrap();
+            for (id, key) in [
+                ("proof", "finalized_tx_hash"), ("seen", "submitted_tx_hash"),
+                ("busy", "processing"), ("waiting", "unsubmitted"), ("failed", "submitted_tx_hash"),
+            ] {
+                tx.execute("INSERT INTO signing(request_id, context_json, expires_at, processing_until)
+                    VALUES ($1::text, jsonb_build_object('trade_proof_id',$1::text,$2::text,'active'),
+                    now() + CASE WHEN $2='unsubmitted' THEN interval '1 hour' ELSE interval '-1 hour' END,
+                    CASE WHEN $2='processing' THEN now()+interval '1 minute' END)", &[&id, &key]).unwrap();
+            }
+            assert_eq!(super::prune_trade_name_proofs(&mut tx).unwrap(), 2);
+            assert!(!super::finish_failed_trade_registration(&mut tx, "proof", "proof", "active").unwrap());
+            assert!(!super::finish_failed_trade_registration(&mut tx, "waiting", "waiting", "active").unwrap());
+            assert!(!super::finish_failed_trade_registration(&mut tx, "failed", "seen", "active").unwrap());
+            assert!(!super::finish_failed_trade_registration(&mut tx, "failed", "failed", "wrong-hash").unwrap());
+            assert!(super::finish_failed_trade_registration(&mut tx, "failed", "failed", "active").unwrap());
+            assert!(!super::finish_failed_trade_registration(&mut tx, "failed", "failed", "active").unwrap());
+            assert_eq!(super::prune_trade_name_proofs(&mut tx).unwrap(), 1);
+            let remaining: Vec<String> = tx.query("SELECT proof_id FROM tradeproof ORDER BY proof_id", &[])
+                .unwrap().iter().map(|row| row.get(0)).collect();
+            assert_eq!(remaining, ["busy", "fresh", "proof", "seen", "waiting"]);
+            assert!(super::archive_trade_name_proof(&mut tx, "proof", "other-registry", "officer", "target", "GD", "001").is_err());
+            assert!(super::archive_trade_name_proof(&mut tx, "proof", "registry", "other-officer", "target", "GD", "001").is_err());
+            assert!(super::archive_trade_name_proof(&mut tx, "proof", "registry", "officer", "other-target", "GD", "001").is_err());
+            super::archive_trade_name_proof(&mut tx, "proof", "registry", "officer", "target", "GD", "001").unwrap();
+            super::archive_trade_name_proof(&mut tx, "proof", "registry", "officer", "target", "GD", "001").unwrap();
+            tx.execute("DELETE FROM signing", &[]).unwrap();
+            assert_eq!(super::prune_trade_name_proofs(&mut tx).unwrap(), 3);
+            let row = tx.query_one(
+                "SELECT t.file_data, a.cid_number, a.doc_type FROM tradeproof t JOIN attachment a
+                 ON a.file_path='registry-db:trade-name:' || t.proof_id AND a.cid_number=t.institution_cid", &[],
+            ).unwrap();
+            assert_eq!(row.get::<_, Vec<u8>>(0), certificate);
+            assert_eq!(row.get::<_, String>(1), "target");
+            assert_eq!(row.get::<_, String>(2), "商标注册证书");
+            tx.rollback().unwrap();
+        }
+
     }
 }

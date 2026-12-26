@@ -191,7 +191,7 @@ pub mod pallet {
         /// 本模块只提交协议升级业务内容；人口快照、联合签名、 / This module only submits the agreement upgrade business content; population snapshots, joint signatures,
         /// 投票资格和计票流程全部由 voteengine 负责。 / VoteEngine is responsible for the voting qualification and counting process.
         #[pallet::call_index(0)]
-        #[pallet::weight(<T as Config>::WeightInfo::propose_runtime_upgrade())]
+        #[pallet::weight(<T as Config>::WeightInfo::propose_runtime_upgrade().saturating_add(voteengine::Pallet::<T>::proposal_publication_weight()))]
         pub fn propose_runtime_upgrade(
             origin: OriginFor<T>,
             actor_cid_number: voteengine::types::CidNumber,

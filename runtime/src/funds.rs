@@ -251,6 +251,25 @@ fn exact_institution_pay_account(cid_number: &[u8]) -> Option<AccountId> {
     )
 }
 
+/// 登记调用在其存储事务内支付本金和分账手续费。
+pub(crate) fn settle_registration_payment(
+    payer: &AccountId, registrar: &[u8], private: bool,
+) -> frame_support::dispatch::DispatchResult {
+    use frame_support::traits::{Currency, ExistenceRequirement};
+    use genesis::core_const::OnchainFeeCharger;
+    let recipient = exact_institution_pay_account(registrar)
+        .ok_or(sp_runtime::DispatchError::Other("Registrar Citizen Pay account unavailable"))?;
+    if payer == &recipient {
+        return Err(sp_runtime::DispatchError::Other("Registration payer must differ from the registrar account"));
+    }
+    let (principal, _) = genesis::core_const::institution_registration_quote(private);
+    <Balances as Currency<AccountId>>::transfer(payer, &recipient, principal, ExistenceRequirement::KeepAlive)?;
+    onchain::OnchainExecutionFeeCharger::<Runtime, Balances, OnchainExecutionFeeDistributor>::charge(
+        payer, principal, false,
+    )?;
+    Ok(())
+}
+
 /// 账户型机构交易必须显式携带同一 CID 下的具体机构账户，禁止由账户反推或跨 CID 使用。 / Account-type institutional transactions must explicitly carry specific institutional accounts under the same CID, and it is prohibited to be pushed back by the account or used across CID.
 fn exact_institution_account_matches(cid_number: &[u8], account: &AccountId) -> bool {
     RuntimeInstitutionQuery::account_belongs_to(cid_number, account)
@@ -457,27 +476,24 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
 
             RuntimeCall::Personal(_) => signer_onchain_route(who, 0),
 
-            // 注册局任职人员用现绑钱包签名，交易费由本次行权机构的公民付账户支付。 / The staff of the registry shall sign with the cash wallet, and the transaction fee shall be paid by the Citizen Pay account of the authority.
-            RuntimeCall::PublicEntity(publicentity::pallet::Call::register_institution {
-                actor_cid_number,
-                actor_role_code,
-                ..
-            }) => institution_onchain_route(
-                who,
-                actor_cid_number.as_slice(),
-                actor_role_code.as_slice(),
-            ),
-            RuntimeCall::PrivateEntity(privateentity::pallet::Call::self_registration { .. }) =>
-                signer_onchain_route(who, 0),
-            RuntimeCall::PrivateEntity(privateentity::pallet::Call::register_institution {
-                actor_cid_number,
-                actor_role_code,
-                ..
-            }) => institution_onchain_route(
-                who,
-                actor_cid_number.as_slice(),
-                actor_role_code.as_slice(),
-            ),
+            RuntimeCall::PublicEntity(publicentity::Call::register_institution {
+                actor_cid_number, actor_role_code, registration, ..
+            })
+            | RuntimeCall::PrivateEntity(privateentity::Call::register_institution {
+                actor_cid_number, actor_role_code, registration, ..
+            }) => {
+                if !is_authorized_institution_actor(who, actor_cid_number, actor_role_code) {
+                    return FeeRoute::Reject;
+                }
+                let Some(payment) = &registration.payment else { return FeeRoute::Reject };
+                let private = matches!(call, RuntimeCall::PrivateEntity(_));
+                let (_, fee) = genesis::core_const::institution_registration_quote(private);
+                transfer_fee_route(&AccountId::new(payment.wallet), fee)
+            }
+            RuntimeCall::PrivateEntity(privateentity::Call::self_registration { .. }) => {
+                let (_, fee) = genesis::core_const::institution_registration_quote(true);
+                transfer_fee_route(who, fee)
+            }
             RuntimeCall::PublicEntity(
                 publicentity::pallet::Call::update_institution {
                     actor_cid_number,

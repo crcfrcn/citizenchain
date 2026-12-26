@@ -7,6 +7,8 @@
 pub mod benchmarks;
 mod callbacks;
 pub mod cleanup;
+#[path = "institution_cleanup.rs"]
+mod institution_cleanup;
 pub mod data;
 mod execution;
 mod expiry;
@@ -14,6 +16,7 @@ mod expiry;
 #[path = "index.rs"]
 mod indexes;
 mod lifecycle;
+mod publication;
 // 配额和互斥共用一个文件，各自沿用原有公开模块路径。 / Limits and mutexes share a file and retain their public module paths.
 #[path = "limit.rs"]
 mod limits;
@@ -54,7 +57,7 @@ impl<T: frame_system::Config, const DIVISOR: u64> Get<Weight> for BlockWeightFra
 pub mod pallet {
     use super::*;
 
-    use frame_support::{pallet_prelude::*, Blake2_128Concat, Twox64Concat};
+    use frame_support::{pallet_prelude::*, Blake2_128Concat, Identity, Twox64Concat};
     use frame_system::pallet_prelude::*;
 
     #[pallet::config]
@@ -412,6 +415,39 @@ pub mod pallet {
     pub type ProposalMeta<T: Config> =
         StorageMap<_, Blake2_128Concat, u128, ProposalMetadata<BlockNumberFor<T>>, OptionQuery>;
 
+    /// 独立编码，兼容无公告记录的存量提案和原有清理调度。
+    #[pallet::storage]
+    #[pallet::getter(fn proposal_publication)]
+    pub type ProposalPublications<T: Config> =
+        StorageMap<_, Blake2_128Concat, u128, ProposalPublication<BlockNumberFor<T>>, OptionQuery>;
+
+    /// 按大端截止高度与提案 ID 排序，可只读取最早到期的一项。
+    #[pallet::storage]
+    pub type InstitutionCleanupByExpiry<T> = StorageMap<_, Identity, [u8; 24], (), OptionQuery>;
+
+    /// 生效的清理截止高度；迁入的存量任务保留原队列高度。
+    #[pallet::storage]
+    #[pallet::getter(fn institution_cleanup_deadline)]
+    pub type InstitutionCleanupDeadline<T: Config> =
+        StorageMap<_, Blake2_128Concat, u128, BlockNumberFor<T>, OptionQuery>;
+
+    /// 小档原子事务超限回滚后，该提案下次直接使用完整预算。
+    #[pallet::storage]
+    pub type InstitutionCleanupNeedsFullBudget<T: Config> =
+        StorageMap<_, Blake2_128Concat, u128, (), OptionQuery>;
+
+    /// 重试桶挤满时记下实际落桶高度，机构提案结束时可以精确释放引用。
+    #[pallet::storage]
+    pub type InstitutionCleanupRetryBucket<T: Config> =
+        StorageMap<_, Blake2_128Concat, u128, BlockNumberFor<T>, OptionQuery>;
+
+    /// 次序游标和升级时的旧队列尾部。只迁未开始清理的旧任务。
+    #[pallet::storage]
+    pub type InstitutionCleanupMigration<T> = StorageValue<_, (u64, u64), OptionQuery>;
+
+    #[pallet::storage]
+    pub type InstitutionCleanupMigrationStarted<T> = StorageValue<_, bool, ValueQuery>;
+
     /// 延迟清理 FIFO：序号 → 清理到期区块与 proposal_id。 / Delay cleaning FIFO: serial number → clean up the expiration block and proposal_id.
     ///
     /// 所有任务使用同一固定保留期，因此写入顺序即到期顺序；无需有界区块桶和顺延扫描。 / All tasks use the same fixed retention period, so the writing order is the expiration order; there is no need for bounded block buckets and delayed scanning.
@@ -646,7 +682,7 @@ pub mod pallet {
         TooManyExecutionRetryDeadlines,
         /// owner 模块没有明确允许取消该 PASSED 重试提案。 / The owner module does not explicitly allow the cancellation of the PASSED retry proposal.
         ProposalCancellationNotAllowed,
-        /// 终态提案的延迟清理队列连续多个目标区块已满，必须回滚终态写入。 / The delayed cleaning queue of the final proposal has multiple consecutive target blocks full, and the final write must be rolled back.
+        /// 兼容清理队列的递增序号已耗尽。
         CleanupQueueSequenceExhausted,
         /// identity 尚未把四级有效人口完整推进到当前 UTC+8 日期。 / Identity has not fully advanced the fourth-level effective population to the current UTC+8 date.
         PopulationDataNotReady,
@@ -695,16 +731,24 @@ pub mod pallet {
                     _ => {
                         let budget = available.min(T::MaxCleanupWeightPerBlock::get());
                         let terminal = Self::process_pending_terminal_cleanups(budget);
-                        let scheduled = cleanup::process_scheduled_cleanups::<T>(
-                            n,
-                            budget.saturating_sub(terminal),
-                        );
-                        used = used
-                            .saturating_add(terminal)
-                            .saturating_add(scheduled)
-                            .saturating_add(Self::process_pending_cleanup_steps(
-                                budget.saturating_sub(terminal).saturating_sub(scheduled),
-                            ));
+                        let remaining = budget.saturating_sub(terminal);
+                        let migrated = Self::migrate_institution_cleanup(remaining);
+                        let remaining = remaining.saturating_sub(migrated);
+                        // 两条清理路径轮流先取剩余预算。
+                        let direct_first = n.saturated_into::<u64>() % 2 == 0;
+                        let first = if direct_first {
+                            Self::process_institution_cleanups(n, remaining)
+                        } else {
+                            Self::process_legacy_cleanups(n, remaining)
+                        };
+                        let remaining = remaining.saturating_sub(first);
+                        let second = if direct_first {
+                            Self::process_legacy_cleanups(n, remaining)
+                        } else {
+                            Self::process_institution_cleanups(n, remaining)
+                        };
+                        used = used.saturating_add(terminal).saturating_add(migrated)
+                            .saturating_add(first).saturating_add(second);
                     }
                 }
             }
@@ -726,6 +770,7 @@ pub mod pallet {
             T::WeightInfo::finalize_proposal()
                 .saturating_add(T::DbWeight::get().reads(1))
                 .saturating_add(Pallet::<T>::track_timeout_weight(*proposal_id))
+                .saturating_add(Pallet::<T>::institution_cleanup_schedule_weight())
         )]
         pub fn finalize_proposal(
             origin: OriginFor<T>,
@@ -855,6 +900,7 @@ impl<T: Config> Pallet<T> {
             .max(T::JointVoteResultCallback::terminal_weight())
             .max(T::LegislateVoteResultCallback::terminal_weight())
             .max(T::CitizenVoteResultCallback::terminal_weight())
+            .saturating_add(Self::institution_cleanup_schedule_weight())
     }
     pub(crate) fn budget_items(limit: u32, budget: Weight, base: Weight, per: Weight) -> usize {
         let remaining = budget.saturating_sub(base);

@@ -278,20 +278,22 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
     <div className="wallet-manager-body offbank-registration-body">
       <main className="offbank-registration-content">
       <fieldset disabled={locked||signatureOpen||scanner}>
-        <label className="offbank-registration-wallet-label" htmlFor="offbank-registration-wallet">发起人账户</label>
-        <div className="address-input-row">
-          <input id="offbank-registration-wallet" value={wallet} onChange={e=>changeWallet(e.target.value)} autoFocus
-            placeholder="请输入发起人账户"/>
-          <button type="button" className="scan-icon-btn" aria-label="扫码填入" onClick={()=>setScanner(true)}><ScanIcon/></button>
-        </div>
-        {lookup==='loading'&&<p role="status">正在查询机构…</p>}
-        {lookup==='done'&&!candidates.length&&<p role="status">没有可添加的机构</p>}
-        {candidates.map(item=><label className="offbank-registration-candidate" key={item.cidNumber}>
-          <input type="radio" name="offbank-institution" checked={cid===item.cidNumber}
-            onChange={()=>{invalidate();setConnectivity('untested');setCid(item.cidNumber)}}/>
-          <strong>{item.fullName}</strong><IdentityCidText value={item.cidNumber}/>
-        </label>)}
-        <section className="offbank-registration-network">
+        <section className="offbank-registration-card offbank-registration-initiator">
+          <label className="offbank-registration-wallet-label" htmlFor="offbank-registration-wallet">发起人账户</label>
+          <div className="address-input-row">
+            <input id="offbank-registration-wallet" value={wallet} onChange={e=>changeWallet(e.target.value)} autoFocus
+              placeholder="请输入发起人账户"/>
+            <button type="button" className="scan-icon-btn" aria-label="扫码填入" onClick={()=>setScanner(true)}><ScanIcon/></button>
+          </div>
+          {lookup==='loading'&&<p role="status">正在查询机构…</p>}
+          {lookup==='done'&&!candidates.length&&<p role="status">没有可添加的机构</p>}
+          {candidates.map(item=><label className="offbank-registration-candidate" key={item.cidNumber}>
+            <input type="radio" name="offbank-institution" checked={cid===item.cidNumber}
+              onChange={()=>{invalidate();setConnectivity('untested');setCid(item.cidNumber)}}/>
+            <strong>{item.fullName}</strong><IdentityCidText value={item.cidNumber}/>
+          </label>)}
+        </section>
+        <section className="offbank-registration-card offbank-registration-network">
           <h3 className="offbank-registration-wallet-label">节点配置</h3>
           <div className="offbank-registration-grid offbank-registration-endpoint">
             <label><span>域名</span><input value={domain} onChange={e=>{endpointEdited.current=true;invalidate();setConnectivity('untested');setDomain(e.target.value)}}/></label>
@@ -311,8 +313,8 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
               <span>{privateKey||httpsStatus?.privateKeyPresent?'已上传':'未上传'}</span>
             </div>
             <div>
-              <button type="button" disabled={!cid||!peer} onClick={probe}>连通测试</button>
               <span role="status">{connectivity==='passed'?'已通过':connectivity==='failed'?'未连通':'未测试'}</span>
+              <button type="button" disabled={!cid||!peer} onClick={probe}>连通测试</button>
             </div>
           </div>
         </section>

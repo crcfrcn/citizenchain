@@ -2,10 +2,10 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { ScannerView, createQrAssembler } from '@citizenchain/protocol';
 export { SigningQr } from '@citizenchain/protocol';
-import { Button, Input, Space, Typography, Modal } from 'antd';
-import { ScanOutlined } from '@ant-design/icons';
+import { Button, ConfigProvider, Input, Space, Typography, Modal } from 'antd';
+import { ScanOutlined, SearchOutlined } from '@ant-design/icons';
 import { encodeCc58 } from './codes';
-import { CID_MODAL_Z_INDEX, notice } from './controls';
+import { CID_MODAL_Z_INDEX, cidTheme, notice } from './controls';
 import type { AdminAuth, PrepareAdminActionOutput } from './auth';
 import { adminHeaders, request } from './http';
 import {
@@ -35,21 +35,48 @@ export function CitizenSignatureModal({
   zIndex = CID_MODAL_Z_INDEX.securitySignature,
   ...panelProps
 }: CitizenSignatureModalProps) {
-  return (
-    <Modal
-      title={<span style={{ display: 'block', textAlign: 'center', fontWeight: 600 }}>{title}</span>}
-      open={open}
-      onCancel={onCancel}
-      footer={null}
-      destroyOnHidden
-      maskClosable={false}
-      keyboard={false}
-      width={760}
-      zIndex={zIndex}
-    >
-      <CitizenSignaturePanel {...panelProps} />
-    </Modal>
-  );
+  return <SigningDialog open={open} title={title} onCancel={onCancel} zIndex={zIndex}>
+    <CitizenSignaturePanel {...panelProps} />
+  </SigningDialog>;
+}
+
+export function SigningDialog({ open, title, onCancel, zIndex = CID_MODAL_Z_INDEX.securitySignature, children }: {
+  open: boolean; title: string; onCancel(): void; zIndex?: number; children: ReactNode;
+}) {
+  return <Modal title={<span style={{ display: 'block', textAlign: 'center', fontWeight: 600 }}>{title}</span>}
+    open={open} onCancel={onCancel} footer={null} destroyOnHidden maskClosable={false}
+    keyboard={false} width={760} zIndex={zIndex}>{children}</Modal>;
+}
+
+export function RegistrationSignerFields({ role, titleId, hint, actions, wallet, cid, name }: {
+  role: string; titleId?: string; hint?: string; actions: ReactNode; wallet: ReactNode; cid: ReactNode; name: ReactNode;
+}) {
+  return <>
+    <header style={{ display: 'grid', gridTemplateColumns: 'auto minmax(0, 1fr) auto', alignItems: 'center', gap: 8, marginBottom: 12 }}>
+      <div role="heading" aria-level={titleId ? 2 : 3} id={titleId} style={{ fontWeight: 600 }}>{role}</div>
+      <Typography.Text type="secondary" style={{ textAlign: 'center' }}>{hint}</Typography.Text>
+      <Space wrap style={{ justifyContent: 'flex-end' }}>{actions}</Space>
+    </header>
+    <div data-registration-fields style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'end', gap: '8px 16px' }}>
+      <div style={{ flex: '1 1 44.444%', flexBasis: 'calc((100% - 32px) * 4 / 9)', minWidth: 'min(100%, 200px)' }}>{wallet}</div>
+      <div style={{ flex: '0 1 calc((100% - 32px) / 3)', minWidth: 'min(100%, 152px)' }}>{cid}</div>
+      <div style={{ flex: '0 1 calc((100% - 32px) * 2 / 9)', flexBasis: 'round(down, calc((100% - 32px) * 2 / 9), 1px)', minWidth: 'min(100%, 96px)' }}>{name}</div>
+    </div>
+  </>;
+}
+
+export function RegistrationSignButton({ disabled, onClick }: { disabled: boolean; onClick(): void }) {
+  return <ConfigProvider theme={cidTheme}>
+    <Button type="primary" htmlType="button" disabled={disabled} onClick={onClick}>扫码签名</Button>
+  </ConfigProvider>;
+}
+
+export function SearchSuffix({ label, loading, onSearch }: { label: string; loading?: boolean; onSearch: () => void }) {
+  return <span style={{ position: 'relative', display: 'block', width: 28, height: 0 }}>
+    <Button type="text" size="small" htmlType="button" aria-label={label} title={label}
+      icon={<SearchOutlined />} loading={loading} onClick={onSearch}
+      style={{ position: 'absolute', insetInlineStart: 0, top: -16, width: 28, height: 32, padding: 0 }} />
+  </span>;
 }
 
 // 扫描固定账户码并向业务表单交付规范账户标识。 / Scan the fixed account code and deliver the standardized account identification to the business form.

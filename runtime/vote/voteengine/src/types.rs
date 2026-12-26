@@ -426,6 +426,65 @@ pub struct ScheduledCleanup<BlockNumber> {
     pub proposal_id: u128,
 }
 
+/// 机构提案公告状态。公投移交在后续阶段保持有效。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, TypeInfo, MaxEncodedLen)]
+pub enum ProposalPublication<BlockNumber> {
+    #[codec(index = 0)]
+    Institution {
+        /// 最后一轮机构表决的预定截止高度，独立于后续签署窗口。
+        last_vote_end: BlockNumber,
+        /// 仅在提案进入终态后写入；存量迁移沿用原截止高度。
+        announcement_end: Option<BlockNumber>,
+    },
+    #[codec(index = 1)]
+    CitizenReferendum,
+}
+
+/// 机构轨道与查询共用的阶段判断。护宪阶段可能承接过公投。
+pub fn is_institutional_proposal_stage(kind: u8, stage: u8) -> bool {
+    matches!(
+        (kind, stage),
+        (PROPOSAL_KIND_INTERNAL, STAGE_INTERNAL)
+            | (PROPOSAL_KIND_JOINT, STAGE_JOINT)
+            | (
+                PROPOSAL_KIND_LEGISLATION,
+                STAGE_LEG_REPRESENTATIVE | STAGE_LEG_SIGN | STAGE_LEG_OVERRIDE
+                    | STAGE_LEG_WAIT_PRESIDENT
+            )
+    )
+}
+
+/// 只有未移交公投的机构终态提案使用机构公告截止高度。
+pub fn has_institutional_announcement<BlockNumber>(
+    kind: u8,
+    stage: u8,
+    status: u8,
+    has_institution: bool,
+    publication: Option<ProposalPublication<BlockNumber>>,
+) -> bool {
+    has_institution
+        && is_institutional_proposal_stage(kind, stage)
+        && matches!(status, STATUS_REJECTED | STATUS_EXECUTED | STATUS_EXECUTION_FAILED)
+        && !matches!(publication, Some(ProposalPublication::CitizenReferendum))
+}
+
+pub fn institutional_announcement_end(
+    kind: u8,
+    stage: u8,
+    status: u8,
+    has_institution: bool,
+    effective_deadline: Option<u32>,
+    publication: Option<ProposalPublication<u32>>,
+) -> Option<u32> {
+    if !has_institutional_announcement(kind, stage, status, has_institution, publication) {
+        return None;
+    }
+    effective_deadline.or(match publication {
+        Some(ProposalPublication::Institution { announcement_end, .. }) => announcement_end,
+        _ => None,
+    })
+}
+
 /// 提案辅助元数据（由投票引擎统一存储，替代各业务模块的 ProposalCreatedAt / ProposalPassedAt）。 / Proposal auxiliary metadata (stored by the voting engine, replacing the ProposalCreatedAt / ProposalPassedAt of each business module).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Encode, Decode, TypeInfo, MaxEncodedLen)]
 pub struct ProposalMetadata<BlockNumber> {

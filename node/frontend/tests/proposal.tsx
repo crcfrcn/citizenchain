@@ -9,6 +9,7 @@ import { accountIdToCc58 } from '../client/cc58';
 import {proposalApi} from '../proposal/api';
 import { VoteSigningFlow } from '../proposal/signing';
 import { ProposalDetailPage } from '../proposal/detail';
+import { DesktopReadContext, DesktopReads } from '../institution/council';
 const mocks=vi.hoisted(()=>({invoke:vi.fn(),response:'',scan:null as null | ((s:string)=>void)}));
 vi.mock('../client/tauri',()=>({invoke:mocks.invoke,sanitizeError:String}));
 vi.mock('../desktop/signing', () => ({ CitizenSignaturePanel: ({ onScan }: { onScan: (s:string)=>void }) => {
@@ -20,6 +21,11 @@ beforeEach(() => {
   mocks.invoke.mockReset(); window.localStorage.clear(); mocks.scan = null;
 });
 it("getInstitutionProposalPage保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api.getInstitutionProposalPage("44","7",20)).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("get_institution_proposal_page", {"cidNumber":"44","startId":"7","count":20}); });
+it('按机构码查询使用已注册的提案索引命令', async () => {
+  mocks.invoke.mockResolvedValueOnce(['0']);
+  await expect(api.listProposalsByInstitutionCode('NRC')).resolves.toEqual(['0']);
+  expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith('list_proposals_by_institution', { institutionCode: 'NRC' });
+});
 it("buildJointVoteRequest保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api.buildJointVoteRequest("7","public","44","role",true)).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("build_joint_vote_request", {"proposalId":"7","signerPublicKey":"public","cidNumber":"44","voterRoleCode":"role","approve":true}); });
 it("checkVoteStatus保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api.checkVoteStatus("7","public")).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("check_vote_status", {"proposalId":"7","signerPublicKey":"public","cidNumber":null,"voterRoleCode":null}); });
 it("submitVote保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api.submitVote("request","public","digest","0x0102",3,9,"response")).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("submit_vote", {"requestId":"request","expectedPublicKey":"public","expectedPayloadHash":"digest","callDataHex":"0x0102","signNonce":3,"signBlockNumber":9,"responseJson":"response","frozenTicket":null}); });
@@ -71,6 +77,55 @@ it.each([0, 1])('提案类型 %i 只允许链上确认未投票的人员岗位�
   expect(card(failed).getByText(/投票状态未知/)).toBeTruthy();
   expect(card(unvoted).getByRole('button', { name: '投票' })).toBeTruthy();
   expect(screen.getAllByRole('button', { name: '投票' })).toHaveLength(1);
+});
+
+it.each(['后端到期', '本地最终高度'])('旧转账明细和历史钱包只读可见，%s时移除已有详情', async (source) => {
+  const cidNumber = 'LN001-NRC0G-944805165-2026';
+  const wallet = '0x' + '11'.repeat(32);
+  const info = {
+    meta: { proposalId: '0', kind: 0, stage: 0, status: 3, actorCidNumber: cidNumber, subjectCidNumbers: [cidNumber] },
+    announcementEnd: 21703,
+    fullName: '国家储委会',
+    transferDetail: { fundingAccountId: wallet, beneficiaryAccountId: wallet, proposerAccountId: wallet,
+      amountFen: '100000', remark: '旧转账备注' },
+    frozenVoteView: { genesisHash: '0xchain', blockNumber: '21702', status: 3, kind: 0, actorCidNumber: cidNumber,
+      roles: [{ cidNumber, roleCode: 'COMMITTEE_MEMBER', error: null,
+        historicalWallets: true, voters: [{ personCid: null, accountId: wallet, vote: true, voteError: null }] }] },
+  };
+  let expired = false;
+  mocks.invoke.mockImplementation(async (command: string) => {
+    if (command === 'get_proposal_detail') {
+      if (expired) throw '提案公告期已结束';
+      return info;
+    }
+    if (command === 'get_proposal_display') return { year: 2026, seqInYear: '0' };
+    throw new Error('unexpected ' + command);
+  });
+  vi.useFakeTimers();
+  const reads = new DesktopReads();
+  const detail = (height: number) => <DesktopReadContext.Provider value={{reads, height}}>
+    <ProposalDetailPage proposalId="0" roleSigners={[]} onBack={() => {}} />
+  </DesktopReadContext.Provider>;
+  const page = render(detail(21702));
+  try {
+    await act(async () => {});
+    expect(screen.getByText('2026000000')).toBeTruthy();
+    expect(screen.getByText('旧转账备注')).toBeTruthy();
+    expect(screen.getByText('历史钱包')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '投票' })).toBeNull();
+    if (source === '后端到期') {
+      expired = true;
+      await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    } else {
+      page.rerender(detail(21703));
+    }
+    expect(screen.getByText('提案公告期已结束')).toBeTruthy();
+    expect(screen.queryByText('旧转账备注')).toBeNull();
+    expect(screen.queryByText('历史钱包')).toBeNull();
+  } finally {
+    page.unmount();
+    vi.useRealTimers();
+  }
 });
 
 // 四类业务详情共用元数据标题，顶部只保留返回与原状态。 / The four types of business details share the metadata title, and only the return and original state are kept at the top.

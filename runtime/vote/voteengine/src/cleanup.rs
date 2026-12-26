@@ -10,7 +10,7 @@ use sp_runtime::traits::Saturating;
 /// 提案完成后保留天数。 / Keep the number of days after the proposal is completed.
 const RETENTION_DAYS: u32 = 90;
 
-fn retention_blocks<T: Config>() -> BlockNumberFor<T> {
+pub(crate) fn retention_blocks<T: Config>() -> BlockNumberFor<T> {
     let blocks_per_day: BlockNumberFor<T> = (genesis::pow_const::BLOCKS_PER_DAY as u32).into();
     let days: BlockNumberFor<T> = RETENTION_DAYS.into();
     blocks_per_day.saturating_mul(days)
@@ -51,9 +51,20 @@ pub(crate) fn enqueue_pending_cleanup<T: Config>(proposal_id: u128) -> DispatchR
 pub fn process_scheduled_cleanups<T: Config>(now: BlockNumberFor<T>, max_weight: Weight) -> Weight {
     let db = T::DbWeight::get();
     let max = T::MaxCleanupActivationsPerBlock::get();
-    let mut weight = T::WeightInfo::scheduled_base();
+    let base = T::WeightInfo::scheduled_base().saturating_add(Weight::from_parts(0, 3_500))
+        .saturating_add(db.reads_writes(1, 1));
+    if base.any_gt(max_weight) {
+        return Weight::zero();
+    }
+    let mut weight = base;
     let mut head = pallet::ScheduledCleanupHead::<T>::get();
-    let tail = pallet::ScheduledCleanupTail::<T>::get();
+    let mut tail = pallet::ScheduledCleanupTail::<T>::get();
+    if let Some((next, stop)) = pallet::InstitutionCleanupMigration::<T>::get() {
+        // 迁移先决定归口，普通激活可继续消费已检查过的区间。
+        if next < stop {
+            tail = tail.min(next);
+        }
+    }
     let item_weight = T::WeightInfo::scheduled_item();
 
     for _ in 0..max {
@@ -90,7 +101,7 @@ pub fn process_scheduled_cleanups<T: Config>(now: BlockNumberFor<T>, max_weight:
     weight.saturating_add(db.writes(1))
 }
 
-fn trigger_cleanup<T: Config>(proposal_id: u128) -> Result<Weight, DispatchError> {
+pub(crate) fn trigger_cleanup<T: Config>(proposal_id: u128) -> Result<Weight, DispatchError> {
     let db = T::DbWeight::get();
     let mut weight = db.reads(1);
     // 终态路径通常已经释放活跃名额；这里保留兜底，保证异常中断后仍能收敛。 / Terminal paths normally release the active slot already; retain this fallback so cleanup still completes after an abnormal interruption.
@@ -220,7 +231,11 @@ mod maintenance {
                     .saturating_add(<T::TrackHandlers as crate::tracks::ProposalTracks<
                         BlockNumberFor<T>,
                         T::AccountId,
-                    >>::max_cleanup_terminal_weight()),
+                    >>::max_cleanup_terminal_weight())
+                    .saturating_add(Self::proposal_publication_weight())
+                    .saturating_add(Self::legacy_archive_cleanup_weight())
+                    .saturating_add(Self::institution_cleanup_schedule_weight())
+                    .saturating_add(T::DbWeight::get().writes(u64::from(MAX_PROPOSAL_SUBJECT_CIDS) + 1)),
                 None => Weight::zero(),
             }
         }
@@ -321,13 +336,30 @@ mod maintenance {
                     (Some(PendingCleanupStage::FinalCleanup), db.writes(2))
                 }
                 PendingCleanupStage::FinalCleanup => {
+                    let publication_weight = Self::proposal_publication_weight();
                     let Some(proposal) = Proposals::<T>::get(proposal_id) else {
                         PendingProposalExecutions::<T>::remove(proposal_id);
                         PendingTerminalFinalizations::<T>::remove(proposal_id);
                         TerminalFinalizationDeadLetters::<T>::remove(proposal_id);
                         AutoFinalizeRetryStates::<T>::remove(proposal_id);
                         AutoFinalizeDeadLetters::<T>::remove(proposal_id);
-                        return (None, db.reads_writes(1, 5));
+                        ProposalPublications::<T>::remove(proposal_id);
+                        InstitutionCleanupDeadline::<T>::remove(proposal_id);
+                        InstitutionCleanupNeedsFullBudget::<T>::remove(proposal_id);
+                        return (None, db.reads_writes(1, 7).saturating_add(publication_weight));
+                    };
+                    let archive_weight = if Self::is_institution_only(proposal_id, &proposal) {
+                        if PendingTerminalCleanups::<T>::contains_key(proposal_id) {
+                            return (Some(PendingCleanupStage::FinalCleanup), db.reads(3));
+                        }
+                        let complete = Self::clear_archived_institution_voters(proposal_id, 1);
+                        let weight = Self::legacy_archive_cleanup_weight();
+                        if !complete {
+                            return (Some(PendingCleanupStage::FinalCleanup), weight.saturating_add(db.reads(1)));
+                        }
+                        weight
+                    } else {
+                        Weight::zero()
                     };
                     if !<T::TrackHandlers as crate::tracks::ProposalTracks<
                         BlockNumberFor<T>,
@@ -342,23 +374,38 @@ mod maintenance {
                     >>::cleanup_terminal_weight(proposal.kind)
                     .unwrap_or_default();
 
-                    Self::release_internal_proposal_mutexes(proposal_id);
-                    Self::cleanup_proposal_indexes(proposal_id);
-                    Proposals::<T>::remove(proposal_id);
-                    ProposalData::<T>::remove(proposal_id);
-                    ProposalOwner::<T>::remove(proposal_id);
-                    ProposalVotePlans::<T>::remove(proposal_id);
-                    ProposalMeta::<T>::remove(proposal_id);
-                    ProposalPopulationSnapshots::<T>::remove(proposal_id);
-                    ProposalExecutionRetryStates::<T>::remove(proposal_id);
-                    PendingProposalExecutions::<T>::remove(proposal_id);
-                    PendingTerminalFinalizations::<T>::remove(proposal_id);
-                    TerminalFinalizationDeadLetters::<T>::remove(proposal_id);
-                    AutoFinalizeRetryStates::<T>::remove(proposal_id);
-                    AutoFinalizeDeadLetters::<T>::remove(proposal_id);
-                    (None, track_weight.saturating_add(db.reads_writes(2, 19)))
+                    Self::remove_proposal_records(proposal_id);
+                    (None, track_weight.saturating_add(db.reads_writes(2, 20)).saturating_add(publication_weight).saturating_add(archive_weight))
                 }
             }
+        }
+        pub(crate) fn remove_terminal_proposal(proposal_id: u128, kind: u8) -> bool {
+            if !<T::TrackHandlers as ProposalTracks<BlockNumberFor<T>, T::AccountId>>::cleanup_terminal(kind, proposal_id) {
+                return false;
+            }
+            Self::remove_proposal_records(proposal_id);
+            true
+        }
+
+        fn remove_proposal_records(proposal_id: u128) {
+            Self::release_internal_proposal_mutexes(proposal_id);
+            Self::cleanup_proposal_indexes(proposal_id);
+            Proposals::<T>::remove(proposal_id);
+            ProposalData::<T>::remove(proposal_id);
+            ProposalOwner::<T>::remove(proposal_id);
+            ProposalVotePlans::<T>::remove(proposal_id);
+            ProposalMeta::<T>::remove(proposal_id);
+            ProposalPopulationSnapshots::<T>::remove(proposal_id);
+            ProposalPublications::<T>::remove(proposal_id);
+            InstitutionCleanupDeadline::<T>::remove(proposal_id);
+            InstitutionCleanupNeedsFullBudget::<T>::remove(proposal_id);
+            Self::forget_institution_retry_bucket(proposal_id);
+            ProposalExecutionRetryStates::<T>::remove(proposal_id);
+            PendingProposalExecutions::<T>::remove(proposal_id);
+            PendingTerminalFinalizations::<T>::remove(proposal_id);
+            TerminalFinalizationDeadLetters::<T>::remove(proposal_id);
+            AutoFinalizeRetryStates::<T>::remove(proposal_id);
+            AutoFinalizeDeadLetters::<T>::remove(proposal_id);
         }
     }
 }

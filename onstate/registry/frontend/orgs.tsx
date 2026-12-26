@@ -4,8 +4,7 @@ import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/ty
 import { adminHeaders, adminRequest } from '@citizenchain/onstate-platform/http';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
-import { ScanAccountModal } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
-import { ScanOutlined } from '@ant-design/icons';
+import { RegistrationSignerFields, RegistrationSignButton, SearchSuffix, WalletAddressInput } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
 import { CitizenSignatureModal } from '@citizenchain/onstate-platform/qr/CitizenSignatureModal';
 import { IdentityCidInput } from '@citizenchain/onstate-platform/controls/IdentityCidInput';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
@@ -24,7 +23,7 @@ import type { ColumnsType } from 'antd/es/table';
 import { useInstitutionCodeLabels } from '@citizenchain/onstate-platform/institutions/institutionLabels';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
 import type { InstitutionCodeLabelMap } from '@citizenchain/onstate-platform/institutions/institutionLabels';
-import { encodeCc58, tryEncodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
+import { tryEncodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import { CID_MODAL_Z_INDEX } from '@citizenchain/onstate-platform/controls/modalStack';
 import { InstitutionGovernancePolicyContext, type InstitutionGovernancePolicy, type GovernanceDraft } from '@citizenchain/onstate-platform/institutions/governance';
 import { onstateGovernancePolicy } from '@citizenchain/onstate-platform/institutions/onstatePolicy';
@@ -70,6 +69,11 @@ export interface CreateInstitutionInput {
   administratorWallets?: string[];
   approvalExpiresAt?: number;
   approvalResponses?: string[];
+  representativeApprovalResponse?: string;
+  tradeName?: string;
+  tradeArea?: string;
+  tradeMode?: string;
+  tradeProofId?: string;
 }
 
 export interface InstitutionCreatePayload {
@@ -96,6 +100,11 @@ export interface InstitutionCreatePayload {
   administratorWallets?: string[];
   approvalExpiresAt?: number;
   approvalResponses?: string[];
+  representativeApprovalResponse?: string;
+  tradeName?: string;
+  tradeArea?: string;
+  tradeMode?: string;
+  tradeProofId?: string;
 }
 
 function nullableTrim(value?: string | null): string | null {
@@ -135,6 +144,11 @@ export function buildInstitutionCreatePayload(input: CreateInstitutionInput): In
     administratorWallets: input.administratorWallets,
     approvalExpiresAt: input.approvalExpiresAt,
     approvalResponses: input.approvalResponses,
+    representativeApprovalResponse: input.representativeApprovalResponse,
+    tradeName: input.tradeName,
+    tradeArea: input.tradeArea,
+    tradeMode: input.tradeMode,
+    tradeProofId: input.tradeProofId,
   };
 }
 
@@ -269,32 +283,20 @@ const GOV_UNINORG_INSTITUTION_ONLY: ChoiceItem[] = [
   { value: 'UNIN', label: '非法人组织' },
 ];
 
-// ── 教育机构码计算:institution_code 不是静态下拉,按 subject_property×education_type 派生 ── / ── Educational institution code calculation: institution_code is not a static drop-down, derived according to subject_property×education_type ──
-//   G + UNIVERSITY → GUN(公立大学)        S + UNIVERSITY → SUN(私立大学) / G + UNIVERSITY → GUN (public university) S + UNIVERSITY → SUN (private university)
-//   G + 中小初学   → GSCH(公立学校)        S + 中小初学   → SFSC(私立学校) / G + Primary and Secondary School → GSCH (Public School) S + Primary and Secondary School → SFSC (Private School)
-//   F(分校)       → UNIN(非法人组织):后端模型里分校是挂学校本部(GUN/SUN/GSCH/SFSC)的 / F (branch) → UNIN (unincorporated organization): The branch in the back-end model is the branch of the school headquarters (GUN/SUN/GSCH/SFSC)
-//                   非法人组织,只有 UNIN 触发 requires_parent;分校本身不带教育级别。 / Unincorporated organizations, only UNIN triggers requires_parent; the branch school itself does not have an education level.
+// 教育机构码由主体属性、办学类型和教育级别派生。分校仍归为 UNIN。
 export const EDUCATION_UNIVERSITY_TYPE: EducationType = 'UNIVERSITY';
+type SchoolOperator = 'private' | 'church';
 
-/**
- * 教育入口提交前派生 institution_code（与 runtime/genesis/cid/code.rs 及 onstate/registry/src/orgs.rs 同源）。 / Derive institution_code before submitting an education form, aligned with runtime/genesis/cid/code.rs and onstate/registry/src/orgs.rs.
- * @param subjectProperty UI 导航属性 G(公立)/S(私立)/F(分校) / @Param subjectProperty UI Navigation Attribute G(Public)/S(Private)/F(Branch School)
- * @param educationType   本部教育级别(大学走 GUN/SUN,中小初学走 GSCH/SFSC);分校忽略 / @Param educationType Education level of this department (university goes GUN/SUN, primary and secondary school goes GSCH/SFSC); branch ignores
- */
 export function computeEducationInstitutionCode(
   subjectProperty: string,
   educationType: EducationType | undefined,
+  schoolOperator: SchoolOperator = 'private',
 ): string {
-  // 分校 = 非法人组织(UNIN)挂学校本部;UNIN 不带教育级别、由后端按父级判定地域。 / Branch school = unincorporated organization (UNIN) hangs the school headquarters; UNIN does not have an education level, and the back-end determines the region according to the parent level.
-  if (subjectProperty === 'F') {
-    return 'UNIN';
-  }
-  const isPrivate = subjectProperty === 'S';
-  if (educationType === EDUCATION_UNIVERSITY_TYPE) {
-    return isPrivate ? 'SUN' : 'GUN';
-  }
-  // 初学/小学/中学 / Elementary/Primary School/Middle School
-  return isPrivate ? 'SFSC' : 'GSCH';
+  if (subjectProperty === 'F') return 'UNIN';
+  const university = educationType === EDUCATION_UNIVERSITY_TYPE;
+  if (subjectProperty !== 'S') return university ? 'GUN' : 'GSCH';
+  if (schoolOperator === 'church') return university ? 'JUN' : 'JSCH';
+  return university ? 'SUN' : 'SFSC';
 }
 
 // ── P1 盈利属性选项(单一来源,锁死场景取单项) ── / ── P1 Profit Attribute Option (Single Source, Locked Scene Single Item) ──
@@ -392,8 +394,7 @@ export function locksForCategory(category: CreateFormCategory): InstitutionField
         modalTitle: '新增公权机构',
       };
     case 'EDUCATION_FORM':
-      // G=公立学校 / S=私立学校 / F=分校(挂本部);institution_code 由 / G=public school / S=private school / F=branch school (hanging headquarters); institution_code by
-      // computeEducationInstitutionCode 按 subject_property×education_type 派生,非静态下拉。 / computeEducationInstitutionCode is derived from subject_property×education_type, non-static drop-down.
+      // S 包含私立和教会学校，F 对应依附学校本部的分校。
       return {
         subjectPropertyChoices: [
           { value: 'G', label: '公法人' },
@@ -480,11 +481,13 @@ export function checkFullName(
   field: NameField = 'fullName',
   signal?: AbortSignal,
   provinceName?: string,
+  institution?: string,
 ): Promise<{ exists: boolean }> {
   const params = new URLSearchParams({ fullName, field });
   if (subjectProperty) params.set('subjectProperty', subjectProperty);
   if (cityName) params.set('cityName', cityName);
   if (provinceName) params.set('provinceName', provinceName);
+  if (institution) params.set('institution', institution);
   return adminRequest(`/api/onstate/registry/institutions/check-cid-full-name?${params}`, auth, { signal });
 }
 
@@ -492,6 +495,7 @@ export type RegistrationPerson = {
   cidNumber: string;
   familyName: string | null;
   givenName: string | null;
+  payment?: { registryCid: string; recipient: string; principal: number; fee: number };
 };
 
 export function lookupRegistrationPerson(
@@ -533,6 +537,7 @@ interface FormValues {
   townName?: string;
   institution: string;
   educationType?: EducationType;
+  schoolOperator?: SchoolOperator;
   privateType?: PrivateType;
   partnershipKind?: PartnershipKind;
   /** 私权/教育机构/手动公权机构创建时必填全称。 / The full name is required when creating private rights/educational institutions/manual public rights institutions. */
@@ -561,15 +566,15 @@ function initialRegistrationCards(): RegistrationCard[] {
     .map((role, id) => ({ id, role, wallet: '', manualName: '' }));
 }
 
-function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, actions }: {
+function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, actions, hint }: {
   card: RegistrationCard;
   lookupKey: string;
   disabled: boolean;
   read(wallet: string, administrator: boolean, signal: AbortSignal): Promise<RegistrationPerson>;
   onChange(card: RegistrationCard): void;
   actions?: ReactNode;
+  hint?: string;
 }) {
-  const [scanOpen, setScanOpen] = useState(false);
   const updateWallet = (wallet: string) => onChange({ ...card, wallet, person: undefined, manualName: '' });
   const [error, setError] = useState('');
   const current = useRef({ card, read, onChange });
@@ -578,7 +583,7 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
   useEffect(() => {
     setError('');
     const address = card.wallet.trim();
-    if (!address) return;
+    if (!address || hint) return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void current.current.read(address, !representative, controller.signal).then(person => {
@@ -590,35 +595,17 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
       });
     }, 250);
     return () => { clearTimeout(timer); controller.abort(); };
-  }, [card.wallet, lookupKey, representative]);
+  }, [card.wallet, lookupKey, representative, hint]);
 
   const chainName = [card.person?.familyName, card.person?.givenName].filter(Boolean).join('');
-  const cid = <label style={{ display: 'block', flex: 1 }}>身份 CID
-    <Input aria-label={card.role + '身份CID号'} readOnly value={card.person?.cidNumber ?? ''} />
-  </label>;
-  const name = <label style={{ display: 'block', flex: 1 }}>姓名
-    <Input aria-label={card.role + '姓名'} disabled={disabled}
-      readOnly={representative || !card.person || !!chainName}
-      value={chainName || card.manualName}
-      onChange={event => onChange({ ...card, manualName: event.target.value })} />
-  </label>;
-  return <Card size="small" title={card.role} style={{ marginBottom: 12 }}>
-    <div style={{ display: 'flex', gap: 16, alignItems: 'end' }}>
-      <div style={{ flex: 1 }}>签名钱包
-        <Space.Compact block>
-          <Input aria-label={card.role + '签名钱包'} value={card.wallet} disabled={disabled}
-            onChange={event => updateWallet(event.target.value)} />
-          <Button icon={<ScanOutlined />} aria-label="扫描账户码" title="扫描账户码"
-            disabled={disabled} onClick={() => setScanOpen(true)} />
-        </Space.Compact>
-        {scanOpen && <ScanAccountModal open onClose={() => setScanOpen(false)} onResolved={accountId => {
-          setScanOpen(false);
-          updateWallet(encodeCc58(accountId));
-        }} />}
-      </div>
-      {representative ? <>{cid}{name}</> : actions}
-    </div>
-    {!representative && <div style={{ display: 'flex', gap: 16, marginTop: 12 }}>{cid}{name}</div>}
+  return <Card size="small" style={{ marginBottom: 12 }}>
+    <RegistrationSignerFields role={card.role} hint={hint} actions={actions}
+      wallet={<div>签名钱包<WalletAddressInput label={card.role + '签名钱包'} value={card.wallet}
+        disabled={disabled} onChange={updateWallet} /></div>}
+      cid={<label>身份CID号<Input aria-label={card.role + '身份CID号'} readOnly value={card.person?.cidNumber ?? ''} /></label>}
+      name={<label>姓名<Input aria-label={card.role + '姓名'} disabled={disabled}
+        readOnly={representative || !card.person || !!chainName} value={chainName || card.manualName}
+        onChange={event => onChange({ ...card, manualName: event.target.value })} /></label>} />
     {error && <Alert type="error" message={error} />}
   </Card>;
 }
@@ -626,14 +613,6 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
 type NameCheck = { name: string; status: 'checking' | 'available' | 'duplicate' | 'error'; message?: string };
 const FULL_NAME_FIELDS: NameField[] = ['fullName', 'fullNameZh', 'fullNameEn'];
 
-function SearchSuffix({ label, loading, onSearch }: { label: string; loading?: boolean; onSearch: () => void }) {
-  // 后缀只预留横向空间，搜索按钮不改变主题输入框的高度。
-  return <span style={{ position: 'relative', display: 'block', width: 28, height: 0 }}>
-    <Button type="text" size="small" htmlType="button" aria-label={label} title={label}
-      icon={<SearchOutlined />} loading={loading} onClick={onSearch}
-      style={{ position: 'absolute', insetInlineStart: 0, top: -16, width: 28, height: 32, padding: 0 }} />
-  </span>;
-}
 
 type CreateInstitution = (
   auth: AdminAuth,
@@ -701,9 +680,20 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const [registrationCards, setRegistrationCards] = useState(initialRegistrationCards);
   const nextRegistrationCard = useRef(6);
   const approvalRevision = useRef(0);
+  const [tradeName, setTradeName] = useState('');
+  const [tradeArea, setTradeArea] = useState('provinceCity');
+  const [tradeMode, setTradeMode] = useState('unregistered');
+  const [tradeHolder, setTradeHolder] = useState('');
+  const [tradeProof, setTradeProof] = useState<{ id: string; fileName: string }>();
+  const [tradeCheck, setTradeCheck] = useState<'checking' | 'protected' | 'available' | 'error'>();
+  const [protectedTradeRoot, setProtectedTradeRoot] = useState<string>();
+  const [uploadingTradeProof, setUploadingTradeProof] = useState(false);
+  const tradeCheckRequest = useRef<AbortController | undefined>(undefined);
+  const tradeUploadAttempt = useRef(0);
+  const tradeFile = useRef<HTMLInputElement>(null);
   const [approvalExpiresAt, setApprovalExpiresAt] = useState<number>();
   const [approvalResponses, setApprovalResponses] = useState<Record<number, string>>({});
-  const [approvalRequest, setApprovalRequest] = useState<{ id: number; index: number; wire: string }>();
+  const [approvalRequest, setApprovalRequest] = useState<{ id: number; role: RegistrationRole; index?: number; wire: string }>();
   const [generatingApproval, setGeneratingApproval] = useState(false);
   const nameRequests = useRef<Partial<Record<NameField, AbortController>>>({});
 
@@ -720,9 +710,11 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const isEducation = category === 'EDUCATION_FORM';
   const watchedPartnershipKind = Form.useWatch('partnershipKind', form) as PartnershipKind | undefined;
   const watchedEducationType = Form.useWatch('educationType', form) as EducationType | undefined;
+  const watchedSchoolOperator = Form.useWatch('schoolOperator', form);
   const watchedInstitution = Form.useWatch('institution', form) as string | undefined;
   const watchedProvinceName = Form.useWatch('provinceName', form) as string | undefined;
   const watchedCityName = Form.useWatch('cityName', form) as string | undefined;
+  const watchedTownName = Form.useWatch('townName', form) as string | undefined;
   const selectedProvinceName = fixedProvinceName
     ?? (watchedProvinceName && allowedProvinces.includes(watchedProvinceName) ? watchedProvinceName : undefined);
   const privateRule = isPrivate && privateType
@@ -754,14 +746,13 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     if (privateRule && privateType !== 'ASSOCIATION') {
       return [{ value: privateRule.institution, label: PRIVATE_TYPE_LABEL[privateRule.privateType] }];
     }
-    // 教育入口的机构码按 subject_property×education_type 派生(大学 GUN/SUN vs 中小初学 GSCH/SFSC, / The institutional code of the education entrance is derived from subject_property×education_type (university GUN/SUN vs primary and secondary school GSCH/SFSC,
-    // 分校 UNIN),保持可见的"机构"下拉与所选教育级别一致;提交时再以同一函数复算为准。 / Branch UNIN), keep the visible "institution" drop-down consistent with the selected education level; the same function calculation shall prevail when submitting.
+    // 展示、钱包查询和提交共用主体属性、办学类型及教育级别派生的机构码。
     if (isEducation) {
-      const code = computeEducationInstitutionCode(currentSubjectProperty, watchedEducationType);
+      const code = computeEducationInstitutionCode(currentSubjectProperty, watchedEducationType, watchedSchoolOperator);
       return [{ value: code, label: EDUCATION_INSTITUTION_CODE_LABEL[code] ?? code }];
     }
     return institutionChoicesFor(category, currentSubjectProperty);
-  }, [category, currentSubjectProperty, privateRule, isEducation, watchedEducationType]);
+  }, [category, currentSubjectProperty, privateRule, isEducation, watchedEducationType, watchedSchoolOperator]);
   const visibleInstChoices = useMemo(() => {
     if (isGov && currentSubjectProperty === 'G' && lockedCityName === null) {
       const hasCityRegistry = instChoices.some((item) => item.value === 'CREG');
@@ -828,6 +819,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       townName: undefined,
       institution: defaultInstitution,
       educationType: defaultEducationType,
+      schoolOperator: isEducation && defaultSubjectProperty === 'S' ? 'private' : undefined,
       privateType: privateType,
       partnershipKind: defaultPartnershipKind,
       fullName: defaultCollectName ? '' : undefined,
@@ -926,15 +918,19 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     resetNameChecks();
     // 切主体属性必须重置所属法人与 p1(F 的 p1 是父级继承值,残留会提交旧值)。 / The main attribute must reset the legal person and p1 (P1 of F is the parent inheritance value, and the residue will submit the old value).
     resetParentState();
-    const nextInstitution = institutionChoicesFor(category, subjectProperty)[0]?.value;
     const nextEducationType = isEducation && subjectProperty !== 'F'
       ? (form.getFieldValue('educationType') ?? SCHOOL_EDUCATION_TYPE_OPTIONS[0]?.value)
       : undefined;
+    const schoolOperator = isEducation && subjectProperty === 'S' ? 'private' : undefined;
+    const nextInstitution = isEducation
+      ? computeEducationInstitutionCode(subjectProperty, nextEducationType, schoolOperator)
+      : institutionChoicesFor(category, subjectProperty)[0]?.value;
     const collectName =
       isEducation || (isGov && subjectProperty === 'G');
     form.setFieldsValue({
       institution: nextInstitution,
       educationType: nextEducationType,
+      schoolOperator,
       p1: p1LocksForSubject(subjectProperty, null).value,
       parentCidNumber: undefined,
       townName: undefined,
@@ -942,13 +938,10 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     });
   };
 
-  // 教育级别变化(大学/中小初学)即重算机构码:G/S 在 GUN/SUN 与 GSCH/SFSC 间切换, / Education level change (university/first and secondary school) is to recalculate the institution code: G/S switches between GUN/SUN and GSCH/SFSC,
-  // 保持可见的"机构"下拉值与提交派生一致(分校 F 不显示本字段)。 / Keep the visible "Institutional" drop-down value consistent with the submission derived (Branch F does not show this field).
-  const onEducationTypeChange = (educationType: EducationType) => {
+  const updateEducationCode = (educationType: EducationType | undefined, schoolOperator: SchoolOperator | undefined) => {
     resetPersonChecks();
-    form.setFieldsValue({
-      institution: computeEducationInstitutionCode(currentSubjectProperty, educationType),
-    });
+    resetNameChecks();
+    form.setFieldValue('institution', computeEducationInstitutionCode(currentSubjectProperty, educationType, schoolOperator));
   };
 
   const onPartnershipKindChange = (kind: PartnershipKind) => {
@@ -1071,7 +1064,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     nameRequests.current[field] = request;
     setNameChecks((checks) => ({ ...checks, [field]: { name, status: 'checking' } }));
     try {
-      const { exists } = await checkFullName(auth, name, currentSubjectProperty, city, field, request.signal, form.getFieldValue('provinceName'));
+      const { exists } = await checkFullName(auth, name, currentSubjectProperty, city, field, request.signal, form.getFieldValue('provinceName'), watchedInstitution);
       if (!request.signal.aborted) {
         setNameChecks((checks) => ({ ...checks, [field]: { name, status: exists ? 'duplicate' : 'available' } }));
       }
@@ -1084,15 +1077,106 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     }
   };
 
-  const lookupKey = JSON.stringify([selectedProvinceName, watchedCityName, watchedInstitution, watchedEducationType, selectedParent?.cidNumber]);
+  const usesTradeName = isPrivate || (isEducation && currentSubjectProperty === 'S')
+    || (currentSubjectProperty === 'F' && selectedParent?.subjectProperty === 'S');
+  const tradeAreaLabel = tradeArea === 'province' ? selectedProvinceName
+    : tradeArea === 'city' ? watchedCityName : (selectedProvinceName ?? '') + (watchedCityName ?? '');
+  const tradeCode = isEducation ? computeEducationInstitutionCode(currentSubjectProperty, watchedEducationType, watchedSchoolOperator) : watchedInstitution;
+  const tradeLabels = useInstitutionCodeLabels();
+  const tradeKind = tradeCode ? (tradeLabels[tradeCode] ?? EDUCATION_INSTITUTION_CODE_LABEL[tradeCode] ?? tradeCode) : '';
+  const fullTradeName = tradeName.trim() && tradeAreaLabel && tradeKind
+    ? tradeAreaLabel + tradeName.trim() + tradeKind : '';
+
+  useEffect(() => {
+    if (open) return;
+    tradeCheckRequest.current?.abort();
+    ++tradeUploadAttempt.current;
+    setTradeName('');
+    setTradeArea('provinceCity');
+    setTradeMode('unregistered');
+    setTradeHolder('');
+    setTradeProof(undefined);
+    setTradeCheck(undefined);
+  }, [open]);
+
+  async function checkTradeName() {
+    tradeCheckRequest.current?.abort();
+    const controller = new AbortController();
+    tradeCheckRequest.current = controller;
+    setTradeCheck('checking');
+    try {
+      const params = new URLSearchParams({ fullName: tradeName.trim(), checkTradeName: 'true' });
+      const result = await adminRequest<{ exists: boolean; root?: string }>(
+        '/api/onstate/registry/institutions/check-cid-full-name?' + params, auth, { signal: controller.signal },
+      );
+      if (!controller.signal.aborted) {
+        setTradeCheck(result.exists ? 'protected' : 'available');
+        setProtectedTradeRoot(result.root);
+      }
+    } catch {
+      if (!controller.signal.aborted) setTradeCheck('error');
+    }
+  }
+
+  async function submitTradeProof(data: FormData) {
+    const attempt = ++tradeUploadAttempt.current;
+    setUploadingTradeProof(true);
+    setTradeProof(undefined);
+    invalidateApprovals();
+    try {
+      const record = await adminRequest<{ id: string; fileName: string }>(
+        '/api/onstate/registry/institutions/registration/trade-name-proof', auth,
+        { method: 'POST', headers: await passkeySubmitHeaders(auth), body: data },
+      );
+      if (attempt === tradeUploadAttempt.current) setTradeProof(record);
+    } catch (error) {
+      if (attempt === tradeUploadAttempt.current) notice.error(error, '上传商标证书失败');
+    } finally { setUploadingTradeProof(false); }
+  }
+
+  const registrationQuote = registrationCards.find(card => card.role === '法定代表人')?.person?.payment;
+  const [occupiedPublicSlot, setOccupiedPublicSlot] = useState('');
+  useEffect(() => {
+    setOccupiedPublicSlot('');
+    if (!open || currentSubjectProperty !== 'G' || isEducation ||
+        !selectedProvinceName || !watchedCityName || !watchedInstitution ||
+        (requiresTown && !watchedTownName)) return;
+    const controller = new AbortController();
+    const params = new URLSearchParams({
+      checkSlot: 'true', fullName: '', provinceName: selectedProvinceName,
+      cityName: watchedCityName, institution: watchedInstitution,
+    });
+    if (watchedTownName) params.set('townName', watchedTownName);
+    void adminRequest<{ exists: boolean }>(
+      `/api/onstate/registry/institutions/check-cid-full-name?${params}`, auth, { signal: controller.signal },
+    ).then(result => {
+      if (!controller.signal.aborted && result.exists) setOccupiedPublicSlot('本辖区已有该类型公权机构，请按非法人分支登记并选择上级法人');
+    }).catch(() => {
+      // 预查失败由钱包核验及提交时的服务端复核给出具体错误。
+    });
+    return () => controller.abort();
+  }, [open, currentSubjectProperty, isEducation, selectedProvinceName, watchedCityName, watchedInstitution, watchedTownName, requiresTown, auth.accessToken]);
+
+  const lookupKey = JSON.stringify([selectedProvinceName, watchedCityName, watchedTownName, watchedInstitution, watchedEducationType, selectedParent?.cidNumber]);
+  function uploadTradeProof(file: File) {
+    const data = new FormData();
+    data.set('file', file);
+    data.set('tradeName', tradeName.trim());
+    data.set('holder', tradeHolder.trim());
+    return submitTradeProof(data);
+  }
+
+  const registrationHint = !selectedProvinceName || !watchedCityName || !watchedInstitution
+    || (requiresTown && !watchedTownName) || (requiresParent && !selectedParent)
+    ? '先选类型与所在地，挂靠另选所属法人' : undefined;
   const readRegistrationWallet = async (wallet: string, administrator: boolean, signal: AbortSignal) => {
     const values = form.getFieldsValue();
     if (!values.provinceName || !values.cityName || !values.institution
       || (requiresTown && !values.townName) || (requiresParent && !selectedParent)) {
-      throw new Error('请先选齐机构类型与所在地，挂靠机构还需选择所属法人');
+      throw new Error('先选类型与所在地，挂靠另选所属法人');
     }
     const institution = isEducation
-      ? computeEducationInstitutionCode(values.subjectProperty.trim(), values.educationType)
+      ? computeEducationInstitutionCode(values.subjectProperty.trim(), values.educationType, values.schoolOperator)
       : values.institution.trim();
     return lookupRegistrationPerson(auth, {
       wallet, administrator, institution, provinceName: values.provinceName, cityName: values.cityName,
@@ -1103,10 +1187,19 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   // ── 提交 ───────────────────────────────────────────────── / ── Submit ──────────────────────────────────────────
 
   const registrationDraft = (values: FormValues): CreateInstitutionInput | undefined => {
-    if (collectNameInModal && FULL_NAME_FIELDS.some((field) =>
+    if (occupiedPublicSlot) {
+      notice.warning(occupiedPublicSlot);
+      return;
+    }
+    if (!usesTradeName && collectNameInModal && FULL_NAME_FIELDS.some((field) =>
       nameChecks[field]?.status !== 'available' || nameChecks[field]?.name !== (values[field] ?? '').trim()
     )) {
       notice.warning('请完成机构全称、中文全称和英文全称查重');
+      return;
+    }
+    if (usesTradeName && (!fullTradeName || (tradeMode === 'registered' ? !tradeProof
+      : tradeCheck !== 'available'))) {
+      notice.warning(tradeMode === 'registered' ? '请填写商号并上传商标证书' : '请先查询并确认非注册商号可用');
       return;
     }
     if (registrationCards.some(row => !row.person || !row.wallet.trim())) {
@@ -1120,11 +1213,8 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         return;
       }
     }
-    // 教育入口的机构码不由下拉决定:按 subject_property×education_type 派生 / The institutional code of the education entrance is not determined by the drop-down: derived from subject_property×education_type
-    //   本部 → GUN/SUN(大学)或 GSCH/SFSC(中小初学);分校(F)→ UNIN(挂学校本部)。 / HEADQUARTER → GUN/SUN (UNIVERSITIES) OR GSCH/SFSC (PRAMARY AND SECONDARY SCHOOLS); BRANCH SCHOOL (F) → UNIN (HUNG SCHOOL HEADQUARTERS).
-    // 其余入口沿用表单 institution 值(私权由后端按 private_type 再覆盖)。 / The rest of the entrances follow the form institution value (private rights are re-overwritten by the back-end according to private_type).
     const institutionCode = isEducation
-      ? computeEducationInstitutionCode(values.subjectProperty.trim(), values.educationType)
+      ? computeEducationInstitutionCode(values.subjectProperty.trim(), values.educationType, values.schoolOperator)
       : values.institution.trim();
     if (requiresTown && !(values.townName ?? '').trim()) {
       notice.warning('请选择镇');
@@ -1142,6 +1232,8 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         administratorWallets: admins.map(row => row.wallet.trim()),
         approvalExpiresAt,
         approvalResponses: admins.map(row => approvalResponses[row.id] ?? ''),
+        representativeApprovalResponse: approvalResponses[representative.id],
+        ...(usesTradeName ? { tradeName: tradeName.trim(), tradeArea, tradeMode, tradeProofId: tradeProof?.id } : {}),
         subjectProperty: values.subjectProperty.trim(),
         p1: values.p1?.trim(),
         provinceName: values.provinceName.trim(),
@@ -1186,15 +1278,15 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       if (!draft || approvalRevision.current !== revision) return;
       const adminIds = registrationRoles.slice(1)
         .flatMap(({ role }) => registrationCards.filter(row => row.role === role).map(row => row.id));
-      const index = adminIds.indexOf(card.id);
+      const index = card.role === '法定代表人' ? undefined : adminIds.indexOf(card.id);
       const reply = await adminRequest<{ signRequest: string; expiresAt: number }>(
         registrationPath, auth, {
           method: 'POST', headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ ...buildInstitutionCreatePayload(draft), approvalIndex: index }),
+          body: JSON.stringify({ ...buildInstitutionCreatePayload(draft), approvalIndex: index, approveRepresentative: index === undefined }),
         });
       if (approvalRevision.current !== revision) return;
       setApprovalExpiresAt(reply.expiresAt);
-      setApprovalRequest({ id: card.id, index, wire: reply.signRequest });
+      setApprovalRequest({ id: card.id, index, role: card.role, wire: reply.signRequest });
     } catch (error) {
       if (error instanceof Error && approvalRevision.current === revision) notice.error(error, '生成签名请求失败');
     } finally {
@@ -1212,13 +1304,13 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     try {
       await adminRequest<{ state: 'signed' }>(registrationPath, auth, {
         method: 'POST', headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ ...buildInstitutionCreatePayload(draft), approvalIndex: request.index, approvalResponse: response }),
+        body: JSON.stringify({ ...buildInstitutionCreatePayload(draft), approvalIndex: request.index, approveRepresentative: request.index === undefined, approvalResponse: response }),
       });
       if (approvalRevision.current !== revision) return;
       setApprovalResponses(replies => ({ ...replies, [request.id]: response }));
       setApprovalRequest(undefined);
     } catch (error) {
-      if (approvalRevision.current === revision) notice.error(error, '管理员签名核验失败');
+      if (approvalRevision.current === revision) notice.error(error, request.role + '签名核验失败');
     } finally {
       setGeneratingApproval(false);
     }
@@ -1230,6 +1322,10 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     if (!draft.approvalExpiresAt || draft.approvalExpiresAt * 1000 <= Date.now() || draft.approvalResponses?.some(value => !value)) {
       notice.warning('请先完成所有系统管理员和账户管理员签名');
       if (draft.approvalExpiresAt && draft.approvalExpiresAt * 1000 <= Date.now()) invalidateApprovals();
+      return;
+    }
+    if (!draft.representativeApprovalResponse) {
+      notice.warning('请先完成法定代表人本人扫码签名');
       return;
     }
     setSubmitting(true);
@@ -1298,7 +1394,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         <Row gutter={16}>
           <Col xs={24} sm={8}>
             <Form.Item label="主体属性" name="subjectProperty" rules={[{ required: true }]}>
-              <Select options={subjectPropertyChoices} disabled={subjectPropertyDisabled} onChange={onSubjectPropertyChange} />
+              <Select aria-label="主体属性" options={subjectPropertyChoices} disabled={subjectPropertyDisabled} onChange={onSubjectPropertyChange} />
             </Form.Item>
           </Col>
           <Col xs={24} sm={8}>
@@ -1382,6 +1478,17 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
               </Form.Item>
             </Col>
           )}
+          {isEducation && currentSubjectProperty === 'S' && (
+            <Col xs={24} sm={8}>
+              <Form.Item label="办学类型" name="schoolOperator" rules={[{ required: true }]}>
+                <Select
+                  aria-label="办学类型"
+                  options={[{ value: 'private', label: '私立' }, { value: 'church', label: '教会' }]}
+                  onChange={value => updateEducationCode(form.getFieldValue('educationType'), value)}
+                />
+              </Form.Item>
+            </Col>
+          )}
           {showEducationType && (
             <Col xs={24} sm={8}>
               <Form.Item
@@ -1390,8 +1497,9 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                 rules={[{ required: true, message: '请选择教育机构类型' }]}
               >
                 <Select
+                  aria-label="教育机构类型"
                   options={SCHOOL_EDUCATION_TYPE_OPTIONS}
-                  onChange={onEducationTypeChange}
+                  onChange={value => updateEducationCode(value, form.getFieldValue('schoolOperator'))}
                 />
               </Form.Item>
             </Col>
@@ -1431,7 +1539,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
             </Col>
           </Row>
         )}
-        {collectNameInModal && nameFields.map(({ full, short, fullLabel, shortLabel, max }) => {
+        {!usesTradeName && collectNameInModal && nameFields.map(({ full, short, fullLabel, shortLabel, max }) => {
           const check = nameChecks[full];
           const message = check?.status === 'available' ? `${fullLabel}可用`
             : check?.status === 'duplicate' ? `${fullLabel}已被使用` : check?.message;
@@ -1460,21 +1568,77 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
             </Row>
           );
         })}
+        {usesTradeName && <>
+          <Row gutter={16}>
+            <Col xs={24} sm={8}><Form.Item label="商号模式">
+              <Select aria-label="商号模式" value={tradeMode} options={[{ value: 'unregistered', label: '非注册商号' }, { value: 'registered', label: '注册商号' }]}
+                onChange={value => {
+                  ++tradeUploadAttempt.current;
+                  setTradeMode(value);
+                  setTradeProof(undefined);
+                  invalidateApprovals();
+                }} />
+            </Form.Item></Col>
+            <Col xs={24} sm={8}><Form.Item label="行政区写法">
+              <Select value={tradeArea} options={[
+                { value: 'provinceCity', label: '省＋市' }, { value: 'province', label: '省' }, { value: 'city', label: '市' },
+              ]} onChange={value => { setTradeArea(value); invalidateApprovals(); }} />
+            </Form.Item></Col>
+            {tradeMode === 'registered' && <Col xs={24} sm={8}><Form.Item label="商标权利人标识">
+              <Input aria-label="商标权利人标识" value={tradeHolder} maxLength={128} onChange={event => {
+                ++tradeUploadAttempt.current;
+                setTradeHolder(event.target.value);
+                setTradeProof(undefined);
+                invalidateApprovals();
+              }} />
+            </Form.Item></Col>}
+          </Row>
+          <Form.Item label="商号" extra={tradeCheck === 'protected' && tradeMode === 'unregistered'
+            ? `该商号受注册商号保护${protectedTradeRoot ? `（${protectedTradeRoot}）` : ''}，请按注册商号办理`
+            : tradeCheck === 'error' ? '商号查询失败' : tradeCheck === 'available' ? '商号可用' : undefined}>
+            <Space.Compact block>
+              <Input aria-label="商号" value={tradeName} maxLength={96} onChange={event => {
+                tradeCheckRequest.current?.abort();
+                ++tradeUploadAttempt.current;
+                setTradeName(event.target.value);
+                setTradeCheck(undefined);
+                setTradeProof(undefined);
+                invalidateApprovals();
+              }} suffix={<SearchSuffix label="查询商号" loading={tradeCheck === 'checking'} onSearch={() => void checkTradeName()} />} />
+              {tradeMode === 'registered' && <Button loading={uploadingTradeProof} disabled={!tradeName.trim() || !tradeHolder.trim()}
+                onClick={() => tradeFile.current?.click()}>上传商标证书</Button>}
+            </Space.Compact>
+            {tradeMode === 'registered' && <input ref={tradeFile} type="file" hidden accept="application/pdf,image/png,image/jpeg"
+              onChange={event => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void uploadTradeProof(file);
+              }} />}
+            {tradeProof && <span role="status">已上传 {tradeProof.fileName}</span>}
+          </Form.Item>
+          <Form.Item label="机构全称"><Input readOnly value={fullTradeName} /></Form.Item>
+        </>}
+        {occupiedPublicSlot && <Alert type="warning" message={occupiedPublicSlot} />}
+        {registrationQuote && <Typography.Paragraph>
+          收款注册局：{registrationQuote.registryCid} · 公民付账户：{registrationQuote.recipient}<br />
+          注册费 {(registrationQuote.principal / 100).toFixed(2)} 元，手续费 {(registrationQuote.fee / 100).toFixed(2)} 元，
+          法定代表人钱包合计支付 {((registrationQuote.principal + registrationQuote.fee) / 100).toFixed(2)} 元
+        </Typography.Paragraph>}
         {registrationRoles.map(({ role, minimum }) => {
           const cards = registrationCards.filter(card => card.role === role);
           return <section key={role} aria-label={role} style={{ marginTop: 16 }}>
-            <Typography.Title level={5}>{role}{minimum > 1 && <>（至少 {minimum} 名）</>}</Typography.Title>
+            {minimum > 1 && <Typography.Title level={5}>{role}（至少 {minimum} 名）</Typography.Title>}
             {cards.map(card => <RegistrationWalletCard key={card.id} card={card}
               lookupKey={lookupKey} disabled={submitting} read={readRegistrationWallet}
-              onChange={changeRegistrationCard} actions={<Space>
-                <Button disabled={!card.person || generatingApproval || submitting || Boolean(approvalResponses[card.id])}
-                  onClick={() => void beginApproval(card)}>生成签名请求</Button>
+              onChange={changeRegistrationCard} hint={registrationHint} actions={<>
+                <RegistrationSignButton disabled={!card.person || !!registrationHint || generatingApproval || submitting || Boolean(approvalResponses[card.id])}
+                  onClick={() => void beginApproval(card)} />
                 {approvalResponses[card.id] && <Tag color="green">已回签</Tag>}
                 {cards.length > minimum && <Button danger disabled={submitting} onClick={() => {
                   invalidateApprovals();
                   setRegistrationCards(rows => rows.filter(row => row.id !== card.id));
                 }}>删除</Button>}
-              </Space>}/>)}
+              </>}/>)}
             {minimum > 1 && <Button disabled={submitting} onClick={() => {
               invalidateApprovals();
               setRegistrationCards(rows => [...rows, { id: nextRegistrationCard.current++, role, wallet: '', manualName: '' }]);
@@ -1483,7 +1647,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         })}
       </Form>
     </Modal>
-    {approvalRequest && <CitizenSignatureModal open title="管理员登记确认" qrValue={approvalRequest.wire}
+    {approvalRequest && <CitizenSignatureModal open title={approvalRequest.role + '登记确认'} qrValue={approvalRequest.wire}
       onCancel={() => setApprovalRequest(undefined)} scannerLoading={generatingApproval} onDetected={acceptApproval} />}
     {chainSignModal}
     </>
@@ -2017,7 +2181,7 @@ const registrationNames = [
   ['fullNameEn', '英文全称'], ['shortNameEn', '英文简称'],
 ] as const;
 
-function InstitutionNamesEditor({ auth, institution, onReload }: { auth: AdminAuth; institution: Institution; onReload: () => void }) {
+function InstitutionNamesEditor({ auth, institution, structuredTradeName, onReload }: { auth: AdminAuth; institution: Institution; structuredTradeName?: boolean; onReload: () => void }) {
   const [names, setNames] = useState<string[]>();
   const [busy, setBusy] = useState(false);
   const { signChain, chainSignModal } = useChainSign('机构名称链交易签名');
@@ -2046,7 +2210,7 @@ function InstitutionNamesEditor({ auth, institution, onReload }: { auth: AdminAu
       okText="签名提交" okButtonProps={{ disabled: !names || names.some(name => !name.trim()) }}>
       <Space direction="vertical" style={{ width: '100%' }}>
         {registrationNames.map(([field, label], index) => <label key={field}>{label}
-          <Input value={names?.[index] ?? ''} aria-label={label} disabled={busy}
+          <Input value={names?.[index] ?? ''} aria-label={label} disabled={busy} readOnly={structuredTradeName && index % 2 === 0}
             onChange={event => setNames(old => old?.map((name, item) => item === index ? event.target.value : name))}/>
         </label>)}
       </Space>
@@ -2200,7 +2364,7 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
 
   const institutionInfoSection = (
     <Card title={<span style={{ fontSize: 18, fontWeight: 600 }}>机构信息</span>} extra={<Space>{rightExtra}
-      {canWrite && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} onReload={onReload}/>}
+      {canWrite && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={onReload}/>}
       {canWrite && !requiresParent && inst.parentCidNumber && <Button onClick={() => {
         Modal.confirm({title:'清除所属法人', onOk: async () => {
           try { await updateInstitution(auth, inst.cidNumber, { clearParent: true }); onReload(); }
@@ -2430,7 +2594,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
             机构信息
           </span>
         }
-        extra={(canWrite || canWriteGovernance) && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} onReload={load}/>}
+        extra={(canWrite || canWriteGovernance) && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={load}/>}
       >
         <InstitutionInfoTable detail={detail} />
       </Card>
@@ -2817,7 +2981,7 @@ export async function listEducationInstitutions(
   );
 }
 
-// 按公立、私立及分校规则提供教育机构登记表单。 / The registration form for educational institutions is provided according to the rules of public, private and branch schools.
+// 教育机构登记表单沿用公法人、私法人及分校的办理规则。
 
 
 interface EducationCreateModalProps {
@@ -4053,7 +4217,7 @@ export const DocsLibrary: React.FC<DocsLibraryProps> = ({
                   icon={<DownloadOutlined />}
                   onClick={() => onDownload(row)}
                 />
-                {canWrite && (
+                {canWrite && !row.filePath.startsWith('registry-db:trade-name:') && (
                   <Popconfirm
                     title={`确认删除 "${row.fileName}"?`}
                     onConfirm={() => onDelete(row)}

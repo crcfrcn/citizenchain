@@ -339,6 +339,11 @@ fn nrc_internal_vote_passes_at_13_yes_votes() {
     new_test_ext().execute_with(|| {
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
+        let end = VoteEngine::proposals(proposal_id).unwrap().end;
+        let publication = voteengine::ProposalPublication::Institution {
+            last_vote_end: end, announcement_end: None,
+        };
+        assert_eq!(VoteEngine::proposal_publication(proposal_id), Some(publication));
         for i in 1..12 {
             assert_ok!(cast_internal_vote_via_extrinsic(
                 nrc_admin(i),
@@ -364,6 +369,7 @@ fn nrc_internal_vote_passes_at_13_yes_votes() {
                 .status,
             STATUS_PASSED
         );
+        assert_eq!(VoteEngine::proposal_publication(proposal_id), Some(publication));
     });
 }
 
@@ -854,11 +860,15 @@ fn delayed_cleanup_removes_joint_vote_plan_and_role_snapshots() {
             proposal_id,
             STATUS_REJECTED
         ));
-        let retention = 90u64 * genesis::pow_const::BLOCKS_PER_DAY;
-        for offset in 0..30u64 {
-            System::set_block_number(retention + offset);
-            <VoteEngine as Hooks<u64>>::on_initialize(retention + offset);
+        let deadline = VoteEngine::institution_cleanup_deadline(proposal_id).expect("机构提案公告截止");
+        System::set_block_number(deadline - 1);
+        <VoteEngine as Hooks<u64>>::on_initialize(deadline - 1);
+        assert!(Proposals::<Test>::contains_key(proposal_id));
+        for offset in 0..6u64 {
+            System::set_block_number(deadline + offset);
+            <VoteEngine as Hooks<u64>>::on_initialize(deadline + offset);
         }
+        assert!(PendingProposalCleanups::<Test>::get(proposal_id).is_none());
 
         assert!(!voteengine::ProposalVotePlans::<Test>::contains_key(
             proposal_id
@@ -922,6 +932,8 @@ fn joint_vote_non_unanimous_moves_to_referendum_immediately_after_one_institutio
             .expect("there should be at least one prc institution");
         cast_joint_votes_until_finalized(proposal_id, first_prc.0, false);
 
+        assert_eq!(VoteEngine::proposal_publication(proposal_id),
+            Some(voteengine::ProposalPublication::CitizenReferendum));
         let proposal = Proposals::<Test>::get(proposal_id).expect("proposal should exist");
         assert_eq!(proposal.stage, STAGE_REFERENDUM);
         assert_eq!(proposal.status, STATUS_VOTING);
@@ -1359,6 +1371,12 @@ fn retry_deadline_keeps_retry_state_when_cleanup_scheduling_fails() {
         reset_internal_callback_state();
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
 
+        // 个人内部投票继续用旧清理队列，验证序号耗尽时的回滚与重试。
+        Proposals::<Test>::mutate(proposal_id, |proposal| {
+            proposal.as_mut().unwrap().actor_cid_number = None;
+        });
+        voteengine::ProposalPublications::<Test>::remove(proposal_id);
+
         assert_ok!(VoteEngine::set_status_and_emit(
             proposal_id,
             STATUS_PASSED
@@ -1391,6 +1409,12 @@ fn retry_deadline_enters_pending_queue_when_reschedule_window_is_full() {
     new_test_ext().execute_with(|| {
         reset_internal_callback_state();
         let proposal_id = create_internal_proposal_via_engine(nrc_admin(0), NRC, nrc_cid());
+
+        // 个人内部投票继续用旧清理队列，验证序号耗尽时的回滚与重试。
+        Proposals::<Test>::mutate(proposal_id, |proposal| {
+            proposal.as_mut().unwrap().actor_cid_number = None;
+        });
+        voteengine::ProposalPublications::<Test>::remove(proposal_id);
 
         assert_ok!(VoteEngine::set_status_and_emit(
             proposal_id,

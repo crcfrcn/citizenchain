@@ -186,11 +186,30 @@ const CITY_INDEX: [(usize, usize); 2872] = {
     result
 };
 
+fn city_offsets(r5: &[u8]) -> Option<(usize, usize)> {
+    if r5.len() != 5 { return None; }
+    CITY_INDEX.iter().copied().find(|&(province, city)|
+        AREA_DATA[province..province + 2] == r5[..2] && AREA_DATA[city..city + 3] == r5[2..])
+}
+
+pub fn town_belongs_to_city(r5: &[u8], town_code: &[u8]) -> bool {
+    if town_code.len() != 3 { return false; }
+    let Some((_, city)) = city_offsets(r5) else { return false; };
+    let mut cursor = Cursor { data: AREA_DATA, pos: city };
+    cursor.skip(3);
+    cursor.skip_name();
+    cursor.skip_name();
+    let count = cursor.u16();
+    for _ in 0..count {
+        if cursor.fixed(3).as_bytes() == town_code { return true; }
+        cursor.skip_name();
+    }
+    false
+}
+
 /// 按 R5 查找并解析命中的省市记录。 / Locate and decode the matching province and city by R5.
 pub fn city_area(r5: &[u8]) -> Option<CityArea<'static>> {
-    if r5.len() != 5 { return None; }
-    let &(province, city) = CITY_INDEX.iter().find(|&&(province, city)|
-        AREA_DATA[province..province + 2] == r5[..2] && AREA_DATA[city..city + 3] == r5[2..])?;
+    let (province, city) = city_offsets(r5)?;
     let mut province = Cursor { data: AREA_DATA, pos: province };
     let mut city = Cursor { data: AREA_DATA, pos: city };
     Some(CityArea {

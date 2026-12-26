@@ -480,6 +480,14 @@ mod module {
                 .body_limit(5 * 1024 * 1024 + 64 * 1024),
                 modules::model::ModuleRoute::new(
                     "institution",
+                    &onstate::access::registry_write_routes().trade_name_proof,
+                    &["POST"],
+                    post(documents::institution::upload_trade_name_proof)
+                        .layer(axum::extract::DefaultBodyLimit::max(5 * 1024 * 1024 + 64 * 1024)),
+                )
+                .body_limit(5 * 1024 * 1024 + 64 * 1024),
+                modules::model::ModuleRoute::new(
+                    "institution",
                     "/api/onstate/registry/institutions/create",
                     &["POST"],
                     post(crate::institutions::registration::create_institution),
@@ -661,6 +669,7 @@ mod module {
         fn spawn_workers(&self, state: &AppState) {
             tokio::spawn(crate::projection::real_name_worker(state.db.clone()));
             tokio::spawn(institutions::directory::sync());
+            tokio::spawn(documents::institution::trade_name_proof_worker(state.db.clone()));
             tokio::spawn(crate::projection::entity_projection_worker(
                 state.db.clone(),
             ));
@@ -715,6 +724,52 @@ mod module {
         {
             citizens::occupy::verify_module_finalized_binding(session, finalized).await
         }
+        async fn may_check_submission_after_binding_change(
+            &self,
+            db: &Db,
+            session: &transactions::session::ChainSignSession,
+        ) -> Result<bool, String> {
+            let Some((id, registry, cid)) = registration_proof_context(session) else {
+                return Ok(false);
+            };
+            if db.worker_subject() != Some(registry) {
+                return Ok(false);
+            }
+            db.with_client(|conn| {
+                documents::institution::recoverable_trade_proof(conn, id, registry, &session.account_id, cid)
+                    .map_err(|error| error.to_string())
+            })
+        }
+
+        async fn record_finalized_submit_failure(
+            &self,
+            db: &Db,
+            session: &transactions::session::ChainSignSession,
+            lease: &transactions::session::SessionLease,
+            tx_hash: &str,
+        ) -> Result<bool, String> {
+            let Some((id, registry, cid)) = registration_proof_context(session) else {
+                return Ok(false);
+            };
+            if db.worker_subject().is_some_and(|subject| subject != registry) {
+                return Ok(false);
+            }
+            db.with_client(|conn| {
+                let mut tx = conn.transaction().map_err(|error| error.to_string())?;
+                lease.verify_conn(&mut tx)?;
+                if !documents::institution::recoverable_trade_proof(&mut tx, id, registry, &session.account_id, cid)
+                    .map_err(|error| error.to_string())?
+                {
+                    return Ok(false);
+                }
+                let completed = documents::institution::finish_failed_trade_registration(
+                    &mut tx, &session.request_id, id, tx_hash,
+                ).map_err(|error| error.to_string())?;
+                tx.commit().map_err(|error| error.to_string())?;
+                Ok(completed)
+            })
+        }
+
         async fn commit_projection(
             &self,
             db: &Db,
@@ -762,6 +817,19 @@ mod module {
         ) -> Result<serde_json::Value, String> {
             workspace::actions::apply_action_conn(conn, ctx, challenge)
         }
+    }
+
+    fn registration_proof_context(
+        session: &transactions::session::ChainSignSession,
+    ) -> Option<(&str, &str, &str)> {
+        if session.purpose != institutions::registration::PURPOSE {
+            return None;
+        }
+        Some((
+            session.context["trade_proof_id"].as_str()?,
+            session.context["origin_institution_cid"].as_str()?,
+            session.context["cid_number"].as_str()?,
+        ))
     }
 
     #[cfg(test)]

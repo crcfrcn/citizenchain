@@ -365,6 +365,7 @@ fn sign_registration(
 #[test]
 fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
     use onchain::CallFeeRoute as _;
+    use entitybase::InstitutionMultisigQuery;
     new_test_ext().execute_with(|| {
         let who = AccountId::new([27; 32]);
         let person_cid = fixture_candidate(&who);
@@ -373,10 +374,13 @@ fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
         let registrar = genesis::cid::official::city_registry_cid(parts.r5.as_bytes()).unwrap();
         let registrar = test_cid_number(registrar.as_bytes());
         assert!(publicentity::Institutions::<Runtime>::contains_key(&registrar));
+        let recipient = crate::configs::RuntimeInstitutionQuery::lookup_institution_account(&registrar, genesis::accounts::RESERVED_NAME_PAY).unwrap();
         let ready = entitybase::institution_name::IndexProgress { cursor: None, ready: true };
         publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
         privateentity::InstitutionNameIndex::<Runtime>::put(ready);
         let mut registration = privateentity::self_registration::Registration {
+            trade_name: None,
+            recipient: *recipient.as_ref(),
             names: [b"Autonomous full".as_slice(), b"Autonomous", b"Local full", b"Local", b"English full", b"English"]
                 .map(|n| n.to_vec().try_into().unwrap()),
             parent_cid: None,
@@ -388,6 +392,11 @@ fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
             expires_at: Timestamp::get() / 1000 + 60,
             administrators: Default::default(),
         };
+        let trade = entitybase::institution_name::TradeName::unregistered(
+            entitybase::institution_name::TradeArea::City, b"AutonomousFixture",
+        ).unwrap();
+        registration.names = trade.full_names(&cid_number).unwrap().map(|name| name.try_into().unwrap());
+        registration.trade_name = Some(trade);
         sign_registration(&who, &cid_number, &mut registration, None, 2);
         assert_eq!(registration.administrators.len(), 2);
         let call = RuntimeCall::PrivateEntity(privateentity::Call::self_registration {
@@ -396,10 +405,27 @@ fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
         assert!(matches!(
             RuntimeFeeRouter::fee_route(&who, &call),
             genesis::core_const::FeeRoute::Onchain {
-                fee_amount, payer_account_id, timing: genesis::core_const::FeeTiming::Outer,
-            } if payer_account_id == who && fee_amount == genesis::core_const::calculate_onchain_fee(0)
+                fee_amount, payer_account_id, timing: genesis::core_const::FeeTiming::Execution,
+            } if payer_account_id == who && fee_amount == 10
         ));
-        assert_ok!(PrivateEntity::self_registration(RuntimeOrigin::signed(who), cid_number.clone(), registration));
+        let _ = Balances::deposit_creating(&who, 10_009);
+        let before = Balances::free_balance(&who);
+        let previous = Balances::free_balance(&recipient);
+        assert!(PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid_number.clone(), registration.clone()).is_err());
+        assert_eq!(Balances::free_balance(&who), before);
+        assert_eq!(Balances::free_balance(&recipient), previous);
+        assert!(!privateentity::Institutions::<Runtime>::contains_key(&cid_number));
+        let _ = Balances::deposit_creating(&who, 20_000 + EXISTENTIAL_DEPOSIT);
+        let before = Balances::free_balance(&who);
+        let mut wrong = registration.clone();
+        wrong.recipient = [55; 32];
+        assert!(PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid_number.clone(), wrong).is_err());
+        assert_eq!(Balances::free_balance(&who), before);
+        assert_ok!(PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid_number.clone(), registration.clone()));
+        assert_eq!(Balances::free_balance(&who), before - 10_010);
+        assert_eq!(Balances::free_balance(&recipient), previous + 10_000);
+        assert!(PrivateEntity::self_registration(RuntimeOrigin::signed(who.clone()), cid_number.clone(), registration).is_err());
+        assert_eq!(Balances::free_balance(&who), before - 10_010);
         assert_eq!(privateentity::InstitutionRegistrarByCid::<Runtime>::get(&cid_number), Some(registrar));
         assert_eq!(privateentity::SelfRegistrations::<Runtime>::get(&cid_number), Some(None));
     });
@@ -422,7 +448,7 @@ fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
             identity::CidByAccountId::<Runtime>::insert(wallet, &person_cid);
         }
         for wallet in &wallets {
-            let _ = Balances::deposit_creating(wallet, EXISTENTIAL_DEPOSIT * 100);
+            let _ = Balances::deposit_creating(wallet, 10_010 + EXISTENTIAL_DEPOSIT * 100);
         }
         let ready = entitybase::institution_name::IndexProgress { cursor: None, ready: true };
         publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
@@ -462,10 +488,19 @@ fn self_registration_v5_uses_main_and_both_backup_wallets_and_emits_receipts() {
             let parts = genesis::cid::number::parse_cid_number_parts_bytes(&cid).unwrap();
             let registrar = test_cid_number(genesis::cid::official::city_registry_cid(parts.r5.as_bytes()).unwrap().as_bytes());
             let names = core::array::from_fn(|slot| format!("Autonomous isolated {index} {slot}").into_bytes().try_into().unwrap());
+            use entitybase::InstitutionMultisigQuery;
+            let recipient = crate::configs::RuntimeInstitutionQuery::lookup_institution_account(&registrar, genesis::accounts::RESERVED_NAME_PAY).unwrap();
             let mut registration = Registration {
+                trade_name: None,
+                recipient: *recipient.as_ref(),
                 names, parent_cid: None, representative: representative.clone(),
                 expires_at: Timestamp::get() / 1000 + 60, administrators: Default::default(),
             };
+            let trade = entitybase::institution_name::TradeName::unregistered(
+                entitybase::institution_name::TradeArea::City, format!("Autonomous{index}").as_bytes(),
+            ).unwrap();
+            registration.names = trade.full_names(&cid).unwrap().map(|name| name.try_into().unwrap());
+            registration.trade_name = Some(trade);
             let administrator_count = if index == 0 { 2 } else { 4 };
             sign_registration(wallet, &cid, &mut registration, Some(*seed), administrator_count);
             assert_eq!(registration.administrators.len(), administrator_count);

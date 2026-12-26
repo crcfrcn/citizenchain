@@ -158,7 +158,8 @@ where
     }
 
     fn vote_weight(legislature: Legislature, major: bool) -> frame_support::weights::Weight {
-        let mut weight = frame_support::weights::Weight::from_parts(500_000_000, 48_000);
+        let mut weight = frame_support::weights::Weight::from_parts(500_000_000, 48_000)
+            .saturating_add(voteengine::Pallet::<T>::proposal_publication_weight());
         for senate in [true, false].into_iter().filter(|senate| *senate || major) {
             if let Some(body) = Self::chamber(legislature, senate) {
                 let count =
