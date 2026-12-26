@@ -1931,6 +1931,7 @@ mod modules {
             );
             let endpoint = format!("https://{}:{}", nodeon::PLATFORM_HOST, address.port());
             let start = Instant::now();
+            let mut health_reason = "module did not respond to the HTTPS health check";
             loop {
                 if let Some(status) = child.try_wait()
                     .map_err(|error| StartError::new("exit", error.kind().to_string()))?
@@ -1938,7 +1939,7 @@ mod modules {
                     return Err(StartError::new("exit", status.to_string()));
                 }
                 if start.elapsed() > Duration::from_secs(120) {
-                    return Err(StartError::new("health", "module did not answer with the expected HTTPS health status and version"));
+                    return Err(StartError::new("health", health_reason));
                 }
                 if let Ok(response) = client
                     .get(format!("{endpoint}/api/node/modules/health"))
@@ -1946,20 +1947,24 @@ mod modules {
                     .send()
                     .await
                 {
-                    if let Ok(value) = response.json::<serde_json::Value>().await {
-                        if value.pointer("/data/status").and_then(|v| v.as_str()) == Some("UP")
-                            && value.pointer("/data/module_id").and_then(|v| v.as_str())
-                                == Some(description.id.as_str())
-                            && value
-                                .pointer("/data/module_version")
-                                .and_then(|v| v.as_str())
-                                == Some(description.version.as_str())
-                        {
-                            break;
+                    health_reason = "module returned an invalid HTTPS health response";
+                    if response.status().is_success() {
+                        if let Ok(value) = response.json::<serde_json::Value>().await {
+                            let id = value.pointer("/data/module_id").and_then(serde_json::Value::as_str);
+                            let version = value.pointer("/data/module_version").and_then(serde_json::Value::as_str);
+                            if id != Some(description.id.as_str()) || version != Some(description.version.as_str()) {
+                                health_reason = "module HTTPS health identity or version did not match";
+                            } else {
+                                match value.pointer("/data/status").and_then(serde_json::Value::as_str) {
+                                    Some("UP") => break,
+                                    Some("DEGRADED") => health_reason = "module responded over HTTPS but its database health check failed",
+                                    _ => {}
+                                }
+                            }
                         }
                     }
                 }
-                tokio::time::sleep(Duration::from_millis(100)).await;
+                tokio::time::sleep(Duration::from_millis(250)).await;
             }
             Ok(RemoteModule {
                 description: description.clone(),

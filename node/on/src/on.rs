@@ -299,6 +299,16 @@ pub fn database_connection(app: &tauri::AppHandle) -> Result<String, String> {
     state.as_ref().map(onpsql::Cluster::maintenance_url).ok_or_else(|| "节点数据库实例未就绪".into())
 }
 
+/// Pass the existing embedded instance identity to each product process.
+pub(crate) fn set_database_connection(app: &tauri::AppHandle, command: &mut std::process::Command) -> Result<(), String> {
+    command.env("DATABASE_URL", database_connection(app)?);
+    if let Some(cluster) = DATABASE.lock().map_err(|_| "本机数据库实例不可用")?.as_ref() {
+        command.env("ONPSQL_INSTANCE_DIR", cluster.data_dir());
+        command.env("ONPSQL_INSTANCE_PORT", cluster.port().to_string());
+    }
+    Ok(())
+}
+
 /// 返回已启动实例的连接地址。只读调用不引导创建数据库。
 pub fn existing_database_url() -> Result<String, String> {
     DATABASE.lock().map_err(|_| "数据库实例不可用")?

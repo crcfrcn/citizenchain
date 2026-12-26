@@ -267,7 +267,7 @@ fn apply_onstate_env(app: &AppHandle, cmd: &mut Command) -> Result<(), String> {
         "ONSTATE_FRONTEND_DIST",
         res.join("onstate-frontend").join("dist"),
     );
-    cmd.env("DATABASE_URL", crate::on::database_connection(app)?);
+    crate::on::set_database_connection(app, cmd)?;
     apply_data_dir_env(&base, cmd);
     Ok(())
 }

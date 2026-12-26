@@ -93,19 +93,25 @@ impl Directory {
         })
     }
     /// 只读打开真实文件，不创建缺失密钥。 / Open a real file read-only without creating missing keys.
-    #[cfg_attr(unix, expect(unsafe_code, reason = "相对已验证的目录句柄只读打开文件，成功后由 File 独占描述符"))]
     pub fn open_file(&self, name: &str) -> Result<Option<std::fs::File>, String> {
+        self.open_existing_file(name, false)
+    }
+
+    /// Opens an existing regular file for locking without creating or changing it.
+    #[cfg_attr(unix, expect(unsafe_code, reason = "openat targets the verified parent and rejects symlinks"))]
+    pub fn open_existing_file(&self, name: &str, writable: bool) -> Result<Option<std::fs::File>, String> {
         country_dir(Path::new(""), name)?;
         #[cfg(unix)] let result = {
             use std::os::fd::{AsRawFd, FromRawFd};
             let name = std::ffi::CString::new(name).map_err(|e| e.to_string())?;
+            let access = if writable { libc::O_RDWR } else { libc::O_RDONLY };
             let fd = unsafe { libc::openat(self.handles.last().unwrap().as_raw_fd(), name.as_ptr(),
-                libc::O_RDONLY | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC) };
+                access | libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_CLOEXEC) };
             if fd < 0 { Err(std::io::Error::last_os_error()) } else { Ok(unsafe { std::fs::File::from_raw_fd(fd) }) }
         };
         #[cfg(windows)] let result = {
             use std::os::windows::fs::OpenOptionsExt;
-            OpenOptions::new().read(true).share_mode(3).custom_flags(0x00200000).open(self.path.join(name))
+            OpenOptions::new().read(true).write(writable).share_mode(3).custom_flags(0x00200000).open(self.path.join(name))
         };
         let file = match result {
             Ok(file) => file,

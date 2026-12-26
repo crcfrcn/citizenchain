@@ -134,67 +134,45 @@ fn module_table_golden() {
 
 #[test]
 #[ignore = "由控制台交付本机 onpsql_test 数据库后执行隔离 PostgreSQL 集成回归"]
-fn registry_db_replaces_only_the_poisoned_connection() {
-    let _ = tracing_subscriber::fmt()
-        .with_writer(std::io::stderr)
-        .try_init();
+fn registry_db_discards_failed_lease_without_replaying_the_operation() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
     let mut sandbox = IsolatedTestDb::new();
     let db = &mut sandbox.db;
-    let connection = |db: &Db, slot| {
-        db.next_client_idx.store(slot, Ordering::Relaxed);
-        db.with_client(|conn| {
-            let row = conn
-                .query_one("SELECT pg_backend_pid(), current_schema()::text", &[])
-                .map_err(|error| postgres_error_text(&error))?;
-            Ok((row.get::<_, i32>(0), row.get::<_, String>(1)))
-        })
-    };
-    let first = connection(db, 0).unwrap();
-    let second = connection(db, 1).unwrap();
-    assert_ne!(first.0, second.0);
+    let connection = |db: &Db| db.with_client(|conn| {
+        let row = conn.query_one("SELECT pg_backend_pid(), current_schema()::text", &[])
+            .map_err(|error| postgres_error_text(&error))?;
+        Ok((row.get::<_, i32>(0), row.get::<_, String>(1)))
+    });
+    let first = connection(db).unwrap();
     assert_eq!(first.1, sandbox.schema);
+    assert_eq!(db.clients.state.lock().unwrap().idle.len(), 1);
 
-    db.next_client_idx.store(0, Ordering::Relaxed);
-    let error = db
-        .with_client(|conn| {
-            conn.batch_execute("SELECT 1 / 0")
-                .map_err(|error| postgres_error_text(&error))
-        })
-        .unwrap_err();
+    let error = db.with_client(|conn| conn.batch_execute("SELECT 1 / 0")
+        .map_err(|error| postgres_error_text(&error))).unwrap_err();
     assert!(error.starts_with("22012"));
-    assert_eq!(connection(db, 0).unwrap(), first);
+    assert_eq!(connection(db).unwrap(), first);
 
-    db.next_client_idx.store(0, Ordering::Relaxed);
     let executions = AtomicUsize::new(0);
-    let error = db
-        .with_client::<()>(|_| {
-            executions.fetch_add(1, Ordering::Relaxed);
-            panic!("隔离测试的持锁异常");
-        })
-        .unwrap_err();
+    let error = db.with_client::<()>(|_| {
+        executions.fetch_add(1, Ordering::Relaxed);
+        panic!("隔离测试的持锁异常");
+    }).unwrap_err();
     assert_eq!(error, "postgres worker thread panicked");
     assert_eq!(executions.load(Ordering::Relaxed), 1);
-    assert!(db.clients.0[0].is_poisoned());
-    assert_eq!(connection(db, 1).unwrap(), second);
+    assert!(db.clients.state.lock().unwrap().idle.is_empty());
 
-    let config = Arc::clone(&db.config);
-    let mut unavailable = (*config).clone();
+    let config = db.config.clone();
+    let mut unavailable = (**config.as_ref().unwrap()).clone();
     unavailable.dbname(&format!("{}_missing", sandbox.schema));
-    db.config = Arc::new(unavailable);
-    assert_eq!(
-        connection(db, 0).unwrap_err(),
-        "postgres client reconnect failed"
-    );
-    assert!(db.clients.0[0].is_poisoned());
-    assert_eq!(connection(db, 1).unwrap(), second);
+    db.config = Some(Arc::new(unavailable));
+    assert!(connection(db).unwrap_err().contains("3D000"));
+    assert_eq!(db.clients.state.lock().unwrap().borrowed, 0);
 
     db.config = config;
-    let restored = connection(db, 0).unwrap();
+    let restored = connection(db).unwrap();
     assert_ne!(restored.0, first.0);
     assert_eq!(restored.1, first.1);
-    assert!(!db.clients.0[0].is_poisoned());
-    assert_eq!(connection(db, 0).unwrap(), restored);
-    assert_eq!(connection(db, 1).unwrap(), second);
+    assert_eq!(connection(db).unwrap(), restored);
 }
 
 #[test]
@@ -509,4 +487,92 @@ fn citizenpay_module_schema_golden_reopens_without_replacing_objects() {
         assert_eq!(snapshot(conn), before);
         Ok(())
     }).unwrap();
+}
+
+#[test]
+#[ignore = "child entry point for the embedded connection limit integration test"]
+fn cluster_budget_child() {
+    use std::io::{BufRead, Write};
+    let port = std::env::var("ONPSQL_INSTANCE_PORT").unwrap();
+    let config = format!("host=127.0.0.1 port={port} user=postgres dbname=postgres").parse().unwrap();
+    let conn = connect(&config, ConnectionClass::Business).unwrap();
+    println!("postgres-slot-held");
+    std::io::stdout().flush().unwrap();
+    let _ = std::io::stdin().lock().lines().next();
+    drop(conn);
+}
+
+#[test]
+#[ignore = "uses an isolated instance started with ONPSQL_TEST_PG_BIN"]
+fn business_capacity_leaves_real_health_connections_and_recovers_child_slot() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+
+    struct Scratch(std::path::PathBuf);
+    impl Drop for Scratch {
+        fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); }
+    }
+    struct Child(std::process::Child);
+    impl Drop for Child {
+        fn drop(&mut self) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+
+    let root = Scratch(std::env::temp_dir().canonicalize().unwrap().join(format!("onpsql-capacity-{}", uuid::Uuid::new_v4())));
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    drop(listener);
+    let cluster = crate::Cluster::start(embedded::Config {
+        bin: std::env::var_os("ONPSQL_TEST_PG_BIN").unwrap().into(),
+        data: root.0.join("pgdata"),
+        archive: None,
+        port,
+    }).unwrap();
+    let url = cluster.maintenance_url();
+    let config = url.parse::<postgres::Config>().unwrap();
+    let store = crate::Store::open(&url).unwrap();
+    let pool = Pool::new(config.clone(), None, None, None).unwrap();
+    assert!(pool.clients.state.lock().unwrap().idle.is_empty());
+    let pid = |conn: &mut postgres::Client| Ok(conn.query_one("SELECT pg_backend_pid()", &[])
+        .map_err(|e| postgres_error_text(&e))?.get::<_, i32>(0));
+    let first = pool.with_client(pid).unwrap();
+    assert_eq!(pool.with_client(pid).unwrap(), first);
+    assert_eq!(pool.clients.state.lock().unwrap().idle.len(), 1);
+    pool.clients.state.lock().unwrap().idle[0].since = Instant::now() - IDLE_TIMEOUT;
+    reap_idle(IDLE_TIMEOUT);
+    assert!(pool.clients.state.lock().unwrap().idle.is_empty());
+    assert_ne!(pool.with_client(pid).unwrap(), first);
+    drop(pool);
+
+    let mut child = Child(Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--nocapture", "cluster_budget_child"])
+        .env("ONPSQL_INSTANCE_DIR", cluster.data_dir())
+        .env("ONPSQL_INSTANCE_PORT", port.to_string())
+        .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap());
+    let activated = BufReader::new(child.0.stdout.take().unwrap()).lines()
+        .any(|line| line.unwrap() == "postgres-slot-held");
+    assert!(activated, "child did not obtain its PostgreSQL slot");
+    let clients: Vec<_> = (0..79).map(|_| connect(&config, ConnectionClass::Business).unwrap()).collect();
+    assert!(reserve(&config, ConnectionClass::Business, 1, Instant::now()).is_err());
+    let mut health = connect(&config, ConnectionClass::Health).unwrap();
+    let (max, count): (i32, i64) = {
+        let row = health.query_one("SELECT current_setting('max_connections')::int,             count(*) FROM pg_stat_activity WHERE backend_type='client backend'", &[]).unwrap();
+        (row.get(0), row.get(1))
+    };
+    assert_eq!(max, 100);
+    assert_eq!(count, 81);
+    store.check_health().unwrap();
+    drop(health);
+
+    child.0.kill().unwrap();
+    child.0.wait().unwrap();
+    let replacement = connect(&config, ConnectionClass::Business).unwrap();
+    assert!(reserve(&config, ConnectionClass::Business, 1, Instant::now()).is_err());
+    drop(replacement);
+    drop(clients);
+    drop(cluster);
+    thread::sleep(Duration::from_secs(1));
+    assert!(store.check_health().is_err());
 }

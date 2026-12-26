@@ -260,7 +260,18 @@ pub fn offset_page_from_window<T: Serialize>(
 }
 
 pub(crate) async fn health(State(state): State<AppState>) -> impl IntoResponse {
-    let db_ok = state.db.store.healthy();
+    let store = state.db.store().clone();
+    let db_ok = match tokio::task::spawn_blocking(move || store.check_health()).await {
+        Ok(Ok(())) => true,
+        Ok(Err(error)) => {
+            tracing::debug!(%error, "PostgreSQL health check failed");
+            false
+        }
+        Err(error) => {
+            tracing::warn!(%error, "PostgreSQL health worker failed");
+            false
+        }
+    };
     Json(ApiResponse {
         code: 0,
         message: "ok".to_string(),

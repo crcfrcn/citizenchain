@@ -14,11 +14,13 @@ const PARTITIONED_TABLES: &[&str] = &[
 ];
 
 use std::{
-    sync::{
-        atomic::{AtomicUsize, Ordering},
-        Arc, Mutex,
-    },
+    collections::BTreeMap,
+    fs::File,
+    ops::{Deref, DerefMut, Range},
+    path::Path,
+    sync::{Arc, Condvar, Mutex, OnceLock, Weak},
     thread,
+    time::{Duration, Instant},
 };
 
 /// 展开 PostgreSQL 的 SQLSTATE、message、detail 和 hint，保留真实启动错误。 / Expand the SQLSTATE, message, detail and hint of PostgreSQL, and keep the real startup error.
@@ -503,170 +505,424 @@ CREATE INDEX idx_passport_number_recycle_available
 );"#),
 ];
 
-struct Clients(Vec<Mutex<postgres::Client>>);
+// The reserved ranges are shared by every process attached to the embedded instance.
+#[derive(Clone, Copy)]
+pub(crate) enum ConnectionClass {
+    Business,
+    Health,
+    Maintenance,
+}
+
+impl ConnectionClass {
+    fn slots(self) -> Range<usize> {
+        match self {
+            Self::Business => 0..80,
+            Self::Health => 80..84,
+            Self::Maintenance => 84..88,
+        }
+    }
+}
+
+const CONNECTION_WAIT: Duration = Duration::from_secs(3);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+const POOL_LIMIT: usize = 4;
+
+struct Budget {
+    file: File,
+    local: Mutex<[bool; 88]>,
+}
+
+static BUDGETS: Mutex<BTreeMap<u16, Arc<Budget>>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn register_instance(port: u16, directory: &Path) -> Result<(), String> {
+    let mut budgets = BUDGETS.lock().map_err(|_| "PostgreSQL 连接额度不可用")?;
+    if let std::collections::btree_map::Entry::Vacant(entry) = budgets.entry(port) {
+        let directory = private::Directory::open(directory, false)?;
+        let file = directory.open_existing_file("PG_VERSION", true)?
+            .ok_or("缺少 PostgreSQL 实例版本文件")?;
+        entry.insert(Arc::new(Budget { file, local: Mutex::new([false; 88]) }));
+    }
+    Ok(())
+}
+
+fn budget(config: &postgres::Config) -> Result<Option<Arc<Budget>>, String> {
+    let ([Host::Tcp(host)], [port]) = (config.get_hosts(), config.get_ports()) else {
+        return Ok(None);
+    };
+    if host != "127.0.0.1" {
+        return Ok(None);
+    }
+    if std::env::var("ONPSQL_INSTANCE_PORT").ok().and_then(|port| port.parse().ok()) == Some(*port) {
+        let directory = std::env::var_os("ONPSQL_INSTANCE_DIR").ok_or("缺少 PostgreSQL 实例目录")?;
+        register_instance(*port, Path::new(&directory))?;
+    }
+    Ok(BUDGETS.lock().map_err(|_| "PostgreSQL 连接额度不可用")?.get(port).cloned())
+}
+
+#[cfg(unix)]
+#[expect(unsafe_code, reason = "fcntl applies one byte-range lock to the owned PostgreSQL version file")]
+fn lock_slot(file: &File, slot: usize, lock: bool) -> std::io::Result<bool> {
+    use std::os::fd::AsRawFd;
+
+    let mut range = unsafe { std::mem::zeroed::<libc::flock>() };
+    range.l_type = if lock { libc::F_WRLCK } else { libc::F_UNLCK } as _;
+    range.l_whence = libc::SEEK_SET as _;
+    range.l_start = (4096 + slot) as _;
+    range.l_len = 1;
+    if unsafe { libc::fcntl(file.as_raw_fd(), libc::F_SETLK, &range) } == 0 {
+        return Ok(true);
+    }
+    let error = std::io::Error::last_os_error();
+    if lock && matches!(error.raw_os_error(), Some(libc::EACCES | libc::EAGAIN)) {
+        return Ok(false);
+    }
+    Err(error)
+}
+
+#[cfg(windows)]
+#[expect(unsafe_code, reason = "LockFileEx and UnlockFileEx operate on the owned PostgreSQL version file")]
+fn lock_slot(file: &File, slot: usize, lock: bool) -> std::io::Result<bool> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::{
+        Foundation::ERROR_LOCK_VIOLATION,
+        Storage::FileSystem::{LOCKFILE_EXCLUSIVE_LOCK, LOCKFILE_FAIL_IMMEDIATELY, LockFileEx, UnlockFileEx},
+        System::IO::{OVERLAPPED, OVERLAPPED_0, OVERLAPPED_0_0},
+    };
+
+    let mut range = OVERLAPPED {
+        Anonymous: OVERLAPPED_0 { Anonymous: OVERLAPPED_0_0 { Offset: (4096 + slot) as u32, OffsetHigh: 0 } },
+        ..Default::default()
+    };
+    let result = unsafe {
+        if lock {
+            LockFileEx(file.as_raw_handle(), LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY, 0, 1, 0, &mut range)
+        } else {
+            UnlockFileEx(file.as_raw_handle(), 0, 1, 0, &mut range)
+        }
+    };
+    if result != 0 {
+        return Ok(true);
+    }
+    let error = std::io::Error::last_os_error();
+    if lock && error.raw_os_error() == Some(ERROR_LOCK_VIOLATION as i32) {
+        return Ok(false);
+    }
+    Err(error)
+}
+
+struct Permit {
+    budget: Arc<Budget>,
+    slot: usize,
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        if let Ok(mut local) = self.budget.local.lock() {
+            match lock_slot(&self.budget.file, self.slot, false) {
+                Ok(_) => local[self.slot] = false,
+                Err(error) => tracing::error!(%error, slot = self.slot, "postgres connection slot unlock failed"),
+            }
+        }
+    }
+}
+
+fn reserve(
+    config: &postgres::Config,
+    class: ConnectionClass,
+    count: usize,
+    until: Instant,
+) -> Result<Vec<Permit>, String> {
+    let Some(budget) = budget(config)? else { return Ok(Vec::new()); };
+    loop {
+        let mut permits = Vec::with_capacity(count);
+        {
+            let mut local = budget.local.lock().map_err(|_| "PostgreSQL 连接额度不可用")?;
+            for slot in class.slots() {
+                if !local[slot] && lock_slot(&budget.file, slot, true).map_err(|e| e.to_string())? {
+                    local[slot] = true;
+                    permits.push(Permit { budget: budget.clone(), slot });
+                    if permits.len() == count {
+                        return Ok(permits);
+                    }
+                }
+            }
+        }
+        // Permit destruction takes the same mutex. Release a partial batch before waiting.
+        drop(permits);
+        if Instant::now() >= until {
+            return Err("PostgreSQL 连接额度等待超时".into());
+        }
+        if matches!(class, ConnectionClass::Business) {
+            reap_idle(Duration::from_secs(1));
+        }
+        thread::sleep(Duration::from_millis(25));
+    }
+}
+
+pub(crate) struct Connection {
+    // Drop the socket before another dial can use its permit.
+    client: postgres::Client,
+    _permit: Option<Permit>,
+}
+
+impl Deref for Connection {
+    type Target = postgres::Client;
+    fn deref(&self) -> &Self::Target { &self.client }
+}
+
+impl DerefMut for Connection {
+    fn deref_mut(&mut self) -> &mut Self::Target { &mut self.client }
+}
+
+fn dial(config: &postgres::Config, permit: Option<Permit>) -> Result<Connection, String> {
+    let mut config = config.clone();
+    if config.get_connect_timeout().is_none() {
+        config.connect_timeout(Duration::from_secs(2));
+    }
+    let client = config.connect(postgres::NoTls)
+        .map_err(|error| format!("connect postgres failed: {}", postgres_error_text(&error)))?;
+    Ok(Connection { client, _permit: permit })
+}
+
+pub(crate) fn connect(config: &postgres::Config, class: ConnectionClass) -> Result<Connection, String> {
+    let wait = match class {
+        ConnectionClass::Health => Duration::from_millis(250),
+        _ => CONNECTION_WAIT,
+    };
+    dial(config, reserve(config, class, 1, Instant::now() + wait)?.pop())
+}
+
+pub(crate) fn connect_for_setup(
+    admin: &postgres::Config, target: &postgres::Config,
+) -> Result<(Connection, impl FnOnce() -> Result<Connection, String> + use<>), String> {
+    let mut permits = reserve(admin, ConnectionClass::Maintenance, 2, Instant::now() + CONNECTION_WAIT)?;
+    let admin = dial(admin, permits.pop())?;
+    let target = target.clone();
+    let permit = permits.pop();
+    Ok((admin, move || dial(&target, permit)))
+}
+
+struct Idle {
+    since: Instant,
+    conn: Connection,
+}
+
+#[derive(Default)]
+struct PoolState {
+    idle: Vec<Idle>,
+    borrowed: usize,
+}
+
+struct Clients {
+    state: Mutex<PoolState>,
+    changed: Condvar,
+}
 
 impl Drop for Clients {
     fn drop(&mut self) {
-        let clients = std::mem::take(&mut self.0);
-        // 同步客户端自带 Tokio 运行时，在独立线程释放最后一组连接。
-        let _ = std::thread::spawn(move || drop(clients)).join();
+        let state = self.state.get_mut().unwrap_or_else(|error| error.into_inner());
+        let idle = std::mem::take(&mut state.idle);
+        if !idle.is_empty() {
+            // Synchronous postgres clients own a runtime and must close off async executor threads.
+            let _ = thread::spawn(move || drop(idle)).join();
+        }
+    }
+}
+
+#[derive(Default)]
+struct LivePools {
+    pools: Mutex<Vec<Weak<Clients>>>,
+}
+
+static LIVE_POOLS: OnceLock<Result<LivePools, String>> = OnceLock::new();
+
+fn reap_idle(max_age: Duration) {
+    let Some(Ok(live)) = LIVE_POOLS.get() else { return; };
+    let pools = if let Ok(mut pools) = live.pools.lock() {
+        pools.retain(|pool| pool.strong_count() != 0);
+        pools.iter().filter_map(Weak::upgrade).collect::<Vec<_>>()
+    } else {
+        return;
+    };
+    for pool in pools {
+        let expired = if let Ok(mut state) = pool.state.lock() {
+            let mut expired = Vec::new();
+            let mut index = 0;
+            while index < state.idle.len() {
+                if state.idle[index].since.elapsed() >= max_age {
+                    expired.push(state.idle.swap_remove(index));
+                } else {
+                    index += 1;
+                }
+            }
+            expired
+        } else {
+            continue;
+        };
+        drop(expired);
+        pool.changed.notify_all();
+    }
+}
+
+struct Lease<'a> {
+    clients: &'a Clients,
+    conn: Option<Connection>,
+}
+
+impl Drop for Lease<'_> {
+    fn drop(&mut self) {
+        let mut state = self.clients.state.lock().unwrap_or_else(|error| error.into_inner());
+        state.borrowed -= 1;
+        if !thread::panicking() && self.conn.as_ref().is_some_and(|conn| !conn.is_closed()) {
+            if let Some(conn) = self.conn.take() {
+                state.idle.push(Idle { since: Instant::now(), conn });
+            }
+        }
+        self.clients.changed.notify_one();
     }
 }
 
 #[derive(Clone)]
 pub struct Pool {
     clients: Arc<Clients>,
-    config: Arc<postgres::Config>,
+    config: Option<Arc<postgres::Config>>,
     role: Option<Arc<str>>,
-    next_client_idx: Arc<AtomicUsize>,
+    site: Option<Arc<str>>,
+    module: Option<crate::institution::Application>,
+    initialized: Arc<Mutex<bool>>,
 }
 
 impl Pool {
-    /// 初始化或校验现有业务数据库，保留连接参数及结构版本。
+    /// Initializes or checks an isolated schema using a single physical connection.
     pub fn connect(config: postgres::Config, initialize: bool) -> Result<Self, String> {
-        Self::connect_role(config, initialize, None, None)
+        let pool = Self::new(config, None, None, None)?;
+        pool.with_client(|client| {
+            if initialize {
+                Self::init_current_schema(client)
+            } else if Self::schema_ready(client)? {
+                Ok(())
+            } else {
+                Err("module database is not initialized".into())
+            }
+        })?;
+        Ok(pool)
     }
 
     fn set_role(client: &mut postgres::Client, role: Option<&str>) -> Result<(), String> {
         if let Some(role) = role {
-            if role.len() > 63
-                || !role
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
-            {
+            if role.len() > 63 || !role.bytes().all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_') {
                 return Err("无效的 PostgreSQL 业务角色".into());
             }
-            client
-                .batch_execute(&format!("SET ROLE {role}"))
-                .map_err(|error| error.to_string())?;
+            client.batch_execute(&format!("SET ROLE {role}")).map_err(|error| error.to_string())?;
         }
         Ok(())
     }
 
-    /// 途遇员工和访客回执只使用已开通的模块库，不加载机构工作台表。
     pub(crate) fn connect_site(config: postgres::Config, name: String) -> Result<Self, String> {
-        Self::connect_role(config, false, None, Some(name))
+        Self::new(config, None, Some(name), None)
     }
 
     pub(crate) fn connect_module(config: postgres::Config, name: String, role: String) -> Result<Self, String> {
-        Self::connect_role(config, false, Some(Arc::from(role)), Some(name))
+        Self::new(config, Some(role), Some(name), None)
     }
 
-    fn connect_role(
-        config: postgres::Config,
-        initialize: bool,
-        role: Option<Arc<str>>,
-        site: Option<String>,
+    pub(crate) fn connect_subject(
+        config: postgres::Config, name: String, role: String, module: crate::institution::Application,
     ) -> Result<Self, String> {
-        let config = Arc::new(config);
-        let pool_size = std::env::var("ONPSQL_POOL_SIZE")
-            .ok()
-            .and_then(|value| value.parse::<usize>().ok())
-            .filter(|value| *value > 0)
-            .unwrap_or(4);
-        let startup_config = Arc::clone(&config);
-        let startup_role = role.clone();
-        let handle = thread::spawn(move || {
-            let mut bootstrap = startup_config
-                .connect(postgres::NoTls)
-                .map_err(|err| format!("connect postgres failed: {}", postgres_error_text(&err)))?;
-            if let Some(name) = site {
-                crate::institution::verify_site(&mut bootstrap, &name)?;
-            } else if initialize {
-                Self::init_current_schema(&mut bootstrap)?;
-            } else if !Self::schema_ready(&mut bootstrap)? {
-                return Err("module database is not initialized".into());
-            }
-            Self::set_role(&mut bootstrap, startup_role.as_deref())?;
-            let mut clients = Vec::with_capacity(pool_size);
-            clients.push(Mutex::new(bootstrap));
-            for _ in 1..pool_size {
-                let mut client = startup_config.connect(postgres::NoTls).map_err(|err| {
-                    format!(
-                        "connect postgres pool client failed: {}",
-                        postgres_error_text(&err)
-                    )
-                })?;
-                Self::set_role(&mut client, startup_role.as_deref())?;
-                clients.push(Mutex::new(client));
-            }
-            Ok::<Vec<Mutex<postgres::Client>>, String>(clients)
-        });
-        let clients = match handle.join() {
-            Ok(result) => result?,
-            Err(_) => return Err("postgres init thread panicked".to_string()),
-        };
-        Ok(Self {
-            clients: Arc::new(Clients(clients)),
-            config,
-            role,
-            next_client_idx: Arc::new(AtomicUsize::new(0)),
-        })
+        Self::new(config, Some(role), Some(name), Some(module))
     }
 
-    /// 创建无连接句柄供 HTTP 路由夹具使用，意外访问会返回明确错误。
+    fn new(
+        config: postgres::Config, role: Option<String>, site: Option<String>,
+        module: Option<crate::institution::Application>,
+    ) -> Result<Self, String> {
+        let live = LIVE_POOLS.get_or_init(|| {
+            thread::Builder::new().name("postgres-idle".into()).spawn(|| loop {
+                thread::sleep(Duration::from_secs(1));
+                reap_idle(IDLE_TIMEOUT);
+            }).map_err(|error| error.to_string())?;
+            Ok(LivePools::default())
+        }).as_ref().map_err(Clone::clone)?;
+        let mut pool = Self::empty();
+        pool.config = Some(Arc::new(config));
+        pool.role = role.map(Arc::from);
+        pool.site = site.map(Arc::from);
+        pool.module = module;
+        live.pools.lock().map_err(|_| "PostgreSQL 连接池不可用")?.push(Arc::downgrade(&pool.clients));
+        Ok(pool)
+    }
+
+    /// A disconnected handle for HTTP route fixtures.
     #[doc(hidden)]
     pub fn empty() -> Self {
         Self {
-            clients: Arc::new(Clients(Vec::new())),
-            config: Arc::new(postgres::Config::new()),
+            clients: Arc::new(Clients { state: Mutex::new(PoolState::default()), changed: Condvar::new() }),
+            config: None,
             role: None,
-            next_client_idx: Arc::new(AtomicUsize::new(0)),
+            site: None,
+            module: None,
+            initialized: Arc::new(Mutex::new(false)),
         }
     }
 
     #[cfg(test)]
     fn from_test_connection(client: postgres::Client, config: postgres::Config) -> Self {
-        Self {
-            clients: Arc::new(Clients(vec![Mutex::new(client)])),
-            config: Arc::new(config),
-            role: None,
-            next_client_idx: AtomicUsize::new(0).into(),
+        let mut pool = Self::empty();
+        pool.config = Some(Arc::new(config));
+        pool.clients.state.lock().unwrap().idle.push(Idle {
+            since: Instant::now(), conn: Connection { client, _permit: None },
+        });
+        pool
+    }
+
+    fn checkout(&self) -> Result<Lease<'_>, String> {
+        let config = self.config.as_ref().ok_or("postgres client pool is empty")?;
+        let deadline = Instant::now() + CONNECTION_WAIT;
+        let mut state = self.clients.state.lock().map_err(|_| "PostgreSQL 连接池不可用")?;
+        while state.borrowed == POOL_LIMIT {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
+                return Err("PostgreSQL 连接池等待超时".into());
+            }
+            state = self.clients.changed.wait_timeout(state, remaining)
+                .map_err(|_| "PostgreSQL 连接池不可用")?.0;
         }
+        state.borrowed += 1;
+        let mut lease = Lease { clients: &self.clients, conn: state.idle.pop().map(|idle| idle.conn) };
+        drop(state);
+        if lease.conn.as_ref().is_none_or(|conn| conn.is_closed()) {
+            drop(lease.conn.take());
+            let mut conn = dial(config, reserve(config, ConnectionClass::Business, 1, deadline)?.pop())?;
+            if let Some(site) = &self.site {
+                crate::institution::verify_site(&mut conn, site)?;
+            }
+            Self::set_role(&mut conn, self.role.as_deref())?;
+            lease.conn = Some(conn);
+        }
+        Ok(lease)
     }
 
     #[track_caller]
-    pub fn with_client<R>(
-        &self,
-        op: impl FnOnce(&mut postgres::Client) -> Result<R, String> + Send,
-    ) -> Result<R, String>
-    where
-        R: Send,
-    {
-        if self.clients.0.is_empty() {
-            return Err("postgres client pool is empty".to_string());
-        }
-        let index = self.next_client_idx.fetch_add(1, Ordering::Relaxed) % self.clients.0.len();
-        let slot = &self.clients.0[index];
+    pub fn with_client<R: Send>(
+        &self, op: impl FnOnce(&mut postgres::Client) -> Result<R, String> + Send,
+    ) -> Result<R, String> {
         let caller = std::panic::Location::caller();
         thread::scope(|scope| {
-            let handle = scope.spawn(move || {
-                let mut client = match slot.lock() {
-                    Ok(client) => client,
-                    Err(poisoned) => {
-                        // 仅持锁替换连接，避免复用异常连接或并发重复重连。 / Replace the client under the lock to avoid reusing it or reconnecting concurrently.
-                        let mut client = poisoned.into_inner();
-                        let mut replacement = self.config.connect(postgres::NoTls).map_err(|_| {
-                            tracing::warn!(slot = index, %caller, "postgres client reconnect failed");
-                            "postgres client reconnect failed".to_string()
-                        })?;
-                        Self::set_role(&mut replacement, self.role.as_deref())?;
-                        *client = replacement;
-                        slot.clear_poison();
-                        tracing::info!(slot = index, %caller, "postgres client reconnected");
-                        client
+            scope.spawn(move || {
+                let mut lease = self.checkout()?;
+                let conn = lease.conn.as_mut().ok_or("PostgreSQL 连接不可用")?;
+                if let Some(module) = self.module {
+                    let mut initialized = self.initialized.lock().map_err(|_| "PostgreSQL 结构初始化不可用")?;
+                    if !*initialized {
+                        Self::init_module(conn, Some(module))?;
+                        *initialized = true;
                     }
-                };
-                op(&mut client)
-            });
-            match handle.join() {
-                Ok(result) => result,
-                Err(_) => {
-                    // 写事务的结果可能已经提交，只报告失败，交由后续请求恢复连接。 / A write may already have committed. Report the failure and let a later request restore the client.
-                    tracing::error!(slot = index, %caller, "postgres worker thread panicked");
-                    Err("postgres worker thread panicked".to_string())
                 }
-            }
+                op(conn)
+            }).join().unwrap_or_else(|_| {
+                tracing::error!(%caller, "postgres worker thread panicked");
+                Err("postgres worker thread panicked".into())
+            })
         })
     }
 
@@ -886,7 +1142,6 @@ pub mod embedded {
     fn checked_pg_directory(path: &Path, create: bool) -> Result<private::Directory, String> {
         let directory = private::Directory::open(path, create)?;
         for name in [
-            "PG_VERSION",
             "postgresql.conf",
             "postgresql.auto.conf",
             "pg_hba.conf",
@@ -903,6 +1158,10 @@ pub mod embedded {
         let data_dir = &config.data;
         let _directory = checked_pg_directory(&data_dir, true)?;
         let port = config.port;
+
+        if std::fs::symlink_metadata(data_dir.join("PG_VERSION")).is_ok_and(|entry| !entry.is_file()) {
+            return Err("linked PostgreSQL version file forbidden".into());
+        }
 
         // 1) 首启 initdb(以 `PG_VERSION` 文件判定是否已初始化)。 / 1) Start initdb for the first time (to determine whether it has been initialized by the `PG_VERSION` file).
         if !data_dir.join("PG_VERSION").is_file() {
@@ -925,6 +1184,7 @@ pub mod embedded {
             tracing::info!(data_dir = %data_dir.display(), "embedded postgres initialized");
         }
 
+        super::register_instance(port, data_dir)?;
         // 既有私有集群同样更新所属配置，修复旧生成值而不重建数据。 / Existing private clusters also update the configuration to repair the old generated value without reconstructing the data.
         configure_postgresql_conf(data_dir, config.archive.as_deref().and_then(Path::to_str))?;
 
@@ -1054,9 +1314,9 @@ pub mod embedded {
     }
 
     fn wait_ready(config: &Config) -> Result<(), String> {
-        let admin_url = config.database_url_for("postgres");
+        let admin = config.database_url_for("postgres").parse::<postgres::Config>().map_err(|e| e.to_string())?;
         for _ in 0..READY_MAX_ATTEMPTS {
-            if postgres::Client::connect(admin_url.as_str(), postgres::NoTls).is_ok() {
+            if super::connect(&admin, super::ConnectionClass::Health).is_ok() {
                 return Ok(());
             }
             std::thread::sleep(READY_INTERVAL);

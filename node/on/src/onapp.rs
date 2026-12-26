@@ -161,8 +161,8 @@ fn serve_command(app: &AppHandle, root: &Path, data: &Path, binary: &Path) -> Re
     command
         .arg("serve")
         .env("ONAPP_DATA_DIR", data.join("onapp"))
-        .env("CITIZENCHAIN_CHINA_DB", root.parent().ok_or("节点行政区资源目录无效")?.join("china.sqlite"))
-        .env("DATABASE_URL", crate::on::database_connection(app)?);
+        .env("CITIZENCHAIN_CHINA_DB", root.parent().ok_or("节点行政区资源目录无效")?.join("china.sqlite"));
+    crate::on::set_database_connection(app, &mut command)?;
     if let Some(bin) = root.parent().and_then(crate::on::bundled_pg_bin_dir) {
         command.env("ONAPP_PG_BIN", bin);
     }

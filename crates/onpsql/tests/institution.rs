@@ -126,6 +126,12 @@ fn postgres_isolates_subjects_and_modules() {
     let person = "CN951-CTZN1-539598435-2026";
     assert!(store.existing(person, Application::Personal).is_err());
     let personal = store.subject(person, Application::Personal).unwrap();
+    let same_process = Store::open(&url).unwrap();
+    let backend_id = |db: &mut postgres::Client| {
+        Ok(db.query_one("SELECT pg_backend_pid()", &[]).unwrap().get::<_, i32>(0))
+    };
+    let same_person = same_process.existing(person, Application::Personal).unwrap();
+    assert_eq!(personal.with_client(backend_id).unwrap(), same_person.with_client(backend_id).unwrap());
     let pay = store.subject(person, Application::CitizenPay).unwrap();
     let first_db = store.subject(&first, Application::Registry).unwrap();
     let second_db = store.subject(&second, Application::Registry).unwrap();

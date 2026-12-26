@@ -1,11 +1,14 @@
 //! 节点共享 PostgreSQL 实例与按主体 CID 和模块选择业务库。
 
-use crate::db::{Pool, embedded};
-use postgres::{Config, NoTls};
+use crate::db::{self, ConnectionClass, Pool, embedded};
+use postgres::Config;
+#[cfg(test)]
+use postgres::NoTls;
 use sha2::{Digest, Sha256};
 use std::{
     collections::BTreeMap,
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, Weak},
+    time::{Duration, Instant},
 };
 
 
@@ -19,6 +22,14 @@ impl Cluster {
     pub fn start(config: embedded::Config) -> Result<Self, String> {
         let owned = embedded::ensure_started(&config)?;
         Ok(Self { config, owned })
+    }
+
+    pub fn data_dir(&self) -> &std::path::Path {
+        &self.config.data
+    }
+
+    pub fn port(&self) -> u16 {
+        self.config.port
     }
 
     pub fn maintenance_url(&self) -> String {
@@ -407,11 +418,23 @@ impl ApplicationStore<'_> {
 pub struct Store {
     fixture: Option<Pool>,
     config: Config,
-    pools: Arc<Mutex<BTreeMap<String, Pool>>>,
+    pools: Arc<StorePools>,
+    scope: Arc<()>,
 }
 
+type HealthResult = Option<(Instant, Result<(), String>)>;
+
+#[derive(Default)]
+struct StorePools {
+    connections: Mutex<BTreeMap<String, Pool>>,
+    health: Mutex<HealthResult>,
+}
+
+// A URL is retained only while a store for that same login is in use.
+static STORES: Mutex<BTreeMap<String, Weak<StorePools>>> = Mutex::new(BTreeMap::new());
+
 tokio::task_local! {
-    static MODULE_SCOPE: (Arc<Mutex<BTreeMap<String, Pool>>>, Pool);
+    static MODULE_SCOPE: (Arc<()>, Pool);
 }
 
 impl Store {
@@ -421,18 +444,27 @@ impl Store {
         }
         let mut config = url.parse::<Config>().map_err(|error| error.to_string())?;
         config.dbname("postgres");
-        Ok(Self { config, fixture: None, pools: Arc::default() })
+        let mut stores = STORES.lock().map_err(|_| "PostgreSQL 连接池不可用")?;
+        stores.retain(|_, store| store.strong_count() != 0);
+        let pools = if let Some(pools) = stores.get(url).and_then(Weak::upgrade) {
+            pools
+        } else {
+            let pools = Arc::new(StorePools::default());
+            stores.insert(url.to_owned(), Arc::downgrade(&pools));
+            pools
+        };
+        Ok(Self { config, fixture: None, pools, scope: Arc::default() })
     }
 
     #[doc(hidden)]
     pub fn isolated(config: Config) -> Result<Self, String> {
         let fixture = Pool::connect(config.clone(), true)?;
-        Ok(Self { config, fixture: Some(fixture), pools: Arc::default() })
+        Ok(Self { config, fixture: Some(fixture), pools: Arc::default(), scope: Arc::default() })
     }
 
     #[doc(hidden)]
     pub fn empty() -> Self {
-        Self { config: Config::new(), fixture: Some(Pool::empty()), pools: Arc::default() }
+        Self { config: Config::new(), fixture: Some(Pool::empty()), pools: Arc::default(), scope: Arc::default() }
     }
 
     pub fn is_routed(&self) -> bool { self.fixture.is_none() }
@@ -442,16 +474,28 @@ impl Store {
     /// 维护连接不交给业务回调，只在内部查询实例目录。
     fn catalog<R: Send>(&self, read: impl FnOnce(&mut postgres::Client) -> Result<R,String> + Send) -> Result<R,String> {
         std::thread::scope(|s| s.spawn(|| {
-            let mut conn = self.config.connect(NoTls).map_err(|e| e.to_string())?;
+            let mut conn = db::connect(&self.config, ConnectionClass::Maintenance)?;
             read(&mut conn)
         }).join().map_err(|_| "读取模块目录失败".to_owned())?)
     }
 
-    pub fn healthy(&self) -> bool {
+    pub fn check_health(&self) -> Result<(), String> {
         if let Some(pool) = &self.fixture {
-            return pool.with_client(|conn| conn.simple_query("SELECT 1").map(|_| ()).map_err(|e|e.to_string())).is_ok();
+            return pool.with_client(|conn| conn.simple_query("SELECT 1").map(|_| ()).map_err(|error| error.to_string()));
         }
-        self.catalog(|conn| conn.simple_query("SELECT 1").map(|_| ()).map_err(|e|e.to_string())).is_ok()
+        let mut last = self.pools.health.lock().map_err(|_| "PostgreSQL 健康检查不可用")?;
+        if let Some((_, result)) = last.as_ref().filter(|(at, _)| at.elapsed() < Duration::from_secs(1)) {
+            return result.clone();
+        }
+        let mut config = self.config.clone();
+        let options = format!("{} -c statement_timeout=500", config.get_options().unwrap_or(""));
+        config.connect_timeout(Duration::from_secs(1)).options(options.trim());
+        let result = std::thread::scope(|scope| scope.spawn(|| {
+            let mut conn = db::connect(&config, ConnectionClass::Health)?;
+            conn.simple_query("SELECT 1").map(|_| ()).map_err(|error| db::postgres_error_text(&error))
+        }).join().map_err(|_| "PostgreSQL 健康检查失败".to_owned())?);
+        *last = Some((Instant::now(), result.clone()));
+        result
     }
 
     pub fn subjects(&self, module: Application) -> Result<Vec<String>, String> {
@@ -482,7 +526,7 @@ impl Store {
         call: impl FnOnce(&mut postgres::Client) -> Result<R, String> + Send,
     ) -> Result<R, String> {
         let pool = MODULE_SCOPE.try_with(|(instance, pool)| {
-            Arc::ptr_eq(instance, &self.pools).then(|| pool.clone())
+            Arc::ptr_eq(instance, &self.scope).then(|| pool.clone())
         }).ok().flatten().unwrap_or_else(|| fallback.clone());
         pool.with_client(call)
     }
@@ -493,7 +537,7 @@ impl Store {
         let cid = cid.to_owned();
         let pool = tokio::task::spawn_blocking(move || store.subject(&cid, module))
             .await.map_err(|error| error.to_string())??;
-        Ok(MODULE_SCOPE.scope((self.pools.clone(), pool), call).await)
+        Ok(MODULE_SCOPE.scope((self.scope.clone(), pool), call).await)
     }
 
     pub fn application<'a>(&self, cid: &str, module: &'a str, chain: String, create: bool) -> Result<ApplicationStore<'a>, String> {
@@ -509,11 +553,12 @@ impl Store {
                 self.prepare_database(app, cid, None)?;
             }
             let key = format!("auth:{name}");
-            let mut pools = self.pools.lock().map_err(|_| "模块认证连接不可用")?;
+            let mut pools = self.pools.connections.lock().map_err(|_| "模块认证连接不可用")?;
             if let Some(pool) = pools.get(&key) { pool.clone() } else {
+                let role = auth_role(&name);
+                self.verify_database(&name, Some(&role))?;
                 let mut config = self.config.clone();
                 config.dbname(&name);
-                let role = auth_role(&name);
                 let pool = Pool::connect_module(config, name, role)?;
                 pools.insert(key, pool.clone());
                 pool
@@ -543,9 +588,7 @@ impl Store {
     /// 清算组件在最终块验权后调用，数据库角色不允许外部登录。
     pub fn offbank(&self, cid: &str) -> Result<Pool, String> {
         let db = self.prepare_database(Application::Offbank, cid, None)?;
-        let mut config = self.config.clone();
-        config.dbname(&db.name);
-        Pool::connect_module(config, db.name, db.role)
+        self.offbank_pool(db.name, db.role, false)
     }
 
     /// 注销预核与经营报表只连接已存在且归属正确的清算库，不准备库、角色或账本。
@@ -553,9 +596,39 @@ impl Store {
         if !self.is_routed() { return Err("缺少清算库路由".into()); }
         let name=Application::Offbank.database(cid)?;
         let role=Application::Offbank.role(cid)?;
-        let mut config=self.config.clone();
-        config.dbname(&name).options("-c default_transaction_read_only=on");
-        Pool::connect_module(config,name,role)
+        self.offbank_pool(name, role, true)
+    }
+
+    fn offbank_pool(&self, name: String, role: String, read_only: bool) -> Result<Pool, String> {
+        let key = format!("offbank:{read_only}:{name}");
+        let mut pools = self.pools.connections.lock().map_err(|_| "清算库连接池不可用")?;
+        if let Some(pool) = pools.get(&key) {
+            return Ok(pool.clone());
+        }
+        if read_only {
+            self.verify_database(&name, Some(&role))?;
+        }
+        let mut config = self.config.clone();
+        config.dbname(&name);
+        if read_only {
+            let options = format!("{} -c default_transaction_read_only=on", config.get_options().unwrap_or(""));
+            config.options(options.trim());
+        }
+        let pool = Pool::connect_module(config, name, role)?;
+        pools.insert(key, pool.clone());
+        Ok(pool)
+    }
+
+    fn verify_database(&self, name: &str, role: Option<&str>) -> Result<(), String> {
+        self.catalog(|conn| {
+            let owned: bool = conn.query_one(
+                "SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname=$1 AND datallowconn
+                    AND pg_get_userbyid(datdba)=current_user AND shobj_description(oid,'pg_database')=$2)
+                    AND ($3::text IS NULL OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname=$3))",
+                &[&name, &site_marker(name), &role],
+            ).map_err(|error| db::postgres_error_text(&error))?.get(0);
+            if owned { Ok(()) } else { Err("未开通该主体模块或数据库归属不符".into()) }
+        })
     }
 
     fn prepare_database(&self, application: Application, cid: &str, secret: Option<&str>) -> Result<ApplicationDatabase, String> {
@@ -583,7 +656,7 @@ impl Store {
         let port = target.get_ports().first().copied().unwrap_or(5432);
         std::thread::scope(|scope| scope.spawn(|| -> Result<(), String> {
             // CREATE DATABASE 不能放在事务中；使用独占连接持锁，所有返回路径均由断开连接释放。
-            let mut admin = self.config.connect(NoTls).map_err(|e| e.to_string())?;
+            let (mut admin, connect_target) = db::connect_for_setup(&self.config, &target)?;
             admin.query_one("SELECT pg_advisory_lock(hashtextextended($1,0))", &[&name])
                 .map_err(|e| e.to_string())?;
             let marker = site_marker(&name);
@@ -601,7 +674,7 @@ impl Store {
                     COMMENT ON DATABASE "{name}" IS '{marker}';
                     ALTER DATABASE "{name}" ALLOW_CONNECTIONS true"#)).map_err(|e| e.to_string())?;
             }
-            let mut client = target.connect(NoTls).map_err(|e| e.to_string())?;
+            let mut client = connect_target()?;
             let mut tx = client.transaction().map_err(|e| e.to_string())?;
             // 工作台只连接 onapp 认证结构。专用角色不能读取同库清算账本或站点表。
             if secret.is_none() && (application.commercial() || matches!(application, Application::Offbank | Application::Private)) {
@@ -683,7 +756,7 @@ impl Store {
         if module.commercial() || matches!(module, Application::Offbank) {
             return Err("专用账本或商业站点只能经所属模块访问".into());
         }
-        if let Some(pool) = self.pools.lock().map_err(|_| "连接池不可用")?.get(&name).cloned() {
+        if let Some(pool) = self.pools.connections.lock().map_err(|_| "连接池不可用")?.get(&name).cloned() {
             return Ok(pool);
         }
         if !self.subjects(module)?.iter().any(|value| value == cid) {
@@ -698,23 +771,23 @@ impl Store {
             return Err("专用业务库必须通过所属模块打开".into());
         }
         let name = module.database(cid)?;
-        let mut pools = self.pools.lock().map_err(|_| "模块数据库连接池不可用")?;
+        let mut pools = self.pools.connections.lock().map_err(|_| "模块数据库连接池不可用")?;
         if let Some(pool) = pools.get(&name) { return Ok(pool.clone()); }
         let db = self.prepare_database(module, cid, None)?;
         let mut config = self.config.clone();
         config.dbname(&name);
-        let pool = Pool::connect_module(config, name.clone(), db.role)?;
-        pool.with_client(|client| Pool::init_module(client, Some(module)))?;
+        let pool = Pool::connect_subject(config, name.clone(), db.role, module)?;
         pools.insert(name, pool.clone());
         Ok(pool)
     }
 
     fn site_pool(&self, cid: &str, application: Application) -> Result<Pool, String> {
         let name = application.database(cid)?;
-        let mut pools = self.pools.lock().map_err(|_| "机构数据库连接池不可用")?;
+        let mut pools = self.pools.connections.lock().map_err(|_| "机构数据库连接池不可用")?;
         if let Some(pool) = pools.get(&name) {
             return Ok(pool.clone());
         }
+        self.verify_database(&name, None)?;
         let mut config = self.config.clone();
         config.dbname(&name);
         let pool = Pool::connect_site(config, name.clone())?;
@@ -1016,7 +1089,7 @@ impl Store {
         let name = application.database(cid)?;
         let mut config = self.config.clone();
         config.dbname(&name);
-        let mut client = config.connect(NoTls).map_err(|e| e.to_string())?;
+        let mut client = db::connect(&config, ConnectionClass::Maintenance)?;
         verify_site(&mut client, &name)?;
         run(&mut client)
     }
