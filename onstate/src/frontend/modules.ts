@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { AdminAuth } from '../../../node/frontend/on/auth';
+import type { HistoricalBallotInput } from '../../../node/frontend/on/login';
 import { availableModules, initializeModules as loadManifest, moduleView, type ModuleAsset } from '../../../node/frontend/on/http';
 export { EMPTY_CAPABILITIES, type CapabilitySet } from '../../../node/frontend/on/auth';
 export { moduleLoadFailure, moduleView, type ModuleAsset, type LoadedModule, type ModuleMetadata } from '../../../node/frontend/on/http';
@@ -31,6 +32,16 @@ export function workspaceView<Props extends object>(auth: AdminAuth, id?: string
   const asset = id ? entries.find(entry => entry.id === id) : workspaces[0];
   const name = asset?.workspace ?? asset?.exports[0];
   return asset && name ? moduleView<Props>(asset.id, name) : null;
+}
+
+/** 受限票据只能由已加载的原模块页面承接。模块前端声明不参与服务端授权。 */
+export function historicalBallotView(id: string | null, auth?: AdminAuth) {
+  const name = 'HistoricalBallotWorkspace';
+  const asset = availableModules().find(entry => entry.id === id && entry.exports.includes(name));
+  if (!asset || (auth && (!auth.accessToken.startsWith('ballot.') || !asset.institution_codes.includes(auth.institutionCode)))) {
+    return null;
+  }
+  return moduleView<{ auth: AdminAuth; historicalBallot: HistoricalBallotInput }>(asset.id, name);
 }
 
 export function resolveModuleLanding(auth: AdminAuth, id: string) {

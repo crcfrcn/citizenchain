@@ -233,7 +233,16 @@ macro_rules! module_fixtures {
             module.capabilities.retain(|key, _| key == code);
             module.workspaces.retain(|key, _| key == code);
             module.purposes = vec![crate::governance::purpose(id).into()];
-            module.routes = crate::governance::routes(id).into_iter().map(|route| route.description).collect();
+            // 旧版模块描述快照独立于当前工作台路由装配。
+            module.routes = [
+                ("GET", "proposals"), ("GET", "options"), ("POST", "prepare"),
+                ("POST", "recover"), ("POST", "grandpa"), ("GET", "receipt"),
+            ].into_iter().map(|(method, endpoint)| RouteDescription {
+                group: "institution".into(),
+                path: format!("/api/onstate/{id}/governance/{endpoint}"),
+                methods: vec![method.into()],
+                body_limit: if endpoint == "prepare" { crate::MAX_REQUEST_BYTES } else { 2 * 1024 * 1024 },
+            }).collect();
             module
         }
 
@@ -583,6 +592,7 @@ pub mod testing {
     }
 
     /// 仅测试使用的规范人员CID；不写入或推导生产身份。 / Only test and use the standard personnel CID; do not write or deduce the production identity.
+    #[cfg(test)]
     pub(crate) fn governance_receipt_actor() -> crate::authentication::login::AdminAuthContext {
         crate::authentication::login::AdminAuthContext {
             private_application: false, wallet_epoch: "1".into(), person_cid: person_cid(),

@@ -31,6 +31,29 @@ describe('当前会话的密钥状态与工作台首屏', () => {
   }
   const response = (registered: boolean) => new Response(JSON.stringify({ code: 0, data: { registered } }));
 
+  browserTest('纯链下岗位与未设置 Passkey 的会话维持受限入口', async () => {
+    const context = await browser();
+    const { React, root, auth } = context;
+    const { AuthProvider, EMPTY_CAPABILITIES } = await import('../../../node/frontend/on/auth');
+    const loader = await import('../frontend/modules');
+    const load = vi.spyOn(loader, 'workspaceView').mockReturnValue(null);
+    const fetcher = vi.spyOn(globalThis, 'fetch');
+    try {
+      const { WorkspaceRouter } = await import('../frontend/workspace');
+      const onchain = { ...auth, institutionCode: 'NRC' };
+      const render = (session: typeof auth) => root.render(React.createElement(AuthProvider, null,
+        React.createElement(WorkspaceRouter, { auth: session, requestedModule: 'nrc', capabilities: EMPTY_CAPABILITIES })));
+      await React.act(async () => render({ ...onchain, setupRequired: true }));
+      expect(document.body.textContent).toContain('请先设置 Passkey 密钥');
+      await React.act(async () => render({ ...onchain, roleCodes: ['LOCAL_FIXTURE'], localPermissions: [] }));
+      expect(document.body.textContent).not.toContain('治理操作');
+      expect(document.body.textContent).not.toContain('请先设置 Passkey 密钥');
+      expect(document.querySelector('[role="tablist"]')).toBeNull();
+      expect(load).not.toHaveBeenCalled();
+      expect(fetcher).not.toHaveBeenCalled();
+    } finally { fetcher.mockRestore(); load.mockRestore(); await context.dispose(); }
+  });
+
   browserTest('登录快照无需密钥请求；换会话丢弃迟到刷新，首次设置同步全部入口', async () => {
     const context = await browser();
     const { React, root, auth } = context;

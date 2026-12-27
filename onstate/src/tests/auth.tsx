@@ -67,14 +67,15 @@ describe('储委会与储行沿用模块扫码登录', () => {
   it('历史票据只随定向扫码挑战发送，回扫仍绑定原挑战和机构', async () => {
     const { loginApi } = await import('../../../node/frontend/on/login');
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
-      new Response(JSON.stringify({ code: 0, data: { status: 'SUCCESS' } })));
+      new Response(JSON.stringify({ code: 0, data: { status: 'SUCCESS', accessToken: 'ballot.original' } })));
     const historicalBallot = { institutionCid: 'original', proposalId: '7', role: 'COMMITTEE_MEMBER' };
     try {
       const login = loginApi();
       await login.start({ origin: 'https://onstate.crcfrcn.com', identityQr: 'fixture-wallet-qr', sessionId: 'session',
         module: 'nrc', historicalBallot });
-      await login.complete({ module: 'nrc', challengeId: 'challenge', sessionId: 'session',
+      const scoped = await login.complete({ module: 'nrc', challengeId: 'challenge', sessionId: 'session',
         candidateCid: 'original', accountId: 'wallet', signature: 'signature' });
+      expect(scoped.accessToken).toBe('ballot.original');
       expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body)).historicalBallot).toEqual(historicalBallot);
       expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).not.toHaveProperty('historicalBallot');
     } finally { fetcher.mockRestore(); }

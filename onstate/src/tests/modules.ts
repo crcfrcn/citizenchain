@@ -223,6 +223,13 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   if (!isAbsolute(moduleRoot) || realpathSync(moduleRoot) !== moduleRoot) throw new Error('模块验收必须使用本轮实际绝对目录');
   const React = await import('react');
   const { renderToString } = await import('react-dom/server');
+  const scan = vi.fn(async (_id: string, _request: string, options?: { expectedAccountId?: string }) => ({
+    accountId: options?.expectedAccountId ?? 'fixture-account', signature: 'fixture-signature', response: 'fixture-response',
+  }));
+  vi.doMock('../../../node/frontend/on/signing', async original => ({
+    ...await original<typeof import('../../../node/frontend/on/signing')>(),
+    useChainSign: () => ({ signChain: scan, chainSignModal: null }),
+  }));
   const bindings = { SharedSDK: await import("../frontend/index") };
   // 执行宿主真实初始化表达式，SDK字段只取真实公开index.ts。 / Execute the host's real initialization expression, and the SDK field only takes the real public index.ts.
   const onstate = join(import.meta.dirname, '../../../onstate');
@@ -231,6 +238,8 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   if (!initializer) throw new Error('宿主公开对象初始化声明不存在');
   const sdk = runInNewContext(initializer[1], bindings) as Readonly<Record<string, unknown>>;
   const { AuthProvider, readStoredAuth } = await import('../../../node/frontend/on/auth');
+  const { encodeCc58 } = await import('../../../node/frontend/on/codes');
+  const citizenPayAccount = '0x' + '22'.repeat(32);
   const { WorkbenchLayout } = await import('../../../node/frontend/on/controls');
   const { workspaceLayout } = await import('../frontend/cards');
   const withLayout = (view: import('react').ReactNode) =>
@@ -249,6 +258,14 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   const reserveCases = (JSON.parse(readFileSync(join(onstate, '../node/on/tests/capabilities.json'), 'utf8')) as CapabilityCase[])
     .filter(item => item.owner !== null);
   capabilityCases.push(...reserveCases);
+  // 实际产物的页签、发起按钮文案与顺序。表决、付款确认仍通过提案和记录触发。
+  const reserveTabs = ['工作台', '公民付', '账户管理', '任职管理', '岗位管理', '机构信息'];
+  const reserveActions: Record<string, readonly string[]> = {
+    nrc: ['转账', '安全基金转账', '两和基金转账', '决议销毁', '决议发行', '验证密钥', '协议升级'],
+    prc: ['转账', '决议销毁', '决议发行', '验证密钥', '协议升级'],
+    prb: ['转账', '决议销毁'],
+  };
+
   const courtyard = JSON.parse(readFileSync(join(onstate, 'courtyard/tests/appointment-flow.json'), 'utf8')) as {
     navigation: string[]; capabilities: CapabilityCase;
     layout: { roleActions: Record<string, string[]>; dialogTitles: string[]; informationFields: string[]; representativeFields: string[] };
@@ -269,12 +286,23 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
     expect(description.interface_version).toBe(3);
     const reserve = reserveCases.find(item => item.owner === id);
     if (reserve) {
+      expect(description.frontend_exports).toEqual([description.frontend_workspace, 'HistoricalBallotWorkspace']);
       expect(description.workspaces).toEqual({ [reserve.code]: { kind: reserve.kind, sections: reserve.sections } });
-      const golden = JSON.parse(readFileSync(join(onstate,id,'tests/routes.json'),'utf8')) as { path: string; methods: string[] }[];
-      const routes = (description as unknown as { routes: { path: string; methods: string[] }[] }).routes;
-      expect(routes.map(({path,methods}) => ({path,methods:methods.map(method => method.toLowerCase())}))).toEqual(
-        golden.map(({path,methods}) => ({path,methods})),
+      type ReserveRoute = { path: string; methods: string[]; group: string; body_limit: number };
+      const golden = JSON.parse(readFileSync(join(onstate,id,'tests/routes.json'),'utf8')) as ReserveRoute[];
+      const actual = description as unknown as { routes: ReserveRoute[]; signing: unknown };
+      expect(actual.routes.map(({path,methods,group,body_limit}) => ({path,methods:methods.map(method => method.toLowerCase()),group,body_limit}))).toEqual(
+        golden.map(({path,methods,group,body_limit}) => ({path,methods,group,body_limit})),
       );
+      const purpose = id.toUpperCase() + '_WORKSPACE_GOVERNANCE';
+      expect(actual.signing).toEqual({
+        receipt_purposes: [purpose],
+        historical_ballot: {
+          purpose,
+          routes: [['POST', 'prepare'], ['POST', 'recover'], ['GET', 'receipt']]
+            .map(([method, name]) => ({ method, path: '/api/onstate/' + id + '/governance/' + name })),
+        },
+      });
     }
     const base = '/modules/' + description.id + '/';
     assets.push({ id: description.id, version: description.version, interface_version: description.interface_version,
@@ -284,7 +312,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   expect(assets.length).toBeGreaterThan(0);
   const sharedModules: Record<string, import('../frontend/modules').LoadedModule> = Object.create(null);
   const sandbox = createContext({ OnStatePlatform: Object.freeze(sdk), OnStateModules: sharedModules, console, setTimeout, clearTimeout,
-    URL, URLSearchParams, TextEncoder, TextDecoder, AbortController });
+    URL, URLSearchParams, TextEncoder, TextDecoder, AbortController, Headers });
   const dom = { window, document };
   vi.stubGlobal('OnStateModules', sharedModules);
   vi.stubGlobal('window', { location: { href: 'https://onstate.crcfrcn.com/', origin: 'https://onstate.crcfrcn.com' } });
@@ -351,15 +379,11 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
         withLayout(React.createElement(View, { auth, capabilities, passkeyRegistered: true, cidMeta: null, setCidMeta: () => {} }))));
       expect(typeof html).toBe('string');
       if (reserveCases.some(item => item.owner === asset.id)) {
-        expect(html).toContain('机构全称');
-        expect(html).toContain(golden.code);
         expect(html).toContain('导入原投票文件');
-        expect(html).toContain('决议销毁');
-        expect(html.includes('安全基金')).toBe(asset.id === 'nrc');
-        expect(html.includes('两和基金')).toBe(asset.id === 'nrc');
-        expect(html.includes('决议发行')).toBe(asset.id !== 'prb');
-        expect(html.includes('协议升级')).toBe(asset.id !== 'prb');
-        expect(html.includes('验证密钥')).toBe(asset.id !== 'prb');
+        expect(html).toContain('工作台操作按钮');
+        const tabPositions = reserveTabs.map(title => html.indexOf('>' + title + '</button>'));
+        expect(tabPositions.every(position => position >= 0)).toBe(true);
+        expect(tabPositions).toEqual([...tabPositions].sort((left, right) => left - right));
         expect(loader.resolveModuleLanding(auth, asset.id)).toBe('workspace');
         expect(loader.resolveModuleLanding({ ...auth, institutionCode: 'FRG' }, asset.id)).toBe('forbidden');
         for (const other of reserveCases.filter(item => item.owner !== asset.id)) {
@@ -384,11 +408,63 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           requestId: 'original', accountId: auth.accountId, signature: 'synthetic-original-signature',
         }));
         let receiptStatus = 'unknown';
+        let proposalReads = 0;
+        let payFallback: 'account' | 'empty' | 'error' = 'account';
         const receiptRequests: string[] = [];
+        const optionsReads: string[] = [];
+        const prepares: Record<string, unknown>[] = [];
+        const submissions: Record<string, unknown>[] = [];
+        const ownInstitution = '/api/node/institutions/' + auth.institutionCidNumber;
+        const governanceBase = `/api/onstate/${asset.id}/governance`;
         fetcher.mockImplementation(async (input, init) => {
           const url = new URL(String(input), dom.window.location.origin);
+          if (url.pathname === governanceBase + '/grandpa') {
+            expect(init?.method).toBe('POST');
+            const body = JSON.parse(String(init?.body));
+            let data: unknown = { pending: false };
+            if (body.action === 'begin') {
+              expect(new Headers(init?.headers).get(PASSKEY_ASSERTION_HEADER)).toBe('fake-passkey-assertion');
+              expect(body).toEqual({ action: 'begin', role: 'LR', password: '测试节点密码',
+                emergency: false, all_administrators: true });
+              data = { draftId: 'fixture-draft', oldPublicKey: 'former', newPublicKey: 'replacement',
+                signers: [{ role: 'LR', person: auth.personCid, account: auth.accountId }] };
+            } else if (body.action === 'approval') {
+              expect(body).toEqual({ action: 'approval', draft: 'fixture-draft', role: 'LR', person: auth.personCid });
+              data = { requestId: 'fixture-approval', requestJson: '{}' };
+            } else if (body.action === 'collect') {
+              expect(body).toEqual({ action: 'collect', draft: 'fixture-draft', approval: 'fixture-approval', response: 'fixture-response' });
+              data = { ready: true };
+            } else {
+              expect(body).toEqual({ action: 'status' });
+            }
+            return new Response(JSON.stringify({ code: 0, data }));
+          }
+          if (url.pathname === governanceBase + '/prepare') {
+            expect(init?.method).toBe('POST');
+            expect(new Headers(init?.headers).get(PASSKEY_ASSERTION_HEADER)).toBe('fake-passkey-assertion');
+            const body = JSON.parse(String(init?.body));
+            prepares.push(body);
+            return new Response(JSON.stringify({ code: 0, data: {
+              requestId: `fixture-${body.kind}`, signRequest: JSON.stringify({ e: 4000000000 }),
+            } }));
+          }
+          if (url.pathname === '/api/node/chain/submit') {
+            expect(init?.method).toBe('POST');
+            const body = JSON.parse(String(init?.body));
+            submissions.push(body);
+            expect(body).toEqual({ requestId: `fixture-${prepares.at(-1)?.kind}`,
+              accountId: auth.accountId, signature: 'fixture-signature' });
+            return new Response(JSON.stringify({ code: 0, data: { txHash: 'fixture-tx' } }));
+          }
           expect(init?.method ?? 'GET').toBe('GET');
-          if (url.pathname === `/api/onstate/${asset.id}/governance/receipt`) {
+          if (url.pathname === governanceBase + '/options') {
+            const kind = url.searchParams.get('kind');
+            expect(['issuance', 'upgrade']).toContain(kind);
+            optionsReads.push(kind!);
+            const data = kind === 'issuance' ? { recipients: ['fixture-recipient'] } : { pow: { injectedFixture: 8 } };
+            return new Response(JSON.stringify({ code: 0, data }));
+          }
+          if (url.pathname === governanceBase + '/receipt') {
             expect(url.searchParams.get('requestId')).toBe('original');
             expect(url.searchParams.get('accountId')).toBe(auth.accountId);
             receiptRequests.push(url.pathname);
@@ -396,26 +472,233 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           }
           let data: unknown;
           switch (url.pathname) {
-            case `/api/onstate/${asset.id}/governance/proposals`:
-              data = { proposals: { items: [], nextStartId: null }, payments: { items: [], nextCursor: null } }; break;
-            case '/api/node/institutions/own': data = { accounts: [] }; break;
+            case `/api/onstate/${asset.id}/governance/proposals`: {
+              const detail = url.searchParams.get('id');
+              if (detail) {
+                data = { meta: { proposalId: detail }, frozenVoteView: {
+                  status: 0, kind: 1, stage: 1, blockNumber: '1', endBlock: '10',
+                  roles: [{ roleCode: 'DIRECTOR', cidNumber: auth.institutionCidNumber,
+                    voters: [{ personCid: auth.personCid, accountId: auth.accountId, vote: null }] }],
+                } };
+                break;
+              }
+              proposalReads++;
+              const cursor = url.searchParams.get('start');
+              const payment = url.searchParams.get('payment_cursor');
+              if (cursor === 'proposal-error') return new Response(JSON.stringify({ code: 1, message: '提案分页测试失败' }), { status: 503 });
+              expect(cursor).toBeOneOf([null, 'proposal-next']);
+              expect(payment).toBeOneOf([null, 'payment-next']);
+              const proposalId = cursor ? '第二页提案' : '第一页提案';
+              data = {
+                proposals: { items: [{ proposalId, displayId: proposalId, summary: '原提案摘要' }],
+                  nextStartId: cursor ? 'proposal-error' : 'proposal-next' },
+                payments: { items: [{ proposalId: payment ? '第二页付款' : '第一页付款', amountFen: '1000' }],
+                  nextCursor: payment ? null : 'payment-next' },
+              };
+              break;
+            }
+            case '/api/onstate/citizenpay/context':
+              data = { cid: auth.institutionCidNumber, kind: 'institution', account: citizenPayAccount,
+                compatible: true, qr: '' }; break;
+            case '/api/onstate/citizenpay/receipts':
+              data = { items: [], page: 1, pageSize: 10, total: 0 }; break;
+            case '/api/node/institutions/own':
+              if (payFallback === 'error') return new Response(JSON.stringify({ code: 1, message: '账户测试失败' }), { status: 503 });
+              data = { institution: { cidNumber: auth.institutionCidNumber, institutionCode: golden.code, fullName: '夹具机构' },
+                accounts: [
+                  { cidNumber: '其他机构', accountKind: 'pay', accountName: '公民付账户', accountId: '其他机构账户' },
+                  ...(payFallback === 'account'
+                    ? [{ cidNumber: auth.institutionCidNumber, accountKind: 'pay', accountName: '公民付账户', accountId: '本机构备用地址' }] : []),
+                ] }; break;
             case '/api/node/cid/labels': data = { institutionLabels: [] }; break;
+            case ownInstitution + '/accounts': data = []; break;
+            case ownInstitution + '/account-operations': data = { items: [] }; break;
+            case ownInstitution + '/governance':
+              data = { cidNumber: auth.institutionCidNumber, roles: [], proposerRoles: [] }; break;
             default: throw new Error(`产物界面发起非预期请求 ${url.pathname}`);
           }
           return new Response(JSON.stringify({ code: 0, data }));
         });
         try {
-          await React.act(async () => root.render(React.createElement(AuthProvider, null,
-            withLayout(React.createElement(View, { auth, capabilities, passkeyRegistered: true })))));
+          const render = (session = auth) => root.render(React.createElement(AuthProvider, null,
+            withLayout(React.createElement(View, { auth: session, capabilities, passkeyRegistered: true }))));
+          await React.act(async () => render());
+          const tabs = () => Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]'));
+          const selected = () => tabs().find(tab => tab.getAttribute('aria-selected') === 'true');
+          const buttons = () => Array.from(container.querySelectorAll<HTMLButtonElement>('[aria-label="工作台操作按钮"] button'));
           const query = () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === '查询结果')!;
+          expect(tabs().map(tab => tab.textContent)).toEqual(reserveTabs);
+          expect(selected()?.textContent).toBe('工作台');
+          expect(buttons().map(button => button.textContent)).toEqual(reserveActions[asset.id]);
+          expect(buttons()[0].disabled).toBe(true);
+          expect(container.querySelector<HTMLElement>('.ant-card-extra [aria-label="工作台操作按钮"]')?.style.justifyContent).toBe('flex-end');
+
           await React.act(async () => query().click());
           expect(container.textContent).toContain('结果未知');
+          expect(dom.window.localStorage.getItem(key + ':original')).not.toBeNull();
+
+          const click = async (text: string) => {
+            const button = Array.from(container.querySelectorAll('button')).find(item => item.textContent === text)!;
+            expect(button).toBeDefined();
+            await React.act(async () => button.click());
+          };
+          await click('第一页提案');
+          await click('下一页付款');
+          expect(container.textContent).toContain('第一页提案');
+          expect(container.textContent).toContain('第二页付款');
+          await click('下一页提案');
+          expect(container.textContent).toContain('第二页提案');
+          expect(container.textContent).toContain('第二页付款');
+          expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('原提案摘要');
+          await click('下一页提案');
+          expect(container.textContent).toContain('提案分页测试失败');
+          expect(container.textContent).toContain('第二页提案');
+          expect(container.textContent).toContain('第二页付款');
+          expect(dom.window.localStorage.getItem(key + ':original')).not.toBeNull();
+
+          // 键盘可进入机构信息，其他管理页签装配本机构的共用界面。
+          await React.act(async () => selected()?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'End', bubbles: true })));
+          expect(selected()?.textContent).toBe('机构信息');
+          expect(container.textContent).toContain('机构全称');
+          for (const [title, panelHeading] of [
+            ['公民付', '公民付'], ['账户管理', '账户列表'], ['任职管理', '任职管理'], ['岗位管理', '链上岗位'],
+          ]) {
+            await React.act(async () => tabs().find(tab => tab.textContent === title)?.click());
+            expect(selected()?.textContent).toBe(title);
+            const panel = container.querySelector('[role="tabpanel"]:not([hidden])');
+            expect(panel?.textContent).toContain(panelHeading);
+          }
+          await React.act(async () => selected()?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
+          expect(selected()?.textContent).toBe('工作台');
+          expect(container.textContent).toContain('结果未知');
+          expect(proposalReads).toBe(4);
+
+          // 独立产物可用时核对实际公民付界面；缺失或装载失败时核对降级。
+          const installedPay = sharedModules.citizenpay;
+          if (installedPay) {
+            await click('公民付');
+            expect(container.textContent).toContain(encodeCc58(citizenPayAccount));
+            expect(container.textContent).not.toContain('公民付模块暂不可用');
+            await click('工作台');
+            delete sharedModules.citizenpay;
+          }
+          try {
+            for (const [state, label] of [
+              ['account', '本机构备用地址'], ['empty', '本机构无公民付账户'], ['error', '读取本机构公民付账户失败'],
+            ] as const) {
+              payFallback = state;
+              await click('公民付');
+              expect(container.textContent).toContain('公民付模块暂不可用');
+              expect(container.textContent).toContain(label);
+              expect(container.textContent).not.toContain('其他机构账户');
+              await click('工作台');
+            }
+          } finally {
+            if (installedPay) sharedModules.citizenpay = installedPay;
+            payFallback = 'account';
+          }
+
+          // 模拟页面重新挂载后仍能按原 ID 查询，终态只清理该笔记录。
+          await React.act(async () => root.render(null));
+          await React.act(async () => render());
+          expect(query()).toBeDefined();
           expect(dom.window.localStorage.getItem(key + ':original')).not.toBeNull();
           receiptStatus = 'finalized_failed';
           await React.act(async () => query().click());
           expect(container.textContent).toContain('链上执行失败');
           expect(dom.window.localStorage.getItem(key + ':original')).toBeNull();
           expect(receiptRequests).toHaveLength(2);
+
+          const authorized = { ...auth, roleCodes: [...auth.roleCodes, 'ACCOUNT_ADMINISTRATOR',
+            asset.id === 'prb' ? 'DIRECTOR' : 'COMMITTEE_MEMBER'] };
+          await React.act(async () => render(authorized));
+          async function openOperation(title: string) {
+            const button = buttons().find(candidate => candidate.textContent === title)!;
+            expect(button.disabled).toBe(false);
+            await React.act(async () => button.click());
+            const form = container.querySelector<HTMLFormElement>(`form[aria-label="${title}"]`);
+            expect(form).not.toBeNull();
+            return form!;
+          }
+
+          async function submitOperation(form: HTMLFormElement, kind: string, input: Record<string, unknown>) {
+            const role = (form.elements.namedItem('role') as HTMLSelectElement).value;
+            const previous = submissions.length;
+            await React.act(async () => form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
+            expect(prepares.at(-1)).toEqual({ kind, role, input });
+            expect(submissions).toHaveLength(previous + 1);
+          }
+          function fill(form: HTMLFormElement, name: string, value: string) {
+            (form.elements.namedItem(name) as HTMLInputElement).value = value;
+          }
+
+          const transfer = await openOperation('转账');
+          fill(transfer, 'recipient', 'fixture-payee');
+          fill(transfer, 'amount', '1200');
+          await submitOperation(transfer, 'transfer', { recipient: 'fixture-payee', amount: '1200', remark: '' });
+
+          const destroy = await openOperation('决议销毁');
+          fill(destroy, 'amount', '2100');
+          await submitOperation(destroy, 'destroy', { recipient: '', amount: '2100', remark: '' });
+          if (asset.id === 'nrc') {
+            for (const [title, kind] of [['安全基金转账', 'safety_fund'], ['两和基金转账', 'reconciliation_fund']]) {
+              const fund = await openOperation(title);
+              fill(fund, 'recipient', 'fixture-payee');
+              fill(fund, 'amount', '1234');
+              await submitOperation(fund, kind, { recipient: 'fixture-payee', amount: '1234', remark: '' });
+            }
+          }
+          if (asset.id !== 'prb') {
+            const issuance = await openOperation('决议发行');
+            fill(issuance, 'reason', '测试发行');
+            fill(issuance, 'fixture-recipient', '4500');
+            await submitOperation(issuance, 'issuance', { reason: '测试发行', allocations: [{ account: 'fixture-recipient', amount: '4500' }] });
+
+            const upgrade = await openOperation('协议升级');
+            fill(upgrade, 'reason', '测试升级');
+            const wasm = new File([new Uint8Array([0, 97, 115, 109])], 'fixture.wasm');
+            Object.defineProperty(wasm, 'arrayBuffer', { value: async () => new Uint8Array([0, 97, 115, 109]).buffer });
+            const originalGet = FormData.prototype.get;
+            const capturedFile = vi.spyOn(FormData.prototype, 'get').mockImplementation(function (this: FormData, name) {
+              return name === 'wasm' ? wasm : originalGet.call(this, name);
+            });
+            try {
+              await submitOperation(upgrade, 'upgrade', { reason: '测试升级', wasm: 'AGFzbQ==', pow: { injectedFixture: 8 } });
+            } finally { capturedFile.mockRestore(); }
+
+            const keyForm = await openOperation('验证密钥');
+            fill(keyForm, 'password', '测试节点密码');
+            (keyForm.elements.namedItem('allAdministrators') as HTMLInputElement).checked = true;
+            await React.act(async () => keyForm.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
+            const collect = Array.from(container.querySelectorAll('button')).find(button => button.textContent?.endsWith('联署') && button.textContent?.startsWith('LR'))!;
+            await React.act(async () => collect.click());
+            await click('签名提交换钥');
+            expect(prepares.at(-1)).toEqual({ kind: 'grandpa', role: 'LR', input: { draft: 'fixture-draft' } });
+            expect(optionsReads).toEqual(['issuance', 'upgrade']);
+          } else {
+            await click('第一页提案');
+            await click('赞成');
+            expect(prepares.at(-1)).toEqual({ kind: 'vote', role: 'DIRECTOR', input: { id: '第一页提案', approve: true } });
+          }
+
+          // 历史票据由模块自己的限制入口呈现，普通会话不能选中它。
+          expect(loader.historicalBallotView(asset.id, auth)).toBeNull();
+          const scoped = { ...auth, accessToken: 'ballot.fixture', roleCodes: [] };
+          const Ballot = loader.historicalBallotView(asset.id, scoped);
+          expect(Ballot).not.toBeNull();
+          expect(loader.historicalBallotView(asset.id, { ...scoped, institutionCode: 'FRG' })).toBeNull();
+          if (!Ballot) throw new Error('缺少历史票据页面导出');
+          fetcher.mockClear();
+          await React.act(async () => root.render(React.createElement(Ballot, {
+            auth: scoped, historicalBallot: { institutionCid: auth.institutionCidNumber, proposalId: '7', role: '原岗位' },
+          })));
+          expect(container.querySelector('[role="tablist"]')).toBeNull();
+          expect(container.textContent).toContain('历史提案 7');
+          expect(Array.from(container.querySelectorAll('button'), button => button.textContent)).toEqual(['赞成', '反对']);
+          expect(fetcher).not.toHaveBeenCalled();
+          await click('赞成');
+          expect(prepares.at(-1)).toEqual({ kind: 'vote', role: '原岗位', input: { id: '7', approve: true } });
+          expect(fetcher.mock.calls.map(([path]) => String(path))).toEqual([governanceBase + '/prepare', '/api/node/chain/submit']);
         } finally {
           await React.act(async () => root.unmount());
           container.remove();
@@ -547,5 +830,5 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
       expect(sandbox.OnStatePlatform.react).toBe(React);
       expect(sandbox.OnStatePlatform.platform_authentication_AuthContext).toBe(bindings.SharedSDK.platform_authentication_AuthContext);
     }
-  } finally { fetcher.mockRestore(); vi.unstubAllGlobals(); }
+  } finally { fetcher.mockRestore(); vi.doUnmock('../../../node/frontend/on/signing'); vi.unstubAllGlobals(); }
 }, 60000);

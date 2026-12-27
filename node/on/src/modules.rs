@@ -295,7 +295,7 @@ pub fn describe_module(
         .and_then(|map| serde_json::from_str::<std::collections::BTreeMap<String, String>>(map).ok())
         .and_then(|versions| versions.get(id).cloned())
         .unwrap_or_else(|| version.to_owned());
-    let mut description = ModuleDescription {
+    ModuleDescription {
         id: id.into(),
         version,
         interface_version: model::MODULE_INTERFACE_VERSION,
@@ -309,10 +309,7 @@ pub fn describe_module(
         actions,
         capabilities,
         workspaces,
-    };
-    // 本段仍由现有储备路由装配三个模块。迁移路由后，由各模块填入该声明。
-    description.signing = crate::governance::legacy_signing_declaration(&description);
-    description
+    }
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]

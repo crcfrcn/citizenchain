@@ -428,9 +428,12 @@ macro_rules! module_process_tests {
             assert!(catalog.historical_ballot("nrc", "PRC").is_none());
             assert!(catalog.historical_ballot("prc", "NRC").is_none());
 
-            let explicit = describe_module("nrc", "1.0.0", "frontend/Workspace.tsx", &["Workspace"],
-                crate::governance::routes("nrc"), vec![crate::governance::purpose("nrc").into()],
+            let mut explicit = describe_module("nrc", "1.0.0", "frontend/Workspace.tsx", &["Workspace"],
+                Vec::new(), vec![crate::governance::purpose("nrc").into()],
                 vec![], |code| (code == "NRC").then_some((capability::EMPTY, WorkspaceKind::Public, vec![])));
+            assert!(explicit.signing.is_none(), "通用构造器把签名声明交给模块");
+            explicit.routes = legacy.routes.clone();
+            explicit.signing = crate::governance::legacy_signing_declaration(&legacy);
             let wire = serde_json::to_value(explicit).unwrap();
             let scope = &wire["signing"];
             assert_eq!(scope, &serde_json::json!({

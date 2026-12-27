@@ -6,9 +6,10 @@
       "get"
     ],
     "handlers": [
-      "list"
+      "governance::list"
     ],
-    "owner": "prc"
+    "owner": "prc",
+    "body_limit": 2097152
   },
   {
     "group": "institution",
@@ -17,9 +18,10 @@
       "get"
     ],
     "handlers": [
-      "options"
+      "governance::options"
     ],
-    "owner": "prc"
+    "owner": "prc",
+    "body_limit": 2097152
   },
   {
     "group": "institution",
@@ -28,9 +30,10 @@
       "post"
     ],
     "handlers": [
-      "prepare"
+      "governance::prepare"
     ],
-    "owner": "prc"
+    "owner": "prc",
+    "body_limit": 10551296
   },
   {
     "group": "institution",
@@ -39,9 +42,10 @@
       "post"
     ],
     "handlers": [
-      "restore"
+      "governance::restore"
     ],
-    "owner": "prc"
+    "owner": "prc",
+    "body_limit": 2097152
   },
   {
     "group": "institution",
@@ -50,9 +54,10 @@
       "post"
     ],
     "handlers": [
-      "key"
+      "governance::key"
     ],
-    "owner": "prc"
+    "owner": "prc",
+    "body_limit": 2097152
   },
   {
     "group": "institution",
@@ -61,8 +66,9 @@
       "get"
     ],
     "handlers": [
-      "receipt"
+      "governance::receipt"
     ],
-    "owner": "prc"
+    "owner": "prc",
+    "body_limit": 2097152
   }
 ]

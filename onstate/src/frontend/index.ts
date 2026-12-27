@@ -57,4 +57,8 @@ export * from '../../../node/frontend/on/accounts';
 export { LocalRolesPanel, RolesView, onstateGovernancePolicy } from './workspace';
 export * from '../../../node/frontend/on/signing';
 
-export { ReserveGovernance } from '../../../node/frontend/on/governance';
+export {
+  WorkspaceTabs, institutionGovernanceTabs, GovernanceWorkbench, GovernanceOperationForm, GovernanceBallot, GovernanceCitizenPay,
+  governanceField, governanceWasm, useGovernanceFlow, useGrandpaApprovals, type GovernanceOptions,
+} from './workspace';
+export type { HistoricalBallotInput } from '../../../node/frontend/on/login';

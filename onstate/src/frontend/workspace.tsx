@@ -2,19 +2,21 @@
 import React from 'react';
 import { useEffect, useId, useMemo, useState, useRef } from 'react';
 import { BankOutlined, IdcardOutlined, FolderOpenOutlined, HistoryOutlined, HomeOutlined, TeamOutlined, WalletOutlined, QrcodeOutlined } from '@ant-design/icons';
-import type { ReactNode } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { Segmented, Typography, Empty, Alert, Button, Card, Checkbox, Form, Input, Modal, Select, Layout, Space, Spin, Table } from 'antd';
-import { AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel, InstitutionGovernancePolicyContext, RolesView as SharedRolesView, configurationCanSubmit, type InstitutionGovernancePolicy, type RolesViewProps } from '../../../node/frontend/on/orgs';
+import { AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel, InstitutionGovernancePolicyContext, RolesView as SharedRolesView, configurationCanSubmit, getOwnInstitution, type InstitutionGovernancePolicy, type RolesViewProps } from '../../../node/frontend/on/orgs';
 import type { AdminAuth, AdminIdentifyResult, CapabilitySet } from '../../../node/frontend/on/auth';
 import { AccountManageSection, InstitutionCitizenPay, InstitutionFundsPanel } from '../../../node/frontend/on/accounts';
-import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, workspaceView, initializeModules } from './modules';
+import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, workspaceView, initializeModules, historicalBallotView } from './modules';
 import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, passkeySubmitHeaders, checkAdminAuth, confirmNodeBinding, useAdminLoginSession } from '../../../node/frontend/on/auth';
-import { directoryStyles, WORKSPACE_INSET, workspaceLayout } from './cards';
+import { DirectoryCard, directoryActionStyle, directoryStyles, WORKSPACE_INSET, workspaceLayout } from './cards';
 import { notice, WorkbenchLayout, type PanelFrame } from '../../../node/frontend/on/controls';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
-import { adminRequest, request } from '../../../node/frontend/on/http';
-import { useChainSign } from '../../../node/frontend/on/signing';
-import { ReserveGovernance, reserveGovernanceModule } from '../../../node/frontend/on/governance';
+import { tryEncodeCc58 } from '../../../node/frontend/on/codes';
+import { adminHeaders, adminRequest, request } from '../../../node/frontend/on/http';
+import { submitChainSign, useChainSign, type ChainSignPrepare } from '../../../node/frontend/on/signing';
+import { assertPasskey, PASSKEY_ASSERTION_HEADER } from '../../../node/frontend/on/auth';
+import type { ProposalFullInfo } from '../../../node/frontend/proposal/types';
 import { LoginPage, LoginView, type HistoricalBallotInput } from '../../../node/frontend/on/login';
 
 import type { WorkspaceKind, WorkspaceModule, WorkspaceSectionKind, WorkspaceAction, WorkspaceActionItem, WorkspaceSection, InstitutionWorkspace } from '../../../node/frontend/on/auth';
@@ -375,6 +377,451 @@ export function WorkspaceTabs<Key extends string>({ label, tabs, active, onChang
   );
 }
 
+// 治理工作台共用导航合同；各独立模块负责装配自己的页签和业务操作。
+export const institutionGovernanceTabs = [
+  { key: 'workbench', title: '工作台' },
+  { key: 'citizenpay', title: '公民付' },
+  { key: 'accounts', title: '账户管理' },
+  { key: 'assignments', title: '任职管理' },
+  { key: 'roles', title: '岗位管理' },
+  { key: 'information', title: '机构信息' },
+] as const;
+
+type Item = { proposalId: string; displayId: string; summary: string; statusLabel: string };
+type Payment = { proposalId: string; kind: string; amountFen: string; sourceAccountId: string;
+  beneficiaryAccountId: string; remark: string; status: number; signed: number; required: number; canSign: boolean; signDisabledReason?: string };
+type Page = { proposals: { items: Item[]; nextStartId: string | null; warning?: string };
+  payments: { items: Payment[]; nextCursor: string | null } };
+type NextGovernancePage = { list: keyof Page; cursor: string };
+type Detail = ProposalFullInfo;
+type Pending = { requestId: string; accountId: string; signature: string };
+type ReceiptStatus = 'unknown' | 'awaiting_submission' | 'pending' | 'finalized' | 'finalized_failed' | 'not_broadcast' | 'pool_rejected';
+type Receipt = { status: ReceiptStatus; txHash?: string };
+
+function readPending(storage: Storage, key: string): Pending | null {
+  try { return JSON.parse(storage.getItem(key) ?? 'null') as Pending | null; }
+  catch (error) {
+    if (error instanceof SyntaxError) return null;
+    throw error;
+  }
+}
+
+export function pendingGovernanceRecords(storage: Storage, scope: string, account: string): Pending[] {
+  // 兼容旧版单条存储。收到原请求终态后只移除对应的签名。
+  const keys = [scope];
+  for (let i = 0; i < storage.length; i++) {
+    const key = storage.key(i);
+    if (key?.startsWith(scope + ':')) keys.push(key);
+  }
+  const records = new Map<string, Pending>();
+  for (const key of keys) {
+    const record = readPending(storage, key);
+    if (record?.accountId === account && typeof record.requestId === 'string' && typeof record.signature === 'string') {
+      records.set(record.requestId, record);
+    }
+  }
+  return [...records.values()];
+}
+
+export function removeGovernanceRecord(storage: Storage, scope: string, requestId: string) {
+  storage.removeItem(scope + ':' + requestId);
+  const previous = readPending(storage, scope);
+  if (previous?.requestId === requestId) storage.removeItem(scope);
+}
+
+const terminalReceipt = (status: ReceiptStatus) =>
+  status === 'finalized' || status === 'finalized_failed' || status === 'not_broadcast' || status === 'pool_rejected';
+
+async function governanceHttp<T>(path: string, auth: AdminAuth, init: RequestInit = {}, passkey = false) {
+  const headers = new Headers(adminHeaders(auth));
+  if (init.body) headers.set('content-type', 'application/json');
+  if (passkey) headers.set(PASSKEY_ASSERTION_HEADER, await assertPasskey(auth));
+  return request<T>(path, { ...init, headers });
+}
+
+/** 只处理节点签名交互、查询和回执；操作清单及表单由各模块装配。 */
+export function useGovernanceFlow(
+  auth: AdminAuth, base: string, historicalBallot?: HistoricalBallotInput, onTerminal?: () => void,
+) {
+  const institutionKey = `onstate-governance:${JSON.stringify([auth.institutionCidNumber, auth.personCid, auth.accountId, auth.walletEpoch])}`;
+  const storageKey = historicalBallot
+    ? `onstate-ballot:${JSON.stringify([institutionKey, historicalBallot.proposalId, historicalBallot.role])}`
+    : institutionKey;
+  const [page, setPage] = useState<Page>();
+  const [selectedProposal, setSelectedProposal] = useState<{ detail: Detail; summary?: string }>();
+  const [pending, setPending] = useState<Pending[]>([]);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const [error, setError] = useState('');
+  const [receipt, setReceipt] = useState('');
+  const [ballotPrepared, setBallotPrepared] = useState(false);
+  const { signChain, chainSignModal } = useChainSign('治理冷签');
+
+  function load(signal?: AbortSignal, next?: NextGovernancePage) {
+    const query = new URLSearchParams();
+    if (next) query.set(next.list === 'proposals' ? 'start' : 'payment_cursor', next.cursor);
+    return governanceHttp<Page>(`${base}/proposals?${query}`, auth, { signal }).then(result => {
+      if (signal?.aborted) return;
+      // 后端每次返回两张表。分页时保留未翻页的表及其游标。
+      setPage(previous => next && previous ? { ...previous, [next.list]: result[next.list] } : result);
+    });
+  }
+  useEffect(() => {
+    const abort = new AbortController();
+    const refreshPending = () => {
+      try { setPending(pendingGovernanceRecords(localStorage, storageKey, auth.accountId)); }
+      catch { setError('本机签名回执无法读取，请核对原记录'); }
+    };
+    refreshPending();
+    window.addEventListener('storage', refreshPending);
+    if (!historicalBallot) void load(abort.signal).catch(reason => {
+      if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : '读取治理数据失败');
+    });
+    return () => { abort.abort(); window.removeEventListener('storage', refreshPending); };
+  }, [auth.accessToken, storageKey, base, historicalBallot]);
+
+  async function act(work: () => Promise<unknown>) {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError('');
+    try { await work(); }
+    catch (reason) { setError(reason instanceof Error ? reason.message : '治理操作失败'); }
+    finally { inFlight.current = false; setBusy(false); }
+  }
+
+  function keep(record: Pending) {
+    localStorage.setItem(storageKey + ':' + record.requestId, JSON.stringify(record));
+    setPending(pendingGovernanceRecords(localStorage, storageKey, auth.accountId));
+  }
+
+  function finish(record: Pending, result: Receipt) {
+    if (terminalReceipt(result.status)) {
+      removeGovernanceRecord(localStorage, storageKey, record.requestId);
+      setPending(pendingGovernanceRecords(localStorage, storageKey, auth.accountId));
+      onTerminal?.();
+    }
+    const text: Record<ReceiptStatus, string> = {
+      unknown: '结果未知，原记录保留待核对',
+      awaiting_submission: '尚无链上提交回执，请恢复原交易',
+      pending: '已保留原交易，等待链上确认',
+      finalized: '链上已确认',
+      finalized_failed: '链上执行失败，原回执已归档',
+      not_broadcast: '原会话已失效且未广播，可重新发起',
+      pool_rejected: '原交易被节点拒绝，可重新核对并发起',
+    };
+    setReceipt([text[result.status], result.txHash].filter(Boolean).join(' '));
+  }
+
+  async function lookup(record: Pending) {
+    const query = new URLSearchParams({ requestId: record.requestId, accountId: record.accountId });
+    const result = await governanceHttp<Receipt>(`${base}/receipt?${query}`, auth);
+    finish(record, result);
+    return result;
+  }
+
+  async function submit(record: Pending) {
+    keep(record);
+    try {
+      const result = await submitChainSign(auth, record.requestId, record.accountId, record.signature);
+      finish(record, { status: 'finalized', txHash: result.txHash });
+    } catch (error) {
+      // 网络失败可能出现在交易入池后。只凭已核验的终态释放原请求。
+      await lookup(record).catch(() => undefined);
+      throw error;
+    }
+    if (!historicalBallot) await load();
+  }
+  async function prepare(kind: string, role: string, input: unknown) {
+    if (pendingGovernanceRecords(localStorage, storageKey, auth.accountId).length) {
+      throw new Error('请先核对已签名的原交易');
+    }
+    const prepared = await governanceHttp<ChainSignPrepare>(`${base}/prepare`, auth, {
+      method: 'POST', body: JSON.stringify({ kind, role, input }),
+    }, true);
+    if (historicalBallot) setBallotPrepared(true);
+    const expiry = (JSON.parse(prepared.signRequest) as { e?: number }).e;
+    const signed = await signChain(prepared.requestId, prepared.signRequest, { expectedAccountId: auth.accountId, expiresAt: expiry });
+    await submit({ requestId: prepared.requestId, ...signed });
+  }
+  async function selectProposal(id: string) {
+    const info = await governanceHttp<Detail>(`${base}/proposals?id=${encodeURIComponent(id)}`, auth);
+    const summary = page?.proposals.items.find(item => item.proposalId === id)?.summary;
+    setSelectedProposal(previous => ({
+      detail: info,
+      summary: summary ?? (previous?.detail.meta.proposalId === id ? previous.summary : undefined),
+    }));
+  }
+  async function oldVote(file: File) {
+    if (pendingGovernanceRecords(localStorage, storageKey, auth.accountId).length) {
+      throw new Error('请先核对本机未确认交易');
+    }
+    if (file.size > 128 * 1024) throw new Error('原投票文件过大');
+    const recovered = await governanceHttp<{ status: string; txHash?: string; tx_hash?: string; requestId?: string; signature?: string }>(
+      `${base}/recover`, auth, { method: 'POST', body: await file.text() }, true);
+    if (recovered.status === 'recorded' || recovered.status === 'finalized') {
+      setReceipt(`链上已记录这张票 ${recovered.txHash ?? ''}`.trim());
+    } else if (recovered.status === 'pending') {
+      setReceipt(`正在核对原交易的最终结果 ${recovered.tx_hash ?? recovered.txHash ?? ''}`);
+    } else if (recovered.status === 'failed') {
+      setReceipt(`原交易已最终确认，链上执行失败 ${recovered.txHash ?? ''}`);
+    } else if (recovered.status === 'pool_rejected') {
+      setReceipt(`原交易被节点交易池拒绝 ${recovered.txHash ?? ''}`);
+    } else if (recovered.status === 'unverified') {
+      setReceipt(`原记录缺少可验证的提交锚点，结果待核查 ${recovered.tx_hash ?? ''}`);
+    } else if (recovered.requestId && recovered.signature) {
+      await submit({requestId: recovered.requestId, accountId: auth.accountId, signature: recovered.signature});
+    }
+  }
+
+  const pendingRecords = pending.map(record => <div key={record.requestId}>
+    <code>{record.requestId}</code>
+    <button type="button" disabled={busy} onClick={() => void act(() => lookup(record))}>查询结果</button>
+    <button type="button" disabled={busy} onClick={() => void act(async () => {
+      const result = await lookup(record);
+      if (result.status === 'awaiting_submission' || result.status === 'pending') await submit(record);
+    })}>恢复原交易</button>
+  </div>);
+  const feedback = <>{error && <p role="alert">{error}</p>}{receipt && <p role="status">{receipt}</p>}</>;
+
+  const read = <T,>(path: string) => governanceHttp<T>(base + path, auth);
+  const post = <T,>(path: string, body: unknown, passkey = false) =>
+    governanceHttp<T>(base + path, auth, { method: 'POST', body: JSON.stringify(body) }, passkey);
+
+  return { page, proposal: selectedProposal?.detail, proposalSummary: selectedProposal?.summary, busy, pending, blocked: busy || pending.length > 0, feedback, pendingRecords,
+    act, prepare, read, post, load, selectProposal, oldVote, ballotPrepared, hasReceipt: !!receipt, signChain, chainSignModal };
+}
+
+export type GovernanceFlow = ReturnType<typeof useGovernanceFlow>;
+
+export function GovernanceBallot({ auth, base, historicalBallot }: {
+  auth: AdminAuth; base: string; historicalBallot: HistoricalBallotInput;
+}) {
+  const { feedback, pendingRecords, ballotPrepared, hasReceipt, pending, blocked, act, prepare, oldVote, chainSignModal } =
+    useGovernanceFlow(auth, base, historicalBallot);
+  return <section aria-label="历史提案表决">
+    <h2>历史提案 {historicalBallot.proposalId}</h2>
+    <p>{historicalBallot.institutionCid}　{historicalBallot.role}</p>
+    {feedback}{pendingRecords}
+    {ballotPrepared && !hasReceipt && !pending.length && <p>本次登录已用于准备签名。关闭冷签后，可重新扫码继续。</p>}
+    {[true, false].map(approve => <button key={String(approve)} type="button" disabled={blocked || ballotPrepared}
+      onClick={() => void act(() => prepare('vote', historicalBallot.role, { id: historicalBallot.proposalId, approve }))}>
+      {approve ? '赞成' : '反对'}
+    </button>)}
+    <label>导入原投票记录<input type="file" accept=".json,application/json" disabled={blocked || ballotPrepared}
+      onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void act(() => oldVote(file)); }} /></label>
+    {chainSignModal}
+  </section>;
+}
+
+export function GovernanceWorkbench({ auth, flow, actions, children }: {
+  auth: AdminAuth; flow: GovernanceFlow; actions: ReactNode; children?: ReactNode;
+}) {
+  const { page, proposal, proposalSummary, busy, pending, act, prepare, selectProposal, oldVote, load, chainSignModal } = flow;
+  const freeze = proposal?.frozenVoteView;
+  const mayVote = freeze?.status === 0 && !freeze.scopeError && BigInt(freeze.blockNumber) <= BigInt(freeze.endBlock)
+    && ((freeze.kind === 0 && freeze.stage === 0) || (freeze.kind === 1 && freeze.stage === 1));
+  const votes = mayVote && freeze ? freeze.roles.filter(role => role.cidNumber === auth.institutionCidNumber && !role.error
+    && role.voters.some(voter => voter.personCid === auth.personCid && voter.accountId === auth.accountId && voter.vote === null && !voter.voteError)) : [];
+
+  let proposalPanel: ReactNode;
+  if (proposal) {
+    proposalPanel = <section aria-label="提案详情">
+      <h3>提案 {proposal.meta.proposalId}</h3>
+      {proposalSummary && <p>{proposalSummary}</p>}
+      {proposal.resolutionDestroyDetail && <p>销毁 {proposal.resolutionDestroyDetail.amountFen} 分　账户 {proposal.resolutionDestroyDetail.institutionAccountId}</p>}
+      {proposal.resolutionIssuanceDetail && <><p>发行 {proposal.resolutionIssuanceDetail.totalAmountFen} 分　{proposal.resolutionIssuanceDetail.reason}</p>
+        <ul>{proposal.resolutionIssuanceDetail.allocations.map(row => <li key={row.recipientAccountId}>{row.recipientAccountId}　{row.amountFen} 分</li>)}</ul></>}
+      {proposal.runtimeUpgradeDetail && <p>{proposal.runtimeUpgradeDetail.reason}　WASM 哈希 <code>{proposal.runtimeUpgradeDetail.codeHashHex}</code></p>}
+      {([['内部表决', proposal.internalTally], ['机构联合表决', proposal.jointTally], ['公投', proposal.referendumTally]] as const)
+        .map(([title, tally]) => tally && <p key={title}>{title}　赞成 {tally.yes}　反对 {tally.no}</p>)}
+      {votes.map(({ roleCode }) => <div key={roleCode}>
+        <span>{roleCode}</span>{[true, false].map(approve => <button key={String(approve)} type="button" disabled={busy || pending.length > 0}
+          onClick={() => void act(async () => { await prepare('vote', roleCode, {id: proposal.meta.proposalId, approve}); await selectProposal(proposal.meta.proposalId); })}>
+          {approve ? '赞成' : '反对'}
+        </button>)}
+      </div>)}
+    </section>;
+  }
+
+  return <DirectoryCard title="治理操作" actions={
+    <div role="group" aria-label="工作台操作按钮"
+      style={directoryActionStyle}>{actions}</div>
+  }>
+    {flow.feedback}{flow.pendingRecords}{children}
+    <section aria-label="治理提案列表">
+      <h3>提案列表</h3>
+      <button type="button" disabled={busy} onClick={() => void act(() => load())}>刷新</button>
+      <label>导入原投票文件<input type="file" accept="application/json,.json" disabled={busy} onChange={event => {
+        const file = event.target.files?.[0];
+        if (file) void act(() => oldVote(file));
+        event.target.value = '';
+      }} /></label>
+      {page?.proposals.warning && <p role="status">{page.proposals.warning}</p>}
+      <ul>{page?.proposals.items.map(item => <li key={item.proposalId}>
+        <button type="button" disabled={busy} onClick={() => void act(() => selectProposal(item.proposalId))}>{item.displayId}</button>
+        {' '}{item.summary} {item.statusLabel}
+      </li>)}</ul>
+      {page?.proposals.nextStartId && <button type="button" disabled={busy} onClick={() => void act(() => load(undefined, { list: 'proposals', cursor: page.proposals.nextStartId! }))}>下一页提案</button>}
+      {proposalPanel}
+    </section>
+    <section aria-label="付款列表"><h3>付款列表</h3>
+      <ul>{page?.payments.items.map(payment => <li key={payment.proposalId}>
+        <p>{payment.proposalId}　{payment.amountFen} 分　{payment.signed}/{payment.required}
+          {' '}{payment.status === 3 ? '已执行' : payment.status === 2 ? '已过期' : '待签署'}</p>
+        <p>{payment.sourceAccountId} → {payment.beneficiaryAccountId} {payment.remark}</p>
+        {payment.signDisabledReason && <p>{payment.signDisabledReason}</p>}
+        {payment.canSign && <button type="button" disabled={busy || pending.length > 0}
+          onClick={() => void act(() => prepare('payment_sign', 'ACCOUNT_ADMINISTRATOR', { id: payment.proposalId }))}>确认付款</button>}
+      </li>)}</ul>
+      {page?.payments.nextCursor && <button type="button" disabled={busy} onClick={() => void act(() => load(undefined, { list: 'payments', cursor: page.payments.nextCursor! }))}>下一页付款</button>}
+    </section>
+    {chainSignModal}
+  </DirectoryCard>;
+}
+
+/** 公民付可用时交给独立模块；不可用时只读本机构的既有账户。 */
+export function GovernanceCitizenPay({ auth }: { auth: AdminAuth }) {
+  try {
+    moduleView('citizenpay', 'CitizenPayPanel');
+  } catch {
+    return <CitizenPayUnavailable key={auth.institutionCidNumber + ':' + auth.accessToken} auth={auth} />;
+  }
+  return <InstitutionCitizenPay auth={auth} frame={DirectoryCard} />;
+}
+
+function CitizenPayUnavailable({ auth }: { auth: AdminAuth }) {
+  const [account, setAccount] = useState<string | null>();
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void getOwnInstitution(auth).then(detail => {
+      if (!active) return;
+      if (detail.institution.cidNumber !== auth.institutionCidNumber) {
+        setFailed(true);
+        return;
+      }
+      const record = detail.accounts.find(row => row.cidNumber === auth.institutionCidNumber && row.accountKind === 'pay');
+      setAccount(record?.accountId ?? null);
+    }).catch(() => {
+      if (active) setFailed(true);
+    });
+    return () => { active = false; };
+  }, [auth]);
+
+  return <DirectoryCard title="公民付">
+    <Alert type="warning" showIcon message="公民付模块暂不可用" />
+    {failed ? <p role="alert">读取本机构公民付账户失败</p>
+      : account === undefined ? <p role="status">正在读取本机构公民付账户</p>
+        : account === null ? <p>本机构无公民付账户</p>
+          : <p>机构公民付账户 <code>{tryEncodeCc58(account)}</code></p>}
+  </DirectoryCard>;
+}
+
+export function GovernanceOperationForm({ title, roles, disabled, submitLabel = '核对并签名', onSubmit, children }: {
+  title: string; roles: readonly string[]; disabled: boolean; submitLabel?: string;
+  onSubmit: (form: FormData, role: string) => void; children: ReactNode;
+}) {
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const role = governanceField(form, 'role');
+    if (!disabled && roles.includes(role)) onSubmit(form, role);
+  }
+  return <form onSubmit={submit} aria-label={title}>
+    <h3>{title}</h3>
+    <Space wrap>
+      <label>办理岗位<select name="role" required>
+        {roles.map(role => <option key={role}>{role}</option>)}
+      </select></label>
+      {children}
+      <Button htmlType="submit" type="primary" disabled={disabled}>{submitLabel}</Button>
+    </Space>
+  </form>;
+}
+
+export function governanceField(form: FormData, name: string) {
+  return String(form.get(name) ?? '').trim();
+}
+
+export async function governanceWasm(form: FormData) {
+  const file = form.get('wasm');
+  if (!(file instanceof File) || file.size === 0 || file.size > 5 * 1024 * 1024) {
+    throw new Error('请选择不超过 5 MB 的 WASM 文件');
+  }
+  const bytes = new Uint8Array(await file.arrayBuffer());
+  let data = '';
+  for (let start = 0; start < bytes.length; start += 16384) {
+    data += String.fromCharCode(...bytes.subarray(start, start + 16384));
+  }
+  return btoa(data);
+}
+
+export type GovernanceOptions = { recipients?: string[]; pow?: Record<string, number> };
+
+type GrandpaSigner = { role: string; person: string; account: string };
+type GrandpaDraft = { draftId: string; role: string; oldPublicKey: string; newPublicKey: string; signers: GrandpaSigner[] };
+type GrandpaStatus = { pending: boolean; newPublicKey?: string; txHash?: string;
+  draft?: (GrandpaDraft & { approved: string[]; ready: boolean }) | null };
+type GrandpaBegin = { role: string; password: string; emergency: boolean; all_administrators: boolean };
+
+/** 两个储委会共享联署续办与回扫，发起表单和入口由模块提供。 */
+export function useGrandpaApprovals(flow: GovernanceFlow) {
+  const [status, setStatus] = useState<GrandpaStatus>();
+  const [draft, setDraft] = useState<GrandpaDraft>();
+  const [approved, setApproved] = useState<string[]>([]);
+  const [ready, setReady] = useState(false);
+
+  async function refresh() {
+    setStatus(undefined);
+    setDraft(undefined);
+    const current = await flow.post<GrandpaStatus>('/grandpa', { action: 'status' });
+    setStatus(current);
+    setDraft(current.txHash ? undefined : current.draft ?? undefined);
+    setApproved(current.draft?.approved ?? []);
+    setReady(current.draft?.ready ?? false);
+  }
+
+  async function begin(input: GrandpaBegin) {
+    const change = await flow.post<Omit<GrandpaDraft, 'role'>>('/grandpa', { action: 'begin', ...input }, true);
+    setDraft({ ...change, role: input.role });
+    setApproved([]);
+    setReady(false);
+  }
+
+  async function collect(active: GrandpaDraft, signer: GrandpaSigner) {
+    const approval = await flow.post<{requestId: string; requestJson: string}>('/grandpa', {
+      action: 'approval', draft: active.draftId, role: signer.role, person: signer.person,
+    });
+    const signed = await flow.signChain(approval.requestId, approval.requestJson, {
+      expectedAccountId: signer.account, captureResponse: true,
+    });
+    const result = await flow.post<{ready: boolean}>('/grandpa', {
+      action: 'collect', draft: active.draftId, approval: approval.requestId, response: signed.response,
+    });
+    setApproved(old => [...old, signer.role + ':' + signer.person]);
+    setReady(result.ready);
+  }
+
+  const controls = draft && <section aria-label="验证密钥联署">
+    <p>现用公钥 <code>{draft.oldPublicKey}</code>　候选公钥 <code>{draft.newPublicKey}</code></p>
+    <Space wrap>
+      {draft.signers.map(signer => {
+        const id = signer.role + ':' + signer.person;
+        return <Button key={id} disabled={flow.blocked || approved.includes(id)}
+          onClick={() => void flow.act(() => collect(draft, signer))}>
+          {signer.role} {signer.person} {approved.includes(id) ? '已联署' : '联署'}
+        </Button>;
+      })}
+      <Button disabled={flow.blocked || !ready} onClick={() => void flow.act(async () => {
+        await flow.prepare('grandpa', draft.role, { draft: draft.draftId });
+        setDraft(undefined);
+      })}>签名提交换钥</Button>
+    </Space>
+  </section>;
+  return { status, hasDraft: !!draft, refresh, begin, controls };
+}
+
 // 通用机构工作台壳:只负责三段式导航和区块挂载,业务内容由各机构工作台注入。 / General institutional workbench shell: only responsible for three-segment navigation and block mounting, and the business content is injected by the workbench of each institution.
 
 
@@ -592,10 +1039,10 @@ function AppInner() {
   const token = auth?.accessToken;
   const [header, setHeader] = useState<SessionHeader | null>(null);
   const requestedModule = new URLSearchParams(window.location.search).get('module');
-  const reserveModule = reserveGovernanceModule(requestedModule);
   const [ballotLogin, setBallotLogin] = useState(false);
   const [ballot, setBallot] = useState<HistoricalBallotInput>();
   const [ballotAuth, setBallotAuth] = useState<AdminAuth>();
+  const HistoricalWorkspace = historicalBallotView(requestedModule, ballotAuth);
   function exitBallot() {
     setBallotAuth(undefined);
     setBallot(undefined);
@@ -828,17 +1275,21 @@ function AppInner() {
         >
           <Card bordered={false} style={{ width: 520, maxWidth: '92vw' }} loading />
         </Content>
-      ) : ballotAuth && ballot && reserveModule ? (
+      ) : ballotAuth && ballot ? (
         <Content style={{ background: 'white', padding: 24 }}>
           <Button onClick={exitBallot}>退出历史表决</Button>
-          <ReserveGovernance module={reserveModule} auth={ballotAuth} historicalBallot={ballot} />
+          <WorkbenchLayout.Provider value={workspaceLayout}>
+            {HistoricalWorkspace
+              ? <HistoricalWorkspace key={ballotAuth.accessToken} auth={ballotAuth} historicalBallot={ballot} />
+              : <Alert type="error" showIcon message="所属模块的历史票据页面暂不可用" />}
+          </WorkbenchLayout.Provider>
         </Content>
       ) : !auth || wrongModule ? (
         <LoginPage>
-          {reserveModule && ballotLogin ? (
+          {requestedModule && HistoricalWorkspace && ballotLogin ? (
             <Card title="历史票据登录" style={{ width: 'min(780px, 100%)' }}
               extra={<Button onClick={exitBallot}>返回机构登录</Button>}>
-              {ballot ? <LoginView<AdminIdentifyResult> requestedModule={reserveModule} request={request}
+              {ballot ? <LoginView<AdminIdentifyResult> requestedModule={requestedModule} request={request}
                 historicalBallot={ballot} onAdminLogin={setBallotAuth} report={notice} />
                 : <Form<HistoricalBallotInput> layout="vertical" onFinish={setBallot}>
                   <Form.Item label="原机构 CID" name="institutionCid" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
@@ -847,7 +1298,7 @@ function AppInner() {
                   <Button type="primary" htmlType="submit">使用原票据扫码</Button>
                 </Form>}
             </Card>
-          ) : reserveModule ? <div style={{ width: '100%', display: 'grid', justifyItems: 'center', gap: 12 }}>
+          ) : HistoricalWorkspace ? <div style={{ width: '100%', display: 'grid', justifyItems: 'center', gap: 12 }}>
             {institutionLogin}
             <Button onClick={() => setBallotLogin(true)}>使用历史票据表决</Button>
           </div> : institutionLogin}

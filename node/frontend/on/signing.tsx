@@ -217,8 +217,8 @@ export type ChainSubmitResult<TCitizen = unknown> = {
 };
 
 /**
- * 统一链交易提交入口：OnState 回扫 CitizenWallet 的一次签名响应后， / Unified chain transaction submission entrance: After OnState scans CitizenWallet's signature response,
- * 由后端统一验签、dry-run、提交并等待进块。 / Unified signature verification, dry-run, submission and waiting for entry by the back-end.
+ * 回扫 CitizenWallet 签名后，由节点验签、提交并等待最终块执行结果。
+ * 成功表示原交易已最终确认且执行成功；结果未知时按同一请求查询回执。
  */
 export async function submitChainSign<TCitizen = unknown>(
   auth: AdminAuth,

@@ -407,7 +407,10 @@
   ],
   "uploadRoutes": [
     "/api/onstate/registry/institutions/{cid_number}/docs",
-    "/api/onstate/registry/citizens/{cid_number}/documents"
+    "/api/onstate/registry/citizens/{cid_number}/documents",
+    "/api/onstate/nrc/governance/prepare",
+    "/api/onstate/prc/governance/prepare",
+    "/api/onstate/prb/governance/prepare"
   ],
   "rootFiles": [],
   "moduleTargets": {
@@ -696,7 +699,6 @@
       "codes.rs",
       "dns.json",
       "fixtures.rs",
-      "governance-actions.json",
       "governance.rs",
       "http.rs",
       "modules.rs",
@@ -714,7 +716,6 @@
       "auth.tsx",
       "codes.tsx",
       "controls.tsx",
-      "governance.tsx",
       "http.ts",
       "login.tsx",
       "orgs.tsx",

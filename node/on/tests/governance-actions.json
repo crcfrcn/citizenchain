@@ -1,5 +1,0 @@
-{
-  "nrc": ["transfer", "safety_fund", "reconciliation_fund", "payment_sign", "destroy", "issuance", "upgrade", "vote", "grandpa"],
-  "prc": ["transfer", "payment_sign", "destroy", "issuance", "upgrade", "vote", "grandpa"],
-  "prb": ["transfer", "payment_sign", "destroy", "vote"]
-}

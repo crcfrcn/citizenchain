@@ -3,38 +3,6 @@
 use super::*;
 
 #[test]
-fn governance_action_matrix_matches_the_fixture() {
-    let matrix: Value = serde_json::from_str(include_str!("governance-actions.json")).unwrap();
-    for (module, allowed) in matrix.as_object().unwrap() {
-        assert_ne!(purpose(module), "");
-        for name in [
-            "transfer",
-            "safety_fund",
-            "reconciliation_fund",
-            "payment_sign",
-            "destroy",
-            "issuance",
-            "upgrade",
-            "vote",
-            "grandpa",
-        ] {
-            let kind: Kind = serde_json::from_value(json!(name)).unwrap();
-            assert_eq!(
-                kind.available(module),
-                allowed.as_array().unwrap().contains(&json!(name)),
-                "{module}: {name}"
-            );
-        }
-        let declared = routes(module);
-        assert_eq!(declared.len(), 6);
-        assert!(declared.iter().all(|route| route
-            .description
-            .path
-            .starts_with(&format!("/api/onstate/{module}/governance/"))));
-    }
-}
-
-#[test]
 fn historical_ballot_only_authorizes_its_vote_and_scoped_routes() {
     use axum::http::Method;
     use crate::modules::test_support::{reserve_signing_description, signing_catalog};
@@ -47,6 +15,8 @@ fn historical_ballot_only_authorizes_its_vote_and_scoped_routes() {
         role: "COMMITTEE_MEMBER".into(), genesis_hash: format!("0x{}", "11".repeat(32)),
     };
     assert_eq!(ballot.institution_code(), Some("NRC"));
+    assert!(ballot.owns_purpose(&modules, purpose("nrc")));
+    assert!(!ballot.owns_purpose(&modules, purpose("prc")));
     assert!(ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("7")));
     assert!(!ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("8")));
     assert!(!ballot.allows_vote(Kind::Vote, "DIRECTOR", Some("7")));
@@ -91,15 +61,15 @@ fn receipt_requires_original_request_scope_and_wallet() {
     assert!(receipt_chain_matches(&original_chain, &[0x11; 32]));
     assert!(!receipt_chain_matches(&original_chain, &[0x22; 32]));
     assert!(!receipt_chain_matches(&Value::Null, &[0x11; 32]));
-    assert!(owns_receipt(&session, "nrc", &ctx, &ctx.account_id));
-    assert!(!owns_receipt(&session, "prc", &ctx, &ctx.account_id));
-    assert!(!owns_receipt(&session, "nrc", &ctx, &format!("0x{}", "22".repeat(32))));
+    assert!(owns_receipt(&session, purpose("nrc"), &ctx, &ctx.account_id));
+    assert!(!owns_receipt(&session, purpose("prc"), &ctx, &ctx.account_id));
+    assert!(!owns_receipt(&session, purpose("nrc"), &ctx, &format!("0x{}", "22".repeat(32))));
     let mut stranger = ctx.clone();
     stranger.person_cid.push('X');
-    assert!(!owns_receipt(&session, "nrc", &stranger, &ctx.account_id));
+    assert!(!owns_receipt(&session, purpose("nrc"), &stranger, &ctx.account_id));
     stranger.person_cid = ctx.person_cid.clone();
     stranger.institution_cid_number.push('X');
-    assert!(!owns_receipt(&session, "nrc", &stranger, &ctx.account_id));
+    assert!(!owns_receipt(&session, purpose("nrc"), &stranger, &ctx.account_id));
 }
 
 #[cfg(feature = "desktop-host")]

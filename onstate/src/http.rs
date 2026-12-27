@@ -680,6 +680,242 @@ pub(crate) fn run_gov_chain_projection_command(state: &AppState, command: Backen
     }
 }
 
+/// 储备机构共用的 HTTP 适配。模块登记路由、机构范围和动作，Node 负责验签与执行。
+pub mod governance {
+    use axum::{
+        Extension, Json,
+        extract::{Query, State},
+        http::{HeaderMap, StatusCode},
+        response::{IntoResponse, Response},
+    };
+    use nodeon::{
+        AppState, api_error,
+        authentication::login::{AdminAuthContext, require_admin_any},
+        governance::{self as node, Kind, KeyOperation, ListQuery, OptionsQuery, Prepare, ReceiptQuery},
+        modules::model::{HistoricalBallotDeclaration, HistoricalBallotRoute, SigningDeclaration},
+        transactions::session::ChainSignSession,
+    };
+    use serde_json::Value;
+
+    #[derive(Clone, Copy)]
+    pub struct Workspace {
+        pub module_id: &'static str,
+        pub institution_code: &'static str,
+        pub purpose: &'static str,
+        pub operations: &'static [Kind],
+    }
+
+    impl Workspace {
+        pub fn signing_declaration(self) -> SigningDeclaration {
+            let routes = [("POST", "prepare"), ("POST", "recover"), ("GET", "receipt")]
+                .into_iter()
+                .map(|(method, endpoint)| HistoricalBallotRoute {
+                    method: method.into(),
+                    path: format!("/api/onstate/{}/governance/{endpoint}", self.module_id),
+                })
+                .collect();
+            SigningDeclaration {
+                receipt_purposes: vec![self.purpose.into()],
+                historical_ballot: Some(HistoricalBallotDeclaration {
+                    purpose: self.purpose.into(),
+                    routes,
+                }),
+            }
+        }
+
+        pub fn allows_operation(self, kind: Kind) -> bool {
+            self.operations.contains(&kind)
+        }
+
+        pub fn allows_subject(self, code: &str, cid: &str, private: bool) -> bool {
+            !private && code == self.institution_code
+                && genesis::cid::code::institution_code_from_str(code).is_some_and(|code|
+                    entitybase::institution::fixed_institution_by_identity(code, cid.as_bytes()).is_some())
+        }
+
+        fn authorize(self, ctx: &AdminAuthContext, kind: Option<Kind>) -> Result<(), Response> {
+            if !self.allows_subject(&ctx.institution_code, &ctx.institution_cid_number, ctx.private_application)
+                || kind.is_some_and(|kind| !self.allows_operation(kind))
+            {
+                return Err(forbidden());
+            }
+            Ok(())
+        }
+
+        pub fn owns_session(self, ctx: &AdminAuthContext, session: &ChainSignSession) -> bool {
+            session.purpose == self.purpose
+                && session.context["cid_number"] == ctx.institution_cid_number
+                && session.context["origin_institution_cid"] == ctx.institution_cid_number
+        }
+
+        fn actor(self, state: &AppState, headers: &HeaderMap, kind: Option<Kind>) -> Result<AdminAuthContext, Response> {
+            let ctx = require_admin_any(state, headers)?;
+            self.authorize(&ctx, kind)?;
+            Ok(ctx)
+        }
+
+        /// 首次准备与提交沿用同一模块许可。终态回写仍由统一提交管道处理。
+        pub async fn recheck(self, state: &AppState, ctx: &AdminAuthContext, session: &ChainSignSession) -> Result<(), Response> {
+            if !self.owns_session(ctx, session) {
+                return Err(forbidden());
+            }
+            let kind = serde_json::from_value(session.context["kind"].clone())
+                .map_err(|_| api_error(StatusCode::BAD_REQUEST, 1001, "未知治理用途"))?;
+            self.authorize(ctx, Some(kind))?;
+            node::recheck(state, ctx, session).await
+        }
+    }
+
+    fn forbidden() -> Response {
+        api_error(StatusCode::FORBIDDEN, 1003, "当前机构或岗位无权办理此项业务")
+    }
+
+    fn reply(result: Result<Value, Response>) -> Response {
+        match result {
+            Ok(data) => Json(nodeon::ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
+            Err(response) => response,
+        }
+    }
+
+    pub async fn list(
+        State(state): State<AppState>, Extension(workspace): Extension<Workspace>,
+        headers: HeaderMap, Query(input): Query<ListQuery>,
+    ) -> Response {
+        reply(async {
+            let ctx = workspace.actor(&state, &headers, None)?;
+            node::read_proposals(&state, &ctx, input).await
+        }.await)
+    }
+
+    pub async fn options(
+        State(state): State<AppState>, Extension(workspace): Extension<Workspace>,
+        headers: HeaderMap, Query(input): Query<OptionsQuery>,
+    ) -> Response {
+        reply(async {
+            let ctx = workspace.actor(&state, &headers, Some(input.kind))?;
+            node::read_options(&state, &ctx, input).await
+        }.await)
+    }
+
+    pub async fn prepare(
+        State(state): State<AppState>, Extension(workspace): Extension<Workspace>,
+        headers: HeaderMap, Json(input): Json<Prepare>,
+    ) -> Response {
+        reply(async {
+            let ctx = workspace.actor(&state, &headers, Some(input.kind))?;
+            node::prepare_governance(&state, &ctx, &headers, workspace.purpose, input).await
+        }.await)
+    }
+
+    pub async fn restore(
+        State(state): State<AppState>, Extension(workspace): Extension<Workspace>,
+        headers: HeaderMap, Json(record): Json<Value>,
+    ) -> Response {
+        reply(async {
+            let ctx = workspace.actor(&state, &headers, Some(Kind::Vote))?;
+            node::recover_vote(&state, &ctx, &headers, workspace.purpose, record).await
+        }.await)
+    }
+
+    pub async fn key(
+        State(state): State<AppState>, Extension(workspace): Extension<Workspace>,
+        headers: HeaderMap, Json(input): Json<KeyOperation>,
+    ) -> Response {
+        reply(async {
+            let ctx = workspace.actor(&state, &headers, Some(Kind::Grandpa))?;
+            node::operate_grandpa(&state, &ctx, &headers, input).await
+        }.await)
+    }
+
+    pub async fn receipt(
+        State(state): State<AppState>, Extension(workspace): Extension<Workspace>,
+        headers: HeaderMap, Query(input): Query<ReceiptQuery>,
+    ) -> Response {
+        reply(async {
+            let ctx = workspace.actor(&state, &headers, None)?;
+            node::read_receipt(&state, &ctx, workspace.purpose, input).await
+        }.await)
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[tokio::test]
+        async fn governance_prepare_extracts_a_five_mib_encoded_wasm_before_checking_the_session() {
+            use axum::{Router, body::Body, http::Request, routing::post};
+            use tower::ServiceExt;
+
+            let workspace = Workspace {
+                module_id: "nrc",
+                institution_code: "NRC",
+                purpose: "NRC_WORKSPACE_GOVERNANCE",
+                operations: &[Kind::Upgrade],
+            };
+            let state = AppState::with_modules(
+                nodeon::Db::empty_for_route_test(),
+                std::sync::Arc::new(nodeon::modules::ModuleCatalog::new(None)),
+            );
+            let path = "/api/onstate/nrc/governance/prepare";
+            let handler = post(prepare).layer(Extension(workspace));
+            let router = Router::new()
+                .route(path, handler.clone().layer(nodeon::upload_body_limit()))
+                .with_state(state.clone());
+            let default_router = Router::new().route(path, handler).with_state(state);
+            let request = |wasm: &str| Request::post(path)
+                .header("content-type", "application/json")
+                .body(Body::from(serde_json::to_vec(&serde_json::json!({
+                    "kind": "upgrade", "role": "COMMITTEE_MEMBER", "input": {"wasm": wasm}
+                })).unwrap())).unwrap();
+
+            // 五 MiB 的零填充文件编码为 Base64 后超过默认 JSON 上限。
+            let bytes: usize = 5 * 1024 * 1024;
+            let wasm = "A".repeat((bytes * 4).div_ceil(3)) + &"=".repeat((3 - bytes % 3) % 3);
+            assert_eq!(default_router.oneshot(request(&wasm)).await.unwrap().status(), StatusCode::PAYLOAD_TOO_LARGE);
+            assert_eq!(router.clone().oneshot(request(&wasm)).await.unwrap().status(), StatusCode::UNAUTHORIZED);
+            let oversized = "A".repeat(nodeon::MAX_REQUEST_BYTES);
+            assert_eq!(router.oneshot(request(&oversized)).await.unwrap().status(), StatusCode::PAYLOAD_TOO_LARGE);
+        }
+
+        #[test]
+        fn governance_submission_cannot_switch_to_another_province_of_the_same_kind() {
+            let workspace = Workspace {
+                module_id: "prc",
+                institution_code: "PRC",
+                purpose: "PRC_WORKSPACE_GOVERNANCE",
+                operations: &[Kind::Vote, Kind::Transfer],
+            };
+            let cid = "ZS001-PRC0E-016974075-2026";
+            let other = "LN001-PRC05-773405642-2026";
+            let ctx = AdminAuthContext {
+                private_application: false, wallet_epoch: "1".into(), person_cid: "person".into(),
+                roles: Vec::new(), account_id: format!("0x{}", "11".repeat(32)),
+                institution_cid_number: cid.into(), institution_code: "PRC".into(),
+                admin_level: None, family_name: String::new(), given_name: String::new(),
+                scope_province_name: None, scope_city_name: None, scope_town_name: None, short_name: None,
+            };
+            let mut session = ChainSignSession {
+                request_id: "original".into(), purpose: workspace.purpose.into(),
+                account_id: ctx.account_id.clone(), call_data: Vec::new(), nonce: 0,
+                signing_hash: String::new(), expires_at: chrono::Utc::now(), consumed_at: None,
+                context: serde_json::json!({"cid_number":cid,"origin_institution_cid":cid}),
+            };
+            assert!(workspace.allows_subject("PRC", other, false));
+            assert!(workspace.owns_session(&ctx, &session));
+            assert!(workspace.authorize(&ctx, Some(Kind::Vote)).is_ok());
+            assert!(workspace.authorize(&ctx, Some(Kind::SafetyFund)).is_err());
+            session.context["origin_institution_cid"] = serde_json::json!(other);
+            assert!(!workspace.owns_session(&ctx, &session));
+            session.context = serde_json::json!({"cid_number":other,"origin_institution_cid":cid});
+            assert!(!workspace.owns_session(&ctx, &session));
+            session.context = serde_json::json!({"cid_number":cid,"origin_institution_cid":cid});
+            session.purpose = "NRC_WORKSPACE_GOVERNANCE".into();
+            assert!(!workspace.owns_session(&ctx, &session));
+        }
+    }
+
+}
+
 pub fn product_routes() -> Vec<nodeon::modules::model::ModuleRoute> {
     vec![
         nodeon::modules::model::ModuleRoute::new("institution", "/api/onstate/host/local-roles",

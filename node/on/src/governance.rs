@@ -1,22 +1,19 @@
-//! Node 治理执行、回环连接与原请求校验。储备模块仍沿用本段的兼容路由装配。
+//! Node 治理执行、回环连接与原请求校验。链上中国模块负责业务路由及机构授权。
 
 use axum::{
-    extract::{Query, State},
     http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
-    routing::{get, post},
-    Json,
+    response::Response,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::{
     api_error,
-    authentication::login::{require_admin_any, select_permission_role, AdminAuthContext},
+    authentication::login::{select_permission_role, AdminAuthContext},
     institutions::{build_chain_sign_output, InstitutionChainSignRequest},
     modules::{
         ModuleCatalog,
-        model::{HistoricalBallotDeclaration, HistoricalBallotRoute, ModuleDescription, ModuleRoute, SigningDeclaration},
+        model::{HistoricalBallotDeclaration, HistoricalBallotRoute, ModuleDescription, SigningDeclaration},
     },
     transactions::session::ChainSignSession,
     AppState,
@@ -86,8 +83,12 @@ impl HistoricalBallot {
         kind == Kind::Vote && role == self.role && id == Some(self.proposal_id.as_str())
     }
 
+    fn owns_purpose(&self, modules: &ModuleCatalog, purpose: &str) -> bool {
+        self.registration(modules).is_some_and(|registration| registration.purpose == purpose)
+    }
+
     pub(crate) fn owns_session(&self, modules: &ModuleCatalog, session: &ChainSignSession) -> bool {
-        self.registration(modules).is_some_and(|registration| session.purpose == registration.purpose)
+        self.owns_purpose(modules, &session.purpose)
             && session.context["cid_number"] == self.institution_cid
             && session.context.get("historical_ballot").is_some_and(|value|
                 serde_json::from_value::<Self>(value.clone()).is_ok_and(|stored| &stored == self))
@@ -145,30 +146,28 @@ pub(crate) async fn check_historical_ballot(
     Ok(())
 }
 
-fn scope(state: &AppState, ctx: &AdminAuthContext) -> Result<String, Response> {
-    use genesis::cid::code::{NRC, PRB, PRC};
-    let id = state
-        .modules
-        .local_description()
-        .map(|item| item.id.as_str())
-        .unwrap_or("");
-    let code = match id {
-        "nrc" => NRC,
-        "prc" => PRC,
-        "prb" => PRB,
-        _ => return Err(forbidden()),
-    };
+fn scope<'a>(state: &'a AppState, ctx: &AdminAuthContext) -> Result<&'a ModuleDescription, Response> {
+    let description = state.modules.local_description().ok_or_else(forbidden)?;
+    let code = reserve_code(&description.id).ok_or_else(forbidden)?;
     if ctx.private_application
+        || !description.workspaces.contains_key(&ctx.institution_code)
         || genesis::cid::code::institution_code_from_str(&ctx.institution_code) != Some(code)
-        || entitybase::institution::fixed_institution_by_identity(
-            code,
-            ctx.institution_cid_number.as_bytes(),
-        )
-        .is_none()
+        || entitybase::institution::fixed_institution_by_identity(code, ctx.institution_cid_number.as_bytes()).is_none()
     {
         return Err(forbidden());
     }
-    Ok(id.to_owned())
+    Ok(description)
+}
+
+/// 模块传入自己声明的用途。节点再次校验本地模块及该机构的原签名范围。
+fn require_signing_purpose(state: &AppState, ctx: &AdminAuthContext, purpose: &str) -> Result<(), Response> {
+    let description = scope(state, ctx)?;
+    if !description.purposes.iter().any(|declared| declared == purpose)
+        || !state.modules.retains_signing_receipt(purpose)
+    {
+        return Err(forbidden());
+    }
+    Ok(())
 }
 
 fn forbidden() -> Response {
@@ -178,11 +177,11 @@ fn forbidden() -> Response {
         "当前机构或岗位无权办理此项业务",
     )
 }
-fn require_current_governance_actor(state: &AppState, headers: &HeaderMap) -> Result<AdminAuthContext, Response> {
+fn require_current_governance_actor(state: &AppState, ctx: &AdminAuthContext) -> Result<(), Response> {
     if crate::authentication::login::historical_admin().is_some() {
         return Err(forbidden());
     }
-    require_admin_any(state, headers)
+    scope(state, ctx).map(|_| ())
 }
 
 fn invalid(message: &str) -> Response {
@@ -192,18 +191,6 @@ fn unavailable(message: &str) -> Response {
     tracing::warn!(error = message, "governance node operation unavailable");
     api_error(StatusCode::BAD_GATEWAY, 5002, message)
 }
-fn reply(value: Result<Value, Response>) -> Response {
-    match value {
-        Ok(value) => Json(crate::ApiResponse {
-            code: 0,
-            message: "ok".into(),
-            data: value,
-        })
-        .into_response(),
-        Err(error) => error,
-    }
-}
-
 #[derive(Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum Kind {
@@ -219,13 +206,6 @@ pub enum Kind {
 }
 
 impl Kind {
-    fn available(self, id: &str) -> bool {
-        match self {
-            Self::SafetyFund | Self::ReconciliationFund => id == "nrc",
-            Self::Issuance | Self::Upgrade | Self::Grandpa => matches!(id, "nrc" | "prc"),
-            _ => true,
-        }
-    }
     fn permission(self) -> Option<(&'static [u8], u32)> {
         use entitybase::business_action::*;
         match self {
@@ -351,35 +331,26 @@ pub struct ListQuery {
     pub id: Option<String>,
 }
 
-async fn list(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(input): Query<ListQuery>,
-) -> Response {
-    reply(read_proposals(&state, &headers, input).await)
-}
-
 /// 按已核验的当前机构查询提案及付款，提案详情与分页沿用原响应。
 pub async fn read_proposals(
-    state: &AppState, headers: &HeaderMap, input: ListQuery,
+    state: &AppState, ctx: &AdminAuthContext, input: ListQuery,
 ) -> Result<Value, Response> {
-    let ctx = require_current_governance_actor(state, headers)?;
-    scope(state, &ctx)?;
+    require_current_governance_actor(state, ctx)?;
     if let Some(id) = input.id {
-        return node_call((&ctx).into(), NodeRequest::Detail { id }).await;
+        return node_call(ctx.into(), NodeRequest::Detail { id }).await;
     }
     let view = crate::chain_runtime::FinalizedChainView::connect()
         .await
         .map_err(|e| unavailable(&e))?;
     let payments = crate::institutions::reserve_payment_page(
         &view,
-        &ctx,
+        ctx,
         input.payment_cursor.as_deref(),
     )
     .await
     .map_err(|e| unavailable(&e))?;
     let proposals =
-        node_call((&ctx).into(), NodeRequest::List { start: input.start }).await?;
+        node_call(ctx.into(), NodeRequest::List { start: input.start }).await?;
     Ok(json!({ "proposals": proposals, "payments": payments }))
 }
 
@@ -388,34 +359,25 @@ pub struct OptionsQuery {
     pub kind: Kind,
 }
 
-async fn options(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Query(input): Query<OptionsQuery>,
-) -> Response {
-    reply(read_options(&state, &headers, input).await)
-}
-
 /// 读取节点当前的发行收款方或升级参数。
 pub async fn read_options(
-    state: &AppState, headers: &HeaderMap, input: OptionsQuery,
+    state: &AppState, ctx: &AdminAuthContext, input: OptionsQuery,
 ) -> Result<Value, Response> {
-    let ctx = require_current_governance_actor(state, headers)?;
-    let id = scope(state, &ctx)?;
-    if !matches!(input.kind, Kind::Issuance | Kind::Upgrade) || !input.kind.available(&id) {
+    require_current_governance_actor(state, ctx)?;
+    if !matches!(input.kind, Kind::Issuance | Kind::Upgrade) {
         return Err(forbidden());
     }
-    node_call((&ctx).into(), NodeRequest::Options { kind: input.kind }).await
+    node_call(ctx.into(), NodeRequest::Options { kind: input.kind }).await
 }
 
-async fn authorize(
+// 模块决定操作是否开放，节点复核该链上调用本身的签署资格。
+async fn check_signer_role(
     state: &AppState,
     ctx: &AdminAuthContext,
-    id: &str,
     kind: Kind,
     role: &str,
 ) -> Result<(), Response> {
-    if !kind.available(id) || role.is_empty() || role.len() > 64 {
+    if role.is_empty() || role.len() > 64 {
         return Err(forbidden());
     }
     if let Some((module, action)) = kind.permission() {
@@ -434,32 +396,25 @@ async fn authorize(
     Ok(())
 }
 
-async fn prepare(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(input): Json<Prepare>,
-) -> Response {
-    reply(prepare_governance(&state, &headers, input).await)
-}
-
 /// 按原权限和 Passkey 准备冷签。钱包只签由 Node 构造的调用。
 pub async fn prepare_governance(
-    state: &AppState, headers: &HeaderMap, input: Prepare,
+    state: &AppState, ctx: &AdminAuthContext, headers: &HeaderMap, purpose: &'static str, input: Prepare,
 ) -> Result<Value, Response> {
-    let ctx = require_admin_any(state, headers)?;
-    let id = scope(state, &ctx)?;
+    require_signing_purpose(state, ctx, purpose)?;
     let historical = crate::authentication::login::historical_admin();
     if let Some(ballot) = &historical {
-        if !ballot.allows_vote(input.kind, &input.role, input.input["id"].as_str()) {
+        if !ballot.owns_purpose(&state.modules, purpose)
+            || !ballot.allows_vote(input.kind, &input.role, input.input["id"].as_str())
+        {
             return Err(forbidden());
         }
         check_historical_ballot(&state.modules, ballot, &ctx.person_cid, &ctx.account_id).await?;
     }
-    authorize(state, &ctx, &id, input.kind, &input.role).await?;
+    check_signer_role(state, ctx, input.kind, &input.role).await?;
     let proof = crate::authentication::passkey::require_passkey_assertion(state, headers, &ctx.account_id)?;
     let kind = input.kind;
     if kind == Kind::PaymentSign {
-        payment_eligible(&ctx, input.input["id"].as_str().unwrap_or_default()).await?;
+        payment_eligible(ctx, input.input["id"].as_str().unwrap_or_default()).await?;
     }
     // 会话只保存重校验所需字段。WASM 和联署材料已经包含在原调用内。
     let reference = match kind {
@@ -470,7 +425,7 @@ pub async fn prepare_governance(
         _ => Value::Null,
     };
     let role = input.role.clone();
-    let result = node_call((&ctx).into(), NodeRequest::Build { request: input }).await?;
+    let result = node_call(ctx.into(), NodeRequest::Build { request: input }).await?;
     let call = result["call"].as_str().and_then(|value| hex::decode(value).ok())
         .filter(|bytes| bytes.len() >= 2).ok_or_else(|| unavailable("节点构造的调用无效"))?;
     let action = u16::from_be_bytes([call[0], call[1]]);
@@ -482,31 +437,19 @@ pub async fn prepare_governance(
         context["actor_role_code"] = json!(role);
     }
     let output = build_chain_sign_output(state, InstitutionChainSignRequest {
-        account_id: &ctx.account_id, cid_number: &ctx.institution_cid_number, purpose: purpose(&id),
+        account_id: &ctx.account_id, cid_number: &ctx.institution_cid_number, purpose,
         call_data: call, chain_action: action, context,
     }, &proof).await?;
     Ok(json!({"requestId":output.request_id,"signRequest":output.sign_request}))
 }
 
-async fn key(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(input): Json<KeyOperation>,
-) -> Response {
-    reply(operate_grandpa(&state, &headers, input).await)
-}
-
 /// 通过原本机绑定及 Passkey 门接入 GRANDPA 联署和候选记录。
 pub async fn operate_grandpa(
-    state: &AppState, headers: &HeaderMap, input: KeyOperation,
+    state: &AppState, ctx: &AdminAuthContext, headers: &HeaderMap, input: KeyOperation,
 ) -> Result<Value, Response> {
-    let ctx = require_current_governance_actor(state, headers)?;
-    let id = scope(state, &ctx)?;
-    if !Kind::Grandpa.available(&id) {
-        return Err(forbidden());
-    }
+    require_current_governance_actor(state, ctx)?;
     if let KeyOperation::Begin { role, .. } = &input {
-        authorize(state, &ctx, &id, Kind::Grandpa, role).await?;
+        check_signer_role(state, ctx, Kind::Grandpa, role).await?;
         let binding = crate::authentication::repo::active_node_binding(&state.db)
             .map_err(|error| unavailable(&error))?
             .ok_or_else(forbidden)?;
@@ -514,45 +457,37 @@ pub async fn operate_grandpa(
             return Err(forbidden());
         }
         crate::authentication::passkey::require_passkey_assertion(
-            &state,
-            &headers,
+            state,
+            headers,
             &ctx.account_id,
         )?;
     }
-    node_call((&ctx).into(), NodeRequest::Key { input }).await
-}
-
-async fn restore(
-    State(state): State<AppState>,
-    headers: HeaderMap,
-    Json(record): Json<Value>,
-) -> Response {
-    reply(recover_vote(&state, &headers, record).await)
+    node_call(ctx.into(), NodeRequest::Key { input }).await
 }
 
 /// 核对旧票与原请求，只有可安全恢复的签名才更新签名会话。
 pub async fn recover_vote(
-    state: &AppState, headers: &HeaderMap, record: Value,
+    state: &AppState, ctx: &AdminAuthContext, headers: &HeaderMap, purpose: &str, record: Value,
 ) -> Result<Value, Response> {
-    let ctx = require_admin_any(state, headers)?;
-    let id = scope(state, &ctx)?;
+    require_signing_purpose(state, ctx, purpose)?;
     let historical = crate::authentication::login::historical_admin();
     if let Some(ballot) = &historical {
         let binding = &record["binding"];
-        if binding["genesisHash"] != ballot.genesis_hash || binding["cidNumber"] != ballot.institution_cid
+        if !ballot.owns_purpose(&state.modules, purpose)
+            || binding["genesisHash"] != ballot.genesis_hash || binding["cidNumber"] != ballot.institution_cid
             || !ballot.allows_vote(Kind::Vote, binding["roleCode"].as_str().unwrap_or_default(),
                 binding["proposalId"].as_str()) {
             return Err(forbidden());
         }
     }
     let query = record.clone();
-    let result = node_call((&ctx).into(), NodeRequest::Restore { record }).await?;
+    let result = node_call(ctx.into(), NodeRequest::Restore { record }).await?;
     if result["status"] == "unverified" {
         let original_id = query["request"]["requestId"].as_str().ok_or_else(forbidden)?;
         let hash = result["tx_hash"].as_str().ok_or_else(forbidden)?;
         let original = state.db.find_chain_sign_session(original_id).map_err(|e| unavailable(&e))?;
         if let Some(session) = original.filter(|session|
-            owns_receipt(session, &id, &ctx, &ctx.account_id)
+            owns_receipt(session, purpose, ctx, &ctx.account_id)
             && session.context["kind"] == json!(Kind::Vote)
             && session.context["related"]["id"] == query["binding"]["proposalId"]
             && session.context["related"]["approve"] == query["approve"]
@@ -572,7 +507,7 @@ pub async fn recover_vote(
     let call_data = hex::decode(field("call_hex")?).map_err(|_| invalid("原投票调用无效"))?;
     let nonce = result["nonce"].as_u64().and_then(|value| value.try_into().ok()).ok_or_else(|| invalid("原投票 nonce 无效"))?;
     let mut session = ChainSignSession {
-        request_id: request_id.into(), purpose: purpose(&id).into(), account_id: ctx.account_id.clone(),
+        request_id: request_id.into(), purpose: purpose.into(), account_id: ctx.account_id.clone(),
         call_data, nonce, signing_hash: field("signing_hash")?.into(), expires_at: expiry, consumed_at: None,
         context: json!({"cid_number":ctx.institution_cid_number,"kind":Kind::Vote,"role":field("role")?,
             "related":{"id":field("proposal_id")?,"approve":result["approve"]}}),
@@ -623,16 +558,14 @@ pub async fn recheck(
     ctx: &AdminAuthContext,
     session: &ChainSignSession,
 ) -> Result<(), Response> {
-    let id = scope(state, ctx)?;
-    if purpose(&id) != session.purpose
-        || session.context["cid_number"] != ctx.institution_cid_number
-    {
+    require_signing_purpose(state, ctx, &session.purpose)?;
+    if session.context["cid_number"] != ctx.institution_cid_number {
         return Err(forbidden());
     }
     let kind: Kind = serde_json::from_value(session.context["kind"].clone())
         .map_err(|_| invalid("未知治理用途"))?;
     let role = session.context["role"].as_str().ok_or_else(forbidden)?;
-    authorize(state, ctx, &id, kind, role).await?;
+    check_signer_role(state, ctx, kind, role).await?;
     match kind {
         Kind::Vote | Kind::Grandpa | Kind::PaymentSign => {
             if kind == Kind::PaymentSign {
@@ -725,23 +658,18 @@ pub struct ReceiptQuery {
     pub account_id: String,
 }
 
-async fn receipt(State(state): State<AppState>, headers: HeaderMap, Query(input): Query<ReceiptQuery>) -> Response {
-    reply(read_receipt(&state, &headers, input).await)
-}
-
 /// 查询原机构、人员、账户及链上的回执。本入口不提交交易。
 pub async fn read_receipt(
-    state: &AppState, headers: &HeaderMap, input: ReceiptQuery,
+    state: &AppState, ctx: &AdminAuthContext, purpose: &str, input: ReceiptQuery,
 ) -> Result<Value, Response> {
-    let ctx = require_admin_any(state, headers)?;
-    let id = scope(state, &ctx)?;
+    require_signing_purpose(state, ctx, purpose)?;
     if input.request_id.is_empty() || input.request_id.len() > 128
         || crate::parse_account_id_bytes(&input.account_id).is_none() {
         return Err(invalid("原请求编号无效"));
     }
     let session = state.db.find_chain_sign_session(&input.request_id).map_err(|e| unavailable(&e))?;
     if let Some(session) = &session {
-        if !owns_receipt(session, &id, &ctx, &input.account_id)
+        if !owns_receipt(session, purpose, ctx, &input.account_id)
             || crate::authentication::login::historical_admin().is_some_and(|ballot| !ballot.owns_session(&state.modules, session))
         {
             return Err(forbidden());
@@ -761,55 +689,11 @@ fn receipt_chain_matches(original: &Value, current: &[u8; 32]) -> bool {
     original.as_str() == Some(format!("0x{}", hex::encode(current)).as_str())
 }
 
-fn owns_receipt(session: &ChainSignSession, module: &str, ctx: &AdminAuthContext, account: &str) -> bool {
-    session.purpose == purpose(module)
+fn owns_receipt(session: &ChainSignSession, purpose: &str, ctx: &AdminAuthContext, account: &str) -> bool {
+    session.purpose == purpose
         && crate::crypto::pubkey::same_account_id(&session.account_id, account)
         && session.context["origin_person_cid"] == ctx.person_cid
         && session.context["origin_institution_cid"] == ctx.institution_cid_number
-}
-
-/// 在模块自己的地址公开共享业务入口。
-pub fn routes(id: &str) -> Vec<ModuleRoute> {
-    let base = format!("/api/onstate/{id}/governance");
-    vec![
-        ModuleRoute::new(
-            "institution",
-            &format!("{base}/proposals"),
-            &["GET"],
-            get(list),
-        ),
-        ModuleRoute::new(
-            "institution",
-            &format!("{base}/options"),
-            &["GET"],
-            get(options),
-        ),
-        ModuleRoute::new(
-            "institution",
-            &format!("{base}/prepare"),
-            &["POST"],
-            post(prepare),
-        )
-        .body_limit(crate::MAX_REQUEST_BYTES),
-        ModuleRoute::new(
-            "institution",
-            &format!("{base}/recover"),
-            &["POST"],
-            post(restore),
-        ),
-        ModuleRoute::new(
-            "institution",
-            &format!("{base}/grandpa"),
-            &["POST"],
-            post(key),
-        ),
-        ModuleRoute::new(
-            "institution",
-            &format!("{base}/receipt"),
-            &["GET"],
-            get(receipt),
-        ),
-    ]
 }
 
 #[cfg(feature = "desktop-host")]
@@ -817,7 +701,7 @@ pub(crate) mod desktop {
     //! 节点仅向受管链上中国进程发放回环访问凭据。调用仍由原 Node 包执行。
 
     use super::*;
-    use axum::extract::DefaultBodyLimit;
+    use axum::{extract::{DefaultBodyLimit, State}, response::IntoResponse, routing::post, Json};
     use base64::Engine;
     use tauri::AppHandle;
 
@@ -986,7 +870,8 @@ pub(crate) mod desktop {
             }
             NodeRequest::CheckUpgrade { .. } => Err("当前机构没有发起权限".into()),
             NodeRequest::Build { request } => {
-                if !request.kind.available(module) {
+                // 回环服务也约束发行、升级和换钥调用，不能为储行构造这些发起交易。
+                if code == PRB && matches!(request.kind, Kind::Issuance | Kind::Upgrade | Kind::Grandpa) {
                     return Err("该机构没有此操作权限".into());
                 }
                 let input = &request.input;

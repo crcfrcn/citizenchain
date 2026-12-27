@@ -1,11 +1,24 @@
-//! 声明链上中国省储委会工作台，由宿主独立启动。
+//! 链上中国省储委会独立模块，声明本机构的治理路由及授权。
 
+use axum::{Extension, routing::{get, post}};
+use nodeon::governance::Kind;
 use nodeon::modules::{
     self,
     model::{ModuleBusiness, ModuleDescription, ModuleRoute},
 };
 use nodeon::workspace::{manifest::own_institution_sections, WorkspaceKind};
+use onstate::governance::{self, Workspace};
 use std::sync::Arc;
+
+const GOVERNANCE: Workspace = Workspace {
+    module_id: "prc",
+    institution_code: "PRC",
+    purpose: "PRC_WORKSPACE_GOVERNANCE",
+    operations: &[
+        Kind::Transfer, Kind::PaymentSign, Kind::Destroy, Kind::Issuance,
+        Kind::Upgrade, Kind::Vote, Kind::Grandpa,
+    ],
+};
 
 struct Module;
 
@@ -13,34 +26,50 @@ struct Module;
 impl ModuleBusiness for Module {
     fn describe(&self) -> ModuleDescription {
         let mut description = modules::describe_module(
-            "prc",
+            GOVERNANCE.module_id,
             env!("CARGO_PKG_VERSION"),
             "frontend/prc_PrcWorkspace.tsx",
-            &["PrcWorkspace"],
+            &["PrcWorkspace", "HistoricalBallotWorkspace"],
             self.routes(),
-            vec![nodeon::governance::purpose("prc").into()],
+            vec![GOVERNANCE.purpose.into()],
             Vec::new(),
             |code| {
                 // 宿主负责按链上任职与准确机构 CID 核验模块登录。
-                (code == "PRC").then(|| {
+                (code == GOVERNANCE.institution_code).then(|| {
                     let capabilities = modules::capability::base_capabilities(code);
                     (capabilities, WorkspaceKind::Public, own_institution_sections(capabilities))
                 })
             },
         );
         description.frontend_workspace = Some("PrcWorkspace".into());
+        description.signing = Some(GOVERNANCE.signing_declaration());
         description
     }
 
     fn routes(&self) -> Vec<ModuleRoute> {
-        nodeon::governance::routes("prc")
+        vec![
+            ModuleRoute::new("institution", "/api/onstate/prc/governance/proposals", &["GET"],
+                get(governance::list).layer(Extension(GOVERNANCE))),
+            ModuleRoute::new("institution", "/api/onstate/prc/governance/options", &["GET"],
+                get(governance::options).layer(Extension(GOVERNANCE))),
+            ModuleRoute::new("institution", "/api/onstate/prc/governance/prepare", &["POST"],
+                post(governance::prepare)
+                    .layer::<_, std::convert::Infallible>(Extension(GOVERNANCE))
+                    .layer(nodeon::upload_body_limit())).body_limit(nodeon::MAX_REQUEST_BYTES),
+            ModuleRoute::new("institution", "/api/onstate/prc/governance/recover", &["POST"],
+                post(governance::restore).layer(Extension(GOVERNANCE))),
+            ModuleRoute::new("institution", "/api/onstate/prc/governance/grandpa", &["POST"],
+                post(governance::key).layer(Extension(GOVERNANCE))),
+            ModuleRoute::new("institution", "/api/onstate/prc/governance/receipt", &["GET"],
+                get(governance::receipt).layer(Extension(GOVERNANCE))),
+        ]
     }
 
     async fn recheck_submit(
         &self, state: &nodeon::AppState, ctx: &nodeon::authentication::login::AdminAuthContext,
         session: &nodeon::transactions::session::ChainSignSession,
     ) -> Result<(), axum::response::Response> {
-        nodeon::governance::recheck(state, ctx, session).await
+        GOVERNANCE.recheck(state, ctx, session).await
     }
 
     async fn commit_projection(
@@ -54,4 +83,26 @@ impl ModuleBusiness for Module {
 
 fn main() {
     onstate::serve_modules(Some(Arc::new(Module)), Vec::new);
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn governance_contract_uses_the_module_scope() {
+        let description = Module.describe();
+        modules::validate_description(&description).unwrap();
+        let signing = description.signing.unwrap();
+        assert_eq!(signing.receipt_purposes, [GOVERNANCE.purpose]);
+        assert_eq!(signing.historical_ballot.unwrap().routes.len(), 3);
+        assert_eq!(description.routes.len(), 6);
+
+        assert!(GOVERNANCE.allows_subject(GOVERNANCE.institution_code, "ZS001-PRC0E-016974075-2026", false));
+        assert!(!GOVERNANCE.allows_subject(GOVERNANCE.institution_code, "ZS001-PRB08-233384677-2026", false));
+        assert!(!GOVERNANCE.allows_subject(GOVERNANCE.institution_code, "ZS001-PRC0E-016974075-2026", true));
+        assert_eq!(serde_json::to_value(GOVERNANCE.operations).unwrap(),
+            serde_json::json!(["transfer", "payment_sign", "destroy", "issuance", "upgrade", "vote", "grandpa"]));
+    }
 }

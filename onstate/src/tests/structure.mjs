@@ -281,7 +281,10 @@ test('清算银行独立自动化与四平台产物使用相同模块合同',asy
 const onstate=join(root,'onstate');
 const layout=JSON.parse(readFileSync(join(import.meta.dirname,'layout.json'),'utf8'));
 const expected=JSON.parse(readFileSync(join(import.meta.dirname,'routes.json'),'utf8'));
-for(const owner of ['registry','legislation','citizenpay','courtyard','nrc','prc','prb'])expected.routes.push(...JSON.parse(readFileSync(join(onstate,owner,'tests/routes.json'),'utf8')));
+for(const owner of ['registry','legislation','citizenpay','courtyard','nrc','prc','prb']){
+ const routes=JSON.parse(readFileSync(join(onstate,owner,'tests/routes.json'),'utf8'));
+ expected.routes.push(...routes.map(({body_limit,...route})=>route));
+}
 let metadata;
 function cargoMetadata(){return metadata??=JSON.parse(execFileSync(process.env.CARGO||'cargo',['metadata','--no-deps','--format-version','1','--locked','--offline'],{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024,env:{...process.env,CARGO_NET_OFFLINE:'true'}}));}
 const source=path=>readFileSync(join(onstate,path),'utf8');
@@ -492,10 +495,16 @@ test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致
  const text=source('../node/on/src/http.rs');
  const actual=Object.keys(layout.moduleTargets).flatMap(owner=>routeRecords(source(routeSource(owner)),owner));
  const governance=source('../node/on/src/governance.rs');
+ assert.doesNotMatch(governance,/ModuleRoute::new|pub fn routes\(/u);
  for(const owner of ['nrc','prc','prb']){
-  assert.ok(source(routeSource(owner)).includes('nodeon::governance::routes("'+owner+'")'));
-  const resolved=governance.replace(/&format!\("\{base\}([^"]+)"\)/gu,(_match,suffix)=>'"/api/onstate/'+owner+'/governance'+suffix+'"');
-  actual.push(...routeRecords(resolved,owner));
+  const module=source(routeSource(owner));
+  assert.match(module,/description\.signing = Some\(GOVERNANCE\.signing_declaration\(\)\)/u);
+  assert.match(module,/GOVERNANCE\.recheck\(state, ctx, session\)/u);
+  const prepare = module.slice(module.indexOf('"/api/onstate/'+owner+'/governance/prepare"')).split('ModuleRoute::new(',1)[0];
+  assert.match(prepare,/post\(governance::prepare\)/u);
+  assert.match(prepare,/\.layer\(nodeon::upload_body_limit\(\)\)/u);
+  assert.match(prepare,/\.body_limit\(nodeon::MAX_REQUEST_BYTES\)/u);
+  assert.equal(actual.filter(route=>route.owner===owner).length,6);
  }
 
  const passkey=readFileSync(join(root,'node/on/src/auth.rs'),'utf8');
@@ -640,7 +649,8 @@ test('十二项修复保留统一分配、上传约束与真实路由语法',()=
  for(const name of layout.retiredDefinitions)assert.deepEqual(definitionOwners('fn',name),[],name);
  const routes=source('src/http.rs');
  assert.doesNotMatch(routes,/\.route\(\s*"[^"\n]*\/:\w+/u);
- const declarations=Object.keys(layout.moduleTargets).map(owner=>source(routeSource(owner))).join('\n');
+ const uploadOwners=new Set(expected.routes.filter(route=>layout.uploadRoutes.includes(route.path)).map(route=>route.owner));
+ const declarations=[...uploadOwners].map(owner=>source(routeSource(owner))).join('\n');
  assert.equal([...declarations.matchAll(/\.layer\(nodeon::upload_body_limit\(\)\)/gu)].length,layout.uploadRoutes.length);
  for(const path of layout.uploadRoutes)assert.ok(expected.routes.some(route=>route.path===path&&route.methods.includes('post')),path);
  assert.match(source('../node/on/src/tx.rs'),/crate::chain_url::rpc_http_client\(\)/u);
@@ -885,6 +895,15 @@ test('桌面治理只保留公开提案读取与任职入口，写入仍通过�
  const styles=source('../node/frontend/desktop/styles.css');
  assert.doesNotMatch(styles,/\.vote-signing-modal|\.vote-success/u);
  assert.match(styles,/\.transfer-signing-modal\.signature-flow-modal/u);
+ // 专用页面跟随独立工作台，Node 层仅保留业务执行和两个产品共用的浏览器能力。
+ assert.ok(!existsSync(join(root,'node/frontend/on/governance.tsx')));
+ assert.doesNotMatch(source('src/frontend/index.ts'),/node\/frontend\/on\/governance|ReserveGovernance/u);
+ for(const owner of ['nrc','prc','prb']){
+  const view=source(owner+'/frontend/workspace.tsx');
+  assert.match(view,/WorkspaceTabs/u);
+  assert.match(view,/export function HistoricalBallotWorkspace/u);
+  assert.match(source(routeSource(owner)),/"HistoricalBallotWorkspace"/u);
+ }
  const handlers=source('../node/on/src/governance.rs');
  assert.match(handlers,/nodemultisig::signing::governance_transfer/u);
  assert.match(handlers,/request::governance_begin/u);

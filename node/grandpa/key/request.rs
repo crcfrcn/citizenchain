@@ -393,7 +393,7 @@ pub fn resume_governance_draft(cid: &str, account: &str) -> Result<Option<serde_
     })))
 }
 
-/// 核验链上名册及收齐的签名，供已有桌面入口和工作台准备相同调用。
+/// 按当前链上名册核验联署，构造链上中国工作台使用的换钥调用。
 pub fn governance_call(draft_id: &str) -> Result<(Vec<u8>, AccountId32), String> {
     let sessions = drafts();
     let draft = sessions.get(draft_id).ok_or("找不到换钥联署会话")?;
