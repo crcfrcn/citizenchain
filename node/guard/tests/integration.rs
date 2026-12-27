@@ -35,6 +35,7 @@ use sp_core::crypto::Cc58Codec;
 use sp_core::sr25519;
 use sp_core::Pair as _;
 use sp_keyring::Sr25519Keyring;
+use sp_runtime::traits::BlakeTwo256;
 use sp_runtime::traits::Block as BlockT;
 use std::collections::BTreeMap;
 use std::sync::atomic::AtomicUsize;
@@ -292,6 +293,7 @@ fn replay_signed_block(
             &delta,
             candidate,
             Some(metadata),
+            false,
         )
         .expect("真实升级块的候选Runtime接口及永久规则必须通过");
     } else {
@@ -922,6 +924,20 @@ fn timestamp_extrinsic(now: u64) -> <Block as BlockT>::Extrinsic {
 
 fn legal_remark_block_params(client: &Arc<FullClient>) -> BlockImportParams<Block> {
     let parent_hash = client.info().genesis_hash;
+    let version = client.runtime_api().version(parent_hash).unwrap();
+    block_with_user_extrinsic(
+        client,
+        1_782_950_406_000,
+        remark_extrinsic(parent_hash, version.spec_version, version.transaction_version),
+    )
+}
+
+fn block_with_user_extrinsic(
+    client: &Arc<FullClient>,
+    timestamp: u64,
+    extrinsic: <Block as BlockT>::Extrinsic,
+) -> BlockImportParams<Block> {
+    let parent_hash = client.info().genesis_hash;
     let pow_author =
         sr25519::Pair::from_string("//Alice//pow", None).expect("derive test pow author");
     let mut digest = sp_runtime::Digest::default();
@@ -938,25 +954,11 @@ fn legal_remark_block_params(client: &Arc<FullClient>) -> BlockImportParams<Bloc
         .expect("create block builder");
 
     builder
-        .push(timestamp_extrinsic(1_782_950_406_000))
+        .push(timestamp_extrinsic(timestamp))
         .expect("push timestamp inherent");
-    builder
-        .push(remark_extrinsic(
-            parent_hash,
-            client
-                .runtime_api()
-                .version(parent_hash)
-                .unwrap()
-                .spec_version,
-            client
-                .runtime_api()
-                .version(parent_hash)
-                .unwrap()
-                .transaction_version,
-        ))
-        .expect("push signed remark");
+    builder.push(extrinsic).expect("push signed extrinsic");
 
-    let built = builder.build().expect("build legal remark block");
+    let built = builder.build().expect("build test block");
     let (block, storage_changes) = built.into_inner();
     let (header, body) = block.deconstruct();
     let mut params = BlockImportParams::new(BlockOrigin::Own, header);
@@ -1264,6 +1266,7 @@ fn candidate_runtime_interface_rules_are_enforced() {
         &BTreeMap::new(),
         &wasm,
         Some(parent_metadata.as_slice()),
+        false,
     )
     .unwrap();
     // 用旧父块布局触发首次启用检查，待办从升级块后置状态读取。 / Exercise first activation with old parent metadata and pending work in the post-state overlay.
@@ -1280,6 +1283,7 @@ fn candidate_runtime_interface_rules_are_enforced() {
     let at = sp_core::H256::repeat_byte(1);
     crate::guard::runtime_policy::check_candidate_runtime(
         &backend, at, &BTreeMap::new(), &wasm, Some(&previous_metadata),
+        false,
     ).expect("空旧状态允许启用个人终态");
 
     let mut pending = sp_io::hashing::twox_128(b"InternalVote").to_vec();
@@ -1288,6 +1292,7 @@ fn candidate_runtime_interface_rules_are_enforced() {
     let post = BTreeMap::from([(pending, Some(2u32.encode()))]);
     let rejected = crate::guard::runtime_policy::check_candidate_runtime(
         &backend, at, &post, &wasm, Some(&previous_metadata),
+        false,
     ).unwrap_err();
     assert!(rejected.to_string().contains("旧个人多签状态尚不能完整迁移"));
     assert!(crate::guard::runtime_policy::check_candidate_runtime(
@@ -1296,6 +1301,7 @@ fn candidate_runtime_interface_rules_are_enforced() {
         &BTreeMap::new(),
         b"invalid WASM",
         None,
+        false,
     )
     .is_err());
 }
@@ -1580,6 +1586,173 @@ fn normal_import_uses_only_its_verified_execution_result() {
     let result = rt.block_on(guard.import_block(p)).unwrap();
     assert!(matches!(result, ImportResult::Imported(_)));
     assert_eq!(*changes.lock().unwrap(), expected);
+}
+
+#[test]
+#[ignore = "requires explicitly supplied WASM_FILE"]
+fn private_registration_import_accepts_unnamed_representative_in_both_paths() {
+    use crate::guard::cid_lifecycle::{check_full_state, storage_key, GenesisReference, Namespace};
+    use crate::guard::runtime_policy::anonymous_probe::{Fixture, TIMESTAMP};
+    use codec::DecodeAll;
+
+    let code = runtime::WASM_BINARY.expect("the requested registration WASM is required");
+    crate::guard::runtime_policy::check_candidate_runtime(
+        &sp_state_machine::new_in_mem::<BlakeTwo256>(),
+        sp_core::H256::zero(),
+        &BTreeMap::new(),
+        code,
+        None,
+        true,
+    )
+    .expect("the same WASM must pass all four anonymous name probes");
+
+    let fixture = Fixture::new();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let mut config = test_config(rt.handle().clone());
+    let storage = config
+        .chain_spec
+        .as_storage_builder()
+        .build_storage()
+        .unwrap();
+    let mut ext = sp_state_machine::BasicExternalities::new(storage);
+    ext.execute_with(|| fixture.seed(true));
+    let storage = ext.into_storages();
+    let parent_state = storage.top.clone();
+    let parent_keys: Vec<_> = parent_state.keys().cloned().collect();
+    let reference =
+        GenesisReference::from_genesis(&parent_keys, |key| parent_state.get(key).cloned()).unwrap();
+    config.chain_spec.set_storage(storage);
+    let sc_service::PartialComponents {
+        client,
+        backend,
+        task_manager: _task_manager,
+        ..
+    } = node::service::testing::new_partial_for_test(&config).unwrap();
+    let genesis_hash = client.info().genesis_hash;
+    let version = client.runtime_api().version(genesis_hash).unwrap();
+    let identity =
+        crate::guard::testing::TestGenesisIdentity::from_chain_spec(config.chain_spec.as_ref())
+            .unwrap();
+    let genesis =
+        crate::guard::testing::TestGenesisIdentity::genesis_state(config.chain_spec.as_ref());
+    let imported = Arc::new(AtomicUsize::new(0));
+    let guard = NodeGuard::new_for_test(
+        CountingImport {
+            imports: imported.clone(),
+        },
+        client.clone(),
+        backend.clone(),
+        identity,
+        genesis.clone(),
+    );
+    let guard =
+        crate::constitution::guard::ConstitutionGuard::new(guard, client.clone(), backend, genesis);
+
+    for test in fixture.registrations(genesis_hash) {
+        let extrinsic = runtime::Transaction::build_pq_signed_extrinsic(
+            test.call,
+            genesis_hash,
+            0,
+            version.spec_version,
+            version.transaction_version,
+            &test.seed,
+            true,
+        );
+        let params = block_with_user_extrinsic(&client, TIMESTAMP, extrinsic.into());
+        let StateAction::ApplyChanges(StorageChanges::Changes(changes)) = &params.state_action
+        else {
+            panic!("registration must execute in the test block");
+        };
+        let key = storage_key::institution(Namespace::Private, &test.cid);
+        let record = changes
+            .main_storage_changes
+            .iter()
+            .find(|(entry, _)| entry == &key)
+            .and_then(|(_, value)| value.as_deref())
+            .expect("the signed registration must succeed");
+        let institution =
+            entitybase::InstitutionInfo::<u32, Vec<u8>, Vec<u8>>::decode_all(&mut &record[..])
+                .unwrap();
+        let legal = institution.legal_representative.unwrap();
+        assert_eq!(legal.person_cid, test.representative.as_slice());
+        assert!(legal.family_name.is_empty() && legal.given_name.is_empty());
+        let mut post_state = parent_state.clone();
+        for (key, value) in &changes.main_storage_changes {
+            if let Some(value) = value {
+                post_state.insert(key.clone(), value.clone());
+            } else {
+                post_state.remove(key);
+            }
+        }
+        let keys: Vec<_> = post_state.keys().cloned().collect();
+        check_full_state(&keys, |key| post_state.get(key).cloned(), &reference).unwrap();
+        let result = rt.block_on(guard.import_block(params)).unwrap();
+        assert_eq!(
+            result,
+            ImportResult::AlreadyInChain,
+            "the guard must delegate the verified block"
+        );
+    }
+    assert_eq!(imported.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn anonymous_registration_probe_rejects_identity_written_by_candidate() {
+    use crate::guard::runtime_policy::anonymous_probe::check_anonymous_identity;
+    use runtime::Runtime;
+
+    let cid = voteengine::types::CidNumber::truncate_from(b"anonymous-fixture".to_vec());
+    let identity_keys = [
+        identity::RealNameIdentityByCid::<Runtime>::hashed_key_for(&cid),
+        identity::VotingIdentityByCid::<Runtime>::hashed_key_for(&cid),
+        identity::CandidateIdentityByCid::<Runtime>::hashed_key_for(&cid),
+    ];
+    assert!(check_anonymous_identity(&mut Default::default(), &cid).is_ok());
+    for key in identity_keys {
+        let mut overlay = sp_state_machine::OverlayedChanges::default();
+        overlay.set_storage(key, Some(vec![1]));
+        assert!(matches!(
+            check_anonymous_identity(&mut overlay, &cid),
+            Err(GuardFailure::Violation(_))
+        ));
+    }
+}
+
+#[test]
+#[ignore = "requires the archived Runtime with mandatory private representative names"]
+fn candidate_anonymous_registration_rejects_mandatory_private_names() {
+    use crate::guard::runtime_policy::{check_candidate_runtime, enforce_anonymous_name_policy};
+    let path = std::env::var_os("CITIZENCHAIN_PREVIOUS_WASM_FILE").expect("archived Runtime WASM");
+    let code = std::fs::read(path).expect("read archived Runtime");
+    let genesis: sp_core::H256 = "18847a5dfd263272f2e7727836fe6582f8c4463ff48609df7b96d5e4d9dd24dd"
+        .parse()
+        .unwrap();
+    assert!(!enforce_anonymous_name_policy(genesis, 1704, None));
+    assert!(!enforce_anonymous_name_policy(genesis, 1705, Some(&code)));
+    assert!(enforce_anonymous_name_policy(genesis, 1705, None));
+    assert!(enforce_anonymous_name_policy(
+        genesis,
+        1705,
+        Some(b"other snapshot code")
+    ));
+    assert!(!enforce_anonymous_name_policy(
+        sp_core::H256::zero(),
+        1705,
+        None
+    ));
+    let result = check_candidate_runtime(
+        &sp_state_machine::new_in_mem::<BlakeTwo256>(),
+        sp_core::H256::zero(),
+        &BTreeMap::new(),
+        &code,
+        None,
+        true,
+    );
+    assert!(
+        matches!(&result, Err(GuardFailure::Violation(reason))
+        if reason.contains("私权自主注册")),
+        "candidate with mandatory names must be rejected after anonymous occupancy: {result:?}"
+    );
 }
 
 #[test]

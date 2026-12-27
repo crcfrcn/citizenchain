@@ -210,7 +210,8 @@ jobs:
         npm --prefix node/frontend run test:local-doc
         NODE="$(node -p 'process.execPath')"; export NODE
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm" SKIP_WASM_BUILD=1
-        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p onstate -p nodeon --lib
+        cargo --config config.toml test --locked --release -p node -p nodecontrol -p nodedesktop -p nodeguard -p onstate -p nodeon --lib
+        cargo --config config.toml test --locked --release -p nodeguard --lib private_registration_import -- --ignored
         cargo --config config.toml test --locked --release -p onstate --bin onstate
         cargo --config config.toml test --locked --release -p onapp --bin onapp
         cargo --config config.toml test --locked --release -p onapp-private --lib

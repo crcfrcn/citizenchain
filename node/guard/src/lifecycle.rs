@@ -399,8 +399,13 @@ fn validate_institution_record(
         return Err(crate::guard::cid_lifecycle::GuardError::InstitutionIdentityChanged);
     }
     if let Some(representative) = &record.legal_representative {
-        if representative.family_name.is_empty()
-            || representative.given_name.is_empty()
+        let family_empty = representative.family_name.is_empty();
+        let given_empty = representative.given_name.is_empty();
+        let invalid_name = match namespace {
+            Namespace::Public => family_empty || given_empty,
+            Namespace::Private => family_empty != given_empty,
+        };
+        if invalid_name
             || !std::str::from_utf8(&representative.person_cid).is_ok_and(|s| s.trim() == s)
             || !genesis::cid::number::parse_cid_number_parts_bytes(&representative.person_cid)
                 .is_ok_and(|p| {

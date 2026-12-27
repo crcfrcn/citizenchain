@@ -37,6 +37,59 @@ fn private_record() -> InstitutionRecord {
 }
 
 #[test]
+fn legal_representative_names_follow_the_institution_namespace() {
+    let cid = |seed, institution, p1| genesis::cid::generator::generate_cid_number(
+        genesis::cid::generator::GenerateCidNumberInput {
+            public_key: seed,
+            p1,
+            province_code: "GD",
+            province_name: "广东省",
+            city_code: "001",
+            city_name: "荔湾市",
+            year: 2026,
+            institution,
+        },
+    ).unwrap().into_bytes();
+    let citizen = citizen_cid_number("guard-representative-citizen");
+    let resident = cid("guard-representative-resident", "NATP", "1");
+    let invalid = || Err(GuardError::InstitutionLegalRepresentativeInvalid);
+    for (namespace, code, kind, p1) in [
+        (Namespace::Private, *b"SFGQ", "SFGQ", "1"),
+        (Namespace::Public, *b"CGOV", "CGOV", "0"),
+    ] {
+        let institution = cid("guard-representative-institution", kind, p1);
+        let mut record = InstitutionRecord { institution_code: code, ..private_record() };
+        assert_eq!(validate_institution_record(namespace, &institution, &record), Ok(()));
+        for (family, given, valid) in [
+            (&b"Family"[..], &b"Given"[..], true),
+            (&[][..], &[][..], namespace == Namespace::Private),
+            (&b"Family"[..], &[][..], false),
+            (&[][..], &b"Given"[..], false),
+        ] {
+            record.legal_representative = Some(entitybase::LegalRepresentative {
+                family_name: family.to_vec(),
+                given_name: given.to_vec(),
+                person_cid: citizen.clone(),
+            });
+            assert_eq!(validate_institution_record(namespace, &institution, &record),
+                if valid { Ok(()) } else { invalid() });
+        }
+        for (person_cid, valid) in [
+            (resident.clone(), namespace == Namespace::Private),
+            (b"invalid-cid".to_vec(), false),
+        ] {
+            record.legal_representative = Some(entitybase::LegalRepresentative {
+                family_name: b"Family".to_vec(),
+                given_name: b"Given".to_vec(),
+                person_cid,
+            });
+            assert_eq!(validate_institution_record(namespace, &institution, &record),
+                if valid { Ok(()) } else { invalid() });
+        }
+    }
+}
+
+#[test]
 fn guard_accepts_same_pay_address_with_updated_indexes_and_rejects_deletion() {
     let cid = genesis::cid::generator::generate_cid_number(
         genesis::cid::generator::GenerateCidNumberInput {

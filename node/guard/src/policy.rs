@@ -24,6 +24,21 @@ use sp_state_machine::Ext;
 use crate::guard::GuardFailure;
 use std::collections::BTreeMap;
 
+// 最终块 1704 是姓、名免填规则启用前的公民链检查点。
+pub(super) fn enforce_anonymous_name_policy(
+    genesis: sp_core::H256,
+    height: u32,
+    imported_code: Option<&[u8]>,
+) -> bool {
+    const CITIZENCHAIN: &str = "18847a5dfd263272f2e7727836fe6582f8c4463ff48609df7b96d5e4d9dd24dd";
+    const FINALIZED_V17_CODE: &str =
+        "ffc8a9331953f6f7df684d6be88f56b11e15c078b0e67f3b268f141f3bc31f32";
+    height > 1704
+        && hex::encode(genesis) == CITIZENCHAIN
+        // V17 已在链上执行过，此例外只用于导入其完整状态，不能作为随后升级的候选代码。
+        && !imported_code.is_some_and(|code| hex::encode(sp_crypto_hashing::blake2_256(code)) == FINALIZED_V17_CODE)
+}
+
 const OFFBANK_PALLET: &[u8] = b"Offbank";
 
 const OFFBANK_RATE: &[u8] = b"L2FeeRateBp";
@@ -1042,6 +1057,591 @@ where
     })
 }
 
+pub(in crate::guard) mod anonymous_probe {
+    use super::{call_candidate, decode_exact, BlakeTwo256, GuardFailure, OverlayedChanges};
+    use codec::{DecodeAll, Encode};
+    use entitybase::{
+        accounts::RegisteredInstitution,
+        institution_name::{IndexProgress, TradeArea, TradeName},
+        registration::{
+            InitialInstitutionRoles, NewInstitutionRegistration, RegistrationPayment,
+            RegistrationPaymentIntent,
+        },
+        roles::ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER,
+        InstitutionAssignment, InstitutionAssignmentSource, InstitutionAssignmentStatus,
+        InstitutionRole, InstitutionRoleStatus, LegalRepresentative,
+    };
+    use genesis::accounts::{AccountKind, RESERVED_NAME_PAY};
+    use runtime::{
+        mldsa,
+        self_registration_contract::{
+            approval_message, approval_payload, Administrator, RegistrationOf,
+        },
+        AccountId, Runtime, RuntimeCall, Transaction,
+    };
+    use sp_core::{traits::RuntimeCode, H256};
+    use sp_runtime::{traits::Header, MultiAddress};
+    use sp_state_machine::{BasicExternalities, InMemoryBackend};
+    use voteengine::types::CidNumber;
+
+    pub(in crate::guard) const TIMESTAMP: u64 = 1_782_950_406_000;
+    const EXPIRES_AT: u64 = TIMESTAMP / 1000 + 60;
+    const FEDERAL: &str = genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
+    const OFFICER_SEED: [u8; 32] = [0x52; 32];
+    const ADMIN_SEEDS: [[u8; 32]; 5] = [[0x53; 32], [0x54; 32], [0x55; 32], [0x56; 32], [0x57; 32]];
+
+    fn account(seed: &[u8; 32]) -> AccountId {
+        AccountId::new(mldsa::account_id(&mldsa::public_key(seed)))
+    }
+
+    fn sign(seed: &[u8; 32], message: &[u8]) -> Vec<u8> {
+        let (public, signature) =
+            mldsa::sign_with_public(seed, message).expect("fixed probe signing input");
+        mldsa::encode_pq_signature(&public, &signature)
+    }
+
+    fn cid(seed: &str, institution: &str) -> CidNumber {
+        genesis::cid::generator::generate_cid_number(
+            genesis::cid::generator::GenerateCidNumberInput {
+                public_key: seed,
+                p1: "1",
+                province_code: "GD",
+                province_name: "广东省",
+                city_code: "001",
+                city_name: "荔湾市",
+                year: 2026,
+                institution,
+            },
+        )
+        .expect("valid probe CID")
+        .into_bytes()
+        .try_into()
+        .expect("bounded probe CID")
+    }
+
+    fn pay_account(cid_number: &[u8]) -> [u8; 32] {
+        AccountKind::InstitutionPay { cid_number }.derive(genesis::core_const::CC58_FORMAT)
+    }
+
+    struct Person {
+        cid: CidNumber,
+        seeds: [[u8; 32]; 3],
+    }
+
+    impl Person {
+        fn accounts(&self) -> [AccountId; 3] {
+            self.seeds.each_ref().map(account)
+        }
+
+        fn occupy_call(&self, genesis_hash: H256) -> RuntimeCall {
+            let accounts = self.accounts();
+            let payload = identity::CidOccupyAuthorization {
+                genesis_hash,
+                cid_number: self.cid.clone(),
+                accounts: accounts.clone(),
+                add_backups: false,
+                expires_at: EXPIRES_AT,
+            }
+            .encode();
+            let message =
+                genesis::sign::signing_message(genesis::sign::OP_SIGN_CID_OCCUPY, &payload);
+            let signatures: [identity::pallet::SignatureOf<Runtime>; 2] =
+                [&self.seeds[1], &self.seeds[2]]
+                    .map(|seed| sign(seed, &message).try_into().unwrap());
+            let [_, first, second] = accounts;
+            call(10, 5, (&self.cid, [first, second], EXPIRES_AT, signatures))
+        }
+    }
+
+    pub(in crate::guard) struct RegistrationCall {
+        pub(in crate::guard) cid: CidNumber,
+        pub(in crate::guard) representative: CidNumber,
+        pub(in crate::guard) call: RuntimeCall,
+        pub(in crate::guard) seed: [u8; 32],
+    }
+
+    pub(in crate::guard) struct Fixture {
+        resident: Person,
+        citizen: Person,
+        officer_cid: CidNumber,
+        administrators: [CidNumber; 5],
+    }
+
+    fn call(pallet: u8, index: u8, args: impl Encode) -> RuntimeCall {
+        RuntimeCall::decode_all(&mut &(pallet, index, args).encode()[..])
+            .expect("existing probe call ABI")
+    }
+
+    impl Fixture {
+        pub(in crate::guard) fn new() -> Self {
+            Self {
+                resident: Person {
+                    cid: cid("anonymous-resident-probe", "NATP"),
+                    seeds: [[0x51; 32], [0x58; 32], [0x59; 32]],
+                },
+                citizen: Person {
+                    cid: cid("anonymous-citizen-probe", "CTZN"),
+                    seeds: [[0x60; 32], [0x61; 32], [0x62; 32]],
+                },
+                officer_cid: cid("anonymous-officer-probe", "CTZN"),
+                administrators: core::array::from_fn(|index| {
+                    cid(&format!("anonymous-admin-probe-{index}"), "NATP")
+                }),
+            }
+        }
+
+        pub(in crate::guard) fn seed(&self, bind_representatives: bool) {
+            let city = genesis::cid::official::city_registry_cid(b"GD001").unwrap();
+            for (registry, code) in [
+                (FEDERAL, genesis::cid::code::FRG),
+                (city.as_str(), *b"CREG"),
+            ] {
+                let registry: CidNumber = registry.as_bytes().to_vec().try_into().unwrap();
+                if !publicentity::Institutions::<Runtime>::contains_key(&registry) {
+                    let name = || b"Isolated Registry".to_vec().try_into().unwrap();
+                    publicentity::Institutions::<Runtime>::insert(
+                        &registry,
+                        publicentity::InstitutionInfoOf::<Runtime> {
+                            full_name: name(),
+                            short_name: name(),
+                            full_name_zh: name(),
+                            short_name_zh: name(),
+                            full_name_en: name(),
+                            short_name_en: name(),
+                            town_code: Default::default(),
+                            legal_representative: None,
+                            institution_code: code,
+                            created_at: 0,
+                        },
+                    );
+                }
+                let name = publicentity::AccountNameOf::<Runtime>::truncate_from(
+                    RESERVED_NAME_PAY.to_vec(),
+                );
+                if !publicentity::InstitutionAccounts::<Runtime>::contains_key(&registry, &name) {
+                    let account_id = AccountId::new(pay_account(&registry));
+                    publicentity::InstitutionAccounts::<Runtime>::insert(
+                        &registry,
+                        &name,
+                        publicentity::InstitutionAccountInfoOf::<Runtime> {
+                            account_id: account_id.clone(),
+                            initial_balance: 0,
+                            created_at: 0,
+                        },
+                    );
+                    publicentity::AccountRegisteredCid::<Runtime>::insert(
+                        account_id,
+                        RegisteredInstitution {
+                            cid_number: registry,
+                            account_name: name,
+                        },
+                    );
+                }
+            }
+
+            let federal: CidNumber = FEDERAL.as_bytes().to_vec().try_into().unwrap();
+            let role = publicentity::RoleCodeOf::truncate_from(
+                ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER.to_vec(),
+            );
+            if !publicentity::InstitutionRoles::<Runtime>::contains_key(&federal, &role) {
+                publicentity::InstitutionRoles::<Runtime>::insert(
+                    &federal,
+                    &role,
+                    InstitutionRole {
+                        cid_number: federal.clone(),
+                        role_code: role.clone(),
+                        role_name: b"Registry Commissioner".to_vec().try_into().unwrap(),
+                        term_required: false,
+                        role_status: InstitutionRoleStatus::Active,
+                        seats: 8,
+                    },
+                );
+            }
+            let bind = |cid: &CidNumber, wallet: &AccountId| {
+                identity::CidRegistry::<Runtime>::insert(
+                    cid,
+                    identity::CidRecord {
+                        registrar_cid_number: federal.clone(),
+                        commitment: [0; 32],
+                        residence_province_code: Default::default(),
+                        residence_city_code: Default::default(),
+                        status: identity::CidRecordStatus::Active,
+                        registered_at: 0u32,
+                        revoked_at: None,
+                    },
+                );
+                identity::AccountIdByCid::<Runtime>::insert(cid, wallet);
+                identity::CidByAccountId::<Runtime>::insert(wallet, cid);
+            };
+            if bind_representatives {
+                bind(&self.resident.cid, &account(&self.resident.seeds[0]));
+                bind(&self.citizen.cid, &account(&self.citizen.seeds[0]));
+            }
+            bind(&self.officer_cid, &account(&OFFICER_SEED));
+            for (cid, seed) in self.administrators.iter().zip(&ADMIN_SEEDS) {
+                bind(cid, &account(seed));
+            }
+            identity::VotingIdentityByCid::<Runtime>::insert(
+                &self.officer_cid,
+                identity::VotingIdentity {
+                    passport_valid_from: 19700101,
+                    passport_valid_until: 29991231,
+                    citizen_status: identity::CitizenStatus::Normal,
+                    residence_province_code: Default::default(),
+                    residence_city_code: Default::default(),
+                    residence_town_code: Default::default(),
+                    updated_at: 0,
+                },
+            );
+            identity::CandidateIdentityByCid::<Runtime>::insert(
+                &self.officer_cid,
+                identity::CandidateIdentity {
+                    birth_province_code: Default::default(),
+                    birth_city_code: Default::default(),
+                    birth_town_code: Default::default(),
+                    family_name: b"Registry".to_vec().try_into().unwrap(),
+                    given_name: b"Officer".to_vec().try_into().unwrap(),
+                    citizen_sex: identity::CitizenSex::Male,
+                    birth_date: 20000101,
+                    updated_at: 0,
+                },
+            );
+            publicentity::InstitutionRoleAssignments::<Runtime>::mutate(&federal, &role, |rows| {
+                rows.try_push(InstitutionAssignment {
+                    cid_number: federal.clone(),
+                    person_cid: self.officer_cid.clone(),
+                    role_code: role.clone(),
+                    term_start: 0,
+                    term_end: 0,
+                    assignment_source: InstitutionAssignmentSource::Genesis,
+                    assignment_source_ref: Default::default(),
+                    assignment_status: InstitutionAssignmentStatus::Active,
+                })
+                .unwrap();
+            });
+            let ready = IndexProgress::<CidNumber> {
+                cursor: None,
+                ready: true,
+            };
+            publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
+            sp_io::storage::set(
+                &nodedesktop::storage::prefix(b"PrivateEntity", b"InstitutionNameIndex"),
+                &ready.encode(),
+            );
+            for seed in [
+                &self.resident.seeds[0],
+                &self.citizen.seeds[0],
+                &OFFICER_SEED,
+            ] {
+                runtime::Balances::force_set_balance(
+                    runtime::RuntimeOrigin::root(),
+                    MultiAddress::Id(account(seed)),
+                    1_000_000_000_000,
+                )
+                .unwrap();
+            }
+        }
+
+        pub(in crate::guard) fn registrations(&self, genesis_hash: H256) -> [RegistrationCall; 2] {
+            let self_cid = cid("anonymous-self-registration-probe", "SFLP");
+            let city = genesis::cid::official::city_registry_cid(b"GD001").unwrap();
+            let trade = TradeName::unregistered(TradeArea::City, b"GuardSelfRegistration").unwrap();
+            let payer = account(&self.resident.seeds[0]);
+            let mut registration = RegistrationOf::<Runtime> {
+                names: trade
+                    .full_names(&self_cid)
+                    .unwrap()
+                    .map(|name| name.try_into().unwrap()),
+                parent_cid: None,
+                representative: LegalRepresentative {
+                    family_name: Default::default(),
+                    given_name: Default::default(),
+                    person_cid: self.resident.cid.clone(),
+                },
+                expires_at: EXPIRES_AT,
+                administrators: self.administrators[..2]
+                    .iter()
+                    .zip(&ADMIN_SEEDS)
+                    .map(|(cid, seed)| Administrator {
+                        cid: cid.clone(),
+                        wallet: account(seed),
+                        signature: Default::default(),
+                    })
+                    .collect::<Vec<_>>()
+                    .try_into()
+                    .unwrap(),
+                recipient: pay_account(city.as_bytes()),
+                trade_name: Some(trade),
+            };
+            let payload = approval_payload(&genesis_hash, &self_cid, &payer, &registration);
+            for (index, (admin, seed)) in registration
+                .administrators
+                .iter_mut()
+                .zip(&ADMIN_SEEDS)
+                .enumerate()
+            {
+                admin.signature = sign(seed, &approval_message(&payload, index as u32))
+                    .try_into()
+                    .unwrap();
+            }
+            let self_call = call(31, 7, (&self_cid, registration));
+
+            let registry_cid = cid("anonymous-registry-registration-probe", "SFLP");
+            let trade =
+                TradeName::unregistered(TradeArea::City, b"GuardRegistryRegistration").unwrap();
+            let recipient = pay_account(FEDERAL.as_bytes());
+            let payer = account(&self.citizen.seeds[0]);
+            let officer = account(&OFFICER_SEED);
+            let mut registration = NewInstitutionRegistration {
+                names: trade.full_names(&registry_cid).unwrap(),
+                town_code: Vec::new(),
+                parent_cid: None,
+                trade_name: Some(trade),
+                representative: LegalRepresentative {
+                    family_name: Vec::new(),
+                    given_name: Vec::new(),
+                    person_cid: self.citizen.cid.to_vec(),
+                },
+                initial: InitialInstitutionRoles {
+                    system_administrators: self.administrators[..2]
+                        .iter()
+                        .map(|cid| cid.to_vec())
+                        .collect(),
+                    account_administrators: self.administrators[2..]
+                        .iter()
+                        .map(|cid| cid.to_vec())
+                        .collect(),
+                    roles: Vec::new(),
+                },
+                payment: None,
+            };
+            let role = ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER;
+            let (_, payload) = RegistrationPaymentIntent {
+                genesis: genesis_hash.as_ref(),
+                registrar_wallet: officer.as_ref(),
+                cid: core::str::from_utf8(&registry_cid).unwrap(),
+                registrar: FEDERAL,
+                role,
+                registration: &registration,
+                wallet: payer.as_ref(),
+                recipient: &recipient,
+                private: true,
+                expires_at: EXPIRES_AT,
+            }
+            .payload()
+            .unwrap();
+            let message =
+                genesis::sign::signing_message(genesis::sign::OP_SIGN_ONSTATE_CONFIRM, &payload);
+            registration.payment = Some(RegistrationPayment {
+                wallet: *payer.as_ref(),
+                recipient,
+                expires_at: EXPIRES_AT,
+                signature: sign(&self.citizen.seeds[0], &message).try_into().unwrap(),
+            });
+            let registry_call = call(
+                31,
+                0,
+                (&registry_cid, registration, FEDERAL.as_bytes(), role),
+            );
+            [
+                RegistrationCall {
+                    cid: self_cid,
+                    representative: self.resident.cid.clone(),
+                    call: self_call,
+                    seed: self.resident.seeds[0],
+                },
+                RegistrationCall {
+                    cid: registry_cid,
+                    representative: self.citizen.cid.clone(),
+                    call: registry_call,
+                    seed: OFFICER_SEED,
+                },
+            ]
+        }
+    }
+
+    fn verify_person(
+        overlay: &mut OverlayedChanges<BlakeTwo256>,
+        person: &Person,
+    ) -> Result<(), GuardFailure> {
+        let cid = &person.cid;
+        let [main, first, second] = person.accounts();
+        let active = overlay
+            .storage(&identity::CidRegistry::<Runtime>::hashed_key_for(cid))
+            .flatten()
+            .and_then(|raw| identity::CidRecord::<u32>::decode_all(&mut &raw[..]).ok())
+            .is_some_and(|record| {
+                record.status == identity::CidRecordStatus::Active && record.revoked_at.is_none()
+            });
+        let main_matches = overlay
+            .storage(&identity::AccountIdByCid::<Runtime>::hashed_key_for(cid))
+            .flatten()
+            == Some(main.encode().as_slice());
+        let backups_match = overlay
+            .storage(&identity::BackupAccountsByCid::<Runtime>::hashed_key_for(
+                cid,
+            ))
+            .flatten()
+            == Some([&first, &second].encode().as_slice());
+        let reverse_matches = [&main, &first, &second].into_iter().all(|wallet| {
+            overlay
+                .storage(&identity::CidByAccountId::<Runtime>::hashed_key_for(wallet))
+                .flatten()
+                == Some(cid.encode().as_slice())
+        });
+        if !(active && main_matches && backups_match && reverse_matches) {
+            return Err(GuardFailure::Violation(
+                "候选 Runtime 改变匿名 CID 或钱包绑定".into(),
+            ));
+        }
+        check_anonymous_identity(overlay, cid)
+    }
+
+    pub(in crate::guard) fn check_anonymous_identity(
+        overlay: &mut OverlayedChanges<BlakeTwo256>,
+        cid: &CidNumber,
+    ) -> Result<(), GuardFailure> {
+        let identity_keys = [
+            identity::RealNameIdentityByCid::<Runtime>::hashed_key_for(cid),
+            identity::VotingIdentityByCid::<Runtime>::hashed_key_for(cid),
+            identity::CandidateIdentityByCid::<Runtime>::hashed_key_for(cid),
+        ];
+        if identity_keys
+            .iter()
+            .any(|key| overlay.storage(key).flatten().is_some())
+        {
+            return Err(GuardFailure::Violation(
+                "候选 Runtime 强制写入匿名人员的实名、投票或竞选资料".into(),
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_anonymous_registration(
+        executor: &sc_executor::WasmExecutor<sp_io::SubstrateHostFunctions>,
+        code: &RuntimeCode<'_>,
+        version: &sc_executor::RuntimeVersion,
+    ) -> Result<(), GuardFailure> {
+        // 隔离内存不读取父块账户，也不提交写入。使用固定测试创世签名域和候选的交易版本。
+        let fixture = Fixture::new();
+        let genesis = H256::repeat_byte(0xa7);
+        let mut ext = BasicExternalities::new_empty();
+        ext.execute_with(|| {
+            fixture.seed(false);
+            frame_system::BlockHash::<Runtime>::insert(0u32, genesis);
+            frame_system::LastRuntimeUpgrade::<Runtime>::put(
+                frame_system::LastRuntimeUpgradeInfo::from(version.clone()),
+            );
+        });
+        let backend: InMemoryBackend<BlakeTwo256> =
+            (ext.into_storages(), version.state_version()).into();
+        let mut overlay = OverlayedChanges::default();
+        let header = runtime::opaque::Header::new(
+            1,
+            H256::zero(),
+            H256::zero(),
+            genesis,
+            Default::default(),
+        );
+        call_candidate(
+            &backend,
+            &mut overlay,
+            executor,
+            code,
+            genesis,
+            "Core_initialize_block",
+            &header.encode(),
+        )?;
+
+        let apply = |overlay: &mut OverlayedChanges<BlakeTwo256>, label, bytes: Vec<u8>| {
+            let result = call_candidate(
+                &backend,
+                overlay,
+                executor,
+                code,
+                genesis,
+                "BlockBuilder_apply_extrinsic",
+                &bytes,
+            )?;
+            match decode_exact::<sp_runtime::ApplyExtrinsicResult>(&result, "匿名保护校验交易回执")
+                .map_err(GuardFailure::Violation)?
+            {
+                Ok(Ok(())) => Ok(()),
+                failure => Err(GuardFailure::Violation(format!(
+                    "候选 Runtime 不接受无需姓名或实名的{label}（{failure:?}）"
+                ))),
+            }
+        };
+        let signed = |call, nonce, seed: &[u8; 32], first| {
+            Transaction::build_pq_signed_extrinsic(
+                call,
+                genesis,
+                nonce,
+                version.spec_version,
+                version.transaction_version,
+                seed,
+                first,
+            )
+            .encode()
+        };
+        let timestamp: runtime::UncheckedExtrinsic =
+            sp_runtime::generic::UncheckedExtrinsic::new_bare(RuntimeCall::Timestamp(
+                runtime::TimestampCall::set { now: TIMESTAMP },
+            ))
+            .into();
+        apply(&mut overlay, "校验时间戳", timestamp.encode())?;
+        for (person, name) in [
+            (&fixture.resident, "匿名居民占号"),
+            (&fixture.citizen, "匿名公民占号"),
+        ] {
+            apply(
+                &mut overlay,
+                name,
+                signed(person.occupy_call(genesis), 0, &person.seeds[0], true),
+            )?;
+            verify_person(&mut overlay, person)?;
+        }
+        let [self_registration, registry_registration] = fixture.registrations(genesis);
+        for (test, nonce, first, name) in [
+            (self_registration, 1, false, "私权自主注册"),
+            (registry_registration, 0, true, "注册局私权登记"),
+        ] {
+            apply(
+                &mut overlay,
+                name,
+                signed(test.call, nonce, &test.seed, first),
+            )?;
+            let key = crate::guard::cid_lifecycle::storage_key::institution(
+                crate::guard::cid_lifecycle::Namespace::Private,
+                &test.cid,
+            );
+            let legal = overlay
+                .storage(&key)
+                .flatten()
+                .and_then(|raw| {
+                    entitybase::InstitutionInfo::<u32, Vec<u8>, Vec<u8>>::decode_all(&mut &raw[..])
+                        .ok()
+                })
+                .and_then(|record| record.legal_representative);
+            if !legal.is_some_and(|legal| {
+                legal.person_cid == test.representative.as_slice()
+                    && legal.family_name.is_empty()
+                    && legal.given_name.is_empty()
+            }) {
+                return Err(GuardFailure::Violation(format!(
+                    "候选 Runtime 改变{name}的无姓名登记结果"
+                )));
+            }
+            verify_person(&mut overlay, &fixture.resident)?;
+            verify_person(&mut overlay, &fixture.citizen)?;
+            for cid in &fixture.administrators {
+                check_anonymous_identity(&mut overlay, cid)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 fn has_personal_operations(metadata: &RuntimeMetadata) -> bool {
     macro_rules! has_storage {
         ($metadata:expr) => {
@@ -1061,13 +1661,14 @@ fn has_personal_operations(metadata: &RuntimeMetadata) -> bool {
     }
 }
 
-/// 只检查候选 runtime 的接口策略，不执行合成业务交易。 / Only check the interface strategy of candidate runtime and do not execute synthetic business transactions.
+/// 验证候选 Runtime 的接口与已启用的强制规则。
 pub(crate) fn check_candidate_runtime<B>(
     backend: &B,
     parent_hash: sp_core::H256,
     post_delta: &BTreeMap<Vec<u8>, Option<Vec<u8>>>,
     candidate_code: &[u8],
     parent_metadata: Option<&[u8]>,
+    check_anonymous_names: bool,
 ) -> Result<(), GuardFailure>
 where
     B: Backend<BlakeTwo256>,
@@ -1164,6 +1765,9 @@ where
         }
     }
 
+    if check_anonymous_names {
+        anonymous_probe::check_anonymous_registration(&executor, &runtime_code, &version)?;
+    }
     Ok(())
 }
 

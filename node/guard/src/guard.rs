@@ -889,6 +889,9 @@ impl<I> NodeGuard<I> {
             &BTreeMap::new(),
             code,
             None,
+            crate::guard::runtime_policy::enforce_anonymous_name_policy(
+                self.expected_hash, *params.header.number(), Some(code),
+            ),
         )
         .map_err(|reason| reason.to_string())?;
         Ok(())
@@ -1306,6 +1309,9 @@ impl<I> NodeGuard<I> {
                     &raw_post_delta,
                     &candidate_code,
                     Some(parent_metadata.as_slice()),
+                    crate::guard::runtime_policy::enforce_anonymous_name_policy(
+                        self.expected_hash, *params.header.number(), None,
+                    ),
                 ) {
                     log::error!(
                         target: "node-guard",
