@@ -23,7 +23,7 @@ pub fn fetch_balance(account_id: &str) -> Result<Option<u128>, String> {
 }
 
 /// 查询指定 finalized 块上的账户总余额；机构及人员钱包共用此口径。 / Query the total account balance on the specified finalized block; institutions and personnel wallets share this caliber.
-pub(crate) fn fetch_balance_at(
+pub fn fetch_balance_at(
     account_id: &str,
     block_hash: Option<&str>,
 ) -> Result<Option<u128>, String> {

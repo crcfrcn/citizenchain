@@ -12,7 +12,7 @@ import { AccountManageSection, InstitutionFundsPanel } from "../../../node/front
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
 import { request } from '../../../node/frontend/on/http';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
-import { cidTheme, notice } from '../../../node/frontend/on/controls';
+import { cidTheme, notice, PlatformBrand } from '../../../node/frontend/on/controls';
 import { DirectoryCard, WORKSPACE_INSET } from '../../src/frontend/cards';
 
 // 私权机构本机构工作台。 / The workbench of the private power institution.
@@ -164,7 +164,7 @@ function PrivateLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) 
   const { logout } = useAuthContext();
   const acceptLogin = useAdminLoginSession();
   const { busy, register } = usePasskeyRegistration();
-  if (!auth) return <LoginPage title="私权机构" actions={<a href="/register">注册</a>}>
+  if (!auth) return <LoginPage brand={<PlatformBrand platform="链上应用平台" moduleName="私权机构" />} actions={<a href="/register">注册</a>}>
     <LoginView<AdminIdentifyResult> request={request} onAdminLogin={acceptLogin} report={notice}
       renderCandidateCid={cid => <IdentityCidText value={cid} />}
       preferredInstitutionCid={new URLSearchParams(window.location.search).get("institutionCid") ?? undefined} />
@@ -180,10 +180,10 @@ function PrivateLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) 
   }}>
     <header style={{
       display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap',
-      gap: 12, padding: '12px clamp(12px, 3vw, 32px)', color: 'white', background: 'rgba(13,148,136,0.7)',
+      boxSizing: 'border-box', minHeight: 72, gap: 12, padding: '6px clamp(12px, 4vw, 32px)', color: 'white', background: 'rgba(13,148,136,0.7)',
     }}>
-      <h1 style={{ margin: 0, fontSize: 24 }}>私权机构</h1>
-      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      <PlatformBrand platform="链上应用平台" moduleName="私权机构" />
+      <div className="citizen-platform-header-actions">
         <span style={{
           display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 14, fontWeight: 500,
           padding: '6px 16px', background: 'rgba(255,255,255,0.12)',

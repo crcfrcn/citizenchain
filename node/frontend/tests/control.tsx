@@ -1029,6 +1029,13 @@ it('工作台启动失败在入口显示原因并允许再次打开',async()=>{
 // 色值金标验证真实桌面样式，避免品牌图片与容器透明边缘出现异色。
 const { onstate, onstateReserve, ...onappIcons } = iconPalette;
 
+it('四个治理模块图形的尺寸符合金标', () => {
+  const markSize = '.onstate-module-mark.onstate-reserve-bank-icon,\n.onstate-module-mark.onstate-reserve-committee-icon {';
+  expect(onstate.bankMarkSize).toBe(onstate.committeeMarkSize);
+  expect(desktopStyles).toContain(markSize + '\n  width: ' + onstate.committeeMarkSize + 'px;\n  height: ' + onstate.committeeMarkSize + 'px;');
+  expect(desktopStyles).toContain('.onstate-reserve-bank-icon,\n.onstate-courtyard-icon {\n  transform: scaleX(' + onstate.horizontalScale + ');');
+});
+
 it('链上中国以白色显示图形和名称，模块底板色符合金标', () => {
   expect(desktopStyles).toContain(`.onstate-modules .onapp-open {
   color: ${onstate.foreground};`);

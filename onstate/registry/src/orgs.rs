@@ -2363,9 +2363,18 @@ pub(crate) mod registration {
             let ctx = require_registration_permission(&state, &headers).await?;
             if query.check_trade_name {
                 entitybase::institution_name::normalize_trade_name(query.full_name.as_bytes()).map_err(registration_error)?;
-                let view = FinalizedChainView::connect().await.map_err(chain_read_error)?;
+                let lookup_error = |error: String| {
+                    tracing::warn!(%error, "registry trade name lookup failed");
+                    let message = if error == "当前链上版本尚不支持商号查询" {
+                        error.as_str()
+                    } else {
+                        "商号查询失败，请稍后重试"
+                    };
+                    api_error(StatusCode::BAD_GATEWAY, 5002, message)
+                };
+                let view = FinalizedChainView::connect().await.map_err(lookup_error)?;
                 let proof = nodeon::chain_runtime::registered_trade_name(&view, query.full_name.as_bytes())
-                    .await.map_err(chain_read_error)?;
+                    .await.map_err(lookup_error)?;
                 let root = proof.as_ref().map(|proof| std::str::from_utf8(&proof.root))
                     .transpose().map_err(|error| chain_read_error(error.to_string()))?;
                 return Ok((root.is_some(), root.map(str::to_owned)));
@@ -2654,6 +2663,8 @@ pub(crate) mod registration {
         }
         let block_hash = view.hash();
         if let Some(trade) = &mut trade {
+            nodeon::chain_runtime::ensure_trade_area_supported(&view, trade.area)
+                .map_err(registration_error)?;
             let normalized = normalize_trade_name(&trade.name).map_err(registration_error)?;
             let protected = nodeon::chain_runtime::registered_trade_name(&view, &trade.name)
                 .await.map_err(chain_read_error)?;
@@ -2769,6 +2780,14 @@ pub(crate) mod registration {
                 return Err(api_error(StatusCode::CONFLICT, 1007, if entitybase::institution_name::public_school(&code) {
                     "本市已有同类型同名公办学校"
                 } else { "本辖区已有该类型公权机构，请按非法人分支登记并选择上级法人" }));
+            }
+        }
+        let mut assigned = std::collections::BTreeSet::from([person_cid.to_owned()]);
+        for cid in input.initial_system_administrators.iter().chain(&input.initial_account_administrators) {
+            let cid = nodeon::cid::canonical_person_search_cid(cid)
+                .ok_or_else(|| registration_error("首任管理员人员 CID 无效"))?;
+            if !assigned.insert(cid) {
+                return Err(registration_error("该人员已占用本次登记的其他席位"));
             }
         }
         let mut registration = entitybase::institution_governance::NewInstitutionRegistration {

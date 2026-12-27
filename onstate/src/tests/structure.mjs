@@ -900,16 +900,32 @@ test('桌面治理只保留公开提案读取与任职入口，写入仍通过�
  // 专用页面跟随独立工作台，Node 层仅保留业务执行和两个产品共用的浏览器能力。
  assert.ok(!existsSync(join(root,'node/frontend/on/governance.tsx')));
  assert.doesNotMatch(source('src/frontend/index.ts'),/node\/frontend\/on\/governance|ReserveGovernance/u);
- for(const owner of ['nrc','prc','prb']){
-  const view=source(owner+'/frontend/workspace.tsx');
-  assert.match(view,/WorkspaceTabs/u);
+ for(const [owner, entry] of Object.entries(layout.reserveWorkspaces)){
+  const folder=owner+'/frontend/';
+  const view=source(folder+'workspace.tsx');
+  const workbench=source(folder+'workbench.tsx');
+  const roster=source(folder+'assignments.tsx');
+  const directory=source(folder+'directory.tsx');
+  const styles=source(folder+'assignments.css');
+  assert.match(view,/function ReserveTabs/u);
+  assert.match(view,/import \{ ReserveAssignments \} from '\.\/assignments'/u);
+  assert.ok(workbench.includes(entry.proposalCardClass));
+  assert.ok(roster.includes(entry.roster.roleCode));
+  assert.match(roster,/length: roster.seats/u);
+  assert.match(styles,/grid-template-columns: repeat\(3, minmax\(0, 1fr\)\)/u);
+  assert.doesNotMatch(view+workbench+directory+roster,/查看及签署付款|下一页付款|>刷新<|PublicGovernanceWorkbench|node\/frontend\/institution/u);
+  if(entry.provincePicker){
+   const province=source(folder+'province.tsx');
+   assert.match(province,/export function ProvincePicker/u);
+   assert.match(province,/position: fixed; top: 64px; bottom: 24px;/u);
+  }
   const publicExport = owner[0].toUpperCase()+owner.slice(1)+'PublicWorkspace';
   assert.ok(view.includes('export function '+publicExport));
   assert.ok(source(routeSource(owner)).includes('"'+publicExport+'"'));
   assert.doesNotMatch(view,/HistoricalBallotWorkspace/u);
  }
  const workspace=source('src/frontend/workspace.tsx');
- assert.doesNotMatch(workspace,/使用历史票据表决|历史票据登录|原冻结岗位代码/u);
+ assert.doesNotMatch(workspace,/使用历史票据表决|历史票据登录|原冻结岗位代码|查看及签署付款|PublicGovernanceWorkbench/u);
  assert.match(workspace,/publicGovernanceView/u);
  const handlers=source('../node/on/src/governance.rs');
  assert.match(handlers,/nodemultisig::signing::governance_transfer/u);

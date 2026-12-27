@@ -1,9 +1,10 @@
 import React from 'react';
 import { message, Modal, unstableSetRender } from 'antd';
-import { createContext, createElement, useContext } from 'react';
+import { createContext, createElement, useContext, useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { IdentityCidText } from '../client/cid';
+import constitutionFlag from '../../../assets/icons/constitution.png';
 type ArgsProps = Parameters<typeof message.open>[0];
 import type { ModalFuncProps, ThemeConfig } from 'antd';
 import { ApiError, AuthExpiredError } from './http';
@@ -48,6 +49,83 @@ export default class ErrorBoundary extends React.Component<Props, State> {
     }
     return this.props.children;
   }
+}
+
+type PlatformBrandProps = {
+  platform: '链上中国平台' | '链上应用平台';
+  moduleName?: string;
+};
+
+/** 两个浏览器平台共用页头标识；模块名由当前入口提供。 */
+export function PlatformBrand({ platform, moduleName }: PlatformBrandProps) {
+  const flagCanvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const image = new Image();
+    image.onload = () => {
+      const canvas = flagCanvas.current;
+      const context = canvas?.getContext('2d');
+      if (!canvas || !context) return;
+      // 国旗中央标识的原图裁切范围。红底像素以透明度零写回。
+      context.drawImage(image, 451, 243, 322, 322, 0, 0, canvas.width, canvas.height);
+      const symbol = context.getImageData(0, 0, canvas.width, canvas.height);
+      const pixels = symbol.data;
+      for (let i = 0; i < pixels.length; i += 4) {
+        const light = Math.min(pixels[i + 1], pixels[i + 2]);
+        pixels[i + 3] = Math.max(0, Math.min(255, (light - 64) * 255 / 178));
+        pixels[i] = pixels[i + 1] = pixels[i + 2] = 255;
+      }
+      context.putImageData(symbol, 0, 0);
+    };
+    image.src = constitutionFlag;
+    return () => { image.onload = null; };
+  }, []);
+  return <div className="citizen-platform-brand" data-platform-brand>
+    <style>{`
+      .citizen-platform-brand { display: flex; align-items: center; gap: 16px; min-width: 0; color: #fff; }
+      .citizen-platform-flag {
+        display: grid; place-items: center; flex: none; width: 44px; height: 44px;
+        border-radius: 10px; border: 1px solid rgb(255 255 255 / 25%);
+        background: rgb(255 255 255 / 18%); color: #fff; font-size: 22px;
+      }
+      .citizen-platform-flag canvas { display: block; width: 1.18em; height: auto; }
+      .citizen-platform-brand-text { min-width: 0; line-height: 1.2; }
+      .citizen-platform-brand .citizen-platform-country {
+        margin: 0; color: #fff; font-size: 20px; line-height: 1.2; font-weight: 700;
+        letter-spacing: 2px; overflow-wrap: anywhere;
+      }
+      .citizen-platform-label {
+        position: relative; top: 2px;
+        display: flex; align-items: flex-start; flex-wrap: wrap; gap: 2px 7px; margin-top: 3px;
+        color: rgb(255 255 255 / 80%); font-size: 13px; letter-spacing: 2px; line-height: 1.25;
+      }
+      .citizen-platform-module {
+        max-width: 100%; padding: 2px 5px; border-radius: 999px; background: rgb(204 251 241 / 20%);
+        color: #fff; font-size: 10px; font-weight: 600; letter-spacing: 0; line-height: 1.2;
+        overflow-wrap: anywhere; transform: translateY(-2px);
+      }
+      .citizen-platform-header-actions { display: flex; align-items: center; flex: none; gap: 12px; }
+      @media (max-width: 560px) {
+        .citizen-platform-brand { gap: 8px; }
+        .citizen-platform-flag { width: 32px; height: 32px; font-size: 17px; }
+        .citizen-platform-brand .citizen-platform-country { font-size: 14px; letter-spacing: 0; }
+        .citizen-platform-label { gap: 1px 5px; font-size: 11px; letter-spacing: 0; }
+        .citizen-platform-module { padding: 2px 4px; font-size: 9px; }
+        .citizen-platform-header-actions { flex: 0 1 auto; gap: 6px; min-width: 0; }
+        .citizen-platform-header-actions > :first-child { min-width: 0; overflow-wrap: anywhere; }
+        .citizen-platform-header-actions > button { flex: none; }
+      }
+    `}</style>
+    <span className="citizen-platform-flag" data-platform-flag aria-hidden="true">
+      <canvas ref={flagCanvas} width={322} height={322} data-national-flag data-flag-source={constitutionFlag} />
+    </span>
+    <div className="citizen-platform-brand-text">
+      <h1 className="citizen-platform-country" data-platform-country>中华民族联邦共和国</h1>
+      <div className="citizen-platform-label">
+        <span data-platform-name>{platform}</span>
+        {moduleName && <span className="citizen-platform-module" data-platform-module>{moduleName}</span>}
+      </div>
+    </div>
+  </div>;
 }
 
 // 业务视图由宿主提供展示组件，节点只声明组合契约。

@@ -56,6 +56,17 @@ describe('模块前端装载与重启边界', () => {
       healthAttempts: () => healthAttempts, dispose: () => { fetcher.mockRestore(); vi.unstubAllGlobals(); vi.useRealTimers(); } };
   }
 
+  it('链上中国已登记模块的页头名称符合金标', async () => {
+    const { moduleDisplayName } = await import('../frontend/modules');
+    const expected = {
+      nrc: '国家储委会', prc: '省储委会', prb: '省储行', courtyard: '总统府',
+      registry: '注册局', legislation: '立法院', judicial: '司法院', citizenpay: '公民付',
+    };
+    for (const [id, label] of Object.entries(expected)) expect(moduleDisplayName(id)).toBe(label);
+    expect(moduleDisplayName(null)).toBeUndefined();
+    expect(moduleDisplayName('constructor')).toBeUndefined();
+  });
+
   it('模块清单 404 后合并并发重试，不重复加载已就绪的资源', async () => {
     const context = await fixture([asset('example')], { firstStatus: 404 });
     const load = (retry = false) => context.loader.loadModuleView('/api/onstate/fixture/manifest', 'example', 'Workspace', retry);
@@ -258,8 +269,11 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   const reserveCases = (JSON.parse(readFileSync(join(onstate, '../node/on/tests/capabilities.json'), 'utf8')) as CapabilityCase[])
     .filter(item => item.owner !== null);
   capabilityCases.push(...reserveCases);
-  // 实际产物的页签、发起按钮文案与顺序。表决、付款确认仍通过提案和记录触发。
+  // 实际产物的页签、发起按钮文案与顺序。表决从提案详情进入。
   const reserveTabs = ['工作台', '公民付', '账户管理', '任职管理', '岗位管理', '机构信息'];
+  const rosterPersonCid = 'CN220-CTZN2-198805200-2026';
+  const reserveLayout = JSON.parse(readFileSync(join(onstate, 'src/tests/layout.json'), 'utf8')).reserveWorkspaces as
+    Record<string, { roster: { roleCode: string; fixtureSeats: number } }>;
   const reserveActions: Record<string, readonly string[]> = {
     nrc: ['转账', '安全基金转账', '两和基金转账', '决议销毁', '决议发行', '验证密钥', '协议升级'],
     prc: ['转账', '决议销毁', '决议发行', '验证密钥', '协议升级'],
@@ -379,7 +393,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
         withLayout(React.createElement(View, { auth, capabilities, passkeyRegistered: true, cidMeta: null, setCidMeta: () => {} }))));
       expect(typeof html).toBe('string');
       if (reserveCases.some(item => item.owner === asset.id)) {
-        expect(html).toContain('导入原投票文件');
+        expect(html).not.toContain('导入原投票文件');
         expect(html).toContain('工作台操作按钮');
         const tabPositions = reserveTabs.map(title => html.indexOf('>' + title + '</button>'));
         expect(tabPositions.every(position => position >= 0)).toBe(true);
@@ -474,35 +488,39 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           switch (url.pathname) {
             case governanceBase + '/public': {
               const view = url.searchParams.get('view');
-              if (view !== 'institutions') expect(url.searchParams.get('cid')).toBe(auth.institutionCidNumber);
-              data = view === 'institutions' ? [{ cid: auth.institutionCidNumber }]
-                : view === 'proposals' ? { items: [{ proposalId: '7', displayId: '公开提案', summary: '公开摘要' }] }
-                : { meta: { proposalId: '7' }, voteRoles: ['原岗位'] };
-              break;
-            }
-            case `/api/onstate/${asset.id}/governance/proposals`: {
-              const detail = url.searchParams.get('id');
-              if (detail) {
-                data = { meta: { proposalId: detail }, frozenVoteView: {
-                  status: 0, kind: 1, stage: 1, blockNumber: '1', endBlock: '10',
-                  roles: [{ roleCode: 'DIRECTOR', cidNumber: auth.institutionCidNumber,
-                    voters: [{ personCid: auth.personCid, accountId: auth.accountId, vote: null }] }],
-                } };
-                break;
-              }
-              proposalReads++;
+              const cid = url.searchParams.get('cid');
               const cursor = url.searchParams.get('start');
-              const payment = url.searchParams.get('payment_cursor');
-              if (cursor === 'proposal-error') return new Response(JSON.stringify({ code: 1, message: '提案分页测试失败' }), { status: 503 });
-              expect(cursor).toBeOneOf([null, 'proposal-next']);
-              expect(payment).toBeOneOf([null, 'payment-next']);
-              const proposalId = cursor ? '第二页提案' : '第一页提案';
-              data = {
-                proposals: { items: [{ proposalId, displayId: proposalId, summary: '原提案摘要' }],
-                  nextStartId: cursor ? 'proposal-error' : 'proposal-next' },
-                payments: { items: [{ proposalId: payment ? '第二页付款' : '第一页付款', amountFen: '1000' }],
-                  nextCursor: payment ? null : 'payment-next' },
-              };
+              if (view === 'institutions') {
+                data = [{ cid: auth.institutionCidNumber, province: '本省' }];
+                if (asset.id !== 'nrc') (data as unknown[]).push({ cid: 'other-province', province: '另一省' });
+              } else if (view === 'proposals') {
+                expect([auth.institutionCidNumber, 'other-province']).toContain(cid);
+                if (cursor === 'proposal-error') return new Response(JSON.stringify({ code: 1, message: '提案分页测试失败' }), { status: 503 });
+                proposalReads++;
+                data = { items: [{ proposalId: cursor ? '8' : '7',
+                  displayId: cid === 'other-province' ? '另一省提案' : cursor ? '第二页提案' : '本机构提案',
+                  kindLabel: '内部表决', status: 0, statusLabel: '投票中', summary: '公开摘要',
+                  card: { actionLabel: '转账', amountFen: '1234', remark: '公开备注' } }],
+                  nextStartId: cursor ? 'proposal-error' : 'proposal-next' };
+              } else if (view === 'roster') {
+                expect([auth.institutionCidNumber, 'other-province']).toContain(cid);
+                expect(new Headers(init?.headers).has('authorization')).toBe(false);
+                const { roleCode, fixtureSeats } = reserveLayout[asset.id].roster;
+                data = { cid, roleCode, seats: fixtureSeats, termRequired: true, balanceUnavailable: false,
+                  assignments: [{
+                    personCid: rosterPersonCid, familyName: cid === 'other-province' ? '另省' : '测试', givenName: '人员',
+                    accountId: citizenPayAccount, balanceFen: '0', assignmentSourceLabel: '创世', termStart: 1, termEnd: 2,
+                  }, {
+                    personCid: 'CN951-CTZN1-539598435-2026', familyName: '另', givenName: '一位',
+                    accountId: null, balanceFen: null, assignmentSourceLabel: '决议', termStart: 0, termEnd: 0,
+                  }] };
+              } else if (view === 'institution') {
+                data = { representative: null, accounts: [{ accountName: '公民付账户', accountId: '机构账户', accountKind: 'pay' }],
+                  roles: [{ roleName: '公开岗位', roleCode: 'DIRECTOR', seats: 1, assignments: [] }] };
+              } else {
+                expect([auth.institutionCidNumber, 'other-province']).toContain(cid);
+                data = { meta: { proposalId: url.searchParams.get('id'), status: 0 }, voteRoles: ['原岗位'] };
+              }
               break;
             }
             case '/api/onstate/citizenpay/context':
@@ -546,22 +564,19 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(dom.window.localStorage.getItem(key + ':original')).not.toBeNull();
 
           const click = async (text: string) => {
-            const button = Array.from(container.querySelectorAll('button')).find(item => item.textContent === text)!;
+            const button = Array.from(container.querySelectorAll('button')).find(item => item.textContent === text || item.getAttribute('aria-label') === text)!;
             expect(button).toBeDefined();
             await React.act(async () => button.click());
           };
-          await click('第一页提案');
-          await click('下一页付款');
-          expect(container.textContent).toContain('第一页提案');
-          expect(container.textContent).toContain('第二页付款');
+          await click('查看提案 本机构提案');
+          expect(container.querySelector('[aria-label="提案列表"]')?.hasAttribute('hidden')).toBe(true);
+          expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
+          await click('← 返回');
           await click('下一页提案');
           expect(container.textContent).toContain('第二页提案');
-          expect(container.textContent).toContain('第二页付款');
-          expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('原提案摘要');
           await click('下一页提案');
           expect(container.textContent).toContain('提案分页测试失败');
           expect(container.textContent).toContain('第二页提案');
-          expect(container.textContent).toContain('第二页付款');
           expect(dom.window.localStorage.getItem(key + ':original')).not.toBeNull();
 
           // 键盘可进入机构信息，其他管理页签装配本机构的共用界面。
@@ -569,7 +584,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(selected()?.textContent).toBe('机构信息');
           expect(container.textContent).toContain('机构全称');
           for (const [title, panelHeading] of [
-            ['公民付', '公民付'], ['账户管理', '账户列表'], ['任职管理', '任职管理'], ['岗位管理', '链上岗位'],
+            ['公民付', '公民付'], ['账户管理', '账户列表'], ['任职管理', asset.id === 'prb' ? '董事列表' : '委员列表'], ['岗位管理', '链上岗位'],
           ]) {
             await React.act(async () => tabs().find(tab => tab.textContent === title)?.click());
             expect(selected()?.textContent).toBe(title);
@@ -579,7 +594,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           await React.act(async () => selected()?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
           expect(selected()?.textContent).toBe('工作台');
           expect(container.textContent).toContain('结果未知');
-          expect(proposalReads).toBe(4);
+          expect(proposalReads).toBe(2);
 
           // 独立产物可用时核对实际公民付界面；缺失或装载失败时核对降级。
           const installedPay = sharedModules.citizenpay;
@@ -683,10 +698,6 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             await click('签名提交换钥');
             expect(prepares.at(-1)).toEqual({ kind: 'grandpa', role: 'LR', input: { draft: 'fixture-draft' } });
             expect(optionsReads).toEqual(['issuance', 'upgrade']);
-          } else {
-            await click('第一页提案');
-            await click('赞成');
-            expect(prepares.at(-1)).toEqual({ kind: 'vote', role: 'DIRECTOR', input: { id: '第一页提案', approve: true } });
           }
 
           // 真实模块公开入口直接显示六项导航，浏览不携带机构凭据。
@@ -695,12 +706,75 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           fetcher.mockClear();
           await React.act(async () => root.render(React.createElement(Public)));
           expect(tabs().map(tab => tab.textContent)).toEqual(reserveTabs);
-          await click('公开提案');
+          const workbenchPanel = container.querySelector('[role="tabpanel"]:not([hidden])')!;
+          expect(workbenchPanel.textContent).not.toContain(loader.moduleDisplayName(asset.id)!);
+          const card = container.querySelector<HTMLButtonElement>('button[aria-label="查看提案 本机构提案"]')!;
+          expect(card.textContent).toContain('内部表决');
+          expect(card.textContent).toContain('12.34');
+          expect(card.textContent).toContain('公开备注');
+          const panel = container.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
+          panel.scrollTop = 46;
+          await click('查看提案 本机构提案');
           expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
+          expect(panel.scrollTop).toBe(0);
+          expect(buttons()).toHaveLength(0);
+          await click('← 返回');
+          expect(panel.scrollTop).toBe(46);
+          expect(dom.window.document.activeElement).toBe(card);
+          const oldButtons = ['刷新', '查看及签署付款', '确认付款'];
+          expect([...container.querySelectorAll('button')].some(button => oldButtons.includes(button.textContent?.replace(/\s/g, '') ?? ''))).toBe(false);
           expect(container.textContent).not.toContain('使用历史票据表决');
           expect(fetcher.mock.calls.map(([path]) => new URL(String(path), 'https://fixture.test').pathname))
-            .toEqual(Array(4).fill(governanceBase + '/public'));
+            .toEqual(Array(3).fill(governanceBase + '/public'));
           expect(fetcher.mock.calls.every(([, init]) => !new Headers(init?.headers).has('authorization'))).toBe(true);
+          for (const tab of ['公民付', '账户管理', '任职管理', '岗位管理']) {
+            await click(tab);
+            const publicPanel = container.querySelector('[role="tabpanel"]:not([hidden])')!;
+            expect(publicPanel.querySelector('button')).toBeNull();
+            if (tab === '任职管理') {
+              const cards = Array.from(publicPanel.querySelectorAll('article'));
+              const seats = reserveLayout[asset.id].roster.fixtureSeats;
+              expect(cards).toHaveLength(seats);
+              expect(publicPanel.textContent).toContain('共 ' + seats + ' 席');
+              expect(cards[0].textContent).toContain('测试人员');
+              expect(cards[0].textContent).toContain('创世');
+              expect(cards[0].textContent).toContain('1970/01/02-1970/01/03');
+              expect(cards[0].textContent).toContain('0.00');
+              expect(cards[0].textContent).toContain(encodeCc58(citizenPayAccount));
+              expect(cards[0].querySelector('[data-identity-cid]')?.getAttribute('data-identity-cid')).toBe(rosterPersonCid);
+              expect(cards[1].textContent).toContain('待写入');
+              expect(cards[1].textContent).toContain('无有效绑定');
+              expect(cards[1].textContent).toContain('账户余额—');
+              expect(cards.at(-1)?.getAttribute('aria-label')).toBe('第 ' + seats + ' 席 暂无任职');
+            }
+          }
+          await click('工作台');
+          await click(reserveActions[asset.id][0]);
+          const dialogs = dom.window.document.querySelector('[role="dialog"]');
+          expect(dialogs?.querySelector('form[aria-label="转账"]')).toBeTruthy();
+          expect(dialogs?.querySelector('[data-citizen-login-card]')).toBeNull();
+          expect(dialogs?.textContent).not.toContain('扫描签名钱包账户码');
+          await React.act(async () => (dialogs?.querySelector('button[aria-label="Close"]') as HTMLButtonElement).click());
+          if (asset.id !== 'nrc') {
+            await click('选择省级机构');
+            const trigger = container.querySelector<HTMLButtonElement>('[aria-label="选择省级机构"]')!;
+            expect(trigger.getAttribute('aria-expanded')).toBe('true');
+            await React.act(async () => trigger.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true })));
+            expect(dom.window.document.activeElement?.textContent).toBe('本省');
+            await React.act(async () => dom.window.document.activeElement?.dispatchEvent(
+              new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })));
+            expect(trigger.getAttribute('aria-expanded')).toBe('false');
+            await click('选择省级机构');
+            await click('另一省');
+            expect(trigger.textContent).toBe('另一省');
+            expect(container.textContent).toContain('另一省提案');
+            expect(container.textContent).not.toContain('本机构提案');
+            await click('任职管理');
+            expect(container.textContent).toContain('另省人员');
+            expect(container.textContent).not.toContain('测试人员');
+            expect(container.querySelectorAll('[role="tabpanel"]:not([hidden]) article')).toHaveLength(reserveLayout[asset.id].roster.fixtureSeats);
+          }
+
         } finally {
           await React.act(async () => root.unmount());
           container.remove();

@@ -85,7 +85,15 @@ pub const MAX_TRADE_NAME_BYTES: usize = 96;
 pub type TradeText = frame_support::BoundedVec<u8, frame_support::traits::ConstU32<96>>;
 
 #[derive(codec::Encode, codec::Decode, codec::DecodeWithMemTracking, codec::MaxEncodedLen, scale_info::TypeInfo, Clone, Copy, Debug, PartialEq, Eq)]
-pub enum TradeArea { ProvinceCity, Province, City }
+pub enum TradeArea {
+    ProvinceCity,
+    Province,
+    City,
+    None,
+    ShortProvinceCity,
+    ShortProvince,
+    ShortCity,
+}
 
 #[derive(codec::Encode, codec::Decode, codec::DecodeWithMemTracking, codec::MaxEncodedLen, scale_info::TypeInfo, Clone, Debug, PartialEq, Eq)]
 pub struct TradeProof {
@@ -145,9 +153,10 @@ pub fn trade_name_key(normalized: &str) -> NameKey {
 impl TradeArea {
     pub fn parse(value: &str) -> Result<Self, &'static str> {
         match value {
-            "provinceCity" => Ok(Self::ProvinceCity),
-            "province" => Ok(Self::Province),
-            "city" => Ok(Self::City),
+            "provinceCity" => Ok(Self::ShortProvinceCity),
+            "province" => Ok(Self::ShortProvince),
+            "city" => Ok(Self::ShortCity),
+            "none" => Ok(Self::None),
             _ => Err("行政区名称写法无效"),
         }
     }
@@ -174,10 +183,21 @@ pub fn trade_full_name(cid: &[u8], trade: &TradeName) -> Result<alloc::string::S
 pub fn trade_full_name_at(r5: &[u8], code: &code::InstitutionCode, trade: &TradeName) -> Result<alloc::string::String, &'static str> {
     normalize_trade_name(&trade.name)?;
     let area = genesis::cid::country::area::city_area(r5).ok_or("商号登记地无效")?;
+    // 保留历史抬头的编码和生成规则，新登记使用简写或无行政区。
+    let short = |name: &'static str| {
+        ["特别行政区", "自治区", "自治州", "自治县", "自治旗", "地区", "省", "市", "盟", "区", "县", "旗"]
+            .iter().find_map(|suffix| name.strip_suffix(suffix)).unwrap_or(name)
+    };
+    let province_short = short(area.province_name);
+    let city_short = short(area.city_name);
     let (province, city) = match trade.area {
         TradeArea::ProvinceCity => (area.province_name, area.city_name),
         TradeArea::Province => (area.province_name, ""),
         TradeArea::City => ("", area.city_name),
+        TradeArea::None => ("", ""),
+        TradeArea::ShortProvinceCity => (province_short, city_short),
+        TradeArea::ShortProvince => (province_short, ""),
+        TradeArea::ShortCity => ("", city_short),
     };
     let kind = code::institution_code_label(code).ok_or("机构类型无效")?;
     let name = core::str::from_utf8(&trade.name).map_err(|_| "商号编码无效")?.trim();

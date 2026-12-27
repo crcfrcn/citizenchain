@@ -4,7 +4,7 @@ import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/ty
 import { adminHeaders, adminRequest } from '@citizenchain/onstate-platform/http';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
-import { RegistrationSignerFields, RegistrationSignButton, SearchSuffix, WalletAddressInput } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
+import { claimRegistrationSeat, registrationNamePrefix, RegistrationSignerFields, RegistrationSignButton, SearchSuffix, WalletAddressInput } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
 import { CitizenSignatureModal } from '@citizenchain/onstate-platform/qr/CitizenSignatureModal';
 import { IdentityCidInput } from '@citizenchain/onstate-platform/controls/IdentityCidInput';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
@@ -18,7 +18,7 @@ import type { EducationType, PartnershipKind, PrivateType, InstitutionDetail, In
 import { PRIVATE_TYPE_LABEL, PARTNERSHIP_KIND_LABEL, EDUCATION_TYPE_LABEL } from '@citizenchain/onstate-platform/institutions/labels';
 import { RolesView } from '@citizenchain/onstate-platform/institutions/RolesView';
 import { AssignmentsView } from '@citizenchain/onstate-platform/institutions/AssignmentsView';
-import { RepresentativeView } from '@citizenchain/onstate-platform/institutions/RepresentativeView';
+import { RepresentativeInformation, RepresentativeView } from '@citizenchain/onstate-platform/institutions/RepresentativeView';
 import { InstitutionDetailNavLayout } from '@citizenchain/onstate-platform/workspace/DetailLayout';
 import type { ColumnsType } from 'antd/es/table';
 import { useInstitutionCodeLabels } from '@citizenchain/onstate-platform/institutions/institutionLabels';
@@ -572,24 +572,59 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
   lookupKey: string;
   disabled: boolean;
   read(wallet: string, administrator: boolean, signal: AbortSignal): Promise<RegistrationPerson>;
-  onChange(card: RegistrationCard): void;
+  onChange(card: RegistrationCard): boolean;
   actions?: ReactNode;
   scopeReady: boolean;
 }) {
-  const updateWallet = (wallet: string) => onChange({ ...card, wallet, person: undefined, manualName: '' });
+  const revision = useRef(0);
+  const scan = useRef<AbortController | undefined>(undefined);
+  const verifiedScan = useRef<{ address: string; scope: string } | undefined>(undefined);
+  const updateWallet = (wallet: string) => {
+    ++revision.current;
+    scan.current?.abort();
+    verifiedScan.current = undefined;
+    setError('');
+    onChange({ ...card, wallet, person: undefined, manualName: '' });
+  };
   const [error, setError] = useState('');
   const current = useRef({ card, read, onChange });
   current.current = { card, read, onChange };
   const representative = card.role === '法定代表人';
-  useEffect(() => {
+  useEffect(() => () => { ++revision.current; scan.current?.abort(); }, [lookupKey, disabled]);
+  async function scanWallet(address: string) {
+    if (!scopeReady) {
+      setError('登记辖区或所属法人资料缺失');
+      return;
+    }
+    const version = ++revision.current;
+    scan.current?.abort();
+    const controller = new AbortController();
+    scan.current = controller;
     setError('');
+    try {
+      const person = await current.current.read(address, !representative, controller.signal);
+      if (version !== revision.current || controller.signal.aborted) return;
+      if (!current.current.onChange({ ...current.current.card, wallet: address, person, manualName: '' })) {
+        setError('该人员已占用本次登记的其他席位');
+        return;
+      }
+      verifiedScan.current = { address, scope: lookupKey };
+    } catch (error) {
+      if (version === revision.current && !controller.signal.aborted) setError(normalizeNoticeText(error, '人员身份查询失败'));
+    }
+  }
+  useEffect(() => {
     const address = card.wallet.trim();
-    if (!address || !scopeReady) return;
+    if (!address || !scopeReady || (verifiedScan.current?.address === address && verifiedScan.current.scope === lookupKey)) return;
+    setError('');
     const controller = new AbortController();
     const timer = setTimeout(() => {
       void current.current.read(address, !representative, controller.signal).then(person => {
         if (!controller.signal.aborted && current.current.card.wallet.trim() === address) {
-          current.current.onChange({ ...current.current.card, person });
+          if (!current.current.onChange({ ...current.current.card, person })) {
+            current.current.onChange({ ...current.current.card, wallet: '', person: undefined, manualName: '' });
+            setError('该人员已占用本次登记的其他席位');
+          }
         }
       }).catch(error => {
         if (!controller.signal.aborted) setError(normalizeNoticeText(error, '人员身份查询失败'));
@@ -602,7 +637,7 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
   return <Card size="small" style={{ marginBottom: 12 }}>
     <RegistrationSignerFields role={card.role} actions={actions}
       wallet={<div>签名钱包<WalletAddressInput label={card.role + '签名钱包'} value={card.wallet}
-        disabled={disabled} onChange={updateWallet} /></div>}
+        disabled={disabled} onChange={updateWallet} onScan={address => void scanWallet(address)} /></div>}
       cid={<label>身份CID号<Input aria-label={card.role + '身份CID号'} readOnly value={card.person?.cidNumber ?? ''} /></label>}
       name={<label>姓名<Input aria-label={card.role + '姓名'} disabled={disabled}
         readOnly={representative || !card.person || !!chainName} value={chainName || card.manualName}
@@ -679,6 +714,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [nameChecks, setNameChecks] = useState<Partial<Record<NameField, NameCheck>>>({});
   const [registrationCards, setRegistrationCards] = useState(initialRegistrationCards);
+  const occupiedSeats = useRef(new Map<string, string>());
   const nextRegistrationCard = useRef(6);
   const approvalRevision = useRef(0);
   const [tradeName, setTradeName] = useState('');
@@ -1043,12 +1079,15 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
 
   const resetPersonChecks = () => {
     invalidateApprovals();
+    occupiedSeats.current.clear();
     setRegistrationCards(initialRegistrationCards());
   };
 
   const changeRegistrationCard = (card: RegistrationCard) => {
+    if (!claimRegistrationSeat(occupiedSeats.current, String(card.id), card.person?.cidNumber)) return false;
     invalidateApprovals();
     setRegistrationCards(cards => cards.map(row => row.id === card.id ? card : row));
+    return true;
   };
 
   const onCheckFullName = async (field: NameField) => {
@@ -1079,12 +1118,11 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
 
   const usesTradeName = isPrivate || (isEducation && currentSubjectProperty === 'S')
     || (currentSubjectProperty === 'F' && selectedParent?.subjectProperty === 'S');
-  const tradeAreaLabel = tradeArea === 'province' ? selectedProvinceName
-    : tradeArea === 'city' ? watchedCityName : (selectedProvinceName ?? '') + (watchedCityName ?? '');
+  const tradeAreaLabel = registrationNamePrefix(tradeArea, selectedProvinceName, watchedCityName);
   const tradeCode = isEducation ? computeEducationInstitutionCode(currentSubjectProperty, watchedEducationType, watchedSchoolOperator) : watchedInstitution;
   const tradeLabels = useInstitutionCodeLabels();
   const tradeKind = tradeCode ? (tradeLabels[tradeCode] ?? EDUCATION_INSTITUTION_CODE_LABEL[tradeCode] ?? tradeCode) : '';
-  const fullTradeName = tradeName.trim() && tradeAreaLabel && tradeKind
+  const fullTradeName = tradeName.trim() && selectedProvinceName && watchedCityName && tradeKind
     ? tradeAreaLabel + tradeName.trim() + tradeKind : '';
 
   useEffect(() => {
@@ -1098,11 +1136,13 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
     setTradeCheck(undefined);
   }, [open]);
 
+  const [tradeCheckError, setTradeCheckError] = useState('');
   async function checkTradeName() {
     tradeCheckRequest.current?.abort();
     const controller = new AbortController();
     tradeCheckRequest.current = controller;
     setTradeCheck('checking');
+    setTradeCheckError('');
     try {
       const params = new URLSearchParams({ fullName: tradeName.trim(), checkTradeName: 'true' });
       const result = await adminRequest<{ exists: boolean; root?: string }>(
@@ -1112,8 +1152,12 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
         setTradeCheck(result.exists ? 'protected' : 'available');
         setProtectedTradeRoot(result.root);
       }
-    } catch {
-      if (!controller.signal.aborted) setTradeCheck('error');
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        const message = normalizeNoticeText(error, '商号查询失败，请稍后重试');
+        setTradeCheckError(message === '当前链上版本尚不支持商号查询' ? message : '商号查询失败，请稍后重试');
+        setTradeCheck('error');
+      }
     }
   }
 
@@ -1453,7 +1497,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
           {usesTradeName && (
             <Col xs={24} sm={8}><Form.Item label="机构名称抬头">
               <Select value={tradeArea} options={[
-                { value: 'provinceCity', label: '省＋市' }, { value: 'province', label: '省' }, { value: 'city', label: '市' },
+                { value: 'provinceCity', label: '省＋市' }, { value: 'none', label: '无行政区' }, { value: 'province', label: '省' }, { value: 'city', label: '市' },
               ]} onChange={value => { setTradeArea(value); invalidateApprovals(); }} />
             </Form.Item></Col>
           )}
@@ -1573,8 +1617,8 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
           );
         })}
         {usesTradeName && <Row gutter={16}>
-          <Col xs={24} sm={4}><Form.Item label="商号模式">
-            <Select aria-label="商号模式" value={tradeMode} options={[{ value: 'unregistered', label: '非注册商号' }, { value: 'registered', label: '注册商号' }]}
+          <Col xs={24} sm={{ flex: '136px' }}><Form.Item label="商号模式">
+            <Select aria-label="商号模式" style={{ width: 120, maxWidth: '100%' }} value={tradeMode} options={[{ value: 'unregistered', label: '非注册商号' }, { value: 'registered', label: '注册商号' }]}
               onChange={value => {
                 ++tradeUploadAttempt.current;
                 setTradeMode(value);
@@ -1582,10 +1626,13 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                 invalidateApprovals();
               }} />
           </Form.Item></Col>
-          <Col xs={24} sm={8}>
-            <Form.Item label="商号" extra={tradeCheck === 'protected' && tradeMode === 'unregistered'
-              ? `该商号受注册商号保护${protectedTradeRoot ? `（${protectedTradeRoot}）` : ''}，请按注册商号办理`
-              : tradeCheck === 'error' ? '商号查询失败' : tradeCheck === 'available' ? '商号可用' : undefined}>
+          <Col xs={24} sm={{ flex: '1 1 0' }} style={{ minWidth: 0 }}>
+            <Form.Item label={<Space><span>商号</span><Typography.Text aria-live="polite"
+              type={tradeCheck === 'error' || tradeCheck === 'protected' ? 'danger' : 'success'}>
+              {tradeCheck === 'protected' && tradeMode === 'unregistered'
+                ? `该商号受注册商号保护${protectedTradeRoot ? `（${protectedTradeRoot}）` : ''}，请按注册商号办理`
+                : tradeCheck === 'error' ? tradeCheckError : tradeCheck === 'available' ? '商号可用' : ''}
+            </Typography.Text></Space>}>
               <Space.Compact block>
                 <Input aria-label="商号" value={tradeName} maxLength={96} onChange={event => {
                   tradeCheckRequest.current?.abort();
@@ -1596,7 +1643,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                   invalidateApprovals();
                 }} suffix={<SearchSuffix label="查询商号" loading={tradeCheck === 'checking'} onSearch={() => void checkTradeName()} />} />
                 {tradeMode === 'registered' && <Button loading={uploadingTradeProof} disabled={!tradeName.trim()}
-                  onClick={() => tradeFile.current?.click()}>上传商标证书</Button>}
+                  style={{ paddingInline: 16 }} onClick={() => tradeFile.current?.click()}>上传商标证书</Button>}
               </Space.Compact>
               {tradeMode === 'registered' && <input ref={tradeFile} type="file" hidden accept="application/pdf,image/png,image/jpeg"
                 onChange={event => {
@@ -1629,6 +1676,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
                 {approvalResponses[card.id] && <Tag color="green">已回签</Tag>}
                 {cards.length > minimum && <Button danger disabled={submitting} onClick={() => {
                   invalidateApprovals();
+                  occupiedSeats.current.delete(String(card.id));
                   setRegistrationCards(rows => rows.filter(row => row.id !== card.id));
                 }}>删除</Button>}
               </>}/>)}
@@ -2121,7 +2169,7 @@ export const OperationRecords: React.FC<OperationRecordsProps> = ({ auth, cidNum
 
 // 私权机构详情页布局 — 共享详情壳承载标题、左侧 tab 和右侧业务内容。 / Private organization details page layout - the shared detail shell carries the title, the left tab and the right business content.
 //
-// 机构信息共用两列线框表；只在需挂靠时编辑所属法人，法代资料归独立子页。
+// 机构信息共用三列线框表；只在需挂靠时编辑所属法人，法代资料显示在机构信息下方。
 // 创建者角色中文映射(与列表页保持一致)。 / Chinese mapping of the creator role (consistent with the list page).
 const CREATOR_INSTITUTION_LABEL: Record<string, string> = {
   FEDERAL_REGISTRY: '联邦注册局管理员',
@@ -2141,11 +2189,6 @@ interface PrivateDetailLayoutProps {
 interface InfoFormValues {
   parentCidNumber?: string;
 }
-
-const informationCell: React.CSSProperties = {
-  height: 40, boxSizing: 'border-box', padding: '8px 16px', fontSize: 14,
-  lineHeight: '20px', verticalAlign: 'middle',
-};
 
 function informationValue(value?: string | null, cid = false) {
   const text = value?.trim() || '-';
@@ -2185,15 +2228,9 @@ export function InstitutionInfoTable({ detail, parentName, showParent = false }:
   if (inst.hasLegalPersonality != null) fields.push(['法人资格', informationValue(inst.hasLegalPersonality ? '有法人资格' : '无法人资格')]);
   if (inst.partnershipKind) fields.push(['合伙类型', informationValue(PARTNERSHIP_KIND_LABEL[inst.partnershipKind] || inst.partnershipKind)]);
   if (showParent) fields.push(['所属法人名称', informationValue(parentName)], ['所属法人CID', informationValue(inst.parentCidNumber, true)]);
-  return <>
-    <style>{`.institution-information.ant-descriptions-bordered > .ant-descriptions-view > table { table-layout: fixed; } .institution-information .ant-descriptions-row { height: 40px; }`}</style>
-    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: 24, alignItems: 'start' }}>
-      {[0, 1].map(column => <Descriptions key={column} className="institution-information" column={1} size="small" bordered
-        style={{ minWidth: 0 }} styles={{ label: { ...informationCell, width: 120, minWidth: 120, maxWidth: 120 }, content: { ...informationCell, overflow: 'hidden' } }}>
-        {fields.filter((_, index) => index % 2 === column).map(([label, value]) => <Descriptions.Item key={label} label={label}>{value}</Descriptions.Item>)}
-      </Descriptions>)}
-    </div>
-  </>;
+  return <Descriptions className="institution-information" bordered column={3} layout="horizontal" styles={{ content: { overflowWrap: 'anywhere' } }}>
+    {fields.map(([label, value]) => <Descriptions.Item key={label} label={label}>{value}</Descriptions.Item>)}
+  </Descriptions>;
 }
 
 const registrationNames = [
@@ -2382,8 +2419,9 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
     )
   ) : null;
 
+  const governanceWritable = canWrite && registryGovernanceWritable(auth);
   const institutionInfoSection = (
-    <Card title={<span style={{ fontSize: 18, fontWeight: 600 }}>机构信息</span>} extra={<Space>{rightExtra}
+    <DirectoryCard title="本机构信息" actions={<Space>{rightExtra}
       {canWrite && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={onReload}/>}
       {canWrite && !requiresParent && inst.parentCidNumber && <Button onClick={() => {
         Modal.confirm({title:'清除所属法人', onOk: async () => {
@@ -2436,10 +2474,11 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
                       </AutoComplete>
                     </Form.Item>
       </Form>}
-    </Card>
+      <RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber}
+        canWrite={governanceWritable} institution={inst} embedded/></RegistryGovernance>
+    </DirectoryCard>
   );
 
-  const governanceWritable = canWrite && registryGovernanceWritable(auth);
   const governanceSection = <InstitutionConfigurationPanel auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable} />;
 
   return (
@@ -2460,7 +2499,6 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
             : []),
           {key:'roles',label:'岗位管理',content:<RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
           {key:'assignments',label:'任职管理',content:<RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
-          {key:'representative',label:'法定代表人',content:<RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable} institution={inst}/></RegistryGovernance>},
           { key: 'accounts', label: '账户列表', badge: accounts.length, content: <InstitutionAccounts auth={auth}
             cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={onReload} /> },
           { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },
@@ -2571,8 +2609,8 @@ function RegistryDetailError({ error, onBack, onReload }: {
   </Space>} />;
 }
 
-function RegistryPublicInstitution({ institution, chainDetail, onBack }: {
-  institution: InstitutionListRow; chainDetail?: ChainInstitutionDetail; onBack?: () => void;
+function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
+  auth: AdminAuth; institution: InstitutionListRow; chainDetail?: ChainInstitutionDetail; onBack?: () => void;
 }) {
   const representative = chainDetail?.representative;
   const assignments = chainDetail?.roles.flatMap(role => role.assignments.map(assignment => ({
@@ -2583,17 +2621,15 @@ function RegistryPublicInstitution({ institution, chainDetail, onBack }: {
     title={institution.fullName ?? institution.shortName ?? institution.cidNumber}
     subtitle={<IdentityCidText value={institution.cidNumber} />}
     items={[
-      { key: 'info', label: '机构信息', content: <Card title="机构信息">
+      { key: 'info', label: '机构信息', content: <DirectoryCard title="本机构信息">
         <InstitutionInfoTable detail={{ institution }} />
         {institution.registrarName && <Typography.Text>注册局：{institution.registrarName}</Typography.Text>}
-      </Card> },
+        {chainDetail && <section aria-label="法定代表人" style={{ marginTop: 24 }}>
+          <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
+          <RepresentativeInformation auth={auth} current={representative}/>
+        </section>}
+      </DirectoryCard> },
       ...(chainDetail ? [
-        { key: 'representative', label: '法定代表人', content: <Card title="法定代表人">
-          {representative ? <Descriptions column={1}>
-            <Descriptions.Item label="姓名">{representative.familyName + representative.givenName}</Descriptions.Item>
-            <Descriptions.Item label="身份CID号"><IdentityCidText value={representative.personCid} /></Descriptions.Item>
-          </Descriptions> : <Typography.Text type="secondary">链上暂无在任法定代表人</Typography.Text>}
-        </Card> },
         { key: 'roles', label: '岗位管理', content: <Card title="岗位管理">
           <Table size="small" dataSource={chainDetail.roles} rowKey="roleCode"
             locale={{ emptyText: '链上暂无岗位' }} columns={[
@@ -2631,7 +2667,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
   const { result, loading, error, onReload: load } = useRegistryInstitutionDetail(auth, cidNumber, chainOnly, loadDetail);
   if (error) return <RegistryDetailError error={error} onBack={onBack} onReload={load} />;
   if (result && 'publicInstitution' in result) {
-    return <RegistryPublicInstitution institution={result.publicInstitution} chainDetail={result.chainDetail} onBack={onBack} />;
+    return <RegistryPublicInstitution auth={auth} institution={result.publicInstitution} chainDetail={result.chainDetail} onBack={onBack} />;
   }
   const detail = result;
   const inst = detail?.institution;
@@ -2643,16 +2679,13 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
       && !(auth.institutionCode === 'FRG' && inst.institutionCode === 'CREG');
 
     const institutionInfoSection = (
-      <Card
-        title={
-          <span style={{ fontSize: 18, fontWeight: 600 }}>
-            机构信息
-          </span>
-        }
-        extra={(canWrite || canWriteGovernance) && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={load}/>}
+      <DirectoryCard title="本机构信息"
+        actions={(canWrite || canWriteGovernance) && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={load}/>}
       >
         <InstitutionInfoTable detail={detail} />
-      </Card>
+        <RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber}
+          canWrite={governanceWritable} institution={inst} embedded/></RegistryGovernance>
+      </DirectoryCard>
     );
 
     return (
@@ -2683,7 +2716,6 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
               : []),
             {key:'roles',label:'岗位管理',content:<RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
             {key:'assignments',label:'任职管理',content:<RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
-            {key:'representative',label:'法定代表人',content:<RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable} institution={inst}/></RegistryGovernance>},
             { key: 'accounts', label: '账户列表', badge: accounts.length, content: <InstitutionAccounts auth={auth}
               cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={load} /> },
             { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },
@@ -3312,7 +3344,7 @@ export const PrivateDetailPage: React.FC<PrivateDetailPageProps> = ({ auth, cidN
   const { result, loading, error, onReload: load } = useRegistryInstitutionDetail(auth, cidNumber, chainOnly);
   if (error) return <RegistryDetailError error={error} onBack={onBack} onReload={load} />;
   if (result && 'publicInstitution' in result) {
-    return <RegistryPublicInstitution institution={result.publicInstitution} chainDetail={result.chainDetail} onBack={onBack} />;
+    return <RegistryPublicInstitution auth={auth} institution={result.publicInstitution} chainDetail={result.chainDetail} onBack={onBack} />;
   }
   const detail = result;
   const inst = detail?.institution;

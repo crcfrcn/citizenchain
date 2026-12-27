@@ -27,3 +27,17 @@ fn protected_trade_name_candidates_are_exact_or_industry_suffixes() {
     assert_eq!(trade_name_candidates("新途遇"), ["新途遇"]);
     assert!(normalize_trade_name("途 遇科技".as_bytes()).is_err());
 }
+
+
+#[test]
+fn registration_heading_can_omit_the_area_and_retains_historical_encoding() {
+    use crate::institution_name::{trade_full_name_at, TradeArea, TradeName};
+    use codec::Encode;
+    let kind = genesis::cid::code::institution_code_from_str("SFGQ").unwrap();
+    let render = |area| trade_full_name_at(b"GD001", &kind, &TradeName::unregistered(area, "途遇".as_bytes()).unwrap()).unwrap();
+    assert_eq!(render(TradeArea::None), "途遇股权公司");
+    assert_eq!(render(TradeArea::parse("provinceCity").unwrap()), "广东荔湾途遇股权公司");
+    assert_eq!(render(TradeArea::ProvinceCity), "广东省荔湾市途遇股权公司");
+    assert_eq!(TradeArea::City.encode(), vec![2]);
+    assert_eq!(TradeArea::None.encode(), vec![3]);
+}

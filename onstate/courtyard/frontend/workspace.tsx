@@ -1,7 +1,7 @@
 import { AccountManageSection, InstitutionCitizenPay } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
 import { RolesView } from '@citizenchain/onstate-platform/institutions/RolesView';
 import { getGovernanceState, getOwnInstitution, InstitutionCategoryLabel } from '@citizenchain/onstate-platform/institutions/governance';
-import { LegalRepresentativePhoto } from '@citizenchain/onstate-platform/institutions/Photo';
+import { RepresentativeInformation } from '@citizenchain/onstate-platform/institutions/RepresentativeView';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { Alert, Descriptions, Spin } from 'antd';
@@ -59,17 +59,7 @@ function InstitutionInfo({ auth }: { auth: AdminAuth }) {
       <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
       {representativeFailed ? <Alert type="error" message="暂无法读取法定代表人"/> :
         <Spin spinning={representative === undefined}>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
-            <div style={{ flexShrink: 0 }}>
-              <LegalRepresentativePhoto auth={auth} path={photo?.photoPath} name={photo?.photoName}/>
-            </div>
-            <Descriptions bordered column={1} size="small" layout="horizontal"
-              style={{ flex: '1 1 320px', minWidth: 0 }}
-              styles={{ label: { width: 120 }, content: { overflowWrap: 'anywhere' } }}>
-              <Descriptions.Item label="姓名">{representative ? representative.familyName + representative.givenName : '暂无法定代表人'}</Descriptions.Item>
-              <Descriptions.Item label="身份CID号"><IdentityCidText value={representative?.personCid ?? '-'}/></Descriptions.Item>
-            </Descriptions>
-          </div>
+          <RepresentativeInformation auth={auth} current={representative} photo={photo}/>
         </Spin>}
     </section>
   </DirectoryCard>;

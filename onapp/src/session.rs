@@ -282,8 +282,21 @@ impl Ports for Auth {
             .map(|account| account.account_id).ok_or_else(|| "市注册局公民付账户不可用".into())
     }
 
-    async fn protected_trade_name(&self, scope: &Scope, name: &str) -> Result<Option<String>, String> {
-        let view = self.scoped(scope).await?;
+    async fn protected_trade_name(
+        &self, scope: &Scope, name: &str, registration: Option<(Hash, entitybase::institution_name::TradeArea)>,
+    ) -> Result<Option<String>, String> {
+        let view = if let Some((at, area)) = registration {
+            let view = FinalizedChainView::connect_at(Some(at)).await?;
+            if view.genesis() != scope.genesis_hash || scope.genesis_hash != self.genesis
+                || scope.module_id != self.module_id.as_ref()
+            {
+                return Err("自主登记上下文已变化".into());
+            }
+            chain_runtime::ensure_trade_area_supported(&view, area)?;
+            view
+        } else {
+            self.scoped(scope).await?
+        };
         chain_runtime::registered_trade_name(&view, name.as_bytes()).await?
             .map(|proof| String::from_utf8(proof.root.into_inner()).map_err(|error| error.to_string()))
             .transpose()

@@ -64,7 +64,11 @@ describe('私权本机构工作台', () => {
     try {
       passkey.auth = null;
       const html = renderToStaticMarkup(<PrivateApplication loadCitizenPay={passkey.loadPay} />);
-      expect(html).toContain('<h1>私权机构</h1>');
+      expect(html).toContain('data-platform-country="true">中华民族联邦共和国');
+      expect(html).toContain('data-platform-name="true">链上应用平台');
+      expect(html).toContain('data-platform-module="true">私权机构');
+      expect(html).toMatch(/constitution\.png/u);
+      expect(html).toContain('data-national-flag="true"');
       expect(html).toContain('href="/register"');
       expect(html).toMatch(/class="citizen-login-stage"><div data-citizen-login-card/);
       expect(html).toContain('统一扫码登录');
@@ -154,6 +158,10 @@ it('七个页签分别打开自己的内容，顶栏与退出在公民付失败�
   try {
     await act(async () => root.render(<PrivateApplication loadCitizenPay={passkey.loadPay}/>));
     const header = host.querySelector('header');
+    expect(header?.querySelector('[data-platform-country]')?.textContent).toBe('中华民族联邦共和国');
+    expect(header?.querySelector('[data-platform-name]')?.textContent).toBe('链上应用平台');
+    expect(header?.querySelector('[data-platform-module]')?.textContent).toBe('私权机构');
+    expect(header?.querySelector('[data-platform-flag] canvas[data-national-flag]')?.getAttribute('data-flag-source')).toMatch(/constitution\.png/u);
     expect(header?.textContent).toContain('示例机构·李四');
     expect(header?.querySelector('button')?.classList.contains('ant-btn-dangerous')).toBe(true);
     expect(panel()?.textContent).toContain('机构 CID');

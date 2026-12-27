@@ -473,7 +473,15 @@ async fn check_trade_name(
 ) -> Http<Json<serde_json::Value>> {
     let scope = scope(&app, &headers)?;
     let service = self_registration::SelfRegistration { ports: &app.auth, scope: &scope };
-    let root = service.check_trade_name(&input.name).await.map_err(invalid)?;
+    entitybase::institution_name::normalize_trade_name(input.name.as_bytes()).map_err(|error| invalid(error.into()))?;
+    let root = service.check_trade_name(&input.name).await.map_err(|error| {
+        eprintln!("self registration trade name lookup failed: {error}");
+        invalid(if error == "当前链上版本尚不支持商号查询" {
+            error.as_str()
+        } else {
+            "商号查询失败，请稍后重试"
+        }.into())
+    })?;
     Ok(Json(match root {
         Some(root) => json!({ "exists": true, "root": root }),
         None => json!({ "exists": false }),

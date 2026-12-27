@@ -84,7 +84,9 @@ function createSessionId(): string {
   return `sid-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 }
 
-export function LoginPage({ title, actions, children }: { title?: string; actions?: ReactNode; children: ReactNode }) {
+export function LoginPage({ title, brand, actions, children }: {
+  title?: string; brand?: ReactNode; actions?: ReactNode; children: ReactNode;
+}) {
   return <section className="citizen-login-page">
     <style>{`
       body:has(.citizen-login-page) { margin: 0; }
@@ -98,6 +100,7 @@ export function LoginPage({ title, actions, children }: { title?: string; action
         display: flex; align-items: center; justify-content: space-between; gap: 12px;
         color: white; background: rgba(13,148,136,0.7);
       }
+      .citizen-login-header:has([data-platform-brand]) { min-height: 72px; height: auto; padding-block: 6px; }
       .citizen-login-header h1 { margin: 0; font-size: clamp(18px, 3vw, 24px); }
       .citizen-login-header nav { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px 16px; }
       .citizen-login-header a { color: white; }
@@ -113,8 +116,8 @@ export function LoginPage({ title, actions, children }: { title?: string; action
         }
       }
     `}</style>
-    {title && <header className="citizen-login-header">
-      <h1>{title}</h1>
+    {(brand || title) && <header className="citizen-login-header">
+      {brand ?? <h1>{title}</h1>}
       {actions && <nav>{actions}</nav>}
     </header>}
     <div className="citizen-login-stage">{children}</div>

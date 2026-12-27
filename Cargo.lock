@@ -10352,6 +10352,7 @@ dependencies = [
  "nodecontrol",
  "nodedesktop",
  "nodedestroy",
+ "nodeinstitution",
  "nodeissuance",
  "nodemultisig",
  "nodeproposal",

@@ -239,8 +239,9 @@ pub trait Ports: Sync {
     fn registry_pay_account(
         &self, scope: &Scope, at: Hash, cid: &str,
     ) -> impl Future<Output = Answer<Account>> + Send;
-    fn protected_trade_name(&self, scope: &Scope, name: &str)
-        -> impl Future<Output = Answer<Option<String>>> + Send;
+    fn protected_trade_name(
+        &self, scope: &Scope, name: &str, registration: Option<(Hash, entitybase::institution_name::TradeArea)>,
+    ) -> impl Future<Output = Answer<Option<String>>> + Send;
     fn institution_at(
         &self,
         scope: &Scope,
@@ -439,7 +440,7 @@ impl<P: Ports> SelfRegistration<'_, P> {
 
     pub async fn check_trade_name(&self, name: &str) -> Answer<Option<String>> {
         let name = entitybase::institution_name::normalize_trade_name(name.as_bytes())?;
-        self.ports.protected_trade_name(self.scope, &name).await
+        self.ports.protected_trade_name(self.scope, &name, None).await
     }
 
     pub async fn registration_person(&self, wallet: &str, representative: bool) -> Answer<PersonChoice> {
@@ -493,7 +494,10 @@ impl<P: Ports> SelfRegistration<'_, P> {
             name: draft.trade_name.trim().as_bytes().to_vec().try_into().map_err(|_| "商号过长")?,
             proof: None,
         };
-        if self.check_trade_name(&draft.trade_name).await?.is_some() {
+        let normalized = entitybase::institution_name::normalize_trade_name(&trade.name)?;
+        if self.ports.protected_trade_name(self.scope, &normalized, Some((anchor.hash, trade.area)))
+            .await?.is_some()
+        {
             return Err("该商号受注册商号保护，请由注册局按注册商号办理".into());
         }
         let full = trade_full_name_at(r5.as_bytes(), &kind, &trade)?.into_bytes();
@@ -533,11 +537,11 @@ impl<P: Ports> SelfRegistration<'_, P> {
         }
 
         let mut administrators = Vec::with_capacity(draft.administrators.len());
-        let mut seen = HashSet::new();
+        let mut seen = HashSet::from([representative_cid.clone()]);
         for admin in draft.administrators {
             let cid = validate_cid_number_format(&admin.cid).map_err(|_| "管理员 CID 格式无效")?;
             if !seen.insert(cid.clone()) {
-                return Err("系统管理员 CID 重复".into());
+                return Err("该人员已占用本次登记的其他席位".into());
             }
             let (_, person) = self.person_at(anchor.hash, &cid).await?;
             let wallet = self.ports.decode_wallet(&admin.wallet)?;

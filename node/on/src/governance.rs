@@ -257,6 +257,7 @@ enum NodeRequest {
     List { start: Option<String> },
     Detail { id: String },
     PublicDetail { id: String },
+    PublicRoster,
     Options { kind: Kind },
     CheckUpgrade { pow: Value },
     Build { request: Prepare },
@@ -338,8 +339,10 @@ async fn node_call(actor: Actor, request: NodeRequest) -> Result<Value, Response
 pub enum PublicQuery {
     Institutions,
     Institution { cid: String },
+    Roster { cid: String },
     Proposals { cid: String, start: Option<String> },
     Proposal { cid: String, id: String },
+    Options { cid: String, kind: Kind },
 }
 
 /// 访客读取限定在当前模块的创世机构。回环只调用只读分支。
@@ -357,8 +360,8 @@ pub async fn read_public(module: &str, input: PublicQuery) -> Result<Value, Resp
                 }).collect();
             return Ok(json!(items));
         }
-        PublicQuery::Institution { cid } | PublicQuery::Proposals { cid, .. }
-        | PublicQuery::Proposal { cid, .. } => cid,
+        PublicQuery::Institution { cid } | PublicQuery::Roster { cid } | PublicQuery::Proposals { cid, .. }
+        | PublicQuery::Proposal { cid, .. } | PublicQuery::Options { cid, .. } => cid,
     };
     if entitybase::institution::fixed_institution_by_identity(code, cid.as_bytes()).is_none() {
         return Err(forbidden());
@@ -372,8 +375,12 @@ pub async fn read_public(module: &str, input: PublicQuery) -> Result<Value, Resp
                 .map_err(|error| unavailable(&error))?;
             serde_json::to_value(detail).map_err(|error| unavailable(&error.to_string()))
         }
+        PublicQuery::Roster { .. } => node_call(actor, NodeRequest::PublicRoster).await,
         PublicQuery::Proposals { start, .. } => node_call(actor, NodeRequest::List { start }).await,
         PublicQuery::Proposal { id, .. } => node_call(actor, NodeRequest::PublicDetail { id }).await,
+        PublicQuery::Options { kind: kind @ (Kind::Issuance | Kind::Upgrade), .. }
+            if module != "prb" => node_call(actor, NodeRequest::Options { kind }).await,
+        PublicQuery::Options { .. } => Err(forbidden()),
         PublicQuery::Institutions => unreachable!("handled by the directory branch"),
     }
 }
@@ -875,6 +882,48 @@ pub(crate) mod desktop {
         serde_json::to_value(result).map_err(|error| error.to_string())
     }
 
+    /// 只投影本机构的委员或董事；名单和所有展示余额使用同一最终区块。
+    fn public_roster(cid: &str, code: genesis::cid::code::InstitutionCode) -> Result<Value, String> {
+        let at = nodeclient::query::fetch_finalized_head()?;
+        let state = nodeinstitution::storage::display_roles(cid, &at)?.ok_or("机构任职名单不可用")?;
+        if state.cid_number != cid || state.institution_code != code {
+            return Err("任职名单与请求机构不一致".into());
+        }
+        let role_code = if code == genesis::cid::code::PRB { "DIRECTOR" } else { "COMMITTEE_MEMBER" };
+        let role = state.roles.iter().find(|role| role.role_code == role_code)
+            .ok_or("委员或董事席位未登记")?;
+        let mut balances = std::collections::BTreeMap::new();
+        let mut balance_unavailable = false;
+        let assignments: Vec<_> = role.assignments.iter().map(|person| {
+            let balance = person.account_id.as_ref().and_then(|account| {
+                let current = balances.entry(account.clone()).or_insert_with(|| {
+                    match nodeinstitution::balance::fetch_balance_at(account, Some(&at)) {
+                        Ok(value) => value.map(|fen| fen.to_string()),
+                        Err(_) => {
+                            balance_unavailable = true;
+                            None
+                        }
+                    }
+                });
+                current.clone()
+            });
+            json!({
+                "personCid": person.person_cid,
+                "familyName": person.family_name,
+                "givenName": person.given_name,
+                "accountId": person.account_id,
+                "balanceFen": balance,
+                "assignmentSourceLabel": person.assignment_source_label,
+                "termStart": person.term_start,
+                "termEnd": person.term_end,
+            })
+        }).collect();
+        Ok(json!({
+            "cid": cid, "roleCode": role_code, "seats": role.seats, "termRequired": role.term_required,
+            "assignments": assignments, "balanceUnavailable": balance_unavailable,
+        }))
+    }
+
     fn run(app: &AppHandle, envelope: Envelope) -> Result<Value, String> {
         use genesis::cid::code::{NRC, PRB, PRC};
         let actor = envelope.actor;
@@ -890,6 +939,7 @@ pub(crate) mod desktop {
             _ => "prb",
         };
         match envelope.request {
+            NodeRequest::PublicRoster => public_roster(cid, code),
             NodeRequest::List { start } => {
                 let start = start
                     .map(|value| value.parse().map_err(|_| "提案游标无效"))
@@ -907,7 +957,7 @@ pub(crate) mod desktop {
                 let detail = nodeproposal::query::institution_proposal(
                     cid, id.parse().map_err(|_| "提案编号无效")?,
                 )?;
-                // 访客仅收到公开摘要、票数和可发起扫码的岗位，不下发冻结人员或付款明细。
+                // 只投影已发布提案、票数及可扫码的岗位。冻结人员及独立付款记录保留在原权限下。
                 let vote_roles: Vec<_> = detail.frozen_vote_view.as_ref().into_iter()
                     .filter(|view| view.status == 0 && view.scope_error.is_none()
                         && view.block_number.parse::<u64>().ok().zip(view.end_block.parse::<u64>().ok())
@@ -918,11 +968,15 @@ pub(crate) mod desktop {
                     .map(|role| &role.role_code).collect();
                 Ok(json!({
                     "meta": detail.meta, "fullName": detail.full_name, "voteRoles": vote_roles,
+                    "announcementEnd": detail.announcement_end,
+                    "transferDetail": detail.business_details.transfer_detail,
+                    "safetyFundDetail": detail.business_details.safety_fund_detail,
                     "internalTally": detail.internal_tally, "jointTally": detail.joint_tally,
                     "referendumTally": detail.referendum_tally,
                     "runtimeUpgradeDetail": detail.runtime_upgrade_detail,
                     "resolutionDestroyDetail": detail.resolution_destroy_detail,
                     "resolutionIssuanceTotal": detail.resolution_issuance_detail.as_ref().map(|d| &d.total_amount_fen),
+                    "resolutionIssuanceReason": detail.resolution_issuance_detail.as_ref().map(|d| &d.reason),
                 }))
             }
             NodeRequest::Options {

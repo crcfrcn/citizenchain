@@ -87,6 +87,11 @@
   background: transparent;
   color: var(--text-primary);
 }
+/* 纯文字取消用下划线提示键盘焦点，不显示通用描边。 */
+.offbank-registration-header > .offbank-registration-cancel:focus-visible {
+  outline: none;
+  text-decoration: underline;
+}
 .offbank-registration-header > button:last-child { justify-self: end; }
 .offbank-registration-content > fieldset { border: 0; margin: 0; padding: 0; min-width: 0; }
 .offbank-registration-wallet-label { display: block; margin: 0 0 8px; font: inherit; }

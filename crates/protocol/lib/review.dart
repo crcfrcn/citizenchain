@@ -2741,7 +2741,7 @@ class PayloadDecoder {
     if (offset >= bytes.length) return null;
     final present = bytes[offset++];
     if (!expected) return present == 0 ? offset : null;
-    if (present != 1 || offset >= bytes.length || bytes[offset++] > 2) return null;
+    if (present != 1 || offset >= bytes.length || bytes[offset++] > 6) return null;
     final name = _readStrictBoundedUtf8(bytes, offset, maxLength: 96);
     if (name == null || name.$1.isEmpty || name.$2 >= bytes.length) return null;
     fields['trade_name'] = name.$1;

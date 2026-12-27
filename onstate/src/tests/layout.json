@@ -405,6 +405,11 @@
     "fetch_frg_admins_for_province",
     "for_each_chain_institution_account"
   ],
+  "reserveWorkspaces": {
+    "nrc": { "proposalCardClass": "nrc-proposal-card", "provincePicker": false, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 19 } },
+    "prc": { "proposalCardClass": "prc-proposal-card", "provincePicker": true, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 37 } },
+    "prb": { "proposalCardClass": "prb-proposal-card", "provincePicker": true, "roster": { "roleCode": "DIRECTOR", "fixtureSeats": 9 } }
+  },
   "uploadRoutes": [
     "/api/onstate/registry/institutions/{cid_number}/docs",
     "/api/onstate/registry/citizens/{cid_number}/documents",
@@ -474,8 +479,12 @@
       "routes.json"
     ],
     "nrc/frontend": [
+      "assignments.css",
+      "assignments.tsx",
+      "directory.tsx",
       "package-lock.json",
       "package.json",
+      "workbench.tsx",
       "workspace.tsx"
     ],
     "prc": [
@@ -489,8 +498,13 @@
       "routes.json"
     ],
     "prc/frontend": [
+      "assignments.css",
+      "assignments.tsx",
+      "directory.tsx",
       "package-lock.json",
       "package.json",
+      "province.tsx",
+      "workbench.tsx",
       "workspace.tsx"
     ],
     "prb": [
@@ -504,8 +518,13 @@
       "routes.json"
     ],
     "prb/frontend": [
+      "assignments.css",
+      "assignments.tsx",
+      "directory.tsx",
       "package-lock.json",
       "package.json",
+      "province.tsx",
+      "workbench.tsx",
       "workspace.tsx"
     ],
     "courtyard": [

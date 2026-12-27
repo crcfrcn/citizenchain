@@ -1,80 +1,87 @@
-import { useState } from 'react';
-import { Button, Input } from 'antd';
-import {
-  AccountManageSection, AssignmentsView, DirectoryCard, PublicGovernanceWorkbench, GovernanceOperationForm,
-  GovernanceWorkbench, GovernanceCitizenPay, OwnInstitutionInfoPanel, RolesView, WorkspaceTabs,
-  governanceField, institutionGovernanceTabs, useGovernanceFlow, type AdminAuth,
-} from '@citizenchain/onstate-platform';
+import { useId, useState, type ReactNode } from 'react';
+import { institutionGovernanceTabs, useGovernancePublicRead, type AdminAuth, type PublicInstitution } from '@citizenchain/onstate-platform';
+import { ReserveAssignments } from './assignments';
+import { InstitutionDirectory } from './directory';
+import { AuthenticatedWorkbench, PublicWorkbench, governanceBase } from './workbench';
+import { ProvincePicker } from './province';
 
-const base = '/api/onstate/prb/governance';
-const actions = {
-  transfer: { title: '转账', roles: ['ACCOUNT_ADMINISTRATOR'] },
-  destroy: { title: '决议销毁', roles: ['DIRECTOR'] },
-} as const;
-type Action = keyof typeof actions;
 type Tab = typeof institutionGovernanceTabs[number]['key'];
 
 export function PrbWorkspace({ auth }: { auth: AdminAuth }) {
-  if (typeof GovernanceWorkbench !== 'function') {
+  if (typeof useGovernancePublicRead !== 'function') {
     return <p role="status">更新节点和链上中国基础宿主后可办理治理业务。</p>;
   }
-  return <PrbTabs auth={auth} />;
-}
-
-function PrbTabs({ auth }: { auth: AdminAuth }) {
-  const [active, setActive] = useState<Tab>('workbench');
-  const panels = {
-    workbench: <PrbOperations auth={auth} />,
-    citizenpay: <GovernanceCitizenPay auth={auth} />,
-    accounts: <AccountManageSection auth={auth} frame={DirectoryCard} />,
-    assignments: <AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber} frame={DirectoryCard} />,
-    roles: <RolesView auth={auth} cidNumber={auth.institutionCidNumber} frame={DirectoryCard} />,
-    information: <OwnInstitutionInfoPanel auth={auth} frame={DirectoryCard} />,
-  };
-  // 工作台在页签切换时保持挂载，保留冷签过程和原回执。
-  return <WorkspaceTabs label={auth.shortName || '省储行'} tabs={institutionGovernanceTabs} active={active} onChange={setActive}>
-    {tab => tab === 'workbench' || tab === active ? panels[tab] : null}
-  </WorkspaceTabs>;
-}
-
-function PrbOperations({ auth, initialAction }: { auth: AdminAuth; initialAction?: Action }) {
-  const [selected, setSelected] = useState<Action | undefined>(initialAction);
-  const flow = useGovernanceFlow(auth, base, undefined, () => setSelected(undefined));
-  const rolesFor = (action: Action) => actions[action].roles.filter(role => auth.roleCodes.includes(role));
-  const roles = selected ? rolesFor(selected) : [];
-
-  const buttons = (Object.keys(actions) as Action[]).map(action =>
-    <Button key={action} autoInsertSpace={false} disabled={flow.blocked || !rolesFor(action).length}
-      onClick={() => setSelected(action)}>{actions[action].title}</Button>);
-  if (initialAction && !rolesFor(initialAction).length) {
-    return <p role="alert">当前身份没有办理该操作的岗位权限</p>;
-  }
-  const form = <>
-    {selected && roles.length > 0 && <GovernanceOperationForm key={selected} title={actions[selected].title}
-      roles={roles} disabled={flow.blocked} onSubmit={(form, role) => void flow.act(() =>
-        flow.prepare(selected, role, { amount: governanceField(form, 'amount'),
-          recipient: governanceField(form, 'recipient'), remark: governanceField(form, 'remark') }))}>
-      {selected === 'transfer' && <>
-        <label>收款地址<Input name="recipient" required /></label>
-        <label>备注<Input name="remark" /></label>
-      </>}
-      <label>金额（分）<Input name="amount" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
-    </GovernanceOperationForm>}
-  </>;
-  if (initialAction) return <>{flow.feedback}{flow.pendingRecords}{form}{flow.chainSignModal}</>;
-  return <GovernanceWorkbench auth={auth} flow={flow} actions={buttons}>{form}</GovernanceWorkbench>;
+  return <><style>{workspaceStyles}</style><InstitutionWorkspace key={auth.institutionCidNumber}
+    cid={auth.institutionCidNumber} auth={auth} /></>;
 }
 
 export function PrbPublicWorkspace() {
-  const publicActions = (Object.keys(actions) as Action[]).map(key => ({ key, title: actions[key].title }));
-  return <PublicGovernanceWorkbench module="prb" title="省储行" actions={publicActions} render={(key, auth) => {
-    switch (key) {
-      case 'payments': return <PrbOperations auth={auth} />;
-      case 'citizenpay': return <GovernanceCitizenPay auth={auth} />;
-      case 'accounts': return <AccountManageSection auth={auth} frame={DirectoryCard} />;
-      case 'assignments': return <AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber} frame={DirectoryCard} />;
-      case 'roles': return <RolesView auth={auth} cidNumber={auth.institutionCidNumber} frame={DirectoryCard} />;
-      default: return Object.hasOwn(actions, key) ? <PrbOperations auth={auth} initialAction={key as Action} /> : null;
-    }
-  }} />;
+  const directory = useGovernancePublicRead<PublicInstitution[]>(governanceBase, 'view=institutions');
+  const [requestedCid, setRequestedCid] = useState(() => new URLSearchParams(window.location.search).get('cid') ?? '');
+  const list = directory?.data ?? [];
+  const cid = list.some(item => item.cid === requestedCid) ? requestedCid : list[0]?.cid;
+  return <section aria-label="省储行" className="prb-public">
+    <style>{workspaceStyles}</style>
+    {cid && list.length > 1 && <ProvincePicker institutions={list} cid={cid} onChange={setRequestedCid} />}
+    {directory?.error && <p role="alert">{directory.error}</p>}
+    {!directory && <p role="status">正在读取机构</p>}
+    {cid && <InstitutionWorkspace key={cid} cid={cid} />}
+  </section>;
 }
+
+/** 页签按职责挂载本模块页面，切换机构时销毁上一机构的视图状态。 */
+function InstitutionWorkspace({ cid, auth }: { cid: string; auth?: AdminAuth }) {
+  const [active, setActive] = useState<Tab>('workbench');
+  return <ReserveTabs label={auth?.shortName || '省储行'} active={active} onChange={setActive}>
+    {tab => {
+      if (tab === 'workbench') return auth ? <AuthenticatedWorkbench auth={auth} /> : <PublicWorkbench cid={cid} />;
+      if (tab !== active) return null;
+      if (tab === 'assignments') return <ReserveAssignments base={governanceBase} cid={cid} />;
+      return <InstitutionDirectory base={governanceBase} cid={cid} tab={tab} auth={auth} />;
+    }}
+  </ReserveTabs>;
+}
+
+// 本模块的六项导航和面板布局与总统府页面视觉对齐。
+function ReserveTabs({ label, active, onChange, children }: {
+  label: string; active: Tab; onChange: (key: Tab) => void; children: (key: Tab) => ReactNode;
+}) {
+  const id = useId();
+  return <div className="prb-workspace">
+    <div role="tablist" aria-label={label} className="prb-tabs">
+      {institutionGovernanceTabs.map(({key, title}, index, tabs) =>
+        <button type="button" role="tab" key={key} id={id + key} aria-selected={key === active}
+          aria-controls={id + key + '-panel'} tabIndex={key === active ? 0 : -1} onClick={() => onChange(key)}
+          onKeyDown={event => {
+            const next = event.key === 'Home' ? 0 : event.key === 'End' ? tabs.length - 1
+              : event.key === 'ArrowLeft' ? (index + tabs.length - 1) % tabs.length
+              : event.key === 'ArrowRight' ? (index + 1) % tabs.length : undefined;
+            if (next === undefined) return;
+            event.preventDefault();
+            const target = tabs[next].key;
+            event.currentTarget.ownerDocument.getElementById(id + target)?.focus();
+            onChange(target);
+          }}>{title}</button>)}
+    </div>
+    {institutionGovernanceTabs.map(({key}) => <div key={key} role="tabpanel" id={id + key + '-panel'}
+      aria-labelledby={id + key} hidden={key !== active} data-workspace-panel className="prb-panel">{children(key)}</div>)}
+  </div>;
+}
+
+const workspaceStyles = `
+.prb-public, .prb-workspace { height: 100%; min-height: 0; }
+.prb-workspace { display: flex; flex-direction: column; }
+.prb-tabs {
+  display: flex; gap: 6px; margin-bottom: 20px; padding: 8px 12px; width: fit-content; max-width: 100%;
+  background: rgb(255 255 255 / 8%); backdrop-filter: blur(12px); border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 14px; flex: none; flex-wrap: wrap;
+}
+.prb-tabs button {
+  padding: 8px 20px; border-radius: 10px; border: 0; background: transparent; color: rgb(255 255 255 / 70%);
+  cursor: pointer; font-size: 14px; font-weight: 500;
+}
+.prb-tabs button[aria-selected="true"] {
+  color: #fff; background: linear-gradient(135deg, #0d9488, #0f766e); box-shadow: 0 2px 8px rgb(13 148 136 / 35%);
+}
+.prb-panel { flex: 1; min-width: 0; min-height: 0; overflow: auto; }
+`;

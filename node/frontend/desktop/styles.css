@@ -3703,9 +3703,15 @@ select option:checked {
   height: calc(100% - 8px);
 }
 
-.onstate-module-mark.onstate-reserve-bank-icon {
-  width: calc(100% - 14px);
-  height: calc(100% - 14px);
+.onstate-module-mark.onstate-reserve-bank-icon,
+.onstate-module-mark.onstate-reserve-committee-icon {
+  width: 36px;
+  height: 36px;
+}
+
+.onstate-reserve-bank-icon,
+.onstate-courtyard-icon {
+  transform: scaleX(0.833333);
 }
 
 svg.onstate-module-mark {

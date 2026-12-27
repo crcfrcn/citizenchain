@@ -280,8 +280,8 @@ pub(crate) fn read_snapshot<T: Clone>(
     Ok(value)
 }
 
-// 仅供桌面展示。任职和激活状态共用同一快照，签名和权限校验仍走实时查询。
-pub(crate) fn display_roles(cid: &str, at: &str) -> Result<Option<InstitutionRolesState>, String> {
+/// 节点桌面和公开任职页共用展示快照，签名及权限校验继续走实时查询。
+pub fn display_roles(cid: &str, at: &str) -> Result<Option<InstitutionRolesState>, String> {
     static CACHE: DisplayCache<Option<InstitutionRolesState>> = std::sync::Mutex::new(BTreeMap::new());
     if crate::registry::find_institution(cid).is_none() {
         return fetch_roles_at(cid, at);

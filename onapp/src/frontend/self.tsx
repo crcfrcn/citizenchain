@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Alert, Button, Input, Typography } from 'antd';
-import { RegistrationSignerFields, RegistrationSignButton, SearchSuffix, SigningDialog, WalletAddressInput } from '../../../node/frontend/on/signing';
+import { claimRegistrationSeat, registrationNamePrefix, RegistrationSignerFields, RegistrationSignButton, SearchSuffix, SigningDialog, WalletAddressInput } from '../../../node/frontend/on/signing';
 
 type Choice = { code: string; label: string };
 type Kind = Choice & { chooseProfit: boolean };
@@ -76,7 +76,7 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
   read(wallet: string): Promise<Person>;
   wallet: string;
   disabled: boolean;
-  onChange(person: Person | undefined, wallet: string): void;
+  onChange(person: Person | undefined, wallet: string): boolean;
   actions: ReactNode;
   titleId?: string;
 }) {
@@ -85,11 +85,13 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
   const [error, setError] = useState('');
   const change = useRef(onChange);
   const latestWallet = useRef(wallet);
+  const scanVersion = useRef(0);
+  const verifiedScan = useRef('');
   change.current = onChange;
   latestWallet.current = wallet;
   useEffect(() => {
     const query = wallet.trim();
-    if (!query) return;
+    if (!query || verifiedScan.current === query) return;
     let current = true;
     const timer = setTimeout(() => void read(query).then(value => {
       if (!current || latestWallet.current !== wallet) return;
@@ -97,18 +99,47 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
         setError('该钱包在链上没有姓名，不能担任法定代表人。');
         return;
       }
+      if (!change.current(value, wallet)) {
+        change.current(undefined, '');
+        setError('该人员已占用本次登记的其他席位');
+        return;
+      }
       setPerson(value);
-      change.current(value, wallet);
     }).catch(cause => {
       if (current) setError(errorMessage(cause));
     }), 250);
     return () => { current = false; clearTimeout(timer); };
   }, [wallet, read, role]);
   const representative = role === '法定代表人';
+  async function scan(address: string) {
+    const version = ++scanVersion.current;
+    setError('');
+    try {
+      const value = await read(address);
+      if (version !== scanVersion.current) return;
+      if (representative && !displayName(value)) {
+        setError('该钱包在链上没有姓名，不能担任法定代表人。');
+        return;
+      }
+      if (!change.current(value, address)) {
+        setError('该人员已占用本次登记的其他席位');
+        return;
+      }
+      verifiedScan.current = address;
+      setManualName('');
+      setPerson(value);
+    } catch (cause) {
+      if (version === scanVersion.current) setError(errorMessage(cause));
+    }
+  }
+  useEffect(() => () => { ++scanVersion.current; }, [read, disabled]);
+
   return <>
     <RegistrationSignerFields role={role} actions={actions} titleId={titleId}
       wallet={<div className="registration-wallet"><RequiredLabel>签名钱包</RequiredLabel>
-        <WalletAddressInput label={role + '签名钱包'} value={wallet} disabled={disabled} onChange={address => {
+        <WalletAddressInput label={role + '签名钱包'} value={wallet} disabled={disabled} onScan={address => void scan(address)} onChange={address => {
+          ++scanVersion.current;
+          verifiedScan.current = '';
           latestWallet.current = address;
           setPerson(undefined);
           setManualName('');
@@ -156,6 +187,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
   const [admins, setAdmins] = useState<Admin[]>(() =>
     Array.from({ length: minimumAdministrators }, (_, id) => ({ id, wallet: '' })));
   const nextAdmin = useRef(minimumAdministrators);
+  const occupiedSeats = useRef(new Map<string, string>());
   const [expiry, setExpiry] = useState<number>();
   const [approvalRequests, setApprovalRequests] = useState<Record<number, string>>({});
   const [approvals, setApprovals] = useState<Record<number, string>>({});
@@ -219,18 +251,22 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
       const { exists, root } = await api.checkTradeName(name, request.signal);
       if (!request.signal.aborted) setNameCheck({ status: exists ? 'duplicate' : 'available', message: root });
     } catch (cause) {
-      if (!request.signal.aborted) setNameCheck({ status: 'error', message: errorMessage(cause) });
+      if (!request.signal.aborted) {
+        const message = errorMessage(cause);
+        setNameCheck({ status: 'error', message: message === '当前链上版本尚不支持商号查询'
+          ? message : '商号查询失败，请稍后重试' });
+      }
     }
   }
   const provinceLabel = provinces.find(option => option.code === province)?.label ?? '';
   const cityLabel = cities.find(option => option.code === city)?.label ?? '';
-  const areaLabel = tradeArea === 'province' ? provinceLabel : tradeArea === 'city' ? cityLabel : provinceLabel + cityLabel;
+  const areaLabel = registrationNamePrefix(tradeArea, provinceLabel, cityLabel);
   const duplicateName = nameCheck?.status === 'duplicate';
   const checkingName = nameCheck?.status === 'checking';
   const ready = Boolean(kind && registry && representative?.name && signer &&
     (!kind.chooseProfit || profit) &&
     !duplicateName && !checkingName && tradeName.trim() && admins.length >= minimumAdministrators && admins.every(admin => admin.person && admin.wallet));
-  const distinct = new Set(admins.map(admin => admin.person?.cid)).size === admins.length;
+  const distinct = new Set([representative?.cid, ...admins.map(admin => admin.person?.cid)]).size === admins.length + 1;
   const allApproved = admins.every(admin => !!approvals[admin.id]);
 
   function invalidate() {
@@ -259,7 +295,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
   function draft(): Draft | undefined {
     if (!ready || !kind || !representative) return;
     if (!distinct) {
-      setError('系统管理员 CID 重复');
+      setError('该人员已占用本次登记的其他席位');
       return;
     }
     return {
@@ -420,6 +456,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
           <div className="registration-names">
             <label>机构名称抬头<select value={tradeArea} onChange={event => setTradeArea(event.target.value)}>
               <option value="provinceCity">{provinceLabel + cityLabel || '省＋市'}</option>
+              <option value="none">无行政区</option>
               <option value="province">{provinceLabel || '省'}</option>
               <option value="city">{cityLabel || '市'}</option>
             </select></label>
@@ -435,16 +472,17 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
               {nameCheck?.status === 'available' && <Typography.Text type="success">商号可用</Typography.Text>}
               {nameCheck?.status === 'error' && <Typography.Text type="danger">{nameCheck.message}</Typography.Text>}
             </label>
-            <label>机构全称<Input readOnly value={tradeName.trim() && kind && areaLabel ? areaLabel + tradeName.trim() + kind.label : ''} /></label>
+            <label>机构全称<Input readOnly value={tradeName.trim() && kind && province && city ? areaLabel + tradeName.trim() + kind.label : ''} /></label>
           </div>
         </fieldset>
         <section className="registration-card" aria-labelledby="representative-title">
           <PersonFields role="法定代表人" titleId="representative-title" read={api.representative} wallet={signer}
             disabled={busy || pending || !!prepared} onChange={(person, wallet = '') => {
-              if (prepared) return;
+              if (prepared || !claimRegistrationSeat(occupiedSeats.current, 'representative', person?.cid)) return false;
               invalidate();
               setRepresentative(person);
               setSigner(wallet);
+              return true;
             }} actions={<>
               <RegistrationSignButton disabled={!ready || !allApproved || busy || pending || !!signature}
                 onClick={() => prepared ? setOpenSign('representative') : void sign()} />
@@ -459,16 +497,17 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
               <article key={admin.id} className="registration-admin" aria-label="系统管理员">
                 <PersonFields role="系统管理员" read={api.administrator} wallet={admin.wallet}
                   disabled={busy || pending || !!prepared} onChange={(person, wallet = '') => {
-                    if (prepared) return;
+                    if (prepared || !claimRegistrationSeat(occupiedSeats.current, String(admin.id), person?.cid)) return false;
                     invalidate();
                     setAdmins(previous => previous.map(row => row.id === admin.id ? { ...row, person, wallet } : row));
+                    return true;
                   }} actions={<>
                     <RegistrationSignButton disabled={!ready || busy || pending || !!prepared || !!approvals[admin.id]}
                       onClick={() => approvalRequests[admin.id] ? setOpenSign(admin.id) : void sign(index)} />
                     {approvals[admin.id] && <span className="registration-signed" role="status">已签名</span>}
                     {admin.id >= minimumAdministrators && <Button type="text" danger aria-label="删除管理员"
                       disabled={busy || pending || !!prepared}
-                      onClick={() => { invalidate(); setAdmins(previous => previous.filter(row => row.id !== admin.id)); }}>删除</Button>}
+                      onClick={() => { occupiedSeats.current.delete(String(admin.id)); invalidate(); setAdmins(previous => previous.filter(row => row.id !== admin.id)); }}>删除</Button>}
                   </>}/>
               </article>
             ))}

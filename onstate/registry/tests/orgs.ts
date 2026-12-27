@@ -70,14 +70,10 @@ describe('机构信息通用字段与法代分离', () => {
         const dom = new JSDOM(html);
         try {
           const columns = [...dom.window.document.querySelectorAll('.institution-information')];
-          expect(columns).toHaveLength(2);
-          const labels = columns.map(column => [...column.querySelectorAll('.ant-descriptions-item-label')].map(node => node.textContent));
-          const ordered = labels[0].flatMap((label, index) => labels[1][index] == null ? [label] : [label, labels[1][index]]);
-          expect(ordered).toEqual([...common, ...extra]);
-          for (const cell of dom.window.document.querySelectorAll('.institution-information th, .institution-information td')) {
-            expect(cell.style.height).toBe('40px'); expect(cell.style.lineHeight).toBe('20px');
-          }
-          for (const label of dom.window.document.querySelectorAll('.ant-descriptions-item-label')) expect(label.style.width).toBe('120px');
+          expect(columns).toHaveLength(1);
+          const labels = [...columns[0].querySelectorAll('.ant-descriptions-item-label')].map(node => node.textContent);
+          expect(labels).toEqual([...common, ...extra]);
+          expect(columns[0].querySelectorAll('tr')[0].querySelectorAll('th')).toHaveLength(3);
           expect(dom.window.document.body.textContent).not.toContain('法定代表人');
           expect(dom.window.document.body.textContent).not.toContain('证件照');
           expect(dom.window.document.body.textContent).toContain('贵州省／绥阳市／合成镇');
@@ -96,7 +92,7 @@ describe('机构信息通用字段与法代分离', () => {
     }
   });
 
-  browserTest('所属法人编辑只提交本页字段，取消无写入，独立法代子tab保留', async () => {
+  browserTest('所属法人编辑只提交本页字段，法代合并在机构信息下方', async () => {
     vi.resetModules();
     const { createRequire } = await import('node:module');
     const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
@@ -132,7 +128,8 @@ describe('机构信息通用字段与法代分离', () => {
     const click = async (text: string) => { expect(button(text)).toBeTruthy(); await React.act(async () => button(text).click()); await flush(); };
     try {
       await render(); await flush();
-      expect(button('法定代表人')).toBeTruthy();
+      expect(button('法定代表人')).toBeUndefined();
+      expect(document.querySelector('section[aria-label="法定代表人"]')).toBeTruthy();
       expect(document.querySelector('.institution-information')!.textContent).not.toContain('法定代表人');
       await click('编辑');
       expect([...document.querySelectorAll('.ant-form-item-label')].map(node => node.textContent)).toEqual(['所属法人']);
@@ -321,7 +318,7 @@ describe('机构详情非管理员治理入口', () => {
       const official = renderDetail(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: true, initialActiveKey: 'governance' }));
       const privatePage = renderDetail(React.createElement(PrivateDetailLayout, { auth, detail: { ...detail, institution: { ...detail.institution, category: 'PRIVATE_INSTITUTION' } } as never, canWrite: true, loading: false, onReload: () => {} }));
       for (const html of [official, privatePage]) {
-        for (const label of ['岗位管理', '任职管理', '法定代表人', '机构治理', '账户列表']) expect(html).toContain(label);
+        for (const label of ['岗位管理', '任职管理', '机构治理', '账户列表']) expect(html).toContain(label);
         expect(html).toMatch(/>账户列表<.*>公民付<.*>资料库</s);
         expect(html).not.toContain('岗位操作');
         expect(html).not.toContain('岗位权限集合');
@@ -335,7 +332,7 @@ describe('机构详情非管理员治理入口', () => {
       expect(official).not.toContain('管理员集合');
       expect(official).not.toContain('首次治理配置');
       const readOnly = renderDetail(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: false }));
-      for (const label of ['岗位管理', '任职管理', '法定代表人']) expect(readOnly).toContain(label);
+      for (const label of ['岗位管理', '任职管理']) expect(readOnly).toContain(label);
       expect(readOnly).not.toContain('>机构治理<');
     } finally {
       if (previous == null) localStorage.removeItem(cacheKey);
@@ -687,7 +684,7 @@ describe('注册局机构浏览与读取失败', () => {
         await choose('input[aria-label="教育机构类型"]', level);
         const dialog = document.querySelector('[role="dialog"]')!;
         expect(dialog.textContent).toContain(label);
-        expect([...dialog.querySelectorAll<HTMLInputElement>('input[readonly]')].some(input => input.value === '贵州省贵阳市示例' + label)).toBe(true);
+        expect([...dialog.querySelectorAll<HTMLInputElement>('input[readonly]')].some(input => input.value === '贵州贵阳示例' + label)).toBe(true);
         const start = createRequests.length;
         await c.React.act(async () => {
           [...dialog.querySelectorAll<HTMLInputElement>('input[aria-label$="签名钱包"]')]
@@ -795,7 +792,7 @@ describe('注册局机构浏览与读取失败', () => {
         await c.React.act(async () => button!.click());
         await c.flush();
       };
-      await tab('法定代表人');
+      expect([...document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
       expect(document.body.textContent).toContain('张代表');
       await tab('岗位管理');
       expect(document.body.textContent).toContain('法定代表人岗位');
@@ -816,15 +813,15 @@ describe('注册局机构浏览与读取失败', () => {
       await c.React.act(async () => document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!.click());
       await c.flush();
       expect(document.body.textContent).toContain(company.fullName);
-      await tab('法定代表人');
+      expect([...document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
       expect(document.body.textContent).toContain('张代表');
 
       await render(c.React.createElement(GovDetailPage, {
         auth: c.auth, cidNumber: government.cidNumber, chainOnly: true, canWrite: false,
       }));
       expect(document.body.textContent).toContain(government.fullName);
-      await tab('法定代表人');
-      expect(document.body.textContent).toContain('链上暂无在任法定代表人');
+      expect([...document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
+      expect(document.body.textContent).toContain('暂无法定代表人');
       await tab('岗位管理');
       expect(document.body.textContent).toContain('链上暂无岗位');
       await tab('任职管理');

@@ -2,6 +2,7 @@
 
 import { RolesView } from '@citizenchain/onstate-platform/institutions/RolesView';
 import { AssignmentsView } from '@citizenchain/onstate-platform/institutions/AssignmentsView';
+import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { RepresentativeView } from '@citizenchain/onstate-platform/institutions/RepresentativeView';
 import { InstitutionDetailNavLayout } from '@citizenchain/onstate-platform/workspace/DetailLayout';
 import type { AdminAuth } from "@citizenchain/onstate-platform/authentication/types";
@@ -37,7 +38,6 @@ export function JudicialWorkspace({ auth }: JudicialWorkspaceProps) {
           {key:'citizenpay',label:'公民付',content:<InstitutionCitizenPay auth={auth}/>},
     {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={auth.institutionCidNumber}/>},
           {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber}/>},
-          {key:'representative',label:'法定代表人',content:<RepresentativeView auth={auth} cidNumber={auth.institutionCidNumber}/>},
           {key:'judicial',label:'司法业务',content:<JudicialOperations auth={auth}/>},
         ]}/>
       }
@@ -54,7 +54,7 @@ export function JudicialWorkspace({ auth }: JudicialWorkspaceProps) {
 export function JudicialDisplay({ auth }: OwnInstitutionInfoProps) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <OwnInstitutionInfoPanel auth={auth} />
+      <OwnInstitutionInfoPanel auth={auth} frame={DirectoryCard}><RepresentativeView auth={auth} cidNumber={auth.institutionCidNumber} embedded/></OwnInstitutionInfoPanel>
     </div>
   );
 }

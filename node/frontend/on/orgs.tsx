@@ -566,7 +566,7 @@ export function OwnInstitutionInfoPanel({ auth, frame: Frame, children }: OwnIns
 
   // 机构详情来自当前 active binding,不接受前端传入 cid_number,因此这里仅负责展示。 / The details of the institution come from the current active binding, and the front-end input cid_number is not accepted, so it is only responsible for display here.
   const content = <Spin spinning={loading}>
-        <Descriptions column={{ xs: 1, sm: 2, lg: 3 }} size="small">
+        <Descriptions bordered column={3} layout="horizontal" styles={{ content: { overflowWrap: 'anywhere' } }}>
           <Descriptions.Item label="机构全称">
             {displayValue(inst?.fullName ?? auth.shortName)}
           </Descriptions.Item>
@@ -619,16 +619,6 @@ export function OwnInstitutionInfoPanel({ auth, frame: Frame, children }: OwnIns
           <Descriptions.Item label="主账户地址">{accountText(account?.accountId)}</Descriptions.Item>
           <Descriptions.Item label="主账户状态">{chainStatus}</Descriptions.Item>
           <Descriptions.Item label="账户数量">{detail?.accounts.length ?? '-'}</Descriptions.Item>
-          {inst?.legalRepresentative ? (
-            <Descriptions.Item label="法定代表人">
-              {`${inst.legalRepresentative.family_name}${inst.legalRepresentative.given_name}`}
-            </Descriptions.Item>
-          ) : null}
-          {inst?.legalRepresentative?.cid_number ? (
-            <Descriptions.Item label="法定代表人身份CID号">
-              <IdentityCidText value={inst.legalRepresentative.cid_number} />
-            </Descriptions.Item>
-          ) : null}
           {detail?.creatorFamilyName || detail?.creatorGivenName ? (
             <Descriptions.Item label="登记管理员">
               {`${detail.creatorFamilyName ?? ''}${detail.creatorGivenName ?? ''}`}
@@ -640,9 +630,16 @@ export function OwnInstitutionInfoPanel({ auth, frame: Frame, children }: OwnIns
           <Descriptions.Item label="创建时间">{displayValue(inst?.createdAt)}</Descriptions.Item>
         </Descriptions>
       </Spin>;
+  const representative = inst?.legalRepresentative;
+  const legalRepresentative = children ?? <section aria-label="法定代表人" style={{ marginTop: 24 }}>
+    <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
+    <RepresentativeInformation auth={auth} current={representative ? {
+      familyName: representative.family_name, givenName: representative.given_name, personCid: representative.cid_number,
+    } : null} photo={representative ? inst : null}/>
+  </section>;
   return Frame
-    ? <Frame title="本机构信息">{content}{children}</Frame>
-    : <Card title="本机构信息" bordered={false} style={{ background: '#ffffff', borderRadius: 8 }}>{content}</Card>;
+    ? <Frame title="本机构信息">{content}{legalRepresentative}</Frame>
+    : <Card title="本机构信息" bordered={false} style={{ background: '#ffffff', borderRadius: 8 }}>{content}{legalRepresentative}</Card>;
 }
 
 // 汇总机构治理草稿、当前链状态和提交审阅。 / Summarize the draft of institutional governance, the current chain status and submit for review.
@@ -1491,15 +1488,24 @@ function PermissionEditor({ permissions, onChange, moduleTag }: { permissions: G
 
 type RepresentativeProps = GovernanceViewProps & { institution?: Institution; embedded?: boolean };
 
-const detailCell: CSSProperties = {
-  height: 40, boxSizing: 'border-box', padding: '8px 16px', fontSize: 14,
-  lineHeight: '20px', verticalAlign: 'middle',
-};
-
-function RepresentativeValue({ value, cid = false }: { value: string; cid?: boolean }) {
-  return <span title={value} style={{ display: 'block', height: 20, lineHeight: '20px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-    {cid ? <IdentityCidText value={value} /> : value}
-  </span>;
+export function RepresentativeInformation({ auth, current, photo, photoNotice }: {
+  auth: AdminAuth;
+  current?: GovernanceState['representative'];
+  photo?: Pick<Institution, 'photoPath' | 'photoName'> | null;
+  photoNotice?: React.ReactNode;
+}) {
+  return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
+    <div style={{ flexShrink: 0 }}>
+      <LegalRepresentativePhoto auth={auth} path={photo?.photoPath} name={photo?.photoName}/>
+      {photoNotice}
+    </div>
+    <Descriptions bordered column={1} size="small" layout="horizontal"
+      style={{ flex: '1 1 320px', minWidth: 0 }}
+      styles={{ label: { width: 120 }, content: { overflowWrap: 'anywhere' } }}>
+      <Descriptions.Item label="姓名">{current ? current.familyName + current.givenName : '暂无法定代表人'}</Descriptions.Item>
+      <Descriptions.Item label="身份CID号"><IdentityCidText value={current?.personCid ?? '-'}/></Descriptions.Item>
+    </Descriptions>
+  </div>;
 }
 
 export function RepresentativeView(props: RepresentativeProps) { return <GovernanceTarget props={props} render={cid => <RepresentativePanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${cid}`} {...props} cidNumber={cid}/>} />; }
@@ -1556,18 +1562,8 @@ function RepresentativePanel(props: RepresentativeProps) {
         rows:[{label:'法定代表人',before:current.personCid,after:'空缺'}]
     })}>解除任职</Button>}<Button type="primary" disabled={!writable} onClick={() => { setPersonCid(''); setFamilyName(''); setGivenName(''); setOpen(true); }}>{current ? '更换' : '设置'}</Button></Space>;
   const content = <>
-    <style>{`.representative-details.ant-descriptions-bordered > .ant-descriptions-view > table { table-layout: fixed; } .representative-details .ant-descriptions-row { height: 40px; }`}</style>
-    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 24, alignItems: 'flex-start' }}>
-      <div style={{ flexShrink: 0 }}>
-        <LegalRepresentativePhoto auth={props.auth} path={photo?.photoPath} name={photo?.photoName}/>
-        {photoError && <div style={{ maxWidth: 120, marginTop: 8, fontSize: 12 }}>照片资料读取失败<Button type="link" size="small" onClick={() => setPhotoRevision(value => value + 1)}>重试</Button></div>}
-      </div>
-      <Descriptions className="representative-details" column={1} size="small" bordered layout="horizontal"
-        style={{ flex: '1 1 320px', minWidth: 0 }} styles={{ label: { ...detailCell, width: 120, minWidth: 120, maxWidth: 120 }, content: { ...detailCell, overflow: 'hidden' } }}>
-        <Descriptions.Item label="姓名"><RepresentativeValue value={current ? `${current.familyName}${current.givenName}` : '暂无法定代表人'}/></Descriptions.Item>
-        <Descriptions.Item label="身份CID号"><RepresentativeValue value={current?.personCid || '-'} cid/></Descriptions.Item>
-      </Descriptions>
-    </div>
+    <RepresentativeInformation auth={props.auth} current={current} photo={photo} photoNotice={photoError &&
+      <div style={{ maxWidth: 120, marginTop: 8, fontSize: 12 }}>照片资料读取失败<Button type="link" size="small" onClick={() => setPhotoRevision(value => value + 1)}>重试</Button></div>}/>
     <Modal title="选择新的法定代表人" cancelText="取消" open={open} onCancel={() => setOpen(false)} onOk={propose} okText="核对变更" zIndex={CID_MODAL_Z_INDEX.business}>
       <IdentityCidInput aria-label="新法定代表人身份CID号" placeholder="完整人员CID" value={personCid} onChange={e => setPersonCid(e.target.value)}/>
       <Input aria-label="法定代表人姓" placeholder="姓" value={familyName} onChange={e => setFamilyName(e.target.value)} style={{ marginTop: 12 }}/>

@@ -28,6 +28,9 @@
       "judicial": "#008255",
       "citizenpay": "#009688"
     },
+    "committeeMarkSize": 36,
+    "bankMarkSize": 36,
+    "horizontalScale": 0.833333,
     "courtyard": {
       "asset": "assets/icons/building-prs.svg",
       "iconClass": "onstate-courtyard-icon",

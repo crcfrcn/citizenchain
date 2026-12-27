@@ -631,11 +631,62 @@ pub mod chain_runtime {
         Checked(Vec<entitybase::institution_name::Field>),
     }
 
+    fn trade_registration_supported_in(metadata: &subxt::Metadata) -> bool {
+        metadata.pallet_by_index(31).and_then(|pallet| pallet.storage())
+            .and_then(|storage| storage.entry_by_name("RegisteredTradeNames")).is_some()
+    }
+
     pub fn trade_registration_supported(view: &FinalizedChainView) -> bool {
-        view.storage().pallet_name(31).ok().and_then(|name| {
-            view.metadata().pallet_by_name(&name).and_then(|pallet| pallet.storage())
-                .and_then(|storage| storage.entry_by_name("RegisteredTradeNames")).map(|_| ())
-        }).is_some()
+        trade_registration_supported_in(&view.metadata())
+    }
+
+    pub const TRADE_AREA_UNSUPPORTED: &str = "当前链上版本尚不支持所选机构名称抬头";
+
+    fn trade_area_supported_in(
+        metadata: &subxt::Metadata,
+        area: entitybase::institution_name::TradeArea,
+    ) -> bool {
+        use entitybase::institution_name::{TradeArea, TradeName};
+        use subxt::ext::scale_value::{Composite, ValueDef, scale};
+
+        if !trade_registration_supported_in(metadata) {
+            return false;
+        }
+        let Some(entry) = metadata.pallet_by_index(31).and_then(|pallet| pallet.storage())
+            .and_then(|storage| storage.entry_by_name("InstitutionTradeNames"))
+        else {
+            return false;
+        };
+        let expected = match area {
+            TradeArea::ProvinceCity => "ProvinceCity",
+            TradeArea::Province => "Province",
+            TradeArea::City => "City",
+            TradeArea::None => "None",
+            TradeArea::ShortProvinceCity => "ShortProvinceCity",
+            TradeArea::ShortProvince => "ShortProvince",
+            TradeArea::ShortCity => "ShortCity",
+        };
+        // 用实际存储值类型解码本次选项，核对名称与编码；不使用本地 Runtime 版本推断。
+        let encoded = TradeName { area, name: Default::default(), proof: None }.encode();
+        let mut bytes = encoded.as_slice();
+        let Ok(value) = scale::decode_as_type(&mut bytes, entry.entry_type().value_ty(), metadata.types())
+        else {
+            return false;
+        };
+        let ValueDef::Composite(Composite::Named(fields)) = value.value else {
+            return false;
+        };
+        bytes.is_empty() && fields.iter().any(|(name, value)| {
+            name == "area" && matches!(&value.value, ValueDef::Variant(variant)
+                if variant.name == expected && variant.values.is_empty())
+        })
+    }
+
+    pub fn ensure_trade_area_supported(
+        view: &FinalizedChainView,
+        area: entitybase::institution_name::TradeArea,
+    ) -> Result<(), &'static str> {
+        if trade_area_supported_in(&view.metadata(), area) { Ok(()) } else { Err(TRADE_AREA_UNSUPPORTED) }
     }
 
     pub async fn institution_trade_name(
@@ -656,6 +707,9 @@ pub mod chain_runtime {
         view: &FinalizedChainView, name: &[u8],
     ) -> Result<Option<entitybase::institution_name::TradeProof>, String> {
         use entitybase::institution_name::{TradeProof, normalize_trade_name, trade_name_candidates, trade_name_key};
+        if !trade_registration_supported(view) {
+            return Err("当前链上版本尚不支持商号查询".into());
+        }
         let normalized = normalize_trade_name(name)?;
         let storage = view.storage();
         let pallet = storage.pallet_name(31)?;

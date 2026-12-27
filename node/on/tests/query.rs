@@ -219,6 +219,36 @@ macro_rules! chain_tests {
         }
 
         #[test]
+        fn trade_registration_checks_the_selected_variant_in_the_storage_value_type() {
+            use codec::{Decode, Encode};
+            use entitybase::institution_name::TradeArea;
+            use frame_support::__private::scale_info::TypeDef;
+            use subxt::ext::frame_metadata::{RuntimeMetadata, RuntimeMetadataPrefixed};
+
+            let current = runtime::Runtime::metadata().encode();
+            let metadata = subxt::Metadata::decode(&mut current.as_slice()).unwrap();
+            let headings = [TradeArea::None, TradeArea::ShortProvinceCity, TradeArea::ShortProvince, TradeArea::ShortCity];
+            assert!(headings.iter().all(|area| super::trade_area_supported_in(&metadata, *area)));
+
+            let mut raw = RuntimeMetadataPrefixed::decode(&mut current.as_slice()).unwrap();
+            let types = match &mut raw.1 {
+                RuntimeMetadata::V14(m) => &mut m.types,
+                RuntimeMetadata::V15(m) => &mut m.types,
+                RuntimeMetadata::V16(m) => &mut m.types,
+                _ => panic!("unsupported test metadata"),
+            };
+            let trade_area = types.types.iter_mut().find(|entry| {
+                entry.ty.path.segments.last().is_some_and(|name| name == "TradeArea")
+            }).unwrap();
+            let TypeDef::Variant(variants) = &mut trade_area.ty.type_def else {panic!("TradeArea is not an enum");};
+            variants.variants.retain(|variant| variant.index <= 2);
+            let metadata = subxt::Metadata::decode(&mut raw.encode().as_slice()).unwrap();
+            assert!(super::trade_registration_supported_in(&metadata));
+            assert!(headings.iter().all(|area| !super::trade_area_supported_in(&metadata, *area)));
+            assert!(super::trade_area_supported_in(&metadata, TradeArea::City));
+        }
+
+        #[test]
         fn storage_names_are_resolved_from_executing_metadata_without_name_fallbacks() {
             use codec::{Decode, Encode};
             use subxt::ext::frame_metadata::{RuntimeMetadata, RuntimeMetadataPrefixed};

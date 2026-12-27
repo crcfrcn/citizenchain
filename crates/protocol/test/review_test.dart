@@ -685,6 +685,23 @@ void reviewInstitutionRegistration() {
       for (final field in (row['fields'] as Map<String, dynamic>).entries) {
         expect(decoded?.fields[field.key], field.value, reason: field.key);
       }
+      if (action == 'register_private_institution') {
+        final name = utf8.encode(decoded!.fields['trade_name']!);
+        final encodedName = <int>[name.length * 4, ...name]
+            .map((byte) => byte.toRadixString(16).padLeft(2, '0')).join();
+        final trade = RegExp('010[012]$encodedName').allMatches(call)
+            .where((match) => match.start.isEven).single;
+        final area = trade.start + 2;
+        for (final mode in ['03', '04', '05', '06']) {
+          final updated = call.replaceRange(area, area + 2, mode);
+          expect(PayloadDecoder.decode('$updated$suffix',
+              expectedAction: action, context: context)?.fields['trade_name'],
+              decoded.fields['trade_name']);
+        }
+        final invalid = call.replaceRange(area, area + 2, '07');
+        expect(PayloadDecoder.decode('$invalid$suffix',
+            expectedAction: action, context: context), isNull);
+      }
       expect(decoded?.fields['fee_payer_description'], isNotEmpty);
       expect(decoded?.fields['payer_account_id'], '0x${'31' * 32}');
       expect(decoded?.fields['recipient_account_id'], '0x${'32' * 32}');

@@ -82,11 +82,27 @@ export function SearchSuffix({ label, loading, onSearch }: { label: string; load
 // 扫描固定账户码并向业务表单交付规范账户标识。 / Scan the fixed account code and deliver the standardized account identification to the business form.
 
 
-export function WalletAddressInput({ label, value, disabled, onChange }: {
+export function registrationNamePrefix(mode: string, province = '', city = '') {
+  const short = (name: string) => name.replace(/(?:特别行政区|自治区|自治州|自治县|自治旗|地区|省|市|盟|区|县|旗)$/u, '');
+  return mode === 'none' ? '' : mode === 'province' ? short(province) : mode === 'city' ? short(city) : short(province) + short(city);
+}
+
+export function claimRegistrationSeat(seats: Map<string, string>, seat: string, cid: string | undefined) {
+  if (!cid) {
+    seats.delete(seat);
+    return true;
+  }
+  if ([...seats].some(([id, person]) => id !== seat && person === cid)) return false;
+  seats.set(seat, cid);
+  return true;
+}
+
+export function WalletAddressInput({ label, value, disabled, onChange, onScan }: {
   label: string;
   value: string;
   disabled?: boolean;
   onChange(value: string): void;
+  onScan?(value: string): void;
 }) {
   const [open, setOpen] = useState(false);
   return <>
@@ -96,7 +112,7 @@ export function WalletAddressInput({ label, value, disabled, onChange }: {
     </Space.Compact></ConfigProvider>
     {open && <ScanAccountModal open={open} onClose={() => setOpen(false)} onResolved={accountId => {
       setOpen(false);
-      onChange(encodeCc58(accountId));
+      (onScan ?? onChange)(encodeCc58(accountId));
     }} />}
   </>;
 }

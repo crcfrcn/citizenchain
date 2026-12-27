@@ -159,3 +159,25 @@ async fn public_governance_directory_and_cid_stay_with_the_requested_module() {
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 }
+
+#[tokio::test]
+async fn public_options_cannot_read_key_status_or_provincial_bank_options() {
+    for module in ["nrc", "prb"] {
+        let directory = read_public(module, PublicQuery::Institutions).await.unwrap();
+        let cid = directory[0]["cid"].as_str().unwrap().to_owned();
+        let kind = if module == "nrc" { Kind::Grandpa } else { Kind::Issuance };
+        let response = read_public(module, PublicQuery::Options { cid, kind }).await.unwrap_err();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+}
+
+#[tokio::test]
+async fn public_roster_rejects_cross_module_and_unknown_cids_before_forwarding() {
+    let directory = read_public("nrc", PublicQuery::Institutions).await.unwrap();
+    let cid = directory[0]["cid"].as_str().unwrap().to_owned();
+    for (module, requested_cid) in [("prc", cid.as_str()), ("prb", cid.as_str()), ("nrc", "invalid")] {
+        let response = read_public(module, PublicQuery::Roster { cid: requested_cid.into() })
+            .await.unwrap_err();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
+}

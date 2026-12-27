@@ -1,0 +1,73 @@
+/* 保持节点卡片的层次和字段布局，采用链上中国的青色与浅色卡片。 */
+.prc-roster-count {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 9px;
+  color: #0f766e;
+  background: #ccfbf1;
+  font-size: 12px;
+}
+.prc-roster-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.prc-roster-card {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid #d5e6e3;
+  border-radius: 8px;
+  background: #f8fcfb;
+  color: #0f172a;
+}
+.prc-roster-header {
+  display: flex;
+  align-items: center;
+  min-height: 28px;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid #d5e6e3;
+}
+.prc-roster-index {
+  display: inline-flex;
+  flex: none;
+  min-width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 8px;
+  background: #ccfbf1;
+  color: #115e59;
+  font-size: 12px;
+  font-weight: 700;
+}
+.prc-roster-person {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.prc-roster-fields { display: grid; gap: 3px; margin: 0; }
+.prc-roster-fields > div:not(.prc-roster-pair),
+.prc-roster-pair > div {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  min-width: 0;
+}
+.prc-roster-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.prc-roster-fields dt { flex: none; color: #475569; }
+.prc-roster-fields dt::after { content: '：'; }
+.prc-roster-fields dd { min-width: 0; margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 1040px) {
+  .prc-roster-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .prc-roster-grid { grid-template-columns: minmax(0, 1fr); }
+}

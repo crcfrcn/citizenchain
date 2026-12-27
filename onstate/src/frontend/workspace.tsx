@@ -1,23 +1,26 @@
 // 链上中国宿主工作台，装配机构页面、本节点岗位和治理界面。
 import React from 'react';
 import { useEffect, useId, useMemo, useState, useRef } from 'react';
-import { BankOutlined, IdcardOutlined, FolderOpenOutlined, HistoryOutlined, HomeOutlined, TeamOutlined, WalletOutlined, QrcodeOutlined } from '@ant-design/icons';
+import { BankOutlined, FolderOpenOutlined, HistoryOutlined, HomeOutlined, TeamOutlined, WalletOutlined } from '@ant-design/icons';
 import type { FormEvent, ReactNode } from 'react';
 import { Segmented, Typography, Empty, Alert, Button, Card, Checkbox, Form, Input, Modal, Select, Layout, Space, Spin, Table } from 'antd';
 import { AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel, InstitutionGovernancePolicyContext, RolesView as SharedRolesView, configurationCanSubmit, getOwnInstitution, type InstitutionGovernancePolicy, type RolesViewProps } from '../../../node/frontend/on/orgs';
 import type { AdminAuth, AdminIdentifyResult, CapabilitySet } from '../../../node/frontend/on/auth';
 import { AccountManageSection, InstitutionCitizenPay, InstitutionFundsPanel } from '../../../node/frontend/on/accounts';
-import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, workspaceView, initializeModules, isPublicGovernanceModule, publicGovernanceView } from './modules';
+import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, workspaceEntry, workspaceView, moduleDisplayName, initializeModules, isPublicGovernanceModule, publicGovernanceView } from './modules';
 import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, passkeySubmitHeaders, checkAdminAuth, confirmNodeBinding, registerPasskey, useAdminLoginSession } from '../../../node/frontend/on/auth';
 import { DirectoryCard, directoryActionStyle, directoryStyles, WORKSPACE_INSET, workspaceLayout } from './cards';
-import { notice, WorkbenchLayout, type PanelFrame } from '../../../node/frontend/on/controls';
+import { notice, PlatformBrand, WorkbenchLayout, type PanelFrame } from '../../../node/frontend/on/controls';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
 import { tryEncodeCc58 } from '../../../node/frontend/on/codes';
 import { adminHeaders, adminRequest, request } from '../../../node/frontend/on/http';
 import { submitChainSign, useChainSign, type ChainSignPrepare } from '../../../node/frontend/on/signing';
 import { assertPasskey, PASSKEY_ASSERTION_HEADER } from '../../../node/frontend/on/auth';
-import type { ProposalFullInfo, ProposalPageResult } from '../../../node/frontend/proposal/types';
-import { LoginPage, LoginView, type HistoricalBallotInput } from '../../../node/frontend/on/login';
+import type { ProposalFullInfo } from '../../../node/frontend/proposal/types';
+import { LoginPage, LoginView, loginApi, type HistoricalBallotInput } from '../../../node/frontend/on/login';
+
+import { CitizenSignaturePanel, parseSignedLoginPayload } from '../../../node/frontend/on/qr';
+import { parseQrEnvelope } from '../../../node/frontend/client/qr';
 
 import type { WorkspaceKind, WorkspaceModule, WorkspaceSectionKind, WorkspaceAction, WorkspaceActionItem, WorkspaceSection, InstitutionWorkspace } from '../../../node/frontend/on/auth';
 export type { WorkspaceKind, WorkspaceModule, WorkspaceSectionKind, WorkspaceAction, WorkspaceActionItem, WorkspaceSection, InstitutionWorkspace } from '../../../node/frontend/on/auth';
@@ -55,8 +58,6 @@ function defaultIcon(key: string) {
       return <BankOutlined />;
     case 'assignments':
       return <TeamOutlined />;
-    case 'representative':
-      return <IdcardOutlined />;
     case 'accounts':
     case 'citizenpay':
       return <WalletOutlined />;
@@ -387,13 +388,6 @@ export const institutionGovernanceTabs = [
   { key: 'information', title: '机构信息' },
 ] as const;
 
-type Item = { proposalId: string; displayId: string; summary: string; statusLabel: string };
-type Payment = { proposalId: string; kind: string; amountFen: string; sourceAccountId: string;
-  beneficiaryAccountId: string; remark: string; status: number; signed: number; required: number; canSign: boolean; signDisabledReason?: string };
-type Page = { proposals: { items: Item[]; nextStartId: string | null; warning?: string };
-  payments: { items: Payment[]; nextCursor: string | null } };
-type NextGovernancePage = { list: keyof Page; cursor: string };
-type Detail = ProposalFullInfo;
 type Pending = { requestId: string; accountId: string; signature: string };
 type ReceiptStatus = 'unknown' | 'awaiting_submission' | 'pending' | 'finalized' | 'finalized_failed' | 'not_broadcast' | 'pool_rejected';
 type Receipt = { status: ReceiptStatus; txHash?: string };
@@ -447,8 +441,6 @@ export function useGovernanceFlow(
   const storageKey = historicalBallot
     ? `onstate-ballot:${JSON.stringify([institutionKey, historicalBallot.proposalId, historicalBallot.role])}`
     : institutionKey;
-  const [page, setPage] = useState<Page>();
-  const [selectedProposal, setSelectedProposal] = useState<{ detail: Detail; summary?: string }>();
   const [pending, setPending] = useState<Pending[]>([]);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
@@ -457,28 +449,15 @@ export function useGovernanceFlow(
   const [ballotPrepared, setBallotPrepared] = useState(false);
   const { signChain, chainSignModal } = useChainSign('治理冷签');
 
-  function load(signal?: AbortSignal, next?: NextGovernancePage) {
-    const query = new URLSearchParams();
-    if (next) query.set(next.list === 'proposals' ? 'start' : 'payment_cursor', next.cursor);
-    return governanceHttp<Page>(`${base}/proposals?${query}`, auth, { signal }).then(result => {
-      if (signal?.aborted) return;
-      // 后端每次返回两张表。分页时保留未翻页的表及其游标。
-      setPage(previous => next && previous ? { ...previous, [next.list]: result[next.list] } : result);
-    });
-  }
   useEffect(() => {
-    const abort = new AbortController();
     const refreshPending = () => {
       try { setPending(pendingGovernanceRecords(localStorage, storageKey, auth.accountId)); }
       catch { setError('本机签名回执无法读取，请核对原记录'); }
     };
     refreshPending();
     window.addEventListener('storage', refreshPending);
-    if (!historicalBallot) void load(abort.signal).catch(reason => {
-      if (!abort.signal.aborted) setError(reason instanceof Error ? reason.message : '读取治理数据失败');
-    });
-    return () => { abort.abort(); window.removeEventListener('storage', refreshPending); };
-  }, [auth.accessToken, storageKey, base, historicalBallot]);
+    return () => window.removeEventListener('storage', refreshPending);
+  }, [auth.accountId, storageKey]);
 
   async function act(work: () => Promise<unknown>) {
     if (inFlight.current) return;
@@ -530,7 +509,6 @@ export function useGovernanceFlow(
       await lookup(record).catch(() => undefined);
       throw error;
     }
-    if (!historicalBallot) await load();
   }
   async function prepare(kind: string, role: string, input: unknown) {
     if (pendingGovernanceRecords(localStorage, storageKey, auth.accountId).length) {
@@ -543,14 +521,6 @@ export function useGovernanceFlow(
     const expiry = (JSON.parse(prepared.signRequest) as { e?: number }).e;
     const signed = await signChain(prepared.requestId, prepared.signRequest, { expectedAccountId: auth.accountId, expiresAt: expiry });
     await submit({ requestId: prepared.requestId, ...signed });
-  }
-  async function selectProposal(id: string) {
-    const info = await governanceHttp<Detail>(`${base}/proposals?id=${encodeURIComponent(id)}`, auth);
-    const summary = page?.proposals.items.find(item => item.proposalId === id)?.summary;
-    setSelectedProposal(previous => ({
-      detail: info,
-      summary: summary ?? (previous?.detail.meta.proposalId === id ? previous.summary : undefined),
-    }));
   }
   async function oldVote(file: File) {
     if (pendingGovernanceRecords(localStorage, storageKey, auth.accountId).length) {
@@ -588,8 +558,8 @@ export function useGovernanceFlow(
   const post = <T,>(path: string, body: unknown, passkey = false) =>
     governanceHttp<T>(base + path, auth, { method: 'POST', body: JSON.stringify(body) }, passkey);
 
-  return { page, proposal: selectedProposal?.detail, proposalSummary: selectedProposal?.summary, busy, pending, blocked: busy || pending.length > 0, feedback, pendingRecords,
-    act, prepare, read, post, load, selectProposal, oldVote, ballotPrepared, hasReceipt: !!receipt, signChain, chainSignModal };
+  return { busy, pending, blocked: busy || pending.length > 0, feedback, pendingRecords,
+    act, prepare, read, post, oldVote, ballotPrepared, hasReceipt: !!receipt, signChain, chainSignModal };
 }
 
 export type GovernanceFlow = ReturnType<typeof useGovernanceFlow>;
@@ -610,47 +580,155 @@ function ProposalVote({ auth, base, ballot, onRecorded }: {
         event.currentTarget.value = '';
         if (file) void flow.act(() => flow.oldVote(file));
       }} /></label>
-    {flow.ballotPrepared && !flow.hasReceipt && !flow.pending.length && <p>如已取消签名，请关闭窗口后重新扫码。</p>}
+    {flow.ballotPrepared && !flow.hasReceipt && !flow.pending.length && <p>如已取消签名，请关闭窗口后重新验证签名钱包。</p>}
     {flow.chainSignModal}
   </section>;
 }
 
-type GovernanceTab = typeof institutionGovernanceTabs[number]['key'];
-type PublicInstitution = { cid: string; province: string | null };
-type PublicInstitutionDetail = {
+export type PublicInstitution = { cid: string; province: string | null };
+export type PublicInstitutionDetail = {
   representative: { familyName: string; givenName: string } | null;
-  accounts: { accountName: string; accountId: string | null; balanceFen: string | null }[];
+  accounts: { accountName: string; accountId: string | null; balanceFen: string | null; accountKind?: string }[];
   roles: { roleName: string; roleCode: string; seats: number; assignments: { personCid: string; effective: boolean }[] }[];
 };
-type PublicProposal = Pick<ProposalFullInfo, 'meta' | 'fullName' | 'runtimeUpgradeDetail' | 'resolutionDestroyDetail'
-  | 'internalTally' | 'jointTally' | 'referendumTally'> & { voteRoles: string[]; resolutionIssuanceTotal: string | null };
-type GovernanceOperation = { key: string; title: string; ballot?: HistoricalBallotInput };
+/** 卡片数据只读，使用节点任职查询所使用的席位顺序和最终区块余额。 */
+export type PublicInstitutionRoster = {
+  cid: string;
+  roleCode: 'COMMITTEE_MEMBER' | 'DIRECTOR';
+  seats: number;
+  termRequired: boolean;
+  balanceUnavailable: boolean;
+  assignments: {
+    personCid: string;
+    familyName: string;
+    givenName: string;
+    accountId: string | null;
+    balanceFen: string | null;
+    assignmentSourceLabel: string;
+    termStart: number;
+    termEnd: number;
+  }[];
+};
+export type PublicProposal = Pick<ProposalFullInfo, 'meta' | 'fullName' | 'runtimeUpgradeDetail' | 'resolutionDestroyDetail'
+  | 'internalTally' | 'jointTally' | 'referendumTally' | 'announcementEnd' | 'transferDetail' | 'safetyFundDetail'> & {
+  voteRoles: string[]; resolutionIssuanceTotal: string | null; resolutionIssuanceReason?: string | null;
+};
+export type GovernanceOperation = { key: string; title: string; ballot?: HistoricalBallotInput };
+export type GovernanceTransaction = { kind: string; role: string; input: Record<string, unknown> };
 
-function GovernanceOperationDialog({ base, module, cid, operation, onClose, onRecorded, render }: {
-  base: string; module: string; cid: string; operation: GovernanceOperation; onClose: () => void;
-  onRecorded: () => void; render: (key: string, auth: AdminAuth) => ReactNode;
+type WalletChallenge = { challengeId: string; sessionId: string; loginQrPayload: string; expiresAt: number };
+
+// 与现有公民钱包的定向挑战兼容。这里仅为已经核对的交易确认签名人。
+function GovernanceWalletProof({ module, cid, ballot, accept, report }: {
+  module: string; cid: string; ballot?: HistoricalBallotInput;
+  accept: (receipt: AdminAuth) => void; report: (message: string) => void;
+}) {
+  const [challenge, setChallenge] = useState<WalletChallenge>();
+  const [busy, setBusy] = useState(false);
+  const running = useRef(false);
+  const api = loginApi<AdminIdentifyResult>(request);
+
+  async function scan(raw: string) {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    report('');
+    try {
+      if (!challenge) {
+        if (parseQrEnvelope(raw).kind !== 'account_id_code') throw new Error('请扫描签名钱包的账户码');
+        const next = await api.start({ module, origin: window.location.origin, sessionId: crypto.randomUUID(),
+          candidateCid: cid, identityQr: raw, historicalBallot: ballot });
+        if (!('challengeId' in next) || next.candidates.length !== 1 || next.candidates[0].cid !== cid) {
+          throw new Error('该钱包无法为本机构的这项交易签名');
+        }
+        setChallenge(next);
+        return;
+      }
+      if (challenge.expiresAt * 1000 <= Date.now()) {
+        setChallenge(undefined);
+        throw new Error('签名人验证二维码已过期，请重新扫描账户码');
+      }
+      const verified = parseSignedLoginPayload(raw, challenge.challengeId);
+      const receipt = await api.complete({
+        module, candidateCid: cid, sessionId: challenge.sessionId, challengeId: verified.challengeId,
+        accountId: verified.accountId, signature: verified.signature,
+      });
+      if (receipt.status !== 'SUCCESS' || !receipt.admin || !receipt.accessToken) {
+        throw new Error('该钱包未通过本次交易的签名人验证');
+      }
+      accept({ ...receipt.admin, accessToken: receipt.accessToken });
+    } catch (error) {
+      report(error instanceof Error ? error.message : '签名人验证失败');
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  }
+
+  return <CitizenSignaturePanel qrTitle="签名人验证" scannerTitle="交易签名钱包"
+    qrValue={challenge?.loginQrPayload} qrHint="请用同一公民钱包确认签名人"
+    scannerHint={challenge ? '扫描钱包生成的验证响应' : '扫描本次交易所用公民钱包的账户码'}
+    scannerRequiresQr={!!challenge} scannerLoading={busy} scannerDisabled={busy}
+    scannerButtonText={challenge ? '扫描验证响应' : '扫描签名钱包账户码'}
+    primaryActionText={challenge ? '更换账户码' : undefined}
+    onPrimaryAction={() => setChallenge(undefined)} onDetected={scan} onScannerError={report} />;
+}
+
+function AuthorizedGovernanceTransaction({ auth, base, transaction, onRecorded }: {
+  auth: AdminAuth; base: string; transaction: GovernanceTransaction; onRecorded: () => void;
+}) {
+  const flow = useGovernanceFlow(auth, base, undefined, onRecorded);
+  const approvals = useGrandpaApprovals(flow);
+  const keyChange = transaction.kind === 'grandpa';
+  const allowed = auth.roleCodes.includes(transaction.role);
+  useEffect(() => {
+    if (keyChange && allowed) void flow.act(approvals.refresh);
+  }, [auth.accessToken, keyChange, allowed]);
+
+  if (!allowed) return <p role="alert">该钱包没有所选岗位的办理权限</p>;
+  return <>
+    {flow.feedback}{flow.pendingRecords}
+    {keyChange ? <>
+      {approvals.status?.pending && <p role="status">已有待确认的验证密钥变更</p>}
+      {!approvals.hasDraft && !approvals.status?.pending && <Button type="primary"
+        disabled={flow.blocked || !approvals.status} onClick={() => void flow.act(() => approvals.begin({
+          role: transaction.role, password: String(transaction.input.password ?? ''),
+          emergency: transaction.input.emergency === true,
+          all_administrators: transaction.input.all_administrators === true,
+        }))}>确认并准备换钥联署</Button>}
+      {approvals.controls}
+    </> : <Button type="primary" disabled={flow.blocked || flow.hasReceipt}
+      onClick={() => void flow.act(() => flow.prepare(transaction.kind, transaction.role, transaction.input))}>确认交易并签名</Button>}
+    {flow.chainSignModal}
+  </>;
+}
+
+export function GovernanceTransactionDialog({ base, module, cid, operation, transaction, onClose, onRecorded, children }: {
+  base: string; module: string; cid: string; operation: GovernanceOperation;
+  transaction?: GovernanceTransaction; onClose: () => void; onRecorded: () => void; children?: ReactNode;
 }) {
   const [auth, setAuth] = useState<AdminAuth>();
   const [error, setError] = useState('');
   const [settingUp, setSettingUp] = useState(false);
-  const [passkeyNeeded, setPasskeyNeeded] = useState(false);
   const [enrollingForVote, setEnrollingForVote] = useState(false);
+  const [confirmVote, setConfirmVote] = useState(false);
   const ballot = enrollingForVote ? undefined : operation.ballot;
+  const proofRequested = !!transaction || confirmVote;
   const live = useRef(true);
-  const session = useRef<AdminAuth | undefined>(undefined);
+  const credential = useRef<AdminAuth | undefined>(undefined);
   useEffect(() => {
     live.current = true;
     return () => {
       live.current = false;
-      if (session.current && !session.current.accessToken.startsWith('ballot.')) void adminLogout(session.current);
+      if (credential.current && !credential.current.accessToken.startsWith('ballot.')) void adminLogout(credential.current);
     };
   }, []);
 
-  function accept(receipt: AdminIdentifyResult & { accessToken: string }) {
+  function accept(receipt: AdminAuth) {
     if (!live.current || receipt.institutionCidNumber !== cid
-        || receipt.accessToken.startsWith('ballot.') !== Boolean(ballot)) {
-      if (live.current) setError('本次操作需要当前机构对应的身份或原提案票据');
-      if (!receipt.accessToken.startsWith('ballot.')) void adminLogout(receipt).catch(() => undefined);
+      || receipt.accessToken.startsWith('ballot.') !== Boolean(ballot)) {
+      if (live.current) setError('本次签名需要当前机构对应的钱包或原提案票据');
+      if (!receipt.accessToken.startsWith('ballot.')) void adminLogout(receipt);
       return;
     }
     setError('');
@@ -659,7 +737,7 @@ function GovernanceOperationDialog({ base, module, cid, operation, onClose, onRe
       setEnrollingForVote(false);
       return;
     }
-    session.current = receipt;
+    credential.current = receipt;
     setAuth(receipt);
   }
 
@@ -673,7 +751,7 @@ function GovernanceOperationDialog({ base, module, cid, operation, onClose, onRe
       if (!live.current || checked.institutionCidNumber !== cid) return;
       if (enrollingForVote && !checked.setupRequired) {
         void adminLogout(auth);
-        session.current = undefined;
+        credential.current = undefined;
         setAuth(undefined);
         setEnrollingForVote(false);
       } else setAuth({ ...auth, ...checked });
@@ -686,207 +764,40 @@ function GovernanceOperationDialog({ base, module, cid, operation, onClose, onRe
 
   return <Modal open title={operation.title} width="min(960px, 96vw)" onCancel={onClose} footer={null}>
     {error && <Alert type="error" showIcon message={error} />}
-    {!auth && passkeyNeeded && ballot && <Button onClick={() => {
-      setPasskeyNeeded(false);
-      setEnrollingForVote(true);
-    }}>先设置本人 Passkey</Button>}
-    {!auth ? <LoginView<AdminIdentifyResult> key={String(enrollingForVote)} requestedModule={module} request={request} requiredInstitutionCid={cid}
-      historicalBallot={ballot} confirmBinding={ballot ? undefined : binding => {
-        if (binding.candidateId !== cid) return Promise.reject(new Error('节点绑定机构与当前操作不符'));
-        return confirmNodeBinding(binding);
-      }}
-      onAdminLogin={accept} report={{
-        ...notice,
-        error: (error, fallback) => {
-          if (ballot && String(error).includes('Passkey')) setPasskeyNeeded(true);
-          return notice.error(error, fallback);
-        },
-      }} renderCandidateCid={value => <IdentityCidText value={value} />} />
-      : auth.setupRequired ? <Button loading={settingUp} onClick={() => void setup()}>设置 Passkey 后继续</Button>
-      : operation.ballot ? <ProposalVote auth={auth} base={base} ballot={operation.ballot} onRecorded={onRecorded} />
-      : render(operation.key, auth)}
+    {!proofRequested ? operation.ballot ? <Button type="primary" onClick={() => setConfirmVote(true)}>
+      核对并签名
+    </Button> : children : !auth ? <>
+      {ballot && error.includes('Passkey') && <Button onClick={() => {
+        setError('');
+        setEnrollingForVote(true);
+      }}>设置签名 Passkey</Button>}
+      <GovernanceWalletProof key={String(enrollingForVote)} module={module} cid={cid} ballot={ballot}
+        accept={accept} report={setError} />
+    </> : auth.setupRequired ? <Button loading={settingUp} onClick={() => void setup()}>设置签名 Passkey</Button>
+      : ballot ? <ProposalVote auth={auth} base={base} ballot={ballot} onRecorded={onRecorded} />
+      : transaction && <AuthorizedGovernanceTransaction auth={auth} base={base} transaction={transaction} onRecorded={onRecorded} />}
   </Modal>;
 }
 
-export function PublicGovernanceWorkbench({ module, title, actions, render }: {
-  module: string; title: string; actions: readonly { key: string; title: string }[];
-  render: (key: string, auth: AdminAuth) => ReactNode;
-}) {
-  const base = `/api/onstate/${module}/governance`;
-  const [institutions, setInstitutions] = useState<PublicInstitution[]>([]);
-  const [requestedCid, setRequestedCid] = useState(() => new URLSearchParams(window.location.search).get('cid') ?? '');
-  const [error, setError] = useState('');
+/** 读取已发布的机构、提案及其详情。调用模块决定呈现和交互。 */
+export function useGovernancePublicRead<T>(base: string, query: string | null, revision = 0, keepPrevious = false) {
+  const [result, setResult] = useState<{ query: string; data?: T; error?: string }>();
   useEffect(() => {
+    if (query === null) return;
     const controller = new AbortController();
-    void request<PublicInstitution[]>(base + '/public?view=institutions', { signal: controller.signal })
-      .then(items => { if (!controller.signal.aborted) setInstitutions(items); })
-      .catch(reason => { if (!controller.signal.aborted) setError(String(reason)); });
+    void request<T>(base + '/public?' + query, { signal: controller.signal })
+      .then(data => { if (!controller.signal.aborted) setResult({ query, data }); })
+      .catch(reason => {
+        if (!controller.signal.aborted) setResult(previous => ({
+          query, data: keepPrevious ? previous?.data : undefined,
+          error: reason instanceof Error ? reason.message : String(reason),
+        }));
+      });
     return () => controller.abort();
-  }, [base]);
-  const cid = institutions.some(item => item.cid === requestedCid) ? requestedCid : institutions[0]?.cid;
-  return <section aria-label={title}>
-    <h2>{title}</h2>
-    {institutions.length > 1 && <Select aria-label="选择省级机构" value={cid} onChange={setRequestedCid}
-      options={institutions.map(item => ({ value: item.cid, label: item.province || item.cid }))} />}
-    {error && <Alert type="error" showIcon message={error} />}
-    {cid && <PublicGovernanceInstitution key={cid} {...{ base, module, cid, title, actions, render }} />}
-  </section>;
-}
-
-function PublicGovernanceInstitution({ base, module, cid, title, actions, render }: {
-  base: string; module: string; cid: string; title: string; actions: readonly { key: string; title: string }[];
-  render: (key: string, auth: AdminAuth) => ReactNode;
-}) {
-  const [tab, setTab] = useState<GovernanceTab>('workbench');
-  const [page, setPage] = useState<ProposalPageResult>();
-  const [selection, setSelection] = useState<{ id: string; summary?: string }>();
-  const [proposal, setProposal] = useState<PublicProposal>();
-  const [institution, setInstitution] = useState<PublicInstitutionDetail>();
-  const [cursor, setCursor] = useState<string>();
-  const [refresh, setRefresh] = useState(0);
-  const [error, setError] = useState('');
-  const [operation, setOperation] = useState<GovernanceOperation>();
-  const selectedId = selection?.id;
-  useEffect(() => {
-    const controller = new AbortController();
-    const query = new URLSearchParams({ cid });
-    function load<T>(view: string, accept: (result: T) => void) {
-      query.set('view', view);
-      void request<T>(base + '/public?' + query, { signal: controller.signal })
-        .then(result => { if (!controller.signal.aborted) accept(result); })
-        .catch(reason => { if (!controller.signal.aborted) setError(String(reason)); });
-    }
-    setError('');
-    if (tab === 'workbench') {
-      if (cursor) query.set('start', cursor);
-      load<ProposalPageResult>('proposals', setPage);
-      query.delete('start');
-      if (selectedId) {
-        query.set('id', selectedId);
-        load<PublicProposal>('proposal', setProposal);
-      }
-    } else if (tab !== 'citizenpay') load<PublicInstitutionDetail>('institution', setInstitution);
-    return () => controller.abort();
-  }, [base, cid, tab, selectedId, cursor, refresh]);
-
-  const authorized = (key: string, title: string) => <Button onClick={() => setOperation({ key, title })}>{title}</Button>;
-  const workbench = <DirectoryCard title="提案列表" actions={<div role="group" aria-label="工作台操作按钮" style={directoryActionStyle}>
-    {actions.map(action => <Button key={action.key} autoInsertSpace={false} onClick={() => setOperation(action)}>{action.title}</Button>)}
-  </div>}>
-    {page?.warning && <p role="status">{page.warning}</p>}
-    <Button onClick={() => setRefresh(value => value + 1)}>刷新</Button>
-    {authorized('payments', '查看及签署付款')}
-    <ul>{page?.items.map(item => <li key={item.proposalId}>
-      <button type="button" onClick={() => {
-        if (item.proposalId !== selectedId) setProposal(undefined);
-        setSelection({ id: item.proposalId, summary: item.summary });
-      }}>{item.displayId}</button> {item.summary} {item.statusLabel}
-    </li>)}</ul>
-    {page?.nextStartId && <Button onClick={() => setCursor(page.nextStartId ?? undefined)}>下一页提案</Button>}
-    {cursor && <Button onClick={() => setCursor(undefined)}>返回首页提案</Button>}
-    {proposal && proposal.meta.proposalId === selectedId && <section aria-label="提案详情">
-      <h3>提案 {proposal.meta.proposalId}</h3>
-      <p>{selection?.summary || proposal.fullName}</p>
-      {proposal.resolutionDestroyDetail && <p>销毁 {proposal.resolutionDestroyDetail.amountFen} 分</p>}
-      {proposal.resolutionIssuanceTotal && <p>发行 {proposal.resolutionIssuanceTotal} 分</p>}
-      {proposal.runtimeUpgradeDetail && <p>{proposal.runtimeUpgradeDetail.reason}　WASM 哈希 <code>{proposal.runtimeUpgradeDetail.codeHashHex}</code></p>}
-      {([['内部表决', proposal.internalTally], ['机构联合表决', proposal.jointTally], ['公投', proposal.referendumTally]] as const)
-        .map(([label, tally]) => tally && <p key={label}>{label}　赞成 {tally.yes}　反对 {tally.no}</p>)}
-      {proposal.voteRoles.map(role => <div key={role}>
-        {proposal.voteRoles.length > 1 && <span>{role}</span>}
-        {[true, false].map(approve => <Button key={String(approve)} autoInsertSpace={false} onClick={() => setOperation({
-          key: 'vote', title: approve ? '确认赞成票' : '确认反对票',
-          ballot: { institutionCid: cid, proposalId: proposal.meta.proposalId, role, approve },
-        })}>{approve ? '赞成' : '反对'}</Button>)}
-      </div>)}
-    </section>}
-  </DirectoryCard>;
-  const panels: Record<GovernanceTab, ReactNode> = {
-    workbench,
-    citizenpay: authorized('citizenpay', '办理公民付'),
-    accounts: <>{authorized('accounts', '办理账户操作')}<ul>{institution?.accounts.map(account =>
-      <li key={account.accountId ?? account.accountName}>{account.accountName}　{account.accountId}　{account.balanceFen ?? '—'} 分</li>)}</ul></>,
-    assignments: <>{authorized('assignments', '办理任职操作')}<ul>{institution?.roles.flatMap(role => role.assignments
-      .filter(item => item.effective).map(item => <li key={role.roleCode + ':' + item.personCid}>{role.roleName}　{item.personCid}</li>))}</ul></>,
-    roles: <>{authorized('roles', '办理岗位操作')}<ul>{institution?.roles.map(role =>
-      <li key={role.roleCode}>{role.roleName}　{role.seats} 席</li>)}</ul></>,
-    information: <><p>{title}　机构 CID <IdentityCidText value={cid} /></p>
-      {institution?.representative && <p>法定代表人　{institution.representative.familyName}{institution.representative.givenName}</p>}</>,
-  };
-  return <>
-    {error && <Alert type="error" showIcon message={error} />}
-    <WorkspaceTabs label={title} tabs={institutionGovernanceTabs} active={tab} onChange={setTab}>
-      {key => key === tab ? panels[key] : null}
-    </WorkspaceTabs>
-    {operation && <GovernanceOperationDialog {...{ base, module, cid, operation, render }}
-      onClose={() => setOperation(undefined)} onRecorded={() => setRefresh(value => value + 1)} />}
-  </>;
-}
-
-export function GovernanceWorkbench({ auth, flow, actions, children }: {
-  auth: AdminAuth; flow: GovernanceFlow; actions: ReactNode; children?: ReactNode;
-}) {
-  const { page, proposal, proposalSummary, busy, pending, act, prepare, selectProposal, oldVote, load, chainSignModal } = flow;
-  const freeze = proposal?.frozenVoteView;
-  const mayVote = freeze?.status === 0 && !freeze.scopeError && BigInt(freeze.blockNumber) <= BigInt(freeze.endBlock)
-    && ((freeze.kind === 0 && freeze.stage === 0) || (freeze.kind === 1 && freeze.stage === 1));
-  const votes = mayVote && freeze ? freeze.roles.filter(role => role.cidNumber === auth.institutionCidNumber && !role.error
-    && role.voters.some(voter => voter.personCid === auth.personCid && voter.accountId === auth.accountId && voter.vote === null && !voter.voteError)) : [];
-
-  let proposalPanel: ReactNode;
-  if (proposal) {
-    proposalPanel = <section aria-label="提案详情">
-      <h3>提案 {proposal.meta.proposalId}</h3>
-      {proposalSummary && <p>{proposalSummary}</p>}
-      {proposal.resolutionDestroyDetail && <p>销毁 {proposal.resolutionDestroyDetail.amountFen} 分　账户 {proposal.resolutionDestroyDetail.institutionAccountId}</p>}
-      {proposal.resolutionIssuanceDetail && <><p>发行 {proposal.resolutionIssuanceDetail.totalAmountFen} 分　{proposal.resolutionIssuanceDetail.reason}</p>
-        <ul>{proposal.resolutionIssuanceDetail.allocations.map(row => <li key={row.recipientAccountId}>{row.recipientAccountId}　{row.amountFen} 分</li>)}</ul></>}
-      {proposal.runtimeUpgradeDetail && <p>{proposal.runtimeUpgradeDetail.reason}　WASM 哈希 <code>{proposal.runtimeUpgradeDetail.codeHashHex}</code></p>}
-      {([['内部表决', proposal.internalTally], ['机构联合表决', proposal.jointTally], ['公投', proposal.referendumTally]] as const)
-        .map(([title, tally]) => tally && <p key={title}>{title}　赞成 {tally.yes}　反对 {tally.no}</p>)}
-      {votes.map(({ roleCode }) => <div key={roleCode}>
-        <span>{roleCode}</span>{[true, false].map(approve => <button key={String(approve)} type="button" disabled={busy || pending.length > 0}
-          onClick={() => void act(async () => { await prepare('vote', roleCode, {id: proposal.meta.proposalId, approve}); await selectProposal(proposal.meta.proposalId); })}>
-          {approve ? '赞成' : '反对'}
-        </button>)}
-      </div>)}
-    </section>;
-  }
-
-  return <DirectoryCard title="治理操作" actions={
-    <div role="group" aria-label="工作台操作按钮"
-      style={directoryActionStyle}>{actions}</div>
-  }>
-    {flow.feedback}{flow.pendingRecords}{children}
-    <section aria-label="治理提案列表">
-      <h3>提案列表</h3>
-      <button type="button" disabled={busy} onClick={() => void act(() => load())}>刷新</button>
-      <label>导入原投票文件<input type="file" accept="application/json,.json" disabled={busy} onChange={event => {
-        const file = event.target.files?.[0];
-        if (file) void act(() => oldVote(file));
-        event.target.value = '';
-      }} /></label>
-      {page?.proposals.warning && <p role="status">{page.proposals.warning}</p>}
-      <ul>{page?.proposals.items.map(item => <li key={item.proposalId}>
-        <button type="button" disabled={busy} onClick={() => void act(() => selectProposal(item.proposalId))}>{item.displayId}</button>
-        {' '}{item.summary} {item.statusLabel}
-      </li>)}</ul>
-      {page?.proposals.nextStartId && <button type="button" disabled={busy} onClick={() => void act(() => load(undefined, { list: 'proposals', cursor: page.proposals.nextStartId! }))}>下一页提案</button>}
-      {proposalPanel}
-    </section>
-    <section aria-label="付款列表"><h3>付款列表</h3>
-      <ul>{page?.payments.items.map(payment => <li key={payment.proposalId}>
-        <p>{payment.proposalId}　{payment.amountFen} 分　{payment.signed}/{payment.required}
-          {' '}{payment.status === 3 ? '已执行' : payment.status === 2 ? '已过期' : '待签署'}</p>
-        <p>{payment.sourceAccountId} → {payment.beneficiaryAccountId} {payment.remark}</p>
-        {payment.signDisabledReason && <p>{payment.signDisabledReason}</p>}
-        {payment.canSign && <button type="button" disabled={busy || pending.length > 0}
-          onClick={() => void act(() => prepare('payment_sign', 'ACCOUNT_ADMINISTRATOR', { id: payment.proposalId }))}>确认付款</button>}
-      </li>)}</ul>
-      {page?.payments.nextCursor && <button type="button" disabled={busy} onClick={() => void act(() => load(undefined, { list: 'payments', cursor: page.payments.nextCursor! }))}>下一页付款</button>}
-    </section>
-    {chainSignModal}
-  </DirectoryCard>;
+  }, [base, query, revision, keepPrevious]);
+  if (result?.query === query) return result;
+  if (keepPrevious && query !== null && result?.data) return { query, data: result.data, error: undefined };
+  return undefined;
 }
 
 /** 公民付可用时交给独立模块；不可用时只读本机构的既有账户。 */
@@ -1118,13 +1029,12 @@ function GenericOperations({ auth, requestedModule }: GenericWorkspaceProps) {
     {key:'governance',label:'机构治理',content:<InstitutionFundsPanel auth={auth} cidNumber={auth.institutionCidNumber} layout="governance"/>},
     {key:'roles',label:'岗位管理',content:<RolesView auth={auth} cidNumber={auth.institutionCidNumber}/>},
     {key:'assignments',label:'任职管理',content:<AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber}/>},
-    {key:'representative',label:'法定代表人',content:<RepresentativeView auth={auth} cidNumber={auth.institutionCidNumber}/>},
     ...pages,
   ]}/>;
 }
 
 function GenericDisplay({ auth }: GenericWorkspaceProps) {
-  return <OwnInstitutionInfoPanel auth={auth} />;
+  return <OwnInstitutionInfoPanel auth={auth} frame={DirectoryCard}><RepresentativeView auth={auth} cidNumber={auth.institutionCidNumber} embedded/></OwnInstitutionInfoPanel>;
 }
 
 function GenericRecords() {
@@ -1151,17 +1061,21 @@ export type WorkspaceRouterProps = {
   auth: AdminAuth;
   requestedModule?: string | null;
   capabilities: CapabilitySet;
+  onModuleChange?: (id: string | null) => void;
 };
 
 export function WorkspaceRouter({
   auth,
   requestedModule,
   capabilities,
+  onModuleChange,
 }: WorkspaceRouterProps) {
   const [selectedModule, setSelectedModule] = useState(requestedModule ?? null);
   useEffect(() => {
     setSelectedModule(requestedModule ?? null);
   }, [requestedModule, auth.accessToken, auth.institutionCidNumber]);
+  const renderedModule = auth.workspace ? selectedModule ?? workspaceEntry(auth)?.id ?? null : null;
+  useEffect(() => { onModuleChange?.(renderedModule); }, [onModuleChange, renderedModule]);
   if (!auth.workspace) {
     return <Alert type="error" showIcon message="后端未返回机构工作台，已拒绝加载页面" />;
   }
@@ -1181,7 +1095,7 @@ export function WorkspaceRouter({
     aria-label="业务模块"
     value={selectedModule ?? ''}
     style={{ minWidth: 180, marginBottom: 16 }}
-    options={[{ value: '', label: '默认工作台' }, ...entries.map(entry => ({ value: entry.id, label: entry.id }))]}
+    options={[{ value: '', label: '默认工作台' }, ...entries.map(entry => ({ value: entry.id, label: moduleDisplayName(entry.id) ?? entry.id }))]}
     onChange={value => setSelectedModule(value || null)}
   /> : null;
   if (selectedModule != null) {
@@ -1247,6 +1161,10 @@ function AppInner() {
   sessionRef.current = { auth };
   const token = auth?.accessToken;
   const [header, setHeader] = useState<SessionHeader | null>(null);
+  const [activeModule, setActiveModule] = useState<{ token: string; id: string | null }>();
+  const onModuleChange = React.useCallback((id: string | null) => {
+    if (token) setActiveModule({token, id});
+  }, [token]);
   const requestedModule = new URLSearchParams(window.location.search).get('module');
   const [bootstrapping, setBootstrapping] = useState(true);
 
@@ -1346,18 +1264,20 @@ function AppInner() {
     setAuth(null);
     clearStoredAuth();
     setHeader(null);
+    setActiveModule(undefined);
     notice.success('已退出登录');
   };
 
   // 同源标签可复用其他机构会话。目标不符时重新扫码，不把旧身份带入目标工作台。
   const wrongModule = !!auth && !!requestedModule && !bootstrapping
     && resolveModuleLanding(auth, requestedModule) === 'forbidden';
+  const headerModule = activeModule && activeModule.token === token && !wrongModule ? activeModule.id : requestedModule;
   const institutionLogin = <LoginView<AdminIdentifyResult> requestedModule={requestedModule} request={request}
     onAdminLogin={acceptLogin} confirmBinding={confirmNodeBinding}
     report={notice} renderCandidateCid={cid => <IdentityCidText value={cid} />} />;
   const commands = <>
         {auth && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+          <div className="citizen-platform-header-actions">
             <Typography.Text
               style={{
                 color: '#ffffff',
@@ -1401,7 +1321,7 @@ function AppInner() {
           </div>
         )}
   </>;
-  return <AppFrame fullHeight={!!auth} header={commands}>
+  return <AppFrame fullHeight={!!auth} header={commands} moduleId={headerModule}>
       {bootstrapping ? (
         <Content
           style={{
@@ -1420,14 +1340,14 @@ function AppInner() {
       ) : (
         <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>
           <WorkbenchLayout.Provider value={workspaceLayout}>
-            <WorkspaceRouter requestedModule={requestedModule} auth={auth} capabilities={capabilities} />
+            <WorkspaceRouter requestedModule={requestedModule} auth={auth} capabilities={capabilities} onModuleChange={onModuleChange} />
           </WorkbenchLayout.Provider>
         </Content>
       )}
   </AppFrame>;
 }
 
-function AppFrame({ fullHeight, header, children }: { fullHeight?: boolean; header?: ReactNode; children: ReactNode }) {
+function AppFrame({ fullHeight, header, moduleId, children }: { fullHeight?: boolean; header?: ReactNode; moduleId?: string | null; children: ReactNode }) {
   return (
     <Layout
       style={{
@@ -1449,46 +1369,16 @@ function AppFrame({ fullHeight, header, children }: { fullHeight?: boolean; head
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          paddingInline: 32,
+          paddingInline: "clamp(12px, 4vw, 32px)",
+          gap: 12,
+          lineHeight: 1.2,
           height: 72,
           flexShrink: 0,
           borderBottom: '1px solid rgba(255,255,255,0.15)',
           boxShadow: '0 2px 16px rgba(0,0,0,0.12)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-          <div
-            style={{
-              width: 44,
-              height: 44,
-              borderRadius: 10,
-              background: 'rgba(255,255,255,0.18)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 22,
-              border: '1px solid rgba(255,255,255,0.25)',
-            }}
-          >
-            <QrcodeOutlined style={{ color: '#fff' }} />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.2 }}>
-            <Typography.Text style={{ color: '#ffffff', fontSize: 20, fontWeight: 700, letterSpacing: 2 }}>
-              中华民族联邦共和国
-            </Typography.Text>
-            <Typography.Text
-              style={{
-                color: 'rgba(255,255,255,0.8)',
-                fontSize: 13,
-                fontWeight: 500,
-                letterSpacing: 4,
-                marginTop: 2,
-              }}
-            >
-              链上中国平台
-            </Typography.Text>
-          </div>
-        </div>
+        <PlatformBrand platform="链上中国平台" moduleName={moduleDisplayName(moduleId)} />
         {header}
       </Header>
       {children}
@@ -1506,7 +1396,7 @@ function PublicGovernanceLanding({ module }: { module: string }) {
     return () => controller.abort();
   }, []);
   const PublicWorkspace = ready ? publicGovernanceView(module) : null;
-  return <AppFrame fullHeight>
+  return <AppFrame fullHeight moduleId={module}>
     <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px`, overflow: 'auto' }}>
       <WorkbenchLayout.Provider value={workspaceLayout}>
         {PublicWorkspace ? <PublicWorkspace /> : ready

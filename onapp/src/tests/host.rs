@@ -551,6 +551,7 @@ macro_rules! registration_tests {
             finalized_block: Option<Hash>,
             failure: Option<Broadcast>,
             broadcasts: usize,
+            heading_codes: Option<Vec<entitybase::institution_name::TradeArea>>,
         }
 
         impl Ports for Fixture {
@@ -585,7 +586,15 @@ macro_rules! registration_tests {
             async fn registry_pay_account(&self, _: &Scope, _: Hash, _: &str) -> Answer<Account> {
                 Ok([90; 32])
             }
-            async fn protected_trade_name(&self, _: &Scope, name: &str) -> Answer<Option<String>> {
+            async fn protected_trade_name(
+                &self, _: &Scope, name: &str, registration: Option<(Hash, entitybase::institution_name::TradeArea)>,
+            ) -> Answer<Option<String>> {
+                if let Some((at, area)) = registration {
+                    assert_eq!(at, [1; 32], "商号与抬头能力使用登记草稿固定的最终块");
+                    if self.store.lock().unwrap().heading_codes.as_ref().is_some_and(|codes| !codes.contains(&area)) {
+                        return Err(nodeon::chain_runtime::TRADE_AREA_UNSUPPORTED.into());
+                    }
+                }
                 Ok(matches!(name, "途遇" | "途遇科技").then(|| "途遇".into()))
             }
             async fn institution_at(
@@ -795,7 +804,6 @@ macro_rules! registration_tests {
                     });
                     administrators.push(Admin { cid, wallet: "primary".into() });
                 }
-                administrators.push(Admin { cid: citizen.clone(), wallet: "secondary".into() });
             }
             let draft = Draft {
                 trade_name: "测试机构".into(),
@@ -819,6 +827,30 @@ macro_rules! registration_tests {
             assert_eq!(execute(service.check_trade_name(" 途遇科技 ")).unwrap().as_deref(), Some("途遇"));
             assert_eq!(execute(service.check_trade_name("其他商号")).unwrap(), None);
             assert!(execute(service.check_trade_name(" ")).is_err());
+        }
+
+        #[test]
+        fn autonomous_registration_requires_the_selected_finalized_heading_for_both_signing_requests() {
+            use entitybase::institution_name::TradeArea;
+            let (ports, mut draft) = fixture();
+            let scope = scope();
+            let service = SelfRegistration { ports: &ports, scope: &scope };
+            ports.store.lock().unwrap().heading_codes = Some(vec![TradeArea::ProvinceCity, TradeArea::Province, TradeArea::City]);
+            assert_eq!(execute(service.check_trade_name("途遇科技")).unwrap().as_deref(), Some("途遇"));
+            for heading in ["none", "provinceCity", "province", "city"] {
+                draft.trade_area = heading.into();
+                assert_eq!(execute(service.approval(ApprovalRequest {
+                    draft: draft.clone(), index: 0, expires_at: Some(200), response: None,
+                })).err().unwrap(), nodeon::chain_runtime::TRADE_AREA_UNSUPPORTED);
+                assert_eq!(execute(service.prepare(request(draft.clone()))).err().unwrap(), nodeon::chain_runtime::TRADE_AREA_UNSUPPORTED);
+            }
+            assert!(ports.store.lock().unwrap().sessions.is_empty());
+            ports.store.lock().unwrap().heading_codes = Some(vec![TradeArea::None]);
+            draft.trade_area = "none".into();
+            assert!(matches!(execute(service.approval(ApprovalRequest {
+                draft: draft.clone(), index: 0, expires_at: Some(200), response: None,
+            })).unwrap(), Approval::Ready { .. }));
+            assert!(execute(service.prepare(request(draft))).is_ok());
         }
 
         #[test]
@@ -864,8 +896,8 @@ macro_rules! registration_tests {
             assert!(payload.parent_cid.is_none());
             assert_eq!(payload.representative.given_name, "民".as_bytes());
             assert_eq!(payload.expires_at, 200);
-            assert_eq!(payload.administrators.len(), 4);
-            assert!(payload.administrators.iter().any(|admin| admin.cid == payload.representative.person_cid));
+            assert_eq!(payload.administrators.len(), 3);
+            assert!(payload.administrators.iter().all(|admin| admin.cid != payload.representative.person_cid));
             assert_eq!(stored.registrar_cid, registry.cid);
             assert_eq!(stored.signer, SECONDARY);
         }
@@ -894,7 +926,7 @@ macro_rules! registration_tests {
             draft.administrators.push(draft.administrators[0].clone());
             assert_eq!(
                 execute(service.prepare(request(draft))).unwrap_err(),
-                "系统管理员 CID 重复"
+                "该人员已占用本次登记的其他席位"
             );
         }
 

@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { AuthProvider, useAuthContext } from '../../../node/frontend/on/auth';
 import type { PersonalAuth, PersonalIdentity } from '../../../node/frontend/on/auth';
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
-import { cidTheme, notice } from '../../../node/frontend/on/controls';
+import { cidTheme, notice, PlatformBrand } from '../../../node/frontend/on/controls';
 import type { CitizenPayLoader } from '../../src/frontend/main';
 
 import { request } from '../../../node/frontend/on/http';
@@ -133,7 +133,7 @@ function PersonalLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader })
     return () => controller.abort();
   }, [personalAuth]);
 
-  if (!personalAuth) return <LoginPage title="个人应用">
+  if (!personalAuth) return <LoginPage brand={<PlatformBrand platform="链上应用平台" moduleName="个人应用" />}>
     <LoginView<never, PersonalIdentity> request={request} report={notice} onPersonalLogin={setPersonalAuth} />
   </LoginPage>;
   return <ConfigProvider theme={cidTheme}><section className="onapp-personal-workspace" style={{
@@ -143,10 +143,10 @@ function PersonalLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader })
   }}>
     <header style={{
       display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap',
-      gap: 12, padding: '12px clamp(12px, 3vw, 32px)', color: 'white', background: 'rgba(13,148,136,0.7)',
+      boxSizing: 'border-box', minHeight: 72, gap: 12, padding: '6px clamp(12px, 4vw, 32px)', color: 'white', background: 'rgba(13,148,136,0.7)',
     }}>
-      <h1 style={{ margin: 0, fontSize: 24 }}>个人应用</h1>
-      <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
+      <PlatformBrand platform="链上应用平台" moduleName="个人应用" />
+      <div className="citizen-platform-header-actions">
         <span style={{
           display: 'inline-flex', alignItems: 'center', gap: 8,
           fontSize: 14, fontWeight: 500, padding: '6px 16px',

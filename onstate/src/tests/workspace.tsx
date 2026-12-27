@@ -31,7 +31,9 @@ describe('当前会话的密钥状态与工作台首屏', () => {
   }
   const response = (registered: boolean) => new Response(JSON.stringify({ code: 0, data: { registered } }));
 
-  browserTest.each(['nrc', 'prc', 'prb'])('%s 直接显示公开工作台且不加载旧机构会话', async module => {
+  browserTest.each([
+    ['nrc', '国家储委会'], ['prc', '省储委会'], ['prb', '省储行'],
+  ])('%s 直接显示公开工作台且不加载旧机构会话', async (module, label) => {
     const context = await browser();
     const { React, root, auth } = context;
     const loader = await import('../frontend/modules');
@@ -47,6 +49,22 @@ describe('当前会话的密钥状态与工作台首屏', () => {
       await React.act(async () => root.render(React.createElement(App)));
       expect(view).toHaveBeenCalledWith(module);
       expect(document.body.textContent).toContain('公开工作台');
+      const brand = document.querySelector('header [data-platform-brand]');
+      expect(brand?.querySelector('[data-platform-name]')?.textContent).toBe('链上中国平台');
+      expect(brand?.querySelector('[data-platform-country]')?.textContent).toBe('中华民族联邦共和国');
+      expect(brand?.querySelector('[data-platform-module]')?.textContent).toBe(label);
+      expect(brand?.querySelector('[data-platform-flag] canvas[data-national-flag]')?.getAttribute('data-flag-source')).toMatch(/constitution\.png/u);
+      const styles = brand?.querySelector('style')?.sheet?.cssRules;
+      const rules = styles && Array.from(styles).filter((rule): rule is CSSStyleRule => 'selectorText' in rule);
+      const flagRule = rules?.find(rule => rule.selectorText === '.citizen-platform-flag');
+      const badgeRule = rules?.find(rule => rule.selectorText === '.citizen-platform-module');
+      const labelRule = rules?.find(rule => rule.selectorText === '.citizen-platform-label');
+      expect(flagRule?.style.getPropertyValue('background')).toBe('rgb(255 255 255 / 18%)');
+      expect(flagRule?.style.getPropertyValue('border-radius')).toBe('10px');
+      expect(badgeRule?.style.getPropertyValue('font-size')).toBe('10px');
+      expect(labelRule?.style.getPropertyValue('top')).toBe('2px');
+      expect(badgeRule?.style.getPropertyValue('padding')).toBe('2px 5px');
+      expect(document.querySelectorAll('[data-platform-module]')).toHaveLength(1);
       expect(document.querySelector('.citizen-login-page')).toBeNull();
       expect(fetcher).not.toHaveBeenCalled();
       expect(sessionStorage.getItem('onstate_admin_auth')).toBe(cached);
@@ -178,7 +196,22 @@ describe('宿主登录后顶部入口', () => {
     const { createRoot } = await import('react-dom/client');
     const root = createRoot(document.getElementById('root')!);
     const auth = { walletEpoch:'1',personCid:'fixture-person',roleCodes:['REGISTRAR'],scopeProvinceNames:['贵州省'], setupRequired: false, accessToken: 'key-session', accountId: 'key-account', institutionCidNumber: 'key-institution', institutionCode: 'FRG', familyName: '测', givenName: '试', workspace: { workspace_kind: 'registry' } };
-    vi.doMock('../frontend/modules', async original => ({ ...await original<typeof import('../frontend/modules')>(), initializeModules: async () => {}, workspaceView: () => () => React.createElement('span', null, '业务工作台') }));
+    vi.doMock('antd', async original => {
+      const antd = await original<typeof import('antd')>();
+      return { ...antd, Select: ({value, options, onChange}: {
+        value: string; options: {value: string; label: string}[]; onChange: (value: string) => void;
+      }) => React.createElement('select', { 'aria-label': '业务模块', value,
+        onChange: (event: import('react').ChangeEvent<HTMLSelectElement>) => onChange(event.currentTarget.value) },
+        options.map(option => React.createElement('option', {key: option.value, value: option.value}, option.label))) };
+    });
+    vi.doMock('../frontend/modules', async original => ({
+      ...await original<typeof import('../frontend/modules')>(),
+      initializeModules: async () => {},
+      workspaceEntry: () => ({ id: 'registry' }),
+      moduleEntries: () => [{ id: 'registry' }, { id: 'legislation' }],
+      resolveModuleLanding: () => 'workspace',
+      workspaceView: () => () => React.createElement('span', null, '业务工作台'),
+    }));
     vi.doMock('../../../node/frontend/on/login', async original => ({ ...await original<typeof import('../../../node/frontend/on/login')>(), LoginView: ({onAdminLogin}: {
       onAdminLogin: (receipt: typeof auth) => void;
     }) => { return React.createElement('button', { onClick: () => onAdminLogin(auth) }, '测试登录');
@@ -201,12 +234,24 @@ describe('宿主登录后顶部入口', () => {
       expect(document.body.textContent).not.toContain('管理员列表');
       expect(fetcher).toHaveBeenCalledTimes(1);
       expect(document.querySelector('header')?.textContent).toContain('测试简称·张三');
+      expect(document.querySelector('header [data-platform-module]')?.textContent).toBe('注册局');
+      const selector = document.querySelector<HTMLSelectElement>('select[aria-label="业务模块"]')!;
+      async function choose(value: string) {
+        await React.act(async () => {
+          selector.value = value;
+          selector.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+        });
+      }
+      await choose('legislation');
+      expect(document.querySelector('header [data-platform-module]')?.textContent).toBe('立法院');
+      await choose('');
+      expect(document.querySelector('header [data-platform-module]')?.textContent).toBe('注册局');
       expect(sessionStorage.getItem('onstate_admin_auth')).not.toContain('张');
       expect(document.querySelector('[aria-label="本人密钥设置"]')).toBeNull();
       expect(register).not.toHaveBeenCalled();
     } finally {
       await React.act(async () => root.unmount()); register.mockRestore(); fetcher.mockRestore();
-      vi.doUnmock('../frontend/modules'); vi.doUnmock('../../../node/frontend/on/login'); vi.doUnmock('../../../node/frontend/on/controls');
+      vi.doUnmock('antd'); vi.doUnmock('../frontend/modules'); vi.doUnmock('../../../node/frontend/on/login'); vi.doUnmock('../../../node/frontend/on/controls');
       dom.window.close(); vi.unstubAllGlobals(); vi.resetModules();
     }
   });

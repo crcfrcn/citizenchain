@@ -58,7 +58,10 @@ export { LocalRolesPanel, RolesView, onstateGovernancePolicy } from './workspace
 export * from '../../../node/frontend/on/signing';
 
 export {
-  WorkspaceTabs, institutionGovernanceTabs, GovernanceWorkbench, GovernanceOperationForm, PublicGovernanceWorkbench, GovernanceCitizenPay,
+  WorkspaceTabs, institutionGovernanceTabs, GovernanceOperationForm, GovernanceTransactionDialog, GovernanceCitizenPay,
+  useGovernancePublicRead, type PublicInstitution, type PublicInstitutionDetail, type PublicInstitutionRoster, type PublicProposal, type GovernanceOperation, type GovernanceTransaction,
   governanceField, governanceWasm, useGovernanceFlow, useGrandpaApprovals, type GovernanceOptions,
 } from './workspace';
 export type { HistoricalBallotInput } from '../../../node/frontend/on/login';
+export type { ProposalListItem, ProposalPageResult } from '../../../node/frontend/proposal/types';
+export { formatBalance } from '../../../node/frontend/client/format';

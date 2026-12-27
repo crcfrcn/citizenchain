@@ -21,14 +21,27 @@ export function moduleEntries(auth: AdminAuth): ModuleAsset[] {
   return [...instance, ...declared];
 }
 
-/** 默认工作台保持一个首屏；其它模块可以按准确标识单独选择。 / The default workbench maintains a first screen; other modules can be selected separately according to the accurate identification. */
-export function workspaceView<Props extends object>(auth: AdminAuth, id?: string): ComponentType<Props> | null {
+const moduleNames: Readonly<Record<string, string>> = {
+  nrc: '国家储委会', prc: '省储委会', prb: '省储行', courtyard: '总统府',
+  registry: '注册局', legislation: '立法院', judicial: '司法院', citizenpay: '公民付',
+};
+
+export function moduleDisplayName(id?: string | null): string | undefined {
+  return id && Object.hasOwn(moduleNames, id) ? moduleNames[id] : undefined;
+}
+
+/** 默认工作台和页头标识以同一个模块条目为准。 */
+export function workspaceEntry(auth: AdminAuth, id?: string): ModuleAsset | undefined {
   const entries = moduleEntries(auth);
   const workspaces = entries.filter(asset => asset.workspace);
   if (!id && !auth.workspace && workspaces.length > 1) {
     throw new Error('机构工作台缺少授权清单，无法解析归属冲突');
   }
-  const asset = id ? entries.find(entry => entry.id === id) : workspaces[0];
+  return id ? entries.find(entry => entry.id === id) : workspaces[0];
+}
+
+export function workspaceView<Props extends object>(auth: AdminAuth, id?: string): ComponentType<Props> | null {
+  const asset = workspaceEntry(auth, id);
   const name = asset?.workspace ?? asset?.exports[0];
   return asset && name ? moduleView<Props>(asset.id, name) : null;
 }
