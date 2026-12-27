@@ -1,5 +1,17 @@
 [
   {
+    "group": "public",
+    "path": "/api/onstate/prc/governance/public",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "governance::public"
+    ],
+    "owner": "prc",
+    "body_limit": 2097152
+  },
+  {
     "group": "institution",
     "path": "/api/onstate/prc/governance/proposals",
     "methods": [

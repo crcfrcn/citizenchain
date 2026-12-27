@@ -8,7 +8,7 @@ import { parseQrEnvelope } from '../client/qr';
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 type Binding = { bindingChallengeId: string; candidateId: string };
 
-export type HistoricalBallotInput = { institutionCid: string; proposalId: string; role: string };
+export type HistoricalBallotInput = { institutionCid: string; proposalId: string; role: string; approve?: boolean };
 
 type LoginProps<Admin, Personal> = {
   request?: Request;
@@ -19,6 +19,7 @@ type LoginProps<Admin, Personal> = {
   requestedModule?: string | null;
   historicalBallot?: HistoricalBallotInput;
   preferredInstitutionCid?: string;
+  requiredInstitutionCid?: string;
   renderCandidateCid?: (cid: string) => ReactNode;
   report?: {error: (error: unknown, fallback?: string) => unknown; warning: (text: string) => unknown};
 };
@@ -122,7 +123,7 @@ export function LoginPage({ title, actions, children }: { title?: string; action
 
 export function LoginView<Admin = never, Personal = never>({
   request = requestLogin, onAdminLogin, onPersonalLogin, onMerchantLogin, confirmBinding,
-  preferredInstitutionCid, requestedModule, historicalBallot, renderCandidateCid, report,
+  preferredInstitutionCid, requiredInstitutionCid, requestedModule, historicalBallot, renderCandidateCid, report,
 }: LoginProps<Admin, Personal>) {
   const merchant = !!onMerchantLogin;
   const notice = report ?? defaultNotice;
@@ -167,9 +168,12 @@ export function LoginView<Admin = never, Personal = never>({
       const sessionId = createSessionId();
       const origin = window.location.origin;
       const scan = { identityQr: raw, origin, sessionId, ...(requestedModule ? {module: requestedModule} : {}), ...(historicalBallot ? {historicalBallot} : {}) };
-      const result = await api.start(scan);
+      const result = await api.start(requiredInstitutionCid ? { ...scan, candidateCid: requiredInstitutionCid } : scan);
       const first = result.candidates[0];
       if (!first) throw new Error('当前账户没有可登录的身份');
+      if (requiredInstitutionCid && (first.cid !== requiredInstitutionCid || !('challengeId' in result))) {
+        throw new Error('当前账户没有该机构的操作身份');
+      }
       if (!('challengeId' in result)) {
         if (result.candidates.length < 2) throw new Error('未取得有效登录挑战');
         const preferred = result.candidates.find(candidate => candidate.cid === preferredInstitutionCid);
@@ -193,7 +197,7 @@ export function LoginView<Admin = never, Personal = never>({
       creating.current = false;
       setChallengeLoading(false);
     }
-  }, [api, notice, preferredInstitutionCid, requestedModule, historicalBallot]);
+  }, [api, notice, preferredInstitutionCid, requiredInstitutionCid, requestedModule, historicalBallot]);
 
   const resetIdentityScan = () => {
     setPendingQrLogin(null);

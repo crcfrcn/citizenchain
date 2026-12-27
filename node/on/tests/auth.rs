@@ -998,7 +998,7 @@ macro_rules! auth_tests {
             historical.token = "ballot.fixture.11111111-1111-1111-1111-111111111111".into();
             historical.historical_ballot = Some(crate::governance::HistoricalBallot {
                 module: "nrc".into(), proposal_id: "7".into(), institution_cid: "fixture".into(),
-                role: "COMMITTEE_MEMBER".into(), genesis_hash: "fixture".into(),
+                role: "COMMITTEE_MEMBER".into(), genesis_hash: "fixture".into(), approve: None,
             });
             sandbox.db.with_client(|conn| repo::insert_admin_session_conn(conn, &historical)).unwrap();
             let now = Utc::now().timestamp_millis();

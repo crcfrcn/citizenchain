@@ -286,7 +286,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
     expect(description.interface_version).toBe(3);
     const reserve = reserveCases.find(item => item.owner === id);
     if (reserve) {
-      expect(description.frontend_exports).toEqual([description.frontend_workspace, 'HistoricalBallotWorkspace']);
+      expect(description.frontend_exports).toEqual([description.frontend_workspace, id[0].toUpperCase() + id.slice(1) + 'PublicWorkspace']);
       expect(description.workspaces).toEqual({ [reserve.code]: { kind: reserve.kind, sections: reserve.sections } });
       type ReserveRoute = { path: string; methods: string[]; group: string; body_limit: number };
       const golden = JSON.parse(readFileSync(join(onstate,id,'tests/routes.json'),'utf8')) as ReserveRoute[];
@@ -472,6 +472,14 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           }
           let data: unknown;
           switch (url.pathname) {
+            case governanceBase + '/public': {
+              const view = url.searchParams.get('view');
+              if (view !== 'institutions') expect(url.searchParams.get('cid')).toBe(auth.institutionCidNumber);
+              data = view === 'institutions' ? [{ cid: auth.institutionCidNumber }]
+                : view === 'proposals' ? { items: [{ proposalId: '7', displayId: '公开提案', summary: '公开摘要' }] }
+                : { meta: { proposalId: '7' }, voteRoles: ['原岗位'] };
+              break;
+            }
             case `/api/onstate/${asset.id}/governance/proposals`: {
               const detail = url.searchParams.get('id');
               if (detail) {
@@ -681,24 +689,18 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             expect(prepares.at(-1)).toEqual({ kind: 'vote', role: 'DIRECTOR', input: { id: '第一页提案', approve: true } });
           }
 
-          // 历史票据由模块自己的限制入口呈现，普通会话不能选中它。
-          expect(loader.historicalBallotView(asset.id, auth)).toBeNull();
-          const scoped = { ...auth, accessToken: 'ballot.fixture', roleCodes: [] };
-          const Ballot = loader.historicalBallotView(asset.id, scoped);
-          expect(Ballot).not.toBeNull();
-          expect(loader.historicalBallotView(asset.id, { ...scoped, institutionCode: 'FRG' })).toBeNull();
-          if (!Ballot) throw new Error('缺少历史票据页面导出');
+          // 真实模块公开入口直接显示六项导航，浏览不携带机构凭据。
+          const Public = loader.publicGovernanceView(asset.id);
+          if (!Public) throw new Error('缺少公开治理工作台导出');
           fetcher.mockClear();
-          await React.act(async () => root.render(React.createElement(Ballot, {
-            auth: scoped, historicalBallot: { institutionCid: auth.institutionCidNumber, proposalId: '7', role: '原岗位' },
-          })));
-          expect(container.querySelector('[role="tablist"]')).toBeNull();
-          expect(container.textContent).toContain('历史提案 7');
-          expect(Array.from(container.querySelectorAll('button'), button => button.textContent)).toEqual(['赞成', '反对']);
-          expect(fetcher).not.toHaveBeenCalled();
-          await click('赞成');
-          expect(prepares.at(-1)).toEqual({ kind: 'vote', role: '原岗位', input: { id: '7', approve: true } });
-          expect(fetcher.mock.calls.map(([path]) => String(path))).toEqual([governanceBase + '/prepare', '/api/node/chain/submit']);
+          await React.act(async () => root.render(React.createElement(Public)));
+          expect(tabs().map(tab => tab.textContent)).toEqual(reserveTabs);
+          await click('公开提案');
+          expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
+          expect(container.textContent).not.toContain('使用历史票据表决');
+          expect(fetcher.mock.calls.map(([path]) => new URL(String(path), 'https://fixture.test').pathname))
+            .toEqual(Array(4).fill(governanceBase + '/public'));
+          expect(fetcher.mock.calls.every(([, init]) => !new Headers(init?.headers).has('authorization'))).toBe(true);
         } finally {
           await React.act(async () => root.unmount());
           container.remove();

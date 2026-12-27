@@ -7,8 +7,8 @@ import { Segmented, Typography, Empty, Alert, Button, Card, Checkbox, Form, Inpu
 import { AssignmentsView, RepresentativeView, OwnInstitutionInfoPanel, InstitutionGovernancePolicyContext, RolesView as SharedRolesView, configurationCanSubmit, getOwnInstitution, type InstitutionGovernancePolicy, type RolesViewProps } from '../../../node/frontend/on/orgs';
 import type { AdminAuth, AdminIdentifyResult, CapabilitySet } from '../../../node/frontend/on/auth';
 import { AccountManageSection, InstitutionCitizenPay, InstitutionFundsPanel } from '../../../node/frontend/on/accounts';
-import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, workspaceView, initializeModules, historicalBallotView } from './modules';
-import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, passkeySubmitHeaders, checkAdminAuth, confirmNodeBinding, useAdminLoginSession } from '../../../node/frontend/on/auth';
+import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, workspaceView, initializeModules, isPublicGovernanceModule, publicGovernanceView } from './modules';
+import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, passkeySubmitHeaders, checkAdminAuth, confirmNodeBinding, registerPasskey, useAdminLoginSession } from '../../../node/frontend/on/auth';
 import { DirectoryCard, directoryActionStyle, directoryStyles, WORKSPACE_INSET, workspaceLayout } from './cards';
 import { notice, WorkbenchLayout, type PanelFrame } from '../../../node/frontend/on/controls';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
@@ -16,7 +16,7 @@ import { tryEncodeCc58 } from '../../../node/frontend/on/codes';
 import { adminHeaders, adminRequest, request } from '../../../node/frontend/on/http';
 import { submitChainSign, useChainSign, type ChainSignPrepare } from '../../../node/frontend/on/signing';
 import { assertPasskey, PASSKEY_ASSERTION_HEADER } from '../../../node/frontend/on/auth';
-import type { ProposalFullInfo } from '../../../node/frontend/proposal/types';
+import type { ProposalFullInfo, ProposalPageResult } from '../../../node/frontend/proposal/types';
 import { LoginPage, LoginView, type HistoricalBallotInput } from '../../../node/frontend/on/login';
 
 import type { WorkspaceKind, WorkspaceModule, WorkspaceSectionKind, WorkspaceAction, WorkspaceActionItem, WorkspaceSection, InstitutionWorkspace } from '../../../node/frontend/on/auth';
@@ -594,24 +594,233 @@ export function useGovernanceFlow(
 
 export type GovernanceFlow = ReturnType<typeof useGovernanceFlow>;
 
-export function GovernanceBallot({ auth, base, historicalBallot }: {
-  auth: AdminAuth; base: string; historicalBallot: HistoricalBallotInput;
+function ProposalVote({ auth, base, ballot, onRecorded }: {
+  auth: AdminAuth; base: string; ballot: HistoricalBallotInput; onRecorded: () => void;
 }) {
-  const { feedback, pendingRecords, ballotPrepared, hasReceipt, pending, blocked, act, prepare, oldVote, chainSignModal } =
-    useGovernanceFlow(auth, base, historicalBallot);
-  return <section aria-label="历史提案表决">
-    <h2>历史提案 {historicalBallot.proposalId}</h2>
-    <p>{historicalBallot.institutionCid}　{historicalBallot.role}</p>
-    {feedback}{pendingRecords}
-    {ballotPrepared && !hasReceipt && !pending.length && <p>本次登录已用于准备签名。关闭冷签后，可重新扫码继续。</p>}
-    {[true, false].map(approve => <button key={String(approve)} type="button" disabled={blocked || ballotPrepared}
-      onClick={() => void act(() => prepare('vote', historicalBallot.role, { id: historicalBallot.proposalId, approve }))}>
-      {approve ? '赞成' : '反对'}
-    </button>)}
-    <label>导入原投票记录<input type="file" accept=".json,application/json" disabled={blocked || ballotPrepared}
-      onChange={event => { const file = event.currentTarget.files?.[0]; event.currentTarget.value = ''; if (file) void act(() => oldVote(file)); }} /></label>
-    {chainSignModal}
+  const flow = useGovernanceFlow(auth, base, ballot, onRecorded);
+  return <section aria-label="原提案表决确认">
+    {flow.feedback}{flow.pendingRecords}
+    <Button type="primary" disabled={flow.blocked || flow.ballotPrepared}
+      onClick={() => void flow.act(() => flow.prepare('vote', ballot.role, { id: ballot.proposalId, approve: ballot.approve }))}>
+      {ballot.approve ? '签名并投赞成票' : '签名并投反对票'}
+    </Button>
+    <label>导入原投票记录<input type="file" accept=".json,application/json" disabled={flow.blocked || flow.ballotPrepared}
+      onChange={event => {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = '';
+        if (file) void flow.act(() => flow.oldVote(file));
+      }} /></label>
+    {flow.ballotPrepared && !flow.hasReceipt && !flow.pending.length && <p>如已取消签名，请关闭窗口后重新扫码。</p>}
+    {flow.chainSignModal}
   </section>;
+}
+
+type GovernanceTab = typeof institutionGovernanceTabs[number]['key'];
+type PublicInstitution = { cid: string; province: string | null };
+type PublicInstitutionDetail = {
+  representative: { familyName: string; givenName: string } | null;
+  accounts: { accountName: string; accountId: string | null; balanceFen: string | null }[];
+  roles: { roleName: string; roleCode: string; seats: number; assignments: { personCid: string; effective: boolean }[] }[];
+};
+type PublicProposal = Pick<ProposalFullInfo, 'meta' | 'fullName' | 'runtimeUpgradeDetail' | 'resolutionDestroyDetail'
+  | 'internalTally' | 'jointTally' | 'referendumTally'> & { voteRoles: string[]; resolutionIssuanceTotal: string | null };
+type GovernanceOperation = { key: string; title: string; ballot?: HistoricalBallotInput };
+
+function GovernanceOperationDialog({ base, module, cid, operation, onClose, onRecorded, render }: {
+  base: string; module: string; cid: string; operation: GovernanceOperation; onClose: () => void;
+  onRecorded: () => void; render: (key: string, auth: AdminAuth) => ReactNode;
+}) {
+  const [auth, setAuth] = useState<AdminAuth>();
+  const [error, setError] = useState('');
+  const [settingUp, setSettingUp] = useState(false);
+  const [passkeyNeeded, setPasskeyNeeded] = useState(false);
+  const [enrollingForVote, setEnrollingForVote] = useState(false);
+  const ballot = enrollingForVote ? undefined : operation.ballot;
+  const live = useRef(true);
+  const session = useRef<AdminAuth | undefined>(undefined);
+  useEffect(() => {
+    live.current = true;
+    return () => {
+      live.current = false;
+      if (session.current && !session.current.accessToken.startsWith('ballot.')) void adminLogout(session.current);
+    };
+  }, []);
+
+  function accept(receipt: AdminIdentifyResult & { accessToken: string }) {
+    if (!live.current || receipt.institutionCidNumber !== cid
+        || receipt.accessToken.startsWith('ballot.') !== Boolean(ballot)) {
+      if (live.current) setError('本次操作需要当前机构对应的身份或原提案票据');
+      if (!receipt.accessToken.startsWith('ballot.')) void adminLogout(receipt).catch(() => undefined);
+      return;
+    }
+    setError('');
+    if (enrollingForVote && !receipt.setupRequired) {
+      void adminLogout(receipt);
+      setEnrollingForVote(false);
+      return;
+    }
+    session.current = receipt;
+    setAuth(receipt);
+  }
+
+  async function setup() {
+    if (!auth || settingUp) return;
+    setSettingUp(true);
+    setError('');
+    try {
+      await registerPasskey(auth);
+      const checked = await checkAdminAuth(auth);
+      if (!live.current || checked.institutionCidNumber !== cid) return;
+      if (enrollingForVote && !checked.setupRequired) {
+        void adminLogout(auth);
+        session.current = undefined;
+        setAuth(undefined);
+        setEnrollingForVote(false);
+      } else setAuth({ ...auth, ...checked });
+    } catch (error) {
+      if (live.current) setError(error instanceof Error ? error.message : 'Passkey 设置失败');
+    } finally {
+      if (live.current) setSettingUp(false);
+    }
+  }
+
+  return <Modal open title={operation.title} width="min(960px, 96vw)" onCancel={onClose} footer={null}>
+    {error && <Alert type="error" showIcon message={error} />}
+    {!auth && passkeyNeeded && ballot && <Button onClick={() => {
+      setPasskeyNeeded(false);
+      setEnrollingForVote(true);
+    }}>先设置本人 Passkey</Button>}
+    {!auth ? <LoginView<AdminIdentifyResult> key={String(enrollingForVote)} requestedModule={module} request={request} requiredInstitutionCid={cid}
+      historicalBallot={ballot} confirmBinding={ballot ? undefined : binding => {
+        if (binding.candidateId !== cid) return Promise.reject(new Error('节点绑定机构与当前操作不符'));
+        return confirmNodeBinding(binding);
+      }}
+      onAdminLogin={accept} report={{
+        ...notice,
+        error: (error, fallback) => {
+          if (ballot && String(error).includes('Passkey')) setPasskeyNeeded(true);
+          return notice.error(error, fallback);
+        },
+      }} renderCandidateCid={value => <IdentityCidText value={value} />} />
+      : auth.setupRequired ? <Button loading={settingUp} onClick={() => void setup()}>设置 Passkey 后继续</Button>
+      : operation.ballot ? <ProposalVote auth={auth} base={base} ballot={operation.ballot} onRecorded={onRecorded} />
+      : render(operation.key, auth)}
+  </Modal>;
+}
+
+export function PublicGovernanceWorkbench({ module, title, actions, render }: {
+  module: string; title: string; actions: readonly { key: string; title: string }[];
+  render: (key: string, auth: AdminAuth) => ReactNode;
+}) {
+  const base = `/api/onstate/${module}/governance`;
+  const [institutions, setInstitutions] = useState<PublicInstitution[]>([]);
+  const [requestedCid, setRequestedCid] = useState(() => new URLSearchParams(window.location.search).get('cid') ?? '');
+  const [error, setError] = useState('');
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<PublicInstitution[]>(base + '/public?view=institutions', { signal: controller.signal })
+      .then(items => { if (!controller.signal.aborted) setInstitutions(items); })
+      .catch(reason => { if (!controller.signal.aborted) setError(String(reason)); });
+    return () => controller.abort();
+  }, [base]);
+  const cid = institutions.some(item => item.cid === requestedCid) ? requestedCid : institutions[0]?.cid;
+  return <section aria-label={title}>
+    <h2>{title}</h2>
+    {institutions.length > 1 && <Select aria-label="选择省级机构" value={cid} onChange={setRequestedCid}
+      options={institutions.map(item => ({ value: item.cid, label: item.province || item.cid }))} />}
+    {error && <Alert type="error" showIcon message={error} />}
+    {cid && <PublicGovernanceInstitution key={cid} {...{ base, module, cid, title, actions, render }} />}
+  </section>;
+}
+
+function PublicGovernanceInstitution({ base, module, cid, title, actions, render }: {
+  base: string; module: string; cid: string; title: string; actions: readonly { key: string; title: string }[];
+  render: (key: string, auth: AdminAuth) => ReactNode;
+}) {
+  const [tab, setTab] = useState<GovernanceTab>('workbench');
+  const [page, setPage] = useState<ProposalPageResult>();
+  const [selection, setSelection] = useState<{ id: string; summary?: string }>();
+  const [proposal, setProposal] = useState<PublicProposal>();
+  const [institution, setInstitution] = useState<PublicInstitutionDetail>();
+  const [cursor, setCursor] = useState<string>();
+  const [refresh, setRefresh] = useState(0);
+  const [error, setError] = useState('');
+  const [operation, setOperation] = useState<GovernanceOperation>();
+  const selectedId = selection?.id;
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ cid });
+    function load<T>(view: string, accept: (result: T) => void) {
+      query.set('view', view);
+      void request<T>(base + '/public?' + query, { signal: controller.signal })
+        .then(result => { if (!controller.signal.aborted) accept(result); })
+        .catch(reason => { if (!controller.signal.aborted) setError(String(reason)); });
+    }
+    setError('');
+    if (tab === 'workbench') {
+      if (cursor) query.set('start', cursor);
+      load<ProposalPageResult>('proposals', setPage);
+      query.delete('start');
+      if (selectedId) {
+        query.set('id', selectedId);
+        load<PublicProposal>('proposal', setProposal);
+      }
+    } else if (tab !== 'citizenpay') load<PublicInstitutionDetail>('institution', setInstitution);
+    return () => controller.abort();
+  }, [base, cid, tab, selectedId, cursor, refresh]);
+
+  const authorized = (key: string, title: string) => <Button onClick={() => setOperation({ key, title })}>{title}</Button>;
+  const workbench = <DirectoryCard title="提案列表" actions={<div role="group" aria-label="工作台操作按钮" style={directoryActionStyle}>
+    {actions.map(action => <Button key={action.key} autoInsertSpace={false} onClick={() => setOperation(action)}>{action.title}</Button>)}
+  </div>}>
+    {page?.warning && <p role="status">{page.warning}</p>}
+    <Button onClick={() => setRefresh(value => value + 1)}>刷新</Button>
+    {authorized('payments', '查看及签署付款')}
+    <ul>{page?.items.map(item => <li key={item.proposalId}>
+      <button type="button" onClick={() => {
+        if (item.proposalId !== selectedId) setProposal(undefined);
+        setSelection({ id: item.proposalId, summary: item.summary });
+      }}>{item.displayId}</button> {item.summary} {item.statusLabel}
+    </li>)}</ul>
+    {page?.nextStartId && <Button onClick={() => setCursor(page.nextStartId ?? undefined)}>下一页提案</Button>}
+    {cursor && <Button onClick={() => setCursor(undefined)}>返回首页提案</Button>}
+    {proposal && proposal.meta.proposalId === selectedId && <section aria-label="提案详情">
+      <h3>提案 {proposal.meta.proposalId}</h3>
+      <p>{selection?.summary || proposal.fullName}</p>
+      {proposal.resolutionDestroyDetail && <p>销毁 {proposal.resolutionDestroyDetail.amountFen} 分</p>}
+      {proposal.resolutionIssuanceTotal && <p>发行 {proposal.resolutionIssuanceTotal} 分</p>}
+      {proposal.runtimeUpgradeDetail && <p>{proposal.runtimeUpgradeDetail.reason}　WASM 哈希 <code>{proposal.runtimeUpgradeDetail.codeHashHex}</code></p>}
+      {([['内部表决', proposal.internalTally], ['机构联合表决', proposal.jointTally], ['公投', proposal.referendumTally]] as const)
+        .map(([label, tally]) => tally && <p key={label}>{label}　赞成 {tally.yes}　反对 {tally.no}</p>)}
+      {proposal.voteRoles.map(role => <div key={role}>
+        {proposal.voteRoles.length > 1 && <span>{role}</span>}
+        {[true, false].map(approve => <Button key={String(approve)} autoInsertSpace={false} onClick={() => setOperation({
+          key: 'vote', title: approve ? '确认赞成票' : '确认反对票',
+          ballot: { institutionCid: cid, proposalId: proposal.meta.proposalId, role, approve },
+        })}>{approve ? '赞成' : '反对'}</Button>)}
+      </div>)}
+    </section>}
+  </DirectoryCard>;
+  const panels: Record<GovernanceTab, ReactNode> = {
+    workbench,
+    citizenpay: authorized('citizenpay', '办理公民付'),
+    accounts: <>{authorized('accounts', '办理账户操作')}<ul>{institution?.accounts.map(account =>
+      <li key={account.accountId ?? account.accountName}>{account.accountName}　{account.accountId}　{account.balanceFen ?? '—'} 分</li>)}</ul></>,
+    assignments: <>{authorized('assignments', '办理任职操作')}<ul>{institution?.roles.flatMap(role => role.assignments
+      .filter(item => item.effective).map(item => <li key={role.roleCode + ':' + item.personCid}>{role.roleName}　{item.personCid}</li>))}</ul></>,
+    roles: <>{authorized('roles', '办理岗位操作')}<ul>{institution?.roles.map(role =>
+      <li key={role.roleCode}>{role.roleName}　{role.seats} 席</li>)}</ul></>,
+    information: <><p>{title}　机构 CID <IdentityCidText value={cid} /></p>
+      {institution?.representative && <p>法定代表人　{institution.representative.familyName}{institution.representative.givenName}</p>}</>,
+  };
+  return <>
+    {error && <Alert type="error" showIcon message={error} />}
+    <WorkspaceTabs label={title} tabs={institutionGovernanceTabs} active={tab} onChange={setTab}>
+      {key => key === tab ? panels[key] : null}
+    </WorkspaceTabs>
+    {operation && <GovernanceOperationDialog {...{ base, module, cid, operation, render }}
+      onClose={() => setOperation(undefined)} onRecorded={() => setRefresh(value => value + 1)} />}
+  </>;
 }
 
 export function GovernanceWorkbench({ auth, flow, actions, children }: {
@@ -1039,15 +1248,6 @@ function AppInner() {
   const token = auth?.accessToken;
   const [header, setHeader] = useState<SessionHeader | null>(null);
   const requestedModule = new URLSearchParams(window.location.search).get('module');
-  const [ballotLogin, setBallotLogin] = useState(false);
-  const [ballot, setBallot] = useState<HistoricalBallotInput>();
-  const [ballotAuth, setBallotAuth] = useState<AdminAuth>();
-  const HistoricalWorkspace = historicalBallotView(requestedModule, ballotAuth);
-  function exitBallot() {
-    setBallotAuth(undefined);
-    setBallot(undefined);
-    setBallotLogin(false);
-  }
   const [bootstrapping, setBootstrapping] = useState(true);
 
   useEffect(() => {
@@ -1155,12 +1355,85 @@ function AppInner() {
   const institutionLogin = <LoginView<AdminIdentifyResult> requestedModule={requestedModule} request={request}
     onAdminLogin={acceptLogin} confirmBinding={confirmNodeBinding}
     report={notice} renderCandidateCid={cid => <IdentityCidText value={cid} />} />;
+  const commands = <>
+        {auth && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+            <Typography.Text
+              style={{
+                color: '#ffffff',
+                fontSize: 14,
+                fontWeight: 500,
+                background: 'rgba(255,255,255,0.12)',
+                padding: '6px 16px',
+                borderRadius: 8,
+                border: '1px solid rgba(255,255,255,0.15)',
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              {headerShortName && (
+                <>
+                  <span>{headerShortName}</span>
+                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>
+                    ·
+                  </span>
+                </>
+              )}
+              <span>
+                {headerName}
+              </span>
+            </Typography.Text>
+            <Button
+              size="small"
+              danger
+              onClick={onLogout}
+              style={{
+                background: 'rgba(255,255,255,0.1)',
+                borderColor: 'rgba(255,255,255,0.25)',
+                color: '#fca5a5',
+                fontWeight: 500,
+                borderRadius: 8,
+              }}
+            >
+              退出
+            </Button>
+          </div>
+        )}
+  </>;
+  return <AppFrame fullHeight={!!auth} header={commands}>
+      {bootstrapping ? (
+        <Content
+          style={{
+            position: 'relative',
+            zIndex: 1,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 24,
+          }}
+        >
+          <Card bordered={false} style={{ width: 520, maxWidth: '92vw' }} loading />
+        </Content>
+      ) : !auth || wrongModule ? (
+        <LoginPage>{institutionLogin}</LoginPage>
+      ) : (
+        <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>
+          <WorkbenchLayout.Provider value={workspaceLayout}>
+            <WorkspaceRouter requestedModule={requestedModule} auth={auth} capabilities={capabilities} />
+          </WorkbenchLayout.Provider>
+        </Content>
+      )}
+  </AppFrame>;
+}
+
+function AppFrame({ fullHeight, header, children }: { fullHeight?: boolean; header?: ReactNode; children: ReactNode }) {
   return (
     <Layout
       style={{
         minHeight: '100vh',
-        height: auth ? '100dvh' : undefined,
-        overflow: auth ? 'hidden' : undefined,
+        height: fullHeight ? '100dvh' : undefined,
+        overflow: fullHeight ? 'hidden' : undefined,
         background: 'linear-gradient(145deg, #0f172a 0%, #134e4a 42%, #0f766e 100%)',
         backgroundAttachment: 'fixed',
         position: 'relative',
@@ -1216,113 +1489,41 @@ function AppInner() {
             </Typography.Text>
           </div>
         </div>
-        {auth && !ballotAuth && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-            <Typography.Text
-              style={{
-                color: '#ffffff',
-                fontSize: 14,
-                fontWeight: 500,
-                background: 'rgba(255,255,255,0.12)',
-                padding: '6px 16px',
-                borderRadius: 8,
-                border: '1px solid rgba(255,255,255,0.15)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              {headerShortName && (
-                <>
-                  <span>{headerShortName}</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>
-                    ·
-                  </span>
-                </>
-              )}
-              <span>
-                {headerName}
-              </span>
-            </Typography.Text>
-            <Button
-              size="small"
-              danger
-              onClick={onLogout}
-              style={{
-                background: 'rgba(255,255,255,0.1)',
-                borderColor: 'rgba(255,255,255,0.25)',
-                color: '#fca5a5',
-                fontWeight: 500,
-                borderRadius: 8,
-              }}
-            >
-              退出
-            </Button>
-          </div>
-        )}
+        {header}
       </Header>
-
-      {bootstrapping ? (
-        <Content
-          style={{
-            position: 'relative',
-            zIndex: 1,
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: 24,
-          }}
-        >
-          <Card bordered={false} style={{ width: 520, maxWidth: '92vw' }} loading />
-        </Content>
-      ) : ballotAuth && ballot ? (
-        <Content style={{ background: 'white', padding: 24 }}>
-          <Button onClick={exitBallot}>退出历史表决</Button>
-          <WorkbenchLayout.Provider value={workspaceLayout}>
-            {HistoricalWorkspace
-              ? <HistoricalWorkspace key={ballotAuth.accessToken} auth={ballotAuth} historicalBallot={ballot} />
-              : <Alert type="error" showIcon message="所属模块的历史票据页面暂不可用" />}
-          </WorkbenchLayout.Provider>
-        </Content>
-      ) : !auth || wrongModule ? (
-        <LoginPage>
-          {requestedModule && HistoricalWorkspace && ballotLogin ? (
-            <Card title="历史票据登录" style={{ width: 'min(780px, 100%)' }}
-              extra={<Button onClick={exitBallot}>返回机构登录</Button>}>
-              {ballot ? <LoginView<AdminIdentifyResult> requestedModule={requestedModule} request={request}
-                historicalBallot={ballot} onAdminLogin={setBallotAuth} report={notice} />
-                : <Form<HistoricalBallotInput> layout="vertical" onFinish={setBallot}>
-                  <Form.Item label="原机构 CID" name="institutionCid" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
-                  <Form.Item label="原提案编号" name="proposalId" rules={[{ required: true, pattern: /^[0-9]+$/ }]}><Input inputMode="numeric" /></Form.Item>
-                  <Form.Item label="原冻结岗位代码" name="role" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
-                  <Button type="primary" htmlType="submit">使用原票据扫码</Button>
-                </Form>}
-            </Card>
-          ) : HistoricalWorkspace ? <div style={{ width: '100%', display: 'grid', justifyItems: 'center', gap: 12 }}>
-            {institutionLogin}
-            <Button onClick={() => setBallotLogin(true)}>使用历史票据表决</Button>
-          </div> : institutionLogin}
-        </LoginPage>
-      ) : (
-        <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>
-          <WorkbenchLayout.Provider value={workspaceLayout}>
-            <WorkspaceRouter requestedModule={requestedModule} auth={auth} capabilities={capabilities} />
-          </WorkbenchLayout.Provider>
-        </Content>
-      )}
+      {children}
     </Layout>
   );
 }
 
-/**
- * AppOuter:只负责挂 <AuthProvider>。 / AppOuter: Only responsible for hanging <AuthProvider>.
- */
+function PublicGovernanceLanding({ module }: { module: string }) {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    void initializeModules().catch(() => undefined).finally(() => {
+      if (!controller.signal.aborted) setReady(true);
+    });
+    return () => controller.abort();
+  }, []);
+  const PublicWorkspace = ready ? publicGovernanceView(module) : null;
+  return <AppFrame fullHeight>
+    <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px`, overflow: 'auto' }}>
+      <WorkbenchLayout.Provider value={workspaceLayout}>
+        {PublicWorkspace ? <PublicWorkspace /> : ready
+          ? <Alert type="error" showIcon message="公开工作台模块未加载或需要更新"
+            description={moduleLoadFailure(module)} action={<Button onClick={() => window.location.reload()}>重试加载</Button>} />
+          : <Spin />}
+      </WorkbenchLayout.Provider>
+    </Content>
+  </AppFrame>;
+}
+
 export default function App() {
-  return (
-    <AuthProvider>
-      <OnstateGovernance><AppInner /></OnstateGovernance>
-    </AuthProvider>
-  );
+  const module = new URLSearchParams(window.location.search).get('module');
+  if (module && isPublicGovernanceModule(module)) {
+    return <OnstateGovernance><PublicGovernanceLanding module={module} /></OnstateGovernance>;
+  }
+  return <AuthProvider><OnstateGovernance><AppInner /></OnstateGovernance></AuthProvider>;
 }
 
 // 本节点岗位的展示和编辑。

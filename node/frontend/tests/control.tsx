@@ -1,7 +1,7 @@
 // 验证节点控制IPC、失败不重放及精确发行金额和安装更新入口。 / Verify the node control IPC, failure does not replay and accurate issuance amount and install-update availability.
 
 import {beforeEach, expect, it, vi} from 'vitest';
-import {readFileSync} from 'node:fs';
+import {existsSync, readFileSync} from 'node:fs';
 import {createHash} from 'node:crypto';
 const desktopStyles=readFileSync(`${process.cwd()}/desktop/styles.css`,'utf8');
 import iconPalette from './icons.json';
@@ -771,7 +771,7 @@ it.each(['downloading','ready','installing'] as const)('状态%s保留安装更�
 
 it('下载失败仍保留安装更新入口',()=>expect(hasDesktopUpdate({status:'error',latestVersion:'1.0.1'})).toBe(true));
 
-it('三类治理模块按顺序位于总统府左侧，点击只启动所选模块', async () => {
+it('链上中国复用链上应用的图标布局，点击只启动所选模块', async () => {
   let ready: () => void = () => {};
   mocks.invoke.mockImplementation((command: string) => {
     if (command === 'open_onstate_module') return new Promise<void>(resolve => { ready = resolve; });
@@ -782,12 +782,12 @@ it('三类治理模块按顺序位于总统府左侧，点击只启动所选模�
   expect(screen.queryByText('平台模块')).toBeNull();
   expect(screen.queryByRole('status')).toBeNull();
   expect(screen.queryByRole('button', { name: /启动链上中国|关闭链上中国/ })).toBeNull();
-  const registry = screen.getByRole<HTMLButtonElement>('button', { name: /^注册局/ });
-  const legislation = screen.getByRole<HTMLButtonElement>('button', { name: /^立法院/ });
-  const judicial = screen.getByRole('button', { name: /^司法院/ });
-  expect(legislation.parentElement?.querySelector('.onstate-legislation-icon')).toBeTruthy();
-  expect(registry.parentElement?.querySelector('.onstate-module-icon svg path')).toBeTruthy();
-  expect(judicial.parentElement?.querySelector('.onstate-module-icon svg path')).toBeTruthy();
+  const registry = screen.getByRole<HTMLButtonElement>('button', { name: '注册局' });
+  const legislation = screen.getByRole<HTMLButtonElement>('button', { name: '立法院' });
+  const judicial = screen.getByRole('button', { name: '司法院' });
+  expect(legislation.querySelector('.onstate-legislation-icon')).toBeTruthy();
+  expect(registry.querySelector('.onapp-icon svg path')).toBeTruthy();
+  expect(judicial.querySelector('.onapp-icon svg path')).toBeTruthy();
   expect(registry.disabled).toBe(false);
   fireEvent.click(registry);
   expect(registry.disabled).toBe(true);
@@ -798,23 +798,32 @@ it('三类治理模块按顺序位于总统府左侧，点击只启动所选模�
   fireEvent.click(legislation);
   expect(mocks.invoke).toHaveBeenLastCalledWith('open_onstate_module', { moduleId: 'legislation' });
   await act(async () => ready());
-  const courtyard = screen.getByRole<HTMLButtonElement>('button', { name: /^总统府/ });
-  expect(courtyard.parentElement?.querySelector('.onstate-module-icon .onstate-courtyard-icon')).toBeTruthy();
-  expect(courtyard.parentElement?.querySelector('.onstate-module-icon svg')).toBeNull();
-  expect(desktopStyles).toContain(".onstate-courtyard-icon {\n  mask: url('../../../assets/icons/courtyard.svg')");
+  const courtyard = screen.getByRole<HTMLButtonElement>('button', { name: '总统府' });
+  const { asset, iconClass, sha256 } = onstate.courtyard;
+  expect(courtyard.querySelector(`.onapp-icon .${iconClass}`)).toBeTruthy();
+  expect(desktopStyles).toContain(`.${iconClass} {
+  mask: url('../../../${asset}')`);
+  expect(createHash('sha256').update(readFileSync(`../../${asset}`)).digest('hex')).toBe(sha256);
+  expect(existsSync('../../assets/icons/courtyard.svg')).toBe(false);
   fireEvent.click(courtyard);
   expect(mocks.invoke).toHaveBeenLastCalledWith('open_onstate_module', { moduleId: 'courtyard' });
   expect(courtyard.disabled).toBe(true);
   await act(async () => ready());
   expect(courtyard.disabled).toBe(false);
 
-  const cards = within(screen.getByRole('region', { name: '链上中国模块' })).getAllByRole<HTMLButtonElement>('button');
-  expect(cards.slice(0, 4).map(card => card.getAttribute('aria-label'))).toEqual([
-    ...onstateReserve.map(card => card.title), '总统府 总统府任免与机构管理',
+  const region = screen.getByRole('region', { name: '链上中国模块' });
+  const cards = within(region).getAllByRole<HTMLButtonElement>('button');
+  expect(cards.map(card => card.textContent)).toEqual([
+    ...onstateReserve.map(card => card.title), '总统府', '注册局', '立法院', '司法院',
   ]);
+  expect(region.querySelector('.metric-help-button')).toBeNull();
+  expect(region.querySelectorAll('.onapp-modules .onapp-open > .onapp-icon')).toHaveLength(cards.length);
+  expect(desktopStyles).toMatch(/\.onapp-modules \{[^}]*minmax\(128px, 1fr\)[^}]*gap: 12px;/);
+  expect(desktopStyles).toMatch(/\.onapp-open \{[^}]*gap: 8px;[^}]*padding: 12px 4px;/);
+  expect(desktopStyles).toMatch(/\.onapp-icon \{[^}]*width: 50px;[^}]*height: 50px;[^}]*border-radius: 12px;/);
   for (const [index, { id, asset, iconClass, sha256 }] of onstateReserve.entries()) {
-    expect(cards[index].parentElement?.querySelector(`.${iconClass}`)).toBeTruthy();
-    expect(cards[index].parentElement?.querySelector('svg')).toBeNull();
+    expect(cards[index].querySelector(`.${iconClass}`)).toBeTruthy();
+    expect(cards[index].querySelector('svg')).toBeNull();
     expect(desktopStyles).toContain(`.${iconClass} {
   mask: url('../../../${asset}')`);
     expect(createHash('sha256').update(readFileSync(`../../${asset}`)).digest('hex')).toBe(sha256);
@@ -968,6 +977,41 @@ it('只给新版模块显示更新，图标进入更新状态，更新完成后�
   }
 });
 
+it('基础宿主有更新时提供文字入口，公民付保留图标和更新进度', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_200_000);
+  const finish = new Map<string, () => void>();
+  mocks.moduleInvoke.mockImplementation((command, payload) => {
+    if (command === 'check_application_updates') return Promise.resolve({ onstate: '1.0.1', citizenpay: '1.0.1' });
+    if (command === 'update_application') return new Promise<void>(resolve => {
+      finish.set(payload.moduleId, resolve);
+      payload.progress.onmessage({ phase: 'downloading', downloaded: 1, total: 2 });
+    });
+    throw new Error(command);
+  });
+  try {
+    const { container } = render(<OnStatePlatformSection />);
+    const host = await screen.findByRole<HTMLButtonElement>('button', { name: '更新 链上中国基础宿主' });
+    const pay = screen.getByRole<HTMLButtonElement>('button', { name: '公民付' });
+    expect(host.closest('.onapp-modules')).toBeNull();
+    expect(host.querySelector('.onapp-icon')).toBeNull();
+    expect(pay.querySelector('.onapp-icon')).toBeTruthy();
+    fireEvent.click(host);
+    expect(host.disabled).toBe(true);
+    expect(host.textContent).toContain('50%');
+    expect(pay.disabled).toBe(false);
+    fireEvent.click(pay);
+    expect(pay.disabled).toBe(true);
+    expect(pay.querySelector('.onapp-icon')?.getAttribute('data-updating')).toBe('true');
+    expect(pay.querySelector<HTMLElement>('.onapp-icon')?.style.getPropertyValue('--module-progress')).toBe('50%');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    await act(async () => { finish.get('onstate')?.(); finish.get('citizenpay')?.(); });
+    expect(container.querySelector('[data-module="citizenpay"]')).toBeNull();
+    expect(screen.queryByRole('button', { name: '更新 链上中国基础宿主' })).toBeNull();
+  } finally {
+    now.mockRestore();
+  }
+});
+
 it('工作台启动失败在入口显示原因并允许再次打开',async()=>{
   mocks.invoke.mockImplementation(async (name:string)=>{
     if(name==='get_onapp_modules')return [{id:'private',name:'私权机构',iconData:''}];
@@ -983,7 +1027,17 @@ it('工作台启动失败在入口显示原因并允许再次打开',async()=>{
 });
 
 // 色值金标验证真实桌面样式，避免品牌图片与容器透明边缘出现异色。
-const { onstateReserve, ...onappIcons } = iconPalette;
+const { onstate, onstateReserve, ...onappIcons } = iconPalette;
+
+it('链上中国以白色显示图形和名称，模块底板色符合金标', () => {
+  expect(desktopStyles).toContain(`.onstate-modules .onapp-open {
+  color: ${onstate.foreground};`);
+  expect(desktopStyles).toContain('span.onstate-module-mark {\n  background-color: currentColor;');
+  expect(desktopStyles).toContain('svg.onstate-module-mark {\n  fill: none;\n  stroke: currentColor;');
+  for (const [id, background] of Object.entries(onstate.backgrounds)) {
+    expect(desktopStyles).toContain(`.onstate-modules .onapp-open[data-module="${id}"] .onapp-icon { background: ${background}; }`);
+  }
+});
 it.each(Object.entries(onappIcons))('独立产品%s的桌面图标色值符合金标', (id, expected) => {
   const rule=desktopStyles.split(`.onapp-open[data-module="${id}"] .onapp-icon {`)[1]?.split('}')[0];
   expect(rule).toBeDefined();

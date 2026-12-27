@@ -16,6 +16,24 @@
     "asset": "assets/icons/tuyu-mark.png",
     "sourceBackground": "#008255"
   },
+  "onstate": {
+    "foreground": "#FFFFFF",
+    "backgrounds": {
+      "nrc": "#3F51B5",
+      "prc": "#0097A7",
+      "prb": "#10B981",
+      "courtyard": "#FFB7C5",
+      "registry": "#03A9F4",
+      "legislation": "#E64A19",
+      "judicial": "#008255",
+      "citizenpay": "#009688"
+    },
+    "courtyard": {
+      "asset": "assets/icons/building-prs.svg",
+      "iconClass": "onstate-courtyard-icon",
+      "sha256": "4d00249b7ffb43af911d1c01252f6d08243af71a0b4b7d2f27726ec873245265"
+    }
+  },
   "onstateReserve": [
     {
       "id": "nrc",

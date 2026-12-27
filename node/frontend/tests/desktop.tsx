@@ -100,10 +100,12 @@ it('储委会与省储行快捷入口挂在链上中国页签', () => {
  const view = render(<App/>);
  const nav = within(view.container.querySelector('nav')!);
  fireEvent.click(nav.getByRole('button', { name: '链上中国' }));
- const cards = within(screen.getByRole('region', { name: '链上中国模块' })).getAllByRole('button');
- expect(cards.slice(0, 4).map(card => card.getAttribute('aria-label'))).toEqual([
-  '国家储委会', '省储委会', '省储行', '总统府 总统府任免与机构管理',
+ const region = screen.getByRole('region', { name: '链上中国模块' });
+ const cards = within(region).getAllByRole('button');
+ expect(cards.map(card => card.textContent)).toEqual([
+  '国家储委会', '省储委会', '省储行', '总统府', '注册局', '立法院', '司法院',
  ]);
+ expect(region.querySelector('.onapp-modules [data-module="onstate"]')).toBeNull();
  fireEvent.click(nav.getByRole('button', { name: '链上应用' }));
  expect(screen.queryByRole('region', { name: '链上中国模块' })).toBeNull();
 });

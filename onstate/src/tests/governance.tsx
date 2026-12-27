@@ -2,9 +2,17 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pendingGovernanceRecords, removeGovernanceRecord, GovernanceBallot, useGovernanceFlow } from '../frontend/workspace';
+import { pendingGovernanceRecords, removeGovernanceRecord, PublicGovernanceWorkbench, useGovernanceFlow } from '../frontend/workspace';
 
-const { scan } = vi.hoisted(() => ({ scan: vi.fn() }));
+const { scan, authorize } = vi.hoisted(() => ({ scan: vi.fn(), authorize: vi.fn() }));
+vi.mock('../../../node/frontend/on/login', async original => {
+  const react = await import('react');
+  return {
+    ...await original<typeof import('../../../node/frontend/on/login')>(),
+    LoginView: (props: { historicalBallot?: unknown; onAdminLogin: (auth: unknown) => void }) =>
+      react.createElement('button', { onClick: () => props.onAdminLogin(authorize(props.historicalBallot)) }, '模拟钱包扫码'),
+  };
+});
 vi.mock('../../../node/frontend/on/auth', async original => ({
   ...await original<typeof import('../../../node/frontend/on/auth')>(),
   assertPasskey: vi.fn(async () => 'fixture-passkey'),
@@ -49,29 +57,101 @@ describe('治理签名记录恢复', () => {
 });
 
 
-it('历史票据界面只有原提案表决，不请求治理列表及机构资料', async () => {
+it('访客打开原提案，点击表决后才按原机构、提案、岗位和选择核验并提交', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const container = document.createElement('div');
+  document.body.append(container);
   const root = createRoot(container);
-  const fetcher = vi.spyOn(globalThis, 'fetch');
   const auth = {
     accessToken: 'ballot.fixture', institutionCidNumber: 'fixture', personCid: 'person',
     walletEpoch: 'epoch', roleCodes: [], scopeProvinceNames: [], accountId: 'wallet', institutionCode: 'NRC',
     setupRequired: false, familyName: '', givenName: '',
   };
+  authorize.mockReturnValue(auth);
+  scan.mockResolvedValue({ accountId: 'wallet', signature: 'fixture-signature' });
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url = new URL(String(input), 'https://fixture.test');
+    const view = url.searchParams.get('view');
+    const data = view === 'institutions' ? [{ cid: 'fixture' }]
+      : view === 'proposals' ? { items: [{ proposalId: '7', displayId: '提案7', summary: '公开摘要' }] }
+      : view === 'proposal' ? { meta: { proposalId: '7' }, voteRoles: ['COMMITTEE_MEMBER'] }
+      : url.pathname.endsWith('/prepare') ? { requestId: 'request-vote', signRequest: '{}' } : { txHash: 'fixture-tx' };
+    return new Response(JSON.stringify({ code: 0, data }));
+  });
+  async function click(name: string) {
+    const button = [...document.querySelectorAll('button')].find(button => button.textContent === name);
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+  }
   try {
-    await act(async () => root.render(<GovernanceBallot auth={auth} base="/api/onstate/nrc/governance"
-      historicalBallot={{ institutionCid: 'fixture', proposalId: '7', role: 'COMMITTEE_MEMBER' }} />));
-    expect(container.querySelector('h2')?.textContent).toBe('历史提案 7');
-    expect(Array.from(container.querySelectorAll('button'), node => node.textContent)).toEqual(['赞成', '反对']);
-    expect(fetcher).not.toHaveBeenCalled();
+    await act(async () => root.render(<PublicGovernanceWorkbench module="nrc" title="国家储委会" actions={[]} render={() => null} />));
+    await click('提案7');
+    expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
+    expect(authorize).not.toHaveBeenCalled();
+    expect(fetcher.mock.calls.every(([url]) => String(url).includes('/public?'))).toBe(true);
+    await click('反对');
+    expect(authorize).not.toHaveBeenCalled();
+    authorize.mockReturnValueOnce({ ...auth, institutionCidNumber: 'other-province' });
+    await click('模拟钱包扫码');
+    expect(document.body.textContent).toContain('本次操作需要当前机构对应的身份或原提案票据');
+    expect(fetcher.mock.calls.every(([url]) => String(url).includes('/public?'))).toBe(true);
+    await click('模拟钱包扫码');
+    expect(authorize).toHaveBeenCalledWith({ institutionCid: 'fixture', proposalId: '7', role: 'COMMITTEE_MEMBER', approve: false });
+    await click('签名并投反对票');
+    const prepared = fetcher.mock.calls.find(([url]) => String(url).endsWith('/prepare'));
+    expect(JSON.parse(String(prepared?.[1]?.body))).toEqual({ kind: 'vote', role: 'COMMITTEE_MEMBER', input: { id: '7', approve: false } });
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/api/node/chain/submit'))).toBe(true);
   } finally {
     await act(async () => root.unmount());
+    container.remove();
     fetcher.mockRestore();
+    authorize.mockReset();
+    scan.mockReset();
     vi.unstubAllGlobals();
   }
 });
 
+it('发起提案只在操作弹窗收到本机构的常规身份后显示表单', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const render = vi.fn(() => <p>本机构提案表单</p>);
+  const auth = {
+    accessToken: 'fixture-session', institutionCidNumber: 'fixture', personCid: 'person',
+    walletEpoch: 'epoch', roleCodes: ['COMMITTEE_MEMBER'], scopeProvinceNames: [],
+    accountId: 'wallet', institutionCode: 'NRC', setupRequired: false, familyName: '', givenName: '',
+  };
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const data = String(input).includes('view=institutions') ? [{ cid: 'fixture' }] : { items: [] };
+    return new Response(JSON.stringify({ code: 0, data }));
+  });
+  async function click(name: string) {
+    const button = [...document.querySelectorAll('button')].find(button => button.textContent === name);
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+  }
+  try {
+    await act(async () => root.render(<PublicGovernanceWorkbench module="nrc" title="国家储委会"
+      actions={[{ key: 'issuance', title: '决议发行' }]} render={render} />));
+    await click('决议发行');
+    expect(render).not.toHaveBeenCalled();
+    authorize.mockReturnValueOnce({ ...auth, institutionCidNumber: 'other' });
+    await click('模拟钱包扫码');
+    expect(render).not.toHaveBeenCalled();
+    authorize.mockReturnValueOnce(auth);
+    await click('模拟钱包扫码');
+    expect(render).toHaveBeenLastCalledWith('issuance', auth);
+    expect(document.body.textContent).toContain('本机构提案表单');
+    expect(fetcher.mock.calls.some(([url]) => String(url).endsWith('/prepare'))).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    fetcher.mockRestore();
+    authorize.mockReset();
+    vi.unstubAllGlobals();
+  }
+});
 
 it('取消回扫不提交，网络中断后仅续办浏览器保存的原请求', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);

@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Button, Input } from 'antd';
 import {
-  AccountManageSection, AssignmentsView, DirectoryCard, GovernanceBallot, GovernanceOperationForm,
+  AccountManageSection, AssignmentsView, DirectoryCard, PublicGovernanceWorkbench, GovernanceOperationForm,
   GovernanceWorkbench, GovernanceCitizenPay, OwnInstitutionInfoPanel, RolesView, WorkspaceTabs,
-  governanceField, institutionGovernanceTabs, useGovernanceFlow, type AdminAuth, type HistoricalBallotInput,
+  governanceField, institutionGovernanceTabs, useGovernanceFlow, type AdminAuth,
   governanceWasm, useGrandpaApprovals, type GovernanceOptions,
 } from '@citizenchain/onstate-platform';
 
@@ -43,8 +43,8 @@ function NrcTabs({ auth }: { auth: AdminAuth }) {
   </WorkspaceTabs>;
 }
 
-function NrcOperations({ auth }: { auth: AdminAuth }) {
-  const [selected, setSelected] = useState<Action>();
+function NrcOperations({ auth, initialAction }: { auth: AdminAuth; initialAction?: Action }) {
+  const [selected, setSelected] = useState<Action | undefined>(initialAction);
   const flow = useGovernanceFlow(auth, base, undefined, () => setSelected(undefined));
   const [options, setOptions] = useState<GovernanceOptions>();
   const approvals = useGrandpaApprovals(flow);
@@ -59,6 +59,10 @@ function NrcOperations({ auth }: { auth: AdminAuth }) {
       setOptions(await flow.read<GovernanceOptions>(`/options?kind=${action}`));
     }
   }
+
+  useEffect(() => {
+    if (initialAction && rolesFor(initialAction).length) void flow.act(() => select(initialAction));
+  }, [initialAction]);
 
   async function submit(action: Action, form: FormData, role: string) {
     if (action === 'grandpa') {
@@ -93,7 +97,10 @@ function NrcOperations({ auth }: { auth: AdminAuth }) {
   const buttons = (Object.keys(actions) as Action[]).map(action =>
     <Button key={action} autoInsertSpace={false} disabled={flow.blocked || !rolesFor(action).length}
       onClick={() => void flow.act(() => select(action))}>{actions[action].title}</Button>);
-  return <GovernanceWorkbench auth={auth} flow={flow} actions={buttons}>
+  if (initialAction && !rolesFor(initialAction).length) {
+    return <p role="alert">当前身份没有办理该操作的岗位权限</p>;
+  }
+  const form = <>
     {selected && roles.length > 0 && <GovernanceOperationForm key={selected} title={actions[selected].title}
       roles={roles} disabled={flow.blocked || awaitingOptions || awaitingKey}
       submitLabel={selected === 'grandpa' ? '准备换钥联署' : undefined}
@@ -121,12 +128,21 @@ function NrcOperations({ auth }: { auth: AdminAuth }) {
       </>}
     </GovernanceOperationForm>}
     {selected === 'grandpa' && approvals.controls}
-  </GovernanceWorkbench>;
+  </>;
+  if (initialAction) return <>{flow.feedback}{flow.pendingRecords}{form}{flow.chainSignModal}</>;
+  return <GovernanceWorkbench auth={auth} flow={flow} actions={buttons}>{form}</GovernanceWorkbench>;
 }
 
-export function HistoricalBallotWorkspace({ auth, historicalBallot }: {
-  auth: AdminAuth; historicalBallot: HistoricalBallotInput;
-}) {
-  if (typeof GovernanceBallot !== 'function') return <p role="status">更新链上中国基础宿主后可办理历史票据。</p>;
-  return <GovernanceBallot auth={auth} base={base} historicalBallot={historicalBallot} />;
+export function NrcPublicWorkspace() {
+  const publicActions = (Object.keys(actions) as Action[]).map(key => ({ key, title: actions[key].title }));
+  return <PublicGovernanceWorkbench module="nrc" title="国家储委会" actions={publicActions} render={(key, auth) => {
+    switch (key) {
+      case 'payments': return <NrcOperations auth={auth} />;
+      case 'citizenpay': return <GovernanceCitizenPay auth={auth} />;
+      case 'accounts': return <AccountManageSection auth={auth} frame={DirectoryCard} />;
+      case 'assignments': return <AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber} frame={DirectoryCard} />;
+      case 'roles': return <RolesView auth={auth} cidNumber={auth.institutionCidNumber} frame={DirectoryCard} />;
+      default: return Object.hasOwn(actions, key) ? <NrcOperations auth={auth} initialAction={key as Action} /> : null;
+    }
+  }} />;
 }

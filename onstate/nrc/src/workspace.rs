@@ -29,7 +29,7 @@ impl ModuleBusiness for Module {
             GOVERNANCE.module_id,
             env!("CARGO_PKG_VERSION"),
             "frontend/nrc_NrcWorkspace.tsx",
-            &["NrcWorkspace", "HistoricalBallotWorkspace"],
+            &["NrcWorkspace", "NrcPublicWorkspace"],
             self.routes(),
             vec![GOVERNANCE.purpose.into()],
             Vec::new(),
@@ -48,6 +48,8 @@ impl ModuleBusiness for Module {
 
     fn routes(&self) -> Vec<ModuleRoute> {
         vec![
+            ModuleRoute::new("public", "/api/onstate/nrc/governance/public", &["GET"],
+                get(governance::public).layer(Extension(GOVERNANCE))),
             ModuleRoute::new("institution", "/api/onstate/nrc/governance/proposals", &["GET"],
                 get(governance::list).layer(Extension(GOVERNANCE))),
             ModuleRoute::new("institution", "/api/onstate/nrc/governance/options", &["GET"],
@@ -97,7 +99,8 @@ mod tests {
         let signing = description.signing.unwrap();
         assert_eq!(signing.receipt_purposes, [GOVERNANCE.purpose]);
         assert_eq!(signing.historical_ballot.unwrap().routes.len(), 3);
-        assert_eq!(description.routes.len(), 6);
+        assert_eq!(description.routes.len(), 7);
+        assert_eq!(description.routes.iter().filter(|route| route.group == "public").count(), 1);
 
         assert!(GOVERNANCE.allows_subject(GOVERNANCE.institution_code, "LN001-NRC0G-944805165-2026", false));
         assert!(!GOVERNANCE.allows_subject(GOVERNANCE.institution_code, "ZS001-PRC0E-016974075-2026", false));

@@ -777,6 +777,12 @@ pub mod governance {
         }
     }
 
+    pub async fn public(
+        Extension(workspace): Extension<Workspace>, Query(input): Query<node::PublicQuery>,
+    ) -> Response {
+        reply(node::read_public(workspace.module_id, input).await)
+    }
+
     pub async fn list(
         State(state): State<AppState>, Extension(workspace): Extension<Workspace>,
         headers: HeaderMap, Query(input): Query<ListQuery>,
@@ -840,6 +846,28 @@ pub mod governance {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[tokio::test]
+        async fn public_directory_needs_no_session_but_rejects_another_institution_type() {
+            use axum::{Router, body::Body, http::Request, routing::get};
+            use tower::ServiceExt;
+
+            let workspace = Workspace {
+                module_id: "prc", institution_code: "PRC",
+                purpose: "PRC_WORKSPACE_GOVERNANCE", operations: &[Kind::Vote],
+            };
+            let router = Router::new().route("/public", get(public).layer(Extension(workspace)));
+            let request = |uri: &str| Request::get(uri).body(Body::empty()).unwrap();
+            let directory = router.clone().oneshot(request("/public?view=institutions")).await.unwrap();
+            assert_eq!(directory.status(), StatusCode::OK);
+            let bytes = axum::body::to_bytes(directory.into_body(), 64 * 1024).await.unwrap();
+            let data: Value = serde_json::from_slice(&bytes).unwrap();
+            assert!(data["data"].as_array().unwrap().len() > 1);
+            let foreign = "/public?view=proposal&cid=invalid&id=7";
+            assert_eq!(router.clone().oneshot(request(foreign)).await.unwrap().status(), StatusCode::FORBIDDEN);
+            let mutation = Request::post("/public?view=institutions").body(Body::empty()).unwrap();
+            assert_eq!(router.oneshot(mutation).await.unwrap().status(), StatusCode::METHOD_NOT_ALLOWED);
+        }
 
         #[tokio::test]
         async fn governance_prepare_extracts_a_five_mib_encoded_wasm_before_checking_the_session() {

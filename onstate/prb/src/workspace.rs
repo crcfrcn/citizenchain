@@ -28,7 +28,7 @@ impl ModuleBusiness for Module {
             GOVERNANCE.module_id,
             env!("CARGO_PKG_VERSION"),
             "frontend/prb_PrbWorkspace.tsx",
-            &["PrbWorkspace", "HistoricalBallotWorkspace"],
+            &["PrbWorkspace", "PrbPublicWorkspace"],
             self.routes(),
             vec![GOVERNANCE.purpose.into()],
             Vec::new(),
@@ -47,6 +47,8 @@ impl ModuleBusiness for Module {
 
     fn routes(&self) -> Vec<ModuleRoute> {
         vec![
+            ModuleRoute::new("public", "/api/onstate/prb/governance/public", &["GET"],
+                get(governance::public).layer(Extension(GOVERNANCE))),
             ModuleRoute::new("institution", "/api/onstate/prb/governance/proposals", &["GET"],
                 get(governance::list).layer(Extension(GOVERNANCE))),
             ModuleRoute::new("institution", "/api/onstate/prb/governance/options", &["GET"],
@@ -96,7 +98,8 @@ mod tests {
         let signing = description.signing.unwrap();
         assert_eq!(signing.receipt_purposes, [GOVERNANCE.purpose]);
         assert_eq!(signing.historical_ballot.unwrap().routes.len(), 3);
-        assert_eq!(description.routes.len(), 6);
+        assert_eq!(description.routes.len(), 7);
+        assert_eq!(description.routes.iter().filter(|route| route.group == "public").count(), 1);
 
         assert!(GOVERNANCE.allows_subject(GOVERNANCE.institution_code, "ZS001-PRB08-233384677-2026", false));
         assert!(!GOVERNANCE.allows_subject(GOVERNANCE.institution_code, "ZS001-PRC0E-016974075-2026", false));

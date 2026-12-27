@@ -31,6 +31,28 @@ describe('当前会话的密钥状态与工作台首屏', () => {
   }
   const response = (registered: boolean) => new Response(JSON.stringify({ code: 0, data: { registered } }));
 
+  browserTest.each(['nrc', 'prc', 'prb'])('%s 直接显示公开工作台且不加载旧机构会话', async module => {
+    const context = await browser();
+    const { React, root, auth } = context;
+    const loader = await import('../frontend/modules');
+    const load = vi.spyOn(loader, 'initializeModules').mockResolvedValue(undefined);
+    const view = vi.spyOn(loader, 'publicGovernanceView').mockReturnValue(() =>
+      React.createElement('p', null, '公开工作台'));
+    const fetcher = vi.spyOn(globalThis, 'fetch');
+    window.history.replaceState(null, '', '/?module=' + module);
+    const cached = JSON.stringify(auth);
+    sessionStorage.setItem('onstate_admin_auth', cached);
+    try {
+      const { default: App } = await import('../frontend/workspace');
+      await React.act(async () => root.render(React.createElement(App)));
+      expect(view).toHaveBeenCalledWith(module);
+      expect(document.body.textContent).toContain('公开工作台');
+      expect(document.querySelector('.citizen-login-page')).toBeNull();
+      expect(fetcher).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem('onstate_admin_auth')).toBe(cached);
+    } finally { fetcher.mockRestore(); view.mockRestore(); load.mockRestore(); await context.dispose(); }
+  });
+
   browserTest('纯链下岗位与未设置 Passkey 的会话维持受限入口', async () => {
     const context = await browser();
     const { React, root, auth } = context;

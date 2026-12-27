@@ -39,6 +39,8 @@ pub(crate) struct HistoricalBallot {
     pub(crate) institution_cid: String,
     pub(crate) role: String,
     pub(crate) genesis_hash: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) approve: Option<bool>,
 }
 
 pub(crate) const HISTORICAL_TOKEN: &str = "ballot.";
@@ -79,8 +81,9 @@ impl HistoricalBallot {
         })
     }
 
-    fn allows_vote(&self, kind: Kind, role: &str, id: Option<&str>) -> bool {
+    fn allows_vote(&self, kind: Kind, role: &str, id: Option<&str>, approve: Option<bool>) -> bool {
         kind == Kind::Vote && role == self.role && id == Some(self.proposal_id.as_str())
+            && self.approve.is_none_or(|expected| approve == Some(expected))
     }
 
     fn owns_purpose(&self, modules: &ModuleCatalog, purpose: &str) -> bool {
@@ -91,9 +94,14 @@ impl HistoricalBallot {
         self.owns_purpose(modules, &session.purpose)
             && session.context["cid_number"] == self.institution_cid
             && session.context.get("historical_ballot").is_some_and(|value|
-                serde_json::from_value::<Self>(value.clone()).is_ok_and(|stored| &stored == self))
+                serde_json::from_value::<Self>(value.clone()).is_ok_and(|mut stored| {
+                    if stored.approve.is_none() {
+                        stored.approve = self.approve;
+                    }
+                    &stored == self
+                }))
             && self.allows_vote(Kind::Vote, session.context["role"].as_str().unwrap_or_default(),
-                session.context["related"]["id"].as_str())
+                session.context["related"]["id"].as_str(), session.context["related"]["approve"].as_bool())
             && session.context["kind"] == json!(Kind::Vote)
     }
 }
@@ -248,6 +256,7 @@ impl From<&AdminAuthContext> for Actor {
 enum NodeRequest {
     List { start: Option<String> },
     Detail { id: String },
+    PublicDetail { id: String },
     Options { kind: Kind },
     CheckUpgrade { pow: Value },
     Build { request: Prepare },
@@ -322,6 +331,51 @@ async fn node_call(actor: Actor, request: NodeRequest) -> Result<Value, Response
         .json::<Value>()
         .await
         .map_err(|_| unavailable("节点治理回执无效"))
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "view", rename_all = "snake_case", deny_unknown_fields)]
+pub enum PublicQuery {
+    Institutions,
+    Institution { cid: String },
+    Proposals { cid: String, start: Option<String> },
+    Proposal { cid: String, id: String },
+}
+
+/// 访客读取限定在当前模块的创世机构。回环只调用只读分支。
+pub async fn read_public(module: &str, input: PublicQuery) -> Result<Value, Response> {
+    let code = reserve_code(module).ok_or_else(forbidden)?;
+    let cid = match &input {
+        PublicQuery::Institutions => {
+            let items: Vec<_> = entitybase::institution::fixed_institutions().into_iter()
+                .filter(|item| item.code == code)
+                .map(|item| {
+                    let province = genesis::cid::number::cid_scope_codes(item.cid_number.as_bytes())
+                        .ok().and_then(|(province, _)| String::from_utf8(province.to_vec()).ok())
+                        .map(|province| crate::cid::china::area_display_names(&province, None, None).0);
+                    json!({ "cid": item.cid_number, "province": province })
+                }).collect();
+            return Ok(json!(items));
+        }
+        PublicQuery::Institution { cid } | PublicQuery::Proposals { cid, .. }
+        | PublicQuery::Proposal { cid, .. } => cid,
+    };
+    if entitybase::institution::fixed_institution_by_identity(code, cid.as_bytes()).is_none() {
+        return Err(forbidden());
+    }
+    let actor = Actor { cid: cid.clone(), person: String::new(), account: String::new() };
+    match input {
+        PublicQuery::Institution { cid } => {
+            let view = crate::chain_runtime::FinalizedChainView::connect().await
+                .map_err(|error| unavailable(&error))?;
+            let detail = crate::institutions::read_chain_institution_detail_at(&cid, &view).await
+                .map_err(|error| unavailable(&error))?;
+            serde_json::to_value(detail).map_err(|error| unavailable(&error.to_string()))
+        }
+        PublicQuery::Proposals { start, .. } => node_call(actor, NodeRequest::List { start }).await,
+        PublicQuery::Proposal { id, .. } => node_call(actor, NodeRequest::PublicDetail { id }).await,
+        PublicQuery::Institutions => unreachable!("handled by the directory branch"),
+    }
 }
 
 #[derive(Deserialize)]
@@ -404,7 +458,7 @@ pub async fn prepare_governance(
     let historical = crate::authentication::login::historical_admin();
     if let Some(ballot) = &historical {
         if !ballot.owns_purpose(&state.modules, purpose)
-            || !ballot.allows_vote(input.kind, &input.role, input.input["id"].as_str())
+            || !ballot.allows_vote(input.kind, &input.role, input.input["id"].as_str(), input.input["approve"].as_bool())
         {
             return Err(forbidden());
         }
@@ -476,7 +530,7 @@ pub async fn recover_vote(
         if !ballot.owns_purpose(&state.modules, purpose)
             || binding["genesisHash"] != ballot.genesis_hash || binding["cidNumber"] != ballot.institution_cid
             || !ballot.allows_vote(Kind::Vote, binding["roleCode"].as_str().unwrap_or_default(),
-                binding["proposalId"].as_str()) {
+                binding["proposalId"].as_str(), record["approve"].as_bool()) {
             return Err(forbidden());
         }
     }
@@ -849,6 +903,28 @@ pub(crate) mod desktop {
                 cid,
                 id.parse().map_err(|_| "提案编号无效")?,
             )?),
+            NodeRequest::PublicDetail { id } => {
+                let detail = nodeproposal::query::institution_proposal(
+                    cid, id.parse().map_err(|_| "提案编号无效")?,
+                )?;
+                // 访客仅收到公开摘要、票数和可发起扫码的岗位，不下发冻结人员或付款明细。
+                let vote_roles: Vec<_> = detail.frozen_vote_view.as_ref().into_iter()
+                    .filter(|view| view.status == 0 && view.scope_error.is_none()
+                        && view.block_number.parse::<u64>().ok().zip(view.end_block.parse::<u64>().ok())
+                            .is_some_and(|(height, end)| height <= end)
+                        && matches!((view.kind, view.stage), (0, 0) | (1, 1)))
+                    .flat_map(|view| &view.roles)
+                    .filter(|role| role.cid_number == cid && role.error.is_none())
+                    .map(|role| &role.role_code).collect();
+                Ok(json!({
+                    "meta": detail.meta, "fullName": detail.full_name, "voteRoles": vote_roles,
+                    "internalTally": detail.internal_tally, "jointTally": detail.joint_tally,
+                    "referendumTally": detail.referendum_tally,
+                    "runtimeUpgradeDetail": detail.runtime_upgrade_detail,
+                    "resolutionDestroyDetail": detail.resolution_destroy_detail,
+                    "resolutionIssuanceTotal": detail.resolution_issuance_detail.as_ref().map(|d| &d.total_amount_fen),
+                }))
+            }
             NodeRequest::Options {
                 kind: Kind::Issuance,
             } if code != PRB => {

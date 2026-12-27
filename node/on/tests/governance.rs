@@ -12,15 +12,17 @@ fn historical_ballot_only_authorizes_its_vote_and_scoped_routes() {
     let ballot = HistoricalBallot {
         module: "nrc".into(), proposal_id: "7".into(),
         institution_cid: genesis::cid::country::country_cb::COUNTRY_CB[0].cid_number.into(),
-        role: "COMMITTEE_MEMBER".into(), genesis_hash: format!("0x{}", "11".repeat(32)),
+        role: "COMMITTEE_MEMBER".into(), approve: Some(true), genesis_hash: format!("0x{}", "11".repeat(32)),
     };
     assert_eq!(ballot.institution_code(), Some("NRC"));
     assert!(ballot.owns_purpose(&modules, purpose("nrc")));
     assert!(!ballot.owns_purpose(&modules, purpose("prc")));
-    assert!(ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("7")));
-    assert!(!ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("8")));
-    assert!(!ballot.allows_vote(Kind::Vote, "DIRECTOR", Some("7")));
-    assert!(!ballot.allows_vote(Kind::Transfer, "COMMITTEE_MEMBER", Some("7")));
+    assert!(ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("7"), Some(true)));
+    assert!(!ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("8"), Some(true)));
+    assert!(!ballot.allows_vote(Kind::Vote, "DIRECTOR", Some("7"), Some(true)));
+    assert!(!ballot.allows_vote(Kind::Transfer, "COMMITTEE_MEMBER", Some("7"), Some(true)));
+    assert!(!ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("7"), Some(false)));
+    assert!(!ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("7"), None));
     for path in ["/api/onstate/nrc/governance/prepare", "/api/onstate/nrc/governance/recover",
         "/api/node/auth/passkey/assert/begin", "/api/node/auth/passkey/assert/finish", "/api/node/chain/submit"] {
         assert!(ballot.allows_route(&modules, &Method::POST, path), "{path}");
@@ -142,4 +144,18 @@ fn wallet_upgrade_digest_uses_the_existing_hash_only_protocol() {
         crate::qr::build_sign_request_bytes("ordinary", 1, 2, &account, &[7; 42], 0x1100).unwrap();
     let ordinary: Value = serde_json::from_str(&ordinary).unwrap();
     assert_eq!(ordinary["b"]["g"], 0);
+}
+
+#[tokio::test]
+async fn public_governance_directory_and_cid_stay_with_the_requested_module() {
+    let nrc = read_public("nrc", PublicQuery::Institutions).await.unwrap();
+    let nrc = nrc.as_array().unwrap();
+    assert_eq!(nrc.len(), 1);
+    let cid = nrc[0]["cid"].as_str().unwrap().to_owned();
+    for module in ["prc", "prb"] {
+        let items = read_public(module, PublicQuery::Institutions).await.unwrap();
+        assert!(items.as_array().unwrap().iter().all(|item| item["cid"] != cid));
+        let response = read_public(module, PublicQuery::Proposal { cid: cid.clone(), id: "7".into() }).await.unwrap_err();
+        assert_eq!(response.status(), StatusCode::FORBIDDEN);
+    }
 }

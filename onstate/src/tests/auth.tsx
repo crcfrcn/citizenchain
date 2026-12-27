@@ -68,7 +68,7 @@ describe('储委会与储行沿用模块扫码登录', () => {
     const { loginApi } = await import('../../../node/frontend/on/login');
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
       new Response(JSON.stringify({ code: 0, data: { status: 'SUCCESS', accessToken: 'ballot.original' } })));
-    const historicalBallot = { institutionCid: 'original', proposalId: '7', role: 'COMMITTEE_MEMBER' };
+    const historicalBallot = { institutionCid: 'original', proposalId: '7', role: 'COMMITTEE_MEMBER', approve: false };
     try {
       const login = loginApi();
       await login.start({ origin: 'https://onstate.crcfrcn.com', identityQr: 'fixture-wallet-qr', sessionId: 'session',

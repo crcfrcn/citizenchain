@@ -504,7 +504,9 @@ test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致
   assert.match(prepare,/post\(governance::prepare\)/u);
   assert.match(prepare,/\.layer\(nodeon::upload_body_limit\(\)\)/u);
   assert.match(prepare,/\.body_limit\(nodeon::MAX_REQUEST_BYTES\)/u);
-  assert.equal(actual.filter(route=>route.owner===owner).length,6);
+  const moduleRoutes=actual.filter(route=>route.owner===owner);
+  assert.equal(moduleRoutes.filter(route=>route.group==='institution').length,6);
+  assert.deepEqual(moduleRoutes.filter(route=>route.group==='public').map(route=>route.path),['/api/onstate/'+owner+'/governance/public']);
  }
 
  const passkey=readFileSync(join(root,'node/on/src/auth.rs'),'utf8');
@@ -901,9 +903,14 @@ test('桌面治理只保留公开提案读取与任职入口，写入仍通过�
  for(const owner of ['nrc','prc','prb']){
   const view=source(owner+'/frontend/workspace.tsx');
   assert.match(view,/WorkspaceTabs/u);
-  assert.match(view,/export function HistoricalBallotWorkspace/u);
-  assert.match(source(routeSource(owner)),/"HistoricalBallotWorkspace"/u);
+  const publicExport = owner[0].toUpperCase()+owner.slice(1)+'PublicWorkspace';
+  assert.ok(view.includes('export function '+publicExport));
+  assert.ok(source(routeSource(owner)).includes('"'+publicExport+'"'));
+  assert.doesNotMatch(view,/HistoricalBallotWorkspace/u);
  }
+ const workspace=source('src/frontend/workspace.tsx');
+ assert.doesNotMatch(workspace,/使用历史票据表决|历史票据登录|原冻结岗位代码/u);
+ assert.match(workspace,/publicGovernanceView/u);
  const handlers=source('../node/on/src/governance.rs');
  assert.match(handlers,/nodemultisig::signing::governance_transfer/u);
  assert.match(handlers,/request::governance_begin/u);

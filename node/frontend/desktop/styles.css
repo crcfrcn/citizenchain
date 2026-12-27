@@ -250,14 +250,6 @@ body {
   border-top: none;
 }
 
-.onstate-platform-section {
-  min-width: 0;
-}
-
-.app:has(.onstate-platform-section) {
-  padding: 16px;
-}
-
 .node-mode-panel {
   border: 1px solid var(--border);
   border-radius: 10px;
@@ -324,142 +316,6 @@ body {
 .settings-confirm-actions button:disabled {
   cursor: not-allowed;
   opacity: 0.65;
-}
-
-.onstate-modules {
-  margin-top: 16px;
-}
-
-.onstate-module-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 210px);
-  gap: 12px;
-  overflow-x: auto;
-}
-
-.onstate-module {
-  position: relative;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  min-height: 88px;
-  padding: 12px 26px 12px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: #171f30;
-  color: var(--text-primary);
-  text-align: left;
-  font: inherit;
-  cursor: pointer;
-}
-
-.onstate-module:has(.onstate-module-open:enabled):hover {
-  border-color: var(--primary);
-}
-
-.onstate-module-open {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-  padding: 0;
-  border-radius: inherit;
-  background: transparent;
-}
-
-.onstate-module-open:disabled {
-  opacity: 1;
-  cursor: not-allowed;
-}
-
-.onstate-module-icon,
-.onstate-module-copy,
-.onstate-module-arrow {
-  pointer-events: none;
-}
-
-.onstate-module-icon {
-  flex: 0 0 44px;
-  height: 44px;
-  display: grid;
-  place-items: center;
-  border-radius: 10px;
-  background: #223043;
-  color: #93acc3;
-}
-
-.onstate-module-icon svg {
-  width: 22px;
-  height: 22px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.5;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.onstate-legislation-icon,
-.onstate-courtyard-icon,
-.onstate-reserve-committee-icon,
-.onstate-reserve-bank-icon {
-  width: 22px;
-  height: 22px;
-  background-color: currentColor;
-}
-
-.onstate-legislation-icon {
-  mask: url('../../../assets/icons/congress.svg') center / contain no-repeat;
-}
-
-.onstate-courtyard-icon {
-  mask: url('../../../assets/icons/courtyard.svg') center / contain no-repeat;
-}
-
-.onstate-reserve-committee-icon {
-  mask: url('../../../assets/icons/nrc-prc.svg') center / contain no-repeat;
-}
-
-.onstate-reserve-bank-icon {
-  mask: url('../../../assets/icons/prb.svg') center / contain no-repeat;
-}
-
-.onstate-module-copy {
-  position: relative;
-  display: grid;
-  gap: 5px;
-}
-
-.onstate-module-title {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.onstate-module-title .metric-help-button {
-  position: relative;
-  pointer-events: auto;
-  color: #60a5fa;
-}
-
-.onstate-module-copy strong {
-  font-size: 16px;
-}
-
-.onstate-module-copy span,
-.onstate-module-arrow {
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
-.onstate-module-arrow {
-  position: absolute;
-  top: 10px;
-  right: 10px;
-  color: var(--primary);
-}
-
-.onstate-module:has(.onstate-module-open:disabled) .onstate-module-arrow {
-  color: #71869c;
 }
 
 .node-mode-header {
@@ -3767,7 +3623,7 @@ select option:checked {
 @media(max-width:900px) {.exchange-forms{grid-template-columns:1fr;}}
 
 
-/* 两个页签保留各自入口，默认启动选项统一在节点设置中。 */
+/* 链上应用与链上中国共用卡片网格和图标尺寸。 */
 .onapp-modules {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(128px, 1fr));
@@ -3826,6 +3682,58 @@ select option:checked {
 .onapp-open[data-module^="tuyu"] img {
   mix-blend-mode: screen;
   filter: grayscale(1) contrast(8);
+}
+
+.onstate-modules .onapp-open {
+  color: #FFFFFF;
+}
+
+.onstate-modules .onapp-open[data-module="nrc"] .onapp-icon { background: #3F51B5; }
+.onstate-modules .onapp-open[data-module="prc"] .onapp-icon { background: #0097A7; }
+.onstate-modules .onapp-open[data-module="prb"] .onapp-icon { background: #10B981; }
+.onstate-modules .onapp-open[data-module="courtyard"] .onapp-icon { background: #FFB7C5; }
+.onstate-modules .onapp-open[data-module="registry"] .onapp-icon { background: #03A9F4; }
+.onstate-modules .onapp-open[data-module="legislation"] .onapp-icon { background: #E64A19; }
+.onstate-modules .onapp-open[data-module="judicial"] .onapp-icon { background: #008255; }
+.onstate-modules .onapp-open[data-module="citizenpay"] .onapp-icon { background: #009688; }
+
+/* 与链上应用的机构图标使用相同内边距，银行图形另外留出 7px。 */
+.onstate-module-mark {
+  width: calc(100% - 8px);
+  height: calc(100% - 8px);
+}
+
+.onstate-module-mark.onstate-reserve-bank-icon {
+  width: calc(100% - 14px);
+  height: calc(100% - 14px);
+}
+
+svg.onstate-module-mark {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+span.onstate-module-mark {
+  background-color: currentColor;
+}
+
+.onstate-legislation-icon {
+  mask: url('../../../assets/icons/congress.svg') center / contain no-repeat;
+}
+
+.onstate-courtyard-icon {
+  mask: url('../../../assets/icons/building-prs.svg') center / contain no-repeat;
+}
+
+.onstate-reserve-committee-icon {
+  mask: url('../../../assets/icons/nrc-prc.svg') center / contain no-repeat;
+}
+
+.onstate-reserve-bank-icon {
+  mask: url('../../../assets/icons/prb.svg') center / contain no-repeat;
 }
 
 /* 三个下载入口沿用塔塔自动化弹窗的面板颜色，外框与箭头统一描边。 */
@@ -4007,14 +3915,12 @@ select option:checked {
   border-radius: 12px;
 }
 
-.onapp-icon[data-updating],
-.onstate-module-icon[data-updating] {
+.onapp-icon[data-updating] {
   position: relative;
   overflow: hidden;
 }
 
-.onapp-icon[data-updating]::after,
-.onstate-module-icon[data-updating]::after {
+.onapp-icon[data-updating]::after {
   content: '';
   position: absolute;
   inset: 0;

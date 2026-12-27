@@ -100,6 +100,7 @@ pub struct HistoricalBallotInput {
     institution_cid: String,
     proposal_id: String,
     role: String,
+    approve: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -264,7 +265,7 @@ pub(crate) async fn admin_auth_qr_sign_request(
         };
         let ballot = crate::governance::HistoricalBallot {
             module: input.module.clone().unwrap_or_default(), institution_cid: input_ballot.institution_cid,
-            proposal_id: input_ballot.proposal_id, role: input_ballot.role,
+            proposal_id: input_ballot.proposal_id, role: input_ballot.role, approve: input_ballot.approve,
             genesis_hash: format!("0x{}", hex::encode(view.genesis())),
         };
         if input.candidate_cid.as_ref().is_some_and(|cid| cid != &ballot.institution_cid) {
