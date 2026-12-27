@@ -9,7 +9,7 @@ import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
 import {bundledModuleVersions,compareModuleVersions,describeAction,moduleIds,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
- moduleVersionTransition,nextModuleVersion,runtimeUpgrade,verifyModuleReleaseReceipt,wasmReleaseDecision} from '../../../scripts/config.mjs';
+ moduleVersionTransition,nextModuleVersion,publishWasmRelease,runtimeUpgrade,verifyModuleReleaseReceipt,wasmReleaseDecision,wasmReplacementIdentity} from '../../../scripts/config.mjs';
 
 const root=resolve(import.meta.dirname,'../../..');
 
@@ -154,8 +154,102 @@ test('同版本 WASM 只复用相同提交和摘要，保留冲突的发布和�
  assert.throws(()=>wasmReleaseDecision(null,ref,proof),/保留现有发布/);
  assert.throws(()=>wasmReleaseDecision({...release,id:undefined},ref,proof),/保留现有发布/);
  assert.throws(()=>wasmReleaseDecision({...release,draft:true},ref,proof),/保留现有发布/);
+ assert.throws(()=>wasmReleaseDecision({...release,prerelease:true},ref,proof),/保留现有发布/);
  assert.throws(()=>wasmReleaseDecision(release,{object:{type:'commit',sha:'c'.repeat(40)}},proof),/保留现有发布/);
+ assert.throws(()=>wasmReleaseDecision({...release,target_commitish:'c'.repeat(40)},ref,proof),/保留现有发布/);
+ assert.throws(()=>wasmReleaseDecision({...release,assets:release.assets.slice(1)},ref,proof),/保留现有发布/);
  assert.throws(()=>wasmReleaseDecision({...release,assets:[{...release.assets[0],digest:'sha256:'+'c'.repeat(64)},...release.assets.slice(1)]},ref,proof),/保留现有发布/);
+});
+
+test('WASM 由 GitHub 工作流独立发布，保留旧附件并按原提交回读',async()=>{
+ const source='a'.repeat(40),previous='b'.repeat(40),tag='公民链·WASM·v18',draftTag=tag+'-draft-42-1';
+ const archive=tag+'-previous-42-1',probe=tag+'-probe-42-1';
+ const proofFor=(sha,digit)=>({schema:1,repository:'crcfrcn/citizenchain',product_id:'citizenchain',
+  platform:'wasm',workflow:'.github/workflows/wasm.yml',version:'18',tag,source_sha:sha,run_id:42,run_attempt:1,
+  runtime:{source_sha:sha,spec_name:'citizenchain',genesis_hash:'0x'+'2'.repeat(64),base_spec_version:17,
+   base_transaction_version:17,spec_version:18,transaction_version:18},
+  assets:runtimeUpgrade.files.map(name=>({name,size:8,sha256:digit.repeat(64)}))});
+ const ref=sha=>({object:{type:'commit',sha}});
+ const release=(id,tag_name,proof,draft=false)=>({id,tag_name,target_commitish:proof.source_sha,draft,prerelease:false,
+  body:'<!-- automation:'+JSON.stringify(proof)+' -->',
+  assets:proof.assets.map(asset=>({name:asset.name,size:asset.size,digest:'sha256:'+asset.sha256}))});
+ const previousRelease=release(31,tag,proofFor(previous,'a'));
+
+ for(const scenario of ['new','replace','not-descendant','old-changed','probe-denied','tag-denied','publish-denied',
+  'asset-mismatch','new-release-asset-mismatch','lost-receipt']){
+  const replacing=!['new','new-release-asset-mismatch'].includes(scenario),proof=proofFor(source,'c');
+  const old=replacing?wasmReplacementIdentity(previousRelease,ref(previous),proof):null;
+  if(old)proof.replaces=old;
+  const draft=release(32,draftTag,proof,true);
+  const refs=new Map(replacing?[[tag,previous]]:[]),releases=new Map(replacing?[[31,previousRelease],[32,draft]]:[[32,draft]]);
+  if(scenario==='old-changed')releases.set(31,{...previousRelease,assets:previousRelease.assets.slice(1)});
+  const oldBefore=releases.get(31);
+  const writes=[];
+  const api={
+   releaseById:async id=>releases.get(id),
+   releaseByTag:async name=>[...releases.values()].find(row=>!row.draft&&row.tag_name===name),
+   readTag:async name=>refs.has(name)?ref(refs.get(name)):null,
+   compare:async (old,next)=>{
+    assert.equal(old,previous);
+    assert.equal(next,source);
+    return {status:scenario==='not-descendant'?'diverged':'ahead',merge_base_commit:{sha:old}};
+   },
+   createTag:async(name,sha)=>{
+    writes.push(['create',name,sha]);
+    if(scenario==='probe-denied'&&name===probe)throw Error('Tag 探测拒绝');
+    refs.set(name,sha);
+   },
+   updateTag:async(name,sha,force)=>{
+    writes.push(['tag',name,sha,force]);
+    if(scenario==='tag-denied')throw Error('正式 Tag 写入拒绝');
+    refs.set(name,sha);
+   },
+   deleteTag:async name=>{writes.push(['delete',name]);refs.delete(name);},
+   updateRelease:async(id,fields)=>{
+    writes.push(['release',id]);
+    if(scenario==='publish-denied'&&id===32)throw Error('发布拒绝');
+    const updated={...releases.get(id),...fields};
+    if(id===32&&fields.draft===false&&['asset-mismatch','new-release-asset-mismatch'].includes(scenario)) {
+     updated.assets=updated.assets.slice(1);
+    }
+    releases.set(id,updated);
+    if(scenario==='lost-receipt'&&id===32)throw Error('发布回执丢失');
+   },
+  };
+  const request={proof,draft,old,api};
+  if(['new','replace','lost-receipt'].includes(scenario)){
+   await publishWasmRelease(request);
+   assert.equal(refs.get(tag),source);
+   assert.deepEqual(writes,replacing?[
+    ['create',probe,source],['delete',probe],['create',archive,previous],
+    ['tag',tag,source,false],['release',31],['release',32],
+   ]:[['create',tag,source],['release',32]]);
+   assert.equal((await api.releaseByTag(tag)).id,32);
+   if(replacing){
+    assert.equal(refs.get(archive),previous);
+    assert.equal(releases.get(31).tag_name,archive);
+    assert.equal(releases.get(31).prerelease,true);
+    assert.deepEqual(releases.get(31).assets,previousRelease.assets);
+   }
+  }else{
+   await assert.rejects(publishWasmRelease(request),Error,scenario);
+   assert.equal(refs.get(tag),replacing?previous:undefined);
+   assert.deepEqual(releases.get(31),oldBefore);
+   assert.equal(releases.get(32).draft,true);
+   if(['not-descendant','old-changed'].includes(scenario))assert.deepEqual(writes,[]);
+   if(scenario==='probe-denied')assert.deepEqual(writes,[['create',probe,source]]);
+   if(scenario==='tag-denied')assert.ok(writes.every(([action])=>action!=='release'));
+   if(scenario==='publish-denied')assert.deepEqual(writes.slice(-2),[['tag',tag,previous,true],['release',31]]);
+   if(scenario==='asset-mismatch')assert.deepEqual(writes.slice(-3),[['release',32],['tag',tag,previous,true],['release',31]]);
+   if(scenario==='new-release-asset-mismatch')assert.deepEqual(writes.slice(-2),[['release',32],['delete',tag]]);
+  }
+ }
+ const workflow=readFileSync(join(root,'.github/workflows/wasm.yml'),'utf8');
+ const releaseJob=workflow.match(/\n  release:\n([\s\S]+?)\n  cleanup:/u)[1];
+ assert.match(releaseJob,/publishWasmRelease\(\{proof,draft:release,old,api\}\)/u);
+ assert.match(releaseJob,/ref: "\$\{\{ github.sha \}\}"/u);
+ assert.match(releaseJob,/source_sha:context\.sha/u);
+ assert.deepEqual([...releaseJob.matchAll(/^    - name: (.+)$/gmu)].map(match=>match[1]),['发布并核对正式 WASM']);
 });
 
 test('四种桌面整包都要求交付完整的八个链上应用',()=>{

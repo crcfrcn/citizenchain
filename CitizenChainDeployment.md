@@ -396,6 +396,8 @@ WASM_FILE="$NORMAL_WASM" cargo --config config.toml build --locked --release -p 
 
 塔塔自动化在平台工作流首次 Cargo 调用前通过 `scripts/runtime.mjs` 的 `verifyCc58()` 核对仓内 CC58 和锁文件，后续构建使用 `--locked`。<br>Before invoking Cargo, each platform workflow uses verifyCc58() to validate the in-tree package and the lockfile. Subsequent builds use --locked.
 
+WASM 工作流固定发起时的提交。验收通过后，由 GitHub Actions 发布，并以正式 Release、Tag 和三个附件回读一致为成功条件。同版本替换先核对旧 Release、目标提交及 Tag 写入权限，再切换正式 Tag 并归档旧发布和原附件。Tag 写入预检失败时保留旧正式版及新草稿。默认使用本次工作流的 GitHub 凭据。如果仓库策略要求额外的 Tag 权限，可为 WASM 发布作业配置专用 Secret `CITIZENCHAIN_WASM_RELEASE_TOKEN`。节点核验和冷签归链上 Runtime 升级流程。
+
 <a id="chapter-5"></a>
 
 ## 第5章　节点启动<br>Chapter 5. Node Startup
