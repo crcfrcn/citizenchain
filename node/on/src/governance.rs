@@ -65,6 +65,7 @@ impl HistoricalBallot {
 
     pub(crate) fn registration(&self, modules: &ModuleCatalog) -> Option<HistoricalBallotDeclaration> {
         modules.historical_ballot(&self.module, self.institution_code()?)
+            .filter(|registered| registered.purpose == purpose(&self.module))
     }
 
     pub(crate) fn allows_route(&self, modules: &ModuleCatalog, method: &axum::http::Method, path: &str) -> bool {
@@ -76,7 +77,8 @@ impl HistoricalBallot {
         }
         self.registration(modules).is_some_and(|registration| {
             (method == axum::http::Method::POST && path == "/api/node/chain/submit")
-                || registration.routes.iter().any(|route| route.method == method.as_str() && route.path == path)
+                || (valid_historical_route(&self.module, method.as_str(), path)
+                    && registration.routes.iter().any(|route| route.method == method.as_str() && route.path == path))
         })
     }
 
@@ -176,6 +178,13 @@ fn forbidden() -> Response {
         "当前机构或岗位无权办理此项业务",
     )
 }
+fn require_current_governance_actor(state: &AppState, headers: &HeaderMap) -> Result<AdminAuthContext, Response> {
+    if crate::authentication::login::historical_admin().is_some() {
+        return Err(forbidden());
+    }
+    require_admin_any(state, headers)
+}
+
 fn invalid(message: &str) -> Response {
     api_error(StatusCode::BAD_REQUEST, 1001, message)
 }
@@ -354,7 +363,7 @@ async fn list(
 pub async fn read_proposals(
     state: &AppState, headers: &HeaderMap, input: ListQuery,
 ) -> Result<Value, Response> {
-    let ctx = require_admin_any(state, headers)?;
+    let ctx = require_current_governance_actor(state, headers)?;
     scope(state, &ctx)?;
     if let Some(id) = input.id {
         return node_call((&ctx).into(), NodeRequest::Detail { id }).await;
@@ -391,7 +400,7 @@ async fn options(
 pub async fn read_options(
     state: &AppState, headers: &HeaderMap, input: OptionsQuery,
 ) -> Result<Value, Response> {
-    let ctx = require_admin_any(state, headers)?;
+    let ctx = require_current_governance_actor(state, headers)?;
     let id = scope(state, &ctx)?;
     if !matches!(input.kind, Kind::Issuance | Kind::Upgrade) || !input.kind.available(&id) {
         return Err(forbidden());
@@ -491,7 +500,7 @@ async fn key(
 pub async fn operate_grandpa(
     state: &AppState, headers: &HeaderMap, input: KeyOperation,
 ) -> Result<Value, Response> {
-    let ctx = require_admin_any(state, headers)?;
+    let ctx = require_current_governance_actor(state, headers)?;
     let id = scope(state, &ctx)?;
     if !Kind::Grandpa.available(&id) {
         return Err(forbidden());

@@ -227,6 +227,22 @@ macro_rules! module_fixtures {
             ModuleCatalog::new(Some(Arc::new(FixtureModule)))
         }
 
+        pub fn reserve_signing_description(id: &str, code: &str) -> ModuleDescription {
+            let mut module = fixture_description();
+            module.id = id.into();
+            module.capabilities.retain(|key, _| key == code);
+            module.workspaces.retain(|key, _| key == code);
+            module.purposes = vec![crate::governance::purpose(id).into()];
+            module.routes = crate::governance::routes(id).into_iter().map(|route| route.description).collect();
+            module
+        }
+
+        pub fn signing_catalog(description: ModuleDescription) -> ModuleCatalog {
+            let mut catalog = ModuleCatalog::new(None);
+            catalog.local_description = Some(description);
+            catalog
+        }
+
         // 真实HTTPS/父管道测试夹具：临时证书和输入只归本用例，不连接数据库或链。 / Real HTTPS/parent pipeline test fixtures: Temporary certificates and inputs only belong to this use case and do not connect to the database or chain.
         pub struct HttpsFixture {
             pub catalog: Arc<ModuleCatalog>,

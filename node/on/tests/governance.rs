@@ -37,6 +37,10 @@ fn governance_action_matrix_matches_the_fixture() {
 #[test]
 fn historical_ballot_only_authorizes_its_vote_and_scoped_routes() {
     use axum::http::Method;
+    use crate::modules::test_support::{reserve_signing_description, signing_catalog};
+    let legacy = reserve_signing_description("nrc", "NRC");
+    let modules = signing_catalog(legacy.clone());
+    let detached = ModuleCatalog::new(None);
     let ballot = HistoricalBallot {
         module: "nrc".into(), proposal_id: "7".into(),
         institution_cid: genesis::cid::country::country_cb::COUNTRY_CB[0].cid_number.into(),
@@ -49,16 +53,28 @@ fn historical_ballot_only_authorizes_its_vote_and_scoped_routes() {
     assert!(!ballot.allows_vote(Kind::Transfer, "COMMITTEE_MEMBER", Some("7")));
     for path in ["/api/onstate/nrc/governance/prepare", "/api/onstate/nrc/governance/recover",
         "/api/node/auth/passkey/assert/begin", "/api/node/auth/passkey/assert/finish", "/api/node/chain/submit"] {
-        assert!(ballot.allows_route(&Method::POST, path), "{path}");
+        assert!(ballot.allows_route(&modules, &Method::POST, path), "{path}");
     }
     for path in ["/api/onstate/prc/governance/prepare", "/api/onstate/nrc/governance/grandpa",
         "/api/node/auth/passkey/register/begin", "/api/node/auth/passkey/status",
         "/api/node/institutions/own", "/api/node/auth/check"] {
-        assert!(!ballot.allows_route(&Method::POST, path), "{path}");
-        assert!(!ballot.allows_route(&Method::GET, path), "{path}");
+        assert!(!ballot.allows_route(&modules, &Method::POST, path), "{path}");
+        assert!(!ballot.allows_route(&modules, &Method::GET, path), "{path}");
     }
-    assert!(ballot.allows_route(&Method::GET, "/api/onstate/nrc/governance/receipt"));
-    assert!(!ballot.allows_route(&Method::POST, "/api/onstate/nrc/governance/receipt"));
+    assert!(ballot.allows_route(&modules, &Method::GET, "/api/onstate/nrc/governance/receipt"));
+    assert!(!ballot.allows_route(&modules, &Method::POST, "/api/onstate/nrc/governance/receipt"));
+
+    assert!(ballot.allows_route(&detached, &Method::POST, "/api/node/auth/passkey/assert/begin"));
+    assert!(!ballot.allows_route(&detached, &Method::POST, "/api/node/chain/submit"));
+    assert!(!ballot.allows_route(&detached, &Method::GET, "/api/onstate/nrc/governance/receipt"));
+
+    let mut narrowed = legacy;
+    let mut signing = legacy_signing_declaration(&narrowed).unwrap();
+    signing.historical_ballot.as_mut().unwrap().routes.retain(|route| route.method == "GET");
+    narrowed.signing = Some(signing);
+    let narrowed = signing_catalog(narrowed);
+    assert!(ballot.allows_route(&narrowed, &Method::GET, "/api/onstate/nrc/governance/receipt"));
+    assert!(!ballot.allows_route(&narrowed, &Method::POST, "/api/onstate/nrc/governance/prepare"));
 }
 
 #[test]

@@ -559,7 +559,8 @@ impl ModuleCatalog {
         }
         let signing = module.signing.as_ref().cloned()
             .or_else(|| crate::governance::legacy_signing_declaration(&module))?;
-        signing.historical_ballot
+        signing.historical_ballot.filter(|ballot|
+            module.purposes.contains(&ballot.purpose) && signing.receipt_purposes.contains(&ballot.purpose))
     }
 
     pub(crate) fn owner_of_action(&self, action: &str) -> Option<String> {

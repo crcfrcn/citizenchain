@@ -416,6 +416,78 @@ macro_rules! module_process_tests {
             assert!(validate_description(&description).is_err());
         }
         #[test]
+        fn legacy_signing_description_and_explicit_module_policy_use_the_same_wire_contract() {
+            use test_support::{reserve_signing_description, signing_catalog};
+            let legacy = reserve_signing_description("nrc", "NRC");
+            assert!(validate_description(&legacy).is_ok());
+            let wire = serde_json::to_value(&legacy).unwrap();
+            assert!(wire.get("signing").is_none());
+            let catalog = signing_catalog(serde_json::from_value(wire).unwrap());
+            assert!(catalog.retains_signing_receipt(crate::governance::purpose("nrc")));
+            assert!(catalog.historical_ballot("nrc", "NRC").is_some());
+            assert!(catalog.historical_ballot("nrc", "PRC").is_none());
+            assert!(catalog.historical_ballot("prc", "NRC").is_none());
+
+            let explicit = describe_module("nrc", "1.0.0", "frontend/Workspace.tsx", &["Workspace"],
+                crate::governance::routes("nrc"), vec![crate::governance::purpose("nrc").into()],
+                vec![], |code| (code == "NRC").then_some((capability::EMPTY, WorkspaceKind::Public, vec![])));
+            let wire = serde_json::to_value(explicit).unwrap();
+            let scope = &wire["signing"];
+            assert_eq!(scope, &serde_json::json!({
+                "receipt_purposes": ["NRC_WORKSPACE_GOVERNANCE"],
+                "historical_ballot": {
+                    "purpose": "NRC_WORKSPACE_GOVERNANCE",
+                    "routes": [
+                        {"method": "POST", "path": "/api/onstate/nrc/governance/prepare"},
+                        {"method": "POST", "path": "/api/onstate/nrc/governance/recover"},
+                        {"method": "GET", "path": "/api/onstate/nrc/governance/receipt"}
+                    ]
+                }
+            }));
+            let explicit: ModuleDescription = serde_json::from_value(wire).unwrap();
+            assert!(validate_description(&explicit).is_ok());
+        }
+
+        #[test]
+        fn signing_declaration_rejects_foreign_purpose_and_non_ballot_routes() {
+            use test_support::{reserve_signing_description, signing_catalog};
+            let base = reserve_signing_description("nrc", "NRC");
+            let signing = crate::governance::legacy_signing_declaration(&base).unwrap();
+            let mut foreign = base.clone();
+            let mut wrong_purpose = signing.clone();
+            wrong_purpose.receipt_purposes.push(crate::governance::purpose("prc").into());
+            foreign.signing = Some(wrong_purpose);
+            assert!(validate_description(&foreign).is_err());
+
+            for (method, path) in [
+                ("POST", "/api/onstate/prc/governance/prepare"),
+                ("POST", "/api/onstate/nrc/governance/grandpa"),
+                ("GET", "/api/node/institutions/own"),
+                ("GET", "/api/onstate/nrc/governance/prepare"),
+                ("GET", "/api/onstate/nrc/governance/receipt?requestId=x"),
+            ] {
+                let mut invalid = base.clone();
+                let mut policy = signing.clone();
+                policy.historical_ballot.as_mut().unwrap().routes.push(model::HistoricalBallotRoute {
+                    method: method.into(), path: path.into(),
+                });
+                invalid.signing = Some(policy);
+                assert!(validate_description(&invalid).is_err(), "{method} {path}");
+            }
+            let mut missing = base.clone();
+            missing.signing = Some(signing);
+            missing.routes.retain(|route| !route.path.ends_with("/receipt"));
+            assert!(validate_description(&missing).is_err());
+
+            let mut disabled = base;
+            disabled.signing = Some(model::SigningDeclaration::default());
+            assert!(validate_description(&disabled).is_ok());
+            let disabled = signing_catalog(disabled);
+            assert!(!disabled.retains_signing_receipt(crate::governance::purpose("nrc")));
+            assert!(disabled.historical_ballot("nrc", "NRC").is_none());
+        }
+
+        #[test]
         fn identifiers_reject_paths() {
             for id in ["registry", "legislation", "judicial"] {
                 assert!(valid_id(id));

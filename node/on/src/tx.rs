@@ -134,7 +134,7 @@ pub mod handler {
         }
     }
 
-    fn funds_receipt(modules: &crate::modules::ModuleCatalog, session: &ChainSignSession, ctx: &AdminAuthContext, input: &ChainSubmitInput)
+    fn completed_receipt(modules: &crate::modules::ModuleCatalog, session: &ChainSignSession, ctx: &AdminAuthContext, input: &ChainSubmitInput)
         -> Result<ChainSubmitOutput, axum::response::Response>
     {
         if !retains_completed_receipt(modules, &session.purpose) || session.consumed_at.is_none() {
@@ -573,7 +573,7 @@ pub mod handler {
         }
         if session.consumed_at.is_some() {
             if retains_completed_receipt(&state.modules, &session.purpose) {
-                return match funds_receipt(&state.modules, &session, &ctx, &input) {
+                return match completed_receipt(&state.modules, &session, &ctx, &input) {
                     Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
                     Err(response) => response,
                 };
@@ -599,7 +599,7 @@ pub mod handler {
         };
         if session.consumed_at.is_some() {
             if retains_completed_receipt(&state.modules, &session.purpose) {
-                return match funds_receipt(&state.modules, &session, &ctx, &input) {
+                return match completed_receipt(&state.modules, &session, &ctx, &input) {
                     Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
                     Err(response) => response,
                 };

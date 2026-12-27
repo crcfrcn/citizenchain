@@ -500,15 +500,41 @@ macro_rules! tx_tests {
             }));
             session.purpose=crate::institutions::PURPOSE_FUNDS_TRANSFER.into();
             let input=ChainSubmitInput {request_id:session.request_id.clone(),account_id:session.account_id.clone(),signature:"original".into()};
-            assert!(funds_receipt(&modules,&session,&ctx,&input).is_err());
+            assert!(completed_receipt(&modules, &session, &ctx, &input).is_err());
             session.consumed_at=Some(Utc::now());
-            let receipt=funds_receipt(&modules,&session,&ctx,&input).unwrap();
+            let receipt=completed_receipt(&modules, &session, &ctx, &input).unwrap();
             assert_eq!(receipt.tx_hash,format!("0x{}","aa".repeat(32))); assert_eq!(receipt.block_number,Some(99));
-            for _ in 0..2 { assert!(funds_receipt(&modules,&session,&ctx,&input).is_ok()); }
-            let mut other=ctx.clone();other.institution_cid_number="other".into();assert!(funds_receipt(&modules,&session,&other,&input).is_err());
-            other=ctx.clone();other.person_cid="other".into();assert!(funds_receipt(&modules,&session,&other,&input).is_err());
-            session.context["finalized_tx_hash"]=serde_json::json!("damaged");assert!(funds_receipt(&modules,&session,&ctx,&input).is_err());
+            for _ in 0..2 { assert!(completed_receipt(&modules, &session, &ctx, &input).is_ok()); }
+            let mut other=ctx.clone();other.institution_cid_number="other".into();assert!(completed_receipt(&modules, &session, &other, &input).is_err());
+            other=ctx.clone();other.person_cid="other".into();assert!(completed_receipt(&modules, &session, &other, &input).is_err());
+            session.context["finalized_tx_hash"]=serde_json::json!("damaged");assert!(completed_receipt(&modules, &session, &ctx, &input).is_err());
         }
+        #[test]
+        fn persisted_module_receipt_uses_its_declared_purpose() {
+            use crate::modules::test_support::{reserve_signing_description, signing_catalog};
+            let ctx = crate::testing::governance_receipt_actor();
+            let mut session = chain_session_with_context(serde_json::json!({
+                "origin_person_cid": ctx.person_cid, "origin_institution_cid": ctx.institution_cid_number,
+                "cid_number": ctx.institution_cid_number, "finalized_tx_hash": format!("0x{}", "aa".repeat(32)),
+                "finalized_block_number": 99, "finalized_block_hash": format!("0x{}", "bb".repeat(32))
+            }));
+            session.account_id = ctx.account_id.clone();
+            session.purpose = crate::governance::purpose("nrc").into();
+            session.consumed_at = Some(Utc::now());
+            let input = ChainSubmitInput {
+                request_id: session.request_id.clone(), account_id: session.account_id.clone(),
+                signature: "original".into(),
+            };
+            let declared = reserve_signing_description("nrc", "NRC");
+            let modules = signing_catalog(declared.clone());
+            assert_eq!(completed_receipt(&modules, &session, &ctx, &input).unwrap().block_number, Some(99));
+            let mut disabled = declared;
+            disabled.signing = Some(crate::modules::model::SigningDeclaration::default());
+            assert!(completed_receipt(&signing_catalog(disabled), &session, &ctx, &input).is_err());
+            assert!(completed_receipt(&signing_catalog(reserve_signing_description("prc", "PRC")),
+                &session, &ctx, &input).is_err());
+        }
+
         #[test]
         fn the_three_funds_purposes_keep_the_existing_receipt_recovery_path() {
             for purpose in [crate::institutions::PURPOSE_FUNDS_TRANSFER,crate::institutions::PURPOSE_FUNDS_FUND,crate::institutions::PURPOSE_FUNDS_SIGN] {
