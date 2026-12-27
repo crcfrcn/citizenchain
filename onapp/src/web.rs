@@ -437,7 +437,7 @@ async fn representative(
             ports: &app.auth,
             scope: &scope,
         })
-        .registration_person(&input.wallet, true)
+        .registration_person(&input.wallet)
         .await
         .map_err(invalid)?,
     ))
@@ -454,7 +454,7 @@ async fn administrator(
             ports: &app.auth,
             scope: &scope,
         })
-        .registration_person(&input.wallet, false)
+        .registration_person(&input.wallet)
         .await
         .map_err(invalid)?,
     ))

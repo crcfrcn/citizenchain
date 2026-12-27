@@ -638,7 +638,7 @@ pub mod pallet {
         /// 登记机构和初始配置。 / Register an institution and its initial configuration.
         #[pallet::call_index(0)]
         #[pallet::weight(<T as pallet::Config>::WeightInfo::register_institution()
-            .saturating_add(T::DbWeight::get().reads_writes(50, 17))
+            .saturating_add(T::DbWeight::get().reads_writes(51, 17))
             .saturating_add(Weight::from_parts(1_100_000_000, 160_000))
             .saturating_add(Weight::from_parts(1_000_000_000, 85_000).saturating_mul(registration.initial.work()))
             .saturating_add(T::DbWeight::get().reads_writes(registration.initial.work(), registration.initial.work().saturating_mul(2)))

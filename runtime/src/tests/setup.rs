@@ -272,6 +272,25 @@ pub(super) fn fixture_candidate(wallet: &AccountId) -> identity::CidNumberBound 
     cid
 }
 
+pub(super) fn fixture_private_registration_people(wallets: &[AccountId; 6]) -> [identity::CidNumberBound; 6] {
+    // 匿名居民、实名居民、匿名公民、实名公民、投票公民、竞选公民。
+    core::array::from_fn(|index| {
+        let wallet = &wallets[index];
+        let cid = match index {
+            0 | 1 => fixture_person(wallet, "NATP"),
+            2 | 3 => fixture_person(wallet, "CTZN"),
+            _ => fixture_candidate(wallet),
+        };
+        if matches!(index, 1 | 3 | 4 | 5) {
+            identity::RealNameIdentityByCid::<Runtime>::insert(&cid, [7; 32]);
+        }
+        if index == 4 {
+            identity::CandidateIdentityByCid::<Runtime>::remove(&cid);
+        }
+        cid
+    })
+}
+
 pub(super) fn fixture_public_role_people(
     cid: &publicentity::CidNumberOf<Runtime>,
     role: &[u8],

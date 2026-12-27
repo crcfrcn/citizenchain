@@ -187,6 +187,65 @@ it('发起提案先填写公开表单，核对后才验证本机构签名钱包'
   }
 });
 
+it('公开任职卡片只在点击激活后请求挑战，收到对应回执才显示已激活', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  let activated = false;
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+    const url = new URL(String(path), 'https://fixture.test');
+    expect(new Headers(init?.headers).has('authorization')).toBe(false);
+    const view = url.searchParams.get('view');
+    let data: unknown;
+    if (view === 'institutions') data = [{ cid: 'fixture' }];
+    else if (view === 'proposals') data = { items: [] };
+    else if (view === 'roster') data = { cid: 'fixture', roleCode: 'COMMITTEE_MEMBER',
+      roleActive: true, seats: 2, termRequired: true, assignments: [{
+        personCid: 'person', familyName: '测试', givenName: '人员', accountId: 'wallet', balanceFen: '0',
+        effective: true, activated, termStart: 1, termEnd: 2,
+      }] };
+    else {
+      expect(url.pathname).toBe('/api/onstate/nrc/governance/activation');
+      expect(url.searchParams.get('cid')).toBe('fixture');
+      const payload = JSON.parse(String(init?.body));
+      if (payload.action === 'begin') {
+        expect(payload).toEqual({ action: 'begin', person: 'person' });
+        data = { requestId: 'activation', requestJson: JSON.stringify({ i: 'activation', e: Math.floor(Date.now() / 1000) + 60 }) };
+      } else {
+        expect(payload).toEqual({ action: 'verify', person: 'person', request_id: 'activation', response: 'fixture-wallet-code' });
+        activated = true;
+        data = { activated };
+      }
+    }
+    return new Response(JSON.stringify({ code: 0, data }));
+  });
+  async function click(label: string) {
+    const button = [...document.querySelectorAll('button')].find(item => item.textContent === label);
+    expect(button).toBeDefined();
+    await act(async () => button!.click());
+  }
+  try {
+    await act(async () => root.render(<NrcPublicWorkspace />));
+    await click('任职管理');
+    const seats = container.querySelectorAll('article');
+    expect(seats).toHaveLength(2);
+    expect(seats[1].querySelector('button')).toBeNull();
+    expect(fetcher.mock.calls.every(([path]) => !String(path).includes('/activation?'))).toBe(true);
+    await click('激活');
+    expect(container.textContent).not.toContain('已激活');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('激活 · 委员');
+    await click('扫描激活签名');
+    expect(container.textContent).toContain('已激活');
+    expect(document.querySelector('[data-citizen-login-card]')).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    fetcher.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
 it('取消回扫不提交，网络中断后仅续办浏览器保存的原请求', async () => {
   vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
   const container = document.createElement('div');

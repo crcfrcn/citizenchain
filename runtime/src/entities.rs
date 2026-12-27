@@ -13,6 +13,17 @@ pub(crate) fn cid_institution_code(
     genesis::cid::code::institution_code_from_cid_number(text.trim())
 }
 
+fn private_registration_name_matches(cid: &identity::CidNumberBound, family: &[u8], given: &[u8]) -> bool {
+    identity::CandidateIdentityByCid::<Runtime>::get(cid)
+        .filter(|candidate| entitybase::registration::valid_representative_names(
+            &candidate.family_name, &candidate.given_name, false,
+        ))
+        .map_or_else(
+            || family.is_empty() && given.is_empty(),
+            |candidate| family == candidate.family_name.as_slice() && given == candidate.given_name.as_slice(),
+        )
+}
+
 impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
     fn can_initialize_registration_roles(actor: &[u8]) -> bool {
         PublicEntity::federal_registration_can_initialize_roles(actor)
@@ -61,8 +72,13 @@ impl entitybase::RegistryAuthority<AccountId> for RuntimeRegistryAuthority {
             return Err(invalid);
         }
         let payer = AccountId::new(payment.wallet);
-        if RuntimeCitizenIdentityReader::person_cid(&payer).as_ref().map(|cid| cid.as_slice()) != Some(registration.representative.person_cid.as_slice()) {
+        let payer_cid = RuntimeCitizenIdentityReader::person_cid(&payer).ok_or(invalid)?;
+        let representative = &registration.representative;
+        if payer_cid.as_slice() != representative.person_cid.as_slice() {
             return Err(invalid);
+        }
+        if private && !private_registration_name_matches(&payer_cid, &representative.family_name, &representative.given_name) {
+            return Err(DispatchError::Other("Invalid representative registration name"));
         }
         let recipient = RuntimeInstitutionQuery::lookup_institution_account(actor, genesis::accounts::RESERVED_NAME_PAY)
             .ok_or(invalid)?;
@@ -140,10 +156,7 @@ impl privateentity::self_registration::Identity<
         };
         identity::CidRegistry::<Runtime>::get(&cid)
             .is_some_and(|record| record.status == identity::CidRecordStatus::Active)
-            && identity::CandidateIdentityByCid::<Runtime>::get(cid).is_some_and(|candidate| {
-                representative.family_name.as_slice() == candidate.family_name.as_slice()
-                    && representative.given_name.as_slice() == candidate.given_name.as_slice()
-            })
+            && private_registration_name_matches(&cid, &representative.family_name, &representative.given_name)
     }
 }
 

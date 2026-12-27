@@ -514,6 +514,20 @@ void reviewCitizenRegistration() {
 }
 
 void reviewInstitutionRegistration() {
+  String withEmptyRepresentativeName(String payload, DecodedPayload decoded, {bool both = true}) {
+    String encode(String text) {
+      final bytes = utf8.encode(text);
+      expect(bytes.length, lessThan(64));
+      return hex([bytes.length << 2, ...bytes]).substring(2);
+    }
+    final family = encode(decoded.fields['representative_family_name']!);
+    final given = encode(decoded.fields['representative_given_name']!);
+    final cid = encode(decoded.fields['representative_person_cid']!);
+    final old = '$family$given$cid';
+    expect(payload.contains(old), isTrue);
+    return payload.replaceFirst(old, '${both ? '0000' : '00$given'}$cid');
+  }
+
   const schoolCids = [
     'GD001-SUN01-376193214-2026', 'GD001-JUN01-376193214-2026',
     'GD001-SFSC1-376193214-2026', 'GD001-JSCH1-376193214-2026',
@@ -528,6 +542,12 @@ void reviewInstitutionRegistration() {
       final decoded = PayloadDecoder.decode('$call$tail', expectedAction: 'self_registration', context: context);
       expect(QrActions.isChainAction(0x1f07), isTrue);
       expect(decoded?.fields['cid_number'], 'GD001-SFLP3-446948617-2026');
+      final unnamed = withEmptyRepresentativeName(call, decoded!);
+      final reviewed = PayloadDecoder.decode('$unnamed$tail', expectedAction: 'self_registration', context: context);
+      expect(reviewed?.fields['representative_family_name'], '');
+      expect(reviewed?.fields['representative_given_name'], '');
+      final partial = withEmptyRepresentativeName(call, decoded, both: false);
+      expect(PayloadDecoder.decode('$partial$tail', expectedAction: 'self_registration', context: context), isNull);
       expect(decoded?.fields['registry_scope'], 'GD001');
       expect(decoded?.fields['registration_total_yuan'], '100.10');
       expect(decoded?.fields['recipient_account_id'], '0x${'32' * 32}');
@@ -559,6 +579,11 @@ void reviewInstitutionRegistration() {
       expect(decoded?.fields['account_id'], signer);
       expect(decoded?.fields['actor_role_code'], 'SYSTEM_ADINISTRATOR');
       expect(decoded?.fields['signing_person_cid'], 'CN220-CTZN2-198805200-2026');
+      final unnamed = withEmptyRepresentativeName(payload, decoded!);
+      final reviewed = PayloadDecoder.decode(unnamed, expectedAction: 'self_registration_approval', context: context);
+      expect(reviewed?.fields['representative_family_name'], '');
+      expect(reviewed?.fields['representative_given_name'], '');
+      expect(reviewed?.fields['account_id'], signer);
       expect(hex(qrSigningBytes(SignReviewRequest(action: 32, payloadBytes: bytes,
         signerAccountId: signer, expiresAt: 2000000000), accountId: signer)), golden['expected_digest_hex']);
       expect(PayloadDecoder.decode('${payload}01', expectedAction: 'self_registration_approval', context: context), isNull);
@@ -701,6 +726,16 @@ void reviewInstitutionRegistration() {
         final invalid = call.replaceRange(area, area + 2, '07');
         expect(PayloadDecoder.decode('$invalid$suffix',
             expectedAction: action, context: context), isNull);
+      }
+      final unnamed = withEmptyRepresentativeName(call, decoded!);
+      final reviewed = PayloadDecoder.decode('$unnamed$suffix', expectedAction: action, context: context);
+      if (action == 'register_private_institution') {
+        expect(reviewed?.fields['representative_family_name'], '');
+        expect(reviewed?.fields['representative_given_name'], '');
+        final partial = withEmptyRepresentativeName(call, decoded, both: false);
+        expect(PayloadDecoder.decode('$partial$suffix', expectedAction: action, context: context), isNull);
+      } else {
+        expect(reviewed, isNull);
       }
       expect(decoded?.fields['fee_payer_description'], isNotEmpty);
       expect(decoded?.fields['payer_account_id'], '0x${'31' * 32}');

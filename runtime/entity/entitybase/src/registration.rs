@@ -88,6 +88,13 @@ impl ChainPhaseCheck for () {
     }
 }
 
+/// 私权登记没有完整链上姓名时，姓、名同时为空。
+pub fn valid_representative_names(family: &[u8], given: &[u8], private: bool) -> bool {
+    (private && family.is_empty() && given.is_empty())
+        || (crate::valid_legal_representative_name(family)
+            && crate::valid_legal_representative_name(given))
+}
+
 /// 注册局直接登记机构时提交的名称、属地、上级机构和法定代表人。 / Names, locality, parent institution, and legal representative submitted for direct registration.
 #[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, PartialEq, Eq)]
 pub struct NewInstitutionRegistration {
@@ -355,8 +362,9 @@ where
             ensure!(parent.is_none(), Self::INVALID_CID);
         }
         ensure!(
-            crate::valid_legal_representative_name(&representative.family_name)
-                && crate::valid_legal_representative_name(&representative.given_name),
+            valid_representative_names(
+                &representative.family_name, &representative.given_name, Self::PRIVATE,
+            ),
             Self::INVALID_REPRESENTATIVE
         );
         ensure!(
@@ -390,8 +398,8 @@ where
                 .try_into()
                 .map_err(|_| Self::INVALID_CID)?,
             legal_representative: Some(crate::LegalRepresentative {
-                family_name: name(&representative.family_name)?,
-                given_name: name(&representative.given_name)?,
+                family_name: representative.family_name.clone().try_into().map_err(|_| Self::INVALID_REPRESENTATIVE)?,
+                given_name: representative.given_name.clone().try_into().map_err(|_| Self::INVALID_REPRESENTATIVE)?,
                 person_cid: person_cid.clone(),
             }),
             institution_code: code,

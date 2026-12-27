@@ -50,6 +50,8 @@ impl ModuleBusiness for Module {
         vec![
             ModuleRoute::new("public", "/api/onstate/nrc/governance/public", &["GET"],
                 get(governance::public).layer(Extension(GOVERNANCE))),
+            ModuleRoute::new("public", "/api/onstate/nrc/governance/activation", &["POST"],
+                post(governance::activate_role).layer(Extension(GOVERNANCE))).body_limit(16 * 1024),
             ModuleRoute::new("institution", "/api/onstate/nrc/governance/proposals", &["GET"],
                 get(governance::list).layer(Extension(GOVERNANCE))),
             ModuleRoute::new("institution", "/api/onstate/nrc/governance/options", &["GET"],
@@ -99,8 +101,8 @@ mod tests {
         let signing = description.signing.unwrap();
         assert_eq!(signing.receipt_purposes, [GOVERNANCE.purpose]);
         assert_eq!(signing.historical_ballot.unwrap().routes.len(), 3);
-        assert_eq!(description.routes.len(), 7);
-        assert_eq!(description.routes.iter().filter(|route| route.group == "public").count(), 1);
+        assert_eq!(description.routes.len(), 8);
+        assert_eq!(description.routes.iter().filter(|route| route.group == "public").count(), 2);
 
         assert!(GOVERNANCE.allows_subject(GOVERNANCE.institution_code, "LN001-NRC0G-944805165-2026", false));
         assert!(!GOVERNANCE.allows_subject(GOVERNANCE.institution_code, "ZS001-PRC0E-016974075-2026", false));

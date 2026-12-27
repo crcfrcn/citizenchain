@@ -2176,12 +2176,21 @@ pub(crate) mod registration {
         api_error(StatusCode::BAD_GATEWAY, 5002, "暂时无法核对链上登记资料")
     }
 
-    fn name_from_bytes(bytes: &[u8]) -> Option<String> {
+    fn name_from_bytes(bytes: &[u8], trim: bool) -> Option<String> {
         core::str::from_utf8(bytes)
             .ok()
-            .map(str::trim)
+            .map(|name| if trim { name.trim() } else { name })
             .filter(|name| entitybase::valid_legal_representative_name(name.as_bytes()))
             .map(str::to_owned)
+    }
+
+    fn registration_names(family: &[u8], given: &[u8], is_private: bool) -> (Option<String>, Option<String>) {
+        let family = name_from_bytes(family, !is_private);
+        let given = name_from_bytes(given, !is_private);
+        if is_private && (family.is_none() || given.is_none()) {
+            return (None, None);
+        }
+        (family, given)
     }
 
     async fn read_registration_person(
@@ -2213,16 +2222,13 @@ pub(crate) mod registration {
                 .candidate
                 .as_ref()
                 .map_or((None, None), |candidate| {
-                    (
-                        name_from_bytes(&candidate.family_name),
-                        name_from_bytes(&candidate.given_name),
-                    )
+                    registration_names(&candidate.family_name, &candidate.given_name, is_private)
                 });
         if representative && !is_private && (identity.candidate.is_none()
             || !identity.voting.as_ref().is_some_and(|v| v.citizen_status == 0)) {
             return Err(registration_error("该CID尚未登记有效的链上竞选身份"));
         }
-        if representative && (family_name.is_none() || given_name.is_none()) {
+        if representative && !is_private && (family_name.is_none() || given_name.is_none()) {
             return Err(registration_error("法定代表人需要完整的链上姓名"));
         }
         Ok(RegistrationPerson {
@@ -2698,10 +2704,10 @@ pub(crate) mod registration {
         let person = read_registration_person(
             person_cid, is_private, true, representative_wallet, view.hash(),
         ).await?;
-        let family_name = person.family_name.unwrap_or_default().into_bytes();
-        let given_name = person.given_name.unwrap_or_default().into_bytes();
-        if !entitybase::valid_legal_representative_name(&family_name)
-            || !entitybase::valid_legal_representative_name(&given_name)
+        let (family_name, given_name) = person.family_name.zip(person.given_name)
+            .map(|(family, given)| (family.into_bytes(), given.into_bytes()))
+            .unwrap_or_default();
+        if !entitybase::registration::valid_representative_names(&family_name, &given_name, is_private)
         {
             return Err(registration_error("法定代表人的姓和名必须完整"));
         }

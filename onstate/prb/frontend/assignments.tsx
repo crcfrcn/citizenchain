@@ -1,5 +1,6 @@
-import { DirectoryCard, IdentityCidText, formatBalance, tryEncodeCc58,
-  useGovernancePublicRead, type PublicInstitutionRoster } from '@citizenchain/onstate-platform';
+import { useEffect, useRef, useState } from 'react';
+import { CitizenSignatureModal, DirectoryCard, IdentityCidText, formatBalance, tryEncodeCc58,
+  request, useGovernancePublicRead, type PublicInstitutionRoster } from '@citizenchain/onstate-platform';
 import './assignments.css';
 
 const office = '董事';
@@ -20,9 +21,74 @@ function termLabel(required: boolean, start: number, end: number) {
   return (dateLabel(start) || '—') + '-' + (dateLabel(end) || '—');
 }
 
-/** 与节点采用同一席位顺序。空席保留完整卡片，页面仅展示任职资料。 */
+type ActivationChallenge = { requestId: string; requestJson: string };
+type PendingActivation = ActivationChallenge & { person: string; expires: number };
+
+/** 按节点的席位顺序展示；只有点击已任职席位的激活按钮才向节点申请签名。 */
 export function ReserveAssignments({ base, cid }: { base: string; cid: string }) {
-  const result = useGovernancePublicRead<PublicInstitutionRoster>(base, new URLSearchParams({view: 'roster', cid}).toString());
+  const [revision, setRevision] = useState(0);
+  const [pending, setPending] = useState<PendingActivation>();
+  const [working, setWorking] = useState(false);
+  const [error, setError] = useState('');
+  const [seconds, setSeconds] = useState(0);
+  const operation = useRef<AbortController | null>(null);
+  useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => {
+    if (!pending) return;
+    const tick = () => setSeconds(Math.max(0, Math.ceil(pending.expires - Date.now() / 1000)));
+    tick();
+    const timer = setInterval(tick, 1000);
+    return () => clearInterval(timer);
+  }, [pending]);
+  const query = new URLSearchParams({view: 'roster', cid}).toString();
+  const result = useGovernancePublicRead<PublicInstitutionRoster>(base, query, revision, true);
+  const endpoint = base + '/activation?' + new URLSearchParams({ cid });
+
+  async function send<T>(body: object) {
+    const controller = new AbortController();
+    operation.current = controller;
+    setWorking(true);
+    setError('');
+    try {
+      return await request<T>(endpoint, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        signal: AbortSignal.any([controller.signal, AbortSignal.timeout(45000)]),
+      });
+    } catch (reason) {
+      if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason));
+      return undefined;
+    } finally {
+      operation.current = null;
+      if (!controller.signal.aborted) setWorking(false);
+    }
+  }
+
+  async function begin(person: string) {
+    if (operation.current || pending) return;
+    const challenge = await send<ActivationChallenge>({ action: 'begin', person });
+    if (!challenge) return;
+    try {
+      const data = JSON.parse(challenge.requestJson);
+      if (data.i !== challenge.requestId || !Number.isSafeInteger(data.e) || data.e <= Date.now() / 1000) {
+        throw new Error('挑战无效');
+      }
+      setSeconds(Math.ceil(data.e - Date.now() / 1000));
+      setPending({ ...challenge, expires: data.e, person });
+    } catch {
+      setError('激活签名请求无效或已过期');
+    }
+  }
+
+  async function verify(response: string) {
+    if (!pending || operation.current || error || pending.expires <= Date.now() / 1000) return;
+    const receipt = await send<{ activated: boolean }>({
+      action: 'verify', person: pending.person, request_id: pending.requestId, response,
+    });
+    if (receipt?.activated === true) {
+      setPending(undefined);
+      setRevision(value => value + 1);
+    } else if (receipt) setError('未收到有效的激活回执');
+  }
   const roster = result?.data;
   if (!result) return <DirectoryCard title={office + '列表'}><p role="status">正在读取任职名单</p></DirectoryCard>;
   if (result.error || !roster || roster.cid !== cid || roster.roleCode !== roleCode
@@ -32,6 +98,7 @@ export function ReserveAssignments({ base, cid }: { base: string; cid: string })
 
   return <section className="prb-roster" aria-label={office + '列表'}>
     <DirectoryCard title={office + '列表'} actions={<span className="prb-roster-count">共 {roster.seats} 席</span>}>
+      {error && !pending && <p role="alert">{error}</p>}
       {roster.balanceUnavailable && <p role="status">部分账户余额暂不可用</p>}
       <div className="prb-roster-grid">
         {Array.from({length: roster.seats}, (_, index) => {
@@ -41,6 +108,11 @@ export function ReserveAssignments({ base, cid }: { base: string; cid: string })
             <header className="prb-roster-header">
               <span className="prb-roster-index">{index + 1}</span>
               <span className="prb-roster-person"><strong>{office}</strong><span aria-hidden="true">·</span><strong>{name}</strong></span>
+              {person && <div className="prb-roster-action">{person.activated === true
+                ? <span>已激活</span>
+                : <button type="button" disabled={working || !!pending || !roster.roleActive || !person.effective
+                    || !person.accountId || person.activated == null}
+                    onClick={() => void begin(person.personCid)}>激活</button>}</div>}
             </header>
             <dl className="prb-roster-fields">
               <div className="prb-roster-pair">
@@ -56,6 +128,12 @@ export function ReserveAssignments({ base, cid }: { base: string; cid: string })
           </article>;
         })}
       </div>
+      {pending && <CitizenSignatureModal open title={'激活 · ' + office} qrValue={pending.requestJson}
+        qrHint={seconds ? `请用该任职人员绑定的钱包签名 · ${seconds} 秒` : '签名请求已过期，请重新激活'}
+        scannerHint={error ? <span role="alert">{error}</span> : '扫描钱包返回的签名二维码'}
+        scannerButtonText="扫描激活签名" scannerLoading={working} scannerDisabled={working || !!error || seconds === 0}
+        onDetected={verify} onScannerError={setError}
+        onCancel={() => { if (!operation.current) { setPending(undefined); setError(''); } }} />}
     </DirectoryCard>
   </section>;
 }

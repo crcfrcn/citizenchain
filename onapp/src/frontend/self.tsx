@@ -56,7 +56,8 @@ type Props = {
 };
 
 function displayName(person: Person): string {
-  return person.name ? person.name.familyName + person.name.givenName : '';
+  const { familyName, givenName } = person.name ?? {};
+  return familyName && givenName ? familyName + givenName : '';
 }
 
 function errorMessage(error: unknown): string {
@@ -81,7 +82,6 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
   titleId?: string;
 }) {
   const [person, setPerson] = useState<Person>();
-  const [manualName, setManualName] = useState('');
   const [error, setError] = useState('');
   const change = useRef(onChange);
   const latestWallet = useRef(wallet);
@@ -95,10 +95,6 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
     let current = true;
     const timer = setTimeout(() => void read(query).then(value => {
       if (!current || latestWallet.current !== wallet) return;
-      if (role === '法定代表人' && !displayName(value)) {
-        setError('该钱包在链上没有姓名，不能担任法定代表人。');
-        return;
-      }
       if (!change.current(value, wallet)) {
         change.current(undefined, '');
         setError('该人员已占用本次登记的其他席位');
@@ -109,24 +105,18 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
       if (current) setError(errorMessage(cause));
     }), 250);
     return () => { current = false; clearTimeout(timer); };
-  }, [wallet, read, role]);
-  const representative = role === '法定代表人';
+  }, [wallet, read]);
   async function scan(address: string) {
     const version = ++scanVersion.current;
     setError('');
     try {
       const value = await read(address);
       if (version !== scanVersion.current) return;
-      if (representative && !displayName(value)) {
-        setError('该钱包在链上没有姓名，不能担任法定代表人。');
-        return;
-      }
       if (!change.current(value, address)) {
         setError('该人员已占用本次登记的其他席位');
         return;
       }
       verifiedScan.current = address;
-      setManualName('');
       setPerson(value);
     } catch (cause) {
       if (version === scanVersion.current) setError(errorMessage(cause));
@@ -142,7 +132,6 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
           verifiedScan.current = '';
           latestWallet.current = address;
           setPerson(undefined);
-          setManualName('');
           setError('');
           onChange(undefined, address);
         }}/>
@@ -150,10 +139,9 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
       cid={<label><RequiredLabel>身份CID号</RequiredLabel>
         <Input readOnly aria-label={role + '身份CID号'} value={person?.cid ?? ''} />
       </label>}
-      name={<label>{representative ? <RequiredLabel>姓名</RequiredLabel> : '姓名'}
-        <Input readOnly={representative || !person || Boolean(person.name)} disabled={disabled}
-          aria-label={role + '姓名'} value={person?.name ? displayName(person) : manualName}
-          onChange={event => setManualName(event.target.value)} />
+      name={<label>姓名
+        <Input readOnly disabled={disabled}
+          aria-label={role + '姓名'} value={person ? displayName(person) : ''} />
       </label>} />
     {error && <div className="registration-error" role="alert">{error}</div>}
   </>;
@@ -263,7 +251,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
   const areaLabel = registrationNamePrefix(tradeArea, provinceLabel, cityLabel);
   const duplicateName = nameCheck?.status === 'duplicate';
   const checkingName = nameCheck?.status === 'checking';
-  const ready = Boolean(kind && registry && representative?.name && signer &&
+  const ready = Boolean(kind && registry && representative && signer &&
     (!kind.chooseProfit || profit) &&
     !duplicateName && !checkingName && tradeName.trim() && admins.length >= minimumAdministrators && admins.every(admin => admin.person && admin.wallet));
   const distinct = new Set([representative?.cid, ...admins.map(admin => admin.person?.cid)]).size === admins.length + 1;

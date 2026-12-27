@@ -783,6 +783,17 @@ pub mod governance {
         reply(node::read_public(workspace.module_id, input).await)
     }
 
+    pub async fn activate_role(
+        Extension(workspace): Extension<Workspace>, Query(input): Query<ActivationScope>,
+        Json(action): Json<node::RoleActivation>,
+    ) -> Response {
+        reply(node::activate_role(workspace.module_id, input.cid, action).await)
+    }
+
+    #[derive(serde::Deserialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct ActivationScope { cid: String }
+
     pub async fn list(
         State(state): State<AppState>, Extension(workspace): Extension<Workspace>,
         headers: HeaderMap, Query(input): Query<ListQuery>,
@@ -867,6 +878,26 @@ pub mod governance {
             assert_eq!(router.clone().oneshot(request(foreign)).await.unwrap().status(), StatusCode::FORBIDDEN);
             let mutation = Request::post("/public?view=institutions").body(Body::empty()).unwrap();
             assert_eq!(router.oneshot(mutation).await.unwrap().status(), StatusCode::METHOD_NOT_ALLOWED);
+        }
+
+        #[tokio::test]
+        async fn public_activation_rejects_another_institution_and_a_client_selected_wallet() {
+            use axum::{Router, body::Body, http::Request, routing::post};
+            use tower::ServiceExt;
+
+            let workspace = Workspace {
+                module_id: "nrc", institution_code: "NRC",
+                purpose: "NRC_WORKSPACE_GOVERNANCE", operations: &[Kind::Vote],
+            };
+            let router = Router::new().route("/activation", post(activate_role).layer(Extension(workspace)));
+            let request = |cid: &str, body: &'static str| Request::post(format!("/activation?cid={cid}"))
+                .header("content-type", "application/json").body(Body::from(body)).unwrap();
+            let foreign = router.clone().oneshot(request("ZS001-PRC0E-016974075-2026",
+                r#"{"action":"begin","person":"fixture"}"#)).await.unwrap();
+            assert_eq!(foreign.status(), StatusCode::FORBIDDEN);
+            let wallet = router.oneshot(request("LN001-NRC0G-944805165-2026",
+                r#"{"action":"begin","person":"fixture","account":"client-picked"}"#)).await.unwrap();
+            assert_eq!(wallet.status(), StatusCode::UNPROCESSABLE_ENTITY);
         }
 
         #[tokio::test]

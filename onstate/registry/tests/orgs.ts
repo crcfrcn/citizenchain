@@ -631,7 +631,12 @@ describe('注册局机构浏览与读取失败', () => {
       if (url.pathname.endsWith('/registration/person')) {
         walletKinds.push(url.searchParams.get('institution')!);
         const wallet = url.searchParams.get('wallet')!;
-        data = { cidNumber: regPerson(parseInt(wallet.slice(-2), 16)), familyName: '张', givenName: '明' };
+        const person = parseInt(wallet.slice(-2), 16);
+        data = {
+          cidNumber: regPerson(person),
+          familyName: person === 2 ? '张' : person === 6 ? '欧阳' : null,
+          givenName: person === 3 ? '明' : person === 6 ? '明 安' : null,
+        };
       }
       if (url.pathname.endsWith('/institutions/create')) {
         const body = JSON.parse(String(init?.body));
@@ -680,7 +685,10 @@ describe('注册局机构浏览与读取失败', () => {
       await c.React.act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="查询商号"]')!.click());
       await c.flush();
 
-      for (const [level, label, institution] of [['大学', '教会大学', 'JUN'], ['小学', '教会学校', 'JSCH']]) {
+      for (const [level, label, institution, order] of [
+        ['大学', '教会大学', 'JUN', [1, 2, 3, 4, 5, 6]],
+        ['小学', '教会学校', 'JSCH', [6, 1, 2, 3, 4, 5]],
+      ] as const) {
         await choose('input[aria-label="教育机构类型"]', level);
         const dialog = document.querySelector('[role="dialog"]')!;
         expect(dialog.textContent).toContain(label);
@@ -688,12 +696,15 @@ describe('注册局机构浏览与读取失败', () => {
         const start = createRequests.length;
         await c.React.act(async () => {
           [...dialog.querySelectorAll<HTMLInputElement>('input[aria-label$="签名钱包"]')]
-            .forEach((input, i) => type(input, regAccount(i + 1)));
+            .forEach((input, i) => type(input, regAccount(order[i])));
           await new Promise(resolve => setTimeout(resolve, 320));
         });
         const signingButtons = () => [...dialog.querySelectorAll<HTMLButtonElement>('header button')]
           .filter(button => button.textContent?.replace(/\s/gu, '') === '扫码签名');
         await vi.waitFor(() => expect(signingButtons().filter(button => !button.disabled)).toHaveLength(6));
+        const names = [...dialog.querySelectorAll<HTMLInputElement>('input[aria-label$="姓名"]')];
+        expect(names.map(input => input.value)).toEqual(order.map(person => person === 6 ? '欧阳明 安' : ''));
+        expect(names.every(input => input.readOnly)).toBe(true);
         for (let i = 0; i < 6; ++i) {
           await c.React.act(async () => signingButtons()[i].click());
           await c.flush();
@@ -705,17 +716,37 @@ describe('注册局机构浏览与读取失败', () => {
         expect(sent).toHaveLength(13);
         expect(sent.every(body => body.institution === institution && body.subjectProperty === 'S')).toBe(true);
         expect(sent.at(-1)).toMatchObject({ representativeApprovalResponse: 'approval-signature' });
+        expect(sent.at(-1)).toMatchObject({
+          representativeWallet: regAccount(order[0]),
+          representativePersonCid: regPerson(order[0]),
+          initialSystemAdministrators: order.slice(1, 3).map(regPerson),
+          initialAccountAdministrators: order.slice(3).map(regPerson),
+          administratorWallets: order.slice(1).map(regAccount),
+        });
         expect(walletKinds.slice(-6)).toEqual(Array(6).fill(institution));
       }
       expect(onCreated).toHaveBeenCalledTimes(2);
       expect(submitChainSign).toHaveBeenCalledTimes(2);
+
+      await choose('input[aria-label="主体属性"]', '公法人');
+      await choose('input[aria-label="教育机构类型"]', '大学');
+      const publicWallets = document.querySelectorAll<HTMLInputElement>('input[aria-label="系统管理员签名钱包"]');
+      await c.React.act(async () => {
+        type(publicWallets[0], regAccount(1));
+        type(publicWallets[1], regAccount(2));
+        await new Promise(resolve => setTimeout(resolve, 320));
+      });
+      const publicNames = [...document.querySelectorAll<HTMLInputElement>('input[aria-label="系统管理员姓名"]')];
+      expect(publicNames.map(input => [input.value, input.readOnly])).toEqual([['', false], ['张', true]]);
+      await c.React.act(async () => type(publicNames[0], '手填姓名'));
+      expect(publicNames[0].value).toBe('手填姓名');
     } finally {
       fetcher.mockRestore();
       await c.dispose();
       vi.doUnmock(signatureModal);
       vi.doUnmock(chainSign);
     }
-  }, 20_000);
+  }, 45_000);
   browserTest('公益组织、股权公司和公权机构的链上详情共用只读页签', async () => {
     const c = await browser();
     const { PrivateShell, GovDetailPage } = await vi.importActual<typeof import('../frontend/orgs')>('../frontend/orgs');

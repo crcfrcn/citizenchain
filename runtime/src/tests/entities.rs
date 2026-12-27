@@ -319,21 +319,37 @@ fn creg_commissioner_business_uses_effective_appointment_and_local_scope() {
 }
 
 #[test]
-fn self_registration_requires_the_representatives_public_name() {
+fn self_registration_names_follow_the_cid_without_requiring_an_identity_stage() {
     use privateentity::self_registration::Identity as _;
     new_test_ext().execute_with(|| {
-        for (index, named) in [(11, true), (12, false)] {
+        for (index, kind, real_name, voting, candidate) in [
+            (11, "NATP", false, false, false),
+            (12, "NATP", true, false, false),
+            (13, "CTZN", false, false, false),
+            (14, "CTZN", true, false, false),
+            (15, "CTZN", false, true, false),
+            (16, "CTZN", false, true, true),
+        ] {
             let wallet = AccountId::new([index; 32]);
-            let person_cid = if named { fixture_candidate(&wallet) } else { fixture_person(&wallet, "NATP") };
-            identity::RealNameIdentityByCid::<Runtime>::insert(&person_cid, [7; 32]);
+            let person_cid = if voting { fixture_candidate(&wallet) } else { fixture_person(&wallet, kind) };
+            if !candidate {
+                identity::CandidateIdentityByCid::<Runtime>::remove(&person_cid);
+            }
+            if real_name {
+                identity::RealNameIdentityByCid::<Runtime>::insert(&person_cid, [7; 32]);
+            }
             let mut representative = entitybase::LegalRepresentative {
                 family_name: b"Fixture".to_vec().try_into().unwrap(),
                 given_name: b"Candidate".to_vec().try_into().unwrap(),
                 person_cid,
             };
-            assert_eq!(crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative), named);
+            assert_eq!(crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative), candidate);
             representative.given_name = b"Forged".to_vec().try_into().unwrap();
             assert!(!crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative));
+            representative.given_name = Default::default();
+            assert!(!crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative));
+            representative.family_name = Default::default();
+            assert_eq!(crate::configs::RuntimeSelfRegistrationIdentity::eligible_name(&representative), !candidate);
         }
     });
 }
@@ -345,12 +361,20 @@ fn sign_registration(
     representative_seed: Option<[u8; 32]>,
     administrator_count: usize,
 ) {
-    use privateentity::self_registration::{Administrator, approval_message, approval_payload};
     let mut seeds = [[0x71; 32], [0x72; 32], [0x73; 32], [0x74; 32]];
     if let Some(seed) = representative_seed {
         seeds[0] = seed;
     }
-    let seeds = &seeds[..administrator_count];
+    sign_registration_with_administrators(who, cid, registration, &seeds[..administrator_count]);
+}
+
+fn sign_registration_with_administrators(
+    who: &AccountId,
+    cid: &privateentity::CidNumberOf<Runtime>,
+    registration: &mut privateentity::self_registration::RegistrationOf<Runtime>,
+    seeds: &[[u8; 32]],
+) {
+    use privateentity::self_registration::{Administrator, approval_message, approval_payload};
     registration.administrators = seeds.iter().map(|seed| {
         let wallet = AccountId::new(crate::mldsa::account_id(&crate::mldsa::public_key(seed)));
         Administrator { cid: fixture_person(&wallet, "NATP"), wallet, signature: Default::default() }
@@ -363,12 +387,69 @@ fn sign_registration(
 }
 
 #[test]
+fn private_self_registration_accepts_all_six_identity_stages_in_each_role() {
+    use entitybase::InstitutionMultisigQuery;
+    new_test_ext().execute_with(|| {
+        let seeds: [[u8; 32]; 6] = core::array::from_fn(|index| [0xd0 + index as u8; 32]);
+        let wallets = seeds.map(|seed| AccountId::new(crate::mldsa::account_id(&crate::mldsa::public_key(&seed))));
+        let people = fixture_private_registration_people(&wallets);
+        let ready = entitybase::institution_name::IndexProgress { cursor: None, ready: true };
+        publicentity::InstitutionNameIndex::<Runtime>::put(&ready);
+        privateentity::InstitutionNameIndex::<Runtime>::put(ready);
+        let system_role = privateentity::roles::RoleCodeOf::truncate_from(
+            entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR.to_vec(),
+        );
+
+        for (index, (wallet, person)) in wallets.iter().zip(&people).enumerate() {
+            let administrators = [(index + 1) % people.len(), (index + 2) % people.len()];
+            let trade_name = alloc::format!("AutonomousRoster{index}");
+            let cid = test_cid_number(&real_cid_number(&trade_name, "SFLP", "1"));
+            let parts = genesis::cid::number::parse_cid_number_parts_bytes(&cid).unwrap();
+            let registrar = test_cid_number(genesis::cid::official::city_registry_cid(parts.r5.as_bytes()).unwrap().as_bytes());
+            let recipient = RuntimeInstitutionQuery::lookup_institution_account(&registrar, genesis::accounts::RESERVED_NAME_PAY).unwrap();
+            let trade = entitybase::institution_name::TradeName::unregistered(
+                entitybase::institution_name::TradeArea::City, trade_name.as_bytes(),
+            ).unwrap();
+            let chain_name = identity::CandidateIdentityByCid::<Runtime>::get(person);
+            let family = chain_name.as_ref().map_or(&[][..], |name| name.family_name.as_slice());
+            let given = chain_name.as_ref().map_or(&[][..], |name| name.given_name.as_slice());
+            let mut registration = privateentity::self_registration::Registration {
+                names: trade.full_names(&cid).unwrap().map(|name| name.try_into().unwrap()),
+                parent_cid: None,
+                representative: entitybase::LegalRepresentative {
+                    family_name: family.to_vec().try_into().unwrap(),
+                    given_name: given.to_vec().try_into().unwrap(),
+                    person_cid: person.clone(),
+                },
+                expires_at: Timestamp::get() / 1000 + 60,
+                administrators: Default::default(),
+                recipient: *recipient.as_ref(),
+                trade_name: Some(trade),
+            };
+            sign_registration_with_administrators(wallet, &cid, &mut registration, &administrators.map(|seat| seeds[seat]));
+            let _ = Balances::deposit_creating(wallet, 20_000 + EXISTENTIAL_DEPOSIT);
+            let payer_before = Balances::free_balance(wallet);
+            let recipient_before = Balances::free_balance(&recipient);
+            assert_ok!(PrivateEntity::self_registration(RuntimeOrigin::signed(wallet.clone()), cid.clone(), registration));
+            let representative = PrivateEntity::institution_of(&cid).unwrap().legal_representative.unwrap();
+            assert_eq!(&representative.person_cid, person);
+            assert_eq!(representative.family_name.as_slice(), family);
+            assert_eq!(representative.given_name.as_slice(), given);
+            let assignments = PrivateEntity::institution_role_assignments(&cid, &system_role);
+            assert_eq!(assignments.iter().map(|row| row.person_cid.clone()).collect::<Vec<_>>(), administrators.map(|seat| people[seat].clone()));
+            assert_eq!(Balances::free_balance(wallet), payer_before - 10_010);
+            assert_eq!(Balances::free_balance(&recipient), recipient_before + 10_000);
+        }
+    });
+}
+
+#[test]
 fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
     use onchain::CallFeeRoute as _;
     use entitybase::InstitutionMultisigQuery;
     new_test_ext().execute_with(|| {
         let who = AccountId::new([27; 32]);
-        let person_cid = fixture_candidate(&who);
+        let person_cid = fixture_person(&who, "CTZN");
         let cid_number = test_cid_number(&real_cid_number("autonomous-private-registry", "SFLP", "1"));
         let parts = genesis::cid::number::parse_cid_number_parts_bytes(&cid_number).unwrap();
         let registrar = genesis::cid::official::city_registry_cid(parts.r5.as_bytes()).unwrap();
@@ -385,9 +466,9 @@ fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
                 .map(|n| n.to_vec().try_into().unwrap()),
             parent_cid: None,
             representative: entitybase::LegalRepresentative {
-                family_name: b"Fixture".to_vec().try_into().unwrap(),
-                given_name: b"Candidate".to_vec().try_into().unwrap(),
-                person_cid,
+                family_name: Default::default(),
+                given_name: Default::default(),
+                person_cid: person_cid.clone(),
             },
             expires_at: Timestamp::get() / 1000 + 60,
             administrators: Default::default(),
@@ -428,6 +509,9 @@ fn self_registration_routes_the_fee_and_records_the_canonical_city_registry() {
         assert_eq!(Balances::free_balance(&who), before - 10_010);
         assert_eq!(privateentity::InstitutionRegistrarByCid::<Runtime>::get(&cid_number), Some(registrar));
         assert_eq!(privateentity::SelfRegistrations::<Runtime>::get(&cid_number), Some(None));
+        let representative = PrivateEntity::institution_of(&cid_number).unwrap().legal_representative.unwrap();
+        assert_eq!(representative.person_cid, person_cid);
+        assert!(representative.family_name.is_empty() && representative.given_name.is_empty());
     });
 }
 

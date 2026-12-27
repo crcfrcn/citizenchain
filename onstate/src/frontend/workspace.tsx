@@ -587,14 +587,17 @@ function ProposalVote({ auth, base, ballot, onRecorded }: {
 
 export type PublicInstitution = { cid: string; province: string | null };
 export type PublicInstitutionDetail = {
-  representative: { familyName: string; givenName: string } | null;
-  accounts: { accountName: string; accountId: string | null; balanceFen: string | null; accountKind?: string }[];
-  roles: { roleName: string; roleCode: string; seats: number; assignments: { personCid: string; effective: boolean }[] }[];
+  institution?: { code?: string | null; province?: string | null; fullName?: string | null; shortName?: string | null;
+    fullNameZh?: string | null; shortNameZh?: string | null; fullNameEn?: string | null; shortNameEn?: string | null };
+  representative: { familyName: string; givenName: string; personCid?: string } | null;
+  accounts: { accountName: string; accountId: string | null; balanceFen: string | null; accountKind?: string; chainStatus?: string }[];
+  roles: { roleName: string; roleCode: string; seats: number; active?: boolean; assignments: { personCid: string; effective: boolean }[] }[];
 };
-/** 卡片数据只读，使用节点任职查询所使用的席位顺序和最终区块余额。 */
+/** 卡片使用节点的席位顺序和最终区块余额，激活标记以节点有效记录为准。 */
 export type PublicInstitutionRoster = {
   cid: string;
   roleCode: 'COMMITTEE_MEMBER' | 'DIRECTOR';
+  roleActive?: boolean;
   seats: number;
   termRequired: boolean;
   balanceUnavailable: boolean;
@@ -607,6 +610,8 @@ export type PublicInstitutionRoster = {
     assignmentSourceLabel: string;
     termStart: number;
     termEnd: number;
+    effective?: boolean;
+    activated?: boolean | null;
   }[];
 };
 export type PublicProposal = Pick<ProposalFullInfo, 'meta' | 'fullName' | 'runtimeUpgradeDetail' | 'resolutionDestroyDetail'

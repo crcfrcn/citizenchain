@@ -343,15 +343,12 @@ impl Ports for Auth {
             return Ok(None);
         }
         let wallets = identity.wallet_accounts().into_iter().flatten().collect();
-        let candidate_name = identity
-            .candidate
-            .map(|c| {
-                Ok::<_, String>(Name {
-                    family_name: String::from_utf8(c.family_name).map_err(|e| e.to_string())?,
-                    given_name: String::from_utf8(c.given_name).map_err(|e| e.to_string())?,
-                })
+        let candidate_name = identity.candidate.and_then(|candidate| {
+            Some(Name {
+                family_name: String::from_utf8(candidate.family_name).ok()?,
+                given_name: String::from_utf8(candidate.given_name).ok()?,
             })
-            .transpose()?;
+        });
         Ok(Some(Person {
             active: true,
             wallets,

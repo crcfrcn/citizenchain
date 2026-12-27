@@ -156,9 +156,10 @@ describe('私权机构自主注册', () => {
     expect(screen.getAllByRole('button', { name: '扫码签名' }).every(button => button.classList.contains('ant-btn-link')))
       .toBe(true);
 
-    for (const name of ['法定代表人身份CID号', '法定代表人姓名', '法定代表人签名钱包']) {
+    for (const name of ['法定代表人身份CID号', '法定代表人签名钱包']) {
       expect(marked(screen.getByLabelText(name))).toBe(true);
     }
+    expect(marked(screen.getByLabelText('法定代表人姓名'))).toBe(false);
     for (const card of adminCards()) {
       const fields = within(card);
       const cid = fields.getByLabelText('系统管理员身份CID号');
@@ -199,10 +200,10 @@ describe('私权机构自主注册', () => {
     const named = within(adminCards()[0]);
     const unnamed = within(adminCards()[1]);
     expect(named.getByLabelText('系统管理员姓名')).toHaveProperty('readOnly', true);
+    expect(named.getByLabelText('系统管理员姓名')).toHaveProperty('value', '李安');
     expect(unnamed.getByLabelText('系统管理员身份CID号')).toHaveProperty('readOnly', true);
-    expect(unnamed.getByLabelText('系统管理员姓名')).toHaveProperty('readOnly', false);
-    fireEvent.change(unnamed.getByLabelText('系统管理员姓名'), { target: { value: '登记姓名' } });
-    expect(unnamed.getByLabelText('系统管理员姓名')).toHaveProperty('value', '登记姓名');
+    expect(unnamed.getByLabelText('系统管理员姓名')).toHaveProperty('readOnly', true);
+    expect(unnamed.getByLabelText('系统管理员姓名')).toHaveProperty('value', '');
     expect(unnamed.getByRole('button', { name: '扫描账户码' })).toBeTruthy();
     await signAll();
     expect(api.approval).toHaveBeenCalledTimes(6);
@@ -229,15 +230,45 @@ describe('私权机构自主注册', () => {
     expect(card.getByLabelText('系统管理员身份CID号')).toHaveProperty('value', '');
   });
 
-  it('法代姓名缺失时阻止签名', async () => {
-    const { props, api } = fixture({
-      representative: vi.fn(async cid => ({ cid, name: null, wallets: ['main-wallet'] })),
+  it('管理员换钱包后清除旧姓名，扫码回填时单空姓名也保持空白', async () => {
+    const { props } = fixture({
+      administrator: vi.fn(async wallet => ({
+        cid: wallet,
+        name: wallet === 'wallet-named-admin' ? { familyName: '李', givenName: '安' } : { familyName: '', givenName: '安' },
+        wallets: [wallet],
+      })),
     });
     render(<SelfRegistration {...props} />);
-    typeInto('法定代表人签名钱包', 'main-wallet');
-    await screen.findByText('该钱包在链上没有姓名，不能担任法定代表人。');
-    expect(screen.getByLabelText('法定代表人身份CID号')).toHaveProperty('readOnly', true);
-    expect(api.prepare).not.toHaveBeenCalled();
+    await completeForm();
+    adminInput(0, 'named-admin');
+    const card = within(adminCards()[0]);
+    const name = card.getByLabelText('系统管理员姓名');
+    expect(await card.findByDisplayValue('李安')).toBe(name);
+    adminInput(0, 'other-admin');
+    expect(name).toHaveProperty('value', '');
+    fireEvent.click(card.getByRole('button', { name: '模拟扫描同一人员的另一个钱包' }));
+    await waitFor(() => expect(card.getByLabelText('系统管理员身份CID号')).toHaveProperty('value', 'another-wallet'));
+    expect(name).toHaveProperty('value', '');
+    expect(name).toHaveProperty('readOnly', true);
+  });
+
+  it('无链上姓名的法代保留空白只读姓名并可生成原签名请求', async () => {
+    const { props, api } = fixture({
+      representative: vi.fn(async () => ({ cid: 'person-cid', name: null, wallets: ['secondary-wallet'] })),
+    });
+    render(<SelfRegistration {...props} />);
+    typeInto('机构类型', 'SFLP');
+    await selectCity();
+    typeInto('商号', '测试机构');
+    typeInto('法定代表人签名钱包', 'secondary-wallet');
+    await screen.findByDisplayValue('person-cid');
+    expect(screen.getByLabelText('法定代表人姓名')).toHaveProperty('readOnly', true);
+    expect(screen.getByLabelText('法定代表人姓名')).toHaveProperty('value', '');
+    await fillAdmins();
+    await signAll();
+    expect(api.prepare).toHaveBeenCalledWith(expect.objectContaining({
+      draft: expect.objectContaining({ representativeCid: 'person-cid', signer: 'secondary-wallet' }),
+    }));
   });
 
   it('自主注册不显示股份公司、分支机构和四类学校', async () => {

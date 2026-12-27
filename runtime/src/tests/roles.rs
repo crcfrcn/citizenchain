@@ -1365,22 +1365,53 @@ mod appointments {
             assert_eq!(Balances::free_balance(&wallets[0]), payer_before + 1_001_000);
             assert_eq!(Balances::free_balance(&recipient), recipient_before);
             assert!(!publicentity::Institutions::<Runtime>::contains_key(&occupied));
-            let mut private_draft = registration(b"Municipal private institution");
-            let trade = entitybase::institution_name::TradeName::unregistered(
-                entitybase::institution_name::TradeArea::City, b"MunicipalFixture",
-            ).unwrap();
-            private_draft.names = trade.full_names(&private).unwrap();
-            private_draft.trade_name = Some(trade);
-            authorize_registration_payment(&mut private_draft, &keys[0], &wallets[3], &private, &city, ADMIN, true);
-            let recipient = AccountId::new(private_draft.payment.as_ref().unwrap().recipient);
-            let payer_before = Balances::free_balance(&wallets[0]);
-            let recipient_before = Balances::free_balance(&recipient);
-            assert_ok!(PrivateEntity::register_institution(
-                RuntimeOrigin::signed(wallets[3].clone()), private.clone(), private_draft,
-                city.clone(), publicentity::RoleCodeOf::truncate_from(ADMIN.to_vec()),
-            ));
-            assert_eq!(Balances::free_balance(&wallets[0]), payer_before - 10_010);
-            assert_eq!(Balances::free_balance(&recipient), recipient_before + 10_000);
+            let private_keys: [_; 6] = core::array::from_fn(|index| sp_core::sr25519::Pair::from_seed(&[136 + index as u8; 32]));
+            let private_wallets = private_keys.each_ref().map(|key| AccountId::new(key.public().0));
+            let private_people = fixture_private_registration_people(&private_wallets);
+            let admin_role = publicentity::RoleCodeOf::truncate_from(ADMIN.to_vec());
+            for (index, (key, wallet)) in private_keys.iter().zip(&private_wallets).enumerate() {
+                let serial = alloc::format!("{:09}", index + 1);
+                let checksum = genesis::cid::number::checksum_char_m1(&alloc::format!("NX013SFLP{serial}2026"), true);
+                let cid = test_cid_number(alloc::format!("NX013-SFLP{checksum}-{serial}-2026").as_bytes());
+                let seats = |offset: usize, count: usize| (offset..offset + count)
+                    .map(|seat| private_people[(index + seat) % private_people.len()].clone())
+                    .collect::<Vec<_>>();
+                let system = seats(1, 2);
+                let accounts = seats(3, 3);
+                let person = &private_people[index];
+                let chain_name = identity::CandidateIdentityByCid::<Runtime>::get(person);
+                let family = chain_name.as_ref().map_or(&[][..], |name| name.family_name.as_slice());
+                let given = chain_name.as_ref().map_or(&[][..], |name| name.given_name.as_slice());
+                let trade_name = alloc::format!("MunicipalFixture{index}");
+                let trade = entitybase::institution_name::TradeName::unregistered(
+                    entitybase::institution_name::TradeArea::City, trade_name.as_bytes(),
+                ).unwrap();
+                let mut private_draft = registration(trade_name.as_bytes());
+                private_draft.names = trade.full_names(&cid).unwrap();
+                private_draft.trade_name = Some(trade);
+                private_draft.representative = entitybase::LegalRepresentative {
+                    family_name: family.to_vec(), given_name: given.to_vec(), person_cid: person.to_vec(),
+                };
+                private_draft.initial.system_administrators = system.iter().map(|cid| cid.to_vec()).collect();
+                private_draft.initial.account_administrators = accounts.iter().map(|cid| cid.to_vec()).collect();
+                let _ = Balances::deposit_creating(wallet, 20_000 + EXISTENTIAL_DEPOSIT);
+                authorize_registration_payment(&mut private_draft, key, &wallets[3], &cid, &city, ADMIN, true);
+                let recipient = AccountId::new(private_draft.payment.as_ref().unwrap().recipient);
+                let payer_before = Balances::free_balance(wallet);
+                let recipient_before = Balances::free_balance(&recipient);
+                assert_ok!(PrivateEntity::register_institution(
+                    RuntimeOrigin::signed(wallets[3].clone()), cid.clone(), private_draft, city.clone(), admin_role.clone(),
+                ));
+                assert_eq!(Balances::free_balance(wallet), payer_before - 10_010);
+                assert_eq!(Balances::free_balance(&recipient), recipient_before + 10_000);
+                let representative = PrivateEntity::institution_of(&cid).unwrap().legal_representative.unwrap();
+                assert_eq!(&representative.person_cid, person);
+                assert_eq!(representative.family_name.as_slice(), family);
+                assert_eq!(representative.given_name.as_slice(), given);
+                let assignments = PrivateEntity::institution_role_assignments(&cid, &admin_role);
+                assert_eq!(assignments.iter().map(|row| row.person_cid.clone()).collect::<Vec<_>>(), system);
+                assert_eq!(PrivateEntity::account_administrator_roster(&cid).into_iter().map(|(cid, _)| cid).collect::<Vec<_>>(), accounts);
+            }
             assert_eq!(PublicEntity::account_administrator_roster(&public).len(), 3);
             assert_eq!(PrivateEntity::account_administrator_roster(&private).len(), 3);
             assert_eq!(privateentity::InstitutionRegistrarByCid::<Runtime>::get(&private), Some(city.clone()));

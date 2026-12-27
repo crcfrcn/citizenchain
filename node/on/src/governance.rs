@@ -258,6 +258,7 @@ enum NodeRequest {
     Detail { id: String },
     PublicDetail { id: String },
     PublicRoster,
+    RoleActivation { action: RoleActivation },
     Options { kind: Kind },
     CheckUpgrade { pow: Value },
     Build { request: Prepare },
@@ -287,6 +288,22 @@ pub enum KeyOperation {
         approval: String,
         response: String,
     },
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "action", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RoleActivation {
+    Begin { person: String },
+    Verify { person: String, request_id: String, response: String },
+}
+
+/// 公开入口仅可发出或验证本机构任职钱包挑战，不能取得登录会话或提交交易。
+pub async fn activate_role(module: &str, cid: String, action: RoleActivation) -> Result<Value, Response> {
+    let code = reserve_code(module).ok_or_else(forbidden)?;
+    if entitybase::institution::fixed_institution_by_identity(code, cid.as_bytes()).is_none() {
+        return Err(forbidden());
+    }
+    node_call(Actor { cid, person: String::new(), account: String::new() }, NodeRequest::RoleActivation { action }).await
 }
 
 #[derive(Serialize, Deserialize)]
@@ -883,17 +900,22 @@ pub(crate) mod desktop {
     }
 
     /// 只投影本机构的委员或董事；名单和所有展示余额使用同一最终区块。
-    fn public_roster(cid: &str, code: genesis::cid::code::InstitutionCode) -> Result<Value, String> {
+    fn roster_role(code: genesis::cid::code::InstitutionCode) -> &'static str {
+        if code == genesis::cid::code::PRB { "DIRECTOR" } else { "COMMITTEE_MEMBER" }
+    }
+
+    fn public_roster(app: &AppHandle, cid: &str, code: genesis::cid::code::InstitutionCode) -> Result<Value, String> {
         let at = nodeclient::query::fetch_finalized_head()?;
         let state = nodeinstitution::storage::display_roles(cid, &at)?.ok_or("机构任职名单不可用")?;
         if state.cid_number != cid || state.institution_code != code {
             return Err("任职名单与请求机构不一致".into());
         }
-        let role_code = if code == genesis::cid::code::PRB { "DIRECTOR" } else { "COMMITTEE_MEMBER" };
+        let role_code = roster_role(code);
         let role = state.roles.iter().find(|role| role.role_code == role_code)
             .ok_or("委员或董事席位未登记")?;
         let mut balances = std::collections::BTreeMap::new();
         let mut balance_unavailable = false;
+        let access = nodeinstitution::activation::active_role_access(app, &state);
         let assignments: Vec<_> = role.assignments.iter().map(|person| {
             let balance = person.account_id.as_ref().and_then(|account| {
                 let current = balances.entry(account.clone()).or_insert_with(|| {
@@ -916,10 +938,13 @@ pub(crate) mod desktop {
                 "assignmentSourceLabel": person.assignment_source_label,
                 "termStart": person.term_start,
                 "termEnd": person.term_end,
+                "effective": person.active && person.effective,
+                "activated": access.as_ref().ok().map(|records| records.iter()
+                    .any(|entry| entry.role_code == role_code && entry.person_cid == person.person_cid)),
             })
         }).collect();
         Ok(json!({
-            "cid": cid, "roleCode": role_code, "seats": role.seats, "termRequired": role.term_required,
+            "cid": cid, "roleCode": role_code, "roleActive": role.active, "seats": role.seats, "termRequired": role.term_required,
             "assignments": assignments, "balanceUnavailable": balance_unavailable,
         }))
     }
@@ -939,7 +964,22 @@ pub(crate) mod desktop {
             _ => "prb",
         };
         match envelope.request {
-            NodeRequest::PublicRoster => public_roster(cid, code),
+            NodeRequest::PublicRoster => public_roster(app, cid, code),
+            NodeRequest::RoleActivation { action } => {
+                use nodeinstitution::activation::{begin_role_access, verify_bound_role_access};
+                let role = roster_role(code);
+                match action {
+                    RoleActivation::Begin { person } => {
+                        let code_text = genesis::cid::code::institution_code_text(&code).ok_or("无法识别机构类型")?;
+                        let result = begin_role_access(app, None, cid, &person, role, Some(code_text))?;
+                        Ok(json!({"requestId": result.request_id, "requestJson": result.request_json}))
+                    }
+                    RoleActivation::Verify { person, request_id, response } => {
+                        verify_bound_role_access(app, cid, &person, role, &request_id, &response)?;
+                        Ok(json!({"activated": true}))
+                    }
+                }
+            }
             NodeRequest::List { start } => {
                 let start = start
                     .map(|value| value.parse().map_err(|_| "提案游标无效"))

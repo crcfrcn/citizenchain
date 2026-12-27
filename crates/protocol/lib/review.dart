@@ -2684,12 +2684,9 @@ class PayloadDecoder {
     } else if (parentTag != 0) {
       return null;
     }
-    for (final key in ['representative_family_name', 'representative_given_name']) {
-      final value = _readInstitutionName(bytes, offset);
-      if (value == null || value.$1.trim().isEmpty) return null;
-      fields[key] = value.$1;
-      offset = value.$2;
-    }
+    final nameEnd = _readRegistrationRepresentativeName(bytes, offset, fields, allowEmpty: !isPublic);
+    if (nameEnd == null) return null;
+    offset = nameEnd;
     final representative = _readCidNumber(bytes, offset);
     if (representative == null) return null;
     fields['representative_person_cid'] = representative.$1;
@@ -2788,12 +2785,9 @@ class PayloadDecoder {
       offset = value.$2;
     }
     if (offset >= bytes.length || bytes[offset++] != 0) return null;
-    for (final key in ['representative_family_name', 'representative_given_name']) {
-      final value = _readInstitutionName(bytes, offset);
-      if (value == null) return null;
-      fields[key] = value.$1;
-      offset = value.$2;
-    }
+    final nameEnd = _readRegistrationRepresentativeName(bytes, offset, fields, allowEmpty: true);
+    if (nameEnd == null) return null;
+    offset = nameEnd;
     final representative = _readCidNumber(bytes, offset);
     if (representative == null || !_isConfigurationPerson(representative.$1)) return null;
     fields['representative_person_cid'] = representative.$1;
@@ -3886,14 +3880,27 @@ class PayloadDecoder {
     return offset;
   }
 
+  static int? _readRegistrationRepresentativeName(
+    Uint8List bytes, int offset, Map<String, String> fields,
+    {required bool allowEmpty}
+  ) {
+    final family = _readInstitutionName(bytes, offset, allowEmpty: allowEmpty);
+    if (family == null) return null;
+    final given = _readInstitutionName(bytes, family.$2, allowEmpty: allowEmpty);
+    if (given == null || family.$1.isEmpty != given.$1.isEmpty) return null;
+    fields['representative_family_name'] = family.$1;
+    fields['representative_given_name'] = given.$1;
+    return given.$2;
+  }
+
   /// 读取有界 UTF-8 文本。名称须符合链端的 128 字节和字符约束。 / Read bounded UTF-8 text and enforce the 128-byte name and character rules.
-  static (String, int)? _readInstitutionName(Uint8List bytes, int offset) {
+  static (String, int)? _readInstitutionName(Uint8List bytes, int offset, {bool allowEmpty = false}) {
     if (offset >= bytes.length) {
       return null;
     }
     final (length, prefix) = _decodeCompactU32(bytes, offset);
     final start = offset + prefix, end = start + length;
-    if (prefix == 0 || length == 0 || length > 128 || end > bytes.length) {
+    if (prefix == 0 || (!allowEmpty && length == 0) || length > 128 || end > bytes.length) {
       return null;
     }
     final text = utf8.decode(bytes.sublist(start, end), allowMalformed: false);

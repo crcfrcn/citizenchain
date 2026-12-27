@@ -474,6 +474,16 @@ impl privateentity::benchmarks::BenchmarkSetup for Runtime {
         registry: &privateentity::benchmarks::Registry<AccountId>, cid: &[u8],
         registration: &entitybase::registration::NewInstitutionRegistration,
     ) -> entitybase::registration::RegistrationPayment {
+        let representative = &registration.representative;
+        let person_cid = identity::CidNumberBound::try_from(representative.person_cid.clone())
+            .expect("benchmark representative CID fits");
+        identity::CandidateIdentityByCid::<Runtime>::mutate(person_cid, |candidate| {
+            let candidate = candidate.as_mut().expect("benchmark representative has a candidate record");
+            candidate.family_name = representative.family_name.clone().try_into()
+                .expect("benchmark representative family name fits");
+            candidate.given_name = representative.given_name.clone().try_into()
+                .expect("benchmark representative given name fits");
+        });
         benchmark_registration_payment(&registry.caller, &registry.cid, &registry.role, cid, registration, true)
     }
 

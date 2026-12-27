@@ -406,9 +406,9 @@
     "for_each_chain_institution_account"
   ],
   "reserveWorkspaces": {
-    "nrc": { "proposalCardClass": "nrc-proposal-card", "provincePicker": false, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 19 } },
-    "prc": { "proposalCardClass": "prc-proposal-card", "provincePicker": true, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 37 } },
-    "prb": { "proposalCardClass": "prb-proposal-card", "provincePicker": true, "roster": { "roleCode": "DIRECTOR", "fixtureSeats": 9 } }
+    "nrc": { "proposalCardClass": "nrc-proposal-card", "proposalCardBackground": "rgb(248, 252, 251)", "provincePicker": false, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 19 } },
+    "prc": { "proposalCardClass": "prc-proposal-card", "proposalCardBackground": "rgb(248, 252, 251)", "provincePicker": true, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 37 } },
+    "prb": { "proposalCardClass": "prb-proposal-card", "proposalCardBackground": "rgb(248, 252, 251)", "provincePicker": true, "roster": { "roleCode": "DIRECTOR", "fixtureSeats": 9 } }
   },
   "uploadRoutes": [
     "/api/onstate/registry/institutions/{cid_number}/docs",

@@ -6,6 +6,29 @@ macro_rules! registry_orgs_tests {
         use sp_core::Pair;
 
         #[test]
+        fn private_registration_names_preserve_only_complete_chain_names() {
+            let surname = "欧阳".as_bytes();
+            let given = "明 安".as_bytes();
+            assert_eq!(
+                registration_names(surname, given, true),
+                (Some("欧阳".into()), Some("明 安".into())),
+            );
+            for (surname, given) in [
+                (surname, &[][..]),
+                (&[][..], given),
+                (&[][..], &[][..]),
+                (&[0xff][..], given),
+                (surname, " 明".as_bytes()),
+            ] {
+                assert_eq!(registration_names(surname, given, true), (None, None));
+            }
+            assert_eq!(
+                registration_names(" 欧阳 ".as_bytes(), b"", false),
+                (Some("欧阳".into()), None),
+            );
+        }
+
+        #[test]
         fn registry_receipt_rejects_a_different_wallet_draft_request_or_expiry() {
             let pair = sp_core::sr25519::Pair::from_seed(&[42; 32]);
             let signer = format!("0x{}", hex::encode(pair.public().0));

@@ -53,6 +53,14 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
+.prc-roster-action { margin-inline-start: auto; flex: none; }
+.prc-roster-action button, .prc-roster-action span {
+  padding: 2px 8px; border-radius: 7px; font: inherit; font-size: 12px; color: #115e59;
+}
+.prc-roster-action button { border: 1px solid #0f766e; background: #fff; cursor: pointer; }
+.prc-roster-action button:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
+.prc-roster-action button:disabled { border-color: #d5e6e3; color: #64748b; cursor: default; }
+.prc-roster-action span { background: #ccfbf1; }
 .prc-roster-fields { display: grid; gap: 3px; margin: 0; }
 .prc-roster-fields > div:not(.prc-roster-pair),
 .prc-roster-pair > div {

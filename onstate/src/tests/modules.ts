@@ -273,7 +273,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   const reserveTabs = ['工作台', '公民付', '账户管理', '任职管理', '岗位管理', '机构信息'];
   const rosterPersonCid = 'CN220-CTZN2-198805200-2026';
   const reserveLayout = JSON.parse(readFileSync(join(onstate, 'src/tests/layout.json'), 'utf8')).reserveWorkspaces as
-    Record<string, { roster: { roleCode: string; fixtureSeats: number } }>;
+    Record<string, { proposalCardBackground: string; roster: { roleCode: string; fixtureSeats: number } }>;
   const reserveActions: Record<string, readonly string[]> = {
     nrc: ['转账', '安全基金转账', '两和基金转账', '决议销毁', '决议发行', '验证密钥', '协议升级'],
     prc: ['转账', '决议销毁', '决议发行', '验证密钥', '协议升级'],
@@ -325,8 +325,14 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   }
   expect(assets.length).toBeGreaterThan(0);
   const sharedModules: Record<string, import('../frontend/modules').LoadedModule> = Object.create(null);
-  const sandbox = createContext({ OnStatePlatform: Object.freeze(sdk), OnStateModules: sharedModules, console, setTimeout, clearTimeout,
-    URL, URLSearchParams, TextEncoder, TextDecoder, AbortController, Headers });
+  let detectSignature: Parameters<typeof sdk.CitizenSignatureModal>[0]['onDetected'] | undefined;
+  const platform = { ...sdk, CitizenSignatureModal(props: Parameters<typeof sdk.CitizenSignatureModal>[0]) {
+    detectSignature = props.onDetected;
+    return React.createElement(sdk.CitizenSignatureModal, props);
+  } };
+  const sandbox = createContext({ OnStatePlatform: Object.freeze(platform), OnStateModules: sharedModules, console,
+    setTimeout, clearTimeout, setInterval, clearInterval, URL, URLSearchParams, TextEncoder, TextDecoder,
+    AbortController, AbortSignal, Headers });
   const dom = { window, document };
   vi.stubGlobal('OnStateModules', sharedModules);
   vi.stubGlobal('window', { location: { href: 'https://onstate.crcfrcn.com/', origin: 'https://onstate.crcfrcn.com' } });
@@ -423,6 +429,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
         }));
         let receiptStatus = 'unknown';
         let proposalReads = 0;
+        let rosterActivated = false;
         let payFallback: 'account' | 'empty' | 'error' = 'account';
         const receiptRequests: string[] = [];
         const optionsReads: string[] = [];
@@ -470,7 +477,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
               accountId: auth.accountId, signature: 'fixture-signature' });
             return new Response(JSON.stringify({ code: 0, data: { txHash: 'fixture-tx' } }));
           }
-          expect(init?.method ?? 'GET').toBe('GET');
+          expect(init?.method ?? 'GET').toBe(url.pathname === governanceBase + '/activation' ? 'POST' : 'GET');
           if (url.pathname === governanceBase + '/options') {
             const kind = url.searchParams.get('kind');
             expect(['issuance', 'upgrade']).toContain(kind);
@@ -486,6 +493,24 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           }
           let data: unknown;
           switch (url.pathname) {
+            case governanceBase + '/activation': {
+              expect(init?.method).toBe('POST');
+              expect(new Headers(init?.headers).has('authorization')).toBe(false);
+              expect(url.searchParams.get('cid')).toBe(auth.institutionCidNumber);
+              const body = JSON.parse(String(init?.body));
+              expect(body.person).toBe(rosterPersonCid);
+              if (body.action === 'begin') {
+                data = { requestId: 'fixture-role-access', requestJson: JSON.stringify({ p: 'QR_V1', k: 1,
+                  i: 'fixture-role-access', e: Math.floor(Date.now() / 1000) + 300,
+                  b: { a: 900, s: 0, u: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA', d: 'b25zdGF0ZQ' } }) };
+              } else {
+                expect(body).toEqual({ action: 'verify', person: rosterPersonCid,
+                  request_id: 'fixture-role-access', response: 'fixture-wallet-proof' });
+                rosterActivated = true;
+                data = { activated: true };
+              }
+              break;
+            }
             case governanceBase + '/public': {
               const view = url.searchParams.get('view');
               const cid = url.searchParams.get('cid');
@@ -506,13 +531,13 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
                 expect([auth.institutionCidNumber, 'other-province']).toContain(cid);
                 expect(new Headers(init?.headers).has('authorization')).toBe(false);
                 const { roleCode, fixtureSeats } = reserveLayout[asset.id].roster;
-                data = { cid, roleCode, seats: fixtureSeats, termRequired: true, balanceUnavailable: false,
+                data = { cid, roleCode, roleActive: true, seats: fixtureSeats, termRequired: true, balanceUnavailable: false,
                   assignments: [{
                     personCid: rosterPersonCid, familyName: cid === 'other-province' ? '另省' : '测试', givenName: '人员',
-                    accountId: citizenPayAccount, balanceFen: '0', assignmentSourceLabel: '创世', termStart: 1, termEnd: 2,
+                    accountId: citizenPayAccount, effective: true, activated: cid === 'other-province' || rosterActivated, balanceFen: '0', assignmentSourceLabel: '创世', termStart: 1, termEnd: 2,
                   }, {
                     personCid: 'CN951-CTZN1-539598435-2026', familyName: '另', givenName: '一位',
-                    accountId: null, balanceFen: null, assignmentSourceLabel: '决议', termStart: 0, termEnd: 0,
+                    accountId: null, effective: false, activated: false, balanceFen: null, assignmentSourceLabel: '决议', termStart: 0, termEnd: 0,
                   }] };
               } else if (view === 'institution') {
                 data = { representative: null, accounts: [{ accountName: '公民付账户', accountId: '机构账户', accountKind: 'pay' }],
@@ -712,6 +737,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(card.textContent).toContain('内部表决');
           expect(card.textContent).toContain('12.34');
           expect(card.textContent).toContain('公开备注');
+          expect(dom.window.getComputedStyle(card).backgroundColor).toBe(reserveLayout[asset.id].proposalCardBackground);
           const panel = container.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
           panel.scrollTop = 46;
           await click('查看提案 本机构提案');
@@ -727,10 +753,14 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(fetcher.mock.calls.map(([path]) => new URL(String(path), 'https://fixture.test').pathname))
             .toEqual(Array(3).fill(governanceBase + '/public'));
           expect(fetcher.mock.calls.every(([, init]) => !new Headers(init?.headers).has('authorization'))).toBe(true);
-          for (const tab of ['公民付', '账户管理', '任职管理', '岗位管理']) {
+          for (const tab of ['公民付', '账户管理', '任职管理', '岗位管理', '机构信息']) {
             await click(tab);
             const publicPanel = container.querySelector('[role="tabpanel"]:not([hidden])')!;
-            expect(publicPanel.querySelector('button')).toBeNull();
+            expect(publicPanel.querySelector('[data-citizen-login-card]')).toBeNull();
+            if (tab === '公民付') expect(publicPanel.querySelector('.ant-descriptions')?.textContent).toContain('机构公民付账户');
+            if (tab === '账户管理') expect(publicPanel.querySelector('table')?.textContent).toContain('账户地址');
+            if (tab === '岗位管理') expect(publicPanel.querySelector('table')?.textContent).toContain('有效任职');
+            if (tab === '机构信息') expect(publicPanel.querySelector('.ant-descriptions')?.textContent).toContain('身份CID号');
             if (tab === '任职管理') {
               const cards = Array.from(publicPanel.querySelectorAll('article'));
               const seats = reserveLayout[asset.id].roster.fixtureSeats;
@@ -746,6 +776,20 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
               expect(cards[1].textContent).toContain('无有效绑定');
               expect(cards[1].textContent).toContain('账户余额—');
               expect(cards.at(-1)?.getAttribute('aria-label')).toBe('第 ' + seats + ' 席 暂无任职');
+              const activation = cards[0].querySelector('button')!;
+              expect(activation.textContent).toBe('激活');
+              expect(activation.disabled).toBe(false);
+              expect(cards[1].querySelector('button')?.disabled).toBe(true);
+              expect(cards.at(-1)?.querySelector('button')).toBeNull();
+              expect(fetcher.mock.calls.some(([path]) => String(path).includes('/activation?'))).toBe(false);
+              await React.act(async () => activation.click());
+              const activationDialog = dom.window.document.querySelector('[role="dialog"]')!;
+              expect(activationDialog, publicPanel.querySelector('[role="alert"]')?.textContent ?? JSON.stringify(fetcher.mock.calls.map(([path]) => String(path)))).not.toBeNull();
+              expect(activationDialog.textContent).toContain('激活 ·');
+              expect(activationDialog.querySelector('[data-citizen-login-card]')).toBeNull();
+              expect(detectSignature).toBeTypeOf('function');
+              await React.act(async () => { await detectSignature?.('fixture-wallet-proof'); });
+              expect(cards[0].textContent).toContain('已激活');
             }
           }
           await click('工作台');
@@ -771,6 +815,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             expect(container.textContent).not.toContain('本机构提案');
             await click('任职管理');
             expect(container.textContent).toContain('另省人员');
+            expect(container.textContent).toContain('已激活');
             expect(container.textContent).not.toContain('测试人员');
             expect(container.querySelectorAll('[role="tabpanel"]:not([hidden]) article')).toHaveLength(reserveLayout[asset.id].roster.fixtureSeats);
           }

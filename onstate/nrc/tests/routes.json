@@ -12,6 +12,18 @@
     "body_limit": 2097152
   },
   {
+    "group": "public",
+    "path": "/api/onstate/nrc/governance/activation",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "governance::activate_role"
+    ],
+    "owner": "nrc",
+    "body_limit": 16384
+  },
+  {
     "group": "institution",
     "path": "/api/onstate/nrc/governance/proposals",
     "methods": [

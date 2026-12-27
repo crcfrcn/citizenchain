@@ -430,34 +430,20 @@ impl<P: Ports> SelfRegistration<'_, P> {
         Ok((kind, person))
     }
 
-    async fn representative_at(&self, at: &Anchor, cid: &str) -> Answer<(Person, Name)> {
-        let (_, person) = self.person_at(at.hash, cid).await?;
-        let name = person.candidate_name.clone()
-            .filter(|name| valid_name(name.family_name.as_bytes()) && valid_name(name.given_name.as_bytes()))
-            .ok_or("该 CID 在链上没有有效姓名，不能担任法定代表人")?;
-        Ok((person, name))
-    }
-
     pub async fn check_trade_name(&self, name: &str) -> Answer<Option<String>> {
         let name = entitybase::institution_name::normalize_trade_name(name.as_bytes())?;
         self.ports.protected_trade_name(self.scope, &name, None).await
     }
 
-    pub async fn registration_person(&self, wallet: &str, representative: bool) -> Answer<PersonChoice> {
+    pub async fn registration_person(&self, wallet: &str) -> Answer<PersonChoice> {
         let anchor = self.ports.finalized_head(self.scope).await?;
         let wallet = self.ports.decode_wallet(wallet.trim())?;
         let cid = self.ports.person_cid_at(self.scope, anchor.hash, wallet)
             .await?.ok_or("钱包未绑定有效公民或居民身份")?;
-        let (person, name) = if representative {
-            let (person, name) = self.representative_at(&anchor, &cid).await?;
-            (person, Some(name))
-        } else {
-            let (_, person) = self.person_at(anchor.hash, &cid).await?;
-            let name = person.candidate_name.clone().filter(|name| {
-                valid_name(name.family_name.as_bytes()) && valid_name(name.given_name.as_bytes())
-            });
-            (person, name)
-        };
+        let (_, person) = self.person_at(anchor.hash, &cid).await?;
+        let name = person.candidate_name.filter(|name| {
+            valid_name(name.family_name.as_bytes()) && valid_name(name.given_name.as_bytes())
+        });
         if !person.wallets.contains(&wallet) {
             return Err("钱包绑定已失效".into());
         }
@@ -530,7 +516,7 @@ impl<P: Ports> SelfRegistration<'_, P> {
 
         let representative_cid = validate_cid_number_format(&draft.representative_cid)
             .map_err(|_| "人员 CID 格式无效")?;
-        let (person, name) = self.representative_at(&anchor, &representative_cid).await?;
+        let (_, person) = self.person_at(anchor.hash, &representative_cid).await?;
         let signer = self.ports.decode_wallet(&draft.signer)?;
         if !person.wallets.contains(&signer) {
             return Err("请选择法定代表人的当前绑定钱包".into());
@@ -550,9 +536,13 @@ impl<P: Ports> SelfRegistration<'_, P> {
             }
             administrators.push(Administrator { cid: cid.into_bytes(), wallet, signature: Default::default() });
         }
+        let (family_name, given_name) = person.candidate_name
+            .filter(|name| valid_name(name.family_name.as_bytes()) && valid_name(name.given_name.as_bytes()))
+            .map(|name| (name.family_name.into_bytes(), name.given_name.into_bytes()))
+            .unwrap_or_default();
         let representative = LegalRepresentative {
-            family_name: name.family_name.into_bytes(),
-            given_name: name.given_name.into_bytes(),
+            family_name,
+            given_name,
             person_cid: representative_cid.as_bytes().to_vec(),
         };
         let recipient = self.ports.registry_pay_account(self.scope, anchor.hash, &registry.cid).await?;
@@ -637,7 +627,7 @@ impl<P: Ports> SelfRegistration<'_, P> {
             return Err("该机构类型须由注册局办理".into());
         }
         let anchor = self.ports.finalized_head(self.scope).await?;
-        let (person, _) = self.representative_at(&anchor, &session.representative_cid).await?;
+        let (_, person) = self.person_at(anchor.hash, &session.representative_cid).await?;
         if !person.wallets.contains(&session.signer) {
             return Err("法定代表人绑定钱包已变更".into());
         }

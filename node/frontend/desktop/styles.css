@@ -3697,7 +3697,7 @@ select option:checked {
 .onstate-modules .onapp-open[data-module="judicial"] .onapp-icon { background: #008255; }
 .onstate-modules .onapp-open[data-module="citizenpay"] .onapp-icon { background: #009688; }
 
-/* 与链上应用的机构图标使用相同内边距，银行图形另外留出 7px。 */
+/* 与链上应用使用相同底板；银行和储委会图形额外留白。 */
 .onstate-module-mark {
   width: calc(100% - 8px);
   height: calc(100% - 8px);
@@ -3709,10 +3709,9 @@ select option:checked {
   height: 36px;
 }
 
-.onstate-reserve-bank-icon,
-.onstate-courtyard-icon {
-  transform: scaleX(0.833333);
-}
+/* 两个 SVG 的可见白色描边分别对齐司法院约 34px 的图案宽度。 */
+.onstate-reserve-bank-icon { transform: scaleX(0.95); }
+.onstate-courtyard-icon { transform: scaleX(0.975); }
 
 svg.onstate-module-mark {
   fill: none;

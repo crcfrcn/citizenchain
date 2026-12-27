@@ -555,7 +555,7 @@ interface FormValues {
 }
 
 type RegistrationRole = '法定代表人' | '系统管理员' | '账户管理员';
-type RegistrationCard = { id: number; role: RegistrationRole; wallet: string; person?: RegistrationPerson; manualName: string };
+type RegistrationCard = { id: number; role: RegistrationRole; wallet: string; person?: RegistrationPerson; manualName?: string };
 const registrationRoles = [
   { role: '法定代表人', minimum: 1 },
   { role: '系统管理员', minimum: 2 },
@@ -564,10 +564,10 @@ const registrationRoles = [
 
 function initialRegistrationCards(): RegistrationCard[] {
   return registrationRoles.flatMap(({ role, minimum }) => Array.from({ length: minimum }, () => role))
-    .map((role, id) => ({ id, role, wallet: '', manualName: '' }));
+    .map((role, id) => ({ id, role, wallet: '' }));
 }
 
-function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, actions, scopeReady }: {
+function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, actions, scopeReady, privateRegistration }: {
   card: RegistrationCard;
   lookupKey: string;
   disabled: boolean;
@@ -575,6 +575,7 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
   onChange(card: RegistrationCard): boolean;
   actions?: ReactNode;
   scopeReady: boolean;
+  privateRegistration: boolean;
 }) {
   const revision = useRef(0);
   const scan = useRef<AbortController | undefined>(undefined);
@@ -584,7 +585,7 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
     scan.current?.abort();
     verifiedScan.current = undefined;
     setError('');
-    onChange({ ...card, wallet, person: undefined, manualName: '' });
+    onChange({ id: card.id, role: card.role, wallet });
   };
   const [error, setError] = useState('');
   const current = useRef({ card, read, onChange });
@@ -604,7 +605,7 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
     try {
       const person = await current.current.read(address, !representative, controller.signal);
       if (version !== revision.current || controller.signal.aborted) return;
-      if (!current.current.onChange({ ...current.current.card, wallet: address, person, manualName: '' })) {
+      if (!current.current.onChange({ id: card.id, role: card.role, wallet: address, person })) {
         setError('该人员已占用本次登记的其他席位');
         return;
       }
@@ -622,7 +623,7 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
       void current.current.read(address, !representative, controller.signal).then(person => {
         if (!controller.signal.aborted && current.current.card.wallet.trim() === address) {
           if (!current.current.onChange({ ...current.current.card, person })) {
-            current.current.onChange({ ...current.current.card, wallet: '', person: undefined, manualName: '' });
+            current.current.onChange({ id: card.id, role: card.role, wallet: '' });
             setError('该人员已占用本次登记的其他席位');
           }
         }
@@ -633,15 +634,17 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
     return () => { clearTimeout(timer); controller.abort(); };
   }, [card.wallet, lookupKey, representative, scopeReady]);
 
-  const chainName = [card.person?.familyName, card.person?.givenName].filter(Boolean).join('');
+  const { familyName, givenName } = card.person ?? {};
+  const chainName = privateRegistration && (!familyName || !givenName) ? '' : [familyName, givenName].join('');
+  const readOnlyName = privateRegistration || representative || !card.person || !!chainName;
   return <Card size="small" style={{ marginBottom: 12 }}>
     <RegistrationSignerFields role={card.role} actions={actions}
       wallet={<div>签名钱包<WalletAddressInput label={card.role + '签名钱包'} value={card.wallet}
         disabled={disabled} onChange={updateWallet} onScan={address => void scanWallet(address)} /></div>}
       cid={<label>身份CID号<Input aria-label={card.role + '身份CID号'} readOnly value={card.person?.cidNumber ?? ''} /></label>}
       name={<label>姓名<Input aria-label={card.role + '姓名'} disabled={disabled}
-        readOnly={representative || !card.person || !!chainName} value={chainName || card.manualName}
-        onChange={event => onChange({ ...card, manualName: event.target.value })} /></label>} />
+        readOnly={readOnlyName} value={privateRegistration ? chainName : chainName || card.manualName || ''}
+        onChange={readOnlyName ? undefined : event => onChange({ ...card, manualName: event.target.value })} /></label>} />
     {error && <Alert type="error" message={error} />}
   </Card>;
 }
@@ -1669,6 +1672,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
           return <section key={role} aria-label={role} style={{ marginTop: 16 }}>
             {minimum > 1 && <Typography.Title level={5}>{role}（至少 {minimum} 名）</Typography.Title>}
             {cards.map(card => <RegistrationWalletCard key={card.id} card={card}
+              privateRegistration={usesTradeName}
               lookupKey={lookupKey} disabled={submitting} read={readRegistrationWallet}
               onChange={changeRegistrationCard} scopeReady={registrationScopeReady} actions={<>
                 <RegistrationSignButton disabled={!card.person || !registrationScopeReady || generatingApproval || submitting || Boolean(approvalResponses[card.id])}
@@ -1682,7 +1686,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
               </>}/>)}
             {minimum > 1 && <Button disabled={submitting} onClick={() => {
               invalidateApprovals();
-              setRegistrationCards(rows => [...rows, { id: nextRegistrationCard.current++, role, wallet: '', manualName: '' }]);
+              setRegistrationCards(rows => [...rows, { id: nextRegistrationCard.current++, role, wallet: '' }]);
             }}>添加{role}</Button>}
           </section>;
         })}

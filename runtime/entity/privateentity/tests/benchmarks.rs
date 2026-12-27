@@ -557,14 +557,14 @@ mod benchmarks {
         let (registry, cid, fixture) = direct_registration_fixture::<T>(T::self_registration_registry(), false, true);
         let person = voteengine::CidNumber::try_from(fixture.representative.person_cid).unwrap();
         let who = T::CitizenIdentityReader::person_account(&person).unwrap();
-        let name = |text: &[u8]| AccountNameOf::<T>::try_from(text.to_vec()).unwrap();
         let mut registration: RegistrationOf<T> = Registration {
             trade_name: fixture.trade_name,
             recipient: T::registration_recipient(&registry.cid),
             names: fixture.names.map(|value| value.try_into().unwrap()),
             parent_cid: None,
             representative: entitybase::LegalRepresentative {
-                family_name: name(b"benchmark"), given_name: name(b"citizen"),
+                family_name: fixture.representative.family_name.try_into().unwrap(),
+                given_name: fixture.representative.given_name.try_into().unwrap(),
                 person_cid: person.to_vec().try_into().unwrap(),
             },
             expires_at: <T::TimeProvider as UnixTime>::now().as_secs() + 100,

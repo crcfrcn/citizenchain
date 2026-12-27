@@ -155,9 +155,9 @@ impl<T: Config> Pallet<T> {
             Error::<T>::InvalidAssignmentPerson
         );
         ensure!(
-            entitybase::valid_legal_representative_name(&representative.family_name)
-                && entitybase::valid_legal_representative_name(&representative.given_name)
-                && T::SelfRegistrationIdentity::eligible_name(&representative),
+            entitybase::registration::valid_representative_names(
+                &representative.family_name, &representative.given_name, true,
+            ) && T::SelfRegistrationIdentity::eligible_name(&representative),
             Error::<T>::InvalidAssignmentPerson
         );
         ensure!(

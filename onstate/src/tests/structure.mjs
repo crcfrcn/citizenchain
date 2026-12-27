@@ -506,7 +506,8 @@ test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致
   assert.match(prepare,/\.body_limit\(nodeon::MAX_REQUEST_BYTES\)/u);
   const moduleRoutes=actual.filter(route=>route.owner===owner);
   assert.equal(moduleRoutes.filter(route=>route.group==='institution').length,6);
-  assert.deepEqual(moduleRoutes.filter(route=>route.group==='public').map(route=>route.path),['/api/onstate/'+owner+'/governance/public']);
+  assert.deepEqual(moduleRoutes.filter(route=>route.group==='public').map(route=>route.path),['/api/onstate/'+owner+'/governance/public','/api/onstate/'+owner+'/governance/activation']);
+  assert.deepEqual(moduleRoutes.find(route=>route.path.endsWith('/activation'))?.methods,['post']);
  }
 
  const passkey=readFileSync(join(root,'node/on/src/auth.rs'),'utf8');

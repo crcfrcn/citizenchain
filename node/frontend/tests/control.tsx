@@ -1033,7 +1033,8 @@ it('四个治理模块图形的尺寸符合金标', () => {
   const markSize = '.onstate-module-mark.onstate-reserve-bank-icon,\n.onstate-module-mark.onstate-reserve-committee-icon {';
   expect(onstate.bankMarkSize).toBe(onstate.committeeMarkSize);
   expect(desktopStyles).toContain(markSize + '\n  width: ' + onstate.committeeMarkSize + 'px;\n  height: ' + onstate.committeeMarkSize + 'px;');
-  expect(desktopStyles).toContain('.onstate-reserve-bank-icon,\n.onstate-courtyard-icon {\n  transform: scaleX(' + onstate.horizontalScale + ');');
+  expect(desktopStyles).toContain(`.onstate-reserve-bank-icon { transform: scaleX(${onstate.horizontalScale.prb}); }`);
+  expect(desktopStyles).toContain(`.onstate-courtyard-icon { transform: scaleX(${onstate.horizontalScale.courtyard}); }`);
 });
 
 it('链上中国以白色显示图形和名称，模块底板色符合金标', () => {

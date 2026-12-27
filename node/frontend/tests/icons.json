@@ -30,7 +30,7 @@
     },
     "committeeMarkSize": 36,
     "bankMarkSize": 36,
-    "horizontalScale": 0.833333,
+    "horizontalScale": { "prb": 0.95, "courtyard": 0.975 },
     "courtyard": {
       "asset": "assets/icons/building-prs.svg",
       "iconClass": "onstate-courtyard-icon",

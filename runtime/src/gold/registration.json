@@ -10,7 +10,7 @@
   "bounded_input_repetitions": 10,
   "bounded_input_wasm_sha256": "e995e9fb387fa44955ace40d53befce11eb11a8d910d5b587570b62163958edd",
   "registration_guard_surcharge": {
-    "basis": "Conservative guard budget for candidate and name checks, public registration keys, parent relation, payment proof and atomic settlement; original measured profiles are unchanged",
+    "basis": "Conservative guard budget for candidate and name checks, public registration keys, parent relation, payment proof and atomic settlement. Private direct registration includes one read for the representative's chain name; original measured profiles are unchanged.",
     "publicentity": {
       "ref_time_ps": 1050000000,
       "proof_bytes": 140000,
@@ -20,7 +20,7 @@
     "privateentity": {
       "ref_time_ps": 1100000000,
       "proof_bytes": 160000,
-      "reads": 50,
+      "reads": 51,
       "writes": 17
     }
   },

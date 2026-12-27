@@ -237,22 +237,25 @@ function ProposalFacts({ proposal, summary, onVote }: {
 const workbenchStyles = `
 .prb-proposal-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
 .prb-proposal-card {
-  width: 100%; min-height: 80px; padding: 12px; border: 1px solid #2a4151; border-radius: 8px;
-  background: #182e39; color: #f1f5f9; font: inherit; cursor: pointer; text-align: left;
+  width: 100%; min-height: 80px; padding: 12px; border: 1px solid #d5e6e3; border-radius: 8px;
+  background: #f8fcfb; color: #0f172a; font: inherit; cursor: pointer; text-align: left;
 }
-.prb-proposal-card:hover, .prb-proposal-card:focus-visible { border-color: #2dd4bf; }
+.prb-proposal-card:hover { background: #f0fdfa; border-color: #0d9488; }
+.prb-proposal-card:focus-visible { outline: 2px solid #0f766e; outline-offset: 2px; }
 .prb-proposal-row, .prb-detail-toolbar {
   display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 6px;
 }
 .prb-detail-toolbar { margin-top: 12px; }
-.prb-proposal-row small, .prb-proposal-remark { color: #b8c9d6; }
+.prb-proposal-row small, .prb-proposal-remark { color: #475569; }
 .prb-proposal-remark { display: block; overflow-wrap: anywhere; }
 .prb-proposal-status { padding: 2px 8px; border-radius: 10px; color: #0f5c55; background: #ccfbf1; font-size: 12px; }
-.prb-proposal-status[data-status="0"] { color: #1e40af; background: #dbeafe; }
+.prb-proposal-status[data-status="0"] { color: #115e59; background: #ccfbf1; }
 .prb-proposal-status[data-status="2"] { color: #991b1b; background: #fee2e2; }
 .prb-proposal-status[data-status="4"] { color: #92400e; background: #fef3c7; }
-.prb-proposal-facts { margin: 12px 0; }
-.prb-proposal-facts > div { display: grid; grid-template-columns: minmax(90px, 22%) 1fr; gap: 8px; border-bottom: 1px solid #e2e8f0; padding: 8px 0; }
+.prb-proposal-facts { margin: 12px 0; border: 1px solid #d5e6e3; border-radius: 8px; background: #f8fcfb; }
+.prb-proposal-facts > div { display: grid; grid-template-columns: minmax(90px, 22%) 1fr; gap: 8px; border-bottom: 1px solid #d5e6e3; padding: 8px 12px; }
+.prb-proposal-facts > div:last-child { border-bottom: 0; }
+.prb-proposal-facts dt { color: #475569; }
 .prb-proposal-facts dd { margin: 0; overflow-wrap: anywhere; }
 .prb-vote-tally meter { width: 100%; max-width: 440px; }
 @media (max-width: 600px) { .prb-proposal-grid { grid-template-columns: minmax(0, 1fr); } }

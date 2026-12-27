@@ -3378,9 +3378,23 @@ mod roles {
     pub struct ChainInstitutionDetail {
         block_hash: String,
         block_number: u32,
+        institution: ChainInstitutionDescription,
         representative: Option<GovernanceRepresentative>,
         roles: Vec<ChainInstitutionRole>,
         accounts: Vec<super::accounts::ChainAccountRow>,
+    }
+
+    #[derive(Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct ChainInstitutionDescription {
+        code: Option<&'static str>,
+        province: Option<String>,
+        full_name: String,
+        short_name: String,
+        full_name_zh: String,
+        short_name_zh: String,
+        full_name_en: String,
+        short_name_en: String,
     }
 
     #[derive(Serialize)]
@@ -3399,12 +3413,28 @@ mod roles {
         view: &FinalizedChainView,
     ) -> Result<ChainInstitutionDetail, String> {
         let snapshot = registration_snapshot_at(cid, view).await?;
+        let institution = &snapshot.institution;
+        let province = if institution.institution_code == genesis::cid::code::NRC { None } else {
+            let (province, _) = genesis::cid::number::cid_scope_codes(cid.as_bytes())
+                .map_err(|_| "invalid institution scope")?;
+            Some(crate::cid::china::area_display_names(std::str::from_utf8(&province).map_err(|e| e.to_string())?, None, None).0)
+        };
         let mut governance = snapshot.governance_state(&[])?;
         append_fixed_role_catalog(cid, view, &mut governance).await?;
         let accounts = crate::chain_runtime::institution_accounts_from_snapshot(&snapshot, view).await?;
         Ok(ChainInstitutionDetail {
             block_hash: governance.block_hash,
             block_number: governance.block_number,
+            institution: ChainInstitutionDescription {
+                code: genesis::cid::code::institution_code_text(&institution.institution_code),
+                province,
+                full_name: String::from_utf8_lossy(&institution.full_name).into_owned(),
+                short_name: String::from_utf8_lossy(&institution.short_name).into_owned(),
+                full_name_zh: String::from_utf8_lossy(&institution.full_name_zh).into_owned(),
+                short_name_zh: String::from_utf8_lossy(&institution.short_name_zh).into_owned(),
+                full_name_en: String::from_utf8_lossy(&institution.full_name_en).into_owned(),
+                short_name_en: String::from_utf8_lossy(&institution.short_name_en).into_owned(),
+            },
             representative: governance.representative,
             roles: governance.roles.into_iter().filter(|role| !role.catalog_only).map(|role| ChainInstitutionRole {
                 role_code: role.role_code,

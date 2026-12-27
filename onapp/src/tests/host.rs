@@ -565,16 +565,15 @@ macro_rules! registration_tests {
                 match address {
                     "primary" => Ok(SIGNER),
                     "secondary" => Ok(SECONDARY),
-                    _ => Ok([0; 32]),
+                    _ => Ok(hex::decode(address).ok().and_then(|bytes| bytes.try_into().ok()).unwrap_or_default()),
                 }
             }
             fn encode_wallet(&self, account: &Account) -> Answer<String> {
-                Ok(if account == &SIGNER {
-                    "primary"
-                } else {
-                    "secondary"
-                }
-                .into())
+                Ok(match *account {
+                    SIGNER => "primary".into(),
+                    SECONDARY => "secondary".into(),
+                    _ => hex::encode(account),
+                })
             }
             async fn finalized_head(&self, _: &Scope) -> Answer<Anchor> {
                 Ok(Anchor {
@@ -867,6 +866,87 @@ macro_rules! registration_tests {
         }
 
         #[test]
+        fn private_registration_with_an_unnamed_representative_signs_empty_names() {
+            let (ports, mut draft) = fixture();
+            draft.representative_cid = cid("NATP", "unnamed-representative", &city_area(
+                format!("{}{}", draft.province, draft.city).as_bytes(),
+            ).unwrap());
+            {
+                let mut store = ports.store.lock().unwrap();
+                store.wallet_owners.insert(SECONDARY, draft.representative_cid.clone());
+                store.people.insert(draft.representative_cid.clone(), Person {
+                    active: true,
+                    wallets: vec![SECONDARY],
+                    candidate_name: None,
+                });
+            }
+            let scope = scope();
+            let service = SelfRegistration { ports: &ports, scope: &scope };
+            let person = execute(service.registration_person(&draft.signer)).unwrap();
+            assert_eq!(person.cid, draft.representative_cid);
+            assert!(person.name.is_none());
+            let representative_cid = draft.representative_cid.as_bytes().to_vec();
+            let prepared = execute(service.prepare(request(draft))).unwrap();
+            let stored = execute(service.load(&prepared.request_id)).unwrap();
+            let (action, _, registration) =
+                <([u8; 2], Vec<u8>, Register)>::decode_all(&mut stored.call.as_slice()).unwrap();
+            assert_eq!(action, [31, 7]);
+            assert_eq!(stored.signer, SECONDARY);
+            assert_eq!(registration.representative.person_cid, representative_cid);
+            assert!(registration.representative.family_name.is_empty());
+            assert!(registration.representative.given_name.is_empty());
+        }
+
+        #[test]
+        fn private_registration_person_lookup_and_approvals_follow_each_seat() {
+            let (ports, mut draft) = fixture();
+            let area = city_area(format!("{}{}", draft.province, draft.city).as_bytes()).unwrap();
+            let people: Vec<_> = ["NATP", "NATP", "CTZN", "CTZN", "CTZN", "CTZN"]
+                .into_iter().enumerate().map(|(index, kind)| {
+                    let wallet = [40 + index as u8; 32];
+                    let cid = cid(kind, &format!("registration-person-{index}"), &area);
+                    let mut store = ports.store.lock().unwrap();
+                    store.wallet_owners.insert(wallet, cid.clone());
+                    store.people.insert(cid.clone(), Person {
+                        active: true,
+                        wallets: vec![wallet],
+                        candidate_name: (index == 5).then(|| Name { family_name: "欧阳".into(), given_name: "明 安".into() }),
+                    });
+                    Admin { cid, wallet: hex::encode(wallet) }
+                }).collect();
+            let scope = scope();
+            let service = SelfRegistration { ports: &ports, scope: &scope };
+            for (index, person) in people.iter().enumerate() {
+                draft.representative_cid.clone_from(&person.cid);
+                draft.signer.clone_from(&person.wallet);
+                draft.administrators = [1, 2].iter()
+                    .map(|&seat| people[(index + seat) % people.len()].clone())
+                    .collect();
+                for entry in std::iter::once(person).chain(&draft.administrators) {
+                    let resolved = execute(service.registration_person(&entry.wallet)).unwrap();
+                    assert_eq!(resolved.cid, entry.cid);
+                    assert_eq!(resolved.wallets, vec![entry.wallet.clone()]);
+                    assert_eq!(resolved.name.is_some(), entry.cid == people[5].cid);
+                }
+                let prepared = execute(service.prepare(request(draft.clone()))).unwrap();
+                let stored = execute(service.load(&prepared.request_id)).unwrap();
+                let (action, _, registration) =
+                    <([u8; 2], Vec<u8>, Register)>::decode_all(&mut stored.call.as_slice()).unwrap();
+                assert_eq!(action, [31, 7]);
+                assert_eq!(stored.signer, [40 + index as u8; 32]);
+                let (family, given) = if index == 5 { ("欧阳", "明 安") } else { ("", "") };
+                assert_eq!(registration.representative.family_name, family.as_bytes());
+                assert_eq!(registration.representative.given_name, given.as_bytes());
+                assert_eq!(registration.administrators.len(), draft.administrators.len());
+                for (actual, expected) in registration.administrators.iter().zip(&draft.administrators) {
+                    assert_eq!(actual.cid, expected.cid.as_bytes());
+                    assert_eq!(hex::encode(actual.wallet), expected.wallet);
+                    assert!(!actual.signature.is_empty());
+                }
+            }
+        }
+
+        #[test]
         fn partnership_uses_selected_registry_and_runtime_payload() {
             let (ports, draft) = fixture();
             let scope = scope();
@@ -875,12 +955,12 @@ macro_rules! registration_tests {
                 scope: &scope,
             };
             let registry = execute(service.city_registry(&draft.province, &draft.city)).unwrap();
-            assert!(execute(service.registration_person(&draft.administrators[0].wallet, false))
+            assert!(execute(service.registration_person(&draft.administrators[0].wallet))
                 .unwrap()
                 .name
                 .is_none());
             assert_eq!(
-                execute(service.registration_person(&draft.signer, true))
+                execute(service.registration_person(&draft.signer))
                     .unwrap()
                     .wallets
                     .len(),
@@ -942,10 +1022,9 @@ macro_rules! registration_tests {
             let scope = scope();
             let service = SelfRegistration { ports: &ports, scope: &scope };
             let resident = &draft.administrators[0].wallet;
-            let person = execute(service.registration_person(resident, false)).unwrap();
+            let person = execute(service.registration_person(resident)).unwrap();
             assert!(person.name.is_none());
             assert_eq!(person.wallets, vec!["primary"]);
-            assert!(execute(service.registration_person(resident, true)).is_err());
 
             let less = request(Draft { administrators: draft.administrators[..1].to_vec(), ..draft.clone() });
             assert_eq!(execute(service.prepare(less)).unwrap_err(), "请填写至少2名系统管理员");
