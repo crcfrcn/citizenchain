@@ -23,7 +23,7 @@ members = [
     "node/proposal",
     "node/multisig",
     "node/upgrade",
-    "node/resolutionissue",
+    "node/issuance",
     "node/destroy",
     "node",                                  # 链节点程序 / Chain node program
     "node/grandpa",                           # 本地覆盖的 GRANDPA voter 持久化实现 / Local coverage of GRANDPA voter persistence realization
@@ -31,6 +31,9 @@ members = [
     "onstate/src",           # 链上中国宿主 / OnState host
     "onstate/registry",
     "onstate/courtyard",
+    "onstate/nrc",
+    "onstate/prc",
+    "onstate/prb",
     "onstate/legislation",
     "onapp/private",
     "onapp/offbank",

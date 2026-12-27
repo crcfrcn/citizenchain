@@ -15,5 +15,28 @@
     "mark": "#FFFFFF",
     "asset": "assets/icons/tuyu-mark.png",
     "sourceBackground": "#008255"
-  }
+  },
+  "onstateReserve": [
+    {
+      "id": "nrc",
+      "title": "国家储委会",
+      "asset": "assets/icons/nrc-prc.svg",
+      "iconClass": "onstate-reserve-committee-icon",
+      "sha256": "ac7f5671f8d2cbd6db87969a3a7bb73113998c62804c59857ec00e3dbb6055d6"
+    },
+    {
+      "id": "prc",
+      "title": "省储委会",
+      "asset": "assets/icons/nrc-prc.svg",
+      "iconClass": "onstate-reserve-committee-icon",
+      "sha256": "ac7f5671f8d2cbd6db87969a3a7bb73113998c62804c59857ec00e3dbb6055d6"
+    },
+    {
+      "id": "prb",
+      "title": "省储行",
+      "asset": "assets/icons/prb.svg",
+      "iconClass": "onstate-reserve-bank-icon",
+      "sha256": "7fff079304a36c8c28fe06ad791c8e6df013cd13efab16584e0499a8211ef633"
+    }
+  ]
 }

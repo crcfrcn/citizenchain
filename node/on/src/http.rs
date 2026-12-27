@@ -124,9 +124,6 @@ fn onstate_error_code(status: StatusCode, message: &str) -> &'static str {
         "暂无法读取本机任职，请稍后重试" => "ONSTATE_LOGIN_LOCAL_ROLE_UNAVAILABLE",
         "暂无法读取链上状态，请稍后重试" => "ONSTATE_LOGIN_CHAIN_UNAVAILABLE",
         "chain unreachable" => "ONSTATE_LOGIN_CHAIN_UNREACHABLE",
-        "desktop governance institution is not supported by OnState" => {
-            "ONSTATE_LOGIN_DESKTOP_GOVERNANCE_UNSUPPORTED"
-        }
         "personal multisig is not supported by OnState" => {
             "ONSTATE_LOGIN_PERSONAL_MULTISIG_UNSUPPORTED"
         }

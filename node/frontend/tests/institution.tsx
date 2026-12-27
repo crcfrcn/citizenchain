@@ -1,17 +1,13 @@
 import {DesktopReads, DesktopReadContext} from '../institution/council';
-// 验证机构岗位与升级提案交互、IPC参数及失败重试状态。 / Verify the interaction between the position of the institution and the upgrade proposal, IPC parameters and failure retry status.
+// 验证任职原有展示、钱包激活及公开账户和提案列表。
 
-import { signingQrLifetimeSeconds } from './setup';
 import {beforeEach, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {rolesApi} from '../institution/roles';
-import {TransferProposalDialog} from '../multisig/transfer';
-import {open as pickUpgradeFile} from '@tauri-apps/plugin-dialog';
 const mocks=vi.hoisted(()=>({invoke:vi.fn(),listen:vi.fn(),activationScan:undefined as ((s:string)=>void)|undefined,activationScanError:undefined as ((s:string)=>void)|undefined}));
 vi.mock('../client/tauri',()=>({invoke:mocks.invoke,sanitizeError:String}));
 vi.mock('@tauri-apps/api/event',()=>({listen:mocks.listen}));
-vi.mock('@tauri-apps/plugin-dialog', () => ({ open: vi.fn(async () => '/tmp/fixture-runtime.wasm') }));
 const api=rolesApi as unknown as Record<string,(...args:unknown[])=>Promise<unknown>>;
 beforeEach(()=>{
   mocks.invoke.mockReset();
@@ -134,9 +130,7 @@ it.each([{familyName:'合成',givenName:'人员',name:'合成人员'},{familyNam
 
 vi.mock('../desktop/signing', () => ({
   CitizenSignatureModal:({open,title,onScan,onScanError,onCancel,countdownSeconds,status='ready',statusTitle,error}:{open:boolean;title:string;onScan:(s:string)=>void;onScanError:(s:string)=>void;onCancel:()=>void;countdownSeconds?:number;status?:string;statusTitle?:string;error?:string|null})=>{if(open&&status==='ready'){mocks.activationScan=onScan;mocks.activationScanError=onScanError;}return open?<section role="dialog" aria-label={title}><span>有效时间: {countdownSeconds} 秒</span>{status==='ready'?<button onClick={()=>onScan('模拟签名响应')}>扫描激活响应</button>:<p>{statusTitle}{error}</p>}<button onClick={onCancel}>关闭激活</button></section>:null;},
-  CitizenSignaturePanel: ({ onScan }: { onScan: (result: string) => void }) => (
-    <button type="button" onClick={() => onScan('模拟签名响应')}>扫描签名响应</button>
-  ),
+
 }));
 
 const accountId = (byte: string) => '0x' + byte.repeat(32);
@@ -190,63 +184,31 @@ const mainAccountId = accountId('01');
 const payAccountId = accountId('02');
 const safetyFundAccountId = accountId('03');
 const signerAccountId = accountId('06');
-const receiver = accountIdToCc58(accountId('07'));
-const ethereumReceiver = '0x5aAeb6053F3E94C9b9A09f33669435E7Ef1BeAed';
-const transferCid = 'TEST-TRANSFER-CID';
-const powParams = {
-  paramsVersion: 1, algorithmVersion: 1, targetBlockTimeMs: 1000,
-  adjustmentInterval: 20, maxAdjustUpFactor: 2, maxAdjustDownDivisor: 2,
-};
+const overviewCid = 'TEST-OVERVIEW-CID';
 
-function mockTransferInstitution(orgType: number) {
+function mockInstitutionOverview(orgType: number) {
   mocks.invoke.mockImplementation(async (command: string) => {
     switch (command) {
       case 'get_institution_detail':
         return {
-          cidNumber: transferCid, orgType, fullName: '测试转账机构',
-          mainAccountId, balanceFen: '999999', internalThreshold: 6, jointVoteWeight: 1,
-          nrcAccountId: orgType === 0 ? payAccountId : null,
-          cbAccountId: orgType === 1 ? payAccountId : null,
-          payAccountId: orgType === 2 ? payAccountId : null,
-          fundAccountId: orgType === 0 ? safetyFundAccountId : null,
-          heAccountId: orgType === 0 ? heAccountId : null,
-          roles:[{roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',roleName:'委员',seats:19,active:true,termRequired:false,permissions:[{moduleTag:'rt-upg',actionCode:0,operation:0}],assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x00'}]}, {
-              roleCode:'ACCOUNT_ADMINISTRATOR',roleName:'账户管理员',seats:3,active:true,termRequired:false,permissions:[],
-              assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,
-                assignmentSource:0,assignmentSourceLabel:'机构治理',assignmentSourceRef:'0x00'}],
-          }, {
-            roleCode:'SYSTEM_ADINISTRATOR', roleName:'系统管理员', seats:4, active:true, termRequired:false, permissions:[],
-            assignments:[{personCid:'fixture-person',accountId:signerAccountId,familyName:'合成',givenName:'人员',termStart:0,termEnd:0,effective:true,active:true,assignmentSource:0,assignmentSourceLabel:'机构治理',assignmentSourceRef:'0x00'}],
-          }],
+          cidNumber: overviewCid, orgType, fullName: '测试机构',
+          roles: [{roleCode: orgType === 2 ? 'DIRECTOR' : 'COMMITTEE_MEMBER', seats: 9}],
+          mainAccountId, payAccountId, cbAccountId: payAccountId, nrcAccountId: payAccountId,
+          fundAccountId: safetyFundAccountId, heAccountId, stakeAccountId: accountId('04'),
+          balanceFen: '100000', internalThreshold: 6, jointVoteWeight: 1,
         };
-      case 'get_role_access':return[{cidNumber:transferCid,personCid:'fixture-person',roleCode:orgType===2?'DIRECTOR':'COMMITTEE_MEMBER',accountId:signerAccountId,activatedAtMs:1000}, {cidNumber:transferCid,personCid:'fixture-person',roleCode:'ACCOUNT_ADMINISTRATOR',accountId:signerAccountId,activatedAtMs:1000}, {cidNumber:transferCid,personCid:'fixture-person',roleCode:'SYSTEM_ADINISTRATOR',accountId:signerAccountId,activatedAtMs:1000}];
-      case 'get_institution_proposal_page': return { items: [], hasMore: false };
-      case 'get_grandpa_key_change_status': return { pending: false };
-      case 'get_pow_difficulty_params': return powParams;
-      case 'build_grandpa_key_change_request': return { draftId: 'grandpa-draft', newPublicKey: accountId('08'),
-        signers: [{ role: 'SYSTEM_ADINISTRATOR', person: 'fixture-person', account: signerAccountId }] };
-      case 'build_grandpa_key_approval': return { requestId: 'approval',
-        requestJson: JSON.stringify({ e: Math.floor(Date.now() / 1000) + signingQrLifetimeSeconds }) };
-      case 'accept_grandpa_key_approval': return true;
-      case 'prepare_grandpa_key_submission':
-      case 'build_propose_upgrade_request': {
-        return { requestId: 'governance-request', requestJson: JSON.stringify({ e: Math.floor(Date.now() / 1000) + signingQrLifetimeSeconds }), expectedPayloadHash: 'hash',
-          signNonce: 1, signBlockNumber: 2, newPublicKey: accountId('08') };
-      }
-      case 'submit_grandpa_key_change':
-      case 'submit_propose_upgrade':
-        return { txHash: '0x1234' };
+      case 'get_role_access': return [];
+      case 'get_institution_proposal_page':
+        return { items: [{ proposalId:'7',displayId:'2026000007',kindLabel:'内部投票',status:0,statusLabel:'投票中',
+          announcementEnd:100, card:{actionLabel:'决议销毁',amountFen:'111',remark:null} }], hasMore:false };
+      default: throw new Error(`意外调用 ${command}`);
     }
-    if (command.startsWith('build_multisig_')) {
-      return { requestId: 'request', requestJson: JSON.stringify({e:Math.floor(Date.now()/1000)+signingQrLifetimeSeconds}), expectedPayloadHash: 'hash', signNonce: 1, signBlockNumber: 2 };
-    }
-    if (command.startsWith('submit_multisig_')) return { txHash: '0x1234' };
   });
 }
 
 it('投票说明按金标展示四个投票模块，开头没有列表编号', async () => {
-  mockTransferInstitution(0);
-  render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
+  mockInstitutionOverview(0);
+  render(<InstitutionDetailPage cidNumber={overviewCid} onBack={vi.fn()} />);
   const trigger = await screen.findByRole('button', { name: '投票说明' });
   fireEvent.click(trigger);
   const dialog = await screen.findByRole('dialog', { name: '投票说明' });
@@ -277,8 +239,8 @@ function installDialogMock() {
 
 it.each([0, 1, 2])('机构类型 %s 的账户说明逐字匹配，按机构区分专用账户并支持点外部关闭', async (orgType) => {
   const restoreDialog = installDialogMock();
-  mockTransferInstitution(orgType);
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
+  mockInstitutionOverview(orgType);
+  const view = render(<InstitutionDetailPage cidNumber={overviewCid} onBack={vi.fn()} />);
   try {
     const accounts = await screen.findByRole('region', {name:'账户列表'});
     const trigger = within(accounts).getByRole('button', {name:'机构账户说明'});
@@ -311,385 +273,19 @@ it.each([0, 1, 2])('机构类型 %s 的账户说明逐字匹配，按机构区�
   }
 });
 
-const transferCases = [
-  { button: '转账', title: '发起转账提案', orgType: 2, source: mainAccountId, call: 'transfer' },
-  { button: '两和基金转账', title: '两和基金转账提案', orgType: 0, source: heAccountId, call: 'transfer' },
-  { button: '安全基金转账', title: '安全基金转账提案', orgType: 0, source: safetyFundAccountId, call: 'safety_fund' },
-].flatMap((testCase) => {
-  const addresses = [
-      { addressKind: 'CC58', recipient: receiver },
-      { addressKind: '32 字节原生账户', recipient: accountId('07') },
-      { addressKind: '以太坊', recipient: ethereumReceiver },
-    ];
-  return addresses.map((address) => ({ ...testCase, ...address }));
-});
-
-it.each([
-  ['发起转账提案', '转账提案说明', '账户管理员扫码发起付款并完成第一份签名。'],
-  ['安全基金转账提案', '安全基金转账提案说明', '从国家储委会安全基金账户付款，由本机构账户管理员逐笔签名。'],
-  ['两和基金转账提案', '两和基金转账提案说明', '从国家储委会两和基金账户付款，由本机构账户管理员逐笔签名。'],
-  ['验证密钥', '验证密钥说明', '正常更换由有权限的委员发起，同时验证旧、新密钥的签名证明，无须内部投票。'],
-  ['协议升级', '协议升级提案说明', '用于更新全链公民协议，即公民链Runtime运行时协议。'],
-  ['决议发行提案', '决议发行提案说明', '收款账户须与链上允许的省储委会账户集合一致，各项分配金额合计必须等于发行总额。'],
-  ['决议销毁提案', '决议销毁提案说明', '销毁金额从指定的本机构账户中扣除并减少全链发行总量，销毁后不可恢复。'],
-])('%s 共用标题右侧说明，关闭说明保留原表单且不发起签名', (title, helpTitle, content) => {
-  const restoreDialog = installDialogMock();
-  const cancel = vi.fn();
-  const sign = vi.fn();
-  const view = render(
-    <TransferProposalDialog title={title} institutionName="测试机构" step="form"
-      generating={false} signDisabled={false} onCancel={cancel} onSign={sign} onComplete={vi.fn()}>
-      <input aria-label="保留输入" defaultValue="尚未提交的内容" />
-    </TransferProposalDialog>,
-  );
-  try {
-    const parent = screen.getByRole('dialog', {name:title});
-    const trigger = within(parent).getByRole('button', {name:helpTitle});
-    expect(trigger.textContent).toBe('说明');
-    expect(trigger.closest('.institution-proposal-title')?.querySelector('h2')?.textContent).toBe(title);
-    fireEvent.click(trigger);
-    const help = screen.getByRole('dialog', {name:helpTitle});
-    expect(within(help).getByRole('heading', {name:helpTitle})).toBeTruthy();
-    expect(within(help).getByText(content)).toBeTruthy();
-    expect(within(help).getAllByRole('listitem').length).toBeGreaterThanOrEqual(4);
-    expect(help.parentElement).toBe(document.body);
-    fireEvent.click(help.querySelector('.metric-help-content')!);
-    expect(screen.getByRole('dialog', {name:helpTitle})).toBe(help);
-    fireEvent.click(help);
-    expect(screen.queryByRole('dialog', {name:helpTitle})).toBeNull();
-    expect(screen.getByRole('dialog', {name:title})).toBe(parent);
-    expect((within(parent).getByLabelText('保留输入') as HTMLInputElement).value).toBe('尚未提交的内容');
-    fireEvent.click(trigger);
-    fireEvent(screen.getByRole('dialog', {name:helpTitle}), new Event('cancel', {cancelable:true}));
-    expect(screen.queryByRole('dialog', {name:helpTitle})).toBeNull();
-    expect(screen.getByRole('dialog', {name:title})).toBe(parent);
-    expect(cancel).not.toHaveBeenCalled();
-    expect(sign).not.toHaveBeenCalled();
-    expect(mocks.invoke).not.toHaveBeenCalled();
-  } finally {
-    view.unmount();
-    restoreDialog();
-  }
-});
-
-it('协议升级提案说明逐字采用确认文案', () => {
-  const restoreDialog = installDialogMock();
-  const view = render(<TransferProposalDialog title="协议升级" institutionName="测试机构" step="form"
-    generating={false} signDisabled={false} onCancel={vi.fn()} onSign={vi.fn()} onComplete={vi.fn()}>
-    <p>表单</p>
-  </TransferProposalDialog>);
-  try {
-    fireEvent.click(screen.getByRole('button', {name:'协议升级提案说明'}));
-    const help = screen.getByRole('dialog', {name:'协议升级提案说明'});
-    expect(within(help).getAllByRole('listitem').map(item => item.textContent)).toEqual([
-      '用于更新全链公民协议，即公民链Runtime运行时协议。',
-      '由具有相应权限的国家储委会或省储委会管理员发起，提交升级理由、Runtime WASM文件等参数。',
-      '提案进入全体治理机构的联合投票，符合转入条件时进入联合公投。',
-      '投票通过后由链上执行升级，配套参数按链上规定生效；执行是否成功以链上结果为准。',
-      '新版公民协议须遵守节点程序的宪法守卫和节点守卫，否则节点将拒绝新版公民协议。',
-    ]);
-  } finally {
-    view.unmount();
-    restoreDialog();
-  }
-});
-
-it.each(transferCases)('$button 在原机构详情上方弹出，使用 $addressKind 收款地址签名和提交', async ({ button, title, orgType, source, call, recipient }) => {
-  const restoreDialog = installDialogMock();
-  mockTransferInstitution(orgType);
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
-  try {
-    const trigger = await screen.findByRole('button', { name: button });
-    fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: title });
-    const panel = within(dialog);
-    expect(screen.getByRole('heading', { name: '提案列表' })).toBeTruthy();
-    expect((panel.getByLabelText(/^转出地址/) as HTMLInputElement).value).toBe(accountIdToCc58(source));
-    const footer = dialog.querySelector('footer')!;
-    expect(within(footer).getAllByRole('button').map(control => control.textContent)).toEqual(['取消', '签名']);
-    fireEvent.click(dialog);
-    expect(screen.getByRole('dialog', { name: title })).toBe(dialog);
-    fireEvent.click(panel.getByRole('button', { name: '取消' }));
-    expect(screen.queryByRole('dialog', { name: title })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
-    expect(mocks.invoke.mock.calls.some(([name]) => name.startsWith('build_multisig_'))).toBe(false);
-
-    fireEvent.click(trigger);
-    const signingDialog = screen.getByRole('dialog', { name: title });
-    const signingPanel = within(signingDialog);
-    const role = 'ACCOUNT_ADMINISTRATOR';
-    expect(signingPanel.queryByLabelText('提案发起岗位码')).toBeNull();
-    fireEvent.change(signingPanel.getByLabelText(/金额/), { target: { value: '10.00' } });
-    fireEvent.change(signingPanel.getByLabelText('收款地址'), { target: { value: recipient } });
-    fireEvent.click(signingPanel.getByRole('button', { name: '签名' }));
-    const scanner = await signingPanel.findByRole('button', { name: '扫描签名响应' });
-    expect(screen.getByRole('dialog', { name: title })).toBe(signingDialog);
-    const requestArgs = {
-      actorCidNumber: transferCid, proposerRoleCode: role, institutionAccountId: source, amountYuan: 10,
-      beneficiaryCc58Address: recipient, remark: '',
-    };
-    expect(mocks.invoke).toHaveBeenCalledWith(`build_multisig_${call}_request`, { signerPublicKey: signerAccountId, ...requestArgs });
-    fireEvent.click(scanner);
-    fireEvent.click(await signingPanel.findByRole('button', { name: '完成' }));
-    expect(mocks.invoke).toHaveBeenCalledWith(`submit_multisig_${call}`, {
-      ...requestArgs, expectedPublicKey: signerAccountId, requestId: 'request', expectedPayloadHash: 'hash',
-      signNonce: 1, signBlockNumber: 2, responseJson: '模拟签名响应',
-    });
-    expect(screen.queryByRole('dialog', { name: title })).toBeNull();
-    expect(mocks.invoke.mock.calls.filter(([name]) => name === 'get_institution_proposal_page')).toHaveLength(2);
-  } finally {
-    view.unmount();
-    restoreDialog();
-  }
-});
-
-it.each([
-  { title: '验证密钥', orgType: 1, build: 'build_grandpa_key_change_request', submit: 'submit_grandpa_key_change' },
-  { title: '协议升级', orgType: 0, build: 'build_propose_upgrade_request', submit: 'submit_propose_upgrade' },
-])('$title 保留机构详情并在同一弹窗完成签名和刷新', async ({ title, orgType, build, submit }) => {
-  const restoreDialog = installDialogMock();
-  mockTransferInstitution(orgType);
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
-  try {
-    const trigger = await screen.findByRole('button', { name: title });
-    const overview = screen.getByRole('heading', { name: '提案列表' });
-    fireEvent.click(trigger);
-    const initialDialog = screen.getByRole('dialog', { name: title });
-    fireEvent.click(initialDialog);
-    expect(screen.getByRole('dialog', { name: title })).toBe(initialDialog);
-    fireEvent.click(within(initialDialog).getByRole('button', { name: '取消' }));
-    expect(screen.queryByRole('dialog', { name: title })).toBeNull();
-    await waitFor(() => expect(document.activeElement).toBe(trigger));
-    expect(mocks.invoke.mock.calls.some(([command]) => command === build)).toBe(false);
-
-    fireEvent.click(trigger);
-    const dialog = screen.getByRole('dialog', { name: title });
-    const panel = within(dialog);
-    if (title === '验证密钥') {
-      fireEvent.change(panel.getByLabelText('本机解锁密码'), { target: { value: 'fixture-password' } });
-    } else {
-      fireEvent.change(panel.getByLabelText('升级理由'), { target: { value: '测试升级理由' } });
-      fireEvent.click(panel.getByRole('button', { name: '选择文件' }));
-      await panel.findByText('fixture-runtime.wasm');
-    }
-    fireEvent.click(panel.getByRole('button', { name: '签名' }));
-    if (title === '验证密钥') {
-      fireEvent.click(await panel.findByRole('button', { name: /收签/ }));
-      fireEvent.click(await panel.findByRole('button', { name: '扫描签名响应' }));
-      await panel.findByRole('button', { name: /已签署/ });
-      fireEvent.click(panel.getByRole('button', { name: '签名' }));
-    }
-    fireEvent.click(await panel.findByRole('button', { name: '扫描签名响应' }));
-    expect(screen.getByRole('dialog', { name: title })).toBe(dialog);
-    expect(mocks.invoke).toHaveBeenCalledWith(build, expect.objectContaining({
-      actorCidNumber: transferCid, signerPublicKey: signerAccountId,
-    }));
-    expect(mocks.invoke).toHaveBeenCalledWith(submit, expect.objectContaining({
-      requestId: 'governance-request', expectedPublicKey: signerAccountId, responseJson: '模拟签名响应',
-    }));
-    fireEvent.click(await panel.findByRole('button', { name: '完成' }));
-    expect(screen.queryByRole('dialog', { name: title })).toBeNull();
-    expect(screen.getByRole('heading', { name: '提案列表' })).toBe(overview);
-    expect(mocks.invoke.mock.calls.filter(([command]) => command === 'get_institution_proposal_page')).toHaveLength(2);
-  } finally {
-    view.unmount();
-    restoreDialog();
-  }
-});
-
-it.each([false, true])('协议升级高级设置默认收起，编辑再收起=%s 时构建和提交保留完整PoW参数', async (editParameters) => {
-  const restoreDialog = installDialogMock();
-  mockTransferInstitution(0);
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
-  try {
-    fireEvent.click(await screen.findByRole('button', {name:'协议升级'}));
-    const dialog = screen.getByRole('dialog', {name:'协议升级'});
-    const panel = within(dialog);
-    const advanced = await panel.findByRole('button', {name:'高级设置'});
-    expect(panel.getByText('设置 PoW 参数')).toBeTruthy();
-    expect(panel.queryByText('PoW 参数（与 runtime code 一起进入联合投票）')).toBeNull();
-    expect(advanced.getAttribute('aria-expanded')).toBe('false');
-    expect(panel.queryAllByRole('spinbutton')).toHaveLength(0);
-    const expectedParams = editParameters
-      ? {...powParams, paramsVersion:2, targetBlockTimeMs:2000}
-      : powParams;
-    if (editParameters) {
-      fireEvent.click(advanced);
-      expect(advanced.getAttribute('aria-expanded')).toBe('true');
-      expect(panel.getAllByRole('spinbutton')).toHaveLength(6);
-      fireEvent.change(panel.getByRole('spinbutton', {name:'参数版本'}), {target:{value:'2'}});
-      fireEvent.change(panel.getByRole('spinbutton', {name:'平均目标时间（毫秒）'}), {target:{value:'2000'}});
-      fireEvent.click(advanced);
-      expect(panel.queryAllByRole('spinbutton')).toHaveLength(0);
-      expect(advanced.getAttribute('aria-expanded')).toBe('false');
-      fireEvent.click(advanced);
-      expect(panel.getByRole('spinbutton', {name:'参数版本'})).toHaveProperty('value', '2');
-      expect(panel.getByRole('spinbutton', {name:'平均目标时间（毫秒）'})).toHaveProperty('value', '2000');
-      fireEvent.click(advanced);
-    }
-    expect(mocks.invoke.mock.calls.filter(([command]) => command === 'get_pow_difficulty_params')).toHaveLength(1);
-    fireEvent.change(panel.getByLabelText('升级理由'), {target:{value:'折叠参数回归'}});
-    fireEvent.click(panel.getByRole('button', {name:'选择文件'}));
-    await panel.findByText('fixture-runtime.wasm');
-    fireEvent.click(panel.getByRole('button', {name:'签名'}));
-    fireEvent.click(await panel.findByRole('button', {name:'扫描签名响应'}));
-    await panel.findByRole('button', {name:'完成'});
-    expect(panel.getByText('升级提案交易已提交')).toBeTruthy();
-    expect(panel.getByText('等待链上确认，最终确认后可在提案列表查看。')).toBeTruthy();
-    expect(panel.queryByText('提案已进入联合投票阶段。')).toBeNull();
-    for (const command of ['build_propose_upgrade_request', 'submit_propose_upgrade']) {
-      expect(mocks.invoke).toHaveBeenCalledWith(command, expect.objectContaining({
-        powParams:expectedParams, actorCidNumber:transferCid,
-      }));
-    }
-    expect(panel.queryAllByRole('spinbutton')).toHaveLength(0);
-  } finally {
-    view.unmount();
-    restoreDialog();
-  }
-});
-
-it('协议升级理由和路径的首尾空白在构建与提交时保持相同规范化', async () => {
-  const restoreDialog = installDialogMock();
-  mockTransferInstitution(0);
-  vi.mocked(pickUpgradeFile).mockResolvedValueOnce('  /tmp/fixture-runtime.wasm  ');
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
-  try {
-    fireEvent.click(await screen.findByRole('button', {name:'协议升级'}));
-    const panel = within(screen.getByRole('dialog', {name:'协议升级'}));
-    await panel.findByRole('button', {name:'高级设置'});
-    fireEvent.change(panel.getByLabelText('升级理由'), {target:{value:' \n 升级说明 \t'}});
-    fireEvent.click(panel.getByRole('button', {name:'选择文件'}));
-    await panel.findByText('fixture-runtime.wasm');
-    fireEvent.click(panel.getByRole('button', {name:'签名'}));
-    fireEvent.click(await panel.findByRole('button', {name:'扫描签名响应'}));
-    await panel.findByRole('button', {name:'完成'});
-    for (const command of ['build_propose_upgrade_request', 'submit_propose_upgrade']) {
-      expect(mocks.invoke).toHaveBeenCalledWith(command, expect.objectContaining({
-        reason:'升级说明', wasmPath:'/tmp/fixture-runtime.wasm', powParams,
-      }));
-    }
-  } finally {
-    view.unmount();
-    restoreDialog();
-  }
-});
-
-it.each([
-  {reason:'中'.repeat(341) + 'a', bytes:1024, allowed:true},
-  {reason:'中'.repeat(342), bytes:1026, allowed:false},
-])('协议升级理由按UTF8的 $bytes 字节边界在扫码前校验', async ({reason, bytes, allowed}) => {
-  const restoreDialog = installDialogMock();
-  mockTransferInstitution(0);
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
-  try {
-    fireEvent.click(await screen.findByRole('button', {name:'协议升级'}));
-    const panel = within(screen.getByRole('dialog', {name:'协议升级'}));
-    await panel.findByRole('button', {name:'高级设置'});
-    fireEvent.change(panel.getByLabelText('升级理由'), {target:{value:reason}});
-    fireEvent.click(panel.getByRole('button', {name:'选择文件'}));
-    await panel.findByText('fixture-runtime.wasm');
-    fireEvent.click(panel.getByRole('button', {name:'签名'}));
-    if (allowed) {
-      await panel.findByRole('button', {name:'扫描签名响应'});
-      expect(mocks.invoke).toHaveBeenCalledWith('build_propose_upgrade_request', expect.objectContaining({reason}));
-    } else {
-      expect((await panel.findByRole('alert')).textContent).toContain(`当前 ${bytes} 字节`);
-      expect(mocks.invoke.mock.calls.some(([command]) => command === 'build_propose_upgrade_request')).toBe(false);
-      expect(panel.queryByRole('button', {name:'扫描签名响应'})).toBeNull();
-    }
-  } finally {
-    view.unmount();
-    restoreDialog();
-  }
-});
-
-it.each(['0', '1.5', '4294967296'])('协议升级在扫码前拒绝无效PoW整数 %s', async (value) => {
-  const restoreDialog = installDialogMock();
-  mockTransferInstitution(0);
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
-  try {
-    fireEvent.click(await screen.findByRole('button', {name:'协议升级'}));
-    const panel = within(screen.getByRole('dialog', {name:'协议升级'}));
-    fireEvent.click(await panel.findByRole('button', {name:'高级设置'}));
-    fireEvent.change(panel.getByRole('spinbutton', {name:'参数版本'}), {target:{value}});
-    fireEvent.change(panel.getByLabelText('升级理由'), {target:{value:'参数校验'}});
-    fireEvent.click(panel.getByRole('button', {name:'选择文件'}));
-    await panel.findByText('fixture-runtime.wasm');
-    fireEvent.click(panel.getByRole('button', {name:'签名'}));
-    expect((await panel.findByRole('alert')).textContent).toContain('PoW 参数');
-    expect(mocks.invoke.mock.calls.some(([command]) => command === 'build_propose_upgrade_request')).toBe(false);
-  } finally {
-    view.unmount();
-    restoreDialog();
-  }
-});
-
-it('协议升级读取参数失败后可就地重试，保留理由、文件与管理员', async () => {
-  const restoreDialog = installDialogMock();
-  mockTransferInstitution(0);
-  const original = mocks.invoke.getMockImplementation()!;
-  let reads = 0;
-  mocks.invoke.mockImplementation(async (command: string, ...args: unknown[]) => {
-    if (command === 'get_pow_difficulty_params' && reads++ === 0) throw new Error('参数暂时读取失败');
-    return original(command, ...args);
-  });
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
-  try {
-    fireEvent.click(await screen.findByRole('button', {name:'协议升级'}));
-    const dialog = screen.getByRole('dialog', {name:'协议升级'});
-    const panel = within(dialog);
-    const retry = await panel.findByRole('button', {name:'重试读取'});
-    fireEvent.change(panel.getByLabelText('升级理由'), {target:{value:'保留的升级理由'}});
-    fireEvent.click(panel.getByRole('button', {name:'选择文件'}));
-    await panel.findByText('fixture-runtime.wasm');
-    expect(panel.getByRole('button', {name:'签名'})).toHaveProperty('disabled', true);
-    fireEvent.click(retry);
-    await panel.findByRole('button', {name:'高级设置'});
-    expect(panel.getByLabelText('升级理由')).toHaveProperty('value', '保留的升级理由');
-    expect(panel.getByText('fixture-runtime.wasm')).toBeTruthy();
-    expect(panel.getByRole('combobox', {name:'发起岗位人员'})).toHaveProperty('value', signerAccountId);
-    expect(panel.queryByRole('button', {name:'重试读取'})).toBeNull();
-    expect(reads).toBe(2);
-    fireEvent.click(panel.getByRole('button', {name:'签名'}));
-    await panel.findByRole('button', {name:'扫描签名响应'});
-    expect(mocks.invoke).toHaveBeenCalledWith('build_propose_upgrade_request', expect.objectContaining({
-      reason:'保留的升级理由', powParams,
-    }));
-  } finally {
-    view.unmount();
-    restoreDialog();
-  }
-});
-
-it('协议升级的节点预检拒绝在二维码生成前展示，重试保留原输入', async () => {
-  const restoreDialog = installDialogMock();
-  mockTransferInstitution(0);
-  const original = mocks.invoke.getMockImplementation()!;
-  mocks.invoke.mockImplementation(async (command: string, ...args: unknown[]) => {
-    if (command === 'build_propose_upgrade_request') throw new Error('当前 Runtime 不支持该 PoW 算法版本');
-    return original(command, ...args);
-  });
-  const view = render(<InstitutionDetailPage cidNumber={transferCid} onBack={vi.fn()} />);
-  try {
-    fireEvent.click(await screen.findByRole('button', {name:'协议升级'}));
-    const panel = within(screen.getByRole('dialog', {name:'协议升级'}));
-    fireEvent.click(await panel.findByRole('button', {name:'高级设置'}));
-    fireEvent.change(panel.getByRole('spinbutton', {name:'算法版本'}), {target:{value:'2'}});
-    fireEvent.change(panel.getByLabelText('升级理由'), {target:{value:'保留待修正参数'}});
-    fireEvent.click(panel.getByRole('button', {name:'选择文件'}));
-    await panel.findByText('fixture-runtime.wasm');
-    fireEvent.click(panel.getByRole('button', {name:'签名'}));
-    await panel.findByText(/当前 Runtime 不支持该 PoW 算法版本/);
-    expect(panel.queryByRole('button', {name:'扫描签名响应'})).toBeNull();
-    expect(mocks.invoke.mock.calls.some(([command]) => command === 'submit_propose_upgrade')).toBe(false);
-    fireEvent.click(panel.getByRole('button', {name:'重试'}));
-    expect(panel.getByLabelText('升级理由')).toHaveProperty('value', '保留待修正参数');
-    expect(panel.getByRole('spinbutton', {name:'算法版本'})).toHaveProperty('value', '2');
-    expect(panel.getByText('fixture-runtime.wasm')).toBeTruthy();
-  } finally {
-    view.unmount();
-    restoreDialog();
+it.each([0, 1, 2])('机构类型 %i 无激活钱包也能打开公开提案，保留对应任职入口', async orgType => {
+  mockInstitutionOverview(orgType);
+  const openProposal = vi.fn();
+  const openAssignments = vi.fn();
+  render(<InstitutionDetailPage cidNumber={overviewCid} onBack={vi.fn()}
+    onSelectProposal={openProposal} onOpenAssignments={openAssignments} />);
+  fireEvent.click(await screen.findByRole('button', {name: /2026000007/}));
+  expect(openProposal).toHaveBeenCalledExactlyOnceWith('7');
+  const office = orgType === 2 ? '董事' : '委员';
+  fireEvent.click(screen.getByRole('button', {name: new RegExp(office)}));
+  expect(openAssignments).toHaveBeenCalledExactlyOnceWith(overviewCid, orgType);
+  for (const name of ['转账', '安全基金转账', '两和基金转账', '决议销毁', '决议发行', '验证密钥', '协议升级']) {
+    expect(screen.queryByRole('button', {name})).toBeNull();
   }
 });
 

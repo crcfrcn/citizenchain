@@ -978,6 +978,17 @@ pub mod chain_runtime {
     }
     impl ActiveMembership {
         pub(crate) fn permits_module(&self, catalog: &crate::modules::ModuleCatalog, module: Option<&str>) -> bool {
+            use genesis::cid::code::{NRC, PRB, PRC};
+
+            // 储委会、储行的类型声明决定入口，登录实例还须匹配受保护的机构 CID。
+            if matches!(self.institution_code, NRC | PRC | PRB)
+                && entitybase::institution::fixed_institution_by_identity(
+                    self.institution_code,
+                    self.cid_number.as_bytes(),
+                ).is_none()
+            {
+                return false;
+            }
             module.is_none_or(|id| {
                 !id.is_empty() && self.owner == EntityPallet::Public
                     && catalog.workspace_ids(&institution_code_label(&self.institution_code)).iter().any(|item| item == id)
@@ -1694,6 +1705,8 @@ pub mod chain_runtime {
         pub signed: u32,
         pub required: u32,
         pub can_sign: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        pub sign_disabled_reason: Option<&'static str>,
     }
     #[derive(Debug, Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -1836,6 +1849,42 @@ pub mod chain_runtime {
         bool::decode_all(&mut raw.as_slice()).map_err(|e| e.to_string())
     }
 
+    fn reserve_payment_denial(payment: &entitybase::payment::InstitutionPayment<runtime::AccountId>) -> Option<&'static str> {
+        use entitybase::payment::InstitutionPaymentKind;
+        use genesis::cid::country::country_cb::{COUNTRY_CB, SAFETY_FUND_ACCOUNT};
+        match payment.kind {
+            InstitutionPaymentKind::Native => None,
+            InstitutionPaymentKind::SafetyFund if payment.institution.as_slice() == COUNTRY_CB[0].cid_number.as_bytes()
+                && payment.source == runtime::AccountId::new(SAFETY_FUND_ACCOUNT) => None,
+            InstitutionPaymentKind::SafetyFund => Some("安全基金原账源与当前协议不符"),
+            _ => Some("此款项使用独立业务入口"),
+        }
+    }
+
+    pub(crate) async fn can_sign_reserve_payment(
+        view: &FinalizedChainView, cid: &str, id: u128, wallet: [u8; 32], person: &str,
+    ) -> Result<bool, String> {
+        let Some(row) = institution_payment(view, cid, id).await? else { return Ok(false) };
+        reserve_signable(view, cid, id, &row, Some((wallet, person)), true).await.map(|(allowed, _)| allowed)
+    }
+
+    async fn reserve_signable(
+        view: &FinalizedChainView, cid: &str, id: u128,
+        row: &runtime::InstitutionPaymentRequest<runtime::AccountId, u32>,
+        signer: Option<([u8; 32], &str)>, reserve: bool,
+    ) -> Result<(bool, Option<&'static str>), String> {
+        if reserve {
+            if let Some(reason) = reserve_payment_denial(&row.payment) { return Ok((false, Some(reason))); }
+        }
+        let Some((wallet, person)) = signer else { return Ok((false, None)) };
+        if row.executed_at.is_some() || view.block_number >= row.expires_at
+            || row.signers.iter().any(|cid| cid.as_slice() == person.as_bytes()) {
+            return Ok((false, None));
+        }
+        let allowed = can_sign_institution_payment(view, cid, id, wallet).await?;
+        Ok((allowed, (reserve && !allowed).then_some("当前账户、原付款账源或冻结名册不满足链上确认条件")))
+    }
+
     pub async fn can_sign_org_payout(
         view: &FinalizedChainView, cid: &str, id: u128, wallet: [u8; 32],
     ) -> Result<bool, String> {
@@ -1847,6 +1896,18 @@ pub mod chain_runtime {
 
     pub(crate) async fn funds_page(
         view: &FinalizedChainView, cid: &str, signer: Option<([u8; 32], &str)>, cursor: Option<&str>,
+    ) -> Result<FundsPage, String> {
+        funds_page_at(view, cid, signer, cursor, false).await
+    }
+
+    pub(crate) async fn reserve_funds_page(
+        view: &FinalizedChainView, cid: &str, signer: ([u8; 32], &str), cursor: Option<&str>,
+    ) -> Result<FundsPage, String> {
+        funds_page_at(view, cid, Some(signer), cursor, true).await
+    }
+
+    async fn funds_page_at(
+        view: &FinalizedChainView, cid: &str, signer: Option<([u8; 32], &str)>, cursor: Option<&str>, reserve: bool,
     ) -> Result<FundsPage, String> {
         let count = funds_value::<u64>(view, "Multisig", "TransferCount",
             vec![dynamic::Value::from_bytes(cid.as_bytes())]).await?.unwrap_or(0);
@@ -1861,11 +1922,7 @@ pub mod chain_runtime {
                 .await?.ok_or("付款索引缺失")?;
             let request = institution_payment(view, cid, id).await?.ok_or("付款记录缺失")?;
             let status = if request.executed_at.is_some() { 3 } else if view.block_number >= request.expires_at { 2 } else { 0 };
-            let can_sign = match signer {
-                Some((wallet, person)) if status == 0 && !request.signers.iter().any(|cid| cid.as_slice() == person.as_bytes()) =>
-                    can_sign_institution_payment(view, cid, id, wallet).await?,
-                _ => false,
-            };
+            let (can_sign, sign_disabled_reason) = reserve_signable(view, cid, id, &request, signer, reserve).await?;
             let payment = request.payment;
             let kind = match payment.kind {
                 entitybase::payment::InstitutionPaymentKind::Native => "transfer",
@@ -1877,7 +1934,7 @@ pub mod chain_runtime {
                 proposal_id: id.to_string(), kind: kind.into(), status, end_block: request.expires_at,
                 source_account_id: funds_hex(&payment.source), beneficiary_account_id: funds_hex(&payment.recipient),
                 amount_fen: payment.amount.to_string(), remark: String::from_utf8_lossy(&payment.remark).into_owned(),
-                signed: request.signers.len() as u32, required: request.required, can_sign,
+                signed: request.signers.len() as u32, required: request.required, can_sign, sign_disabled_reason,
             });
         }
         Ok(FundsPage { items, next_cursor: (start > 20).then(|| (start - 20).to_string()),

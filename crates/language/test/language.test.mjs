@@ -4,20 +4,54 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,cpSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {readCatalog,readNodeCatalog,sourceRoot,prepareLanguage} from '../src/prepare.mjs';
+import {readCatalog,readNodeCatalog,readBuildNodeCatalog,sourceRoot,prepareLanguage} from '../src/prepare.mjs';
 import {resourcesFor,languagesFor,messageFormatter,formatMessage,messageParameters,resolveDeviceLanguage} from '../src/index.mjs';
+
+test('桌面构建允许词条、单语言文件和语言索引缺失',t=>{
+ const source=mkdtempSync(join(tmpdir(),'language-desktop-fallback-'));
+ t.after(()=>rmSync(source,{force:true,recursive:true}));
+ const locale=join(source,'locale');
+ mkdirSync(locale);
+ const warnings=[];
+ const options={source,report:message=>warnings.push(message)};
+ const empty=readBuildNodeCatalog(options);
+ assert.equal(empty.resources['zh-CN'].translation.languageName,'简体中文');
+ assert.equal(Object.keys(empty.resources).length,17);
+ writeFileSync(join(locale,'index.json'),JSON.stringify({node:{keys:['中文原文','带参','坏译文']}}));
+ writeFileSync(join(locale,'app_zh.arb'),JSON.stringify({中文原文:'中文原文'}));
+ writeFileSync(join(locale,'app_en.arb'),JSON.stringify({带参:'Hello {name}','@带参':{placeholders:{name:{}}},坏译文:'Valid'}));
+ writeFileSync(join(locale,'app_fr.arb'),'{invalid JSON');
+ writeFileSync(join(locale,'app_de.arb'),JSON.stringify({坏译文:'Broken {'}));
+ const catalog=readBuildNodeCatalog(options);
+ assert.equal(catalog.resources.fr.translation.中文原文,'中文原文');
+ assert.equal(catalog.resources.fr.translation.带参,'Hello {name}');
+ const formatter=messageFormatter(catalog,()=> 'de',{fallback:true});
+ assert.equal(formatter.process(catalog.resources.de.translation.坏译文,['坏译文'],{}),'Valid');
+ assert.equal(formatter.process('New phrase',['未登记的新词'],{}),'New phrase');
+ assert.ok(warnings.some(message=>message.includes('app_fr.arb')));
+});
 
 test('手机与桌面保留同一语言资源，菜单共用国家排序',()=>{
  const all=readCatalog(),catalog=readNodeCatalog(),languages=languagesFor(catalog);
  assert.equal(Object.keys(all.index.locales).length,116);
  assert.deepEqual(languages.map(x=>x.code),['zh-CN','zh-TW','en','de','fr','ja','ko','hi','th','id','ar','es','it','pt','ru','tr','vi']);
- assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,813);
+ assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,805);
  for(const key of ['剪裁全节点','保留全部主链历史，清理淘汰分叉。','保留最近128个最终块的数据，减少存储占用。','已保存，重启节点后生效。','未运行','reviewDeregisterOffbank','本机构尚无可发起注销的有效岗位，请先完成岗位激活。','注销完成，余额已转入机构主账户']){
   assert.ok(all.index.node.keys.includes(key));
   assert.equal(typeof resourcesFor(catalog).en.translation[key],'string');
  }
  assert.equal(resourcesFor(catalog).en.translation.languageName,all.bundles.en.languageName);
  assert.equal(languages[0].label,'简体中文');
+});
+
+test('退役的桌面治理文案从索引及语言资源同步移除',()=>{
+ const {index,bundles}=readCatalog();
+ const retired=['保留原记录核查，不能重新准备签名。','恢复原会话','两和基金转账提案说明',
+  '协议升级提案说明','安全基金转账提案说明','验证密钥说明','转账提案说明','存在原签名记录，请恢复原会话核实链上状态'];
+ for(const key of retired){
+  assert.ok(!index.node.keys.includes(key),key);
+  for(const [locale,bundle] of Object.entries(bundles))assert.ok(!Object.hasOwn(bundle,key),locale+' '+key);
+ }
 });
 
 test('全部桌面译文参数与英文声明相同，动态值不再次解析',()=>{

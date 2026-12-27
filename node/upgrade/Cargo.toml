@@ -21,13 +21,10 @@ entitybase = { path = "../../runtime/entity/entitybase", default-features = true
 hex = "=0.4.3"
 identity = { path = "../../runtime/other/identity", default-features = true }
 nodeclient = { path = "../client" }
-nodecontrol = { path = "../control" }
-nodedesktop = { path = "../desktop" }
 genesis = { path = "../../runtime/genesis" }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true, default-features = true }
 sp-crypto-hashing = { workspace = true, default-features = true }
-tauri = { version = "=2.11.5", features = [] }
 
 [dev-dependencies]
 runtime = { workspace = true }

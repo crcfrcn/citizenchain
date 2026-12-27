@@ -26,7 +26,14 @@ const PROTOCOL_HELP = [
   '节点程序的宪法守卫和节点守卫是公民链节点拒绝非法协议的防火墙，新版公民协议必须遵守宪法守卫和节点守卫。',
 ];
 
-const publicModules = ['citizenchain', 'citizenpay', 'courtyard', 'offbank', 'registry', 'legislation', 'judicial'];
+const publicModules = ['citizenchain', 'citizenpay', 'courtyard', 'registry', 'legislation', 'judicial'];
+const reserveModules = ['nrc', 'prc', 'prb', 'offbank'];
+const reserveShortNames = new Map([
+  ['国家储委会', '国储会'],
+  ['省储委会', '省储会'],
+  ['國家儲委會', '國儲會'],
+  ['省儲委會', '省儲會'],
+]);
 
 function AutostartSettings() {
   const [open, setOpen] = useState(false);
@@ -71,10 +78,11 @@ function AutostartSettings() {
   }
 
   function checkbox(item: ModuleAutostart) {
+    const title = t(item.id === 'offbank' ? '清算行' : item.name);
     return <label key={item.id}>
       <input type="checkbox" checked={item.enabled} disabled={item.fixed || saving.includes(item.id)}
         onChange={event => { void update(item.id, event.currentTarget.checked); }} />
-      <span>{item.id === 'offbank' ? t('清算行') : t(item.name)}</span>
+      <span>{reserveShortNames.get(title) ?? title}</span>
     </label>;
   }
 
@@ -91,7 +99,8 @@ function AutostartSettings() {
           <h3 id="autostart-title">{t("设置默认启动模块")}</h3>
         </div>
         <div className="settings-autostart-columns">
-          <div>{options.filter(item => !publicModules.includes(item.id)).map(checkbox)}</div>
+          <div>{options.filter(item => !publicModules.includes(item.id) && !reserveModules.includes(item.id)).map(checkbox)}</div>
+          <div>{reserveModules.flatMap(id => options.filter(item => item.id === id).map(checkbox))}</div>
           <div>{publicModules.flatMap(id => options.filter(item => item.id === id).map(checkbox))}</div>
         </div>
       </div>

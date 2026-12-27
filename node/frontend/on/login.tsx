@@ -8,6 +8,8 @@ import { parseQrEnvelope } from '../client/qr';
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 type Binding = { bindingChallengeId: string; candidateId: string };
 
+export type HistoricalBallotInput = { institutionCid: string; proposalId: string; role: string };
+
 type LoginProps<Admin, Personal> = {
   request?: Request;
   onAdminLogin?: (auth: Admin & {accessToken: string}) => void;
@@ -15,6 +17,7 @@ type LoginProps<Admin, Personal> = {
   onMerchantLogin?: (path: string) => void;
   confirmBinding?: (binding: Binding) => Promise<{accessToken: string; admin: Admin}>;
   requestedModule?: string | null;
+  historicalBallot?: HistoricalBallotInput;
   preferredInstitutionCid?: string;
   renderCandidateCid?: (cid: string) => ReactNode;
   report?: {error: (error: unknown, fallback?: string) => unknown; warning: (text: string) => unknown};
@@ -29,7 +32,7 @@ type Challenge = {
   expiresAt: number;
 };
 type StartResult = Challenge | { candidates: Candidate[] };
-type IdentityScan = { module?: string; identityQr: string; origin: string; sessionId: string };
+type IdentityScan = { historicalBallot?: HistoricalBallotInput; module?: string; identityQr: string; origin: string; sessionId: string };
 type Choice = { candidates: Candidate[]; scan: IdentityScan };
 
 type LoginResult<Admin, Personal> = {
@@ -119,7 +122,7 @@ export function LoginPage({ title, actions, children }: { title?: string; action
 
 export function LoginView<Admin = never, Personal = never>({
   request = requestLogin, onAdminLogin, onPersonalLogin, onMerchantLogin, confirmBinding,
-  preferredInstitutionCid, requestedModule, renderCandidateCid, report,
+  preferredInstitutionCid, requestedModule, historicalBallot, renderCandidateCid, report,
 }: LoginProps<Admin, Personal>) {
   const merchant = !!onMerchantLogin;
   const notice = report ?? defaultNotice;
@@ -163,7 +166,7 @@ export function LoginView<Admin = never, Personal = never>({
       }
       const sessionId = createSessionId();
       const origin = window.location.origin;
-      const scan = { identityQr: raw, origin, sessionId, ...(requestedModule ? {module: requestedModule} : {}) };
+      const scan = { identityQr: raw, origin, sessionId, ...(requestedModule ? {module: requestedModule} : {}), ...(historicalBallot ? {historicalBallot} : {}) };
       const result = await api.start(scan);
       const first = result.candidates[0];
       if (!first) throw new Error('当前账户没有可登录的身份');
@@ -190,7 +193,7 @@ export function LoginView<Admin = never, Personal = never>({
       creating.current = false;
       setChallengeLoading(false);
     }
-  }, [api, notice, preferredInstitutionCid, requestedModule]);
+  }, [api, notice, preferredInstitutionCid, requestedModule, historicalBallot]);
 
   const resetIdentityScan = () => {
     setPendingQrLogin(null);

@@ -18,7 +18,7 @@ export function selectedLanguage(): Language | null { return selection; }
 function deviceLanguage(): Language {
   return resolveDeviceLanguage(catalog,typeof navigator==='undefined'?[]:navigator.languages.length?navigator.languages:[navigator.language]);
 }
-void i18n.use(messageFormatter(catalog,()=>i18n.language)).use(initReactI18next).init({
+void i18n.use(messageFormatter(catalog,()=>i18n.language,{fallback:true})).use(initReactI18next).init({
   postProcess: 'language',
   lng: selection ?? deviceLanguage(), fallbackLng: 'en', supportedLngs: Object.keys(resources),
   keySeparator: false, nsSeparator: false, initAsync: false,

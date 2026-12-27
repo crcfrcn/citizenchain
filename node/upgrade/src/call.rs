@@ -1,7 +1,8 @@
 //! 校验升级原因、PoW参数及WASM输入，构造运行时升级提案。 / Check the reason for the upgrade, PoW parameters and WASM input, and construct a runtime upgrade proposal.
 
-use codec::Encode;
+use codec::{Decode, DecodeAll, Encode};
 use nodeclient::signing::encode_compact_u32;
+use sp_crypto_hashing::twox_128;
 
 const RUNTIME_UPGRADE_PALLET_INDEX: u8 = 12;
 
@@ -51,19 +52,14 @@ pub(crate) fn validate_pow_params(
     }
     Ok(())
 }
-
-/// 读取并校验 Runtime WASM 文件。 / Read and check the Runtime WASM file.
-pub(crate) fn read_wasm(wasm_path: &str) -> Result<(Vec<u8>, f64), String> {
-    let wasm_code =
-        std::fs::read(wasm_path.trim()).map_err(|e| format!("读取 WASM 文件失败: {e}"))?;
+pub(crate) fn validate_wasm(wasm_code: &[u8]) -> Result<(), String> {
     if wasm_code.is_empty() {
-        return Err("WASM 文件为空".to_string());
+        return Err("WASM 文件为空".into());
     }
-    let wasm_size_mb = wasm_code.len() as f64 / 1_048_576.0;
     if wasm_code.len() > MAX_WASM_BYTES {
-        return Err(format!("WASM 文件超过 5MB 上限，当前 {wasm_size_mb:.2} MB"));
+        return Err("WASM 文件超过 5MB 上限".into());
     }
-    Ok((wasm_code, wasm_size_mb))
+    Ok(())
 }
 
 /// 构建运行期协议升级提案 call_data: Upgrade.propose_runtime_upgrade(...)。 / Build a runtime protocol upgrade proposal call_data: Upgrade.propose_runtime_upgrade(...).
@@ -100,16 +96,74 @@ pub(crate) fn propose_runtime_upgrade(
     Ok(call_data)
 }
 
-/// 从文件重建运行期协议升级提案 call_data。 / Rebuild the runtime protocol upgrade proposal call_data from the file.
-pub(crate) fn propose_runtime_upgrade_from_file(
-    actor_cid_number: &str,
-    wasm_path: &str,
-    reason: &str,
-    pow_params: difficulty::PowDifficultyParams,
-) -> Result<Vec<u8>, String> {
-    let (wasm_code, _) = read_wasm(wasm_path)?;
-    propose_runtime_upgrade(actor_cid_number, &wasm_code, reason, pow_params)
+
+fn pow_storage_key(name: &[u8]) -> String {
+    let key = [
+        twox_128(b"Difficulty").as_slice(),
+        twox_128(name).as_slice(),
+    ]
+    .concat();
+    format!("0x{}", hex::encode(key))
 }
+
+fn decode_pow_storage<T: Decode>(raw: &str, name: &str) -> Result<T, String> {
+    let bytes = hex::decode(raw.trim_start_matches("0x"))
+        .map_err(|e| format!("{name} 十六进制解码失败: {e}"))?;
+    T::decode_all(&mut bytes.as_slice()).map_err(|_| format!("{name} SCALE 编码非规范或无效"))
+}
+
+/// 两项状态固定在同一个 finalized 哈希，不混读不同区块或把未知状态当作无待生效参数。 / The two states are fixed in the same finalized hash, and do not read different blocks or treat the unknown state as a pending parameter.
+pub(crate) fn read_pow_snapshot_at<F>(
+    finalized_hash: &str,
+    mut read: F,
+) -> Result<
+    (
+        difficulty::PowDifficultyParams,
+        Option<difficulty::PendingPowDifficultyParams>,
+    ),
+    String,
+>
+where
+    F: FnMut(&str, &str) -> Result<Option<String>, String>,
+{
+    let raw = read(&pow_storage_key(b"ActiveParams"), finalized_hash)?
+        .ok_or("链上缺少 Difficulty::ActiveParams")?;
+    let active: difficulty::PowDifficultyParams = decode_pow_storage(&raw, "PoW 生效参数")?;
+    active.validate().map_err(str::to_string)?;
+    let pending = read(&pow_storage_key(b"PendingParams"), finalized_hash)?
+        .map(|raw| decode_pow_storage(&raw, "PoW 待生效参数"))
+        .transpose()?;
+    Ok((active, pending))
+}
+
+fn fetch_pow_snapshot() -> Result<
+    (
+        difficulty::PowDifficultyParams,
+        Option<difficulty::PendingPowDifficultyParams>,
+    ),
+    String,
+> {
+    let hash = nodeclient::query::fetch_finalized_head()?;
+    read_pow_snapshot_at(&hash, nodeclient::query::fetch_storage_at)
+}
+
+pub fn preflight_pow_params(params: difficulty::PowDifficultyParams) -> Result<(), String> {
+    let (active, pending) = fetch_pow_snapshot()?;
+    validate_pow_params(params, active, pending.is_some())
+}
+
+/// 工作台沿用节点当前 PoW 快照和升级调用编码。WASM 由操作员选择并在内存校验。
+pub fn governance_upgrade(cid: &str, wasm: &[u8], reason: &str, params: difficulty::PowDifficultyParams) -> Result<Vec<u8>, String> {
+    validate_wasm(wasm)?;
+    preflight_pow_params(params)?;
+    propose_runtime_upgrade(cid, wasm, reason, params)
+}
+
+/// 返回用于填写升级表单的当前链上参数。
+pub fn governance_pow() -> Result<difficulty::PowDifficultyParams, String> {
+    fetch_pow_snapshot().map(|(active, _)| active)
+}
+
 #[cfg(test)]
 #[path = "../tests/integration.rs"]
 mod tests;

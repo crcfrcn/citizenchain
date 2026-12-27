@@ -1,6 +1,6 @@
 //! 持久化并清理待生效的GRANDPA密钥更换记录。 / PERSISTENT AND CLEAN UP THE EFFECTIVE GRANDPA KEY REPLACEMENT RECORD.
 
-use crate::key::types::PendingKeyChange;
+use crate::key::types::{GrandpaKeyChangeStatus, PendingKeyChange};
 
 use std::fs;
 use std::io::ErrorKind;
@@ -36,4 +36,32 @@ pub fn clear_pending(app: &AppHandle) -> Result<(), String> {
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
         Err(error) => Err(format!("删除 GRANDPA 换钥状态失败: {error}")),
     }
+}
+
+/// 提供工作台可见的本机待生效换钥状态。
+pub fn governance_status(app: &AppHandle) -> Result<GrandpaKeyChangeStatus, String> {
+    let Some(pending) = load_pending(app)? else {
+        return Ok(GrandpaKeyChangeStatus {
+            pending: false,
+            actor_cid_number: None,
+            old_public_key: None,
+            new_public_key: None,
+            change_kind: None,
+            tx_hash: None,
+        });
+    };
+    Ok(GrandpaKeyChangeStatus {
+        pending: true,
+        actor_cid_number: Some(pending.actor_cid_number),
+        old_public_key: Some(pending.old_public_key),
+        new_public_key: Some(pending.new_public_key),
+        change_kind: Some(
+            match pending.change_kind {
+                crate::key::types::LocalChangeKind::RoutineRotation => "routine_rotation",
+                crate::key::types::LocalChangeKind::EmergencyRecovery => "emergency_recovery",
+            }
+            .to_string(),
+        ),
+        tx_hash: pending.tx_hash,
+    })
 }

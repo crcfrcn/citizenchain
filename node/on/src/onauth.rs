@@ -30,6 +30,8 @@ const LOGIN_SIGN_REQUEST_TTL_SECONDS: i64 = genesis::sign::QR_SIGN_REQUEST_LIFET
 #[serde(rename_all = "camelCase")]
 pub(crate) struct LoginSignRequest {
     module: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    historical_ballot: Option<(crate::governance::HistoricalBallot, String)>,
     pub(crate) candidates: Vec<LoginCandidate>,
     pub(crate) challenge_id: String,
     /// 账户码确定唯一目标账户；签名请求创建后禁止再由响应方改写。 / The account code determines the sole target account; the responder must not change it after signing-request creation.
@@ -83,12 +85,21 @@ pub(crate) struct QrLoginResultRecord {
 #[serde(rename_all = "camelCase")]
 pub struct AdminQrSignRequestInput {
     pub module: Option<String>,
+    pub historical_ballot: Option<HistoricalBallotInput>,
     /// 管理员先出示的完整 QR_V1/k=5 钱包码；后端只从中读取规范 `b.account_id`。 / The administrator first shows the complete QR_V1/k=5 wallet code; the back-end only reads the specification `b.account_id` from it.
     pub identity_qr: String,
     pub origin: Option<String>,
     pub domain: Option<String>,
     pub session_id: Option<String>,
     pub candidate_cid: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HistoricalBallotInput {
+    institution_cid: String,
+    proposal_id: String,
+    role: String,
 }
 
 #[derive(Serialize)]
@@ -242,6 +253,38 @@ pub(crate) async fn admin_auth_qr_sign_request(
         Ok(binding) => binding,
         Err(response) => return response,
     };
+    if let Some(input_ballot) = input.historical_ballot {
+        if crate::ApplicationAudience::from_origin(&origin).is_some()
+            || input.module.is_none() {
+            return api_error(StatusCode::FORBIDDEN, 1003, "历史票据须从储备机构工作台登录");
+        }
+        let view = match crate::chain_runtime::FinalizedChainView::connect().await {
+            Ok(view) => view,
+            Err(_) => return api_error(StatusCode::SERVICE_UNAVAILABLE, 5001, "原链不可用"),
+        };
+        let ballot = crate::governance::HistoricalBallot {
+            module: input.module.clone().unwrap_or_default(), institution_cid: input_ballot.institution_cid,
+            proposal_id: input_ballot.proposal_id, role: input_ballot.role,
+            genesis_hash: format!("0x{}", hex::encode(view.genesis())),
+        };
+        if input.candidate_cid.as_ref().is_some_and(|cid| cid != &ballot.institution_cid) {
+            return api_error(StatusCode::FORBIDDEN, 1003, "原票据机构不符");
+        }
+        if let Err(response) = crate::governance::check_historical_ballot(
+            &state.modules, &ballot, &binding.identity.cid, &binding.identity.wallet,
+        ).await {
+            return response;
+        }
+        let cid = ballot.institution_cid.clone();
+        if state.db.store.is_routed() && subject_module(&cid)
+            .and_then(|module| state.db.store.existing(&cid, module)).is_err() {
+            return api_error(StatusCode::FORBIDDEN, 1003, "历史票据要求已开通机构和本人的 Passkey");
+        }
+        return state.db.institution(&cid, async {
+            build_login_request(&state.db, binding.identity.wallet, origin, derived_domain, session_id,
+                None, &[], input.module, Some((ballot, binding.identity.cid)))
+        }).await.unwrap_or_else(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, 5001, "主体数据库不可用"));
+    }
     let mut memberships = Vec::new();
     if crate::ApplicationAudience::from_origin(&origin)
         != Some(crate::ApplicationAudience::Personal)
@@ -285,7 +328,7 @@ pub(crate) async fn admin_auth_qr_sign_request(
     memberships.retain(|m| m.cid_number == cid);
     state.db.institution(&cid, async {
         build_login_request(&state.db, binding.identity.wallet, origin, derived_domain,
-            session_id, Some(binding.identity.cid), &memberships, input.module)
+            session_id, Some(binding.identity.cid), &memberships, input.module, None)
     }).await.unwrap_or_else(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, 5001, "主体数据库不可用"))
 }
 
@@ -311,6 +354,7 @@ pub(crate) fn create_login_request(
         None,
         memberships,
         None,
+        None,
     )
 }
 
@@ -323,6 +367,7 @@ fn build_login_request(
     person_cid: Option<String>,
     memberships: &[crate::chain_runtime::ActiveMembership],
     module: Option<String>,
+    historical_ballot: Option<(crate::governance::HistoricalBallot, String)>,
 ) -> Response {
     let result = db.with_client(move |conn| {
         use std::collections::BTreeMap;
@@ -344,7 +389,7 @@ fn build_login_request(
                 });
             }
         }
-        let candidates: Vec<_> = person_cid
+        let mut candidates: Vec<_> = person_cid
             .filter(|_| personal_application)
             .into_iter()
             .map(|cid| LoginCandidate {
@@ -354,6 +399,10 @@ fn build_login_request(
             })
             .chain(institutions.into_values())
             .collect();
+        if let Some((ballot, _)) = &historical_ballot {
+            candidates.push(LoginCandidate { cid: ballot.institution_cid.clone(),
+                kind: LoginKind::Institution, name: None });
+        }
         if candidates.is_empty() {
             return Ok(None);
         }
@@ -383,6 +432,7 @@ fn build_login_request(
             &mut tx,
             &LoginSignRequest {
                 module,
+                historical_ballot,
                 candidates: candidates.clone(),
                 challenge_id: challenge_id.clone(),
                 account_id,
@@ -541,10 +591,10 @@ async fn scoped_complete(
             return Err("http:conflict:sign request already consumed".to_string());
         }
         let private_application = audience == Some(crate::ApplicationAudience::Private);
-        Ok((session_id, verified_account_id, kind, private_application))
+        Ok((session_id, verified_account_id, kind, private_application, challenge.historical_ballot))
     });
 
-    let (session_id, verified_account_id, kind, private_application) = match result {
+    let (session_id, verified_account_id, kind, private_application, historical_ballot) = match result {
         Ok(v) => v,
         Err(err) if err == "http:not_found:sign request not found" => {
             return api_error(StatusCode::NOT_FOUND, 1004, "sign request not found");
@@ -614,6 +664,24 @@ async fn scoped_complete(
             },
         })
         .into_response();
+    }
+
+    if let Some((ballot, person)) = historical_ballot {
+        if let Err(response) = crate::governance::check_historical_ballot(&state.modules, &ballot, &person, &verified_account_id).await {
+            return response;
+        }
+        let (access_token, expires, admin) = match onchain_gate::issue_historical_ballot(
+            &state, &verified_account_id, &person, ballot, now,
+        ).await {
+            Ok(session) => session,
+            Err(response) => return response,
+        };
+        return Json(ApiResponse {
+            code: 0, message: "ok".into(), data: AdminLoginCompleteOutput {
+                personal: None, status: "SUCCESS".into(), access_token: Some(access_token),
+                expires_at: Some(expires.timestamp()), admin: Some(admin), binding: None,
+            },
+        }).into_response();
     }
 
     // 链上集合鉴权;未绑定节点时返回候选机构,由浏览器二次确认后再签发会话。 / On-chain collection authentication; return to the candidate institution when the node is not bound, and the session is issued after the second confirmation by the browser.

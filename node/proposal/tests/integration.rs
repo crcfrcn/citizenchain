@@ -496,3 +496,35 @@ fn live_finalized_2026000000_restores_wallet_votes_and_transfer() {
     assert!(role.voters.iter().all(|v| v.person_cid.is_none() && v.vote_error.is_none()));
     println!("{} finalized_at={} wallets={} transfer_fen={}", row.display_id, view.block_number, role.voters.len(), transfer.amount_fen);
 }
+
+#[test]
+fn legacy_governance_recovery_keeps_original_ticket_and_never_rebroadcasts_known_hash() {
+    use crate::{
+        legacy_vote::{check_record, Recovery},
+        types::{FrozenRoleSnapshot, FrozenVoteBinding, FrozenVoter, FrozenVoteView},
+    };
+    let gold: serde_json::Value = serde_json::from_str(include_str!("legacy_vote.json")).unwrap();
+    let binding: FrozenVoteBinding = serde_json::from_value(gold["binding"].clone()).unwrap();
+    let mut view = FrozenVoteView {
+        proposal_id: binding.proposal_id.clone(), genesis_hash: binding.genesis_hash.clone(), block_hash: "finalized".into(),
+        block_number: "10".into(), end_block: "20".into(), kind: 0, stage: 0, status: 0, scope_error: None,
+        actor_cid_number: Some(binding.cid_number.clone()),
+        roles: vec![FrozenRoleSnapshot { historical_wallets: false, cid_number: binding.cid_number.clone(),
+            role_code: binding.role_code.clone(), error: None, voters: vec![FrozenVoter { person_cid: Some(binding.person_cid.clone()),
+                account_id: Some(binding.account_id.clone()), vote: None, vote_error: None }] }],
+    };
+    assert!(check_record(&view, &binding, true, None).unwrap().is_none());
+    let hash_only = check_record(&view, &binding, true, gold["txHash"].as_str()).unwrap().unwrap();
+    assert!(matches!(hash_only, Recovery::Unverified { .. }));
+    assert_eq!(serde_json::to_value(hash_only).unwrap()["status"], gold["expectedHashOnlyStatus"]);
+    assert!(check_record(&view, &binding, true, Some("garbled")).is_err());
+    view.roles[0].voters[0].vote = Some(true);
+    assert!(matches!(check_record(&view, &binding, true, gold["txHash"].as_str()).unwrap(), Some(Recovery::Recorded { .. })));
+    assert!(check_record(&view, &binding, false, None).is_err());
+    view.roles[0].voters[0].vote = None;
+    view.block_number = "21".into();
+    assert!(check_record(&view, &binding, true, None).is_err());
+    view.block_number = "10".into();
+    view.roles[0].voters[0].account_id = Some(format!("0x{}", "aa".repeat(32)));
+    assert!(check_record(&view, &binding, true, None).is_err());
+}

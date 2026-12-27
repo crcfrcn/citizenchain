@@ -335,6 +335,9 @@ macro_rules! test_key_request {
                 next_action(true, true, false, false, 61, 60),
                 Action::Finalize
             );
+            // A submitted rotation can outlive the signer session. The old key
+            // is removed only when the original candidate becomes the sole active key.
+            assert_eq!(next_action(true, true, false, true, u64::MAX, 60), Action::Finalize);
             for (matches, new_active, old_active) in [
                 (false, true, false),
                 (true, false, false),
@@ -365,3 +368,8 @@ macro_rules! test_key_request {
     };
 }
 
+
+// 保留工作台复用的换钥调用、轮换状态和本机设置回归入口。
+mod request_and_rotation {
+    test_key_request!();
+}

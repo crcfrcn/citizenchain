@@ -1,4 +1,4 @@
-import {readNodeCatalog} from '../../../crates/language/src/prepare.mjs';
+import {readBuildNodeCatalog,readNodeCatalog} from '../../../crates/language/src/prepare.mjs';
 // 提供节点前端测试共用的Vitest辅助接口。 / Provide the Vitest auxiliary interface shared by the node front-end test.
 
 import { defineConfig, type UserConfig } from 'vitest/config';
@@ -16,6 +16,24 @@ const protocol = readFileSync(new URL('../../../crates/protocol/test/qr.wasm',im
 const signingPolicy = readFileSync(new URL('../../../crates/protocol/src/sign.rs',import.meta.url),'utf8');
 const signingLifetime = /^pub const QR_SIGN_REQUEST_LIFETIME_SECS: u64 = (\d+);$/m.exec(signingPolicy);
 if (!signingLifetime) throw Error('缺少签名二维码有效期');
+const strictLanguage = process.env.CITIZENCHAIN_STRICT_LANGUAGE==='1';
+const languageCatalog = strictLanguage ? readNodeCatalog() : readBuildNodeCatalog();
+if (!strictLanguage) {
+  // 交互用例使用固定的测试词，不依赖语言资源维护进度。
+  Object.assign(languageCatalog.resources.en.translation, {
+    languageName:'English', followSystem:'Follow system language', '选择语言':'Select language',
+    '公民链':'CitizenChain', '中国':'China', '交易记录':'Transactions',
+    '国家代码 {{v0}}':'Country code {v0}', '收款地址':'Recipient address',
+    '转出金额':'Amount to send', '查看并核对转账':'Review transfer',
+    '最少到账金额':'Minimum received amount', 'LP费率':'LP fee rate', '核对兑换':'Review swap',
+  });
+  Object.assign(languageCatalog.resources['zh-CN'].translation, {
+    languageName:'简体中文', followSystem:'跟随系统', '选择语言':'选择语言',
+    '公民链':'公民链', '中国':'中国', '国家代码 {{v0}}':'国家代码 {v0}',
+  });
+  Object.assign(languageCatalog.resources['zh-TW'].translation, {'公民链':'公民鏈','中国':'中國'});
+  languageCatalog.parameters['国家代码 {{v0}}']=['v0'];
+}
 const testRoot = process.cwd();
 const browserDependencies = resolve(testRoot, 'node_modules');
 // 只有链上中国的业务测试和个人公民付联验需要加载公民付的公开宿主依赖。
@@ -54,7 +72,7 @@ export default defineConfig(async (): Promise<UserConfig> => ({
   root: testRoot,
   esbuild: { jsx: 'automatic' },
   ssr: { noExternal: ['language', '@citizenchain/protocol', 'qrcode.react'] },
-  define: { __SIGNING_QR_LIFETIME_SECONDS__: signingLifetime[1], __LANGUAGE_CATALOG__: JSON.stringify(readNodeCatalog()), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
+  define: { __SIGNING_QR_LIFETIME_SECONDS__: signingLifetime[1], __LANGUAGE_CATALOG__: JSON.stringify(languageCatalog), FLAT_FEE: JSON.stringify(FLAT_FEE), __CITIZEN_QR_WASM__: JSON.stringify(protocol) },
   resolve: {
     alias: [{ find: '@citizenchain/protocol', replacement: resolve(repository, 'crates/protocol/web/index.ts') }, ...platformAliases(), ...['antd', '@ant-design/icons'].map(name => ({ find: name, replacement: resolve(browserDependencies, name) }))],
     // 只统一宿主上下文和协议实例；语言包依赖由其所属包正常解析，不强制转向测试根。

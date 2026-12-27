@@ -4,6 +4,9 @@
     "courtyard",
     "judicial",
     "legislation",
+    "nrc",
+    "prb",
+    "prc",
     "registry",
     "src"
   ],
@@ -19,6 +22,21 @@
       "tests"
     ],
     "legislation": [
+      "frontend",
+      "src",
+      "tests"
+    ],
+    "nrc": [
+      "frontend",
+      "src",
+      "tests"
+    ],
+    "prc": [
+      "frontend",
+      "src",
+      "tests"
+    ],
+    "prb": [
       "frontend",
       "src",
       "tests"
@@ -51,6 +69,27 @@
     "courtyard/tests/appointment-flow.json",
     "courtyard/tests/appointments.rs",
     "courtyard/tests/routes.json",
+    "nrc/Cargo.toml",
+    "nrc/src/workspace.rs",
+    "nrc/frontend/workspace.tsx",
+    "nrc/frontend/package.json",
+    "nrc/frontend/package-lock.json",
+    "nrc/tsconfig.json",
+    "nrc/tests/routes.json",
+    "prc/Cargo.toml",
+    "prc/src/workspace.rs",
+    "prc/frontend/workspace.tsx",
+    "prc/frontend/package.json",
+    "prc/frontend/package-lock.json",
+    "prc/tsconfig.json",
+    "prc/tests/routes.json",
+    "prb/Cargo.toml",
+    "prb/src/workspace.rs",
+    "prb/frontend/workspace.tsx",
+    "prb/frontend/package.json",
+    "prb/frontend/package-lock.json",
+    "prb/tsconfig.json",
+    "prb/tests/routes.json",
     "judicial/Cargo.toml",
     "judicial/frontend/.npmrc",
     "judicial/tests/workspace.tsx",
@@ -377,9 +416,24 @@
     "legislation": "legislation/src/workspace.rs",
     "judicial": "judicial/src/workspace.rs",
     "courtyard": "courtyard/src/workspace.rs",
+    "nrc": "nrc/src/workspace.rs",
+    "prc": "prc/src/workspace.rs",
+    "prb": "prb/src/workspace.rs",
     "citizenpay": "citizenpay/src/module.rs"
   },
   "frontendPackages": {
+    "nrc": {
+      "path": "nrc/frontend",
+      "name": "@citizenchain/onstate-nrc"
+    },
+    "prc": {
+      "path": "prc/frontend",
+      "name": "@citizenchain/onstate-prc"
+    },
+    "prb": {
+      "path": "prb/frontend",
+      "name": "@citizenchain/onstate-prb"
+    },
     "courtyard": {
       "path": "courtyard/frontend",
       "name": "@citizenchain/onstate-courtyard"
@@ -406,6 +460,51 @@
     }
   },
   "packageRoots": {
+    "nrc": [
+      "Cargo.toml",
+      "tsconfig.json"
+    ],
+    "nrc/src": [
+      "workspace.rs"
+    ],
+    "nrc/tests": [
+      "routes.json"
+    ],
+    "nrc/frontend": [
+      "package-lock.json",
+      "package.json",
+      "workspace.tsx"
+    ],
+    "prc": [
+      "Cargo.toml",
+      "tsconfig.json"
+    ],
+    "prc/src": [
+      "workspace.rs"
+    ],
+    "prc/tests": [
+      "routes.json"
+    ],
+    "prc/frontend": [
+      "package-lock.json",
+      "package.json",
+      "workspace.tsx"
+    ],
+    "prb": [
+      "Cargo.toml",
+      "tsconfig.json"
+    ],
+    "prb/src": [
+      "workspace.rs"
+    ],
+    "prb/tests": [
+      "routes.json"
+    ],
+    "prb/frontend": [
+      "package-lock.json",
+      "package.json",
+      "workspace.tsx"
+    ],
     "courtyard": [
       "Cargo.toml",
       "tsconfig.json"
@@ -534,6 +633,7 @@
       "client.rs",
       "codes.tsx",
       "config.ts",
+      "governance.tsx",
       "layout.json",
       "modules.ts",
       "orgs.tsx",
@@ -573,6 +673,7 @@
       "audit.rs",
       "auth.rs",
       "cid.rs",
+      "governance.rs",
       "http.rs",
       "lib.rs",
       "modules.rs",
@@ -595,6 +696,8 @@
       "codes.rs",
       "dns.json",
       "fixtures.rs",
+      "governance-actions.json",
+      "governance.rs",
       "http.rs",
       "modules.rs",
       "onapp.rs",
@@ -611,6 +714,7 @@
       "auth.tsx",
       "codes.tsx",
       "controls.tsx",
+      "governance.tsx",
       "http.ts",
       "login.tsx",
       "orgs.tsx",

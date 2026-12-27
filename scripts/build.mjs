@@ -265,9 +265,12 @@ export function validateModuleArtifact(directory, id, platform, version) {
     const files = id === 'onstate' ? ['index.html'] : ['module.js', 'module.css'];
     for (const file of files) ok(lstatSync(join(resources, 'frontend', file)).size > 0, '链上中国前端缺失');
     if (id !== 'onstate') {
-      const header = readFileSync(join(resources, 'frontend/module.js'), 'utf8').split('\n', 1)[0];
-      const desc = JSON.parse(/^\/\*onstate:(.+)\*\/$/u.exec(header)?.[1] ?? '{}');
-      ok(desc.id === id && desc.version === version, '链上中国前端版本与安装清单不符');
+      // 独立模块的 JS 和 CSS 都带同一组模块标识。
+      for (const file of files) {
+        const header = readFileSync(join(resources, 'frontend', file), 'utf8').split('\n', 1)[0];
+        const desc = JSON.parse(/^\/\*onstate:(.+)\*\/$/u.exec(header)?.[1] ?? '{}');
+        ok(desc.id === id && desc.version === version, '链上中国前端版本与安装清单不符');
+      }
     }
   } else if (id !== 'onapp') {
     const entries = JSON.parse(readFileSync(join(resources, 'modules.json'), 'utf8'));

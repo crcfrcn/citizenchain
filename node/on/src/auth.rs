@@ -22,8 +22,17 @@ pub mod login {
             state: &AppState,
             headers: &HeaderMap,
         ) -> Result<super::model::AdminSession, axum::response::Response> {
+            read_admin_session(state, headers, historical_admin().is_some())
+        }
+
+        pub(super) fn read_admin_session(
+            state: &AppState, headers: &HeaderMap, historical: bool,
+        ) -> Result<super::model::AdminSession, axum::response::Response> {
             let token = bearer_token(headers)
                 .ok_or_else(|| api_error(StatusCode::UNAUTHORIZED, 1002, "admin auth required"))?;
+            if token.starts_with(crate::governance::HISTORICAL_TOKEN) != historical {
+                return Err(api_error(StatusCode::UNAUTHORIZED, 1002, "invalid access token"));
+            }
             let now = Utc::now();
             let idle_timeout_minutes = std::env::var("ONSTATE_ADMIN_IDLE_TIMEOUT_MINUTES")
                 .ok()
@@ -54,7 +63,8 @@ pub mod login {
                 };
                 if (session.workspace.workspace_kind == crate::workspace::WorkspaceKind::Private)
                     != token.starts_with(crate::PRIVATE_APPLICATION_TOKEN)
-                    || route.as_ref().is_some_and(|cid| cid != &session.institution_cid_number) {
+                    || route.as_ref().is_some_and(|cid| cid != &session.institution_cid_number)
+                    || session.historical_ballot.is_some() != historical {
                     return Err("http:unauthorized:invalid access token".into());
                 }
                 let expired = now > session.expires_at
@@ -131,6 +141,29 @@ pub mod login {
 
         tokio::task_local! {
             static VERIFIED_ADMIN: (String, AdminAuthContext);
+            pub(super) static HISTORICAL_ADMIN: crate::governance::HistoricalBallot;
+        }
+
+        pub(crate) fn historical_admin() -> Option<crate::governance::HistoricalBallot> {
+            HISTORICAL_ADMIN.try_with(Clone::clone).ok()
+        }
+
+        pub(super) async fn verify_historical_identity(
+            state: &AppState, session: &super::model::AdminSession,
+            ballot: &crate::governance::HistoricalBallot,
+        ) -> Result<(), axum::response::Response> {
+            let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(assignment_error)?;
+            let wallet = crate::parse_account_id_bytes(&session.account_id).ok_or_else(revoked)?;
+            let person = crate::chain_identity::read_active_cid_number_by_account_id_at(&view.storage(), wallet)
+                .await.map_err(|error| assignment_error(error.to_string()))?;
+            if ballot.institution_cid != session.institution_cid_number
+                || ballot.institution_code() != Some(session.institution_code.as_str())
+                || ballot.genesis_hash != format!("0x{}", hex::encode(view.genesis()))
+                || person.as_deref() != Some(session.person_cid.as_bytes())
+                || !super::wallet::valid_epoch(&state.db, &view, &session.context()).await.map_err(assignment_error)? {
+                return Err(revoked());
+            }
+            Ok(())
         }
 
         pub(super) async fn with_verified_admin<T>(
@@ -339,6 +372,25 @@ pub mod login {
             request: Request,
             next: middleware::Next,
         ) -> Response {
+            if super::guards::bearer_token(request.headers())
+                .is_some_and(|token| token.starts_with(crate::governance::HISTORICAL_TOKEN)) {
+                let session = match super::guards::read_admin_session(&state, request.headers(), true) {
+                    Ok(session) => session,
+                    Err(response) => return response,
+                };
+                let Some(ballot) = session.historical_ballot.as_ref() else {
+                    return api_error(StatusCode::FORBIDDEN, 1003, "历史票据会话无效");
+                };
+                if !ballot.allows_route(&state.modules, request.method(), request.uri().path()) {
+                    return api_error(StatusCode::FORBIDDEN, 1003, "历史票据会话仅用于原提案");
+                }
+                return state.db.institution(&session.institution_cid_number, async {
+                    if let Err(response) = super::guards::verify_historical_identity(&state, &session, ballot).await {
+                        return response;
+                    }
+                    super::guards::HISTORICAL_ADMIN.scope(ballot.clone(), next.run(request)).await
+                }).await.unwrap_or_else(|_| api_error(StatusCode::SERVICE_UNAVAILABLE, 5001, "历史票据数据库不可用"));
+            }
             // 准确列出首次设置通路，不能用业务就绪门把尚未有凭证的管理员锁死。 / Accurately list the first setting path, and do not use the business readiness door to lock the administrator who does not have a certificate.
             let bootstrap = matches!(
                 (request.method().as_str(), request.uri().path()),
@@ -573,6 +625,10 @@ pub mod login {
             pub(crate) workspace: crate::workspace::InstitutionWorkspace,
             /// 首次密钥设置未完成时，只允许初始化通路；不保存凭证副本。 / When the first key setting is not completed, only the initialization path is allowed; the copy of the certificate is not saved.
             pub(crate) setup_required: bool,
+            #[serde(default, skip_serializing_if = "Option::is_none")]
+            pub(crate) historical_ballot: Option<crate::governance::HistoricalBallot>,
+            #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+            pub(crate) historical_vote_used: bool,
             #[serde(with = "chrono::serde::ts_milliseconds")]
             pub(crate) expires_at: DateTime<Utc>,
             #[serde(with = "chrono::serde::ts_milliseconds")]
@@ -601,6 +657,8 @@ pub mod login {
                     capabilities: admin.capabilities,
                     workspace: admin.workspace,
                     setup_required: admin.setup_required,
+                    historical_ballot: None,
+                    historical_vote_used: false,
                 }
             }
 
@@ -1092,6 +1150,48 @@ pub mod login {
             }
             Ok(memberships)
         }
+        pub(crate) async fn issue_historical_ballot(
+            state: &AppState, wallet: &str, person: &str, ballot: crate::governance::HistoricalBallot,
+            now: DateTime<Utc>,
+        ) -> Result<(String, DateTime<Utc>, AdminIdentifyOutput), axum::response::Response> {
+            let denied = || api_error(StatusCode::FORBIDDEN, 1003, "历史票据要求已绑定节点和本人的 Passkey");
+            let unavailable = |error: String| api_error(StatusCode::SERVICE_UNAVAILABLE, 5001, &error);
+            let code = ballot.institution_code().ok_or_else(denied)?;
+            let view = chain_runtime::FinalizedChainView::connect().await.map_err(unavailable)?;
+            let wallet_epoch = super::wallet::current_epoch(&state.db, &view, person).await.map_err(unavailable)?;
+            let caps = crate::modules::capability::EMPTY;
+            let admin = AdminIdentifyOutput {
+                wallet_epoch, person_cid: person.into(), account_id: wallet.into(),
+                institution_code: code.into(), institution_cid_number: ballot.institution_cid.clone(),
+                role_codes: Vec::new(), scope_province_names: Vec::new(), setup_required: false,
+                capabilities: caps, admin_level: None, family_name: String::new(), given_name: String::new(),
+                scope_province_name: None, scope_city_name: None, scope_town_name: None, short_name: None,
+                workspace: crate::workspace::build_login_workspace(
+                    &state.modules, code, None, caps, chain_runtime::EntityPallet::Public,
+                ),
+            };
+            let token = format!("{}{}.{}", crate::governance::HISTORICAL_TOKEN, ballot.institution_cid, Uuid::new_v4());
+            let mut session = AdminSession::new(token.clone(), now, admin.clone());
+            session.expires_at = now + Duration::minutes(10);
+            super::guards::verify_historical_identity(state, &session, &ballot).await?;
+            session.historical_ballot = Some(ballot);
+            let issued = state.db.with_client(|conn| {
+                let mut tx = conn.begin().map_err(|error| error.to_string())?;
+                repo::lock_node_binding_conn(&mut tx)?;
+                if repo::get_active_node_binding_conn(&mut tx)?.is_none()
+                    || !crate::authentication::passkey::has_credential(&mut tx, &session.context())?
+                    || tx.read_optional(onpsql::db::sql::auth::ISSUE_SESSION_FOR_CANDIDATE_SELECT,
+                        &[&session.wallet_epoch, &session.person_cid]).map_err(|e| e.to_string())?.is_none() {
+                    return Ok(false);
+                }
+                repo::insert_admin_session_conn(&mut tx, &session)?;
+                tx.commit().map_err(|error| error.to_string())?;
+                Ok(true)
+            }).map_err(unavailable)?;
+            if !issued { return Err(denied()); }
+            Ok((token, session.expires_at, admin))
+        }
+
         pub(crate) async fn issue_session_after_onchain_gate(
             state: &AppState,
             account: &str,
@@ -1466,6 +1566,9 @@ pub mod login {
                 let value: serde_json::Value = row.get(1);
                 let session: AdminSession = serde_json::from_value(value)
                     .map_err(|error| error.to_string())?;
+                if session.historical_ballot.is_some() {
+                    continue;
+                }
                 let identity = chain_runtime::identity_from_binding_parts(
                     &session.institution_code, Some(&session.institution_cid_number),
                 )?;
@@ -1587,7 +1690,7 @@ pub mod login {
     }
 
     pub(crate) use guards::{
-        admin_session, bearer_token, current_context, validate_current_assignment,
+        admin_session, bearer_token, current_context, validate_current_assignment, historical_admin,
     };
     #[cfg(any(test, feature = "test-support"))]
     pub async fn with_test_admin<T>(
@@ -1863,6 +1966,17 @@ pub mod passkey {
         }
     }
 
+    fn proof_id_prefix(kind: &str, session: &crate::authentication::login::AdminSession) -> String {
+        match session.historical_ballot {
+            Some(_) => format!("pk-{kind}-ballot-{}-", crate::authentication::repo::admin_session_token_hash(&session.token)),
+            None => format!("pk-{kind}-"),
+        }
+    }
+
+    fn proof_id_matches(kind: &str, session: &crate::authentication::login::AdminSession, id: &str) -> bool {
+        id.strip_prefix(&proof_id_prefix(kind, session)).is_some_and(|suffix| uuid::Uuid::parse_str(suffix).is_ok())
+    }
+
     /// Passkey / PasskeyColdSign 档 step-up:消费 `X-Passkey-Assertion` 头的一次性断言令牌。 / Passkey / PasskeyColdSign file step-up: A one-time assertions token that consumes the `X-Passkey-Assertion` header.
     ///
     /// 业务请求必须携带节点签发且尚未使用的一次性令牌。
@@ -1889,6 +2003,11 @@ pub mod passkey {
             .filter(|v| !v.is_empty())
             .ok_or_else(|| api_error(StatusCode::FORBIDDEN, 2003, "passkey assertion required"))?
             .to_string();
+        let historical = session.historical_ballot.is_some();
+        if (historical && !proof_id_matches("assert", &session, &assertion_id))
+            || (!historical && assertion_id.starts_with("pk-assert-ballot-")) {
+            return Err(api_error(StatusCode::FORBIDDEN, 2003, "Passkey 断言不属于本会话"));
+        }
         let account_id = account_id.to_string();
         // 即使业务路由已经进入公民付，断言也只能在签发会话所属的工作台消费一次。
         let cid = &session.institution_cid_number;
@@ -1911,6 +2030,12 @@ pub mod passkey {
                     &session.context(),
                     Utc::now(),
                 )? {
+                    return Ok(None);
+                }
+                if historical && tx.write_rows(
+                    onpsql::db::sql::auth::CLAIM_HISTORICAL_BALLOT_UPDATE,
+                    &[&crate::authentication::repo::admin_session_token_hash(&session.token), &Utc::now().timestamp_millis()],
+                ).map_err(|e| e.to_string())? != 1 {
                     return Ok(None);
                 }
                 tx.commit().map_err(|e| e.to_string())?;
@@ -2256,6 +2381,13 @@ pub mod passkey {
                 Ok(v) => v,
                 Err(resp) => return resp,
             };
+            let session = match admin_session(&state, &headers) {
+                Ok(session) => session,
+                Err(response) => return response,
+            };
+            if session.historical_vote_used {
+                return api_error(StatusCode::FORBIDDEN, 2003, "原票据会话已用于签名准备");
+            }
             let webauthn = match build_webauthn(&ctx) {
                 Ok(v) => v,
                 Err(err) => {
@@ -2273,7 +2405,7 @@ pub mod passkey {
                 let (rcr, auth_state) = webauthn
                     .start_passkey_authentication(&passkeys)
                     .map_err(|e| format!("start passkey authentication failed: {e}"))?;
-                let ceremony_id = format!("pk-auth-{}", Uuid::new_v4());
+                let ceremony_id = format!("{}{}", proof_id_prefix("auth", &session), Uuid::new_v4());
                 let state_json = serde_json::to_value(&auth_state)
                     .map_err(|e| format!("encode auth state failed: {e}"))?;
                 store::insert_ceremony_conn(
@@ -2310,6 +2442,13 @@ pub mod passkey {
                 Ok(v) => v,
                 Err(resp) => return resp,
             };
+            let session = match admin_session(&state, &headers) {
+                Ok(session) => session,
+                Err(response) => return response,
+            };
+            if session.historical_vote_used {
+                return api_error(StatusCode::FORBIDDEN, 2003, "原票据会话已用于签名准备");
+            }
             let webauthn = match build_webauthn(&ctx) {
                 Ok(v) => v,
                 Err(err) => {
@@ -2317,6 +2456,10 @@ pub mod passkey {
                     return passkey_config_error();
                 }
             };
+            if (session.historical_ballot.is_some() && !proof_id_matches("auth", &session, &input.ceremony_id))
+                || (session.historical_ballot.is_none() && input.ceremony_id.starts_with("pk-auth-ballot-")) {
+                return api_error(StatusCode::FORBIDDEN, 2003, "Passkey 挑战不属于本会话");
+            }
             let now = Utc::now();
             let result = state.db.with_client(move |conn| {
                 let Some(state_json) =
@@ -2339,7 +2482,7 @@ pub mod passkey {
                         }
                     }
                 }
-                let assertion_id = format!("pk-assert-{}", Uuid::new_v4());
+                let assertion_id = format!("{}{}", proof_id_prefix("assert", &session), Uuid::new_v4());
                 let expires_at = now + Duration::seconds(ASSERTION_TTL_SECONDS);
                 store::insert_assertion_conn(conn, assertion_id.as_str(), &ctx, expires_at)?;
                 Ok((assertion_id, expires_at.timestamp()))

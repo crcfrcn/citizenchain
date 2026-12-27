@@ -3,9 +3,7 @@
 import { AssignmentsPage } from "./index";
 import { InstitutionDetailPage } from "./detail";
 import { ProposalDetailPage } from "../proposal/detail";
-import type { RoleSigner } from "./council";
 // 国家储委会顶级 Section：直接渲染国家储委会机构详情页（单机构，无列表层）。 / Top Section of the National Reserve Commission: Directly render the details page of the National Reserve Commission (single institution, no list layer).
-// 机构详情负责发起提案，本层保留其他子页导航。 / The details of the institution are responsible for initiating the proposal, and this level retains other sub-page navigation.
 import { useState } from 'react';
 
 // 国家储委会 cidNumber（全链唯一，直接进入详情）。 / National Reserve Commission cidNumber (the only one in the whole chain, go directly to the details).
@@ -14,7 +12,7 @@ const NRC_CID_NUMBER = 'LN001-NRC0G-944805165-2026';
 type NrcView =
   | { page: 'detail' }
   | { page: 'assignments' }
-  | { page: 'proposal-detail'; proposalId: string; roleSigners: RoleSigner[]; cidNumber?: string };
+  | { page: 'proposal-detail'; proposalId: string };
 
 export function NrcSection() {
   const [view, setView] = useState<NrcView>({ page: 'detail' });
@@ -36,8 +34,7 @@ export function NrcSection() {
     return (
       <ProposalDetailPage
         proposalId={view.proposalId}
-        roleSigners={view.roleSigners}
-        cidNumber={view.cidNumber}
+        cidNumber={NRC_CID_NUMBER}
         onBack={backToDetail}
       />
     );
@@ -50,8 +47,8 @@ export function NrcSection() {
       onBack={backToDetail}
       hideBackButton
       onOpenAssignments={() => setView({ page: 'assignments' })}
-      onSelectProposal={(proposalId, roleSigners, sid) =>
-        setView({ page: 'proposal-detail', proposalId, roleSigners, cidNumber: sid })
+      onSelectProposal={(proposalId) =>
+        setView({ page: 'proposal-detail', proposalId })
       }
     />
   );

@@ -1,7 +1,7 @@
 import {WindowNotice} from '../desktop/help';
 import {t} from 'i18next';
 import {useTranslation} from 'react-i18next';
-// 展示机构账户和治理详情，提供多签资金操作入口。 / Display the details of institutional accounts and governance, and provide the entrance to multi-sign fund operation.
+// 展示机构岗位、账户和链上提案。
 
 import { IdentityCidText } from '../client/cid';
 import { councilApi, useDesktopReads } from './council';
@@ -12,31 +12,22 @@ import { formatBalance } from "../client/format";
 import { accountIdToCc58 } from "../client/cc58";
 import { MetricHelp } from '../desktop/help';
 import { rolesApi } from "./roles";
-import { CreateMultisigTransferPage } from "../multisig/create";
-import { SafetyFundProposalPage } from "../multisig/safety";
-import { GrandpaKeyChangePage } from "../grandpa/keys";
-import { ProtocolUpgradeProposalPage } from "../upgrade/index";
-import type { RoleAccess, RoleSigner, InstitutionBalanceUpdate, InstitutionDetail } from "./council";
+import type { RoleAccess, InstitutionBalanceUpdate, InstitutionDetail } from "./council";
 import { FIRST_PROPOSAL_CURSOR, isAnnouncementExpired, nextProposalStart, requireCompleteProposalPage, type ProposalListItem } from "../proposal/types";
 import {roleSigners as selectedRoleSigners} from './assignments';
-// 机构详情页：机构信息 → 委员／董事入口 → 发起提案 → 提案列表（分页）。 / Organization Details Page: Organization Information → Member/Director Entrance → Initiate Proposal → Proposal List (Paging).
+// 机构详情的提案读取与岗位钱包激活独立。
 // 委员／董事列表与激活在独立的AssignmentsPage，点击入口卡片右箭头进入。 / The list of members/directors and activation are in the independent AssignmentsPage. Click the right arrow of the entrance card to enter.
-import { useEffect, useState, useCallback, useRef, type MouseEvent } from 'react';
+import { useEffect, useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
 type Props = {
   cidNumber: string;
   onBack: () => void;
   onOpenAssignments?: (cidNumber: string, orgType: number) => void;
-  onSelectProposal?: (proposalId: string, roleSigners: RoleSigner[], cidNumber: string) => void;
+  onSelectProposal?: (proposalId: string) => void;
   /** 隐藏返回按钮（用于直接作为 Tab 内容显示时）。 / Hide the back button (used when displayed directly as Tab content). */
   hideBackButton?: boolean;
 };
-
-type TransferKind = 'transfer' | 'he' | 'safety';
-type ActiveProposal =
-  | { kind: TransferKind; accountId: string; signers: RoleSigner[] }
-  | { kind: 'grandpa-key' | 'protocol-upgrade'; signers: RoleSigner[] };
 
 const PROPOSAL_PAGE_SIZE = 10;
 
@@ -137,16 +128,8 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   const [loading, setLoading] = useState(!detail);
   const [showVotingHelp, setShowVotingHelp] = useState(false);
   const votingHelpButtonRef = useRef<HTMLButtonElement>(null);
-  const [activeProposal, setActiveProposal] = useState<ActiveProposal | null>(null);
-  const proposalButtonRef = useRef<HTMLButtonElement | null>(null);
 
-  const roleSigners=selectedRoleSigners(detail?.roles??[],roleAccess);
-  const accountSigners = roleSigners.filter(signer => signer.roleCode === 'ACCOUNT_ADMINISTRATOR');
-  const upgradeRoleSigners = roleSigners.filter(signer => signer.permissions.some(permission => permission.moduleTag === 'rt-upg' && permission.operation === 0));
-  const grandpaRoleSigners=roleSigners.filter(s=>s.roleCode==='LR'||s.roleCode==='SYSTEM_ADINISTRATOR');
-
-  const refreshProposals = useCallback(async (force = true) => {
-    if (force) reads.invalidate(proposalKey);
+  const refreshProposals = useCallback(async () => {
     const generation = ++proposalPageGeneration.current;
     setLoadingMoreProposals(true);
     setProposalRefreshError(null);
@@ -185,13 +168,13 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
       setDetail(value);
     }).catch(e => {if (!cancelled) setError(sanitizeError(e));})
       .finally(() => {if (!cancelled) setLoading(false);});
-    void refreshProposals(false);
+    void refreshProposals();
     return () => {cancelled = true; proposalPageGeneration.current++;};
   }, [cidNumber, reads, height, detailKey, accessKey, refreshProposals]);
 
   useEffect(() => {
     if (firstPageFailures === 0 || height === -2) return;
-    const timer = setTimeout(() => { void refreshProposals(false); }, 5000);
+    const timer = setTimeout(() => { void refreshProposals(); }, 5000);
     return () => clearTimeout(timer);
   }, [height, firstPageFailures, refreshProposals]);
 
@@ -261,78 +244,9 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   const officeName = detail.orgType === 2 ? '董事' : '委员';
   const office = detail.roles.find(role => role.roleCode === (detail.orgType === 2 ? 'DIRECTOR' : 'COMMITTEE_MEMBER'));
   const seats = office && Number.isSafeInteger(office.seats) && office.seats > 0 ? office.seats : null;
-  const activatedCount = roleSigners.filter(signer => signer.roleCode === office?.roleCode).length;
+  const activatedCount = selectedRoleSigners(detail.roles, roleAccess)
+    .filter(signer => signer.roleCode === office?.roleCode).length;
 
-  const openProposal = (event: MouseEvent<HTMLButtonElement>, proposal: ActiveProposal) => {
-    if (proposal.signers.length === 0) return;
-    proposalButtonRef.current = event.currentTarget;
-    setActiveProposal(proposal);
-  };
-  const openTransfer = (
-    event: MouseEvent<HTMLButtonElement>, kind: TransferKind,
-    accountId: string | null,
-  ) => {
-    if (accountId) openProposal(event, { kind, accountId, signers: accountSigners });
-  };
-  const closeProposal = () => {
-    const trigger = proposalButtonRef.current;
-    setActiveProposal(null);
-    requestAnimationFrame(() => trigger?.focus({ preventScroll: true }));
-  };
-  const completeProposal = () => {
-    closeProposal();
-    void refreshProposals();
-  };
-
-  const proposalActions = (
-    <div className="proposal-type-grid">
-      <button
-        type="button"
-        className="proposal-type-button"
-        disabled={accountSigners.length === 0}
-        aria-haspopup="dialog"
-        onClick={(event) => openTransfer(event, 'transfer', detail.mainAccountId)}
-      >{t("转账")}</button>
-      <button className="proposal-type-button" disabled title={t("即将上线")}>{t("决议销毁")}</button>
-      {detail.orgType === 0 && (
-        <>
-          <button
-            type="button"
-            className="proposal-type-button"
-            disabled={accountSigners.length === 0 || !detail.fundAccountId}
-            aria-haspopup="dialog"
-            onClick={(event) => openTransfer(event, 'safety', detail.fundAccountId)}
-          >{t("安全基金转账")}</button>
-          <button
-            type="button"
-            className="proposal-type-button"
-            disabled={accountSigners.length === 0 || !detail.heAccountId}
-            aria-haspopup="dialog"
-            onClick={(event) => openTransfer(event, 'he', detail.heAccountId)}
-          >{t("两和基金转账")}</button>
-        </>
-      )}
-      {(detail.orgType === 0 || detail.orgType === 1) && (
-        <>
-          <button className="proposal-type-button" disabled title={t("即将上线")}>{t("决议发行")}</button>
-          <button
-            type="button"
-            className="proposal-type-button"
-            disabled={grandpaRoleSigners.length === 0}
-            aria-haspopup="dialog"
-            onClick={(event) => openProposal(event, { kind: 'grandpa-key', signers: grandpaRoleSigners })}
-          >{t("验证密钥")}</button>
-          <button
-            type="button"
-            className="proposal-type-button"
-            disabled={upgradeRoleSigners.length === 0}
-            aria-haspopup="dialog"
-            onClick={(event) => openProposal(event, { kind: 'protocol-upgrade', signers: upgradeRoleSigners })}
-          >{t("协议升级")}</button>
-        </>
-      )}
-    </div>
-  );
   const visibleProposals = proposals.filter(proposal => !isAnnouncementExpired(proposal.announcementEnd, height));
   const proposalTitle = <h3>{t("提案列表")}{visibleProposals.length > 0 ? `（${visibleProposals.length}${proposalHasMore ? '+' : ''}）` : ''}</h3>;
   const proposalList = (
@@ -342,34 +256,33 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
       ) : (
         <div className="proposal-list">
           {visibleProposals.map((item) => (
-            <div
+            <button
+              type="button"
               key={item.proposalId}
               className="proposal-card clickable"
-              onClick={() => {
-                onSelectProposal?.(item.proposalId, roleSigners, cidNumber);
-              }}
+              onClick={() => onSelectProposal?.(item.proposalId)}
             >
-              <div className="proposal-card-header">
-                <div className="proposal-card-identity">
+              <span className="proposal-card-header">
+                <span className="proposal-card-identity">
                   <span className="proposal-card-vote-kind">{t(item.kindLabel)}</span>
                   <span className="proposal-id">{item.displayId}</span>
-                </div>
+                </span>
                 <span className={`proposal-status status-${item.status}`}>
                   {t(item.statusLabel)}
                 </span>
-              </div>
-              <div className="proposal-card-body">
-                <div className="proposal-card-action">
+              </span>
+              <span className="proposal-card-body">
+                <span className="proposal-card-action">
                   <span>{item.card?.actionLabel ?? t("未知提案")}</span>
                   {item.card?.amountFen != null && (
                     <span className="proposal-card-amount">{formatBalance(item.card.amountFen)}</span>
                   )}
-                </div>
+                </span>
                 {item.card?.remark && (
-                  <div className="proposal-summary proposal-card-remark">{item.card.remark}</div>
+                  <span className="proposal-summary proposal-card-remark">{item.card.remark}</span>
                 )}
-              </div>
-            </div>
+              </span>
+            </button>
           ))}
         </div>
       )}
@@ -478,33 +391,10 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
             >
               {t("投票说明")}</button>
           </div>
-          {proposalActions}
         </div>
         {proposalRefreshError && <WindowNotice>{t("提案列表刷新失败：")}{t(proposalRefreshError ?? '')}</WindowNotice>}
         {proposalList}
       </section>
-      {activeProposal?.kind === 'safety' && (
-        <SafetyFundProposalPage actorCidNumber={cidNumber} fullName={detail.fullName}
-
-          institutionAccountId={activeProposal.accountId} roleSigners={activeProposal.signers}
-          onBack={closeProposal} onSuccess={completeProposal} />
-      )}
-      {(activeProposal?.kind === 'transfer' || activeProposal?.kind === 'he') && (
-        <CreateMultisigTransferPage cidNumber={cidNumber} fullName={detail.fullName}
-
-          title={activeProposal.kind === 'he' ? t("两和基金转账提案") : t("发起转账提案")}
-          sourceAccountLabel={activeProposal.kind === 'he' ? t("两和基金账户") : t("主账户")}
-          institutionAccountId={activeProposal.accountId} roleSigners={activeProposal.signers}
-          onBack={closeProposal} onSuccess={completeProposal} />
-      )}
-      {activeProposal?.kind === 'grandpa-key' && (
-        <GrandpaKeyChangePage actorCidNumber={cidNumber} institutionName={detail.fullName}
-          roleSigners={activeProposal.signers} onBack={closeProposal} onSuccess={completeProposal} />
-      )}
-      {activeProposal?.kind === 'protocol-upgrade' && (
-        <ProtocolUpgradeProposalPage actorCidNumber={cidNumber} institutionName={detail.fullName}
-          roleSigners={activeProposal.signers} onBack={closeProposal} onSuccess={completeProposal} />
-      )}
       {showVotingHelp && (
         <VotingHelpDialog onClose={() => {
           setShowVotingHelp(false);

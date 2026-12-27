@@ -579,6 +579,11 @@ pub fn verify_grandpa_after_start(app: &AppHandle) -> Result<(), String> {
     Ok(())
 }
 
+/// 读取配置归属而不清理缺钥记录，供获授权的应急恢复使用。
+pub(crate) fn configured_short_name(app: &AppHandle) -> Result<Option<String>, String> {
+    Ok(load_grandpa_meta(app)?.and_then(|meta| meta.short_name))
+}
+
 #[tauri::command]
 /// 返回当前本机GRANDPA配置状态，不返回私钥。 / Return the current local GRANDPA configuration status and do not return the private key.
 pub fn get_grandpa_key(app: AppHandle) -> Result<GrandpaKey, String> {

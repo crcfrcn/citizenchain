@@ -243,9 +243,12 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
     flags: string[];
     sections: InstitutionWorkspace['workspace_sections'];
   };
-  // 从三个公权工作台所属模块直接读取能力金标。
+  // 本批模块共用节点的能力金标；其他业务金标仍由各自模块维护。
   const capabilityCases = ['registry', 'legislation', 'judicial'].flatMap(owner =>
     JSON.parse(readFileSync(join(onstate, owner, 'tests/capabilities.json'), 'utf8')) as CapabilityCase[]);
+  const reserveCases = (JSON.parse(readFileSync(join(onstate, '../node/on/tests/capabilities.json'), 'utf8')) as CapabilityCase[])
+    .filter(item => item.owner !== null);
+  capabilityCases.push(...reserveCases);
   const courtyard = JSON.parse(readFileSync(join(onstate, 'courtyard/tests/appointment-flow.json'), 'utf8')) as {
     navigation: string[]; capabilities: CapabilityCase;
     layout: { roleActions: Record<string, string[]>; dialogTitles: string[]; informationFields: string[]; representativeFields: string[] };
@@ -264,6 +267,15 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
     const description = JSON.parse(stdout) as { id: string; version: string; interface_version: number; frontend_exports: string[]; frontend_workspace: string | null; workspaces: Record<string, unknown> };
     expect(description.id).toBe(id);
     expect(description.interface_version).toBe(3);
+    const reserve = reserveCases.find(item => item.owner === id);
+    if (reserve) {
+      expect(description.workspaces).toEqual({ [reserve.code]: { kind: reserve.kind, sections: reserve.sections } });
+      const golden = JSON.parse(readFileSync(join(onstate,id,'tests/routes.json'),'utf8')) as { path: string; methods: string[] }[];
+      const routes = (description as unknown as { routes: { path: string; methods: string[] }[] }).routes;
+      expect(routes.map(({path,methods}) => ({path,methods:methods.map(method => method.toLowerCase())}))).toEqual(
+        golden.map(({path,methods}) => ({path,methods})),
+      );
+    }
     const base = '/modules/' + description.id + '/';
     assets.push({ id: description.id, version: description.version, interface_version: description.interface_version,
       exports: description.frontend_exports, workspace: description.frontend_workspace, institution_codes: Object.keys(description.workspaces), script: base + 'module.js', stylesheet: base + 'module.css' });
@@ -338,6 +350,80 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
       const html = renderToString(React.createElement(AuthProvider, null,
         withLayout(React.createElement(View, { auth, capabilities, passkeyRegistered: true, cidMeta: null, setCidMeta: () => {} }))));
       expect(typeof html).toBe('string');
+      if (reserveCases.some(item => item.owner === asset.id)) {
+        expect(html).toContain('机构全称');
+        expect(html).toContain(golden.code);
+        expect(html).toContain('导入原投票文件');
+        expect(html).toContain('决议销毁');
+        expect(html.includes('安全基金')).toBe(asset.id === 'nrc');
+        expect(html.includes('两和基金')).toBe(asset.id === 'nrc');
+        expect(html.includes('决议发行')).toBe(asset.id !== 'prb');
+        expect(html.includes('协议升级')).toBe(asset.id !== 'prb');
+        expect(html.includes('验证密钥')).toBe(asset.id !== 'prb');
+        expect(loader.resolveModuleLanding(auth, asset.id)).toBe('workspace');
+        expect(loader.resolveModuleLanding({ ...auth, institutionCode: 'FRG' }, asset.id)).toBe('forbidden');
+        for (const other of reserveCases.filter(item => item.owner !== asset.id)) {
+          expect(loader.resolveModuleLanding({ ...auth, institutionCode: other.code }, asset.id)).toBe('forbidden');
+        }
+        // 在实际装载的模块中点击查询。断线保持原签名，最终失败只释放本条请求。
+        vi.stubGlobal('window', dom.window);
+        vi.stubGlobal('document', dom.document);
+        vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+        const originalMatchMedia = Object.getOwnPropertyDescriptor(dom.window, 'matchMedia');
+        Object.defineProperty(dom.window, 'matchMedia', { configurable: true, value: (media: string) => ({
+          media, matches: false, addListener() {}, removeListener() {}, addEventListener() {},
+          removeEventListener() {}, dispatchEvent: () => true,
+        }) });
+        Object.assign(sandbox, dom);
+        const { createRoot } = await import('react-dom/client');
+        const container = dom.document.createElement('div');
+        dom.document.body.append(container);
+        const root = createRoot(container);
+        const key = `onstate-governance:${JSON.stringify([auth.institutionCidNumber, auth.personCid, auth.accountId, auth.walletEpoch])}`;
+        dom.window.localStorage.setItem(key + ':original', JSON.stringify({
+          requestId: 'original', accountId: auth.accountId, signature: 'synthetic-original-signature',
+        }));
+        let receiptStatus = 'unknown';
+        const receiptRequests: string[] = [];
+        fetcher.mockImplementation(async (input, init) => {
+          const url = new URL(String(input), dom.window.location.origin);
+          expect(init?.method ?? 'GET').toBe('GET');
+          if (url.pathname === `/api/onstate/${asset.id}/governance/receipt`) {
+            expect(url.searchParams.get('requestId')).toBe('original');
+            expect(url.searchParams.get('accountId')).toBe(auth.accountId);
+            receiptRequests.push(url.pathname);
+            return new Response(JSON.stringify({ code: 0, data: { status: receiptStatus } }));
+          }
+          let data: unknown;
+          switch (url.pathname) {
+            case `/api/onstate/${asset.id}/governance/proposals`:
+              data = { proposals: { items: [], nextStartId: null }, payments: { items: [], nextCursor: null } }; break;
+            case '/api/node/institutions/own': data = { accounts: [] }; break;
+            case '/api/node/cid/labels': data = { institutionLabels: [] }; break;
+            default: throw new Error(`产物界面发起非预期请求 ${url.pathname}`);
+          }
+          return new Response(JSON.stringify({ code: 0, data }));
+        });
+        try {
+          await React.act(async () => root.render(React.createElement(AuthProvider, null,
+            withLayout(React.createElement(View, { auth, capabilities, passkeyRegistered: true })))));
+          const query = () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === '查询结果')!;
+          await React.act(async () => query().click());
+          expect(container.textContent).toContain('结果未知');
+          expect(dom.window.localStorage.getItem(key + ':original')).not.toBeNull();
+          receiptStatus = 'finalized_failed';
+          await React.act(async () => query().click());
+          expect(container.textContent).toContain('链上执行失败');
+          expect(dom.window.localStorage.getItem(key + ':original')).toBeNull();
+          expect(receiptRequests).toHaveLength(2);
+        } finally {
+          await React.act(async () => root.unmount());
+          container.remove();
+          dom.window.localStorage.removeItem(key + ':original');
+          if (originalMatchMedia) Object.defineProperty(dom.window, 'matchMedia', originalMatchMedia);
+          else Reflect.deleteProperty(dom.window, 'matchMedia');
+        }
+      }
       if (asset.id === 'courtyard') {
         const positions = courtyard.navigation.map(label => html.indexOf('>' + label + '<'));
         expect(positions.every(position => position >= 0)).toBe(true);

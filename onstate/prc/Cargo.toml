@@ -1,0 +1,29 @@
+[package]
+name = "onstate-prc"
+description = "链上中国省储委会独立模块"
+version = "1.0.0"
+edition.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+license = "MIT"
+publish = false
+autotests = false
+
+[[bin]]
+name = "onstate-prc"
+path = "src/workspace.rs"
+
+[package.metadata.onstate]
+# 前端入口和公开导出与 --describe 声明配对。
+frontend = "frontend"
+
+[lints]
+workspace = true
+
+[dependencies]
+onstate = { path = "../src" }
+nodeon = { path = "../../node/on" }
+async-trait = "=0.1.92"
+axum = "=0.8.9"
+serde_json = { workspace = true }

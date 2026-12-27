@@ -42,6 +42,7 @@ pub(crate) use http::build_routes;
 #[path = "orgs.rs"]
 pub mod institutions;
 pub mod modules;
+pub mod governance;
 pub mod qr;
 mod security;
 pub use security::{crypto, disable_core_dumps, lan, parent_shutdown, shutdown_signal, tls, ModuleRequest};

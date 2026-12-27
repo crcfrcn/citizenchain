@@ -61,13 +61,10 @@ nodedestroy = { path = "destroy" }
 nodeguard = { path = "guard" }
 nodeinstitution = { path = "institution" }
 nodemining = { path = "mining" }
-nodemultisig = { path = "multisig" }
 nodeoffbank = { path = "offbank" }
 nodeonchain = { path = "onchain" }
 exchange = { path = "exchange" }
 nodeproposal = { path = "proposal" }
-noderesolutionissue = { path = "resolutionissue" }
-nodeupgrade = { path = "upgrade" }
 onchain = { path = "../runtime/trade/onchain", default-features = true }
 pallet-revive = { workspace = true, default-features = true }
 pallet-revive-eth-rpc = { workspace = true }

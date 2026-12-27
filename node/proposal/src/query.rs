@@ -2,7 +2,7 @@
 
 use nodeupgrade::types::RuntimeUpgradeDetail;
 
-use noderesolutionissue::types::ResolutionIssuanceDetail;
+use nodeissuance::types::ResolutionIssuanceDetail;
 
 use nodedestroy::types::ResolutionDestroyDetail;
 
@@ -10,7 +10,7 @@ use nodeclient::codec::decode_hex_storage;
 
 use nodeupgrade::decode::decode_runtime_upgrade_action;
 
-use noderesolutionissue::decode::decode_resolution_issuance_action;
+use nodeissuance::decode::decode_resolution_issuance_action;
 
 use nodedestroy::decode::decode_resolution_destroy_action;
 
@@ -277,12 +277,29 @@ pub(crate) fn read_proposal_list_snapshot(
 /// 投票计数按 kind/stage 独立查询(保留原有条件)。 / The vote count is independently queried by kind/stage (retain the original conditions).
 pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo, String> {
     let at = nodeclient::query::fetch_finalized_head()?;
-    let meta = fetch_proposal_meta_at(proposal_id, &at)?
+    fetch_proposal_full_at(proposal_id, &at)
+}
+
+/// 只返回本机构参与的提案，身份归属按提案原计划确定。
+pub fn institution_proposal(cid: &str, proposal_id: u128) -> Result<ProposalFullInfo, String> {
+    let at = nodeclient::query::fetch_finalized_head()?;
+    let info = fetch_proposal_full_at(proposal_id, &at)?;
+    if info.meta.actor_cid_number.as_deref() != Some(cid)
+        && !info.meta.subject_cid_numbers.iter().any(|subject| subject == cid)
+        && !info.voter_role_subjects.iter().any(|subject| subject.cid_number == cid)
+    {
+        return Err("提案不属于当前机构或其表决范围".into());
+    }
+    Ok(info)
+}
+
+fn fetch_proposal_full_at(proposal_id: u128, at: &str) -> Result<ProposalFullInfo, String> {
+    let meta = fetch_proposal_meta_at(proposal_id, at)?
         .ok_or_else(|| format!("提案 {proposal_id} 不存在"))?;
 
-    let announcement_end = visible_announcement_end_at(&meta, &at)?;
+    let announcement_end = visible_announcement_end_at(&meta, at)?;
     // 业务动作:一次性解析,按变体分发到 7 个 *_detail 字段。 / Business action: one-time analysis, distributed to 7 *_detail fields by variant.
-    let action = resolve_proposal_action(proposal_id, &meta, &at)?;
+    let action = resolve_proposal_action(proposal_id, &meta, at)?;
     let (
         business_details,
         runtime_upgrade_detail,
@@ -292,22 +309,22 @@ pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo,
     ) = split_action_into_details(action);
 
     let internal_tally = if meta.kind == 0 || meta.stage == 0 {
-        Some(crate::tally::fetch_internal_tally_at(proposal_id, &at)?)
+        Some(crate::tally::fetch_internal_tally_at(proposal_id, at)?)
     } else {
         None
     };
     let joint_tally = if meta.kind == 1 && meta.stage >= 1 {
-        Some(crate::tally::fetch_joint_tally_at(proposal_id, &at)?)
+        Some(crate::tally::fetch_joint_tally_at(proposal_id, at)?)
     } else {
         None
     };
     let referendum_tally = if meta.kind == 1 && meta.stage >= 2 {
-        Some(crate::tally::fetch_referendum_tally_at(proposal_id, &at)?)
+        Some(crate::tally::fetch_referendum_tally_at(proposal_id, at)?)
     } else {
         None
     };
     let full_name = resolve_full_name_by_subjects(&meta.subject_cid_numbers);
-    let plan = read_plan_at(proposal_id, &at)?;
+    let plan = read_plan_at(proposal_id, at)?;
     let voter_role_subjects = plan
         .voter_subjects
         .iter()
@@ -322,7 +339,7 @@ pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo,
     let frozen_vote_view = if voter_role_subjects.is_empty() {
         None
     } else {
-        Some(load_frozen_vote_view_at(proposal_id, &at)?)
+        Some(load_frozen_vote_view_at(proposal_id, at)?)
     };
 
     Ok(ProposalFullInfo {
@@ -403,7 +420,8 @@ fn split_action_into_details(
 ///
 /// 通过机构 CID 反向索引读取本机构提案。 / Read the proposal of the institution through the reverse index of the institution CID.
 /// 每页最多返回 count 条，has_more 表示是否还有更早的提案。 / Each page returns a maximum of count bars, and has_more indicates whether there are any earlier proposals.
-pub(crate) fn fetch_institution_proposal_page(
+/// 读取指定机构索引中的已确认提案页。
+pub fn fetch_institution_proposal_page(
     cid_number: &str,
     start_id: u128,
     count: u32,
@@ -435,10 +453,6 @@ pub(crate) fn fetch_active_institution_proposals(cid_number: &str) -> Result<Vec
 
 // ──── 内部查询 ──── / ──── Internal inquiry ────
 
-pub(crate) fn fetch_proposal_meta(proposal_id: u128) -> Result<Option<ProposalMeta>, String> {
-    let at = nodeclient::query::fetch_finalized_head()?;
-    fetch_proposal_meta_at(proposal_id, &at)
-}
 pub(crate) fn fetch_proposal_meta_at(
     proposal_id: u128,
     at: &str,
@@ -714,11 +728,9 @@ pub(crate) fn load_frozen_vote_view_at(
         "0x{}",
         hex::encode(nodeclient::signing::fetch_genesis_hash()?)
     );
-    let view = read_frozen_vote_view(pid, at, height, &genesis, |key| {
+    read_frozen_vote_view(pid, at, height, &genesis, |key| {
         nodeclient::query::fetch_storage_at(key, at)
-    })?;
-    crate::vote::observe_completed_contexts(pid, &view)?;
-    Ok(view)
+    })
 }
 
 /// 归档的首键保留提案主键，次键保留旧的机构授权主体编码。

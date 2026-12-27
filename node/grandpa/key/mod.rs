@@ -3,7 +3,6 @@
 #[cfg(test)]
 include!("../tests/keys.rs");
 
-pub mod commands;
 pub mod local;
 pub mod proof;
 pub mod request;

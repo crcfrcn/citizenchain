@@ -94,7 +94,7 @@ fn pow_snapshot_reads_active_and_pending_at_one_finalized_hash() {
         activate_at: 12,
     };
     let mut reads = Vec::new();
-    let snapshot = crate::commands::read_pow_snapshot_at(&hash, |key, at| {
+    let snapshot = crate::call::read_pow_snapshot_at(&hash, |key, at| {
         reads.push((key.to_string(), at.to_string()));
         let value = if key == pow_key(b"ActiveParams") {
             active.encode()
@@ -116,7 +116,7 @@ fn pow_snapshot_reads_active_and_pending_at_one_finalized_hash() {
 
 #[test]
 fn pow_snapshot_does_not_treat_missing_or_unknown_data_as_safe_defaults() {
-    use crate::commands::read_pow_snapshot_at;
+    use crate::call::read_pow_snapshot_at;
     let active = difficulty::PowDifficultyParams::genesis_default();
     let encoded = format!("0x{}", hex::encode(active.encode()));
     assert!(read_pow_snapshot_at("hash", |_, _| Ok(None)).is_err());

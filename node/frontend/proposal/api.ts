@@ -1,9 +1,7 @@
-// 封装机构提案分页、详情、计票和投票签名提交命令。 / Encapsulation agency proposal paging, details, vote counting and voting signature submission orders.
+// 封装桌面公开提案查询。
 
 import { invoke } from "../client/tauri";
-import type { GovernanceOverview, InstitutionDetail } from "../institution/council";
-import type { FrozenVoteBinding, ProposalVoteSubmitResult, ProposalDisplayMeta, ProposalFullInfo, ProposalListItem, ProposalPageResult, UserVoteStatus } from "./types";
-import type { VoteSignRequestResult } from "../client/signing";
+import type { ProposalDisplayMeta, ProposalFullInfo, ProposalListItem, ProposalPageResult } from "./types";
 
 export const proposalApi = {
 
@@ -34,49 +32,4 @@ export const proposalApi = {
   listProposalsByOwner: (moduleTagHex: string) =>
     invoke<string[]>('list_proposals_by_owner', { moduleTagHex }),
 
-  buildVoteRequest: (proposalId: string, signerPublicKey: string, voterRoleCode: string | null, approve: boolean) =>
-    invoke<VoteSignRequestResult>('build_vote_request', {
-      proposalId: proposalId,
-      signerPublicKey,
-      voterRoleCode: voterRoleCode,
-      approve,
-    }),
-
-  buildJointVoteRequest: (proposalId: string, signerPublicKey: string, cidNumber: string, voterRoleCode: string, approve: boolean) =>
-    invoke<VoteSignRequestResult>('build_joint_vote_request', {
-      proposalId: proposalId,
-      signerPublicKey,
-      cidNumber: cidNumber,
-      voterRoleCode: voterRoleCode,
-      approve,
-    }),
-
-  submitVote: (
-    requestId: string,
-    expectedPublicKey: string,
-    expectedPayloadHash: string,
-    callDataHex: string,
-    signNonce: number,
-    signBlockNumber: number,
-    responseJson: string,
-    frozenTicket?: FrozenVoteBinding,
-  ) =>
-    invoke<ProposalVoteSubmitResult>('submit_vote', {
-      requestId: requestId,
-      expectedPublicKey,
-      expectedPayloadHash: expectedPayloadHash,
-      callDataHex: callDataHex,
-      signNonce: signNonce,
-      signBlockNumber: signBlockNumber,
-      responseJson: responseJson,
-      frozenTicket: frozenTicket ?? null,
-    }),
-
-  checkVoteStatus: (proposalId: string, signerPublicKey: string, cidNumber?: string, voterRoleCode?: string) =>
-    invoke<UserVoteStatus>('check_vote_status', {
-      proposalId: proposalId,
-      signerPublicKey,
-      cidNumber: cidNumber ?? null,
-      voterRoleCode: voterRoleCode ?? null,
-    })
 };

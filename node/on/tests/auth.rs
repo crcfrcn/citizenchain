@@ -85,7 +85,7 @@ macro_rules! auth_tests {
                     workspace_kind: crate::workspace::WorkspaceKind::Public,
                     workspace_title: "fixture".into(), workspace_sections: vec![], workspace_modules: vec![],
                 },
-                setup_required: false, expires_at: now + chrono::Duration::minutes(5), last_active_at: now,
+                setup_required: false, historical_ballot: None, historical_vote_used: false, expires_at: now + chrono::Duration::minutes(5), last_active_at: now,
             };
             let binding = NodeInstitutionBinding {
                 binding_id: "fixture-recipient-binding".into(), candidate_id: "fixture-recipient-candidate".into(),
@@ -421,7 +421,7 @@ macro_rules! auth_tests {
                 .db
                 .with_client(|conn| {
                     repo::upsert_active_node_binding_conn(conn, &binding)?;
-                    repo::insert_admin_session_conn(conn,&AdminSession {token:"grant-session".into(),expires_at:now+Duration::hours(1),last_active_at:now,wallet_epoch:ctx.wallet_epoch.clone(),person_cid:ctx.person_cid.clone(),setup_required:false,account_id:ctx.account_id.clone(),institution_cid_number:ctx.institution_cid_number.clone(),institution_code:ctx.institution_code.clone(),admin_level:ctx.admin_level.clone(),capabilities:crate::modules::capability::EMPTY,workspace:crate::modules::model::InstitutionWorkspace{workspace_kind:crate::modules::model::WorkspaceKind::Registry,workspace_title:"fixture".into(),workspace_sections:vec![],workspace_modules:vec![]},family_name:ctx.family_name.clone(),given_name:ctx.given_name.clone(),short_name:ctx.short_name.clone()})?;
+                    repo::insert_admin_session_conn(conn,&AdminSession {token:"grant-session".into(),expires_at:now+Duration::hours(1),last_active_at:now,wallet_epoch:ctx.wallet_epoch.clone(),person_cid:ctx.person_cid.clone(),setup_required:false,historical_ballot:None,historical_vote_used:false,account_id:ctx.account_id.clone(),institution_cid_number:ctx.institution_cid_number.clone(),institution_code:ctx.institution_code.clone(),admin_level:ctx.admin_level.clone(),capabilities:crate::modules::capability::EMPTY,workspace:crate::modules::model::InstitutionWorkspace{workspace_kind:crate::modules::model::WorkspaceKind::Registry,workspace_title:"fixture".into(),workspace_sections:vec![],workspace_modules:vec![]},family_name:ctx.family_name.clone(),given_name:ctx.given_name.clone(),short_name:ctx.short_name.clone()})?;
                     repo::insert_security_grant_conn(conn, &grant)?;
                     for token in ["assert-a", "assert-b"] {
                         conn.execute(
@@ -519,7 +519,7 @@ macro_rules! auth_tests {
                                 workspace_sections: vec![],
                                 workspace_modules: vec![],
                             },
-                            setup_required: false,
+                            setup_required: false, historical_ballot: None, historical_vote_used: false,
                         },
                     )?;
                     let preview =
@@ -964,6 +964,58 @@ macro_rules! auth_tests {
         // 通过真实WebAuthn和HTTP验证首位凭证注册及强制设置流程。 / Verify the registration and mandatory setting process of the first credentials through real WebAuthn and HTTP.
 
         use super::*;
+
+        #[test]
+        fn historical_passkey_proof_is_scoped_to_the_exact_wallet_login() {
+            let now = Utc::now();
+            let mut first: crate::authentication::login::AdminSession = serde_json::from_value(serde_json::json!({
+                "walletEpoch":"1", "personCid":crate::testing::person_cid(), "accountId":format!("0x{}", "11".repeat(32)),
+                "institutionCode":"NRC", "institutionCidNumber":"fixture", "familyName":"", "givenName":"",
+                "capabilities":crate::modules::capability::EMPTY, "setupRequired":false,
+                "workspace":{"workspace_kind":"public","workspace_title":"fixture","workspace_sections":[],"workspace_modules":[]},
+                "expiresAt":(now + Duration::minutes(10)).timestamp_millis(), "lastActiveAt":now.timestamp_millis(),
+                "historicalBallot":{"module":"nrc","proposalId":"7","institutionCid":"fixture","role":"COMMITTEE_MEMBER","genesisHash":"fixture"}
+            })).unwrap();
+            first.token = "ballot.fixture.11111111-1111-1111-1111-111111111111".into();
+            let mut other = first.clone();
+            other.token = "ballot.fixture.22222222-2222-2222-2222-222222222222".into();
+            let id = format!("{}{}", proof_id_prefix("assert", &first), uuid::Uuid::new_v4());
+            assert!(proof_id_matches("assert", &first, &id));
+            assert!(!proof_id_matches("assert", &other, &id));
+            assert!(!proof_id_matches("auth", &first, &id));
+            other.historical_ballot = None;
+            assert!(!proof_id_matches("assert", &other, &id));
+        }
+
+        #[test]
+        #[ignore = "使用本轮独立 onpsql_test PostgreSQL 验证并发消费"]
+        fn historical_ballot_preparation_is_claimed_once_in_postgres() {
+            use crate::authentication::repo;
+            use onpsql::db::{SqlConnection, sql::auth::CLAIM_HISTORICAL_BALLOT_UPDATE};
+            let sandbox = crate::institutions::IsolatedTestDb::new();
+            let (_, _, regular) = crate::testing::session_fixture(&sandbox.db, false);
+            let mut historical = regular.clone();
+            historical.token = "ballot.fixture.11111111-1111-1111-1111-111111111111".into();
+            historical.historical_ballot = Some(crate::governance::HistoricalBallot {
+                module: "nrc".into(), proposal_id: "7".into(), institution_cid: "fixture".into(),
+                role: "COMMITTEE_MEMBER".into(), genesis_hash: "fixture".into(),
+            });
+            sandbox.db.with_client(|conn| repo::insert_admin_session_conn(conn, &historical)).unwrap();
+            let now = Utc::now().timestamp_millis();
+            let claim = |token: &str| sandbox.db.with_client(|conn|
+                conn.write_rows(CLAIM_HISTORICAL_BALLOT_UPDATE, &[&repo::admin_session_token_hash(token), &now])
+                    .map_err(|error| error.to_string())).unwrap();
+            assert_eq!(claim(&regular.token), 0);
+            let updates = std::thread::scope(|scope| {
+                let first = scope.spawn(|| claim(&historical.token));
+                let second = scope.spawn(|| claim(&historical.token));
+                first.join().unwrap() + second.join().unwrap()
+            });
+            assert_eq!(updates, 1);
+            assert_eq!(claim(&historical.token), 0);
+            assert!(sandbox.db.with_client(|conn| repo::get_admin_session_conn(conn, &historical.token))
+                .unwrap().unwrap().historical_vote_used);
+        }
 
         struct NodePasskeyFixture {
             proxy: NodePasskey,

@@ -339,7 +339,10 @@ fn module_link_only_uses_the_deployment_origin_and_loaded_modules() {
 fn onstate_start_requests_open_their_own_ready_entry() {
     let base = reqwest::Url::parse("https://onstate.crcfrcn.com/").unwrap();
     let address = parse_listen_address("127.0.0.1:24001").unwrap();
-    for (module, other) in [("legislation", "judicial"), ("judicial", "legislation"), ("courtyard", "registry")] {
+    for (module, other) in [
+        ("legislation", "judicial"), ("judicial", "legislation"), ("courtyard", "registry"),
+        ("nrc", "prc"), ("prc", "prb"), ("prb", "nrc"),
+    ] {
         let mut child = Some(Command::new(std::env::current_exe().expect("test executable"))
             .args(["--ignored", "--exact", PIPE_CHILD])
             .env("ONSTATE_PIPE_CHILD_TEST", "1")

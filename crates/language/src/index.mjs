@@ -57,9 +57,10 @@ export function messageParameters(source){
  * i18next公开后处理接口。只缓存公开模板，不缓存账户、备注或其它动态参数。
  * @param {Catalog} catalog
  * @param {()=>string} locale
+ * @param {{fallback?:boolean}} options
  * @returns {{type:'postProcessor',name:string,process:(value:string,key:unknown,options:Record<string,unknown>)=>string}}
  */
-export function messageFormatter(catalog,locale){
+export function messageFormatter(catalog,locale,{fallback=false}={}){
  /** @type {Map<string,IntlMessageFormat>} */
  const cache=new Map();
  return {type:'postProcessor',name:'language',process(value,key,options){
@@ -69,18 +70,33 @@ export function messageFormatter(catalog,locale){
   /** @type {Record<string,string|number>} */
   const values={};
   for(const name of catalog.parameters[id]){
-   if(!Object.prototype.hasOwnProperty.call(options,name))throw Error('语言消息缺少参数：'+name);
+   if(!Object.prototype.hasOwnProperty.call(options,name)){
+    if(fallback)return id;
+    throw Error('语言消息缺少参数：'+name);
+   }
    values[name]=options[name]==null?'':String(options[name]);
   }
-  const language=locale(),entry=language+'\0'+value;
-  let formatter=cache.get(entry);
-  if(!formatter){
-   formatter=new IntlMessageFormat(value,language,undefined,{ignoreTag:true});
-   if(cache.size>=512){const first=cache.keys().next().value;if(first!==undefined)cache.delete(first);}
-   cache.set(entry,formatter);
+  /** @param {string} source @param {string} language */
+  const render=(source,language)=>{
+   const entry=language+'\0'+source;
+   let formatter=cache.get(entry);
+   if(!formatter){
+    formatter=new IntlMessageFormat(source,language,undefined,{ignoreTag:true});
+    if(cache.size>=512){const first=cache.keys().next().value;if(first!==undefined)cache.delete(first);}
+    cache.set(entry,formatter);
+   }
+   const result=formatter.format(values);
+   if(typeof result!=='string')throw TypeError('语言消息必须输出文本');
+   return result;
+  };
+  try{return render(value,locale());}
+  catch(error){
+   if(!fallback)throw error;
+   const english=catalog.resources.en?.translation[id];
+   if(english&&english!==value){
+    try{return render(english,'en');}catch{}
+   }
+   return id;
   }
-  const result=formatter.format(values);
-  if(typeof result!=='string')throw TypeError('语言消息必须输出文本');
-  return result;
  }};
 }

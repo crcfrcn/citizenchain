@@ -2,7 +2,7 @@
 
 use nodeupgrade::types::RuntimeUpgradeDetail;
 
-use noderesolutionissue::types::ResolutionIssuanceDetail;
+use nodeissuance::types::ResolutionIssuanceDetail;
 
 use nodedestroy::types::ResolutionDestroyDetail;
 
@@ -190,23 +190,6 @@ pub(crate) enum ProposalAction {
 // ──── 投票状态查询 ──── / ──── Voting status inquiry ────
 
 /// 用户投票状态。 / User voting status.
-#[derive(Debug, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct UserVoteStatus {
-    /// 提案 ID。 / Proposal ID.
-    #[serde(serialize_with = "nodeclient::codec::serialize_decimal")]
-    pub proposal_id: u128,
-    /// 提案 kind（0=内部, 1=联合）。 / Proposal kind (0=internal, 1=joint).
-    pub kind: u8,
-    /// 提案当前阶段。 / The current stage of the proposal.
-    pub stage: u8,
-    /// 机构岗位票据使用的岗位码；个人多签为 null。 / The job code used in the institutional position bill; the individual's multiple signatures is null.
-    pub voter_role_code: Option<String>,
-    /// 该用户是否已在内部阶段投票：null=未投票, true=赞成, false=反对。 / Whether this user has voted in the internal stage: null means not voted, true means in favor, and false means against.
-    pub internal_vote: Option<bool>,
-    /// 该用户是否已在联合阶段投票（通过机构）：null=未投票, true=赞成, false=反对。 / Whether the user has voted in the joint stage (through the agency): null=no vote, true=yes, false=no.
-    pub joint_vote: Option<bool>,
-}
 
 /// 只读最终块的冻结人员票据及当前签名钱包。
 #[derive(Debug, Clone, Serialize)]
@@ -241,12 +224,6 @@ pub struct FrozenVoter {
     pub vote: Option<bool>,
     pub vote_error: Option<String>,
 }
-#[derive(Debug, Clone, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct ProposalVoteSubmitResult {
-    pub tx_hash: Option<String>,
-    pub observed: bool,
-}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -257,14 +234,4 @@ pub struct FrozenVoteBinding {
     pub role_code: String,
     pub account_id: String,
     pub person_cid: String,
-}
-
-impl FrozenVoteBinding {
-    pub(crate) fn same_ticket(&self, other: &Self) -> bool {
-        self.genesis_hash == other.genesis_hash
-            && self.proposal_id == other.proposal_id
-            && self.cid_number == other.cid_number
-            && self.role_code == other.role_code
-            && self.person_cid == other.person_cid
-    }
 }

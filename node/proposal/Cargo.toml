@@ -25,7 +25,7 @@ nodedesktop = { path = "../desktop" }
 nodedestroy = { path = "../destroy" }
 nodeinstitution = { path = "../institution" }
 nodemultisig = { path = "../multisig" }
-noderesolutionissue = { path = "../resolutionissue" }
+nodeissuance = { path = "../issuance" }
 nodeupgrade = { path = "../upgrade" }
 genesis = { path = "../../runtime/genesis" }
 serde = { workspace = true, features = ["derive"] }

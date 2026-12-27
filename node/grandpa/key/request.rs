@@ -35,12 +35,6 @@ use tauri::AppHandle;
 
 const PROOF_LIFETIME_BLOCKS: u64 = 60;
 
-#[derive(Debug, Clone)]
-pub(crate) struct BuildSession {
-    pub(crate) draft_id: String,
-    pub(crate) call_data: Vec<u8>,
-}
-
 #[derive(Clone)]
 struct Draft {
     proof: GrandpaKeyProofPayload<AccountId32, u32, H256>,
@@ -51,23 +45,14 @@ struct Draft {
     challenges: HashMap<String, (ConfigurationSigner, AccountId32, u64)>,
 }
 
-static BUILD_SESSIONS: OnceLock<Mutex<HashMap<String, BuildSession>>> = OnceLock::new();
 static DRAFTS: OnceLock<Mutex<HashMap<String, Draft>>> = OnceLock::new();
 static PREPARE: Mutex<()> = Mutex::new(());
-
-pub(crate) fn build_sessions() -> &'static Mutex<HashMap<String, BuildSession>> {
-    BUILD_SESSIONS.get_or_init(|| Mutex::new(HashMap::new()))
-}
 
 fn drafts() -> std::sync::MutexGuard<'static, HashMap<String, Draft>> {
     DRAFTS
         .get_or_init(|| Mutex::new(HashMap::new()))
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
-}
-
-pub(crate) fn clear_draft(id: &str) {
-    drafts().remove(id);
 }
 
 fn account_hex(account: &AccountId32) -> String {
@@ -113,6 +98,18 @@ impl Draft {
     }
 }
 
+fn governance_signers(
+    roster: &[ConfigurationSigner], mode: GovernanceMode, at: &str,
+) -> Result<Vec<GrandpaApprovalSigner>, String> {
+    roster.iter().filter(|signer| permits(mode, &signer.role)).map(|signer| {
+        Ok(GrandpaApprovalSigner {
+            role: std::str::from_utf8(&signer.role).map_err(|e| e.to_string())?.into(),
+            person: std::str::from_utf8(&signer.person).map_err(|e| e.to_string())?.into(),
+            account: signer_binding(signer, at)?,
+        })
+    }).collect()
+}
+
 pub(crate) fn build_request_sync(
     app: &AppHandle,
     actor_cid_number: &str,
@@ -136,22 +133,7 @@ pub(crate) fn build_request_sync(
     if configuration_threshold(&state.signers).is_none() {
         return Err("机构缺少有效的系统管理签署名册".into());
     }
-    let signers = state
-        .signers
-        .iter()
-        .filter(|signer| permits(mode, &signer.role))
-        .map(|signer| {
-            Ok(GrandpaApprovalSigner {
-                role: core::str::from_utf8(&signer.role)
-                    .map_err(|e| e.to_string())?
-                    .into(),
-                person: core::str::from_utf8(&signer.person)
-                    .map_err(|e| e.to_string())?
-                    .into(),
-                account: signer_binding(signer, &at)?,
-            })
-        })
-        .collect::<Result<Vec<_>, String>>()?;
+    let signers = governance_signers(&state.signers, mode, &at)?;
     let who = signer_account_id(signer_public_key)?;
     if !signers
         .iter()
@@ -262,7 +244,8 @@ pub(crate) fn build_request_sync(
     })
 }
 
-pub(crate) fn approval_request(
+/// 构造本机换钥草稿中的指定岗位联署请求。
+pub fn approval_request(
     draft_id: &str,
     role: String,
     person: String,
@@ -315,7 +298,8 @@ pub(crate) fn approval_request(
     })
 }
 
-pub(crate) fn accept_approval(
+/// 在节点验证钱包联署并更新原草稿。
+pub fn accept_approval(
     draft_id: &str,
     request_id: &str,
     response: &str,
@@ -375,7 +359,42 @@ impl Draft {
     }
 }
 
-pub(crate) fn prepare_submission(draft_id: &str) -> Result<signing::VoteSignRequestResult, String> {
+/// 同一联署草稿只允许持有原发起钱包及机构的工作台继续办理。
+pub fn check_governance_owner(draft_id: &str, cid: &str, account: &str, role: Option<&str>) -> Result<(), String> {
+    let entries = drafts();
+    let entry = entries.get(draft_id).ok_or("找不到换钥联署会话")?;
+    if entry.proof.actor_cid_number.as_slice() != cid.as_bytes()
+        || entry.proof.initiator_account_id != signer_account_id(account)?
+        || role.is_some_and(|role| entry.proof.actor_role_code.as_slice() != role.as_bytes())
+    {
+        return Err("工作台不属于该换钥草稿".into());
+    }
+    Ok(())
+}
+
+/// 恢复由原发起人持有且仍有效的换钥草稿，包括已经联署的岗位。
+pub fn resume_governance_draft(cid: &str, account: &str) -> Result<Option<serde_json::Value>, String> {
+    let who = signer_account_id(account)?;
+    let entries = drafts();
+    let Some((id, draft)) = entries.iter().find(|(_, draft)| {
+        draft.proof.actor_cid_number.as_slice() == cid.as_bytes() && draft.proof.initiator_account_id == who
+    }) else { return Ok(None) };
+    let (at, height) = finalized_context()?;
+    let roster = draft.verify_current(&at, height)?;
+    let signers = governance_signers(&roster, draft.change.mode, &at)?;
+    let approved: Vec<_> = draft.approvals.keys().map(|entry| {
+        format!("{}:{}", String::from_utf8_lossy(&entry.role), String::from_utf8_lossy(&entry.person))
+    }).collect();
+    Ok(Some(serde_json::json!({
+        "draftId":id, "oldPublicKey":format!("0x{}",hex::encode(draft.proof.old_public_key)),
+        "newPublicKey":format!("0x{}",hex::encode(draft.change.new_public_key)),
+        "role":String::from_utf8_lossy(&draft.proof.actor_role_code), "signers":signers,
+        "approved":approved, "ready":draft.ready(&roster),
+    })))
+}
+
+/// 核验链上名册及收齐的签名，供已有桌面入口和工作台准备相同调用。
+pub fn governance_call(draft_id: &str) -> Result<(Vec<u8>, AccountId32), String> {
     let sessions = drafts();
     let draft = sessions.get(draft_id).ok_or("找不到换钥联署会话")?;
     let (at, height) = finalized_context()?;
@@ -396,20 +415,42 @@ pub(crate) fn prepare_submission(draft_id: &str) -> Result<signing::VoteSignRequ
         draft.new_signature,
         &approvals,
     );
-    let who = &draft.proof.initiator_account_id;
-    let request =
-        signing::build_sign_request_from_call_data(&account_hex(who), who.as_ref(), &call_data)?;
-    let mut sessions = build_sessions().lock().map_err(|_| "换钥签名会话锁异常")?;
-    sessions.retain(|_, item| item.draft_id != draft_id);
-    sessions.insert(
-        request.request_id.clone(),
-        BuildSession {
-            draft_id: draft_id.into(),
-            call_data,
-        },
-    );
-    Ok(request)
+    Ok((call_data, draft.proof.initiator_account_id.clone()))
 }
 
-#[cfg(test)]
-mod tests { test_key_request!(); }
+/// 校验本机密码和节点机构后，工作台直接使用原换钥准备流程。
+pub fn governance_begin(
+    app: &AppHandle, cid: &str, account: &str, role: &str, emergency: bool, all_admins: bool, password: &str,
+) -> Result<GrandpaKeyChangeRequest, String> {
+    let host = crate::key::Host::get(app)?;
+    (host.verify_password)(app, nodedesktop::security::ensure_unlock_password(password)?)?;
+    if !(host.is_running)(app)? {
+        return Err("节点未运行，无法换钥".into());
+    }
+    let local = crate::key::local::configured_short_name(app)?;
+    let requested = crate::key::local::short_name_for_cid(cid)?;
+    if local.as_deref().is_some_and(|name| name != requested) || (local.is_none() && !emergency) {
+        return Err("当前节点的最终性身份与机构不匹配".into());
+    }
+    build_request_sync(app, cid, account, role, emergency, all_admins)
+}
+
+/// 交易最终确认后，为原机构的本机候选记录保存回执。
+pub fn governance_finalized(app: &AppHandle, cid: &str, wallet_call: &[u8], tx_hash: &str) -> Result<(), String> {
+    let Some(mut pending) = load_pending(app)? else { return Ok(()); };
+    if pending.actor_cid_number != cid { return Ok(()); }
+    // 只接受运行时已确认的准确换钥调用，避免旧回执覆盖新草稿。
+    let call = runtime::RuntimeCall::decode_all(&mut &*wallet_call).map_err(|e| e.to_string())?;
+    let (actor, change) = match call {
+        runtime::RuntimeCall::Manage(manage::Call::grandpakey_change { cid, change, .. })
+        | runtime::RuntimeCall::Manage(manage::Call::emergency_grandpakey_change { cid, change, .. }) => (cid, change),
+        _ => return Err("原回执不是验证密钥调用".into()),
+    };
+    if actor.as_slice() != cid.as_bytes() || change.proof_nonce != pending.proof_nonce
+        || format!("0x{}", hex::encode(change.new_public_key)) != pending.new_public_key
+    {
+        return Ok(());
+    }
+    pending.tx_hash = Some(tx_hash.into());
+    save_pending(app, &pending)
+}

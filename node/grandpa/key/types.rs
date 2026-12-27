@@ -90,7 +90,7 @@ pub struct GrandpaApprovalRequest {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-/// 提供原桌面待生效换钥状态。 / Provide the status of the original desktop key replacement to take effect.
+/// 提供工作台可查询的节点换钥公开状态。
 pub struct GrandpaKeyChangeStatus {
     /// 是否存在待生效换钥。 / Is there a key replacement to be effective?
     pub pending: bool,

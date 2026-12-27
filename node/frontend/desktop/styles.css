@@ -399,7 +399,9 @@ body {
 }
 
 .onstate-legislation-icon,
-.onstate-courtyard-icon {
+.onstate-courtyard-icon,
+.onstate-reserve-committee-icon,
+.onstate-reserve-bank-icon {
   width: 22px;
   height: 22px;
   background-color: currentColor;
@@ -411,6 +413,14 @@ body {
 
 .onstate-courtyard-icon {
   mask: url('../../../assets/icons/courtyard.svg') center / contain no-repeat;
+}
+
+.onstate-reserve-committee-icon {
+  mask: url('../../../assets/icons/nrc-prc.svg') center / contain no-repeat;
+}
+
+.onstate-reserve-bank-icon {
+  mask: url('../../../assets/icons/prb.svg') center / contain no-repeat;
 }
 
 .onstate-module-copy {
@@ -1860,6 +1870,10 @@ select option:checked {
 }
 
 .proposal-card {
+  width: 100%;
+  text-align: left;
+  color: inherit;
+  font: inherit;
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 12px;
@@ -1869,8 +1883,13 @@ select option:checked {
   min-height: 80px;
 }
 
-.proposal-card:hover {
+.proposal-card:hover,
+.proposal-card:focus-visible {
   border-color: var(--primary);
+}
+
+.proposal-card-body {
+  display: block;
 }
 
 .proposal-card-header {
@@ -2408,187 +2427,6 @@ select option:checked {
   font-weight: 500;
 }
 
-/* ── 投票操作区 ── / ── Voting operation area ── */
-
-.vote-action-section {
-  border: 1px solid rgba(34, 197, 94, 0.2);
-  border-radius: 8px;
-  padding: 14px;
-  background: rgba(34, 197, 94, 0.06);
-  margin-bottom: 16px;
-}
-
-.vote-action-hint {
-  font-size: 13px;
-  color: #4ade80;
-  margin: 0 0 10px;
-}
-
-.vote-action-buttons {
-  display: flex;
-  gap: 10px;
-}
-
-.vote-button {
-  padding: 8px 24px;
-  border-radius: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  border: none;
-  min-width: 80px;
-}
-
-.vote-yes {
-  background: #10b981;
-  color: #fff;
-}
-
-.vote-yes:disabled {
-  background: #a7f3d0;
-  color: #6ee7b7;
-  cursor: not-allowed;
-}
-
-.vote-no {
-  background: #ef4444;
-  color: #fff;
-}
-
-.vote-no:disabled {
-  background: #fecaca;
-  color: #f87171;
-  cursor: not-allowed;
-}
-
-.vote-action-pending {
-  font-size: 12px;
-  color: #9ca3af;
-  margin: 8px 0 0;
-}
-
-/* ── 投票签名弹窗 ── / ── Voting signature pop-up window ── */
-
-.vote-signing-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 2000;
-}
-
-.vote-signing-modal {
-  background: var(--bg-app);
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  width: 400px;
-  max-height: 90vh;
-  overflow-y: auto;
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.4);
-}
-
-.vote-signing-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 14px 16px;
-  border-bottom: 1px solid var(--border);
-}
-
-.vote-signing-header h3 {
-  margin: 0;
-  font-size: 16px;
-  color: var(--text-primary);
-}
-
-.vote-signing-close {
-  background: transparent;
-  border: none;
-  font-size: 18px;
-  color: #9ca3af;
-  cursor: pointer;
-  padding: 0;
-  min-width: auto;
-  line-height: 1;
-}
-
-.vote-signing-body {
-  padding: 16px;
-}
-
-.vote-signing-field {
-  margin-bottom: 14px;
-}
-
-.vote-signing-field label {
-  display: block;
-  font-size: 13px;
-  color: var(--text-muted);
-  margin-bottom: 4px;
-}
-
-.vote-signing-field select {
-  width: 100%;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font-size: 13px;
-  background: var(--bg-card);
-  color: var(--text-primary);
-}
-
-.vote-direction-buttons {
-  display: flex;
-  gap: 8px;
-}
-
-.vote-dir-btn {
-  flex: 1;
-  padding: 10px;
-  border: 2px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-card);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-  color: var(--text-primary);
-  transition: all 0.15s;
-}
-
-.vote-dir-btn.selected-yes {
-  border-color: #10b981;
-  background: #ecfdf5;
-  color: #065f46;
-}
-
-.vote-dir-btn.selected-no {
-  border-color: #ef4444;
-  background: #fef2f2;
-  color: #991b1b;
-}
-
-.vote-signing-confirm {
-  width: 100%;
-  padding: 10px;
-  background: var(--primary);
-  color: #fff;
-  border: none;
-  border-radius: 6px;
-  font-size: 14px;
-  cursor: pointer;
-  margin-top: 8px;
-}
-
-.vote-signing-confirm:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 /* 扫码辅助文案 / Scan the code to assist the copywriter */
 
 .qr-instruction {
@@ -2817,7 +2655,6 @@ select option:checked {
   color: #f87171;
 }
 
-.vote-signing-modal.signature-flow-modal,
 .transfer-signing-modal.signature-flow-modal {
   width: min(860px, calc(100vw - 32px));
 }
@@ -2831,20 +2668,6 @@ select option:checked {
   .citizen-signature-panel {
     grid-template-columns: 1fr;
   }
-}
-
-/* 投票成功 / Vote successfully */
-
-.vote-success {
-  text-align: center;
-  padding: 16px 0;
-}
-
-.vote-success p {
-  font-size: 16px;
-  font-weight: 600;
-  color: #065f46;
-  margin: 0 0 8px;
 }
 
 .tx-hash {
@@ -2883,73 +2706,12 @@ select option:checked {
 .vote-none-tag { background: rgba(255, 255, 255, 0.06); color: var(--text-muted); }
 
 
-.vote-button-inline {
-  font-size: 12px;
-  padding: 2px 10px;
-  border-radius: 4px;
-  border: 1px solid var(--primary);
-  background: var(--primary);
-  color: #fff;
-  cursor: pointer;
-  margin-left: 6px;
-  min-width: auto;
-}
-.vote-button-inline:hover { opacity: 0.85; }
-
 .metric-label-id {
   font-size: 11px;
   color: var(--text-secondary);
   font-weight: 400;
   margin-left: 16px;
   word-break: break-all;
-}
-
-/* ── 发起提案按钮 ── / ── Launch the proposal button ── */
-
-.create-proposal-button {
-  background: var(--primary);
-  color: #fff;
-  border: none;
-  padding: 4px 12px;
-  border-radius: 6px;
-  font-size: 13px;
-  cursor: pointer;
-  min-width: auto;
-}
-
-.create-proposal-form {
-  max-width: 500px;
-}
-
-/* ── 提案类型入口网格 ── / ── Proposal type entrance grid ── */
-
-.proposal-type-grid {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.proposal-type-button {
-  padding: 8px 18px;
-  border: 1px solid var(--primary);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  min-width: auto;
-  transition: background 0.15s;
-}
-
-.proposal-type-button:hover:not(:disabled) {
-  background: rgba(6, 182, 212, 0.1);
-}
-
-.proposal-type-button:disabled {
-  border-color: var(--border);
-  color: var(--text-muted);
-  cursor: not-allowed;
 }
 
 /* ── 身份ID / 多签账户一行 ── / ── Identity ID / One line of multiple accounts ── */
@@ -2969,69 +2731,6 @@ select option:checked {
   word-break: break-all;
   background: transparent;
   padding: 0;
-}
-
-/* ── Runtime 升级提案页 ── / ── Runtime Upgrade Proposal Page ── */
-
-.upgrade-proposal-hint {
-  font-size: 13px;
-  color: var(--text-secondary);
-  margin: -4px 0 12px;
-  padding: 8px 12px;
-  background: rgba(6, 182, 212, 0.06);
-  border-left: 3px solid var(--primary);
-  border-radius: 0 6px 6px 0;
-}
-
-.upgrade-file-picker {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-
-.upgrade-file-button {
-  padding: 7px 16px;
-  border: 1px solid var(--primary);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--primary);
-  font-size: 13px;
-  font-weight: 500;
-  cursor: pointer;
-  min-width: auto;
-  transition: background 0.15s;
-  white-space: nowrap;
-}
-
-.upgrade-file-button:hover:not(:disabled) {
-  background: rgba(0, 140, 180, 0.08);
-}
-
-.upgrade-file-button:disabled {
-  border-color: var(--border);
-  color: var(--text-muted);
-  cursor: not-allowed;
-}
-
-.upgrade-file-name {
-  font-size: 13px;
-  color: var(--text-secondary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.upgrade-no-wallet {
-  font-size: 13px;
-  color: #dc2626;
-  margin: 4px 0 0;
-}
-
-.upgrade-done-note {
-  font-size: 13px;
-  color: var(--text-muted);
-  text-align: center;
-  margin: 0 0 12px;
 }
 
 /* ── 首页左右双框布局 ── / ── Left and right double-frame layout of the home page ── */
@@ -4227,7 +3926,7 @@ select option:checked {
 
 .settings-confirm.settings-autostart-dialog {
   box-sizing: border-box;
-  width: min(440px, calc(100vw - 32px));
+  width: min(500px, calc(100vw - 32px));
   padding-inline: 0;
 }
 
@@ -4239,14 +3938,21 @@ select option:checked {
 }
 
 .settings-autostart-columns {
+  /* 以原 440px 中文布局为基准：扣除边框、复选框、标签和固定 8px，剩余按 2:5:2 分配。 */
+  --autostart-baseline-space: calc(382px - 7ic);
   display: grid;
-  /* 左右各让出原留白的三分之一给中间，保留中间固定的 8px。 */
-  grid-template-columns: minmax(calc(32px / 3), 2fr) [apps] minmax(0, max-content)
-    minmax(calc(80px / 3), 5fr) 8px [public] minmax(0, max-content) minmax(calc(32px / 3), 2fr);
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding-inline: min(6vw, calc(var(--autostart-baseline-space) / 9 - 0.5px));
+  column-gap: min(16vw, calc(var(--autostart-baseline-space) * 5 / 18 + 4px));
 }
 
-.settings-autostart-columns > :first-child { grid-column: apps; }
-.settings-autostart-columns > :last-child { grid-column: public; }
+@media (max-width: 460px) {
+  /* 窄窗口先收缩空隙，保留三个有序列及复选框的点击区域。 */
+  .settings-autostart-columns {
+    padding-inline: min(4vw, 16px);
+    column-gap: min(6vw, 24px);
+  }
+}
 
 .settings-autostart-columns label {
   display: flex;

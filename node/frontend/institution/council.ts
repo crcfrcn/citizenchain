@@ -2,8 +2,6 @@ import {createContext, useContext, useMemo} from 'react';
 // 封装机构治理、岗位激活及余额订阅，并定义公开响应模型。 / Encapsulate institutional governance, job activation and balance subscription, and define the public response model.
 
 import { invoke } from "../client/tauri";
-import type { ProposalDisplayMeta, ProposalFullInfo, ProposalListItem, ProposalPageResult, UserVoteStatus } from "../proposal/types";
-import type { VoteSignRequestResult, VoteSubmitResult } from "../client/signing";
 
 export const councilApi = {
 

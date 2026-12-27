@@ -33,10 +33,13 @@ type StartWaiter = (String, mpsc::SyncSender<Result<(), String>>);
 static MODULE_STARTS: Mutex<BTreeMap<String, StartWaiter>> = Mutex::new(BTreeMap::new());
 static START_SEQUENCE: AtomicU64 = AtomicU64::new(0);
 
-pub(crate) const MODULES: [(&str, &str, bool); 5] = [
+pub(crate) const MODULES: [(&str, &str, bool); 8] = [
     ("citizenpay", "公民付", true),
     ("registry", "注册局", false),
     ("courtyard", "总统府", false),
+    ("nrc", "国家储委会", false),
+    ("prc", "省储委会", false),
+    ("prb", "省储行", false),
     ("legislation", "立法院", false),
     ("judicial", "司法院", false),
 ];
@@ -59,9 +62,10 @@ fn parse_listen_address(value: &str) -> Option<SocketAddr> {
 }
 
 /// 只读取宿主公开的监听地址和去敏错误。 / Read only the listening addresses and sanitized errors exposed by the host.
-fn capture_startup_events(app: AppHandle, stdout: std::process::ChildStdout, pid: u32, host: &'static str, epoch: u64) {
+fn capture_startup_events(app: AppHandle, stdout: std::process::ChildStdout, pid: u32, host: &'static str, epoch: u64, bridge: crate::governance::desktop::Bridge) {
     std::thread::spawn(move || {
         use std::io::Read;
+        let _bridge = bridge;
         let mut reader = stdout;
         let mut chunk = [0u8; 1024];
         let mut line = Vec::new();
@@ -463,6 +467,7 @@ fn spawn_onstate(app: &AppHandle, child_slot: &mut Option<Child>, installed: Opt
         .stdin(Stdio::piped())
         .stdout(Stdio::piped());
     apply_onstate_env(app, &mut cmd)?;
+    let bridge = crate::governance::desktop::start(app, epoch, &mut cmd)?;
     if let Some(package) = installed {
         cmd.env("ONSTATE_FRONTEND_DIST", nodecontrol::module::resources(package).join("frontend"));
     }
@@ -472,7 +477,7 @@ fn spawn_onstate(app: &AppHandle, child_slot: &mut Option<Child>, installed: Opt
             begin_local_platform(pid);
             ONSTATE_PID.store(pid, std::sync::atomic::Ordering::Release);
             if let Some(stdout) = child.stdout.take() {
-                capture_startup_events(app.clone(), stdout, pid, &deployment.host, epoch);
+                capture_startup_events(app.clone(), stdout, pid, &deployment.host, epoch, bridge);
             }
             eprintln!("[onstate] 已启动 onstate 控制台子进程 pid={}", child.id());
             *child_slot = Some(child);
@@ -535,7 +540,7 @@ pub(crate) fn stop_onstate() {
     }
 }
 
-/// 健康信息只识别宿主及原四个公开快捷入口，不消费模块SDK版本或私有安装清单。 / Health information only identifies the host and the original four public shortcuts, and does not consume the module SDK version or private installation list.
+/// 公开快捷入口按已登记的可选模块过滤宿主健康信息。
 #[cfg(test)]
 fn parse_health_modules(bytes: &[u8]) -> Result<Vec<String>, String> {
     Ok(parse_running_modules(bytes)?.into_iter().filter(|id| is_onstate_shortcut(id)).collect())

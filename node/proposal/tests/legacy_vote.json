@@ -1,0 +1,12 @@
+{
+  "binding": {
+    "genesisHash": "0xabababababababababababababababababababababababababababababababab",
+    "proposalId": "7",
+    "cidNumber": "LN001-NRC0G-944805165-2026",
+    "roleCode": "COMMITTEE_MEMBER",
+    "accountId": "0x1111111111111111111111111111111111111111111111111111111111111111",
+    "personCid": "original-voter"
+  },
+  "expectedHashOnlyStatus": "unverified",
+  "txHash": "0x3333333333333333333333333333333333333333333333333333333333333333"
+}

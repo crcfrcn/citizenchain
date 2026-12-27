@@ -111,8 +111,8 @@ jobs:
           target/build/linux-amd/cargo-target/release/deps
           target/build/linux-amd/cargo-target/release/incremental
           target/cache/linux-amd/npm
-        key: &cacheKey citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/courtyard/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: 'citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/src/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/courtyard/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
+        key: &cacheKey citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/courtyard/frontend/package-lock.json', 'onstate/nrc/frontend/package-lock.json', 'onstate/prc/frontend/package-lock.json', 'onstate/prb/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: 'citizenchain-linux-amd-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/src/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/courtyard/frontend/package-lock.json'', ''onstate/nrc/frontend/package-lock.json'', ''onstate/prc/frontend/package-lock.json'', ''onstate/prb/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
     - name: 执行锁定源码测试
       if: ${{ !inputs.module }}
       run: |
@@ -178,7 +178,7 @@ jobs:
       if: ${{ !inputs.module }}
       run: |
         export ONSTATE_TEST_MODULE_ROOT="$CITIZENCHAIN_WORK_DIR/onstate-modules"
-        export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay","courtyard"]'
+        export ONSTATE_TEST_MODULE_IDS='["registry","legislation","judicial","citizenpay","courtyard","nrc","prc","prb"]'
         node --test --test-name-pattern='实际模块产物' onstate/src/tests/structure.mjs
         npm --prefix onstate/src/frontend test -- -t '实际IIFE装载'
         npm --prefix node/frontend test

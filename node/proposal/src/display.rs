@@ -2,7 +2,7 @@
 
 use nodeupgrade::summary::format_runtime_upgrade_summary;
 
-use noderesolutionissue::summary::format_issuance_summary;
+use nodeissuance::summary::format_issuance_summary;
 
 use nodedestroy::summary::format_destroy_summary;
 

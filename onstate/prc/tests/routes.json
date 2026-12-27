@@ -1,0 +1,68 @@
+[
+  {
+    "group": "institution",
+    "path": "/api/onstate/prc/governance/proposals",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "list"
+    ],
+    "owner": "prc"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/prc/governance/options",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "options"
+    ],
+    "owner": "prc"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/prc/governance/prepare",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "prepare"
+    ],
+    "owner": "prc"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/prc/governance/recover",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "restore"
+    ],
+    "owner": "prc"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/prc/governance/grandpa",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "key"
+    ],
+    "owner": "prc"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/prc/governance/receipt",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "receipt"
+    ],
+    "owner": "prc"
+  }
+]

@@ -1347,7 +1347,7 @@ mod governance {
             purpose,
             call_data,
             chain_action,
-            context,
+            mut context,
         } = request;
         let prepared = chain_submit::prepare_signing(&call_data, account_id)
             .await
@@ -1359,6 +1359,13 @@ mod governance {
                     "链签名载荷准备失败(链不可用)",
                 )
             })?;
+        if state.modules.retains_signing_receipt(purpose) {
+            let genesis = format!("0x{}", hex::encode(prepared.genesis_hash));
+            if context["historical_ballot"]["genesisHash"].as_str().is_some_and(|expected| expected != genesis) {
+                return Err(api_error(StatusCode::CONFLICT, 1005, "原票据的链身份已变化"));
+            }
+            context["governance_genesis_hash"] = serde_json::json!(genesis);
+        }
         let issued_at = Utc::now();
         let expires_at = issued_at + Duration::seconds(SESSION_TTL_SECS);
         let request_id = format!("institution-governance-{}", Uuid::new_v4());
@@ -4102,6 +4109,25 @@ mod subjects {
 }
 
 pub use accounts::ChainAccountRow;
+
+// 治理工作台复用现有资金页，按当前人员、钱包和冻结付款名册计算可确认项。
+pub(crate) async fn reserve_payment_page(
+    view: &crate::chain_runtime::FinalizedChainView, ctx: &crate::authentication::login::AdminAuthContext,
+    cursor: Option<&str>,
+) -> Result<crate::chain_runtime::FundsPage, String> {
+    let wallet = crate::parse_account_id_bytes(&ctx.account_id).ok_or("账户格式无效")?;
+    let mut page = crate::chain_runtime::reserve_funds_page(view, &ctx.institution_cid_number, (wallet, &ctx.person_cid), cursor).await?;
+    page.items.retain(|item| matches!(item.kind.as_str(), "transfer" | "fund"));
+    if ctx.for_role("ACCOUNT_ADMINISTRATOR").is_none() {
+        for item in &mut page.items {
+            if item.can_sign {
+                item.can_sign = false;
+                item.sign_disabled_reason = Some("只有当前机构账户管理员可以确认付款");
+            }
+        }
+    }
+    Ok(page)
+}
 pub(crate) use accounts::{
     get_funds, quote_funds, prepare_funds, get_funds_proposals, prepare_funds_sign, recheck_funds,
     PURPOSE_FUNDS_TRANSFER, PURPOSE_FUNDS_FUND, PURPOSE_FUNDS_SIGN,

@@ -307,7 +307,7 @@ pub fn serve_modules(
                 biased;
                 _ = shutdown_signal(parent.clone()) => true,
                 result = async {
-                    installed.discover(&reserved, &["registry", "legislation", "judicial", "citizenpay", "courtyard"]).await?;
+                    installed.discover(&reserved).await?;
                     if module_requests.is_none() {
                         installed.start_installed(&database_url).await;
                     }
@@ -1754,7 +1754,10 @@ mod modules {
         }
 
         /// 验证已安装模块的路由声明，服务进程只在收到独立请求时启动。
-        pub async fn discover(&self, reserved: &[RouteDescription], allowed_modules: &[&str]) -> Result<(), String> {
+        pub async fn discover(&self, reserved: &[RouteDescription]) -> Result<(), String> {
+            const REQUIRED_BUNDLED_MODULES: &[&str] = &["registry", "legislation", "judicial", "citizenpay", "courtyard"];
+            // 单独更新宿主时，旧整包没有这三个模块的版本条目，仍可按模块安装。
+            const OPTIONAL_BUNDLED_MODULES: &[&str] = &["nrc", "prc", "prb"];
             let directory = module_directory()?;
             let bundle = std::env::var_os("ONSTATE_BUNDLE_DIR").map(PathBuf::from);
             initialize_modules(&directory, bundle.as_deref())?;
@@ -1774,12 +1777,14 @@ mod modules {
             let mut descriptions = tokio::task::JoinSet::new();
             let permits = Arc::new(tokio::sync::Semaphore::new(MODULE_CONCURRENCY));
             let versions = bundled_versions()?;
-            if !versions.is_empty() && allowed_modules.iter().any(|id| !versions.contains_key(*id)) {
+            if !versions.is_empty() && REQUIRED_BUNDLED_MODULES.iter().any(|id| !versions.contains_key(*id)) {
                 return Err("整包模块版本目录缺少已声明的模块".into());
             }
             for (id, sources) in module_sources(&directory, bundle.as_deref(), &versions)? {
                 // 只识别本产品可安装的模块，避免从其他产品或未知目录启动程序。
-                if !id.to_str().is_some_and(|id| allowed_modules.contains(&id)) {
+                if !id.to_str().is_some_and(|id| {
+                    REQUIRED_BUNDLED_MODULES.contains(&id) || OPTIONAL_BUNDLED_MODULES.contains(&id)
+                }) {
                     continue;
                 }
                 let permits = permits.clone();
@@ -1957,8 +1962,12 @@ mod modules {
                 .connect_timeout(Duration::from_secs(5))
                 .build()
                 .map_err(|_| StartError::new("health", "unable to create HTTPS client"))?;
+            let mut command = Command::new(executable);
+            if !matches!(description.id.as_str(), "nrc" | "prc" | "prb") {
+                command.env_remove("ONSTATE_GOVERNANCE_NODE_ADDRESS").env_remove("ONSTATE_GOVERNANCE_NODE_TOKEN");
+            }
             let mut child = ModuleProcess(
-                Command::new(executable)
+                command
                     .env("DATABASE_URL", database_url)
                     .env("ONSTATE_MODULE_BIND", address.to_string())
                     .env("ONSTATE_TLS_DIR", nodeon::tls::tls_dir().map_err(|_| StartError::new("spawn", "TLS directory unavailable"))?)
@@ -2338,6 +2347,8 @@ mod modules {
         let mut child = ModuleProcess(
             Command::new(path)
                 .arg("--describe")
+                .env_remove("ONSTATE_GOVERNANCE_NODE_ADDRESS")
+                .env_remove("ONSTATE_GOVERNANCE_NODE_TOKEN")
                 .stdin(Stdio::null())
                 .stdout(Stdio::piped())
                 .stderr(Stdio::null())

@@ -11,11 +11,18 @@ autotests = false
 workspace = true
 
 [features]
-desktop-host = ["node-passkey", "dep:hickory-proto", "dep:nodecontrol", "dep:nodedesktop", "dep:tauri", "dep:tauri-plugin-opener"]
+desktop-host = ["node-passkey", "dep:hickory-proto", "dep:nodecontrol", "dep:nodedesktop", "dep:tauri", "dep:tauri-plugin-opener", "dep:nodeclient", "dep:nodeproposal", "dep:nodemultisig", "dep:nodedestroy", "dep:nodeissuance", "dep:nodeupgrade", "dep:sc-consensus-grandpa"]
 node-passkey = ["dep:webauthn-rs"]
 test-support = []
 
 [dependencies]
+nodeclient = { path = "../client", optional = true }
+nodeproposal = { path = "../proposal", optional = true }
+nodemultisig = { path = "../multisig", optional = true }
+nodedestroy = { path = "../destroy", optional = true }
+nodeissuance = { path = "../issuance", optional = true }
+nodeupgrade = { path = "../upgrade", optional = true }
+sc-consensus-grandpa = { path = "../grandpa", optional = true }
 hickory-proto = { version = "=0.25.2", default-features = false, optional = true }
 nodecontrol = { path = "../control", optional = true }
 nodedesktop = { path = "../desktop", optional = true }

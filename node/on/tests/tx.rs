@@ -448,7 +448,51 @@ macro_rules! tx_tests {
 
 
         #[test]
+        fn governance_receipt_distinguishes_unknown_pending_and_terminal_outcomes() {
+            let mut session = chain_session_with_context(serde_json::json!({}));
+            session.purpose = crate::governance::purpose("nrc").into();
+            assert_eq!(governance_receipt(None)["status"], "unknown");
+            assert_eq!(governance_receipt(Some(&session))["status"], "awaiting_submission");
+
+            let tx_hash = format!("0x{}", "11".repeat(32));
+            let block_hash = format!("0x{}", "22".repeat(32));
+            session.context = serde_json::json!({
+                "submitted_tx_hash": tx_hash, "submitted_block_number": 8, "submitted_block_hash": block_hash
+            });
+            assert_eq!(governance_receipt(Some(&session))["status"], "pending");
+            for terminal in ["not_broadcast", "pool_rejected", "finalized_failed"] {
+                session.context["governance_terminal"] = serde_json::json!(terminal);
+                let result = governance_receipt(Some(&session));
+                assert_eq!(result["status"], terminal);
+                assert_eq!(result["txHash"], tx_hash);
+            }
+            session.context = serde_json::json!({
+                "finalized_tx_hash": tx_hash, "finalized_block_number": 9, "finalized_block_hash": block_hash
+            });
+            assert_eq!(governance_receipt(Some(&session))["status"], "pending");
+            session.consumed_at = Some(Utc::now());
+            assert_eq!(governance_receipt(Some(&session))["status"], "finalized");
+        }
+
+        #[tokio::test]
+        async fn legacy_vote_uses_only_its_original_terminal_receipt() {
+            let hash = format!("0x{}", "11".repeat(32));
+            let mut session = chain_session_with_context(serde_json::json!({
+                "governance_terminal":"finalized_failed", "submitted_tx_hash":hash,
+            }));
+            let receipt = recover_legacy_vote_receipt(&session, &hash).await.unwrap().unwrap();
+            assert_eq!(receipt["status"], "failed");
+            assert_eq!(receipt["txHash"], hash);
+            assert!(recover_legacy_vote_receipt(&session, &format!("0x{}", "22".repeat(32)))
+                .await.unwrap().is_none());
+            session.context["governance_terminal"] = serde_json::json!("pool_rejected");
+            let receipt = recover_legacy_vote_receipt(&session, &hash).await.unwrap().unwrap();
+            assert_eq!(receipt["status"], "pool_rejected");
+        }
+
+        #[test]
         fn funds_completed_receipt_is_read_only_and_bound_to_original_person_and_institution() {
+            let modules = crate::modules::ModuleCatalog::new(None);
             let ctx=AdminAuthContext {private_application:false,wallet_epoch:"1".into(),person_cid:crate::testing::person_cid(),roles: vec![crate::authentication::login::AdminRole { code: "TREASURY".into(), province: None, city: None, town: None }],account_id:format!("0x{}","11".repeat(32)),institution_cid_number:"institution".into(),institution_code:"SFLP".into(),admin_level:None,family_name:String::new(),given_name:String::new(),scope_province_name:None,scope_city_name:None,scope_town_name:None,short_name:None};
             let mut session=chain_session_with_context(serde_json::json!({
                 "origin_person_cid":ctx.person_cid,"origin_institution_cid":"institution","cid_number":"institution",
@@ -456,17 +500,17 @@ macro_rules! tx_tests {
             }));
             session.purpose=crate::institutions::PURPOSE_FUNDS_TRANSFER.into();
             let input=ChainSubmitInput {request_id:session.request_id.clone(),account_id:session.account_id.clone(),signature:"original".into()};
-            assert!(funds_receipt(&session,&ctx,&input).is_err());
+            assert!(funds_receipt(&modules,&session,&ctx,&input).is_err());
             session.consumed_at=Some(Utc::now());
-            let receipt=funds_receipt(&session,&ctx,&input).unwrap();
+            let receipt=funds_receipt(&modules,&session,&ctx,&input).unwrap();
             assert_eq!(receipt.tx_hash,format!("0x{}","aa".repeat(32))); assert_eq!(receipt.block_number,Some(99));
-            for _ in 0..2 { assert!(funds_receipt(&session,&ctx,&input).is_ok()); }
-            let mut other=ctx.clone();other.institution_cid_number="other".into();assert!(funds_receipt(&session,&other,&input).is_err());
-            other=ctx.clone();other.person_cid="other".into();assert!(funds_receipt(&session,&other,&input).is_err());
-            session.context["finalized_tx_hash"]=serde_json::json!("damaged");assert!(funds_receipt(&session,&ctx,&input).is_err());
+            for _ in 0..2 { assert!(funds_receipt(&modules,&session,&ctx,&input).is_ok()); }
+            let mut other=ctx.clone();other.institution_cid_number="other".into();assert!(funds_receipt(&modules,&session,&other,&input).is_err());
+            other=ctx.clone();other.person_cid="other".into();assert!(funds_receipt(&modules,&session,&other,&input).is_err());
+            session.context["finalized_tx_hash"]=serde_json::json!("damaged");assert!(funds_receipt(&modules,&session,&ctx,&input).is_err());
         }
         #[test]
-        fn only_the_four_funds_purposes_use_the_receipt_recovery_path() {
+        fn the_three_funds_purposes_keep_the_existing_receipt_recovery_path() {
             for purpose in [crate::institutions::PURPOSE_FUNDS_TRANSFER,crate::institutions::PURPOSE_FUNDS_FUND,crate::institutions::PURPOSE_FUNDS_SIGN] {
                 assert!(funds_purpose(purpose));assert!(builtin_purposes().contains(&purpose));
             }

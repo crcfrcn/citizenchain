@@ -10,3 +10,6 @@ pub mod vote;
 #[cfg(test)]
 #[path = "../tests/integration.rs"]
 mod integration_tests;
+
+/// 从原票据核对旧版钱包签名。
+pub mod legacy_vote;

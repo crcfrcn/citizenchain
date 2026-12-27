@@ -56,3 +56,5 @@ export * from '../../../node/frontend/on/orgs';
 export * from '../../../node/frontend/on/accounts';
 export { LocalRolesPanel, RolesView, onstateGovernancePolicy } from './workspace';
 export * from '../../../node/frontend/on/signing';
+
+export { ReserveGovernance } from '../../../node/frontend/on/governance';

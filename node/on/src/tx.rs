@@ -59,11 +59,85 @@ pub mod handler {
             | crate::institutions::PURPOSE_FUNDS_SIGN)
     }
 
-    // 资金交易完成后保留原会话回执；丢失响应的重试只能读取，不再提交或执行投影。
-    fn funds_receipt(session: &ChainSignSession, ctx: &AdminAuthContext, input: &ChainSubmitInput)
+    // 原请求回执可重复读取，原交易提交和业务投影只执行一次。
+    fn retains_completed_receipt(modules: &crate::modules::ModuleCatalog, purpose: &str) -> bool {
+        funds_purpose(purpose) || modules.retains_signing_receipt(purpose)
+    }
+
+    /// A missing local row is inconclusive. Only persisted chain outcomes or a
+    /// failure held under the original submission lease can close the receipt.
+    pub(crate) fn governance_receipt(session: Option<&ChainSignSession>) -> serde_json::Value {
+        let Some(session) = session else { return serde_json::json!({"status":"unknown"}); };
+        if session.consumed_at.is_some() {
+            if let Some(finalized) = stored_finalized_submit(session) {
+                return serde_json::json!({"status":"finalized","txHash":finalized.tx_hash});
+            }
+        }
+        if let Some(status) = session.context["governance_terminal"].as_str() {
+            return serde_json::json!({"status":status,"txHash":session.context["submitted_tx_hash"]});
+        }
+        match chain_resume_phase(session) {
+            Ok(ChainResumePhase::Submit) => serde_json::json!({"status":"awaiting_submission"}),
+            Ok(ChainResumePhase::Recover(attempt)) => serde_json::json!({"status":"pending","txHash":attempt.tx_hash}),
+            Ok(ChainResumePhase::Project(result)) => serde_json::json!({"status":"pending","txHash":result.tx_hash}),
+            Err(_) => serde_json::json!({"status":"unknown"}),
+        }
+    }
+
+    /// 旧桌面导出文件只有交易哈希。只有 Node 原请求已落库的锚点可用于回扫，
+    /// 该入口只查询最终块，绝不组装或发送原交易。
+    pub(crate) async fn recover_legacy_vote_receipt(
+        session: &ChainSignSession, tx_hash: &str,
+    ) -> Result<Option<serde_json::Value>, String> {
+        if let Some(finalized) = stored_finalized_submit(session).filter(|row| row.tx_hash == tx_hash) {
+            chain_submit::verify_finalized_submit(&finalized).await?;
+            return Ok(Some(serde_json::json!({"status":"finalized", "txHash":tx_hash})));
+        }
+        if session.context["submitted_tx_hash"] == tx_hash {
+            let status = match session.context["governance_terminal"].as_str() {
+                Some("finalized_failed") => Some("failed"),
+                Some("pool_rejected") => Some("pool_rejected"),
+                _ => None,
+            };
+            if let Some(status) = status {
+                return Ok(Some(serde_json::json!({"status":status, "txHash":tx_hash})));
+            }
+        }
+        let Some(attempt) = stored_submission_attempt(session).filter(|row| row.tx_hash == tx_hash) else {
+            return Ok(None);
+        };
+        let cursor = attempt.recovery_block_number.zip(attempt.recovery_block_hash);
+        let mut receipt = chain_submit::recover_payout(tx_hash, attempt.from_block_number, attempt.from_block_hash, cursor).await?;
+        receipt["txHash"] = serde_json::json!(tx_hash);
+        Ok(Some(receipt))
+    }
+
+    fn stop_governance_session(
+        session: &ChainSignSession, lease: &SessionLease, status: &'static str, tx_hash: Option<&str>,
+    ) -> Result<(), String> {
+        let mut context = session.context.clone();
+        context.as_object_mut().ok_or("signing context must be an object")?
+            .insert("governance_terminal".into(), serde_json::json!(status));
+        if let Some(tx_hash) = tx_hash {
+            context["submitted_tx_hash"] = serde_json::json!(tx_hash);
+        }
+        lease.update_context(&context)
+    }
+
+    fn reject_before_broadcast(state: &AppState, session: &ChainSignSession, lease: &SessionLease, reason: &str) {
+        if state.modules.retains_signing_receipt(&session.purpose) {
+            if let Err(error) = stop_governance_session(session, lease, "not_broadcast", None) {
+                tracing::warn!(%error, "governance rejection could not be persisted");
+            }
+        } else {
+            delete_session_best_effort(state, &session.request_id, reason);
+        }
+    }
+
+    fn funds_receipt(modules: &crate::modules::ModuleCatalog, session: &ChainSignSession, ctx: &AdminAuthContext, input: &ChainSubmitInput)
         -> Result<ChainSubmitOutput, axum::response::Response>
     {
-        if !funds_purpose(&session.purpose) || session.consumed_at.is_none() {
+        if !retains_completed_receipt(modules, &session.purpose) || session.consumed_at.is_none() {
             return Err(api_error(StatusCode::CONFLICT, 1005, "冷签会话已被消费"));
         }
         if session.context["origin_person_cid"].as_str() != Some(ctx.person_cid.as_str())
@@ -305,6 +379,13 @@ pub mod handler {
                 "原人员绑定或所选岗位已变化",
             ));
         }
+        if let Some(ballot) = crate::authentication::login::historical_admin() {
+            if !ballot.owns_session(&state.modules, session) {
+                return Err(api_error(StatusCode::FORBIDDEN, 1003, "原签名不属于本历史票据"));
+            }
+            crate::governance::check_historical_ballot(&state.modules, &ballot, &ctx.person_cid, &ctx.account_id).await?;
+            return recheck_business_submit_authorization(state, ctx, session).await;
+        }
         let current = crate::authentication::login::current_chain_context(state, ctx).await?;
         let actor = match role {
             Some(role) => current.for_role(role)
@@ -432,6 +513,9 @@ pub mod handler {
         lease: &SessionLease,
         tx_hash: &str,
     ) -> Result<(), String> {
+        if state.modules.retains_signing_receipt(&session.purpose) {
+            return stop_governance_session(session, lease, "finalized_failed", Some(tx_hash));
+        }
         if let Some(module) = &state.modules.local {
             if module.record_finalized_submit_failure(&state.db, session, lease, tx_hash).await? {
                 delete_session_best_effort(state, &session.request_id, "module finalized failure");
@@ -463,6 +547,11 @@ pub mod handler {
                 return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "冷签会话查询失败");
             }
         };
+        if crate::authentication::login::historical_admin().is_some_and(|ballot| !ballot.owns_session(&state.modules, &session)
+            || session.context["origin_person_cid"] != ctx.person_cid
+            || !same_account_id(&session.account_id, &ctx.account_id)) {
+            return api_error(StatusCode::FORBIDDEN, 1003, "原请求不属于本历史票据");
+        }
         if let Some(owner) = state.modules.owner_of_purpose(&session.purpose) {
             if !state.modules.local_owns(&owner) {
                 return crate::modules::forward_json(
@@ -483,8 +572,8 @@ pub mod handler {
             return api_error(StatusCode::CONFLICT, 1005, &error);
         }
         if session.consumed_at.is_some() {
-            if funds_purpose(&session.purpose) {
-                return match funds_receipt(&session, &ctx, &input) {
+            if retains_completed_receipt(&state.modules, &session.purpose) {
+                return match funds_receipt(&state.modules, &session, &ctx, &input) {
                     Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
                     Err(response) => response,
                 };
@@ -509,6 +598,12 @@ pub mod handler {
             Err(_) => return api_error(StatusCode::INTERNAL_SERVER_ERROR, 1004, "冷签会话查询失败"),
         };
         if session.consumed_at.is_some() {
+            if retains_completed_receipt(&state.modules, &session.purpose) {
+                return match funds_receipt(&state.modules, &session, &ctx, &input) {
+                    Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
+                    Err(response) => response,
+                };
+            }
             delete_session_best_effort(&state, session.request_id.as_str(), "consumed residue");
             return api_error(StatusCode::CONFLICT, 1005, "冷签会话已被消费");
         }
@@ -524,23 +619,19 @@ pub mod handler {
             }
         };
         let has_chain_attempt = !matches!(resume_phase, ChainResumePhase::Submit);
-        if session.expires_at <= Utc::now() && !has_chain_attempt {
-            delete_session_best_effort(&state, session.request_id.as_str(), "expired");
-            return api_error(StatusCode::GONE, 1005, "冷签会话已过期,请重新发起");
-        }
         // 同一人员的新绑定只能核对已有链上尝试，不能提交或重签原钱包调用。 / The new binding of the same person can only check the existing on-chain attempts, and cannot submit or re-sign the original wallet call.
         let person_recovery = has_chain_attempt
             && session.context["origin_person_cid"].as_str() == Some(ctx.person_cid.as_str())
             && session.context["origin_institution_cid"].as_str()
                 == Some(ctx.institution_cid_number.as_str());
         if !same_account_id(session.account_id.as_str(), ctx.account_id.as_str()) && !person_recovery {
-            if !has_chain_attempt {
+            if !has_chain_attempt && !state.modules.retains_signing_receipt(&session.purpose) {
                 delete_session_best_effort(&state, session.request_id.as_str(), "actor mismatch");
             }
             return api_error(StatusCode::FORBIDDEN, 1003, "只有发起管理员可以提交本会话");
         }
         if !same_account_id(input.account_id.as_str(), session.account_id.as_str()) {
-            if !has_chain_attempt {
+            if !has_chain_attempt && !state.modules.retains_signing_receipt(&session.purpose) {
                 delete_session_best_effort(&state, session.request_id.as_str(), "signer mismatch");
             }
             return api_error(StatusCode::FORBIDDEN, 1003, "签名钱包与会话管理员不一致");
@@ -552,13 +643,16 @@ pub mod handler {
         if origin_cid != Some(ctx.institution_cid_number.as_str()) {
             return api_error(StatusCode::FORBIDDEN, 1003, "冷签会话不属于当前机构");
         }
+        if session.context.get("governance_terminal").is_some() {
+            return api_error(StatusCode::GONE, 1005, "原治理请求已有终态，请查询回执");
+        }
+        if session.expires_at <= Utc::now() && !has_chain_attempt {
+            reject_before_broadcast(&state, &session, &lease, "expired");
+            return api_error(StatusCode::GONE, 1005, "冷签会话已过期,请重新发起");
+        }
         if !has_chain_attempt {
             if let Err(resp) = recheck_chain_submit_authorization(&state, &ctx, &session).await {
-                delete_session_best_effort(
-                    &state,
-                    session.request_id.as_str(),
-                    "chain submit authorization recheck failed",
-                );
+                reject_before_broadcast(&state, &session, &lease, "chain submit authorization recheck failed");
                 return resp;
             }
         }
@@ -723,7 +817,16 @@ pub mod handler {
                         }),
                     );
                     if err.pool_rejected() {
-                        if let Err(error) = notify_terminal_failure(&state, &session, crate::modules::model::SubmitFailure::PoolRejected).await {
+                        let result = if state.modules.retains_signing_receipt(&session.purpose) {
+                            // A rejection of a retry does not prove that an earlier send failed.
+                            if has_chain_attempt { Ok(()) }
+                            else {
+                                stop_governance_session(&session, &lease, "pool_rejected", Some(tx_hash))
+                            }
+                        } else {
+                            notify_terminal_failure(&state, &session, crate::modules::model::SubmitFailure::PoolRejected).await
+                        };
+                        if let Err(error) = result {
                                 tracing::error!(%error, "module terminal receipt retained for recovery");
                             }
                         let detail = format!("链节点拒绝交易({tx_hash}): {err}");
@@ -747,11 +850,7 @@ pub mod handler {
                     );
                     return api_error(StatusCode::UNPROCESSABLE_ENTITY, 2004, detail.as_str());
                 }
-                delete_session_best_effort(
-                    &state,
-                    session.request_id.as_str(),
-                    "chain submit rejected before submission",
-                );
+                reject_before_broadcast(&state, &session, &lease, "chain submit rejected before submission");
                 let detail = format!("链交易提交失败: {err}");
                 return api_error(StatusCode::UNPROCESSABLE_ENTITY, if funds_purpose(&session.purpose) { 2005 } else { 2004 }, detail.as_str());
             }
@@ -822,7 +921,7 @@ pub mod handler {
             Err(response) => return response,
         };
         // 已完成事务后才清理短期会话；清理失败也不会再次执行投影。 / The short-term session will not be cleaned up until the transaction is completed; if the cleaning fails, the projection will not be executed again.
-        if !funds_purpose(&session.purpose) {
+        if !retains_completed_receipt(&state.modules, &session.purpose) {
             delete_session_best_effort(state, &session.request_id, "completed");
         }
         if let Some(citizen) = &citizen_output {
@@ -1466,7 +1565,8 @@ pub mod chain_submit {
     /// prepare 阶段产物:随会话持久化,submit 阶段重建校验。 / Prepare stage artifacts: with session persistence, rebuild verification in the submit stage.
     pub struct PreparedChainSign {
         pub nonce: u32,
-        /// 给 QR `b.d` 的完整审阅载荷字节；不得用 32 字节签名哈希替代。 / Give QR `b.d` a full review load bytes; do not replace it with a 32-byte signature hash.
+        pub(crate) genesis_hash: [u8; 32],
+        /// 给 QR 的审阅载荷，协议升级沿用钱包支持的 32 字节签名模式。
         pub payload: Vec<u8>,
         /// sha256(签名输入) hex,submit 阶段重建校验防 runtime 漂移。 / Sha256 (signature input) hex, submit stage reconstruction verification to prevent runtime drift.
         pub signing_hash_hex: String,
@@ -1560,12 +1660,18 @@ pub mod chain_submit {
             spec_version,
             tx_version,
         )?;
+        let message = material.signing_message(&runtime::Transaction::parse_sr25519_public_key(account_id)?.0);
+        let payload = if call_data.starts_with(&[12, 0]) && message.len() == 32 {
+            // 升级沿用现有钱包 hash-only 行为，完整 WASM 保存在服务端签名会话。
+            message.to_vec()
+        } else {
+            material.payload
+        };
         Ok(PreparedChainSign {
             nonce,
-            signing_hash_hex: runtime::Transaction::sha256_hex(
-                &material.signing_message(&runtime::Transaction::parse_sr25519_public_key(account_id)?.0),
-            ),
-            payload: material.payload,
+            genesis_hash,
+            signing_hash_hex: runtime::Transaction::sha256_hex(&message),
+            payload,
         })
     }
 

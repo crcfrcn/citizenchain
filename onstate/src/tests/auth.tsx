@@ -63,6 +63,48 @@ describe('首次设置与已有密钥变更的客户端通路', () => {
   });
 });
 
+describe('储委会与储行沿用模块扫码登录', () => {
+  it('历史票据只随定向扫码挑战发送，回扫仍绑定原挑战和机构', async () => {
+    const { loginApi } = await import('../../../node/frontend/on/login');
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+      new Response(JSON.stringify({ code: 0, data: { status: 'SUCCESS' } })));
+    const historicalBallot = { institutionCid: 'original', proposalId: '7', role: 'COMMITTEE_MEMBER' };
+    try {
+      const login = loginApi();
+      await login.start({ origin: 'https://onstate.crcfrcn.com', identityQr: 'fixture-wallet-qr', sessionId: 'session',
+        module: 'nrc', historicalBallot });
+      await login.complete({ module: 'nrc', challengeId: 'challenge', sessionId: 'session',
+        candidateCid: 'original', accountId: 'wallet', signature: 'signature' });
+      expect(JSON.parse(String(fetcher.mock.calls[0][1]?.body)).historicalBallot).toEqual(historicalBallot);
+      expect(JSON.parse(String(fetcher.mock.calls[1][1]?.body))).not.toHaveProperty('historicalBallot');
+    } finally { fetcher.mockRestore(); }
+  });
+
+  it.each(['nrc', 'prc', 'prb'])('%s 将模块和选定机构绑定到挑战及完成请求', async module => {
+    const { loginApi } = await import('../../../node/frontend/on/login');
+    const login = loginApi();
+    const first = { cid: 'first-institution-cid', kind: 'institution' };
+    const second = { cid: 'second-institution-cid', kind: 'institution' };
+    const scan = { origin: 'https://onstate.crcfrcn.com', identityQr: 'fixture-wallet-qr', sessionId: 'session', module };
+    const fetcher = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: { candidates: [first, second] } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: { challengeId: 'challenge' } })))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: 0, data: { status: 'complete' } })));
+    try {
+      await expect(login.start(scan)).resolves.toEqual({ candidates: [first, second] });
+      await login.start({ ...scan, candidateCid: second.cid });
+      const complete = { module, sessionId: scan.sessionId, candidateCid: second.cid, challengeId: 'challenge',
+        accountId: 'fixture-wallet', signature: 'fixture-signature' };
+      await login.complete(complete);
+      const [choose, finish] = fetcher.mock.calls.slice(1);
+      expect(choose[0]).toBe('/api/node/auth/qr/sign-request');
+      expect(JSON.parse(String(choose[1]?.body))).toEqual({ ...scan, candidateCid: second.cid });
+      expect(finish[0]).toBe('/api/node/auth/qr/complete');
+      expect(JSON.parse(String(finish[1]?.body))).toEqual(complete);
+    } finally { fetcher.mockRestore(); }
+  });
+});
+
 describe('查询字段与非JSON拒绝响应', () => {
   // 响应文案与错误码是登录前错误的金标；不得被全局会话回调覆盖。
   it.each([

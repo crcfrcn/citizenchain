@@ -1,25 +1,9 @@
-// 定义提案元数据、展示号、计票及用户投票状态。 / Define the proposal metadata, display number, vote counting and user voting status.
+// 定义提案公开查询使用的详情、编号和计票类型。
 
-import type { RuntimeUpgradeDetail } from '../upgrade/types';
 import type { ResolutionIssuanceDetail } from './issue';
 import type { ResolutionDestroyDetail } from './destroy';
-import type { MultisigTransferProposalDetails } from "../multisig/types";
 
 
-
-// ── 投票状态 ── / ── Voting status ──
-
-export type UserVoteStatus = {
-  proposalId: string;
-  kind: number;
-  stage: number;
-  voterRoleCode: string | null;
-  internalVote: boolean | null;
-  jointVote: boolean | null;
-};
-
-
-// ── 提案相关类型 ── / ── Proposal-related types ──
 
 /// 双层 ID v1:展示号反查值。主键 `proposalId` 与展示号解耦。 / Double-layer ID v1: Display number reverse value check. The primary key `proposalId` is decoupled from the display number.
 export type ProposalDisplayMeta = {
@@ -74,12 +58,50 @@ export type ProposalMeta = {
 };
 
 
+type TransferProposalDetail = {
+  proposalId: string;
+  actorCidNumber: string | null;
+  fundingAccountId: string;
+  beneficiaryAccountId: string;
+  amountFen: string;
+  remark: string;
+  proposerAccountId: string;
+};
+
+type SafetyFundProposalDetail = {
+  proposalId: string;
+  actorCidNumber: string;
+  institutionAccountId: string;
+  beneficiaryAccountId: string;
+  amountFen: string;
+  remark: string;
+};
+
+type RuntimeUpgradeDetail = {
+  proposalId: string;
+  proposerAccountId: string;
+  reason: string;
+  codeHashHex: string;
+};
+
+type FeeRateProposalDetail = {
+  actorCidNumber: string;
+  institutionAccountId: string;
+  newRateBp: number;
+};
+
+export type MultisigTransferProposalDetails = {
+  transferDetail: TransferProposalDetail | null;
+  safetyFundDetail: SafetyFundProposalDetail | null;
+};
+
 export type ProposalFullInfo = MultisigTransferProposalDetails & {
   meta: ProposalMeta;
   announcementEnd?: number | null;
   resolutionIssuanceDetail: ResolutionIssuanceDetail | null;
   resolutionDestroyDetail: ResolutionDestroyDetail | null;
   runtimeUpgradeDetail: RuntimeUpgradeDetail | null;
+  feeRateDetail?: FeeRateProposalDetail | null;
   internalTally: VoteTally | null;
   jointTally: VoteTally | null;
   referendumTally: { yes: number; no: number } | null;
@@ -88,12 +110,9 @@ export type ProposalFullInfo = MultisigTransferProposalDetails & {
   fullName: string | null;
 };
 
-// 原提案的完整票据身份；版本使用字符串，避免JS整数精度丢失。 / The identity of the complete bill of the original proposal; the version uses strings to avoid the loss of JS integer accuracy.
-export type FrozenVoteBinding = { genesisHash: string; proposalId: string; cidNumber: string; roleCode: string; accountId: string; personCid: string };
 export type FrozenVoter = { personCid:string|null; accountId: string|null; vote: boolean | null; voteError: string | null };
 export type FrozenRoleSnapshot = { historicalWallets?: boolean; cidNumber: string; roleCode: string; error: string | null; voters: FrozenVoter[] };
 export type FrozenVoteView = { proposalId:string; genesisHash: string; blockHash: string; blockNumber: string; endBlock: string; kind: number; stage: number; status: number; actorCidNumber: string | null; scopeError: string | null; roles: FrozenRoleSnapshot[] };
-export type ProposalVoteSubmitResult = { txHash: string | null; observed: boolean };
 
 export const FIRST_PROPOSAL_CURSOR = ((1n << 128n) - 1n).toString();
 

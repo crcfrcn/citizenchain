@@ -23,8 +23,9 @@ const MAX_PACKAGE: u64 = 8 * 1024 * 1024 * 1024;
 
 fn group(id: &str) -> Option<&'static str> {
     match id {
-        // 总统府与其他链上中国模块使用同一套独立安装与清单校验。
-        "onstate" | "citizenpay" | "registry" | "legislation" | "judicial" | "courtyard" => Some("onstate"),
+        // 链上中国独立模块由宿主校验各自的包、程序和前端资源。
+        "onstate" | "citizenpay" | "registry" | "legislation" | "judicial" | "courtyard"
+        | "nrc" | "prc" | "prb" => Some("onstate"),
         "onapp" | "personal" | "private" | "offbank" | "tuyufood" | "tuyuhotel" | "tuyuticket" | "tuyutour"
         | "tuyufactory" => Some("onapp"),
         _ => None,
@@ -817,7 +818,7 @@ mod tests {
     }
 
     #[test]
-    fn courtyard_package_requires_its_own_state_manifest_and_program() {
+    fn state_packages_require_their_own_manifest_and_program() {
         struct Fixture(PathBuf);
         impl Drop for Fixture {
             fn drop(&mut self) {
@@ -827,27 +828,29 @@ mod tests {
 
         // 与安装清单读取器一样使用真实路径，避开 macOS 临时目录的系统链接。
         let temp = std::env::temp_dir().canonicalize().expect("fixture root");
-        let fixture = Fixture(temp.join(format!("citizenchain-courtyard-{}", uuid::Uuid::new_v4())));
-        let app = fixture.0.join(package_name("courtyard"));
-        let resource_dir = resources(&app);
-        let executable = program(&app, "onstate-courtyard");
-        fs::create_dir_all(&resource_dir).expect("fixture resources");
-        fs::create_dir_all(executable.parent().expect("program directory")).expect("fixture programs");
-        let manifest = resource_dir.join("module.json");
-        let mut value = json!({"id":"courtyard","version":"1.0.0","target":update_target().expect("target").0,"interface":2});
-        fs::write(&manifest, value.to_string()).expect("fixture manifest");
-
-        assert_eq!(group("courtyard"), Some("onstate"));
+        let fixture = Fixture(temp.join(format!("citizenchain-state-modules-{}", uuid::Uuid::new_v4())));
         assert_eq!(group("courtyards"), None);
-        assert!(Package::read(&app, "courtyard").is_err(), "缺少正确程序时拒绝安装");
-        fs::write(program(&app, "onstate-registry"), b"fixture").expect("foreign program");
-        assert!(Package::read(&app, "courtyard").is_err(), "不能用其他模块程序替代总统府");
-        fs::write(&executable, b"fixture").expect("courtyard program");
-        assert_eq!(Package::read(&app, "courtyard").expect("courtyard package").id, "courtyard");
-        assert!(Package::read(&app, "registry").is_err(), "不能把总统府装到另一模块");
-        value["interface"] = json!(1);
-        fs::write(&manifest, value.to_string()).expect("incompatible manifest");
-        assert!(Package::read(&app, "courtyard").is_err(), "旧接口仍应拒绝");
+        for id in ["courtyard", "nrc", "prc", "prb"] {
+            let app = fixture.0.join(package_name(id));
+            let resource_dir = resources(&app);
+            let executable = program(&app, &format!("onstate-{id}"));
+            fs::create_dir_all(&resource_dir).expect("fixture resources");
+            fs::create_dir_all(executable.parent().expect("program directory")).expect("fixture programs");
+            let manifest = resource_dir.join("module.json");
+            let mut value = json!({"id":id,"version":"1.0.0","target":update_target().expect("target").0,"interface":2});
+            fs::write(&manifest, value.to_string()).expect("fixture manifest");
+
+            assert_eq!(group(id), Some("onstate"));
+            assert!(Package::read(&app, id).is_err(), "{id}: 缺少本模块程序");
+            fs::write(program(&app, "onstate-registry"), b"fixture").expect("foreign program");
+            assert!(Package::read(&app, id).is_err(), "{id}: 拒绝其他模块程序");
+            fs::write(&executable, b"fixture").expect("module program");
+            assert_eq!(Package::read(&app, id).expect("module package").id, id);
+            assert!(Package::read(&app, "registry").is_err(), "{id}: 拒绝安装到其他模块");
+            value["interface"] = json!(1);
+            fs::write(&manifest, value.to_string()).expect("incompatible manifest");
+            assert!(Package::read(&app, id).is_err(), "{id}: 拒绝旧接口");
+        }
     }
 
     fn release() -> (Module, Value) {

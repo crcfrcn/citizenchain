@@ -22,11 +22,9 @@ sp-crypto-hashing = { workspace = true }
 hex = "=0.4.3"
 identity = { path = "../../runtime/other/identity", default-features = true }
 nodeclient = { path = "../client" }
-nodecontrol = { path = "../control" }
 nodedesktop = { path = "../desktop" }
 genesis = { path = "../../runtime/genesis" }
 serde = { workspace = true, features = ["derive"] }
-tauri = { version = "=2.11.5", features = [] }
 
 [dev-dependencies]
 serde_json = { workspace = true, default-features = true }

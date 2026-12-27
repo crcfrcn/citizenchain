@@ -1,0 +1,159 @@
+//! 固定模块权限矩阵和本机治理连接的回归。
+
+use super::*;
+
+#[test]
+fn governance_action_matrix_matches_the_fixture() {
+    let matrix: Value = serde_json::from_str(include_str!("governance-actions.json")).unwrap();
+    for (module, allowed) in matrix.as_object().unwrap() {
+        assert_ne!(purpose(module), "");
+        for name in [
+            "transfer",
+            "safety_fund",
+            "reconciliation_fund",
+            "payment_sign",
+            "destroy",
+            "issuance",
+            "upgrade",
+            "vote",
+            "grandpa",
+        ] {
+            let kind: Kind = serde_json::from_value(json!(name)).unwrap();
+            assert_eq!(
+                kind.available(module),
+                allowed.as_array().unwrap().contains(&json!(name)),
+                "{module}: {name}"
+            );
+        }
+        let declared = routes(module);
+        assert_eq!(declared.len(), 6);
+        assert!(declared.iter().all(|route| route
+            .description
+            .path
+            .starts_with(&format!("/api/onstate/{module}/governance/"))));
+    }
+}
+
+#[test]
+fn historical_ballot_only_authorizes_its_vote_and_scoped_routes() {
+    use axum::http::Method;
+    let ballot = HistoricalBallot {
+        module: "nrc".into(), proposal_id: "7".into(),
+        institution_cid: genesis::cid::country::country_cb::COUNTRY_CB[0].cid_number.into(),
+        role: "COMMITTEE_MEMBER".into(), genesis_hash: format!("0x{}", "11".repeat(32)),
+    };
+    assert_eq!(ballot.institution_code(), Some("NRC"));
+    assert!(ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("7")));
+    assert!(!ballot.allows_vote(Kind::Vote, "COMMITTEE_MEMBER", Some("8")));
+    assert!(!ballot.allows_vote(Kind::Vote, "DIRECTOR", Some("7")));
+    assert!(!ballot.allows_vote(Kind::Transfer, "COMMITTEE_MEMBER", Some("7")));
+    for path in ["/api/onstate/nrc/governance/prepare", "/api/onstate/nrc/governance/recover",
+        "/api/node/auth/passkey/assert/begin", "/api/node/auth/passkey/assert/finish", "/api/node/chain/submit"] {
+        assert!(ballot.allows_route(&Method::POST, path), "{path}");
+    }
+    for path in ["/api/onstate/prc/governance/prepare", "/api/onstate/nrc/governance/grandpa",
+        "/api/node/auth/passkey/register/begin", "/api/node/auth/passkey/status",
+        "/api/node/institutions/own", "/api/node/auth/check"] {
+        assert!(!ballot.allows_route(&Method::POST, path), "{path}");
+        assert!(!ballot.allows_route(&Method::GET, path), "{path}");
+    }
+    assert!(ballot.allows_route(&Method::GET, "/api/onstate/nrc/governance/receipt"));
+    assert!(!ballot.allows_route(&Method::POST, "/api/onstate/nrc/governance/receipt"));
+}
+
+#[test]
+fn receipt_requires_original_request_scope_and_wallet() {
+    use crate::transactions::handler::test_support::chain_session_with_context;
+    let ctx = crate::testing::governance_receipt_actor();
+    let mut session = chain_session_with_context(json!({
+        "origin_person_cid": ctx.person_cid,
+        "origin_institution_cid": ctx.institution_cid_number,
+    }));
+    session.purpose = purpose("nrc").into();
+    session.account_id = ctx.account_id.clone();
+    let original_chain = json!(format!("0x{}", "11".repeat(32)));
+    assert!(receipt_chain_matches(&original_chain, &[0x11; 32]));
+    assert!(!receipt_chain_matches(&original_chain, &[0x22; 32]));
+    assert!(!receipt_chain_matches(&Value::Null, &[0x11; 32]));
+    assert!(owns_receipt(&session, "nrc", &ctx, &ctx.account_id));
+    assert!(!owns_receipt(&session, "prc", &ctx, &ctx.account_id));
+    assert!(!owns_receipt(&session, "nrc", &ctx, &format!("0x{}", "22".repeat(32))));
+    let mut stranger = ctx.clone();
+    stranger.person_cid.push('X');
+    assert!(!owns_receipt(&session, "nrc", &stranger, &ctx.account_id));
+    stranger.person_cid = ctx.person_cid.clone();
+    stranger.institution_cid_number.push('X');
+    assert!(!owns_receipt(&session, "nrc", &stranger, &ctx.account_id));
+}
+
+#[cfg(feature = "desktop-host")]
+#[test]
+fn bridge_requires_the_exact_per_process_credential() {
+    assert!(desktop::credential_matches(
+        b"isolated-node",
+        b"isolated-node"
+    ));
+    assert!(!desktop::credential_matches(
+        b"isolated-node",
+        b"neighbor-node"
+    ));
+    assert!(!desktop::credential_matches(b"isolated", b"isolated-node"));
+    assert!(!desktop::credential_matches(b"", b"isolated-node"));
+}
+
+#[cfg(feature = "desktop-host")]
+#[test]
+fn destroy_and_transfer_calls_match_the_runtime_abi() {
+    use codec::DecodeAll;
+    use genesis::cid::country::country_cb::{COUNTRY_CB, SAFETY_FUND_ACCOUNT};
+    let cid = COUNTRY_CB[0].cid_number;
+    let destroy = nodedestroy::proposal::prepare(cid, "COMMITTEE_MEMBER", 111).unwrap();
+    assert!(matches!(
+        runtime::RuntimeCall::decode_all(&mut destroy.as_slice()).unwrap(),
+        runtime::RuntimeCall::Destroy(_)
+    ));
+    let fund = nodemultisig::signing::governance_transfer(
+        cid,
+        ACCOUNT_ADMIN,
+        "safety_fund",
+        &format!("0x{}", hex::encode([9u8; 32])),
+        111,
+        "fixture",
+    )
+    .unwrap();
+    match runtime::RuntimeCall::decode_all(&mut fund.as_slice()).unwrap() {
+        runtime::RuntimeCall::Multisig(call) => {
+            let raw = codec::Encode::encode(&call);
+            let payment =
+                entitybase::payment::InstitutionPayment::<[u8; 32]>::decode_all(&mut &raw[1..])
+                    .unwrap();
+            assert_eq!(payment.source, SAFETY_FUND_ACCOUNT);
+            assert_eq!(payment.amount, 111);
+            assert_eq!(payment.institution.as_slice(), cid.as_bytes());
+        }
+        _ => panic!("安全基金必须使用机构多签"),
+    }
+    assert!(nodemultisig::signing::governance_transfer(
+        COUNTRY_CB[1].cid_number,
+        ACCOUNT_ADMIN,
+        "safety_fund",
+        &format!("0x{}", hex::encode([9u8; 32])),
+        111,
+        ""
+    )
+    .is_err());
+    assert!(nodedestroy::proposal::prepare(cid, ACCOUNT_ADMIN, 111).is_err());
+}
+
+#[test]
+fn wallet_upgrade_digest_uses_the_existing_hash_only_protocol() {
+    let account = format!("0x{}", "11".repeat(32));
+    let qr =
+        crate::qr::build_sign_request_bytes("fixture", 1, 2, &account, &[7; 32], 0x0c00).unwrap();
+    let value: Value = serde_json::from_str(&qr).unwrap();
+    assert_eq!(value["b"]["g"], 1);
+    let ordinary =
+        crate::qr::build_sign_request_bytes("ordinary", 1, 2, &account, &[7; 42], 0x1100).unwrap();
+    let ordinary: Value = serde_json::from_str(&ordinary).unwrap();
+    assert_eq!(ordinary["b"]["g"], 0);
+}

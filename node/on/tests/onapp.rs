@@ -145,13 +145,16 @@ fn autostart_defaults_off_and_persists_per_module() {
         let options = autostart_options(modules.clone(), &restored, login_enabled);
         assert_eq!(
             options.iter().map(|option| option.id.as_str()).collect::<Vec<_>>(),
-            [FOOD, "tuyuhotel", NODE_AUTOSTART, "citizenpay", "registry", "courtyard", "legislation", "judicial"]
+            [FOOD, "tuyuhotel", NODE_AUTOSTART, "citizenpay", "registry", "courtyard", "nrc", "prc", "prb", "legislation", "judicial"]
         );
         assert_eq!(options[2].name, "公民链");
         assert_eq!(options[2].enabled, login_enabled);
         assert!(!options[2].fixed);
         assert!(options[3].enabled && options[3].fixed);
         assert!(options[0].enabled && options[4].enabled);
+        for option in &options[6..9] {
+            assert!(!option.enabled && !option.fixed, "{}", option.id);
+        }
     }
     assert_eq!(
         serde_json::to_value(ModuleView {
@@ -168,6 +171,11 @@ fn autostart_defaults_off_and_persists_per_module() {
         std::fs::read_to_string(&path).unwrap(),
         r#"{"autostart":["registry","tuyufood"]}"#
     );
+    for id in ["nrc", "prc", "prb"] {
+        set_autostart(&path, id.into(), true).unwrap();
+        let saved = autostart_options(modules.clone(), &settings(&path).unwrap(), false);
+        assert!(saved.iter().any(|item| item.id == id && item.enabled && !item.fixed));
+    }
     set_autostart(&path, "tuyufood".into(), false).unwrap();
     let restored = settings(&path).unwrap();
     assert!(modules.iter().all(|module| !restored.autostart.contains(&module.id)));

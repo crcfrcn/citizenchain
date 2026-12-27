@@ -14,7 +14,8 @@ import { notice, WorkbenchLayout, type PanelFrame } from '../../../node/frontend
 import { IdentityCidText } from '../../../node/frontend/client/cid';
 import { adminRequest, request } from '../../../node/frontend/on/http';
 import { useChainSign } from '../../../node/frontend/on/signing';
-import { LoginPage, LoginView } from '../../../node/frontend/on/login';
+import { ReserveGovernance, reserveGovernanceModule } from '../../../node/frontend/on/governance';
+import { LoginPage, LoginView, type HistoricalBallotInput } from '../../../node/frontend/on/login';
 
 import type { WorkspaceKind, WorkspaceModule, WorkspaceSectionKind, WorkspaceAction, WorkspaceActionItem, WorkspaceSection, InstitutionWorkspace } from '../../../node/frontend/on/auth';
 export type { WorkspaceKind, WorkspaceModule, WorkspaceSectionKind, WorkspaceAction, WorkspaceActionItem, WorkspaceSection, InstitutionWorkspace } from '../../../node/frontend/on/auth';
@@ -591,6 +592,15 @@ function AppInner() {
   const token = auth?.accessToken;
   const [header, setHeader] = useState<SessionHeader | null>(null);
   const requestedModule = new URLSearchParams(window.location.search).get('module');
+  const reserveModule = reserveGovernanceModule(requestedModule);
+  const [ballotLogin, setBallotLogin] = useState(false);
+  const [ballot, setBallot] = useState<HistoricalBallotInput>();
+  const [ballotAuth, setBallotAuth] = useState<AdminAuth>();
+  function exitBallot() {
+    setBallotAuth(undefined);
+    setBallot(undefined);
+    setBallotLogin(false);
+  }
   const [bootstrapping, setBootstrapping] = useState(true);
 
   useEffect(() => {
@@ -695,6 +705,9 @@ function AppInner() {
   // 同源标签可复用其他机构会话。目标不符时重新扫码，不把旧身份带入目标工作台。
   const wrongModule = !!auth && !!requestedModule && !bootstrapping
     && resolveModuleLanding(auth, requestedModule) === 'forbidden';
+  const institutionLogin = <LoginView<AdminIdentifyResult> requestedModule={requestedModule} request={request}
+    onAdminLogin={acceptLogin} confirmBinding={confirmNodeBinding}
+    report={notice} renderCandidateCid={cid => <IdentityCidText value={cid} />} />;
   return (
     <Layout
       style={{
@@ -756,7 +769,7 @@ function AppInner() {
             </Typography.Text>
           </div>
         </div>
-        {auth && (
+        {auth && !ballotAuth && (
           <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
             <Typography.Text
               style={{
@@ -815,10 +828,29 @@ function AppInner() {
         >
           <Card bordered={false} style={{ width: 520, maxWidth: '92vw' }} loading />
         </Content>
+      ) : ballotAuth && ballot && reserveModule ? (
+        <Content style={{ background: 'white', padding: 24 }}>
+          <Button onClick={exitBallot}>退出历史表决</Button>
+          <ReserveGovernance module={reserveModule} auth={ballotAuth} historicalBallot={ballot} />
+        </Content>
       ) : !auth || wrongModule ? (
         <LoginPage>
-          <LoginView<AdminIdentifyResult> requestedModule={requestedModule} request={request} onAdminLogin={acceptLogin} confirmBinding={confirmNodeBinding}
-            report={notice} renderCandidateCid={cid => <IdentityCidText value={cid} />} />
+          {reserveModule && ballotLogin ? (
+            <Card title="历史票据登录" style={{ width: 'min(780px, 100%)' }}
+              extra={<Button onClick={exitBallot}>返回机构登录</Button>}>
+              {ballot ? <LoginView<AdminIdentifyResult> requestedModule={reserveModule} request={request}
+                historicalBallot={ballot} onAdminLogin={setBallotAuth} report={notice} />
+                : <Form<HistoricalBallotInput> layout="vertical" onFinish={setBallot}>
+                  <Form.Item label="原机构 CID" name="institutionCid" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
+                  <Form.Item label="原提案编号" name="proposalId" rules={[{ required: true, pattern: /^[0-9]+$/ }]}><Input inputMode="numeric" /></Form.Item>
+                  <Form.Item label="原冻结岗位代码" name="role" rules={[{ required: true, whitespace: true }]}><Input /></Form.Item>
+                  <Button type="primary" htmlType="submit">使用原票据扫码</Button>
+                </Form>}
+            </Card>
+          ) : reserveModule ? <div style={{ width: '100%', display: 'grid', justifyItems: 'center', gap: 12 }}>
+            {institutionLogin}
+            <Button onClick={() => setBallotLogin(true)}>使用历史票据表决</Button>
+          </div> : institutionLogin}
         </LoginPage>
       ) : (
         <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>

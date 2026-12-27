@@ -32,6 +32,7 @@ function bundleFor(catalog,tag){
  return parent?{...bundleFor(catalog,parent),...own}:own;
 }
 
+/** @returns {{resources:Record<string,{translation:Record<string,string>}>,parameters:Record<string,string[]>,menu:string[]}} */
 export function readNodeCatalog(options={}){
  const catalog=readCatalog(options),{index,bundles}=catalog,resources={},parameters={};
  for(const key of index.node.keys){
@@ -47,6 +48,72 @@ export function readNodeCatalog(options={}){
   resources[code]={translation};
  }
  const menu=[...index.node.languages].sort((a,b)=>index.menu.indexOf(bundleTag(catalog,a))-index.menu.indexOf(bundleTag(catalog,b)));
+ return {resources,parameters,menu};
+}
+
+// 桌面产品允许沿用旧词库。读取失败只影响对应的语言资源。
+const desktopLanguages={
+ 'zh-CN':['zh','简体中文'],'zh-TW':['zh-TW','繁體中文'],en:['en','English'],
+ de:['de','Deutsch'],fr:['fr','Français'],ja:['ja','日本語'],ko:['ko','한국어'],
+ hi:['hi','हिन्दी'],th:['th','ไทย'],id:['id','Bahasa Indonesia'],ar:['ar','العربية'],
+ es:['es','Español'],it:['it','Italiano'],pt:['pt','Português'],ru:['ru','Русский'],
+ tr:['tr','Türkçe'],vi:['vi','Tiếng Việt'],
+};
+
+/** @returns {{resources:Record<string,{translation:Record<string,string>}>,parameters:Record<string,string[]>,menu:string[]}} */
+export function readBuildNodeCatalog({source=sourceRoot,report=console.warn}={}){
+ const issues=new Set(),bundles=new Map();
+ const usable=value=>typeof value==='string'&&value.trim().length>0;
+ function load(file){
+  try{
+   const value=read(join(source,'locale',file));
+   if(value&&typeof value==='object'&&!Array.isArray(value))return value;
+  }catch{}
+  issues.add(file);return {};
+ }
+ const index=load('index.json');
+ function locale(tag,parents=new Set()){
+  if(bundles.has(tag))return bundles.get(tag);
+  if(parents.has(tag)){issues.add(tag);return {};}
+  const name=index.locales?.[tag]??'app_'+tag.replaceAll('-','_')+'.arb';
+  if(typeof name!=='string'||!/^[A-Za-z0-9_-]+\.arb$/.test(name)){issues.add(tag);return {};}
+  const data=load(name),parent=index.inherits?.[tag];
+  const merged=typeof parent==='string'?{...locale(parent,new Set([...parents,tag])),...data}:data;
+  bundles.set(tag,merged);
+  return merged;
+ }
+ const en=locale('en'),zh=locale('zh');
+ const keys=new Set([
+  ...(Array.isArray(index.node?.keys)?index.node.keys.filter(key=>typeof key==='string'):[]),
+  'languageName','followSystem',
+ ]);
+ if(!Array.isArray(index.node?.keys)){
+  for(const key of Object.keys(en))if(!key.startsWith('@'))keys.add(key);
+ }
+ const languages=Array.isArray(index.node?.languages)
+  ? [...new Set(['zh-CN','en',...index.node.languages.filter(code=>typeof code==='string'&&/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$/.test(code))])]
+  : Object.keys(desktopLanguages);
+ const localeTag=code=>desktopLanguages[code]?.[0]??code;
+ const order=code=>{const position=Array.isArray(index.menu)?index.menu.indexOf(localeTag(code)):-1;return position<0?Number.MAX_SAFE_INTEGER:position;};
+ const menu=languages.sort((a,b)=>order(a)-order(b));
+ const resources={},parameters={};
+ for(const key of keys){
+  const placeholders=en['@'+key]?.placeholders??zh['@'+key]?.placeholders;
+  parameters[key]=placeholders&&typeof placeholders==='object'?Object.keys(placeholders):[];
+ }
+ for(const code of menu){
+  const label=desktopLanguages[code]?.[1]??code;
+  const data=locale(localeTag(code));
+  const translation=Object.fromEntries(Array.from(keys,key=>{
+   if(key==='languageName')return [key,usable(data[key])?data[key]:label];
+   if(!usable(data[key]))issues.add(code+' 缺词');
+   const raw=key==='followSystem'?'跟随系统':key;
+   const fallback=code==='zh-CN'?[zh[key],raw]:[en[key],zh[key],raw];
+   return [key,[data[key],...fallback].find(usable)];
+  }));
+  resources[code]={translation};
+ }
+ if(issues.size)report('桌面语言资源使用回退：'+[...issues].join('、'));
  return {resources,parameters,menu};
 }
 

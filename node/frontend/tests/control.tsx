@@ -2,6 +2,7 @@
 
 import {beforeEach, expect, it, vi} from 'vitest';
 import {readFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 const desktopStyles=readFileSync(`${process.cwd()}/desktop/styles.css`,'utf8');
 import iconPalette from './icons.json';
 import {homeNodeApi} from '../control/api';
@@ -770,7 +771,7 @@ it.each(['downloading','ready','installing'] as const)('状态%s保留安装更�
 
 it('下载失败仍保留安装更新入口',()=>expect(hasDesktopUpdate({status:'error',latestVersion:'1.0.1'})).toBe(true));
 
-it('链上中国保留三个原模块入口，点击仅传所选模块 ID', async () => {
+it('三类治理模块按顺序位于总统府左侧，点击只启动所选模块', async () => {
   let ready: () => void = () => {};
   mocks.invoke.mockImplementation((command: string) => {
     if (command === 'open_onstate_module') return new Promise<void>(resolve => { ready = resolve; });
@@ -806,9 +807,26 @@ it('链上中国保留三个原模块入口，点击仅传所选模块 ID', asyn
   expect(courtyard.disabled).toBe(true);
   await act(async () => ready());
   expect(courtyard.disabled).toBe(false);
+
+  const cards = within(screen.getByRole('region', { name: '链上中国模块' })).getAllByRole<HTMLButtonElement>('button');
+  expect(cards.slice(0, 4).map(card => card.getAttribute('aria-label'))).toEqual([
+    ...onstateReserve.map(card => card.title), '总统府 总统府任免与机构管理',
+  ]);
+  for (const [index, { id, asset, iconClass, sha256 }] of onstateReserve.entries()) {
+    expect(cards[index].parentElement?.querySelector(`.${iconClass}`)).toBeTruthy();
+    expect(cards[index].parentElement?.querySelector('svg')).toBeNull();
+    expect(desktopStyles).toContain(`.${iconClass} {
+  mask: url('../../../${asset}')`);
+    expect(createHash('sha256').update(readFileSync(`../../${asset}`)).digest('hex')).toBe(sha256);
+    fireEvent.click(cards[index]);
+    expect(mocks.invoke).toHaveBeenLastCalledWith('open_onstate_module', { moduleId: id });
+    expect(cards[index].disabled).toBe(true);
+    expect(courtyard.disabled).toBe(false);
+    await act(async () => ready());
+  }
 });
 
-it('默认启动弹窗把公民链放在公民付上方，保存单项并回读失败后的状态', async () => {
+it('默认启动三列按指定顺序显示，保存单项并回读失败后的状态', async () => {
   const options = [
     { id: 'personal', name: '个人应用', enabled: false, fixed: false },
     { id: 'private', name: '私权机构', enabled: false, fixed: false },
@@ -820,6 +838,9 @@ it('默认启动弹窗把公民链放在公民付上方，保存单项并回读�
     { id: 'citizenchain', name: '公民链', enabled: false, fixed: false },
     { id: 'citizenpay', name: '公民付', enabled: true, fixed: true },
     { id: 'courtyard', name: '总统府', enabled: false, fixed: false },
+    { id: 'nrc', name: '国家储委会', enabled: false, fixed: false },
+    { id: 'prc', name: '省储委会', enabled: false, fixed: false },
+    { id: 'prb', name: '省储行', enabled: false, fixed: false },
     { id: 'offbank', name: '清算银行', enabled: false, fixed: false },
     { id: 'registry', name: '注册局', enabled: true, fixed: false },
     { id: 'legislation', name: '立法院', enabled: false, fixed: false },
@@ -854,12 +875,28 @@ it('默认启动弹窗把公民链放在公民付上方，保存单项并回读�
   expect(pay.checked).toBe(true);
   expect(pay.disabled).toBe(true);
   expect(registry.checked).toBe(true);
-  expect(dialog.getAllByRole('checkbox')).toHaveLength(14);
+  expect(dialog.getAllByRole('checkbox')).toHaveLength(17);
   const offbank = dialog.getByRole<HTMLInputElement>('checkbox', {name:'清算行'});
   const courtyard = dialog.getByRole<HTMLInputElement>('checkbox', {name:'总统府'});
   expect(pay.parentElement?.nextElementSibling).toBe(courtyard.parentElement);
-  expect(courtyard.parentElement?.nextElementSibling).toBe(offbank.parentElement);
+  const columns = panel.querySelector('.settings-autostart-columns')!;
+  expect(columns.children).toHaveLength(3);
+  expect(Array.from(columns.children, column =>
+    within(column as HTMLElement).getAllByRole('checkbox').map(input => input.parentElement?.textContent)
+  )).toEqual([
+    ['个人应用', '私权机构', '途遇餐饮', '途遇酒店', '途遇票务', '途遇旅行', '途遇厂家'],
+    ['国储会', '省储会', '省储行', '清算行'],
+    ['公民链', '公民付', '总统府', '注册局', '立法院', '司法院'],
+  ]);
   expect(offbank.disabled || offbank.checked).toBe(false);
+  const reserves = ['国储会', '省储会', '省储行'];
+  for (const [index, id] of ['nrc', 'prc', 'prb'].entries()) {
+    const checkbox = dialog.getByRole<HTMLInputElement>('checkbox', {name: reserves[index]});
+    expect(checkbox.checked || checkbox.disabled).toBe(false);
+    fireEvent.click(checkbox);
+    await waitFor(() => expect(checkbox.checked).toBe(true));
+    expect(mocks.invoke).toHaveBeenCalledWith('set_module_autostart', { moduleId: id, enabled: true });
+  }
   fireEvent.click(offbank);
   await waitFor(() => expect(offbank.checked).toBe(true));
   expect(mocks.invoke).toHaveBeenCalledWith('set_module_autostart', {moduleId:'offbank', enabled:true});
@@ -886,6 +923,9 @@ it('默认启动弹窗把公民链放在公民付上方，保存单项并回读�
   expect(document.activeElement).toBe(settings);
   fireEvent.click(settings);
   expect((await screen.findByRole<HTMLInputElement>('checkbox', { name: '途遇餐饮' })).checked).toBe(true);
+  for (const name of reserves) {
+    expect(screen.getByRole<HTMLInputElement>('checkbox', { name }).checked).toBe(true);
+  }
 });
 
 it('首页复用根组件状态与身份，不重复查询对应IPC',async()=>{
@@ -943,7 +983,8 @@ it('工作台启动失败在入口显示原因并允许再次打开',async()=>{
 });
 
 // 色值金标验证真实桌面样式，避免品牌图片与容器透明边缘出现异色。
-it.each(Object.entries(iconPalette))('独立产品%s的桌面图标色值符合金标', (id, expected) => {
+const { onstateReserve, ...onappIcons } = iconPalette;
+it.each(Object.entries(onappIcons))('独立产品%s的桌面图标色值符合金标', (id, expected) => {
   const rule=desktopStyles.split(`.onapp-open[data-module="${id}"] .onapp-icon {`)[1]?.split('}')[0];
   expect(rule).toBeDefined();
   const background=rule?.split('background:')[1]?.split(';')[0].trim();

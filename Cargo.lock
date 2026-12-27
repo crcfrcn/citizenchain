@@ -9920,13 +9920,10 @@ dependencies = [
  "nodeguard",
  "nodeinstitution",
  "nodemining",
- "nodemultisig",
  "nodeoffbank",
  "nodeon",
  "nodeonchain",
  "nodeproposal",
- "noderesolutionissue",
- "nodeupgrade",
  "onapp-offbank",
  "onchain",
  "onpsql",
@@ -10204,6 +10201,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "nodeissuance"
+version = "1.0.0"
+dependencies = [
+ "entitybase",
+ "genesis",
+ "hex",
+ "nodeclient",
+ "parity-scale-codec",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "nodemining"
 version = "1.0.0"
 dependencies = [
@@ -10248,13 +10258,11 @@ dependencies = [
  "identity",
  "multisig",
  "nodeclient",
- "nodecontrol",
  "nodedesktop",
  "parity-scale-codec",
  "serde",
  "serde_json",
  "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
- "tauri",
 ]
 
 [[package]]
@@ -10340,8 +10348,14 @@ dependencies = [
  "legislation",
  "libc",
  "manage",
+ "nodeclient",
  "nodecontrol",
  "nodedesktop",
+ "nodedestroy",
+ "nodeissuance",
+ "nodemultisig",
+ "nodeproposal",
+ "nodeupgrade",
  "onpsql",
  "parity-scale-codec",
  "postgres",
@@ -10353,6 +10367,7 @@ dependencies = [
  "runtime",
  "rusqlite",
  "rustls",
+ "sc-consensus-grandpa",
  "schnorrkel 0.11.5",
  "serde",
  "serde_json",
@@ -10416,8 +10431,8 @@ dependencies = [
  "nodedesktop",
  "nodedestroy",
  "nodeinstitution",
+ "nodeissuance",
  "nodemultisig",
- "noderesolutionissue",
  "nodeupgrade",
  "parity-scale-codec",
  "serde",
@@ -10426,19 +10441,6 @@ dependencies = [
  "sp-runtime",
  "tauri",
  "voteengine",
-]
-
-[[package]]
-name = "noderesolutionissue"
-version = "1.0.0"
-dependencies = [
- "entitybase",
- "genesis",
- "hex",
- "nodeclient",
- "parity-scale-codec",
- "serde",
- "serde_json",
 ]
 
 [[package]]
@@ -10451,14 +10453,11 @@ dependencies = [
  "hex",
  "identity",
  "nodeclient",
- "nodecontrol",
- "nodedesktop",
  "parity-scale-codec",
  "runtime",
  "serde",
  "serde_json",
  "sp-crypto-hashing 0.1.0 (git+https://github.com/crcfrcn/polkadot-sdk.git?rev=f2efd5448683ac0c3ca875f12e1e44417b7d24e6)",
- "tauri",
 ]
 
 [[package]]
@@ -11245,6 +11244,39 @@ dependencies = [
  "tracing",
  "uuid",
  "voteengine",
+]
+
+[[package]]
+name = "onstate-nrc"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "nodeon",
+ "onstate",
+ "serde_json",
+]
+
+[[package]]
+name = "onstate-prb"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "nodeon",
+ "onstate",
+ "serde_json",
+]
+
+[[package]]
+name = "onstate-prc"
+version = "1.0.0"
+dependencies = [
+ "async-trait",
+ "axum",
+ "nodeon",
+ "onstate",
+ "serde_json",
 ]
 
 [[package]]

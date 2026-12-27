@@ -765,6 +765,12 @@ citizenchain exchange prepare --rpc "$RPC_A" --account "$SWAP_ACCOUNT" \
 
 必须验收节点生成请求、钱包完整审阅及签名、节点接收响应、最终链上事件／跨链回执，并核对该国实际部署的Runtime交易版本与钱包支持范围。组件单测或钱包绿色状态不代替端到端验收。源码中的占位版本不能直接当作已部署版本；当前完整冷签任务仍待继续验收。本机RPC客户端选择修复已实现并通过专用TLS回归，不再作为未解决项。<br>Verify node request creation, complete wallet review/signing, node response handling and final events/cross-chain receipts, including compatibility between the nationally deployed Runtime transaction version and wallet support. Component tests and a green wallet state do not establish end-to-end readiness. Placeholder source versions are not deployed versions. Full cold-signing acceptance remains pending. Local RPC client selection is implemented and passed dedicated TLS regression, so it is no longer an unresolved item.
 
+#### 储备机构工作台验收<br>Reserve Institution Workspace Acceptance
+
+在隔离链使用与候选节点和链上中国模块兼容的公民钱包。按机构权限办理普通转账、安全基金、两和基金、决议销毁、决议发行、验证密钥及协议升级，保存原请求编号、交易哈希和最终块事件；换钥另核对本节点候选公钥和最终生效权威。<br>Use a CitizenWallet compatible with the candidate node and OnState modules on an isolated chain. Exercise transfers, both funds, resolution destruction and issuance, authority key changes, and protocol upgrades according to institutional permissions. Record request IDs, transaction hashes, and finalized events. For key changes, also verify the local candidate public key and its final authority activation.
+
+另核对无现任岗位的原冻结票据、已换绑钱包和不同机构凭证。对原请求分别复现提交前失败、已发送后断线、最终执行失败及重复查询，确保每个请求独立恢复。覆盖只有哈希的旧票、仍有效的旧签名和旧名目账户付款。桌面验收保留公开提案详情和委员／董事任职展示。<br>Check frozen ballots held by former role holders, changed wallet bindings, and credentials for a different institution. Exercise failure before submission, disconnection after sending, finalized execution failure, and repeated receipt queries. Verify independent recovery by request. Include hash-only exports, recoverable old signatures, and payments from legacy named accounts. Verify public proposal details and committee or board rosters on the desktop.
+
 CC58登记及所有完整链规中的 `properties.rpcUrl` 均紧接 `website`，用于本国公共HTTPS RPC；尚未部署时为 `null`。正式部署时填写本国实际端点并沿用链规中现有 `rpcUrl` 字段，不另建地址清单。登记资料不能替代连接后对实际块0哈希的核对。部署时使用包含该字段的CC58正式版本，依赖仍按正式版本锁定。<br>In the CC58 registry and every complete chain specification, `properties.rpcUrl` immediately follows `website` and holds the country’s public HTTPS RPC, or `null` until deployed. Fill in the actual endpoint for deployment and reuse the existing chain-spec `rpcUrl` field, without a separate address list. Registry information does not replace verification of the connected chain’s actual block 0 hash. Use a CC58 release containing the field for deployment and retain a pinned release dependency.
 
 
@@ -774,3 +780,8 @@ CC58登记及所有完整链规中的 `properties.rpcUrl` 均紧接 `website`，
 
 
 链上中国业务模块可通过塔塔安装器生成独立 macOS 运行件。节点核对签名和宿主合同后切换目标模块；运行件必须保持当前路由、权限和接口合同。更新失败时恢复该模块上一份运行件。
+
+
+### 储委会和省储行独立模块交付
+
+国家储委会、省储委会、省储行的模块 ID 分别是 `nrc`、`prc`、`prb`。独立构建通过所选 ID 交付对应的 `onstate-<ID>` 程序及 `frontend/module.js`、`frontend/module.css`。安装清单和前端产物使用同一模块 ID 与版本。GitHub 模块工作流用所选 ID 分别构建 macOS、Windows、Linux ARM64、Linux AMD64 候选，节点按现有链上中国安装和就绪确认机制启用单个模块。

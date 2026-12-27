@@ -207,6 +207,7 @@ macro_rules! module_fixtures {
                 instance_workspace: false,
                 routes: Vec::new(),
                 purposes: Vec::new(),
+                signing: None,
                 actions: Vec::new(),
                 capabilities,
                 workspaces,
@@ -319,6 +320,7 @@ macro_rules! module_fixtures {
                     instance_workspace: true,
                     routes: vec![route],
                     purposes: Vec::new(),
+                    signing: None,
                     actions: Vec::new(),
                     capabilities: BTreeMap::new(),
                     workspaces: BTreeMap::new(),
@@ -565,6 +567,17 @@ pub mod testing {
     }
 
     /// 仅测试使用的规范人员CID；不写入或推导生产身份。 / Only test and use the standard personnel CID; do not write or deduce the production identity.
+    pub(crate) fn governance_receipt_actor() -> crate::authentication::login::AdminAuthContext {
+        crate::authentication::login::AdminAuthContext {
+            private_application: false, wallet_epoch: "1".into(), person_cid: person_cid(),
+            roles: vec![], account_id: format!("0x{}", "11".repeat(32)),
+            institution_cid_number: genesis::cid::country::country_cb::COUNTRY_CB[0].cid_number.into(),
+            institution_code: "NRC".into(), admin_level: None, family_name: String::new(),
+            given_name: String::new(), scope_province_name: None, scope_city_name: None,
+            scope_town_name: None, short_name: None,
+        }
+    }
+
     pub fn person_cid() -> String {
         person_for("CTZN", "onstate-person-fixture")
     }

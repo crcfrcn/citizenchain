@@ -52,6 +52,30 @@ pub mod model {
         pub kind: WorkspaceKind,
         pub sections: Vec<WorkspaceSection>,
     }
+    /// 模块可以为自己的签名用途保留终态，并为历史单票声明精确入口。
+    #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct SigningDeclaration {
+        #[serde(default)]
+        pub receipt_purposes: Vec<String>,
+        #[serde(default)]
+        pub historical_ballot: Option<HistoricalBallotDeclaration>,
+    }
+
+    #[derive(Debug, Clone, Deserialize, Serialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct HistoricalBallotDeclaration {
+        pub purpose: String,
+        pub routes: Vec<HistoricalBallotRoute>,
+    }
+
+    #[derive(Debug, Clone, Deserialize, Serialize)]
+    #[serde(deny_unknown_fields)]
+    pub struct HistoricalBallotRoute {
+        pub method: String,
+        pub path: String,
+    }
+
     #[derive(Debug, Clone, Deserialize, Serialize)]
     pub struct ModuleDescription {
         pub id: String,
@@ -63,6 +87,8 @@ pub mod model {
         pub instance_workspace: bool,
         pub routes: Vec<RouteDescription>,
         pub purposes: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pub signing: Option<SigningDeclaration>,
         pub actions: Vec<String>,
         pub capabilities: std::collections::BTreeMap<String, super::capability::CapabilitySet>,
         pub workspaces: std::collections::BTreeMap<String, WorkspaceDeclaration>,
@@ -269,7 +295,7 @@ pub fn describe_module(
         .and_then(|map| serde_json::from_str::<std::collections::BTreeMap<String, String>>(map).ok())
         .and_then(|versions| versions.get(id).cloned())
         .unwrap_or_else(|| version.to_owned());
-    ModuleDescription {
+    let mut description = ModuleDescription {
         id: id.into(),
         version,
         interface_version: model::MODULE_INTERFACE_VERSION,
@@ -279,10 +305,14 @@ pub fn describe_module(
         instance_workspace: false,
         routes: routes.into_iter().map(|v| v.description).collect(),
         purposes,
+        signing: None,
         actions,
         capabilities,
         workspaces,
-    }
+    };
+    // 本段仍由现有储备路由装配三个模块。迁移路由后，由各模块填入该声明。
+    description.signing = crate::governance::legacy_signing_declaration(&description);
+    description
 }
 #[derive(Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -509,6 +539,29 @@ impl ModuleCatalog {
             .find(|m| m.purposes.iter().any(|p| p == purpose))
             .map(|m| m.id.clone())
     }
+    pub(crate) fn retains_signing_receipt(&self, purpose: &str) -> bool {
+        self.descriptions().into_iter()
+            .find(|module| module.purposes.iter().any(|owned| owned == purpose))
+            .and_then(|module| {
+                let legacy = || crate::governance::legacy_signing_declaration(&module);
+                module.signing.as_ref().cloned().or_else(legacy)
+            })
+            .is_some_and(|signing| signing.receipt_purposes.iter().any(|declared| declared == purpose))
+    }
+
+    pub(crate) fn historical_ballot(
+        &self, id: &str, institution_code: &str,
+    ) -> Option<model::HistoricalBallotDeclaration> {
+        let module = self.descriptions().into_iter().find(|module| module.id == id)?;
+        let workspace = module.workspaces.get(institution_code)?;
+        if workspace.kind != WorkspaceKind::Public {
+            return None;
+        }
+        let signing = module.signing.as_ref().cloned()
+            .or_else(|| crate::governance::legacy_signing_declaration(&module))?;
+        signing.historical_ballot
+    }
+
     pub(crate) fn owner_of_action(&self, action: &str) -> Option<String> {
         self.descriptions()
             .iter()
@@ -776,6 +829,35 @@ pub fn validate_description(value: &ModuleDescription) -> Result<(), String> {
             || values.iter().any(|v| v.is_empty())
         {
             return Err("duplicate module ownership".into());
+        }
+    }
+    if let Some(signing) = &value.signing {
+        validate_signing_declaration(value, signing)?;
+    }
+    Ok(())
+}
+
+fn validate_signing_declaration(
+    module: &ModuleDescription, signing: &model::SigningDeclaration,
+) -> Result<(), String> {
+    let receipts = &signing.receipt_purposes;
+    if receipts.iter().collect::<BTreeSet<_>>().len() != receipts.len()
+        || receipts.iter().any(|purpose| !module.purposes.contains(purpose))
+    {
+        return Err("receipt purpose must be owned by the module".into());
+    }
+    let Some(ballot) = &signing.historical_ballot else { return Ok(()); };
+    if !receipts.contains(&ballot.purpose) || ballot.routes.is_empty() {
+        return Err("historical ballot must declare a retained receipt purpose and routes".into());
+    }
+    let mut seen = BTreeSet::new();
+    for route in &ballot.routes {
+        if !seen.insert((&route.method, &route.path))
+            || !crate::governance::valid_historical_route(&module.id, &route.method, &route.path)
+            || !module.routes.iter().any(|owned| owned.group == "institution"
+                && owned.path == route.path && owned.methods.contains(&route.method))
+        {
+            return Err("historical ballot route must be an allowed institution route owned by the module".into());
         }
     }
     Ok(())

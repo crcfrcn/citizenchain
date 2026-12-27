@@ -105,6 +105,38 @@ macro_rules! module_capability_tests {
 
 
         #[test]
+        fn reserve_module_login_checks_fixed_cid_and_module_ownership() {
+            use crate::chain_runtime::{ActiveMembership, EntityPallet};
+            use genesis::cid::code::{NRC, PRB, PRC};
+
+            let catalog = crate::modules::test_support::fixture_catalog();
+            let institutions = entitybase::institution::fixed_institutions();
+            for code in [NRC, PRC, PRB] {
+                let instances: Vec<_> = institutions.iter().filter(|entry| entry.code == code).collect();
+                assert!(!instances.is_empty());
+                for instance in instances {
+                    let member = ActiveMembership {
+                        owner: EntityPallet::Public,
+                        institution_code: code,
+                        cid_number: instance.cid_number.into(),
+                        short_name: String::new(),
+                        role_code: String::new(),
+                        role_name: String::new(),
+                        person_cid: String::new(),
+                        town_code: Vec::new(),
+                    };
+                    // 独立模块归属由实际产物金标核验；此夹具汇总各机构声明。
+                    assert!(member.permits_module(&catalog, Some("fixture")));
+                    assert!(!member.permits_module(&catalog, Some("courtyard")));
+                    let other = institutions.iter().find(|entry| entry.code != code).expect("另一类别");
+                    let wrong_cid = ActiveMembership { cid_number: other.cid_number.into(), ..member };
+                    assert!(!wrong_cid.permits_module(&catalog, Some("fixture")));
+                    assert!(!wrong_cid.permits_module(&catalog, None));
+                }
+            }
+        }
+
+        #[test]
         fn institution_workspace_has_profile_without_personnel_list_capabilities() {
             for code in ["NRC", "PRC", "PRB", "NJD", "CGOV", "CEDU", "SFGY", "UNIN"] {
                 let capabilities = capabilities_for(code);
@@ -353,6 +385,7 @@ macro_rules! module_process_tests {
                 instance_workspace: false,
                 routes: Vec::new(),
                 purposes: Vec::new(),
+                signing: None,
                 actions: Vec::new(),
                 capabilities: BTreeMap::new(),
                 workspaces: BTreeMap::new(),

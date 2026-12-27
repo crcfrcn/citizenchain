@@ -8,7 +8,7 @@ import {resolve,dirname,join,relative,isAbsolute,sep} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
-import {bundledModuleVersions,compareModuleVersions,describeAction,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
+import {bundledModuleVersions,compareModuleVersions,describeAction,moduleIds,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
  moduleVersionTransition,nextModuleVersion,runtimeUpgrade,verifyModuleReleaseReceipt,wasmReleaseDecision} from '../../../scripts/config.mjs';
 
 const root=resolve(import.meta.dirname,'../../..');
@@ -190,6 +190,34 @@ test('同一版本的单模块候选按目标通过验包，错平台或混入�
   }
  }finally{rmSync(root,{recursive:true,force:true});}
 });
+test('三个治理模块的安装包和自动化按所选模块独立识别', async()=>{
+ const staging=mkdtempSync(join(tmpdir(),'onstate-reserve-artifact-'));
+ const workflow=readFileSync(join(root,'.github/workflows/modules.yml'),'utf8');
+ try{
+  for(const [id,title] of [['nrc','国家储委会'],['prc','省储委会'],['prb','省储行']]){
+   const release=moduleRelease(id);
+   assert.equal(release.group,'onstate');assert.equal(release.title,title);
+   assert.ok(workflow.match(/options: \[([^\]]+)\]/u)?.[1].split(',').map(value=>value.trim()).includes(id),id);
+   assert.deepEqual(await describeAction({flow:'release',platform:'desktop',inputs:{module:id}}),
+    {repository:'crcfrcn/citizenchain',workflow:'modules.yml',ref:'main',inputs:{module:id}});
+   for(const platform of ['macos','windows','linux-arm','linux-amd']){
+    const directory=join(staging,platform,platform==='macos'?id+'.app':id);
+    const binary=join(directory,'Contents',platform==='macos'?'MacOS':'bin','onstate-'+id+(platform==='windows'?'.exe':''));
+    const resources=join(directory,'Contents/Resources');
+    mkdirSync(dirname(binary),{recursive:true});mkdirSync(join(resources,'frontend'),{recursive:true});
+    writeFileSync(binary,'fixture');
+    const header='/*onstate:'+JSON.stringify({id,version:release.version,interface_version:3})+'*/\n';
+    writeFileSync(join(resources,'frontend/module.js'),header);
+    writeFileSync(join(resources,'frontend/module.css'),header);
+    writeFileSync(join(resources,'module.json'),JSON.stringify({id,version:release.version,target:platform,interface:2}));
+    assert.doesNotThrow(()=>validateModuleArtifact(directory,id,platform,release.version));
+    writeFileSync(join(resources,'frontend/module.css'),header.replace('"id":"'+id+'"','"id":"courtyard"'));
+    assert.throws(()=>validateModuleArtifact(directory,id,platform,release.version),/前端版本与安装清单/u);
+   }
+  }
+ }finally{rmSync(staging,{recursive:true,force:true});}
+});
+
 // 仅构造临时候选并读取派发声明，不调用安装器或 GitHub。
 test('清算银行独立自动化与四平台产物使用相同模块合同',async()=>{
  const staging=mkdtempSync(join(tmpdir(),'offbank-artifact-'));
@@ -253,7 +281,7 @@ test('清算银行独立自动化与四平台产物使用相同模块合同',asy
 const onstate=join(root,'onstate');
 const layout=JSON.parse(readFileSync(join(import.meta.dirname,'layout.json'),'utf8'));
 const expected=JSON.parse(readFileSync(join(import.meta.dirname,'routes.json'),'utf8'));
-for(const owner of ['registry','legislation','citizenpay','courtyard'])expected.routes.push(...JSON.parse(readFileSync(join(onstate,owner,'tests/routes.json'),'utf8')));
+for(const owner of ['registry','legislation','citizenpay','courtyard','nrc','prc','prb'])expected.routes.push(...JSON.parse(readFileSync(join(onstate,owner,'tests/routes.json'),'utf8')));
 let metadata;
 function cargoMetadata(){return metadata??=JSON.parse(execFileSync(process.env.CARGO||'cargo',['metadata','--no-deps','--format-version','1','--locked','--offline'],{cwd:root,encoding:'utf8',maxBuffer:8*1024*1024,env:{...process.env,CARGO_NET_OFFLINE:'true'}}));}
 const source=path=>readFileSync(join(onstate,path),'utf8');
@@ -424,7 +452,7 @@ test('前端类型配置继承同一份平台公开入口映射',()=>{
  for(const [name,[entry]] of Object.entries(publicPaths)){
   assert.ok(existsSync(resolve(shared,entry)),name);
  }
- for(const owner of ['src','registry','legislation','judicial','courtyard','citizenpay']){
+ for(const owner of layout.parts){
   const configRoot=join(onstate,owner);
   const config=JSON.parse(readFileSync(join(configRoot,'tsconfig.json'),'utf8'));
   assert.equal(resolve(configRoot,config.extends),baseFile,owner);
@@ -463,6 +491,13 @@ test('旧路径负例确实被断言识别，当前功能路径不会被误报',
 test('原HTTP方法路径、路由分区和迁移后的handler归属逐项一致',()=>{
  const text=source('../node/on/src/http.rs');
  const actual=Object.keys(layout.moduleTargets).flatMap(owner=>routeRecords(source(routeSource(owner)),owner));
+ const governance=source('../node/on/src/governance.rs');
+ for(const owner of ['nrc','prc','prb']){
+  assert.ok(source(routeSource(owner)).includes('nodeon::governance::routes("'+owner+'")'));
+  const resolved=governance.replace(/&format!\("\{base\}([^"]+)"\)/gu,(_match,suffix)=>'"/api/onstate/'+owner+'/governance'+suffix+'"');
+  actual.push(...routeRecords(resolved,owner));
+ }
+
  const passkey=readFileSync(join(root,'node/on/src/auth.rs'),'utf8');
  actual.push(...routeRecords(passkey,'node-passkey'), ...routeRecords(text,'platform'));
  assert.match(text,/routes\.extend\(authentication::passkey::routes\(\)\)/u);
@@ -620,6 +655,19 @@ test('宿主生产装配和公开前端不再静态编译其他业务模块',()=
  }
  assert.match(source('src/http.rs'),/verify_frontend\(&directory, &description\)/u);
  assert.match(source('../node/on/src/modules.rs'),/drop\(child\.stdin\.take\(\)\)/u);
+});
+
+test('宿主发现清单覆盖链上中国发布目录，旧整包可以独立升级宿主',()=>{
+ const host=source('src/http.rs');
+ const idsFor=name=>[...(new RegExp('const '+name+'[^=]+= &\\[([^\\]]+)\\];','u').exec(host)?.[1]??'')
+  .matchAll(/"([^"]+)"/gu)].map(([,id])=>id);
+ const required=idsFor('REQUIRED_BUNDLED_MODULES');
+ const optional=idsFor('OPTIONAL_BUNDLED_MODULES');
+ const expected=moduleIds.filter(id=>id!=='onstate'&&moduleRelease(id).group==='onstate').sort();
+ assert.deepEqual([...required,...optional].sort(),expected);
+ assert.deepEqual(optional,['nrc','prc','prb']);
+ assert.match(host,/REQUIRED_BUNDLED_MODULES\.iter\(\)\.any\(\|id\| !versions\.contains_key\(\*id\)\)/u);
+ assert.match(host,/REQUIRED_BUNDLED_MODULES\.contains\(&id\) \|\| OPTIONAL_BUNDLED_MODULES\.contains\(&id\)/u);
 });
 
 
@@ -808,4 +856,41 @@ test('实际生产宿主启动包含语言资源且渲染登录页', {skip: !pro
    assert.ok(!errors.some(text=>text.includes('ReferenceError')||text.includes('__LANGUAGE_CATALOG__')),errors.join('\n'));
   }finally{dom.window.close();}
  }
+});
+
+test('桌面治理只保留公开提案读取与任职入口，写入仍通过链上工作台',()=>{
+ const entry=source('../node/src/lib.rs');
+ const desktop=source('../node/frontend/proposal/api.ts');
+ for(const command of [
+  'build_vote_request','build_joint_vote_request','submit_vote',
+  'build_multisig_transfer_request','submit_multisig_transfer',
+  'build_multisig_confirmation','submit_multisig_confirmation',
+  'build_multisig_safety_fund_request','submit_multisig_safety_fund',
+  'build_grandpa_key_change_request','build_grandpa_key_approval','accept_grandpa_key_approval',
+  'prepare_grandpa_key_submission','submit_grandpa_key_change','get_grandpa_key_change_status',
+  'get_pow_difficulty_params','build_propose_upgrade_request','submit_propose_upgrade',
+ ]){
+  assert.ok(!entry.includes(command),command);
+  assert.ok(!desktop.includes(command),command);
+ }
+ for(const command of ['get_institution_proposal_page','get_proposal_detail','get_proposal_display']){
+  assert.ok(entry.includes(command) && desktop.includes(command),command);
+ }
+ assert.match(entry,/nodeinstitution::commands::get_institution_roles/u);
+ const detail=source('../node/frontend/proposal/detail.tsx');
+ assert.doesNotMatch(detail,/VoteSigningFlow|readPendingFrozenVote|setVotingTicket|roleSigners/u);
+ for(const dir of ['multisig','upgrade','grandpa']){
+  assert.ok(!existsSync(join(root,'node/frontend',dir)),dir);
+ }
+ const styles=source('../node/frontend/desktop/styles.css');
+ assert.doesNotMatch(styles,/\.vote-signing-modal|\.vote-success/u);
+ assert.match(styles,/\.transfer-signing-modal\.signature-flow-modal/u);
+ const handlers=source('../node/on/src/governance.rs');
+ assert.match(handlers,/nodemultisig::signing::governance_transfer/u);
+ assert.match(handlers,/request::governance_begin/u);
+ assert.match(handlers,/nodeupgrade::call::governance_upgrade/u);
+ const issuancePackage=cargoMetadata().packages.find(item=>item.name==='nodeissuance');
+ assert.equal(issuancePackage?.manifest_path,join(root,'node/issuance/Cargo.toml'));
+ assert.ok(!existsSync(join(root,'node','resolutionissue')));
+ assert.match(handlers,/nodeissuance::proposal::prepare/u);
 });

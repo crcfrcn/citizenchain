@@ -1547,6 +1547,11 @@ pub mod sql {
         pub const CONSUME_LOGIN_SIGN_REQUEST_CONN_UPDATE: &str = "UPDATE login SET payload_json=$2 WHERE payload_json->>'challengeId'=$1 AND payload_json->>'consumed'='false'";
         pub const INSERT_ADMIN_SESSION_CONN_INSERT: &str = "INSERT INTO session(token_hash,payload_json) VALUES($1,$2) ON CONFLICT(token_hash) DO UPDATE SET payload_json=EXCLUDED.payload_json";
         pub const DELETE_ADMIN_SESSION_DELETE: &str = "DELETE FROM session WHERE token_hash = $1 AND payload_json->>'kind' IS DISTINCT FROM 'personal'";
+        pub const CLAIM_HISTORICAL_BALLOT_UPDATE: &str =
+            "UPDATE session SET payload_json=jsonb_set(payload_json,'{historicalVoteUsed}','true')
+             WHERE token_hash=$1 AND payload_json ? 'historicalBallot'
+               AND NOT COALESCE((payload_json->>'historicalVoteUsed')::boolean,false)
+               AND (payload_json->>'expiresAt')::bigint>$2";
         pub const GET_ADMIN_SESSION_CONN_SELECT: &str =
             "SELECT payload_json FROM session WHERE token_hash=$1";
         pub const TOUCH_ADMIN_SESSION_CONN_UPDATE: &str = "UPDATE session SET payload_json=jsonb_set(payload_json,'{lastActiveAt}',to_jsonb($2::bigint)) WHERE token_hash=$1";
@@ -2187,7 +2192,7 @@ pub mod sql {
     }
     pub mod transactions {
         pub const COMMIT_PROJECTION_UPDATE: &str = "UPDATE signing SET consumed_at=now() WHERE request_id=$1 AND consumed_at IS NULL AND context_json->>'finalized_tx_hash'=$2";
-        pub const RECOVER_CHAIN_SESSIONS_ONCE_SELECT: &str = "SELECT request_id FROM signing WHERE sign_purpose=ANY($1) AND consumed_at IS NULL AND (context_json ? 'submitted_tx_hash' OR context_json ? 'finalized_tx_hash') ORDER BY checked_at NULLS FIRST,created_at LIMIT 32";
+        pub const RECOVER_CHAIN_SESSIONS_ONCE_SELECT: &str = "SELECT request_id FROM signing WHERE sign_purpose=ANY($1) AND consumed_at IS NULL AND NOT (context_json ? 'governance_terminal') AND (context_json ? 'submitted_tx_hash' OR context_json ? 'finalized_tx_hash') ORDER BY checked_at NULLS FIRST,created_at LIMIT 32";
         pub const INSERT_CHAIN_SIGN_SESSION_INSERT: &str = "INSERT INTO signing
                     (request_id, sign_purpose, account_id, call_data, nonce_value, signing_hash,
                      context_json, expires_at)

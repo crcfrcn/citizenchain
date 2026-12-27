@@ -1,5 +1,5 @@
 //! 从同一最终块读取原机构票据；未投、反对及读取失败必须分别处理。 / Read the original institutional bill from the same final block; non-vot, objection and reading failure must be handled separately.
-use crate::types::{JointVoteTally, ReferendumVoteTally, UserVoteStatus, VoteTally};
+use crate::types::{JointVoteTally, ReferendumVoteTally, VoteTally};
 use codec::Encode;
 use nodeclient::codec::decode_hex_storage;
 
@@ -101,56 +101,4 @@ pub(crate) fn historical_internal_vote_key(
     nodeclient::query::double_map_key(
         "InternalVote", "InternalVotesByTicket", &pid.to_le_bytes(), &ticket,
     )
-}
-
-/// 输入是32字节账户ID；PQ公钥不属于票据键。机构只查询原快照，个人分支保持原键。 / The input is a 32-byte account ID; PQ public key is not a ticket key. The agency only queries the original snapshot, and the personal branch keeps the original key.
-pub(crate) fn fetch_user_vote_status(
-    pid: u128,
-    wallet: &str,
-    cid: Option<&str>,
-    role: Option<&str>,
-) -> Result<UserVoteStatus, String> {
-    let wallet = nodedesktop::validation::normalize_account_id(wallet)?;
-    let at = nodeclient::query::fetch_finalized_head()?;
-    let meta = crate::query::fetch_proposal_meta_at(pid, &at)?.ok_or("提案不存在")?;
-    crate::query::visible_announcement_end_at(&meta, &at)?;
-    let vote = match (cid, role) {
-        (Some(cid), Some(role)) => {
-            let view = crate::query::load_frozen_vote_view_at(pid, &at)?;
-            let entry = view
-                .roles
-                .iter()
-                .find(|r| r.cid_number == cid && r.role_code == role)
-                .and_then(|r| {
-                    r.voters
-                        .iter()
-                        .find(|v| v.account_id.as_deref() == Some(wallet.as_str()))
-                })
-                .ok_or("此钱包不在原岗位快照")?;
-            if let Some(e) = &entry.vote_error {
-                return Err(e.clone());
-            }
-            entry.vote
-        }
-        (None, None) => {
-            let mut ticket = vec![0];
-            ticket.extend(decode_hex_storage(&wallet)?);
-            let key = nodeclient::query::double_map_key(
-                "InternalVote",
-                "InternalVotesByTicket",
-                &pid.to_le_bytes(),
-                &ticket,
-            );
-            decode_option_vote(nodeclient::query::fetch_storage_at(&key, &at)?.as_deref())?
-        }
-        _ => return Err("必须同时指定完整机构身份CID号和原岗位".into()),
-    };
-    Ok(UserVoteStatus {
-        proposal_id: pid,
-        kind: meta.kind,
-        stage: meta.stage,
-        voter_role_code: role.map(str::to_string),
-        internal_vote: if meta.kind == 0 { vote } else { None },
-        joint_vote: if meta.kind == 1 { vote } else { None },
-    })
 }

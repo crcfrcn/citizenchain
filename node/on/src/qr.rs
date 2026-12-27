@@ -85,7 +85,7 @@ mod sign_request {
             "e": expires_at,
             "b": {
                 "a": action,
-                "g": 0,
+                "g": u8::from(action == 0x0c00 && payload_bytes.len() == 32),
                 "u": public_key_b64,
                 "d": bytes_to_b64(payload_bytes),
             }

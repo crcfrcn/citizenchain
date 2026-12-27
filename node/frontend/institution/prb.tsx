@@ -4,16 +4,14 @@ import { AssignmentsPage } from "./index";
 import { InstitutionListView } from "./list";
 import { InstitutionDetailPage } from "./detail";
 import { ProposalDetailPage } from "../proposal/detail";
-import type { RoleSigner } from "./council";
 // 省储行顶级 Section：列表（orgType=2）→ 机构详情 两级导航。 / Provincial Reserve Bank Top Section: List (orgType=2) → Institutional Details Two-level Navigation.
-// 与 PrcSection 同构；唯一差异是 orgTypeFilter=2。 / Homomorphic to PrcSection; the only difference is orgTypeFilter=2. Provincial Reserve Bank also supports the transfer of fee proposals.
 import { useState } from 'react';
 
 type PrbView =
   | { page: 'list' }
   | { page: 'detail'; cidNumber: string }
   | { page: 'assignments'; cidNumber: string; orgType: number }
-  | { page: 'proposal-detail'; proposalId: string; roleSigners: RoleSigner[]; cidNumber?: string; originCidNumber: string };
+  | { page: 'proposal-detail'; proposalId: string; cidNumber: string };
 
 export function PrbSection() {
   const [view, setView] = useState<PrbView>({ page: 'list' });
@@ -36,9 +34,8 @@ export function PrbSection() {
     return (
       <ProposalDetailPage
         proposalId={view.proposalId}
-        roleSigners={view.roleSigners}
         cidNumber={view.cidNumber}
-        onBack={() => backToDetail(view.originCidNumber)}
+        onBack={() => backToDetail(view.cidNumber)}
       />
     );
   }
@@ -50,8 +47,8 @@ export function PrbSection() {
         cidNumber={cidNumber}
         onBack={backToList}
         onOpenAssignments={(sid, orgType) => setView({ page: 'assignments', cidNumber: sid, orgType })}
-        onSelectProposal={(proposalId, roleSigners, sid) =>
-          setView({ page: 'proposal-detail', proposalId, roleSigners, cidNumber: sid, originCidNumber: cidNumber })
+        onSelectProposal={(proposalId) =>
+          setView({ page: 'proposal-detail', proposalId, cidNumber })
         }
       />
     );
