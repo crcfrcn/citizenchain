@@ -10,6 +10,7 @@ pub mod login {
         use onpsql::db::SqlConnection;
         use axum::http::{HeaderMap, StatusCode};
         use chrono::{Duration, Utc};
+        use std::sync::Arc;
         use std::sync::atomic::{AtomicI64, Ordering};
 
         use crate::authentication::repo;
@@ -119,6 +120,13 @@ pub mod login {
             state: &AppState,
             headers: &HeaderMap,
         ) -> Result<AdminAuthContext, axum::response::Response> {
+            if let Some(token) = bearer_token(headers) {
+                if let Ok(Some(context)) = VERIFIED_ADMIN.try_with(|(verified, context, view)| {
+                    (verified.as_str() == token.as_str() && view.is_some()).then(|| context.clone())
+                }) {
+                    return Ok(context);
+                }
+            }
             let session = admin_session(state, headers)?;
             if session.setup_required {
                 return Err(api_error(
@@ -140,7 +148,7 @@ pub mod login {
         }
 
         tokio::task_local! {
-            static VERIFIED_ADMIN: (String, AdminAuthContext);
+            static VERIFIED_ADMIN: (String, AdminAuthContext, Option<Arc<crate::chain_runtime::FinalizedChainView>>);
             pub(super) static HISTORICAL_ADMIN: crate::governance::HistoricalBallot;
         }
 
@@ -169,13 +177,21 @@ pub mod login {
         pub(super) async fn with_verified_admin<T>(
             token: String,
             ctx: AdminAuthContext,
+            view: Option<Arc<crate::chain_runtime::FinalizedChainView>>,
             request: impl std::future::Future<Output = T>,
         ) -> T {
-            VERIFIED_ADMIN.scope((token, ctx), request).await
+            VERIFIED_ADMIN.scope((token, ctx, view), request).await
+        }
+
+        pub fn verified_finalized_view(headers: &HeaderMap) -> Option<Arc<crate::chain_runtime::FinalizedChainView>> {
+            let token = bearer_token(headers)?;
+            VERIFIED_ADMIN.try_with(|(verified, _, view)| {
+                if verified.as_str() == token.as_str() { view.clone() } else { None }
+            }).ok().flatten()
         }
 
         fn session_context(session: &super::model::AdminSession) -> AdminAuthContext {
-            VERIFIED_ADMIN.try_with(|(token, ctx)| {
+            VERIFIED_ADMIN.try_with(|(token, ctx, _)| {
                 (token == &session.token).then(|| ctx.clone())
             }).ok().flatten().unwrap_or_else(|| session.context())
         }
@@ -358,6 +374,7 @@ pub mod login {
             Json,
         };
         use chrono::Utc;
+        use std::{sync::Arc, time::Instant};
 
         use crate::authentication::repo;
         use crate::*;
@@ -369,8 +386,30 @@ pub mod login {
 
         pub(crate) async fn require_admin_session_middleware(
             State(state): State<AppState>,
+            mut request: Request,
+            next: middleware::Next,
+        ) -> Response {
+            let read = crate::modules::RegistryRead::start(&mut request, state.modules.local_description().is_some());
+            let work = authorize_request(state, request, next, read.as_ref());
+            let Some(read) = read.as_ref() else { return work.await };
+            let started = Instant::now();
+            match tokio::time::timeout(crate::modules::RegistryRead::TIMEOUT, work).await {
+                Ok(response) => {
+                    read.phase("request", Some(started.elapsed()), if response.status().is_success() { "ok" } else { "error" });
+                    read.response(response)
+                }
+                Err(_) => {
+                    read.phase("request", Some(started.elapsed()), "timeout");
+                    read.timeout()
+                }
+            }
+        }
+
+        async fn authorize_request(
+            state: AppState,
             request: Request,
             next: middleware::Next,
+            read: Option<&crate::modules::RegistryRead>,
         ) -> Response {
             if super::guards::bearer_token(request.headers())
                 .is_some_and(|token| token.starts_with(crate::governance::HISTORICAL_TOKEN)) {
@@ -398,11 +437,23 @@ pub mod login {
                     | ("POST", "/api/node/auth/passkey/register/finish")
                     | ("GET" | "HEAD", "/api/node/auth/passkey/status")
             );
-            let context = if bootstrap {
+            let started = Instant::now();
+            let context = if let Some(read) = read {
+                read.phase("session", None, "started");
+                let state = state.clone();
+                let headers = request.headers().clone();
+                match tokio::task::spawn_blocking(move || super::guards::require_admin_any(&state, &headers)).await {
+                    Ok(context) => context,
+                    Err(_) => Err(api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, "admin session unavailable")),
+                }
+            } else if bootstrap {
                 super::guards::require_admin_session(&state, request.headers())
             } else {
                 super::guards::require_admin_any(&state, request.headers())
             };
+            if let Some(read) = read {
+                read.phase("session", Some(started.elapsed()), if context.is_ok() { "ok" } else { "error" });
+            }
             let context = match context {
                 Ok(ctx) => ctx,
                 Err(resp) => return resp,
@@ -417,8 +468,16 @@ pub mod login {
                 if request.uri().path() == "/api/node/chain/submit" {
                     return next.run(request).await;
                 }
-                let mut context = match super::guards::current_context(&state, &context).await {
-                    Ok(context) => context,
+                let started = Instant::now();
+                if let Some(read) = read {
+                    read.phase("assignment", None, "started");
+                }
+                let current = super::guards::current_context_with_view(&state, &context).await;
+                if let Some(read) = read {
+                    read.phase("assignment", Some(started.elapsed()), if current.is_ok() { "ok" } else { "error" });
+                }
+                let (mut context, view) = match current {
+                    Ok(current) => current,
                     Err(response) => return response,
                 };
                 let path = request.uri().path();
@@ -435,14 +494,30 @@ pub mod login {
                         return api_error(StatusCode::FORBIDDEN, 1003, "链下岗位未获准访问此功能");
                     }
                 }
-                context = match state.modules.authorize_admin_request(&state, context, request.method(), path).await {
+                let started = Instant::now();
+                if let Some(read) = read {
+                    read.phase("permission", None, "started");
+                }
+                let permitted = state.modules.authorize_admin_request(&state, context, request.method(), path).await;
+                if let Some(read) = read {
+                    read.phase("permission", Some(started.elapsed()), if permitted.is_ok() { "ok" } else { "error" });
+                }
+                context = match permitted {
                     Ok(context) => context,
                     Err(response) => return response,
                 };
                 let Some(token) = bearer_token(request.headers()) else {
                     return api_error(StatusCode::UNAUTHORIZED, 1002, "admin auth required");
                 };
-                super::guards::with_verified_admin(token, context, next.run(request)).await
+                let started = Instant::now();
+                if let Some(read) = read {
+                    read.phase("handler", None, "started");
+                }
+                let response = super::guards::with_verified_admin(token, context, read.and(view).map(Arc::new), next.run(request)).await;
+                if let Some(read) = read {
+                    read.phase("handler", Some(started.elapsed()), if response.status().is_success() { "ok" } else { "error" });
+                }
+                response
             }).await {
                 Ok(response) => response,
                 Err(error) => api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, &error),
@@ -1698,13 +1773,14 @@ pub mod login {
         context: AdminAuthContext,
         request: impl std::future::Future<Output = T>,
     ) -> T {
-        guards::with_verified_admin(token.to_owned(), context, request).await
+        guards::with_verified_admin(token.to_owned(), context, None, request).await
     }
 
     pub(crate) use guards::current_chain_context;
     pub use guards::{
         current_context as refresh_admin_context, permission_context,
         require_admin_any, require_admin_session, select_permission_role, validate_selected_permission,
+        verified_finalized_view,
     };
     pub(crate) use handler::{
         admin_auth_check, admin_auth_confirm_node_binding, admin_logout,

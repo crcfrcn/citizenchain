@@ -921,6 +921,75 @@ pub fn route_keys(routes: &[RouteDescription]) -> Result<BTreeSet<(String, Strin
     Ok(keys)
 }
 
+const REGISTRY_TRACE: &str = "x-registry-trace";
+
+pub(crate) struct RegistryRead {
+    route: &'static str,
+    id: uuid::Uuid,
+    layer: &'static str,
+    timings: Mutex<Vec<(&'static str, Duration)>>,
+}
+
+impl RegistryRead {
+    pub(crate) const TIMEOUT: Duration = Duration::from_secs(12);
+
+    pub(crate) fn start(request: &mut Request, module: bool) -> Option<Self> {
+        let route = Self::route(request.method(), request.uri().path())?;
+        let forwarded = if module { Self::from_headers(request.headers()) } else { None };
+        let id = forwarded.unwrap_or_else(uuid::Uuid::new_v4);
+        request.headers_mut().insert(REGISTRY_TRACE, axum::http::HeaderValue::from_str(&id.to_string()).expect("UUID header"));
+        Some(Self::new(route, id, if module { "registry" } else { "host" }))
+    }
+
+    fn new(route: &'static str, id: uuid::Uuid, layer: &'static str) -> Self {
+        Self { route, id, layer, timings: Mutex::new(Vec::new()) }
+    }
+
+    fn route(method: &axum::http::Method, path: &str) -> Option<&'static str> {
+        if method != axum::http::Method::GET {
+            return None;
+        }
+        if path == "/api/onstate/registry/cid/china/cities" {
+            return Some("cities");
+        }
+        let (cid, end) = path.strip_prefix("/api/onstate/registry/citizens/")?.split_once('/')?;
+        (!cid.is_empty() && end == "binding").then_some("binding")
+    }
+
+    fn from_headers(headers: &HeaderMap) -> Option<uuid::Uuid> {
+        uuid::Uuid::parse_str(headers.get(REGISTRY_TRACE)?.to_str().ok()?).ok()
+    }
+
+    pub(crate) fn phase(&self, stage: &'static str, elapsed: Option<Duration>, result: &'static str) {
+        if let Some(elapsed) = elapsed {
+            if let Ok(mut timings) = self.timings.lock() {
+                timings.push((stage, elapsed));
+            }
+        }
+        tracing::info!(trace_id = %self.id, route = self.route, layer = self.layer, stage, ms = elapsed.map(|time| time.as_millis() as u64), result, "registry read");
+    }
+
+    pub(crate) fn response(&self, mut response: Response) -> Response {
+        response.headers_mut().insert(REGISTRY_TRACE, axum::http::HeaderValue::from_str(&self.id.to_string()).expect("UUID header"));
+        if let Ok(timings) = self.timings.lock() {
+            for (stage, elapsed) in timings.iter() {
+                let value = format!("{}-{stage};dur={}", self.layer, elapsed.as_millis());
+                if let Ok(value) = axum::http::HeaderValue::from_str(&value) {
+                    response.headers_mut().append("server-timing", value);
+                }
+            }
+        }
+        response
+    }
+
+    pub(crate) fn timeout(&self) -> Response {
+        self.response((StatusCode::GATEWAY_TIMEOUT, axum::Json(serde_json::json!({
+            "code": 1502, "errorCode": "ONSTATE_REGISTRY_READ_TIMEOUT",
+            "message": "查询超时，请重试", "traceId": self.id.to_string()
+        }))).into_response())
+    }
+}
+
 pub(crate) async fn forward_request(
     state: &AppState,
     owner: &str,
@@ -931,6 +1000,9 @@ pub(crate) async fn forward_request(
         return api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, "module unavailable");
     };
     let (parts, body) = request.into_parts();
+    let read = RegistryRead::route(&parts.method, parts.uri.path())
+        .zip(RegistryRead::from_headers(&parts.headers))
+        .map(|(route, id)| RegistryRead::new(route, id, "forward"));
     let bytes = match axum::body::to_bytes(body, limit).await {
         Ok(bytes) => bytes,
         Err(_) => {
@@ -964,15 +1036,23 @@ pub(crate) async fn forward_request(
     ] {
         headers.remove(name);
     }
-    match remote
+    let outgoing = remote
         .client
         .request(parts.method, target)
         .headers(headers)
-        .body(bytes)
-        .send()
-        .await
-    {
+        .body(bytes);
+    let started = Instant::now();
+    let outgoing = if let Some(read) = &read {
+        read.phase("forward", None, "started");
+        outgoing.timeout(RegistryRead::TIMEOUT)
+    } else {
+        outgoing
+    };
+    match outgoing.send().await {
         Ok(response) => {
+            if let Some(read) = &read {
+                read.phase("module_headers", Some(started.elapsed()), "received");
+            }
             let status = response.status();
             let mut headers = response.headers().clone();
             for name in [
@@ -985,15 +1065,36 @@ pub(crate) async fn forward_request(
                 headers.remove(name);
             }
             match response.bytes().await {
-                Ok(bytes) => (status, headers, Body::from(bytes)).into_response(),
+                Ok(bytes) => {
+                    let response = (status, headers, Body::from(bytes)).into_response();
+                    if let Some(read) = &read {
+                        read.phase("module_body", Some(started.elapsed()), if status.is_success() { "ok" } else { "error" });
+                        return read.response(response);
+                    }
+                    response
+                }
                 Err(error) => {
-                    tracing::warn!(module = %owner, error = %error, "module response failed");
+                    if let Some(read) = &read {
+                        read.phase("module_body", Some(started.elapsed()), if error.is_timeout() { "timeout" } else { "error" });
+                        if error.is_timeout() {
+                            return read.timeout();
+                        }
+                    } else {
+                        tracing::warn!(module = %owner, error = %error, "module response failed");
+                    }
                     api_error(StatusCode::BAD_GATEWAY, 1502, "module response unavailable")
                 }
             }
         }
         Err(error) => {
-            tracing::warn!(module = %owner, error = %error, "module request failed");
+            if let Some(read) = &read {
+                read.phase("forward", Some(started.elapsed()), if error.is_timeout() { "timeout" } else { "error" });
+                if error.is_timeout() {
+                    return read.timeout();
+                }
+            } else {
+                tracing::warn!(module = %owner, error = %error, "module request failed");
+            }
             api_error(StatusCode::BAD_GATEWAY, 1502, "module unavailable")
         }
     }

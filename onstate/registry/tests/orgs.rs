@@ -138,7 +138,7 @@ macro_rules! registry_orgs_tests {
         use onpsql::postgres_error_text;
 
         #[test]
-        fn registration_requires_distinct_system_administrators() {
+        fn registration_deduplicates_each_administrator_role() {
             let person = |number: u32| {
                 let code = genesis::cid::number::checksum_char_m1(&format!("CN220CTZN{number}2026"), true);
                 format!("CN220-CTZN{code}-{number}-2026")
@@ -151,7 +151,13 @@ macro_rules! registry_orgs_tests {
             assert!(build(vec![a.clone()]).is_err());
             assert!(build(vec![a.clone(), a.to_lowercase().replace('-', "")]).is_err());
             assert!(build(vec![a.clone(), String::new()]).is_err());
-            assert!(build(vec![a.clone(), b.clone()]).is_ok());
+            let roles = build(vec![a.clone(), b.clone()]).unwrap();
+            assert_eq!(roles.system_administrators.as_slice(), &roles.account_administrators[..2]);
+            assert!(initial_institution_roles(
+                vec![a.clone(), b.clone()],
+                vec![a.clone(), a.to_lowercase().replace('-', ""), person(100000003)],
+                vec![],
+            ).is_err());
         }
 
         #[test]

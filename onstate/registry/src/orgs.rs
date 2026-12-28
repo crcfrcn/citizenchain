@@ -1186,6 +1186,9 @@ pub(crate) mod registration {
             let system = system.iter()
                 .map(|cid| nodeon::cid::canonical_person_search_cid(cid).ok_or("首任系统管理员人员 CID 无效"))
                 .collect::<Result<Vec<_>, _>>()?;
+            let accounts = accounts.iter()
+                .map(|cid| nodeon::cid::canonical_person_search_cid(cid).ok_or("首任账户管理员人员 CID 无效"))
+                .collect::<Result<Vec<_>, _>>()?;
             if system.len() < entitybase::roles::MIN_CONFIGURATION_ADMINISTRATORS
                 || system.iter().collect::<std::collections::BTreeSet<_>>().len() != system.len()
             {
@@ -2786,14 +2789,6 @@ pub(crate) mod registration {
                 return Err(api_error(StatusCode::CONFLICT, 1007, if entitybase::institution_name::public_school(&code) {
                     "本市已有同类型同名公办学校"
                 } else { "本辖区已有该类型公权机构，请按非法人分支登记并选择上级法人" }));
-            }
-        }
-        let mut assigned = std::collections::BTreeSet::from([person_cid.to_owned()]);
-        for cid in input.initial_system_administrators.iter().chain(&input.initial_account_administrators) {
-            let cid = nodeon::cid::canonical_person_search_cid(cid)
-                .ok_or_else(|| registration_error("首任管理员人员 CID 无效"))?;
-            if !assigned.insert(cid) {
-                return Err(registration_error("该人员已占用本次登记的其他席位"));
             }
         }
         let mut registration = entitybase::institution_governance::NewInstitutionRegistration {

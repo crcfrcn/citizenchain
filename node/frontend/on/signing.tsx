@@ -87,13 +87,18 @@ export function registrationNamePrefix(mode: string, province = '', city = '') {
   return mode === 'none' ? '' : mode === 'province' ? short(province) : mode === 'city' ? short(city) : short(province) + short(city);
 }
 
-export function claimRegistrationSeat(seats: Map<string, string>, seat: string, cid: string | undefined) {
+export function claimRegistrationSeat(
+  seats: Map<string, { role: string; cid: string }>,
+  seat: string,
+  role: string,
+  cid: string | undefined,
+) {
   if (!cid) {
     seats.delete(seat);
     return true;
   }
-  if ([...seats].some(([id, person]) => id !== seat && person === cid)) return false;
-  seats.set(seat, cid);
+  if ([...seats].some(([id, person]) => id !== seat && person.role === role && person.cid === cid)) return false;
+  seats.set(seat, { role, cid });
   return true;
 }
 

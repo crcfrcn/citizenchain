@@ -97,7 +97,7 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
       if (!current || latestWallet.current !== wallet) return;
       if (!change.current(value, wallet)) {
         change.current(undefined, '');
-        setError('该人员已占用本次登记的其他席位');
+        setError('该人员已占用本岗位的其他席位');
         return;
       }
       setPerson(value);
@@ -113,7 +113,7 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
       const value = await read(address);
       if (version !== scanVersion.current) return;
       if (!change.current(value, address)) {
-        setError('该人员已占用本次登记的其他席位');
+        setError('该人员已占用本岗位的其他席位');
         return;
       }
       verifiedScan.current = address;
@@ -175,7 +175,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
   const [admins, setAdmins] = useState<Admin[]>(() =>
     Array.from({ length: minimumAdministrators }, (_, id) => ({ id, wallet: '' })));
   const nextAdmin = useRef(minimumAdministrators);
-  const occupiedSeats = useRef(new Map<string, string>());
+  const occupiedSeats = useRef(new Map<string, { role: string; cid: string }>());
   const [expiry, setExpiry] = useState<number>();
   const [approvalRequests, setApprovalRequests] = useState<Record<number, string>>({});
   const [approvals, setApprovals] = useState<Record<number, string>>({});
@@ -254,7 +254,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
   const ready = Boolean(kind && registry && representative && signer &&
     (!kind.chooseProfit || profit) &&
     !duplicateName && !checkingName && tradeName.trim() && admins.length >= minimumAdministrators && admins.every(admin => admin.person && admin.wallet));
-  const distinct = new Set([representative?.cid, ...admins.map(admin => admin.person?.cid)]).size === admins.length + 1;
+  const distinct = new Set(admins.map(admin => admin.person?.cid)).size === admins.length;
   const allApproved = admins.every(admin => !!approvals[admin.id]);
 
   function invalidate() {
@@ -283,7 +283,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
   function draft(): Draft | undefined {
     if (!ready || !kind || !representative) return;
     if (!distinct) {
-      setError('该人员已占用本次登记的其他席位');
+      setError('该人员已占用本岗位的其他席位');
       return;
     }
     return {
@@ -466,7 +466,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
         <section className="registration-card" aria-labelledby="representative-title">
           <PersonFields role="法定代表人" titleId="representative-title" read={api.representative} wallet={signer}
             disabled={busy || pending || !!prepared} onChange={(person, wallet = '') => {
-              if (prepared || !claimRegistrationSeat(occupiedSeats.current, 'representative', person?.cid)) return false;
+              if (prepared || !claimRegistrationSeat(occupiedSeats.current, 'representative', '法定代表人', person?.cid)) return false;
               invalidate();
               setRepresentative(person);
               setSigner(wallet);
@@ -485,7 +485,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
               <article key={admin.id} className="registration-admin" aria-label="系统管理员">
                 <PersonFields role="系统管理员" read={api.administrator} wallet={admin.wallet}
                   disabled={busy || pending || !!prepared} onChange={(person, wallet = '') => {
-                    if (prepared || !claimRegistrationSeat(occupiedSeats.current, String(admin.id), person?.cid)) return false;
+                    if (prepared || !claimRegistrationSeat(occupiedSeats.current, String(admin.id), '系统管理员', person?.cid)) return false;
                     invalidate();
                     setAdmins(previous => previous.map(row => row.id === admin.id ? { ...row, person, wallet } : row));
                     return true;

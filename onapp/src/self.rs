@@ -523,11 +523,11 @@ impl<P: Ports> SelfRegistration<'_, P> {
         }
 
         let mut administrators = Vec::with_capacity(draft.administrators.len());
-        let mut seen = HashSet::from([representative_cid.clone()]);
+        let mut seen = HashSet::new();
         for admin in draft.administrators {
             let cid = validate_cid_number_format(&admin.cid).map_err(|_| "管理员 CID 格式无效")?;
             if !seen.insert(cid.clone()) {
-                return Err("该人员已占用本次登记的其他席位".into());
+                return Err("该人员已占用本岗位的其他席位".into());
             }
             let (_, person) = self.person_at(anchor.hash, &cid).await?;
             let wallet = self.ports.decode_wallet(&admin.wallet)?;

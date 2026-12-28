@@ -919,7 +919,7 @@ macro_rules! registration_tests {
             for (index, person) in people.iter().enumerate() {
                 draft.representative_cid.clone_from(&person.cid);
                 draft.signer.clone_from(&person.wallet);
-                draft.administrators = [1, 2].iter()
+                draft.administrators = [0, 1].iter()
                     .map(|&seat| people[(index + seat) % people.len()].clone())
                     .collect();
                 for entry in std::iter::once(person).chain(&draft.administrators) {
@@ -938,6 +938,7 @@ macro_rules! registration_tests {
                 assert_eq!(registration.representative.family_name, family.as_bytes());
                 assert_eq!(registration.representative.given_name, given.as_bytes());
                 assert_eq!(registration.administrators.len(), draft.administrators.len());
+                assert_eq!(registration.administrators[0].cid, registration.representative.person_cid);
                 for (actual, expected) in registration.administrators.iter().zip(&draft.administrators) {
                     assert_eq!(actual.cid, expected.cid.as_bytes());
                     assert_eq!(hex::encode(actual.wallet), expected.wallet);
@@ -949,6 +950,7 @@ macro_rules! registration_tests {
         #[test]
         fn partnership_uses_selected_registry_and_runtime_payload() {
             let (ports, draft) = fixture();
+            let administrators: Vec<_> = draft.administrators.iter().map(|admin| admin.cid.as_bytes().to_vec()).collect();
             let scope = scope();
             let service = SelfRegistration {
                 ports: &ports,
@@ -976,8 +978,7 @@ macro_rules! registration_tests {
             assert!(payload.parent_cid.is_none());
             assert_eq!(payload.representative.given_name, "民".as_bytes());
             assert_eq!(payload.expires_at, 200);
-            assert_eq!(payload.administrators.len(), 3);
-            assert!(payload.administrators.iter().all(|admin| admin.cid != payload.representative.person_cid));
+            assert_eq!(payload.administrators.iter().map(|admin| admin.cid.clone()).collect::<Vec<_>>(), administrators);
             assert_eq!(stored.registrar_cid, registry.cid);
             assert_eq!(stored.signer, SECONDARY);
         }
@@ -1006,7 +1007,7 @@ macro_rules! registration_tests {
             draft.administrators.push(draft.administrators[0].clone());
             assert_eq!(
                 execute(service.prepare(request(draft))).unwrap_err(),
-                "该人员已占用本次登记的其他席位"
+                "该人员已占用本岗位的其他席位"
             );
         }
 

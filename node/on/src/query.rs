@@ -2001,9 +2001,7 @@ pub mod chain_identity {
     //! 在同一最终块严格读取CID登记、账户绑定及投票和参选身份。 / Strictly read the CID registration, account binding, voting and candidate identity in the same final block.
 
     use codec::Decode;
-    use subxt::backend::legacy::LegacyRpcMethods;
     use subxt::dynamic;
-    use subxt::{OnlineClient, PolkadotConfig};
 
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
     pub enum FinalizedCidStatus {
@@ -2382,28 +2380,16 @@ pub mod chain_identity {
         cid_number: &str,
         block_hash: Option<[u8; 32]>,
     ) -> Result<FinalizedCitizenIdentity, String> {
-        let ws_url = super::chain_url::chain_ws_url()?;
-        let rpc_client = super::chain_url::rpc_client(ws_url.as_str())
-            .await
-            .map_err(|e| format!("connect chain rpc for CID identity failed: {e}"))?;
-        let rpc = LegacyRpcMethods::<PolkadotConfig>::new(rpc_client.clone());
-        let client = OnlineClient::<PolkadotConfig>::from_rpc_client(rpc_client)
-            .await
-            .map_err(|e| format!("connect chain client for CID identity failed: {e}"))?;
-        let finalized_hash = match block_hash {
-            Some(hash) => subxt::utils::H256(hash),
-            None => rpc
-                .chain_get_finalized_head()
-                .await
-                .map_err(|e| format!("fetch finalized head for CID identity failed: {e}"))?,
-        };
-        let finalized_header = rpc
-            .chain_get_header(Some(finalized_hash))
-            .await
-            .map_err(|e| format!("fetch finalized CID identity header failed: {e}"))?
-            .ok_or_else(|| "finalized CID identity header missing".to_string())?;
-        crate::chain_runtime::pin_state_metadata(&client, &rpc, finalized_hash).await?;
-        let storage = crate::chain_runtime::ChainStorage::new(&client, finalized_hash);
+        let view = crate::chain_runtime::FinalizedChainView::connect_at(block_hash).await?;
+        read_citizen_identity_in_view(cid_number, &view).await
+    }
+
+    /// 使用本次任职核验固定的最终块和元数据读取钱包与身份。
+    pub async fn read_citizen_identity_in_view(
+        cid_number: &str,
+        view: &crate::chain_runtime::FinalizedChainView,
+    ) -> Result<FinalizedCitizenIdentity, String> {
+        let storage = view.storage();
         let cid_key = || vec![dynamic::Value::from_bytes(cid_number.as_bytes())];
 
         let chain_now_millis = storage
@@ -2414,7 +2400,7 @@ pub mod chain_identity {
             .transpose()?;
         // 创世块没有 timestamp inherent，Timestamp.Now 缺失是 Substrate 的正常状态； / The creation block has no timestamp inherent, and the absence of Timestamp.Now is the normal state of Substrate;
         // 非创世 finalized 区块必须存在时间戳，否则授权有效期无法安全判定。 / The non-Genesis finalized block must have a timestamp, otherwise the validity of the authorization cannot be safely determined.
-        let chain_now_millis = finalized_chain_now_millis(finalized_header.number, chain_now_millis)?;
+        let chain_now_millis = finalized_chain_now_millis(view.block_height(), chain_now_millis)?;
 
         let cid_record = read_cid_record(&storage, cid_number).await?;
         let account_id = match storage
@@ -2466,7 +2452,7 @@ pub mod chain_identity {
             None => 0,
         };
         let pallet_name = storage.pallet_name(10)?;
-        let supports_real_name = client.metadata().pallet_by_name(&pallet_name)
+        let supports_real_name = view.metadata().pallet_by_name(&pallet_name)
             .and_then(|pallet| pallet.storage())
             .and_then(|entries| entries.entry_by_name("RealNameIdentityByCid"))
             .is_some();
@@ -2546,9 +2532,9 @@ pub mod chain_identity {
         .await?;
 
         Ok(FinalizedCitizenIdentity {
-            genesis_hash: client.genesis_hash().0,
-            finalized_block_hash: finalized_hash.0,
-            finalized_block_number: finalized_header.number,
+            genesis_hash: view.genesis(),
+            finalized_block_hash: view.hash(),
+            finalized_block_number: view.block_height(),
             chain_now_seconds: chain_now_millis / 1000,
             cid_status,
             registrar_cid_number,

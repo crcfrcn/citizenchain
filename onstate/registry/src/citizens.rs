@@ -1482,11 +1482,10 @@ pub(crate) mod chain_identity {
         if nodeon::cid::validate_cid_number_format(cid_number.as_str()).is_err() {
             return api_error(StatusCode::BAD_REQUEST, 1001, "CID 格式错误");
         }
-        let snapshot = match nodeon::chain_identity::read_finalized_citizen_identity(
-            cid_number.as_str(),
-        )
-        .await
-        {
+        let Some(view) = nodeon::authentication::login::verified_finalized_view(&headers) else {
+            return api_error(StatusCode::SERVICE_UNAVAILABLE, 1503, "本次链上任职核验不可用");
+        };
+        let snapshot = match nodeon::chain_identity::read_citizen_identity_in_view(cid_number.as_str(), &view).await {
             Ok(value) => value,
             Err(err) => {
                 tracing::error!(cid_number = %cid_number, error = %err, "read finalized citizen binding failed");

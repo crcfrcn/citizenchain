@@ -7,6 +7,56 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
 
 describe('实际业务认证', () => {
 const auth = { accessToken: 'test-session', accountId: '0x' + '11'.repeat(32) } as never;
+it('相同省份查询共用请求，取消一方仍可返回另一方的城市列表', async () => {
+    const { listCidCities } = await import('../frontend/regions');
+    let respond!: (response: Response) => void;
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(() => new Promise(resolve => { respond = resolve; }));
+    try {
+      const first = new AbortController();
+      const second = new AbortController();
+      const canceled = listCidCities(auth, '河南省', first.signal);
+      const remaining = listCidCities(auth, '河南省', second.signal);
+      const rejected = expect(canceled).rejects.toMatchObject({ name: 'AbortError' });
+      first.abort();
+      await rejected;
+      expect(fetcher).toHaveBeenCalledTimes(1);
+      expect(fetcher.mock.calls[0][1]?.signal?.aborted).toBe(false);
+      const cities = [{ cityCode: '018', cityName: '卫滨市' }];
+      respond(new Response(JSON.stringify({ code: 0, data: cities })));
+      await expect(remaining).resolves.toEqual(cities);
+
+      const last = new AbortController();
+      const pending = listCidCities(auth, '河南省', last.signal);
+      const closed = expect(pending).rejects.toMatchObject({ name: 'AbortError' });
+      last.abort();
+      await closed;
+      expect(fetcher.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    } finally { fetcher.mockRestore(); }
+  });
+  it('钱包绑定查询保留取消和超时类型、服务端追踪号与授权状态', async () => {
+    const { fetchFinalizedCitizenBinding } = await import('../frontend/citizens');
+    const deadline = new AbortController();
+    const timer = vi.spyOn(AbortSignal, 'timeout').mockReturnValue(deadline.signal);
+    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation((_path, init) => new Promise((_, reject) => {
+      const signal = init!.signal!;
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }));
+    try {
+      const navigation = new AbortController();
+      const cancel = expect(fetchFinalizedCitizenBinding(auth, 'citizen', navigation.signal)).rejects.toMatchObject({ name: 'AbortError' });
+      navigation.abort();
+      await cancel;
+      const timeout = expect(fetchFinalizedCitizenBinding(auth, 'citizen')).rejects.toMatchObject({ name: 'RequestTimeoutError' });
+      deadline.abort(new DOMException('expired', 'TimeoutError'));
+      await timeout;
+      timer.mockRestore();
+      fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: 1502, errorCode: 'ONSTATE_REGISTRY_READ_TIMEOUT', traceId: 'fixture-trace' }), { status: 504 }));
+      await expect(fetchFinalizedCitizenBinding(auth, 'citizen')).rejects.toMatchObject({ status: 504, traceId: 'fixture-trace' });
+      fetcher.mockResolvedValueOnce(new Response(JSON.stringify({ code: 1002 }), { status: 401 }));
+      await expect(fetchFinalizedCitizenBinding(auth, 'citizen')).rejects.toMatchObject({ name: 'AuthExpiredError', status: 401 });
+      expect(fetcher.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true);
+    } finally { timer.mockRestore(); fetcher.mockRestore(); }
+  });
 it('公民编辑和资料上传删除均携带一次性断言', async () => {
     const api = await import('../frontend/citizens');
     const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');

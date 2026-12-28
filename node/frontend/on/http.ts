@@ -37,6 +37,13 @@ export class AuthExpiredError extends ApiError {
   }
 }
 
+export class RequestTimeoutError extends Error {
+  constructor() {
+    super('请求超时，请重试');
+    this.name = 'RequestTimeoutError';
+  }
+}
+
 /** AuthProvider 启动时注册回调;卸载时传 null 清除。 / Register callback when AuthProvider starts; pass null clearing when uninstalling. */
 export function setOnUnauthorized(cb: (() => void) | null) {
   onUnauthorized = cb;
@@ -58,21 +65,35 @@ export async function adminRequest<T>(
   });
 }
 
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit & { reportTimeout?: boolean }): Promise<T> {
   // 只允许请求发起时所属的会话处理401，旧请求不能清退后来登录的会话。 / Only the session to which the request was initiated is allowed to process 401, and the old request cannot clear the session logged in later.
   const authenticated = /^Bearer\s+\S+/i.test(new Headers(init?.headers).get('authorization') ?? '');
   const unauthorized = authenticated ? onUnauthorized : null;
+  const { reportTimeout, ...options } = init ?? {};
+  const deadline = (options.method ?? 'GET').toUpperCase() === 'GET' ? AbortSignal.timeout(15000) : undefined;
+  const signal = deadline && options.signal ? AbortSignal.any([deadline, options.signal]) : deadline ?? options.signal;
   let resp: Response;
+  let text: string;
   try {
-    const deadline = (init?.method ?? 'GET').toUpperCase() === 'GET' ? AbortSignal.timeout(15000) : undefined;
-    const signal = deadline && init?.signal ? AbortSignal.any([deadline, init.signal]) : deadline ?? init?.signal;
-    resp = await fetch(path, { ...init, signal });
+    resp = await fetch(path, { ...options, signal });
   } catch (error) {
+    if (reportTimeout && signal?.aborted) {
+      if (signal.reason?.name === 'TimeoutError') throw new RequestTimeoutError();
+      throw signal.reason;
+    }
     const msg = error instanceof Error ? error.message : String(error);
     throw new Error(`无法连接服务器：${msg}`);
   }
+  try {
+    text = await resp.text();
+  } catch (error) {
+    if (reportTimeout && signal?.aborted) {
+      if (signal.reason?.name === 'TimeoutError') throw new RequestTimeoutError();
+      throw signal.reason;
+    }
+    throw error;
+  }
 
-  const text = await resp.text();
   let body: any = null;
   try {
     body = text ? JSON.parse(text) : null;

@@ -277,11 +277,44 @@ export async function getCidMeta(auth: AdminAuth): Promise<CidMetaResult> {
   });
 }
 
-export async function listCidCities(auth: AdminAuth, provinceName: string): Promise<CidCityItem[]> {
-  const params = new URLSearchParams({ provinceName });
-  return request<CidCityItem[]>(`/api/onstate/registry/cid/china/cities?${params.toString()}`, {
-    method: 'GET',
-    headers: adminHeaders(auth),
+const cityQueries = new Map<string, {
+  controller: AbortController;
+  result: Promise<CidCityItem[]>;
+  readers: number;
+}>();
+
+export async function listCidCities(auth: AdminAuth, provinceName: string, signal?: AbortSignal): Promise<CidCityItem[]> {
+  signal?.throwIfAborted();
+  const key = JSON.stringify([auth.accessToken, provinceName]);
+  let query = cityQueries.get(key);
+  if (!query) {
+    const params = new URLSearchParams({ provinceName });
+    const controller = new AbortController();
+    const result = request<CidCityItem[]>(`/api/onstate/registry/cid/china/cities?${params.toString()}`, {
+      headers: adminHeaders(auth), signal: controller.signal, reportTimeout: true,
+    }).finally(() => {
+      if (cityQueries.get(key)?.controller === controller) cityQueries.delete(key);
+    });
+    query = { controller, result, readers: 0 };
+    cityQueries.set(key, query);
+  }
+  const pending = query;
+  pending.readers++;
+  return new Promise((resolve, reject) => {
+    let active = true;
+    const finish = (settle: () => void) => {
+      if (!active) return;
+      active = false;
+      signal?.removeEventListener('abort', cancel);
+      if (--pending.readers === 0 && cityQueries.get(key) === pending) {
+        cityQueries.delete(key);
+        pending.controller.abort();
+      }
+      settle();
+    };
+    const cancel = () => finish(() => reject(signal?.reason));
+    signal?.addEventListener('abort', cancel, { once: true });
+    pending.result.then(rows => finish(() => resolve(rows)), error => finish(() => reject(error)));
   });
 }
 

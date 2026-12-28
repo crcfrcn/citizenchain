@@ -686,8 +686,8 @@ describe('注册局机构浏览与读取失败', () => {
       await c.flush();
 
       for (const [level, label, institution, order] of [
-        ['大学', '教会大学', 'JUN', [1, 2, 3, 4, 5, 6]],
-        ['小学', '教会学校', 'JSCH', [6, 1, 2, 3, 4, 5]],
+        ['大学', '教会大学', 'JUN', [1, 1, 2, 1, 5, 6]],
+        ['小学', '教会学校', 'JSCH', [6, 6, 2, 6, 4, 5]],
       ] as const) {
         await choose('input[aria-label="教育机构类型"]', level);
         const dialog = document.querySelector('[role="dialog"]')!;
@@ -701,6 +701,12 @@ describe('注册局机构浏览与读取失败', () => {
         });
         const signingButtons = () => [...dialog.querySelectorAll<HTMLButtonElement>('header button')]
           .filter(button => button.textContent?.replace(/\s/gu, '') === '扫码签名');
+        await vi.waitFor(() => expect(signingButtons().filter(button => !button.disabled)).toHaveLength(6));
+        const systemWallets = dialog.querySelectorAll<HTMLInputElement>('input[aria-label="系统管理员签名钱包"]');
+        await c.React.act(async () => type(systemWallets[1], regAccount(order[1])));
+        await vi.waitFor(() => expect(dialog.textContent).toContain('该人员已占用本岗位的其他席位'));
+        expect(systemWallets[1].value).toBe('');
+        await c.React.act(async () => type(systemWallets[1], regAccount(order[2])));
         await vi.waitFor(() => expect(signingButtons().filter(button => !button.disabled)).toHaveLength(6));
         const names = [...dialog.querySelectorAll<HTMLInputElement>('input[aria-label$="姓名"]')];
         expect(names.map(input => input.value)).toEqual(order.map(person => person === 6 ? '欧阳明 安' : ''));

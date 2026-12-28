@@ -606,7 +606,7 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
       const person = await current.current.read(address, !representative, controller.signal);
       if (version !== revision.current || controller.signal.aborted) return;
       if (!current.current.onChange({ id: card.id, role: card.role, wallet: address, person })) {
-        setError('该人员已占用本次登记的其他席位');
+        setError('该人员已占用本岗位的其他席位');
         return;
       }
       verifiedScan.current = { address, scope: lookupKey };
@@ -624,7 +624,7 @@ function RegistrationWalletCard({ card, lookupKey, disabled, read, onChange, act
         if (!controller.signal.aborted && current.current.card.wallet.trim() === address) {
           if (!current.current.onChange({ ...current.current.card, person })) {
             current.current.onChange({ id: card.id, role: card.role, wallet: '' });
-            setError('该人员已占用本次登记的其他席位');
+            setError('该人员已占用本岗位的其他席位');
           }
         }
       }).catch(error => {
@@ -717,7 +717,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [nameChecks, setNameChecks] = useState<Partial<Record<NameField, NameCheck>>>({});
   const [registrationCards, setRegistrationCards] = useState(initialRegistrationCards);
-  const occupiedSeats = useRef(new Map<string, string>());
+  const occupiedSeats = useRef(new Map<string, { role: string; cid: string }>());
   const nextRegistrationCard = useRef(6);
   const approvalRevision = useRef(0);
   const [tradeName, setTradeName] = useState('');
@@ -1087,7 +1087,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   };
 
   const changeRegistrationCard = (card: RegistrationCard) => {
-    if (!claimRegistrationSeat(occupiedSeats.current, String(card.id), card.person?.cidNumber)) return false;
+    if (!claimRegistrationSeat(occupiedSeats.current, String(card.id), card.role, card.person?.cidNumber)) return false;
     invalidateApprovals();
     setRegistrationCards(cards => cards.map(row => row.id === card.id ? card : row));
     return true;

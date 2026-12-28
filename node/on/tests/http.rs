@@ -7,6 +7,42 @@ macro_rules! http_tests {
         use super::*;
         use tower::ServiceExt;
 
+        #[tokio::test]
+        async fn registry_read_diagnostics_only_cover_cities_and_binding_gets() {
+            let request = |method: &str, uri: &str| {
+                axum::http::Request::builder()
+                    .method(method)
+                    .uri(uri)
+                    .body(axum::body::Body::empty())
+                    .unwrap()
+            };
+            for path in [
+                "/api/onstate/registry/cid/china/cities?provinceName=HN",
+                "/api/onstate/registry/citizens/fixture-cid/binding",
+            ] {
+                let mut req = request("GET", path);
+                let read = crate::modules::RegistryRead::start(&mut req, false).unwrap();
+                let host_id = req.headers().get("x-registry-trace").unwrap().clone();
+                let module = crate::modules::RegistryRead::start(&mut req, true).unwrap();
+                assert_eq!(req.headers().get("x-registry-trace"), Some(&host_id));
+                module.phase("session", Some(std::time::Duration::from_millis(1)), "ok");
+                let response = module.response(read.timeout());
+                assert_eq!(response.status(), StatusCode::GATEWAY_TIMEOUT);
+                assert_eq!(response.headers()["x-registry-trace"], host_id);
+                assert_eq!(response.headers()["server-timing"], "registry-session;dur=1");
+                let bytes = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+                let body: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+                assert_eq!(body["traceId"].as_str(), host_id.to_str().ok());
+            }
+            for (method, path) in [
+                ("POST", "/api/onstate/registry/citizens/fixture-cid/binding"),
+                ("GET", "/api/onstate/registry/citizens/fixture-cid/edit"),
+                ("GET", "/api/onstate/registry/cid/china/towns"),
+            ] {
+                assert!(crate::modules::RegistryRead::start(&mut request(method, path), false).is_none());
+            }
+        }
+
         #[test]
         fn module_appointments_are_not_platform_routes() {
             let routes = platform_routes();

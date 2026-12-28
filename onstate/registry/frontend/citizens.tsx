@@ -3,7 +3,7 @@ import dayjs from 'dayjs';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { assertPasskey, PASSKEY_ASSERTION_HEADER } from '@citizenchain/onstate-platform/authentication/passkeyClient';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
-import { adminHeaders, adminRequest, request } from '@citizenchain/onstate-platform/http';
+import { adminHeaders, adminRequest, ApiError, request, RequestTimeoutError } from '@citizenchain/onstate-platform/http';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { Alert, Button, DatePicker, Form, Input, Modal, Select, Switch, Card, ConfigProvider, Descriptions, Popconfirm, Space, Table, Tag, Typography, Upload } from 'antd';
 import type { Dayjs } from 'dayjs';
@@ -408,10 +408,11 @@ export async function submitCitizenRebind(
 export async function fetchFinalizedCitizenBinding(
   auth: AdminAuth,
   cidNumber: string,
+  signal?: AbortSignal,
 ): Promise<FinalizedCitizenBinding> {
   return request<FinalizedCitizenBinding>(
     `/api/onstate/registry/citizens/${encodeURIComponent(cidNumber)}/binding`,
-    { headers: adminHeaders(auth) },
+    { headers: adminHeaders(auth), signal, reportTimeout: true },
   );
 }
 
@@ -580,6 +581,17 @@ function isSet(value?: string | null): boolean {
   return typeof value === 'string' && value.trim() !== '';
 }
 
+function readTimeout(error: unknown): boolean {
+  return error instanceof RequestTimeoutError || (error instanceof ApiError && error.status === 504);
+}
+
+function readError(error: unknown, subject: string): string {
+  if (readTimeout(error)) {
+    return `${subject}超时`;
+  }
+  return error instanceof Error ? error.message : `${subject}失败`;
+}
+
 function ageAtToday(birth?: Dayjs | null): number | null {
   if (!birth) return null;
   const today = new Date();
@@ -600,6 +612,10 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
   const [birthTowns, setBirthTowns] = useState<CidTownItem[]>([]);
   const [residenceCities, setResidenceCities] = useState<CidCityItem[]>([]);
   const [residenceTowns, setResidenceTowns] = useState<CidTownItem[]>([]);
+  const [birthCityError, setBirthCityError] = useState('');
+  const [residenceCityError, setResidenceCityError] = useState('');
+  const [birthCityAttempt, retryBirthCities] = useState(0);
+  const [residenceCityAttempt, retryResidenceCities] = useState(0);
 
   // 锁定判定:不可变字段现存非空即锁定,只有创世等未初始化档案放开对应字段。 / Pinned judgment: The existing non-empty field is pinned, and only the uninitialized files such as Genesis release the corresponding fields.
   const sexLocked = isSet(citizen.citizenSex);
@@ -660,13 +676,16 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
 
   useEffect(() => {
     setResidenceCities([]);
+    setResidenceCityError('');
     if (!open || !auth || !residenceProvinceName) return;
-    let active = true;
-    listCidCities(auth, residenceProvinceName)
-      .then(rows => { if (active) setResidenceCities(rows); })
-      .catch(err => { if (active) notice.error(err, '居住市加载失败'); });
-    return () => { active = false; };
-  }, [open, auth, residenceProvinceName]);
+    const controller = new AbortController();
+    void listCidCities(auth, residenceProvinceName, controller.signal)
+      .then(rows => { if (!controller.signal.aborted) setResidenceCities(rows); })
+      .catch(error => {
+        if (!controller.signal.aborted) setResidenceCityError(readError(error, '居住市加载'));
+      });
+    return () => controller.abort();
+  }, [open, auth, residenceProvinceName, residenceCityAttempt]);
 
   useEffect(() => {
     setResidenceTowns([]);
@@ -680,18 +699,21 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
 
   // 出生省变更 → 加载出生市(仅出生地未锁定时生效)。 / Birth province change → load birth city (effective only when the place of birth is not pinned).
   useEffect(() => {
-    if (!auth || birthPlaceLocked || !birthProvinceCode) return;
+    setBirthCities([]);
+    setBirthCityError('');
+    if (!open || !auth || birthPlaceLocked || !birthProvinceCode) return;
     const province = birthProvinces.find((p) => p.provinceCode === birthProvinceCode);
     if (!province) return;
-    listCidCities(auth, province.provinceName)
+    const controller = new AbortController();
+    void listCidCities(auth, province.provinceName, controller.signal)
       .then((rows) => {
-        setBirthCities(rows);
-        setBirthTowns([]);
-        form.setFieldsValue({ birthCityCode: '', birthTownCode: '' });
+        if (!controller.signal.aborted) setBirthCities(rows);
       })
-      .catch((err) => notice.error(err, '出生城市加载失败'));
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [auth, birthProvinceCode, birthProvinces, birthPlaceLocked]);
+      .catch(error => {
+        if (!controller.signal.aborted) setBirthCityError(readError(error, '出生市加载'));
+      });
+    return () => controller.abort();
+  }, [open, auth, birthProvinceCode, birthProvinces, birthPlaceLocked, birthCityAttempt]);
 
   // 出生市变更 → 加载出生镇。 / Change the birth city → Load the birth town.
   useEffect(() => {
@@ -828,6 +850,10 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
             >
               <Select
                 placeholder="出生省"
+                onChange={() => {
+                  setBirthTowns([]);
+                  form.setFieldsValue({ birthCityCode: '', birthTownCode: '' });
+                }}
                 showSearch
                 optionFilterProp="label"
                 options={birthProvinces.map((p) => ({ value: p.provinceCode, label: p.provinceName }))}
@@ -837,6 +863,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
               label="出生市"
               name="birthCityCode"
               rules={[{ required: true, message: '请选择出生市' }]}
+              extra={birthCityError && <Space><span role="alert">{birthCityError}</span><Button type="link" onClick={() => retryBirthCities(attempt => attempt + 1)}>重试</Button></Space>}
             >
               <Select
                 placeholder="出生市"
@@ -873,7 +900,8 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
           ) : (
             <Form.Item label="居住省"><Input readOnly value={residenceProvinceName ?? ''} /></Form.Item>
           )}
-          <Form.Item label="居住市" name="cityCode" rules={[{ required: true, message: '请选择居住市' }]}>
+          <Form.Item label="居住市" name="cityCode" rules={[{ required: true, message: '请选择居住市' }]}
+            extra={residenceCityError && <Space><span role="alert">{residenceCityError}</span><Button type="link" onClick={() => retryResidenceCities(attempt => attempt + 1)}>重试</Button></Space>}>
             <Select
               placeholder="居住市"
               disabled={!residenceProvinceName}
@@ -1230,6 +1258,7 @@ function CitizenDetailContent({
   const [identityChoice, setIdentityChoice] = useState<IdentityChoice | null>(null);
   const alive = useRef(true);
   const bindingSequence = useRef(0);
+  const bindingRequest = useRef<{ controller: AbortController; result: Promise<FinalizedCitizenBinding> } | undefined>(undefined);
   const onUpdatedRef = useRef(onUpdated);
   onUpdatedRef.current = onUpdated;
   const currentRef = useRef(current);
@@ -1343,23 +1372,28 @@ function CitizenDetailContent({
     [],
   );
 
-  const loadFinalizedBinding = useCallback(async () => {
+  const loadFinalizedBinding = useCallback((refresh = false) => {
+    if (!refresh && bindingRequest.current) return bindingRequest.current.result;
+    bindingRequest.current?.controller.abort();
+    const controller = new AbortController();
     const sequence = ++bindingSequence.current;
     setBindingLoading(true);
     setBindingError(null);
-    try {
-      const next = await fetchFinalizedCitizenBinding(auth, currentRef.current.cidNumber);
+    const result = fetchFinalizedCitizenBinding(auth, currentRef.current.cidNumber, controller.signal).then(next => {
       if (!alive.current || sequence !== bindingSequence.current) throw new DOMException('stale binding response', 'AbortError');
       applyFinalizedBinding(next);
       return next;
-    } catch (error) {
+    }).catch(error => {
       if (alive.current && sequence === bindingSequence.current && !aborted(error)) {
-        setBindingError(error instanceof Error ? error.message : String(error));
+        setBindingError(readTimeout(error) ? '钱包绑定查询超时' : '链上身份读取失败');
       }
       throw error;
-    } finally {
+    }).finally(() => {
+      if (bindingRequest.current?.controller === controller) bindingRequest.current = undefined;
       if (alive.current && sequence === bindingSequence.current) setBindingLoading(false);
-    }
+    });
+    bindingRequest.current = { controller, result };
+    return result;
   }, [applyFinalizedBinding, auth.accessToken, auth.accountId, auth.institutionCidNumber]);
 
   useEffect(() => {
@@ -1367,7 +1401,12 @@ function CitizenDetailContent({
     void loadFinalizedBinding().catch(error => {
       if (!aborted(error)) notice.error(error, '链上身份和钱包绑定加载失败');
     });
-    return () => { alive.current = false; bindingSequence.current++; };
+    return () => {
+      alive.current = false;
+      bindingSequence.current++;
+      bindingRequest.current?.controller.abort();
+      bindingRequest.current = undefined;
+    };
   }, [loadFinalizedBinding]);
 
   const prepareOnchainSignature = async (target: CitizenOnchainIdentityLevel | undefined = selectedIdentity, signer?: string) => {
@@ -1379,7 +1418,7 @@ function CitizenDetailContent({
     setPrepared(null);
     try {
       // 准备前重读：别人可能已经登记或升级，不能用旧选择生成重复授权。 / Reread before preparation: Others may have registered or upgraded, and duplicate authorization cannot be generated with the old selection.
-      const next = walletChoice?.binding ?? await loadFinalizedBinding();
+      const next = walletChoice?.binding ?? await loadFinalizedBinding(true);
       if (!next.bindingActive || !next.accountId) throw new Error('公民当前没有有效绑定钱包，不能生成身份授权');
       if (!canUpgradeIdentity(finalizedIdentity(next), target)) {
         throw new Error('链上身份已变化，请按当前身份重新操作');
@@ -1397,7 +1436,7 @@ function CitizenDetailContent({
     } catch (error) {
       if (!aborted(error) && alive.current) {
         notice.error(error, '生成签名二维码失败');
-        if (requested) await loadFinalizedBinding().catch(() => {});
+        if (requested) await loadFinalizedBinding(true).catch(() => {});
       }
     } finally {
       if (alive.current) setPrepareLoading(false);
@@ -1432,7 +1471,7 @@ function CitizenDetailContent({
         );
         notice.success(`公民身份已上链,交易哈希：${submitted.txHash}`);
         // 页面只采用 finalized 六读闭环结果，不信任准备阶段或扫码响应中的账户。 / The page only adopts the finalized six-read closed-loop results, and does not trust the accounts in the preparation stage or scanning response.
-        await loadFinalizedBinding();
+        await loadFinalizedBinding(true);
       } finally {
         setChainSubmitting(false);
       }
@@ -1441,7 +1480,7 @@ function CitizenDetailContent({
       if (alive.current && !aborted(err)) {
         notice.error(err, '公民身份上链失败');
         // 冲突、冷签取消或回执丢失后也以真实链上结果收敛，不能保留可编辑的旧身份。 / Conflicts, cold signature cancellations or receipts are lost will also converge with real on-chain results, and the old identity that can be edited cannot be retained.
-        await loadFinalizedBinding().catch(() => {});
+        await loadFinalizedBinding(true).catch(() => {});
       }
     } finally {
       setCompleteLoading(false);
@@ -1465,7 +1504,7 @@ function CitizenDetailContent({
         signed.signature,
       );
       notice.success(`公民身份已吊销,交易哈希：${submitted.txHash}`);
-      await loadFinalizedBinding();
+      await loadFinalizedBinding(true);
     } catch (err) {
       notice.error(err, '公民身份吊销失败');
     } finally {
@@ -1499,7 +1538,7 @@ function CitizenDetailContent({
       );
       notice.success(`换绑上链成功,交易哈希：${submitted.txHash}`);
       // 新钱包签名只证明控制权；显示账户必须重新读取 finalized 链上闭环。 / The new wallet signature only proves control; it shows that the account must re-read the closed loop on the finalized chain.
-      await loadFinalizedBinding();
+      await loadFinalizedBinding(true);
     } catch (err) {
       notice.error(err, '换绑钱包失败');
     } finally {
@@ -1647,7 +1686,7 @@ function CitizenDetailContent({
             <Descriptions.Item label="投票身份状态"><DetailValue value={statusText(details.identityStatus)} /></Descriptions.Item>
           </Descriptions>
         </div>
-        {bindingError && <Space style={{ marginTop: 8 }}><Typography.Text type="danger">链上身份读取失败</Typography.Text><Button type="link" style={textAction} onClick={() => { void loadFinalizedBinding().catch(() => {}); }}>重试</Button></Space>}
+        {bindingError && <Space style={{ marginTop: 8 }}><Typography.Text type="danger">{bindingError}</Typography.Text><Button type="link" style={textAction} onClick={() => { void loadFinalizedBinding().catch(() => {}); }}>重试</Button></Space>}
         {kind === '公民' && archived && !canPushOnchain && selectedIdentity !== 'real_name' && !canChooseRealName && <Alert type="warning" showIcon style={{ marginTop: 8 }} message="当前档案或登录权限不满足身份上链条件" description="公民必须年满16周岁、档案正常且具有选举资格。" />}
 
       </Card>

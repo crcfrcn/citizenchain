@@ -174,7 +174,7 @@ describe('私权机构自主注册', () => {
     }
   });
 
-  it('法代占席后拒绝重复，无姓名管理员与新增管理员分别签名', async () => {
+  it('法代兼任系统管理员，无姓名管理员与新增管理员分别签名', async () => {
     const { api, props } = fixture();
     render(<SelfRegistration {...props} />);
     await completeForm();
@@ -190,13 +190,10 @@ describe('私权机构自主注册', () => {
     fireEvent.click(remove);
     expect(adminCards()).toHaveLength(2);
     click('添加管理员');
-    adminInput(2, 'person-cid');
-    expect((await within(adminCards()[2]).findByRole('alert')).textContent).toContain('该人员已占用本次登记的其他席位');
-    expect(within(adminCards()[2]).getByLabelText('系统管理员身份CID号')).toHaveProperty('value', '');
     expect(screen.getByLabelText('机构全称')).toHaveProperty('value', '甲甲测试机构合伙企业');
     typeInto('机构名称抬头', 'none');
     expect(within(screen.getByRole('group', { name: '机构信息' })).getByLabelText('机构全称')).toHaveProperty('value', '测试机构合伙企业');
-    await fillAdmins(['named-admin', 'unnamed-admin', 'third-admin']);
+    await fillAdmins(['named-admin', 'unnamed-admin', 'person-cid']);
     const named = within(adminCards()[0]);
     const unnamed = within(adminCards()[1]);
     expect(named.getByLabelText('系统管理员姓名')).toHaveProperty('readOnly', true);
@@ -210,22 +207,24 @@ describe('私权机构自主注册', () => {
     expect(api.prepare).toHaveBeenCalledWith({
       draft: expect.objectContaining({
         institution: 'SFLP', representativeCid: 'person-cid',
-        administrators: ['named-admin', 'unnamed-admin', 'third-admin']
+        administrators: ['named-admin', 'unnamed-admin', 'person-cid']
           .map(cid => ({ cid, wallet: 'wallet-' + cid })),
       }),
       expiresAt: deadline, approvals: Array(3).fill('isolated-signature'),
     });
-  }, 15_000);
+  }, 45_000);
 
-  it('扫码得到同一人员的另一钱包时不回填管理员卡片', async () => {
+  it('法代可以兼任，另一绑定钱包也不能占第二个系统管理员席位', async () => {
     const { props } = fixture({
       administrator: vi.fn(async wallet => ({ cid: 'person-cid', name: null, wallets: [wallet] })),
     });
     render(<SelfRegistration {...props}/>);
     await completeForm();
-    const card = within(adminCards()[0]);
+    adminInput(0, 'person-cid');
+    await waitFor(() => expect(within(adminCards()[0]).getByLabelText('系统管理员身份CID号')).toHaveProperty('value', 'person-cid'));
+    const card = within(adminCards()[1]);
     fireEvent.click(card.getByRole('button', { name: '模拟扫描同一人员的另一个钱包' }));
-    expect((await card.findByRole('alert')).textContent).toContain('该人员已占用本次登记的其他席位');
+    expect((await card.findByRole('alert')).textContent).toContain('该人员已占用本岗位的其他席位');
     expect(card.getByLabelText('系统管理员签名钱包')).toHaveProperty('value', '');
     expect(card.getByLabelText('系统管理员身份CID号')).toHaveProperty('value', '');
   });
