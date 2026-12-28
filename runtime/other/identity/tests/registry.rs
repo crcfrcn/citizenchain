@@ -526,11 +526,6 @@ fn updating_identity_cannot_replace_permanent_cid() {
             AccountIdByCid::<Test>::get(cid(&citizen_cid_number("0002"))),
             Some(2)
         );
-        assert_eq!(CountryVotingCount::<Test>::get(), 1);
-        assert_eq!(
-            TownVotingCount::<Test>::get((code(b"43"), code(b"4301"), code(b"4301001"))),
-            1
-        );
     });
 }
 
@@ -613,9 +608,9 @@ fn strict_calendar_validation_handles_months_leap_years_and_year_boundary() {
         assert!(Identity::is_plausible_yyyymmdd(20240229));
         assert!(!Identity::is_plausible_yyyymmdd(20230229));
         assert!(!Identity::is_plausible_yyyymmdd(20260431));
-        assert_eq!(Identity::next_calendar_date(20240229), Some(20240301));
-        assert_eq!(Identity::next_calendar_date(20261231), Some(20270101));
-        assert_eq!(Identity::next_calendar_date(99991231), None);
+        assert_eq!(crate::next_calendar_date(20240229), Some(20240301));
+        assert_eq!(crate::next_calendar_date(20261231), Some(20270101));
+        assert_eq!(crate::next_calendar_date(99991231), None);
     });
 }
 
@@ -800,7 +795,6 @@ fn revoke_cid_tombstones_and_revokes_bound_identity() {
             identity_expires_at(),
             valid_signature(),
         ));
-        assert_eq!(CountryVotingCount::<Test>::get(), 1);
 
         assert_ok!(Identity::revoke_cid(
             RuntimeOrigin::signed(100),
@@ -826,7 +820,6 @@ fn revoke_cid_tombstones_and_revokes_bound_identity() {
                 .citizen_status,
             CitizenStatus::Revoked
         );
-        assert_eq!(CountryVotingCount::<Test>::get(), 0);
 
         // 再吊销:已墓碑。 / Re-revoke: the tombstone.
         assert_noop!(

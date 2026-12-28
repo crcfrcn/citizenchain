@@ -282,6 +282,7 @@ impl voteengine::Config for Test {
     type MaxCleanupStepsPerBlock = ConstU32<8>;
     type CleanupKeysPerStep = ConstU32<64>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
+    type PopulationProvider = ();
     type JointVoteResultCallback = ();
     type InternalVoteResultCallback = crate::InternalVoteExecutor<Test>;
     type InternalVoteProvider = TestInternalVoteProvider;

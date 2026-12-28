@@ -21,7 +21,7 @@ type StatusTransitionOutcome<AccountId> =
     (u8, u8, sp_std::vec::Vec<ProposalSubject<AccountId>>, bool);
 
 impl<T: Config> Pallet<T> {
-    /// 根据 identity 已维护的四级人口数据生成提案人口快照。 / Generate a snapshot of the proposed population according to the fourth-level population data maintained by identity.
+    /// 使用公民投票模块已完成的人数统计冻结提案人口。
     pub fn create_population_snapshot(
         proposal_id: u128,
         scope: &PopulationScope,
@@ -34,7 +34,7 @@ impl<T: Config> Pallet<T> {
             !ProposalPopulationSnapshots::<T>::contains_key(proposal_id),
             Error::<T>::InvalidProposalStatus
         );
-        let population_data = T::CitizenIdentityReader::population_data(scope)
+        let population_data = T::PopulationProvider::population_data(scope)
             .ok_or(Error::<T>::PopulationDataNotReady)?;
         let eligible_total = population_data.eligible_total;
         ProposalPopulationSnapshots::<T>::insert(

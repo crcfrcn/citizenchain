@@ -292,7 +292,9 @@ impl Ports for Auth {
             {
                 return Err("自主登记上下文已变化".into());
             }
-            chain_runtime::ensure_trade_area_supported(&view, area)?;
+            if !chain_runtime::trade_area_supported(&view, area).await? {
+                return Err(chain_runtime::TRADE_AREA_UNSUPPORTED.into());
+            }
             view
         } else {
             self.scoped(scope).await?

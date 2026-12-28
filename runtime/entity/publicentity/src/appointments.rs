@@ -1432,7 +1432,8 @@ impl<T: Config> Pallet<T> {
         Ok(())
     }
 
-    pub(crate) fn appointment_record(
+    /// 按既有岗位、人员和任期规则构造任职记录。
+    pub fn appointment_record(
         role: &InstitutionRoleOf<T>,
         person: Vec<u8>,
         start: u32,

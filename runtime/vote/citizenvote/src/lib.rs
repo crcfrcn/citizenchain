@@ -7,6 +7,7 @@
 mod benchmarks;
 pub mod cleanup;
 pub mod mutual;
+pub mod population;
 pub mod popular;
 pub mod referendum;
 pub mod snapshot;
@@ -29,6 +30,7 @@ pub mod pallet {
     use frame_support::{
         pallet_prelude::*,
         storage::{with_transaction, TransactionOutcome},
+        weights::WeightMeter,
         Blake2_128Concat,
     };
     use frame_system::pallet_prelude::*;
@@ -68,6 +70,8 @@ pub mod pallet {
 
         /// 选举写票和候选人计票路径的实测权重。 / The actual weight of the election vote writing and the candidate's vote counting path.
         type WeightInfo: crate::weights::WeightInfo;
+        /// 投票人数维护只读身份事实。
+        type PopulationIdentity: crate::population::PopulationIdentity;
     }
 
     /// 重新创世直接使用含人口作用域的最终选举元数据布局。 / Re-creation directly uses the layout of the final election metadata including the population scope.
@@ -161,6 +165,44 @@ pub mod pallet {
     #[pallet::getter(fn referendum_tally)]
     pub type ReferendumTallies<T: Config> =
         StorageMap<_, Blake2_128Concat, u128, voteengine::VoteCountU64, ValueQuery>;
+
+    #[pallet::storage]
+    pub type PopulationCounts<T: Config> = StorageMap<
+        _, Blake2_128Concat, voteengine::PopulationScope, crate::population::PopulationCount, ValueQuery,
+    >;
+
+    #[pallet::storage]
+    pub type PopulationFacts<T: Config> = StorageMap<
+        _, Blake2_128Concat, voteengine::types::CidNumber, crate::population::PopulationFact, OptionQuery,
+    >;
+
+    #[pallet::storage]
+    pub type PopulationChanges<T: Config> =
+        StorageMap<_, Blake2_128Concat, voteengine::types::CidNumber, (), OptionQuery>;
+
+    #[pallet::storage]
+    pub type PopulationTransitions<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, u32, Blake2_128Concat, voteengine::types::CidNumber, (), OptionQuery,
+    >;
+
+    /// 统计已处理到的 UTC 日期，以及是否还有待处理的身份变更。
+    #[pallet::storage]
+    pub type PopulationDate<T: Config> = StorageValue<_, (u32, bool), ValueQuery>;
+
+    #[pallet::storage]
+    pub type PopulationScan<T: Config> =
+        StorageValue<_, (u32, Option<voteengine::types::CidNumber>), OptionQuery>;
+
+    #[pallet::storage]
+    pub type PopulationFaulted<T: Config> = StorageValue<_, bool, ValueQuery>;
+
+    #[pallet::hooks]
+    impl<T: Config> Hooks<BlockNumberFor<T>> for Pallet<T> {
+        fn on_poll(_: BlockNumberFor<T>, meter: &mut WeightMeter) {
+            // 时间戳已写入，独立预算避免人口维护被块尾索引回填抢占。
+            meter.consume(Self::maintain_population(meter.remaining()));
+        }
+    }
 
     #[pallet::event]
     #[pallet::generate_deposit(pub(super) fn deposit_event)]

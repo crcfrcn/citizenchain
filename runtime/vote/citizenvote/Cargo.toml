@@ -20,6 +20,7 @@ sp-io = { workspace = true }
 
 genesis = { path = "../../genesis", default-features = false }
 entitybase = { path = "../../entity/entitybase", default-features = false }
+identity = { path = "../../other/identity", default-features = false }
 voteengine = { path = "../voteengine", default-features = false }
 
 [features]
@@ -35,6 +36,7 @@ std = [
     "sp-io/std",
     "genesis/std",
     "entitybase/std",
+    "identity/std",
     "voteengine/std",
 ]
 runtime-benchmarks = [

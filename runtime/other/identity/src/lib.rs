@@ -19,7 +19,6 @@ use scale_info::TypeInfo;
 use sp_io::hashing::blake2_256;
 use sp_runtime::Debug;
 
-use core::marker::PhantomData;
 
 /// CID 的有效身份等级。投票和竞选记录优先于独立的实名登记记录。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -120,27 +119,6 @@ pub type FamilyName = BoundedVec<u8, ConstU32<PERSON_NAME_MAX_BYTES>>;
 pub type GivenName = BoundedVec<u8, ConstU32<PERSON_NAME_MAX_BYTES>>;
 pub const MIN_ONCHAIN_CITIZEN_AGE_YEARS: u8 = 16;
 
-/// 从 Runtime 最大区块权重派生公民人口日期维护的独立预算。 / The independent budget for the maintenance of the citizen population date is derived from the maximum block weight of Runtime.
-///
-/// 日期推进只使用 `on_idle` 的剩余权重，并进一步受本预算、每日转换数量和推进天数 / Date promotion only uses the remaining weight of `on_idle`, and is further subject to this budget, the number of daily conversions and the number of days of promotion.
-/// 三重上限约束，避免集中到期的人口变化挤占业务交易。 / Triple upper limit constraints to avoid crowded business transactions due to population changes.
-pub struct PopulationMaintenanceWeightFraction<T, const DIVISOR: u64>(PhantomData<T>);
-
-impl<T: frame_system::Config, const DIVISOR: u64>
-    frame_support::traits::Get<frame_support::weights::Weight>
-    for PopulationMaintenanceWeightFraction<T, DIVISOR>
-{
-    fn get() -> frame_support::weights::Weight {
-        let divisor = DIVISOR.max(1);
-        let max = <T as frame_system::Config>::BlockWeights::get().max_block;
-        frame_support::weights::Weight::from_parts(
-            max.ref_time() / divisor,
-            max.proof_size() / divisor,
-        )
-    }
-}
-
-/// CID 占号登记状态:吊销走墓碑,存储项永不删除、号码永不复用。 / CID account registration status: the tombstone is revoked, the storage items will never be deleted, and the number will never be reused.
 #[derive(
     Clone,
     Copy,
@@ -193,6 +171,36 @@ pub fn civil_from_days(days: i64) -> (i64, u32, u32) {
     let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
     let year = if month <= 2 { year + 1 } else { year };
     (year, month, day)
+}
+
+/// 返回公历下一日。
+pub fn next_calendar_date(date: u32) -> Option<u32> {
+    let year = date / 10_000;
+    if !(1900..=9999).contains(&year) { return None; }
+    let month = date / 100 % 100;
+    let day = date % 100;
+    let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
+    let last = match month {
+        2 if leap => 29,
+        2 => 28,
+        4 | 6 | 9 | 11 => 30,
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        _ => return None,
+    };
+    match day {
+        1.. if day < last => Some(date + 1),
+        _ if day == last && month < 12 => Some(year * 10_000 + (month + 1) * 100 + 1),
+        _ if day == last && year < 9999 => Some((year + 1) * 10_000 + 101),
+        _ => None,
+    }
+}
+
+/// 把共识时间戳换算为 UTC 公历日期。
+pub fn utc_date(seconds: u64) -> Option<u32> {
+    if seconds == 0 { return None; }
+    let days = i64::try_from(seconds / 86_400).ok()?;
+    let (year, month, day) = civil_from_days(days);
+    (1900..=9999).contains(&year).then(|| year as u32 * 10_000 + month * 100 + day)
 }
 
 #[derive(
@@ -377,78 +385,6 @@ pub enum PopulationScope {
     Province(AreaCodeBound),
     City(AreaCodeBound, AreaCodeBound),
     Town(AreaCodeBound, AreaCodeBound, AreaCodeBound),
-}
-
-#[derive(
-    Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
-)]
-pub struct PopulationData {
-    pub scope: PopulationScope,
-    pub eligible_total: u64,
-    /// 读取人口数据时已经提交的最后一个身份资格版本。 / The last version of identity qualification that has been submitted when reading the population data.
-    pub eligibility_revision: u64,
-    /// 读取人口数据时的 UTC+8 日期，投票引擎据此冻结护照判定日期。 / The UTC+8 date when reading the population data, the voting engine freezes the passport judgment date accordingly.
-    /// 该人口数据用于资格历史判定的 UTC+8 日期；本字段不是身份模块快照标识。 / The population data is used for the UTC+8 date of qualification history; this field is not the snapshot identification of the identity module.
-    pub eligibility_date: u32,
-}
-
-/// 护照日期变化对四级有效人口的影响。 / The impact of the change of passport date on the fourth-level effective population.
-#[derive(
-    Clone,
-    Copy,
-    Encode,
-    Decode,
-    DecodeWithMemTracking,
-    Eq,
-    PartialEq,
-    Debug,
-    TypeInfo,
-    MaxEncodedLen,
-)]
-#[repr(u8)]
-pub enum PopulationTransitionKind {
-    /// 护照从本日开始生效，满足其他身份条件时加入四级人口。 / The passport will take effect from today, and you can join the fourth-level population when you meet other identity conditions.
-    Activate = 0,
-    /// 护照有效期已于前一日结束，满足同一身份 revision 时退出四级人口。 / The validity period of the passport has expired on the previous day, and the fourth-level population will be withdrawn when the same identity revision is met.
-    Deactivate = 1,
-}
-
-/// 单个永久 CID 的日期人口转换项。 / Date population conversion of a single permanent CID.
-///
-/// 只保存 CID、身份 revision 和转换种类；账户、姓名、居住地和身份全文继续从 / Only save CID, identity revision and conversion type; the full text of the account, name, place of residence and identity continues from
-/// `identity` 唯一真源读取，不在日期队列重复保存。 / `identity` is the only true source read, and it is not saved repeatedly in the date queue.
-#[derive(
-    Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen,
-)]
-pub struct PopulationTransition {
-    pub cid_number: CidNumberBound,
-    pub eligibility_revision: u64,
-    pub transition_kind: PopulationTransitionKind,
-}
-
-/// 四级人口维护发现的不可恢复不变量错误。 / Unrecoverable invariant errors found in the fourth-level population maintenance.
-///
-/// 一旦写入故障状态，人口读取和身份人口变更全部 fail-closed；本模块不提供管理员 / Once the write fails, the population reading and identity population changes are all fail-closed; this module does not provide administrators.
-/// 清除入口，防止绕过链上人口真源。 / Clear the entrance to prevent bypassing the true source of population on the chain.
-#[derive(
-    Clone,
-    Copy,
-    Encode,
-    Decode,
-    DecodeWithMemTracking,
-    Eq,
-    PartialEq,
-    Debug,
-    TypeInfo,
-    MaxEncodedLen,
-)]
-#[repr(u8)]
-pub enum PopulationFault {
-    DateMovedBackwards = 0,
-    InvalidReadyDate = 1,
-    CounterOverflow = 2,
-    CounterUnderflow = 3,
-    MissingTransition = 4,
 }
 
 /// 单个账户的一段不可变投票资格历史。 / An immummable voting qualification history of a single account.
@@ -636,6 +572,15 @@ pub trait OnVotingIdentityRegisteredWeight {
 
 impl OnVotingIdentityRegisteredWeight for () {}
 
+/// 身份写入成功后的 CID 通知。订阅方自行处理派生数据。
+pub trait OnIdentityChanged {
+    fn changed(cid: &CidNumberBound);
+}
+
+impl OnIdentityChanged for () {
+    fn changed(_: &CidNumberBound) {}
+}
+
 pub trait CitizenIdentityProvider<AccountId> {
     /// 读取经过 CID 状态和 CID↔账户双向绑定校验的完整公民主体。 / Read the complete citizen subject that has been verified by CID status and CID↔ account two-way binding.
     fn citizen_subject(who: &AccountId) -> Option<CitizenSubject<AccountId>>;
@@ -649,12 +594,12 @@ pub trait CitizenIdentityProvider<AccountId> {
         who: &AccountId,
         scope: &PopulationScope,
     ) -> Option<CitizenSubject<AccountId>>;
-    /// 只在四级人口已经完整推进到当前 UTC+8 日期时返回数据。 / The data will only be returned when the fourth-level population has fully advanced to the current UTC+8 date.
-    fn population_data(scope: &PopulationScope) -> Option<PopulationData>;
     /// 按投票引擎冻结的人口数据返回完整投票公民主体。 / Return to the full voting citizen subject according to the population data frozen by the voting engine.
     fn voting_subject_at(
         who: &AccountId,
-        population_data: &PopulationData,
+        scope: &PopulationScope,
+        date: u32,
+        revision: u64,
     ) -> Option<CitizenSubject<AccountId>>;
 }
 
@@ -677,13 +622,11 @@ impl<AccountId> CitizenIdentityProvider<AccountId> for () {
         None
     }
 
-    fn population_data(_scope: &PopulationScope) -> Option<PopulationData> {
-        None
-    }
-
     fn voting_subject_at(
         _who: &AccountId,
-        _population_data: &PopulationData,
+        _scope: &PopulationScope,
+        _date: u32,
+        _revision: u64,
     ) -> Option<CitizenSubject<AccountId>> {
         None
     }
@@ -693,7 +636,7 @@ impl<AccountId> CitizenIdentityProvider<AccountId> for () {
 pub mod pallet {
     use super::*;
     use crate::weights::WeightInfo;
-    use frame_support::{pallet_prelude::*, Blake2_128Concat};
+    use frame_support::{pallet_prelude::*, traits::UnixTime, Blake2_128Concat};
     use frame_system::pallet_prelude::*;
 
     /// 创世链直接采用当前存储结构，不保留历史迁移或兼容分支。 / Genesis Chain directly adopts the current storage structure and does not retain historical migration or compatible branches.
@@ -724,16 +667,7 @@ pub mod pallet {
         /// 链上时间源(pallet-timestamp),用于投票时校验护照有效期窗口。 / The on-chain time source (pallet-timestamp) is used to check the passport validity window when voting.
         type TimeProvider: frame_support::traits::UnixTime;
 
-        /// 单个区块最多推进的自然日数量；空日期同样受此上限保护。 / The maximum number of natural days promoted by a single block; empty dates are also protected by this upper limit.
-        #[pallet::constant]
-        type MaxPopulationDaysPerBlock: Get<u32>;
-
-        /// 单个区块最多处理的护照生效或到期转换项数量。 / The maximum number of passport conversions in effect or expiration processed in a single block.
-        #[pallet::constant]
-        type MaxPopulationTransitionsPerBlock: Get<u32>;
-
-        /// 人口日期维护在单个区块内可使用的独立最大权重。 / Population date maintenance is the independent maximum weight that can be used in a single block.
-        type MaxPopulationMaintenanceWeightPerBlock: Get<frame_support::weights::Weight>;
+        type OnIdentityChanged: crate::OnIdentityChanged;
 
         type WeightInfo: crate::weights::WeightInfo;
     }
@@ -813,56 +747,6 @@ pub mod pallet {
     /// 且是定长单值,避免为了拿一个数字去做全表前缀扫描。 / And it is a fixed-length single value to avoid scanning the prefix of the whole table in order to take a number.
     #[pallet::storage]
     pub type CidCount<T> = StorageValue<_, u64, ValueQuery>;
-
-    #[pallet::storage]
-    pub type CountryVotingCount<T> = StorageValue<_, u64, ValueQuery>;
-
-    #[pallet::storage]
-    pub type ProvinceVotingCount<T: Config> =
-        StorageMap<_, Blake2_128Concat, AreaCodeBound, u64, ValueQuery>;
-
-    #[pallet::storage]
-    pub type CityVotingCount<T: Config> =
-        StorageMap<_, Blake2_128Concat, (AreaCodeBound, AreaCodeBound), u64, ValueQuery>;
-
-    #[pallet::storage]
-    pub type TownVotingCount<T: Config> = StorageMap<
-        _,
-        Blake2_128Concat,
-        (AreaCodeBound, AreaCodeBound, AreaCodeBound),
-        u64,
-        ValueQuery,
-    >;
-
-    /// 四级人口计数已经完整推进至的 UTC+8 日期；`0` 表示尚未初始化。 / The fourth-level population count has been fully advanced to the date of UTC+8; `0` means that it has not been initialized.
-    #[pallet::storage]
-    pub type PopulationReadyDate<T> = StorageValue<_, u32, ValueQuery>;
-
-    /// 指定日期已经登记的转换项数量，同时作为该日期下一个顺序号。 / Specify the number of conversion items that have been registered on the date, and use it as the next sequence number on that date.
-    #[pallet::storage]
-    pub type PopulationTransitionCountByDate<T> =
-        StorageMap<_, Blake2_128Concat, u32, u64, ValueQuery>;
-
-    /// 指定日期尚未处理的第一个转换项顺序号。 / Specify the sequence number of the first conversion item that has not been processed on the specified date.
-    #[pallet::storage]
-    pub type PopulationTransitionCursorByDate<T> =
-        StorageMap<_, Blake2_128Concat, u32, u64, ValueQuery>;
-
-    /// `(UTC+8 日期, 日期内顺序号)` 到人口转换项。 / `(UTC+8 date, sequence number within the date)` to the population conversion item.
-    #[pallet::storage]
-    pub type PopulationTransitions<T> = StorageDoubleMap<
-        _,
-        Blake2_128Concat,
-        u32,
-        Blake2_128Concat,
-        u64,
-        PopulationTransition,
-        OptionQuery,
-    >;
-
-    /// 人口维护故障；存在时身份人口变更和新人口快照均永久 fail-closed。 / Population maintenance failure; identity population changes and new population snapshots are permanently fail-closed when they exist.
-    #[pallet::storage]
-    pub type PopulationMaintenanceFault<T> = StorageValue<_, PopulationFault, OptionQuery>;
 
     /// 全局身份资格修订号。每次投票身份写入严格递增，用于冻结同区块交易顺序。 / Global identity qualification revision number. Each voting identity is written in strict increment, which is used to freeze the transaction order of the same block.
     #[pallet::storage]
@@ -997,17 +881,12 @@ pub mod pallet {
             cid_number: CidNumberBound,
 
         },
-        /// 四级人口已经完整推进至该 UTC+8 日期。 / The fourth-level population has been fully advanced to the UTC+8 date.
-        PopulationDateReady { eligibility_date: u32 },
-        /// 日期推进发现计数或日期不变量损坏，人口读取随即 fail-closed。 / Date advancement finds that the count or date invariant is damaged, and the population reading is immediately fail-closed.
-        PopulationMaintenanceFaulted {
-            eligibility_date: u32,
-            fault: PopulationFault,
-        },
+        #[codec(index = 11)]
         CidBackupsBound {
             cid_number: CidNumberBound,
 
         },
+        #[codec(index = 12)]
         RealNameIdentityRegistered {
             cid_number: CidNumberBound,
             registrar_cid_number: CidNumberBound,
@@ -1067,20 +946,15 @@ pub mod pallet {
         EligibilityRevisionOverflow,
         /// 单个永久 CID 的身份历史版本数达到 u64 上限。 / The number of identity history versions of a single permanent CID reaches the u64 upper limit.
         EligibilityVersionOverflow,
-        /// 四级人口尚未完整推进到当前 UTC+8 日期。 / The fourth-level population has not been fully advanced to the current UTC+8 date.
-        PopulationDataNotReady,
-        /// 四级人口维护已经进入故障状态。 / The fourth-level population maintenance has entered a malfunctioning state.
-        PopulationMaintenanceFaulted,
-        /// 指定日期的转换项顺序号达到 u64 上限。 / The conversion item sequence number of the specified date reaches the u64 upper limit.
-        PopulationTransitionOverflow,
-        /// 四级人口计数加法溢出。 / The fourth-level population count addition overflows.
-        PopulationCounterOverflow,
-        /// 四级人口计数减法下溢，说明人口不变量已经损坏。 / The four-level population count subtraction method overflows, indicating that the population invariant has been damaged.
-        PopulationCounterUnderflow,
+        #[codec(index = 38)]
         BackupAccountsAlreadyBound,
+        #[codec(index = 39)]
         RealNameIdentityAlreadyRegistered,
+        #[codec(index = 40)]
         InvalidArchiveCommitment,
+        #[codec(index = 41)]
         CandidateIdentityAlreadyExists,
+        #[codec(index = 42)]
         CandidateIdentityNotFound,
     }
 
@@ -1097,14 +971,13 @@ pub mod pallet {
             }
         }
 
-        /// Timestamp inherent 已在 `on_idle` 前写入；人口日期只在剩余权重内有界推进。 / Timestamp inherent has been written before `on_idle`; the population date is only bounded within the remaining weight.
+        /// 清理已退役的绑定键和过期授权。
         fn on_idle(
             _n: BlockNumberFor<T>,
             remaining_weight: frame_support::weights::Weight,
         ) -> frame_support::weights::Weight {
             let retired = Self::clear_retired_binding_keys(remaining_weight);
-            let pruned = retired.saturating_add(Self::prune_consumed_rebind_proofs(remaining_weight.saturating_sub(retired)));
-            pruned.saturating_add(Self::process_population_maintenance(remaining_weight.saturating_sub(pruned)))
+            retired.saturating_add(Self::prune_consumed_rebind_proofs(remaining_weight.saturating_sub(retired)))
         }
     }
 
@@ -1160,7 +1033,7 @@ pub mod pallet {
             Self::ensure_current_account_id_binding(&payload.cid_number, &payload.account_id)?;
 
             let identity = Self::identity_from_payload(&payload);
-            Self::replace_voting_identity(payload.cid_number.clone(), identity, None)?;
+            Self::replace_voting_identity(payload.cid_number.clone(), identity)?;
             if record.registrar_cid_number.as_slice() == SELF_OCCUPY_REGISTRAR {
                 record.registrar_cid_number = actor_cid_number.clone();
                 CidRegistry::<T>::insert(&payload.cid_number, record);
@@ -1233,7 +1106,7 @@ pub mod pallet {
             // 与投票身份首次登记同权,触发一次性公民认证发行;已有投票身份的升级不再触发。 / It has the same right as the first registration of voting status, which triggers the issuance of one-time citizen authentication; the upgrade of already voting status will no longer be triggered.
             let is_first_onchain_identity = old.is_none();
             let identity = Self::identity_from_payload(&payload.voting);
-            Self::replace_voting_identity(payload.voting.cid_number.clone(), identity, old)?;
+            Self::replace_voting_identity(payload.voting.cid_number.clone(), identity)?;
             if record.registrar_cid_number.as_slice() == SELF_OCCUPY_REGISTRAR {
                 record.registrar_cid_number = actor_cid_number.clone();
                 CidRegistry::<T>::insert(&payload.voting.cid_number, record);
@@ -1246,16 +1119,7 @@ pub mod pallet {
             }
             CandidateIdentityByCid::<T>::insert(
                 &payload.voting.cid_number,
-                CandidateIdentity {
-                    birth_province_code: payload.birth_province_code,
-                    birth_city_code: payload.birth_city_code,
-                    birth_town_code: payload.birth_town_code,
-                    family_name: payload.family_name,
-                    given_name: payload.given_name,
-                    citizen_sex: payload.citizen_sex,
-                    birth_date: payload.birth_date,
-                    updated_at: frame_system::Pallet::<T>::block_number(),
-                },
+                Self::candidate_from_payload(&payload, frame_system::Pallet::<T>::block_number()),
             );
             if is_first_onchain_identity {
                 Self::record_city_registration(&actor_cid_number);
@@ -1307,10 +1171,9 @@ pub mod pallet {
             Self::cid_for_registrar(&payload.cid_number, &actor_cid_number, false)?;
             Self::ensure_current_account_id_binding(&payload.cid_number, &payload.account_id)?;
 
-            let old = VotingIdentityByCid::<T>::get(&payload.cid_number)
-                .ok_or(Error::<T>::VotingIdentityNotFound)?;
+            ensure!(VotingIdentityByCid::<T>::contains_key(&payload.cid_number), Error::<T>::VotingIdentityNotFound);
             let identity = Self::identity_from_payload(&payload);
-            Self::replace_voting_identity(payload.cid_number.clone(), identity, Some(old))?;
+            Self::replace_voting_identity(payload.cid_number.clone(), identity)?;
             Self::deposit_event(Event::<T>::VotingIdentityUpdated {
                 account_id: payload.account_id,
                 cid_number: payload.cid_number,
@@ -1363,10 +1226,9 @@ pub mod pallet {
 
             Self::ensure_candidate_locked_immutable(&payload.voting.cid_number, &payload)?;
 
-            let old = VotingIdentityByCid::<T>::get(&payload.voting.cid_number)
-                .ok_or(Error::<T>::VotingIdentityNotFound)?;
+            ensure!(VotingIdentityByCid::<T>::contains_key(&payload.voting.cid_number), Error::<T>::VotingIdentityNotFound);
             let identity = Self::identity_from_payload(&payload.voting);
-            Self::replace_voting_identity(payload.voting.cid_number.clone(), identity, Some(old))?;
+            Self::replace_voting_identity(payload.voting.cid_number.clone(), identity)?;
             CandidateIdentityByCid::<T>::insert(
                 &payload.voting.cid_number,
                 CandidateIdentity {
@@ -1415,7 +1277,7 @@ pub mod pallet {
             let mut revoked = old.clone();
             revoked.citizen_status = CitizenStatus::Revoked;
             revoked.updated_at = frame_system::Pallet::<T>::block_number();
-            Self::replace_voting_identity(cid_number.clone(), revoked, Some(old))?;
+            Self::replace_voting_identity(cid_number.clone(), revoked)?;
             CandidateIdentityByCid::<T>::remove(&cid_number);
             Self::tombstone_cid_record(&cid_number);
             Self::deposit_event(Event::<T>::CitizenIdentityRevoked {
@@ -1534,7 +1396,9 @@ pub mod pallet {
         ) -> DispatchResult {
             let registrar = ensure_signed(origin)?;
             let accounts = Self::rebind_accounts(&cid_number, slot, &new_account_id)?;
-            let record = Self::cid_for_registrar(&cid_number, &actor_cid_number, false)?;
+            ensure!(accounts.iter().all(Option::is_some), Error::<T>::CidAccountIdBindingMismatch);
+            // 换绑按经办岗位和现有辖区核验，原登记归属不参与授权。
+            let record = CidRegistry::<T>::get(&cid_number).ok_or(Error::<T>::CidNotOccupied)?;
             Self::ensure_registrar_maintenance(&registrar, &actor_cid_number, &actor_role_code, &cid_number, &record, 7)?;
             let payload = CidRebindAuthorization {
                 genesis_hash: frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()),
@@ -1864,7 +1728,7 @@ pub mod pallet {
                     let mut revoked = old.clone();
                     revoked.citizen_status = CitizenStatus::Revoked;
                     revoked.updated_at = frame_system::Pallet::<T>::block_number();
-                    Self::replace_voting_identity(cid_number.clone(), revoked, Some(old))?;
+                    Self::replace_voting_identity(cid_number.clone(), revoked)?;
                     CandidateIdentityByCid::<T>::remove(cid_number);
                 }
             }
@@ -2302,6 +2166,57 @@ pub mod pallet {
             }
         }
 
+        fn candidate_from_payload(
+            payload: &CandidateIdentityPayload<T::AccountId>,
+            updated_at: BlockNumberFor<T>,
+        ) -> CandidateIdentity<BlockNumberFor<T>> {
+            CandidateIdentity {
+                birth_province_code: payload.birth_province_code.clone(),
+                birth_city_code: payload.birth_city_code.clone(),
+                birth_town_code: payload.birth_town_code.clone(),
+                family_name: payload.family_name.clone(),
+                given_name: payload.given_name.clone(),
+                citizen_sex: payload.citizen_sex,
+                birth_date: payload.birth_date,
+                updated_at,
+            }
+        }
+
+        /// Runtime 迁移专用。仅为已有三账户绑定的匿名公民建立首份竞选身份。
+        /// 调用方在同一存储事务内处理核准清单，普通签名入口仍走现有登记流程。
+        pub fn migrate_candidate_identity(
+            registrar: &CidNumberBound,
+            payload: &CandidateIdentityPayload<T::AccountId>,
+            updated_at: BlockNumberFor<T>,
+        ) -> DispatchResult {
+            Self::ensure_valid_candidate_payload(payload)?;
+            let cid = &payload.voting.cid_number;
+            let mut record = Self::cid_for_registrar(cid, registrar, true)?;
+            ensure!(record.revoked_at.is_none(), Error::<T>::CidAlreadyRevoked);
+            ensure!(
+                record.registrar_cid_number.as_slice() == SELF_OCCUPY_REGISTRAR,
+                Error::<T>::UnauthorizedRegistrar
+            );
+            ensure!(
+                VotingEligibilityVersionCount::<T>::get(cid) == 0,
+                Error::<T>::IdentityVersionMismatch
+            );
+            ensure!(
+                Self::binding_accounts(cid)
+                    .is_some_and(|[main, _, _]| main == payload.voting.account_id),
+                Error::<T>::CidAccountIdBindingMismatch
+            );
+
+            let mut voting = Self::identity_from_payload(&payload.voting);
+            voting.updated_at = updated_at;
+            ensure!(Self::identity_counts_as_voter(&voting), "竞选身份迁移只接收正常身份");
+            Self::replace_voting_identity(cid.clone(), voting)?;
+            CandidateIdentityByCid::<T>::insert(cid, Self::candidate_from_payload(payload, updated_at));
+            record.registrar_cid_number = registrar.clone();
+            CidRegistry::<T>::insert(cid, record);
+            Ok(())
+        }
+
         /// 身份状态基础校验；人口分母还必须同时满足护照日期、CID 和账户绑定规则。 / Basic verification of identity status; the population denominator must also meet the passport date, CID and account binding rules at the same time.
         fn identity_counts_as_voter(identity: &VotingIdentity<BlockNumberFor<T>>) -> bool {
             identity.citizen_status == CitizenStatus::Normal
@@ -2338,25 +2253,6 @@ pub mod pallet {
                 _ => 31,
             };
             day <= days_in_month
-        }
-
-        /// 返回严格公历日期的下一自然日；`99991231` 没有可表示后继日。 / Return to the next natural day of the strict Gregorian date; `99991231` has no successor day to represent.
-        pub fn next_calendar_date(date: u32) -> Option<u32> {
-            if !Self::is_plausible_yyyymmdd(date) || date == 99_991_231 {
-                return None;
-            }
-            let year = date / 10_000;
-            let month = (date / 100) % 100;
-            let candidate = if Self::is_plausible_yyyymmdd(date.saturating_add(1)) {
-                date.saturating_add(1)
-            } else if month == 12 {
-                year.checked_add(1)?.checked_mul(10_000)?.checked_add(101)?
-            } else {
-                year.checked_mul(10_000)?
-                    .checked_add(month.checked_add(1)?.checked_mul(100)?)?
-                    .checked_add(1)?
-            };
-            Self::is_plausible_yyyymmdd(candidate).then_some(candidate)
         }
 
         /// 由出生日期(YYYYMMDD)与链上当前日期(UTC+8)计算周岁。 / The first year is calculated by the date of birth (YYYYMMDD) and the current date on the chain (UTC+8).
@@ -2399,7 +2295,7 @@ pub mod pallet {
         /// 护照有效期窗口校验:valid_from ≤ 今日 ≤ valid_until。 / Passport validity window verification: valid_from ≤ today ≤ valid_until.
         /// 过期或未生效的护照不能投票;时间戳缺失时按不可投票处理。 / Expired or ineffective passports cannot be voted; if the time stamp is missing, it will be treated as non-voting.
         fn passport_window_valid(identity: &VotingIdentity<BlockNumberFor<T>>) -> bool {
-            let today = Self::current_date_int();
+            let today = crate::utc_date(T::TimeProvider::now().as_secs()).unwrap_or_default();
             Self::passport_window_valid_on(identity, today)
         }
 
@@ -2412,21 +2308,6 @@ pub mod pallet {
                 && date <= identity.passport_valid_until
         }
 
-        /// 身份人口变更只能在四级人口已经完整推进至当前日期且没有故障时执行。 / The change of identity population can only be carried out when the fourth-level population has been fully advanced to the current date and there is no failure.
-        fn ensure_population_ready() -> Result<u32, DispatchError> {
-            ensure!(
-                PopulationMaintenanceFault::<T>::get().is_none(),
-                Error::<T>::PopulationMaintenanceFaulted
-            );
-            let current_date = Self::current_date_int();
-            ensure!(current_date != 0, Error::<T>::PopulationDataNotReady);
-            ensure!(
-                PopulationReadyDate::<T>::get() == current_date,
-                Error::<T>::PopulationDataNotReady
-            );
-            Ok(current_date)
-        }
-
         /// 当前永久 CID 与账户必须形成唯一双向闭环。 / The current permanent CID and the account must form a unique two-way closed loop.
         fn cid_account_id_binding_complete(cid_number: &CidNumberBound) -> bool {
             AccountIdByCid::<T>::get(cid_number).is_some_and(|account| {
@@ -2434,58 +2315,24 @@ pub mod pallet {
             })
         }
 
-        /// 身份是否属于指定日期的四级有效人口。 / Whether the identity belongs to the fourth-level effective population on the specified date.
-        fn identity_eligible_on(identity: &VotingIdentity<BlockNumberFor<T>>, date: u32) -> bool {
-            Self::identity_counts_as_voter(identity)
-                && Self::passport_window_valid_on(identity, date)
-        }
-
         fn replace_voting_identity(
             cid_number: CidNumberBound,
             next: VotingIdentity<BlockNumberFor<T>>,
-            old: Option<VotingIdentity<BlockNumberFor<T>>>,
-        ) -> DispatchResult {
-            let ready_date = Self::ensure_population_ready()?;
-            frame_support::storage::with_transaction(|| {
-                match Self::do_replace_voting_identity(cid_number, next, old, ready_date) {
-                    Ok(()) => frame_support::storage::TransactionOutcome::Commit(Ok(())),
-                    Err(err) => frame_support::storage::TransactionOutcome::Rollback(Err(err)),
-                }
-            })
-        }
-
-        fn do_replace_voting_identity(
-            cid_number: CidNumberBound,
-            next: VotingIdentity<BlockNumberFor<T>>,
-            old: Option<VotingIdentity<BlockNumberFor<T>>>,
-            ready_date: u32,
         ) -> DispatchResult {
             let revision = NextEligibilityRevision::<T>::get()
                 .checked_add(1)
                 .ok_or(Error::<T>::EligibilityRevisionOverflow)?;
             let version_count = VotingEligibilityVersionCount::<T>::get(&cid_number);
-            if let Some(old_identity) = old {
-                if Self::identity_eligible_on(&old_identity, ready_date) {
-                    Self::decrement_scope_counts(&old_identity)?;
-                }
-                if version_count > 0 {
-                    VotingEligibilityVersions::<T>::mutate(
-                        &cid_number,
-                        version_count.saturating_sub(1),
-                        |version| {
-                            if let Some(version) = version {
-                                version.valid_until_revision = Some(revision);
-                            }
-                        },
-                    );
-                }
-            }
-            if Self::identity_eligible_on(&next, ready_date) {
-                Self::increment_scope_counts(&next)?;
-            }
             let next_version_count = version_count
                 .checked_add(1)
                 .ok_or(Error::<T>::EligibilityVersionOverflow)?;
+            if let Some(previous) = version_count.checked_sub(1) {
+                VotingEligibilityVersions::<T>::mutate(&cid_number, previous, |version| {
+                    if let Some(version) = version {
+                        version.valid_until_revision = Some(revision);
+                    }
+                });
+            }
             VotingEligibilityVersions::<T>::insert(
                 &cid_number,
                 version_count,
@@ -2498,266 +2345,27 @@ pub mod pallet {
             VotingEligibilityVersionCount::<T>::insert(&cid_number, next_version_count);
             NextEligibilityRevision::<T>::put(revision);
             VotingIdentityByCid::<T>::insert(&cid_number, &next);
-            Self::schedule_identity_transitions(&cid_number, &next, revision, ready_date)?;
+            T::OnIdentityChanged::changed(&cid_number);
             Ok(())
         }
 
-        fn schedule_identity_transitions(
-            cid_number: &CidNumberBound,
-            identity: &VotingIdentity<BlockNumberFor<T>>,
-            revision: u64,
-            ready_date: u32,
-        ) -> DispatchResult {
-            if identity.citizen_status != CitizenStatus::Normal {
-                return Ok(());
+        /// 按存储顺序枚举已有投票身份，供投票模块初始化派生统计。
+        pub fn next_voting_cid(after: Option<&CidNumberBound>) -> Option<CidNumberBound> {
+            match after {
+                Some(cid) => VotingIdentityByCid::<T>::iter_keys_from_key(cid).next(),
+                None => VotingIdentityByCid::<T>::iter_keys().next(),
             }
-            if identity.passport_valid_from > ready_date {
-                Self::append_population_transition(
-                    identity.passport_valid_from,
-                    PopulationTransition {
-                        cid_number: cid_number.clone(),
-                        eligibility_revision: revision,
-                        transition_kind: PopulationTransitionKind::Activate,
-                    },
-                )?;
-            }
-            if let Some(deactivate_date) = Self::next_calendar_date(identity.passport_valid_until) {
-                if deactivate_date > ready_date {
-                    Self::append_population_transition(
-                        deactivate_date,
-                        PopulationTransition {
-                            cid_number: cid_number.clone(),
-                            eligibility_revision: revision,
-                            transition_kind: PopulationTransitionKind::Deactivate,
-                        },
-                    )?;
-                }
-            }
-            Ok(())
         }
 
-        fn append_population_transition(
-            date: u32,
-            transition: PopulationTransition,
-        ) -> DispatchResult {
-            let index = PopulationTransitionCountByDate::<T>::get(date);
-            let next = index
-                .checked_add(1)
-                .ok_or(Error::<T>::PopulationTransitionOverflow)?;
-            PopulationTransitions::<T>::insert(date, index, transition);
-            PopulationTransitionCountByDate::<T>::insert(date, next);
-            Ok(())
-        }
-
-        fn increment_scope_counts(identity: &VotingIdentity<BlockNumberFor<T>>) -> DispatchResult {
-            Self::write_adjusted_scope_counts(identity, true).map_err(|fault| match fault {
-                PopulationFault::CounterOverflow => Error::<T>::PopulationCounterOverflow.into(),
-                _ => Error::<T>::PopulationCounterUnderflow.into(),
-            })
-        }
-
-        fn decrement_scope_counts(identity: &VotingIdentity<BlockNumberFor<T>>) -> DispatchResult {
-            Self::write_adjusted_scope_counts(identity, false).map_err(|fault| match fault {
-                PopulationFault::CounterUnderflow => Error::<T>::PopulationCounterUnderflow.into(),
-                _ => Error::<T>::PopulationCounterOverflow.into(),
-            })
-        }
-
-        /// 先读取并验证四级结果，再一次性写入，避免中途溢出留下部分更新。 / Read and verify the results of Level 4 first, and then write them all at once to avoid overflowing and leaving some updates in the middle.
-        fn write_adjusted_scope_counts(
-            identity: &VotingIdentity<BlockNumberFor<T>>,
-            increment: bool,
-        ) -> Result<(), PopulationFault> {
-            let province_key = identity.residence_province_code.clone();
-            let city_key = (
-                identity.residence_province_code.clone(),
-                identity.residence_city_code.clone(),
-            );
-            let town_key = (
-                identity.residence_province_code.clone(),
-                identity.residence_city_code.clone(),
-                identity.residence_town_code.clone(),
-            );
-            let adjust = |value: u64| {
-                if increment {
-                    value.checked_add(1).ok_or(PopulationFault::CounterOverflow)
-                } else {
-                    value
-                        .checked_sub(1)
-                        .ok_or(PopulationFault::CounterUnderflow)
-                }
-            };
-            let country = adjust(CountryVotingCount::<T>::get())?;
-            let province = adjust(ProvinceVotingCount::<T>::get(&province_key))?;
-            let city = adjust(CityVotingCount::<T>::get(&city_key))?;
-            let town = adjust(TownVotingCount::<T>::get(&town_key))?;
-            CountryVotingCount::<T>::put(country);
-            ProvinceVotingCount::<T>::insert(province_key, province);
-            CityVotingCount::<T>::insert(city_key, city);
-            TownVotingCount::<T>::insert(town_key, town);
-            Ok(())
-        }
-
-        fn current_identity_revision(cid_number: &CidNumberBound) -> Option<u64> {
-            let count = VotingEligibilityVersionCount::<T>::get(cid_number);
-            if count == 0 {
+        /// 返回有效身份及其竞选登记事实，交由投票模块判断统计口径。
+        pub fn voting_fact(cid: &CidNumberBound) -> Option<(VotingIdentity<BlockNumberFor<T>>, bool)> {
+            if !CidRegistry::<T>::get(cid).is_some_and(|record| record.status == CidRecordStatus::Active)
+                || !Self::cid_account_id_binding_complete(cid)
+            {
                 return None;
             }
-            VotingEligibilityVersions::<T>::get(cid_number, count.checked_sub(1)?)
-                .map(|version| version.valid_from_revision)
-        }
-
-        fn process_population_transition(
-            date: u32,
-            transition: &PopulationTransition,
-        ) -> Result<(), PopulationFault> {
-            if Self::current_identity_revision(&transition.cid_number)
-                != Some(transition.eligibility_revision)
-            {
-                // 身份已更新或吊销，旧任务自然失效。 / The identity has been updated or revoked, and the old task will naturally be invalidated.
-                return Ok(());
-            }
-            let identity = VotingIdentityByCid::<T>::get(&transition.cid_number)
-                .ok_or(PopulationFault::MissingTransition)?;
-            let active_cid = CidRegistry::<T>::get(&transition.cid_number)
-                .is_some_and(|record| record.status == CidRecordStatus::Active);
-            if !active_cid || !Self::cid_account_id_binding_complete(&transition.cid_number) {
-                return Err(PopulationFault::MissingTransition);
-            }
-            match transition.transition_kind {
-                PopulationTransitionKind::Activate => {
-                    if identity.citizen_status == CitizenStatus::Normal
-                        && identity.passport_valid_from == date
-                        && Self::passport_window_valid_on(&identity, date)
-                    {
-                        Self::write_adjusted_scope_counts(&identity, true)?;
-                    }
-                }
-                PopulationTransitionKind::Deactivate => {
-                    if identity.citizen_status == CitizenStatus::Normal
-                        && Self::next_calendar_date(identity.passport_valid_until) == Some(date)
-                    {
-                        Self::write_adjusted_scope_counts(&identity, false)?;
-                    }
-                }
-            }
-            Ok(())
-        }
-
-        fn record_population_fault(date: u32, fault: PopulationFault) {
-            if PopulationMaintenanceFault::<T>::get().is_none() {
-                PopulationMaintenanceFault::<T>::put(fault);
-                Self::deposit_event(Event::<T>::PopulationMaintenanceFaulted {
-                    eligibility_date: date,
-                    fault,
-                });
-            }
-        }
-
-        /// 在当块剩余权重和独立预算内推进四级人口日期。 / Promote the fourth-level population date within the remaining weight and independent budget.
-        pub fn process_population_maintenance(
-            remaining_weight: frame_support::weights::Weight,
-        ) -> frame_support::weights::Weight {
-            let configured = T::MaxPopulationMaintenanceWeightPerBlock::get();
-            let max_weight = frame_support::weights::Weight::from_parts(
-                remaining_weight.ref_time().min(configured.ref_time()),
-                remaining_weight.proof_size().min(configured.proof_size()),
-            );
-            let base_weight = T::WeightInfo::population_maintenance_base();
-            if base_weight.any_gt(max_weight) {
-                return frame_support::weights::Weight::zero();
-            }
-            let mut used = base_weight;
-            if PopulationMaintenanceFault::<T>::get().is_some() {
-                return used;
-            }
-            let current_date = Self::current_date_int();
-            if current_date == 0 {
-                return used;
-            }
-
-            let mut ready_date = PopulationReadyDate::<T>::get();
-            if ready_date == 0 {
-                let initialize_weight = T::WeightInfo::initialize_population_date();
-                if used.saturating_add(initialize_weight).any_gt(max_weight) {
-                    return used;
-                }
-                PopulationReadyDate::<T>::put(current_date);
-                Self::deposit_event(Event::<T>::PopulationDateReady {
-                    eligibility_date: current_date,
-                });
-                return used.saturating_add(initialize_weight);
-            }
-            if !Self::is_plausible_yyyymmdd(ready_date) {
-                Self::record_population_fault(ready_date, PopulationFault::InvalidReadyDate);
-                return used;
-            }
-            if ready_date > current_date {
-                Self::record_population_fault(current_date, PopulationFault::DateMovedBackwards);
-                return used;
-            }
-
-            let max_days = T::MaxPopulationDaysPerBlock::get();
-            let max_transitions = T::MaxPopulationTransitionsPerBlock::get();
-            let mut processed_days = 0u32;
-            let mut processed_transitions = 0u32;
-            let mut last_completed_date = None;
-
-            'dates: while ready_date < current_date && processed_days < max_days {
-                let Some(date) = Self::next_calendar_date(ready_date) else {
-                    Self::record_population_fault(ready_date, PopulationFault::InvalidReadyDate);
-                    break;
-                };
-                let day_weight = T::WeightInfo::advance_population_day();
-                if used.saturating_add(day_weight).any_gt(max_weight) {
-                    break;
-                }
-                used = used.saturating_add(day_weight);
-
-                let transition_count = PopulationTransitionCountByDate::<T>::get(date);
-                let mut cursor = PopulationTransitionCursorByDate::<T>::get(date);
-                if cursor > transition_count {
-                    Self::record_population_fault(date, PopulationFault::MissingTransition);
-                    break;
-                }
-                while cursor < transition_count {
-                    if processed_transitions >= max_transitions {
-                        break 'dates;
-                    }
-                    let transition_weight = T::WeightInfo::process_population_transition();
-                    if used.saturating_add(transition_weight).any_gt(max_weight) {
-                        break 'dates;
-                    }
-                    let Some(transition) = PopulationTransitions::<T>::get(date, cursor) else {
-                        Self::record_population_fault(date, PopulationFault::MissingTransition);
-                        return used;
-                    };
-                    if let Err(fault) = Self::process_population_transition(date, &transition) {
-                        Self::record_population_fault(date, fault);
-                        return used.saturating_add(transition_weight);
-                    }
-                    PopulationTransitions::<T>::remove(date, cursor);
-                    cursor = cursor.saturating_add(1);
-                    PopulationTransitionCursorByDate::<T>::insert(date, cursor);
-                    processed_transitions = processed_transitions.saturating_add(1);
-                    used = used.saturating_add(transition_weight);
-                }
-                if cursor < transition_count {
-                    break;
-                }
-
-                PopulationTransitionCountByDate::<T>::remove(date);
-                PopulationTransitionCursorByDate::<T>::remove(date);
-                PopulationReadyDate::<T>::put(date);
-                ready_date = date;
-                processed_days = processed_days.saturating_add(1);
-                last_completed_date = Some(date);
-            }
-
-            if let Some(eligibility_date) = last_completed_date {
-                Self::deposit_event(Event::<T>::PopulationDateReady { eligibility_date });
-            }
-            used
+            let identity = VotingIdentityByCid::<T>::get(cid)?;
+            Some((identity, CandidateIdentityByCid::<T>::contains_key(cid)))
         }
 
         fn scope_matches(
@@ -2774,17 +2382,6 @@ pub mod pallet {
                     &identity.residence_province_code == p
                         && &identity.residence_city_code == c
                         && &identity.residence_town_code == t
-                }
-            }
-        }
-
-        pub fn population_count_for_scope(scope: &PopulationScope) -> u64 {
-            match scope {
-                PopulationScope::Country => CountryVotingCount::<T>::get(),
-                PopulationScope::Province(p) => ProvinceVotingCount::<T>::get(p.clone()),
-                PopulationScope::City(p, c) => CityVotingCount::<T>::get((p.clone(), c.clone())),
-                PopulationScope::Town(p, c, t) => {
-                    TownVotingCount::<T>::get((p.clone(), c.clone(), t.clone()))
                 }
             }
         }
@@ -2924,26 +2521,6 @@ pub mod pallet {
                 && CandidateIdentityByCid::<T>::contains_key(cid)
         }
 
-        /// 返回投票引擎生成提案快照所需的同源人口数据。 / Return to the same-source population data required by the voting engine to generate a snapshot of the proposal.
-        ///
-        /// 本函数只读取 identity 自有的四级人口计数、资格 revision 和日期， / This function reads only the four levels of population counts, qualification revision, and date owned by identity,
-        /// 不创建、保存或释放任何投票快照。 / Do not create, save or release any voting snapshots.
-        pub fn governance_population_data(scope: &PopulationScope) -> Option<PopulationData> {
-            if PopulationMaintenanceFault::<T>::get().is_some() {
-                return None;
-            }
-            let current_date = Self::current_date_int();
-            if current_date == 0 || PopulationReadyDate::<T>::get() != current_date {
-                return None;
-            }
-            Some(PopulationData {
-                scope: scope.clone(),
-                eligible_total: Self::population_count_for_scope(scope),
-                eligibility_revision: NextEligibilityRevision::<T>::get(),
-                eligibility_date: current_date,
-            })
-        }
-
         /// 按快照 revision 二分定位永久 CID 当时的身份版本。 / According to the snapshot revision, locate the identity version of the permanent CID at that time.
         fn identity_at_revision(
             cid_number: &CidNumberBound,
@@ -2979,16 +2556,17 @@ pub mod pallet {
         }
 
         /// 使用 identity 自有历史验证账户在投票引擎快照时点是否具备资格。 / Use identity to verify whether the account is qualified at the time of the voting engine snapshot.
-        pub fn voting_subject_at_population_data(
+        pub fn voting_subject_at_snapshot(
             who: &T::AccountId,
-            population_data: &PopulationData,
+            scope: &PopulationScope,
+            date: u32,
+            revision: u64,
         ) -> Option<CitizenSubject<T::AccountId>> {
             let cid_number = Self::cid_for_signer(who)?;
-            let identity =
-                Self::identity_at_revision(&cid_number, population_data.eligibility_revision)?;
+            let identity = Self::identity_at_revision(&cid_number, revision)?;
             (Self::identity_counts_as_voter(&identity)
-                && Self::passport_window_valid_on(&identity, population_data.eligibility_date)
-                && Self::scope_matches(&identity, &population_data.scope))
+                && Self::passport_window_valid_on(&identity, date)
+                && Self::scope_matches(&identity, scope))
             .then(|| CitizenSubject {
                 cid_number,
                 account_id: who.clone(),
@@ -3024,15 +2602,13 @@ pub mod pallet {
             CandidateIdentityByCid::<T>::contains_key(&subject.cid_number).then_some(subject)
         }
 
-        fn population_data(scope: &PopulationScope) -> Option<PopulationData> {
-            Self::governance_population_data(scope)
-        }
-
         fn voting_subject_at(
             who: &T::AccountId,
-            population_data: &PopulationData,
+            scope: &PopulationScope,
+            date: u32,
+            revision: u64,
         ) -> Option<CitizenSubject<T::AccountId>> {
-            Self::voting_subject_at_population_data(who, population_data)
+            Self::voting_subject_at_snapshot(who, scope, date, revision)
         }
     }
 }

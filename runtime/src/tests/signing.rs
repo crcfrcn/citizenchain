@@ -719,7 +719,6 @@ mod pq_runtime {
         ext.execute_with(|| {
             System::set_block_number(1);
             pallet_timestamp::Pallet::<Runtime>::set_timestamp(1_782_950_400_000);
-            identity::PopulationReadyDate::<Runtime>::put(20260702);
         });
         ext
     }

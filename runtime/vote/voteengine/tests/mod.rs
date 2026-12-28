@@ -143,6 +143,7 @@ impl Config for Test {
     type MaxExecutionRetryDeadlinesPerBlock = ConstU32<4>;
     type MaxPendingRetryExpirationsPerBlock = ConstU32<2>;
     type CitizenIdentityReader = FixtureIdentity;
+    type PopulationProvider = ();
     type JointVoteResultCallback = ();
     type InternalVoteResultCallback = Callback;
     type InternalVoteProvider = ();

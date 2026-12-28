@@ -5630,10 +5630,8 @@ pub(crate) mod authorization {
             {
                 return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 已归属其他注册局"));
             }
-            CitizenOperation::RebindWallet
-                if registered_by != own_registry =>
-            {
-                return Err(api_error(StatusCode::FORBIDDEN, 1003, "该 CID 已归属其他注册局"));
+            CitizenOperation::RebindWallet if snapshot.backups.is_none() => {
+                return Err(api_error(StatusCode::CONFLICT, 1005, "主账户和两个副账户须全部绑定后才能更换"));
             }
             CitizenOperation::RevokeIdentity if registered_by != own_registry => {
                 return Err(api_error(StatusCode::FORBIDDEN, 1003, "只有归属注册局可以吊销该 CID"));

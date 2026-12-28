@@ -372,7 +372,7 @@ export function LoginView<Admin = never, Personal = never>({
           scannerTitle={pendingQrLogin ? '签名响应' : '登录用户'}
           scannerHint={
             pendingQrLogin
-              ? '扫描公民钱包生成的签名响应二维码'
+              ? '先用公民钱包扫描页面上的定向登录二维码并签名，再扫回钱包生成的签名响应'
               : '扫描身份CID号绑定的钱包账户码'
           }
           primaryActionText={pendingQrLogin ? '重新扫描账户码' : undefined}

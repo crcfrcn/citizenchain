@@ -1304,6 +1304,7 @@ function CitizenDetailContent({
   const boundAccounts: [string | null, string | null, string | null] = bindingReady
     ? [binding.accountId ?? null, binding.backups?.[0] ?? null, binding.backups?.[1] ?? null]
     : [null, null, null];
+  const canRebindWallet = canWrite && boundAccounts.every(Boolean) && !busy;
   const ownedByRegistry = binding?.registrarCidNumber === auth.institutionCidNumber;
   const firstFederalRegistration = bindingReady && binding.registrarCidNumber === 'SELF'
     && auth.institutionCode === 'FRG' && !binding.realNameIdentity && !binding.votingIdentity && !binding.candidateIdentity;
@@ -1513,7 +1514,7 @@ function CitizenDetailContent({
   };
 
   const rebindWallet = async (slot: BindingSlot, newAddress: string) => {
-    if (!canEditDetails || !ownedByRegistry || !bindingReady || !boundAccounts[slot] || busy || !newAddress) return;
+    if (!canRebindWallet || !newAddress) return;
     setRebinding(true);
     try {
       // 段1:发起换绑,返回给新钱包的域签名 QR。 / Paragraph 1: Initiate a rebinding and return the domain signature QR to the new wallet.
@@ -1645,8 +1646,8 @@ function CitizenDetailContent({
             {([0, 1, 2] as const).map(slot => <Descriptions.Item key={slot} label={slot === 0 ? '主账户' : '副账户'}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', height: 20 }}>
                 <div style={{ flex: 1, minWidth: 0 }}><DetailValue value={boundAccounts[slot] ? encodeCc58(boundAccounts[slot]) : undefined} /></div>
-                {canEditDetails && <Button type="link" style={textAction} aria-busy={rebinding} aria-label={`更换${bindingLabel(slot)}`}
-                  disabled={!ownedByRegistry || !bindingReady || !boundAccounts[slot] || busy}
+                {canWrite && <Button type="link" style={textAction} aria-busy={rebinding} aria-label={`更换${bindingLabel(slot)}`}
+                  disabled={!canRebindWallet}
                   onClick={() => { setRebindAddress(''); setRebindSlot(slot); }}>更换</Button>}
               </div>
             </Descriptions.Item>)}
@@ -1803,7 +1804,7 @@ function CitizenDetailContent({
         onCancel={() => { setRebindSlot(null); setRebindAddress(''); setRebindScanOpen(false); }}
         okText="确认更换"
         cancelText="取消"
-        okButtonProps={{ disabled: rebindSlot === null || !bindingReady || !boundAccounts[rebindSlot] || busy || !rebindAddress.trim() }}
+        okButtonProps={{ disabled: rebindSlot === null || !canRebindWallet || !rebindAddress.trim() }}
         onOk={() => {
           if (rebindSlot === null) return;
           // 目标位置由所点击行固定，后续签名与提交不再允许另选位置。 / The clicked row fixes the slot for signing and submission.

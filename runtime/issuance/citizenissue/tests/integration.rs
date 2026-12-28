@@ -68,9 +68,6 @@ impl pallet_balances::Config for Test {
 
 parameter_types! {
     pub const MaxCitizenSignatureLength: u32 = 64;
-    pub const MaxPopulationDaysPerBlock: u32 = 366;
-    pub const MaxPopulationTransitionsPerBlock: u32 = 2_048;
-    pub MaxPopulationMaintenanceWeightPerBlock: frame_support::weights::Weight = frame_support::weights::Weight::MAX;
 }
 
 /// 集成测试只验证模块衔接，授权与签名规则在 runtime 配置单测覆盖。 / The integrated test only verifies the module connection, and the authorization and signature rules are overwritten in the runtime configuration of the single test.
@@ -192,9 +189,7 @@ impl identity::Config for Test {
     type BenchmarkHelper = TestCitizenIdentityBenchmarkHelper;
     type OnVotingIdentityRegistered = CitizenIssue;
     type TimeProvider = FixedTime;
-    type MaxPopulationDaysPerBlock = MaxPopulationDaysPerBlock;
-    type MaxPopulationTransitionsPerBlock = MaxPopulationTransitionsPerBlock;
-    type MaxPopulationMaintenanceWeightPerBlock = MaxPopulationMaintenanceWeightPerBlock;
+    type OnIdentityChanged = ();
     type WeightInfo = ();
 }
 
@@ -211,7 +206,6 @@ fn new_test_ext() -> sp_io::TestExternalities {
     let mut ext = sp_io::TestExternalities::new(storage);
     ext.execute_with(|| {
         System::set_block_number(10);
-        identity::PopulationReadyDate::<Test>::put(20260702);
     });
     ext
 }

@@ -377,7 +377,7 @@ fn legacy_cid_binds_both_backups_in_one_transaction() {
 }
 
 #[test]
-fn main_only_cid_allows_main_rebind_but_not_backup_or_dual_rebind() {
+fn main_only_cid_allows_self_main_rebind_but_rejects_registrar_and_dual_rebind() {
     let bytes = citizen_cid_number("bind-main-only");
     let number = cid(&bytes);
     new_test_ext_with_cid_bindings(vec![(number.clone(), 1, registrar_cid_number())])
@@ -398,17 +398,16 @@ fn main_only_cid_allows_main_rebind_but_not_backup_or_dual_rebind() {
             assert_ok!(Identity::self_rebind_cid_account_id(
                 RuntimeOrigin::signed(2), number.clone(), CidSlot::Main, rebind_expires_at(), proof,
             ));
-            assert_eq!(Identity::person_account(&number), Some(2));
             assert!(CidByAccountId::<Test>::get(1).is_none());
 
             let expires = rebind_expires_at();
-            assert_ok!(Identity::registrar_rebind_cid(
+            assert_noop!(Identity::registrar_rebind_cid(
                 RuntimeOrigin::signed(100), registrar_cid_number(), registrar_role_code(),
                 number.clone(), CidSlot::Main, 3, expires,
                 rebind_signature(3, &bytes, 2, 3, expires),
-            ));
-            assert_eq!(Identity::person_account(&number), Some(3));
-            assert!(CidByAccountId::<Test>::get(2).is_none());
+            ), Error::<Test>::CidAccountIdBindingMismatch);
+            assert_eq!(Identity::person_account(&number), Some(2));
+            assert!(CidByAccountId::<Test>::get(3).is_none());
             assert!(BackupAccountsByCid::<Test>::get(&number).is_none());
         });
 }
@@ -530,12 +529,10 @@ fn unused_unexpired_signature_checks_current_wallets_after_swap_back() {
 }
 
 #[test]
-fn registrar_rebind_cid_moves_binding_to_new_account_id() {
+fn registrar_rebind_cid_moves_self_occupied_binding_to_new_account_id() {
     new_test_ext().execute_with(|| {
-        // 注册局占号绑账户 1（匿名），随后由有权限注册局直接换绑到账户 2； / The registry takes over the number to bind account 1 (anonymous), and then the authorized registry directly binds it to account 2;
-        // 本入口只要求注册局鉴权与新账户签名，不要求当前账户签名。 / This entrance only requires the authentication of the registry and the signature of the new account, and does not require the signature of the current account.
-        occupy_tag_as("adm1", 1);
         let cid_bytes = citizen_cid_number("adm1");
+        assert_ok!(self_occupy(RuntimeOrigin::signed(1), cid(&cid_bytes)));
         let expires_at = rebind_expires_at();
         assert_ok!(Identity::registrar_rebind_cid(
             RuntimeOrigin::signed(100),

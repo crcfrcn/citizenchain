@@ -3,6 +3,59 @@
 use super::*;
 
 #[test]
+fn population_updates_at_utc_midnight_and_after_identity_changes() {
+    use crate::population::PopulationFact;
+    use frame_support::weights::Weight;
+
+    new_test_ext().execute_with(|| {
+        let cid = candidate(1).cid_number;
+        let fact = PopulationFact {
+            province: b"43".to_vec().try_into().unwrap(),
+            city: b"4301".to_vec().try_into().unwrap(),
+            town: b"4301001".to_vec().try_into().unwrap(),
+            valid_from: 20260703,
+            valid_until: 20260703,
+            candidate: true,
+        };
+        let scope = PopulationScope::Town(fact.province.clone(), fact.city.clone(), fact.town.clone());
+        POPULATION_TIME.with(|time| time.set(1_783_036_799));
+        POPULATION_FACTS.with(|facts| facts.borrow_mut().push((cid.clone(), fact.clone())));
+        assert!(CitizenVote::population_counts(&scope).is_none());
+        CitizenVote::maintain_population(Weight::MAX);
+        assert_eq!(CitizenVote::population_counts(&scope).unwrap().voters, 0);
+
+        POPULATION_TIME.with(|time| time.set(1_783_036_800));
+        assert!(CitizenVote::population_counts(&scope).is_none());
+        CitizenVote::maintain_population(Weight::zero());
+        assert!(CitizenVote::population_counts(&scope).is_none());
+        CitizenVote::maintain_population(Weight::MAX);
+        let counts = CitizenVote::population_counts(&scope).unwrap();
+        assert_eq!((counts.voters, counts.candidates), (1, 1));
+
+        POPULATION_TIME.with(|time| time.set(1_783_123_200));
+        CitizenVote::maintain_population(Weight::MAX);
+        let counts = CitizenVote::population_counts(&scope).unwrap();
+        assert_eq!((counts.voters, counts.candidates), (0, 0));
+
+        POPULATION_FACTS.with(|facts| {
+            facts.borrow_mut()[0].1.valid_until = 20260705;
+        });
+        CitizenVote::note_identity_changed(&cid);
+        CitizenVote::maintain_population(Weight::MAX);
+        let counts = CitizenVote::population_counts(&scope).unwrap();
+        assert_eq!((counts.voters, counts.candidates), (1, 1));
+
+        POPULATION_FACTS.with(|facts| facts.borrow_mut().clear());
+        CitizenVote::note_identity_changed(&cid);
+        assert!(CitizenVote::population_counts(&scope).is_none());
+        CitizenVote::maintain_population(Weight::MAX);
+        let counts = CitizenVote::population_counts(&scope).unwrap();
+        assert_eq!((counts.voters, counts.candidates), (0, 0));
+        assert!(crate::PopulationTransitions::<Test>::iter_keys().next().is_none());
+    });
+}
+
+#[test]
 fn popular_election_uses_population_snapshot_and_generates_result() {
     new_test_ext().execute_with(|| {
         let candidates = vec![candidate(11), candidate(12)];

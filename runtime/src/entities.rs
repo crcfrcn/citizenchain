@@ -729,6 +729,38 @@ impl voteengine::InstitutionRoleProvider<AccountId> for RuntimeInstitutionRolePr
     }
 }
 
+pub struct RuntimeIdentityChange;
+
+impl identity::OnIdentityChanged for RuntimeIdentityChange {
+    fn changed(cid: &identity::CidNumberBound) {
+        crate::CitizenVote::note_identity_changed(cid);
+    }
+}
+
+impl citizenvote::population::PopulationIdentity for RuntimeIdentityChange {
+    fn next(after: Option<&voteengine::types::CidNumber>) -> Option<voteengine::types::CidNumber> {
+        crate::Identity::next_voting_cid(after)
+    }
+
+    fn fact(cid: &voteengine::types::CidNumber) -> Option<citizenvote::population::PopulationFact> {
+        let (identity, candidate) = crate::Identity::voting_fact(cid)?;
+        (identity.citizen_status == identity::CitizenStatus::Normal).then_some(
+            citizenvote::population::PopulationFact {
+                province: identity.residence_province_code,
+                city: identity.residence_city_code,
+                town: identity.residence_town_code,
+                valid_from: identity.passport_valid_from,
+                valid_until: identity.passport_valid_until,
+                candidate,
+            },
+        )
+    }
+
+    fn snapshot_anchor() -> u64 {
+        identity::NextEligibilityRevision::<Runtime>::get()
+    }
+}
+
 pub struct RuntimeCitizenIdentityReader;
 
 impl voteengine::CitizenIdentityReader<AccountId> for RuntimeCitizenIdentityReader {
@@ -768,34 +800,27 @@ impl voteengine::CitizenIdentityReader<AccountId> for RuntimeCitizenIdentityRead
         >>::candidate_subject(who, scope)
     }
 
-    fn population_data(scope: &identity::PopulationScope) -> Option<identity::PopulationData> {
-        <identity::Pallet<Runtime> as identity::CitizenIdentityProvider<AccountId>>::population_data(
-            scope,
-        )
-    }
-
     fn voting_subject_at(
         who: &AccountId,
-        population_data: &identity::PopulationData,
+        population_data: &voteengine::PopulationData,
     ) -> Option<identity::CitizenSubject<AccountId>> {
-        <identity::Pallet<Runtime> as identity::CitizenIdentityProvider<
-            AccountId,
-        >>::voting_subject_at(who, population_data)
+        <identity::Pallet<Runtime> as identity::CitizenIdentityProvider<AccountId>>::voting_subject_at(
+            who, &population_data.scope, population_data.eligibility_date, population_data.eligibility_revision,
+        )
     }
 
     #[cfg(feature = "runtime-benchmarks")]
     fn benchmark_seed_identity(who: &AccountId, scope: &identity::PopulationScope) {
         use identity::{
             AccountIdByCid, CandidateIdentity, CandidateIdentityByCid, CidByAccountId, CidRecord,
-            CidRecordStatus, CitizenStatus, CountryVotingCount, NextEligibilityRevision,
-            PopulationReadyDate, VotingEligibilityVersion, VotingEligibilityVersionCount,
+            CidRecordStatus, CitizenStatus, NextEligibilityRevision,
+            VotingEligibilityVersion, VotingEligibilityVersionCount,
             VotingEligibilityVersions, VotingIdentity, VotingIdentityByCid,
         };
 
         // identity 按 timestamp 校验护照窗口；benchmark externalities 的 / Identity check passport window by timestamp; benchmark externalities's
         // 创世时间为 0，先推进到稳定的 2027 年时间点。 / The creation time is 0, and it will advance to a stable time point of 2027.
         pallet_timestamp::Pallet::<Runtime>::set_timestamp(1_800_000_000_000);
-        PopulationReadyDate::<Runtime>::put(identity::Pallet::<Runtime>::current_date_int());
         let now = frame_system::Pallet::<Runtime>::block_number();
         // 每个 benchmark 账户必须得到不同的公民 CID；固定哈希长度不会超过协议边界。 / Each benchmark account must receive a different citizen CID; the fixed hash length will not exceed the agreement boundary.
         let cid_number: identity::CidNumberBound = CidByAccountId::<Runtime>::get(who)
@@ -892,17 +917,7 @@ impl voteengine::CitizenIdentityReader<AccountId> for RuntimeCitizenIdentityRead
                 updated_at: now,
             },
         );
-        match scope {
-            identity::PopulationScope::Country => CountryVotingCount::<Runtime>::put(1),
-            identity::PopulationScope::Province(province) => {
-                identity::ProvinceVotingCount::<Runtime>::insert(province, 1)
-            }
-            identity::PopulationScope::City(province, city) => {
-                identity::CityVotingCount::<Runtime>::insert((province, city), 1)
-            }
-            identity::PopulationScope::Town(province, city, town) => {
-                identity::TownVotingCount::<Runtime>::insert((province, city, town), 1)
-            }
-        }
+        crate::CitizenVote::note_identity_changed(&cid_number);
+        crate::CitizenVote::maintain_population(frame_support::weights::Weight::MAX);
     }
 }

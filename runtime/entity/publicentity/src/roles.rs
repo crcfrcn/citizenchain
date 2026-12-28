@@ -260,7 +260,7 @@ impl<T: Config> Pallet<T> {
     ///
     /// `term_required = false`：创世期一律不设任期，任期规则由运行期业务模块逐个规范。 / `term_required = false`: There is no term of office during the creation period, and the term of office rules are standardized one by one by the operating period business module.
     /// 幂等：岗位已存在且形状一致时只补权限，不改写。 / Idempotent: if the role already exists with the same shape, supplement its permissions without overwriting it.
-    pub(super) fn store_vacant_genesis_role(
+    pub fn store_vacant_genesis_role(
         cid_number: &CidNumberOf<T>,
         spec: entitybase::roles::RoleSpec,
     ) -> DispatchResult {

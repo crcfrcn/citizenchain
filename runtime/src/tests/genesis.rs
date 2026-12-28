@@ -1070,12 +1070,12 @@ mod system {
         let max = <Runtime as frame_system::Config>::BlockWeights::get().max_block;
         let vote = <Runtime as voteengine::Config>::MaxExecutionWeightPerBlock::get();
         let legal = <Runtime as legislation::Config>::ActivationWeightBudget::get();
-        let identity = <Runtime as identity::Config>::MaxPopulationMaintenanceWeightPerBlock::get();
+        let population = crate::CitizenVote::population_budget();
         let square =
             frame_support::weights::Weight::from_parts(max.ref_time() / 32, max.proof_size() / 32);
         assert!(!vote
             .saturating_add(legal)
-            .saturating_add(identity)
+            .saturating_add(population)
             .saturating_add(square)
             .any_gt(max));
     }

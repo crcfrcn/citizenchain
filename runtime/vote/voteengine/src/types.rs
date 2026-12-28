@@ -11,6 +11,15 @@ use frame_support::{
 };
 use scale_info::TypeInfo;
 
+/// 冻结提案时的人数、身份记录边界和资格日期。
+#[derive(Clone, Encode, Decode, DecodeWithMemTracking, Eq, PartialEq, Debug, TypeInfo, MaxEncodedLen)]
+pub struct PopulationData {
+    pub scope: identity::PopulationScope,
+    pub eligible_total: u64,
+    pub eligibility_revision: u64,
+    pub eligibility_date: u32,
+}
+
 pub const PROPOSAL_KIND_INTERNAL: u8 = 0;
 pub const PROPOSAL_KIND_JOINT: u8 = 1;
 /// 立法投票 pallet 的提案类型(立法与宪法协议)。立法机构专属:单院/两院内部表决 + 特别案强制公投。 / The type of proposal of legislative voting pallet (legislation and constitutional agreement). Exclusive to the legislature: internal voting of one house/two houses + compulsory referendum on special cases.
@@ -66,7 +75,7 @@ pub struct CitizenReferendumTicket<AccountId> {
     Clone, Debug, PartialEq, Eq, Encode, Decode, DecodeWithMemTracking, TypeInfo, MaxEncodedLen,
 )]
 pub struct ProposalPopulationSnapshot<BlockNumber> {
-    pub population_data: identity::PopulationData,
+    pub population_data: PopulationData,
     pub created_at: BlockNumber,
 }
 

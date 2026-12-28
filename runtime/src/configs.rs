@@ -158,6 +158,7 @@ impl frame_system::Config for Runtime {
     type MaxConsumers = frame_support::traits::ConstU32<16>;
     type SingleBlockMigrations = (
         crate::migrations::StartAssignmentIndexes,
+        crate::migrations::RetireIdentityPopulation,
         crate::migrations::MoveVoteEngineStorage,
         crate::migrations::StartInstitutionCleanupMigration,
         crate::migrations::MoveOffbankStorage,
@@ -174,6 +175,9 @@ impl frame_system::Config for Runtime {
         crate::migrations::MoveGrandpaKeys,
         crate::migrations::MoveAccountKeys,
         crate::migrations::CrossChainFinality,
+        crate::migrations::ReplaceCitizenWallets,
+        crate::migrations::InstallCandidateIdentities,
+        crate::migrations::InstallAppointments,
         crate::migrations::TransferMinerFunds,
     );
 }
@@ -401,10 +405,7 @@ impl identity::Config for Runtime {
     type BenchmarkHelper = RuntimeCitizenIdentityBenchmarkHelper;
     type OnVotingIdentityRegistered = CitizenIssue;
     type TimeProvider = crate::Timestamp;
-    type MaxPopulationDaysPerBlock = ConstU32<366>;
-    type MaxPopulationTransitionsPerBlock = ConstU32<2_048>;
-    type MaxPopulationMaintenanceWeightPerBlock =
-        identity::PopulationMaintenanceWeightFraction<Runtime, 8>;
+    type OnIdentityChanged = RuntimeIdentityChange;
     type WeightInfo = identity::weights::SubstrateWeight<Runtime>;
 }
 
@@ -581,6 +582,7 @@ impl voteengine::Config for Runtime {
     type MaxCleanupActivationsPerBlock = ConstU32<64>;
     type CleanupKeysPerStep = ConstU32<256>;
     type CitizenIdentityReader = RuntimeCitizenIdentityReader;
+    type PopulationProvider = crate::CitizenVote;
     type JointVoteResultCallback = RuntimeJointVoteResultCallback;
     type InternalVoteResultCallback = (
         (
@@ -628,6 +630,7 @@ impl citizenvote::Config for Runtime {
     // 互选选民来自 VotePlan 指定岗位的有效任职快照，不从 admins 推导。 / The valid job snapshots of the alternate voters from the designated positions of VotePlan are not derived from admins.
     type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
     type WeightInfo = citizenvote::weights::SubstrateWeight<Runtime>;
+    type PopulationIdentity = RuntimeIdentityChange;
 }
 
 impl legislatevote::Config for Runtime {

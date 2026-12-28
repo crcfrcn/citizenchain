@@ -383,8 +383,16 @@ mod providers {
 
     use crate::types::InstitutionCode;
 
-    /// 公民身份只读接口。投票引擎只能读链上公民身份模块的资格和人口数， / Citizenship read-only interface. The voting engine can only read the qualifications and population of the citizenship module on the chain.
-    /// 不再接收注册局链下签发的人口快照或投票凭证。 / No longer receive population snapshots or voting vouchers issued under the registry chain.
+    /// 投票引擎读取公民投票模块维护的人数。
+    pub trait PopulationProvider {
+        fn population_data(scope: &crate::PopulationScope) -> Option<crate::PopulationData>;
+    }
+
+    impl PopulationProvider for () {
+        fn population_data(_: &crate::PopulationScope) -> Option<crate::PopulationData> { None }
+    }
+
+    /// 按身份事实核验当前和冻结资格。
     pub trait CitizenIdentityReader<AccountId> {
         /// 从当前签名钱包读取有效、双向一致的人员 CID，包括公民与居民。 / Read valid, two-way consistent personnel CID from the current signature wallet, including citizens and residents.
         fn person_cid(_who: &AccountId) -> Option<crate::types::CidNumber> {
@@ -415,18 +423,10 @@ mod providers {
             scope: &identity::PopulationScope,
         ) -> Option<identity::CitizenSubject<AccountId>>;
 
-        /// 读取投票引擎生成快照所需的四级人口数据；日期未完整推进时必须返回 `None`。 / Read the fourth-level population data required by the voting engine to generate snapshots; `None` must be returned when the date is not fully advanced.
-        /// 身份模块不得创建、保存或绑定任何投票快照。 / The identity module shall not create, save or bind any voting snapshots.
-        fn population_data(
-            scope: &identity::PopulationScope) -> Option<identity::PopulationData> {
-            let _ = scope;
-            None
-        }
-
         /// 按投票引擎冻结的人口数据验证账户在建案时是否具备投票资格。 / According to the population data frozen by the voting engine, verify whether the account is qualified to vote at the time of building the case.
         fn voting_subject_at(
             _who: &AccountId,
-            _population_data: &identity::PopulationData,
+            _population_data: &crate::PopulationData,
         ) -> Option<identity::CitizenSubject<AccountId>> {
             None
         }

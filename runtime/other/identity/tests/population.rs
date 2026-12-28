@@ -1,4 +1,4 @@
-//! 验证身份登记的人口范围计数、注册局达标顺序及主体资格。 / Verify the population scope of identity registration, the order of registration and the qualification of the main body.
+//! 验证身份写入、注册局达标顺序和当前及历史资格查询。
 
 use super::*;
 
@@ -132,7 +132,7 @@ fn city_registration_uses_the_next_national_rank_and_qualifies_once() {
 }
 
 #[test]
-fn register_voting_identity_stores_identity_and_counts_scope() {
+fn register_voting_identity_stores_identity_and_scope() {
     new_test_ext().execute_with(|| {
         // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("0001");
@@ -158,8 +158,6 @@ fn register_voting_identity_stores_identity_and_counts_scope() {
             CidByAccountId::<Test>::get(1),
             Some(cid(&citizen_cid_number("0001")))
         );
-        assert_eq!(CountryVotingCount::<Test>::get(), 1);
-        assert_eq!(ProvinceVotingCount::<Test>::get(code(b"43")), 1);
         assert!(Identity::voting_subject(&1, &town_scope()).is_some());
     });
 }
@@ -260,7 +258,7 @@ fn candidate_identity_requires_family_name_and_given_name_separately() {
 }
 
 #[test]
-fn revoke_identity_marks_status_and_removes_effective_population() {
+fn revoke_identity_marks_status_and_disables_eligibility() {
     new_test_ext().execute_with(|| {
         // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("REVOKE");
@@ -291,7 +289,6 @@ fn revoke_identity_marks_status_and_removes_effective_population() {
             AccountIdByCid::<Test>::get(cid(&citizen_cid_number("REVOKE"))),
             Some(1)
         );
-        assert_eq!(CountryVotingCount::<Test>::get(), 0);
         assert!(Identity::voting_subject(&1, &town_scope()).is_none());
 
         let cid_number = cid(&citizen_cid_number("REVOKE"));
@@ -316,41 +313,11 @@ fn revoke_identity_marks_status_and_removes_effective_population() {
             Identity::binding_accounts(&cid_number),
             wallets_before
         );
-        assert_eq!(CountryVotingCount::<Test>::get(), 0);
     });
 }
 
 #[test]
-fn population_data_reads_current_scope_count() {
-    new_test_ext().execute_with(|| {
-        // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
-        occupy_tag("0001");
-
-        assert_ok!(Identity::register_voting_identity(
-            RuntimeOrigin::signed(100),
-            registrar_cid_number(),
-            registrar_role_code(),
-            voting_payload(1, &citizen_cid_number("0001")),
-            identity_version(&citizen_cid_number("0001")),
-            identity_expires_at(),
-            valid_signature(),
-        ));
-
-        let population_data = Identity::governance_population_data(&town_scope())
-            .expect("current population should be ready");
-        assert_eq!(population_data.eligible_total, 1);
-        assert_eq!(population_data.eligibility_revision, 1);
-        assert_eq!(population_data.eligibility_date, 20260702);
-        let voter_subject =
-            Identity::voting_subject_at_population_data(&1, &population_data)
-                .expect("snapshot eligibility should return the complete citizen subject");
-        assert_eq!(voter_subject.cid_number, citizen_cid_number("0001"));
-        assert_eq!(voter_subject.account_id, 1);
-    });
-}
-
-#[test]
-fn population_data_revision_freezes_membership_before_identity_update() {
+fn frozen_eligibility_preserves_membership_before_identity_update() {
     new_test_ext().execute_with(|| {
         occupy_tag("SNAPSHOT-OLD");
         assert_ok!(Identity::register_voting_identity(
@@ -363,11 +330,10 @@ fn population_data_revision_freezes_membership_before_identity_update() {
             valid_signature(),
         ));
 
-        let old_population_data = Identity::governance_population_data(&town_scope())
-            .expect("old population should be ready");
-        assert_eq!(old_population_data.eligible_total, 1);
+        let date = crate::utc_date(test_time_secs()).unwrap();
+        let anchor = NextEligibilityRevision::<Test>::get();
         assert!(
-            Identity::voting_subject_at_population_data(&1, &old_population_data).is_some()
+            Identity::voting_subject_at_snapshot(&1, &town_scope(), date, anchor).is_some()
         );
 
         // 同一账户迁往另一乡镇后，旧提案仍按创建时身份判断；新提案使用新身份。 / After the same account is moved to another township, the old proposal is still judged according to the identity at the time of creation; the new proposal uses the new identity.
@@ -384,19 +350,17 @@ fn population_data_revision_freezes_membership_before_identity_update() {
         ));
 
         assert!(
-            Identity::voting_subject_at_population_data(&1, &old_population_data).is_some()
+            Identity::voting_subject_at_snapshot(&1, &town_scope(), date, anchor).is_some()
         );
-        let new_population_data = Identity::governance_population_data(&town_scope())
-            .expect("new population should be ready");
-        assert_eq!(new_population_data.eligible_total, 0);
+        let updated = NextEligibilityRevision::<Test>::get();
         assert!(
-            Identity::voting_subject_at_population_data(&1, &new_population_data).is_none()
+            Identity::voting_subject_at_snapshot(&1, &town_scope(), date, updated).is_none()
         );
     });
 }
 
 #[test]
-fn expired_passport_cannot_vote_and_is_excluded_from_population() {
+fn expired_passport_cannot_vote() {
     new_test_ext().execute_with(|| {
         // 占号先行:身份写入前置。 / Occupy number first: identity is written in front.
         occupy_tag("EXPIRED");
@@ -415,7 +379,6 @@ fn expired_passport_cannot_vote_and_is_excluded_from_population() {
             valid_signature(),
         ));
 
-        assert_eq!(CountryVotingCount::<Test>::get(), 0);
         assert!(Identity::voting_subject(&1, &town_scope()).is_none());
         assert!(Identity::candidate_subject(&1, &town_scope()).is_none());
     });
@@ -441,180 +404,7 @@ fn not_yet_valid_passport_cannot_vote() {
             valid_signature(),
         ));
 
-        assert_eq!(CountryVotingCount::<Test>::get(), 0);
-        assert_eq!(PopulationTransitionCountByDate::<Test>::get(20300101), 1);
         assert!(Identity::voting_subject(&1, &town_scope()).is_none());
-    });
-}
-
-#[test]
-fn first_population_date_must_initialize_before_identity_write() {
-    new_test_ext().execute_with(|| {
-        PopulationReadyDate::<Test>::kill();
-        occupy_tag("BOOTSTRAP");
-        assert_noop!(
-            Identity::register_voting_identity(
-                RuntimeOrigin::signed(100),
-                registrar_cid_number(),
-                registrar_role_code(),
-                voting_payload(1, &citizen_cid_number("BOOTSTRAP")),
-                identity_version(&citizen_cid_number("BOOTSTRAP")),
-                identity_expires_at(),
-                valid_signature(),
-            ),
-            Error::<Test>::PopulationDataNotReady
-        );
-
-        Identity::on_idle(System::block_number(), frame_support::weights::Weight::MAX);
-        assert_eq!(PopulationReadyDate::<Test>::get(), 20260702);
-        assert_ok!(Identity::register_voting_identity(
-            RuntimeOrigin::signed(100),
-            registrar_cid_number(),
-            registrar_role_code(),
-            voting_payload(1, &citizen_cid_number("BOOTSTRAP")),
-            identity_version(&citizen_cid_number("BOOTSTRAP")),
-            identity_expires_at(),
-            valid_signature(),
-        ));
-    });
-}
-
-#[test]
-fn passport_activates_on_valid_from_and_deactivates_after_valid_until() {
-    new_test_ext().execute_with(|| {
-        occupy_tag("ONE-DAY");
-        let mut payload = voting_payload(1, &citizen_cid_number("ONE-DAY"));
-        payload.passport_valid_from = 20260703;
-        payload.passport_valid_until = 20260703;
-        assert_ok!(Identity::register_voting_identity(
-            RuntimeOrigin::signed(100),
-            registrar_cid_number(),
-            registrar_role_code(),
-            payload.clone(),
-            voting_version(&payload),
-            identity_expires_at(),
-            valid_signature(),
-        ));
-        assert_eq!(CountryVotingCount::<Test>::get(), 0);
-
-        set_day_offset(1);
-        assert!(Identity::governance_population_data(&PopulationScope::Country).is_none());
-        Identity::on_idle(System::block_number(), frame_support::weights::Weight::MAX);
-        assert_eq!(PopulationReadyDate::<Test>::get(), 20260703);
-        assert_eq!(CountryVotingCount::<Test>::get(), 1);
-        assert_eq!(
-            Identity::governance_population_data(&PopulationScope::Country)
-                .expect("activation date should be ready")
-                .eligibility_date,
-            20260703
-        );
-
-        set_day_offset(2);
-        Identity::on_idle(System::block_number(), frame_support::weights::Weight::MAX);
-        assert_eq!(PopulationReadyDate::<Test>::get(), 20260704);
-        assert_eq!(CountryVotingCount::<Test>::get(), 0);
-    });
-}
-
-#[test]
-fn population_transition_limit_hides_partial_day_and_blocks_identity_changes() {
-    new_test_ext().execute_with(|| {
-        for (account_id, tag) in [(1, "BATCH-1"), (2, "BATCH-2"), (3, "BATCH-3")] {
-            occupy_tag_as(tag, account_id);
-            let mut payload = voting_payload(account_id, &citizen_cid_number(tag));
-            payload.passport_valid_from = 20260703;
-            payload.passport_valid_until = 20300101;
-            assert_ok!(Identity::register_voting_identity(
-                RuntimeOrigin::signed(100),
-                registrar_cid_number(),
-                registrar_role_code(),
-                payload.clone(),
-                voting_version(&payload),
-                identity_expires_at(),
-                valid_signature(),
-            ));
-        }
-
-        set_day_offset(1);
-        Identity::on_idle(System::block_number(), frame_support::weights::Weight::MAX);
-        assert_eq!(PopulationReadyDate::<Test>::get(), 20260702);
-        assert_eq!(PopulationTransitionCursorByDate::<Test>::get(20260703), 2);
-        assert_eq!(CountryVotingCount::<Test>::get(), 2);
-        assert!(Identity::governance_population_data(&PopulationScope::Country).is_none());
-
-        let mut update = voting_payload(1, &citizen_cid_number("BATCH-1"));
-        update.passport_valid_from = 20260703;
-        update.passport_valid_until = 20310101;
-        assert_noop!(
-            Identity::update_voting_identity(
-                RuntimeOrigin::signed(100),
-                registrar_cid_number(),
-                registrar_role_code(),
-                update.clone(),
-                voting_version(&update),
-                identity_expires_at(),
-                valid_signature(),
-            ),
-            Error::<Test>::PopulationDataNotReady
-        );
-
-        Identity::on_idle(System::block_number(), frame_support::weights::Weight::MAX);
-        assert_eq!(PopulationReadyDate::<Test>::get(), 20260703);
-        assert_eq!(CountryVotingCount::<Test>::get(), 3);
-        assert!(Identity::governance_population_data(&PopulationScope::Country).is_some());
-    });
-}
-
-#[test]
-fn identity_update_invalidates_old_population_transitions_by_revision() {
-    new_test_ext().execute_with(|| {
-        occupy_tag("RESCHEDULE");
-        let mut first = voting_payload(1, &citizen_cid_number("RESCHEDULE"));
-        first.passport_valid_from = 20260703;
-        first.passport_valid_until = 20260703;
-        assert_ok!(Identity::register_voting_identity(
-            RuntimeOrigin::signed(100),
-            registrar_cid_number(),
-            registrar_role_code(),
-            first.clone(),
-            voting_version(&first),
-            identity_expires_at(),
-            valid_signature(),
-        ));
-
-        let mut replacement = voting_payload(1, &citizen_cid_number("RESCHEDULE"));
-        replacement.passport_valid_from = 20260704;
-        replacement.passport_valid_until = 20260705;
-        assert_ok!(Identity::update_voting_identity(
-            RuntimeOrigin::signed(100),
-            registrar_cid_number(),
-            registrar_role_code(),
-            replacement.clone(),
-            voting_version(&replacement),
-            identity_expires_at(),
-            valid_signature(),
-        ));
-
-        set_day_offset(1);
-        Identity::on_idle(System::block_number(), frame_support::weights::Weight::MAX);
-        assert_eq!(CountryVotingCount::<Test>::get(), 0);
-        set_day_offset(2);
-        Identity::on_idle(System::block_number(), frame_support::weights::Weight::MAX);
-        assert_eq!(PopulationReadyDate::<Test>::get(), 20260704);
-        assert_eq!(CountryVotingCount::<Test>::get(), 1);
-    });
-}
-
-#[test]
-fn population_faults_closed_when_chain_date_moves_backwards() {
-    new_test_ext().execute_with(|| {
-        set_day_offset(-1);
-        Identity::on_idle(System::block_number(), frame_support::weights::Weight::MAX);
-        assert_eq!(
-            PopulationMaintenanceFault::<Test>::get(),
-            Some(PopulationFault::DateMovedBackwards)
-        );
-        assert!(Identity::governance_population_data(&PopulationScope::Country).is_none());
     });
 }
 

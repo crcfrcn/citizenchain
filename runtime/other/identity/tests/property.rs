@@ -9,7 +9,7 @@ proptest! {
         let current=year*10000+month*100+day;
         prop_assume!(Identity::is_plausible_yyyymmdd(current));
         new_test_ext().execute_with(|| {
-            let next=Identity::next_calendar_date(current).expect("范围内日期有后继");
+            let next=crate::next_calendar_date(current).expect("范围内日期有后继");
             assert!(Identity::is_plausible_yyyymmdd(next));
             assert!(next>current);
             if day<28 {assert_eq!(next,current+1);}

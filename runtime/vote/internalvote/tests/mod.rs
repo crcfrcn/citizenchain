@@ -117,6 +117,7 @@ impl voteengine::Config for Test {
     type MaxExecutionRetryDeadlinesPerBlock = ConstU32<128>;
     type MaxPendingRetryExpirationsPerBlock = ConstU32<16>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
+    type PopulationProvider = TestCitizenIdentityReader;
     type JointVoteResultCallback = TestJointVoteResultCallback;
     type InternalVoteResultCallback = TestInternalVoteResultCallback;
     type InternalVoteProvider = TestInternalVoteProvider;
@@ -144,6 +145,7 @@ impl jointvote::Config for Test {
 impl citizenvote::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type MaxElectionCandidates = ConstU32<8>;
+    type PopulationIdentity = ();
     type InstitutionRoleProvider = TestInternalVoteProvider;
     type WeightInfo = ();
 }
@@ -383,14 +385,6 @@ impl voteengine::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReade
         (who == &nrc_admin(0)).then(|| test_citizen_subject(who))
     }
 
-    fn population_data(scope: &voteengine::PopulationScope) -> Option<voteengine::PopulationData> {
-        Some(voteengine::PopulationData {
-            scope: scope.clone(),
-            eligible_total: TEST_POPULATION_COUNT.with(|count| *count.borrow()),
-            eligibility_revision: 1,
-            eligibility_date: 20_000,
-        })
-    }
 
     fn voting_subject_at(
         who: &AccountId32,
@@ -908,4 +902,15 @@ fn seat_wallets(cid: &'static str) -> Vec<AccountId32> {
     let seats = entitybase::institution::fixed_institution_by_cid(cid.as_bytes())
         .expect("测试机构存在固定席位").expected_len;
     (0..seats as usize).map(|index| seat_wallet(cid, index)).collect()
+}
+
+impl voteengine::PopulationProvider for TestCitizenIdentityReader {
+    fn population_data(scope: &voteengine::PopulationScope) -> Option<voteengine::PopulationData> {
+        Some(voteengine::PopulationData {
+            scope: scope.clone(),
+            eligible_total: TEST_POPULATION_COUNT.with(|count| *count.borrow()),
+            eligibility_revision: 1,
+            eligibility_date: 20_000,
+        })
+    }
 }

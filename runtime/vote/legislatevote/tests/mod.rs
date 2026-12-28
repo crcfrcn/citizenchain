@@ -205,14 +205,6 @@ impl voteengine::CitizenIdentityReader<AccountId32> for TestCitizenIdentityReade
         Some(test_citizen_subject(who))
     }
 
-    fn population_data(scope: &voteengine::PopulationScope) -> Option<voteengine::PopulationData> {
-        Some(voteengine::PopulationData {
-            scope: scope.clone(),
-            eligible_total: 100,
-            eligibility_revision: 1,
-            eligibility_date: 20_000,
-        })
-    }
 
     fn voting_subject_at(
         who: &AccountId32,
@@ -356,6 +348,7 @@ impl voteengine::Config for Test {
     type MaxCleanupActivationsPerBlock = ConstU32<50>;
     type MaxPendingRetryExpirationsPerBlock = ConstU32<16>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
+    type PopulationProvider = TestCitizenIdentityReader;
     type JointVoteResultCallback = ();
     type InternalVoteResultCallback = ();
     type InternalVoteProvider = TestInternalVoteProvider;
@@ -674,4 +667,15 @@ fn rebind_fixture_person(reference: &AccountId32, wallet: &AccountId32) {
     sp_io::storage::clear(&(b"fixture-wallet-person", reference).encode());
     sp_io::storage::set(&(b"fixture-wallet-person", wallet).encode(), &person_cid.encode());
     sp_io::storage::set(&(b"fixture-person-wallet", &person_cid).encode(), &wallet.encode());
+}
+
+impl voteengine::PopulationProvider for TestCitizenIdentityReader {
+    fn population_data(scope: &voteengine::PopulationScope) -> Option<voteengine::PopulationData> {
+        Some(voteengine::PopulationData {
+            scope: scope.clone(),
+            eligible_total: 100,
+            eligibility_revision: 1,
+            eligibility_date: 20_000,
+        })
+    }
 }

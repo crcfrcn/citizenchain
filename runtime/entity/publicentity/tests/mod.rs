@@ -288,6 +288,7 @@ impl voteengine::Config for Test {
     type MaxCleanupStepsPerBlock = ConstU32<8>;
     type CleanupKeysPerStep = ConstU32<64>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
+    type PopulationProvider = ();
     type JointVoteResultCallback = ();
     // 接 publicentity 的 InternalVoteExecutor (lib.rs 末尾导出) / InternalVoteExecutor of publicentity (export at the end of lib.rs)
     type InternalVoteResultCallback = crate::InternalVoteExecutor<Test>;

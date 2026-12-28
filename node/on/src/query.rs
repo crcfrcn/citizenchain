@@ -682,11 +682,13 @@ pub mod chain_runtime {
         })
     }
 
-    pub fn ensure_trade_area_supported(
+    pub async fn trade_area_supported(
         view: &FinalizedChainView,
         area: entitybase::institution_name::TradeArea,
-    ) -> Result<(), &'static str> {
-        if trade_area_supported_in(&view.metadata(), area) { Ok(()) } else { Err(TRADE_AREA_UNSUPPORTED) }
+    ) -> Result<bool, String> {
+        // 新登记使用最终块状态上的 Runtime 能力。
+        let metadata = read_metadata(&view.rpc, view.block_hash).await?;
+        Ok(trade_area_supported_in(&metadata, area))
     }
 
     pub async fn institution_trade_name(
@@ -876,12 +878,19 @@ pub mod chain_runtime {
         let header = rpc.chain_get_header(Some(hash)).await.map_err(|e| e.to_string())?
             .ok_or("state header missing")?;
         let writer = if header.number == 0 { hash } else { header.parent_hash };
-        let bytes = rpc.state_get_metadata(Some(writer)).await.map_err(|e| e.to_string())?.into_raw();
+        client.set_metadata(read_metadata(rpc, writer).await?);
+        Ok(())
+    }
+
+    async fn read_metadata(
+        rpc: &LegacyRpcMethods<PolkadotConfig>,
+        hash: subxt::utils::H256,
+    ) -> Result<subxt::Metadata, String> {
+        let bytes = rpc.state_get_metadata(Some(hash)).await.map_err(|e| e.to_string())?.into_raw();
         let mut input = bytes.as_slice();
         let metadata = subxt::Metadata::decode(&mut input).map_err(|e| e.to_string())?;
         if !input.is_empty() { return Err("runtime metadata has trailing bytes".into()); }
-        client.set_metadata(metadata);
-        Ok(())
+        Ok(metadata)
     }
 
     impl FinalizedChainView {

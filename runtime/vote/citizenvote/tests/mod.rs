@@ -4,7 +4,7 @@
 
 //! citizenvote 状态机测试 runtime。 / CitizenVote state machine test runtime.
 //!
-//! 普选使用 identity 人口数据生成提案快照，互选使用 VotePlan 岗位任职 / Universal sufrage uses identity population data to generate a snapshot of the proposal, and mutual election uses the VotePlan position.
+//! 普选使用公民投票人数生成提案快照，互选使用 VotePlan 岗位任职。
 //! 快照；测试覆盖创建、投票、超时、结果回调和分块清理。 / Snapshot; test overlay creation, voting, timeout, result callback and block cleaning.
 
 use core::cell::RefCell;
@@ -99,6 +99,8 @@ fn target_admins() -> Vec<AccountId32> {
 thread_local! {
     static POPULATION_COUNT: RefCell<u64> = const { RefCell::new(3) };
     static POPULATION_READY: RefCell<bool> = const { RefCell::new(true) };
+    static POPULATION_TIME: core::cell::Cell<u64> = const { core::cell::Cell::new(1_782_864_000) };
+    static POPULATION_FACTS: RefCell<Vec<(voteengine::CidNumber, crate::population::PopulationFact)>> = const { RefCell::new(Vec::new()) };
 }
 
 pub struct TestCitizenIdentityReader;
@@ -138,17 +140,6 @@ impl CitizenIdentityReader<AccountId32> for TestCitizenIdentityReader {
         (*who != account(249) && *who != account(251)).then(|| test_citizen_subject(who))
     }
 
-    fn population_data(scope: &PopulationScope) -> Option<voteengine::PopulationData> {
-        if !POPULATION_READY.with(|ready| *ready.borrow()) {
-            return None;
-        }
-        Some(voteengine::PopulationData {
-            scope: scope.clone(),
-            eligible_total: POPULATION_COUNT.with(|count| *count.borrow()),
-            eligibility_revision: 1,
-            eligibility_date: 20_000,
-        })
-    }
 
     fn voting_subject_at(
         who: &AccountId32,
@@ -216,7 +207,7 @@ pub struct TestTimeProvider;
 
 impl frame_support::traits::UnixTime for TestTimeProvider {
     fn now() -> core::time::Duration {
-        core::time::Duration::from_secs(1_782_864_000)
+        POPULATION_TIME.with(|time| core::time::Duration::from_secs(time.get()))
     }
 }
 
@@ -245,6 +236,7 @@ impl voteengine::Config for Test {
     type MaxCleanupActivationsPerBlock = ConstU32<50>;
     type MaxPendingRetryExpirationsPerBlock = ConstU32<16>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
+    type PopulationProvider = TestCitizenIdentityReader;
     type JointVoteResultCallback = ();
     type InternalVoteResultCallback = ();
     type InternalVoteProvider = TestInternalVoteProvider;
@@ -259,6 +251,7 @@ impl voteengine::Config for Test {
 impl crate::pallet::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type MaxElectionCandidates = ConstU32<8>;
+    type PopulationIdentity = TestCitizenIdentityReader;
     type InstitutionRoleProvider = TestInstitutionRoleProvider;
     type WeightInfo = ();
 }
@@ -266,6 +259,8 @@ impl crate::pallet::Config for Test {
 fn new_test_ext() -> sp_io::TestExternalities {
     POPULATION_COUNT.with(|count| *count.borrow_mut() = 3);
     POPULATION_READY.with(|ready| *ready.borrow_mut() = true);
+    POPULATION_TIME.with(|time| time.set(1_782_864_000));
+    POPULATION_FACTS.with(|facts| facts.borrow_mut().clear());
     let storage = frame_system::GenesisConfig::<Test>::default()
         .build_storage()
         .expect("test storage should build");
@@ -394,3 +389,34 @@ mod tally {
 }
 
 mod unit;
+
+impl voteengine::PopulationProvider for TestCitizenIdentityReader {
+    fn population_data(scope: &PopulationScope) -> Option<voteengine::PopulationData> {
+        if !POPULATION_READY.with(|ready| *ready.borrow()) {
+            return None;
+        }
+        Some(voteengine::PopulationData {
+            scope: scope.clone(),
+            eligible_total: POPULATION_COUNT.with(|count| *count.borrow()),
+            eligibility_revision: 1,
+            eligibility_date: 20_000,
+        })
+    }
+}
+
+impl crate::population::PopulationIdentity for TestCitizenIdentityReader {
+    fn next(after: Option<&voteengine::CidNumber>) -> Option<voteengine::CidNumber> {
+        POPULATION_FACTS.with(|facts| {
+            facts.borrow().iter().map(|(cid, _)| cid)
+                .find(|cid| after.is_none_or(|after| *cid > after)).cloned()
+        })
+    }
+
+    fn fact(cid: &voteengine::CidNumber) -> Option<crate::population::PopulationFact> {
+        POPULATION_FACTS.with(|facts| {
+            facts.borrow().iter().find(|(person, _)| person == cid).map(|(_, fact)| fact.clone())
+        })
+    }
+
+    fn snapshot_anchor() -> u64 { 1 }
+}

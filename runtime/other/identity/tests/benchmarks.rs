@@ -1,4 +1,4 @@
-//! 以真实注册局岗位授权基准测量身份写入及有界人口维护。 / Write and maintain the bounded population with the real registration bureau's position authorization benchmark measurement.
+//! 以真实注册局岗位授权基准测量身份写入。
 
 #![cfg(feature = "runtime-benchmarks")]
 
@@ -6,7 +6,6 @@ use alloc::format;
 
 use codec::Encode;
 use frame_benchmarking::v2::*;
-use frame_support::weights::Weight;
 use frame_system::pallet_prelude::BlockNumberFor;
 use frame_system::RawOrigin;
 use sp_runtime::traits::Zero;
@@ -14,7 +13,7 @@ use sp_runtime::traits::Zero;
 use crate::{
     pallet::{
         AccountIdByCid, BackupAccountsByCid, CidByAccountId, CidRegistry, Config,
-        PopulationMaintenanceFault, PopulationReadyDate, VotingEligibilityVersionCount,
+        VotingEligibilityVersionCount,
         VotingIdentityByCid,
     },
     AreaCodeBound, BenchmarkHelper, Call, CandidateIdentityPayload, CidNumberBound,
@@ -25,7 +24,6 @@ use crate::{
 };
 
 const BENCHMARK_TIMESTAMP_MILLIS: u64 = 1_800_000_000_000;
-const ONE_DAY_MILLIS: u64 = 86_400_000;
 
 type Authority<AccountId> = (
     AccountId,
@@ -250,7 +248,7 @@ fn setup_three_wallet_registration<T: Config>(
     tag: u32,
 ) -> (Authority<T::AccountId>, VotingIdentityPayload<T::AccountId>) {
     let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-    PopulationReadyDate::<T>::put(today);
+
     let authority = T::CitizenIdentityAuthority::benchmark_registration_authority()
         .expect("registration benchmark requires a fully staffed city registrar");
     let cid = citizen_cid(tag);
@@ -376,7 +374,7 @@ mod benchmarks {
     #[benchmark]
     fn update_voting_identity() {
         let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        PopulationReadyDate::<T>::put(today);
+
         let (authority, initial, signer) = setup_registration::<T>(3, today, 20991231);
         register::<T>(&authority, initial.clone(), &signer);
         let mut payload = initial;
@@ -402,7 +400,7 @@ mod benchmarks {
     #[benchmark]
     fn update_candidate_identity() {
         let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        PopulationReadyDate::<T>::put(today);
+
         let (authority, voting, signer) = setup_registration::<T>(4, today, 20991231);
         register::<T>(&authority, voting.clone(), &signer);
         let initial = candidate_payload::<T>(voting);
@@ -444,7 +442,7 @@ mod benchmarks {
     #[benchmark]
     fn revoke_identity() {
         let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        PopulationReadyDate::<T>::put(today);
+
         let (authority, voting, signer) = setup_registration::<T>(5, today, 20991231);
         let cid_number = voting.cid_number.clone();
         register::<T>(&authority, voting.clone(), &signer);
@@ -625,7 +623,7 @@ mod benchmarks {
     #[benchmark]
     fn revoke_cid() {
         let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        PopulationReadyDate::<T>::put(today);
+
         let (authority, voting, signer) = setup_registration::<T>(7, today, 20991231);
         let cid_number = voting.cid_number.clone();
         register::<T>(&authority, voting, &signer);
@@ -644,61 +642,5 @@ mod benchmarks {
         );
     }
 
-    #[benchmark]
-    fn population_maintenance_base() {
-        set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        PopulationMaintenanceFault::<T>::put(crate::PopulationFault::InvalidReadyDate);
 
-        #[block]
-        {
-            Pallet::<T>::process_population_maintenance(Weight::MAX);
-        }
-
-        assert!(PopulationMaintenanceFault::<T>::get().is_some());
-    }
-
-    #[benchmark]
-    fn initialize_population_date() {
-        let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-        PopulationReadyDate::<T>::kill();
-
-        #[block]
-        {
-            Pallet::<T>::process_population_maintenance(Weight::MAX);
-        }
-
-        assert_eq!(PopulationReadyDate::<T>::get(), today);
-    }
-
-    #[benchmark]
-    fn advance_population_day() {
-        let yesterday = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS - ONE_DAY_MILLIS);
-        PopulationReadyDate::<T>::put(yesterday);
-        let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-
-        #[block]
-        {
-            Pallet::<T>::process_population_maintenance(Weight::MAX);
-        }
-
-        assert_eq!(PopulationReadyDate::<T>::get(), today);
-    }
-
-    #[benchmark]
-    fn process_population_transition() {
-        let yesterday = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS - ONE_DAY_MILLIS);
-        PopulationReadyDate::<T>::put(yesterday);
-        let (authority, voting, signer) = setup_registration::<T>(8, 20000101, yesterday);
-        let cid_number = voting.cid_number.clone();
-        register::<T>(&authority, voting, &signer);
-        let today = set_time::<T>(BENCHMARK_TIMESTAMP_MILLIS);
-
-        #[block]
-        {
-            Pallet::<T>::process_population_maintenance(Weight::MAX);
-        }
-
-        assert_eq!(PopulationReadyDate::<T>::get(), today);
-        assert!(AccountIdByCid::<T>::contains_key(cid_number));
-    }
 }

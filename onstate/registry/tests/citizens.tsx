@@ -563,10 +563,20 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     } finally { await c.dispose(); }
     }, 15000);
   }
-  browserTest('未绑定副账户显示空值且不能更换，不复制主账户充当副账户', async () => {
-    const c = await mount({ missingBackups: true });
+  browserTest('自助登记账户绑齐后，注册局可以更换三个位置', async () => {
+    const c = await mount({ chainOnly: true, stableWallet: true });
     try {
       expect(c.button('更换', '主账户')!.disabled).toBe(false);
+      for (const index of [0, 1]) {
+        expect(c.button('更换', '副账户', index)!.disabled).toBe(false);
+      }
+    } finally { await c.dispose(); }
+  }, 15000);
+
+  browserTest('主副账户须全部绑定才能更换，未绑定副账户保持空值', async () => {
+    const c = await mount({ missingBackups: true });
+    try {
+      expect(c.button('更换', '主账户')!.disabled).toBe(true);
       for (const index of [0, 1]) {
         expect(c.row('副账户', index).querySelector('[title]')!.textContent).toBe('');
         expect(c.button('更换', '副账户', index)!.disabled).toBe(true);

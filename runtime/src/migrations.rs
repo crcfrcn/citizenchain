@@ -12,6 +12,49 @@ use genesis::{
 
 use crate::{AccountId, Runtime};
 
+/// 公民投票从身份记录重建 UTC 人数，升级时清理身份模块退役的统计存储。
+pub struct RetireIdentityPopulation;
+
+impl OnRuntimeUpgrade for RetireIdentityPopulation {
+    fn on_runtime_upgrade() -> Weight {
+        use frame_support::traits::PalletInfoAccess;
+        use sp_runtime::DispatchError;
+
+        let limits = crate::configs::RuntimeBlockWeights::get();
+        let mut meter = WeightMeter::with_limit(limits.max_block.saturating_sub(limits.base_block));
+        let db = <Runtime as frame_system::Config>::DbWeight::get();
+        let exhausted = DispatchError::Other("身份人口统计清理超出升级预算");
+        let tables: &[&[u8]] = &[
+            b"CountryVotingCount", b"ProvinceVotingCount", b"CityVotingCount", b"TownVotingCount",
+            b"PopulationReadyDate", b"PopulationTransitionCountByDate",
+            b"PopulationTransitionCursorByDate", b"PopulationTransitions", b"PopulationMaintenanceFault",
+        ];
+        with_storage_layer(|| -> Result<(), DispatchError> {
+            let read = db.reads(1).saturating_add(Weight::from_parts(0, 4_096));
+            for table in tables {
+                let prefix = frame_support::storage::storage_prefix(crate::Identity::name().as_bytes(), table);
+                meter.try_consume(read).map_err(|_| exhausted)?;
+                if sp_io::storage::exists(&prefix) {
+                    meter.try_consume(db.writes(1)).map_err(|_| exhausted)?;
+                    sp_io::storage::clear(&prefix);
+                }
+                let mut cursor = prefix.to_vec();
+                loop {
+                    meter.try_consume(read).map_err(|_| exhausted)?;
+                    let Some(key) = sp_io::storage::next_key(&cursor).filter(|key| key.starts_with(&prefix)) else {
+                        break;
+                    };
+                    meter.try_consume(db.writes(1)).map_err(|_| exhausted)?;
+                    sp_io::storage::clear(&key);
+                    cursor = key;
+                }
+            }
+            Ok(())
+        }).expect("退役人口统计必须在升级块清理完成");
+        meter.consumed()
+    }
+}
+
 /// 只供升级与历史区块审计使用。模块 19 的现行业务只读写 Offbank。
 pub const OFFBANK_FROZEN_NAME: &str = "OffchainTransaction";
 pub const OFFBANK_PREVIOUS_NAME: &str = "Offchain";
@@ -2217,6 +2260,824 @@ impl OnRuntimeUpgrade for StartAssignmentIndexes {
     }
 }
 
+
+
+/// 将本次升级核准的 17 个存量 CID 一次换绑为一主两副。
+pub struct ReplaceCitizenWallets;
+
+pub(crate) struct WalletMigration;
+impl StorageInstance for WalletMigration {
+    fn pallet_prefix() -> &'static str {
+        "RuntimeMigrations"
+    }
+
+    const STORAGE_PREFIX: &'static str = "CitizenWalletsReplaced";
+}
+pub(crate) type WalletsReplaced = StorageValue<WalletMigration, bool>;
+
+pub(crate) struct WalletBinding {
+    pub cid: &'static [u8],
+    pub previous: [u8; 32],
+    pub accounts: [[u8; 32]; 3],
+}
+
+// 原主账户取自 #1707 的最终状态。只列入用户核准更换的第 1–17 个 CID。
+pub(crate) const WALLET_BINDINGS: [WalletBinding; 17] = [
+    WalletBinding {
+        cid: b"CN739-CTZN3-996321164-2026",
+        previous: hex_literal::hex!("089083a3cc675ecd00992888ea5f07a1a33a75aae6028b8b9647e322cca4446d"),
+        accounts: [
+            hex_literal::hex!("0cee28a7e183635e6b36aabeb31d113c6bf4fe131ffaada47e5a8329213c826a"),
+            hex_literal::hex!("82c8086cf4d0739fc3b04c8fedbf8047072435a89b55eac70ec18f81ad34e15f"),
+            hex_literal::hex!("b0af9d67efdac4b9b2892cbee8b4deccc9e9613e660c086db2611f06ceeda304"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN265-CTZN5-781816549-2026",
+        previous: hex_literal::hex!("92f660e7847590e0ec2477292c08a2a636eb434e8e90d046f50aee9e46950c02"),
+        accounts: [
+            hex_literal::hex!("a03350327874f07fe0f7437ad4ff743a8673096a401d04694b6782dd40c47d12"),
+            hex_literal::hex!("32b810af4535d20ee64cad5ed331967fe885f03c639b7ba05caf5f68067f6337"),
+            hex_literal::hex!("141f373e54039ee74f734b8c670ee3db8258aca38fa0f587ad2491b82fe96a49"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN295-CTZN2-562181171-2026",
+        previous: hex_literal::hex!("b8178d5bd83863384a434978d60690a0d1878b378fef0e871d1c055e22a90677"),
+        accounts: [
+            hex_literal::hex!("4c528ce0a69954cf5a57bd205a18a81addec07c847e61e45a0140c7235188e38"),
+            hex_literal::hex!("9671befd5b1fc1e660f0ebe495f484c478f7ff824a818b0cb700bbbe5a922279"),
+            hex_literal::hex!("905e5101abe4cc006d02d30fd706816b5e5adf11e641ff3ae1eee87a65b9b032"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN478-CTZN4-525187860-2026",
+        previous: hex_literal::hex!("240a846236c82599cb3579b4a3f603bfa154c9e1fcc2148de7f87976fdcad503"),
+        accounts: [
+            hex_literal::hex!("0239145f87fa6824f4042010e9ad87de0f92113b553bec6064ed605093411504"),
+            hex_literal::hex!("465427406c5ec01900f57b712cf7965e19fbfcfb73d63a14741d3d127c021e5f"),
+            hex_literal::hex!("ee15b591ddbbfe6fd166db8fb86708795afffbed7d07e21a0df0d503756bb958"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN738-CTZN5-451082199-2026",
+        previous: hex_literal::hex!("1853095cb03fa48f31d79664de8a6b6d5dcbb0a1df4c849d984aea94cb38b838"),
+        accounts: [
+            hex_literal::hex!("84448ad8753ac8b93201cba475946103e695b60b00f43164846971a8f03c5d14"),
+            hex_literal::hex!("18dd8f4755f5af9be7383b449a151678abda3d6e8fb7ada3bb42a73c80e1b911"),
+            hex_literal::hex!("c8128430ba2b0f534fd101246fdb57fe448ddc2adbfa3804c8446a3c63fe8f0a"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN575-CTZN5-637448608-2026",
+        previous: hex_literal::hex!("c2ac72d5a5ded1bd353e3f8b9e12e4cc26b3a964abc86f3d36fedf7aa7801041"),
+        accounts: [
+            hex_literal::hex!("daec622ef49bd46edad712e930bd73e05d4e950444e56a33ca7740c1f3b98072"),
+            hex_literal::hex!("5250e0ae6017e2810e3f88be013772c4d98c45a6beaae2057c667d1d905a1d3e"),
+            hex_literal::hex!("a6d583494a402cc470a42f391dc40b377a922a9041fa0c7d709d2f2d1d44486c"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN430-CTZN6-468214182-2026",
+        previous: hex_literal::hex!("e4af7f1dd82567cbef1c27e10fc17fc4c51db98856a3c13043ff85bfb2c96171"),
+        accounts: [
+            hex_literal::hex!("7066e0092b8ac395e9d6be6e291d3df40345cc8ae30c03cbda82f163ee127515"),
+            hex_literal::hex!("ac8b8b5c24599915b79fb0e02ff87ed947bea5fa57da1b0859963233b395ec2c"),
+            hex_literal::hex!("ac30f0acb978bafd4fc7e452589ee648fd748198fb95e0d1651b986f38ac974d"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN103-CTZN5-618038105-2026",
+        previous: hex_literal::hex!("b214e383f128cb490205848fa14d81461269b4a3f6e4ca9a1c7c931f5f1ec967"),
+        accounts: [
+            hex_literal::hex!("1e2992348b461a92ee08140d9db33e8fa037bb9a05af14e14e5e65544a19ff0a"),
+            hex_literal::hex!("78f30d2e39e78dc9a212295784f6b2776ef7aeaf0d23959bd5348f283047dd0e"),
+            hex_literal::hex!("ac78fd7b7a4a84256115e39dc52585c2bf643a1327f5f3ea1162b52b8148a92e"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN471-CTZN9-160977443-2026",
+        previous: hex_literal::hex!("5040647c9dc3b24a91068781d2bac726df955480d94a0c3e535b0f3cc661297b"),
+        accounts: [
+            hex_literal::hex!("68948f00867c0d037931feb3234a4ac4515662c5ecd4653aa92ddd737b556418"),
+            hex_literal::hex!("16e74c08ccf29b219bd0016db324f62f2945e9dcabdfaae8d6ff2f0daef2ef41"),
+            hex_literal::hex!("bc2cd576a868bb5180515189c77f96fb89219c3e467cb4d7639e227ab905732b"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN788-CTZN7-471409183-2026",
+        previous: hex_literal::hex!("eef25f0dc68a1e1e250d61ea431c3e9b17ad1a1da79a05dffe4649e086fa9c38"),
+        accounts: [
+            hex_literal::hex!("2269f3ed0df8e5e4a65e822586b3fd56d0a74cb20f77449ddfe7b27b562f2958"),
+            hex_literal::hex!("2eb1ff8dcea1d41045b1c4e72d0f94a25f011f0201a31ce10773d66347e66c11"),
+            hex_literal::hex!("e2864f29f1de79267c2126b78dc90b8f815ca15826447b1746ffbbad9c06f250"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN477-CTZN2-905234875-2026",
+        previous: hex_literal::hex!("00339746be531077a625d4cae0c9ed8a6d96822f1c1a1ab1d5230b1f3614a842"),
+        accounts: [
+            hex_literal::hex!("12985e6122c419b75639d4aa23fc29f5a1a33b5823d08a3037a5f1b2f0660914"),
+            hex_literal::hex!("56d3911345a6d1ce659ec84af8195f8db8a1d80e2761b447008856207f65320a"),
+            hex_literal::hex!("bca66dc15b326ca989b981fdf029d898457dbadc55bac41e98c9566cf268b16a"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN711-CTZN5-106388365-2026",
+        previous: hex_literal::hex!("0ce3e7c321eae667130725a2ed824d793944dcf940755a65f6e1ce88a4c1a951"),
+        accounts: [
+            hex_literal::hex!("a87f8cf6774eeba29e70dee89f4101f9bf37ee3d32360e69133c6ae743fcb50c"),
+            hex_literal::hex!("12c346157686a685a45e87542f57513cb188bbbb0e2ced8f3035b0655739eb39"),
+            hex_literal::hex!("e61dc52e8dce321ec728aac580efc77693de2d0b08979228c5c88c5decc2bc5f"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN513-CTZN6-121990394-2026",
+        previous: hex_literal::hex!("34b8ac7127c63ecc5023d68a5cee90383624a588a376def423ee0af888ba9664"),
+        accounts: [
+            hex_literal::hex!("ca71f05226f2437b004bd400a4f57bbc8bb7f19ea64a59500adef2494349b532"),
+            hex_literal::hex!("9a431b454ce180df214753dc712715543411ae23bdd304a2f44271c6065cd814"),
+            hex_literal::hex!("1cd90d329583ac0198de29a798a7b7a2eba34521a82595b93b2e5f8f10fc031f"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN752-CTZN7-143438907-2026",
+        previous: hex_literal::hex!("2edb16bf528f3ff1495f1a78be229efe506538db8f122f1a676f59209711b763"),
+        accounts: [
+            hex_literal::hex!("8c34c9716ba0729e1fee66e8de99611689200943507b1692f3d617b4fff48245"),
+            hex_literal::hex!("aa561f79578bf420b6c912a400d7fa15501f967325206f11498307930d21c60d"),
+            hex_literal::hex!("72334d67150024ad88a803ac445d1d45ba01cb824e8b2d9debf3f41f48d0534c"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN868-CTZN7-886851403-2026",
+        previous: hex_literal::hex!("6c5cd20ac500c37a7204d8137101259edfa84499ce1b05b5e9a6a6adc17d0403"),
+        accounts: [
+            hex_literal::hex!("b8b1124379b4334e9ea539a9bbeeb602a748760642cca1d08791ee31a462ad1d"),
+            hex_literal::hex!("6cf011c4c1d400fee6e9002f9d32f7c18023860f2b055a2abb2fb2317fc91c3b"),
+            hex_literal::hex!("246a4f25d981e05f0a64da93d247155a84b39b299eb0b947db90b21d49bf1924"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN847-CTZN1-100389040-2026",
+        previous: hex_literal::hex!("36450c6c0a2bf7e8efade878819d9d64a8358123ec2dc6af00420e96a3734706"),
+        accounts: [
+            hex_literal::hex!("0ac047931b40f968c74a083a3debba1bdcf0219a09a17fda1d10b4f6f54d6d0a"),
+            hex_literal::hex!("460afbd8bd4555e70e6e601f5c081a0280546d7af2d80b5603660c737455e203"),
+            hex_literal::hex!("5e0aa2ecd78f441719be372277d3675247ef1254fffcebf054962efaeb6e8d24"),
+        ],
+    },
+    WalletBinding {
+        cid: b"CN207-CTZN5-737386949-2026",
+        previous: hex_literal::hex!("ac1e28c5926304e9277e015b48b947c7f4fac939374f1e906849bfd89cd43d41"),
+        accounts: [
+            hex_literal::hex!("5a9e39a6ea5edb3e0aa56ce714b82ba38f5c3887adf37173880ff11a5f1ad728"),
+            hex_literal::hex!("4869644869145dce0184de23b4bfc23631702972282ec37431db92b2a9ae8356"),
+            hex_literal::hex!("e802fdf5da4d099a0b337688910b96a65c62c0d6dc1b3b729441b51c5d14bb46"),
+        ],
+    },
+];
+
+impl ReplaceCitizenWallets {
+    fn migrate() -> Result<(), sp_runtime::DispatchError> {
+        use alloc::{collections::BTreeSet, vec::Vec};
+        use frame_support::ensure;
+        use identity::{AccountIdByCid, BackupAccountsByCid, CidByAccountId, CidRecordStatus, CidRegistry};
+        use sp_runtime::DispatchError;
+
+        with_storage_layer(|| {
+            let mut cids = BTreeSet::new();
+            let mut new_wallets = BTreeSet::new();
+            let mut replacements = Vec::with_capacity(WALLET_BINDINGS.len());
+
+            // 预检全部目标，登记状态、主账户或副账户有变化就整批停止。
+            for binding in &WALLET_BINDINGS {
+                let cid = identity::CidNumberBound::try_from(binding.cid.to_vec())
+                    .map_err(|_| DispatchError::Other("钱包升级清单的 CID 无效"))?;
+                ensure!(cids.insert(cid.clone()), "钱包升级清单的 CID 重复");
+                ensure!(
+                    CidRegistry::<Runtime>::get(&cid).is_some_and(|record| {
+                        record.status == CidRecordStatus::Active
+                            && record.revoked_at.is_none()
+                            && record.registrar_cid_number.as_slice() == identity::SELF_OCCUPY_REGISTRAR
+                    }),
+                    "钱包升级目标 CID 已发生变化"
+                );
+                let previous = AccountId::new(binding.previous);
+                ensure!(
+                    AccountIdByCid::<Runtime>::get(&cid).as_ref() == Some(&previous)
+                        && CidByAccountId::<Runtime>::get(&previous).as_ref() == Some(&cid)
+                        && !BackupAccountsByCid::<Runtime>::contains_key(&cid),
+                    "钱包升级目标的原绑定已发生变化"
+                );
+                let accounts = binding.accounts.map(AccountId::new);
+                for account in &accounts {
+                    ensure!(
+                        new_wallets.insert(account.clone())
+                            && !CidByAccountId::<Runtime>::contains_key(account),
+                        "钱包升级的新账户重复或已绑定"
+                    );
+                }
+
+                replacements.push((cid, previous, accounts));
+            }
+
+            for (cid, previous, [main, first, second]) in replacements {
+                CidByAccountId::<Runtime>::remove(&previous);
+                AccountIdByCid::<Runtime>::insert(&cid, &main);
+                BackupAccountsByCid::<Runtime>::insert(&cid, [first.clone(), second.clone()]);
+                for account in [&main, &first, &second] {
+                    crate::Identity::register_binding_account(&cid, account);
+                }
+                ensure!(
+                    crate::Identity::binding_accounts(&cid) == Some([main, first, second])
+                        && !CidByAccountId::<Runtime>::contains_key(&previous),
+                    "钱包升级写入后校验失败"
+                );
+            }
+
+            Ok(())
+        })
+    }
+}
+
+impl OnRuntimeUpgrade for ReplaceCitizenWallets {
+    fn on_runtime_upgrade() -> Weight {
+        use frame_support::traits::Get;
+
+        let db = DbWeight::get();
+        if crate::System::block_hash(0) != sp_core::H256::from(genesis::genesis::GENESIS_HASH) {
+            return db.reads(1);
+        }
+        if WalletsReplaced::exists() {
+            return db.reads(2);
+        }
+
+        let result = Self::migrate();
+        if result.is_err() {
+            sp_runtime::print("公民钱包升级校验失败，全部绑定原样保留");
+        }
+        WalletsReplaced::put(result.is_ok());
+
+        let per_cid = db.reads_writes(13, 6)
+            .saturating_add(Weight::from_parts(50_000_000, 48_000))
+            .saturating_add(crate::ethereum::EvmAccountMapping::get().saturating_mul(3));
+        db.reads_writes(2, 1)
+            .saturating_add(per_cid.saturating_mul(WALLET_BINDINGS.len() as u64))
+    }
+}
+
+
+
+/// 钱包迁移完成后，按已确认的调试清单补齐 1–18 号的竞选身份。
+pub struct InstallCandidateIdentities;
+
+pub(crate) struct CandidateMigration;
+impl StorageInstance for CandidateMigration {
+    fn pallet_prefix() -> &'static str {
+        "RuntimeMigrations"
+    }
+    const STORAGE_PREFIX: &'static str = "CandidatesInstalled";
+}
+pub(crate) type CandidatesInstalled = StorageValue<CandidateMigration, bool>;
+
+impl InstallCandidateIdentities {
+    fn migrate() -> Result<(), sp_runtime::DispatchError> {
+        use frame_support::ensure;
+        use genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID;
+        use identity::CitizenSex::{Female, Male};
+        use identity::{
+            CandidateIdentityPayload, CitizenSex, CitizenStatus, VotingIdentityPayload,
+        };
+        use sp_runtime::DispatchError;
+
+        struct CandidateProfile {
+            family_name: &'static str,
+            given_name: &'static str,
+            citizen_sex: CitizenSex,
+            birth_date: u32,
+            province: &'static [u8; 2],
+            birth_city: &'static [u8; 3],
+        }
+
+        // 顺序与钱包迁移的 1–17 号及任职名册的 18 号一致，19 号已有竞选身份。
+        const PROFILES: [CandidateProfile; WALLET_BINDINGS.len() + 1] = [
+            CandidateProfile {
+                family_name: "陈",
+                given_name: "近南",
+                citizen_sex: Male,
+                birth_date: 1972_08_14,
+                province: b"HB",
+                birth_city: b"001",
+            },
+            CandidateProfile {
+                family_name: "陈",
+                given_name: "瑾岚",
+                citizen_sex: Female,
+                birth_date: 1990_03_25,
+                province: b"GD",
+                birth_city: b"002",
+            },
+            CandidateProfile {
+                family_name: "风",
+                given_name: "青杨",
+                citizen_sex: Male,
+                birth_date: 1975_06_17,
+                province: b"GX",
+                birth_city: b"003",
+            },
+            CandidateProfile {
+                family_name: "令狐",
+                given_name: "冲",
+                citizen_sex: Male,
+                birth_date: 1988_09_09,
+                province: b"GZ",
+                birth_city: b"004",
+            },
+            CandidateProfile {
+                family_name: "张",
+                given_name: "无忌",
+                citizen_sex: Male,
+                birth_date: 1996_04_22,
+                province: b"CQ",
+                birth_city: b"005",
+            },
+            CandidateProfile {
+                family_name: "张",
+                given_name: "敏",
+                citizen_sex: Female,
+                birth_date: 1991_10_16,
+                province: b"XJ",
+                birth_city: b"006",
+            },
+            CandidateProfile {
+                family_name: "张",
+                given_name: "三丰",
+                citizen_sex: Male,
+                birth_date: 1968_03_06,
+                province: b"HB",
+                birth_city: b"007",
+            },
+            CandidateProfile {
+                family_name: "段",
+                given_name: "誉",
+                citizen_sex: Male,
+                birth_date: 1995_12_04,
+                province: b"LJ",
+                birth_city: b"008",
+            },
+            CandidateProfile {
+                family_name: "张",
+                given_name: "锦",
+                citizen_sex: Female,
+                birth_date: 1987_12_05,
+                province: b"HE",
+                birth_city: b"009",
+            },
+            CandidateProfile {
+                family_name: "慕容",
+                given_name: "雪",
+                citizen_sex: Female,
+                birth_date: 1997_03_12,
+                province: b"SX",
+                birth_city: b"010",
+            },
+            CandidateProfile {
+                family_name: "林",
+                given_name: "黛玉",
+                citizen_sex: Female,
+                birth_date: 1998_09_21,
+                province: b"HN",
+                birth_city: b"011",
+            },
+            CandidateProfile {
+                family_name: "陈",
+                given_name: "瑾瑜",
+                citizen_sex: Female,
+                birth_date: 1994_05_07,
+                province: b"SC",
+                birth_city: b"012",
+            },
+            CandidateProfile {
+                family_name: "戴",
+                given_name: "颜澜",
+                citizen_sex: Female,
+                birth_date: 1992_12_15,
+                province: b"ZJ",
+                birth_city: b"013",
+            },
+            CandidateProfile {
+                family_name: "乔",
+                given_name: "峰",
+                citizen_sex: Male,
+                birth_date: 1984_06_28,
+                province: b"YN",
+                birth_city: b"014",
+            },
+            CandidateProfile {
+                family_name: "白",
+                given_name: "映月",
+                citizen_sex: Female,
+                birth_date: 1993_09_03,
+                province: b"HE",
+                birth_city: b"015",
+            },
+            CandidateProfile {
+                family_name: "王",
+                given_name: "培燕",
+                citizen_sex: Female,
+                birth_date: 1986_05_24,
+                province: b"HE",
+                birth_city: b"016",
+            },
+            CandidateProfile {
+                family_name: "林",
+                given_name: "枫",
+                citizen_sex: Male,
+                birth_date: 1990_02_11,
+                province: b"GZ",
+                birth_city: b"017",
+            },
+            CandidateProfile {
+                family_name: "何",
+                given_name: "清风",
+                citizen_sex: Male,
+                birth_date: 1982_05_19,
+                province: b"GZ",
+                birth_city: b"018",
+            },
+        ];
+        const VALID_FROM: u32 = 2026_01_01;
+        const VALID_UNTIL: u32 = 2035_12_31;
+
+        ensure!(
+            WalletsReplaced::get() == Some(true),
+            "竞选身份迁移须先完成钱包迁移"
+        );
+        ensure!(
+            (VALID_FROM..=VALID_UNTIL).contains(&crate::Identity::current_date_int()),
+            "竞选身份迁移护照未在有效期内"
+        );
+        // Executive 在初始化新块高度前执行升级，身份记录须标记本次升级生效的块。
+        let updated_at = crate::System::block_number()
+            .checked_add(1)
+            .ok_or(DispatchError::Other("竞选身份迁移区块高度溢出"))?;
+        let registrar =
+            identity::CidNumberBound::try_from(FEDERAL_REGISTRY_CID.as_bytes().to_vec())
+                .map_err(|_| DispatchError::Other("竞选身份迁移注册局 CID 无效"))?;
+        let area = |code: &[u8]| {
+            identity::AreaCodeBound::try_from(code.to_vec())
+                .map_err(|_| DispatchError::Other("竞选身份迁移行政区代码超出长度限制"))
+        };
+        let local_code = area(b"001")?;
+
+        with_storage_layer(|| {
+            let numbers = WALLET_BINDINGS
+                .iter()
+                .map(|item| item.cid)
+                .chain(core::iter::once(appointments::REMAINING[0]));
+            for (number, profile) in numbers.zip(PROFILES) {
+                let cid_number = identity::CidNumberBound::try_from(number.to_vec())
+                    .map_err(|_| DispatchError::Other("竞选身份迁移 CID 无效"))?;
+                let account_id = crate::Identity::person_account(&cid_number)
+                    .ok_or(DispatchError::Other("竞选身份迁移主账户无效"))?;
+                let province = area(profile.province)?;
+                let payload = CandidateIdentityPayload {
+                    voting: VotingIdentityPayload {
+                        cid_number,
+                        account_id,
+                        passport_valid_from: VALID_FROM,
+                        passport_valid_until: VALID_UNTIL,
+                        citizen_status: CitizenStatus::Normal,
+                        residence_province_code: province.clone(),
+                        residence_city_code: local_code.clone(),
+                        residence_town_code: local_code.clone(),
+                    },
+                    birth_province_code: province,
+                    birth_city_code: area(profile.birth_city)?,
+                    birth_town_code: local_code.clone(),
+                    family_name: identity::FamilyName::try_from(
+                        profile.family_name.as_bytes().to_vec(),
+                    )
+                    .map_err(|_| DispatchError::Other("竞选身份迁移姓超出长度限制"))?,
+                    given_name: identity::GivenName::try_from(
+                        profile.given_name.as_bytes().to_vec(),
+                    )
+                    .map_err(|_| DispatchError::Other("竞选身份迁移名超出长度限制"))?,
+                    citizen_sex: profile.citizen_sex,
+                    birth_date: profile.birth_date,
+                };
+                crate::Identity::migrate_candidate_identity(&registrar, &payload, updated_at)?;
+            }
+            Ok(())
+        })
+    }
+}
+
+impl OnRuntimeUpgrade for InstallCandidateIdentities {
+    fn on_runtime_upgrade() -> Weight {
+        let db = DbWeight::get();
+        if crate::System::block_hash(0) != sp_core::H256::from(genesis::genesis::GENESIS_HASH) {
+            return db.reads(1);
+        }
+        if CandidatesInstalled::exists() {
+            return db.reads(2);
+        }
+
+        let result = Self::migrate();
+        if result.is_err() {
+            sp_runtime::print("竞选身份迁移校验失败，整批身份原样保留");
+        }
+        CandidatesInstalled::put(result.is_ok());
+
+        let per_cid = db
+            .reads_writes(24, 12)
+            .saturating_add(Weight::from_parts(100_000_000, 64_000));
+        db.reads_writes(5, 1)
+            .saturating_add(per_cid.saturating_mul((WALLET_BINDINGS.len() + 1) as u64))
+    }
+}
+
+/// 在获准的升级中一次写入六家机构的完整任职名册。
+pub struct InstallAppointments;
+
+pub(crate) struct AppointmentMigration;
+impl StorageInstance for AppointmentMigration {
+    fn pallet_prefix() -> &'static str { "RuntimeMigrations" }
+    const STORAGE_PREFIX: &'static str = "AppointmentsInstalled";
+}
+pub(crate) type AppointmentsInstalled = StorageValue<AppointmentMigration, bool>;
+
+pub(crate) mod appointments {
+    use super::*;
+    use alloc::{collections::BTreeSet, vec::Vec};
+    use entitybase::{
+        appointments::SystemAppointment,
+        roles::*,
+        InstitutionAssignmentSource, InstitutionAssignmentStatus, InstitutionLegalRepresentativeChange,
+        InstitutionRole, InstitutionRoleStatus,
+    };
+    use frame_support::ensure;
+    use genesis::cid::country::{
+        country_cb::COUNTRY_CB,
+        country_sf::COUNTRY_SF,
+        country_zf::{COUNTRY_ZF, FEDERAL_REGISTRY_CID},
+    };
+    use publicentity::roles::{InstitutionRoleOf, RoleAssignmentsOf, RoleCodeOf};
+    use sp_runtime::DispatchError;
+
+    pub(crate) type Members = (&'static [u8], &'static [u8]);
+
+    const ALL: &[u8] = &[1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19];
+    const COMMON: &[Members] = &[
+        (ROLE_CODE_LEGAL_REPRESENTATIVE, &[19]),
+        (ROLE_CODE_SYSTEM_ADMINISTRATOR, &[19, 18, 17]),
+        (ROLE_CODE_ACCOUNT_ADMINISTRATOR, &[19, 18, 17]),
+    ];
+
+    // 序号 1–17 沿用上面的钱包迁移清单。18、19 的一主两副保持原有绑定。
+    pub(crate) const REMAINING: [&[u8]; 2] = [
+        b"CN583-CTZN2-763721825-2026", b"CN220-CTZN2-198805200-2026",
+    ];
+
+    pub(crate) struct Plan {
+        pub cid: &'static str,
+        pub private: bool,
+        pub roles: &'static [Members],
+    }
+
+    pub(crate) const PLANS: &[Plan] = &[
+        Plan { cid: COUNTRY_CB[0].cid_number, private: false, roles: &[
+            (ROLE_CODE_CHAIR, &[19]),
+            (ROLE_CODE_VICE_CHAIR, &[18]),
+            (ROLE_CODE_COMMITTEE_MEMBER, ALL),
+        ] },
+        Plan { cid: COUNTRY_SF[0].cid_number, private: false, roles: &[
+            (ROLE_CODE_JUDICIAL_YUAN_PRESIDENT, &[19]),
+            (ROLE_CODE_DEPUTY_JUDICIAL_YUAN_PRESIDENT, &[19]),
+            (ROLE_CODE_CHIEF_JUSTICE, &[19]),
+            (ROLE_CODE_DEPUTY_CHIEF_JUSTICE, &[19, 18]),
+            (ROLE_CODE_JUSTICE, &[19, 18, 17, 7, 8]),
+            (ROLE_CODE_CONSTITUTION_GUARD, &[19, 18, 17, 1, 2, 3, 4]),
+        ] },
+        Plan { cid: COUNTRY_ZF[0].cid_number, private: false, roles: &[
+            (ROLE_CODE_PRESIDENT, &[19]),
+            (ROLE_CODE_VICE_PRESIDENT, &[9]),
+        ] },
+        Plan { cid: FEDERAL_REGISTRY_CID, private: false, roles: &[
+            (ROLE_CODE_BUREAU_DIRECTOR, &[19]),
+            (ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER, ALL),
+        ] },
+        Plan { cid: COUNTRY_ZF[1].cid_number, private: false, roles: &[
+            (ROLE_CODE_BUREAU_DIRECTOR, &[19]),
+        ] },
+        Plan { cid: genesis::genesis::CITIZENCHAIN_FOUNDATION.cid_number, private: true, roles: &[
+            (ROLE_CODE_GENESIS_PRODUCT_MANAGER, &[19]),
+            (ROLE_CODE_GENESIS_PROGRAMMER, &[19]),
+        ] },
+    ];
+
+    fn cid(raw: &[u8]) -> Result<Cid, DispatchError> {
+        Cid::try_from(raw.to_vec()).map_err(|_| "任职迁移 CID 无效".into())
+    }
+
+    struct RoleUpdate {
+        key: RoleCodeOf,
+        new_role: Option<(RoleSpec, InstitutionRoleOf<Runtime>)>,
+        assignments: RoleAssignmentsOf<Runtime>,
+        changed: bool,
+    }
+
+    fn prepare(plan: &Plan, org: &Cid, people: &[Cid]) -> Result<Vec<RoleUpdate>, DispatchError> {
+        let roles = if plan.private {
+            privateentity::InstitutionRoles::<Runtime>::iter_prefix(org).collect::<Vec<_>>()
+        } else {
+            publicentity::InstitutionRoles::<Runtime>::iter_prefix(org).collect::<Vec<_>>()
+        };
+        let previous = if plan.private {
+            privateentity::InstitutionRoleAssignments::<Runtime>::iter_prefix(org).collect::<Vec<_>>()
+        } else {
+            publicentity::InstitutionRoleAssignments::<Runtime>::iter_prefix(org).collect::<Vec<_>>()
+        };
+        let planned = || COMMON.iter().chain(plan.roles);
+        ensure!(previous.iter().all(|(key, rows)| {
+            rows.is_empty() || planned().any(|(role, _)| *role == key.as_slice())
+        }), "存在最终清单未覆盖的在册岗位");
+
+        planned().map(|(role, numbers)| {
+            let key = RoleCodeOf::try_from(role.to_vec())
+                .map_err(|_| DispatchError::Other("任职迁移岗位代码无效"))?;
+            let spec = for_institution(org.as_slice())
+                .find(|spec| spec.role_code.as_bytes() == *role)
+                .ok_or(DispatchError::Other("岗位不存在于机构目录"))?;
+            let targets = numbers.iter().map(|number| {
+                let offset = number.checked_sub(1).ok_or(DispatchError::Other("任职序号无效"))?;
+                people.get(usize::from(offset)).cloned().ok_or(DispatchError::Other("任职序号越界"))
+            }).collect::<Result<BTreeSet<_>, DispatchError>>()?;
+            ensure!(targets.len() == numbers.len() && valid_assignment_count(spec.seats, targets.len()),
+                "任职名单重复或超出法定席位");
+
+            let role_definition = if *role == ROLE_CODE_SYSTEM_ADMINISTRATOR {
+                if plan.private { crate::PrivateEntity::system_administrator(org) }
+                else { crate::PublicEntity::system_administrator(org) }
+            } else {
+                roles.iter().find(|(existing, _)| *existing == key).map(|(_, value)| value.clone())
+            };
+            let (definition, new_role) = match role_definition {
+                Some(definition) => (definition, None),
+                None => {
+                    let max = <Runtime as publicentity::Config>::MaxRoleEntries::get();
+                    let definition = InstitutionRole {
+                        cid_number: org.clone(),
+                        role_code: key.clone(),
+                        role_name: Name::try_from(spec.role_name.as_bytes().to_vec())
+                            .map_err(|_| DispatchError::Other("岗位名称超出长度限制"))?,
+                        term_required: false,
+                        role_status: InstitutionRoleStatus::Active,
+                        seats: capacity(&spec, max),
+                    };
+                    (definition.clone(), Some((*spec, definition)))
+                },
+            };
+            ensure!(definition.cid_number == *org && definition.role_code == key
+                && definition.role_status == InstitutionRoleStatus::Active
+                && targets.len() <= definition.seats as usize, "链上岗位状态或席位与清单不符");
+
+            let old = previous.iter().find(|(code, _)| *code == key)
+                .map(|(_, rows)| rows.clone()).unwrap_or_default();
+            let mut assignments = RoleAssignmentsOf::<Runtime>::default();
+            let mut included = BTreeSet::new();
+            for row in &old {
+                if row.assignment_status != InstitutionAssignmentStatus::Active || !people.contains(&row.person_cid) {
+                    continue;
+                }
+                ensure!(row.cid_number == *org && row.role_code == key && targets.contains(&row.person_cid)
+                    && included.insert(row.person_cid.clone()), "名单内现任岗位与核准清单冲突");
+                assignments.try_push(row.clone()).map_err(|_| DispatchError::Other("保留任职超出容量"))?;
+            }
+            let reference = entitybase::institution_governance::registration_reference(
+                b"runtime-appointments", &(genesis::genesis::GENESIS_HASH, org, &key, numbers),
+            );
+            for person in targets.difference(&included) {
+                let mut row = if plan.private {
+                    crate::PrivateEntity::appointment_record(&definition, person.to_vec(), 0, 0, reference)?
+                } else {
+                    crate::PublicEntity::appointment_record(&definition, person.to_vec(), 0, 0, reference)?
+                };
+                row.assignment_source = InstitutionAssignmentSource::InstitutionGovernance;
+                assignments.try_push(row).map_err(|_| DispatchError::Other("拟任名单超出容量"))?;
+            }
+            let changed = assignments != old;
+            Ok(RoleUpdate { key, new_role, assignments, changed })
+        }).collect()
+    }
+
+    pub(super) fn migrate() -> Result<(), DispatchError> {
+        ensure!(WalletsReplaced::get() == Some(true), "任职迁移须先完成核准的存量钱包迁移");
+        ensure!(CandidatesInstalled::get() == Some(true), "任职迁移须先完成竞选身份迁移");
+        let people = WALLET_BINDINGS.iter().map(|item| item.cid).chain(REMAINING)
+            .map(cid).collect::<Result<Vec<_>, _>>()?;
+        ensure!(people.len() == 19 && people.iter().collect::<BTreeSet<_>>().len() == people.len(),
+            "任职人员清单重复或数量不符");
+        for person in &people {
+            ensure!(crate::Identity::person_account(person).is_some()
+                && crate::Identity::binding_accounts(person).is_some()
+                && crate::Identity::has_registered_candidate(person),
+                "任职人员尚未具备有效的三账户绑定及竞选身份");
+        }
+        let representative = &people[18];
+        let name = identity::CandidateIdentityByCid::<Runtime>::get(representative)
+            .ok_or(DispatchError::Other("法定代表人缺少链上竞选姓名"))?;
+        ensure!(entitybase::valid_legal_representative_name(&name.family_name)
+            && entitybase::valid_legal_representative_name(&name.given_name), "法定代表人链上姓名无效");
+        let actor = crate::Identity::person_account(representative)
+            .ok_or(DispatchError::Other("任职迁移法定代表人钱包无效"))?;
+        let mut institutions = Vec::with_capacity(PLANS.len());
+        for plan in PLANS {
+            let org = cid(plan.cid.as_bytes())?;
+            let public = publicentity::Institutions::<Runtime>::get(&org);
+            let private = privateentity::Institutions::<Runtime>::get(&org);
+            ensure!((public.is_some(), private.is_some()) == (!plan.private, plan.private),
+                "任职目标机构归属与清单不符");
+            let institution = public.or(private).ok_or(DispatchError::Other("任职目标机构不存在"))?;
+            let updates = prepare(plan, &org, &people)?;
+            let lr = updates.first().ok_or(DispatchError::Other("任职清单缺少法代"))?;
+            ensure!(institution.legal_representative.as_ref()
+                .is_some_and(|current| current.person_cid == *representative) != lr.changed,
+                "法定代表人资料和任职名册不一致");
+            institutions.push((plan.private, org, updates));
+        }
+
+        with_storage_layer(|| {
+            for (private, org, updates) in institutions {
+                let lr_changed = updates.first().is_some_and(|update| update.changed);
+                let changed = updates.iter().any(|update| update.changed);
+                for update in updates {
+                    if let Some((spec, role)) = update.new_role {
+                        if update.key.as_slice() == ROLE_CODE_ACCOUNT_ADMINISTRATOR {
+                            // 与既有账户管理员任免相同，只写岗位并标记已使用代码。
+                            if private {
+                                privateentity::InstitutionRoles::<Runtime>::insert(&org, &update.key, role);
+                                privateentity::UsedRoleCodes::<Runtime>::insert(&org, &update.key, true);
+                            } else {
+                                publicentity::InstitutionRoles::<Runtime>::insert(&org, &update.key, role);
+                                publicentity::UsedRoleCodes::<Runtime>::insert(&org, &update.key, true);
+                            }
+                        } else {
+                            ensure!(!private && update.key.as_slice() != ROLE_CODE_SYSTEM_ADMINISTRATOR,
+                                "不能创建超出升级清单的岗位");
+                            crate::PublicEntity::store_vacant_genesis_role(&org, spec)?;
+                        }
+                    }
+                    if !update.changed { continue; }
+                    if update.key.as_slice() == ROLE_CODE_LEGAL_REPRESENTATIVE {
+                        // 法代镜像和任职索引由既有任免接口一起写入。
+                        let change = SystemAppointment::Representative(InstitutionLegalRepresentativeChange::Set {
+                            family_name: name.family_name.to_vec(),
+                            given_name: name.given_name.to_vec(),
+                            person_cid: representative.to_vec(),
+                        });
+                        if private { crate::PrivateEntity::apply_system_appointment(actor.clone(), org.clone(), change)?; }
+                        else { crate::PublicEntity::apply_system_appointment(actor.clone(), org.clone(), change)?; }
+                    } else if private {
+                        crate::PrivateEntity::put_role_assignments(&org, &update.key, update.assignments);
+                    } else {
+                        crate::PublicEntity::put_role_assignments(&org, &update.key, update.assignments);
+                    }
+                }
+                if changed && !lr_changed {
+                    // 使按旧名册准备的未决任免失效。
+                    let advance = |revision: &mut u64| -> Result<(), DispatchError> {
+                        *revision = revision.checked_add(1).ok_or(DispatchError::Other("任免修订号已用尽"))?;
+                        Ok(())
+                    };
+                    if private { privateentity::AppointmentRevision::<Runtime>::try_mutate(&org, advance)?; }
+                    else { publicentity::AppointmentRevision::<Runtime>::try_mutate(&org, advance)?; }
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+impl OnRuntimeUpgrade for InstallAppointments {
+    fn on_runtime_upgrade() -> Weight {
+        let db = DbWeight::get();
+        if crate::System::block_hash(0) != sp_core::H256::from(genesis::genesis::GENESIS_HASH) {
+            return db.reads(1);
+        }
+        if AppointmentsInstalled::exists() { return db.reads(2); }
+
+        let result = appointments::migrate();
+        if result.is_err() {
+            sp_runtime::print("六家机构任职迁移校验失败，整批任职原样保留");
+        }
+        AppointmentsInstalled::put(result.is_ok());
+
+        // 为六家现有岗位的核验、任职正反索引及岗位目录写入预留升级权重。
+        db.reads_writes(1_200, 400).saturating_add(Weight::from_parts(60_000_000_000, 9 * 1024 * 1024))
+    }
+}
 
 /// 本轮用户指定的两个矿工钱包之间一次性划转；不读取或保存钱包私钥。
 pub struct TransferMinerFunds;

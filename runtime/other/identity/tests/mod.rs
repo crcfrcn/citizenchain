@@ -42,9 +42,6 @@ impl system::Config for Test {
 
 parameter_types! {
     pub const MaxCitizenSignatureLength: u32 = 64;
-    pub const MaxPopulationDaysPerBlock: u32 = 366;
-    pub const MaxPopulationTransitionsPerBlock: u32 = 2;
-    pub MaxPopulationMaintenanceWeightPerBlock: frame_support::weights::Weight = frame_support::weights::Weight::MAX;
 }
 
 /// 固定链上时间:2026-07-02 00:00 UTC(UTC+8 为 2026-07-02 08:00, / Fixed on-chain time: 2026-07-02 00:00 UTC (UTC+8 is 2026-07-02 08:00,
@@ -196,9 +193,7 @@ impl Config for Test {
     type BenchmarkHelper = TestBenchmarkHelper;
     type OnVotingIdentityRegistered = ();
     type TimeProvider = FixedTime;
-    type MaxPopulationDaysPerBlock = MaxPopulationDaysPerBlock;
-    type MaxPopulationTransitionsPerBlock = MaxPopulationTransitionsPerBlock;
-    type MaxPopulationMaintenanceWeightPerBlock = MaxPopulationMaintenanceWeightPerBlock;
+    type OnIdentityChanged = ();
     type WeightInfo = ();
 }
 
@@ -210,7 +205,7 @@ fn new_test_ext() -> sp_io::TestExternalities {
     set_day_offset(0);
     ext.execute_with(|| {
         System::set_block_number(10);
-        PopulationReadyDate::<Test>::put(20260702);
+
     });
     ext
 }

@@ -343,6 +343,7 @@ impl voteengine::Config for Test {
     type MaxCleanupActivationsPerBlock = ConstU32<50>;
     type MaxPendingRetryExpirationsPerBlock = ConstU32<16>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
+    type PopulationProvider = ();
     type JointVoteResultCallback = ();
     type InternalVoteResultCallback = ();
     type InternalVoteProvider = TestInternalVoteProvider;

@@ -2672,8 +2672,11 @@ pub(crate) mod registration {
         }
         let block_hash = view.hash();
         if let Some(trade) = &mut trade {
-            nodeon::chain_runtime::ensure_trade_area_supported(&view, trade.area)
-                .map_err(registration_error)?;
+            if !nodeon::chain_runtime::trade_area_supported(&view, trade.area)
+                .await.map_err(chain_read_error)?
+            {
+                return Err(registration_error(nodeon::chain_runtime::TRADE_AREA_UNSUPPORTED));
+            }
             let normalized = normalize_trade_name(&trade.name).map_err(registration_error)?;
             let protected = nodeon::chain_runtime::registered_trade_name(&view, &trade.name)
                 .await.map_err(chain_read_error)?;

@@ -277,6 +277,7 @@ impl voteengine::Config for Test {
     type MaxCleanupActivationsPerBlock = ConstU32<50>;
     type MaxPendingRetryExpirationsPerBlock = ConstU32<16>;
     type CitizenIdentityReader = TestCitizenIdentityReader;
+    type PopulationProvider = ();
     type JointVoteResultCallback = ();
     // 挂上本模块 Executor,让提案通过后自动触发销毁执行。 / Hang the Executor of this module, and let the proposal automatically trigger the destruction execution after it is passed.
     type InternalVoteResultCallback = crate::InternalVoteExecutor<Test>;

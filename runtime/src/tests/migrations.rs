@@ -1159,7 +1159,16 @@ fn miner_transfer_rejects_wrong_chain_reserved_and_frozen_without_writes() {
 #[test]
 #[ignore = "requires CITIZENCHAIN_TEST_UPGRADE_SNAPSHOT from a verified finalized block"]
 fn replay_finalized_upgrade_hooks() {
+    use crate::migrations::{
+        appointments::{PLANS, REMAINING},
+        AppointmentsInstalled, CandidatesInstalled, WalletsReplaced, WALLET_BINDINGS,
+    };
+    use entitybase::roles::{
+        ROLE_CODE_ACCOUNT_ADMINISTRATOR, ROLE_CODE_LEGAL_REPRESENTATIVE,
+        ROLE_CODE_SYSTEM_ADMINISTRATOR,
+    };
     use frame_support::traits::{BeforeAllRuntimeMigrations, OnRuntimeUpgrade};
+    use identity::{CandidateIdentityByCid, CidRegistry, VotingIdentityByCid};
     use std::collections::BTreeMap;
     let path = std::path::PathBuf::from(std::env::var_os("CITIZENCHAIN_TEST_UPGRADE_SNAPSHOT").unwrap());
     let document: serde_json::Value = serde_json::from_reader(std::fs::File::open(&path).unwrap()).unwrap();
@@ -1203,10 +1212,66 @@ fn replay_finalized_upgrade_hooks() {
     }
     let (mut weight,row)=apply(&mut ext,&mut state,"FRAME.before_all",AllPalletsWithSystem::before_all_runtime_migrations);report.push(row);
     macro_rules! hook {($name:ident)=>{{let (used,row)=apply(&mut ext,&mut state,stringify!($name),crate::migrations::$name::on_runtime_upgrade);weight=weight.saturating_add(used);report.push(row);}}}
-    hook!(StartAssignmentIndexes);hook!(MoveVoteEngineStorage);hook!(StartInstitutionCleanupMigration);hook!(MoveOffbankStorage);hook!(InitializePresidentialOffice);
+    hook!(StartAssignmentIndexes);hook!(RetireIdentityPopulation);hook!(MoveVoteEngineStorage);hook!(StartInstitutionCleanupMigration);hook!(MoveOffbankStorage);hook!(InitializePresidentialOffice);
     hook!(RenameInstitutionPayAccounts);hook!(MovePersonalThresholds);hook!(ConsolidateFederalRegistryCommissioners);
     hook!(RemoveFederalRegistryGovernanceThreshold);hook!(RenameFederalSecurityBureauDirector);hook!(ReassignLocalPublicRegistrars);
-    hook!(RetireAddressRegistry);hook!(RetireLegacyStorage);hook!(MoveManageStorage);hook!(MoveGrandpaKeys);hook!(MoveAccountKeys);hook!(CrossChainFinality);hook!(TransferMinerFunds);
+    hook!(RetireAddressRegistry);hook!(RetireLegacyStorage);hook!(MoveManageStorage);hook!(MoveGrandpaKeys);hook!(MoveAccountKeys);hook!(CrossChainFinality);
+
+    let people: Vec<_> = WALLET_BINDINGS.iter().map(|binding| binding.cid)
+        .chain(REMAINING).map(test_cid_number).collect();
+    let scope_of = |cid: &identity::CidNumberBound| (
+        VotingIdentityByCid::<Runtime>::get(cid),
+        CandidateIdentityByCid::<Runtime>::get(cid),
+        CidRegistry::<Runtime>::get(cid),
+    );
+    let (existing, remaining_wallets) = ext.execute_with(|| {
+        assert!(people[..18].iter().all(|person| !Identity::has_registered_candidate(person)));
+        assert!(Identity::has_registered_candidate(&people[18]));
+        (scope_of(&people[18]), [17, 18].map(|index| Identity::binding_accounts(&people[index])))
+    });
+    hook!(ReplaceCitizenWallets);
+    ext.execute_with(|| {
+        assert_eq!(WalletsReplaced::get(), Some(true));
+        for (binding, cid) in WALLET_BINDINGS.iter().zip(&people) {
+            assert_eq!(Identity::binding_accounts(cid), Some(binding.accounts.map(AccountId::new)));
+        }
+        assert_eq!([17, 18].map(|index| Identity::binding_accounts(&people[index])), remaining_wallets);
+        assert!(people[..18].iter().all(|person| !Identity::has_registered_candidate(person)));
+    });
+    hook!(InstallCandidateIdentities);
+    ext.execute_with(|| {
+        assert_eq!(CandidatesInstalled::get(), Some(true));
+        assert!(!AppointmentsInstalled::exists());
+        assert!(people.iter().all(Identity::has_registered_candidate));
+        assert_eq!(scope_of(&people[18]), existing);
+    });
+    hook!(InstallAppointments);
+    ext.execute_with(|| {
+        assert_eq!(AppointmentsInstalled::get(), Some(true));
+        assert_eq!(scope_of(&people[18]), existing);
+        let common: &[( &[u8], &[u8] )] = &[
+            (ROLE_CODE_LEGAL_REPRESENTATIVE, &[19]),
+            (ROLE_CODE_SYSTEM_ADMINISTRATOR, &[19, 18, 17]),
+            (ROLE_CODE_ACCOUNT_ADMINISTRATOR, &[19, 18, 17]),
+        ];
+        for plan in PLANS {
+            let org = test_cid_number(plan.cid.as_bytes());
+            for (code, numbers) in common.iter().chain(plan.roles) {
+                let role = publicentity::RoleCodeOf::truncate_from(code.to_vec());
+                let assignments = if plan.private {
+                    privateentity::InstitutionRoleAssignments::<Runtime>::get(&org, &role)
+                } else {
+                    publicentity::InstitutionRoleAssignments::<Runtime>::get(&org, &role)
+                };
+                assert_eq!(assignments.len(), numbers.len());
+                assert!(numbers.iter().all(|number| assignments.iter().any(|row| {
+                    row.person_cid == people[usize::from(*number) - 1]
+                        && row.assignment_status == entitybase::InstitutionAssignmentStatus::Active
+                })));
+            }
+        }
+    });
+    hook!(TransferMinerFunds);
     let (used,row)=apply(&mut ext,&mut state,"FRAME.pallet_hooks",AllPalletsWithSystem::on_runtime_upgrade);weight=weight.saturating_add(used);report.push(row);
     assert_eq!(*ext.backend.root(),expected_root,"逐钩子排演必须等于真实Executive");
     assert_eq!(weight,expected_weight);

@@ -160,6 +160,9 @@ fn runtime_citizen_identity_frg_admin_registers_voting_identity() {
                 &payload.cid_number.clone(),
                 &payload,
             );
+        let scope = voteengine::PopulationScope::Country;
+        crate::CitizenVote::maintain_population(frame_support::weights::Weight::MAX);
+        let previous_count = crate::CitizenVote::population_counts(&scope).unwrap().voters;
 
         assert_ok!(Identity::register_voting_identity(
             RuntimeOrigin::signed(registrar),
@@ -181,7 +184,9 @@ fn runtime_citizen_identity_frg_admin_registers_voting_identity() {
                 account_id,
             })
         );
-        assert_eq!(identity::CountryVotingCount::<Runtime>::get(), 1);
+        assert!(crate::CitizenVote::population_counts(&scope).is_none());
+        crate::CitizenVote::maintain_population(frame_support::weights::Weight::MAX);
+        assert_eq!(crate::CitizenVote::population_counts(&scope).unwrap().voters, previous_count + 1);
     });
 }
 
@@ -435,12 +440,9 @@ fn runtime_citizen_identity_reader_reads_voting_and_candidate_identity() {
         assert!(
             RuntimeCitizenIdentityReader::candidate_subject(&account_id, &town_scope).is_some()
         );
-        assert_eq!(
-            RuntimeCitizenIdentityReader::population_data(&town_scope)
-                .expect("runtime population data should be ready")
-                .eligible_total,
-            1
-        );
+        crate::CitizenVote::maintain_population(frame_support::weights::Weight::MAX);
+        let counts = crate::CitizenVote::population_counts(&town_scope).expect("该镇统计应就绪");
+        assert_eq!((counts.voters, counts.candidates), (1, 1));
     });
 }
 
@@ -792,5 +794,281 @@ fn unified_self_rebind_real_signatures_expire_and_cannot_be_replayed_after_swap_
             ),
             identity::Error::<Runtime>::CidAuthorizationExpired
         );
+    });
+}
+
+fn seed_wallet_migration() {
+    use crate::migrations::WALLET_BINDINGS;
+    use identity::{AccountIdByCid, CidByAccountId, CidRecord, CidRecordStatus, CidRegistry};
+
+    frame_system::BlockHash::<Runtime>::insert(0u32, sp_core::H256::from(genesis::genesis::GENESIS_HASH));
+    for binding in &WALLET_BINDINGS {
+        let cid: identity::CidNumberBound = binding.cid.to_vec().try_into().unwrap();
+        let previous = AccountId::new(binding.previous);
+        CidRegistry::<Runtime>::insert(&cid, CidRecord {
+            registrar_cid_number: identity::SELF_OCCUPY_REGISTRAR.to_vec().try_into().unwrap(),
+            commitment: [0x11; 32],
+            residence_province_code: Default::default(),
+            residence_city_code: Default::default(),
+            status: CidRecordStatus::Active,
+            registered_at: 1,
+            revoked_at: None,
+        });
+        AccountIdByCid::<Runtime>::insert(&cid, &previous);
+        CidByAccountId::<Runtime>::insert(&previous, &cid);
+    }
+}
+
+#[test]
+fn wallet_migration_changes_only_the_approved_cids_and_runs_once() {
+    use crate::migrations::{ReplaceCitizenWallets, WalletsReplaced, WALLET_BINDINGS};
+    use frame_support::traits::OnRuntimeUpgrade;
+    use identity::{AccountIdByCid, BackupAccountsByCid, CidByAccountId, CidRegistry};
+
+    new_test_ext().execute_with(|| {
+        seed_wallet_migration();
+        let outside: identity::CidNumberBound = b"CN583-CTZN2-763721825-2026".to_vec().try_into().unwrap();
+        let [main, first, second] = [12, 13, 14].map(|byte| AccountId::new([byte; 32]));
+        AccountIdByCid::<Runtime>::insert(&outside, &main);
+        BackupAccountsByCid::<Runtime>::insert(&outside, [first.clone(), second.clone()]);
+        for account in [&main, &first, &second] {
+            CidByAccountId::<Runtime>::insert(account, &outside);
+        }
+
+        let first_cid: identity::CidNumberBound = WALLET_BINDINGS[0].cid.to_vec().try_into().unwrap();
+        let record = CidRegistry::<Runtime>::get(&first_cid);
+        ReplaceCitizenWallets::on_runtime_upgrade();
+        assert_eq!(WalletsReplaced::get(), Some(true));
+        for binding in &WALLET_BINDINGS {
+            let cid: identity::CidNumberBound = binding.cid.to_vec().try_into().unwrap();
+            assert_eq!(Identity::binding_accounts(&cid), Some(binding.accounts.map(AccountId::new)));
+            assert_eq!(CidByAccountId::<Runtime>::get(AccountId::new(binding.previous)), None);
+        }
+        assert_eq!(CidRegistry::<Runtime>::get(&first_cid), record);
+        assert_eq!(Identity::binding_accounts(&outside), Some([main, first, second]));
+
+        // 后续 Runtime 升级不得把已经再次换绑的主账户改回清单地址。
+        let [main, first, second] = WALLET_BINDINGS[0].accounts.map(AccountId::new);
+        let replacement = AccountId::new([15; 32]);
+        CidByAccountId::<Runtime>::remove(main);
+        AccountIdByCid::<Runtime>::insert(&first_cid, &replacement);
+        CidByAccountId::<Runtime>::insert(&replacement, &first_cid);
+        ReplaceCitizenWallets::on_runtime_upgrade();
+        assert_eq!(Identity::binding_accounts(&first_cid), Some([replacement, first, second]));
+    });
+}
+
+#[test]
+fn wallet_migration_does_not_write_any_binding_if_a_target_account_conflicts() {
+    use crate::migrations::{ReplaceCitizenWallets, WalletsReplaced, WALLET_BINDINGS};
+    use frame_support::traits::OnRuntimeUpgrade;
+    use identity::{AccountIdByCid, BackupAccountsByCid, CidByAccountId};
+
+    new_test_ext().execute_with(|| {
+        seed_wallet_migration();
+        let first = &WALLET_BINDINGS[0];
+        let first_cid: identity::CidNumberBound = first.cid.to_vec().try_into().unwrap();
+        let last = WALLET_BINDINGS.last().unwrap();
+        CidByAccountId::<Runtime>::insert(AccountId::new(last.accounts[2]), &first_cid);
+        ReplaceCitizenWallets::on_runtime_upgrade();
+        assert_eq!(WalletsReplaced::get(), Some(false));
+        for binding in &WALLET_BINDINGS {
+            let cid: identity::CidNumberBound = binding.cid.to_vec().try_into().unwrap();
+            let previous = AccountId::new(binding.previous);
+            assert_eq!(AccountIdByCid::<Runtime>::get(&cid), Some(previous.clone()));
+            assert_eq!(CidByAccountId::<Runtime>::get(previous), Some(cid.clone()));
+            assert!(!BackupAccountsByCid::<Runtime>::contains_key(&cid));
+        }
+        assert_eq!(CidByAccountId::<Runtime>::get(AccountId::new(first.accounts[0])), None);
+    });
+}
+
+fn seed_appointment_people() -> Vec<identity::CidNumberBound> {
+    use crate::migrations::{appointments::REMAINING, ReplaceCitizenWallets, WALLET_BINDINGS, WalletsReplaced};
+    use frame_support::traits::OnRuntimeUpgrade;
+    use identity::{AccountIdByCid, BackupAccountsByCid, CidByAccountId, CidRecord, CidRecordStatus, CidRegistry};
+
+    seed_wallet_migration();
+    ReplaceCitizenWallets::on_runtime_upgrade();
+    assert_eq!(WalletsReplaced::get(), Some(true));
+    for (index, raw) in REMAINING.into_iter().enumerate() {
+        let cid = test_cid_number(raw);
+        let [main, first, second] = [62, 63, 64].map(|byte| AccountId::new([byte + index as u8 * 3; 32]));
+        CidRegistry::<Runtime>::insert(&cid, CidRecord {
+            registrar_cid_number: test_cid_number(identity::SELF_OCCUPY_REGISTRAR),
+            commitment: [0x11; 32],
+            residence_province_code: Default::default(),
+            residence_city_code: Default::default(),
+            status: CidRecordStatus::Active,
+            registered_at: 1,
+            revoked_at: None,
+        });
+        AccountIdByCid::<Runtime>::insert(&cid, &main);
+        BackupAccountsByCid::<Runtime>::insert(&cid, [first.clone(), second.clone()]);
+        for account in [main, first, second] { CidByAccountId::<Runtime>::insert(account, &cid); }
+    }
+    WALLET_BINDINGS.iter().map(|item| item.cid).chain(REMAINING).map(test_cid_number).collect()
+}
+
+#[test]
+fn appointment_migration_preserves_the_roster_if_candidate_migration_fails() {
+    use crate::migrations::{AppointmentsInstalled, CandidatesInstalled, InstallAppointments, InstallCandidateIdentities};
+    use entitybase::roles::ROLE_CODE_COMMITTEE_MEMBER;
+    use frame_support::traits::OnRuntimeUpgrade;
+    use genesis::cid::country::country_cb::COUNTRY_CB;
+    use identity::{BackupAccountsByCid, CandidateIdentityByCid, NextEligibilityRevision, VotingIdentityByCid};
+    use publicentity::{InstitutionRoleAssignments, RoleCodeOf};
+
+    new_test_ext().execute_with(|| {
+        let people = seed_appointment_people();
+        assert!(people.iter().all(|cid| !Identity::has_registered_candidate(cid)));
+        let cid = test_cid_number(COUNTRY_CB[0].cid_number.as_bytes());
+        let role = RoleCodeOf::truncate_from(ROLE_CODE_COMMITTEE_MEMBER.to_vec());
+        let before = InstitutionRoleAssignments::<Runtime>::get(&cid, &role);
+        let revision = NextEligibilityRevision::<Runtime>::get();
+        // 最后一条缺副账户，前面已处理的身份写入也必须全部回滚。
+        BackupAccountsByCid::<Runtime>::remove(&people[17]);
+
+        InstallCandidateIdentities::on_runtime_upgrade();
+        InstallAppointments::on_runtime_upgrade();
+
+        assert_eq!(CandidatesInstalled::get(), Some(false));
+        assert_eq!(AppointmentsInstalled::get(), Some(false));
+        assert_eq!(NextEligibilityRevision::<Runtime>::get(), revision);
+        assert!(people.iter().all(|person| {
+            !VotingIdentityByCid::<Runtime>::contains_key(person)
+                && !CandidateIdentityByCid::<Runtime>::contains_key(person)
+        }));
+        assert_eq!(InstitutionRoleAssignments::<Runtime>::get(&cid, &role), before);
+    });
+}
+
+#[test]
+fn appointment_migration_installs_the_confirmed_roster_once_and_keeps_existing_members() {
+    use crate::migrations::{appointments::PLANS, AppointmentsInstalled, CandidatesInstalled, InstallAppointments, InstallCandidateIdentities};
+    use entitybase::{roles::*, InstitutionAssignment, InstitutionAssignmentSource, InstitutionAssignmentStatus};
+    use frame_support::traits::OnRuntimeUpgrade;
+    use identity::{CandidateIdentity, CandidateIdentityByCid, CidRegistry, CitizenSex, CitizenStatus, NextEligibilityRevision, VotingEligibilityVersions, VotingIdentity, VotingIdentityByCid};
+    use publicentity::{InstitutionRoleAssignments, RoleCodeOf};
+
+    new_test_ext().execute_with(|| {
+        let people = seed_appointment_people();
+        let untouched = &people[18];
+        {
+            let cid = untouched;
+            VotingIdentityByCid::<Runtime>::insert(cid, VotingIdentity {
+                passport_valid_from: 20260101,
+                passport_valid_until: 20360101,
+                citizen_status: CitizenStatus::Normal,
+                residence_province_code: test_area_code(b"GD"),
+                residence_city_code: test_area_code(b"GZ"),
+                residence_town_code: test_area_code(b"018"),
+                updated_at: 1,
+            });
+            CandidateIdentityByCid::<Runtime>::insert(cid, CandidateIdentity {
+                birth_province_code: test_area_code(b"GD"),
+                birth_city_code: test_area_code(b"GZ"),
+                birth_town_code: test_area_code(b"018"),
+                family_name: "程".as_bytes().to_vec().try_into().unwrap(),
+                given_name: "伟".as_bytes().to_vec().try_into().unwrap(),
+                citizen_sex: CitizenSex::Male,
+                birth_date: 20000101,
+                updated_at: 1,
+            });
+        }
+        let old_voting = VotingIdentityByCid::<Runtime>::get(untouched);
+        let old_candidate = CandidateIdentityByCid::<Runtime>::get(untouched);
+        let old_registry = CidRegistry::<Runtime>::get(untouched);
+        for plan in PLANS {
+            // 保留创世机构及岗位定义，以六个已核准机构的旧名册作为测试输入。
+            let org = test_cid_number(plan.cid.as_bytes());
+            if plan.private {
+                assert!(privateentity::Institutions::<Runtime>::contains_key(&org));
+                privateentity::Institutions::<Runtime>::mutate(&org, |info| info.as_mut().unwrap().legal_representative = None);
+                let _ = privateentity::InstitutionRoleAssignments::<Runtime>::clear_prefix(&org, u32::MAX, None);
+            } else {
+                assert!(publicentity::Institutions::<Runtime>::contains_key(&org));
+                publicentity::Institutions::<Runtime>::mutate(&org, |info| info.as_mut().unwrap().legal_representative = None);
+                let _ = InstitutionRoleAssignments::<Runtime>::clear_prefix(&org, u32::MAX, None);
+            }
+        }
+        let nrc = test_cid_number(PLANS[0].cid.as_bytes());
+        let committee = RoleCodeOf::truncate_from(ROLE_CODE_COMMITTEE_MEMBER.to_vec());
+        let preserve = InstitutionAssignment {
+            cid_number: nrc.clone(),
+            role_code: committee.clone(),
+            person_cid: people[0].clone(),
+            term_start: 0,
+            term_end: 0,
+            assignment_source: InstitutionAssignmentSource::Genesis,
+            assignment_source_ref: b"existing seat".to_vec().try_into().unwrap(),
+            assignment_status: InstitutionAssignmentStatus::Active,
+        };
+        let outside = test_cid_number(b"CN807-CTZN6-728459044-2026");
+        let retired = InstitutionAssignment { person_cid: outside.clone(), ..preserve.clone() };
+        let old: publicentity::roles::RoleAssignmentsOf<Runtime> = vec![preserve.clone(), retired].try_into().unwrap();
+        PublicEntity::put_role_assignments(&nrc, &committee, old);
+
+        let revision_before = NextEligibilityRevision::<Runtime>::get();
+        InstallCandidateIdentities::on_runtime_upgrade();
+        assert_eq!(CandidatesInstalled::get(), Some(true));
+        assert_eq!(NextEligibilityRevision::<Runtime>::get(), revision_before + 18);
+        let upgrade_block = System::block_number() + 1;
+        for person in &people[..18] {
+            assert!(Identity::has_registered_candidate(person));
+            let voting = VotingIdentityByCid::<Runtime>::get(person).unwrap();
+            assert_eq!(voting.updated_at, upgrade_block);
+            assert_eq!(VotingEligibilityVersions::<Runtime>::get(person, 0).unwrap().identity, voting);
+            assert_eq!(CandidateIdentityByCid::<Runtime>::get(person).unwrap().updated_at, upgrade_block);
+        }
+        let fifth = CandidateIdentityByCid::<Runtime>::get(&people[4]).unwrap();
+        assert_eq!((fifth.family_name.as_slice(), fifth.given_name.as_slice()), ("张".as_bytes(), "无忌".as_bytes()));
+        let seventh = CandidateIdentityByCid::<Runtime>::get(&people[6]).unwrap();
+        assert_eq!(seventh.birth_province_code.as_slice(), b"HB");
+        assert_eq!(VotingIdentityByCid::<Runtime>::get(&people[6]).unwrap().residence_province_code.as_slice(), b"HB");
+        assert_eq!(VotingIdentityByCid::<Runtime>::get(untouched), old_voting);
+        assert_eq!(CandidateIdentityByCid::<Runtime>::get(untouched), old_candidate);
+        assert_eq!(CidRegistry::<Runtime>::get(untouched), old_registry);
+        assert_eq!(InstitutionRoleAssignments::<Runtime>::get(&nrc, &committee).len(), 2);
+
+        InstallAppointments::on_runtime_upgrade();
+        assert_eq!(AppointmentsInstalled::get(), Some(true));
+        let members = InstitutionRoleAssignments::<Runtime>::get(&nrc, &committee);
+        assert_eq!(members.len(), 19);
+        assert!(members.contains(&preserve));
+        assert!(!publicentity::PersonAssignments::<Runtime>::contains_key(&outside, (&nrc, &committee)));
+        assert!(members.iter().any(|row| row.person_cid == people[17]));
+
+        let frg = test_cid_number(genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID.as_bytes());
+        let commissioner = RoleCodeOf::truncate_from(ROLE_CODE_FEDERAL_REGISTRY_COMMISSIONER.to_vec());
+        let commissioners = InstitutionRoleAssignments::<Runtime>::get(&frg, &commissioner);
+        assert_eq!(commissioners.len(), 19);
+        assert!(people.iter().all(|person| commissioners.iter().any(|row| row.person_cid == *person)));
+        for plan in PLANS {
+            let org = test_cid_number(plan.cid.as_bytes());
+            for (code, numbers) in plan.roles {
+                let role = RoleCodeOf::truncate_from(code.to_vec());
+                let rows = if plan.private { privateentity::InstitutionRoleAssignments::<Runtime>::get(&org, &role) }
+                    else { InstitutionRoleAssignments::<Runtime>::get(&org, &role) };
+                assert_eq!(rows.len(), numbers.len());
+                assert!(numbers.iter().all(|number| rows.iter().any(|row| {
+                    row.person_cid == people[usize::from(*number) - 1]
+                        && row.assignment_status == InstitutionAssignmentStatus::Active
+                })));
+            }
+            for role in [ROLE_CODE_SYSTEM_ADMINISTRATOR, ROLE_CODE_ACCOUNT_ADMINISTRATOR] {
+                let role = RoleCodeOf::truncate_from(role.to_vec());
+                let rows = if plan.private { privateentity::InstitutionRoleAssignments::<Runtime>::get(&org, &role) }
+                    else { InstitutionRoleAssignments::<Runtime>::get(&org, &role) };
+                assert_eq!(rows.len(), 3);
+                assert!(people[16..].iter().all(|member| rows.iter().any(|assignment| assignment.person_cid == *member)));
+            }
+        }
+        let revision = publicentity::AppointmentRevision::<Runtime>::get(&nrc);
+        InstallCandidateIdentities::on_runtime_upgrade();
+        InstallAppointments::on_runtime_upgrade();
+        assert_eq!(NextEligibilityRevision::<Runtime>::get(), revision_before + 18);
+        assert_eq!(publicentity::AppointmentRevision::<Runtime>::get(&nrc), revision);
+        assert_eq!(InstitutionRoleAssignments::<Runtime>::get(&nrc, &committee), members);
     });
 }
