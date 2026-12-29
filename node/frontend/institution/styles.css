@@ -570,6 +570,49 @@
 .proposal-detail-page .proposal-transfer-remark .proposal-transfer-value { white-space: pre-wrap; }
 .proposal-detail-page .proposal-transfer-proposer { grid-area: proposer; }
 
+.proposal-detail-page .proposal-detail-vote-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, max(268px, calc((100% - 36px) / 4))), 1fr));
+  gap: 12px;
+}
+
+.proposal-detail-page .institution-assignment-compact-vote {
+  align-content: start;
+  gap: 9px;
+  padding: 10px 12px 14px;
+}
+
+.proposal-detail-page .institution-assignment-compact-vote .institution-assignment-top {
+  justify-content: flex-start;
+  gap: 7px;
+}
+
+.proposal-detail-page .institution-assignment-compact-vote .institution-assignment-top-action {
+  flex-shrink: 0;
+}
+
+.proposal-detail-page .institution-assignment-compact-vote .institution-assignment-role {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.proposal-detail-page .institution-assignment-compact-vote .institution-assignment-account {
+  gap: 3px;
+}
+
+.proposal-detail-page .institution-assignment-compact-vote .institution-assignment-field,
+.proposal-detail-page .institution-assignment-compact-vote .institution-assignment-value {
+  min-height: 0;
+}
+
+.proposal-detail-page .institution-assignment-compact-vote .institution-assignment-label,
+.proposal-detail-page .institution-assignment-compact-vote .institution-assignment-value {
+  line-height: 18px;
+}
+
+.proposal-detail-page .institution-assignment-compact-vote .vote-result-tag {
+  white-space: nowrap;
+}
+
 @media (max-width: 640px) {
   .proposal-detail-page .proposal-transfer-route {
     grid-template-columns: minmax(0, 1fr);

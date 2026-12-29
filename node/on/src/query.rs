@@ -952,6 +952,11 @@ pub mod chain_runtime {
             self.client.metadata()
         }
 
+        /// 构造新交易时读取最终块状态上的 Runtime，事件仍用执行该块的元数据。
+        pub async fn signing_metadata(&self) -> Result<subxt::Metadata, String> {
+            read_metadata(&self.rpc, self.block_hash).await
+        }
+
         /// Resolve a canonical historical block under this verified finalized head.
         pub async fn at_height(&self, height: u32) -> Result<Self, String> {
             if height > self.block_number {
@@ -2186,6 +2191,29 @@ pub mod chain_identity {
     pub struct PersonalWallets {
         pub main: [u8; 32],
         pub backups: Option<[[u8; 32]; 2]>,
+    }
+
+    /// 首次登记检查原始占用键，已失活但尚未释放的绑定也仍占用地址。
+    pub async fn personal_registration_conflicts(
+        storage: &crate::chain_runtime::ChainStorage,
+        cid: &str,
+        wallets: &[[u8; 32]; 3],
+    ) -> Result<([bool; 3], bool), String> {
+        let pallet = storage.pallet_name(10)?;
+        let address = |entry, bytes: &[u8]| {
+            dynamic::storage(pallet.clone(), entry, vec![dynamic::Value::from_bytes(bytes)])
+        };
+        let mut bound = [false; 3];
+        for (slot, wallet) in wallets.iter().enumerate() {
+            bound[slot] = storage.fetch(&address("CidByAccountId", wallet)).await
+                .map_err(|error| error.to_string())?.is_some();
+        }
+        for entry in ["CidRegistry", "AccountIdByCid", "BackupAccountsByCid"] {
+            if storage.fetch(&address(entry, cid.as_bytes())).await.map_err(|error| error.to_string())?.is_some() {
+                return Ok((bound, true));
+            }
+        }
+        Ok((bound, false))
     }
 
     /// 在同一最终块核对人员登记和主、副钱包的正反索引。 / Verify the personal registration and all wallet links at one finalized block.

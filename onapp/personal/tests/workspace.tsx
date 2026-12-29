@@ -3,8 +3,9 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PersonalApplication, PersonalWorkspace } from '../frontend/workspace';
+import { encodeCc58 } from '../../../node/frontend/on/codes';
 
-const { loadPanel } = vi.hoisted(() => ({ loadPanel: vi.fn() }));
+const { loadPanel, scanSign } = vi.hoisted(() => ({ loadPanel: vi.fn(), scanSign: vi.fn() }));
 const FixturePanel = ({ personalView }: { personalView: string }) => <div data-view={personalView}>{personalView}</div>;
 
 vi.mock('../../../node/frontend/on/login', async original => ({
@@ -18,6 +19,89 @@ vi.mock('../../../node/frontend/on/login', async original => ({
     })}>{token}</button>
   ))}</>,
 }));
+
+vi.mock('../../../node/frontend/on/signing', async original => ({
+  ...await original<typeof import('../../../node/frontend/on/signing')>(),
+  useChainSign: () => ({ signChain: scanSign, chainSignModal: null }),
+}));
+
+it('个人注册等待两副和主账户验签，只在确认后提交', async () => {
+  loadPanel.mockResolvedValue(FixturePanel);
+  scanSign.mockReset().mockImplementation(async (id: string) => ({ response: `receipt-${id}` }));
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  sessionStorage.clear();
+  const host = document.createElement('div');
+  document.body.appendChild(host);
+  const root = createRoot(host);
+  const accounts = ['11', '22', '33'].map(byte => `0x${byte.repeat(32)}`);
+  const draft = { id: 'cid.plan', kind: 'NATP', cid: 'cid', wallets: accounts, expiresAt: Math.floor(Date.now() / 1000) + 120 };
+  const calls: string[] = [];
+  const payload = (id: string) => ({ requestId: id, signRequest: `qr-${id}` });
+  let deny = true;
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
+    const step = String(url).split('/').at(-1)!;
+    calls.push(step);
+    const input = JSON.parse(init?.body as string);
+    let data: unknown = null;
+    if (step === 'prepare') {
+      expect(input).toEqual({ kind: 'NATP', wallets: accounts });
+      if (deny) return new Response(JSON.stringify({ errorCode: 'wallet_bound', message: '副账户 1已绑定身份' }), { status: 409 });
+      data = { draft, backups: [payload('first'), payload('second')] };
+    } else if (step === 'main') {
+      expect(input.backups).toEqual(['receipt-first', 'receipt-second']);
+      data = { nonce: 4, requestId: 'main', signingHash: 'hash', sign: payload('main') };
+    } else if (step === 'review' || step === 'submit') {
+      expect(input.response).toBe('receipt-main');
+      expect(input.material).toEqual({ nonce: 4, requestId: 'main', signingHash: 'hash' });
+      if (step === 'submit') data = { state: 'finalized', cid: 'CID-RESULT' };
+    }
+    return new Response(JSON.stringify({ code: 0, data }));
+  });
+  const button = (label: string) => [...document.querySelectorAll('button')].find(item =>
+    item.textContent?.replace(/\s+/g, '') === label)!;
+  const signButtons = () => [...document.querySelectorAll('button')].filter(item => item.textContent?.trim() === '扫码签名');
+  const click = (element: HTMLElement) => act(async () => { element.click(); });
+  try {
+    await act(async () => root.render(<PersonalApplication loadCitizenPay={loadPanel} />));
+    await click(button('注册'));
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('链上居民/公民注册');
+    expect(document.querySelectorAll('input[type="radio"]:checked')).toHaveLength(0);
+    expect(button('确认注册').disabled).toBe(true);
+    expect(signButtons()[0].disabled).toBe(true);
+    await click(signButtons()[1]);
+    expect(document.body.textContent).toContain('请选择居民或公民');
+    expect(calls).toEqual([]);
+    await click(document.querySelector<HTMLInputElement>('input[type="radio"][value="NATP"]')!);
+    for (const [slot, label] of ['主账户', '副账户 1', '副账户 2'].entries()) {
+      const input = document.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`)!;
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, encodeCc58(accounts[slot]));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    await click(signButtons()[1]);
+    expect(document.body.textContent).toContain('副账户 1已绑定身份');
+    expect(calls).toEqual(['prepare']);
+    deny = false;
+    await click(signButtons()[1]);
+    expect(signButtons()[0].disabled).toBe(true);
+    await click(signButtons()[1]);
+    expect(signButtons()[0].disabled).toBe(false);
+    expect(button('确认注册').disabled).toBe(true);
+    await click(signButtons()[0]);
+    expect(calls).toEqual(['prepare', 'prepare', 'approve', 'approve', 'main', 'review']);
+    expect(scanSign.mock.calls.map(([id]) => id)).toEqual(['first', 'second', 'main']);
+    expect(button('确认注册').disabled).toBe(false);
+    await click(button('确认注册'));
+    expect(calls.at(-1)).toBe('submit');
+    expect(document.body.textContent).toContain('CID-RESULT');
+  } finally {
+    await act(async () => root.unmount());
+    fetcher.mockRestore();
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
 
 
 describe('个人工作台', () => {
@@ -291,7 +375,14 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
       expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:citizenpay-test');
     } finally { save.mockRestore(); URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke; }
     expect(fetcher.mock.calls).toHaveLength(requestsBeforeCode);
-    await act(async () => document.querySelector<HTMLButtonElement>('.ant-modal-close')!.click());
+    const dialog = modal.closest('[role="dialog"]')!;
+    const close = [...dialog.querySelectorAll('button')]
+      .find(button => button.textContent === '关闭');
+    expect(close).toBeDefined();
+    const wrapper = dialog.parentElement!;
+    expect(getComputedStyle(wrapper).display).not.toBe('none');
+    await act(async () => close!.click());
+    await vi.waitFor(() => expect(getComputedStyle(wrapper).display).toBe('none'));
     await open('首页');
     expect(visible().textContent).toContain(encodeCc58(payer));
     expect(fetcher.mock.calls.filter(([url]) => String(url).startsWith('/api/onstate/citizenpay/receipts?'))).toHaveLength(1);

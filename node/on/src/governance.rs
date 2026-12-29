@@ -989,7 +989,7 @@ pub(crate) mod desktop {
                 let detail = nodeproposal::query::institution_proposal(
                     cid, id.parse().map_err(|_| "提案编号无效")?,
                 )?;
-                // 只投影已发布提案、票数及可扫码的岗位。冻结人员及独立付款记录保留在原权限下。
+                // 可表决岗位与卡片均取原票据；人员资料只用于同机构、同岗位、同钱包的展示。
                 let vote_roles: Vec<_> = detail.frozen_vote_view.as_ref().into_iter()
                     .filter(|view| view.status == 0 && view.scope_error.is_none()
                         && view.block_number.parse::<u64>().ok().zip(view.end_block.parse::<u64>().ok())
@@ -998,8 +998,51 @@ pub(crate) mod desktop {
                     .flat_map(|view| &view.roles)
                     .filter(|role| role.cid_number == cid && role.error.is_none())
                     .map(|role| &role.role_code).collect();
+                let frozen_vote_view = detail.frozen_vote_view.as_ref().map(|view| {
+                    let roles: Vec<_> = view.roles.iter().filter(|role| role.cid_number == cid).collect();
+                    let mut errors = Vec::new();
+                    let state = if roles.iter().any(|role| !role.historical_wallets && !role.voters.is_empty()) {
+                        match nodeinstitution::storage::display_roles(cid, &view.block_hash) {
+                            Ok(Some(state)) if state.cid_number == cid => Some(state),
+                            Ok(Some(_)) => { errors.push("人员资料机构不一致"); None }
+                            Ok(None) => None,
+                            Err(_) => { errors.push("人员资料读取失败"); None }
+                        }
+                    } else { None };
+                    let mut balances = std::collections::BTreeMap::new();
+                    let mut balance_error = false;
+                    let roles: Vec<_> = roles.into_iter().map(|role| {
+                        let current = (!role.historical_wallets).then(|| state.as_ref().and_then(|state|
+                            state.roles.iter().find(|current| current.role_code == role.role_code))).flatten();
+                        let voters: Vec<_> = role.voters.iter().map(|voter| {
+                            let person = voter.person_cid.as_ref().and_then(|person| current.and_then(|current|
+                                current.assignments.iter().find(|row| row.person_cid == *person && row.account_id == voter.account_id)));
+                            let balance = voter.account_id.as_ref().filter(|_| !role.historical_wallets).and_then(|account|
+                                balances.entry(account.clone()).or_insert_with(|| {
+                                    match nodeinstitution::balance::fetch_balance_at(account, Some(&view.block_hash)) {
+                                        Ok(value) => value.map(|amount| amount.to_string()),
+                                        Err(_) => { balance_error = true; None }
+                                    }
+                                }).clone());
+                            let profile = person.zip(current).map(|(person, current)| json!({
+                                "familyName": person.family_name, "givenName": person.given_name,
+                                "source": person.assignment_source_label, "termRequired": current.term_required,
+                                "termStart": person.term_start, "termEnd": person.term_end,
+                            }));
+                            json!({"personCid": voter.person_cid, "accountId": voter.account_id,
+                                "vote": voter.vote, "voteError": voter.vote_error, "balanceFen": balance, "profile": profile})
+                        }).collect();
+                        json!({"cidNumber": role.cid_number, "roleCode": role.role_code,
+                            "roleName": current.map(|current| &current.role_name), "historicalWallets": role.historical_wallets,
+                            "error": role.error, "voters": voters})
+                    }).collect();
+                    if balance_error { errors.push("账户余额读取失败"); }
+                    json!({"scopeError": view.scope_error, "profileError": (!errors.is_empty()).then(|| errors.join("；")),
+                        "roles": roles})
+                });
                 Ok(json!({
                     "meta": detail.meta, "fullName": detail.full_name, "voteRoles": vote_roles,
+                    "frozenVoteView": frozen_vote_view,
                     "announcementEnd": detail.announcement_end,
                     "transferDetail": detail.business_details.transfer_detail,
                     "safetyFundDetail": detail.business_details.safety_fund_detail,

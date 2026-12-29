@@ -277,13 +277,13 @@ pub(crate) fn read_proposal_list_snapshot(
 /// 投票计数按 kind/stage 独立查询(保留原有条件)。 / The vote count is independently queried by kind/stage (retain the original conditions).
 pub(crate) fn fetch_proposal_full(proposal_id: u128) -> Result<ProposalFullInfo, String> {
     let at = nodeclient::query::fetch_finalized_head()?;
-    fetch_proposal_full_at(proposal_id, &at, false)
+    fetch_proposal_full_at(proposal_id, &at)
 }
 
 /// 只返回本机构参与的提案，身份归属按提案原计划确定。
 pub fn institution_proposal(cid: &str, proposal_id: u128) -> Result<ProposalFullInfo, String> {
     let at = nodeclient::query::fetch_finalized_head()?;
-    let info = fetch_proposal_full_at(proposal_id, &at, true)?;
+    let info = fetch_proposal_full_at(proposal_id, &at)?;
     if info.meta.actor_cid_number.as_deref() != Some(cid)
         && !info.meta.subject_cid_numbers.iter().any(|subject| subject == cid)
         && !info.voter_role_subjects.iter().any(|subject| subject.cid_number == cid)
@@ -293,7 +293,7 @@ pub fn institution_proposal(cid: &str, proposal_id: u128) -> Result<ProposalFull
     Ok(info)
 }
 
-fn fetch_proposal_full_at(proposal_id: u128, at: &str, include_ballot: bool) -> Result<ProposalFullInfo, String> {
+fn fetch_proposal_full_at(proposal_id: u128, at: &str) -> Result<ProposalFullInfo, String> {
     let meta = fetch_proposal_meta_at(proposal_id, at)?
         .ok_or_else(|| format!("提案 {proposal_id} 不存在"))?;
 
@@ -336,7 +336,7 @@ fn fetch_proposal_full_at(proposal_id: u128, at: &str, include_ballot: bool) -> 
             _ => None,
         })
         .collect::<Vec<_>>();
-    let frozen_vote_view = if !include_ballot || voter_role_subjects.is_empty() {
+    let frozen_vote_view = if voter_role_subjects.is_empty() {
         None
     } else {
         Some(load_frozen_vote_view_at(proposal_id, at)?)

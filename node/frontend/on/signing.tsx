@@ -257,7 +257,7 @@ export async function submitChainSign<TCitizen = unknown>(
   });
 }
 
-export type ChainSignOptions = { signal?: AbortSignal; expectedAccountId?: string; title?: string; qrTitle?: string; qrHint?: string; expiresAt?: number; captureResponse?: boolean };
+export type ChainSignOptions = { signal?: AbortSignal; expectedAccountId?: string; expectedAccountLabel?: string; title?: string; qrTitle?: string; qrHint?: string; expiresAt?: number; captureResponse?: boolean };
 
 type PendingChainSign = {
   options?: ChainSignOptions;
@@ -326,7 +326,10 @@ export function useChainSign(title = '管理员公民钱包签名'): UseChainSig
         if (!signed.accountId) {
           throw new Error('签名响应缺少 account_id');
         }
-        if (pending.options?.expectedAccountId && signed.accountId.toLowerCase() !== pending.options.expectedAccountId.toLowerCase()) throw new Error('签名钱包与本次指定账户不一致');
+        if (pending.options?.expectedAccountId && signed.accountId.toLowerCase() !== pending.options.expectedAccountId.toLowerCase()) {
+          throw new Error(pending.options.expectedAccountLabel
+            ? `请用${pending.options.expectedAccountLabel}签名` : '签名钱包与本次指定账户不一致');
+        }
         pending.cleanup(); current.current = null;
         // 统一把新账户签名和可选的当前账户签名交回同一个提交调用。 / Uniformly submit the new account signature and the optional current account signature back to the same submission call.
         pending.resolve({
@@ -339,9 +342,10 @@ export function useChainSign(title = '管理员公民钱包签名'): UseChainSig
         setPending(null);
       } catch (err) {
         pending.cleanup(); current.current = null;
-        pending.reject(err);
+        const wrongCode = err instanceof Error && /期望 sign_response|签名二维码/.test(err.message);
+        pending.reject(pending.options?.expectedAccountLabel && wrongCode ? new Error('请扫描签名回执') : err);
         setPending(null);
-        notice.error(err, '');
+        if (!pending.options?.expectedAccountLabel) notice.error(err, '');
       } finally {
         setScanning(false);
       }

@@ -190,9 +190,16 @@ pub struct ApplicationStore<'a> {
 }
 
 impl ApplicationStore<'_> {
+    const REGISTRATION: &'static str = "CREATE TABLE IF NOT EXISTS onapp.registration (
+        request_id TEXT PRIMARY KEY, module_id TEXT NOT NULL, flow_id TEXT NOT NULL,
+        chain_hash TEXT NOT NULL, nonce_value BIGINT NOT NULL, signing_hash TEXT NOT NULL,
+        expires_at BIGINT NOT NULL, state_data JSONB, attempt_data JSONB
+    );";
+
     pub fn initialize(&self) -> Result<(), String> {
         self.db.with_client(|db| {
-            db.batch_execute(
+            if self.module != Application::Personal.module() {
+                db.batch_execute(
                 "CREATE TABLE IF NOT EXISTS onapp.challenge (
                 request_id TEXT PRIMARY KEY, module_id TEXT NOT NULL, flow_id TEXT NOT NULL,
                 chain_hash TEXT NOT NULL, institution_cid TEXT NOT NULL, account_id TEXT NOT NULL,
@@ -201,14 +208,10 @@ impl ApplicationStore<'_> {
              CREATE TABLE IF NOT EXISTS onapp.session (
                 token_hash TEXT PRIMARY KEY, module_id TEXT NOT NULL, chain_hash TEXT NOT NULL,
                 institution_cid TEXT NOT NULL, account_id TEXT NOT NULL, expires_at BIGINT NOT NULL
-             );
-             CREATE TABLE IF NOT EXISTS onapp.registration (
-                request_id TEXT PRIMARY KEY, module_id TEXT NOT NULL, flow_id TEXT NOT NULL,
-                chain_hash TEXT NOT NULL, nonce_value BIGINT NOT NULL, signing_hash TEXT NOT NULL,
-                expires_at BIGINT NOT NULL, state_data JSONB, attempt_data JSONB
              );",
-            )
-            .map_err(|error| error.to_string())
+                ).map_err(|error| error.to_string())?;
+            }
+            db.batch_execute(Self::REGISTRATION).map_err(|error| error.to_string())
         })
     }
 
@@ -398,6 +401,30 @@ impl ApplicationStore<'_> {
         ).map(|count| count == 1).map_err(|error| error.to_string()))
     }
 
+    pub fn begin_personal_registration(
+        &self, id: &str, flow: &str, nonce: u32, signing_hash: &str, expires: i64,
+        state: &serde_json::Value, attempt: &serde_json::Value,
+    ) -> Result<bool, String> {
+        if self.module != Application::Personal.module() { return Err("登记模块不匹配".into()); }
+        self.db.with_client(|db| db.execute(
+            "INSERT INTO onapp.registration(request_id,module_id,flow_id,chain_hash,nonce_value,signing_hash,expires_at,state_data,attempt_data)
+             VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT(request_id) DO NOTHING",
+            &[&id, &self.module, &flow, &self.chain, &i64::from(nonce), &signing_hash, &expires, &state, &attempt],
+        ).map(|count| count == 1).map_err(|error| error.to_string()))
+    }
+
+    pub fn update_personal_registration(
+        &self, id: &str, flow: &str, hash: &str, result: &serde_json::Value,
+    ) -> Result<(), String> {
+        if self.module != Application::Personal.module() { return Err("登记模块不匹配".into()); }
+        self.db.with_client(|db| db.execute(
+            "UPDATE onapp.registration SET attempt_data=attempt_data || $6::jsonb
+             WHERE request_id=$1 AND module_id=$2 AND flow_id=$3 AND chain_hash=$4
+               AND attempt_data->>'hash'=$5 AND attempt_data->'result' IS NULL",
+            &[&id, &self.module, &flow, &self.chain, &hash, &result],
+        ).map(|_| ()).map_err(|error| error.to_string()))
+    }
+
     pub fn reject_registration(
         &self,
         id: &str,
@@ -542,7 +569,7 @@ impl Store {
 
     pub fn application<'a>(&self, cid: &str, module: &'a str, chain: String, create: bool) -> Result<ApplicationStore<'a>, String> {
         let app = Application::from_module(module)?;
-        if !app.commercial() && !matches!(app, Application::Private | Application::Offbank) {
+        if !app.commercial() && !matches!(app, Application::Private | Application::Offbank | Application::Personal) {
             return Err("该模块不使用商业登记或工作台认证".into());
         }
         let db = if let Some(pool) = &self.fixture {
@@ -677,7 +704,7 @@ impl Store {
             let mut client = connect_target()?;
             let mut tx = client.transaction().map_err(|e| e.to_string())?;
             // 工作台只连接 onapp 认证结构。专用角色不能读取同库清算账本或站点表。
-            if secret.is_none() && (application.commercial() || matches!(application, Application::Offbank | Application::Private)) {
+            if secret.is_none() && (application.commercial() || matches!(application, Application::Offbank | Application::Private | Application::Personal)) {
                 let auth = auth_role(&name);
                 if let Some(row) = tx.query_opt(
                     "SELECT NOT (rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolreplication OR rolbypassrls)

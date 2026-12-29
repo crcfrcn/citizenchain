@@ -272,6 +272,9 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   // 实际产物的页签、发起按钮文案与顺序。表决从提案详情进入。
   const reserveTabs = ['工作台', '公民付', '账户管理', '任职管理', '岗位管理', '机构管理'];
   const rosterPersonCid = 'CN220-CTZN2-198805200-2026';
+  const { operationDialog } = JSON.parse(readFileSync(join(onstate, 'src/tests/layout.json'), 'utf8')) as {
+    operationDialog: { workbenchWidth: number; issuanceWidth: number };
+  };
   const reserveLayout = JSON.parse(readFileSync(join(onstate, 'src/tests/layout.json'), 'utf8')).reserveWorkspaces as
     Record<string, { proposalCardBackground: string; wideColumns: number; roster: { roleCode: string; fixtureSeats: number } }>;
   const reserveActions: Record<string, readonly string[]> = {
@@ -539,12 +542,21 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
                     personCid: 'CN951-CTZN1-539598435-2026', familyName: '另', givenName: '一位',
                     accountId: null, effective: false, activated: false, balanceFen: null, assignmentSourceLabel: '决议', termStart: 0, termEnd: 0,
                   }] };
+              } else if (view === 'options') {
+                data = { recipients: [{ shortName: '中枢省储委会', cidNumber: 'ZS001-PRC0E-016974075-2026',
+                  accountId: '0x54bad80b12cedbf7a1569fb96d18d90c4793949a356eb16c6304841af81001dd' }] };
               } else if (view === 'institution') {
                 data = { representative: null, accounts: [{ accountName: '公民付账户', accountId: '机构账户', accountKind: 'pay' }],
                   roles: [{ roleName: '公开岗位', roleCode: 'DIRECTOR', seats: 1, assignments: [] }] };
               } else {
                 expect([auth.institutionCidNumber, 'other-province']).toContain(cid);
-                data = { meta: { proposalId: url.searchParams.get('id'), status: 0 }, voteRoles: ['原岗位'] };
+                data = { meta: { proposalId: url.searchParams.get('id'), status: 0 }, voteRoles: ['原岗位'],
+                  frozenVoteView: { scopeError: null, profileError: null, roles: [{
+                    cidNumber: cid, roleCode: 'COMMITTEE_MEMBER', roleName: '委员', historicalWallets: false, error: null,
+                    voters: [{ personCid: rosterPersonCid, accountId: citizenPayAccount, vote: false, voteError: null,
+                      balanceFen: '123456', profile: { familyName: '冻结', givenName: '成员',
+                        source: '创世', termRequired: true, termStart: 1, termEnd: 2 } }],
+                  }] } };
               }
               break;
             }
@@ -752,6 +764,13 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           panel.scrollTop = 46;
           await click('查看提案 本机构提案');
           expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
+          const publicVoter = container.querySelector('[aria-label="提案人员"] article')!;
+          expect(publicVoter.textContent).toContain('冻结成员');
+          expect(publicVoter.textContent).toContain('1970/01/02-1970/01/03');
+          expect(publicVoter.textContent).toContain('反对');
+          expect(publicVoter.textContent).toContain('绑定主账户');
+          expect(publicVoter.textContent).toContain(encodeCc58(citizenPayAccount));
+          expect(container.textContent).not.toContain('管理员投票状态');
           expect(panel.scrollTop).toBe(0);
           expect(buttons()).toHaveLength(0);
           await click('← 返回');
@@ -817,6 +836,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           await click('工作台');
           await click(reserveActions[asset.id][0]);
           const dialogs = dom.window.document.querySelector('[role="dialog"]');
+          expect((dialogs as HTMLElement | null)?.style.width).toBe(`min(${operationDialog.workbenchWidth}px, 96vw)`);
           expect(dialogs?.querySelector('form[aria-label="转账"]')).toBeTruthy();
           expect(dialogs?.querySelector('[data-citizen-login-card]')).toBeNull();
           expect(dialogs?.textContent).not.toContain('扫描签名钱包账户码');
@@ -827,6 +847,13 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             .find(item => item.textContent === '取消');
           expect(cancel).toBeDefined();
           await React.act(async () => cancel!.click());
+          if (asset.id !== 'prb') {
+            await click('决议发行');
+            const issuance = dom.window.document.querySelector('form[aria-label="决议发行"]')!.closest<HTMLElement>('[role="dialog"]')!;
+            expect(issuance.style.width).toBe(`min(${operationDialog.issuanceWidth}px, 96vw)`);
+            const close = [...issuance.querySelectorAll<HTMLButtonElement>('.ant-modal-header button')].find(button => button.textContent === '取消')!;
+            await React.act(async () => close.click());
+          }
           if (asset.id !== 'nrc') {
             await click('选择省级机构');
             const trigger = container.querySelector<HTMLButtonElement>('[aria-label="选择省级机构"]')!;

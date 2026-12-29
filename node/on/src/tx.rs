@@ -1466,7 +1466,7 @@ pub mod chain_submit {
     }
 
     #[derive(Debug, PartialEq, Eq)]
-    pub(crate) enum FinalizedRecoveryScan {
+    pub enum FinalizedRecoveryScan {
         Found(FinalizedChainSubmit),
         /// 本批尚未抵达提交前锚点；游标指向下一批第一个尚未扫描的块。 / This batch has not yet reached the anchor point before submission; the cursor points to the next batch of the first block that has not been scanned.
         Continue {
@@ -1628,7 +1628,7 @@ pub mod chain_submit {
     }
 
     /// 实时读链上 nonce(死规则 P-SIGN-001:nonce 只来自链,不缓存不自增)。 / Real-time reading on the chain nonce (dead rule P-SIGN-001:nonce only comes from the chain, no cache and no self-increment).
-    pub(crate) async fn fetch_nonce(account_id: &str) -> Result<u32, String> {
+    pub async fn fetch_nonce(account_id: &str) -> Result<u32, String> {
         #[cfg(test)]
         if ROUTE_TEST_CHAIN.try_with(|_| ()).is_ok() {
             return Ok(3);
@@ -1725,6 +1725,19 @@ pub mod chain_submit {
         )?;
         Ok(extrinsic.encode())
 
+    }
+
+    pub async fn submit_approved_bytes(bytes: &[u8], expected_hash: &str) -> Result<(), ChainSubmitError> {
+        let url = chain_ws_url()?;
+        let rpc = crate::chain_url::rpc_client(&url).await?;
+        let methods = subxt::backend::legacy::LegacyRpcMethods::<subxt::PolkadotConfig>::new(rpc);
+        match tokio::time::timeout(
+            std::time::Duration::from_secs(RPC_TIMEOUT_SECS), methods.author_submit_extrinsic(bytes),
+        ).await {
+            Ok(Ok(hash)) if format!("{hash:#x}") == expected_hash => Ok(()),
+            Ok(Err(error)) => Err(ChainSubmitError::from_submit_rpc(expected_hash, error.into())),
+            _ => Err(ChainSubmitError::submitted_unconfirmed(expected_hash.into(), "提交结果待确认".into())),
+        }
     }
 
     /// 本地验签后提交交易池，只在最终块确认执行成功时返回。 / Verify the signature locally, submit to the pool, and return after finalized execution succeeds.
@@ -1839,6 +1852,23 @@ pub mod chain_submit {
         recovery_block_number: Option<u64>,
         recovery_block_hash: Option<[u8; 32]>,
     ) -> Result<FinalizedRecoveryScan, String> {
+        scan_finalized(tx_hash_hex, from_block_number, from_block_hash,
+            recovery_block_number, recovery_block_hash, false).await
+    }
+
+    pub async fn find_finalized_registration(
+        tx_hash_hex: &str, from_block_number: u64, from_block_hash: [u8; 32],
+        cursor: Option<(u64, [u8; 32])>,
+    ) -> Result<FinalizedRecoveryScan, String> {
+        scan_finalized(tx_hash_hex, from_block_number, from_block_hash,
+            cursor.map(|entry| entry.0), cursor.map(|entry| entry.1), true).await
+    }
+
+    async fn scan_finalized(
+        tx_hash_hex: &str, from_block_number: u64, from_block_hash: [u8; 32],
+        recovery_block_number: Option<u64>, recovery_block_hash: Option<[u8; 32]>,
+        registration: bool,
+    ) -> Result<FinalizedRecoveryScan, String> {
         if recovery_block_number.is_some() != recovery_block_hash.is_some() {
             return Err("finalized recovery cursor is incomplete".to_string());
         }
@@ -1888,7 +1918,7 @@ pub mod chain_submit {
             if block_number < from_block_number {
                 return Err("finalized recovery cursor moved below submission anchor".to_string());
             }
-            if block_has_successful_extrinsic(&block, &target_hash).await? {
+            if block_has_successful_extrinsic_at(&block, &target_hash, registration).await? {
                 return Ok(FinalizedRecoveryScan::Found(FinalizedChainSubmit {
                     tx_hash: tx_hash_hex.to_string(),
                     block_number,
@@ -1997,6 +2027,13 @@ pub mod chain_submit {
         block: &subxt::blocks::Block<subxt::PolkadotConfig, subxt::OnlineClient<subxt::PolkadotConfig>>,
         target_hash: &subxt::utils::H256,
     ) -> Result<bool, String> {
+        block_has_successful_extrinsic_at(block, target_hash, false).await
+    }
+
+    async fn block_has_successful_extrinsic_at(
+        block: &subxt::blocks::Block<subxt::PolkadotConfig, subxt::OnlineClient<subxt::PolkadotConfig>>,
+        target_hash: &subxt::utils::H256, registration: bool,
+    ) -> Result<bool, String> {
         let extrinsics = block
             .extrinsics()
             .await
@@ -2004,6 +2041,29 @@ pub mod chain_submit {
         for extrinsic in extrinsics.iter() {
             if extrinsic.hash() != *target_hash {
                 continue;
+            }
+            if registration {
+                let view = crate::chain_runtime::FinalizedChainView::connect_at(Some(block.hash().0)).await?;
+                for event in view.events().await?.iter() {
+                    let event = event.map_err(|e| e.to_string())?;
+                    if event.phase() != subxt::events::Phase::ApplyExtrinsic(extrinsic.index())
+                        || event.pallet_name() != "System"
+                    { continue; }
+                    match event.variant_name() {
+                        "ExtrinsicFailed" => {
+                            let error = subxt::error::DispatchError::decode_from(event.field_bytes(), view.metadata());
+                            let code = match error {
+                                Ok(subxt::error::DispatchError::Module(module)) => module.details().ok()
+                                    .map(|details| format!("{}::{}", details.pallet.name(), details.variant.name)),
+                                _ => None,
+                            };
+                            return Err(format!("registration failed: {}", code.as_deref().unwrap_or("Unknown")));
+                        }
+                        "ExtrinsicSuccess" => return Ok(true),
+                        _ => {}
+                    }
+                }
+                return Err("缺少原注册交易执行回执".into());
             }
             let events = extrinsic
                 .events()

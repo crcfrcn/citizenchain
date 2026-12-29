@@ -128,7 +128,7 @@ function PublicOperation({ cid, action, operation, onClose, onRecorded }: {
     finally { setBusy(false); }
   }
 
-  return <GovernanceTransactionDialog width={640} base={base} module="prc" cid={cid} operation={operation} transaction={transaction} onBack={() => setTransaction(undefined)}
+  return <GovernanceTransactionDialog width={action === 'issuance' ? 960 : 640} base={base} module="prc" cid={cid} operation={operation} transaction={transaction} onBack={() => setTransaction(undefined)}
     onClose={onClose} onRecorded={onRecorded}>
     {error && <p role="alert">{error}</p>}
     {options?.error && <p role="alert">{options.error}</p>}
@@ -276,6 +276,7 @@ function ProposalBrowser({ cid, revision, onVote, actions, children }: {
         </div>} onVote={(role, approve) =>
           onVote({key: 'vote', title: approve ? '确认赞成票' : '确认反对票',
             ballot: {institutionCid: cid, proposalId: selected.proposalId, role, approve}})} />}
+        {result?.data?.frozenVoteView && <ProposalVoters view={result.data.frozenVoteView} />}
       </section>}
     </div>
   </DirectoryCard>;
@@ -340,6 +341,43 @@ function ProposalFacts({ proposal, summary, heading, onVote }: {
   </>;
 }
 
+/** 卡片按提案冻结岗位和原票据排序，岗位名单只补齐原持票人的资料。 */
+function ProposalVoters({ view }: { view: NonNullable<PublicProposal['frozenVoteView']> }) {
+  const { roles } = view;
+  const day = (value: number) => value ? new Date(value * 86400000).toISOString().slice(0, 10).replaceAll('-', '/') : '—';
+  return <section aria-label="提案人员">
+    {view.scopeError && <p role="alert">{view.scopeError}</p>}
+    {view.profileError && <p role="alert">{view.profileError}</p>}
+    {roles.filter(role => role.error && !role.voters.length).map(role => <p role="alert" key={role.roleCode}>{role.error}</p>)}
+    {!roles.length && <p>原提案中没有该机构的冻结票据</p>}
+    <div className="prc-frozen-grid">{roles.flatMap((role, roleIndex) => role.voters.map((voter, index) => {
+      const person = voter.profile;
+      const roleName = role.roleName ?? (role.roleCode === 'COMMITTEE_MEMBER' ? '委员' : role.roleCode === 'DIRECTOR' ? '董事' : '岗位未记录');
+      const name = person ? (person.familyName + person.givenName).trim() || '未填写' : role.historicalWallets ? '历史钱包' : '未填写';
+      const term = !person ? '—' : !person.termRequired ? '无固定任期'
+        : person.termStart || person.termEnd ? day(person.termStart) + '-' + day(person.termEnd) : '待写入';
+      const status = voter.voteError ? '投票状态未知：' + voter.voteError : voter.vote === true ? '赞成' : voter.vote === false ? '反对' : '未投票';
+      return <article key={`${role.cidNumber}:${role.roleCode}:${voter.personCid ?? voter.accountId ?? index}`} className="prc-detail-card">
+        <header className="prc-detail-heading">
+          <span className="prc-vote-index">{roles.slice(0, roleIndex).reduce((count, item) => count + item.voters.length, index + 1)}</span>
+          <strong><span>{roleName}</span><i className="prc-voter-dot" aria-hidden="true" /><span>{name}</span></strong>
+          <span className="prc-proposal-status" data-status={voter.voteError ? 4 : voter.vote === true ? 1 : voter.vote === false ? 2 : 0}>{status}</span>
+        </header>
+        <dl className="prc-detail-fields">
+          <div className="prc-voter-term">
+            <div><dt>来源</dt><dd>{person?.source || '—'}</dd></div>
+            <div><dt>任期</dt><dd>{term}</dd></div>
+          </div>
+          <div><dt>账户余额</dt><dd>{voter.balanceFen == null ? '—' : formatBalance(voter.balanceFen)}</dd></div>
+          <div><dt>身份CID号</dt><dd><IdentityCidText value={voter.personCid ?? '—'} /></dd></div>
+          <div><dt>{role.historicalWallets ? '历史账户' : '绑定主账户'}</dt><dd><code>{voter.accountId ? tryEncodeCc58(voter.accountId) : '无有效当前绑定'}</code></dd></div>
+        </dl>
+        {role.error && <p role="alert">{role.error}</p>}
+      </article>;
+    }))}</div>
+  </section>;
+}
+
 const workbenchStyles = `
 .prc-issuance-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
 .prc-issuance-grid article { min-width: 0; overflow-wrap: anywhere; display: grid; gap: 6px; }
@@ -386,6 +424,17 @@ const workbenchStyles = `
 .prc-vote-tally { margin: 14px 0; }
 .prc-vote-bar { height: 10px; margin-top: 5px; overflow: hidden; border-radius: 8px; background: #fecaca; }
 .prc-vote-bar > div { height: 100%; background: #0d9488; }
+.prc-frozen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(268px, calc((100% - 36px) / 4))), 1fr)); gap: 12px; }
+.prc-frozen-grid article { margin: 0; display: grid; align-content: start; gap: 9px; padding: 10px 12px 14px; }
+.prc-frozen-grid header { min-height: 28px; align-items: center; justify-content: flex-start; gap: 7px; }
+.prc-frozen-grid header strong { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.prc-frozen-grid .prc-voter-dot { flex: 0 0 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.prc-frozen-grid .prc-detail-fields { margin: 0; }
+.prc-vote-index { background: #ccfbf1; border-radius: 6px; color: #115e59; font-size: 12px; font-weight: 700; width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; }
+.prc-frozen-grid .prc-detail-fields > div { grid-template-columns: 85px minmax(0, 1fr); }
+.prc-frozen-grid .prc-voter-term { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.prc-voter-term > div { display: flex; gap: 6px; min-width: 0; }
+.prc-frozen-grid header > span:last-child { flex-shrink: 0; max-width: 48%; overflow-wrap: anywhere; white-space: normal; }
 @media (min-width: 1100px) { .prc-proposal-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .prc-proposal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

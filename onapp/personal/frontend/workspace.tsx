@@ -1,12 +1,14 @@
-import { Alert, Button, ConfigProvider, Skeleton } from 'antd';
-import { useEffect, useId, useState } from 'react';
+import { Alert, Button, ConfigProvider, Modal, Radio, Skeleton, Space } from 'antd';
+import { useEffect, useId, useRef, useState } from 'react';
 import { AuthProvider, useAuthContext } from '../../../node/frontend/on/auth';
 import type { PersonalAuth, PersonalIdentity } from '../../../node/frontend/on/auth';
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
 import { cidTheme, notice, PlatformBrand } from '../../../node/frontend/on/controls';
 import type { CitizenPayLoader } from '../../src/frontend/main';
 
-import { request } from '../../../node/frontend/on/http';
+import { ApiError, request } from '../../../node/frontend/on/http';
+import { decodeCc58 } from '../../../node/frontend/on/codes';
+import { RegistrationSignButton, useChainSign, WalletAddressInput } from '../../../node/frontend/on/signing';
 
 type PersonalAuthCheck = Omit<PersonalAuth, "accessToken"> & { familyName: string; givenName: string };
 
@@ -114,10 +116,211 @@ export function PersonalWorkspace({ auth, loadCitizenPay }: { auth: PersonalAuth
   );
 }
 
+type RegistrationKind = 'NATP' | 'CTZN';
+type Wallets = [string, string, string];
+type RegistrationDraft = { id: string; kind: RegistrationKind; cid: string; wallets: Wallets; expiresAt: number };
+type RegistrationSign = { requestId: string; signRequest: string };
+type PreparedRegistration = { draft: RegistrationDraft; backups: [RegistrationSign, RegistrationSign] };
+type MainRegistration = { nonce: number; signingHash: string; requestId: string };
+type RegistrationResult = { state: 'pending' } | { state: 'failed'; message: string } | { state: 'finalized'; cid: string };
+const walletLabels = ['主账户', '副账户 1', '副账户 2'] as const;
+const registrationPath = '/api/onapp/personal/registration';
+const registrationKey = 'personal-registration';
+
+function registerRequest<T>(path: string, data: unknown, signal: AbortSignal) {
+  return request<T>(`${registrationPath}/${path}`, {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(data), signal,
+  });
+}
+
+function storedRegistration(id?: string | null) {
+  try {
+    if (id === null) sessionStorage.removeItem(registrationKey);
+    else if (id !== undefined) sessionStorage.setItem(registrationKey, id);
+    else return sessionStorage.getItem(registrationKey);
+  } catch {
+    // 浏览器禁用会话存储时，当前页面仍可按请求号查回。
+  }
+  return null;
+}
+
+function PersonalRegistration({ onClose }: { onClose(): void }) {
+  const [kind, setKind] = useState<RegistrationKind>();
+  const [wallets, setWallets] = useState<Wallets>(['', '', '']);
+  const [prepared, setPrepared] = useState<PreparedRegistration>();
+  const [backups, setBackups] = useState<[string?, string?]>([]);
+  const [main, setMain] = useState<{ material: MainRegistration; response: string }>();
+  const [busy, setBusy] = useState(false);
+  const active = useRef<AbortController | null>(null);
+  const [message, setMessage] = useState('');
+  const [pending, setPending] = useState(() => storedRegistration());
+  const [cid, setCid] = useState('');
+  const { signChain, chainSignModal } = useChainSign('公民钱包签名');
+
+  useEffect(() => () => active.current?.abort(), []);
+  useEffect(() => {
+    if (!pending) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    const poll = async () => {
+      try {
+        const result = await request<RegistrationResult>(`${registrationPath}/status/${encodeURIComponent(pending)}`, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (result.state === 'pending') {
+          timer = setTimeout(poll, 2500);
+          return;
+        }
+        storedRegistration(null);
+        setPending(null);
+        setPrepared(undefined);
+        setBackups([]);
+        setMain(undefined);
+        if (result.state === 'finalized') {
+          setMessage('');
+          setCid(result.cid);
+        } else setMessage(result.message);
+      } catch (error) {
+        if (controller.signal.aborted) return;
+        if (error instanceof ApiError && error.status === 404 && error.errorCode === 'registration_not_found') {
+          storedRegistration(null);
+          setPending(null);
+          setMessage('未找到提交记录，请重新确认');
+        } else if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          setMessage(error.message);
+        } else timer = setTimeout(poll, 3000);
+      }
+    };
+    timer = setTimeout(poll, 1500);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [pending]);
+
+  const reset = () => {
+    active.current?.abort();
+    setPrepared(undefined);
+    setBackups([]);
+    setMain(undefined);
+    setMessage('');
+  };
+  const perform = async (operation: (signal: AbortSignal) => Promise<void>) => {
+    if (active.current) return;
+    const controller = new AbortController();
+    active.current = controller;
+    setBusy(true);
+    setMessage('');
+    try {
+      await operation(controller.signal);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        if (error instanceof ApiError && error.errorCode === 'signature_expired') reset();
+        setMessage(error instanceof Error ? error.message : '注册请求失败');
+      }
+    } finally {
+      active.current = null;
+      setBusy(false);
+    }
+  };
+
+  const scan = (index: number) => perform(async signal => {
+    if (!kind) throw new Error('请选择居民或公民');
+    if (prepared && prepared.draft.expiresAt * 1000 <= Date.now()) {
+      reset();
+      setMessage('签名已过期，请重新签名');
+      return;
+    }
+    const accounts = wallets.map((wallet, slot) => {
+      if (!wallet.trim()) throw new Error(`请输入${walletLabels[slot]}地址`);
+      try { return decodeCc58(wallet.trim()); }
+      catch { throw new Error(`${walletLabels[slot]} 地址无效`); }
+    }) as Wallets;
+    for (let slot = 0; slot < accounts.length; slot++) {
+      const first = accounts.indexOf(accounts[slot]);
+      if (first < slot) throw new Error(`${walletLabels[first]}与${walletLabels[slot]}地址相同`);
+    }
+    const current = prepared ?? await registerRequest<PreparedRegistration>('prepare', { kind, wallets: accounts }, signal);
+    if (signal.aborted) return;
+    setPrepared(current);
+    const sign = async (item: RegistrationSign) => {
+      const signed = await signChain(item.requestId, item.signRequest, {
+        signal, expectedAccountId: accounts[index], expiresAt: current.draft.expiresAt, captureResponse: true,
+        expectedAccountLabel: walletLabels[index],
+        title: `${walletLabels[index]}签名`, qrHint: `使用${walletLabels[index]}钱包扫码签名`,
+      });
+      return signed.response!;
+    };
+    if (index === 0) {
+      if (!backups[0] || !backups[1]) return;
+      const input = { draft: current.draft, backups: [backups[0], backups[1]] };
+      const { sign: item, ...material } = await registerRequest<MainRegistration & { sign: RegistrationSign }>('main', input, signal);
+      const response = await sign(item);
+      await registerRequest('review', { ...input, material, response }, signal);
+      if (!signal.aborted) setMain({ material, response });
+    } else {
+      const slot = index === 1 ? 0 : 1;
+      const response = await sign(current.backups[slot]);
+      await registerRequest('approve', { draft: current.draft, slot, response }, signal);
+      if (!signal.aborted) setBackups(previous => slot === 0 ? [response, previous[1]] : [previous[0], response]);
+    }
+  });
+
+  const submit = () => perform(async signal => {
+    if (!prepared || !main || !backups[0] || !backups[1]) return;
+    const id = prepared.draft.id;
+    storedRegistration(id);
+    try {
+      const result = await registerRequest<RegistrationResult>('submit', {
+        draft: prepared.draft, backups, material: main.material, response: main.response,
+      }, signal);
+      if (signal.aborted) return;
+      if (result.state === 'pending') setPending(id);
+      else {
+        storedRegistration(null);
+        if (result.state === 'finalized') setCid(result.cid);
+        else { reset(); setMessage(result.message); }
+      }
+    } catch (error) {
+      if (signal.aborted) return;
+      if (error instanceof ApiError && error.errorCode) {
+        storedRegistration(null);
+        if (error.errorCode === 'nonce_changed' || error.errorCode === 'runtime_changed') setMain(undefined);
+        throw error;
+      }
+      setPending(id);
+    }
+  });
+
+  return <>
+    <Modal open title="链上居民/公民注册" onCancel={onClose}
+      footer={cid ? null : <Button type="primary" onClick={() => void submit()} disabled={!main || !!pending} loading={busy}>确认注册</Button>}>
+      {cid ? <Alert type="success" message="注册成功" description={cid} /> : <Space direction="vertical" style={{ display: 'flex' }}>
+        <div>身份类型</div>
+        <Radio.Group aria-label="身份类型" value={kind} disabled={busy || !!pending} onChange={event => {
+          reset(); setKind(event.target.value);
+        }} options={[{ label: '居民', value: 'NATP' }, { label: '公民', value: 'CTZN' }]} />
+        {walletLabels.map((label, index) => {
+          const signed = index === 0 ? !!main : !!backups[index - 1];
+          const locked = index === 0 && (!backups[0] || !backups[1]);
+          return <div key={label}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{label}</span>
+              {signed ? <span>已签名</span> : <RegistrationSignButton disabled={busy || !!pending || locked} onClick={() => void scan(index)} />}
+            </div>
+            <WalletAddressInput label={label} value={wallets[index]} disabled={busy || !!pending} onChange={value => {
+              reset(); setWallets(previous => previous.map((wallet, slot) => slot === index ? value : wallet) as Wallets);
+            }} />
+          </div>;
+        })}
+        {message && <Alert type="error" message={message} />}
+        {pending && <Alert type="info" message="提交结果待确认" />}
+      </Space>}
+    </Modal>
+    {chainSignModal}
+  </>;
+}
+
 function PersonalLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader }) {
   // 登录扫码期间预装载公开模块资源，登录后复用同一装载任务。
   useEffect(() => { void loadCitizenPay().catch(() => {}); }, [loadCitizenPay]);
   const { personalAuth, setPersonalAuth } = useAuthContext();
+  const [registering, setRegistering] = useState(false);
   const [header, setHeader] = useState<{ token: string; name: string }>();
   const token = personalAuth?.accessToken;
 
@@ -133,8 +336,10 @@ function PersonalLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader })
     return () => controller.abort();
   }, [personalAuth]);
 
-  if (!personalAuth) return <LoginPage brand={<PlatformBrand platform="链上应用平台" moduleName="个人应用" />}>
+  if (!personalAuth) return <LoginPage brand={<PlatformBrand platform="链上应用平台" moduleName="个人应用" />}
+    actions={<Button type="link" style={{ color: 'white', padding: 0 }} onClick={() => setRegistering(true)}>注册</Button>}>
     <LoginView<never, PersonalIdentity> request={request} report={notice} onPersonalLogin={setPersonalAuth} />
+    {registering && <PersonalRegistration onClose={() => setRegistering(false)} />}
   </LoginPage>;
   return <ConfigProvider theme={cidTheme}><section className="onapp-personal-workspace" style={{
     boxSizing: 'border-box', height: '100dvh', display: 'flex', flexDirection: 'column',

@@ -212,6 +212,12 @@ pub(crate) fn router(state: App) -> Router {
         )
         // 内层工作台路由自行提取参数，外层代理不捕获通配路径。
         .fallback(proxy);
+    #[cfg(feature = "personal")]
+    let router = if state.config.module.id == crate::personal::ID {
+        crate::personal::registration_routes(router)
+    } else {
+        router
+    };
     let router = if crate::modules::is_workspace(&state.config.module.id) {
         router.route(crate::modules::WORKSPACE, get(page))
             .route(crate::modules::CITIZENPAY_MANIFEST, get(citizenpay_manifest))
@@ -277,6 +283,7 @@ async fn private_replies(request: Request, next: Next) -> Response {
     let path = request.uri().path();
     let private = path.starts_with("/api/onapp/host/")
         || path.starts_with("/api/onapp/registration/")
+        || path.starts_with("/api/onapp/personal/registration/")
         || path.starts_with("/api/onapp/staff/")
         || nodeon::onauth::allows(request.method().as_str(), path);
     let mut response = next.run(request).await;
@@ -319,7 +326,7 @@ pub(crate) async fn staff_manager(app: &App, headers: &HeaderMap) -> Http<Access
         .map_err(|_| fail(StatusCode::UNAUTHORIZED, "机构主机会话或管理岗位已失效"))
 }
 
-fn flow(headers: &HeaderMap) -> Http<&str> {
+pub(crate) fn flow(headers: &HeaderMap) -> Http<&str> {
     cookie(headers, FLOW).ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "请先打开模块登录页"))
 }
 

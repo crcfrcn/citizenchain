@@ -205,6 +205,7 @@ function ProposalBrowser({ cid, revision, onVote, actions, children }: {
         </div>} onVote={(role, approve) =>
           onVote({key: 'vote', title: approve ? '确认赞成票' : '确认反对票',
             ballot: {institutionCid: cid, proposalId: selected.proposalId, role, approve}})} />}
+        {result?.data?.frozenVoteView && <ProposalVoters view={result.data.frozenVoteView} />}
       </section>}
     </div>
   </DirectoryCard>;
@@ -269,6 +270,43 @@ function ProposalFacts({ proposal, summary, heading, onVote }: {
   </>;
 }
 
+/** 卡片按提案冻结岗位和原票据排序，岗位名单只补齐原持票人的资料。 */
+function ProposalVoters({ view }: { view: NonNullable<PublicProposal['frozenVoteView']> }) {
+  const { roles } = view;
+  const day = (value: number) => value ? new Date(value * 86400000).toISOString().slice(0, 10).replaceAll('-', '/') : '—';
+  return <section aria-label="提案人员">
+    {view.scopeError && <p role="alert">{view.scopeError}</p>}
+    {view.profileError && <p role="alert">{view.profileError}</p>}
+    {roles.filter(role => role.error && !role.voters.length).map(role => <p role="alert" key={role.roleCode}>{role.error}</p>)}
+    {!roles.length && <p>原提案中没有该机构的冻结票据</p>}
+    <div className="prb-frozen-grid">{roles.flatMap((role, roleIndex) => role.voters.map((voter, index) => {
+      const person = voter.profile;
+      const roleName = role.roleName ?? (role.roleCode === 'COMMITTEE_MEMBER' ? '委员' : role.roleCode === 'DIRECTOR' ? '董事' : '岗位未记录');
+      const name = person ? (person.familyName + person.givenName).trim() || '未填写' : role.historicalWallets ? '历史钱包' : '未填写';
+      const term = !person ? '—' : !person.termRequired ? '无固定任期'
+        : person.termStart || person.termEnd ? day(person.termStart) + '-' + day(person.termEnd) : '待写入';
+      const status = voter.voteError ? '投票状态未知：' + voter.voteError : voter.vote === true ? '赞成' : voter.vote === false ? '反对' : '未投票';
+      return <article key={`${role.cidNumber}:${role.roleCode}:${voter.personCid ?? voter.accountId ?? index}`} className="prb-detail-card">
+        <header className="prb-detail-heading">
+          <span className="prb-vote-index">{roles.slice(0, roleIndex).reduce((count, item) => count + item.voters.length, index + 1)}</span>
+          <strong><span>{roleName}</span><i className="prb-voter-dot" aria-hidden="true" /><span>{name}</span></strong>
+          <span className="prb-proposal-status" data-status={voter.voteError ? 4 : voter.vote === true ? 1 : voter.vote === false ? 2 : 0}>{status}</span>
+        </header>
+        <dl className="prb-detail-fields">
+          <div className="prb-voter-term">
+            <div><dt>来源</dt><dd>{person?.source || '—'}</dd></div>
+            <div><dt>任期</dt><dd>{term}</dd></div>
+          </div>
+          <div><dt>账户余额</dt><dd>{voter.balanceFen == null ? '—' : formatBalance(voter.balanceFen)}</dd></div>
+          <div><dt>身份CID号</dt><dd><IdentityCidText value={voter.personCid ?? '—'} /></dd></div>
+          <div><dt>{role.historicalWallets ? '历史账户' : '绑定主账户'}</dt><dd><code>{voter.accountId ? tryEncodeCc58(voter.accountId) : '无有效当前绑定'}</code></dd></div>
+        </dl>
+        {role.error && <p role="alert">{role.error}</p>}
+      </article>;
+    }))}</div>
+  </section>;
+}
+
 const workbenchStyles = `
 .prb-proposal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .prb-proposal-card {
@@ -313,6 +351,17 @@ const workbenchStyles = `
 .prb-vote-tally { margin: 14px 0; }
 .prb-vote-bar { height: 10px; margin-top: 5px; overflow: hidden; border-radius: 8px; background: #fecaca; }
 .prb-vote-bar > div { height: 100%; background: #0d9488; }
+.prb-frozen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(268px, calc((100% - 36px) / 4))), 1fr)); gap: 12px; }
+.prb-frozen-grid article { margin: 0; display: grid; align-content: start; gap: 9px; padding: 10px 12px 14px; }
+.prb-frozen-grid header { min-height: 28px; align-items: center; justify-content: flex-start; gap: 7px; }
+.prb-frozen-grid header strong { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.prb-frozen-grid .prb-voter-dot { flex: 0 0 3px; height: 3px; border-radius: 50%; background: currentColor; }
+.prb-frozen-grid .prb-detail-fields { margin: 0; }
+.prb-vote-index { background: #ccfbf1; border-radius: 6px; color: #115e59; font-size: 12px; font-weight: 700; width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; }
+.prb-frozen-grid .prb-detail-fields > div { grid-template-columns: 85px minmax(0, 1fr); }
+.prb-frozen-grid .prb-voter-term { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.prb-voter-term > div { display: flex; gap: 6px; min-width: 0; }
+.prb-frozen-grid header > span:last-child { flex-shrink: 0; max-width: 48%; overflow-wrap: anywhere; white-space: normal; }
 @media (min-width: 1100px) { .prb-proposal-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .prb-proposal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

@@ -618,6 +618,18 @@ export type PublicProposal = Pick<ProposalFullInfo, 'meta' | 'fullName' | 'runti
   | 'internalTally' | 'jointTally' | 'referendumTally' | 'announcementEnd' | 'transferDetail' | 'safetyFundDetail'
   | 'resolutionIssuanceDetail' | 'feeRateDetail'> & {
   voteRoles: string[];
+  frozenVoteView: {
+    scopeError: string | null;
+    profileError: string | null;
+    roles: {
+      cidNumber: string; roleCode: string; roleName: string | null; historicalWallets: boolean; error: string | null;
+      voters: {
+        personCid: string | null; accountId: string | null; vote: boolean | null; voteError: string | null;
+        balanceFen: string | null;
+        profile: { familyName: string; givenName: string; source: string; termRequired: boolean; termStart: number; termEnd: number } | null;
+      }[];
+    }[];
+  } | null;
 };
 export type GovernanceOperation = { key: string; title: string; ballot?: HistoricalBallotInput };
 export type GovernanceTransaction = { kind: string; role: string; candidateRoles?: readonly string[]; input: Record<string, unknown> };

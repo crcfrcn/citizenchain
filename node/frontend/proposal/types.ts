@@ -105,9 +105,14 @@ export type ProposalFullInfo = MultisigTransferProposalDetails & {
   internalTally: VoteTally | null;
   jointTally: VoteTally | null;
   referendumTally: { yes: number; no: number } | null;
+  frozenVoteView: FrozenVoteView | null;
   voterRoleSubjects: Array<{ cidNumber: string; roleCode: string }>;
   fullName: string | null;
 };
+
+export type FrozenVoter = { personCid:string|null; accountId: string|null; vote: boolean | null; voteError: string | null };
+export type FrozenRoleSnapshot = { historicalWallets?: boolean; cidNumber: string; roleCode: string; error: string | null; voters: FrozenVoter[] };
+export type FrozenVoteView = { proposalId:string; genesisHash: string; blockHash: string; blockNumber: string; endBlock: string; kind: number; stage: number; status: number; actorCidNumber: string | null; scopeError: string | null; roles: FrozenRoleSnapshot[] };
 
 export const FIRST_PROPOSAL_CURSOR = ((1n << 128n) - 1n).toString();
 

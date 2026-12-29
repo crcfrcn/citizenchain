@@ -345,7 +345,7 @@ async fn five_merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
 }
 
 #[tokio::test]
-async fn personal_application_serves_login_and_rejects_registration_and_staff() {
+async fn personal_application_serves_login_and_scopes_registration() {
     let scratch = Scratch::new();
     let _ = fixture(&scratch.0);
     let modules = json!([{
@@ -381,6 +381,28 @@ async fn personal_application_serves_login_and_rejects_registration_and_staff() 
             .header(header::CONTENT_TYPE, "application/json")
             .body(Body::from("{}")).unwrap()).await.unwrap();
         assert_eq!(response.status(), StatusCode::NOT_FOUND, "{path}");
+    }
+    let login = app.clone().oneshot(Request::get("/login")
+        .header(header::HOST, "personal.crcfrcn.com").body(Body::empty()).unwrap()).await.unwrap();
+    let flow = login.headers()[header::SET_COOKIE].to_str().unwrap().split(';').next().unwrap();
+    for (origin, status, wallet) in [
+        ("https://private.crcfrcn.com", StatusCode::FORBIDDEN, "invalid"),
+        (nodeon::PERSONAL_APPLICATION_ORIGIN, StatusCode::BAD_REQUEST, "invalid"),
+    ] {
+        let response = app.clone().oneshot(Request::post("/api/onapp/personal/registration/prepare")
+            .header(header::HOST, "personal.crcfrcn.com")
+            .header(header::ORIGIN, origin)
+            .header(header::COOKIE, flow)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(json!({"kind":"NATP","wallets":[format!("0x{}", "11".repeat(32)), wallet,
+                format!("0x{}", "33".repeat(32))]}).to_string())).unwrap()).await.unwrap();
+        assert_eq!(response.status(), status);
+        assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        if status == StatusCode::BAD_REQUEST {
+            let body = axum::body::to_bytes(response.into_body(), 4096).await.unwrap();
+            let error: Value = serde_json::from_slice(&body).unwrap();
+            assert_eq!(error["message"], "副账户 1 地址无效");
+        }
     }
 }
 

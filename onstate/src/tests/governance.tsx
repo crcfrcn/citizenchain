@@ -97,7 +97,16 @@ it('访客打开原提案，点击表决后才按原机构、提案、岗位和�
     const view = url.searchParams.get('view');
     const data = walletResponse(url.pathname) ?? (view === 'institutions' ? [{ cid: 'fixture' }]
       : view === 'proposals' ? { items: [{ proposalId: '7', displayId: '提案7', summary: '公开摘要' }] }
-      : view === 'proposal' ? { meta: { proposalId: '7' }, voteRoles: ['COMMITTEE_MEMBER'] }
+      : view === 'proposal' ? { meta: { proposalId: '7' }, voteRoles: ['COMMITTEE_MEMBER'],
+          frozenVoteView: { scopeError: null, profileError: null, roles: [
+            { cidNumber: 'fixture', roleCode: 'COMMITTEE_MEMBER', roleName: '委员', historicalWallets: false, error: null,
+              voters: [{ personCid: 'CN220-CTZN2-198805200-2026', accountId: '0x' + '22'.repeat(32), vote: null,
+                voteError: null, balanceFen: '123456', profile: { familyName: '原', givenName: '持票人',
+                  source: '创世', termRequired: false, termStart: 0, termEnd: 0 } }] },
+            { cidNumber: 'fixture', roleCode: 'LR', roleName: null, historicalWallets: true, error: null,
+              voters: [{ personCid: null, accountId: '0x' + '33'.repeat(32), vote: true,
+                voteError: null, balanceFen: null, profile: null }] },
+          ] } }
       : url.pathname.endsWith('/prepare') ? { requestId: 'request-vote', signRequest: '{}' } : { txHash: 'fixture-tx' });
     return new Response(JSON.stringify({ code: 0, data }));
   });
@@ -112,6 +121,15 @@ it('访客打开原提案，点击表决后才按原机构、提案、岗位和�
     expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
     expect(authorize).not.toHaveBeenCalled();
     expect(container.textContent).not.toContain('管理员投票状态');
+    const voters = container.querySelector('[aria-label="提案人员"]')!;
+    const cards = [...voters.querySelectorAll('article')];
+    expect(cards).toHaveLength(2);
+    expect(cards[0].textContent).toContain('原持票人');
+    expect(cards[0].textContent).toContain('绑定主账户');
+    expect(cards[0].textContent).toContain('1,234.56');
+    expect(cards[0].textContent).toContain('未投票');
+    expect(cards[1].textContent).toContain('历史账户');
+    expect(cards[1].textContent).toContain('赞成');
     expect(fetcher.mock.calls.every(([url]) => String(url).includes('/public?'))).toBe(true);
     expect(document.querySelector('[role="dialog"]')).toBeNull();
     await click('反对');
@@ -172,6 +190,7 @@ it('发起提案先填写公开表单，核对后才验证本机构签名钱包'
     await act(async () => root.render(<NrcPublicWorkspace />));
     await click('决议发行');
     const form = document.querySelector<HTMLFormElement>('form[aria-label="决议发行"]')!;
+    expect(form.closest<HTMLElement>('.ant-modal')?.style.width).toBe('min(960px, 96vw)');
     expect(form.querySelectorAll('.nrc-issuance-grid article')).toHaveLength(4);
     expect([...form.querySelectorAll('.nrc-issuance-grid article strong')].map(node => node.textContent))
       .toEqual(['中枢省储委会', '岭南省储委会', '广东省储委会', '广西省储委会']);
