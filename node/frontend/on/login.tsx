@@ -105,6 +105,10 @@ export function LoginPage({ title, brand, actions, children }: {
       .citizen-login-header h1 { margin: 0; font-size: clamp(18px, 3vw, 24px); }
       .citizen-login-header nav { display: flex; flex-wrap: wrap; justify-content: end; gap: 8px 16px; }
       .citizen-login-header a { color: white; }
+      .citizen-login-header a[href="/register"], .citizen-login-register {
+        color: inherit; font: inherit; text-decoration: none;
+      }
+      .citizen-login-register { padding: 0; border: 0; background: none; cursor: pointer; }
       .citizen-login-stage {
         box-sizing: border-box; min-height: calc(100svh - 72px);
         display: grid; place-items: center; padding: 16px;
@@ -436,7 +440,6 @@ export function LoginView<Admin = never, Personal = never>({
             ]}
           >
               {choices}
-            {choices}
           </Modal>}
       </div>
     </div>

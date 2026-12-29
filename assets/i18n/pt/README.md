@@ -140,7 +140,7 @@ Baixe o pacote de instalação e inicie o nó na página inicial para entrar no 
 As configurações oferecem dois modos de nó. A seleção é salva e aplicada na próxima inicialização do nó.
 
 - **Arquivo de nó completo (canon, padrão)**: Mantém todo o histórico canônico e remove as ramificações descartadas.
-- **Nó completo podado (pruned)**: Mantém os dados dos últimos 128 blocos finalizados para reduzir o uso de disco.
+- **Nó completo podado (pruned)**: Mantém os dados dos últimos 64 blocos finalizados para reduzir o uso de disco.
 
 Serviços de interoperabilidade que fornecem provas completas do estado histórico devem usar nós completos de arquivo.
 
@@ -203,13 +203,14 @@ Para obter o caminho de modificação completo, geração de criação, comando 
 
 ## Arquitetura técnica e divisão de trabalho do código-fonte
 
-### Os três corpos principais deste armazém
+### Os quatro componentes principais deste repositório
 
 | Diretório | Assunto | Responsabilidades e principais tecnologias |
 |---|---|---|
 | [`node/`](../../../node/) | Nó do programa Nó | Ferrugem, libp2p, RocksDB; Geração de bloco PoW, fiação de finalidade GRANDPA, proteção de constituição e proteção de nó; Área de trabalho Tauri / React |
 | [`runtime/`](../../../runtime/) | Tempo de execução Runtime | Baseado em Polkadot SDK/FRAME, usando WASM para implementar regras de identidade, conta, ativo, emissão, instituição, votação, legislação e governança |
 | [`onstate/`](../../../onstate/) | OnState Na China | Rust/Axum, PostgreSQL, React; bancada organizacional modular, login, gerenciamento de negócios e gerenciamento de dados locais |
+| [`onapp/`](../../../onapp/) | Aplicações on-chain OnApp | Host partilhado, aplicação pessoal, espaço de trabalho para instituições privadas e módulos empresariais Tuyu |
 
 PoW é responsável pela geração dos blocos e GRANDPA é responsável pela confirmação final. As transações de contas nativas adotam regras de assinatura de acordo com o estágio on-chain: sr25519 e ML-DSA-65 são suportados no estágio de gênese e ML-DSA-65 é usado em tempo de execução; carteiras e nós devem corresponder às regras do estágio da cadeia alvo.
 
@@ -234,6 +235,7 @@ citizenchain/
 │   ├── governance/             # Atualize, destrua e verifique o gerenciamento de chaves
 │   └── issuance/               # Vários módulos de distribuição
 ├── onstate/                    # Host de plataforma e módulo de negócios institucionais
+├── onapp/                      # Host de aplicações, aplicação pessoal, instituições privadas e módulos Tuyu
 ├── assets/                     # readme/ ilustrações e icons/ ícones do produto
 ├── chains/                     # Documentos regulatórios da cadeia de cada país
 ├── crates/                     # Componentes compartilhados neste warehouse

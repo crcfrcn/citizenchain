@@ -736,7 +736,7 @@ fn p2p_sync_rejects_self_consistent_bad_node_guard_block() {
     });
 }
 
-/// 使用产品参数入口而非手写归档配置，真实执行257个含用户交易的最终块后重开同库。 / Use the product parameter entrance instead of handwritten archiving configuration, and reopen the same library after really executing 257 final blocks containing user transactions.
+/// 通过产品参数配置节点，并在执行足够的最终块跨过剪裁边界后重开同库。 / Configure the node through the product arguments and reopen the same database after finalizing enough blocks to cross the pruning boundary.
 #[cfg(feature = "runtime-tests")]
 #[test]
 fn archive_default_survives_257_finalized_blocks_and_restart() {
@@ -745,7 +745,7 @@ fn archive_default_survives_257_finalized_blocks_and_restart() {
 
 #[cfg(feature = "runtime-tests")]
 #[test]
-fn pruned_128_discards_old_state_and_body_but_keeps_headers_and_current_state() {
+fn pruned_64_discards_old_state_and_body_but_keeps_headers_and_current_state() {
     pruning_finalized_blocks_and_restart(true);
 }
 
@@ -761,7 +761,7 @@ fn pruning_finalized_blocks_and_restart(pruned: bool) {
     let rt = tokio::runtime::Runtime::new().unwrap();
     let mut config = test_config(if pruned {"pruned-restart"} else {"archive-restart"}, rt.handle().clone());
     let root = config.base_path.path().to_path_buf();
-    let args = if pruned {vec!["node","--tmp","--state-pruning=128","--blocks-pruning=128"]} else {vec!["node","--tmp"]};
+    let args = if pruned {vec!["node","--tmp","--state-pruning=64","--blocks-pruning=64"]} else {vec!["node","--tmp"]};
     let cli = crate::cli::Cli::parse_archive_from(args).unwrap();
     let defaults = cli
         .run
@@ -822,7 +822,7 @@ fn pruning_finalized_blocks_and_restart(pruned: bool) {
     let initial_law = partial.client.storage(initial_hash, &law).unwrap().unwrap();
     let mut first = initial_hash;
     let mut second = initial_hash;
-    let count = if pruned {129} else {257};
+    let count = if pruned {65} else {257};
     println!("SDK模式重启：开始{count}个真实执行块，pruned={pruned}");
     for number in 1..=count {
         let mut params = legal_remark_block_params(&partial.client);
@@ -854,7 +854,7 @@ fn pruning_finalized_blocks_and_restart(pruned: bool) {
         let best=partial.client.info().best_hash;
         assert_eq!(partial.client.storage(best,&law).unwrap(),Some(initial_law.clone()));
         if pruned {
-            // 高度 129 时，第 1 块已出窗口，第 2 块仍在 128 块窗口内。
+            // 高度 65 时，第 1 块已出窗口，第 2 块仍在 64 块窗口内。
             assert!(partial.client.storage(first, &law).is_err(), "窗口外状态应由 SDK 剪裁");
             assert!(partial.client.block_body(first).unwrap().is_none(), "窗口外正文应由 SDK 剪裁");
             assert_eq!(partial.client.storage(second, &law).unwrap(), Some(initial_law.clone()));

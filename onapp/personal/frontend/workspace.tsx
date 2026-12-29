@@ -1,4 +1,4 @@
-import { Alert, Button, ConfigProvider, Modal, Radio, Skeleton, Space } from 'antd';
+import { Alert, Button, ConfigProvider, Modal, Radio, Skeleton, Space, theme } from 'antd';
 import { useEffect, useId, useRef, useState } from 'react';
 import { AuthProvider, useAuthContext } from '../../../node/frontend/on/auth';
 import type { PersonalAuth, PersonalIdentity } from '../../../node/frontend/on/auth';
@@ -145,6 +145,7 @@ function storedRegistration(id?: string | null) {
 }
 
 function PersonalRegistration({ onClose }: { onClose(): void }) {
+  const { token } = theme.useToken();
   const [kind, setKind] = useState<RegistrationKind>();
   const [wallets, setWallets] = useState<Wallets>(['', '', '']);
   const [prepared, setPrepared] = useState<PreparedRegistration>();
@@ -289,18 +290,27 @@ function PersonalRegistration({ onClose }: { onClose(): void }) {
   });
 
   return <>
-    <Modal open title="链上居民/公民注册" onCancel={onClose}
+    <Modal open centered width={580} title="链上居民/公民注册" onCancel={onClose}
+      styles={{
+        header: { textAlign: 'center', borderBottom: `1px solid ${token.colorBorderSecondary}`, paddingBottom: 12, marginBottom: 16 },
+        footer: { textAlign: 'center' },
+      }}
       footer={cid ? null : <Button type="primary" onClick={() => void submit()} disabled={!main || !!pending} loading={busy}>确认注册</Button>}>
-      {cid ? <Alert type="success" message="注册成功" description={cid} /> : <Space direction="vertical" style={{ display: 'flex' }}>
-        <div>身份类型</div>
-        <Radio.Group aria-label="身份类型" value={kind} disabled={busy || !!pending} onChange={event => {
-          reset(); setKind(event.target.value);
-        }} options={[{ label: '居民', value: 'NATP' }, { label: '公民', value: 'CTZN' }]} />
+      {cid ? <Alert type="success" message="注册成功" description={cid} /> : <Space direction="vertical" size={16} style={{ display: 'flex' }}>
+        <div style={{ display: 'grid', gap: 8 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '0 8px' }}>
+            <span>身份类型</span>
+            <span style={{ color: token.colorTextTertiary, fontSize: token.fontSizeSM }}>（居民不可升级为投票/竞选公民）</span>
+          </div>
+          <Radio.Group aria-label="身份类型" value={kind} disabled={busy || !!pending} onChange={event => {
+            reset(); setKind(event.target.value);
+          }} options={[{ label: '居民', value: 'NATP' }, { label: '公民', value: 'CTZN' }]} />
+        </div>
         {walletLabels.map((label, index) => {
           const signed = index === 0 ? !!main : !!backups[index - 1];
           const locked = index === 0 && (!backups[0] || !backups[1]);
           return <div key={label}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{label}</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span>{index === 0 ? label : '副账户'}</span>
               {signed ? <span>已签名</span> : <RegistrationSignButton disabled={busy || !!pending || locked} onClick={() => void scan(index)} />}
             </div>
             <WalletAddressInput label={label} value={wallets[index]} disabled={busy || !!pending} onChange={value => {
@@ -337,7 +347,7 @@ function PersonalLogin({ loadCitizenPay }: { loadCitizenPay: CitizenPayLoader })
   }, [personalAuth]);
 
   if (!personalAuth) return <LoginPage brand={<PlatformBrand platform="链上应用平台" moduleName="个人应用" />}
-    actions={<Button type="link" style={{ color: 'white', padding: 0 }} onClick={() => setRegistering(true)}>注册</Button>}>
+    actions={<button type="button" className="citizen-login-register" onClick={() => setRegistering(true)}>注册</button>}>
     <LoginView<never, PersonalIdentity> request={request} report={notice} onPersonalLogin={setPersonalAuth} />
     {registering && <PersonalRegistration onClose={() => setRegistering(false)} />}
   </LoginPage>;

@@ -183,11 +183,12 @@ export const AccountList: React.FC<Props> = ({
       align: 'center',
       render: (_v, _row, index) => offset + index + 1,
     },
-    { title: '账户名称', dataIndex: 'accountName', width: 200 },
+    { title: '账户名称', dataIndex: 'accountName', width: 250, align: 'center' },
     {
       title: '账户地址',
       dataIndex: 'accountId',
       width: 350,
+      align: 'center',
       // 保留完整 CC58 地址。窄屏在表内横向滚动。 / Keep the full CC58 address on one line.
       render: (v: string | null) => {
         if (!v) return '-';
@@ -201,14 +202,16 @@ export const AccountList: React.FC<Props> = ({
     {
       title: '账户余额',
       dataIndex: 'balanceFen',
-      width: 180,
+      width: 250,
       align: 'right',
+      onHeaderCell: () => ({ style: { textAlign: 'center' } }),
       render: (value: string | null | undefined) => formatBalance(value) || '-',
     },
     {
       title: '链上状态',
       dataIndex: 'chainStatus',
       width: 120,
+      onHeaderCell: () => ({ style: { textAlign: 'center' } }),
       render: (v: MultisigChainStatus) => (
         <Tag color={STATUS_COLOR[v] || 'default'}>{STATUS_LABEL[v] || v}</Tag>
       ),
@@ -217,6 +220,7 @@ export const AccountList: React.FC<Props> = ({
       title: '创建时间',
       dataIndex: 'createdAt',
       width: 170,
+      onHeaderCell: () => ({ style: { textAlign: 'center' } }),
       // 账户读侧为链上真源,链上无创建时间戳:空值显示 '-',不再回退成 1970。 / The reading side of the account is the true source on the chain, and there is no creation timestamp on the chain: the empty value shows '-', and it is no longer returned to 1970.
       render: (v: string | null) => (v ? new Date(v).toLocaleString('zh-CN') : '-'),
     },
@@ -242,7 +246,7 @@ export const AccountList: React.FC<Props> = ({
     {beforeList}
     <div ref={frame} style={listStyle}>
     <Table<InstitutionAccount> className={tableClass} tableLayout="fixed"
-      scroll={{ x: 1100 }} rowKey={row => `${row.cidNumber}|${row.accountName}`}
+      scroll={{ x: Math.max(1220, columns.reduce((total, column) => total + Number(column.width), 0)) }} rowKey={row => `${row.cidNumber}|${row.accountName}`}
       loading={loading} dataSource={matches.slice(offset, offset + size)} pagination={false} columns={columns} />
     {afterList}
     {closing && <OperationModal title="发起注销账户" open dismissible confirmLoading={closingBusy}

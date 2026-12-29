@@ -1609,10 +1609,10 @@ export function LocalRolesPanel({ auth, editable = true, createOnOpen = false, f
   const content = <>
     {error ? <Alert type="error" message="无法读取本节点岗位" action={<Button onClick={() => setReload(value => value + 1)}>重试</Button>}/>
       : <Table rowKey="code" dataSource={roles} pagination={false} columns={[
-        { title: '名称', dataIndex: 'name' },
-        { title: '权限', render: (_, role) => permissions.filter(p => role.permissions.includes(p.value)).map(p => p.label).join('、') },
-        { title: '人员', render: (_, role) => role.people.join('、') },
-        ...(canEdit ? [{ title: '操作', render: (_: unknown, role: LocalRole) => <Space>
+        { title: '名称', align: 'center', dataIndex: 'name' },
+        { title: '权限', align: 'center', render: (_, role) => permissions.filter(p => role.permissions.includes(p.value)).map(p => p.label).join('、') },
+        { title: '人员', align: 'center', render: (_, role) => role.people.join('、') },
+        ...(canEdit ? [{ title: '操作', align: 'center' as const, render: (_: unknown, role: LocalRole) => <Space>
           <Button type="link" onClick={() => begin(role)}>编辑</Button>
           <Button type="link" danger onClick={() => void prepare({kind:'delete', code:role.code})}>删除</Button>
         </Space> }] : []),

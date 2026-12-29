@@ -140,7 +140,7 @@ Kurulum paketini indirin ve yerel çalıştırma sürecine girmek için ana sayf
 Ayarlarda iki düğüm modu bulunur. Seçim kaydedilir ve düğümün sonraki başlangıcında uygulanır.
 
 - **Arşiv tam düğüm (canon, varsayılan)**: Kanonik zincirin tüm geçmişini korur ve terk edilmiş dalları siler.
-- **Budanmış tam düğüm (pruned)**: Disk kullanımını azaltmak için son 128 kesinleşmiş bloğun verilerini korur.
+- **Budanmış tam düğüm (pruned)**: Disk kullanımını azaltmak için son 64 kesinleşmiş bloğun verilerini korur.
 
 Eksiksiz geçmiş durum kanıtları sağlayan birlikte çalışabilirlik hizmetleri arşiv tam düğümleri kullanmalıdır.
 
@@ -203,13 +203,14 @@ Tam değişiklik yolu, oluşturma üretimi, dağıtım komutları ve kabul adım
 
 ## Teknik mimari ve kaynak kod iş bölümü
 
-### Bu deponun üç ana gövdesi
+### Bu deponun dört ana bileşeni
 
 | İçindekiler | Konu | Sorumluluklar ve başlıca teknolojiler |
 |---|---|---|
 | [`node/`](../../../node/) | Düğüm programı | Rust, libp2p, RocksDB; PoW bloğu oluşturma, GRANDPA kesinlik kablolaması, yapı koruması ve düğüm koruması; Tauri / React masaüstü |
 | [`runtime/`](../../../runtime/) | Runtime Çalışma Süresi | Polkadot SDK / Frame temelinde olan WASM, kimlik, hesaplar, varlıklar, ihraç, kurumlar, oy kullanma, yasama ve yönetişim kurallarını uygular |
 | [`onstate/`](../../../onstate/) | OnState Çin Hakkında | Rust/Axum, PostgreSQL, React; modüler organizasyonel çalışma tezgahı, oturum açma, işletme yönetimi ve yerel veri yönetimi |
+| [`onapp/`](../../../onapp/) | Zincir üstü uygulamalar OnApp | Ortak barındırıcı, kişisel uygulama, özel kurumlar için çalışma alanı ve Tuyu iş modülleri |
 
 PoW blokların oluşturulmasından, GRANDPA ise son onaydan sorumludur. Yerel hesap işlemleri, zincir üstü aşamaya göre imza kurallarını benimser: sr25519 ve ML-DSA-65, oluşum aşamasında desteklenir ve çalışma zamanında ML-DSA-65 kullanılır; cüzdanlar ve düğümler hedef zincirin aşama kurallarıyla eşleşmelidir.
 
@@ -234,6 +235,7 @@ citizenchain/
 │   ├── governance/             # Anahtar yönetimi yükseltin, yok edin ve doğrulayın
 │   └── issuance/               # Çeşitli dağıtım modülleri
 ├── onstate/                    # Platform Host ve Kurum İş Modülü
+├── onapp/                      # Uygulama barındırıcısı, kişisel uygulama, özel kurumlar ve Tuyu modülleri
 ├── assets/                     # readme/ açıklama görselleri ve icons/ ürün simgeleri
 ├── chains/                     # Her ülke için zincir düzenleme belgeleri
 ├── crates/                     # Bu depo bileşenleri paylaşır

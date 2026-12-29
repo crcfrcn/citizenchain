@@ -1293,7 +1293,7 @@ function PermissionSummary({ role, onMore }: { role: GovernanceRole; onMore: () 
         return () => { active = false; observer?.disconnect(); window.removeEventListener('resize', measure); };
     }, [summary]);
     return <div ref={container} className="permission-summary" style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', minWidth: 0 }}>
-      <span ref={text} className="permission-summary-text" style={{ flex: 1, minWidth: 0, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: '20px' }}>{summary}</span>
+      <span ref={text} className="permission-summary-text" style={{ flex: 1, minWidth: 0, textAlign: 'center', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', lineHeight: '20px' }}>{summary}</span>
       {overflow && <Button type="link" aria-label={`查看${role.roleName}全部权限`} onClick={onMore}
         style={{ color: '#1677ff', padding: 0, height: 20, lineHeight: '20px', flexShrink: 0 }}>更多</Button>}
     </div>;
@@ -1412,11 +1412,11 @@ function RolesPanel(props: RolesViewProps) {
       }}>{props.addLabel ?? '新增岗位'}</Button>
     </Space>}>
     <Table className={surfaceClass} rowKey="roleCode" pagination={false} tableLayout="fixed" scroll={{ x: 960 }} dataSource={state.roles.filter(r => r.roleName.includes(query))} columns={[
-            { title: '岗位名称', dataIndex: 'roleName', width: 160 }, { title: '席位容量', dataIndex: 'seats', width: 88 }, { title: '岗位类型', width: 100, render: (_, r) => r.fixed ? '固定岗位' : '自定义' },
-            { title: '权限摘要', render: (_, r) => <PermissionSummary role={r} onMore={() => setPermissionDetails(r)}/> },
-            { title: '有效任职', width: 88, render: (_, r) => `${r.assignments.filter(a => a.effective).length} 人` },
-            { title: '任期规则', width: 100, render: (_, r) => r.termRequired ? '有任期' : '无任期' },
-            { title: '操作', width: 200, render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button></>}{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button>}{writable && (r.active || editingExternal) && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
+            { title: '岗位名称', align: 'center', dataIndex: 'roleName', width: 160 }, { title: '席位容量', align: 'center', dataIndex: 'seats', width: 88 }, { title: '岗位类型', align: 'center', width: 100, render: (_, r) => r.fixed ? '固定岗位' : '自定义' },
+            { title: '权限摘要', align: 'center', render: (_, r) => <PermissionSummary role={r} onMore={() => setPermissionDetails(r)}/> },
+            { title: '有效任职', align: 'center', width: 88, render: (_, r) => `${r.assignments.filter(a => a.effective).length} 人` },
+            { title: '任期规则', align: 'center', width: 100, render: (_, r) => r.termRequired ? '有任期' : '无任期' },
+            { title: '操作', align: 'center', width: 200, render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button></>}{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button>}{writable && (r.active || editingExternal) && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
         ]}/>
     </Frame>}
     <OperationModal title="全部权限" open={!!permissionDetails} onCancel={() => setPermissionDetails(null)} zIndex={CID_MODAL_Z_INDEX.business} dismissible cancelText="关闭">

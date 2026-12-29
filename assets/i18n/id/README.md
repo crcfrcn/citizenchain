@@ -140,7 +140,7 @@ Unduh paket instalasi dan mulai node di halaman beranda untuk masuk ke proses be
 Pengaturan menyediakan dua mode node. Pilihan disimpan dan berlaku saat node dimulai berikutnya.
 
 - **Arsip node lengkap (canon, bawaan)**: Simpan seluruh riwayat kanonis dan hapus cabang yang ditinggalkan.
-- **Node penuh dengan pemangkasan (pruned)**: Simpan data 128 blok final terbaru untuk mengurangi penggunaan disk.
+- **Node penuh dengan pemangkasan (pruned)**: Simpan data 64 blok final terbaru untuk mengurangi penggunaan disk.
 
 Layanan interoperabilitas yang menyediakan bukti status historis lengkap harus menggunakan node penuh arsip.
 
@@ -203,13 +203,14 @@ Untuk jalur modifikasi lengkap, pembuatan pembuatan, perintah penerapan, dan lan
 
 ## Arsitektur teknis dan pembagian kerja kode sumber
 
-### Tiga badan utama gudang ini
+### Empat komponen utama repositori ini
 
 | Direktori | Subyek | Tanggung jawab dan teknologi utama |
 |---|---|---|
 | [`node/`](../../../node/) | Program simpul Node | Karat, libp2p, RocksDB; Pembuatan blok PoW, pengkabelan finalitas GRANDPA, pelindung konstitusi dan pelindung simpul; Tauri / Bereaksi desktop |
 | [`runtime/`](../../../runtime/) | Waktu Proses Runtime | Berdasarkan Polkadot SDK / FRAME, menggunakan WASM untuk menerapkan aturan identitas, akun, aset, penerbitan, institusi, pemungutan suara, undang-undang, dan tata kelola |
 | [`onstate/`](../../../onstate/) | OnState Di Tiongkok | Karat/Axum, PostgreSQL, Bereaksi; meja kerja organisasi modular, login, manajemen bisnis, dan manajemen data lokal |
+| [`onapp/`](../../../onapp/) | Aplikasi on-chain OnApp | Host bersama, aplikasi pribadi, ruang kerja untuk institusi swasta, dan modul bisnis Tuyu |
 
 PoW bertanggung jawab untuk menghasilkan blok, dan GRANDPA bertanggung jawab untuk konfirmasi akhir. Transaksi akun asli mengadopsi aturan tanda tangan sesuai dengan tahap on-chain: sr25519 dan ML-DSA-65 didukung pada tahap awal, dan ML-DSA-65 digunakan pada saat runtime; dompet dan node harus sesuai dengan aturan tahapan rantai target.
 
@@ -234,6 +235,7 @@ citizenchain/
 │   ├── governance/             # Tingkatkan, hancurkan, dan verifikasi manajemen kunci
 │   └── issuance/               # Berbagai modul distribusi
 ├── onstate/                    # Host platform dan modul bisnis institusional
+├── onapp/                      # Host aplikasi, aplikasi pribadi, institusi swasta, dan modul Tuyu
 ├── assets/                     # readme/ ilustrasi dan icons/ ikon produk
 ├── chains/                     # Dokumen peraturan rantai masing-masing negara
 ├── crates/                     # Komponen bersama di gudang ini

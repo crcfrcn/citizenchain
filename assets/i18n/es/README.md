@@ -140,7 +140,7 @@ Descargue el paquete de instalación e inicie el nodo en la página de inicio pa
 Los ajustes ofrecen dos modos de nodo. La selección se guarda y se aplica la próxima vez que se inicie el nodo.
 
 - **Archivo de nodo completo (canon, predeterminado)**: Conserva todo el historial canónico y elimina las bifurcaciones descartadas.
-- **Nodo completo podado (pruned)**: Conserva los datos de los últimos 128 bloques finalizados para reducir el uso de disco.
+- **Nodo completo podado (pruned)**: Conserva los datos de los últimos 64 bloques finalizados para reducir el uso de disco.
 
 Los servicios de interoperabilidad que proporcionen pruebas completas del estado histórico deben usar nodos completos de archivo.
 
@@ -203,13 +203,14 @@ Para conocer la ruta de modificación completa, la generación de creación, el 
 
 ## Arquitectura técnica y división del trabajo del código fuente.
 
-### Los tres cuerpos principales de este almacén
+### Los cuatro componentes principales de este repositorio
 
 | Directorio | Asunto | Responsabilidades y principales tecnologías. |
 |---|---|---|
 | [`node/`](../../../node/) | Programa de nodo Nodo | Óxido, libp2p, RocksDB; Generación de bloques PoW, cableado de finalidad GRANDPA, protección de constitución y protección de nodos; Tauri / Reaccionar escritorio |
 | [`runtime/`](../../../runtime/) | Tiempo de ejecución Runtime | Basado en Polkadot SDK/FRAME, utilizando WASM para implementar reglas de identidad, cuenta, activos, emisión, institución, votación, legislación y gobernanza. |
 | [`onstate/`](../../../onstate/) | OnState En China | Óxido/Axum, PostgreSQL, Reaccionar; banco de trabajo organizativo modular, inicio de sesión, gestión empresarial y gestión de datos locales |
+| [`onapp/`](../../../onapp/) | Aplicaciones en cadena OnApp | Host común, aplicación personal, espacio de trabajo para instituciones privadas y módulos empresariales de Tuyu |
 
 PoW es responsable de generar bloques y GRANDPA es responsable de la confirmación final. Las transacciones de cuentas nativas adoptan reglas de firma de acuerdo con la etapa en cadena: sr25519 y ML-DSA-65 se admiten en la etapa de génesis, y ML-DSA-65 se usa en el tiempo de ejecución; las billeteras y los nodos deben coincidir con las reglas de etapa de la cadena de destino.
 
@@ -234,6 +235,7 @@ citizenchain/
 │   ├── governance/             # Actualizar, destruir y verificar la gestión de claves
 │   └── issuance/               # Varios módulos de distribución.
 ├── onstate/                    # Host de plataforma y módulo de negocio institucional
+├── onapp/                      # Host de aplicaciones, aplicación personal, instituciones privadas y módulos de Tuyu
 ├── assets/                     # readme/ ilustraciones e icons/ iconos del producto
 ├── chains/                     # Documentos de normativa de cadena de cada país.
 ├── crates/                     # Componentes compartidos en este almacén.

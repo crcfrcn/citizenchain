@@ -2645,10 +2645,10 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
         { key: 'roles', label: '岗位管理', content: <Card title="岗位管理">
           <Table size="small" dataSource={chainDetail.roles} rowKey="roleCode"
             locale={{ emptyText: '链上暂无岗位' }} columns={[
-              { title: '岗位名称', dataIndex: 'roleName' },
-              { title: '岗位代码', dataIndex: 'roleCode' },
-              { title: '席位', dataIndex: 'seats' },
-              { title: '状态', render: (_, role) => role.active ? '启用' : '停用' },
+              { title: '岗位名称', align: 'center', dataIndex: 'roleName' },
+              { title: '岗位代码', align: 'center', dataIndex: 'roleCode' },
+              { title: '席位', align: 'center', dataIndex: 'seats' },
+              { title: '状态', align: 'center', render: (_, role) => role.active ? '启用' : '停用' },
             ]} />
         </Card> },
         { key: 'assignments', label: '任职管理', content: <Card title="任职管理">

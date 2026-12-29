@@ -140,7 +140,7 @@ Laden Sie das Installationspaket herunter und starten Sie den Knoten auf der Sta
 Die Einstellungen bieten zwei Knotenmodi. Die Auswahl wird gespeichert und beim nächsten Knotenstart wirksam.
 
 - **Vollständiges Knotenarchiv (canon, Standard)**: Bewahrt die gesamte kanonische Historie auf und entfernt verworfene Zweige.
-- **Beschnittener vollständiger Knoten (pruned)**: Bewahrt die Daten der letzten 128 finalisierten Blöcke auf und spart Speicherplatz.
+- **Beschnittener vollständiger Knoten (pruned)**: Bewahrt die Daten der letzten 64 finalisierten Blöcke auf und spart Speicherplatz.
 
 Interoperabilitätsdienste für vollständige historische Zustandsnachweise sollten Archivknoten verwenden.
 
@@ -203,13 +203,14 @@ Den vollständigen Änderungspfad, die Erstellungsgenerierung, den Bereitstellun
 
 ## Technische Architektur und Quellcode-Arbeitsteilung
 
-### Die drei Hauptkörper dieses Lagers
+### Die vier Hauptkomponenten dieses Repositorys
 
 | Verzeichnis | Betreff | Verantwortlichkeiten und Haupttechnologien |
 |---|---|---|
 | [`node/`](../../../node/) | Knotenprogrammknoten | Rust, libp2p, RocksDB; PoW-Blockgenerierung, GRANDPA-Finalitätsverkabelung, Verfassungswächter und Knotenwächter; Tauri / React desktop |
 | [`runtime/`](../../../runtime/) | Runtime Laufzeit | Basierend auf Polkadot SDK/FRAME, mit WASM zur Implementierung von Identitäts-, Konto-, Vermögenswert-, Emissions-, Institutions-, Abstimmungs-, Gesetzgebungs- und Governance-Regeln |
 | [`onstate/`](../../../onstate/) | OnState AufChina | Rust/Axum, PostgreSQL, React; modulare Organisationswerkbank, Login, Geschäftsverwaltung und lokale Datenverwaltung |
+| [`onapp/`](../../../onapp/) | On-Chain-Anwendungen OnApp | Gemeinsamer Host, persönliche Anwendung, Arbeitsbereich für private Institutionen und Tuyu-Geschäftsmodule |
 
 PoW ist für die Blockgenerierung verantwortlich und GRANDPA ist für die endgültige Bestätigung verantwortlich. Native Kontotransaktionen übernehmen Signaturregeln entsprechend der On-Chain-Phase: sr25519 und ML-DSA-65 werden in der Genesis-Phase unterstützt, und ML-DSA-65 wird in der Laufzeit verwendet; Wallets und Nodes müssen den Stage-Regeln der Zielkette entsprechen.
 
@@ -234,6 +235,7 @@ citizenchain/
 │   ├── governance/             # Aktualisieren, zerstören und überprüfen Sie die Schlüsselverwaltung
 │   └── issuance/               # Verschiedene Vertriebsmodule
 ├── onstate/                    # Plattformhost und institutionelles Geschäftsmodul
+├── onapp/                      # Anwendungshost, persönliche Anwendung, private Institutionen und Tuyu-Module
 ├── assets/                     # readme/ Abbildungen und icons/ Produktsymbole
 ├── chains/                     # Dokumente zu den Kettenvorschriften jedes Landes
 ├── crates/                     # Gemeinsam genutzte Komponenten in diesem Lager

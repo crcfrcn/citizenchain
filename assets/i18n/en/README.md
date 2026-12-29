@@ -140,7 +140,7 @@ Download the installation package and start the node on the home page to enter t
 Settings offers two node modes. Your selection is saved and takes effect the next time the node starts.
 
 - **Archive full node (canon, default)**: Keep all canonical history and discard abandoned forks.
-- **Pruned full node (pruned)**: Keep data for the latest 128 finalized blocks to reduce disk usage.
+- **Pruned full node (pruned)**: Keep data for the latest 64 finalized blocks to reduce disk usage.
 
 Interoperability services that provide complete historical state proofs should use archive full nodes.
 
@@ -203,13 +203,14 @@ For the complete modification path, creation generation, deployment command and 
 
 ## Technical architecture and source code division of labor
 
-### The three main bodies of this repository
+### The four main components of this repository
 
 | Directory | Subject | Responsibilities and main technologies |
 |---|---|---|
 | [`node/`](../../../node/) | Node program Node | Rust, libp2p, RocksDB; PoW block generation, GRANDPA finality wiring, constitution guard and node guard; Tauri / React desktop |
 | [`runtime/`](../../../runtime/) | Runtime Runtime | Based on Polkadot SDK / FRAME, using WASM to implement identity, account, asset, issuance, institution, voting, legislation and governance rules |
 | [`onstate/`](../../../onstate/) | OnState OnState | Rust/Axum, PostgreSQL, React; modular organizational workbench, login, business management and local data management |
+| [`onapp/`](../../../onapp/) | On-chain applications OnApp | Shared host, personal app, workbench for private institutions, and Tuyu business modules |
 
 PoW is responsible for generating blocks, and GRANDPA is responsible for final confirmation. Native account transactions adopt signature rules according to the on-chain stage: sr25519 and ML-DSA-65 are supported in the genesis stage, and ML-DSA-65 is used in the runtime; wallets and nodes must match the stage rules of the target chain.
 
@@ -234,6 +235,7 @@ citizenchain/
 │   ├── governance/             # Upgrade, destroy and verify key management
 │   └── issuance/               # Various distribution modules
 ├── onstate/                    # Platform host and institutional business module
+├── onapp/                      # Application host, personal app, private institutions, and Tuyu modules
 ├── assets/                     # readme/ illustrations and icons/ product icons
 ├── chains/                     # Chain regulations documents of each country
 ├── crates/                     # Shared components in this repository

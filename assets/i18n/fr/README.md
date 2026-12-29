@@ -140,7 +140,7 @@ Téléchargez le package d'installation et démarrez le nœud sur la page d'accu
 Les paramètres proposent deux modes de nœud. Le choix est enregistré et prend effet au prochain démarrage du nœud.
 
 - **Archive de nœud complet (canon, par défaut)**: Conserve tout l’historique canonique et supprime les branches abandonnées.
-- **Nœud complet élagué (pruned)**: Conserve les données des 128 derniers blocs finalisés pour réduire l’espace disque.
+- **Nœud complet élagué (pruned)**: Conserve les données des 64 derniers blocs finalisés pour réduire l’espace disque.
 
 Les services d’interopérabilité fournissant des preuves d’état historiques complètes doivent utiliser des nœuds complets d’archive.
 
@@ -203,13 +203,14 @@ Pour connaître le chemin de modification complet, la génération de création,
 
 ## Architecture technique et répartition du travail du code source
 
-### Les trois corps principaux de cet entrepôt
+### Les quatre composants principaux de ce dépôt
 
 | Annuaire | Sujet | Responsabilités et principales technologies |
 |---|---|---|
 | [`node/`](../../../node/) | Programme de nœud Nœud | Rust, libp2p, RocksDB ; Génération de blocs PoW, câblage de finalité GRANDPA, garde de constitution et garde de nœud ; Bureau Tauri / React |
 | [`runtime/`](../../../runtime/) | Durée d'exécution Runtime | Basé sur Polkadot SDK/FRAME, utilisant WASM pour mettre en œuvre les règles d'identité, de compte, d'actif, d'émission, d'institution, de vote, de législation et de gouvernance |
 | [`onstate/`](../../../onstate/) | OnState surChine | Rust/Axum, PostgreSQL, React ; établi organisationnel modulaire, connexion, gestion commerciale et gestion des données locales |
+| [`onapp/`](../../../onapp/) | Applications sur chaîne OnApp | Hôte commun, application personnelle, espace de travail pour les institutions privées et modules métier Tuyu |
 
 PoW est responsable de la génération des blocs et GRANDPA est responsable de la confirmation finale. Les transactions de compte natif adoptent des règles de signature en fonction de l'étape en chaîne : sr25519 et ML-DSA-65 sont pris en charge lors de l'étape de genèse et ML-DSA-65 est utilisé lors de l'exécution ; les portefeuilles et les nœuds doivent correspondre aux règles d'étape de la chaîne cible.
 
@@ -234,6 +235,7 @@ citizenchain/
 │   ├── governance/             # Mettre à niveau, détruire et vérifier la gestion des clés
 │   └── issuance/               # Divers modules de distribution
 ├── onstate/                    # Hébergeur de plateforme et module métier institutionnel
+├── onapp/                      # Hôte d’applications, application personnelle, institutions privées et modules Tuyu
 ├── assets/                     # readme/ illustrations et icons/ icônes du produit
 ├── chains/                     # Documents de réglementation de la chaîne de chaque pays
 ├── crates/                     # Composants partagés dans cet entrepôt

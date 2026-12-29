@@ -53,11 +53,12 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
         authorizedContent={signer => <InstitutionAccountCreate auth={signer} cid={cid} name={data.institution?.fullName || cid}
           onClose={() => setCreating(false)} onCreated={() => setRevision(value => value + 1)} />} /></DirectOperationDialogs.Provider>}
       <Table className="onstate-directory-table" size="middle" rowKey={row => row.accountId ?? row.accountName}
-        dataSource={data.accounts} scroll={{ x: 560 }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[
-          { title: '账户名称', dataIndex: 'accountName', width: 160 },
-          { title: '账户地址', render: (_, row) => row.accountId
+        dataSource={data.accounts} scroll={{ x: 770 }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[
+          { title: '账户名称', dataIndex: 'accountName', width: 250, align: 'center' },
+          { title: '账户地址', align: 'center', render: (_, row) => row.accountId
             ? <code style={{ overflowWrap: 'anywhere' }}>{tryEncodeCc58(row.accountId)}</code> : '—' },
-          { title: '账户余额', align: 'right', width: 130,
+          { title: '账户余额', align: 'right', width: 250,
+            onHeaderCell: () => ({ style: { textAlign: 'center' } }),
             render: (_, row) => row.balanceFen == null ? '—' : formatBalance(row.balanceFen) },
         ]} />
     </DirectoryCard>;
@@ -70,11 +71,11 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
       </DirectOperationDialogs.Provider>}
       <Table className="onstate-directory-table" size="middle" rowKey="roleCode" dataSource={data.roles}
         scroll={{ x: 520 }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[
-          { title: '岗位名称', dataIndex: 'roleName' },
-          { title: '岗位代码', dataIndex: 'roleCode' },
-          { title: '席位', dataIndex: 'seats', align: 'right' },
-          { title: '有效任职', align: 'right', render: (_, row) => row.assignments.filter(person => person.effective).length },
-          { title: '状态', render: (_, row) => row.active == null ? '—' : row.active ? '启用' : '停用' },
+          { title: '岗位名称', dataIndex: 'roleName', align: 'center' },
+          { title: '岗位代码', dataIndex: 'roleCode', align: 'center' },
+          { title: '席位', dataIndex: 'seats', align: 'center' },
+          { title: '有效任职', align: 'center', render: (_, row) => row.assignments.filter(person => person.effective).length },
+          { title: '状态', align: 'center', render: (_, row) => row.active == null ? '—' : row.active ? '启用' : '停用' },
         ]} />
     </DirectoryCard>;
     case 'information': {

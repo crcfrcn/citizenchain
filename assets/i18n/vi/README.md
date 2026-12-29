@@ -140,7 +140,7 @@ Tải xuống gói cài đặt và khởi động nút trên trang chủ để v
 Phần cài đặt cung cấp hai chế độ nút. Lựa chọn được lưu và có hiệu lực ở lần khởi động nút tiếp theo.
 
 - **Lưu trữ nút đầy đủ (canon, mặc định)**: Giữ toàn bộ lịch sử chuỗi chính và xóa các nhánh bị loại bỏ.
-- **Nút đầy đủ có cắt tỉa (pruned)**: Giữ dữ liệu của 128 khối đã hoàn tất gần nhất để giảm dung lượng lưu trữ.
+- **Nút đầy đủ có cắt tỉa (pruned)**: Giữ dữ liệu của 64 khối đã hoàn tất gần nhất để giảm dung lượng lưu trữ.
 
 Dịch vụ liên thông cung cấp đầy đủ bằng chứng trạng thái lịch sử nên sử dụng nút đầy đủ lưu trữ.
 
@@ -203,13 +203,14 @@ Mã quốc gia có trách nhiệm lựa chọn trạng thái đăng ký; khu v�
 
 ## Kiến trúc kỹ thuật và phân công lao động mã nguồn
 
-### Ba cơ quan chính của nhà kho này
+### Bốn thành phần chính của kho mã này
 
 | Thư mục | Chủ đề | Trách nhiệm và công nghệ chính |
 |---|---|---|
 | [`node/`](../../../node/) | Chương trình nút Nút | Rust, libp2p, RocksDB; Tạo khối PoW, nối dây cuối cùng GRANDPA, bảo vệ hiến pháp và bảo vệ nút; Máy tính để bàn Tauri / React |
 | [`runtime/`](../../../runtime/) | Thời gian chạy Runtime | Dựa trên Polkadot SDK / FRAME, sử dụng WASM để triển khai các quy tắc nhận dạng, tài khoản, tài sản, phát hành, tổ chức, biểu quyết, luật pháp và quản trị |
 | [`onstate/`](../../../onstate/) | OnState TrênTrung Quốc | Rust/Axum, PostgreSQL, Phản ứng; bàn làm việc tổ chức theo mô-đun, đăng nhập, quản lý doanh nghiệp và quản lý dữ liệu cục bộ |
+| [`onapp/`](../../../onapp/) | Ứng dụng trên chuỗi OnApp | Máy chủ dùng chung, ứng dụng cá nhân, không gian làm việc cho tổ chức tư nhân và các mô-đun kinh doanh Tuyu |
 
 PoW chịu trách nhiệm tạo khối và GRANDPA chịu trách nhiệm xác nhận cuối cùng. Giao dịch tài khoản gốc áp dụng quy tắc chữ ký theo giai đoạn trên chuỗi: sr25519 và ML-DSA-65 được hỗ trợ trong giai đoạn khởi tạo và ML-DSA-65 được sử dụng trong thời gian chạy; ví và nút phải phù hợp với quy tắc giai đoạn của chuỗi mục tiêu.
 
@@ -234,6 +235,7 @@ citizenchain/
 │   ├── governance/             # Nâng cấp, hủy và xác minh quản lý khóa
 │   └── issuance/               # Các mô-đun phân phối khác nhau
 ├── onstate/                    # Máy chủ nền tảng và mô-đun kinh doanh của tổ chức
+├── onapp/                      # Máy chủ ứng dụng, ứng dụng cá nhân, tổ chức tư nhân và các mô-đun Tuyu
 ├── assets/                     # readme/ hình minh họa và icons/ biểu tượng sản phẩm
 ├── chains/                     # Văn bản quy định dây chuyền của mỗi nước
 ├── crates/                     # Các thành phần được chia sẻ trong kho này

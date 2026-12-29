@@ -140,7 +140,7 @@ Scarica il pacchetto di installazione e avvia il nodo nella home page per accede
 Le impostazioni offrono due modalità del nodo. La scelta viene salvata e applicata al successivo avvio del nodo.
 
 - **Archivio nodo completo (canon, predefinito)**: Conserva tutta la cronologia canonica e rimuove le diramazioni abbandonate.
-- **Nodo completo potato (pruned)**: Conserva i dati degli ultimi 128 blocchi finalizzati per ridurre lo spazio su disco.
+- **Nodo completo potato (pruned)**: Conserva i dati degli ultimi 64 blocchi finalizzati per ridurre lo spazio su disco.
 
 I servizi di interoperabilità che forniscono prove complete dello stato storico devono usare nodi completi di archivio.
 
@@ -203,13 +203,14 @@ Per il percorso completo di modifica, generazione della creazione, comando di di
 
 ## Architettura tecnica e divisione del lavoro nel codice sorgente
 
-### I tre corpi principali di questo magazzino
+### I quattro componenti principali di questo repository
 
 | Direttorio | Oggetto | Responsabilità e principali tecnologie |
 |---|---|---|
 | [`node/`](../../../node/) | Programma Nodo Nodo | Ruggine, libp2p, RocksDB; Generazione di blocchi PoW, cablaggio delle finalità GRANDPA, guardia della costituzione e guardia del nodo; Tauri/React desktop |
 | [`runtime/`](../../../runtime/) | Runtime Tempo di esecuzione | Basato su Polkadot SDK/FRAME, utilizza WASM per implementare regole di identità, conto, asset, emissione, istituzione, voto, legislazione e governance |
 | [`onstate/`](../../../onstate/) | OnState Sulla Cina | Rust/Axum, PostgreSQL, React; banco di lavoro organizzativo modulare, login, gestione aziendale e gestione dei dati locali |
+| [`onapp/`](../../../onapp/) | Applicazioni on-chain OnApp | Host condiviso, applicazione personale, spazio di lavoro per le istituzioni private e moduli aziendali Tuyu |
 
 PoW è responsabile della generazione dei blocchi e NONNO è responsabile della conferma finale. Le transazioni dell'account nativo adottano regole di firma in base alla fase on-chain: sr25519 e ML-DSA-65 sono supportati nella fase di genesi e ML-DSA-65 viene utilizzato nel runtime; portafogli e nodi devono corrispondere alle regole della fase della catena di destinazione.
 
@@ -234,6 +235,7 @@ citizenchain/
 │   ├── governance/             # Aggiorna, distruggi e verifica la gestione delle chiavi
 │   └── issuance/               # Vari moduli di distribuzione
 ├── onstate/                    # Host della piattaforma e modulo aziendale istituzionale
+├── onapp/                      # Host applicativo, applicazione personale, istituzioni private e moduli Tuyu
 ├── assets/                     # readme/ illustrazioni e icons/ icone del prodotto
 ├── chains/                     # Documenti di regolamentazione della catena di ciascun paese
 ├── crates/                     # Componenti condivisi in questo magazzino

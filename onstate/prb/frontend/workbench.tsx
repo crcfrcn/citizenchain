@@ -353,14 +353,16 @@ const workbenchStyles = `
 .prb-vote-bar > div { height: 100%; background: #0d9488; }
 .prb-frozen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(268px, calc((100% - 36px) / 4))), 1fr)); gap: 12px; }
 .prb-frozen-grid article { margin: 0; display: grid; align-content: start; gap: 9px; padding: 10px 12px 14px; }
-.prb-frozen-grid header { min-height: 28px; align-items: center; justify-content: flex-start; gap: 7px; }
+.prb-frozen-grid header { min-height: 28px; align-items: center; justify-content: flex-start; gap: 7px; padding-bottom: 8px; border-bottom: 1px solid #d5e6e3; }
 .prb-frozen-grid header strong { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .prb-frozen-grid .prb-voter-dot { flex: 0 0 3px; height: 3px; border-radius: 50%; background: currentColor; }
-.prb-frozen-grid .prb-detail-fields { margin: 0; }
+.prb-frozen-grid .prb-detail-fields { margin: 0; display: grid; gap: 7px; }
 .prb-vote-index { background: #ccfbf1; border-radius: 6px; color: #115e59; font-size: 12px; font-weight: 700; width: 28px; height: 28px; display: grid; place-items: center; flex-shrink: 0; }
-.prb-frozen-grid .prb-detail-fields > div { grid-template-columns: 85px minmax(0, 1fr); }
-.prb-frozen-grid .prb-voter-term { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.prb-voter-term > div { display: flex; gap: 6px; min-width: 0; }
+.prb-frozen-grid .prb-detail-fields > div { padding: 0; border-bottom: 0; }
+.prb-frozen-grid .prb-detail-fields > div:not(.prb-voter-term),
+.prb-frozen-grid .prb-voter-term > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px; align-items: start; min-width: 0; }
+.prb-frozen-grid .prb-detail-fields > .prb-voter-term { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.prb-frozen-grid dt { white-space: nowrap; }
 .prb-frozen-grid header > span:last-child { flex-shrink: 0; max-width: 48%; overflow-wrap: anywhere; white-space: normal; }
 @media (min-width: 1100px) { .prb-proposal-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
