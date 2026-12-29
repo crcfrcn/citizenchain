@@ -773,7 +773,7 @@ mod inactivity {
         let mut receipts = BTreeMap::<(Option<u32>, AccountId, Cid), Balance>::new();
         let mut credited = BTreeMap::<(Option<u32>, AccountId, Cid), Balance>::new();
         let mut settlements = BTreeSet::<(Option<u32>, AccountId)>::new();
-        for record in System::events() {
+        for record in System::read_events_no_consensus() {
             let index = match record.phase {
                 frame_system::Phase::ApplyExtrinsic(index) => Some(index),
                 _ => None,
