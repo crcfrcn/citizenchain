@@ -255,7 +255,6 @@ impl From<&AdminAuthContext> for Actor {
 #[serde(tag = "operation", rename_all = "snake_case", deny_unknown_fields)]
 enum NodeRequest {
     List { start: Option<String> },
-    Detail { id: String },
     PublicDetail { id: String },
     PublicRoster,
     RoleActivation { action: RoleActivation },
@@ -403,10 +402,10 @@ pub async fn read_public(module: &str, input: PublicQuery) -> Result<Value, Resp
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ListQuery {
     pub start: Option<String>,
     pub payment_cursor: Option<String>,
-    pub id: Option<String>,
 }
 
 /// 按已核验的当前机构查询提案及付款，提案详情与分页沿用原响应。
@@ -414,9 +413,6 @@ pub async fn read_proposals(
     state: &AppState, ctx: &AdminAuthContext, input: ListQuery,
 ) -> Result<Value, Response> {
     require_current_governance_actor(state, ctx)?;
-    if let Some(id) = input.id {
-        return node_call(ctx.into(), NodeRequest::Detail { id }).await;
-    }
     let view = crate::chain_runtime::FinalizedChainView::connect()
         .await
         .map_err(|e| unavailable(&e))?;
@@ -989,39 +985,6 @@ pub(crate) mod desktop {
                     cid, start, 20,
                 )?)
             }
-            NodeRequest::Detail { id } => {
-                let mut detail = nodeproposal::query::institution_proposal(
-                    cid, id.parse().map_err(|_| "提案编号无效")?,
-                )?;
-                let mut profiles = Vec::new();
-                let mut balances = std::collections::BTreeMap::new();
-                if let Some(view) = &mut detail.frozen_vote_view {
-                    // 明细只返回当前机构的原票据，人员资料以同一最终块、同岗位和同钱包匹配。
-                    view.roles.retain(|role| role.cid_number == cid);
-                    let state = nodeinstitution::storage::display_roles(cid, &view.block_hash).ok().flatten();
-                    for role in &view.roles {
-                        if role.historical_wallets { continue; }
-                        let Some(current) = state.as_ref().and_then(|state| state.roles.iter()
-                            .find(|current| current.role_code == role.role_code)) else { continue; };
-                        for voter in &role.voters {
-                            let Some((person, account)) = voter.person_cid.as_ref().zip(voter.account_id.as_ref()) else { continue; };
-                            let Some(row) = current.assignments.iter().find(|row| row.person_cid == *person
-                                && row.account_id.as_ref() == Some(account)) else { continue; };
-                            let balance = balances.entry(account.clone()).or_insert_with(|| {
-                                nodeinstitution::balance::fetch_balance_at(account, Some(&view.block_hash))
-                                    .ok().flatten().map(|balance| balance.to_string())
-                            }).clone();
-                            profiles.push(json!({"roleCode":role.role_code,"roleName":current.role_name,
-                                "personCid":person,"accountId":account,"familyName":row.family_name,"givenName":row.given_name,
-                                "source":row.assignment_source_label,"termRequired":current.term_required,
-                                "termStart":row.term_start,"termEnd":row.term_end,"balanceFen":balance}));
-                        }
-                    }
-                }
-                let mut value = encoded(detail)?;
-                value["frozenProfiles"] = json!(profiles);
-                Ok(value)
-            }
             NodeRequest::PublicDetail { id } => {
                 let detail = nodeproposal::query::institution_proposal(
                     cid, id.parse().map_err(|_| "提案编号无效")?,
@@ -1035,14 +998,7 @@ pub(crate) mod desktop {
                     .flat_map(|view| &view.roles)
                     .filter(|role| role.cid_number == cid && role.error.is_none())
                     .map(|role| &role.role_code).collect();
-                let frozen_count = detail.frozen_vote_view.as_ref().and_then(|view| {
-                    let roles: Vec<_> = view.roles.iter().filter(|role| role.cid_number == cid).collect();
-                    (view.scope_error.is_none() && !roles.is_empty() && roles.iter().all(|role| role.error.is_none()))
-                        .then(|| roles.into_iter().flat_map(|role| &role.voters)
-                            .filter_map(|voter| voter.person_cid.as_ref().or(voter.account_id.as_ref()))
-                            .collect::<std::collections::BTreeSet<_>>().len())
-                });
-                let mut published = json!({
+                Ok(json!({
                     "meta": detail.meta, "fullName": detail.full_name, "voteRoles": vote_roles,
                     "announcementEnd": detail.announcement_end,
                     "transferDetail": detail.business_details.transfer_detail,
@@ -1053,19 +1009,12 @@ pub(crate) mod desktop {
                     "resolutionDestroyDetail": detail.resolution_destroy_detail,
                     "resolutionIssuanceDetail": detail.resolution_issuance_detail,
                     "feeRateDetail": detail.fee_rate_detail,
-                });
-                if detail.frozen_vote_view.is_some() {
-                    published["frozenCount"] = json!(frozen_count);
-                }
-                Ok(published)
+                }))
             }
             NodeRequest::Options {
                 kind: Kind::Issuance,
             } if code != PRB => {
-                let recipients = nodeissuance::proposal::recipients()?
-                    .into_iter()
-                    .map(|account| format!("0x{}", hex::encode(account)))
-                    .collect::<Vec<_>>();
+                let recipients = nodeissuance::proposal::recipient_details()?;
                 Ok(json!({"recipients":recipients}))
             }
             NodeRequest::Options {

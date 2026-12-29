@@ -10,7 +10,7 @@ import { AccountManageSection, InstitutionCitizenPay, InstitutionFundsPanel } fr
 import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, workspaceEntry, workspaceView, moduleDisplayName, initializeModules, isPublicGovernanceModule, publicGovernanceView } from './modules';
 import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, passkeySubmitHeaders, checkAdminAuth, confirmNodeBinding, registerPasskey, useAdminLoginSession } from '../../../node/frontend/on/auth';
 import { DirectoryCard, directoryActionStyle, directoryStyles, WORKSPACE_INSET, workspaceLayout } from './cards';
-import { notice, PlatformBrand, WorkbenchLayout, OperationModal, OperationAction, RoleSelect, roleOption, type PanelFrame } from '../../../node/frontend/on/controls';
+import { notice, PlatformBrand, WorkbenchLayout, DirectOperationDialogs, OperationModal, OperationAction, RoleSelect, roleOption, type PanelFrame } from '../../../node/frontend/on/controls';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
 import { tryEncodeCc58 } from '../../../node/frontend/on/codes';
 import { adminHeaders, adminRequest, request } from '../../../node/frontend/on/http';
@@ -617,12 +617,7 @@ export type PublicInstitutionRoster = {
 export type PublicProposal = Pick<ProposalFullInfo, 'meta' | 'fullName' | 'runtimeUpgradeDetail' | 'resolutionDestroyDetail'
   | 'internalTally' | 'jointTally' | 'referendumTally' | 'announcementEnd' | 'transferDetail' | 'safetyFundDetail'
   | 'resolutionIssuanceDetail' | 'feeRateDetail'> & {
-  voteRoles: string[]; frozenCount?: number | null;
-};
-export type InstitutionProposalVotes = Pick<ProposalFullInfo, 'frozenVoteView'> & {
-  frozenProfiles: { roleCode: string; roleName: string; personCid: string; accountId: string;
-    familyName: string; givenName: string; source: string; termRequired: boolean;
-    termStart: number; termEnd: number; balanceFen: string | null }[];
+  voteRoles: string[];
 };
 export type GovernanceOperation = { key: string; title: string; ballot?: HistoricalBallotInput };
 export type GovernanceTransaction = { kind: string; role: string; candidateRoles?: readonly string[]; input: Record<string, unknown> };
@@ -718,10 +713,10 @@ function AuthorizedGovernanceTransaction({ auth, base, transaction, onRecorded }
   </>;
 }
 
-export function GovernanceTransactionDialog({ base, module, cid, operation, transaction, onClose, onRecorded, children, authorizedContent, readOnly = false, inlineAuthorized = false, onBack }: {
+export function GovernanceTransactionDialog({ base, module, cid, operation, transaction, onClose, onRecorded, children, authorizedContent, inlineAuthorized = false, onBack, width }: {
   base: string; module: string; cid: string; operation: GovernanceOperation;
   transaction?: GovernanceTransaction; onClose: () => void; onRecorded: () => void; children?: ReactNode;
-  authorizedContent?: (auth: AdminAuth) => ReactNode; readOnly?: boolean; inlineAuthorized?: boolean; onBack?: () => void;
+  authorizedContent?: (auth: AdminAuth) => ReactNode; inlineAuthorized?: boolean; onBack?: () => void; width?: number;
 }) {
   const [auth, setAuth] = useState<AdminAuth>();
   const [error, setError] = useState('');
@@ -778,10 +773,10 @@ export function GovernanceTransactionDialog({ base, module, cid, operation, tran
     }
   }
 
-  if (auth && inlineAuthorized && authorizedContent && (!auth.setupRequired || readOnly)) return authorizedContent(auth);
+  if (auth && inlineAuthorized && authorizedContent && !auth.setupRequired) return <DirectOperationDialogs.Provider value>{authorizedContent(auth)}</DirectOperationDialogs.Provider>;
 
-  return <OperationModal open title={operation.title} width="min(960px, 96vw)" onCancel={onClose} busy={settingUp}
-    dismissible={readOnly} action={!proofRequested && operation.ballot ? <Button type="primary" onClick={() => setConfirmVote(true)}>核对并签名</Button> : undefined}>
+  return <DirectOperationDialogs.Provider value><OperationModal open title={operation.title} width={`min(${width ?? 960}px, 96vw)`} directCancel onCancel={onClose} busy={settingUp}
+    action={!proofRequested && operation.ballot ? <Button type="primary" onClick={() => setConfirmVote(true)}>核对并签名</Button> : undefined}>
     {error && <Alert type="error" showIcon message={error} />}
     {children && <div hidden={proofRequested}>{children}</div>}
     {proofRequested && (!auth ? <>
@@ -792,11 +787,11 @@ export function GovernanceTransactionDialog({ base, module, cid, operation, tran
       }}>设置签名 Passkey</Button>}
       <GovernanceWalletProof key={String(enrollingForVote)} module={module} cid={cid} ballot={ballot}
         accept={accept} report={setError} />
-    </> : auth.setupRequired && !readOnly ? <OperationAction><Button loading={settingUp} onClick={() => void setup()}>设置签名 Passkey</Button></OperationAction>
+    </> : auth.setupRequired ? <OperationAction><Button loading={settingUp} onClick={() => void setup()}>设置签名 Passkey</Button></OperationAction>
       : ballot ? <ProposalVote auth={auth} base={base} ballot={ballot} onRecorded={onRecorded} />
       : authorizedContent ? authorizedContent(auth)
       : transaction && <AuthorizedGovernanceTransaction auth={auth} base={base} transaction={transaction} onRecorded={onRecorded} />)}
-  </OperationModal>;
+  </OperationModal></DirectOperationDialogs.Provider>;
 }
 
 /** 读取已发布的机构、提案及其详情。调用模块决定呈现和交互。 */
@@ -879,6 +874,10 @@ export function GovernanceOperationForm({ title, roles, disabled, submitLabel = 
   </form>;
 }
 
+export function governanceAmount(form: FormData, name: string) {
+  return governanceField(form, name).replace(/,/g, '');
+}
+
 export function governanceField(form: FormData, name: string) {
   return String(form.get(name) ?? '').trim();
 }
@@ -896,7 +895,7 @@ export async function governanceWasm(form: FormData) {
   return btoa(data);
 }
 
-export type GovernanceOptions = { recipients?: string[]; pow?: Record<string, number> };
+export type GovernanceOptions = { recipients?: { shortName: string; cidNumber: string; accountId: string }[]; pow?: Record<string, number> };
 
 type GrandpaSigner = { role: string; person: string; account: string };
 type GrandpaDraft = { draftId: string; role: string; oldPublicKey: string; newPublicKey: string; signers: GrandpaSigner[] };

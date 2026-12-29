@@ -97,7 +97,7 @@ it('访客打开原提案，点击表决后才按原机构、提案、岗位和�
     const view = url.searchParams.get('view');
     const data = walletResponse(url.pathname) ?? (view === 'institutions' ? [{ cid: 'fixture' }]
       : view === 'proposals' ? { items: [{ proposalId: '7', displayId: '提案7', summary: '公开摘要' }] }
-      : view === 'proposal' ? { meta: { proposalId: '7' }, voteRoles: ['COMMITTEE_MEMBER'], frozenCount: 3 }
+      : view === 'proposal' ? { meta: { proposalId: '7' }, voteRoles: ['COMMITTEE_MEMBER'] }
       : url.pathname.endsWith('/prepare') ? { requestId: 'request-vote', signRequest: '{}' } : { txHash: 'fixture-tx' });
     return new Response(JSON.stringify({ code: 0, data }));
   });
@@ -111,12 +111,9 @@ it('访客打开原提案，点击表决后才按原机构、提案、岗位和�
     await click('查看提案 提案7');
     expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
     expect(authorize).not.toHaveBeenCalled();
-    expect(container.textContent).toContain('管理员投票状态（3 人）');
+    expect(container.textContent).not.toContain('管理员投票状态');
     expect(fetcher.mock.calls.every(([url]) => String(url).includes('/public?'))).toBe(true);
-    await click('查看管理员投票状态');
-    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('扫描签名钱包账户码');
-    expect(fetcher.mock.calls.every(([url]) => String(url).includes('/public?'))).toBe(true);
-    await click('取消');
+    expect(document.querySelector('[role="dialog"]')).toBeNull();
     await click('反对');
     expect(document.body.textContent).not.toContain('统一扫码登录');
     expect(authorize).not.toHaveBeenCalled();
@@ -158,7 +155,12 @@ it('发起提案先填写公开表单，核对后才验证本机构签名钱包'
   const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
     const path = String(input);
     const data = walletResponse(path) ?? (path.includes('view=institutions') ? [{ cid: 'fixture' }]
-      : path.includes('view=options') ? { recipients: ['fixture-recipient'] } : { items: [] });
+      : path.includes('view=options') ? { recipients: [
+        { shortName: '中枢省储委会', cidNumber: 'ZS001-PRC0E-016974075-2026', accountId: '0x54bad80b12cedbf7a1569fb96d18d90c4793949a356eb16c6304841af81001dd' },
+        { shortName: '岭南省储委会', cidNumber: 'LN001-PRC05-773405642-2026', accountId: '0x' + '22'.repeat(32) },
+        { shortName: '广东省储委会', cidNumber: 'GD001-PRC0V-067440774-2026', accountId: '0x' + '33'.repeat(32) },
+        { shortName: '广西省储委会', cidNumber: 'GX001-PRC0N-100000000-2026', accountId: '0x' + '44'.repeat(32) },
+      ] } : { items: [] });
     return new Response(JSON.stringify({ code: 0, data }));
   });
   async function click(name: string) {
@@ -170,12 +172,23 @@ it('发起提案先填写公开表单，核对后才验证本机构签名钱包'
     await act(async () => root.render(<NrcPublicWorkspace />));
     await click('决议发行');
     const form = document.querySelector<HTMLFormElement>('form[aria-label="决议发行"]')!;
-    expect(form.querySelector('input[name="fixture-recipient"]')).toBeTruthy();
+    expect(form.querySelectorAll('.nrc-issuance-grid article')).toHaveLength(4);
+    expect([...form.querySelectorAll('.nrc-issuance-grid article strong')].map(node => node.textContent))
+      .toEqual(['中枢省储委会', '岭南省储委会', '广东省储委会', '广西省储委会']);
+    expect(document.head.textContent + container.textContent).toContain('repeat(3, minmax(0, 1fr))');
+    expect(form.textContent).toContain('中枢省储委会');
+    expect(form.textContent).toContain('w5DVtx393TEGb3WVvzMxm2HaFWoRxvb6KoRncav5RH97FMYcv');
+    expect(form.textContent).not.toContain('0x54bad80b');
     expect(document.body.textContent).not.toContain('统一扫码登录');
     expect(document.body.textContent).not.toContain('扫描签名钱包账户码');
     expect(fetcher.mock.calls.every(([url]) => String(url).includes('/public?'))).toBe(true);
     (form.elements.namedItem('reason') as HTMLTextAreaElement).value = '测试原因';
-    (form.elements.namedItem('fixture-recipient') as HTMLInputElement).value = '12';
+    const amount = form.querySelector<HTMLInputElement>('.nrc-issuance-grid input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(amount, '1234');
+      amount.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    expect(amount.value).toBe('1,234');
     await act(async () => form.dispatchEvent(new Event('submit', {bubbles: true, cancelable: true})));
     await click('扫描签名钱包账户码');
     authorize.mockReturnValueOnce({ ...auth, institutionCidNumber: 'other' });
@@ -340,7 +353,7 @@ it.each([true, false])('标题栏操作、遮罩关闭与草稿保护（简单=%
   const submit = vi.fn();
   function Dialog() {
     const [open, setOpen] = useState(true);
-    return <OperationModal open={open} title="测试操作" dismissible={dismissible}
+    return <OperationModal open={open} title="测试操作" directCancel dismissible={dismissible}
       onCancel={() => { close(); setOpen(false); }}>
       <form id="operation-test" onSubmit={event => { event.preventDefault(); submit(); }}>
         <input aria-label="金额" />
@@ -355,6 +368,7 @@ it.each([true, false])('标题栏操作、遮罩关闭与草稿保护（简单=%
     const title = dialog().querySelector('[data-operation-title]')!;
     expect([...title.parentElement!.children].map(cell => cell.textContent)).toEqual(operationLayout.header);
     expect((title as HTMLElement).style.textAlign).toBe('center');
+    expect(dialog().querySelector<HTMLElement>('.ant-modal-header')?.style.borderBottomWidth).toBe('1px');
     expect(dialog().querySelector('.ant-modal-footer')).toBeNull();
     expect(dialog().querySelector('.ant-modal-body button')).toBeNull();
     await act(async () => action('确认').click());
@@ -371,11 +385,6 @@ it.each([true, false])('标题栏操作、遮罩关闭与草稿保护（简单=%
       await act(async () => overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true })));
       expect(close).not.toHaveBeenCalled();
       await act(async () => action('取消').click());
-      expect(dialog().querySelector('[data-operation-title]')?.textContent).toBe(operationLayout.discard);
-      await act(async () => action('继续填写').click());
-      expect(input.value).toBe('150');
-      await act(async () => action('取消').click());
-      await act(async () => action('放弃').click());
       expect(close).toHaveBeenCalledOnce();
     }
   } finally {

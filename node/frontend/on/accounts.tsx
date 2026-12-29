@@ -9,9 +9,9 @@ import { Button, Table, Tag, Form, Input, Typography, Alert, Card, Descriptions,
 import type { TableColumnsType } from 'antd';
 import { IdentityCidText } from '../client/cid';
 import { tryEncodeCc58 } from './codes';
-import { useEffect, useState, Fragment, useRef } from 'react';
-import { submitChainSign, useChainSign } from './signing';
-import { notice, CID_MODAL_Z_INDEX, OperationModal, useWorkbenchLayout, type PanelFrame } from './controls';
+import { useEffect, useState, Fragment, useRef, useContext } from 'react';
+import { submitChainSign, useChainSign, WalletAddressInput } from './signing';
+import { notice, CID_MODAL_Z_INDEX, AmountInput, DirectOperationDialogs, OperationModal, useWorkbenchLayout, type PanelFrame } from './controls';
 import type { ReactNode } from 'react';
 import { BankOutlined, PlusOutlined, SwapOutlined } from '@ant-design/icons';
 import { getGovernanceState, getOwnInstitution } from './orgs';
@@ -622,6 +622,7 @@ export function InstitutionFundsPanel(props: FundsPanelProps) {
   return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.cidNumber}`} {...props}/>;
 }
 function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, workbenchActions, children }: FundsPanelProps) {
+  const directDialogs = useContext(DirectOperationDialogs);
   const { inset, listStyle, surfaceClass } = useWorkbenchLayout();
   const isGovernance = layout === 'governance';
   const tiled = isGovernance && !Frame;
@@ -806,8 +807,9 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, wo
           : <Input aria-label="付款账户" value={model?.accounts.find(account => account.accountId === source)?.accountName ?? ''} readOnly/>}
         <Input aria-label="付款账户地址" value={source ? tryEncodeCc58(source) : ''} readOnly/>
         <label>收款账户</label>
-        <Input aria-label="收款账户" value={target} disabled={locked} onChange={event => setTarget(event.target.value)}/>
-        <label>金额（元）</label><Input aria-label="资金金额" inputMode="decimal" value={dialog?.kind === 'close' ? fundsMoney(input?.amountFen) : (formatAmount(amount) ?? "")} disabled={locked || dialog?.kind === 'close'} onChange={event => setAmount(event.target.value.replace(/,/g, ""))}/>
+        {directDialogs ? <WalletAddressInput label="收款账户" value={target} disabled={locked} onChange={setTarget}/>
+          : <Input aria-label="收款账户" value={target} disabled={locked} onChange={event => setTarget(event.target.value)}/>}
+        <label>金额（元）</label>{directDialogs && dialog?.kind !== 'close' ? <AmountInput aria-label="资金金额" value={amount} onChange={setAmount} disabled={locked}/> : <Input aria-label="资金金额" inputMode="decimal" value={dialog?.kind === 'close' ? fundsMoney(input?.amountFen) : (formatAmount(amount) ?? "")} disabled={locked || dialog?.kind === 'close'} onChange={event => setAmount(event.target.value.replace(/,/g, ""))}/>}
         <label>备注</label><Input aria-label="资金备注" value={remark} disabled={locked || dialog?.kind === 'close'} onChange={event => setRemark(event.target.value)}/>
         {quoted && <Descriptions column={1} size="small" bordered>
           <Descriptions.Item label="执行手续费">{fundsMoney(quoted.executionFeeFen)}</Descriptions.Item>

@@ -125,7 +125,7 @@ it('省级目录与原版完整样式一致，不继承其他卡片的居中和�
 // 卡片以一个人员岗位任职为单位，姓名、序号、真实绑定、席位及操作均保留。 / The card is based on the position of a person, and the name, serial number, real binding, seat and operation are all retained.
 it.each([{familyName:'合成',givenName:'人员',name:'合成人员'},{familyName:'',givenName:'',name:'姓名未填写'},{familyName:'  ',givenName:'\t',name:'姓名未填写'}])('岗位任职卡片显示$name并保留操作',({familyName,givenName,name})=>{
  const click=vi.fn();const {container,unmount}=render(<InstitutionAssignmentCard index={3} balanceFen="12345" action={<button onClick={click}>原操作</button>} assignment={{personCid:'fixture-person',accountId:accountId('01'),familyName,givenName,roleCode:'MEMBER',roleName:'委员',seats:19,termRequired:true,termStart:1,termEnd:2,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x0100',permissions:[],active:true,effective:true}}/>);
- expect(container.textContent).toContain(name);expect(container.textContent).toContain('3. 委员');expect(container.textContent).toContain('fixture-person');expect(container.textContent).toContain('席位容量：19');expect(container.textContent).toContain('1970-01-02 至 1970-01-03');expect(container.textContent).toContain(accountIdToCc58(accountId('01')));expect(Array.from(container.querySelectorAll('p')).slice(-3).map(node=>node.textContent)).toEqual(['账户余额：123.45 元','身份CID号：fixture-person',`绑定账户：${accountIdToCc58(accountId('01'))}`]);fireEvent.click(within(container).getByRole('button',{name:'原操作'}));expect(click).toHaveBeenCalledOnce();unmount();
+ expect(container.textContent).toContain(name);expect(container.textContent).toContain('3. 委员');expect(container.textContent).toContain('fixture-person');expect(container.textContent).toContain('席位容量：19');expect(container.textContent).toContain('1970-01-02 至 1970-01-03');expect(container.textContent).toContain(accountIdToCc58(accountId('01')));expect(Array.from(container.querySelectorAll('p')).slice(-3).map(node=>node.textContent)).toEqual(['账户余额：123.45 元','身份CID号：fixture-person',`绑定主账户：${accountIdToCc58(accountId('01'))}`]);fireEvent.click(within(container).getByRole('button',{name:'原操作'}));expect(click).toHaveBeenCalledOnce();unmount();
 });
 
 vi.mock('../desktop/signing', () => ({
@@ -515,8 +515,8 @@ it('旧卡片保留方形序号、右侧操作、来源任期同排、余额与�
  expect(card.querySelector('.institution-assignment-top-action > .activate-button')?.textContent).toBe('激活');
  expect(Array.from(card.querySelectorAll('.institution-assignment-account > .institution-assignment-list-row .institution-assignment-label')).map(x=>x.textContent)).toEqual(['来源:','任期:']);
  expect(card.textContent).toContain('来源:创世');expect(card.textContent).not.toContain('依据');expect(card.textContent).not.toContain('0x00');expect(card.textContent).toContain('1970/01/02-1970/01/03');
- expect(card.textContent).toContain('账户余额:123.45 元');expect(card.textContent).toContain(`绑定账户:${accountIdToCc58(signerAccountId)}`);
- expect(Array.from(card.querySelectorAll('.institution-assignment-account > .institution-assignment-field .institution-assignment-label')).map(node=>node.textContent)).toEqual(['账户余额:','身份CID号:','绑定账户:']);
+ expect(card.textContent).toContain('账户余额:123.45 元');expect(card.textContent).toContain(`绑定主账户:${accountIdToCc58(signerAccountId)}`);
+ expect(Array.from(card.querySelectorAll('.institution-assignment-account > .institution-assignment-field .institution-assignment-label')).map(node=>node.textContent)).toEqual(['账户余额:','身份CID号:','绑定主账户:']);
  expect(card.textContent).toContain('身份CID号:same-person');expect(card.textContent).not.toContain('委员账户');
  expect(card.textContent).not.toContain('席位容量');expect(card.textContent).not.toContain('法定代表人');view.unmount();
 });
@@ -591,13 +591,13 @@ it.each([{orgType:1,Section:PrcSection},{orgType:2,Section:PrbSection}])('省级
 });
 
 
-it.each([0,1,2])('类型%s卡片在余额后显示任职公民身份CID号，并统一显示绑定账户',async orgType=>{
+it.each([0,1,2])('类型%s卡片在余额后显示任职公民身份CID号，并统一显示绑定主账户',async orgType=>{
  const citizenCid='GZ001-CTZN0-000000001-2026'; // 合成公民CID，区别于机构CID。 / Synthetic citizen CID is different from institutional CID.
  const state=assignmentState(orgType);state.roles[0].assignments[0].personCid=citizenCid;mockRosterInterface(orgType,state);
  const page=render(<AssignmentsPage orgType={orgType} cidNumber="role-test" accountRef={{cidNumber:'role-test'}} onBack={()=>{}}/>);
  await screen.findByText('123.45 元');
  const fields=Array.from(page.container.querySelector('.institution-assignment-card')!.querySelectorAll('.institution-assignment-account > .institution-assignment-field'));
- expect(fields.map(node=>node.querySelector('.institution-assignment-label')?.textContent)).toEqual(['账户余额:','身份CID号:','绑定账户:']);
+ expect(fields.map(node=>node.querySelector('.institution-assignment-label')?.textContent)).toEqual(['账户余额:','身份CID号:','绑定主账户:']);
  expect(fields[1].querySelector('[data-identity-cid]')?.getAttribute('data-identity-cid')).toBe(citizenCid);
  expect(fields[1].textContent).toContain('GZ001-CTZN0-000000001');expect(fields[2].textContent).toContain(accountIdToCc58(signerAccountId));
  expect(page.container.textContent).not.toContain('委员账户');expect(page.container.textContent).not.toContain('董事账户');page.unmount();
@@ -606,16 +606,16 @@ it.each([0,1,2])('类型%s卡片在余额后显示任职公民身份CID号，并
 it('共用岗位卡片无余额和绑定时仍显示正确的个人CID，保持字段顺序',()=>{
  const person=assignmentState().roles[0].assignments[0];
  const page=render(<InstitutionAssignmentCard assignment={{...person,accountId:null,roleCode:'COMMITTEE_MEMBER',roleName:'委员',termRequired:false,seats:19,permissions:[]}}/>);
- expect(Array.from(page.container.querySelectorAll('p')).slice(-3).map(node=>node.textContent)).toEqual(['账户余额：—','身份CID号：same-person','绑定账户：无有效绑定']);page.unmount();
+ expect(Array.from(page.container.querySelectorAll('p')).slice(-3).map(node=>node.textContent)).toEqual(['账户余额：—','身份CID号：same-person','绑定主账户：无有效绑定']);page.unmount();
 });
 
 
-it.each([1,2])('省级类型%s空席卡片保留身份CID号及绑定账户结构，有任职只填本人的CID',async orgType=>{
+it.each([1,2])('省级类型%s空席卡片保留身份CID号及绑定主账户结构，有任职只填本人的CID',async orgType=>{
  const state=assignmentState(orgType);state.roles[0].seats=9;state.roles[0].assignments=[];mockRosterInterface(orgType,state);
  const props={orgType,cidNumber:'role-test',accountRef:{cidNumber:'role-test'},onBack:()=>{}};
  const view=render(<AssignmentsPage {...props}/>);await screen.findByRole('heading',{name:`${orgType===2?'董事':'委员'}列表`});
  const cards=view.container.querySelectorAll('.institution-assignment-card');expect(cards).toHaveLength(9);
- for(const card of cards){expect(Array.from(card.querySelectorAll('.institution-assignment-account > .institution-assignment-field .institution-assignment-label')).map(node=>node.textContent)).toEqual(['账户余额:','身份CID号:','绑定账户:']);expect(card.querySelectorAll('[data-identity-cid]')).toHaveLength(0);expect(card.querySelector('button')).toBeNull();}
+ for(const card of cards){expect(Array.from(card.querySelectorAll('.institution-assignment-account > .institution-assignment-field .institution-assignment-label')).map(node=>node.textContent)).toEqual(['账户余额:','身份CID号:','绑定主账户:']);expect(card.querySelectorAll('[data-identity-cid]')).toHaveLength(0);expect(card.querySelector('button')).toBeNull();}
  expect(screen.queryByText('岗位空缺')).toBeNull();expect(screen.queryByText(/暂无数据/)).toBeNull();view.unmount();
 });
 

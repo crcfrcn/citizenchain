@@ -19,6 +19,32 @@ pub fn recipients() -> Result<Vec<[u8; 32]>, String> {
     Ok(rows)
 }
 
+/// 保持最终块白名单顺序，按机构主账户补齐发行卡片资料。
+pub fn recipient_details() -> Result<Vec<Recipient>, String> {
+    describe_recipients(&recipients()?)
+}
+
+#[derive(serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Recipient {
+    short_name: &'static str,
+    cid_number: &'static str,
+    account_id: String,
+}
+
+pub(crate) fn describe_recipients(accounts: &[[u8; 32]]) -> Result<Vec<Recipient>, String> {
+    accounts.iter().map(|account| {
+        let institution = genesis::cid::country::country_cb::COUNTRY_CB.iter().skip(1)
+            .find(|entry| entry.main_account == *account)
+            .ok_or("白名单收款账户缺少机构资料")?;
+        Ok(Recipient {
+            short_name: institution.short_name,
+            cid_number: institution.cid_number,
+            account_id: format!("0x{}", hex::encode(account)),
+        })
+    }).collect()
+}
+
 pub fn prepare(
     cid: &str,
     role: &str,

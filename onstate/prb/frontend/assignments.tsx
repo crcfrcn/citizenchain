@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CitizenSignatureModal, DirectoryCard, IdentityCidText, formatBalance, tryEncodeCc58,
+import { CitizenSignatureModal, DirectOperationDialogs, DirectoryCard, IdentityCidText, formatBalance, tryEncodeCc58,
   request, useGovernancePublicRead, type PublicInstitutionRoster } from '@citizenchain/onstate-platform';
 import './assignments.css';
 
@@ -121,19 +121,19 @@ export function ReserveAssignments({ base, cid }: { base: string; cid: string })
               </div>
               <div><dt>账户余额</dt><dd>{person ? (person.balanceFen == null ? '—' : formatBalance(person.balanceFen)) : '暂无'}</dd></div>
               <div><dt>身份CID号</dt><dd>{person ? <IdentityCidText value={person.personCid} /> : '暂无'}</dd></div>
-              <div><dt>绑定账户</dt><dd>{person
+              <div><dt>绑定主账户</dt><dd>{person
                 ? person.accountId ? <code>{tryEncodeCc58(person.accountId)}</code> : '无有效绑定'
                 : '暂无'}</dd></div>
             </dl>
           </article>;
         })}
       </div>
-      {pending && <CitizenSignatureModal open title={'激活 · ' + office} qrValue={pending.requestJson}
+      {pending && <DirectOperationDialogs.Provider value><CitizenSignatureModal open title={'激活 · ' + office} qrValue={pending.requestJson}
         qrHint={seconds ? `请用该任职人员绑定的钱包签名 · ${seconds} 秒` : '签名请求已过期，请重新激活'}
         scannerHint={error ? <span role="alert">{error}</span> : '扫描钱包返回的签名二维码'}
         scannerButtonText="扫描激活签名" scannerLoading={working} scannerDisabled={working || !!error || seconds === 0}
         onDetected={verify} onScannerError={setError}
-        onCancel={() => { if (!operation.current) { setPending(undefined); setError(''); } }} />}
+        onCancel={() => { if (!operation.current) { setPending(undefined); setError(''); } }} /></DirectOperationDialogs.Provider>}
     </DirectoryCard>
   </section>;
 }

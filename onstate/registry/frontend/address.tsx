@@ -118,7 +118,7 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
     <DirectoryPager page={cursors.length} first={() => setCursors([0])} previous={() => setCursors(values => values.length > 1 ? values.slice(0,-1) : values)}
       busy={loading} next={nextCursor == null ? undefined : () => setCursors(values => [...values, nextCursor])} />
     </div>
-    <OperationModal open={canWriteCity && !!editing} title={editing?.row ? '编辑地址' : '新增地址'} confirmLoading={saving}
+    <OperationModal directCancel open={canWriteCity && !!editing} title={editing?.row ? '编辑地址' : '新增地址'} confirmLoading={saving}
       onCancel={() => setEditing(undefined)} onOk={() => void save()}
     >
       {editing?.row && <Button danger disabled={saving} onClick={() => setDeleting(true)}>删除</Button>}
@@ -130,7 +130,7 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
         <Form.Item name="postalCode" label="邮编" rules={[{ pattern: /^\d{6}$/ }]}><Input maxLength={6} /></Form.Item>
       </Form>
     </OperationModal>
-    {deleting && editing?.row && <OperationModal open title="删除地址" dismissible confirmLoading={saving}
+    {deleting && editing?.row && <OperationModal directCancel open title="删除地址" dismissible confirmLoading={saving}
       onCancel={() => setDeleting(false)} onOk={() => void save(true)}
       okText="删除" okButtonProps={{ danger: true }}><p>{editing.row.addressName}</p></OperationModal>}
   </DirectoryCard>;

@@ -780,7 +780,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     .join(' / ');
 
   return (
-    <OperationModal
+    <OperationModal directCancel
       title={<div style={{ textAlign: 'center', width: '100%' }}>编辑公民资料</div>}
       open={open}
       onCancel={onClose}
@@ -1035,7 +1035,7 @@ export function CitizenCreateModal({
 
   return (
     <>
-      <OperationModal
+      <OperationModal directCancel
         title={<div style={{ textAlign: 'center', width: '100%' }}>注册局占号(新增公民 / 居民)</div>}
         open={open}
         onCancel={onClose}
@@ -1793,15 +1793,14 @@ function CitizenDetailContent({
         }}
       />
 
-      {deleting && <OperationModal open title="删除公民资料" dismissible confirmLoading={deletingBusy}
+      {deleting && <OperationModal directCancel open title="删除公民资料" dismissible confirmLoading={deletingBusy}
         onCancel={() => setDeleting(undefined)} onOk={() => void deleteDocument(deleting)}
         okText="删除" okButtonProps={{ danger: true }}><p>{deleting.fileName}</p></OperationModal>}
 
-      <OperationModal
+      <OperationModal directCancel
         title={rebindSlot === null ? '确认更换账户' : `确认更换${bindingLabel(rebindSlot)}`}
         open={rebindSlot !== null}
         onCancel={() => { setRebindSlot(null); setRebindAddress(''); setRebindScanOpen(false); }}
-        draftChanged={!!rebindAddress.trim()}
         confirmLoading={rebinding}
         okText="确认更换"
         cancelText="取消"
@@ -1832,7 +1831,7 @@ function CitizenDetailContent({
         }}
       />}
 
-      {walletChoice && <OperationModal
+      {walletChoice && <OperationModal directCancel
         title={<div style={{ textAlign: 'center' }}>选择签名钱包</div>}
         centered
         width={720}
@@ -1841,7 +1840,7 @@ function CitizenDetailContent({
         onCancel={() => setWalletChoice(null)}
         styles={{
           content: { minHeight: 300, padding: '20px 16px', maxHeight: 'calc(100dvh - 32px)', overflow: 'auto' },
-          header: { borderBottom: '1px solid #e5e7eb', paddingBottom: 16, marginBottom: 16 },
+          header: { paddingBottom: 16, marginBottom: 16 },
         }}
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: 12, width: '100%' }}>

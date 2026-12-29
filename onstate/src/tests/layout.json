@@ -1,7 +1,6 @@
 {
   "operationDialog": {
     "header": ["取消", "测试操作", "确认"],
-    "discard": "放弃填写？",
     "roleOptions": ["选择岗位", "委员", "董事"]
   },
   "parts": [

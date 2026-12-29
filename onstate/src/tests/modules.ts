@@ -482,7 +482,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             const kind = url.searchParams.get('kind');
             expect(['issuance', 'upgrade']).toContain(kind);
             optionsReads.push(kind!);
-            const data = kind === 'issuance' ? { recipients: ['fixture-recipient'] } : { pow: { injectedFixture: 8 } };
+            const data = kind === 'issuance' ? { recipients: [{ shortName: '中枢省储委会', cidNumber: 'ZS001-PRC0E-016974075-2026', accountId: '0x54bad80b12cedbf7a1569fb96d18d90c4793949a356eb16c6304841af81001dd' }] } : { pow: { injectedFixture: 8 } };
             return new Response(JSON.stringify({ code: 0, data }));
           }
           if (url.pathname === governanceBase + '/receipt') {
@@ -699,8 +699,9 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           if (asset.id !== 'prb') {
             const issuance = await openOperation('决议发行');
             fill(issuance, 'reason', '测试发行');
-            fill(issuance, 'fixture-recipient', '4500');
-            await submitOperation(issuance, 'issuance', { reason: '测试发行', allocations: [{ account: 'fixture-recipient', amount: '4500' }] });
+            expect(issuance.textContent).toContain('中枢省储委会');
+            fill(issuance, '0x54bad80b12cedbf7a1569fb96d18d90c4793949a356eb16c6304841af81001dd', '4,500');
+            await submitOperation(issuance, 'issuance', { reason: '测试发行', allocations: [{ account: '0x54bad80b12cedbf7a1569fb96d18d90c4793949a356eb16c6304841af81001dd', amount: '4500' }] });
 
             const upgrade = await openOperation('协议升级');
             fill(upgrade, 'reason', '测试升级');
@@ -771,8 +772,16 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
               expect(publicPanel.querySelector('table')?.textContent).toContain('账户地址');
               expect([...publicPanel.querySelectorAll('button')].some(button => button.textContent === '增加')).toBe(true);
             }
-            if (tab === '岗位管理') expect(publicPanel.querySelector('table')?.textContent).toContain('有效任职');
-            if (tab === '机构管理') expect(publicPanel.querySelector('.ant-descriptions')?.textContent).toContain('身份CID号');
+            if (tab === '岗位管理') {
+              expect(publicPanel.querySelector('table')?.textContent).toContain('有效任职');
+              expect([...publicPanel.querySelectorAll('.ant-card-extra button')].some(button => button.textContent === '添加')).toBe(true);
+            }
+            if (tab === '机构管理') {
+              expect(publicPanel.querySelector('.ant-descriptions')?.textContent).toContain('身份CID号');
+              const representative = publicPanel.querySelector('[aria-label="法定代表人"]');
+              expect(representative?.querySelector('.representative-portrait')).toBeTruthy();
+              expect(representative?.querySelector('.ant-descriptions')?.textContent).toContain('姓名');
+            }
             if (tab === '任职管理') {
               const cards = Array.from(publicPanel.querySelectorAll('article'));
               const seats = reserveLayout[asset.id].roster.fixtureSeats;
@@ -780,6 +789,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
               expect(publicPanel.textContent).toContain('共 ' + seats + ' 席');
               expect(cards[0].textContent).toContain('测试人员');
               expect(cards[0].textContent).toContain('创世');
+              expect(cards[0].textContent).toContain('绑定主账户');
               expect(cards[0].textContent).toContain('1970/01/02-1970/01/03');
               expect(cards[0].textContent).toContain('0.00');
               expect(cards[0].textContent).toContain(encodeCc58(citizenPayAccount));
@@ -811,6 +821,8 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(dialogs?.querySelector('[data-citizen-login-card]')).toBeNull();
           expect(dialogs?.textContent).not.toContain('扫描签名钱包账户码');
           expect(dialogs?.querySelector('.ant-modal-footer')).toBeNull();
+          expect(dialogs?.querySelector<HTMLElement>('.ant-modal-header')?.style.borderBottomWidth).toBe('1px');
+          expect(dialogs?.querySelector('button[aria-label="扫描账户码"]')).toBeTruthy();
           const cancel = [...dialogs!.querySelectorAll<HTMLButtonElement>('.ant-modal-header button')]
             .find(item => item.textContent === '取消');
           expect(cancel).toBeDefined();

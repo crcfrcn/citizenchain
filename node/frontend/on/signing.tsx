@@ -101,17 +101,18 @@ export function claimRegistrationSeat(
   return true;
 }
 
-export function WalletAddressInput({ label, value, disabled, onChange, onScan }: {
+export function WalletAddressInput({ label, value, disabled, onChange, onScan, name, required, placeholder }: {
   label: string;
   value: string;
   disabled?: boolean;
   onChange(value: string): void;
   onScan?(value: string): void;
+  name?: string; required?: boolean; placeholder?: string;
 }) {
   const [open, setOpen] = useState(false);
   return <>
     <ConfigProvider theme={cidTheme}><Space.Compact block>
-      <Input aria-label={label} value={value} disabled={disabled} onChange={event => onChange(event.target.value)} />
+      <Input aria-label={label} value={value} name={name} required={required} placeholder={placeholder} disabled={disabled} onChange={event => onChange(event.target.value)} />
       <Button icon={<ScanOutlined />} aria-label="扫描账户码" title="扫描账户码" disabled={disabled} onClick={() => setOpen(true)} />
     </Space.Compact></ConfigProvider>
     {open && <ScanAccountModal open={open} onClose={() => setOpen(false)} onResolved={accountId => {

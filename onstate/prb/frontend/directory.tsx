@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Alert, Button, Descriptions, Spin, Table } from "antd";
 import {
   AccountManageSection, DirectoryCard, GovernanceCitizenPay, GovernanceTransactionDialog, InstitutionAccountCreate, RolesView, IdentityCidText, formatBalance, tryEncodeCc58,
-  useGovernancePublicRead, type AdminAuth, type PublicInstitutionDetail,
+  DirectOperationDialogs, RepresentativeInformation, getOwnInstitution, useGovernancePublicRead, type AdminAuth, type PublicInstitutionDetail,
 } from '@citizenchain/onstate-platform';
 
 type DirectoryTab = 'citizenpay' | 'accounts' | 'roles' | 'information';
@@ -12,14 +12,24 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
   base: string; cid: string; tab: DirectoryTab; auth?: AdminAuth;
 }) {
   const [creating, setCreating] = useState(false);
+  const [addingRole, setAddingRole] = useState(false);
+  const [photo, setPhoto] = useState<{ auth: AdminAuth; institution: Awaited<ReturnType<typeof getOwnInstitution>>['institution'] }>();
+  useEffect(() => {
+    if (tab !== 'information' || !auth || auth.institutionCidNumber !== cid) return;
+    let live = true;
+    void getOwnInstitution(auth).then(({ institution }) => {
+      if (live) setPhoto({ auth, institution });
+    }).catch(() => {});
+    return () => { live = false; };
+  }, [auth, cid, tab]);
   const [revision, setRevision] = useState(0);
   const info = useGovernancePublicRead<PublicInstitutionDetail>(base, auth && tab !== 'information' ? null
     : new URLSearchParams({view: 'institution', cid}).toString(), revision, true);
   if (auth) {
     switch (tab) {
       case 'citizenpay': return <GovernanceCitizenPay auth={auth} />;
-      case 'accounts': return <AccountManageSection auth={auth} frame={DirectoryCard} title="账户管理" />;
-      case 'roles': return <RolesView auth={auth} cidNumber={cid} frame={DirectoryCard} />;
+      case 'accounts': return <DirectOperationDialogs.Provider value><AccountManageSection auth={auth} frame={DirectoryCard} title="账户管理" /></DirectOperationDialogs.Provider>;
+      case 'roles': return <DirectOperationDialogs.Provider value><RolesView auth={auth} cidNumber={cid} frame={DirectoryCard} addLabel="添加" /></DirectOperationDialogs.Provider>;
     }
   }
   const titles = { citizenpay: '公民付', accounts: '账户管理', roles: '岗位管理', information: '机构管理' };
@@ -38,10 +48,10 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
         ]} /> : <Alert type="info" showIcon message="本机构无公民付账户" />}</DirectoryCard>;
     }
     case 'accounts': return <DirectoryCard title={titles[tab]} actions={<Button type="primary" autoInsertSpace={false} onClick={() => setCreating(true)}>增加</Button>}>
-      {creating && <GovernanceTransactionDialog base={base} module="prb" cid={cid} operation={{ key:'account', title:'增加自定义账户' }}
+      {creating && <DirectOperationDialogs.Provider value><GovernanceTransactionDialog base={base} module="prb" cid={cid} operation={{ key:'account', title:'增加自定义账户' }}
         onClose={() => setCreating(false)} onRecorded={() => setRevision(value => value + 1)}
         authorizedContent={signer => <InstitutionAccountCreate auth={signer} cid={cid} name={data.institution?.fullName || cid}
-          onClose={() => setCreating(false)} onCreated={() => setRevision(value => value + 1)} />} />}
+          onClose={() => setCreating(false)} onCreated={() => setRevision(value => value + 1)} />} /></DirectOperationDialogs.Provider>}
       <Table className="onstate-directory-table" size="middle" rowKey={row => row.accountId ?? row.accountName}
         dataSource={data.accounts} scroll={{ x: 560 }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[
           { title: '账户名称', dataIndex: 'accountName', width: 160 },
@@ -51,7 +61,13 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
             render: (_, row) => row.balanceFen == null ? '—' : formatBalance(row.balanceFen) },
         ]} />
     </DirectoryCard>;
-    case 'roles': return <DirectoryCard title={titles[tab]}>
+    case 'roles': return <DirectoryCard title={titles[tab]} actions={<Button type="primary" autoInsertSpace={false} onClick={() => setAddingRole(true)}>添加</Button>}>
+      {addingRole && <DirectOperationDialogs.Provider value>
+        <GovernanceTransactionDialog base={base} module="prb" cid={cid} operation={{ key: 'role', title: '添加岗位' }}
+          inlineAuthorized onClose={() => setAddingRole(false)} onRecorded={() => setRevision(value => value + 1)}
+          authorizedContent={signer => <RolesView auth={signer} cidNumber={cid} onCreateClose={() => setAddingRole(false)}
+            onCreated={() => setRevision(value => value + 1)} />} />
+      </DirectOperationDialogs.Provider>}
       <Table className="onstate-directory-table" size="middle" rowKey="roleCode" dataSource={data.roles}
         scroll={{ x: 520 }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[
           { title: '岗位名称', dataIndex: 'roleName' },
@@ -64,12 +80,14 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
     case 'information': {
       const institution = data.institution;
       const representative = data.representative;
-      const columns = { xs: 1, sm: 2, lg: 3 };
+      const current = representative?.personCid ? { ...representative, personCid: representative.personCid } : null;
+      const record = auth && photo?.auth === auth ? photo.institution : undefined;
+      const portrait = current && record?.cidNumber === cid && record.legalRepresentative?.cid_number === current.personCid ? record : null;
       return <DirectoryCard title={titles[tab]}>
-        <Descriptions bordered column={columns} items={[
+        <Descriptions bordered column={3} layout="horizontal" styles={{ content: { overflowWrap: 'anywhere' } }} items={[
           { key: 'full', label: '机构全称', children: institution?.fullName || '省储行' },
           { key: 'short', label: '机构简称', children: institution?.shortName || '—' },
-          { key: 'code', label: '机构码', children: institution?.code || 'PRB' },
+          { key: 'code', label: '机构码', children: '省储行（' + (institution?.code || 'PRB') + '）' },
           { key: 'zh', label: '中文全称', children: institution?.fullNameZh || '—' },
           { key: 'zh-short', label: '中文简称', children: institution?.shortNameZh || '—' },
           { key: 'category', label: '机构类别', children: institution?.category || '—' },
@@ -82,11 +100,7 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
         ]} />
         <section aria-label="法定代表人" style={{ marginTop: 24 }}>
           <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
-          <Descriptions bordered column={columns} items={[
-            { key: 'name', label: '姓名', children: representative ? representative.familyName + representative.givenName : '—' },
-            { key: 'cid', label: '身份CID号', children: representative?.personCid
-              ? <IdentityCidText value={representative.personCid} /> : '—' },
-          ]} />
+          <DirectOperationDialogs.Provider value><RepresentativeInformation auth={auth} current={current} photo={portrait} /></DirectOperationDialogs.Provider>
         </section>
       </DirectoryCard>;
     }

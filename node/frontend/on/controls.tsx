@@ -1,10 +1,11 @@
 import React from 'react';
-import { Button, message, Modal, unstableSetRender } from 'antd';
+import { Button, Input, message, Modal, theme, unstableSetRender } from 'antd';
 import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { IdentityCidText } from '../client/cid';
+import { formatAmount } from '../client/format';
 import constitutionFlag from '../../../assets/icons/constitution.png';
 type ArgsProps = Parameters<typeof message.open>[0];
 import type { ModalFuncProps, ModalProps, ThemeConfig } from 'antd';
@@ -48,14 +49,32 @@ export function RoleSelect({ label, options, value, onChange, disabled, name }: 
   </select></label>;
 }
 
+/** 只格式化输入显示，调用者始终收到不带千分号的十进制字符串。 */
+export function AmountInput({ value, onChange, integer = false, ...props }: Omit<React.ComponentProps<typeof Input>, 'value' | 'onChange' | 'inputMode'> & {
+  value?: string; onChange?: (value: string) => void; integer?: boolean;
+}) {
+  const [draft, setDraft] = useState('');
+  return <Input {...props} inputMode={integer ? 'numeric' : 'decimal'} value={formatAmount(value ?? draft) ?? ''} onChange={event => {
+    const next = event.target.value.replace(/,/g, '');
+    if (!(integer ? /^\d*$/u : /^\d*(?:\.\d{0,2})?$/u).test(next)) return;
+    if (value === undefined) setDraft(next);
+    onChange?.(next);
+  }} />;
+}
+
+export const DirectOperationDialogs = createContext(false);
+
 /** 左侧取消、居中标题、右侧主动作，表单正文独立滚动。 */
 export function OperationModal({ title, open, onCancel, onOk, okText = '确认', cancelText = '取消',
   okButtonProps, cancelButtonProps, action, dismissible = false, busy = false, guardDraft = !dismissible, draftChanged = false,
-  confirmLoading = false, styles, children, ...rest }: Omit<ModalProps,
+  confirmLoading = false, directCancel, styles, children, ...rest }: Omit<ModalProps,
   'footer' | 'closable' | 'maskClosable' | 'keyboard' | 'onCancel' | 'onOk'> & {
   onCancel: () => void; onOk?: () => void; action?: React.ReactNode;
-  dismissible?: boolean; busy?: boolean; guardDraft?: boolean; draftChanged?: boolean;
+  dismissible?: boolean; busy?: boolean; guardDraft?: boolean; draftChanged?: boolean; directCancel?: boolean;
 }) {
+  const inherited = useContext(DirectOperationDialogs);
+  const direct = directCancel ?? inherited;
+  const { token } = theme.useToken();
   const [header, setHeader] = useState<HTMLDivElement | null>(null);
   const [discard, setDiscard] = useState(false);
   const dirty = useRef(false);
@@ -66,13 +85,15 @@ export function OperationModal({ title, open, onCancel, onOk, okText = '确认',
   const close = () => { dirty.current = false; setDiscard(false); onCancel(); };
   const cancel = () => {
     if (locked) return;
-    if (discard) setDiscard(false);
+    if (direct) close();
+    else if (discard) setDiscard(false);
     else if (guardDraft && (dirty.current || draftChanged)) setDiscard(true);
     else close();
   };
   return <Modal {...rest} open={open} footer={null} closable={false}
     maskClosable={dismissible && !locked} keyboard={dismissible && !locked} onCancel={dismissible ? cancel : undefined}
     styles={{ ...styles, content: { ...styles?.content, overflow: 'hidden' },
+      header: direct ? { ...styles?.header, borderBottom: `1px solid ${token.colorBorderSecondary}`, paddingBottom: 10, marginBottom: 14 } : styles?.header,
       body: { maxHeight: 'calc(100dvh - 160px)', overflow: 'auto', ...styles?.body } }}
     title={<div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr)',
       alignItems: 'center', gap: '8px', minHeight: 32 }}>
@@ -86,6 +107,7 @@ export function OperationModal({ title, open, onCancel, onOk, okText = '确认',
             <div ref={setHeader} /></>}
       </div>
     </div>}>
+    {direct ? <OperationHeader.Provider value={header}>{children}</OperationHeader.Provider> : <>
     {discard && <p>已填写的内容将清除。</p>}
     <div hidden={discard} onInputCapture={() => { dirty.current = true; }} onChangeCapture={() => { dirty.current = true; }}
       onClickCapture={event => {
@@ -95,6 +117,7 @@ export function OperationModal({ title, open, onCancel, onOk, okText = '确认',
       }}>
       <OperationHeader.Provider value={discard ? null : header}>{children}</OperationHeader.Provider>
     </div>
+    </>}
   </Modal>;
 }
 

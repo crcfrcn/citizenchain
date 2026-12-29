@@ -16,6 +16,6 @@ export function InstitutionAssignmentCard({assignment:a,index,balanceFen,action,
   <p>{t("来源：")}{t(a.assignmentSourceLabel ?? '')}</p>
   <p>{t("账户余额：")}{balanceFen!=null?formatBalance(balanceFen):'—'}</p>
   <p>{t("身份CID号：")}<IdentityCidText value={a.personCid}/></p>
-  <p>{t("绑定账户：")}{a.accountId?<code>{accountIdToCc58(a.accountId)}</code>:t("无有效绑定")}</p>
+  <p>{t("绑定主账户：")}{a.accountId?<code>{accountIdToCc58(a.accountId)}</code>:t("无有效绑定")}</p>
  </div>;
 }

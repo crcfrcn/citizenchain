@@ -1,4 +1,4 @@
-import { OperationModal } from '@citizenchain/onstate-platform/controls/modalStack';
+import { DirectOperationDialogs, OperationModal } from '@citizenchain/onstate-platform/controls/modalStack';
 // 注册局机构工作台，负责登记、详情、治理和机构资料。
 import React from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
@@ -517,8 +517,8 @@ export function lookupRegistrationPerson(
 export function InstitutionConfigurationPanel({ auth, cidNumber, canWrite }: {
   auth: AdminAuth; cidNumber: string; canWrite: boolean;
 }) {
-  return <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite} layout="governance"
-    workbenchActions={auth.institutionCidNumber === cidNumber && <InstitutionCitizenPay auth={auth} transfer />} />;
+  return <DirectOperationDialogs.Provider value><InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite} layout="governance"
+    workbenchActions={auth.institutionCidNumber === cidNumber && <InstitutionCitizenPay auth={auth} transfer />} /></DirectOperationDialogs.Provider>;
 }
 
 // 提供机构登记共用表单，处理名称、属主及法定代表人输入。 / Provide the shared form for institutional registration, and process the input of the name, owner and legal representative.
@@ -1412,7 +1412,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const instDisabled = visibleInstChoices.length === 1;
   return (
     <>
-    <OperationModal
+    <OperationModal directCancel
       title={
         <div style={{ textAlign: 'center', width: '100%' }}>
           {isPrivate && privateType ? `新增${PRIVATE_TYPE_LABEL[privateType]}` : locks.modalTitle}
@@ -2265,7 +2265,7 @@ function InstitutionNamesEditor({ auth, institution, structuredTradeName, onRelo
   };
   return <>
     <Button onClick={() => setNames(registrationNames.map(([field]) => institution[field] ?? ''))}>修改名称</Button>
-    <OperationModal title="修改机构名称" open={!!names} onCancel={() => setNames(undefined)} onOk={() => void submit()}
+    <OperationModal directCancel title="修改机构名称" open={!!names} onCancel={() => setNames(undefined)} onOk={() => void submit()}
       confirmLoading={busy}
       okText="签名提交" okButtonProps={{ disabled: !names || names.some(name => !name.trim()) }}>
       <Space direction="vertical" style={{ width: '100%' }}>
@@ -2429,7 +2429,7 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
       {canWrite && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={onReload}/>}
       {canWrite && !requiresParent && inst.parentCidNumber && <Button onClick={() => setClearingParent(true)}>清除所属法人</Button>}
     </Space>}>
-      <OperationModal open={clearingParent} title="清除所属法人" dismissible confirmLoading={savingInfo}
+      <OperationModal directCancel open={clearingParent} title="清除所属法人" dismissible confirmLoading={savingInfo}
         onCancel={() => setClearingParent(false)} okButtonProps={{ danger: true }}
         onOk={async () => {
           setSavingInfo(true);
@@ -2486,8 +2486,8 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
                       </AutoComplete>
                     </Form.Item>
       </Form>}
-      <RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber}
-        canWrite={governanceWritable} institution={inst} embedded/></RegistryGovernance>
+      <DirectOperationDialogs.Provider value><RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber}
+        canWrite={governanceWritable} institution={inst} embedded/></RegistryGovernance></DirectOperationDialogs.Provider>
     </DirectoryCard>
   );
 
@@ -2509,8 +2509,8 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
           ...(governanceWritable || (auth.institutionCidNumber === inst.cidNumber && auth.roleCodes.includes('ACCOUNT_ADMINISTRATOR'))
             ? [{ key: 'governance', label: '机构治理', content: governanceSection }]
             : []),
-          {key:'roles',label:'岗位管理',content:<RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
-          {key:'assignments',label:'任职管理',content:<RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
+          {key:'roles',label:'岗位管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
+          {key:'assignments',label:'任职管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
           { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}
             cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={onReload} /> },
           { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },
@@ -2636,10 +2636,10 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
       { key: 'info', label: '机构管理', content: <DirectoryCard title="机构管理">
         <InstitutionInfoTable detail={{ institution }} />
         {institution.registrarName && <Typography.Text>注册局：{institution.registrarName}</Typography.Text>}
-        {chainDetail && <section aria-label="法定代表人" style={{ marginTop: 24 }}>
+        <section aria-label="法定代表人" style={{ marginTop: 24 }}>
           <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
           <RepresentativeInformation auth={auth} current={representative}/>
-        </section>}
+        </section>
       </DirectoryCard> },
       ...(chainDetail ? [
         { key: 'roles', label: '岗位管理', content: <Card title="岗位管理">
@@ -2695,8 +2695,8 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
         actions={(canWrite || canWriteGovernance) && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={load}/>}
       >
         <InstitutionInfoTable detail={detail} />
-        <RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber}
-          canWrite={governanceWritable} institution={inst} embedded/></RegistryGovernance>
+        <DirectOperationDialogs.Provider value><RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber}
+          canWrite={governanceWritable} institution={inst} embedded/></RegistryGovernance></DirectOperationDialogs.Provider>
       </DirectoryCard>
     );
 
@@ -2726,8 +2726,8 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
                   ),
                 }]
               : []),
-            {key:'roles',label:'岗位管理',content:<RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
-            {key:'assignments',label:'任职管理',content:<RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
+            {key:'roles',label:'岗位管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
+            {key:'assignments',label:'任职管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
             { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}
               cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={load} /> },
             { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },
@@ -4073,7 +4073,7 @@ function GovernmentResidencePanel({ onDraft }: { onDraft: (draft: GovernanceDraf
     };
     return <>
         <Button onClick={() => setOpen(true)}>核验居住年限</Button>
-        <OperationModal title="核验任职所需居住年限" open={open} onCancel={() => setOpen(false)} onOk={confirm}
+        <OperationModal directCancel title="核验任职所需居住年限" open={open} onCancel={() => setOpen(false)} onOk={confirm}
             okText="核对核验" cancelText="取消" zIndex={CID_MODAL_Z_INDEX.business}>
             <Space direction="vertical" style={{ width: '100%' }}>
                 <IdentityCidInput aria-label="核验人员CID" value={person} onChange={e => setPerson(e.target.value)}/>
@@ -4329,7 +4329,7 @@ export const DocsLibrary: React.FC<DocsLibraryProps> = ({
           },
         ]}
       />
-      {deleting && <OperationModal open title="删除文件" dismissible confirmLoading={deletingBusy}
+      {deleting && <OperationModal directCancel open title="删除文件" dismissible confirmLoading={deletingBusy}
         onCancel={() => setDeleting(undefined)} onOk={() => void onDelete(deleting)}
         okText="删除" okButtonProps={{ danger: true }}><p>{deleting.fileName}</p></OperationModal>}
     </DirectoryCard>

@@ -181,3 +181,9 @@ async fn public_roster_rejects_cross_module_and_unknown_cids_before_forwarding()
         assert_eq!(response.status(), StatusCode::FORBIDDEN);
     }
 }
+
+#[test]
+fn institution_proposal_list_rejects_removed_detail_query() {
+    assert!(serde_json::from_value::<super::ListQuery>(serde_json::json!({"id":"7"})).is_err());
+    assert!(serde_json::from_value::<super::ListQuery>(serde_json::json!({"start":"7"})).is_ok());
+}

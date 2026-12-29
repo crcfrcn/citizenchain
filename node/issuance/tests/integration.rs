@@ -35,3 +35,14 @@ fn governance_issuance_call_requires_the_complete_recipient_set_and_exact_total(
     assert!(crate::proposal::build(cid, role, "发行", BTreeMap::from([([3;32],123),([2;32],456)]), &allowed).is_err());
     assert!(crate::proposal::build(cid, role, "发行", BTreeMap::from([([1;32],u128::MAX),([2;32],1)]), &allowed).is_err());
 }
+
+#[test]
+fn issuance_recipient_details_follow_the_allowlist_order() {
+    let entries = genesis::cid::country::country_cb::COUNTRY_CB;
+    let rows = crate::proposal::describe_recipients(&[entries[2].main_account, entries[1].main_account]).unwrap();
+    let json = serde_json::to_value(rows).unwrap();
+    assert_eq!(json[0]["cidNumber"], entries[2].cid_number);
+    assert_eq!(json[1]["shortName"], "中枢省储委会");
+    assert_eq!(json[1]["cidNumber"], "ZS001-PRC0E-016974075-2026");
+    assert!(crate::proposal::describe_recipients(&[entries[0].main_account]).is_err());
+}

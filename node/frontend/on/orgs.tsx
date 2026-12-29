@@ -411,13 +411,13 @@ export function permissionLabel(p: GovernancePermission): string { const funds: 
 
 
 type PhotoProps = {
-  auth: AdminAuth;
+  auth?: AdminAuth;
   path?: string | null;
   name?: string | null;
 };
 
 export function LegalRepresentativePhoto(props: PhotoProps) {
-  return <PhotoContent key={`${props.auth.accessToken}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.path ?? ''}`} {...props}/>;
+  return <PhotoContent key={`${props.auth?.accessToken}|${props.auth?.institutionCidNumber}|${props.auth?.roleCodes.join()}|${props.path ?? ''}`} {...props}/>;
 }
 
 function PhotoContent({ auth, path, name }: PhotoProps) {
@@ -429,7 +429,7 @@ function PhotoContent({ auth, path, name }: PhotoProps) {
   // 原照片接口固定同源路径；不向任意服务端地址发送会话凭证。
   const valid = !!path && /^\/api\/node\/institutions\/legal-representative\/photo\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/.test(path);
   const read = useCallback(async () => {
-    if (!valid || !path) return;
+    if (!valid || !path || !auth) return;
     const controller = new AbortController();
     pending.current?.abort();
     pending.current = controller;
@@ -447,7 +447,7 @@ function PhotoContent({ auth, path, name }: PhotoProps) {
     } finally {
       if (!controller.signal.aborted) setLoading(false);
     }
-  }, [path, valid, auth.accessToken]);
+  }, [path, valid, auth?.accessToken]);
   useEffect(() => {
     void read();
     return () => { pending.current?.abort(); };
@@ -1299,7 +1299,13 @@ function PermissionSummary({ role, onMore }: { role: GovernanceRole; onMore: () 
     </div>;
 }
 
-export type RolesViewProps = GovernanceViewProps & { frame?: PanelFrame; localRolesPanel?: React.ComponentType<LocalRolePanelProps> };
+export type RolesViewProps = GovernanceViewProps & {
+    frame?: PanelFrame;
+    localRolesPanel?: React.ComponentType<LocalRolePanelProps>;
+    addLabel?: string;
+    onCreateClose?: () => void;
+    onCreated?: () => void;
+};
 
 export function RolesView(props: RolesViewProps) {
     // 身份或目标切换时销毁草稿和认证流程，防止旧机构变更沿用到新页面。 / Destroy the draft and authentication process when the identity or target is switched to prevent the old agency from changing to the new page.
@@ -1311,7 +1317,7 @@ function RolesPanel(props: RolesViewProps) {
     const Frame = props.frame ?? hostFrame;
     const { state, error, loading, reload } = useGovernanceState(props);
     const [query, setQuery] = useState('');
-    const [creating, setCreating] = useState(false);
+    const [creating, setCreating] = useState(!!props.onCreateClose);
     const [choosingKind, setChoosingKind] = useState(false);
     const [roleSource, setRoleSource] = useState<'chain' | 'local'>('chain');
     const [localCreate, setLocalCreate] = useState(false);
@@ -1331,6 +1337,7 @@ function RolesPanel(props: RolesViewProps) {
     const [permissionDetails, setPermissionDetails] = useState<GovernanceRole | null>(null);
     if (!state) {
         const status = <GovernanceStatus loading={loading} error={error} reload={reload}/>;
+        if (props.onCreateClose) return <OperationModal open title="添加岗位" onCancel={props.onCreateClose}>{status}</OperationModal>;
         return props.frame ? <Frame title="岗位管理">{status}</Frame> : status;
     }
     const own = props.auth.institutionCidNumber === state.cidNumber;
@@ -1339,6 +1346,9 @@ function RolesPanel(props: RolesViewProps) {
     const writeReview = own ? state.configurationReview : externalReview;
     const writable = props.canWrite !== false &&
         !!writeReview?.signers.some(signer => signer.personCid === props.auth.personCid && props.auth.roleCodes.includes(signer.roleCode));
+    if (props.onCreateClose && !writable) return <OperationModal open title="添加岗位" onCancel={props.onCreateClose}>
+      <Alert type="info" message="当前签名钱包没有本机构的岗位配置权限" />
+    </OperationModal>;
     const createDraft = () => {
         try {
             if (!name.trim() || !permissions.length || !Number.isInteger(seats) || seats! < 1 || seats! > state.maxSeats)
@@ -1388,7 +1398,8 @@ function RolesPanel(props: RolesViewProps) {
             {back}<LocalRolesPanel auth={props.auth} createOnOpen={localCreate}/>
         </Space>;
     }
-    return <Frame title="链上岗位" actions={<Space wrap>
+    return <>
+    {!props.onCreateClose && <Frame title="链上岗位" actions={<Space wrap>
       {LocalRolesPanel && props.auth.institutionCidNumber === props.cidNumber && <Button onClick={() => setRoleSource('local')}>查看链下岗位</Button>}
       <Input.Search aria-label="搜索岗位名称" placeholder="搜索岗位名称" value={query} onChange={e => setQuery(e.target.value)} style={{ maxWidth: 360 }}/>
       <Button onClick={() => { setPermissionDetails(null); reload(); }}>刷新</Button>
@@ -1398,7 +1409,7 @@ function RolesPanel(props: RolesViewProps) {
           if (editingExternal) {
               setName(''); setTerm(false); setSeats(undefined); setPermissions([]); setAssignments([]); setStep(0); setCreating(true);
           } else setChoosingKind(true);
-      }}>新增岗位</Button>
+      }}>{props.addLabel ?? '新增岗位'}</Button>
     </Space>}>
     <Table className={surfaceClass} rowKey="roleCode" pagination={false} tableLayout="fixed" scroll={{ x: 960 }} dataSource={state.roles.filter(r => r.roleName.includes(query))} columns={[
             { title: '岗位名称', dataIndex: 'roleName', width: 160 }, { title: '席位容量', dataIndex: 'seats', width: 88 }, { title: '岗位类型', width: 100, render: (_, r) => r.fixed ? '固定岗位' : '自定义' },
@@ -1407,6 +1418,7 @@ function RolesPanel(props: RolesViewProps) {
             { title: '任期规则', width: 100, render: (_, r) => r.termRequired ? '有任期' : '无任期' },
             { title: '操作', width: 200, render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button></>}{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button>}{writable && (r.active || editingExternal) && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
         ]}/>
+    </Frame>}
     <OperationModal title="全部权限" open={!!permissionDetails} onCancel={() => setPermissionDetails(null)} zIndex={CID_MODAL_Z_INDEX.business} dismissible cancelText="关闭">
       <Typography.Text strong>{permissionDetails?.roleName}</Typography.Text>
       {permissionDetails?.permissions.length ? <ol style={{ marginTop: 16, paddingLeft: 24 }}>
@@ -1424,7 +1436,7 @@ function RolesPanel(props: RolesViewProps) {
         }}>链下岗位</Button>}
       </Space>
     </OperationModal>
-    <OperationModal title="创建岗位" open={creating} onCancel={() => setCreating(false)} width={820} zIndex={CID_MODAL_Z_INDEX.business}
+    <OperationModal title="创建岗位" open={creating} onCancel={props.onCreateClose ?? (() => setCreating(false))} width={820} zIndex={CID_MODAL_Z_INDEX.business}
       okText={step < (editingExternal ? 1 : 2) ? '下一步' : '核对变更'} onOk={() => {
         if (step >= (editingExternal ? 1 : 2)) { createDraft(); return; }
         if (step === 0 && !name.trim()) { notice.error(new Error('请填写岗位名称')); return; }
@@ -1467,8 +1479,8 @@ function RolesPanel(props: RolesViewProps) {
         setThresholdEditing(false);
     }} okText="核对变更"><InputNumber aria-label="共同阈值" min={2} precision={0} value={threshold} onChange={value => setThreshold(value ?? undefined)}/></OperationModal>
 
-    <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
-  </Frame>;
+    <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => { setDraft(null); props.onCreateClose?.(); }} onSubmitted={() => { reload(); props.onCreated?.(); }}/>
+  </>;
 }
 
 /** 创建与政策替换共用权限编辑器，链上权限由原生规则最终校验。 / Create a shared permission editor with policy replacement, and the on-chain permissions are finally verified by native rules. */
@@ -1487,7 +1499,7 @@ function PermissionEditor({ permissions, onChange, moduleTag }: { permissions: G
 type RepresentativeProps = GovernanceViewProps & { institution?: Institution; embedded?: boolean };
 
 export function RepresentativeInformation({ auth, current, photo, photoNotice }: {
-  auth: AdminAuth;
+  auth?: AdminAuth;
   current?: GovernanceState['representative'];
   photo?: Pick<Institution, 'photoPath' | 'photoName'> | null;
   photoNotice?: React.ReactNode;

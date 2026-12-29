@@ -91,7 +91,7 @@ export function AssignmentsPage({cidNumber,orgType,accountRef,onBack}:{cidNumber
     <div className="institution-assignment-top"><span className="admin-card-index">{index+1}</span><div className="institution-assignment-person"><span className="institution-assignment-role">{officeName}</span><span className="institution-assignment-dot" aria-hidden="true"/><span className="institution-assignment-name">{t("暂无任职")}</span></div></div>
     <div className="institution-assignment-account">
      <div className="institution-assignment-list-row"><div className="institution-assignment-field"><span className="institution-assignment-label">{t("来源:")}</span><span className="institution-assignment-value">{t("暂无")}</span></div><div className="institution-assignment-field"><span className="institution-assignment-label">{t("任期:")}</span><span className="institution-assignment-value">{t("暂无")}</span></div></div>
-     {[t("账户余额:"),t("身份CID号:"),t("绑定账户:")].map(label=><div className="institution-assignment-field" key={t(label)}><span className="institution-assignment-label">{t(label)}</span><span className="institution-assignment-value">{t("暂无")}</span></div>)}
+     {[t("账户余额:"),t("身份CID号:"),t("绑定主账户:")].map(label=><div className="institution-assignment-field" key={t(label)}><span className="institution-assignment-label">{t(label)}</span><span className="institution-assignment-value">{t("暂无")}</span></div>)}
     </div>
    </div>;
    const activated=isActivated(a);
@@ -111,7 +111,7 @@ export function AssignmentsPage({cidNumber,orgType,accountRef,onBack}:{cidNumber
      </div>
      <div className="institution-assignment-field"><span className="institution-assignment-label">{t("账户余额:")}</span><span className="institution-assignment-value">{balance!=null?formatBalance(balance):'—'}</span></div>
      <div className="institution-assignment-field"><span className="institution-assignment-label">{t("身份CID号:")}</span><span className="institution-assignment-value"><IdentityCidText value={a.personCid}/></span></div>
-     <div className="institution-assignment-field"><span className="institution-assignment-label">{t("绑定账户:")}</span><span className="institution-assignment-value">{a.accountId?accountIdToCc58(a.accountId):t("无有效绑定")}</span></div>
+     <div className="institution-assignment-field"><span className="institution-assignment-label">{t("绑定主账户:")}</span><span className="institution-assignment-value">{a.accountId?accountIdToCc58(a.accountId):t("无有效绑定")}</span></div>
     </div>
    </div>;
   })}</div>

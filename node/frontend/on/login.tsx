@@ -4,6 +4,7 @@ import { Button, Modal, Radio, Space, Typography, message } from 'antd';
 import { QrcodeOutlined } from '@ant-design/icons';
 import { CitizenSignaturePanel, parseSignedLoginPayload } from './qr';
 import { parseQrEnvelope } from '../client/qr';
+import { OperationModal } from './controls';
 
 type Request = <T>(path: string, init?: RequestInit) => Promise<T>;
 type Binding = { bindingChallengeId: string; candidateId: string };
@@ -304,13 +305,37 @@ export function LoginView<Admin = never, Personal = never>({
   useEffect(() => {
     if (!pendingQrLogin) return;
     const timer = window.setInterval(() => setNow(Math.floor(Date.now() / 1000)), 1000);
-    return () => window.clearInterval(timer);
+      return () => window.clearInterval(timer);
   }, [pendingQrLogin]);
   useEffect(() => {
     if (!pendingQrLogin || remainingSeconds > 0) return;
     setPendingQrLogin(null);
     notice.warning('二维码已过期，请重新识别账户码');
   }, [notice, pendingQrLogin, remainingSeconds]);
+
+  const useOperationDialog = !!requestedModule && ['nrc', 'prc', 'prb', 'registry', 'judicial'].includes(requestedModule);
+  const choices = (
+    <Radio.Group
+      disabled={challengeLoading}
+      value={selectedCandidateId}
+      onChange={(event) => setSelectedCandidateId(event.target.value)}
+      style={{ width: '100%' }}
+    >
+      <Space direction="vertical" style={{ width: '100%' }}>
+        {pendingChoice?.candidates.map((candidate) => (
+            <Radio key={candidate.cid} value={candidate.cid}>
+              <div>
+                <Typography.Text strong>{candidate.kind === 'personal' ? '个人' : candidate.name?.trim() || '机构简称缺失'}</Typography.Text>
+                <br />
+                <Typography.Text type="secondary">
+                  {renderCandidateCid ? renderCandidateCid(candidate.cid) : candidate.cid}
+                </Typography.Text>
+              </div>
+            </Radio>
+        ))}
+      </Space>
+    </Radio.Group>
+  );
 
   return (
     <div data-citizen-login-card
@@ -385,46 +410,34 @@ export function LoginView<Admin = never, Personal = never>({
           onDetected={pendingQrLogin ? onCompleteSignedLogin : onScanIdentity}
           onScannerError={(msg) => notice.error(msg)}
         />
-        <Modal
-          title="选择登录身份"
-          open={!!pendingChoice}
-          onCancel={cancelChoice}
-          footer={[
-            <Button key="cancel" disabled={challengeLoading} onClick={cancelChoice}>
-              取消
-            </Button>,
-            <Button
-              key="confirm"
-              type="primary"
-              disabled={!selectedCandidateId}
-              loading={challengeLoading}
-              onClick={() => void confirmChoice()}
-            >
-              确认选择
-            </Button>,
-          ]}
-        >
-          <Radio.Group
-            disabled={challengeLoading}
-            value={selectedCandidateId}
-            onChange={(event) => setSelectedCandidateId(event.target.value)}
-            style={{ width: '100%' }}
+        {useOperationDialog
+          ? <OperationModal directCancel dismissible title="选择登录身份" open={!!pendingChoice}
+              onCancel={cancelChoice} onOk={() => void confirmChoice()} okText="确认选择"
+              confirmLoading={challengeLoading} okButtonProps={{ disabled: !selectedCandidateId }}>
+              {choices}
+            </OperationModal>
+          : <Modal
+            title="选择登录身份"
+            open={!!pendingChoice}
+            onCancel={cancelChoice}
+            footer={[
+              <Button key="cancel" disabled={challengeLoading} onClick={cancelChoice}>
+                取消
+              </Button>,
+              <Button
+                key="confirm"
+                type="primary"
+                disabled={!selectedCandidateId}
+                loading={challengeLoading}
+                onClick={() => void confirmChoice()}
+              >
+                确认选择
+              </Button>,
+            ]}
           >
-            <Space direction="vertical" style={{ width: '100%' }}>
-              {pendingChoice?.candidates.map((candidate) => (
-                  <Radio key={candidate.cid} value={candidate.cid}>
-                    <div>
-                      <Typography.Text strong>{candidate.kind === 'personal' ? '个人' : candidate.name?.trim() || '机构简称缺失'}</Typography.Text>
-                      <br />
-                      <Typography.Text type="secondary">
-                        {renderCandidateCid ? renderCandidateCid(candidate.cid) : candidate.cid}
-                      </Typography.Text>
-                    </div>
-                  </Radio>
-              ))}
-            </Space>
-          </Radio.Group>
-        </Modal>
+              {choices}
+            {choices}
+          </Modal>}
       </div>
     </div>
   );

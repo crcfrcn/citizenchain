@@ -103,6 +103,7 @@ pub struct ProposalFullInfo {
     pub referendum_tally: Option<ReferendumVoteTally>,
     /// 提案创建时冻结的机构投票岗位主体；个人多签主体不在此列表中。 / The main body of the institutional voting position frozen when the proposal was created; the subject of personal multi-signature is not in this list.
     pub voter_role_subjects: Vec<VoterRoleSubject>,
+    #[serde(skip_serializing)]
     pub frozen_vote_view: Option<FrozenVoteView>,
     /// 关联机构名称（通过 `subject_cid_numbers` 反查）。 / The name of the associated institution (check back through `subject_cid_numbers`).
     pub full_name: Option<String>,

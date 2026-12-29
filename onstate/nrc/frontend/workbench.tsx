@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Input } from 'antd';
 import {
   DirectoryCard, GovernanceTransactionDialog, GovernanceOperationForm, InstitutionCitizenPay, IdentityCidText,
-  adminRequest, tryEncodeCc58, roleOption, type InstitutionProposalVotes,
-  directoryActionStyle, formatBalance, governanceField, useGovernanceFlow, useGovernancePublicRead,
+  AmountInput, WalletAddressInput, tryEncodeCc58, roleOption,
+  directoryActionStyle, formatBalance, governanceAmount, governanceField, useGovernanceFlow, useGovernancePublicRead,
   type AdminAuth, type GovernanceOperation, type GovernanceTransaction, type ProposalListItem, type ProposalPageResult,
   type PublicProposal,
   governanceWasm, useGrandpaApprovals, type GovernanceOptions,
@@ -79,7 +79,7 @@ export function AuthenticatedWorkbench({ auth }: { auth: AdminAuth }) {
       actions={<div role="group" aria-label="工作台操作按钮" style={directoryActionStyle}>{buttons}<InstitutionCitizenPay transfer auth={auth} /></div>}>
       {flow.feedback}{flow.pendingRecords}{form}{flow.chainSignModal}
     </ProposalBrowser>
-    {vote && <GovernanceTransactionDialog base={base} module="nrc" cid={auth.institutionCidNumber}
+    {vote && <GovernanceTransactionDialog width={640} base={base} module="nrc" cid={auth.institutionCidNumber}
       operation={vote} onClose={() => setVote(undefined)} onRecorded={refreshProposals} />}
   </>;
 }
@@ -105,7 +105,7 @@ export function PublicWorkbench({ cid }: { cid: string }) {
     {pay && <GovernanceTransactionDialog base={base} module="nrc" cid={cid} operation={{ key:'citizenpay', title:'公民付转账' }}
       onClose={() => setPay(false)} onRecorded={updateProposals}
       authorizedContent={auth => <InstitutionCitizenPay auth={auth} transfer openTransfer onTransferClose={() => setPay(false)} />} />}
-    {operation?.ballot && <GovernanceTransactionDialog base={base} module="nrc" cid={cid} operation={operation}
+    {operation?.ballot && <GovernanceTransactionDialog width={640} base={base} module="nrc" cid={cid} operation={operation}
       onClose={close} onRecorded={updateProposals} />}
     {operation && selectedAction && <PublicOperation key={selectedAction} cid={cid} action={selectedAction}
       operation={operation} onClose={close} onRecorded={updateProposals} />}
@@ -130,7 +130,7 @@ function PublicOperation({ cid, action, operation, onClose, onRecorded }: {
     finally { setBusy(false); }
   }
 
-  return <GovernanceTransactionDialog base={base} module="nrc" cid={cid} operation={operation} transaction={transaction} onBack={() => setTransaction(undefined)}
+  return <GovernanceTransactionDialog width={640} base={base} module="nrc" cid={cid} operation={operation} transaction={transaction} onBack={() => setTransaction(undefined)}
     onClose={onClose} onRecorded={onRecorded}>
     {error && <p role="alert">{error}</p>}
     {options?.error && <p role="alert">{options.error}</p>}
@@ -153,31 +153,37 @@ async function draftTransaction(action: Action, form: FormData, role: string, op
   } };
   if (action === 'issuance') return { kind: action, role, input: {
     reason: governanceField(form, 'reason'),
-    allocations: options?.recipients?.map(account => ({ account, amount: governanceField(form, account) })),
+    allocations: options?.recipients?.map(({ accountId }) => ({ account: accountId, amount: governanceAmount(form, accountId) })),
   } };
   return { kind: action, role, input: {
-    amount: governanceField(form, 'amount'), recipient: governanceField(form, 'recipient'), remark: governanceField(form, 'remark'),
+    amount: governanceAmount(form, 'amount'), recipient: governanceField(form, 'recipient'), remark: governanceField(form, 'remark'),
   } };
 }
 
 function OperationFields({selected, options}: {selected: Action; options?: GovernanceOptions}) {
   const payment = selected === 'transfer' || selected === 'safety_fund' || selected === 'reconciliation_fund';
+  const [recipient, setRecipient] = useState('');
   return <>
       {payment && <>
-        <label>收款地址<Input name="recipient" required /></label>
+        <div>收款地址<WalletAddressInput label="收款地址" name="recipient" required value={recipient} onChange={setRecipient} /></div>
         <label>备注<Input name="remark" /></label>
       </>}
       {(payment || selected === 'destroy') &&
-        <label>金额（分）<Input name="amount" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>}
+        <label>金额（分）<AmountInput name="amount" integer pattern="[1-9][0-9,]*" required /></label>}
       {(selected === 'upgrade' || selected === 'issuance') &&
         <label>理由<Input.TextArea name="reason" required /></label>}
       {selected === 'upgrade' && <>
         <label>Runtime WASM<input name="wasm" type="file" accept=".wasm" required /></label>
         {options && <label>PoW 参数<Input.TextArea name="pow" defaultValue={JSON.stringify(options.pow, null, 2)} rows={8} required /></label>}
       </>}
-      {selected === 'issuance' && options?.recipients?.map(account => <label key={account}>{account}（分）
-        <Input name={account} inputMode="numeric" pattern="[1-9][0-9]*" required />
-      </label>)}
+      {selected === 'issuance' && <div className="nrc-issuance-grid">
+        {options?.recipients?.map(institution => <article key={institution.cidNumber} className="nrc-detail-card">
+          <strong>{institution.shortName}</strong>
+          <div><IdentityCidText value={institution.cidNumber} /></div>
+          <code>{tryEncodeCc58(institution.accountId)}</code>
+          <label>金额（分）<AmountInput name={institution.accountId} integer pattern="[1-9][0-9,]*" required /></label>
+        </article>)}
+      </div>}
       {selected === 'grandpa' && <>
         <label>节点设备密码<Input name="password" type="password" required autoComplete="current-password" /></label>
         <label><input name="emergency" type="checkbox" />应急恢复</label>
@@ -192,7 +198,6 @@ function ProposalBrowser({ cid, revision, onVote, actions, children }: {
 }) {
   const [cursor, setCursor] = useState<string>();
   const [selected, setSelected] = useState<ProposalListItem>();
-  const [showVotes, setShowVotes] = useState(false);
   const browser = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<{ top: number; card: HTMLButtonElement } | undefined>(undefined);
@@ -256,7 +261,7 @@ function ProposalBrowser({ cid, revision, onVote, actions, children }: {
       </section>
       {selected && <section aria-label="提案详情">
         <header className="nrc-detail-toolbar nrc-detail-navigation">
-          <Button onClick={() => { setShowVotes(false); setSelected(undefined); }}>← 返回</Button>
+          <Button onClick={() => { setSelected(undefined); }}>← 返回</Button>
           <span className="nrc-proposal-status" data-status={result?.data?.meta.status ?? selected.status}>
             {result?.data?.meta.status === selected.status || !result?.data
               ? selected.statusLabel
@@ -273,15 +278,6 @@ function ProposalBrowser({ cid, revision, onVote, actions, children }: {
         </div>} onVote={(role, approve) =>
           onVote({key: 'vote', title: approve ? '确认赞成票' : '确认反对票',
             ballot: {institutionCid: cid, proposalId: selected.proposalId, role, approve}})} />}
-        {result?.data?.frozenCount !== undefined && <section className="nrc-detail-card">
-          {result.data.frozenCount == null && <p role="status">冻结票据汇总暂不可用</p>}
-          <div className="nrc-detail-heading"><h3>管理员投票状态{result.data.frozenCount == null ? '' : `（${result.data.frozenCount} 人）`}</h3>
-            <Button onClick={() => setShowVotes(!showVotes)}>{showVotes ? '收起管理员投票状态' : '查看管理员投票状态'}</Button>
-          </div>
-        </section>}
-        {showVotes && <GovernanceTransactionDialog base={base} module="nrc" cid={cid}
-          operation={{key:'frozen', title:'管理员投票状态'}} readOnly onClose={() => setShowVotes(false)} onRecorded={() => {}}
-          authorizedContent={auth => <FrozenVotes auth={auth} id={selected.proposalId} />} />}
       </section>}
     </div>
   </DirectoryCard>;
@@ -346,51 +342,9 @@ function ProposalFacts({ proposal, summary, heading, onVote }: {
   </>;
 }
 
-function FrozenVotes({ auth, id }: { auth: AdminAuth; id: string }) {
-  const [data, setData] = useState<InstitutionProposalVotes>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    void adminRequest<InstitutionProposalVotes>(base + '/proposals?' + new URLSearchParams({id}), auth, { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setData(value); })
-      .catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason)); });
-    return () => controller.abort();
-  }, [auth, id]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p role="status">正在读取冻结票据</p>;
-  const view = data.frozenVoteView;
-  const roles = view?.roles.filter(role => role.cidNumber === auth.institutionCidNumber) ?? [];
-  const people = new Set(roles.flatMap(role => role.voters.map(voter => voter.personCid ?? voter.accountId).filter(Boolean)));
-  const day = (value: number) => value ? new Date(value * 86400000).toISOString().slice(0, 10).replaceAll('-', '/') : '—';
-  return <section aria-label="管理员投票状态">
-    <h3>管理员投票状态（{people.size} 人）</h3>
-    {view?.scopeError && <p role="alert">{view.scopeError}</p>}
-    {!view?.scopeError && !roles.length && <p>原提案中没有该机构的冻结票据</p>}
-    {roles.filter(role => role.error).map(role => <p role="alert" key={role.roleCode}>{role.error}</p>)}
-    <div className="nrc-frozen-grid">{roles.flatMap((role, roleIndex) => role.voters.map((voter, index) => {
-      const person = role.historicalWallets ? undefined : data.frozenProfiles?.find(row =>
-        row.roleCode === role.roleCode && row.personCid === voter.personCid && row.accountId === voter.accountId);
-      const vote = voter.voteError ? '投票状态未知' : voter.vote === true ? '赞成' : voter.vote === false ? '反对' : '未投票';
-      return <article key={role.roleCode + ':' + index} className="nrc-detail-card">
-        <header className="nrc-detail-heading">
-          <span className="nrc-vote-index">{roles.slice(0, roleIndex).reduce((total, item) => total + item.voters.length, index + 1)}</span>
-          <strong>{person?.roleName ?? (role.roleCode === 'COMMITTEE_MEMBER' ? '委员' : role.roleCode === 'DIRECTOR' ? '董事' : role.roleCode)}
-            {' · '}{person ? (person.familyName + person.givenName).trim() || '未填写' : role.historicalWallets ? '历史钱包' : '未填写'}</strong>
-          <span className="nrc-proposal-status" data-status={voter.voteError ? 4 : voter.vote === false ? 2 : 1}>{vote}</span>
-        </header>
-        <dl className="nrc-detail-fields">
-          <div><dt>来源</dt><dd>{person?.source || '—'}</dd></div>
-          <div><dt>任期</dt><dd>{!person ? '—' : person.termRequired ? day(person.termStart) + '–' + day(person.termEnd) : '无固定任期'}</dd></div>
-          <div><dt>账户余额</dt><dd>{person?.balanceFen == null ? '—' : formatBalance(person.balanceFen)}</dd></div>
-          <div><dt>身份CID号</dt><dd>{voter.personCid ? <IdentityCidText value={voter.personCid} /> : '—'}</dd></div>
-          <div><dt>{role.historicalWallets ? '历史账户' : '绑定账户'}</dt><dd><code>{voter.accountId ? tryEncodeCc58(voter.accountId) : '无有效当前绑定'}</code></dd></div>
-        </dl>
-      </article>;
-    }))}</div>
-  </section>;
-}
-
 const workbenchStyles = `
+.nrc-issuance-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.nrc-issuance-grid article { min-width: 0; overflow-wrap: anywhere; display: grid; gap: 6px; }
 .nrc-proposal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .nrc-proposal-card {
   width: 100%; min-height: 80px; padding: 12px; border: 1px solid #d5e6e3; border-radius: 8px;
@@ -434,12 +388,6 @@ const workbenchStyles = `
 .nrc-vote-tally { margin: 14px 0; }
 .nrc-vote-bar { height: 10px; margin-top: 5px; overflow: hidden; border-radius: 8px; background: #fecaca; }
 .nrc-vote-bar > div { height: 100%; background: #0d9488; }
-.nrc-frozen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(268px, calc((100% - 36px) / 4))), 1fr)); gap: 12px; }
-.nrc-frozen-grid article { padding: 10px 12px 14px; }
-.nrc-frozen-grid header { justify-content: flex-start; gap: 7px; }
-.nrc-frozen-grid header strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.nrc-vote-index { background: #ccfbf1; border-radius: 6px; color: #115e59; font-size: 12px; padding: 3px 6px; }
-.nrc-frozen-grid .nrc-detail-fields > div { grid-template-columns: 85px minmax(0, 1fr); }
 @media (min-width: 1100px) { .nrc-proposal-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .nrc-proposal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

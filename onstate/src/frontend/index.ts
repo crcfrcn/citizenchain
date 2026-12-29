@@ -59,9 +59,11 @@ export * from '../../../node/frontend/on/signing';
 
 export {
   WorkspaceTabs, institutionGovernanceTabs, GovernanceOperationForm, GovernanceTransactionDialog, GovernanceCitizenPay,
-  useGovernancePublicRead, type PublicInstitution, type PublicInstitutionDetail, type PublicInstitutionRoster, type PublicProposal, type InstitutionProposalVotes, type GovernanceOperation, type GovernanceTransaction,
-  governanceField, governanceWasm, useGovernanceFlow, useGrandpaApprovals, type GovernanceOptions,
+  useGovernancePublicRead, type PublicInstitution, type PublicInstitutionDetail, type PublicInstitutionRoster, type PublicProposal, type GovernanceOperation, type GovernanceTransaction,
+  governanceAmount, governanceField, governanceWasm, useGovernanceFlow, useGrandpaApprovals, type GovernanceOptions,
 } from './workspace';
 export type { HistoricalBallotInput } from '../../../node/frontend/on/login';
 export type { ProposalListItem, ProposalPageResult } from '../../../node/frontend/proposal/types';
 export { formatBalance } from '../../../node/frontend/client/format';
+
+export { RepresentativeInformation, getOwnInstitution } from '../../../node/frontend/on/orgs';

@@ -561,7 +561,6 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         const cancel = input.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('.ant-modal-header button');
         expect(cancel).toBeTruthy();
         await c.click('取消');
-        await c.click('放弃');
         expect(c.writes()).toHaveLength(0);
         expect(c.assertion).not.toHaveBeenCalled();
       } finally { await c.dispose(); }
@@ -577,7 +576,6 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         expect(c.document.querySelector('#citizen-rebind-address')?.nextElementSibling).toBe(scan);
         expect(scan.querySelector('.anticon-scan')).not.toBeNull();
         await c.enterAddress(account('55')); await c.click('取消');
-        await c.click('放弃');
         expect(c.writes()).toHaveLength(0); expect(c.assertion).not.toHaveBeenCalled(); expect(c.walletSign).not.toHaveBeenCalled();
         expect(c.adminSign).not.toHaveBeenCalled(); expect(c.submit).not.toHaveBeenCalled();
       } finally { await c.dispose(); }
@@ -924,7 +922,6 @@ browserTest.each([
     }
     expect(fetcher).not.toHaveBeenCalled();
     await click('取消');
-    if (multiple) await click('放弃');
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(assertion).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();

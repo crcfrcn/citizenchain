@@ -1,10 +1,11 @@
-import { OperationModal, OperationAction, RoleSelect, roleOption } from '@citizenchain/onstate-platform/controls/modalStack';
-import { Alert, Button, Descriptions, Input, Modal, Select, Space, Skeleton, Tabs, Typography } from 'antd';
+import { AmountInput, OperationModal, OperationAction, RoleSelect, roleOption } from '@citizenchain/onstate-platform/controls/modalStack';
+import { Alert, Button, Descriptions, Input, Select, Space, Skeleton, Tabs, Typography } from 'antd';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { request } from '@citizenchain/onstate-platform/http';
 import { decodeCc58, encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
+import { WalletAddressInput } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
 import { useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
 import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { SigningQr } from '@citizenchain/onstate-platform/qr/SigningQr';
@@ -281,8 +282,7 @@ function PayoutControl({ call, merchant }: {
   if (attempt === undefined) return <Alert type="error" message="无法核对本机出款记录" />;
   return <>
     <TransferTrigger onClick={() => setOpen(true)} />
-    <Modal title="公民付出款" open={open} onCancel={() => (!busy || attempt !== null) && setOpen(false)}
-      footer={null} maskClosable={false} closable={!busy || attempt !== null}>
+    <OperationModal directCancel title="公民付出款" open={open} busy={busy && attempt === null} onCancel={() => setOpen(false)}>
       <Space direction="vertical" style={{ width: '100%' }}>
         {error && <Alert type="error" message={error} />}
         {attempt ? <>
@@ -298,8 +298,8 @@ function PayoutControl({ call, merchant }: {
           <Button disabled={busy} onClick={() => void run(() => inspect(attempt))}>查询原交易</Button>
           {(status === 'failed' || status === 'finalized') && <Button disabled={busy} onClick={reset}>发起新出款</Button>}
         </> : !quote ? <>
-          <Input aria-label="收款账户" placeholder="收款账户" value={recipient} disabled={busy} onChange={e => setRecipient(e.target.value)} />
-          <Input aria-label="出款金额（元）" placeholder="出款金额（元）" value={amount} disabled={busy} onChange={e => setAmount(e.target.value)} />
+          <WalletAddressInput label="收款账户" placeholder="收款账户" value={recipient} disabled={busy} onChange={setRecipient} />
+          <AmountInput aria-label="出款金额（元）" placeholder="出款金额（元）" value={amount} disabled={busy} onChange={setAmount} />
           <Button type="primary" disabled={busy} onClick={() => void run(async () => {
             const principal = principalFen(amount);
             const target = payoutAccount(recipient);
@@ -374,7 +374,7 @@ function PayoutControl({ call, merchant }: {
           </Space>
         </>}
       </Space>
-    </Modal>
+    </OperationModal>
     {chainSignModal}
   </>;
 }
@@ -397,6 +397,7 @@ function OrgoutControl({ call, merchant, auth, openOnMount, onClose }: {
   openOnMount: boolean;
   onClose?: () => void;
 }) {
+  const revised = auth.institutionCode !== 'PRS' && auth.workspace?.workspace_kind !== 'legislation';
   const key = `citizenpay:orgout:${merchant.anchor.genesisHash}:${merchant.cid}:${auth.personCid}`;
   const [attempt, setAttempt] = useState(() => savedAttempt<OrgoutAttempt>(key, false));
   const [open, setOpen] = useState(openOnMount);
@@ -493,7 +494,7 @@ function OrgoutControl({ call, merchant, auth, openOnMount, onClose }: {
     return alert;
   }
   const dialog = <>
-    <OperationModal title="机构公民付出款" open={open} busy={busy}
+    <OperationModal directCancel={revised} title="机构公民付出款" open={open} busy={busy}
       dismissible={!!attempt} onCancel={() => {
         setId(''); setProposal(undefined); setRole(''); setRecipient(''); setAmount(''); setExpiry(''); setError('');
         setOpen(false); onClose?.();
@@ -525,8 +526,13 @@ function OrgoutControl({ call, merchant, auth, openOnMount, onClose }: {
           </>}
           {!proposal && roleOptions.length > 0 && <>
             <RoleSelect label="发起岗位" value={selectedRole} options={roleOptions} onChange={setRole} disabled={busy} />
-            <Input aria-label="机构出款收款账户" placeholder="收款账户" value={recipient} onChange={event => setRecipient(event.target.value)} />
-            <Input aria-label="机构出款金额（元）" placeholder="金额（元）" value={amount} onChange={event => setAmount(event.target.value)} />
+            {revised ? <>
+              <WalletAddressInput label="机构出款收款账户" placeholder="收款账户" value={recipient} disabled={busy} onChange={setRecipient} />
+              <AmountInput aria-label="机构出款金额（元）" placeholder="金额（元）" value={amount} disabled={busy} onChange={setAmount} />
+            </> : <>
+              <Input aria-label="机构出款收款账户" placeholder="收款账户" value={recipient} onChange={event => setRecipient(event.target.value)} />
+              <Input aria-label="机构出款金额（元）" placeholder="金额（元）" value={amount} onChange={event => setAmount(event.target.value)} />
+            </>}
             <Input aria-label="出款执行期限" type="datetime-local" value={expiry} onChange={event => setExpiry(event.target.value)} />
             <OperationAction><Button type="primary" disabled={busy || !selectedRole} onClick={() => void run(async () => {
               const principal = principalFen(amount);

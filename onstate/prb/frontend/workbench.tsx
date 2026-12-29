@@ -1,9 +1,9 @@
-import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Input } from 'antd';
 import {
   DirectoryCard, GovernanceTransactionDialog, GovernanceOperationForm, InstitutionCitizenPay, IdentityCidText,
-  adminRequest, tryEncodeCc58, roleOption, type InstitutionProposalVotes,
-  directoryActionStyle, formatBalance, governanceField, useGovernanceFlow, useGovernancePublicRead,
+  AmountInput, WalletAddressInput, tryEncodeCc58, roleOption,
+  directoryActionStyle, formatBalance, governanceAmount, governanceField, useGovernanceFlow, useGovernancePublicRead,
   type AdminAuth, type GovernanceOperation, type GovernanceTransaction, type ProposalListItem, type ProposalPageResult,
   type PublicProposal,
 } from '@citizenchain/onstate-platform';
@@ -44,7 +44,7 @@ export function AuthenticatedWorkbench({ auth }: { auth: AdminAuth }) {
       actions={<div role="group" aria-label="工作台操作按钮" style={directoryActionStyle}>{buttons}<InstitutionCitizenPay transfer auth={auth} /></div>}>
       {flow.feedback}{flow.pendingRecords}{form}{flow.chainSignModal}
     </ProposalBrowser>
-    {vote && <GovernanceTransactionDialog base={base} module="prb" cid={auth.institutionCidNumber}
+    {vote && <GovernanceTransactionDialog width={640} base={base} module="prb" cid={auth.institutionCidNumber}
       operation={vote} onClose={() => setVote(undefined)} onRecorded={refreshProposals} />}
   </>;
 }
@@ -70,7 +70,7 @@ export function PublicWorkbench({ cid }: { cid: string }) {
     {pay && <GovernanceTransactionDialog base={base} module="prb" cid={cid} operation={{ key:'citizenpay', title:'公民付转账' }}
       onClose={() => setPay(false)} onRecorded={updateProposals}
       authorizedContent={auth => <InstitutionCitizenPay auth={auth} transfer openTransfer onTransferClose={() => setPay(false)} />} />}
-    {operation?.ballot && <GovernanceTransactionDialog base={base} module="prb" cid={cid} operation={operation}
+    {operation?.ballot && <GovernanceTransactionDialog width={640} base={base} module="prb" cid={cid} operation={operation}
       onClose={close} onRecorded={updateProposals} />}
     {operation && selectedAction && <PublicOperation key={selectedAction} cid={cid} action={selectedAction}
       operation={operation} onClose={close} onRecorded={updateProposals} />}
@@ -92,7 +92,7 @@ function PublicOperation({ cid, action, operation, onClose, onRecorded }: {
     finally { setBusy(false); }
   }
 
-  return <GovernanceTransactionDialog base={base} module="prb" cid={cid} operation={operation} transaction={transaction} onBack={() => setTransaction(undefined)}
+  return <GovernanceTransactionDialog width={640} base={base} module="prb" cid={cid} operation={operation} transaction={transaction} onBack={() => setTransaction(undefined)}
     onClose={onClose} onRecorded={onRecorded}>
     {error && <p role="alert">{error}</p>}
     <GovernanceOperationForm title={operation.title} roles={actions[action].roles} active={!transaction} deferRole
@@ -104,17 +104,18 @@ function PublicOperation({ cid, action, operation, onClose, onRecorded }: {
 
 function draftTransaction(action: Action, form: FormData, role: string): GovernanceTransaction {
   return { kind: action, role, input: {
-    amount: governanceField(form, 'amount'), recipient: governanceField(form, 'recipient'), remark: governanceField(form, 'remark'),
+    amount: governanceAmount(form, 'amount'), recipient: governanceField(form, 'recipient'), remark: governanceField(form, 'remark'),
   } };
 }
 
 function OperationFields({selected}: {selected: Action}) {
+  const [recipient, setRecipient] = useState('');
   return <>
       {selected === 'transfer' && <>
-        <label>收款地址<Input name="recipient" required /></label>
+        <div>收款地址<WalletAddressInput label="收款地址" name="recipient" required value={recipient} onChange={setRecipient} /></div>
         <label>备注<Input name="remark" /></label>
       </>}
-      <label>金额（分）<Input name="amount" inputMode="numeric" pattern="[1-9][0-9]*" required /></label>
+      <label>金额（分）<AmountInput name="amount" integer pattern="[1-9][0-9,]*" required /></label>
   </>;
 }
 
@@ -124,7 +125,6 @@ function ProposalBrowser({ cid, revision, onVote, actions, children }: {
 }) {
   const [cursor, setCursor] = useState<string>();
   const [selected, setSelected] = useState<ProposalListItem>();
-  const [showVotes, setShowVotes] = useState(false);
   const browser = useRef<HTMLDivElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const returnTo = useRef<{ top: number; card: HTMLButtonElement } | undefined>(undefined);
@@ -188,7 +188,7 @@ function ProposalBrowser({ cid, revision, onVote, actions, children }: {
       </section>
       {selected && <section aria-label="提案详情">
         <header className="prb-detail-toolbar prb-detail-navigation">
-          <Button onClick={() => { setShowVotes(false); setSelected(undefined); }}>← 返回</Button>
+          <Button onClick={() => { setSelected(undefined); }}>← 返回</Button>
           <span className="prb-proposal-status" data-status={result?.data?.meta.status ?? selected.status}>
             {result?.data?.meta.status === selected.status || !result?.data
               ? selected.statusLabel
@@ -205,15 +205,6 @@ function ProposalBrowser({ cid, revision, onVote, actions, children }: {
         </div>} onVote={(role, approve) =>
           onVote({key: 'vote', title: approve ? '确认赞成票' : '确认反对票',
             ballot: {institutionCid: cid, proposalId: selected.proposalId, role, approve}})} />}
-        {result?.data?.frozenCount !== undefined && <section className="prb-detail-card">
-          {result.data.frozenCount == null && <p role="status">冻结票据汇总暂不可用</p>}
-          <div className="prb-detail-heading"><h3>管理员投票状态{result.data.frozenCount == null ? '' : `（${result.data.frozenCount} 人）`}</h3>
-            <Button onClick={() => setShowVotes(!showVotes)}>{showVotes ? '收起管理员投票状态' : '查看管理员投票状态'}</Button>
-          </div>
-        </section>}
-        {showVotes && <GovernanceTransactionDialog base={base} module="prb" cid={cid}
-          operation={{key:'frozen', title:'管理员投票状态'}} readOnly onClose={() => setShowVotes(false)} onRecorded={() => {}}
-          authorizedContent={auth => <FrozenVotes auth={auth} id={selected.proposalId} />} />}
       </section>}
     </div>
   </DirectoryCard>;
@@ -278,50 +269,6 @@ function ProposalFacts({ proposal, summary, heading, onVote }: {
   </>;
 }
 
-function FrozenVotes({ auth, id }: { auth: AdminAuth; id: string }) {
-  const [data, setData] = useState<InstitutionProposalVotes>();
-  const [error, setError] = useState('');
-  useEffect(() => {
-    const controller = new AbortController();
-    void adminRequest<InstitutionProposalVotes>(base + '/proposals?' + new URLSearchParams({id}), auth, { signal: controller.signal })
-      .then(value => { if (!controller.signal.aborted) setData(value); })
-      .catch(reason => { if (!controller.signal.aborted) setError(reason instanceof Error ? reason.message : String(reason)); });
-    return () => controller.abort();
-  }, [auth, id]);
-  if (error) return <p role="alert">{error}</p>;
-  if (!data) return <p role="status">正在读取冻结票据</p>;
-  const view = data.frozenVoteView;
-  const roles = view?.roles.filter(role => role.cidNumber === auth.institutionCidNumber) ?? [];
-  const people = new Set(roles.flatMap(role => role.voters.map(voter => voter.personCid ?? voter.accountId).filter(Boolean)));
-  const day = (value: number) => value ? new Date(value * 86400000).toISOString().slice(0, 10).replaceAll('-', '/') : '—';
-  return <section aria-label="管理员投票状态">
-    <h3>管理员投票状态（{people.size} 人）</h3>
-    {view?.scopeError && <p role="alert">{view.scopeError}</p>}
-    {!view?.scopeError && !roles.length && <p>原提案中没有该机构的冻结票据</p>}
-    {roles.filter(role => role.error).map(role => <p role="alert" key={role.roleCode}>{role.error}</p>)}
-    <div className="prb-frozen-grid">{roles.flatMap((role, roleIndex) => role.voters.map((voter, index) => {
-      const person = role.historicalWallets ? undefined : data.frozenProfiles?.find(row =>
-        row.roleCode === role.roleCode && row.personCid === voter.personCid && row.accountId === voter.accountId);
-      const vote = voter.voteError ? '投票状态未知' : voter.vote === true ? '赞成' : voter.vote === false ? '反对' : '未投票';
-      return <article key={role.roleCode + ':' + index} className="prb-detail-card">
-        <header className="prb-detail-heading">
-          <span className="prb-vote-index">{roles.slice(0, roleIndex).reduce((total, item) => total + item.voters.length, index + 1)}</span>
-          <strong>{person?.roleName ?? (role.roleCode === 'COMMITTEE_MEMBER' ? '委员' : role.roleCode === 'DIRECTOR' ? '董事' : role.roleCode)}
-            {' · '}{person ? (person.familyName + person.givenName).trim() || '未填写' : role.historicalWallets ? '历史钱包' : '未填写'}</strong>
-          <span className="prb-proposal-status" data-status={voter.voteError ? 4 : voter.vote === false ? 2 : 1}>{vote}</span>
-        </header>
-        <dl className="prb-detail-fields">
-          <div><dt>来源</dt><dd>{person?.source || '—'}</dd></div>
-          <div><dt>任期</dt><dd>{!person ? '—' : person.termRequired ? day(person.termStart) + '–' + day(person.termEnd) : '无固定任期'}</dd></div>
-          <div><dt>账户余额</dt><dd>{person?.balanceFen == null ? '—' : formatBalance(person.balanceFen)}</dd></div>
-          <div><dt>身份CID号</dt><dd>{voter.personCid ? <IdentityCidText value={voter.personCid} /> : '—'}</dd></div>
-          <div><dt>{role.historicalWallets ? '历史账户' : '绑定账户'}</dt><dd><code>{voter.accountId ? tryEncodeCc58(voter.accountId) : '无有效当前绑定'}</code></dd></div>
-        </dl>
-      </article>;
-    }))}</div>
-  </section>;
-}
-
 const workbenchStyles = `
 .prb-proposal-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .prb-proposal-card {
@@ -366,12 +313,6 @@ const workbenchStyles = `
 .prb-vote-tally { margin: 14px 0; }
 .prb-vote-bar { height: 10px; margin-top: 5px; overflow: hidden; border-radius: 8px; background: #fecaca; }
 .prb-vote-bar > div { height: 100%; background: #0d9488; }
-.prb-frozen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, max(268px, calc((100% - 36px) / 4))), 1fr)); gap: 12px; }
-.prb-frozen-grid article { padding: 10px 12px 14px; }
-.prb-frozen-grid header { justify-content: flex-start; gap: 7px; }
-.prb-frozen-grid header strong { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.prb-vote-index { background: #ccfbf1; border-radius: 6px; color: #115e59; font-size: 12px; padding: 3px 6px; }
-.prb-frozen-grid .prb-detail-fields > div { grid-template-columns: 85px minmax(0, 1fr); }
 @media (min-width: 1100px) { .prb-proposal-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
 @media (max-width: 600px) {
   .prb-proposal-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
