@@ -3,6 +3,63 @@
 macro_rules! registry_citizens_tests {
     (citizens_signing_deadline) => {
         #[test]
+        fn citizen_archive_cleanup_is_idempotent_and_scoped() {
+            let root = std::env::temp_dir().canonicalize().unwrap()
+                .join(format!("citizen-file-{}", uuid::Uuid::new_v4()));
+            let cid = "fixture-citizen";
+            let dir = root.join(cid);
+            std::fs::create_dir_all(&dir).unwrap();
+            let file = dir.join("archive");
+            let other = root.join("other");
+            std::fs::write(&file, b"test attachment").unwrap();
+            std::fs::write(&other, b"other attachment").unwrap();
+            assert!(crate::documents::remove_archive(&root, cid, &other).is_err());
+            crate::documents::remove_archive(&root, cid, &file).unwrap();
+            crate::documents::remove_archive(&root, cid, &file).unwrap();
+            assert_eq!(std::fs::read(&other).unwrap(), b"other attachment");
+            std::fs::remove_dir_all(root).unwrap();
+        }
+
+        #[test]
+        #[ignore = "需要隔离的 PostgreSQL 19.0 测试库"]
+        fn citizen_upload_rechecks_the_archive_after_concurrent_deregistration() {
+            use crate::citizens::admin_entry::CitizenWrites;
+            use crate::documents::{handler::CitizenDocuments, model::CitizenDocument};
+            use nodeon::{Db, institutions::IsolatedTestDb};
+            use onpsql::institution::registry_projection::{self, EntityKind};
+
+            let sandbox = IsolatedTestDb::new();
+            let cid = "fixture-citizen";
+            let account = format!("0x{}", "11".repeat(32));
+            let writer = sandbox.db.clone();
+            let handle = sandbox.db.with_client(move |conn| {
+                conn.execute("INSERT INTO citizen(cid_number,province_code,city_code,citizen_status,voting_eligible,creator_account)
+                    VALUES($1,'GZ','018','ACTIVE',false,$2)", &[&cid,&account]).unwrap();
+                let mut tx = conn.transaction().unwrap();
+                Db::lock_citizen_conn(&mut tx,cid)?;
+                let (started, ready) = std::sync::mpsc::channel();
+                let handle = std::thread::spawn(move || {
+                    started.send(()).unwrap();
+                    writer.insert_citizen_document(&CitizenDocument {
+                        id: 0, cid_number: cid.into(), file_name: "test".into(), document_type: "证件".into(),
+                        file_size: 1, file_hash: "fixture".into(), uploader_account_id: account,
+                        uploaded_at: chrono::Utc::now(),
+                    }, "GZ", "018", "fixture-upload")
+                });
+                ready.recv_timeout(std::time::Duration::from_secs(5)).unwrap();
+                registry_projection::deregister(&mut tx, cid, EntityKind::Citizen)?;
+                tx.commit().map_err(|error| error.to_string())?;
+                Ok(handle)
+            }).unwrap();
+            let error = handle.join().unwrap().err().unwrap();
+            assert_eq!(error, "公民档案已不存在");
+            sandbox.db.with_client(|conn| {
+                assert_eq!(conn.query_one("SELECT count(*) FROM document", &[]).unwrap().get::<_, i64>(0), 0);
+                Ok(())
+            }).unwrap();
+        }
+
+        #[test]
         fn identity_review_uses_one_bounded_deadline() {
             let issued = chrono::DateTime::<chrono::Utc>::from_timestamp(1_800_000_000, 0).unwrap();
             let deadline = issued + chrono::Duration::seconds(600);

@@ -1,12 +1,13 @@
 //! 组装已签名清算批次交易，并通过交易池提交。
 
 use crate::keystore::SigningKey;
-use crate::{ledger::OffbankLedger, Operator};
-use codec::Encode;
+use crate::{ledger::{OffbankLedger, OriginalBatch}, Operator};
+use codec::{DecodeAll, Encode};
 use frame_support::traits::Get;
 use frame_system_rpc_runtime_api::AccountNonceApi;
 use nodeclient::types::FullClient;
 use offbank::Item;
+use runtime::apis::OffbankApi;
 use sc_client_api::BlockBackend;
 use sc_transaction_pool_api::TransactionPool;
 use sc_transaction_pool_api::TransactionSource;
@@ -25,6 +26,8 @@ pub(crate) type TxPool = sc_transaction_pool::TransactionPoolHandle<runtime::opa
 // 交易含内层签名和外层首次公钥证明。交付为十六进制 JSON，按每行最坏开销先分批。
 const PROOF_BYTES: usize = runtime::mldsa::SIGNATURE_ENVELOPE_BYTES;
 pub(crate) const DELIVERY_BYTES: usize = 65_536;
+// 解锁请求为固定字段预留空间，其余用于 Base64 外层交易原文。
+pub(crate) const RELEASE_TRANSACTION_BYTES: usize = (DELIVERY_BYTES - 1024) / 4 * 3;
 pub(crate) fn delivery_limit() -> usize {
     use codec::MaxEncodedLen;
     let row = Item::max_encoded_len()
@@ -52,10 +55,11 @@ pub(crate) fn batch_limit() -> usize {
     let mut high = <<runtime::Runtime as offbank::Config>::MaxBatchSize as Get<u32>>::get();
     while low < high {
         let n = low + (high - low).div_ceil(2);
-        if Weights::settle(n).saturating_mul(2).all_lte(limit)
+        if Weights::settle(n, offbank::batch_item::MAX_DEBITS).saturating_mul(2).all_lte(limit)
             && (n as usize)
                 .saturating_mul(<Item as codec::MaxEncodedLen>::max_encoded_len())
-                .saturating_add(2 * PROOF_BYTES + 8192)
+                .saturating_add(2 * PROOF_BYTES + 8192
+                    + offbank::batch_item::MAX_DEBITS as usize * <offbank::Debit as codec::MaxEncodedLen>::max_encoded_len())
                 <= bytes
         {
             low = n;
@@ -69,12 +73,101 @@ pub(crate) fn batch_limit() -> usize {
 pub(crate) fn settle(operator: &Operator, ledger: &OffbankLedger, pool: &TxPool) -> Result<(), String> {
     let head = operator.head();
     let main = operator.authorize(head)?;
+    // 原单持久化后独立重试，收款行回执丢失只重查同一笔款。
+    if let Some((target, notice)) = ledger.payment_notice(None,crate::rpc::now_ms()?)? {
+        let _ = operator.deliver_payment(ledger, &target, &notice);
+    }
+    if let Some(failure) = ledger.failed_batch(head)? {
+        for delivery in batch_deliveries(failure.signed.as_deref())? {
+            let target = delivery.recipient_offbank.as_bytes().to_vec().try_into().map_err(|_|"原收款行无效")?;
+            operator.release_failed(&target, &failure, delivery.original.is_some())?;
+        }
+        ledger.requeue_failed(&failure)?;
+    }
+    if let Some((data, signed)) = ledger.pending_bytes()? {
+        let transaction = H256::from(sp_io::hashing::blake2_256(&data));
+        let registration = H256::from(operator.registration);
+        let deliveries = batch_deliveries(signed.as_deref())?;
+        let batch = crate::pending_settlement(&data)?;
+        if batch.offbank != operator.offbank || batch.cross_bank == deliveries.is_empty() {
+            return Err("原批次与交付档案不符".into());
+        }
+        // 旧交付缺少收款行事先固定的原交易，只按最终执行结果恢复。
+        if deliveries.iter().all(|d| d.original.as_ref().is_some_and(|original|
+            original.hash == transaction && original.registration == registration))
+            && crate::stale_settlement(operator, head, &batch, registration)?
+        {
+            ledger.record_failure(head, transaction)?;
+            return Ok(());
+        }
+        return broadcast(operator, ledger, pool, &data, signed);
+    }
+    let closing = operator.closing(head, &operator.offbank)?.is_some();
+    if closing && ledger.open_peer(head, None)?.is_none() {
+        let seal_key = offbank::ClosingSeals::<runtime::Runtime>::hashed_key_for(&operator.offbank);
+        if operator.value::<u32>(head, seal_key)?.is_some() {
+            return Ok(());
+        }
+        let peer = operator.client.runtime_api().offbank_closing_peer(head.hash, operator.offbank.clone())
+            .map_err(|_|"无法核对停办清算行的往来方")?;
+        let call = if let Some(peer) = peer {
+            operator.agree_closing(head, &peer, None)?
+        } else {
+            let registration = operator.value::<[u8;32]>(head,
+                offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(&operator.offbank))?
+                .ok_or("清算行登记不存在")?;
+            let seq = operator.value::<u64>(head,
+                offbank::LastOffbankBatchSeq::<runtime::Runtime>::hashed_key_for(&operator.offbank))?
+                .unwrap_or_default();
+            runtime::RuntimeCall::Offbank(offbank::Call::seal_closing {
+                bank: operator.offbank.clone(), role: operator.role.clone(), registration, seq,
+            })
+        };
+        return submit_closing(operator, pool, call);
+    }
     let limit = batch_limit();
     if limit == 0 {
         return Err("当前区块预算不足".into());
     }
     let capital = crate::check_reserve(operator, ledger, head)?;
-    let Some(batch) = ledger.prepare_batch(head, limit, capital)? else {
+    let Some(batch) = ledger.prepare_ready_batch(head, limit, capital, closing, |batch| {
+        use crate::ledger::BatchCheck;
+        use offbank::weights::WeightInfo;
+        type Weights = <runtime::Runtime as offbank::Config>::WeightInfo;
+        let max = <<runtime::Runtime as frame_system::Config>::BlockWeights as Get<
+            frame_system::limits::BlockWeights,
+        >>::get();
+        let normal = max.get(frame_support::dispatch::DispatchClass::Normal);
+        let max_weight = normal.max_extrinsic.unwrap_or(max.max_block);
+        let weights = Weights::settle(batch.items.len() as u32, batch.debits.len() as u32)
+            .saturating_add(offbank::weights::proof_weight::<runtime::Runtime>(&batch.proofs));
+        let lengths = <<runtime::Runtime as frame_system::Config>::BlockLength as Get<
+            frame_system::limits::BlockLength,
+        >>::get();
+        let max_bytes = *lengths.max.get(frame_support::dispatch::DispatchClass::Normal) as usize;
+        let length = (&batch.items,&batch.debits,&batch.proofs).encoded_size().saturating_add(2 * PROOF_BYTES + 8192);
+        if !batch.groups.is_empty() && length > RELEASE_TRANSACTION_BYTES {
+            return BatchCheck::Reject;
+        }
+        if !weights.saturating_mul(2).all_lte(max_weight) || length > max_bytes {
+            return BatchCheck::Wait;
+        }
+        let result = operator.client.runtime_api().offbank_batch_ready(
+            head.hash, operator.offbank.clone(), batch.items.clone(), batch.debits.clone(),
+            batch.proofs.clone(), batch.seq, batch.hash,
+        );
+        match result {
+            Ok(Ok(())) => BatchCheck::Ready,
+            Ok(Err(error)) if error == offbank::Error::<runtime::Runtime>::InvalidClosingAgreement.into()
+                && !batch.groups.is_empty() => BatchCheck::Ready,
+            Ok(Err(error)) if [
+                offbank::Error::<runtime::Runtime>::PaymentExpired.into(),
+                offbank::Error::<runtime::Runtime>::MandateUnavailable.into(),
+                offbank::Error::<runtime::Runtime>::PaymentAlreadyUsed.into(),
+            ].contains(&error) => BatchCheck::Reject,
+            _ => BatchCheck::Wait,
+        }
+    })? else {
         return Ok(());
     };
     let digest = offbank::batch_item::batch_signing_hash::<runtime::Runtime>(
@@ -85,10 +178,11 @@ pub(crate) fn settle(operator: &Operator, ledger: &OffbankLedger, pool: &TxPool)
         batch.seq,
         &batch.hash,
         &batch.items,
+        offbank::batch_item::debit_hash(&batch.debits),
     );
-    // 先保存原交付并等待每一家收款行持久预留。任何超时只能重投同一份清单。
-    let signature = if batch.groups.is_empty() {
-        SigningKey::sign_batch(&operator.key, &digest)?
+    // 先固化原始交易及分配。收款行只锁定已入账的原单，不重复增加可用余额。
+    let (signature, signed) = if batch.groups.is_empty() {
+        (SigningKey::sign_batch(&operator.key, &digest)?, None)
     } else {
         let stored = ledger.original_delivery(batch.seq, batch.hash)?;
         let bytes = if let Some(bytes) = stored {
@@ -106,8 +200,7 @@ pub(crate) fn settle(operator: &Operator, ledger: &OffbankLedger, pool: &TxPool)
                 &serde_json::to_vec(&deliveries).map_err(|_| "交付编码失败")?,
             )?
         };
-        let records: Vec<crate::ledger::Delivery> =
-            serde_json::from_slice(&bytes).map_err(|_| "交付存档损坏")?;
+        let records = batch_deliveries(Some(bytes.as_slice()))?;
         if records.len() != batch.groups.len() {
             return Err("交付目标不完整".into());
         }
@@ -121,6 +214,7 @@ pub(crate) fn settle(operator: &Operator, ledger: &OffbankLedger, pool: &TxPool)
                 || v.hash != batch.hash
                 || v.seq != batch.seq
                 || v.items != batch.items
+                || v.debits_hash != offbank::batch_item::debit_hash(&batch.debits)
             {
                 return Err("原交付权限或内容变化".into());
             }
@@ -128,10 +222,25 @@ pub(crate) fn settle(operator: &Operator, ledger: &OffbankLedger, pool: &TxPool)
                 return Err("批次签名不一致".into());
             }
             signature = Some(v.signature);
-            operator.deliver(target, &d)?;
         }
-        signature.ok_or("交付签名缺失")?
+        (signature.ok_or("交付签名缺失")?, Some(bytes))
     };
+    if let Some(bytes) = signed.as_deref() {
+        for delivery in batch_deliveries(Some(bytes))? {
+            let target = delivery.recipient_offbank.as_bytes().to_vec().try_into().map_err(|_|"原收款行无效")?;
+            if closing || operator.closing(head, &target)?.is_some() {
+                let key = offbank::ClosingBatches::<runtime::Runtime>::hashed_key_for(&operator.offbank, &target);
+                if operator.value::<(u64, H256)>(head, key)? != Some((batch.seq, batch.hash)) {
+                    let call = operator.agree_closing(head, &target, Some(delivery))?;
+                    return submit_closing(operator, pool, call);
+                }
+            }
+        }
+    }
+    operator.client.runtime_api().offbank_batch_ready(
+        head.hash, operator.offbank.clone(), batch.items.clone(), batch.debits.clone(),
+        batch.proofs.clone(), batch.seq, batch.hash,
+    ).map_err(|_|"批次链上预检失败")?.map_err(|_|"批次等待重新核对")?;
     if operator.head() != head || operator.authorize(head)? != main {
         return Err("最终块或岗位变更".into());
     }
@@ -150,6 +259,8 @@ pub(crate) fn settle(operator: &Operator, ledger: &OffbankLedger, pool: &TxPool)
             batch_seq: batch.seq,
             batch_hash: batch.hash,
             batch: encode_bounded_batch::<runtime::Runtime>(batch.items)?,
+            debits: batch.debits,
+            proofs: batch.proofs.try_into().map_err(|_| "批次付款凭据过多")?,
             batch_signature: encode_bounded_sig::<runtime::Runtime>(&signature)?,
         });
         build_signed_extrinsic(client, key, call, nonce)
@@ -163,13 +274,70 @@ pub(crate) fn settle(operator: &Operator, ledger: &OffbankLedger, pool: &TxPool)
     if encoded.len() > *lengths.max.get(frame_support::dispatch::DispatchClass::Normal) as usize {
         return Err("完整结算交易超过区块普通交易长度".into());
     }
-    let hash = H256::from(sp_io::hashing::blake2_256(&encoded));
+    if signed.is_some() && encoded.len() > RELEASE_TRANSACTION_BYTES {
+        return Err("完整结算交易超过跨行解锁证明长度".into());
+    }
     if operator.head() != head {
         return Err("结算前最终块已变化".into());
     }
-    ledger.submitted(head, batch.seq, batch.hash, hash)?;
+    let signed = if let Some(bytes) = signed {
+        let original = OriginalBatch {
+            hash: sp_io::hashing::blake2_256(&encoded).into(),
+            registration: operator.registration.into(),
+        };
+        let mut deliveries = batch_deliveries(Some(&bytes))?;
+        for delivery in &mut deliveries {
+            delivery.original = Some(original.clone());
+            if serde_json::to_vec(delivery).map_err(|_| "交付编码失败")?.len() > DELIVERY_BYTES {
+                return Err("跨行交付超出请求上限".into());
+            }
+        }
+        Some(serde_json::to_vec(&deliveries).map_err(|_| "交付编码失败")?)
+    } else {
+        None
+    };
+    ledger.submit_with_bytes(head, batch.seq, batch.hash, &encoded, signed.as_deref())?;
+    broadcast(operator, ledger, pool, &encoded, signed)
+}
+
+fn batch_deliveries(bytes: Option<&[u8]>) -> Result<Vec<crate::ledger::Delivery>, String> {
+    bytes.map(|bytes| serde_json::from_slice(bytes).map_err(|_|"交付存档损坏".into()))
+        .transpose().map(Option::unwrap_or_default)
+}
+
+fn submit_closing(operator: &Operator, pool: &TxPool, call: runtime::RuntimeCall) -> Result<(), String> {
+    let client = &*operator.client;
+    let nonce = lookup_nonce(client, &operator.signer)?;
+    let xt = SigningKey::with_key(&operator.key, |key| {
+        if key.account() != operator.signer { return Err("联署签名人已变更".into()); }
+        build_signed_extrinsic(client, key, call, nonce)
+    })?;
+    futures::executor::block_on(pool.submit_one(
+        client.info().best_hash, TransactionSource::Local, xt.into(),
+    )).map_err(|_|"停办联署交易尚未确认")?;
+    Ok(())
+}
+
+pub(crate) fn register_pair(operator: &Operator, pool: &TxPool, peer: &offbank::InstitutionCidNumber)
+    -> Result<(), String> {
+    let call = operator.agree_closing(operator.head(), peer, None)?;
+    submit_closing(operator, pool, call)
+}
+
+fn broadcast(operator: &Operator, ledger: &OffbankLedger, pool: &TxPool, data: &[u8],
+    signed: Option<Vec<u8>>,
+) -> Result<(), String> {
+    for delivery in batch_deliveries(signed.as_deref())? {
+        let target = delivery.recipient_offbank.as_bytes().to_vec().try_into().map_err(|_|"原收款行无效")?;
+        if delivery.verify(ledger.genesis, &target)?.payer != operator.offbank {
+            return Err("原交付银行不符".into());
+        }
+        operator.deliver(&target, &delivery)?;
+    }
+    let opaque = OpaqueExtrinsic::decode_all(&mut &data[..]).map_err(|_|"原结算交易无法解码")?;
+    let hash = H256::from(sp_io::hashing::blake2_256(data));
     let returned = futures::executor::block_on(pool.submit_one(
-        client.info().best_hash,
+        operator.client.info().best_hash,
         TransactionSource::Local,
         opaque,
     ))

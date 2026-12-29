@@ -3,12 +3,19 @@ import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/ty
 import type { ChainSignPrepare } from '@citizenchain/onstate-platform/qr/useChainSign';
 import { adminRequest } from '@citizenchain/onstate-platform/http';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
-import { Progress, Space, Steps, Tag, Button, Card, Input, InputNumber, message } from 'antd';
-import { useState } from 'react';
-import { glassCardStyle, glassCardHeadStyle } from '@citizenchain/onstate-platform/controls/cardStyles';
+import { Progress, Space, Steps, Tag, Button, Card, Input, InputNumber, message, Descriptions, Spin, Alert, Empty } from 'antd';
+import { useEffect, useState } from 'react';
+import { DirectoryCard, glassCardStyle, glassCardHeadStyle } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { LawListTable, LawDetailView, ProposeMenu, ProposalProgressView } from './laws';
 import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
-import { InstitutionFundsPanel } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
+import { AccountManageSection, InstitutionFundsPanel, InstitutionCitizenPay } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
+
+import { AssignmentsView } from '@citizenchain/onstate-platform/institutions/AssignmentsView';
+import { RepresentativeInformation } from '@citizenchain/onstate-platform/institutions/RepresentativeView';
+import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
+import { getOwnInstitution, getGovernanceState, InstitutionCategoryLabel } from '@citizenchain/onstate-platform/institutions/governance';
+import { RolesView, WorkspaceShell } from '@citizenchain/onstate-platform/workspace/WorkspaceShell';
+import { InstitutionDetailNavLayout } from '@citizenchain/onstate-platform/workspace/DetailLayout';
 
 // 定义与后端一致的法律提案、表决及进度数据类型。 / Define legal proposals, voting and progress data types consistent with the back-end.
 
@@ -469,7 +476,6 @@ function roleTag(auth: AdminAuth): { text: string; color: string } {
 /** 当前代表机构表决；后端再次按机构角色校验。 / At present, the representative agency votes; the back-end checks again according to the role of the institution. */
 function RepresentativeVotePanel({ auth }: LegislationViewProps) {
   const [proposalId, setProposalId] = useState<string | null>(null);
-  const [voterRoleCode, setVoterRoleCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const { signChain, chainSignModal } = useChainSign('代表机构表决链交易签名');
 
@@ -480,7 +486,7 @@ function RepresentativeVotePanel({ auth }: LegislationViewProps) {
       const prepared = await castRepresentativeVote(
         auth,
         proposalId,
-        voterRoleCode.trim(),
+        '',
         approve,
       );
       const signed = await signChain(prepared.requestId, prepared.signRequest);
@@ -508,12 +514,6 @@ function RepresentativeVotePanel({ auth }: LegislationViewProps) {
           value={proposalId ?? undefined}
           onChange={(value) => setProposalId(value ?? null)}
         />
-        <Input
-          placeholder="投票岗位码"
-          value={voterRoleCode}
-          onChange={(event) => setVoterRoleCode(event.target.value)}
-          style={{ width: 220 }}
-        />
         <Button
           type="primary"
           loading={submitting}
@@ -537,7 +537,7 @@ function RepresentativeVotePanel({ auth }: LegislationViewProps) {
 }
 
 /** 立法与表决操作端页面壳。 / Legislative and voting operation terminal page shell. */
-export function LegislationView({ auth }: LegislationViewProps) {
+export function LegislationView({ auth, showCitizenPay = false }: LegislationViewProps & { showCitizenPay?: boolean }) {
   const [selectedLawId, setSelectedLawId] = useState<number | null>(null);
   const role = roleTag(auth);
   const scope =
@@ -547,7 +547,8 @@ export function LegislationView({ auth }: LegislationViewProps) {
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16, minWidth: 0 }}>
-      <InstitutionFundsPanel auth={auth} cidNumber={auth.institutionCidNumber}/>
+      <InstitutionFundsPanel auth={auth} cidNumber={auth.institutionCidNumber} layout="governance"
+        workbenchActions={showCitizenPay && <InstitutionCitizenPay auth={auth} transfer />}/>
       <Card
         style={glassCardStyle}
         headStyle={glassCardHeadStyle}
@@ -599,3 +600,73 @@ export function LegislationView({ auth }: LegislationViewProps) {
 
 
 export { DisplayScreen } from "./display";
+
+/** 本机构立法工作台。外部机构只装配独立的立法业务页。 */
+export function LegislationWorkspace({ auth }: LegislationViewProps) {
+  if (!auth.workspace || auth.workspace.workspace_kind !== 'legislation' || !auth.capabilities?.canViewLegislation) return null;
+  return <WorkspaceShell workspace={auth.workspace} displayTitle="机构管理"
+    operations={<InstitutionDetailNavLayout items={[
+      { key: 'workbench', label: '工作台', content: <LegislationView auth={auth} showCitizenPay /> },
+      { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} /> },
+      { key: 'accounts', label: '账户管理', content: <AccountManageSection auth={auth} frame={DirectoryCard} title="账户管理" /> },
+      { key: 'roles', label: '岗位管理', content: <RolesView auth={auth} cidNumber={auth.institutionCidNumber} /> },
+      { key: 'assignments', label: '任职管理', content: <AssignmentsView auth={auth} cidNumber={auth.institutionCidNumber} /> },
+    ]} />}
+    display={<LegislationInstitution auth={auth} />} records={<Empty description="暂无记录" />} />;
+}
+
+type Institution = Awaited<ReturnType<typeof getOwnInstitution>>['institution'];
+type Representative = Awaited<ReturnType<typeof getGovernanceState>>['representative'];
+
+function LegislationInstitution({ auth }: { auth: AdminAuth }) {
+  const [institution, setInstitution] = useState<Institution>();
+  const [failed, setFailed] = useState(false);
+  const [representative, setRepresentative] = useState<Representative | null>();
+  const [representativeFailed, setRepresentativeFailed] = useState(false);
+  useEffect(() => {
+    let active = true;
+    setInstitution(undefined);
+    setFailed(false);
+    setRepresentative(undefined);
+    setRepresentativeFailed(false);
+    getOwnInstitution(auth)
+      .then(({ institution: detail }) => { if (active) setInstitution(detail); })
+      .catch(() => { if (active) setFailed(true); });
+    getGovernanceState(auth, auth.institutionCidNumber)
+      .then(({ representative: current }) => { if (active) setRepresentative(current ?? null); })
+      .catch(() => { if (active) setRepresentativeFailed(true); });
+    return () => { active = false; };
+  }, [auth]);
+
+  const scope = institution ? [institution.provinceName, institution.cityName, institution.townName]
+    : [auth.scopeProvinceName, auth.scopeCityName, auth.scopeTownName];
+  const status = institution?.status;
+  // 照片须同时对应当前机构与链上在任法代。
+  const photo = representative && institution?.cidNumber === auth.institutionCidNumber
+    && institution.legalRepresentative?.cid_number === representative.personCid ? institution : undefined;
+  return <DirectoryCard title="机构管理">
+    {failed ? <Alert type="error" message="暂无法读取机构信息"/> : <Spin spinning={!institution}>
+      <Descriptions bordered column={3} layout="horizontal" styles={{ content: { overflowWrap:'anywhere' } }}>
+        <Descriptions.Item label="机构全称">{institution?.fullName || '—'}</Descriptions.Item>
+        <Descriptions.Item label="机构简称">{institution?.shortName || '—'}</Descriptions.Item>
+        <Descriptions.Item label="机构码">{institution?.institutionCode || auth.institutionCode}</Descriptions.Item>
+        <Descriptions.Item label="中文全称">{institution?.fullNameZh || '—'}</Descriptions.Item>
+        <Descriptions.Item label="中文简称">{institution?.shortNameZh || '—'}</Descriptions.Item>
+        <Descriptions.Item label="机构类别">{institution?.category ? InstitutionCategoryLabel[institution.category] : '—'}</Descriptions.Item>
+        <Descriptions.Item label="英文全称">{institution?.fullNameEn || '—'}</Descriptions.Item>
+        <Descriptions.Item label="英文简称">{institution?.shortNameEn || '—'}</Descriptions.Item>
+        <Descriptions.Item label="主体状态">{status === 'ACTIVE' ? '正常' : status === 'REVOKED' ? '已注销' : status || '—'}</Descriptions.Item>
+        <Descriptions.Item label="身份CID号"><IdentityCidText value={institution?.cidNumber || auth.institutionCidNumber}/></Descriptions.Item>
+        <Descriptions.Item label="盈利属性">{institution?.p1 === '0' ? '非盈利' : institution?.p1 === '1' ? '盈利' : '—'}</Descriptions.Item>
+        <Descriptions.Item label="辖区">{scope.filter(Boolean).join(' / ') || '全国'}</Descriptions.Item>
+      </Descriptions>
+    </Spin>}
+    <section aria-label="法定代表人" style={{ marginTop: 24 }}>
+      <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
+      {representativeFailed ? <Alert type="error" message="暂无法读取法定代表人"/> :
+        <Spin spinning={representative === undefined}>
+          <RepresentativeInformation auth={auth} current={representative} photo={photo}/>
+        </Spin>}
+    </section>
+  </DirectoryCard>;
+}

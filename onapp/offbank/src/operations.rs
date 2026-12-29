@@ -285,6 +285,8 @@ pub mod settlement {
         pub seq: u64,
         pub hash: H256,
         pub items: Vec<offbank::Item>,
+        pub debits: offbank::Debits,
+        pub proofs: Vec<offbank::PaymentProof>,
         pub role: ActorRoleCode,
         pub main: AccountId32,
         pub signer: AccountId32,
@@ -308,6 +310,8 @@ pub mod settlement {
                 batch_seq: seq,
                 batch_hash: hash,
                 batch,
+                debits,
+                proofs,
                 batch_signature: signature,
             }) = xt.0.function
             else {
@@ -334,6 +338,9 @@ pub mod settlement {
             // 零本金项只核销同行手续费，不能产生划转。
             due.remove(&source);
             let expected_fee = offbank::solvency::settlement_fee(income);
+            if offbank::batch_item::debit_totals(&debits) != total.checked_sub(income).map(|amount| (amount,income)) {
+                return Err("最终结算的入金来源金额不符".into());
+            }
             let mut fee = None;
             let mut signer = None;
             let mut success = false;
@@ -384,7 +391,7 @@ pub mod settlement {
             }
             let signer = signer.filter(|_| success).ok_or("缺少最终成功和结算事件")?;
             let message = offbank::batch_item::batch_signing_hash::<runtime::Runtime>(
-                genesis, &offbank, &role, &main, seq, &hash, &batch,
+                genesis, &offbank, &role, &main, seq, &hash, &batch, offbank::batch_item::debit_hash(&debits),
             );
             if !verify(&signer, &message, signature.as_slice()) {
                 return Err("批次提交人与银行签名不符".into());
@@ -395,6 +402,8 @@ pub mod settlement {
                 seq,
                 hash,
                 items: batch.into_inner(),
+                debits,
+                proofs: proofs.into_inner(),
                 role,
                 main,
                 signer,

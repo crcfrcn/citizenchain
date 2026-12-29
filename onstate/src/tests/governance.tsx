@@ -1,8 +1,11 @@
 // 回执按请求归档，旧版单条记录也能继续核对。
-import { act } from 'react';
+import { act, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { pendingGovernanceRecords, removeGovernanceRecord, useGovernanceFlow } from '../frontend/workspace';
+import { OperationAction, OperationModal, RoleSelect, roleOption } from '../../../node/frontend/on/controls';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { NrcPublicWorkspace } from '../../nrc/frontend/workspace';
 
 vi.mock('../../nrc/frontend/node_modules/@citizenchain/onstate-platform/index.ts', () => import('../frontend/index'));
@@ -94,7 +97,7 @@ it('访客打开原提案，点击表决后才按原机构、提案、岗位和�
     const view = url.searchParams.get('view');
     const data = walletResponse(url.pathname) ?? (view === 'institutions' ? [{ cid: 'fixture' }]
       : view === 'proposals' ? { items: [{ proposalId: '7', displayId: '提案7', summary: '公开摘要' }] }
-      : view === 'proposal' ? { meta: { proposalId: '7' }, voteRoles: ['COMMITTEE_MEMBER'] }
+      : view === 'proposal' ? { meta: { proposalId: '7' }, voteRoles: ['COMMITTEE_MEMBER'], frozenCount: 3 }
       : url.pathname.endsWith('/prepare') ? { requestId: 'request-vote', signRequest: '{}' } : { txHash: 'fixture-tx' });
     return new Response(JSON.stringify({ code: 0, data }));
   });
@@ -108,7 +111,12 @@ it('访客打开原提案，点击表决后才按原机构、提案、岗位和�
     await click('查看提案 提案7');
     expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
     expect(authorize).not.toHaveBeenCalled();
+    expect(container.textContent).toContain('管理员投票状态（3 人）');
     expect(fetcher.mock.calls.every(([url]) => String(url).includes('/public?'))).toBe(true);
+    await click('查看管理员投票状态');
+    expect(document.querySelector('[role="dialog"]')?.textContent).toContain('扫描签名钱包账户码');
+    expect(fetcher.mock.calls.every(([url]) => String(url).includes('/public?'))).toBe(true);
+    await click('取消');
     await click('反对');
     expect(document.body.textContent).not.toContain('统一扫码登录');
     expect(authorize).not.toHaveBeenCalled();
@@ -317,6 +325,84 @@ it('取消回扫不提交，网络中断后仅续办浏览器保存的原请求'
     await act(async () => root.unmount());
     fetcher.mockRestore();
     scan.mockReset();
+    vi.unstubAllGlobals();
+  }
+});
+
+const operationLayout = JSON.parse(readFileSync(join(import.meta.dirname, 'layout.json'), 'utf8')).operationDialog;
+
+it.each([true, false])('标题栏操作、遮罩关闭与草稿保护（简单=%s）', async (dismissible) => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  const close = vi.fn();
+  const submit = vi.fn();
+  function Dialog() {
+    const [open, setOpen] = useState(true);
+    return <OperationModal open={open} title="测试操作" dismissible={dismissible}
+      onCancel={() => { close(); setOpen(false); }}>
+      <form id="operation-test" onSubmit={event => { event.preventDefault(); submit(); }}>
+        <input aria-label="金额" />
+        <OperationAction><button form="operation-test" type="submit">确认</button></OperationAction>
+      </form>
+    </OperationModal>;
+  }
+  const dialog = () => document.querySelector('[role="dialog"]')!;
+  const action = (label: string) => [...dialog().querySelectorAll('button')].find(button => button.textContent === label)!;
+  try {
+    await act(async () => root.render(<Dialog />));
+    const title = dialog().querySelector('[data-operation-title]')!;
+    expect([...title.parentElement!.children].map(cell => cell.textContent)).toEqual(operationLayout.header);
+    expect((title as HTMLElement).style.textAlign).toBe('center');
+    expect(dialog().querySelector('.ant-modal-footer')).toBeNull();
+    expect(dialog().querySelector('.ant-modal-body button')).toBeNull();
+    await act(async () => action('确认').click());
+    expect(submit).toHaveBeenCalledOnce();
+    const input = dialog().querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '150');
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    const overlay = dialog().closest('.ant-modal-wrap')!;
+    await act(async () => (overlay as HTMLElement).click());
+    expect(close).toHaveBeenCalledTimes(dismissible ? 1 : 0);
+    if (!dismissible) {
+      await act(async () => overlay.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', keyCode: 27, bubbles: true })));
+      expect(close).not.toHaveBeenCalled();
+      await act(async () => action('取消').click());
+      expect(dialog().querySelector('[data-operation-title]')?.textContent).toBe(operationLayout.discard);
+      await act(async () => action('继续填写').click());
+      expect(input.value).toBe('150');
+      await act(async () => action('取消').click());
+      await act(async () => action('放弃').click());
+      expect(close).toHaveBeenCalledOnce();
+    }
+  } finally {
+    await act(async () => root.unmount());
+    container.remove();
+    vi.unstubAllGlobals();
+  }
+});
+
+it('只有多岗位显示选择器，请求值与可见岗位名称分别核对', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const container = document.createElement('div');
+  const root = createRoot(container);
+  const options = [roleOption('COMMITTEE_MEMBER'), roleOption('DIRECTOR')];
+  try {
+    await act(async () => root.render(<RoleSelect label="岗位" name="role" options={[]} />));
+    expect(container.querySelector('select')).toBeNull();
+    expect(container.textContent).toContain('无可用岗位');
+    await act(async () => root.render(<RoleSelect label="岗位" name="role" options={options.slice(0, 1)} />));
+    expect(container.querySelector('select')).toBeNull();
+    expect(container.textContent).toBe('岗位：委员');
+    expect(container.querySelector('input')?.value).toBe('COMMITTEE_MEMBER');
+    await act(async () => root.render(<RoleSelect label="岗位" name="role" options={options} />));
+    expect([...container.querySelectorAll('option')].map(option => option.text)).toEqual(operationLayout.roleOptions);
+    expect(container.textContent).not.toMatch(/COMMITTEE_MEMBER|DIRECTOR/);
+  } finally {
+    await act(async () => root.unmount());
     vi.unstubAllGlobals();
   }
 });

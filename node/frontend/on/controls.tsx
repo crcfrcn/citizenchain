@@ -1,13 +1,102 @@
 import React from 'react';
-import { message, Modal, unstableSetRender } from 'antd';
-import { createContext, createElement, useContext, useEffect, useRef } from 'react';
+import { Button, message, Modal, unstableSetRender } from 'antd';
+import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { IdentityCidText } from '../client/cid';
 import constitutionFlag from '../../../assets/icons/constitution.png';
 type ArgsProps = Parameters<typeof message.open>[0];
-import type { ModalFuncProps, ThemeConfig } from 'antd';
+import type { ModalFuncProps, ModalProps, ThemeConfig } from 'antd';
 import { ApiError, AuthExpiredError } from './http';
+
+const OperationHeader = createContext<HTMLElement | null | undefined>(undefined);
+
+/** 表单自己拥有主动作与校验，弹窗只决定它在标题栏中的位置。 */
+export function OperationAction({ children, active = true }: { children: React.ReactNode; active?: boolean }) {
+  const header = useContext(OperationHeader);
+  if (!active) return null;
+  return header === undefined ? children : header ? createPortal(children, header) : null;
+}
+
+export type RoleOption = { value: string; label: string };
+const roleNames = new Map([
+  ['LR', '法定代表人'], ['PRESIDENT', '总统'], ['SYSTEM_ADINISTRATOR', '系统管理员'],
+  ['ACCOUNT_ADMINISTRATOR', '账户管理员'], ['COMMITTEE_MEMBER', '委员'], ['DIRECTOR', '董事'],
+  ['SENATOR', '参议员'], ['REPRESENTATIVE', '众议员'], ['CHIEF_JUSTICE', '首席大法官'],
+  ['JUSTICE', '大法官'], ['CONSTITUTION_GUARD', '护宪大法官'],
+  ['FEDERAL_REGISTRY_COMMISSIONER', '联邦注册局专员'], ['CITY_REGISTRY_COMMISSIONER', '市注册局专员'],
+]);
+
+export function roleOption(value: string, name?: string | null): RoleOption {
+  return { value, label: name && name !== value ? name : roleNames.get(value) ?? '岗位名称不可用' };
+}
+
+/** 单个有效岗位只读展示；岗位码只提交给操作处理器。 */
+export function RoleSelect({ label, options, value, onChange, disabled, name }: {
+  label: string; options: readonly RoleOption[]; value?: string; onChange?: (value: string) => void;
+  disabled?: boolean; name?: string;
+}) {
+  if (!options.length) return <span>{label}：无可用岗位</span>;
+  if (options.length === 1) return <span>{label}：{options[0].label}
+    {name && <input type="hidden" name={name} value={options[0].value} />}</span>;
+  return <label>{label}<select aria-label={label} name={name} required disabled={disabled}
+    value={onChange ? value ?? '' : undefined} defaultValue={onChange ? undefined : ''}
+    onChange={event => onChange?.(event.target.value)}>
+    <option value="" disabled>选择岗位</option>
+    {options.map(role => <option key={role.value} value={role.value}>{role.label}</option>)}
+  </select></label>;
+}
+
+/** 左侧取消、居中标题、右侧主动作，表单正文独立滚动。 */
+export function OperationModal({ title, open, onCancel, onOk, okText = '确认', cancelText = '取消',
+  okButtonProps, cancelButtonProps, action, dismissible = false, busy = false, guardDraft = !dismissible, draftChanged = false,
+  confirmLoading = false, styles, children, ...rest }: Omit<ModalProps,
+  'footer' | 'closable' | 'maskClosable' | 'keyboard' | 'onCancel' | 'onOk'> & {
+  onCancel: () => void; onOk?: () => void; action?: React.ReactNode;
+  dismissible?: boolean; busy?: boolean; guardDraft?: boolean; draftChanged?: boolean;
+}) {
+  const [header, setHeader] = useState<HTMLDivElement | null>(null);
+  const [discard, setDiscard] = useState(false);
+  const dirty = useRef(false);
+  const locked = busy || confirmLoading;
+  useEffect(() => {
+    if (!open) { dirty.current = false; setDiscard(false); }
+  }, [open]);
+  const close = () => { dirty.current = false; setDiscard(false); onCancel(); };
+  const cancel = () => {
+    if (locked) return;
+    if (discard) setDiscard(false);
+    else if (guardDraft && (dirty.current || draftChanged)) setDiscard(true);
+    else close();
+  };
+  return <Modal {...rest} open={open} footer={null} closable={false}
+    maskClosable={dismissible && !locked} keyboard={dismissible && !locked} onCancel={dismissible ? cancel : undefined}
+    styles={{ ...styles, content: { ...styles?.content, overflow: 'hidden' },
+      body: { maxHeight: 'calc(100dvh - 160px)', overflow: 'auto', ...styles?.body } }}
+    title={<div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr)',
+      alignItems: 'center', gap: '8px', minHeight: 32 }}>
+      <div style={{ justifySelf: 'start' }}><Button {...cancelButtonProps} autoInsertSpace={false}
+        disabled={locked || cancelButtonProps?.disabled} onClick={cancel}>{discard ? '继续填写' : cancelText}</Button></div>
+      <div data-operation-title style={{ textAlign: 'center', overflowWrap: 'anywhere' }}>{discard ? '放弃填写？' : title}</div>
+      <div style={{ justifySelf: 'end', display: 'flex', justifyContent: 'flex-end', minWidth: 0 }}>
+        {discard ? <Button danger type="primary" autoInsertSpace={false} onClick={close}>放弃</Button>
+          : <>{action ?? (onOk && <Button {...okButtonProps} type="primary" autoInsertSpace={false}
+            disabled={busy || okButtonProps?.disabled} loading={confirmLoading} onClick={onOk}>{okText}</Button>)}
+            <div ref={setHeader} /></>}
+      </div>
+    </div>}>
+    {discard && <p>已填写的内容将清除。</p>}
+    <div hidden={discard} onInputCapture={() => { dirty.current = true; }} onChangeCapture={() => { dirty.current = true; }}
+      onClickCapture={event => {
+        if (event.target instanceof Element && event.target.closest('[role="option"], .ant-select-item-option, .ant-picker-cell-inner')) {
+          dirty.current = true;
+        }
+      }}>
+      <OperationHeader.Provider value={discard ? null : header}>{children}</OperationHeader.Provider>
+    </div>
+  </Modal>;
+}
 
 // 捕获组件渲染异常并呈现可恢复的错误界面。 / Capture component rendering anomalies and present a recoverable error interface.
 

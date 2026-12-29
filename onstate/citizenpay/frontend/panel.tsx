@@ -1,11 +1,11 @@
+import { OperationModal, OperationAction, RoleSelect, roleOption } from '@citizenchain/onstate-platform/controls/modalStack';
 import { Alert, Button, Descriptions, Input, Modal, Select, Space, Skeleton, Tabs, Typography } from 'antd';
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { request } from '@citizenchain/onstate-platform/http';
 import { decodeCc58, encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
-import { PlusOutlined } from '@ant-design/icons';
 import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { SigningQr } from '@citizenchain/onstate-platform/qr/SigningQr';
 import { Receipts } from './receipts';
@@ -57,12 +57,12 @@ function AccountCode({ value }: { value: string }) {
       style={{ display: 'block', marginLeft: 'auto', width: 48, height: 48, padding: 0, border: 0, background: 'white', cursor: 'pointer' }}>
       <SigningQr value={value} size={48} />
     </button>
-    <Modal open={open} title="公民付收款码" footer={null} onCancel={() => setOpen(false)}>
+    <OperationModal open={open} title="公民付收款码" dismissible cancelText="关闭" onCancel={() => setOpen(false)}>
       <div className="citizenpay-code-modal" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 16 }}>
         <div ref={picture} style={{ width: '100%' }}>{open && <SigningQr value={value} />}</div>
         <Button type="primary" size="small" disabled={!ready} onClick={download}>下载二维码</Button>
       </div>
-    </Modal>
+    </OperationModal>
   </>;
 }
 
@@ -93,8 +93,8 @@ function AccountValue({ account, fen }: { account?: string; fen?: string }) {
   </div>;
 }
 
-export function CitizenPayPanel({ accessToken, institutionAuth, personalView, frame: Frame }: {
-  accessToken: string; institutionAuth?: AdminAuth; personalView?: PersonalView; frame?: typeof DirectoryCard;
+export function CitizenPayPanel({ accessToken, institutionAuth, personalView, frame: Frame, transfer = false, openTransfer = false, onTransferClose }: {
+  accessToken: string; institutionAuth?: AdminAuth; personalView?: PersonalView; frame?: typeof DirectoryCard; transfer?: boolean; openTransfer?: boolean; onTransferClose?: () => void;
 }) {
   const call: MerchantRequest = useCallback(<T,>(path: string, init?: RequestInit) => {
     const headers = new Headers(init?.headers);
@@ -116,6 +116,7 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView, fr
 
   if (personalView === 'receipts') return <Receipts key={accessToken} call={call} personal />;
   if (result?.token !== accessToken || !result.data) {
+    if (transfer && !openTransfer) return null;
     const status = result?.token === accessToken
       ? <Alert type="error" showIcon message={result.error} />
       : <Skeleton active paragraph={{ rows: 4 }} />;
@@ -145,16 +146,13 @@ export function CitizenPayPanel({ accessToken, institutionAuth, personalView, fr
       { key: 'qr', label: '公民付收款码', children: <AccountCode value={merchant.qr} /> },
     ]} />
     {!merchant.compatible && <Alert type="info" showIcon message="当前链尚未开放可用的公民付接口。" />}</>;
-  const out = merchant.anchor && institutionAuth
-    ? { call, merchant, auth: institutionAuth } : undefined;
-  if (Frame) {
-    // 收款详情、到账列表和出款操作共用嵌入方提供的一个底框。
-    const render = (actions?: ReactNode, dialog?: ReactNode) =>
-      <Receipts call={call} frame={Frame} title="公民付" actions={actions}>{details}{dialog}</Receipts>;
-    return out ? <OrgoutControl key={accessToken} {...out} render={render}/> : render();
+  if (transfer) {
+    return merchant.anchor && institutionAuth
+      ? <OrgoutControl key={accessToken} call={call} merchant={merchant} auth={institutionAuth} openOnMount={openTransfer} onClose={onTransferClose} />
+      : openTransfer ? <Alert type="info" message="当前机构暂不可办理公民付转账" /> : null;
   }
+  if (Frame) return <Receipts call={call} frame={Frame} title="公民付">{details}</Receipts>;
   return <section key={accessToken} aria-label="公民付" style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
-    {out && <OrgoutControl {...out}/>}
     {details}
     <Tabs className="onstate-citizenpay-tabs" items={[
       { key: 'receipts', label: '到账记录', children: <Receipts call={call} /> },
@@ -394,13 +392,14 @@ type OrgoutProposal = {
   canSign: boolean; receipt: { amount: string; fee: string; blockNumber: number } | null;
 };
 
-function OrgoutControl({ call, merchant, auth, render }: {
+function OrgoutControl({ call, merchant, auth, openOnMount, onClose }: {
   call: MerchantRequest; merchant: Context; auth: AdminAuth;
-  render?: (actions?: ReactNode, dialog?: ReactNode) => ReactNode;
+  openOnMount: boolean;
+  onClose?: () => void;
 }) {
   const key = `citizenpay:orgout:${merchant.anchor.genesisHash}:${merchant.cid}:${auth.personCid}`;
   const [attempt, setAttempt] = useState(() => savedAttempt<OrgoutAttempt>(key, false));
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(openOnMount);
   const [id, setId] = useState('');
   const [proposal, setProposal] = useState<OrgoutProposal>();
   const [role, setRole] = useState('');
@@ -487,18 +486,23 @@ function OrgoutControl({ call, merchant, auth, render }: {
     await inspect(record);
   }
 
-  const roleOptions = auth.roleCodes.filter(code => code === 'ACCOUNT_ADMINISTRATOR').map(code => ({value: code, label: '账户管理员'}));
+  const roleOptions = auth.roleCodes.filter(code => code === 'ACCOUNT_ADMINISTRATOR').map(code => roleOption(code));
+  const selectedRole = roleOptions.length === 1 ? roleOptions[0].value : roleOptions.some(item => item.value === role) ? role : '';
   if (attempt === undefined) {
     const alert = <Alert type="error" message="无法核对本机出款记录" />;
-    return render ? render(undefined, alert) : alert;
+    return alert;
   }
   const dialog = <>
-    <Modal title="机构公民付出款" open={open} footer={null} onCancel={() => setOpen(false)}>
+    <OperationModal title="机构公民付出款" open={open} busy={busy}
+      dismissible={!!attempt} onCancel={() => {
+        setId(''); setProposal(undefined); setRole(''); setRecipient(''); setAmount(''); setExpiry(''); setError('');
+        setOpen(false); onClose?.();
+      }}>
       <Space direction="vertical" style={{width: '100%'}}>
         {error && <Alert type="error" message={error} />}
         {attempt ? <>
           <Typography.Text copyable>{attempt.txHash}</Typography.Text>
-          <Button disabled={busy} onClick={() => void run(() => inspect(attempt))}>查询原交易</Button>
+          <OperationAction><Button type="primary" loading={busy} onClick={() => void run(() => inspect(attempt))}>查询原交易</Button></OperationAction>
         </> : <>
           <Space>
             <Input aria-label="出款请求编号" placeholder="提案编号" value={id} onChange={event => setId(event.target.value)} />
@@ -515,29 +519,29 @@ function OrgoutControl({ call, merchant, auth, render }: {
               {key: 'tally', label: '签署进度', children: `已签 ${proposal.signed} / 所需 ${proposal.required}`},
               ...(proposal.receipt ? [{key: 'receipt', label: '回执', children: `到账 ${money(proposal.receipt.amount)} · 执行费 ${money(proposal.receipt.fee)}`}] : []),
             ]} />
-            {proposal.state === 0 && proposal.canSign && roleOptions.length > 0 && <Button disabled={busy}
-                onClick={() => void run(() => submit({op: 'sign', proposalId: proposal.proposalId}))}>签署出款</Button>}
+            {proposal.state === 0 && proposal.canSign && roleOptions.length > 0 && <OperationAction><Button type="primary" disabled={busy}
+                onClick={() => void run(() => submit({op: 'sign', proposalId: proposal.proposalId}))}>签署出款</Button></OperationAction>}
             <Button onClick={() => setProposal(undefined)}>返回发起出款</Button>
           </>}
           {!proposal && roleOptions.length > 0 && <>
-            <Select aria-label="发起岗位" placeholder="发起岗位" value={role || undefined} options={roleOptions} onChange={setRole} />
+            <RoleSelect label="发起岗位" value={selectedRole} options={roleOptions} onChange={setRole} disabled={busy} />
             <Input aria-label="机构出款收款账户" placeholder="收款账户" value={recipient} onChange={event => setRecipient(event.target.value)} />
             <Input aria-label="机构出款金额（元）" placeholder="金额（元）" value={amount} onChange={event => setAmount(event.target.value)} />
             <Input aria-label="出款执行期限" type="datetime-local" value={expiry} onChange={event => setExpiry(event.target.value)} />
-            <Button type="primary" disabled={busy || !role} onClick={() => void run(async () => {
+            <OperationAction><Button type="primary" disabled={busy || !selectedRole} onClick={() => void run(async () => {
               const principal = principalFen(amount);
               const validUntilMs = new Date(expiry).getTime();
               if (!Number.isSafeInteger(validUntilMs) || validUntilMs <= Date.now()) throw new Error('请选择有效执行期限');
-              await submit({op: 'propose', role, recipient: payoutAccount(recipient), amount: principal, validUntilMs});
-            })}>签名发起出款</Button>
+              await submit({op: 'propose', role: selectedRole, recipient: payoutAccount(recipient), amount: principal, validUntilMs});
+            })}>签名发起出款</Button></OperationAction>
           </>}
         </>}
       </Space>
-    </Modal>
+    </OperationModal>
     {chainSignModal}
   </>;
-  const openTransfer = () => setOpen(true);
-  return render
-    ? render(<Button type="primary" icon={<PlusOutlined />} aria-label="转账" onClick={openTransfer}>转账</Button>, dialog)
-    : <><TransferTrigger onClick={openTransfer}/>{dialog}</>;
+  return <>
+    {!openOnMount && <Button autoInsertSpace={false} onClick={() => setOpen(true)}>公民付转账</Button>}
+    {dialog}
+  </>;
 }

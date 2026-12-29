@@ -669,6 +669,7 @@ mod module {
         }
         fn spawn_workers(&self, state: &AppState) {
             tokio::spawn(crate::projection::real_name_worker(state.db.clone()));
+            tokio::spawn(crate::documents::cleanup_worker(state.db.clone()));
             tokio::spawn(institutions::directory::sync());
             tokio::spawn(documents::institution::trade_name_proof_worker(state.db.clone()));
             tokio::spawn(crate::projection::entity_projection_worker(

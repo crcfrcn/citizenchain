@@ -1,3 +1,4 @@
+import { OperationModal, roleOption } from '@citizenchain/onstate-platform/controls/modalStack';
 // 注册局公民工作台，负责公民档案、身份和办理流程。
 import dayjs from 'dayjs';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
@@ -5,7 +6,7 @@ import { assertPasskey, PASSKEY_ASSERTION_HEADER } from '@citizenchain/onstate-p
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { adminHeaders, adminRequest, ApiError, request, RequestTimeoutError } from '@citizenchain/onstate-platform/http';
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
-import { Alert, Button, DatePicker, Form, Input, Modal, Select, Switch, Card, ConfigProvider, Descriptions, Popconfirm, Space, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, Button, DatePicker, Form, Input, Select, Switch, Card, ConfigProvider, Descriptions, Space, Table, Tag, Typography, Upload } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { getCidMeta, listCidCities, listCidTowns, useScope, type CidCityItem, type CidProvinceItem, type CidTownItem } from './regions';
 import { notice } from '@citizenchain/onstate-platform/controls/notice';
@@ -779,20 +780,16 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
     .join(' / ');
 
   return (
-    <Modal
+    <OperationModal
       title={<div style={{ textAlign: 'center', width: '100%' }}>编辑公民资料</div>}
       open={open}
       onCancel={onClose}
       destroyOnHidden
       width={680}
-      footer={[
-        <Button key="cancel" onClick={onClose}>
-          取消
-        </Button>,
-        <Button key="submit" type="primary" loading={submitting} onClick={() => form.submit()}>
+      action={<Button key="submit" type="primary" loading={submitting} onClick={() => form.submit()}>
           {submitting ? '保存中...' : '保存'}
-        </Button>,
-      ]}
+        </Button>}
+        busy={submitting}
     >
       <Alert
         type="info"
@@ -801,10 +798,11 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
         message="性别、出生日期、出生地一经保存即锁定,不可再改;护照号由系统在出生日期就绪时自动签发。姓名与居住市镇可修改。"
       />
       <Form form={form} layout="vertical" onFinish={onSubmit}>
-        {newArchive && roles.length !== 1 && <Form.Item label="办理岗位" name="actorRoleCode"
+        {newArchive && roles.length === 1 && <Form.Item label="办理岗位">{roleOption(roles[0].code, registryRoleLabels[roles[0].code]).label}</Form.Item>}
+        {newArchive && roles.length > 1 && <Form.Item label="办理岗位" name="actorRoleCode"
           rules={[{ required: true, message: '请选择办理岗位' }]}>
           <Select placeholder="选择居住地对应的办理岗位"
-            options={roles.map(role => ({ value: role.code, label: [registryRoleLabels[role.code] ?? role.code, role.province, role.city].filter(Boolean).join(' · ') }))}
+            options={roles.map(role => ({ value: role.code, label: [roleOption(role.code, registryRoleLabels[role.code]).label, role.province, role.city].filter(Boolean).join(' · ') }))}
             onChange={() => form.setFieldsValue({ cityCode: '', townCode: '' })}
           />
         </Form.Item>}
@@ -926,7 +924,7 @@ export function EditCitizenModal({ auth, open, citizen, onClose, onSaved }: Prop
           <Switch checkedChildren="有" unCheckedChildren="无" disabled={age !== null && age < 16} />
         </Form.Item>}
       </Form>
-    </Modal>
+    </OperationModal>
   );
 }
 
@@ -1037,17 +1035,13 @@ export function CitizenCreateModal({
 
   return (
     <>
-      <Modal
+      <OperationModal
         title={<div style={{ textAlign: 'center', width: '100%' }}>注册局占号(新增公民 / 居民)</div>}
         open={open}
         onCancel={onClose}
         destroyOnHidden
         width={560}
-        footer={[
-          <Button key="cancel" onClick={onClose}>
-            取消
-          </Button>,
-          <Button
+        action={<Button
             key="submit"
             type="primary"
             loading={submitting}
@@ -1055,8 +1049,8 @@ export function CitizenCreateModal({
             onClick={() => form.submit()}
           >
             {submitting ? '占号中...' : '发起占号'}
-          </Button>,
-        ]}
+          </Button>}
+        busy={submitting}
       >
         <Alert
           type="info"
@@ -1065,10 +1059,11 @@ export function CitizenCreateModal({
           message="先填主账户和两个副账户。三个钱包分别扫码授权后，由注册局经办人冷签上链。"
         />
         <Form form={form} layout="vertical" onFinish={onSubmit} initialValues={{ cidType: 'CTZN' }}>
+          {roles.length === 1 && <Form.Item label="办理岗位">{roleOption(roles[0].code, registryRoleLabels[roles[0].code]).label}</Form.Item>}
           {roles.length > 1 && <Form.Item name="actorRoleCode" label="办理岗位"
             rules={[{ required: true, message: '请选择办理岗位' }]}>
             <Select options={roles.map(role => ({
-              value: role.code, label: [registryRoleLabels[role.code] ?? role.code, role.province, role.city].filter(Boolean).join(' · '),
+              value: role.code, label: [roleOption(role.code, registryRoleLabels[role.code]).label, role.province, role.city].filter(Boolean).join(' · '),
             }))} />
           </Form.Item>}
 
@@ -1105,7 +1100,7 @@ export function CitizenCreateModal({
             </Form.Item>}
           </div>
         </Form>
-      </Modal>
+      </OperationModal>
       {citizenSignModal}
       {adminSignModal}
     </>
@@ -1540,6 +1535,9 @@ function CitizenDetailContent({
       notice.success(`换绑上链成功,交易哈希：${submitted.txHash}`);
       // 新钱包签名只证明控制权；显示账户必须重新读取 finalized 链上闭环。 / The new wallet signature only proves control; it shows that the account must re-read the closed loop on the finalized chain.
       await loadFinalizedBinding(true);
+      setRebindSlot(null);
+      setRebindAddress('');
+      setRebindScanOpen(false);
     } catch (err) {
       notice.error(err, '换绑钱包失败');
     } finally {
@@ -1571,14 +1569,18 @@ function CitizenDetailContent({
     }
   };
 
+  const [deleting, setDeleting] = useState<CitizenDocument>();
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const deleteDocument = async (doc: CitizenDocument) => {
+    setDeletingBusy(true);
     try {
       await deleteCitizenDocument(auth, current.cidNumber, doc.id);
       notice.success('公民资料已删除');
+      setDeleting(undefined);
       loadDocuments();
     } catch (err) {
       notice.error(err, '公民资料删除失败');
-    }
+    } finally { setDeletingBusy(false); }
   };
 
   return (
@@ -1769,15 +1771,8 @@ function CitizenDetailContent({
                     onClick={() => downloadDocument(row)}
                   />
                   {canManageArchive && (
-                    <Popconfirm
-                      title={`确认删除 "${row.fileName}"?`}
-                      okText="删除"
-                      okButtonProps={{ danger: true }}
-                      cancelText="取消"
-                      onConfirm={() => deleteDocument(row)}
-                    >
-                      <Button type="link" size="small" danger icon={<DeleteOutlined />} />
-                    </Popconfirm>
+                    <Button type="link" size="small" danger aria-label="删除公民资料" icon={<DeleteOutlined />}
+                      onClick={() => setDeleting(row)} />
                   )}
                 </Space>
               ),
@@ -1798,22 +1793,23 @@ function CitizenDetailContent({
         }}
       />
 
-      <Modal
+      {deleting && <OperationModal open title="删除公民资料" dismissible confirmLoading={deletingBusy}
+        onCancel={() => setDeleting(undefined)} onOk={() => void deleteDocument(deleting)}
+        okText="删除" okButtonProps={{ danger: true }}><p>{deleting.fileName}</p></OperationModal>}
+
+      <OperationModal
         title={rebindSlot === null ? '确认更换账户' : `确认更换${bindingLabel(rebindSlot)}`}
         open={rebindSlot !== null}
         onCancel={() => { setRebindSlot(null); setRebindAddress(''); setRebindScanOpen(false); }}
+        draftChanged={!!rebindAddress.trim()}
+        confirmLoading={rebinding}
         okText="确认更换"
         cancelText="取消"
         okButtonProps={{ disabled: rebindSlot === null || !canRebindWallet || !rebindAddress.trim() }}
         onOk={() => {
           if (rebindSlot === null) return;
           // 目标位置由所点击行固定，后续签名与提交不再允许另选位置。 / The clicked row fixes the slot for signing and submission.
-          const slot = rebindSlot;
-          const address = rebindAddress.trim();
-          setRebindSlot(null);
-          setRebindAddress('');
-          setRebindScanOpen(false);
-          void rebindWallet(slot, address);
+          void rebindWallet(rebindSlot, rebindAddress.trim());
         }}
       >
         <Typography.Paragraph>仅更换{rebindSlot === null ? '' : bindingLabel(rebindSlot)}，另外两个账户保持不变。</Typography.Paragraph>
@@ -1825,7 +1821,7 @@ function CitizenDetailContent({
           <Button icon={<ScanOutlined />} aria-label="扫描账户码" title="扫描账户码" onClick={() => setRebindScanOpen(true)} />
         </Space.Compact>
         <Typography.Paragraph>确认后由新钱包签名，并由当前管理员验证密钥、冷签提交。</Typography.Paragraph>
-      </Modal>
+      </OperationModal>
 
       {rebindSlot !== null && rebindScanOpen && <ScanAccountModal
         open
@@ -1836,12 +1832,12 @@ function CitizenDetailContent({
         }}
       />}
 
-      {walletChoice && <Modal
+      {walletChoice && <OperationModal
         title={<div style={{ textAlign: 'center' }}>选择签名钱包</div>}
         centered
         width={720}
         open
-        footer={null}
+        dismissible
         onCancel={() => setWalletChoice(null)}
         styles={{
           content: { minHeight: 300, padding: '20px 16px', maxHeight: 'calc(100dvh - 32px)', overflow: 'auto' },
@@ -1861,7 +1857,7 @@ function CitizenDetailContent({
             </Button>;
           })}
         </div>
-      </Modal>}
+      </OperationModal>}
 
       <CitizenSignatureModal
         title={prepared?.actionLabelZh ?? '公民签名确认'}

@@ -38,7 +38,7 @@ function InstitutionInfo({ auth }: { auth: AdminAuth }) {
   // 照片须同时对应当前机构与链上在任法代。
   const photo = representative && institution?.cidNumber === auth.institutionCidNumber
     && institution.legalRepresentative?.cid_number === representative.personCid ? institution : undefined;
-  return <DirectoryCard title="本机构信息">
+  return <DirectoryCard title="机构管理">
     {failed ? <Alert type="error" message="暂无法读取机构信息"/> : <Spin spinning={!institution}>
       <Descriptions bordered column={3} layout="horizontal" styles={{ content: { overflowWrap:'anywhere' } }}>
         <Descriptions.Item label="机构全称">{institution?.fullName || '—'}</Descriptions.Item>
@@ -71,16 +71,16 @@ const tabs = [
   { key: 'accounts', title: '账户管理' },
   { key: 'assignments', title: '任职管理' },
   { key: 'roles', title: '岗位管理' },
-  { key: 'info', title: '机构信息' },
+  { key: 'info', title: '机构管理' },
 ] as const;
 
 export function CourtyardWorkspace({ auth }: { auth: AdminAuth }) {
   const id = useId();
   const [active, setActive] = useState<(typeof tabs)[number]['key']>('workbench');
   const content = {
-    workbench: <Appointments auth={auth} overview/>,
+    workbench: <Appointments auth={auth} overview workbenchActions={<InstitutionCitizenPay auth={auth} transfer />}/>,
     citizenpay: <InstitutionCitizenPay auth={auth} frame={DirectoryCard}/>,
-    accounts: <AccountManageSection auth={auth} frame={DirectoryCard}/>,
+    accounts: <AccountManageSection auth={auth} frame={DirectoryCard} title="账户管理"/>,
     assignments: <Appointments auth={auth}/>,
     roles: <RolesView auth={auth} cidNumber={auth.institutionCidNumber} frame={DirectoryCard}/>,
     info: <InstitutionInfo auth={auth}/>,

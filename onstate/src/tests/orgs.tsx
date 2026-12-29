@@ -285,7 +285,10 @@ describe('治理独立页面真实DOM交互', () => {
             const selector = document.querySelector('[aria-label="选择签署岗位和人员"]')!.closest('.ant-select')!.querySelector('.ant-select-selector')!;
             await React.act(async () => selector.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
             await flush();
-            const option = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].find(element => element.title === value);
+            const [code, person] = value.split(' · ');
+            const { roleOption } = await import('../../../node/frontend/on/controls');
+            const label = roleOption(code, (options.state ?? state).roles.find(role => role.roleCode === code)?.roleName).label;
+            const option = [...document.querySelectorAll<HTMLElement>('.ant-select-item-option')].find(element => element.title === `${label} · ${person}`);
             expect(option).toBeTruthy();
             await React.act(async () => option!.click());
             await flush();
@@ -677,9 +680,9 @@ describe('治理独立页面真实DOM交互', () => {
             expect(c.button('更换法定代表人')).toBeUndefined();
             expect(document.querySelector('.ant-alert')).toBeNull();
             expect(document.body.textContent).not.toContain('签名钱包由identity');
-            const columns = [...document.querySelectorAll('.representative-details')];
+            const columns = [...document.querySelectorAll('.ant-descriptions')];
             expect(columns).toHaveLength(1);
-            expect(columns.map(column => [...column.querySelectorAll('th')].map(cell => cell.textContent))).toEqual([
+            expect(columns.map(column => [...column.querySelectorAll('.ant-descriptions-item-label')].map(cell => cell.textContent))).toEqual([
                 ['姓名', '身份CID号'],
             ]);
             expect(document.body.textContent).not.toContain('席位容量');
@@ -687,10 +690,7 @@ describe('治理独立页面真实DOM交互', () => {
             expect(document.querySelector<HTMLElement>('.representative-portrait')!.style.width).toBe('120px');
             expect(document.querySelector<HTMLElement>('.representative-portrait')!.style.height).toBe('160px');
             expect(document.body.textContent).toContain('暂无照片');
-            for (const cell of document.querySelectorAll<HTMLElement>('.representative-details th, .representative-details td')) {
-                expect(cell.style.height).toBe('40px'); expect(cell.style.lineHeight).toBe('20px');
-            }
-            for (const label of document.querySelectorAll<HTMLElement>('.representative-details th')) expect(label.style.width).toBe('120px');
+            for (const label of columns[0].querySelectorAll<HTMLElement>('.ant-descriptions-item-label')) expect(label.style.width).toBe('120px');
             await c.click('更换');
             expect(document.body.textContent).toContain('选择新的法定代表人');
             await c.click('取消');
@@ -710,8 +710,8 @@ describe('治理独立页面真实DOM交互', () => {
             expect(c.button('更换')).toBeUndefined();
             expect(c.button('发起解除')).toBeUndefined();
             expect(document.querySelector('.ant-alert')).toBeNull();
-            expect(document.querySelectorAll('.representative-details td')[0].textContent).toBe('暂无法定代表人');
-            expect(document.querySelectorAll('.representative-details td')[1].textContent).toBe('-');
+            expect(document.querySelectorAll('.ant-descriptions .ant-descriptions-item-content')[0].textContent).toBe('暂无法定代表人');
+            expect(document.querySelectorAll('.ant-descriptions .ant-descriptions-item-content')[1].textContent).toBe('-');
             expect(c.assertion).not.toHaveBeenCalled(); expect(c.submit).not.toHaveBeenCalled();
         } finally { await c.dispose(); }
     }, 15000);
@@ -754,7 +754,7 @@ describe('治理独立页面真实DOM交互', () => {
             await React.act(async () => document.querySelector<HTMLButtonElement>('.representative-portrait')!.click()); await c.flush();
             expect(document.querySelector<HTMLImageElement>('.representative-portrait img')!.src).toBe('blob:synthetic-photo');
             await React.act(async () => document.querySelector<HTMLButtonElement>('.representative-portrait')!.click()); await c.flush();
-            expect(document.querySelector('.ant-modal-title')!.textContent).toBe('法定代表人证件照');
+            expect(document.querySelector('[data-operation-title]')!.textContent).toBe('法定代表人证件照');
             expect(c.fetcher.mock.calls.filter(([url]) => String(url) === path)).toHaveLength(2);
             expect(c.assertion).not.toHaveBeenCalled(); expect(c.submit).not.toHaveBeenCalled();
         } finally { await c.dispose(); objectUrl.mockRestore(); revoke.mockRestore(); }

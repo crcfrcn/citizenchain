@@ -1492,17 +1492,20 @@ fn citizenpay_metadata_exposes_only_payments_and_controlled_payouts() {
 fn offbank_metadata_pins_offbank_and_wallet_scope() {
     use scale_info::{TypeDef, TypeInfo};
     let TypeDef::Variant(calls) = offbank::Call::<Runtime>::type_info().type_def else { panic!() };
-    let expected: [(&str, &[&str]); 10] = [
+    let expected: [(&str, &[&str]); 13] = [
         ("open", &["offbank_cid", "amount"]),
         ("deposit", &["offbank_cid", "amount"]),
         ("withdraw", &["offbank_cid", "amount", "approval"]),
         ("close", &["offbank_cid", "approval"]),
-        ("settle", &["actor_cid_number", "actor_role_code", "institution_account_id", "batch_seq", "batch_hash", "batch", "batch_signature"]),
+        ("settle", &["actor_cid_number", "actor_role_code", "institution_account_id", "batch_seq", "batch_hash", "batch", "debits", "proofs", "batch_signature"]),
         ("fee_rate", &["actor_cid_number", "actor_role_code", "institution_account_id", "new_rate_bp"]),
         ("max_fee", &["new_max"]),
         ("register_offbank", &["actor_cid_number", "actor_role_code", "peer_id", "rpc_domain", "rpc_port", "amount", "expected", "expires_at", "approvals"]),
         ("update_offbank", &["actor_cid_number", "actor_role_code", "new_domain", "new_port"]),
         ("unregister_offbank", &["actor_cid_number", "actor_role_code", "amount", "expected", "expires_at", "approvals"]),
+        ("revoke", &["offbank_cid", "registration_id", "authorization_id"]),
+        ("confirm_closing", &["agreement", "bank", "peer"]),
+        ("seal_closing", &["bank", "role", "registration", "seq"]),
     ];
     assert_eq!(calls.variants.len(), expected.len());
     for (index, (name, fields)) in expected.into_iter().enumerate() {
@@ -1520,13 +1523,18 @@ fn offbank_metadata_pins_offbank_and_wallet_scope() {
     let registered = events.variants.iter().find(|e|e.name=="OffbankRegistered").unwrap();
     assert_eq!(registered.fields.iter().map(|f|f.name.unwrap()).collect::<Vec<_>>(),
         ["cid_number","peer_id","rpc_domain","rpc_port","registrar_account_id","amount"]);
+    let revoked = events.variants.iter().find(|e|e.name=="AuthorizationRevoked").unwrap();
+    assert_eq!(revoked.fields.iter().map(|f|f.name.unwrap()).collect::<Vec<_>>(),
+        ["offbank_cid", "user", "authorization_id"]);
     let TypeDef::Composite(account) = offbank::Account::type_info().type_def else { panic!() };
     assert_eq!(account.fields.iter().map(|field| field.name.unwrap()).collect::<Vec<_>>(), ["deposit_id", "withdraw_id"]);
     let metadata = Runtime::metadata_ir();
     let pallet = metadata.pallets.iter().find(|p| p.index == 19).unwrap();
     let entries = &pallet.storage.as_ref().unwrap().entries;
     assert_eq!(entries.iter().map(|e| e.name).collect::<Vec<_>>(), [
-        "Accounts", "OffbankAccountCount", "OffbankTotalDeposits", "L2FeeRateBp",
+        "Accounts", "WalletFunds", "UsedPayments", "Mandates", "ClearingPeers", "ClosingBatches",
+        "ClosingSeals", "ManualClosing", "ClosingDebit", "OffbankAccountCount",
+        "OffbankTotalDeposits", "ReserveFunds", "ReserveCapital", "L2FeeRateBp",
         "L2FeeRateProposed", "MaxL2FeeRateBp", "LastOffbankBatchSeq",
         "OffbankNodes", "RegistrationId", "NodePeerToInstitution",
     ]);

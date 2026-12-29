@@ -148,14 +148,20 @@ impl Operator {
     }
 
     pub fn value<V: DecodeAll>(&self, at: Head, key: Vec<u8>) -> Result<Option<V>, String> {
-        self.client
-            .storage(at.hash, &StorageKey(key))
-            .map_err(|_| "最终块读取失败")?
-            .map(|raw| {
-                V::decode_all(&mut raw.0.as_slice()).map_err(|_| "清算存储编码不符".to_string())
-            })
-            .transpose()
+        finalized_value(&self.client, at, key)
     }
+}
+
+fn finalized_value<V: DecodeAll>(
+    client: &FullClient,
+    at: Head,
+    key: Vec<u8>,
+) -> Result<Option<V>, String> {
+    client
+        .storage(at.hash, &StorageKey(key))
+        .map_err(|_| "最终块读取失败")?
+        .map(|raw| V::decode_all(&mut raw.0.as_slice()).map_err(|_| "清算存储编码不符".into()))
+        .transpose()
 }
 
 pub(crate) fn initialize(
@@ -380,6 +386,9 @@ pub fn start_from_cli(
         let period = std::time::Duration::from_secs(interval.unwrap_or(300));
         let mut checked = None;
         let mut last_head = None;
+        let mut checked_exit = None;
+        let mut next_exit = std::time::Instant::now();
+        let mut retired = false;
         let mut timer = tokio::time::interval(std::time::Duration::from_secs(3));
         timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         let mut next_sync = std::time::Instant::now();
@@ -389,11 +398,25 @@ pub fn start_from_cli(
             let Ok(running) = endpoint.running.read() else {return};
             // 交接和批次提交串行。只有当前轮完成后，候选才可进入接管流程。
             let Ok(mut change)=SIGNER_CHANGE.lock() else {return};
-            let finalized=client.info().finalized_hash;
-            let registration=client.storage(finalized,&registration_key).ok().flatten()
+            let chain=client.info();
+            let finalized=chain.finalized_hash;
+            let lookup=client.storage(finalized,&registration_key);
+            let missing=matches!(&lookup,Ok(None));
+            let registration=lookup.ok().flatten()
                 .and_then(|value| <[u8;32]>::decode_all(&mut value.0.as_slice()).ok());
             let Some(registration)=registration else {
-                let _=endpoint.publish(None);
+                let previous=endpoint.funds();
+                if endpoint.publish(None).is_err() {return;}
+                let now=std::time::Instant::now();
+                if missing && !retired && (checked_exit!=Some(finalized) || now>=next_exit) {
+                    checked_exit=Some(finalized);
+                    next_exit=now+std::time::Duration::from_secs(30);
+                    let tip=Head{height:chain.finalized_number,hash:finalized};
+                    match finish_deregistration(&client,&database,&id,tip,previous.as_deref()) {
+                        Ok(done)=>retired=done,
+                        Err(error)=>log::warn!("最终注销待核对：{error}"),
+                    }
+                }
                 if let Some(old)=operator.take(){
                     if let Ok(mut key)=old.key.write(){key.take();}
                 }
@@ -411,6 +434,18 @@ pub fn start_from_cli(
                 last_head=None;
                 continue;
             };
+            checked_exit=None;
+            retired=false;
+            if !matches!(client.storage(finalized,&StorageKey(
+                entitybase::institution::closing::Jobs::hashed_key_for(&id)
+            )), Ok(None)) {
+                if endpoint.publish(None).is_err() {return;}
+                if let Some(old)=operator.take() {
+                    if let Ok(mut key)=old.key.write() {key.take();}
+                }
+                last_head=None;
+                continue;
+            }
             let store=OffbankKeystore{base:&base,genesis:client.info().genesis_hash,cid:&cid,
                 role:std::str::from_utf8(system_role).expect("系统管理员岗位码"),registration};
             let expired=change.as_ref().is_some_and(|pending|signing_now().is_none_or(|now|pending.expires<=now));
@@ -534,9 +569,11 @@ pub fn start_from_cli(
             let ledger=&service.ledger;
             let result=sync_finalized(&active,ledger,&service.sessions).and_then(|_| {
                 active.authorize(active.head())?;
-                if ledger.has_pending()? {
+                if ledger.has_pending()? || active.closing(active.head(), &active.offbank)?.is_some() {
                     submitter::settle(&active,ledger,&pool)?;
                     checked=Some(std::time::Instant::now());
+                } else if let Some(peer) = active.next_unpaired(active.head())? {
+                    submitter::register_pair(&active, &pool, &peer)?;
                 } else if !period.is_zero() && checked.is_none_or(|t:std::time::Instant|t.elapsed()>=period) {
                     check_reserve(&active,ledger,active.head())?;
                     checked=Some(std::time::Instant::now());
@@ -568,6 +605,159 @@ type Record = frame_system::EventRecord<runtime::RuntimeEvent, H256>;
 use onapp_offbank::operations::settlement::Execution;
 
 type Executions = std::collections::BTreeMap<(InstitutionCidNumber, u64), Execution>;
+
+fn deregistration_seq(
+    client: &FullClient,
+    cid: &InstitutionCidNumber,
+    at: Head,
+    records: &[Record],
+) -> Result<Option<u64>, String> {
+    if !records.iter().any(|record| matches!(&record.event,
+        runtime::RuntimeEvent::PrivateEntity(privateentity::Event::InstitutionDeregistered { cid_number })
+            if cid_number == cid))
+    {
+        return Ok(None);
+    }
+    if client
+        .storage(
+            at.hash,
+            &StorageKey(privateentity::Institutions::<runtime::Runtime>::hashed_key_for(cid)),
+        )
+        .map_err(|_| "无法核对最终机构注销")?
+        .is_some()
+        || finalized_value::<[u8; 32]>(
+            client,
+            at,
+            offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(cid),
+        )?
+        .is_some()
+        || finalized_value::<u64>(
+            client,
+            at,
+            offbank::OffbankAccountCount::<runtime::Runtime>::hashed_key_for(cid),
+        )?
+        .unwrap_or_default()
+            != 0
+        || finalized_value::<u128>(
+            client,
+            at,
+            offbank::OffbankTotalDeposits::<runtime::Runtime>::hashed_key_for(cid),
+        )?
+        .unwrap_or_default()
+            != 0
+    {
+        return Err("最终注销和清算账务状态不符".into());
+    }
+    Ok(Some(
+        finalized_value::<u64>(
+            client,
+            at,
+            offbank::LastOffbankBatchSeq::<runtime::Runtime>::hashed_key_for(cid),
+        )?
+        .unwrap_or_default(),
+    ))
+}
+
+fn finish_deregistration(
+    client: &FullClient,
+    database: &Database,
+    cid: &InstitutionCidNumber,
+    tip: Head,
+    active: Option<&rpc::OffbankRpcImpl>,
+) -> Result<bool, String> {
+    if client
+        .storage(
+            tip.hash,
+            &StorageKey(privateentity::Institutions::<runtime::Runtime>::hashed_key_for(cid)),
+        )
+        .map_err(|_| "无法核对最终机构注销")?
+        .is_some()
+    {
+        return Ok(false);
+    }
+    let genesis = client.info().genesis_hash;
+    if let Some(service) = active {
+        return clear_finalized_ledger(client, &service.ledger, tip);
+    }
+
+    // 重启或暂停后先读已存在且归属正确的账本。查到最终注销事件后才打开写连接。
+    let url = database()?;
+    if !onpsql::database_url_targets_local_host_only(&url)? {
+        return Err("仅允许本机数据库".into());
+    }
+    let store = onpsql::Store::open(&url).map_err(|_| "无法访问节点数据库")?;
+    let text = std::str::from_utf8(cid).map_err(|_| "无效银行 CID")?;
+    let pool = match store.offbank_reader(text) {
+        Ok(pool) => pool,
+        Err(reason) if reason == "未开通该主体模块或数据库归属不符" => {
+            return Ok(false);
+        }
+        Err(reason) => return Err(reason),
+    };
+    let ledger = OffbankLedger::existing(pool, cid.clone(), genesis);
+    let previous = ledger.retirement_head()?;
+    let Some((at, seq)) = find_deregistration(client, cid, previous, tip)? else {
+        return Ok(false);
+    };
+    if at != previous {
+        OffbankLedger::existing(store.offbank(text)?, cid.clone(), genesis)
+            .deregister_confirmed(previous, at, seq, closing_sealed(client, cid, at)?)?;
+    }
+    Ok(true)
+}
+
+fn clear_finalized_ledger(
+    client: &FullClient,
+    ledger: &OffbankLedger,
+    tip: Head,
+) -> Result<bool, String> {
+    let previous = ledger.head()?;
+    let Some((at, seq)) = find_deregistration(client, &ledger.offbank, previous, tip)? else {
+        return Ok(false);
+    };
+    ledger.deregister_confirmed(previous, at, seq, closing_sealed(client, &ledger.offbank, at)?)?;
+    Ok(true)
+}
+
+fn closing_sealed(client: &FullClient, cid: &InstitutionCidNumber, at: Head) -> Result<bool, String> {
+    let header = client.header(at.hash).map_err(|_|"无法核对注销区块头")?
+        .ok_or("缺少注销区块头")?;
+    let parent = Head { height: at.height.checked_sub(1).ok_or("注销高度无效")?, hash:*header.parent_hash() };
+    let cutoff = finalized_value::<u32>(client, parent,
+        offbank::ClosingSeals::<runtime::Runtime>::hashed_key_for(cid))?;
+    Ok(cutoff.is_some_and(|cutoff| cutoff <= parent.height))
+}
+
+fn find_deregistration(
+    client: &FullClient,
+    cid: &InstitutionCidNumber,
+    previous: Head,
+    tip: Head,
+) -> Result<Option<(Head, u64)>, String> {
+    if previous.height > tip.height
+        || client.hash(tip.height).map_err(|_| "无法核对最终块")? != Some(tip.hash)
+        || client.hash(previous.height).map_err(|_| "无法核对历史块")? != Some(previous.hash)
+    {
+        return Err("历史游标不属于当前最终链".into());
+    }
+    for height in (previous.height..=tip.height).rev() {
+        let hash = client
+            .hash(height)
+            .map_err(|_| "区块读取失败")?
+            .ok_or("最终块尚未就绪")?;
+        let at = Head { height, hash };
+        let records = finalized_value::<Vec<Record>>(
+            client,
+            at,
+            frame_support::storage::storage_prefix(b"System", b"Events").to_vec(),
+        )?
+        .unwrap_or_default();
+        if let Some(seq) = deregistration_seq(client, cid, at, &records)? {
+            return Ok(Some((at, seq)));
+        }
+    }
+    Ok(None)
+}
 
 /// 同一阶段的证据只读一次，不能拿同块另一笔交易的划转或成功事件补位。
 fn block_executions(
@@ -606,6 +796,67 @@ fn block_executions(
         }
     }
     Ok(checked)
+}
+
+pub(crate) struct PendingSettlement {
+    pub offbank: InstitutionCidNumber,
+    pub seq: u64,
+    pub hash: H256,
+    pub signer: AccountId32,
+    pub cross_bank: bool,
+    nonce: u32,
+}
+
+pub(crate) fn pending_settlement(raw: &[u8]) -> Result<PendingSettlement, String> {
+    use runtime::extrinsic::Proof;
+    use sp_runtime::{generic::Preamble, traits::ExtensionVariant};
+
+    let xt = runtime::UncheckedExtrinsic::decode_all(&mut &raw[..])
+        .map_err(|_| "原批次交易编码无效")?;
+    let runtime::RuntimeCall::Offbank(offbank::Call::settle {
+        actor_cid_number, batch_seq, batch_hash, batch, ..
+    }) = xt.0.function else { return Err("原交易不是清算批次".into()); };
+    let Preamble::General(ExtensionVariant::Other(pipeline)) = xt.0.preamble else {
+        return Err("原批次缺少账户认证".into());
+    };
+    let (auth, checks) = pipeline.extension;
+    let account = match auth.0 {
+        Proof::Sr25519 { account, .. }
+        | Proof::First { account, .. }
+        | Proof::Stored { account, .. } => account,
+    };
+    Ok(PendingSettlement {
+        offbank: actor_cid_number,
+        seq: batch_seq,
+        hash: batch_hash,
+        signer: AccountId32::new(account),
+        cross_bank: batch.iter().any(|item| matches!(&item.recipient_subject, offbank::Recipient::Offbank(_))),
+        nonce: checks.7.0,
+    })
+}
+
+/// 只在同次银行登记且原批次从未执行时，用最终状态证明原交易序号已经失效。
+pub(crate) fn stale_settlement(operator: &Operator, at: Head, batch: &PendingSettlement,
+    registration: H256,
+) -> Result<bool, String> {
+    use frame_system_rpc_runtime_api::AccountNonceApi;
+
+    let current = operator.value::<[u8;32]>(at,
+        offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(&batch.offbank))?;
+    let last = operator.value::<u64>(at,
+        offbank::LastOffbankBatchSeq::<runtime::Runtime>::hashed_key_for(&batch.offbank))?
+        .unwrap_or_default();
+    if current.map(H256::from) != Some(registration) || last.checked_add(1) != Some(batch.seq) {
+        return Ok(false);
+    }
+    let live = operator.client.runtime_api().account_nonce(at.hash, batch.signer.clone())
+        .map_err(|_| "无法核对最终账户序号")?;
+    let mut key = frame_support::storage::storage_prefix(b"Runtime", b"ReapedNonces").to_vec();
+    let account = batch.signer.encode();
+    key.extend(sp_io::hashing::blake2_128(&account));
+    key.extend(account);
+    let reaped = operator.value::<u32>(at, key)?.unwrap_or_default();
+    Ok(live.max(reaped) > batch.nonce)
 }
 
 fn sync_finalized(
@@ -648,6 +899,15 @@ fn sync_finalized(
                 frame_support::storage::storage_prefix(b"System", b"Events").to_vec(),
             )?
             .ok_or("缺少最终块事件")?;
+        if let Some(seq)=deregistration_seq(&operator.client,&ledger.offbank,next,&records)? {
+            *sessions.lock().map_err(|_| "银行会话不可用")?=crate::rpc::Sessions::default();
+            if *header.parent_hash()!=cursor.hash {
+                return Err("最终注销块不连续".into());
+            }
+            ledger.deregister_confirmed(cursor,next,seq,closing_sealed(&operator.client,&ledger.offbank,next)?)?;
+            cursor=next;
+            continue;
+        }
         let pending = ledger.pending_hash()?;
         let has_batch = records.iter().any(|r| {
             matches!(
@@ -663,13 +923,17 @@ fn sync_finalized(
                 .ok_or("缺少最终结算区块体")?;
             let checked = block_executions(ledger.genesis, &records, &body)?;
             if let Some(expected) = pending {
-                check_pending(expected, &body, &records, &checked)?;
+                if check_pending(expected, &body, &records, &checked)? {
+                    ledger.record_failure(next, expected)?;
+                }
             }
             checked
         } else {
             Executions::new()
         };
-        let audit = if has_batch || next == tip {
+        let sealed = operator.value::<u32>(next,
+            offbank::ClosingSeals::<runtime::Runtime>::hashed_key_for(&ledger.offbank))?.is_some();
+        let audit = if !sealed && (has_batch || next == tip) {
             Some(chain_state(operator, ledger, next)?)
         } else {
             None
@@ -748,21 +1012,21 @@ fn sync_finalized(
 #[path = "../tests/listener.rs"]
 mod listener_tests;
 
-/// 已提交且未知时只认原哈希。失败不核销、不释放、不自动重签，保留原批次待核对。
+/// 核对原交易在同一最终块内的执行结果。
 fn check_pending(
     expected: H256,
     body: &[sp_runtime::OpaqueExtrinsic],
     records: &[Record],
     proofs: &Executions,
-) -> Result<(), String> {
+) -> Result<bool, String> {
     if proofs.values().any(|p| p.transaction == expected) {
-        return Ok(());
+        return Ok(false);
     }
     let Some(index) = body
         .iter()
         .position(|xt| H256::from(sp_io::hashing::blake2_256(&xt.encode())) == expected)
     else {
-        return Ok(());
+        return Ok(false);
     };
     let mut failed = false;
     for r in records
@@ -785,8 +1049,7 @@ fn check_pending(
     if !failed {
         return Err("原结算交易没有最终结果".into());
     }
-    log::warn!("本行结算交易最终失败，保留原哈希及未核销应付");
-    Ok(())
+    Ok(true)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

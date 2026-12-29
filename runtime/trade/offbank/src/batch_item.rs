@@ -103,6 +103,29 @@ pub struct Account {
     pub withdraw_id: u64,
 }
 
+/// 对一次提款或结算实际扣减的原始入金来源。按地址升序，每个来源只出现一次。
+#[derive(
+    Encode, Decode, DecodeWithMemTracking, Clone, Debug, PartialEq, Eq, TypeInfo, MaxEncodedLen,
+)]
+pub struct Debit {
+    pub source: AccountId32,
+    pub amount: u128,
+    pub fee: u128,
+}
+
+pub const MAX_DEBITS: u32 = 128;
+pub type Debits = BoundedVec<Debit, sp_core::ConstU32<MAX_DEBITS>>;
+
+pub fn debit_totals(debits: &[Debit]) -> Option<(u128, u128)> {
+    if debits.windows(2).any(|pair| pair[0].source >= pair[1].source) {
+        return None;
+    }
+    debits.iter().try_fold((0u128, 0u128), |(amount, fee), debit| {
+        (debit.amount != 0 || debit.fee != 0).then_some(())?;
+        Some((amount.checked_add(debit.amount)?, fee.checked_add(debit.fee)?))
+    })
+}
+
 #[derive(
     Encode, Decode, DecodeWithMemTracking, Clone, Debug, PartialEq, Eq, TypeInfo, MaxEncodedLen,
 )]
@@ -113,6 +136,7 @@ pub struct Approval<Block> {
     pub expires_at: Block,
     pub actor_role_code: ActorRoleCode,
     pub signer: AccountId32,
+    pub debits: Debits,
     pub signature: OperatorProof,
 }
 
@@ -146,6 +170,24 @@ pub struct Item {
     pub fee: u128,
 }
 
+/// 用户原文及该笔付款使用的入金来源，和汇总批次一起验签。
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, PartialEq, Eq, TypeInfo, MaxEncodedLen)]
+pub struct PaymentProof {
+    pub request_id: [u8; 32],
+    pub mandate: bool,
+    pub payload: BoundedVec<u8, sp_core::ConstU32<512>>,
+    pub signature: OperatorProof,
+    pub debits: Debits,
+}
+
+pub fn proofs_hash(proofs: &[PaymentProof]) -> sp_core::H256 {
+    sp_io::hashing::blake2_256(&proofs.encode()).into()
+}
+
+pub fn authorized_hash(base: sp_core::H256, proofs: sp_core::H256) -> sp_core::H256 {
+    sp_io::hashing::blake2_256(&(base, proofs).encode()).into()
+}
+
 /// nonce 采用执行时系统账户值（外层交易已递增）。两种操作使用不同的调用编号。
 pub fn approval_hash<T: Config>(
     genesis: T::Hash,
@@ -170,6 +212,7 @@ pub fn approval_hash<T: Config>(
             a.expires_at,
             &a.actor_role_code,
             &a.signer,
+            &a.debits,
         )
             .encode(),
     )
@@ -182,6 +225,7 @@ pub fn batch_signing_hash<T: Config>(
     seq: u64,
     hash: &T::Hash,
     items: &[Item],
+    debits_hash: sp_core::H256,
 ) -> [u8; 32] {
     sp_io::hashing::blake2_256(
         &(
@@ -193,12 +237,13 @@ pub fn batch_signing_hash<T: Config>(
             seq,
             hash,
             items,
+            debits_hash,
         )
             .encode(),
     )
 }
 
-/// 按钱包、请求号排序的单行分配清单。只在银行间传递，保持 19:4 编码不变。
+/// 按钱包、请求号排序的单行分配清单，只在银行间传递。
 pub type Allocation = ([u8; 32], AccountId32, u128);
 pub type AllocationIndex = (InstitutionCidNumber, sp_core::H256);
 
@@ -212,7 +257,7 @@ pub fn allocation_hash(
     sp_io::hashing::blake2_256(&(genesis, payer, seq, recipient, rows).encode()).into()
 }
 
-/// 没有跨行项的批次继续只对汇总项取摘要。
+/// 批次编号对应的摘要绑定结算汇总与跨行分配索引。
 pub fn settlement_hash(items: &[Item], index: &[AllocationIndex]) -> sp_core::H256 {
     let bytes = if index.is_empty() {
         items.encode()
@@ -220,4 +265,9 @@ pub fn settlement_hash(items: &[Item], index: &[AllocationIndex]) -> sp_core::H2
         (items, index).encode()
     };
     sp_io::hashing::blake2_256(&bytes).into()
+}
+
+/// 签名原文同时绑定批次摘要和原入金扣减明细摘要。
+pub fn debit_hash(debits: &[Debit]) -> sp_core::H256 {
+    sp_io::hashing::blake2_256(&debits.encode()).into()
 }

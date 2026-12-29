@@ -18,10 +18,9 @@ fn retired_domain_keeps_hash_coverage_without_registration() {
     let vectors = fixture["rejected_vectors"]
         .as_array_mut()
         .expect("缺少已撤销域覆盖");
-    assert_eq!(vectors.len(), 1);
+    assert_eq!(vectors.iter().map(parse_op_tag).collect::<Vec<_>>(), [0x25,0x28]);
     for vector in vectors {
         let tag = parse_op_tag(vector);
-        assert_eq!(tag, 0x25);
         assert!(!SIGN_OP_TAGS.contains(&tag));
         let payload = hex_decode(vector["scale_payload_hex"].as_str().unwrap());
         let actual = hex_encode(&signing_message(tag, &payload));
@@ -98,14 +97,14 @@ fn sign_golden_vectors() {
                     let mut bytes = ([17u8;32],&offbank,b"CN220-CTZN2-198805200-2026".as_slice(),[161u8;32],
                         (personal as u8,recipient.as_bytes()),[178u8;32],500u128,10u128).encode();
                     bytes.extend((auth,auth[0]!=53,1896048300000u64).encode());
+                    bytes.extend(([0x55u8;32], Vec::<u8>::new(), 50_000u128, 1896134700000u64).encode());
                     bytes
                 }
                 0x29 => {
                     let cross = section == "payment_vectors";
                     ([17u8;32],&offbank,[161u8;32],if cross { &other } else { &offbank },
-                        [178u8;32],500u128,10u128,[if cross {55u8} else {54u8};32],1896048300000u64).encode()
+                        [178u8;32],500u128,10u128,[if cross {55u8} else {54u8};32],1896048300000u64,[0x55u8;32],1896134700000u64).encode()
                 }
-                0x28 => ([17u8;32],&offbank,[161u8;32],auth,1896048300000u64).encode(),
                 _ => continue,
             };
             if update { v["scale_payload_hex"] = hex_encode(&bytes).into(); }
@@ -125,7 +124,7 @@ fn sign_golden_vectors() {
     registered.sort_unstable();
     let mut frozen: Vec<_> = vectors.iter().map(parse_op_tag).collect();
     frozen.sort_unstable();
-    assert_eq!(registered.len(), 19);
+    assert_eq!(registered.len(), 18);
     assert_eq!(frozen, registered, "签名域和冻结向量必须逐项匹配");
 
     let mut updated = Vec::with_capacity(vectors.len());

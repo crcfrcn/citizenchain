@@ -218,6 +218,218 @@ pub fn fixed_institution_by_cid(cid_number: &[u8]) -> Option<FixedInstitution> {
         .find(|institution| institution.cid_number.as_bytes() == cid_number)
 }
 
+/// 注销队列使用同一个停办记录，身份及机构业务共用查询。
+pub mod closing {
+    use super::*;
+    use frame_support::{
+        Blake2_128Concat,
+        storage::types::{OptionQuery, StorageMap},
+        traits::StorageInstance,
+    };
+
+    type Cid = frame_support::BoundedVec<
+        u8,
+        frame_support::traits::ConstU32<{ genesis::core_const::CID_NUMBER_MAX_BYTES }>,
+    >;
+
+    #[derive(Clone, Copy, Encode, Decode, MaxEncodedLen)]
+    pub struct Job {
+        pub started: u32,
+    }
+
+    pub struct JobsStore;
+    impl StorageInstance for JobsStore {
+        fn pallet_prefix() -> &'static str {
+            "RuntimeInactivity"
+        }
+        const STORAGE_PREFIX: &'static str = "Closing";
+    }
+
+    pub type Jobs = StorageMap<JobsStore, Blake2_128Concat, Cid, Job, OptionQuery>;
+    pub struct DeadlinesStore;
+    impl StorageInstance for DeadlinesStore {
+        fn pallet_prefix() -> &'static str {
+            "RuntimeInactivity"
+        }
+        const STORAGE_PREFIX: &'static str = "Deadline";
+    }
+    pub type Deadlines = StorageMap<DeadlinesStore, Blake2_128Concat, Cid, u32, OptionQuery>;
+
+    pub fn contains(cid: &[u8]) -> bool {
+        Cid::try_from(cid.to_vec()).is_ok_and(Jobs::contains_key)
+    }
+
+    pub fn stopped(cid: &[u8], now: impl sp_runtime::traits::UniqueSaturatedInto<u32>) -> bool {
+        let now = now.unique_saturated_into();
+        Cid::try_from(cid.to_vec()).is_ok_and(|cid| {
+            Jobs::contains_key(&cid) || Deadlines::get(cid).is_some_and(|due| due < now)
+        })
+    }
+
+    pub fn ensure_open(
+        cid: &[u8],
+        now: impl sp_runtime::traits::UniqueSaturatedInto<u32>,
+    ) -> sp_runtime::DispatchResult {
+        frame_support::ensure!(
+            !stopped(cid, now),
+            sp_runtime::DispatchError::Other("主体已停办")
+        );
+        Ok(())
+    }
+}
+
+/// 公权和私权分别持有本模块资料，按活跃前缀逐批删除。
+#[macro_export]
+macro_rules! institution_deregistration {
+    () => {
+        impl<T: crate::pallet::Config> crate::pallet::Pallet<T> {
+            pub fn remove_person_assignments(
+                person: &crate::pallet::CidNumberOf<T>,
+            ) -> Result<bool, sp_runtime::DispatchError> {
+                use crate::pallet::*;
+                use frame_support::ensure;
+                use sp_runtime::DispatchError;
+
+                ensure!(
+                    AssignmentIndexReady::<T>::get(),
+                    DispatchError::Other("任职索引正在回填")
+                );
+                let Some((cid, role)) = PersonAssignments::<T>::iter_key_prefix(person).next()
+                else {
+                    return Ok(true);
+                };
+                let mut rows = InstitutionRoleAssignments::<T>::get(&cid, &role);
+                rows.retain(|row| row.person_cid != *person);
+                Self::put_role_assignments(&cid, &role, rows);
+                PersonAssignments::<T>::remove(person, (&cid, &role));
+                Institutions::<T>::mutate(&cid, |info| {
+                    if let Some(info) = info {
+                        if info
+                            .legal_representative
+                            .as_ref()
+                            .is_some_and(|rep| rep.person_cid == *person)
+                        {
+                            info.legal_representative = None;
+                        }
+                    }
+                });
+                Ok(false)
+            }
+
+            pub fn remove_empty_account(
+                cid: &crate::pallet::CidNumberOf<T>,
+                name: &crate::pallet::AccountNameOf<T>,
+            ) -> sp_runtime::DispatchResult {
+                use crate::pallet::*;
+                use frame_support::{ensure, traits::Currency};
+                use sp_runtime::{DispatchError, traits::Zero};
+
+                ensure!(
+                    $crate::institution::closing::contains(cid),
+                    DispatchError::Other("机构未进入注销")
+                );
+                let account = InstitutionAccounts::<T>::get(cid, name)
+                    .ok_or(DispatchError::Other("注销账户不存在"))?;
+                ensure!(
+                    T::Currency::total_balance(&account.account_id).is_zero(),
+                    DispatchError::Other("机构账户尚有余额")
+                );
+                AccountRegisteredCid::<T>::remove(&account.account_id);
+                InstitutionAccounts::<T>::remove(cid, name);
+                Ok(())
+            }
+
+            fn clear_registration(
+                cid: &crate::pallet::CidNumberOf<T>,
+                limit: u32,
+            ) -> Result<bool, sp_runtime::DispatchError> {
+                use crate::pallet::*;
+                if let Some(role) = InstitutionRoleAssignments::<T>::iter_key_prefix(cid).next() {
+                    Self::remove_role_assignments(cid, role);
+                    return Ok(false);
+                }
+                // 每步只处理一个前缀。提交后，下次从该前缀的首个存活键继续。
+                macro_rules! clear {
+                    ($table:ident) => {{
+                        let keys: sp_std::vec::Vec<_> = $table::<T>::iter_key_prefix(cid)
+                            .take(limit as usize)
+                            .collect();
+                        if !keys.is_empty() {
+                            for key in keys {
+                                $table::<T>::remove(cid, key);
+                            }
+                            return Ok(false);
+                        }
+                    }};
+                }
+                clear!(InstitutionRoles);
+                clear!(InstitutionRolePermissions);
+                clear!(UsedRoleCodes);
+                clear!(AccountOperationRequests);
+                Ok(true)
+            }
+
+            fn finish_registration(
+                cid: &crate::pallet::CidNumberOf<T>,
+                info: &crate::pallet::InstitutionInfoOf<T>,
+            ) -> sp_runtime::DispatchResult {
+                use crate::pallet::*;
+                use frame_support::ensure;
+                use sp_runtime::{DispatchError, traits::Zero};
+                use $crate::institution_name::{NameIndex, Scope, index_existing_names};
+
+                ensure!(
+                    !info.created_at.is_zero()
+                        && $crate::institution::fixed_institution_by_cid(cid).is_none()
+                        && $crate::institution::closing::contains(cid),
+                    DispatchError::Other("机构不可注销")
+                );
+                // 协议账户保留到主体删除同一块，前置步骤已逐个结清。
+                let allowed =
+                    $crate::accounts::allowed_protocol_account_kinds(info.institution_code, cid)
+                        .ok_or(DispatchError::Other("机构协议账户类型无效"))?;
+                let names: sp_std::vec::Vec<_> = InstitutionAccounts::<T>::iter_key_prefix(cid)
+                    .take(allowed.len() + 1)
+                    .collect();
+                ensure!(
+                    names.len() <= allowed.len(),
+                    DispatchError::Other("机构协议账户索引无效")
+                );
+                for name in names {
+                    ensure!(
+                        genesis::accounts::institution_protocol_kind_by_name(&name).is_some(),
+                        DispatchError::Other("自定义账户尚未清理")
+                    );
+                    Self::remove_empty_account(cid, &name)?;
+                }
+                let progress = InstitutionNameIndex::<T>::get();
+                if progress.ready
+                    || progress.cursor.is_some_and(|cursor| {
+                        Institutions::<T>::hashed_key_for(cid)
+                            <= Institutions::<T>::hashed_key_for(cursor)
+                    })
+                {
+                    let scope = Scope::for_cid(cid).map_err(DispatchError::Other)?;
+                    index_existing_names(
+                        [&info.full_name, &info.full_name_zh, &info.full_name_en],
+                        scope,
+                        |key| <Self as NameIndex>::change_name_count(key, false),
+                    );
+                }
+                NextAccountOperationId::<T>::remove(cid);
+                RegisteredParent::<T>::remove(cid);
+                InstitutionRegistrarByCid::<T>::remove(cid);
+                InstitutionGovernanceThresholds::<T>::remove(cid);
+                InstitutionRoleNonce::<T>::remove(cid);
+                AppointmentRevision::<T>::remove(cid);
+                ConfigurationRevision::<T>::remove(cid);
+                Institutions::<T>::remove(cid);
+                Ok(())
+            }
+        }
+    };
+}
+
 /// 联邦注册局的固定机构配置。 / Fixed specification of the federal registry.
 pub fn federal_registry_institution() -> FixedInstitution {
     let node = COUNTRY_ZF

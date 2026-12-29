@@ -885,8 +885,11 @@ pub(crate) mod offbank {
             "/" => "/",
             "/session" => "/session",
             nodeoffbank::health::IDENTITY_PATH => nodeoffbank::health::IDENTITY_PATH,
+            "/offbank/payment" => "/offbank/payment",
             "/offbank/batch" => "/offbank/batch",
             "/offbank/batch/lookup" => "/offbank/batch/lookup",
+            "/offbank/batch/release" => "/offbank/batch/release",
+            "/offbank/closing" => "/offbank/closing",
             _ => return Err(HttpError::NotFound),
         };
         if method=="GET" && path=="/" {
@@ -972,7 +975,7 @@ pub(crate) mod offbank {
         let count=match method {
             "offbank_queryFeeRate"|"offbank_prepareClose"=>1,
             "offbank_queryBalance"|"offbank_queryAccount"|"offbank_prepareWithdraw"|
-            "offbank_pay"|"offbank_cancel"|"offbank_receipt"=>2,
+            "offbank_pay"|"offbank_reauthorize"|"offbank_receipt"=>2,
             "offbank_challenge"|"offbank_authorize"|"offbank_charge"=>3,
             _=>return Some((json!({"jsonrpc":"2.0","id":data.get("id"),"error":{"code":-32601,"message":"未登记的方法"}}),None)),
         };

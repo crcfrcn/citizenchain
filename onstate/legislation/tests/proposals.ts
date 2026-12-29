@@ -256,3 +256,57 @@ it('已打开的立法公告详情暂时读取失败后自动恢复，到期后�
     vi.unstubAllGlobals();
   }
 });
+
+it('立法弹窗仅显示可以发起本操作的岗位名称，第二个有效岗位才显示选择', async () => {
+  const React = await import('react');
+  const { createRoot } = await import('react-dom/client');
+  const { LawEditorModal } = await import('../frontend/laws');
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  vi.stubGlobal('matchMedia', () => ({ matches: false, addListener() {}, removeListener() {},
+    addEventListener() {}, removeEventListener() {} }));
+  const element = document.createElement('div');
+  document.body.append(element);
+  const root = createRoot(element);
+  const auth = {
+    institutionCidNumber: 'fixture-institution', personCid: 'fixture-person', roleCodes: ['ROLE_A', 'ROLE_B', 'ROLE_C'],
+    accessToken: 'fixture-session',
+  } as AdminAuth;
+  const role = (roleCode: string, roleName: string, actionCode: number) => ({
+    roleCode, roleName, active: true, assignments: [{ effective: true, personCid: auth.personCid }],
+    permissions: [{ moduleTag: 'leg-yuan', actionCode, operation: 'PROPOSE' }],
+  });
+  const roles = [role('ROLE_A', '立法经办人员', 0), role('ROLE_B', '立法审议人员', 0), role('ROLE_C', '修法经办人员', 1)];
+  let multiple = false;
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => new Response(JSON.stringify({
+    code: 0, data: { cidNumber: auth.institutionCidNumber, roles: multiple ? roles : [roles[0], roles[2]] },
+  })));
+  const render = (key: string) => React.act(async () => root.render(React.createElement(LawEditorModal, {
+    key, auth, open: true, lawAction: 'enact', tier: 1, voteType: 2, onClose: vi.fn(),
+  })));
+  const dialog = () => document.querySelector('[role="dialog"]')!;
+  const confirm = () => [...dialog().querySelectorAll<HTMLButtonElement>('.ant-modal-header button')].at(-1)!;
+  try {
+    await render('single');
+    expect(dialog().querySelector('select[aria-label="发起岗位"]')).toBeNull();
+    expect(dialog().textContent).toContain('发起岗位：立法经办人员');
+    expect(confirm().disabled).toBe(false);
+    expect(dialog().querySelector('.ant-modal-footer')).toBeNull();
+    multiple = true;
+    await render('multiple');
+    const choice = dialog().querySelector<HTMLSelectElement>('select[aria-label="发起岗位"]')!;
+    expect([...choice.options].map(option => option.text)).toEqual(['选择岗位', '立法经办人员', '立法审议人员']);
+    expect(dialog().textContent).not.toMatch(/ROLE_[ABC]/);
+    expect(confirm().disabled).toBe(true);
+    await React.act(async () => {
+      choice.value = 'ROLE_B';
+      choice.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    expect(confirm().disabled).toBe(false);
+    expect(fetcher.mock.calls).toHaveLength(2);
+  } finally {
+    await React.act(async () => root.unmount());
+    fetcher.mockRestore();
+    element.remove();
+    vi.unstubAllGlobals();
+  }
+});

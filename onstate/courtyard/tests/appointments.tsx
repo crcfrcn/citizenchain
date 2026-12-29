@@ -10,7 +10,7 @@ import type { GovernanceRole } from '@citizenchain/onstate-platform/institutions
 
 const fixture = JSON.parse(readFileSync(join(import.meta.dirname, 'appointment-flow.json'), 'utf8')) as {
   navigation:string[]; roles:string[]; firstApproval:{status:string;submissions:number}; finalReceipt:{status:string;submissions:number};
-  layout:{titles:string[];inset:number;listTitle:string;roleActions:Record<string,string[]>;dialogTitles:string[];listColumns:string[];informationTitle:string;informationFields:string[];informationLayout:string;representativeFields:string[]};
+  layout:{titles:string[];inset:number;listTitle:string;roleActions:Record<string,string[]>;dialogTitles:string[];dialogActions:string[];listColumns:string[];informationTitle:string;informationFields:string[];informationLayout:string;representativeFields:string[]};
   federalRoleCatalog:{code:string;name:string;active:boolean;catalogOnly:boolean}[];
 };
 type Frame = React.ComponentType<{title:string;children:ReactNode}>;
@@ -18,7 +18,8 @@ const mocks = vi.hoisted(() => ({ call:vi.fn(), scan:vi.fn() }));
 vi.mock('@citizenchain/onstate-platform/http',()=>({adminRequest:mocks.call}));
 vi.mock('@citizenchain/onstate-platform/authentication/security',()=>({passkeySubmitHeaders:async()=>({'content-type':'application/json'})}));
 vi.mock('@citizenchain/onstate-platform/qr/useChainSign',()=>({ScanAccountModal:()=>null,useChainSign:()=>({signChain:mocks.scan,chainSignModal:null})}));
-vi.mock('@citizenchain/onstate-platform/institutions/governance',()=>({
+vi.mock('@citizenchain/onstate-platform/institutions/governance',async original=>({
+  ...await original<typeof import('@citizenchain/onstate-platform/institutions/governance')>(),
   RolesView:({frame:Frame}:{frame:Frame})=><Frame title="链上岗位"><div/></Frame>,
   AssignmentsView:()=><div>专用任免</div>,
   LegalRepresentativePhoto:()=><div/>,
@@ -34,17 +35,15 @@ vi.mock('@citizenchain/onstate-platform/institutions/governance',()=>({
 }));
 vi.mock('@citizenchain/onstate-platform/codes/identityCid',()=>({IdentityCidText:({value}:{value:string})=><span>{value}</span>}));
 vi.mock('@citizenchain/onstate-platform/accounts/AccountManageSection',()=>({
-  AccountManageSection:({frame:Frame}:{frame:Frame})=><Frame title="账户列表(0)"><div/></Frame>,
-  InstitutionCitizenPay:({frame:Frame}:{frame:Frame})=><Frame title="公民付"><div/></Frame>,
+  AccountManageSection:({frame:Frame}:{frame:Frame})=><Frame title="账户管理"><div/></Frame>,
+  InstitutionCitizenPay:({frame:Frame, transfer}:{frame?: Frame; transfer?: boolean})=>transfer ? <button>公民付转账</button> : Frame ? <Frame title="公民付"><div/></Frame> : null,
 }));
 vi.mock('antd',async original=>{
   const antd=await original<typeof import('antd')>();
   const Wrapper = ({children}: {children?:ReactNode})=><div>{children}</div>;
-  const Modal = ({open,title,children,onOk,onCancel,okText,cancelText,okButtonProps}:{
-    title:ReactNode;
-    open:boolean; children:ReactNode; onOk:()=>void; onCancel:()=>void; okText:string; cancelText:string; okButtonProps:{disabled:boolean};
-  })=>open?<section role="dialog"><header>{title}</header>{children}<button onClick={onCancel}>{cancelText}</button>
-    <button onClick={onOk} disabled={okButtonProps.disabled}>{okText}</button></section>:null;
+  const Modal = ({open,title,children,footer}:{
+    title:ReactNode; open:boolean; children:ReactNode; footer?:ReactNode;
+  })=>open?<section role="dialog"><header>{title}</header>{children}{footer}</section>:null;
   const Select = ({value,options,onChange,'aria-label':aria}:{
     value:string; options:{value:string;label:string}[];onChange:(value:string)=>void;'aria-label'?:string;
   })=><select aria-label={aria} value={value??''} onChange={event=>onChange(event.target.value)}>
@@ -177,7 +176,7 @@ it('任职管理只有一个列表，左标题右任免按钮',async()=>{
 
 it('机构信息三列左右显示名称和值，法定代表人独立显示在下方',async()=>{
   await act(async()=>root.render(<CourtyardWorkspace auth={auth}/>));
-  await click('机构信息');
+  await click('机构管理');
   const panel=host.querySelector('[role="tabpanel"]:not([hidden])')!;
   const grid=panel.querySelector('[data-columns="3"]')!;
   expect(grid.getAttribute('data-layout')).toBe(fixture.layout.informationLayout);
@@ -202,16 +201,17 @@ it('按岗位显示入口，两个弹窗的标题居中并使用不同查询入�
     expect(['总统任免职','系统设置'].filter(name=>buttons(name).length > 0)).toEqual(actions);
   }
   await click('系统设置');
-  expect(host.querySelector<HTMLElement>('[role=dialog] header div')?.style.textAlign).toBe('center');
-  expect(host.querySelector('[role=dialog] header')?.textContent).toBe(fixture.layout.dialogTitles[1]);
+  expect([...host.querySelectorAll('[role=dialog] header button')].map(button=>button.textContent)).toEqual(fixture.layout.dialogActions);
+  expect(host.querySelector<HTMLElement>('[role=dialog] [data-operation-title]')?.style.textAlign).toBe('center');
+  expect(host.querySelector('[role=dialog] [data-operation-title]')?.textContent).toBe(fixture.layout.dialogTitles[1]);
   expect(host.querySelector('[role=dialog] [aria-label="目标机构"]')).toBeNull();
   expect(mocks.call).toHaveBeenCalledWith(expect.stringContaining('/system/lookup?target='),expect.anything(),expect.anything());
   expect(host.querySelector('[role=dialog]')?.textContent).not.toContain('总统签名');
   await click('取消');
   await act(async()=>root.render(<Appointments auth={auth}/>));
   await click('总统任免职');
-  expect(host.querySelector('[role=dialog] header')?.textContent).toBe(fixture.layout.dialogTitles[0]);
-  expect(host.querySelector<HTMLElement>('[role=dialog] header div')?.style.textAlign).toBe('center');
+  expect(host.querySelector('[role=dialog] [data-operation-title]')?.textContent).toBe(fixture.layout.dialogTitles[0]);
+  expect(host.querySelector<HTMLElement>('[role=dialog] [data-operation-title]')?.style.textAlign).toBe('center');
   expect(host.querySelector('[role=dialog] [aria-label="目标机构"]')).not.toBeNull();
 });
 
@@ -337,5 +337,6 @@ it('已完成首签但取消时不创建决定',async()=>{
   mocks.scan.mockResolvedValueOnce({accountId:'wallet-a',signature:'fixture-a'});
   await click('扫码签名');
   await click('取消');
+  await click('放弃');
   expect(writes()).toHaveLength(0);
 });

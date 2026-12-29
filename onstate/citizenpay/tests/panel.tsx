@@ -50,12 +50,11 @@ it('本机构普通成员可查看收款码及到账记录', async () => {
       institutionAuth={{ institutionCidNumber: cid, roleCodes: [] } as never} />));
     expect(element.querySelector('button[aria-label="公民付收款码"]')).not.toBeNull();
     expect(element.textContent).not.toContain('查看收款码');
-    expect(element.querySelector('button[aria-label="转账"]')?.textContent).toBe('转账');
+    expect(element.textContent).not.toContain('公民付转账');
     await open('到账记录');
     expect(element.textContent).toContain('101 分');
     expect(element.textContent).toContain('结算到账');
     expect(element.textContent).toContain(encodeCc58('0x' + '77'.repeat(32)));
-    await act(async () => [...element.querySelectorAll('button')].find(b => b.getAttribute('aria-label') === '转账')!.click());
     expect(document.body.textContent).not.toContain('签名发起出款');
     expect(document.body.textContent).not.toContain('签署出款');
     await act(async () => root.render(<CitizenPayPanel key="framed" accessToken="institution-member"
@@ -63,16 +62,12 @@ it('本机构普通成员可查看收款码及到账记录', async () => {
     const frame = element.querySelector('.onstate-directory-card')!;
     expect(element.querySelectorAll('.onstate-directory-card')).toHaveLength(1);
     expect(frame.querySelector('.ant-card-head-title')?.textContent).toBe('公民付');
-    const transfer = frame.querySelector<HTMLButtonElement>('.ant-card-extra button[aria-label="转账"]')!;
-    expect(transfer.classList.contains('ant-btn-primary')).toBe(true);
-    expect(transfer.querySelector('.anticon-plus')).not.toBeNull();
+    expect(frame.querySelector('.ant-card-extra')?.textContent).not.toContain('公民付转账');
     expect(frame.querySelector('.ant-card-extra input[aria-label="查询收款记录"]')).not.toBeNull();
     const body = frame.querySelector<HTMLElement>('.ant-card-body')!;
     expect([body.style.paddingLeft, body.style.paddingRight, body.style.paddingBottom]).toEqual(['24px', '24px', '24px']);
     expect(body.querySelector('button[aria-label="公民付收款码"]')).not.toBeNull();
     expect(body.textContent).toContain('101 分');
-    await act(async () => transfer.click());
-    expect(document.body.textContent).toContain('机构公民付出款');
     expect(document.body.textContent).not.toContain('签名发起出款');
   } finally {
     await act(async () => root.unmount());
@@ -252,8 +247,8 @@ it.each(['propose', 'sign'])('机构出款 %s 按原哈希找回请求编号，�
   });
   try {
     await act(async () => root.render(<CitizenPayPanel accessToken="institution-member"
-      institutionAuth={{ institutionCidNumber: cid, accountId: signer, personCid, roleCodes: ['ACCOUNT_ADMINISTRATOR'] } as never} />));
-    await click('转账');
+      institutionAuth={{ institutionCidNumber: cid, accountId: signer, personCid, roleCodes: ['ACCOUNT_ADMINISTRATOR'] } as never} transfer />));
+    await click('公民付转账');
     await click('查询原交易');
     expect(document.body.textContent).toContain('原交易与出款请求编号尚未核对');
     expect(JSON.parse(localStorage.getItem(key)!).txHash).toBe(txHash);
@@ -325,14 +320,18 @@ it('机构末签余额不足不签名，存储失败不广播，广播失联只�
   });
   try {
     await act(async () => root.render(<CitizenPayPanel accessToken="member"
-      institutionAuth={{institutionCidNumber: cid, personCid, accountId: signer, roleCodes: ['ACCOUNT_ADMINISTRATOR']} as never} />));
-    await click('转账');
+      institutionAuth={{institutionCidNumber: cid, personCid, accountId: signer, roleCodes: ['ACCOUNT_ADMINISTRATOR']} as never} transfer />));
+    await click('公民付转账');
     const field = document.querySelector<HTMLInputElement>('[aria-label="出款请求编号"]')!;
     await act(async () => {
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, '7');
       field.dispatchEvent(new Event('input', {bubbles: true}));
     });
     await click('查询出款');
+    const dialog = field.closest('[role="dialog"]')!;
+    expect(dialog.querySelector('.ant-modal-footer')).toBeNull();
+    expect([...dialog.querySelectorAll('.ant-modal-header button')].map(button => button.textContent))
+      .toEqual(['取消', '签署出款']);
     await click('签署出款');
     expect(document.body.textContent).toContain('公民付余额不足以支付本金和执行费');
     expect(signChain).not.toHaveBeenCalled();

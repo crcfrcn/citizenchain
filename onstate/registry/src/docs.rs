@@ -1,4 +1,67 @@
 //! 注册局档案。公民证件与机构资料按各自的主体、辖区和授权规则处理。
+use std::path::Path;
+use nodeon::Db;
+use onpsql::institution::registry_projection::{self, FileKind};
+
+/// 清理提交后的文件引用。处理失败时，数据库的领取期限到期后可重试。
+pub(crate) async fn cleanup_worker(db: Db) {
+    loop {
+        let store = db.clone();
+        let result = tokio::task::spawn_blocking(move || cleanup_once(&store)).await
+            .map_err(|_| "档案清理任务异常退出".to_string())
+            .and_then(|result| result);
+        match result {
+            Ok(true) => tokio::task::yield_now().await,
+            Ok(false) => tokio::time::sleep(std::time::Duration::from_secs(5)).await,
+            Err(error) => {
+                tracing::warn!(%error, "registry file cleanup deferred");
+                tokio::time::sleep(std::time::Duration::from_secs(5)).await;
+            }
+        }
+    }
+}
+
+fn cleanup_once(db: &Db) -> Result<bool, String> {
+    let Some(file) = db.with_client(|conn| registry_projection::claim(conn))? else {
+        return Ok(false);
+    };
+    let root = match file.file_kind {
+        FileKind::Citizen => private::country_dir(&private::data_root()?, genesis::core_const::CHAIN_ID)?
+            .join("citizen-documents"),
+        FileKind::Institution => "data/documents".into(),
+    };
+    remove_archive(&root, &file.cid_number, Path::new(&file.file_path))?;
+    db.with_client(|conn| registry_projection::finish(conn, &file))?;
+    Ok(true)
+}
+
+pub(crate) fn remove_archive(root: &Path, cid: &str, path: &Path) -> Result<(), String> {
+    let directory = private::country_dir(root, cid)?;
+    if path.parent() != Some(directory.as_path()) {
+        return Err("注销附件不在所属的档案目录".into());
+    }
+    let name = path.file_name().and_then(|value| value.to_str()).ok_or("无效档案文件名")?;
+    let metadata = match std::fs::symlink_metadata(&directory) {
+        Ok(metadata) => metadata,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(error.to_string()),
+    };
+    if !metadata.is_dir() || metadata.file_type().is_symlink() {
+        return Err("档案目录必须是真实目录".into());
+    }
+    // 逐级验证根目录，拒绝父目录链接；文件句柄只接受普通文件。
+    let verified = private::Directory::open(&directory, false)?;
+    let Some(file) = verified.open_file(name)? else {
+        return Ok(());
+    };
+    drop(file);
+    match std::fs::remove_file(path) {
+        Ok(()) => Ok(()),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.to_string()),
+    }
+}
+
 pub(crate) mod handler {
     //! 公民证件资料库，保持原有接口、鉴权和文件访问行为。 / The citizen certificate database maintains the original interface, authentication and document access behavior.
     #![allow(clippy::result_large_err)]
@@ -97,9 +160,15 @@ pub(crate) mod handler {
             let city_code = city_code.to_string();
             let file_path = file_path.to_string();
             self.with_client(move |conn| {
+                use crate::citizens::admin_entry::CitizenWrites;
+                let mut tx = conn.begin().map_err(|error| error.to_string())?;
+                Db::lock_citizen_conn(&mut tx, &doc.cid_number)?;
+                if !super::registry_projection::archive_exists(&mut tx, &doc.cid_number, &province_code, Some(&city_code))? {
+                    return Err("公民档案已不存在".into());
+                }
                 let file_size = i64::try_from(doc.file_size)
                     .map_err(|_| "citizen document file size too large".to_string())?;
-                let row = conn
+                let row = tx
                     .read_one(
                         nodeon::sql::registry_documents::INSERT_CITIZEN_DOCUMENT_INSERT,
                         &[
@@ -117,6 +186,7 @@ pub(crate) mod handler {
                     )
                     .map_err(|e| format!("insert citizen document failed: {e}"))?;
                 let id: i64 = row.get(0);
+                tx.commit().map_err(|error| error.to_string())?;
                 Ok(CitizenDocument {
                     id: u64::try_from(id).unwrap_or(0),
                     ..doc
@@ -676,9 +746,15 @@ pub(crate) mod institution {
         let doc = doc.clone();
         db.with_client(move |conn| {
             let (province_code, city_code) = Db::scope_codes_from_cid(doc.cid_number.as_str());
+            use crate::citizens::admin_entry::CitizenWrites;
+            let mut tx = conn.begin().map_err(|error| error.to_string())?;
+            Db::lock_citizen_conn(&mut tx, &doc.cid_number)?;
+            if !super::registry_projection::archive_exists(&mut tx, &doc.cid_number, &province_code, None)? {
+                return Err("机构档案已不存在".into());
+            }
             let file_size = i64::try_from(doc.file_size)
                 .map_err(|_| "document file size too large".to_string())?;
-            let row = conn
+            let row = tx
                 .read_one(
                     onpsql::db::sql::documents::INSERT_DOCUMENT_INSERT,
                     &[
@@ -695,6 +771,7 @@ pub(crate) mod institution {
                 )
                 .map_err(|e| format!("insert document failed: {e}"))?;
             let id: i64 = row.get(0);
+            tx.commit().map_err(|error| error.to_string())?;
             Ok(InstitutionDocument {
                 id: u64::try_from(id).unwrap_or(0),
                 ..doc

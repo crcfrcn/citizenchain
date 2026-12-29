@@ -3389,6 +3389,9 @@ mod roles {
     struct ChainInstitutionDescription {
         code: Option<&'static str>,
         province: Option<String>,
+        category: &'static str,
+        status: &'static str,
+        profit: Option<&'static str>,
         full_name: String,
         short_name: String,
         full_name_zh: String,
@@ -3427,6 +3430,14 @@ mod roles {
             block_number: governance.block_number,
             institution: ChainInstitutionDescription {
                 code: genesis::cid::code::institution_code_text(&institution.institution_code),
+                category: if snapshot.owner == EntityPallet::Public { "公权机构" } else { "私权机构" },
+                // 已撤销的机构会从实体存储移除，此处的记录来自已核验的最终块。
+                status: "正常",
+                profit: match genesis::cid::code::profit_policy(&institution.institution_code) {
+                    Some(genesis::cid::code::ProfitPolicy::NonProfit) => Some("非盈利"),
+                    Some(genesis::cid::code::ProfitPolicy::Profit) => Some("盈利"),
+                    _ => None,
+                },
                 province,
                 full_name: String::from_utf8_lossy(&institution.full_name).into_owned(),
                 short_name: String::from_utf8_lossy(&institution.short_name).into_owned(),

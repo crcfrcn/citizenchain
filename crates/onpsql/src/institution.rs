@@ -2571,7 +2571,123 @@ pub mod government_projection {
 }
 
 
-/// 总统府任免决定的数据访问。调用方负责分库、授权和批准校验。
+/// 数据库只处理注销投影和文件清理记录，磁盘访问由档案模块负责。
+pub mod registry_projection {
+    use crate::db::{postgres_error_text, sql::projection::*};
+    use chrono::{DateTime, Utc};
+    use postgres::GenericClient;
+
+    #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+    pub enum EntityKind {
+        Citizen,
+        Public,
+        Private,
+    }
+
+    impl EntityKind {
+        fn record(self) -> &'static str {
+            match self {
+                Self::Citizen => "CITIZEN",
+                Self::Public => "PUBLIC",
+                Self::Private => "PRIVATE",
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum FileKind {
+        Citizen,
+        Institution,
+    }
+
+    impl FileKind {
+        fn as_str(self) -> &'static str {
+            match self {
+                Self::Citizen => "citizen",
+                Self::Institution => "institution",
+            }
+        }
+    }
+
+    pub struct FileCleanup {
+        pub cid_number: String,
+        pub file_kind: FileKind,
+        pub file_path: String,
+        retry_at: DateTime<Utc>,
+    }
+
+    /// 在现有投影事务中移除已确定归属的行，并持久化真实文件引用。
+    pub fn deregister(tx: &mut postgres::Transaction<'_>, cid: &str, kind: EntityKind) -> Result<(), String> {
+        let record = kind.record();
+        let provinces: Vec<String> = tx.query(DEREGISTERED_PROVINCES, &[&cid, &record])
+            .map_err(|error| postgres_error_text(&error))?
+            .into_iter().map(|row| row.get(0)).collect();
+        if provinces.is_empty() {
+            return Ok(());
+        }
+
+        let statements: &[&str] = match kind {
+            EntityKind::Citizen => &[
+                QUEUE_CLEANUP,
+                "DELETE FROM citizen WHERE cid_number=$1 AND province_code=ANY($2::text[])",
+            ],
+            EntityKind::Public => &[
+                QUEUE_ATTACHMENTS,
+                "DELETE FROM account WHERE cid_number=$1 AND province_code=ANY($2::text[])",
+                "DELETE FROM government WHERE cid_number=$1 AND province_code=ANY($2::text[])",
+            ],
+            EntityKind::Private => &[
+                QUEUE_ATTACHMENTS,
+                "DELETE FROM account WHERE cid_number=$1 AND province_code=ANY($2::text[])",
+            ],
+        };
+        for sql in statements.iter().copied().chain(std::iter::once(DEREGISTERED_AUDIT)) {
+            tx.execute(sql, &[&cid, &provinces]).map_err(|error| postgres_error_text(&error))?;
+        }
+        if kind == EntityKind::Citizen {
+            for sql in [
+                "DELETE FROM operation WHERE cid_number=$1",
+                "DELETE FROM passport WHERE cid_number=$1",
+                "DELETE FROM realname WHERE cid_number=$1",
+            ] {
+                tx.execute(sql, &[&cid]).map_err(|error| postgres_error_text(&error))?;
+            }
+        }
+        tx.execute("DELETE FROM subject WHERE cid_number=$1 AND record_kind=$2 AND province_code=ANY($3::text[])",
+            &[&cid, &record, &provinces]).map_err(|error| postgres_error_text(&error))?;
+        tx.execute("DELETE FROM identity WHERE cid_number=$1 AND record_kind=$2 AND province_code=ANY($3::text[])",
+            &[&cid, &record, &provinces]).map_err(|error| postgres_error_text(&error))?;
+        Ok(())
+    }
+
+    /// 上传持有与注销相同的 CID 锁后，再确认目标投影存在。
+    pub fn archive_exists(conn: &mut impl GenericClient, cid: &str, province: &str, city: Option<&str>) -> Result<bool, String> {
+        let row = match city {
+            Some(city) => conn.query_opt(CITIZEN_ARCHIVE_EXISTS, &[&cid, &province, &city]),
+            None => conn.query_opt(INSTITUTION_ARCHIVE_EXISTS, &[&cid, &province]),
+        };
+        row.map(|value| value.is_some()).map_err(|error| postgres_error_text(&error))
+    }
+
+    /// 领取失败时保留原任务，租期到期后可再次领取。
+    pub fn claim(conn: &mut impl GenericClient) -> Result<Option<FileCleanup>, String> {
+        conn.query_opt(CLAIM_CLEANUP, &[]).map_err(|error| postgres_error_text(&error))?
+            .map(|row| {
+                let file_kind = match row.get::<_, &str>(1) {
+                    "citizen" => FileKind::Citizen,
+                    "institution" => FileKind::Institution,
+                    _ => return Err("未知档案文件来源".into()),
+                };
+                Ok(FileCleanup { cid_number: row.get(0), file_kind, file_path: row.get(2), retry_at: row.get(3) })
+            }).transpose()
+    }
+
+    pub fn finish(conn: &mut impl GenericClient, file: &FileCleanup) -> Result<(), String> {
+        conn.execute(FINISH_CLEANUP, &[&file.file_kind.as_str(), &file.file_path, &file.retry_at])
+            .map(|_| ()).map_err(|error| postgres_error_text(&error))
+    }
+}
+
 pub mod trade_proof {
     use crate::db::sql::documents::INSERT_DOCUMENT_INSERT;
     use chrono::Utc;
@@ -2694,6 +2810,7 @@ pub mod trade_proof {
     }
 }
 
+/// 总统府任免决定的数据访问。调用方负责分库、授权和批准校验。
 pub mod appointment {
     use postgres::{GenericClient, Row};
     use serde_json::Value;
@@ -2872,7 +2989,8 @@ pub mod roles {
 /// 资金核销和经营审计在各自事务快照内使用同一负债口径。
 pub fn offbank_liability(tx: &mut postgres::Transaction) -> Result<u128, String> {
     tx.query_one("SELECT (COALESCE((SELECT SUM(available_fen+frozen_fen) FROM accounts),0)
-            + COALESCE((SELECT SUM(CASE WHEN request_state='internal' THEN fee_due ELSE total_debit END) FROM requests WHERE request_state IN ('pending','reserved','internal')),0))::text",&[])
+            + COALESCE((SELECT SUM(CASE WHEN request_state='internal' THEN fee_due ELSE total_debit END) FROM requests WHERE request_state IN ('pending','reserved','internal')),0)
+            - COALESCE((SELECT SUM(total_debit) FROM requests WHERE request_state='received'),0))::text",&[])
             .map_err(|e| crate::postgres_error_text(&e))?.get::<_,String>(0).parse().map_err(|_|"负债总额越界".into())
 }
 
@@ -2943,11 +3061,14 @@ pub fn offbank_report(store:&Store,cid:&str,genesis:[u8;32],hash:&[u8],seq:u64,a
                 let frozen=value(row.get(2))?;
                 let outstanding=tx.query_one("SELECT
                     COALESCE(sum(total_debit) FILTER (WHERE request_state IN ('pending','reserved')),0)::text,
-                    COALESCE(sum(fee_due) FILTER (WHERE request_state='internal'),0)::text
+                    COALESCE(sum(fee_due) FILTER (WHERE request_state='internal'),0)::text,
+                    COALESCE(sum(total_debit) FILTER (WHERE request_state='received'),0)::text
                     FROM requests",&[]).map_err(|_|"读取未结请求失败")?;
                 let pending=value(outstanding.get(0))?;
                 let income=value(outstanding.get(1))?;
+                let receivable=value(outstanding.get(2))?;
                 let detail=[available,frozen,pending,income].into_iter().try_fold(0u128,u128::checked_add)
+                    .and_then(|liability| liability.checked_sub(receivable))
                     .ok_or("合计负债越界")?;
                 let liability=offbank_liability(&mut tx)?;
                 let ledger_seq:String=checkpoint.get(4);
@@ -2959,6 +3080,7 @@ pub fn offbank_report(store:&Store,cid:&str,genesis:[u8;32],hash:&[u8],seq:u64,a
                 rows.push(vec!["冻结合计（分）".into(),"—".into(),row.get(2)]);
                 rows.push(vec!["待交付及预留（分）".into(),"—".into(),pending.to_string()]);
                 rows.push(vec!["同行未核销手续费（分）".into(),"—".into(),income.to_string()]);
+                rows.push(vec!["跨行未核销应收（分）".into(),"—".into(),receivable.to_string()]);
                 vec!["核对项目","链上","本行账本"]
             }
             _=>return Err("报表类型错误".into())

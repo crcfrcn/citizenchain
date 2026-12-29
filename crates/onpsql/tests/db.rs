@@ -121,9 +121,10 @@ fn module_table_golden() {
         let actual = names(app);
         assert_eq!(actual.len(), 22);
         assert!(actual.contains(&"signing") && actual.contains(&"credential"));
-        assert!(!actual.contains(&"passport") && !actual.contains(&"payreceipt"));
+        assert!(!actual.contains(&"passport") && !actual.contains(&"payreceipt") && !actual.contains(&"filecleanup"));
     }
-    assert_eq!(names(Registry).len(), 31);
+    assert_eq!(names(Registry).len(), 32);
+    assert!(names(Registry).contains(&"filecleanup"));
     assert!(names(Registry).contains(&"tradeproof"));
     assert!(!names(Private).contains(&"tradeproof"));
     let mut expected = names(Public);
@@ -297,7 +298,7 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
             conn.batch_execute("BEGIN READ ONLY").map_err(|e| e.to_string())?;
             Db::init_current_schema(conn)?;
             conn.batch_execute("ROLLBACK").map_err(|e| e.to_string())?;
-            assert_eq!(Db::inspect_schema(conn)?.get::<_,String>(0), "fixture:4");
+            assert_eq!(Db::inspect_schema(conn)?.get::<_,String>(0), "fixture:5");
             // 直接核对PostgreSQL目录，覆盖逻辑表、列、显式索引和全部省分区。 / Check the PostgreSQL directory directly, covering logical tables, columns, explicit indexes and all provincial partitions.
             let counts = conn.query_one(
                 "SELECT
@@ -308,7 +309,7 @@ fn current_schema_is_exact_and_reopens_without_schema_writes() {
             (SELECT count(*) FROM pg_class c WHERE c.relnamespace=current_schema()::regnamespace AND c.relispartition AND c.relkind='r')",
                 &[],
             ).map_err(|e| e.to_string())?;
-            for (index,expected) in [34_i64,254,52,7,301].into_iter().enumerate() {
+            for (index,expected) in [35_i64,258,53,7,301].into_iter().enumerate() {
                 assert_eq!(counts.get::<_,i64>(index),expected);
             }
             for table in ["admin","member","replay","request","nonce","private"] {
@@ -343,7 +344,7 @@ fn old_photo_address_is_converted_atomically_without_changing_contents() {
             }
             let registry_schema = matches!(module, None | Some(Application::Registry));
             if registry_schema {
-                conn.batch_execute("DROP TABLE tradeproof").map_err(|error| error.to_string())?;
+                conn.batch_execute("DROP TABLE tradeproof, filecleanup").map_err(|error| error.to_string())?;
             }
             let stamp = format!("{}:1", module.map_or("fixture", |app| app.module()));
             let comment: String = conn.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)", &[&stamp])
@@ -351,7 +352,7 @@ fn old_photo_address_is_converted_atomically_without_changing_contents() {
             conn.batch_execute(&comment).map_err(|e| e.to_string())?;
             Db::init_module(conn, module)?;
             Db::init_module(conn, module)?;
-            assert!(Db::ready_at(conn, module, if registry_schema { 4 } else { 2 })?);
+            assert!(Db::ready_at(conn, module, if registry_schema { 5 } else { 2 })?);
             let rows = conn.query("SELECT file_path,file_data FROM photo ORDER BY file_path", &[]).map_err(|e| e.to_string())?;
             assert_eq!(rows.len(), 2);
             for (row, path) in rows.iter().zip([new, current]) {
@@ -370,7 +371,7 @@ fn trade_name_proof_upgrade_preserves_existing_registry_archives() {
     let sandbox = schema_fixture(false);
     sandbox.db.with_client(|conn| {
         Db::init_module(conn, Some(Registry))?;
-        conn.batch_execute("DROP TABLE tradeproof").map_err(|e| e.to_string())?;
+        conn.batch_execute("DROP TABLE tradeproof, filecleanup").map_err(|e| e.to_string())?;
         let stamp: String = conn.query_one(
             "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'registry:2')", &[],
         ).map_err(|e| e.to_string())?.get(0);
@@ -379,8 +380,8 @@ fn trade_name_proof_upgrade_preserves_existing_registry_archives() {
         conn.execute("INSERT INTO photo(file_path,file_name,mime_type,file_data,uploader_account)
             VALUES('fixture','fixture.png','image/png',$1,'fixture')", &[&bytes]).map_err(|e| e.to_string())?;
         Db::init_module(conn, Some(Registry))?;
-        assert!(Db::ready_at(conn, Some(Registry), 4)?);
-        conn.batch_execute("ALTER TABLE tradeproof ADD COLUMN reviewed_at TIMESTAMPTZ")
+        assert!(Db::ready_at(conn, Some(Registry), 5)?);
+        conn.batch_execute("DROP TABLE filecleanup; ALTER TABLE tradeproof ADD COLUMN reviewed_at TIMESTAMPTZ")
             .map_err(|e| e.to_string())?;
         let stamp: String = conn.query_one(
             "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'registry:3')", &[],
@@ -391,7 +392,7 @@ fn trade_name_proof_upgrade_preserves_existing_registry_archives() {
             VALUES('proof','registry','officer','商号',$1,$1,'fixture.pdf',$2,'institution','institution',now())",
             &[&&[0u8; 32][..], &bytes]).map_err(|e| e.to_string())?;
         Db::init_module(conn, Some(Registry))?;
-        assert!(Db::ready_at(conn, Some(Registry), 4)?);
+        assert!(Db::ready_at(conn, Some(Registry), 5)?);
         let archived: Vec<u8> = conn.query_one("SELECT file_data FROM tradeproof WHERE institution_cid='institution'", &[])
             .map_err(|e| e.to_string())?.get(0);
         assert_eq!(archived, bytes);
@@ -625,4 +626,58 @@ fn business_capacity_leaves_real_health_connections_and_recovers_child_slot() {
     drop(cluster);
     thread::sleep(Duration::from_secs(1));
     assert!(store.check_health().is_err());
+}
+
+#[test]
+#[ignore = "需要独占的 PostgreSQL 测试库"]
+fn registry_cleanup_schema_upgrade_and_audit_scope() {
+    use crate::institution::{Application::Registry, registry_projection::{self, EntityKind}};
+    let sandbox = schema_fixture(false);
+    sandbox.db.with_client(|conn| {
+        Db::init_module(conn, Some(Registry))?;
+        conn.batch_execute("DROP TABLE filecleanup;
+            INSERT INTO identity(cid_number,record_kind,province_code) VALUES('fixture','PUBLIC','GD');
+            INSERT INTO subject(cid_number,record_kind,province_code,created_at,updated_at)
+                VALUES('fixture','PUBLIC','GD',now(),now());
+            INSERT INTO attachment(cid_number,province_code,file_name,doc_type,file_path,uploader_account,uploaded_at) VALUES
+                ('fixture','GD','attachment','other','fixture-file','0x' || repeat('ab',32),now()),
+                ('fixture','GD','proof','other','registry-db:trade-name:fixture','0x' || repeat('ab',32),now());
+            INSERT INTO audit(province_code,action_kind,target_cid,detail_json) VALUES
+                ('GD','fixture','fixture','{}'),('GZ','fixture','fixture','{}'),('GD','fixture','other','{}')")
+            .map_err(|error| postgres_error_text(&error))?;
+        let old: String = conn.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'registry:4')", &[])
+            .map_err(|error| postgres_error_text(&error))?.get(0);
+        conn.batch_execute(&old).map_err(|error| postgres_error_text(&error))?;
+        Db::init_module(conn, Some(Registry))?;
+        assert!(Db::ready_at(conn, Some(Registry), 5)?);
+        assert!(registry_projection::archive_exists(conn, "fixture", "GD", None)?);
+        let mut tx = conn.transaction().map_err(|error| postgres_error_text(&error))?;
+        registry_projection::deregister(&mut tx, "fixture", EntityKind::Public)?;
+        assert!(registry_projection::claim(&mut tx)?.is_some());
+        tx.rollback().map_err(|error| postgres_error_text(&error))?;
+        assert!(registry_projection::archive_exists(conn, "fixture", "GD", None)?);
+        assert!(registry_projection::claim(conn)?.is_none());
+        let mut tx = conn.transaction().map_err(|error| postgres_error_text(&error))?;
+        registry_projection::deregister(&mut tx, "fixture", EntityKind::Private)?;
+        assert_eq!(tx.query_one("SELECT count(*) FROM audit", &[]).unwrap().get::<_, i64>(0), 3);
+        registry_projection::deregister(&mut tx, "fixture", EntityKind::Public)?;
+        tx.commit().map_err(|error| postgres_error_text(&error))?;
+        let audits = conn.query("SELECT province_code,target_cid FROM audit ORDER BY province_code", &[]).unwrap();
+        let keys: Vec<(String, String)> = audits.iter().map(|row| (row.get(0),row.get(1))).collect();
+        assert_eq!(keys, [("GD".into(),"other".into()),("GZ".into(),"fixture".into())]);
+        assert!(!registry_projection::archive_exists(conn, "fixture", "GD", None)?);
+        let first = registry_projection::claim(conn)?.unwrap();
+        assert_eq!(first.file_path, "fixture-file");
+        assert!(registry_projection::claim(conn)?.is_none());
+        conn.execute("UPDATE filecleanup SET retry_at=now() WHERE file_path=$1", &[&first.file_path])
+            .map_err(|error| postgres_error_text(&error))?;
+        let resumed = registry_projection::claim(conn)?.unwrap();
+        registry_projection::finish(conn, &first)?;
+        assert_eq!(conn.query_one("SELECT count(*) FROM filecleanup", &[]).unwrap().get::<_, i64>(0), 1);
+        registry_projection::finish(conn, &resumed)?;
+        assert_eq!(conn.query_one("SELECT count(*) FROM filecleanup", &[]).unwrap().get::<_, i64>(0), 0);
+        conn.batch_execute("BEGIN READ ONLY").map_err(|error| postgres_error_text(&error))?;
+        Db::init_module(conn, Some(Registry))?;
+        conn.batch_execute("ROLLBACK").map_err(|error| error.to_string())
+    }).unwrap();
 }

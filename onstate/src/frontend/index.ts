@@ -59,7 +59,7 @@ export * from '../../../node/frontend/on/signing';
 
 export {
   WorkspaceTabs, institutionGovernanceTabs, GovernanceOperationForm, GovernanceTransactionDialog, GovernanceCitizenPay,
-  useGovernancePublicRead, type PublicInstitution, type PublicInstitutionDetail, type PublicInstitutionRoster, type PublicProposal, type GovernanceOperation, type GovernanceTransaction,
+  useGovernancePublicRead, type PublicInstitution, type PublicInstitutionDetail, type PublicInstitutionRoster, type PublicProposal, type InstitutionProposalVotes, type GovernanceOperation, type GovernanceTransaction,
   governanceField, governanceWasm, useGovernanceFlow, useGrandpaApprovals, type GovernanceOptions,
 } from './workspace';
 export type { HistoricalBallotInput } from '../../../node/frontend/on/login';

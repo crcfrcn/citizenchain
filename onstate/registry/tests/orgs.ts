@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER } from '@citizenchain/onstate-platform/testing';
@@ -43,7 +43,7 @@ describe('机构信息通用字段与法代分离', () => {
       createdAt: '2026-01-01T00:00:00Z', parentCidNumber: 'fixture-parent', ...patch,
     }, accounts: [], creatorFamilyName: '合成', creatorGivenName: '管理员', creatorInstitutionCode: 'CITY_REGISTRY',
   });
-  const common = ['身份CID号', '主体状态', '机构全称', '机构简称', '机构类型', '创建时间', '行政区', '盈利属性', '中文全称', '中文简称', '英文全称', '英文简称', '创建用户'];
+  const common = ['机构全称', '机构简称', '机构码', '中文全称', '中文简称', '机构类别', '英文全称', '英文简称', '主体状态', '身份CID号', '盈利属性', '辖区', '创建时间', '创建用户'];
 
   browserTest('各类机构保持相同前列，专属字段追加且信息表没有法代资料', async () => {
     vi.resetModules();
@@ -76,7 +76,7 @@ describe('机构信息通用字段与法代分离', () => {
           expect(columns[0].querySelectorAll('tr')[0].querySelectorAll('th')).toHaveLength(3);
           expect(dom.window.document.body.textContent).not.toContain('法定代表人');
           expect(dom.window.document.body.textContent).not.toContain('证件照');
-          expect(dom.window.document.body.textContent).toContain('贵州省／绥阳市／合成镇');
+          expect(dom.window.document.body.textContent).toContain('贵州省 / 绥阳市 / 合成镇');
         } finally { dom.window.close(); }
       }
       const html = renderToStaticMarkup(React.createElement(InstitutionInfoTable, { detail: detail({ shortName: null }) as never, showParent: true, parentName: '合成父机构' }));
@@ -318,8 +318,8 @@ describe('机构详情非管理员治理入口', () => {
       const official = renderDetail(React.createElement(GovDetailPage, { auth, cidNumber: detail.institution.cidNumber, canWrite: true, initialActiveKey: 'governance' }));
       const privatePage = renderDetail(React.createElement(PrivateDetailLayout, { auth, detail: { ...detail, institution: { ...detail.institution, category: 'PRIVATE_INSTITUTION' } } as never, canWrite: true, loading: false, onReload: () => {} }));
       for (const html of [official, privatePage]) {
-        for (const label of ['岗位管理', '任职管理', '机构治理', '账户列表']) expect(html).toContain(label);
-        expect(html).toMatch(/>账户列表<.*>公民付<.*>资料库</s);
+        for (const label of ['岗位管理', '任职管理', '机构治理', '账户管理']) expect(html).toContain(label);
+        expect(html).toMatch(/>账户管理<.*>公民付<.*>资料库</s);
         expect(html).not.toContain('岗位操作');
         expect(html).not.toContain('岗位权限集合');
         expect(html).not.toContain('提案发起岗位码');
@@ -419,25 +419,113 @@ describe('机构治理只使用本机构当前岗位', () => {
 
 describe('注册局机构浏览与读取失败', () => {
   const browserTest = process.env.ONSTATE_TEST_DOM ? it : it.skip;
-  async function browser(stubCitizens = false) {
+  async function browser(stubCitizens = false, setupMocks?: () => () => void) {
+    let disposal: Promise<void> | undefined;
+    let cleanup = async () => {};
+    // finally 和超时钩子共享同一次清理，下一用例等该清理结束。
+    const dispose = () => disposal ??= Promise.resolve().then(() => cleanup());
+    const assertOpen = () => {
+      if (disposal) throw new Error('机构浏览器夹具已销毁');
+    };
+    onTestFinished(dispose);
     vi.resetModules();
     const { createRequire } = await import('node:module');
     const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
+    assertOpen();
     const dom = new JSDOM('<div id="registry-root"></div>', { url: 'https://onstate.example.invalid/', pretendToBeVisual: true });
-    const computed = dom.window.getComputedStyle.bind(dom.window); dom.window.getComputedStyle = (element: Element) => computed(element);
-    dom.window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} });
-    for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame']) vi.stubGlobal(name, dom.window[name]);
+    const document: Document = dom.window.document;
+    const window: Window & typeof globalThis = dom.window;
+    let unmount: (() => Promise<void>) | undefined;
+    const restores: Array<() => void> = [];
+    cleanup = async () => {
+      try { await unmount?.(); }
+      finally {
+        for (const restore of restores.reverse()) restore();
+        vi.doUnmock('../frontend/orgs');
+        if (stubCitizens) vi.doUnmock('../frontend/citizens');
+        vi.unstubAllGlobals();
+        dom.window.close();
+        vi.resetModules();
+      }
+    };
+    const track = <T extends { mockRestore(): void }>(spy: T) => {
+      restores.push(() => spy.mockRestore());
+      return spy;
+    };
+    const mockFetch = () => {
+      assertOpen();
+      return track(vi.spyOn(globalThis, 'fetch'));
+    };
+    if (setupMocks) restores.push(setupMocks());
+    const computed = window.getComputedStyle.bind(window);
+    window.getComputedStyle = (element: Element) => computed(element);
+    window.matchMedia = () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} } as unknown as MediaQueryList);
+    for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'Element', 'ShadowRoot', 'SVGElement','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame'] as const) vi.stubGlobal(name, window[name]);
+    vi.stubGlobal('getComputedStyle', window.getComputedStyle);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
-    const React = await import('react'); const { createRoot } = await import('react-dom/client');
+    const React = await import('react');
+    const { createRoot } = await import('react-dom/client');
+    assertOpen();
     const root = createRoot(document.getElementById('registry-root')!);
-    vi.doMock('../frontend/orgs', async original => ({ ...await original<typeof import('../frontend/orgs')>(), GovDetailPage: ({ cidNumber, onBack }: { cidNumber: string; onBack?: () => void }) => React.createElement('article', { 'data-cid': cidNumber }, '机构详情', onBack && React.createElement('button', { onClick: onBack }, '返回目录')) }));
+    unmount = async () => { await React.act(async () => root.unmount()); };
+    vi.doMock('../frontend/orgs', async original => ({
+      ...await original<typeof import('../frontend/orgs')>(),
+      GovDetailPage: ({ cidNumber, onBack }: { cidNumber: string; onBack?: () => void }) =>
+        React.createElement('article', { 'data-cid': cidNumber }, '机构详情', onBack && React.createElement('button', { onClick: onBack }, '返回目录')),
+    }));
     if (stubCitizens) vi.doMock('../frontend/citizens', () => ({ CitizensView: () => React.createElement('div', { 'data-page': 'citizens' }) }));
     const { RegistryView } = await import('../frontend/workspace');
+    assertOpen();
     const auth = { ...regIdentity, accountId: regAccount(8), accessToken: 'registry-read', institutionCidNumber: 'ZS001-FRG07-249474503-2026', institutionCode: 'FRG', adminLevel: 'NATIONAL', scopeProvinceName: '贵州省' } as never;
-    const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 30)); });
-    const click = async (label: string) => { await React.act(async () => [...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === label)!.click()); await flush(); };
-    return { React, root, RegistryView, auth, flush, click, dispose: async () => { await React.act(async () => root.unmount()); vi.doUnmock('../frontend/orgs'); if (stubCitizens) vi.doUnmock('../frontend/citizens'); dom.window.close(); vi.unstubAllGlobals(); vi.resetModules(); } };
+    const act = async (action: () => unknown) => {
+      assertOpen();
+      await React.act(async () => { await action(); });
+      assertOpen();
+    };
+    const flush = () => act(() => {});
+    const wait = <T>(assertion: () => T) => vi.waitFor(async () => {
+      await flush();
+      return assertion();
+    });
+    const click = async (label: string) => {
+      const button = await wait(() => {
+        const item = [...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === label);
+        expect(item, label).toBeDefined();
+        return item!;
+      });
+      await act(() => button.click());
+    };
+    return { React, window, document, root, RegistryView, auth, act, flush, wait, click, track, mockFetch, dispose };
   }
+
+  browserTest('受控超时后的迟到清理保留下一夹具的根节点和 matchMedia', async () => {
+    const previous = await browser();
+    let release!: () => void;
+    const late = new Promise<void>(resolve => { release = resolve; }).finally(previous.dispose);
+    try {
+      const deadline = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('受控超时')), 25);
+      });
+      await expect(Promise.race([late, deadline])).rejects.toThrow('受控超时');
+      const cleanup = previous.dispose();
+      expect(previous.dispose()).toBe(cleanup);
+      await cleanup;
+      const current = await browser();
+      try {
+        release();
+        await late;
+        expect(globalThis.document).toBe(current.document);
+        expect(globalThis.window.matchMedia('(min-width: 768px)').matches).toBe(false);
+        const container = current.document.getElementById('registry-root');
+        await current.act(() => current.root.render(current.React.createElement('p', null, '当前用例')));
+        expect(container?.textContent).toBe('当前用例');
+      } finally { await current.dispose(); }
+    } finally {
+      release();
+      await late;
+      await previous.dispose();
+    }
+  });
   browserTest('八种机构列表共用 460 px 搜索框及新增按钮', async () => {
     const c = await browser();
     const pages = await import('../frontend/orgs');
@@ -456,8 +544,8 @@ describe('注册局机构浏览与读取失败', () => {
       ['/api/onstate/registry/private/association', '注册协会机构列表', c.React.createElement(pages.AssociationPage, privateProps)],
     ] as const;
     const calls: URL[] = [];
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
-      calls.push(new URL(String(input), document.location.origin));
+    const fetcher = c.mockFetch().mockImplementation(async input => {
+      calls.push(new URL(String(input), c.document.location.origin));
       const row = {
         cidNumber: 'GZ018-SFGQ1-100000001-2026',
         shortName: '测试机构',
@@ -473,18 +561,18 @@ describe('注册局机构浏览与读取失败', () => {
     });
     const keyword = 'gZ018sfGq10000000012026';
     const fill = async (input: HTMLInputElement, value: string) => {
-      await c.React.act(async () => {
+      await c.act(async () => {
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
-        input.dispatchEvent(new window.Event('input', { bubbles: true }));
+        input.dispatchEvent(new c.window.Event('input', { bubbles: true }));
       });
     };
-    const added = () => [...document.querySelectorAll<HTMLButtonElement>('button')]
+    const added = () => [...c.document.querySelectorAll<HTMLButtonElement>('button')]
       .find(button => button.textContent?.replace(/s/g, '') === '新增');
     try {
       for (const [path, title, view] of views) {
-        await c.React.act(async () => c.root.render(view));
+        await c.act(async () => c.root.render(view));
         await c.flush();
-        const search = document.querySelector<HTMLElement>('.ant-input-search')!;
+        const search = c.document.querySelector<HTMLElement>('.ant-input-search')!;
         const input = search.querySelector<HTMLInputElement>('input[aria-label="查询机构"]')!;
         expect(search.style.width).toBe('460px');
         expect(search.style.maxWidth).toContain('65vw');
@@ -498,36 +586,35 @@ describe('注册局机构浏览与读取失败', () => {
         const request = calls.filter(url => url.pathname === path).at(-1);
         expect(request?.searchParams.get('pageSize')).toBe('10');
         expect(request?.searchParams.has('q')).toBe(false);
-        const headers = [...document.querySelectorAll('thead th')];
+        const headers = [...c.document.querySelectorAll('thead th')];
         const registrar = headers.findIndex(header => header.textContent === '注册局');
         expect(registrar).toBeGreaterThanOrEqual(0);
-        const rows = document.querySelectorAll<HTMLTableRowElement>('tbody tr[data-row-key]');
+        const rows = c.document.querySelectorAll<HTMLTableRowElement>('tbody tr[data-row-key]');
         expect(rows).toHaveLength(1);
         expect(rows[0].cells[registrar]?.textContent).toBe('归属局简称');
         await fill(input, keyword);
-        await c.React.act(async () => search.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
+        await c.act(async () => search.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
         await c.flush();
         expect(calls.at(-1)?.pathname).toBe(path);
         expect(calls.at(-1)?.searchParams.get('q')).toBe(keyword);
-        await c.React.act(async () => search.querySelector<HTMLElement>('.ant-input-clear-icon')!.click());
+        await c.act(async () => search.querySelector<HTMLElement>('.ant-input-clear-icon')!.click());
         await c.flush();
         expect(input.value).toBe('');
         expect(calls.at(-1)?.pathname).toBe(path);
         expect(calls.at(-1)?.searchParams.get('q') ?? '').toBe('');
       }
-      await c.React.act(async () => c.root.render(c.React.createElement(pages.SolePage, { ...privateProps, canWrite: false })));
+      await c.act(async () => c.root.render(c.React.createElement(pages.SolePage, { ...privateProps, canWrite: false })));
       await c.flush();
       expect(added()).toBeUndefined();
-      const input = document.querySelector<HTMLInputElement>('input[aria-label="查询机构"]')!;
+      const input = c.document.querySelector<HTMLInputElement>('input[aria-label="查询机构"]')!;
       await fill(input, '  示例机构  ');
-      await c.React.act(async () => input.dispatchEvent(new window.KeyboardEvent('keydown', {
+      await c.act(async () => input.dispatchEvent(new c.window.KeyboardEvent('keydown', {
         key: 'Enter', code: 'Enter', bubbles: true,
       })));
       await c.flush();
       expect(calls.at(-1)?.pathname).toBe('/api/onstate/registry/private/sole');
       expect(calls.at(-1)?.searchParams.get('q')).toBe('示例机构');
     } finally {
-      fetcher.mockRestore();
       await c.dispose();
     }
   }, 15_000);
@@ -538,45 +625,44 @@ describe('注册局机构浏览与读取失败', () => {
     const assertion = vi.mocked(assertPasskey);
     assertion.mockClear();
     const uploadPath = '/api/onstate/registry/institutions/registration/trade-name-proof';
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path) => new Response(
+    const fetcher = c.mockFetch().mockImplementation(async (path) => new Response(
       JSON.stringify({ code: 0, data: String(path) === uploadPath
         ? { id: 'certificate-record', fileName: 'certificate.pdf' }
         : { items: [], has_more: false, page_size: 10 } }),
     ));
     try {
-      await c.React.act(async () => c.root.render(c.React.createElement(SolePage, {
+      await c.act(async () => c.root.render(c.React.createElement(SolePage, {
         auth: c.auth, provinceName: '贵州省', cityName: '贵阳市', canWrite: true, onSelectInstitution: vi.fn(),
       })));
       await c.flush();
       await c.click('新增');
-      const dialog = document.querySelector('[role="dialog"]')!;
+      const dialog = c.document.querySelector('[role="dialog"]')!;
       expect(dialog).toBeTruthy();
       const upload = () => [...dialog.querySelectorAll('button')].find(button => button.textContent?.includes('上传商标证书'));
       expect(upload()).toBeUndefined();
       const mode = dialog.querySelector('input[aria-label="商号模式"]')!.closest('.ant-select')!;
-      await c.React.act(async () => mode.querySelector('.ant-select-selector')!.dispatchEvent(
-        new window.MouseEvent('mousedown', { bubbles: true }),
+      await c.act(async () => mode.querySelector('.ant-select-selector')!.dispatchEvent(
+        new c.window.MouseEvent('mousedown', { bubbles: true }),
       ));
       await c.flush();
-      const registered = [...document.querySelectorAll('.ant-select-item-option')].find(option => option.getAttribute('title') === '注册商号');
+      const registered = [...c.document.querySelectorAll('.ant-select-item-option')].find(option => option.getAttribute('title') === '注册商号');
       expect(registered).toBeTruthy();
-      await c.React.act(async () => (registered as HTMLElement).click());
+      await c.act(async () => (registered as HTMLElement).click());
       await c.flush();
       expect(upload()?.closest('.ant-space-compact')?.querySelector('input[aria-label="商号"]')).toBeTruthy();
       const tradeName = dialog.querySelector<HTMLInputElement>('input[aria-label="商号"]')!;
       expect(tradeName).toBeTruthy();
-      await c.React.act(async () => {
+      await c.act(async () => {
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(tradeName), 'value')!.set!.call(tradeName, '途遇科技');
-        tradeName.dispatchEvent(new window.Event('input', { bubbles: true }));
+        tradeName.dispatchEvent(new c.window.Event('input', { bubbles: true }));
       });
       expect(dialog.querySelector('input[aria-label="商标权利人标识"]')).toBeNull();
       expect(dialog.textContent).not.toContain('先选类型与所在地，挂靠另选所属法人');
       expect(upload()?.disabled).toBe(false);
       const file = dialog.querySelector<HTMLInputElement>('input[type="file"][accept*="application/pdf"]')!;
       Object.defineProperty(file, 'files', { configurable: true, value: [new File(['%PDF-test'], 'certificate.pdf')] });
-      await c.React.act(async () => file.dispatchEvent(new window.Event('change', { bubbles: true })));
-      await c.flush();
-      expect(dialog.textContent).toContain('已上传 certificate.pdf');
+      await c.act(async () => file.dispatchEvent(new c.window.Event('change', { bubbles: true })));
+      await c.wait(() => expect(dialog.textContent).toContain('已上传 certificate.pdf'));
       expect(dialog.querySelector('[role="status"]')?.textContent).toBe('已上传 certificate.pdf');
       const uploads = fetcher.mock.calls.filter(([path]) => String(path) === uploadPath);
       expect(uploads).toHaveLength(1);
@@ -600,7 +686,7 @@ describe('注册局机构浏览与读取失败', () => {
       }
       await c.click('添加账户管理员');
       expect(dialog.querySelectorAll('input[aria-label="账户管理员签名钱包"]')).toHaveLength(4);
-    } finally { fetcher.mockRestore(); await c.dispose(); }
+    } finally { await c.dispose(); }
   });
   browserTest('新增教育机构用教会类型登记大学和学校', async () => {
     const signatureModal = '@citizenchain/onstate-platform/qr/CitizenSignatureModal';
@@ -616,15 +702,17 @@ describe('注册局机构浏览与读取失败', () => {
           React.createElement('button', { onClick: () => onDetected('approval-signature') }, '回扫签名'),
       };
     };
-    vi.doMock(signatureModal, mockSigning);
-    vi.doMock(chainSign, mockSigning);
-    const c = await browser();
+    const c = await browser(false, () => {
+      vi.doMock(signatureModal, mockSigning);
+      vi.doMock(chainSign, mockSigning);
+      return () => { vi.doUnmock(signatureModal); vi.doUnmock(chainSign); };
+    });
     const { EducationCreateModal, computeEducationInstitutionCode } = await import('../frontend/orgs');
     const onCreated = vi.fn();
     const walletKinds: string[] = [];
     const createRequests: Record<string, unknown>[] = [];
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
-      const url = new URL(String(path), location.origin);
+    const fetcher = c.mockFetch().mockImplementation(async (path, init) => {
+      const url = new URL(String(path), c.document.location.origin);
       let data: unknown = { provinces: [{ provinceName: '贵州省' }], allProvinces: [{ provinceName: '贵州省' }] };
       if (url.pathname.endsWith('/cities')) data = [{ cityName: '贵阳市', cityCode: '018' }];
       if (url.pathname.endsWith('/check-cid-full-name')) data = { exists: false };
@@ -649,22 +737,22 @@ describe('注册局机构浏览与读取失败', () => {
       return new Response(JSON.stringify({ code: 0, data }));
     });
     const choose = async (selector: string, label: string) => {
-      const input = document.querySelector(selector);
+      const input = c.document.querySelector(selector);
       expect(input).toBeTruthy();
       const select = input!.closest('.ant-select')!;
-      await c.React.act(async () => select.querySelector('.ant-select-selector')!.dispatchEvent(
-        new window.MouseEvent('mousedown', { bubbles: true }),
+      await c.act(async () => select.querySelector('.ant-select-selector')!.dispatchEvent(
+        new c.window.MouseEvent('mousedown', { bubbles: true }),
       ));
       await c.flush();
-      const option = [...document.querySelectorAll<HTMLElement>('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')]
+      const option = [...c.document.querySelectorAll<HTMLElement>('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')]
         .find(item => item.getAttribute('title') === label);
       expect(option).toBeTruthy();
-      await c.React.act(async () => option!.click());
+      await c.act(async () => option!.click());
       await c.flush();
     };
     const type = (input: HTMLInputElement, value: string) => {
       Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
-      input.dispatchEvent(new window.Event('input', { bubbles: true }));
+      input.dispatchEvent(new c.window.Event('input', { bubbles: true }));
     };
     try {
       expect(computeEducationInstitutionCode('G', 'UNIVERSITY', 'church')).toBe('GUN');
@@ -672,17 +760,17 @@ describe('注册局机构浏览与读取失败', () => {
       expect(computeEducationInstitutionCode('S', 'UNIVERSITY')).toBe('SUN');
       expect(computeEducationInstitutionCode('S', 'PRIMARY_SCHOOL')).toBe('SFSC');
       expect(computeEducationInstitutionCode('F', 'UNIVERSITY', 'church')).toBe('UNIN');
-      await c.React.act(async () => c.root.render(c.React.createElement(EducationCreateModal, {
+      await c.act(async () => c.root.render(c.React.createElement(EducationCreateModal, {
         auth: c.auth, open: true, lockedProvinceName: '贵州省', lockedCityName: '贵阳市',
         onCancel: vi.fn(), onCreated,
       })));
       await c.flush();
-      expect(document.querySelector('[aria-label="办学类型"]')).toBeNull();
+      expect(c.document.querySelector('[aria-label="办学类型"]')).toBeNull();
       await choose('input[aria-label="主体属性"]', '私法人');
       await choose('input[aria-label="办学类型"]', '教会');
       await choose('input#p1', '非盈利');
-      await c.React.act(async () => type(document.querySelector('input[aria-label="商号"]')!, '示例'));
-      await c.React.act(async () => document.querySelector<HTMLButtonElement>('button[aria-label="查询商号"]')!.click());
+      await c.act(async () => type(c.document.querySelector('input[aria-label="商号"]')!, '示例'));
+      await c.act(async () => c.document.querySelector<HTMLButtonElement>('button[aria-label="查询商号"]')!.click());
       await c.flush();
 
       for (const [level, label, institution, order] of [
@@ -690,29 +778,28 @@ describe('注册局机构浏览与读取失败', () => {
         ['小学', '教会学校', 'JSCH', [6, 6, 2, 6, 4, 5]],
       ] as const) {
         await choose('input[aria-label="教育机构类型"]', level);
-        const dialog = document.querySelector('[role="dialog"]')!;
+        const dialog = c.document.querySelector('[role="dialog"]')!;
         expect(dialog.textContent).toContain(label);
         expect([...dialog.querySelectorAll<HTMLInputElement>('input[readonly]')].some(input => input.value === '贵州贵阳示例' + label)).toBe(true);
         const start = createRequests.length;
-        await c.React.act(async () => {
+        await c.act(async () => {
           [...dialog.querySelectorAll<HTMLInputElement>('input[aria-label$="签名钱包"]')]
             .forEach((input, i) => type(input, regAccount(order[i])));
-          await new Promise(resolve => setTimeout(resolve, 320));
         });
         const signingButtons = () => [...dialog.querySelectorAll<HTMLButtonElement>('header button')]
           .filter(button => button.textContent?.replace(/\s/gu, '') === '扫码签名');
-        await vi.waitFor(() => expect(signingButtons().filter(button => !button.disabled)).toHaveLength(6));
+        await c.wait(() => expect(signingButtons().filter(button => !button.disabled)).toHaveLength(6));
         const systemWallets = dialog.querySelectorAll<HTMLInputElement>('input[aria-label="系统管理员签名钱包"]');
-        await c.React.act(async () => type(systemWallets[1], regAccount(order[1])));
-        await vi.waitFor(() => expect(dialog.textContent).toContain('该人员已占用本岗位的其他席位'));
+        await c.act(async () => type(systemWallets[1], regAccount(order[1])));
+        await c.wait(() => expect(dialog.textContent).toContain('该人员已占用本岗位的其他席位'));
         expect(systemWallets[1].value).toBe('');
-        await c.React.act(async () => type(systemWallets[1], regAccount(order[2])));
-        await vi.waitFor(() => expect(signingButtons().filter(button => !button.disabled)).toHaveLength(6));
+        await c.act(async () => type(systemWallets[1], regAccount(order[2])));
+        await c.wait(() => expect(signingButtons().filter(button => !button.disabled)).toHaveLength(6));
         const names = [...dialog.querySelectorAll<HTMLInputElement>('input[aria-label$="姓名"]')];
         expect(names.map(input => input.value)).toEqual(order.map(person => person === 6 ? '欧阳明 安' : ''));
         expect(names.every(input => input.readOnly)).toBe(true);
         for (let i = 0; i < 6; ++i) {
-          await c.React.act(async () => signingButtons()[i].click());
+          await c.act(async () => signingButtons()[i].click());
           await c.flush();
           expect(createRequests).toHaveLength(start + i * 2 + 1);
           await c.click('回扫签名');
@@ -736,21 +823,17 @@ describe('注册局机构浏览与读取失败', () => {
 
       await choose('input[aria-label="主体属性"]', '公法人');
       await choose('input[aria-label="教育机构类型"]', '大学');
-      const publicWallets = document.querySelectorAll<HTMLInputElement>('input[aria-label="系统管理员签名钱包"]');
-      await c.React.act(async () => {
+      const publicWallets = c.document.querySelectorAll<HTMLInputElement>('input[aria-label="系统管理员签名钱包"]');
+      await c.act(async () => {
         type(publicWallets[0], regAccount(1));
         type(publicWallets[1], regAccount(2));
-        await new Promise(resolve => setTimeout(resolve, 320));
       });
-      const publicNames = [...document.querySelectorAll<HTMLInputElement>('input[aria-label="系统管理员姓名"]')];
-      expect(publicNames.map(input => [input.value, input.readOnly])).toEqual([['', false], ['张', true]]);
-      await c.React.act(async () => type(publicNames[0], '手填姓名'));
+      const publicNames = [...c.document.querySelectorAll<HTMLInputElement>('input[aria-label="系统管理员姓名"]')];
+      await c.wait(() => expect(publicNames.map(input => [input.value, input.readOnly])).toEqual([['', false], ['张', true]]));
+      await c.act(async () => type(publicNames[0], '手填姓名'));
       expect(publicNames[0].value).toBe('手填姓名');
     } finally {
-      fetcher.mockRestore();
       await c.dispose();
-      vi.doUnmock(signatureModal);
-      vi.doUnmock(chainSign);
     }
   }, 45_000);
   browserTest('公益组织、股权公司和公权机构的链上详情共用只读页签', async () => {
@@ -759,7 +842,7 @@ describe('注册局机构浏览与读取失败', () => {
     const { WorkbenchLayout } = await import('../../../node/frontend/on/controls');
     const { workspaceLayout } = await import('@citizenchain/onstate-platform/controls/cardStyles');
     const render = async (view: import('react').ReactNode) => {
-      await c.React.act(async () => c.root.render(c.React.createElement(
+      await c.act(async () => c.root.render(c.React.createElement(
         WorkbenchLayout.Provider, { value: workspaceLayout }, view,
       )));
       await c.flush();
@@ -793,8 +876,8 @@ describe('注册局机构浏览与读取失败', () => {
       };
     };
     let reads = 0;
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
-      const { pathname, searchParams } = new URL(String(input), document.location.origin);
+    const fetcher = c.mockFetch().mockImplementation(async (input, init) => {
+      const { pathname, searchParams } = new URL(String(input), c.document.location.origin);
       expect(init?.method ?? 'GET').toBe('GET');
       if (pathname.startsWith('/api/onstate/registry/private/')) {
         const institution = pathname.endsWith('/welfare') ? foundation : company;
@@ -814,60 +897,59 @@ describe('注册局机构浏览与读取失败', () => {
       await render(c.React.createElement(PrivateShell, {
         auth: c.auth, cidMeta: null, privateType: 'WELFARE',
       }));
-      const row = document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!;
+      const row = c.document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!;
       expect(row.textContent).toContain('有法人资格');
-      await c.React.act(async () => row.click());
+      await c.act(async () => row.click());
       await c.flush();
-      expect(document.querySelector('[role="alert"]')?.textContent).toContain('链上机构资料查询失败');
+      expect(c.document.querySelector('[role="alert"]')?.textContent).toContain('链上机构资料查询失败');
       await c.click('重试');
       expect(reads).toBe(2);
-      expect(document.body.textContent).toContain(foundation.fullName);
-      expect(document.body.textContent).toContain('有法人资格');
+      expect(c.document.body.textContent).toContain(foundation.fullName);
+      expect(c.document.body.textContent).toContain('有法人资格');
       const tab = async (label: string) => {
-        const button = [...document.querySelectorAll('button')].find(item => item.textContent?.includes(label));
+        const button = [...c.document.querySelectorAll('button')].find(item => item.textContent?.includes(label));
         expect(button).toBeDefined();
-        await c.React.act(async () => button!.click());
+        await c.act(async () => button!.click());
         await c.flush();
       };
-      expect([...document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
-      expect(document.body.textContent).toContain('张代表');
+      expect([...c.document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
+      expect(c.document.body.textContent).toContain('张代表');
       await tab('岗位管理');
-      expect(document.body.textContent).toContain('法定代表人岗位');
+      expect(c.document.body.textContent).toContain('法定代表人岗位');
       await tab('任职管理');
-      expect(document.body.textContent).toContain('初始登记');
-      await tab('账户列表');
-      expect(document.body.textContent).toContain('主账户');
+      expect(c.document.body.textContent).toContain('初始登记');
+      await tab('账户管理');
+      expect(c.document.body.textContent).toContain('主账户');
       for (const label of ['机构治理', '资料库', '编辑', '新增账户', '关闭账户']) {
-        expect(document.body.textContent).not.toContain(label);
+        expect(c.document.body.textContent).not.toContain(label);
       }
-      const back = [...document.querySelectorAll('button')]
+      const back = [...c.document.querySelectorAll('button')]
         .find(button => button.textContent?.endsWith('返回列表'));
       expect(back).toBeTruthy();
-      await c.React.act(async () => back!.click());
+      await c.act(async () => back!.click());
       await c.flush();
-      expect(document.body.textContent).toContain('公益组织机构列表');
+      expect(c.document.body.textContent).toContain('公益组织机构列表');
       await render(c.React.createElement(PrivateShell, { key: 'company', auth: c.auth, cidMeta: null, privateType: 'COMPANY' }));
-      await c.React.act(async () => document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!.click());
+      await c.act(async () => c.document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!.click());
       await c.flush();
-      expect(document.body.textContent).toContain(company.fullName);
-      expect([...document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
-      expect(document.body.textContent).toContain('张代表');
+      expect(c.document.body.textContent).toContain(company.fullName);
+      expect([...c.document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
+      expect(c.document.body.textContent).toContain('张代表');
 
       await render(c.React.createElement(GovDetailPage, {
         auth: c.auth, cidNumber: government.cidNumber, chainOnly: true, canWrite: false,
       }));
-      expect(document.body.textContent).toContain(government.fullName);
-      expect([...document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
-      expect(document.body.textContent).toContain('暂无法定代表人');
+      expect(c.document.body.textContent).toContain(government.fullName);
+      expect([...c.document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
+      expect(c.document.body.textContent).toContain('暂无法定代表人');
       await tab('岗位管理');
-      expect(document.body.textContent).toContain('链上暂无岗位');
+      expect(c.document.body.textContent).toContain('链上暂无岗位');
       await tab('任职管理');
-      expect(document.body.textContent).toContain('链上暂无任职记录');
-      await tab('账户列表');
-      expect(document.querySelector('tbody tr[data-row-key]')).toBeNull();
+      expect(c.document.body.textContent).toContain('链上暂无任职记录');
+      await tab('账户管理');
+      expect(c.document.querySelector('tbody tr[data-row-key]')).toBeNull();
 
     } finally {
-      fetcher.mockRestore();
       await c.dispose();
     }
   });
@@ -875,34 +957,33 @@ describe('注册局机构浏览与读取失败', () => {
   browserTest('地址库在统一卡头查询，并保留省市镇三个筛选字段', async () => {
     const c = await browser();
     const { AddressManageView } = await import('../frontend/address');
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+    const fetcher = c.mockFetch().mockResolvedValue(
       new Response(JSON.stringify({ code: 0, data: { items: [], pageSize: 20 } })),
     );
     try {
-      await c.React.act(async () => c.root.render(c.React.createElement(AddressManageView, { auth: c.auth })));
-      const head = document.querySelector<HTMLElement>('.ant-card-head')!;
+      await c.act(async () => c.root.render(c.React.createElement(AddressManageView, { auth: c.auth })));
+      const head = c.document.querySelector<HTMLElement>('.ant-card-head')!;
       expect(head.querySelector('.ant-card-head-title')?.textContent).toBe('地址库');
       expect(head.style.borderLeftWidth).toBe('3px');
       expect(head.style.borderBottomWidth).toBe('1px');
       const form = head.querySelector<HTMLFormElement>('.ant-card-extra form')!;
       const inputs = [...form.querySelectorAll('input')];
       expect(inputs.map(input => input.placeholder)).toEqual(['省码', '市码', '镇码', '地址名称或编号']);
-      await c.React.act(async () => {
+      await c.act(async () => {
         for (const [index, value] of ['GZ', '018', '013'].entries()) {
           const input = inputs[index];
           Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
-          input.dispatchEvent(new window.Event('input', { bubbles: true }));
+          input.dispatchEvent(new c.window.Event('input', { bubbles: true }));
         }
-        form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+        form.dispatchEvent(new c.window.Event('submit', { bubbles: true, cancelable: true }));
       });
-      await c.flush();
-      const query = new URL(String(fetcher.mock.calls[0]?.[0]), document.location.origin);
+      await c.wait(() => expect(fetcher).toHaveBeenCalled());
+      const query = new URL(String(fetcher.mock.calls[0]?.[0]), c.document.location.origin);
       expect(query.pathname).toBe('/api/onstate/registry/address/items');
       expect(query.searchParams.get('provinceCode')).toBe('GZ');
       expect(query.searchParams.get('cityCode')).toBe('018');
       expect(query.searchParams.get('townCode')).toBe('013');
     } finally {
-      fetcher.mockRestore();
       await c.dispose();
     }
   });
@@ -914,43 +995,42 @@ describe('注册局机构浏览与读取失败', () => {
     const row = { townCode: '013', addressCode: 1, addressName: '旧市地址', addressNumber: '', addressDetail: '', postalCode: '', recordVersion: 1 };
     let finish!: (response: Response) => void;
     const waiting = new Promise<Response>(resolve => { finish = resolve; });
-    const fetcher = vi.spyOn(globalThis, 'fetch')
+    const fetcher = c.mockFetch()
       .mockImplementationOnce(async () => page([row]))
       .mockImplementationOnce(() => waiting)
       .mockImplementationOnce(async () => page([]));
     try {
       const city = { ...c.auth as object, institutionCode: 'CREG',
         institutionCidNumber: 'GZ018-CREGN-937676656-2026' } as never;
-      await c.React.act(async () => c.root.render(c.React.createElement(AddressManageView, { auth: city, canWrite: true })));
-      const form = document.querySelector<HTMLFormElement>('.ant-card-extra form')!;
+      await c.act(async () => c.root.render(c.React.createElement(AddressManageView, { auth: city, canWrite: true })));
+      const form = c.document.querySelector<HTMLFormElement>('.ant-card-extra form')!;
       const inputs = [...form.querySelectorAll('input')];
       const submit = async (values: string[]) => {
-        await c.React.act(async () => {
+        await c.act(async () => {
           values.forEach((value, index) => {
             const input = inputs[index];
             Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, value);
-            input.dispatchEvent(new window.Event('input', { bubbles: true }));
+            input.dispatchEvent(new c.window.Event('input', { bubbles: true }));
           });
-          form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+          form.dispatchEvent(new c.window.Event('submit', { bubbles: true, cancelable: true }));
         });
         await c.flush();
       };
       await submit(['GZ', '018', '013']);
-      expect(document.body.textContent).toContain('旧市地址');
-      const hasAction = (label: string) => [...document.querySelectorAll('button')]
+      expect(c.document.body.textContent).toContain('旧市地址');
+      const hasAction = (label: string) => [...c.document.querySelectorAll('button')]
         .some(button => button.textContent?.replace(/\s/g, '') === label);
       expect(hasAction('新增')).toBe(true);
       expect(hasAction('编辑')).toBe(true);
       await submit(['GZ', '027', '019']);
-      expect(document.body.textContent).not.toContain('旧市地址');
+      expect(c.document.body.textContent).not.toContain('旧市地址');
       expect(hasAction('新增')).toBe(false);
       expect(hasAction('编辑')).toBe(false);
-      await c.React.act(async () => finish(new Response('{}', { status: 503 })));
+      await c.act(async () => finish(new Response('{}', { status: 503 })));
       await c.click('查询失败，重试');
-      expect(document.body.textContent).not.toContain('查询失败');
-      expect(new URL(String(fetcher.mock.calls[2][0]), document.location.origin).searchParams.get('cityCode')).toBe('027');
+      expect(c.document.body.textContent).not.toContain('查询失败');
+      expect(new URL(String(fetcher.mock.calls[2][0]), c.document.location.origin).searchParams.get('cityCode')).toBe('027');
     } finally {
-      fetcher.mockRestore();
       await c.dispose();
     }
   });
@@ -958,7 +1038,7 @@ describe('注册局机构浏览与读取失败', () => {
   browserTest('目录失败明确重试，按游标分页，准确CID进入详情，不读人员名单', async () => {
     const c = await browser(); let failed = true;
     const requests: string[] = [];
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => {
+    const fetcher = c.mockFetch().mockImplementation(async path => {
       requests.push(String(path)); const url = new URL(String(path), 'https://onstate.example.invalid');
       expect(url.pathname).toBe('/api/onstate/registry/institutions/gov'); expect(url.searchParams.get('institutionCode')).toBe('CREG');
       if (failed) return new Response('unavailable', { status: 503 });
@@ -966,20 +1046,20 @@ describe('注册局机构浏览与读取失败', () => {
       return new Response(JSON.stringify({ code: 0, data: { items: [{ cidNumber: second ? 'second-registry' : regCid, institutionCode: 'CREG', fullName: second ? '第二注册局' : '第一注册局', provinceName: '贵州省', cityName: '贵阳市' }], page_size: 20, has_more: !second, next_cursor: second ? null : 'page-2' } }));
     });
     try {
-      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }))); await c.flush();
-      expect(document.body.textContent).toContain('市注册局读取失败'); expect(document.body.textContent).not.toContain('暂无数据');
-      failed = false; await c.click('重试'); expect(document.body.textContent).toContain('第一注册局');
-      await c.click('下一页'); expect(document.body.textContent).toContain('第二注册局');
-      expect(([...document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === '下一页') as HTMLButtonElement).disabled).toBe(true);
-      await c.React.act(async () => (document.querySelector('tbody tr[data-row-key]') as HTMLElement).click()); await c.flush();
-      expect(document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('second-registry');
-      expect(document.body.textContent).not.toContain('管理员'); expect(requests).toHaveLength(3);
-    } finally { fetcher.mockRestore(); await c.dispose(); }
+      await c.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }))); await c.flush();
+      expect(c.document.body.textContent).toContain('市注册局读取失败'); expect(c.document.body.textContent).not.toContain('暂无数据');
+      failed = false; await c.click('重试'); expect(c.document.body.textContent).toContain('第一注册局');
+      await c.click('下一页'); expect(c.document.body.textContent).toContain('第二注册局');
+      expect(([...c.document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === '下一页') as HTMLButtonElement).disabled).toBe(true);
+      await c.act(async () => (c.document.querySelector('tbody tr[data-row-key]') as HTMLElement).click()); await c.flush();
+      expect(c.document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('second-registry');
+      expect(c.document.body.textContent).not.toContain('管理员'); expect(requests).toHaveLength(3);
+    } finally { await c.dispose(); }
   });
   browserTest('市注册局列表固定七列，分页十页封顶后仍能在完整目录搜索', async () => {
     const c = await browser();
     const calls: URL[] = [];
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const fetcher = c.mockFetch().mockImplementation(async input => {
       const url = new URL(String(input), 'https://onstate.example.invalid');
       calls.push(url);
       const page = Number(url.searchParams.get('cursor') ?? 1);
@@ -991,31 +1071,31 @@ describe('注册局机构浏览与读取失败', () => {
       } }));
     });
     try {
-      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' })));
+      await c.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' })));
       await c.flush();
-      expect([...document.querySelectorAll('thead th')].map(th => th.textContent)).toEqual([
+      expect([...c.document.querySelectorAll('thead th')].map(th => th.textContent)).toEqual([
         '序号', '身份CID号', '机构全称', '行政区', '机构类型', '法人资格', '账户数',
       ]);
-      expect(document.querySelector('.ant-card-extra')?.textContent).not.toContain('新增');
-      expect(document.querySelector('tbody .ant-table-row td:nth-child(6)')?.textContent).toBe('有');
-      expect(document.querySelector<HTMLElement>('.onstate-directory-card .ant-card-body')?.style.padding).toBe('24px');
-      expect(document.querySelector<HTMLElement>('[data-directory-pager]')?.style.paddingTop).toBe('24px');
+      expect(c.document.querySelector('.ant-card-extra')?.textContent).not.toContain('新增');
+      expect(c.document.querySelector('tbody .ant-table-row td:nth-child(6)')?.textContent).toBe('有');
+      expect(c.document.querySelector<HTMLElement>('.onstate-directory-card .ant-card-body')?.style.padding).toBe('24px');
+      expect(c.document.querySelector<HTMLElement>('[data-directory-pager]')?.style.paddingTop).toBe('24px');
       for (let i = 1; i < 10; i++) await c.click('下一页');
-      expect(document.body.textContent).toContain('第10页');
-      expect([...document.querySelectorAll('button')].find(button => button.textContent === '下一页')?.disabled).toBe(true);
+      expect(c.document.body.textContent).toContain('第10页');
+      expect([...c.document.querySelectorAll('button')].find(button => button.textContent === '下一页')?.disabled).toBe(true);
       expect(calls).toHaveLength(10);
-      const field = document.querySelector<HTMLInputElement>('input[aria-label="查询市注册局"]')!;
-      await c.React.act(async () => {
+      const field = c.document.querySelector<HTMLInputElement>('input[aria-label="查询市注册局"]')!;
+      await c.act(async () => {
         Object.getOwnPropertyDescriptor(Object.getPrototypeOf(field), 'value')!.set!.call(field, '匹配');
-        field.dispatchEvent(new window.Event('input', { bubbles: true }));
+        field.dispatchEvent(new c.window.Event('input', { bubbles: true }));
       });
-      await c.React.act(async () => document.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
+      await c.act(async () => c.document.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
       await c.flush();
       expect(calls.at(-1)?.searchParams.get('q')).toBe('匹配');
       expect(calls.at(-1)?.searchParams.has('cursor')).toBe(false);
-      expect(document.body.textContent).toContain('后续匹配');
-      expect(document.body.textContent).toContain('第1页');
-    } finally { fetcher.mockRestore(); await c.dispose(); }
+      expect(c.document.body.textContent).toContain('后续匹配');
+      expect(c.document.body.textContent).toContain('第1页');
+    } finally { await c.dispose(); }
   });
 
   browserTest('可用内容高度变化时自动重算行数并回到第一页', async () => {
@@ -1025,17 +1105,17 @@ describe('注册局机构浏览与读取失败', () => {
       top, bottom, left: 0, right: 1100, width: 1100, height: bottom - top, x: 0, y: top,
       toJSON() { return {}; },
     });
-    const geometry = vi.spyOn(window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
+    c.track(vi.spyOn(c.window.HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function(this: HTMLElement) {
       return this.hasAttribute('data-workspace-panel') ? rect(0, bottom) : rect(200, 420);
-    });
-    const visible = vi.spyOn(window.HTMLElement.prototype, 'getClientRects').mockImplementation(() => [rect(200, 420)] as unknown as DOMRectList);
+    }));
+    c.track(vi.spyOn(c.window.HTMLElement.prototype, 'getClientRects').mockImplementation(() => [rect(200, 420)] as unknown as DOMRectList));
     const calls: URL[] = [];
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async input => {
+    const fetcher = c.mockFetch().mockImplementation(async input => {
       calls.push(new URL(String(input), 'https://onstate.example.invalid'));
       return new Response(JSON.stringify({ code: 0, data: { items: [], has_more: true, next_cursor: 'next' } }));
     });
     try {
-      await c.React.act(async () => c.root.render(c.React.createElement('div', { 'data-workspace-panel': true },
+      await c.act(async () => c.root.render(c.React.createElement('div', { 'data-workspace-panel': true },
         c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }),
       )));
       await c.flush();
@@ -1043,16 +1123,16 @@ describe('注册局机构浏览与读取失败', () => {
       await c.click('下一页');
       expect(calls.at(-1)?.searchParams.get('cursor')).toBe('next');
       bottom = 580;
-      await c.React.act(async () => window.dispatchEvent(new window.Event('resize')));
+      await c.act(async () => c.window.dispatchEvent(new c.window.Event('resize')));
       await c.flush();
       expect(calls.at(-1)?.searchParams.get('pageSize')).toBe('6');
       expect(calls.at(-1)?.searchParams.has('cursor')).toBe(false);
-    } finally { fetcher.mockRestore(); visible.mockRestore(); geometry.mockRestore(); await c.dispose(); }
+    } finally { await c.dispose(); }
   });
 
   browserTest('切换为市注册局会话丢弃旧目录响应，查询本市后可进入本机构详情', async () => {
     const c = await browser(); let resolve!: (response: Response) => void;
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+    const fetcher = c.mockFetch().mockImplementation(async (input, init) => {
       if (new Headers(init?.headers).get('authorization') === 'Bearer city-session') {
         const url = new URL(String(input), 'https://onstate.example.invalid');
         expect(url.searchParams.get('cityName')).toBe('贵阳市');
@@ -1063,59 +1143,59 @@ describe('注册局机构浏览与读取失败', () => {
       return new Promise<Response>(done => { resolve = done; });
     });
     try {
-      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }))); await c.flush();
+      await c.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }))); await c.flush();
       const own = { ...c.auth as object, accessToken: 'city-session', institutionCode: 'CREG', institutionCidNumber: regCid, roleCodes: ['SYSTEM_ADINISTRATOR'], occupyRoles: [{code:'SYSTEM_ADINISTRATOR',province:'贵州省',city:'贵阳市'}], adminLevel: 'CITY', scopeCityName: '贵阳市' } as never;
-      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: own, mode: 'city-registry' })));
-      await c.React.act(async () => resolve(new Response(JSON.stringify({ code: 0, data: { items: [{ cidNumber: 'late-foreign', institutionCode: 'CREG' }], has_more: false } })))); await c.flush();
-      expect(document.querySelector('.ant-card-head-title')?.textContent).toBe('市注册局列表');
-      expect(document.body.textContent).toContain('本市登记机构');
-      expect(document.body.textContent).not.toContain('late-foreign');
+      await c.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: own, mode: 'city-registry' })));
+      await c.act(async () => resolve(new Response(JSON.stringify({ code: 0, data: { items: [{ cidNumber: 'late-foreign', institutionCode: 'CREG' }], has_more: false } })))); await c.flush();
+      expect(c.document.querySelector('.ant-card-head-title')?.textContent).toBe('市注册局列表');
+      expect(c.document.body.textContent).toContain('本市登记机构');
+      expect(c.document.body.textContent).not.toContain('late-foreign');
       expect(fetcher).toHaveBeenCalledTimes(2);
-      await c.React.act(async () => (document.querySelector('tbody tr[data-row-key]') as HTMLElement).click());
-      expect(document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe(regCid);
-    } finally { fetcher.mockRestore(); await c.dispose(); }
+      await c.act(async () => (c.document.querySelector('tbody tr[data-row-key]') as HTMLElement).click());
+      expect(c.document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe(regCid);
+    } finally { await c.dispose(); }
   });
   browserTest('手动选中联邦标签后切到持旧能力的市局会话时，不再显示或加载联邦详情', async () => {
     const c = await browser(true);
     const { RegistryWorkspace } = await import('../frontend/workspace');
     const { EMPTY_CAPABILITIES } = await import('@citizenchain/onstate-platform/workspace/modules');
     const capabilities = { ...EMPTY_CAPABILITIES, canViewCitizens: true, canViewFederalRegistry: true };
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () =>
+    const fetcher = c.mockFetch().mockImplementation(async () =>
       new Response(JSON.stringify({ code: 0, data: { institution: { cidNumber: 'federal-cid' }, accounts: [] } })));
     try {
       const render = (auth: typeof c.auth) =>
-        c.React.act(async () => c.root.render(c.React.createElement(RegistryWorkspace, { auth, capabilities })));
+        c.act(async () => c.root.render(c.React.createElement(RegistryWorkspace, { auth, capabilities })));
       await render(c.auth);
       await c.flush();
-      expect(document.querySelector('[data-page="citizens"]')).not.toBeNull();
+      expect(c.document.querySelector('[data-page="citizens"]')).not.toBeNull();
       expect(fetcher).not.toHaveBeenCalled();
       await c.click('联邦注册局');
-      expect(document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('federal-cid');
+      expect(c.document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('federal-cid');
       expect(fetcher).toHaveBeenCalledTimes(1);
       for (const role of ['LR', 'SYSTEM_ADINISTRATOR', 'CITY_REGISTRY_COMMISSIONER']) {
         const city = { ...c.auth as object, institutionCode: 'CREG', institutionCidNumber: 'NX013-CREGN-937676656-2026',
           roleCodes: [role], occupyRoles: [{ code: role, province: '宁夏回族自治区', city: '吴忠市' }] } as never;
         await render(city);
         await c.flush();
-        expect(document.body.textContent).not.toContain('联邦注册局');
-        expect(document.querySelector('[data-cid]')).toBeNull();
-        expect(document.querySelector('[data-page="citizens"]')).not.toBeNull();
+        expect(c.document.body.textContent).not.toContain('联邦注册局');
+        expect(c.document.querySelector('[data-cid]')).toBeNull();
+        expect(c.document.querySelector('[data-page="citizens"]')).not.toBeNull();
         expect(fetcher).toHaveBeenCalledTimes(1);
       }
-    } finally { fetcher.mockRestore(); await c.dispose(); }
+    } finally { await c.dispose(); }
   });
 
   browserTest('联邦资料读取失败可重试，正常详情不附带管理员分区', async () => {
     const c = await browser(); let failed = true;
-    const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async path => {
+    const fetcher = c.mockFetch().mockImplementation(async path => {
       expect(path).toBe('/api/onstate/registry/institutions/federal-registry');
       return failed ? new Response('unavailable', { status: 503 }) : new Response(JSON.stringify({ code: 0, data: { institution: { cidNumber: 'federal-cid' }, accounts: [] } }));
     });
     try {
-      await c.React.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'federal-registry' }))); await c.flush();
-      expect(document.body.textContent).toContain('联邦注册局读取失败'); failed = false; await c.click('重试');
-      expect(document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('federal-cid'); expect(document.body.textContent).not.toContain('管理员'); expect(fetcher).toHaveBeenCalledTimes(2);
-    } finally { fetcher.mockRestore(); await c.dispose(); }
+      await c.act(async () => c.root.render(c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'federal-registry' }))); await c.flush();
+      expect(c.document.body.textContent).toContain('联邦注册局读取失败'); failed = false; await c.click('重试');
+      expect(c.document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('federal-cid'); expect(c.document.body.textContent).not.toContain('管理员'); expect(fetcher).toHaveBeenCalledTimes(2);
+    } finally { await c.dispose(); }
   });
 });
 

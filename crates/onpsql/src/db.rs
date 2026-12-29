@@ -384,7 +384,18 @@ const TRADE_PROOF: &str = r#"CREATE TABLE tradeproof (
 );"#;
 const REGISTRY_TRADE: &[(&str, &str)] = &[("tradeproof", TRADE_PROOF)];
 
+// 注销事务只登记真实文件，档案模块在提交后领取。
+const FILE_CLEANUP: &str = "CREATE TABLE filecleanup (
+    cid_number TEXT NOT NULL,
+    file_kind TEXT NOT NULL CHECK (file_kind IN ('citizen', 'institution')),
+    file_path TEXT NOT NULL,
+    retry_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (file_kind, file_path)
+);
+CREATE INDEX filecleanup_retry ON filecleanup(retry_at,file_kind,file_path);";
+
 const REGISTRY: &[(&str, &str)] = &[
+    ("filecleanup", FILE_CLEANUP),
     ("operation", r#"CREATE TABLE operation (
                 operation_id TEXT PRIMARY KEY,
                 registrar_account TEXT NOT NULL
@@ -979,6 +990,20 @@ impl Pool {
         .map_err(|error| format!("inspect real-name receipt schema failed: {}", postgres_error_text(&error)))
     }
 
+    fn file_cleanup_schema_matches(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
+        conn.query_one(
+            "SELECT ARRAY(
+                SELECT column_name::text || ':' || data_type || ':' || is_nullable
+                FROM information_schema.columns
+                WHERE table_schema=current_schema() AND table_name='filecleanup'
+                ORDER BY ordinal_position
+            )=ARRAY['cid_number:text:NO','file_kind:text:NO','file_path:text:NO',
+                    'retry_at:timestamp with time zone:NO']",
+            &[],
+        ).map(|row| row.get(0))
+            .map_err(|error| format!("inspect file cleanup schema failed: {}", postgres_error_text(&error)))
+    }
+
     fn tables(module: Option<crate::institution::Application>) -> Result<Vec<(&'static str, &'static str)>, String> {
         use crate::institution::Application::*;
         let groups: &[&[(&str, &str)]] = match module {
@@ -1000,7 +1025,7 @@ impl Pool {
         if matches!(stamp.as_deref(), None | Some("standard public schema")) && row.get::<_, i64>(4) == 0 { return Ok(false); }
         let tables = Self::tables(module)?;
         let mut names: Vec<_> = tables.iter().map(|(name, _)| *name)
-            .filter(|name| version >= 3 || *name != "tradeproof").collect();
+            .filter(|name| (version >= 3 || *name != "tradeproof") && (version >= 5 || *name != "filecleanup")).collect();
         names.sort_unstable();
         let actual: Vec<String> = conn.query(
             "SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace
@@ -1008,14 +1033,15 @@ impl Pool {
             .map_err(|error| error.to_string())?.iter().map(|r|r.get(0)).collect();
         let expected = format!("{}:{version}", module.map_or("fixture", |app|app.module()));
         if stamp.as_deref() != Some(expected.as_str()) || actual != names || !row.get::<_,bool>(3)
-            || (names.contains(&"realname") && !Self::real_name_schema_matches(conn)?) {
+            || (names.contains(&"realname") && !Self::real_name_schema_matches(conn)?)
+            || (names.contains(&"filecleanup") && !Self::file_cleanup_schema_matches(conn)?) {
             return Err("模块数据库结构与声明不符".into());
         }
         Ok(true)
     }
 
     pub fn schema_ready(conn: &mut impl postgres::GenericClient) -> Result<bool, String> {
-        Self::ready_at(conn, None, 4)
+        Self::ready_at(conn, None, 5)
     }
 
     pub fn init_current_schema(conn: &mut postgres::Client) -> Result<(), String> {
@@ -1026,20 +1052,21 @@ impl Pool {
         let tables = Self::tables(module)?;
         let stores_photos = tables.iter().any(|(name, _)| *name == "photo");
         let stores_trade = tables.iter().any(|(name, _)| *name == "tradeproof");
-        let version = if stores_trade { 4 } else if stores_photos { 2 } else { 1 };
+        let version = if stores_trade { 5 } else if stores_photos { 2 } else { 1 };
         let owner = module.map_or("fixture", |app|app.module());
         let previous = format!("{owner}:1");
         let before_trade = format!("{owner}:2");
         let before_single_upload = format!("{owner}:3");
+        let before_cleanup = format!("{owner}:4");
         let stamp: Option<String> = Self::inspect_schema(conn)?.get(0);
         if !(stores_photos && stamp.as_deref() == Some(previous.as_str())
-            || stores_trade && matches!(stamp.as_deref(), Some(value) if value == before_trade || value == before_single_upload))
+            || stores_trade && matches!(stamp.as_deref(), Some(value) if value == before_trade || value == before_single_upload || value == before_cleanup))
             && Self::ready_at(conn, module, version)? { return Ok(()); }
         let mut tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.query_one("SELECT pg_advisory_xact_lock(current_schema()::regnamespace::oid::bigint)", &[])
             .map_err(|e| e.to_string())?;
         let stamp: Option<String> = Self::inspect_schema(&mut tx)?.get(0);
-        if stores_photos && stamp.as_deref() == Some(previous.as_str()) {
+        let upgrade = if stores_photos && stamp.as_deref() == Some(previous.as_str()) {
             Self::ready_at(&mut tx, module, 1)?;
             // 照片主键保存了完整路由。事务中一次性转换 UUID 路径，原内容与主体保持。
             tx.execute(
@@ -1048,12 +1075,18 @@ impl Pool {
                 &[],
             ).map_err(|error| error.to_string())?;
             if stores_trade { tx.batch_execute(TRADE_PROOF).map_err(|error| error.to_string())?; }
+            true
         } else if stores_trade && stamp.as_deref() == Some(before_trade.as_str()) {
             Self::ready_at(&mut tx, module, 2)?;
             tx.batch_execute(TRADE_PROOF).map_err(|error| error.to_string())?;
+            true
         } else if stores_trade && stamp.as_deref() == Some(before_single_upload.as_str()) {
             Self::ready_at(&mut tx, module, 3)?;
             tx.batch_execute("ALTER TABLE tradeproof DROP COLUMN IF EXISTS reviewed_at").map_err(|error| error.to_string())?;
+            true
+        } else if stores_trade && stamp.as_deref() == Some(before_cleanup.as_str()) {
+            Self::ready_at(&mut tx, module, 4)?;
+            true
         } else if !Self::ready_at(&mut tx, module, version)? {
             for (name, sql) in Self::tables(module)? {
                 tx.batch_execute(sql).map_err(|e|format!("创建 {name} 失败: {}",postgres_error_text(&e)))?;
@@ -1066,8 +1099,12 @@ impl Pool {
                     }
                 }
             }
+            false
         } else {
             return tx.commit().map_err(|e| e.to_string());
+        };
+        if upgrade && stores_trade {
+            tx.batch_execute(FILE_CLEANUP).map_err(|error| postgres_error_text(&error))?;
         }
         let stamp = format!("{owner}:{version}");
         let comment: String = tx.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)", &[&stamp])
@@ -1982,7 +2019,6 @@ pub mod sql {
                     | "government"
                     | "account"
                     | "attachment"
-                    | "audit"
                     | "identity"
             ) {
                 return Err("未知的数据维护表".into());
@@ -2425,6 +2461,33 @@ pub mod sql {
             "ALTER TABLE document ADD CONSTRAINT fixture_reject_upload CHECK(file_size=0)";
     }
     pub mod projection {
+        pub(crate) const DEREGISTERED_PROVINCES: &str = "SELECT province_code FROM identity WHERE cid_number=$1 AND record_kind=$2
+            UNION SELECT province_code FROM subject WHERE cid_number=$1 AND record_kind=$2
+            UNION SELECT province_code FROM citizen WHERE cid_number=$1 AND $2='CITIZEN'
+            UNION SELECT province_code FROM government WHERE cid_number=$1 AND $2='PUBLIC'";
+        pub(crate) const DEREGISTERED_AUDIT: &str =
+            "DELETE FROM audit WHERE target_cid=$1 AND province_code=ANY($2::text[])";
+        pub(crate) const QUEUE_CLEANUP: &str = "WITH removed AS (
+            DELETE FROM document WHERE cid_number=$1 AND province_code=ANY($2::text[]) RETURNING file_path
+        ) INSERT INTO filecleanup (cid_number,file_kind,file_path)
+            SELECT $1,'citizen',file_path FROM removed ON CONFLICT DO NOTHING";
+        pub(crate) const QUEUE_ATTACHMENTS: &str = "WITH removed AS (
+            DELETE FROM attachment WHERE cid_number=$1 AND province_code=ANY($2::text[]) RETURNING file_path
+        ) INSERT INTO filecleanup (cid_number,file_kind,file_path)
+            SELECT $1,'institution',file_path FROM removed
+            WHERE file_path NOT LIKE 'registry-db:trade-name:%' ON CONFLICT DO NOTHING";
+        pub(crate) const CLAIM_CLEANUP: &str = "WITH due AS (
+            SELECT file_kind,file_path FROM filecleanup WHERE retry_at<=now()
+            ORDER BY retry_at,file_kind,file_path LIMIT 1 FOR UPDATE SKIP LOCKED
+        ) UPDATE filecleanup AS f SET retry_at=now()+interval '1 minute' FROM due
+            WHERE f.file_kind=due.file_kind AND f.file_path=due.file_path
+            RETURNING f.cid_number,f.file_kind,f.file_path,f.retry_at";
+        pub(crate) const FINISH_CLEANUP: &str =
+            "DELETE FROM filecleanup WHERE file_kind=$1 AND file_path=$2 AND retry_at=$3";
+        pub(crate) const CITIZEN_ARCHIVE_EXISTS: &str =
+            "SELECT 1 FROM citizen WHERE cid_number=$1 AND province_code=$2 AND city_code=$3";
+        pub(crate) const INSTITUTION_ARCHIVE_EXISTS: &str =
+            "SELECT 1 FROM subject WHERE cid_number=$1 AND province_code=$2 AND record_kind IN ('PUBLIC','PRIVATE')";
         pub const READ_PROJECTION_CURSOR_CONN_SELECT: &str = "SELECT block_number,block_hash FROM projection WHERE projection_key=$1 AND genesis_hash=$2 AND state_code='OK'";
         pub const PREPARE_PROJECTION_SNAPSHOT_SELECT: &str =
             "SELECT cid_number FROM citizen WHERE province_code=$1 AND city_code=$2";

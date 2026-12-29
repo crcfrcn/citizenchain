@@ -104,6 +104,7 @@ macro_rules! registry_projection_tests {
             let batch = ProjectionBatch {
                 citizens: vec![chain.clone()],
                 institutions: vec![],
+                deregistered: vec![],
             };
             assert!(
                 commit_projection_batch(&sandbox.db, &binding, "chain-a", None, 7, &hash, &batch).unwrap()
@@ -127,6 +128,7 @@ macro_rules! registry_projection_tests {
             let failed = ProjectionBatch {
                 citizens: vec![first.clone(), bad],
                 institutions: vec![],
+                deregistered: vec![],
             };
             assert!(
                 commit_projection_batch(&sandbox.db, &binding, "chain-a", Some(7), 8, &hash, &failed)
@@ -175,6 +177,89 @@ macro_rules! registry_projection_tests {
                     .0,
                 8
             );
+        }
+
+        #[test]
+        #[ignore = "需要隔离的 PostgreSQL 19.0 测试库"]
+        fn deregistration_rolls_back_receipts_and_resumes_file_cleanup() {
+            use nodeon::authentication::{login::NodeInstitutionBinding, repo};
+            use onpsql::institution::registry_projection;
+            let db = nodeon::institutions::IsolatedTestDb::new();
+            let registrar = ::genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
+            db.db.with_client(|conn| repo::upsert_active_node_binding_conn(conn, &NodeInstitutionBinding {
+                binding_id: "deregistered-binding".into(),
+                candidate_id: "candidate".into(),
+                institution_code: "CREG".into(),
+                institution_cid_number: registrar,
+                bound_account_id: format!("0x{}", "11".repeat(32)),
+                bound_at: now(),
+                status: "ACTIVE".into(),
+            })).unwrap();
+            let binding = projection_binding(&db.db).unwrap().unwrap();
+            let chain = chain_voting_citizen();
+            let cid = chain.cid_number.as_str();
+            let bank = "GZ018-SFGYR-201206100-2026";
+            let hash = format!("0x{}", "22".repeat(32));
+            let initial = ProjectionBatch { citizens: vec![chain.clone()], institutions: vec![], deregistered: vec![] };
+            assert!(commit_projection_batch(&db.db, &binding, "chain", None, 7, &hash, &initial).unwrap());
+            db.db.with_client(|conn| {
+                let wallet = format!("0x{}", "11".repeat(32));
+                conn.execute("INSERT INTO document(cid_number,province_code,city_code,file_name,document_type,file_path,file_hash,uploader_account,uploaded_at)
+                    VALUES($1,'GZ','018','档案','证件','fixture-citizen-file','test',$2,now())", &[&cid,&wallet]).unwrap();
+                conn.execute("INSERT INTO identity(cid_number,record_kind,province_code) VALUES($1,'PRIVATE','GZ')", &[&bank]).unwrap();
+                conn.execute("INSERT INTO attachment(cid_number,province_code,city_code,file_name,doc_type,file_path,uploader_account,uploaded_at)
+                    VALUES($1,'GZ','018','档案','其他','fixture-institution-file',$2,now()),
+                          ($1,'GZ','018','登记资料','其他','registry-db:trade-name:fixture',$2,now())", &[&bank,&wallet]).unwrap();
+                conn.execute("INSERT INTO audit(province_code,action_kind,target_cid,detail_json)
+                    VALUES('GZ','fixture',$1,'{}'),('GD','fixture',$1,'{}'),('GZ','fixture',$2,'{}'),('GZ','fixture','other','{}')", &[&cid,&bank]).unwrap();
+                conn.execute("UPDATE citizen SET binding_block=9 WHERE cid_number=$1", &[&cid]).unwrap();
+                Ok(())
+            }).unwrap();
+            let older = ProjectionBatch { citizens: vec![], institutions: vec![], deregistered: vec![(EntityKind::Citizen, cid.into())] };
+            assert!(commit_projection_batch(&db.db, &binding, "chain", Some(7), 8, &hash, &older).unwrap());
+            assert!(db.db.find_citizen_by_cid(cid).unwrap().is_some());
+            assert!(db.db.with_client(|conn| registry_projection::claim(conn)).unwrap().is_none());
+            db.db.with_client(|conn| {
+                conn.batch_execute("ALTER TABLE projection ADD CONSTRAINT fixture_reject_block CHECK(block_number<>9) NOT VALID").unwrap();
+                Ok(())
+            }).unwrap();
+            let batch = ProjectionBatch { citizens: vec![], institutions: vec![],
+                deregistered: vec![(EntityKind::Citizen, cid.into()), (EntityKind::Private, bank.into())] };
+            assert!(commit_projection_batch(&db.db, &binding, "chain", Some(8), 9, &hash, &batch).is_err());
+            assert!(db.db.find_citizen_by_cid(cid).unwrap().is_some());
+            assert_eq!(projection_cursor(&db.db, &binding.key("chain"), "chain").unwrap().unwrap().0, 8);
+            db.db.with_client(|conn| {
+                assert!(registry_projection::claim(conn)?.is_none());
+                assert_eq!(conn.query_one("SELECT count(*) FROM attachment", &[]).unwrap().get::<_, i64>(0), 2);
+                assert_eq!(conn.query_one("SELECT count(*) FROM document", &[]).unwrap().get::<_, i64>(0), 1);
+                conn.batch_execute("ALTER TABLE projection DROP CONSTRAINT fixture_reject_block").unwrap();
+                Ok(())
+            }).unwrap();
+            assert!(commit_projection_batch(&db.db, &binding, "chain", Some(8), 9, &hash, &batch).unwrap());
+            assert!(commit_projection_batch(&db.db, &binding, "chain", Some(8), 9, &hash, &batch).is_err());
+            db.db.with_client(|conn| {
+                let actual = conn.query("SELECT province_code,target_cid FROM audit ORDER BY province_code", &[]).unwrap();
+                assert_eq!(actual.len(), 2);
+                assert_eq!(actual[0].get::<_, String>(0), "GD");
+                assert_eq!(actual[0].get::<_, String>(1), cid);
+                assert_eq!(actual[1].get::<_, String>(1), "other");
+                assert!(!registry_projection::archive_exists(conn, cid, "GZ", Some("018"))?);
+                assert!(!registry_projection::archive_exists(conn, bank, "GZ", None)?);
+                let first = registry_projection::claim(conn)?.unwrap();
+                let second = registry_projection::claim(conn)?.unwrap();
+                assert_ne!(first.file_kind, second.file_kind);
+                assert!(registry_projection::claim(conn)?.is_none());
+                // 模拟已领取但未完成的任务达到重试时间。
+                conn.execute("UPDATE filecleanup SET retry_at=now() WHERE file_path=$1", &[&first.file_path]).unwrap();
+                let resumed = registry_projection::claim(conn)?.unwrap();
+                assert_eq!(resumed.file_path, first.file_path);
+                registry_projection::finish(conn, &first)?;
+                registry_projection::finish(conn, &resumed)?;
+                registry_projection::finish(conn, &second)?;
+                assert!(registry_projection::claim(conn)?.is_none());
+                assert_eq!(conn.query_one("SELECT count(*) FROM filecleanup", &[]).unwrap().get::<_, i64>(0), 0);
+                Ok(())
+            }).unwrap();
         }
 
         #[test]

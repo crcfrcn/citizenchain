@@ -40,7 +40,6 @@ pub const QR_ACTION_SQUARE_ACCOUNT: u16 = 9;
 /// 公民付资金批准签署完整出款载荷。 / Citizen Pay approval signs the complete payout.
 pub const QR_ACTION_CITIZENPAY_PAYOUT_APPROVAL: u16 = 22;
 pub const QR_ACTION_CITIZENPAY_AUTHORIZE: u16 = 33;
-pub const QR_ACTION_CITIZENPAY_CANCEL: u16 = 34;
 pub const QR_ACTION_OFFBANK_PAY: u16 = 35;
 /// 机构联署清算行注册，发起钱包另签 19:7 交易。
 pub const QR_ACTION_OFFBANK_APPROVAL: u16 = 36;
@@ -119,7 +118,6 @@ pub const OP_SIGN_PUBLISH: u8 = 0x24;
 pub const OP_SIGN_CITIZENPAY_PAYOUT: u8 = 0x26;
 /// 仅签原始 SCALE，动作编号不进入载荷。
 pub const OP_SIGN_CITIZENPAY_AUTHORIZE: u8 = 0x27;
-pub const OP_SIGN_CITIZENPAY_CANCEL: u8 = 0x28;
 pub const OP_SIGN_OFFBANK_PAY: u8 = 0x29;
 
 /// GMB 和操作标签合计四字节。 / GMB and the operation tag total four bytes.
@@ -163,7 +161,7 @@ pub fn role_access_payload(
 }
 
 /// 现行哈希域标签及其金标范围。 / Active hash tags covered by golden vectors.
-pub const SIGN_OP_TAGS: [u8; 19] = [
+pub const SIGN_OP_TAGS: [u8; 18] = [
     OP_SIGN_CITIZEN_IDENTITY,
     OP_SIGN_CID_REBIND,
     OP_SIGN_CID_OCCUPY,
@@ -181,7 +179,6 @@ pub const SIGN_OP_TAGS: [u8; 19] = [
     OP_SIGN_PUBLISH,
     OP_SIGN_CITIZENPAY_PAYOUT,
     OP_SIGN_CITIZENPAY_AUTHORIZE,
-    OP_SIGN_CITIZENPAY_CANCEL,
     OP_SIGN_OFFBANK_PAY,
 ];
 
@@ -243,14 +240,16 @@ pub fn offbank_login_message(id: &str, system: &str, expires_ms: u64, wallet: &s
 }
 
 /// 链下资金授权唯一编码。整数固定宽度小端，只有字符串和 CID 使用 Compact 字节长度。
-#[cfg(feature = "native-transaction")]
+#[cfg(feature = "mandate")]
 pub mod mandate {
     use super::*;
+    use alloc::vec::Vec;
     use parity_scale_codec::{Decode, DecodeAll, Encode, Error, Input, Output};
 
     pub const ORGANIZATION: u8 = 0;
     pub const PERSON: u8 = 1;
     pub const LAST_MS: u64 = 253_402_300_799_999;
+    pub const SETTLEMENT_MS: u64 = 86_400_000;
 
     macro_rules! payload {
         ($name:ident,$tag:ident,$($field:ident:$ty:ty),+ $(,)?) => {
@@ -280,20 +279,23 @@ pub mod mandate {
     payload!(Authorization,OP_SIGN_CITIZENPAY_AUTHORIZE,
         genesis_hash:[u8;32], offbank_cid:Vec<u8>, payer_cid:Vec<u8>, payer_account_id:[u8;32],
         recipient_subject:(u8,Vec<u8>), recipient_account_id:[u8;32],
-        amount:u128, max_fee:u128, authorization_id:[u8;32], immediate:bool, valid_until_ms:u64);
-    payload!(Cancellation,OP_SIGN_CITIZENPAY_CANCEL,
-        genesis_hash:[u8;32],offbank_cid:Vec<u8>,payer_account_id:[u8;32],authorization_id:[u8;32],valid_until_ms:u64);
+        amount:u128, max_fee:u128, authorization_id:[u8;32], immediate:bool, valid_until_ms:u64,
+        registration_id:[u8;32], recipient_offbank_cid:Vec<u8>, total_limit:u128, expires_at_ms:u64);
 
     // 单次付款绑定收款行和钱包，仅 request_id 用于本次挑战。
     payload!(OffbankPay,OP_SIGN_OFFBANK_PAY,
         genesis_hash:[u8;32], offbank_cid:Vec<u8>, payer_account_id:[u8;32],
         recipient_offbank_cid:Vec<u8>, recipient_account_id:[u8;32], amount:u128,
-        max_fee:u128, request_id:[u8;32], valid_until_ms:u64);
+        max_fee:u128, request_id:[u8;32], valid_until_ms:u64, registration_id:[u8;32],
+        expires_at_ms:u64);
     impl OffbankPay {
         pub fn valid(&self) -> bool {
             offbank(&self.offbank_cid) && offbank(&self.recipient_offbank_cid)
                 && self.amount > 0 && self.amount.checked_add(self.max_fee).is_some()
-                && self.request_id != [0; 32] && (1..=LAST_MS).contains(&self.valid_until_ms)
+                && self.request_id != [0; 32] && self.registration_id != [0;32]
+                && (1..=LAST_MS).contains(&self.valid_until_ms)
+                && (self.valid_until_ms..=LAST_MS).contains(&self.expires_at_ms)
+                && self.expires_at_ms - self.valid_until_ms <= SETTLEMENT_MS
         }
     }
     fn person(bytes: &[u8]) -> bool {
@@ -308,16 +310,15 @@ pub mod mandate {
                 && matches!(self.recipient_subject.0, ORGANIZATION | PERSON)
                 && self.payer_account_id != self.recipient_account_id
                 && self.amount > 0
-                && self.amount.checked_add(self.max_fee).is_some()
+                && self.amount.checked_add(self.max_fee).is_some_and(|gross| gross <= self.total_limit)
                 && (1..=LAST_MS).contains(&self.valid_until_ms)
+                && (self.valid_until_ms..=LAST_MS).contains(&self.expires_at_ms)
                 && self.authorization_id != [0; 32]
-        }
-    }
-    impl Cancellation {
-        pub fn valid(&self) -> bool {
-            offbank(&self.offbank_cid)
-                && self.authorization_id != [0; 32]
-                && (1..=LAST_MS).contains(&self.valid_until_ms)
+                && self.registration_id != [0;32]
+                && (self.recipient_offbank_cid.is_empty() ||
+                    (self.recipient_subject.0 == PERSON
+                     && self.recipient_offbank_cid != self.offbank_cid
+                     && offbank(&self.recipient_offbank_cid)))
         }
     }
 }

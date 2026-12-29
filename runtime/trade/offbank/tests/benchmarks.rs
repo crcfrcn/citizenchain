@@ -1,6 +1,7 @@
 //! 费率上限及批次载荷基准。十个调用的本机实测使用相同的签名和账本夹具。
 use crate::{
-    Call, Config, Item, MaxL2FeeRateBp, Pallet, Recipient, batch_item::batch_signing_hash,
+    Call, Config, Debit, Item, MaxL2FeeRateBp, Pallet, Recipient,
+    batch_item::{batch_signing_hash, debit_hash},
 };
 use frame_benchmarking::v2::*;
 use frame_system::RawOrigin;
@@ -104,6 +105,45 @@ mod benchmarks {
     }
 
     #[benchmark]
+    fn payment_authorization(n: Linear<1, 128>) {
+        use crate::OperatorVerifier;
+        use codec::Encode;
+        use frame_support::traits::Time;
+        use qr_protocol::sign::mandate::OffbankPay;
+        let bank: crate::InstitutionCidNumber = b"GD001-SFGF3-665544817-2026".to_vec().try_into().unwrap();
+        let source: sp_runtime::AccountId32 = account("reserve", 0, 0);
+        let (payer, _) = T::OperatorVerifier::benchmark_proof(&[0; 32]);
+        let recipient: sp_runtime::AccountId32 = account("recipient", 0, 0);
+        let genesis: [u8;32] = frame_system::Pallet::<T>::block_hash(
+            frame_system::pallet_prelude::BlockNumberFor::<T>::default()).as_ref().try_into().unwrap();
+        let expires = T::Clock::now().saturating_add(60_000);
+        let registration_id = [7;32];
+        crate::RegistrationId::<T>::insert(&bank, registration_id);
+        crate::Accounts::<T>::insert(&bank, &payer, crate::Account::default());
+        crate::Accounts::<T>::insert(&bank, &recipient, crate::Account::default());
+        let proofs: sp_std::vec::Vec<_> = (1..=n).map(|index| {
+            let original = account("deposit", index, 0);
+            crate::deposit::credit_wallet::<T>(&bank, &payer, &original, 101).unwrap();
+            let mut request_id = [0;32];
+            request_id[..4].copy_from_slice(&index.to_le_bytes());
+            let payment = OffbankPay {
+                genesis_hash: genesis, offbank_cid: bank.to_vec(), payer_account_id: payer.clone().into(),
+                recipient_offbank_cid: bank.to_vec(), recipient_account_id: recipient.clone().into(),
+                amount: 100, max_fee: 1, request_id, valid_until_ms: expires, registration_id, expires_at_ms: expires,
+            };
+            let (_, signature) = T::OperatorVerifier::benchmark_proof(&payment.digest());
+            crate::PaymentProof { request_id, mandate: false, payload: payment.encode().try_into().unwrap(),
+                signature, debits: sp_std::vec![Debit { source: original, amount:100, fee:1 }].try_into().unwrap() }
+        }).collect();
+        let result;
+        #[block]
+        {
+            result = crate::settlement::authorized::<T>(&bank, &source, &proofs, 1);
+        }
+        assert_eq!(result.unwrap().1.len(), n as usize);
+    }
+
+    #[benchmark]
     fn batch_signature_payload(n: Linear<1, 256>) {
         let offbank: crate::InstitutionCidNumber =
             b"GD001-SCB05-000000001-2026".to_vec().try_into().unwrap();
@@ -118,6 +158,12 @@ mod benchmarks {
             })
             .collect::<sp_std::vec::Vec<_>>();
         let hash = T::Hash::default();
+        let mut debits = (0..n.min(crate::batch_item::MAX_DEBITS)).map(|i| Debit {
+            source: account("deposit", i, 0),
+            amount: 1000,
+            fee: 1,
+        }).collect::<sp_std::vec::Vec<_>>();
+        debits.sort_by(|a,b| a.source.cmp(&b.source));
         let output;
         #[block]
         {
@@ -129,11 +175,12 @@ mod benchmarks {
                 1,
                 &hash,
                 &items,
+                debit_hash(&debits),
             ));
         }
         assert_ne!(
             output,
-            batch_signing_hash::<T>(T::Hash::default(), &offbank, &role, &who, 2, &hash, &items)
+            batch_signing_hash::<T>(T::Hash::default(), &offbank, &role, &who, 2, &hash, &items, debit_hash(&debits))
         );
     }
     impl_benchmark_test_suite!(Pallet, crate::tests::new_test_ext(), crate::tests::Test);

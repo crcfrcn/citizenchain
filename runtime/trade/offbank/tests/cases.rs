@@ -1,10 +1,15 @@
 //! 验证多行开户、清算行确认和最终结算。
 use super::*;
 use crate::solvency::MIN_CAPITAL;
-use crate::batch_item::{approval_hash, batch_signing_hash};
+use crate::batch_item::{allocation_hash, approval_hash, authorized_hash, batch_signing_hash, debit_hash, proofs_hash, settlement_hash};
+use crate::{ClosingAgreement, ClosingBatches, ClosingSeals, ClosingSignature, Debit, Debits};
+use codec::Encode;
 
 fn user() -> AccountId32 {
-    AccountId32::new([1; 32])
+    AccountId32::from(user_pair().public())
+}
+fn user_pair() -> sr25519::Pair {
+    sr25519::Pair::from_seed(&[1; 32])
 }
 fn signed() -> RuntimeOrigin {
     RuntimeOrigin::signed(user())
@@ -14,7 +19,15 @@ fn admin() -> RuntimeOrigin {
 }
 fn setup(amount: u128) {
     Balances::make_free_balance_be(&user(), 1_000_000);
+    let capital = Balances::free_balance(offbank_reserve());
+    assert_ok!(crate::deposit::credit::<Test>(&offbank_cid(),&offbank_admin(),0,capital));
     assert_ok!(OffbankTx::open(signed(), offbank_cid(), amount));
+    RegistrationId::<Test>::insert(offbank_cid(), [5; 32]);
+    let recipient = AccountId32::new([36; 32]);
+    Accounts::<Test>::insert(offbank_cid(), &recipient, crate::Account::default());
+    Accounts::<Test>::insert(offbank2_cid(), &recipient, crate::Account::default());
+    ClearingPeers::<Test>::insert(offbank_cid(), offbank2_cid(), ());
+    ClearingPeers::<Test>::insert(offbank2_cid(), offbank_cid(), ());
 }
 fn approval(amount: Option<u128>) -> Approval<u64> {
     let account = Accounts::<Test>::get(offbank_cid(), user()).unwrap();
@@ -25,6 +38,9 @@ fn approval(amount: Option<u128>) -> Approval<u64> {
         expires_at: 10,
         actor_role_code: offbank_role_code(),
         signer: offbank_admin(),
+        debits: amount.map_or_else(Debits::default, |amount| {
+            vec![Debit { source: user(), amount, fee: 10 }].try_into().unwrap()
+        }),
         signature: vec![0; 64].try_into().unwrap(),
     };
     a.signature = offbank_admin_pair()
@@ -204,8 +220,58 @@ fn cross() -> Item {
         fee: 0,
     }
 }
-fn batch(items: Vec<Item>, seq: u64) -> Call<Test> {
-    let hash = H256::repeat_byte(2);
+fn batch(mut items: Vec<Item>, seq: u64) -> Call<Test> {
+    use qr_protocol::sign::mandate::{Authorization, OffbankPay, ORGANIZATION, PERSON};
+    let genesis = System::block_hash(0);
+    let deadline = 1_800_002_000_000;
+    let recipient = AccountId32::new([36; 32]);
+    let mut index = None;
+    let mut proofs = Vec::new();
+    items.sort_by(|a,b| a.recipient_account_id.cmp(&b.recipient_account_id));
+    for (i,item) in items.iter().enumerate() {
+        let request_id = [seq.wrapping_add(i as u64 + 1) as u8; 32];
+        let (mandate, payload, digest) = match &item.recipient_subject {
+            Recipient::Offbank(bank) => {
+                index = Some((bank.clone(), allocation_hash(genesis, &offbank_cid(), seq, bank,
+                    &[(request_id, recipient.clone(), item.amount)])));
+                let pay = OffbankPay { genesis_hash:genesis.into(), offbank_cid:OFFBANK_CID.to_vec(),
+                    payer_account_id:user().into(), recipient_offbank_cid:bank.to_vec(),
+                    recipient_account_id:recipient.clone().into(), amount:item.amount, max_fee:item.fee,
+                    request_id, valid_until_ms:deadline-2_100_000, registration_id:[5;32],
+                    expires_at_ms:deadline+1_000_000 };
+                (false,pay.encode(),pay.digest())
+            }
+            Recipient::Institution(cid) if cid==&offbank_cid() && item.amount==0 => {
+                let pay = OffbankPay { genesis_hash:genesis.into(), offbank_cid:OFFBANK_CID.to_vec(),
+                    payer_account_id:user().into(), recipient_offbank_cid:OFFBANK_CID.to_vec(),
+                    recipient_account_id:recipient.clone().into(), amount:1, max_fee:item.fee,
+                    request_id, valid_until_ms:deadline, registration_id:[5;32], expires_at_ms:deadline+86400000 };
+                (false,pay.encode(),pay.digest())
+            }
+            Recipient::Institution(cid) | Recipient::Person(cid) => {
+                let kind = if matches!(item.recipient_subject, Recipient::Person(_)) { PERSON } else { ORGANIZATION };
+                let a = Authorization { genesis_hash:genesis.into(), offbank_cid:OFFBANK_CID.to_vec(),
+                    payer_cid:b"CN220-CTZN2-198805200-2026".to_vec(), payer_account_id:user().into(),
+                    recipient_subject:(kind,cid.to_vec()), recipient_account_id:item.recipient_account_id.clone().into(),
+                    amount:item.amount, max_fee:item.fee, authorization_id:request_id, immediate:true,
+                    valid_until_ms:deadline, registration_id:[5;32], recipient_offbank_cid:Vec::new(),
+                    total_limit:item.amount.saturating_add(item.fee), expires_at_ms:deadline };
+                (true,a.encode(),a.digest())
+            }
+        };
+        proofs.push(crate::PaymentProof { request_id, mandate, payload:payload.try_into().unwrap(),
+            signature:user_pair().sign(&digest).0.to_vec().try_into().unwrap(),
+            debits:vec![Debit{source:user(),amount:item.amount.max(1),fee:item.fee}].try_into().unwrap() });
+    }
+    let index: Vec<_> = index.into_iter().collect();
+    let hash = authorized_hash(settlement_hash(&items,&index),proofs_hash(&proofs));
+    let amount = items.iter().fold(0u128, |amount,item| amount.saturating_add(item.amount));
+    let fee = items.iter().fold(0u128, |fee,item| fee.saturating_add(item.fee));
+    let debits: Debits = if amount == 0 && fee == 0 {
+        Default::default()
+    } else {
+        vec![Debit { source: user(), amount, fee }].try_into().unwrap()
+    };
     let digest = batch_signing_hash::<Test>(
         System::block_hash(0),
         &offbank_cid(),
@@ -214,6 +280,7 @@ fn batch(items: Vec<Item>, seq: u64) -> Call<Test> {
         seq,
         &hash,
         &items,
+        debit_hash(&debits),
     );
     Call::settle {
         actor_cid_number: offbank_cid(),
@@ -222,6 +289,8 @@ fn batch(items: Vec<Item>, seq: u64) -> Call<Test> {
         batch_seq: seq,
         batch_hash: hash,
         batch: items.try_into().unwrap(),
+        debits,
+        proofs: proofs.try_into().unwrap(),
         batch_signature: offbank_admin_pair()
             .sign(&digest)
             .0
@@ -235,6 +304,94 @@ fn submit(call: Call<Test>, origin: RuntimeOrigin) -> sp_runtime::DispatchResult
     call.dispatch_bypass_filter(origin)
         .map(|_| ())
         .map_err(|e| e.error)
+}
+
+#[test]
+fn closing_cannot_seal_while_a_registered_peer_remains() {
+    new_test_ext().execute_with(|| {
+        setup(3000);
+        entitybase::institution::closing::Jobs::insert(&offbank_cid(),
+            entitybase::institution::closing::Job { started: 1 });
+        assert_noop!(OffbankTx::seal_closing(admin(), offbank_cid(), offbank_role_code(), [5;32], 0),
+            Error::<Test>::InvalidClosingAgreement);
+        let original = batch(vec![cross()], 1);
+        assert_noop!(submit(original, admin()), Error::<Test>::InvalidClosingAgreement);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 3000);
+        assert!(!ClosingSeals::<Test>::contains_key(offbank_cid()));
+    });
+}
+
+#[test]
+fn closing_pair_requires_two_signatures_and_drains_only_the_approved_original_batch() {
+    use entitybase::institution::closing::{Job, Jobs};
+    new_test_ext().execute_with(|| {
+        setup(3000);
+        let bank = offbank_cid();
+        let other = offbank2_cid();
+        let peer_key = offbank2_admin_pair();
+        let bank_key = offbank_admin_pair();
+        RegistrationId::<Test>::insert(&other, [6;32]);
+        ClearingPeers::<Test>::remove(&bank, &other);
+        ClearingPeers::<Test>::remove(&other, &bank);
+        let approve = |agreement: ClosingAgreement| {
+            let signed = |key: &sr25519::Pair| ClosingSignature {
+                role: offbank_role_code(), signer: key.public().into(),
+                signature: key.sign(&agreement.digest(System::block_hash(0))).0.to_vec().try_into().unwrap(),
+            };
+            let (own, peer) = (signed(&bank_key), signed(&peer_key));
+            OffbankTx::confirm_closing(admin(), agreement, own, peer)
+        };
+        let mut agreement = ClosingAgreement {
+            bank: bank.clone(), peer: other.clone(), bank_registration:[5;32], peer_registration:[6;32],
+            bank_seq:0, peer_seq:0, cutoff:0, batch_hash:None,
+        };
+        let mut wrong = agreement.clone();
+        wrong.peer_registration = [9;32];
+        assert_noop!(approve(wrong), Error::<Test>::InvalidClosingAgreement);
+        assert_noop!(submit(batch(vec![cross()],1),admin()),Error::<Test>::InvalidRecipient);
+        assert_ok!(approve(agreement.clone()));
+        Jobs::insert(&bank, Job { started: 1 });
+        agreement.cutoff = 1;
+        let accepted = batch(vec![cross()], 1);
+        let Call::settle { batch_hash,.. } = &accepted else { unreachable!() };
+        assert_noop!(submit(accepted.clone(),admin()), Error::<Test>::InvalidClosingAgreement);
+        agreement.batch_hash = Some(*batch_hash);
+        assert_ok!(approve(agreement.clone()));
+        assert_ok!(submit(accepted,admin()));
+        assert_eq!(OffbankTotalDeposits::<Test>::get(&other), 500);
+        assert!(!ClosingBatches::<Test>::contains_key(&bank,&other));
+        agreement.bank_seq = 1;
+        agreement.batch_hash = None;
+        assert_ok!(approve(agreement));
+        assert_ok!(OffbankTx::seal_closing(admin(), bank.clone(), offbank_role_code(), [5;32], 1));
+        assert_eq!(ClosingSeals::<Test>::get(bank), Some(1));
+    });
+}
+
+#[test]
+fn deregistration_refunds_original_source_and_routes_missing_wallet_to_fund() {
+    new_test_ext().execute_with(|| {
+        let cid = offbank_cid();
+        let reserve = offbank_reserve();
+        let existing = user();
+        let missing = AccountId32::new([87;32]);
+        let fund = offbank2_pay();
+        Balances::make_free_balance_be(&reserve, 900);
+        Balances::make_free_balance_be(&existing, 1_000);
+        assert!(!frame_system::Account::<Test>::contains_key(&missing));
+        let fund_before = Balances::free_balance(&fund);
+        assert_ok!(crate::deposit::credit::<Test>(&cid,&existing,300,0));
+        assert_ok!(crate::deposit::credit::<Test>(&cid,&missing,500,0));
+        assert_noop!(crate::deposit::refund::<Test>(&cid,&reserve,&fund,2),Error::<Test>::RefundIncomplete);
+        assert_ok!(crate::deposit::credit::<Test>(&cid,&existing,0,100));
+        assert_noop!(crate::deposit::refund::<Test>(&cid,&reserve,&fund,1),Error::<Test>::RefundIncomplete);
+        assert_ok!(crate::deposit::refund::<Test>(&cid,&reserve,&fund,2));
+        assert_eq!(Balances::free_balance(&existing),1_400);
+        assert_eq!(Balances::free_balance(&fund),fund_before+500);
+        assert_eq!(Balances::free_balance(&reserve),0);
+        assert!(ReserveFunds::<Test>::iter_prefix(&cid).next().is_none());
+        assert!(ReserveCapital::<Test>::iter_prefix(&cid).next().is_none());
+    });
 }
 #[test]
 fn settle_merchants_and_interbank_net_once() {
@@ -274,7 +431,7 @@ fn batch_rejects_tampering_duplicate_and_partial_settlement() {
         bad.recipient_account_id = user();
         assert_noop!(
             submit(batch(vec![cross(), bad], 1), admin()),
-            Error::<Test>::InvalidRecipient
+            Error::<Test>::InvalidUserProof
         );
         FAIL_CHARGE.set(true);
         assert_noop!(
@@ -283,8 +440,52 @@ fn batch_rejects_tampering_duplicate_and_partial_settlement() {
         );
     });
 }
+
+#[test]
+fn administrator_signature_cannot_replace_wallet_proof_and_revocation_stops_settlement() {
+    new_test_ext().execute_with(|| {
+        setup(5000);
+        let call = batch(vec![merchant()], 1);
+        let mut unsigned = call.clone();
+        if let Call::settle { proofs, .. } = &mut unsigned {
+            proofs[0].signature = offbank_admin_pair().sign(&[1;32]).0.to_vec().try_into().unwrap();
+        }
+        assert_noop!(submit(unsigned, admin()), Error::<Test>::InvalidUserProof);
+        let authorization_id = match &call {
+            Call::settle { proofs, .. } => proofs[0].request_id,
+            _ => unreachable!(),
+        };
+        assert_ok!(OffbankTx::revoke(signed(), offbank_cid(), [5;32], authorization_id));
+        assert_noop!(submit(call, admin()), Error::<Test>::MandateUnavailable);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 5000);
+        assert_eq!(LastOffbankBatchSeq::<Test>::get(offbank_cid()), 0);
+    });
+}
 fn proofs(amount: u128) -> Vec<crate::RoleApproval<AccountId32>> {
     proofs_for_port(amount, 9944)
+}
+
+#[test]
+fn a_new_admin_batch_cannot_charge_the_same_wallet_receipt_again() {
+    new_test_ext().execute_with(|| {
+        setup(5000);
+        let original = batch(vec![merchant()], 1);
+        assert_ok!(submit(original.clone(), admin()));
+        let mut replay = original;
+        if let Call::settle {
+            batch_seq, batch_hash, batch, debits, batch_signature, ..
+        } = &mut replay {
+            *batch_seq = 2;
+            let digest = batch_signing_hash::<Test>(
+                System::block_hash(0), &offbank_cid(), &offbank_role_code(),
+                &offbank_main(), *batch_seq, batch_hash, batch, debit_hash(debits),
+            );
+            *batch_signature = offbank_admin_pair().sign(&digest).0.to_vec().try_into().unwrap();
+        }
+        assert_noop!(submit(replay, admin()), Error::<Test>::PaymentAlreadyUsed);
+        assert_eq!(OffbankTotalDeposits::<Test>::get(offbank_cid()), 3990);
+        assert_eq!(LastOffbankBatchSeq::<Test>::get(offbank_cid()), 1);
+    });
 }
 
 fn proofs_for_port(amount: u128, port: u16) -> Vec<crate::RoleApproval<AccountId32>> {
@@ -309,7 +510,7 @@ fn registration_approval_golden() {
         [17u8; 32],
         b"AH001-SCB0N-202605010-2026",
         b"LR",
-        &user(),
+        &AccountId32::new([1; 32]),
         b"12D3KooW12345678901234567890123456789012345678",
         b"offbank.example",
         9944,
@@ -476,6 +677,8 @@ fn management_and_exit_require_clear_accounts() {
         crate::fee_config::activate_pending_rates::<Test>(1681);
         assert_eq!(crate::fee_config::current_rate_bp::<Test>(&offbank_cid()), 5);
         setup(0);
+        ClearingPeers::<Test>::remove(offbank_cid(), offbank2_cid());
+        ClearingPeers::<Test>::remove(offbank2_cid(), offbank_cid());
         let amount = Balances::free_balance(offbank_reserve());
         let before = Balances::free_balance(offbank_main());
         let sign = exit_proofs(amount);
@@ -1022,7 +1225,7 @@ fn exit_approval_golden_binds_source_recipient_and_registration() {
         [17u8; 32],
         cid,
         b"LR",
-        &user(),
+        &AccountId32::new([1; 32]),
         &info,
         [3; 32],
         &source,
@@ -1077,7 +1280,7 @@ fn two_merchants_receive_exact_principal_and_one_reserve_charge() {
                 _ => None,
             })
             .collect::<Vec<_>>();
-        assert_eq!(payments, [(offbank2_pay(), 1000), (person.clone(), 1200)]);
+        assert_eq!(payments, [(person.clone(), 1200), (offbank2_pay(), 1000)]);
         let fees = events
             .iter()
             .filter_map(|r| match &r.event {

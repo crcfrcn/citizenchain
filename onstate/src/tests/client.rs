@@ -398,7 +398,7 @@ macro_rules! indexer_tests {
                 assert!(parse_block_events(&events, 7, None).unwrap().is_empty());
                 assert_eq!(
                     collect_entity_projection_cids(&events).unwrap(),
-                    (Vec::<String>::new(), Vec::<String>::new())
+                    EntityEvents::default()
                 );
             }
             for bytes in [vec![1u8], vec![2u8], vec![3u8], vec![0xffu8, 0xffu8]] {
@@ -437,6 +437,33 @@ macro_rules! indexer_tests {
         }
 
         #[test]
+        fn deregistration_events_classify_cids_and_reject_invalid_targets() {
+            let citizen = format!("CN000-CTZN{}-100000000-2026",
+                genesis::cid::number::checksum_char_m1("CN000CTZN1000000002026", true));
+            let public = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
+            let private = "GZ018-SFGYR-201206100-2026".to_string();
+            for (pallet, variant, expected, cid) in [
+                ("Identity", "CidDeregistered", EntityKind::Citizen, citizen),
+                ("PublicEntity", "InstitutionDeregistered", EntityKind::Public, public),
+                ("PrivateEntity", "InstitutionDeregistered", EntityKind::Private, private),
+            ] {
+                let event = runtime_event(pallet, variant, (cid.as_bytes().to_vec(),));
+                let bytes = runtime::Runtime::metadata().encode();
+                let metadata = subxt::Metadata::decode(&mut bytes.as_slice()).unwrap();
+                let mut raw = codec::Compact(2u32).encode();
+                let mut record = event.bytes();
+                assert_eq!(codec::Compact::<u32>::decode(&mut record).unwrap().0, 1);
+                raw.extend_from_slice(record);
+                raw.extend_from_slice(record);
+                let repeated = subxt::events::Events::decode_from(raw, metadata);
+                let result = collect_entity_projection_cids(&repeated).unwrap();
+                assert_eq!(result.deregistered, vec![(expected, cid)]);
+                let invalid = runtime_event(pallet, variant, (b"invalid".to_vec(),));
+                assert!(collect_entity_projection_cids(&invalid).is_err());
+            }
+        }
+
+        #[test]
         fn private_entity_events_refresh_the_real_institution_after_runtime_rename() {
             let cid = b"GZ018-SFGYR-201206100-2026".to_vec();
             let events = runtime_event(
@@ -444,9 +471,9 @@ macro_rules! indexer_tests {
                 "InstitutionCreated",
                 (cid.clone(), [0x11u8; 32], 2u32, 0u128, 0u128),
             );
-            let (persons, institutions) = collect_entity_projection_cids(&events).unwrap();
-            assert!(persons.is_empty());
-            assert_eq!(institutions, vec![String::from_utf8(cid).unwrap()]);
+            let changes = collect_entity_projection_cids(&events).unwrap();
+            assert!(changes.citizens.is_empty());
+            assert_eq!(changes.institutions, vec![String::from_utf8(cid).unwrap()]);
         }
     };
 }

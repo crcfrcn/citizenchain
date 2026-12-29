@@ -559,12 +559,20 @@ test('前端类型配置继承同一份平台公开入口映射',()=>{
  }
 });
 
-test('平台与司法复用公共机构面板，私权布局复用本机构查询和代表人组件',()=>{
+test('各模块各自装配机构管理并复用机构读取和法代展示',()=>{
  const candidates=[...files(onstate),...files(join(root,'node/frontend/on'))].filter(file=>/\.(?:ts|tsx)$/u.test(file)&&/export function OwnInstitutionInfoPanel\b/u.test(readFileSync(file,'utf8')));
  assert.deepEqual(candidates.map(file=>relative(onstate,file).split(sep).join('/')),[layout.commonPanel]);
  for(const file of layout.commonPanelConsumers){
   const text=source(file);assert.match(text,/import[^;]*OwnInstitutionInfoPanel[^;]*(?:institutions\/InfoPanel|\.\/orgs|node\/frontend\/on\/orgs)['"]/u,file);
   assert.doesNotMatch(text,/import[^;]*OwnInstitutionInfoPanel[^;]*judicial_JudicialDisplay/u,file);
+ }
+ for(const file of layout.institutionManagementLayouts){
+  const text=source(file);
+  assert.match(text,/displayTitle="机构管理"/u,file);
+  assert.match(text,/getOwnInstitution\(auth\)/u,file);
+  assert.match(text,/<Descriptions bordered column=\{3\} layout="horizontal"/u,file);
+  assert.match(text,/<RepresentativeInformation\s+auth=\{auth\}/u,file);
+  assert.doesNotMatch(text,/<OwnInstitutionInfoPanel\b|from\s+['"][^'"\r\n]*courtyard\//u,file);
  }
  const privatePanel=source(layout.privatePanelConsumer);
  assert.match(privatePanel,/import[^;]*RepresentativeView[^;]*getOwnInstitution[^;]*node\/frontend\/on\/orgs['"]/u);
@@ -728,6 +736,18 @@ test('业务层的 PostgreSQL 执行由 onpsql 提供',()=>{
  for(const operation of ['find','save','list','matches_submission','record_failure','complete']){
   assert.match(courtyard,new RegExp('appointment::'+operation+'\\b','u'));
  }
+});
+test('注册局注销的事件、事务及文件清理入口归属对应模块',()=>{
+ const owner=layout.registryCleanup;
+ assert.match(source(owner.events),/pub fn collect_entity_projection_cids/u);
+ assert.equal((source(owner.projection).match(/collect_entity_projection_cids\(/gu)??[]).length,1);
+ assert.match(source(owner.projection),/registry_projection::deregister\(&mut tx/u);
+ assert.doesNotMatch(source(owner.projection),/remove_file\(|fn remove_deregistered/u);
+ assert.match(source(owner.files),/registry_projection::claim\(conn\)/u);
+ assert.match(source(owner.files),/registry_projection::finish\(conn, &file\)/u);
+ assert.match(source(owner.database),/pub mod registry_projection/u);
+ assert.match(source(owner.schema),/DELETE FROM audit WHERE target_cid=\$1 AND province_code=ANY/u);
+ assert.match(source(owner.schema),/CREATE TABLE filecleanup/u);
 });
 test('仓库消费者不再引用退役输入，Runtime继续使用既有冻结行政区产物',()=>{
  const paths=layout.consumerRoots.flatMap(path=>files(join(root,path))).filter(path=>/\.(?:rs|ts|tsx|py|mjs|json|toml|ya?ml|md)$/u.test(path));

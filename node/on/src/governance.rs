@@ -989,10 +989,39 @@ pub(crate) mod desktop {
                     cid, start, 20,
                 )?)
             }
-            NodeRequest::Detail { id } => encoded(nodeproposal::query::institution_proposal(
-                cid,
-                id.parse().map_err(|_| "提案编号无效")?,
-            )?),
+            NodeRequest::Detail { id } => {
+                let mut detail = nodeproposal::query::institution_proposal(
+                    cid, id.parse().map_err(|_| "提案编号无效")?,
+                )?;
+                let mut profiles = Vec::new();
+                let mut balances = std::collections::BTreeMap::new();
+                if let Some(view) = &mut detail.frozen_vote_view {
+                    // 明细只返回当前机构的原票据，人员资料以同一最终块、同岗位和同钱包匹配。
+                    view.roles.retain(|role| role.cid_number == cid);
+                    let state = nodeinstitution::storage::display_roles(cid, &view.block_hash).ok().flatten();
+                    for role in &view.roles {
+                        if role.historical_wallets { continue; }
+                        let Some(current) = state.as_ref().and_then(|state| state.roles.iter()
+                            .find(|current| current.role_code == role.role_code)) else { continue; };
+                        for voter in &role.voters {
+                            let Some((person, account)) = voter.person_cid.as_ref().zip(voter.account_id.as_ref()) else { continue; };
+                            let Some(row) = current.assignments.iter().find(|row| row.person_cid == *person
+                                && row.account_id.as_ref() == Some(account)) else { continue; };
+                            let balance = balances.entry(account.clone()).or_insert_with(|| {
+                                nodeinstitution::balance::fetch_balance_at(account, Some(&view.block_hash))
+                                    .ok().flatten().map(|balance| balance.to_string())
+                            }).clone();
+                            profiles.push(json!({"roleCode":role.role_code,"roleName":current.role_name,
+                                "personCid":person,"accountId":account,"familyName":row.family_name,"givenName":row.given_name,
+                                "source":row.assignment_source_label,"termRequired":current.term_required,
+                                "termStart":row.term_start,"termEnd":row.term_end,"balanceFen":balance}));
+                        }
+                    }
+                }
+                let mut value = encoded(detail)?;
+                value["frozenProfiles"] = json!(profiles);
+                Ok(value)
+            }
             NodeRequest::PublicDetail { id } => {
                 let detail = nodeproposal::query::institution_proposal(
                     cid, id.parse().map_err(|_| "提案编号无效")?,
@@ -1006,7 +1035,14 @@ pub(crate) mod desktop {
                     .flat_map(|view| &view.roles)
                     .filter(|role| role.cid_number == cid && role.error.is_none())
                     .map(|role| &role.role_code).collect();
-                Ok(json!({
+                let frozen_count = detail.frozen_vote_view.as_ref().and_then(|view| {
+                    let roles: Vec<_> = view.roles.iter().filter(|role| role.cid_number == cid).collect();
+                    (view.scope_error.is_none() && !roles.is_empty() && roles.iter().all(|role| role.error.is_none()))
+                        .then(|| roles.into_iter().flat_map(|role| &role.voters)
+                            .filter_map(|voter| voter.person_cid.as_ref().or(voter.account_id.as_ref()))
+                            .collect::<std::collections::BTreeSet<_>>().len())
+                });
+                let mut published = json!({
                     "meta": detail.meta, "fullName": detail.full_name, "voteRoles": vote_roles,
                     "announcementEnd": detail.announcement_end,
                     "transferDetail": detail.business_details.transfer_detail,
@@ -1015,9 +1051,13 @@ pub(crate) mod desktop {
                     "referendumTally": detail.referendum_tally,
                     "runtimeUpgradeDetail": detail.runtime_upgrade_detail,
                     "resolutionDestroyDetail": detail.resolution_destroy_detail,
-                    "resolutionIssuanceTotal": detail.resolution_issuance_detail.as_ref().map(|d| &d.total_amount_fen),
-                    "resolutionIssuanceReason": detail.resolution_issuance_detail.as_ref().map(|d| &d.reason),
-                }))
+                    "resolutionIssuanceDetail": detail.resolution_issuance_detail,
+                    "feeRateDetail": detail.fee_rate_detail,
+                });
+                if detail.frozen_vote_view.is_some() {
+                    published["frozenCount"] = json!(frozen_count);
+                }
+                Ok(published)
             }
             NodeRequest::Options {
                 kind: Kind::Issuance,

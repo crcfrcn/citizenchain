@@ -3,7 +3,7 @@
 use frame_support::ensure;
 use sp_std::vec::Vec;
 
-use crate::{Config, Error};
+use crate::{Config, Error, InstitutionCidNumber};
 // 常量 / Constant
 /// 新版 CID 字符串 `R5-K3P1C1-N9-D4` 中 K1 的字节位置。 / The byte position of K1 in the new version of CID string `R5-K3P1C1-N9-D4`.
 pub const CID_K1_INDEX: usize = 6;
@@ -20,6 +20,7 @@ pub const ACCOUNT_NAME_CLEARING: &[u8] = genesis::accounts::RESERVED_NAME_CLEARI
 /// 运行时由 `InstitutionAccounts` 正向真源、`AccountRegisteredCid` 反向索引与 / Runtime by `InstitutionAccounts` forward source, `AccountRegisteredCid` reverse index and
 /// `OffbankNodes` 组合实现。测试可用 `()` 或 mock。 / `OffbankNodes` combination realization. The test can be `()` or mock.
 pub trait CidAccountQuery<AccountId> {
+    fn person_cid(_account: &AccountId) -> Option<InstitutionCidNumber> { None }
     /// 用当前系统岗位名册核验注册与注销联署，未接线时拒绝登记。
     fn management_approved(_cid: &[u8], _who: &AccountId, _role: &[u8], _expected: [u8;32],
         _expires_at: u64, _payload: &[u8], _approvals: &[crate::RoleApproval<AccountId>]) -> bool { false }
@@ -91,6 +92,12 @@ fn subject_property_is_private_institution(cid_bytes: &[u8]) -> bool {
 ///
 /// 新业务需要核验私权主体、清算行资格、有效节点及协议清算账户。
 pub fn ensure_can_be_bound<T: Config>(cid_number: &[u8]) -> Result<(), Error<T>> {
+    let cid = crate::InstitutionCidNumber::try_from(cid_number.to_vec()).map_err(|_| Error::<T>::NotRegisteredOffbank)?;
+    ensure!(crate::Pallet::<T>::closing_cutoff(&cid).is_none(), Error::<T>::NotRegisteredOffbank);
+    ensure_registered::<T>(cid_number)
+}
+
+pub fn ensure_registered<T: Config>(cid_number: &[u8]) -> Result<(), Error<T>> {
     // 1. K1 主体属性:私法人/非法人(S/F),直接对 CID 字节判定。 / 1. K1 subject attribute: private legal person/incorporated person (S/F), directly determine the CID byte.
     ensure!(
         subject_property_is_private_institution(cid_number),
@@ -132,6 +139,15 @@ pub fn ensure_can_be_bound<T: Config>(cid_number: &[u8]) -> Result<(), Error<T>>
 /// “由账户反推 CID 后继续执行”的回落路径，调用方传入的 CID、账户正向登记和 / The return path of "Continue execution after the account pushes back the CID", the CID transmitted by the caller, the positive registration of the account and
 /// 账户反向登记必须完全一致。 / The reverse registration of the account must be completely consistent.
 pub fn ensure_institution_account<T: Config>(
+    actor_cid_number: &[u8],
+    institution_account_id: &T::AccountId,
+    required_account_name: &[u8],
+) -> Result<(), Error<T>> {
+    ensure!(!entitybase::institution::closing::stopped(actor_cid_number, frame_system::Pallet::<T>::block_number()), Error::<T>::NotRegisteredOffbank);
+    ensure_account_binding::<T>(actor_cid_number, institution_account_id, required_account_name)
+}
+
+pub fn ensure_account_binding<T: Config>(
     actor_cid_number: &[u8],
     institution_account_id: &T::AccountId,
     required_account_name: &[u8],

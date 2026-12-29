@@ -67,6 +67,35 @@ fn eligible(fact: &PopulationFact, date: u32) -> bool {
 }
 
 impl<T: Config> Pallet<T> {
+    /// 删除身份时同步去除计数与日期任务，包括当天换日已处理过的 CID。
+    pub fn remove_identity(cid: &CidNumber) -> DispatchResult {
+        PopulationChanges::<T>::remove(cid);
+        let Some(fact) = PopulationFacts::<T>::take(cid) else {
+            return Ok(());
+        };
+        let (ready, _) = PopulationDate::<T>::get();
+        let date = if ready == 0 {
+            PopulationScan::<T>::get().map(|(date, _)| date)
+                .ok_or(DispatchError::Other("人口统计扫描日期缺失"))?
+        } else {
+            ready
+        };
+        let mut counted = eligible(&fact, date);
+        if ready != 0 {
+            if let Some(next) = identity::next_calendar_date(date) {
+                if eligible(&fact, next) != counted && !PopulationTransitions::<T>::contains_key(next, cid) {
+                    counted = eligible(&fact, next);
+                }
+            }
+        }
+        Self::adjust(&fact, counted, false)?;
+        PopulationTransitions::<T>::remove(fact.valid_from, cid);
+        if let Some(end) = identity::next_calendar_date(fact.valid_until) {
+            PopulationTransitions::<T>::remove(end, cid);
+        }
+        Ok(())
+    }
+
     /// 身份写入只通知 CID，人数计算和异常处理都在投票模块完成。
     pub fn note_identity_changed(cid: &CidNumber) {
         PopulationChanges::<T>::insert(cid, ());

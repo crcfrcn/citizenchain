@@ -48,10 +48,19 @@ use super::{
 
 sp_api::decl_runtime_apis! {
     /// 宿主按同一最终块核对清算节点正反登记、机构资格、岗位与实际主账户。
+    #[api_version(2)]
     pub trait OffbankApi {
         /// 仅读取当前绑定和固定收款账户，不触发个人账户写入。
         fn offbank_parties(payer:AccountId, cid:Vec<u8>, recipient:AccountId, subject:offbank::Recipient) -> bool;
         fn offbank_signature(wallet:AccountId, digest:[u8;32], proof:Vec<u8>) -> bool;
+        fn offbank_mandate(offbank:offbank::InstitutionCidNumber, wallet:AccountId,
+            id:[u8;32]) -> (u128,bool);
+        fn offbank_person(wallet:AccountId, cid:Vec<u8>) -> bool;
+        fn offbank_closing(offbank:offbank::InstitutionCidNumber) -> Option<u32>;
+        fn offbank_closing_peer(offbank:offbank::InstitutionCidNumber) -> Option<offbank::InstitutionCidNumber>;
+        fn offbank_batch_ready(offbank:offbank::InstitutionCidNumber, batch:Vec<offbank::Item>,
+            debits:offbank::Debits, proofs:Vec<offbank::PaymentProof>, seq:u64, hash:sp_core::H256)
+            -> Result<(), sp_runtime::DispatchError>;
         fn offbank_operator(offbank: offbank::InstitutionCidNumber, peer: offbank::OffbankPeerId,
             role: offbank::ActorRoleCode, signer: AccountId) -> Option<AccountId>;
     }
@@ -131,8 +140,33 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
                 && Policy::eligible_recipient(&subject,&recipient)
         }
         fn offbank_signature(wallet:AccountId,digest:[u8;32],proof:Vec<u8>)->bool {
-            use citizenpay::AccountPolicy;
-            <Runtime as citizenpay::Config>::AccountPolicy::verify_payout_signature(&wallet,&digest,&proof)
+            <Runtime as offbank::OperatorVerifier>::verify(&wallet,&digest,&proof)
+        }
+        fn offbank_mandate(offbank:offbank::InstitutionCidNumber,wallet:AccountId,id:[u8;32])->(u128,bool) {
+            let (used, revoked, _) = offbank::Mandates::<Runtime>::get(offbank,(wallet,id));
+            (used, revoked)
+        }
+        fn offbank_person(wallet:AccountId,cid:Vec<u8>)->bool {
+            identity::Pallet::<Runtime>::person_cid(&wallet).is_some_and(|actual| actual.as_slice()==cid.as_slice())
+        }
+        fn offbank_closing(offbank:offbank::InstitutionCidNumber)->Option<u32> {
+            offbank::Pallet::<Runtime>::closing_cutoff(&offbank)
+        }
+        fn offbank_closing_peer(offbank:offbank::InstitutionCidNumber)->Option<offbank::InstitutionCidNumber> {
+            offbank::ClearingPeers::<Runtime>::iter_key_prefix(offbank).next()
+        }
+        fn offbank_batch_ready(offbank:offbank::InstitutionCidNumber, batch:Vec<offbank::Item>,
+            debits:offbank::Debits, proofs:Vec<offbank::PaymentProof>, seq:u64, hash:sp_core::H256)
+            -> Result<(), sp_runtime::DispatchError> {
+            use frame_support::storage::{with_transaction, TransactionOutcome};
+            if proofs.len() > 128 || batch.len() > 128 {
+                return Err(sp_runtime::DispatchError::Exhausted);
+            }
+            with_transaction(|| {
+                TransactionOutcome::Rollback(
+                    offbank::settlement::execute::<Runtime>(&offbank,&batch,&debits,&proofs,seq,hash).map(|_| ()),
+                )
+            })
         }
         fn offbank_operator(offbank: offbank::InstitutionCidNumber, peer: offbank::OffbankPeerId,
             role: offbank::ActorRoleCode, signer: AccountId) -> Option<AccountId> {
@@ -140,7 +174,7 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
             type Query = <Runtime as offbank::Config>::CidAccountQuery;
             let node = offbank::OffbankNodes::<Runtime>::get(&offbank)?;
             if node.peer_id != peer || offbank::NodePeerToInstitution::<Runtime>::get(&peer).as_ref() != Some(&offbank)
-                || offbank::offbank_check::ensure_can_be_bound::<Runtime>(&offbank).is_err()
+                || offbank::offbank_check::ensure_registered::<Runtime>(&offbank).is_err()
                 || !Query::is_institution_role_authorized(&offbank, &role, &signer,
                     entitybase::business_action::ACTION_OFFBANK_SUBMIT_BATCH) {
                 return None;

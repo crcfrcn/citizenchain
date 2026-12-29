@@ -149,7 +149,6 @@ class QrActions {
   static int get presidentialInstitutionConfiguration => _code('configure_presidential_institution');
   static int get citizenPayAuthorize => _code('citizenpay_authorize');
   static int get offbankPay => _code('offbank_pay');
-  static int get citizenPayCancel => _code('citizenpay_cancel');
   static int get citizenPayPayoutApproval => _code('citizenpay_payout_approval');
   static int get citizenIdentity => _code('citizen_identity');
   static int get citizenRealName => _code('citizen_real_name');
@@ -774,7 +773,7 @@ class PayloadDecoder {
     // 先尝试解码链下授权。 / Try off-chain authorizations first.
     try {
       final raw = _hexToBytes(payloadHex);
-      if (expectedAction == 'citizenpay_authorize' || expectedAction == 'citizenpay_cancel' || expectedAction == 'offbank_pay') {
+      if (expectedAction == 'citizenpay_authorize' || expectedAction == 'offbank_pay') {
         return _mandate(raw, expectedAction!);
       }
       final adminAction = _decodeOnstateConfirmAction(raw);
@@ -1150,6 +1149,18 @@ class PayloadDecoder {
         }
         if (callIndex == PalletRegistry.proposeL2FeeRateCall) {
           return _decodeProposeL2FeeRate(bytes);
+        }
+        if (callIndex == 10) {
+          final bank = _readCidNumber(bytes, 2);
+          if (bank == null || !_validOffbankCid(bank.$1) ||
+              bank.$2 + 64 > bytes.length ||
+              (bank.$2 + 64 != bytes.length && !_hasValidSigningTail(bytes, bank.$2 + 64))) return null;
+          final registration = bytes.sublist(bank.$2, bank.$2 + 32);
+          final authorization = bytes.sublist(bank.$2 + 32, bank.$2 + 64);
+          if (registration.every((byte) => byte == 0) ||
+              authorization.every((byte) => byte == 0)) return null;
+          return DecodedPayload(action: 'revoke_offbank', summary: _text('撤销资金授权'),
+            fields: {'offbank_cid_number': bank.$1, 'authorization_id': _bytesToLowerHex(authorization)});
         }
       }
 
@@ -1863,7 +1874,6 @@ class PayloadDecoder {
   // 签名域只在签名时添加。审阅严格消费完整原文，禁止把 32 字节摘要当作授权。
   static DecodedPayload? _mandate(Uint8List bytes, String action) {
     if (bytes.length > 512 || bytes.length < 106) return null;
-    final cancel = action == 'citizenpay_cancel';
     final single = action == 'offbank_pay';
     var offset = 0;
     String hash() {
@@ -1871,9 +1881,9 @@ class PayloadDecoder {
       offset += 32;
       return value;
     }
-    String text(int limit) {
+    String text(int limit, {bool empty = false}) {
       final value = _readStrictBoundedUtf8(bytes, offset, maxLength: limit);
-      if (value == null || value.$1.isEmpty || value.$1.codeUnits.any((c) => c>127)) throw const FormatException();
+      if (value == null || (!empty && value.$1.isEmpty) || value.$1.codeUnits.any((c) => c>127)) throw const FormatException();
       final n = value.$1.length;
       if (value.$2 - offset != n + (n < 64 ? 1 : 2)) throw const FormatException();
       offset = value.$2;
@@ -1890,7 +1900,7 @@ class PayloadDecoder {
       final offbank = text(32);
       if (!_validOffbankCid(offbank)) return null;
       final fields = <String,String>{'genesis_hash':genesis,'offbank_cid_number':offbank};
-      if (!cancel && !single) {
+      if (!single) {
         final payer = text(32);
         if (!_isConfigurationPerson(payer)) return null;
         fields['payer_cid'] = payer;
@@ -1898,42 +1908,67 @@ class PayloadDecoder {
       final wallet = hash();
       fields['payer_account_id'] = wallet;
       fields['citizenpay_expected_signer'] = wallet;
-      if (!cancel) {
-        fields['funding_scope'] = single ? '仅本次付款' : '持续授权，每次固定金额，可撤销。银行不限制扣款次数、周期或累计金额。请求截止时间仅限制本次提交。';
-        if (single) {
-          final target = text(32);
-          if (!_validOffbankCid(target)) return null;
-          fields['recipient_offbank_cid'] = target;
-        } else {
-          final subject = bytes[offset++];
-          final cid = text(32);
-          if (subject > 1 || !_isStructuredInstitutionCid(cid) || (subject == 1) != _isConfigurationPerson(cid)) return null;
-          fields['recipient_cid_number'] = cid;
-          fields['recipient_kind'] = subject == 1 ? '个人' : '机构';
-        }
-        final recipient = hash();
-        if (!single && recipient == wallet) return null;
-        fields['recipient_account_id'] = recipient;
-        final amount = _readU128Le(bytes,offset);
-        final fee = _readU128Le(bytes,offset+16);
-        offset += 32;
-        if (amount <= BigInt.zero || (amount + fee).bitLength > 128) return null;
-        fields['amount_yuan'] = '${_fenToYuan(amount)} $_unit';
-        fields['max_fee_yuan'] = '${_fenToYuan(fee)} $_unit';
+      fields['funding_scope'] = single ? '仅本次付款' : '每次固定金额，可撤销';
+      if (single) {
+        final target = text(32);
+        if (!_validOffbankCid(target)) return null;
+        fields['recipient_offbank_cid'] = target;
+      } else {
+        final subject = bytes[offset++];
+        final cid = text(32);
+        if (subject > 1 || !_isStructuredInstitutionCid(cid) || (subject == 1) != _isConfigurationPerson(cid)) return null;
+        fields['recipient_cid_number'] = cid;
+        fields['recipient_kind'] = subject == 1 ? '个人' : '机构';
       }
+      final recipient = hash();
+      if (!single && recipient == wallet) return null;
+      fields['recipient_account_id'] = recipient;
+      final amount = _readU128Le(bytes,offset);
+      final fee = _readU128Le(bytes,offset+16);
+      offset += 32;
+      if (amount <= BigInt.zero || (amount + fee).bitLength > 128) return null;
+      final gross = amount + fee;
+      fields['amount_yuan'] = '${_fenToYuan(amount)} $_unit';
+      fields['max_fee_yuan'] = '${_fenToYuan(fee)} $_unit';
+      fields['amount_fen'] = amount.toString();
+      fields['max_fee_fen'] = fee.toString();
       final id = hash();
       if (id == '0x${'0'*64}') return null;
       fields[single ? 'request_id' : 'authorization_id'] = id;
-      if (!cancel && !single) {
+      if (!single) {
         final immediate = bytes[offset++];
         if (immediate > 1) return null;
         fields['immediate'] = immediate == 1 ? '是' : '否';
       }
-      fields['valid_until_ms'] = time().toString();
+      final deadline = time();
+      fields['valid_until_ms'] = deadline.toString();
+      if (hash() == '0x${'0'*64}') return null;
+      if (single) {
+        final expires = time();
+        if (expires < deadline || expires - deadline > 86400000) return null;
+        fields['expires_at_ms'] = expires.toString();
+        fields['funding_scope'] = '仅本次付款，最迟结算时间 ${_millisecondExpiry(BigInt.from(expires))}';
+      }
+      if (!single) {
+        final bank = text(32, empty: true);
+        if (bank.isNotEmpty && (!_validOffbankCid(bank) || bank == offbank ||
+            fields['recipient_kind'] != '个人')) return null;
+        final total = _readU128Le(bytes, offset);
+        offset += 16;
+        final expires = time();
+        if (total < gross || expires < deadline) return null;
+        fields['recipient_offbank_cid'] = bank;
+        fields['total_limit'] = total.toString();
+        fields['expires_at_ms'] = expires.toString();
+        fields['funding_scope'] = '每次固定金额，可撤销。累计上限（含手续费） ${_fenToYuan(total)} $_unit，有效至 ${_millisecondExpiry(BigInt.from(expires))}';
+      }
       if (offset != bytes.length) return null;
-      final review = Map<String,String>.of(fields)..remove('citizenpay_expected_signer');
+      final review = Map<String,String>.of(fields)
+        ..removeWhere((key, value) => value.isEmpty || const {
+          'citizenpay_expected_signer', 'amount_fen', 'max_fee_fen', 'total_limit', 'expires_at_ms',
+        }.contains(key));
       review['valid_until_ms'] = _millisecondExpiry(BigInt.parse(fields['valid_until_ms']!));
-      return DecodedPayload(action:action, summary:_text(single?'清算行单次付款':cancel?'取消公民付授权':'公民付持续付款授权'), fields:fields, reviewFields:review);
+      return DecodedPayload(action:action, summary:_text(single?'清算行单次付款':'公民付持续付款授权'), fields:fields, reviewFields:review);
     } on RangeError {return null;} on FormatException {return null;}
   }
 
@@ -5367,9 +5402,10 @@ class PayloadDecoder {
     var offset = offbank.$2;
     final index = bytes[1];
     final fields = {'offbank_cid_number': offbank.$1};
+    var amount = BigInt.zero;
     if (index != PalletRegistry.closeOffbankCall) {
       if (offset + 16 > bytes.length) return null;
-      final amount = _readU128Le(bytes, offset);
+      amount = _readU128Le(bytes, offset);
       if (amount == BigInt.zero && index != 0) return null;
       fields['amount_yuan'] = '${_fenToYuan(amount)} $_unit';
       offset += 16;
@@ -5389,9 +5425,15 @@ class PayloadDecoder {
       fields['actor_role_code'] = role.$1;
       offset = role.$2;
       fields['approval_signer'] = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
-      final end = _readProofs(bytes, offset + 32, 1);
+      final allocations = _readOffbankDebits(bytes, offset + 32, amount, fee);
+      if (allocations == null) return null;
+      if (index == PalletRegistry.withdrawCall) {
+        fields['allocation_count'] = allocations.$2.toString();
+      }
+      offset = allocations.$1;
+      final end = _readProofs(bytes, offset, 1);
       if (end == null) return null;
-      fields['approval_signature'] = _bytesToLowerHex(bytes.sublist(offset + 34, end));
+      fields['approval_signature'] = _bytesToLowerHex(bytes.sublist(offset + 2, end));
       offset = end;
     }
     if (!_hasValidSigningTail(bytes, offset)) return null;
@@ -5399,6 +5441,31 @@ class PayloadDecoder {
     if (action == null) return null;
     return DecodedPayload(action: action, fields: fields,
         summary: _text(GeneratedQrActionRegistry.actionLabelZhByKey[action]!));
+  }
+
+  static (int, int)? _readOffbankDebits(
+      Uint8List bytes, int offset, BigInt amount, BigInt fee) {
+    final (count, size) = _decodeCompactU32(bytes, offset);
+    if (count < 0 || count > 128 || size != (count < 64 ? 1 : 2) ||
+        offset + size + count * 64 > bytes.length) {
+      return null;
+    }
+    offset += size;
+    var previous = '';
+    for (var i = 0; i < count; i++) {
+      final source = _bytesToLowerHex(bytes.sublist(offset, offset + 32));
+      final principal = _readU128Le(bytes, offset + 32);
+      final charge = _readU128Le(bytes, offset + 48);
+      if (source.compareTo(previous) <= 0 ||
+          (principal == BigInt.zero && charge == BigInt.zero)) {
+        return null;
+      }
+      previous = source;
+      amount -= principal;
+      fee -= charge;
+      offset += 64;
+    }
+    return amount == BigInt.zero && fee == BigInt.zero ? (offset, count) : null;
   }
 
   // 序号为无符号 u64，不能按有符号整数展示。
@@ -5438,7 +5505,8 @@ class PayloadDecoder {
         _bytesToLowerHex(_qrDigest(Uint8List.fromList([
           ...ascii.encode('GMB'), 0x07, prefix & 255, prefix >> 8, ...ascii.encode(offbank.$1)
         ])));
-    var debit = BigInt.zero;
+    var principal = BigInt.zero;
+    var income = BigInt.zero;
     for (var i = 0; i < count; i++) {
       if (offset >= bytes.length) return null;
       final kind = bytes[offset++];
@@ -5450,8 +5518,9 @@ class PayloadDecoder {
       final amount = _readU128Le(bytes, offset + 32);
       final fee = _readU128Le(bytes, offset + 48);
       if (!seen.add(address)) return null;
-      debit += amount + fee;
-      if (debit.bitLength > 128 || (amount > BigInt.zero && address == reserveAddress)) return null;
+      principal += amount;
+      income += fee;
+      if ((principal + income).bitLength > 128 || (amount > BigInt.zero && address == reserveAddress)) return null;
       if (amount == BigInt.zero) {
         if (kind != 0 || cid.$1 != offbank.$1 || fee <= BigInt.zero || reserveAddress != address) return null;
         rows.add('本行纯手续费 ${offbank.$1} $address ${_fenToYuan(fee)} $_unit');
@@ -5462,9 +5531,36 @@ class PayloadDecoder {
       rows.add('$label ${cid.$1} $address ${_fenToYuan(amount)} $_unit 手续费 ${_fenToYuan(fee)} $_unit');
       offset += 64;
     }
+    final allocations = _readOffbankDebits(bytes, offset, principal, income);
+    if (allocations == null) return null;
+    offset = allocations.$1;
+    final (proofCount, proofSize) = _decodeCompactU32(bytes, offset);
+    if (proofCount < 1 || proofCount > 128 || proofSize != (proofCount < 64 ? 1 : 2)) return null;
+    offset += proofSize;
+    for (var i = 0; i < proofCount; i++) {
+      if (offset + 33 >= bytes.length || bytes[offset + 32] > 1) return null;
+      final isMandate = bytes[offset + 32] == 1;
+      offset += 33;
+      final (payloadLength, payloadSize) = _decodeCompactU32(bytes, offset);
+      if (payloadLength < 1 || payloadLength > 512 ||
+          payloadSize != (payloadLength < 64 ? 1 : 2)) return null;
+      offset += payloadSize;
+      if (offset + payloadLength >= bytes.length || _mandate(
+          bytes.sublist(offset, offset + payloadLength),
+          isMandate ? 'citizenpay_authorize' : 'offbank_pay') == null) return null;
+      offset += payloadLength;
+      final end = _readProofs(bytes, offset, 1);
+      if (end == null || end >= bytes.length) return null;
+      offset = end;
+      final (count, size) = _decodeCompactU32(bytes, offset);
+      if (count < 1 || count > 128 || size != (count < 64 ? 1 : 2) ||
+          offset + size + 64 * count >= bytes.length) return null;
+      offset += size + 64 * count;
+    }
     final end = _readProofs(bytes, offset, 1);
     if (end == null || !_hasValidSigningTail(bytes, end)) return null;
     fields['batch_items'] = rows.join('\n');
+    fields['allocation_count'] = allocations.$2.toString();
     fields['batch_signature'] = _bytesToLowerHex(bytes.sublist(offset + 2, end));
     return DecodedPayload(action: 'settle', summary: _text('清算行最终结算'), fields: fields);
   }
@@ -6885,7 +6981,7 @@ class QrReviewService {
       final invalidPayout = payout &&
           (expiry == null || expiry <= DateTime.now().millisecondsSinceEpoch ||
               (decoded.action != 'citizenpay_orgout' && decoded.action != 'sign_org_payout' && payloadContext != null && payloadContext.genesisHash != domainGenesis));
-      final mandate = decoded.action == 'offbank_pay' || decoded.action == 'citizenpay_authorize' || decoded.action == 'citizenpay_cancel';
+      final mandate = decoded.action == 'offbank_pay' || decoded.action == 'citizenpay_authorize';
       final limit = int.tryParse(decoded.fields['valid_until_ms'] ?? '') ?? 0;
       final now = DateTime.now().millisecondsSinceEpoch;
       if (network == null || invalidPayout ||
@@ -7276,7 +7372,8 @@ Uint8List qrSigningBytes(
   if (action == QrActions.presidentialConfigurationApproval) {
     return _qrDigest(Uint8List.fromList([...ascii.encode('presidential-configuration'), ...payload]));
   }
-  if (action == QrActions.offbankPay || action == QrActions.citizenPayAuthorize || action == QrActions.citizenPayCancel) {
+  if (action == 34) throw const FormatException('签名动作已停用');
+  if (action == QrActions.offbankPay || action == QrActions.citizenPayAuthorize) {
     final decoded = PayloadDecoder.decode(request.payloadHex,
         expectedAction: QrActions.actionKeyForCode(action),
         context: ReviewContext(networkByGenesis: (_) => null, encodeAddress: (_, __) => throw const FormatException()));
@@ -7285,7 +7382,7 @@ Uint8List qrSigningBytes(
         request.expiresAt! > int.parse(decoded.fields['valid_until_ms']!) ~/ 1000) {
       throw const FormatException('无效的公民付授权请求');
     }
-    return message(action == QrActions.offbankPay ? 0x29 : action == QrActions.citizenPayAuthorize ? 0x27 : 0x28, payload);
+    return message(action == QrActions.offbankPay ? 0x29 : 0x27, payload);
   }
   if (action == QrActions.citizenPayPayoutApproval) {
     return message(0x26, payload);

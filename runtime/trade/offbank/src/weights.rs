@@ -11,13 +11,35 @@ use frame_support::{
     weights::{constants::RocksDbWeight, Weight},
 };
 
+/// 每个付款钱包都可能需要一次完整 ML-DSA 验签，并读取或更新各资金来源。
+pub fn proof_weight<T: frame_system::Config>(proofs: &[crate::PaymentProof]) -> Weight {
+    use codec::Encode;
+    let db = T::DbWeight::get();
+    proofs.iter().fold(Weight::zero(), |weight, proof| {
+        weight.saturating_add(operator_signature(db))
+            .saturating_add(db.reads_writes(8, 4))
+            .saturating_add(Weight::from_parts(30_000_000, 10_000 + proof.encoded_size() as u64))
+            .saturating_add(reserve_funds(db, (proof.debits.len() as u32).saturating_mul(3)))
+    })
+}
+
+pub fn closing<T: frame_system::Config>(signatures: u32) -> Weight {
+    let db = T::DbWeight::get();
+    Weight::from_parts(100_000_000, 131_072)
+        .saturating_add(db.reads_writes(26, 4))
+        .saturating_add(operator_signature(db).saturating_mul(signatures.into()))
+}
+
 /// Weight functions for `offbank`.
 pub trait WeightInfo {
 	fn open() -> Weight;
 	fn deposit() -> Weight;
-	fn withdraw() -> Weight;
+	fn withdraw(debits: u32) -> Weight;
 	fn close() -> Weight;
-	fn settle(items: u32) -> Weight;
+    fn revoke() -> Weight {
+        Weight::from_parts(25_000_000, 8_192).saturating_add(RocksDbWeight::get().reads_writes(2,1))
+    }
+	fn settle(items: u32, debits: u32) -> Weight;
 	fn fee_rate() -> Weight;
 	fn max_fee() -> Weight;
 	fn register_offbank(administrators: u64, approvals: u32) -> Weight;
@@ -36,6 +58,12 @@ fn operator_signature(db: frame_support::weights::RuntimeDbWeight) -> Weight {
     Weight::from_parts(25_000_000_000, 8_000).saturating_add(db.reads(2))
 }
 
+pub fn reserve_funds(db: frame_support::weights::RuntimeDbWeight, rows: u32) -> Weight {
+    db.reads_writes(2, 2)
+        .saturating_add(Weight::from_parts(5_000_000, 8_192))
+        .saturating_mul(u64::from(rows))
+}
+
 pub struct SubstrateWeight<T>(PhantomData<T>);
 impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 
@@ -45,6 +73,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(27))
 			.saturating_add(T::DbWeight::get().writes(8))
 			.saturating_add(qualification(T::DbWeight::get()).saturating_mul(2))
+            .saturating_add(reserve_funds(T::DbWeight::get(), 1))
 	}
 
 	fn deposit() -> Weight {
@@ -53,15 +82,17 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(33))
 			.saturating_add(T::DbWeight::get().writes(5))
 			.saturating_add(qualification(T::DbWeight::get()))
+            .saturating_add(reserve_funds(T::DbWeight::get(), 1))
 	}
 
-	fn withdraw() -> Weight {
+	fn withdraw(debits: u32) -> Weight {
 		Weight::from_parts(2_000_000_000, 0)
 			.saturating_add(operator_signature(T::DbWeight::get()))
 			.saturating_add(Weight::from_parts(0, 61_000))
 			.saturating_add(T::DbWeight::get().reads(32))
 			.saturating_add(T::DbWeight::get().writes(13))
 			.saturating_add(qualification(T::DbWeight::get()))
+            .saturating_add(reserve_funds(T::DbWeight::get(), debits))
 	}
 
 	fn close() -> Weight {
@@ -74,7 +105,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 	}
 
 	/// 批次验签一次，按每项账户核验、负债更新和转账计重。
-	fn settle(items: u32) -> Weight {
+	fn settle(items: u32, debits: u32) -> Weight {
 		Weight::from_parts(1_500_000_000, 0)
 			.saturating_add(operator_signature(T::DbWeight::get()))
 			.saturating_add(Weight::from_parts(0, 52_000))
@@ -88,6 +119,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 					.saturating_mul(items.into()),
 			)
 			.saturating_add(qualification(T::DbWeight::get()).saturating_mul(1u64.saturating_add(items as u64)))
+            .saturating_add(reserve_funds(T::DbWeight::get(), items.saturating_add(debits).saturating_add(crate::batch_item::MAX_DEBITS)))
 	}
 
 	/// 清算行管理员提案新费率,写入待生效提案。
@@ -117,6 +149,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
 			.saturating_add(T::DbWeight::get().reads(50 + administrators.saturating_mul(4) + u64::from(approvals) * 4))
 			.saturating_add(T::DbWeight::get().writes(7))
 			.saturating_add(qualification(T::DbWeight::get()))
+            .saturating_add(reserve_funds(T::DbWeight::get(), 1))
 	}
 
 	/// 更新清算行节点 RPC 端点。
@@ -132,6 +165,7 @@ impl<T: frame_system::Config> WeightInfo for SubstrateWeight<T> {
         // 复用登记的名册、逐席验签及划转预算，另计余额复验和清理。
         Self::register_offbank(administrators, approvals)
             .saturating_add(T::DbWeight::get().reads_writes(10, 8))
+            .saturating_add(reserve_funds(T::DbWeight::get(), crate::batch_item::MAX_DEBITS))
     }
 }
 
@@ -142,6 +176,7 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(27))
 			.saturating_add(RocksDbWeight::get().writes(8))
 			.saturating_add(qualification(RocksDbWeight::get()).saturating_mul(2))
+            .saturating_add(reserve_funds(RocksDbWeight::get(), 1))
 	}
 	fn deposit() -> Weight {
 		Weight::from_parts(75_000_000, 0)
@@ -149,14 +184,16 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(33))
 			.saturating_add(RocksDbWeight::get().writes(5))
 			.saturating_add(qualification(RocksDbWeight::get()))
+            .saturating_add(reserve_funds(RocksDbWeight::get(), 1))
 	}
-	fn withdraw() -> Weight {
+	fn withdraw(debits: u32) -> Weight {
 		Weight::from_parts(2_000_000_000, 0)
 			.saturating_add(operator_signature(RocksDbWeight::get()))
 			.saturating_add(Weight::from_parts(0, 61_000))
 			.saturating_add(RocksDbWeight::get().reads(32))
 			.saturating_add(RocksDbWeight::get().writes(13))
 			.saturating_add(qualification(RocksDbWeight::get()))
+            .saturating_add(reserve_funds(RocksDbWeight::get(), debits))
 	}
 	fn close() -> Weight {
 		Weight::from_parts(1_500_000_000, 0)
@@ -166,7 +203,7 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().writes(6))
 			.saturating_add(qualification(RocksDbWeight::get()))
 	}
-	fn settle(items: u32) -> Weight {
+	fn settle(items: u32, debits: u32) -> Weight {
 		Weight::from_parts(1_500_000_000, 0)
 			.saturating_add(operator_signature(RocksDbWeight::get()))
 			.saturating_add(Weight::from_parts(0, 52_000))
@@ -180,6 +217,7 @@ impl WeightInfo for () {
 					.saturating_mul(items.into()),
 			)
 			.saturating_add(qualification(RocksDbWeight::get()).saturating_mul(1u64.saturating_add(items as u64)))
+            .saturating_add(reserve_funds(RocksDbWeight::get(), items.saturating_add(debits).saturating_add(crate::batch_item::MAX_DEBITS)))
 	}
 	fn fee_rate() -> Weight {
 		Weight::from_parts(55_000_000, 0)
@@ -203,6 +241,7 @@ impl WeightInfo for () {
 			.saturating_add(RocksDbWeight::get().reads(50 + administrators.saturating_mul(4) + u64::from(approvals) * 4))
 			.saturating_add(RocksDbWeight::get().writes(7))
 			.saturating_add(qualification(RocksDbWeight::get()))
+            .saturating_add(reserve_funds(RocksDbWeight::get(), 1))
 	}
 	fn update_offbank() -> Weight {
 		Weight::from_parts(55_000_000, 0)
@@ -214,5 +253,6 @@ impl WeightInfo for () {
         // 复用登记的名册、逐席验签及划转预算，另计余额复验和清理。
         Self::register_offbank(administrators, approvals)
             .saturating_add(RocksDbWeight::get().reads_writes(10, 8))
+            .saturating_add(reserve_funds(RocksDbWeight::get(), crate::batch_item::MAX_DEBITS))
     }
 }

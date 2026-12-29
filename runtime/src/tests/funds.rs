@@ -144,19 +144,21 @@ fn multisig_reserved_checker_rejects_stake_and_pay_accounts() {
 // 簇 3:机构资金白名单允许矩阵(4 个用例) / Cluster 3: Institutional fund whitelist allows matrix (4 use cases)
 #[test]
 fn stake_account_is_completely_blocked() {
-    let account = stake_account();
-    assert!(!RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::MultisigTransferExecute
-    ));
-    assert!(!RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::MultisigCloseExecute
-    ));
-    assert!(!RuntimeInstitutionAsset::can_spend(
-        &account,
-        InstitutionAssetAction::L2ClearingDebit
-    ));
+    new_test_ext().execute_with(|| {
+        let account = stake_account();
+        assert!(!RuntimeInstitutionAsset::can_spend(
+            &account,
+            InstitutionAssetAction::MultisigTransferExecute
+        ));
+        assert!(!RuntimeInstitutionAsset::can_spend(
+            &account,
+            InstitutionAssetAction::MultisigCloseExecute
+        ));
+        assert!(!RuntimeInstitutionAsset::can_spend(
+            &account,
+            InstitutionAssetAction::L2ClearingDebit
+        ));
+    });
 }
 
 #[test]
@@ -674,6 +676,8 @@ mod fees {
                 institution_account_id: AccountId::new(offbank_fixture.main_account),
                 batch_seq: 1, batch_hash: Default::default(),
                 batch: Default::default(),
+                debits: Default::default(),
+                proofs: Default::default(),
                 batch_signature: Default::default(),
             });
             let offbank_kind =
@@ -940,7 +944,7 @@ mod fees {
                 offbank_cid: offbank.clone(), amount: 1_000,
                 approval: offbank::Approval {
                     deposit_id: 1, withdraw_id: 1, max_fee: 10, expires_at: 10,
-                    actor_role_code: Default::default(), signer: signer.clone(), signature: vec![0; 64].try_into().unwrap(),
+                    actor_role_code: Default::default(), signer: signer.clone(), debits: Default::default(), signature: vec![0; 64].try_into().unwrap(),
                 },
             });
             assert_eq!(RuntimeFeeRouter::fee_route(&signer, &call), FeeRoute::Reject);

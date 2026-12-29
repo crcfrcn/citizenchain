@@ -68,9 +68,10 @@ fn one_batch_survives_disconnect_and_only_settles_once() {
 }
 
 #[test]
-fn digest_binds_genesis_role_and_items() {
+fn digest_binds_genesis_role_items_and_debits() {
     let offbank = offbank(b"GZ018");
-    let sign = |role: &[u8], entry, chain| {
+    let source = offbank::Debit { source: user(), amount: 10, fee: 2 };
+    let sign_with = |role: &[u8], entry, chain, debit: &offbank::Debit| {
         offbank::batch_item::batch_signing_hash::<runtime::Runtime>(
             H256::repeat_byte(chain),
             &offbank,
@@ -79,8 +80,10 @@ fn digest_binds_genesis_role_and_items() {
             1,
             &H256::repeat_byte(3),
             &[entry],
+            offbank::batch_item::debit_hash(core::slice::from_ref(debit)),
         )
     };
+    let sign = |role: &[u8], entry, chain| sign_with(role,entry,chain,&source);
     let canonical = sign(b"A", item(10), 2);
     assert_ne!(canonical, sign(b"B", item(10), 2));
     assert_ne!(canonical, sign(b"A", item(11), 2));
@@ -91,6 +94,12 @@ fn digest_binds_genesis_role_and_items() {
     let mut changed = item(10);
     changed.recipient_account_id = user();
     assert_ne!(canonical, sign(b"A", changed, 2));
+    let mut changed = source.clone();
+    changed.source = sp_runtime::AccountId32::new([42;32]);
+    assert_ne!(canonical,sign_with(b"A",item(10),2,&changed));
+    changed = source;
+    changed.amount += 1;
+    assert_ne!(canonical,sign_with(b"A",item(10),2,&changed));
 }
 
 #[test]
@@ -106,8 +115,9 @@ fn settlement_limit_reserves_extrinsic_headroom() {
         .get(frame_support::dispatch::DispatchClass::Normal)
         .max_extrinsic
         .unwrap_or(limits.max_block);
-    assert!(count > 0 && Weights::settle(count).saturating_mul(2).all_lte(budget));
-    assert!(!Weights::settle(count + 1).saturating_mul(2).all_lte(budget));
+    let max_debits = offbank::batch_item::MAX_DEBITS;
+    assert!(count > 0 && Weights::settle(count,max_debits).saturating_mul(2).all_lte(budget));
+    assert!(!Weights::settle(count + 1,max_debits).saturating_mul(2).all_lte(budget));
     println!("保守批次上限 {count}，单笔证明上限 {}", budget.proof_size());
 }
 

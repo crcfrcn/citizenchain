@@ -695,6 +695,8 @@ mod chain {
                     offbank::Call::open { .. } | offbank::Call::deposit { .. }
                     | offbank::Call::withdraw { .. } | offbank::Call::close { .. }
                     | offbank::Call::settle { .. } | offbank::Call::fee_rate { .. }
+                    | offbank::Call::revoke { .. }
+                    | offbank::Call::confirm_closing { .. } | offbank::Call::seal_closing { .. }
                     | offbank::Call::max_fee { .. } | offbank::Call::register_offbank { .. }
                     | offbank::Call::update_offbank { .. } | offbank::Call::unregister_offbank { .. }
                 ),

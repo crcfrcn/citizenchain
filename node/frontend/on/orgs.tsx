@@ -2,10 +2,10 @@ import { createContext, useContext, useEffect, useState, useCallback, useRef, us
 import { request, adminHeaders, adminRequest, adminBlobRequest } from './http';
 import type { AdminAuth } from './auth';
 import { passkeySubmitHeaders, usePasskeyRegistration } from './auth';
-import { Button, Image, Modal, Card, Descriptions, Spin, Tag, Alert, Select, Space, Typography, Checkbox, Form, Input, InputNumber, Steps, Table } from 'antd';
+import { Button, Image, Card, Descriptions, Spin, Tag, Alert, Select, Space, Typography, Checkbox, Form, Input, InputNumber, Steps, Table } from 'antd';
 import { IdentityCidText } from '../client/cid';
 import { tryEncodeCc58, IdentityCidInput } from './codes';
-import { notice, CID_MODAL_Z_INDEX, useWorkbenchLayout, type PanelFrame } from './controls';
+import { notice, CID_MODAL_Z_INDEX, OperationModal, RoleSelect, roleOption, useWorkbenchLayout, type PanelFrame } from './controls';
 import { submitChainSign, useChainSign } from './signing';
 import type { CSSProperties } from 'react';
 
@@ -462,9 +462,9 @@ function PhotoContent({ auth, path, name }: PhotoProps) {
       {src ? <img src={src} alt="法定代表人证件照" onError={() => { setFailed(true); setSrc(''); }} style={{ display: 'block', width: '100%', height: '100%', objectFit: 'contain' }}/>
         : <span style={{ padding: 8 }}>{loading ? '加载中' : failed ? '读取失败，点击重试' : path && !valid ? '照片需重新上传' : '暂无照片'}</span>}
     </Button>
-    <Modal title="法定代表人证件照" open={open && !!src} footer={null} onCancel={() => setOpen(false)}>
+    <OperationModal title="法定代表人证件照" open={open && !!src} dismissible cancelText="关闭" onCancel={() => setOpen(false)}>
       {src && <Image src={src} alt="法定代表人证件照" preview={false} style={{ maxWidth: '100%' }}/>}
-    </Modal>
+    </OperationModal>
   </>;
 }
 
@@ -796,7 +796,7 @@ function ConfigurationReview({ auth, state, draft, onClose, onSubmitted, appoint
     onSubmitted: () => void;
     appointment?: AppointmentReviewState;
 }) {
-    const [target, setTarget] = useState<number>();
+    const [selectedTarget, setTarget] = useState<number>();
     const [account, setAccount] = useState('');
     const [proofs, setProofs] = useState<ConfigurationProof[]>([]);
     const [busy, setBusy] = useState(false);
@@ -811,6 +811,7 @@ function ConfigurationReview({ auth, state, draft, onClose, onSubmitted, appoint
     const externalReview = !appointment ? external?.review(state) : undefined;
     const review = appointment ?? externalReview ?? state.configurationReview;
     const signers = review?.signers ?? [];
+    const target = signers.length === 1 ? 0 : selectedTarget;
     const ownRoles = signers.filter(signer => signer.personCid === auth.personCid && auth.roleCodes.includes(signer.roleCode));
     const selectedRole = appointment?.actorRoleCode ?? submitRole;
     const specializedQuorum = appointment
@@ -923,31 +924,33 @@ function ConfigurationReview({ auth, state, draft, onClose, onSubmitted, appoint
         onSubmitted();
     });
     return <>
-      <Modal open title={draft.title} closable={!busy} maskClosable={!busy}
-        onCancel={() => { if (!busy) onClose(); }} zIndex={CID_MODAL_Z_INDEX.business}
-        footer={<Space><Button disabled={busy} onClick={onClose}>关闭</Button><Button type="primary"
-          loading={busy} disabled={!canSubmit} onClick={() => void submit()}>{appointment ? '签名提交任免' : '签名提交配置'}</Button></Space>}>
+      <OperationModal open title={draft.title} onCancel={onClose} zIndex={CID_MODAL_Z_INDEX.business}
+        onOk={() => void submit()} confirmLoading={busy} okButtonProps={{disabled: !canSubmit}}
+        okText={appointment ? '签名提交任免' : '签名提交配置'}>
         <Typography.Paragraph>机构 CID <IdentityCidText value={state.cidNumber} /></Typography.Paragraph>
         <Descriptions column={1} bordered size="small">{draft.rows.map((row, index) =>
           <Descriptions.Item key={index} label={row.label}><div>变更前 <IdentityCidText value={row.before || '无'} /></div>
             <div>变更后 <IdentityCidText value={row.after || '无'} /></div></Descriptions.Item>)}</Descriptions>
         {review && ownRoles.length > 0 ? <Space direction="vertical" style={{ width: '100%', marginTop: 16 }}>
           <Typography.Text role="status">已签 {proofs.length}/{signers.length}</Typography.Text>
-          <Select aria-label="选择签署岗位和人员" placeholder="选择签署岗位和人员" style={{ width: '100%' }}
-            value={target} onChange={setTarget} disabled={busy} options={signers.map((signer, index) => ({
-              value: index, label: `${signer.roleCode} · ${signer.personCid}`,
-            }))} optionRender={({ value, label }) => {
-              const signer = signers[Number(value)];
-              const signed = signer && proofs.some(proof =>
-                proof.roleCode === signer.roleCode && proof.personCid === signer.personCid);
-              return <>{label}{signed && ' · 已签'}</>;
-            }}/>
+          {signers.length === 1 ? <Typography.Text>{roleOption(signers[0].roleCode,
+            state.roles.find(role => role.roleCode === signers[0].roleCode)?.roleName).label} · {signers[0].personCid}</Typography.Text>
+            : <Select aria-label="选择签署岗位和人员" placeholder="选择签署岗位和人员" style={{ width: '100%' }}
+              value={target} onChange={setTarget} disabled={busy} options={signers.map((signer, index) => ({
+                value: index,
+                label: `${roleOption(signer.roleCode, state.roles.find(role => role.roleCode === signer.roleCode)?.roleName).label} · ${signer.personCid}`,
+              }))} optionRender={({ value, label }) => {
+                const signer = signers[Number(value)];
+                const signed = signer && proofs.some(proof =>
+                  proof.roleCode === signer.roleCode && proof.personCid === signer.personCid);
+                return <>{label}{signed && ' · 已签'}</>;
+              }}/>}
           <Input aria-label="签署钱包" placeholder="签署钱包（可选）" disabled={busy || !!pending.current} value={account} onChange={event => setAccount(event.target.value)}/>
           <Button disabled={busy || !!pending.current || target === undefined} onClick={() => void collect()}>扫码签署所选岗位</Button>
           {!appointment && ownRoles.length > 1 && <Select aria-label="提交岗位" placeholder="提交岗位" value={submitRole}
-            disabled={busy} onChange={setSubmitRole} options={ownRoles.map(signer => ({ value: signer.roleCode, label: signer.roleCode }))}/>}
+            disabled={busy} onChange={setSubmitRole} options={ownRoles.map(signer => ({ value: signer.roleCode, label: roleOption(signer.roleCode, state.roles.find(role => role.roleCode === signer.roleCode)?.roleName).label }))}/>}
         </Space> : !appointment && <Alert type="info" message="当前身份没有可用的配置签署岗位"/>}
-      </Modal>
+      </OperationModal>
       {chainSignModal}
     </>;
 }
@@ -987,16 +990,16 @@ function ProtectedAppointmentReview({ auth, state, draft, onClose, onSubmitted }
         }
     };
     if (review) return <ConfigurationReview auth={auth} state={state} draft={draft} appointment={review} onClose={onClose} onSubmitted={onSubmitted}/>;
-    return <Modal open title={draft.title} onCancel={onClose} onOk={() => void prepare()} confirmLoading={busy}
+    return <OperationModal open title={draft.title} onCancel={onClose} onOk={() => void prepare()} confirmLoading={busy}
         okText="审阅任免" cancelText="取消" okButtonProps={{disabled: !role}} zIndex={CID_MODAL_Z_INDEX.business}>
         <Descriptions column={1} bordered size="small">{draft.rows.map((row, index) =>
             <Descriptions.Item key={index} label={row.label}><div>变更前 <IdentityCidText value={row.before || '无'}/></div>
                 <div>变更后 <IdentityCidText value={row.after || '无'}/></div></Descriptions.Item>)}</Descriptions>
         {ownSystem && <Select aria-label="系统联署方式" value={mode} onChange={setMode} disabled={busy}
             options={[{value: 0, label: '法代参与的严格多数'}, {value: 1, label: '全体系统管理员签署'}]}/>}
-        <Select aria-label="任免发起岗位" value={role} onChange={setRole} disabled={busy}
-            options={roles.map(code => ({value: code, label: code}))}/>
-    </Modal>;
+        <RoleSelect label="任免发起岗位" value={role} onChange={setRole} disabled={busy}
+            options={roles.map(code => roleOption(code, state.roles.find(item => item.roleCode === code)?.roleName))}/>
+    </OperationModal>;
 }
 
 export function GovernanceReview({ auth, state, draft, onClose, onSubmitted }: {
@@ -1006,12 +1009,13 @@ export function GovernanceReview({ auth, state, draft, onClose, onSubmitted }: {
     onClose: () => void;
     onSubmitted: () => void;
 }) {
-    const [roleCode, setRoleCode] = useState<string>();
+    const [selectedRole, setRoleCode] = useState<string>();
     const [busy, setBusy] = useState(false);
     const operation = useRef<AbortController | null>(null);
     useEffect(() => () => { operation.current?.abort(); }, [auth.walletEpoch, auth.personCid, auth.roleCodes.join(), auth.institutionCidNumber, auth.accessToken, auth.accountId, state.cidNumber]);
     const { signChain, chainSignModal } = useChainSign('机构治理提案签名');
     const roles = governanceProposers(auth, state);
+    const roleCode = roles.length === 1 ? roles[0].roleCode : roles.find(role => role.roleCode === selectedRole)?.roleCode;
     useEffect(() => { setRoleCode(undefined); }, [draft]);
     const submit = async () => {
         if (!draft || !roleCode)
@@ -1053,17 +1057,16 @@ export function GovernanceReview({ auth, state, draft, onClose, onSubmitted }: {
         return <ConfigurationReview auth={auth} state={state} draft={draft} onClose={onClose} onSubmitted={onSubmitted}/>;
     }
     return <>
-    <Modal open={!!draft} title={draft?.title} onCancel={() => {
-            if (!busy)
-                onClose();
-        }} closable={!busy} maskClosable={!busy} zIndex={CID_MODAL_Z_INDEX.business} footer={<Space><Button disabled={busy} onClick={onClose}>取消</Button><Button type="primary" loading={busy} disabled={!roleCode || !roles.length} onClick={() => void submit()}>验证并签名提交提案</Button></Space>}>
+    <OperationModal open={!!draft} title={draft?.title} onCancel={onClose} onOk={() => void submit()}
+      confirmLoading={busy} okText="验证并签名提交提案" okButtonProps={{ disabled: !roleCode || !roles.length }}
+      zIndex={CID_MODAL_Z_INDEX.business}>
       <Typography.Paragraph>目标机构身份CID号：<IdentityCidText value={state.cidNumber} /></Typography.Paragraph>
       <Descriptions column={1} bordered size="small">{draft?.rows.map((row, index) => <Descriptions.Item key={index} label={row.label}><div>变更前：<IdentityCidText value={row.before || '无'} /></div><div>变更后：<IdentityCidText value={row.after || '无'} /></div></Descriptions.Item>)}</Descriptions>
-      <Typography.Paragraph style={{ marginTop: 16 }}>发起岗位</Typography.Paragraph>
-      <Select aria-label="发起岗位" style={{ width: '100%' }} placeholder="请选择当前有效且具有发起权限的岗位" value={roleCode} onChange={setRoleCode} options={roles.map(role => ({ value: role.roleCode, label: role.roleName }))}/>
+      <RoleSelect label="发起岗位" value={roleCode} onChange={setRoleCode} disabled={busy}
+        options={roles.map(role => roleOption(role.roleCode, role.roleName))}/>
       {!roles.length && <Alert style={{ marginTop: 12 }} type="info" message="当前身份没有可用的本机构治理发起岗位"/>}
       <Alert style={{ marginTop: 16 }} type="info" message="提交的是治理提案，投票通过并执行后才生效。"/>
-    </Modal>
+    </OperationModal>
     {chainSignModal}
   </>;
 }
@@ -1189,10 +1192,10 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
                     && !!role && props.auth.roleCodes.includes(role.roleCode)
                     && a.personCid === props.auth.personCid ? <AssignmentPasskeyButton/> : null },
         ]}/>
-    <Modal cancelText="取消" title={`调整${role?.roleName ?? ''}任职`} open={edit} onCancel={() => setEdit(false)} onOk={confirm} okText="核对变更" width={800} zIndex={CID_MODAL_Z_INDEX.business}>
+    <OperationModal cancelText="取消" title={`调整${role?.roleName ?? ''}任职`} open={edit} onCancel={() => setEdit(false)} onOk={confirm} okText="核对变更" width={800} zIndex={CID_MODAL_Z_INDEX.business}>
       <Alert type="info" message="提交完整目标任职集合；任职人员必须具有有效identity绑定。日期按UTC日序提交。"/>
       {role && <AssignmentEditor state={state} termRequired={role.termRequired} rows={rows} onChange={setRows}/>}
-    </Modal>
+    </OperationModal>
     <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
   </Frame>;
 }
@@ -1252,7 +1255,7 @@ function GovernmentOfficePanel({ office, role, auth, canWrite, onDraft }: {
                     setPrevious(undefined); setPerson(''); setStart(''); setEnd(''); setOpen(true);
                 }
             }}>{title}</Button>}
-        <Modal title={title} open={open} onCancel={() => setOpen(false)} onOk={confirm}
+        <OperationModal title={title} open={open} onCancel={() => setOpen(false)} onOk={confirm}
             okText="核对变更" cancelText="取消" zIndex={CID_MODAL_Z_INDEX.business}>
             <Space direction="vertical" style={{ width: '100%' }}>
                 <Select aria-label="离任人员" placeholder="离任人员" allowClear value={previous} onChange={setPrevious}
@@ -1264,7 +1267,7 @@ function GovernmentOfficePanel({ office, role, auth, canWrite, onDraft }: {
                     <Input aria-label="任期结束" type="date" value={end} onChange={e => setEnd(e.target.value)}/>
                 </Space>}
             </Space>
-        </Modal>
+        </OperationModal>
     </Space>;
 }
 
@@ -1404,14 +1407,13 @@ function RolesPanel(props: RolesViewProps) {
             { title: '任期规则', width: 100, render: (_, r) => r.termRequired ? '有任期' : '无任期' },
             { title: '操作', width: 200, render: (_, r) => <Space><Button type="link" onClick={() => { setSelected(r); setMode('view'); }}>查看</Button>{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <><Button type="link" onClick={() => openEdit(r, 'attributes')}>配置</Button></>}{(writable && writeReview) && !r.fixed && r.roleCode.startsWith('R_') && <Button type="link" onClick={() => openEdit(r, 'permissions')}>权限</Button>}{writable && (r.active || editingExternal) && !r.fixed && <><Button type="link" onClick={() => { setSelected(r); setMode('rename'); setName(r.roleName); }}>改名</Button><Button type="link" danger onClick={() => remove(r)}>删除</Button></>}</Space> },
         ]}/>
-    <Modal title="全部权限" open={!!permissionDetails} onCancel={() => setPermissionDetails(null)} zIndex={CID_MODAL_Z_INDEX.business}
-      footer={<Button onClick={() => setPermissionDetails(null)}>关闭</Button>}>
+    <OperationModal title="全部权限" open={!!permissionDetails} onCancel={() => setPermissionDetails(null)} zIndex={CID_MODAL_Z_INDEX.business} dismissible cancelText="关闭">
       <Typography.Text strong>{permissionDetails?.roleName}</Typography.Text>
       {permissionDetails?.permissions.length ? <ol style={{ marginTop: 16, paddingLeft: 24 }}>
         {permissionDetails.permissions.map((permission, index) => <li key={index} style={{ padding: '4px 0', overflowWrap: 'anywhere' }}>{permissionLabel(permission)}</li>)}
       </ol> : <p>无业务权限</p>}
-    </Modal>
-    <Modal title="选择岗位类型" open={choosingKind} onCancel={() => setChoosingKind(false)} footer={null}>
+    </OperationModal>
+    <OperationModal title="选择岗位类型" open={choosingKind} onCancel={() => setChoosingKind(false)} dismissible>
       <Space>
         <Button onClick={() => {
             setChoosingKind(false); setName(''); setTerm(false); setSeats(undefined);
@@ -1421,38 +1423,34 @@ function RolesPanel(props: RolesViewProps) {
             setChoosingKind(false); setLocalCreate(true); setRoleSource('local');
         }}>链下岗位</Button>}
       </Space>
-    </Modal>
-    <Modal cancelText="取消" title="创建岗位" open={creating} onCancel={() => setCreating(false)} width={820} zIndex={CID_MODAL_Z_INDEX.business} footer={<Space><Button onClick={() => setCreating(false)}>取消</Button><Button disabled={step === 0} onClick={() => setStep(step - 1)}>上一步</Button>{step < (editingExternal ? 1 : 2) ? <Button onClick={() => {
-                    if (step === 0 && !name.trim()) {
-                        notice.error(new Error('请填写岗位名称'));
-                        return;
-                    }
-                    setStep(step + 1);
-                }}>下一步</Button> : <Button type="primary" onClick={createDraft}>核对变更</Button>}</Space>}>
+    </OperationModal>
+    <OperationModal title="创建岗位" open={creating} onCancel={() => setCreating(false)} width={820} zIndex={CID_MODAL_Z_INDEX.business}
+      okText={step < (editingExternal ? 1 : 2) ? '下一步' : '核对变更'} onOk={() => {
+        if (step >= (editingExternal ? 1 : 2)) { createDraft(); return; }
+        if (step === 0 && !name.trim()) { notice.error(new Error('请填写岗位名称')); return; }
+        setStep(step + 1);
+      }}>
+      {step > 0 && <Button type="link" onClick={() => setStep(step - 1)}>上一步</Button>}
       <Steps size="small" current={step} items={[{ title: '基本信息' }, { title: '权限与任期' }, ...(editingExternal ? [] : [{ title: '可选初始任职' }])]}/>
-      {step === 0 && <Form layout="vertical"><Form.Item label="岗位名称"><Input aria-label="新岗位名称" maxLength={128} value={name} onChange={e => setName(e.target.value)}/></Form.Item><Form.Item label="席位数量"><InputNumber aria-label="新岗位席位数量" min={1} max={state.maxSeats} precision={0} value={seats} onChange={v => setSeats(v ?? undefined)}/></Form.Item><Typography.Text type="secondary">岗位码由链端生成。</Typography.Text></Form>}
+      {step === 0 && <Form layout="vertical"><Form.Item label="岗位名称"><Input aria-label="新岗位名称" maxLength={128} value={name} onChange={e => setName(e.target.value)}/></Form.Item><Form.Item label="席位数量"><InputNumber aria-label="新岗位席位数量" min={1} max={state.maxSeats} precision={0} value={seats} onChange={v => setSeats(v ?? undefined)}/></Form.Item></Form>}
       {step === 1 && <Space direction="vertical" style={{ width: '100%', marginTop: 16 }}><Checkbox checked={term} onChange={e => setTerm(e.target.checked)}>要求任期</Checkbox>
         <PermissionEditor permissions={permissions} onChange={setPermissions} moduleTag={state.moduleTag}/>
       </Space>}
       {step === 2 && <AssignmentEditor state={state} termRequired={term} rows={assignments} onChange={setAssignments}/>}
-    </Modal>
-    <Modal cancelText="取消" open={!!selected} title={mode === 'view' ? '岗位详情' : '岗位改名'} onCancel={() => setSelected(null)} zIndex={CID_MODAL_Z_INDEX.business} onOk={() => {
+    </OperationModal>
+    <OperationModal open={!!selected} title={mode === 'view' ? '岗位详情' : '岗位改名'} onCancel={() => setSelected(null)} zIndex={CID_MODAL_Z_INDEX.business} dismissible={mode === 'view'} onOk={mode === 'view' ? undefined : () => {
             if (!selected)
                 return;
-            if (mode === 'view') {
-                setSelected(null);
-                return;
-            }
             if (!name.trim()) {
                 notice.error(new Error('请填写岗位名称'));
                 return;
             }
             setDraft({ title: '确认岗位改名', changes: { roleMutations: [{ mutation: 'RENAME', roleCode: selected.roleCode, roleName: name.trim() }] }, rows: [{ label: '岗位名称', before: selected.roleName, after: name.trim() }] });
             setSelected(null);
-        }} okText={mode === 'view' ? '关闭' : '核对变更'}>
-      {mode === 'view' ? <><p>岗位码：{selected?.roleCode}</p><p>岗位名称：{selected?.roleName}</p><p>权限：{selected?.permissions.map(permissionLabel).join('；') || '无'}</p></> : <Input aria-label="新岗位名称" value={name} onChange={e => setName(e.target.value)} maxLength={128}/>}
-    </Modal>
-    <Modal cancelText="取消" open={!!editing} title={editing?.kind === 'permissions' ? '原生权限政策' : editingExternal ? '岗位属性' : '岗位属性及任职'} onCancel={() => setEditing(null)} onOk={finishEdit} okText="核对变更" width={820} zIndex={CID_MODAL_Z_INDEX.business}>
+        }} cancelText={mode === 'view' ? '关闭' : '取消'} okText="核对变更">
+      {mode === 'view' ? <><p>岗位名称：{selected?.roleName}</p><p>权限：{selected?.permissions.map(permissionLabel).join('；') || '无'}</p></> : <Input aria-label="新岗位名称" value={name} onChange={e => setName(e.target.value)} maxLength={128}/>}
+    </OperationModal>
+    <OperationModal cancelText="取消" open={!!editing} title={editing?.kind === 'permissions' ? '原生权限政策' : editingExternal ? '岗位属性' : '岗位属性及任职'} onCancel={() => setEditing(null)} onOk={finishEdit} okText="核对变更" width={820} zIndex={CID_MODAL_Z_INDEX.business}>
       {editing?.kind === 'permissions' ? <PermissionEditor permissions={permissions} onChange={setPermissions} moduleTag={state.moduleTag}/> : <Space direction="vertical" style={{ width: '100%' }}>
         <Form.Item label="目标席位"><InputNumber aria-label="目标席位" min={1} max={state.maxSeats} precision={0} value={seats} onChange={value => setSeats(value ?? undefined)}/></Form.Item>
         <Checkbox checked={term} onChange={event => setTerm(event.target.checked)}>要求任期</Checkbox>
@@ -1462,12 +1460,12 @@ function RolesPanel(props: RolesViewProps) {
           <Button danger onClick={() => setAssignments([])}>清空本次目标任职</Button>
         </>}
       </Space>}
-    </Modal>
-    <Modal cancelText="取消" title="共同治理阈值" open={thresholdEditing} onCancel={() => setThresholdEditing(false)} zIndex={CID_MODAL_Z_INDEX.business} onOk={() => {
+    </OperationModal>
+    <OperationModal cancelText="取消" title="共同治理阈值" open={thresholdEditing} onCancel={() => setThresholdEditing(false)} zIndex={CID_MODAL_Z_INDEX.business} onOk={() => {
         if (!Number.isInteger(threshold) || threshold! < 2) { notice.error(new Error('共同阈值必须至少为2')); return; }
         setDraft({ title: '确认共同阈值政策', changes: { policy: { permissionChanges: [], threshold } }, rows: [{ label: '共同阈值', before: String(state.governanceThreshold), after: String(threshold) }] });
         setThresholdEditing(false);
-    }} okText="核对变更"><InputNumber aria-label="共同阈值" min={2} precision={0} value={threshold} onChange={value => setThreshold(value ?? undefined)}/></Modal>
+    }} okText="核对变更"><InputNumber aria-label="共同阈值" min={2} precision={0} value={threshold} onChange={value => setThreshold(value ?? undefined)}/></OperationModal>
 
     <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
   </Frame>;
@@ -1564,11 +1562,11 @@ function RepresentativePanel(props: RepresentativeProps) {
   const content = <>
     <RepresentativeInformation auth={props.auth} current={current} photo={photo} photoNotice={photoError &&
       <div style={{ maxWidth: 120, marginTop: 8, fontSize: 12 }}>照片资料读取失败<Button type="link" size="small" onClick={() => setPhotoRevision(value => value + 1)}>重试</Button></div>}/>
-    <Modal title="选择新的法定代表人" cancelText="取消" open={open} onCancel={() => setOpen(false)} onOk={propose} okText="核对变更" zIndex={CID_MODAL_Z_INDEX.business}>
+    <OperationModal title="选择新的法定代表人" cancelText="取消" open={open} onCancel={() => setOpen(false)} onOk={propose} okText="核对变更" zIndex={CID_MODAL_Z_INDEX.business}>
       <IdentityCidInput aria-label="新法定代表人身份CID号" placeholder="完整人员CID" value={personCid} onChange={e => setPersonCid(e.target.value)}/>
       <Input aria-label="法定代表人姓" placeholder="姓" value={familyName} onChange={e => setFamilyName(e.target.value)} style={{ marginTop: 12 }}/>
       <Input aria-label="法定代表人名" placeholder="名" value={givenName} onChange={e => setGivenName(e.target.value)} style={{ marginTop: 12 }}/>
-    </Modal>
+    </OperationModal>
     <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
   </>;
   return props.embedded ? <section aria-label="法定代表人" style={sectionStyle}>

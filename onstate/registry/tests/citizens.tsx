@@ -1,5 +1,5 @@
 import '@citizenchain/onstate-platform/testing';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, securityGrantSubmitHeaders, commitAdminAction, rustConst } from '@citizenchain/onstate-platform/testing';
 
 // 验证公民办理API请求及签名准备的认证边界。 / Verify the authentication boundary for citizens to handle API requests and signature preparation.
@@ -130,10 +130,38 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     canWrite?: boolean; listView?: boolean; underAge?: boolean; rejectAdmin?: boolean; conflictAt?: 'prepare' | 'complete';
     supportsRealName?: boolean; cidNumber?: string; documentTypes?: string[]; chainOnly?: boolean;
   } = {}) {
+    let disposal: Promise<void> | undefined;
+    let cleanup = async () => {};
+    // finally 和超时钩子共享同一次清理，下一用例等该清理结束。
+    const dispose = () => disposal ??= Promise.resolve().then(() => cleanup());
+    const assertOpen = () => {
+      if (disposal) throw new Error('公民浏览器夹具已销毁');
+    };
+    onTestFinished(dispose);
     vi.resetModules();
     const { createRequire } = await import('node:module');
     const { JSDOM } = createRequire(import.meta.url)(process.env.ONSTATE_TEST_DOM!);
+    assertOpen();
     const dom = new JSDOM('<div id="root"></div>', { url: 'https://onstate.example.invalid/', pretendToBeVisual: true });
+    const document: Document = dom.window.document;
+    const window: Window & typeof globalThis = dom.window;
+    let unmount: (() => Promise<void>) | undefined;
+    let restoreFetch: (() => void) | undefined;
+    cleanup = async () => {
+      try { await unmount?.(); }
+      finally {
+        restoreFetch?.();
+        for (const path of [
+          '@citizenchain/protocol', '@citizenchain/onstate-platform/authentication/passkeyClient',
+          '@citizenchain/onstate-platform/qr/useChainSign', '@citizenchain/onstate-platform/controls/notice',
+          '@citizenchain/onstate-platform/authentication/useAuth', '../frontend/citizens',
+          '@citizenchain/onstate-platform/qr/CitizenSignatureModal',
+        ]) vi.doUnmock(path);
+        vi.unstubAllGlobals();
+        dom.window.close();
+        vi.resetModules();
+      }
+    };
     const computed = dom.window.getComputedStyle.bind(dom.window);
     // jsdom不计算伪元素尺寸，本组验证DOM结构、状态和真实交互，不伪造视觉测量。 / Jsdom does not calculate the size of pseudo-elements. This group verifies the structure, state and real interaction of DOM, and does not forge visual measurements.
     dom.window.getComputedStyle = (element: Element) => computed(element);
@@ -141,6 +169,12 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     for (const name of ['window', 'document', 'navigator', 'HTMLElement', 'HTMLBodyElement', 'Element', 'ShadowRoot', 'SVGElement', 'getComputedStyle','Node','MutationObserver','requestAnimationFrame','cancelAnimationFrame']) vi.stubGlobal(name, dom.window[name]);
     vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
     const React = await import('react');
+    assertOpen();
+    const act = async (action: () => unknown) => {
+      assertOpen();
+      await React.act(async () => { await action(); });
+      assertOpen();
+    };
     const camera: { detect?: (raw: string) => unknown } = {};
     vi.doMock('@citizenchain/protocol', async original => ({
       ...await original<typeof import('@citizenchain/protocol')>(),
@@ -240,8 +274,10 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     });
     const auth = { setupRequired: false, accessToken: 'fixture-session', accountId: account('44'), institutionCidNumber: 'fixture-registry', institutionCode: 'FRG' };
     const citizen = { id: 1, cidNumber: options.cidNumber ?? 'fixture-citizen', accountId: account('22'), citizenBirthDate: options.underAge ? '2015-01-01' : '1990-01-01', citizenStatus: 'NORMAL', identityStatus: 'NORMAL', votingEligible: true };
+    restoreFetch = () => fetcher.mockRestore();
     const onUpdated = vi.fn();
     const { createRoot } = await import('react-dom/client');
+    assertOpen();
     const role = 'FEDERAL_REGISTRY_COMMISSIONER';
     const listAuth = { ...auth, roleCodes: [role], scopeProvinceNames: [],
       occupyRoles: [{ code: role, province: '' }] };
@@ -249,72 +285,69 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       useAuth: () => ({ auth: listAuth, capabilities: { canBusinessWrite: options.canWrite !== false } }),
     }));
     const { CitizenDetailPage, CitizensView } = await import('../frontend/citizens');
+    assertOpen();
     const root = createRoot(document.getElementById('root')!);
-    const render = (cid = citizen.cidNumber) => React.act(async () => root.render(
+    unmount = async () => { await React.act(async () => root.unmount()); };
+    const render = (cid = citizen.cidNumber) => act(() => root.render(
       options.listView ? React.createElement(CitizensView) : React.createElement(CitizenDetailPage, {
         auth: auth as never, citizen: { ...citizen, cidNumber: cid } as never,
         canWrite: options.canWrite !== false, onBack: vi.fn(), onUpdated,
       }),
     ));
-    const flush = () => React.act(async () => { await new Promise(resolve => setTimeout(resolve, 35)); });
+    const flush = () => act(() => {});
     await render(); await flush();
     const row = (label: string, index = 0) => [...document.querySelectorAll('.ant-descriptions-item-label')].filter(node => node.textContent === label)[index]!.closest('tr')!;
     const button = (text: string, label?: string, index = 0) => [...(label ? row(label, index) : document).querySelectorAll('button')].find(node => node.textContent?.replace(/\s/g, '') === text) as HTMLButtonElement | undefined;
-    const click = async (text: string, label?: string, index = 0) => { expect(button(text, label, index), text).toBeTruthy(); await React.act(async () => button(text, label, index)!.click()); await flush(); };
+    const click = async (text: string, label?: string, index = 0) => { expect(button(text, label, index), text).toBeTruthy(); await act(async () => button(text, label, index)!.click()); await flush(); };
     const signIdentity = async (slot: 0 | 1 | 2 = 0) => {
       await click('签名', '身份上链');
       const option = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .ant-modal-body button')[slot];
       if (option) {
-        await React.act(async () => option.click());
+        await act(async () => option.click());
         await flush();
       }
     };
     const enterAddress = async (value: string) => {
       const input = document.querySelector<HTMLInputElement>('#citizen-rebind-address')!;
-      await React.act(async () => {
+      await act(async () => {
         Object.getOwnPropertyDescriptor(dom.window.HTMLInputElement.prototype, 'value')!.set!.call(input, value);
         input.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
       });
       await flush();
     };
     const openSelect = async () => {
-      await React.act(async () => row('身份上链').querySelector('.ant-select-selector')!.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
+      await act(async () => row('身份上链').querySelector('.ant-select-selector')!.dispatchEvent(new dom.window.MouseEvent('mousedown', { bubbles: true })));
       await flush();
     };
     const choose = async (text: '投票身份' | '竞选身份' | '实名认证') => {
       await openSelect();
       const option = document.querySelector(`.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option[title="${text}"]`) as HTMLElement;
       expect(option).toBeTruthy(); expect(option.className).not.toContain('ant-select-item-option-disabled');
-      await React.act(async () => option.click()); await flush();
+      await act(async () => option.click()); await flush();
     };
     const input = () => row('身份上链').querySelector('input') as HTMLInputElement;
     const writes = () => fetcher.mock.calls.filter(([, init]) => init?.method === 'POST');
     const action = () => row('身份上链').querySelector('button') as HTMLButtonElement;
-    return { assertion, adminSign, walletSign, submit, fetcher, error, button, click, enterAddress, row, input, action, writes, choose, signIdentity, openSelect, flush, render, onUpdated,
+    return { document, window, act, assertion, adminSign, walletSign, submit, fetcher, error, button, click, enterAddress, row, input, action, writes, choose, signIdentity, openSelect, flush, render, onUpdated,
       openAccountScanner: async () => {
         const scan = document.querySelector<HTMLButtonElement>('button[aria-label="扫描账户码"]')!;
-        await React.act(async () => scan.click());
+        await act(async () => scan.click());
         await flush();
       },
       scanAccount: async (raw: string) => {
         expect(camera.detect).toBeTypeOf('function');
-        await React.act(async () => { await camera.detect!(raw); });
+        await act(async () => { await camera.detect!(raw); });
         await flush();
       },
       setIdentity: (level: Level) => { actual = level; },
       changeSecondBackup: (signer: string) => { wallets[2] = signer; }, release: (level: Level) => release(level),
-      dispose: async () => {
-        await React.act(async () => root.unmount()); fetcher.mockRestore();
-        for (const path of ['@citizenchain/protocol', '@citizenchain/onstate-platform/authentication/passkeyClient', '@citizenchain/onstate-platform/qr/useChainSign', '@citizenchain/onstate-platform/controls/notice', '../frontend/citizens', '@citizenchain/onstate-platform/qr/CitizenSignatureModal']) vi.doUnmock(path);
-        vi.doUnmock('@citizenchain/onstate-platform/authentication/useAuth');
-        vi.unstubAllGlobals(); dom.window.close(); vi.resetModules();
-      } };
+      dispose };
   }
 
   browserTest('公民目录显示已有档案，并使用标准卡头、搜索框和新增按钮', async () => {
     const c = await mount({ listView: true });
     try {
-      const head = document.querySelector<HTMLElement>('.ant-card-head')!;
+      const head = c.document.querySelector<HTMLElement>('.ant-card-head')!;
       expect(head.querySelector('.ant-card-head-title')?.textContent).toBe('公民 / 居民列表');
       expect(head.style.borderLeftWidth).toBe('3px');
       expect(head.style.borderBottomWidth).toBe('1px');
@@ -325,16 +358,16 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       expect(input).toBeTruthy();
       const create = head.querySelector('.ant-card-extra button:has(.anticon-plus)');
       expect(create?.textContent?.replace(/\s/g, '')).toBe('新增');
-      expect(document.querySelector('tbody')?.textContent).toContain('测试档案');
+      expect(c.document.querySelector('tbody')?.textContent).toContain('测试档案');
       expect(c.error).not.toHaveBeenCalled();
 
       const cid = 'GZ018-CTZN1-100000000-2026';
-      const { act } = await import('react');
+      const { act } = c;
       const find = async (inputValue: string, expected: string) => {
         const count = c.fetcher.mock.calls.length;
         await act(async () => {
           Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, inputValue);
-          input.dispatchEvent(new window.Event('input', { bubbles: true }));
+          input.dispatchEvent(new c.window.Event('input', { bubbles: true }));
         });
         await act(async () => search.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
         await c.flush();
@@ -360,8 +393,8 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     browserTest(label + '档案行可点击进入统一详情', async () => {
       const c = await mount({ listView: true, cidNumber: cid, stableWallet: true });
       try {
-        const { act } = await import('react');
-        const row = document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!;
+        const { act } = c;
+        const row = c.document.querySelector<HTMLTableRowElement>('tbody tr[data-row-key]')!;
         expect(row.dataset.rowKey).toBe(cid);
         expect(row.textContent).toContain(label);
         await act(async () => row.click());
@@ -382,11 +415,11 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         await c.choose('实名认证');
         await c.click('签名', '身份上链');
         expect(c.writes()).toHaveLength(0);
-        const options = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .ant-modal-body button');
+        const options = c.document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .ant-modal-body button');
         expect(options).toHaveLength(3);
-        const { act } = await import('react');
+        const { act } = c;
         await act(async () => options[slot].click());
-        await c.flush();
+        await vi.waitFor(() => expect(c.button('模拟公民回签')).toBeTruthy());
         const [, prepared] = c.writes().find(([path]) => String(path).endsWith('/onchain/prepare'))!;
         expect(JSON.parse(String(prepared?.body))).toEqual({
           accountId: account(byte), identityLevel: 'real_name',
@@ -395,7 +428,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         const [, completed] = c.writes().find(([path]) => String(path).endsWith('/onchain/complete'))!;
         expect(JSON.parse(String(completed?.body)).accountId).toBe(account(byte));
         expect(c.submit).toHaveBeenCalledTimes(1);
-        expect([...document.querySelectorAll('.ant-tag')].some(tag => tag.textContent === '实名')).toBe(true);
+        await vi.waitFor(() => expect([...c.document.querySelectorAll('.ant-tag')].some(tag => tag.textContent === '实名')).toBe(true));
       } finally { await c.dispose(); }
     });
   }
@@ -406,19 +439,19 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
   ]) browserTest('仅链上' + label + '可用键盘进入统一详情，读取不建档', async () => {
     const c = await mount({ listView: true, chainOnly: true, stableWallet: true, supportsRealName: true, cidNumber: cid });
     try {
-      const { act } = await import('react');
-      const search = document.querySelector<HTMLInputElement>('.ant-input-search input')!;
+      const { act } = c;
+      const search = c.document.querySelector<HTMLInputElement>('.ant-input-search input')!;
       await act(async () => {
-        Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, 'value')!.set!.call(search, cid);
-        search.dispatchEvent(new window.Event('input', { bubbles: true }));
+        Object.getOwnPropertyDescriptor(c.window.HTMLInputElement.prototype, 'value')!.set!.call(search, cid);
+        search.dispatchEvent(new c.window.Event('input', { bubbles: true }));
       });
-      await act(async () => document.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
+      await act(async () => c.document.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
       await c.flush();
-      const result = document.querySelector<HTMLElement>('tr.ant-table-row')!;
+      const result = c.document.querySelector<HTMLElement>('tr.ant-table-row')!;
       expect(result.dataset.rowKey).toBe(cid);
-      expect(document.body.textContent).not.toContain('本局未建档');
+      expect(c.document.body.textContent).not.toContain('本局未建档');
       expect(c.button('建立实名档案')).toBeUndefined();
-      await act(async () => result.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
+      await act(async () => result.dispatchEvent(new c.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
       await c.flush();
       expect(c.row('姓名').querySelector('.ant-descriptions-item-content')?.textContent).toBe('');
       expect(c.row('身份CID号').textContent).toContain(cid.slice(0, 5));
@@ -449,9 +482,9 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const c = await mount({ identity: 'real_name', supportsRealName: true, stableWallet: true });
     try {
       await c.openSelect();
-      expect(document.querySelector('.ant-select-item-option[title="实名认证"]')).toBeNull();
-      expect(document.querySelector('.ant-select-item-option[title="投票身份"]')).not.toBeNull();
-      expect(document.querySelector('.ant-select-item-option[title="竞选身份"]')).not.toBeNull();
+      expect(c.document.querySelector('.ant-select-item-option[title="实名认证"]')).toBeNull();
+      expect(c.document.querySelector('.ant-select-item-option[title="投票身份"]')).not.toBeNull();
+      expect(c.document.querySelector('.ant-select-item-option[title="竞选身份"]')).not.toBeNull();
     } finally { await c.dispose(); }
   });
 
@@ -461,7 +494,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     try {
       await c.choose('实名认证');
       expect(c.action().disabled).toBe(true);
-      expect(document.body.textContent).toContain('实名必交：监护人护照');
+      expect(c.document.body.textContent).toContain('实名必交：监护人护照');
       expect(c.writes()).toHaveLength(0);
     } finally { await c.dispose(); }
   });
@@ -476,14 +509,14 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       for (const [label, index, byte] of [['主账户', 0, '22'], ['副账户', 0, '66'], ['副账户', 1, '77']] as const) {
         expect(c.row(label, index).textContent).toContain(encodeCc58(account(byte)));
       }
-      expect(document.body.textContent).not.toContain('档案哈希');
-      expect(document.body.textContent).not.toContain('链上交易');
-      expect(document.querySelectorAll('.ant-descriptions table')).toHaveLength(2);
-      for (const label of document.querySelectorAll<HTMLElement>('.ant-descriptions-item-label')) expect(label.style.width).toBe('120px');
+      expect(c.document.body.textContent).not.toContain('档案哈希');
+      expect(c.document.body.textContent).not.toContain('链上交易');
+      expect(c.document.querySelectorAll('.ant-descriptions table')).toHaveLength(2);
+      for (const label of c.document.querySelectorAll<HTMLElement>('.ant-descriptions-item-label')) expect(label.style.width).toBe('120px');
       // 检查布局合同；jsdom不进行像素排版，不将DOM样式断言冒充实屏测量。 / Check the layout contract; jsdom does not carry out pixel typesetting, and does not measure the DOM style assertions to fill the screen.
-      expect(document.querySelectorAll('.citizen-details .ant-descriptions-row')).toHaveLength(17);
-      expect(document.body.textContent).not.toContain('绑定版本');
-      for (const cell of document.querySelectorAll<HTMLElement>('.citizen-details th, .citizen-details td')) {
+      expect(c.document.querySelectorAll('.citizen-details .ant-descriptions-row')).toHaveLength(17);
+      expect(c.document.body.textContent).not.toContain('绑定版本');
+      for (const cell of c.document.querySelectorAll<HTMLElement>('.citizen-details th, .citizen-details td')) {
         expect(cell.style.height).toBe('40px'); expect(cell.style.boxSizing).toBe('border-box');
         expect(cell.style.lineHeight).toBe('20px'); expect(cell.style.padding).toBe('8px 16px');
       }
@@ -501,10 +534,10 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
 
       expect(c.row('身份上链').textContent).toContain('选择身份');
       expect(c.input().disabled).toBe(false); expect(c.action().disabled).toBe(true); expect(c.action().textContent).toContain('签名');
-      expect([...document.querySelectorAll('.ant-card-head-title button')].map(node => node.textContent?.replace(/\s/g, ''))).toEqual(['返回', '吊销身份', '编辑资料']);
-      expect(document.body.textContent).not.toContain('链上身份上链');
-      expect(document.body.textContent).not.toContain('生成签名二维码');
-      expect(document.body.textContent).not.toContain('办理岗位');
+      expect([...c.document.querySelectorAll('.ant-card-head-title button')].map(node => node.textContent?.replace(/\s/g, ''))).toEqual(['返回', '吊销身份', '编辑资料']);
+      expect(c.document.body.textContent).not.toContain('链上身份上链');
+      expect(c.document.body.textContent).not.toContain('生成签名二维码');
+      expect(c.document.body.textContent).not.toContain('办理岗位');
       expect(c.button('扫描钱包')).toBeUndefined();
       expect(c.fetcher.mock.calls.filter(([url]) => String(url).includes('/operation-roles'))).toHaveLength(0);
       expect(c.writes()).toHaveLength(0);
@@ -517,7 +550,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         const replacement = account('55');
         const { encodeCc58 } = await import('@citizenchain/onstate-platform/codes/cc58');
         await c.click('更换', label, index);
-        const input = document.querySelector<HTMLInputElement>('#citizen-rebind-address')!;
+        const input = c.document.querySelector<HTMLInputElement>('#citizen-rebind-address')!;
         await c.openAccountScanner();
         await c.scanAccount('wrong-code');
         expect(input.value).toBe('');
@@ -525,9 +558,10 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         await c.scanAccount(JSON.stringify({p:'QR_V1', k:5, b:{n:replacement}}));
         expect(input.value).toBe(encodeCc58(replacement));
         expect(c.button('确认更换')!.disabled).toBe(false);
-        const cancel = input.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('.ant-modal-footer button');
+        const cancel = input.closest('[role="dialog"]')?.querySelector<HTMLButtonElement>('.ant-modal-header button');
         expect(cancel).toBeTruthy();
         await c.click('取消');
+        await c.click('放弃');
         expect(c.writes()).toHaveLength(0);
         expect(c.assertion).not.toHaveBeenCalled();
       } finally { await c.dispose(); }
@@ -536,13 +570,14 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       const c = await mount({ identity: 'voting' });
       try {
         await c.click('更换', label, index);
-        expect(document.body.textContent).toContain(`确认更换${name}`);
-        expect(document.querySelector('.ant-modal .ant-select')).toBeNull();
+        expect(c.document.body.textContent).toContain(`确认更换${name}`);
+        expect(c.document.querySelector('.ant-modal .ant-select')).toBeNull();
         expect(c.button('确认更换')!.disabled).toBe(true);
-        const scan = document.querySelector<HTMLButtonElement>('button[aria-label="扫描账户码"]')!;
-        expect(document.querySelector('#citizen-rebind-address')?.nextElementSibling).toBe(scan);
+        const scan = c.document.querySelector<HTMLButtonElement>('button[aria-label="扫描账户码"]')!;
+        expect(c.document.querySelector('#citizen-rebind-address')?.nextElementSibling).toBe(scan);
         expect(scan.querySelector('.anticon-scan')).not.toBeNull();
         await c.enterAddress(account('55')); await c.click('取消');
+        await c.click('放弃');
         expect(c.writes()).toHaveLength(0); expect(c.assertion).not.toHaveBeenCalled(); expect(c.walletSign).not.toHaveBeenCalled();
         expect(c.adminSign).not.toHaveBeenCalled(); expect(c.submit).not.toHaveBeenCalled();
       } finally { await c.dispose(); }
@@ -602,7 +637,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         expect(c.input().disabled).toBe(true);
         expect(c.action().textContent).toContain(level === 'candidate' ? '签名' : '更换');
         expect(c.action().disabled).toBe(level === 'candidate');
-        expect(document.body.textContent).not.toContain('绑定版本');
+        expect(c.document.body.textContent).not.toContain('绑定版本');
         expect(c.error).not.toHaveBeenCalled();
       } finally { await c.dispose(); }
     }, 15000);
@@ -613,16 +648,17 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       await c.choose('投票身份');
       await c.click('签名', '身份上链');
       const { encodeCc58 } = await import('@citizenchain/onstate-platform/codes/cc58');
-      const buttons = [...document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .ant-modal-body button')];
+      const buttons = [...c.document.querySelectorAll<HTMLButtonElement>('[role="dialog"] .ant-modal-body button')];
       expect(buttons.map(button => button.textContent)).toEqual(
         ['22', '66', '77'].map((byte, index) => (index === 0 ? '主账户' : '副账户') + '｜' + encodeCc58(account(byte))),
       );
       expect(buttons.map(button => button.style.height)).toEqual(['56px', '56px', '56px']);
       expect(buttons.map(button => button.style.width)).toEqual(['100%', '100%', '100%']);
-      const header = document.querySelector<HTMLElement>('[role="dialog"] .ant-modal-header');
-      expect(header?.textContent).toBe('选择签名钱包');
+      const header = c.document.querySelector<HTMLElement>('[role="dialog"] .ant-modal-header');
+      expect(header?.querySelector('[data-operation-title]')?.textContent).toBe('选择签名钱包');
+      expect(c.document.querySelector('[role="dialog"] .ant-modal-footer')).toBeNull();
       expect(header?.style.borderBottomWidth).toBe('1px');
-      expect(document.querySelector<HTMLElement>('[role="dialog"] .ant-modal-content')?.style.minHeight).toBe('300px');
+      expect(c.document.querySelector<HTMLElement>('[role="dialog"] .ant-modal-content')?.style.minHeight).toBe('300px');
       expect(c.writes()).toHaveLength(0);
     } finally { await c.dispose(); }
   }, 15000);
@@ -660,15 +696,15 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       expect(c.input().disabled).toBe(false); expect(c.action().disabled).toBe(true);
       expect(c.row('身份上链').textContent).toContain('投票身份');
       await c.openSelect();
-      expect(document.querySelector('.ant-select-item-option[title="投票身份"]')).toBeNull();
-      expect(document.querySelector('.ant-select-item-option[title="实名认证"]')).toBeNull();
-      const option = document.querySelector('.ant-select-item-option[title="竞选身份"]') as HTMLElement;
-      const React = await import('react'); await React.act(async () => option.click()); await c.flush();
+      expect(c.document.querySelector('.ant-select-item-option[title="投票身份"]')).toBeNull();
+      expect(c.document.querySelector('.ant-select-item-option[title="实名认证"]')).toBeNull();
+      const option = c.document.querySelector('.ant-select-item-option[title="竞选身份"]') as HTMLElement;
+      await c.act(async () => option.click()); await c.flush();
       expect(c.action().disabled).toBe(false);
       await c.signIdentity(); await c.click('模拟公民回签');
       expect(c.row('身份上链').textContent).toContain('竞选身份');
       expect(c.input().disabled).toBe(true); expect(c.action().disabled).toBe(true);
-      expect(document.body.textContent).not.toContain('绑定版本');
+      expect(c.document.body.textContent).not.toContain('绑定版本');
       const count = c.writes().length; await c.signIdentity();
       expect(c.writes()).toHaveLength(count); expect(c.assertion).toHaveBeenCalledTimes(1);
     } finally { await c.dispose(); }
@@ -715,7 +751,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
     const c = await mount({ initialFailure: true });
     try {
       expect(c.action().disabled).toBe(true); expect(c.input().disabled).toBe(true);
-      expect(document.body.textContent).toContain('读取失败');
+      expect(c.document.body.textContent).toContain('读取失败');
       expect(c.row('身份上链').textContent).not.toContain('读取失败');
       expect(c.button('重试')!.closest('.citizen-details')).toBeNull();
       await c.click('重试');
@@ -760,7 +796,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       const c = await mount(options);
       try {
         expect(c.input().disabled).toBe(true); expect(c.action().disabled).toBe(true); expect(c.writes()).toHaveLength(0);
-        expect(document.querySelector('.ant-alert')!.closest('.citizen-details')).toBeNull();
+        expect(c.document.querySelector('.ant-alert')!.closest('.citizen-details')).toBeNull();
       }
       finally { await c.dispose(); }
     }, 15000);
@@ -883,10 +919,12 @@ browserTest.each([
       await React.act(async () => option!.click());
       expect(submitButton().disabled).toBe(false);
     } else {
-      expect(document.body.textContent).not.toContain('岗位');
+      expect(document.getElementById('actorRoleCode')).toBeNull();
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('系统管理员');
     }
     expect(fetcher).not.toHaveBeenCalled();
     await click('取消');
+    if (multiple) await click('放弃');
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(assertion).not.toHaveBeenCalled();
     expect(fetcher).not.toHaveBeenCalled();
@@ -899,7 +937,7 @@ browserTest.each([
       });
     }
     await click('发起占号');
-    await React.act(async () => { await new Promise(resolve => setTimeout(resolve, 80)); });
+    await vi.waitFor(() => expect(onCreated).toHaveBeenCalledWith('fixture-cid'));
     expect(assertion).toHaveBeenCalledTimes(1);
     expect(citizenSign).toHaveBeenCalledTimes(3);
     expect(adminSign).toHaveBeenCalledTimes(1);

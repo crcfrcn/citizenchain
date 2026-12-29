@@ -1,7 +1,7 @@
 //! 清算行开户、资金进出及最终结算。个人余额由各行独立维护。
 #![cfg_attr(not(feature = "std"), no_std)]
 
-pub use batch_item::{Account, Approval, Item, Recipient};
+pub use batch_item::{Account, Approval, Debit, Debits, Item, PaymentProof, Recipient};
 pub use pallet::*;
 pub use entitybase::configuration::{ConfigurationSigner, ConfigurationState, RoleApproval};
 use sp_std::vec::Vec;
@@ -74,6 +74,34 @@ const STORAGE_VERSION: StorageVersion = StorageVersion::new(0);
 /// 岗位确认仅接受 sr25519 签名或完整 ML-DSA-65 信封。具体账户策略由 Runtime 提供。
 pub const MAX_OPERATOR_PROOF: u32 = 5261;
 pub type OperatorProof = BoundedVec<u8, sp_core::ConstU32<MAX_OPERATOR_PROOF>>;
+
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, MaxEncodedLen, PartialEq, Eq)]
+pub struct ClosingAgreement {
+    pub bank: InstitutionCidNumber,
+    pub peer: InstitutionCidNumber,
+    pub bank_registration: [u8; 32],
+    pub peer_registration: [u8; 32],
+    pub bank_seq: u64,
+    pub peer_seq: u64,
+    // 零表示双方开通跨行业务；非零是两行最早停办的区块。
+    pub cutoff: u32,
+    // 停办期间 Some 准予结算该原批次，None 确认双方已结清。
+    pub batch_hash: Option<sp_core::H256>,
+}
+
+impl ClosingAgreement {
+    pub fn digest(&self, genesis: impl Encode) -> [u8; 32] {
+        sp_io::hashing::blake2_256(&(b"offbank/closing/v1", genesis, self).encode())
+    }
+}
+
+#[derive(Encode, Decode, DecodeWithMemTracking, Clone, Debug, TypeInfo, MaxEncodedLen, PartialEq, Eq)]
+pub struct ClosingSignature {
+    pub role: ActorRoleCode,
+    pub signer: AccountId32,
+    pub signature: OperatorProof,
+}
+
 pub trait OperatorVerifier {
     fn verify(account: &AccountId32, digest: &[u8; 32], proof: &[u8]) -> bool;
     #[cfg(feature = "runtime-benchmarks")]
@@ -102,6 +130,7 @@ pub mod pallet {
         #[pallet::constant]
         type MaxBatchSignatureLength: Get<u32>;
         type OperatorVerifier: crate::OperatorVerifier;
+        type Clock: frame_support::traits::Time<Moment = u64>;
 
         /// 资金白名单 / 制度保留地址保护,由 runtime 接入 `institution-asset`。 / Fund whitelist/system retention address protection, accessed by runtime `institution-asset`.
         type InstitutionAsset: entitybase::accounts::InstitutionAsset<Self::AccountId>;
@@ -135,6 +164,33 @@ pub mod pallet {
         T::AccountId,
         Account,
     >;
+    /// 已确认的可支出来源，同时用于验证提现与链下付款结算。
+    #[pallet::storage]
+    pub type WalletFunds<T: Config> = StorageNMap<_, (
+        NMapKey<Blake2_128Concat, InstitutionCidNumber>,
+        NMapKey<Blake2_128Concat, AccountId32>,
+        NMapKey<Blake2_128Concat, AccountId32>,
+    ), u128, ValueQuery>;
+    #[pallet::storage]
+    pub type UsedPayments<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, InstitutionCidNumber, Blake2_128Concat, (AccountId32, [u8;32]), (), OptionQuery>;
+    /// 累计已扣总额、撤销状态和首次使用时的授权摘要。
+    #[pallet::storage]
+    pub type Mandates<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, InstitutionCidNumber, Blake2_128Concat, (AccountId32, [u8;32]),
+        (u128, bool, Option<[u8;32]>), ValueQuery>;
+    #[pallet::storage]
+    pub type ClearingPeers<T> = StorageDoubleMap<
+        _, Blake2_128Concat, InstitutionCidNumber, Blake2_128Concat, InstitutionCidNumber, (), OptionQuery>;
+    #[pallet::storage]
+    pub type ClosingBatches<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, InstitutionCidNumber, Blake2_128Concat, InstitutionCidNumber, (u64, sp_core::H256), OptionQuery>;
+    #[pallet::storage]
+    pub type ClosingSeals<T> = StorageMap<_, Blake2_128Concat, InstitutionCidNumber, u32, OptionQuery>;
+    #[pallet::storage]
+    pub type ManualClosing<T> = StorageMap<_, Blake2_128Concat, InstitutionCidNumber, u32, OptionQuery>;
+    #[pallet::storage]
+    pub type ClosingDebit<T> = StorageValue<_, AccountId32, OptionQuery>;
     #[pallet::storage]
     pub type OffbankAccountCount<T: Config> =
         StorageMap<_, Blake2_128Concat, InstitutionCidNumber, u64, ValueQuery>;
@@ -143,6 +199,17 @@ pub mod pallet {
     #[pallet::getter(fn offbank_total_deposits)]
     pub type OffbankTotalDeposits<T: Config> =
         StorageMap<_, Blake2_128Concat, InstitutionCidNumber, u128, ValueQuery>;
+    /// 原始入金地址对应仍在清算账户内的本金与经营资金。
+    #[pallet::storage]
+    pub type ReserveFunds<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, InstitutionCidNumber, Blake2_128Concat, T::AccountId,
+        (u128, u128), ValueQuery,
+    >;
+    /// 只索引经营资金为正的来源，经营提款无需遍历用户存款。
+    #[pallet::storage]
+    pub type ReserveCapital<T: Config> = StorageDoubleMap<
+        _, Blake2_128Concat, InstitutionCidNumber, Blake2_128Concat, T::AccountId, (), OptionQuery,
+    >;
     #[pallet::storage]
     #[pallet::getter(fn l2_fee_rate_bp)]
     pub type L2FeeRateBp<T: Config> =
@@ -266,6 +333,11 @@ pub mod pallet {
             recipient: T::AccountId,
             amount: u128,
         },
+        AuthorizationRevoked {
+            offbank_cid: InstitutionCidNumber,
+            user: T::AccountId,
+            authorization_id: [u8; 32],
+        },
     }
 
     // 错误。 / ================== Errors ==================
@@ -337,6 +409,20 @@ pub mod pallet {
         /// 注册出资低于一百万元。
         #[codec(index = 44)]
         CapitalTooLow,
+        #[codec(index = 45)]
+        InvalidReserveDebits,
+        #[codec(index = 46)]
+        RefundIncomplete,
+        #[codec(index = 47)]
+        InvalidUserProof,
+        #[codec(index = 48)]
+        PaymentAlreadyUsed,
+        #[codec(index = 49)]
+        MandateUnavailable,
+        #[codec(index = 50)]
+        PaymentExpired,
+        #[codec(index = 51)]
+        InvalidClosingAgreement,
     }
     #[pallet::call]
     impl<T: Config> Pallet<T> {
@@ -362,7 +448,7 @@ pub mod pallet {
             deposit::do_deposit::<T>(ensure_signed(origin)?, offbank_cid, amount)
         }
         #[pallet::call_index(2)]
-        #[pallet::weight(T::WeightInfo::withdraw())]
+        #[pallet::weight(T::WeightInfo::withdraw(approval.debits.len() as u32))]
         #[frame_support::transactional]
         pub fn withdraw(
             origin: OriginFor<T>,
@@ -383,9 +469,10 @@ pub mod pallet {
             deposit::do_close::<T>(ensure_signed(origin)?, offbank_cid, approval)
         }
         #[pallet::call_index(4)]
-        #[pallet::weight(T::WeightInfo::settle(batch.len() as u32))]
+        #[pallet::weight(T::WeightInfo::settle(batch.len() as u32, debits.len() as u32)
+            .saturating_add(crate::weights::proof_weight::<T>(&proofs)))]
         #[frame_support::transactional]
-        /// 19:4 保留原编码。同行手续费留在本行清算账户，跨行汇总明细由双方核对签入的 batch_hash。
+        /// 同行手续费留在本行清算账户，原入金扣减明细与跨行汇总一并签署。
         pub fn settle(
             origin: OriginFor<T>,
             actor_cid_number: InstitutionCidNumber,
@@ -394,16 +481,18 @@ pub mod pallet {
             batch_seq: u64,
             batch_hash: T::Hash,
             batch: BoundedVec<Item, T::MaxBatchSize>,
+            debits: Debits,
+            proofs: BoundedVec<PaymentProof, sp_core::ConstU32<128>>,
             batch_signature: BatchSignatureOf<T>,
         ) -> DispatchResult {
             let who = ensure_signed(origin)?;
             ensure!(!batch.is_empty(), Error::<T>::EmptyBatch);
-            offbank_check::ensure_institution_account::<T>(
+            offbank_check::ensure_account_binding::<T>(
                 &actor_cid_number,
                 &institution_account_id,
                 offbank_check::ACCOUNT_NAME_MAIN,
             )?;
-            nonce::authorize::<T>(&actor_cid_number, &actor_role_code, &who)?;
+            Self::validate_settlement_operator(&actor_cid_number, &actor_role_code, &who)?;
             ensure!(
                 LastOffbankBatchSeq::<T>::get(&actor_cid_number).checked_add(1) == Some(batch_seq),
                 Error::<T>::InvalidBatchSeq
@@ -416,10 +505,13 @@ pub mod pallet {
                 batch_seq,
                 &batch_hash,
                 &batch,
+                batch_item::debit_hash(&debits),
             );
             nonce::verify::<T>(&who, &message, &batch_signature)
                 .map_err(|_| Error::<T>::InvalidBatchSignature)?;
-            let total_debit = settlement::execute::<T>(&actor_cid_number, &batch)?;
+            let total_debit = settlement::execute::<T>(
+                &actor_cid_number, &batch, &debits, &proofs, batch_seq, batch_hash,
+            )?;
             LastOffbankBatchSeq::<T>::insert(&actor_cid_number, batch_seq);
             Self::deposit_event(Event::OffbankBatchSettled {
                 offbank_cid: actor_cid_number,
@@ -528,6 +620,90 @@ pub mod pallet {
             Self::do_unregister_offbank(ensure_signed(origin)?, actor_cid_number, actor_role_code,
                 amount, expected, expires_at, approvals)
         }
+
+        /// 用户钱包可以直接撤销该钱包在本次银行登记下签发的授权。
+        #[pallet::call_index(10)]
+        #[pallet::weight(T::WeightInfo::revoke())]
+        pub fn revoke(
+            origin: OriginFor<T>,
+            offbank_cid: InstitutionCidNumber,
+            registration_id: [u8; 32],
+            authorization_id: [u8; 32],
+        ) -> DispatchResult {
+            let user = ensure_signed(origin)?;
+            ensure!(authorization_id != [0; 32]
+                && RegistrationId::<T>::get(&offbank_cid) == Some(registration_id),
+                Error::<T>::MandateUnavailable);
+            Mandates::<T>::mutate(&offbank_cid, (&user, authorization_id), |entry| entry.1 = true);
+            Self::deposit_event(Event::AuthorizationRevoked { offbank_cid, user, authorization_id });
+            Ok(())
+        }
+
+        #[pallet::call_index(11)]
+        #[pallet::weight(crate::weights::closing::<T>(2))]
+        pub fn confirm_closing(
+            origin: OriginFor<T>,
+            agreement: ClosingAgreement,
+            bank: ClosingSignature,
+            peer: ClosingSignature,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            ensure!((who == bank.signer || who == peer.signer) && bank.signer != peer.signer,
+                Error::<T>::UnauthorizedAdmin);
+            let a = &agreement;
+            ensure!(a.bank != a.peer, Error::<T>::SelfTransferNotAllowed);
+            ensure!(
+                RegistrationId::<T>::get(&a.bank) == Some(a.bank_registration)
+                    && RegistrationId::<T>::get(&a.peer) == Some(a.peer_registration)
+                    && LastOffbankBatchSeq::<T>::get(&a.bank) == a.bank_seq
+                    && LastOffbankBatchSeq::<T>::get(&a.peer) == a.peer_seq
+                    && !ClosingSeals::<T>::contains_key(&a.bank) && !ClosingSeals::<T>::contains_key(&a.peer),
+                Error::<T>::InvalidClosingAgreement
+            );
+            let cutoff = Self::closing_cutoff(&a.bank).into_iter().chain(Self::closing_cutoff(&a.peer)).min();
+            ensure!(cutoff.unwrap_or(0) == a.cutoff, Error::<T>::InvalidClosingAgreement);
+            Self::validate_settlement_operator(&a.bank, &bank.role, &bank.signer)?;
+            Self::validate_settlement_operator(&a.peer, &peer.role, &peer.signer)?;
+            let digest = a.digest(frame_system::Pallet::<T>::block_hash(BlockNumberFor::<T>::default()));
+            nonce::verify::<T>(&bank.signer, &digest, &bank.signature)?;
+            nonce::verify::<T>(&peer.signer, &digest, &peer.signature)?;
+            if a.cutoff == 0 {
+                ensure!(a.batch_hash.is_none(), Error::<T>::InvalidClosingAgreement);
+                ClearingPeers::<T>::insert(&a.bank, &a.peer, ());
+                ClearingPeers::<T>::insert(&a.peer, &a.bank, ());
+            } else if let Some(hash) = a.batch_hash {
+                ensure!(ClearingPeers::<T>::contains_key(&a.bank, &a.peer), Error::<T>::InvalidClosingAgreement);
+                let seq = a.bank_seq.checked_add(1).ok_or(Error::<T>::InvalidBatchSeq)?;
+                ClosingBatches::<T>::insert(&a.bank, &a.peer, (seq,hash));
+            } else {
+                ClosingBatches::<T>::remove(&a.bank,&a.peer);
+                ClosingBatches::<T>::remove(&a.peer,&a.bank);
+                ClearingPeers::<T>::remove(&a.bank, &a.peer);
+                ClearingPeers::<T>::remove(&a.peer, &a.bank);
+            }
+            Ok(())
+        }
+
+        /// 清算岗位确认本行账本已结清，所有已登记往来方均须先联署。
+        #[pallet::call_index(12)]
+        #[pallet::weight(crate::weights::closing::<T>(0))]
+        pub fn seal_closing(
+            origin: OriginFor<T>,
+            bank: InstitutionCidNumber,
+            role: ActorRoleCode,
+            registration: [u8;32],
+            seq: u64,
+        ) -> DispatchResult {
+            let who = ensure_signed(origin)?;
+            let cutoff = Self::closing_cutoff(&bank).ok_or(Error::<T>::InvalidClosingAgreement)?;
+            Self::validate_settlement_operator(&bank, &role, &who)?;
+            ensure!(RegistrationId::<T>::get(&bank) == Some(registration)
+                && LastOffbankBatchSeq::<T>::get(&bank) == seq
+                && ClearingPeers::<T>::iter_key_prefix(&bank).next().is_none(),
+                Error::<T>::InvalidClosingAgreement);
+            ClosingSeals::<T>::insert(bank, cutoff);
+            Ok(())
+        }
     }
 
     // 生命周期钩子。 / ================== Hooks ==================
@@ -545,6 +721,28 @@ pub mod pallet {
         fn on_initialize(now: BlockNumberFor<T>) -> Weight {
             crate::fee_config::activate_pending_rates::<T>(now)
         }
+    }
+}
+
+impl<T: Config> Pallet<T> {
+    pub fn closing_cutoff(cid: &InstitutionCidNumber) -> Option<u32> {
+        use entitybase::institution::closing::{Deadlines, Jobs};
+        use sp_runtime::traits::UniqueSaturatedInto;
+        let now: u32 = frame_system::Pallet::<T>::block_number().unique_saturated_into();
+        Jobs::get(cid).map(|job| job.started)
+            .or_else(|| Deadlines::get(cid).filter(|due| *due < now))
+            .into_iter().chain(ManualClosing::<T>::get(cid)).min()
+    }
+
+    pub fn validate_settlement_operator(
+        cid: &InstitutionCidNumber, role: &ActorRoleCode, who: &AccountId32,
+    ) -> DispatchResult {
+        use offbank_check::CidAccountQuery;
+        offbank_check::ensure_registered::<T>(cid)?;
+        ensure!(T::CidAccountQuery::is_institution_role_authorized(
+            cid, role, who, entitybase::business_action::ACTION_OFFBANK_SUBMIT_BATCH),
+            Error::<T>::UnauthorizedAdmin);
+        Ok(())
     }
 }
 impl<T: pallet::Config> pallet::Pallet<T> {
@@ -655,6 +853,7 @@ impl<T: pallet::Config> pallet::Pallet<T> {
         );
 
         T::Currency::transfer(&who, &reserve, amount, frame_support::traits::ExistenceRequirement::KeepAlive)?;
+        deposit::credit::<T>(&actor_cid_number, &who, 0, amount)?;
         ensure!(solvency::can_withdraw(T::Currency::free_balance(&reserve),
             OffbankTotalDeposits::<T>::get(&actor_cid_number), 0), Error::<T>::SolvencyProtected);
         let now = frame_system::Pallet::<T>::block_number();
@@ -805,6 +1004,15 @@ impl<T: pallet::Config> pallet::Pallet<T> {
                 && T::Currency::total_balance(&source) == amount,
             Error::<T>::SolvencyProtected
         );
+        if ClearingPeers::<T>::iter_key_prefix(&actor_cid_number).next().is_some()
+            || !deposit::clear_exit_history::<T>(&actor_cid_number, batch_item::MAX_DEBITS)
+        {
+            use sp_runtime::traits::UniqueSaturatedInto;
+            ManualClosing::<T>::mutate(&actor_cid_number, |cutoff| {
+                cutoff.get_or_insert_with(|| frame_system::Pallet::<T>::block_number().unique_saturated_into());
+            });
+            return Ok(());
+        }
         let after = T::Currency::free_balance(&recipient)
             .checked_add(amount)
             .ok_or(Error::<T>::Overflow)?;
@@ -820,12 +1028,9 @@ impl<T: pallet::Config> pallet::Pallet<T> {
             T::Currency::total_balance(&source) == 0 && T::Currency::free_balance(&recipient) == after,
             Error::<T>::SolvencyProtected
         );
-        L2FeeRateBp::<T>::remove(&actor_cid_number);
-        L2FeeRateProposed::<T>::remove(&actor_cid_number);
         // 保留全行批次序号，重新登记不能重放历史批次。
-        RegistrationId::<T>::remove(&actor_cid_number);
-        pallet::OffbankNodes::<T>::remove(&actor_cid_number);
-        pallet::NodePeerToInstitution::<T>::remove(&info.peer_id);
+        deposit::discard::<T>(&actor_cid_number, batch_item::MAX_DEBITS)?;
+        ClosingSeals::<T>::remove(&actor_cid_number);
 
         Self::deposit_event(pallet::Event::OffbankUnregistered {
             cid_number: actor_cid_number,

@@ -781,14 +781,15 @@ pub mod chain_runtime {
         names: &[(entitybase::institution_name::Field, &str)],
         scope: entitybase::institution_name::Scope,
     ) -> Result<InstitutionNameConflicts, String> {
-        use entitybase::institution_name::{IndexProgress, conflict_keys};
+        use entitybase::institution_name::{IndexProgress, Scope, conflict_keys};
         let storage = view.storage();
-        let pallets = [storage.pallet_name(30)?, storage.pallet_name(31)?];
+        let pallet = storage.pallet_name(match scope {
+            Scope::City(..) => 30,
+            Scope::Nationwide => 31,
+        })?;
         let metadata = view.metadata();
-        let mut all_ready = true;
-        for pallet in &pallets {
             if metadata
-                .pallet_by_name(pallet)
+                .pallet_by_name(&pallet)
                 .and_then(|pallet| pallet.storage())
                 .and_then(|storage| storage.entry_by_name("InstitutionNameIndex"))
                 .is_none()
@@ -804,7 +805,7 @@ pub mod chain_runtime {
                 .fetch(&address)
                 .await
                 .map_err(|error| error.to_string())?;
-            all_ready &= progress
+            let ready = progress
                 .as_ref()
                 .map(|value| {
                     IndexProgress::<Vec<u8>>::decode_all(&mut value.encoded())
@@ -813,14 +814,12 @@ pub mod chain_runtime {
                 .transpose()
                 .map_err(|error| error.to_string())?
                 .unwrap_or(false);
-        }
-        if !all_ready {
+        if !ready {
             return Ok(InstitutionNameConflicts::Building);
         }
         let mut conflicts = Vec::new();
         for &(field, name) in names {
             'keys: for key in conflict_keys(field, name, scope).into_iter().flatten() {
-                for pallet in &pallets {
                     let address = dynamic::storage(
                         pallet.clone(),
                         "InstitutionNameCounts",
@@ -839,7 +838,6 @@ pub mod chain_runtime {
                         conflicts.push(field);
                         break 'keys;
                     }
-                }
             }
         }
         Ok(InstitutionNameConflicts::Checked(conflicts))

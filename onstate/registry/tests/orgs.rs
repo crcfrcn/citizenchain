@@ -5,6 +5,28 @@ macro_rules! registry_orgs_tests {
         use super::*;
         use sp_core::Pair;
 
+        #[cfg(unix)]
+        #[test]
+        fn institution_archive_cleanup_rejects_links_and_directories() {
+            let root = std::env::temp_dir().canonicalize().unwrap()
+                .join(format!("institution-file-{}", uuid::Uuid::new_v4()));
+            let cid = "fixture-institution";
+            let dir = root.join(cid);
+            std::fs::create_dir_all(dir.join("directory")).unwrap();
+            let target = root.join("outside");
+            let link = dir.join("link");
+            std::fs::write(&target, b"outside attachment").unwrap();
+            std::os::unix::fs::symlink(&target, &link).unwrap();
+            assert!(crate::documents::remove_archive(&root, cid, &link).is_err());
+            assert!(crate::documents::remove_archive(&root, cid, &dir.join("directory")).is_err());
+            let linked = root.join("linked");
+            std::os::unix::fs::symlink(&dir, &linked).unwrap();
+            assert!(crate::documents::remove_archive(&root, "linked", &linked.join("link")).is_err());
+            assert_eq!(std::fs::read(target).unwrap(), b"outside attachment");
+            assert!(link.is_symlink());
+            std::fs::remove_dir_all(root).unwrap();
+        }
+
         #[test]
         fn private_registration_names_preserve_only_complete_chain_names() {
             let surname = "欧阳".as_bytes();

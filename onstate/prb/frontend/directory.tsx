@@ -1,6 +1,7 @@
-import { Alert, Descriptions, Spin, Table } from "antd";
+import { useState } from 'react';
+import { Alert, Button, Descriptions, Spin, Table } from "antd";
 import {
-  AccountManageSection, DirectoryCard, GovernanceCitizenPay, OwnInstitutionInfoPanel, RolesView, IdentityCidText, formatBalance, tryEncodeCc58,
+  AccountManageSection, DirectoryCard, GovernanceCitizenPay, GovernanceTransactionDialog, InstitutionAccountCreate, RolesView, IdentityCidText, formatBalance, tryEncodeCc58,
   useGovernancePublicRead, type AdminAuth, type PublicInstitutionDetail,
 } from '@citizenchain/onstate-platform';
 
@@ -10,17 +11,18 @@ type DirectoryTab = 'citizenpay' | 'accounts' | 'roles' | 'information';
 export function InstitutionDirectory({ base, cid, tab, auth }: {
   base: string; cid: string; tab: DirectoryTab; auth?: AdminAuth;
 }) {
-  const info = useGovernancePublicRead<PublicInstitutionDetail>(base, auth ? null
-    : new URLSearchParams({view: 'institution', cid}).toString());
+  const [creating, setCreating] = useState(false);
+  const [revision, setRevision] = useState(0);
+  const info = useGovernancePublicRead<PublicInstitutionDetail>(base, auth && tab !== 'information' ? null
+    : new URLSearchParams({view: 'institution', cid}).toString(), revision, true);
   if (auth) {
     switch (tab) {
       case 'citizenpay': return <GovernanceCitizenPay auth={auth} />;
-      case 'accounts': return <AccountManageSection auth={auth} frame={DirectoryCard} />;
+      case 'accounts': return <AccountManageSection auth={auth} frame={DirectoryCard} title="账户管理" />;
       case 'roles': return <RolesView auth={auth} cidNumber={cid} frame={DirectoryCard} />;
-      case 'information': return <OwnInstitutionInfoPanel auth={auth} frame={DirectoryCard} />;
     }
   }
-  const titles = { citizenpay: '公民付', accounts: '账户管理', roles: '岗位管理', information: '本机构信息' };
+  const titles = { citizenpay: '公民付', accounts: '账户管理', roles: '岗位管理', information: '机构管理' };
   if (!info?.data) return <DirectoryCard title={titles[tab]}>{info?.error
     ? <Alert type="error" showIcon message={info.error} />
     : <Spin tip="正在读取机构资料"><div style={{ minHeight: 80 }} /></Spin>}</DirectoryCard>;
@@ -35,7 +37,11 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
           { key: 'balance', label: '账户余额', children: pay.balanceFen == null ? '—' : formatBalance(pay.balanceFen) },
         ]} /> : <Alert type="info" showIcon message="本机构无公民付账户" />}</DirectoryCard>;
     }
-    case 'accounts': return <DirectoryCard title={titles[tab]}>
+    case 'accounts': return <DirectoryCard title={titles[tab]} actions={<Button type="primary" autoInsertSpace={false} onClick={() => setCreating(true)}>增加</Button>}>
+      {creating && <GovernanceTransactionDialog base={base} module="prb" cid={cid} operation={{ key:'account', title:'增加自定义账户' }}
+        onClose={() => setCreating(false)} onRecorded={() => setRevision(value => value + 1)}
+        authorizedContent={signer => <InstitutionAccountCreate auth={signer} cid={cid} name={data.institution?.fullName || cid}
+          onClose={() => setCreating(false)} onCreated={() => setRevision(value => value + 1)} />} />}
       <Table className="onstate-directory-table" size="middle" rowKey={row => row.accountId ?? row.accountName}
         dataSource={data.accounts} scroll={{ x: 560 }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[
           { title: '账户名称', dataIndex: 'accountName', width: 160 },
@@ -66,13 +72,16 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
           { key: 'code', label: '机构码', children: institution?.code || 'PRB' },
           { key: 'zh', label: '中文全称', children: institution?.fullNameZh || '—' },
           { key: 'zh-short', label: '中文简称', children: institution?.shortNameZh || '—' },
-          { key: 'province', label: '辖区', children: institution?.province || '—' },
+          { key: 'category', label: '机构类别', children: institution?.category || '—' },
           { key: 'en', label: '英文全称', children: institution?.fullNameEn || '—' },
           { key: 'en-short', label: '英文简称', children: institution?.shortNameEn || '—' },
+          { key: 'status', label: '主体状态', children: institution?.status || '—' },
           { key: 'cid', label: '身份CID号', children: <IdentityCidText value={cid} /> },
+          { key: 'profit', label: '盈利属性', children: institution?.profit || '—' },
+          { key: 'province', label: '辖区', children: institution?.province || '—' },
         ]} />
         <section aria-label="法定代表人" style={{ marginTop: 24 }}>
-          <h3 style={{ margin: '0 0 16px' }}>法定代表人</h3>
+          <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
           <Descriptions bordered column={columns} items={[
             { key: 'name', label: '姓名', children: representative ? representative.familyName + representative.givenName : '—' },
             { key: 'cid', label: '身份CID号', children: representative?.personCid

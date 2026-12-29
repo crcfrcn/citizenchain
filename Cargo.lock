@@ -10972,6 +10972,7 @@ dependencies = [
  "log",
  "pallet-balances",
  "parity-scale-codec",
+ "qr-protocol",
  "scale-info",
  "sp-core",
  "sp-io",

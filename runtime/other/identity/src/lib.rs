@@ -731,7 +731,7 @@ pub mod pallet {
     #[pallet::storage]
     pub type RetiredBindingKeysPending<T: Config> = StorageValue<_, bool, ValueQuery>;
 
-    /// CID 占号登记表:发号全局唯一的链上真源(占号先行,墓碑不删除)。 / CID account registration form: the only real source on the chain in the global issuance of the number (the account first, the tombstone is not deleted).
+    /// CID 占号登记表。吊销写入墓碑，自动注销释放占号。
     #[pallet::storage]
     pub type CidRegistry<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, CidRecord<BlockNumberFor<T>>, OptionQuery>;
@@ -741,7 +741,7 @@ pub mod pallet {
     pub type RealNameIdentityByCid<T: Config> =
         StorageMap<_, Blake2_128Concat, CidNumberBound, [u8; 32], OptionQuery>;
 
-    /// 当前有效(Active)CID 数量:占号 +1、吊销 −1,恒等于 `CidRegistry` 里 Active 记录数。 / The number of current valid (Active) CID: occupant number +1, cancellation −1, which is always equal to the number of Active records in `CidRegistry`.
+    /// 当前有效 CID 数量。占号加一，吊销或注销有效 CID 时减一。
     ///
     /// `CidRegistry` 保留吊销墓碑,直接数键会把墓碑一起算进去;本计数只反映当前有效号, / `CidRegistry` retains the revocation of the tombstone, and the direct count key will count the tombstone together; this count only reflects the current valid number,
     /// 且是定长单值,避免为了拿一个数字去做全表前缀扫描。 / And it is a fixed-length single value to avoid scanning the prefix of the whole table in order to take a number.
@@ -891,6 +891,10 @@ pub mod pallet {
             cid_number: CidNumberBound,
             registrar_cid_number: CidNumberBound,
             archive_commitment: [u8; 32],
+        },
+        #[codec(index = 13)]
+        CidDeregistered {
+            cid_number: CidNumberBound,
         },
     }
 
@@ -1571,6 +1575,38 @@ pub mod pallet {
     }
 
     impl<T: Config> Pallet<T> {
+        /// 自动注销同时释放占号和全部钱包绑定，居民和公民沿用同一清理入口。
+        #[frame_support::transactional]
+        pub fn deregister(cid: &CidNumberBound, limit: u32) -> Result<bool, DispatchError> {
+            ensure!(entitybase::institution::closing::contains(cid), DispatchError::Other("身份未进入注销"));
+            let versions: Vec<_> = VotingEligibilityVersions::<T>::iter_key_prefix(cid)
+                .take(limit as usize).collect();
+            if !versions.is_empty() {
+                for version in versions { VotingEligibilityVersions::<T>::remove(cid, version); }
+                return Ok(false);
+            }
+            let record = CidRegistry::<T>::take(cid).ok_or(DispatchError::Other("CID 不存在"))?;
+            if record.status == CidRecordStatus::Active {
+                CidCount::<T>::try_mutate(|count| {
+                    *count = count.checked_sub(1).ok_or(DispatchError::Other("有效 CID 计数无效"))?;
+                    Ok::<_, DispatchError>(())
+                })?;
+            }
+            for account in AccountIdByCid::<T>::take(cid).into_iter()
+                .chain(BackupAccountsByCid::<T>::take(cid).into_iter().flatten())
+            {
+                if CidByAccountId::<T>::get(&account).as_ref() == Some(cid) {
+                    CidByAccountId::<T>::remove(account);
+                }
+            }
+            VotingIdentityByCid::<T>::remove(cid);
+            CandidateIdentityByCid::<T>::remove(cid);
+            RealNameIdentityByCid::<T>::remove(cid);
+            VotingEligibilityVersionCount::<T>::remove(cid);
+            Self::deposit_event(Event::CidDeregistered { cid_number: cid.clone() });
+            Ok(true)
+        }
+
         /// 公民 CID 号全量校验(段结构+机构码+盈利位+校验和)单源 / Full verification of citizen CID number (segment structure + institution code + profit bit + checksum) single source
         /// genesis::cid,且机构码必须是公民人 CTZN。 / genesis::cid, and the institution code must be citizen CTZN.
         fn ensure_valid_citizen_cid(cid_number: &CidNumberBound) -> DispatchResult {
@@ -1601,6 +1637,7 @@ pub mod pallet {
 
         /// 身份写入前置:CID 必须已占号且未吊销(占号先行铁律)。 / Identity writing prefix: CID must have occupied the number and not be revoked (the iron rule of occupying the number first).
         fn ensure_cid_occupied_active(cid_number: &CidNumberBound) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(cid_number, frame_system::Pallet::<T>::block_number())?;
             match CidRegistry::<T>::get(cid_number) {
                 Some(rec) if rec.status == CidRecordStatus::Active => Ok(()),
                 Some(_) => Err(Error::<T>::CidAlreadyRevoked.into()),
@@ -1658,6 +1695,8 @@ pub mod pallet {
             registrar: &CidNumberBound,
             may_claim: bool,
         ) -> Result<CidRecord<BlockNumberFor<T>>, DispatchError> {
+            entitybase::institution::closing::ensure_open(cid_number, frame_system::Pallet::<T>::block_number())?;
+            entitybase::institution::closing::ensure_open(registrar, frame_system::Pallet::<T>::block_number())?;
             let record = CidRegistry::<T>::get(cid_number).ok_or(Error::<T>::CidNotOccupied)?;
             ensure!(record.status == CidRecordStatus::Active, Error::<T>::CidAlreadyRevoked);
             ensure!(
@@ -1686,6 +1725,8 @@ pub mod pallet {
             residence_province_code: &AreaCodeBound,
             residence_city_code: &AreaCodeBound,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(cid_number, frame_system::Pallet::<T>::block_number())?;
+            entitybase::institution::closing::ensure_open(registrar_cid_number, frame_system::Pallet::<T>::block_number())?;
             // CID 号类型校验由各调用方负责；注册局与自助入口均只允许 CTZN|NATP。 / Each caller is responsible for the type verification of the CID number; only CTZN|NATP is allowed in the registry and self-service entrance.
             match CidRegistry::<T>::get(cid_number) {
                 None => {
@@ -1792,6 +1833,7 @@ pub mod pallet {
             level: CitizenIdentityLevel,
             action_code: u32,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(actor_cid_number, frame_system::Pallet::<T>::block_number())?;
             ensure!(
                 T::CitizenIdentityAuthority::can_manage_voting_identity(
                     registrar,
@@ -1968,6 +2010,7 @@ pub mod pallet {
 
         pub fn cid_for_signer(who: &T::AccountId) -> Option<CidNumberBound> {
             let cid_number = CidByAccountId::<T>::get(who)?;
+            if entitybase::institution::closing::stopped(&cid_number, frame_system::Pallet::<T>::block_number()) { return None; }
             let main = AccountIdByCid::<T>::get(&cid_number)?;
             if &main == who {
                 return Some(cid_number);
@@ -1991,6 +2034,7 @@ pub mod pallet {
             cid_number: &CidNumberBound,
             account: &T::AccountId,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(cid_number, frame_system::Pallet::<T>::block_number())?;
             ensure!(
                 AccountIdByCid::<T>::get(cid_number).as_ref() == Some(account)
                     && CidByAccountId::<T>::get(account).as_ref() == Some(cid_number),
@@ -2359,7 +2403,8 @@ pub mod pallet {
 
         /// 返回有效身份及其竞选登记事实，交由投票模块判断统计口径。
         pub fn voting_fact(cid: &CidNumberBound) -> Option<(VotingIdentity<BlockNumberFor<T>>, bool)> {
-            if !CidRegistry::<T>::get(cid).is_some_and(|record| record.status == CidRecordStatus::Active)
+            if entitybase::institution::closing::stopped(cid, frame_system::Pallet::<T>::block_number())
+                || !CidRegistry::<T>::get(cid).is_some_and(|record| record.status == CidRecordStatus::Active)
                 || !Self::cid_account_id_binding_complete(cid)
             {
                 return None;
@@ -2394,6 +2439,7 @@ pub mod pallet {
             })
             .ok()
             .flatten()
+            .filter(|cid| !entitybase::institution::closing::stopped(cid, frame_system::Pallet::<T>::block_number()))
         }
 
         /// 查询有效人员 CID 当前绑定的唯一钱包，校验与 `person_cid` 相同。 / Query the unique wallet currently bound by the valid person CID, and check the same as `person_cid`.
@@ -2403,6 +2449,7 @@ pub mod pallet {
             })
             .ok()
             .flatten()
+            .filter(|_| !entitybase::institution::closing::stopped(person_cid, frame_system::Pallet::<T>::block_number()))
         }
 
         /// 在指定只读状态上核对人员双向绑定，迁移核验与普通业务共用唯一规则。 / Check the two-way binding of personnel on the specified read-only state, and the migration verification shares the unique rules with ordinary business.
@@ -2466,6 +2513,9 @@ pub mod pallet {
             person_cid: &CidNumberBound,
             read: &impl Fn(&[u8]) -> Result<Option<Vec<u8>>, DispatchError>,
         ) -> Result<bool, DispatchError> {
+            if read(&entitybase::institution::closing::Jobs::hashed_key_for(person_cid))?.is_some() {
+                return Ok(false);
+            }
             // 共用解析器允许输入去除首尾空白，存储键必须使用规范 CID 原文。 / The shared parser allows the input to remove the beginning and end blanks, and the storage key must use the specification CID original text.
             let Ok(text) = core::str::from_utf8(person_cid.as_slice()) else {
                 return Ok(false);

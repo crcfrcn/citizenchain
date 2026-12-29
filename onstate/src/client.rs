@@ -1351,17 +1351,21 @@ pub mod indexer {
             }
         }
 
-        /// 扫描一个区块的事件,收集需要投影的公民/私权机构 CID(供 indexer 增量投影)。 / Scan the event of a block to collect the citizen/private authority CID that needs to be projected (for indexer incremental projection).
-        ///
-        /// `Identity` 事件的 `cid_number` = 目标公民;`PrivateEntity` 事件的 `cid_number` = / `cid_number` of `Identity` event = target citizen; `cid_number` of `PrivateEntity` event =
-        /// 目标机构。返回去重后的 (公民 CID, 私权机构 CID)。作用域过滤由投影层按 residence/CID 市码判定。 / Target institution. After returning to the weight (citizen CID, private authority CID). The scope filter is determined by the projection layer according to the residence/CID city code.
+        use onpsql::institution::registry_projection::EntityKind;
+
+        #[derive(Debug, Default, PartialEq, Eq)]
+        pub struct EntityEvents {
+            pub citizens: Vec<String>,
+            pub institutions: Vec<String>,
+            pub deregistered: Vec<(EntityKind, String)>,
+        }
+
+        /// 一次扫描收集常规投影及精确的注销目标，损坏事件必须阻止游标前移。
         pub fn collect_entity_projection_cids(
             events: &subxt::events::Events<PolkadotConfig>,
-        ) -> Result<(Vec<String>, Vec<String>), String> {
-            let mut citizen_cids = Vec::new();
-            let mut institution_cids = Vec::new();
+        ) -> Result<EntityEvents, String> {
+            let mut batch = EntityEvents::default();
             let mut decoded = 0u32;
-            // 从真实字节解码长度前缀；Subxt的零事件回退不能吞掉损坏前缀。 / Decode the length prefix from the real byte; the zero event return of Subxt cannot swallow the damaged prefix.
             let mut cursor = events.bytes();
             if !cursor.is_empty() {
                 codec::Compact::<u32>::decode(&mut cursor)
@@ -1372,27 +1376,50 @@ pub mod indexer {
                 decoded += 1;
                 let event = event_result.map_err(|e| format!("decode entity event failed: {e}"))?;
                 consumed += event.bytes().len();
-                let target = match event.pallet_name() {
-                    "Identity" => &mut citizen_cids,
-                    "PrivateEntity" => &mut institution_cids,
-                    _ => continue,
+                let pallet = event.pallet_name();
+                let kind = match (pallet, event.variant_name()) {
+                    ("Identity", "CidDeregistered") => Some(EntityKind::Citizen),
+                    ("PublicEntity", "InstitutionDeregistered") => Some(EntityKind::Public),
+                    ("PrivateEntity", "InstitutionDeregistered") => Some(EntityKind::Private),
+                    _ => None,
                 };
-                let fields = event
-                    .field_values()
-                    .map_err(|e| format!("decode entity fields failed: {e}"))?;
-                // 与实体无关的事件可以没有 CID；存在 CID 字段却不可解码必须阻止游标前移。 / Events that are not related to the entity can be without CID; if there is a CID field but cannot be decoded, the cursor must be prevented from moving forward.
-                if let Some(value) = fields.at("cid_number") {
-                    target.push(extract_cid_number(value).ok_or("invalid entity CID event field")?);
+                if kind.is_none() && !matches!(pallet, "Identity" | "PrivateEntity") {
+                    continue;
+                }
+                let fields = event.field_values().map_err(|e| format!("decode entity fields failed: {e}"))?;
+                let Some(value) = fields.at("cid_number") else {
+                    if kind.is_some() {
+                        return Err("missing deregistered CID event field".into());
+                    }
+                    continue;
+                };
+                let cid = extract_cid_number(value).ok_or("invalid entity CID event field")?;
+                if let Some(kind) = kind {
+                    use genesis::cid::{code, number::parse_cid_number_parts};
+                    let parts = parse_cid_number_parts(&cid).map_err(str::to_owned)?;
+                    if cid.trim() != cid || (kind == EntityKind::Citizen) != code::is_person_code(&parts.institution)
+                        || code::is_personal_code(&parts.institution)
+                    {
+                        return Err("invalid deregistered CID kind".into());
+                    }
+                    batch.deregistered.push((kind, cid.clone()));
+                }
+                match pallet {
+                    "Identity" => batch.citizens.push(cid),
+                    "PrivateEntity" => batch.institutions.push(cid),
+                    _ => {}
                 }
             }
             if decoded != events.len() || consumed != events.bytes().len() {
                 return Err("entity event count does not match encoded vector".into());
             }
-            citizen_cids.sort();
-            citizen_cids.dedup();
-            institution_cids.sort();
-            institution_cids.dedup();
-            Ok((citizen_cids, institution_cids))
+            batch.citizens.sort_unstable();
+            batch.citizens.dedup();
+            batch.institutions.sort_unstable();
+            batch.institutions.dedup();
+            batch.deregistered.sort_unstable();
+            batch.deregistered.dedup();
+            Ok(batch)
         }
 
         /// 数据库金额必须可无损表示；越界视为解析错误，禁止截断金额后推进进度。 / The amount of the database must be represented without loss; crossing the boundary is considered as an analysis error, and it is forbidden to advance the progress after cutting off the amount.

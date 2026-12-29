@@ -78,16 +78,18 @@ mod module {
     #[async_trait::async_trait]
     impl ModuleBusiness for Module {
         fn describe(&self) -> ModuleDescription {
-            modules::describe_module(
+            let mut description = modules::describe_module(
                 "legislation",
                 env!("CARGO_PKG_VERSION"),
                 "frontend/legislation_index.ts",
-                &["LegislationView", "DisplayScreen"],
+                &["LegislationView", "DisplayScreen", "LegislationWorkspace"],
                 self.routes(),
                 purposes(),
                 actions(),
                 declaration,
-            )
+            );
+            description.frontend_workspace = Some("LegislationWorkspace".into());
+            description
         }
         fn routes(&self) -> Vec<ModuleRoute> {
             vec![

@@ -70,6 +70,45 @@ pub(crate) fn deposit(l: &OffbankLedger, n: u128) {
     }
     l.finalize(head(1), head(0).hash, &events).unwrap();
 }
+
+#[test]
+#[ignore = "塔塔隔离 PostgreSQL 19"]
+fn deregistration_clears_local_book_and_is_idempotent() {
+    isolated(|store, l| {
+        let other = open(store, offbank(b"GZ018"));
+        deposit(&other, 200);
+        deposit(l, 100);
+        l.reserve_item(head(1), &user(), H256::repeat_byte(7), item(25))
+            .unwrap();
+        l.prepare_batch(head(1), 1, offbank::solvency::MIN_CAPITAL)
+            .unwrap()
+            .unwrap();
+        assert!(l.deregister(head(0), head(3), 7).is_err());
+        assert!(l.has_pending().unwrap());
+        let previous = l.retirement_head().unwrap();
+        l.deregister(previous, head(3), 7).unwrap();
+        l.deregister(previous, head(3), 7).unwrap();
+        l.reconcile(head(3), 0, 7, 0).unwrap();
+        l.pool
+            .with_client(|conn| {
+                let row = conn
+                    .query_one(
+                        "SELECT
+                EXISTS(SELECT FROM funds) OR EXISTS(SELECT FROM entries)
+                OR EXISTS(SELECT FROM holds) OR EXISTS(SELECT FROM settlements)
+                OR EXISTS(SELECT FROM requests) OR EXISTS(SELECT FROM challenges)
+                OR EXISTS(SELECT FROM mandates)",
+                        &[],
+                    )
+                    .map_err(sql)?;
+                assert!(!row.get::<_, bool>(0));
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(other.total(head(1)).unwrap(), 200);
+    });
+}
+
 // 真实 SCALE 交易和合成最终事件共用生产核验入口。只使用本轮隔离测试密钥。
 pub(crate) struct FinalBlock {
     pub body: Vec<sp_runtime::OpaqueExtrinsic>,
@@ -84,7 +123,7 @@ impl FinalBlock {
         let role = b"OFFBANK_OPERATOR".to_vec().try_into().unwrap();
         let main = AccountId32::new([9; 32]);
         let digest = offbank::batch_item::batch_signing_hash::<runtime::Runtime>(
-            l.genesis, &offbank, &role, &main, b.seq, &b.hash, &b.items,
+            l.genesis, &offbank, &role, &main, b.seq, &b.hash, &b.items, offbank::batch_item::debit_hash(&b.debits),
         );
         let tx = runtime::Transaction::build_signed_extrinsic_local(
             runtime::RuntimeCall::Offbank(offbank::Call::settle {
@@ -94,6 +133,8 @@ impl FinalBlock {
                 batch_seq: b.seq,
                 batch_hash: b.hash,
                 batch: b.items.clone().try_into().unwrap(),
+                debits: b.debits.clone(),
+                proofs: b.proofs.clone().try_into().unwrap(),
                 batch_signature: pair.sign(&digest).0.to_vec().try_into().unwrap(),
             }),
             l.genesis,
@@ -191,6 +232,7 @@ pub(crate) fn proof(fee: u128, withdraw_id: u64) -> offbank::Approval<u32> {
         expires_at: 5,
         signer: AccountId32::new([4; 32]),
         actor_role_code: b"SETTLE".to_vec().try_into().unwrap(),
+        debits: Default::default(),
         signature: vec![0; 64].try_into().unwrap(),
     }
 }
@@ -241,7 +283,9 @@ fn separate_offbanks_and_persistent_withdrawal() {
         l.freeze(head(1), &user(), Some(60), &proof(5, 1), &[2; 32])
             .unwrap();
         let restarted = open(store, l.offbank.clone());
-        assert_eq!(restarted.pending_proof(head(1),&user(),Some(60)).unwrap(),Some((0,proof(5,1).encode())));
+        let mut expected = proof(5,1);
+        expected.debits = vec![offbank::Debit { source: user(), amount: 60, fee: 5 }].try_into().unwrap();
+        assert_eq!(restarted.pending_proof(head(1),&user(),Some(60)).unwrap(),Some((0,expected.encode())));
         assert!(restarted.pending_proof(head(1),&user(),None).is_err());
         assert_eq!(restarted.balance(head(1), &user()).unwrap().available, 35);
         assert!(restarted
@@ -395,7 +439,7 @@ fn payment_replay_revocation_and_restart(){
         let before=l.balance(head(1),&user()).unwrap().available;
         assert_eq!(l.apply(head(1),&a,None,&"b".repeat(64),1,now).unwrap(),Some(b));
         assert_eq!(l.balance(head(1),&user()).unwrap().available,before);
-        l.cancel(head(1),&Cancellation{genesis_hash:a.genesis_hash,offbank_cid:a.offbank_cid.clone(),payer_account_id:a.payer_account_id,authorization_id:a.authorization_id,valid_until_ms:now+5000},now).unwrap();
+        l.observe_revocation(head(1),a.payer_account_id,a.authorization_id).unwrap();
         drop(l);
         let l=open(store,a.offbank_cid.clone().try_into().unwrap());
         assert!(l.apply(head(1),&a,None,&"c".repeat(64),1,now).is_err());
@@ -624,11 +668,8 @@ fn close_requires_revocation_and_restored_snapshot_replays_deletion() {
         let mut close = proof(0, 0);
         close.deposit_id = 0;
         assert!(l.freeze(head(1), &user(), None, &close, &[3;32]).is_err());
-        let cancel = Cancellation { genesis_hash: a.genesis_hash, offbank_cid: a.offbank_cid.clone(),
-            payer_account_id: a.payer_account_id, authorization_id: a.authorization_id,
-            valid_until_ms: now + 60000 };
-        l.cancel(head(1), &cancel, now).unwrap();
-        l.cancel(head(1), &cancel, now+1).unwrap();
+        l.observe_revocation(head(1),a.payer_account_id,a.authorization_id).unwrap();
+        l.observe_revocation(head(1),a.payer_account_id,a.authorization_id).unwrap();
         l.freeze(head(1), &user(), None, &close, &[3;32]).unwrap();
         // 仅在隔离库模拟恢复至销户事件前的逻辑快照，不接触运行节点的备份。
         let tables = ["checkpoints", "accounts", "entries", "holds", "mandates"];
@@ -693,7 +734,7 @@ fn single_payment_is_atomic_and_scope_checked() {
         let now=1800000000000;
         let mut p=OffbankPay{genesis_hash:l.genesis.0,offbank_cid:l.offbank.to_vec(),payer_account_id:user().into(),
             recipient_offbank_cid:l.offbank.to_vec(),recipient_account_id:other.clone().into(),amount:500,max_fee:100,
-            request_id:l.challenge(head(2),&user(),33,now).unwrap(),valid_until_ms:now+600000};
+            request_id:l.challenge(head(2),&user(),33,now).unwrap(),valid_until_ms:now+600000,registration_id:[0x55;32],expires_at_ms:now+86400000};
         assert!(l.pay(head(2),&p,1,now).is_err());
         p.request_id=l.challenge(head(2),&user(),35,now).unwrap();
         let mut wrong=p.clone();
@@ -753,7 +794,7 @@ fn internal_principal_never_leaves_offbank_and_fee_settles_once(){
         for _ in 0..3 {
             let p=qr_protocol::sign::mandate::OffbankPay{genesis_hash:l.genesis.0,offbank_cid:l.offbank.to_vec(),payer_account_id:user().into(),
                 recipient_offbank_cid:l.offbank.to_vec(),recipient_account_id:other.clone().into(),amount:500,max_fee:100,
-                request_id:l.challenge(head(2),&user(),35,now).unwrap(),valid_until_ms:now+600000};
+                request_id:l.challenge(head(2),&user(),35,now).unwrap(),valid_until_ms:now+600000,registration_id:[0x55;32],expires_at_ms:now+86400000};
             let receipt=l.pay(head(2),&p,1,now).unwrap();
             original=Some((p,receipt));
         }
@@ -762,6 +803,7 @@ fn internal_principal_never_leaves_offbank_and_fee_settles_once(){
         assert_eq!(batch.items.len(),1);
         assert_eq!(batch.items[0].amount,0);
         assert_eq!(batch.items[0].fee,fee);
+        assert_eq!(batch.debits.as_slice(),&[offbank::Debit { source: user(), amount: 0, fee }]);
         assert_eq!(batch.items[0].recipient_account_id, reserve_account(&l.offbank));
         assert_eq!(batch.items[0].recipient_subject,Recipient::Institution(l.offbank.clone()));
         assert!(batch.groups.is_empty());
@@ -772,20 +814,13 @@ fn internal_principal_never_leaves_offbank_and_fee_settles_once(){
         let restarted=open(store,l.offbank.clone());
         restarted.reconcile(head(3),2,1,2000-fee).unwrap();
         assert_eq!(restarted.balance(head(3),&other).unwrap().available,1500);
+        let debits = restarted.withdrawal_debits(head(3),&other,500,10).unwrap();
+        assert_eq!(debits.as_slice(),&[offbank::Debit { source: user(), amount: 500, fee: 10 }]);
         assert!(!restarted.has_pending().unwrap());
         let (p,receipt)=original.unwrap();
         assert_eq!(restarted.pay(head(3),&p,1,now).unwrap(),receipt);
     })
 }
-
-/// 在隔离库模拟收款行恢复到尚未收到清单的时点。
-pub(crate) fn restore_before_delivery(ledger:&OffbankLedger){
-    ledger.pool.with_client(|db|{
-        assert_eq!(db.execute("DELETE FROM requests WHERE request_state='staged'",&[]).map_err(sql)?,2);
-        Ok(())
-    }).unwrap();
-}
-
 
 #[test]
 #[ignore = "塔塔隔离 PostgreSQL 19"]
@@ -828,7 +863,7 @@ fn locked_requests_must_still_match_authorized_destinations() {
 
 #[test]
 #[ignore = "塔塔隔离 PostgreSQL 19"]
-fn revoked_terms_still_settle_only_existing_charges() {
+fn revoked_authorization_keeps_the_original_charge_without_settling_it() {
     isolated(|store, _| {
         let mut a = signed_terms();
         let l = open(store, a.offbank_cid.clone().try_into().unwrap());
@@ -841,32 +876,17 @@ fn revoked_terms_still_settle_only_existing_charges() {
             .apply(head(1), &a, Some(&[1]), &id, 1, now)
             .unwrap()
             .unwrap();
-        l.cancel(
-            head(1),
-            &Cancellation {
-                genesis_hash: a.genesis_hash,
-                offbank_cid: a.offbank_cid.clone(),
-                payer_account_id: a.payer_account_id,
-                authorization_id: a.authorization_id,
-                valid_until_ms: now + 5000,
-            },
-            now + 1,
-        )
-        .unwrap();
+        l.observe_revocation(head(1),a.payer_account_id,a.authorization_id).unwrap();
         assert!(
             l.apply(head(1), &a, None, &"d2".repeat(32), 1, now + 2)
                 .is_err()
         );
-        let batch = l.prepare_batch(head(1), 10, 100).unwrap().unwrap();
-        let block = FinalBlock::signed(&l, &batch);
-        l.submitted(head(1), 1, batch.hash, block.hash()).unwrap();
-        let after = 2000 - a.amount - fee(a.amount, 1).unwrap();
-        block.apply(&l, 2, totals(1, 1, after)).unwrap();
-        let mut expected = original;
-        expected.settlement = "settled".into();
+        assert!(l.prepare_ready_batch(head(1), 10, 100, false, |_| super::BatchCheck::Reject)
+            .unwrap().is_none());
+        assert!(l.prepare_batch(head(1), 10, 100).unwrap().is_none());
         assert_eq!(
             open(store, l.offbank.clone()).lookup(&a, &id).unwrap(),
-            Some(expected)
+            Some(original)
         );
     });
 }
@@ -892,8 +912,10 @@ fn failed_or_unknown_hash_never_releases_original_requests() {
             topics: vec![],
         };
         let mut empty = crate::Executions::new();
-        crate::check_pending(hash, &[], &[], &empty).unwrap();
-        crate::check_pending(hash, &block.body, &[failed], &empty).unwrap();
+        assert!(!crate::check_pending(hash, &[], &[], &empty).unwrap());
+        assert!(crate::check_pending(hash, &block.body, &[failed], &empty).unwrap());
+        l.record_failure(head(2), hash).unwrap();
+        assert!(l.failed_batch(head(1)).unwrap().is_none());
         l.finalize_checked(
             head(2),
             head(1).hash,
@@ -913,6 +935,12 @@ fn failed_or_unknown_hash_never_releases_original_requests() {
                 .submitted(head(2), batch.seq, batch.hash, H256::zero())
                 .is_err()
         );
+        let failure = recovered.failed_batch(head(2)).unwrap().unwrap();
+        assert_eq!(failure.transaction, hash);
+        recovered.requeue_failed(&failure).unwrap();
+        assert_eq!(recovered.pending_hash().unwrap(), None);
+        assert_eq!(recovered.total(head(2)).unwrap(), 100);
+        assert_eq!(recovered.prepare_batch(head(2), 10, 100).unwrap().unwrap().hash, batch.hash);
     });
 }
 
@@ -928,6 +956,7 @@ fn pq_hold_preserves_exact_approval_on_reopen() {
         deposit(l,100);
         let mut a = proof(5,1);
         a.signer = signer;
+        a.debits = l.withdrawal_debits(head(1),&user(),60,5).unwrap();
         let digest = offbank::batch_item::approval_hash::<runtime::Runtime>(
             l.genesis,1,&l.offbank,&user(),Some(60),&a);
         a.signature = SigningKey::sign_batch(&slot,&digest).unwrap().try_into().unwrap();

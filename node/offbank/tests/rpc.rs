@@ -46,12 +46,17 @@ fn approval_digest_is_bound_to_account_and_operation() {
     let mut modified = original;
     modified.expires_at += 1;
     assert_ne!(hash, sign(2, b"GZ018", Some(10), &modified));
+    modified.expires_at -= 1;
+    modified.debits = vec![offbank::Debit { source: user(), amount: 10, fee: 10 }].try_into().unwrap();
+    let sourced = sign(2,b"GZ018",Some(10),&modified);
+    modified.debits.get_mut(0).unwrap().source = AccountId32::new([19;32]);
+    assert_ne!(sourced,sign(2,b"GZ018",Some(10),&modified));
 }
 
 #[test]
 fn mandate_vectors_match_both_wallet_algorithms_and_reject_invalid_flag() {
     use qr_protocol::sign::{
-        signing_message, OP_SIGN_CITIZENPAY_AUTHORIZE, OP_SIGN_CITIZENPAY_CANCEL,
+        signing_message, OP_SIGN_CITIZENPAY_AUTHORIZE,
     };
     use sp_core::{sr25519, Pair};
     let doc: serde_json::Value =
@@ -83,7 +88,6 @@ fn mandate_vectors_match_both_wallet_algorithms_and_reject_invalid_flag() {
     {
         let tag = match row["op_tag"].as_str().unwrap() {
             "0x27" => OP_SIGN_CITIZENPAY_AUTHORIZE,
-            "0x28" => OP_SIGN_CITIZENPAY_CANCEL,
             "0x29" => qr_protocol::sign::OP_SIGN_OFFBANK_PAY,
             _ => continue,
         };
@@ -91,14 +95,14 @@ fn mandate_vectors_match_both_wallet_algorithms_and_reject_invalid_flag() {
         let mut changed = bytes.clone();
         let digest = if tag == OP_SIGN_CITIZENPAY_AUTHORIZE {
             let a = Authorization::parse(&bytes).unwrap();
-            let pos = bytes.len() - 9;
+            let pos = bytes.len() - 66;
             changed[pos] = 2;
             assert!(Authorization::parse(&changed).is_err());
             changed[pos] = u8::from(!a.immediate);
             assert_ne!(Authorization::parse(&changed).unwrap().immediate,a.immediate);
             assert!(Authorization::parse(&[bytes.clone(), vec![1]].concat()).is_err());
             a.digest()
-        } else if tag == qr_protocol::sign::OP_SIGN_OFFBANK_PAY {
+        } else {
             use qr_protocol::sign::mandate::OffbankPay;
             let mut pay = OffbankPay::parse(&bytes).unwrap();
             assert_eq!(pay.offbank_cid != pay.recipient_offbank_cid, row["name"] == "cross_offbank");
@@ -112,9 +116,6 @@ fn mandate_vectors_match_both_wallet_algorithms_and_reject_invalid_flag() {
             assert!(!pay.valid());
             changed[bytes.len() - 41] ^= 1;
             result
-        } else {
-            changed[0] ^= 1;
-            Cancellation::parse(&bytes).unwrap().digest()
         };
         assert_eq!(hex::encode(digest), row["message_hex"]);
         let signature = pair.sign(&digest);
@@ -143,7 +144,7 @@ fn mandate_vectors_match_both_wallet_algorithms_and_reject_invalid_flag() {
         }
         seen += 1;
     }
-    assert_eq!(seen, 6);
+    assert_eq!(seen, 5);
 }
 
 #[test]
@@ -285,10 +286,10 @@ fn signed_payment_over_https_and_cancel() {
             let paid=l.apply(head(1),&a,sig,id,1,now).unwrap().unwrap();
             assert_eq!(l.lookup(&a,id).unwrap(),Some(paid));
         }
-        let cancel=Cancellation{genesis_hash:a.genesis_hash,offbank_cid:a.offbank_cid.clone(),payer_account_id:a.payer_account_id,authorization_id:a.authorization_id,valid_until_ms:now+60000};
-        assert!(sr25519::Pair::verify(&signer.sign(&cancel.digest()),cancel.digest(),&signer.public()));
-        l.cancel(head(1),&cancel,now).unwrap();
-        assert!(l.apply(head(1),&a,None,&"c".repeat(64),1,now).is_err());
+        l.finalize(head(2),head(1).hash,&[Event::AuthorizationRevoked {
+            offbank_cid:l.offbank.clone(),user:wallet,authorization_id:a.authorization_id,
+        }]).unwrap();
+        assert!(l.apply(head(2),&a,None,&"c".repeat(64),1,now).is_err());
     });
 }
 
@@ -353,10 +354,10 @@ fn funds_rpc_golden_list_and_error_codes() {
     let methods:Vec<_>=source.lines().filter_map(|l|l.trim().strip_prefix("#[method(name = \""))
         .filter_map(|l|l.split('"').next()).collect();
     assert_eq!(methods,["queryBalance","queryFeeRate","queryAccount","challenge","prepareWithdraw",
-        "prepareClose","pay","authorize","cancel","charge","receipt"]);
+        "prepareClose","pay","authorize","reauthorize","charge","receipt"]);
     for (message,code) in [("余额不足",-32021),("首笔余额不足",-32022),("付款请求号冲突",-32028),
         ("本行已有未决确认",-32029),("正在销户",-32030),("费用超过授权",-32033),
-        ("原请求待核对",-32035),("跨行暂不可用",-32036)] {
+        ("原请求待核对",-32035),("跨行暂不可用",-32036),("跨行未入账，款项已解冻",-32037)] {
         assert_eq!(rejected(message.into()).code(),code);
     }
 }
@@ -437,7 +438,9 @@ fn cross_offbank_round_trip(use_pq: bool){
         pay.recipient_account_id=user().into();
         pay.max_fee=100;
         pay.valid_until_ms=now+600000;
+        pay.expires_at_ms=pay.valid_until_ms+86_400_000;
         let mut cost=0;
+        let mut received=0;
         for amount in [300,500] {
             pay.amount=amount;
             pay.request_id=source.challenge(head(1),&user(),35,now).unwrap();
@@ -445,8 +448,33 @@ fn cross_offbank_round_trip(use_pq: bool){
                 assert_eq!(source.transfer(head(1),&pay,&[7;64],1,now,Some(target.offbank.clone())).unwrap_err(),"原请求待核对");
             }
             cost+=amount+crate::ledger::fee(amount,1).unwrap();
-            assert_eq!(source.balance(head(1),&user()).unwrap().frozen,cost);
+            assert_eq!(source.balance(head(1),&user()).unwrap().frozen,amount+crate::ledger::fee(amount,1).unwrap());
+            let id=hex::encode(pay.request_id);
+            let (bank, notice)=source.payment_notice(Some(&id),now).unwrap().unwrap();
+            assert_eq!(bank,target.offbank);
+            let result=exchange_fixture("/offbank/payment",json!(&notice),|body|{
+                let incoming:crate::ledger::PaymentNotice=serde_json::from_value(body).unwrap();
+                target.accept_payment(head(1),&source.offbank,&pay,&incoming,now,0).unwrap();
+                json!({"state":"received","noticeHash":wire(incoming.hash())})
+            });
+            assert_eq!(result["noticeHash"],wire(notice.hash()));
+            assert!(target.payment_received(&source.offbank,&pay,&notice).unwrap());
+            assert!(target.accept_payment(head(1),&source.offbank,&pay,&notice,pay.valid_until_ms+1,0).is_ok());
+            let mut changed = notice.clone();
+            changed.fee = "99".into();
+            assert!(target.payment_received(&source.offbank,&pay,&changed).is_err());
+            received+=amount;
+            assert_eq!(target.balance(head(1),&user()).unwrap().available,received);
+            assert_eq!(source.acknowledge_payment(&notice,&pay,now).unwrap().settlement,"pending");
+            assert_eq!(source.acknowledge_payment(&notice,&pay,now).unwrap().settlement,"pending");
+            let receipt = source.read(head(1), &crate::ledger::Reader::Wallet(pay.payer_account_id),
+                crate::ledger::Query::Payment { request_id: id }).unwrap();
+            assert_eq!(receipt["recipientCredited"],true);
+            assert_eq!(source.balance(head(1),&user()).unwrap().frozen,0);
         }
+        assert_eq!(source.balance(head(1),&user()).unwrap().available,5000-cost);
+        target.reconcile(head(1),1,0,0).unwrap();
+        assert_eq!(source.pending_hash().unwrap(), None);
         let batch=source.prepare_batch(head(1),1, offbank::solvency::MIN_CAPITAL).unwrap().unwrap();
         assert_eq!(batch.items.len(),1);
         assert_eq!(batch.items[0].amount,800);
@@ -464,7 +492,7 @@ fn cross_offbank_round_trip(use_pq: bool){
         let slot = std::sync::RwLock::new(Some(key));
         let main=AccountId32::new([9;32]);
         let digest=offbank::batch_item::batch_signing_hash::<runtime::Runtime>(source.genesis,&source.offbank,
-            &role,&main,batch.seq,&batch.hash,&batch.items);
+            &role,&main,batch.seq,&batch.hash,&batch.items,offbank::batch_item::debit_hash(&batch.debits));
         let signature=SigningKey::sign_batch(&slot,&digest).unwrap();
         let delivery=batch.delivery(&source,&target.offbank,&role,&main,&signer,&signature).unwrap();
         // 同一份跨行分配由另一种岗位账户签署也能被正确识别，不依赖本行密钥类型。
@@ -491,7 +519,7 @@ fn cross_offbank_round_trip(use_pq: bool){
             json!({"batchSeq":"1","batchHash":packet.batch_hash,"state":target.stage(head(1),&packet).unwrap()})
         });
         assert_eq!(result["state"],"staged");
-        assert_eq!(target.balance(head(1),&user()).unwrap().available,0);
+        assert_eq!(target.balance(head(1),&user()).unwrap().available,800);
         assert_eq!(target.stage(head(1),&delivery).unwrap(),"staged");
         let mut conflict=delivery.clone();
         conflict.batch_hash=wire([42;32]);
@@ -510,7 +538,7 @@ fn cross_offbank_round_trip(use_pq: bool){
         let call=runtime::RuntimeCall::Offbank(offbank::Call::settle{
                 actor_cid_number:source.offbank.clone(),actor_role_code:role,
                 institution_account_id:main,batch_seq:1,batch_hash:batch.hash,
-                batch:batch.items.clone().try_into().unwrap(),batch_signature:signature.to_vec().try_into().unwrap()
+                batch:batch.items.clone().try_into().unwrap(),debits:batch.debits.clone(),proofs:batch.proofs.clone().try_into().unwrap(),batch_signature:signature.to_vec().try_into().unwrap()
             });
         let tx=SigningKey::with_key(&slot, |key| Ok(match key {
             SigningKey::Sr(pair)=> runtime::Transaction::build_signed_extrinsic_local(call,source.genesis,0,pair),
@@ -529,11 +557,8 @@ fn cross_offbank_round_trip(use_pq: bool){
         assert!(target.finalize(head(2),head(1).hash,&[settled(H256::zero())]).is_err());
         assert_eq!(target.head().unwrap(),head(1));
         block.apply(&source,2,totals(1,1,5000-cost)).unwrap();
-        restore_before_delivery(&target);
-        assert!(block.apply(&target,2,totals(1,0,800)).is_err());
         assert_eq!(target.head().unwrap(),head(1));
-        assert!(target.staged(&source.offbank,1,batch.hash).unwrap().is_none());
-        assert_eq!(target.balance(head(1),&user()).unwrap().available,0);
+        assert_eq!(target.balance(head(1),&user()).unwrap().available,800);
         let query=Lookup{genesis_hash:wire(source.genesis),payer_offbank:offbank_text(&source.offbank).unwrap(),
             recipient_offbank:offbank_text(&target.offbank).unwrap(),batch_seq:"1".into(),batch_hash:wire(batch.hash)};
         let recovered=exchange_fixture("/offbank/batch/lookup",json!(query),|body|{
@@ -551,6 +576,152 @@ fn cross_offbank_round_trip(use_pq: bool){
         assert_eq!(source.transfer(head(2),&pay,&[7;64],1,now,Some(target.offbank.clone())).unwrap().settlement,"settled");
         source.reconcile(head(2),1,1,5000-cost).unwrap();
         target.reconcile(head(2),1,0,800).unwrap();
+    });
+}
+
+#[test]
+#[ignore = "塔塔隔离 PostgreSQL 19"]
+fn incoming_credit_can_pay_again_before_chain_finality() {
+    use crate::ledger::{Event, offbank_text};
+    use onapp_offbank::operations::settlement::wire;
+    use codec::Encode;
+
+    isolated(|store, _| {
+        let fixtures: Value = serde_json::from_str(include_str!("../../../runtime/genesis/gold/domain.json")).unwrap();
+        let mut pay = qr_protocol::sign::mandate::OffbankPay::parse(&hex::decode(
+            fixtures["payment_vectors"][0]["scale_payload_hex"].as_str().unwrap()
+        ).unwrap()).unwrap();
+        let source = open(store,pay.offbank_cid.clone().try_into().unwrap());
+        let target = open(store,pay.recipient_offbank_cid.clone().try_into().unwrap());
+        let merchant = AccountId32::new([32;32]);
+        deposit(&target,0);
+        target.finalize(head(2),head(1).hash,&[Event::Opened {
+            user:merchant.clone(),offbank_cid:target.offbank.clone(),
+        }]).unwrap();
+        let now = 1_800_000_000_000;
+        pay.genesis_hash = target.genesis.0;
+        pay.payer_account_id = user().into();
+        pay.recipient_account_id = user().into();
+        pay.amount = 800;
+        pay.max_fee = 100;
+        pay.valid_until_ms = now + 600_000;
+        pay.expires_at_ms = pay.valid_until_ms + 86_400_000;
+        let notice = crate::ledger::PaymentNotice {
+            payer_offbank: offbank_text(&source.offbank).unwrap(),
+            request_id: hex::encode(pay.request_id), mandate: false,
+            payload: wire(pay.encode()), signature: wire([7;64]), fee: "1".into(),
+        };
+        target.accept_payment(head(2),&source.offbank,&pay,&notice,now,0).unwrap();
+        pay.offbank_cid = target.offbank.to_vec();
+        pay.recipient_account_id = merchant.clone().into();
+        pay.amount = 300;
+        pay.request_id = target.challenge(head(2),&user(),35,now).unwrap();
+        assert_eq!(target.pay(head(2),&pay,1,now).unwrap().settlement,"internal");
+        assert_eq!(target.balance(head(2),&merchant).unwrap().available,300);
+        target.reconcile(head(2),2,0,0).unwrap();
+        assert!(target.deregister(head(2),head(3),0).is_err());
+        assert_eq!(target.balance(head(2),&merchant).unwrap().available,300);
+    });
+}
+
+#[test]
+#[ignore = "塔塔隔离 PostgreSQL 19"]
+fn cross_mandate_credits_once_and_checks_the_signed_cap_on_both_banks() {
+    use crate::Event;
+    use crate::ledger::Reader;
+    use codec::Encode;
+
+    isolated(|store, _| {
+        let fixtures: Value = serde_json::from_str(
+            include_str!("../../../runtime/genesis/gold/domain.json")).unwrap();
+        let vector = qr_protocol::sign::mandate::OffbankPay::parse(&hex::decode(
+            fixtures["payment_vectors"][0]["scale_payload_hex"].as_str().unwrap()).unwrap()).unwrap();
+        let source = open(store, vector.offbank_cid.try_into().unwrap());
+        let target = open(store, vector.recipient_offbank_cid.try_into().unwrap());
+        deposit(&source, 2000);
+        deposit(&target, 0);
+        let recipient = AccountId32::new([32; 32]);
+        target.finalize(head(2), head(1).hash, &[Event::Opened {
+            user: recipient.clone(), offbank_cid: target.offbank.clone(),
+        }]).unwrap();
+        let now = 1_800_000_000_000;
+        let mut grant = signed_terms();
+        grant.offbank_cid = source.offbank.to_vec();
+        grant.recipient_offbank_cid = target.offbank.to_vec();
+        grant.recipient_subject = (1, b"CN295-CTZN2-562181171-2026".to_vec());
+        grant.recipient_account_id = recipient.clone().into();
+        grant.amount = 500;
+        grant.max_fee = 10;
+        grant.total_limit = 510;
+        grant.authorization_id = source.challenge(head(1), &user(), 33, now).unwrap();
+        grant.valid_until_ms = now + 600_000;
+        let request = "ab".repeat(32);
+        assert!(source.apply(head(1), &grant, Some(&[7;64]), &request, 1, now).unwrap().is_none());
+        let (_, notice) = source.payment_notice(Some(&request), now).unwrap().unwrap();
+        let (pay, digest) = notice.payment().unwrap();
+        assert_eq!(digest, grant.digest());
+        assert_eq!(notice.payload, wire(grant.encode()));
+        target.accept_payment(head(2), &source.offbank, &pay, &notice, now, 0).unwrap();
+        target.accept_payment(head(2), &source.offbank, &pay, &notice, now, 0).unwrap();
+        assert_eq!(target.balance(head(2), &recipient).unwrap().available, 500);
+        assert_eq!(source.acknowledge_payment(&notice, &pay, now).unwrap().settlement, "pending");
+        assert_eq!(source.read(head(1),&Reader::Wallet(user().into()),Query::Payment {
+            request_id:request.clone(),
+        }).unwrap()["requestId"], request);
+
+        let mut over = notice.clone();
+        over.request_id = "cd".repeat(32);
+        let (pay, _) = over.payment().unwrap();
+        assert!(target.accept_payment(head(2), &source.offbank, &pay, &over, now, 0).is_err());
+        assert!(source.apply(head(1), &grant, None, &over.request_id, 1, now).is_err());
+        assert_eq!(target.balance(head(2), &recipient).unwrap().available, 500);
+        assert!(source.prepare_ready_batch(head(1),10,offbank::solvency::MIN_CAPITAL,
+            false, |_| crate::ledger::BatchCheck::Reject).unwrap().is_none());
+        let (mut replacement, _) = notice.payment().unwrap();
+        replacement.valid_until_ms = now + 60_000;
+        replacement.expires_at_ms = now + 3_600_000;
+        let mut wrong = replacement.clone();
+        wrong.amount += 1;
+        assert!(source.reauthorize(head(1), &wrong, &[8;64]).is_err());
+        source.reauthorize(head(1), &replacement, &[8;64]).unwrap();
+        let batch = source.prepare_batch(head(1), 10, offbank::solvency::MIN_CAPITAL)
+            .unwrap().unwrap();
+        assert_eq!(batch.proofs.len(), 1);
+        assert!(!batch.proofs[0].mandate);
+        assert_eq!(batch.proofs[0].payload.as_slice(), replacement.encode());
+        assert_eq!(target.balance(head(2), &recipient).unwrap().available, 500);
+    });
+}
+
+#[test]
+#[ignore = "塔塔隔离 PostgreSQL 19"]
+fn durable_refusal_releases_only_the_original_reservation() {
+    isolated(|store, _| {
+        let data: Value = serde_json::from_str(
+            include_str!("../../../runtime/genesis/gold/domain.json")).unwrap();
+        let mut pay = qr_protocol::sign::mandate::OffbankPay::parse(&hex::decode(
+            data["payment_vectors"][0]["scale_payload_hex"].as_str().unwrap()).unwrap()).unwrap();
+        let source = open(store, pay.offbank_cid.clone().try_into().unwrap());
+        let target = open(store, pay.recipient_offbank_cid.clone().try_into().unwrap());
+        deposit(&source, 2000);
+        deposit(&target, 0);
+        let now = 1_800_000_000_000;
+        pay.genesis_hash = source.genesis.0;
+        pay.payer_account_id = user().into();
+        pay.recipient_account_id = user().into();
+        pay.valid_until_ms = now + 60_000;
+        pay.expires_at_ms = now + 120_000;
+        pay.request_id = source.challenge(head(1), &user(), 35, now).unwrap();
+        assert!(source.transfer(head(1),&pay,&[7;64],1,now,Some(target.offbank.clone())).is_err());
+        let (_, notice) = source.payment_notice(None, now).unwrap().unwrap();
+        assert!(target.refuse_payment(&source.offbank, &pay, &notice).unwrap());
+        assert!(target.refuse_payment(&source.offbank, &pay, &notice).unwrap());
+        assert!(target.accept_payment(head(1), &source.offbank, &pay, &notice, now, 0).is_err());
+        source.release_payment(&notice, &pay).unwrap();
+        source.release_payment(&notice, &pay).unwrap();
+        assert!(source.acknowledge_payment(&notice, &pay, now).is_err());
+        assert_eq!(source.balance(head(1), &user()).unwrap().available, 2000);
+        assert_eq!(target.balance(head(1), &user()).unwrap().available, 0);
     });
 }
 

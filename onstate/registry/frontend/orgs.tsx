@@ -1,3 +1,4 @@
+import { OperationModal } from '@citizenchain/onstate-platform/controls/modalStack';
 // 注册局机构工作台，负责登记、详情、治理和机构资料。
 import React from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
@@ -9,7 +10,7 @@ import { CitizenSignatureModal } from '@citizenchain/onstate-platform/qr/Citizen
 import { IdentityCidInput } from '@citizenchain/onstate-platform/controls/IdentityCidInput';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import { useEffect, useRef, useState, useMemo, useCallback, type ReactNode } from 'react';
-import { Alert, Button, Descriptions, Form, Input, InputNumber, Modal, Select, Space, Spin, Typography, AutoComplete, Col, Row, Card, Tag, Table, Popconfirm, Upload } from 'antd';
+import { Alert, Button, Descriptions, Form, Input, InputNumber, Select, Space, Spin, Typography, AutoComplete, Col, Row, Card, Tag, Table, Upload } from 'antd';
 import { notice, normalizeNoticeText } from '@citizenchain/onstate-platform/controls/notice';
 import { AccountList } from '@citizenchain/onstate-platform/accounts/AccountList';
 import { InstitutionAccounts, InstitutionCitizenPay, InstitutionFundsPanel } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
@@ -516,7 +517,8 @@ export function lookupRegistrationPerson(
 export function InstitutionConfigurationPanel({ auth, cidNumber, canWrite }: {
   auth: AdminAuth; cidNumber: string; canWrite: boolean;
 }) {
-  return <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite} layout="governance" />;
+  return <InstitutionFundsPanel auth={auth} cidNumber={cidNumber} canWrite={canWrite} layout="governance"
+    workbenchActions={auth.institutionCidNumber === cidNumber && <InstitutionCitizenPay auth={auth} transfer />} />;
 }
 
 // 提供机构登记共用表单，处理名称、属主及法定代表人输入。 / Provide the shared form for institutional registration, and process the input of the name, owner and legal representative.
@@ -1410,7 +1412,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
   const instDisabled = visibleInstChoices.length === 1;
   return (
     <>
-    <Modal
+    <OperationModal
       title={
         <div style={{ textAlign: 'center', width: '100%' }}>
           {isPrivate && privateType ? `新增${PRIVATE_TYPE_LABEL[privateType]}` : locks.modalTitle}
@@ -1418,19 +1420,15 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
       }
       open={open}
       onCancel={onCancel}
-      footer={[
-        <Button key="cancel" onClick={onCancel}>
-          取消
-        </Button>,
-        <Button
+      action={<Button
           key="submit"
           type="primary"
           loading={submitting}
           onClick={() => form.submit()}
         >
           确认登记
-        </Button>,
-      ]}
+        </Button>}
+        busy={submitting}
       width={960}
       destroyOnHidden
     >
@@ -1691,7 +1689,7 @@ export const CreateInstitutionForm: React.FC<CreateInstitutionFormProps> = ({
           </section>;
         })}
       </Form>
-    </Modal>
+    </OperationModal>
     {approvalRequest && <CitizenSignatureModal open title={approvalRequest.role + '登记确认'} qrValue={approvalRequest.wire}
       onCancel={() => setApprovalRequest(undefined)} scannerLoading={generatingApproval} onDetected={acceptApproval} />}
     {chainSignModal}
@@ -2213,18 +2211,19 @@ export function InstitutionInfoTable({ detail, parentName, showParent = false }:
   const creator = creatorName && creatorRole ? `${creatorName}（${creatorRole}）` : creatorName || creatorRole;
   const status = inst.status === 'ACTIVE' ? '正常' : inst.status === 'REVOKED' ? '已注销' : '-';
   const fields: [string, React.ReactNode][] = [
-    ['身份CID号', informationValue(inst.cidNumber, true)],
-    ['主体状态', <Tag style={{ height: 20, lineHeight: '18px', margin: 0 }} color={inst.status === 'ACTIVE' ? 'green' : 'red'}>{status}</Tag>],
     ['机构全称', informationValue(inst.fullName)],
     ['机构简称', informationValue(inst.shortName)],
-    ['机构类型', informationValue(institutionLabels[inst.institutionCode] || inst.institutionCode)],
-    ['创建时间', informationValue(inst.createdAt ? new Date(inst.createdAt).toLocaleString('zh-CN') : undefined)],
-    ['行政区', informationValue([inst.provinceName, inst.cityName, inst.townName].filter(Boolean).join('／'))],
-    ['盈利属性', informationValue(inst.p1 === '0' ? '非盈利' : inst.p1 === '1' ? '盈利' : undefined)],
+    ['机构码', informationValue([institutionLabels[inst.institutionCode], inst.institutionCode].filter(Boolean).join(' · '))],
     ['中文全称', informationValue(inst.fullNameZh)],
     ['中文简称', informationValue(inst.shortNameZh)],
+    ['机构类别', informationValue(inst.category === 'GOV_INSTITUTION' ? '公权机构' : inst.category === 'PRIVATE_INSTITUTION' ? '私权机构' : undefined)],
     ['英文全称', informationValue(inst.fullNameEn)],
     ['英文简称', informationValue(inst.shortNameEn)],
+    ['主体状态', <Tag color={inst.status === 'ACTIVE' ? 'green' : 'red'}>{status}</Tag>],
+    ['身份CID号', informationValue(inst.cidNumber, true)],
+    ['盈利属性', informationValue(inst.p1 === '0' ? '非盈利' : inst.p1 === '1' ? '盈利' : undefined)],
+    ['辖区', informationValue([inst.provinceName, inst.cityName, inst.townName].filter(Boolean).join(' / '))],
+    ['创建时间', informationValue(inst.createdAt ? new Date(inst.createdAt).toLocaleString('zh-CN') : undefined)],
     ['创建用户', informationValue(creator)],
   ];
   if (inst.educationType) fields.push(['教育分类', informationValue(EDUCATION_TYPE_LABEL[inst.educationType] || inst.educationType)]);
@@ -2266,8 +2265,8 @@ function InstitutionNamesEditor({ auth, institution, structuredTradeName, onRelo
   };
   return <>
     <Button onClick={() => setNames(registrationNames.map(([field]) => institution[field] ?? ''))}>修改名称</Button>
-    <Modal title="修改机构名称" open={!!names} onCancel={() => setNames(undefined)} onOk={() => void submit()}
-      confirmLoading={busy} maskClosable={!busy} closable={!busy} cancelButtonProps={{disabled: busy}}
+    <OperationModal title="修改机构名称" open={!!names} onCancel={() => setNames(undefined)} onOk={() => void submit()}
+      confirmLoading={busy}
       okText="签名提交" okButtonProps={{ disabled: !names || names.some(name => !name.trim()) }}>
       <Space direction="vertical" style={{ width: '100%' }}>
         {registrationNames.map(([field, label], index) => <label key={field}>{label}
@@ -2275,7 +2274,7 @@ function InstitutionNamesEditor({ auth, institution, structuredTradeName, onRelo
             onChange={event => setNames(old => old?.map((name, item) => item === index ? event.target.value : name))}/>
         </label>)}
       </Space>
-    </Modal>
+    </OperationModal>
     {chainSignModal}
   </>;
 }
@@ -2402,6 +2401,7 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
     }
   };
 
+  const [clearingParent, setClearingParent] = useState(false);
   const titleText = inst.fullName || '(未设置全称)';
   const rightExtra = canWrite && requiresParent ? (
     !editing ? (
@@ -2425,15 +2425,23 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
 
   const governanceWritable = canWrite && registryGovernanceWritable(auth);
   const institutionInfoSection = (
-    <DirectoryCard title="本机构信息" actions={<Space>{rightExtra}
+    <DirectoryCard title="机构管理" actions={<Space>{rightExtra}
       {canWrite && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={onReload}/>}
-      {canWrite && !requiresParent && inst.parentCidNumber && <Button onClick={() => {
-        Modal.confirm({title:'清除所属法人', onOk: async () => {
-          try { await updateInstitution(auth, inst.cidNumber, { clearParent: true }); onReload(); }
-          catch (error) { notice.error(error, '清除所属法人失败'); }
-        }});
-      }}>清除所属法人</Button>}
+      {canWrite && !requiresParent && inst.parentCidNumber && <Button onClick={() => setClearingParent(true)}>清除所属法人</Button>}
     </Space>}>
+      <OperationModal open={clearingParent} title="清除所属法人" dismissible confirmLoading={savingInfo}
+        onCancel={() => setClearingParent(false)} okButtonProps={{ danger: true }}
+        onOk={async () => {
+          setSavingInfo(true);
+          try {
+            await updateInstitution(auth, inst.cidNumber, { clearParent: true });
+            setClearingParent(false);
+            onReload();
+          } catch (error) { notice.error(error, '清除所属法人失败'); }
+          finally { setSavingInfo(false); }
+        }}>
+        <p>{titleText}</p>
+      </OperationModal>
       <InstitutionInfoTable detail={detail} parentName={selectedParent?.fullName} showParent={requiresParent} />
       {needsCompletion && canWrite && !editing && <Alert type="warning" showIcon message="请完善所属法人" style={{ marginTop: 12 }} />}
       {editing && <Form<InfoFormValues> form={form} layout="vertical" onFinish={onSaveInfo}
@@ -2497,13 +2505,13 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
           </Tag>
         }
         items={[
-          { key: 'info', label: '机构信息', content: institutionInfoSection },
-          ...(governanceWritable
+          { key: 'info', label: '机构管理', content: institutionInfoSection },
+          ...(governanceWritable || (auth.institutionCidNumber === inst.cidNumber && auth.roleCodes.includes('ACCOUNT_ADMINISTRATOR'))
             ? [{ key: 'governance', label: '机构治理', content: governanceSection }]
             : []),
           {key:'roles',label:'岗位管理',content:<RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
           {key:'assignments',label:'任职管理',content:<RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
-          { key: 'accounts', label: '账户列表', badge: accounts.length, content: <InstitutionAccounts auth={auth}
+          { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}
             cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={onReload} /> },
           { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },
           {
@@ -2625,7 +2633,7 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
     title={institution.fullName ?? institution.shortName ?? institution.cidNumber}
     subtitle={<IdentityCidText value={institution.cidNumber} />}
     items={[
-      { key: 'info', label: '机构信息', content: <DirectoryCard title="本机构信息">
+      { key: 'info', label: '机构管理', content: <DirectoryCard title="机构管理">
         <InstitutionInfoTable detail={{ institution }} />
         {institution.registrarName && <Typography.Text>注册局：{institution.registrarName}</Typography.Text>}
         {chainDetail && <section aria-label="法定代表人" style={{ marginTop: 24 }}>
@@ -2654,7 +2662,7 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
               { title: '状态', render: (_, row) => row.effective ? '有效' : row.active ? '未生效或已到期' : '已结束' },
             ]} />
         </Card> },
-        { key: 'accounts', label: '账户列表', content: <AccountList accounts={chainDetail.accounts}
+        { key: 'accounts', label: '账户管理', content: <AccountList title="账户管理" accounts={chainDetail.accounts}
           loading={false} canDelete={false} /> },
       ] : []),
     ]}
@@ -2683,7 +2691,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
       && !(auth.institutionCode === 'FRG' && inst.institutionCode === 'CREG');
 
     const institutionInfoSection = (
-      <DirectoryCard title="本机构信息"
+      <DirectoryCard title="机构管理"
         actions={(canWrite || canWriteGovernance) && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={load}/>}
       >
         <InstitutionInfoTable detail={detail} />
@@ -2704,8 +2712,8 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
             </Tag>
           }
           items={[
-            { key: 'info', label: '机构信息', content: institutionInfoSection },
-            ...(governanceWritable
+            { key: 'info', label: '机构管理', content: institutionInfoSection },
+            ...(governanceWritable || (auth.institutionCidNumber === inst.cidNumber && auth.roleCodes.includes('ACCOUNT_ADMINISTRATOR'))
               ? [{
                   key: 'governance',
                   label: '机构治理',
@@ -2720,7 +2728,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
               : []),
             {key:'roles',label:'岗位管理',content:<RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
             {key:'assignments',label:'任职管理',content:<RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance>},
-            { key: 'accounts', label: '账户列表', badge: accounts.length, content: <InstitutionAccounts auth={auth}
+            { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}
               cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={load} /> },
             { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },
             {
@@ -4065,14 +4073,14 @@ function GovernmentResidencePanel({ onDraft }: { onDraft: (draft: GovernanceDraf
     };
     return <>
         <Button onClick={() => setOpen(true)}>核验居住年限</Button>
-        <Modal title="核验任职所需居住年限" open={open} onCancel={() => setOpen(false)} onOk={confirm}
+        <OperationModal title="核验任职所需居住年限" open={open} onCancel={() => setOpen(false)} onOk={confirm}
             okText="核对核验" cancelText="取消" zIndex={CID_MODAL_Z_INDEX.business}>
             <Space direction="vertical" style={{ width: '100%' }}>
                 <IdentityCidInput aria-label="核验人员CID" value={person} onChange={e => setPerson(e.target.value)}/>
                 <Input aria-label="居住省份代码" placeholder="省份代码，境内累计年限留空" value={province} onChange={e => setProvince(e.target.value)} maxLength={2}/>
                 <InputNumber aria-label="已完成居住年限" placeholder="已完成年数，0 为撤回" min={0} max={125} precision={0} value={years} onChange={setYears}/>
             </Space>
-        </Modal>
+        </OperationModal>
     </>;
 }
 
@@ -4192,6 +4200,8 @@ export const DocsLibrary: React.FC<DocsLibraryProps> = ({
   cidNumber,
   canWrite,
 }) => {
+  const [deleting, setDeleting] = useState<InstitutionDocument>();
+  const [deletingBusy, setDeletingBusy] = useState(false);
   const [docs, setDocs] = useState<InstitutionDocument[]>([]);
   const [loading, setLoading] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -4235,14 +4245,16 @@ export const DocsLibrary: React.FC<DocsLibraryProps> = ({
   };
 
   const onDelete = async (doc: InstitutionDocument) => {
+    setDeletingBusy(true);
     try {
       // 删除资料属本地写(Passkey 档):deleteDocument 内部只带 passkey 断言提交,不走冷签。 / Deleting data is locally written (Passkey file): deleteDocument is only submitted with passkey assertions, and there is no cold signature.
       await deleteDocument(auth, cidNumber, doc.id);
       notice.success('文件已删除');
+      setDeleting(undefined);
       load();
     } catch (err) {
       notice.error(err, '');
-    }
+    } finally { setDeletingBusy(false); }
   };
 
   return (
@@ -4309,21 +4321,17 @@ export const DocsLibrary: React.FC<DocsLibraryProps> = ({
                   onClick={() => onDownload(row)}
                 />
                 {canWrite && !row.filePath.startsWith('registry-db:trade-name:') && (
-                  <Popconfirm
-                    title={`确认删除 "${row.fileName}"?`}
-                    onConfirm={() => onDelete(row)}
-                    okText="删除"
-                    okButtonProps={{ danger: true }}
-                    cancelText="取消"
-                  >
-                    <Button size="small" danger type="link" icon={<DeleteOutlined />} />
-                  </Popconfirm>
+                  <Button size="small" danger type="link" aria-label="删除文件" icon={<DeleteOutlined />}
+                    onClick={() => setDeleting(row)} />
                 )}
               </div>
             ),
           },
         ]}
       />
+      {deleting && <OperationModal open title="删除文件" dismissible confirmLoading={deletingBusy}
+        onCancel={() => setDeleting(undefined)} onOk={() => void onDelete(deleting)}
+        okText="删除" okButtonProps={{ danger: true }}><p>{deleting.fileName}</p></OperationModal>}
     </DirectoryCard>
   );
 };

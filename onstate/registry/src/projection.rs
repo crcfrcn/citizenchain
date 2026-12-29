@@ -7,6 +7,7 @@ use self::finalized::{
 };
 
 use onpsql::db::SqlConnection;
+use onpsql::institution::registry_projection::{self, EntityKind};
 #[cfg(test)]
 #[macro_use]
 #[path = "../tests/projection.rs"]
@@ -286,6 +287,7 @@ pub(crate) async fn project_private_institution_by_cid(
 pub(crate) struct ProjectionBatch {
     citizens: Vec<ChainCitizen>,
     institutions: Vec<(ChainInstitution, String)>,
+    deregistered: Vec<(EntityKind, String)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -366,6 +368,7 @@ pub(crate) async fn prepare_projection_batch(
     let mut batch = ProjectionBatch {
         citizens: Vec::new(),
         institutions: Vec::new(),
+        deregistered: Vec::new(),
     };
     for cid in citizen_cids {
         if let Some(detail) = read_chain_citizen_detail_at(cid, Some(block_hash)).await? {
@@ -414,10 +417,8 @@ pub(crate) async fn prepare_projection_snapshot(
     citizens.sort();
     citizens.dedup();
     let mut all_institutions = Vec::new();
-    for_each_chain_private_institution_cid_at(Some(block_hash), |cid| {
-        all_institutions.push(cid)
-    })
-    .await?;
+    for_each_chain_private_institution_cid_at(Some(block_hash), |cid| all_institutions.push(cid))
+        .await?;
     let mut institutions = Vec::new();
     for cid in all_institutions {
         let (province, city) = r5_province_city(&cid)?;
@@ -469,6 +470,17 @@ pub(crate) fn commit_projection_batch(
         if !active.as_ref().is_some_and(|active| binding.matches(active)) { return Ok(false); }
         let current = read_projection_cursor_conn(&mut tx, &key, genesis)?.map(|(number, _)| number);
         if current != previous || !valid_projection_advance(previous, block_number) { return Err("entity projection cursor changed or noncontiguous".to_string()); }
+        for (kind, cid) in &batch.deregistered {
+            // 上传与注销使用同一把 CID 锁。旧事件不得删除较新的公民投影。
+            Db::lock_citizen_conn(&mut tx, cid)?;
+            if *kind == EntityKind::Citizen && Db::find_citizen_by_cid_conn(&mut tx, cid)?
+                .and_then(|row| row.binding_block_number)
+                .is_some_and(|block| block > block_number)
+            {
+                continue;
+            }
+            registry_projection::deregister(&mut tx, cid, *kind)?;
+        }
         for citizen in &batch.citizens { apply_citizen_projection_conn(&mut tx, citizen, &binding.scope)?; }
         for (institution, registrar) in &batch.institutions {
             if active.as_ref().is_some_and(|active| active.institution_cid_number == *registrar) {
@@ -1012,9 +1024,18 @@ async fn project_entities_once(db_pool: &Db) -> Result<(), String> {
             .events()
             .await
             .map_err(|e| format!("read entity events failed: {e}"))?;
-        let (citizens, institutions) =
-            onstate::client::indexer::event_parser::collect_entity_projection_cids(&events)?;
-        let batch = projection::prepare_projection_batch(&citizens, &institutions, hash.0).await?;
+        let changes = onstate::client::indexer::event_parser::collect_entity_projection_cids(&events)?;
+        let mut batch = projection::prepare_projection_batch(&changes.citizens, &changes.institutions, hash.0).await?;
+        for (kind, cid) in changes.deregistered {
+            // 同块重新登记时以块末状态为准；登记机关暂不可读也不能据此清理档案。
+            let present = match kind {
+                EntityKind::Citizen => batch.citizens.iter().any(|citizen| citizen.cid_number == cid),
+                EntityKind::Private | EntityKind::Public => institution_lookup_at(&cid, Some(hash.0)).await?.is_some(),
+            };
+            if !present {
+                batch.deregistered.push((kind, cid));
+            }
+        }
         let hash_text = format!("{hash:#x}");
         if !projection::commit_projection_batch(
             db_pool,

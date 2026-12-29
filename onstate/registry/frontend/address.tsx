@@ -1,6 +1,7 @@
+import { OperationModal } from '@citizenchain/onstate-platform/controls/modalStack';
 // 注册局公共地址工作台，负责按市查询和维护地址。
 import React, { useEffect, useState } from 'react';
-import { Button, Form, Input, InputNumber, Modal, Table } from 'antd';
+import { Button, Form, Input, InputNumber, Table } from 'antd';
 import { adminHeaders, request } from '@citizenchain/onstate-platform/http';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
@@ -27,6 +28,7 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
   const [cursors, setCursors] = useState([0]);
   const [result, setResult] = useState<{ auth: AdminAuth; scope: Scope; cursor: number; refresh: number; page?: Page }>();
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [editing, setEditing] = useState<{ row?: Address; requestId: string }>();
   const [refresh, setRefresh] = useState(0);
   const city = scope && { provinceCode: scope.provinceCode, cityCode: scope.cityCode };
@@ -71,7 +73,7 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
 
   async function save(remove = false) {
     if (!canWriteCity || !city || !scope || !editing) return;
-    const values = remove ? editing.row : await editor.validateFields();
+    const values = remove ? editing.row : await editor.validateFields().catch(() => undefined);
     if (!values) return;
     setSaving(true);
     try {
@@ -81,6 +83,7 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
         headers: await passkeySubmitHeaders(auth, { 'content-type': 'application/json' }),
         body: JSON.stringify({ city, requestId: editing.requestId, change: { address, previous: remove ? undefined : editing.row, remove } }),
       });
+      setDeleting(false);
       setEditing(undefined);
       setRefresh(value => value + 1);
       notice.success(synchronized ? '已保存' : '已保存，等待本机同步');
@@ -115,12 +118,10 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
     <DirectoryPager page={cursors.length} first={() => setCursors([0])} previous={() => setCursors(values => values.length > 1 ? values.slice(0,-1) : values)}
       busy={loading} next={nextCursor == null ? undefined : () => setCursors(values => [...values, nextCursor])} />
     </div>
-    <Modal open={canWriteCity && !!editing} title={editing?.row ? '编辑地址' : '新增地址'} confirmLoading={saving}
+    <OperationModal open={canWriteCity && !!editing} title={editing?.row ? '编辑地址' : '新增地址'} confirmLoading={saving}
       onCancel={() => setEditing(undefined)} onOk={() => void save()}
-      footer={(_, { OkBtn, CancelBtn }) => <>
-        {editing?.row && <Button danger disabled={saving} onClick={() => void save(true)}>删除</Button>}
-        <CancelBtn /><OkBtn />
-      </>}>
+    >
+      {editing?.row && <Button danger disabled={saving} onClick={() => setDeleting(true)}>删除</Button>}
       <Form<Address> form={editor} layout="vertical" preserve={false}>
         <Form.Item name="addressCode" label="代码" rules={[{ required: true }]}><InputNumber min={1} max={9999} disabled={!!editing?.row} /></Form.Item>
         <Form.Item name="addressName" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
@@ -128,6 +129,9 @@ export const AddressManageView: React.FC<{auth: AdminAuth; canWrite?: boolean}> 
         <Form.Item name="addressDetail" label="详细地址"><Input /></Form.Item>
         <Form.Item name="postalCode" label="邮编" rules={[{ pattern: /^\d{6}$/ }]}><Input maxLength={6} /></Form.Item>
       </Form>
-    </Modal>
+    </OperationModal>
+    {deleting && editing?.row && <OperationModal open title="删除地址" dismissible confirmLoading={saving}
+      onCancel={() => setDeleting(false)} onOk={() => void save(true)}
+      okText="删除" okButtonProps={{ danger: true }}><p>{editing.row.addressName}</p></OperationModal>}
   </DirectoryCard>;
 };

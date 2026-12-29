@@ -423,7 +423,7 @@ fn generated_dart_registries_are_current() {
     assert_eq!(expected, include_str!("../lib/model.dart"));
     assert_eq!(
         generated_sha256(&expected).expect("Dart原消费者金标摘要"),
-        "371732c958e487020a75cf0e7b165215b65e1989c1ee7ff3423d8bd9df5fe845",
+        "2db4e351a1e4987775060fb678a3570d679726c18bc6eb859941da37c9678cdb",
         "Dart 动作登记表必须与当前注册表一致"
     );
 }
@@ -547,9 +547,9 @@ fn citizenpay_personal_and_institution_outflows_have_independent_calls() {
     }
     assert!(!entries.iter().any(|r| matches!(r.action_code, 0x1704 | 0x1705)));
     let calls = ["open", "deposit", "withdraw", "close", "settle", "fee_rate",
-        "max_fee", "register_offbank", "update_offbank", "unregister_offbank"];
+        "max_fee", "register_offbank", "update_offbank", "unregister_offbank", "revoke"];
     let offbank: Vec<_> = entries.iter().filter(|r| r.action_code >> 8 == 19).collect();
-    assert_eq!(offbank.len(), 9);
+    assert_eq!(offbank.len(), 10);
     for row in offbank {
         let index = (row.action_code & 255) as usize;
         assert_ne!(index, 6, "Root 调用不接受普通签名");
@@ -769,7 +769,6 @@ fn mandate_actions_are_full_offbank_payloads() {
     for (code, key, count) in [
         (QR_ACTION_CITIZENPAY_AUTHORIZE, "citizenpay_authorize", 13),
         (QR_ACTION_OFFBANK_PAY, "offbank_pay", 10),
-        (QR_ACTION_CITIZENPAY_CANCEL, "citizenpay_cancel", 5),
     ] {
         let row=rows.iter().find(|a| a.action_code==code).unwrap();
         assert_eq!(row.action_key,key);
@@ -779,5 +778,5 @@ fn mandate_actions_are_full_offbank_payloads() {
     }
     assert_eq!((QR_ACTION_CITIZENPAY_AUTHORIZE, OP_SIGN_CITIZENPAY_AUTHORIZE),(33,0x27));
     assert_eq!((QR_ACTION_OFFBANK_PAY, OP_SIGN_OFFBANK_PAY),(35,0x29));
-    assert_eq!((QR_ACTION_CITIZENPAY_CANCEL, OP_SIGN_CITIZENPAY_CANCEL),(34,0x28));
+    assert!(!rows.iter().any(|row| row.action_code == 34));
 }

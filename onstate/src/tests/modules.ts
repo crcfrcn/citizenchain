@@ -270,10 +270,10 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
     .filter(item => item.owner !== null);
   capabilityCases.push(...reserveCases);
   // 实际产物的页签、发起按钮文案与顺序。表决从提案详情进入。
-  const reserveTabs = ['工作台', '公民付', '账户管理', '任职管理', '岗位管理', '机构信息'];
+  const reserveTabs = ['工作台', '公民付', '账户管理', '任职管理', '岗位管理', '机构管理'];
   const rosterPersonCid = 'CN220-CTZN2-198805200-2026';
   const reserveLayout = JSON.parse(readFileSync(join(onstate, 'src/tests/layout.json'), 'utf8')).reserveWorkspaces as
-    Record<string, { proposalCardBackground: string; roster: { roleCode: string; fixtureSeats: number } }>;
+    Record<string, { proposalCardBackground: string; wideColumns: number; roster: { roleCode: string; fixtureSeats: number } }>;
   const reserveActions: Record<string, readonly string[]> = {
     nrc: ['转账', '安全基金转账', '两和基金转账', '决议销毁', '决议发行', '验证密钥', '协议升级'],
     prc: ['转账', '决议销毁', '决议发行', '验证密钥', '协议升级'],
@@ -325,10 +325,10 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
   }
   expect(assets.length).toBeGreaterThan(0);
   const sharedModules: Record<string, import('../frontend/modules').LoadedModule> = Object.create(null);
-  let detectSignature: Parameters<typeof sdk.CitizenSignatureModal>[0]['onDetected'] | undefined;
-  const platform = { ...sdk, CitizenSignatureModal(props: Parameters<typeof sdk.CitizenSignatureModal>[0]) {
+  let detectSignature: Parameters<typeof bindings.SharedSDK.CitizenSignatureModal>[0]['onDetected'] | undefined;
+  const platform = { ...sdk, CitizenSignatureModal(props: Parameters<typeof bindings.SharedSDK.CitizenSignatureModal>[0]) {
     detectSignature = props.onDetected;
-    return React.createElement(sdk.CitizenSignatureModal, props);
+    return React.createElement(bindings.SharedSDK.CitizenSignatureModal, props);
   } };
   const sandbox = createContext({ OnStatePlatform: Object.freeze(platform), OnStateModules: sharedModules, console,
     setTimeout, clearTimeout, setInterval, clearInterval, URL, URLSearchParams, TextEncoder, TextDecoder,
@@ -606,10 +606,10 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
 
           // 键盘可进入机构信息，其他管理页签装配本机构的共用界面。
           await React.act(async () => selected()?.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'End', bubbles: true })));
-          expect(selected()?.textContent).toBe('机构信息');
+          expect(selected()?.textContent).toBe('机构管理');
           expect(container.textContent).toContain('机构全称');
           for (const [title, panelHeading] of [
-            ['公民付', '公民付'], ['账户管理', '账户列表'], ['任职管理', asset.id === 'prb' ? '董事列表' : '委员列表'], ['岗位管理', '链上岗位'],
+            ['公民付', '公民付'], ['账户管理', '账户管理'], ['任职管理', asset.id === 'prb' ? '董事列表' : '委员列表'], ['岗位管理', '链上岗位'],
           ]) {
             await React.act(async () => tabs().find(tab => tab.textContent === title)?.click());
             expect(selected()?.textContent).toBe(title);
@@ -715,10 +715,13 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             } finally { capturedFile.mockRestore(); }
 
             const keyForm = await openOperation('验证密钥');
+            const keyRoles = keyForm.elements.namedItem('role') as HTMLSelectElement;
+            expect([...keyRoles.options].map(option => option.text)).toEqual(['选择岗位', '法定代表人', '系统管理员']);
+            fill(keyForm, 'role', 'LR');
             fill(keyForm, 'password', '测试节点密码');
             (keyForm.elements.namedItem('allAdministrators') as HTMLInputElement).checked = true;
             await React.act(async () => keyForm.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true })));
-            const collect = Array.from(container.querySelectorAll('button')).find(button => button.textContent?.endsWith('联署') && button.textContent?.startsWith('LR'))!;
+            const collect = Array.from(container.querySelectorAll('button')).find(button => button.textContent?.endsWith('联署') && button.textContent?.startsWith('法定代表人'))!;
             await React.act(async () => collect.click());
             await click('签名提交换钥');
             expect(prepares.at(-1)).toEqual({ kind: 'grandpa', role: 'LR', input: { draft: 'fixture-draft' } });
@@ -733,11 +736,17 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(tabs().map(tab => tab.textContent)).toEqual(reserveTabs);
           const workbenchPanel = container.querySelector('[role="tabpanel"]:not([hidden])')!;
           expect(workbenchPanel.textContent).not.toContain(loader.moduleDisplayName(asset.id)!);
+          expect(workbenchPanel.querySelector('.ant-card-head-title')?.textContent).toBe('提案列表');
+          expect(workbenchPanel.querySelector('h3')?.textContent).not.toBe('提案列表');
+          expect(workbenchPanel.textContent).toContain('公民付转账');
           const card = container.querySelector<HTMLButtonElement>('button[aria-label="查看提案 本机构提案"]')!;
           expect(card.textContent).toContain('内部表决');
           expect(card.textContent).toContain('12.34');
           expect(card.textContent).toContain('公开备注');
           expect(dom.window.getComputedStyle(card).backgroundColor).toBe(reserveLayout[asset.id].proposalCardBackground);
+          expect([...container.querySelectorAll('style')].some(style => style.textContent?.includes(
+            `.${asset.id}-proposal-grid { grid-template-columns: repeat(${reserveLayout[asset.id].wideColumns}, minmax(0, 1fr)); }`
+          ))).toBe(true);
           const panel = container.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
           panel.scrollTop = 46;
           await click('查看提案 本机构提案');
@@ -753,14 +762,17 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(fetcher.mock.calls.map(([path]) => new URL(String(path), 'https://fixture.test').pathname))
             .toEqual(Array(3).fill(governanceBase + '/public'));
           expect(fetcher.mock.calls.every(([, init]) => !new Headers(init?.headers).has('authorization'))).toBe(true);
-          for (const tab of ['公民付', '账户管理', '任职管理', '岗位管理', '机构信息']) {
+          for (const tab of ['公民付', '账户管理', '任职管理', '岗位管理', '机构管理']) {
             await click(tab);
             const publicPanel = container.querySelector('[role="tabpanel"]:not([hidden])')!;
             expect(publicPanel.querySelector('[data-citizen-login-card]')).toBeNull();
             if (tab === '公民付') expect(publicPanel.querySelector('.ant-descriptions')?.textContent).toContain('机构公民付账户');
-            if (tab === '账户管理') expect(publicPanel.querySelector('table')?.textContent).toContain('账户地址');
+            if (tab === '账户管理') {
+              expect(publicPanel.querySelector('table')?.textContent).toContain('账户地址');
+              expect([...publicPanel.querySelectorAll('button')].some(button => button.textContent === '增加')).toBe(true);
+            }
             if (tab === '岗位管理') expect(publicPanel.querySelector('table')?.textContent).toContain('有效任职');
-            if (tab === '机构信息') expect(publicPanel.querySelector('.ant-descriptions')?.textContent).toContain('身份CID号');
+            if (tab === '机构管理') expect(publicPanel.querySelector('.ant-descriptions')?.textContent).toContain('身份CID号');
             if (tab === '任职管理') {
               const cards = Array.from(publicPanel.querySelectorAll('article'));
               const seats = reserveLayout[asset.id].roster.fixtureSeats;
@@ -798,7 +810,11 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(dialogs?.querySelector('form[aria-label="转账"]')).toBeTruthy();
           expect(dialogs?.querySelector('[data-citizen-login-card]')).toBeNull();
           expect(dialogs?.textContent).not.toContain('扫描签名钱包账户码');
-          await React.act(async () => (dialogs?.querySelector('button[aria-label="Close"]') as HTMLButtonElement).click());
+          expect(dialogs?.querySelector('.ant-modal-footer')).toBeNull();
+          const cancel = [...dialogs!.querySelectorAll<HTMLButtonElement>('.ant-modal-header button')]
+            .find(item => item.textContent === '取消');
+          expect(cancel).toBeDefined();
+          await React.act(async () => cancel!.click());
           if (asset.id !== 'nrc') {
             await click('选择省级机构');
             const trigger = container.querySelector<HTMLButtonElement>('[aria-label="选择省级机构"]')!;
@@ -909,7 +925,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             for (const action of allowed) {
               await click(action,actions);
               const dialog=dom.document.querySelector('[role="dialog"]')!;
-              const title=dialog.querySelector<HTMLElement>('.ant-modal-title > div')!;
+              const title=dialog.querySelector<HTMLElement>('[data-operation-title]')!;
               expect(title.textContent).toBe(courtyard.layout.dialogTitles[action==='总统任免职'?0:1]);
               expect(title.style.textAlign).toBe('center');
               await click('取消',dialog);
@@ -927,7 +943,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(panel().textContent).toContain('fixture-hash');
           await click('返回列表');
           expect(pager().textContent).toContain('第2页');
-          await click('机构信息',container);
+          await click('机构管理',container);
           const fields = (table: Element) => [...table.querySelectorAll('.ant-descriptions-item-label')].map(label => {
             expect(label.nextElementSibling?.matches('.ant-descriptions-item-content')).toBe(true);
             return label.textContent?.trim();

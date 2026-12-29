@@ -5,7 +5,7 @@
     "账户管理",
     "任职管理",
     "岗位管理",
-    "机构信息"
+    "机构管理"
   ],
   "roles": [
     "法定代表人签名",
@@ -36,7 +36,7 @@
         "workspace_actions": [
           {
             "action": "view_institution_profile",
-            "title": "本机构信息",
+            "title": "机构管理",
             "enabled": true
           }
         ]
@@ -55,7 +55,7 @@
     ]
   },
   "layout": {
-    "titles": ["任免职记录", "公民付", "账户列表(0)", "任职列表", "链上岗位", "本机构信息"],
+    "titles": ["任免职记录", "公民付", "账户管理", "任职列表", "链上岗位", "机构管理"],
     "inset": 24,
     "listTitle": "任职列表",
     "roleActions": {
@@ -63,9 +63,10 @@
       "PRESIDENT": ["总统任免职"],
       "SYSTEM_ADINISTRATOR": ["系统设置"]
     },
+    "dialogActions": ["取消", "确认"],
     "dialogTitles": ["总统府总统任免职决定", "总统府系统设置"],
     "listColumns": ["机构", "岗位", "状态", "操作"],
-    "informationTitle": "本机构信息",
+    "informationTitle": "机构管理",
     "informationLayout": "horizontal",
     "representativeFields": ["姓名", "身份CID号"],
     "informationFields": ["机构全称", "机构简称", "机构码", "中文全称", "中文简称", "机构类别", "英文全称", "英文简称", "主体状态", "身份CID号", "盈利属性", "辖区"]

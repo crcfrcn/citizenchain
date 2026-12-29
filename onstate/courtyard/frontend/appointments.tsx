@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { OperationModal, RoleSelect, roleOption } from '@citizenchain/onstate-platform/controls/modalStack';
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { DirectoryCard, DirectoryPager } from '@citizenchain/onstate-platform/controls/cardStyles';
-import { Alert, Button, Descriptions, Form, Input, Modal, Select, Space, Table, Tag } from 'antd';
+import { Alert, Button, Descriptions, Form, Input, Select, Space, Table, Tag } from 'antd';
 import { LeftOutlined, ScanOutlined } from '@ant-design/icons';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
@@ -18,7 +19,7 @@ const presidentRoles = ['LR', 'PRESIDENT'];
 // 岗位码使用 Runtime 原值；界面名称仍是「系统管理员」。
 const systemAdministrator = 'SYSTEM_ADINISTRATOR';
 const names: Record<string,string> = { LR: '法定代表人', PRESIDENT: '总统', [systemAdministrator]: '系统管理员', ACCOUNT_ADMINISTRATOR: '账户管理员' };
-const label = (role: string) => names[role] ?? role;
+const label = (role: string) => roleOption(role, names[role]).label;
 
 type Person = { personCid: string; familyName: string; givenName: string };
 type Operation = 'appoint' | 'remove';
@@ -89,7 +90,7 @@ function actorRole(auth: AdminAuth, flow: Flow) {
     .find(role => auth.roleCodes.includes(role)) ?? '';
 }
 
-export function Appointments({ auth, overview = false }: { auth: AdminAuth; overview?: boolean }) {
+export function Appointments({ auth, overview = false, workbenchActions }: { auth: AdminAuth; overview?: boolean; workbenchActions?: ReactNode }) {
   const [records, setRecords] = useState<DecisionRecord[]>([]);
   const [error,setError] = useState('');
   const [form,setForm] = useState<Flow>();
@@ -151,7 +152,7 @@ export function Appointments({ auth, overview = false }: { auth: AdminAuth; over
   const CreateForm = form === 'system' ? SystemSettingsForm : DecisionForm;
   return <>
     <DirectoryCard title={overview ? '任免职记录' : '任职列表'}
-      actions={overview ? undefined : <Space wrap>
+      actions={overview ? workbenchActions : <Space wrap>
         {actorRole(auth,'presidential') && <Button type="primary" onClick={() => setForm('presidential')}>总统任免职</Button>}
         {actorRole(auth,'system') && <Button onClick={() => setForm('system')}>系统设置</Button>}
       </Space>}>
@@ -187,7 +188,9 @@ function AppointmentForm({ auth, record, onClose, onSaved, flow }: FormProps & {
   const [query,setQuery] = useState('');
   const [targets,setTargets] = useState<Target[]>([]);
   const [options,setOptions] = useState<RoleOptions>();
-  const [role,setRole] = useState('');
+  const [selectedRole,setRole] = useState('');
+  const role = options?.roles.length === 1 ? options.roles[0].roleCode
+    : options?.roles.some(item => item.roleCode === selectedRole) ? selectedRole : '';
   const [account,setAccount] = useState('');
   const [person,setPerson] = useState<Person>();
   const [scan,setScan] = useState(false);
@@ -334,8 +337,8 @@ function AppointmentForm({ auth, record, onClose, onSaved, flow }: FormProps & {
       {chainSignModal}</>;
   }
   return <>
-    <Modal open title={<div style={{ textAlign:'center', paddingInline:24 }}>{titles[flow]}</div>} okText="确认" cancelText="取消" onCancel={onClose}
-      closable={!busy} maskClosable={!busy} cancelButtonProps={{disabled:busy}}
+    <OperationModal open title={titles[flow]} draftChanged={!!account || !!selectedRole || proofs.length > 0} okText="确认" onCancel={onClose}
+      confirmLoading={busy}
       okButtonProps={{disabled:!canConfirm || busy}}
       onOk={()=>{if (decision) void run(signal=>persist(decision,proofs,submission,signal));}}>
       <Form layout="vertical">
@@ -347,8 +350,8 @@ function AppointmentForm({ auth, record, onClose, onSaved, flow }: FormProps & {
             value={target||undefined} placeholder="查询机构" style={{width:'60%'}} disabled={busy}
             options={targets.map(item=>({value:item.cidNumber,label:item.name??item.cidNumber}))}
             onChange={value=>{setTarget(value);setOptions(undefined);setRole('');invalidate();}}/>}
-          <Select aria-label="目标岗位" value={role||undefined} placeholder="选择岗位" style={{width:'100%'}} disabled={busy}
-            options={options?.roles.map(item=>({value:item.roleCode,label:item.roleName}))}
+          <RoleSelect label="目标岗位" value={role} disabled={busy}
+            options={options?.roles.map(item => roleOption(item.roleCode, item.roleName)) ?? []}
             onChange={value=>{setRole(value);invalidate();}}/>
         </Space.Compact></Form.Item>
         <Form.Item label="任免人员" extra={person&& <span>{person.familyName}{person.givenName} {person.personCid}</span>}>
@@ -362,7 +365,7 @@ function AppointmentForm({ auth, record, onClose, onSaved, flow }: FormProps & {
         <Form.Item label="签名确认">{signs}</Form.Item>
       </Form>
       {notice}
-    </Modal>
+    </OperationModal>
     <ScanAccountModal open={scan} onClose={()=>setScan(false)} onResolved={value=>{setScan(false);void identify(value);}}/>
     {chainSignModal}
   </>;

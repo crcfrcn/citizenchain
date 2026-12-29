@@ -336,23 +336,6 @@
     - immediate
     - valid_until_ms
 
-- action_key: citizenpay_cancel
-  action_code: 34
-  action_label_zh: 取消公民付授权
-  kind: offbank_sign
-  qr_kind: sign_request
-  pallet:
-  call:
-  decoder: citizenpay_cancel
-  hash_only_allowed: false
-  signing_category: offbank_auth
-  required_fields:
-    - genesis_hash
-    - offbank_cid_number
-    - payer_account_id
-    - authorization_id
-    - valid_until_ms
-
 - action_key: offbank_pay
   action_code: 35
   action_label_zh: 清算行单次付款
@@ -1835,6 +1818,7 @@
     - approval_height
     - actor_role_code
     - approval_signer
+    - allocation_count
     - approval_signature
 
 - action_key: close_offbank
@@ -1874,6 +1858,7 @@
     - batch_seq
     - batch_hash
     - batch_items
+    - allocation_count
     - batch_signature
 
 - action_key: propose_l2_fee_rate
@@ -1891,6 +1876,20 @@
     - actor_role_code
     - institution_account_id
     - new_rate_bp
+
+- action_key: revoke_offbank
+  action_code: 0x130a
+  action_label_zh: 撤销资金授权
+  kind: chain_call
+  qr_kind: sign_request
+  pallet: Offbank
+  call: revoke
+  decoder: revoke_offbank
+  hash_only_allowed: false
+  signing_category: chain_tx
+  required_fields:
+    - offbank_cid_number
+    - authorization_id
 
 - action_key: propose_enact_law
   action_code: 0x1900

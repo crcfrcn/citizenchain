@@ -1,5 +1,7 @@
+import { OperationModal, RoleSelect, roleOption, type RoleOption } from '@citizenchain/onstate-platform/controls/modalStack';
+import { getGovernanceState } from '@citizenchain/onstate-platform/institutions/governance';
 import React from 'react';
-import { Tag, Alert, Button, Spin, Switch, Divider, Input, InputNumber, Modal, Space, Typography, message, Table, Select } from 'antd';
+import { Tag, Alert, Button, Spin, Switch, Divider, Input, InputNumber, Space, Typography, message, Table, Select } from 'antd';
 import { useEffect, useState, useMemo } from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { ApiError } from '@citizenchain/onstate-platform/http';
@@ -354,7 +356,28 @@ const blockStyle = (indent: number): React.CSSProperties => ({
 
 export function LawEditorModal({ open, auth, lawAction, tier, voteType, onClose }: LawEditorModalProps) {
   const [title, setTitle] = useState('');
-  const [proposerRoleCode, setProposerRoleCode] = useState('');
+  const [selectedRole, setSelectedRole] = useState('');
+  const [roles, setRoles] = useState<RoleOption[]>();
+  const [roleError, setRoleError] = useState(false);
+  const proposerRoleCode = roles?.length === 1 ? roles[0].value
+    : roles?.some(role => role.value === selectedRole) ? selectedRole : '';
+  useEffect(() => {
+    let live = true;
+    setSelectedRole('');
+    setRoles(undefined);
+    setRoleError(false);
+    if (open) void getGovernanceState(auth, auth.institutionCidNumber).then(state => {
+      if (!live) return;
+      const actionCode = { enact: 0, amend: 1, repeal: 2 }[lawAction];
+      setRoles(state.cidNumber !== auth.institutionCidNumber ? [] : state.roles.filter(role =>
+        role.active && auth.roleCodes.includes(role.roleCode)
+        && role.assignments.some(row => row.effective && row.personCid === auth.personCid)
+        && role.permissions.some(permission => permission.moduleTag === 'leg-yuan'
+          && permission.actionCode === actionCode && permission.operation === 'PROPOSE'))
+        .map(role => roleOption(role.roleCode, role.roleName)));
+    }).catch(() => { if (live) { setRoles([]); setRoleError(true); } });
+    return () => { live = false; };
+  }, [auth, open, lawAction]);
   const [titleEn, setTitleEn] = useState('');
   const [effectiveAt, setEffectiveAt] = useState<number>(() => Date.now());
   const [lawId, setLawId] = useState<number | null>(null);
@@ -386,6 +409,7 @@ export function LawEditorModal({ open, auth, lawAction, tier, voteType, onClose 
   });
 
   const submit = async () => {
+    if (!proposerRoleCode || submitting) return;
     setSubmitting(true);
     try {
       const prepared = await proposeLegislation(auth, buildInput());
@@ -407,22 +431,21 @@ export function LawEditorModal({ open, auth, lawAction, tier, voteType, onClose 
 
   return (
     <>
-    <Modal
+    <OperationModal
       open={open}
       title={`${ACTION_LABEL[lawAction]}(${voteTypeLabel(voteType)})`}
       onCancel={onClose}
       onOk={submit}
       okText="发起提案"
       confirmLoading={submitting}
+      okButtonProps={{ disabled: !proposerRoleCode }}
       width={860}
       destroyOnHidden
     >
       <Space direction="vertical" style={{ width: '100%' }} size="small">
-        <Input
-          addonBefore="发起岗位码"
-          value={proposerRoleCode}
-          onChange={(e) => setProposerRoleCode(e.target.value)}
-        />
+        {roleError ? <Alert type="error" message="无法读取立法发起岗位" /> : roles
+          ? <RoleSelect label="发起岗位" options={roles} value={proposerRoleCode} onChange={setSelectedRole} disabled={submitting} />
+          : <Spin size="small" />}
         <Input addonBefore="法律标题" value={title} onChange={(e) => setTitle(e.target.value)} />
         <Input
           addonBefore="英文标题"
@@ -541,7 +564,7 @@ export function LawEditorModal({ open, auth, lawAction, tier, voteType, onClose 
           </Button>
         </>
       )}
-    </Modal>
+    </OperationModal>
       {chainSignModal}
     </>
   );

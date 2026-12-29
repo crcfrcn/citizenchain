@@ -1,4 +1,9 @@
 {
+  "operationDialog": {
+    "header": ["取消", "测试操作", "确认"],
+    "discard": "放弃填写？",
+    "roleOptions": ["选择岗位", "委员", "董事"]
+  },
   "parts": [
     "citizenpay",
     "courtyard",
@@ -261,6 +266,13 @@
     "platform",
     "src/src"
   ],
+  "registryCleanup": {
+    "events": "src/client.rs",
+    "projection": "registry/src/projection.rs",
+    "files": "registry/src/docs.rs",
+    "database": "../crates/onpsql/src/institution.rs",
+    "schema": "../crates/onpsql/src/db.rs"
+  },
   "functionOwners": {
     "insert_chain_sign_session": "../node/on/src/tx.rs",
     "find_chain_sign_session": "../node/on/src/tx.rs",
@@ -355,8 +367,11 @@
   ],
   "commonPanel": "../node/frontend/on/orgs.tsx",
   "commonPanelConsumers": [
-    "src/frontend/workspace.tsx",
-    "judicial/frontend/workspace.tsx"
+    "src/frontend/workspace.tsx"
+  ],
+  "institutionManagementLayouts": [
+    "judicial/frontend/workspace.tsx",
+    "legislation/frontend/proposals.tsx"
   ],
   "privatePanelConsumer": "../onapp/private/frontend/workspace.tsx",
   "frontendLoading": {
@@ -406,9 +421,9 @@
     "for_each_chain_institution_account"
   ],
   "reserveWorkspaces": {
-    "nrc": { "proposalCardClass": "nrc-proposal-card", "proposalCardBackground": "rgb(248, 252, 251)", "provincePicker": false, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 19 } },
-    "prc": { "proposalCardClass": "prc-proposal-card", "proposalCardBackground": "rgb(248, 252, 251)", "provincePicker": true, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 37 } },
-    "prb": { "proposalCardClass": "prb-proposal-card", "proposalCardBackground": "rgb(248, 252, 251)", "provincePicker": true, "roster": { "roleCode": "DIRECTOR", "fixtureSeats": 9 } }
+    "nrc": { "proposalCardClass": "nrc-proposal-card", "proposalCardBackground": "rgb(248, 252, 251)", "wideColumns": 5, "provincePicker": false, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 19 } },
+    "prc": { "proposalCardClass": "prc-proposal-card", "proposalCardBackground": "rgb(248, 252, 251)", "wideColumns": 5, "provincePicker": true, "roster": { "roleCode": "COMMITTEE_MEMBER", "fixtureSeats": 37 } },
+    "prb": { "proposalCardClass": "prb-proposal-card", "proposalCardBackground": "rgb(248, 252, 251)", "wideColumns": 5, "provincePicker": true, "roster": { "roleCode": "DIRECTOR", "fixtureSeats": 9 } }
   },
   "uploadRoutes": [
     "/api/onstate/registry/institutions/{cid_number}/docs",

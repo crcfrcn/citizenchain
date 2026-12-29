@@ -55,6 +55,25 @@ pub use entitybase::{
 };
 pub use genesis::accounts::{AccountKind, RESERVED_NAME_PAY, RESERVED_NAME_MAIN};
 
+entitybase::institution_deregistration!();
+
+impl<T: Config> Pallet<T> {
+    pub fn deregister(cid: &CidNumberOf<T>, limit: u32) -> Result<bool, sp_runtime::DispatchError> {
+        let info = Institutions::<T>::get(cid)
+            .ok_or(sp_runtime::DispatchError::Other("私权机构不存在"))?;
+        if !Self::clear_registration(cid, limit)? {
+            return Ok(false);
+        }
+        Self::finish_registration(cid, &info)?;
+        InstitutionTradeNames::<T>::remove(cid);
+        SelfRegistrations::<T>::remove(cid);
+        Self::deposit_event(Event::InstitutionDeregistered {
+            cid_number: cid.clone(),
+        });
+        Ok(true)
+    }
+}
+
 pub(crate) type BalanceOf<T> =
     <<T as pallet::Config>::Currency as Currency<<T as frame_system::Config>::AccountId>>::Balance;
 
@@ -424,6 +443,7 @@ pub mod pallet {
             parent_cid: Option<CidNumberOf<T>>,
             submitter: T::AccountId,
         },
+        InstitutionDeregistered { cid_number: CidNumberOf<T> },
     }
 
     #[pallet::error]
@@ -651,6 +671,11 @@ pub mod pallet {
             actor_cid_number: CidNumberOf<T>,
             actor_role_code: super::roles::RoleCodeOf,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(&cid_number, frame_system::Pallet::<T>::block_number())?;
+            entitybase::institution::closing::ensure_open(&actor_cid_number, frame_system::Pallet::<T>::block_number())?;
+            if let Some(parent) = &registration.parent_cid {
+                entitybase::institution::closing::ensure_open(parent, frame_system::Pallet::<T>::block_number())?;
+            }
             let registrar = ensure_signed(origin)?;
             Self::record_trade_name(&cid_number, &registration.names[0], registration.trade_name.as_ref(), true)?;
             ensure!(
@@ -685,6 +710,8 @@ pub mod pallet {
             actor_cid_number: Vec<u8>,
             actor_role_code: Vec<u8>,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(&cid_number, frame_system::Pallet::<T>::block_number())?;
+            entitybase::institution::closing::ensure_open(&actor_cid_number, frame_system::Pallet::<T>::block_number())?;
             let submitter = ensure_signed(origin)?;
             if let Some(trade) = InstitutionTradeNames::<T>::get(&cid_number) {
                 let canonical = entitybase::institution_name::trade_full_name(&cid_number, &trade)
@@ -723,6 +750,8 @@ pub mod pallet {
             request: entitybase::institution_governance::AppointmentRequest,
             approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(&cid_number, frame_system::Pallet::<T>::block_number())?;
+            entitybase::institution::closing::ensure_open(&actor_cid_number, frame_system::Pallet::<T>::block_number())?;
             let who = ensure_signed(origin)?;
             Self::apply_appointment(who, cid_number, actor_cid_number, actor_role_code, request, approvals)
         }
@@ -738,6 +767,7 @@ pub mod pallet {
             request: entitybase::institution_governance::ConfigurationRequest,
             approvals: Vec<entitybase::institution_governance::RoleApproval<T::AccountId>>,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(&cid_number, frame_system::Pallet::<T>::block_number())?;
             Self::apply_configuration(ensure_signed(origin)?, cid_number, role_code, request, approvals)
         }
 
@@ -752,6 +782,8 @@ pub mod pallet {
             actor_cid_number: Vec<u8>,
             proposer_role_code: RoleCodeOf,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(&cid_number, frame_system::Pallet::<T>::block_number())?;
+            entitybase::institution::closing::ensure_open(&actor_cid_number, frame_system::Pallet::<T>::block_number())?;
             let who = ensure_signed(origin)?;
             Self::do_propose_institution_governance(
                 who,
@@ -772,6 +804,7 @@ pub mod pallet {
             request_id: Option<u128>,
             account_names: InstitutionAccountNamesOf<T>,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(&cid_number, frame_system::Pallet::<T>::block_number())?;
             Self::apply_account_operation(ensure_signed(origin)?, cid_number, request_id,
                 entitybase::accounts::AccountOperation::Open(account_names))
         }
@@ -786,6 +819,7 @@ pub mod pallet {
             request_id: Option<u128>,
             institution_account_id: T::AccountId,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(&cid_number, frame_system::Pallet::<T>::block_number())?;
             Self::apply_account_operation(ensure_signed(origin)?, cid_number, request_id,
                 entitybase::accounts::AccountOperation::Close(institution_account_id))
         }
@@ -801,6 +835,7 @@ pub mod pallet {
             cid_number: CidNumberOf<T>,
             registration: crate::self_registration::RegistrationOf<T>,
         ) -> DispatchResult {
+            entitybase::institution::closing::ensure_open(&cid_number, frame_system::Pallet::<T>::block_number())?;
             Self::register_self(ensure_signed(origin)?, cid_number, registration)
         }
 

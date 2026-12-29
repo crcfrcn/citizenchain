@@ -501,7 +501,7 @@ mod encoding {
 
             let approval = offbank::Approval {
                 deposit_id: 0, withdraw_id: 0, max_fee: 0, expires_at: 10,
-                actor_role_code: actor_role_code.clone(), signer: AccountId::new([1; 32]), signature: vec![0; 64].try_into().unwrap(),
+                actor_role_code: actor_role_code.clone(), signer: AccountId::new([1; 32]), debits: Default::default(), signature: vec![0; 64].try_into().unwrap(),
             };
             let calls = [
                 ("open", RuntimeCall::Offbank(offbank::Call::open { offbank_cid: actor_cid_number.clone(), amount: 0 })),
@@ -516,6 +516,8 @@ mod encoding {
                         institution_account_id: AccountId::new(register_offbank.main_account),
                         batch_seq: 1, batch_hash: Default::default(),
                         batch: Default::default(),
+                        debits: Default::default(),
+                        proofs: Default::default(),
                         batch_signature: Default::default(),
                     }),
                 ),
@@ -559,14 +561,42 @@ mod encoding {
                     "unregister_offbank",
                     RuntimeCall::Offbank(offbank::pallet::Call::unregister_offbank {
                         amount: offbank::solvency::MIN_CAPITAL,expected:[1;32],expires_at:600,approvals:vec![],
-                        actor_cid_number,
-                        actor_role_code,
+                        actor_cid_number: actor_cid_number.clone(),
+                        actor_role_code: actor_role_code.clone(),
+                    }),
+                ),
+                (
+                    "revoke",
+                    RuntimeCall::Offbank(offbank::pallet::Call::revoke {
+                        offbank_cid: actor_cid_number.clone(),
+                        registration_id: [2;32],
+                        authorization_id: [3;32],
+                    }),
+                ),
+                (
+                    "confirm_closing",
+                    RuntimeCall::Offbank(offbank::Call::confirm_closing {
+                        agreement: offbank::ClosingAgreement {
+                            bank: actor_cid_number.clone(), peer: Default::default(),
+                            bank_registration: [2;32], peer_registration: [3;32],
+                            bank_seq: 0, peer_seq: 0, cutoff: 1, batch_hash: None,
+                        },
+                        bank: offbank::ClosingSignature { role: actor_role_code.clone(),
+                            signer: AccountId::new([2;32]), signature: Default::default() },
+                        peer: offbank::ClosingSignature { role: actor_role_code.clone(),
+                            signer: AccountId::new([3;32]), signature: Default::default() },
+                    }),
+                ),
+                (
+                    "seal_closing",
+                    RuntimeCall::Offbank(offbank::Call::seal_closing {
+                        bank: actor_cid_number, role: actor_role_code, registration: [2;32], seq: 0,
                     }),
                 ),
             ];
 
             let scale_info::TypeDef::Variant(info) = <offbank::Call<Runtime> as scale_info::TypeInfo>::type_info().type_def else { panic!() };
-            assert_eq!(info.variants.len(), 10);
+            assert_eq!(info.variants.len(), calls.len());
             for (index, (name, call)) in calls.into_iter().enumerate() {
                 assert_eq!(info.variants[index].name, name);
                 assert_eq!(&call.encode()[..2], &[19, index as u8]);

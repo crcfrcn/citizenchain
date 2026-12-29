@@ -154,6 +154,7 @@ impl frame_system::Config for Runtime {
     type OnNewAccount = crate::ethereum::EvmAccountMapping;
     type OnKilledAccount = SaveAccountNonce;
     type PostInherents = governance::FinalityTransition;
+    type PostTransactions = funds::DeregisterInactive;
     type MultiBlockMigrator = ();
     type MaxConsumers = frame_support::traits::ConstU32<16>;
     type SingleBlockMigrations = (
@@ -489,6 +490,7 @@ impl offbank::OperatorVerifier for Runtime {
 impl offbank::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
+    type Clock = crate::Timestamp;
     type MaxBatchSize = ConstU32<100_000>;
     type MaxBatchSignatureLength = ConstU32<{ crate::mldsa::SIGNATURE_ENVELOPE_BYTES as u32 }>;
     type OperatorVerifier = Runtime;
@@ -560,6 +562,108 @@ type BenchmarkInternalVote = crate::benchmarks::BenchmarkVote;
 #[cfg(not(feature = "runtime-benchmarks"))]
 type BenchmarkInternalVote = ();
 
+pub struct ClosingInstitutionRoles;
+
+impl voteengine::InstitutionRoleProvider<AccountId> for ClosingInstitutionRoles {
+    fn is_active_assignment(cid: &[u8], who: &AccountId, role: &[u8]) -> bool {
+        !entitybase::institution::closing::stopped(cid, System::block_number())
+            && RuntimeInstitutionRoleProvider::is_active_assignment(cid, who, role)
+    }
+
+    fn active_persons_for_role(cid: &[u8], role: &[u8]) -> Vec<Vec<u8>> {
+        if entitybase::institution::closing::stopped(cid, System::block_number()) {
+            return Vec::new();
+        }
+        RuntimeInstitutionRoleProvider::active_persons_for_role(cid, role)
+    }
+}
+
+type InstitutionCallbacks = (
+    publicentity::InternalVoteExecutor<Runtime>,
+    privateentity::InternalVoteExecutor<Runtime>,
+);
+
+pub struct ClosingInstitutionVotes;
+
+impl voteengine::InternalVoteResultCallback for ClosingInstitutionVotes {
+    fn execution_weight() -> Weight {
+        InstitutionCallbacks::execution_weight()
+            .saturating_add(RocksDbWeight::get().reads(3))
+            .saturating_add(Weight::from_parts(0, 110_000))
+    }
+
+    fn terminal_weight() -> Weight {
+        InstitutionCallbacks::terminal_weight()
+    }
+
+    fn on_internal_vote_finalized(
+        id: u128,
+        approved: bool,
+    ) -> Result<voteengine::types::ProposalExecutionOutcome, sp_runtime::DispatchError> {
+        if approved
+            && voteengine::Pallet::<Runtime>::proposals(id)
+                .and_then(|proposal| proposal.actor_cid_number)
+                .is_some_and(|cid| {
+                    entitybase::institution::closing::stopped(&cid, System::block_number())
+                })
+            && voteengine::Pallet::<Runtime>::get_proposal_data(id).is_some_and(|data| {
+                data.starts_with(publicentity::MODULE_TAG)
+                    || data.starts_with(privateentity::MODULE_TAG)
+            })
+        {
+            return Ok(voteengine::types::ProposalExecutionOutcome::FatalFailed);
+        }
+        InstitutionCallbacks::on_internal_vote_finalized(id, approved)
+    }
+
+    fn can_cancel_passed_proposal(
+        id: u128,
+    ) -> Result<voteengine::types::ProposalCancelDecision, sp_runtime::DispatchError> {
+        InstitutionCallbacks::can_cancel_passed_proposal(id)
+    }
+
+    fn on_execution_failed_terminal(id: u128) -> DispatchResult {
+        InstitutionCallbacks::on_execution_failed_terminal(id)
+    }
+}
+
+type AppointmentVotes = publicentity::appointments::GovernmentAppointmentVoteExecutor<Runtime>;
+pub struct ClosingAppointmentVotes;
+
+impl voteengine::LegislateVoteResultCallback for ClosingAppointmentVotes {
+    fn execution_weight() -> Weight {
+        AppointmentVotes::execution_weight().saturating_add(RocksDbWeight::get().reads(3))
+    }
+
+    fn terminal_weight() -> Weight {
+        AppointmentVotes::terminal_weight()
+    }
+
+    fn on_legislation_vote_finalized(
+        id: u128,
+        approved: bool,
+    ) -> Result<voteengine::types::ProposalExecutionOutcome, sp_runtime::DispatchError> {
+        if approved
+            && publicentity::GovernmentOfficeVoteById::<Runtime>::get(id).is_some_and(|(cid, _)| {
+                entitybase::institution::closing::stopped(&cid, System::block_number())
+            })
+        {
+            return Ok(voteengine::types::ProposalExecutionOutcome::FatalFailed);
+        }
+        AppointmentVotes::on_legislation_vote_finalized(id, approved)
+    }
+
+    fn can_cancel_passed_proposal(
+        id: u128,
+    ) -> Result<voteengine::types::ProposalCancelDecision, sp_runtime::DispatchError> {
+        AppointmentVotes::can_cancel_passed_proposal(id)
+    }
+
+    fn on_execution_failed_terminal(id: u128) -> DispatchResult {
+        AppointmentVotes::on_execution_failed_terminal(id)
+    }
+}
+
 impl voteengine::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type MaxVoteNonceLength = ConstU32<64>;
@@ -585,10 +689,7 @@ impl voteengine::Config for Runtime {
     type PopulationProvider = crate::CitizenVote;
     type JointVoteResultCallback = RuntimeJointVoteResultCallback;
     type InternalVoteResultCallback = (
-        (
-            publicentity::InternalVoteExecutor<Runtime>,
-            privateentity::InternalVoteExecutor<Runtime>,
-        ),
+        ClosingInstitutionVotes,
         destroy::InternalVoteExecutor<Runtime>,
         BenchmarkInternalVote,
     );
@@ -605,7 +706,7 @@ impl voteengine::Config for Runtime {
     // ProposalOwner 决定由法律、任免或预算业务认领；B1 先装配法律业务壳。 / ProposalOwner decides to be claimed by law, appointment and dismissal or budget business; B1 first assembles the legal business shell.
     type LegislateVoteResultCallback = (
         Legislation,
-        publicentity::appointments::GovernmentAppointmentVoteExecutor<Runtime>,
+        ClosingAppointmentVotes,
     );
     type CitizenVoteResultCallback = CitizenVote;
 }
@@ -614,13 +715,13 @@ impl voteengine::Config for Runtime {
 // sub-pallet 各自 Config 需 RuntimeEvent + 自家 WeightInfo。 / Sub-pallet each Config requires RuntimeEvent + its own WeightInfo.
 impl internalvote::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
-    type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
+    type InstitutionRoleProvider = ClosingInstitutionRoles;
     type WeightInfo = internalvote::weights::SubstrateWeight<Runtime>;
 }
 
 impl jointvote::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
-    type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
+    type InstitutionRoleProvider = ClosingInstitutionRoles;
     type WeightInfo = jointvote::weights::SubstrateWeight<Runtime>;
 }
 
@@ -628,14 +729,14 @@ impl citizenvote::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type MaxElectionCandidates = ConstU32<256>;
     // 互选选民来自 VotePlan 指定岗位的有效任职快照，不从 admins 推导。 / The valid job snapshots of the alternate voters from the designated positions of VotePlan are not derived from admins.
-    type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
+    type InstitutionRoleProvider = ClosingInstitutionRoles;
     type WeightInfo = citizenvote::weights::SubstrateWeight<Runtime>;
     type PopulationIdentity = RuntimeIdentityChange;
 }
 
 impl legislatevote::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
-    type InstitutionRoleProvider = RuntimeInstitutionRoleProvider;
+    type InstitutionRoleProvider = ClosingInstitutionRoles;
     type WeightInfo = legislatevote::weights::SubstrateWeight<Runtime>;
 }
 

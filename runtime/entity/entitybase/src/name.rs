@@ -346,7 +346,7 @@ pub trait NameIndex {
         if old == new {
             return Ok(());
         }
-        if !Self::Progress::get().ready || !Self::Sibling::institution_names_ready() {
+        if !Self::Progress::get().ready {
             return Err(Self::BUILDING);
         }
         let scope = Scope::for_cid(cid.as_ref()).map_err(|_| Self::INVALID_CID)?;
@@ -356,7 +356,7 @@ pub trait NameIndex {
             old,
             new,
             scope,
-            |key| !school && (Self::Counts::get(key) != 0 || Self::Sibling::institution_name_count(key) != 0),
+            |key| !school && Self::Counts::get(key) != 0,
             Self::change_name_count,
         )
         .map_err(|_| Self::CONFLICT)
@@ -375,7 +375,7 @@ pub trait NameIndex {
     }
 
     /// Historic duplicates are counted, so renaming one institution cannot free the other one's name.
-    /// The cursor and counts advance together in the same block; name writes wait for both indexes.
+    /// 本模块游标与计数同块推进，名称写入只检查本模块的索引。
     fn backfill_names(remaining: Weight) -> Weight {
         let db = Self::db_weight();
         let base = db.reads(1).saturating_add(Weight::from_parts(0, 4096));
@@ -398,7 +398,7 @@ pub trait NameIndex {
         let cursor = progress.cursor.take();
         let mut entries = Self::entries(cursor.as_ref());
         let mut used = base.saturating_add(finish);
-        for _ in 0..128 {
+        for _ in 0..5_120 {
             if !used.saturating_add(row).all_lte(remaining) {
                 break;
             }

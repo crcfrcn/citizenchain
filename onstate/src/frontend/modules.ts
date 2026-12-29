@@ -33,7 +33,8 @@ export function moduleDisplayName(id?: string | null): string | undefined {
 /** 默认工作台和页头标识以同一个模块条目为准。 */
 export function workspaceEntry(auth: AdminAuth, id?: string): ModuleAsset | undefined {
   const entries = moduleEntries(auth);
-  const workspaces = entries.filter(asset => asset.workspace);
+  const workspaces = entries.filter(asset => asset.workspace &&
+    (asset.id !== 'legislation' || auth.workspace?.workspace_kind === 'legislation'));
   if (!id && !auth.workspace && workspaces.length > 1) {
     throw new Error('机构工作台缺少授权清单，无法解析归属冲突');
   }
@@ -67,10 +68,11 @@ export function resolveModuleLanding(auth: AdminAuth, id: string) {
     return 'unavailable';
   }
   if (!moduleEntries(auth).some(entry => entry.id === id)) return 'forbidden';
-  // 既有立法容器的可见门保持；这里判断工作台类型，不按模块名称新增分支。 / The visible door of the existing legislative container is maintained; the type of workbench is judged here, and branches are not added according to the module name.
-  if (!asset.workspace && auth.workspace?.workspace_kind === 'legislation'
-      && !auth.capabilities?.canViewLegislation) {
-    return 'forbidden';
+  // 非立法机构进入业务嵌入页，机构管理仍归本机构的工作台。
+  if (asset.id === 'legislation') {
+    if (auth.workspace?.workspace_kind === 'legislation') {
+      if (!auth.capabilities?.canViewLegislation) return 'forbidden';
+    } else return 'embedded';
   }
   return asset.workspace ? 'workspace' : 'embedded';
 }

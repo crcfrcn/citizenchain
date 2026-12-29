@@ -47,13 +47,13 @@ const OFFBANK_MAIN_BYTES: [u8; 32] = [0xAA; 32];
 const OFFBANK_PAY_BYTES: [u8; 32] = [0xAB; 32];
 const OFFBANK_ADMIN_SEED: [u8; 32] = [0xAC; 32];
 const OFFBANK_RESERVE_BYTES: [u8; 32] = [0xAD; 32];
-const OFFBANK_CID: &[u8] = b"GD001-SCB05-000000001-2026";
+const OFFBANK_CID: &[u8] = b"GD001-SFGF5-000000001-2026";
 
 // 第二家清算行(跨行结算 fixture):独立 CID(省码 AH≠GD)+ 独立主/费/清算账户。
 const OFFBANK2_MAIN_BYTES: [u8; 32] = [0x2A; 32];
 const OFFBANK2_PAY_BYTES: [u8; 32] = [0x2B; 32];
 const OFFBANK2_OFFBANK_BYTES: [u8; 32] = [0x2D; 32];
-const OFFBANK2_CID: &[u8] = b"AH001-SCB05-000000002-2026";
+const OFFBANK2_CID: &[u8] = b"AH001-SFGF5-000000002-2026";
 
 fn offbank_main() -> AccountId32 {
     AccountId32::new(OFFBANK_MAIN_BYTES)
@@ -70,6 +70,9 @@ fn offbank_admin_pair() -> sr25519::Pair {
 }
 fn offbank_admin() -> AccountId32 {
     AccountId32::new(offbank_admin_pair().public().0)
+}
+fn offbank2_admin_pair() -> sr25519::Pair {
+    sr25519::Pair::from_seed(&[28;32])
 }
 fn offbank_cid() -> crate::InstitutionCidNumber {
     OFFBANK_CID.to_vec().try_into().expect("测试 CID 长度合法")
@@ -125,6 +128,9 @@ fn registration_proofs(payload: &[u8]) -> Vec<crate::RoleApproval<AccountId32>> 
 }
 
 impl crate::offbank_check::CidAccountQuery<AccountId32> for MockCid {
+    fn person_cid(_: &AccountId32) -> Option<crate::InstitutionCidNumber> {
+        Some(b"CN220-CTZN2-198805200-2026".to_vec().try_into().unwrap())
+    }
     // 隔离夹具验证登记原文及两个不同的签署席位。门槛算法由 manage 自有测试覆盖。
     fn management_approved(cid: &[u8], who: &AccountId32, role: &[u8], expected: [u8;32],
         expires_at: u64, payload: &[u8], approvals: &[crate::RoleApproval<AccountId32>]) -> bool {
@@ -198,7 +204,9 @@ impl crate::offbank_check::CidAccountQuery<AccountId32> for MockCid {
         who: &AccountId32,
         _action_code: u32,
     ) -> bool {
-        cid_number == OFFBANK_CID && role_code == offbank_role_code().as_slice() && who == &offbank_admin()
+        role_code == offbank_role_code().as_slice()
+            && ((cid_number == OFFBANK_CID && who == &offbank_admin())
+                || (cid_number == OFFBANK2_CID && who == &AccountId32::from(offbank2_admin_pair().public())))
     }
 
     /// 测试 mock:OFFBANK_MAIN / OFFBANK2_MAIN 满足资格白名单,负路径单测自行覆盖。 / Test mock: OFFBANK_MAIN / OFFBANK2_MAIN meets the qualification white list, and the negative path single test covers itself.
@@ -251,9 +259,16 @@ impl offbank::OperatorVerifier for Test {
     }
 }
 
+pub struct TestClock;
+impl frame_support::traits::Time for TestClock {
+    type Moment = u64;
+    fn now() -> u64 { 1_800_000_000_000 }
+}
+
 impl offbank::Config for Test {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
+    type Clock = TestClock;
     type MaxBatchSize = ConstU32<256>;
     type MaxBatchSignatureLength = ConstU32<{ crate::MAX_OPERATOR_PROOF }>;
     type OperatorVerifier = Test;

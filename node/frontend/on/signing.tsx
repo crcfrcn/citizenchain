@@ -2,10 +2,10 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import type { ReactNode } from 'react';
 import { ScannerView, createQrAssembler } from '@citizenchain/protocol';
 export { SigningQr } from '@citizenchain/protocol';
-import { Button, ConfigProvider, Input, Space, Typography, Modal } from 'antd';
+import { Button, ConfigProvider, Input, Space, Typography } from 'antd';
 import { ScanOutlined, SearchOutlined } from '@ant-design/icons';
 import { encodeCc58 } from './codes';
-import { CID_MODAL_Z_INDEX, cidTheme, notice } from './controls';
+import { CID_MODAL_Z_INDEX, cidTheme, notice, OperationModal } from './controls';
 import type { AdminAuth, PrepareAdminActionOutput } from './auth';
 import { adminHeaders, request } from './http';
 import {
@@ -43,9 +43,8 @@ export function CitizenSignatureModal({
 export function SigningDialog({ open, title, onCancel, zIndex = CID_MODAL_Z_INDEX.securitySignature, children }: {
   open: boolean; title: string; onCancel(): void; zIndex?: number; children: ReactNode;
 }) {
-  return <Modal title={<span style={{ display: 'block', textAlign: 'center', fontWeight: 600 }}>{title}</span>}
-    open={open} onCancel={onCancel} footer={null} destroyOnHidden maskClosable={false}
-    keyboard={false} width={760} zIndex={zIndex}>{children}</Modal>;
+  return <OperationModal title={title} open={open} onCancel={onCancel} destroyOnHidden
+    guardDraft={false} width={760} zIndex={zIndex}>{children}</OperationModal>;
 }
 
 export function RegistrationSignerFields({ role, titleId, actions, wallet, cid, name }: {
@@ -168,15 +167,11 @@ export function ScanAccountModal(props: {
   };
 
   return (
-    <Modal
-      title={<div style={{ textAlign: 'center', width: '100%' }}>扫描账户码</div>}
+    <OperationModal
+      title="扫描账户码"
       open={props.open}
       onCancel={props.onClose}
-      footer={[
-        <Button key="cancel" onClick={props.onClose}>
-          取消
-        </Button>,
-      ]}
+      guardDraft={false}
       destroyOnHidden
       width={420}
       zIndex={CID_MODAL_Z_INDEX.accountScan}
@@ -205,7 +200,7 @@ export function ScanAccountModal(props: {
           {error}
         </Typography.Paragraph>
       )}
-    </Modal>
+    </OperationModal>
   );
 }
 

@@ -817,14 +817,14 @@ void reviewCitizenPay() {
       expect(service.verifyPayload(bad).canSign, isFalse);
     }
   });
-  test('持续授权、撤销和单次付款逐字节核对金标，拒绝错动作和非法资金原文', () {
+  test('持续授权和单次付款逐字节核对金标，拒绝错动作和非法资金原文', () {
     final doc=jsonDecode(File('../../runtime/genesis/gold/domain.json').readAsStringSync()) as Map;
     const context=ReviewContext(networkByGenesis:_noNetwork,encodeAddress:_unusedAddress);
+    expect(QrActions.actionKeyForCode(34), isNull);
     for (final row in [...doc['vectors'],...doc['mandate_vectors'],...doc['payment_vectors']]) {
-      if (!['0x27','0x28','0x29'].contains(row['op_tag'])) continue;
-      final cancel=row['op_tag']=='0x28';
+      if (!['0x27','0x29'].contains(row['op_tag'])) continue;
       final single=row['op_tag']=='0x29';
-      final action=single?35:cancel?34:33;
+      final action=single?35:33;
       final text=row['scale_payload_hex'] as String;
       final bytes=Uint8List.fromList([for(var i=0;i<text.length;i+=2) int.parse(text.substring(i,i+2),radix:16)]);
       final key=QrActions.actionKeyForCode(action)!;
@@ -832,7 +832,10 @@ void reviewCitizenPay() {
       final chain = _OffbankNetwork();
       final liveBytes = Uint8List.fromList(bytes);
       final deadline = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 240;
-      ByteData.sublistView(liveBytes).setUint64(bytes.length - 8, deadline * 1000 + 123, Endian.little);
+      final trailing = single ? 40 : 57;
+      final deadlineOffset = bytes.length - trailing - 8;
+      ByteData.sublistView(liveBytes).setUint64(deadlineOffset, deadline * 1000 + 123, Endian.little);
+      ByteData.sublistView(liveBytes).setUint64(bytes.length - 8, deadline * 1000 + 123 + 86400000, Endian.little);
       final accepted = QrReviewService(context: ReviewContext(
         networkByGenesis: (h) => h == chain.genesisHash ? chain : null,
         encodeAddress: encodeCc58Address,
@@ -843,7 +846,7 @@ void reviewCitizenPay() {
       expect(keys.toSet(), hasLength(keys.length));
       expect(keys, containsAll(GeneratedQrActionRegistry.requiredFieldsByCode[action]!));
       expect(keys, isNot(contains('citizenpay_expected_signer')));
-      expect(keys.last, cancel ? 'valid_until_ms' : 'funding_scope');
+      expect(keys.last, 'funding_scope');
       expect(accepted.entries.singleWhere((e) => e.key == 'valid_until_ms').value, contains('.123 UTC'));
       if (action == 33) {
         expect(accepted.entries.singleWhere((e) => e.key == 'payer_cid').label, '付款方身份CID号');
@@ -851,14 +854,15 @@ void reviewCitizenPay() {
         expect(keys.indexOf('amount_yuan'), lessThan(keys.indexOf('max_fee_yuan')));
       }
       if (single) {
-        expect(decoded.fields['funding_scope'], '仅本次付款');
+        expect(decoded.fields['funding_scope'], contains('仅本次付款'));
         expect(decoded.fields['offbank_cid_number'] != decoded.fields['recipient_offbank_cid'], row['name']=='cross_offbank');
         expect(decoded.fields.containsKey('request_id'), isTrue);
         expect(decoded.fields.containsKey('authorization_id'), isFalse);
         final network = _OffbankNetwork();
         final end = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 300;
         final live = Uint8List.fromList(bytes);
-        ByteData.sublistView(live).setUint64(live.length-8,end*1000,Endian.little);
+        ByteData.sublistView(live).setUint64(live.length-48,end*1000,Endian.little);
+        ByteData.sublistView(live).setUint64(live.length-8,end*1000+86400000,Endian.little);
         final service = QrReviewService(context:ReviewContext(
           networkByGenesis:(h)=>h == network.genesisHash ? network : null, encodeAddress:_unusedAddress));
         bool allow(Uint8List raw,int expiry) => service.verifyPayload(SignReviewRequest(
@@ -867,14 +871,14 @@ void reviewCitizenPay() {
         expect(allow(live,end+1),isFalse);
         expect(allow(live,end-400),isFalse);
         expect(allow(Uint8List.fromList(live)..[0]=22,end),isFalse);
-        expect(allow(Uint8List.fromList(live)..fillRange(live.length-40,live.length-8,0),end),isFalse);
-      } else if (!cancel) {
+        expect(allow(Uint8List.fromList(live)..fillRange(live.length-80,live.length-48,0),end),isFalse);
+      } else {
         final scope = decoded.reviewFields['funding_scope'];
         expect(scope, contains('可撤销'));
         expect(scope, contains('每次固定金额'));
-        expect(scope, contains('不限制扣款次数、周期或累计金额'));
-        expect(scope, contains('请求截止时间仅限制本次提交'));
-        final altered=Uint8List.fromList(bytes)..[bytes.length-9]=2;
+        expect(scope, contains('累计上限（含手续费）'));
+        expect(scope, contains('有效至'));
+        final altered=Uint8List.fromList(bytes)..[deadlineOffset-1]=2;
         expect(PayloadDecoder.decode(hex(altered),expectedAction:key,context:context),isNull);
         expect(decoded.fields['recipient_kind'],row['op_tag']=='0x27' && row['name']=='OP_SIGN_CITIZENPAY_AUTHORIZE'?'机构':'个人');
       }
@@ -885,23 +889,21 @@ void reviewCitizenPay() {
       for (final wrong in [bytes.sublist(0,32),[...bytes,0],bytes.sublist(1)]) {
         expect(PayloadDecoder.decode(hex(wrong),expectedAction:key,context:context),isNull);
       }
-      for (final other in [33, 34, 35].where((code) => code != action)) {
+      for (final other in [33, 35].where((code) => code != action)) {
         expect(PayloadDecoder.decode(hex(bytes), expectedAction: QrActions.actionKeyForCode(other),
             context: context), isNull);
       }
       // 创世哈希后紧跟付款行 CID。拒绝非法银行和非最短 SCALE 长度。
       final length = bytes[32] >> 2;
-      final idStart = bytes.length - 32 - 8 - (action == 33 ? 1 : 0);
+      final idStart = deadlineOffset - 32 - (action == 33 ? 1 : 0);
       for (final invalid in <List<int>>[
         Uint8List.fromList(bytes)..[33] = 0,
         [...bytes.take(32), (length << 2) | 1, 0, ...bytes.skip(33)],
         Uint8List.fromList(bytes)..fillRange(idStart, idStart + 32, 0),
         bytes.sublist(0, bytes.length - 1),
-        if (!cancel) ...[
           // 编号前依次为本金与费用上限，均为小端 u128。
           Uint8List.fromList(bytes)..fillRange(idStart - 32, idStart - 16, 0),
           Uint8List.fromList(bytes)..fillRange(idStart - 16, idStart, 255),
-        ],
       ]) {
         expect(PayloadDecoder.decode(hex(invalid), expectedAction: key, context: context),
             isNull, reason: row['name'] as String);
@@ -995,7 +997,9 @@ void reviewCitizenPay() {
   test('零钱包开户、充值、提现及销户严格核对字段边界', () {
     List<int> approval(int fee, [int size = 64]) => [
       ...le(2, 8), ...le(3, 8), ...le(fee, 16), ...le(90, 4), ...role,
-      ...List.filled(32, 7), ...le(size * 4 + 1, 2), ...List.filled(size, 8),
+      ...List.filled(32, 7),
+      if (fee == 0) 0 else ...[4, ...genesis, ...le(100, 16), ...le(fee, 16)],
+      ...le(size * 4 + 1, 2), ...List.filled(size, 8),
     ];
     for (final row in [
       ([19, 0, ...offbank, ...le(0, 16)], 'open_offbank'),
@@ -1016,6 +1020,9 @@ void reviewCitizenPay() {
         ));
         expect(result.canSign, isTrue, reason: result.rejectReason);
         expect(result.entries.singleWhere((e) => e.key == 'approval_height').value, '90');
+        if (row.$1[1] == 2) {
+          expect(review?.fields['allocation_count'], '1');
+        }
       }
       expect(decode([...row.$1, 255]), isNull);
       expect(decode(row.$1.sublist(0, row.$1.length - 1)), isNull);
@@ -1030,17 +1037,41 @@ void reviewCitizenPay() {
     expect(decode([19, 6, ...le(35, 4)]), isNull);
   });
 
+  test('撤销资金授权审阅核对银行和授权号', () {
+    final bank = vec('GD001-SFGF0-123456789-2026');
+    final id = List<int>.filled(32, 9);
+    final call = [19, 10, ...bank, ...genesis, ...id];
+    final raw = PayloadDecoder.decode(hex(call), expectedAction: 'revoke_offbank', context: context);
+    expect(raw?.fields['authorization_id'], hex(id));
+    expect(decode(call)?.action, 'revoke_offbank');
+    expect(decode([...call, 255]), isNull);
+    expect(decode([19, 10, ...bank, ...genesis, ...List<int>.filled(32, 0)]), isNull);
+  });
+
+  List<int> userProof(int amount, int fee) {
+    final cid = vec('GD001-SFGF0-123456789-2026');
+    final payload = [ ...genesis, ...cid, ...genesis, ...cid, ...List<int>.filled(32, 8),
+      ...le(amount, 16), ...le(fee, 16), ...genesis, ...le(1896048300000, 8), ...genesis, ...le(1896134700000, 8) ];
+    return [4, ...genesis, 0, ...le(payload.length * 4 + 1, 2), ...payload,
+      1, 1, ...List<int>.filled(64, 7), 4, ...genesis, ...le(amount, 16), ...le(fee, 16)];
+  }
+
   test('结算按项审阅并拒绝重复地址、错误签名长度和尾随数据', () {
     final header = [19, 4, ...offbank, ...role, ...genesis, ...le(1, 8), ...genesis];
     final item = [1, ...vec('CN220-CTZN2-198805200-2026'), ...genesis, ...le(100, 16), ...le(2, 16)];
+    final row = [...genesis, ...le(100, 16), ...le(2, 16)];
+    final allocations = [4, ...row];
     final signature = [1, 1, ...List.filled(64, 7)];
     for (final size in [64, 65, 3309, 5260, 5261, 5262]) {
-      final data = [...header, 4, ...item, ...le(size * 4 + 1, 2), ...List.filled(size, 7)];
+      final data = [...header, 4, ...item, ...allocations, ...userProof(100, 2), ...le(size * 4 + 1, 2), ...List.filled(size, 7)];
       expect(decode(data) != null, size == 64 || size == 5261);
     }
-    final call = [...header, 4, ...item, ...signature];
+    final call = [...header, 4, ...item, ...allocations, ...userProof(100, 2), ...signature];
     expect(decode(call)?.fields['batch_items'], contains('CN220-CTZN2-198805200-2026'));
-    expect(decode([...header, 8, ...item, ...item, ...signature]), isNull);
+    expect(decode([...header, 8, ...item, ...item, ...allocations, ...userProof(100, 2), ...signature]), isNull);
+    expect(decode([...header, 4, ...item, 8, ...row, ...row, ...userProof(100, 2), ...signature]), isNull);
+    final wrongAmount = [...allocations]..[33] = 99;
+    expect(decode([...header, 4, ...item, ...wrongAmount, ...userProof(100, 2), ...signature]), isNull);
     expect(decode([...header, 4, ...item, 0]), isNull);
     expect(decode([...call, 255]), isNull);
   });
@@ -1051,7 +1082,8 @@ void reviewCitizenPay() {
     final oldPay = [171, 130, 76, 91, 118, 82, 132, 201, 225, 175, 141, 66, 228, 81, 39, 141, 89, 97, 80, 88, 168, 88, 102, 145, 124, 204, 218, 249, 86, 184, 213, 202];
     final header = [19,4,...cid,...role,...genesis,...le(1,8),...genesis,4];
     List<int> build(int kind,List<int> target,List<int> wallet,int fee) => [
-      ...header,kind,...target,...wallet,...le(0,16),...le(fee,16),1,1,...List.filled(64,7)
+      ...header,kind,...target,...wallet,...le(0,16),...le(fee,16),
+      4,...genesis,...le(0,16),...le(fee,16),...userProof(100, fee),1,1,...List.filled(64,7)
     ];
     DecodedPayload? read(List<int> call) {
       final raw = [...call,0,4,0,0,...le(13,4),...le(12,4),...genesis,...genesis,0];

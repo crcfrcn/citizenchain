@@ -5,15 +5,15 @@ import type { AdminAuth } from './auth';
 import { passkeySubmitHeaders } from './auth';
 import type { PrepareInstitutionChainOutput, InstitutionAccount, MultisigChainStatus } from './orgs';
 import { adminRequest, ApiError } from './http';
-import { Button, Popconfirm, Table, Tag, Form, Input, Modal, Typography, Alert, Card, Descriptions, Select, Space } from 'antd';
+import { Button, Table, Tag, Form, Input, Typography, Alert, Card, Descriptions, Select, Space, Spin } from 'antd';
 import type { TableColumnsType } from 'antd';
 import { IdentityCidText } from '../client/cid';
 import { tryEncodeCc58 } from './codes';
 import { useEffect, useState, Fragment, useRef } from 'react';
 import { submitChainSign, useChainSign } from './signing';
-import { notice, CID_MODAL_Z_INDEX, useWorkbenchLayout, type PanelFrame } from './controls';
+import { notice, CID_MODAL_Z_INDEX, OperationModal, useWorkbenchLayout, type PanelFrame } from './controls';
 import type { ReactNode } from 'react';
-import { BankOutlined, SwapOutlined } from '@ant-design/icons';
+import { BankOutlined, PlusOutlined, SwapOutlined } from '@ant-design/icons';
 import { getGovernanceState, getOwnInstitution } from './orgs';
 
 // 查询机构账户并请求新增或关闭账户的链上提案准备。 / Query the institutional account and request the on-chain proposal preparation to add or close the account.
@@ -124,6 +124,7 @@ function formatBalance(fen?: string | null): string {
 }
 
 interface Props {
+  title?: string;
   accounts: InstitutionAccount[];
   loading: boolean;
   /** 是否允许在本视图发起自定义账户关闭提案；注册局详情页为只读。 / Whether to initiate a custom account closure proposal in this view; the registry details page is read-only. */
@@ -152,7 +153,7 @@ const STATUS_COLOR: Record<MultisigChainStatus, string> = {
 };
 
 export const AccountList: React.FC<Props> = ({
-  accounts,
+  title, accounts,
   loading,
   canDelete,
   onDelete,
@@ -162,6 +163,8 @@ export const AccountList: React.FC<Props> = ({
   afterList,
   frame: customFrame,
 }) => {
+  const [closing, setClosing] = useState<InstitutionAccount>();
+  const [closingBusy, setClosingBusy] = useState(false);
   const [search, setSearch] = useState('');
   const [keyword, setKeyword] = useState('');
   const { Frame: hostFrame, Search, Pager, listStyle, tableClass, usePageSize, usePageCursor } = useWorkbenchLayout();
@@ -225,28 +228,34 @@ export const AccountList: React.FC<Props> = ({
       render: (_value, row) => row.canDelete && row.balanceFen && row.balanceFen !== '0' ? (
         <Typography.Text type="secondary">先在机构资金转出账户余额</Typography.Text>
       ) : row.canDelete ? (
-        <Popconfirm
-          title={`发起注销账户 "${row.accountName}"？`}
-          description="零余额账户须经本机构账户管理员严格过半签署后注销"
-          onConfirm={() => onDelete?.(row.accountName)}
-          okText="发起提案" okButtonProps={{ danger: true }} cancelText="取消"
-        >
-          <Button size="small" danger type="link">发起注销联署</Button>
-        </Popconfirm>
+        <Button size="small" danger type="link" onClick={() => setClosing(row)}>发起注销联署</Button>
       ) : <span style={{ color: '#999', fontSize: 12 }}>-</span>,
     });
   }
-  return <Frame title={`账户列表(${accounts.length})`} actions={
-    <Search label="查询账户" placeholder="请输入账户名称或地址查询"
-      value={search} onChange={setSearch} onSearch={value => { setKeyword(value); pager.first(); }}
-      onCreate={onCreate} createDisabled={createDisabled} />
-  }>
+  const tools = <Search label="查询账户" placeholder="请输入账户名称或地址查询"
+    value={search} onChange={setSearch} onSearch={value => { setKeyword(value); pager.first(); }}
+    onCreate={title ? undefined : onCreate} createDisabled={createDisabled} />;
+  return <Frame title={title ?? `账户列表(${accounts.length})`} actions={title && onCreate ? <Space wrap>
+    {tools}
+    <Button type="primary" autoInsertSpace={false} icon={<PlusOutlined />} disabled={createDisabled} onClick={onCreate}>增加</Button>
+  </Space> : tools}>
     {beforeList}
     <div ref={frame} style={listStyle}>
     <Table<InstitutionAccount> className={tableClass} tableLayout="fixed"
       scroll={{ x: 1100 }} rowKey={row => `${row.cidNumber}|${row.accountName}`}
       loading={loading} dataSource={matches.slice(offset, offset + size)} pagination={false} columns={columns} />
     {afterList}
+    {closing && <OperationModal title="发起注销账户" open dismissible confirmLoading={closingBusy}
+      onCancel={() => setClosing(undefined)} okText="发起提案" okButtonProps={{ danger: true }}
+      onOk={async () => {
+        setClosingBusy(true);
+        try { await onDelete?.(closing.accountName); setClosing(undefined); }
+        catch (error) { notice.error(error, '发起注销联署失败'); }
+        finally { setClosingBusy(false); }
+      }}>
+      <p>{closing.accountName}</p>
+      <p>零余额账户须经本机构账户管理员严格过半签署后注销</p>
+    </OperationModal>}
     <Pager page={pager.page} busy={loading} first={pager.first} previous={pager.previous}
       next={offset + size < matches.length ? () => pager.next(offset + size) : undefined} />
     </div>
@@ -326,18 +335,8 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
   return (
     <>
-      <Modal
-        title={<div style={{ textAlign: 'center', width: '100%' }}>新建账户</div>}
-        open={open}
-        onCancel={onCancel}
-        footer={[
-          <Button key="cancel" onClick={onCancel}>
-            取消
-          </Button>,
-          <Button key="submit" type="primary" loading={submitting} onClick={() => form.submit()}>
-            {submitting ? '提交中...' : '发起提案'}
-          </Button>,
-        ]}
+      <OperationModal title="新建账户" open={open} onCancel={onCancel}
+        confirmLoading={submitting} okText="发起提案" onOk={() => form.submit()}
         destroyOnHidden
       >
         <div style={{ marginBottom: 12 }}>
@@ -359,6 +358,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
           >
             <Input placeholder="如:办案账户、工资账户、采购账户..." maxLength={30} />
           </Form.Item>
+          {proposerRoles.length === 1 && <Typography.Text>办理岗位：{proposerRoles[0].label}</Typography.Text>}
           {proposerRoles.length > 1 && <Form.Item
             label="办理岗位"
             name="proposerRoleCode"
@@ -367,7 +367,7 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
             <Select options={proposerRoles} />
           </Form.Item>}
         </Form>
-      </Modal>
+      </OperationModal>
       {chainSignModal}
     </>
   );
@@ -378,17 +378,24 @@ export const CreateAccountModal: React.FC<CreateAccountModalProps> = ({
 
 export type AccountManageSectionProps = {
   auth: AdminAuth;
+  title?: string;
   frame?: PanelFrame;
 };
 
-export function InstitutionCitizenPay({ auth, cidNumber = auth.institutionCidNumber, accounts = [], frame: Frame }: {
+export function InstitutionCitizenPay({ auth, cidNumber = auth.institutionCidNumber, accounts = [], frame: Frame, transfer = false, openTransfer = false, onTransferClose }: {
   auth: AdminAuth;
   cidNumber?: string;
   accounts?: InstitutionAccount[];
   frame?: PanelFrame;
+  transfer?: boolean;
+  openTransfer?: boolean;
+  onTransferClose?: () => void;
 }) {
+  if (transfer && (cidNumber !== auth.institutionCidNumber || !auth.roleCodes?.includes('ACCOUNT_ADMINISTRATOR'))) {
+    return openTransfer ? <Alert type="error" message="须由本机构账户管理员办理" /> : null;
+  }
   const key = `${auth.accessToken}:${auth.roleCodes.join()}:${cidNumber}`;
-  let Panel: React.ComponentType<{ accessToken: string; institutionAuth: AdminAuth; frame?: PanelFrame }> | undefined;
+  let Panel: React.ComponentType<{ accessToken: string; institutionAuth: AdminAuth; frame?: PanelFrame; transfer?: boolean; openTransfer?: boolean; onTransferClose?: () => void }> | undefined;
   if (cidNumber && auth.institutionCidNumber === cidNumber) {
     try {
       Panel = moduleView('citizenpay', 'CitizenPayPanel');
@@ -397,20 +404,22 @@ export function InstitutionCitizenPay({ auth, cidNumber = auth.institutionCidNum
     }
   }
   const account = accounts.find(row => row.cidNumber === cidNumber && row.accountKind === 'pay');
-  if (Panel) return <Panel key={key} accessToken={auth.accessToken} institutionAuth={auth} frame={Frame} />;
+  if (Panel) return <Panel key={key} accessToken={auth.accessToken} institutionAuth={auth} frame={Frame} transfer={transfer} openTransfer={openTransfer} onTransferClose={onTransferClose} />;
+  if (transfer) return openTransfer ? <Alert type="error" message="公民付模块暂不可用" /> : null;
   const details = <Descriptions bordered column={1} items={[
     { key: 'pay', label: '机构公民付账户', children: tryEncodeCc58(account?.accountId) },
   ]} />;
   return Frame ? <Frame title="公民付">{details}</Frame> : details;
 }
 
-function useAccountProposers(auth: AdminAuth, cidNumber: string) {
-  const [roles, setRoles] = useState<{ auth: AdminAuth; cid: string; choices: { value: string; label: string }[] }>();
+function useAccountProposerState(auth: AdminAuth, cidNumber: string) {
+  const [roles, setRoles] = useState<{ auth: AdminAuth; cid: string; choices: { value: string; label: string }[]; error?: boolean }>();
   useEffect(() => {
     if (!cidNumber || auth.institutionCidNumber !== cidNumber) return;
     let current = true;
     void getGovernanceState(auth, cidNumber).then(state => {
-      if (!current || state.cidNumber !== cidNumber) return;
+      if (!current) return;
+      if (state.cidNumber !== cidNumber) { setRoles({ auth, cid: cidNumber, choices: [], error: true }); return; }
       const choices = state.roles.filter(role => role.active && role.roleCode === 'ACCOUNT_ADMINISTRATOR'
         && auth.roleCodes.includes(role.roleCode)
         && role.assignments.some(assignment => assignment.effective && assignment.personCid === auth.personCid)
@@ -418,11 +427,15 @@ function useAccountProposers(auth: AdminAuth, cidNumber: string) {
         .map(role => ({ value: role.roleCode, label: role.roleName }));
       setRoles({ auth, cid: cidNumber, choices });
     }).catch(() => {
-      if (current) setRoles(undefined);
+      if (current) setRoles({ auth, cid: cidNumber, choices: [], error: true });
     });
     return () => { current = false; };
   }, [auth, cidNumber]);
-  return roles?.auth === auth && roles.cid === cidNumber ? roles.choices : [];
+  return roles?.auth === auth && roles.cid === cidNumber ? roles : undefined;
+}
+
+function useAccountProposers(auth: AdminAuth, cidNumber: string) {
+  return useAccountProposerState(auth, cidNumber)?.choices ?? [];
 }
 
 export function InstitutionAccounts({ auth, cidNumber, fullName, accounts, loading, onReload }: {
@@ -436,7 +449,7 @@ export function InstitutionAccounts({ auth, cidNumber, fullName, accounts, loadi
   const [createFor, setCreateFor] = useState<string>();
   const proposerRoles = useAccountProposers(auth, cidNumber);
   return <>
-    <AccountList key={cidNumber} accounts={accounts} loading={loading} canDelete={false}
+    <AccountList key={cidNumber} title="账户管理" accounts={accounts} loading={loading} canDelete={false}
       onCreate={() => setCreateFor(cidNumber)} createDisabled={proposerRoles.length === 0} />
     <CreateAccountModal auth={auth} cidNumber={cidNumber} fullName={fullName} existingAccounts={accounts}
       proposerRoles={proposerRoles} open={createFor === cidNumber && proposerRoles.length > 0} onCancel={() => setCreateFor(undefined)}
@@ -444,7 +457,33 @@ export function InstitutionAccounts({ auth, cidNumber, fullName, accounts, loadi
   </>;
 }
 
-export function AccountManageSection({ auth, frame }: AccountManageSectionProps) {
+/** 公开账户页验明本机构签名人后，沿用既有开户联署表单。 */
+export function InstitutionAccountCreate({ auth, cid, name, onClose, onCreated }: {
+  auth: AdminAuth; cid: string; name: string; onClose: () => void; onCreated: () => void;
+}) {
+  const roles = useAccountProposerState(auth, cid);
+  const [accounts, setAccounts] = useState<InstitutionAccount[]>();
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let live = true;
+    if (auth.institutionCidNumber === cid && auth.roleCodes.includes('ACCOUNT_ADMINISTRATOR')) {
+      void listAccounts(auth, cid).then(value => { if (live) setAccounts(value); })
+        .catch(reason => { if (live) setError(reason instanceof Error ? reason.message : String(reason)); });
+    }
+    return () => { live = false; };
+  }, [auth, cid]);
+  if (auth.institutionCidNumber !== cid || !auth.roleCodes.includes('ACCOUNT_ADMINISTRATOR')) {
+    return <Alert type="error" message="须由本机构账户管理员办理" />;
+  }
+  if (error) return <Alert type="error" message={error} />;
+  if (roles?.error) return <Alert type="error" message="无法读取本机构账户管理员" />;
+  if (!accounts || !roles) return <Spin />;
+  if (!roles.choices.length) return <Alert type="error" message="须由本机构至少三名有效账户管理员办理" />;
+  return <CreateAccountModal auth={auth} cidNumber={cid} fullName={name} existingAccounts={accounts}
+    proposerRoles={roles.choices} open onCancel={onClose} onCreated={() => { onCreated(); onClose(); }} />;
+}
+
+export function AccountManageSection({ auth, frame, title }: AccountManageSectionProps) {
   const [cidNumber, setCidNumber] = useState('');
   const [fullName, setFullName] = useState('');
   const [accounts, setAccounts] = useState<InstitutionAccount[]>([]);
@@ -533,7 +572,7 @@ export function AccountManageSection({ auth, frame }: AccountManageSectionProps)
     </>;
   return (
     <>
-      <AccountList accounts={accounts} loading={loading} canDelete={proposerRoles.length > 0}
+      <AccountList title={title} accounts={accounts} loading={loading} canDelete={proposerRoles.length > 0}
         onDelete={name => signOperation('close', name)}
         onCreate={() => setCreateOpen(true)} createDisabled={proposerRoles.length === 0 || busy}
         frame={frame} afterList={frame ? operationList : undefined} />
@@ -573,6 +612,7 @@ type FundsPanelProps = {
   canWrite?: boolean;
   layout?: 'governance';
   frame?: PanelFrame;
+  workbenchActions?: ReactNode;
   children?: ReactNode;
 };
 type FundsDialog = { kind: FundsKind; source: string; title: string };
@@ -581,7 +621,7 @@ type PendingFunds = { requestId: string; accountId: string; signature: string };
 export function InstitutionFundsPanel(props: FundsPanelProps) {
   return <FundsPanel key={`${props.auth.accessToken}|${props.auth.personCid}|${props.auth.walletEpoch}|${props.auth.accountId}|${props.auth.institutionCidNumber}|${props.auth.roleCodes.join()}|${props.cidNumber}`} {...props}/>;
 }
-function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, children }: FundsPanelProps) {
+function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, workbenchActions, children }: FundsPanelProps) {
   const { inset, listStyle, surfaceClass } = useWorkbenchLayout();
   const isGovernance = layout === 'governance';
   const tiled = isGovernance && !Frame;
@@ -703,6 +743,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, ch
   );
   const actions = (
     <Space wrap size={tiled ? 12 : undefined} style={isGovernance || Frame ? undefined : { marginBottom: 16, marginTop: error ? 12 : 0 }}>
+      {workbenchActions}
       {actionButton('转账', <SwapOutlined/>, locked || !own || !model?.canTransfer || !first?.accountId,
         () => open({ kind: 'transfer', source: first?.accountId ?? '', title: '转账' }))}
       {clearing?.accountId && actionButton('清算行提款', <BankOutlined/>, locked || !own || !model?.canTransfer,
@@ -753,9 +794,11 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, ch
     {cursor && <div style={{ alignSelf: 'flex-end', marginTop: Frame ? 'auto' : 0, paddingTop: inset }}>
       <Button loading={pageBusy} onClick={() => void more()}>加载更多付款请求</Button>
     </div>}
-    <Modal title={dialog?.title} open={!!dialog} onCancel={() => { if (!locked) { quoteGeneration.current++; setDialog(null); setQuoting(false); } }} maskClosable={!locked} closable={!locked} zIndex={CID_MODAL_Z_INDEX.business}
-      footer={<Space><Button disabled={locked} onClick={() => { quoteGeneration.current++; setDialog(null); setQuoting(false); }}>取消</Button><Button disabled={!input || locked} loading={quoting} onClick={() => void estimate()}>估算费用</Button>
-        {pending ? <Button type="primary" loading={busy} onClick={() => void resume()}>恢复原交易</Button> : <Button type="primary" disabled={!quoted || !own} loading={busy} onClick={submit}>签名发起付款</Button>}</Space>}>
+    <OperationModal title={dialog?.title} open={!!dialog} onCancel={() => { quoteGeneration.current++; setDialog(null); setQuoting(false); }}
+      busy={locked || quoting} zIndex={CID_MODAL_Z_INDEX.business}
+      action={pending ? <Button type="primary" loading={busy} onClick={() => void resume()}>恢复原交易</Button>
+        : quoted ? <Button type="primary" disabled={!own || locked} loading={busy} onClick={submit}>签名发起付款</Button>
+        : <Button type="primary" disabled={!input || locked} loading={quoting} onClick={() => void estimate()}>估算费用</Button>}>
       <Space direction="vertical" size={12} style={{ width: '100%' }}>
         <label>付款账户</label>
         {dialog?.kind === 'transfer' || dialog?.kind === 'close' ? <Select aria-label="付款账户" value={source} disabled={locked} style={{ width: '100%' }} onChange={setSource}
@@ -773,7 +816,7 @@ function FundsPanel({ auth, cidNumber, canWrite = true, layout, frame: Frame, ch
           <Descriptions.Item label="最低保留余额">{fundsMoney(quoted.minimumBalanceFen)}</Descriptions.Item>
         </Descriptions>}
       </Space>
-    </Modal>{chainSignModal}
+    </OperationModal>{chainSignModal}
   </>;
   const refresh = <Button disabled={busy} onClick={reload}>刷新资金状态</Button>;
   if (Frame) return <Frame title="机构治理" actions={<Space wrap>{actions}{refresh}</Space>}>{content}</Frame>;

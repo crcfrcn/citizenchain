@@ -656,6 +656,32 @@ where
     let citizen_prefix = storage_key::citizen_registry_prefix();
     let identity_prefix = storage_key::voting_identity_prefix();
     let candidate_prefix = storage_key::candidate_identity_prefix();
+    let inactive_purged = |cid: &[u8]| {
+        let Ok(cid_number) = identity::CidNumberBound::try_from(cid.to_vec()) else { return false };
+        let (marker, activity) = runtime::configs::inactivity_proof_keys(&cid_number);
+        let (Some(mark), Some(previous)) = (post(&marker), parent(&activity)) else { return false };
+        let job_key = entitybase::institution::closing::Jobs::hashed_key_for(&cid_number);
+        let started = match parent(&job_key) {
+            Some(raw) => {
+                let Ok(job) = decode_exact::<entitybase::institution::closing::Job>(&raw, "closing job") else {
+                    return false;
+                };
+                job.started
+            }
+            None => block,
+        };
+        decode_exact::<u32>(&mark,"inactive deregistration").ok() == Some(block)
+            && started != 0 && started <= block
+            && runtime::configs::inactive_person_due(&previous,started)
+            && post(&job_key).is_none()
+            && post(&activity).is_none()
+            && post(&storage_key::citizen_registry(cid)).is_none()
+            && post(&storage_key::voting_identity(cid)).is_none()
+            && post(&storage_key::candidate_identity(cid)).is_none()
+            && post(&identity::AccountIdByCid::<runtime::Runtime>::hashed_key_for(&cid_number)).is_none()
+            && post(&identity::BackupAccountsByCid::<runtime::Runtime>::hashed_key_for(&cid_number)).is_none()
+            && post(&identity::RealNameIdentityByCid::<runtime::Runtime>::hashed_key_for(&cid_number)).is_none()
+    };
     for key in delta.keys() {
         if key.starts_with(&citizen_prefix) {
             let cid = parse_vec_map_key(key, &citizen_prefix, "CidRegistry")?;
@@ -676,12 +702,14 @@ where
         if key.starts_with(&identity_prefix) {
             let cid = parse_vec_map_key(key, &identity_prefix, "VotingIdentityByCid")?;
             if post(key).is_none() {
+                if inactive_purged(&cid) { continue }
                 return Err(GuardError::CitizenIdentityDeleted);
             }
             validate_identity_dependency(&cid, &post)?;
         }
         if key.starts_with(&candidate_prefix) {
             let cid = parse_vec_map_key(key, &candidate_prefix, "CandidateIdentityByCid")?;
+            if post(key).is_none() && inactive_purged(&cid) { continue }
             check_candidate_transition(block, &cid, parent(key), post(key), &post)?;
         }
     }

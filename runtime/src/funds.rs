@@ -127,8 +127,33 @@ impl StoredMap<AccountId, AccountData> for RuntimeBalanceAccounts {
         mutate: impl FnOnce(&mut Option<AccountData>) -> Result<R, E>,
     ) -> Result<R, E> {
         <System as StoredMap<AccountId, AccountData>>::try_mutate_exists(who, |data| {
+            let old = data.as_ref().cloned().unwrap_or_default();
+            let before = old.free.saturating_add(old.reserved);
             let funded = data.as_ref().is_some_and(|account| account.free != 0);
             let result = mutate(data)?;
+            let new = data.as_ref().cloned().unwrap_or_default();
+            let after = new.free.saturating_add(new.reserved);
+            let settles_reserve = new.free == old.free && new.reserved < old.reserved
+                && new.frozen <= old.frozen;
+            if (before > after || new.reserved > old.reserved || new.frozen > old.frozen)
+                && !settles_reserve
+                && System::block_number() != 0
+            {
+                register_nonce_weight(RocksDbWeight::get().reads(4));
+                if inactivity::institution_wallet_closing(who) && !inactivity::is_cleanup()
+                    && offbank::ClosingDebit::<Runtime>::get().as_ref() != Some(who) {
+                    return Err(sp_runtime::DispatchError::Other("机构账户已停办").into());
+                }
+            }
+            if before != after && System::block_number() != 0 {
+                inactivity::BalanceChanges::insert(who, ());
+                register_nonce_weight(RocksDbWeight::get().writes(1));
+            }
+            if after > before && System::block_number() != 0 {
+                // Balances 的转账在借方扣款后入账。底层入账不能在此拒绝，
+                // 业务入口先验目标；退款等内部来款提交后让清扫重查。
+                inactivity::credited(who);
+            }
             if !funded && data.as_ref().is_some_and(|account| account.free != 0) {
                 let db = RocksDbWeight::get();
                 let mut weight = Weight::from_parts(2_000_000, 3_593).saturating_add(db.reads(1));
@@ -144,6 +169,721 @@ impl StoredMap<AccountId, AccountData> for RuntimeBalanceAccounts {
             Ok(result)
         })
     }
+}
+
+mod inactivity {
+    use super::*;
+    use alloc::collections::{BTreeMap, BTreeSet};
+    use codec::{Decode, Encode, MaxEncodedLen};
+    use frame_support::{
+        pallet_prelude::{OptionQuery, ValueQuery},
+        storage::{
+            types::{StorageDoubleMap, StorageValue},
+            with_storage_layer,
+        },
+        traits::Currency,
+    };
+    use sp_runtime::{DispatchError, DispatchResult};
+
+    type Cid = identity::CidNumberBound;
+    const WINDOW: BlockNumber = 17_520;
+    const PERSON_LIMIT: Balance = 10_000;
+    const ENTITY_LIMIT: Balance = 100_000;
+    const CLEANUP_ROWS: u32 = 128;
+    const CLEANUP_PER_BLOCK: u32 = 4;
+    type Transfers =
+        frame_support::BoundedVec<(BlockNumber, u32), frame_support::traits::ConstU32<WINDOW>>;
+
+    #[derive(Clone, Default, Decode, Encode, MaxEncodedLen)]
+    struct Activity {
+        first: BlockNumber,
+        low: Option<BlockNumber>,
+        transfers: Transfers,
+    }
+
+    #[derive(Clone, Default, Decode, Encode, MaxEncodedLen)]
+    struct Sweep {
+        after: Option<SweepCursor>,
+        blocked: bool,
+        done: bool,
+    }
+
+    macro_rules! prefix {
+        ($($name:ident),+ $(,)?) => {$(
+            pub(super) struct $name;
+            impl StorageInstance for $name {
+                fn pallet_prefix() -> &'static str { "RuntimeInactivity" }
+                const STORAGE_PREFIX: &'static str = stringify!($name);
+            }
+        )+};
+    }
+    prefix!(
+        BalanceChangesStore,
+        ActivityStore,
+        DueStore,
+        CursorStore,
+        BackfillStore,
+        DeletedStore,
+        DeletedCidsStore,
+        CleanupCursorStore,
+        CleanupStore,
+        SweepStore
+    );
+    pub(super) type BalanceChanges =
+        StorageMap<BalanceChangesStore, Blake2_128Concat, AccountId, (), OptionQuery>;
+    type Activities = StorageMap<ActivityStore, Blake2_128Concat, Cid, Activity, OptionQuery>;
+    type Due = StorageDoubleMap<
+        DueStore,
+        Blake2_128Concat,
+        BlockNumber,
+        Blake2_128Concat,
+        Cid,
+        (),
+        OptionQuery,
+    >;
+    type Cursor = StorageValue<CursorStore, BlockNumber, OptionQuery>;
+    type Backfill = StorageValue<BackfillStore, (u8, Option<Cid>), ValueQuery>;
+    use entitybase::institution::closing::{Deadlines, Job, Jobs};
+    type CleanupCursor = StorageValue<CleanupCursorStore, Cid, OptionQuery>;
+    type Cleanup = StorageValue<CleanupStore, (), OptionQuery>;
+    type SweepCursor = frame_support::BoundedVec<u8, frame_support::traits::ConstU32<256>>;
+    type Sweeps = StorageMap<SweepStore, Blake2_128Concat, Cid, Sweep, ValueQuery>;
+    type Deleted = StorageMap<DeletedStore, Blake2_128Concat, Cid, BlockNumber, OptionQuery>;
+    type DeletedCids = StorageValue<
+        DeletedCidsStore,
+        frame_support::BoundedVec<Cid, frame_support::traits::ConstU32<CLEANUP_PER_BLOCK>>,
+        ValueQuery,
+    >;
+
+    pub(super) fn proof(cid: &Cid) -> (Vec<u8>, Vec<u8>) {
+        (
+            Deleted::hashed_key_for(cid),
+            Activities::hashed_key_for(cid),
+        )
+    }
+
+    pub(super) fn institution_wallet_closing(who: &AccountId) -> bool {
+        publicentity::AccountRegisteredCid::<Runtime>::get(who)
+            .map(|row| row.cid_number)
+            .or_else(|| {
+                privateentity::AccountRegisteredCid::<Runtime>::get(who).map(|row| row.cid_number)
+            })
+            .is_some_and(|cid| {
+                entitybase::institution::closing::stopped(&cid, System::block_number())
+            })
+    }
+
+    pub(super) fn is_cleanup() -> bool {
+        Cleanup::exists()
+    }
+
+    pub(super) fn credited(who: &AccountId) {
+        let cid = publicentity::AccountRegisteredCid::<Runtime>::get(who)
+            .map(|row| row.cid_number)
+            .or_else(|| {
+                privateentity::AccountRegisteredCid::<Runtime>::get(who).map(|row| row.cid_number)
+            });
+        register_nonce_weight(RocksDbWeight::get().reads(3));
+        if let Some(cid) = cid.filter(|cid| Jobs::contains_key(cid)) {
+            Sweeps::remove(cid);
+            register_nonce_weight(RocksDbWeight::get().writes(1));
+        }
+    }
+
+    pub(super) fn person_due(raw: &[u8], now: BlockNumber) -> bool {
+        use codec::DecodeAll;
+        let Ok(mut activity) = Activity::decode_all(&mut &raw[..]) else {
+            return false;
+        };
+        activity
+            .transfers
+            .retain(|(block, _)| block.saturating_add(WINDOW) > now);
+        activity.first != 0 && due_at(&activity, PERSON_LIMIT, now) <= now
+    }
+
+    enum Subject {
+        Person(Option<AccountId>),
+        Public(Option<AccountId>),
+        Private(Option<AccountId>),
+    }
+
+    impl Subject {
+        fn get(cid: &Cid) -> Option<Self> {
+            if identity::CidRegistry::<Runtime>::contains_key(cid) {
+                let parts = genesis::cid::number::parse_cid_number_parts_bytes(cid).ok()?;
+                if !matches!(&parts.institution, b"CTZN" | b"NATP") {
+                    return None;
+                }
+                return Some(Self::Person(identity::AccountIdByCid::<Runtime>::get(cid)));
+            }
+            if entitybase::institution::fixed_institution_by_cid(cid).is_some() {
+                return None;
+            }
+            let account = || {
+                RuntimeInstitutionQuery::lookup_institution_account(
+                    cid,
+                    genesis::accounts::RESERVED_NAME_MAIN,
+                )
+            };
+            if let Some(info) = publicentity::Institutions::<Runtime>::get(cid) {
+                return (info.created_at != 0).then(|| Self::Public(account()));
+            }
+            privateentity::Institutions::<Runtime>::get(cid)
+                .filter(|info| info.created_at != 0)
+                .map(|_| Self::Private(account()))
+        }
+
+        fn wallet(&self) -> Option<&AccountId> {
+            match self {
+                Self::Person(wallet) | Self::Public(wallet) | Self::Private(wallet) => {
+                    wallet.as_ref()
+                }
+            }
+        }
+
+        fn threshold(&self) -> Balance {
+            match self {
+                Self::Person(_) => PERSON_LIMIT,
+                _ => ENTITY_LIMIT,
+            }
+        }
+    }
+
+    fn cid_of(account: &AccountId) -> Option<Cid> {
+        identity::CidByAccountId::<Runtime>::get(account)
+            .or_else(|| {
+                publicentity::AccountRegisteredCid::<Runtime>::get(account)
+                    .map(|entry| entry.cid_number)
+            })
+            .or_else(|| {
+                privateentity::AccountRegisteredCid::<Runtime>::get(account)
+                    .map(|entry| entry.cid_number)
+            })
+    }
+
+    fn main_cid(account: &AccountId) -> Option<Cid> {
+        let cid = cid_of(account)?;
+        (Subject::get(&cid)?.wallet() == Some(account)).then_some(cid)
+    }
+
+    fn clearing_cid(account: &AccountId) -> Option<Cid> {
+        let claim = privateentity::AccountRegisteredCid::<Runtime>::get(account)?;
+        (claim.account_name.as_slice() == genesis::accounts::RESERVED_NAME_CLEARING)
+            .then_some(claim.cid_number)
+    }
+
+    fn due_at(activity: &Activity, threshold: Balance, now: BlockNumber) -> BlockNumber {
+        let mut total = 0u128;
+        let mut trade_due = now;
+        for (block, amount) in activity.transfers.iter().rev() {
+            total += Balance::from(*amount);
+            if total >= threshold {
+                trade_due = block.saturating_add(WINDOW);
+                break;
+            }
+        }
+        let balance_due = activity
+            .low
+            .map_or(BlockNumber::MAX, |low| low.saturating_add(WINDOW - 1));
+        balance_due
+            .min(trade_due)
+            .max(activity.first.saturating_add(WINDOW - 1))
+    }
+
+    fn observe(cid: &Cid, amount: Balance, now: BlockNumber) {
+        if entitybase::institution::closing::stopped(cid, now) {
+            return;
+        }
+        let Some(subject) = Subject::get(cid) else {
+            return;
+        };
+        let mut activity = Activities::get(cid).unwrap_or(Activity {
+            first: now,
+            ..Default::default()
+        });
+        let threshold = subject.threshold();
+        activity
+            .transfers
+            .retain(|(block, _)| block.saturating_add(WINDOW) > now);
+        if amount != 0 {
+            let amount = amount.min(threshold) as u32;
+            if let Some((block, last)) = activity
+                .transfers
+                .last_mut()
+                .filter(|(block, _)| *block == now)
+            {
+                debug_assert_eq!(*block, now);
+                *last = last.saturating_add(amount).min(threshold as u32);
+            } else {
+                // 每个区块只合计一条，到期行已清除，最多保留一个窗口。
+                let _ = activity.transfers.try_push((now, amount));
+            }
+        }
+        let low = subject
+            .wallet()
+            .map_or(0, <Balances as Currency<AccountId>>::total_balance)
+            < threshold;
+        activity.low = low.then(|| activity.low.unwrap_or(now));
+        if let Some(previous) = Deadlines::get(cid) {
+            Due::remove(previous, cid);
+        }
+        let next = due_at(&activity, threshold, now);
+        Due::insert(next, cid, ());
+        Deadlines::insert(cid, next);
+        Activities::insert(cid, activity);
+        Cursor::mutate(|cursor| *cursor = Some(cursor.map_or(now, |old| old.min(now))));
+    }
+
+    fn enroll(observed: &mut BTreeMap<Cid, Balance>) {
+        let (mut kind, mut after) = Backfill::get();
+        if kind > 2 {
+            return;
+        }
+        for _ in 0..64 {
+            let current = match kind {
+                0 => after.as_ref().map_or_else(
+                    || identity::CidRegistry::<Runtime>::iter_keys().next(),
+                    |cid| {
+                        identity::CidRegistry::<Runtime>::iter_from_key(cid)
+                            .next()
+                            .map(|(key, _)| key)
+                    },
+                ),
+                1 => after.as_ref().map_or_else(
+                    || publicentity::Institutions::<Runtime>::iter_keys().next(),
+                    |cid| {
+                        publicentity::Institutions::<Runtime>::iter_from_key(cid)
+                            .next()
+                            .map(|(key, _)| key)
+                    },
+                ),
+                2 => after.as_ref().map_or_else(
+                    || privateentity::Institutions::<Runtime>::iter_keys().next(),
+                    |cid| {
+                        privateentity::Institutions::<Runtime>::iter_from_key(cid)
+                            .next()
+                            .map(|(key, _)| key)
+                    },
+                ),
+                _ => break,
+            };
+            if let Some(cid) = current {
+                if !Activities::contains_key(&cid) {
+                    observed.entry(cid.clone()).or_default();
+                }
+                after = Some(cid);
+            } else {
+                kind += 1;
+                after = None;
+            }
+        }
+        Backfill::put((kind, after));
+        register_nonce_weight(RocksDbWeight::get().reads_writes(130, 1));
+    }
+
+    fn release_balance(account: &AccountId) -> Result<bool, DispatchError> {
+        use frame_support::traits::fungible::{Inspect, InspectHold};
+        use frame_support::traits::tokens::{Fortitude, Preservation};
+        use pallet_revive::{AccountId32Mapper, AddressMapper};
+
+        // 地址映射押金由 Revive 按原业务规则解除。其他押金保留所属模块的结清入口。
+        let reason = pallet_revive::HoldReason::AddressMapping.into();
+        if <Balances as InspectHold<AccountId>>::balance_on_hold(&reason, account) != 0 {
+            type Mapper = AccountId32Mapper<Runtime>;
+            frame_support::ensure!(
+                Mapper::to_account_id(&Mapper::to_address(account)) == *account,
+                DispatchError::Other("地址映射押金归属不符")
+            );
+            Mapper::unmap(account)?;
+        }
+        Ok(<Balances as Inspect<AccountId>>::reducible_balance(
+            account,
+            Preservation::Expendable,
+            Fortitude::Polite,
+        ) == <Balances as Currency<AccountId>>::total_balance(account))
+    }
+
+    fn sweep(account: &AccountId, fund: &AccountId) -> DispatchResult {
+        let amount = Balances::total_balance(account);
+        if amount != 0 {
+            let expected = Balances::free_balance(fund)
+                .checked_add(amount)
+                .ok_or(DispatchError::Other("安全基金余额溢出"))?;
+            <Balances as Currency<AccountId>>::transfer(
+                account,
+                fund,
+                amount,
+                frame_support::traits::ExistenceRequirement::AllowDeath,
+            )?;
+            frame_support::ensure!(
+                Balances::total_balance(account) == 0 && Balances::free_balance(fund) == expected,
+                DispatchError::Other("机构余额未结清")
+            );
+        }
+        Ok(())
+    }
+
+    macro_rules! sweep_accounts {
+        ($cid:expr, $fund:expr, $entity:ident, $pallet:ident) => {{
+            let mut sweep_state = Sweeps::get($cid);
+            if sweep_state.done {
+                return $pallet::deregister($cid, CLEANUP_ROWS);
+            }
+            let account = match sweep_state.after.take() {
+                Some(cursor) => $entity::InstitutionAccounts::<Runtime>::iter_prefix_from(
+                    $cid,
+                    cursor.into_inner(),
+                )
+                .next(),
+                None => $entity::InstitutionAccounts::<Runtime>::iter_prefix($cid).next(),
+            };
+            if let Some((name, account)) = account {
+                frame_support::ensure!(
+                    RuntimeInstitutionQuery::account_belongs_to($cid, &account.account_id),
+                    DispatchError::Other("注销账户归属不符")
+                );
+                let next = SweepCursor::try_from(
+                    $entity::InstitutionAccounts::<Runtime>::hashed_key_for($cid, &name),
+                )
+                .map_err(|_| DispatchError::Other("机构账户游标越界"))?;
+                if name.as_slice() != genesis::accounts::RESERVED_NAME_CLEARING {
+                    if release_balance(&account.account_id)? {
+                        sweep(&account.account_id, $fund)?;
+                        if genesis::accounts::institution_protocol_kind_by_name(&name).is_none() {
+                            $pallet::remove_empty_account($cid, &name)?;
+                        }
+                    } else {
+                        sweep_state.blocked = true;
+                    }
+                }
+                sweep_state.after = Some(next);
+            } else {
+                sweep_state.done = !sweep_state.blocked;
+                sweep_state.blocked = false;
+            }
+            Sweeps::insert($cid, sweep_state);
+            Ok(false)
+        }};
+    }
+
+    fn retire(cid: &Cid, subject: Subject) -> Result<bool, DispatchError> {
+        let fund = AccountId::new(genesis::cid::country::country_cb::SAFETY_FUND_ACCOUNT);
+        match subject {
+            Subject::Person(_) => {
+                CitizenVote::remove_identity(cid)?;
+                if !PublicEntity::remove_person_assignments(cid)?
+                    || !PrivateEntity::remove_person_assignments(cid)?
+                {
+                    return Ok(false);
+                }
+                let scopes: Vec<_> =
+                    publicentity::GovernmentResidenceQualifications::<Runtime>::iter_key_prefix(
+                        cid,
+                    )
+                    .take(CLEANUP_ROWS as usize)
+                    .collect();
+                if !scopes.is_empty() {
+                    for scope in scopes {
+                        publicentity::GovernmentResidenceQualifications::<Runtime>::remove(
+                            cid, scope,
+                        );
+                    }
+                    return Ok(false);
+                }
+                crate::Identity::deregister(cid, CLEANUP_ROWS)
+            }
+            Subject::Public(_) => sweep_accounts!(cid, &fund, publicentity, PublicEntity),
+            Subject::Private(_) => {
+                if let Some(reserve) = RuntimeInstitutionQuery::lookup_institution_account(
+                    cid,
+                    genesis::accounts::RESERVED_NAME_CLEARING,
+                ) {
+                    if offbank::RegistrationId::<Runtime>::contains_key(cid)
+                        && !offbank::ClosingSeals::<Runtime>::contains_key(cid)
+                    {
+                        return Ok(false);
+                    }
+                    if !release_balance(&reserve)? {
+                        // 其他账户继续结清，清算账户的原路退款在所属模块解除限制后恢复。
+                        if Sweeps::get(cid).done {
+                            return Ok(false);
+                        }
+                        return sweep_accounts!(cid, &fund, privateentity, PrivateEntity);
+                    }
+                    let (payments, finished) = offbank::deposit::refund_step::<Runtime>(
+                        cid,
+                        &reserve,
+                        &fund,
+                        CLEANUP_ROWS,
+                    )?;
+                    for (recipient, amount) in payments {
+                        if let Some(other) = clearing_cid(&recipient) {
+                            offbank::deposit::credit::<Runtime>(&other, &reserve, 0, amount)?;
+                        }
+                    }
+                    if !finished {
+                        return Ok(false);
+                    }
+                }
+                sweep_accounts!(cid, &fund, privateentity, PrivateEntity)
+            }
+        }
+    }
+
+    fn admit(now: BlockNumber) {
+        let Some(mut block) = Cursor::get() else {
+            return;
+        };
+        let db = RocksDbWeight::get();
+        let weight = db
+            .reads_writes(10, 7)
+            .saturating_add(Weight::from_parts(10_000_000, 150_000));
+        let maximum = RuntimeBlockWeights::get().max_block;
+        for _ in 0..64 {
+            if block > now
+                || !System::block_weight()
+                    .total()
+                    .saturating_add(weight)
+                    .all_lte(maximum)
+            {
+                break;
+            }
+            register_nonce_weight(weight);
+            let Some(cid) = Due::iter_key_prefix(block).next() else {
+                block = block.saturating_add(1);
+                continue;
+            };
+            Due::remove(block, &cid);
+            let Some(subject) = Subject::get(&cid) else {
+                Activities::remove(&cid);
+                Deadlines::remove(&cid);
+                continue;
+            };
+            if Deadlines::get(&cid) != Some(block) {
+                continue;
+            }
+            // 下一个区块即拒绝该主体的新业务，即使本块的推进预算已经用完。
+            Jobs::insert(&cid, Job { started: block });
+            Deadlines::remove(&cid);
+            if matches!(subject, Subject::Person(_)) {
+                let _ = with_storage_layer(|| CitizenVote::remove_identity(&cid));
+            }
+        }
+        Cursor::put(block);
+    }
+
+    fn process(now: BlockNumber) {
+        admit(now);
+        let weight = RocksDbWeight::get()
+            .reads_writes(4_096, 4_096)
+            .saturating_add(Weight::from_parts(100_000_000, 2_000_000));
+        let maximum = RuntimeBlockWeights::get().max_block;
+        let mut visited = BTreeSet::new();
+        let mut cursor = CleanupCursor::get();
+        for _ in 0..CLEANUP_PER_BLOCK {
+            if !System::block_weight()
+                .total()
+                .saturating_add(weight)
+                .all_lte(maximum)
+            {
+                break;
+            }
+            let next = cursor
+                .as_ref()
+                .and_then(|cid| Jobs::iter_keys_from_key(cid).next())
+                .or_else(|| Jobs::iter_keys().next());
+            let Some(cid) = next else {
+                cursor = None;
+                break;
+            };
+            if !visited.insert(cid.clone()) {
+                break;
+            }
+            cursor = Some(cid.clone());
+            register_nonce_weight(weight);
+            let Some(subject) = Subject::get(&cid) else {
+                continue;
+            };
+            let person = matches!(subject, Subject::Person(_));
+            let result = with_storage_layer(|| {
+                let issuance = Balances::total_issuance();
+                Cleanup::put(());
+                let finished = retire(&cid, subject)?;
+                Cleanup::kill();
+                frame_support::ensure!(
+                    Balances::total_issuance() == issuance,
+                    DispatchError::Other("注销改变了总发行量")
+                );
+                if finished {
+                    if person {
+                        Deleted::insert(&cid, now);
+                        DeletedCids::try_mutate(|cids| {
+                            cids.try_push(cid.clone())
+                                .map_err(|_| DispatchError::Other("注销超出区块预算"))
+                        })?;
+                    }
+                    Activities::remove(&cid);
+                    Sweeps::remove(&cid);
+                    offbank::ClosingSeals::<Runtime>::remove(&cid);
+                    Jobs::remove(&cid);
+                }
+                Ok::<(), DispatchError>(())
+            });
+            if result.is_err() {
+                sp_io::misc::print_utf8("注销清理待完成".as_bytes());
+            }
+        }
+        CleanupCursor::set(cursor);
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn inactivity_observes_the_full_window_and_either_threshold() {
+            let first = 20;
+            let mature = first + WINDOW - 1;
+            let mut activity = Activity {
+                first,
+                ..Default::default()
+            };
+            assert_eq!(due_at(&activity, PERSON_LIMIT, first), mature);
+            assert_eq!(due_at(&activity, PERSON_LIMIT, mature), mature);
+
+            activity
+                .transfers
+                .try_push((first, PERSON_LIMIT as u32))
+                .unwrap();
+            assert_eq!(due_at(&activity, PERSON_LIMIT, mature), mature + 1);
+            activity.low = Some(first);
+            assert_eq!(due_at(&activity, PERSON_LIMIT, mature), mature);
+            activity.low = None;
+            assert_eq!(due_at(&activity, ENTITY_LIMIT, mature), mature);
+        }
+    }
+
+    pub(super) fn run() {
+        let now = System::block_number();
+        for cid in DeletedCids::take() {
+            Deleted::remove(cid);
+        }
+        let changed: BTreeSet<_> = BalanceChanges::drain().map(|(wallet, _)| wallet).collect();
+        let mut observed = BTreeMap::<Cid, Balance>::new();
+        let mut receipts = BTreeMap::<(Option<u32>, AccountId, Cid), Balance>::new();
+        let mut credited = BTreeMap::<(Option<u32>, AccountId, Cid), Balance>::new();
+        let mut settlements = BTreeSet::<(Option<u32>, AccountId)>::new();
+        for record in System::events() {
+            let index = match record.phase {
+                frame_system::Phase::ApplyExtrinsic(index) => Some(index),
+                _ => None,
+            };
+            match record.event {
+                RuntimeEvent::Balances(pallet_balances::Event::Transfer { from, to, amount }) => {
+                    if let Some(cid) = main_cid(&from) {
+                        if cid_of(&to).as_ref() != Some(&cid) {
+                            let volume = observed.entry(cid).or_default();
+                            *volume = volume.saturating_add(amount);
+                        }
+                    }
+                    if let Some(cid) = clearing_cid(&to) {
+                        let receipt = receipts.entry((index, from, cid)).or_default();
+                        *receipt = receipt.saturating_add(amount);
+                    }
+                }
+                RuntimeEvent::Offbank(offbank::Event::Deposited {
+                    user,
+                    offbank_cid,
+                    amount,
+                    ..
+                })
+                | RuntimeEvent::Offbank(offbank::Event::OffbankRegistered {
+                    registrar_account_id: user,
+                    cid_number: offbank_cid,
+                    amount,
+                    ..
+                }) => {
+                    let credit = credited.entry((index, user, offbank_cid)).or_default();
+                    *credit = credit.saturating_add(amount);
+                }
+                RuntimeEvent::Offbank(offbank::Event::OffbankBatchSettled {
+                    offbank_cid, ..
+                }) => {
+                    if let Some(reserve) = RuntimeInstitutionQuery::lookup_institution_account(
+                        &offbank_cid,
+                        genesis::accounts::RESERVED_NAME_CLEARING,
+                    ) {
+                        settlements.insert((index, reserve));
+                    }
+                }
+                RuntimeEvent::Identity(
+                    identity::Event::CidOccupied { cid_number, .. }
+                    | identity::Event::CidSelfOccupied { cid_number, .. }
+                    | identity::Event::VotingIdentityRegistered { cid_number, .. }
+                    | identity::Event::CidAccountIdRebound {
+                        cid_number,
+                        slot: identity::CidSlot::Main,
+                        ..
+                    },
+                )
+                | RuntimeEvent::PublicEntity(publicentity::Event::InstitutionRegistered {
+                    cid_number,
+                    ..
+                })
+                | RuntimeEvent::PrivateEntity(
+                    privateentity::Event::InstitutionRegistered { cid_number, .. }
+                    | privateentity::Event::InstitutionSelfRegistered { cid_number, .. },
+                ) => {
+                    observed.entry(cid_number).or_default();
+                }
+                _ => {}
+            }
+        }
+        for ((index, source, cid), amount) in receipts {
+            if settlements.contains(&(index, source.clone())) {
+                continue;
+            }
+            let amount = amount.saturating_sub(
+                credited
+                    .remove(&(index, source.clone(), cid.clone()))
+                    .unwrap_or(0),
+            );
+            if amount != 0 && offbank::deposit::credit::<Runtime>(&cid, &source, 0, amount).is_err()
+            {
+                sp_io::misc::print_utf8("清算账户入金来源记账失败".as_bytes());
+            }
+        }
+        for wallet in changed {
+            if let Some(cid) = main_cid(&wallet) {
+                observed.entry(cid).or_default();
+            }
+        }
+        enroll(&mut observed);
+        for (cid, amount) in observed {
+            observe(&cid, amount, now);
+            register_nonce_weight(
+                RocksDbWeight::get()
+                    .reads_writes(8, 4)
+                    .saturating_add(Weight::from_parts(8_000_000, 150_000)),
+            );
+        }
+        process(now);
+    }
+}
+
+pub struct DeregisterInactive;
+impl frame_support::traits::PostTransactions for DeregisterInactive {
+    fn post_transactions() {
+        inactivity::run();
+    }
+}
+
+pub fn inactivity_proof_keys(cid: &identity::CidNumberBound) -> (Vec<u8>, Vec<u8>) {
+    inactivity::proof(cid)
+}
+
+pub fn inactive_person_due(raw: &[u8], now: BlockNumber) -> bool {
+    inactivity::person_due(raw, now)
 }
 
 pub struct RuntimeNrcAccountProvider;
@@ -408,6 +1148,11 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             ) => FeeRoute::Free,
             RuntimeCall::CrossChain(_) => FeeRoute::Reject,
             // 金额只做严格整分转换，费用分类和计算仍走既有 signer_onchain_route。 / The amount is only strictly converted, and the cost classification and calculation still follow the existing signer_onchain_route.
+            RuntimeCall::Revive(pallet_revive::Call::eth_call { dest, value, .. })
+                if !value.is_zero() && {
+                    use pallet_revive::{AccountId32Mapper, AddressMapper};
+                    inactivity::institution_wallet_closing(&AccountId32Mapper::<Runtime>::to_account_id(dest))
+                } => FeeRoute::Reject,
             RuntimeCall::Revive(
                 pallet_revive::Call::eth_call { value, .. }
                 | pallet_revive::Call::eth_instantiate_with_code { value, .. },
@@ -417,10 +1162,11 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             },
             RuntimeCall::Revive(_) => FeeRoute::Reject,
             RuntimeCall::Onchain(onchain::pallet::Call::transfer_with_remark {
+                beneficiary_account_id,
                 amount,
                 remark,
                 ..
-            }) => transfer_fee_route(
+            }) if !inactivity::institution_wallet_closing(beneficiary_account_id) => transfer_fee_route(
                 who,
                 genesis::core_const::calculate_transfer_fee(*amount, !remark.is_empty()),
             ),
@@ -457,6 +1203,7 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                 };
                 match calls.iter().try_fold(0u128, |sum, call| {
                     let RuntimeCall::Onchain(onchain::pallet::Call::transfer_with_remark {
+                        beneficiary_account_id,
                         amount,
                         remark,
                         ..
@@ -464,6 +1211,9 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                     else {
                         return None;
                     };
+                    if inactivity::institution_wallet_closing(beneficiary_account_id) {
+                        return None;
+                    }
                     sum.checked_add(genesis::core_const::calculate_transfer_fee(
                         *amount,
                         !remark.is_empty(),
@@ -725,7 +1475,10 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
             RuntimeCall::Multisig(_) => FeeRoute::Reject,
             RuntimeCall::Offbank(offbank::Call::open { amount, .. }
                 | offbank::Call::deposit { amount, .. }) => signer_onchain_route(who, *amount),
-            RuntimeCall::Offbank(offbank::Call::close { .. }) => signer_onchain_route(who, 0),
+            RuntimeCall::Offbank(offbank::Call::close { .. } | offbank::Call::revoke { .. }) =>
+                signer_onchain_route(who, 0),
+            RuntimeCall::Offbank(offbank::Call::confirm_closing { .. } | offbank::Call::seal_closing { .. }) =>
+                signer_onchain_route(who, 0),
             RuntimeCall::Offbank(offbank::Call::withdraw { offbank_cid, amount, .. }) => {
                 if !offbank::Accounts::<Runtime>::contains_key(offbank_cid, who) {
                     return FeeRoute::Reject;
@@ -752,7 +1505,14 @@ impl onchain::CallFeeRoute<AccountId, RuntimeCall, Balance> for RuntimeFeeRouter
                     return FeeRoute::Reject;
                 }
                 // 用户手续费由链下扣取，19:4 内部仅从清算账户支付收入对应的链上费。
-                if !is_authorized_institution_actor(who, actor_cid_number, actor_role_code) {
+                let allowed = if offbank::Pallet::<Runtime>::closing_cutoff(actor_cid_number).is_some() {
+                    offbank::Pallet::<Runtime>::validate_settlement_operator(
+                        actor_cid_number, actor_role_code, who,
+                    ).is_ok()
+                } else {
+                    is_authorized_institution_actor(who, actor_cid_number, actor_role_code)
+                };
+                if !allowed {
                     return FeeRoute::Reject;
                 }
                 let Some(fee_amount) = batch.iter().try_fold(0u128, |sum, item| sum.checked_add(item.fee)) else {
@@ -898,14 +1658,20 @@ pub use multisig::{Call as PaymentCall, Event as PaymentEvent, TransferByNumber,
 
 impl entitybase::accounts::InstitutionAsset<AccountId> for RuntimeInstitutionAsset {
     fn offbank_withdrawal(cid: &[u8], source: &AccountId, registration: [u8;32], debit:u128) -> bool {
+        if entitybase::institution::closing::stopped(cid, System::block_number()) {
+            return false;
+        }
         let Ok(offbank) = offbank::InstitutionCidNumber::try_from(cid.to_vec()) else {return false};
         offbank::solvency::withdrawal::<Runtime>(&offbank,source,registration,debit)
     }
 
     fn can_spend(source: &AccountId, action: entitybase::accounts::InstitutionAssetAction) -> bool {
-        use entitybase::accounts::RestrictedSource;
+        use entitybase::accounts::{InstitutionAssetAction, RestrictedSource};
         // 固定公民付地址也可能在保留主账户列表中，须先排除。 / Exclude pay addresses before checking reserved main accounts.
-        if is_stake_account(source)
+        if (inactivity::institution_wallet_closing(source)
+            && !(action == InstitutionAssetAction::L2ClearingDebit
+                && offbank::ClosingDebit::<Runtime>::get().as_ref() == Some(source)))
+            || is_stake_account(source)
             || citizenpay::PersonalRecipientsByAccount::<Runtime>::contains_key(source)
             || is_reserved_pay_account(source)
             || is_cb_pay_account(source)
@@ -1041,17 +1807,68 @@ impl frame_support::traits::OnUnbalanced<pallet_balances::NegativeImbalance<Runt
     }
 }
 
+type InstitutionSettlement = multisig::payment::PaymentSettlement<
+    Runtime,
+    Balances,
+    RuntimeInstitutionQuery,
+    RuntimeInstitutionAsset,
+    RuntimeProtectedSourceChecker,
+    onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>,
+>;
+
+pub struct RuntimeInstitutionSettlement;
+
+impl entitybase::payment::InstitutionPaymentPolicy<AccountId> for RuntimeInstitutionSettlement {
+    fn person(who: &AccountId) -> Option<entitybase::payment::PaymentCid> {
+        InstitutionSettlement::person(who)
+    }
+
+    fn roster(
+        cid: &entitybase::payment::PaymentCid,
+    ) -> Vec<(entitybase::payment::PaymentCid, [u8; 32])> {
+        InstitutionSettlement::roster(cid)
+    }
+
+    fn source_revision(payment: &InstitutionPayment<AccountId>) -> Option<[u8; 32]> {
+        InstitutionSettlement::source_revision(payment)
+    }
+
+    fn check(payment: &InstitutionPayment<AccountId>) -> sp_runtime::DispatchResult {
+        frame_support::ensure!(!inactivity::institution_wallet_closing(&payment.recipient),
+            sp_runtime::DispatchError::Other("收款机构已停办"));
+        InstitutionSettlement::check(payment)
+    }
+
+    #[frame_support::transactional]
+    fn execute(
+        id: u128,
+        payment: &InstitutionPayment<AccountId>,
+    ) -> Result<(AccountId, u128), sp_runtime::DispatchError> {
+        frame_support::ensure!(!inactivity::institution_wallet_closing(&payment.recipient),
+            sp_runtime::DispatchError::Other("收款机构已停办"));
+        let (source, fee) = InstitutionSettlement::execute(id, payment)?;
+        if matches!(
+            payment.kind,
+            InstitutionPaymentKind::OffbankWithdrawal { .. }
+        ) {
+            let debit = payment
+                .amount
+                .checked_add(fee)
+                .ok_or(sp_runtime::DispatchError::Other("清算经营提款溢出"))?;
+            offbank::deposit::spend_capital::<Runtime>(&payment.institution, debit)?;
+            register_nonce_weight(offbank::weights::reserve_funds(
+                RocksDbWeight::get(),
+                offbank::batch_item::MAX_DEBITS,
+            ));
+        }
+        Ok((source, fee))
+    }
+}
+
 impl multisig::Config for Runtime {
     type RuntimeEvent = RuntimeEvent;
     type Currency = Balances;
-    type PaymentPolicy = multisig::payment::PaymentSettlement<
-        Runtime,
-        Balances,
-        RuntimeInstitutionQuery,
-        RuntimeInstitutionAsset,
-        RuntimeProtectedSourceChecker,
-        onchain::OnchainExecutionFeeCharger<Runtime, Balances, OnchainExecutionFeeDistributor>,
-    >;
+    type PaymentPolicy = RuntimeInstitutionSettlement;
     #[cfg(feature = "runtime-benchmarks")]
     type BenchmarkSetup = crate::benchmarks::InstitutionPaymentBenchmark;
 }
@@ -1234,6 +2051,9 @@ impl citizenpay::AccountPolicy<AccountId> for RuntimeCitizenPayAccounts {
 pub struct MultisigCidAccountQuery;
 
 impl offbank::offbank_check::CidAccountQuery<AccountId> for MultisigCidAccountQuery {
+    fn person_cid(account: &AccountId) -> Option<offbank::InstitutionCidNumber> {
+        identity::Pallet::<Runtime>::person_cid(account)
+    }
     fn administrators(cid: &[u8]) -> u64 {
         <RuntimeSystemInstitutions as ::manage::Institutions<AccountId>>::administrator_count(cid)
     }
@@ -1318,6 +2138,9 @@ impl offbank::offbank_check::CidAccountQuery<AccountId> for MultisigCidAccountQu
             return role_code == entitybase::roles::ROLE_CODE_SYSTEM_ADMINISTRATOR
                 && <privateentity::Pallet<Runtime> as entitybase::InstitutionRoleQuery<AccountId>>
                     ::is_active_assignment(cid_number, who, role_code);
+        }
+        if entitybase::institution::closing::stopped(cid_number, System::block_number()) {
+            return false;
         }
         RuntimeInstitutionRoleAuthorization::is_authorized(
             who,
