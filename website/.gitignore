@@ -1,0 +1,20 @@
+# 官网依赖与构建现场 / Website dependencies and build workspace
+node_modules/
+/target/
+dist/
+dist-ssr/
+coverage/
+**/*.tsbuildinfo
+
+# 本机日志与编辑器状态 / Local logs and editor state
+*.log
+*.local
+*.tmp
+*.swp
+.DS_Store
+.vscode/
+.idea/
+
+# 本机辅助入口不进入产品源码 / Keep local helper entry points out of product sources
+/CODEX.md
+/CLAUDE.md

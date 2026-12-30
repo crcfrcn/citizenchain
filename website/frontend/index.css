@@ -1,0 +1,474 @@
+/* 定义官网主题、字体和页面组件的全局样式。 / Define global website theme, fonts, and page-component styles. */
+
+@import "tailwindcss";
+
+@theme {
+  --color-gold-50: #fdf8e8;
+  --color-gold-100: #f9edc4;
+  --color-gold-200: #f3d98a;
+  --color-gold-300: #ecc44f;
+  --color-gold-400: #e5b020;
+  --color-gold-500: #d4a017;
+  --color-gold-600: #b8820f;
+  --color-gold-700: #916310;
+  --color-gold-800: #6b4a0d;
+  --color-gold-900: #4a330a;
+
+  --color-navy-50: #e8ecf4;
+  --color-navy-100: #c5cfe3;
+  --color-navy-200: #9bafd0;
+  --color-navy-300: #708fbd;
+  --color-navy-400: #4f73aa;
+  --color-navy-500: #2e5797;
+  --color-navy-600: #244680;
+  --color-navy-700: #1a3568;
+  --color-navy-800: #102450;
+  --color-navy-900: #081338;
+  --color-navy-950: #040a1f;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background-color: var(--color-navy-950);
+  color: #cbd5e1;
+  font-family: "Inter", "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 白皮书页直接渲染 citizenchain/CitizenChainWhitepaper.md，这里只约束官网阅读版式。 / The whitepaper page renders citizenchain/CitizenChainWhitepaper.md directly; this file constrains only the website reading layout. */
+.whitepaper-page {
+  color: #dbe4f0;
+  font-family: "Noto Sans SC", system-ui, -apple-system, sans-serif;
+}
+
+.whitepaper-shell {
+  align-items: start;
+}
+
+.whitepaper-toc {
+  border-left: 1px solid rgb(229 176 32 / 42%);
+  padding-left: 20px;
+}
+
+.whitepaper-toc-title {
+  margin-bottom: 18px;
+  color: var(--color-gold-400);
+  font-weight: 700;
+  letter-spacing: 0;
+  text-align: center;
+}
+
+.whitepaper-toc-title span {
+  display: block;
+}
+
+.whitepaper-toc-title span:last-child {
+  margin-top: 2px;
+  color: #92a4bd;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.whitepaper-toc-list {
+  max-height: calc(100vh - 150px);
+  overflow-y: auto;
+  padding-right: 8px;
+}
+
+.whitepaper-toc-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.whitepaper-toc-tree .whitepaper-toc-tree {
+  margin-left: 13px;
+  border-left: 1px dashed rgb(229 176 32 / 24%);
+  padding-left: 8px;
+}
+
+.whitepaper-toc-item {
+  margin: 3px 0;
+}
+
+.whitepaper-toc-link,
+.whitepaper-toc-trigger {
+  display: grid;
+  width: 100%;
+  grid-template-columns: 18px minmax(0, 1fr);
+  align-items: start;
+  border-left: 2px solid transparent;
+  border-radius: 0;
+  background: transparent;
+  color: #b8c5d8;
+  cursor: pointer;
+  font: inherit;
+  line-height: 1.35;
+  padding: 7px 10px;
+  text-align: left;
+  text-decoration: none;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.whitepaper-toc-link:hover,
+.whitepaper-toc-trigger:hover {
+  background-color: rgb(255 255 255 / 6%);
+  border-left-color: var(--color-gold-400);
+  color: #ffffff;
+}
+
+.whitepaper-toc-caret {
+  color: var(--color-gold-400);
+  font-weight: 800;
+  line-height: 1.35;
+}
+
+.whitepaper-toc-text {
+  min-width: 0;
+}
+
+.whitepaper-toc-text span,
+.whitepaper-toc-text small {
+  display: block;
+}
+
+.whitepaper-toc-text small {
+  margin-top: 2px;
+  color: #7788a1;
+  font-size: 11px;
+}
+
+.whitepaper-body {
+  min-width: 0;
+  border-left: 1px solid rgb(255 255 255 / 10%);
+  padding-left: clamp(24px, 4vw, 52px);
+}
+
+.whitepaper-body h1,
+.whitepaper-body h2,
+.whitepaper-body h3,
+.whitepaper-body h4 {
+  border-bottom: 1px solid rgb(229 176 32 / 36%);
+  scroll-margin-top: 96px;
+  color: #ffffff;
+  font-weight: 800;
+  letter-spacing: 0;
+  line-height: 1.22;
+  padding-bottom: 12px;
+}
+
+.whitepaper-body h1 {
+  margin: 42px 0 16px;
+  font-size: 26px;
+}
+
+.whitepaper-body h1:first-child {
+  border-bottom: 0;
+  margin-top: 0;
+  color: var(--color-gold-400);
+  font-size: clamp(32px, 4.8vw, 56px);
+  padding-bottom: 0;
+  text-align: center;
+}
+
+.whitepaper-body h2 {
+  margin: 34px 0 16px;
+  color: var(--color-gold-300);
+  font-size: 20px;
+}
+
+.whitepaper-body h3 {
+  margin: 28px 0 14px;
+  color: #f3d98a;
+  font-size: 18px;
+}
+
+.whitepaper-body h4 {
+  margin: 24px 0 12px;
+  font-size: 16px;
+}
+
+.whitepaper-body p,
+.whitepaper-body li {
+  color: #d2ddeb;
+  font-size: 16px;
+  letter-spacing: 0;
+  line-height: 1.9;
+}
+
+.whitepaper-body ul,
+.whitepaper-body ol {
+  margin: 14px 0 22px;
+  padding-left: 22px;
+}
+
+.whitepaper-body li {
+  margin: 0 0 18px;
+}
+
+.whitepaper-body li:last-child {
+  margin-bottom: 0;
+}
+
+.whitepaper-body a {
+  color: var(--color-gold-300);
+}
+
+.whitepaper-body img {
+  display: block;
+  height: auto;
+  max-width: 100%;
+  margin: 24px auto;
+  border: 1px solid rgb(255 255 255 / 14%);
+  border-radius: 8px;
+}
+
+.whitepaper-body .whitepaper-title-en,
+.whitepaper-body .whitepaper-heading-en,
+.whitepaper-body .whitepaper-en {
+  display: block;
+  color: #9eb0c9;
+  font-size: inherit;
+  font-style: normal;
+  letter-spacing: 0;
+  line-height: 1.75;
+}
+
+.whitepaper-body .whitepaper-heading-title {
+  display: block;
+}
+
+.whitepaper-body .whitepaper-title-en {
+  margin: 3px 0 0;
+  color: #ffffff;
+  font-size: clamp(20px, 2.8vw, 32px);
+  font-weight: 700;
+  text-align: center;
+}
+
+.whitepaper-body .whitepaper-heading-en {
+  margin: 4px 0 0;
+  color: #91a4bd;
+  font-weight: 700;
+  line-height: 1.28;
+}
+
+.whitepaper-body .whitepaper-en {
+  margin-top: 1px;
+  font-size: 16px;
+  padding-left: 14px;
+  border-left: 2px solid rgb(229 176 32 / 32%);
+  line-height: 1.5;
+}
+
+.whitepaper-body li .whitepaper-en {
+  margin-top: 0;
+  border-left: 0;
+  padding-left: 0;
+  line-height: 1.34;
+}
+
+.whitepaper-body hr {
+  border: 0;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+  margin: 36px 0;
+}
+
+.whitepaper-body pre {
+  overflow-x: auto;
+  border: 1px solid rgb(229 176 32 / 26%);
+  border-radius: 8px;
+  background: #071127;
+  color: #e7eef8;
+  padding: 16px;
+}
+
+.whitepaper-body code {
+  font-family: "Noto Sans SC", system-ui, -apple-system, sans-serif;
+  font-size: 16px;
+}
+
+.whitepaper-table-code {
+  overflow-x: auto;
+  margin: 20px 0 28px;
+  border: 1px solid rgb(229 176 32 / 30%);
+  border-radius: 8px;
+  background: #071127;
+}
+
+.whitepaper-table-code table {
+  width: 100%;
+  min-width: 720px;
+  border-collapse: collapse;
+  font-family: "Noto Sans SC", system-ui, -apple-system, sans-serif;
+}
+
+.whitepaper-table-code th,
+.whitepaper-table-code td {
+  border-bottom: 1px solid rgb(255 255 255 / 10%);
+  border-right: 1px solid rgb(255 255 255 / 8%);
+  color: #e7eef8;
+  font-size: 16px;
+  line-height: 1.6;
+  padding: 10px 12px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.whitepaper-table-code th {
+  background: rgb(229 176 32 / 12%);
+  color: #f7df9d;
+  font-weight: 700;
+}
+
+/* 术语和系统名称按最长字段分配宽度，说明列使用剩余空间。 / Allocate terminology and system-name column widths for their longest fields; use the remaining space for descriptions. */
+.whitepaper-table-code .whitepaper-terms :is(th, td):nth-child(-n + 2) {
+  width: 1%;
+  white-space: nowrap;
+}
+
+.whitepaper-table-code tr:last-child td {
+  border-bottom: 0;
+}
+
+.whitepaper-table-code th:last-child,
+.whitepaper-table-code td:last-child {
+  border-right: 0;
+}
+
+.whitepaper-back-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 40;
+  display: flex;
+  width: 46px;
+  height: 46px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgb(229 176 32 / 45%);
+  border-radius: 999px;
+  background: rgb(4 10 31 / 88%);
+  box-shadow: 0 14px 34px rgb(0 0 0 / 35%);
+  color: var(--color-gold-300);
+  cursor: pointer;
+  font-size: 24px;
+  font-weight: 800;
+  line-height: 1;
+  transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease, transform 0.15s ease;
+}
+
+.whitepaper-back-top:hover {
+  background: rgb(229 176 32 / 16%);
+  border-color: var(--color-gold-300);
+  color: #ffffff;
+  transform: translateY(-2px);
+}
+
+@media (max-width: 1023px) {
+  .whitepaper-toc {
+    position: static;
+    border-left: 0;
+    border-bottom: 1px solid rgb(229 176 32 / 36%);
+    padding: 0 0 20px;
+  }
+
+  .whitepaper-toc-list {
+    max-height: 300px;
+  }
+
+  .whitepaper-body {
+    border-left: 0;
+    padding-left: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .whitepaper-back-top {
+    right: 16px;
+    bottom: 16px;
+    width: 42px;
+    height: 42px;
+    font-size: 22px;
+  }
+}
+
+/* 公民宪法页加载与错误状态。 / Citizen constitution page loading and error states. */
+.constitution-message {
+  min-height: 60vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 24px;
+  color: #b8c5d8;
+  font-size: 16px;
+  text-align: center;
+}
+
+/* 官网宪法恢复历史阅读界面；节点模板与白皮书样式保持独立。 / Restore the website constitution's original reading interface; keep node templates and whitepaper styles independent. */
+/* 顶部版本标签（居中，紧随文档标题）。 / Centered version badge immediately below the document title. */
+.constitution-page .constitution-version {
+  margin: 6px 0 10px;
+  color: var(--color-gold-300);
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.constitution-page .constitution-version > span {
+  display: block;
+}
+
+.constitution-page .constitution-version-no {
+  margin-left: 10px;
+  color: #92a4bd;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+/* 章标题是各自 section 的 first-child，会误命中白皮书的 h1:first-child 英雄样式， / Chapter headings are each section's first-child and would incorrectly match the whitepaper h1:first-child hero style,
+   这里显式复位为普通章标题（下划线、左对齐）；只有文档标题才保留英雄样式。 / so explicitly reset them to ordinary underlined, left-aligned chapter headings; only the document title retains the hero style. */
+.constitution-page .whitepaper-body .constitution-chapter > h1 {
+  border-bottom: 1px solid rgb(229 176 32 / 36%);
+  margin: 42px 0 16px;
+  padding-bottom: 12px;
+  color: #ffffff;
+  font-size: clamp(28px, 4vw, 44px);
+  text-align: left;
+}
+
+/* 「不可修改条款」徽章：条标题内的金色内联标记。 / Unamendable-article badge: an inline gold marker within the article heading. */
+.constitution-page .constitution-immutable-badge {
+  display: inline-block;
+  margin-left: 10px;
+  padding: 2px 10px;
+  border: 1px solid rgb(229 176 32 / 55%);
+  border-radius: 999px;
+  background: rgb(229 176 32 / 12%);
+  color: var(--color-gold-300);
+  font-size: 12px;
+  font-weight: 700;
+  vertical-align: middle;
+  white-space: nowrap;
+}
+
+/* 底部链上内容摘要（可核对四端一致）。 / On-chain content digest at the bottom, allowing consistency checks across all four clients. */
+.constitution-page .constitution-hash {
+  margin-top: 40px;
+  padding-top: 16px;
+  border-top: 1px solid rgb(255 255 255 / 12%);
+  color: #7788a1;
+  font-size: 12px;
+  word-break: break-all;
+}
+
+/* 恢复官网宪法原有节、条及英文大小，不改变白皮书的字号。 / Restore original website constitution section, article, and English text sizes without changing whitepaper font sizes. */
+.constitution-page .whitepaper-body h2 { font-size: clamp(22px, 3vw, 32px); }
+.constitution-page .whitepaper-body h3 { font-size: clamp(18px, 2.2vw, 24px); }
+.constitution-page .whitepaper-body .whitepaper-heading-en,
+.constitution-page .whitepaper-body .whitepaper-en { font-size: 14px; }

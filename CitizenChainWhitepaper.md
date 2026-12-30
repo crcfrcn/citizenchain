@@ -410,12 +410,12 @@ crcfrcn/
 │   ├── node/           # 节点程序与桌面端 / Node and desktop application
 │   ├── runtime/        # 公民协议 / Runtime
 │   ├── onapp/          # 链上应用 / OnApp
-│   └── onstate/        # 链上中国 / OnState
+│   ├── onstate/        # 链上中国 / OnState
+│   └── website/        # 公民官网 / Official website
 ├── citizensdk/         # 公民软件包 / CitizenSDK
 ├── citizenapp/         # 公民移动端 / CitizenApp mobile application
 ├── citizenwallet/      # 离线冷钱包 / Offline cold wallet
-├── citizenserve/       # 公民服务端 / CitizenServe
-└── citizenweb/         # 官网与白皮书 / Official website and whitepaper
+└── citizenserve/       # 公民服务端 / CitizenServe
 
 tuyutata/
 ├── tuyulove/           # 途遇：iOS、Android / TuyuLove: iOS and Android

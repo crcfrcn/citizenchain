@@ -1,7 +1,7 @@
 // 验证README工具迁移、菜单顺序和原正文保护；不读取用户状态或网络。
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {menu,menuEnd,replaceMenu,mapMarkdown,relativeLinks,translateSvg,parseSvg,svgTexts,languages} from './build.mjs';
+import {menu,menuEnd,replaceMenu,mapMarkdown,relativeLinks,translateSvg,parseSvg,svgTexts,languages,readmeRoots} from './build.mjs';
 
 test('菜单沿用真实相对文档和原有显示方式',()=>{
  const values=[{code:'zh-CN',label:'简体中文',title:'语言'},{code:'en',label:'English',title:'Language'}],root=menu(values,'zh-CN'),translated=menu(values,'en',true);
@@ -40,11 +40,13 @@ test('受控SVG拒绝标签不匹配和外部实体',()=>{
  assert.throws(()=>parseSvg('<svg><text></svg>'));assert.throws(()=>parseSvg('<!DOCTYPE svg><svg/>'));
 });
 
-// 六个产品共用平行资源目录，菜单及图像引用仍指向唯一真实目标。
-test('六个产品平行目录统一使用三层根路径',()=>{
+// 仓库和官网包的菜单及图像引用均相对各自的 README 根目录。
+test('现有仓库和公民链官网包共用 README 相对链接规则',()=>{
  const items=[{code:'zh-CN',label:'简体中文',title:'语言'},{code:'en',label:'English',title:'Language'}];
- for(const product of ['citizenwallet','citizenweb','citizensdk','citizenserve','citizenchain','citizenapp']){
- const root='/workspace/'+product;
+ const roots=readmeRoots('/workspace',['citizenwallet','website','citizensdk','citizenserve','citizenchain','citizenapp']);
+ assert.equal(roots.website,'/workspace/citizenchain/website');
+ assert.equal(roots.citizenchain,'/workspace/citizenchain');
+ for(const root of Object.values(roots)){
  assert.ok(menu(items,'zh-CN',false,root).includes('assets/i18n/en/README.md'));
  const translated=menu(items,'en',true,root);
  assert.ok(translated.includes('../../../README.md'));

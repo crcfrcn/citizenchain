@@ -5904,8 +5904,6 @@ class PayloadDecoder {
     // 钱包只接受已登记的其他产品发布授权。 / The wallet accepts release approvals only for other registered products.
     const productPlatforms = <String, Set<String>>{
       'citizenapp': {'ios', 'android'},
-      // 公民网使用 web，公民服务端使用 cloudflare。 / CitizenWeb uses web. CitizenServe uses cloudflare.
-      'citizenweb': {'web'},
       'tuyulove': {'ios', 'android'},
       'tuyuserve': {'cloudflare'},
       'tuyuweb': {'web'},
@@ -5921,7 +5919,6 @@ class PayloadDecoder {
     const productNamesZh = <String, String>{
       'citizenapp': '公民',
       'citizenserve': '公民服务端',
-      'citizenweb': '公民官网',
       'tuyulove': '途遇',
       'tuyuserve': '途遇服务端',
       'tuyuweb': '途遇官网',

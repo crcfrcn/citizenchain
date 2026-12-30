@@ -8,7 +8,11 @@ import {languagesFor} from '../src/index.mjs';
 
 export const here=dirname(fileURLToPath(import.meta.url));
 export const chainRoot=resolve(here,'../../..');
-export const products=['citizenchain','citizenapp','citizenwallet','citizensdk','citizenserve','citizenweb'];
+export const products=['citizenchain','citizenapp','citizenwallet','citizensdk','citizenserve','website'];
+// 官网文档归公民链的 website 包，其余 README 仍归各自仓库。
+export function readmeRoots(workspace, selected){
+ return Object.fromEntries(selected.map(name=>[name,name==='website'?join(workspace,'citizenchain',name):join(workspace,name)]));
+}
 export const menuStart='<!-- readme-language-menu:start -->';
 export const menuEnd='<!-- readme-language-menu:end -->';
 export const translationNote='本译文为机器翻译稿；命令、路径和接口名称保持原样，技术含义以简体中文原文为准。';
@@ -191,7 +195,7 @@ export function generate(repositories,{check=false,menusOnly=false}={}){
 if(process.argv[1]&&resolve(process.argv[1])===fileURLToPath(import.meta.url)){
  const args=process.argv.slice(2);let workspace=dirname(chainRoot),selected=products,check=false,menusOnly=false,extract;
  while(args.length){const flag=args.shift();if(flag==='--workspace')workspace=resolve(args.shift());else if(flag==='--products'){selected=[];while(args.length&&!args[0].startsWith('--'))selected.push(args.shift());if(!selected.length||selected.some(name=>!products.includes(name)))throw Error('README产品范围无效');}else if(flag==='--check')check=true;else if(flag==='--menus-only')menusOnly=true;else if(flag==='--extract')extract=resolve(args.shift());else throw Error('未知README参数：'+flag);}
- const roots=Object.fromEntries(selected.map(name=>[name,join(workspace,name)]));
+ const roots=readmeRoots(workspace,selected);
  if(extract)writeFileSync(extract,JSON.stringify({languages:languages(),messages:sourceStrings(roots)},null,2)+'\n');
  else console.log((check?'Checked ':'Updated ')+generate(roots,{check,menusOnly}).length+' README resources');
 }

@@ -1,0 +1,329 @@
+# 官网塔塔自动化交付正式 Web 资产，成功后由同一工作流接续部署。
+
+name: 公民官网·Web
+run-name: 公民官网·Web·v${{ inputs.version || github.event.client_payload.version }}
+'on':
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 本轮正式版本
+        required: true
+        type: string
+  repository_dispatch:
+    types: [website-deploy]
+concurrency:
+  group: ${{ github.event_name == 'repository_dispatch' && 'citizenweb-web-deploy' || 'citizenweb-web' }}
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: write
+defaults:
+  run:
+    shell: bash
+    working-directory: website
+env:
+  PLATFORM: web
+  PRODUCT_WORK: ${{ github.workspace }}/website/target/build/${{ github.run_id }}-${{ github.run_attempt }}
+  SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
+jobs:
+  version:
+    if: github.event_name == 'workflow_dispatch'
+    name: 公民官网·Web·v${{ inputs.version }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: website/package.json
+      - id: version
+        name: 核对本轮正式版本
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DISPATCH_VERSION: ${{ inputs.version }}
+        run: |
+          node --input-type=module <<'JS'
+          import {appendFileSync} from 'node:fs';
+          import {nextVersion} from './scripts/config.mjs';
+          const version=await nextVersion({token:process.env.GH_TOKEN});
+          if(version!==process.env.DISPATCH_VERSION)throw Error('官网派发版本已变化');
+          appendFileSync(process.env.GITHUB_OUTPUT,'version='+version+'\n');
+          JS
+  compile:
+    needs: version
+    name: 公民官网·Web·v${{ needs.version.outputs.version }}
+    env:
+      PRODUCT_VERSION: ${{ needs.version.outputs.version }}
+    if: github.ref == 'refs/heads/main' && github.repository == 'crcfrcn/citizenchain'
+    runs-on: xcode-27
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: website/package.json
+      - name: 读取宪法工具声明
+        id: constitution
+        run: |
+          node --input-type=module -e "import {constitutionTools} from './scripts/config.mjs'; for (const [name, version] of Object.entries(constitutionTools)) console.log(name+'='+version)" >> "$GITHUB_OUTPUT"
+      - name: 恢复官方缓存
+        id: cache
+        uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: |
+            website/target/cache
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.rustup/toolchains/${{ steps.constitution.outputs.rust }}-aarch64-apple-darwin
+          key: citizenweb-web-official-25.2.1-${{ hashFiles('website/package-lock.json', 'website/constitution/Cargo.lock') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: citizenweb-web-official-25.2.1-${{ hashFiles('website/package-lock.json', 'website/constitution/Cargo.lock') }}-
+      - name: 准备锁定的宪法工具
+        env:
+          RUST_VERSION: ${{ steps.constitution.outputs.rust }}
+          BINDGEN_VERSION: ${{ steps.constitution.outputs.bindgen }}
+          RUSTUP_AUTO_INSTALL: '0'
+        run: |
+          set -euo pipefail
+          # 优先复用锁定工具；只补齐缺失的工具链、目标和依赖。 / Prefer existing pinned tools; prepare only missing toolchains, targets, and dependencies.
+          target=wasm32-unknown-unknown
+          if ! rustup run "$RUST_VERSION" rustc --version; then
+            rustup toolchain install "$RUST_VERSION" --profile minimal --target "$target"
+          elif ! rustup target list --installed --toolchain "$RUST_VERSION" | grep -Fx "$target"; then
+            rustup target add "$target" --toolchain "$RUST_VERSION"
+          fi
+          bindgen="$(command -v wasm-bindgen || true)"
+          if [ -z "$bindgen" ] || [ "$("$bindgen" --version)" != "wasm-bindgen $BINDGEN_VERSION" ]; then
+            bin="$GITHUB_WORKSPACE/website/target/cache/worker/bin"
+            bindgen="$bin/wasm-bindgen"
+            if [ ! -x "$bindgen" ] || [ "$("$bindgen" --version)" != "wasm-bindgen $BINDGEN_VERSION" ]; then
+              archive="wasm-bindgen-$BINDGEN_VERSION-aarch64-apple-darwin"
+              mkdir -p "$bin"
+              curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
+                "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/$BINDGEN_VERSION/$archive.tar.gz" |
+                tar -xzf - -C "$bin" --strip-components=1 "$archive/wasm-bindgen"
+            fi
+          fi
+          printf 'WASM_BINDGEN=%s\n' "$bindgen" >> "$GITHUB_ENV"
+          cargo +"$RUST_VERSION" fetch --locked --offline --manifest-path constitution/Cargo.toml ||
+            cargo +"$RUST_VERSION" fetch --locked --manifest-path constitution/Cargo.toml
+      - name: 真实代码回归与严格分析
+        run: |
+          node scripts/build.mjs build "$PLATFORM" --verify
+      - name: 装配并核对正式附件
+        run: |
+          node scripts/build.mjs package "$PLATFORM"
+      - name: 公民官网·Web·v${{ needs.version.outputs.version }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: 公民官网·Web·v${{ needs.version.outputs.version }}
+          path: ${{ env.PRODUCT_WORK }}/artifact/*
+          if-no-files-found: error
+      - name: 创建正式Tag和Release并逐件回读
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          name="公民官网·Web·v$PRODUCT_VERSION"
+          encoded="$(printf '%s' "$name" | jq -sRr @uri)"
+          node --input-type=module <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          const proof=JSON.parse(readFileSync(process.env.PRODUCT_WORK+'/proof.json'));
+          writeFileSync(process.env.PRODUCT_WORK+'/notes.md','<!-- automation:'+JSON.stringify(proof)+' -->\n');
+          JS
+          created_tag=0
+          rollback() {
+            code=$?
+            if [ "$code" -ne 0 ] && [ "$created_tag" = 1 ]; then
+              if gh release view "$name" --repo "$GITHUB_REPOSITORY" --json body > "$PRODUCT_WORK/rollback.json"; then
+                if jq -er --arg id "$GITHUB_RUN_ID" '.body|capture("automation:(?<proof>[^\n]*) -->").proof|fromjson|select(.run_id==($id|tonumber))' "$PRODUCT_WORK/rollback.json" >/dev/null; then
+                  gh release delete "$name" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag || echo '本轮正式候选撤销失败' >&2
+                fi
+              else
+                gh api --method DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$encoded" || echo '本轮Tag撤销失败' >&2
+              fi
+            fi
+            exit "$code"
+          }
+          trap rollback EXIT
+          gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$name" -f "sha=$GITHUB_SHA" > "$PRODUCT_WORK/tag.json"
+          created_tag=1
+          assets=("$PRODUCT_WORK"/artifact/*)
+          uploads=()
+          for file in "${assets[@]}"; do uploads+=("$file#$name.${file##*.}"); done
+          gh release create "$name" "${uploads[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --verify-tag --draft --title "$name" --notes-file "$PRODUCT_WORK/notes.md"
+          mkdir "$PRODUCT_WORK/readback"
+          gh release download "$name" --repo "$GITHUB_REPOSITORY" --dir "$PRODUCT_WORK/readback"
+          for file in "${assets[@]}"; do cmp "$file" "$PRODUCT_WORK/readback/$(basename "$file")"; done
+          gh release edit "$name" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest=false
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$encoded" > "$PRODUCT_WORK/release.json"
+          jq -e --arg name "$name" --arg sha "$GITHUB_SHA" --argjson count 3 '.name==$name and .tag_name==$name and .target_commitish==$sha and .draft==false and .prerelease==false and (.assets|length)==$count' "$PRODUCT_WORK/release.json" >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$encoded" | jq -e --arg sha "$GITHUB_SHA" '.object.type=="commit" and .object.sha==$sha' >/dev/null
+      - name: 保存官方缓存
+        if: always()
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: |
+            website/target/cache
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.rustup/toolchains/${{ steps.constitution.outputs.rust }}-aarch64-apple-darwin
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: 清理本轮现场
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,os,shutil
+          p=pathlib.Path(os.environ['PRODUCT_WORK'])
+          if p.exists():shutil.rmtree(p)
+          PY
+  # 遵守塔塔规则第 28 条，官网 Web 任务保留最近成功 1 条、失败 1 条。
+  cleanup:
+    name: 公民官网·Web·v${{ inputs.version }}
+    needs: [version, compile]
+    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: write
+    steps:
+      - name: 保留本平台最新版本、成功失败记录和缓存
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.version.result == 'success' && needs.compile.result == 'success' && 'success' || 'failure' }}
+          PREFIX: 公民官网·Web·v
+          CACHE_PREFIX: citizenweb-web-
+        run: |
+          set -euo pipefail
+          workflow="${GITHUB_WORKFLOW_REF%@*}"; workflow="${workflow##*/}"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" > "$RUNNER_TEMP/caches.json"
+          jq -r --arg prefix "$CACHE_PREFIX" '[.[].actions_caches[]|select(.ref=="refs/heads/main" and (.key|startswith($prefix)))]|sort_by(.created_at,.id)|reverse|.[1:][]|.id' "$RUNNER_TEMP/caches.json" |
+          while IFS= read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done
+          if [ "$RESULT" = success ]; then
+            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
+            jq -r --arg prefix "$PREFIX" '[.[][]|select(.draft==false and (.tag_name|startswith($prefix)))]|sort_by(.published_at,.id)|reverse|.[1:][]|.tag_name' "$RUNNER_TEMP/releases.json" |
+            while IFS= read -r tag; do gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; done
+          fi
+      - name: 保留本平台成功失败记录
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.version.result == 'success' && needs.compile.result == 'success' && 'success' || 'failure' }}
+        run: &retainRuns |
+          set -euo pipefail
+          workflow="${GITHUB_WORKFLOW_REF%@*}"; workflow="${workflow##*/}"
+          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=$GITHUB_EVENT_NAME&per_page=100" > "$RUNNER_TEMP/runs.json"
+          jq --argjson current "$GITHUB_RUN_ID" --arg result "$RESULT" '
+            [.[].workflow_runs[]|select(.status=="completed" or .id==$current)|
+             .+{state:(if .id==$current then $result elif .conclusion=="success" then "success" else "failure" end)}]|
+            group_by(.state)|map(sort_by(.run_number)|last.id)' "$RUNNER_TEMP/runs.json" > "$RUNNER_TEMP/keep.json"
+          jq -r --argjson current "$GITHUB_RUN_ID" --slurpfile keep "$RUNNER_TEMP/keep.json" '
+            [.[].workflow_runs[]|select(.status=="completed" and .id!=$current)|select(.id as $id|$keep[0]|index($id)|not)]|
+            sort_by(.conclusion=="success",.run_number)[]|.id' "$RUNNER_TEMP/runs.json" |
+          while IFS= read -r id; do gh run delete "$id" --repo "$GITHUB_REPOSITORY"; done
+
+  # 排队回执单列在原收尾之后，部署结果由下一轮记录。
+  queue:
+    name: 公民官网·Web·v${{ needs.version.outputs.version }}
+    needs: [version, compile, cleanup]
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'crcfrcn/citizenchain' && github.ref == 'refs/heads/main'
+    continue-on-error: true
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - name: 交付成功构建的部署事件
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PRODUCT_VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          if ! jq -n --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" --arg version "$PRODUCT_VERSION" \
+            '{event_type:"website-deploy",client_payload:{run:$run,attempt:$attempt,version:$version}}' |
+            gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" --input -; then
+            printf '## 官网部署事件未送达\n\n- 版本：%s\n- 源 Run：%s\n' "$PRODUCT_VERSION" "$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+
+  deploy:
+    name: 公民官网·Web·v${{ github.event.client_payload.version }}
+    if: github.event_name == 'repository_dispatch' && github.repository == 'crcfrcn/citizenchain' && github.ref == 'refs/heads/main'
+    runs-on: xcode-27
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: website/package.json
+      - name: 准备锁定的发布依赖
+        run: npm ci --no-audit --no-fund
+      - name: 部署官网并回读生产版本
+        id: publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_RUN: ${{ github.event.client_payload.run }}
+          BUILD_ATTEMPT: ${{ github.event.client_payload.attempt }}
+          BUILD_VERSION: ${{ github.event.client_payload.version }}
+          CLOUDFLARE_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT }}
+          PAGES_DEPLOY: ${{ secrets.PAGES_DEPLOY }}
+        run: |
+          set -euo pipefail
+          if node scripts/publish.mjs; then exit 0; else status=$?; fi
+          case "$status" in
+            2) stage='生产回读未通过' ;;
+            *) stage='部署失败' ;;
+          esac
+          printf 'stage=%s\n' "$stage" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - name: 记录部署失败回执
+        if: ${{ failure() }}
+        working-directory: ${{ github.workspace }}
+        env:
+          BUILD_RUN: ${{ github.event.client_payload.run }}
+          BUILD_VERSION: ${{ github.event.client_payload.version }}
+          DEPLOY_STAGE: ${{ steps.publish.outputs.stage || '部署准备失败' }}
+        run: |
+          version="$BUILD_VERSION"
+          source_run="$BUILD_RUN"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || version='无效'
+          [[ "$source_run" =~ ^[1-9][0-9]*$ ]] || source_run='无效'
+          printf '## 官网%s\n\n- 版本：%s\n- 源 Run：%s\n' "$DEPLOY_STAGE" "$version" "$source_run" >> "$GITHUB_STEP_SUMMARY"
+
+  # 和自动化使用同一保留规则，按各自事件维护成功、失败记录。
+  deploymentRecords:
+    name: 公民官网·Web·v${{ github.event.client_payload.version }}
+    needs: deploy
+    if: ${{ always() && github.event_name == 'repository_dispatch' && github.repository == 'crcfrcn/citizenchain' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      actions: write
+    steps:
+      - name: 保留官网部署成功失败记录
+        working-directory: ${{ github.workspace }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.deploy.result == 'success' && 'success' || 'failure' }}
+        run: *retainRuns

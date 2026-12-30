@@ -2,6 +2,7 @@
 
 import {readFileSync} from 'node:fs';
 import {isDeepStrictEqual} from 'node:util';
+import {describeAction as describeWebsite} from '../website/scripts/config.mjs';
 
 // 目录身份读取既有冻结链规，不另建国家名称表。 / Read directory identity from the existing frozen specification without another country table.
 export const chainId=JSON.parse(readFileSync(new URL('../chains/citizenchain-cn.json',import.meta.url),'utf8')).id;
@@ -54,7 +55,7 @@ export const manifest=Object.freeze({
     ]
   }
 });
-// 配置入口只交付既定三字段；运行期证书声明由manifest保留，不混入配置闭集。 / The configuration entrance only delivers the established three fields; the execution period certificate declaration is retained by manifest and is not mixed into the configuration closed set.
+// 控制台读取公民链配置，运行期证书由运行期声明交付。
 export function describeConfiguration(){
   return JSON.parse(JSON.stringify({schema:manifest.schema,product_id:manifest.product_id,configuration:manifest.configuration}));
 }
@@ -116,7 +117,8 @@ export const deployment=Object.freeze({platform:'linux-arm',repository:product.r
   serviceFile:'/etc/systemd/system/citizenchain-node.service',architecture:'arm64',sshUser:'ubuntu',ready:'deploy-ready:arm64:release'});
 
 // 只交付产品声明和所需输入；Runtime读取基线归自身入口，派发观察仍归通用调用方。 / Only deliver the product statement and the required input; the Runtime reading baseline belongs to its own entrance, and the distribution observation still belongs to the general caller.
-export async function describeAction({flow,platform,inputs={}}){
+export async function describeAction({flow,platform,inputs={},runID}){
+ if(platform==='web')return describeWebsite({flow,platform,inputs,runID});
  if (flow === 'release' && typeof inputs.module === 'string') {
   const selected = moduleRelease(inputs.module);
   return {repository: product.repository, workflow: 'modules.yml', ref: 'main',
