@@ -187,7 +187,7 @@ pub(crate) fn router(state: App) -> Router {
         .route("/login", get(page))
         .route("/register", get(page))
         .route("/staff", get(page))
-        .nest("/api/onapp/staff", crate::staff::router())
+        .nest("/api/onapp/staff", crate::tuyuwork::router())
         .route(
             "/api/onapp/host/health",
             get(|State(app): State<App>| async move {

@@ -407,6 +407,10 @@ mod module {
                     &["GET"], get(appointments::options),
                 ),
                 modules::model::ModuleRoute::new(
+                    "institution", "/api/onstate/registry/institutions/{cid_number}/appointments/person",
+                    &["GET"], get(appointments::person),
+                ),
+                modules::model::ModuleRoute::new(
                     "institution", "/api/onstate/registry/institutions/{cid_number}/appointments/sign",
                     &["POST"], post(appointments::sign),
                 ),

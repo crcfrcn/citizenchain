@@ -690,7 +690,7 @@ pub(crate) mod merchant {
         AdminQrCompleteInput, AdminQrResultQuery, AdminQrSignRequestInput, LoginCandidate, LoginKind,
         login_routes, new_login_challenge, verify_login_signature,
     };
-    use nodeon::{ApiResponse, api_error};
+    use nodeon::{ApiResponse, api_error, chain_runtime::{ActiveMembership, EntityPallet}};
     use serde_json::json;
     use sha2::{Digest, Sha256};
     use std::sync::Arc;
@@ -782,15 +782,21 @@ pub(crate) mod merchant {
             if head.genesis() != self.genesis {
                 return Err(merchant_error("节点创世链已改变"));
             }
-            if !nodeon::institutions::application_manager(cid, wallet, &head)
+            let code = genesis::cid::code::institution_code_from_cid_number(cid)
+                .and_then(|code| genesis::cid::code::institution_code_text(&code))
+                .ok_or_else(|| merchant_error("机构 CID 无效"))?;
+            let mut identity = nodeon::chain_runtime::identity_from_binding_parts(code, Some(cid))
+                .map_err(merchant_error)?;
+            // 签发会话前从最终块复核私权实体归属和当前任职。
+            identity.entity_pallets.retain(|scope| *scope == EntityPallet::Private);
+            if identity.entity_pallets.is_empty() {
+                return Err(manager_required());
+            }
+            let roles = nodeon::institutions::fetch_active_assignments_at(&identity, &head, Some(wallet))
                 .await
-                .map_err(merchant_error)?
-            {
-                return Err(api_error(
-                    StatusCode::FORBIDDEN,
-                    1003,
-                    "该钱包没有所选机构的现行主机管理岗位",
-                ));
+                .map_err(merchant_error)?;
+            if !roles.iter().any(|role| is_merchant_manager(EntityPallet::Private, &role.role_code)) {
+                return Err(manager_required());
             }
             Ok(())
         }
@@ -798,6 +804,22 @@ pub(crate) mod merchant {
 
     fn merchant_error(error: impl ToString) -> Response {
         api_error(StatusCode::BAD_REQUEST, 1001, &error.to_string())
+    }
+
+    fn manager_required() -> Response {
+        api_error(StatusCode::FORBIDDEN, 1003, "该钱包没有符合条件的私权机构管理任职")
+    }
+
+    fn is_merchant_manager(owner: EntityPallet, role: &str) -> bool {
+        owner == EntityPallet::Private && nodeon::institutions::is_application_manager_role(role)
+    }
+
+    fn merchant_candidates(memberships: Vec<ActiveMembership>) -> std::collections::BTreeMap<String, String> {
+        // 归属已由最终块核验，按机构 CID 合并同一人的多个管理岗位。
+        memberships.into_iter()
+            .filter(|entry| is_merchant_manager(entry.owner, &entry.role_code))
+            .map(|entry| (entry.cid_number, entry.short_name))
+            .collect()
     }
 
     async fn merchant_start(
@@ -825,22 +847,7 @@ pub(crate) mod merchant {
         if verified.identity.genesis_hash != format!("0x{}", hex::encode(auth.genesis)) {
             return Err(merchant_error("节点创世链已改变"));
         }
-        let names: std::collections::BTreeMap<_, _> = verified
-            .chain_memberships()
-            .await
-            .map_err(merchant_error)?
-            .into_iter()
-            .filter(|entry| {
-                nodeon::institutions::is_application_manager_role(&entry.role_code)
-                    && nodeon::chain_runtime::identity_from_binding_parts(
-                        genesis::cid::code::institution_code_text(&entry.institution_code)
-                            .unwrap_or(""),
-                        Some(&entry.cid_number),
-                    )
-                    .is_ok_and(|identity| identity.entity_pallets.contains(&entry.owner))
-            })
-            .map(|entry| (entry.cid_number, entry.short_name))
-            .collect();
+        let names = merchant_candidates(verified.chain_memberships().await.map_err(merchant_error)?);
         let institutions = names.keys().cloned().collect::<Vec<_>>();
         let candidates: Vec<_> = institutions
             .iter()
@@ -894,11 +901,7 @@ pub(crate) mod merchant {
                 }
             }
         }
-        Err(api_error(
-            StatusCode::FORBIDDEN,
-            1003,
-            "该钱包没有所选机构的现行主机管理岗位",
-        ))
+        Err(manager_required())
     }
 
     async fn merchant_complete(

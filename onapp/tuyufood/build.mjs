@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { product } from '../../scripts/config.mjs';
-import { buildScanner, checkout, excludeBuildFiles, pythonRuntime, readSharedLock, runner, toolPaths, verifyRevision, workDirectory } from '../src/frappe/build.mjs';
+import { adaptSiteBootstrap, buildScanner, checkout, excludeBuildFiles, pythonRuntime, readSharedLock, runner, toolPaths, verifyRevision, workDirectory } from '../src/frappe/build.mjs';
 
 const apps = ['frappe', 'erpnext', 'hrms', 'ury'];
 const uryWorkspaces = Object.freeze({ pos: 'pos', frontend: 'ury', 'self-order': 'order' });
@@ -277,6 +277,7 @@ export async function build(env = process.env, { sourcesOnly = false } = {}) {
     }
     const runtime = join(stage, 'runtime');
     await cp(bench, join(runtime, 'bench'), { recursive: true, verbatimSymlinks: true, filter: excludeBuildFiles });
+    await adaptSiteBootstrap(runtime);
     const node = join(runtime, 'node', 'bin');
     await mkdir(node, { recursive: true });
     await cp(realpathSync(paths.node), join(node, process.platform === 'win32' ? 'node.exe' : 'node'));

@@ -1,6 +1,6 @@
 //! 途遇酒店模块使用机构库内的 Kamra 站点。
 pub mod host;
-pub mod staff;
+pub mod tuyuwork;
 
 pub use frappehost::Runtime;
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Button, Input, message, Modal, theme, unstableSetRender } from 'antd';
+import { Button, Input, message, Modal, Space, theme, unstableSetRender } from 'antd';
 import { createContext, createElement, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
@@ -242,7 +242,41 @@ export function PlatformBrand({ platform, moduleName }: PlatformBrandProps) {
   </div>;
 }
 
-// 业务视图由宿主提供展示组件，节点只声明组合契约。
+type DirectoryPagerProps = {
+  page: number;
+  busy?: boolean;
+  first: () => void;
+  previous: () => void;
+  next?: () => void;
+  header?: boolean;
+  pageLimit?: number;
+};
+
+export function DirectoryPager({ page, busy, first, previous, next, header = false, pageLimit = 10 }: DirectoryPagerProps) {
+  return <Space data-directory-pager wrap
+    style={header ? undefined : { marginTop: 'auto', paddingTop: 24, justifyContent: 'flex-end', width: '100%' }}>
+    <Button autoInsertSpace={false} disabled={busy || page <= 1} onClick={first}>首页</Button>
+    <Button autoInsertSpace={false} disabled={busy || page <= 1} onClick={previous}>上一页</Button>
+    <span aria-live="polite">第{page}页</span>
+    <Button autoInsertSpace={false} disabled={busy || page >= pageLimit || !next} onClick={next}>下一页</Button>
+  </Space>;
+}
+
+/** 机构任职名单在本地按二十条分页，切换机构或岗位时从第一页开始。 */
+export function useAssignmentPage(count: number, key?: string) {
+  const [stored, setStored] = useState({ key, page: 1 });
+  const pageLimit = Math.max(1, Math.ceil(count / 20));
+  const page = Math.min(stored.key === key ? stored.page : 1, pageLimit);
+  const go = (page: number) => setStored({ key, page });
+  return {
+    start: (page - 1) * 20,
+    end: page * 20,
+    pagination: { page, pageLimit, first: () => go(1), previous: () => go(page - 1),
+      next: page < pageLimit ? () => go(page + 1) : undefined },
+  };
+}
+
+// 业务视图由宿主提供展示组件，节点声明组合契约。
 export type PanelFrame = React.ComponentType<{
   title: React.ReactNode;
   actions?: React.ReactNode;
@@ -261,13 +295,7 @@ type ViewLayout = {
     onCreate?: () => void;
     createDisabled?: boolean;
   }>;
-  Pager: React.ComponentType<{
-    page: number;
-    busy?: boolean;
-    first: () => void;
-    previous: () => void;
-    next?: () => void;
-  }>;
+  Pager: React.ComponentType<DirectoryPagerProps>;
   listStyle: React.CSSProperties;
   tableClass: string;
   surfaceClass: string;

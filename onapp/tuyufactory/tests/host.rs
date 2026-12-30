@@ -21,7 +21,7 @@ use std::{
 };
 use tuyufactory::{
     host::{Host, Runtime},
-    staff::{self, Call, Employee},
+    tuyuwork::{self, Call, Employee},
 };
 
 fn fixture() -> Value {
@@ -34,7 +34,7 @@ fn staff_requests_match_the_factory_golden() {
         let mut request = item.clone();
         let write = request.as_object_mut().unwrap().remove("write").unwrap();
         assert_eq!(
-            staff::authorize(&request).unwrap(),
+            tuyuwork::authorize(&request).unwrap(),
             write.as_bool().unwrap()
         );
     }
@@ -51,9 +51,9 @@ fn staff_requests_match_the_factory_golden() {
             "company":"C","item_code":"I","t_warehouse":"W","qty":0
         }}),
     ] {
-        assert!(staff::authorize(&rejected).is_err());
+        assert!(tuyuwork::authorize(&rejected).is_err());
     }
-    assert!(!staff::valid_employee("Administrator"));
+    assert!(!tuyuwork::valid_employee("Administrator"));
 }
 
 #[tokio::test]
@@ -85,8 +85,10 @@ async fn factory_boots_stock_erpnext_and_keeps_drafts_in_the_institution() {
     let key = room.0.join("key.pem");
     fs::write(&certificate, cert.cert.pem()).unwrap();
     fs::write(&key, cert.key_pair.serialize_pem()).unwrap();
+    let resources = PathBuf::from(std::env::var_os("ONAPP_TEST_FACTORY_RUNTIME").unwrap());
+    assert!(resources.to_string_lossy().contains(' '), "运行件路径须包含空格");
     let runtime = Runtime {
-        resources: PathBuf::from(std::env::var_os("ONAPP_TEST_FACTORY_RUNTIME").unwrap()),
+        resources,
         scripts: Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -107,6 +109,9 @@ async fn factory_boots_stock_erpnext_and_keeps_drafts_in_the_institution() {
         .await
         .unwrap();
     assert_eq!(page.status(), StatusCode::OK);
+    let log = fs::read_to_string(room.0.join("pgdata/postgres.log")).unwrap();
+    assert!(!log.lines().any(|line| line.contains("FATAL:") && line.contains("role \"") && line.contains("does not exist")),
+        "厂家首次建站不得用未分配的数据库角色连接");
     let html = to_bytes(page.into_body(), 4 * 1024 * 1024).await.unwrap();
     assert!(std::str::from_utf8(&html).unwrap().contains("/assets/"));
     let password = format!("A!{}8", uuid::Uuid::new_v4().simple());

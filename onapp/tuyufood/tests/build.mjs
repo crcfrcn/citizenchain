@@ -4,7 +4,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { test } from 'node:test';
 import { prepareUry, readLock, requireFrontendLocks, verifyAssets, verifyUryLock } from '../build.mjs';
-import { installPythonWheels, readSharedLock, verifyRevision, workDirectory } from '../../src/frappe/build.mjs';
+import { adaptSiteBootstrap, installPythonWheels, readSharedLock, verifyRevision, workDirectory } from '../../src/frappe/build.mjs';
 
 const root = resolve(import.meta.dirname, '../../..');
 const platform = process.platform === 'darwin' ? 'macos'
@@ -26,6 +26,20 @@ async function file(root, path, value = '') {
   await mkdir(parent, { recursive: true });
   await writeFile(join(parent, name), value);
 }
+
+test('共用建站跳过无角色的缓存连接并引用 SQL 文件路径', async t => {
+  const scratch = await fixture(t);
+  const frappe = 'bench/apps/frappe/frappe';
+  const cache = `${frappe}/utils/tuyu_postgres_backend.py`;
+  const restore = `${frappe}/database/db_manager.py`;
+  const original = '\t\ttry:\n\t\t\tconnection = _connect()\n\t\t\t_ensure_tables(connection)';
+  await file(scratch, cache, original);
+  await file(scratch, restore, 'command.extend(["cat", source, "|"])');
+  await adaptSiteBootstrap(scratch);
+  assert.match(await readFile(join(scratch, cache), 'utf8'), /if not frappe\.conf\.get\("db_name"\) or not frappe\.conf\.get\("db_user"\):\n\s+return None/);
+  assert.equal(await readFile(join(scratch, restore), 'utf8'), 'command.extend(["cat", shlex.quote(source), "|"])');
+  await assert.rejects(adaptSiteBootstrap(scratch), /Frappe 建站适配与锁定源码不符/u);
+});
 
 test('组织 fork、固定提交和嵌套源码的构建金标', async t => {
   const lock = readLock();

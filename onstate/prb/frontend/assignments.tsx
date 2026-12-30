@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
-import { CitizenSignatureModal, DirectOperationDialogs, DirectoryCard, IdentityCidText, formatBalance, tryEncodeCc58,
-  request, useGovernancePublicRead, type PublicInstitutionRoster } from '@citizenchain/onstate-platform';
+import { CitizenSignatureModal, DirectOperationDialogs, DirectoryCard, DirectoryPager, IdentityCidText, formatBalance, tryEncodeCc58,
+  request, useAssignmentPage, useGovernancePublicRead, type PublicInstitutionRoster } from '@citizenchain/onstate-platform';
 import './assignments.css';
 
 const office = '董事';
@@ -90,18 +90,19 @@ export function ReserveAssignments({ base, cid }: { base: string; cid: string })
     } else if (receipt) setError('未收到有效的激活回执');
   }
   const roster = result?.data;
+  const { start, end, pagination } = useAssignmentPage(roster?.seats ?? 0, cid);
   if (!result) return <DirectoryCard title={office + '列表'}><p role="status">正在读取任职名单</p></DirectoryCard>;
   if (result.error || !roster || roster.cid !== cid || roster.roleCode !== roleCode
     || !Number.isSafeInteger(roster.seats) || roster.seats <= 0 || roster.assignments.length > roster.seats) {
     return <DirectoryCard title={office + '列表'}><p role="alert">{result.error || '机构席位数据不可用'}</p></DirectoryCard>;
   }
 
-  return <section className="prb-roster" aria-label={office + '列表'}>
+  return <section className="prb-roster" style={{ minHeight: '100%' }} aria-label={office + '列表'}>
     <DirectoryCard title={office + '列表'} actions={<span className="prb-roster-count">共 {roster.seats} 席</span>}>
       {error && !pending && <p role="alert">{error}</p>}
       {roster.balanceUnavailable && <p role="status">部分账户余额暂不可用</p>}
       <div className="prb-roster-grid">
-        {Array.from({length: roster.seats}, (_, index) => {
+        {Array.from({ length: roster.seats }, (_, index) => index).slice(start, end).map(index => {
           const person = roster.assignments[index];
           const name = person ? (person.familyName + person.givenName).trim() || '未填写' : '暂无任职';
           return <article className="prb-roster-card" key={index} aria-label={'第 ' + (index + 1) + ' 席 ' + name}>
@@ -128,6 +129,7 @@ export function ReserveAssignments({ base, cid }: { base: string; cid: string })
           </article>;
         })}
       </div>
+      <DirectoryPager {...pagination} />
       {pending && <DirectOperationDialogs.Provider value><CitizenSignatureModal open title={'激活 · ' + office} qrValue={pending.requestJson}
         qrHint={seconds ? `请用该任职人员绑定的钱包签名 · ${seconds} 秒` : '签名请求已过期，请重新激活'}
         scannerHint={error ? <span role="alert">{error}</span> : '扫描钱包返回的签名二维码'}

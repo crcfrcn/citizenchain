@@ -1,15 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Alert, Button, Descriptions, Form, Input, Pagination, Select, Space, Table } from 'antd';
-import { LeftOutlined } from '@ant-design/icons';
+import { Alert, Button, Descriptions, Form, Input, Popover, Select, Space, Table } from 'antd';
+import { CloseOutlined, LeftOutlined, ScanOutlined } from '@ant-design/icons';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
-import { IdentityCidInput } from '@citizenchain/onstate-platform/controls/IdentityCidInput';
-import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
+import { DirectoryCard, DirectoryPager } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { DirectOperationDialogs, OperationModal } from '@citizenchain/onstate-platform/controls/modalStack';
 import { configurationCanSubmit, dateFromDay, dayFromDate, type GovernanceDraft, type GovernanceRole } from '@citizenchain/onstate-platform/institutions/governance';
 import { adminRequest } from '@citizenchain/onstate-platform/http';
 import { useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
+import { ScanAccountModal } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
 
 const administrator = 'SYSTEM_ADINISTRATOR';
 const roleNames: Record<string, string> = {
@@ -31,6 +31,9 @@ type Entry = { id: string; decision: Decision; approvals: Approval[]; requestId?
 type Listing = { items: Entry[]; hasMore: boolean; actorRoles: string[] };
 type Options = { roles: GovernanceRole[]; actorRoles: string[]; own: boolean };
 type Term = { personCid: string; start: string; end: string };
+type PersonName = { familyName: string; givenName: string };
+type Person = PersonName & { personCid: string };
+
 
 function path(cidNumber: string) {
   return '/api/onstate/registry/institutions/' + encodeURIComponent(cidNumber) + '/appointments';
@@ -63,12 +66,12 @@ function peopleText(people: string[]) {
     items.length ? [...items, '、', person] : [person], []);
 }
 
-export function RegistryAppointments({ auth, cidNumber }: { auth: AdminAuth; cidNumber: string }) {
+export function RegistryAppointments({ auth, cidNumber, shortName }: { auth: AdminAuth; cidNumber: string; shortName?: string | null }) {
   const key = JSON.stringify([cidNumber, auth.institutionCidNumber, auth.accessToken, auth.walletEpoch, auth.accountId, auth.roleCodes]);
-  return <RegistryAppointmentList key={key} auth={auth} cidNumber={cidNumber} />;
+  return <RegistryAppointmentList key={key} auth={auth} cidNumber={cidNumber} shortName={shortName} />;
 }
 
-function RegistryAppointmentList({ auth, cidNumber }: { auth: AdminAuth; cidNumber: string }) {
+function RegistryAppointmentList({ auth, cidNumber, shortName }: { auth: AdminAuth; cidNumber: string; shortName?: string | null }) {
   const endpoint = path(cidNumber);
   const [page, setPage] = useState(0);
   const [list, setList] = useState<Listing>();
@@ -140,30 +143,29 @@ function RegistryAppointmentList({ auth, cidNumber }: { auth: AdminAuth; cidNumb
           { title: '人员', render: (_, entry) => peopleText(describe(entry.decision).people) },
           { title: '状态', render: (_, entry) => status(entry) },
         ]} locale={{ emptyText: '暂无任职记录' }} />
-        <Pagination simple current={page + 1} pageSize={20}
-          total={page * 20 + (list?.items.length ?? 0) + Number(list?.hasMore ?? false)}
-          disabled={loading} onChange={value => setPage(value - 1)} style={{ alignSelf: 'flex-end', marginTop: 16 }} />
+        <DirectoryPager page={page + 1} busy={loading} pageLimit={Infinity}
+          first={() => setPage(0)} previous={() => setPage(page - 1)}
+          next={list?.hasMore ? () => setPage(page + 1) : undefined} />
       </>}
     </DirectoryCard>}
-    {editing && <AppointmentForm auth={auth} cidNumber={cidNumber} record={current}
+    {editing && <AppointmentForm auth={auth} cidNumber={cidNumber} shortName={shortName} record={current}
       actors={list?.actorRoles ?? []} close={() => setEditing(false)}
       saved={entry => { setEditing(false); setRecord(entry); open(entry.id); reload(); }} />}
   </DirectOperationDialogs.Provider>;
 }
 
-function AppointmentForm({ auth, cidNumber, record, actors, close, saved }: {
-  auth: AdminAuth; cidNumber: string; record?: Entry; actors: string[]; close: () => void; saved: (entry: Entry) => void;
+function AppointmentForm({ auth, cidNumber, shortName, record, actors, close, saved }: {
+  auth: AdminAuth; cidNumber: string; shortName?: string | null; record?: Entry; actors: string[]; close: () => void; saved: (entry: Entry) => void;
 }) {
   const endpoint = path(cidNumber);
   const [options, setOptions] = useState<Options>();
   const [roleCode, setRoleCode] = useState<string>();
   const [mode, setMode] = useState<0 | 1>(record?.decision.mode ?? 0);
   const [actor, setActor] = useState<string>();
-  const [previous, setPrevious] = useState<string>();
-  const [person, setPerson] = useState('');
-  const [familyName, setFamilyName] = useState('');
-  const [givenName, setGivenName] = useState('');
   const [members, setMembers] = useState<Term[]>([]);
+  const [names, setNames] = useState<Record<string, PersonName | null>>({});
+  const [scan, setScan] = useState<number | 'add'>();
+  const lookup = useRef<AbortController | null>(null);
   const [review, setReview] = useState<Review>();
   const [decision, setDecision] = useState(record?.decision);
   const [signed, setSigned] = useState<Signed>();
@@ -175,8 +177,10 @@ function AppointmentForm({ auth, cidNumber, record, actors, close, saved }: {
   const { signChain, chainSignModal } = useChainSign('机构任职签名');
   const own = auth.institutionCidNumber === cidNumber;
   const selectedMode = own ? mode : undefined;
-  const actorRoles = (options?.actorRoles ?? actors).filter(code => selectedMode !== 1 || code === administrator);
-  const actorRole = actor && actorRoles.includes(actor) ? actor : actorRoles[0];
+  const availableActors = [...new Set(options?.actorRoles ?? actors)]
+    .filter(code => selectedMode !== 1 || code === administrator);
+  const actorRoles = selectedMode === 0 && availableActors.includes('LR') ? ['LR'] : availableActors;
+  const actorRole = auth.personCid ? (actor && actorRoles.includes(actor) ? actor : actorRoles[0]) : undefined;
   const role = options?.roles.find(item => item.roleCode === roleCode);
   const approvals = record?.approvals ?? [];
   const approvalRole = review?.signers.find(item => item.roleCode === actorRole && item.personCid === auth.personCid);
@@ -201,39 +205,91 @@ function AppointmentForm({ auth, cidNumber, record, actors, close, saved }: {
       }).catch(failure => { if (!controller.signal.aborted) setError(String(failure instanceof Error ? failure.message : failure)); });
     return () => controller.abort();
   }, [auth, endpoint, record]);
-  useEffect(() => () => operation.current?.abort(), []);
+  useEffect(() => () => {
+    operation.current?.abort();
+    lookup.current?.abort();
+  }, []);
+
+  useEffect(() => {
+    if (!role) return;
+    const controller = new AbortController();
+    const people = role.assignments.filter(item => item.active).map(item => item.personCid);
+    const read = async () => {
+      for (let offset = 0; offset < people.length; offset += 6) {
+        const results = await Promise.all(people.slice(offset, offset + 6).map(async personCid => {
+          try {
+            const person = await adminRequest<Person>(endpoint + '/person?' + new URLSearchParams({ personCid }),
+              auth, { signal: controller.signal });
+            return [personCid, person] as const;
+          } catch {
+            return [personCid, null] as const;
+          }
+        }));
+        if (controller.signal.aborted) return;
+        setNames(current => ({ ...Object.fromEntries(results), ...current }));
+      }
+    };
+    void read();
+    return () => controller.abort();
+  }, [role, endpoint, auth]);
 
   function selectRole(code: string) {
+    lookup.current?.abort();
     setRoleCode(code);
-    setPrevious(undefined);
-    setPerson('');
-    setFamilyName('');
-    setGivenName('');
+    setError('');
     setMembers((options?.roles.find(item => item.roleCode === code)?.assignments ?? []).filter(item => item.active)
       .map(item => ({ personCid: item.personCid, start: dateFromDay(item.termStart), end: dateFromDay(item.termEnd) })));
   }
 
+  async function identify(wallet: string, slot: number | 'add') {
+    lookup.current?.abort();
+    const controller = new AbortController();
+    lookup.current = controller;
+    setScan(undefined);
+    setError('');
+    try {
+      const person = await adminRequest<Person>(endpoint + '/person?' + new URLSearchParams({ wallet }),
+        auth, { signal: controller.signal });
+      if (controller.signal.aborted) return;
+      if (members.some((item, index) => index !== slot && item.personCid === person.personCid)) {
+        throw new Error('该人员已在任职名单中');
+      }
+      const row = { personCid: person.personCid, start: '', end: '' };
+      setNames(current => ({ ...current, [person.personCid]: person }));
+      setMembers(current => slot === 'add' ? [...current, row]
+        : current.map((item, index) => index === slot && item.personCid !== person.personCid ? row : item));
+    } catch (failure) {
+      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : '人员识别失败');
+    }
+  }
+
   function buildChange(): Change {
     if (!role) throw new Error('请选择岗位');
-    const cid = person.trim();
+    const before = role.assignments.filter(item => item.active).map(item => item.personCid);
+    const people = members.map(item => item.personCid);
     if (role.roleCode === 'LR') {
-      if (cid && familyName.trim() && givenName.trim()) return { kind: 'representative', personCid: cid, familyName: familyName.trim(), givenName: givenName.trim() };
-      if (previous && !cid && !familyName.trim() && !givenName.trim()) return { kind: 'representative' };
-      throw new Error('请填写拟任人员和姓名，或选择解除现任法定代表人');
+      const cid = people[0];
+      if (!cid && before.length) return { kind: 'representative' };
+      if (!cid) throw new Error('请扫描拟任法定代表人的钱包账户码');
+      const name = names[cid];
+      if (!name?.familyName || !name.givenName) throw new Error('拟任法定代表人须有完整姓名');
+      return { kind: 'representative', personCid: cid, familyName: name.familyName, givenName: name.givenName };
     }
     if (role.roleCode === administrator) {
-      if (!previous && !cid) throw new Error('请选择离任人员或填写拟任人员 CID');
-      return { kind: 'administrator', previous, person: cid || undefined };
+      const removed = before.filter(cid => !people.includes(cid));
+      const added = people.filter(cid => !before.includes(cid));
+      if (removed.length > 1 || added.length > 1 || removed.length + added.length === 0) {
+        throw new Error('每次增加、移除或替换一名系统管理员');
+      }
+      return { kind: 'administrator', previous: removed[0], person: added[0] };
     }
-    const people = members.map(item => item.personCid.trim());
-    if (people.some(item => !item) || new Set(people).size !== people.length) throw new Error('请填写各任职人员的 CID，同一人员勿重复');
     if (people.length < role.minAssignments || people.length > role.maxAssignments) throw new Error('任职人数不符合岗位要求');
     if (role.roleCode === 'ACCOUNT_ADMINISTRATOR') return { kind: 'accountAdministrators', people };
-    return { kind: 'registryCommissioners', members: members.map((item, index) => {
+    return { kind: 'registryCommissioners', members: members.map(item => {
       const termStart = role.termRequired ? dayFromDate(item.start) : 0;
       const termEnd = role.termRequired ? dayFromDate(item.end) : 0;
       if (termEnd < termStart) throw new Error('任期结束日期不能早于开始日期');
-      return { personCid: people[index], termStart, termEnd };
+      return { personCid: item.personCid, termStart, termEnd };
     }) };
   }
 
@@ -296,41 +352,56 @@ function AppointmentForm({ auth, cidNumber, record, actors, close, saved }: {
       okButtonProps={{ disabled: !actorRole || (!review ? !record && !role : !quorum && !candidate) }}>
       {error && <Alert type="error" message={error} />}
       <Form layout="vertical">
-        <Form.Item label="目标机构"><IdentityCidText value={cidNumber} /></Form.Item>
-        {own && !record && !review && <Form.Item label="联署方式">
+        <Form.Item label="目标机构">
+          <div style={{ border: '1px solid #d9d9d9', borderRadius: 6, padding: '6px 10px', overflowWrap: 'anywhere' }}>
+            {shortName || '—'}｜<IdentityCidText value={cidNumber} />
+          </div>
+        </Form.Item>
+        {own && !record && !review && <Form.Item label={<Space size={4}>联署方式
+          <Popover trigger="click" title="联署方式" content={<div style={{ maxWidth: 300 }}>
+            <p>法定代表人+系统管理员：法定代表人须签署，签名数须超过有效名册人数的一半。</p>
+            <p>全体系统管理员：每名有效系统管理员均须签署。</p>
+            <p>两种方式均至少需要两名有效系统管理员。</p>
+          </div>}><Button type="link" size="small" style={{ color: '#2563eb', paddingInline: 0 }} aria-label="联署方式说明">说明</Button></Popover>
+        </Space>}>
           <Select aria-label="联署方式" value={mode} onChange={setMode} options={[
-            { value: 0, label: '法定代表人参与的严格多数' }, { value: 1, label: '全体系统管理员签署' },
+            { value: 0, label: '法定代表人+系统管理员' }, { value: 1, label: '全体系统管理员' },
           ]} />
         </Form.Item>}
-        {!review && <Form.Item label="发起岗位"><Select aria-label="发起岗位" value={actorRole} onChange={setActor}
-          options={actorRoles.map(code => ({ value: code, label: roleName(code) }))} /></Form.Item>}
+        {!review && (!auth.personCid || actorRoles.length > 1) && <Form.Item label="发起岗位">
+          <Select aria-label="发起岗位" disabled={!auth.personCid} value={actorRole} onChange={setActor}
+            options={actorRoles.map(code => ({ value: code, label: roleName(code) }))} />
+        </Form.Item>}
         {!record && !review && <>
           <Form.Item label="任职岗位"><Select aria-label="任职岗位" value={roleCode} loading={!options && !error}
             onChange={selectRole} options={options?.roles.map(item => ({ value: item.roleCode, label: item.roleName }))} /></Form.Item>
-          {role && (role.roleCode === 'LR' || role.roleCode === administrator) && <>
-            <Form.Item label="离任人员"><Select aria-label="离任人员" allowClear value={previous} onChange={setPrevious}
-              options={role.assignments.filter(item => item.active).map(item => ({ value: item.personCid, label: item.personCid }))} /></Form.Item>
-            <Form.Item label="拟任人员"><IdentityCidInput aria-label="拟任人员 CID" value={person} onChange={event => setPerson(event.target.value)} /></Form.Item>
-            {role.roleCode === 'LR' && person && <Space>
-              <Input aria-label="姓" placeholder="姓" value={familyName} onChange={event => setFamilyName(event.target.value)} />
-              <Input aria-label="名" placeholder="名" value={givenName} onChange={event => setGivenName(event.target.value)} />
-            </Space>}
-          </>}
-          {role && role.roleCode !== 'LR' && role.roleCode !== administrator && <Space direction="vertical">
-            {members.map((member, index) => {
-              const update = (patch: Partial<Term>) => setMembers(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
-              return <Space key={index} wrap>
-                <IdentityCidInput aria-label={'任职人员 CID ' + (index + 1)} value={member.personCid}
-                  onChange={event => update({ personCid: event.target.value })} />
-                {role.termRequired && <>
-                  <Input aria-label="任期开始" type="date" value={member.start} onChange={event => update({ start: event.target.value })} />
-                  <Input aria-label="任期结束" type="date" value={member.end} onChange={event => update({ end: event.target.value })} />
-                </>}
-                <Button onClick={() => setMembers(rows => rows.filter((_, i) => i !== index))}>移除</Button>
-              </Space>;
-            })}
-            <Button onClick={() => setMembers(rows => [...rows, { personCid: '', start: '', end: '' }])}>添加任职人员</Button>
-          </Space>}
+          {role && <Form.Item label="任职人员">
+            <Space direction="vertical" style={{ width: '100%' }}>
+              {members.map((member, index) => {
+                const name = names[member.personCid];
+                const update = (patch: Partial<Term>) => setMembers(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
+                return <div key={member.personCid} style={{ border: '1px solid #d9d9d9', borderRadius: 6, padding: '4px 8px' }}>
+                  <Space wrap size={4}>
+                    <Button danger shape="circle" size="small" aria-label={'移除 ' + member.personCid} icon={<CloseOutlined />}
+                      onClick={() => {
+                        lookup.current?.abort();
+                        setMembers(rows => rows.filter((_, i) => i !== index));
+                      }} />
+                    <span>{name === undefined ? '读取姓名中' : name === null ? '姓名读取失败' : name.familyName + name.givenName || '无姓名'}</span>
+                    <span aria-hidden="true">｜</span><IdentityCidText value={member.personCid} />
+                    <span aria-hidden="true">｜</span>
+                    <Button type="text" size="small" icon={<ScanOutlined />} aria-label={'替换任职人员 ' + member.personCid} onClick={() => setScan(index)} />
+                  </Space>
+                  {role.termRequired && <Space wrap>
+                    <Input aria-label="任期开始" type="date" value={member.start} onChange={event => update({ start: event.target.value })} />
+                    <Input aria-label="任期结束" type="date" value={member.end} onChange={event => update({ end: event.target.value })} />
+                  </Space>}
+                </div>;
+              })}
+              <Button icon={<ScanOutlined />} disabled={members.length >= role.maxAssignments}
+                onClick={() => setScan('add')}>添加任职人员</Button>
+            </Space>
+          </Form.Item>}
         </>}
         {decision && review && <>
           <Form.Item label="任免事项">{describe(decision).action} {peopleText(describe(decision).people)}</Form.Item>
@@ -341,6 +412,11 @@ function AppointmentForm({ auth, cidNumber, record, actors, close, saved }: {
         </>}
       </Form>
     </OperationModal>
+    {scan !== undefined && <ScanAccountModal open onClose={() => setScan(undefined)} onResolved={wallet => {
+      const slot = scan;
+      setScan(undefined);
+      void identify(wallet, slot);
+    }} />}
     {chainSignModal}
   </>;
 }

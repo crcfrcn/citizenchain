@@ -1,5 +1,5 @@
 //! 链上会话选择机构，Voyant 自己处理工作台、账号及预订业务。
-use crate::{runtime::Site, staff};
+use crate::{runtime::Site, tuyuwork};
 use axum::{body::Body, extract::Request, http::StatusCode, response::Response};
 use frappehost::host::{Http, fail, forward};
 use serde_json::{Value, json};
@@ -119,13 +119,13 @@ impl Host {
         }
     }
 
-    pub async fn employee(&self, cid: &str, name: &str, password: &str) -> Http<staff::Employee> {
-        if !staff::valid_employee(name) {
+    pub async fn employee(&self, cid: &str, name: &str, password: &str) -> Http<tuyuwork::Employee> {
+        if !tuyuwork::valid_employee(name) {
             return Err(fail(StatusCode::FORBIDDEN, "请使用本人 Voyant 账号"));
         }
         let site = self.site(cid).await?;
         let cookie = site.login(name, password).await?;
-        Ok(staff::Employee::new(site, cookie))
+        Ok(tuyuwork::Employee::new(site, cookie))
     }
 }
 

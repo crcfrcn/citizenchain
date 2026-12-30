@@ -11,7 +11,7 @@ mod personal;
 #[path = "self.rs"]
 mod self_registration;
 mod session;
-mod staff;
+mod tuyuwork;
 mod web;
 
 use std::io::Read;

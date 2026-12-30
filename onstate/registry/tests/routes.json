@@ -23,6 +23,17 @@
   },
   {
     "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/appointments/person",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "appointments::person"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
     "path": "/api/onstate/registry/institutions/{cid_number}/appointments/sign",
     "methods": [
       "post"

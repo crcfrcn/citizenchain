@@ -1377,12 +1377,29 @@ macro_rules! merchant_tests {
 
         #[test]
         fn merchant_choice_uses_only_current_chain_candidates() {
-            let candidates = vec!["first".to_owned(), "second".to_owned()];
-            assert!(select_merchant_institution(&[], None).is_err());
+            use entitybase::roles::{ROLE_CODE_ACCOUNT_ADMINISTRATOR, ROLE_CODE_LEGAL_REPRESENTATIVE, ROLE_CODE_SYSTEM_ADMINISTRATOR};
+
+            let membership = |cid: &str, owner, role: &[u8]| ActiveMembership {
+                short_name: cid.to_owned(), owner, institution_code: *b"UNIN",
+                cid_number: cid.to_owned(), person_cid: "person".into(),
+                role_code: String::from_utf8(role.to_vec()).unwrap(), role_name: String::new(),
+                town_code: Vec::new(),
+            };
+            let public = membership("public", EntityPallet::Public, ROLE_CODE_LEGAL_REPRESENTATIVE);
+            let manager = membership("first", EntityPallet::Private, ROLE_CODE_LEGAL_REPRESENTATIVE);
+            let same = membership("first", EntityPallet::Private, ROLE_CODE_SYSTEM_ADMINISTRATOR);
+            let second = membership("second", EntityPallet::Private, ROLE_CODE_SYSTEM_ADMINISTRATOR);
+            let accounts = membership("accounts", EntityPallet::Private, ROLE_CODE_ACCOUNT_ADMINISTRATOR);
+            let names = |rows| merchant_candidates(rows).into_keys().collect::<Vec<_>>();
+            assert!(select_merchant_institution(&names(vec![public.clone(), accounts.clone()]), None).is_err());
+            let single = names(vec![public.clone(), manager.clone(), same, accounts]);
+            assert_eq!(single, ["first"]);
             assert_eq!(
-                select_merchant_institution(&candidates[..1], None).unwrap(),
+                select_merchant_institution(&single, None).unwrap(),
                 Some("first")
             );
+            let candidates = names(vec![public, manager, second]);
+            assert_eq!(candidates, ["first", "second"]);
             assert_eq!(
                 select_merchant_institution(&candidates, None).unwrap(),
                 None
@@ -1392,6 +1409,7 @@ macro_rules! merchant_tests {
                 Some("second")
             );
             assert!(select_merchant_institution(&candidates[..1], Some("second")).is_err());
+            assert!(select_merchant_institution(&candidates, Some("public")).is_err());
         }
 
         #[test]

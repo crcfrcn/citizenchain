@@ -128,8 +128,8 @@ const select = async (element:HTMLSelectElement,value:string) => {
 const writes = () => mocks.call.mock.calls.filter(([url,,init])=>url.endsWith('/decisions') && init?.method==='POST')
   .map(([, ,init])=>JSON.parse(init.body));
 
-async function openExternalForm(){
-  await act(async()=>root.render(<DecisionForm auth={auth} onClose={vi.fn()} onSaved={async()=>{}}/>));
+async function openExternalForm(onClose = vi.fn()){
+  await act(async()=>root.render(<DecisionForm auth={auth} onClose={onClose} onSaved={async()=>{}}/>));
   await select(host.querySelector<HTMLSelectElement>('[aria-label="目标机构"]')!,target);
   await select(host.querySelector<HTMLSelectElement>('[aria-label="目标岗位"]')!,'SYSTEM_ADINISTRATOR');
   const input=host.querySelector<HTMLInputElement>('[aria-label="任免人员地址"]')!;
@@ -207,12 +207,20 @@ it('按岗位显示入口，两个弹窗的标题居中并使用不同查询入�
   expect(host.querySelector('[role=dialog] [aria-label="目标机构"]')).toBeNull();
   expect(mocks.call).toHaveBeenCalledWith(expect.stringContaining('/system/lookup?target='),expect.anything(),expect.anything());
   expect(host.querySelector('[role=dialog]')?.textContent).not.toContain('总统签名');
+  await select(host.querySelector<HTMLSelectElement>('[aria-label="目标岗位"]')!, poster.code);
+  const systemWrites = writes().length;
   await click('取消');
+  expect(host.querySelector('[role=dialog]')).toBeNull();
+  expect(writes()).toHaveLength(systemWrites);
   await act(async()=>root.render(<Appointments auth={auth}/>));
   await click('总统任免职');
   expect(host.querySelector('[role=dialog] [data-operation-title]')?.textContent).toBe(fixture.layout.dialogTitles[0]);
   expect(host.querySelector<HTMLElement>('[role=dialog] [data-operation-title]')?.style.textAlign).toBe('center');
   expect(host.querySelector('[role=dialog] [aria-label="目标机构"]')).not.toBeNull();
+  await select(host.querySelector<HTMLSelectElement>('[aria-label="目标机构"]')!, target);
+  await click('取消');
+  expect(host.querySelector('[role=dialog]')).toBeNull();
+  expect(writes()).toHaveLength(systemWrites);
 });
 
 it('系统设置只签本机构法代加管理员事务，全部写入走系统设置入口',async()=>{
@@ -333,10 +341,12 @@ it('未获最终回执不能显示生效，免职必须匹配在任人员',()=>{
 
 
 it('已完成首签但取消时不创建决定',async()=>{
-  await openExternalForm();
+  const onClose = vi.fn();
+  await openExternalForm(onClose);
   mocks.scan.mockResolvedValueOnce({accountId:'wallet-a',signature:'fixture-a'});
   await click('扫码签名');
   await click('取消');
-  await click('放弃');
+  expect(onClose).toHaveBeenCalledTimes(1);
+  expect(host.textContent).not.toContain('放弃填写？');
   expect(writes()).toHaveLength(0);
 });

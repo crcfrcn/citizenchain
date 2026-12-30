@@ -17,7 +17,7 @@ use std::{
 use tuyuhotel::{
     Runtime,
     host::Host,
-    staff::{self, Employee},
+    tuyuwork::{self, Employee},
 };
 
 #[test]
@@ -25,14 +25,14 @@ fn hotel_staff_contract_rejects_other_modules_and_unapproved_writes() {
     let value =
         |path: &str, method: &str, body: Value| json!({"path":path,"method":method,"body":body});
     assert!(
-        !staff::authorize(
+        !tuyuwork::authorize(
             &value("/api/method/kamra.api.my_properties", "GET", Value::Null),
             false
         )
         .unwrap()
     );
     assert!(
-        staff::authorize(
+        tuyuwork::authorize(
             &value(
                 "/api/method/kamra.api.check_out",
                 "POST",
@@ -60,7 +60,7 @@ fn hotel_staff_contract_rejects_other_modules_and_unapproved_writes() {
             json!({"cmd":"different"}),
         ),
     ] {
-        assert!(staff::authorize(&call, false).is_err());
+        assert!(tuyuwork::authorize(&call, false).is_err());
     }
 }
 
@@ -92,8 +92,10 @@ async fn native_kamra_checks_in_and_out_and_keeps_the_reservation_after_restart(
     let (certificate, key) = (scratch.0.join("cert.pem"), scratch.0.join("key.pem"));
     fs::write(&certificate, cert.cert.pem()).unwrap();
     fs::write(&key, cert.key_pair.serialize_pem()).unwrap();
+    let resources = PathBuf::from(std::env::var_os("ONAPP_TEST_HOTEL_RUNTIME").unwrap());
+    assert!(resources.to_string_lossy().contains(' '), "运行件路径须包含空格");
     let runtime = Runtime {
-        resources: PathBuf::from(std::env::var_os("ONAPP_TEST_HOTEL_RUNTIME").unwrap()),
+        resources,
         scripts: Path::new(env!("CARGO_MANIFEST_DIR"))
             .parent()
             .unwrap()
@@ -118,6 +120,9 @@ async fn native_kamra_checks_in_and_out_and_keeps_the_reservation_after_restart(
         .await
         .unwrap();
     assert_eq!(page.status(), StatusCode::OK);
+    let log = fs::read_to_string(scratch.0.join("pgdata/postgres.log")).unwrap();
+    assert!(!log.lines().any(|line| line.contains("FATAL:") && line.contains("role \"") && line.contains("does not exist")),
+        "酒店首次建站不得用未分配的数据库角色连接");
     let html = to_bytes(page.into_body(), 512 * 1024).await.unwrap();
     let html = std::str::from_utf8(&html).unwrap();
     assert!(html.contains("Kamra PMS"));
@@ -337,7 +342,16 @@ async fn seed(runtime: &Runtime, cid: &str, fixture: Value) {
     let directory = runtime.data.join(cid).join("bench/sites");
     let resources = runtime.resources.clone();
     tokio::task::spawn_blocking(move || {
-        let apps = ["frappe", "kamra"].map(|app| resources.join("bench/apps").join(app));
+        let package_dir = if cfg!(windows) {
+            "python/Lib/site-packages"
+        } else {
+            "python/lib/python3.14/site-packages"
+        };
+        let paths = std::env::join_paths([
+            resources.join(package_dir),
+            resources.join("bench/apps/frappe"),
+            resources.join("bench/apps/kamra"),
+        ]).unwrap();
         let python = resources
             .join("python/bin")
             .join(format!("python3{}", std::env::consts::EXE_SUFFIX));
@@ -345,7 +359,8 @@ async fn seed(runtime: &Runtime, cid: &str, fixture: Value) {
         let mut child = command
             .args(["-B", "-c", include_str!("seed.py")])
             .current_dir(directory)
-            .env("PYTHONPATH", std::env::join_paths(apps).unwrap())
+            .env("PYTHONPATH", paths)
+            .env("PYTHONNOUSERSITE", "1")
             .env("TUYU_POSTGRES_ONLY", "1")
             .stdin(Stdio::piped())
             .stdout(Stdio::null())

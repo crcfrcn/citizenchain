@@ -22,7 +22,7 @@ use std::{
 };
 use tuyuticket::{
     host::{Host, Runtime},
-    staff::{self, Employee},
+    tuyuwork::{self, Employee},
 };
 
 #[test]
@@ -30,7 +30,7 @@ fn staff_only_accepts_scoped_ticket_routes() {
     let call =
         |route: &str, method: &str, body: Value| json!({"path":route,"method":method,"body":body});
     assert!(
-        !staff::authorize(
+        !tuyuwork::authorize(
             &call(
                 "/api/events/1/check-in-lists/2/attendees",
                 "GET",
@@ -41,8 +41,8 @@ fn staff_only_accepts_scoped_ticket_routes() {
         .unwrap()
     );
     let route = "/api/events/1/check-in-lists/2/attendees/ticket_1/check-in";
-    assert!(staff::authorize(&call(route, "POST", json!({"action":"check-in"})), false).unwrap());
-    assert!(staff::authorize(&call(route, "POST", json!({"action":"check-out"})), false).unwrap());
+    assert!(tuyuwork::authorize(&call(route, "POST", json!({"action":"check-in"})), false).unwrap());
+    assert!(tuyuwork::authorize(&call(route, "POST", json!({"action":"check-out"})), false).unwrap());
     for invalid in [
         call(
             route,
@@ -61,7 +61,7 @@ fn staff_only_accepts_scoped_ticket_routes() {
         ),
         call("/api/events/1/orders", "GET", Value::Null),
     ] {
-        assert!(staff::authorize(&invalid, false).is_err());
+        assert!(tuyuwork::authorize(&invalid, false).is_err());
     }
 }
 

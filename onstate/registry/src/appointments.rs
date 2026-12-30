@@ -1,4 +1,5 @@
 //! 注册局任免决定绑定当前经办局与详情机构，签署和投递沿用宿主任免接口。
+use crate::citizens::chain_identity::{IdentityOperations, ensure_record_in_admin_scope};
 use axum::{
     Json,
     body::to_bytes,
@@ -19,7 +20,7 @@ use nodeon::institutions::{
 use nodeon::{
     AppState, Db, api_error,
     authentication::login::AdminAuthContext,
-    chain_runtime,
+    chain_identity, chain_runtime,
     modules::model::SubmitFailure,
     require_admin_any,
     response::ApiResponse,
@@ -85,6 +86,38 @@ struct Proof {
 #[derive(Deserialize)]
 pub(super) struct Page {
     page: Option<u32>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct PersonQuery {
+    wallet: Option<String>,
+    person_cid: Option<String>,
+}
+
+enum PersonLookup {
+    Wallet([u8; 32]),
+    Cid(String),
+}
+
+impl PersonQuery {
+    fn lookup(self) -> Result<PersonLookup, Response> {
+        match (self.wallet, self.person_cid) {
+            (Some(wallet), None) => nodeon::parse_account_id_bytes(wallet.trim())
+                .map(PersonLookup::Wallet)
+                .ok_or_else(|| invalid("钱包账户无效")),
+            (None, Some(cid)) => {
+                let cid = cid.trim();
+                let parts = genesis::cid::number::parse_cid_number_parts(cid)
+                    .map_err(|_| invalid("人员 CID 无效"))?;
+                if !matches!(&parts.institution, b"CTZN" | b"NATP") {
+                    return Err(invalid("人员 CID 无效"));
+                }
+                Ok(PersonLookup::Cid(cid.to_owned()))
+            }
+            _ => Err(invalid("请提供一个钱包账户或人员 CID")),
+        }
+    }
 }
 
 fn invalid(message: &str) -> Response {
@@ -319,6 +352,56 @@ pub(super) async fn options(
         Ok(response(
             json!({"roles":roles,"actorRoles":actors,"own":own}),
         ))
+    }
+    .await;
+    result.unwrap_or_else(|error| error)
+}
+
+pub(super) async fn person(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    Path(cid): Path<String>,
+    Query(query): Query<PersonQuery>,
+) -> Response {
+    let result = async {
+        let ctx = target(&state, &headers, &cid).await?;
+        if actor_roles(&ctx, &cid).is_empty() {
+            return Err(denied());
+        }
+        let lookup = query.lookup()?;
+        let view = chain_runtime::FinalizedChainView::connect()
+            .await
+            .map_err(unavailable)?;
+        let storage = view.storage();
+        let person_cid = match lookup {
+            PersonLookup::Wallet(wallet) => {
+                chain_identity::read_personal_wallet_at(&storage, wallet)
+                    .await
+                    .map_err(unavailable)?
+                    .map(|(cid, _)| cid)
+                    .ok_or_else(|| invalid("钱包没有有效的人员 CID 绑定"))?
+            }
+            PersonLookup::Cid(cid) => cid,
+        };
+        let (mut family_name, mut given_name) =
+            chain_identity::read_candidate_name_at(&storage, &person_cid)
+                .await
+                .map_err(unavailable)?;
+        if family_name.trim().is_empty() && given_name.trim().is_empty() {
+            // 链下姓名仅从经办局有权访问的档案补充。
+            if let Some(record) = state
+                .db
+                .find_citizen_by_cid(&person_cid)
+                .map_err(unavailable)?
+                .filter(|record| ensure_record_in_admin_scope(&ctx, record).is_ok())
+            {
+                family_name = record.family_name;
+                given_name = record.given_name;
+            }
+        }
+        Ok(response(json!({
+            "personCid":person_cid, "familyName":family_name.trim(), "givenName":given_name.trim(),
+        })))
     }
     .await;
     result.unwrap_or_else(|error| error)

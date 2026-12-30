@@ -605,6 +605,29 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             expect(button).toBeDefined();
             await React.act(async () => button.click());
           };
+          async function verifySeatPages(panel: Element) {
+            const seats = reserveLayout[asset.id].roster.fixtureSeats;
+            const rows = () => Array.from(panel.querySelectorAll('article'));
+            const pager = panel.querySelector<HTMLElement>('.ant-card-body [data-directory-pager]')!;
+            expect(panel.querySelector('.ant-card-extra [data-directory-pager]')).toBeNull();
+            expect(pager.style.justifyContent).toBe('flex-end');
+            const pageButton = (text: string) => [...pager.querySelectorAll('button')]
+              .find(button => button.textContent?.replace(/\s+/gu, '') === text)!;
+            const seatNumbers: number[] = [];
+            for (let offset = 0; offset < seats; offset += 20) {
+              const currentRows = rows();
+              expect(currentRows).toHaveLength(Math.min(20, seats - offset));
+              seatNumbers.push(...currentRows.map(card => Number(card.querySelector('[class$="-roster-index"]')?.textContent)));
+              expect(pager.textContent).toContain('第' + (offset / 20 + 1) + '页');
+              if (offset + 20 < seats) await React.act(async () => pageButton('下一页').click());
+            }
+            expect(seatNumbers).toEqual(Array.from({ length: seats }, (_, index) => index + 1));
+            expect(rows().at(-1)?.getAttribute('aria-label')).toBe('第 ' + seats + ' 席 暂无任职');
+            expect(rows().at(-1)?.querySelector('button')).toBeNull();
+            expect(pageButton('下一页').disabled).toBe(true);
+            await React.act(async () => pageButton('首页').click());
+            return rows();
+          }
           await click('查看提案 本机构提案');
           expect(container.querySelector('[aria-label="提案列表"]')?.hasAttribute('hidden')).toBe(true);
           expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
@@ -802,9 +825,8 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
               expect(representative?.querySelector('.ant-descriptions')?.textContent).toContain('姓名');
             }
             if (tab === '任职管理') {
-              const cards = Array.from(publicPanel.querySelectorAll('article'));
               const seats = reserveLayout[asset.id].roster.fixtureSeats;
-              expect(cards).toHaveLength(seats);
+              const cards = await verifySeatPages(publicPanel);
               expect(publicPanel.textContent).toContain('共 ' + seats + ' 席');
               expect(cards[0].textContent).toContain('测试人员');
               expect(cards[0].textContent).toContain('创世');
@@ -816,12 +838,10 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
               expect(cards[1].textContent).toContain('待写入');
               expect(cards[1].textContent).toContain('无有效绑定');
               expect(cards[1].textContent).toContain('账户余额—');
-              expect(cards.at(-1)?.getAttribute('aria-label')).toBe('第 ' + seats + ' 席 暂无任职');
               const activation = cards[0].querySelector('button')!;
               expect(activation.textContent).toBe('激活');
               expect(activation.disabled).toBe(false);
               expect(cards[1].querySelector('button')?.disabled).toBe(true);
-              expect(cards.at(-1)?.querySelector('button')).toBeNull();
               expect(fetcher.mock.calls.some(([path]) => String(path).includes('/activation?'))).toBe(false);
               await React.act(async () => activation.click());
               const activationDialog = dom.window.document.querySelector('[role="dialog"]')!;
@@ -872,7 +892,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
             expect(container.textContent).toContain('另省人员');
             expect(container.textContent).toContain('已激活');
             expect(container.textContent).not.toContain('测试人员');
-            expect(container.querySelectorAll('[role="tabpanel"]:not([hidden]) article')).toHaveLength(reserveLayout[asset.id].roster.fixtureSeats);
+            await verifySeatPages(container.querySelector('[role="tabpanel"]:not([hidden])')!);
           }
 
         } finally {

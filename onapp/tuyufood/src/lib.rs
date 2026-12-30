@@ -5,7 +5,7 @@ pub mod host;
 #[path = "../tests/staff.rs"]
 mod shop_test_sources;
 mod shop;
-pub mod staff;
+pub mod tuyuwork;
 
 pub use frappehost::{Runtime, login};
 pub const PROFILE: frappehost::Profile = frappehost::Profile {

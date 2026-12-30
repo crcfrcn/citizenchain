@@ -3,7 +3,7 @@
 
 use crate::{
     host::{Host, Runtime},
-    staff::{self, Call, Employee},
+    tuyuwork::{self, Call, Employee},
 };
 use axum::{
     body::{Body, to_bytes},
@@ -33,7 +33,7 @@ fn staff_routes_match_the_golden_and_reject_other_writes() {
         let write = sample["write"].as_bool().unwrap();
         let mut input = sample.clone();
         input.as_object_mut().unwrap().remove("write");
-        assert_eq!(staff::authorize(&input, false).unwrap(), write);
+        assert_eq!(tuyuwork::authorize(&input, false).unwrap(), write);
     }
     for input in [
         json!({"method":"GET","path":"/api/v1/bookings/../travelers"}),
@@ -42,9 +42,9 @@ fn staff_routes_match_the_golden_and_reject_other_writes() {
         json!({"method":"POST","path":"/api/v1/admin/bookings/book_demo/start","body":{}}),
         json!({"method":"GET","path":"/api/v1/admin/accounts"}),
     ] {
-        assert!(staff::authorize(&input, false).is_err());
+        assert!(tuyuwork::authorize(&input, false).is_err());
     }
-    assert!(!staff::valid_employee("onapp-operator@node.invalid"));
+    assert!(!tuyuwork::valid_employee("onapp-operator@node.invalid"));
 }
 
 #[tokio::test]

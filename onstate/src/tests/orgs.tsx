@@ -600,6 +600,10 @@ describe('治理独立页面真实DOM交互', () => {
         try {
             expect(document.body.textContent).toContain('任职管理');
             expect(document.body.textContent).toContain('机构内部治理');
+            const pager = document.querySelector<HTMLElement>('[data-directory-pager]')!;
+            expect(pager.previousElementSibling?.querySelector('table')).not.toBeNull();
+            expect(pager.style.justifyContent).toBe('flex-end');
+            expect(pager.textContent).toContain('首页上一页第1页下一页');
             expect(c.button('新增岗位')).toBeUndefined();
             await c.click('发起任职变更');
             expect(document.body.textContent).toContain('完整目标任职集合');

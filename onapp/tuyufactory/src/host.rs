@@ -1,5 +1,5 @@
 //! 管理员打开原版 ERPNext 工作台，员工用本人业务账号连接同一厂家的站点。
-use crate::staff::Employee;
+use crate::tuyuwork::Employee;
 use axum::{extract::Request, response::Response};
 pub use frappehost::Runtime;
 use frappehost::host::Http;

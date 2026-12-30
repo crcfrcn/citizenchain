@@ -164,7 +164,7 @@ export function Appointments({ auth, overview = false, workbenchActions }: { aut
         { title:'操作', render: (_, row) => <Button type="link" onClick={() => setDetail(row.decision.id)}>详情</Button> },
       ]}/>
       <DirectoryPager page={currentPage} first={() => setPage(1)} previous={() => setPage(currentPage - 1)}
-        next={currentPage < lastPage ? () => setPage(currentPage + 1) : undefined}/>
+        pageLimit={lastPage} next={currentPage < lastPage ? () => setPage(currentPage + 1) : undefined}/>
     </DirectoryCard>
     {form && <CreateForm auth={auth} onClose={() => setForm(undefined)} onSaved={refresh}/>}
   </>;
@@ -337,7 +337,7 @@ function AppointmentForm({ auth, record, onClose, onSaved, flow }: FormProps & {
       {chainSignModal}</>;
   }
   return <>
-    <OperationModal open title={titles[flow]} draftChanged={!!account || !!selectedRole || proofs.length > 0} okText="确认" onCancel={onClose}
+    <OperationModal open directCancel title={titles[flow]} okText="确认" onCancel={onClose}
       confirmLoading={busy}
       okButtonProps={{disabled:!canConfirm || busy}}
       onOk={()=>{if (decision) void run(signal=>persist(decision,proofs,submission,signal));}}>

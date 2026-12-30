@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, delimiter, join } from 'node:path';
 import { product } from '../../scripts/config.mjs';
-import { excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../src/frappe/build.mjs';
+import { adaptSiteBootstrap, excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../src/frappe/build.mjs';
 
 export const iconSource = '../../assets/icons/tuyufactory.png';
 export const runtimeScripts = 'frappe';
@@ -63,6 +63,7 @@ export async function build(env = process.env) {
     await framework(bench, stage, paths, lock, run, env.YARN_CACHE_FOLDER ?? join(paths.cache, 'yarn'), apps, download);
     await rm(join(bench, 'sites', 'common_site_config.json'));
     await cp(bench, join(runtime, 'bench'), {recursive: true, verbatimSymlinks: true, filter: excludeBuildFiles});
+    await adaptSiteBootstrap(runtime);
     const node = join(runtime, 'node', 'bin');
     await mkdir(node, {recursive: true});
     await cp(realpathSync(paths.node), join(node, process.platform === 'win32' ? 'node.exe' : 'node'));

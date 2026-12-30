@@ -456,13 +456,13 @@ mod tuyufood_adapter {
             tuyufood::host::LINKS
         }
         fn staff_labels(&self) -> Value {
-            tuyufood::staff::labels()
+            tuyufood::tuyuwork::labels()
         }
         fn valid_employee(&self, name: &str) -> bool {
-            tuyufood::staff::valid_employee(name)
+            tuyufood::tuyuwork::valid_employee(name)
         }
         fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool> {
-            tuyufood::staff::authorize(payload, can_charge)
+            tuyufood::tuyuwork::authorize(payload, can_charge)
         }
 
         fn admin<'a>(
@@ -494,7 +494,7 @@ mod tuyufood_adapter {
         }
     }
 
-    impl Employee for tuyufood::staff::Employee {
+    impl Employee for tuyufood::tuyuwork::Employee {
         fn call(&self, request: Value) -> Operation<'_, Reply> {
             Box::pin(async move {
                 let input = serde_json::from_value(request)
@@ -534,11 +534,11 @@ mod tuyuhotel_adapter {
         }
 
         fn valid_employee(&self, name: &str) -> bool {
-            tuyuhotel::staff::valid_employee(name)
+            tuyuhotel::tuyuwork::valid_employee(name)
         }
 
         fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool> {
-            tuyuhotel::staff::authorize(payload, can_charge)
+            tuyuhotel::tuyuwork::authorize(payload, can_charge)
         }
 
         fn admin<'a>(
@@ -570,7 +570,7 @@ mod tuyuhotel_adapter {
         }
     }
 
-    impl Employee for tuyuhotel::staff::Employee {
+    impl Employee for tuyuhotel::tuyuwork::Employee {
         fn call(&self, request: Value) -> Operation<'_, Reply> {
             Box::pin(async move {
                 let input = serde_json::from_value(request)
@@ -611,11 +611,11 @@ mod tuyuticket_adapter {
         }
 
         fn valid_employee(&self, name: &str) -> bool {
-            tuyuticket::staff::valid_employee(name)
+            tuyuticket::tuyuwork::valid_employee(name)
         }
 
         fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool> {
-            tuyuticket::staff::authorize(payload, can_charge)
+            tuyuticket::tuyuwork::authorize(payload, can_charge)
         }
 
         fn admin<'a>(
@@ -647,7 +647,7 @@ mod tuyuticket_adapter {
         }
     }
 
-    impl Employee for tuyuticket::staff::Employee {
+    impl Employee for tuyuticket::tuyuwork::Employee {
         fn call(&self, request: Value) -> Operation<'_, Reply> {
             Box::pin(async move {
                 let call = serde_json::from_value(request)
@@ -688,11 +688,11 @@ mod tuyutour_adapter {
         }
 
         fn valid_employee(&self, name: &str) -> bool {
-            tuyutour::staff::valid_employee(name)
+            tuyutour::tuyuwork::valid_employee(name)
         }
 
         fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool> {
-            tuyutour::staff::authorize(payload, can_charge)
+            tuyutour::tuyuwork::authorize(payload, can_charge)
         }
 
         fn admin<'a>(
@@ -724,7 +724,7 @@ mod tuyutour_adapter {
         }
     }
 
-    impl Employee for tuyutour::staff::Employee {
+    impl Employee for tuyutour::tuyuwork::Employee {
         fn call(&self, request: Value) -> Operation<'_, Reply> {
             Box::pin(async move {
                 let call = serde_json::from_value(request)
@@ -757,15 +757,15 @@ mod tuyufactory_adapter {
         }
 
         fn staff_labels(&self) -> Value {
-            tuyufactory::staff::labels()
+            tuyufactory::tuyuwork::labels()
         }
 
         fn valid_employee(&self, name: &str) -> bool {
-            tuyufactory::staff::valid_employee(name)
+            tuyufactory::tuyuwork::valid_employee(name)
         }
 
         fn authorize(&self, payload: &Value, _can_charge: bool) -> Http<bool> {
-            tuyufactory::staff::authorize(payload)
+            tuyufactory::tuyuwork::authorize(payload)
         }
 
         fn upstream_logout(&self, path: &str) -> bool {
@@ -801,7 +801,7 @@ mod tuyufactory_adapter {
         }
     }
 
-    impl Employee for tuyufactory::staff::Employee {
+    impl Employee for tuyufactory::tuyuwork::Employee {
         fn call(&self, request: Value) -> Operation<'_, Reply> {
             Box::pin(async move {
                 let call = serde_json::from_value(request)

@@ -1089,6 +1089,19 @@ macro_rules! registry_appointments_tests {
         use super::*;
 
         #[test]
+        fn appointment_lookup_checks_full_cid_or_one_wallet() {
+            let cid = nodeon::testing::person_cid();
+            let exact = PersonQuery { wallet: None, person_cid: Some(cid.clone()) };
+            assert!(matches!(exact.lookup(), Ok(PersonLookup::Cid(actual)) if actual == cid));
+            let short = PersonQuery { wallet: None, person_cid: cid.rsplit_once('-').map(|(stem, _)| stem.to_string()) };
+            assert!(short.lookup().is_err());
+            let wallet = format!("0x{}", "11".repeat(32));
+            assert!(matches!(PersonQuery { wallet: Some(wallet.clone()), person_cid: None }.lookup(), Ok(PersonLookup::Wallet(_))));
+            assert!(PersonQuery { wallet: Some(wallet), person_cid: Some(cid) }.lookup().is_err());
+            assert!(PersonQuery { wallet: Some("invalid".into()), person_cid: None }.lookup().is_err());
+        }
+
+        #[test]
         fn decision_scope_and_call_follow_own_or_registered_target() {
             let city = "NX013-CREGN-937676656-2026";
             let other = "GZ003-CREGW-530317672-2026";

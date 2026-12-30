@@ -5,7 +5,7 @@ import { passkeySubmitHeaders, usePasskeyRegistration } from './auth';
 import { Button, Image, Card, Descriptions, Spin, Tag, Alert, Select, Space, Typography, Checkbox, Form, Input, InputNumber, Steps, Table } from 'antd';
 import { IdentityCidText } from '../client/cid';
 import { tryEncodeCc58, IdentityCidInput } from './codes';
-import { notice, CID_MODAL_Z_INDEX, OperationModal, RoleSelect, roleOption, useWorkbenchLayout, type PanelFrame } from './controls';
+import { DirectoryPager, notice, CID_MODAL_Z_INDEX, OperationModal, RoleSelect, roleOption, useAssignmentPage, useWorkbenchLayout, type PanelFrame } from './controls';
 import { submitChainSign, useChainSign } from './signing';
 import type { CSSProperties } from 'react';
 
@@ -1122,15 +1122,16 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
     const [draft, setDraft] = useState<GovernanceDraft | null>(null);
     const { Frame: hostFrame, surfaceClass } = useWorkbenchLayout();
     const Frame = props.frame ?? hostFrame;
+    const positions = (state?.roles ?? []).filter(item => !props.officesOnly
+        || state?.governmentOffices?.some(office => office.roleCode === item.roleCode));
+    const role = positions.find(item => item.roleCode === roleCode) ?? positions[0];
+    const assignments = role?.assignments ?? [];
+    const { start, end, pagination } = useAssignmentPage(assignments.length, role?.roleCode);
     const title = props.officesOnly ? '专用任免' : '任职管理';
     if (!state) {
         const status = <GovernanceStatus loading={loading} error={error} reload={reload}/>;
         return props.frame ? <Frame title={title}>{status}</Frame> : status;
     }
-    const positions = props.officesOnly
-        ? state.roles.filter(item => state.governmentOffices?.some(office => office.roleCode === item.roleCode))
-        : state.roles;
-    const role = positions.find(item => item.roleCode === roleCode) ?? positions[0];
     const writable = props.canWrite !== false && (governanceProposers(props.auth, state).length > 0 ||
         (props.auth.institutionCidNumber === state.cidNumber && !!state.configurationReview?.signers.some(
             signer => signer.personCid === props.auth.personCid && props.auth.roleCodes.includes(signer.roleCode))));
@@ -1174,7 +1175,7 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
     {role && governmentOffice && <GovernmentOfficePanel key={role.roleCode} office={governmentOffice}
         role={role} auth={props.auth} canWrite={props.canWrite !== false} onDraft={setDraft}/>}
     {role?.assignmentLocked && !governmentOffice && !protectedWritable && <Alert style={{ marginTop: 16 }} type="info" message="该岗位涉及专属治理或专属人员任免，本页只读"/>}
-    <Table className={surfaceClass} rowKey="personCid" pagination={false} dataSource={role?.assignments ?? []} columns={[
+    <Table className={surfaceClass} rowKey="personCid" pagination={false} dataSource={assignments.slice(start, end)} columns={[
             { title: '任职人员', render: (_, a) => a.personCid },
             { title: '任期开始', render: (_, a) => role?.termRequired ? dateFromDay(a.termStart) || '-' : '无任期' },
             { title: '任期结束', render: (_, a) => role?.termRequired ? dateFromDay(a.termEnd) || '-' : '无任期' },
@@ -1184,6 +1185,7 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
                     && !!role && props.auth.roleCodes.includes(role.roleCode)
                     && a.personCid === props.auth.personCid ? <AssignmentPasskeyButton/> : null },
         ]}/>
+    <DirectoryPager {...pagination} />
     <OperationModal cancelText="取消" title={`调整${role?.roleName ?? ''}任职`} open={edit} onCancel={() => setEdit(false)} onOk={confirm} okText="核对变更" width={800} zIndex={CID_MODAL_Z_INDEX.business}>
       <Alert type="info" message="提交完整目标任职集合；任职人员必须具有有效identity绑定。日期按UTC日序提交。"/>
       {role && <AssignmentEditor state={state} termRequired={role.termRequired} rows={rows} onChange={setRows}/>}

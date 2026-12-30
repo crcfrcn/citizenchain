@@ -2,6 +2,9 @@ import type React from 'react';
 import { useEffect, useState } from 'react';
 import { Button, Card, Input, Space } from 'antd';
 import { PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { DirectoryPager } from '../../../node/frontend/on/controls';
+
+export { DirectoryPager } from '../../../node/frontend/on/controls';
 
 // 统一管理端卡片布局和样式参数。 / Unified management of card layout and style parameters.
 
@@ -173,22 +176,6 @@ export function useDirectoryCursor<Cursor>(key: string) {
       return { key, trail: [...entries, cursor] };
     }),
   };
-}
-
-export function DirectoryPager({ page, busy, first, previous, next, header = false }: {
-  page: number;
-  busy?: boolean;
-  first: () => void;
-  previous: () => void;
-  next?: () => void;
-  header?: boolean;
-}) {
-  return <Space data-directory-pager style={header ? undefined : { marginTop: 'auto', paddingTop: WORKSPACE_INSET, justifyContent: 'flex-end', width: '100%' }} wrap>
-    <Button disabled={busy || page <= 1} onClick={first}>首页</Button>
-    <Button disabled={busy || page <= 1} onClick={previous}>上一页</Button>
-    <span aria-live="polite">第{page}页</span>
-    <Button disabled={busy || page >= LAST_PAGE || !next} onClick={next}>下一页</Button>
-  </Space>;
 }
 
 export function DirectorySearch({ label, placeholder, value, onChange, onSearch, disabled, onCreate, createDisabled }: {

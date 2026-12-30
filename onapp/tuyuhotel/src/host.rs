@@ -43,9 +43,9 @@ impl Host {
         cid: &str,
         name: &str,
         password: &str,
-    ) -> Http<crate::staff::Employee> {
+    ) -> Http<crate::tuyuwork::Employee> {
         let (client, origin) = self.frappe.link(cid).await?;
-        crate::staff::Employee::login(
+        crate::tuyuwork::Employee::login(
             client,
             origin,
             self.frappe.runtime.origin.origin().ascii_serialization(),

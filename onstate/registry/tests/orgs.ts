@@ -1291,11 +1291,16 @@ describe('注册局机构浏览与读取失败', () => {
       accountId: id === 'administrator-request' ? regAccount(3) : regAccount(8), signature: 'fixture',
     }));
     const c = await browser(false, () => {
-      vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({
-        ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(),
-        useChainSign: () => ({ signChain, chainSignModal: null }),
-      }));
-      return () => vi.doUnmock('@citizenchain/onstate-platform/qr/useChainSign');
+      vi.doMock('../../../node/frontend/on/signing', async original => {
+        const { createElement } = await import('react');
+        return {
+          ...await original<typeof import('../../../node/frontend/on/signing')>(),
+          useChainSign: () => ({ signChain, chainSignModal: null }),
+          ScanAccountModal: ({ onResolved }: { onResolved: (wallet: string) => void }) =>
+            createElement('button', { onClick: () => onResolved(regAccount(2)) }, '模拟账户扫码'),
+        };
+      });
+      return () => vi.doUnmock('../../../node/frontend/on/signing');
     }, true);
     const { RegistryAppointments } = await import('../frontend/appointments');
     const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
@@ -1313,14 +1318,24 @@ describe('注册局机构浏览与读取失败', () => {
       const url = new URL(String(input), c.document.location.origin);
       expect(url.pathname.startsWith(base)).toBe(true);
       let data: unknown;
-      if (url.pathname === base) data = { items: entry ? [entry] : [], hasMore: false, actorRoles: [commissioner] };
+      if (url.pathname === base) data = {
+        items: entry ? [entry] : [], hasMore: !entry && url.searchParams.get('page') === '0', actorRoles: [commissioner],
+      };
       else if (url.pathname === base + '/options') data = { own: false, actorRoles: [commissioner], roles: [
-        { ...registrationState().roles[0], roleCode: administrator, roleName: '系统管理员', assignments: [] },
+        { ...registrationState().roles[1], roleCode: administrator, roleName: '系统管理员', assignments: registrationState().roles[1].assignments.slice(0, 1) },
       ] };
+      else if (url.pathname === base + '/person') {
+        const wallet = url.searchParams.get('wallet');
+        if (wallet) expect(wallet).toBe(regAccount(2));
+        else expect(url.searchParams.get('personCid')).toBe(regPerson(1));
+        data = wallet
+          ? { personCid: regPerson(2), familyName: '扫码', givenName: '姓名' }
+          : { personCid: regPerson(1), familyName: '', givenName: '' };
+      }
       else if (url.pathname === base + '/sign') {
         const { id, decision, actorRoleCode, step } = JSON.parse(String(init?.body));
         expect(decision.cidNumber).toBe(cid);
-        expect(decision.change).toEqual({ kind: 'administrator', person: regPerson(2) });
+        expect(decision.change).toEqual({ kind: 'administrator', previous: regPerson(1), person: regPerson(2) });
         expect(actorRoleCode).toBe(commissioner);
         if (step.phase === 'review') data = { signers, expiresAt, expectedStateHash };
         else {
@@ -1364,17 +1379,27 @@ describe('注册局机构浏览与读取失败', () => {
       await c.act(() => option.click());
     };
     try {
-      await c.act(() => c.root.render(c.React.createElement(RegistryAppointments, { auth: c.auth, cidNumber: cid })));
+      await c.act(() => c.root.render(c.React.createElement(RegistryAppointments, { auth: c.auth, cidNumber: cid, shortName: '测试注册局' })));
+      await c.click('下一页');
+      const pager = c.document.querySelector<HTMLElement>('[data-directory-pager]')!;
+      expect(pager.textContent).toContain('首页上一页第2页下一页');
+      expect(pager.style.justifyContent).toBe('flex-end');
+      expect(pager.closest('.ant-card-extra')).toBeNull();
+      await c.click('首页');
       await c.click('发起任职');
       await c.click('关闭');
       expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true);
       await c.click('发起任职');
+      expect(c.document.querySelector('[aria-label="发起岗位"]')).toBeNull();
+      expect(c.document.body.textContent).toContain('测试注册局｜' + cid);
       await select('任职岗位', '系统管理员');
-      const person = c.document.querySelector<HTMLInputElement>('input[aria-label="拟任人员 CID"]')!;
-      await c.act(() => {
-        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(person), 'value')!.set!.call(person, regPerson(2));
-        person.dispatchEvent(new c.window.Event('input', { bubbles: true }));
-      });
+      await c.wait(() => expect(c.document.body.textContent).toContain('无姓名'));
+      const remove = c.document.querySelector<HTMLButtonElement>('[aria-label="移除 ' + regPerson(1) + '"]')!;
+      await c.act(() => remove.click());
+      await c.click('添加任职人员');
+      await c.click('模拟账户扫码');
+      await c.wait(() => expect(c.document.body.textContent).toContain('扫码姓名｜' + regPerson(2)));
+      expect(signChain).not.toHaveBeenCalled();
       await c.click('审阅任免');
       await select('签署岗位和人员', '联邦注册局专员');
       await c.click('扫码签署并保存');
@@ -1382,7 +1407,7 @@ describe('注册局机构浏览与读取失败', () => {
       expect(approvals).toHaveLength(1);
       expect(vi.mocked(assertPasskey)).not.toHaveBeenCalled();
       await c.click('返回列表');
-      await c.click('增加系统管理员');
+      await c.click('更换系统管理员');
       await c.click('继续签署');
       await c.click('审阅任免');
       await select('签署岗位和人员', '系统管理员');

@@ -4,7 +4,7 @@ import { cp, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, delimiter, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { product } from '../../scripts/config.mjs';
-import { checkout, excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../src/frappe/build.mjs';
+import { adaptSiteBootstrap, checkout, excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../src/frappe/build.mjs';
 
 export const iconSource = '../../assets/icons/tuyuhotel.png';
 export const runtimeScripts = 'frappe';
@@ -72,6 +72,7 @@ export async function build(env = process.env) {
     await cp(publicDir, join(bench, 'sites', 'assets', 'kamra'), {recursive: true, filter: excludeBuildFiles});
     const runtime = join(stage, 'runtime');
     await cp(bench, join(runtime, 'bench'), {recursive: true, verbatimSymlinks: true, filter: excludeBuildFiles});
+    await adaptSiteBootstrap(runtime);
     await rm(join(runtime, 'bench/sites/common_site_config.json'));
     await pythonRuntime(runtime, join(runtime, 'bench'), stage, paths, lock,
       env.CITIZENCHAIN_TUYUFOOD_WHEELS ?? join(paths.cache, 'wheels'), run, ['frappe', 'kamra'], hotel.pythonPackages, download);

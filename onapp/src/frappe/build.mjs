@@ -193,6 +193,25 @@ export async function installPythonWheels({ python, stdlib, stage, lock, wheels,
   await run(python, install, stage);
 }
 
+export async function adaptSiteBootstrap(runtime) {
+  const frappe = join(runtime, 'bench', 'apps', 'frappe', 'frappe');
+  // 只修改交付副本。默认站点配置写入前，沿用 Frappe 已有的建站期内存缓存。
+  const cache = join(frappe, 'utils', 'tuyu_postgres_backend.py');
+  const restore = join(frappe, 'database', 'db_manager.py');
+  const changes = [
+    [cache, '\t\ttry:\n\t\t\tconnection = _connect()\n\t\t\t_ensure_tables(connection)',
+      '\t\tif not frappe.conf.get("db_name") or not frappe.conf.get("db_user"):\n\t\t\treturn None\n\t\ttry:\n\t\t\tconnection = _connect()\n\t\t\t_ensure_tables(connection)'],
+    // Frappe 用 shell 导入框架 SQL，给文件参数加引用以保留安装路径中的空格。
+    [restore, 'command.extend(["cat", source, "|"])', 'command.extend(["cat", shlex.quote(source), "|"])'],
+  ];
+  const patched = changes.map(([path, original, replacement]) => {
+    const source = readFileSync(path, 'utf8');
+    if (source.split(original).length !== 2) throw new Error(`Frappe 建站适配与锁定源码不符：${basename(path)}`);
+    return [path, source.replace(original, replacement)];
+  });
+  for (const [path, source] of patched) await writeFile(path, source);
+}
+
 export async function pythonRuntime(runtime, bench, stage, paths, lock, wheels, run, selected, supplements = [], download = false) {
   if (await run(paths.python, ['-c', 'import platform; print(platform.python_version())'], stage) !== lock.python) {
     throw new Error(`tataku 中的 Python 必须是 ${lock.python}`);

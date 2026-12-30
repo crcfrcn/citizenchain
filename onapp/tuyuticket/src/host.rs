@@ -1,5 +1,5 @@
 //! 管理员从链上应用会话进入原版后台，票务令牌留在机构宿主。
-use crate::{runtime::Site, staff};
+use crate::{runtime::Site, tuyuwork};
 use axum::{
     body::Body,
     extract::Request,
@@ -59,11 +59,11 @@ impl Host {
         .cloned()
     }
 
-    pub async fn employee(&self, cid: &str, name: &str, password: &str) -> Http<staff::Employee> {
-        if !staff::valid_employee(name) {
+    pub async fn employee(&self, cid: &str, name: &str, password: &str) -> Http<tuyuwork::Employee> {
+        if !tuyuwork::valid_employee(name) {
             return Err(fail(StatusCode::FORBIDDEN, "请使用本人票务账号"));
         }
-        staff::Employee::login(self.site(cid).await?, name, password).await
+        tuyuwork::Employee::login(self.site(cid).await?, name, password).await
     }
 
     pub async fn logout(&self, session: &str) {

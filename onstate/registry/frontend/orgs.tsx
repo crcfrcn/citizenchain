@@ -30,6 +30,7 @@ import { dateFromDay, GovernanceStatus, InstitutionGovernancePolicyContext, useG
 import { onstateGovernancePolicy } from '@citizenchain/onstate-platform/institutions/onstatePolicy';
 import type { UploadFile } from 'antd/es/upload/interface';
 import { hasRegistryCommissionerRole, getCidMeta, listCidTowns, loadCachedCidCities, useScope, readRegistryCache, writeRegistryCache, type CidCityItem, type CidTownItem, type CidMetaResult } from './regions';
+import { useAssignmentPage } from '@citizenchain/onstate-platform';
 import { RegistryAppointments } from './appointments';
 
 // ─── 请求 DTO ───────────────────────────────────────────────── / ─── Request DTO ────────────────────────────────────────
@@ -2509,7 +2510,7 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
             ? [{ key: 'governance', label: '机构治理', content: governanceSection }]
             : []),
           {key:'roles',label:'岗位管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
-          { key: 'assignments', label: '任职管理', content: <RegistryAppointments auth={auth} cidNumber={inst.cidNumber} /> },
+          { key: 'assignments', label: '任职管理', content: <RegistryAppointments auth={auth} cidNumber={inst.cidNumber} shortName={inst.shortName} /> },
           { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}
             cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={onReload} /> },
           { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },
@@ -2648,7 +2649,9 @@ function AssignmentsTable({ roles }: { roles: ChainInstitutionRole[] }) {
   const assignments = roles.flatMap(role => role.assignments.map(assignment => ({
     ...assignment, roleCode: role.roleCode, roleName: role.roleName, termRequired: role.termRequired,
   })));
-  return <Table size="small" dataSource={assignments} rowKey={row => row.roleCode + ':' + row.personCid}
+  const { start, end, pagination } = useAssignmentPage(assignments.length);
+  return <>
+  <Table pagination={false} size="small" dataSource={assignments.slice(start, end)} rowKey={row => row.roleCode + ':' + row.personCid}
     locale={{ emptyText: '链上暂无任职记录' }} columns={[
       { title: '岗位', dataIndex: 'roleName' },
       { title: '人员身份CID号', render: (_, row) => <IdentityCidText value={row.personCid} /> },
@@ -2656,7 +2659,9 @@ function AssignmentsTable({ roles }: { roles: ChainInstitutionRole[] }) {
       { title: '任期结束', render: (_, row) => row.termRequired ? dateFromDay(row.termEnd) || '—' : '无任期' },
       { title: '来源', dataIndex: 'sourceLabel' },
       { title: '状态', render: (_, row) => row.effective ? '有效' : row.active ? '未生效或已到期' : '已结束' },
-    ]} />;
+    ]} />
+  <DirectoryPager {...pagination} />
+  </>;
 }
 
 function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
@@ -2682,9 +2687,9 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
               { title: '状态', align: 'center', render: (_, role) => role.active ? '启用' : '停用' },
             ]} />
         </Card> },
-        { key: 'assignments', label: '任职管理', content: <Card title="任职管理">
+        { key: 'assignments', label: '任职管理', content: <DirectoryCard title="任职管理">
           <AssignmentsTable roles={chainDetail.roles} />
-        </Card> },
+        </DirectoryCard> },
         { key: 'accounts', label: '账户管理', content: <AccountList title="账户管理" accounts={chainDetail.accounts}
           loading={false} canDelete={false} /> },
       ] : []),
@@ -2749,7 +2754,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
                 }]
               : []),
             {key:'roles',label:'岗位管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
-            { key: 'assignments', label: '任职管理', content: <RegistryAppointments auth={auth} cidNumber={inst.cidNumber} /> },
+            { key: 'assignments', label: '任职管理', content: <RegistryAppointments auth={auth} cidNumber={inst.cidNumber} shortName={inst.shortName} /> },
             { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}
               cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={load} /> },
             { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },

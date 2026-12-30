@@ -6,7 +6,7 @@ mod staff {
     #![allow(clippy::unwrap_used)]
 
     use serde_json::Value;
-    use tuyufood::staff::{Action, Call, classify};
+    use tuyufood::tuyuwork::{Action, Call, classify};
 
     #[test]
     fn staff_module_contract_matches_golden() {
@@ -105,7 +105,7 @@ mod staff {
             .unwrap();
         let origin = reqwest::Url::parse(&format!("https://{host}:{}", address.port())).unwrap();
         assert!(
-            tuyufood::staff::Employee::login(
+            tuyufood::tuyuwork::Employee::login(
                 client.clone(),
                 origin.clone(),
                 format!("https://{host}"),
@@ -115,7 +115,7 @@ mod staff {
             .await
             .is_err()
         );
-        let session = tuyufood::staff::Employee::login(
+        let session = tuyufood::tuyuwork::Employee::login(
             client,
             origin,
             format!("https://{host}"),
@@ -196,7 +196,7 @@ mod staff {
         })
         .await
         .unwrap();
-        let employee = tuyufood::staff::Employee::login(
+        let employee = tuyufood::tuyuwork::Employee::login(
             client,
             origin,
             format!("https://{host}"),
@@ -206,7 +206,7 @@ mod staff {
         .await
         .unwrap();
         async fn perform(
-            employee: &tuyufood::staff::Employee,
+            employee: &tuyufood::tuyuwork::Employee,
             path: &str,
             method: &str,
             query: Value,
@@ -286,8 +286,10 @@ use onpsql::{Cluster, Store, db::embedded};
 use serde_json::{Value, json};
 use std::{
     fs,
+    io::Write,
     net::{Ipv4Addr, TcpListener},
     path::{Path, PathBuf},
+    process::{Command, Stdio},
     time::Duration,
 };
 
@@ -336,6 +338,87 @@ fn golden() -> Value {
     serde_json::from_str(include_str!("host.json")).unwrap()
 }
 
+const RECOVERY_MARKER: &str = "isolated-recovery-marker";
+
+fn recover_partial_fixture(runtime: &tuyufood::Runtime, store: &Store, cid: &str) {
+    // 本入口仅用于本测试新建的隔离库，不接受现有站点路径。
+    let password = format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple());
+    let database = store.application_database(onpsql::institution::Application::Food, cid, &password).unwrap();
+    let mut db = postgres::Config::new().host(&database.host).port(database.port)
+        .user(&database.role).dbname(&database.name).password(&password).connect(postgres::NoTls).unwrap();
+    db.batch_execute("CREATE UNLOGGED TABLE module_tuyufood.__tuyu_cache (
+        cache_key text PRIMARY KEY, cache_value bytea NOT NULL, expires_at timestamptz);
+        CREATE TABLE module_tuyufood.__tuyu_jobs (
+        job_id uuid PRIMARY KEY, queue_name text NOT NULL, method text NOT NULL, payload bytea NOT NULL,
+        status text NOT NULL DEFAULT 'queued', created_at timestamptz NOT NULL DEFAULT now(),
+        started_at timestamptz, finished_at timestamptz, error text);").unwrap();
+    db.execute("INSERT INTO module_tuyufood.__tuyu_cache VALUES ($1, $2, NULL)",
+        &[&RECOVERY_MARKER, &&b"preserved"[..]]).unwrap();
+    let data = runtime.data.join(cid);
+    let sites = data.join("bench/sites");
+    let host = runtime.origin.host_str().unwrap();
+    let site = sites.join(host);
+    assert!(!site.exists());
+    fs::create_dir_all(&site).unwrap();
+    private::write_secret_bytes_atomic(&data.join("database"), password.as_bytes()).unwrap();
+    let settings = json!({"db_type":"postgres","db_name":database.name,"db_user":database.role,
+        "db_password":password,"db_host":database.host,"db_port":database.port});
+    private::write_secret_bytes_atomic(&site.join("site_config.json"), settings.to_string().as_bytes()).unwrap();
+
+    let mut guarded = runtime.start(store, cid, tuyufood::PROFILE).unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while !guarded.exited().unwrap() {
+        assert!(std::time::Instant::now() < deadline, "半初始化夹具应由普通启动拒绝");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    assert!(!site.join(".onapp-runtime.json").exists());
+    let tables: Vec<String> = db.query("SELECT tablename FROM pg_tables WHERE schemaname='module_tuyufood' ORDER BY tablename", &[])
+        .unwrap().into_iter().map(|row| row.get(0)).collect();
+    assert_eq!(tables, ["__tuyu_cache", "__tuyu_jobs"]);
+
+    let python = runtime.resources.join("python/bin").join(format!("python3{}", std::env::consts::EXE_SUFFIX));
+    let config = json!({"site":host,"runtime":runtime.resources,"sites":sites,"scripts":runtime.scripts,"python":python,
+        "apps":tuyufood::PROFILE.apps,"setup":tuyufood::PROFILE.setup,"schema":"module_tuyufood",
+        "database":database.name,"database_role":database.role,"database_password":password,
+        "database_host":database.host,"database_port":database.port,"administrator_password":guarded.login_password()});
+    let mut recovery = Command::new(&python).arg("-B").arg("-c").arg(r#"
+import json, sys
+from pathlib import Path
+config = json.load(sys.stdin)
+sys.path.insert(0, config['scripts'])
+from common import run_bench
+from runtime import runtime_environment, verify_site_database
+sites = Path(config['sites'])
+site = config['site']
+verify_site_database(sites / site / 'site_config.json', config['database'], config['database_role'])
+env = runtime_environment(config, Path(config['runtime']), Path(config['scripts']))
+python = config['python']
+run_bench(python, sites, env, 'new-site', site, '--force', '--no-setup-db', '--db-type', 'postgres',
+          '--db-host', config['database_host'], '--db-port', str(config['database_port']),
+          '--db-name', config['database'], '--db-user', config['database_role'],
+          '--db-password', config['database_password'], '--admin-password', config['administrator_password'])
+for app in config['apps'][1:]:
+    run_bench(python, sites, env, '--site', site, 'install-app', app)
+for setup in config['setup']:
+    run_bench(python, sites, env, '--site', site, *setup)
+"#).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+    let mut input = recovery.stdin.take().unwrap();
+    serde_json::to_writer(&mut input, &config).unwrap();
+    input.flush().unwrap();
+    drop(input);
+    assert!(recovery.wait().unwrap().success(), "隔离餐饮半初始化恢复失败");
+    assert!(db.query_one("SELECT to_regclass('module_tuyufood.\"tabSingles\"') IS NOT NULL", &[])
+        .unwrap().get::<_, bool>(0));
+    // 初始站点没有任务；Frappe 安装应用时可在原表中登记新任务。
+    let jobs_ready: bool = db.query_one("SELECT to_regclass('module_tuyufood.__tuyu_jobs') IS NOT NULL", &[])
+        .unwrap().get(0);
+    assert!(jobs_ready, "恢复必须保留任务表");
+    let marker: Vec<u8> = db.query_one("SELECT cache_value FROM module_tuyufood.__tuyu_cache WHERE cache_key=$1",
+        &[&RECOVERY_MARKER]).unwrap().get(0);
+    assert_eq!(marker, b"preserved");
+    println!("隔离餐饮半初始化已恢复：原缓存记录保留，任务表完整，基础表已建成");
+}
+
 #[tokio::test]
 #[ignore = "使用已验收运行件、工具库和专用 PostgreSQL 现场"]
 async fn food_starts_stock_ury_and_keeps_the_institution_database() {
@@ -345,6 +428,7 @@ async fn food_starts_stock_ury_and_keeps_the_institution_database() {
         PathBuf::from(std::env::var_os("ONPSQL_TEST_PG_BIN").expect("隔离 PostgreSQL 工具"));
     let runtime_path =
         PathBuf::from(std::env::var_os("ONAPP_TEST_RUNTIME").expect("阶段 3 运行件"));
+    assert!(runtime_path.to_string_lossy().contains(' '), "运行件路径须包含空格");
     let port_file = scratch.0.join("postgres-port");
     let port = if let Ok(port) = fs::read_to_string(&port_file) {
         port.parse::<u16>().unwrap()
@@ -390,6 +474,12 @@ async fn food_starts_stock_ury_and_keeps_the_institution_database() {
     };
     let cid = genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
     let other = genesis::cid::official_derive::city_registry_cid(b"GZ001").unwrap();
+    let recover_partial = std::env::var_os("ONAPP_TEST_RECOVER_PARTIAL").is_some();
+    if recover_partial {
+        let (fixture_runtime, fixture_store, fixture_cid) = (runtime.clone(), store.clone(), cid.clone());
+        tokio::task::spawn_blocking(move || recover_partial_fixture(&fixture_runtime, &fixture_store, &fixture_cid))
+            .await.unwrap();
+    }
     let next = std::env::var_os("ONAPP_TEST_PACKAGE_NEXT").map(PathBuf::from);
     let mut guest_order: Option<(String, Value)> = None;
     for first_start in [true, false] {
@@ -536,6 +626,10 @@ async fn food_starts_stock_ury_and_keeps_the_institution_database() {
             let mut client = postgres::Config::new().host(&database.host).port(database.port)
                 .user(&database.role).dbname(&database.name).password(&credential)
                 .connect(postgres::NoTls).unwrap();
+            let ready: bool = client.query_one(
+                "SELECT to_regclass('module_tuyufood.\"tabSingles\"') IS NOT NULL", &[]
+            ).unwrap().get(0);
+            assert!(ready, "Frappe 基础表须已建成");
             if first_start {
                 client.batch_execute(
                     "CREATE TABLE IF NOT EXISTS module_tuyufood.fixture (marker TEXT PRIMARY KEY);
@@ -544,6 +638,13 @@ async fn food_starts_stock_ury_and_keeps_the_institution_database() {
             }
             let row = client.query_one("SELECT marker FROM module_tuyufood.fixture", &[]).unwrap();
             assert_eq!(row.get::<_, String>(0), "stored-before-restart");
+            if recover_partial {
+                let retained: Vec<u8> = client.query_one(
+                    "SELECT cache_value FROM module_tuyufood.__tuyu_cache WHERE cache_key=$1",
+                    &[&RECOVERY_MARKER],
+                ).unwrap().get(0);
+                assert_eq!(retained, b"preserved", "迁移和重启必须保留恢复前的缓存记录");
+            }
         })
         .await
         .unwrap();
@@ -561,7 +662,41 @@ async fn food_starts_stock_ury_and_keeps_the_institution_database() {
             .join("site_config.json");
         let settings: Value = serde_json::from_slice(&fs::read(&site_config).unwrap()).unwrap();
         assert_eq!(settings["db_name"], format!("{cid}_tuyufood"));
+        if recover_partial {
+            assert_eq!(settings["installed_apps"], json!(tuyufood::PROFILE.apps));
+        }
     }
+    let log = fs::read_to_string(scratch.0.join("pgdata/postgres.log")).unwrap();
+    assert!(!log.lines().any(|line| line.contains("FATAL:") && line.contains("role \"") && line.contains("does not exist")),
+        "干净站点建站不得使用未分配的数据库角色");
+
+    // 独立机构模拟半初始化，确认启动保护保留原资料。
+    let partial_store = store.clone();
+    let partial_cid = other.clone();
+    tokio::task::spawn_blocking(move || {
+        let fixture_password = "b".repeat(64);
+        let partial = partial_store.application_database(onpsql::institution::Application::Food, &partial_cid, &fixture_password).unwrap();
+        let mut partial_db = postgres::Config::new().host(&partial.host).port(partial.port)
+            .user(&partial.role).dbname(&partial.name).password(&fixture_password).connect(postgres::NoTls).unwrap();
+        partial_db.batch_execute("CREATE TABLE module_tuyufood.fixture(marker TEXT PRIMARY KEY);
+            INSERT INTO module_tuyufood.fixture VALUES ('before-bootstrap');").unwrap();
+        let partial_data = runtime.data.join(&partial_cid);
+        private::Directory::open(&partial_data, true).unwrap();
+        private::write_secret_bytes_atomic(&partial_data.join("database"), fixture_password.as_bytes()).unwrap();
+        let mut partial_site = runtime.start(&partial_store, &partial_cid, tuyufood::PROFILE).unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(20);
+        while !partial_site.exited().unwrap() {
+            assert!(std::time::Instant::now() < deadline, "半初始化站点须停止启动");
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        let retained: String = partial_db.query_one("SELECT marker FROM module_tuyufood.fixture", &[]).unwrap().get(0);
+        assert_eq!(retained, "before-bootstrap");
+        let ready: bool = partial_db.query_one(
+            "SELECT to_regclass('module_tuyufood.\"tabSingles\"') IS NOT NULL", &[]
+        ).unwrap().get(0);
+        assert!(!ready, "半初始化站点禁止继续建表");
+    }).await.unwrap();
+
     let owned = store.clone();
     tokio::task::spawn_blocking(move || {
         let first = owned
