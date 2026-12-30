@@ -61,6 +61,7 @@ else {
   const packages = JSON.parse(cargo(['metadata', '--locked', '--no-deps', '--format-version', '1'], process.env, 'pipe')).packages.filter(p => p.metadata?.onstate).map(p => ({dir: resolve(dirname(p.manifest_path), p.metadata.onstate.frontend), name: p.name, bin: p.targets.find(t => t.kind.includes('bin')).name})).filter(p => (!selected || p.dir === selected) && (!nativeModule || p.bin === (nativeModule === 'onstate' ? nativeModule : `onstate-${nativeModule}`)));
   if (nativeModule && packages.length !== 1) throw Error('未找到指定链上中国模块');
   cargo(['build', '--locked', '--release', ...(process.env.CARGO_NET_OFFLINE === 'true' ? ['--offline'] : []), ...packages.flatMap(p => ['-p', p.name, '--bin', p.bin])], {...process.env, CARGO_TARGET_DIR: cargoTarget, SKIP_WASM_BUILD: '1'});
+  // 正式整包和独立包向同一构建入口传入基于 Git 的模块版本。
   const versions = JSON.parse(process.env.CITIZENCHAIN_MODULE_VERSION_MAP || '{}');
   for (const p of packages) { const exe = join(cargoTarget, 'release', p.bin + (process.platform === 'win32' ? '.exe' : ''));
     if (p.name === 'onstate') { await front(p.dir, 'build', dist); continue; }

@@ -1,6 +1,7 @@
 // 声明公民链节点的平台、配置需求和控制台动作。 / Declare the platform, configuration requirements and console actions of the CitizenChain node.
 
 import {readFileSync} from 'node:fs';
+import {execFileSync, spawnSync} from 'node:child_process';
 import {isDeepStrictEqual} from 'node:util';
 import {describeAction as describeWebsite} from '../website/scripts/config.mjs';
 
@@ -73,7 +74,7 @@ export const product=Object.freeze({id:'citizenchain',title:'公民链',reposito
   locks:Object.freeze(['onapp/src/frappe/sources.lock.json','onapp/tuyufood/sources.lock.json','onapp/tuyufood/ury.lock.json','onapp/tuyuhotel/sources.lock.json','onapp/tuyuticket/sources.lock.json','onapp/tuyutour/sources.lock.json','onapp/tuyufactory/sources.lock.json','Cargo.lock','crates/protocol/Cargo.lock','crates/protocol/web/package-lock.json','node/frontend/package-lock.json','onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/courtyard/frontend/package-lock.json', 'onstate/nrc/frontend/package-lock.json', 'onstate/prc/frontend/package-lock.json', 'onstate/prb/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onapp/offbank/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json','onapp/personal/frontend/package-lock.json','onstate/citizenpay/frontend/package-lock.json']),
 });
 
-// 模块版本由所属声明决定，同一正式版本交付全部桌面平台。
+// 模块交付共用主线源码和原锁；同一模块版本交付全部桌面平台。
 export const moduleIds = Object.freeze([
   'onstate', 'onapp', 'citizenpay', 'courtyard', 'nrc', 'prc', 'prb', 'registry', 'legislation', 'judicial',
   'personal', 'private', 'offbank', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory',
@@ -86,12 +87,41 @@ export function moduleRelease(id) {
   const manifest = hosts ? `${group}/src/Cargo.toml`
     : group === 'onstate' ? `onstate/${id}/Cargo.toml` : `onapp/${id}/module.toml`;
   const text = readFileSync(new URL('../' + manifest, import.meta.url), 'utf8');
-  const version = /^version = "((?:0|[1-9]\d*)(?:\.(?:0|[1-9]\d*)){2})"$/mu.exec(text)?.[1];
-  if (!version) throw Error('模块版本无效：' + manifest);
   const title = /^name = "([^"]+)"$/mu.exec(text)?.[1];
   const stateNames = {onstate:'链上中国基础宿主', onapp:'链上应用基础宿主', citizenpay:'公民付',
     registry:'注册局', courtyard:'总统府', nrc:'国家储委会', prc:'省储委会', prb:'省储行', legislation:'立法院', judicial:'司法院'};
-  return {id, group, version, title: stateNames[id] ?? title, manifest};
+  return {id, group, title: stateNames[id] ?? title, manifest};
+}
+
+// 共用构建输入和模块自己的目录使用原 Git 历史，避免由安装和发布各自取号。
+const moduleRoot = new URL('../', import.meta.url);
+const moduleInputs = {
+  shared: ['Cargo.toml', 'Cargo.lock', 'config.toml', 'rust-toolchain.toml', 'crates', 'runtime', 'chains',
+    'node/on', 'scripts/build.mjs', 'scripts/config.mjs'],
+  onstate: ['scripts/onstate.mjs', 'onstate/src'],
+  onapp: ['onapp/src'],
+};
+const inputExclusions = [':(glob,exclude)**/*.md', ':(glob,exclude)**/tests/**'];
+
+export function moduleBuildVersion(id, {verify = false, root = moduleRoot} = {}) {
+  const {group} = moduleRelease(id);
+  const paths = [...moduleInputs.shared, ...moduleInputs[group],
+    ...(id === group ? [] : [group + '/' + id]), ...inputExclusions];
+  const git = (...args) => execFileSync('git', args, {cwd: root, encoding: 'utf8'}).trim();
+  const same = (...revisions) => {
+    const {status, error} = spawnSync('git', ['diff', '--quiet', '--no-ext-diff', ...revisions, '--', ...paths], {cwd: root});
+    if (error || ![0, 1].includes(status)) throw Error('无法核对模块源码：' + id, {cause:error});
+    return status === 0;
+  };
+  if (git('rev-parse', '--is-shallow-repository') !== 'false') throw Error('模块取号需要完整 Git 历史');
+  const head = git('rev-parse', 'HEAD');
+  if (verify && (!same(head) || git('ls-files', '--others', '--exclude-standard', '--', ...paths))) {
+    throw Error('模块构建输入尚未提交：' + id);
+  }
+  const history = git('log', '--first-parent', '--full-history', '--format=%H', head, '--', ...paths);
+  const first = history.split('\n').reverse().find(source => source && same(source, head)) ?? head;
+  const number = BigInt(git('rev-list', '--first-parent', '--count', first));
+  return [1n + number / 10000n, number / 100n % 100n, number % 100n].join('.');
 }
 
 // 四个平台共用同一标识规则。 / One application-identity rule for all four platforms.
@@ -152,30 +182,17 @@ export function compareModuleVersions(left, right) {
   return 0;
 }
 
-export function nextModuleVersion(value) {
-  const parts = moduleVersionParts(value);
-  parts[2] += 1n;
-  for (let i = 2; i > 0; i--) {
-    if (parts[i] === 100n) {
-      parts[i] = 0n;
-      parts[i - 1] += 1n;
-    }
-  }
-  return parts.join('.');
-}
-
 const moduleLedgerPrefix = 'CitizenChain module versions v1\n';
 const sourcePattern = /^[a-f0-9]{40}$/u;
-const localRunPattern = /^[a-f0-9]{32}$/u;
 const cloudRunPattern = /^cloud-([1-9][0-9]*)-([1-9][0-9]*)$/u;
 
 function checkVersionOwner(owner) {
-  if (!localRunPattern.test(owner) && !cloudRunPattern.test(owner)) throw Error('模块版本任务标识无效');
+  if (!cloudRunPattern.test(owner)) throw Error('模块版本任务标识无效');
 }
 
 export function moduleVersionTransition(state, request) {
   const {id, operation, owner, source} = request;
-  const declaration = moduleRelease(id);
+  moduleRelease(id);
   checkVersionOwner(owner);
   if (source != null && !sourcePattern.test(source)) throw Error('模块构建源码标识无效');
   state ??= {id, confirmed: [], pending: null};
@@ -189,9 +206,12 @@ export function moduleVersionTransition(state, request) {
   if (operation === 'reserve') {
     if (pending?.owner === owner) return {state, record: pending};
     if (pending) throw Error('同一模块已有候选版本，须先核对原任务');
-    const versions = [declaration.version, ...(request.baselines ?? []), ...state.confirmed.map(record => record.version)];
-    const highest = versions.reduce((a, b) => compareModuleVersions(a, b) >= 0 ? a : b);
-    pending = {owner, version: nextModuleVersion(highest), source: source ?? null, phase: 'reserved'};
+    if (!sourcePattern.test(source ?? '')) throw Error('缺少模块发布源码提交');
+    moduleVersionParts(request.version);
+    if ((request.baselines ?? []).some(version => compareModuleVersions(request.version, version) <= 0)) {
+      throw Error('模块源码版本已有正式发布或低于当前正式版本');
+    }
+    pending = {owner, version: request.version, source, phase: 'reserved'};
     return {state: {...state, pending}, record: pending};
   }
   if (pending?.owner !== owner) {
@@ -214,20 +234,6 @@ export function moduleVersionTransition(state, request) {
     return {state: {...state, confirmed: [...state.confirmed, record], pending: null}, record, committed: true};
   }
   throw Error('模块版本记账操作与当前阶段不符');
-}
-
-export function bundledModuleVersions(records, includesSource) {
-  const versions = {};
-  for (const id of moduleIds) {
-    let version = moduleRelease(id).version;
-    for (const record of records[id]?.confirmed ?? []) {
-      if (record.source && compareModuleVersions(record.version, version) > 0 && includesSource(record.source)) {
-        version = record.version;
-      }
-    }
-    versions[id] = version;
-  }
-  return versions;
 }
 
 export function moduleVersionGitHub(token, fetcher = fetch) {
@@ -566,7 +572,6 @@ export async function moduleVersionCommand(request, token, fetcher = fetch) {
   const {id, operation, owner} = request;
   moduleRelease(id);
   const api = moduleVersionGitHub(token, fetcher), store = moduleVersionStore(api);
-  if (operation === 'inspect') return (await store.read(id)).state?.pending ?? null;
   checkVersionOwner(owner);
   if (operation === 'settle-cloud') {
     const state = (await store.read(id)).state;
@@ -595,7 +600,8 @@ export async function moduleVersionCommand(request, token, fetcher = fetch) {
         if (already) return {record: already, committed: true};
       }
     }
-    request.baselines = [...(request.baselines ?? []), ...await officialModuleVersions(api, id)];
+    request.version = moduleBuildVersion(id, {verify:true});
+    request.baselines = await officialModuleVersions(api, id);
   }
   const {record, committed} = await store.apply(request);
   return {record, committed};
@@ -603,8 +609,7 @@ export async function moduleVersionCommand(request, token, fetcher = fetch) {
 
 if (import.meta.main && process.argv[2] === 'module-version') {
   const request = JSON.parse(readFileSync(0, 'utf8'));
-  const token = request.token ?? process.env.GH_TOKEN;
-  delete request.token;
+  const token = process.env.GH_TOKEN;
   try {
     const result = await moduleVersionCommand(request, token);
     console.log(JSON.stringify(result));

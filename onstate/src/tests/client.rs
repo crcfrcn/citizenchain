@@ -687,53 +687,36 @@ macro_rules! host_http_tests {
         }
 
         #[test]
-        fn installed_selection_and_rollback_use_the_bundled_version_floor() {
+        fn installed_selection_uses_the_current_bundle_and_version_floor() {
             let root = std::env::temp_dir().canonicalize().unwrap()
                 .join(format!("onstate-selection-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir(&root).unwrap();
             let mut description = nodeon::modules::test_support::fixture_description();
             description.version = "1.10.0".into();
+            let bundle = "a".repeat(32);
             let base = PreparedModule {
                 start: tokio::sync::Mutex::new(()), description,
                 executable: root.join("bundled"),
                 frontend: Frontend { directory: root.clone(), script_hash: String::new(), stylesheet_hash: String::new() },
-                bundled_version: Some("1.10.0".into()),
+                bundled_version: Some("1.10.0".into()), bundle_id: Some(bundle.as_str().into()),
             };
-            for selection in [
-                "1.9.9-1234567890abcdef1234567890abcdef",
-                "1.10.0-abcdef1234567890abcdef1234567890",
-            ] {
-                std::fs::write(root.join("current"), selection).unwrap();
+            let newer = "1.10.1-1234567890abcdef1234567890abcdef";
+            let equal = "1.10.0-abcdef1234567890abcdef1234567890";
+            let older = "1.9.9-1234567890abcdef1234567890abcdef";
+            for stale in [newer.to_owned(), format!("{} {newer}", "b".repeat(32)), format!("{bundle} {older}")] {
+                std::fs::write(root.join("current"), &stale).unwrap();
                 assert!(configured_package(&base, &root).unwrap().is_none());
-                assert_eq!(std::fs::read_to_string(root.join("current")).unwrap(), selection);
-                assert!(base.require_newer(selection.split_once('-').unwrap().0).is_err());
+                assert_eq!(std::fs::read_to_string(root.join("current")).unwrap(), stale);
             }
-            assert!(base.require_newer("1.10.1").is_ok());
-            std::fs::write(root.join("current"), "1.10.1-1234567890abcdef1234567890abcdef").unwrap();
-            assert!(configured_package(&base, &root).is_err(), "strictly newer packages still must pass package verification");
+            assert!(base.require_newer("1.9.9").is_err());
+            for (version, candidate) in [("1.10.0", equal), ("1.10.1", newer)] {
+                assert!(base.require_newer(version).is_ok());
+                std::fs::write(root.join("current"), format!("{bundle} {candidate}")).unwrap();
+                assert!(configured_package(&base, &root).is_err(), "candidate still needs a valid package");
+            }
             std::fs::remove_dir_all(root).unwrap();
         }
 
-        #[tokio::test]
-        async fn same_version_install_is_rejected_before_resolving_the_package_directory() {
-            let catalog = Arc::new(ModuleCatalog::new(None));
-            let modules = InstalledModules::new(catalog.clone());
-            let description = nodeon::modules::test_support::fixture_description();
-            let id = description.id.clone();
-            let version = description.version.clone();
-            let base = PreparedModule {
-                start: tokio::sync::Mutex::new(()),
-                description,
-                executable: PathBuf::new(),
-                frontend: Frontend { directory: PathBuf::new(), script_hash: String::new(), stylesheet_hash: String::new() },
-                bundled_version: Some(version.clone()),
-            };
-            assert!(modules.installed.set(BTreeMap::from([(id.clone(), base)])).is_ok());
-            let selection = format!("{version}-ffffffffffffffffffffffffffffffff");
-            let error = modules.replace(&id, &selection, "").await.unwrap_err();
-            assert!(error.contains("必须高于整包内置版本"));
-            assert!(catalog.remote(&id).is_none());
-        }
     };
 
     (modules) => {
@@ -767,53 +750,35 @@ macro_rules! host_http_tests {
             }
         }
 
-        /// 首次随包初始化必须完整校验并原子提交；已有活动目录不能被新版本覆盖。 / The first package initialization must be fully checked and submitted atomically; the existing active directory cannot be overwritten by the new version.
         #[cfg(unix)]
         #[test]
-        fn bundled_modules_initialize_once_and_failed_copy_leaves_no_active_root() {
-            let root = std::env::temp_dir()
-                .canonicalize()
-                .unwrap()
+        fn bundled_module_selection_creates_no_second_copy() {
+            let root = std::env::temp_dir().canonicalize().unwrap()
                 .join(format!("onstate-bundle-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir(&root).unwrap();
             let bundle = root.join("bundle");
             let package = bundle.join("fixture");
-            write_module_fixture(&package, "1.0.0", "", "");
             let active = root.join("active");
-            initialize_modules(&active, Some(&bundle)).unwrap();
-            assert!(active.join("fixture/onstate-fixture").is_file());
-            std::fs::write(
-                active.join("fixture/frontend/module.js"),
-                "independent update",
-            )
-            .unwrap();
-            initialize_modules(&active, Some(&bundle)).unwrap();
-            assert_eq!(
-                std::fs::read_to_string(active.join("fixture/frontend/module.js")).unwrap(),
-                "independent update"
-            );
-            // 来源校验失败必须清理本次临时根，不能发布可装载的半包。 / If the source verification fails, the temporary root must be cleaned up, and the loadable half package cannot be released.
+            write_module_fixture(&package, "1.0.0", "", "");
+            let versions = BTreeMap::from([("fixture".into(), "1.0.0".into())]);
+            let bundle_id: Arc<str> = "a".repeat(32).into();
+            let read = || module_sources(&active, Some(&bundle), &versions, Some(&bundle_id)).unwrap()
+                .remove(std::ffi::OsStr::new("fixture")).unwrap().prepare();
+            assert_eq!(read().unwrap().executable, package.join("onstate-fixture"));
+            assert!(!active.exists());
             std::fs::remove_file(package.join("frontend/module.css")).unwrap();
-            let failed = root.join("failed");
-            assert!(initialize_modules(&failed, Some(&bundle)).is_err());
-            assert!(!failed.exists());
-            assert!(!root.join(".failed-initializing").exists());
-            assert!(!std::fs::read_dir(&root).unwrap().any(|e| e
-                .unwrap()
-                .file_name()
-                .to_string_lossy()
-                .starts_with(".onstate-modules-")));
-            assert!(initialize_modules(Path::new("relative"), Some(&bundle)).is_err());
+            assert!(read().is_none());
+            assert!(!active.exists());
+            assert!(separate_module_bundle(Path::new("relative"), &bundle).is_err());
             std::os::unix::fs::symlink(&bundle, root.join("linked")).unwrap();
-            assert!(initialize_modules(&root.join("other"), Some(&root.join("linked"))).is_err());
-            assert!(initialize_modules(&root.join("linked/nested"), Some(&bundle)).is_err());
-            assert!(!bundle.join("nested").exists());
+            assert!(separate_module_bundle(&active, &root.join("linked")).is_err());
+            assert!(separate_module_bundle(&root.join("linked/nested"), &bundle).is_err());
             std::fs::remove_dir_all(root).unwrap();
         }
 
         #[cfg(unix)]
         #[test]
-        fn module_selection_prefers_the_bundle_on_ties_and_hashes_the_served_files() {
+        fn packaged_module_selection_uses_the_bundle_and_hashes_the_served_files() {
             let root = std::env::temp_dir()
                 .canonicalize()
                 .unwrap()
@@ -826,11 +791,13 @@ macro_rules! host_http_tests {
             write_module_fixture(&installed, "1.0.0", "// installed", "/* installed */");
             write_module_fixture(&packaged, "1.0.0", "// bundled", "/* installed */");
             let old = InstalledModules::prepare_one(&installed).unwrap();
-            let read_selected = || {
-                module_sources(&active, Some(&bundle), &BTreeMap::new()).unwrap()
+            let bundle_id: Arc<str> = "a".repeat(32).into();
+            let read_selected = |version: &str| {
+                let versions = BTreeMap::from([("fixture".into(), version.into())]);
+                module_sources(&active, Some(&bundle), &versions, Some(&bundle_id)).unwrap()
                     .remove(std::ffi::OsStr::new("fixture")).unwrap().prepare().unwrap()
             };
-            let selected = read_selected();
+            let selected = read_selected("1.0.0");
             assert_eq!(selected.executable, packaged.join("onstate-fixture"));
             assert_eq!(selected.frontend.directory, packaged.join("frontend"));
             let asset = |module: &PreparedModule| {
@@ -845,24 +812,26 @@ macro_rules! host_http_tests {
             assert_eq!(bundle_assets.script, format!("/modules/fixture/module.js?v={}", hex::encode(Sha256::digest(content))));
 
             write_module_fixture(&packaged, "1.0.0", "// bundled", "/* bundled */");
-            let updated = asset(&read_selected());
+            let updated = asset(&read_selected("1.0.0"));
             assert_eq!(updated.script, bundle_assets.script);
             assert_ne!(updated.stylesheet, bundle_assets.stylesheet);
 
             write_module_fixture(&installed, "1.10.0", "// newer install", "");
             write_module_fixture(&packaged, "1.9.0", "// older bundle", "");
-            assert_eq!(read_selected().frontend.directory, installed.join("frontend"));
+            assert_eq!(read_selected("1.9.0").frontend.directory, packaged.join("frontend"));
 
             write_module_fixture(&packaged, "2.0.0", "// newer bundle", "");
-            assert_eq!(read_selected().frontend.directory, packaged.join("frontend"));
+            assert_eq!(read_selected("2.0.0").frontend.directory, packaged.join("frontend"));
 
             // Packaged deployments retain the version floor even if a bundled asset is missing.
             std::fs::remove_file(packaged.join("frontend/module.css")).unwrap();
             let versions = BTreeMap::from([("fixture".into(), "2.0.0".into())]);
-            assert!(module_sources(&active, Some(&bundle), &versions).unwrap()
+            assert!(module_sources(&active, Some(&bundle), &versions, Some(&bundle_id)).unwrap()
                 .remove(std::ffi::OsStr::new("fixture")).unwrap().prepare().is_none());
             // An explicit developer deployment can still start its own complete module.
-            assert_eq!(read_selected().frontend.directory, installed.join("frontend"));
+            assert_eq!(module_sources(&active, None, &BTreeMap::new(), None).unwrap()
+                .remove(std::ffi::OsStr::new("fixture")).unwrap().prepare().unwrap().frontend.directory,
+                installed.join("frontend"));
             std::fs::remove_dir_all(root).unwrap();
         }
 
@@ -910,7 +879,7 @@ macro_rules! host_http_tests {
             let alias=root.join("national-modules");
             #[cfg(unix)] std::os::unix::fs::symlink(&other,&alias).unwrap();
             #[cfg(windows)] assert!(std::process::Command::new("cmd").args(["/C","mklink","/J"]).arg(&alias).arg(&other).status().unwrap().success());
-            assert!(initialize_modules(&alias,None).is_err());
+            assert!(module_sources(&alias,None,&BTreeMap::new(),None).is_err());
             assert_eq!(std::fs::read(other.join("marker")).unwrap(),b"foreign module fixture");
             std::fs::remove_dir_all(root).unwrap();
         }

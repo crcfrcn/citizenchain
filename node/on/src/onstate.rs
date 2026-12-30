@@ -811,7 +811,7 @@ fn install_platform(app: &AppHandle, root: &Path, version: &str, candidate: &Pat
     stop_platform_child(&mut child)?;
     let result = restore(&mut child, Some(candidate)).and_then(|()| {
         if !crate::on::current(epoch) { return Err("节点正在停止".into()); }
-        nodedesktop::security::write_text_atomic(&root.join("current"), version)
+        nodecontrol::module::activate(app, root, version)
     });
     if let Err(error) = result {
         reap_finished_child(&mut child);

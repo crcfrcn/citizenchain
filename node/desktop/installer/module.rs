@@ -41,6 +41,13 @@ pub struct Module {
     pub version: String,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Catalog {
+    bundle_id: String,
+    modules: Vec<Module>,
+}
+
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Package {
@@ -136,16 +143,19 @@ impl Package {
     }
 }
 
-pub fn catalog(app: &AppHandle) -> Result<Vec<Module>, String> {
+fn read_catalog(app: &AppHandle) -> Result<Catalog, String> {
     let path = app
         .path()
         .resource_dir()
         .map_err(|error| error.to_string())?
         .join("modules.json");
     let text = nodedesktop::security::read_text(&path)?.ok_or("缺少模块版本目录")?;
-    let entries: Vec<Module> = serde_json::from_str(&text).map_err(|_| "模块版本目录无效")?;
+    let catalog: Catalog = serde_json::from_str(&text).map_err(|_| "模块版本目录无效")?;
+    if catalog.bundle_id.len() != 32 || !catalog.bundle_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("整包标识无效".into());
+    }
     let mut ids = BTreeSet::new();
-    if entries.iter().any(|entry| {
+    if catalog.modules.iter().any(|entry| {
         !valid_id(&entry.id)
             || !ids.insert(&entry.id)
             || group(&entry.id) != Some(entry.group.as_str())
@@ -153,7 +163,20 @@ pub fn catalog(app: &AppHandle) -> Result<Vec<Module>, String> {
     }) {
         return Err("模块版本目录与交付声明不符".into());
     }
-    Ok(entries)
+    Ok(catalog)
+}
+
+pub fn catalog(app: &AppHandle) -> Result<Vec<Module>, String> {
+    Ok(read_catalog(app)?.modules)
+}
+
+pub fn bundle_id(app: &AppHandle) -> Result<String, String> {
+    Ok(read_catalog(app)?.bundle_id)
+}
+
+pub fn activate(app: &AppHandle, root: &Path, selection: &str) -> Result<(), String> {
+    let bundle_id = bundle_id(app)?;
+    nodedesktop::security::write_text_atomic(&root.join("current"), &format!("{bundle_id} {selection}"))
 }
 
 pub fn directory(app: &AppHandle, item: &Module) -> Result<PathBuf, String> {
@@ -163,38 +186,37 @@ pub fn directory(app: &AppHandle, item: &Module) -> Result<PathBuf, String> {
         .join(&item.id))
 }
 
-pub fn active(root: &Path, id: &str) -> Result<Option<(String, PathBuf)>, String> {
+/// 独立候选只在明确启用它的整包下有效。
+pub fn active(root: &Path, bundle_id: &str) -> Result<Option<String>, String> {
     if !root.try_exists().map_err(|e| e.to_string())? {
         return Ok(None);
     }
     let Some(value) = nodedesktop::security::read_text(&root.join("current"))? else {
         return Ok(None);
     };
-    let value = value.trim();
-    if !valid_selection(value) {
+    let Some((owner, selection)) = value.trim().split_once(' ') else { return Ok(None); };
+    if owner != bundle_id { return Ok(None); }
+    if !valid_selection(selection) {
         return Err("模块当前版本记录无效".into());
     }
-    Ok(Some((
-        value.to_owned(),
-        root.join("versions").join(value).join(package_name(id)),
-    )))
+    Ok(Some(selection.to_owned()))
 }
 
 /// Checks the requested package's formal version against the bundled module.
 pub fn require_newer(selection: &str, bundled: &str) -> Result<(), String> {
     let (version, _) = selection.split_once('-').filter(|_| valid_selection(selection))
         .ok_or("模块候选版本标识无效")?;
-    if version_parts(version)? <= version_parts(bundled)? {
-        return Err(format!("独立包版本 {version} 必须高于整包内置版本 {bundled}"));
+    if version_parts(version)? < version_parts(bundled)? {
+        return Err(format!("独立包版本 {version} 不得低于当前模块版本 {bundled}"));
     }
     Ok(())
 }
 
 /// Resolves and verifies the active independent package only if it can override the bundle.
-pub fn newer_active(root: &Path, item: &Module) -> Result<Option<(String, PathBuf)>, String> {
-    let Some((selection, _)) = active(root, &item.id)? else { return Ok(None); };
+pub fn newer_active(root: &Path, item: &Module, bundle_id: &str) -> Result<Option<(String, PathBuf)>, String> {
+    let Some(selection) = active(root, bundle_id)? else { return Ok(None); };
     let (version, _) = selection.split_once('-').ok_or("模块当前版本记录无效")?;
-    if version_parts(version)? <= version_parts(&item.version)? {
+    if version_parts(version)? < version_parts(&item.version)? {
         return Ok(None);
     }
     let path = candidate(root, &item.id, &selection)?;
@@ -377,9 +399,9 @@ pub async fn available(app: &AppHandle) -> Result<BTreeMap<String, String>, Stri
 }
 
 async fn releases(app: &AppHandle) -> Result<BTreeMap<String, Release>, String> {
-    let mut items = catalog(app)?;
+    let Catalog {bundle_id, modules: mut items} = read_catalog(app)?;
     for item in &mut items {
-        match newer_active(&directory(app, item)?, item) {
+        match newer_active(&directory(app, item)?, item, &bundle_id) {
             Ok(Some((version, _))) => item.version = version,
             Ok(None) => {}
             Err(error) => eprintln!("[模块更新] {} 当前选择不可读：{error}", item.id),
@@ -784,7 +806,7 @@ mod tests {
     use serde_json::json;
 
     #[test]
-    fn same_and_older_packages_never_replace_the_bundled_version() {
+    fn only_current_bundle_can_activate_a_verified_module() {
         let item = Module {
             id: "registry".into(), group: "onstate".into(),
             title: "注册局".into(), version: "1.10.0".into(),
@@ -793,19 +815,21 @@ mod tests {
             .join(format!("citizenchain-module-floor-{}", uuid::Uuid::new_v4()));
         fs::create_dir(&root).expect("fixture directory");
         let marker = root.join("current");
-        for selection in [
-            "1.9.99-11111111111111111111111111111111",
-            "1.10.0-ffffffffffffffffffffffffffffffff",
-        ] {
-            fs::write(&marker, selection).expect("fixture current");
-            assert!(require_newer(selection, &item.version).is_err());
-            assert!(newer_active(&root, &item).expect("valid selection").is_none());
-            assert_eq!(fs::read_to_string(&marker).expect("current preserved"), selection);
-        }
+        let bundle = "a".repeat(32);
+        let older = "1.9.99-11111111111111111111111111111111";
+        let equal = "1.10.0-ffffffffffffffffffffffffffffffff";
         let newer = "1.10.1-00000000000000000000000000000000";
-        assert!(require_newer(newer, &item.version).is_ok());
-        fs::write(&marker, newer).expect("fixture current");
-        assert!(newer_active(&root, &item).is_err(), "newer version still needs a valid signed package");
+        for stale in [newer.to_owned(), format!("{} {newer}", "b".repeat(32)), format!("{bundle} {older}")] {
+            fs::write(&marker, &stale).expect("fixture current");
+            assert!(newer_active(&root, &item, &bundle).unwrap().is_none());
+            assert_eq!(fs::read_to_string(&marker).unwrap(), stale);
+        }
+        assert!(require_newer(older, &item.version).is_err());
+        for candidate in [equal, newer] {
+            assert!(require_newer(candidate, &item.version).is_ok());
+            fs::write(&marker, format!("{bundle} {candidate}")).expect("fixture current");
+            assert!(newer_active(&root, &item, &bundle).is_err(), "candidate still needs a valid package");
+        }
         assert!(require_newer("01.11.0-00000000000000000000000000000000", &item.version).is_err());
         fs::remove_dir_all(root).expect("remove fixture");
     }

@@ -2004,14 +2004,15 @@ mod modules {
         executable: PathBuf,
         frontend: Frontend,
         bundled_version: Option<String>,
+        bundle_id: Option<Arc<str>>,
     }
 
     impl PreparedModule {
         fn require_newer(&self, version: &str) -> Result<(), String> {
             // A developer-run host may only have an activity directory.
             if let Some(bundled) = &self.bundled_version {
-                if !compare_package_versions(version, bundled)?.is_gt() {
-                    return Err(format!("独立包版本 {version} 必须高于整包内置版本 {bundled}"));
+                if compare_package_versions(version, bundled)?.is_lt() {
+                    return Err(format!("独立包版本 {version} 不得低于整包内置版本 {bundled}"));
                 }
             } else {
                 compare_package_versions(version, version)?;
@@ -2055,8 +2056,7 @@ mod modules {
             const OPTIONAL_BUNDLED_MODULES: &[&str] = &["nrc", "prc", "prb"];
             let directory = module_directory()?;
             let bundle = std::env::var_os("ONSTATE_BUNDLE_DIR").map(PathBuf::from);
-            initialize_modules(&directory, bundle.as_deref())?;
-            if !directory.exists() {
+            if bundle.is_none() && !directory.exists() {
                 return Ok(());
             }
             let mut occupied = route_keys(reserved)?;
@@ -2071,11 +2071,11 @@ mod modules {
             ]);
             let mut descriptions = tokio::task::JoinSet::new();
             let permits = Arc::new(tokio::sync::Semaphore::new(MODULE_CONCURRENCY));
-            let versions = bundled_versions()?;
+            let (bundle_id, versions) = bundled_versions()?;
             if !versions.is_empty() && REQUIRED_BUNDLED_MODULES.iter().any(|id| !versions.contains_key(*id)) {
                 return Err("整包模块版本目录缺少已声明的模块".into());
             }
-            for (id, sources) in module_sources(&directory, bundle.as_deref(), &versions)? {
+            for (id, sources) in module_sources(&directory, bundle.as_deref(), &versions, bundle_id.as_ref())? {
                 // 只识别本产品可安装的模块，避免从其他产品或未知目录启动程序。
                 if !id.to_str().is_some_and(|id| {
                     REQUIRED_BUNDLED_MODULES.contains(&id) || OPTIONAL_BUNDLED_MODULES.contains(&id)
@@ -2161,6 +2161,7 @@ mod modules {
                 .ok_or("模块版本标识无效")?.0;
             module.require_newer(software_version)?;
             let directory = public_packages(id)?;
+            let bundle_id = module.bundle_id.as_deref().ok_or("缺少当前整包标识")?;
             let path = package_path(&directory, id, version)?;
             let module_id = id.to_owned();
             let selection = version.to_owned();
@@ -2168,13 +2169,19 @@ mod modules {
                 .await.map_err(|e| e.to_string())??;
             validate_update(&module.description, &candidate.description)?;
             let previous = self.selected_package(id, module)?;
+            let active_order = previous.as_ref()
+                .map(|active| compare_package_versions(software_version, &active.description.version))
+                .transpose()?;
+            if active_order.is_some_and(|order| order.is_lt()) {
+                return Err("独立包不得低于当前模块版本".into());
+            }
             let running = self.catalog.remote(id);
             if let Some(remote) = &running {
                 stop_remote(remote).await?;
             }
             let result = async {
                 let candidate_remote = Self::start_one(&candidate, database_url).await.map_err(|error| error.to_string())?;
-                if let Err(error) = private::write_secret_bytes_atomic(&directory.join("current"), version.as_bytes()) {
+                if let Err(error) = private::write_secret_bytes_atomic(&directory.join("current"), format!("{bundle_id} {version}").as_bytes()) {
                     stop_remote(&candidate_remote).await?;
                     return Err(format!("保存模块版本失败: {error}"));
                 }
@@ -2331,7 +2338,7 @@ mod modules {
         }
         let frontend = verify_frontend(&directory, &description)?;
         Ok(PreparedModule {
-            start: tokio::sync::Mutex::new(()), description, executable, frontend, bundled_version: None,
+            start: tokio::sync::Mutex::new(()), description, executable, frontend, bundled_version: None, bundle_id: None,
         })
     }
 
@@ -2403,11 +2410,13 @@ mod modules {
 
     fn configured_package(base: &PreparedModule, directory: &Path) -> Result<Option<Arc<PreparedModule>>, String> {
         if !directory.try_exists().map_err(|error| error.to_string())? { return Ok(None); }
+        let Some(bundle_id) = base.bundle_id.as_deref() else { return Ok(None); };
         let directory_handle = private::Directory::open(directory, false)?;
         let Some(file) = directory_handle.open_file("current")? else { return Ok(None); };
         let mut version = String::new();
-        std::io::Read::read_to_string(&mut std::io::Read::take(file, 81), &mut version).map_err(|error| error.to_string())?;
-        let selection = version.trim();
+        std::io::Read::read_to_string(&mut std::io::Read::take(file, 115), &mut version).map_err(|error| error.to_string())?;
+        let Some((owner, selection)) = version.trim().split_once(' ') else { return Ok(None); };
+        if owner != bundle_id { return Ok(None); }
         let path = package_path(directory, &base.description.id, selection)?;
         let software_version = selection.split_once('-').ok_or("模块版本标识无效")?.0;
         if base.require_newer(software_version).is_err() {
@@ -2444,18 +2453,28 @@ mod modules {
         version: String,
     }
 
-    fn bundled_versions() -> Result<BTreeMap<String, String>, String> {
+    #[derive(serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct BundledCatalog {
+        bundle_id: String,
+        modules: Vec<BundledVersion>,
+    }
+
+    fn bundled_versions() -> Result<(Option<Arc<str>>, BTreeMap<String, String>), String> {
         let Some(path) = std::env::var_os("ONSTATE_BUNDLE_VERSIONS").map(PathBuf::from) else {
-            return Ok(BTreeMap::new());
+            return Ok((None, BTreeMap::new()));
         };
         let parent = path.parent().ok_or("整包模块版本目录无效")?;
         let directory = private::Directory::open(parent, false)?;
         let name = path.file_name().and_then(std::ffi::OsStr::to_str).ok_or("整包模块版本目录无效")?;
         let file = directory.open_file(name)?.ok_or("缺少整包模块版本目录")?;
-        let rows: Vec<BundledVersion> = serde_json::from_reader(file.take(65537))
+        let catalog: BundledCatalog = serde_json::from_reader(file.take(65537))
             .map_err(|error| format!("整包模块版本目录无效：{error}"))?;
+        if catalog.bundle_id.len() != 32 || !catalog.bundle_id.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("整包标识无效".into());
+        }
         let mut versions = BTreeMap::new();
-        for row in rows.into_iter().filter(|row| row.group == "onstate") {
+        for row in catalog.modules.into_iter().filter(|row| row.group == "onstate") {
             compare_package_versions(&row.version, &row.version)?;
             if !valid_id(&row.id) || versions.insert(row.id, row.version).is_some() {
                 return Err("整包模块版本目录的模块标识无效".into());
@@ -2464,7 +2483,7 @@ mod modules {
         if versions.is_empty() {
             return Err("整包模块版本目录缺少链上中国模块".into());
         }
-        Ok(versions)
+        Ok((Some(catalog.bundle_id.into()), versions))
     }
 
     #[derive(Default)]
@@ -2472,6 +2491,7 @@ mod modules {
         installed: Option<PathBuf>,
         bundled: Option<PathBuf>,
         bundled_version: Option<String>,
+        bundle_id: Option<Arc<str>>,
     }
 
     impl ModuleSources {
@@ -2483,15 +2503,18 @@ mod modules {
                     None
                 }
             };
-            let installed = self.installed.and_then(prepare);
-            let bundled = self.bundled.and_then(prepare);
-            let floor = self.bundled_version.or_else(|| bundled.as_ref().map(|module| module.description.version.clone()));
-            let bundled = bundled.filter(|module| floor.as_deref() == Some(&module.description.version));
-            let installed = installed.filter(|module| floor.as_ref().is_none_or(|version| {
-                compare_package_versions(&module.description.version, version).is_ok_and(|order| order.is_gt())
-            }));
-            let mut selected = installed.or(bundled)?;
-            selected.bundled_version = floor;
+            let mut selected = if self.bundle_id.is_some() {
+                // 正式整包的基线只来自随包资源；独立候选须走本次启用记录。
+                let built = self.bundled.and_then(prepare)?;
+                if self.bundled_version.as_deref() != Some(&built.description.version) {
+                    return None;
+                }
+                built
+            } else {
+                self.installed.or(self.bundled).and_then(prepare)?
+            };
+            selected.bundled_version = self.bundled_version;
+            selected.bundle_id = self.bundle_id;
             Some(selected)
         }
     }
@@ -2500,9 +2523,13 @@ mod modules {
         directory: &Path,
         bundle: Option<&Path>,
         versions: &BTreeMap<String, String>,
+        bundle_id: Option<&Arc<str>>,
     ) -> Result<BTreeMap<std::ffi::OsString, ModuleSources>, String> {
         let mut sources = BTreeMap::<_, ModuleSources>::new();
         if directory.try_exists().map_err(|e| e.to_string())? {
+            private::Directory::open(directory, false)?;
+        }
+        if bundle_id.is_none() && directory.exists() {
             for entry in std::fs::read_dir(directory).map_err(|e| e.to_string())? {
                 let entry = entry.map_err(|e| e.to_string())?;
                 sources.entry(entry.file_name()).or_default().installed = Some(entry.path());
@@ -2517,11 +2544,15 @@ mod modules {
         }
         for (id, sources) in &mut sources {
             sources.bundled_version = id.to_str().and_then(|id| versions.get(id)).cloned();
+            sources.bundle_id = bundle_id.cloned();
         }
         Ok(sources)
     }
 
     fn separate_module_bundle(directory: &Path, bundle: &Path) -> Result<PathBuf, String> {
+        if !directory.is_absolute() || !bundle.is_absolute() {
+            return Err("module directories must be absolute".into());
+        }
         let metadata = std::fs::symlink_metadata(bundle).map_err(|e| e.to_string())?;
         if !metadata.is_dir() || metadata.file_type().is_symlink() {
             return Err("bundle must be a separate actual directory".into());
@@ -2540,92 +2571,6 @@ mod modules {
             return Err("bundle and activity roots overlap through their actual parents".into());
         }
         Ok(bundle)
-    }
-
-    /// Seed the independent module directory on first start without overwriting it.
-    fn initialize_modules(directory: &Path, bundle: Option<&Path>) -> Result<(), String> {
-        // 检查实际模块目录及祖先，不能只检查国家根目录。 / Check the actual module directory and ancestors, not just its national root.
-        let _activity = if directory.exists() {
-            Some(private::Directory::open(directory, false)?)
-        } else {
-            let parent = directory.parent().ok_or("module parent missing")?;
-            Some(private::Directory::open(parent, true)?)
-        };
-        if !directory.is_absolute() || bundle.is_some_and(|path| !path.is_absolute()) {
-            return Err("module directories must be absolute".into());
-        }
-        if let Ok(metadata) = std::fs::symlink_metadata(directory) {
-            return if metadata.is_dir() && !metadata.file_type().is_symlink() {
-                Ok(())
-            } else {
-                Err("module root must be an actual directory".into())
-            };
-        }
-        let Some(bundle) = bundle else {
-            return Ok(());
-        };
-        let bundle = separate_module_bundle(directory, bundle)?;
-        let parent = directory.parent().ok_or("module parent missing")?;
-        let parent = parent.canonicalize().map_err(|e| e.to_string())?;
-        let actual_target = parent.join(directory.file_name().ok_or("module root name missing")?);
-        let lock = parent.join(format!(
-            ".{}-initializing",
-            directory
-                .file_name()
-                .ok_or("module root name missing")?
-                .to_string_lossy()
-        ));
-        std::fs::create_dir(&lock)
-            .map_err(|e| format!("module initialization already owned or unavailable: {e}"))?;
-        // 独立临时根与活动根同盘；完整校验后一次rename，失败只清理本次临时根。 / The independent temporary root is in the same disk as the active root; after a complete verification, one rename, and only this temporary root will be cleaned up if it fails.
-        let staging = parent.join(format!(".onstate-modules-{}", uuid::Uuid::new_v4()));
-        let result = (|| {
-            std::fs::create_dir(&staging).map_err(|e| e.to_string())?;
-            copy_module_files(&bundle, &staging)?;
-            let entries = std::fs::read_dir(&staging)
-                .map_err(|e| e.to_string())?
-                .collect::<Result<Vec<_>, _>>()
-                .map_err(|e| e.to_string())?;
-            if entries.is_empty() {
-                return Err("module bundle is empty".into());
-            }
-            for entry in entries {
-                InstalledModules::prepare_one(&entry.path())?;
-            }
-            // 其他初始化者已提交时拒绝覆盖，不能替换已有活动模块。 / When other initializers have been submitted, they refuse to overwrite and cannot replace existing active modules.
-            if actual_target.try_exists().map_err(|e| e.to_string())? {
-                return Err("module root appeared during initialization".into());
-            }
-            std::fs::rename(&staging, &actual_target).map_err(|e| e.to_string())
-        })();
-        let cleanup = if result.is_err() && staging.exists() {
-            std::fs::remove_dir_all(&staging)
-                .map_err(|e| format!("module initialization cleanup failed: {e}"))
-        } else {
-            Ok(())
-        };
-        std::fs::remove_dir(&lock)
-            .map_err(|e| format!("module initialization lock cleanup failed: {e}"))?;
-        cleanup?;
-        result
-    }
-
-    /// 仅复制普通文件及真实目录，禁止通过链接逃逸随包来源。 / Only copy ordinary files and real directories, and it is forbidden to escape from the source of the package through the link.
-    fn copy_module_files(source: &Path, target: &Path) -> Result<(), String> {
-        for entry in std::fs::read_dir(source).map_err(|e| e.to_string())? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let kind = entry.file_type().map_err(|e| e.to_string())?;
-            let destination = target.join(entry.file_name());
-            if kind.is_dir() {
-                std::fs::create_dir(&destination).map_err(|e| e.to_string())?;
-                copy_module_files(&entry.path(), &destination)?;
-            } else if kind.is_file() {
-                std::fs::copy(entry.path(), destination).map_err(|e| e.to_string())?;
-            } else {
-                return Err("module bundle contains a link or special file".into());
-            }
-        }
-        Ok(())
     }
 
     pub fn module_directory() -> Result<PathBuf, String> {
@@ -2732,8 +2677,8 @@ mod modules {
         }
         let directory = module_directory()?;
         let bundle = std::env::var_os("ONSTATE_BUNDLE_DIR").map(PathBuf::from);
-        let versions = bundled_versions()?;
-        let base = module_sources(&directory, bundle.as_deref(), &versions)?
+        let (bundle_id, versions) = bundled_versions()?;
+        let base = module_sources(&directory, bundle.as_deref(), &versions, bundle_id.as_ref())?
             .remove(std::ffi::OsStr::new(id))
             .and_then(ModuleSources::prepare)
             .ok_or("module maintenance executable unavailable")?;

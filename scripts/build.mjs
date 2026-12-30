@@ -1,9 +1,9 @@
 import {ok} from 'node:assert/strict'; import {execFileSync, spawnSync} from 'node:child_process';
 import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
-import {createHash} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
-import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease,moduleVersionParts,moduleVersionGitHub,moduleVersionStore,bundledModuleVersions} from './config.mjs';
+import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease,moduleVersionParts,moduleBuildVersion} from './config.mjs';
 
 const applicationModules = ['personal', 'private', 'offbank', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
 
@@ -311,7 +311,7 @@ export function validateModuleArtifact(directory, id, platform, version) {
 function signModule(directory) {
   const absolute = realpathSync(directory);
   const id = basename(absolute, '.app');
-  const version = process.env.CITIZENCHAIN_MODULE_VERSION;
+  const version = moduleBuildVersion(id, {verify:true});
   validateModuleArtifact(absolute, id, 'macos', version);
   const identity = process.env.APPLE_SIGNING_IDENTITY;
   const keychain = process.env.MODULE_SIGN_KEYCHAIN;
@@ -334,7 +334,7 @@ if (import.meta.main && process.argv[2] === 'sign-module') {
 } else if (import.meta.main) {
 const root = resolve(import.meta.dirname, '..'), local = process.argv[2] === 'compile', platform = process.argv[local ? 3 : 2], plan = product.platforms[platform];
 const selected = process.argv[local ? 4 : 3];
-const release = selected ? {...moduleRelease(selected), version: process.env.CITIZENCHAIN_MODULE_VERSION} : undefined;
+const release = selected ? {...moduleRelease(selected), version: moduleBuildVersion(selected, {verify:true})} : undefined;
 if (release) moduleVersionParts(release.version);
 const stateSelected = release?.group === 'onstate';
 const stateModules = moduleIds.filter(id => id !== 'onstate' && moduleRelease(id).group === 'onstate');
@@ -344,37 +344,9 @@ ok(plan?.bundle && process.platform === plan.host && process.arch === plan.arch
   && (!local || selected || platform === 'macos'), '构建必须在对应原生平台运行');
 const work = join(root, 'target/build', selected ? join(platform, selected) : local ? 'local-darwin' : platform), output = join(work, 'artifact'), resources = join(work, 'resources'); const shared = join(homedir(), 'tataku'), target = join(work, 'cargo-target'), frontend = join(root, 'node/frontend'); const node = realpathSync(local && platform === 'macos' ? join(shared, 'bin/node') : process.execPath), npm = join(dirname(node), platform === 'windows' ? 'node_modules/npm/bin/npm-cli.js' : '../lib/node_modules/npm/bin/npm-cli.js');
 const env = {...process.env, NODE: node, CITIZENCHAIN_SOURCE_ROOT: root, CITIZENCHAIN_WORK_DIR: work, CITIZENCHAIN_BUILD_PLATFORM: platform, CARGO_TARGET_DIR: target, SKIP_WASM_BUILD: '1', CITIZENCHAIN_FRONTEND_DIST: join(work, 'frontend')};
-const versionRecords = {};
-const included = new Map();
-if (!selected) {
-  const git = args => spawnSync('git', args, {cwd: root, encoding: 'utf8'});
-  const sourceStatus = git(['status', '--porcelain', '--untracked-files=normal']);
-  if (sourceStatus.status === 0 && !sourceStatus.stdout.trim()) {
-    const api = moduleVersionGitHub(env.GH_TOKEN), versionStore = moduleVersionStore(api);
-    await Promise.all(moduleIds.map(async id => {
-      try { versionRecords[id] = (await versionStore.read(id)).state; }
-      catch { console.error('内置模块使用源码声明版本：无法核对 ' + id + ' 的成功记录'); }
-    }));
-    const shallow = git(['rev-parse', '--is-shallow-repository']).stdout?.trim() === 'true';
-    const head = git(['rev-parse', 'HEAD']).stdout?.trim();
-    const sources = new Set(Object.values(versionRecords).flatMap(state => (state?.confirmed ?? [])
-      .map(record => record.source).filter(source => /^[a-f0-9]{40}$/u.test(source))));
-    await Promise.all([...sources].map(async source => {
-      let includedInBuild = git(['merge-base', '--is-ancestor', source, 'HEAD']).status === 0;
-      if (!includedInBuild && shallow && /^[a-f0-9]{40}$/u.test(head)) {
-        try {
-          const {status, value} = await api('/compare/' + source + '...' + head);
-          includedInBuild = status === 200 && ['ahead', 'identical'].includes(value.status);
-        } catch {
-          // A build may still use its declared version when inclusion cannot be proven.
-        }
-      }
-      included.set(source,includedInBuild);
-    }));
-  }
-}
-const bundleVersions = bundledModuleVersions(versionRecords, source => included.get(source) === true);
-env.CITIZENCHAIN_MODULE_VERSION_MAP = JSON.stringify(selected ? {[selected]: release.version} : bundleVersions);
+const bundleVersions = release ? {[selected]: release.version}
+  : Object.fromEntries(moduleIds.map(id => [id, moduleBuildVersion(id, {verify:true})]));
+env.CITIZENCHAIN_MODULE_VERSION_MAP = JSON.stringify(bundleVersions);
 if (local && platform === 'macos') Object.assign(env, {PATH: [join(shared, 'bin'), '/opt/homebrew/bin', process.env.PATH].join(delimiter), RUSTUP_TOOLCHAIN: product.tools.rust, CARGO_HOME: join(shared, 'rust/cargo'), RUSTUP_HOME: join(shared, 'rust/rustup'), DEVELOPER_DIR: join(shared, 'Xcode.app/Contents/Developer'), PROTOC: process.env.PROTOC || '/opt/homebrew/bin/protoc', CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: 'none', LIBCLANG_PATH: join(shared, 'Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib'), OPENSSL_DIR: join(shared, 'libraries/openssl')});
 // 独立编译只准备目标模块使用的锁定工具。
 const tools = resolve(env.CITIZENCHAIN_TATAKU ?? shared);
@@ -531,7 +503,7 @@ for (const folder of readdirSync(applications, {withFileTypes: true}).filter(ite
     ok(entry, '应用安装声明无效');
     return [entry[1], JSON.parse(entry[2])];
   }));
-  ok(moduleRelease(folder).version === info.version, '模块声明版本无效');
+  moduleVersionParts(bundleVersions[folder]);
   delete info.version;
   const url = new URL(info.url);
   ok(info.id === folder && /^[a-z][a-z0-9-]*$/u.test(info.id)
@@ -584,10 +556,10 @@ if (selected) {
   rmSync(join(appResources, executableName('onapp')));
   emitModule(appResources, 'onapp', catalog);
 } else {
-writeFileSync(join(resources, 'modules.json'), JSON.stringify(moduleIds.map(id => {
+writeFileSync(join(resources, 'modules.json'), JSON.stringify({bundleId: randomUUID().replaceAll('-', ''), modules: moduleIds.map(id => {
   const {manifest, ...info} = moduleRelease(id);
   return {...info, version: bundleVersions[id]};
-})) + '\n');
+})}) + '\n');
 const binary = name => name + (platform === 'windows' ? '.exe' : ''), os = platform.startsWith('linux') ? 'linux' : platform;
 const pg = local ? join(shared, 'libraries/postgresql-19.0') : env.CITIZENCHAIN_PG_DIST, pgOut = join(resources, 'postgres', os), installer = join(resources, 'installer');
 ok(pg && run(join(pg, 'bin', binary('postgres')), ['--version'], root, 'pipe').match(/PostgreSQL\) 19\.0(?:\s|$)/), '需要 PostgreSQL 19.0');

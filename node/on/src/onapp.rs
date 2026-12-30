@@ -1,7 +1,7 @@
 //! 链上应用的节点侧启动、默认自启和浏览器入口。
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
-use nodedesktop::security::{national_data_dir, read_text, write_text_atomic};
+use nodedesktop::security::{national_data_dir, read_text};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read};
@@ -228,7 +228,7 @@ fn install_worker(app: &AppHandle, data: &Path, version: &str, epoch: u64) -> Re
         PLATFORM, worker_command(app, &root, data, Some(&candidate))?,
         worker_command(app, &root, data, previous.as_deref())?, PLATFORM_TIMEOUT, STOP_TIMEOUT,
         || crate::on::current(epoch),
-        || write_text_atomic(&directory.join("current"), version),
+        || nodecontrol::module::activate(app, &directory, version),
     )
 }
 
@@ -673,7 +673,7 @@ pub(crate) fn install_package(app: &AppHandle, id: &str, request: &str) -> Resul
         START_TIMEOUT,
         STOP_TIMEOUT,
         || crate::on::current(epoch),
-        || write_text_atomic(&packages.join("current"), version),
+        || nodecontrol::module::activate(app, &packages, version),
     );
     if apps.children.get(id).is_some_and(|process| process.ready) && crate::on::current(epoch) {
         register(&apps, &entry, epoch)?;

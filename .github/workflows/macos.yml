@@ -34,7 +34,7 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with: {ref: "${{ github.sha }}", persist-credentials: false}
+      with: {ref: "${{ github.sha }}", persist-credentials: false, fetch-depth: 0}
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
       with: {node-version: '25.2.1', check-latest: false}
     - id: version
@@ -46,7 +46,7 @@ jobs:
       run: |
         set -euo pipefail
         if [ -n "$MODULE_ID" ]; then
-          node --input-type=module -e 'import {moduleRelease,moduleVersionParts} from "./scripts/config.mjs"; moduleRelease(process.env.MODULE_ID); moduleVersionParts(process.env.MODULE_VERSION);'
+          node --input-type=module -e 'import {moduleBuildVersion} from "./scripts/config.mjs"; if (moduleBuildVersion(process.env.MODULE_ID, {verify:true}) !== process.env.MODULE_VERSION) throw Error("各平台必须使用同一源码版本");'
           echo "version=$MODULE_VERSION" >> "$GITHUB_OUTPUT"
           exit
         fi
@@ -81,7 +81,7 @@ jobs:
       assets: ${{ steps.assets.outputs.assets }}
     steps:
     - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-      with: {ref: "${{ github.sha }}", persist-credentials: false}
+      with: {ref: "${{ github.sha }}", persist-credentials: false, fetch-depth: 0}
     - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
       with: {node-version: '25.2.1'}
     - uses: dtolnay/rust-toolchain@032958afbdc797a9164d3bc0b56325c1308924a5
@@ -185,7 +185,6 @@ jobs:
           echo '本轮候选号来自另一尝试，请重新运行整个模块任务。' >&2
           exit 1
         fi
-        export CITIZENCHAIN_MODULE_VERSION="$MODULE_VERSION"
         node scripts/build.mjs "$PLATFORM" "$MODULE_ID"
         artifact="target/build/$PLATFORM/$MODULE_ID/artifact"
         keychain="$RUNNER_TEMP/module-signing.keychain-db"

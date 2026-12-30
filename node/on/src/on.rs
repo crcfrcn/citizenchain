@@ -132,7 +132,7 @@ pub(crate) fn active_module_package(
     if root.join("current").symlink_metadata().is_err_and(|error| error.kind() == io::ErrorKind::NotFound) {
         return Ok(None);
     }
-    match bundled_module(app, id).and_then(|bundled| nodecontrol::module::newer_active(root, &bundled)) {
+    match bundled_module(app, id).and_then(|bundled| nodecontrol::module::newer_active(root, &bundled, &nodecontrol::module::bundle_id(app)?)) {
         Ok(active) => Ok(active.map(|(_, path)| path)),
         Err(error) => {
             eprintln!("[模块启动] {id} 独立包不可用，使用内置包：{error}");
@@ -142,7 +142,11 @@ pub(crate) fn active_module_package(
 }
 
 pub(crate) fn require_newer_module(app: &tauri::AppHandle, id: &str, selection: &str) -> Result<(), String> {
-    nodecontrol::module::require_newer(selection, &bundled_module(app, id)?.version)
+    let item = bundled_module(app, id)?;
+    let root = nodecontrol::module::directory(app, &item)?;
+    let effective = nodecontrol::module::newer_active(&root, &item, &nodecontrol::module::bundle_id(app)?)
+        .ok().flatten().map(|(version, _)| version).unwrap_or(item.version);
+    nodecontrol::module::require_newer(selection, &effective)
 }
 
 pub(crate) fn version_dir(version: &str) -> Result<&str, String> {
@@ -196,7 +200,9 @@ pub(crate) fn listen_for_module_install(
                 let read = BufReader::new(&stream).take(82).read_line(&mut request);
                 let ack = match (read, request.strip_suffix('\n')) {
                     (Ok(_), Some("status")) => {
-                        serde_json::json!({"ready": crate::on::current(crate::on::node_epoch())})
+                        let installed = nodecontrol::module::bundle_id(&app)
+                            .and_then(|bundle| nodecontrol::module::active(&path, &bundle)).ok().flatten();
+                        serde_json::json!({"ready": crate::on::current(crate::on::node_epoch()), "installed": installed})
                     }
                     (Ok(_), Some(version)) => match nodecontrol::module::begin(&id).and_then(|_busy| install(&app, &id, version)) {
                         Ok(()) => serde_json::json!({"installed": version}),

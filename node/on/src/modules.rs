@@ -290,7 +290,7 @@ pub fn describe_module(
             workspaces.insert(code.into(), WorkspaceDeclaration { kind, sections });
         }
     }
-    // The build stamps only versions proven to belong to its modules.
+    // 原生交付以本次源码自动计算的模块版本为准，开发测试沿用 Cargo 包版本。
     let version = option_env!("CITIZENCHAIN_MODULE_VERSION_MAP")
         .and_then(|map| serde_json::from_str::<std::collections::BTreeMap<String, String>>(map).ok())
         .and_then(|versions| versions.get(id).cloned())

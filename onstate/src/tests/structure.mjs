@@ -8,33 +8,48 @@ import {resolve,dirname,join,relative,isAbsolute,sep} from 'node:path';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
-import {bundledModuleVersions,compareModuleVersions,describeAction,moduleIds,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
- moduleVersionTransition,nextModuleVersion,publishWasmRelease,runtimeUpgrade,verifyModuleReleaseReceipt,wasmReleaseDecision,wasmReplacementIdentity} from '../../../scripts/config.mjs';
+import {moduleBuildVersion,compareModuleVersions,describeAction,moduleIds,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
+ moduleVersionTransition,publishWasmRelease,runtimeUpgrade,verifyModuleReleaseReceipt,wasmReleaseDecision,wasmReplacementIdentity} from '../../../scripts/config.mjs';
 
 const root=resolve(import.meta.dirname,'../../..');
 
-test('模块百进制版本在成功后才推进并可按原回执补记',()=>{
- const id='registry', source='a'.repeat(40), a='a'.repeat(32), b='b'.repeat(32);
- assert.equal(nextModuleVersion('1.0.98'),'1.0.99');
- assert.equal(nextModuleVersion('1.0.99'),'1.1.0');
- assert.equal(nextModuleVersion('1.99.99'),'2.0.0');
- assert.throws(()=>moduleVersionParts('1.0.100'));
- const advance=(state,owner,operation,more={})=>moduleVersionTransition(state,{id,owner,operation,source,...more});
+test('模块版本只随源码和原锁变化，重复构建和恢复相同源码取同号',()=>{
+ const checkout=mkdtempSync(join(tmpdir(),'citizenchain-module-version-'));
+ const git=(...args)=>execFileSync('git',args,{cwd:checkout,stdio:'pipe'});
+ const commit=()=>{git('add','-A');git('-c','user.name=fixture','-c','user.email=fixture@example.org','commit','-qm','fixture');};
+ try {
+  git('init','-q');
+  mkdirSync(join(checkout,'onstate/registry'),{recursive:true});
+  const source=join(checkout,'onstate/registry/source.rs');
+  writeFileSync(source,'first');writeFileSync(join(checkout,'Cargo.lock'),'locked');commit();
+  const version=()=>moduleBuildVersion('registry',{root:checkout,verify:true});
+  const first=version();assert.equal(version(),first);
+  writeFileSync(join(checkout,'README.md'),'unrelated');commit();assert.equal(version(),first);
+  writeFileSync(source,'changed');assert.throws(version,/尚未提交/);commit();
+  const next=version();assert.ok(compareModuleVersions(next,first)>0);
+  writeFileSync(source,'first');commit();assert.equal(version(),first);
+  writeFileSync(join(checkout,'Cargo.lock'),'different');commit();
+  assert.ok(compareModuleVersions(version(),next)>0);
+  assert.throws(()=>moduleVersionParts('1.0.100'));
+ } finally {rmSync(checkout,{recursive:true,force:true});}
+});
+
+test('模块发布重试沿用源码版本，失败和并发不分配新号',()=>{
+ const id='registry', source='a'.repeat(40), a='cloud-1-1', b='cloud-2-1', version='1.1.0';
+ const advance=(state,owner,operation,more={})=>moduleVersionTransition(state,{id,owner,operation,source,version,...more});
  const first=advance(undefined,a,'reserve',{baselines:['1.0.99']});
- assert.equal(first.record.version,'1.1.0');
+ assert.equal(first.record.version,version);
  assert.throws(()=>advance(first.state,b,'reserve'),/已有候选/);
  const handoff=advance(first.state,a,'handoff');
  assert.throws(()=>advance(handoff.state,a,'release'),/须先核对/);
  const failure=advance(handoff.state,a,'release',{provenFailure:true});
  const retry=advance(failure.state,b,'reserve',{baselines:['1.0.99']});
- assert.equal(retry.record.version,first.record.version);
+ assert.equal(retry.record.version,version);
  const success=advance(advance(retry.state,b,'handoff').state,b,'confirm');
  assert.equal(success.committed,true);
  assert.equal(success.state.confirmed.length,1);
  assert.equal(advance(success.state,b,'confirm').state,success.state);
- assert.equal(advance(success.state,a,'reserve').record.version,'1.1.1');
- assert.equal(bundledModuleVersions({[id]:success.state},sha=>sha===source)[id],'1.1.0');
- assert.equal(bundledModuleVersions({[id]:success.state},()=>false)[id],moduleRelease(id).version);
+ assert.throws(()=>advance(success.state,a,'reserve',{baselines:[version]}),/已有正式发布/);
 });
 
 test('模块版本远程记录只能快进，同模块争用不影响其他模块',async()=>{
@@ -70,9 +85,9 @@ test('模块版本远程记录只能快进，同模块争用不影响其他模�
   assert.fail('unexpected operation '+path);
  };
  const first=moduleVersionStore(api), second=moduleVersionStore(api);
- const local='a'.repeat(32), cloud='cloud-1234-1';
- const reserve=(id,owner)=>({id,owner,source:main,operation:'reserve'});
- const raced=await Promise.allSettled([first.apply(reserve('registry',local)),second.apply(reserve('registry',cloud)),
+ const other='cloud-1233-1', cloud='cloud-1234-1';
+ const reserve=(id,owner)=>({id,owner,source:main,operation:'reserve',version:'1.0.1'});
+ const raced=await Promise.allSettled([first.apply(reserve('registry',other)),second.apply(reserve('registry',cloud)),
    second.apply(reserve('private',cloud))]);
  assert.equal(raced.slice(0,2).filter(result=>result.status==='fulfilled').length,1);
  assert.equal(raced[2].status,'fulfilled');
@@ -134,7 +149,7 @@ test('模块正式发布补记须由原任务的四平台附件共同证实',asy
  for(const file of ['macos','windows','linuxarm','linuxamd']){
   const workflow=readFileSync(join(root,'.github/workflows',file+'.yml'),'utf8');
   assert.match(workflow,/MODULE_VERSION: \$\{\{ inputs.version \}\}/u);
-  assert.match(workflow,/export CITIZENCHAIN_MODULE_VERSION="\$MODULE_VERSION"/u);
+  assert.match(workflow,/moduleBuildVersion\(process.env.MODULE_ID, \{verify:true\}\)/u);
  }
 });
 
@@ -264,7 +279,7 @@ test('四种桌面整包都要求交付完整的八个链上应用',()=>{
 });
 test('同一版本的单模块候选按目标通过验包，错平台或混入其他模块拒绝',async()=>{
  const root=mkdtempSync(join(tmpdir(),'citizenchain-module-artifact-'));
- const id='tuyufood', {version}=moduleRelease(id);
+ const id='tuyufood', version='1.0.1';
  try{
   assert.deepEqual(await describeAction({flow:'release',platform:'desktop',inputs:{module:id}}),
     {repository:'crcfrcn/citizenchain',workflow:'modules.yml',ref:'main',inputs:{module:id}});
@@ -289,7 +304,7 @@ test('三个治理模块的安装包和自动化按所选模块独立识别', as
  const workflow=readFileSync(join(root,'.github/workflows/modules.yml'),'utf8');
  try{
   for(const [id,title] of [['nrc','国家储委会'],['prc','省储委会'],['prb','省储行']]){
-   const release=moduleRelease(id);
+   const release={...moduleRelease(id),version:'1.0.1'};
    assert.equal(release.group,'onstate');assert.equal(release.title,title);
    assert.ok(workflow.match(/options: \[([^\]]+)\]/u)?.[1].split(',').map(value=>value.trim()).includes(id),id);
    assert.deepEqual(await describeAction({flow:'release',platform:'desktop',inputs:{module:id}}),
@@ -315,7 +330,7 @@ test('三个治理模块的安装包和自动化按所选模块独立识别', as
 // 仅构造临时候选并读取派发声明，不调用安装器或 GitHub。
 test('清算银行独立自动化与四平台产物使用相同模块合同',async()=>{
  const staging=mkdtempSync(join(tmpdir(),'offbank-artifact-'));
- const id='offbank', {version,title,group}=moduleRelease(id);
+ const id='offbank', version='1.0.1', {title,group}=moduleRelease(id);
  try{
   assert.equal(group,'onapp');
   assert.equal(title,'清算银行');
@@ -811,14 +826,14 @@ function assertBundledModuleVersion(catalog, module, description, headers) {
  const entries=catalog.filter(entry=>entry.id===module.id && entry.group==='onstate');
  assert.equal(entries.length,1,'整包必须唯一声明 '+module.id+' 的版本');
  const [{version}]=entries;
- assert.ok(compareModuleVersions(version,module.baseline)>=0,'内置版本不能低于源码声明');
+ assert.equal(version,module.version,'整包和独立交付须使用同一源码版本');
  assert.equal(description.id,module.id);
  assert.equal(description.version,version,'后端声明必须与整包清单一致');
  for(const header of headers) assert.deepEqual(header,{id:module.id,version,interface_version:description.interface_version});
 }
 
-test('整包内置版本可以高于 Cargo 声明且与前后端一致',()=>{
- const module={id:'registry',baseline:'1.0.0'};
+test('整包内置版本与程序和前端交付完全一致',()=>{
+ const module={id:'registry',version:'1.0.1'};
  const catalog=[{id:module.id,group:'onstate',version:'1.0.1'}];
  const description={id:module.id,version:'1.0.1',interface_version:3};
  assert.doesNotThrow(()=>assertBundledModuleVersion(catalog,module,description,[description,description]));
@@ -831,7 +846,8 @@ test('整包内置版本可以高于 Cargo 声明且与前后端一致',()=>{
 test('实际模块产物的程序声明与JS/CSS首行逐项一致', {skip: !process.env.ONSTATE_TEST_MODULE_ROOT}, async()=>{
  const directory=process.env.ONSTATE_TEST_MODULE_ROOT;
  assert.ok(isAbsolute(directory));assert.equal(realpathSync(directory),directory);
- const catalog=JSON.parse(readFileSync(join(dirname(directory),'resources/modules.json'),'utf8'));
+ const {bundleId,modules:catalog}=JSON.parse(readFileSync(join(dirname(directory),'resources/modules.json'),'utf8'));
+ assert.match(bundleId,/^[a-f0-9]{32}$/u);
  assert.ok(Array.isArray(catalog),'整包模块版本清单');
  // Cargo及模块自己的--describe是产物真源，不重建已删除编译脚本的帮助函数。 / Cargo and the module's own--describe is the true source of artifacts, which does not rebuild the help function of the deleted compiled script.
  const cargo=cargoMetadata();assert.equal(cargo.version,1);
@@ -873,7 +889,7 @@ test('实际模块产物的程序声明与JS/CSS首行逐项一致', {skip: !pro
    assert.ok(header.startsWith('/*onstate:')&&header.endsWith('*/'),name);
    return JSON.parse(header.slice(10,-2));
   });
-  assertBundledModuleVersion(catalog,{id,baseline:pkg.version},description,headers);
+  assertBundledModuleVersion(catalog,{id,version:moduleBuildVersion(id)},description,headers);
  }
 });
 
