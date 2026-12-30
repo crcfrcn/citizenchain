@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 personer, tröskel {arg1}",
   "uiSelected": "Vald {arg0}",
   "uiMembers": "Medlem {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Personnummer CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Förslaget har skapats (#{arg0}　), väntar på att postväljare ska rösta",
   "uiEnterAddressInCc": "Ange formatadressen CC58",
   "uiDeleteFailed": "Raderingen misslyckades: {arg0}",

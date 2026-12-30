@@ -213,7 +213,7 @@
   "uiDeleteChatHistory": "Chatverlauf löschen",
   "uiAreYouSureYou449": "Sind Sie sicher, dass Sie den Chatverlauf auf diesem Gerät löschen möchten?",
   "uiBlockUsers": "Benutzer blockieren",
-  "uiIdentityCidNumber": "Identitäts-CID-Nummer: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Neu",
   "uiPinned": "Angepinnt",
   "uiSearchConversationsContactsAnd": "Durchsuchen Sie Gespräche, Kontakte und Chatverlauf",

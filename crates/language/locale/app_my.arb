@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "စီမံခန့်ခွဲသူ {arg0} ​​ယောက် ၊ အဆင့် {arg1}",
   "uiSelected": "{arg0} ရွေးချယ်ခဲ့သည်။",
   "uiMembers": "အဖွဲ့ဝင် {arg0} / {arg1}",
-  "uiIdentityCidNumber": "မှတ်ပုံတင်နံပါတ် CID: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "အဆိုပြုချက် (#{arg0}) ကို ဖန်တီးပြီး မဲဆန္ဒရှင်များ မဲပေးရန် စောင့်ဆိုင်းနေပါသည်။",
   "uiEnterAddressInCc": "CC58 ဖော်မတ်လိပ်စာကို ထည့်ပါ။",
   "uiDeleteFailed": "ဖျက်ခြင်း မအောင်မြင်ပါ- {arg0}",

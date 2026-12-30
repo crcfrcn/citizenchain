@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "એડમિન {arg0}　 લોકો, થ્રેશોલ્ડ {arg1}",
   "uiSelected": "પસંદ કરેલ {arg0}",
   "uiMembers": "સભ્ય {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "ઓળખ નંબર CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "દરખાસ્ત બનાવવામાં આવી છે (#{arg0}　), પોસ્ટ મતદારો મતદાન કરવા માટે રાહ જોઈ રહ્યા છે",
   "uiEnterAddressInCc": "CC58　 ફોર્મેટ સરનામું દાખલ કરો",
   "uiDeleteFailed": "કાઢી નાખવાનું નિષ્ફળ થયું: {arg0}",

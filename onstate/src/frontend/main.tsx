@@ -33,5 +33,5 @@ const render = () => root.render(
   </React.StrictMode>
 );
 
-if (isDisplay) { void initializeModules().catch(() => undefined).then(render); }
+if (isDisplay) { void initializeModules(['legislation']).catch(() => undefined).then(render); }
 else { render(); }

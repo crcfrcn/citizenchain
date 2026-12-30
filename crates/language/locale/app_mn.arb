@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "админ {arg0}　 хүмүүс, босго {arg1}",
   "uiSelected": "Сонгосон {arg0}",
   "uiMembers": "Гишүүн {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Биеийн дугаар CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Санал үүсгэсэн (#{arg0}　), сонгогчид санал өгөхийг хүлээж байна",
   "uiEnterAddressInCc": "CC58　 форматын хаягийг оруулна уу",
   "uiDeleteFailed": "Устгаж чадсангүй: {arg0}",

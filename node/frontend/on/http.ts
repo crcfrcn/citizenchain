@@ -166,9 +166,11 @@ declare global {
   var OnStatePlatform: Readonly<Record<string, unknown>>;
   var OnStateModules: Record<string, LoadedModule>;
 }
-let assets: ModuleAsset[] = [];
-let initialization: Promise<void> | null = null;
-let initializationError: Error | null = null;
+const catalogs = new Map<string, ModuleAsset[]>();
+const manifests = new Map<string, { pending: boolean; result: Promise<ModuleAsset[]> }>();
+const manifestFailures = new Map<string, Error>();
+const installed = new Map<string, { revision: string; remove(): void }>();
+const loading = new Map<string, Promise<void>>();
 const failures = new Map<string, Error>();
 const MODULE_ID = /^[a-z][a-z0-9_]{0,63}$/;
 
@@ -193,7 +195,7 @@ function sameOriginAsset(value: string, id: string): string {
 }
 // 装载只等待有限时间；失败保留隔离结果，恢复仍需原有页面刷新。 / Loading only waits for a limited time; if it fails, the quarantine result will be retained, and the original page still needs to be refreshed for recovery.
 const MODULE_LOAD_TIMEOUT_MS = 15000;
-async function loadModule(asset: ModuleAsset): Promise<void> {
+async function loadModule(asset: ModuleAsset): Promise<() => void> {
   if (!MODULE_ID.test(asset.id) || !/^\d+\.\d+\.\d+$/.test(asset.version)
       || asset.interface_version !== 3 || !Array.isArray(asset.exports) || !Array.isArray(asset.institution_codes)) {
     throw new ModuleLoadError('declaration_invalid', '模块声明无效或接口版本不匹配');
@@ -251,6 +253,9 @@ async function loadModule(asset: ModuleAsset): Promise<void> {
       }, MODULE_LOAD_TIMEOUT_MS);
       document.head.append(stylesheet, script);
     });
+    const exports = globalThis.OnStateModules[asset.id];
+    Object.defineProperty(globalThis.OnStateModules, asset.id, { configurable: true, get: () => exports, set: () => {} });
+    return () => { stylesheet.remove(); script.remove(); };
   } catch (error) {
     settled = true; cleanup(); stylesheet.remove(); script.remove();
     delete globalThis.OnStateModules[asset.id];
@@ -296,61 +301,109 @@ async function loadManifest(endpoint: string): Promise<{ modules: (HealthModuleA
   throw new Error('模块清单装载失败');
 }
 
-export function initializeModules(endpoint: string): Promise<void> {
-  if (initialization) return initialization;
-  initialization = (async () => {
-    const health = await loadManifest(endpoint);
-
-    assets = health.modules.map(asset => {
-      if ('interfaceVersion' in asset) {
-        const { interfaceVersion, institutionCodes, ...fields } = asset;
-        return { ...fields, interface_version: interfaceVersion, institution_codes: institutionCodes };
-      }
-      return asset;
+function manifest(endpoint: string, refresh = false): Promise<ModuleAsset[]> {
+  const previous = manifests.get(endpoint);
+  if (previous && (!refresh || previous.pending)) return previous.result;
+  const entry: { pending: boolean; result: Promise<ModuleAsset[]> } = { pending: true, result: loadManifest(endpoint).then(health => {
+    const assets = health.modules.map(asset => {
+      if (!('interfaceVersion' in asset)) return asset;
+      const { interfaceVersion, institutionCodes, ...fields } = asset;
+      return { ...fields, interface_version: interfaceVersion, institution_codes: institutionCodes };
     });
-    const ids = new Set<string>();
-    await Promise.all(assets.map(async asset => {
+    if (!catalogs.has(endpoint)) catalogs.set(endpoint, assets);
+    manifestFailures.delete(endpoint);
+    return assets;
+  }).catch(error => {
+    const failure = error instanceof Error ? error : new Error('模块清单装载失败');
+    manifestFailures.set(endpoint, failure);
+    throw failure;
+  }).finally(() => { entry.pending = false; }) };
+  manifests.set(endpoint, entry);
+  return entry.result;
+}
 
-      try {
-        if (ids.has(asset.id)) throw new ModuleLoadError('duplicate_declaration', '重复模块声明');
-        ids.add(asset.id); await loadModule(asset);
-      } catch (error) {
-        const failure = error instanceof ModuleLoadError ? error
-          : new ModuleLoadError('declaration_invalid', '模块声明无效');
-        failures.set(asset.id, failure);
+const assetRevision = (asset: ModuleAsset) => JSON.stringify([asset.version, asset.script, asset.stylesheet]);
 
-      }
-    }));
+function recordAsset(endpoint: string, id: string, asset: ModuleAsset | undefined) {
+  const current = [...(catalogs.get(endpoint) ?? [])];
+  const index = current.findIndex(item => item.id === id);
+  if (index < 0) {
+    if (asset) current.push(asset);
+  } else if (asset) current[index] = asset;
+  else current.splice(index, 1);
+  catalogs.set(endpoint, current);
+}
+
+function requireModule(endpoint: string, id: string, retry = false): Promise<void> {
+  const pending = loading.get(id);
+  if (pending) return pending;
+  const task = (async () => {
+    const failure = failures.get(id);
+    if (!retry && failure) throw failure;
+    const select = (assets: ModuleAsset[]) => {
+      const entries = assets.filter(asset => asset.id === id);
+      if (entries.length > 1) throw new ModuleLoadError('duplicate_declaration', '重复模块声明');
+      return entries[0];
+    };
+    const load = async (asset: ModuleAsset | undefined) => {
+      if (!asset) throw new Error('模块清单未包含所选模块');
+      const revision = assetRevision(asset);
+      const current = installed.get(id);
+      if (current?.revision === revision && globalThis.OnStateModules[id]) return;
+      current?.remove();
+      installed.delete(id);
+      delete globalThis.OnStateModules[id];
+      installed.set(id, { revision, remove: await loadModule(asset) });
+    };
+    const asset = select(await manifest(endpoint, retry));
+    if (retry) recordAsset(endpoint, id, asset);
+    try {
+      await load(asset);
+    } catch (error) {
+      // 安装切换可能发生在清单与资源请求之间，只重取当前模块的新摘要一次。
+      if (!asset || !(error instanceof ModuleLoadError)
+          || !['stylesheet_error', 'script_error', 'metadata_mismatch'].includes(error.reason)
+          || !/\bv=[a-f0-9]{64}\b/.test(asset.script)) throw error;
+      const updated = select(await manifest(endpoint, true));
+      recordAsset(endpoint, id, updated);
+      if (!updated || assetRevision(updated) === assetRevision(asset)) throw error;
+      await load(updated);
+    }
+    failures.delete(id);
   })().catch(error => {
-    initializationError = error instanceof Error ? error : new Error('模块装载失败'); throw initializationError;
-  });
-  return initialization;
+    const failure = error instanceof Error ? error : new Error('模块装载失败');
+    failures.set(id, failure);
+    throw failure;
+  }).finally(() => { loading.delete(id); });
+  loading.set(id, task);
+  return task;
+}
+
+/** 传入空数组只读取清单，业务入口可以单独等待需要的模块。 */
+export async function initializeModules(endpoint: string, selected?: readonly string[], retry = false): Promise<void> {
+  if (selected?.length) {
+    await Promise.all(selected.map(id => requireModule(endpoint, id, retry).catch(() => undefined)));
+    return;
+  }
+  const assets = await manifest(endpoint, retry);
+  if (retry && selected?.length === 0) catalogs.set(endpoint, assets);
+  await Promise.all((selected ?? assets.map(asset => asset.id)).map(id => requireModule(endpoint, id).catch(() => undefined)));
 }
 /** 产品提供清单地址和模块声明，节点负责合并并发重试及校验资源。 */
 export async function loadModuleView<Props extends object>(
   endpoint: string, id: string, name: string, retry = false,
 ): Promise<ComponentType<Props>> {
-  if (retry && initialization) {
-    const previous = initialization;
-    await previous.catch(() => undefined);
-    if (initialization === previous && (initializationError || failures.has(id) || !globalThis.OnStateModules[id])) {
-      initialization = null;
-      initializationError = null;
-      failures.delete(id);
-      delete globalThis.OnStateModules[id];
-    }
-  }
-  await initializeModules(endpoint);
+  await requireModule(endpoint, id, retry);
   return moduleView<Props>(id, name);
 }
 
 export function moduleLoadFailure(id: string): string {
-  return (initializationError ?? failures.get(id))?.message ?? '模块清单未包含所选模块';
+  return (failures.get(id) ?? manifestFailures.values().next().value)?.message ?? '模块清单未包含所选模块';
 }
 
 
 export function moduleView<Props extends object>(id: string, name: string): ComponentType<Props> {
-  const failure = failures.get(id) ?? initializationError; if (failure) throw failure;
+  const failure = failures.get(id); if (failure) throw failure;
   const value = globalThis.OnStateModules[id]?.[name];
   if (typeof value !== 'function') throw new Error('所需模块未装载');
   return value as ComponentType<Props>;
@@ -358,5 +411,10 @@ export function moduleView<Props extends object>(id: string, name: string): Comp
 
 // 只向产品工作台公开已通过清单及资源校验的模块。
 export function availableModules(): ModuleAsset[] {
-  return initializationError ? [] : assets.filter(asset => !failures.has(asset.id));
+  return declaredModules().filter(asset => installed.get(asset.id)?.revision === assetRevision(asset));
+}
+
+/** 清单发现与脚本执行独立，单个模块失败后仍可在自己的入口重试。 */
+export function declaredModules(): ModuleAsset[] {
+  return [...new Map([...catalogs.values()].flat().map(asset => [asset.id, asset])).values()];
 }

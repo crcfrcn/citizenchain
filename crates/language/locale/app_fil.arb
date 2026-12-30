@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 tao, threshold {arg1}",
   "uiSelected": "Pinili {arg0}",
   "uiMembers": "Miyembro {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Numero ng pagkakakilanlan CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Nagawa ang panukala (#{arg0}　), naghihintay para sa mga post voters na bumoto",
   "uiEnterAddressInCc": "Ilagay ang CC58　 na format na address",
   "uiDeleteFailed": "Nabigo ang pagtanggal: {arg0}",

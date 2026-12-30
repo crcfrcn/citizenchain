@@ -140,7 +140,7 @@
   "uiDeleteChatHistory": "చాట్ చరిత్రను తొలగించండి",
   "uiAreYouSureYou449": "మీరు ఈ పరికరంలో చాట్ చరిత్రను ఖచ్చితంగా తొలగించాలనుకుంటున్నారా?",
   "uiBlockUsers": "వినియోగదారులను బ్లాక్ చేయండి",
-  "uiIdentityCidNumber": "గుర్తింపు సంఖ్య CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "కొత్తది",
   "uiPinned": "పిన్ చేయబడింది",
   "uiSearchConversationsContactsAnd": "సంభాషణలు, పరిచయాలు మరియు చాట్ చరిత్రను శోధించండి",

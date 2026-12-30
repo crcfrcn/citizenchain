@@ -616,7 +616,7 @@
   "uiProposalSubmitted": "تەكلىپ يوللاندى: {arg0}",
   "uiVotesConfirmedByRuntime": "بېلەتنى ئىجرا مۇھىتى جەزملەشتۈردى: {arg0}",
   "uiAreYouSureYou": "بۇ تەكلىپكە «{arg0}» دەپ بېلەت تاشلامسىز؟ بېلەت تاشلىغاندىن كېيىن ئۆزگەرتكىلى بولمايدۇ.",
-  "uiIdentityCidNumber": "كىملىك CID نومۇرى: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiCommentExceedsByteLimit": "ئىزاھات 256 بايتلىق چەكتىن ئېشىپ كەتتى (ھازىر {arg0} بايت)",
   "uiContentLoadingFailed": "مەزمۇننى يۈكلەش مەغلۇپ بولدى: {arg0}",
   "uiArticleLoadingFailed": "ماقالىنى يۈكلەش مەغلۇپ بولدى: {arg0}",

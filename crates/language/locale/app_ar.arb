@@ -387,7 +387,7 @@
   "uiAdminPersonThreshold": "المشرف {arg0}　 الناس، العتبة {arg1}",
   "uiSelected": "تم التحديد {arg0}",
   "uiMembers": "العضو {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "رقم الهوية CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "تم إنشاء الاقتراح (#{arg0}　)، في انتظار تصويت الناخبين",
   "uiEnterAddressInCc": "أدخل عنوان التنسيق CC58",
   "uiDeleteFailed": "فشل الحذف: {arg0}",

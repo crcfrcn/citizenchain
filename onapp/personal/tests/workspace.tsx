@@ -274,7 +274,10 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
       if ((node instanceof HTMLLinkElement && node.href.endsWith(assets.stylesheet))
           || (node instanceof HTMLScriptElement && node.src.endsWith(assets.script))) {
         appended.push(node);
-        queueMicrotask(() => node.dispatchEvent(new Event('load')));
+        queueMicrotask(() => {
+          if (node instanceof HTMLScriptElement) globalThis.OnStateModules.citizenpay = { CitizenPayPanel, __onstate: module };
+          node.dispatchEvent(new Event('load'));
+        });
       }
     }
   });
@@ -302,7 +305,7 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
     addEventListener() {},
     removeEventListener() {},
   }));
-  vi.stubGlobal('OnStateModules', { citizenpay: { CitizenPayPanel, __onstate: module } });
+  vi.stubGlobal('OnStateModules', Object.create(null));
   vi.stubGlobal('fetch', fetcher);
   const element = document.createElement('div');
   document.body.append(element);
@@ -405,6 +408,189 @@ it('个人首页显示收款记录，公民付账户与复制只使用 CC58', as
     vi.unstubAllGlobals();
   }
 });
+
+it('单独装载和重试模块保留其他模块的脚本与导出', async () => {
+  const shared = await vi.importActual<typeof import('../../../node/frontend/on/http')>('../../../node/frontend/on/http');
+  const ids = ['isolated_slow', 'isolated_ready'];
+  const makeAsset = (id: string) => ({
+    id, version: '1.0.0', interface_version: 3, exports: ['Panel'], institution_codes: [],
+    script: `/modules/${id}/module.js`, stylesheet: `/modules/${id}/module.css`, workspace: null,
+  });
+  let failures = true;
+  let waitForFailure: HTMLScriptElement | undefined;
+  const nodes: Element[] = [];
+  const panel = () => null;
+  const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async () => Response.json({
+    code: 0, data: { modules: (failures ? ids : [ids[0]!]).map(makeAsset) },
+  }));
+  vi.stubGlobal('OnStateModules', Object.create(null));
+  const append = vi.spyOn(document.head, 'append').mockImplementation((...added) => {
+    for (const item of added) {
+      if (!(item instanceof HTMLScriptElement || item instanceof HTMLLinkElement)) continue;
+      nodes.push(item);
+      vi.spyOn(item, 'remove');
+      const source = item instanceof HTMLScriptElement ? item.src : item.href;
+      const id = new URL(source).pathname.split('/')[2]!;
+      if (item instanceof HTMLScriptElement) {
+        if (id === ids[0] && failures) { waitForFailure = item; continue; }
+        globalThis.OnStateModules[id] = { Panel: panel, __onstate: makeAsset(id) };
+      }
+      queueMicrotask(() => item.dispatchEvent(new Event('load')));
+    }
+  });
+  const load = (id: string, retry = false) => shared.loadModuleView('/api/fixtures/isolated-manifest', id, 'Panel', retry);
+  try {
+    const rejected = expect(load(ids[0]!)).rejects.toThrow('脚本装载失败');
+    await expect(load(ids[1]!)).resolves.toBe(panel);
+    expect(waitForFailure).toBeDefined();
+    waitForFailure!.dispatchEvent(new Event('error'));
+    await rejected;
+    const otherNodes = nodes.filter(node => (node.getAttribute('src') ?? node.getAttribute('href'))?.includes(ids[1]!));
+    failures = false;
+    await expect(load(ids[0]!, true)).resolves.toBe(panel);
+    expect(shared.moduleView(ids[1]!, 'Panel')).toBe(panel);
+    expect(shared.availableModules().some(asset => asset.id === ids[1])).toBe(true);
+    for (const node of otherNodes) expect(node.remove).not.toHaveBeenCalled();
+    expect(nodes.filter(node => (node.getAttribute('src') ?? node.getAttribute('href'))?.includes(ids[1]!))).toHaveLength(2);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  } finally {
+    append.mockRestore();
+    fetcher.mockRestore();
+    vi.unstubAllGlobals();
+  }
+});
+
+it.skipIf(!process.env.ONAPP_TEST_FRONTEND || !process.env.ONAPP_TEST_CITIZENPAY)(
+  '用整包前端与公民付实际产物打开个人和私权公民付', async () => {
+    const { readFileSync } = await import('node:fs');
+    const { dirname, join, resolve } = await import('node:path');
+    const { SourceTextModule, runInContext } = await import('node:vm');
+    const { JSDOM, VirtualConsole } = await import(/* @vite-ignore */ process.env.ONSTATE_TEST_DOM!);
+    const assets = resolve(process.env.ONAPP_TEST_FRONTEND!);
+    const payment = resolve(process.env.ONAPP_TEST_CITIZENPAY!);
+    const html = readFileSync(join(assets, 'index.html'), 'utf8');
+    const entry = html.match(/src="\/onapp-assets\/([^"]+\.js)"/)?.[1];
+    if (!entry) throw new Error('缺少链上应用构建入口');
+
+    const script = readFileSync(join(payment, 'module.js'), 'utf8');
+    const style = readFileSync(join(payment, 'module.css'), 'utf8');
+    const metadata = JSON.parse(script.slice('/*onstate:'.length, script.indexOf('*/')));
+    const personalCid = 'CN220-CTZN2-198805200-2026';
+    const institutionCid = 'CN000-PRIV0-000000001-2026';
+    const genesisHash = '0x' + '11'.repeat(32);
+    const wallet = '0x' + '22'.repeat(32);
+    const qr = JSON.stringify({ p: 'QR_V1', k: 8, b: { g: genesisHash, c: personalCid, n: wallet, s: 1 } });
+
+    for (const id of ['personal', 'private']) {
+      const errors: Error[] = [];
+      const console = new VirtualConsole().on('jsdomError', (error: Error) => {
+        if (!error.message.startsWith('Not implemented:')) errors.push(error);
+      });
+      const dom = new JSDOM(html, { url: 'https://fixture.onapp.test/', runScripts: 'outside-only', pretendToBeVisual: true, virtualConsole: console });
+      const window: Window & typeof globalThis = dom.window;
+      const context = dom.getInternalVMContext();
+      const fixture = id === 'personal'
+        ? { accessToken: 'fixture-person', genesisHash, cid: personalCid, wallet, mainWallet: wallet }
+        : { accessToken: 'fixture-institution', walletEpoch: '1', personCid: personalCid, accountId: wallet,
+          institutionCidNumber: institutionCid, institutionCode: 'PRIV', shortName: '测试机构',
+          roleCodes: ['SYSTEM_ADINISTRATOR'], scopeProvinceNames: [], setupRequired: false,
+          familyName: '张', givenName: '三', workspace: { workspace_kind: 'private' } };
+      window.sessionStorage.setItem(id === 'personal' ? 'onapp_personal_auth' : 'onstate_admin_auth', JSON.stringify(fixture));
+      const contextRequests: string[] = [];
+      Object.assign(window, {
+        Headers, Response, AbortController, AbortSignal, TextEncoder, TextDecoder,
+        matchMedia: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {} }),
+        async fetch(url: string, options?: RequestInit) {
+          const { pathname, search } = new URL(url, window.location.href);
+          if (options?.method && options.method !== 'GET') throw new Error('构建产物验证只允许读取');
+          const reply = (data: object) => Response.json({ code: 0, data });
+          if (pathname.startsWith('/onapp-assets/')) {
+            const file = resolve(assets, pathname.slice('/onapp-assets/'.length));
+            if (!file.startsWith(assets + '/')) throw new Error('构建预加载资源路径无效');
+            return new Response(readFileSync(file, 'utf8'));
+          }
+          if (pathname === '/api/onapp/host/boot') return Response.json({ moduleId: id, name: id, signed: true });
+          if (pathname === '/api/onapp/personal/auth/check') return reply({ familyName: '张', givenName: '三' });
+          if (pathname === '/api/onapp/host/citizenpay-manifest') return reply({ modules: [{
+            id: metadata.id, version: metadata.version, interfaceVersion: metadata.interface_version,
+            exports: ['CitizenPayPanel'], institutionCodes: [], workspace: null,
+            script: '/modules/citizenpay/module.js', stylesheet: '/modules/citizenpay/module.css',
+          }] });
+          if (pathname === '/api/onstate/citizenpay/receipts') return reply({ items: [], state: 'ready', cursor: null, anchor: null });
+          if (pathname === '/api/onstate/citizenpay/context') {
+            contextRequests.push(search);
+            return reply({ cid: id === 'personal' ? personalCid : institutionCid,
+              kind: id === 'personal' ? 'personal' : 'institution', account: wallet, mainWallet: wallet, qr, compatible: true });
+          }
+          throw new Error('未预期的构建产物读取 ' + pathname);
+        },
+      });
+      const append = window.document.head.append.bind(window.document.head);
+      window.document.head.append = (...nodes) => {
+        append(...nodes);
+        for (const node of nodes) {
+          if (node instanceof window.HTMLScriptElement && node.src.endsWith('/modules/citizenpay/module.js')) {
+            runInContext(script, context, { filename: 'citizenpay/module.js' });
+            queueMicrotask(() => node.dispatchEvent(new window.Event('load')));
+          } else if (node instanceof window.HTMLLinkElement && node.href.endsWith('/modules/citizenpay/module.css')) {
+            expect(style).toContain('/*onstate:');
+            queueMicrotask(() => node.dispatchEvent(new window.Event('load')));
+          }
+        }
+      };
+
+      type BuiltModule = InstanceType<typeof SourceTextModule>;
+      const modules = new Map<string, BuiltModule>();
+      const get = (file: string): BuiltModule => {
+        if (!file.startsWith(assets + '/')) throw new Error('构建产物模块路径无效');
+        const existing = modules.get(file);
+        if (existing) return existing;
+        const module = new SourceTextModule(readFileSync(file, 'utf8'), {
+          context, identifier: file,
+          initializeImportMeta(meta) { meta.url = new URL(file.replace(assets, '/onapp-assets'), window.location.href).href; },
+          async importModuleDynamically(specifier, owner) {
+            const dependency = get(resolve(dirname(owner.identifier), specifier));
+            if (dependency.status === 'unlinked') await dependency.link(link);
+            if (dependency.status === 'linked') await dependency.evaluate();
+            return dependency;
+          },
+        });
+        modules.set(file, module);
+        return module;
+      };
+      const link = (specifier: string, owner: import('node:vm').Module) => get(resolve(dirname(owner.identifier), specifier));
+      try {
+        const main = get(join(assets, entry));
+        await main.link(link);
+        await main.evaluate();
+        const tab = () => [...window.document.querySelectorAll<HTMLButtonElement>('[role="tab"]')]
+          .find(button => button.textContent === '公民付');
+        await vi.waitFor(() => expect(tab()).toBeDefined());
+        const header = window.document.querySelector('header')!;
+        expect(header.querySelector('[data-platform-module]')?.textContent).toBe(id === 'personal' ? '个人应用' : '私权机构');
+        expect(header.style.height).toBe('72px');
+        expect(tab()!.style.fontSize).toBe('14px');
+        expect(tab()!.style.padding).toBe('8px 20px');
+        tab()!.click();
+        const panel = () => window.document.querySelector('[role="tabpanel"]:not([hidden])');
+        const code = () => panel()?.querySelector<HTMLButtonElement>('button[aria-label="公民付收款码"]');
+        await vi.waitFor(() => { expect(errors).toEqual([]); expect(code()).toBeTruthy(); });
+        expect(contextRequests).toEqual([id === 'personal' ? '?view=account' : '']);
+        code()!.click();
+        await vi.waitFor(() => expect(window.document.querySelector('[role="dialog"]')?.textContent).toContain('下载二维码'));
+        const close = [...window.document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')]
+          .find(button => button.textContent === '关闭');
+        expect(close).toBeDefined();
+        close!.click();
+        await vi.waitFor(() => {
+          const dialog = window.document.querySelector('[role="dialog"]');
+          expect(!dialog || window.getComputedStyle(dialog.parentElement!).display === 'none').toBe(true);
+        });
+        expect(errors).toEqual([]);
+      } finally { window.close(); }
+    }
+  }, 20000,
+);
 
 it('页面读取有超时且保留调用方取消，资金提交不套用读取超时', async () => {
   const { request } = await import('../../../node/frontend/on/http');

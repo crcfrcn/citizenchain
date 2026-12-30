@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 fólk, þröskuldur {arg1}",
   "uiSelected": "Valið {arg0}",
   "uiMembers": "Meðlimur {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Kennitala CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Tillaga hefur verið búin til (#{arg0}　), bíður þess að póstkjósendur greiði atkvæði",
   "uiEnterAddressInCc": "Sláðu inn heimilisfangið CC58",
   "uiDeleteFailed": "Eyðing mistókst: {arg0}",

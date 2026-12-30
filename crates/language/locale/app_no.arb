@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 personer, terskel {arg1}",
   "uiSelected": "Valgt {arg0}",
   "uiMembers": "Medlem {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Identitetsnummer CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Forslaget er opprettet (#{arg0}　), venter på at postvelgere skal stemme",
   "uiEnterAddressInCc": "Skriv inn formatadressen CC58",
   "uiDeleteFailed": "Sletting mislyktes: {arg0}",

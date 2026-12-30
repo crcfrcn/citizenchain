@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "Administratoriai {arg0}　 Žmonės, slenkstis {arg1}",
   "uiSelected": "Pasirinkta {arg0}",
   "uiMembers": "Narys {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Identifikavimo numeris CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Pasiūlymas sukurtas (#{arg0}　), laukiama, kol balsuotojai balsuos",
   "uiEnterAddressInCc": "Įveskite CC58　 formato adresą",
   "uiDeleteFailed": "Nepavyko ištrinti: {arg0}",

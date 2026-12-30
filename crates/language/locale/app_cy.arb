@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "Dileu hanes sgwrsio",
   "uiAreYouSureYou449": "Ydych chi''n siŵr eich bod am ddileu''r hanes sgwrsio ar y ddyfais hon?",
   "uiBlockUsers": "Rhwystro defnyddwyr",
-  "uiIdentityCidNumber": "Rhif adnabod CID: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Newydd",
   "uiPinned": "Wedi''i binio",
   "uiSearchConversationsContactsAnd": "Chwilio sgyrsiau, cysylltiadau a hanes sgwrsio",

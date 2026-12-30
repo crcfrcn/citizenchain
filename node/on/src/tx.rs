@@ -1491,6 +1491,7 @@ pub mod chain_submit {
         message: String,
         submitted_tx_hash: Option<String>,
         outcome: SubmitOutcome,
+        rejection: Option<(i32, String)>,
     }
 
     impl ChainSubmitError {
@@ -1499,6 +1500,7 @@ pub mod chain_submit {
                 message,
                 submitted_tx_hash: Some(tx_hash),
                 outcome: SubmitOutcome::Unconfirmed,
+                rejection: None,
             }
         }
 
@@ -1508,11 +1510,10 @@ pub mod chain_submit {
         ) -> Self {
             use subxt::{error::RpcError, ext::subxt_rpcs::Error as RpcClientError};
 
-            // 只有提交 RPC 明确返回 1010，才确认节点拒绝入池。丢失回执仍按原哈希恢复。
-            // Only an explicit 1010 submission response proves rejection. Missing responses still recover by hash.
+            // 保留明确拒收的 author RPC 原因。既有交易会话仍按原 1010 判定终态。
             match &error {
                 subxt::Error::Rpc(RpcError::ClientError(RpcClientError::User(rejection)))
-                    if rejection.code == 1010 =>
+                    if matches!(rejection.code, -32602 | -32601 | 1001 | 1002 | 1010..=1012 | 1014..=1016 | 1018..=1021) =>
                 {
                     let reason = rejection
                         .data
@@ -1520,10 +1521,16 @@ pub mod chain_submit {
                         .and_then(|data| serde_json::from_str::<String>(data.get()).ok())
                         .filter(|reason| !reason.trim().is_empty())
                         .unwrap_or_else(|| rejection.message.clone());
+                    let (message, outcome) = if rejection.code == 1010 {
+                        (format!("节点交易池校验失败（1010），{reason}"), SubmitOutcome::PoolRejected)
+                    } else {
+                        (format!("submit and watch extrinsic failed: {error}"), SubmitOutcome::Unconfirmed)
+                    };
                     Self {
-                        message: format!("节点交易池校验失败（1010），{reason}"),
+                        message,
                         submitted_tx_hash: Some(tx_hash.to_string()),
-                        outcome: SubmitOutcome::PoolRejected,
+                        outcome,
+                        rejection: Some((rejection.code, reason)),
                     }
                 }
                 _ => Self::submitted_unconfirmed(
@@ -1535,6 +1542,10 @@ pub mod chain_submit {
 
         pub fn pool_rejected(&self) -> bool {
             self.outcome == SubmitOutcome::PoolRejected
+        }
+
+        pub fn pool_rejection(&self) -> Option<(i32, &str)> {
+            self.rejection.as_ref().map(|(code, reason)| (*code, reason.as_str()))
         }
 
         pub(crate) fn finalized_failed(&self) -> bool {
@@ -1558,6 +1569,7 @@ pub mod chain_submit {
                 message,
                 submitted_tx_hash: None,
                 outcome: SubmitOutcome::Unconfirmed,
+                rejection: None,
             }
         }
     }
@@ -1728,8 +1740,9 @@ pub mod chain_submit {
     }
 
     pub async fn submit_approved_bytes(bytes: &[u8], expected_hash: &str) -> Result<(), ChainSubmitError> {
-        let url = chain_ws_url()?;
-        let rpc = crate::chain_url::rpc_client(&url).await?;
+        let url = chain_ws_url().map_err(|_| "本机节点地址不可用，注册交易未送出".to_owned())?;
+        let rpc = crate::chain_url::rpc_client(&url).await
+            .map_err(|_| "无法连接本机节点，注册交易未送出".to_owned())?;
         let methods = subxt::backend::legacy::LegacyRpcMethods::<subxt::PolkadotConfig>::new(rpc);
         match tokio::time::timeout(
             std::time::Duration::from_secs(RPC_TIMEOUT_SECS), methods.author_submit_extrinsic(bytes),
@@ -1801,6 +1814,7 @@ pub mod chain_submit {
                             message: cause.to_string(),
                             submitted_tx_hash: Some(tx_hash.clone()),
                             outcome: SubmitOutcome::FinalizedFailed,
+                            rejection: None,
                         },
                         other => unconfirmed(format!("read finalized execution result failed: {other}")),
                     })?;

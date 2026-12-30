@@ -161,20 +161,9 @@ pub(crate) mod security_http {
     /// 内容哈希产物:内容变则文件名变,永久缓存零风险。 / Content hash artifacts: If the content changes, the file name will change, and the permanent cache will be zero risk.
     const CACHE_IMMUTABLE: &str = "public, max-age=31536000, immutable";
 
-    /// 非哈希资源:允许缓存但每次必须校验。配 `ServeDir` 已发的 `Last-Modified` / Non-hash resources: cache is allowed but must be checked every time. With `ServeDir` sent `Last-Modified`
-    /// 走条件请求,未变即 304、响应体 0 字节;不用 `no-store` 白传全量。 / Take the conditional request, if it is not changed, it is 304, and the response body is 0 bytes; there is no need to pass the full amount without `no-store`.
+    // 普通静态文件必须重新验证。HTML 的不缓存策略由响应类型决定，也覆盖页面回退。
     const CACHE_REVALIDATE: &str = "no-cache";
 
-    /// 静态资源缓存策略单源。 / Static resource cache policy single source.
-    ///
-    /// `index.html` 是内容哈希的唯一索引,一旦被缓存整套 vite 哈希失效机制就废掉: / `index.html` is the only index of the content hash. Once it is cached, the whole set of vite hash failure mechanism will be abolished:
-    /// 客户端永远拿不到新的 `assets/index-<hash>.js` 引用。`ServeDir` 本身不发 / The client will never get a new `assets/index-<hash>.js` reference. `ServeDir` itself does not send
-    /// `Cache-Control`,浏览器按 RFC 9111 走启发式缓存(新鲜期 ≈ `(Date − Last-Modified) × 10%`), / `Cache-Control`, the browser goes to the heuristic cache according to RFC 9111 (fresh period ≈ `(Date − Last-Modified) × 10%`),
-    /// 因此必须显式声明。 / Therefore, it must be declared explicitly.
-    ///
-    /// 兜底档是 `no-cache` 而非永久缓存,这是刻意的 fail-safe:将来 dist 里出现 / The fallback cache tier is no-cache rather than permanent caching; this deliberately fails safe for future additions to dist,
-    /// `favicon.ico`、`robots.txt` 等**不带内容哈希**的资源时默认保守,只有明确带哈希的 / `favicon.ico`, `robots.txt` and other **resources without content hash** are conservative by default, only those with explicit hashes
-    /// 路径才升级。反向配置(默认永久 + 白名单校验)漏一个就永久钉死客户端,代价不对称。 / The path is only upgraded. Reverse configuration (default permanent + whitelist verification) If one is missed, the client will be permanently nailed, and the cost will be asymmetrical.
     pub(crate) fn static_cache_control(path: &str) -> &'static str {
         if path.starts_with(HASHED_ASSET_PREFIX) {
             CACHE_IMMUTABLE
@@ -185,15 +174,59 @@ pub(crate) mod security_http {
 
     /// 给静态资源响应打 `Cache-Control`。只包前端静态服务,不碰 API 路由 / Put `Cache-Control` on the static resource response. Only package front-end static services, do not touch API routing
     /// (静态与 API 的缓存策略分开管)。 / (The static is separated from the cache policy of the API).
-    pub(crate) async fn static_cache_headers(request: Request, next: middleware::Next) -> Response {
+    pub(crate) async fn static_cache_headers(mut request: Request, next: middleware::Next) -> Response {
+        use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, ETAG, IF_MODIFIED_SINCE, IF_NONE_MATCH, LAST_MODIFIED};
         let policy = static_cache_control(request.uri().path());
+        if policy == CACHE_REVALIDATE {
+            // 独立宿主和内置宿主可以互相切换，打包时间不能证明首页内容未变。
+            request.headers_mut().remove(IF_MODIFIED_SINCE);
+            request.headers_mut().remove(IF_NONE_MATCH);
+        }
         let mut response = next.run(request).await;
-        // insert 而非 append:避免出现两个 Cache-Control。 / Insert instead of append: avoid two Cache-Controls.
+        let html = response.headers().get(CONTENT_TYPE).and_then(|value| value.to_str().ok())
+            .is_some_and(|value| value.starts_with("text/html"));
+        let policy = if html || response.status().is_client_error() || response.status().is_server_error() {
+            response.headers_mut().remove(LAST_MODIFIED);
+            response.headers_mut().remove(ETAG);
+            "no-store"
+        } else {
+            policy
+        };
         response.headers_mut().insert(
-            axum::http::header::CACHE_CONTROL,
+            CACHE_CONTROL,
             HeaderValue::from_static(policy),
         );
         response
+    }
+
+    #[cfg(test)]
+    #[tokio::test]
+    async fn stale_host_homepage_conditions_and_asset_errors_are_not_cached() {
+        use axum::{Router, body::Body, http::header, routing::get};
+        use tower::ServiceExt;
+
+        let router = Router::new()
+            .route("/", get(|request: Request| async move {
+                assert!(!request.headers().contains_key(header::IF_MODIFIED_SINCE));
+                assert!(!request.headers().contains_key(header::IF_NONE_MATCH));
+                ([(header::CONTENT_TYPE, "text/html"), (header::LAST_MODIFIED, "Mon, 28 Dec 2026 02:09:30 GMT")], "current")
+            }))
+            .route("/assets/index-current.js", get(|| async { "script" }))
+            .fallback(|| async { StatusCode::NOT_FOUND })
+            .layer(middleware::from_fn(static_cache_headers));
+        for (path, status, cache) in [
+            ("/", StatusCode::OK, "no-store"),
+            ("/assets/index-old.js", StatusCode::NOT_FOUND, "no-store"),
+            ("/assets/index-current.js", StatusCode::OK, CACHE_IMMUTABLE),
+        ] {
+            let response = router.clone().oneshot(Request::builder().uri(path)
+                .header(header::IF_MODIFIED_SINCE, "Tue, 29 Dec 2026 22:22:29 GMT")
+                .header(header::IF_NONE_MATCH, "\"old-host\"")
+                .body(Body::empty()).unwrap()).await.unwrap();
+            assert_eq!(response.status(), status);
+            assert_eq!(response.headers()[header::CACHE_CONTROL], cache);
+            assert!(!response.headers().contains_key(header::LAST_MODIFIED));
+        }
     }
 
     pub(crate) fn optional_env(key: &str) -> Option<String> {

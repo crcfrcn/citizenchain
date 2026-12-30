@@ -1,18 +1,24 @@
 import type { ComponentType } from 'react';
 import type { AdminAuth } from '../../../node/frontend/on/auth';
-import { availableModules, initializeModules as loadManifest, moduleView, type ModuleAsset } from '../../../node/frontend/on/http';
+import { availableModules, declaredModules, initializeModules as loadManifest, loadModuleView, moduleView, type ModuleAsset } from '../../../node/frontend/on/http';
 export { EMPTY_CAPABILITIES, type CapabilitySet } from '../../../node/frontend/on/auth';
 export { moduleLoadFailure, moduleView, type ModuleAsset, type LoadedModule, type ModuleMetadata } from '../../../node/frontend/on/http';
 
 // 链上中国自己选择模块清单，由节点共用装载器完成校验。
-export function initializeModules() {
-  return loadManifest('/api/onstate/host/health');
+const endpoint = '/api/onstate/host/health';
+
+export function initializeModules(selected?: readonly string[], retry = false) {
+  return loadManifest(endpoint, selected, retry);
+}
+
+export function loadOnstateView<Props extends object>(id: string, name: string, retry = false) {
+  return loadModuleView<Props>(endpoint, id, name, retry);
 }
 
 /** 实例入口排在前面；类型声明只提供页面入口，不能代替服务端业务授权。 / The instance entrance is in the front; the type declaration only provides the page entrance and cannot replace the server-side business authorization. */
 export function moduleEntries(auth: AdminAuth): ModuleAsset[] {
   const instanceIds = auth.workspace?.workspace_modules ?? [];
-  const available = availableModules();
+  const available = declaredModules();
   // 后端清单中实例入口在前、类型入口在后，不能被资源装载顺序覆盖。 / In the back-end list, the instance entrance is in front and the type entrance is in the back, and cannot be overwritten by the order of resource loading.
   const instance = available.filter(asset => instanceIds.includes(asset.id))
     .sort((left, right) => instanceIds.indexOf(left.id) - instanceIds.indexOf(right.id));
@@ -44,7 +50,7 @@ export function workspaceEntry(auth: AdminAuth, id?: string): ModuleAsset | unde
 export function workspaceView<Props extends object>(auth: AdminAuth, id?: string): ComponentType<Props> | null {
   const asset = workspaceEntry(auth, id);
   const name = asset?.workspace ?? asset?.exports[0];
-  return asset && name ? moduleView<Props>(asset.id, name) : null;
+  return asset && name && availableModules().some(entry => entry.id === asset.id) ? moduleView<Props>(asset.id, name) : null;
 }
 
 const publicGovernanceExports: Readonly<Record<string, string>> = {
@@ -63,7 +69,7 @@ export function publicGovernanceView(id: string | null) {
 }
 
 export function resolveModuleLanding(auth: AdminAuth, id: string) {
-  const asset = availableModules().find(entry => entry.id === id);
+  const asset = declaredModules().find(entry => entry.id === id);
   if (!asset) {
     return 'unavailable';
   }

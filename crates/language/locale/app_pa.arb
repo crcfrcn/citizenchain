@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "ਐਡਮਿਨ {arg0}　 ਲੋਕ, ਥ੍ਰੈਸ਼ਹੋਲਡ {arg1}",
   "uiSelected": "ਚੁਣਿਆ ਗਿਆ {arg0}",
   "uiMembers": "ਮੈਂਬਰ {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "ਪਛਾਣ ਨੰਬਰ CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "ਪ੍ਰਸਤਾਵ ਬਣਾਇਆ ਗਿਆ ਹੈ (#{arg0}　), ਪੋਸਟ ਵੋਟਰਾਂ ਨੂੰ ਵੋਟ ਪਾਉਣ ਦੀ ਉਡੀਕ",
   "uiEnterAddressInCc": "CC58　 ਫਾਰਮੈਟ ਪਤਾ ਦਾਖਲ ਕਰੋ",
   "uiDeleteFailed": "ਮਿਟਾਉਣਾ ਅਸਫਲ ਰਿਹਾ: {arg0}",

@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "Söhbət tarixçəsini silin",
   "uiAreYouSureYou449": "Bu cihazda söhbət tarixçəsini silmək istədiyinizə əminsiniz?",
   "uiBlockUsers": "İstifadəçiləri bloklayın",
-  "uiIdentityCidNumber": "Kimlik CID nömrəsi: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Yeni",
   "uiPinned": "Saxlanmış",
   "uiSearchConversationsContactsAnd": "Söhbətləri, kontaktları və söhbət tarixçəsini axtarın",

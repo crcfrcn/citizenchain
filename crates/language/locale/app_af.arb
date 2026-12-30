@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "Vee kletsgeskiedenis uit",
   "uiAreYouSureYou449": "Is jy seker jy wil die kletsgeskiedenis op hierdie toestel uitvee?",
   "uiBlockUsers": "Blokkeer gebruikers",
-  "uiIdentityCidNumber": "Identiteits-CID-nommer: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Nuut",
   "uiPinned": "Vasgespeld",
   "uiSearchConversationsContactsAnd": "Soek gesprekke, kontakte en kletsgeskiedenis",

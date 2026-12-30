@@ -458,7 +458,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 personnes, seuil {arg1}",
   "uiSelected": "Sélectionné {arg0}",
   "uiMembers": "Membre {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Numéro d''identité CID　 : {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "La proposition a été créée (#{arg0}　), en attente du vote des post-votants.",
   "uiEnterAddressInCc": "Entrez l''adresse au format CC58",
   "uiDeleteFailed": "Échec de la suppression : {arg0}",

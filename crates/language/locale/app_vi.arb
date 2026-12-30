@@ -384,7 +384,7 @@
   "uiAdminPersonThreshold": "quản trị viên {arg0}　 người, ngưỡng {arg1}",
   "uiSelected": "Đã chọn {arg0}",
   "uiMembers": "Thành viên {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Số nhận dạng CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Đề xuất đã được tạo (#{arg0}　), đang chờ người bỏ phiếu bỏ phiếu",
   "uiEnterAddressInCc": "Nhập địa chỉ định dạng CC58",
   "uiDeleteFailed": "Xóa không thành công: {arg0}",

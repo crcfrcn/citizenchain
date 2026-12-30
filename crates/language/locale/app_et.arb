@@ -381,7 +381,7 @@
   "uiAdminPersonThreshold": "Administraatorid {arg0}　 Inimesed, lävi {arg1}",
   "uiSelected": "Valitud {arg0}",
   "uiMembers": "Liige {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Isikukood CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Ettepanek on loodud (#{arg0}　), ootab postihääletajate hääletamist",
   "uiEnterAddressInCc": "Sisestage CC58-vormingus aadress",
   "uiDeleteFailed": "Kustutamine ebaõnnestus: {arg0}",

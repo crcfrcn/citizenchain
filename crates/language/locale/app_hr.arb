@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 ljudi, prag {arg1}",
   "uiSelected": "Odabrano {arg0}",
   "uiMembers": "Član {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Matični broj CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Prijedlog je kreiran (#{arg0}　), čeka se da glasači objave glasaju",
   "uiEnterAddressInCc": "Unesite adresu formata CC58",
   "uiDeleteFailed": "Brisanje nije uspjelo: {arg0}",

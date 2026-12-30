@@ -384,7 +384,7 @@
   "uiAdminPersonThreshold": "व्यवस्थापक {arg0}　 लोग, सीमा {arg1}",
   "uiSelected": "चयनित {arg0}",
   "uiMembers": "सदस्य {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "पहचान संख्या CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "प्रस्ताव बनाया गया है (#{arg0}　), पोस्ट मतदाताओं के मतदान की प्रतीक्षा है",
   "uiEnterAddressInCc": "CC58　 प्रारूप पता दर्ज करें",
   "uiDeleteFailed": "हटाना विफल: {arg0}",

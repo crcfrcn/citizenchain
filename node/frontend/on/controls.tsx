@@ -1,6 +1,6 @@
 import React from 'react';
 import { Button, Input, message, Modal, theme, unstableSetRender } from 'antd';
-import { createContext, createElement, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, createElement, useContext, useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
@@ -126,6 +126,7 @@ export function OperationModal({ title, open, onCancel, onOk, okText = '确认',
 
 type Props = {
   children: React.ReactNode;
+  fallback?: React.ReactNode;
 };
 
 type State = {
@@ -151,6 +152,7 @@ export default class ErrorBoundary extends React.Component<Props, State> {
 
   render() {
     if (this.state.hasError) {
+      if (this.props.fallback !== undefined) return this.props.fallback;
       return (
         <div style={{ padding: 24, fontFamily: 'sans-serif' }}>
           <h2>页面渲染失败</h2>
@@ -279,6 +281,105 @@ type ViewLayout = {
     next: (cursor: Cursor) => void;
   };
 };
+
+/** 两个平台的工作台共用状态栏与内容区尺寸。 */
+export function WorkbenchHeader({ platform, moduleName, children }: PlatformBrandProps & { children?: React.ReactNode }) {
+  return <header style={{
+    position: 'relative', zIndex: 1, boxSizing: 'border-box', height: 72, flexShrink: 0,
+    display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+    paddingInline: 'clamp(12px, 4vw, 32px)', gap: 12, lineHeight: 1.2,
+    background: 'linear-gradient(135deg, rgba(13,148,136,0.7), rgba(15,118,110,0.8))',
+    backdropFilter: 'blur(12px)', borderBottom: '1px solid rgba(255,255,255,0.15)',
+    boxShadow: '0 2px 16px rgba(0,0,0,0.12)',
+  }}>
+    <PlatformBrand platform={platform} moduleName={moduleName} />
+    {children}
+  </header>;
+}
+
+export function WorkbenchSession({ institution, name, onLogout }: {
+  institution?: string; name: string; onLogout(): void;
+}) {
+  return <div className="citizen-platform-header-actions">
+    <span style={{
+      color: '#fff', display: 'inline-flex', alignItems: 'center', gap: 8,
+      fontSize: 14, fontWeight: 500, padding: '6px 16px', borderRadius: 8,
+      background: 'rgba(255,255,255,0.12)', border: '1px solid rgba(255,255,255,0.15)',
+    }}>
+      {institution && <><span>{institution}</span><span aria-hidden="true">·</span></>}
+      <span>{name}</span>
+    </span>
+    <Button size="small" danger onClick={onLogout} style={{
+      background: 'rgba(255,255,255,0.1)', borderColor: 'rgba(255,255,255,0.25)',
+      color: '#fca5a5', fontWeight: 500, borderRadius: 8,
+    }}>退出</Button>
+  </div>;
+}
+
+export const workspaceContentStyle: React.CSSProperties = {
+  flex: 1, minHeight: 0, minWidth: 0, padding: '16px 24px 24px', overflow: 'auto',
+};
+
+// 个人和机构共用顶层横向导航。 / Share the top-level tab bar between personal and institution workspaces.
+export function WorkspaceTabs<Key extends string>({ label, tabs, active, onChange, children }: {
+  label: string;
+  tabs: readonly { key: Key; title: string }[];
+  active: Key;
+  onChange: (key: Key) => void;
+  children: (key: Key) => React.ReactNode;
+}) {
+  const id = useId();
+  return (
+    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
+      <div role="tablist" aria-label={label} style={{
+        display: 'flex', gap: 6, marginBottom: 20, padding: '8px 12px',
+        background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(12px)',
+        borderRadius: 14, border: '1px solid rgba(255,255,255,0.1)',
+        width: 'fit-content', maxWidth: '100%', flexWrap: 'wrap', flexShrink: 0,
+      }}>
+        {tabs.map((tab, index) => {
+          const selected = active === tab.key;
+          return <button
+            key={tab.key}
+            id={id + '-' + tab.key}
+            type="button"
+            role="tab"
+            aria-selected={selected}
+            aria-controls={id + '-panel-' + tab.key}
+            tabIndex={selected ? 0 : -1}
+            onClick={() => onChange(tab.key)}
+            onKeyDown={event => {
+              let next: number;
+              switch (event.key) {
+                case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
+                case 'ArrowRight': next = (index + 1) % tabs.length; break;
+                case 'Home': next = 0; break;
+                case 'End': next = tabs.length - 1; break;
+                default: return;
+              }
+              event.preventDefault();
+              const target = tabs[next];
+              event.currentTarget.ownerDocument.getElementById(id + '-' + target.key)?.focus();
+              onChange(target.key);
+            }}
+            style={{
+              padding: '8px 20px', borderRadius: 10, border: 'none', cursor: 'pointer',
+              fontSize: 14, fontWeight: 500, transition: 'all 0.2s ease',
+              background: selected ? 'linear-gradient(135deg, #0d9488, #0f766e)' : 'transparent',
+              color: selected ? '#fff' : 'rgba(255,255,255,0.7)',
+              boxShadow: selected ? '0 2px 8px rgba(13,148,136,0.35)' : undefined,
+            }}
+          >{tab.title}</button>;
+        })}
+      </div>
+      {tabs.map(tab => <div key={tab.key} id={id + '-panel-' + tab.key} role="tabpanel"
+        data-workspace-panel style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto' }}
+        aria-labelledby={id + '-' + tab.key} aria-hidden={tab.key !== active} hidden={tab.key !== active}>
+        {children(tab.key)}
+      </div>)}
+    </div>
+  );
+}
 
 export const WorkbenchLayout = createContext<ViewLayout | null>(null);
 

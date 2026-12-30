@@ -1007,7 +1007,7 @@
   "@uiBlockUsers": {
     "description": "拉黑用户"
   },
-  "uiIdentityCidNumber": "Identity CID number: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "@uiIdentityCidNumber": {
     "description": "身份CID号：{arg0}",
     "placeholders": {
@@ -1495,7 +1495,7 @@
   "@uiCurrentStatus": {
     "description": "当前身份"
   },
-  "uiChangeTheAccountBound": "Change the account bound to the identity CID number",
+  "uiChangeTheAccountBound": "Change the account bound to the CID",
   "@uiChangeTheAccountBound": {
     "description": "更换身份CID号绑定的账户"
   },
@@ -1511,7 +1511,7 @@
   "@uiRegister": {
     "description": "注册"
   },
-  "uiUnableToVerifyIdentity": "Unable to verify identity CID number, please try again",
+  "uiUnableToVerifyIdentity": "Unable to verify CID, please try again",
   "@uiUnableToVerifyIdentity": {
     "description": "暂时无法核实身份CID号，请重试"
   },
@@ -1523,7 +1523,7 @@
   "@uiRegisterIdentity": {
     "description": "注册身份"
   },
-  "uiTheIdentityCidNumber": "The identity CID number is the only user account of Citizen App, and the bound wallet is the only login and control credential. Please keep it properly.",
+  "uiTheIdentityCidNumber": "The CID is the only user account of Citizen App, and the bound wallet is the only login and control credential. Please keep it properly.",
   "@uiTheIdentityCidNumber": {
     "description": "身份CID号是公民App的唯一用户账号，所绑定的钱包是唯一登录与控制凭证，请妥善保存。"
   },
@@ -1552,7 +1552,7 @@
   "@uiScanTheQrCode1179": {
     "description": "扫码添加联系人"
   },
-  "uiSearchForNicknameRemarks": "Search for nickname, remarks or identity CID number",
+  "uiSearchForNicknameRemarks": "Search for nickname, remarks or CID",
   "@uiSearchForNicknameRemarks": {
     "description": "搜索昵称、备注或身份CID号"
   },
@@ -2479,7 +2479,7 @@
   "@uiBlacklistIsEmpty": {
     "description": "黑名单为空"
   },
-  "uiSelectTheAccountTo": "Select the account to be bound to this identity CID number",
+  "uiSelectTheAccountTo": "Select the account to be bound to this CID",
   "@uiSelectTheAccountTo": {
     "description": "选择要绑定到该身份CID号的账户"
   },

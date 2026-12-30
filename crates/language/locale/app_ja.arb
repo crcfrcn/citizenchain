@@ -458,7 +458,7 @@
   "uiAdminPersonThreshold": "管理者 {arg0} 人、閾値 {arg1}",
   "uiSelected": "選択済み {arg0}",
   "uiMembers": "メンバー {arg0} / {arg1}",
-  "uiIdentityCidNumber": "識別番号CID：{arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "提案が作成されました (#{arg0} )。ポストの有権者が投票するのを待っています",
   "uiEnterAddressInCc": "CC58 形式のアドレスを入力してください",
   "uiDeleteFailed": "削除に失敗しました: {arg0}",

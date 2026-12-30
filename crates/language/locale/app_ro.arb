@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 oameni, prag {arg1}",
   "uiSelected": "Selectat {arg0}",
   "uiMembers": "Membru {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Număr de identitate CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Propunerea a fost creată (#{arg0}　), așteaptă ca alegătorii postați să voteze",
   "uiEnterAddressInCc": "Introduceți adresa în format CC58",
   "uiDeleteFailed": "Ștergerea nu a reușit: {arg0}",

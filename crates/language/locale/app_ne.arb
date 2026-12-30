@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "व्यवस्थापक {arg0}　 मान्छे, थ्रेसहोल्ड {arg1}",
   "uiSelected": "चयन गरिएको {arg0}",
   "uiMembers": "सदस्य {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "पहिचान नम्बर CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "प्रस्ताव सिर्जना गरिएको छ (#{arg0}　), पोष्ट मतदाताहरू भोट गर्न पर्खँदै",
   "uiEnterAddressInCc": "CC58　 ढाँचा ठेगाना प्रविष्ट गर्नुहोस्",
   "uiDeleteFailed": "मेटाउन असफल भयो: {arg0}",

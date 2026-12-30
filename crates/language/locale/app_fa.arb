@@ -378,7 +378,7 @@
   "uiAdminPersonThreshold": "ادمین {arg0}　 افراد، آستانه {arg1}",
   "uiSelected": "منتخب {arg0}",
   "uiMembers": "عضو {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "شماره شناسنامه CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "پیشنهاد ایجاد شده است (#{arg0}　)، منتظر رأی دهندگان پست برای رأی دادن است.",
   "uiCommentExceedsByteLimit": "یادداشت بیش از 256 بایت است (در حال حاضر {arg0} بایت)",
   "uiEnterAddressInCc": "آدرس فرمت CC58　 را وارد کنید",

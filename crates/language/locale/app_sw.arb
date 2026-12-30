@@ -309,7 +309,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 watu, kizingiti {arg1}",
   "uiSelected": "Imechaguliwa {arg0}",
   "uiMembers": "Mwanachama {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Nambari ya utambulisho CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Pendekezo limeundwa (#{arg0}　), likisubiri wapiga kura wa posta wapige kura.",
   "uiEnterAddressInCc": "Weka anwani ya umbizo la CC58",
   "uiDeleteFailed": "Imeshindwa kufuta: {arg0}",

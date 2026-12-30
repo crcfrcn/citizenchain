@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "நிர்வாகம் {arg0}　 மக்கள், வரம்பு {arg1}",
   "uiSelected": "தேர்ந்தெடுக்கப்பட்டது {arg0}",
   "uiMembers": "உறுப்பினர் {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "அடையாள எண் CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "முன்மொழிவு உருவாக்கப்பட்டது (#{arg0}　), பிந்தைய வாக்காளர்கள் வாக்களிக்க காத்திருக்கிறார்கள்",
   "uiEnterAddressInCc": "CC58　 வடிவ முகவரியை உள்ளிடவும்",
   "uiDeleteFailed": "நீக்குவதில் தோல்வி: {arg0}",

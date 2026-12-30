@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 ľudí, prah {arg1}",
   "uiSelected": "Vybrané {arg0}",
   "uiMembers": "Člen {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Identifikačné číslo CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Návrh bol vytvorený (#{arg0}　) a čaká na hlasovanie od voličov",
   "uiEnterAddressInCc": "Zadajte adresu formátu CC58",
   "uiDeleteFailed": "Odstránenie zlyhalo: {arg0}",

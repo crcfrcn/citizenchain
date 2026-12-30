@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 jendea, atalasea {arg1}",
   "uiSelected": "Hautatua {arg0}",
   "uiMembers": "{arg0}　 / {arg1} kidea",
-  "uiIdentityCidNumber": "Nortasun zenbakia CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Proposamena sortu da (#{arg0}　), boto-emaileek botoa emateko zain",
   "uiEnterAddressInCc": "Sartu CC58　 formatuko helbidea",
   "uiDeleteFailed": "Ezin izan da ezabatu: {arg0}",

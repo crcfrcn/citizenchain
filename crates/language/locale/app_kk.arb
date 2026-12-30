@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 адамдар, шек {arg1}",
   "uiSelected": "Таңдалған {arg0}",
   "uiMembers": "Мүше {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Сәйкестендіру нөмірі CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Ұсыныс жасалды (#{arg0}　), сайлаушылардың дауыс беруін күтуде",
   "uiEnterAddressInCc": "CC58　 пішімінің мекенжайын енгізіңіз",
   "uiDeleteFailed": "Жою сәтсіз аяқталды: {arg0}",

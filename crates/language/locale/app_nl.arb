@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 mensen, drempel {arg1}",
   "uiSelected": "Geselecteerd {arg0}",
   "uiMembers": "Lid {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Identiteitsnummer CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Het voorstel is gemaakt (#{arg0}　), in afwachting van de stemming van de poststemmers",
   "uiEnterAddressInCc": "Voer het formaatadres CC58　 in",
   "uiDeleteFailed": "Verwijderen mislukt: {arg0}",

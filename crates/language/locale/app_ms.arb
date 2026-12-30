@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 orang, ambang {arg1}",
   "uiSelected": "Dipilih {arg0}",
   "uiMembers": "Ahli {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Nombor pengenalan CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Cadangan telah dibuat (#{arg0}　), menunggu pemilih jawatan mengundi",
   "uiEnterAddressInCc": "Masukkan alamat format CC58",
   "uiDeleteFailed": "Pemadaman gagal: {arg0}",

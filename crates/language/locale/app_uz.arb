@@ -381,7 +381,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 odamlar, chegara {arg1}",
   "uiSelected": "Tanlangan {arg0}",
   "uiMembers": "Aʼzo {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Identifikatsiya raqami CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Taklif yaratildi (#{arg0}　), saylovchilarning ovoz berishini kutmoqda",
   "uiEnterAddressInCc": "CC58　 format manzilini kiriting",
   "uiDeleteFailed": "Oʻchirish amalga oshmadi: {arg0}",

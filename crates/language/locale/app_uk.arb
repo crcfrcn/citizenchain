@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "адмін {arg0}　 людей, поріг {arg1}",
   "uiSelected": "Вибрано {arg0}",
   "uiMembers": "Учасник {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Ідентифікаційний номер CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Пропозицію створено (#{arg0}　), очікується голосування учасниками публікації",
   "uiEnterAddressInCc": "Введіть адресу у форматі CC58",
   "uiDeleteFailed": "Не вдалося видалити: {arg0}",

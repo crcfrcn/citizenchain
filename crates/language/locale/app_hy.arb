@@ -380,7 +380,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 մարդ, շեմ {arg1}",
   "uiSelected": "Ընտրված {arg0}",
   "uiMembers": "Անդամ {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Նույնականացման համարը CID　՝ {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Առաջարկը ստեղծվել է (#{arg0}　), սպասում է ընտրողների քվեարկությանը",
   "uiEnterAddressInCc": "Մուտքագրեք CC58　 ձևաչափի հասցեն",
   "uiDeleteFailed": "Չհաջողվեց ջնջել՝ {arg0}",

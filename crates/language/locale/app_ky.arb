@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "админ {arg0}　 адамдар, босого {arg1}",
   "uiSelected": "Тандалган {arg0}",
   "uiMembers": "Мүчө {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Идентификациялык номер CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Сунуш түзүлдү (#{arg0}　), шайлоочулардын добуш берүүсүн күтүүдө",
   "uiEnterAddressInCc": "CC58　 формат дарегин киргизиңиз",
   "uiDeleteFailed": "Жок кылынбай калды: {arg0}",

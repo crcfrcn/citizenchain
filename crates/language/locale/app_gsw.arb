@@ -803,7 +803,7 @@
   "uiDeleteChatHistory": "Chatverlauf lösche",
   "uiAreYouSureYou449": "De Chatverlauf uf däm Grät lösche?",
   "uiBlockUsers": "Benutzer sperre",
-  "uiIdentityCidNumber": "Identitäts-CID: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Nöi",
   "uiPinned": "Aagheftet",
   "uiSearchConversationsContactsAnd": "Chats, Kontäkt und Chatverlauf durchsueche",

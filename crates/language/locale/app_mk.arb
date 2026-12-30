@@ -381,7 +381,7 @@
   "uiAdminPersonThreshold": "админ {arg0}　 луѓе, праг {arg1}",
   "uiSelected": "Избрано {arg0}",
   "uiMembers": "Член {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Идентификациски број CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Предлогот е создаден (#{arg0}　), чекајќи гласачите на постовите да гласаат",
   "uiEnterAddressInCc": "Внесете ја адресата на форматот CC58",
   "uiDeleteFailed": "Бришењето не успеа: {arg0}",

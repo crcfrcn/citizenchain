@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "Slet chathistorik",
   "uiAreYouSureYou449": "Er du sikker på, at du vil slette chathistorikken på denne enhed?",
   "uiBlockUsers": "Bloker brugere",
-  "uiIdentityCidNumber": "Identitet CID nummer: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Ny",
   "uiPinned": "Fastgjort",
   "uiSearchConversationsContactsAnd": "Søg efter samtaler, kontakter og chathistorik",

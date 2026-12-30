@@ -378,7 +378,7 @@
   "uiAdminPersonThreshold": "ადმინისტრატორები {arg0}　 ხალხი, ბარიერი {arg1}",
   "uiSelected": "არჩეული {arg0}",
   "uiMembers": "წევრი {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "პირადობის ნომერი CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "წინადადება შეიქმნა (#{arg0}　), ელოდება პოსტის ამომრჩევლებს ხმის მისაცემად",
   "uiEnterAddressInCc": "შეიყვანეთ CC58　 ფორმატის მისამართი",
   "uiDeleteFailed": "წაშლა ვერ მოხერხდა: {arg0}",

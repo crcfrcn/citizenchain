@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 daoine, tairseach {arg1}",
   "uiSelected": "Roghnaithe {arg0}",
   "uiMembers": "Ball {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Uimhir aitheantais CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Tá togra cruthaithe (#{arg0}　), ag fanacht le vóta a chaitheamh ag postvótálaithe",
   "uiEnterAddressInCc": "Cuir isteach an seoladh formáide CC58",
   "uiDeleteFailed": "Theip ar an scriosadh: {arg0}",

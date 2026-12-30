@@ -6,11 +6,11 @@ import type { FormEvent, ReactNode } from 'react';
 import { Segmented, Typography, Empty, Alert, Button, Card, Checkbox, Descriptions, Form, Input, Select, Layout, Space, Spin, Table } from 'antd';
 import { AssignmentsView, RepresentativeInformation, InstitutionCategoryLabel, getGovernanceState, OwnInstitutionInfoPanel, InstitutionGovernancePolicyContext, RolesView as SharedRolesView, configurationCanSubmit, getOwnInstitution, type InstitutionGovernancePolicy, type RolesViewProps } from '../../../node/frontend/on/orgs';
 import type { AdminAuth, AdminIdentifyResult, CapabilitySet } from '../../../node/frontend/on/auth';
-import { AccountManageSection, InstitutionCitizenPay, InstitutionFundsPanel } from '../../../node/frontend/on/accounts';
-import { moduleEntries, moduleView, resolveModuleLanding, moduleLoadFailure, workspaceEntry, workspaceView, moduleDisplayName, initializeModules, isPublicGovernanceModule, publicGovernanceView } from './modules';
+import { AccountManageSection, InstitutionCitizenPay as SharedCitizenPay, InstitutionFundsPanel } from '../../../node/frontend/on/accounts';
+import { moduleEntries, resolveModuleLanding, moduleLoadFailure, workspaceEntry, workspaceView, moduleDisplayName, initializeModules, loadOnstateView, isPublicGovernanceModule, publicGovernanceView } from './modules';
 import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, passkeySubmitHeaders, checkAdminAuth, confirmNodeBinding, registerPasskey, useAdminLoginSession } from '../../../node/frontend/on/auth';
-import { DirectoryCard, directoryActionStyle, directoryStyles, WORKSPACE_INSET, workspaceLayout } from './cards';
-import { notice, PlatformBrand, WorkbenchLayout, DirectOperationDialogs, OperationModal, OperationAction, RoleSelect, roleOption, type PanelFrame } from '../../../node/frontend/on/controls';
+import { DirectoryCard, directoryActionStyle, directoryStyles, workspaceLayout } from './cards';
+import ErrorBoundary, { notice, WorkbenchHeader, WorkbenchSession, workspaceContentStyle, WorkbenchLayout, DirectOperationDialogs, OperationModal, OperationAction, RoleSelect, roleOption, type PanelFrame } from '../../../node/frontend/on/controls';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
 import { tryEncodeCc58 } from '../../../node/frontend/on/codes';
 import { adminHeaders, adminRequest, request } from '../../../node/frontend/on/http';
@@ -316,67 +316,6 @@ const TypographyTitle: React.FC<{ children: React.ReactNode }> = ({ children }) 
     {children}
   </div>
 );
-
-// 个人和机构共用顶层横向导航。 / Share the top-level tab bar between personal and institution workspaces.
-export function WorkspaceTabs<Key extends string>({ label, tabs, active, onChange, children }: {
-  label: string;
-  tabs: readonly { key: Key; title: string }[];
-  active: Key;
-  onChange: (key: Key) => void;
-  children: (key: Key) => ReactNode;
-}) {
-  const id = useId();
-  return (
-    <div style={{ height: '100%', display: 'flex', flexDirection: 'column', minHeight: 0 }}>
-      <div role="tablist" aria-label={label} style={{
-        display: 'flex', gap: 6, marginBottom: 20, padding: '8px 12px',
-        background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(12px)',
-        borderRadius: 14, border: '1px solid rgba(255,255,255,0.1)',
-        width: 'fit-content', flexWrap: 'wrap', flexShrink: 0,
-      }}>
-        {tabs.map((tab, index) => {
-          const selected = active === tab.key;
-          return <button
-            key={tab.key}
-            id={id + '-' + tab.key}
-            type="button"
-            role="tab"
-            aria-selected={selected}
-            aria-controls={id + '-panel-' + tab.key}
-            tabIndex={selected ? 0 : -1}
-            onClick={() => onChange(tab.key)}
-            onKeyDown={event => {
-              let next: number;
-              switch (event.key) {
-                case 'ArrowLeft': next = (index + tabs.length - 1) % tabs.length; break;
-                case 'ArrowRight': next = (index + 1) % tabs.length; break;
-                case 'Home': next = 0; break;
-                case 'End': next = tabs.length - 1; break;
-                default: return;
-              }
-              event.preventDefault();
-              const target = tabs[next];
-              event.currentTarget.ownerDocument.getElementById(id + '-' + target.key)?.focus();
-              onChange(target.key);
-            }}
-            style={{
-              padding: '8px 20px', borderRadius: 10, border: 'none', cursor: 'pointer',
-              fontSize: 14, fontWeight: 500, transition: 'all 0.2s ease',
-              background: selected ? 'linear-gradient(135deg, #0d9488, #0f766e)' : 'transparent',
-              color: selected ? '#fff' : 'rgba(255,255,255,0.7)',
-              boxShadow: selected ? '0 2px 8px rgba(13,148,136,0.35)' : undefined,
-            }}
-          >{tab.title}</button>;
-        })}
-      </div>
-      {tabs.map(tab => <div key={tab.key} id={id + '-panel-' + tab.key} role="tabpanel"
-        data-workspace-panel style={{ flex: 1, minHeight: 0, minWidth: 0, overflow: 'auto' }}
-        aria-labelledby={id + '-' + tab.key} aria-hidden={tab.key !== active} hidden={tab.key !== active}>
-        {children(tab.key)}
-      </div>)}
-    </div>
-  );
-}
 
 // 治理工作台共用导航合同；各独立模块负责装配自己的页签和业务操作。
 export const institutionGovernanceTabs = [
@@ -827,14 +766,56 @@ export function useGovernancePublicRead<T>(base: string, query: string | null, r
   return undefined;
 }
 
-/** 公民付可用时交给独立模块；不可用时只读本机构的既有账户。 */
-export function GovernanceCitizenPay({ auth }: { auth: AdminAuth }) {
-  try {
-    moduleView('citizenpay', 'CitizenPayPanel');
-  } catch {
-    return <CitizenPayUnavailable key={auth.institutionCidNumber + ':' + auth.accessToken} auth={auth} />;
+function ModuleSlot<Props extends object>({ id, name, children, initial, pending, fallback }: {
+  id: string; name: string; children: (View: React.ComponentType<Props>) => ReactNode;
+  initial?: React.ComponentType<Props>;
+  pending?: ReactNode; fallback?: (retry: () => void, detail?: string) => ReactNode;
+}) {
+  const [attempt, setAttempt] = useState(0);
+  const [result, setResult] = useState<{ key: string; View?: React.ComponentType<Props>; error?: string }>();
+  const key = `${id}:${name}:${attempt}`;
+  useEffect(() => {
+    if (initial && attempt === 0) return;
+    let live = true;
+    void loadOnstateView<Props>(id, name, attempt > 0).then(View => {
+      if (live) setResult({ key, View });
+    }).catch(error => {
+      if (live) setResult({ key, error: error instanceof Error ? error.message : '模块装载失败' });
+    });
+    return () => { live = false; };
+  }, [id, name, attempt, key, initial]);
+  const retry = () => setAttempt(value => value + 1);
+  const failure = (detail?: string) => fallback ? fallback(retry, detail) : <Alert type="error" showIcon
+    message="所选模块未加载或已不可用" description={detail}
+    action={<Button onClick={retry}>重试加载</Button>} />;
+  const View = (attempt === 0 ? initial : undefined) ?? (result?.key === key ? result.View : undefined);
+  if (View) return <ErrorBoundary key={key} fallback={failure()}>{children(View)}</ErrorBoundary>;
+  if (result?.key !== key) return pending === undefined ? <Spin /> : pending;
+  return failure(result.error);
+}
+
+/** 模块工作台按需加载公民付，保留已有的账户只读展示。 */
+export function InstitutionCitizenPay(props: React.ComponentProps<typeof SharedCitizenPay>) {
+  const { auth, cidNumber = auth.institutionCidNumber, transfer, openTransfer } = props;
+  if (cidNumber !== auth.institutionCidNumber || (transfer && !auth.roleCodes.includes('ACCOUNT_ADMINISTRATOR'))) {
+    return <SharedCitizenPay {...props} />;
   }
-  return <InstitutionCitizenPay auth={auth} frame={DirectoryCard} />;
+  return <ModuleSlot id="citizenpay" name="CitizenPayPanel" pending={transfer ? null : <Spin />}
+    fallback={(retry, detail) => transfer && !openTransfer ? null : <>
+      {detail ? <SharedCitizenPay {...props} /> : <Alert type="error" message="公民付暂不可用" />}
+      <Button size="small" onClick={retry}>重试加载</Button>
+    </>}>
+    {() => <SharedCitizenPay {...props} />}
+  </ModuleSlot>;
+}
+
+export function GovernanceCitizenPay({ auth }: { auth: AdminAuth }) {
+  return <ModuleSlot id="citizenpay" name="CitizenPayPanel" fallback={retry => <>
+    <CitizenPayUnavailable key={auth.institutionCidNumber + ':' + auth.accessToken} auth={auth} />
+    <Button size="small" onClick={retry}>重试加载</Button>
+  </>}>
+    {() => <SharedCitizenPay auth={auth} frame={DirectoryCard} />}
+  </ModuleSlot>;
 }
 
 function CitizenPayUnavailable({ auth }: { auth: AdminAuth }) {
@@ -1049,10 +1030,12 @@ export type GenericWorkspaceProps = {
 
 function GenericOperations({ auth, requestedModule }: GenericWorkspaceProps) {
   // 通用账户及岗位入口保留；内嵌业务页由实际模块声明提供，不编入模块名单。 / General accounts and post entrances are retained; the embedded business page is provided by the actual module declaration and is not included in the module list.
-  const pages = moduleEntries(auth).filter(asset => resolveModuleLanding(auth, asset.id) === 'embedded').map(asset => {
-    const View = moduleView<{ auth: AdminAuth }>(asset.id, asset.exports[0]);
-    return { key: `module:${asset.id}`, label: asset.id, content: <View auth={auth} /> };
-  });
+  const pages = moduleEntries(auth).filter(asset => resolveModuleLanding(auth, asset.id) === 'embedded').map(asset => ({
+    key: `module:${asset.id}`, label: asset.id,
+    content: <ModuleSlot<{ auth: AdminAuth }> id={asset.id} name={asset.exports[0]}>
+      {View => <View auth={auth} />}
+    </ModuleSlot>,
+  }));
   return <InstitutionDetailNavLayout initialActiveKey={requestedModule ? `module:${requestedModule}` : 'accounts'} items={[
     {key:'accounts',label:'账户管理',content:<AccountManageSection auth={auth} title="账户管理"/>},
     {key:'citizenpay',label:'公民付',content:<InstitutionCitizenPay auth={auth}/>},
@@ -1154,6 +1137,12 @@ export function WorkspaceRouter({
   onModuleChange,
 }: WorkspaceRouterProps) {
   const [selectedModule, setSelectedModule] = useState(requestedModule ?? null);
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = () => {
+    setRefreshing(true);
+    void initializeModules(selectedModule ? [selectedModule] : [], true)
+      .catch(() => undefined).finally(() => setRefreshing(false));
+  };
   useEffect(() => {
     setSelectedModule(requestedModule ?? null);
   }, [requestedModule, auth.accessToken, auth.institutionCidNumber]);
@@ -1186,7 +1175,7 @@ export function WorkspaceRouter({
       case 'unavailable':
         return <>{selector}<Alert type="error" showIcon message="所选模块未加载或已不可用"
           description={moduleLoadFailure(selectedModule)}
-          action={<Button onClick={() => window.location.reload()}>重试加载</Button>} /></>;
+          action={<Button loading={refreshing} onClick={refresh}>重试加载</Button>} /></>;
       case 'forbidden':
         return <>{selector}<Alert type="error" showIcon message="当前登录身份无权访问所选模块" /></>;
       case 'embedded':
@@ -1197,19 +1186,20 @@ export function WorkspaceRouter({
   }
 
   const authWithWorkspace = auth;
+  const entry = workspaceEntry(auth, selectedModule ?? undefined);
+  const viewName = entry?.workspace ?? entry?.exports?.[0];
   const RegisteredWorkspace = workspaceView<WorkspaceRouterProps>(authWithWorkspace, selectedModule ?? undefined);
-  if (RegisteredWorkspace) {
-    return (
-      <>{selector}<RegisteredWorkspace
-        key={workspaceKey}
-        auth={authWithWorkspace}
-        capabilities={capabilities}
-      /></>
-    );
+  if (RegisteredWorkspace || (entry && viewName)) {
+    return <>{selector}<ModuleSlot<WorkspaceRouterProps> key={workspaceKey}
+      id={entry?.id ?? selectedModule ?? auth.workspace.workspace_kind} name={viewName ?? 'Workspace'}
+      initial={RegisteredWorkspace ?? undefined}>
+      {View => <View auth={authWithWorkspace} capabilities={capabilities} />}
+    </ModuleSlot></>;
   }
   // 原专属工作台缺失时继续拒绝加载，不能静默改为别的机构页面。 / If the original exclusive workbench is missing, it will continue to refuse to load, and it cannot be silently changed to another institutional page.
   if (['registry', 'judicial', 'private'].includes(auth.workspace.workspace_kind)) {
-    throw new Error('所需模块未装载');
+    return <>{selector}<Alert type="error" showIcon message="所需模块未装载"
+      action={<Button loading={refreshing} onClick={refresh}>重试加载</Button>} /></>;
   }
   return <>{selector}<GenericWorkspace key={workspaceKey} auth={authWithWorkspace} /></>;
 }
@@ -1228,7 +1218,7 @@ function PasskeySetup() {
 // 装配管理员认证、页面布局和当前机构工作台。 / Assembly administrator certification, page layout and current institutional workbench.
 
 
-const { Header, Content } = Layout;
+const { Content } = Layout;
 
 type SessionHeader = {
   token: string;
@@ -1250,16 +1240,20 @@ function AppInner() {
   }, [token]);
   const requestedModule = new URLSearchParams(window.location.search).get('module');
   const [bootstrapping, setBootstrapping] = useState(true);
+  const [catalogReady, setCatalogReady] = useState(false);
 
   useEffect(() => {
-  }, [auth?.accountId, auth?.institutionCode]);
+    let current = true;
+    void initializeModules([]).catch(() => undefined).finally(() => {
+      if (current) setCatalogReady(true);
+    });
+    return () => { current = false; };
+  }, []);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     const bootstrap = async () => {
-      // 复用原启动等待状态；资源失败由原错误边界处理，不改变登录凭证。 / Reuse the original startup waiting state; resource failure is handled by the original error boundary, and the login credentials are not changed.
-      await initializeModules().catch(() => undefined);
       if (signal.aborted) return;
       if (sessionRef.current.auth !== auth) {
         setBootstrapping(false);
@@ -1352,60 +1346,15 @@ function AppInner() {
   };
 
   // 同源标签可复用其他机构会话。目标不符时重新扫码，不把旧身份带入目标工作台。
-  const wrongModule = !!auth && !!requestedModule && !bootstrapping
+  const wrongModule = !!auth && !!requestedModule && !bootstrapping && catalogReady
     && resolveModuleLanding(auth, requestedModule) === 'forbidden';
   const headerModule = activeModule && activeModule.token === token && !wrongModule ? activeModule.id : requestedModule;
   const institutionLogin = <LoginView<AdminIdentifyResult> requestedModule={requestedModule} request={request}
     onAdminLogin={acceptLogin} confirmBinding={confirmNodeBinding}
     report={notice} renderCandidateCid={cid => <IdentityCidText value={cid} />} />;
-  const commands = <>
-        {auth && (
-          <div className="citizen-platform-header-actions">
-            <Typography.Text
-              style={{
-                color: '#ffffff',
-                fontSize: 14,
-                fontWeight: 500,
-                background: 'rgba(255,255,255,0.12)',
-                padding: '6px 16px',
-                borderRadius: 8,
-                border: '1px solid rgba(255,255,255,0.15)',
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 8,
-              }}
-            >
-              {headerShortName && (
-                <>
-                  <span>{headerShortName}</span>
-                  <span style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', lineHeight: 1 }}>
-                    ·
-                  </span>
-                </>
-              )}
-              <span>
-                {headerName}
-              </span>
-            </Typography.Text>
-            <Button
-              size="small"
-              danger
-              onClick={onLogout}
-              style={{
-                background: 'rgba(255,255,255,0.1)',
-                borderColor: 'rgba(255,255,255,0.25)',
-                color: '#fca5a5',
-                fontWeight: 500,
-                borderRadius: 8,
-              }}
-            >
-              退出
-            </Button>
-          </div>
-        )}
-  </>;
+  const commands = auth && <WorkbenchSession institution={headerShortName} name={headerName} onLogout={onLogout} />;
   return <AppFrame fullHeight={!!auth} header={commands} moduleId={headerModule}>
-      {bootstrapping ? (
+      {auth && (bootstrapping || !catalogReady) ? (
         <Content
           style={{
             position: 'relative',
@@ -1421,7 +1370,7 @@ function AppInner() {
       ) : !auth || wrongModule ? (
         <LoginPage>{institutionLogin}</LoginPage>
       ) : (
-        <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px ${WORKSPACE_INSET}px`, minHeight: 0, overflow: 'auto' }}>
+        <Content style={{ position: 'relative', zIndex: 1, ...workspaceContentStyle }}>
           <WorkbenchLayout.Provider value={workspaceLayout}>
             <WorkspaceRouter requestedModule={requestedModule} auth={auth} capabilities={capabilities} onModuleChange={onModuleChange} />
           </WorkbenchLayout.Provider>
@@ -1443,49 +1392,33 @@ function AppFrame({ fullHeight, header, moduleId, children }: { fullHeight?: boo
       }}
     >
       <style>{directoryStyles}</style>
-      <Header
-        style={{
-          position: 'relative',
-          zIndex: 1,
-          background: 'linear-gradient(135deg, rgba(13,148,136,0.7) 0%, rgba(15,118,110,0.8) 100%)',
-          backdropFilter: 'blur(12px)',
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          paddingInline: "clamp(12px, 4vw, 32px)",
-          gap: 12,
-          lineHeight: 1.2,
-          height: 72,
-          flexShrink: 0,
-          borderBottom: '1px solid rgba(255,255,255,0.15)',
-          boxShadow: '0 2px 16px rgba(0,0,0,0.12)',
-        }}
-      >
-        <PlatformBrand platform="链上中国平台" moduleName={moduleDisplayName(moduleId)} />
+      <WorkbenchHeader platform="链上中国平台" moduleName={moduleDisplayName(moduleId)}>
         {header}
-      </Header>
+      </WorkbenchHeader>
       {children}
     </Layout>
   );
 }
 
 function PublicGovernanceLanding({ module }: { module: string }) {
-  const [ready, setReady] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const [ready, setReady] = useState<{ module: string; attempt: number }>();
   useEffect(() => {
     const controller = new AbortController();
-    void initializeModules().catch(() => undefined).finally(() => {
-      if (!controller.signal.aborted) setReady(true);
+    void initializeModules([module], attempt > 0).catch(() => undefined).finally(() => {
+      if (!controller.signal.aborted) setReady({ module, attempt });
     });
     return () => controller.abort();
-  }, []);
-  const PublicWorkspace = ready ? publicGovernanceView(module) : null;
+  }, [module, attempt]);
+  const loaded = ready?.module === module && ready.attempt === attempt;
+  const PublicWorkspace = loaded ? publicGovernanceView(module) : null;
+  const unavailable = <Alert type="error" showIcon message="公开工作台模块未加载或需要更新"
+    description={moduleLoadFailure(module)} action={<Button onClick={() => setAttempt(value => value + 1)}>重试加载</Button>} />;
   return <AppFrame fullHeight moduleId={module}>
-    <Content style={{ position: 'relative', zIndex: 1, padding: `16px ${WORKSPACE_INSET}px`, overflow: 'auto' }}>
+    <Content style={{ position: 'relative', zIndex: 1, ...workspaceContentStyle }}>
       <WorkbenchLayout.Provider value={workspaceLayout}>
-        {PublicWorkspace ? <PublicWorkspace /> : ready
-          ? <Alert type="error" showIcon message="公开工作台模块未加载或需要更新"
-            description={moduleLoadFailure(module)} action={<Button onClick={() => window.location.reload()}>重试加载</Button>} />
-          : <Spin />}
+        {PublicWorkspace ? <ErrorBoundary key={attempt} fallback={unavailable}><PublicWorkspace /></ErrorBoundary>
+          : loaded ? unavailable : <Spin />}
       </WorkbenchLayout.Provider>
     </Content>
   </AppFrame>;

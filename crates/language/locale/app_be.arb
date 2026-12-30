@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "Выдаліць гісторыю чата",
   "uiAreYouSureYou449": "Вы ўпэўнены, што хочаце выдаліць гісторыю чата на гэтай прыладзе?",
   "uiBlockUsers": "Блакіраваць карыстальнікаў",
-  "uiIdentityCidNumber": "Ідэнтыфікацыйны нумар CID: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Новы",
   "uiPinned": "Замацаваны",
   "uiSearchConversationsContactsAnd": "Пошук размоў, кантактаў і гісторыі чатаў",

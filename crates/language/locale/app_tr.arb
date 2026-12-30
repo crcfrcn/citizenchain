@@ -384,7 +384,7 @@
   "uiAdminPersonThreshold": "yönetici {arg0}　 kişi, eşik {arg1}",
   "uiSelected": "Seçildi {arg0}",
   "uiMembers": "Üye {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Kimlik numarası CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Teklif oluşturuldu (#{arg0}　), seçmenlerin oy vermesi bekleniyor",
   "uiEnterAddressInCc": "CC58　 biçimindeki adresi girin",
   "uiDeleteFailed": "Silme başarısız oldu: {arg0}",

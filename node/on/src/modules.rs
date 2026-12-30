@@ -622,8 +622,8 @@ impl ModuleCatalog {
             |modules| modules.keys().cloned().collect(),
         )
     }
-    pub(crate) fn frontend_directory(&self, id: &str) -> Option<PathBuf> {
-        self.remote(id).map(|module| module.frontend.directory.clone())
+    pub(crate) fn frontend(&self, id: &str) -> Option<Frontend> {
+        self.remote(id).map(|module| module.frontend.clone())
     }
     pub fn available(&self, id: &str) -> bool {
         self.remote(id).is_some()

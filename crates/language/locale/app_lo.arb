@@ -381,7 +381,7 @@
   "uiAdminPersonThreshold": "admin {arg0} ຄົນ, ເກນ {arg1}",
   "uiSelected": "ເລືອກ {arg0}",
   "uiMembers": "ສະມາຊິກ {arg0} / {arg1}",
-  "uiIdentityCidNumber": "ໝາຍເລກປະຈຳຕົວ CID: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "ການສະເໜີໄດ້ຖືກສ້າງແລ້ວ (#{arg0}) ລໍຖ້າຜູ້ລົງຄະແນນສຽງລົງຄະແນນສຽງ",
   "uiEnterAddressInCc": "ໃສ່ທີ່ຢູ່ຮູບແບບ CC58",
   "uiDeleteFailed": "ການລຶບລົ້ມເຫລວ: {arg0}",

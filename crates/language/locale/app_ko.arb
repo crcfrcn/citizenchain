@@ -385,7 +385,7 @@
   "uiAdminPersonThreshold": "관리자 {arg0}　 명, 임계값 {arg1}",
   "uiSelected": "선택됨 {arg0}",
   "uiMembers": "회원 {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "식별번호 CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "제안서가 생성되었습니다(#{arg0}　). 게시물 유권자의 투표를 기다리고 있습니다.",
   "uiEnterAddressInCc": "CC58　 형식의 주소를 입력하세요.",
   "uiDeleteFailed": "삭제 실패: {arg0}",

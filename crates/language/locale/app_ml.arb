@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "അഡ്മിൻ {arg0}　 ആളുകൾ, പരിധി {arg1}",
   "uiSelected": "{arg0} തിരഞ്ഞെടുത്തു",
   "uiMembers": "അംഗം {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "ഐഡൻ്റിറ്റി നമ്പർ CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "നിർദ്ദേശം സൃഷ്ടിച്ചു (#{arg0}　), പോസ്റ്റ് വോട്ടർമാർ വോട്ടുചെയ്യുന്നതിനായി കാത്തിരിക്കുന്നു",
   "uiEnterAddressInCc": "CC58　 ഫോർമാറ്റ് വിലാസം നൽകുക",
   "uiDeleteFailed": "ഇല്ലാതാക്കൽ പരാജയപ്പെട്ടു: {arg0}",

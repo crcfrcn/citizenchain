@@ -383,7 +383,7 @@
   "uiAdminPersonThreshold": "དོ་དམ་པ། {arg0}　 མི་རིགས།, ཐེམ་ཚད། {arg1}",
   "uiSelected": "བདམས་པ་{arg0}",
   "uiMembers": "འཐུས་མི {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "ཐོབ་ཐང་ཨང་གྲངས།CID: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "གྲོས་འཆར་བཟོས་ཟིན། (#{arg0}) འོས་ཤོག་འཕེན་མཁན་གྱིས་འོས་ཤོག་འཕེན་རྒྱུར་སྒུག་ཡོད།",
   "uiEnterAddressInCc": "CC58 རྣམ་གཞག་གི་ཁ་བྱང་བླུགས།",
   "uiDeleteFailed": "བསུབས་མ་ཐུབ། {arg0}",

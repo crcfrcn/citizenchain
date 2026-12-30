@@ -505,15 +505,33 @@ pub fn assemble_routes(state: AppState, extra: Vec<modules::model::ModuleRoute>)
             let module = id.clone();
             let service = Router::new().fallback(move |request: axum::extract::Request| {
                 use tower::ServiceExt;
-                let directory = catalog.frontend_directory(&module);
+                let frontend = catalog.frontend(&module);
                 async move {
-                    let Some(directory) = directory else { return StatusCode::NOT_FOUND.into_response(); };
-                    match tower_http::services::ServeDir::new(directory).oneshot(request).await {
+                    use axum::http::header::CACHE_CONTROL;
+                    let unavailable = |status: StatusCode| (status, [(CACHE_CONTROL, "no-store")]).into_response();
+                    let Some(frontend) = frontend else { return unavailable(StatusCode::NOT_FOUND); };
+                    let revision = match request.uri().path() {
+                        "/module.js" => &frontend.script_hash,
+                        "/module.css" => &frontend.stylesheet_hash,
+                        _ => return unavailable(StatusCode::NOT_FOUND),
+                    };
+                    // 目录和摘要来自同一次模块读取，更新期间旧清单也不会拿到新版本的资源。
+                    if request.uri().query().and_then(|query| query.strip_prefix("v=")) != Some(revision.as_str()) {
+                        return unavailable(StatusCode::CONFLICT);
+                    }
+                    let mut response = match tower_http::services::ServeDir::new(frontend.directory).oneshot(request).await {
                         Ok(response) => response.into_response(),
                         Err(never) => match never {},
-                    }
+                    };
+                    let policy = if response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED {
+                        "public, max-age=31536000, immutable"
+                    } else {
+                        "no-store"
+                    };
+                    response.headers_mut().insert(CACHE_CONTROL, axum::http::HeaderValue::from_static(policy));
+                    response
                 }
-            }).layer(middleware::from_fn(crate::security_http::static_cache_headers));
+            });
             router = router.nest_service(&format!("/modules/{id}"), service);
         }
         router = router
@@ -525,7 +543,7 @@ pub fn assemble_routes(state: AppState, extra: Vec<modules::model::ModuleRoute>)
             .layer(build_cors_layer());
         // 宿主显式交付发布目录。公共库不查找任一产品的源码或开发构建目录。
         let frontend = match std::env::var_os("ONSTATE_FRONTEND_DIST").map(std::path::PathBuf::from) {
-            Some(path) if path.is_absolute() => Router::new().fallback_service(
+            Some(path) if path.is_absolute() => Router::new().nest_service("/assets", tower_http::services::ServeDir::new(path.join("assets"))).fallback_service(
                 tower_http::services::ServeDir::new(&path)
                     .not_found_service(tower_http::services::ServeFile::new(path.join("index.html"))),
             ),

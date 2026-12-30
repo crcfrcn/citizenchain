@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 abantu, i-threshold {arg1}",
   "uiSelected": "Kukhethwe {arg0}",
   "uiMembers": "Ilungu {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Inombolo kamazisi CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Isiphakamiso senziwe (#{arg0}　), silinde abavoti beposi ukuthi bavote",
   "uiEnterAddressInCc": "Faka ikheli lefomethi ethi CC58",
   "uiDeleteFailed": "Ukususa kuhlulekile: {arg0}",

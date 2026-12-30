@@ -12,9 +12,9 @@ import * as ant_design_icons from '@ant-design/icons';
 import { loadModuleView, request as payRequest } from '../../../node/frontend/on/http';
 import { passkeySubmitHeaders, type AdminAuth } from '../../../node/frontend/on/auth';
 import { decodeCc58, encodeCc58 } from '../../../node/frontend/on/codes';
-import { useChainSign, SigningQr } from '../../../node/frontend/on/signing';
+import { useChainSign, SigningQr, WalletAddressInput } from '../../../node/frontend/on/signing';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize, directoryStyles, workspaceLayout } from './cards';
-import { WorkbenchLayout } from '../../../node/frontend/on/controls';
+import { AmountInput, OperationAction, OperationModal, RoleSelect, roleOption, WorkbenchLayout } from '../../../node/frontend/on/controls';
 import { StaffManagement, type StaffLabels } from './staff';
 
 declare const __ONAPP_PRIVATE__: boolean;
@@ -26,7 +26,8 @@ if (__ONAPP_PRIVATE__ || __ONAPP_PERSONAL__) {
   globalThis.OnStatePlatform = Object.freeze({
     react, react_jsx_runtime, antd, ant_design_icons, request: payRequest, passkeySubmitHeaders,
     decodeCc58, encodeCc58, useChainSign, SigningQr, DirectoryCard, DirectoryPager, DirectorySearch,
-    directoryListStyle, useDirectoryCursor, useDirectorySize,
+    directoryListStyle, useDirectoryCursor, useDirectorySize, AmountInput, OperationAction, OperationModal,
+    RoleSelect, roleOption, WalletAddressInput,
   });
 }
 

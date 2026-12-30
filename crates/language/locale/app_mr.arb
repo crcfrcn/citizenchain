@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "प्रशासक {arg0}　 लोक, थ्रेशोल्ड {arg1}",
   "uiSelected": "निवडले {arg0}",
   "uiMembers": "सदस्य {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "ओळख क्रमांक CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "प्रस्ताव तयार करण्यात आला आहे (#{arg0}　), पोस्ट मतदारांच्या मतदानाची प्रतीक्षा करत आहे",
   "uiEnterAddressInCc": "CC58　 स्वरूप पत्ता प्रविष्ट करा",
   "uiDeleteFailed": "हटवणे अयशस्वी: {arg0}",

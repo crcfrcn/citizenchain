@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "Smazat historii chatu",
   "uiAreYouSureYou449": "Opravdu chcete smazat historii chatu na tomto zařízení?",
   "uiBlockUsers": "Blokovat uživatele",
-  "uiIdentityCidNumber": "Identifikační číslo CID: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Nové",
   "uiPinned": "Připnuto",
   "uiSearchConversationsContactsAnd": "Prohledávejte konverzace, kontakty a historii chatů",

@@ -140,7 +140,7 @@
   "uiDeleteChatHistory": "Izbrišite istoriju ćaskanja",
   "uiAreYouSureYou449": "Da li ste sigurni da želite da izbrišete istoriju ćaskanja na ovom uređaju?",
   "uiBlockUsers": "Blokirajte korisnike",
-  "uiIdentityCidNumber": "Matični broj CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Novo",
   "uiPinned": "Zakačen",
   "uiSearchConversationsContactsAnd": "Pretražite razgovore, kontakte i istoriju ćaskanja",

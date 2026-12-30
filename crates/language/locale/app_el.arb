@@ -381,7 +381,7 @@
   "uiAdminPersonThreshold": "διαχειριστής {arg0}　 άτομα, όριο {arg1}",
   "uiSelected": "Επιλεγμένο {arg0}",
   "uiMembers": "Μέλος {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Αριθμός Ταυτότητας CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Η πρόταση δημιουργήθηκε (#{arg0}　), σε αναμονή για ψηφοφορία ανάρτησης",
   "uiEnterAddressInCc": "Εισαγάγετε τη διεύθυνση μορφής CC58",
   "uiDeleteFailed": "Η διαγραφή απέτυχε: {arg0}",

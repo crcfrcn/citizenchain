@@ -384,7 +384,7 @@
   "uiAdminPersonThreshold": "amministratore {arg0}　 persone, soglia {arg1}",
   "uiSelected": "Selezionato {arg0}",
   "uiMembers": "Membro {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Numero identificativo CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "La proposta è stata creata (#{arg0}　), in attesa che gli elettori del post votino",
   "uiEnterAddressInCc": "Inserisci l''indirizzo in formato CC58",
   "uiDeleteFailed": "Eliminazione non riuscita: {arg0}",

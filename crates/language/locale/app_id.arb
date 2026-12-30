@@ -384,7 +384,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 orang, ambang batas {arg1}",
   "uiSelected": "Dipilih {arg0}",
   "uiMembers": "Anggota {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Nomor identitas CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Proposal telah dibuat (#{arg0}　), menunggu pemilih pos untuk memilih",
   "uiEnterAddressInCc": "Masukkan alamat format CC58",
   "uiDeleteFailed": "Penghapusan gagal: {arg0}",

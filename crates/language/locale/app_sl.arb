@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 ljudje, prag {arg1}",
   "uiSelected": "Izbrano {arg0}",
   "uiMembers": "Član {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Identifikacijska številka CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Predlog je bil ustvarjen (#{arg0}　), čaka na glasovanje po pošti",
   "uiEnterAddressInCc": "Vnesite naslov v obliki zapisa CC58",
   "uiDeleteFailed": "Brisanje ni uspelo: {arg0}",

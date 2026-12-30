@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "Järjestelmänvalvojat {arg0}　 Ihmiset, Kynnys {arg1}",
   "uiSelected": "Valittu {arg0}",
   "uiMembers": "Jäsen {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Henkilönumero CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Ehdotus on luotu (#{arg0}　), odottaa postiäänestajien äänestämistä",
   "uiEnterAddressInCc": "Syötä CC58　-muotoinen osoite",
   "uiDeleteFailed": "Poistaminen epäonnistui: {arg0}",

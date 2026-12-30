@@ -394,16 +394,10 @@ pub(super) async fn submit(State(app): State<App>, headers: HeaderMap,
         return Ok(reply(read_status(&app, flow, &draft.id).await?));
     }
     if let Err(error) = chain_submit::submit_approved_bytes(&bytes, &hash).await {
-        if error.pool_rejected() {
-            let reason = error.to_string();
-            let message = if reason.contains("Inability to pay some fees") {
-                "主账户余额不足以支付手续费"
-            } else if reason.contains("Stale") || reason.contains("Future") {
-                "主账户交易序号已变化，请重新签名"
-            } else if reason.contains("Bad proof") || reason.contains("BadProof") {
-                "主账户签名无效"
-            } else { "节点拒绝注册交易（1010）" };
-            let receipt = Receipt::Failed { message: message.into() };
+        let failure = error.pool_rejection().map(|(code, reason)| registration_rejection(code, reason))
+            .or_else(|| error.submitted_tx_hash().is_none().then(|| error.to_string()));
+        if let Some(message) = failure {
+            let receipt = Receipt::Failed { message };
             db.update_personal_registration(&draft.id, flow, &hash, &json!({"result":receipt})).map_err(record_error)?;
             return Ok(reply(receipt));
         }
@@ -457,6 +451,46 @@ async fn read_status(app: &App, flow: &str, id: &str) -> Http<Receipt> {
     Ok(receipt)
 }
 
+fn registration_rejection(code: i32, reason: &str) -> String {
+    let message = match (code, reason) {
+        (-32601, _) => "节点未开放注册交易提交接口",
+        (-32602, _) => "注册交易提交参数无效",
+        (1001, _) => "注册交易格式无效",
+        (1002, _) => "节点无法校验注册交易",
+        (1010, "Inability to pay some fees (e.g. account balance too low)") => "主钱包余额不足以支付手续费",
+        (1010, "Transaction is outdated") => "主账户交易序号已过期，请重新签名",
+        (1010, "Transaction will be valid in the future") | (1021, _) => "主账户交易序号超前，请重新签名",
+        (1010, "Transaction has a bad signature") => "主账户签名无效",
+        (1010, "Invalid signing address") => "主账户签名地址无效",
+        (1010, "Transaction has an ancient birth block") => "注册交易已过期，请重新签名",
+        (1010, "Transaction call is not expected") => "当前链上状态不允许注册",
+        (1010, "Transaction would exhaust the block limits") => "注册交易超过区块资源限制",
+        (1010, "The implicit data was unable to be calculated") => "节点无法计算交易签名上下文",
+        (1010, "The transaction extension did not authorize any origin") => "主账户未通过交易授权校验",
+        (1010, "A call was labelled as mandatory, but resulted in an Error.") => "注册交易的强制调用执行失败",
+        (1010, "Transaction dispatch is mandatory; transactions must not be validated.") => "节点拒绝校验强制调用",
+        (1011, _) => "节点无法判定注册交易是否有效",
+        (1012, _) => "注册交易被节点暂时禁止",
+        (1014, _) => "注册交易优先级过低",
+        (1015, _) => "注册交易存在循环依赖",
+        (1016, _) => "节点交易池已满",
+        (1018, _) => "当前节点无法接收此注册交易",
+        (1019, _) => "注册交易缺少交易标识",
+        (1020, _) => "节点无法找到用于校验的区块",
+        (1010, _) => {
+            if let Some(number) = reason.strip_prefix("Custom error: ").and_then(|value| value.parse::<u8>().ok()) {
+                if number == runtime::extrinsic::SENDER_BALANCE_ZERO {
+                    return "主钱包原生币余额为 0".into();
+                }
+                return format!("注册交易校验未通过（错误码 {number}）");
+            }
+            return format!("注册交易校验未通过（RPC {code}）");
+        }
+        _ => return format!("节点拒绝注册交易（RPC {code}）"),
+    };
+    message.into()
+}
+
 fn dispatch_failure(code: &str) -> &str {
     match code {
         "Identity::CidAlreadyOccupied" => "该 CID 已被占用",
@@ -477,6 +511,19 @@ mod registration_tests {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
     use codec::DecodeAll;
     use sp_core::{Pair, sr25519};
+
+    #[test]
+    fn personal_registration_reports_actual_pool_rejection() {
+        for (code, reason, expected) in [
+            (1010, "Custom error: 1", "主钱包原生币余额为 0"),
+            (1010, "Inability to pay some fees (e.g. account balance too low)", "主钱包余额不足以支付手续费"),
+            (1010, "Transaction is outdated", "主账户交易序号已过期，请重新签名"),
+            (1010, "Transaction has a bad signature", "主账户签名无效"),
+            (1010, "Custom error: 11", "注册交易校验未通过（错误码 11）"),
+        ] {
+            assert_eq!(registration_rejection(code, reason), expected);
+        }
+    }
 
     #[test]
     fn personal_registration_encodes_both_wallet_signatures_and_binds_each_receipt() {

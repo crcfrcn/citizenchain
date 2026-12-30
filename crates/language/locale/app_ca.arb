@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "Suprimeix l''historial de xat",
   "uiAreYouSureYou449": "Confirmes que vols suprimir l''historial de xat d''aquest dispositiu?",
   "uiBlockUsers": "Bloquejar usuaris",
-  "uiIdentityCidNumber": "Número d''identitat CID: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Nou",
   "uiPinned": "Fixat",
   "uiSearchConversationsContactsAnd": "Cerca converses, contactes i historial de xat",

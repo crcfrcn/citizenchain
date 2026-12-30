@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "អ្នកគ្រប់គ្រង {arg0} មនុស្ស កម្រិត {arg1}",
   "uiSelected": "បានជ្រើសរើស{arg0}",
   "uiMembers": "សមាជិក {arg0}/{arg1}",
-  "uiIdentityCidNumber": "លេខអត្តសញ្ញាណ CID: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "សំណើត្រូវបានបង្កើត (#{arg0}) រង់ចាំអ្នកបោះឆ្នោតក្រោយបោះឆ្នោត",
   "uiEnterAddressInCc": "បញ្ចូលអាសយដ្ឋានទម្រង់ CC58​",
   "uiDeleteFailed": "ការលុបបានបរាជ័យ៖ {arg0}",

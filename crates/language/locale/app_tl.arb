@@ -140,7 +140,7 @@
   "uiDeleteChatHistory": "Tanggalin ang kasaysayan ng chat",
   "uiAreYouSureYou449": "Sigurado ka bang gusto mong tanggalin ang kasaysayan ng chat sa device na ito?",
   "uiBlockUsers": "I-block ang mga user",
-  "uiIdentityCidNumber": "Numero ng pagkakakilanlan CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "Bago",
   "uiPinned": "Naka-pin",
   "uiSearchConversationsContactsAnd": "Maghanap ng mga pag-uusap, contact at kasaysayan ng chat",

@@ -372,7 +372,7 @@
   "uiAdminPersonThreshold": "ପ୍ରଶାସକ {arg0} ଲୋକ, ଥ୍ରେସହୋଲ୍ଡ {arg1} |",
   "uiSelected": "{arg0} ଚୟନ କରାଯାଇଛି |",
   "uiMembers": "ସଦସ୍ୟ {arg0} / {arg1} |",
-  "uiIdentityCidNumber": "ପରିଚୟ ସଂଖ୍ୟା CID: {arg0} |",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "ପୋଷ୍ଟ ଭୋଟରଙ୍କୁ ଭୋଟ୍ ଦେବାକୁ ଅପେକ୍ଷା କରି ପ୍ରସ୍ତାବ ସୃଷ୍ଟି କରାଯାଇଛି (# {arg0}) |",
   "uiDeleteFailed": "ବିଲୋପ ବିଫଳ: {arg0}",
   "uiText": "ପାଠ୍ୟ {arg0} / {arg1} |",

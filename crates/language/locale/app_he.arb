@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "מנהל מערכת {arg0}　 אנשים, סף {arg1}",
   "uiSelected": "נבחר {arg0}",
   "uiMembers": "חבר {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "מספר זהות CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "ההצעה נוצרה (#{arg0}　), ממתינה למצביעי הפוסט להצביע",
   "uiEnterAddressInCc": "הזן את הכתובת בפורמט CC58",
   "uiDeleteFailed": "המחיקה נכשלה: {arg0}",

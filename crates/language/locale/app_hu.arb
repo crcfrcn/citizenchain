@@ -381,7 +381,7 @@
   "uiAdminPersonThreshold": "Rendszergazdák {arg0}　 Emberek, Küszöb {arg1}",
   "uiSelected": "Kiválasztva {arg0}",
   "uiMembers": "Tag {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Azonosítószám CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "A javaslat elkészült (#{arg0}　), várja a szavazók szavazását",
   "uiEnterAddressInCc": "Adja meg az CC58　 formátumú címet",
   "uiDeleteFailed": "A törlés nem sikerült: {arg0}",

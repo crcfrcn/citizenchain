@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "ನಿರ್ವಾಹಕರು {arg0}　 ಜನರು, ಮಿತಿ {arg1}",
   "uiSelected": "ಆಯ್ಕೆಮಾಡಲಾಗಿದೆ {arg0}",
   "uiMembers": "ಸದಸ್ಯ {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "ಗುರುತಿನ ಸಂಖ್ಯೆ CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "ಪ್ರಸ್ತಾವನೆಯನ್ನು ರಚಿಸಲಾಗಿದೆ (#{arg0}　), ಪೋಸ್ಟ್ ಮತದಾರರು ಮತ ಚಲಾಯಿಸಲು ಕಾಯಲಾಗುತ್ತಿದೆ",
   "uiEnterAddressInCc": "CC58　 ಫಾರ್ಮ್ಯಾಟ್ ವಿಳಾಸವನ್ನು ನಮೂದಿಸಿ",
   "uiDeleteFailed": "ಅಳಿಸುವಿಕೆ ವಿಫಲವಾಗಿದೆ: {arg0}",

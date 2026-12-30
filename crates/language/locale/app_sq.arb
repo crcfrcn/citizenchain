@@ -381,7 +381,7 @@
   "uiAdminPersonThreshold": "admin {arg0}　 njerëz, pragu {arg1}",
   "uiSelected": "Zgjedhur {arg0}",
   "uiMembers": "Anëtar {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Numri i identitetit CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Propozimi është krijuar (#{arg0}　), duke pritur që votuesit e postës të votojnë",
   "uiEnterAddressInCc": "Fut adresën e formatit CC58",
   "uiDeleteFailed": "Fshirja dështoi: {arg0}",

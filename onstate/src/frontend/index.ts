@@ -58,7 +58,7 @@ export { LocalRolesPanel, RolesView, onstateGovernancePolicy } from './workspace
 export * from '../../../node/frontend/on/signing';
 
 export {
-  WorkspaceTabs, institutionGovernanceTabs, GovernanceOperationForm, GovernanceTransactionDialog, GovernanceCitizenPay,
+  institutionGovernanceTabs, GovernanceOperationForm, GovernanceTransactionDialog, GovernanceCitizenPay, InstitutionCitizenPay,
   useGovernancePublicRead, type PublicInstitution, type PublicInstitutionDetail, type PublicInstitutionRoster, type PublicProposal, type GovernanceOperation, type GovernanceTransaction,
   governanceAmount, governanceField, governanceWasm, useGovernanceFlow, useGrandpaApprovals, type GovernanceOptions,
 } from './workspace';

@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "ลบประวัติการแชท",
   "uiAreYouSureYou449": "คุณแน่ใจหรือไม่ว่าต้องการลบประวัติการแชทบนอุปกรณ์นี้",
   "uiBlockUsers": "บล็อกผู้ใช้",
-  "uiIdentityCidNumber": "หมายเลขประจำตัว CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "ใหม่",
   "uiPinned": "ปักหมุดแล้ว",
   "uiSearchConversationsContactsAnd": "ค้นหาการสนทนา ผู้ติดต่อ และประวัติการแชท",

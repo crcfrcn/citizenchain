@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "የውይይት ታሪክን ሰርዝ",
   "uiAreYouSureYou449": "እርግጠኛ ነዎት በዚህ መሳሪያ ላይ ያለውን የውይይት ታሪክ መሰረዝ ይፈልጋሉ?",
   "uiBlockUsers": "ተጠቃሚዎችን አግድ",
-  "uiIdentityCidNumber": "ማንነት CID ቁጥር፡ {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "አዲስ",
   "uiPinned": "ተሰክቷል።",
   "uiSearchConversationsContactsAnd": "ውይይቶችን፣ እውቂያዎችን እና የውይይት ታሪክን ፈልግ",

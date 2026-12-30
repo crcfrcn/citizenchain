@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "চ্যাট ইতিহাস মুছুন",
   "uiAreYouSureYou449": "আপনি কি এই ডিভাইসে চ্যাট ইতিহাস মুছে ফেলার বিষয়ে নিশ্চিত?",
   "uiBlockUsers": "ব্যবহারকারীদের ব্লক করুন",
-  "uiIdentityCidNumber": "পরিচয় CID নম্বর: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "নতুন",
   "uiPinned": "পিন করা হয়েছে",
   "uiSearchConversationsContactsAnd": "কথোপকথন, পরিচিতি এবং চ্যাটের ইতিহাস অনুসন্ধান করুন",

@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "පරිපාලක {arg0}　 පුද්ගලයින්, එළිපත්ත {arg1}",
   "uiSelected": "{arg0} තෝරන ලදී",
   "uiMembers": "සාමාජික {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "හැඳුනුම් අංකය CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "යෝජනාව නිර්මාණය කර ඇත (#{arg0}　), තැපැල් ඡන්ද දායකයින් ඡන්දය දීමට බලා සිටීම",
   "uiEnterAddressInCc": "CC58　 ආකෘති ලිපිනය ඇතුළත් කරන්න",
   "uiDeleteFailed": "මකාදැමීම අසාර්ථක විය: {arg0}",

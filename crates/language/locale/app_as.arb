@@ -142,7 +142,7 @@
   "uiDeleteChatHistory": "আড্ডাৰ ইতিহাস মচি পেলাওক",
   "uiAreYouSureYou449": "আপুনি নিশ্চিত নেকি যে আপুনি এই ডিভাইচত চেট ইতিহাস মচি পেলাব বিচাৰে?",
   "uiBlockUsers": "ব্যৱহাৰকাৰীক ব্লক কৰক",
-  "uiIdentityCidNumber": "পৰিচয় CID নম্বৰ: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiNew": "নতুন",
   "uiPinned": "পিন কৰা হৈছে",
   "uiSearchConversationsContactsAnd": "কথোপকথন, যোগাযোগ আৰু আড্ডাৰ ইতিহাস সন্ধান কৰক",

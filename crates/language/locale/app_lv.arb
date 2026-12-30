@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "Administratori {arg0}　 Cilvēki, slieksnis {arg1}",
   "uiSelected": "Atlasīts {arg0}",
   "uiMembers": "Dalībnieks {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "Identitātes numurs CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "Priekšlikums ir izveidots (#{arg0}　), gaida balsotāju balsošanu.",
   "uiEnterAddressInCc": "Ievadiet CC58　 formāta adresi",
   "uiDeleteFailed": "Dzēšana neizdevās: {arg0}",

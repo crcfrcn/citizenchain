@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "اډمین {arg0}　 خلک، حد {arg1}",
   "uiSelected": "ټاکل شوی {arg0}",
   "uiMembers": "غړی {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "د هویت شمیره CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "پروپوزل جوړ شوی دی (#{arg0}　)، د رایې ورکوونکو پوسټونو ته انتظار کول",
   "uiEnterAddressInCc": "د CC58 　 بڼه پته دننه کړئ",
   "uiDeleteFailed": "ړنګول ناکام شول: {arg0}",

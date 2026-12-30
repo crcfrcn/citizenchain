@@ -382,7 +382,7 @@
   "uiAdminPersonThreshold": "منتظم {arg0}　 لوگ، حد {arg1}",
   "uiSelected": "منتخب کردہ {arg0}",
   "uiMembers": "ممبر {arg0}　 / {arg1}",
-  "uiIdentityCidNumber": "شناختی نمبر CID　: {arg0}",
+  "uiIdentityCidNumber": "CID: {arg0}",
   "uiProposalCreatedWaitingFor": "تجویز بنائی گئی ہے (#{arg0}　)، پوسٹ ووٹرز کے ووٹ ڈالنے کا انتظار",
   "uiEnterAddressInCc": "CC58　 فارمیٹ ایڈریس درج کریں۔",
   "uiDeleteFailed": "حذف کرنا ناکام ہو گیا: {arg0}",
