@@ -197,7 +197,7 @@ export function PlatformBrand({ platform, moduleName }: PlatformBrandProps) {
     <style>{`
       .citizen-platform-brand { display: flex; align-items: center; gap: 16px; min-width: 0; color: #fff; }
       .citizen-platform-flag {
-        display: grid; place-items: center; flex: none; width: 44px; height: 44px;
+        display: grid; place-items: center; flex: none; box-sizing: border-box; width: 44px; height: 44px;
         border-radius: 10px; border: 1px solid rgb(255 255 255 / 25%);
         background: rgb(255 255 255 / 18%); color: #fff; font-size: 22px;
       }
@@ -317,7 +317,7 @@ export function WorkbenchSession({ institution, name, onLogout }: {
 }
 
 export const workspaceContentStyle: React.CSSProperties = {
-  flex: 1, minHeight: 0, minWidth: 0, padding: '16px 24px 24px', overflow: 'auto',
+  flex: 1, minHeight: 0, minWidth: 0, boxSizing: 'border-box', padding: '16px 24px 24px', overflow: 'auto',
 };
 
 // 个人和机构共用顶层横向导航。 / Share the top-level tab bar between personal and institution workspaces.
@@ -335,7 +335,7 @@ export function WorkspaceTabs<Key extends string>({ label, tabs, active, onChang
         display: 'flex', gap: 6, marginBottom: 20, padding: '8px 12px',
         background: 'rgba(255,255,255,0.08)', backdropFilter: 'blur(12px)',
         borderRadius: 14, border: '1px solid rgba(255,255,255,0.1)',
-        width: 'fit-content', maxWidth: '100%', flexWrap: 'wrap', flexShrink: 0,
+        boxSizing: 'border-box', width: 'fit-content', maxWidth: '100%', flexWrap: 'wrap', flexShrink: 0,
       }}>
         {tabs.map((tab, index) => {
           const selected = active === tab.key;
@@ -364,7 +364,7 @@ export function WorkspaceTabs<Key extends string>({ label, tabs, active, onChang
             }}
             style={{
               padding: '8px 20px', borderRadius: 10, border: 'none', cursor: 'pointer',
-              fontSize: 14, fontWeight: 500, transition: 'all 0.2s ease',
+              fontFamily: 'inherit', fontSize: 14, fontWeight: 500, lineHeight: 1.15, transition: 'all 0.2s ease',
               background: selected ? 'linear-gradient(135deg, #0d9488, #0f766e)' : 'transparent',
               color: selected ? '#fff' : 'rgba(255,255,255,0.7)',
               boxShadow: selected ? '0 2px 8px rgba(13,148,136,0.35)' : undefined,

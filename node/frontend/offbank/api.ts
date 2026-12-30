@@ -1,6 +1,6 @@
 // 清算行节点信息、连通性检查和登记管理。
 
-import { invoke } from "../client/tauri";
+import { invoke, sanitizeError } from "../client/tauri";
 import type { VoteSignRequestResult, VoteSubmitResult } from "../client/signing";
 import type { OffbankNodeOnChainInfo, ConnectivityTestReport } from "./types";
 
@@ -12,7 +12,7 @@ export type Registration = {
 };
 export type Approval = {fee:string;draft:Registration; ready:boolean; qr:{requestId:string;requestJson:string}|null; reserve:string};
 export type ExitSnapshot = { balance:string; liability:string; count:string; source:string; main:string; exitFee:string };
-export type Result = { cursor:number; state?:'registered'|'updated'|'closed'|'failed'|'pending' };
+export type Result = { cursor:number; reason?:string; state?:'registered'|'updated'|'closed'|'failed'|'pending' };
 export type HttpsAction = 'start' | 'stop' | 'reload' | 'server' | 'register' | 'keychain' | 'trust' | 'client';
 export type HttpsSettings = {
   cid: string; domain: string; port: number; listen: string; enabled: boolean;
@@ -30,18 +30,8 @@ export type SignedRegistration = {
   signNonce:number;signBlockNumber:number;responseJson:string;
 };
 
-export type OffbankKeyStatus = { current:string|null; pending?:string|null; retiring?:boolean; failure?:string|null; cards:{person:string;wallets:string[]}[] };
-export type OffbankKeyRequest = { requestId:string;requestJson:string };
 export const offbankApi = {
   settingsCid:()=>invoke<string|null>('offbank_settings_cid'),
-  keyStatus:(cid:string)=>invoke<OffbankKeyStatus>('offbank_key_status',{cid}),
-  activateKey:(cid:string,person:string,privateKey:string,password:string)=>
-    invoke<OffbankKeyStatus>('activate_offbank_key',{cid,person,privateKey,password}),
-  prepareKeyChange:(cid:string,author:string,person:string,privateKey:string,password:string)=>
-    invoke<OffbankKeyRequest>('prepare_offbank_key_change',{cid,author,person,privateKey,password}),
-  cancelKeyChange:(requestId:string)=>invoke<void>('cancel_offbank_key_change',{requestId}),
-  confirmKeyChange:(requestId:string,responseJson:string)=>
-    invoke<OffbankKeyStatus>('confirm_offbank_key_change',{requestId,responseJson}),
   findRegistrationCandidates: (wallet:string) =>
     invoke<RegistrationCandidate[]>('find_offbank_registration_candidates',{wallet}),
   quoteRegistration: (amount:string) => invoke<string>('quote_offbank_registration',{amount}),
@@ -189,12 +179,24 @@ export const offbankApi = {
 
 };
 
+export function registrationError(error:unknown): string {
+  const message=sanitizeError(error instanceof Error ? error.message : error).replace(/^登记已拒绝：|^submit_register_offbank task failed:\s*/, '');
+  if(message.includes('Inability to pay some fees'))return '发起人余额不足，无法支付链上交易费';
+  if(message.includes('Transaction is outdated'))return '交易序号已过期，请重新签署';
+  if(message.includes('Transaction has a bad signature'))return '交易签名无效，请重新签署';
+  if(message.includes('Transaction will be valid in the future'))return '交易序号尚未生效，请稍后重试';
+  if(message.includes('Transaction would exhaust the block limits'))return '交易超过区块资源上限';
+  if(message.includes('RPC 返回错误'))return '节点拒绝提交登记交易';
+  if(message.includes('交易待确认，请按原哈希查询'))return '登记最终性尚未确认';
+  return message;
+}
+
 export class OffbankFailure extends Error {}
 // 提交回执只提供原哈希。最终成功必须匹配同一交易的业务事件。
 export async function waitOffbank(hash:string,cursor:number,expected:Result['state'][]) {
   for(let i=0;i<60;i++){
     const result=await offbankApi.result(hash,cursor);
-    if(result.state==='failed')throw new OffbankFailure('交易执行失败');
+    if(result.state==='failed')throw new OffbankFailure(result.reason||'交易执行失败');
     if(result.state!=='pending'){
       if(!result.state||!expected.includes(result.state))throw new Error('最终事件与操作不符');
       return result;

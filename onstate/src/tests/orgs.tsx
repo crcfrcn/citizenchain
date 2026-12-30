@@ -1,7 +1,7 @@
 // 验证机构岗位、任职和代表人治理的载荷、身份及真实DOM交互。 / Verify the load, identity and real DOM interaction of institutional positions, positions and representative governance.
 
 import { describe, expect, it, vi } from 'vitest';
-import { configurationCanSubmit, dateFromDay, dayFromDate, governanceProposers, buildGovernance, representativeChanges, validateAssignments, getGovernanceState, type GovernanceState, type GovernancePermission } from '../../../node/frontend/on/orgs';
+import { configurationCanSubmit, dateFromDay, dayFromDate, governanceProposers, buildGovernance, representativeChanges, validateAssignments, getGovernanceState, type GovernanceState, type GovernancePermission, type GovernanceDraft } from '../../../node/frontend/on/orgs';
 const anchor = 'CN220-CTZN2-198805200-2026', signer = '0x' + '22'.repeat(32);
 const role = { roleCode: 'GOV', roleName: '财务岗位', active: true, fixed: false, assignmentLocked: false, termRequired: false, seats: 2, minAssignments: 0, maxAssignments: 2,
     permissions: [{ moduleTag: 'pri-mgmt', actionCode: 3, operation: 'PROPOSE' as const }],
@@ -126,12 +126,18 @@ describe('独立治理页载荷及身份边界', () => {
 });
 describe('治理独立页面真实DOM交互', () => {
     const browserTest = process.env.ONSTATE_TEST_DOM ? it : it.skip;
+    const representativeDraft: GovernanceDraft = {
+        title: '确认更换法定代表人', changes: {},
+        appointment: { kind: 'representative', personCid: configurationSigners[2].personCid, familyName: '张', givenName: '三' },
+        rows: [{ label: '法定代表人', before: anchor, after: configurationSigners[2].personCid }],
+    };
     async function mount(options: {
         state?: GovernanceState;
         readonly?: boolean;
         failedRead?: boolean;
         delayedPasskey?: boolean;
         view?: 'roles' | 'assignments' | 'representative' | 'funds' | 'generic';
+        appointment?: GovernanceDraft;
         funds?: import('../../../node/frontend/on/accounts').FundsState;
         fundsProposals?: import('../../../node/frontend/on/accounts').FundsProposal[];
         uncertainSubmit?: boolean;
@@ -246,7 +252,7 @@ describe('治理独立页面真实DOM交互', () => {
         const withLayout = (view: import('react').ReactNode) => React.createElement(WorkbenchLayout.Provider,{value:workspaceLayout},view);
         const { RolesView } = await import('../frontend/workspace');
         const { AssignmentsView } = await import('../../../node/frontend/on/orgs');
-        const { RepresentativeView } = await import('../../../node/frontend/on/orgs');
+        const { GovernanceReview, RepresentativeView } = await import('../../../node/frontend/on/orgs');
         const { InstitutionFundsPanel } = await import('../../../node/frontend/on/accounts');
         const { GenericWorkspace } = await import('../frontend/workspace');
         const View = (options.view === 'generic' ? GenericWorkspace : options.view === 'funds' ? InstitutionFundsPanel : options.view === 'assignments' ? AssignmentsView : options.view === 'representative' ? RepresentativeView : RolesView) as import('react').ComponentType<{ auth: typeof auth; cidNumber: string; institution?: never }>;
@@ -263,8 +269,12 @@ describe('治理独立页面真实DOM交互', () => {
             : options.readonly ? { ...auth, institutionCidNumber: 'other' }
             : options.cityCommissioner ? { ...auth, institutionCode: 'CREG', institutionCidNumber: 'NX013-CREGN-937676656-2026', roleCodes: ['CITY_REGISTRY_COMMISSIONER'] }
             : options.commissioner ? { ...auth, institutionCode: 'FRG', institutionCidNumber: 'ZS001-FRG07-249474503-2026', roleCodes: ['FEDERAL_REGISTRY_COMMISSIONER'] }
-            : options.view ? auth : configurationAuth;
-        const view = React.createElement(View, { auth: actor, cidNumber: state.cidNumber, ...representativeProps });
+            : options.view && options.view !== 'representative' ? auth : configurationAuth;
+        const view = options.appointment
+            ? React.createElement(GovernanceReview, { auth: actor as never,
+                state: { registryAppointment: true, ...state, ...options.state }, draft: options.appointment,
+                onClose: () => {}, onSubmitted: () => {} })
+            : React.createElement(View, { auth: actor, cidNumber: state.cidNumber, ...representativeProps });
         const element = options.commissioner || options.cityCommissioner
             ? React.createElement((await import('../../registry/frontend/orgs')).RegistryGovernance, { children: view })
             : React.createElement((await import('../frontend/workspace')).OnstateGovernance, { children: view });
@@ -616,14 +626,9 @@ describe('治理独立页面真实DOM交互', () => {
             expect(c.assertion).not.toHaveBeenCalled();
         } finally { await c.dispose(); }
     }, 15000);
-    browserTest('联邦专员的法代变更走受保护任免签名和最终确认', async () => {
-        const c = await mount({view:'representative', commissioner:true});
+    browserTest('共用任免审阅核对联邦专员的法代签名和最终确认', async () => {
+        const c = await mount({ appointment: representativeDraft, commissioner: true });
         try {
-            await c.click('更换');
-            await c.fill('新法定代表人身份CID号', configurationSigners[2].personCid);
-            await c.fill('法定代表人姓', '张');
-            await c.fill('法定代表人名', '三');
-            await c.click('核对变更');
             await c.click('审阅任免');
             await c.collect(`FEDERAL_REGISTRY_COMMISSIONER · ${anchor}`);
             expect(c.button('签名提交任免').disabled).toBe(true);
@@ -642,13 +647,8 @@ describe('治理独立页面真实DOM交互', () => {
         } finally { await c.dispose(); }
     },15000);
     browserTest('市注册局只有在本局有权时才能办理，并须等两岗签署', async () => {
-        const c = await mount({ view: 'representative', cityCommissioner: true });
+        const c = await mount({ appointment: representativeDraft, cityCommissioner: true });
         try {
-            await c.click('更换');
-            await c.fill('新法定代表人身份CID号', configurationSigners[2].personCid);
-            await c.fill('法定代表人姓', '张');
-            await c.fill('法定代表人名', '三');
-            await c.click('核对变更');
             await c.click('审阅任免');
             await c.collect(`CITY_REGISTRY_COMMISSIONER · ${anchor}`);
             expect(c.button('签名提交任免').disabled).toBe(true);
@@ -662,17 +662,16 @@ describe('治理独立页面真实DOM交互', () => {
             expect(c.submit).toHaveBeenCalledTimes(1);
         } finally { await c.dispose(); }
 
-        const outside = await mount({ view: 'representative', cityCommissioner: true, state: {
+        const outside = await mount({ appointment: representativeDraft, cityCommissioner: true, state: {
             ...state, registryAppointment: false,
         } });
         try {
-            expect(outside.button('更换').disabled).toBe(true);
-            expect(outside.button('解除任职')).toBeUndefined();
+            expect(outside.button('审阅任免').disabled).toBe(true);
             expect(outside.signChain).not.toHaveBeenCalled();
         } finally { await outside.dispose(); }
     }, 15000);
-    browserTest('授权专员可从法代页面办理任免，更换取消不认证', async () => {
-        const c = await mount({ view: 'representative', commissioner: true });
+    browserTest('本机构共用法代组件保留资料，更换取消不认证', async () => {
+        const c = await mount({ view: 'representative' });
         try {
             expect(document.querySelector('[data-identity-cid="'+anchor+'"]')).not.toBeNull();
             expect(c.button('新增岗位')).toBeUndefined();
@@ -781,7 +780,7 @@ describe('治理独立页面真实DOM交互', () => {
         } finally { await c.dispose(); }
     }, 15000);
     browserTest('更换必须指定人员，空输入不转为解除；有效输入进入任免审阅', async () => {
-        const c = await mount({ view: 'representative', commissioner: true });
+        const c = await mount({ view: 'representative' });
         try {
             await c.click('更换'); await c.click('核对变更');
             expect(document.body.textContent).toContain('选择新的法定代表人');

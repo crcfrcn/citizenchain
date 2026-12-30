@@ -1,16 +1,54 @@
-import {WindowNotice} from '../desktop/help';
-import {t} from 'i18next';
-import {useTranslation} from 'react-i18next';
-// 清算行以岗位组织人员任职；余额仅展示当前有效绑定账户。
 import {useEffect,useState} from 'react';
 import {rolesApi} from '../institution/roles';
 import {assignmentRows,type InstitutionRoleInfo} from '../institution/assignments';
-import {InstitutionAssignmentCard} from '../institution/card';
 import {IdentityCidText} from '../client/cid';
-export function OffbankAssignmentsPage({cidNumber,roles,threshold,onBack}:{cidNumber:string;roles:InstitutionRoleInfo[];threshold:number;onBack:()=>void}){
-  useTranslation();
- const rows=assignmentRows(roles);const accounts=[...new Set(rows.flatMap(a=>a.accountId?[a.accountId]:[]))];
- const [balances,setBalances]=useState<Record<string,string|null>>({}),[error,setError]=useState<string|null>(null);
- useEffect(()=>{let active=true;setBalances({});setError(null);if(accounts.length)rolesApi.getAccountBalances(accounts).then(b=>{if(active)setBalances(b);}).catch(()=>{if(active)setError('余额读取失败');});return()=>{active=false;};},[accounts.join('|')]);
- return <><button className="back-button" onClick={onBack}>{t("← 返回")}</button><h2>{t("岗位任职（治理阈值")}{threshold}{t("票）")}</h2><IdentityCidText value={cidNumber}/>{error&&<WindowNotice>{t(error ?? '')}</WindowNotice>}{roles.map(role=><section key={role.roleCode}><h3>{role.roleName}（{role.seats}{t("席）")}</h3>{!role.assignments.length&&<p>{t("岗位空缺")}</p>}{assignmentRows([role]).map((a,i)=><InstitutionAssignmentCard key={a.personCid} assignment={a} index={i+1} balanceFen={a.accountId?balances[a.accountId]:null}/>)}</section>)}</>;
+import {accountIdToCc58} from '../client/cc58';
+import {formatBalance} from '../client/format';
+
+// 人员按岗位列卡，兼任者在每个岗位各显示一张。
+export function OffbankAssignmentsPage({roles,onBack}:{roles:InstitutionRoleInfo[];onBack:()=>void}){
+  const rows=assignmentRows(roles.filter(role=>role.roleCode==='LR'||role.roleCode==='SYSTEM_ADINISTRATOR'))
+    .filter(row=>row.effective);
+  const accounts=[...new Set(rows.flatMap(row=>row.accountId?[row.accountId]:[]))].join('|');
+  const [balances,setBalances]=useState<Record<string,string|null>>({});
+  const [error,setError]=useState('');
+  useEffect(()=>{
+    let active=true;
+    setBalances({});setError('');
+    if(accounts)rolesApi.getAccountBalances(accounts.split('|'))
+      .then(result=>{if(active)setBalances(result);})
+      .catch(()=>{if(active)setError('余额读取失败');});
+    return ()=>{active=false;};
+  },[accounts]);
+  const day=(n:number)=>n?new Date(n*86400000).toISOString().slice(0,10).replace(/-/g,'/'):'—';
+
+  return <div className="governance-section institution-roster">
+    <button type="button" className="back-button" onClick={onBack}>← 返回机构详情</button>
+    <div className="admin-list-header"><h2>人员列表</h2><span className="admin-list-summary">共 {rows.length} 人次</span></div>
+    {error&&<p role="alert">{error}</p>}
+    <div className="institution-admin-list-grid">
+      {rows.map((a,index)=>{
+        const balance=a.accountId?balances[a.accountId]:null;
+        return <div key={a.roleCode+':'+a.personCid} className="metric-card institution-assignment-card">
+          <div className="institution-assignment-top">
+            <span className="admin-card-index">{index+1}</span>
+            <div className="institution-assignment-person">
+              <span className="institution-assignment-role">{a.roleName}</span>
+              <span className="institution-assignment-dot" aria-hidden="true"/>
+              <span className="institution-assignment-name">{`${a.familyName}${a.givenName}`.trim()||'未填写'}</span>
+            </div>
+          </div>
+          <div className="institution-assignment-account">
+            <div className="institution-assignment-list-row">
+              <div className="institution-assignment-field"><span className="institution-assignment-label">来源:</span><span className="institution-assignment-value">{a.assignmentSourceLabel||'—'}</span></div>
+              <div className="institution-assignment-field"><span className="institution-assignment-label">任期:</span><span className="institution-assignment-value">{a.termRequired?`${day(a.termStart)}-${day(a.termEnd)}`:'无固定任期'}</span></div>
+            </div>
+            <div className="institution-assignment-field"><span className="institution-assignment-label">账户余额:</span><span className="institution-assignment-value">{balance!=null?formatBalance(balance):'—'}</span></div>
+            <div className="institution-assignment-field"><span className="institution-assignment-label">身份CID号:</span><span className="institution-assignment-value"><IdentityCidText value={a.personCid}/></span></div>
+            <div className="institution-assignment-field"><span className="institution-assignment-label">绑定主账户:</span><span className="institution-assignment-value">{a.accountId?accountIdToCc58(a.accountId):'无有效绑定'}</span></div>
+          </div>
+        </div>;
+      })}
+    </div>
+  </div>;
 }

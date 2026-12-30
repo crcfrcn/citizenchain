@@ -3,6 +3,19 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SelfRegistration, { type Receipt, type SelfRegistrationApi } from '../frontend/self';
 
+// 使用真实扫码面板，只替换相机与二维码传输夹具。
+vi.mock('@citizenchain/protocol',async original=>{
+  const protocol=await original<typeof import('@citizenchain/protocol')>();
+  return {
+    ...protocol,
+    SigningQr: ({renderFrame}: React.ComponentProps<typeof protocol.SigningQr>) =>
+      renderFrame?.(<span>挑战二维码</span>),
+    ScannerView: ({active,onRawValue}: React.ComponentProps<typeof protocol.ScannerView>) =>
+      active?<button type="button" onClick={()=>void onRawValue('isolated-signature')}>模拟扫描签名二维码</button>:null,
+    createQrAssembler: ()=>Object.assign(async (wire:string)=>wire,{close:vi.fn()}),
+  };
+});
+
 vi.mock('../../../node/frontend/on/signing', async original => {
   const signing = await original<typeof import('../../../node/frontend/on/signing')>();
   return { ...signing, WalletAddressInput: (props: React.ComponentProps<typeof signing.WalletAddressInput>) =>
@@ -47,8 +60,6 @@ function fixture(overrides: Partial<SelfRegistrationApi> = {}) {
   const onFinalized = vi.fn();
   const props = {
     api, kinds, provinces, onFinalized, moduleId: 'test-module', minimumAdministrators: 2,
-    renderSign: (_: string, onSigned: (response: string) => void) =>
-      <button type="button" onClick={() => onSigned('isolated-signature')}>提交签名</button>,
   };
   return { api, onFinalized, props };
 }
@@ -83,16 +94,27 @@ async function fillAdmins(cids = ['named-admin', 'unnamed-admin']) {
     expect(within(adminCards()[index]).getByLabelText('系统管理员身份CID号')).toHaveProperty('value', cid)));
 }
 
+async function scanSignature(title:string) {
+  const dialog=within(await screen.findByRole('dialog',{name:new RegExp(title)}));
+  expect(dialog.getByText('挑战二维码')).toBeTruthy();
+  expect(dialog.queryByText('签名回执')).toBeNull();
+  expect(dialog.queryByRole('textbox')).toBeNull();
+  expect(dialog.queryByRole('button',{name:'提交签名'})).toBeNull();
+  fireEvent.click(dialog.getByRole('button',{name:'开启扫码'}));
+  fireEvent.click(await dialog.findByRole('button',{name:'模拟扫描签名二维码'}));
+}
+
 async function signAll() {
   for (const card of adminCards()) {
     const current = within(card);
     fireEvent.click(current.getByRole('button', { name: '扫码签名' }));
-    fireEvent.click(await screen.findByRole('button', { name: '提交签名' }));
+    await scanSignature('系统管理员登记确认');
     await current.findByText('已签名');
   }
   const representative = within(screen.getByRole('region', { name: '法定代表人' }));
   fireEvent.click(representative.getByRole('button', { name: '扫码签名' }));
-  fireEvent.click(await screen.findByRole('button', { name: '提交签名' }));
+  await scanSignature('法定代表人登记签名');
+  expect(screen.getByRole('button',{name:'提交注册'})).toBeTruthy();
   await representative.findByText('已签名');
 }
 
@@ -100,22 +122,48 @@ beforeEach(() => sessionStorage.clear());
 afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 describe('私权机构自主注册', () => {
-  it('禁止受保护的商号变体，并忽略取消查询后的迟到响应', async () => {
+  it('仅在当前商号可用时开放抬头，并忽略迟到的查询结果', async () => {
     let reply!: (value: { exists: boolean }) => void;
-    const checkTradeName = vi.fn<SelfRegistrationApi['checkTradeName']>(async name =>
-      name === '原名称' ? new Promise(resolve => { reply = resolve; }) : { exists: name === '途遇科技', root: '途遇' });
+    const checkTradeName = vi.fn<SelfRegistrationApi['checkTradeName']>(async name => {
+      if (name === '原名称') return new Promise(resolve => { reply = resolve; });
+      if (name === '故障名称') throw new Error('当前链上版本尚不支持商号查询');
+      return name === '途遇科技' ? { exists: true, root: '途遇' } : { exists: false };
+    });
     const { props } = fixture({ checkTradeName });
     render(<SelfRegistration {...props} />);
+    const heading = screen.getByLabelText<HTMLSelectElement>('机构名称抬头');
+    const searchStatus = within(screen.getByLabelText('商号').closest('label')!).getByRole('status');
+    expect(searchStatus.textContent).toBe('请搜索');
+    expect(heading.disabled).toBe(true);
     typeInto('商号', '原名称');
+    expect(checkTradeName).not.toHaveBeenCalled();
     click('查询商号');
+    expect(searchStatus.textContent).toBe('搜索中');
+    expect(heading.disabled).toBe(true);
     typeInto('商号', '新名称');
-    await act(async () => reply({ exists: true }));
+    await act(async () => reply({ exists: false }));
     expect(checkTradeName.mock.calls[0][1].aborted).toBe(true);
-    expect(screen.queryByText(/受注册商号保护/u)).toBeNull();
+    expect(searchStatus.textContent).toBe('请搜索');
+    expect(heading.disabled).toBe(true);
+
+    click('查询商号');
+    await waitFor(() => expect(searchStatus.textContent).toBe('商号可用'));
+    expect(heading.disabled).toBe(false);
+
     typeInto('商号', '途遇科技');
+    expect(searchStatus.textContent).toBe('请搜索');
+    expect(heading.disabled).toBe(true);
     click('查询商号');
     expect(await screen.findByText(/受注册商号保护（途遇）/u)).toBeTruthy();
+    expect(searchStatus.textContent).toBe('商号不可用');
+    expect(heading.disabled).toBe(true);
     expect(screen.queryByRole('button', {name:'上传商标证书'})).toBeNull();
+
+    typeInto('商号', '故障名称');
+    click('查询商号');
+    expect(await screen.findByText('当前链上版本尚不支持商号查询')).toBeTruthy();
+    expect(searchStatus.textContent).toBe('查询失败');
+    expect(heading.disabled).toBe(true);
   });
 
   it('联动省市并丢弃前一省的迟到结果，属地市注册局只读', async () => {
@@ -149,8 +197,8 @@ describe('私权机构自主注册', () => {
     expect(marked(within(info).getByLabelText('所属市注册局'))).toBe(false);
     expect([...info.querySelectorAll('.registration-scope > label')].map(label => label.firstChild?.textContent))
       .toEqual(['机构类型', '所在省', '所在市', '所属市注册局']);
-    expect([...info.querySelectorAll('.registration-names > label')].map(label => label.firstChild?.textContent))
-      .toEqual(['机构名称抬头', '商号', '机构全称']);
+    expect([...info.querySelectorAll('.registration-names > label')])
+      .toEqual(['商号', '机构名称抬头', '机构全称'].map(name => within(info).getByLabelText(name).closest('label')));
     expect(screen.queryByText('先选机构类型与所在地')).toBeNull();
     expect(screen.getAllByRole('button', { name: '扫描账户码' })).toHaveLength(3);
     expect(screen.getAllByRole('button', { name: '扫码签名' }).every(button => button.classList.contains('ant-btn-link')))
@@ -191,6 +239,8 @@ describe('私权机构自主注册', () => {
     expect(adminCards()).toHaveLength(2);
     click('添加管理员');
     expect(screen.getByLabelText('机构全称')).toHaveProperty('value', '甲甲测试机构合伙企业');
+    click('查询商号');
+    await screen.findByText('商号可用');
     typeInto('机构名称抬头', 'none');
     expect(within(screen.getByRole('group', { name: '机构信息' })).getByLabelText('机构全称')).toHaveProperty('value', '测试机构合伙企业');
     await fillAdmins(['named-admin', 'unnamed-admin', 'person-cid']);

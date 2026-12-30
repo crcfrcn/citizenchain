@@ -15,17 +15,10 @@ import type { InstitutionDetail } from "../institution/types";
 import { useDesktopReads } from '../institution/council';
 import { FIRST_PROPOSAL_CURSOR, isAnnouncementExpired, nextProposalStart, requireCompleteProposalPage, type ProposalListItem } from '../proposal/types';
 
-// 清算行机构详情页(链上 PublicEntity/PrivateEntity::Institutions[cid_number] 已存在时展示)。
-//
-// 详情采用机构信息卡片和子页入口。 / Details use institution cards and links to subpages.
-// 数据源全部走链上 PublicEntity/PrivateEntity,通过 institutionReadApi.fetchInstitutionDetail 获取。 / All data sources go to PublicEntity/PrivateEntity on the chain and obtain them through institutionReadApi.fetchInstitutionDetail.
-//
-// 顶部按钮根据本机是否已声明清算行节点切换:
-//   - 未声明 → "声明本机为清算行节点" → 登记弹窗
-//   - 已声明 → 内联展示节点对外端点信息 / - Declared → Inline display node external endpoint information
+// 已登记节点直接展示机构详情；节点端点配置和人员名单各有独立入口。
 
 import { useEffect, useRef, useState } from 'react';
-import { OffbankUnregisterPage, OffbankHttps, validOffbankPort } from './node';
+import { OffbankUnregisterPage, validOffbankPort } from './node';
 import { rolesApi } from '../institution/roles';
 import {roleSigners, canPropose, type RoleSigner} from '../institution/assignments';
 import type {VoteSignRequestResult} from '../client/signing';
@@ -37,7 +30,7 @@ type Props = {
   onBack: () => void;
   onOpenOtherAccounts: (detail: InstitutionDetail) => void;
   onOpenAssignments: (detail: InstitutionDetail) => void;
-  onDeclareNode: (cidNumber: string, fullName: string) => void;
+  onSettings: () => void;
 };
 
 const PROPOSAL_PAGE_SIZE = 10;
@@ -47,7 +40,7 @@ export function OffbankInstitutionDetailPage({
   onBack,
   onOpenOtherAccounts,
   onOpenAssignments,
-  onDeclareNode,
+  onSettings,
 }: Props) {
   useTranslation();
   const [detail, setDetail] = useState<InstitutionDetail | null>(null);
@@ -157,68 +150,30 @@ export function OffbankInstitutionDetailPage({
   }
 
   return (
-    <>
-      <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
-
-      <div className="institution-title-row">
-        <h2>{detail.fullName}</h2>
-        {!nodeInfo && (
-          <button
-            className="primary-button"
-            style={{ marginLeft: 'auto' }}
-            onClick={() => onDeclareNode(cidNumber, detail.fullName)}
-          >
-            {t("声明本机为清算行节点 →")}</button>
-        )}
-      </div>
-
-      {/* 已声明节点的对外端点信息(只读展示) / External endpoint information of the declared node (read-only display) */}
-      {nodeInfo && (
-        <div className="node-info-panel metric-card">
-          <h3>{t("已登记清算行节点")}</h3>
-          <dl>
-            <dt>PeerId</dt>
-            <dd><code>{nodeInfo.peerId}</code></dd>
-            <dt>{t("RPC 端点")}</dt>
-            <dd>https://{nodeInfo.rpcDomain}{nodeInfo.rpcPort === 443 ? "" : `:${nodeInfo.rpcPort}`}</dd>
-            <dt>{t("注册区块")}</dt>
-            <dd>#{nodeInfo.registeredAt}</dd>
-            <dt>{t("声明账户")}</dt>
-            <dd><code>{accountIdToCc58(nodeInfo.registrarAccountId)}</code></dd>
-          </dl>
-          <OffbankHttps key={cidNumber} cid={cidNumber} domain={nodeInfo.rpcDomain} port={nodeInfo.rpcPort}/>
-        </div>
-      )}
-
-      {/* 机构信息卡片栅格 / Institutional information card grid */}
-      <div className="institution-detail-grid">
-        <div className="metric-card">
-          <div className="metric-label">
-            {t("身份CID号 ")}<code className="metric-label-id"><IdentityCidText value={detail.cidNumber} /></code>
+    <div className="institution-overview">
+      <header className="institution-overview-header">
+        <div className="institution-overview-heading">
+          <h2>{detail.fullName}</h2>
+          <div className="offbank-overview-actions">
+            <button type="button" className="institution-overview-role-button" onClick={()=>onOpenAssignments(detail)}>管理<span aria-hidden="true">›</span></button>
+            <button type="button" className="institution-overview-role-button" onClick={onSettings}>设置<span aria-hidden="true">›</span></button>
           </div>
-          <div className="metric-value"><IdentityCidText value={detail.cidNumber} /></div>
         </div>
+        <p className="institution-overview-cid">身份CID号 <IdentityCidText value={detail.cidNumber}/></p>
+      </header>
 
-        <div className="metric-card">
-          <div className="metric-label">
-            {t("主账户 ")}<code className="metric-label-id">{accountIdToCc58(detail.mainAccountInfo.accountId)}</code>
-          </div>
-          <div className="metric-value">{formatBalance(detail.mainAccountInfo.balanceFen)}</div>
-        </div>
-
-        <div className="metric-card">
-          <div className="metric-label">{t("内部投票阈值")}</div>
-          <div className="metric-value">
-            {detail.threshold} {t("票")}</div>
-        </div>
-
-        {detail.payAccountInfo && <div className="metric-card">
-          <div className="metric-label">
-            {t("公民付账户 ")}<code className="metric-label-id">{accountIdToCc58(detail.payAccountInfo.accountId)}</code>
-          </div>
-          <div className="metric-value">{formatBalance(detail.payAccountInfo.balanceFen)}</div>
-        </div>}
-      </div>
+      <section className="institution-overview-accounts">
+        <div className="institution-overview-account-heading"><h3>账户列表</h3></div>
+        <table className="institution-overview-account-table">
+          <thead><tr><th scope="col">账户名称</th><th scope="col">账户地址</th><th scope="col">余额（元）</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">主账户</th><td><code>{accountIdToCc58(detail.mainAccountInfo.accountId)}</code></td>
+              <td>{formatBalance(detail.mainAccountInfo.balanceFen).replace(/ 元$/, '')}</td></tr>
+            {detail.payAccountInfo&&<tr><th scope="row">公民付账户</th><td><code>{accountIdToCc58(detail.payAccountInfo.accountId)}</code></td>
+              <td>{formatBalance(detail.payAccountInfo.balanceFen).replace(/ 元$/, '')}</td></tr>}
+          </tbody>
+        </table>
+      </section>
 
       {/* 其他账户列表(折叠卡片入口) / List of other accounts (folding card entrance) */}
       <div className="institution-info-section">
@@ -232,23 +187,6 @@ export function OffbankInstitutionDetailPage({
           <div className="institution-entry-left">
             <div className="institution-entry-title">
               {t("其他账户列表（")}{detail.otherAccounts.length} {t("个）")}</div>
-          </div>
-          <span className="institution-entry-arrow">→</span>
-        </div>
-      </div>
-
-      {/* 岗位任职(折叠卡片入口) / Position (folding card entrance) */}
-      <div className="institution-info-section">
-        <div
-          className="metric-card institution-entry-card"
-          role="button"
-          tabIndex={0}
-          onClick={() => onOpenAssignments(detail)}
-          onKeyDown={(e) => e.key === 'Enter' && onOpenAssignments(detail)}
-        >
-          <div className="institution-entry-left">
-            <div className="institution-entry-title">
-              {t("岗位任职（")}{detail.roles.length} {t("岗）")}</div>
           </div>
           <span className="institution-entry-arrow">→</span>
         </div>
@@ -285,12 +223,12 @@ export function OffbankInstitutionDetailPage({
           </button>
         )}
       </div>
-    </>
+    </div>
   );
 }
 
 // 桌面只管理登记和端点。注销前读取本行快照，经营操作统一在浏览器工作台执行。
-function OffbankManagement({detail,node,onBack}:{detail:InstitutionDetail;node:OffbankNodeOnChainInfo;onBack:()=>void}){
+export function OffbankManagement({detail,node,onBack,endpointOnly=false}:{detail:InstitutionDetail;node:OffbankNodeOnChainInfo;onBack:()=>void;endpointOnly?:boolean}){
   const cid=detail.cidNumber;
   const [members,setMembers]=useState<RoleSigner[]>([]);
   const [exit,setExit]=useState<ExitSnapshot|null>(null);
@@ -368,21 +306,23 @@ function OffbankManagement({detail,node,onBack}:{detail:InstitutionDetail;node:O
   if(exit)return <OffbankUnregisterPage cidNumber={cid} fullName={detail.fullName} exit={exit}
     onBack={()=>setExit(null)} onSuccess={onBack}/>;
   return <section className="institution-info-section">
-    <h3>清算行管理</h3>
+    {!endpointOnly&&<h3>清算行操作</h3>}
     {error&&<WindowNotice>{error}</WindowNotice>}
     {result&&<WindowNotice tone="info">{result}</WindowNotice>}
     {tracking&&!busy&&<button onClick={()=>run(()=>confirm(tracking))}>查询原交易</button>}
     <fieldset disabled={locked}>
-      <button onClick={()=>run(()=>onAppApi.open("offbank"))}>打开经营工作台</button>
-      {updater&&<>
+      {!endpointOnly&&<button onClick={()=>run(()=>onAppApi.open("offbank"))}>打开经营工作台</button>}
+      {endpointOnly&&updater&&<>
         <h3>更新节点</h3>
         <select value={operator} onChange={e=>setOperator(e.target.value)}>{operators.map(m=>
           <option key={m.accountId+m.roleCode} value={m.accountId+':'+m.roleCode}>{m.roleName} {accountIdToCc58(m.accountId)}</option>)}</select>
-        <input aria-label="域名" value={domain} onChange={e=>setDomain(e.target.value)}/>
-        <input aria-label="端口" type="number" min={443} max={65535} value={port} onChange={e=>setPort(e.target.value)}/>
+        <div className="offbank-registration-grid offbank-registration-endpoint">
+          <label><span>域名</span><input value={domain} onChange={e=>setDomain(e.target.value)}/></label>
+          <label><span>端口</span><input inputMode="numeric" value={port} onChange={e=>setPort(e.target.value)}/></label>
+        </div>
         <button onClick={()=>run(update)}>自测并签署更新</button>
       </>}
-      {managers.length>0&&<button onClick={()=>run(beginExit)}>{t('reviewDeregisterOffbank')}</button>}
+      {!endpointOnly&&managers.length>0&&<button onClick={()=>run(beginExit)}>{t('reviewDeregisterOffbank')}</button>}
       </fieldset>
     <CitizenSignatureModal open={!!pending} title="更新节点" qrValue={pending?.qr.requestJson??''}
       countdownSeconds={seconds} onScan={v=>run(()=>submit(v))} onScanError={e=>{setError(sanitizeError(e));setPending(null);}} onCancel={()=>setPending(null)}/>

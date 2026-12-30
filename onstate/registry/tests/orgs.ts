@@ -113,6 +113,9 @@ describe('机构信息通用字段与法代分离', () => {
     vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({ ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(), useChainSign: () => ({ signChain, chainSignModal: null }), submitChainSign }));
     const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (url, init) => {
       if (String(url).includes('search-parents')) return new Response(JSON.stringify({ code: 0, data: [] }));
+      if (String(url).endsWith('/governance')) return new Response(JSON.stringify({ code: 0, data: {
+        ...registrationState(), cidNumber: detail().institution.cidNumber,
+      } }));
       if (String(url).endsWith('/names/prepare')) return new Response(JSON.stringify({ code: 0, data: { requestId: 'names', signRequest: 'fixture-qr' } }));
       if (init?.method === 'PATCH') return new Response(JSON.stringify({ code: 0, data: detail().institution }));
       throw new Error('unexpected request: ' + String(url));
@@ -130,6 +133,9 @@ describe('机构信息通用字段与法代分离', () => {
       await render(); await flush();
       expect(button('法定代表人')).toBeUndefined();
       expect(document.querySelector('section[aria-label="法定代表人"]')).toBeTruthy();
+      expect(document.querySelector('section[aria-label="法定代表人"]')?.textContent).toContain('暂无法定代表人');
+      expect(document.querySelector('section[aria-label="法定代表人"] button:not([aria-label="法定代表人证件照"])')).toBeNull();
+      expect(document.querySelector('input[aria-label="目标机构CID"]')).toBeNull();
       expect(document.querySelector('.institution-information')!.textContent).not.toContain('法定代表人');
       await click('编辑');
       expect([...document.querySelectorAll('.ant-form-item-label')].map(node => node.textContent)).toEqual(['所属法人']);
@@ -419,7 +425,7 @@ describe('机构治理只使用本机构当前岗位', () => {
 
 describe('注册局机构浏览与读取失败', () => {
   const browserTest = process.env.ONSTATE_TEST_DOM ? it : it.skip;
-  async function browser(stubCitizens = false, setupMocks?: () => () => void) {
+  async function browser(stubCitizens = false, setupMocks?: () => () => void, realDetail = false) {
     let disposal: Promise<void> | undefined;
     let cleanup = async () => {};
     // finally 和超时钩子共享同一次清理，下一用例等该清理结束。
@@ -468,7 +474,7 @@ describe('注册局机构浏览与读取失败', () => {
     assertOpen();
     const root = createRoot(document.getElementById('registry-root')!);
     unmount = async () => { await React.act(async () => root.unmount()); };
-    vi.doMock('../frontend/orgs', async original => ({
+    if (!realDetail) vi.doMock('../frontend/orgs', async original => ({
       ...await original<typeof import('../frontend/orgs')>(),
       GovDetailPage: ({ cidNumber, onBack }: { cidNumber: string; onBack?: () => void }) =>
         React.createElement('article', { 'data-cid': cidNumber }, '机构详情', onBack && React.createElement('button', { onClick: onBack }, '返回目录')),
@@ -1197,6 +1203,200 @@ describe('注册局机构浏览与读取失败', () => {
       expect(c.document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('federal-cid'); expect(c.document.body.textContent).not.toContain('管理员'); expect(fetcher).toHaveBeenCalledTimes(2);
     } finally { await c.dispose(); }
   });
+
+  browserTest('联邦工作台与市注册局详情分别读取固定机构的任职列表', async () => {
+    const c = await browser(false, undefined, true);
+    const { WorkbenchLayout } = await import('../../../node/frontend/on/controls');
+    const { workspaceLayout } = await import('@citizenchain/onstate-platform/controls/cardStyles');
+    const federalCid = regIdentity.actorInstitutionCid;
+    const federal = { cidNumber: federalCid, institutionCode: 'FRG', fullName: '测试联邦注册局', status: 'ACTIVE' };
+    const city = { cidNumber: regCid, institutionCode: 'CREG', fullName: '测试市注册局', status: 'ACTIVE',
+      provinceName: '贵州省', cityName: '贵阳市', hasLocalRecord: true, canManageRegistration: true };
+    const source = registrationState();
+    let failCityRead = false;
+    const fetcher = c.mockFetch().mockImplementation(async (path, init) => {
+      expect(init?.method ?? 'GET').toBe('GET');
+      const url = new URL(String(path), c.document.location.origin);
+      let data: unknown;
+      if (url.pathname.endsWith('/federal-registry')) data = { institution: federal, accounts: [] };
+      else if (url.pathname.endsWith('/governance')) {
+        const cid = decodeURIComponent(url.pathname.split('/').at(-2)!);
+        expect([federalCid, regCid]).toContain(cid);
+        data = { ...source, cidNumber: cid, registryAppointment: true,
+          representative: cid === federalCid ? { familyName: '测试', givenName: '法代', personCid: regPerson(1) } : null,
+          roles: cid === federalCid ? source.roles : [] };
+      } else if (url.pathname.endsWith('/appointments')) {
+        const cid = decodeURIComponent(url.pathname.split('/').at(-2)!);
+        expect([federalCid, regCid]).toContain(cid);
+        if (cid === regCid && failCityRead) return new Response('unavailable', { status: 503 });
+        data = { items: [], hasMore: false, actorRoles: cid === federalCid ? ['LR'] : ['FEDERAL_REGISTRY_COMMISSIONER'] };
+      } else if (url.searchParams.get('detailCid') === regCid) data = { institution: city, accounts: [] };
+      else {
+        expect(url.pathname).toMatch(/\/institutions\/(?:gov|list)$/);
+        data = { items: [city], page_size: 20, has_more: false };
+      }
+      return new Response(JSON.stringify({ code: 0, data }));
+    });
+    const render = (mode: 'federal-registry' | 'city-registry') => c.act(() => c.root.render(
+      c.React.createElement(WorkbenchLayout.Provider, { value: workspaceLayout },
+        c.React.createElement(c.RegistryView, { key: mode, auth: c.auth, mode })),
+    ));
+    const buttons = () => [...c.document.querySelectorAll('button')].map(button => button.textContent?.replace(/\s/g, ''));
+    const assertReadonly = () => {
+      expect(c.document.querySelector('[aria-label="目标机构CID"]')).toBeNull();
+      expect(c.document.querySelector('[aria-label="所选岗位"]')).toBeNull();
+      expect(c.document.querySelector('[role="dialog"]')).toBeNull();
+      for (const label of ['查询', '刷新', '解除任职', '更换', '设置', '发起任职变更', '核验居住年限']) {
+        expect(buttons()).not.toContain(label);
+      }
+    };
+    try {
+      await render('federal-registry');
+      await c.wait(() => expect(c.document.querySelector('[aria-label="法定代表人"]')?.textContent).toContain('测试法代'));
+      assertReadonly();
+      await c.click('岗位管理');
+      expect(c.document.querySelector('[aria-label="目标机构CID"]')).toBeNull();
+      await c.click('任职管理');
+      await c.wait(() => expect(c.document.body.textContent).toContain('暂无任职记录'));
+      assertReadonly();
+
+      await render('city-registry');
+      const row = await c.wait(() => {
+        const current = [...c.document.querySelectorAll('tbody tr')].find(item => item.textContent?.includes(city.fullName));
+        expect(current).toBeDefined();
+        return current as HTMLElement;
+      });
+      await c.act(() => row.click());
+      await c.wait(() => expect(c.document.querySelector('[aria-label="法定代表人"]')?.textContent).toContain('暂无法定代表人'));
+      assertReadonly();
+      failCityRead = true;
+      await c.click('任职管理');
+      await c.wait(() => expect(c.document.body.textContent).toContain('重试'));
+      expect(c.document.body.textContent).not.toContain('暂无任职记录');
+      failCityRead = false;
+      await c.click('重试');
+      await c.wait(() => expect(c.document.body.textContent).toContain('暂无任职记录'));
+      assertReadonly();
+      const reads = fetcher.mock.calls.map(([path]) => decodeURIComponent(String(path))).filter(path => path.includes('/appointments?'));
+      expect(reads).toEqual([
+        '/api/onstate/registry/institutions/' + federalCid + '/appointments?page=0',
+        '/api/onstate/registry/institutions/' + regCid + '/appointments?page=0',
+        '/api/onstate/registry/institutions/' + regCid + '/appointments?page=0',
+      ]);
+    } finally { await c.dispose(); }
+  }, 15_000);
+
+  browserTest('任职从详情发起，首签后可恢复，收齐原岗位签名后才提交并显示回执', async () => {
+    const signChain = vi.fn().mockImplementation(async (id: string) => ({
+      accountId: id === 'administrator-request' ? regAccount(3) : regAccount(8), signature: 'fixture',
+    }));
+    const c = await browser(false, () => {
+      vi.doMock('@citizenchain/onstate-platform/qr/useChainSign', async original => ({
+        ...await original<typeof import('@citizenchain/onstate-platform/qr/useChainSign')>(),
+        useChainSign: () => ({ signChain, chainSignModal: null }),
+      }));
+      return () => vi.doUnmock('@citizenchain/onstate-platform/qr/useChainSign');
+    }, true);
+    const { RegistryAppointments } = await import('../frontend/appointments');
+    const { assertPasskey } = await import('@citizenchain/onstate-platform/authentication/passkeyClient');
+    vi.mocked(assertPasskey).mockClear();
+    const cid = regCid;
+    const base = '/api/onstate/registry/institutions/' + cid + '/appointments';
+    const administrator = 'SYSTEM_ADINISTRATOR';
+    const commissioner = 'FEDERAL_REGISTRY_COMMISSIONER';
+    const signers = [{ roleCode: commissioner, personCid: regPerson(8) }, { roleCode: administrator, personCid: regPerson(3) }];
+    const expiresAt = Math.floor(Date.now() / 1000) + 300;
+    const expectedStateHash = '0x' + '12'.repeat(32);
+    const approvals: Array<{ roleCode: string; personCid: string; currentWallet: boolean }> = [];
+    let entry: { id: string; decision: unknown; approvals: typeof approvals; txHash?: string; blockNumber?: number } | undefined;
+    const fetcher = c.mockFetch().mockImplementation(async (input, init) => {
+      const url = new URL(String(input), c.document.location.origin);
+      expect(url.pathname.startsWith(base)).toBe(true);
+      let data: unknown;
+      if (url.pathname === base) data = { items: entry ? [entry] : [], hasMore: false, actorRoles: [commissioner] };
+      else if (url.pathname === base + '/options') data = { own: false, actorRoles: [commissioner], roles: [
+        { ...registrationState().roles[0], roleCode: administrator, roleName: '系统管理员', assignments: [] },
+      ] };
+      else if (url.pathname === base + '/sign') {
+        const { id, decision, actorRoleCode, step } = JSON.parse(String(init?.body));
+        expect(decision.cidNumber).toBe(cid);
+        expect(decision.change).toEqual({ kind: 'administrator', person: regPerson(2) });
+        expect(actorRoleCode).toBe(commissioner);
+        if (step.phase === 'review') data = { signers, expiresAt, expectedStateHash };
+        else {
+          expect(decision.expectedStateHash).toBe(expectedStateHash);
+          if (step.phase === 'approval') data = { requestId: step.roleCode === commissioner ? 'commissioner-request' : 'administrator-request', signRequest: 'fixture', expiresAt };
+          else if (step.phase === 'save') {
+            approvals.push({ roleCode: step.proof.roleCode, personCid: step.proof.personCid, currentWallet: step.proof.roleCode === commissioner });
+            entry = { id, decision, approvals };
+            data = { id };
+          } else {
+            expect(step.phase).toBe('transaction');
+            expect(approvals).toHaveLength(2);
+            data = { requestId: 'transaction-request', signRequest: 'fixture', expiresAt };
+          }
+        }
+      } else if (url.pathname.endsWith('/submit')) {
+        expect(entry).toBeDefined();
+        expect(JSON.parse(String(init?.body)).requestId).toBe('transaction-request');
+        expect(approvals).toHaveLength(2);
+        entry = { ...entry!, txHash: '0xtest', blockNumber: 10 };
+        data = { blockNumber: 10 };
+      } else {
+        expect(url.pathname).toBe(base + '/' + entry?.id);
+        data = entry;
+      }
+      return new Response(JSON.stringify({ code: 0, data }));
+    });
+    const select = async (label: string, choice: string) => {
+      const field = await c.wait(() => {
+        const input = c.document.querySelector('[aria-label="' + label + '"]');
+        expect(input).not.toBeNull();
+        return input!.closest('.ant-select')!.querySelector('.ant-select-selector')!;
+      });
+      await c.act(() => field.dispatchEvent(new c.window.MouseEvent('mousedown', { bubbles: true })));
+      const option = await c.wait(() => {
+        const item = [...c.document.querySelectorAll<HTMLElement>('.ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option')]
+          .find(node => node.textContent?.includes(choice));
+        expect(item).toBeDefined();
+        return item!;
+      });
+      await c.act(() => option.click());
+    };
+    try {
+      await c.act(() => c.root.render(c.React.createElement(RegistryAppointments, { auth: c.auth, cidNumber: cid })));
+      await c.click('发起任职');
+      await c.click('关闭');
+      expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true);
+      await c.click('发起任职');
+      await select('任职岗位', '系统管理员');
+      const person = c.document.querySelector<HTMLInputElement>('input[aria-label="拟任人员 CID"]')!;
+      await c.act(() => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(person), 'value')!.set!.call(person, regPerson(2));
+        person.dispatchEvent(new c.window.Event('input', { bubbles: true }));
+      });
+      await c.click('审阅任免');
+      await select('签署岗位和人员', '联邦注册局专员');
+      await c.click('扫码签署并保存');
+      await c.wait(() => expect(c.document.body.textContent).toContain('待继续签署'));
+      expect(approvals).toHaveLength(1);
+      expect(vi.mocked(assertPasskey)).not.toHaveBeenCalled();
+      await c.click('返回列表');
+      await c.click('增加系统管理员');
+      await c.click('继续签署');
+      await c.click('审阅任免');
+      await select('签署岗位和人员', '系统管理员');
+      await c.click('扫码签署并保存');
+      await c.wait(() => expect(approvals).toHaveLength(2));
+      await c.click('继续签署');
+      await c.click('审阅任免');
+      await c.click('签名提交任职');
+      await c.wait(() => expect(c.document.body.textContent).toContain('已生效'));
+      expect(c.document.body.textContent).toContain('0xtest');
+      expect(vi.mocked(assertPasskey)).toHaveBeenCalledTimes(1);
+      expect(signChain.mock.calls.map(([id]) => id)).toEqual(['commissioner-request', 'administrator-request', 'transaction-request']);
+    } finally { await c.dispose(); }
+  }, 15_000);
 });
 
 

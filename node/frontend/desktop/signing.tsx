@@ -114,20 +114,23 @@ export function CitizenSignaturePanel({
 
   return (
     <div className="citizen-signature-panel">
-      {qrValue && <section className="citizen-signature-pane citizen-signature-qr-pane">
+      <section className="citizen-signature-pane citizen-signature-qr-pane">
         <div className="citizen-signature-pane-head">
           <h4>{t("扫码签名")}</h4>
           <p>{t("使用 公民钱包 扫描二维码，完成离线签名。")}</p>
         </div>
-        <SigningQr value={qrValue} renderFrame={image => <div className="citizen-signature-qr-box">{image}</div>} />
+        <SigningQr value={qrValue || 'ONSTATE_QR_PLACEHOLDER'} renderFrame={image =>
+          <div className="citizen-signature-qr-box" aria-hidden={!qrValue}>
+            <div style={qrValue?undefined:{filter:'blur(3px)',opacity:0.4,pointerEvents:'none'}}>{image}</div>
+          </div>} />
         <div className="citizen-signature-meta">
           {countdownSeconds != null && (
             <span>{t("有效时间: ")}{countdownSeconds} {t("秒")}</span>
           )}
         </div>
-      </section>}
+      </section>
 
-      <section className="citizen-signature-pane citizen-signature-scan-pane" style={qrValue?undefined:{gridColumn:'1 / -1'}}>
+      <section className="citizen-signature-pane citizen-signature-scan-pane">
         <div className="citizen-signature-pane-head">
           <h4>{t(qrValue ? "识别签名" : "识别账户码")}</h4>
           <p>{t(qrValue ? "识别 公民钱包 生成的签名二维码。" : "扫描身份CID号绑定的钱包账户码")}</p>

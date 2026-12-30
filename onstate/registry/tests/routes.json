@@ -1,6 +1,61 @@
 [
   {
     "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/appointments",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "appointments::list"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/appointments/options",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "appointments::options"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/appointments/sign",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "appointments::sign"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/appointments/{id}",
+    "methods": [
+      "get"
+    ],
+    "handlers": [
+      "appointments::detail"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
+    "path": "/api/onstate/registry/institutions/{cid_number}/appointments/{id}/submit",
+    "methods": [
+      "post"
+    ],
+    "handlers": [
+      "appointments::submit"
+    ],
+    "owner": "registry"
+  },
+  {
+    "group": "institution",
     "path": "/api/onstate/registry/institutions/{cid_number}/names/prepare",
     "methods": [
       "post"

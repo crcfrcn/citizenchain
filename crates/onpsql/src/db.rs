@@ -354,9 +354,8 @@ CREATE INDEX legal_representative_photos_pending
         ON photo(created_at) WHERE institution_cid IS NULL;"#),
 ];
 
-// 任免决定与机构登录、交易签名会话分开，决议和回执只在总统府库保存。
-const COURTYARD: &[(&str, &str)] = &[
-    ("appointment", r#"CREATE TABLE appointment (
+// 任免决定和回执保存在各经办机构的所属模块库。
+const APPOINTMENT: &str = r#"CREATE TABLE appointment (
         decision_id TEXT PRIMARY KEY,
         decision_body JSONB NOT NULL,
         approval_list JSONB NOT NULL CHECK (jsonb_typeof(approval_list) = 'array'),
@@ -366,8 +365,8 @@ const COURTYARD: &[(&str, &str)] = &[
         failure_reason TEXT,
         created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
         CHECK ((receipt_hash IS NULL) = (receipt_block IS NULL))
-    );"#),
-];
+    );"#;
+const APPOINTMENTS: &[(&str, &str)] = &[("appointment", APPOINTMENT)];
 
 const TRADE_PROOF: &str = r#"CREATE TABLE tradeproof (
     proof_id TEXT PRIMARY KEY,
@@ -1009,11 +1008,11 @@ impl Pool {
         let groups: &[&[(&str, &str)]] = match module {
             Some(Personal) => &[LOGIN],
             Some(CitizenPay) => &[PAY],
-            Some(Registry) => &[LOGIN, OFFICE, REGISTRY, REGISTRY_TRADE],
-            Some(Courtyard) => &[LOGIN, OFFICE, COURTYARD],
+            Some(Registry) => &[LOGIN, OFFICE, REGISTRY, REGISTRY_TRADE, APPOINTMENTS],
+            Some(Courtyard) => &[LOGIN, OFFICE, APPOINTMENTS],
             Some(Private | Public | Judicial | Legislation) => &[LOGIN, OFFICE],
             // 隔离夹具覆盖各模块的完整列及索引金标。
-            None => &[LOGIN, OFFICE, REGISTRY, REGISTRY_TRADE, PAY, COURTYARD],
+            None => &[LOGIN, OFFICE, REGISTRY, REGISTRY_TRADE, PAY, APPOINTMENTS],
             _ => return Err("专用账本或商业站点须由所属模块建表".into()),
         };
         Ok(groups.iter().flat_map(|group| group.iter().copied()).collect())
@@ -1024,8 +1023,10 @@ impl Pool {
         let stamp: Option<String> = row.get(0);
         if matches!(stamp.as_deref(), None | Some("standard public schema")) && row.get::<_, i64>(4) == 0 { return Ok(false); }
         let tables = Self::tables(module)?;
+        let registry = matches!(module, Some(crate::institution::Application::Registry));
         let mut names: Vec<_> = tables.iter().map(|(name, _)| *name)
-            .filter(|name| (version >= 3 || *name != "tradeproof") && (version >= 5 || *name != "filecleanup")).collect();
+            .filter(|name| (version >= 3 || *name != "tradeproof") && (version >= 5 || *name != "filecleanup")
+                && (!registry || version >= 6 || *name != "appointment")).collect();
         names.sort_unstable();
         let actual: Vec<String> = conn.query(
             "SELECT relname FROM pg_class WHERE relnamespace=current_schema()::regnamespace
@@ -1052,15 +1053,18 @@ impl Pool {
         let tables = Self::tables(module)?;
         let stores_photos = tables.iter().any(|(name, _)| *name == "photo");
         let stores_trade = tables.iter().any(|(name, _)| *name == "tradeproof");
-        let version = if stores_trade { 5 } else if stores_photos { 2 } else { 1 };
+        let registry = matches!(module, Some(crate::institution::Application::Registry));
+        let version = if registry { 6 } else if stores_trade { 5 } else if stores_photos { 2 } else { 1 };
         let owner = module.map_or("fixture", |app|app.module());
         let previous = format!("{owner}:1");
         let before_trade = format!("{owner}:2");
         let before_single_upload = format!("{owner}:3");
         let before_cleanup = format!("{owner}:4");
+        let before_appointment = format!("{owner}:5");
         let stamp: Option<String> = Self::inspect_schema(conn)?.get(0);
         if !(stores_photos && stamp.as_deref() == Some(previous.as_str())
-            || stores_trade && matches!(stamp.as_deref(), Some(value) if value == before_trade || value == before_single_upload || value == before_cleanup))
+            || stores_trade && matches!(stamp.as_deref(), Some(value) if value == before_trade || value == before_single_upload || value == before_cleanup)
+            || registry && stamp.as_deref() == Some(before_appointment.as_str()))
             && Self::ready_at(conn, module, version)? { return Ok(()); }
         let mut tx = conn.transaction().map_err(|e| e.to_string())?;
         tx.query_one("SELECT pg_advisory_xact_lock(current_schema()::regnamespace::oid::bigint)", &[])
@@ -1087,6 +1091,9 @@ impl Pool {
         } else if stores_trade && stamp.as_deref() == Some(before_cleanup.as_str()) {
             Self::ready_at(&mut tx, module, 4)?;
             true
+        } else if registry && stamp.as_deref() == Some(before_appointment.as_str()) {
+            Self::ready_at(&mut tx, module, 5)?;
+            true
         } else if !Self::ready_at(&mut tx, module, version)? {
             for (name, sql) in Self::tables(module)? {
                 tx.batch_execute(sql).map_err(|e|format!("创建 {name} 失败: {}",postgres_error_text(&e)))?;
@@ -1103,8 +1110,11 @@ impl Pool {
         } else {
             return tx.commit().map_err(|e| e.to_string());
         };
-        if upgrade && stores_trade {
+        if upgrade && stores_trade && stamp.as_deref() != Some(before_appointment.as_str()) {
             tx.batch_execute(FILE_CLEANUP).map_err(|error| postgres_error_text(&error))?;
+        }
+        if upgrade && registry {
+            tx.batch_execute(APPOINTMENT).map_err(|error| postgres_error_text(&error))?;
         }
         let stamp = format!("{owner}:{version}");
         let comment: String = tx.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)", &[&stamp])

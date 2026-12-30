@@ -2837,7 +2837,7 @@ pub mod trade_proof {
     }
 }
 
-/// 总统府任免决定的数据访问。调用方负责分库、授权和批准校验。
+/// 任免决定的数据访问。调用方负责分库、授权和批准校验。
 pub mod appointment {
     use postgres::{GenericClient, Row};
     use serde_json::Value;
@@ -2851,6 +2851,7 @@ pub mod appointment {
     }
 
     pub struct ListEntry {
+        pub id: String,
         pub record: Record,
         pub failure_reason: Option<String>,
         pub unsubmitted_session_unavailable: bool,
@@ -2888,22 +2889,38 @@ pub mod appointment {
         ).map(|updated| updated == 1).map_err(|error| error.to_string())
     }
 
-    pub fn list(db: &mut impl GenericClient) -> Result<Vec<ListEntry>, String> {
-        db.query(
-            "SELECT a.decision_body,a.approval_list,a.request_id,a.receipt_hash,a.receipt_block,
+    const LIST: &str = "SELECT a.decision_body,a.approval_list,a.request_id,a.receipt_hash,a.receipt_block,
                     a.failure_reason,
                     CASE WHEN a.request_id IS NOT NULL AND a.receipt_hash IS NULL
                       AND (s.request_id IS NULL OR (s.expires_at<=now()
                         AND NOT (s.context_json ? 'submitted_tx_hash') AND NOT (s.context_json ? 'finalized_tx_hash')))
-                    THEN true ELSE false END
-             FROM appointment a LEFT JOIN signing s ON s.request_id=a.request_id
-             ORDER BY a.created_at DESC,a.decision_id LIMIT 200",
-            &[],
-        ).map(|rows| rows.iter().map(|row| ListEntry {
+                    THEN true ELSE false END,a.decision_id
+             FROM appointment a LEFT JOIN signing s ON s.request_id=a.request_id";
+
+    fn entry(row: &Row) -> ListEntry {
+        ListEntry {
+            id: row.get(7),
             record: record(row),
             failure_reason: row.get(5),
             unsubmitted_session_unavailable: row.get(6),
-        }).collect()).map_err(|error| error.to_string())
+        }
+    }
+
+    pub fn list(db: &mut impl GenericClient) -> Result<Vec<ListEntry>, String> {
+        db.query(&format!("{LIST} ORDER BY a.created_at DESC,a.decision_id LIMIT 200"), &[])
+            .map(|rows| rows.iter().map(entry).collect()).map_err(|error| error.to_string())
+    }
+
+    pub fn list_for_target(db: &mut impl GenericClient, cid: &str, page: u32) -> Result<Vec<ListEntry>, String> {
+        let offset = i64::from(page) * 20;
+        db.query(&format!("{LIST} WHERE a.decision_body->>'cidNumber'=$1
+             ORDER BY a.created_at DESC,a.decision_id LIMIT 21 OFFSET $2"), &[&cid, &offset])
+            .map(|rows| rows.iter().map(entry).collect()).map_err(|error| error.to_string())
+    }
+
+    pub fn find_for_target(db: &mut impl GenericClient, cid: &str, id: &str) -> Result<Option<ListEntry>, String> {
+        db.query_opt(&format!("{LIST} WHERE a.decision_id=$1 AND a.decision_body->>'cidNumber'=$2"), &[&id, &cid])
+            .map(|row| row.as_ref().map(entry)).map_err(|error| error.to_string())
     }
 
     pub fn matches_submission(

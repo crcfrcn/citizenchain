@@ -22,6 +22,8 @@ pub(crate) mod address;
 
 pub(crate) mod citizens;
 
+mod appointments;
+
 #[path = "docs.rs"]
 pub(crate) mod documents;
 
@@ -371,6 +373,7 @@ mod module {
             citizens::occupy::PURPOSE_CITIZEN_IDENTITY_PUSH.into(),
             institutions::registration::PURPOSE.into(),
             institutions::registration::information::PURPOSE_INSTITUTION_NAMES.into(),
+            appointments::PURPOSE.into(),
         ]
     }
     fn actions() -> Vec<String> {
@@ -395,6 +398,26 @@ mod module {
         }
         fn routes(&self) -> Vec<ModuleRoute> {
             vec![
+                modules::model::ModuleRoute::new(
+                    "institution", "/api/onstate/registry/institutions/{cid_number}/appointments",
+                    &["GET"], get(appointments::list),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution", "/api/onstate/registry/institutions/{cid_number}/appointments/options",
+                    &["GET"], get(appointments::options),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution", "/api/onstate/registry/institutions/{cid_number}/appointments/sign",
+                    &["POST"], post(appointments::sign),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution", "/api/onstate/registry/institutions/{cid_number}/appointments/{id}",
+                    &["GET"], get(appointments::detail),
+                ),
+                modules::model::ModuleRoute::new(
+                    "institution", "/api/onstate/registry/institutions/{cid_number}/appointments/{id}/submit",
+                    &["POST"], post(appointments::submit),
+                ),
                 modules::model::ModuleRoute::new(
                     "institution",
                     "/api/onstate/registry/cid/meta",
@@ -701,6 +724,9 @@ mod module {
             ctx: &authentication::login::AdminAuthContext,
             session: &transactions::session::ChainSignSession,
         ) -> Result<(), axum::response::Response> {
+            if session.purpose == appointments::PURPOSE {
+                return appointments::recheck(state, ctx, session).await;
+            }
             if session.purpose == institutions::registration::information::PURPOSE_INSTITUTION_NAMES {
                 return institutions::registration::information::recheck_names_update(state, ctx, session).await;
             }
@@ -716,7 +742,15 @@ mod module {
             citizens::occupy::finalized_binding_expectation(session).map(|_| ())
         }
         async fn safe_to_resubmit(&self, session: &transactions::session::ChainSignSession) -> bool {
-            citizens::occupy::safe_module_resubmit(session).await
+            session.purpose != appointments::PURPOSE && citizens::occupy::safe_module_resubmit(session).await
+        }
+        async fn record_submit_failure(
+            &self, db: &Db, session: &transactions::session::ChainSignSession, failure: modules::model::SubmitFailure,
+        ) -> Result<bool, String> {
+            if session.purpose == appointments::PURPOSE {
+                return appointments::failure(db, session, failure);
+            }
+            Ok(false)
         }
         async fn verify_finalized_binding(
             &self,
@@ -750,6 +784,9 @@ mod module {
             lease: &transactions::session::SessionLease,
             tx_hash: &str,
         ) -> Result<bool, String> {
+            if session.purpose == appointments::PURPOSE {
+                return appointments::failure(db, session, modules::model::SubmitFailure::Finalized);
+            }
             let Some((id, registry, cid)) = registration_proof_context(session) else {
                 return Ok(false);
             };
@@ -780,6 +817,9 @@ mod module {
             finalized: &nodeon::chain_submit::FinalizedChainSubmit,
             snapshot: Option<&nodeon::chain_identity::FinalizedCitizenIdentity>,
         ) -> Result<Option<serde_json::Value>, axum::response::Response> {
+            if session.purpose == appointments::PURPOSE {
+                return appointments::complete(db, session, lease, finalized);
+            }
             if session.purpose == institutions::registration::PURPOSE {
                 return institutions::registration::commit_registration(db, session, lease, finalized).await;
             }

@@ -1083,3 +1083,62 @@ macro_rules! registry_scope_tests {
         }
     };
 }
+
+macro_rules! registry_appointments_tests {
+    () => {
+        use super::*;
+
+        #[test]
+        fn decision_scope_and_call_follow_own_or_registered_target() {
+            let city = "NX013-CREGN-937676656-2026";
+            let other = "GZ003-CREGW-530317672-2026";
+            assert!(in_scope(FEDERAL_REGISTRY_CID, FEDERAL_REGISTRY_CID, None));
+            assert!(in_scope(FEDERAL_REGISTRY_CID, city, Some(FEDERAL_REGISTRY_CID)));
+            assert!(!in_scope(FEDERAL_REGISTRY_CID, city, Some(other)));
+            assert!(!in_scope(city, other, Some(city)));
+            assert!(matches_call(Some(0), &[15, 0]));
+            assert!(matches_call(None, &[30, 2]));
+            assert!(matches_call(None, &[31, 2]));
+            assert!(!matches_call(None, &[15, 0]));
+            assert!(!matches_call(Some(1), &[15, 0]));
+
+            let mut ctx = AdminAuthContext {
+                private_application: false, wallet_epoch: "1".into(), person_cid: "fixture".into(),
+                roles: ["FEDERAL_REGISTRY_COMMISSIONER", "SYSTEM_ADINISTRATOR"].into_iter()
+                    .map(|code| nodeon::authentication::login::AdminRole {
+                        code: code.into(), province: None, city: None, town: None,
+                    }).collect(),
+                account_id: "wallet".into(), institution_cid_number: FEDERAL_REGISTRY_CID.into(),
+                institution_code: "FRG".into(), admin_level: None, family_name: String::new(),
+                given_name: String::new(), scope_province_name: None, scope_city_name: None,
+                scope_town_name: None, short_name: None,
+            };
+            let mut draft = Decision { cid_number: city.into(), change: json!({"kind":"administrator","person":"fixture"}),
+                mode: None, expected_state_hash: None, expires_at: None };
+            assert!(validate_decision(&ctx, city, &draft, "FEDERAL_REGISTRY_COMMISSIONER").is_ok());
+            assert!(validate_decision(&ctx, city, &draft, "SYSTEM_ADINISTRATOR").is_err());
+            assert!(validate_decision(&ctx, FEDERAL_REGISTRY_CID, &draft, "SYSTEM_ADINISTRATOR").is_err());
+            draft.change = json!({"kind":"registryCommissioners","members":[]});
+            assert!(validate_decision(&ctx, city, &draft, "FEDERAL_REGISTRY_COMMISSIONER").is_err());
+            draft.cid_number = FEDERAL_REGISTRY_CID.into();
+            draft.mode = Some(1);
+            assert!(validate_decision(&ctx, FEDERAL_REGISTRY_CID, &draft, "SYSTEM_ADINISTRATOR").is_ok());
+            assert!(validate_decision(&ctx, FEDERAL_REGISTRY_CID, &draft, "FEDERAL_REGISTRY_COMMISSIONER").is_err());
+            ctx.roles.clear();
+            assert!(validate_decision(&ctx, FEDERAL_REGISTRY_CID, &draft, "SYSTEM_ADINISTRATOR").is_err());
+        }
+
+        #[test]
+        fn proof_duplicates_are_idempotent_and_registry_counts_distinct_people() {
+            let mut proofs = Vec::new();
+            let proof = Proof { role_code: "LR".into(), person_cid: "fixture".into(), account_id: "wallet".into(), signature: "fixture".into() };
+            assert!(append_proof(&mut proofs, proof.clone(), false).is_ok());
+            assert!(append_proof(&mut proofs, proof.clone(), false).is_ok());
+            assert_eq!(proofs.len(), 1);
+            let other_role = Proof { role_code: "SYSTEM_ADINISTRATOR".into(), ..proof };
+            assert!(append_proof(&mut proofs, other_role.clone(), false).is_err());
+            assert!(append_proof(&mut proofs, other_role, true).is_ok());
+            assert_eq!(proofs.len(), 2);
+        }
+    };
+}

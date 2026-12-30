@@ -698,7 +698,11 @@ test('共用装载器由节点提供，各产品选择清单，各模块消费�
  const text=file=>readFileSync(join(root,file),'utf8');
  assert.match(text(owner.shared),/export async function loadModuleView\b/u);
  assert.doesNotMatch(text(owner.shared),/['"]\/api\/(?:health['"]|onapp\/)|loadApplicationCitizenPayPanel/u);
- assert.match(text(owner.state),/loadManifest\('\/api\/onstate\/host\/health'\)/u);
+ const stateLoader=text(owner.state);
+ assert.match(stateLoader,/initializeModules as loadManifest[^\n]*from ['"]\.\.\/\.\.\/\.\.\/node\/frontend\/on\/http['"]/u);
+ assert.match(stateLoader,/const endpoint = '\/api\/onstate\/host\/health';/u);
+ assert.match(stateLoader,/return loadManifest\(endpoint, selected, retry\)/u);
+ assert.match(stateLoader,/return loadModuleView<Props>\(endpoint, id, name, retry\)/u);
  assert.match(text(owner.application),/loadModuleView<CitizenPayProps>\('\/api\/onapp\/host\/citizenpay-manifest', 'citizenpay', 'CitizenPayPanel', retry\)/u);
  for(const [index,consumer] of owner.applicationConsumers.entries()){
   const entry=['PersonalApplication','PrivateApplication'][index];
@@ -719,7 +723,12 @@ test('链上应用消费工作台接口，私权自行装配业务路由',()=>{
  assert.deepEqual(actual,expected.privateRoutes);
  assert.doesNotMatch(readFileSync(join(root,'onapp/private/src/workspace.rs'),'utf8'),/platform_routes|application_services/u);
  assert.match(source('src/http.rs'),/validate_update\(&module\.description, &candidate\.description\)/u);
- assert.match(source('../node/on/src/http.rs'),/catalog\.frontend_directory\(&module\)/u);
+ const host=source('../node/on/src/http.rs');
+ assert.match(host,/let frontend = catalog\.frontend\(&module\);/u);
+ assert.match(host,/"\/module\.js" => &frontend\.script_hash/u);
+ assert.match(host,/"\/module\.css" => &frontend\.stylesheet_hash/u);
+ assert.match(host,/strip_prefix\("v="\)\) != Some\(revision\.as_str\(\)\)/u);
+ assert.match(host,/ServeDir::new\(frontend\.directory\)/u);
 });
 
 test('业务层的 PostgreSQL 执行由 onpsql 提供',()=>{

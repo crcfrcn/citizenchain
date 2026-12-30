@@ -24,6 +24,7 @@ import { parseQrEnvelope } from '../../../node/frontend/client/qr';
 
 import type { WorkspaceKind, WorkspaceModule, WorkspaceSectionKind, WorkspaceAction, WorkspaceActionItem, WorkspaceSection, InstitutionWorkspace } from '../../../node/frontend/on/auth';
 export type { WorkspaceKind, WorkspaceModule, WorkspaceSectionKind, WorkspaceAction, WorkspaceActionItem, WorkspaceSection, InstitutionWorkspace } from '../../../node/frontend/on/auth';
+export { WorkspaceTabs } from '../../../node/frontend/on/controls';
 
 // 提供机构详情页共享侧边导航和内容布局。 / Provide the agency details page to share side navigation and content layout.
 

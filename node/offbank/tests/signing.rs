@@ -391,3 +391,21 @@ fn offbank_key_change_uses_other_wallet_and_exact_one_time_message() {
     stale.body.signature=format!("0x{}",hex::encode(pair.sign(&old_domain).0));
     assert!(verify_key_change_response(&valid,&stale,99).is_err());
 }
+
+
+#[test]
+fn offbank_registration_failure_names_fee_and_peer_conflicts() {
+    use frame_support::traits::PalletInfo;
+    use sp_runtime::{DispatchError, ModuleError, TokenError};
+    let index = <runtime::Runtime as frame_system::Config>::PalletInfo::index::<runtime::Offbank>()
+        .expect("清算行模块索引存在") as u8;
+    let encoded = offbank::Error::<runtime::Runtime>::PeerIdAlreadyRegistered.encode();
+    let mut bytes = [0; 4];
+    bytes[..encoded.len()].copy_from_slice(&encoded);
+    let conflict = DispatchError::Module(ModuleError { index, error: bytes, message: None });
+    assert_eq!(super::offbank_dispatch_message(conflict), "本机已登记清算行");
+    assert_eq!(
+        super::offbank_dispatch_message(DispatchError::Token(TokenError::FundsUnavailable)),
+        "发起人余额不足，无法完成注册注资并保留账户",
+    );
+}

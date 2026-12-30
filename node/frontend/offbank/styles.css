@@ -193,7 +193,7 @@
   border-radius: 6px;
   overflow-wrap: anywhere;
 }
-.offbank-registration-seat-role { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.offbank-registration-seat-role { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-top: 4px; }
 .offbank-registration-seat-role button { padding: 4px 8px; }
 .offbank-registration-candidate:has(:checked) { outline: 1px solid var(--primary); }
 .offbank-registration-ok { color: var(--success, #218464); margin-inline-start: 5px; }
@@ -201,4 +201,4 @@
 
 /* 文件仅由明确选择触发，不占登记表单输入位置。 */
 .offbank-registration-grid input[hidden] { display: none; }
-.offbank-settings-shortcut { display: flex; justify-content: flex-end; }
+.offbank-overview-actions { display: flex; align-items: center; gap: 8px; }

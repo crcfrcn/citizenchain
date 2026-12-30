@@ -399,7 +399,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
         expect(row.textContent).toContain(label);
         await act(async () => row.click());
         await c.flush();
-        expect(c.row('身份CID号').textContent).toContain(cid.slice(0, 5));
+        expect(c.row('身份CID号').textContent).toContain(cid);
         expect(c.fetcher.mock.calls.some(([url]) => String(url).endsWith('/' + cid + '/binding'))).toBe(true);
         expect(c.writes()).toHaveLength(0);
       } finally { await c.dispose(); }
@@ -454,7 +454,7 @@ describe('公民身份行、绑定钱包与不可逆升级', () => {
       await act(async () => result.dispatchEvent(new c.window.KeyboardEvent('keydown', { key: 'Enter', bubbles: true })));
       await c.flush();
       expect(c.row('姓名').querySelector('.ant-descriptions-item-content')?.textContent).toBe('');
-      expect(c.row('身份CID号').textContent).toContain(cid.slice(0, 5));
+      expect(c.row('身份CID号').textContent).toContain(cid);
       expect(c.button('编辑资料')?.disabled).toBe(false);
       expect(c.fetcher.mock.calls.some(([url]) => String(url).endsWith(`/${cid}/binding`))).toBe(true);
       expect(c.fetcher.mock.calls.some(([url]) => String(url).endsWith('/documents'))).toBe(false);

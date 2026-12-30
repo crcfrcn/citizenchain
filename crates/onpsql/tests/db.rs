@@ -123,16 +123,64 @@ fn module_table_golden() {
         assert!(actual.contains(&"signing") && actual.contains(&"credential"));
         assert!(!actual.contains(&"passport") && !actual.contains(&"payreceipt") && !actual.contains(&"filecleanup"));
     }
-    assert_eq!(names(Registry).len(), 32);
+    assert_eq!(names(Registry).len(), 33);
     assert!(names(Registry).contains(&"filecleanup"));
     assert!(names(Registry).contains(&"tradeproof"));
     assert!(!names(Private).contains(&"tradeproof"));
     let mut expected = names(Public);
     expected.push("appointment");
     assert_eq!(names(Courtyard), expected);
-    assert!(!names(Registry).contains(&"appointment"));
+    assert!(names(Registry).contains(&"appointment"));
     assert!(Db::tables(Some(Offbank)).is_err());
     assert!(Db::tables(Some(Food)).is_err());
+}
+
+#[test]
+#[ignore = "需要独占的 PostgreSQL 测试库"]
+fn registry_appointments_upgrade_scopes_records_and_keeps_first_submission() {
+    use crate::institution::{Application::Registry, appointment};
+    let sandbox = schema_fixture(false);
+    sandbox.db.with_client(|conn| {
+        Db::init_module(conn, Some(Registry))?;
+        conn.batch_execute("DROP TABLE appointment;
+            INSERT INTO identity(cid_number,record_kind,province_code) VALUES('existing','PUBLIC','GD');")
+            .map_err(|error| error.to_string())?;
+        let stamp: String = conn.query_one(
+            "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'registry:5')", &[],
+        ).map_err(|error| error.to_string())?.get(0);
+        conn.batch_execute(&stamp).map_err(|error| error.to_string())?;
+        Db::init_module(conn, Some(Registry))?;
+        assert!(Db::ready_at(conn, Some(Registry), 6)?);
+        assert!(conn.query_one("SELECT EXISTS(SELECT 1 FROM identity WHERE cid_number='existing')", &[])
+            .map_err(|error| error.to_string())?.get::<_, bool>(0));
+        let own = serde_json::json!({"cidNumber":"own","change":{"kind":"administrator"}});
+        let other = serde_json::json!({"cidNumber":"other","change":{"kind":"administrator"}});
+        let first = serde_json::json!([{"personCid":"one"}]);
+        let second = serde_json::json!([{"personCid":"one"},{"personCid":"two"}]);
+        assert!(appointment::save(conn, "record", &own, &first, None)?);
+        assert!(appointment::save(conn, "foreign", &other, &first, None)?);
+        assert!(!appointment::save(conn, "record", &other, &second, None)?);
+        assert!(!appointment::save(conn, "record", &own, &serde_json::json!([]), None)?);
+        assert!(appointment::find_for_target(conn, "other", "record")?.is_none());
+        assert_eq!(appointment::list_for_target(conn, "own", 0)?[0].id, "record");
+        assert!(appointment::list_for_target(conn, "own", 1)?.is_empty());
+        assert!(appointment::save(conn, "record", &own, &second, Some("first"))?);
+        assert!(!appointment::save(conn, "record", &own, &second, Some("later"))?);
+        assert!(appointment::matches_submission(conn, "record", "first", &own, &second)?);
+        assert!(!appointment::matches_submission(conn, "record", "later", &own, &second)?);
+        let mut tx = conn.transaction().map_err(|error| error.to_string())?;
+        assert!(!appointment::complete(&mut tx, "record", "later", "hash", 1)?);
+        assert!(appointment::complete(&mut tx, "record", "first", "hash", 1)?);
+        tx.commit().map_err(|error| error.to_string())?;
+        assert_eq!(appointment::find_for_target(conn, "own", "record")?.unwrap().record.receipt_block, Some(1));
+        assert!(!appointment::record_failure(conn, "record", "first", "failed")?);
+        assert!(appointment::save(conn, "failure", &own, &first, Some("failed-request"))?);
+        assert!(appointment::record_failure(conn, "failure", "failed-request", "failed")?);
+        assert_eq!(appointment::find_for_target(conn, "own", "failure")?.unwrap().failure_reason.as_deref(), Some("failed"));
+        Db::init_module(conn, Some(Registry))?;
+        assert!(appointment::find_for_target(conn, "own", "record")?.is_some());
+        Ok(())
+    }).unwrap();
 }
 
 #[test]
@@ -346,13 +394,17 @@ fn old_photo_address_is_converted_atomically_without_changing_contents() {
             if registry_schema {
                 conn.batch_execute("DROP TABLE tradeproof, filecleanup").map_err(|error| error.to_string())?;
             }
+            if matches!(module, Some(Application::Registry)) {
+                conn.batch_execute("DROP TABLE appointment").map_err(|error| error.to_string())?;
+            }
             let stamp = format!("{}:1", module.map_or("fixture", |app| app.module()));
             let comment: String = conn.query_one("SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),$1::text)", &[&stamp])
                 .map_err(|e| e.to_string())?.get(0);
             conn.batch_execute(&comment).map_err(|e| e.to_string())?;
             Db::init_module(conn, module)?;
             Db::init_module(conn, module)?;
-            assert!(Db::ready_at(conn, module, if registry_schema { 5 } else { 2 })?);
+            let version = match module { Some(Application::Registry) => 6, None => 5, _ => 2 };
+            assert!(Db::ready_at(conn, module, version)?);
             let rows = conn.query("SELECT file_path,file_data FROM photo ORDER BY file_path", &[]).map_err(|e| e.to_string())?;
             assert_eq!(rows.len(), 2);
             for (row, path) in rows.iter().zip([new, current]) {
@@ -371,7 +423,7 @@ fn trade_name_proof_upgrade_preserves_existing_registry_archives() {
     let sandbox = schema_fixture(false);
     sandbox.db.with_client(|conn| {
         Db::init_module(conn, Some(Registry))?;
-        conn.batch_execute("DROP TABLE tradeproof, filecleanup").map_err(|e| e.to_string())?;
+        conn.batch_execute("DROP TABLE tradeproof, filecleanup, appointment").map_err(|e| e.to_string())?;
         let stamp: String = conn.query_one(
             "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'registry:2')", &[],
         ).map_err(|e| e.to_string())?.get(0);
@@ -380,8 +432,8 @@ fn trade_name_proof_upgrade_preserves_existing_registry_archives() {
         conn.execute("INSERT INTO photo(file_path,file_name,mime_type,file_data,uploader_account)
             VALUES('fixture','fixture.png','image/png',$1,'fixture')", &[&bytes]).map_err(|e| e.to_string())?;
         Db::init_module(conn, Some(Registry))?;
-        assert!(Db::ready_at(conn, Some(Registry), 5)?);
-        conn.batch_execute("DROP TABLE filecleanup; ALTER TABLE tradeproof ADD COLUMN reviewed_at TIMESTAMPTZ")
+        assert!(Db::ready_at(conn, Some(Registry), 6)?);
+        conn.batch_execute("DROP TABLE filecleanup, appointment; ALTER TABLE tradeproof ADD COLUMN reviewed_at TIMESTAMPTZ")
             .map_err(|e| e.to_string())?;
         let stamp: String = conn.query_one(
             "SELECT format('COMMENT ON SCHEMA %I IS %L',current_schema(),'registry:3')", &[],
@@ -392,7 +444,7 @@ fn trade_name_proof_upgrade_preserves_existing_registry_archives() {
             VALUES('proof','registry','officer','商号',$1,$1,'fixture.pdf',$2,'institution','institution',now())",
             &[&&[0u8; 32][..], &bytes]).map_err(|e| e.to_string())?;
         Db::init_module(conn, Some(Registry))?;
-        assert!(Db::ready_at(conn, Some(Registry), 5)?);
+        assert!(Db::ready_at(conn, Some(Registry), 6)?);
         let archived: Vec<u8> = conn.query_one("SELECT file_data FROM tradeproof WHERE institution_cid='institution'", &[])
             .map_err(|e| e.to_string())?.get(0);
         assert_eq!(archived, bytes);
@@ -635,7 +687,7 @@ fn registry_cleanup_schema_upgrade_and_audit_scope() {
     let sandbox = schema_fixture(false);
     sandbox.db.with_client(|conn| {
         Db::init_module(conn, Some(Registry))?;
-        conn.batch_execute("DROP TABLE filecleanup;
+        conn.batch_execute("DROP TABLE filecleanup, appointment;
             INSERT INTO identity(cid_number,record_kind,province_code) VALUES('fixture','PUBLIC','GD');
             INSERT INTO subject(cid_number,record_kind,province_code,created_at,updated_at)
                 VALUES('fixture','PUBLIC','GD',now(),now());
@@ -649,7 +701,7 @@ fn registry_cleanup_schema_upgrade_and_audit_scope() {
             .map_err(|error| postgres_error_text(&error))?.get(0);
         conn.batch_execute(&old).map_err(|error| postgres_error_text(&error))?;
         Db::init_module(conn, Some(Registry))?;
-        assert!(Db::ready_at(conn, Some(Registry), 5)?);
+        assert!(Db::ready_at(conn, Some(Registry), 6)?);
         assert!(registry_projection::archive_exists(conn, "fixture", "GD", None)?);
         let mut tx = conn.transaction().map_err(|error| postgres_error_text(&error))?;
         registry_projection::deregister(&mut tx, "fixture", EntityKind::Public)?;

@@ -135,12 +135,77 @@ pub async fn offbank_exit_snapshot(cid: String) -> Result<Value, String> {
     }).await.map_err(|_|"注销预核任务中断".to_string())?
 }
 
+// 复用最终性查询定位区块，再按原交易索引读取链上的失败原因。
+fn offbank_dispatch_failure(height: u64, wanted: &str) -> Option<String> {
+    use sp_runtime::traits::{BlakeTwo256, Hash};
+    let request = |method: &str, params: Value| nodedesktop::rpc::rpc_post(
+        method, params, Duration::from_secs(15), nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE,
+    ).ok();
+    let hash = request("chain_getBlockHash", json!([height]))?;
+    let block = request("chain_getBlock", json!([hash]))?;
+    let index = block["block"]["extrinsics"].as_array()?.iter().position(|entry| {
+        let Some(bytes) = entry.as_str().and_then(|v| hex::decode(v.trim_start_matches("0x")).ok()) else {
+            return false;
+        };
+        format!("{:#x}", BlakeTwo256::hash(&bytes)) == wanted
+    })?;
+    let key = format!("0x{}", hex::encode(frame_support::storage::storage_prefix(b"System", b"Events")));
+    let data = request("state_getStorage", json!([key, hash]))?;
+    let bytes = hex::decode(data.as_str()?.trim_start_matches("0x")).ok()?;
+    type Record = frame_system::EventRecord<runtime::RuntimeEvent, sp_core::H256>;
+    let records = Vec::<Record>::decode_all(&mut bytes.as_slice()).ok()?;
+    records.into_iter().find_map(|record| {
+        if record.phase != frame_system::Phase::ApplyExtrinsic(index as u32) {
+            return None;
+        }
+        if let runtime::RuntimeEvent::System(frame_system::Event::ExtrinsicFailed { dispatch_error, .. }) = record.event {
+            Some(offbank_dispatch_message(dispatch_error))
+        } else {
+            None
+        }
+    })
+}
+
+fn offbank_dispatch_message(error: sp_runtime::DispatchError) -> String {
+    use frame_support::traits::PalletInfo;
+    use sp_runtime::{DispatchError, TokenError};
+    match error {
+        DispatchError::Module(module) if
+            <runtime::Runtime as frame_system::Config>::PalletInfo::index::<runtime::Offbank>() == Some(module.index as usize) => {
+            use offbank::Error as E;
+            match codec::Decode::decode(&mut module.error.as_slice()) {
+                Ok(E::<runtime::Runtime>::InvalidApproval)=>"机构联署无效，请重新签署",
+                Ok(E::<runtime::Runtime>::ExpiredApproval)=>"机构联署已过期",
+                Ok(E::<runtime::Runtime>::OffbankAlreadyRegistered)=>"该机构已登记清算行",
+                Ok(E::<runtime::Runtime>::PeerIdAlreadyRegistered)=>"本机已登记清算行",
+                Ok(E::<runtime::Runtime>::CapitalTooLow)=>"注册资本不能低于 100 万元",
+                Ok(E::<runtime::Runtime>::NotEligibleForOffbank)=>"机构不具备清算行登记资格",
+                Ok(E::<runtime::Runtime>::InvalidRpcPort)=>"公网端口无效",
+                Ok(E::<runtime::Runtime>::InvalidRpcDomainFormat)=>"公网域名无效",
+                Ok(E::<runtime::Runtime>::InstitutionMismatch)=>"登记机构与付款账户不匹配",
+                Ok(E::<runtime::Runtime>::OffbankReserveMissing)=>"机构缺少清算账户",
+                _=>"清算行交易执行失败",
+            }.into()
+        }
+        DispatchError::Token(TokenError::FundsUnavailable | TokenError::NotExpendable | TokenError::BelowMinimum)=>
+            "发起人余额不足，无法完成注册注资并保留账户".into(),
+        DispatchError::BadOrigin=>"发起人没有该登记权限".into(),
+        _=>"登记交易在最终块中执行失败".into(),
+    }
+}
+
 /// 桌面只追踪登记、变更和注销的最终执行结果。
 #[tauri::command]
 pub async fn offbank_result(tx_hash: Option<String>, cursor: u32) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let value=onapp_offbank::operations::settlement::result(|method, params| nodedesktop::rpc::rpc_post(
-            method,params,Duration::from_secs(15),nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE),tx_hash,cursor)?;
+        let mut value=onapp_offbank::operations::settlement::result(|method, params| nodedesktop::rpc::rpc_post(
+            method,params,Duration::from_secs(15),nodedesktop::constants::RPC_RESPONSE_LIMIT_LARGE),tx_hash.clone(),cursor)?;
+        if value["state"] == "failed" {
+            if let Some(reason) = value["cursor"].as_u64().zip(tx_hash.as_deref())
+                .and_then(|(height, hash)| offbank_dispatch_failure(height, hash)) {
+                value["reason"] = json!(reason);
+            }
+        }
         if !matches!(value["state"].as_str(), None|Some("registered"|"updated"|"closed"|"failed"|"pending")){
             return Err("不属于登记管理交易".into());
         }
@@ -688,38 +753,42 @@ pub async fn submit_register_offbank(
 ) -> Result<nodeclient::signing::VoteSubmitResult, String> {
     let status = nodecontrol::identity::current_status(&app)?;
     if !status.running {
-        return Err("节点未运行,无法提交交易".to_string());
+        return Err("登记已拒绝：节点未运行，无法提交交易".to_string());
     }
     tauri::async_runtime::spawn_blocking(move || {
-        if sign_nonce != registration.nonce {
-            return Err("登记序号已变化".into());
-        }
-        let (verified, _, ready) = registration.verify(
-            &expected_public_key,
-            &actor_cid_number,
-            &actor_role_code,
-            &peer_id,
-            &rpc_domain,
-            rpc_port,
-            None,
-            None,
-        )?;
-        if !ready {
-            return Err("机构联署尚未完成".into());
-        }
-        // 提交前重新验证签署目标，不能以过期的前端成功状态代替本机核验。
-        if !probe(&rpc_domain,rpc_port,&actor_cid_number,&peer_id)?.all_ok {
-            return Err("清算行身份或连通性核验失败".into());
-        }
-        let call_data = build_register_call_data(
-            &actor_cid_number,
-            &actor_role_code,
-            &peer_id,
-            &rpc_domain,
-            rpc_port,
-            &verified,
-        )?;
-        nodeclient::signing::verify_and_submit(
+        let call_data = (|| {
+            if sign_nonce != registration.nonce {
+                return Err("登记序号已变化".into());
+            }
+            let (verified, _, ready) = registration.verify(
+                &expected_public_key,
+                &actor_cid_number,
+                &actor_role_code,
+                &peer_id,
+                &rpc_domain,
+                rpc_port,
+                None,
+                None,
+            )?;
+            if !ready {
+                return Err("机构联署尚未完成".into());
+            }
+            // 提交前重新验证签署目标，不能以过期的前端成功状态代替本机核验。
+            if !probe(&rpc_domain,rpc_port,&actor_cid_number,&peer_id)?.all_ok {
+                return Err("清算行身份或连通性核验失败".into());
+            }
+            let call_data = build_register_call_data(
+                &actor_cid_number,
+                &actor_role_code,
+                &peer_id,
+                &rpc_domain,
+                rpc_port,
+                &verified,
+            )?;
+            Ok::<_, String>(call_data)
+        })().map_err(|e| format!("登记已拒绝：{e}"))?;
+        let broadcasting = std::cell::Cell::new(false);
+        nodeclient::signing::verify_and_submit_with_handoff(
             &request_id,
             &expected_public_key,
             &expected_payload_hash,
@@ -727,13 +796,19 @@ pub async fn submit_register_offbank(
             sign_nonce,
             sign_block_number,
             &response_json,
-        )
+            |_| { broadcasting.set(true); Ok(()) },
+        ).map_err(|e| {
+            let invalid = e.strip_prefix("RPC 返回错误: ")
+                .and_then(|json| serde_json::from_str::<Value>(json).ok())
+                .is_some_and(|error| error["code"] == 1010);
+            if !broadcasting.get() || invalid { format!("登记已拒绝：{e}") } else { e }
+        })
     })
     .await
     .map_err(|e| format!("submit_register_offbank task failed:{e}"))?
 }
 
-/// 扫回最终交易签名后先验签，只有点击确认才广播。
+/// 确认后的最终签名回扫先计算原交易哈希，再提交并等待最终性。
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn verify_offbank_registration_signature(

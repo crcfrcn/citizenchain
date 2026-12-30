@@ -1,59 +1,53 @@
-// 验证CID年份隐藏、选区复制及原始值隔离。 / Verify CID year hiding, selection copy and original value isolation.
-
-import { afterEach, describe, expect, it } from 'vitest';
+// 验证长短年份完整显示，以及普通复制不被拦截。
+import { afterEach, expect, it } from 'vitest';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { formatIdentityCidText, IdentityCidText, identityCidUiText } from '../client/cid';
+import { IdentityCidText, identityCidUiText } from '../client/cid';
 
 Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 
 const full = 'GZ018-CREGM-159197206-2026';
-const shown = 'GZ018-CREGM-159197206';
+const extended = 'CN001-CTZN4-123456789-4294967295';
 let root: Root | undefined;
-afterEach(() => { if (root) act(() => root!.unmount()); root = undefined; document.body.innerHTML = ''; window.getSelection()?.removeAllRanges(); });
+let host: HTMLDivElement | undefined;
+afterEach(() => {
+  if (root) act(() => root!.unmount());
+  root = undefined;
+  host?.remove();
+  host = undefined;
+  window.getSelection()?.removeAllRanges();
+});
 
-function mount(value: string) {
-  const container = document.createElement('div'); document.body.append(container);
-  root = createRoot(container); act(() => root!.render(<IdentityCidText value={value} />));
-  return container;
-}
-function copy(range: Range) {
-  const selection = window.getSelection()!; selection.removeAllRanges(); selection.addRange(range);
-  const result = new Map<string, string>();
-  const event = new Event('copy', { bubbles: true, cancelable: true });
-  Object.defineProperty(event, 'clipboardData', { value: { setData: (kind: string, text: string) => result.set(kind, text) } });
-  document.dispatchEvent(event); return result;
+function mount(value: string, systemText = false) {
+  host = document.createElement('div');
+  document.body.append(host);
+  root = createRoot(host);
+  act(() => root!.render(<IdentityCidText value={value} systemText={systemText} />));
+  return host;
 }
 
-describe('CID display keeps complete identifiers outside rendered text', () => {
-  it('hides only the year segment and leaves full/short values, account addresses and dates intact', () => {
-    expect(formatIdentityCidText(full)).toBe(shown);
-    expect(full).toBe('GZ018-CREGM-159197206-2026');
-    expect(formatIdentityCidText(shown)).toBe(shown);
-    expect(formatIdentityCidText('CN001-CTZN4-123456789-10000')).toBe('CN001-CTZN4-123456789');
-    for (const other of ['2026-11-22', 'personal-account:0x1234', '0x' + 'ab'.repeat(32), 'GZ018-CREGM-159197206-20261234567']) expect(formatIdentityCidText(other)).toBe(other);
-    expect(identityCidUiText('公民CID号 / 居民CID号 / 机构CID号 / 身份ID / 公民号')).toBe('身份CID号 / 身份CID号 / 身份CID号 / 身份CID号 / 身份CID号');
-  });
-  it('copies the complete CID even when only its text node is selected', () => {
-    const el = mount(full); expect(el.textContent).toBe(shown);
-    const node = el.querySelector('span')!.firstChild!;
-    const range = document.createRange(); range.setStart(node, 0); range.setEnd(node, shown.length);
-    expect(copy(range).get('text/plain')).toBe(full);
-    expect(el.textContent).toBe(shown);
-  });
-  it('preserves mixed selection and distinct full values with the same displayed prefix', () => {
-    const later = full.replace('2026', '2036');
-    const el = mount(`目标：${full}；原号：${later}`);
-    const range = document.createRange(); range.selectNodeContents(el);
-    expect(copy(range).get('text/plain')).toBe(`目标：${full}；原号：${later}`);
-    expect(el.textContent).toBe(`目标：${shown}；原号：${shown}`);
-  });
-  it('leaves a partial CID selection and explicit input copying alone', () => {
-    const el = mount(full); const node = el.querySelector('span')!.firstChild!;
-    const range = document.createRange(); range.setStart(node, 0); range.setEnd(node, 5);
-    expect(copy(range).size).toBe(0);
-    const input = document.createElement('input'); input.value = full; document.body.append(input);
-    const event = new Event('copy', { bubbles: true, cancelable: true });
-    input.dispatchEvent(event); expect(event.defaultPrevented).toBe(false); expect(input.value).toBe(full);
-  });
+it('完整显示四位和十位年份，只统一系统标签', () => {
+  const raw = `公民CID号：${extended}；机构CID号：${full}`;
+  expect(identityCidUiText(raw)).toBe(`身份CID号：${extended}；身份CID号：${full}`);
+  const element = mount(raw, true);
+  expect(element.textContent).toBe(identityCidUiText(raw));
+  expect([...element.querySelectorAll('span')].map(span => span.textContent)).toEqual([extended, full]);
+});
+
+it('保留原始业务文字和同一前缀的两个完整 CID', () => {
+  const later = full.replace('2026', '2036');
+  const raw = `目标：${full}；原号：${later}；日期：2026-11-22；地址：0x1234`;
+  expect(mount(raw).textContent).toBe(raw);
+});
+
+it('普通复制使用选中的可见文字，无需补回年份', () => {
+  const element = mount(full);
+  const range = document.createRange();
+  range.selectNodeContents(element);
+  const selection = window.getSelection()!;
+  selection.addRange(range);
+  const copied = new Event('copy', { bubbles: true, cancelable: true });
+  element.dispatchEvent(copied);
+  expect(selection.toString()).toBe(full);
+  expect(copied.defaultPrevented).toBe(false);
 });

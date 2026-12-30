@@ -29,16 +29,9 @@ export type ConnectivityTestReport = {
   checks: ConnectivityCheck[];
 };
 
-/**
- * 清算行页面状态。 / Clearing page state.
- *
- *   empty                        初始 — 顶部 +添加清算行 按钮 / Empty initial - top + add offbank line button
- *   institution-detail           机构详情卡片栅格 + 折叠子页入口 + 节点信息内联 / Institution-detail institution details card grid + folding subpage entrance + node information inline
- *   other-accounts-list          其他账户列表子页(折叠卡片入口) / Other-accounts-list Other account list subpage (folding card entrance)
- *   assignments                  岗位任职子页(折叠卡片入口) / Assignments position subpage (folding card entrance)
- */
+// 本机清算行详情及其子页。未登记状态归本机登记查询。
 export type OffbankView =
-  | { kind: 'empty' }
-  | { kind: 'institution-detail'; cidNumber: string }
-  | { kind: 'other-accounts-list'; cidNumber: string; otherAccounts: AccountWithBalance[] }
-  | { kind: 'assignments'; cidNumber: string; roles: InstitutionRoleInfo[]; threshold: number };
+  | { kind: 'detail' }
+  | { kind: 'other-accounts-list'; otherAccounts: AccountWithBalance[] }
+  | { kind: 'assignments'; roles: InstitutionRoleInfo[] }
+  | { kind: 'settings' };

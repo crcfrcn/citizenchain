@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Alert, Button, Input, Typography } from 'antd';
+import { CitizenSignaturePanel } from '../../../node/frontend/on/qr';
 import { claimRegistrationSeat, registrationNamePrefix, RegistrationSignerFields, RegistrationSignButton, SearchSuffix, SigningDialog, WalletAddressInput } from '../../../node/frontend/on/signing';
 
 type Choice = { code: string; label: string };
@@ -20,6 +21,12 @@ type Status =
   | { state: 'finalized'; receipt: Receipt };
 
 type NameCheck = { status: 'checking' | 'available' | 'duplicate' | 'error'; message?: string };
+const nameStatuses = {
+  checking: { label: '搜索中', type: 'secondary' },
+  available: { label: '商号可用', type: 'success' },
+  duplicate: { label: '商号不可用', type: 'danger' },
+  error: { label: '查询失败', type: 'danger' },
+} as const;
 
 export type Draft = {
   tradeName: string;
@@ -51,7 +58,6 @@ type Props = {
   kinds: Kind[];
   provinces: Choice[];
   minimumAdministrators: number;
-  renderSign(request: string, onSigned: (response: string) => void): ReactNode;
   onFinalized(receipt: Receipt): void;
 };
 
@@ -147,7 +153,18 @@ function PersonFields({ role, read, wallet, disabled, onChange, actions, titleId
   </>;
 }
 
-export default function SelfRegistration({ moduleId, api, kinds, provinces, minimumAdministrators, renderSign, onFinalized }: Props) {
+// 自主注册的两类席位复用统一扫码面板，回执只由扫码交付。
+function RegistrationSignature({title,request,onScan,onCancel}:{
+  title:string; request:string; onScan:(response:string)=>void; onCancel:()=>void;
+}) {
+  const [error,setError]=useState('');
+  return <SigningDialog open title={title} onCancel={onCancel}>
+    <CitizenSignaturePanel qrValue={request} onDetected={onScan} onScannerError={setError}/>
+    {error&&<Alert type="error" message={error}/>}
+  </SigningDialog>;
+}
+
+export default function SelfRegistration({ moduleId, api, kinds, provinces, minimumAdministrators, onFinalized }: Props) {
   const storageKey = 'onapp:registration:' + moduleId;
   const [activeId, setActiveId] = useState(() => {
     try { return sessionStorage.getItem(storageKey) || ''; } catch { return ''; }
@@ -249,8 +266,10 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
   const provinceLabel = provinces.find(option => option.code === province)?.label ?? '';
   const cityLabel = cities.find(option => option.code === city)?.label ?? '';
   const areaLabel = registrationNamePrefix(tradeArea, provinceLabel, cityLabel);
+  const availableName = nameCheck?.status === 'available';
   const duplicateName = nameCheck?.status === 'duplicate';
   const checkingName = nameCheck?.status === 'checking';
+  const nameStatus = nameCheck && nameStatuses[nameCheck.status];
   const ready = Boolean(kind && registry && representative && signer &&
     (!kind.chooseProfit || profit) &&
     !duplicateName && !checkingName && tradeName.trim() && admins.length >= minimumAdministrators && admins.every(admin => admin.person && admin.wallet));
@@ -442,13 +461,11 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
             <option value="">请选择</option><option value="yes">营利</option><option value="no">非营利</option>
           </select></label>}
           <div className="registration-names">
-            <label>机构名称抬头<select value={tradeArea} onChange={event => setTradeArea(event.target.value)}>
-              <option value="provinceCity">{provinceLabel + cityLabel || '省＋市'}</option>
-              <option value="none">无行政区</option>
-              <option value="province">{provinceLabel || '省'}</option>
-              <option value="city">{cityLabel || '市'}</option>
-            </select></label>
-            <label><RequiredLabel>商号</RequiredLabel>
+            <label><span><RequiredLabel>商号</RequiredLabel>
+              <Typography.Text role="status" type={nameStatus?.type ?? 'secondary'} style={{ marginInlineStart: 8 }}>
+                {nameStatus?.label ?? '请搜索'}
+              </Typography.Text>
+            </span>
               <Input aria-label="商号" maxLength={96} value={tradeName} status={duplicateName ? 'error' : undefined}
                 onChange={event => {
                   nameRequest.current?.abort();
@@ -457,9 +474,14 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
                 }}
                 suffix={<SearchSuffix label="查询商号" loading={checkingName} onSearch={() => void checkTradeName()} />} />
               {duplicateName && <Typography.Text type="danger">该商号受注册商号保护{nameCheck?.message && `（${nameCheck.message}）`}，请由注册局按注册商号办理</Typography.Text>}
-              {nameCheck?.status === 'available' && <Typography.Text type="success">商号可用</Typography.Text>}
               {nameCheck?.status === 'error' && <Typography.Text type="danger">{nameCheck.message}</Typography.Text>}
             </label>
+            <label>机构名称抬头<select value={tradeArea} disabled={!availableName} onChange={event => setTradeArea(event.target.value)}>
+              <option value="provinceCity">{provinceLabel + cityLabel || '省＋市'}</option>
+              <option value="none">无行政区</option>
+              <option value="province">{provinceLabel || '省'}</option>
+              <option value="city">{cityLabel || '市'}</option>
+            </select></label>
             <label>机构全称<Input readOnly value={tradeName.trim() && kind && province && city ? areaLabel + tradeName.trim() + kind.label : ''} /></label>
           </div>
         </fieldset>
@@ -506,14 +528,14 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
             setAdmins(previous => [...previous, { id, wallet: '' }]);
           }}>添加管理员</Button>
         </section>
-        {openSign === 'representative' && prepared && !pending && <SigningDialog open title="法定代表人登记签名"
-          onCancel={() => setOpenSign(undefined)}>
-          {renderSign(prepared.signRequest, response => { setSignature(response); setOpenSign(undefined); })}
-        </SigningDialog>}
-        {typeof openSign === 'number' && approvalRequests[openSign] && <SigningDialog open title="系统管理员登记确认"
-          onCancel={() => setOpenSign(undefined)}>
-          {renderSign(approvalRequests[openSign], response => void sign(admins.findIndex(admin => admin.id === openSign), response))}
-        </SigningDialog>}
+        {openSign === 'representative' && prepared && !pending && <RegistrationSignature
+          key={prepared.signRequest} title="法定代表人登记签名" request={prepared.signRequest}
+          onCancel={() => setOpenSign(undefined)}
+          onScan={response => { setSignature(response); setOpenSign(undefined); }}/>}
+        {typeof openSign === 'number' && approvalRequests[openSign] && <RegistrationSignature
+          key={approvalRequests[openSign]} title="系统管理员登记确认" request={approvalRequests[openSign]}
+          onCancel={() => setOpenSign(undefined)}
+          onScan={response => void sign(admins.findIndex(admin => admin.id === openSign), response)}/>}
         {registry?.principal !== undefined && registry.fee !== undefined && <Typography.Paragraph>
           收款注册局：{registry.fullName} · 公民付账户：{registry.recipient}<br />
           注册费 {(registry.principal / 100).toFixed(2)} 元，手续费 {(registry.fee / 100).toFixed(2)} 元，

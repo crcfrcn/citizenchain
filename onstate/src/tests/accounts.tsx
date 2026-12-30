@@ -86,10 +86,10 @@ browserTest('balance column is between the complete account address and chain st
     } finally { fetcher.mockRestore(); }
 
     const extra = () => document.querySelector('.ant-card-extra')!;
-    const create = () => [...extra().querySelectorAll('button')].find(button => button.textContent === '新增')!;
+    const create = () => [...extra().querySelectorAll('button')].find(button => button.textContent === '增加')!;
     await act(async () => root.render(withLayout(<InstitutionAccounts auth={auth} cidNumber={pay.cidNumber} fullName="机构"
       accounts={rows} loading={false} onReload={() => {}} />)));
-    expect(document.querySelector('.ant-card-head-title')?.textContent).toBe('账户列表(2)');
+    expect(document.querySelector('.ant-card-head-title')?.textContent).toBe('账户管理');
     expect(extra().querySelector('input[aria-label="查询账户"]')).not.toBeNull();
     expect(create().disabled).toBe(true);
     expect(document.querySelector('[role="tablist"]')).toBeNull();
@@ -106,7 +106,7 @@ browserTest('balance column is between the complete account address and chain st
       expect(create().disabled).toBe(false);
       await act(async () => create().click());
       expect(document.querySelector('[role="dialog"]')?.textContent).toContain('新建账户');
-      expect(document.querySelector('[role="dialog"]')?.textContent).not.toContain('办理岗位');
+      expect(document.querySelector('[role="dialog"]')?.textContent).toContain('办理岗位：账户管理员');
     } finally { lookup.mockRestore(); }
 
   } finally { await act(async () => root.unmount()); dom.window.close(); vi.unstubAllGlobals(); }

@@ -217,6 +217,7 @@ macro_rules! http_tests {
             assert!(fixture.catalog.assets().is_empty());
             activate();
             assert_eq!(fixture.catalog.assets()[0].id, "example");
+            let previous_assets = fixture.catalog.assets().pop().unwrap();
             let request = axum::http::Request::builder()
                 .method("POST")
                 .uri("/api/onstate/example/module-test/one?value=kept")
@@ -290,10 +291,25 @@ macro_rules! http_tests {
                     .await
                     .unwrap();
                 assert_eq!(asset.status(), StatusCode::OK);
+                assert_eq!(asset.headers()["cache-control"], "public, max-age=31536000, immutable");
                 let bytes = axum::body::to_bytes(asset.into_body(), 4096).await.unwrap();
                 assert_eq!(url, format!("/modules/example/{filename}?v={}", hex::encode(Sha256::digest(&bytes))));
                 let header = std::str::from_utf8(&bytes).unwrap().lines().next().unwrap();
                 assert!(header.contains("1.0.1"));
+            }
+            for previous in [previous_assets.script, previous_assets.stylesheet] {
+                let response = restarted
+                    .clone()
+                    .oneshot(
+                        axum::http::Request::builder()
+                            .uri(previous.as_str())
+                            .body(axum::body::Body::empty())
+                            .unwrap(),
+                    )
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), StatusCode::CONFLICT);
+                assert_eq!(response.headers()["cache-control"], "no-store");
             }
             fixture.catalog.stop_all().unwrap();
             let unplugged = host(Arc::new(modules::ModuleCatalog::new(None)));

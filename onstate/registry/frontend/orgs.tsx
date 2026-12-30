@@ -10,7 +10,7 @@ import { CitizenSignatureModal } from '@citizenchain/onstate-platform/qr/Citizen
 import { IdentityCidInput } from '@citizenchain/onstate-platform/controls/IdentityCidInput';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import { useEffect, useRef, useState, useMemo, useCallback, type ReactNode } from 'react';
-import { Alert, Button, Descriptions, Form, Input, InputNumber, Select, Space, Spin, Typography, AutoComplete, Col, Row, Card, Tag, Table, Upload } from 'antd';
+import { Alert, Button, Descriptions, Form, Input, Select, Space, Spin, Typography, AutoComplete, Col, Row, Card, Tag, Table, Upload } from 'antd';
 import { notice, normalizeNoticeText } from '@citizenchain/onstate-platform/controls/notice';
 import { AccountList } from '@citizenchain/onstate-platform/accounts/AccountList';
 import { InstitutionAccounts, InstitutionCitizenPay, InstitutionFundsPanel } from '@citizenchain/onstate-platform/accounts/AccountManageSection';
@@ -18,8 +18,7 @@ import { SearchOutlined, UploadOutlined, DownloadOutlined, DeleteOutlined } from
 import type { EducationType, PartnershipKind, PrivateType, InstitutionDetail, InstitutionListRow, LegalRepresentativePhoto, PageResult, InstitutionCategory, Institution } from '@citizenchain/onstate-platform/institutions/api';
 import { PRIVATE_TYPE_LABEL, PARTNERSHIP_KIND_LABEL, EDUCATION_TYPE_LABEL } from '@citizenchain/onstate-platform/institutions/labels';
 import { RolesView } from '@citizenchain/onstate-platform/institutions/RolesView';
-import { AssignmentsView } from '@citizenchain/onstate-platform/institutions/AssignmentsView';
-import { RepresentativeInformation, RepresentativeView } from '@citizenchain/onstate-platform/institutions/RepresentativeView';
+import { RepresentativeInformation } from '@citizenchain/onstate-platform/institutions/RepresentativeView';
 import { InstitutionDetailNavLayout } from '@citizenchain/onstate-platform/workspace/DetailLayout';
 import type { ColumnsType } from 'antd/es/table';
 import { useInstitutionCodeLabels } from '@citizenchain/onstate-platform/institutions/institutionLabels';
@@ -27,10 +26,11 @@ import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, use
 import type { InstitutionCodeLabelMap } from '@citizenchain/onstate-platform/institutions/institutionLabels';
 import { tryEncodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import { CID_MODAL_Z_INDEX } from '@citizenchain/onstate-platform/controls/modalStack';
-import { dateFromDay, InstitutionGovernancePolicyContext, type InstitutionGovernancePolicy, type GovernanceDraft } from '@citizenchain/onstate-platform/institutions/governance';
+import { dateFromDay, GovernanceStatus, InstitutionGovernancePolicyContext, useGovernanceState, type InstitutionGovernancePolicy } from '@citizenchain/onstate-platform/institutions/governance';
 import { onstateGovernancePolicy } from '@citizenchain/onstate-platform/institutions/onstatePolicy';
 import type { UploadFile } from 'antd/es/upload/interface';
 import { hasRegistryCommissionerRole, getCidMeta, listCidTowns, loadCachedCidCities, useScope, readRegistryCache, writeRegistryCache, type CidCityItem, type CidTownItem, type CidMetaResult } from './regions';
+import { RegistryAppointments } from './appointments';
 
 // ─── 请求 DTO ───────────────────────────────────────────────── / ─── Request DTO ────────────────────────────────────────
 
@@ -2486,8 +2486,7 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
                       </AutoComplete>
                     </Form.Item>
       </Form>}
-      <DirectOperationDialogs.Provider value><RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber}
-        canWrite={governanceWritable} institution={inst} embedded/></RegistryGovernance></DirectOperationDialogs.Provider>
+      <InstitutionRepresentative key={inst.cidNumber} auth={auth} institution={inst} />
     </DirectoryCard>
   );
 
@@ -2510,7 +2509,7 @@ export const PrivateDetailLayout: React.FC<PrivateDetailLayoutProps> = ({
             ? [{ key: 'governance', label: '机构治理', content: governanceSection }]
             : []),
           {key:'roles',label:'岗位管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
-          {key:'assignments',label:'任职管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
+          { key: 'assignments', label: '任职管理', content: <RegistryAppointments auth={auth} cidNumber={inst.cidNumber} /> },
           { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}
             cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={onReload} /> },
           { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },
@@ -2621,13 +2620,48 @@ function RegistryDetailError({ error, onBack, onReload }: {
   </Space>} />;
 }
 
+function RepresentativeSection({ auth, current, photo, children }: {
+  auth: AdminAuth; current?: ChainInstitutionDetail['representative']; photo?: Institution | null; children?: ReactNode;
+}) {
+  return <section aria-label="法定代表人" style={{ marginTop: 24 }}>
+    <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
+    {children ?? <RepresentativeInformation auth={auth} current={current} photo={photo} />}
+  </section>;
+}
+
+function InstitutionRepresentative({ auth, institution }: { auth: AdminAuth; institution: Institution }) {
+  const cidNumber = institution.cidNumber;
+  const { state, error, loading, reload } = useGovernanceState({ auth, cidNumber });
+  if (!state) {
+    return <RepresentativeSection auth={auth}>
+      <GovernanceStatus loading={loading} error={error} reload={reload} />
+    </RepresentativeSection>;
+  }
+  // 照片须对应同一机构当前链上法定代表人。
+  const current = state.representative;
+  const photo = state.cidNumber === cidNumber && current && institution.legalRepresentative?.cid_number === current.personCid
+    ? institution : null;
+  return <RepresentativeSection auth={auth} current={current} photo={photo} />;
+}
+
+function AssignmentsTable({ roles }: { roles: ChainInstitutionRole[] }) {
+  const assignments = roles.flatMap(role => role.assignments.map(assignment => ({
+    ...assignment, roleCode: role.roleCode, roleName: role.roleName, termRequired: role.termRequired,
+  })));
+  return <Table size="small" dataSource={assignments} rowKey={row => row.roleCode + ':' + row.personCid}
+    locale={{ emptyText: '链上暂无任职记录' }} columns={[
+      { title: '岗位', dataIndex: 'roleName' },
+      { title: '人员身份CID号', render: (_, row) => <IdentityCidText value={row.personCid} /> },
+      { title: '任期开始', render: (_, row) => row.termRequired ? dateFromDay(row.termStart) || '—' : '无任期' },
+      { title: '任期结束', render: (_, row) => row.termRequired ? dateFromDay(row.termEnd) || '—' : '无任期' },
+      { title: '来源', dataIndex: 'sourceLabel' },
+      { title: '状态', render: (_, row) => row.effective ? '有效' : row.active ? '未生效或已到期' : '已结束' },
+    ]} />;
+}
+
 function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
   auth: AdminAuth; institution: InstitutionListRow; chainDetail?: ChainInstitutionDetail; onBack?: () => void;
 }) {
-  const representative = chainDetail?.representative;
-  const assignments = chainDetail?.roles.flatMap(role => role.assignments.map(assignment => ({
-    ...assignment, roleCode: role.roleCode, roleName: role.roleName, termRequired: role.termRequired,
-  }))) ?? [];
   return <InstitutionDetailNavLayout
     backAction={onBack ? { label: '返回列表', onClick: onBack } : undefined}
     title={institution.fullName ?? institution.shortName ?? institution.cidNumber}
@@ -2636,10 +2670,7 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
       { key: 'info', label: '机构管理', content: <DirectoryCard title="机构管理">
         <InstitutionInfoTable detail={{ institution }} />
         {institution.registrarName && <Typography.Text>注册局：{institution.registrarName}</Typography.Text>}
-        <section aria-label="法定代表人" style={{ marginTop: 24 }}>
-          <h2 style={{ margin: '0 0 16px', fontSize: 16 }}>法定代表人</h2>
-          <RepresentativeInformation auth={auth} current={representative}/>
-        </section>
+        <RepresentativeSection auth={auth} current={chainDetail?.representative} />
       </DirectoryCard> },
       ...(chainDetail ? [
         { key: 'roles', label: '岗位管理', content: <Card title="岗位管理">
@@ -2652,15 +2683,7 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
             ]} />
         </Card> },
         { key: 'assignments', label: '任职管理', content: <Card title="任职管理">
-          <Table size="small" dataSource={assignments} rowKey={row => row.roleCode + ':' + row.personCid}
-            locale={{ emptyText: '链上暂无任职记录' }} columns={[
-              { title: '岗位', dataIndex: 'roleName' },
-              { title: '人员身份CID号', render: (_, row) => <IdentityCidText value={row.personCid} /> },
-              { title: '任期开始', render: (_, row) => row.termRequired ? dateFromDay(row.termStart) || '—' : '无任期' },
-              { title: '任期结束', render: (_, row) => row.termRequired ? dateFromDay(row.termEnd) || '—' : '无任期' },
-              { title: '来源', dataIndex: 'sourceLabel' },
-              { title: '状态', render: (_, row) => row.effective ? '有效' : row.active ? '未生效或已到期' : '已结束' },
-            ]} />
+          <AssignmentsTable roles={chainDetail.roles} />
         </Card> },
         { key: 'accounts', label: '账户管理', content: <AccountList title="账户管理" accounts={chainDetail.accounts}
           loading={false} canDelete={false} /> },
@@ -2695,8 +2718,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
         actions={(canWrite || canWriteGovernance) && detail.canUpdateNames && <InstitutionNamesEditor auth={auth} institution={inst} structuredTradeName={detail.structuredTradeName} onReload={load}/>}
       >
         <InstitutionInfoTable detail={detail} />
-        <DirectOperationDialogs.Provider value><RegistryGovernance><RepresentativeView auth={auth} cidNumber={inst.cidNumber}
-          canWrite={governanceWritable} institution={inst} embedded/></RegistryGovernance></DirectOperationDialogs.Provider>
+        <InstitutionRepresentative key={inst.cidNumber} auth={auth} institution={inst} />
       </DirectoryCard>
     );
 
@@ -2727,7 +2749,7 @@ export const GovDetailPage: React.FC<GovDetailPageProps> = ({ auth, cidNumber, c
                 }]
               : []),
             {key:'roles',label:'岗位管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><RolesView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
-            {key:'assignments',label:'任职管理',content:<DirectOperationDialogs.Provider value><RegistryGovernance><AssignmentsView auth={auth} cidNumber={inst.cidNumber} canWrite={governanceWritable}/></RegistryGovernance></DirectOperationDialogs.Provider>},
+            { key: 'assignments', label: '任职管理', content: <RegistryAppointments auth={auth} cidNumber={inst.cidNumber} /> },
             { key: 'accounts', label: '账户管理', badge: accounts.length, content: <InstitutionAccounts auth={auth}
               cidNumber={inst.cidNumber} fullName={inst.fullName ?? ''} accounts={accounts} loading={loading} onReload={load} /> },
             { key: 'citizenpay', label: '公民付', content: <InstitutionCitizenPay auth={auth} cidNumber={inst.cidNumber} accounts={accounts} /> },
@@ -4013,29 +4035,15 @@ const cityCommissioner = 'CITY_REGISTRY_COMMISSIONER';
 const isCommissioner = (role: string) => role === federalCommissioner || role === cityCommissioner;
 
 const registryGovernance: InstitutionGovernancePolicy = {
-    ...onstateGovernancePolicy,
-    canChooseTarget: auth => auth.institutionCode === 'FRG' || !!onstateGovernancePolicy.canChooseTarget?.(auth),
+    externalConfiguration: onstateGovernancePolicy.externalConfiguration,
     canAppoint: (auth, state) =>
         (auth.institutionCode !== 'FRG' && auth.institutionCode !== 'CREG') ||
         auth.institutionCidNumber === state.cidNumber || !!state.registryAppointment,
     appointmentRoles(auth, state, change) {
-        if (change?.kind === 'governmentResidence') {
-            return auth.roleCodes.filter(role => role === federalCommissioner);
-        }
         if (auth.institutionCidNumber === state.cidNumber || (auth.institutionCode !== 'FRG' && auth.institutionCode !== 'CREG')) {
             return onstateGovernancePolicy.appointmentRoles?.(auth, state, change);
         }
         return state.registryAppointment ? auth.roleCodes.filter(isCommissioner) : [];
-    },
-    protectedRole: isCommissioner,
-    protectedAssignment: assignments => ({
-        kind: 'registryCommissioners',
-        members: assignments.map(({ personCid, termStart, termEnd }) => ({ personCid, termStart, termEnd })),
-    }),
-    renderAssignmentActions({ auth, canWrite }, state, onDraft) {
-        if (canWrite === false || auth.institutionCidNumber !== state.cidNumber ||
-            auth.institutionCode !== 'FRG' || !auth.roleCodes.includes(federalCommissioner)) return null;
-        return <GovernmentResidencePanel onDraft={onDraft}/>;
     },
     hasApprovalQuorum(signers, proofs) {
         const commissioner = signers.find(signer => isCommissioner(signer.roleCode))?.roleCode;
@@ -4050,38 +4058,6 @@ const registryGovernance: InstitutionGovernancePolicy = {
 
 export function RegistryGovernance({ children }: { children: ReactNode }) {
     return <InstitutionGovernancePolicyContext.Provider value={registryGovernance}>{children}</InstitutionGovernancePolicyContext.Provider>;
-}
-
-function GovernmentResidencePanel({ onDraft }: { onDraft: (draft: GovernanceDraft) => void }) {
-    const [open, setOpen] = useState(false);
-    const [person, setPerson] = useState('');
-    const [province, setProvince] = useState('');
-    const [years, setYears] = useState<number | null>(null);
-    const confirm = () => {
-        const area = province.trim().toUpperCase();
-        if (!person.trim() || years == null || !Number.isInteger(years) || years < 0 || years > 125
-            || (area && !/^[A-Z]{2}$/.test(area))) {
-            notice.error(new Error('请填写人员 CID、居住年限及适用省份'), '核验资料无效');
-            return;
-        }
-        onDraft({
-            title: '核验任职所需居住年限', changes: {},
-            appointment: { kind: 'governmentResidence', person: person.trim(), province: area || undefined, completedYears: years },
-            rows: [{ label: '核验人员', before: person.trim(), after: years ? `${area || '境内'} · ${years} 年` : '撤回核验' }],
-        });
-        setOpen(false);
-    };
-    return <>
-        <Button onClick={() => setOpen(true)}>核验居住年限</Button>
-        <OperationModal directCancel title="核验任职所需居住年限" open={open} onCancel={() => setOpen(false)} onOk={confirm}
-            okText="核对核验" cancelText="取消" zIndex={CID_MODAL_Z_INDEX.business}>
-            <Space direction="vertical" style={{ width: '100%' }}>
-                <IdentityCidInput aria-label="核验人员CID" value={person} onChange={e => setPerson(e.target.value)}/>
-                <Input aria-label="居住省份代码" placeholder="省份代码，境内累计年限留空" value={province} onChange={e => setProvince(e.target.value)} maxLength={2}/>
-                <InputNumber aria-label="已完成居住年限" placeholder="已完成年数，0 为撤回" min={0} max={125} precision={0} value={years} onChange={setYears}/>
-            </Space>
-        </OperationModal>
-    </>;
 }
 
 // 调用机构资料列表及文件上传、下载和删除接口。 / Call the institutional information list and file upload, download and delete interface.

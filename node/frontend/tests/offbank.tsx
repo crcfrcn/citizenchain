@@ -7,7 +7,7 @@ import {offbankApi} from '../offbank/api';
 const mocks=vi.hoisted(()=>({invoke:vi.fn()}));
 vi.mock('../client/tauri',()=>({invoke:mocks.invoke,sanitizeError:String}));
 const api=offbankApi as unknown as Record<string,(...args:unknown[])=>Promise<unknown>>;
-beforeEach(()=>{mocks.invoke.mockReset();});
+beforeEach(()=>{mocks.invoke.mockReset();sessionStorage.clear();});
 it("testOffbankEndpointConnectivity保留唯一IPC合同且返回真实回执", async () => { const receipt = { receipt: '合成回执' }; mocks.invoke.mockResolvedValueOnce(receipt); await expect(api["testOffbankEndpointConnectivity"](...["test.example",443,"peer","fixture"])).resolves.toBe(receipt); expect(mocks.invoke).toHaveBeenCalledExactlyOnceWith("test_offbank_endpoint_connectivity", {"domain":"test.example","port":443,"expectedPeerId":"peer","offbankCid":"fixture"}); });
 const registration={amount:"100000000",nonce:3,expiresAt:600,expected:"00".repeat(32),receipts:[]};
 it.each([
@@ -133,7 +133,7 @@ it('账户管理员只能进入经营工作台，桌面不开放经营或注销'
    if(cmd==='get_role_access')return [{roleCode:'ACCOUNT_ADMINISTRATOR',personCid:'alice',accountId:signer}];
    throw Error(cmd);
  });
- const view=render(<OffbankInstitutionDetailPage cidNumber="fixture" onBack={()=>{}} onOpenOtherAccounts={()=>{}} onOpenAssignments={()=>{}} onDeclareNode={()=>{}}/>);
+ const view=render(<OffbankInstitutionDetailPage cidNumber="fixture" onBack={()=>{}} onOpenOtherAccounts={()=>{}} onOpenAssignments={()=>{}} onSettings={()=>{}}/>);
  try{
    await screen.findByRole('button',{name:'打开经营工作台'});
    expect(screen.queryByLabelText('收款地址')).toBeNull();
@@ -170,7 +170,7 @@ it('清算行从最新提案开始翻页，到期后隐藏缓存记录并保留�
   });
   const page = (height: number) => <DesktopReadContext.Provider value={{reads, height}}>
     <OffbankInstitutionDetailPage cidNumber="fixture" onBack={() => {}} onOpenOtherAccounts={() => {}}
-      onOpenAssignments={() => {}} onDeclareNode={() => {}} />
+      onOpenAssignments={() => {}} onSettings={() => {}} />
   </DesktopReadContext.Provider>;
   const view = render(page(21702));
   try {
@@ -267,7 +267,7 @@ const backupKey='0x'+'22'.repeat(32);
 const candidate={cidNumber:'demo-one',fullName:'示例股份公司',walletKey:addressKey,seats:[
   {role:'LR',person:'rep',mine:true,bound:true,representative:true},
   {role:'SYSTEM_ADINISTRATOR',person:'admin-a',mine:false,bound:true,representative:false},
-  {role:'SYSTEM_ADINISTRATOR',person:'admin-b',mine:false,bound:true,representative:false},
+  {role:'SYSTEM_ADINISTRATOR',person:'rep',mine:true,bound:true,representative:false},
 ]};
 vi.mock('../desktop/scanner',()=>({
   QrScanner:()=> <span>摄像头扫码</span>,
@@ -275,14 +275,15 @@ vi.mock('../desktop/scanner',()=>({
     <button onClick={()=>onResult({cc58Address:address})}>模拟扫描账户</button>
 }));
 
-it('统一签名弹窗在没有挑战码时先显示账户码扫描',async()=>{
+it('统一签名弹窗打开就保留占位二维码和账户码识别双列',async()=>{
   const {CitizenSignatureModal}=await vi.importActual<typeof import('../desktop/signing')>('../desktop/signing');
   const view=render(<CitizenSignatureModal open title="扫码签名" onScan={vi.fn()} onScanError={vi.fn()} onCancel={vi.fn()}/>);
   try{
     expect(screen.getByText('识别账户码')).toBeTruthy();
     expect(screen.getByText('摄像头扫码')).toBeTruthy();
     expect(screen.queryByText('识别签名')).toBeNull();
-    expect(view.container.querySelector('.citizen-signature-qr-box')).toBeNull();
+    expect(view.container.querySelector('.citizen-signature-qr-box')?.getAttribute('aria-hidden')).toBe('true');
+    expect(view.container.querySelectorAll('.citizen-signature-pane')).toHaveLength(2);
   }finally{view.unmount();}
 });
 
@@ -308,13 +309,13 @@ function registrationDialog(onRegistered=vi.fn()){
   }};
 }
 
-it('清算行页保留在弹窗背景，取消不会写入已添加列表',()=>{
+it('本机未登记时开放添加，取消时保持空页',async()=>{
   const previous=Object.getOwnPropertyDescriptor(HTMLDialogElement.prototype,'showModal');
   Object.defineProperty(HTMLDialogElement.prototype,'showModal',{configurable:true,value(this:HTMLDialogElement){this.open=true;}});
-  mocks.invoke.mockResolvedValue('');
+  mocks.invoke.mockImplementation(async(name:string)=>name==='offbank_settings_cid'?null:'');
   const view=render(<OffbankSection/>);
   try {
-    const add=screen.getByRole('button',{name:/添加清算行/});
+    const add=await screen.findByRole('button',{name:/添加清算行/});
     fireEvent.click(add);
     const modal=screen.getByRole('dialog',{name:'添加清算行'});
     expect(modal.classList.contains('wallet-manager-modal')).toBe(true);
@@ -445,11 +446,11 @@ it.each([0,1,2])('按钱包地址反查时，%i 条结果具有对应选择状�
   }finally{view.close()}
 });
 
-it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在最终事件为 registered 时保存（%s）',async terminal=>{
+it.each(['registered','failed','payment','uncertain'])('登记联署后确认发起钱包签名和提交，按最终回执处理（%s）',async terminal=>{
   const expiresAt=Math.floor(Date.now()/1000)+120;
   const qr={requestId:'challenge',requestJson:JSON.stringify({e:expiresAt})};
-  let finalize:(result:{state:string;cursor:number})=>void=()=>{};
-  const finalized=new Promise<{state:string;cursor:number}>(resolve=>{finalize=resolve;});
+  let finalize:(result:{state:string;cursor:number;reason?:string})=>void=()=>{};
+  const finalized=new Promise<{state:string;cursor:number;reason?:string}>(resolve=>{finalize=resolve;});
   mocks.invoke.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
     switch(name){
       case 'query_local_peer_id': return 'fixture-peer';
@@ -466,7 +467,10 @@ it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在�
       case 'build_register_offbank_request': return {...qr,expectedPayloadHash:'payload',signNonce:3,signBlockNumber:0};
       case 'verify_offbank_registration_signature': return 'original-hash';
       case 'offbank_result': return args.txHash?finalized:{cursor:9};
-      case 'submit_register_offbank': return {txHash:'original-hash'};
+      case 'submit_register_offbank':
+        if(terminal==='payment')throw Error('登记已拒绝：RPC 返回错误: {"code":1010,"message":"Invalid Transaction","data":"Inability to pay some fees (e.g. account balance too low)"}');
+        if(terminal==='uncertain')throw Error('提交连接已中断');
+        return {txHash:'original-hash'};
       default: throw Error(name);
     }
   });
@@ -520,6 +524,9 @@ it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在�
     const signing=screen.getByRole('region',{name:'签名'});
     const mode=screen.getByLabelText('签名模式');
     expect(within(signing).getAllByRole('button',{name:'签名'})).toHaveLength(3);
+    const repeated=within(signing).getAllByText('rep');
+    expect(repeated).toHaveLength(2);
+    expect(repeated[0].closest('.offbank-registration-seat')).not.toBe(repeated[1].closest('.offbank-registration-seat'));
     fireEvent.change(mode,{target:{value:'admins'}});
     expect(within(signing).getAllByRole('button',{name:'签名'})).toHaveLength(2);
     expect(within(signing).queryByText('法定代表人')).toBeNull();
@@ -546,99 +553,69 @@ it.each(['registered','failed'])('单屏扫码、报价、验签及提交只在�
       })));
       await waitFor(()=>expect(screen.getAllByText('已签名')).toHaveLength(index+1));
     }
-    const confirm=screen.getByRole('button',{name:'确认'}) as HTMLButtonElement;
-    expect(confirm.disabled).toBe(true);
-    fireEvent.click(screen.getByText('签署最终交易'));
-    fireEvent.click(await screen.findByText('扫描回执'));
-    await waitFor(()=>expect(confirm.disabled).toBe(false));
+    const confirm=screen.getByRole<HTMLButtonElement>('button',{name:'确认'});
+    expect(confirm.disabled).toBe(false);
+    expect(screen.queryByText('签署最终交易')).toBeNull();
+    fireEvent.click(confirm);
     expect(mocks.invoke.mock.calls.some(([name])=>name==='submit_register_offbank')).toBe(false);
-    fireEvent.click(confirm);fireEvent.click(confirm);
-    await waitFor(()=>expect(mocks.invoke).toHaveBeenCalledWith('offbank_result',{txHash:'original-hash',cursor:9}));
+    fireEvent.click(await screen.findByText('扫描回执'));
+    if(terminal==='payment'){
+      await screen.findByText('发起人余额不足，无法支付链上交易费');
+      expect(screen.getByRole<HTMLButtonElement>('button',{name:'取消'}).disabled).toBe(false);
+      expect(confirm.disabled).toBe(false);
+      expect(mocks.invoke.mock.calls.filter(([name,args])=>name==='offbank_result'&&args.txHash)).toHaveLength(0);
+      return;
+    }
+    await screen.findByText('等待链上最终性');
+    expect(screen.queryByText('查询原交易')).toBeNull();
+    expect(mocks.invoke).toHaveBeenCalledWith('offbank_result',{txHash:'original-hash',cursor:9});
     expect(mocks.invoke.mock.calls.filter(([name])=>name==='submit_register_offbank')).toHaveLength(1);
     expect(view.onRegistered).not.toHaveBeenCalled();
-    finalize({state:terminal,cursor:10});
-    if(terminal==='registered') {
-      await waitFor(()=>expect(view.onRegistered).toHaveBeenCalledExactlyOnceWith(candidate));
+    finalize({state:terminal==='uncertain'?'registered':terminal,cursor:10,reason:terminal==='failed'?'本机已登记清算行':undefined});
+    if(terminal==='registered'||terminal==='uncertain') {
+      await waitFor(()=>expect(view.onRegistered).toHaveBeenCalledExactlyOnceWith(candidate.cidNumber));
     } else {
-      await screen.findByText(/交易执行失败/);
+      await screen.findByText('本机已登记清算行');
       expect(view.onRegistered).not.toHaveBeenCalled();
+      expect(screen.getByRole<HTMLButtonElement>('button',{name:'取消'}).disabled).toBe(false);
+      expect(screen.queryByText('等待链上最终性')).toBeNull();
     }
   }finally{view.close()}
 });
 
 
-import {OffbankSettings} from '../offbank/settings';
-
-it('清算行只允许更换，旧钱包在确认接管后才退出已激活状态',async()=>{
-  const old='0x'+'11'.repeat(32), other='0x'+'22'.repeat(32), next='0x'+'33'.repeat(32);
-  const cards=[{person:'admin-a',wallets:[old,other]},{person:'admin-b',wallets:[next]}];
-  let promoted=false;
-  const request={requestId:'approved-rotation',requestJson:JSON.stringify({e:Math.floor(Date.now()/1000)+120})};
-  mocks.invoke.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
-    if(name==='query_offbank_node_info')return null;
-    if(name==='get_institution_roles')return{cidNumber:'test',roles:[]};
-    if(name==='offbank_key_status')return{cards,current:promoted?next:old};
-    if(name==='prepare_offbank_key_change'){
-      expect(args.author).not.toBe(old);
-      expect(args.person).toBe('admin-b');
-      return request;
-    }
-    if(name==='confirm_offbank_key_change')return{cards,current:old,pending:next};
+it('已登记节点直接显示唯一清算行，管理进入人员，设置只显示节点配置',async()=>{
+  const accountId='0x'+'11'.repeat(32);
+  const roles=['LR','SYSTEM_ADINISTRATOR','DIRECTOR'].map((roleCode,index)=>({
+    roleCode,roleName:['法定代表人','系统管理员','董事'][index],termRequired:false,
+    active:true,seats:1,permissions:[],assignments:[{personCid:'same-person',accountId,active:true,effective:true}],
+  }));
+  mocks.invoke.mockImplementation(async(name:string)=>{
+    if(name==='offbank_settings_cid')return 'test';
+    if(name==='query_offbank_node_info')return {...selfTest,peerId:'fixture-peer',rpcDomain:selfTest.domain,rpcPort:443};
+    if(name==='fetch_offbank_institution_detail')return{cidNumber:'test',fullName:'本机清算行',roles,threshold:2,
+      mainAccountInfo:{accountId,balanceFen:'200'},otherAccounts:[]};
+    if(name==='get_role_access')return [];
+    if(name==='get_account_balances')return {};
+    if(name==='fetch_offbank_institution_proposals')return{items:[],hasMore:false};
     throw Error(name);
   });
-  const view=render(<OffbankSettings cid="test" onBack={()=>{}}/>);
+  const view=render(<OffbankSection/>);
   try{
-    expect(await screen.findAllByText('已激活')).toHaveLength(1);
-    expect(screen.queryByRole('button',{name:/删除/})).toBeNull();
-    fireEvent.click(within(screen.getByText('admin-b').closest('section')!).getByRole('button',{name:'更换'}));
-    const author=screen.getByLabelText('授权钱包') as HTMLSelectElement;
-    expect([...author.options].map(o=>o.value)).not.toContain(old);
-    expect([...author.options].map(o=>o.value)).toContain(other);
-    fireEvent.change(screen.getByLabelText('钱包私钥'),{target:{value:'fixture-secret'}});
-    fireEvent.change(screen.getByLabelText('保护口令'),{target:{value:'fixture-password'}});
-    fireEvent.click(screen.getByRole('button',{name:/^确认$/}));
-    fireEvent.click(await screen.findByText('扫描回执'));
-    await waitFor(()=>expect(screen.queryByLabelText('钱包私钥')).toBeNull());
-    expect(screen.getAllByText('已激活')).toHaveLength(1);
-    await screen.findByText('等待新钱包接管');
-    expect(within(screen.getByText('admin-a').closest('section')!).getByText('已激活')).toBeTruthy();
-    expect(screen.queryByRole('button',{name:/删除/})).toBeNull();
-    promoted=true;
-    await waitFor(()=>expect(within(screen.getByText('admin-b').closest('section')!).getByText('已激活')).toBeTruthy(),
-      {timeout:4000});
-    expect(screen.getAllByText('已激活')).toHaveLength(1);
-  }finally{view.unmount();}
-});
-
-
-it('首次设置在运行中等待接管，确认前不显示已激活',async()=>{
-  const wallet='0x'+'37'.repeat(32);
-  const cards=[{person:'admin-a',wallets:[wallet]}];
-  let active=false;
-  const back=vi.fn();
-  mocks.invoke.mockImplementation(async(name:string,args:Record<string,unknown>)=>{
-    if(name==='query_offbank_node_info')return null;
-    if(name==='get_institution_roles')return{cidNumber:'test',roles:[]};
-    if(name==='offbank_key_status')return{cards,current:active?wallet:null};
-    if(name==='activate_offbank_key'){
-      expect(args).toEqual({cid:'test',person:'admin-a',privateKey:'fixture-secret',password:'fixture-password'});
-      return{cards,current:null,pending:wallet};
-    }
-    throw Error(name);
-  });
-  const view=render(<OffbankSettings cid="test" onBack={back}/>);
-  try{
-    fireEvent.click(await screen.findByRole('button',{name:/^激活$/}));
-    fireEvent.change(screen.getByLabelText('钱包私钥'),{target:{value:'fixture-secret'}});
-    fireEvent.change(screen.getByLabelText('保护口令'),{target:{value:'fixture-password'}});
-    fireEvent.click(screen.getByRole('button',{name:/^确认$/}));
-    await screen.findByText('等待新钱包接管');
-    expect(screen.queryByText('已激活')).toBeNull();
-    active=true;
-    await screen.findByText('已激活',{}, {timeout:4000});
-    expect(mocks.invoke.mock.calls.filter(([cmd])=>cmd==='activate_offbank_key')).toHaveLength(1);
-    expect(mocks.invoke.mock.calls.every(([cmd])=>['query_offbank_node_info','get_institution_roles',
-      'offbank_key_status','activate_offbank_key'].includes(cmd))).toBe(true);
-    expect(back).not.toHaveBeenCalled();
+    expect(await screen.findByRole('heading',{name:'本机清算行'})).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'添加清算行'})).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/管理/}));
+    expect(await screen.findByRole('heading',{name:'人员列表'})).toBeTruthy();
+    expect(screen.getAllByText('same-person')).toHaveLength(2);
+    expect(screen.getByText('法定代表人').closest('.institution-assignment-card')).not.toBe(
+      screen.getByText('系统管理员').closest('.institution-assignment-card'));
+    expect(screen.queryByText('董事')).toBeNull();
+    fireEvent.click(screen.getByRole('button',{name:/返回机构详情/}));
+    fireEvent.click(await screen.findByRole('button',{name:/设置/}));
+    expect(await screen.findByRole('heading',{name:'节点配置'})).toBeTruthy();
+    expect(screen.getByLabelText('HTTPS 证书')).toBeTruthy();
+    expect(screen.queryByLabelText('钱包私钥')).toBeNull();
+    expect(screen.queryByText('系统管理员')).toBeNull();
+    expect(mocks.invoke.mock.calls.some(([name])=>name==='offbank_key_status')).toBe(false);
   }finally{view.unmount();}
 });

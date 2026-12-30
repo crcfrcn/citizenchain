@@ -464,6 +464,12 @@
     }
   ],
   "personalRoutes": [
+    "/api/onapp/personal/registration/prepare",
+    "/api/onapp/personal/registration/approve",
+    "/api/onapp/personal/registration/main",
+    "/api/onapp/personal/registration/review",
+    "/api/onapp/personal/registration/submit",
+    "/api/onapp/personal/registration/status/{id}",
     "/api/onapp/personal/auth/check",
     "/api/onapp/personal/auth/logout"
   ],

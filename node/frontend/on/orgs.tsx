@@ -678,9 +678,6 @@ export type InstitutionGovernancePolicy = {
     canChooseTarget?: (auth: AdminAuth) => boolean;
     canAppoint?: (auth: AdminAuth, target: GovernanceState) => boolean;
     appointmentRoles?: (auth: AdminAuth, target: GovernanceState, change?: AppointmentChange) => string[] | undefined;
-    protectedRole?: (roleCode: string) => boolean;
-    protectedAssignment?: (assignments: InstitutionGovernanceAssignmentTargetInput[]) => AppointmentChange;
-    renderAssignmentActions?: (props: GovernanceViewProps, state: GovernanceState, onDraft: (draft: GovernanceDraft) => void) => React.ReactNode;
     hasApprovalQuorum?: (signers: readonly ConfigurationSigner[], proofs: readonly ConfigurationSigner[]) => boolean | undefined;
 };
 
@@ -1139,10 +1136,9 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
             signer => signer.personCid === props.auth.personCid && props.auth.roleCodes.includes(signer.roleCode))));
     const own = props.auth.institutionCidNumber === state.cidNumber;
     const registrarEligible = policy.canAppoint?.(props.auth, state) ?? true;
-    const specializedRole = !!role && policy.protectedRole?.(role.roleCode);
     const protectedWritable = props.canWrite !== false && registrarEligible &&
-        (role?.roleCode === systemAdministrator || (role?.roleCode === 'ACCOUNT_ADMINISTRATOR' && (own || policy.appointmentRoles?.(props.auth, state)?.length))
-            || (own && specializedRole)) && appointmentRoles(props.auth, state, policy).length > 0;
+        (role?.roleCode === systemAdministrator || (role?.roleCode === 'ACCOUNT_ADMINISTRATOR' && (own || policy.appointmentRoles?.(props.auth, state)?.length))) &&
+        appointmentRoles(props.auth, state, policy).length > 0;
     const governmentOffice = state.governmentOffices?.find(office => office.roleCode === role?.roleCode);
     const confirm = () => {
         if (!role)
@@ -1163,9 +1159,6 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
             if (protectedWritable && role.roleCode === 'ACCOUNT_ADMINISTRATOR') {
                 appointment = { kind: 'accountAdministrators', people: assignments.map(row => row.personCid) };
             }
-            if (protectedWritable && specializedRole) {
-                appointment = policy.protectedAssignment?.(assignments);
-            }
             setDraft({ title: '确认岗位任职变更', appointment,
                 changes: { assignmentChanges: [{ roleCode: role.roleCode, assignments }] },
                 rows: [{ label: role.roleName, before: assignmentSummary(state, role.termRequired, role.assignments), after: assignmentSummary(state, role.termRequired, assignments) }] });
@@ -1180,7 +1173,6 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
     {!props.frame && <Space style={{ marginBottom: 16 }}><Typography.Text>岗位</Typography.Text>{positionSelect}</Space>}
     {role && governmentOffice && <GovernmentOfficePanel key={role.roleCode} office={governmentOffice}
         role={role} auth={props.auth} canWrite={props.canWrite !== false} onDraft={setDraft}/>}
-    {policy.renderAssignmentActions?.(props, state, setDraft)}
     {role?.assignmentLocked && !governmentOffice && !protectedWritable && <Alert style={{ marginTop: 16 }} type="info" message="该岗位涉及专属治理或专属人员任免，本页只读"/>}
     <Table className={surfaceClass} rowKey="personCid" pagination={false} dataSource={role?.assignments ?? []} columns={[
             { title: '任职人员', render: (_, a) => a.personCid },

@@ -3,7 +3,6 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Alert, ConfigProvider } from 'antd';
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
-import { SigningExchange } from '../../../node/frontend/on/qr';
 import SelfRegistration, { type SelfRegistrationApi } from './self';
 import * as react from 'react';
 import * as react_jsx_runtime from 'react/jsx-runtime';
@@ -152,7 +151,7 @@ function Screen() {
         <span>私权机构</span>
       </header>
       {choices && <SelfRegistration moduleId={boot.moduleId} api={registration} kinds={choices.kinds} provinces={choices.provinces}
-        minimumAdministrators={choices.minimumAdministrators} renderSign={(wire, onSigned) => <SigningExchange key={wire} wire={wire} accept={onSigned}/>}
+        minimumAdministrators={choices.minimumAdministrators}
         onFinalized={receipt => { location.assign(login(receipt.institutionCid)); }}/>}
     </>}
   </main></ConfigProvider>;

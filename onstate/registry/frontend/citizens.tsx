@@ -11,7 +11,7 @@ import type { Dayjs } from 'dayjs';
 import { getCidMeta, listCidCities, listCidTowns, useScope, type CidCityItem, type CidProvinceItem, type CidTownItem } from './regions';
 import { notice } from '@citizenchain/onstate-platform/controls/notice';
 import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
-import { IdentityCidText, formatIdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
+import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import { encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import type { CSSProperties } from 'react';
 import { ArrowLeftOutlined, CloudUploadOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ScanOutlined, UploadOutlined } from '@ant-design/icons';
@@ -1185,7 +1185,10 @@ const identityTheme = { token: { controlHeight: 20 }, components: { Select: { op
 
 function DetailValue({ value, cid = false }: { value: string | number | null | undefined; cid?: boolean }) {
   const text = value === null || value === undefined || value === '' ? '' : String(value);
-  return <span title={cid ? formatIdentityCidText(text) : text} style={{ display: 'block', height: 20, lineHeight: '20px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{cid ? <IdentityCidText value={text} /> : text}</span>;
+  return <span title={text} style={cid
+    ? { display: 'block', lineHeight: '20px' }
+    : { display: 'block', height: 20, lineHeight: '20px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }
+  }>{cid ? <IdentityCidText value={text} /> : text}</span>;
 }
 
 function statusTag(status?: string) {

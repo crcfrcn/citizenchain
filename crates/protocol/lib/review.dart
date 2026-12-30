@@ -7298,6 +7298,11 @@ String? loginSystemName(List<int> payload) {
     'https://private.crcfrcn.com' => '私权机构工作台',
     'https://offbank.crcfrcn.com' => '清算行经营工作台',
     'https://personal.crcfrcn.com' => '个人应用',
+    'https://food.tuyulove.com' => '途遇餐饮',
+    'https://hotel.tuyulove.com' => '途遇酒店',
+    'https://ticket.tuyulove.com' => '途遇票务',
+    'https://tour.tuyulove.com' => '途遇旅行',
+    'https://factory.tuyulove.com' => '途遇厂家',
     _ => null,
   };
 }

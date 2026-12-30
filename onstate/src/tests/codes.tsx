@@ -1,19 +1,16 @@
-// 验证CID缩写呈现及复制时恢复完整原值。 / Verify that the CID abbreviation is presented and restored to the full original value when copying.
+// 验证身份 CID 始终完整显示，输入和复制使用原值。
 
 import { describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { formatIdentityCidText, IdentityCidText, identityCidUiText } from '../../../node/frontend/client/cid';
+import { IdentityCidText, identityCidUiText } from '../../../node/frontend/client/cid';
 
 describe('identity CID UI boundary', () => {
-  it('renders short identifiers while retaining complete raw values for copy', () => {
+  it('renders complete identifiers with the original year', () => {
     const full = 'GZ018-CREGM-159197206-2026';
-    const short = 'GZ018-CREGM-159197206';
     const html = renderToStaticMarkup(<IdentityCidText value={`身份CID号：${full}`} />);
     expect(html).toContain(`data-identity-cid="${full}"`);
-    expect(html).toContain(`>${short}</span>`);
-    expect(formatIdentityCidText(full)).toBe(short);
-    expect(full).toBe('GZ018-CREGM-159197206-2026');
-    expect(formatIdentityCidText('2026-11-22')).toBe('2026-11-22');
+    expect(html).toContain(`>${full}</span>`);
+    expect(identityCidUiText('2026-11-22')).toBe('2026-11-22');
     expect(identityCidUiText('公民号 / 身份ID / 机构CID / 居民CID号')).toBe('身份CID号 / 身份CID号 / 身份CID号 / 身份CID号');
   });
 });
@@ -41,7 +38,8 @@ browserTest('resting CID input retains the complete value for form submission an
     const input = host.querySelector('input')!;
     expect(input.value).toBe(full);
     expect(new FormData(host.querySelector('form')!).get('cidNumber')).toBe(full);
-    expect(host.textContent).toBe('GZ018-CREGM-159197206');
+    expect(input.style.color).not.toBe('transparent');
+    expect(host.textContent).toBe('');
     const event = new dom.window.Event('copy', { bubbles: true, cancelable: true });
     input.dispatchEvent(event); expect(event.defaultPrevented).toBe(false);
   } finally { await act(async () => root.unmount()); dom.window.close(); vi.unstubAllGlobals(); }

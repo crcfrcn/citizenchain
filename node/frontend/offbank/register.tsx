@@ -8,15 +8,14 @@ import { sanitizeError } from '../client/tauri';
 import { AddressScanModal } from '../desktop/scanner';
 import { CitizenSignatureModal } from '../desktop/signing';
 import { ScanIcon } from '../onchain/transfer';
-import { offbankApi, OffbankFailure, waitOffbank } from './api';
+import { offbankApi, OffbankFailure, registrationError, waitOffbank } from './api';
 import type { HttpsStatus, Registration, RegistrationCandidate, RegistrationSeat, SignedRegistration } from './api';
 import { validOffbankPort } from './node';
 import type { VoteSignRequestResult } from '../client/signing';
 
 type Props = {
-  institutionCid?: string;
   onClose: () => void;
-  onRegistered: (candidate: RegistrationCandidate) => void;
+  onRegistered: (cid: string) => void;
 };
 type Challenge = { requestJson:string; requestId:string } & (
   { seat: RegistrationSeat; wallet: string; draft: Registration } |
@@ -38,7 +37,28 @@ export function matchesRegistrationMode(seats: RegistrationSeat[], allAdmins:boo
   return count>seats.length/2 && seats.some(seat=>seat.representative&&signed.has(seatKey(seat)));
 }
 
-export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props) {
+type PendingRegistration={hash:string;cursor:number;cid:string;peer:string};
+const pendingKey='gmb-offbank-pending-registration';
+
+export function pendingRegistration(): PendingRegistration | null {
+  const raw=sessionStorage.getItem(pendingKey);
+  if(!raw)return null;
+  try {
+    const request=JSON.parse(raw) as PendingRegistration;
+    return typeof request.hash==='string'&&Number.isSafeInteger(request.cursor)&&request.cursor>=0
+      && typeof request.cid==='string'&&typeof request.peer==='string' ? request : null;
+  } catch {return null;}
+}
+
+function savePendingRegistration(request:PendingRegistration) {
+  sessionStorage.setItem(pendingKey,JSON.stringify(request));
+}
+
+export function clearPendingRegistration(hash:string) {
+  if(pendingRegistration()?.hash===hash)sessionStorage.removeItem(pendingKey);
+}
+
+export function OffbankAddPage({ onClose, onRegistered }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const operation = useRef(false);
   const certificateInput = useRef<HTMLInputElement>(null);
@@ -61,8 +81,7 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   const [scanVersion,setScanVersion] = useState(0);
   const [challenge,setChallenge] = useState<Challenge|null>(null);
   const [seconds,setSeconds] = useState(0);
-  const [approved,setApproved] = useState<{ signed: SignedRegistration; hash: string }|null>(null);
-  const [tracking,setTracking] = useState<{ hash: string; cursor: number }|null>(null);
+  const [waiting,setWaiting] = useState(false);
   const [certificate,setCertificate] = useState<File>();
   const [privateKey,setPrivateKey] = useState<File>();
   const [https,setHttps] = useState<{cid:string; status:HttpsStatus}>();
@@ -75,12 +94,6 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
   const [error,setError] = useState('');
   const candidate = candidates.find(item=>item.cidNumber===cid);
   const seats = candidate ? registrationSeats(candidate,allAdmins) : [];
-  const people = new Map<string,RegistrationSeat[]>();
-  for(const seat of seats) {
-    const assigned=people.get(seat.person)??[];
-    assigned.push(seat);
-    people.set(seat.person,assigned);
-  }
   const actor = seats.find(seat=>seat.mine && seat.representative) ?? seats.find(seat=>seat.mine);
   const amount = /^[0-9]{1,36}(\.[0-9]{1,2})?$/.test(capital)
     ? (BigInt(capital.split('.')[0])*100n+BigInt((capital.split('.')[1]??'').padEnd(2,'0'))).toString() : '';
@@ -114,14 +127,13 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
     let active=true;
     const timer=setTimeout(async()=>{
       try {
-        const list=(await offbankApi.findRegistrationCandidates(cc58AccountId(wallet)))
-          .filter(item=>!institutionCid||item.cidNumber===institutionCid);
+        const list=await offbankApi.findRegistrationCandidates(cc58AccountId(wallet));
         if (!active)return;
         setCandidates(list);setCid(list.length===1?list[0].cidNumber:'');setLookup('done');
       } catch(e){if(active){setLookup('error');setError(sanitizeError(e));}}
     },250);
     return ()=>{active=false;clearTimeout(timer)};
-  },[wallet,institutionCid]);
+  },[wallet]);
   useEffect(()=>{
     if(!amount)return;
     let active=true;
@@ -136,7 +148,7 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
         Math.max(0,(draft?.expiresAt??0)-Math.floor(Date.now()/1000));
       setSeconds(remaining);
       if(!remaining && !operation.current){
-        setChallenge(null);setScanSeat(null);setApproved(null);
+        setChallenge(null);setScanSeat(null);
         setDraft(null);setQuorum(false);setError('签名已过期，请重新签署');
       }
     };
@@ -147,7 +159,7 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
 
   // 钱包、机构、资金或接入参数变化后，旧回执不再属于当前登记。
   function invalidate() {
-    setDraft(null);setQuorum(false);setChallenge(null);setScanSeat(null);setApproved(null);setError('');
+    setDraft(null);setQuorum(false);setChallenge(null);setScanSeat(null);setError('');
   }
   function changeWallet(value:string) {
     if(value===wallet){setScanner(false);return;}
@@ -158,7 +170,7 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
     if(operation.current)return;
     operation.current=true;setBusy(true);setError('');
     try {await work();}
-    catch(e){setError(sanitizeError(e));}
+    catch(e){setError(registrationError(e));}
     finally{operation.current=false;setBusy(false);}
   }
   async function probe() {
@@ -210,8 +222,9 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
       setScanSeat(null);
     });
   }
-  async function signTransaction() {
-    if(!target||!draft||!quorum||signatureExpired)return;
+  async function confirm() {
+    if(!target||!draft||!quorum||!passed||!valid||signatureExpired)return;
+    if(pendingRegistration()){setError('上一笔登记尚未取得最终结果');return;}
     await run(async()=>{
       const transaction=await offbankApi.buildRegisterOffbankRequest(...target,draft);
       setChallenge({...transaction,transaction,draft});
@@ -225,7 +238,7 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
         const receipt={role:challenge.seat.role,person:challenge.seat.person,requestId:challenge.requestId,wallet:challenge.wallet,response:responseJson};
         const next={...challenge.draft,receipts:[...challenge.draft.receipts,receipt]};
         const checked=await offbankApi.offbankApproval(...target,amount,next,null,null);
-        setApproved(null);setDraft(checked.draft);
+        setDraft(checked.draft);
         setQuorum(checked.ready&&matchesRegistrationMode(seats,allAdmins,checked.draft));setChallenge(null);
       } else {
         const [expectedPublicKey,actorCidNumber,actorRoleCode,peerId,rpcDomain,rpcPort]=target;
@@ -234,40 +247,42 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
           actorCidNumber,actorRoleCode,peerId,rpcDomain,rpcPort,registration:challenge.draft,
           signNonce:tx.signNonce,signBlockNumber:tx.signBlockNumber,responseJson};
         const hash=await offbankApi.verifyRegistrationSignature(signed);
-        setApproved({signed,hash});setChallenge(null);
+        const {cursor}=await offbankApi.result(null,0);
+        setChallenge(null);
+        // 原哈希先交给待确认状态，再广播，防止不确定的应答导致重复登记。
+        savePendingRegistration({hash,cursor,cid:actorCidNumber,peer:peerId});
+        try {
+          const sent=await offbankApi.submitRegisterOffbank(signed.requestId,signed.expectedPublicKey,signed.expectedPayloadHash,
+            signed.actorCidNumber,signed.actorRoleCode,signed.peerId,signed.rpcDomain,signed.rpcPort,signed.registration,
+            signed.signNonce,signed.signBlockNumber,signed.responseJson);
+          if(sent.txHash!==hash)throw Error('登记提交结果待核对');
+        } catch(e) {
+          const reason=sanitizeError(e instanceof Error ? e.message : e);
+          if(reason.startsWith('登记已拒绝：')||reason.includes('Inability to pay some fees')) {
+            clearPendingRegistration(hash);
+            if(reason.includes('序号')||reason.includes('outdated')||reason.includes('已过期'))invalidate();
+            throw Error(registrationError(e));
+          }
+          // 应答未明时继续查看原哈希，不自动补发。
+        }
+        setWaiting(true);
+        try {
+          await waitOffbank(hash,cursor,['registered']);
+          clearPendingRegistration(hash);
+          onRegistered(actorCidNumber);
+        } catch(e) {
+          if(e instanceof OffbankFailure){clearPendingRegistration(hash);invalidate();}
+          throw e;
+        } finally {
+          setWaiting(false);
+        }
       }
     });
   }
-  async function checkFinal(hash:string,cursor:number,item:RegistrationCandidate) {
-    try {
-      await waitOffbank(hash,cursor,['registered']);
-      onRegistered(item);
-    } catch(e) {
-      if(e instanceof OffbankFailure){setTracking(null);invalidate();}
-      throw e;
-    }
-  }
-  async function confirm() {
-    if(!candidate)return;
-    if(tracking){await run(()=>checkFinal(tracking.hash,tracking.cursor,candidate));return;}
-    if(!approved||!quorum||!passed||!valid||signatureExpired)return;
-    await run(async()=>{
-      const {hash,signed:x}=approved;
-      const {cursor}=await offbankApi.result(null,0);
-      setTracking({hash,cursor});setApproved(null);
-      // 先锁定原交易哈希。应答异常后只核对该笔交易，避免重复广播。
-      try {
-        const sent=await offbankApi.submitRegisterOffbank(x.requestId,x.expectedPublicKey,x.expectedPayloadHash,
-          x.actorCidNumber,x.actorRoleCode,x.peerId,x.rpcDomain,x.rpcPort,x.registration,x.signNonce,x.signBlockNumber,x.responseJson);
-        if(sent.txHash!==hash)throw Error('提交回执与原交易不一致，请查询原交易');
-      } catch(e){throw Error(sanitizeError(e)+'。请查询原交易');}
-      await checkFinal(hash,cursor,candidate);
-    });
-  }
-  const locked=busy||!!tracking;
+  const locked=busy;
   const signedSeats=new Set(draft?.receipts.map(seatKey));
   const signatureOpen=!!scanSeat||!!challenge;
-  const canConfirm=!busy&&!signatureOpen&&!scanner&&!tracking&&!!approved&&quorum&&!signatureExpired;
+  const canConfirm=!busy&&!signatureOpen&&!scanner&&!!draft&&quorum&&passed&&valid&&!signatureExpired;
   return <dialog ref={dialog} className="wallet-manager-modal offbank-registration-dialog" aria-labelledby="offbank-registration-title"
       onCancel={event=>{
         // 文件选择器的取消事件会冒泡，只处理弹窗自身的关闭请求。
@@ -338,26 +353,22 @@ export function OffbankAddPage({ institutionCid, onClose, onRegistered }: Props)
         {candidate&&<section className="offbank-registration-card" aria-label="签名">
           {!actor&&<p role="status">当前钱包无法以此模式发起登记</p>}
           <div className="offbank-registration-seats">
-            {[...people].map(([person,roles])=><div className="offbank-registration-seat" key={person}>
-              <IdentityCidText value={person}/>
-              {roles.map(seat=>{
-                const signed=signedSeats.has(seatKey(seat));
-                return <div className="offbank-registration-seat-role" key={seatKey(seat)}>
+            {seats.map(seat=>{
+              const signed=signedSeats.has(seatKey(seat));
+              return <div className="offbank-registration-seat" key={seatKey(seat)}>
+                <IdentityCidText value={seat.person}/>
+                <div className="offbank-registration-seat-role">
                   <span>{roleLabel(seat)}</span>
-                  <button type="button" disabled={signed||!valid||!passed||!actor||!seat.bound||
-                    (!draft&&seatKey(seat)!==seatKey(actor))} onClick={()=>requestSignature(seat)}>签名</button>
-                  {signed&&<span className="offbank-registration-ok">已签名</span>}
-                  {!seat.bound&&<span>钱包未绑定</span>}
-                </div>;
-              })}
-            </div>)}
+                  {signed?<span className="offbank-registration-ok">已签名</span>:
+                    <button type="button" disabled={!valid||!passed||!actor||!seat.bound||
+                      (!draft&&seatKey(seat)!==seatKey(actor))} onClick={()=>requestSignature(seat)}>签名</button>}
+                </div>
+              </div>;
+            })}
           </div>
-          {quorum&&!approved&&!tracking&&<button type="button" onClick={signTransaction}>签署最终交易</button>}
-          {approved&&<p role="status">最终交易已签名</p>}
         </section>}
       </fieldset>
-      {tracking&&<div><p role="status">等待链上确认 <code>{tracking.hash}</code></p>
-        <button type="button" disabled={busy} onClick={confirm}>查询原交易</button></div>}
+      {waiting&&<p role="status">等待链上最终性</p>}
       {error&&<p role="alert">{error}</p>}
       </main>
     </div>
