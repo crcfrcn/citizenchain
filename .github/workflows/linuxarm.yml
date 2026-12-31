@@ -66,7 +66,6 @@ jobs:
       CARGO_TARGET_DIR: "${{ github.workspace }}/target/build/linux-arm/cargo-target"
       CITIZENCHAIN_SOURCE_ROOT: "${{ github.workspace }}"
       CITIZENCHAIN_WORK_DIR: "${{ github.workspace }}/target/build/linux-arm"
-      CITIZENCHAIN_PREPARE_TUYU: '1'
       CARGO_INCREMENTAL: '1'
       npm_config_cache: "${{ github.workspace }}/target/cache/linux-arm/npm"
     outputs:
@@ -84,21 +83,6 @@ jobs:
         set -euo pipefail
         sudo apt-get update
         sudo apt-get install -y clang llvm-dev libclang-dev libssl-dev pkg-config unzip build-essential bison flex patchelf libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libpam0g-dev libxdo-dev
-        case "$MODULE_ID" in
-          ''|tuyufood|tuyuhotel|tuyufactory)
-            sudo apt-get install -y libbz2-dev libffi-dev liblzma-dev libreadline-dev libsqlite3-dev zlib1g-dev libpango-1.0-0 libpangoft2-1.0-0
-            ;;
-        esac
-        case "$MODULE_ID" in
-          ''|tuyufood|tuyuhotel|tuyufactory)
-            sudo apt-get install -y libbz2-dev libffi-dev liblzma-dev libreadline-dev libsqlite3-dev zlib1g-dev libpango-1.0-0 libpangoft2-1.0-0
-            ;;
-        esac
-        case "$MODULE_ID" in
-          ''|tuyuticket)
-            sudo apt-get install -y libcurl4-openssl-dev libfreetype-dev libicu-dev libjpeg-dev libonig-dev libpng-dev libpq-dev libsodium-dev libwebp-dev libxml2-dev libzip-dev
-            ;;
-        esac
         echo "LIBCLANG_PATH=$(llvm-config --libdir)" >> "$GITHUB_ENV"
         curl -fsSL --retry 3 https://github.com/protocolbuffers/protobuf/releases/download/v35.0/protoc-35.0-linux-aarch_64.zip -o "$RUNNER_TEMP/protoc.zip"
         unzip -q "$RUNNER_TEMP/protoc.zip" -d "$RUNNER_TEMP/protoc"
@@ -135,7 +119,6 @@ jobs:
       run: |
         set -euo pipefail
         NODE="$(node -p 'process.execPath')"; export NODE
-        "$NODE" --test onapp/tuyutour/tests/build.mjs
         TAURI_CONFIG="$(node -e 'console.log(JSON.stringify({build:{frontendDist:"frontend"}}))')"; export TAURI_CONFIG
         node scripts/runtime.mjs fixture
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm"
@@ -149,7 +132,7 @@ jobs:
       timeout-minutes: 5
       with:
         path: "${{ runner.temp }}/tataku"
-        key: &tuyuCacheKey tuyu-desktop-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/*/build.mjs', 'onapp/src/Cargo.toml', 'onapp/src/frontend/build.mjs', 'scripts/config.mjs', 'scripts/build.mjs') }}-${{ inputs.module || 'node' }}
+        key: &tuyuCacheKey tuyu-desktop-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/src/sources.lock.json', 'onapp/src/odoo.mjs', 'onapp/src/Cargo.toml', 'onapp/src/frontend/build.mjs', 'scripts/config.mjs', 'scripts/build.mjs') }}-${{ inputs.module || 'node' }}
     - name: 编译并归档指定模块
       if: ${{ inputs.module }}
       env:

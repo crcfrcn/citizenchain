@@ -65,7 +65,6 @@ jobs:
     timeout-minutes: 360
     env:
       PLATFORM: macos
-      CITIZENCHAIN_PREPARE_TUYU: '1'
       CITIZENCHAIN_RELEASE_VERSION: "${{ needs.prepare.outputs.version }}"
       TAURI_CONFIG: '{"version":"${{ needs.prepare.outputs.version }}"}'
       CITIZENCHAIN_SOURCE_SHA: "${{ github.sha }}"

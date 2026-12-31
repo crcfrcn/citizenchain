@@ -1,156 +1,19 @@
 import {ok} from 'node:assert/strict'; import {execFileSync, spawnSync} from 'node:child_process';
-import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
+import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {homedir} from 'node:os';
 import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
-import {readSharedLock} from '../onapp/src/frontend/build.mjs';
+import {odooLock, odooPython, prepareOdooRuntime} from '../onapp/src/odoo.mjs';
 import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease,moduleVersionParts,moduleBuildVersion} from './config.mjs';
 
 const applicationModules = ['personal', 'private', 'offbank', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
 
-function tourStorePath(tools, env) {
-  return env.CITIZENCHAIN_TOUR_STORE ??= join(tools, 'sources/tuyutour/pnpm');
-}
-
-// Linux ARM 和 macOS Runner 在线准备前置工具；缓存只是同版本工具的复用位置。
-export function prepareRunnerTools(root, work, tools, env, needed) {
-  mkdirSync(work, {recursive: true});
-  ok(realpathSync(work) === work, '在线资源准备目录不能经过符号链接');
-  const stage = mkdtempSync(join(work, 'tuyu-tools-'));
-  const bin = join(tools, 'bin');
-  const shared = needed.frappe ? readSharedLock({cargo:env.CARGO}) : undefined;
-  const ticket = JSON.parse(readFileSync(join(root, 'onapp/tuyuticket/sources.lock.json')));
-  const tour = JSON.parse(readFileSync(join(root, 'onapp/tuyutour/sources.lock.json')));
-  const run = (command, args, cwd = stage) => execFileSync(command, args, {cwd, env, stdio: 'inherit'});
-  const versionIs = (command, args, version) => {
-    if (!existsSync(command)) return false;
-    try { return execFileSync(command, args, {env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe']}).trim() === version; }
-    catch { return false; }
-  };
-  const fetch = (url, destination, sha256) => {
-    run('curl', ['--fail', '--silent', '--show-error', '--location', '--retry', '3', '--proto', '=https', '--proto-redir', '=https', url, '-o', destination]);
-    if (sha256) ok(createHash('sha256').update(readFileSync(destination)).digest('hex') === sha256,
-      `下载资源摘要与产品锁不符：${url}`);
-  };
-  const unpack = (url, label, sha256) => {
-    const archive = join(stage, `${label}.tar`), source = join(stage, label);
-    mkdirSync(source);
-    fetch(url, archive, sha256);
-    run('tar', ['-xf', archive, '--strip-components=1', '-C', source]);
-    return source;
-  };
-  const npmTool = (name, version, executable) => {
-    const directory = join(tools, name);
-    if (!versionIs(env.NODE, [join(directory, executable), '--version'], version)) {
-      const source = unpack(`https://registry.npmjs.org/${name}/-/${name}-${version}.tgz`, name);
-      ok(versionIs(env.NODE, [join(source, executable), '--version'], version), `${name} 版本与产品锁不符`);
-      rmSync(directory, {recursive: true, force: true});
-      renameSync(source, directory);
-    }
-  };
-  const install = (url, label, prefix, sha256, options) => {
-    ok(/^[0-9a-f]{64}$/u.test(sha256), `${label} 缺少官方源码摘要`);
-    const source = unpack(url, label, sha256);
-    rmSync(prefix, {recursive: true, force: true});
-    run('./configure', [`--prefix=${prefix}`, ...options], source);
-    run('make', ['-j4'], source);
-    if (label === 'python' && process.platform === 'darwin') {
-      // CPython 还会安装 Launcher 等应用，所有安装目标都必须落在 Runner 暂存区。
-      const dest = join(stage, 'python-install');
-      mkdirSync(dest);
-      run('make', ['install', 'DESTDIR=' + dest], source);
-      renameSync(join(dest, prefix), prefix);
-    } else {
-      run('make', ['install'], source);
-    }
-  };
-  try {
-    mkdirSync(bin, {recursive: true});
-    // GitHub Runner 的 Node/Git 路径每次重绑，不从缓存复用可执行入口。
-    for (const [name, target] of [['node', env.NODE], ['git', '/usr/bin/git']]) {
-      const link = join(bin, name);
-      rmSync(link, {force: true});
-      symlinkSync(realpathSync(target), link);
-    }
-    if (needed.frappe && needed.ticket) ok(shared.yarn === ticket.yarn, '链上应用所需的 Yarn 版本不一致');
-    if (needed.frappe || needed.ticket) npmTool('yarn', needed.frappe ? shared.yarn : ticket.yarn, 'lib/cli.js');
-    if (needed.frappe) {
-      const prefix = join(tools, 'python');
-      const mac = process.platform === 'darwin';
-      const frameworks = join(prefix, 'Frameworks');
-      const home = mac ? join(frameworks, 'Python.framework/Versions', shared.python.split('.').slice(0, 2).join('.')) : prefix;
-      const python = join(home, 'bin/python3');
-      const ready = () => versionIs(python, check, shared.python) && (!mac ||
-        ['Python', 'Resources/Info.plist', 'Resources/Python.app/Contents/MacOS/Python'].every(path => existsSync(join(home, path))));
-      const check = ['-c', 'import platform, ssl, zlib, ctypes; print(platform.python_version())'];
-      if (!ready()) {
-        install(`https://www.python.org/ftp/python/${shared.python}/Python-${shared.python}.tar.xz`, 'python', prefix,
-          shared.pythonSourceSha256, ['--with-ensurepip=install', ...(mac ? [
-            '--enable-framework=' + frameworks, '--with-openssl=' + env.OPENSSL_DIR,
-          ] : [])]);
-      }
-      ok(ready(), 'Frappe Python 版本、标准库或框架布局与产品锁不符');
-      const link = join(bin, 'python3');
-      rmSync(link, {force: true});
-      symlinkSync(python, link);
-    }
-    if (needed.ticket) {
-      const prefix = env.CITIZENCHAIN_TICKET_PHP;
-      const check = ['-n', '-r', `foreach (${JSON.stringify(ticket.phpExtensions)} as $ext) if (!extension_loaded($ext)) exit(1); echo PHP_VERSION;`];
-      const php = join(prefix, 'bin/php');
-      const cgi = join(prefix, 'bin/php-cgi');
-      if (!versionIs(php, check, ticket.php) || !existsSync(cgi)) {
-        install(`https://www.php.net/distributions/php-${ticket.php}.tar.xz`, 'php', prefix, ticket.phpSourceSha256, [
-          ...(process.platform === 'darwin' ? ['--with-iconv=' + env.LIBICONV_PREFIX] : []),
-          '--disable-phpdbg', '--enable-cgi', '--enable-bcmath', '--enable-intl', '--enable-mbstring',
-          '--enable-pcntl', '--enable-sockets', '--enable-exif', '--enable-gd', '--with-jpeg', '--with-freetype', '--with-webp',
-          '--with-curl', '--with-openssl', '--with-pdo-pgsql', '--with-zip', '--with-zlib',
-          // PHP 的 gettext 配置会直接检查前缀下的 include/libintl.h。
-          process.platform === 'darwin' ? '--with-gettext=' + env.GETTEXT_PREFIX : '--with-gettext',
-          '--with-sodium',
-        ]);
-      }
-      ok(versionIs(php, check, ticket.php) && existsSync(cgi), '票务 PHP 版本、扩展或 CGI 与产品锁不符');
-      mkdirSync(env.CITIZENCHAIN_TICKET_YARN_CACHE, {recursive: true});
-      if (!env.CITIZENCHAIN_TICKET_VENDOR) {
-        const destination = env.CITIZENCHAIN_TICKET_COMPOSER;
-        ok(/^[0-9a-f]{64}$/u.test(ticket.composerSha256), 'Composer 缺少官方归档摘要');
-        if (!existsSync(destination) || createHash('sha256').update(readFileSync(destination)).digest('hex') !== ticket.composerSha256) {
-          const composer = join(stage, 'composer.phar');
-          fetch(`https://getcomposer.org/download/${ticket.composer}/composer.phar`, composer, ticket.composerSha256);
-          mkdirSync(dirname(destination), {recursive: true});
-          renameSync(composer, destination);
-        }
-      }
-    }
-    if (needed.tour) {
-      npmTool('pnpm', tour.pnpm, 'bin/pnpm.cjs');
-      mkdirSync(tourStorePath(tools, env), {recursive: true});
-    }
-  } finally {
-    rmSync(stage, {recursive: true, force: true});
-  }
-}
+const tuyuModules = applicationModules.slice(3);
 
 export function requireDesktopApplications(platform, catalog) {
   const installed = new Set(catalog.map(module => module.id));
   const missing = applicationModules.filter(id => !installed.has(id));
   ok(missing.length === 0, `${platform} 整包缺少链上应用模块：${missing.join('、')}`);
-}
-
-export function prepareTicketPhp(resources, target, name) {
-  const release = join(target, 'release');
-  const bundle = join(release, 'bundle/macos', `${name}.app`, 'Contents/Resources');
-  for (const directory of [resources, release, bundle]) {
-    for (const executable of ['php', 'php-cgi']) {
-      const file = join(directory, 'onapp-bin/modules/tuyuticket/runtime/php/bin', executable);
-      const stat = lstatSync(file, {throwIfNoEntry: false});
-      if (!stat && directory !== resources) continue;
-      ok(stat?.isFile() && stat.nlink === 1 && realpathSync(file) === file, `票务 PHP 构建副本无效：${file}`);
-      // Tauri 覆盖写入时沿用源模式，因此新副本和已存在的中转副本都需要所有者写权限。
-      if ((stat.mode & 0o200) === 0) chmodSync(file, (stat.mode & 0o777) | 0o200);
-    }
-  }
 }
 
 // Tauri 在资源装配之后才生成主程序。签名前核对它的动态库，禁止运行时加载构建机上的 OpenSSL。
@@ -215,19 +78,6 @@ export function relocateDarwinLibraries({resources, pgOut, root, run, copy, init
       // 动态库安装标识可能指向构建机。该条记录是库自身标识。
       if (basename(lib) === basename(file)
           && run('/usr/bin/otool', ['-D', file], root, 'pipe').split(/\r?\n/u).includes(lib)) continue;
-      if (lib.endsWith('/Python.framework/Versions/3.14/Python')) {
-        const module = catalog.find(entry => file.startsWith(join(appResources, 'modules', entry.id) + sep));
-        const framework = module && join(appResources, 'modules', module.id, 'runtime', 'python',
-          'Frameworks', 'Python.framework', 'Versions', '3.14', 'Python');
-        if (framework && existsSync(framework)) {
-          // Hardened Runtime 不依赖 DYLD_FRAMEWORK_PATH，解释器始终链接包内同签名库。
-          if (file !== framework) {
-            const packaged = '@loader_path/' + relative(dirname(file), framework);
-            if (lib !== packaged) run('/usr/bin/install_name_tool', ['-change', lib, packaged, file]);
-          }
-          continue;
-        }
-      }
       if (source.startsWith('/') && !existsSync(source)) {
         const sibling = join(dirname(file), basename(source));
         if (existsSync(sibling)) source = sibling;
@@ -274,6 +124,12 @@ export function validateModuleArtifact(directory, id, platform, version) {
       }
     }
   } else if (id !== 'onapp') {
+    if (tuyuModules.includes(id)) {
+      const odoo = join(resources, 'odoo');
+      for (const path of [odooPython(odoo, platform), join(odoo, 'odoo/odoo-bin'), join(odoo, 'serve.py')]) {
+        ok(lstatSync(realpathSync(path)).isFile(), '途遇 Odoo 运行件缺失：' + path);
+      }
+    }
     const entries = JSON.parse(readFileSync(join(resources, 'modules.json'), 'utf8'));
     ok(entries.length === 1 && entries[0].id === id, '链上应用候选包必须只包含指定模块');
     if (id === 'offbank') {
@@ -349,48 +205,9 @@ const bundleVersions = release ? {[selected]: release.version}
   : Object.fromEntries(moduleIds.map(id => [id, moduleBuildVersion(id, {verify:true})]));
 env.CITIZENCHAIN_MODULE_VERSION_MAP = JSON.stringify(bundleVersions);
 if (local && platform === 'macos') Object.assign(env, {PATH: [join(shared, 'bin'), '/opt/homebrew/bin', process.env.PATH].join(delimiter), RUSTUP_TOOLCHAIN: product.tools.rust, CARGO_HOME: join(shared, 'rust/cargo'), RUSTUP_HOME: join(shared, 'rust/rustup'), DEVELOPER_DIR: join(shared, 'Xcode.app/Contents/Developer'), PROTOC: process.env.PROTOC || '/opt/homebrew/bin/protoc', CARGO_PROFILE_RELEASE_BUILD_OVERRIDE_STRIP: 'none', LIBCLANG_PATH: join(shared, 'Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib'), OPENSSL_DIR: join(shared, 'libraries/openssl')});
-// 独立编译只准备目标模块使用的锁定工具。
+// 运行件和依赖从本产品的原锁与隔离输入准备。
 const tools = resolve(env.CITIZENCHAIN_TATAKU ?? shared);
 env.CITIZENCHAIN_TATAKU = tools;
-if (!selected || applicationModules.includes(selected)) {
-  const exe = platform === 'windows' ? '.exe' : '';
-  const inputs = {};
-  const frappeNeeded = !selected || ['tuyufood', 'tuyuhotel', 'tuyufactory'].includes(selected);
-  const ticketNeeded = !selected || selected === 'tuyuticket';
-  const tourNeeded = !selected || selected === 'tuyutour';
-  if (frappeNeeded) {
-    env.CITIZENCHAIN_TUYUFOOD_WHEELS ??= join(tools, 'sources/tuyufood/wheels');
-    inputs['Frappe Python'] = join(tools, 'bin', platform === 'windows' ? 'python.exe' : 'python3');
-    inputs['Frappe wheel'] = env.CITIZENCHAIN_TUYUFOOD_WHEELS;
-  }
-  if (ticketNeeded) {
-    env.CITIZENCHAIN_TICKET_PHP ??= join(tools, 'php');
-    env.CITIZENCHAIN_TICKET_YARN_CACHE ??= join(tools, 'sources/tuyuticket/yarn');
-    if (!env.CITIZENCHAIN_TICKET_VENDOR && !env.CITIZENCHAIN_TICKET_COMPOSER) {
-      const vendor = join(tools, 'sources/tuyuticket/vendor');
-      if (existsSync(vendor)) env.CITIZENCHAIN_TICKET_VENDOR = vendor;
-      else env.CITIZENCHAIN_TICKET_COMPOSER = join(tools, 'composer/composer.phar');
-    }
-    inputs['票务 PHP'] = join(env.CITIZENCHAIN_TICKET_PHP, 'bin', 'php-cgi' + exe);
-    inputs['票务 Yarn 缓存'] = env.CITIZENCHAIN_TICKET_YARN_CACHE;
-    inputs['票务 Composer 或原锁依赖'] = env.CITIZENCHAIN_TICKET_VENDOR ?? env.CITIZENCHAIN_TICKET_COMPOSER;
-  }
-  if (tourNeeded) {
-    env.CITIZENCHAIN_TOUR_PNPM ??= join(tools, 'pnpm/bin/pnpm.cjs');
-    inputs['活动 pnpm'] = env.CITIZENCHAIN_TOUR_PNPM;
-    inputs['活动原锁缓存'] = tourStorePath(tools, env);
-  }
-  if (Object.keys(inputs).length) {
-    if (!selected || selected !== 'tuyutour') inputs.Yarn = join(tools, 'yarn/lib/cli.js');
-    inputs.Git = join(tools, 'bin', 'git' + exe);
-    if (env.CITIZENCHAIN_PREPARE_TUYU === '1') {
-      ok(['linux-arm', 'macos'].includes(platform) && !local, '在线资源准备只用于 Linux ARM 和 macOS Runner');
-      prepareRunnerTools(root, work, tools, env, {frappe: frappeNeeded, ticket: ticketNeeded, tour: tourNeeded});
-      if (frappeNeeded) mkdirSync(env.CITIZENCHAIN_TUYUFOOD_WHEELS, {recursive: true});
-    }
-  }
-  for (const [label, input] of Object.entries(inputs)) ok(existsSync(input), `${platform} 缺少已锁定的${label}：${input}`);
-}
 if (platform === 'macos' && env.LIBCLANG_PATH) {
   const clang = join(target, 'release/libclang.dylib'); mkdirSync(dirname(clang), {recursive: true}); if (!existsSync(clang)) symlinkSync(join(env.LIBCLANG_PATH, 'libclang.dylib'), clang);
 }
@@ -490,15 +307,14 @@ if (!selected) {
 // 模块声明与运行件配方归各自目录。节点为就绪的模块统一装配登录宿主。
 const applications = join(root, 'onapp'), appResources = join(resources, 'onapp-bin');
 const catalog = [];
-const postgresAddons = [];
-const sharedLock = readFileSync(join(applications, 'src', 'Cargo.toml'));
 for (const folder of readdirSync(applications, {withFileTypes: true}).filter(item => item.isDirectory()).map(item => item.name).sort()) {
   if (!applicationModules.includes(folder) || (selected && selected !== folder)) continue;
   const source = join(applications, folder), manifest = join(source, 'module.toml');
   if (!existsSync(manifest)) continue;
   const recipe = join(source, 'build.mjs');
-  const {enabled, postgresAddon, iconSource} = await import(pathToFileURL(recipe));
-  if (!enabled(env, local)) continue;
+  const usesOdoo = tuyuModules.includes(folder);
+  const module = usesOdoo ? null : await import(pathToFileURL(recipe));
+  if (module && !module.enabled(env, local)) continue;
   const info = Object.fromEntries(readFileSync(manifest, 'utf8').trim().split(/\r?\n/u).map(line => {
     const entry = /^(id|name|icon|url|version) = ("[^"]+")$/u.exec(line);
     ok(entry, '应用安装声明无效');
@@ -511,14 +327,18 @@ for (const folder of readdirSync(applications, {withFileTypes: true}).filter(ite
     && info.icon === (folder === 'offbank' ? 'bank.svg' : info.id + '.png') && info.name.trim()
     && url.protocol === 'https:' && url.port === '' && url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password);
   ok(!catalog.some(item => new URL(item.url).origin === url.origin), '应用地址重复');
-  run(node, [recipe]);
+  if (module) run(node, [recipe]);
   mkdirSync(join(appResources, 'icons'), {recursive: true});
-  cpSync(join(source, iconSource), join(appResources, 'icons', info.icon));
-  if (postgresAddon) postgresAddons.push(join(work, 'onapp', info.id, 'postgres'));
+  cpSync(module ? join(source, module.iconSource) : join(root, 'assets/icons', info.icon),
+    join(appResources, 'icons', info.icon));
   catalog.push(info);
 }
 if (!selected) requireDesktopApplications(platform, catalog);
 if (catalog.length) {
+  if (catalog.some(entry => tuyuModules.includes(entry.id))) {
+    const inputs = resolve(env.CITIZENCHAIN_ODOO_INPUT ?? join(tools, 'sources/odoo'));
+    prepareOdooRuntime(join(appResources, 'odoo'), inputs, platform);
+  }
   if (selected) env.CITIZENCHAIN_ONAPP_MODULE = selected;
   else delete env.CITIZENCHAIN_ONAPP_MODULE;
   if (!localFrontend && selected !== 'offbank') run(node, ['onapp/src/frontend/build.mjs']);
@@ -530,10 +350,7 @@ if (catalog.length) {
   for (const entry of catalog) {
     // 与单模块安装器核对同一 ABI 和业务库合同。其它模块的锁变更不影响当前包。
     const contract = createHash('sha256').update(entry.id);
-    // 上游锁变更可能触发站点迁移。单模块更新核对原来的机构库合同。
-    if (['tuyufood', 'tuyuhotel', 'tuyufactory'].includes(entry.id)) contract.update(sharedLock);
-    const lock = join(applications, entry.id, 'sources.lock.json');
-    if (existsSync(lock)) contract.update(readFileSync(lock));
+    if (tuyuModules.includes(entry.id)) contract.update(odooLock);
     writeFileSync(join(appResources, `${entry.id}.json`), JSON.stringify({
       id: entry.id, host: 2, routing: 'subject', database: contract.digest('hex'), platform,
     }) + '\n');
@@ -553,7 +370,6 @@ const binary = name => name + (platform === 'windows' ? '.exe' : ''), os = platf
 const pg = local ? join(shared, 'libraries/postgresql-19.0') : env.CITIZENCHAIN_PG_DIST, pgOut = join(resources, 'postgres', os), installer = join(resources, 'installer');
 ok(pg && run(join(pg, 'bin', binary('postgres')), ['--version'], root, 'pipe').match(/PostgreSQL\) 19\.0(?:\s|$)/), '需要 PostgreSQL 19.0');
 for (const name of ['bin', 'lib', 'share']) copy(join(pg, name), join(pgOut, name));
-for (const addon of postgresAddons) copy(addon, pgOut);
 copy(join(target, 'release', binary('onstate')), join(resources, 'onstate-bin', binary('onstate')));
 copy(join(work, 'onstate-modules'), join(resources, 'onstate-bin/modules'));
 // 安装包只交付行政区。本地地址副本按市下载。 / Bundle only administrative divisions; local address replicas are downloaded by city.
@@ -575,7 +391,6 @@ if (os === 'macos') {
   const settings = join(work, 'InstallerSigning.swift'); writeFileSync(settings, 'enum InstallerSigning { static let identifier = '+JSON.stringify(applicationIdentifier(platform))+'; static let team = "MHYMVRN6FC"; static let version = ' + JSON.stringify(version) + ' }\n');
   run('/usr/bin/xcrun', ['swiftc', '-O', 'node/desktop/installer/macos.swift', settings, '-o', helper]);
   relocateDarwinLibraries({resources, pgOut, root, run, copy, appResources, catalog});
-  prepareTicketPhp(resources, target, bundleName(platform));
   if (!local) for (const file of [...readdirSync(resources, {recursive: true, withFileTypes: true}).filter(e => e.isFile() && run('/usr/bin/file', ['-b', join(e.parentPath,e.name)], root, 'pipe').startsWith('Mach-O')).map(e=>join(e.parentPath,e.name)), dirname(bundle)]) run('/usr/bin/codesign', ['--force', '--timestamp', '--options', 'runtime', '--sign', env.APPLE_SIGNING_IDENTITY, file]);
 }
 if (os === 'linux') {
