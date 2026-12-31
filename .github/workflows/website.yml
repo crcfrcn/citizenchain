@@ -1,4 +1,4 @@
-# 官网塔塔自动化在一次运行中完成构建、生产部署、回读及正式版本确认。
+# 官网塔塔自动化在一次运行中完成构建、生产部署和正式版本确认。
 
 name: 公民官网·Web
 run-name: 公民官网·Web·v${{ inputs.version }}
@@ -176,25 +176,17 @@ jobs:
           path: ${{ env.PRODUCT_WORK }}
       - name: 准备锁定的发布依赖
         run: npm ci --no-audit --no-fund
-      - name: 部署官网并回读生产版本
+      - name: 部署官网
         id: publish
         env:
           CLOUDFLARE_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT }}
           PAGES_DEPLOY: ${{ secrets.PAGES_DEPLOY }}
-        run: |
-          set -euo pipefail
-          if node scripts/publish.mjs; then exit 0; else status=$?; fi
-          case "$status" in
-            2) stage='生产回读未通过' ;;
-            *) stage='部署失败' ;;
-          esac
-          printf 'stage=%s\n' "$stage" >> "$GITHUB_OUTPUT"
-          exit "$status"
+        run: node scripts/publish.mjs
       - name: 记录部署失败回执
         if: ${{ failure() }}
         working-directory: ${{ github.workspace }}
         env:
-          DEPLOY_STAGE: ${{ steps.publish.outputs.stage || '部署准备失败' }}
+          DEPLOY_STAGE: ${{ steps.publish.outcome == 'failure' && '部署失败' || '部署准备失败' }}
         run: |
           version="$PRODUCT_VERSION"
           source_run="$GITHUB_RUN_ID"

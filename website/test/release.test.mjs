@@ -7,7 +7,7 @@ import {execFileSync} from 'node:child_process';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {constitutionFiles,constitutionTools} from '../scripts/config.mjs';
-import {inspectPackage,releaseNames,preparePublication,publishPages,deployPages,verifyProduction} from '../scripts/publish.mjs';
+import {inspectPackage,releaseNames,preparePublication,publishPages,deployPages} from '../scripts/publish.mjs';
 import {createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {mkdir,mkdtemp,realpath,rm,writeFile} from 'node:fs/promises';
@@ -28,13 +28,6 @@ test('损坏归档不会变成空的成功产物',()=>{assert.throws(()=>inspect
 
 // 发布测试使用自有合成正式包，归档生成与模拟部署均不进入发布执行文件。 / Publication tests use owned synthetic release packages; archive generation and simulated deployment never enter the publication executable.
 const workflow='.github/workflows/website.yml';
-const deploymentId='00000000-0000-4000-8000-000000000002';
-const pagesDeployment=(version,source)=>({
- id:deploymentId,project_name:'citizenweb',environment:'production',latest_stage:{name:'deploy',status:'success'},
- created_on:new Date().toISOString(),deployment_trigger:{metadata:{branch:'main',commit_hash:source,commit_message:'公民官网·Web·v'+version}}
-});
-const pagesResult=(...result)=>Response.json({success:true,result});
-
 const wranglerLock={version:'4.121.0',resolved:'https://registry.npmjs.org/wrangler/-/wrangler-4.121.0.tgz',integrity:'sha512-fixture'};
 const digest=bytes=>createHash('sha256').update(bytes).digest('hex');
 const stable=value=>Array.isArray(value)?`[${value.map(stable).join(',')}]`:value&&typeof value==='object'?`{${Object.keys(value).sort().map(key=>JSON.stringify(key)+':'+stable(value[key])).join(',')}}`:JSON.stringify(value);
@@ -109,7 +102,7 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
   const invalid=fixture({manifestFields:{unknown:true}});
   assert.throws(()=>inspectPackage(invalid.body.get(names[0]),invalid.body.get(names[1]),invalid.body.get(names[2]),'1.0.0',invalid.run.head_sha),/清单身份无效/u);
  });
- test('同一 Run 的候选包通过验真后上传，上传后验收本轮版本',async t=>{
+ test('同一 Run 的候选包通过验真后上传',async t=>{
   const source=fixture(),proof=await preparePublication({request:source.request});
   const base=join(root,'target/test');await mkdir(base,{recursive:true});
   const candidate=await realpath(await mkdtemp(join(base,'candidate-')));
@@ -119,10 +112,9 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
    run_id:source.run.id,run_attempt:source.run.run_attempt};
   await writeFile(join(candidate,'proof.json'),JSON.stringify(provenance));
   for(const name of names)await writeFile(join(artifact,name),source.body.get(name));
-  let calls=0,verified=0;
+  let calls=0;
   const credentials={account:'a'.repeat(32),token:'synthetic-deployment-credential'};
   const deploy=async request=>{
-   assert.equal(verified,calls);
    calls++;
    assert.equal(request.release_tag,proof.tag);
    assert.equal(request.archive_sha256,proof.assets[0].sha256);
@@ -130,41 +122,19 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
    return {product_id:'citizenweb',platform:'web',release_tag:proof.tag,source_sha:proof.source_sha,project:'citizenweb',deployed:true};
   };
   const options={candidate,runID:source.run.id,attempt:1,version:proof.version,sourceSHA:proof.source_sha,credentials,deploy,
-   cloudRequest:async()=>assert.fail('上传入口自行核对 Pages 目标和回执'),
-   productionRequest:async url=>{
-    assert.equal(url,'https://www.crcfrcn.com/citizenweb-release.json');
-    assert.equal(calls,verified+1);
-    verified++;
-    return Response.json({product_id:'citizenweb',delivery_channel:'web',software_version:proof.version,git_commit_sha:proof.source_sha});
-   }
+   cloudRequest:async()=>assert.fail('上传入口自行核对 Pages 目标')
   };
   assert.equal((await publishPages(options)).deployed,true);
-  assert.deepEqual([calls,verified],[1,1]);
+  assert.equal(calls,1);
   await assert.rejects(publishPages({...options,runID:43}),/本轮构建不一致/u);
   await assert.rejects(publishPages({...options,attempt:2}),/本轮构建不一致/u);
   await assert.rejects(publishPages({...options,version:'1.0.99'}),/本轮构建不一致/u);
   await assert.rejects(publishPages({...options,sourceSHA:'b'.repeat(40)}),/本轮构建不一致/u);
   await writeFile(join(artifact,names[1]),'{}');
   await assert.rejects(publishPages(options),/资产与归档内清单不一致/u);
-  await writeFile(join(artifact,names[1]),source.body.get(names[1]));
-  assert.deepEqual([calls,verified],[1,1]);
-
-  await assert.rejects(publishPages({...options,verify:async()=>{throw Error('线上标记仍是旧版');}}),
-   error=>error.constructor.name==='ProductionReadbackError'&&/旧版/u.test(error.message));
-  assert.deepEqual([calls,verified],[2,1]);
+  assert.equal(calls,1);
  });
 
- test('公开生产标记须同时匹配正式版本和提交',async()=>{
-  const proof={version:'1.0.20',source_sha:'a'.repeat(40)};
-  const marker={product_id:'citizenweb',delivery_channel:'web',software_version:proof.version,git_commit_sha:proof.source_sha};
-  let reads=0;
-  await verifyProduction(proof,{pause:async()=>{},request:async url=>{
-   assert.equal(url,'https://www.crcfrcn.com/citizenweb-release.json');
-   return Response.json(++reads===1?{...marker,software_version:'1.0.19'}:marker);
-  }});
-  assert.equal(reads,2);
-  await assert.rejects(verifyProduction(proof,{pause:async()=>{},request:async()=>Response.json({...marker,git_commit_sha:'b'.repeat(40)})}),/回读不一致/u);
- });
  // 本产品上传回归使用已存在的合成正式包；所有云读取与工具调用均由本用例模拟。 / Upload regression tests use an existing synthetic release package; this test mocks every cloud read and tool invocation.
  async function pagesExecutionFixture(t){
   const base=fileURLToPath(new URL('../target/publish/web/',import.meta.url));await mkdir(base,{recursive:true});
@@ -178,40 +148,36 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
   await writeFile(installed,JSON.stringify({packages:{'node_modules/wrangler':wranglerLock}}));
   const payload={schema:1,product_id:'citizenweb',platform:'web',run_id:'123456789',release_tag:proof.tag,source_sha:proof.source_sha,version:proof.version,
    archive_sha256:proof.assets[0].sha256,work,node_path:await realpath(process.execPath)};
-  const credentials={account:'1'.repeat(32),token:'synthetic-pages-credential'},calls=[];let mode='success';
+  const credentials={account:'1'.repeat(32),token:'synthetic-pages-credential'},calls=[],requests=[];let mode='success';
   const invoke=async(_node,args,_work,environment,_signal,options={})=>{
    calls.push(args);if(args[0]==='--version')return 'v25.2.1';if(args[1]==='--version')return '4.121.0';
    assert.equal(environment.CLOUDFLARE_API_TOKEN,credentials.token);assert.equal(args.includes(credentials.token),false);assert.deepEqual(options.protectedValues,[credentials.token]);
    if(mode==='tool-failure')throw Error('synthetic upload failure');return '';
   };
+  const projectURL='https://api.cloudflare.com/client/v4/accounts/'+credentials.account+'/pages/projects/citizenweb';
   const request=async url=>{
-   assert.ok(url.startsWith('https://api.cloudflare.com/client/v4/accounts/'+credentials.account+'/pages/projects/citizenweb'));
-   if(!url.includes('/deployments?')){
-    assert.equal(calls.some(args=>args[1]==='pages'),false);
-    if(mode==='forbidden')return new Response(null,{status:403});
-    return Response.json({success:true,result:{name:'citizenweb',production_branch:mode==='wrong-project'?'preview':'main',domains:['www.crcfrcn.com']}});
-   }
-   assert.equal(calls.filter(args=>args[1]==='pages').length,1);
-   assert.match(url,/deployments\?env=production&per_page=1$/u);
-   const deployed=pagesDeployment(proof.version,mode==='wrong-source'?'d'.repeat(40):proof.source_sha);
-   if(mode==='pages-failure')deployed.latest_stage.status='failure';
-   return pagesResult(deployed);
+   assert.equal(url,projectURL);
+   assert.equal(calls.some(args=>args[1]==='pages'),false);
+   requests.push(url);
+   if(mode==='forbidden')return new Response(null,{status:403});
+   return Response.json({success:true,result:{name:'citizenweb',production_branch:mode==='wrong-project'?'preview':'main',domains:['www.crcfrcn.com']}});
   };
-  return {payload,credentials,calls,invoke,request,toolsRoot,wrangler,installed,setMode:value=>{mode=value;calls.length=0;}};
+  return {payload,credentials,calls,requests,projectURL,invoke,request,toolsRoot,wrangler,installed,setMode:value=>{mode=value;calls.length=0;requests.length=0;}};
  }
- test('Pages上传及回读使用本产品入口，凭据不进入命令行',async t=>{
+ test('Pages 上传成功即完成部署，凭据不进入命令行',async t=>{
+  t.mock.method(globalThis,'fetch',async()=>assert.fail('部署只发起目标项目查询'));
   const f=await pagesExecutionFixture(t),result=await deployPages(f.payload,f.credentials,f);
-  assert.equal(result.deployed,true);assert.equal(result.deployment_id,deploymentId);assert.equal(f.calls.filter(args=>args[1]==='pages').length,1);
+  assert.equal(result.deployed,true);
+  assert.deepEqual(f.requests,[f.projectURL]);
+  assert.equal(f.calls.filter(args=>args[1]==='pages').length,1);
   const command=f.calls.find(args=>args[1]==='pages');assert.deepEqual(command.slice(0,4),[f.wrangler,'pages','deploy',join(f.payload.work,'dist')]);
  });
- test('Pages目标错误、工具失败、错误回读和取消均不返回成功',async t=>{
+ test('Pages 目标错误、工具失败和取消均不返回成功',async t=>{
   const f=await pagesExecutionFixture(t);f.setMode('wrong-project');await assert.rejects(deployPages(f.payload,f.credentials,f),/项目身份/u);
   assert.equal(f.calls.some(args=>args[1]==='pages'),false);
   f.setMode('forbidden');await assert.rejects(deployPages(f.payload,f.credentials,f),/HTTP 403/u);
   assert.equal(f.calls.some(args=>args[1]==='pages'),false);
   f.setMode('tool-failure');await assert.rejects(deployPages(f.payload,f.credentials,f),/synthetic upload failure/u);assert.equal(f.calls.filter(args=>args[1]==='pages').length,1);
-  f.setMode('pages-failure');await assert.rejects(deployPages(f.payload,f.credentials,f),error=>error.constructor===Error&&/本轮部署失败/u.test(error.message));
-  f.setMode('wrong-source');await assert.rejects(deployPages(f.payload,f.credentials,f),error=>error.constructor.name==='ProductionReadbackError'&&/回读失败/u.test(error.message));
   f.setMode('success');const abort=new AbortController();abort.abort(Error('synthetic cancellation'));
   await assert.rejects(deployPages(f.payload,f.credentials,{...f,signal:abort.signal}),/synthetic cancellation/u);assert.equal(f.calls.length,0);
   await writeFile(f.installed,JSON.stringify({packages:{'node_modules/wrangler':{...wranglerLock,integrity:'sha512-other'}}}));

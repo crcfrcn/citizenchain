@@ -285,6 +285,7 @@ test('官网部署凭据只由生产环境交付',()=>{
  assert.match(deploy,/environment: production/u);
  assert.match(deploy,/PAGES_DEPLOY: .*secrets\.PAGES_DEPLOY/u);
  assert.match(deploy,/actions\/download-artifact[\s\S]+path: .*env\.PRODUCT_WORK/u);
+ assert.match(deploy,/steps\.publish\.outcome == 'failure' && '部署失败' \|\| '部署准备失败'/u);
  assert.match(release,/needs: \[version, deploy\]/u);
  assert.match(release,/actions\/download-artifact[\s\S]+创建正式Tag和Release并逐件回读/u);
  assert.match(cleanup,/needs: \[version, compile, deploy, release\]/u);
@@ -576,18 +577,19 @@ test('部署的失败回执标明本轮版本、Run 与阶段',async t=>{
  const base=join(root,'target/test');
  mkdirSync(base,{recursive:true});const work=mkdtempSync(join(base,'deploy-summary-'));
  t.after(()=>rmSync(work,{recursive:true,force:true}));
- const summary=join(work,'summary'),outputs=join(work,'outputs');
- const env={GITHUB_STEP_SUMMARY:summary,GITHUB_OUTPUT:outputs,
+ const summary=join(work,'summary');
+ const env={GITHUB_STEP_SUMMARY:summary,
   PRODUCT_VERSION:'1.0.21',GITHUB_RUN_ID:'42',GITHUB_RUN_ATTEMPT:'1',GITHUB_REPOSITORY:repository};
  const check=(command,extra={})=>run('/bin/bash',['-c',command],{env:{...env,...extra}});
- for(const [status,stage] of [[1,'部署失败'],[2,'生产回读未通过']]){
-  await assert.rejects(check('node(){ return '+status+'; }\n'+script('部署官网并回读生产版本')),/执行失败/u);
-  assert.equal(readFileSync(outputs,'utf8').trim().split('\n').at(-1),'stage='+stage);
+ const deploy=source.split('      - name: 部署官网\n')[1].match(/^        run: (.+)$/mu)[1];
+ assert.equal(deploy,'node scripts/publish.mjs');
+ await check('node(){ return 0; }\n'+deploy);
+ await assert.rejects(check('node(){ return 1; }\n'+deploy),/执行失败/u);
+ for(const stage of ['部署失败','部署准备失败']){
   await check(script('记录部署失败回执'),{DEPLOY_STAGE:stage});
   assert.ok(readFileSync(summary,'utf8').includes('## 官网'+stage));
  }
- await check(script('记录部署失败回执'),{DEPLOY_STAGE:'部署准备失败'});
- assert.match(readFileSync(summary,'utf8'),/官网部署准备失败[\s\S]*版本：1\.0\.21[\s\S]*Run：42/u);
+ assert.match(readFileSync(summary,'utf8'),/官网部署准备失败\n\n- 版本：1\.0\.21\n- Run：42/u);
 });
 
 test('Web 完整流程保留最近成功与失败',async t=>{
