@@ -28,11 +28,9 @@ test('损坏归档不会变成空的成功产物',()=>{assert.throws(()=>inspect
 
 // 发布测试使用自有合成正式包，归档生成与模拟部署均不进入发布执行文件。 / Publication tests use owned synthetic release packages; archive generation and simulated deployment never enter the publication executable.
 const workflow='.github/workflows/website.yml';
-const previousId='00000000-0000-4000-8000-000000000001';
-const priorVersion='1.0.19',priorSource='b'.repeat(40);
-const productionMarker=(version,source)=>({product_id:'citizenweb',delivery_channel:'web',software_version:version,git_commit_sha:source});
-const pagesDeployment=(version,source,id=previousId)=>({
- id,project_name:'citizenweb',environment:'production',latest_stage:{name:'deploy',status:'success'},
+const deploymentId='00000000-0000-4000-8000-000000000002';
+const pagesDeployment=(version,source)=>({
+ id:deploymentId,project_name:'citizenweb',environment:'production',latest_stage:{name:'deploy',status:'success'},
  created_on:new Date().toISOString(),deployment_trigger:{metadata:{branch:'main',commit_hash:source,commit_message:'公民官网·Web·v'+version}}
 });
 const pagesResult=(...result)=>Response.json({success:true,result});
@@ -111,27 +109,26 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
   const invalid=fixture({manifestFields:{unknown:true}});
   assert.throws(()=>inspectPackage(invalid.body.get(names[0]),invalid.body.get(names[1]),invalid.body.get(names[2]),'1.0.0',invalid.run.head_sha),/清单身份无效/u);
  });
- test('仅成功的当前正式构建进入部署并验收生产版本',async()=>{
+ test('正式构建上传前不读取线上版本，上传后验收本轮版本',async()=>{
   const source=fixture(),proof=await preparePublication({request:source.request});
   let calls=0,verified=0,waits=0;
-  const previous=pagesDeployment(priorVersion,priorSource);
-  const failed={...pagesDeployment(proof.version,proof.source_sha,'00000000-0000-4000-8000-000000000002'),latest_stage:{name:'deploy',status:'failure'}};
   const credentials={account:'a'.repeat(32),token:'synthetic-deployment-credential'};
   const deploy=async request=>{
+   assert.equal(verified,calls);
    calls++;
    assert.equal(request.release_tag,proof.tag);
    assert.equal(request.archive_sha256,proof.assets[0].sha256);
-   assert.equal(request.previous_deployment_id,previous.id);
    return {product_id:'citizenweb',platform:'web',release_tag:proof.tag,source_sha:proof.source_sha,project:'citizenweb',deployed:true};
   };
   const options={build:{id:42,attempt:1,version:proof.version},runID:'123456789',credentials,
    request:source.request,deploy,pause:async()=>{waits++;source.run.status='completed';},
-   cloudRequest:async url=>{
-    assert.match(url,/deployments\?env=production&per_page=25&page=1$/u);
-    return pagesResult(failed,previous);
-   },
-   productionRequest:async()=>Response.json(productionMarker(priorVersion,priorSource)),
-   verify:async candidate=>{verified++;assert.equal(candidate.source_sha,proof.source_sha);}
+   cloudRequest:async()=>assert.fail('发布入口不读取 Pages 历史部署'),
+   productionRequest:async url=>{
+    assert.equal(url,'https://www.crcfrcn.com/citizenweb-release.json');
+    assert.equal(calls,verified+1);
+    verified++;
+    return Response.json({product_id:'citizenweb',delivery_channel:'web',software_version:proof.version,git_commit_sha:proof.source_sha});
+   }
   };
   source.run.status='in_progress';
   assert.equal((await publishPages(options)).deployed,true);
@@ -139,9 +136,6 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
 
   await assert.rejects(publishPages({...options,build:{...options.build,attempt:2}}),/身份无效/u);
   await assert.rejects(publishPages({...options,build:{...options.build,version:'1.0.99'}}),/版本.*不一致/u);
-  await assert.rejects(publishPages({...options,cloudRequest:async()=>new Response(null,{status:403})}),/HTTP 403/u);
-  await assert.rejects(publishPages({...options,cloudRequest:async()=>pagesResult({...previous,environment:'preview'})}),/生产部署/u);
-  await assert.rejects(publishPages({...options,productionRequest:async()=>Response.json(productionMarker('1.0.18',priorSource))}),/生产部署/u);
   const newer={...source.run,id:43,run_number:2};source.run.run_number=1;
   await assert.rejects(publishPages({...options,request:path=>path.startsWith('actions/workflows/')
    ?{workflow_runs:[newer,source.run]}:source.request(path)}),/更新的成功自动化/u);
@@ -150,10 +144,8 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
   assert.deepEqual([calls,verified],[1,1]);
   source.run.conclusion='success';
 
-  const repeated=pagesDeployment(proof.version,proof.source_sha);
-  assert.equal((await publishPages({...options,cloudRequest:async()=>pagesResult(repeated),
-   productionRequest:async()=>Response.json(productionMarker(proof.version,proof.source_sha))})).deployment_id,previous.id);
-  assert.deepEqual([calls,verified],[1,2]);
+  assert.equal((await publishPages(options)).deployed,true);
+  assert.deepEqual([calls,verified],[2,2]);
   await assert.rejects(publishPages({...options,verify:async()=>{throw Error('线上标记仍是旧版');}}),
    error=>error.constructor.name==='ProductionReadbackError'&&/旧版/u.test(error.message));
  });
@@ -180,10 +172,9 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
   const wrangler=join(modules,'wrangler/bin/wrangler.js'),installed=join(modules,'.package-lock.json');
   await mkdir(dirname(wrangler),{recursive:true});await writeFile(wrangler,'synthetic');
   await writeFile(installed,JSON.stringify({packages:{'node_modules/wrangler':wranglerLock}}));
-  const latest='00000000-0000-4000-8000-000000000002';
   const payload={schema:1,product_id:'citizenweb',platform:'web',run_id:'123456789',release_tag:proof.tag,source_sha:proof.source_sha,version:proof.version,
-   archive_sha256:proof.assets[0].sha256,previous_deployment_id:previousId,work,node_path:await realpath(process.execPath)};
-  const credentials={account:'1'.repeat(32),token:'synthetic-pages-credential'},calls=[];let reads=0,mode='success';
+   archive_sha256:proof.assets[0].sha256,work,node_path:await realpath(process.execPath)};
+  const credentials={account:'1'.repeat(32),token:'synthetic-pages-credential'},calls=[];let mode='success';
   const invoke=async(_node,args,_work,environment,_signal,options={})=>{
    calls.push(args);if(args[0]==='--version')return 'v25.2.1';if(args[1]==='--version')return '4.121.0';
    assert.equal(environment.CLOUDFLARE_API_TOKEN,credentials.token);assert.equal(args.includes(credentials.token),false);assert.deepEqual(options.protectedValues,[credentials.token]);
@@ -191,29 +182,28 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
   };
   const request=async url=>{
    assert.ok(url.startsWith('https://api.cloudflare.com/client/v4/accounts/'+credentials.account+'/pages/projects/citizenweb'));
-   if(!url.includes('/deployments?'))return Response.json({success:true,result:{name:'citizenweb',production_branch:'main',domains:['www.crcfrcn.com']}});
-   reads++;
-   if(reads===1){
-    const current=mode==='changed'?pagesDeployment('1.0.18','c'.repeat(40),latest):pagesDeployment(priorVersion,priorSource);
-    const failed={...pagesDeployment(proof.version,proof.source_sha,latest),latest_stage:{name:'deploy',status:'failure'}};
-    assert.match(url,/per_page=25&page=1$/u);
-    return pagesResult(failed,current);
+   if(!url.includes('/deployments?')){
+    assert.equal(calls.some(args=>args[1]==='pages'),false);
+    if(mode==='forbidden')return new Response(null,{status:403});
+    return Response.json({success:true,result:{name:'citizenweb',production_branch:mode==='wrong-project'?'preview':'main',domains:['www.crcfrcn.com']}});
    }
-   assert.match(url,/per_page=1$/u);
-   const deployed=pagesDeployment(proof.version,mode==='wrong-source'?'d'.repeat(40):proof.source_sha,latest);
+   assert.equal(calls.filter(args=>args[1]==='pages').length,1);
+   assert.match(url,/deployments\?env=production&per_page=1$/u);
+   const deployed=pagesDeployment(proof.version,mode==='wrong-source'?'d'.repeat(40):proof.source_sha);
    if(mode==='pages-failure')deployed.latest_stage.status='failure';
    return pagesResult(deployed);
   };
-  const productionRequest=async()=>Response.json(mode==='changed'?productionMarker('1.0.18','c'.repeat(40)):productionMarker(priorVersion,priorSource));
-  return {payload,credentials,calls,invoke,request,productionRequest,toolsRoot,wrangler,installed,setMode:value=>{mode=value;reads=0;calls.length=0;}};
+  return {payload,credentials,calls,invoke,request,toolsRoot,wrangler,installed,setMode:value=>{mode=value;calls.length=0;}};
  }
  test('Pages上传及回读使用本产品入口，凭据不进入命令行',async t=>{
   const f=await pagesExecutionFixture(t),result=await deployPages(f.payload,f.credentials,f);
-  assert.equal(result.deployed,true);assert.equal(f.calls.filter(args=>args[1]==='pages').length,1);
+  assert.equal(result.deployed,true);assert.equal(result.deployment_id,deploymentId);assert.equal(f.calls.filter(args=>args[1]==='pages').length,1);
   const command=f.calls.find(args=>args[1]==='pages');assert.deepEqual(command.slice(0,4),[f.wrangler,'pages','deploy',join(f.payload.work,'dist')]);
  });
- test('Pages前态变化、工具失败、错误回读和取消均不返回成功',async t=>{
-  const f=await pagesExecutionFixture(t);f.setMode('changed');await assert.rejects(deployPages(f.payload,f.credentials,f),/上次生产部署已变化/u);
+ test('Pages目标错误、工具失败、错误回读和取消均不返回成功',async t=>{
+  const f=await pagesExecutionFixture(t);f.setMode('wrong-project');await assert.rejects(deployPages(f.payload,f.credentials,f),/项目身份/u);
+  assert.equal(f.calls.some(args=>args[1]==='pages'),false);
+  f.setMode('forbidden');await assert.rejects(deployPages(f.payload,f.credentials,f),/HTTP 403/u);
   assert.equal(f.calls.some(args=>args[1]==='pages'),false);
   f.setMode('tool-failure');await assert.rejects(deployPages(f.payload,f.credentials,f),/synthetic upload failure/u);assert.equal(f.calls.filter(args=>args[1]==='pages').length,1);
   f.setMode('pages-failure');await assert.rejects(deployPages(f.payload,f.credentials,f),error=>error.constructor===Error&&/本轮部署失败/u.test(error.message));
@@ -224,8 +214,3 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
   await assert.rejects(deployPages(f.payload,f.credentials,f),/本机依赖与正式包锁不一致/u);assert.equal(f.calls.length,0);
   await writeFile(join(f.payload.work,'dist/index.html'),'changed');await assert.rejects(deployPages(f.payload,f.credentials,f),/清单不一致/u);assert.equal(f.calls.length,0);
  });
-
-
-
-
-// 官网发布准备只读成功包与当前生产状态，不调用编译、上传或改变生产轨道。 / Website publication preparation only reads successful packages and current production state, without building, uploading, or changing production state.

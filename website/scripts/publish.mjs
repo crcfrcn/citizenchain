@@ -215,7 +215,7 @@ async function cloudflareJSON(account,token,path,{request=fetch,signal}={}){
  if(value?.success!==true)fail('Cloudflare回读未确认成功');return value.result;
 }
 
-// 以线上公开标记定位真正生效的成功部署，新的失败尝试不覆盖它。
+// 上传后通过公开版本标记确认本轮版本已生效。
 async function readProductionMarker(request,signal){
  const response=await request('https://www.crcfrcn.com/citizenweb-release.json',{
   cache:'no-store',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000)
@@ -225,40 +225,20 @@ async function readProductionMarker(request,signal){
   &&typeof marker.software_version==='string'&&/^[a-f0-9]{40}$/u.test(marker.git_commit_sha||'')?marker:null;
 }
 
-async function activeProduction(read,request,signal){
- const marker=await readProductionMarker(request,signal);
- if(!marker)fail('官网当前公开版本未确认');
- const tag=releaseName(marker.software_version);
- for(let page=1;page<=10;page++){
-  const deployments=await read('/deployments?env=production&per_page=25&page='+page);
-  if(!Array.isArray(deployments))fail('Pages生产部署记录无效');
-  const deployment=deployments.find(item=>{
-   const metadata=item?.deployment_trigger?.metadata;
-   return item?.project_name==='citizenweb'&&item.environment==='production'&&item.latest_stage?.status==='success'
-    &&metadata?.branch==='main'&&metadata.commit_hash===marker.git_commit_sha&&metadata.commit_message===tag
-    &&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(item.id||'');
-  });
-  if(deployment)return deployment;
-  if(deployments.length<25)break;
- }
- fail('Pages当前生产部署未确认');
-}
-
 class ProductionReadbackError extends Error {}
 async function productionReadback(read){
  try{return await read();}
  catch(error){throw new ProductionReadbackError(error.message,{cause:error});}
 }
 
-// 上传前复核生效版本，上传后分别确认 Pages 回执和公开版本标记。
-export async function deployPages(payload,credentials,{signal,invoke=runTool,request=fetch,productionRequest=fetch,now=Date.now,toolsRoot=productRoot}={}){
+// 核对目标项目，上传完成后确认本轮 Pages 回执。
+export async function deployPages(payload,credentials,{signal,invoke=runTool,request=fetch,now=Date.now,toolsRoot=productRoot}={}){
  signal?.throwIfAborted();
- if(!exact(payload,['schema','product_id','platform','run_id','release_tag','source_sha','version','archive_sha256','previous_deployment_id','work','node_path'])
+ if(!exact(payload,['schema','product_id','platform','run_id','release_tag','source_sha','version','archive_sha256','work','node_path'])
   ||payload.schema!==1||payload.product_id!=='citizenweb'||payload.platform!=='web'
   ||!/^[1-9][0-9]*$/u.test(payload.run_id||'')||!/^\d+\.\d+\.\d+$/u.test(payload.version||'')
   ||payload.release_tag!==releaseName(payload.version)
-  ||!/^[a-f0-9]{40}$/u.test(payload.source_sha||'')||!sha(payload.archive_sha256)
-  ||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(payload.previous_deployment_id||''))fail('Pages执行身份无效');
+  ||!/^[a-f0-9]{40}$/u.test(payload.source_sha||'')||!sha(payload.archive_sha256))fail('Pages执行身份无效');
  const {work,node_path:node}=payload,base=fileURLToPath(new URL('../target/publish/web/',import.meta.url));
  if(typeof work!=='string'||!work.startsWith(base+payload.run_id+'-')||await realpath(work)!==work
   ||typeof node!=='string'||!node.startsWith('/')||await realpath(node)!==node||!(await lstat(node)).isFile())fail('Pages执行现场无效');
@@ -287,8 +267,6 @@ export async function deployPages(payload,credentials,{signal,invoke=runTool,req
  const project=await read('');
  if(project?.name!=='citizenweb'||project.production_branch!=='main'||!project.domains?.includes('www.crcfrcn.com')
   ||['github','gitlab'].includes(project.source?.type)&&project.source.config?.production_deployments_enabled!==false)fail('Pages生产项目身份或自动部署设置无效');
- const previous=await activeProduction(read,productionRequest,signal);
- if(previous.id!==payload.previous_deployment_id)fail('Pages上次生产部署已变化');
  signal?.throwIfAborted();const started=now();
  await invoke(node,[wrangler,'pages','deploy',join(work,'dist'),'--project-name','citizenweb','--branch','main','--commit-hash',payload.source_sha,'--commit-message',payload.release_tag],
   work,{...environment,CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token},signal,{protectedValues:[token]});
@@ -317,23 +295,15 @@ export async function verifyProduction(proof,{request=fetch,signal,pause=delay}=
 
 export async function publishPages({build,runID,nodePath=process.execPath,credentials,signal,
  request=publicRequest,cloudRequest=fetch,productionRequest=fetch,pause=delay,
- deploy=payload=>deployPages(payload,credentials,{signal,request:cloudRequest,productionRequest}),
+ deploy=payload=>deployPages(payload,credentials,{signal,request:cloudRequest}),
  verify=proof=>verifyProduction(proof,{signal,request:productionRequest})}={}){
  if(!build||!positive(build.id)||!positive(build.attempt)
   ||typeof runID!=='string'||!/^[1-9][0-9]*$/u.test(runID)||typeof nodePath!=='string'||!nodePath.startsWith('/'))
   fail('Pages发布任务身份无效');
  releaseName(build.version);
- const {account,token}=deploymentCredentials(credentials);
+ deploymentCredentials(credentials);
  await waitForBuild(build,request,signal,pause);
  const {proof,contents}=await selectedPublication(request,true,build);
- const read=path=>cloudflareJSON(account,token,'pages/projects/citizenweb'+path,{request:cloudRequest,signal});
- const previous=await activeProduction(read,productionRequest,signal);
- if(previous.deployment_trigger?.metadata?.commit_hash===proof.source_sha
-  &&previous.deployment_trigger.metadata.commit_message===proof.tag){
-  await productionReadback(()=>verify(proof));
-  return {product_id:'citizenweb',platform:'web',project:'citizenweb',release_tag:proof.tag,
-   source_sha:proof.source_sha,deployment_id:previous.id,deployed:true};
- }
  const base=fileURLToPath(new URL('../target/publish/web/',import.meta.url));
  await mkdir(base,{recursive:true,mode:0o700});
  const work=await mkdtemp(join(base,runID+'-'));
@@ -345,7 +315,7 @@ export async function publishPages({build,runID,nodePath=process.execPath,creden
   signal?.throwIfAborted();
   const payload={schema:1,product_id:'citizenweb',platform:'web',run_id:runID,
    release_tag:proof.tag,source_sha:proof.source_sha,version:proof.version,
-   archive_sha256:proof.assets[0]?.sha256,previous_deployment_id:previous.id,work,node_path:nodePath};
+   archive_sha256:proof.assets[0]?.sha256,work,node_path:nodePath};
   const result=await deploy(payload);
   if(result?.product_id!=='citizenweb'||result?.platform!=='web'||result?.release_tag!==proof.tag
    ||result?.source_sha!==proof.source_sha||result?.project!=='citizenweb'||result?.deployed!==true)fail('Pages部署回执无效');
