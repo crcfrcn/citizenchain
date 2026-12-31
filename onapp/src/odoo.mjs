@@ -1,10 +1,69 @@
-// 将公民链语言包中的简中译文装配为 Odoo 官方导入文件。
-import { cpSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+// 装配原锁 Odoo 运行件和公民链提供的简中导入文件。
+import { execFileSync } from 'node:child_process';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderOdooPo } from '../../crates/language/src/prepare.mjs';
 
 const root = realpathSync(fileURLToPath(new URL('../../', import.meta.url)));
+export const odooLock = readFileSync(new URL('sources.lock.json', import.meta.url));
+
+export function odooPython(resources, platform) {
+  return platform === 'windows' ? join(resources, 'python/python.exe') : join(resources, 'python/bin/python3');
+}
+
+export function prepareOdooRuntime(output, inputs, platform) {
+  const lock = JSON.parse(odooLock);
+  const packages = lock.python[platform];
+  if (!packages || typeof packages !== 'object') {
+    throw new Error('Odoo 缺少该平台的锁定 Python 依赖：' + platform);
+  }
+  const destination = resolve(output);
+  if (!destination.startsWith(join(root, 'target') + sep)) {
+    throw new Error('Odoo 运行件只能写入产品构建现场');
+  }
+  const input = realpathSync(inputs);
+  const env = { ...process.env, PYTHONHOME: '', PYTHONPATH: '', PIP_CONFIG_FILE: process.platform === 'win32' ? 'NUL' : '/dev/null' };
+  const run = (command, args) => execFileSync(command, args, { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
+  mkdirSync(destination, { recursive: true });
+  const stage = mkdtempSync(join(destination, 'prepare-'));
+  try {
+    for (const name of ['odoo', 'hotel']) {
+      const source = join(input, name);
+      const revision = lock[name].commit;
+      if (run('git', ['-C', source, 'remote', 'get-url', 'origin']).trim() !== lock[name].repository
+          || run('git', ['-C', source, 'rev-parse', '--verify', revision + '^{commit}']).trim() !== revision) {
+        throw new Error('Odoo 源码来源或提交与原锁不符：' + name);
+      }
+      const archive = join(stage, name + '.tar');
+      const target = join(destination, name);
+      mkdirSync(target);
+      run('git', ['-C', source, 'archive', '--format=tar', '--output=' + archive, revision]);
+      run('tar', ['-xf', archive, '-C', target]);
+    }
+
+    const pythonSource = join(input, 'python');
+    cpSync(pythonSource, join(destination, 'python'), { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
+    const python = odooPython(destination, platform);
+    if (run(python, ['-I', '-c', 'import platform, ssl; print(platform.python_version())']).trim() !== lock.python.version) {
+      throw new Error('Odoo Python 版本与原锁不符，要求 ' + lock.python.version);
+    }
+    const site = join(destination, 'python/site-packages');
+    run(python, ['-I', '-m', 'pip', '--disable-pip-version-check', '--isolated', '--no-cache-dir',
+      'install', '--no-index', '--no-deps', '--only-binary=:all:', '--find-links', join(input, 'wheels'),
+      '--target', site, ...Object.entries(packages).map(([name, version]) => name + '==' + version)]);
+    run(python, ['-I', '-B', '-c',
+      'import sys; sys.path[:0] = sys.argv[1:]; import odoo, psycopg2, werkzeug',
+      site, join(destination, 'odoo')]);
+
+    cpSync(new URL('serve.py', import.meta.url), join(destination, 'serve.py'));
+    const locale = join(destination, 'locale');
+    mkdirSync(locale);
+    prepareOdooTranslations(locale, ['hotel']);
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
 
 export function prepareOdooTranslations(output, modules, addons) {
   if (!isAbsolute(output) || !modules.length || new Set(modules).size !== modules.length) {
