@@ -3,10 +3,10 @@ import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
 import { basename, delimiter, join } from 'node:path';
 import { product } from '../../scripts/config.mjs';
-import { adaptSiteBootstrap, excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../src/frappe/build.mjs';
+import { excludeBuildFiles, framework, pythonRuntime, readSharedLock, runner, toolPaths, workDirectory } from '../src/frontend/build.mjs';
 
 export const iconSource = '../../assets/icons/tuyufactory.png';
-export const runtimeScripts = 'frappe';
+export const runtimeScripts = false;
 
 export function enabled(env, local) {
   return local || Boolean(env.CITIZENCHAIN_TUYUFOOD_WHEELS);
@@ -63,18 +63,12 @@ export async function build(env = process.env) {
     await framework(bench, stage, paths, lock, run, env.YARN_CACHE_FOLDER ?? join(paths.cache, 'yarn'), apps, download);
     await rm(join(bench, 'sites', 'common_site_config.json'));
     await cp(bench, join(runtime, 'bench'), {recursive: true, verbatimSymlinks: true, filter: excludeBuildFiles});
-    await adaptSiteBootstrap(runtime);
     const node = join(runtime, 'node', 'bin');
     await mkdir(node, {recursive: true});
     await cp(realpathSync(paths.node), join(node, process.platform === 'win32' ? 'node.exe' : 'node'));
     await pythonRuntime(runtime, join(runtime, 'bench'), stage, paths, lock,
       env.CITIZENCHAIN_TUYUFOOD_WHEELS ?? join(paths.cache, 'wheels'), run, apps, [], download);
     verifyAssets(join(runtime, 'bench'));
-    // Python 只在本模块的 Frappe 子进程中加载厂家适配，固定源码目录保持原样。
-    const adapter = join(runtime, 'adapter');
-    await mkdir(adapter);
-    await cp(join(import.meta.dirname, 'src', 'postgres.py'), join(adapter, 'sitecustomize.py'));
-
     const output = join(work, 'resources/onapp-bin/modules/tuyufactory');
     await mkdir(output, {recursive: true});
     if (realpathSync(output) !== output) throw new Error('厂家装包目录不能经过符号链接');

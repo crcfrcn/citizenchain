@@ -27,7 +27,6 @@ pub struct Config {
     pub module: Module,
     pub origin: reqwest::Url,
     pub assets: PathBuf,
-    pub scripts: PathBuf,
     pub runtime: PathBuf,
     pub data: PathBuf,
     pub certificate: PathBuf,
@@ -86,7 +85,6 @@ impl Config {
             data,
             assets: if id=="offbank" { module_root.join("frontend") } else {resources.join("frontend")},
             runtime: module_root.join("runtime"),
-            scripts: module_root.join("scripts"),
             certificate: tls.join("cert.pem"),
             key: tls.join("key.pem"),
             listen,
@@ -113,15 +111,10 @@ impl Config {
         }
     }
 
-    pub fn frappe(&self) -> frappehost::Runtime {
-        frappehost::Runtime {
-            resources: self.runtime.clone(),
-            scripts: self.scripts.clone(),
-            data: self.data.join("sites"),
-            origin: self.origin.clone(),
-            certificate: self.certificate.clone(),
-            key: self.key.clone(),
-        }
+    #[cfg(any(feature = "tuyufood", feature = "tuyuhotel", feature = "tuyufactory"))]
+    fn site<T>(&self, make: impl FnOnce(PathBuf, PathBuf, reqwest::Url, PathBuf, PathBuf) -> T) -> T {
+        make(self.runtime.clone(), self.data.join("sites"), self.origin.clone(),
+             self.certificate.clone(), self.key.clone())
     }
 
     pub fn verify_files(&self) -> Result<(), String> {
@@ -224,9 +217,9 @@ pub(crate) fn supports(id: &str) -> bool {
         "offbank" => cfg!(feature = "offbank"),
         "tuyufood" => cfg!(feature = "tuyufood"),
         "tuyuhotel" => cfg!(feature = "tuyuhotel"),
+        "tuyufactory" => cfg!(feature = "tuyufactory"),
         "tuyuticket" => cfg!(feature = "tuyuticket"),
         "tuyutour" => cfg!(feature = "tuyutour"),
-        "tuyufactory" => cfg!(feature = "tuyufactory"),
         _ => false,
     }
 }
@@ -249,11 +242,11 @@ pub(crate) fn backend(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn 
         #[cfg(feature = "personal")]
         crate::personal::ID => Workspace::new(config, store, nodeon::ApplicationAudience::Personal),
         #[cfg(feature = "tuyufood")]
-        "tuyufood" => Ok(Arc::new(tuyufood::host::Host::new(config.frappe(), store.clone()))),
-        #[cfg(feature = "tuyufactory")]
-        "tuyufactory" => Ok(Arc::new(tuyufactory::host::Host::new(config.frappe(), store.clone()))),
+        "tuyufood" => Ok(Arc::new(tuyufood::host::Host::new(config.site(tuyufood::host::Runtime::new), store.clone()))),
         #[cfg(feature = "tuyuhotel")]
-        "tuyuhotel" => Ok(Arc::new(tuyuhotel::host::Host::new(config.frappe(), store.clone()))),
+        "tuyuhotel" => Ok(Arc::new(tuyuhotel::host::Host::new(config.site(tuyuhotel::host::Runtime::new), store.clone()))),
+        #[cfg(feature = "tuyufactory")]
+        "tuyufactory" => Ok(Arc::new(tuyufactory::host::Host::new(config.site(tuyufactory::host::Runtime::new), store.clone()))),
         #[cfg(feature = "tuyuticket")]
         "tuyuticket" => Ok(Arc::new(tuyuticket::host::Host::new(
             config.ticket(),

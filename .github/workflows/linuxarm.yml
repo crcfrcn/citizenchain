@@ -90,6 +90,11 @@ jobs:
             ;;
         esac
         case "$MODULE_ID" in
+          ''|tuyufood|tuyuhotel|tuyufactory)
+            sudo apt-get install -y libbz2-dev libffi-dev liblzma-dev libreadline-dev libsqlite3-dev zlib1g-dev libpango-1.0-0 libpangoft2-1.0-0
+            ;;
+        esac
+        case "$MODULE_ID" in
           ''|tuyuticket)
             sudo apt-get install -y libcurl4-openssl-dev libfreetype-dev libicu-dev libjpeg-dev libonig-dev libpng-dev libpq-dev libsodium-dev libwebp-dev libxml2-dev libzip-dev
             ;;
@@ -123,14 +128,14 @@ jobs:
           target/build/linux-arm/cargo-target/release/deps
           target/build/linux-arm/cargo-target/release/incremental
           target/cache/linux-arm/npm
-        key: &cacheKey citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'scripts/build.mjs', 'onapp/src/frappe/build.mjs', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/courtyard/frontend/package-lock.json', 'onstate/nrc/frontend/package-lock.json', 'onstate/prc/frontend/package-lock.json', 'onstate/prb/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
-        restore-keys: 'citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''scripts/build.mjs'', ''onapp/src/frappe/build.mjs'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/src/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/courtyard/frontend/package-lock.json'', ''onstate/nrc/frontend/package-lock.json'', ''onstate/prc/frontend/package-lock.json'', ''onstate/prb/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
+        key: &cacheKey citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'crates/protocol/Cargo.lock', 'config.toml', 'scripts/build.mjs', 'onapp/src/frontend/build.mjs', 'crates/protocol/web/package-lock.json', 'node/frontend/package-lock.json', 'onstate/src/frontend/package-lock.json', 'onstate/registry/frontend/package-lock.json', 'onstate/courtyard/frontend/package-lock.json', 'onstate/nrc/frontend/package-lock.json', 'onstate/prc/frontend/package-lock.json', 'onstate/prb/frontend/package-lock.json', 'onstate/legislation/frontend/package-lock.json', 'onapp/private/frontend/package-lock.json', 'onstate/judicial/frontend/package-lock.json', 'onapp/personal/frontend/package-lock.json', 'onstate/citizenpay/frontend/package-lock.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+        restore-keys: 'citizenchain-linux-arm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles(''Cargo.lock'', ''crates/protocol/Cargo.lock'', ''config.toml'', ''scripts/build.mjs'', ''onapp/src/frontend/build.mjs'', ''crates/protocol/web/package-lock.json'', ''node/frontend/package-lock.json'', ''onstate/src/frontend/package-lock.json'', ''onstate/registry/frontend/package-lock.json'', ''onstate/courtyard/frontend/package-lock.json'', ''onstate/nrc/frontend/package-lock.json'', ''onstate/prc/frontend/package-lock.json'', ''onstate/prb/frontend/package-lock.json'', ''onstate/legislation/frontend/package-lock.json'', ''onapp/private/frontend/package-lock.json'', ''onstate/judicial/frontend/package-lock.json'', ''onapp/personal/frontend/package-lock.json'', ''onstate/citizenpay/frontend/package-lock.json'') }}-'
     - name: 执行锁定源码测试
       if: ${{ !inputs.module }}
       run: |
         set -euo pipefail
         NODE="$(node -p 'process.execPath')"; export NODE
-        "$NODE" --test onapp/tuyufactory/tests/build.mjs onapp/tuyufood/tests/build.mjs onapp/tuyutour/tests/build.mjs
+        "$NODE" --test onapp/tuyutour/tests/build.mjs
         TAURI_CONFIG="$(node -e 'console.log(JSON.stringify({build:{frontendDist:"frontend"}}))')"; export TAURI_CONFIG
         node scripts/runtime.mjs fixture
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm"
@@ -144,7 +149,7 @@ jobs:
       timeout-minutes: 5
       with:
         path: "${{ runner.temp }}/tataku"
-        key: &tuyuCacheKey tuyu-desktop-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/*/build.mjs', 'onapp/src/frappe/sources.lock.json', 'onapp/src/frappe/build.mjs', 'onapp/tuyufood/ury.lock.json', 'scripts/config.mjs', 'scripts/build.mjs') }}-${{ inputs.module || 'node' }}
+        key: &tuyuCacheKey tuyu-desktop-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/*/sources.lock.json', 'onapp/*/build.mjs', 'onapp/src/Cargo.toml', 'onapp/src/frontend/build.mjs', 'scripts/config.mjs', 'scripts/build.mjs') }}-${{ inputs.module || 'node' }}
     - name: 编译并归档指定模块
       if: ${{ inputs.module }}
       env:

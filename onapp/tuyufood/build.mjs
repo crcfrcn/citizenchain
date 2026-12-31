@@ -3,7 +3,7 @@ import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { cp, mkdir, mkdtemp, rename, rm, symlink, writeFile } from 'node:fs/promises';
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { product } from '../../scripts/config.mjs';
-import { adaptSiteBootstrap, buildScanner, checkout, excludeBuildFiles, pythonRuntime, readSharedLock, runner, toolPaths, verifyRevision, workDirectory } from '../src/frappe/build.mjs';
+import { checkout, excludeBuildFiles, pythonRuntime, readSharedLock, runner, toolPaths, verifyRevision, workDirectory } from '../src/frontend/build.mjs';
 
 const apps = ['frappe', 'erpnext', 'hrms', 'ury'];
 const uryWorkspaces = Object.freeze({ pos: 'pos', frontend: 'ury', 'self-order': 'order' });
@@ -11,12 +11,11 @@ const uryPages = Object.values(uryWorkspaces);
 const sha = /^[0-9a-f]{40}$/u;
 const root = resolve(import.meta.dirname, '../..');
 const lockfile = join(import.meta.dirname, 'sources.lock.json');
-const uryLock = join(import.meta.dirname, 'ury.lock.json');
 const read = path => JSON.parse(readFileSync(path, 'utf8'));
 
 // 餐饮运行件的平台工具归模块判断，共用打包入口只处理已就绪的模块。
 export const iconSource = '../../assets/icons/tuyufood.png';
-export const runtimeScripts = 'frappe';
+export const runtimeScripts = false;
 
 export function enabled(env, local) {
   return local || Boolean(env.CITIZENCHAIN_TUYUFOOD_WHEELS);
@@ -135,25 +134,10 @@ async function copyUryAssets(bench, source) {
   }
 }
 
-export async function prepareUry(bench, { locks, assets } = {}) {
-  if (locks && assets) throw new Error('URY 前端锁和已验收产物需选择一种输入');
-  if (assets) {
-    await copyUryAssets(bench, localInput(assets, 'URY 前端产物目录'));
-    return { prebuilt: true };
-  }
-  const app = join(bench, 'apps', 'ury');
-  const path = locks ? join(localInput(locks, 'URY 前端锁目录'), 'package-lock.json')
-    : uryLock;
-  verifyUryLock(app, path);
-  return { prebuilt: false, lock: path };
-}
-
-async function buildUry(bench, stage, paths, run, env, input) {
-  if (input.prebuilt) return;
-  // npm 使用独立工作副本，外部锁只覆盖该副本中的锁文件，四个 Git 检出保持原样。
+async function buildUry(bench, stage, paths, run, env) {
+  // npm 使用独立工作副本，按上游自己的锁编译。
   const dir = join(stage, 'ury-npm');
   await cp(join(bench, 'apps', 'ury'), dir, { recursive: true, filter: excludeBuildFiles });
-  await cp(input.lock, join(dir, 'package-lock.json'));
   const download = env.CITIZENCHAIN_PREPARE_TUYU === '1';
   const source = env.CITIZENCHAIN_TUYUFOOD_NPM_CACHE ?? join(paths.cache, 'npm');
   const cache = download ? source : join(stage, 'npm');
@@ -187,7 +171,7 @@ export function verifyAssets(bench) {
   }
 }
 
-async function frontend(bench, work, paths, run, env, ury) {
+async function frontend(bench, work, paths, run, env) {
   const assets = join(bench, 'sites', 'assets');
   await mkdir(assets, { recursive: true });
   await writeFile(join(bench, 'sites', 'apps.txt'), apps.join('\n') + '\n');
@@ -223,12 +207,11 @@ async function frontend(bench, work, paths, run, env, ury) {
   for (const app of buildApps.slice(1)) {
     await run(paths.node, [paths.yarn, 'run', 'build'], join(bench, 'apps', app));
   }
-  await buildUry(bench, work, paths, run, env, ury);
+  await buildUry(bench, work, paths, run, env);
   for (const app of apps) {
     const from = join(bench, 'apps', app, app, 'public');
     if (existsSync(from)) await cp(from, join(assets, app), { recursive: true, dereference: true, force: false, filter: excludeBuildFiles });
   }
-  await buildScanner(bench);
   verifyAssets(bench);
   await rm(buildConfig);
 }
@@ -258,9 +241,7 @@ export async function build(env = process.env, { sourcesOnly = false } = {}) {
   try {
     await checkoutApps(join(bench, 'apps'), lock, run);
     if (sourcesOnly) return;
-    const ury = await prepareUry(bench, {
-      locks: env.CITIZENCHAIN_TUYUFOOD_URY_LOCKS, assets: env.CITIZENCHAIN_TUYUFOOD_URY_ASSETS,
-    });
+    verifyUryLock(join(bench, "apps/ury"));
     requireFrontendLocks(bench);
     const wheels = env.CITIZENCHAIN_TUYUFOOD_WHEELS ?? join(paths.cache, 'wheels');
     if (!wheels || !isAbsolute(wheels) || !existsSync(wheels) || !statSync(wheels).isDirectory()) {
@@ -270,14 +251,13 @@ export async function build(env = process.env, { sourcesOnly = false } = {}) {
         || await run(paths.node, [paths.yarn, '--version'], stage) !== lock.yarn) {
       throw new Error('已有 Node 或 Yarn 版本与餐饮构建声明不一致');
     }
-    await frontend(bench, stage, paths, run, env, ury);
+    await frontend(bench, stage, paths, run, env);
     for (const app of apps) {
       const changed = await run('git', ['status', '--porcelain', '--untracked-files=no'], join(bench, 'apps', app));
       if (changed) throw new Error(`${app} 的构建修改了已跟踪的上游文件`);
     }
     const runtime = join(stage, 'runtime');
     await cp(bench, join(runtime, 'bench'), { recursive: true, verbatimSymlinks: true, filter: excludeBuildFiles });
-    await adaptSiteBootstrap(runtime);
     const node = join(runtime, 'node', 'bin');
     await mkdir(node, { recursive: true });
     await cp(realpathSync(paths.node), join(node, process.platform === 'win32' ? 'node.exe' : 'node'));

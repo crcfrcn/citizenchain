@@ -66,7 +66,6 @@ pub enum Application {
 
 impl Application {
     pub fn schema(self) -> &'static str {
-        // Frappe 的 PostgreSQL 队列和缓存只接受 module_ 前缀。
         match self {
             Self::Food => "module_tuyufood",
             Self::Hotel => "module_tuyuhotel",

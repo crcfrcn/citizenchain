@@ -1,8 +1,8 @@
 //! 仅放行前台分机使用的原版 Kamra 接口。具体房态、定价、入住和账务由 Kamra 处理。
 use axum::http::StatusCode;
-pub use frappehost::session::{Call, valid_employee};
-use frappehost::{
-    host::{Http, fail},
+pub use crate::support::session::{Call, valid_employee};
+use crate::support::{
+    Http, fail,
     session::{Reply, Session},
 };
 use reqwest::{Client, Method, Url};
@@ -170,10 +170,10 @@ impl Employee {
     }
 }
 
-fn denied() -> frappehost::host::HttpError {
+fn denied() -> crate::support::HttpError {
     fail(StatusCode::FORBIDDEN, "账号无权操作该酒店记录")
 }
 
-fn upstream(error: &str) -> frappehost::host::HttpError {
+fn upstream(error: &str) -> crate::support::HttpError {
     fail(StatusCode::BAD_GATEWAY, error)
 }

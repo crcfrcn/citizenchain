@@ -1,8 +1,8 @@
 //! 分机只执行已声明的 ERPNext 列表查询和草稿创建，单据权限由原版岗位检查。
 use axum::http::StatusCode;
-pub use frappehost::session::{Call, valid_employee};
-use frappehost::{
-    host::{Http, fail},
+pub use crate::support::session::{Call, valid_employee};
+use crate::support::{
+    Http, fail,
     session::{Reply, Session},
 };
 use reqwest::{Client, Method, Url};
@@ -18,7 +18,7 @@ pub fn labels() -> Value {
     json!({"account":"ERPNext 员工账号","basic":"按 ERPNext 岗位授权"})
 }
 
-fn invalid() -> frappehost::host::HttpError {
+fn invalid() -> crate::support::HttpError {
     fail(StatusCode::BAD_REQUEST, "厂家业务请求参数无效")
 }
 

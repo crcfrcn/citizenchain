@@ -4,16 +4,13 @@ use axum::{
     body::{Body, to_bytes},
     http::{Request, StatusCode, header},
 };
-pub use frappehost::session::Call;
-use frappehost::{
-    host::{Http, HttpError, fail, forward},
-    session::Reply,
-};
+pub use crate::support::session::Call;
+use crate::support::{Http, HttpError, fail, forward, session::Reply};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 pub fn valid_employee(name: &str) -> bool {
-    frappehost::session::valid_employee(name)
+    crate::support::session::valid_employee(name)
         && !name.eq_ignore_ascii_case(OPERATOR)
         && !name.eq_ignore_ascii_case("tuyu-system-administrator@localhost")
 }

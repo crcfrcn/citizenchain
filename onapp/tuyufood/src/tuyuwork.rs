@@ -1,7 +1,7 @@
 //! 员工使用自己的 URY 会话。网关只开放分机所需的餐饮操作。
 
-use frappehost::session::Session;
-pub use frappehost::session::{Call, Reply, valid_employee};
+use crate::support::session::Session;
+pub use crate::support::session::{Call, Reply, valid_employee};
 use reqwest::{Client, Method, Url};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;

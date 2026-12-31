@@ -127,7 +127,7 @@ pub(crate) fn fetch_institution_detail(
     let accounts = fetch_institution_accounts(cid_number, manage_pallet, &finalized_hash)?;
     let account_count = accounts.len() as u32;
 
-    // 主账户必须存在。仅展示实际登记的公民付账户，清算行可独立经营。
+    // 主账户和公民付账户均为机构必备账户，缺失时拒绝返回不完整的详情。
     let mut main_account_info: Option<AccountWithBalance> = None;
     let mut pay_account_info: Option<AccountWithBalance> = None;
     let mut other_accounts: Vec<AccountWithBalance> = Vec::new();
@@ -141,7 +141,7 @@ pub(crate) fn fetch_institution_detail(
         }
     }
     let main_account_info = main_account_info.ok_or_else(|| "机构缺少唯一主账户".to_string())?;
-    // 清算行独立经营，未登记公民付也能查看本机构资金。
+    let pay_account_info = pay_account_info.ok_or_else(|| "机构缺少公民付账户".to_string())?;
 
     let roles = crate::storage::fetch_roles_at(cid_number, &finalized_hash)?
         .ok_or("同块机构岗位状态缺失")?

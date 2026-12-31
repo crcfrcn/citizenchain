@@ -25,7 +25,7 @@ export type InstitutionDetail = {
   institutionCode: number[];
 
   mainAccountInfo: AccountWithBalance;
-  payAccountInfo: AccountWithBalance | null;
+  payAccountInfo: AccountWithBalance;
   /** 主账户/公民付账户之外的其它账户(自定义初始账户)。 / Other accounts other than the main account / Citizen Pay account (customized initial account). */
   otherAccounts: AccountWithBalance[];
 

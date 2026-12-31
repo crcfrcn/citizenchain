@@ -17,8 +17,7 @@
   ],
   "scripts": {
     "check": "tsc --noEmit",
-    "test": "vitest run --config ../../../node/frontend/tests/vitest.ts --exclude frappe.test.tsx",
-    "test:frappe": "vitest run --config ../../../node/frontend/tests/vitest.ts frappe.test.tsx"
+    "test": "vitest run --config ../../../node/frontend/tests/vitest.ts"
   },
   "dependencies": {
     "qrcode.react": "4.2.0"

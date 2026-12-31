@@ -60,9 +60,9 @@ const PersonalApplication = __ONAPP_PERSONAL__
 const tuyuLoginPages = {
   tuyufood: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyufood' ? lazy(() => import('../../tuyufood/frontend/login')) : undefined,
   tuyuhotel: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyuhotel' ? lazy(() => import('../../tuyuhotel/frontend/login')) : undefined,
+  tuyufactory: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyufactory' ? lazy(() => import('../../tuyufactory/frontend/login')) : undefined,
   tuyuticket: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyuticket' ? lazy(() => import('../../tuyuticket/frontend/login')) : undefined,
   tuyutour: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyutour' ? lazy(() => import('../../tuyutour/frontend/login')) : undefined,
-  tuyufactory: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyufactory' ? lazy(() => import('../../tuyufactory/frontend/login')) : undefined,
 };
 
 type Boot = { moduleId: string; name: string; signed: boolean; workbench: string; staff: StaffLabels; links: [string,string][] };

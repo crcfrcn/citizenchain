@@ -6,7 +6,6 @@ import {clearPendingRegistration,OffbankAddPage,pendingRegistration} from './reg
 import {OffbankInstitutionDetailPage} from './detail';
 import {OffbankAssignmentsPage} from './assignments';
 import {OffbankSettings} from './settings';
-import {OtherAccountsListPage} from './accounts';
 import type {OffbankView} from './types';
 import './styles.css';
 
@@ -58,6 +57,12 @@ export function OffbankSection() {
   },[adding,revision]);
 
   const home=()=>setView({kind:'detail'});
+  // 已登记首页与国储会同层挂载，由机构详情自身提供页面边距。
+  if(cid&&view.kind==='detail'){
+    return <OffbankInstitutionDetailPage key={cid} cidNumber={cid} onBack={reload}
+      onOpenAssignments={detail=>setView({kind:'assignments',roles:detail.roles})}
+      onSettings={()=>setView({kind:'settings'})}/>;
+  }
   const showError=error&&<p role="alert">{error}</p>;
   return <div className="governance-section offbank-section">
     {cid===undefined&&(error?<>{showError}<button type="button" onClick={reload}>重试</button></>:<p role="status">加载中…</p>)}
@@ -69,13 +74,8 @@ export function OffbankSection() {
       {!adding&&pendingRegistration()&&<p role="status">等待链上最终性</p>}
       {showError}
     </>}
-    {cid&&view.kind==='detail'&&<OffbankInstitutionDetailPage key={cid} cidNumber={cid} onBack={reload}
-      onOpenOtherAccounts={detail=>setView({kind:'other-accounts-list',otherAccounts:detail.otherAccounts})}
-      onOpenAssignments={detail=>setView({kind:'assignments',roles:detail.roles})}
-      onSettings={()=>setView({kind:'settings'})}/>}
-    {cid&&view.kind==='other-accounts-list'&&<OtherAccountsListPage cidNumber={cid} otherAccounts={view.otherAccounts} onBack={home}/>}
     {cid&&view.kind==='assignments'&&<OffbankAssignmentsPage roles={view.roles} onBack={home}/>}
-    {cid&&view.kind==='settings'&&<OffbankSettings cid={cid} onBack={home}/>}
+    {cid&&view.kind==='settings'&&<OffbankSettings key={cid} cid={cid} onBack={home} onDeregistered={reload}/>}
     {adding&&<OffbankAddPage onClose={()=>setAdding(false)} onRegistered={registered=>{
       setCid(registered);setView({kind:'detail'});setAdding(false);
     }}/>}

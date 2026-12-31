@@ -3,6 +3,7 @@ import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempS
 import {homedir} from 'node:os';
 import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
+import {readSharedLock} from '../onapp/src/frontend/build.mjs';
 import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease,moduleVersionParts,moduleBuildVersion} from './config.mjs';
 
 const applicationModules = ['personal', 'private', 'offbank', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
@@ -17,7 +18,7 @@ export function prepareRunnerTools(root, work, tools, env, needed) {
   ok(realpathSync(work) === work, '在线资源准备目录不能经过符号链接');
   const stage = mkdtempSync(join(work, 'tuyu-tools-'));
   const bin = join(tools, 'bin');
-  const shared = JSON.parse(readFileSync(join(root, 'onapp/src/frappe/sources.lock.json')));
+  const shared = needed.frappe ? readSharedLock({cargo:env.CARGO}) : undefined;
   const ticket = JSON.parse(readFileSync(join(root, 'onapp/tuyuticket/sources.lock.json')));
   const tour = JSON.parse(readFileSync(join(root, 'onapp/tuyutour/sources.lock.json')));
   const run = (command, args, cwd = stage) => execFileSync(command, args, {cwd, env, stdio: 'inherit'});
@@ -71,7 +72,8 @@ export function prepareRunnerTools(root, work, tools, env, needed) {
       rmSync(link, {force: true});
       symlinkSync(realpathSync(target), link);
     }
-    if (needed.frappe || needed.ticket) npmTool('yarn', shared.yarn, 'lib/cli.js');
+    if (needed.frappe && needed.ticket) ok(shared.yarn === ticket.yarn, '链上应用所需的 Yarn 版本不一致');
+    if (needed.frappe || needed.ticket) npmTool('yarn', needed.frappe ? shared.yarn : ticket.yarn, 'lib/cli.js');
     if (needed.frappe) {
       const prefix = join(tools, 'python');
       const mac = process.platform === 'darwin';
@@ -177,7 +179,7 @@ export function packageDarwinMain(artifact, root, run) {
 }
 
 export function relocateDarwinLibraries({resources, pgOut, root, run, copy, initialFiles, appResources, catalog = []}) {
-  // 资源包包含网页和 Python 源文件；先读文件头，再让系统工具认定候选可执行件。
+  // 资源包包含网页和静态资源；先读文件头，再让系统工具认定候选可执行件。
   const signatures = new Set([0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca]);
   const header = Buffer.alloc(4);
   const candidates = initialFiles ?? readdirSync(resources, {recursive: true, withFileTypes: true}).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name));
@@ -210,7 +212,7 @@ export function relocateDarwinLibraries({resources, pgOut, root, run, copy, init
           .map(directory => join(directory, sibling)).find(existsSync);
         ok(source, `随包库 ${basename(file)} 缺少 ${lib}`);
       }
-      // Python wheel 的 dylib 安装标识可能指向供应方构建机。该条记录是库自身标识。
+      // 动态库安装标识可能指向构建机。该条记录是库自身标识。
       if (basename(lib) === basename(file)
           && run('/usr/bin/otool', ['-D', file], root, 'pipe').split(/\r?\n/u).includes(lib)) continue;
       if (lib.endsWith('/Python.framework/Versions/3.14/Python')) {
@@ -226,7 +228,6 @@ export function relocateDarwinLibraries({resources, pgOut, root, run, copy, init
           continue;
         }
       }
-      // 某些 Python wheel 记录了构建机绝对路径，同一 wheel 的相邻库才是随包来源。
       if (source.startsWith('/') && !existsSync(source)) {
         const sibling = join(dirname(file), basename(source));
         if (existsSync(sibling)) source = sibling;
@@ -435,7 +436,7 @@ function emitModule(source, executable, catalog = []) {
   const binary = join(contents, platform === 'macos' ? 'MacOS' : 'bin', executableName(executable));
   const assets = join(contents, 'Resources');
   mkdirSync(contents, {recursive: true});
-  // 暂存与候选同卷，保留 Frappe 资源树原本的相对链接及权限。
+  // 暂存与候选同卷，保留运行件原本的相对链接及权限。
   renameSync(source, assets);
   copy(join(target, 'release', executableName(executable)), binary);
   writeFileSync(join(assets, 'module.json'), JSON.stringify({
@@ -490,13 +491,13 @@ if (!selected) {
 const applications = join(root, 'onapp'), appResources = join(resources, 'onapp-bin');
 const catalog = [];
 const postgresAddons = [];
-const frappe = join(applications, 'src', 'frappe');
+const sharedLock = readFileSync(join(applications, 'src', 'Cargo.toml'));
 for (const folder of readdirSync(applications, {withFileTypes: true}).filter(item => item.isDirectory()).map(item => item.name).sort()) {
-  if (selected && selected !== folder) continue;
+  if (!applicationModules.includes(folder) || (selected && selected !== folder)) continue;
   const source = join(applications, folder), manifest = join(source, 'module.toml');
   if (!existsSync(manifest)) continue;
   const recipe = join(source, 'build.mjs');
-  const {enabled, runtimeScripts, postgresAddon, iconSource} = await import(pathToFileURL(recipe));
+  const {enabled, postgresAddon, iconSource} = await import(pathToFileURL(recipe));
   if (!enabled(env, local)) continue;
   const info = Object.fromEntries(readFileSync(manifest, 'utf8').trim().split(/\r?\n/u).map(line => {
     const entry = /^(id|name|icon|url|version) = ("[^"]+")$/u.exec(line);
@@ -513,14 +514,6 @@ for (const folder of readdirSync(applications, {withFileTypes: true}).filter(ite
   run(node, [recipe]);
   mkdirSync(join(appResources, 'icons'), {recursive: true});
   cpSync(join(source, iconSource), join(appResources, 'icons', info.icon));
-  if (runtimeScripts !== false) {
-    const scripts = join(appResources, 'modules', info.id, 'scripts');
-    mkdirSync(scripts, {recursive: true});
-    const scriptRoot = runtimeScripts === 'frappe' ? frappe : join(source, 'runtime');
-    for (const file of readdirSync(scriptRoot).filter(file => file.endsWith('.py'))) {
-      cpSync(join(scriptRoot, file), join(scripts, file));
-    }
-  }
   if (postgresAddon) postgresAddons.push(join(work, 'onapp', info.id, 'postgres'));
   catalog.push(info);
 }
@@ -538,13 +531,9 @@ if (catalog.length) {
     // 与单模块安装器核对同一 ABI 和业务库合同。其它模块的锁变更不影响当前包。
     const contract = createHash('sha256').update(entry.id);
     // 上游锁变更可能触发站点迁移。单模块更新核对原来的机构库合同。
-    if (['tuyufood', 'tuyuhotel', 'tuyufactory'].includes(entry.id)) {
-      contract.update(readFileSync(join(frappe, 'sources.lock.json')));
-    }
-    for (const file of ['sources.lock.json', 'ury.lock.json']) {
-      const lock = join(applications, entry.id, file);
-      if (existsSync(lock)) contract.update(readFileSync(lock));
-    }
+    if (['tuyufood', 'tuyuhotel', 'tuyufactory'].includes(entry.id)) contract.update(sharedLock);
+    const lock = join(applications, entry.id, 'sources.lock.json');
+    if (existsSync(lock)) contract.update(readFileSync(lock));
     writeFileSync(join(appResources, `${entry.id}.json`), JSON.stringify({
       id: entry.id, host: 2, routing: 'subject', database: contract.digest('hex'), platform,
     }) + '\n');

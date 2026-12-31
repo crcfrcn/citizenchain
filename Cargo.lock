@@ -6025,21 +6025,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "frappehost"
-version = "1.0.0"
-dependencies = [
- "axum",
- "onpsql",
- "private",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "fs-err"
 version = "2.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11008,7 +10993,6 @@ dependencies = [
  "base64 0.22.1",
  "chrono",
  "entitybase",
- "frappehost",
  "genesis",
  "hex",
  "nodeon",
@@ -22367,30 +22351,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "676ac81d5454c4dcf37955d34fa8626ede3490f744b86ca14a7b90168d2a08aa"
 
 [[package]]
-name = "tuyufactory"
-version = "1.0.0"
-dependencies = [
- "axum",
- "frappehost",
- "genesis",
- "onpsql",
- "postgres",
- "rcgen 0.13.2",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "uuid",
-]
-
-[[package]]
 name = "tuyufood"
 version = "1.0.0"
 dependencies = [
  "axum",
  "axum-server",
  "base64 0.22.1",
- "frappehost",
  "genesis",
  "onpsql",
  "postgres",
@@ -22402,6 +22368,8 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tower 0.5.3",
+ "tower-http 0.6.11",
  "uuid",
 ]
 
@@ -22411,7 +22379,6 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "chrono",
- "frappehost",
  "genesis",
  "onpsql",
  "postgres",
@@ -22420,7 +22387,30 @@ dependencies = [
  "reqwest",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
+ "tower 0.5.3",
+ "tower-http 0.6.11",
+ "uuid",
+]
+
+[[package]]
+name = "tuyufactory"
+version = "1.0.0"
+dependencies = [
+ "axum",
+ "genesis",
+ "onpsql",
+ "postgres",
+ "private",
+ "rcgen 0.13.2",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "sha2 0.10.9",
+ "tokio",
+ "tower 0.5.3",
+ "tower-http 0.6.11",
  "uuid",
 ]
 
@@ -22430,7 +22420,6 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "frappehost",
  "genesis",
  "onpsql",
  "postgres",
@@ -22451,7 +22440,6 @@ version = "1.0.0"
 dependencies = [
  "axum",
  "base64 0.22.1",
- "frappehost",
  "genesis",
  "onpsql",
  "postgres",

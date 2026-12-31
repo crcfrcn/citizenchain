@@ -1,7 +1,7 @@
 //! 按机构打开原版 Voyant Node 运行件，使用节点发放的数据库角色和回环 TLS。
 use axum::http::StatusCode;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use frappehost::host::{Http, fail};
+use crate::support::{Http, fail};
 use onpsql::{
     Store,
     institution::{Application, institution_cid},
@@ -167,6 +167,7 @@ impl Runtime {
         Directory::open(&data.join("storage"), true)?;
         let mut command = Command::new(self.node());
         command
+            .arg("--jitless")
             .arg(candidate.join("server/index.mjs"))
             .current_dir(&candidate)
             .env_clear()
@@ -383,6 +384,6 @@ impl Site {
     }
 }
 
-fn unavailable() -> frappehost::host::HttpError {
+fn unavailable() -> crate::support::HttpError {
     fail(StatusCode::BAD_GATEWAY, "Voyant 运行件未返回有效响应")
 }

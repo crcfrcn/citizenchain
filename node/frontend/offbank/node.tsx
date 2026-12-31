@@ -14,7 +14,7 @@ import { accountIdToCc58 } from "../client/cc58";
 import { CitizenSignatureModal } from "../desktop/signing";
 import type { RoleSigner } from "../institution/council";
 import type { VoteSignRequestResult } from "../client/signing";
-import { offbankApi, type HttpsAction, type HttpsStatus, waitOffbank, OffbankFailure, type ExitSnapshot, type Registration, type Approval } from "./api";
+import { offbankApi, type HttpsStatus, waitOffbank, OffbankFailure, type ExitSnapshot, type Registration, type Approval } from "./api";
 // 注销先由机构岗位联署，再由发起钱包签署交易。
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -22,112 +22,91 @@ export function validOffbankPort(port: number) {
   return Number.isInteger(port) && (port === 443 || (port >= 1024 && port <= 65535));
 }
 
-// 节点维护页通过本机原生端更新 HTTPS 配置。
-export function OffbankHttps({ cid, domain, port }: { cid: string; domain: string; port: number }) {
-  const [savedStatus, setSavedStatus] = useState<{cid:string;value:HttpsStatus} | null>(null);
-  const status = savedStatus?.cid === cid ? savedStatus.value : null;
-  const currentCid = useRef(cid);
-  currentCid.current = cid;
-  const [listen, setListen] = useState('127.0.0.1:8443');
-  const [localDomain, setLocalDomain] = useState(domain);
-  const [localPort, setLocalPort] = useState(String(port));
-  const [pending, setPending] = useState<HttpsAction>();
-  const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState('');
-  const certificate = useRef<HTMLTextAreaElement>(null);
-  const privateKey = useRef<HTMLInputElement>(null);
-  const certificateFile = useRef<HTMLInputElement>(null);
-  const privateFile = useRef<HTMLInputElement>(null);
-  async function loadCredential(file:File|undefined,isPrivate:boolean) {
-    if(!file)return;
-    if(file.size>(isPrivate?131072:262144)) {setFeedback('文件过长');return;}
-    try{
-      const value=await file.text();
-      if(isPrivate&&privateKey.current)privateKey.current.value='pem-base64:'+btoa(value);
-      if(!isPrivate&&certificate.current)certificate.current.value=value;
-    }catch{setFeedback('证书或私钥文件读取失败');}
-  }
-  const refresh = async (action?: HttpsAction) => {
-    if (!cid || busy) return;
-    setBusy(true);
-    setPending(action);
+// 文件暂存在当前页面，完整身份交给本机原生端校验并切换监听。
+export function OffbankHttpsRows({cid,domain,port,peerId,busy,onBusyChange}:{
+  cid:string;domain:string;port:number;peerId:string;busy:boolean;onBusyChange:(busy:boolean)=>void;
+}) {
+  const [status,setStatus]=useState<HttpsStatus>();
+  const [loaded,setLoaded]=useState(false);
+  const [connectivity,setConnectivity]=useState<'未测试'|'已通过'|'未连通'>('未测试');
+  const [feedback,setFeedback]=useState('');
+  const certificateInput=useRef<HTMLInputElement>(null);
+  const privateInput=useRef<HTMLInputElement>(null);
+  const files=useRef<{certificate?:File;privateKey?:File}>({});
+
+  useEffect(()=>{
+    let active=true;
+    offbankApi.httpsStatus(cid).then(value=>{
+      if(active)setStatus(value);
+    }).catch(error=>{
+      if(active)setFeedback(sanitizeError(error));
+    }).finally(()=>{
+      if(active)setLoaded(true);
+    });
+    return ()=>{active=false;};
+  },[cid]);
+
+  async function upload(file:File|undefined,kind:'certificate'|'privateKey'){
+    if(!file||busy)return;
+    if(file.size>(kind==='certificate'?262144:131072)){
+      setFeedback(kind==='certificate'?'证书链过长':'私钥文件过长');
+      return;
+    }
+    files.current[kind]=file;
+    const {certificate,privateKey}=files.current;
+    if((!certificate&&!status?.certificatePresent)||(!privateKey&&!status?.privateKeyPresent)){
+      setFeedback(certificate?'请选择对应的私钥':'请选择对应的证书');
+      return;
+    }
+    onBusyChange(true);
     setFeedback('');
     try {
-      const origin = action === 'keychain';
-      const host = origin ? 'offbanks.crcfrcn.com' : status?.domain || localDomain.trim();
-      const publicPort = origin ? 443 : status?.domain ? status.port : Number(localPort);
-      const enabled = action === 'stop' ? false : origin || action === 'server' || action === 'start' || !!status?.enabled;
-      if (action && (!host || !validOffbankPort(publicPort))) {
-        throw Error('请填写公网域名及有效端口');
-      }
-      const entered = action === 'server' ? {
-        ...(certificate.current?.value ? {certificate:certificate.current.value} : {}),
-        ...(privateKey.current?.value ? {privateKey:privateKey.current.value} : {}),
-      } : {};
-      if (privateKey.current) privateKey.current.value='';
-      const current = action
-        ? await offbankApi.configureHttps({ cid, domain: host, port: publicPort, listen: origin ? '127.0.0.1:8443' : listen.trim(), enabled, action, ...entered })
-        : await offbankApi.httpsStatus(cid);
-      if (currentCid.current !== cid) return;
-      setSavedStatus({cid,value:current});
-      setListen(current.listen);
-      if (current.domain) {
-        setLocalDomain(current.domain);
-        setLocalPort(String(current.port));
-      }
-      if (action === 'reload') setFeedback('已重新加载证书');
-    } catch (e) {
-      if (currentCid.current === cid) setFeedback(sanitizeError(e));
+      const next=await offbankApi.configureHttps({
+        action:'register',cid,domain,port,listen:status?.listen??'127.0.0.1:8443',enabled:true,
+        certificate:certificate?await certificate.text():undefined,
+        privateKey:privateKey?await privateKey.text():undefined,
+      });
+      setStatus(next);
+      files.current={};
+      setConnectivity('未测试');
+    } catch(error){
+      setFeedback(sanitizeError(error));
     } finally {
-      setPending(undefined);
-      setBusy(false);
+      onBusyChange(false);
     }
-  };
-  const statusText = !cid ? 'HTTPS未启动' : pending === 'stop' ? '正在停止 HTTPS' : pending === 'reload' ? '正在重新加载证书' :
-    pending === 'keychain' || pending === 'start' ? '正在启动 HTTPS' :
-    status?.running ? (status.funds ? '资金服务可用' : '仅身份自测') :
-    status?.enabled ? 'HTTPS 启动失败' : !status?.domain ? 'HTTPS未启动' : 'HTTPS 已停止';
-  return <fieldset disabled={busy} className="form-group">
-    <div className="offbank-registration-grid">
-      <div><label>HTTPS 证书<textarea ref={certificate} rows={2} spellCheck={false} autoComplete="off"/></label>
-        <input hidden ref={certificateFile} type="file" accept=".pem,.crt" onChange={e=>{void loadCredential(e.target.files?.[0],false);e.target.value='';}}/>
-        <button type="button" onClick={()=>certificateFile.current?.click()}>上传证书</button></div>
-      <div><label>HTTPS 私钥<input ref={privateKey} type="password" autoComplete="off" spellCheck={false}
-        onPaste={event=>{
-          const pem=event.clipboardData.getData('text');
-          if (/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(pem)) {
-            event.preventDefault();
-            // 单行密码框不保留换行，用编码标记原文交给本机原生端。
-            try {event.currentTarget.value='pem-base64:'+btoa(pem);} catch {setFeedback('私钥必须是 PEM 文本');}
-          }
-        }}/></label>
-        <input hidden ref={privateFile} type="file" accept=".pem,.key" onChange={e=>{void loadCredential(e.target.files?.[0],true);e.target.value='';}}/>
-        <button type="button" onClick={()=>privateFile.current?.click()}>上传私钥</button></div>
-    </div>
-    <button type="button" disabled={!cid} onClick={()=>refresh('server')}>保存 HTTPS 身份</button>
-    <button type="button" disabled={!cid} onClick={() => refresh()}>{status ? '刷新 HTTPS 状态' : '清算行 HTTPS 设置'}</button>
-    {status && <>
-      <p>{status.running || status.domain ? statusText : '未关联机构'}</p>
-      {status.keychain && !status.domain &&
-        <button type="button" onClick={() => refresh('keychain')}>关联机构并启动 HTTPS</button>}
-      {!status.domain && <>
-          <label>公网域名<input value={localDomain} onChange={e => setLocalDomain(e.target.value)}/></label>
-          <label>公网端口<input type="number" min={443} max={65535} value={localPort} onChange={e => setLocalPort(e.target.value)}/></label>
-      </>}
-      <label>本机监听地址<input value={listen} onChange={e => setListen(e.target.value)}/></label>
-      {status.domain && <>
-        {!status.running && <button type="button" onClick={() => refresh('start')}>启动 HTTPS</button>}
-        {(status.running || status.enabled) && <button type="button" onClick={() => refresh('stop')}>停止 HTTPS</button>}
-        {status.running && status.keychain &&
-          <button type="button" onClick={() => refresh('reload')}>重新加载证书</button>}
-        <button type="button" onClick={() => refresh('trust')}>{status.trusted ? '更新客户端 CA' : '导入客户端 CA'}</button>
-        {status.trusted && <button type="button" onClick={() => refresh('client')}>
-          {status.client ? '更新银行间客户端身份' : '导入银行间客户端身份'}
-        </button>}
-      </>}
-    </>}
-    {feedback && <WindowNotice tone="info">{feedback}</WindowNotice>}
-  </fieldset>;
+  }
+
+  async function testConnectivity(){
+    if(busy)return;
+    onBusyChange(true);
+    setFeedback('');
+    try{
+      const report=await offbankApi.testOffbankEndpointConnectivity(domain,port,peerId,cid);
+      setConnectivity(report.allOk?'已通过':'未连通');
+      if(!report.allOk)setFeedback(report.checks.filter(check=>!check.ok).map(check=>check.detail||check.label).join('；'));
+    } catch(error){
+      setConnectivity('未连通');
+      setFeedback(sanitizeError(error));
+    } finally {
+      onBusyChange(false);
+    }
+  }
+
+  return <>
+    <tr><th scope="row">HTTPS 源站证书</th>
+      <td>{!loaded?'读取中…':!status?'读取失败':status.certificatePresent?'已上传':'未上传'}</td>
+      <td><button type="button" disabled={busy||!loaded} onClick={()=>certificateInput.current?.click()}>上传证书</button>
+        <input hidden ref={certificateInput} type="file" accept=".pem,.crt" aria-label="选择证书文件"
+          onChange={event=>{void upload(event.target.files?.[0],'certificate');event.target.value='';}}/></td></tr>
+    <tr><th scope="row">HTTPS 源站私钥</th>
+      <td>{!loaded?'读取中…':!status?'读取失败':status.privateKeyPresent?'已上传':'未上传'}</td>
+      <td><button type="button" disabled={busy||!loaded} onClick={()=>privateInput.current?.click()}>上传私钥</button>
+        <input hidden ref={privateInput} type="file" accept=".pem,.key" aria-label="选择私钥文件"
+          onChange={event=>{void upload(event.target.files?.[0],'privateKey');event.target.value='';}}/></td></tr>
+    <tr><th scope="row">HTTPS 连通状态</th><td role="status">{connectivity}</td>
+      <td><button type="button" disabled={busy} onClick={()=>void testConnectivity()}>连通测试</button></td></tr>
+    {feedback&&<tr><td colSpan={3}><WindowNotice>{feedback}</WindowNotice></td></tr>}
+  </>;
 }
 
 type Props = {

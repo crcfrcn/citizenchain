@@ -63,6 +63,9 @@ impl Host {
                 .into_response());
         }
 
+        if path.starts_with("/assets/") {
+            return self.frappe.asset(request).await;
+        }
         let mut claim = None;
         if method == Method::POST {
             if request

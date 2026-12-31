@@ -201,4 +201,26 @@
 
 /* 文件仅由明确选择触发，不占登记表单输入位置。 */
 .offbank-registration-grid input[hidden] { display: none; }
-.offbank-overview-actions { display: flex; align-items: center; gap: 8px; }
+/* 两个入口复用机构按钮字号和高度，按钮组右边缘对齐同一页头。 */
+.offbank-overview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
+}
+.institution-overview .offbank-overview-actions .institution-overview-role-button {
+  box-sizing: border-box;
+  width: 90px;
+  min-width: 90px;
+}
+.offbank-settings-table { width: 100%; border-collapse: collapse; }
+.offbank-settings-table th, .offbank-settings-table td {
+  border-bottom: 1px solid var(--border);
+  padding: 10px 12px;
+  text-align: start;
+}
+.offbank-settings-table th:first-child { width: 24%; }
+.offbank-settings-table td:last-child > button + button { margin-inline-start: 8px; }
+.offbank-settings-endpoint { display: flex; flex-wrap: wrap; gap: 8px; }
+.offbank-settings-endpoint label { display: grid; gap: 4px; }
+.offbank-settings-exit { margin-top: 16px; }

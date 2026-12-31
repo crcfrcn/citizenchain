@@ -1,15 +1,13 @@
 //! 途遇酒店模块使用机构库内的 Kamra 站点。
+#[path = "../../src/tuyuwork.rs"]
+mod support;
 pub mod host;
 pub mod tuyuwork;
 
-pub use frappehost::Runtime;
+pub use crate::support::Runtime;
 
-pub const PROFILE: frappehost::Profile = frappehost::Profile {
+pub const PROFILE: crate::support::Profile = crate::support::Profile {
     application: onpsql::institution::Application::Hotel,
     apps: &["frappe", "kamra"],
     setup: &[],
-    locks: &[
-        include_bytes!("../../src/frappe/sources.lock.json"),
-        include_bytes!("../sources.lock.json"),
-    ],
 };

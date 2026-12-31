@@ -50,7 +50,7 @@ function readPixels(module: ImageModule, data: Uint8ClampedArray, width: number,
   } finally {results?.delete(); module._free(pointer);}
 }
 
-/** Frappe等宿主复用同一识别入口；空formats保留原条码格式能力。 / Frappe and other hosts reuse the same identification entrance; empty formats retain the original barcode format ability. */
+/** 宿主复用同一识别入口；空formats保留原条码格式能力。 / Hosts reuse the same identification entrance; empty formats retain the original barcode format ability. */
 export async function readImage(data: ImageData, options: {formats?: string; resources?: ImageResources} = {}): Promise<ImageResult[]> {
   return readPixels(await prepareImageReader(options.resources), data.data, data.width, data.height,
     options.formats ?? 'QRCodeModel2');

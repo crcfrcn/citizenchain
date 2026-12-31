@@ -800,12 +800,12 @@ tuyutata/
 <a id="76途遇餐饮"></a>
 ## 7.6.途遇餐饮<br><span class="whitepaper-heading-en">7.6. Tuyu Food</span>
 
-* 途遇餐饮复用 Frappe 与 URY 工作台，支持菜单、桌台、订单、收银和店铺官网。顾客可扫码打开店铺的堂食或自提点餐页。员工可从主机或途遇工作端处理门店启用的订单类型，按岗位权限办理收银。<br><span class="whitepaper-en">Tuyu Food uses Frappe and URY workspaces for menus, tables, orders, checkout, and store websites. Customers can scan a store QR code to place dine-in or pickup orders. Staff use the host or the TuyuWork app to process enabled order types and check out within their role permissions.</span>
+* 途遇餐饮使用锁定的 URY 后台。<br><span class="whitepaper-en">Tuyu Food uses the pinned URY workspace.</span>
 
 <a id="77途遇酒店"></a>
 ## 7.7.途遇酒店<br><span class="whitepaper-heading-en">7.7. Tuyu Hotel</span>
 
-* 途遇酒店复用 Kamra，管理门店、房型、房价、房态、预订和账务。酒店员工通过途遇工作端办理预订、入住、退房和保洁。<br><span class="whitepaper-en">Tuyu Hotel uses Kamra to manage properties, room types, rates, room availability, bookings, and billing. Hotel staff use TuyuWork for reservations, check-in, check-out, and housekeeping.</span>
+* 途遇酒店使用锁定的 Kamra 后台。<br><span class="whitepaper-en">Tuyu Hotel uses the pinned Kamra workspace.</span>
 
 <a id="78途遇旅行"></a>
 ## 7.8.途遇旅行<br><span class="whitepaper-heading-en">7.8. Tuyu Activities</span>
@@ -820,7 +820,7 @@ tuyutata/
 <a id="710途遇厂家"></a>
 ## 7.10.途遇厂家<br><span class="whitepaper-heading-en">7.10. Tuyu Factory</span>
 
-* 途遇厂家复用 ERPNext，管理商品、仓库、库存及销售单据。员工可在途遇工作端查看业务记录，按权限保存销售订单或入库草稿，再由有权人员在主机提交。<br><span class="whitepaper-en">Tuyu Factory uses ERPNext to manage products, warehouses, stock, and sales documents. Staff can view records and save sales orders or receipts as drafts within their permissions. Authorized staff submit those documents in the host workspace.</span>
+* 途遇厂家使用锁定的 ERPNext 后台。<br><span class="whitepaper-en">Tuyu Factory uses the pinned ERPNext workspace.</span>
 
 ****
 # 8.链上中国<br><span class="whitepaper-heading-en">8. OnState</span>

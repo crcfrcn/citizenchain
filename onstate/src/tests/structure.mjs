@@ -279,7 +279,7 @@ test('四种桌面整包都要求交付完整的八个链上应用',()=>{
 });
 test('同一版本的单模块候选按目标通过验包，错平台或混入其他模块拒绝',async()=>{
  const root=mkdtempSync(join(tmpdir(),'citizenchain-module-artifact-'));
- const id='tuyufood', version='1.0.1';
+ const id='tuyuticket', version='1.0.1';
  try{
   assert.deepEqual(await describeAction({flow:'release',platform:'desktop',inputs:{module:id}}),
     {repository:'crcfrcn/citizenchain',workflow:'modules.yml',ref:'main',inputs:{module:id}});
@@ -294,7 +294,7 @@ test('同一版本的单模块候选按目标通过验包，错平台或混入�
    writeFileSync(catalog,JSON.stringify([{id}]));
    validateModuleArtifact(directory,id,platform,version);
    assert.throws(()=>validateModuleArtifact(directory,id,platform,'9.9.9'),/平台或版本/);
-   writeFileSync(catalog,JSON.stringify([{id},{id:'tuyuhotel'}]));
+   writeFileSync(catalog,JSON.stringify([{id},{id:'tuyutour'}]));
    assert.throws(()=>validateModuleArtifact(directory,id,platform,version),/只包含指定模块/);
   }
  }finally{rmSync(root,{recursive:true,force:true});}
@@ -464,10 +464,10 @@ test('宿主入口及产品公共库由四个平台分别验收',()=>{
  }
  const app=join(root,'onapp','src');
  assert.deepEqual(readdirSync(app,{withFileTypes:true}).filter(e=>e.isFile()&&!ignored.has(e.name)).map(e=>e.name).sort(),layout.appHostFiles);
- assert.equal(cargoMetadata().packages.find(p=>p.name==='frappehost').manifest_path,join(app,'frappe','Cargo.toml'));
- for(const id of ['tuyufood','tuyuhotel','tuyufactory']){
-  const fixture=readFileSync(join(root,'onapp',id,'tests/host.rs'),'utf8');
-  assert.match(fixture,/\.join\("src\/frappe"\)/u,id);
+ assert.equal(cargoMetadata().packages.find(p=>p.name==='onapp').manifest_path,join(app,'Cargo.toml'));
+ for(const id of ['tuyuticket','tuyutour']){
+  const fixture=readFileSync(join(root,'onapp',id,'src/lib.rs'),'utf8');
+  assert.match(fixture,/src\/tuyuwork\.rs/u,id);
  }
  const host=source('src/Cargo.toml');
  assert.equal([...host.matchAll(/^\[\[bin\]\]$/gmu)].length,1);
@@ -930,7 +930,7 @@ test('五套自动化的主缓存键和恢复键读取迁移后的两个锁文�
   assert.equal(resourceKeys.length,platform==='wasm'?0:1,file);
   for(const key of resourceKeys){
    assert.match(key,/runner\.os.*runner\.arch/u,file);
-   assert.ok(key.includes('onapp/src/frappe/sources.lock.json'),file);
+   assert.ok(key.includes('onapp/src/Cargo.toml'),file);
    assert.ok(workflow.includes('export CITIZENCHAIN_TATAKU='),file);
   }
   const keys=cacheKeys.filter(line=>!line.includes('tuyu-desktop-'));

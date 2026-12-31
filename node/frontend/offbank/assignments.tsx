@@ -24,7 +24,7 @@ export function OffbankAssignmentsPage({roles,onBack}:{roles:InstitutionRoleInfo
 
   return <div className="governance-section institution-roster">
     <button type="button" className="back-button" onClick={onBack}>← 返回机构详情</button>
-    <div className="admin-list-header"><h2>人员列表</h2><span className="admin-list-summary">共 {rows.length} 人次</span></div>
+    <div className="admin-list-header"><h2>人员列表</h2><span className="admin-list-summary">共 {rows.length} 人</span></div>
     {error&&<p role="alert">{error}</p>}
     <div className="institution-admin-list-grid">
       {rows.map((a,index)=>{

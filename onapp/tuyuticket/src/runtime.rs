@@ -6,7 +6,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
-use frappehost::host::{Http, fail};
+use crate::support::{Http, fail};
 use onpsql::{
     Store,
     institution::{Application, institution_cid},
@@ -376,7 +376,7 @@ impl Site {
     }
 }
 
-fn unavailable() -> frappehost::host::HttpError {
+fn unavailable() -> crate::support::HttpError {
     fail(StatusCode::BAD_GATEWAY, "票务运行件未返回有效响应")
 }
 

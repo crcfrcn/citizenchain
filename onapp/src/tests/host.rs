@@ -204,7 +204,7 @@ async fn merchant_mounts_only_the_node_login_contract() {
 #[cfg(all(unix, feature = "all"))]
 #[tokio::test]
 #[ignore = "需要本轮独占的 PostgreSQL 测试库"]
-async fn five_merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
+async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
     use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
     use crate::session::merchant::{FLOW_COOKIE, SESSION_COOKIE};
     use sha2::{Digest, Sha256};
@@ -223,11 +223,8 @@ async fn five_merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
     fs::write(scratch.0.join("frontend/index.html"), "<div id=\"root\"></div>").unwrap();
 
     let manifests = [
-        include_str!("../../tuyufood/module.toml"),
-        include_str!("../../tuyuhotel/module.toml"),
         include_str!("../../tuyuticket/module.toml"),
         include_str!("../../tuyutour/module.toml"),
-        include_str!("../../tuyufactory/module.toml"),
     ];
     let catalog = manifests.map(|manifest| {
         let fields = manifest
@@ -1417,14 +1414,14 @@ macro_rules! merchant_tests {
             let auth = MerchantLogin {
                 store: onpsql::Store::empty(),
                 genesis: [3; 32],
-                module: Arc::from("tuyufood"),
-                origin: Arc::from("https://food.example.invalid"),
+                module: Arc::from("tuyuticket"),
+                origin: Arc::from("https://ticket.example.invalid"),
                 workbench: "/workbench",
             };
             let mut headers = HeaderMap::new();
             headers.insert(
                 header::ORIGIN,
-                "https://food.example.invalid".parse().unwrap(),
+                "https://ticket.example.invalid".parse().unwrap(),
             );
             headers.insert(
                 header::COOKIE,
@@ -1581,7 +1578,7 @@ macro_rules! application_module_tests {
                 let config = super::Config {
                     module: super::Module { id: id.into(), name: id.into(), icon: String::new(), url: origin.to_string() },
                     origin,
-                    assets: Default::default(), scripts: Default::default(), runtime: Default::default(),
+                    assets: Default::default(), runtime: Default::default(),
                     data: Default::default(), certificate: Default::default(), key: Default::default(), listen: address,
                 };
                 let auth = crate::session::Auth {
@@ -1673,7 +1670,7 @@ macro_rules! application_module_tests {
                 let store=onpsql::Store::open(&cluster.maintenance_url()).unwrap();
                 let origin=onapp_offbank::ORIGIN;
                 let config=Config{module:Module{id:"offbank".into(),name:"清算行".into(),icon:"bank.svg".into(),url:origin.into()},
-                    origin:origin.parse().unwrap(),data:dir.clone(),assets:dir.clone(),runtime:dir.clone(),scripts:dir.clone(),
+                    origin:origin.parse().unwrap(),data:dir.clone(),assets:dir.clone(),runtime:dir.clone(),
                     certificate:dir.join("cert.pem"),key:dir.join("key.pem"),listen:"127.0.0.1:0".parse().unwrap()};
                 std::fs::write(dir.join("index.html"),"<title>清算行经营工作台</title>").unwrap();
                 let auth=crate::session::Auth{store:store.clone(),genesis:[1;32],module_id:"offbank".into(),origin:origin.into()};

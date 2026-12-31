@@ -1,7 +1,7 @@
 //! 链上会话选择机构，Voyant 自己处理工作台、账号及预订业务。
 use crate::{runtime::Site, tuyuwork};
 use axum::{body::Body, extract::Request, http::StatusCode, response::Response};
-use frappehost::host::{Http, fail, forward};
+use crate::support::{Http, fail, forward};
 use serde_json::{Value, json};
 use std::{collections::BTreeMap, sync::Arc, time::Duration};
 use tokio::{sync::Mutex, time::Instant};

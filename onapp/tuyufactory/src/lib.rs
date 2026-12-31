@@ -1,13 +1,11 @@
 //! 途遇厂家只启用 Frappe 与 ERPNext，以所属机构的 schema 运行。
+#[path = "../../src/tuyuwork.rs"]
+mod support;
 pub mod host;
 pub mod tuyuwork;
 
-const PROFILE: frappehost::Profile = frappehost::Profile {
+const PROFILE: crate::support::Profile = crate::support::Profile {
     application: onpsql::institution::Application::Factory,
     apps: &["frappe", "erpnext"],
-    locks: &[
-        include_bytes!("../sources.lock.json"),
-        include_bytes!("../../src/frappe/sources.lock.json"),
-    ],
     setup: &[],
 };

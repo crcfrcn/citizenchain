@@ -488,7 +488,7 @@ it('相册大图同比例取样，不因图像接口尺寸限制丢失原扫码�
 });
 
 
-// 直接使用正式资源，覆盖模块失败后的重试和Frappe保留的一维码能力。 / Directly use official resources to cover the retry after module failure and the one-dimensional code ability retained by Frappe.
+// 直接使用正式资源，覆盖模块失败后的重试和全码型入口的一维码能力。 / Directly use official resources to cover the retry after module failure and the one-dimensional code ability of the multi-format entry.
 describe('官方WASM资源与全码型入口', () => {
   it('首次模块初始化失败后清除失败承诺，再次调用真实官方模块成功', async () => {
     const real = imageResources;
@@ -498,7 +498,7 @@ describe('官方WASM资源与全码型入口', () => {
     await expect(readImage(image,{resources:retry})).rejects.toThrow('finite first load failure');
     await expect(readImage(image,{resources:retry})).resolves.toEqual([]);
   });
-  it('Frappe全码型保留Code128，扫码签名入口仍限定QR', async () => {
+  it('全码型保留Code128，扫码签名入口仍限定QR', async () => {
     const image = code128Image();
     const values=await readImage(image,{formats:'',resources:imageResources});
     expect(values.map(value=>value.text)).toEqual(['2001']);

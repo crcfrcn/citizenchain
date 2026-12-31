@@ -3,18 +3,15 @@ use axum::{
     body::{Body, to_bytes},
     http::{Method, Request, StatusCode, header},
 };
-pub use frappehost::session::Call;
-use frappehost::{
-    host::{Http, HttpError, fail},
-    session::Reply,
-};
+pub use crate::support::session::Call;
+use crate::support::{Http, HttpError, fail, session::Reply};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
 use crate::runtime::{ADMIN, Site};
 
 pub fn valid_employee(name: &str) -> bool {
-    frappehost::session::valid_employee(name) && !name.eq_ignore_ascii_case(ADMIN)
+    crate::support::session::valid_employee(name) && !name.eq_ignore_ascii_case(ADMIN)
 }
 
 pub struct Employee {

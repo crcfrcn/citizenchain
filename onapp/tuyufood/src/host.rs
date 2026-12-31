@@ -1,18 +1,20 @@
 //! 餐饮主机接入原版 URY 后台和门店业务。
 use axum::{extract::Request, http::StatusCode, response::Response};
-pub use frappehost::host::{Http, fail, forward};
+pub use crate::support::{Http, fail, forward};
 
 pub const WORKBENCH: &str = "/desk/ury";
 pub const LINKS: &[(&str, &str)] = &[("顾客点餐码", "/ordering")];
 
+pub use crate::support::Runtime;
+
 pub struct Host {
-    pub(crate) frappe: frappehost::host::Host,
+    pub(crate) frappe: crate::support::site::Host,
 }
 
 impl Host {
-    pub fn new(runtime: crate::Runtime, store: onpsql::Store) -> Self {
+    pub fn new(runtime: Runtime, store: onpsql::Store) -> Self {
         Self {
-            frappe: frappehost::host::Host::new(runtime, store, crate::PROFILE),
+            frappe: crate::support::site::Host::new(runtime, store, crate::PROFILE),
         }
     }
 

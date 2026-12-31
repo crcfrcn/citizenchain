@@ -29,7 +29,7 @@ pub struct InstitutionDetail {
 
     pub main_account_info: AccountWithBalance,
 
-    pub pay_account_info: Option<AccountWithBalance>,
+    pub pay_account_info: AccountWithBalance,
     /// 主账户/公民付账户之外的全部账户(自定义初始账户)。 / All accounts other than the main account / Citizen Pay account (custom initial account).
     pub other_accounts: Vec<AccountWithBalance>,
     pub threshold: u32,

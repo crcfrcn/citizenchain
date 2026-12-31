@@ -1,18 +1,20 @@
 //! 酒店管理员使用原版 Kamra 工作台。员工使用自己的 Kamra 账号。
 use axum::{extract::Request, response::Response};
-use frappehost::host::Http;
+use crate::support::Http;
 use serde_json::{Value, json};
 
 pub const WORKBENCH: &str = "/kamra";
 
+pub use crate::support::Runtime;
+
 pub struct Host {
-    frappe: frappehost::host::Host,
+    frappe: crate::support::site::Host,
 }
 
 impl Host {
-    pub fn new(runtime: crate::Runtime, store: onpsql::Store) -> Self {
+    pub fn new(runtime: Runtime, store: onpsql::Store) -> Self {
         Self {
-            frappe: frappehost::host::Host::new(runtime, store, crate::PROFILE),
+            frappe: crate::support::site::Host::new(runtime, store, crate::PROFILE),
         }
     }
 
