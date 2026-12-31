@@ -764,7 +764,7 @@ impl Store {
                 GRANT USAGE, CREATE ON SCHEMA {schema} TO {role};
                 ALTER ROLE {role} IN DATABASE "{name}" SET search_path TO {schema}, pg_catalog"#))
                 .map_err(|_| "无法配置途遇数据库角色".to_owned())?;
-            if secret.is_some() { StaffStore::initialize(&mut tx)?; }
+            if secret.is_some() { TuyuWorkStore::initialize(&mut tx)?; }
             tx.commit().map_err(|_| "无法提交途遇数据库配置".to_owned())
         }).join().map_err(|_| "途遇数据库初始化任务中断") )??;
         Ok(ApplicationDatabase {
@@ -817,16 +817,17 @@ impl Store {
         let mut config = self.config.clone();
         config.dbname(&name);
         let pool = Pool::connect_site(config, name.clone())?;
+        pool.with_client(|client| TuyuWorkStore::migrate_schema(client))?;
         pools.insert(name, pool.clone());
         Ok(pool)
     }
 
     /// 员工设备和操作回执只访问已开通的对应模块库。
-    pub fn staff(&self, cid: &str, module: &str, chain: &str) -> Result<StaffStore, String> {
+    pub fn tuyuwork(&self, cid: &str, module: &str, chain: &str) -> Result<TuyuWorkStore, String> {
         let application = [Application::Food, Application::Hotel, Application::Tour,
             Application::Ticket, Application::Factory].into_iter()
             .find(|app| app.module() == module).ok_or("未知途遇模块")?;
-        Ok(StaffStore {
+        Ok(TuyuWorkStore {
             db: self.site_pool(cid, application)?,
             module: module.to_owned(),
             chain: chain.to_owned(),
@@ -857,7 +858,7 @@ mod tests;
 
 /// 已登记的设备、会话摘要和写操作回执只保存在所属机构库。
 #[derive(Clone)]
-pub struct StaffStore {
+pub struct TuyuWorkStore {
     db: Pool,
     module: String,
     chain: String,
@@ -865,7 +866,7 @@ pub struct StaffStore {
 
 #[derive(Debug, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct StaffDevice {
+pub struct TuyuWorkDevice {
     pub grant_id: String,
     pub person_cid: String,
     pub user_name: String,
@@ -873,7 +874,7 @@ pub struct StaffDevice {
     pub paired: bool,
 }
 
-pub struct StaffChallenge {
+pub struct TuyuWorkChallenge {
     pub person_cid: String,
     pub wallet: String,
     pub expires: i64,
@@ -885,19 +886,37 @@ pub enum WriteReceipt {
     Done(u16, String),
 }
 
-impl StaffStore {
-    fn initialize(db: &mut postgres::Transaction<'_>) -> Result<(), String> {
+impl TuyuWorkStore {
+    fn migrate_schema(db: &mut impl postgres::GenericClient) -> Result<(), String> {
+        // 配对和写入回执原位更名，保留表、约束和已有数据。
         db.batch_execute(
-            "CREATE SCHEMA IF NOT EXISTS staff;
-             CREATE TABLE IF NOT EXISTS staff.device (
+            "DO $migration$
+             BEGIN
+                 PERFORM pg_advisory_xact_lock(hashtextextended('tuyuwork.schema', 0));
+                 IF to_regnamespace('staff') IS NOT NULL THEN
+                     IF to_regnamespace('tuyuwork') IS NOT NULL THEN
+                         RAISE EXCEPTION '途遇工作端存在两套数据结构，停止更名';
+                     END IF;
+                     ALTER SCHEMA staff RENAME TO tuyuwork;
+                 END IF;
+             END;
+             $migration$;",
+        ).map_err(|error| db::postgres_error_text(&error))
+    }
+
+    fn initialize(db: &mut postgres::Transaction<'_>) -> Result<(), String> {
+        Self::migrate_schema(db)?;
+        db.batch_execute(
+            "CREATE SCHEMA IF NOT EXISTS tuyuwork;
+             CREATE TABLE IF NOT EXISTS tuyuwork.device (
                 grant_id TEXT PRIMARY KEY, module_id TEXT NOT NULL, chain_hash TEXT NOT NULL,
                 person_cid TEXT NOT NULL, user_name TEXT NOT NULL, can_charge BOOLEAN NOT NULL,
                 invite_hash TEXT, invite_until BIGINT NOT NULL, device_id TEXT, wallet_code TEXT,
                 challenge_id TEXT, challenge_device TEXT, challenge_wallet TEXT, challenge_until BIGINT,
                 session_hash TEXT UNIQUE, session_until BIGINT, revoked_at BIGINT
              );
-             CREATE TABLE IF NOT EXISTS staff.receipt (
-                grant_id TEXT NOT NULL REFERENCES staff.device(grant_id), request_id TEXT NOT NULL,
+             CREATE TABLE IF NOT EXISTS tuyuwork.receipt (
+                grant_id TEXT NOT NULL REFERENCES tuyuwork.device(grant_id), request_id TEXT NOT NULL,
                 body_hash TEXT NOT NULL, http_status INTEGER, reply_body TEXT,
                 PRIMARY KEY(grant_id,request_id)
              );
@@ -909,20 +928,20 @@ impl StaffStore {
              );").map_err(|error| error.to_string())
     }
 
-    pub fn devices(&self) -> Result<Vec<StaffDevice>, String> {
+    pub fn devices(&self) -> Result<Vec<TuyuWorkDevice>, String> {
         self.db.with_client(|db| db.query(
-            "SELECT grant_id,person_cid,user_name,can_charge,device_id IS NOT NULL FROM staff.device
+            "SELECT grant_id,person_cid,user_name,can_charge,device_id IS NOT NULL FROM tuyuwork.device
              WHERE module_id=$1 AND chain_hash=$2 AND revoked_at IS NULL
                AND (device_id IS NOT NULL OR invite_until > extract(epoch from now())) ORDER BY grant_id",
             &[&self.module, &self.chain],
-        ).map(|rows| rows.iter().map(|row| StaffDevice { grant_id: row.get(0), person_cid: row.get(1),
+        ).map(|rows| rows.iter().map(|row| TuyuWorkDevice { grant_id: row.get(0), person_cid: row.get(1),
             user_name: row.get(2), can_charge: row.get(3), paired: row.get(4) }).collect())
             .map_err(|error| error.to_string()))
     }
 
-    pub fn invite(&self, grant: &StaffDevice, digest: &str, expires: i64) -> Result<(), String> {
+    pub fn invite(&self, grant: &TuyuWorkDevice, digest: &str, expires: i64) -> Result<(), String> {
         self.db.with_client(|db| db.execute(
-            "INSERT INTO staff.device(grant_id,module_id,chain_hash,person_cid,user_name,can_charge,invite_hash,invite_until)
+            "INSERT INTO tuyuwork.device(grant_id,module_id,chain_hash,person_cid,user_name,can_charge,invite_hash,invite_until)
              VALUES($1,$2,$3,$4,$5,$6,$7,$8)",
             &[&grant.grant_id,&self.module,&self.chain,&grant.person_cid,&grant.user_name,&grant.can_charge,&digest,&expires],
         ).map(|_| ()).map_err(|error| error.to_string()))
@@ -930,7 +949,7 @@ impl StaffStore {
 
     pub fn revoke(&self, grant: &str, now: i64) -> Result<(), String> {
         self.db.with_client(|db| db.execute(
-            "UPDATE staff.device SET revoked_at=$4,invite_hash=NULL,session_hash=NULL,challenge_id=NULL
+            "UPDATE tuyuwork.device SET revoked_at=$4,invite_hash=NULL,session_hash=NULL,challenge_id=NULL
              WHERE grant_id=$1 AND module_id=$2 AND chain_hash=$3 AND revoked_at IS NULL",
             &[&grant,&self.module,&self.chain,&now],
         ).map(|_| ()).map_err(|error| error.to_string()))
@@ -945,14 +964,14 @@ impl StaffStore {
         challenge: &str,
         now: i64,
         expires: i64,
-    ) -> Result<StaffChallenge, String> {
+    ) -> Result<TuyuWorkChallenge, String> {
         self.db.with_client(|db| db.query_opt(
-            "UPDATE staff.device SET challenge_id=$6,challenge_device=$4,challenge_wallet=$5,challenge_until=$8
+            "UPDATE tuyuwork.device SET challenge_id=$6,challenge_device=$4,challenge_wallet=$5,challenge_until=$8
              WHERE grant_id=$1 AND module_id=$2 AND chain_hash=$3 AND revoked_at IS NULL
                AND ((device_id=$4 AND wallet_code=$5) OR (device_id IS NULL AND invite_hash=$9 AND invite_until>$7))
              RETURNING person_cid,challenge_wallet,challenge_until",
             &[&grant,&self.module,&self.chain,&device,&wallet,&challenge,&now,&expires,&invite],
-        ).map_err(|error| error.to_string())?.map(|row| StaffChallenge { person_cid: row.get(0),
+        ).map_err(|error| error.to_string())?.map(|row| TuyuWorkChallenge { person_cid: row.get(0),
             wallet: row.get(1), expires: row.get(2) }).ok_or_else(|| "配对码或设备无效".into()))
     }
 
@@ -962,11 +981,11 @@ impl StaffStore {
         device: &str,
         challenge: &str,
         now: i64,
-    ) -> Result<Option<(StaffChallenge, String)>, String> {
+    ) -> Result<Option<(TuyuWorkChallenge, String)>, String> {
         // 先领取原挑战再访问上游。重放同一个签名无法再次登录。
         self.db.with_client(|db| {
             db.query_opt(
-                "UPDATE staff.device SET challenge_id=NULL
+                "UPDATE tuyuwork.device SET challenge_id=NULL
              WHERE grant_id=$1 AND module_id=$2 AND chain_hash=$3 AND revoked_at IS NULL
                AND challenge_device=$4 AND challenge_id=$5 AND challenge_until>$6
                AND (device_id IS NOT NULL OR invite_until>$6)
@@ -976,7 +995,7 @@ impl StaffStore {
             .map(|row| {
                 row.map(|row| {
                     (
-                        StaffChallenge {
+                        TuyuWorkChallenge {
                             person_cid: row.get(0),
                             wallet: row.get(1),
                             expires: row.get(2),
@@ -999,7 +1018,7 @@ impl StaffStore {
         expires: i64,
     ) -> Result<bool, String> {
         self.db.with_client(|db| db.execute(
-            "UPDATE staff.device SET device_id=$4,wallet_code=$5,invite_hash=NULL,session_hash=$6,session_until=$8
+            "UPDATE tuyuwork.device SET device_id=$4,wallet_code=$5,invite_hash=NULL,session_hash=$6,session_until=$8
              WHERE grant_id=$1 AND module_id=$2 AND chain_hash=$3 AND revoked_at IS NULL
                AND challenge_device=$4 AND challenge_wallet=$5 AND challenge_id IS NULL AND challenge_until>$7
                AND (device_id=$4 OR (device_id IS NULL AND invite_until>$7))",
@@ -1007,24 +1026,24 @@ impl StaffStore {
         ).map(|count| count == 1).map_err(|error| error.to_string()))
     }
 
-    pub fn session(&self, digest: &str, now: i64) -> Result<Option<StaffDevice>, String> {
+    pub fn session(&self, digest: &str, now: i64) -> Result<Option<TuyuWorkDevice>, String> {
         self.db.with_client(|db| db.query_opt(
-            "SELECT grant_id,person_cid,user_name,can_charge FROM staff.device
+            "SELECT grant_id,person_cid,user_name,can_charge FROM tuyuwork.device
              WHERE module_id=$1 AND chain_hash=$2 AND session_hash=$3 AND session_until>$4 AND revoked_at IS NULL",
             &[&self.module,&self.chain,&digest,&now],
-        ).map(|row| row.map(|r| StaffDevice { grant_id:r.get(0),person_cid:r.get(1),user_name:r.get(2),
+        ).map(|row| row.map(|r| TuyuWorkDevice { grant_id:r.get(0),person_cid:r.get(1),user_name:r.get(2),
             can_charge:r.get(3),paired:true })).map_err(|error| error.to_string()))
     }
 
     pub fn sign_out(&self, digest: &str) -> Result<(), String> {
         self.db.with_client(|db| db.execute(
-            "UPDATE staff.device SET session_hash=NULL WHERE module_id=$1 AND chain_hash=$2 AND session_hash=$3",
+            "UPDATE tuyuwork.device SET session_hash=NULL WHERE module_id=$1 AND chain_hash=$2 AND session_hash=$3",
             &[&self.module,&self.chain,&digest],
         ).map(|_| ()).map_err(|error| error.to_string()))
     }
 
     pub fn claim(&self, grant: &str, request: &str, hash: &str) -> Result<WriteReceipt, String> {
-        ReceiptStore::Staff.claim(&self.db, grant, request, hash)
+        ReceiptStore::TuyuWork.claim(&self.db, grant, request, hash)
     }
 
     pub fn finish(
@@ -1034,7 +1053,7 @@ impl StaffStore {
         status: u16,
         body: &str,
     ) -> Result<(), String> {
-        ReceiptStore::Staff.finish(&self.db, grant, request, status, body)
+        ReceiptStore::TuyuWork.finish(&self.db, grant, request, status, body)
     }
 }
 
@@ -1058,14 +1077,14 @@ impl GuestStore {
 
 // 两类会话复用同一领取、重投及回执逻辑，各自持有作用域。
 enum ReceiptStore {
-    Staff,
+    TuyuWork,
     Guest,
 }
 
 impl ReceiptStore {
     fn table(&self) -> (&'static str, &'static str) {
         match self {
-            Self::Staff => ("staff.receipt", "grant_id"),
+            Self::TuyuWork => ("tuyuwork.receipt", "grant_id"),
             Self::Guest => ("guest.receipt", "session_hash"),
         }
     }

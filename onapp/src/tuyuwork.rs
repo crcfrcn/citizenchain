@@ -144,7 +144,7 @@ pub use runtime::{Profile, Runtime, login};
 
 #[cfg(feature = "site")]
 pub mod site {
-    use super::{Http, Request, Response, StatusCode, fail, forward};
+    use super::{Http, HttpError, Request, Response, StatusCode, fail, forward};
     use super::runtime::{Profile, Runtime, Site, login};
     use std::{collections::BTreeMap, sync::Arc, time::Duration};
     use tokio::sync::Mutex;
@@ -407,7 +407,7 @@ mod employee {
             if !valid_employee(name) {
                 return Err("请使用独立员工账号".into());
             }
-            let sid = super::site::login_as(&client, &origin, name, password).await?;
+            let sid = super::runtime::login_as(&client, &origin, name, password).await?;
             let session = Self {
                 client,
                 origin,

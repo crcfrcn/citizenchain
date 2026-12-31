@@ -33,7 +33,7 @@ impl Host {
         self.frappe.admin(cid, key, request).await
     }
 
-    pub async fn staff_employee(
+    pub async fn employee(
         &self,
         cid: &str,
         name: &str,

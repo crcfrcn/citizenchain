@@ -1,7 +1,7 @@
-# 官网塔塔自动化交付正式 Web 资产，成功后由同一工作流接续部署。
+# 官网塔塔自动化在一次运行中完成构建、生产部署和正式版本确认。
 
 name: 公民官网·Web
-run-name: 公民官网·Web·v${{ inputs.version || github.event.client_payload.version }}
+run-name: 公民官网·Web·v${{ inputs.version }}
 'on':
   workflow_dispatch:
     inputs:
@@ -9,14 +9,12 @@ run-name: 公民官网·Web·v${{ inputs.version || github.event.client_payload.
         description: 本轮正式版本
         required: true
         type: string
-  repository_dispatch:
-    types: [website-deploy]
 concurrency:
-  group: ${{ github.event_name == 'repository_dispatch' && 'citizenweb-web-deploy' || 'citizenweb-web' }}
+  group: citizenweb-web
   cancel-in-progress: false
 permissions:
-  contents: write
-  actions: write
+  contents: read
+  actions: read
 defaults:
   run:
     shell: bash
@@ -27,7 +25,6 @@ env:
   SEGMENT_DOWNLOAD_TIMEOUT_MINS: '1'
 jobs:
   version:
-    if: github.event_name == 'workflow_dispatch'
     name: 公民官网·Web·v${{ inputs.version }}
     runs-on: ubuntu-24.04
     permissions:
@@ -128,20 +125,104 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: 公民官网·Web·v${{ needs.version.outputs.version }}
-          path: ${{ env.PRODUCT_WORK }}/artifact/*
+          path: |
+            ${{ env.PRODUCT_WORK }}/artifact/*
+            ${{ env.PRODUCT_WORK }}/proof.json
           if-no-files-found: error
+      - name: 保存官方缓存
+        if: always()
+        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
+        timeout-minutes: 2
+        continue-on-error: true
+        with:
+          path: |
+            website/target/cache
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            ~/.rustup/toolchains/${{ steps.constitution.outputs.rust }}-aarch64-apple-darwin
+          key: ${{ steps.cache.outputs.cache-primary-key }}
+      - name: 清理本轮现场
+        if: always()
+        run: &clean |
+          set -euo pipefail
+          python3 - <<'PY'
+          import pathlib,os,shutil
+          p=pathlib.Path(os.environ['PRODUCT_WORK'])
+          if p.exists():shutil.rmtree(p)
+          PY
+
+  deploy:
+    name: 公民官网·Web·v${{ needs.version.outputs.version }}
+    needs: [version, compile]
+    env:
+      PRODUCT_VERSION: ${{ needs.version.outputs.version }}
+    runs-on: xcode-27
+    timeout-minutes: 30
+    environment: production
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
+        with:
+          node-version-file: website/package.json
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: 公民官网·Web·v${{ needs.version.outputs.version }}
+          path: ${{ env.PRODUCT_WORK }}
+      - name: 准备锁定的发布依赖
+        run: npm ci --no-audit --no-fund
+      - name: 部署官网
+        id: publish
+        env:
+          CLOUDFLARE_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT }}
+          PAGES_DEPLOY: ${{ secrets.PAGES_DEPLOY }}
+        run: node scripts/publish.mjs
+      - name: 记录部署失败回执
+        if: ${{ failure() }}
+        working-directory: ${{ github.workspace }}
+        env:
+          DEPLOY_STAGE: ${{ steps.publish.outcome == 'failure' && '部署失败' || '部署准备失败' }}
+        run: |
+          version="$PRODUCT_VERSION"
+          source_run="$GITHUB_RUN_ID"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || version='无效'
+          [[ "$source_run" =~ ^[1-9][0-9]*$ ]] || source_run='无效'
+          printf '## 官网%s\n\n- 版本：%s\n- Run：%s\n' "$DEPLOY_STAGE" "$version" "$source_run" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 清理本轮现场
+        if: always()
+        working-directory: ${{ github.workspace }}
+        run: *clean
+
+  release:
+    name: 公民官网·Web·v${{ needs.version.outputs.version }}
+    needs: [version, deploy]
+    runs-on: ubuntu-24.04
+    env:
+      PRODUCT_VERSION: ${{ needs.version.outputs.version }}
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: 公民官网·Web·v${{ needs.version.outputs.version }}
+          path: ${{ env.PRODUCT_WORK }}
       - name: 创建正式Tag和Release并逐件回读
+        working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           name="公民官网·Web·v$PRODUCT_VERSION"
           encoded="$(printf '%s' "$name" | jq -sRr @uri)"
-          node --input-type=module <<'JS'
-          import {readFileSync,writeFileSync} from 'node:fs';
-          const proof=JSON.parse(readFileSync(process.env.PRODUCT_WORK+'/proof.json'));
-          writeFileSync(process.env.PRODUCT_WORK+'/notes.md','<!-- automation:'+JSON.stringify(proof)+' -->\n');
-          JS
+          proof="$(jq -ce . "$PRODUCT_WORK/proof.json")"
+          printf '<!-- automation:%s -->\n' "$proof" > "$PRODUCT_WORK/notes.md"
           created_tag=0
           rollback() {
             code=$?
@@ -170,32 +251,16 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/$encoded" > "$PRODUCT_WORK/release.json"
           jq -e --arg name "$name" --arg sha "$GITHUB_SHA" --argjson count 3 '.name==$name and .tag_name==$name and .target_commitish==$sha and .draft==false and .prerelease==false and (.assets|length)==$count' "$PRODUCT_WORK/release.json" >/dev/null
           gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$encoded" | jq -e --arg sha "$GITHUB_SHA" '.object.type=="commit" and .object.sha==$sha' >/dev/null
-      - name: 保存官方缓存
-        if: always()
-        uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809
-        timeout-minutes: 2
-        continue-on-error: true
-        with:
-          path: |
-            website/target/cache
-            ~/.cargo/registry/cache
-            ~/.cargo/registry/index
-            ~/.rustup/toolchains/${{ steps.constitution.outputs.rust }}-aarch64-apple-darwin
-          key: ${{ steps.cache.outputs.cache-primary-key }}
       - name: 清理本轮现场
         if: always()
-        run: |
-          set -euo pipefail
-          python3 - <<'PY'
-          import pathlib,os,shutil
-          p=pathlib.Path(os.environ['PRODUCT_WORK'])
-          if p.exists():shutil.rmtree(p)
-          PY
+        working-directory: ${{ github.workspace }}
+        run: *clean
+
   # 遵守塔塔规则第 28 条，官网 Web 任务保留最近成功 1 条、失败 1 条。
   cleanup:
     name: 公民官网·Web·v${{ inputs.version }}
-    needs: [version, compile]
-    if: ${{ always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
+    needs: [version, compile, deploy, release]
+    if: ${{ always() && github.repository == 'crcfrcn/citizenchain' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -205,7 +270,7 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.version.result == 'success' && needs.compile.result == 'success' && 'success' || 'failure' }}
+          RESULT: ${{ needs.version.result == 'success' && needs.compile.result == 'success' && needs.deploy.result == 'success' && needs.release.result == 'success' && 'success' || 'failure' }}
           PREFIX: 公民官网·Web·v
           CACHE_PREFIX: citizenweb-web-
         run: |
@@ -223,8 +288,8 @@ jobs:
         working-directory: ${{ github.workspace }}
         env:
           GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.version.result == 'success' && needs.compile.result == 'success' && 'success' || 'failure' }}
-        run: &retainRuns |
+          RESULT: ${{ needs.version.result == 'success' && needs.compile.result == 'success' && needs.deploy.result == 'success' && needs.release.result == 'success' && 'success' || 'failure' }}
+        run: |
           set -euo pipefail
           workflow="${GITHUB_WORKFLOW_REF%@*}"; workflow="${workflow##*/}"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=$GITHUB_EVENT_NAME&per_page=100" > "$RUNNER_TEMP/runs.json"
@@ -236,94 +301,3 @@ jobs:
             [.[].workflow_runs[]|select(.status=="completed" and .id!=$current)|select(.id as $id|$keep[0]|index($id)|not)]|
             sort_by(.conclusion=="success",.run_number)[]|.id' "$RUNNER_TEMP/runs.json" |
           while IFS= read -r id; do gh run delete "$id" --repo "$GITHUB_REPOSITORY"; done
-
-  # 排队回执单列在原收尾之后，部署结果由下一轮记录。
-  queue:
-    name: 公民官网·Web·v${{ needs.version.outputs.version }}
-    needs: [version, compile, cleanup]
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'crcfrcn/citizenchain' && github.ref == 'refs/heads/main'
-    continue-on-error: true
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: write
-    steps:
-      - name: 交付成功构建的部署事件
-        working-directory: ${{ github.workspace }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PRODUCT_VERSION: ${{ needs.version.outputs.version }}
-        run: |
-          set -euo pipefail
-          if ! jq -n --argjson run "$GITHUB_RUN_ID" --argjson attempt "$GITHUB_RUN_ATTEMPT" --arg version "$PRODUCT_VERSION" \
-            '{event_type:"website-deploy",client_payload:{run:$run,attempt:$attempt,version:$version}}' |
-            gh api --method POST "repos/$GITHUB_REPOSITORY/dispatches" --input -; then
-            printf '## 官网部署事件未送达\n\n- 版本：%s\n- 源 Run：%s\n' "$PRODUCT_VERSION" "$GITHUB_RUN_ID" >> "$GITHUB_STEP_SUMMARY"
-            exit 1
-          fi
-
-  deploy:
-    name: 公民官网·Web·v${{ github.event.client_payload.version }}
-    if: github.event_name == 'repository_dispatch' && github.repository == 'crcfrcn/citizenchain' && github.ref == 'refs/heads/main'
-    runs-on: xcode-27
-    timeout-minutes: 30
-    environment: production
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
-        with:
-          ref: ${{ github.sha }}
-          persist-credentials: false
-      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444
-        with:
-          node-version-file: website/package.json
-      - name: 准备锁定的发布依赖
-        run: npm ci --no-audit --no-fund
-      - name: 部署官网并回读生产版本
-        id: publish
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BUILD_RUN: ${{ github.event.client_payload.run }}
-          BUILD_ATTEMPT: ${{ github.event.client_payload.attempt }}
-          BUILD_VERSION: ${{ github.event.client_payload.version }}
-          CLOUDFLARE_ACCOUNT: ${{ vars.CLOUDFLARE_ACCOUNT }}
-          PAGES_DEPLOY: ${{ secrets.PAGES_DEPLOY }}
-        run: |
-          set -euo pipefail
-          if node scripts/publish.mjs; then exit 0; else status=$?; fi
-          case "$status" in
-            2) stage='生产回读未通过' ;;
-            *) stage='部署失败' ;;
-          esac
-          printf 'stage=%s\n' "$stage" >> "$GITHUB_OUTPUT"
-          exit "$status"
-      - name: 记录部署失败回执
-        if: ${{ failure() }}
-        working-directory: ${{ github.workspace }}
-        env:
-          BUILD_RUN: ${{ github.event.client_payload.run }}
-          BUILD_VERSION: ${{ github.event.client_payload.version }}
-          DEPLOY_STAGE: ${{ steps.publish.outputs.stage || '部署准备失败' }}
-        run: |
-          version="$BUILD_VERSION"
-          source_run="$BUILD_RUN"
-          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || version='无效'
-          [[ "$source_run" =~ ^[1-9][0-9]*$ ]] || source_run='无效'
-          printf '## 官网%s\n\n- 版本：%s\n- 源 Run：%s\n' "$DEPLOY_STAGE" "$version" "$source_run" >> "$GITHUB_STEP_SUMMARY"
-
-  # 和自动化使用同一保留规则，按各自事件维护成功、失败记录。
-  deploymentRecords:
-    name: 公民官网·Web·v${{ github.event.client_payload.version }}
-    needs: deploy
-    if: ${{ always() && github.event_name == 'repository_dispatch' && github.repository == 'crcfrcn/citizenchain' && github.ref == 'refs/heads/main' }}
-    runs-on: ubuntu-24.04
-    permissions:
-      actions: write
-    steps:
-      - name: 保留官网部署成功失败记录
-        working-directory: ${{ github.workspace }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RESULT: ${{ needs.deploy.result == 'success' && 'success' || 'failure' }}
-        run: *retainRuns

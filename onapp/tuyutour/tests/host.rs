@@ -12,7 +12,7 @@ use axum::{
 use onpsql::{
     Cluster, Store,
     db::embedded,
-    institution::{Application, StaffDevice, WriteReceipt},
+    institution::{Application, TuyuWorkDevice, WriteReceipt},
 };
 use postgres::NoTls;
 use serde_json::{Value, json};
@@ -28,7 +28,7 @@ fn fixture() -> Value {
 }
 
 #[test]
-fn staff_routes_match_the_golden_and_reject_other_writes() {
+fn tuyuwork_routes_match_the_golden_and_reject_other_writes() {
     for sample in fixture()["routes"].as_array().unwrap() {
         let write = sample["write"].as_bool().unwrap();
         let mut input = sample.clone();
@@ -220,10 +220,10 @@ async fn stock_voyant_works_through_the_host_and_keeps_booking_state() {
     );
     assert_eq!(list.1["data"][0]["status"], gold["states"][0]);
 
-    let receipts = store.staff(&cid, "tuyutour", "fixture").unwrap();
+    let receipts = store.tuyuwork(&cid, "tuyutour", "fixture").unwrap();
     receipts
         .invite(
-            &StaffDevice {
+            &TuyuWorkDevice {
                 grant_id: "fixture-tour".into(),
                 person_cid: cid.clone(),
                 user_name: name.into(),

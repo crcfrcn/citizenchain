@@ -74,6 +74,43 @@ fn module_keeps_its_public_url_when_system_forwards_to_loopback() {
 }
 
 #[tokio::test]
+async fn tuyuwork_routes_only_use_the_new_namespace() {
+    let scratch = Scratch::new();
+    let config = fixture(&scratch.0);
+    let auth = Auth {
+        store: Store::empty(),
+        genesis: [7; 32],
+        module_id: Arc::from(config.module.id.as_str()),
+        origin: Arc::from(config.origin.origin().ascii_serialization()),
+    };
+    let app = web::router(web::App::new(config, auth, Arc::new(Example)));
+    for (path, status) in [
+        ("/tuyuwork", StatusCode::OK),
+        ("/api/onapp/host/health", StatusCode::NO_CONTENT),
+        ("/api/onapp/tuyuwork/devices", StatusCode::UNAUTHORIZED),
+        ("/staff", StatusCode::SEE_OTHER),
+        ("/api/staff/devices", StatusCode::SEE_OTHER),
+        ("/api/onapp/staff/devices", StatusCode::SEE_OTHER),
+    ] {
+        let response = app.clone().oneshot(Request::get(path)
+            .header(header::HOST, "app.example.invalid")
+            .body(Body::empty()).unwrap()).await.unwrap();
+        assert_eq!(response.status(), status, "{path}");
+        if path == "/api/onapp/tuyuwork/devices" {
+            assert_eq!(response.headers()[header::CACHE_CONTROL], "no-store");
+        }
+    }
+    let old_header = app.clone().oneshot(Request::post("/api/onapp/tuyuwork/logout")
+        .header(header::HOST, "app.example.invalid")
+        .header("x-staff-institution", "fixture")
+        .header(header::AUTHORIZATION, format!("Bearer {}", "2".repeat(64)))
+        .body(Body::empty()).unwrap()).await.unwrap();
+    assert_eq!(old_header.status(), StatusCode::UNAUTHORIZED);
+    let body = axum::body::to_bytes(old_header.into_body(), 4096).await.unwrap();
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), json!({"message":"员工会话已失效"}));
+}
+
+#[tokio::test]
 async fn public_host_routes_and_scope_match_golden() {
     let scratch = Scratch::new();
     let config = fixture(&scratch.0);
@@ -362,8 +399,8 @@ async fn personal_application_serves_login_and_scopes_registration() {
         ("/register", StatusCode::NOT_FOUND),
         ("/api/onapp/registration/choices", StatusCode::NOT_FOUND),
         ("/api/onapp/registration/check-trade-name?name=Example", StatusCode::NOT_FOUND),
-        ("/staff", StatusCode::NOT_FOUND),
-        ("/api/onapp/staff/status", StatusCode::NOT_FOUND),
+        ("/tuyuwork", StatusCode::NOT_FOUND),
+        ("/api/onapp/tuyuwork/status", StatusCode::NOT_FOUND),
         ("/api/onstate/registry/private/sole", StatusCode::NOT_FOUND),
     ] {
         let response = app.clone().oneshot(Request::get(path)
@@ -470,7 +507,7 @@ impl Backend for Example {
     fn workbench(&self) -> &'static str {
         "/workbench"
     }
-    fn staff_labels(&self) -> Value {
+    fn tuyuwork_labels(&self) -> Value {
         json!({})
     }
     fn valid_employee(&self, name: &str) -> bool {
@@ -1447,11 +1484,11 @@ macro_rules! merchant_tests {
 
 
 #[cfg(test)]
-macro_rules! staff_host_tests {
-    (staff) => {
+macro_rules! tuyuwork_host_tests {
+    (tuyuwork) => {
         #[cfg(test)]
         #[test]
-        fn staff_signature_is_bound_to_the_selected_device_and_institution() {
+        fn tuyuwork_signature_is_bound_to_the_selected_device_and_institution() {
             use sp_core::Pair;
             let signer = sp_core::sr25519::Pair::from_seed(&[17; 32]);
             let account = format!("0x{}", hex::encode(signer.public().0));
@@ -1463,7 +1500,7 @@ macro_rules! staff_host_tests {
                 signature: String::new(),
                 password: String::new(),
             };
-            let challenge = onpsql::institution::StaffChallenge {
+            let challenge = onpsql::institution::TuyuWorkChallenge {
                 person_cid: "person".into(),
                 wallet: account.clone(),
                 expires: 1800,
@@ -1686,7 +1723,7 @@ macro_rules! application_module_tests {
                         ("/api/onapp/offbank/overview","offbank.crcfrcn.com",false,401),
                         ("/session","offbank.crcfrcn.com",false,404),
                         ("/offbank/batch","offbank.crcfrcn.com",false,404),
-                        ("/api/onapp/staff","offbank.crcfrcn.com",false,404),
+                        ("/api/onapp/tuyuwork","offbank.crcfrcn.com",false,404),
                         ("/api/onapp/registration/submit","offbank.crcfrcn.com",false,404),
                     ] {
                         let method=if matches!(path,"/workbench"|"/login") {"GET"}else{"POST"};

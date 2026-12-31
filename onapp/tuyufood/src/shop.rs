@@ -272,7 +272,7 @@ fn page_path(path: &str) -> bool {
             "/app",
             "/login",
             "/register",
-            "/staff",
+            "/tuyuwork",
             "/private",
             "/order",
         ]

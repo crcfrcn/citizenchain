@@ -183,7 +183,7 @@ pub(crate) trait Backend: Send + Sync {
     fn upstream_logout(&self, _path: &str) -> bool {
         false
     }
-    fn staff_labels(&self) -> Value;
+    fn tuyuwork_labels(&self) -> Value;
     fn valid_employee(&self, name: &str) -> bool;
     fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool>;
     fn admin<'a>(&'a self, cid: &'a str, key: &'a str, request: Request)
@@ -371,7 +371,7 @@ impl Workspace {
 impl Backend for Workspace {
     fn verify(&self) -> Result<(), String> { Ok(()) }
     fn workbench(&self) -> &'static str { WORKSPACE }
-    fn staff_labels(&self) -> Value { Value::Null }
+    fn tuyuwork_labels(&self) -> Value { Value::Null }
     fn valid_employee(&self, _: &str) -> bool { false }
     fn authorize(&self, _: &Value, _: bool) -> Http<bool> { Ok(false) }
     fn application_api(&self, request: Request) -> Operation<'_, Response> {
@@ -411,7 +411,7 @@ mod offbank_adapter {
         fn isolated_workspace(&self) -> bool { true }
         fn verify(&self) -> Result<(),String> { Ok(()) }
         fn workbench(&self) -> &'static str { WORKSPACE }
-        fn staff_labels(&self) -> Value { Value::Null }
+        fn tuyuwork_labels(&self) -> Value { Value::Null }
         fn valid_employee(&self,_:&str)->bool { false }
         fn authorize(&self,_:&Value,_:bool)->Http<bool>{Ok(false)}
         fn application_api(&self,request:Request)->Operation<'_,Response>{
@@ -448,7 +448,7 @@ mod tuyufood_adapter {
         fn links(&self) -> &[(&'static str, &'static str)] {
             tuyufood::host::LINKS
         }
-        fn staff_labels(&self) -> Value {
+        fn tuyuwork_labels(&self) -> Value {
             tuyufood::tuyuwork::labels()
         }
         fn valid_employee(&self, name: &str) -> bool {
@@ -482,7 +482,7 @@ mod tuyufood_adapter {
             password: &'a str,
         ) -> Operation<'a, Arc<dyn Employee>> {
             Box::pin(async move {
-                Ok(Arc::new(self.staff_employee(cid, name, password).await?) as Arc<dyn Employee>)
+                Ok(Arc::new(self.employee(cid, name, password).await?) as Arc<dyn Employee>)
             })
         }
     }
@@ -522,7 +522,7 @@ mod tuyuhotel_adapter {
             tuyuhotel::host::WORKBENCH
         }
 
-        fn staff_labels(&self) -> Value {
+        fn tuyuwork_labels(&self) -> Value {
             tuyuhotel::host::labels()
         }
 
@@ -599,7 +599,7 @@ mod tuyuticket_adapter {
             path == "/api/auth/logout"
         }
 
-        fn staff_labels(&self) -> Value {
+        fn tuyuwork_labels(&self) -> Value {
             tuyuticket::host::labels()
         }
 
@@ -676,7 +676,7 @@ mod tuyutour_adapter {
             path == "/api/auth/sign-out"
         }
 
-        fn staff_labels(&self) -> Value {
+        fn tuyuwork_labels(&self) -> Value {
             tuyutour::host::labels()
         }
 
@@ -749,7 +749,7 @@ mod tuyufactory_adapter {
             tuyufactory::host::WORKBENCH
         }
 
-        fn staff_labels(&self) -> Value {
+        fn tuyuwork_labels(&self) -> Value {
             tuyufactory::tuyuwork::labels()
         }
 

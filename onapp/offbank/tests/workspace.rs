@@ -31,7 +31,7 @@ fn routes_are_management_only() {
         "/offbank/batch",
         "/offbank/batch/lookup",
         "/offbank/identity",
-        "/api/onapp/staff",
+        "/api/onapp/tuyuwork",
         "/api/onapp/registration/submit",
         "/api/onstate/citizenpay/receipts",
     ] {

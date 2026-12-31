@@ -78,7 +78,7 @@ fn postgres_isolates_subjects_and_modules() {
     assert!(store.application_database(Application::Offbank, &first, &"b".repeat(64)).is_err());
     offbank.with_client(|db| {
         let row = db.query_one("SELECT current_database()::text,rolcanlogin,rolsuper,
-            to_regnamespace('staff') IS NULL FROM pg_roles WHERE rolname=current_user",&[]).unwrap();
+            to_regnamespace('tuyuwork') IS NULL FROM pg_roles WHERE rolname=current_user",&[]).unwrap();
         assert_eq!(row.get::<_,String>(0),offbank_name);
         let role: String = db.query_one("SELECT current_user::text", &[]).unwrap().get(0);
         assert!(role.starts_with("offbank_") && role.len() == 62);
@@ -150,7 +150,7 @@ fn postgres_isolates_subjects_and_modules() {
         }).unwrap();
     }
     assert_eq!(store.subjects(Application::Personal).unwrap(), [person]);
-    assert!(store.staff(&first, "unknown", "chain-a").is_err());
+    assert!(store.tuyuwork(&first, "unknown", "chain-a").is_err());
     assert!(store.application_database(Application::Food, &first, "invalid").is_err());
     let app = store.application(&first, "tuyufood", "chain-a".into(), true).unwrap();
     let other_chain = store.application(&first, "tuyufood", "chain-b".into(), true).unwrap();
@@ -209,17 +209,17 @@ fn postgres_isolates_subjects_and_modules() {
     assert_eq!(reopened.subjects(Application::Personal).unwrap(), [person]);
     assert!(reopened.existing(&first, Application::Registry).is_ok());
     assert!(reopened.existing(&first, Application::Judicial).is_err());
-    let staff = reopened.staff(&first, "tuyufood", "chain-a").unwrap();
-    let other = reopened.staff(&second, "tuyufood", "chain-a").unwrap();
-    let hotel = reopened.staff(&first, "tuyuhotel", "chain-a").unwrap();
-    let device = StaffDevice {
+    let tuyuwork = reopened.tuyuwork(&first, "tuyufood", "chain-a").unwrap();
+    let other = reopened.tuyuwork(&second, "tuyufood", "chain-a").unwrap();
+    let hotel = reopened.tuyuwork(&first, "tuyuhotel", "chain-a").unwrap();
+    let device = TuyuWorkDevice {
         grant_id: "grant".into(),
         person_cid: first.clone(),
-        user_name: "staff@example.invalid".into(),
+        user_name: "tuyuwork@example.invalid".into(),
         can_charge: false,
         paired: false,
     };
-    staff.invite(&device, "invite-fixture", 100).unwrap();
+    tuyuwork.invite(&device, "invite-fixture", 100).unwrap();
     assert!(
         other
             .challenge(
@@ -235,7 +235,7 @@ fn postgres_isolates_subjects_and_modules() {
     );
     assert!(hotel.devices().unwrap().is_empty());
     assert!(
-        staff
+        tuyuwork
             .challenge(
                 "grant",
                 "device",
@@ -247,7 +247,7 @@ fn postgres_isolates_subjects_and_modules() {
             )
             .is_err()
     );
-    staff
+    tuyuwork
         .challenge(
             "grant",
             "device",
@@ -259,38 +259,38 @@ fn postgres_isolates_subjects_and_modules() {
         )
         .unwrap();
     assert!(
-        staff
+        tuyuwork
             .consume("grant", "other-device", "challenge", 21)
             .unwrap()
             .is_none()
     );
     assert!(
-        staff
+        tuyuwork
             .consume("grant", "device", "challenge", 21)
             .unwrap()
             .is_some()
     );
     assert!(
-        staff
+        tuyuwork
             .consume("grant", "device", "challenge", 21)
             .unwrap()
             .is_none()
     );
     assert!(
-        staff
-            .activate("grant", "device", "wallet", "staff-session", 22, 110)
+        tuyuwork
+            .activate("grant", "device", "wallet", "tuyuwork-session", 22, 110)
             .unwrap()
     );
     assert!(
-        !staff
-            .session("staff-session", 23)
+        !tuyuwork
+            .session("tuyuwork-session", 23)
             .unwrap()
             .unwrap()
             .can_charge
     );
-    assert!(other.session("staff-session", 23).unwrap().is_none());
+    assert!(other.session("tuyuwork-session", 23).unwrap().is_none());
     assert!(
-        staff
+        tuyuwork
             .challenge(
                 "grant",
                 "other-device",
@@ -303,20 +303,41 @@ fn postgres_isolates_subjects_and_modules() {
             .is_err()
     );
     assert!(matches!(
-        staff.claim("grant", "request", "content").unwrap(),
+        tuyuwork.claim("grant", "request", "content").unwrap(),
         WriteReceipt::First
     ));
     assert!(matches!(
-        staff.claim("grant", "request", "content").unwrap(),
+        tuyuwork.claim("grant", "request", "content").unwrap(),
         WriteReceipt::Pending
     ));
-    assert!(staff.claim("grant", "request", "changed").is_err());
-    staff.finish("grant", "request", 200, "receipt").unwrap();
+    assert!(tuyuwork.claim("grant", "request", "changed").is_err());
+    tuyuwork.finish("grant", "request", 200, "receipt").unwrap();
+
+    // 将隔离夹具恢复成升级前的名称，再从新连接触发原位更名。
+    let schema_oid = tuyuwork.db.with_client(|db| {
+        db.batch_execute("ALTER SCHEMA tuyuwork RENAME TO staff")
+            .map_err(|error| db::postgres_error_text(&error))?;
+        db.query_one("SELECT 'staff'::regnamespace::oid::bigint", &[])
+            .map(|row| row.get::<_, i64>(0))
+            .map_err(|error| db::postgres_error_text(&error))
+    }).unwrap();
+    // 同一实例的 Store 共用连接池，移除本夹具的连接以模拟升级后的首次连接。
+    reopened.pools.connections.lock().unwrap().remove(&Application::Food.database(&first).unwrap());
+    let tuyuwork = reopened.tuyuwork(&first, "tuyufood", "chain-a").unwrap();
+    tuyuwork.db.with_client(|db| {
+        let row = db.query_one(
+            "SELECT to_regnamespace('staff') IS NULL, 'tuyuwork'::regnamespace::oid::bigint", &[],
+        ).map_err(|error| db::postgres_error_text(&error))?;
+        assert!(row.get::<_, bool>(0));
+        assert_eq!(row.get::<_, i64>(1), schema_oid);
+        Ok(())
+    }).unwrap();
+    assert_eq!(tuyuwork.session("tuyuwork-session", 24).unwrap().unwrap().grant_id, "grant");
     assert!(
-        matches!(staff.claim("grant","request","content").unwrap(), WriteReceipt::Done(200,text) if text=="receipt")
+        matches!(tuyuwork.claim("grant","request","content").unwrap(), WriteReceipt::Done(200,text) if text=="receipt")
     );
-    staff.revoke("grant", 25).unwrap();
-    assert!(staff.session("staff-session", 26).unwrap().is_none());
+    tuyuwork.revoke("grant", 25).unwrap();
+    assert!(tuyuwork.session("tuyuwork-session", 26).unwrap().is_none());
 
     let north = reopened.guest(&first).unwrap();
     let south = reopened.guest(&second).unwrap();

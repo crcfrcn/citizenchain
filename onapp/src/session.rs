@@ -100,7 +100,7 @@ fn request_id(id: &str) -> Result<Uuid, String> {
 }
 
 impl Auth {
-    pub(crate) async fn staff_manager(&self, token: &str) -> Result<Access, String> {
+    pub(crate) async fn tuyuwork_manager(&self, token: &str) -> Result<Access, String> {
         routed_id(token)?;
         let digest = digest(token);
         let (cid, wallet) = self.persistence(token, false)?.session_actor(&digest, chrono::Utc::now().timestamp())?
@@ -111,7 +111,7 @@ impl Auth {
         Ok(Access { cid, digest })
     }
 
-    pub(crate) async fn staff_wallet(&self, cid: &str, wallet: &str) -> Result<(), String> {
+    pub(crate) async fn tuyuwork_wallet(&self, cid: &str, wallet: &str) -> Result<(), String> {
         let block = self.head().await?;
         let identity = nodeon::chain_identity::read_citizen_identity_at(cid, Some(block.hash())).await?;
         if identity.genesis_hash != self.genesis || identity.active_binding().is_none()

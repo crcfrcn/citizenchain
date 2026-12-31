@@ -21,6 +21,8 @@ use tower_http::services::ServeDir;
 use uuid::Uuid;
 
 const INSTANCE: &str = "x-onapp-instance";
+const TUYUWORK_PAGE: &str = "/tuyuwork";
+const TUYUWORK_API: &str = "/api/onapp/tuyuwork";
 pub type HttpError = (StatusCode, Json<serde_json::Value>);
 pub(crate) type Http<T> = Result<T, HttpError>;
 
@@ -38,7 +40,7 @@ pub(crate) struct App {
     config: Arc<Config>,
     pub(crate) auth: Auth,
     pub(crate) module: Arc<dyn crate::modules::Backend>,
-    pub(crate) staff: Arc<Mutex<BTreeMap<String, (i64, Arc<dyn crate::modules::Employee>)>>>,
+    pub(crate) tuyuwork: Arc<Mutex<BTreeMap<String, (i64, Arc<dyn crate::modules::Employee>)>>>,
     instance: String,
 }
 
@@ -52,7 +54,7 @@ impl App {
             config: Arc::new(config),
             auth,
             module,
-            staff: Arc::default(),
+            tuyuwork: Arc::default(),
             instance: Uuid::new_v4().simple().to_string(),
         }
     }
@@ -186,8 +188,8 @@ pub(crate) fn router(state: App) -> Router {
         .route("/", get(page))
         .route("/login", get(page))
         .route("/register", get(page))
-        .route("/staff", get(page))
-        .nest("/api/onapp/staff", staff::router())
+        .route(TUYUWORK_PAGE, get(page))
+        .nest(TUYUWORK_API, tuyuwork::router())
         .route(
             "/api/onapp/host/health",
             get(|State(app): State<App>| async move {
@@ -269,8 +271,8 @@ async fn public_host(State(app): State<App>, request: Request, next: Next) -> Re
     if origin.origin() == app.config.origin.origin() {
         let path = request.uri().path();
         if app.config.module.id == "personal"
-            && (matches!(path, "/register" | "/staff") || path.starts_with("/api/onapp/registration/")
-                || path.starts_with("/api/onapp/staff/"))
+            && (matches!(path, "/register" | TUYUWORK_PAGE) || path.starts_with("/api/onapp/registration/")
+                || is_tuyuwork_api(path))
         {
             return StatusCode::NOT_FOUND.into_response();
         }
@@ -279,12 +281,17 @@ async fn public_host(State(app): State<App>, request: Request, next: Next) -> Re
     app.module.public(origin, request).await.into_response()
 }
 
+fn is_tuyuwork_api(path: &str) -> bool {
+    path.strip_prefix(TUYUWORK_API)
+        .is_some_and(|suffix| suffix.is_empty() || suffix.starts_with('/'))
+}
+
 async fn private_replies(request: Request, next: Next) -> Response {
     let path = request.uri().path();
     let private = path.starts_with("/api/onapp/host/")
         || path.starts_with("/api/onapp/registration/")
         || path.starts_with("/api/onapp/personal/registration/")
-        || path.starts_with("/api/onapp/staff/")
+        || is_tuyuwork_api(path)
         || nodeon::onauth::allows(request.method().as_str(), path);
     let mut response = next.run(request).await;
     if private {
@@ -317,11 +324,11 @@ pub(crate) fn same_origin(app: &App, headers: &HeaderMap) -> Http<()> {
     Ok(())
 }
 
-pub(crate) async fn staff_manager(app: &App, headers: &HeaderMap) -> Http<Access> {
+pub(crate) async fn tuyuwork_manager(app: &App, headers: &HeaderMap) -> Http<Access> {
     let token =
         cookie(headers, TOKEN).ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "请先登录机构主机"))?;
     app.auth
-        .staff_manager(token)
+        .tuyuwork_manager(token)
         .await
         .map_err(|_| fail(StatusCode::UNAUTHORIZED, "机构主机会话或管理岗位已失效"))
 }
@@ -367,7 +374,7 @@ async fn boot(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_jso
         .is_some();
     Ok(Json(
         json!({"moduleId":scope.module_id,"name":app.config.module.name,"signed":signed,
-            "workbench":app.module.workbench(),"staff":app.module.staff_labels(),"links":app.module.links()}),
+            "workbench":app.module.workbench(),"tuyuwork":app.module.tuyuwork_labels(),"links":app.module.links()}),
     ))
 }
 
@@ -634,10 +641,10 @@ pub(crate) fn service_certificate(
     ServiceCertificate::new(host, directory, &authorization)
 }
 
-mod staff {
+mod tuyuwork {
     //! 链上应用共用的设备配对、员工会话及业务请求重投回执。
 
-    use crate::web::{App, Http, fail, invalid, same_origin, staff_manager};
+    use crate::web::{App, Http, fail, invalid, same_origin, tuyuwork_manager};
     use axum::{
         Json, Router,
         extract::{Path, State},
@@ -646,7 +653,7 @@ mod staff {
         routing::{get, post},
     };
     use nodeon::qr;
-    use onpsql::institution::{StaffDevice, StaffStore, WriteReceipt};
+    use onpsql::institution::{TuyuWorkDevice, TuyuWorkStore, WriteReceipt};
     use serde::Deserialize;
     use serde_json::{Value, json};
     use sha2::{Digest, Sha256};
@@ -655,7 +662,7 @@ mod staff {
     const SESSION: i64 = 900;
     const CHALLENGE: i64 = 120;
 
-    const INSTITUTION: &str = "x-staff-institution";
+    const INSTITUTION: &str = "x-tuyuwork-institution";
     const REQUEST: &str = "idempotency-key";
 
     pub(crate) fn router() -> Router<App> {
@@ -683,10 +690,10 @@ mod staff {
             .map_err(|_| invalid("设备或请求编号无效".into()))
     }
 
-    fn store(app: &App, cid: &str) -> Http<StaffStore> {
+    fn store(app: &App, cid: &str) -> Http<TuyuWorkStore> {
         app.auth
             .store
-            .staff(
+            .tuyuwork(
                 cid,
                 &app.auth.module_id,
                 &format!("0x{}", hex::encode(app.auth.genesis)),
@@ -703,7 +710,7 @@ mod staff {
     }
 
     async fn devices(State(app): State<App>, headers: HeaderMap) -> Http<Json<Value>> {
-        let access = staff_manager(&app, &headers).await?;
+        let access = tuyuwork_manager(&app, &headers).await?;
         let devices = store(&app, &access.cid)?.devices().map_err(invalid)?;
         Ok(Json(json!({"devices":devices})))
     }
@@ -714,14 +721,14 @@ mod staff {
         Json(input): Json<Invite>,
     ) -> Http<Json<Value>> {
         same_origin(&app, &headers)?;
-        let access = staff_manager(&app, &headers).await?;
+        let access = tuyuwork_manager(&app, &headers).await?;
         let cid = genesis::cid::number::validate_cid_number_format(&input.person_cid)
             .map_err(|e| invalid(e.into()))?;
         let name = input.user_name.trim();
         if !app.module.valid_employee(name) {
             return Err(invalid("员工账号无效".into()));
         }
-        let device = StaffDevice {
+        let device = TuyuWorkDevice {
             grant_id: random(),
             person_cid: cid,
             user_name: name.into(),
@@ -745,7 +752,7 @@ mod staff {
         Path(grant): Path<String>,
     ) -> Http<StatusCode> {
         same_origin(&app, &headers)?;
-        let access = staff_manager(&app, &headers).await?;
+        let access = tuyuwork_manager(&app, &headers).await?;
         id(&grant)?;
         store(&app, &access.cid)?
             .revoke(&grant, now())
@@ -786,7 +793,7 @@ mod staff {
             )
             .map_err(|_| fail(StatusCode::UNAUTHORIZED, "配对码或设备无效"))?;
         app.auth
-            .staff_wallet(&challenge.person_cid, &wallet)
+            .tuyuwork_wallet(&challenge.person_cid, &wallet)
             .await
             .map_err(|_| fail(StatusCode::UNAUTHORIZED, "钱包与员工链上身份不符"))?;
         Ok(Json(
@@ -809,14 +816,14 @@ mod staff {
         id(&input.grant_id)?;
         id(&input.device_id)?;
         id(&input.request_id)?;
-        let staff = store(&app, &input.institution_cid)?;
+        let tuyuwork = store(&app, &input.institution_cid)?;
         if !matches!(
             input.signature.strip_prefix("0x").map(str::len),
             Some(128 | 10522)
         ) {
             return Err(invalid("员工钱包签名长度无效".into()));
         }
-        let (challenge, name) = staff
+        let (challenge, name) = tuyuwork
             .consume(&input.grant_id, &input.device_id, &input.request_id, now())
             .map_err(invalid)?
             .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "员工签名请求已失效"))?;
@@ -829,7 +836,7 @@ mod staff {
             return Err(fail(StatusCode::UNAUTHORIZED, "员工钱包签名与配对请求不符"));
         }
         app.auth
-            .staff_wallet(&challenge.person_cid, &challenge.wallet)
+            .tuyuwork_wallet(&challenge.person_cid, &challenge.wallet)
             .await
             .map_err(|_| fail(StatusCode::UNAUTHORIZED, "员工钱包任职身份已变化"))?;
         let upstream = app
@@ -840,7 +847,7 @@ mod staff {
         let key = digest(token.as_bytes());
         let time = now();
         let expires = time + SESSION;
-        if !staff
+        if !tuyuwork
             .activate(
                 &input.grant_id,
                 &input.device_id,
@@ -853,7 +860,7 @@ mod staff {
         {
             return Err(fail(StatusCode::UNAUTHORIZED, "配对授权已失效"));
         }
-        let mut sessions = app.staff.lock().await;
+        let mut sessions = app.tuyuwork.lock().await;
         sessions.retain(|_, (until, _)| *until > time);
         sessions.insert(key, (expires, upstream));
         Ok(Json(
@@ -866,7 +873,7 @@ mod staff {
         origin: &str,
         module: &str,
         input: &Login,
-        challenge: &onpsql::institution::StaffChallenge,
+        challenge: &onpsql::institution::TuyuWorkChallenge,
     ) -> String {
         format!(
             "TUYUWORK|1|{origin}|{module}|{}|{}|{}|{}|{}|{}",
@@ -879,7 +886,7 @@ mod staff {
         )
     }
 
-    fn employee(app: &App, headers: &HeaderMap) -> Http<(StaffStore, StaffDevice, String)> {
+    fn employee(app: &App, headers: &HeaderMap) -> Http<(TuyuWorkStore, TuyuWorkDevice, String)> {
         let denied = || fail(StatusCode::UNAUTHORIZED, "员工会话已失效");
         let cid = headers
             .get(INSTITUTION)
@@ -891,19 +898,19 @@ mod staff {
             .and_then(|v| v.strip_prefix("Bearer "))
             .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or_else(denied)?;
-        let staff = store(app, cid)?;
+        let tuyuwork = store(app, cid)?;
         let key = digest(token.as_bytes());
-        let device = staff
+        let device = tuyuwork
             .session(&key, now())
             .map_err(invalid)?
             .ok_or_else(denied)?;
-        Ok((staff, device, key))
+        Ok((tuyuwork, device, key))
     }
 
     async fn logout(State(app): State<App>, headers: HeaderMap) -> Http<StatusCode> {
-        let (staff, _, key) = employee(&app, &headers)?;
-        staff.sign_out(&key).map_err(invalid)?;
-        app.staff.lock().await.remove(&key);
+        let (tuyuwork, _, key) = employee(&app, &headers)?;
+        tuyuwork.sign_out(&key).map_err(invalid)?;
+        app.tuyuwork.lock().await.remove(&key);
         Ok(StatusCode::NO_CONTENT)
     }
 
@@ -912,10 +919,10 @@ mod staff {
         headers: HeaderMap,
         Json(input): Json<Value>,
     ) -> Http<Response> {
-        let (staff, device, key) = employee(&app, &headers)?;
+        let (tuyuwork, device, key) = employee(&app, &headers)?;
         let mutates = app.module.authorize(&input, device.can_charge)?;
         let upstream = app
-            .staff
+            .tuyuwork
             .lock()
             .await
             .get(&key)
@@ -936,7 +943,7 @@ mod staff {
                 input["body"]
             ]))
             .map_err(|_| invalid("业务参数无效".into()))?;
-            match staff
+            match tuyuwork
                 .claim(&device.grant_id, idempotency, &digest(&payload))
                 .map_err(invalid)?
             {
@@ -954,7 +961,7 @@ mod staff {
         };
         let result = upstream.call(input).await?;
         if let Some(request) = request.filter(|_| result.status < 500) {
-            staff
+            tuyuwork
                 .finish(&device.grant_id, request, result.status, &result.body)
                 .map_err(invalid)?;
         }
@@ -968,5 +975,5 @@ mod staff {
     }
 
     #[cfg(test)]
-    staff_host_tests!(staff);
+    tuyuwork_host_tests!(tuyuwork);
 }

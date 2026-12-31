@@ -14,7 +14,7 @@ import { decodeCc58, encodeCc58 } from '../../../node/frontend/on/codes';
 import { useChainSign, SigningQr, WalletAddressInput } from '../../../node/frontend/on/signing';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize, directoryStyles, workspaceLayout } from './cards';
 import { AmountInput, OperationAction, OperationModal, RoleSelect, roleOption, WorkbenchLayout } from '../../../node/frontend/on/controls';
-import { StaffManagement, type StaffLabels } from './staff';
+import { TuyuWorkManagement, type TuyuWorkLabels } from './tuyuwork';
 
 declare const __ONAPP_PRIVATE__: boolean;
 declare const __ONAPP_PERSONAL__: boolean;
@@ -65,7 +65,7 @@ const tuyuLoginPages = {
   tuyutour: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyutour' ? lazy(() => import('../../tuyutour/frontend/login')) : undefined,
 };
 
-type Boot = { moduleId: string; name: string; signed: boolean; workbench: string; staff: StaffLabels; links: [string,string][] };
+type Boot = { moduleId: string; name: string; signed: boolean; workbench: string; tuyuwork: TuyuWorkLabels; links: [string,string][] };
 type Choice = { code: string; label: string };
 type Kind = Choice & { branch: boolean; chooseProfit: boolean };
 
@@ -98,7 +98,7 @@ type RegistrationChoices = { kinds: Kind[]; provinces: Choice[]; minimumAdminist
 
 function Screen() {
   const signingUp=location.pathname==='/register';
-  const managingStaff=location.pathname==='/staff';
+  const managingTuyuWork=location.pathname==='/tuyuwork';
   const [boot,setBoot]=useState<Boot>();
   const [choices,setChoices]=useState<RegistrationChoices>();
   const [error,setError]=useState('');
@@ -127,23 +127,23 @@ function Screen() {
       <Suspense fallback={null}><Workspace><PrivateApplication loadCitizenPay={loadCitizenPay}/></Workspace></Suspense>}
     {PersonalApplication && boot && !signingUp && boot.moduleId === 'personal' &&
       <Suspense fallback={null}><Workspace><PersonalApplication loadCitizenPay={loadCitizenPay}/></Workspace></Suspense>}
-    {boot && !signingUp && !managingStaff && !workspace && <Suspense fallback={null}>
+    {boot && !signingUp && !managingTuyuWork && !workspace && <Suspense fallback={null}>
       <MerchantLoginPage title={tuyuLogin ? `${boot.name}管理系统` : boot.name} actions={!tuyuLogin && <>
         {boot.signed && <a href={boot.workbench}>进入工作台</a>}
         {boot.signed && boot.links.map(([label,path]) => <a key={path} href={path}>{label}</a>)}
         <a href="/register">注册</a>
-        <a href="/staff">员工设备</a>
+        <a href="/tuyuwork">途遇工作端</a>
       </>}>
         <LoginView preferredInstitutionCid={parameters.get('institutionCid') ?? undefined}
           onMerchantLogin={path => {
-            if (path === boot.workbench) location.assign(parameters.get('next') === 'staff' ? '/staff' : path);
+            if (path === boot.workbench) location.assign(parameters.get('next') === 'tuyuwork' ? '/tuyuwork' : path);
           }} />
       </MerchantLoginPage>
     </Suspense>}
-    {boot && managingStaff && !workspace && <h1>{boot.name}</h1>}
-    {boot && managingStaff && !workspace && (boot.signed
-      ? <StaffManagement labels={boot.staff} workbench={boot.workbench}/>
-      : <a href="/login?next=staff">登录机构主机</a>)}
+    {boot && managingTuyuWork && !workspace && <h1>{boot.name}</h1>}
+    {boot && managingTuyuWork && !workspace && (boot.signed
+      ? <TuyuWorkManagement labels={boot.tuyuwork} workbench={boot.workbench}/>
+      : <a href="/login?next=tuyuwork">登录机构主机</a>)}
     {boot && signingUp && <>
       <header className="registration-header">
         <a href={login()}>← 返回登录</a>

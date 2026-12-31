@@ -9,7 +9,7 @@ use tuyuticket::tuyuwork::Call;
 use onpsql::{
     Cluster, Store,
     db::embedded,
-    institution::{Application, StaffDevice, WriteReceipt},
+    institution::{Application, TuyuWorkDevice, WriteReceipt},
 };
 use serde_json::{Value, json};
 use std::{
@@ -26,7 +26,7 @@ use tuyuticket::{
 };
 
 #[test]
-fn staff_only_accepts_scoped_ticket_routes() {
+fn tuyuwork_only_accepts_scoped_ticket_routes() {
     let call =
         |route: &str, method: &str, body: Value| json!({"path":route,"method":method,"body":body});
     assert!(
@@ -176,10 +176,10 @@ async fn stock_ticketing_checks_in_replays_and_reverses_after_restart() {
     );
 
     // 同一请求号留在机构库，重复提交复用原版回执，重启后仍可读回。
-    let receipts = store.staff(&cid, "tuyuticket", "fixture").unwrap();
+    let receipts = store.tuyuwork(&cid, "tuyuticket", "fixture").unwrap();
     receipts
         .invite(
-            &StaffDevice {
+            &TuyuWorkDevice {
                 grant_id: "fixture-grant".into(),
                 person_cid: cid.clone(),
                 user_name: name.into(),

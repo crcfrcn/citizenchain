@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// 核验官网正式发布包，从成功的塔塔自动化部署到 Cloudflare Pages。 / Deploy the verified website release from a successful automation run to Cloudflare Pages.
-// 回读部署结果及公开访问状态。 / Read back deployment results and public-access state.
+// 验真本轮官网构建产物并部署到 Cloudflare Pages。 / Verify and deploy the website artifacts from the current automation run to Cloudflare Pages.
 
 import {createHash} from 'node:crypto';
 import {spawn,execFileSync} from 'node:child_process';
@@ -8,7 +7,6 @@ import {mkdirSync,mkdtempSync,writeFileSync,readFileSync,rmSync,readdirSync,lsta
 import {mkdir,mkdtemp,rm,writeFile,realpath,lstat,readFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {setTimeout as delay} from 'node:timers/promises';
 import {constitutionFiles,constitutionTools,repository,workflow as workflowFile,releaseName} from './config.mjs';
 
 const workflow='.github/workflows/'+workflowFile;
@@ -63,6 +61,10 @@ function archiveFiles(bytes){
 
 export function inspectPackage(bytes,manifestBytes,sumsBytes,version,sourceSHA){
  const files=archiveFiles(bytes);
+ const manifest=inspectArchive(files,manifestBytes,sumsBytes,version,sourceSHA);
+ return {manifest,files:files.size};
+}
+function inspectArchive(files,manifestBytes,sumsBytes,version,sourceSHA){
  if(!files.get('release-manifest.json')?.equals(manifestBytes)||!files.get('SHA256SUMS')?.equals(sumsBytes))fail('正式资产与归档内清单不一致');
  let manifest,marker,source,lock;
  try{manifest=JSON.parse(manifestBytes);marker=JSON.parse(files.get('dist/citizenweb-release.json'));source=JSON.parse(files.get('package.json'));lock=JSON.parse(files.get('package-lock.json'));}catch{fail('正式包JSON无效');}
@@ -85,10 +87,10 @@ export function inspectPackage(bytes,manifestBytes,sumsBytes,version,sourceSHA){
   ||stable(marker)!==stable({product_id:'citizenweb',delivery_channel:'web',software_version:version,git_commit_sha:sourceSHA,assets_sha256:manifest.assets_sha256}))fail('公开版本标记不一致');
  const rows=[...manifest.files,{path:'release-manifest.json',sha256:digest(manifestBytes)}].sort((a,b)=>a.path.localeCompare(b.path));
  if(sumsBytes.toString('utf8')!==rows.map(row=>row.sha256+'  '+row.path).join('\n')+'\n')fail('正式摘要表无效');
- return {manifest,files:files.size};
+ return manifest;
 }
 
-async function inspectCandidate({run,release,readTag,readAsset,includeContents=false}){
+async function inspectCandidate({run,release,readTag,readAsset}){
  if(run?.path!==workflow||run.repository?.full_name!==repository||run.head_branch!=='main'||run.event!=='workflow_dispatch'
   ||run.status!=='completed'||run.conclusion!=='success'||!positive(run.id)||!positive(run.run_attempt)||!/^[a-f0-9]{40}$/u.test(run.head_sha||''))fail('成功自动化身份无效');
  const match=/^公民官网·Web·v(\d+\.\d+\.\d+)$/u.exec(release?.tag_name||'');
@@ -112,42 +114,21 @@ async function inspectCandidate({run,release,readTag,readAsset,includeContents=f
   bytes.set(name,body);assetProof.push({name,asset_id:asset.id,bytes:total,sha256:digest(body)});
  }
  const product=inspectPackage(bytes.get(names[0]),bytes.get(names[1]),bytes.get(names[2]),match[1],run.head_sha);
- const proof={schema:1,product_id:'citizenweb',delivery_channel:'web',version:match[1],source_sha:run.head_sha,
+ return {schema:1,product_id:'citizenweb',delivery_channel:'web',version:match[1],source_sha:run.head_sha,
   run_id:run.id,run_attempt:run.run_attempt,release_id:release.id,tag:release.tag_name,archive_files:product.files,assets:assetProof};
- return includeContents?{proof,contents:archiveFiles(bytes.get(names[0]))}:proof;
 }
 
-async function selectedPublication(request,includeContents=false,build){
+export async function preparePublication({request=publicRequest}={}){
  const runs=await pages('actions/workflows/'+workflowFile+'/runs','workflow_runs',request),releases=await pages('releases',null,request);
  const success=runs.filter(run=>run?.path===workflow&&run.repository?.full_name===repository&&run.head_branch==='main'
   &&run.event==='workflow_dispatch'&&run.status==='completed'&&run.conclusion==='success');
  if(!success.length)fail('缺少成功自动化');
  success.sort((a,b)=>b.run_number-a.run_number||b.run_attempt-a.run_attempt||b.id-a.id);
  const run=success[0];
- if(build&&(run.id!==build.id||run.run_attempt!==build.attempt))fail('部署触发已被更新的成功自动化取代');
  const release=releases.filter(value=>{try{const proof=JSON.parse(/^<!-- automation:(\{[^\n]*\}) -->$/m.exec(value?.body||'')?.[1]||'null');return value?.tag_name===releaseName(proof?.version||'')&&proof?.run_id===run.id&&proof?.run_attempt===run.run_attempt;}catch{return false;}});
  if(release.length!==1)fail('成功自动化缺少唯一Release');
- if(build&&release[0].tag_name!==releaseName(build.version))fail('部署版本与成功自动化不一致');
  return inspectCandidate({run,release:release[0],readTag:tag=>request('git/ref/tags/'+encodeURIComponent(tag)),
-  readAsset:async asset=>(await request(asset.url,{raw:true}))?.body,includeContents});
-}
-export async function preparePublication({request=publicRequest}={}){return selectedPublication(request);}
-
-// 发布只接受同仓 main 的正式构建。部署事件可以先入队，须等源 Run 确认成功。
-async function waitForBuild(build,request,signal,pause=delay){
- for(let count=0;count<30;count++){
-  signal?.throwIfAborted();
-  const run=await request('actions/runs/'+build.id);
-  if(run?.id!==build.id||run.run_attempt!==build.attempt||run.path!==workflow
-   ||run.repository?.full_name!==repository||run.head_branch!=='main'||run.event!=='workflow_dispatch')
-   fail('部署触发的自动化身份无效');
-  if(run.status==='completed'){
-   if(run.conclusion!=='success')fail('部署触发的自动化未成功');
-   return;
-  }
-  if(count<29)await pause(2000,undefined,{signal});
- }
- fail('等待官网自动化终态超时');
+  readAsset:async asset=>(await request(asset.url,{raw:true}))?.body});
 }
 
 // 产品拥有工具执行、云请求及失败回执；凭据只驻留本轮内存，不写入命令行或日志。 / The product owns tool execution, cloud requests, and failure receipts; credentials reside only in current-run memory, never command lines or logs.
@@ -205,60 +186,24 @@ function deploymentCredentials(credentials){
   ||/[\s\x00-\x1f\x7f]/u.test(credentials.token))fail('本轮部署凭据无效');
  return credentials;
 }
-async function cloudflareJSON(account,token,path,{request=fetch,signal}={}){
- const response=await request('https://api.cloudflare.com/client/v4/accounts/'+account+'/'+path,
+async function readPagesProject(account,token,request,signal){
+ const response=await request('https://api.cloudflare.com/client/v4/accounts/'+account+'/pages/projects/citizenweb',
   {method:'GET',redirect:'error',credentials:'omit',headers:{Authorization:'Bearer '+token},
    signal:signal?AbortSignal.any([signal,AbortSignal.timeout(30000)]):AbortSignal.timeout(30000)});
- if(!response.ok)fail('Cloudflare公开回读失败（HTTP '+response.status+'）');
- const chunks=[];let size=0;for await(const chunk of response.body){size+=chunk.length;if(size>4*1024**2)fail('Cloudflare回读超限');chunks.push(chunk);}
- let value;try{value=JSON.parse(Buffer.concat(chunks));}catch{fail('Cloudflare回读JSON无效');}
- if(value?.success!==true)fail('Cloudflare回读未确认成功');return value.result;
+ if(!response.ok)fail('Cloudflare项目查询失败（HTTP '+response.status+'）');
+ const chunks=[];let size=0;for await(const chunk of response.body){size+=chunk.length;if(size>4*1024**2)fail('Cloudflare项目响应超限');chunks.push(chunk);}
+ let value;try{value=JSON.parse(Buffer.concat(chunks));}catch{fail('Cloudflare项目响应JSON无效');}
+ if(value?.success!==true)fail('Cloudflare项目查询未确认成功');return value.result;
 }
 
-// 以线上公开标记定位真正生效的成功部署，新的失败尝试不覆盖它。
-async function readProductionMarker(request,signal){
- const response=await request('https://www.crcfrcn.com/citizenweb-release.json',{
-  cache:'no-store',redirect:'error',signal:signal?AbortSignal.any([signal,AbortSignal.timeout(10000)]):AbortSignal.timeout(10000)
- });
- const marker=response.ok?await response.json():null;
- return marker?.product_id==='citizenweb'&&marker.delivery_channel==='web'
-  &&typeof marker.software_version==='string'&&/^[a-f0-9]{40}$/u.test(marker.git_commit_sha||'')?marker:null;
-}
-
-async function activeProduction(read,request,signal){
- const marker=await readProductionMarker(request,signal);
- if(!marker)fail('官网当前公开版本未确认');
- const tag=releaseName(marker.software_version);
- for(let page=1;page<=10;page++){
-  const deployments=await read('/deployments?env=production&per_page=25&page='+page);
-  if(!Array.isArray(deployments))fail('Pages生产部署记录无效');
-  const deployment=deployments.find(item=>{
-   const metadata=item?.deployment_trigger?.metadata;
-   return item?.project_name==='citizenweb'&&item.environment==='production'&&item.latest_stage?.status==='success'
-    &&metadata?.branch==='main'&&metadata.commit_hash===marker.git_commit_sha&&metadata.commit_message===tag
-    &&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(item.id||'');
-  });
-  if(deployment)return deployment;
-  if(deployments.length<25)break;
- }
- fail('Pages当前生产部署未确认');
-}
-
-class ProductionReadbackError extends Error {}
-async function productionReadback(read){
- try{return await read();}
- catch(error){throw new ProductionReadbackError(error.message,{cause:error});}
-}
-
-// 上传前复核生效版本，上传后分别确认 Pages 回执和公开版本标记。
-export async function deployPages(payload,credentials,{signal,invoke=runTool,request=fetch,productionRequest=fetch,now=Date.now,toolsRoot=productRoot}={}){
+// 核对目标项目并用锁定的 Wrangler 上传。
+export async function deployPages(payload,credentials,{signal,invoke=runTool,request=fetch,toolsRoot=productRoot}={}){
  signal?.throwIfAborted();
- if(!exact(payload,['schema','product_id','platform','run_id','release_tag','source_sha','version','archive_sha256','previous_deployment_id','work','node_path'])
+ if(!exact(payload,['schema','product_id','platform','run_id','release_tag','source_sha','version','archive_sha256','work','node_path'])
   ||payload.schema!==1||payload.product_id!=='citizenweb'||payload.platform!=='web'
   ||!/^[1-9][0-9]*$/u.test(payload.run_id||'')||!/^\d+\.\d+\.\d+$/u.test(payload.version||'')
   ||payload.release_tag!==releaseName(payload.version)
-  ||!/^[a-f0-9]{40}$/u.test(payload.source_sha||'')||!sha(payload.archive_sha256)
-  ||!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(payload.previous_deployment_id||''))fail('Pages执行身份无效');
+  ||!/^[a-f0-9]{40}$/u.test(payload.source_sha||'')||!sha(payload.archive_sha256))fail('Pages执行身份无效');
  const {work,node_path:node}=payload,base=fileURLToPath(new URL('../target/publish/web/',import.meta.url));
  if(typeof work!=='string'||!work.startsWith(base+payload.run_id+'-')||await realpath(work)!==work
   ||typeof node!=='string'||!node.startsWith('/')||await realpath(node)!==node||!(await lstat(node)).isFile())fail('Pages执行现场无效');
@@ -283,57 +228,30 @@ export async function deployPages(payload,credentials,{signal,invoke=runTool,req
  const wrangler=await installedWrangler(lock,toolsRoot);
  if((await invoke(node,['--version'],work,environment,signal)).trim()!=='v25.2.1'
   ||(await invoke(node,[wrangler,'--version'],work,environment,signal)).trim()!=='4.121.0')fail('Pages执行工具不符合产品锁');
- const read=path=>cloudflareJSON(account,token,'pages/projects/citizenweb'+path,{request,signal});
- const project=await read('');
+ const project=await readPagesProject(account,token,request,signal);
  if(project?.name!=='citizenweb'||project.production_branch!=='main'||!project.domains?.includes('www.crcfrcn.com')
   ||['github','gitlab'].includes(project.source?.type)&&project.source.config?.production_deployments_enabled!==false)fail('Pages生产项目身份或自动部署设置无效');
- const previous=await activeProduction(read,productionRequest,signal);
- if(previous.id!==payload.previous_deployment_id)fail('Pages上次生产部署已变化');
- signal?.throwIfAborted();const started=now();
+ signal?.throwIfAborted();
  await invoke(node,[wrangler,'pages','deploy',join(work,'dist'),'--project-name','citizenweb','--branch','main','--commit-hash',payload.source_sha,'--commit-message',payload.release_tag],
   work,{...environment,CLOUDFLARE_ACCOUNT_ID:account,CLOUDFLARE_API_TOKEN:token},signal,{protectedValues:[token]});
- const result=await productionReadback(async()=>{
-  const latest=(await read('/deployments?env=production&per_page=1'))?.[0];
-  if(!/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/iu.test(latest?.id||'')||latest.project_name!=='citizenweb'||latest.environment!=='production'
-   ||latest.deployment_trigger?.metadata?.branch!=='main'||latest.deployment_trigger.metadata.commit_hash!==payload.source_sha
-   ||!Number.isFinite(Date.parse(latest.created_on))||Date.parse(latest.created_on)<started-30000)fail('Pages部署后身份回读失败');
-  return latest;
- });
- if(result.latest_stage?.status==='failure')fail('Pages报告本轮部署失败');
- if(result.latest_stage?.name!=='deploy'||result.latest_stage.status!=='success')
-  throw new ProductionReadbackError('Pages部署成功回执未确认');
- return {product_id:'citizenweb',platform:'web',project:'citizenweb',release_tag:payload.release_tag,source_sha:payload.source_sha,deployment_id:result.id,deployed:true};
+ return {product_id:'citizenweb',platform:'web',project:'citizenweb',release_tag:payload.release_tag,source_sha:payload.source_sha,deployed:true};
 }
 
-export async function verifyProduction(proof,{request=fetch,signal,pause=delay}={}){
- for(let count=0;count<12;count++){
-  signal?.throwIfAborted();
-  const marker=await readProductionMarker(request,signal);
-  if(marker?.git_commit_sha===proof.source_sha&&marker.software_version===proof.version)return;
-  if(count<11)await pause(5000,undefined,{signal});
- }
- fail('官网公开版本回读不一致');
-}
-
-export async function publishPages({build,runID,nodePath=process.execPath,credentials,signal,
- request=publicRequest,cloudRequest=fetch,productionRequest=fetch,pause=delay,
- deploy=payload=>deployPages(payload,credentials,{signal,request:cloudRequest,productionRequest}),
- verify=proof=>verifyProduction(proof,{signal,request:productionRequest})}={}){
- if(!build||!positive(build.id)||!positive(build.attempt)
-  ||typeof runID!=='string'||!/^[1-9][0-9]*$/u.test(runID)||typeof nodePath!=='string'||!nodePath.startsWith('/'))
+export async function publishPages({candidate,runID,attempt,version,sourceSHA,nodePath=process.execPath,credentials,signal,
+ cloudRequest=fetch,deploy=payload=>deployPages(payload,credentials,{signal,request:cloudRequest})}={}){
+ signal?.throwIfAborted();
+ if(!positive(runID)||!positive(attempt)||!/^[a-f0-9]{40}$/u.test(sourceSHA||'')
+  ||typeof candidate!=='string'||!candidate.startsWith('/')||typeof nodePath!=='string'||!nodePath.startsWith('/'))
   fail('Pages发布任务身份无效');
- releaseName(build.version);
- const {account,token}=deploymentCredentials(credentials);
- await waitForBuild(build,request,signal,pause);
- const {proof,contents}=await selectedPublication(request,true,build);
- const read=path=>cloudflareJSON(account,token,'pages/projects/citizenweb'+path,{request:cloudRequest,signal});
- const previous=await activeProduction(read,productionRequest,signal);
- if(previous.deployment_trigger?.metadata?.commit_hash===proof.source_sha
-  &&previous.deployment_trigger.metadata.commit_message===proof.tag){
-  await productionReadback(()=>verify(proof));
-  return {product_id:'citizenweb',platform:'web',project:'citizenweb',release_tag:proof.tag,
-   source_sha:proof.source_sha,deployment_id:previous.id,deployed:true};
- }
+ const tag=releaseName(version);
+ deploymentCredentials(credentials);
+ const build=JSON.parse(await publicationFile(candidate,'proof.json',4096));
+ if(stable(build)!==stable({schema:1,product_id:'citizenweb',platform:'web',version,source_sha:sourceSHA,run_id:runID,run_attempt:attempt}))
+  fail('官网候选产物与本轮构建不一致');
+ const [archive,manifest,sums]=await Promise.all(releaseNames(version).map((name,index)=>
+  publicationFile(candidate,'artifact/'+name,index===0?256*1024**2:1024**2)));
+ const contents=archiveFiles(archive);
+ inspectArchive(contents,manifest,sums,version,sourceSHA);
  const base=fileURLToPath(new URL('../target/publish/web/',import.meta.url));
  await mkdir(base,{recursive:true,mode:0o700});
  const work=await mkdtemp(join(base,runID+'-'));
@@ -343,13 +261,11 @@ export async function publishPages({build,runID,nodePath=process.execPath,creden
    await writeFile(path,bytes,{flag:'wx',mode:0o600});
   }
   signal?.throwIfAborted();
-  const payload={schema:1,product_id:'citizenweb',platform:'web',run_id:runID,
-   release_tag:proof.tag,source_sha:proof.source_sha,version:proof.version,
-   archive_sha256:proof.assets[0]?.sha256,previous_deployment_id:previous.id,work,node_path:nodePath};
+  const payload={schema:1,product_id:'citizenweb',platform:'web',run_id:String(runID),
+   release_tag:tag,source_sha:sourceSHA,version,archive_sha256:digest(archive),work,node_path:nodePath};
   const result=await deploy(payload);
-  if(result?.product_id!=='citizenweb'||result?.platform!=='web'||result?.release_tag!==proof.tag
-   ||result?.source_sha!==proof.source_sha||result?.project!=='citizenweb'||result?.deployed!==true)fail('Pages部署回执无效');
-  await productionReadback(()=>verify(proof));
+  if(result?.product_id!=='citizenweb'||result?.platform!=='web'||result?.release_tag!==tag
+   ||result?.source_sha!==sourceSHA||result?.project!=='citizenweb'||result?.deployed!==true)fail('Pages部署回执无效');
   return result;
  }finally{await rm(work,{recursive:true,force:true});}
 }
@@ -372,10 +288,10 @@ if(import.meta.main&&!process.env.NODE_TEST_CONTEXT){
  for(const name of ['SIGTERM','SIGINT'])process.once(name,()=>controller.abort(Error('发布已取消')));
  try{
   if(process.argv.length!==2)fail('官网部署入口参数无效');
-  const {BUILD_RUN,BUILD_ATTEMPT,BUILD_VERSION,GITHUB_RUN_ID,CLOUDFLARE_ACCOUNT,PAGES_DEPLOY}=process.env;
-  if(!/^[1-9][0-9]*$/u.test(BUILD_RUN||'')||!/^[1-9][0-9]*$/u.test(BUILD_ATTEMPT||''))fail('官网构建编号无效');
-  const result=await publishPages({build:{id:Number(BUILD_RUN),attempt:Number(BUILD_ATTEMPT),version:BUILD_VERSION},
-   runID:GITHUB_RUN_ID,credentials:{account:CLOUDFLARE_ACCOUNT,token:PAGES_DEPLOY},signal:controller.signal});
+  const {PRODUCT_WORK,PRODUCT_VERSION,GITHUB_SHA,GITHUB_RUN_ID,GITHUB_RUN_ATTEMPT,CLOUDFLARE_ACCOUNT,PAGES_DEPLOY}=process.env;
+  if(!/^[1-9][0-9]*$/u.test(GITHUB_RUN_ID||'')||!/^[1-9][0-9]*$/u.test(GITHUB_RUN_ATTEMPT||''))fail('官网构建编号无效');
+  const result=await publishPages({candidate:PRODUCT_WORK,runID:Number(GITHUB_RUN_ID),attempt:Number(GITHUB_RUN_ATTEMPT),
+   version:PRODUCT_VERSION,sourceSHA:GITHUB_SHA,credentials:{account:CLOUDFLARE_ACCOUNT,token:PAGES_DEPLOY},signal:controller.signal});
   process.stdout.write(JSON.stringify(result)+'\n');
- }catch(error){console.error(error.message);process.exitCode=error instanceof ProductionReadbackError?2:1;}
+ }catch(error){console.error(error.message);process.exitCode=1;}
 }
