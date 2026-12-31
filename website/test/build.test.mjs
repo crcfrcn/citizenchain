@@ -277,12 +277,19 @@ test('官网部署凭据只由生产环境交付',()=>{
  assert.doesNotMatch(source,/COLDSIGN_PUBLICKEY|CLOUDFLARE_ACCOUNT|PAGES_DEPLOY/u);
  assert.throws(()=>describeAction({flow:'publish',platform:'web'}),/未声明/u);
  const workflow=readFileSync(workflowPath,'utf8');
- assert.match(workflow,/needs: \[version, compile, cleanup\]/u);
- assert.match(workflow,/repository_dispatch:[\s\S]*types: \[website-deploy\]/u);
- assert.match(workflow,/environment: production/u);
- assert.match(workflow,/PAGES_DEPLOY: .*secrets\.PAGES_DEPLOY/u);
- assert.match(workflow,/event=\$GITHUB_EVENT_NAME/u);
- assert.match(workflow,/run: \*retainRuns/u);
+ const [, deployAndRelease]=workflow.split('\n  deploy:\n');
+ const [deploy,releaseAndCleanup]=deployAndRelease.split('\n  release:\n');
+ const [release,cleanup]=releaseAndCleanup.split('\n  cleanup:\n');
+ assert.doesNotMatch(workflow,/repository_dispatch|website-deploy|\/dispatches/u);
+ assert.match(deploy,/needs: \[version, compile\]/u);
+ assert.match(deploy,/environment: production/u);
+ assert.match(deploy,/PAGES_DEPLOY: .*secrets\.PAGES_DEPLOY/u);
+ assert.match(deploy,/actions\/download-artifact[\s\S]+path: .*env\.PRODUCT_WORK/u);
+ assert.match(release,/needs: \[version, deploy\]/u);
+ assert.match(release,/actions\/download-artifact[\s\S]+创建正式Tag和Release并逐件回读/u);
+ assert.match(cleanup,/needs: \[version, compile, deploy, release\]/u);
+ assert.match(cleanup,/needs\.deploy\.result == 'success' && needs\.release\.result == 'success'/u);
+ assert.match(cleanup,/event=\$GITHUB_EVENT_NAME/u);
 });
 test('准确名称和版本边界',()=>{
  assert.match(displayName(platform,'1.2.3'),/·v1\.2\.3$/u);
@@ -560,7 +567,7 @@ test('官网工作流独立派发、观察和清理',()=>{
  }
 });
 
-test('排队和部署的失败回执标明版本、源 Run 与阶段',async t=>{
+test('部署的失败回执标明本轮版本、Run 与阶段',async t=>{
  const source=readFileSync(workflowPath,'utf8');
  const script=name=>{
   const after=source.split('      - name: '+name+'\n')[1].split('        run: |\n')[1];
@@ -570,11 +577,9 @@ test('排队和部署的失败回执标明版本、源 Run 与阶段',async t=>{
  mkdirSync(base,{recursive:true});const work=mkdtempSync(join(base,'deploy-summary-'));
  t.after(()=>rmSync(work,{recursive:true,force:true}));
  const summary=join(work,'summary'),outputs=join(work,'outputs');
- const env={GITHUB_STEP_SUMMARY:summary,GITHUB_OUTPUT:outputs,BUILD_VERSION:'1.0.21',BUILD_RUN:'42',
+ const env={GITHUB_STEP_SUMMARY:summary,GITHUB_OUTPUT:outputs,
   PRODUCT_VERSION:'1.0.21',GITHUB_RUN_ID:'42',GITHUB_RUN_ATTEMPT:'1',GITHUB_REPOSITORY:repository};
  const check=(command,extra={})=>run('/bin/bash',['-c',command],{env:{...env,...extra}});
- await assert.rejects(check('gh(){ cat >/dev/null; return 1; }\n'+script('交付成功构建的部署事件')),/执行失败/u);
- assert.match(readFileSync(summary,'utf8'),/官网部署事件未送达[\s\S]*1\.0\.21[\s\S]*42/u);
  for(const [status,stage] of [[1,'部署失败'],[2,'生产回读未通过']]){
   await assert.rejects(check('node(){ return '+status+'; }\n'+script('部署官网并回读生产版本')),/执行失败/u);
   assert.equal(readFileSync(outputs,'utf8').trim().split('\n').at(-1),'stage='+stage);
@@ -582,13 +587,13 @@ test('排队和部署的失败回执标明版本、源 Run 与阶段',async t=>{
   assert.ok(readFileSync(summary,'utf8').includes('## 官网'+stage));
  }
  await check(script('记录部署失败回执'),{DEPLOY_STAGE:'部署准备失败'});
- assert.match(readFileSync(summary,'utf8'),/官网部署准备失败[\s\S]*源 Run：42/u);
+ assert.match(readFileSync(summary,'utf8'),/官网部署准备失败[\s\S]*版本：1\.0\.21[\s\S]*Run：42/u);
 });
 
-test('Web 构建和部署分别保留最近成功与失败',async t=>{
+test('Web 完整流程保留最近成功与失败',async t=>{
  const source=readFileSync(workflowPath,'utf8');
- const script=source.split('        run: &retainRuns |\n')[1].split('\n\n  # 排队')[0]
-  .split('\n').map(line=>line.slice(10)).join('\n');
+ const step=source.split('      - name: 保留本平台成功失败记录\n')[1];
+ const script=step.split('        run: |\n')[1].trimEnd().split('\n').map(line=>line.slice(10)).join('\n');
  const parent=join(root,'target/test');
  mkdirSync(parent,{recursive:true});
  const work=mkdtempSync(join(parent,'records-'));
@@ -612,15 +617,15 @@ gh() {
   {id:5,run_number:5,status:'in_progress',conclusion:null},
   {id:6,run_number:6,status:'queued',conclusion:null}
  ];
- const verify=async(event,result,removed)=>{
+ const verify=async(result,removed)=>{
   const output=await run('/bin/bash',['-c',shell+script],{capture:true,env:{
-   GITHUB_EVENT_NAME:event,GITHUB_REPOSITORY:repository,GITHUB_WORKFLOW_REF:repository+'/.github/workflows/'+workflowName+'@refs/heads/main',
+   GITHUB_EVENT_NAME:'workflow_dispatch',GITHUB_REPOSITORY:repository,GITHUB_WORKFLOW_REF:repository+'/.github/workflows/'+workflowName+'@refs/heads/main',
    GITHUB_RUN_ID:'5',RUNNER_TEMP:work,RESULT:result,RUNS:JSON.stringify([{workflow_runs:rows}])
   }});
   assert.deepEqual(output.split('\n'),removed);
  };
- await verify('workflow_dispatch','success',['2','1','3']);
- await verify('repository_dispatch','failure',['2','4','1']);
+ await verify('success',['2','1','3']);
+ await verify('failure',['2','4','1']);
 });
 
 test('派发和版本作业共用成功产物版本并精确递增补丁号',async()=>{
@@ -686,7 +691,7 @@ test('宪法自动化复用锁定工具并补齐冷缓存',async t=>{
 // 执行工作流原脚本与真实归档入口；gh只模拟本轮远端回执，所有文件归产品target现场。 / Execute the original workflow script and actual archive entry point; gh mocks only current-run remote receipts, and all files belong to the product target workspace.
 test('ASCII正式附件与中文标签逐件回读，附件损坏和SHA错配均失败并撤回本轮候选',async t=>{
  const workflow=readFileSync(workflowPath,'utf8');
- const block=workflow.split('      - name: 创建正式Tag和Release并逐件回读\n')[1].split('      - name: 保存官方缓存\n')[0];
+ const block=workflow.split('      - name: 创建正式Tag和Release并逐件回读\n')[1].split('      - name: 清理本轮现场\n')[0];
  const script=block.slice(block.indexOf('        run: |\n')+'        run: |\n'.length).split('\n').map(line=>line.startsWith('          ')?line.slice(10):line).join('\n');
  for(const mode of ['success','missing','corrupt','target','tag']){
   const parent=join(root,'target/test');mkdirSync(parent,{recursive:true});const work=mkdtempSync(join(parent,'release-readback-'));t.after(()=>rmSync(work,{recursive:true,force:true}));

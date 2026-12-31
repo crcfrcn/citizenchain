@@ -109,20 +109,28 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
   const invalid=fixture({manifestFields:{unknown:true}});
   assert.throws(()=>inspectPackage(invalid.body.get(names[0]),invalid.body.get(names[1]),invalid.body.get(names[2]),'1.0.0',invalid.run.head_sha),/清单身份无效/u);
  });
- test('正式构建上传前不读取线上版本，上传后验收本轮版本',async()=>{
+ test('同一 Run 的候选包通过验真后上传，上传后验收本轮版本',async t=>{
   const source=fixture(),proof=await preparePublication({request:source.request});
-  let calls=0,verified=0,waits=0;
+  const base=join(root,'target/test');await mkdir(base,{recursive:true});
+  const candidate=await realpath(await mkdtemp(join(base,'candidate-')));
+  t.after(()=>rm(candidate,{recursive:true,force:true}));
+  const artifact=join(candidate,'artifact');await mkdir(artifact);
+  const provenance={schema:1,product_id:'citizenweb',platform:'web',version:proof.version,source_sha:proof.source_sha,
+   run_id:source.run.id,run_attempt:source.run.run_attempt};
+  await writeFile(join(candidate,'proof.json'),JSON.stringify(provenance));
+  for(const name of names)await writeFile(join(artifact,name),source.body.get(name));
+  let calls=0,verified=0;
   const credentials={account:'a'.repeat(32),token:'synthetic-deployment-credential'};
   const deploy=async request=>{
    assert.equal(verified,calls);
    calls++;
    assert.equal(request.release_tag,proof.tag);
    assert.equal(request.archive_sha256,proof.assets[0].sha256);
+   assert.equal(request.run_id,String(source.run.id));
    return {product_id:'citizenweb',platform:'web',release_tag:proof.tag,source_sha:proof.source_sha,project:'citizenweb',deployed:true};
   };
-  const options={build:{id:42,attempt:1,version:proof.version},runID:'123456789',credentials,
-   request:source.request,deploy,pause:async()=>{waits++;source.run.status='completed';},
-   cloudRequest:async()=>assert.fail('发布入口不读取 Pages 历史部署'),
+  const options={candidate,runID:source.run.id,attempt:1,version:proof.version,sourceSHA:proof.source_sha,credentials,deploy,
+   cloudRequest:async()=>assert.fail('上传入口自行核对 Pages 目标和回执'),
    productionRequest:async url=>{
     assert.equal(url,'https://www.crcfrcn.com/citizenweb-release.json');
     assert.equal(calls,verified+1);
@@ -130,24 +138,20 @@ else{const data=JSON.parse(readFileSync(join(root,'responses.json'))),url=new UR
     return Response.json({product_id:'citizenweb',delivery_channel:'web',software_version:proof.version,git_commit_sha:proof.source_sha});
    }
   };
-  source.run.status='in_progress';
   assert.equal((await publishPages(options)).deployed,true);
-  assert.deepEqual([calls,verified,waits],[1,1,1]);
-
-  await assert.rejects(publishPages({...options,build:{...options.build,attempt:2}}),/身份无效/u);
-  await assert.rejects(publishPages({...options,build:{...options.build,version:'1.0.99'}}),/版本.*不一致/u);
-  const newer={...source.run,id:43,run_number:2};source.run.run_number=1;
-  await assert.rejects(publishPages({...options,request:path=>path.startsWith('actions/workflows/')
-   ?{workflow_runs:[newer,source.run]}:source.request(path)}),/更新的成功自动化/u);
-  source.run.conclusion='failure';
-  await assert.rejects(publishPages(options),/未成功/u);
   assert.deepEqual([calls,verified],[1,1]);
-  source.run.conclusion='success';
+  await assert.rejects(publishPages({...options,runID:43}),/本轮构建不一致/u);
+  await assert.rejects(publishPages({...options,attempt:2}),/本轮构建不一致/u);
+  await assert.rejects(publishPages({...options,version:'1.0.99'}),/本轮构建不一致/u);
+  await assert.rejects(publishPages({...options,sourceSHA:'b'.repeat(40)}),/本轮构建不一致/u);
+  await writeFile(join(artifact,names[1]),'{}');
+  await assert.rejects(publishPages(options),/资产与归档内清单不一致/u);
+  await writeFile(join(artifact,names[1]),source.body.get(names[1]));
+  assert.deepEqual([calls,verified],[1,1]);
 
-  assert.equal((await publishPages(options)).deployed,true);
-  assert.deepEqual([calls,verified],[2,2]);
   await assert.rejects(publishPages({...options,verify:async()=>{throw Error('线上标记仍是旧版');}}),
    error=>error.constructor.name==='ProductionReadbackError'&&/旧版/u.test(error.message));
+  assert.deepEqual([calls,verified],[2,1]);
  });
 
  test('公开生产标记须同时匹配正式版本和提交',async()=>{
