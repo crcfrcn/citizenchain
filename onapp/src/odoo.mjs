@@ -1,7 +1,7 @@
 // 装配原锁 Odoo 运行件和公民链提供的简中导入文件。
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { isAbsolute, join, resolve, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderOdooPo } from '../../crates/language/src/prepare.mjs';
 
@@ -18,14 +18,20 @@ export function prepareOdooRuntime(output, inputs, platform) {
   if (!packages || typeof packages !== 'object') {
     throw new Error('Odoo 缺少该平台的锁定 Python 依赖：' + platform);
   }
-  const destination = resolve(output);
-  if (!destination.startsWith(join(root, 'target') + sep)) {
-    throw new Error('Odoo 运行件只能写入产品构建现场');
+  const requested = resolve(output);
+  const parent = realpathSync(dirname(requested));
+  const destination = join(parent, basename(requested));
+  if (!isAbsolute(output) || destination === root
+      || (destination.startsWith(root + sep) && !destination.startsWith(join(root, 'target') + sep))) {
+    throw new Error('Odoo 运行件只能写入构建或隔离验收现场');
   }
   const input = realpathSync(inputs);
+  if (destination === input || destination.startsWith(input + sep) || input.startsWith(destination + sep)) {
+    throw new Error('Odoo 输入和输出必须各自独立');
+  }
   const env = { ...process.env, PYTHONHOME: '', PYTHONPATH: '', PIP_CONFIG_FILE: process.platform === 'win32' ? 'NUL' : '/dev/null' };
   const run = (command, args) => execFileSync(command, args, { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'pipe'] });
-  mkdirSync(destination, { recursive: true });
+  mkdirSync(destination);
   const stage = mkdtempSync(join(destination, 'prepare-'));
   try {
     for (const name of ['odoo', 'hotel']) {
@@ -45,6 +51,9 @@ export function prepareOdooRuntime(output, inputs, platform) {
     const pythonSource = join(input, 'python');
     cpSync(pythonSource, join(destination, 'python'), { recursive: true, verbatimSymlinks: true, force: false, errorOnExist: true });
     const python = odooPython(destination, platform);
+    if (!realpathSync(python).startsWith(join(destination, 'python') + sep)) {
+      throw new Error('Odoo Python 必须随包提供');
+    }
     if (run(python, ['-I', '-c', 'import platform, ssl; print(platform.python_version())']).trim() !== lock.python.version) {
       throw new Error('Odoo Python 版本与原锁不符，要求 ' + lock.python.version);
     }

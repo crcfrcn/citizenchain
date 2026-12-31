@@ -65,7 +65,7 @@ const tuyuLoginPages = {
   tuyutour: !__ONAPP_BUILD_MODULE__ || __ONAPP_BUILD_MODULE__ === 'tuyutour' ? lazy(() => import('../../tuyutour/frontend/login')) : undefined,
 };
 
-type Boot = { moduleId: string; name: string; signed: boolean; workbench: string; tuyuwork: TuyuWorkLabels; links: [string,string][] };
+type Boot = { moduleId: string; name: string; signed: boolean; workbench: string; tuyuwork: TuyuWorkLabels };
 type Choice = { code: string; label: string };
 type Kind = Choice & { branch: boolean; chooseProfit: boolean };
 
@@ -130,7 +130,6 @@ function Screen() {
     {boot && !signingUp && !managingTuyuWork && !workspace && <Suspense fallback={null}>
       <MerchantLoginPage title={tuyuLogin ? `${boot.name}管理系统` : boot.name} actions={!tuyuLogin && <>
         {boot.signed && <a href={boot.workbench}>进入工作台</a>}
-        {boot.signed && boot.links.map(([label,path]) => <a key={path} href={path}>{label}</a>)}
         <a href="/register">注册</a>
         <a href="/tuyuwork">途遇工作端</a>
       </>}>

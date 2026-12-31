@@ -6,9 +6,8 @@ import {pathToFileURL} from 'node:url'; import {basename, delimiter, dirname, jo
 import {odooLock, odooPython, prepareOdooRuntime} from '../onapp/src/odoo.mjs';
 import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease,moduleVersionParts,moduleBuildVersion} from './config.mjs';
 
-const applicationModules = ['personal', 'private', 'offbank', 'tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
-
-const tuyuModules = applicationModules.slice(3);
+const tuyuModules = ['tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
+const applicationModules = ['personal', 'private', 'offbank', ...tuyuModules];
 
 export function requireDesktopApplications(platform, catalog) {
   const installed = new Set(catalog.map(module => module.id));
@@ -41,7 +40,7 @@ export function packageDarwinMain(artifact, root, run) {
   }
 }
 
-export function relocateDarwinLibraries({resources, pgOut, root, run, copy, initialFiles, appResources, catalog = []}) {
+export function relocateDarwinLibraries({resources, pgOut, root, run, copy, initialFiles, appResources}) {
   // 资源包包含网页和静态资源；先读文件头，再让系统工具认定候选可执行件。
   const signatures = new Set([0xfeedface, 0xfeedfacf, 0xcefaedfe, 0xcffaedfe, 0xcafebabe, 0xbebafeca, 0xcafebabf, 0xbfbafeca]);
   const header = Buffer.alloc(4);
@@ -247,7 +246,7 @@ const copy = (from, to) => {
   cpSync(from, to, {recursive: true, dereference: true});
 };
 const executableName = name => name + (platform === 'windows' ? '.exe' : '');
-function emitModule(source, executable, catalog = []) {
+function emitModule(source, executable) {
   const app = join(output, platform === 'macos' ? `${selected}.app` : selected);
   const contents = join(app, 'Contents');
   const binary = join(contents, platform === 'macos' ? 'MacOS' : 'bin', executableName(executable));
@@ -261,7 +260,7 @@ function emitModule(source, executable, catalog = []) {
   }) + '\n');
   if (platform === 'macos') {
     relocateDarwinLibraries({resources: contents, pgOut: join(contents, 'Frameworks'),
-      root, run, copy, appResources: assets, catalog});
+      root, run, copy, appResources: assets});
     const info = join(contents, 'Info.plist');
     run('/usr/bin/plutil', ['-create', 'xml1', info]);
     for (const [key, value] of Object.entries({
@@ -360,7 +359,7 @@ if (selected) {
   ok(catalog.length === 1 && catalog[0].id === selected, '选定模块运行件未产出');
   // 可执行文件由交付目录装配，资源目录只保留模块自己的资源。
   rmSync(join(appResources, executableName('onapp')));
-  emitModule(appResources, 'onapp', catalog);
+  emitModule(appResources, 'onapp');
 } else {
 writeFileSync(join(resources, 'modules.json'), JSON.stringify({bundleId: randomUUID().replaceAll('-', ''), modules: moduleIds.map(id => {
   const {manifest, ...info} = moduleRelease(id);
@@ -390,7 +389,7 @@ if (os === 'macos') {
   for (const [key, value] of Object.entries({CFBundleIdentifier: applicationIdentifier(platform)+'.installer', CFBundleExecutable: 'citizenchain-install', CFBundlePackageType: 'APPL', CFBundleVersion: version, CFBundleShortVersionString: version, CFBundleIconFile: iconFile})) run('/usr/bin/plutil', ['-insert', key, '-string', value, info]);
   const settings = join(work, 'InstallerSigning.swift'); writeFileSync(settings, 'enum InstallerSigning { static let identifier = '+JSON.stringify(applicationIdentifier(platform))+'; static let team = "MHYMVRN6FC"; static let version = ' + JSON.stringify(version) + ' }\n');
   run('/usr/bin/xcrun', ['swiftc', '-O', 'node/desktop/installer/macos.swift', settings, '-o', helper]);
-  relocateDarwinLibraries({resources, pgOut, root, run, copy, appResources, catalog});
+  relocateDarwinLibraries({resources, pgOut, root, run, copy, appResources});
   if (!local) for (const file of [...readdirSync(resources, {recursive: true, withFileTypes: true}).filter(e => e.isFile() && run('/usr/bin/file', ['-b', join(e.parentPath,e.name)], root, 'pipe').startsWith('Mach-O')).map(e=>join(e.parentPath,e.name)), dirname(bundle)]) run('/usr/bin/codesign', ['--force', '--timestamp', '--options', 'runtime', '--sign', env.APPLE_SIGNING_IDENTITY, file]);
 }
 if (os === 'linux') {

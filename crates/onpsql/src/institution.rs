@@ -834,8 +834,6 @@ impl Store {
         })
     }
 
-    /// 当前只有餐饮店铺提供匿名操作回执。
-
 }
 
 pub fn institution_cid(value: &str) -> Result<String, String> {

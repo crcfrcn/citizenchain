@@ -160,9 +160,6 @@ pub(crate) trait Backend: Send + Sync {
         false
     }
     fn workbench(&self) -> &'static str;
-    fn links(&self) -> &[(&'static str, &'static str)] {
-        &[]
-    }
     fn application_api(&self, _request: Request) -> Operation<'_, Response> {
         Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "应用接口不存在")) })
     }
@@ -225,18 +222,18 @@ fn tuyu_application(id: &str) -> Option<onpsql::institution::Application> {
     }
 }
 
-fn module_backend(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
+fn module_backend(config: &Config, _store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
     match config.module.id.as_str() {
         #[cfg(feature = "offbank")]
         onapp_offbank::ID => {
             if config.module.url!=onapp_offbank::ORIGIN {return Err("清算行管理域名错误".into());}
             let cid=std::env::var("ONAPP_OFFBANK_CID").map_err(|_|"未交付本机清算行")?;
-            Ok(Arc::new(onapp_offbank::Workspace::new(store.clone(),cid)?))
+            Ok(Arc::new(onapp_offbank::Workspace::new(_store.clone(),cid)?))
         }
         #[cfg(feature = "private")]
-        onapp_private::ID => Workspace::new(config, store, nodeon::ApplicationAudience::Private),
+        onapp_private::ID => Workspace::new(config, _store, nodeon::ApplicationAudience::Private),
         #[cfg(feature = "personal")]
-        crate::personal::ID => Workspace::new(config, store, nodeon::ApplicationAudience::Personal),
+        crate::personal::ID => Workspace::new(config, _store, nodeon::ApplicationAudience::Personal),
         _ => Err("该应用没有安装可启动的宿主".into()),
     }
 }
@@ -560,7 +557,7 @@ impl Odoo {
     fn start(runtime: &OdooRuntime, cid: &str) -> Result<Self, &'static str> {
         let database = runtime.application.database(cid)
             .map_err(|_| "途遇机构 CID 无效")?;
-        // 使用独立的 Odoo 站点配置，酒店登录不会打开既有 Kamra 站点目录。
+        // 使用机构自己的 Odoo 站点配置。
         let data = runtime.data.join(cid);
         let directory = private::Directory::open(&data, false)
             .map_err(|_| "机构 Odoo 站点未准备")?;
@@ -718,7 +715,8 @@ fn command(runtime: &OdooRuntime) -> Result<Command, &'static str> {
         runtime.resources.join("odoo"),
     ]).map_err(|_| "Odoo 运行件路径无效")?;
     let mut command = Command::new(runtime.python());
-    command.arg("-B").env_remove("PYTHONHOME").env("PYTHONPATH", paths).env("PYTHONNOUSERSITE", "1")
+    command.arg("-B").env_remove("PYTHONHOME").env_remove("PGDATABASE")
+        .env("PYTHONPATH", paths).env("PYTHONNOUSERSITE", "1")
         .stdin(Stdio::null()).stderr(Stdio::null());
     Ok(command)
 }
@@ -890,9 +888,9 @@ application_module_tests!(offbank);
 mod offbank_adapter {
     use axum::{extract::Request, http::StatusCode, response::Response};
     use serde_json::Value;
-    use std::{future::Future, pin::Pin, sync::Arc};
-    use super::{Backend, Employee, Operation, WORKSPACE};
-    use crate::web::{Http, fail};
+    use std::{future::Future, pin::Pin};
+    use super::{Backend, Operation, WORKSPACE};
+    use crate::web::fail;
 
     impl Backend for onapp_offbank::Workspace {
         fn isolated_workspace(&self) -> bool { true }

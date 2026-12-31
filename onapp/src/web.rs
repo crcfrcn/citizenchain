@@ -374,7 +374,7 @@ async fn boot(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_jso
         .is_some();
     Ok(Json(
         json!({"moduleId":scope.module_id,"name":app.config.module.name,"signed":signed,
-            "workbench":app.module.workbench(),"tuyuwork":app.module.tuyuwork_labels(),"links":app.module.links()}),
+            "workbench":app.module.workbench(),"tuyuwork":app.module.tuyuwork_labels()}),
     ))
 }
 
