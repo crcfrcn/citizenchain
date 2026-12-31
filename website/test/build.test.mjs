@@ -6,9 +6,7 @@ import {createHash} from 'node:crypto';
 import {stripTypeScriptTypes} from 'node:module';
 import {mkdtempSync,mkdirSync,cpSync,readFileSync,rmSync,existsSync,readdirSync,writeFileSync,chmodSync} from 'node:fs';
 import {join,dirname} from 'node:path';
-import {root,whitepaperRoot,displayName,run} from '../scripts/build.mjs';
-import {constitutionFiles,constitutionTools,describeAction,initialVersion,nextVersion,repository,workflow as workflowName} from '../scripts/config.mjs';
-import {platforms} from '../scripts/build.mjs';
+import {root,whitepaperRoot,displayName,run,platforms,constitutionFiles,constitutionTools,initialVersion,repository,workflow as workflowName} from '../build.mjs';
 
 const workflowPath=process.env.WEBSITE_WORKFLOW||join(root,'../.github/workflows',workflowName);
 const platform=Object.keys(platforms)[0];
@@ -272,7 +270,8 @@ if(process.env.PAGES_BUNDLE)test('宪法 Worker 在 Wrangler 装配的 Pages 包
  assert.equal((await request(url,'POST')).status,405);
  assert.equal(await (await request('https://www.crcfrcn.com/constitution')).text(),index);
 });
-test('官网部署凭据只由生产环境交付',()=>{
+test('官网部署凭据只由生产环境交付',async()=>{
+ const {describeAction}=await import('../scripts/config.mjs');
  const source=readFileSync(join(root,'scripts/config.mjs'),'utf8');
  assert.doesNotMatch(source,/COLDSIGN_PUBLICKEY|CLOUDFLARE_ACCOUNT|PAGES_DEPLOY/u);
  assert.throws(()=>describeAction({flow:'publish',platform:'web'}),/未声明/u);
@@ -304,7 +303,7 @@ test('真实子进程非零退出和取消均失败',async()=>{
 });
 // 钱包装配和官网内容回归均使用所属产品临时现场，不访问真实凭据或GitHub。 / Wallet assembly and website-content regression checks use the owning product's temporary workspace without actual credentials or GitHub access.
 if(platform!=='web'){
- const {materializeInputs}=await import('../scripts/build.mjs'),{generatePlatformIcons}=await import('../icons/generate.mjs');
+ const {materializeInputs}=await import('../build.mjs'),{generatePlatformIcons}=await import('../icons/generate.mjs');
  test('普通平台工程、原锁及官方图标完整交付',t=>{
   const parent=join(root,'target/test');mkdirSync(parent,{recursive:true});const work=mkdtempSync(join(parent,'layout-')),project=join(work,'source-view');mkdirSync(project);t.after(()=>rmSync(work,{recursive:true,force:true}));
   for(const name of ['ios','android','icons','Podfile.lock'])cpSync(join(root,name),join(project,name),{recursive:true});materializeInputs(root,project);
@@ -314,7 +313,7 @@ if(platform!=='web'){
   assert.throws(()=>generatePlatformIcons(root,'ios'),/target/u);
  });
 }else{
- const {whitepaperContent,httpsOptions}=await import('../scripts/build.mjs');
+ const {whitepaperContent,httpsOptions}=await import('../build.mjs');
  test('白皮书正文和内嵌图片交付保持',()=>{
   const names=[],result=JSON.parse(whitepaperContent('# 原文\n![图](./assets/icons/one.png)',name=>{names.push(name);return Buffer.from('synthetic');}));assert.deepEqual(names,['one.png']);assert.equal(result.markdown,'# 原文\n![图](data:image/png;base64,c3ludGhldGlj)');
   assert.equal(JSON.parse(whitepaperContent('纯正文',()=>{throw Error('不应读取图片');})).markdown,'纯正文');
@@ -525,7 +524,7 @@ if(platform!=='web'){
 
 // 代码职责边界：编译不调用发布入口，发布执行文件不生成归档或测试夹具。 / Code-responsibility boundaries: compilation never calls publication, and publication executables generate neither archives nor test fixtures.
 test('构建与发布执行职责分离',()=>{
- const build=readFileSync(join(root,'scripts/build.mjs'),'utf8'),publish=readFileSync(join(root,'scripts/publish.mjs'),'utf8');
+ const build=readFileSync(join(root,'build.mjs'),'utf8'),publish=readFileSync(join(root,'scripts/publish.mjs'),'utf8');
  assert.doesNotMatch(build,/publish\.mjs/u);
  assert.doesNotMatch(publish,/node:test|function\s+(?:fixture|buildProduct|packageProduct)\b|['"]-czf['"]/u);
  assert.doesNotMatch(publish,/from\s*['"]\.\/build\.mjs['"]/u);
@@ -559,13 +558,17 @@ test('真实同组后代完成后才返回工具成功',async t=>{
 
 // 客户端只派发，工作流自己执行GitHub删除，不向控制台索取清理权限。 / The client only dispatches; workflows perform GitHub deletion themselves without requesting console cleanup permissions.
 
-test('官网工作流独立派发、观察和清理',()=>{
+test('官网工作流独立派发和观察',async()=>{
+ const {describeAction}=await import('../scripts/config.mjs');
  for(const platform of Object.keys(platforms)){
   assert.deepEqual(describeAction({flow:'release',platform,runID:42}),{repository,workflow:workflowName,ref:'main',inputs:{}});
-  const source=readFileSync(workflowPath,'utf8');
-  assert.match(source,/gh run delete/u);
-  assert.match(source,/^run-name: 公民官网·Web·v.*inputs\.version/mu);
  }
+});
+
+test('官网工作流命名与清理入口保持独立',()=>{
+ const source=readFileSync(workflowPath,'utf8');
+ assert.match(source,/gh run delete/u);
+ assert.match(source,/^run-name: 公民官网·Web·v.*inputs\.version/mu);
 });
 
 test('部署的失败回执标明本轮版本、Run 与阶段',async t=>{
@@ -631,6 +634,7 @@ gh() {
 });
 
 test('派发和版本作业共用成功产物版本并精确递增补丁号',async()=>{
+ const {nextVersion}=await import('../scripts/config.mjs');
  const workflow=readFileSync(workflowPath,'utf8');
  const job=workflow.split('jobs:\n  version:\n')[1].split('\n  compile:')[0];
  assert.match(job,/nextVersion\(/u);
@@ -706,7 +710,7 @@ test('ASCII正式附件与中文标签逐件回读，附件损坏和SHA错配均
   }
   const env={PRODUCT_WORK:work,PRODUCT_VERSION:'1.0.12',GITHUB_REPOSITORY:repository,GITHUB_SHA:'a'.repeat(40),GITHUB_RUN_ID:'42',GITHUB_RUN_ATTEMPT:'1',MOCK_MODE:mode};
   // 子进程走真实CLI；Node测试上下文不应阻止该合成归档入口执行。 / Child processes use the actual CLI; Node test context must not prevent this synthetic archive entry point from executing.
-  await run(process.execPath,[join(root,'scripts/build.mjs'),'package','web'],{env:{...env,NODE_TEST_CONTEXT:''},capture:true});
+  await run(process.execPath,[join(root,'build.mjs'),'package','web'],{env:{...env,NODE_TEST_CONTEXT:''},capture:true});
   assert.deepEqual(readdirSync(join(work,'artifact')).sort(),['citizenweb-web-v1.0.12.json','citizenweb-web-v1.0.12.sha256','citizenweb-web-v1.0.12.tgz']);
   const state=join(work,'state.json');writeFileSync(state,JSON.stringify({tag:false,deleted:false}));
   writeFileSync(join(work,'gh'),'#!'+process.execPath+'\n'+String.raw`

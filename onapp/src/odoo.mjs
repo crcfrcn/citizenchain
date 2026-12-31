@@ -1,6 +1,6 @@
 // 装配原锁 Odoo 运行件和公民链提供的简中导入文件。
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderOdooPo } from '../../crates/language/src/prepare.mjs';
@@ -12,45 +12,73 @@ export function odooPython(resources, platform) {
   return platform === 'windows' ? join(resources, 'python/python.exe') : join(resources, 'python/bin/python3');
 }
 
-export function prepareOdooInput(input, work, platform, env) {
+export function prepareOdoo(input, work, platform, env) {
   const lock = JSON.parse(odooLock);
   const pins = lock.python[platform];
   if (!pins) throw new Error('Odoo 缺少该平台的锁定 Python 依赖：' + platform);
-  if (['odoo', 'hotel', 'python', 'wheels'].every(name => existsSync(join(input, name)))) return realpathSync(input);
+  const stage = mkdtempSync(join(work, 'odoo-'));
+  process.once('exit', () => rmSync(stage, {recursive: true, force: true}));
+  const runtime = join(stage, 'odoo');
+  if (['odoo', 'hotel', 'python', 'wheels'].every(name => existsSync(join(input, name)))) {
+    return prepareOdooRuntime(runtime, input, platform);
+  }
   if (env.CITIZENCHAIN_ODOO_DOWNLOAD !== '1') {
     throw new Error('缺少原锁 Odoo 输入目录中的源码、CPython 或 wheel：' + input);
   }
-  const stage = mkdtempSync(join(work, 'odoo-input-'));
-  process.once('exit', () => rmSync(stage, {recursive: true, force: true}));
+
+  const sources = join(stage, 'input');
+  mkdirSync(sources);
   const childEnv = { ...env, HOME: stage, GIT_TERMINAL_PROMPT: '0', PYTHONHOME: '', PYTHONPATH: '' };
-  const run = (tool, args, cwd = stage) => execFileSync(tool, args, { cwd, env: childEnv, stdio: 'inherit' });
-  const git = '/usr/bin/git';
+  const run = (tool, args, cwd = stage, extra = {}) =>
+    execFileSync(tool, args, { cwd, env: { ...childEnv, ...extra }, stdio: 'inherit' });
   for (const name of ['odoo', 'hotel']) {
-    const path = join(stage, name);
-    run(git, ['init', '-q', path]);
-    run(git, ['-C', path, 'remote', 'add', 'origin', lock[name].repository]);
-    run(git, ['-C', path, '-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always',
+    const path = join(sources, name);
+    run('/usr/bin/git', ['init', '-q', path]);
+    run('/usr/bin/git', ['-C', path, 'remote', 'add', 'origin', lock[name].repository]);
+    run('/usr/bin/git', ['-C', path, '-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always',
       'fetch', '--no-tags', '--depth=1', 'origin', lock[name].commit]);
   }
+
   const archive = join(stage, 'python.tar.xz');
-  run('curl', ['--fail', '--silent', '--show-error', '--location', '--proto', '=https',
-    '--proto-redir', '=https', '--retry', '2', '--output', archive, lock.python.source]);
   const source = join(stage, 'source');
   mkdirSync(source);
+  run('curl', ['--fail', '--silent', '--show-error', '--location', '--proto', '=https',
+    '--proto-redir', '=https', '--retry', '2', '--output', archive, lock.python.source]);
   run('tar', ['-xf', archive, '--strip-components=1', '-C', source]);
-  const configure = ['--prefix=' + join(stage, 'python'), '--with-ensurepip=install'];
-  if (env.OPENSSL_DIR && existsSync(env.OPENSSL_DIR)) configure.push('--with-openssl=' + env.OPENSSL_DIR);
-  run('./configure', configure, source);
-  run('make', ['-j4'], source);
-  run('make', ['install'], source);
+
+  // 只把静态库交给链接器，产物不会记录构建机上的动态库路径。
+  const postgres = env.CITIZENCHAIN_PG_DIST ?? join(env.CITIZENCHAIN_TATAKU, 'libraries/postgresql-19.0');
+  const openssl = env.OPENSSL_DIR ?? join(env.CITIZENCHAIN_TATAKU, 'libraries/openssl');
+  const prefix = name => execFileSync('pkg-config', ['--variable=prefix', name], {env: childEnv, encoding: 'utf8'}).trim();
+  const mpdec = prefix('libmpdec');
+  const lzma = prefix('liblzma');
+  const native = join(stage, 'native');
+  const libraries = join(native, 'lib');
+  mkdirSync(libraries, {recursive: true});
+  symlinkSync(realpathSync(join(openssl, 'include')), join(native, 'include'));
+  for (const name of ['libssl.a', 'libcrypto.a']) {
+    symlinkSync(realpathSync(join(openssl, 'lib', name)), join(libraries, name));
+  }
+  run('/usr/bin/libtool', ['-static', '-o', join(libraries, 'libpq.a'),
+    ...['libpq.a', 'libpgcommon_shlib.a', 'libpgport_shlib.a'].map(name => realpathSync(join(postgres, 'lib', name)))]);
+  const pythonEnv = {
+    LIBMPDEC_CFLAGS: '-I' + join(mpdec, 'include'), LIBMPDEC_LIBS: realpathSync(join(mpdec, 'lib/libmpdec.a')),
+    LIBLZMA_CFLAGS: '-I' + join(lzma, 'include'), LIBLZMA_LIBS: realpathSync(join(lzma, 'lib/liblzma.a')),
+  };
+  run('./configure', ['--prefix=' + join(sources, 'python'), '--with-ensurepip=install',
+    '--with-openssl=' + native, '--with-openssl-rpath=no', '--with-system-libmpdec'], source, pythonEnv);
+  run('make', ['-j4'], source, pythonEnv);
+  run('make', ['install'], source, pythonEnv);
+
   const requirements = join(stage, 'requirements.txt');
   writeFileSync(requirements, Object.entries(pins).map(([name, version]) => name + '==' + version).join('\n') + '\n');
-  run(odooPython(stage, platform), ['-I', '-m', 'pip', '--isolated', '--no-cache-dir', '--disable-pip-version-check',
-    'wheel', '--index-url', 'https://pypi.org/simple', '--no-deps', '-r', requirements, '-w', join(stage, 'wheels')]);
-  rmSync(source, { recursive: true });
-  rmSync(archive);
-  rmSync(requirements);
-  return stage;
+  run(odooPython(sources, platform), ['-I', '-m', 'pip', '--isolated', '--no-cache-dir', '--disable-pip-version-check',
+    'wheel', '--index-url', 'https://pypi.org/simple', '--no-deps', '--no-binary=psycopg2',
+    '-r', requirements, '-w', join(sources, 'wheels')], stage, {
+    PATH: join(postgres, 'bin') + ':' + env.PATH,
+    LDFLAGS: '-Wl,-search_paths_first -L' + libraries + ' ' + (env.LDFLAGS ?? ''),
+  });
+  return prepareOdooRuntime(runtime, sources, platform);
 }
 
 export function prepareOdooRuntime(output, inputs, platform) {
@@ -109,50 +137,9 @@ export function prepareOdooRuntime(output, inputs, platform) {
     cpSync(new URL('serve.py', import.meta.url), join(destination, 'serve.py'));
     const locale = join(destination, 'locale');
     mkdirSync(locale);
-    prepareOdooTranslations(locale, ['hotel']);
+    writeFileSync(join(locale, 'hotel.zh_CN.po'), renderOdooPo({module: 'hotel'}));
+    return destination;
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
-}
-
-export function prepareOdooTranslations(output, modules, addons) {
-  if (!isAbsolute(output) || !modules.length || new Set(modules).size !== modules.length) {
-    throw new Error('Odoo 翻译需要一个独立输出目录和唯一的模块清单');
-  }
-  const destination = realpathSync(output);
-  if (destination === root || (destination.startsWith(root + sep)
-      && !destination.startsWith(join(root, 'target') + sep))) {
-    throw new Error('Odoo 翻译禁止写入公民链源码');
-  }
-
-  const origin = addons && realpathSync(addons);
-  if (origin && (destination === origin || destination.startsWith(origin + sep)
-      || origin.startsWith(destination + sep))) {
-    throw new Error('Odoo 翻译禁止写入原版所在目录');
-  }
-
-  const files = modules.map(module => {
-    const contents = renderOdooPo({ module });
-    const path = origin
-      ? join(destination, module, 'i18n_extra', 'zh_CN.po')
-      : join(destination, `${module}.zh_CN.po`);
-    return { path, contents, module };
-  });
-  for (const { path, contents, module } of files) {
-    if (origin) {
-      const target = join(destination, module);
-      mkdirSync(target);
-      cpSync(join(origin, module), target, { recursive: true, errorOnExist: true });
-      mkdirSync(join(target, 'i18n_extra'), { recursive: true });
-    }
-    writeFileSync(path, contents, { flag: 'wx' });
-  }
-  return files.map(({ path }) => path);
-}
-
-if (import.meta.main) {
-  const args = process.argv.slice(2);
-  const addons = args[0] === '--addons' ? args.splice(0, 2)[1] : undefined;
-  const [output, ...modules] = args;
-  for (const path of prepareOdooTranslations(resolve(output ?? '.'), modules, addons)) console.log(path);
 }

@@ -39,23 +39,18 @@ async function front(dir, action, outDir, module) {
   }
   config.build.rolldownOptions = {output: browserOutput()};
   config.resolve.alias = browserPackages.map(name => ({find: name, replacement: join(host, 'node_modules', name)}));
-  config.server = {fs: {allow: [host, join(root, 'node/frontend/on'),
-    join(root, 'node/frontend/client'), join(root, 'crates/protocol/web')]}};
-
-  const {developmentTLS, qrWasmDefinition, qrNoticePlugin} = await import('../node/frontend/vite.config.ts');
+  const {qrWasmDefinition, qrNoticePlugin} = await import('../node/frontend/vite.config.ts');
   // 宿主直接使用共享格式化模块，生产与开发都须注入所属语言资源。
   Object.assign(config, {publicDir: false, plugins: [qrNoticePlugin()], define: {__LANGUAGE_CATALOG__: JSON.stringify(readBuildNodeCatalog()), __CITIZEN_QR_WASM__: qrWasmDefinition()}});
   if (action === 'build') return vite.build(config);
-  const https = developmentTLS(process.env.ONSTATE_TLS_CERT_FILE, process.env.ONSTATE_TLS_KEY_FILE);
-  if (action === 'dev') { const server = await vite.createServer({...config, server: {...config.server, https}}); await server.listen(); return server.printUrls(); }
-  (await vite.preview({...config, preview: {https}})).printUrls(); }
+}
 const [action, flag, folder] = process.argv.slice(2), selected = flag === '--frontend' ? resolve(folder) : undefined;
 const nativeModule = flag === '--module' && action === 'native' ? folder : undefined;
 if (flag && !selected && !['onstate','registry','legislation','judicial','citizenpay','courtyard','nrc','prc','prb'].includes(nativeModule)) {
   throw Error('无效链上中国模块编译命令');
 }
 const work = resolve(process.env.CITIZENCHAIN_WORK_DIR || join(root, 'target/build/onstate')), cargoTarget = join(work, 'cargo-target'), dist = join(work, 'onstate-frontend/dist');
-if (!['native', 'build', 'typecheck', 'dev', 'preview'].includes(action) || selected && !selected.startsWith(join(root, 'onstate') + sep)) throw Error('无效链上中国编译命令');
+if (!['native', 'build', 'typecheck'].includes(action) || selected && !selected.startsWith(join(root, 'onstate') + sep)) throw Error('无效链上中国编译命令');
 if (selected && (action !== 'build' || selected === host)) await front(selected, action, dist);
 else {
   const packages = JSON.parse(cargo(['metadata', '--locked', '--no-deps', '--format-version', '1'], process.env, 'pipe')).packages.filter(p => p.metadata?.onstate).map(p => ({dir: resolve(dirname(p.manifest_path), p.metadata.onstate.frontend), name: p.name, bin: p.targets.find(t => t.kind.includes('bin')).name})).filter(p => (!selected || p.dir === selected) && (!nativeModule || p.bin === (nativeModule === 'onstate' ? nativeModule : `onstate-${nativeModule}`)));

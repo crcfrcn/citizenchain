@@ -72,7 +72,7 @@ jobs:
       - name: 读取宪法工具声明
         id: constitution
         run: |
-          node --input-type=module -e "import {constitutionTools} from './scripts/config.mjs'; for (const [name, version] of Object.entries(constitutionTools)) console.log(name+'='+version)" >> "$GITHUB_OUTPUT"
+          node --input-type=module -e "import {constitutionTools} from './build.mjs'; for (const [name, version] of Object.entries(constitutionTools)) console.log(name+'='+version)" >> "$GITHUB_OUTPUT"
       - name: 恢复官方缓存
         id: cache
         uses: actions/cache/restore@0400d5f644dc74513175e3cd8d07132dd4860809
@@ -117,10 +117,10 @@ jobs:
             cargo +"$RUST_VERSION" fetch --locked --manifest-path constitution/Cargo.toml
       - name: 真实代码回归与严格分析
         run: |
-          node scripts/build.mjs build "$PLATFORM" --verify
+          node build.mjs build "$PLATFORM" --verify
       - name: 装配并核对正式附件
         run: |
-          node scripts/build.mjs package "$PLATFORM"
+          node build.mjs package "$PLATFORM"
       - name: 公民官网·Web·v${{ needs.version.outputs.version }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:

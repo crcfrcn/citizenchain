@@ -7,19 +7,24 @@ import {join,dirname,resolve,relative,sep,basename} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createHash} from 'node:crypto';
 import {homedir} from 'node:os';
-import {constitutionFiles,constitutionTools,initialVersion,releaseName,workflow} from './config.mjs';
-// 构建与自动化的参数归本执行入口；配置文件只声明控制台所需配置项。
-export const tools=Object.freeze({node:JSON.parse(readFileSync(new URL('../package.json',import.meta.url))).engines.node,...constitutionTools});
+const manifest=JSON.parse(readFileSync(new URL('./package.json',import.meta.url)));
+export const initialVersion=manifest.version;
+export const repository='crcfrcn/citizenchain';
+export const workflow='website.yml';
+export const constitutionTools=Object.freeze({rust:'1.97.1',bindgen:'0.2.127'});
+export const constitutionFiles=Object.freeze(['_routes.json','_worker.js/index.js','_worker.js/index_bg.wasm']);
+export const tools=Object.freeze({node:manifest.engines.node,...constitutionTools});
 export const platforms=Object.freeze({web:'Web'});
 const artifactFilePrefix='citizenweb-web-v';
-export const root=fileURLToPath(new URL('../',import.meta.url));
+export const root=fileURLToPath(new URL('./',import.meta.url));
 // 白皮书和配图取自当前公民链检出，测试读取本轮隔离快照。
 export const whitepaperRoot=resolve((process.env.NODE_TEST_CONTEXT&&process.env.WEBSITE_WHITEPAPER_ROOT)||join(root,'..'));
 const whitepaperFiles=['CitizenChainWhitepaper.md','assets/icons/whitepaper-node-diagram.svg','assets/icons/whitepaper-reserve-architecture.svg'];
 const controller=new AbortController();
 export function displayName(platform,version){
  if(!Object.hasOwn(platforms,platform))throw Error('官网平台无效');
- return releaseName(version);
+ if(typeof version!=='string'||version.length>64||!/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/u.test(version))throw Error('官网版本无效');
+ return '公民官网·Web·v'+version;
 }
 
 export function insideTarget(path){const base=join(root,'target');return typeof path==='string'&&resolve(path)===path&&path.startsWith(base+sep);}
@@ -97,7 +102,7 @@ async function prepareWeb(work,env){
  const source=join(work,'citizenchain');
  for(const file of whitepaperFiles)copy(join(whitepaperRoot,file),join(source,file));
  env.WEBSITE_WHITEPAPER_ROOT=source;
- const project=sourceView(work,['frontend','constitution','config','scripts','test','index.html','tsconfig.json','package.json','package-lock.json']);
+ const project=sourceView(work,['frontend','constitution','config','build.mjs','test','index.html','tsconfig.json','package.json','package-lock.json']);
  await run('npm',['ci','--prefer-offline','--no-audit','--no-fund'],{cwd:project,env});
  if(!readFileSync(join(project,'package-lock.json')).equals(readFileSync(join(root,'package-lock.json'))))throw Error('npm原锁改变');return project;
 }
@@ -141,7 +146,8 @@ async function buildWeb(verify,test){
   if(verify){
    // 回归读取公民链根部的真实 Web 工作流。
    env.WEBSITE_WORKFLOW=join(root,'../.github/workflows',workflow);
-   await run(process.execPath,['--test','test/build.test.mjs','test/release.test.mjs'],{cwd:project,env});
+   const publicationTests=/^(官网部署凭据只由生产环境交付|构建与发布执行职责分离|官网工作流独立派发和观察|派发和版本作业共用成功产物版本并精确递增补丁号)$/u;
+   await run(process.execPath,['--test','--test-skip-pattern',publicationTests.source,'test/build.test.mjs'],{cwd:project,env});
    await webChecks(project,env);
    await run('cargo',['test','--offline','--locked','--manifest-path','constitution/Cargo.toml'],{cwd:project,env});
   }

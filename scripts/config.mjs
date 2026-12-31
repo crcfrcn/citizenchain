@@ -3,7 +3,6 @@
 import {readFileSync} from 'node:fs';
 import {execFileSync, spawnSync} from 'node:child_process';
 import {isDeepStrictEqual} from 'node:util';
-import {describeAction as describeWebsite} from '../website/scripts/config.mjs';
 
 // 目录身份读取既有冻结链规，不另建国家名称表。 / Read directory identity from the existing frozen specification without another country table.
 export const chainId=JSON.parse(readFileSync(new URL('../chains/citizenchain-cn.json',import.meta.url),'utf8')).id;
@@ -148,7 +147,6 @@ export const deployment=Object.freeze({platform:'linux-arm',repository:product.r
 
 // 只交付产品声明和所需输入；Runtime读取基线归自身入口，派发观察仍归通用调用方。 / Only deliver the product statement and the required input; the Runtime reading baseline belongs to its own entrance, and the distribution observation still belongs to the general caller.
 export async function describeAction({flow,platform,inputs={},runID}){
- if(platform==='web')return describeWebsite({flow,platform,inputs,runID});
  if (flow === 'release' && typeof inputs.module === 'string') {
   const selected = moduleRelease(inputs.module);
   return {repository: product.repository, workflow: 'modules.yml', ref: 'main',

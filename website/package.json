@@ -7,8 +7,8 @@
     "node": "25.2.1"
   },
   "scripts": {
-    "dev": "node scripts/build.mjs dev",
-    "test": "node scripts/build.mjs test web"
+    "dev": "node build.mjs dev",
+    "test": "node build.mjs test web"
   },
   "dependencies": {
     "dompurify": "3.4.13",
