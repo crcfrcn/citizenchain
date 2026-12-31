@@ -725,6 +725,10 @@ mod tuyuwork {
     fn digest(value: &[u8]) -> String {
         hex::encode(Sha256::digest(value))
     }
+    fn session_key(cid: &str, token: &str) -> String {
+        // 伪造另一个机构的 Cookie 时，不能结束原机构的员工网页会话。
+        digest(format!("{cid}.{token}").as_bytes())
+    }
     fn random() -> String {
         Uuid::new_v4().simple().to_string()
     }
@@ -883,7 +887,7 @@ mod tuyuwork {
             .await
             .map_err(|_| fail(StatusCode::UNAUTHORIZED, "员工钱包任职身份已变化"))?;
         let token = format!("{}{}", random(), random());
-        let key = digest(token.as_bytes());
+        let key = session_key(&input.institution_cid, &token);
         let time = now();
         let expires = time + SESSION;
         if !tuyuwork
@@ -909,7 +913,7 @@ mod tuyuwork {
         token: String,
         expires: i64,
     ) -> Http<Json<Value>> {
-        let key = digest(token.as_bytes());
+        let key = session_key(&institution, &token);
         let device = tuyuwork.session(&key, now()).map_err(invalid)?
             .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "配对授权已失效"))?;
         let entry = match app.module.staff_web(&institution, &device.person_cid, &key, device.can_charge).await {
@@ -958,7 +962,7 @@ mod tuyuwork {
             .filter(|ticket| ticket.until > now())
             .ok_or_else(denied)?;
         let auth = store(&app, &ticket.institution)?;
-        if auth.session(&digest(ticket.token.as_bytes()), now()).map_err(invalid)?.is_none() {
+        if auth.session(&session_key(&ticket.institution, &ticket.token), now()).map_err(invalid)?.is_none() {
             return Err(denied());
         }
         let token = format!("{}.{}", ticket.institution, ticket.token);
@@ -977,7 +981,7 @@ mod tuyuwork {
             .filter(|(_, token)| valid_secret(token))
             .ok_or_else(denied)?;
         let auth = store(app, cid)?;
-        let key = digest(token.as_bytes());
+        let key = session_key(cid, token);
         let time = now();
         if auth.session(&key, time).map_err(invalid)?.is_none() {
             app.module.logout(&key).await;
@@ -1048,7 +1052,7 @@ mod tuyuwork {
             .filter(|v| valid_secret(v))
             .ok_or_else(denied)?;
         let tuyuwork = store(app, cid)?;
-        let key = digest(token.as_bytes());
+        let key = session_key(cid, token);
         tuyuwork.session(&key, now()).map_err(invalid)?.ok_or_else(denied)?;
         Ok((tuyuwork, key))
     }

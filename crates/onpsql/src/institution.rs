@@ -65,16 +65,6 @@ pub enum Application {
 }
 
 impl Application {
-    pub fn schema(self) -> &'static str {
-        match self {
-            Self::Food => "module_tuyufood",
-            Self::Hotel => "module_tuyuhotel",
-            Self::Factory => "module_tuyufactory",
-            Self::Ticket | Self::Tour | Self::Offbank | Self::Personal | Self::Public | Self::Private
-            | Self::Registry | Self::Courtyard | Self::Legislation | Self::Judicial | Self::CitizenPay => "public",
-        }
-    }
-
     pub fn module(self) -> &'static str {
         match self {
             Self::Personal => "personal",
@@ -611,6 +601,23 @@ impl Store {
         self.prepare_database(application, cid, Some(secret))
     }
 
+    /// 在模块库中串行完成首次 Odoo 初始化和站点启动。
+    pub fn with_odoo_database<T: Send>(
+        &self,
+        application: Application,
+        cid: &str,
+        secret: &str,
+        run: impl FnOnce(ApplicationDatabase) -> Result<T, String> + Send,
+    ) -> Result<T, String> {
+        let scope = format!("odoo:{}", application.database(cid)?);
+        self.catalog(|conn| {
+            conn.query_one("SELECT pg_advisory_lock(hashtextextended($1,0))", &[&scope])
+                .map_err(|error| db::postgres_error_text(&error))?;
+            let database = self.application_database(application, cid, secret)?;
+            run(database)
+        })
+    }
+
     /// 清算组件在最终块验权后调用，数据库角色不允许外部登录。
     pub fn offbank(&self, cid: &str) -> Result<Pool, String> {
         let db = self.prepare_database(Application::Offbank, cid, None)?;
@@ -741,15 +748,6 @@ impl Store {
                 tx.batch_execute(&format!("CREATE ROLE {role} {login} NOINHERIT;
                     COMMENT ON ROLE {role} IS '{marker}'")).map_err(|e| e.to_string())?;
             }
-            let schema = application.schema();
-            if schema != "public" {
-                tx.batch_execute(&format!("CREATE SCHEMA IF NOT EXISTS {schema} AUTHORIZATION {role}"))
-                    .map_err(|_| "创建途遇站点结构失败")?;
-                if !tx.query_one("SELECT pg_get_userbyid(nspowner)=$2 FROM pg_namespace WHERE nspname=$1",
-                    &[&schema, &role]).map_err(|e| e.to_string())?.get::<_, bool>(0) {
-                    return Err("途遇站点结构归属不符".into());
-                }
-            }
             if !application.commercial() && !matches!(application, Application::Offbank) {
                 tx.batch_execute(&format!("ALTER SCHEMA public OWNER TO {role}")).map_err(|e| e.to_string())?;
             }
@@ -761,8 +759,8 @@ impl Store {
                 REVOKE ALL ON DATABASE "{name}" FROM PUBLIC;
                 GRANT CONNECT, TEMPORARY ON DATABASE "{name}" TO {role};
                 REVOKE ALL ON SCHEMA public FROM PUBLIC;
-                GRANT USAGE, CREATE ON SCHEMA {schema} TO {role};
-                ALTER ROLE {role} IN DATABASE "{name}" SET search_path TO {schema}, pg_catalog"#))
+                GRANT USAGE, CREATE ON SCHEMA public TO {role};
+                ALTER ROLE {role} IN DATABASE "{name}" SET search_path TO public, pg_catalog"#))
                 .map_err(|_| "无法配置途遇数据库角色".to_owned())?;
             if secret.is_some() { TuyuWorkStore::initialize(&mut tx)?; }
             tx.commit().map_err(|_| "无法提交途遇数据库配置".to_owned())
@@ -817,12 +815,11 @@ impl Store {
         let mut config = self.config.clone();
         config.dbname(&name);
         let pool = Pool::connect_site(config, name.clone())?;
-        pool.with_client(|client| TuyuWorkStore::migrate_schema(client))?;
         pools.insert(name, pool.clone());
         Ok(pool)
     }
 
-    /// 员工设备和操作回执只访问已开通的对应模块库。
+    /// 员工设备只访问已开通的对应模块库。
     pub fn tuyuwork(&self, cid: &str, module: &str, chain: &str) -> Result<TuyuWorkStore, String> {
         let application = [Application::Food, Application::Hotel, Application::Tour,
             Application::Ticket, Application::Factory].into_iter()
@@ -876,25 +873,7 @@ pub struct TuyuWorkChallenge {
 }
 
 impl TuyuWorkStore {
-    fn migrate_schema(db: &mut impl postgres::GenericClient) -> Result<(), String> {
-        // 配对和写入回执原位更名，保留表、约束和已有数据。
-        db.batch_execute(
-            "DO $migration$
-             BEGIN
-                 PERFORM pg_advisory_xact_lock(hashtextextended('tuyuwork.schema', 0));
-                 IF to_regnamespace('staff') IS NOT NULL THEN
-                     IF to_regnamespace('tuyuwork') IS NOT NULL THEN
-                         RAISE EXCEPTION '途遇工作端存在两套数据结构，停止更名';
-                     END IF;
-                     ALTER SCHEMA staff RENAME TO tuyuwork;
-                 END IF;
-             END;
-             $migration$;",
-        ).map_err(|error| db::postgres_error_text(&error))
-    }
-
     fn initialize(db: &mut postgres::Transaction<'_>) -> Result<(), String> {
-        Self::migrate_schema(db)?;
         db.batch_execute(
             "CREATE SCHEMA IF NOT EXISTS tuyuwork;
              CREATE TABLE IF NOT EXISTS tuyuwork.device (
@@ -903,11 +882,6 @@ impl TuyuWorkStore {
                 invite_hash TEXT, invite_until BIGINT NOT NULL, device_id TEXT, wallet_code TEXT,
                 challenge_id TEXT, challenge_device TEXT, challenge_wallet TEXT, challenge_until BIGINT,
                 session_hash TEXT UNIQUE, session_until BIGINT, revoked_at BIGINT
-             );
-             CREATE TABLE IF NOT EXISTS tuyuwork.receipt (
-                grant_id TEXT NOT NULL REFERENCES tuyuwork.device(grant_id), request_id TEXT NOT NULL,
-                body_hash TEXT NOT NULL, http_status INTEGER, reply_body TEXT,
-                PRIMARY KEY(grant_id,request_id)
              );").map_err(|error| error.to_string())
     }
 

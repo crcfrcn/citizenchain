@@ -3,7 +3,7 @@ import {chmodSync, closeSync, cpSync, existsSync, lstatSync, mkdirSync, openSync
 import {homedir} from 'node:os';
 import {createHash, randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url'; import {basename, delimiter, dirname, join, relative, resolve, sep} from 'node:path';
-import {odooLock, odooPython, prepareOdooRuntime} from '../onapp/src/odoo.mjs';
+import {odooLock, odooPython, prepareOdooInput, prepareOdooRuntime} from '../onapp/src/odoo.mjs';
 import {product,applicationIdentifier,bundleName,moduleIds,moduleRelease,moduleVersionParts,moduleBuildVersion} from './config.mjs';
 
 const tuyuModules = ['tuyufood', 'tuyuhotel', 'tuyuticket', 'tuyutour', 'tuyufactory'];
@@ -221,6 +221,10 @@ const run = (cmd, args, cwd = root, stdio = 'inherit') => execFileSync(cmd, args
   cwd, env, stdio: stdio === 'inherit' && local ? ['inherit', 'inherit', 1] : stdio, encoding: 'utf8',
 });
 mkdirSync(work, {recursive: true}); ok(realpathSync(work) === work); for (const path of [output, resources, join(work, 'onstate-modules')]) rmSync(path, {recursive: true, force: true});
+const needsOdoo = !selected || tuyuModules.includes(selected);
+const odooInput = needsOdoo
+  ? prepareOdooInput(resolve(env.CITIZENCHAIN_ODOO_INPUT ?? join(tools, 'sources/odoo')), work, platform, env)
+  : undefined;
 // 每个产品只准备自己的锁。公民付通过运行时公开模块加载。
 const locks = !selected ? product.locks.filter(path => path.endsWith('package-lock.json'))
   : selected === 'onapp' ? []
@@ -335,8 +339,7 @@ for (const folder of readdirSync(applications, {withFileTypes: true}).filter(ite
 if (!selected) requireDesktopApplications(platform, catalog);
 if (catalog.length) {
   if (catalog.some(entry => tuyuModules.includes(entry.id))) {
-    const inputs = resolve(env.CITIZENCHAIN_ODOO_INPUT ?? join(tools, 'sources/odoo'));
-    prepareOdooRuntime(join(appResources, 'odoo'), inputs, platform);
+    prepareOdooRuntime(join(appResources, 'odoo'), odooInput, platform);
   }
   if (selected) env.CITIZENCHAIN_ONAPP_MODULE = selected;
   else delete env.CITIZENCHAIN_ONAPP_MODULE;

@@ -395,7 +395,7 @@ async fn merchant_hosts_keep_wallet_challenges_and_sessions_in_scope() {
 
 #[cfg(all(unix, feature = "all"))]
 #[tokio::test]
-#[ignore = "需要已准备的独占 Odoo 和 PostgreSQL 19.0 验收现场"]
+#[ignore = "需要原锁 Odoo 运行件和全新的独占 PostgreSQL 19.0"]
 async fn tuyu_wallet_sessions_open_original_odoo() {
     let _ = rustls::crypto::ring::default_provider().install_default();
     let root = PathBuf::from(std::env::var_os("ONAPP_TEST_ODOO_ROOT").unwrap());
@@ -419,15 +419,26 @@ async fn tuyu_wallet_sessions_open_original_odoo() {
     });
     fs::write(resources.join("modules.json"), serde_json::to_vec(&catalog).unwrap()).unwrap();
 
-    let mut db = postgres::Config::new();
-    db.host_path(root.join("sockets")).port(55469).user("onapp_tuyu").dbname("gateway_fixture");
-    let store = Store::isolated(db).unwrap();
+    let database = format!("host={} port=55469 user=onapp_work dbname=postgres", root.join("sockets").display());
+    let store = Store::open(&database).unwrap();
     let cid = "GZ003-SFGT4-501251921-2026";
+    let inspect = |database: String| tokio::task::spawn_blocking(move || {
+        let mut client = postgres::Client::connect(&database, postgres::NoTls).unwrap();
+        let prefix = format!("{cid}_");
+        client.query_one(
+            "SELECT count(*) FROM pg_database WHERE starts_with(datname,$1)",
+            &[&prefix],
+        ).unwrap().get::<_, i64>(0)
+    });
+    assert_eq!(inspect(database.clone()).await.unwrap(), 0);
     let genesis = [7; 32];
     let mut runs = tokio::task::JoinSet::new();
     for manifest in &catalog {
-        let module = manifest["id"].as_str().unwrap().to_owned();
-        store.application(cid, &module, format!("0x{}", hex::encode(genesis)), true).unwrap();
+        let module = manifest["id"].as_str().unwrap();
+        let chain = format!("0x{}", hex::encode(genesis));
+        store.application(cid, module, chain.clone(), true).unwrap();
+        // 另一个机构已完成链上登记，仍不能复用本站的网页登录会话。
+        store.application("GZ018-SFGYR-201206100-2026", module, chain, true).unwrap();
     }
     for manifest in &catalog {
         let module = manifest["id"].as_str().unwrap().to_owned();
@@ -438,6 +449,7 @@ async fn tuyu_wallet_sessions_open_original_odoo() {
     while let Some(result) = runs.join_next().await {
         result.unwrap();
     }
+    assert_eq!(inspect(database).await.unwrap(), 5);
 }
 
 #[cfg(all(unix, feature = "all"))]
@@ -446,6 +458,8 @@ async fn validate_odoo_login(config: Config, store: Store, id: &str, cid: &str, 
     use nodeon::onauth::verify_login_signature;
     use sp_core::{Pair, sr25519};
 
+    let site_config = config.data.join("odoo").join(cid).join("odoo.cfg");
+    assert!(!site_config.exists(), "{id} 验收现场已有站点配置");
     let host = config.origin.host_str().unwrap().to_owned();
     let origin = config.origin.origin().ascii_serialization();
     let rcgen::CertifiedKey { cert, key_pair } = rcgen::generate_simple_self_signed(vec![host.clone()]).unwrap();
@@ -557,15 +571,8 @@ async fn validate_odoo_login(config: Config, store: Store, id: &str, cid: &str, 
         assert_eq!(expired.headers()[header::LOCATION], "/login");
     }
 
-    let missing = "GZ018-SFGYR-201206100-2026";
-    let records = store.application(missing, id, format!("0x{}", hex::encode(genesis)), true).unwrap();
-    let challenge = uuid::Uuid::new_v4().to_string();
-    let now = chrono::Utc::now().timestamp();
-    records.put_challenge(&challenge, &flow, missing, &account, now, now + 120).unwrap();
-    let unavailable = merchant.open_session(missing, &person, &challenge, &flow).await.unwrap_err();
-    assert_eq!(unavailable.status(), StatusCode::BAD_GATEWAY);
-    assert!(!unavailable.headers().contains_key(header::SET_COOKIE));
-    println!("{id} 首次和再次扫码进入原版 /odoo，复用同一用户。");
+    assert!(site_config.is_file(), "{id} 未自动生成机构站点配置");
+    println!("{id} 首次扫码完成初始化并进入原版 /odoo，再次登录复用同一用户。");
 }
 
 #[tokio::test]
@@ -1745,7 +1752,8 @@ macro_rules! tuyuwork_host_tests {
             let cid = "GZ003-SFGT4-501251921-2026";
             for application in [Application::Food, Application::Hotel, Application::Ticket, Application::Tour, Application::Factory] {
                 let module = application.module();
-                databases.application_database(application, cid, &format!("{}{}", random(), random())).unwrap();
+                let other = "GZ018-SFGYR-201206100-2026";
+                databases.application_database(application, other, &format!("{}{}", random(), random())).unwrap();
                 let config = modules::Config::load(&resources, &root.join("gateway"), module).unwrap();
                 let host = config.origin.host_str().unwrap().to_owned();
                 let origin = config.origin.origin().ascii_serialization();
@@ -1753,8 +1761,27 @@ macro_rules! tuyuwork_host_tests {
                 private::Directory::open(config.certificate.parent().unwrap(), true).unwrap();
                 std::fs::write(&config.certificate, cert.pem()).unwrap();
                 private::write_secret_bytes_atomic(&config.key, key_pair.serialize_pem().as_bytes()).unwrap();
+                let site = config.data.join("odoo").join(cid).join("odoo.cfg");
                 let backend = modules::backend(&config, &databases).unwrap();
                 backend.verify().unwrap();
+                backend.sign_in(cid, "分机验收管理者", &random()).await.unwrap();
+                if matches!(application, Application::Food) {
+                    // 用原版 POS 配置准备一个可访问的员工营业点。
+                    use std::io::Write;
+                    use std::process::{Command, Stdio};
+                    let bundle = resources.join("odoo");
+                    let python_paths = std::env::join_paths([
+                        bundle.join("python/site-packages"), bundle.join("odoo"),
+                    ]).unwrap();
+                    let mut shell = Command::new(bundle.join("python/bin/python3"))
+                        .arg(bundle.join("odoo/odoo-bin")).args(["shell", "--no-http", "-c"]).arg(site)
+                        .env_remove("PGDATABASE").env("PYTHONPATH", python_paths)
+                        .stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().unwrap();
+                    shell.stdin.take().unwrap().write_all(
+                        b"if not env['pos.config'].search_count([]):\n    env['pos.config'].load_onboarding_restaurant_scenario(with_demo_data=False)\n    env.cr.commit()\n",
+                    ).unwrap();
+                    assert!(shell.wait().unwrap().success());
+                }
                 let staff = web::App::new(config, crate::session::Auth {
                     store: databases.clone(),
                     genesis: [7; 32],
@@ -1764,7 +1791,7 @@ macro_rules! tuyuwork_host_tests {
                 let app = web::router(staff.clone());
                 let paired = store(&staff, cid).unwrap();
                 let token = format!("{}{}", random(), random());
-                let key = digest(token.as_bytes());
+                let key = session_key(cid, &token);
                 let person = format!("分机隔离验收-{}", random());
                 let grant = random();
                 let device = Uuid::new_v4().to_string();
@@ -1813,9 +1840,11 @@ macro_rules! tuyuwork_host_tests {
                     StatusCode::UNAUTHORIZED);
                 let page = app.clone().oneshot(request(entry, cookie)).await.unwrap();
                 assert_eq!(page.status(), StatusCode::OK, "{module} 原版页面 {entry}");
-                let denied = app.clone().oneshot(request(entry, &cookie.replace(cid, "GZ018-SFGYR-201206100-2026")))
+                let denied = app.clone().oneshot(request(entry, &cookie.replace(cid, other)))
                     .await.unwrap();
                 assert!(matches!(denied.status(), StatusCode::UNAUTHORIZED | StatusCode::SEE_OTHER));
+                assert_eq!(app.clone().oneshot(request(entry, cookie)).await.unwrap().status(), StatusCode::OK,
+                    "{module} 的其他机构 Cookie 不得结束原会话");
                 if module == "tuyuhotel" {
                     let listen = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
                     let address = listen.local_addr().unwrap();

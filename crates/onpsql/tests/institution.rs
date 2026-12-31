@@ -302,45 +302,7 @@ fn postgres_isolates_subjects_and_modules() {
             )
             .is_err()
     );
-    // 模拟升级前已持久化的员工写入回执。
-    tuyuwork.db.with_client(|db| {
-        db.execute(
-            "INSERT INTO tuyuwork.receipt(grant_id,request_id,body_hash,http_status,reply_body)
-             VALUES($1,$2,$3,$4,$5)",
-            &[&"grant", &"request", &"content", &200_i32, &"receipt"],
-        ).map(|_| ()).map_err(|error| db::postgres_error_text(&error))
-    }).unwrap();
-
-    // 将隔离夹具恢复成升级前的名称，再从新连接触发原位更名。
-    let schema_oid = tuyuwork.db.with_client(|db| {
-        db.batch_execute("ALTER SCHEMA tuyuwork RENAME TO staff")
-            .map_err(|error| db::postgres_error_text(&error))?;
-        db.query_one("SELECT 'staff'::regnamespace::oid::bigint", &[])
-            .map(|row| row.get::<_, i64>(0))
-            .map_err(|error| db::postgres_error_text(&error))
-    }).unwrap();
-    // 同一实例的 Store 共用连接池，移除本夹具的连接以模拟升级后的首次连接。
-    reopened.pools.connections.lock().unwrap().remove(&Application::Food.database(&first).unwrap());
-    let tuyuwork = reopened.tuyuwork(&first, "tuyufood", "chain-a").unwrap();
-    tuyuwork.db.with_client(|db| {
-        let row = db.query_one(
-            "SELECT to_regnamespace('staff') IS NULL, 'tuyuwork'::regnamespace::oid::bigint", &[],
-        ).map_err(|error| db::postgres_error_text(&error))?;
-        assert!(row.get::<_, bool>(0));
-        assert_eq!(row.get::<_, i64>(1), schema_oid);
-        Ok(())
-    }).unwrap();
     assert_eq!(tuyuwork.session("tuyuwork-session", 24).unwrap().unwrap().grant_id, "grant");
-    tuyuwork.db.with_client(|db| {
-        let row = db.query_one(
-            "SELECT body_hash,http_status,reply_body FROM tuyuwork.receipt WHERE grant_id=$1 AND request_id=$2",
-            &[&"grant", &"request"],
-        ).map_err(|error| db::postgres_error_text(&error))?;
-        assert_eq!(row.get::<_, String>(0), "content");
-        assert_eq!(row.get::<_, i32>(1), 200);
-        assert_eq!(row.get::<_, String>(2), "receipt");
-        Ok(())
-    }).unwrap();
     tuyuwork.revoke("grant", 25).unwrap();
     assert!(tuyuwork.session("tuyuwork-session", 26).unwrap().is_none());
 

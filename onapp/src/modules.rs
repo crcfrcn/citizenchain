@@ -209,7 +209,7 @@ pub(crate) fn is_workspace(id: &str) -> bool {
 /// 新模块在这里登记工厂，共用宿主和员工路由直接调用同一接口。
 pub(crate) fn backend(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
     if let Some(application) = tuyu_application(&config.module.id) {
-        return Ok(Arc::new(OdooLogin::new(config, application)));
+        return Ok(Arc::new(OdooLogin::new(config, store.clone(), application)));
     }
     module_backend(config, store)
 }
@@ -243,6 +243,7 @@ const ODOO: &str = "/odoo";
 
 #[derive(Clone)]
 struct OdooRuntime {
+    store: onpsql::Store,
     application: onpsql::institution::Application,
     resources: PathBuf,
     data: PathBuf,
@@ -277,9 +278,10 @@ struct Session {
 }
 
 impl OdooLogin {
-    fn new(config: &Config, application: onpsql::institution::Application) -> Self {
+    fn new(config: &Config, store: onpsql::Store, application: onpsql::institution::Application) -> Self {
         Self {
             runtime: OdooRuntime {
+                store,
                 application,
                 resources: config.odoo.clone(),
                 data: config.data.join("odoo"),
@@ -535,10 +537,26 @@ struct Odoo {
     runtime: OdooRuntime,
     config: PathBuf,
     database: String,
+    database_secret: String,
     accounts: Mutex<()>,
 }
 
 struct Process(Child);
+
+impl Process {
+    fn wait(&mut self, timeout: Duration, error: &'static str) -> Result<(), &'static str> {
+        let deadline = Instant::now() + timeout;
+        loop {
+            if let Some(status) = self.0.try_wait().map_err(|_| error)? {
+                return if status.success() { Ok(()) } else { Err(error) };
+            }
+            if Instant::now() >= deadline {
+                return Err(error);
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+}
 
 impl Drop for Process {
     fn drop(&mut self) {
@@ -554,31 +572,37 @@ impl Odoo {
         self.process.lock().is_ok_and(|mut process| matches!(process.0.try_wait(), Ok(None)))
     }
 
-    fn start(runtime: &OdooRuntime, cid: &str) -> Result<Self, &'static str> {
-        let database = runtime.application.database(cid)
-            .map_err(|_| "途遇机构 CID 无效")?;
-        // 使用机构自己的 Odoo 站点配置。
+    fn start(runtime: &OdooRuntime, cid: &str) -> Result<Self, String> {
+        let secret = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+        runtime.store.with_odoo_database(runtime.application, cid, &secret, |database| {
+            Self::start_site(runtime, cid, &database, &secret).map_err(str::to_owned)
+        })
+    }
+
+    fn start_site(
+        runtime: &OdooRuntime,
+        cid: &str,
+        database: &onpsql::institution::ApplicationDatabase,
+        secret: &str,
+    ) -> Result<Self, &'static str> {
         let data = runtime.data.join(cid);
-        let directory = private::Directory::open(&data, false)
-            .map_err(|_| "机构 Odoo 站点未准备")?;
-        let mut config = String::new();
-        directory.open_file("odoo.cfg").map_err(|_| "无法打开机构 Odoo 配置")?
-            .ok_or("机构 Odoo 站点缺少配置")?
-            .take(16 * 1024 + 1).read_to_string(&mut config).map_err(|_| "机构 Odoo 配置不可读")?;
-        let databases: Vec<_> = config.lines()
-            .filter_map(|line| line.split_once('=').filter(|(name, _)| name.trim() == "db_name"))
-            .map(|(_, database)| database.trim())
-            .collect();
-        if config.len() > 16 * 1024 || databases != [database.as_str()] {
-            return Err("Odoo 站点数据库与扫码机构不一致");
-        }
+        private::Directory::open(&data, true).map_err(|_| "无法准备机构 Odoo 站点")?;
         let config = data.join("odoo.cfg");
-        let mut process = Process(command(runtime)?
-            .arg(runtime.resources.join("serve.py"))
-            .arg("--config").arg(&config)
-            .arg("--certificate").arg(&runtime.certificate)
-            .arg("--key").arg(&runtime.key)
-            .stdout(Stdio::piped()).spawn().map_err(|_| "无法启动原版 Odoo")?);
+        let addons = runtime.resources.join("odoo/addons");
+        let hotel = runtime.resources.join("hotel");
+        let storage = data.join("data");
+        let options = format!(
+            "[options]\ndb_host = {}\ndb_port = {}\ndb_user = {}\ndb_name = {}\naddons_path = {},{}\ndata_dir = {}\nlist_db = False\nproxy_mode = True\n",
+            database.host, database.port, database.role, database.name,
+            addons.display(), hotel.display(), storage.display(),
+        );
+        private::write_bytes_atomic(&config, options.as_bytes())
+            .map_err(|_| "无法写入机构 Odoo 配置")?;
+        Self::initialize(runtime, &config, &database.name, secret)?;
+        let mut process = Self::launch(runtime, &config, secret, |command| {
+            command.arg("--certificate").arg(&runtime.certificate)
+                .arg("--key").arg(&runtime.key).arg("web");
+        }, None)?;
         let stdout = process.0.stdout.take().ok_or("Odoo 进程缺少启动回执")?;
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         std::thread::spawn(move || {
@@ -602,7 +626,88 @@ impl Odoo {
             .resolve(origin.host_str().ok_or("Odoo 回环域名无效")?, SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
             .connect_timeout(Duration::from_secs(4)).timeout(Duration::from_secs(40))
             .build().map_err(|_| "无法建立 Odoo 回环 HTTPS 连接")?;
-        Ok(Self { process: std::sync::Mutex::new(process), client, origin, runtime: runtime.clone(), config, database, accounts: Mutex::default() })
+        Ok(Self {
+            process: std::sync::Mutex::new(process),
+            client,
+            origin,
+            runtime: runtime.clone(),
+            config,
+            database: database.name.clone(),
+            database_secret: secret.to_owned(),
+            accounts: Mutex::default(),
+        })
+    }
+
+    fn launch(
+        runtime: &OdooRuntime,
+        config: &Path,
+        secret: &str,
+        args: impl FnOnce(&mut Command),
+        input: Option<&str>,
+    ) -> Result<Process, &'static str> {
+        let mut command = command(runtime)?;
+        command.arg(runtime.resources.join("serve.py"))
+            .arg("--config").arg(config)
+            .stdin(Stdio::piped()).stdout(Stdio::piped());
+        args(&mut command);
+        let mut process = Process(command.spawn().map_err(|_| "无法启动原版 Odoo")?);
+        let mut stdin = process.0.stdin.take().ok_or("Odoo 子进程缺少输入")?;
+        writeln!(stdin, "{secret}").map_err(|_| "无法交付 Odoo 数据库凭据")?;
+        if let Some(input) = input {
+            stdin.write_all(input.as_bytes()).map_err(|_| "无法提交 Odoo 账号请求")?;
+        }
+        drop(stdin);
+        // 交给调用方的守卫在超时或错误时回收进程。
+        Ok(process)
+    }
+
+    fn probe(runtime: &OdooRuntime, config: &Path, secret: &str, apps: &str) -> Result<Value, &'static str> {
+        let mut process = Self::launch(runtime, config, secret, |command| {
+            command.args(["probe", apps]);
+        }, None)?;
+        let stdout = process.0.stdout.take().ok_or("Odoo 站点检查缺少回执")?;
+        process.wait(Duration::from_secs(15), "无法核对 Odoo 站点状态")?;
+        serde_json::from_reader(stdout).map_err(|_| "Odoo 站点检查回执无效")
+    }
+
+    fn initialize(runtime: &OdooRuntime, config: &Path, database: &str, secret: &str) -> Result<(), &'static str> {
+        use onpsql::institution::Application::{Factory, Food, Hotel, Ticket, Tour};
+        let apps = match runtime.application {
+            Food => "pos_restaurant",
+            Hotel => "hotel,hotel_housekeeping,hotel_reservation",
+            Ticket => "event",
+            Tour => "calendar,sale_management",
+            Factory => "mrp,sale_stock",
+            _ => return Err("无效的途遇模块"),
+        };
+        let state = Self::probe(runtime, config, secret, apps)?;
+        let hotel = matches!(runtime.application, Hotel);
+        if state["installed"].as_bool() == Some(true)
+            && (!hotel || state["translated"].as_bool() == Some(true))
+        {
+            return Ok(());
+        }
+        if state["installed"].as_bool() != Some(true) {
+            Self::launch(runtime, config, secret, |command| {
+                command.args(["cli", "server", "--no-http", "--stop-after-init", "--without-demo",
+                    "--load-language=zh_CN", "--init", apps, "-d", database, "-c"]).arg(config);
+                command.stdout(Stdio::null());
+            }, None)?.wait(Duration::from_secs(240), "Odoo 原版模块初始化失败")?;
+        }
+        if hotel && state["translated"].as_bool() != Some(true) {
+            let locale = runtime.resources.join("locale/hotel.zh_CN.po");
+            Self::launch(runtime, config, secret, |command| {
+                command.args(["cli", "i18n", "import", "-d", database, "-c"]).arg(config)
+                    .args(["-l", "zh_CN", "-w"]).arg(locale).stdout(Stdio::null());
+            }, None)?.wait(Duration::from_secs(60), "Odoo 酒店简中导入失败")?;
+        }
+        let verified = Self::probe(runtime, config, secret, apps)?;
+        if verified["installed"].as_bool() != Some(true)
+            || (hotel && verified["translated"].as_bool() != Some(true))
+        {
+            return Err("Odoo 原版站点尚未初始化完成");
+        }
+        Ok(())
     }
 
     async fn sign_in(self: &Arc<Self>, person: &str, staff: bool, can_charge: bool) -> Http<(String, String)> {
@@ -666,31 +771,15 @@ impl Odoo {
             _ => "base.group_user",
         };
         let arguments = json!([login, person, password, group, staff, can_charge]).to_string();
-        let mut child = Process(command(&self.runtime)?
-            .arg(self.runtime.resources.join("odoo/odoo-bin"))
-            .args(["shell", "--no-http", "-d"]).arg(&self.database)
-            .arg("-c").arg(&self.config)
-            .stdin(Stdio::piped()).stdout(Stdio::piped())
-            .spawn().map_err(|_| "无法启动 Odoo 原版账号管理")?);
-        {
-            let mut input = child.0.stdin.take().ok_or("Odoo 账号管理缺少输入")?;
-            writeln!(input, "import json\nlogin, person, password, group, staff, can_charge = json.loads({})", json!(arguments))
-                .and_then(|_| input.write_all(ACCOUNT.as_bytes()))
-                .map_err(|_| "无法提交 Odoo 账号请求")?;
-        }
-        let deadline = Instant::now() + Duration::from_secs(35);
-        loop {
-            if let Some(status) = child.0.try_wait().map_err(|_| "无法回读 Odoo 账号管理状态")? {
-                if !status.success() {
-                    return Err("Odoo 无法开通或复用该人员的Odoo 账号");
-                }
-                break;
-            }
-            if Instant::now() >= deadline {
-                return Err("Odoo 原版账号管理未就绪");
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
+        let code = format!(
+            "import json\nlogin, person, password, group, staff, can_charge = json.loads({})\n{ACCOUNT}",
+            json!(arguments),
+        );
+        let mut child = Self::launch(&self.runtime, &self.config, &self.database_secret, |command| {
+            command.args(["cli", "shell", "--no-http", "-d"]).arg(&self.database)
+                .arg("-c").arg(&self.config);
+        }, Some(&code))?;
+        child.wait(Duration::from_secs(35), "Odoo 无法开通或复用该人员的账号")?;
         let mut output = String::new();
         child.0.stdout.take().ok_or("Odoo 账号管理缺少回执")?
             .take(512).read_to_string(&mut output).map_err(|_| "Odoo 账号回执不可读")?;

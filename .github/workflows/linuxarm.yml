@@ -124,15 +124,15 @@ jobs:
         export WASM_FILE="$CITIZENCHAIN_WORK_DIR/fixture/runtime.wasm"
         export SKIP_WASM_BUILD=1
         cargo test --manifest-path crates/protocol/Cargo.toml --locked
-    - name: 恢复本平台途遇锁定构建资源
+    - name: 恢复本平台 Odoo 原锁运行件
       if: ${{ !inputs.module || startsWith(inputs.module, 'tuyu') }}
       uses: actions/cache/restore@0057852bfaa89a56745cba8c7296529d2fc39830
       id: tuyu-cache
       continue-on-error: true
       timeout-minutes: 5
       with:
-        path: "${{ runner.temp }}/tataku"
-        key: &tuyuCacheKey tuyu-desktop-v2-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/src/sources.lock.json', 'onapp/src/odoo.mjs', 'onapp/src/Cargo.toml', 'onapp/src/frontend/build.mjs', 'scripts/config.mjs', 'scripts/build.mjs') }}-${{ inputs.module || 'node' }}
+        path: "${{ runner.temp }}/tataku/sources/odoo"
+        key: &tuyuCacheKey odoo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('onapp/src/sources.lock.json', 'onapp/src/odoo.mjs', 'onapp/src/Cargo.toml', 'onapp/src/frontend/build.mjs', 'scripts/config.mjs', 'scripts/build.mjs') }}-${{ inputs.module || 'node' }}
     - name: 编译并归档指定模块
       if: ${{ inputs.module }}
       env:
@@ -171,13 +171,13 @@ jobs:
         test "$(git rev-parse HEAD)" = "$CITIZENCHAIN_SOURCE_SHA"
         git diff --quiet HEAD -- . ':(exclude)Cargo.toml' ':(exclude)Cargo.lock'
         node scripts/build.mjs linux-arm
-    - name: 保存本平台已准备的途遇资源
+    - name: 保存本平台 Odoo 原锁运行件
       if: ${{ (!inputs.module || startsWith(inputs.module, 'tuyu')) && steps.tuyu-cache.outputs.cache-hit != 'true' }}
       continue-on-error: true
       timeout-minutes: 5
       uses: actions/cache/save@0057852bfaa89a56745cba8c7296529d2fc39830
       with:
-        path: "${{ runner.temp }}/tataku"
+        path: "${{ runner.temp }}/tataku/sources/odoo"
         key: *tuyuCacheKey
     - name: 输出失败资源链接
       if: ${{ failure() && steps.compile.outcome == 'failure' }}

@@ -1,6 +1,6 @@
 // 装配原锁 Odoo 运行件和公民链提供的简中导入文件。
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { renderOdooPo } from '../../crates/language/src/prepare.mjs';
@@ -10,6 +10,47 @@ export const odooLock = readFileSync(new URL('sources.lock.json', import.meta.ur
 
 export function odooPython(resources, platform) {
   return platform === 'windows' ? join(resources, 'python/python.exe') : join(resources, 'python/bin/python3');
+}
+
+export function prepareOdooInput(input, work, platform, env) {
+  const lock = JSON.parse(odooLock);
+  const pins = lock.python[platform];
+  if (!pins) throw new Error('Odoo 缺少该平台的锁定 Python 依赖：' + platform);
+  if (['odoo', 'hotel', 'python', 'wheels'].every(name => existsSync(join(input, name)))) return realpathSync(input);
+  if (env.CITIZENCHAIN_ODOO_DOWNLOAD !== '1') {
+    throw new Error('缺少原锁 Odoo 输入目录中的源码、CPython 或 wheel：' + input);
+  }
+  const stage = mkdtempSync(join(work, 'odoo-input-'));
+  process.once('exit', () => rmSync(stage, {recursive: true, force: true}));
+  const childEnv = { ...env, HOME: stage, GIT_TERMINAL_PROMPT: '0', PYTHONHOME: '', PYTHONPATH: '' };
+  const run = (tool, args, cwd = stage) => execFileSync(tool, args, { cwd, env: childEnv, stdio: 'inherit' });
+  const git = '/usr/bin/git';
+  for (const name of ['odoo', 'hotel']) {
+    const path = join(stage, name);
+    run(git, ['init', '-q', path]);
+    run(git, ['-C', path, 'remote', 'add', 'origin', lock[name].repository]);
+    run(git, ['-C', path, '-c', 'protocol.allow=never', '-c', 'protocol.https.allow=always',
+      'fetch', '--no-tags', '--depth=1', 'origin', lock[name].commit]);
+  }
+  const archive = join(stage, 'python.tar.xz');
+  run('curl', ['--fail', '--silent', '--show-error', '--location', '--proto', '=https',
+    '--proto-redir', '=https', '--retry', '2', '--output', archive, lock.python.source]);
+  const source = join(stage, 'source');
+  mkdirSync(source);
+  run('tar', ['-xf', archive, '--strip-components=1', '-C', source]);
+  const configure = ['--prefix=' + join(stage, 'python'), '--with-ensurepip=install'];
+  if (env.OPENSSL_DIR && existsSync(env.OPENSSL_DIR)) configure.push('--with-openssl=' + env.OPENSSL_DIR);
+  run('./configure', configure, source);
+  run('make', ['-j4'], source);
+  run('make', ['install'], source);
+  const requirements = join(stage, 'requirements.txt');
+  writeFileSync(requirements, Object.entries(pins).map(([name, version]) => name + '==' + version).join('\n') + '\n');
+  run(odooPython(stage, platform), ['-I', '-m', 'pip', '--isolated', '--no-cache-dir', '--disable-pip-version-check',
+    'wheel', '--index-url', 'https://pypi.org/simple', '--no-deps', '-r', requirements, '-w', join(stage, 'wheels')]);
+  rmSync(source, { recursive: true });
+  rmSync(archive);
+  rmSync(requirements);
+  return stage;
 }
 
 export function prepareOdooRuntime(output, inputs, platform) {
