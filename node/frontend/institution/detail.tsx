@@ -15,8 +15,9 @@ import { rolesApi } from "./roles";
 import type { RoleAccess, InstitutionBalanceUpdate, InstitutionDetail } from "./council";
 import { FIRST_PROPOSAL_CURSOR, isAnnouncementExpired, nextProposalStart, requireCompleteProposalPage, type ProposalListItem } from "../proposal/types";
 import {roleSigners as selectedRoleSigners} from './assignments';
+import {InstitutionTriangle} from './index';
 // 机构详情的提案读取与岗位钱包激活独立。
-// 委员／董事列表与激活在独立的AssignmentsPage，点击入口卡片右箭头进入。 / The list of members/directors and activation are in the independent AssignmentsPage. Click the right arrow of the entrance card to enter.
+// 岗位任职在独立页面展示，机构详情保留原有激活摘要。
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -333,10 +334,9 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
           <button
             type="button"
             className="institution-overview-role-button"
-            disabled={seats === null}
             onClick={() => onOpenAssignments?.(cidNumber, detail.orgType)}
           >
-            {officeName}（{seats ?? '—'}{t("席）")}<span aria-hidden="true">›</span>
+            {t("岗位任职")}<InstitutionTriangle/>
           </button>
         </div>
         <p className="institution-overview-cid">

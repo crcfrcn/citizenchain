@@ -835,9 +835,6 @@ impl Store {
     }
 
     /// 当前只有餐饮店铺提供匿名操作回执。
-    pub fn guest(&self, cid: &str) -> Result<GuestStore, String> {
-        Ok(GuestStore(self.site_pool(cid, Application::Food)?))
-    }
 
 }
 
@@ -880,12 +877,6 @@ pub struct TuyuWorkChallenge {
     pub expires: i64,
 }
 
-pub enum WriteReceipt {
-    First,
-    Pending,
-    Done(u16, String),
-}
-
 impl TuyuWorkStore {
     fn migrate_schema(db: &mut impl postgres::GenericClient) -> Result<(), String> {
         // 配对和写入回执原位更名，保留表、约束和已有数据。
@@ -919,12 +910,6 @@ impl TuyuWorkStore {
                 grant_id TEXT NOT NULL REFERENCES tuyuwork.device(grant_id), request_id TEXT NOT NULL,
                 body_hash TEXT NOT NULL, http_status INTEGER, reply_body TEXT,
                 PRIMARY KEY(grant_id,request_id)
-             );
-             CREATE SCHEMA IF NOT EXISTS guest;
-             CREATE TABLE IF NOT EXISTS guest.receipt (
-                session_hash TEXT NOT NULL, request_id TEXT NOT NULL, body_hash TEXT NOT NULL,
-                http_status INTEGER, reply_body TEXT,
-                PRIMARY KEY(session_hash,request_id)
              );").map_err(|error| error.to_string())
     }
 
@@ -981,7 +966,7 @@ impl TuyuWorkStore {
         device: &str,
         challenge: &str,
         now: i64,
-    ) -> Result<Option<(TuyuWorkChallenge, String)>, String> {
+    ) -> Result<Option<TuyuWorkChallenge>, String> {
         // 先领取原挑战再访问上游。重放同一个签名无法再次登录。
         self.db.with_client(|db| {
             db.query_opt(
@@ -989,21 +974,14 @@ impl TuyuWorkStore {
              WHERE grant_id=$1 AND module_id=$2 AND chain_hash=$3 AND revoked_at IS NULL
                AND challenge_device=$4 AND challenge_id=$5 AND challenge_until>$6
                AND (device_id IS NOT NULL OR invite_until>$6)
-             RETURNING person_cid,challenge_wallet,challenge_until,user_name",
+             RETURNING person_cid,challenge_wallet,challenge_until",
                 &[&grant, &self.module, &self.chain, &device, &challenge, &now],
             )
-            .map(|row| {
-                row.map(|row| {
-                    (
-                        TuyuWorkChallenge {
-                            person_cid: row.get(0),
-                            wallet: row.get(1),
-                            expires: row.get(2),
-                        },
-                        row.get(3),
-                    )
-                })
-            })
+            .map(|row| row.map(|row| TuyuWorkChallenge {
+                person_cid: row.get(0),
+                wallet: row.get(1),
+                expires: row.get(2),
+            }))
             .map_err(|error| error.to_string())
         })
     }
@@ -1040,310 +1018,6 @@ impl TuyuWorkStore {
             "UPDATE tuyuwork.device SET session_hash=NULL WHERE module_id=$1 AND chain_hash=$2 AND session_hash=$3",
             &[&self.module,&self.chain,&digest],
         ).map(|_| ()).map_err(|error| error.to_string()))
-    }
-
-    pub fn claim(&self, grant: &str, request: &str, hash: &str) -> Result<WriteReceipt, String> {
-        ReceiptStore::TuyuWork.claim(&self.db, grant, request, hash)
-    }
-
-    pub fn finish(
-        &self,
-        grant: &str,
-        request: &str,
-        status: u16,
-        body: &str,
-    ) -> Result<(), String> {
-        ReceiptStore::TuyuWork.finish(&self.db, grant, request, status, body)
-    }
-}
-
-pub struct GuestStore(Pool);
-
-impl GuestStore {
-    pub fn claim(&self, session: &str, request: &str, hash: &str) -> Result<WriteReceipt, String> {
-        ReceiptStore::Guest.claim(&self.0, session, request, hash)
-    }
-
-    pub fn finish(
-        &self,
-        session: &str,
-        request: &str,
-        status: u16,
-        body: &str,
-    ) -> Result<(), String> {
-        ReceiptStore::Guest.finish(&self.0, session, request, status, body)
-    }
-}
-
-// 两类会话复用同一领取、重投及回执逻辑，各自持有作用域。
-enum ReceiptStore {
-    TuyuWork,
-    Guest,
-}
-
-impl ReceiptStore {
-    fn table(&self) -> (&'static str, &'static str) {
-        match self {
-            Self::TuyuWork => ("tuyuwork.receipt", "grant_id"),
-            Self::Guest => ("guest.receipt", "session_hash"),
-        }
-    }
-
-    fn claim(
-        &self,
-        pool: &Pool,
-        scope: &str,
-        request: &str,
-        hash: &str,
-    ) -> Result<WriteReceipt, String> {
-        let (table, field) = self.table();
-        pool.with_client(|db| {
-            if db.execute(&format!("INSERT INTO {table}({field},request_id,body_hash) VALUES($1,$2,$3)
-                ON CONFLICT DO NOTHING"), &[&scope,&request,&hash]).map_err(|error|error.to_string())? == 1 {
-                return Ok(WriteReceipt::First);
-            }
-            let row = db.query_one(&format!("SELECT body_hash,http_status,reply_body FROM {table} WHERE {field}=$1 AND request_id=$2"),
-                &[&scope,&request]).map_err(|error|error.to_string())?;
-            if row.get::<_,String>(0) != hash { return Err("同一请求号不能提交不同内容".into()); }
-            match row.get::<_,Option<i32>>(1) {
-                Some(status) => Ok(WriteReceipt::Done(status as u16,row.get(2))),
-                None => Ok(WriteReceipt::Pending),
-            }
-        })
-    }
-
-    fn finish(
-        &self,
-        pool: &Pool,
-        scope: &str,
-        request: &str,
-        status: u16,
-        body: &str,
-    ) -> Result<(), String> {
-        let (table, field) = self.table();
-        pool.with_client(|db| db.execute(
-            &format!("UPDATE {table} SET http_status=$3,reply_body=$4 WHERE {field}=$1 AND request_id=$2 AND http_status IS NULL"),
-            &[&scope,&request,&i32::from(status),&body],
-        ).map(|_| ()).map_err(|error| error.to_string()))
-    }
-}
-
-impl Store {
-    fn with_site<R>(&self, application: Application, cid: &str,
-        run: impl FnOnce(&mut postgres::Client) -> Result<R, String>) -> Result<R, String> {
-        let name = application.database(cid)?;
-        let mut config = self.config.clone();
-        config.dbname(&name);
-        let mut client = db::connect(&config, ConnectionClass::Maintenance)?;
-        verify_site(&mut client, &name)?;
-        run(&mut client)
-    }
-
-    pub fn ticket_extensions(&self, cid: &str) -> Result<(), String> {
-        self.with_site(Application::Ticket, cid, |client| {
-            let role = Application::Ticket.role(cid)?;
-            let mut tx = client.transaction().map_err(|_| "无法打开票务扩展配置")?;
-            tx.query_one(
-                "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
-                &[&role],
-            )
-            .map_err(|_| "无法锁定票务扩展配置")?;
-            tx.batch_execute(&format!(
-                "CREATE SCHEMA IF NOT EXISTS tuyu_core;
-                 GRANT USAGE ON SCHEMA tuyu_core TO {role};
-                 CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA tuyu_core;"
-            ))
-            .map_err(|_| "无法配置票务原版查询扩展")?;
-            tx.commit().map_err(|_| "无法保存票务扩展配置".to_owned())
-        })
-    }
-
-}
-
-#[derive(serde::Deserialize)]
-struct VoyantJournal {
-    entries: Vec<VoyantEntry>,
-}
-
-#[derive(serde::Deserialize)]
-struct VoyantEntry {
-    tag: String,
-    when: i64,
-}
-
-impl Store {
-    /// 读取 Voyant 发布件的原版 journal。在旅行独立库执行原始 SQL。
-    pub fn migrate_voyant(&self, cid: &str, migrations: &std::path::Path) -> Result<(), String> {
-        self.migrate_voyant_journal(cid, migrations, "__drizzle_migrations", true)
-    }
-
-    /// Node 工作流沿用 Voyant 原版数据库迁移，并在同一模块 schema 保留自己的账本。
-    pub fn migrate_voyant_workflows(
-        &self,
-        cid: &str,
-        migrations: &std::path::Path,
-    ) -> Result<(), String> {
-        self.migrate_voyant_journal(cid, migrations, "workflow", false)
-    }
-
-    fn migrate_voyant_journal(
-        &self,
-        cid: &str,
-        migrations: &std::path::Path,
-        table: &str,
-        read_legacy: bool,
-    ) -> Result<(), String> {
-        use std::io::Read;
-        let cid = institution_cid(cid)?;
-        let directory = private::Directory::open(migrations, false)?;
-        let meta = private::Directory::open(&migrations.join("meta"), false)?;
-        let source = meta
-            .open_file("_journal.json")?
-            .ok_or("缺少 Voyant 原版迁移账本")?;
-        let journal: VoyantJournal = serde_json::from_reader(source.take(1024 * 1024))
-            .map_err(|_| "Voyant 迁移账本格式无效")?;
-        let mut entries = Vec::new();
-        for entry in journal.entries {
-            if entry.tag.is_empty()
-                || !entry
-                    .tag
-                    .bytes()
-                    .all(|value| value.is_ascii_alphanumeric() || value == b'_')
-                || entries
-                    .last()
-                    .is_some_and(|(previous, _, _, _)| *previous >= entry.when)
-            {
-                return Err("Voyant 迁移账本顺序或文件名无效".into());
-            }
-            let name = format!("{}.sql", entry.tag);
-            let mut sql = String::new();
-            directory
-                .open_file(&name)?
-                .ok_or("缺少账本声明的 Voyant 迁移")?
-                .take(16 * 1024 * 1024 + 1)
-                .read_to_string(&mut sql)
-                .map_err(|_| "无法读取 Voyant 迁移")?;
-            if sql.len() > 16 * 1024 * 1024 || sql.is_empty() {
-                return Err("Voyant 迁移大小无效".into());
-            }
-            let raw = format!("{:x}", Sha256::digest(sql.as_bytes()));
-            entries.push((entry.when, name, raw, sql));
-        }
-        if entries.is_empty() {
-            return Err("Voyant 发布件缺少迁移记录".into());
-        }
-
-        let role = Application::Tour.role(&cid)?;
-        self.with_site(Application::Tour, &cid, |client| {
-            let mut transaction = client.transaction().map_err(|_| "无法开始 Voyant 迁移")?;
-            transaction
-                .query_one(
-                    "SELECT pg_advisory_xact_lock(hashtextextended($1,0))",
-                    &[&role],
-                )
-                .map_err(|_| "无法锁定机构 Voyant 迁移")?;
-            transaction
-                .batch_execute(&format!(
-                    "SET LOCAL ROLE {role};
-                SET LOCAL search_path TO public, pg_catalog;
-                CREATE TABLE IF NOT EXISTS {table} (
-                    id serial PRIMARY KEY, hash text NOT NULL, created_at bigint
-                );"
-                ))
-                .map_err(|_| "无法打开 Voyant 迁移账本")?;
-            let rows = transaction
-                .query(&format!("SELECT created_at, hash FROM {table}"), &[])
-                .map_err(|_| "无法核验 Voyant 迁移账本")?;
-            let installed: BTreeMap<i64, String> =
-                rows.iter().map(|row| (row.get(0), row.get(1))).collect();
-            if installed.len() != rows.len()
-                || installed
-                    .keys()
-                    .any(|when| !entries.iter().any(|(slot, _, _, _)| slot == when))
-            {
-                return Err("Voyant 迁移账本含未知或重复版本".into());
-            }
-            let mut old = BTreeMap::new();
-            if read_legacy && installed.is_empty()
-                && transaction
-                    .query_one(
-                        "SELECT to_regclass('public.migrations') IS NOT NULL",
-                        &[],
-                    )
-                    .map_err(|_| "无法核对旧旅行团迁移记录")?
-                    .get::<_, bool>(0)
-            {
-                let rows = transaction
-                    .query("SELECT migration_name,source_hash FROM migrations", &[])
-                    .map_err(|_| "无法读取旧旅行团迁移记录")?;
-                old = rows
-                    .into_iter()
-                    .map(|row| (row.get::<_, String>(0), row.get::<_, String>(1)))
-                    .collect();
-            }
-            let mut not_applied = false;
-            for (when, name, raw, sql) in entries {
-                let revision = format!("{:x}", Sha256::digest(sql.as_bytes()));
-                if let Some(hash) = installed.get(&when) {
-                    if not_applied || hash != &revision {
-                        return Err("Voyant 已应用迁移与固定发布件不符".into());
-                    }
-                    continue;
-                }
-                if let Some(hash) = old.get(&name) {
-                    if not_applied || hash != &raw {
-                        return Err("Voyant 旧迁移记录与固定发布件不符".into());
-                    }
-                } else {
-                    not_applied = true;
-                    for statement in sql
-                        .split("--> statement-breakpoint")
-                        .map(str::trim)
-                        .filter(|value| !value.is_empty())
-                    {
-                        transaction.batch_execute(statement).map_err(|error| {
-                            format!(
-                                "Voyant {name} 执行失败（{}）",
-                                error.code().map_or("未知", |state| state.code())
-                            )
-                        })?;
-                    }
-                }
-                transaction
-                    .execute(
-                        &format!("INSERT INTO {table}(hash,created_at) VALUES ($1,$2)"),
-                        &[&revision, &when],
-                    )
-                    .map_err(|_| "无法保存 Voyant 迁移回执")?;
-            }
-            transaction
-                .commit()
-                .map_err(|_| "无法提交 Voyant 迁移".into())
-        })
-    }
-
-    /// 原版登录已核验节点保留账号的密码后，只在所属 CID 库确认该账号和管理员资料。
-    pub fn verify_voyant_operator(&self, cid: &str) -> Result<(), String> {
-        let cid = institution_cid(cid)?;
-        let role = Application::Tour.role(&cid)?;
-        self.with_site(Application::Tour, &cid, |client| {
-            let mut tx = client.transaction().map_err(|_| "无法开始 Voyant 节点账号确认")?;
-            tx.batch_execute(&format!("SET LOCAL ROLE {role}"))
-                .map_err(|_| "无法进入机构旅行团应用角色")?;
-            let number = tx.execute(
-                r#"WITH verified AS (
-                    UPDATE public."user" SET email_verified=true
-                    WHERE email='onapp-operator@node.invalid' RETURNING id
-                )
-                UPDATE public.user_profiles AS profile SET is_super_admin=true
-                FROM verified WHERE profile.id=verified.id"#,
-                &[],
-            ).map_err(|_| "无法确认 Voyant 节点账号")?;
-            if number != 1 {
-                return Err("Voyant 节点账号不存在".into());
-            }
-            tx.commit().map_err(|_| "无法提交 Voyant 节点账号确认".into())
-        })
     }
 }
 

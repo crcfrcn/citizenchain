@@ -396,8 +396,35 @@ impl Profile {
         self.build_server(&key)
     }
 
+    pub fn outer_gateway(&self) -> bool {
+        crate::relay::is_default(&self.domain,self.port)
+            && (self.server.protected=="cloudflare"
+                || std::env::var_os("CITIZENCHAIN_OFFBANK_RELAY_GATEWAY").is_some_and(|value|value=="1"))
+    }
+
+    pub fn tls_leaf(&self) -> Result<CertificateDer<'static>> {
+        decode(&self.server.chain)?.into_iter().next().ok_or("缺少服务端证书".into())
+    }
+
+    // 内层身份属于本机，边缘 TLS 证书不参与资金握手。
+    pub fn relay_server(&self) -> Result<(Arc<ServerConfig>,CertificateDer<'static>)> {
+        let cert=rcgen::generate_simple_self_signed(vec![self.domain.clone()]).map_err(|_|"清算行证书生成失败")?;
+        let der=cert.cert.der().clone();
+        let key=Zeroizing::new(rustls::pki_types::PrivateKeyDer::Pkcs8(
+            rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der())));
+        let signing=rustls::crypto::ring::sign::any_supported_type(&key)
+            .map_err(|_|"无法加载内层 TLS 私钥")?;
+        let pair=CertifiedKey::new(vec![der.clone()],signing);
+        pair.keys_match().map_err(|_|"内层 TLS 证书与私钥不符")?;
+        let (tls,_)=self.server_pair(pair)?;
+        Ok((tls,der))
+    }
+
     fn build_server(&self, key: &[u8]) -> Result<(Arc<ServerConfig>, bool)> {
-        let server = identity(&self.server.chain, key, Some(&self.domain))?;
+        self.server_pair(identity(&self.server.chain,key,Some(&self.domain))?)
+    }
+
+    fn server_pair(&self,server:CertifiedKey) -> Result<(Arc<ServerConfig>, bool)> {
         let provider = Arc::new(rustls::crypto::ring::default_provider());
         let builder = ServerConfig::builder_with_provider(provider.clone())
             .with_safe_default_protocol_versions()
@@ -411,10 +438,10 @@ impl Profile {
                 .map_err(|_| "客户端信任根无效")?;
             builder.with_client_cert_verifier(verifier)
         } else {
-            // 身份探测不需要银行间证书，未配置 CA 时禁止唤醒资金任务。
+            // 未配置客户端 CA 时仅关闭双向证书身份，钱包仍须通过资金就绪校验。
             builder.with_no_client_auth()
         };
-        if self.client.is_some() {
+        if self.client.is_some() && self.active_client.get().is_none() {
             self.active_client
                 .set(self.client_key()?)
                 .map_err(|_| "客户端身份重复初始化")?;
@@ -461,6 +488,18 @@ impl Profile {
         .map_err(|_| "TLS 版本不可用")?
         .with_root_certificates(roots)
         .with_client_cert_resolver(Arc::new(SingleCertAndKey::from(client))))
+    }
+
+    // 默认入口的证书锚来自已登记 PeerId 对本次挑战的签名，客户端身份沿用银行间 mTLS。
+    pub(crate) fn interbank_relay(&self, leaf:CertificateDer<'static>) -> Result<rustls::ClientConfig> {
+        if !self.can_deliver() {return Err("银行间客户端身份不可用".into());}
+        let client=self.active_client.get().ok_or("银行间客户端身份未启用")?.clone();
+        let mut roots=RootCertStore::empty();
+        roots.add(leaf).map_err(|_|"银行证书无效")?;
+        Ok(rustls::ClientConfig::builder_with_provider(Arc::new(rustls::crypto::ring::default_provider()))
+            .with_safe_default_protocol_versions().map_err(|_|"TLS 版本不可用")?
+            .with_root_certificates(roots)
+            .with_client_cert_resolver(Arc::new(SingleCertAndKey::from(client))))
     }
 
     pub(crate) fn interbank(&self, server: &str) -> Result<rustls::ClientConfig> {
@@ -583,7 +622,7 @@ fn apply(dir: &Path, mut profile: Profile, imported: bool) -> Result<()> {
     let tx = CONTROL.lock().map_err(|_| "清算行控制锁异常")?.as_ref()
         .filter(|(base,_)| base == dir).map(|(_,tx)|tx.clone()).ok_or("本机节点未运行")?;
     profile.authority()?;
-    let config = if profile.enabled || imported {
+    let config = if profile.enabled || imported || profile.outer_gateway() {
         Some(profile.prepare()?)
     } else { None };
     let (reply, result) = std::sync::mpsc::channel();
@@ -595,6 +634,22 @@ pub fn listening(endpoint: Option<&Arc<crate::Endpoint>>) {
     if let Ok(mut slot) = LIVE.lock() {
         *slot = endpoint.map(Arc::downgrade);
     }
+}
+
+fn local_certificate(host:&str)->Result<(String,Zeroizing<String>)>{
+    use rcgen::{BasicConstraints,CertificateParams,DnType,ExtendedKeyUsagePurpose,IsCa,KeyPair};
+    let error=|_|"清算行本机证书生成失败".to_string();
+    let issuer_key=KeyPair::generate().map_err(error)?;
+    let mut issuer=CertificateParams::new(Vec::new()).map_err(error)?;
+    issuer.distinguished_name.push(DnType::CommonName,"Offbank local issuer");
+    issuer.is_ca=IsCa::Ca(BasicConstraints::Unconstrained);
+    let issuer=issuer.self_signed(&issuer_key).map_err(error)?;
+    let private=KeyPair::generate().map_err(error)?;
+    let mut leaf=CertificateParams::new(vec![host.to_owned()]).map_err(error)?;
+    leaf.distinguished_name.push(DnType::CommonName,host);
+    leaf.extended_key_usages.push(ExtendedKeyUsagePurpose::ServerAuth);
+    let leaf=leaf.signed_by(&private,&issuer,&issuer_key).map_err(error)?;
+    Ok((format!("{}{}",leaf.pem(),issuer.pem()),Zeroizing::new(private.serialize_pem())))
 }
 
 fn registration_chain(profile: Option<&Profile>) -> Result<Vec<String>> {
@@ -728,8 +783,8 @@ fn read_chain(path: &Path) -> Result<Vec<String>> {
 pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Result<Status> {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons};
     let _guard = CHANGE.try_lock().map_err(|_| "正在修改清算行设置")?;
-    let entered_key = input.private_key.take().map(Zeroizing::new);
-    let entered_cert = input.certificate.take();
+    let mut entered_key = input.private_key.take().map(Zeroizing::new);
+    let mut entered_cert = input.certificate.take();
     if !matches!(input.action, Action::Server | Action::Register) && (entered_key.is_some() || entered_cert.is_some()) {
         return Err("仅服务端证书导入允许文本凭据".into());
     }
@@ -750,11 +805,17 @@ pub fn configure(app: &tauri::AppHandle, dir: &Path, mut input: Settings) -> Res
                     return Ok(current);
                 }
                 input.action = Action::Start;
-            } else if old.is_none() && cfg!(target_os = "macos") {
+            } else if old.is_none() && cfg!(target_os = "macos") && origin_address(&input.domain,input.port,input.listen).is_ok()
+                && registration_chain(None).is_ok() && registration_key(None).is_ok() {
                 // 未上传文件时，两个预置来源都可读才走已有源站关联。
                 registration_chain(None).map_err(|_| "请上传 HTTPS 证书")?;
                 registration_key(None).map_err(|_| "请上传 HTTPS 私钥")?;
                 input.action = Action::Keychain;
+            } else if crate::relay::is_default(&input.domain,input.port) {
+                // 默认行的资金凭据只在本机生成。复用系统密钥存储和现有生效流程。
+                let (chain,key)=local_certificate(&input.domain)?;
+                entered_cert=Some(chain);
+                entered_key=Some(key);
             }
         }
     }
@@ -913,6 +974,15 @@ fn public_key(certs: &[CertificateDer<'static>]) -> Result<Vec<u8>> {
 mod tests {
     use super::*;
     use rcgen::{BasicConstraints, CertificateParams, DnType, ExtendedKeyUsagePurpose, IsCa, KeyPair};
+
+    #[test]
+    fn default_identity_generated_locally_and_usable_without_origin_import() {
+        let (certificate,key)=local_certificate(crate::relay::HOST).unwrap();
+        let chain=certificates(certificate.as_bytes()).unwrap();
+        assert_eq!(chain.len(),2);
+        assert!(identity(&chain,key.as_bytes(),Some(crate::relay::HOST)).is_ok());
+        assert!(identity(&chain,key.as_bytes(),Some("other.example")).is_err());
+    }
 
     fn pem(key: &KeyPair) -> Secret {
         let der = Zeroizing::new(key.serialize_der());

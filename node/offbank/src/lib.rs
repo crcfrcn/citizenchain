@@ -4,6 +4,7 @@ pub mod health;
 pub mod keystore;
 pub mod ledger;
 pub mod rpc;
+pub mod relay;
 pub mod submitter;
 pub mod tls;
 use crate::{
@@ -212,6 +213,10 @@ impl NetworkIdentity {
         self.0.read().map_err(|_|"清算网络身份不可用")?.interbank(server)
     }
 
+    pub(crate) fn interbank_relay(&self,leaf:rustls::pki_types::CertificateDer<'static>)->Result<rustls::ClientConfig,String>{
+        self.0.read().map_err(|_|"清算网络身份不可用")?.interbank_relay(leaf)
+    }
+
     pub(crate) fn merchant(&self) -> Result<rustls::ClientConfig, String> {
         self.0.read().map_err(|_| "清算网络身份不可用")?.merchant()
     }
@@ -322,6 +327,8 @@ pub struct Control {
 }
 
 impl Control {
+    pub fn genesis(&self) -> [u8;32] { self.genesis }
+
     /// 仅构造身份探测环境，不分配任何资金能力。
     pub fn probe(base: &Path, genesis: [u8;32], peer: String) -> Result<Self,String> {
         Ok(Self {base:base.to_owned(), changes:tls::attach(base)?, genesis, peer, cid:None, launch:None,startup:Default::default()})
@@ -340,13 +347,14 @@ impl Control {
         if let Ok(mut startup)=self.startup.lock(){startup.take();}
     }
 
-    pub fn activate(&mut self, endpoint: &Arc<Endpoint>, trusted: bool) -> Result<(),String> {
-        if trusted {
-            endpoint.resume()?;
-            if let Some(launch) = self.launch.take() { launch(endpoint.clone()); }
-        }
+    /// 钱包资金服务由最终登记、岗位签名器与账本校验控制。
+    /// 客户端 CA 只决定能否取得商户或银行间的双向 TLS 身份。
+    pub fn activate(&mut self, endpoint:&Arc<Endpoint>)->Result<(),String>{
+        endpoint.resume()?;
+        if let Some(launch)=self.launch.take(){launch(endpoint.clone());}
         Ok(())
     }
+
 }
 
 #[allow(clippy::too_many_arguments)]

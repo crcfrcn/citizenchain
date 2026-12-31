@@ -1,4 +1,4 @@
-// 组合省储行机构列表、董事及详情页面。 / List of institutions, directors and details page of the combined Provincial Reserve Bank.
+// 组合省储行机构列表、详情和四岗位任职页，默认展示董事。
 
 import { AssignmentsPage } from "./index";
 import { InstitutionListView } from "./list";

@@ -710,7 +710,7 @@ pub(crate) mod merchant {
         pub genesis: [u8; 32],
         pub module: Arc<str>,
         pub origin: Arc<str>,
-        pub workbench: &'static str,
+        pub backend: Arc<dyn crate::modules::Backend>,
     }
 
     impl MerchantLogin {
@@ -775,7 +775,7 @@ pub(crate) mod merchant {
             Ok(format!("{flow}:{session}"))
         }
 
-        async fn require_manager(&self, cid: &str, wallet: &str) -> Result<(), Response> {
+        async fn require_manager(&self, cid: &str, wallet: &str) -> Result<String, Response> {
             let head = nodeon::chain_runtime::FinalizedChainView::connect()
                 .await
                 .map_err(merchant_error)?;
@@ -795,10 +795,42 @@ pub(crate) mod merchant {
             let roles = nodeon::institutions::fetch_active_assignments_at(&identity, &head, Some(wallet))
                 .await
                 .map_err(merchant_error)?;
-            if !roles.iter().any(|role| is_merchant_manager(EntityPallet::Private, &role.role_code)) {
-                return Err(manager_required());
+            roles.into_iter()
+                .find(|role| is_merchant_manager(EntityPallet::Private, &role.role_code))
+                .map(|role| role.person_cid)
+                .ok_or_else(manager_required)
+        }
+
+        pub(crate) async fn open_session(
+            &self,
+            cid: &str,
+            person: &str,
+            challenge: &str,
+            flow: &str,
+        ) -> Result<Response, Response> {
+            let now = Utc::now().timestamp();
+            let token = format!("{cid}.{}", Uuid::new_v4().simple());
+            let digest = hex::encode(Sha256::digest(token.as_bytes()));
+            let store = self.persistence(cid, false)?;
+            store.redeem_challenge(challenge, flow, &digest, now, now + MERCHANT_SESSION_SECONDS)
+                .map_err(merchant_error)?;
+            if let Err((status, body)) = self.backend.sign_in(cid, person, &digest).await {
+                store.remove_session(&digest).map_err(merchant_error)?;
+                let message = body.0["message"].as_str().unwrap_or("管理页登录失败");
+                return Err(api_error(status, 1001, message));
             }
-            Ok(())
+            let cookie = format!(
+                "{SESSION_COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={MERCHANT_SESSION_SECONDS}"
+            );
+            Ok((
+                [(header::SET_COOKIE, cookie)],
+                Json(ApiResponse {
+                    code: 0,
+                    message: "ok".into(),
+                    data: json!({"status":"SUCCESS","path":self.backend.workbench()}),
+                }),
+            )
+                .into_response())
         }
     }
 
@@ -944,30 +976,8 @@ pub(crate) mod merchant {
                 "登录签名无效",
             ));
         }
-        auth.require_manager(&cid, &wallet).await?;
-        let token = format!("{cid}.{}", Uuid::new_v4().simple());
-        let digest = hex::encode(Sha256::digest(token.as_bytes()));
-        auth.persistence(&cid, false)?
-            .redeem_challenge(
-                &input.challenge_id,
-                &flow,
-                &digest,
-                Utc::now().timestamp(),
-                now + MERCHANT_SESSION_SECONDS,
-            )
-            .map_err(merchant_error)?;
-        let cookie = format!(
-            "{SESSION_COOKIE}={token}; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age={MERCHANT_SESSION_SECONDS}"
-        );
-        Ok((
-            [(header::SET_COOKIE, cookie)],
-            Json(ApiResponse {
-                code: 0,
-                message: "ok".into(),
-                data: json!({"status":"SUCCESS","path":auth.workbench}),
-            }),
-        )
-            .into_response())
+        let person = auth.require_manager(&cid, &wallet).await?;
+        auth.open_session(&cid, &person, &input.challenge_id, &flow).await
     }
 
     async fn merchant_result(

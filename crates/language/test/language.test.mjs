@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {mkdtempSync,mkdirSync,cpSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {readCatalog,readNodeCatalog,readBuildNodeCatalog,sourceRoot,prepareLanguage} from '../src/prepare.mjs';
+import {readCatalog,readNodeCatalog,readBuildNodeCatalog,sourceRoot,prepareLanguage,renderOdooPo} from '../src/prepare.mjs';
 import {resourcesFor,languagesFor,messageFormatter,formatMessage,messageParameters,resolveDeviceLanguage} from '../src/index.mjs';
 
 test('桌面构建允许词条、单语言文件和语言索引缺失',t=>{
@@ -35,7 +35,13 @@ test('手机与桌面保留同一语言资源，菜单共用国家排序',()=>{
  const all=readCatalog(),catalog=readNodeCatalog(),languages=languagesFor(catalog);
  assert.equal(Object.keys(all.index.locales).length,116);
  assert.deepEqual(languages.map(x=>x.code),['zh-CN','zh-TW','en','de','fr','ja','ko','hi','th','id','ar','es','it','pt','ru','tr','vi']);
- assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,804);
+ assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,813);
+ for(const [code,pack] of Object.entries(catalog.resources)){
+  for(const key of ['岗位任职','人员管理','返回','链上中国基础宿主','识别账户码','扫描身份CID号绑定的钱包账户码',
+   '提案公告期已结束','公告截止区块','费率','历史钱包','历史账户'])assert.ok(pack.translation[key],code+' '+key);
+  assert.ok(!Object.hasOwn(pack.translation,'← 返回机构详情'),code);
+  assert.ok(!Object.hasOwn(pack.translation,'席）'),code);
+ }
  for(const key of ['剪裁全节点','保留全部主链历史，清理淘汰分叉。','保留最近64个最终块的数据，减少存储占用。','已保存，重启节点后生效。','未运行','reviewDeregisterOffbank','本机构尚无可发起注销的有效岗位，请先完成岗位激活。','注销完成，余额已转入机构主账户']){
   assert.ok(all.index.node.keys.includes(key));
   assert.equal(typeof resourcesFor(catalog).en.translation[key],'string');
@@ -90,6 +96,44 @@ test('缺参明确失败，未注册业务文本保持原文',()=>{
 
 test('生成器拒绝写正式共享源码',async()=>{
  await assert.rejects(prepareLanguage({output:sourceRoot,flutterRoot:'/synthetic/flutter'}),/禁止写正式源码/u);
+});
+
+test('Odoo 酒店导入词条使用共享译文和原版模型引用',()=>{
+ const {index,bundles}=readCatalog();
+ for(const module of ['hotel','hotel_reservation','hotel_housekeeping','hotel_restaurant']){
+  const po=renderOdooPo({module});
+  assert.ok(po.includes('"Language: zh_CN\\n"'));
+  for(const [key,references] of Object.entries(index.odoo[module])){
+   assert.ok(po.includes(`msgid ${JSON.stringify(bundles.en[key])}\nmsgstr ${JSON.stringify(bundles.zh[key])}`));
+   for(const reference of references)assert.ok(po.includes(`#: ${reference}\n`));
+  }
+ }
+ assert.throws(()=>renderOdooPo({module:'unknown'}),/未登记/u);
+});
+
+test('Odoo 词条缺译及跨模块模型引用明确拒绝',t=>{
+ const source=mkdtempSync(join(tmpdir(),'language-odoo-'));
+ t.after(()=>rmSync(source,{recursive:true,force:true}));
+ const locale=join(source,'locale');
+ mkdirSync(locale);
+ const index={version:1,locales:{en:'app_en.arb',zh:'app_zh.arb'},menu:['en','zh'],node:{keys:[]},odoo:{hotel:{room:[
+  'model:ir.model.fields,field_description:hotel.field_hotel_room__name',
+  'code:addons/hotel/models/hotel_room.py:0',
+ ]}}};
+ const filename=join(locale,'index.json');
+ writeFileSync(filename,JSON.stringify(index));
+ writeFileSync(join(locale,'app_en.arb'),JSON.stringify({room:'Room'}));
+ writeFileSync(join(locale,'app_zh.arb'),'{}');
+ assert.throws(()=>renderOdooPo({module:'hotel',source}),/译文缺失/u);
+ writeFileSync(join(locale,'app_zh.arb'),JSON.stringify({room:'客房'}));
+ assert.match(renderOdooPo({module:'hotel',source}),/#\. odoo-python\n[^]*#: code:addons\/hotel\/models\/hotel_room\.py:0/u);
+ index.odoo.hotel.room[1]='code:addons/other/models/hotel_room.py:0';
+ writeFileSync(filename,JSON.stringify(index));
+ assert.throws(()=>renderOdooPo({module:'hotel',source}),/引用无效/u);
+ index.odoo.hotel.room.pop();
+ index.odoo.hotel.room[0]='model:ir.model.fields,field_description:other.field_hotel_room__name';
+ writeFileSync(filename,JSON.stringify(index));
+ assert.throws(()=>renderOdooPo({module:'hotel',source}),/引用无效/u);
 });
 
 

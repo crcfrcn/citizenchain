@@ -609,44 +609,70 @@ impl OffbankRpcImpl {
 pub(crate) struct Sessions {
     pending:std::collections::HashMap<String,Login>,
     active:std::collections::HashMap<[u8;32],Access>,
-}
-struct Login {
-    wallet:[u8;32], system:String, expires:u64, flow:[u8;32],
+    prepared:std::collections::HashMap<([u8;32],[u8;65]),PreparedLogin>,
+    used:std::collections::HashMap<[u8;32],u64>,
 }
 #[derive(Clone)]
-struct Access { wallet:[u8;32], expires:u64, end:u64 }
+struct Login {
+    wallet:[u8;32], system:String, expires:u64, flow:[u8;32], device:[u8;65],
+}
+struct PreparedLogin { id:String, login:Login, signature:[u8;32], end:Option<u64> }
+#[derive(Clone)]
+struct Access { wallet:[u8;32], expires:u64, end:u64, device:[u8;65] }
 fn secret()->String { hex::encode(rand::random::<[u8;32]>()) }
 fn key(value:&str)->[u8;32]{sp_io::hashing::blake2_256(value.as_bytes())}
+fn device_key(value:&str)->Option<[u8;65]>{
+    if value.len()!=130 || value.bytes().any(|b|b.is_ascii_uppercase()) {return None;}
+    let device:[u8;65]=hex::decode(value).ok()?.try_into().ok()?;
+    (device[0]==4).then_some(device)
+}
+
 
 impl Sessions {
     fn purge(&mut self,now:u64) {
         self.pending.retain(|_,v|v.expires>now);
         self.active.retain(|_,v|v.expires>now && v.end>now);
+        self.used.retain(|_,end|*end>now);
+        self.prepared.retain(|_,v|v.login.expires>now);
     }
     pub(crate) fn revoke(&mut self,id:&AccountId32){
         let bytes:&[u8]=id.as_ref();
         self.pending.retain(|_,v|v.wallet!=bytes);
         self.active.retain(|_,v|v.wallet!=bytes);
+        self.prepared.retain(|_,v|v.login.wallet!=bytes);
     }
-    fn start(&mut self,system:String,wallet:[u8;32],now:u64)->Result<(String,String,u64),String>{
+    fn start(&mut self,system:String,wallet:[u8;32],now:u64,device:[u8;65])->Result<(String,String,u64,String),String>{
         self.purge(now);
-        if self.pending.len()>=4096 || qr_protocol::sign::offbank_login_parts(&system).is_none(){return Err("登录对象不可用".into());}
+        if self.pending.len()+self.prepared.len()>=4096 || qr_protocol::sign::offbank_login_parts(&system).is_none(){return Err("登录对象不可用".into());}
         let expires=(now+600000)/1000*1000;
-        let (id,flow)=(secret(),secret());
-        self.pending.insert(id.clone(),Login{wallet,system,expires,flow:key(&flow)});
-        Ok((id,flow,expires))
+        let (nonce,flow)=(secret(),secret());
+        let binding=format!("offbank/device/v1\n{}\n{nonce}",hex::encode(device));
+        let id=hex::encode(sp_io::hashing::sha2_256(binding.as_bytes()));
+        self.pending.insert(id.clone(),Login{wallet,system,expires,flow:key(&flow),device});
+        Ok((id,flow,expires,nonce))
     }
-    fn issue(&mut self,wallet:[u8;32],now:u64,end:u64)->Value{
+    fn issue(&mut self,wallet:[u8;32],now:u64,end:u64,device:[u8;65])->Value{
         let expires=(now+900000).min(end);
         let token=secret();
-        self.active.insert(key(&token),Access{wallet,expires,end});
+        self.active.insert(key(&token),Access{wallet,expires,end,device});
         json!({"token":token,"expiresAtMs":expires})
     }
-    fn finish(&mut self,id:&str,flow:&str,wallet:[u8;32],expires:u64,proof:&[u8],now:u64)->Option<Value>{
+    /// 先核验钱包回签和持钥证明，只暂存短期授权。此处不签发资金令牌。
+    fn stage(&mut self,id:&str,flow:&str,wallet:[u8;32],expires:u64,proof:&[u8],now:u64,
+        body:&[u8;32],device_proof:&str)->Option<()> {
         use sp_core::{sr25519,Pair};
         self.purge(now);
-        let row=self.pending.get(id)?;
-        if row.flow!=key(flow) || row.wallet!=wallet || row.expires!=expires || self.active.len()>=16384 {return None;}
+        let pending=self.pending.get(id).cloned();
+        let existing=if pending.is_none() {
+            self.prepared.values().find(|item|item.id==id)
+        } else {None};
+        let row=pending.as_ref().or_else(||existing.map(|item|&item.login))?.clone();
+        if row.flow!=key(flow) || row.wallet!=wallet || row.expires!=expires {return None;}
+        let digest=crate::relay::digest(proof);
+        if existing.is_some_and(|item|item.signature!=digest) {return None;}
+        let device=row.device;
+        self.use_device(&device,id,"/session",body,device_proof,now)?;
+        if pending.is_none() {return Some(());}
         let raw=qr_protocol::sign::offbank_login_message(id,&row.system,expires,&format!("0x{}",hex::encode(wallet)))?;
         let valid=if proof.len()==64 {
             sr25519::Pair::verify(&sr25519::Signature::from_raw(proof.try_into().ok()?),&raw,&sr25519::Public::from_raw(wallet))
@@ -656,16 +682,56 @@ impl Sessions {
         };
         if !valid{return None;}
         self.pending.remove(id)?;
-        Some(self.issue(wallet,now,now+86400000))
+        self.prepared.insert((wallet,device),PreparedLogin{id:id.into(),login:row,signature:digest,end:None});
+        Some(())
     }
+
+    /// 调用方必须先在最终块及账本核对开户。进程重启后的 App 以原设备密钥恢复。
+    fn resume(&mut self,wallet:[u8;32],device:[u8;65],registration:[u8;32],now:u64,
+        body:&[u8;32],proof:&str)->Option<Value> {
+        self.purge(now);
+        let item=self.prepared.get(&(wallet,device))?;
+        let end=item.end.unwrap_or(now+86400000);
+        let credential=format!("offbank/resume/v1/0x{}/{}",hex::encode(wallet),hex::encode(registration));
+        self.use_device(&device,&credential,"/session",body,proof,now)?;
+        self.active.retain(|_,access|access.wallet!=wallet || access.device!=device);
+        if self.active.len()>=16384 {return None;}
+        self.prepared.get_mut(&(wallet,device))?.end=Some(end);
+        Some(self.issue(wallet,now,end,device))
+    }
+
+    // 设备证明绑定本次请求内容，旧证明即使在时钟窗口内也不能再次使用。
+    fn use_device(&mut self,device:&[u8;65],credential:&str,path:&str,body:&[u8;32],proof:&str,now:u64)->Option<()> {
+        use ring::signature::{ECDSA_P256_SHA256_ASN1,UnparsedPublicKey};
+        let mut fields=proof.split('.');
+        let stamp=fields.next()?;
+        let nonce=fields.next()?;
+        let signature=fields.next()?;
+        let time=stamp.parse::<u64>().ok()?;
+        if fields.next().is_some() || time.abs_diff(now)>30000 || nonce.len()!=32 ||
+            !nonce.bytes().all(|b| b.is_ascii_digit() || matches!(b,b'a'..=b'f')) {
+            return None;
+        }
+        let replay=key(&format!("{}:{nonce}",hex::encode(device)));
+        if self.used.len()>=32768 || self.used.contains_key(&replay) {return None;}
+        let msg=format!("offbank/request/v1\n{credential}\n{path}\n{}\n{stamp}\n{nonce}",hex::encode(body));
+        if signature.len()>160 || signature.bytes().any(|b|b.is_ascii_uppercase()){return None;}
+        UnparsedPublicKey::new(&ECDSA_P256_SHA256_ASN1,device)
+            .verify(msg.as_bytes(),&hex::decode(signature).ok()?).ok()?;
+        self.used.insert(replay,time.saturating_add(30001));
+        Some(())
+    }
+
     fn rotate(&mut self,token:&str,now:u64)->Option<Value>{
         self.purge(now);
         let old=self.active.remove(&key(token))?;
-        Some(self.issue(old.wallet,now,old.end))
+        Some(self.issue(old.wallet,now,old.end,old.device))
     }
 }
 
 impl OffbankRpcImpl {
+    pub fn registration_id(&self)->[u8;32]{self.operator.registration}
+
     /// 返回最终块登记的银行来源。调用方须逐次匹配实际 HTTPS 主机及端口。
     pub fn origin(&self)->Result<String,String>{
         let at=self.operator.head();
@@ -683,40 +749,56 @@ impl OffbankRpcImpl {
         Ok(head)
     }
     /// 由 HTTPS 适配层组装动作 1 的 QR_V1，私有流程凭据只通过 Secure Cookie 传递。
-    pub fn begin_login(&self,offbank:&str,wallet:&str)->Result<(String,String,String,u64),String>{
+    pub fn begin_login(&self,offbank:&str,wallet:&str,device:&str)->Result<(String,String,String,u64,String),String>{
         ensure_offbank(&self.ledger.offbank,offbank)?;
-        let id=wallet_id(wallet).map_err(|_|"账户无效")?;
-        let mut state=self.sessions.lock().map_err(|_|"会话不可用")?;
-        self.live(id)?;
+        let wallet=wallet_id(wallet).map_err(|_|"账户无效")?;
+        let device=device_key(device).ok_or("设备公钥无效")?;
+        // 开户前可准备挑战，只有最终块确认开户后才可兑换会话。
+        self.verified_read(offbank)?;
         let system=format!("offbank/0x{}/{}",hex::encode(self.ledger.genesis),offbank);
-        let (login,flow,expires)=state.start(system.clone(),id,now_ms()?)?;
-        Ok((login,flow,system,expires))
+        let (login,flow,expires,nonce)=self.sessions.lock().map_err(|_|"会话不可用")?
+            .start(system.clone(),wallet,now_ms()?,device)?;
+        Ok((login,flow,system,expires,nonce))
     }
-    /// 只接受从完整回签信封解析出的账户、原截止时间和签名字节。
-    pub fn finish_login(&self,id:&str,flow:&str,wallet:&str,expiry:u64,signature:&str)->Option<Value>{
+
+    pub fn stage_login(&self,id:&str,flow:&str,wallet:&str,expiry:u64,signature:&str,
+        body:&[u8;32],device_proof:&str)->Option<()>{
         let wallet=wallet_id(wallet).ok()?;
         let proof=unhex(signature,8192).ok()?;
-        let mut state=self.sessions.lock().ok()?;
-        self.live(wallet).ok()?;
-        state.finish(id,flow,wallet,expiry,&proof,now_ms().ok()?)
+        self.verified_read(self.local_offbank().ok()?).ok()?;
+        self.sessions.lock().ok()?.stage(id,flow,wallet,expiry,&proof,now_ms().ok()?,body,device_proof)
     }
-    /// 调用端不得使用请求参数提供的身份。
-    pub fn with_token(&self,token:&str)->Option<Self>{
-        let mut state=self.sessions.lock().ok()?;
-        state.purge(now_ms().ok()?);
-        let wallet=state.active.get(&key(token))?.wallet;
+
+    pub fn resume_login(&self,wallet:&str,device:&str,body:&[u8;32],proof:&str)->Option<Value>{
+        let wallet=wallet_id(wallet).ok()?;
+        let device=device_key(device)?;
         self.live(wallet).ok()?;
+        self.sessions.lock().ok()?.resume(wallet,device,self.registration_id(),now_ms().ok()?,body,proof)
+    }
+
+    /// 请求参数只承载业务数据，调用者身份来自已验证的会话与设备签名。
+    pub fn with_token(&self,token:&str,path:&str,body:&[u8;32],proof:&str)->Option<Self>{
+        let mut state=self.sessions.lock().ok()?;
+        let now=now_ms().ok()?;
+        state.purge(now);
+        let access=state.active.get(&key(token))?.clone();
+        state.use_device(&access.device,token,path,body,proof,now)?;
+        self.live(access.wallet).ok()?;
         let mut rpc=self.clone();
-        rpc.reader=Some(Reader::Wallet(wallet));
+        rpc.reader=Some(Reader::Wallet(access.wallet));
         rpc.access_key=Some(key(token));
         Some(rpc)
     }
-    pub fn refresh(&self,token:&str)->Option<Value>{
-        self.with_token(token)?;
+
+    pub fn refresh(&self,token:&str,path:&str,body:&[u8;32],proof:&str)->Option<Value>{
+        self.with_token(token,path,body,proof)?;
         self.sessions.lock().ok()?.rotate(token,now_ms().ok()?)
     }
-    pub fn logout(&self,token:&str)->bool{
-        self.sessions.lock().is_ok_and(|mut s|s.active.remove(&key(token)).is_some())
+
+    pub fn logout(&self,token:&str,path:&str,body:&[u8;32],proof:&str)->Option<()>{
+        self.with_token(token,path,body,proof)?;
+        self.sessions.lock().ok()?.active.remove(&key(token))?;
+        Some(())
     }
     /// 仅由已验证的双向 TLS 对端证书选择预登记主体。
     pub fn with_certificate(&self,cert:&[u8])->Option<Self>{
@@ -886,8 +968,21 @@ impl Operator {
         Ok((url, peer_pins(&peers, &name)?))
     }
     fn exchange(&self,other:&OffbankId,path:&str,request:Value)->Result<Value,String>{
-        let (origin,pins)=self.peer_key(self.head(),other)?;
+        let head=self.head();
+        let (origin,pins)=self.peer_key(head,other)?;
+        let node=self.peer(head,other)?;
         std::thread::scope(|s|s.spawn(move||{
+            if crate::relay::is_default(std::str::from_utf8(&node.rpc_domain).map_err(|_|"银行域名无效")?,node.rpc_port) {
+                let remote=crate::health::Identity::new(self.client.info().genesis_hash.0,
+                    std::str::from_utf8(other).map_err(|_|"银行 CID 无效")?,
+                    std::str::from_utf8(&node.peer_id).map_err(|_|"银行节点无效")?)?;
+                let epoch=self.value::<[u8;32]>(head,offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(other))?
+                    .ok_or("对端清算行未登记")?;
+                let (pipe,leaf)=crate::relay::connect(&remote,Some(epoch))?;
+                let transport=self.tls.interbank_relay(leaf.clone())?;
+                let mut tls=crate::relay::tls_connect(pipe,leaf,Some(transport))?;
+                return crate::relay::post(&mut tls,crate::relay::HOST,path,&request);
+            }
             let transport = self.tls.interbank(&pins.server)?;
             let client=reqwest::blocking::Client::builder().tls_backend_preconfigured(transport)
                 .tls_info(true).https_only(true).no_proxy().redirect(reqwest::redirect::Policy::none())

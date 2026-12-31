@@ -40,7 +40,7 @@ pub(crate) struct App {
     config: Arc<Config>,
     pub(crate) auth: Auth,
     pub(crate) module: Arc<dyn crate::modules::Backend>,
-    pub(crate) tuyuwork: Arc<Mutex<BTreeMap<String, (i64, Arc<dyn crate::modules::Employee>)>>>,
+    web_tickets: Arc<Mutex<BTreeMap<String, tuyuwork::WebTicket>>>,
     instance: String,
 }
 
@@ -54,7 +54,7 @@ impl App {
             config: Arc::new(config),
             auth,
             module,
-            tuyuwork: Arc::default(),
+            web_tickets: Arc::default(),
             instance: Uuid::new_v4().simple().to_string(),
         }
     }
@@ -229,7 +229,7 @@ pub(crate) fn router(state: App) -> Router {
             genesis: state.auth.genesis,
             module: state.auth.module_id.clone(),
             origin: state.auth.origin.clone(),
-            workbench: state.module.workbench(),
+            backend: state.module.clone(),
         }.routes())
     };
     router.layer(DefaultBodyLimit::max(64 * 1024))
@@ -380,7 +380,11 @@ async fn boot(State(app): State<App>, headers: HeaderMap) -> Http<Json<serde_jso
 
 async fn logout(State(app): State<App>, headers: HeaderMap) -> Http<Response> {
     same_origin(&app, &headers)?;
-    if let Some(token) = cookie(&headers, TOKEN) {
+    end_session(&app, &headers).await
+}
+
+async fn end_session(app: &App, headers: &HeaderMap) -> Http<Response> {
+    if let Some(token) = cookie(headers, TOKEN) {
         if let Some(access) = app.auth.access(token).map_err(invalid)? {
             app.module.logout(&access.digest).await;
         }
@@ -576,7 +580,10 @@ async fn status(
 
 async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
     let path = request.uri().path();
-    if path.starts_with("/api/onapp/registration/") || path.starts_with("/api/onapp/host/") {
+    if path.starts_with("/api/onapp/registration/")
+        || path.starts_with("/api/onapp/host/")
+        || is_tuyuwork_api(path)
+    {
         return Ok(StatusCode::NOT_FOUND.into_response());
     }
     if path.starts_with("/api/node/auth/qr/") && !nodeon::onauth::allows(request.method().as_str(), path) {
@@ -592,8 +599,26 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
     if crate::modules::is_workspace(&app.config.module.id) {
         return app.module.application_api(request).await;
     }
+    if cookie(request.headers(), tuyuwork::WEB_COOKIE).is_some() {
+        return tuyuwork::web_page(&app, request).await;
+    }
     if *request.method() == Method::POST && app.module.upstream_logout(request.uri().path()) {
         return logout(State(app), request.into_parts().0.headers).await;
+    }
+    if *request.method() == Method::GET
+        && app.module.odoo_path(path)
+        && app.module.upstream_logout(path)
+    {
+        let headers = request.headers();
+        let same_site = headers.get("sec-fetch-site").is_some_and(|value| value == "same-origin");
+        let same_referrer = headers.get(header::REFERER)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| reqwest::Url::parse(value).ok())
+            .is_some_and(|url| url.origin() == app.config.origin.origin());
+        if !same_site && !same_referrer {
+            return Err(fail(StatusCode::FORBIDDEN, "请从 Odoo 管理页退出"));
+        }
+        return end_session(&app, headers).await;
     }
     let Some(token) = cookie(request.headers(), TOKEN) else {
         return Ok(Redirect::to("/login").into_response());
@@ -601,7 +626,18 @@ async fn proxy(State(app): State<App>, request: Request) -> Http<Response> {
     let Some(access) = app.auth.access(token).map_err(invalid)? else {
         return Ok(Redirect::to("/login").into_response());
     };
-    app.module.admin(&access.cid, &access.digest, request).await
+    let return_to_login = (app.module.odoo_path(path) && *request.method() == Method::GET)
+        .then(|| token.to_owned());
+    match app.module.admin(&access.cid, &access.digest, request).await {
+        Err((StatusCode::UNAUTHORIZED, _)) if return_to_login.is_some() => {
+            app.module.logout(&access.digest).await;
+            if let Some(token) = return_to_login {
+                app.auth.logout(&token).map_err(invalid)?;
+            }
+            Ok(([(SET_COOKIE, set_cookie(TOKEN, "", 0))], Redirect::to("/login")).into_response())
+        }
+        outcome => outcome,
+    }
 }
 
 use nodeon::tls::{
@@ -642,18 +678,18 @@ pub(crate) fn service_certificate(
 }
 
 mod tuyuwork {
-    //! 链上应用共用的设备配对、员工会话及业务请求重投回执。
+    //! 链上应用共用的设备配对、钱包验签和员工网页会话。
 
     use crate::web::{App, Http, fail, invalid, same_origin, tuyuwork_manager};
     use axum::{
-        Json, Router,
-        extract::{Path, State},
+        Form, Json, Router,
+        extract::{Path, Request, State},
         http::{HeaderMap, StatusCode, header},
-        response::{IntoResponse, Response},
+        response::{IntoResponse, Redirect, Response},
         routing::{get, post},
     };
     use nodeon::qr;
-    use onpsql::institution::{TuyuWorkDevice, TuyuWorkStore, WriteReceipt};
+    use onpsql::institution::{TuyuWorkDevice, TuyuWorkStore};
     use serde::Deserialize;
     use serde_json::{Value, json};
     use sha2::{Digest, Sha256};
@@ -661,9 +697,17 @@ mod tuyuwork {
 
     const SESSION: i64 = 900;
     const CHALLENGE: i64 = 120;
+    const TICKET: i64 = 30;
 
     const INSTITUTION: &str = "x-tuyuwork-institution";
-    const REQUEST: &str = "idempotency-key";
+    pub(super) const WEB_COOKIE: &str = "__Host-tuyuwork-session";
+
+    pub(super) struct WebTicket {
+        institution: String,
+        token: String,
+        entry: String,
+        until: i64,
+    }
 
     pub(crate) fn router() -> Router<App> {
         Router::new()
@@ -671,8 +715,8 @@ mod tuyuwork {
             .route("/devices/{grant}/revoke", post(revoke))
             .route("/challenge", post(challenge))
             .route("/session", post(login))
+            .route("/web", post(web))
             .route("/logout", post(logout))
-            .route("/call", post(call))
     }
 
     fn now() -> i64 {
@@ -809,7 +853,6 @@ mod tuyuwork {
         device_id: String,
         request_id: String,
         signature: String,
-        password: String,
     }
 
     async fn login(State(app): State<App>, Json(input): Json<Login>) -> Http<Json<Value>> {
@@ -823,7 +866,7 @@ mod tuyuwork {
         ) {
             return Err(invalid("员工钱包签名长度无效".into()));
         }
-        let (challenge, name) = tuyuwork
+        let challenge = tuyuwork
             .consume(&input.grant_id, &input.device_id, &input.request_id, now())
             .map_err(invalid)?
             .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "员工签名请求已失效"))?;
@@ -839,10 +882,6 @@ mod tuyuwork {
             .tuyuwork_wallet(&challenge.person_cid, &challenge.wallet)
             .await
             .map_err(|_| fail(StatusCode::UNAUTHORIZED, "员工钱包任职身份已变化"))?;
-        let upstream = app
-            .module
-            .employee(&input.institution_cid, &name, &input.password)
-            .await?;
         let token = format!("{}{}", random(), random());
         let key = digest(token.as_bytes());
         let time = now();
@@ -860,12 +899,122 @@ mod tuyuwork {
         {
             return Err(fail(StatusCode::UNAUTHORIZED, "配对授权已失效"));
         }
-        let mut sessions = app.tuyuwork.lock().await;
-        sessions.retain(|_, (until, _)| *until > time);
-        sessions.insert(key, (expires, upstream));
-        Ok(Json(
-            json!({"token":token,"expiresAt":expires,"identity":name,"modules":[app.auth.module_id.as_ref()]}),
-        ))
+        issue_web(&app, &tuyuwork, input.institution_cid, token, expires).await
+    }
+
+    async fn issue_web(
+        app: &App,
+        tuyuwork: &TuyuWorkStore,
+        institution: String,
+        token: String,
+        expires: i64,
+    ) -> Http<Json<Value>> {
+        let key = digest(token.as_bytes());
+        let device = tuyuwork.session(&key, now()).map_err(invalid)?
+            .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "配对授权已失效"))?;
+        let entry = match app.module.staff_web(&institution, &device.person_cid, &key, device.can_charge).await {
+            Ok(entry) => entry,
+            Err(error) => {
+                tuyuwork.sign_out(&key).map_err(invalid)?;
+                return Err(error);
+            }
+        };
+        if tuyuwork.session(&key, now()).map_err(invalid)?.is_none() {
+            app.module.logout(&key).await;
+            return Err(fail(StatusCode::UNAUTHORIZED, "配对授权已失效"));
+        }
+        let ticket = format!("{}{}", random(), random());
+        let now = now();
+        let mut tickets = app.web_tickets.lock().await;
+        tickets.retain(|_, ticket| ticket.until > now);
+        tickets.insert(digest(ticket.as_bytes()), WebTicket {
+            institution,
+            token: token.clone(),
+            entry,
+            until: now + TICKET,
+        });
+        Ok(Json(json!({"token":token,"ticket":ticket,"expiresAt":expires})))
+    }
+
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Redemption {
+        ticket: String,
+    }
+
+    fn valid_secret(secret: &str) -> bool {
+        secret.len() == 64 && secret.bytes().all(|byte| byte.is_ascii_hexdigit())
+    }
+
+    async fn web(State(app): State<App>, headers: HeaderMap, Form(input): Form<Redemption>) -> Http<Response> {
+        if headers.contains_key(header::ORIGIN) {
+            same_origin(&app, &headers)?;
+        }
+        let denied = || fail(StatusCode::UNAUTHORIZED, "员工网页凭证已失效");
+        if !valid_secret(&input.ticket) {
+            return Err(denied());
+        }
+        let ticket = app.web_tickets.lock().await.remove(&digest(input.ticket.as_bytes()))
+            .filter(|ticket| ticket.until > now())
+            .ok_or_else(denied)?;
+        let auth = store(&app, &ticket.institution)?;
+        if auth.session(&digest(ticket.token.as_bytes()), now()).map_err(invalid)?.is_none() {
+            return Err(denied());
+        }
+        let token = format!("{}.{}", ticket.institution, ticket.token);
+        Ok(([(header::SET_COOKIE, super::set_cookie(WEB_COOKIE, &token, SESSION as u32))],
+            Redirect::to(&ticket.entry)).into_response())
+    }
+
+    pub(super) async fn web_page(app: &App, mut request: Request) -> Http<Response> {
+        let denied = || fail(StatusCode::UNAUTHORIZED, "请重新扫码登录员工网页");
+        let path = request.uri().path();
+        if !app.module.odoo_path(path) {
+            return Err(fail(StatusCode::NOT_FOUND, "此路径不属于员工网页"));
+        }
+        let (cid, token) = super::cookie(request.headers(), WEB_COOKIE)
+            .and_then(|value| value.split_once('.'))
+            .filter(|(_, token)| valid_secret(token))
+            .ok_or_else(denied)?;
+        let auth = store(app, cid)?;
+        let key = digest(token.as_bytes());
+        let time = now();
+        if auth.session(&key, time).map_err(invalid)?.is_none() {
+            app.module.logout(&key).await;
+            return Ok(web_exit());
+        }
+        if path == "/web/session/logout" {
+            let headers = request.headers();
+            if *request.method() == axum::http::Method::GET
+                && !headers.get("sec-fetch-site").is_some_and(|value| value == "same-origin")
+                && !headers.get(header::REFERER)
+                    .and_then(|value| value.to_str().ok())
+                    .and_then(|value| reqwest::Url::parse(value).ok())
+                    .is_some_and(|url| url.origin() == app.config.origin.origin())
+            {
+                return Err(fail(StatusCode::FORBIDDEN, "请从员工网页退出"));
+            }
+            auth.sign_out(&key).map_err(invalid)?;
+            app.module.logout(&key).await;
+            return Ok(web_exit());
+        }
+        let cid = cid.to_owned();
+        if path == "/websocket" {
+            crate::modules::guard_employee_socket(&mut request, auth.clone(), key.clone());
+        }
+        match app.module.admin(&cid, &key, request).await {
+            Err((StatusCode::UNAUTHORIZED, _)) => {
+                auth.sign_out(&key).map_err(invalid)?;
+                app.module.logout(&key).await;
+                Ok(web_exit())
+            }
+            response => response,
+        }
+    }
+
+    fn web_exit() -> Response {
+        ([(header::SET_COOKIE, super::set_cookie(WEB_COOKIE, "", 0))],
+            Redirect::to("/login")).into_response()
     }
 
     // 登录挑战是普通业务授权。独立域把签名绑定到本机构、本设备和原请求。
@@ -886,7 +1035,7 @@ mod tuyuwork {
         )
     }
 
-    fn employee(app: &App, headers: &HeaderMap) -> Http<(TuyuWorkStore, TuyuWorkDevice, String)> {
+    fn employee(app: &App, headers: &HeaderMap) -> Http<(TuyuWorkStore, String)> {
         let denied = || fail(StatusCode::UNAUTHORIZED, "员工会话已失效");
         let cid = headers
             .get(INSTITUTION)
@@ -896,82 +1045,19 @@ mod tuyuwork {
             .get(header::AUTHORIZATION)
             .and_then(|v| v.to_str().ok())
             .and_then(|v| v.strip_prefix("Bearer "))
-            .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+            .filter(|v| valid_secret(v))
             .ok_or_else(denied)?;
         let tuyuwork = store(app, cid)?;
         let key = digest(token.as_bytes());
-        let device = tuyuwork
-            .session(&key, now())
-            .map_err(invalid)?
-            .ok_or_else(denied)?;
-        Ok((tuyuwork, device, key))
+        tuyuwork.session(&key, now()).map_err(invalid)?.ok_or_else(denied)?;
+        Ok((tuyuwork, key))
     }
 
     async fn logout(State(app): State<App>, headers: HeaderMap) -> Http<StatusCode> {
-        let (tuyuwork, _, key) = employee(&app, &headers)?;
+        let (tuyuwork, key) = employee(&app, &headers)?;
         tuyuwork.sign_out(&key).map_err(invalid)?;
-        app.tuyuwork.lock().await.remove(&key);
+        app.module.logout(&key).await;
         Ok(StatusCode::NO_CONTENT)
-    }
-
-    async fn call(
-        State(app): State<App>,
-        headers: HeaderMap,
-        Json(input): Json<Value>,
-    ) -> Http<Response> {
-        let (tuyuwork, device, key) = employee(&app, &headers)?;
-        let mutates = app.module.authorize(&input, device.can_charge)?;
-        let upstream = app
-            .tuyuwork
-            .lock()
-            .await
-            .get(&key)
-            .cloned()
-            .filter(|(expires, _)| *expires > now())
-            .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "请重新登录员工端"))?
-            .1;
-        let request = if mutates {
-            let idempotency = headers
-                .get(REQUEST)
-                .and_then(|value| value.to_str().ok())
-                .ok_or_else(|| invalid("业务操作缺少请求号".into()))?;
-            id(idempotency)?;
-            let payload = serde_json::to_vec(&json!([
-                input["method"],
-                input["path"],
-                input.get("query").cloned().unwrap_or_else(|| json!({})),
-                input["body"]
-            ]))
-            .map_err(|_| invalid("业务参数无效".into()))?;
-            match tuyuwork
-                .claim(&device.grant_id, idempotency, &digest(&payload))
-                .map_err(invalid)?
-            {
-                WriteReceipt::First => Some(idempotency),
-                WriteReceipt::Pending => {
-                    return Err(fail(
-                        StatusCode::CONFLICT,
-                        "原请求状态待确认，请先查询业务记录",
-                    ));
-                }
-                WriteReceipt::Done(status, body) => return reply(status, body),
-            }
-        } else {
-            None
-        };
-        let result = upstream.call(input).await?;
-        if let Some(request) = request.filter(|_| result.status < 500) {
-            tuyuwork
-                .finish(&device.grant_id, request, result.status, &result.body)
-                .map_err(invalid)?;
-        }
-        reply(result.status, result.body)
-    }
-
-    fn reply(status: u16, body: String) -> Http<Response> {
-        let status = StatusCode::from_u16(status)
-            .map_err(|_| fail(StatusCode::BAD_GATEWAY, "业务回执状态无效"))?;
-        Ok((status, [(header::CONTENT_TYPE, "application/json")], body).into_response())
     }
 
     #[cfg(test)]

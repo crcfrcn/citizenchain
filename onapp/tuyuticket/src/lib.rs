@@ -1,6 +1,3 @@
-//! 途遇票务复用原版 Hi.Events 的业务接口和工作台。
-#[path = "../../src/tuyuwork.rs"]
-mod support;
+//! 员工配对入口由链上应用共用，业务页面使用原版 Odoo。
+
 pub mod host;
-mod runtime;
-pub mod tuyuwork;

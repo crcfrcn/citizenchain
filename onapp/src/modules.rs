@@ -1,16 +1,28 @@
 //! 只装载随节点打包的模块和受保护的服务配置。
 
-use crate::web::{Http, fail};
-use axum::{extract::Request, http::StatusCode, response::Response};
-use serde_json::Value;
+use crate::web::{Http, HttpError, fail};
+use axum::{extract::Request, http::{StatusCode, header}, response::Response};
+use reqwest::{Certificate, Client, Url};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use std::{
     future::Future,
-    io::Read,
+    collections::BTreeMap,
+    io::{BufRead, BufReader, Read, Write},
     net::{Ipv4Addr, SocketAddr},
     path::{Path, PathBuf},
     pin::Pin,
+    process::{Child, Command, Stdio},
     sync::Arc,
+    time::{Duration, Instant},
 };
+
+use tokio::sync::Mutex;
+use uuid::Uuid;
+
+// 共用已有限制和 TLS 代理，只使用经扫码认证后转发的 HTTP 请求。
+#[path = "tuyuwork.rs"]
+mod transport;
 
 pub(crate) const CITIZENPAY_MANIFEST: &str = "/api/onapp/host/citizenpay-manifest";
 
@@ -27,7 +39,7 @@ pub struct Config {
     pub module: Module,
     pub origin: reqwest::Url,
     pub assets: PathBuf,
-    pub runtime: PathBuf,
+    pub odoo: PathBuf,
     pub data: PathBuf,
     pub certificate: PathBuf,
     pub key: PathBuf,
@@ -84,37 +96,11 @@ impl Config {
             origin,
             data,
             assets: if id=="offbank" { module_root.join("frontend") } else {resources.join("frontend")},
-            runtime: module_root.join("runtime"),
+            odoo: resources.join("odoo"),
             certificate: tls.join("cert.pem"),
             key: tls.join("key.pem"),
             listen,
         })
-    }
-
-    #[cfg(feature = "tuyutour")]
-    pub fn tour(&self) -> tuyutour::host::Runtime {
-        tuyutour::host::Runtime {
-            resources: self.runtime.clone(),
-            data: self.data.join("sites"),
-            origin: self.origin.clone(),
-            certificate: self.certificate.clone(),
-            key: self.key.clone(),
-        }
-    }
-
-    #[cfg(feature = "tuyuticket")]
-    pub fn ticket(&self) -> tuyuticket::host::Runtime {
-        tuyuticket::host::Runtime {
-            resources: self.runtime.clone(),
-            data: self.data.join("sites"),
-            origin: self.origin.clone(),
-        }
-    }
-
-    #[cfg(any(feature = "tuyufood", feature = "tuyuhotel", feature = "tuyufactory"))]
-    fn site<T>(&self, make: impl FnOnce(PathBuf, PathBuf, reqwest::Url, PathBuf, PathBuf) -> T) -> T {
-        make(self.runtime.clone(), self.data.join("sites"), self.origin.clone(),
-             self.certificate.clone(), self.key.clone())
     }
 
     pub fn verify_files(&self) -> Result<(), String> {
@@ -180,31 +166,26 @@ pub(crate) trait Backend: Send + Sync {
     fn application_api(&self, _request: Request) -> Operation<'_, Response> {
         Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "应用接口不存在")) })
     }
+    fn odoo_path(&self, _path: &str) -> bool {
+        false
+    }
     fn upstream_logout(&self, _path: &str) -> bool {
         false
     }
     fn tuyuwork_labels(&self) -> Value;
     fn valid_employee(&self, name: &str) -> bool;
-    fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool>;
+    fn sign_in<'a>(&'a self, _cid: &'a str, _person: &'a str, _key: &'a str)
+    -> Operation<'a, ()> {
+        Box::pin(async { Ok(()) })
+    }
+    fn staff_web<'a>(&'a self, _cid: &'a str, _person: &'a str, _key: &'a str, _can_charge: bool)
+    -> Operation<'a, String> {
+        Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "此模块未开通员工网页")) })
+    }
     fn admin<'a>(&'a self, cid: &'a str, key: &'a str, request: Request)
     -> Operation<'a, Response>;
     fn public(&self, origin: reqwest::Url, request: Request) -> Operation<'_, Response>;
     fn logout<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>>;
-    fn employee<'a>(
-        &'a self,
-        cid: &'a str,
-        name: &'a str,
-        password: &'a str,
-    ) -> Operation<'a, Arc<dyn Employee>>;
-}
-
-pub(crate) struct Reply {
-    pub status: u16,
-    pub body: String,
-}
-
-pub(crate) trait Employee: Send + Sync {
-    fn call(&self, request: Value) -> Operation<'_, Reply>;
 }
 
 pub(crate) const WORKSPACE: &str = "/workbench";
@@ -230,6 +211,21 @@ pub(crate) fn is_workspace(id: &str) -> bool {
 
 /// 新模块在这里登记工厂，共用宿主和员工路由直接调用同一接口。
 pub(crate) fn backend(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
+    if let Some(application) = tuyu_application(&config.module.id) {
+        return Ok(Arc::new(OdooLogin::new(config, application)));
+    }
+    module_backend(config, store)
+}
+
+fn tuyu_application(id: &str) -> Option<onpsql::institution::Application> {
+    use onpsql::institution::Application::{self, Factory, Food, Hotel, Ticket, Tour};
+    match Application::from_module(id) {
+        Ok(application @ (Food | Hotel | Ticket | Tour | Factory)) if supports(id) => Some(application),
+        _ => None,
+    }
+}
+
+fn module_backend(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn Backend>, String> {
     match config.module.id.as_str() {
         #[cfg(feature = "offbank")]
         onapp_offbank::ID => {
@@ -241,25 +237,520 @@ pub(crate) fn backend(config: &Config, store: &onpsql::Store) -> Result<Arc<dyn 
         onapp_private::ID => Workspace::new(config, store, nodeon::ApplicationAudience::Private),
         #[cfg(feature = "personal")]
         crate::personal::ID => Workspace::new(config, store, nodeon::ApplicationAudience::Personal),
-        #[cfg(feature = "tuyufood")]
-        "tuyufood" => Ok(Arc::new(tuyufood::host::Host::new(config.site(tuyufood::host::Runtime::new), store.clone()))),
-        #[cfg(feature = "tuyuhotel")]
-        "tuyuhotel" => Ok(Arc::new(tuyuhotel::host::Host::new(config.site(tuyuhotel::host::Runtime::new), store.clone()))),
-        #[cfg(feature = "tuyufactory")]
-        "tuyufactory" => Ok(Arc::new(tuyufactory::host::Host::new(config.site(tuyufactory::host::Runtime::new), store.clone()))),
-        #[cfg(feature = "tuyuticket")]
-        "tuyuticket" => Ok(Arc::new(tuyuticket::host::Host::new(
-            config.ticket(),
-            store.clone(),
-        ))),
-        #[cfg(feature = "tuyutour")]
-        "tuyutour" => Ok(Arc::new(tuyutour::host::Host::new(
-            config.tour(),
-            store.clone(),
-        ))),
         _ => Err("该应用没有安装可启动的宿主".into()),
     }
 }
+
+
+const ODOO: &str = "/odoo";
+
+#[derive(Clone)]
+struct OdooRuntime {
+    application: onpsql::institution::Application,
+    resources: PathBuf,
+    data: PathBuf,
+    origin: Url,
+    certificate: PathBuf,
+    key: PathBuf,
+}
+
+impl OdooRuntime {
+    fn python(&self) -> PathBuf {
+        if cfg!(windows) {
+            self.resources.join("python/python.exe")
+        } else {
+            self.resources.join("python/bin/python3")
+        }
+    }
+}
+
+/// 五个途遇模块共用原版 Odoo 网页会话。
+struct OdooLogin {
+    runtime: OdooRuntime,
+    sites: Mutex<BTreeMap<String, Arc<Odoo>>>,
+    sessions: Mutex<BTreeMap<String, Session>>,
+}
+
+#[derive(Clone)]
+struct Session {
+    cid: String,
+    site: Arc<Odoo>,
+    cookie: String,
+    until: Instant,
+}
+
+impl OdooLogin {
+    fn new(config: &Config, application: onpsql::institution::Application) -> Self {
+        Self {
+            runtime: OdooRuntime {
+                application,
+                resources: config.odoo.clone(),
+                data: config.data.join("odoo"),
+                origin: config.origin.clone(),
+                certificate: config.certificate.clone(),
+                key: config.key.clone(),
+            },
+            sites: Mutex::default(),
+            sessions: Mutex::default(),
+        }
+    }
+
+    async fn open(&self, cid: &str, person: &str, key: &str, staff: bool, can_charge: bool) -> Http<String> {
+        let site = self.site(cid).await?;
+        let (cookie, entry) = site.sign_in(person, staff, can_charge).await?;
+        let now = Instant::now();
+        let mut sessions = self.sessions.lock().await;
+        sessions.retain(|_, session| session.until > now);
+        sessions.insert(key.to_owned(), Session {
+            cid: cid.to_owned(), site, cookie, until: now + Duration::from_secs(900),
+        });
+        Ok(entry)
+    }
+
+    async fn site(&self, cid: &str) -> Http<Arc<Odoo>> {
+        let mut sites = self.sites.lock().await;
+        if let Some(site) = sites.get(cid).filter(|site| site.listening()) {
+            return Ok(site.clone());
+        }
+        let runtime = self.runtime.clone();
+        let institution = cid.to_owned();
+        let site = tokio::task::spawn_blocking(move || Odoo::start(&runtime, &institution))
+            .await
+            .map_err(|_| unavailable("Odoo 启动任务中断"))?
+            .map_err(unavailable)?;
+        let site = Arc::new(site);
+        sites.insert(cid.to_owned(), site.clone());
+        Ok(site)
+    }
+
+    pub async fn admin(&self, cid: &str, key: &str, request: Request) -> Http<Response> {
+        let path = request.uri().path();
+        if path == "/web/database" || path.starts_with("/web/database/") {
+            return Err(fail(StatusCode::NOT_FOUND, "Odoo 管理页没有数据库管理入口"));
+        }
+        if matches!(path, "/web/login" | "/web/session/authenticate") {
+            return Err(fail(StatusCode::UNAUTHORIZED, "请使用公民钱包登录"));
+        }
+        let session = self.sessions.lock().await.get(key).cloned()
+            .filter(|session| session.cid == cid && session.until > Instant::now())
+            .ok_or_else(|| fail(StatusCode::UNAUTHORIZED, "请重新扫码登录"))?;
+        if path == "/websocket" && request.headers().get(header::UPGRADE)
+            .is_some_and(|value| value.as_bytes().eq_ignore_ascii_case(b"websocket"))
+        {
+            return session.websocket(&self.runtime.origin, request).await;
+        }
+        let response = transport::forward(
+            &session.site.client, &session.site.origin, &self.runtime.origin, Some(&session.cookie), request,
+        ).await?;
+        if response.status().is_redirection() && response.headers().get(header::LOCATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| self.runtime.origin.join(value).ok())
+            .is_some_and(|location| location.path() == "/web/login")
+        {
+            return Err(fail(StatusCode::UNAUTHORIZED, "请重新扫码登录"));
+        }
+        Ok(response)
+    }
+
+    pub async fn logout(&self, key: &str) {
+        let session = self.sessions.lock().await.remove(key);
+        if let Some(session) = session {
+            if let Ok(url) = session.site.origin.join("/web/session/logout") {
+                let _ = session.site.client.get(url)
+                    .header(header::COOKIE, session.cookie)
+                    .timeout(Duration::from_secs(4))
+                    .send().await;
+            }
+        }
+    }
+
+}
+
+#[derive(Clone)]
+struct EmployeeSocket {
+    store: onpsql::institution::TuyuWorkStore,
+    key: String,
+}
+
+pub(crate) fn guard_employee_socket(request: &mut Request, store: onpsql::institution::TuyuWorkStore, key: String) {
+    request.extensions_mut().insert(EmployeeSocket { store, key });
+}
+
+impl Session {
+    async fn websocket(&self, public: &Url, mut request: Request) -> Http<Response> {
+        let headers = request.headers();
+        if *request.method() != axum::http::Method::GET
+            || headers.get(header::ORIGIN).and_then(|value| value.to_str().ok())
+                != Some(public.origin().ascii_serialization().as_str())
+        {
+            return Err(fail(StatusCode::FORBIDDEN, "Odoo 实时连接来源无效"));
+        }
+        let mut target = self.site.origin.join("/websocket")
+            .map_err(|_| unavailable("Odoo 实时连接地址无效"))?;
+        target.set_query(request.uri().query());
+        let mut upstream = self.site.client.get(target)
+            .header(header::CONNECTION, "upgrade")
+            .header(header::UPGRADE, "websocket")
+            .header(header::COOKIE, &self.cookie)
+            .header(header::ORIGIN, public.origin().ascii_serialization())
+            .header("x-forwarded-host", public.authority())
+            .header("x-forwarded-proto", "https");
+        for name in [header::SEC_WEBSOCKET_KEY, header::SEC_WEBSOCKET_VERSION, header::SEC_WEBSOCKET_PROTOCOL, header::SEC_WEBSOCKET_EXTENSIONS] {
+            for value in headers.get_all(&name) {
+                upstream = upstream.header(&name, value);
+            }
+        }
+        let upstream = upstream.send().await.map_err(|_| unavailable("Odoo 实时连接未响应"))?;
+        if upstream.status() != StatusCode::SWITCHING_PROTOCOLS {
+            return Err(unavailable("Odoo 实时连接未能升级"));
+        }
+        let mut response = Response::new(axum::body::Body::empty());
+        *response.status_mut() = StatusCode::SWITCHING_PROTOCOLS;
+        for name in [header::CONNECTION, header::UPGRADE, header::SEC_WEBSOCKET_ACCEPT, header::SEC_WEBSOCKET_PROTOCOL, header::SEC_WEBSOCKET_EXTENSIONS] {
+            for value in upstream.headers().get_all(&name) {
+                response.headers_mut().append(&name, value.clone());
+            }
+        }
+        let rescue = request.extensions_mut().remove::<EmployeeSocket>();
+        let downstream = hyper::upgrade::on(&mut request);
+        let until = self.until;
+        tokio::spawn(async move {
+            if let Ok((browser, mut odoo)) = tokio::try_join!(
+                async { downstream.await.map_err(|_| ()) },
+                async { upstream.upgrade().await.map_err(|_| ()) },
+            ) {
+                let mut browser = hyper_util::rt::TokioIo::new(browser);
+                tokio::select! {
+                    _ = tokio::io::copy_bidirectional(&mut browser, &mut odoo) => {}
+                    _ = tokio::time::sleep_until(until.into()) => {}
+                    _ = employee_socket_end(rescue) => {}
+                }
+            }
+        });
+        Ok(response)
+    }
+}
+
+async fn employee_socket_end(lease: Option<EmployeeSocket>) {
+    let Some(lease) = lease else {
+        return std::future::pending().await;
+    };
+    loop {
+        tokio::time::sleep(Duration::from_secs(1)).await;
+        let lease = lease.clone();
+        let valid = tokio::task::spawn_blocking(move ||
+            lease.store.session(&lease.key, chrono::Utc::now().timestamp()).is_ok_and(|device| device.is_some())
+        ).await.unwrap_or(false);
+        if !valid {
+            return;
+        }
+    }
+}
+
+impl Backend for OdooLogin {
+    fn verify(&self) -> Result<(), String> {
+        let runtime = &self.runtime;
+        if !runtime.python().is_file()
+            || !runtime.resources.join("odoo/odoo-bin").is_file()
+            || !runtime.resources.join("serve.py").is_file()
+        {
+            return Err("缺少锁定版 Odoo 运行件".into());
+        }
+        Ok(())
+    }
+
+    fn workbench(&self) -> &'static str {
+        ODOO
+    }
+
+    fn odoo_path(&self, path: &str) -> bool {
+        [ODOO, "/web", "/mail", "/bus", "/websocket", "/pos"].iter().any(|prefix| {
+            path == *prefix || path.strip_prefix(*prefix).is_some_and(|rest| rest.starts_with('/'))
+        })
+    }
+
+    fn upstream_logout(&self, path: &str) -> bool {
+        path == "/web/session/logout"
+    }
+
+    fn tuyuwork_labels(&self) -> Value {
+        match self.runtime.application {
+            #[cfg(feature = "tuyufood")]
+            onpsql::institution::Application::Food => tuyufood::host::labels(),
+            #[cfg(feature = "tuyuhotel")]
+            onpsql::institution::Application::Hotel => tuyuhotel::host::labels(),
+            #[cfg(feature = "tuyuticket")]
+            onpsql::institution::Application::Ticket => tuyuticket::host::labels(),
+            #[cfg(feature = "tuyutour")]
+            onpsql::institution::Application::Tour => tuyutour::host::labels(),
+            #[cfg(feature = "tuyufactory")]
+            onpsql::institution::Application::Factory => tuyufactory::host::labels(),
+            _ => Value::Null,
+        }
+    }
+
+    fn valid_employee(&self, name: &str) -> bool {
+        transport::valid_employee(name)
+    }
+
+    fn sign_in<'a>(&'a self, cid: &'a str, person: &'a str, key: &'a str)
+    -> Operation<'a, ()> {
+        Box::pin(async move { self.open(cid, person, key, false, true).await.map(|_| ()) })
+    }
+
+    fn staff_web<'a>(&'a self, cid: &'a str, person: &'a str, key: &'a str, can_charge: bool)
+    -> Operation<'a, String> {
+        Box::pin(async move {
+            // 原版餐饮 POS 基础销售权限包含收款，现有禁止收款的配对不能取得 POS 会话。
+            if !can_charge && matches!(self.runtime.application, onpsql::institution::Application::Food) {
+                return Err(fail(StatusCode::FORBIDDEN, "此岗位禁止收款，无法开通原版 POS 网页"));
+            }
+            self.open(cid, person, key, true, can_charge).await
+        })
+    }
+
+    fn admin<'a>(&'a self, cid: &'a str, key: &'a str, request: Request)
+    -> Operation<'a, Response> {
+        if self.odoo_path(request.uri().path()) {
+            return Box::pin(self.admin(cid, key, request));
+        }
+        Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "应用接口不存在")) })
+    }
+
+    fn public(&self, _: Url, _: Request) -> Operation<'_, Response> {
+        Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "应用入口不存在")) })
+    }
+
+    fn logout<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
+        Box::pin(self.logout(key))
+    }
+
+}
+
+fn unavailable(message: impl Into<String>) -> HttpError {
+    fail(StatusCode::BAD_GATEWAY, message)
+}
+
+struct Odoo {
+    process: std::sync::Mutex<Process>,
+    client: Client,
+    origin: Url,
+    runtime: OdooRuntime,
+    config: PathBuf,
+    database: String,
+    accounts: Mutex<()>,
+}
+
+struct Process(Child);
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
+
+impl Odoo {
+    fn listening(&self) -> bool {
+        self.process.lock().is_ok_and(|mut process| matches!(process.0.try_wait(), Ok(None)))
+    }
+
+    fn start(runtime: &OdooRuntime, cid: &str) -> Result<Self, &'static str> {
+        let database = runtime.application.database(cid)
+            .map_err(|_| "途遇机构 CID 无效")?;
+        // 使用独立的 Odoo 站点配置，酒店登录不会打开既有 Kamra 站点目录。
+        let data = runtime.data.join(cid);
+        let directory = private::Directory::open(&data, false)
+            .map_err(|_| "机构 Odoo 站点未准备")?;
+        let mut config = String::new();
+        directory.open_file("odoo.cfg").map_err(|_| "无法打开机构 Odoo 配置")?
+            .ok_or("机构 Odoo 站点缺少配置")?
+            .take(16 * 1024 + 1).read_to_string(&mut config).map_err(|_| "机构 Odoo 配置不可读")?;
+        let databases: Vec<_> = config.lines()
+            .filter_map(|line| line.split_once('=').filter(|(name, _)| name.trim() == "db_name"))
+            .map(|(_, database)| database.trim())
+            .collect();
+        if config.len() > 16 * 1024 || databases != [database.as_str()] {
+            return Err("Odoo 站点数据库与扫码机构不一致");
+        }
+        let config = data.join("odoo.cfg");
+        let mut process = Process(command(runtime)?
+            .arg(runtime.resources.join("serve.py"))
+            .arg("--config").arg(&config)
+            .arg("--certificate").arg(&runtime.certificate)
+            .arg("--key").arg(&runtime.key)
+            .stdout(Stdio::piped()).spawn().map_err(|_| "无法启动原版 Odoo")?);
+        let stdout = process.0.stdout.take().ok_or("Odoo 进程缺少启动回执")?;
+        let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+        std::thread::spawn(move || {
+            let mut reply = String::new();
+            let parsed = BufReader::new(stdout).take(512).read_line(&mut reply)
+                .ok().and_then(|_| serde_json::from_str::<Value>(&reply).ok())
+                .and_then(|reply| u16::try_from(reply.get("port")?.as_u64()?).ok())
+                .filter(|port| *port != 0);
+            let _ = sender.send(parsed);
+        });
+        let port = receiver.recv_timeout(Duration::from_secs(30))
+            .ok().flatten().ok_or("Odoo 回环 HTTPS 未就绪")?;
+        let mut origin = runtime.origin.clone();
+        origin.set_port(Some(port)).map_err(|_| "Odoo 回环端口无效")?;
+        let certificate = std::fs::read(&runtime.certificate)
+            .ok().and_then(|bytes| Certificate::from_pem(&bytes).ok())
+            .ok_or("Odoo 回环 TLS 证书无效")?;
+        let client = Client::builder().no_proxy()
+            .add_root_certificate(certificate)
+            .redirect(reqwest::redirect::Policy::none())
+            .resolve(origin.host_str().ok_or("Odoo 回环域名无效")?, SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+            .connect_timeout(Duration::from_secs(4)).timeout(Duration::from_secs(40))
+            .build().map_err(|_| "无法建立 Odoo 回环 HTTPS 连接")?;
+        Ok(Self { process: std::sync::Mutex::new(process), client, origin, runtime: runtime.clone(), config, database, accounts: Mutex::default() })
+    }
+
+    async fn sign_in(self: &Arc<Self>, person: &str, staff: bool, can_charge: bool) -> Http<(String, String)> {
+        let _account = self.accounts.lock().await;
+        let prefix = if staff { "tuyuwork" } else { "citizen" };
+        let login = format!("{prefix}-{:x}", Sha256::digest(person.as_bytes()));
+        let (uid, password, entry) = tokio::task::spawn_blocking({
+            let site = self.clone();
+            let login = login.clone();
+            let person = person.to_owned();
+            move || site.account(&login, &person, staff, can_charge)
+        }).await.map_err(|_| unavailable("Odoo 账号准备任务中断"))?.map_err(|message| {
+            if message == "Odoo 员工岗位不符合禁止收款授权" {
+                fail(StatusCode::FORBIDDEN, message)
+            } else {
+                unavailable(message)
+            }
+        })?;
+        let url = self.origin.join("/web/session/authenticate")
+            .map_err(|_| unavailable("Odoo 认证地址无效"))?;
+        let response = self.client.post(url).json(&json!({
+            "jsonrpc":"2.0", "method":"call", "id":1,
+            "params":{"db":self.database,"login":login,"password":password},
+        })).send().await.map_err(|_| unavailable("Odoo 原版认证未响应"))?;
+        let cookie = response.headers().get_all(header::SET_COOKIE).iter()
+            .filter_map(|value| value.to_str().ok())
+            .filter_map(|value| value.split(';').next())
+            .find_map(|value| value.strip_prefix("session_id="))
+            .filter(|value| !value.is_empty() && value.len() <= 256
+                && value.bytes().all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')))
+            .map(|value| format!("session_id={value}"));
+        let body = response.error_for_status().map_err(|_| unavailable("Odoo 原版认证失败"))?
+            .json::<Value>().await.map_err(|_| unavailable("Odoo 认证回执无效"))?;
+        if body["result"]["uid"].as_u64() != Some(uid) {
+            return Err(unavailable("Odoo 未建立该人员的管理会话"));
+        }
+        Ok((cookie.ok_or_else(|| unavailable("Odoo 未返回网页会话"))?, entry))
+    }
+
+    fn account(&self, login: &str, person: &str, staff: bool, can_charge: bool) -> Result<(u64, String, String), &'static str> {
+        let path = self.config.with_file_name("accounts");
+        let directory = private::Directory::open(&path, true)
+            .map_err(|_| "无法打开Odoo 受保护账号凭据目录")?;
+        let mut password = String::new();
+        if let Some(file) = directory.open_file(login).map_err(|_| "无法读取Odoo 账号凭据")? {
+            file.take(65).read_to_string(&mut password).map_err(|_| "Odoo 账号凭据不可读")?;
+        } else {
+            password = format!("{}{}", Uuid::new_v4().simple(), Uuid::new_v4().simple());
+            private::write_secret_bytes_atomic(&path.join(login), password.as_bytes())
+                .map_err(|_| "无法保存Odoo 受保护账号凭据")?;
+        }
+        if password.len() != 64 || !password.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err("Odoo 账号凭据格式无效");
+        }
+        // Odoo 自带 shell 以 ORM 管理账号，员工与管理端使用不同账号。
+        use onpsql::institution::Application::{Food, Hotel};
+        let group = match (self.runtime.application, staff) {
+            (Food, true) => "point_of_sale.group_pos_user",
+            (Hotel, true) => "hotel.group_hotel_user",
+            (Hotel, false) => "hotel.group_hotel_manager",
+            _ => "base.group_user",
+        };
+        let arguments = json!([login, person, password, group, staff, can_charge]).to_string();
+        let mut child = Process(command(&self.runtime)?
+            .arg(self.runtime.resources.join("odoo/odoo-bin"))
+            .args(["shell", "--no-http", "-d"]).arg(&self.database)
+            .arg("-c").arg(&self.config)
+            .stdin(Stdio::piped()).stdout(Stdio::piped())
+            .spawn().map_err(|_| "无法启动 Odoo 原版账号管理")?);
+        {
+            let mut input = child.0.stdin.take().ok_or("Odoo 账号管理缺少输入")?;
+            writeln!(input, "import json\nlogin, person, password, group, staff, can_charge = json.loads({})", json!(arguments))
+                .and_then(|_| input.write_all(ACCOUNT.as_bytes()))
+                .map_err(|_| "无法提交 Odoo 账号请求")?;
+        }
+        let deadline = Instant::now() + Duration::from_secs(35);
+        loop {
+            if let Some(status) = child.0.try_wait().map_err(|_| "无法回读 Odoo 账号管理状态")? {
+                if !status.success() {
+                    return Err("Odoo 无法开通或复用该人员的Odoo 账号");
+                }
+                break;
+            }
+            if Instant::now() >= deadline {
+                return Err("Odoo 原版账号管理未就绪");
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let mut output = String::new();
+        child.0.stdout.take().ok_or("Odoo 账号管理缺少回执")?
+            .take(512).read_to_string(&mut output).map_err(|_| "Odoo 账号回执不可读")?;
+        let receipt: Value = serde_json::from_str(&output).map_err(|_| "Odoo 账号回执无效")?;
+        if receipt["charge_denied"].as_bool() == Some(true) {
+            return Err("Odoo 员工岗位不符合禁止收款授权");
+        }
+        let uid = receipt["uid"].as_u64().filter(|id| *id > 1)
+            .ok_or("Odoo 未返回Odoo 账号")?;
+        let entry = match receipt["pos"].as_u64() {
+            Some(0) => "/odoo/action-point_of_sale.action_pos_config_kanban".to_owned(),
+            Some(config) => format!("/pos/ui/{config}"),
+            None => ODOO.to_owned(),
+        };
+        Ok((uid, password, entry))
+    }
+}
+
+fn command(runtime: &OdooRuntime) -> Result<Command, &'static str> {
+    let paths = std::env::join_paths([
+        runtime.resources.join("python/site-packages"),
+        runtime.resources.join("odoo"),
+    ]).map_err(|_| "Odoo 运行件路径无效")?;
+    let mut command = Command::new(runtime.python());
+    command.arg("-B").env_remove("PYTHONHOME").env("PYTHONPATH", paths).env("PYTHONNOUSERSITE", "1")
+        .stdin(Stdio::null()).stderr(Stdio::null());
+    Ok(command)
+}
+
+const ACCOUNT: &str = r#"from odoo import Command
+users = env['res.users'].with_context(active_test=False, no_reset_password=True)
+access = env.ref(group)
+groups = env.ref('base.group_user') | access
+user = users.search([('login', '=', login)], limit=1)
+if not user:
+    user = users.create({
+        'login': login, 'name': person, 'password': password, 'lang': 'zh_CN',
+        'group_ids': [Command.set(groups.ids)],
+    })
+    env.cr.commit()
+if not user.active or not user.has_group(group) or (staff and user.group_ids - groups):
+    raise ValueError('Inactive application account')
+if staff and not can_charge:
+    payments = ('account.payment', 'account.payment.register', 'account.bank.statement.line',
+                'pos.payment', 'payment.transaction')
+    if any(env[model].with_user(user).has_access(mode)
+           for model in payments if model in env for mode in ('create', 'write', 'unlink')):
+        print(json.dumps({'charge_denied': True}))
+        raise SystemExit(0)
+pos = None
+if group == 'point_of_sale.group_pos_user':
+    configs = env['pos.config'].with_user(user).search([], limit=2)
+    if not configs:
+        raise ValueError('No authorized point of sale')
+    pos = configs.id if len(configs) == 1 else 0
+print(json.dumps({'uid': user.id, 'pos': pos}))
+"#;
 
 #[cfg(any(feature = "private", feature = "personal"))]
 struct Workspace {
@@ -373,7 +864,6 @@ impl Backend for Workspace {
     fn workbench(&self) -> &'static str { WORKSPACE }
     fn tuyuwork_labels(&self) -> Value { Value::Null }
     fn valid_employee(&self, _: &str) -> bool { false }
-    fn authorize(&self, _: &Value, _: bool) -> Http<bool> { Ok(false) }
     fn application_api(&self, request: Request) -> Operation<'_, Response> {
         Box::pin(async move { self.request(request).await })
     }
@@ -385,9 +875,6 @@ impl Backend for Workspace {
     }
     fn logout<'a>(&'a self, _: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
         Box::pin(async {})
-    }
-    fn employee<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> Operation<'a, Arc<dyn Employee>> {
-        Box::pin(async { Err(crate::web::fail(StatusCode::NOT_FOUND, "应用接口不存在")) })
     }
 }
 
@@ -413,7 +900,6 @@ mod offbank_adapter {
         fn workbench(&self) -> &'static str { WORKSPACE }
         fn tuyuwork_labels(&self) -> Value { Value::Null }
         fn valid_employee(&self,_:&str)->bool { false }
-        fn authorize(&self,_:&Value,_:bool)->Http<bool>{Ok(false)}
         fn application_api(&self,request:Request)->Operation<'_,Response>{
             Box::pin(async move {Ok(self.handle(request).await)})
         }
@@ -424,384 +910,5 @@ mod offbank_adapter {
             Box::pin(async{Err(fail(StatusCode::NOT_FOUND,"访问域名无效"))})
         }
         fn logout<'a>(&'a self,_:&'a str)->Pin<Box<dyn Future<Output=()>+Send+'a>>{Box::pin(async{})}
-        fn employee<'a>(&'a self,_:&'a str,_:&'a str,_:&'a str)->Operation<'a,Arc<dyn Employee>>{
-            Box::pin(async{Err(fail(StatusCode::NOT_FOUND,"无此工作台入口"))})
-        }
-    }
-}
-
-#[cfg(feature = "tuyufood")]
-mod tuyufood_adapter {
-    use axum::{extract::Request, http::StatusCode, response::Response};
-    use serde_json::Value;
-    use std::{future::Future, pin::Pin, sync::Arc};
-    use super::{Backend, Employee, Operation, Reply};
-    use crate::web::{Http, fail};
-
-    impl Backend for tuyufood::host::Host {
-        fn verify(&self) -> Result<(), String> {
-            self.verify()
-        }
-        fn workbench(&self) -> &'static str {
-            tuyufood::host::WORKBENCH
-        }
-        fn links(&self) -> &[(&'static str, &'static str)] {
-            tuyufood::host::LINKS
-        }
-        fn tuyuwork_labels(&self) -> Value {
-            tuyufood::tuyuwork::labels()
-        }
-        fn valid_employee(&self, name: &str) -> bool {
-            tuyufood::tuyuwork::valid_employee(name)
-        }
-        fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool> {
-            tuyufood::tuyuwork::authorize(payload, can_charge)
-        }
-
-        fn admin<'a>(
-            &'a self,
-            cid: &'a str,
-            key: &'a str,
-            request: Request,
-        ) -> Operation<'a, Response> {
-            Box::pin(self.admin(cid, key, request))
-        }
-
-        fn public(&self, origin: reqwest::Url, request: Request) -> Operation<'_, Response> {
-            Box::pin(self.public(origin, request))
-        }
-
-        fn logout<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-            Box::pin(self.logout(key))
-        }
-
-        fn employee<'a>(
-            &'a self,
-            cid: &'a str,
-            name: &'a str,
-            password: &'a str,
-        ) -> Operation<'a, Arc<dyn Employee>> {
-            Box::pin(async move {
-                Ok(Arc::new(self.employee(cid, name, password).await?) as Arc<dyn Employee>)
-            })
-        }
-    }
-
-    impl Employee for tuyufood::tuyuwork::Employee {
-        fn call(&self, request: Value) -> Operation<'_, Reply> {
-            Box::pin(async move {
-                let input = serde_json::from_value(request)
-                    .map_err(|_| fail(StatusCode::BAD_REQUEST, "业务请求参数无效"))?;
-                let reply = self
-                    .perform(input)
-                    .await
-                    .map_err(|error| fail(StatusCode::BAD_GATEWAY, error))?;
-                Ok(Reply {
-                    status: reply.status,
-                    body: reply.body,
-                })
-            })
-        }
-    }
-}
-
-#[cfg(feature = "tuyuhotel")]
-mod tuyuhotel_adapter {
-    use axum::{extract::Request, http::StatusCode, response::Response};
-    use serde_json::Value;
-    use std::{future::Future, pin::Pin, sync::Arc};
-    use super::{Backend, Employee, Operation, Reply};
-    use crate::web::{Http, fail};
-
-    impl Backend for tuyuhotel::host::Host {
-        fn verify(&self) -> Result<(), String> {
-            self.verify()
-        }
-
-        fn workbench(&self) -> &'static str {
-            tuyuhotel::host::WORKBENCH
-        }
-
-        fn tuyuwork_labels(&self) -> Value {
-            tuyuhotel::host::labels()
-        }
-
-        fn valid_employee(&self, name: &str) -> bool {
-            tuyuhotel::tuyuwork::valid_employee(name)
-        }
-
-        fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool> {
-            tuyuhotel::tuyuwork::authorize(payload, can_charge)
-        }
-
-        fn admin<'a>(
-            &'a self,
-            cid: &'a str,
-            key: &'a str,
-            request: Request,
-        ) -> Operation<'a, Response> {
-            Box::pin(self.admin(cid, key, request))
-        }
-
-        fn public(&self, _origin: reqwest::Url, _request: Request) -> Operation<'_, Response> {
-            Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "此模块没有公开入口")) })
-        }
-
-        fn logout<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-            Box::pin(self.logout(key))
-        }
-
-        fn employee<'a>(
-            &'a self,
-            cid: &'a str,
-            name: &'a str,
-            password: &'a str,
-        ) -> Operation<'a, Arc<dyn Employee>> {
-            Box::pin(async move {
-                Ok(Arc::new(self.employee(cid, name, password).await?) as Arc<dyn Employee>)
-            })
-        }
-    }
-
-    impl Employee for tuyuhotel::tuyuwork::Employee {
-        fn call(&self, request: Value) -> Operation<'_, Reply> {
-            Box::pin(async move {
-                let input = serde_json::from_value(request)
-                    .map_err(|_| fail(StatusCode::BAD_REQUEST, "业务请求参数无效"))?;
-                let reply = self.perform(input).await?;
-                Ok(Reply {
-                    status: reply.status,
-                    body: reply.body,
-                })
-            })
-        }
-    }
-}
-
-#[cfg(feature = "tuyuticket")]
-mod tuyuticket_adapter {
-    use axum::{extract::Request, http::StatusCode, response::Response};
-    use serde_json::Value;
-    use std::{future::Future, pin::Pin, sync::Arc};
-    use super::{Backend, Employee, Operation, Reply};
-    use crate::web::{Http, fail};
-
-    impl Backend for tuyuticket::host::Host {
-        fn verify(&self) -> Result<(), String> {
-            self.verify()
-        }
-
-        fn workbench(&self) -> &'static str {
-            tuyuticket::host::WORKBENCH
-        }
-
-        fn upstream_logout(&self, path: &str) -> bool {
-            path == "/api/auth/logout"
-        }
-
-        fn tuyuwork_labels(&self) -> Value {
-            tuyuticket::host::labels()
-        }
-
-        fn valid_employee(&self, name: &str) -> bool {
-            tuyuticket::tuyuwork::valid_employee(name)
-        }
-
-        fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool> {
-            tuyuticket::tuyuwork::authorize(payload, can_charge)
-        }
-
-        fn admin<'a>(
-            &'a self,
-            cid: &'a str,
-            key: &'a str,
-            request: Request,
-        ) -> Operation<'a, Response> {
-            Box::pin(self.admin(cid, key, request))
-        }
-
-        fn public(&self, _origin: reqwest::Url, _request: Request) -> Operation<'_, Response> {
-            Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "此模块没有公开入口")) })
-        }
-
-        fn logout<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-            Box::pin(self.logout(key))
-        }
-
-        fn employee<'a>(
-            &'a self,
-            cid: &'a str,
-            name: &'a str,
-            password: &'a str,
-        ) -> Operation<'a, Arc<dyn Employee>> {
-            Box::pin(async move {
-                Ok(Arc::new(self.employee(cid, name, password).await?) as Arc<dyn Employee>)
-            })
-        }
-    }
-
-    impl Employee for tuyuticket::tuyuwork::Employee {
-        fn call(&self, request: Value) -> Operation<'_, Reply> {
-            Box::pin(async move {
-                let call = serde_json::from_value(request)
-                    .map_err(|_| fail(StatusCode::BAD_REQUEST, "业务请求参数无效"))?;
-                let reply = self.perform(call).await?;
-                Ok(Reply {
-                    status: reply.status,
-                    body: reply.body,
-                })
-            })
-        }
-    }
-}
-
-#[cfg(feature = "tuyutour")]
-mod tuyutour_adapter {
-    use axum::{extract::Request, http::StatusCode, response::Response};
-    use serde_json::Value;
-    use std::{future::Future, pin::Pin, sync::Arc};
-    use super::{Backend, Employee, Operation, Reply};
-    use crate::web::{Http, fail};
-
-    impl Backend for tuyutour::host::Host {
-        fn verify(&self) -> Result<(), String> {
-            self.verify()
-        }
-
-        fn workbench(&self) -> &'static str {
-            tuyutour::host::WORKBENCH
-        }
-
-        fn upstream_logout(&self, path: &str) -> bool {
-            path == "/api/auth/sign-out"
-        }
-
-        fn tuyuwork_labels(&self) -> Value {
-            tuyutour::host::labels()
-        }
-
-        fn valid_employee(&self, name: &str) -> bool {
-            tuyutour::tuyuwork::valid_employee(name)
-        }
-
-        fn authorize(&self, payload: &Value, can_charge: bool) -> Http<bool> {
-            tuyutour::tuyuwork::authorize(payload, can_charge)
-        }
-
-        fn admin<'a>(
-            &'a self,
-            cid: &'a str,
-            key: &'a str,
-            request: Request,
-        ) -> Operation<'a, Response> {
-            Box::pin(self.admin(cid, key, request))
-        }
-
-        fn public(&self, _origin: reqwest::Url, _request: Request) -> Operation<'_, Response> {
-            Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "此模块没有公开入口")) })
-        }
-
-        fn logout<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-            Box::pin(self.logout(key))
-        }
-
-        fn employee<'a>(
-            &'a self,
-            cid: &'a str,
-            name: &'a str,
-            password: &'a str,
-        ) -> Operation<'a, Arc<dyn Employee>> {
-            Box::pin(async move {
-                Ok(Arc::new(self.employee(cid, name, password).await?) as Arc<dyn Employee>)
-            })
-        }
-    }
-
-    impl Employee for tuyutour::tuyuwork::Employee {
-        fn call(&self, request: Value) -> Operation<'_, Reply> {
-            Box::pin(async move {
-                let call = serde_json::from_value(request)
-                    .map_err(|_| fail(StatusCode::BAD_REQUEST, "业务请求参数无效"))?;
-                let reply = self.perform(call).await?;
-                Ok(Reply {
-                    status: reply.status,
-                    body: reply.body,
-                })
-            })
-        }
-    }
-}
-
-#[cfg(feature = "tuyufactory")]
-mod tuyufactory_adapter {
-    use axum::{extract::Request, http::StatusCode, response::Response};
-    use serde_json::Value;
-    use std::{future::Future, pin::Pin, sync::Arc};
-    use super::{Backend, Employee, Operation, Reply};
-    use crate::web::{Http, fail};
-
-    impl Backend for tuyufactory::host::Host {
-        fn verify(&self) -> Result<(), String> {
-            self.verify()
-        }
-
-        fn workbench(&self) -> &'static str {
-            tuyufactory::host::WORKBENCH
-        }
-
-        fn tuyuwork_labels(&self) -> Value {
-            tuyufactory::tuyuwork::labels()
-        }
-
-        fn valid_employee(&self, name: &str) -> bool {
-            tuyufactory::tuyuwork::valid_employee(name)
-        }
-
-        fn authorize(&self, payload: &Value, _can_charge: bool) -> Http<bool> {
-            tuyufactory::tuyuwork::authorize(payload)
-        }
-
-        fn upstream_logout(&self, path: &str) -> bool {
-            path == "/api/method/logout"
-        }
-
-        fn admin<'a>(
-            &'a self,
-            cid: &'a str,
-            key: &'a str,
-            request: Request,
-        ) -> Operation<'a, Response> {
-            Box::pin(self.admin(cid, key, request))
-        }
-
-        fn public(&self, _origin: reqwest::Url, _request: Request) -> Operation<'_, Response> {
-            Box::pin(async { Err(fail(StatusCode::NOT_FOUND, "此模块没有公开入口")) })
-        }
-
-        fn logout<'a>(&'a self, key: &'a str) -> Pin<Box<dyn Future<Output = ()> + Send + 'a>> {
-            Box::pin(self.logout(key))
-        }
-
-        fn employee<'a>(
-            &'a self,
-            cid: &'a str,
-            name: &'a str,
-            password: &'a str,
-        ) -> Operation<'a, Arc<dyn Employee>> {
-            Box::pin(async move {
-                Ok(Arc::new(self.employee(cid, name, password).await?) as Arc<dyn Employee>)
-            })
-        }
-    }
-
-    impl Employee for tuyufactory::tuyuwork::Employee {
-        fn call(&self, request: Value) -> Operation<'_, Reply> {
-            Box::pin(async move {
-                let call = serde_json::from_value(request)
-                    .map_err(|_| fail(StatusCode::BAD_REQUEST, "厂家业务请求参数无效"))?;
-                let reply = self.perform(call).await?;
-                Ok(Reply { status: reply.status, body: reply.body })
-            })
-        }
     }
 }

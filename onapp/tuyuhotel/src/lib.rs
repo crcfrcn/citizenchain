@@ -1,13 +1,3 @@
-//! 途遇酒店模块使用机构库内的 Kamra 站点。
-#[path = "../../src/tuyuwork.rs"]
-mod support;
+//! 员工配对入口由链上应用共用，业务页面使用原版 Odoo。
+
 pub mod host;
-pub mod tuyuwork;
-
-pub use crate::support::Runtime;
-
-pub const PROFILE: crate::support::Profile = crate::support::Profile {
-    application: onpsql::institution::Application::Hotel,
-    apps: &["frappe", "kamra"],
-    setup: &[],
-};

@@ -1,4 +1,4 @@
-// 组合省储委会机构列表、委员及详情页面。 / List of institutions, members and details pages of the combined provincial reserve committee.
+// 组合省储委会机构列表、详情和四岗位任职页，默认展示委员。
 
 import { AssignmentsPage } from "./index";
 import { InstitutionListView } from "./list";

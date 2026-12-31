@@ -660,12 +660,16 @@ it.each(['registered','failed','payment','uncertain'])('登记联署后确认发
 });
 
 
-it('已登记节点直接显示唯一清算行，管理进入人员，设置只显示节点配置',async()=>{
+it('已登记清算行显示三个岗位的有效人员，人员管理和设置使用统一返回',async()=>{
   const accountId='0x'+'11'.repeat(32);
   const cid='GZ018-SFGF7-000000001-2026';
-  const roles=['LR','SYSTEM_ADINISTRATOR','DIRECTOR'].map((roleCode,index)=>({
-    roleCode,roleName:['法定代表人','系统管理员','董事'][index],termRequired:false,
-    active:true,seats:1,permissions:[],assignments:[{personCid:'same-person',accountId,active:true,effective:true}],
+  const personCid='GZ001-CTZN0-000000001-2026';
+  const person={personCid,accountId,familyName:'合成',givenName:'清算人员',termStart:0,termEnd:0,assignmentSource:1,
+    assignmentSourceLabel:'任免',assignmentSourceRef:'0x00',active:true,effective:true};
+  const roles=['LR','SYSTEM_ADINISTRATOR','ACCOUNT_ADMINISTRATOR','DIRECTOR'].map((roleCode,index)=>({
+    roleCode,roleName:['法定代表人','系统管理员','账户管理员','董事'][index],termRequired:false,
+    active:true,seats:roleCode==='ACCOUNT_ADMINISTRATOR'?3:1,permissions:[],assignments:roleCode==='ACCOUNT_ADMINISTRATOR'?
+      [person,{...person,personCid:'GZ001-CTZN0-000000002-2026',givenName:'已离任',accountId:'0x'+'12'.repeat(32),active:false,effective:false}]:[person],
   }));
   mocks.invoke.mockImplementation(async(name:string)=>{
     if(name==='offbank_settings_cid')return cid;
@@ -674,7 +678,7 @@ it('已登记节点直接显示唯一清算行，管理进入人员，设置只�
       ...accountFixture};
     if(name==='get_role_access')return [];
     if(name==='offbank_https_status')return httpsStatus;
-    if(name==='get_account_balances')return {};
+    if(name==='get_account_balances')return {[accountId]:'12345'};
     if(name==='fetch_offbank_institution_proposals')return{items:[],hasMore:false};
     throw Error(name);
   });
@@ -682,7 +686,7 @@ it('已登记节点直接显示唯一清算行，管理进入人员，设置只�
   style.textContent=['desktop/styles.css','institution/styles.css','offbank/styles.css']
     .map(file=>readFileSync(file,'utf8')).join('\n');
   document.head.append(style);
-  const view=render(<section className="content institution-pages"><OffbankSection/></section>);
+  const view=render(<main className="app"><section className="content institution-pages"><OffbankSection/></section></main>);
   try{
     const title=await screen.findByRole('heading',{name:'本机清算行'});
     const page=title.closest('.governance-section.institution-overview');
@@ -696,7 +700,7 @@ it('已登记节点直接显示唯一清算行，管理进入人员，设置只�
     expect(getComputedStyle(title).lineHeight).toBe('1.4');
     expect(getComputedStyle(cidLine!).fontSize).toBe('12.5px');
     expect(getComputedStyle(cidLine!).lineHeight).toBe('18px');
-    const manage=screen.getByRole('button',{name:'管理'});
+    const manage=screen.getByRole('button',{name:'人员管理'});
     const settings=screen.getByRole('button',{name:'设置'});
     for(const button of [manage,settings]){
       expect(button.classList.contains('institution-overview-role-button')).toBe(true);
@@ -710,12 +714,35 @@ it('已登记节点直接显示唯一清算行，管理进入人员，设置只�
     expect(screen.queryByRole('button',{name:'添加清算行'})).toBeNull();
     fireEvent.click(manage);
     expect(await screen.findByRole('heading',{name:'人员列表'})).toBeTruthy();
-    expect(screen.getByText('共 2 人')).toBeTruthy();
-    expect(screen.getAllByText('same-person')).toHaveLength(2);
+    expect(screen.getByText('共 3 人')).toBeTruthy();
+    expect(screen.getAllByText(personCid)).toHaveLength(3);
     expect(screen.getByText('法定代表人').closest('.institution-assignment-card')).not.toBe(
       screen.getByText('系统管理员').closest('.institution-assignment-card'));
     expect(screen.queryByText('董事')).toBeNull();
-    fireEvent.click(screen.getByRole('button',{name:/返回机构详情/}));
+    expect(screen.queryByText('合成已离任')).toBeNull();
+    const accountAdmin=within(screen.getByText('账户管理员').closest<HTMLElement>('.institution-assignment-card')!);
+    expect(accountAdmin.getByText('合成清算人员')).toBeTruthy();
+    expect(accountAdmin.getByText(personCid).getAttribute('data-identity-cid')).toBe(personCid);
+    expect(accountAdmin.getByText(accountIdToCc58(accountId))).toBeTruthy();
+    await accountAdmin.findByText('123.45 元');
+    expect(mocks.invoke).toHaveBeenCalledWith('get_account_balances',{accountIds:[accountId]});
+    function checkBack(){
+      const back=screen.getByRole('button',{name:'返回'});
+      expect(back.querySelector('.institution-triangle-left')).toBeTruthy();
+      const position=getComputedStyle(back);
+      let left=parseFloat(position.left),top=parseFloat(position.top);
+      const frame=back.closest('.app');
+      expect(frame).toBeTruthy();
+      for(let parent=back.parentElement;parent;parent=parent.parentElement){
+        const padding=getComputedStyle(parent);
+        left+=parseFloat(padding.paddingLeft)||0;
+        top+=parseFloat(padding.paddingTop)||0;
+        if(parent===frame)break;
+      }
+      expect([left,top]).toEqual([15,15]);
+      fireEvent.click(back);
+    }
+    checkBack();
     fireEvent.click(await screen.findByRole('button',{name:/设置/}));
     const table=await screen.findByRole('table',{name:'节点配置'});
     expect(within(table).getByRole('button',{name:'上传证书'})).toBeTruthy();
@@ -724,5 +751,7 @@ it('已登记节点直接显示唯一清算行，管理进入人员，设置只�
     expect(screen.queryByLabelText('钱包私钥')).toBeNull();
     expect(screen.queryByText('系统管理员')).toBeNull();
     expect(mocks.invoke.mock.calls.some(([name])=>name==='offbank_key_status')).toBe(false);
+    checkBack();
+    expect(await screen.findByRole('button',{name:'人员管理'})).toBeTruthy();
   }finally{view.unmount();style.remove();}
 });

@@ -1,4 +1,4 @@
-// 组合国家储委会委员列表及详情页面。 / List of members of the National Reserve Committee and details page.
+// 组合国家储委会机构详情和四岗位任职页，默认展示委员。
 
 import { AssignmentsPage } from "./index";
 import { InstitutionDetailPage } from "./detail";

@@ -440,11 +440,81 @@
   }
 }
 
-/* 四类机构入口的返回按钮与提案顶栏保持相同的顶部位置和行高。 / The return button at the entrance of the four-type institution maintains the same top position and row height as the top bar of the proposal. */
+/* 机构页面的通用返回按钮保持原有对齐与行后间距。 */
 .institution-pages .back-button {
   display: flex;
   align-items: center;
   margin: 0 0 16px;
+}
+
+.institution-triangle {
+  flex: none;
+}
+
+.institution-triangle-left {
+  transform: rotate(180deg);
+}
+
+/* 三个储备机构任职页及清算行人员、设置页的返回按钮距底框内沿各 15px。 */
+.institution-pages .institution-return {
+  position: relative;
+  top: -9px;
+  left: -13px;
+  direction: ltr;
+  gap: 6px;
+  width: max-content;
+  min-height: 32px;
+  margin-bottom: 8px;
+  margin-right: auto;
+}
+
+/* 清算行人员页多一层内容内边距，仍与其他返回按钮对齐。 */
+.offbank-section .institution-roster .institution-return {
+  left: -17px;
+}
+
+/* 页签居中，返回按钮独立定位。 */
+.institution-roster-toolbar {
+  display: grid;
+  direction: ltr;
+  grid-template-columns: minmax(64px, 1fr) minmax(0, max-content) minmax(64px, 1fr);
+  align-items: start;
+  margin-bottom: 8px;
+}
+
+.institution-pages .institution-roster-toolbar .institution-return {
+  margin-bottom: 0;
+}
+
+.institution-roster-tabs {
+  position: relative;
+  top: -9px;
+  display: flex;
+  grid-column: 2;
+  flex-wrap: wrap;
+  justify-content: center;
+  min-height: 32px;
+  gap: 4px;
+  padding: 3px 6px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-card);
+}
+
+.institution-roster-tabs button {
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.institution-roster-tabs button[aria-selected="true"] {
+  background: var(--action-blue);
+  color: var(--text-primary);
 }
 
 .institution-pages .institution-overview:has(> .back-button) {

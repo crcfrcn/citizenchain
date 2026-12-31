@@ -13,6 +13,7 @@ import {rolesApi} from '../institution/roles';
 import {roleSigners,canPropose,type RoleSigner} from '../institution/assignments';
 import type {VoteSignRequestResult} from '../client/signing';
 import {CitizenSignatureModal} from '../desktop/signing';
+import {InstitutionBackButton} from '../institution';
 import {signatureSecondsRemaining} from '../client/qr';
 import type {OffbankNodeOnChainInfo} from './types';
 
@@ -33,7 +34,7 @@ export function OffbankSettings({cid,onBack,onDeregistered}:{cid:string;onBack:(
   },[cid]);
 
   return <>
-    <button type="button" className="back-button" onClick={onBack}>← 返回</button>
+    <InstitutionBackButton onBack={onBack}/>
     <h2>清算行设置</h2>
     {error&&<p role="alert">{error}</p>}
     {!data&&!error&&<p role="status">加载中…</p>}

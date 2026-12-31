@@ -302,16 +302,14 @@ fn postgres_isolates_subjects_and_modules() {
             )
             .is_err()
     );
-    assert!(matches!(
-        tuyuwork.claim("grant", "request", "content").unwrap(),
-        WriteReceipt::First
-    ));
-    assert!(matches!(
-        tuyuwork.claim("grant", "request", "content").unwrap(),
-        WriteReceipt::Pending
-    ));
-    assert!(tuyuwork.claim("grant", "request", "changed").is_err());
-    tuyuwork.finish("grant", "request", 200, "receipt").unwrap();
+    // 模拟升级前已持久化的员工写入回执。
+    tuyuwork.db.with_client(|db| {
+        db.execute(
+            "INSERT INTO tuyuwork.receipt(grant_id,request_id,body_hash,http_status,reply_body)
+             VALUES($1,$2,$3,$4,$5)",
+            &[&"grant", &"request", &"content", &200_i32, &"receipt"],
+        ).map(|_| ()).map_err(|error| db::postgres_error_text(&error))
+    }).unwrap();
 
     // 将隔离夹具恢复成升级前的名称，再从新连接触发原位更名。
     let schema_oid = tuyuwork.db.with_client(|db| {
@@ -333,34 +331,19 @@ fn postgres_isolates_subjects_and_modules() {
         Ok(())
     }).unwrap();
     assert_eq!(tuyuwork.session("tuyuwork-session", 24).unwrap().unwrap().grant_id, "grant");
-    assert!(
-        matches!(tuyuwork.claim("grant","request","content").unwrap(), WriteReceipt::Done(200,text) if text=="receipt")
-    );
+    tuyuwork.db.with_client(|db| {
+        let row = db.query_one(
+            "SELECT body_hash,http_status,reply_body FROM tuyuwork.receipt WHERE grant_id=$1 AND request_id=$2",
+            &[&"grant", &"request"],
+        ).map_err(|error| db::postgres_error_text(&error))?;
+        assert_eq!(row.get::<_, String>(0), "content");
+        assert_eq!(row.get::<_, i32>(1), 200);
+        assert_eq!(row.get::<_, String>(2), "receipt");
+        Ok(())
+    }).unwrap();
     tuyuwork.revoke("grant", 25).unwrap();
     assert!(tuyuwork.session("tuyuwork-session", 26).unwrap().is_none());
 
-    let north = reopened.guest(&first).unwrap();
-    let south = reopened.guest(&second).unwrap();
-    assert!(matches!(
-        north.claim("session", "order", "hash").unwrap(),
-        WriteReceipt::First
-    ));
-    assert!(matches!(
-        north.claim("session", "order", "hash").unwrap(),
-        WriteReceipt::Pending
-    ));
-    assert!(north.claim("session", "order", "changed").is_err());
-    north
-        .finish("session", "order", 200, "north order")
-        .unwrap();
-    assert!(
-        matches!(north.claim("session", "order", "hash").unwrap(), WriteReceipt::Done(200, body) if body == "north order")
-    );
-    // 同样的顾客会话及请求编号在另一机构仍是独立操作。
-    assert!(matches!(
-        south.claim("session", "order", "hash").unwrap(),
-        WriteReceipt::First
-    ));
 }
 
 #[test]

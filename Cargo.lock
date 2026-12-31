@@ -10283,8 +10283,10 @@ dependencies = [
  "rand 0.8.8",
  "rcgen 0.13.2",
  "reqwest",
+ "ring 0.17.14",
  "runtime",
  "rustls",
+ "rustls-platform-verifier 0.7.0",
  "sc-client-api",
  "sc-service",
  "sc-transaction-pool",
@@ -10303,6 +10305,7 @@ dependencies = [
  "tauri",
  "tauri-plugin-dialog",
  "tokio",
+ "tungstenite",
  "windows-sys 0.61.2",
  "x509-parser 0.16.0",
  "zeroize",
@@ -10995,6 +10998,8 @@ dependencies = [
  "entitybase",
  "genesis",
  "hex",
+ "hyper 1.11.1",
+ "hyper-util",
  "nodeon",
  "onapp-offbank",
  "onapp-private",
@@ -22337,6 +22342,7 @@ dependencies = [
  "log",
  "rand 0.9.5",
  "rustls",
+ "rustls-native-certs",
  "rustls-pki-types",
  "sha1",
  "thiserror 2.0.20",
@@ -22351,105 +22357,38 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "676ac81d5454c4dcf37955d34fa8626ede3490f744b86ca14a7b90168d2a08aa"
 
 [[package]]
+name = "tuyufactory"
+version = "1.0.0"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "tuyufood"
 version = "1.0.0"
 dependencies = [
- "axum",
- "axum-server",
- "base64 0.22.1",
- "genesis",
- "onpsql",
- "postgres",
- "private",
- "rcgen 0.13.2",
- "reqwest",
- "rustls",
- "serde",
  "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tower 0.5.3",
- "tower-http 0.6.11",
- "uuid",
 ]
 
 [[package]]
 name = "tuyuhotel"
 version = "1.0.0"
 dependencies = [
- "axum",
- "chrono",
- "genesis",
- "onpsql",
- "postgres",
- "private",
- "rcgen 0.13.2",
- "reqwest",
- "serde",
  "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tower 0.5.3",
- "tower-http 0.6.11",
- "uuid",
-]
-
-[[package]]
-name = "tuyufactory"
-version = "1.0.0"
-dependencies = [
- "axum",
- "genesis",
- "onpsql",
- "postgres",
- "private",
- "rcgen 0.13.2",
- "reqwest",
- "serde",
- "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tower 0.5.3",
- "tower-http 0.6.11",
- "uuid",
 ]
 
 [[package]]
 name = "tuyuticket"
 version = "1.0.0"
 dependencies = [
- "axum",
- "base64 0.22.1",
- "genesis",
- "onpsql",
- "postgres",
- "private",
- "reqwest",
- "serde",
  "serde_json",
- "sha2 0.10.9",
- "tokio",
- "tower 0.5.3",
- "tower-http 0.6.11",
- "uuid",
 ]
 
 [[package]]
 name = "tuyutour"
 version = "1.0.0"
 dependencies = [
- "axum",
- "base64 0.22.1",
- "genesis",
- "onpsql",
- "postgres",
- "private",
- "rcgen 0.13.2",
- "reqwest",
- "serde",
  "serde_json",
- "tokio",
- "uuid",
 ]
 
 [[package]]

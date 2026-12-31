@@ -330,3 +330,25 @@ fn offbank_handover_checks_time_only_after_waiting_for_old_key() {
     });
     assert!(!*entry.read().unwrap());
 }
+
+#[test]
+fn wallet_activation_does_not_require_merchant_ca_or_mark_funds_ready() {
+    use super::*;
+    let base=std::env::temp_dir().join(format!("offbank-wallet-{}",rand::random::<u64>()));
+    let cid=genesis::cid::official_derive::city_registry_cid(b"GZ018").unwrap();
+    let peer=libp2p_identity::Keypair::generate_ed25519().public().to_peer_id().to_string();
+    let mut control=Control::probe(&base,[1;32],peer).unwrap();
+    let profile:tls::Profile=serde_json::from_value(serde_json::json!({
+        "cid":cid,"domain":"offbanks.crcfrcn.com","port":443,
+        "listen":"127.0.0.1:8443","enabled":true,
+        "server":{"chain":[],"protected":"fixture"},"client":null,"roots":[]
+    })).unwrap();
+    let endpoint=control.endpoint(Arc::new(profile)).unwrap();
+    let (tx,rx)=std::sync::mpsc::channel();
+    control.launch=Some(Box::new(move |registered|tx.send(registered).unwrap()));
+    control.activate(&endpoint).unwrap();
+    assert!(Arc::ptr_eq(&rx.try_recv().unwrap(),&endpoint));
+    assert!(*endpoint.running.read().unwrap());
+    assert!(endpoint.funds().is_none(),"未核验岗位及账本不得发布资金入口");
+    assert!(!endpoint.profile().unwrap().can_deliver(),"无客户端 CA 时保留跨行拒绝");
+}

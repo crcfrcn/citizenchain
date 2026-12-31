@@ -8,26 +8,5 @@ publish = false
 [lints]
 workspace = true
 
-[features]
-default = ["site"]
-site = []
-
 [dependencies]
-axum = "=0.8.9"
-onpsql = { path = "../../crates/onpsql" }
-private = { path = "../../crates/private" }
-reqwest = { version = "=0.13.4", default-features = false, features = ["rustls", "form", "json"] }
-serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.151"
-postgres = "0.19"
-sha2 = "=0.10.9"
-tokio = { version = "=1.53.1", features = ["rt", "sync", "time"] }
-tower = { version = "=0.5.3", features = ["util"] }
-tower-http = { version = "0.6", features = ["fs"] }
-uuid = { version = "1", features = ["v4"] }
-
-[dev-dependencies]
-chrono = "0.4"
-genesis = { path = "../../runtime/genesis" }
-rcgen = { version = "=0.13.2", default-features = false, features = ["ring", "pem", "x509-parser"] }
-tokio = { version = "=1.53.1", features = ["macros", "rt-multi-thread"] }

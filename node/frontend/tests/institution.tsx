@@ -27,7 +27,6 @@ import {AssignmentsPage} from '../institution/assignments.tsx';
 import {NrcSection} from '../institution/nrc';
 import {PrcSection} from '../institution/prc';
 import {PrbSection} from '../institution/prb';
-import { InstitutionAssignmentCard } from '../institution/card';
 
 // 2da4e79：本轮重构前省级目录的原始布局金标。 / 2da4e79: This round of reconstruction of the original layout of the former provincial catalog golden fixtures.
 const originalDirectoryStyles = `
@@ -122,10 +121,29 @@ it('省级目录与原版完整样式一致，不继承其他卡片的居中和�
  expect(actualLayout).toEqual({...originalLayout,other:['1fr 1fr']});
 });
 
-// 卡片以一个人员岗位任职为单位，姓名、序号、真实绑定、席位及操作均保留。 / The card is based on the position of a person, and the name, serial number, real binding, seat and operation are all retained.
-it.each([{familyName:'合成',givenName:'人员',name:'合成人员'},{familyName:'',givenName:'',name:'姓名未填写'},{familyName:'  ',givenName:'\t',name:'姓名未填写'}])('岗位任职卡片显示$name并保留操作',({familyName,givenName,name})=>{
- const click=vi.fn();const {container,unmount}=render(<InstitutionAssignmentCard index={3} balanceFen="12345" action={<button onClick={click}>原操作</button>} assignment={{personCid:'fixture-person',accountId:accountId('01'),familyName,givenName,roleCode:'MEMBER',roleName:'委员',seats:19,termRequired:true,termStart:1,termEnd:2,assignmentSource:0,assignmentSourceLabel:'创世',assignmentSourceRef:'0x0100',permissions:[],active:true,effective:true}}/>);
- expect(container.textContent).toContain(name);expect(container.textContent).toContain('3. 委员');expect(container.textContent).toContain('fixture-person');expect(container.textContent).toContain('席位容量：19');expect(container.textContent).toContain('1970-01-02 至 1970-01-03');expect(container.textContent).toContain(accountIdToCc58(accountId('01')));expect(Array.from(container.querySelectorAll('p')).slice(-3).map(node=>node.textContent)).toEqual(['账户余额：123.45 元','身份CID号：fixture-person',`绑定主账户：${accountIdToCc58(accountId('01'))}`]);fireEvent.click(within(container).getByRole('button',{name:'原操作'}));expect(click).toHaveBeenCalledOnce();unmount();
+it.each([{familyName:'合成',givenName:'人员',name:'合成人员'},{familyName:'',givenName:'',name:'未填写'},{familyName:'  ',givenName:'\t',name:'未填写'}])('实际委员卡片显示$name并保留激活操作',async({familyName,givenName,name})=>{
+ const state=assignmentState(1);
+ const personCid='GZ001-CTZN0-000000001-2026';
+ state.roles[0].termRequired=true;
+ Object.assign(state.roles[0].assignments[0],{personCid,familyName,givenName,termStart:1,termEnd:2});
+ const cid=mockRosterInterface(1,state),base=mocks.invoke.getMockImplementation()!;
+ mocks.invoke.mockImplementation(async(command,args)=>command==='build_role_access_request'?activationRequest():base(command,args));
+ const view=render(<AssignmentsPage orgType={1} cidNumber={cid} accountRef={{cidNumber:cid}} onBack={()=>{}}/>);
+ const person=await screen.findByText(name),node=person.closest('.institution-assignment-card')!;
+ const card=within(node as HTMLElement);
+ expect(card.getByText('1')).toBeTruthy();
+ expect(card.getByText('委员')).toBeTruthy();
+ expect(card.getByText('1970/01/02-1970/01/03')).toBeTruthy();
+ expect(card.getByText(accountIdToCc58(signerAccountId))).toBeTruthy();
+ expect(card.getByText(personCid).getAttribute('data-identity-cid')).toBe(personCid);
+ expect(screen.getByText('共 19 席')).toBeTruthy();
+ await card.findByText('123.45 元');
+ const activation=card.getByRole<HTMLButtonElement>('button',{name:'激活'});
+ await waitFor(()=>expect(activation.disabled).toBe(false));
+ fireEvent.click(activation);
+ await screen.findByRole('dialog',{name:'激活 · 委员'});
+ expect(mocks.invoke).toHaveBeenCalledWith('build_role_access_request',expect.objectContaining({personCid,roleCode:'COMMITTEE_MEMBER'}));
+ view.unmount();
 });
 
 vi.mock('../desktop/signing', () => ({
@@ -281,8 +299,7 @@ it.each([0, 1, 2])('机构类型 %i 无激活钱包也能打开公开提案，�
     onSelectProposal={openProposal} onOpenAssignments={openAssignments} />);
   fireEvent.click(await screen.findByRole('button', {name: /2026000007/}));
   expect(openProposal).toHaveBeenCalledExactlyOnceWith('7');
-  const office = orgType === 2 ? '董事' : '委员';
-  fireEvent.click(screen.getByRole('button', {name: new RegExp(office)}));
+  fireEvent.click(screen.getByRole('button', {name: '岗位任职'}));
   expect(openAssignments).toHaveBeenCalledExactlyOnceWith(overviewCid, orgType);
   for (const name of ['转账', '安全基金转账', '两和基金转账', '决议销毁', '决议发行', '验证密钥', '协议升级']) {
     expect(screen.queryByRole('button', {name})).toBeNull();
@@ -455,38 +472,162 @@ function mockRosterInterface(orgType:number,state=assignmentState(orgType)){
   if(c==='get_institution_detail')return {cidNumber:args.cidNumber,orgType,fullName:'合成机构',roles:state.roles,mainAccountId:signerAccountId,balanceFen:'0',internalThreshold:2,jointVoteWeight:1};
   if(c==='get_institution_roles')return {...state,cidNumber:args.cidNumber};
   if(c==='get_role_access')return [{cidNumber:args.cidNumber,personCid:'same-person',roleCode:'LR',accountId:state.roles[1]?.assignments[0]?.accountId,activatedAtMs:1}];
-  if(c==='get_account_balances')return {[signerAccountId]:'12345'};
+  if(c==='get_account_balances')return Object.fromEntries((args.accountIds as string[]).map(account=>[account,
+   {[signerAccountId]:'12345',[accountId('08')]:'67890',[accountId('09')]:'45678'}[account]??null]));
   if(c==='get_institution_proposal_page')return {items:[],hasMore:false};
   return null;
  });
  return cidNumber;
 }
 
-it.each([{orgType:0,Section:NrcSection,label:'委员'},{orgType:1,Section:PrcSection,label:'委员'},{orgType:2,Section:PrbSection,label:'董事'}])('三个tab类型$orgType从总容量进入指定岗位、隐藏法代，返回保持原导航',async({orgType,Section,label})=>{
+it('本机激活读取未完成或失败时仍可查看任职，重读后恢复激活',async()=>{
+ const state=assignmentState(1);
+ state.roles.push({...state.roles[0],roleCode:'ACCOUNT_ADMINISTRATOR',roleName:'账户管理员',assignments:[
+  {...state.roles[0].assignments[0],givenName:'账户管理员'},
+ ]});
+ const cid=mockRosterInterface(1,state),base=mocks.invoke.getMockImplementation()!;
+ let rejectAccess!:(error:Error)=>void;
+ let reads=0;
+ mocks.invoke.mockImplementation(async(command,args)=>{
+  if(command!=='get_role_access')return base(command,args);
+  if(++reads===1)return new Promise((_resolve,reject)=>{rejectAccess=reject;});
+  return [];
+ });
+ const view=render(<AssignmentsPage orgType={1} cidNumber={cid} accountRef={{cidNumber:cid}} onBack={()=>{}}/>);
+ try{
+  const activation=await screen.findByRole<HTMLButtonElement>('button',{name:'激活'});
+  expect(activation.disabled).toBe(true);
+  fireEvent.click(screen.getByRole('tab',{name:'账户管理员'}));
+  expect(screen.getByText('合成账户管理员')).toBeTruthy();
+  await act(async()=>rejectAccess(Error('合成本机激活记录读取失败')));
+  expect(screen.queryByText(/合成本机激活记录读取失败/)).toBeNull();
+  expect(screen.getByText('合成账户管理员')).toBeTruthy();
+  fireEvent.click(screen.getByRole('tab',{name:'委员'}));
+  expect(screen.getByText(/合成本机激活记录读取失败/)).toBeTruthy();
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'激活'}).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button',{name:'重读'}));
+  await waitFor(()=>expect(screen.getByRole<HTMLButtonElement>('button',{name:'激活'}).disabled).toBe(false));
+  expect(screen.queryByText(/合成本机激活记录读取失败/)).toBeNull();
+  expect(mocks.invoke.mock.calls.filter(([command])=>command==='get_institution_roles')).toHaveLength(1);
+ }finally{view.unmount();}
+});
+
+it('切换机构后旧激活记录的迟到错误不影响新机构',async()=>{
+ const first='role-test',second='new-role-test';
+ let rejectOld!:(error:Error)=>void;
+ mockAssignmentCalls(async(command,args)=>{
+  if(command==='get_institution_roles')return {...assignmentState(),cidNumber:args.cidNumber};
+  if(command==='get_role_access'&&args.cidNumber===first)return new Promise((_resolve,reject)=>{rejectOld=reject;});
+  return [];
+ });
+ const page=(cidNumber:string)=><AssignmentsPage cidNumber={cidNumber} orgType={0} accountRef={{cidNumber}} onBack={()=>{}}/>;
+ const view=render(page(first));
+ try{
+  expect((await screen.findByRole<HTMLButtonElement>('button',{name:'激活'})).disabled).toBe(true);
+  view.rerender(page(second));
+  await waitFor(()=>expect(screen.getByRole<HTMLButtonElement>('button',{name:'激活'}).disabled).toBe(false));
+  await act(async()=>rejectOld(Error('旧机构激活记录读取失败')));
+  expect(screen.queryByText(/旧机构激活记录读取失败/)).toBeNull();
+  expect(screen.getByRole<HTMLButtonElement>('button',{name:'激活'}).disabled).toBe(false);
+ }finally{view.unmount();}
+});
+
+it('切换岗位后迟到的账户管理员余额不能覆盖法定代表人页',async()=>{
+ const state=assignmentState(1);
+ state.roles[1].assignments[0].accountId=accountId('09');
+ state.roles.push({...state.roles[0],roleCode:'ACCOUNT_ADMINISTRATOR',roleName:'账户管理员',assignments:[
+  {...state.roles[0].assignments[0],accountId:accountId('08')},
+ ]});
+ const cid=mockRosterInterface(1,state),base=mocks.invoke.getMockImplementation()!;
+ let finish!:(balances:Record<string,string>)=>void;
+ mocks.invoke.mockImplementation(async(command,args)=>{
+  if(command==='get_account_balances'&&args.accountIds.includes(accountId('08')))return new Promise(resolve=>{finish=resolve;});
+  return base(command,args);
+ });
+ const view=render(<AssignmentsPage orgType={1} cidNumber={cid} accountRef={{cidNumber:cid}} onBack={()=>{}}/>);
+ try{
+  await screen.findByText('123.45 元');
+  fireEvent.click(screen.getByRole('tab',{name:'账户管理员'}));
+  await waitFor(()=>expect(finish).toBeDefined());
+  fireEvent.click(screen.getByRole('tab',{name:'法定代表人'}));
+  await screen.findByText('456.78 元');
+  await act(async()=>finish({[accountId('08')]:'67890',[accountId('09')]:'99999'}));
+  expect(screen.getByText('456.78 元')).toBeTruthy();
+  expect(screen.queryByText('999.99 元')).toBeNull();
+  fireEvent.click(screen.getByRole('tab',{name:'账户管理员'}));
+  await screen.findByText('678.90 元');
+ }finally{view.unmount();}
+});
+
+it.each([{orgType:0,Section:NrcSection,label:'委员'},{orgType:1,Section:PrcSection,label:'委员'},{orgType:2,Section:PrbSection,label:'董事'}])('类型$orgType默认显示$label，四个岗位可切换并返回原机构',async({orgType,Section,label})=>{
  const state=assignmentState(orgType);state.roles[1].assignments[0].givenName='只限法代';state.roles[1].assignments[0].accountId=accountId('09');
+ state.roles.push(
+  {...state.roles[0],roleCode:'ACCOUNT_ADMINISTRATOR',roleName:'账户管理员',seats:6,assignments:[
+   {...state.roles[0].assignments[0],givenName:'账户管理员',accountId:accountId('08')},
+   {...state.roles[0].assignments[0],personCid:'expired',givenName:'已离任',effective:false},
+  ]},
+  {...state.roles[0],roleCode:'SYSTEM_ADINISTRATOR',roleName:'系统管理员',seats:4,assignments:[]},
+ );
  const cid=mockRosterInterface(orgType,state);
- const view=render(<Section/>);
+ const style=document.createElement('style');
+ style.textContent=['desktop/styles.css','institution/styles.css'].map(file=>readFileSync(file,'utf8')).join('\n');
+ document.head.append(style);
+ const view=render(<main className="app"><section className="content institution-pages"><Section/></section></main>);
+ try {
  if(orgType!==0)fireEvent.click(await screen.findByText('合成目录机构'));
- const entry=await screen.findByRole('button',{name:`${label}（19席）`});
+ const entry=await screen.findByRole('button',{name:'岗位任职'});
+ expect(entry.querySelector('svg:not(.institution-triangle-left)')).toBeTruthy();
  expect(screen.queryByText(/已激活.*席/)).toBeNull();
  fireEvent.click(entry);
  await screen.findByRole('heading',{name:`${label}列表`});
  expect(await screen.findAllByRole('button',{name:'激活'})).toHaveLength(1);
- expect(screen.queryByText('法定代表人')).toBeNull();expect(screen.queryByText('合成只限法代')).toBeNull();
+ const tabs=within(screen.getByRole('tablist'));
+ expect(tabs.getAllByRole('tab').map(button=>button.textContent)).toEqual([label,'账户管理员','系统管理员','法定代表人']);
+ expect(tabs.getByRole('tab',{name:label,selected:true})).toBeTruthy();
+ expect(screen.queryByText('合成只限法代')).toBeNull();
  expect(screen.queryByText('已激活')).toBeNull();
  expect(view.container.querySelectorAll('.institution-assignment-card')).toHaveLength(19);
  await screen.findByText('123.45 元');
  expect(mocks.invoke).toHaveBeenCalledWith('get_account_balances',{accountIds:[signerAccountId]});
  expect(mocks.invoke).toHaveBeenCalledWith('get_institution_roles',expect.objectContaining({cidNumber:cid}));
- fireEvent.click(screen.getByRole('button',{name:'← 返回机构详情'}));
- await screen.findByRole('button',{name:`${label}（19席）`});view.unmount();
+ fireEvent.click(tabs.getByRole('tab',{name:'账户管理员'}));
+ const panel=within(screen.getByRole('tabpanel'));
+ expect(panel.getByRole('heading',{name:'账户管理员列表'})).toBeTruthy();
+ expect(panel.getByText('共 6 席')).toBeTruthy();
+ expect(panel.getByText('合成账户管理员')).toBeTruthy();
+ expect(panel.queryByText('合成已离任')).toBeNull();
+ expect(panel.queryByText('暂无任职')).toBeNull();
+ expect(panel.queryByRole('button',{name:'激活'})).toBeNull();
+ await panel.findByText('678.90 元');
+ expect(mocks.invoke).toHaveBeenCalledWith('get_account_balances',{accountIds:[accountId('08')]});
+ fireEvent.keyDown(tabs.getByRole('tab',{name:'账户管理员'}),{key:'ArrowRight'});
+ expect(panel.getByRole('heading',{name:'系统管理员列表'})).toBeTruthy();
+ expect(panel.getByText('共 4 席')).toBeTruthy();
+ expect(view.container.querySelectorAll('.institution-assignment-card')).toHaveLength(0);
+ fireEvent.click(tabs.getByRole('tab',{name:'法定代表人'}));
+ expect(panel.getByText('合成只限法代')).toBeTruthy();
+ expect(panel.getByText('共 1 席')).toBeTruthy();
+ fireEvent.click(tabs.getByRole('tab',{name:label}));
+ expect(view.container.querySelectorAll('.institution-assignment-card')).toHaveLength(19);
+ expect(mocks.invoke.mock.calls.filter(([command])=>command==='get_institution_roles')).toHaveLength(1);
+ const back=screen.getByRole('button',{name:'返回'});
+ expect(back.querySelector('.institution-triangle-left')).toBeTruthy();
+ const frame=getComputedStyle(view.container.querySelector('.app')!);
+ const roster=getComputedStyle(view.container.querySelector('.institution-roster')!);
+ const position=getComputedStyle(back);
+ expect([parseFloat(frame.paddingLeft)+parseFloat(roster.paddingLeft)+parseFloat(position.left),
+  parseFloat(frame.paddingTop)+parseFloat(roster.paddingTop)+parseFloat(position.top)]).toEqual([15,15]);
+ expect(getComputedStyle(screen.getByRole('tablist')).gridColumn).toBe('2');
+ fireEvent.click(back);
+ await screen.findByRole('button',{name:'岗位任职'});
+ } finally {view.unmount();style.remove();}
 });
 
 it.each([0,1,2])('类型%s总席位与实际人数独立：空缺仍显示容量，不伪造已任职人数',async orgType=>{
  const state=assignmentState(orgType);state.roles[0].seats=37;state.roles[0].assignments=[];
  const cid=mockRosterInterface(orgType,state);const name=orgType===2?'董事':'委员';
  const view=render(<InstitutionDetailPage cidNumber={cid} onBack={()=>{}}/>);
- const entry=await screen.findByRole('button',{name:`${name}（37席）`});expect((entry as HTMLButtonElement).disabled).toBe(false);view.unmount();
+ const entry=await screen.findByRole('button',{name:'岗位任职'});expect((entry as HTMLButtonElement).disabled).toBe(false);view.unmount();
  const page=render(<AssignmentsPage orgType={orgType} cidNumber={cid} accountRef={{cidNumber:cid}} onBack={()=>{}}/>);
  await screen.findByRole('heading',{name:`${name}列表`});expect(screen.queryByText('岗位空缺')).toBeNull();expect(screen.queryByText(/暂无数据/)).toBeNull();
  expect(page.container.querySelector('.admin-list-summary')?.textContent).toBe('共 37 席');expect(page.container.querySelectorAll('.institution-assignment-name')).toHaveLength(37);expect(page.container.querySelectorAll('.institution-assignment-card')).toHaveLength(37);for(const value of page.container.querySelectorAll('.institution-assignment-value'))expect(value.textContent).toBe('暂无');
@@ -497,11 +638,14 @@ it.each(['missing','zero','fraction'] as const)('岗位容量异常%s明确报�
  const state=assignmentState();if(invalid==='missing')state.roles.shift();else state.roles[0].seats=invalid==='zero'?0:1.5;
  const cid=mockRosterInterface(1,state);
  const view=render(<InstitutionDetailPage cidNumber={cid} onBack={()=>{}}/>);
- const entry=await screen.findByRole('button',{name:'委员（—席）'});expect((entry as HTMLButtonElement).disabled).toBe(true);
+ const entry=await screen.findByRole('button',{name:'岗位任职'});expect((entry as HTMLButtonElement).disabled).toBe(false);
  expect((await screen.findByRole('alert')).textContent).toContain('委员席位数据不可用');view.unmount();
  const page=render(<AssignmentsPage orgType={1} cidNumber={cid} accountRef={{cidNumber:cid}} onBack={()=>{}}/>);
  expect((await screen.findByRole('alert')).textContent).toContain('委员席位数据不可用');
- expect(screen.queryByText('岗位空缺')).toBeNull();expect(screen.queryByRole('button',{name:'激活'})).toBeNull();page.unmount();
+ expect(screen.queryByText('岗位空缺')).toBeNull();expect(screen.queryByRole('button',{name:'激活'})).toBeNull();
+ fireEvent.click(screen.getByRole('tab',{name:'法定代表人'}));
+ expect(screen.getByText('共 1 席')).toBeTruthy();
+ page.unmount();
 });
 
 it('旧卡片保留方形序号、右侧操作、来源任期同排、余额与账户，字段来自现有绑定',async()=>{
@@ -582,11 +726,11 @@ it.each([{orgType:1,Section:PrcSection},{orgType:2,Section:PrbSection}])('省级
  const state=assignmentState(orgType);state.roles[0].assignments=[];mockRosterInterface(orgType,state);
  const view=render(<Section/>);const item=await screen.findByText('合成目录机构');
  expect(item.closest('.institution-card')).toBeTruthy();fireEvent.click(item);
- const name=orgType===2?'董事':'委员';fireEvent.click(await screen.findByRole('button',{name:`${name}（19席）`}));
+ const name=orgType===2?'董事':'委员';fireEvent.click(await screen.findByRole('button',{name:'岗位任职'}));
  await screen.findByRole('heading',{name:`${name}列表`});
  expect(view.container.querySelectorAll('.institution-assignment-card')).toHaveLength(19);expect(view.container.querySelector('.admin-list-summary')?.textContent).toBe('共 19 席');expect(screen.getAllByText('暂无任职')).toHaveLength(19);for(const value of view.container.querySelectorAll('.institution-assignment-value'))expect(value.textContent).toBe('暂无');
  expect(screen.queryByText('岗位空缺')).toBeNull();expect(screen.queryByText(/暂无数据/)).toBeNull();
- fireEvent.click(screen.getByRole('button',{name:'← 返回机构详情'}));await screen.findByRole('button',{name:`${name}（19席）`});
+ fireEvent.click(screen.getByRole('button',{name:'返回'}));await screen.findByRole('button',{name:'岗位任职'});
  fireEvent.click(screen.getByRole('button',{name:'← 返回机构列表'}));expect((await screen.findByText('合成目录机构')).closest('.institution-card')).toBeTruthy();view.unmount();
 });
 
@@ -600,13 +744,20 @@ it.each([0,1,2])('类型%s卡片在余额后显示任职公民身份CID号，并
  expect(fields.map(node=>node.querySelector('.institution-assignment-label')?.textContent)).toEqual(['账户余额:','身份CID号:','绑定主账户:']);
  expect(fields[1].querySelector('[data-identity-cid]')?.getAttribute('data-identity-cid')).toBe(citizenCid);
  expect(fields[1].textContent).toContain('GZ001-CTZN0-000000001');expect(fields[2].textContent).toContain(accountIdToCc58(signerAccountId));
- expect(page.container.textContent).not.toContain('委员账户');expect(page.container.textContent).not.toContain('董事账户');page.unmount();
+ const panel=within(screen.getByRole('tabpanel'));
+ expect(panel.queryByText('委员账户')).toBeNull();expect(panel.queryByText('董事账户')).toBeNull();page.unmount();
 });
 
-it('共用岗位卡片无余额和绑定时仍显示正确的个人CID，保持字段顺序',()=>{
- const person=assignmentState().roles[0].assignments[0];
- const page=render(<InstitutionAssignmentCard assignment={{...person,accountId:null,roleCode:'COMMITTEE_MEMBER',roleName:'委员',termRequired:false,seats:19,permissions:[]}}/>);
- expect(Array.from(page.container.querySelectorAll('p')).slice(-3).map(node=>node.textContent)).toEqual(['账户余额：—','身份CID号：same-person','绑定主账户：无有效绑定']);page.unmount();
+it('实际委员卡片无余额和绑定时仍显示个人 CID，保持字段顺序',async()=>{
+ const state=assignmentState(1);
+ Object.assign(state.roles[0].assignments[0],{accountId:null});
+ const cid=mockRosterInterface(1,state);
+ const page=render(<AssignmentsPage orgType={1} cidNumber={cid} accountRef={{cidNumber:cid}} onBack={()=>{}}/>);
+ const person=await screen.findByText('合成人员');
+ const fields=Array.from(person.closest('.institution-assignment-card')!.querySelectorAll('.institution-assignment-account > .institution-assignment-field'));
+ expect(fields.map(node=>node.textContent)).toEqual(['账户余额:—','身份CID号:same-person','绑定主账户:无有效绑定']);
+ expect(within(person.closest<HTMLElement>('.institution-assignment-card')!).getByRole<HTMLButtonElement>('button',{name:'激活'}).disabled).toBe(true);
+ page.unmount();
 });
 
 

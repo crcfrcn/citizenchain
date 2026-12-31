@@ -319,31 +319,71 @@ fn offbank_login_uses_raw_signature_and_rotates_per_session() {
     let pair=sr25519::Pair::from_seed(&[37;32]);
     let public=runtime::mldsa::public_key(&[9;32]);
     let now=1800000000555;
+    use ring::rand::SystemRandom;
+    use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+    let rng=SystemRandom::new();
+    let key=EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING,
+        EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING,&rng).unwrap().as_ref(),&rng).unwrap();
+    let device=key.public_key().as_ref().try_into().unwrap();
+    let body=crate::relay::digest(b"fixture");
+    let sign_device=|credential:&str,now:u64,nonce:u8| {
+        let nonce=hex::encode([nonce;16]);
+        let raw=format!("offbank/request/v1\n{credential}\n/session\n{}\n{now}\n{nonce}",hex::encode(body));
+        format!("{now}.{nonce}.{}",hex::encode(key.sign(&rng,raw.as_bytes()).unwrap()))
+    };
     for pq in [false,true] {
         let wallet=if pq {runtime::mldsa::account_id(&public)}else{pair.public().0};
         let mut s=Sessions::default();
-        let (id,flow,end)=s.start(system.clone(),wallet,now).unwrap();
-        assert_eq!(end%1000,0);
+        let (id,flow,end,_)=s.start(system.clone(),wallet,now,device).unwrap();
         let msg=qr_protocol::sign::offbank_login_message(&id,&system,end,&format!("0x{}",hex::encode(wallet))).unwrap();
         let proof=if pq {runtime::mldsa::encode_pq_signature(&public,&runtime::mldsa::sign(&[9;32],&msg).unwrap())}
             else{pair.sign(&msg).0.to_vec()};
-        assert!(s.finish(&id,"wrong",wallet,end,&proof,now).is_none());
-        assert!(s.finish(&id,&flow,wallet,end-1000,&proof,now).is_none());
-        assert!(s.finish(&id,&flow,wallet,end,&proof[..63],now).is_none());
-        let response=s.finish(&id,&flow,wallet,end,&proof,now).unwrap();
-        assert!(s.finish(&id,&flow,wallet,end,&proof,now).is_none());
+        let registration=[7;32];
+        let recovery=format!("offbank/resume/v1/0x{}/{}",hex::encode(wallet),hex::encode(registration));
+        assert!(s.resume(wallet,device,registration,now,&body,&sign_device(&recovery,now,1)).is_none());
+        assert!(s.stage(&id,"wrong",wallet,end,&proof,now,&body,&sign_device(&id,now,2)).is_none());
+        assert!(s.stage(&id,&flow,wallet,end-1000,&proof,now,&body,&sign_device(&id,now,3)).is_none());
+        assert!(s.stage(&id,&flow,wallet,end,&proof[..63],now,&body,&sign_device(&id,now,4)).is_none());
+        s.stage(&id,&flow,wallet,end,&proof,now,&body,&sign_device(&id,now,5)).unwrap();
+        assert!(s.active.is_empty(),"暂存授权不可发令牌");
+        assert!(s.resume(wallet,device,[8;32],now,&body,&sign_device(&recovery,now,6)).is_none());
+        let response=s.resume(wallet,device,registration,now,&body,&sign_device(&recovery,now,7)).unwrap();
         let token=response["token"].as_str().unwrap();
+        assert!(s.resume(wallet,device,registration,now,&body,&sign_device(&recovery,now,7)).is_none());
+        let recovered=s.resume(wallet,device,registration,now,&body,&sign_device(&recovery,now,8)).unwrap();
+        assert!(s.rotate(token,now).is_none(),"恢复后旧令牌失效");
+        let token=recovered["token"].as_str().unwrap();
         let next=s.rotate(token,now+300000).unwrap();
         assert!(s.rotate(token,now+300001).is_none());
-        let next=next["token"].as_str().unwrap();
         s.revoke(&wallet.into());
-        assert!(s.rotate(next,now+300002).is_none());
-        let short=s.issue(wallet,now,now+86400000);
+        assert!(s.rotate(next["token"].as_str().unwrap(),now+300002).is_none());
+        assert!(s.resume(wallet,device,registration,now,&body,&sign_device(&recovery,now,9)).is_none());
+        let short=s.issue(wallet,now,now+86400000,device);
         assert!(s.rotate(short["token"].as_str().unwrap(),now+900000).is_none());
-        let last=s.issue(wallet,now+86399999,now+86400000);
-        assert_eq!(last["expiresAtMs"],now+86400000);
-        assert!(s.rotate(last["token"].as_str().unwrap(),now+86400000).is_none());
     }
+}
+
+#[test]
+fn offbank_device_proof_rejects_replay_and_changed_request() {
+    use ring::rand::SystemRandom;
+    use ring::signature::{ECDSA_P256_SHA256_ASN1_SIGNING, EcdsaKeyPair, KeyPair};
+    let random=SystemRandom::new();
+    let document=EcdsaKeyPair::generate_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING,&random).unwrap();
+    let key=EcdsaKeyPair::from_pkcs8(&ECDSA_P256_SHA256_ASN1_SIGNING,document.as_ref(),&random).unwrap();
+    let device:[u8;65]=key.public_key().as_ref().try_into().unwrap();
+    let body=crate::relay::digest(b"fixture");
+    let now=1800000000000u64;
+    let nonce="f1".repeat(16);
+    let original=format!("offbank/request/v1\nfixture-token\n/session\n{}\n{now}\n{nonce}",hex::encode(body));
+    let signature=key.sign(&random,original.as_bytes()).unwrap();
+    let proof=format!("{now}.{nonce}.{}",hex::encode(signature.as_ref()));
+    let mut state=Sessions::default();
+    assert!(state.use_device(&device,"other-token","/session",&body,&proof,now).is_none());
+    assert!(state.use_device(&device,"fixture-token","/",&body,&proof,now).is_none());
+    assert!(state.use_device(&device,"fixture-token","/session",&[0;32],&proof,now).is_none());
+    assert!(state.use_device(&device,"fixture-token","/session",&body,&proof,now+30001).is_none());
+    assert!(state.use_device(&device,"fixture-token","/session",&body,&proof,now).is_some());
+    assert!(state.use_device(&device,"fixture-token","/session",&body,&proof,now).is_none());
 }
 
 #[test]

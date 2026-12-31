@@ -225,31 +225,32 @@ macro_rules! node_tests {
                     vec![cert.cert.der().clone()],rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()).into()).unwrap())
             };
             let mut server = BankServer::default();
+            let signer:Arc<nodeoffbank::relay::Sign>=Arc::new(|_|None);
             let tls = config();
             rt.block_on(async {
-                assert!(server.update(&mut control,profile(true),Some((tls.clone(),false)),true).await.is_err());
+                assert!(server.update(&mut control,profile(true),Some((tls.clone(),false)),true,&signer).await.is_err());
                 assert!(nodeoffbank::tls::Profile::load(&dir).unwrap().is_none());
                 drop(occupied);
                 for _ in 0..100 {
-                    server.update(&mut control,profile(true),Some((tls.clone(),false)),true).await.unwrap();
+                    server.update(&mut control,profile(true),Some((tls.clone(),false)),true,&signer).await.unwrap();
                     let original = server.endpoint.clone().unwrap();
                     assert!(original.funds().is_none());
                     assert!(std::net::TcpListener::bind(addr).is_err());
-                    server.update(&mut control,profile(true),Some((tls.clone(),false)),true).await.unwrap();
+                    server.update(&mut control,profile(true),Some((tls.clone(),false)),true,&signer).await.unwrap();
                     assert!(Arc::ptr_eq(&original,server.endpoint.as_ref().unwrap()));
-                    server.update(&mut control,profile(false),None,true).await.unwrap();
+                    server.update(&mut control,profile(false),None,true,&signer).await.unwrap();
                     assert!(server.listener.socket.is_none() && server.listener.jobs.is_empty());
                     assert!(original.funds().is_none());
                     assert!(std::net::TcpListener::bind(addr).is_ok());
                 }
                 assert!(!nodeoffbank::tls::Profile::load(&dir).unwrap().unwrap().enabled);
-                server.update(&mut control,profile(true),Some((tls.clone(),false)),true).await.unwrap();
-                assert!(server.update(&mut control,profile(true),None,true).await.is_err());
+                server.update(&mut control,profile(true),Some((tls.clone(),false)),true,&signer).await.unwrap();
+                assert!(server.update(&mut control,profile(true),None,true,&signer).await.is_err());
                 assert!(Arc::ptr_eq(&server.config.as_ref().unwrap().0,&tls));
                 let replacement = config();
-                server.update(&mut control,profile(true),Some((replacement.clone(),false)),true).await.unwrap();
+                server.update(&mut control,profile(true),Some((replacement.clone(),false)),true,&signer).await.unwrap();
                 assert!(Arc::ptr_eq(&server.config.as_ref().unwrap().0,&replacement));
-                server.update(&mut control,profile(false),None,true).await.unwrap();
+                server.update(&mut control,profile(false),None,true,&signer).await.unwrap();
             });
             // 复用同一节点身份，实际穿过控制队列和 HTTPS 监听循环，不连接公网或真实账本。
             let (send, receive) = futures::channel::mpsc::unbounded();
@@ -299,7 +300,7 @@ macro_rules! node_tests {
                 genesis_hash:"11".repeat(32),offbank_cid:"fixture".into(),peer_id:"fixture".into()
             };
             let deny=|path:&str,body:Value| {
-                let request=Request {path:path.into(),host:"offbank.example".into(),body,token:None,flow:None};
+                let request=Request {path:path.into(),host:"offbank.example".into(),body,token:None,flow:None,proof:None,body_hash:[0;32],registration:None};
                 assert!(dispatch(&id,None,|_|panic!("不得调用节点签名器"),request,None,rt.handle()).is_none());
             };
             for path in ["/session","/offbank/batch","/offbank/batch/lookup"] {deny(path,json!({}));}
@@ -333,7 +334,8 @@ macro_rules! node_tests {
             let worker=std::thread::spawn(move||{
                 let rt=tokio::runtime::Builder::new_current_thread().build().unwrap();
                 let (stream,_)=listener.accept().unwrap();
-                serve(stream,tls,&expected_host,|req,peer|dispatch(&id,None,|raw|Some((pair.public().encode_protobuf(),
+                let guard=Arc::new(stream.try_clone().unwrap());
+                serve(stream,tls,&expected_host,None,guard,|req,peer|dispatch(&id,None,|raw|Some((pair.public().encode_protobuf(),
                     pair.sign(&raw).unwrap())),req,peer,rt.handle())).unwrap();
             });
             let client=reqwest::blocking::Client::builder().no_proxy().https_only(true)
@@ -391,6 +393,10 @@ macro_rules! node_tests {
                 read_request(&mut raw.as_bytes(),"offbank.example:9443").ok().flatten()
             };
             assert!(request("").is_some());
+            let header=format!("Offbank-Registration: {}\r\n","21".repeat(32));
+            assert_eq!(request(&header).unwrap().registration,Some([0x21;32]));
+            assert!(request("Offbank-Registration: bad\r\n").is_none());
+            assert!(request(&format!("{header}{header}")).is_none());
             for path in ["/offbank/batch","/offbank/batch/lookup","/offbank/batch?override=1","/offbank/other"] {
                 let raw=format!("POST {path} HTTP/1.1\r\nHost: offbank.example:9443\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{{}}");
                 assert_eq!(read_request(&mut raw.as_bytes(),"offbank.example:9443").ok().flatten().is_some(), matches!(path,"/offbank/batch"|"/offbank/batch/lookup"));
@@ -434,7 +440,8 @@ macro_rules! node_tests {
             let worker=std::thread::spawn(move||{
                 for authenticated in [false,true] {
                     let (stream,_)=listener.accept().unwrap();
-                    serve(stream,tls.clone(),&expected_host,|req,peer|{
+                    let guard=Arc::new(stream.try_clone().unwrap());
+                    serve(stream,tls.clone(),&expected_host,None,guard,|req,peer|{
                         if authenticated {
                             assert_eq!(peer,Some(expected.as_ref()));
                             assert_eq!(req.path,"/");

@@ -79,18 +79,21 @@ pub(crate) fn authority(domain:&str, port:u16) -> Option<String> {
     Some(if port==443 { domain.to_owned() } else { format!("{domain}:{port}") })
 }
 
-fn request_proof(host:&str, nonce:[u8;32], builder:reqwest::blocking::ClientBuilder) -> Option<Proof> {
+fn verify_direct(host:&str, nonce:[u8;32], expected:&Identity, registration:Option<[u8;32]>) -> Option<bool> {
     use std::io::Read;
-    let client=builder.https_only(true).no_proxy().redirect(reqwest::redirect::Policy::none())
+    let client=reqwest::blocking::Client::builder().https_only(true).no_proxy()
+        .redirect(reqwest::redirect::Policy::none()).tls_info(true)
         .timeout(REMOTE_RPC_TIMEOUT).build().ok()?;
-    let response=client.post(format!("https://{host}{IDENTITY_PATH}"))
-        .json(&serde_json::json!({"challenge":hex::encode(nonce)})).send().ok()?;
+    let response=client.post(format!("https://{host}{}",crate::relay::LEAF_PATH))
+        .json(&serde_json::json!({"challenge":hex::encode(nonce),"registrationId":registration.map(hex::encode)})).send().ok()?;
     if response.status()!=reqwest::StatusCode::OK {return None;}
-    let limit=RPC_RESPONSE_LIMIT_SMALL.min(4096) as u64;
+    let tls=response.extensions().get::<reqwest::tls::TlsInfo>()?.peer_certificate()?.to_vec();
+    let limit=RPC_RESPONSE_LIMIT_SMALL.min(34816) as u64;
     let mut raw=Vec::new();
     response.take(limit+1).read_to_end(&mut raw).ok()?;
     if raw.len() as u64>limit {return None;}
-    serde_json::from_slice(&raw).ok()
+    let proof=serde_json::from_slice(&raw).ok()?;
+    Some(crate::relay::verify(expected,host,"server",registration,nonce,proof).is_ok_and(|leaf|leaf.as_ref()==tls))
 }
 
 /// 登记前和更新端点共用同一自测。HTTPS 证明可达，节点签名证明由指定 PeerId 回答。
@@ -104,15 +107,25 @@ pub(crate) fn run_endpoint_connectivity_test(domain:&str, port:u16, expected:&Id
     };
     let dns=run_dns_check(domain);
     let nonce=rand::random::<[u8;32]>();
-    let reply=if dns.ok {request_proof(&host,nonce,reqwest::blocking::Client::builder())} else {None};
-    let check=|label,ok:bool,detail:&str| ConnectivityCheck {
-        label,ok,detail:(!ok).then(||detail.to_string()),
-    };
+    let verified=(||{
+        if !dns.ok {return None;}
+        let registration=route_registration(expected,domain,port).ok()?;
+        if !crate::relay::is_default(domain,port) {
+            return verify_direct(&host,nonce,expected,registration);
+        }
+        let (pipe,leaf)=crate::relay::connect(expected,registration).ok()?;
+        let mut tls=crate::relay::tls_connect(pipe,leaf,None).ok()?;
+        let answer=crate::relay::post(&mut tls,&host,IDENTITY_PATH,
+            &serde_json::json!({"challenge":hex::encode(nonce)})).ok()?;
+        let proof:Proof=serde_json::from_value(answer).ok()?;
+        Some(expected.verify(&host,nonce,&proof))
+    })();
     finalize(vec![dns,
-        check("HTTPS 连接",reply.is_some(),"无法取得清算行身份响应"),
-        check("链与机构",reply.as_ref().is_some_and(|p|p.identity.genesis_hash==expected.genesis_hash &&
-            p.identity.offbank_cid==expected.offbank_cid),"创世哈希或机构不符"),
-        check("PeerId 匹配",reply.as_ref().is_some_and(|p|expected.verify(&host,nonce,p)),"节点身份验证失败")])
+        ConnectivityCheck {label:"HTTPS 连接",ok:verified.is_some(),
+            detail:verified.is_none().then(||"无法建立资金 TLS 连接".into())},
+        ConnectivityCheck {label:"节点身份",ok:verified==Some(true),
+            detail:(verified!=Some(true)).then(||"链、机构、PeerId 或证书不符".into())}])
+
 }
 
 fn run_dns_check(domain: &str) -> ConnectivityCheck {
@@ -228,12 +241,28 @@ pub fn offbank_nodes_key(cid_number: &str) -> Result<String, String> {
     Ok(format!("0x{}", hex::encode(key)))
 }
 
-pub(crate) fn fetch_offbank_node(
-    cid_number: &str,
-) -> Result<Option<OffbankNodeOnChainInfo>, String> {
+pub(crate) fn fetch_offbank_node(cid_number:&str)->Result<Option<OffbankNodeOnChainInfo>,String>{
+    let at=nodeclient::query::fetch_finalized_head()?;
+    fetch_node_at(cid_number,&at)
+}
+
+/// 公网身份和登记代次只由同一最终块决定。
+pub fn route_registration(identity:&Identity,domain:&str,port:u16)->Result<Option<[u8;32]>,String>{
+    let at=nodeclient::query::fetch_finalized_head()?;
+    let Some(node)=fetch_node_at(&identity.offbank_cid,&at)? else{return Ok(None);};
+    if node.peer_id!=identity.peer_id || node.rpc_domain!=domain || node.rpc_port!=port {return Ok(None);}
+    let key=offbank::RegistrationId::<runtime::Runtime>::hashed_key_for(offbank_cid(&identity.offbank_cid)?);
+    let value=nodeclient::query::fetch_storage_at(&format!("0x{}",hex::encode(key)),&at)?
+        .ok_or("最终清算行缺少登记编号")?;
+    let bytes=hex::decode(value.strip_prefix("0x").ok_or("登记编号编码无效")?)
+        .map_err(|_|"登记编号编码无效")?;
+    <[u8;32]>::decode_all(&mut bytes.as_slice()).map(Some).map_err(|_|"登记编号长度无效".into())
+}
+
+fn fetch_node_at(cid_number:&str,at:&str)->Result<Option<OffbankNodeOnChainInfo>,String>{
     let key = offbank_nodes_key(cid_number)?;
     // (最终确认块读取):节点声明属于业务读取,按 finalized 口径,禁止 best。 / (Final confirmation block reading): The node declaration belongs to business reading, and best is prohibited according to the finalized caliber.
-    match nodeclient::query::fetch_finalized_storage(&key)? {
+    match nodeclient::query::fetch_storage_at(&key,at)? {
         None => Ok(None),
         Some(hex_data) => {
             let clean = hex_data.strip_prefix("0x").unwrap_or(&hex_data);

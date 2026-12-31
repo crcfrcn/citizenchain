@@ -1,13 +1,14 @@
 import {useEffect,useState} from 'react';
 import {rolesApi} from '../institution/roles';
 import {assignmentRows,type InstitutionRoleInfo} from '../institution/assignments';
+import {InstitutionBackButton} from '../institution';
 import {IdentityCidText} from '../client/cid';
 import {accountIdToCc58} from '../client/cc58';
 import {formatBalance} from '../client/format';
 
 // 人员按岗位列卡，兼任者在每个岗位各显示一张。
 export function OffbankAssignmentsPage({roles,onBack}:{roles:InstitutionRoleInfo[];onBack:()=>void}){
-  const rows=assignmentRows(roles.filter(role=>role.roleCode==='LR'||role.roleCode==='SYSTEM_ADINISTRATOR'))
+  const rows=assignmentRows(roles.filter(role=>['LR','SYSTEM_ADINISTRATOR','ACCOUNT_ADMINISTRATOR'].includes(role.roleCode)))
     .filter(row=>row.effective);
   const accounts=[...new Set(rows.flatMap(row=>row.accountId?[row.accountId]:[]))].join('|');
   const [balances,setBalances]=useState<Record<string,string|null>>({});
@@ -23,7 +24,7 @@ export function OffbankAssignmentsPage({roles,onBack}:{roles:InstitutionRoleInfo
   const day=(n:number)=>n?new Date(n*86400000).toISOString().slice(0,10).replace(/-/g,'/'):'—';
 
   return <div className="governance-section institution-roster">
-    <button type="button" className="back-button" onClick={onBack}>← 返回机构详情</button>
+    <InstitutionBackButton onBack={onBack}/>
     <div className="admin-list-header"><h2>人员列表</h2><span className="admin-list-summary">共 {rows.length} 人</span></div>
     {error&&<p role="alert">{error}</p>}
     <div className="institution-admin-list-grid">

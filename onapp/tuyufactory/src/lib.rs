@@ -1,11 +1,3 @@
-//! 途遇厂家只启用 Frappe 与 ERPNext，以所属机构的 schema 运行。
-#[path = "../../src/tuyuwork.rs"]
-mod support;
-pub mod host;
-pub mod tuyuwork;
+//! 员工配对入口由链上应用共用，业务页面使用原版 Odoo。
 
-const PROFILE: crate::support::Profile = crate::support::Profile {
-    application: onpsql::institution::Application::Factory,
-    apps: &["frappe", "erpnext"],
-    setup: &[],
-};
+pub mod host;

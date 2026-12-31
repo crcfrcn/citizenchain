@@ -1,10 +1,3 @@
-//! 途遇旅行团接入锁定的 Voyant 原版主机及员工接口。
-#[path = "../../src/tuyuwork.rs"]
-mod support;
-pub mod host;
-mod runtime;
-pub mod tuyuwork;
+//! 员工配对入口由链上应用共用，业务页面使用原版 Odoo。
 
-#[cfg(test)]
-#[path = "../tests/host.rs"]
-mod host_tests;
+pub mod host;

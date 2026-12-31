@@ -1,39 +1,7 @@
-//! 管理员打开原版 ERPNext 工作台，员工用本人业务账号连接同一厂家的站点。
-use crate::tuyuwork::Employee;
-use axum::{extract::Request, response::Response};
-pub use crate::support::Runtime;
-use crate::support::Http;
+//! 厂家员工配对表单的标签。
 
-pub const WORKBENCH: &str = "/desk";
+use serde_json::{Value, json};
 
-pub struct Host(crate::support::site::Host);
-
-impl Host {
-    pub fn new(runtime: Runtime, store: onpsql::Store) -> Self {
-        Self(crate::support::site::Host::new(runtime, store, crate::PROFILE))
-    }
-
-    pub fn verify(&self) -> Result<(), String> {
-        self.0.verify()
-    }
-
-    pub async fn admin(&self, cid: &str, key: &str, request: Request) -> Http<Response> {
-        self.0.admin(cid, key, request).await
-    }
-
-    pub async fn logout(&self, key: &str) {
-        self.0.logout(key).await;
-    }
-
-    pub async fn employee(&self, cid: &str, name: &str, password: &str) -> Http<Employee> {
-        let (client, origin) = self.0.link(cid).await?;
-        Employee::login(
-            client,
-            origin,
-            self.0.runtime.origin.origin().ascii_serialization(),
-            name,
-            password,
-        )
-        .await
-    }
+pub fn labels() -> Value {
+    json!({"account":"员工账号","basic":"按岗位授权"})
 }
