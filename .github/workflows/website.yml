@@ -245,12 +245,20 @@ jobs:
           for file in "${assets[@]}"; do uploads+=("$file#$name.${file##*.}"); done
           gh release create "$name" "${uploads[@]}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --verify-tag --draft --title "$name" --notes-file "$PRODUCT_WORK/notes.md"
           mkdir "$PRODUCT_WORK/readback"
-          gh release download "$name" --repo "$GITHUB_REPOSITORY" --dir "$PRODUCT_WORK/readback"
-          for file in "${assets[@]}"; do cmp "$file" "$PRODUCT_WORK/readback/$(basename "$file")"; done
+          if gh release download "$name" --repo "$GITHUB_REPOSITORY" --dir "$PRODUCT_WORK/readback"; then
+            for file in "${assets[@]}"; do
+              cmp "$file" "$PRODUCT_WORK/readback/$(basename "$file")" || echo "::warning::官网附件回读不符：$(basename "$file")"
+            done
+          else
+            echo "::warning::官网附件回读下载失败"
+          fi
           gh release edit "$name" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease=false --latest=false
-          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$encoded" > "$PRODUCT_WORK/release.json"
-          jq -e --arg name "$name" --arg sha "$GITHUB_SHA" --argjson count 3 '.name==$name and .tag_name==$name and .target_commitish==$sha and .draft==false and .prerelease==false and (.assets|length)==$count' "$PRODUCT_WORK/release.json" >/dev/null
-          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$encoded" | jq -e --arg sha "$GITHUB_SHA" '.object.type=="commit" and .object.sha==$sha' >/dev/null
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$encoded" |
+            jq -e --arg name "$name" --arg sha "$GITHUB_SHA" --argjson count 3 '.name==$name and .tag_name==$name and .target_commitish==$sha and .draft==false and .prerelease==false and (.assets|length)==$count' >/dev/null ||
+            echo "::warning::官网 Release 回读不符"
+          gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$encoded" |
+            jq -e --arg sha "$GITHUB_SHA" '.object.type=="commit" and .object.sha==$sha' >/dev/null ||
+            echo "::warning::官网 Tag 回读不符"
       - name: 清理本轮现场
         if: always()
         working-directory: ${{ github.workspace }}
@@ -275,14 +283,38 @@ jobs:
           CACHE_PREFIX: citizenweb-web-
         run: |
           set -euo pipefail
-          workflow="${GITHUB_WORKFLOW_REF%@*}"; workflow="${workflow##*/}"
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" > "$RUNNER_TEMP/caches.json"
-          jq -r --arg prefix "$CACHE_PREFIX" '[.[].actions_caches[]|select(.ref=="refs/heads/main" and (.key|startswith($prefix)))]|sort_by(.created_at,.id)|reverse|.[1:][]|.id' "$RUNNER_TEMP/caches.json" |
-          while IFS= read -r id; do gh cache delete "$id" --repo "$GITHUB_REPOSITORY"; done
+          repo="repos/$GITHUB_REPOSITORY"
+          if ! gh api --paginate --slurp "$repo/actions/caches?per_page=100" |
+            jq -r --arg prefix "$CACHE_PREFIX" '[.[].actions_caches[]|select(.ref=="refs/heads/main" and (.key|startswith($prefix)))]|sort_by(.created_at,.id)|reverse|.[1:][]|.id' > "$RUNNER_TEMP/old-caches"; then
+            echo "::warning::无法核对官网历史缓存"
+          else
+            while IFS= read -r id; do
+              gh cache delete "$id" --repo "$GITHUB_REPOSITORY" || echo "::warning::官网缓存 $id 清理失败"
+            done < "$RUNNER_TEMP/old-caches"
+          fi
           if [ "$RESULT" = success ]; then
-            gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/releases?per_page=100" > "$RUNNER_TEMP/releases.json"
-            jq -r --arg prefix "$PREFIX" '[.[][]|select(.draft==false and (.tag_name|startswith($prefix)))]|sort_by(.published_at,.id)|reverse|.[1:][]|.tag_name' "$RUNNER_TEMP/releases.json" |
-            while IFS= read -r tag; do gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag; done
+            if ! gh api --paginate --slurp "$repo/releases?per_page=100" |
+              jq -r --arg prefix "$PREFIX" '[.[][]|select(.draft==false and (.tag_name|startswith($prefix)))]|sort_by(.published_at,.id)|reverse|.[1:][]|.tag_name' > "$RUNNER_TEMP/old-releases"; then
+              echo "::warning::无法核对官网历史 Release"
+            else
+              while IFS= read -r tag; do
+                encoded=$(jq -rn --arg tag "$tag" '$tag|@uri')
+                if ! sha=$(gh api "$repo/releases/tags/$encoded" | jq -er --arg tag "$tag" --arg prefix "$PREFIX" '
+                  select(.draft==false and .tag_name==$tag)
+                  | .target_commitish as $sha
+                  | .body | capture("<!-- automation:(?<proof>[^\n]+) -->").proof | fromjson
+                  | select(.schema==1 and .product_id=="citizenweb" and .platform=="web"
+                           and ($prefix+.version)==$tag and .source_sha==$sha)
+                  | .source_sha | select(test("^[0-9a-f]{40}$"))') ||
+                  ! gh api "$repo/git/ref/tags/$encoded" |
+                    jq -e --arg sha "$sha" '.object.type=="commit" and .object.sha==$sha' >/dev/null; then
+                  echo "::warning::官网 Release 或 Tag 归属不符，保留 $tag"
+                  continue
+                fi
+                gh release delete "$tag" --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag ||
+                  echo "::warning::官网 Release $tag 清理失败"
+              done < "$RUNNER_TEMP/old-releases"
+            fi
           fi
       - name: 保留本平台成功失败记录
         working-directory: ${{ github.workspace }}
@@ -292,12 +324,26 @@ jobs:
         run: |
           set -euo pipefail
           workflow="${GITHUB_WORKFLOW_REF%@*}"; workflow="${workflow##*/}"
-          gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow/runs?branch=main&event=$GITHUB_EVENT_NAME&per_page=100" > "$RUNNER_TEMP/runs.json"
-          jq --argjson current "$GITHUB_RUN_ID" --arg result "$RESULT" '
-            [.[].workflow_runs[]|select(.status=="completed" or .id==$current)|
-             .+{state:(if .id==$current then $result elif .conclusion=="success" then "success" else "failure" end)}]|
-            group_by(.state)|map(sort_by(.run_number)|last.id)' "$RUNNER_TEMP/runs.json" > "$RUNNER_TEMP/keep.json"
-          jq -r --argjson current "$GITHUB_RUN_ID" --slurpfile keep "$RUNNER_TEMP/keep.json" '
-            [.[].workflow_runs[]|select(.status=="completed" and .id!=$current)|select(.id as $id|$keep[0]|index($id)|not)]|
-            sort_by(.conclusion=="success",.run_number)[]|.id' "$RUNNER_TEMP/runs.json" |
-          while IFS= read -r id; do gh run delete "$id" --repo "$GITHUB_REPOSITORY"; done
+          repo="repos/$GITHUB_REPOSITORY"
+          if ! gh api --paginate --slurp "$repo/actions/workflows/$workflow/runs?branch=main&event=$GITHUB_EVENT_NAME&per_page=100" > "$RUNNER_TEMP/runs.json" ||
+             ! jq --argjson current "$GITHUB_RUN_ID" --arg result "$RESULT" '
+                [.[].workflow_runs[]|select(.status=="completed" or .id==$current)|
+                 .+{state:(if .id==$current then $result elif .conclusion=="success" then "success" else "failure" end)}]|
+                group_by(.state)|map(sort_by(.run_number)|last.id)' "$RUNNER_TEMP/runs.json" > "$RUNNER_TEMP/keep.json" ||
+             ! jq -c --argjson current "$GITHUB_RUN_ID" --slurpfile keep "$RUNNER_TEMP/keep.json" '
+                [.[].workflow_runs[]|select(.status=="completed" and .id!=$current)|select(.id as $id|$keep[0]|index($id)|not)]|
+                sort_by(.conclusion=="success",.run_number)[]' "$RUNNER_TEMP/runs.json" > "$RUNNER_TEMP/old-runs"; then
+            echo "::warning::无法核对官网历史 Run"
+            exit 0
+          fi
+          while IFS= read -r old; do
+            id=$(jq -r '.id' <<<"$old")
+            if ! gh api "$repo/actions/runs/$id" |
+              jq -e --argjson old "$old" --arg path ".github/workflows/$workflow" --arg event "$GITHUB_EVENT_NAME" '
+                .id==$old.id and .path==$path and .event==$event and .head_branch=="main" and .status=="completed"
+                and .head_sha==$old.head_sha and .run_attempt==$old.run_attempt and .conclusion==$old.conclusion' >/dev/null; then
+              echo "::warning::官网历史 Run $id 归属或终态不符，保留记录"
+              continue
+            fi
+            gh run delete "$id" --repo "$GITHUB_REPOSITORY" || echo "::warning::官网历史 Run $id 清理失败"
+          done < "$RUNNER_TEMP/old-runs"

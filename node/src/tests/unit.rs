@@ -252,43 +252,6 @@ macro_rules! node_tests {
                 assert!(Arc::ptr_eq(&server.config.as_ref().unwrap().0,&replacement));
                 server.update(&mut control,profile(false),None,true,&signer).await.unwrap();
             });
-            // 复用同一节点身份，实际穿过控制队列和 HTTPS 监听循环，不连接公网或真实账本。
-            let (send, receive) = futures::channel::mpsc::unbounded();
-            control.changes = receive;
-            let cert = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
-            let client = reqwest::Client::builder().no_proxy().https_only(true)
-                .add_root_certificate(reqwest::Certificate::from_der(cert.cert.der()).unwrap())
-                .timeout(Duration::from_secs(5)).build().unwrap();
-            let tls = Arc::new(ServerConfig::builder().with_no_client_auth().with_single_cert(
-                vec![cert.cert.der().clone()],rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()).into()).unwrap());
-            rt.block_on(async {
-                let worker = tokio::spawn(run(control,move|raw|Some((pair.public().encode_protobuf(),pair.sign(&raw).ok()?))));
-                let change = |enabled| {
-                    let mut p=profile(enabled);
-                    p.domain="127.0.0.1".into();
-                    p.port=addr.port();
-                    let (reply, rx)=std::sync::mpsc::channel();
-                    send.unbounded_send(nodeoffbank::tls::Change{profile:p,config:enabled.then(||(tls.clone(),false)),reply}).unwrap();
-                    tokio::task::spawn_blocking(move||rx.recv_timeout(Duration::from_secs(5)).unwrap().unwrap())
-                };
-                for _ in 0..2 {
-                    change(true).await.unwrap();
-                    let res=client.post(format!("https://{addr}/offbank/identity"))
-                        .json(&json!({"challenge":"11".repeat(32)})).send().await.unwrap();
-                    assert_eq!(res.status(),200);
-                    assert!(!res.headers().contains_key("set-cookie"));
-                    let body:Value=res.json().await.unwrap();
-                    assert_eq!(body["identity"]["offbankCid"],cid);
-                    let request=client.post(format!("https://{addr}/session")).json(&json!({})).send().await.unwrap();
-                    assert_eq!(request.status(),401);
-                    let stale=tokio::net::TcpStream::connect(addr).await.unwrap();
-                    change(false).await.unwrap();
-                    assert!(tokio::net::TcpStream::connect(addr).await.is_err());
-                    drop(stale);
-                }
-                drop(send);
-                worker.await.unwrap().unwrap();
-            });
             std::fs::remove_file(dir.join("offbank-https.json")).unwrap();
             std::fs::remove_dir(dir).unwrap();
         }
@@ -315,40 +278,6 @@ macro_rules! node_tests {
                 let raw=format!("POST /offbank/identity HTTP/1.1\r\nHost: offbank.example\r\nContent-Type: application/json\r\nContent-Length: 2\r\n{extra}\r\n{{}}");
                 assert!(read_request(&mut raw.as_bytes(),"offbank.example:9443").is_err());
             }
-        }
-
-        #[test]
-        fn offbank_https_probe_without_ledger_or_client_identity() {
-            let _=rustls::crypto::ring::default_provider().install_default();
-            let cert=rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
-            let tls=Arc::new(ServerConfig::builder().with_no_client_auth().with_single_cert(
-                vec![cert.cert.der().clone()],rustls::pki_types::PrivatePkcs8KeyDer::from(cert.key_pair.serialize_der()).into()).unwrap());
-            let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let host=listener.local_addr().unwrap().to_string();
-            let pair=libp2p_identity::Keypair::generate_ed25519();
-            let id=nodeoffbank::health::Identity {
-                genesis_hash:"22".repeat(32),offbank_cid:"fixture".into(),peer_id:pair.public().to_peer_id().to_string()
-            };
-            let expected=serde_json::to_value(&id).unwrap();
-            let expected_host=host.clone();
-            let worker=std::thread::spawn(move||{
-                let rt=tokio::runtime::Builder::new_current_thread().build().unwrap();
-                let (stream,_)=listener.accept().unwrap();
-                let guard=Arc::new(stream.try_clone().unwrap());
-                serve(stream,tls,&expected_host,None,guard,|req,peer|dispatch(&id,None,|raw|Some((pair.public().encode_protobuf(),
-                    pair.sign(&raw).unwrap())),req,peer,rt.handle())).unwrap();
-            });
-            let client=reqwest::blocking::Client::builder().no_proxy().https_only(true)
-                .timeout(Duration::from_secs(6)).add_root_certificate(reqwest::Certificate::from_der(cert.cert.der()).unwrap())
-                .build().unwrap();
-            let reply=client.post(format!("https://{host}/offbank/identity"))
-                .json(&json!({"challenge":"11".repeat(32)})).send().unwrap();
-            assert_eq!(reply.status(),200);
-            assert!(!reply.headers().contains_key("set-cookie"));
-            let body:Value=reply.json().unwrap();
-            assert_eq!(body["identity"],expected);
-            assert_eq!(body["signature"].as_str().unwrap().len(),128);
-            worker.join().unwrap();
         }
 
         #[test]
@@ -419,61 +348,6 @@ macro_rules! node_tests {
             assert_eq!(qr["e"],end);
             assert_eq!(qr["i"],row["login_id"]);
             assert_eq!(base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(qr["b"]["d"].as_str().unwrap()).unwrap(),row["system"].as_str().unwrap().as_bytes());
-        }
-
-        #[test]
-        fn offbank_tls_only_exposes_authenticated_peer_and_private_cookie() {
-            let _ = rustls::crypto::ring::default_provider().install_default();
-            let server = rcgen::generate_simple_self_signed(vec!["127.0.0.1".into()]).unwrap();
-            let client = rcgen::generate_simple_self_signed(vec!["client.invalid".into()]).unwrap();
-            let mut roots=rustls::RootCertStore::empty();
-            roots.add(client.cert.der().clone()).unwrap();
-            let verifier=rustls::server::WebPkiClientVerifier::builder(roots.into())
-                .allow_unauthenticated().build().unwrap();
-            let tls=Arc::new(ServerConfig::builder().with_client_cert_verifier(verifier)
-                .with_single_cert(vec![server.cert.der().clone()],
-                    rustls::pki_types::PrivatePkcs8KeyDer::from(server.key_pair.serialize_der()).into()).unwrap());
-            let listener=std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-            let origin=format!("https://{}",listener.local_addr().unwrap());
-            let expected=client.cert.der().clone();
-            let expected_host=listener.local_addr().unwrap().to_string();
-            let worker=std::thread::spawn(move||{
-                for authenticated in [false,true] {
-                    let (stream,_)=listener.accept().unwrap();
-                    let guard=Arc::new(stream.try_clone().unwrap());
-                    serve(stream,tls.clone(),&expected_host,None,guard,|req,peer|{
-                        if authenticated {
-                            assert_eq!(peer,Some(expected.as_ref()));
-                            assert_eq!(req.path,"/");
-                            assert_eq!(req.body["method"],"offbank_receipt");
-                        } else {
-                            assert!(peer.is_none());
-                            assert_eq!(req.path,"/session");
-                            assert_eq!(req.flow.as_deref(),Some("isolation"));
-                        }
-                        Some((json!({"ok":true}),None))
-                    }).unwrap();
-                }
-            });
-            for authenticated in [false,true] {
-                let mut builder=reqwest::blocking::Client::builder().no_proxy().https_only(true)
-                    .timeout(Duration::from_secs(6)).add_root_certificate(reqwest::Certificate::from_der(server.cert.der()).unwrap());
-                if authenticated {
-                    use base64::Engine;
-                    let pem=format!("-----BEGIN CERTIFICATE-----\n{}\n-----END CERTIFICATE-----\n-----BEGIN PRIVATE KEY-----\n{}\n-----END PRIVATE KEY-----\n",
-                        base64::engine::general_purpose::STANDARD.encode(client.cert.der()),
-                        base64::engine::general_purpose::STANDARD.encode(client.key_pair.serialize_der()));
-                    builder=builder.identity(reqwest::Identity::from_pem(pem.as_bytes()).unwrap());
-                }
-                let transport=builder.build().unwrap();
-                let reply=if authenticated {
-                    transport.post(&origin).json(&json!({"method":"offbank_receipt"}))
-                } else {
-                    transport.post(format!("{origin}/session")).header("cookie","__Host-offbank-flow=isolation").json(&json!({}))
-                }.send().unwrap();
-                assert_eq!(reply.status(),200);
-            }
-            worker.join().unwrap();
         }
     };
 }

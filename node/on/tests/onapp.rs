@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::on::{NODE_AUTOSTART, autostart_options, set_autostart, settings};
+use nodedesktop::security::write_text_atomic;
 use std::io::Write;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};

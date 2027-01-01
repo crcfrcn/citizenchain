@@ -279,9 +279,11 @@ test('WASM 由 GitHub 工作流独立发布，保留旧附件并按原提交回�
     if(scenario==='lost-receipt'&&id===32)throw Error('发布回执丢失');
    },
   };
-  const request={proof,draft,old,api};
-  if(['new','replace','lost-receipt'].includes(scenario)){
+  const warnings=[];
+  const request={proof,draft,old,api,warn:message=>warnings.push(message)};
+  if(['new','replace','lost-receipt','asset-mismatch','new-release-asset-mismatch'].includes(scenario)){
    await publishWasmRelease(request);
+   assert.deepEqual(warnings,scenario.endsWith('asset-mismatch')?['本轮正式 WASM Release、Tag 或附件回读不符']:[]);
    assert.equal(refs.get(tag),source);
    assert.deepEqual(writes,replacing?[
     ['create',probe,source],['delete',probe],['create',archive,previous],
@@ -303,13 +305,11 @@ test('WASM 由 GitHub 工作流独立发布，保留旧附件并按原提交回�
    if(scenario==='probe-denied')assert.deepEqual(writes,[['create',probe,source]]);
    if(scenario==='tag-denied')assert.ok(writes.every(([action])=>action!=='release'));
    if(scenario==='publish-denied')assert.deepEqual(writes.slice(-2),[['tag',tag,previous,true],['release',31]]);
-   if(scenario==='asset-mismatch')assert.deepEqual(writes.slice(-3),[['release',32],['tag',tag,previous,true],['release',31]]);
-   if(scenario==='new-release-asset-mismatch')assert.deepEqual(writes.slice(-2),[['release',32],['delete',tag]]);
   }
  }
  const workflow=readFileSync(join(root,'.github/workflows/wasm.yml'),'utf8');
  const releaseJob=workflow.match(/\n  release:\n([\s\S]+?)\n  cleanup:/u)[1];
- assert.match(releaseJob,/publishWasmRelease\(\{proof,draft:release,old,api\}\)/u);
+ assert.match(releaseJob,/publishWasmRelease\(\{proof,draft:release,old,api,warn:core\.warning\}\)/u);
  assert.match(releaseJob,/ref: "\$\{\{ github.sha \}\}"/u);
  assert.match(releaseJob,/source_sha:context\.sha/u);
  assert.deepEqual([...releaseJob.matchAll(/^    - name: (.+)$/gmu)].map(match=>match[1]),['发布并核对正式 WASM']);

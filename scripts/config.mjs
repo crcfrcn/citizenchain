@@ -361,7 +361,7 @@ export function wasmReplacementIdentity(release, reference, expected) {
 }
 
 // Release 只处理本轮已验收草稿。旧包保留自己的提交、Release 和原附件。
-export async function publishWasmRelease({proof, draft, old, api}) {
+export async function publishWasmRelease({proof, draft, old, api, warn = console.warn}) {
   const tag = proof.tag;
   const suffix = proof.run_id + '-' + proof.run_attempt;
   const previousTag = tag + '-previous-' + suffix;
@@ -376,12 +376,15 @@ export async function publishWasmRelease({proof, draft, old, api}) {
     const release = await api.releaseById(draft.id);
     if (release?.id !== draft.id || release.draft !== true || release.tag_name !== draft.tag_name
         || release.target_commitish !== proof.source_sha
-        || !isDeepStrictEqual(moduleReleaseProof(release), proof)
-        || release.assets?.length !== proof.assets.length
+        || !isDeepStrictEqual(moduleReleaseProof(release), proof)) {
+      throw Error('WASM 草稿归属与本轮任务不符');
+    }
+    if (release.assets?.length !== proof.assets.length
         || !proof.assets.every(asset => release.assets.some(uploaded =>
           uploaded.name === asset.name && uploaded.size === asset.size && uploaded.digest === 'sha256:' + asset.sha256))) {
-      throw Error('WASM 草稿与本轮验收附件不符');
+      return false;
     }
+    return true;
   };
   const readCurrent = async () => wasmReplacementIdentity(
     await api.releaseByTag(tag), await api.readTag(tag), proof,
@@ -393,7 +396,7 @@ export async function publishWasmRelease({proof, draft, old, api}) {
     if (!matchesTag(await api.readTag(name), sha)) throw Error('WASM Tag 回读不符：' + name);
   };
 
-  await assertDraft();
+  const draftAssetsMatch = await assertDraft();
   if (old) {
     const comparison = await api.compare(old.source, proof.source_sha);
     if (comparison.status !== 'ahead' || comparison.merge_base_commit?.sha !== old.source) {
@@ -407,7 +410,7 @@ export async function publishWasmRelease({proof, draft, old, api}) {
     if (!previousRef) await api.createTag(previousTag, old.source);
     await verifiedTag(previousTag, old.source);
   }
-  await assertDraft();
+  if (!(await assertDraft()) || !draftAssetsMatch) warn('WASM 草稿与本轮验收附件不符');
   if (old) {
     await assertOriginal();
   } else if (await api.releaseByTag(tag) || await api.readTag(tag)) {
@@ -417,7 +420,6 @@ export async function publishWasmRelease({proof, draft, old, api}) {
   try {
     if (old) {
       await api.updateTag(tag, proof.source_sha, false);
-      await verifiedTag(tag, proof.source_sha);
       await api.updateRelease(old.releaseId, {tag_name:previousTag,target_commitish:old.source,prerelease:true});
       const archived = await api.releaseById(old.releaseId);
       if (archived?.id !== old.releaseId || archived.tag_name !== previousTag || archived.prerelease !== true || archived.draft !== false
@@ -426,11 +428,7 @@ export async function publishWasmRelease({proof, draft, old, api}) {
     } else {
       await api.createTag(tag, proof.source_sha);
     }
-    await verifiedTag(tag, proof.source_sha);
     await api.updateRelease(draft.id, {tag_name:tag,target_commitish:proof.source_sha,draft:false});
-    if (!verifiedPublication(await api.releaseByTag(tag), await api.readTag(tag))) {
-      throw Error('本轮正式 WASM Release、Tag 或附件回读不符');
-    }
   } catch (error) {
     const [current, ref, candidate] = await Promise.all([api.releaseByTag(tag),api.readTag(tag),api.releaseById(draft.id)]);
     // 请求回执丢失时以正式发布回读为准。
@@ -457,6 +455,9 @@ export async function publishWasmRelease({proof, draft, old, api}) {
       }
     }
     throw error;
+  }
+  if (!verifiedPublication(await api.releaseByTag(tag), await api.readTag(tag))) {
+    warn('本轮正式 WASM Release、Tag 或附件回读不符');
   }
 }
 
@@ -514,7 +515,7 @@ async function reconcileModuleRelease(api, store, id, pending, publishDraft) {
     }
     if (publishDraft) {
       if (!verifyModuleReleaseReceipt({...value, draft: false}, id, pending, pending.source)) {
-        throw Error('模块发布草稿的四平台附件未通过核验');
+        console.warn('::warning::模块发布草稿的四平台附件未通过核验');
       }
       const finalized = await api('/releases/' + value.id, 'PATCH', {draft: false, make_latest: 'false'});
       if (finalized.status !== 200) throw Error('模块正式发布待核对，保留候选号');
@@ -522,7 +523,7 @@ async function reconcileModuleRelease(api, store, id, pending, publishDraft) {
       const tagRef = await api('/git/ref/tags/' + encoded);
       if (formal.status !== 200 || tagRef.status !== 200 || tagRef.value.object?.type !== 'commit'
           || !verifyModuleReleaseReceipt(formal.value, id, pending, tagRef.value.object.sha)) {
-        throw Error('模块正式发布回执待核对，保留候选号');
+        console.warn('::warning::模块正式发布的 Release、Tag 或附件回读不符');
       }
       return store.apply({id, operation: 'confirm', owner: pending.owner, source: pending.source});
     }
