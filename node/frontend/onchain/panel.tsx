@@ -4,6 +4,7 @@ import {useTranslation} from 'react-i18next';
 // 组织钱包选择、余额及链上转账界面。 / Organize the wallet selection, balance and on-chain transfer interface.
 import { sanitizeError } from "../client/tauri";
 import {useDesktopReads} from '../institution/council';
+import { InstitutionArrow } from '../institution';
 import { transactionApi as api } from "./api";
 import type { TransferDraft, Wallet, WalletStore, WalletBalanceState, TransferSubmitResult, TransactionCursor, TransactionRecord } from "./types";
 import { WalletManagerModal } from "./wallets";
@@ -316,9 +317,9 @@ export function TransactionHistorySection(){
       {!loading&&!error&&records.length===0&&cursor===null&&<p className="no-data">{t("暂无交易记录")}</p>}
     </div>
     <nav className="transaction-history-pagination" aria-label={t("交易记录分页")}>
-      <button className="wallet-manage-btn" disabled={loading||currentPage===0} onClick={()=>setPageIndex(0)}>{t("首页")}</button>
-      <button className="wallet-manage-btn" disabled={loading||currentPage===0} onClick={()=>setPageIndex(currentPage-1)}>{t("上一页")}</button>
-      <button className="wallet-manage-btn" disabled={loading||currentPage+1>=pageCount} onClick={()=>setPageIndex(currentPage+1)}>{t("下一页")}</button>
+      <button className="wallet-manage-btn" disabled={loading||currentPage===0} onClick={()=>setPageIndex(0)}><InstitutionArrow direction="left"/>{t("首页")}</button>
+      <button className="wallet-manage-btn" disabled={loading||currentPage===0} onClick={()=>setPageIndex(currentPage-1)}><InstitutionArrow direction="left"/>{t("上一页")}</button>
+      <button className="wallet-manage-btn" disabled={loading||currentPage+1>=pageCount} onClick={()=>setPageIndex(currentPage+1)}>{t("下一页")}<InstitutionArrow direction="right"/></button>
       <span>{t("第")}{pageCount?currentPage+1:0}{t("页 / 全部")}{pageCount}{t("页")}</span>
     </nav>
   </section>;

@@ -1,5 +1,5 @@
 // 设置只维护本机清算行的 HTTPS 身份与节点端点。
-import {useEffect,useState} from 'react';
+import {useEffect,useId,useState} from 'react';
 import {sanitizeError} from '../client/tauri';
 import {institutionReadApi} from '../institution/api';
 import type {InstitutionDetail} from '../institution/types';
@@ -49,28 +49,37 @@ function SettingsTable({detail,node,onDeregistered}:{detail:InstitutionDetail;no
   const [endpoint,setEndpoint]=useState({domain:node.rpcDomain,port:node.rpcPort});
   const [editing,setEditing]=useState(false);
   const [httpsBusy,setHttpsBusy]=useState(false);
-  const [members,setMembers]=useState<RoleSigner[]>([]);
+  const [access,setAccess]=useState<RoleSigner[]|'loading'|'failed'>('loading');
   const [exit,setExit]=useState<ExitSnapshot|null>(null);
   const [domain,setDomain]=useState(node.rpcDomain),[port,setPort]=useState(String(node.rpcPort));
   const [operator,setOperator]=useState('');
   const [pending,setPending]=useState<{qr:VoteSignRequestResult;actor:RoleSigner}|null>(null);
   const [seconds,setSeconds]=useState(0);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[result,setResult]=useState('');
+  const members=Array.isArray(access)?access:[];
   const managers=members.filter(m=>m.roleCode==='LR'||m.roleCode==='SYSTEM_ADINISTRATOR');
   const operators=members.filter(m=>canPropose(m,'offbank',51));
   const updater=operators.find(m=>m.accountId+':'+m.roleCode===operator);
+  const permissionId=useId();
+  const permissionReason=access==='loading'?'正在读取签署权限…':access==='failed'?'签署权限读取失败':
+    !updater?'本机没有已激活且具备端点更新权限的签署钱包':'';
   type Tracking={hash:string;cursor:number;states:Result['state'][]};
   const [tracking,setTracking]=useState<Tracking|null>(null);
   const locked=busy||!!pending||!!tracking||httpsBusy;
   useEffect(()=>{
     let live=true;
-    rolesApi.getRoleAccess(cid,{cidNumber:cid}).then(access=>{
+    setAccess('loading');
+    rolesApi.getRoleAccess(cid,{cidNumber:cid}).then(records=>{
       if(!live)return;
-      const list=roleSigners(detail.roles,access);
-      setMembers(list);
+      const list=roleSigners(detail.roles,records);
+      setAccess(list);
       const first=list.find(m=>canPropose(m,'offbank',51));
-      if(first)setOperator(first.accountId+':'+first.roleCode);
-    }).catch(e=>{if(live)setError(sanitizeError(e));});
+      setOperator(first?first.accountId+':'+first.roleCode:'');
+    }).catch(e=>{
+      if(!live)return;
+      setAccess('failed');
+      setError(sanitizeError(e));
+    });
     return ()=>{live=false;};
   },[cid,detail]);
   useEffect(()=>{
@@ -147,11 +156,16 @@ function SettingsTable({detail,node,onDeregistered}:{detail:InstitutionDetail;no
               ? <button type="button" onClick={()=>void run(()=>confirm(tracking))}>查询原交易</button>
               : <button type="button" disabled={locked||!updater} onClick={()=>void run(update)}>自测并签署更新</button>}
             <button type="button" disabled={locked} onClick={()=>setEditing(false)}>取消</button>
-          </> : updater&&<button type="button" disabled={locked} onClick={()=>{
-            setDomain(endpoint.domain);setPort(String(endpoint.port));setEditing(true);setResult('');
-          }}>修改</button>}</td></tr>
+          </> : <>
+            {/* 编辑入口始终可见，只有具备端点更新权限的签署钱包才能启用。 */}
+            <button type="button" disabled={locked||!updater} aria-describedby={permissionReason?permissionId:undefined} onClick={()=>{
+              setDomain(endpoint.domain);setPort(String(endpoint.port));setEditing(true);setResult('');
+            }}>修改</button>
+            {permissionReason&&<div id={permissionId} className="offbank-settings-permission">{permissionReason}</div>}
+          </>}</td></tr>
         <OffbankHttpsRows key={endpoint.domain+':'+endpoint.port} cid={cid} domain={endpoint.domain}
-          port={endpoint.port} peerId={node.peerId} busy={locked||editing} onBusyChange={setHttpsBusy}/>
+          port={endpoint.port} peerId={node.peerId} registeredAt={node.registeredAt}
+          busy={locked||editing} onBusyChange={setHttpsBusy}/>
       </tbody>
     </table>
     {managers.length>0&&<button type="button" className="offbank-settings-exit" disabled={locked||editing}

@@ -3,6 +3,7 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { PersonalApplication, PersonalWorkspace } from '../frontend/workspace';
+import leftArrow from '../../../assets/icons/left.svg?url';
 import { encodeCc58 } from '../../../node/frontend/on/codes';
 
 const { loadPanel, scanSign } = vi.hoisted(() => ({ loadPanel: vi.fn(), scanSign: vi.fn() }));
@@ -111,9 +112,10 @@ describe('个人工作台', () => {
     const html = renderToStaticMarkup(<PersonalWorkspace loadCitizenPay={loadPanel} auth={{
       cid: 'CN-PERSON', wallet, mainWallet, genesisHash: '0x03', accessToken: 'session',
     }} />);
-    expect([...html.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(tab => tab[1]))
-      .toEqual(['首页', '公民付']);
-    expect(html.match(/aria-selected="true"[^>]*>首页/)).toBeTruthy();
+    const tabs = [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('[role="tab"]')];
+    expect(tabs.map(tab => tab.textContent)).toEqual(['首页', '公民付']);
+    expect(tabs[0].getAttribute('aria-selected')).toBe('true');
+    expect(tabs[0].querySelector('img[alt=""]')?.getAttribute('src')).toBe(leftArrow);
     expect(html).toContain('linear-gradient(135deg, #0d9488, #0f766e)');
     expect(html).toContain('正在加载公民付');
     for (const removed of ['个人 CID', '登录钱包', '绑定主账户', mainWallet]) {

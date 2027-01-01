@@ -331,6 +331,12 @@ pub fn platform_routes() -> Vec<modules::model::ModuleRoute> {
         ),
         modules::model::ModuleRoute::new(
             "institution",
+            "/api/node/institutions/{cid_number}/appointment/person",
+            &["GET"],
+            get(institutions::get_appointment_person),
+        ),
+        modules::model::ModuleRoute::new(
+            "institution",
             "/api/node/institutions/governance/prepare",
             &["POST"],
             post(institutions::prepare_institution_governance),
@@ -575,7 +581,7 @@ pub fn admin_session_routes() -> Router<AppState> {
 /// 复用机构操作本身，由私权工作台声明业务入口和允许的方法。
 #[derive(Clone, Copy)]
 pub enum InstitutionOperation {
-    Own, Governance, PrepareGovernance, PrepareAppointment, PrepareConfiguration,
+    Own, Governance, AppointmentPerson, PrepareGovernance, PrepareAppointment, PrepareConfiguration,
     Photo, Detail, CreateAccount, Accounts, AccountOperations, DeleteAccount,
     Funds, FundsQuote, FundsPrepare, FundsProposals, FundsSign, PrepareAction, CommitAction, Submit,
 }
@@ -585,6 +591,7 @@ pub fn institution_operation(operation: InstitutionOperation) -> axum::routing::
     match operation {
         Own => get(institutions::get_own_institution),
         Governance => get(institutions::get_governance_state),
+        AppointmentPerson => get(institutions::get_appointment_person),
         PrepareGovernance => post(institutions::prepare_institution_governance),
         PrepareAppointment => post(institutions::prepare_institution_appointment),
         PrepareConfiguration => post(institutions::prepare_institution_configuration),

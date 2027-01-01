@@ -6,6 +6,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { act, Fragment } from "react";
 import { createRoot } from "react-dom/client";
 import { PrivateApplication, PrivateInstitutionWorkspace } from "../frontend/workspace";
+import leftArrow from '../../../assets/icons/left.svg?url';
 
 const passkey = vi.hoisted(() => ({
   auth: {
@@ -110,8 +111,10 @@ describe('私权本机构工作台', () => {
   it('私权机构仅展示已登记的七个页签', () => {
     const normal = renderToStaticMarkup(<PrivateInstitutionWorkspace loadCitizenPay={passkey.loadPay} auth={auth('private')} />);
     expect(normal).toContain('机构 CID'); expect(normal).not.toContain('管理员'); expect(normal).not.toContain('ant-spin');
-    expect([...normal.matchAll(/role="tab"[^>]*>([^<]+)<\/button>/g)].map(tab => tab[1]))
+    const tabs = [...new DOMParser().parseFromString(normal, 'text/html').querySelectorAll('[role="tab"]')];
+    expect(tabs.map(tab => tab.textContent))
       .toEqual(['首页', '公民付', '账户管理', '机构治理', '岗位管理', '任职管理', '机构信息']);
+    expect(tabs[0].querySelector('img[alt=""]')?.getAttribute('src')).toBe(leftArrow);
     expect(normal).not.toContain('暂无操作记录');
   });
   it('私权工作台激活宿主的零外边距样式', () => {

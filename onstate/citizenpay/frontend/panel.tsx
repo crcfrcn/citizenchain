@@ -10,6 +10,7 @@ import { useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
 import { DirectoryCard } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { SigningQr } from '@citizenchain/onstate-platform/qr/SigningQr';
 import { Receipts } from './receipts';
+import leftArrow from '../../../assets/icons/left.svg?url';
 
 export type MerchantRequest = <T>(path: string, init?: RequestInit) => Promise<T>;
 export type Anchor = { genesisHash: string; blockHash: string; blockHeight: number };
@@ -522,7 +523,7 @@ function OrgoutControl({ call, merchant, auth, openOnMount, onClose }: {
             ]} />
             {proposal.state === 0 && proposal.canSign && roleOptions.length > 0 && <OperationAction><Button type="primary" disabled={busy}
                 onClick={() => void run(() => submit({op: 'sign', proposalId: proposal.proposalId}))}>签署出款</Button></OperationAction>}
-            <Button onClick={() => setProposal(undefined)}>返回发起出款</Button>
+            <Button icon={<img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />} onClick={() => setProposal(undefined)}>返回发起出款</Button>
           </>}
           {!proposal && roleOptions.length > 0 && <>
             <RoleSelect label="发起岗位" value={selectedRole} options={roleOptions} onChange={setRole} disabled={busy} />

@@ -12,7 +12,7 @@ import { AccountManageSection, InstitutionFundsPanel } from "../../../node/front
 import { LoginPage, LoginView } from '../../../node/frontend/on/login';
 import { request } from '../../../node/frontend/on/http';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
-import ErrorBoundary, { cidTheme, notice, PlatformBrand, WorkbenchHeader, WorkbenchSession, WorkspaceTabs, workspaceContentStyle } from '../../../node/frontend/on/controls';
+import ErrorBoundary, { BackArrow, cidTheme, notice, PlatformBrand, WorkbenchHeader, WorkbenchSession, WorkspaceTabs, workspaceContentStyle } from '../../../node/frontend/on/controls';
 import { DirectoryCard } from '../../src/frontend/cards';
 
 // 私权机构本机构工作台。 / The workbench of the private power institution.
@@ -108,7 +108,7 @@ export function PrivateInstitutionWorkspace({ auth, loadCitizenPay }: PrivateIns
 
   const cidNumber = auth.institutionCidNumber;
   const tabs = [
-    { key: 'home', title: '首页', content: <DirectoryCard title="首页"><Descriptions bordered items={[
+    { key: 'home', title: '首页', icon: <BackArrow />, content: <DirectoryCard title="首页"><Descriptions bordered items={[
       { key: 'cid', label: '机构 CID', children: <IdentityCidText value={cidNumber}/> },
     ]}/></DirectoryCard> },
     { key: 'citizenpay', title: '公民付', content: <PrivateCitizenPay auth={auth} loadCitizenPay={loadCitizenPay}/> },

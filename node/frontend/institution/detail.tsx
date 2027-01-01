@@ -15,7 +15,7 @@ import { rolesApi } from "./roles";
 import type { RoleAccess, InstitutionBalanceUpdate, InstitutionDetail } from "./council";
 import { FIRST_PROPOSAL_CURSOR, isAnnouncementExpired, nextProposalStart, requireCompleteProposalPage, type ProposalListItem } from "../proposal/types";
 import {roleSigners as selectedRoleSigners} from './assignments';
-import {InstitutionTriangle} from './index';
+import {InstitutionArrow,InstitutionBackButton} from './assignments.tsx';
 // 机构详情的提案读取与岗位钱包激活独立。
 // 岗位任职在独立页面展示，机构详情保留原有激活摘要。
 import { useEffect, useState, useCallback, useRef } from 'react';
@@ -234,7 +234,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
   if (error && !detail) {
     return (
       <div className="governance-section">
-        <button className="back-button" onClick={onBack}>{hideBackButton ? t("← 返回") : t("← 返回机构列表")}</button>
+        <InstitutionBackButton inset={false} onBack={onBack}/>
         <WindowNotice>{t(error ?? '')}</WindowNotice>
       </div>
     );
@@ -317,10 +317,18 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
     );
   }
 
+  const assignmentsButton = <button type="button" className="institution-overview-role-button"
+    onClick={() => onOpenAssignments?.(cidNumber, detail.orgType)}>
+    {t("岗位任职")}<InstitutionArrow direction="right"/>
+  </button>;
+
   return (
     <div className="governance-section institution-overview">
       {!hideBackButton && (
-        <button type="button" className="back-button" onClick={onBack}>{t("← 返回机构列表")}</button>
+        <div className="institution-overview-navigation">
+          <InstitutionBackButton inset={false} onBack={onBack}/>
+          {assignmentsButton}
+        </div>
       )}
       <header className="institution-overview-header">
         <div className="institution-overview-heading">
@@ -331,13 +339,7 @@ export function InstitutionDetailPage({ cidNumber, onBack, onOpenAssignments, on
               {t(" ｜ 联合投票权重 ")}<strong>{detail.jointVoteWeight}{t("票")}</strong> ）
             </span>
           </h2>
-          <button
-            type="button"
-            className="institution-overview-role-button"
-            onClick={() => onOpenAssignments?.(cidNumber, detail.orgType)}
-          >
-            {t("岗位任职")}<InstitutionTriangle/>
-          </button>
+          {hideBackButton && assignmentsButton}
         </div>
         <p className="institution-overview-cid">
           {t("身份CID号 ")}<code><IdentityCidText value={detail.cidNumber} /></code>

@@ -1,9 +1,22 @@
-import { useEffect, useState } from 'react';
+import { cloneElement, isValidElement, useEffect, useState } from 'react';
 import { Alert, Button, Descriptions, Spin, Table } from "antd";
 import {
   AccountManageSection, DirectoryCard, GovernanceCitizenPay, GovernanceTransactionDialog, InstitutionAccountCreate, RolesView, IdentityCidText, formatBalance, tryEncodeCc58,
   DirectOperationDialogs, RepresentativeInformation, getOwnInstitution, useGovernancePublicRead, type AdminAuth, type PublicInstitutionDetail,
 } from '@citizenchain/onstate-platform';
+import type { PaginationProps } from 'antd';
+import leftArrow from '../../../assets/icons/left.svg?url';
+import rightArrow from '../../../assets/icons/right.svg?url';
+
+const backArrow = <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />;
+// 双向翻页和跳页复用原按钮，只换方向图标。
+const renderPage: PaginationProps['itemRender'] = (_page, type, button) => {
+  if (!isValidElement(button)) return button;
+  if (type === 'prev' || type === 'jump-prev') return cloneElement(button, undefined, backArrow);
+  if (type === 'next' || type === 'jump-next') return cloneElement(button, undefined, <img src={rightArrow} width={16} height={16} alt="" aria-hidden="true" />);
+  return button;
+};
+
 
 type DirectoryTab = 'citizenpay' | 'accounts' | 'roles' | 'information';
 
@@ -53,7 +66,7 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
         authorizedContent={signer => <InstitutionAccountCreate auth={signer} cid={cid} name={data.institution?.fullName || cid}
           onClose={() => setCreating(false)} onCreated={() => setRevision(value => value + 1)} />} /></DirectOperationDialogs.Provider>}
       <Table className="onstate-directory-table" size="middle" rowKey={row => row.accountId ?? row.accountName}
-        dataSource={data.accounts} scroll={{ x: 770 }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[
+        dataSource={data.accounts} scroll={{ x: 770 }} pagination={{ pageSize: 10, hideOnSinglePage: true, itemRender: renderPage }} columns={[
           { title: '账户名称', dataIndex: 'accountName', width: 250, align: 'center' },
           { title: '账户地址', align: 'center', render: (_, row) => row.accountId
             ? <code style={{ overflowWrap: 'anywhere' }}>{tryEncodeCc58(row.accountId)}</code> : '—' },
@@ -70,7 +83,7 @@ export function InstitutionDirectory({ base, cid, tab, auth }: {
             onCreated={() => setRevision(value => value + 1)} />} />
       </DirectOperationDialogs.Provider>}
       <Table className="onstate-directory-table" size="middle" rowKey="roleCode" dataSource={data.roles}
-        scroll={{ x: 520 }} pagination={{ pageSize: 10, hideOnSinglePage: true }} columns={[
+        scroll={{ x: 520 }} pagination={{ pageSize: 10, hideOnSinglePage: true, itemRender: renderPage }} columns={[
           { title: '岗位名称', dataIndex: 'roleName', align: 'center' },
           { title: '岗位代码', dataIndex: 'roleCode', align: 'center' },
           { title: '席位', dataIndex: 'seats', align: 'center' },

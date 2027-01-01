@@ -3,6 +3,8 @@ import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {LoginPage,LoginView} from '../../../node/frontend/on/login';
 import {SigningExchange} from '../../../node/frontend/on/qr';
+import leftArrow from '../../../assets/icons/left.svg?url';
+import rightArrow from '../../../assets/icons/right.svg?url';
 
 const pages={overview:'经营概览',accounts:'用户账户',entries:'资金流水',settlements:'批量结算',audit:'资金对账',payment:'管理员出款'};
 type Page=keyof typeof pages;
@@ -138,7 +140,9 @@ function Desk(){
     <div style={{overflowX:'auto'}}><table><thead><tr>{report.columns.map(c=><th key={c}>{c}</th>)}</tr></thead>
       <tbody>{report.rows.map((row,i)=><tr key={i}>{row.map((value,j)=><td key={j}>{value}</td>)}</tr>)}</tbody></table></div>
     {!report.rows.length&&<p>暂无记录</p>}</section>}
-    <footer>{cursor&&<button onClick={()=>setCursor(null)}>首页</button>}{more&&<button onClick={()=>setCursor(more)}>下一页</button>}
+    <footer>
+      {cursor&&<button onClick={()=>setCursor(null)}><img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" style={{verticalAlign:'middle',marginInlineEnd:6}}/>首页</button>}
+      {more&&<button onClick={()=>setCursor(more)}>下一页<img src={rightArrow} width={16} height={16} alt="" aria-hidden="true" style={{verticalAlign:'middle',marginInlineStart:6}}/></button>}
     {page!=='payment'&&<button onClick={refresh}>刷新</button>}</footer>
   </main>
 }

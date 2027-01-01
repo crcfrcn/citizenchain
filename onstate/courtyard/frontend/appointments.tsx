@@ -1,14 +1,14 @@
 import { OperationModal, RoleSelect, roleOption } from '@citizenchain/onstate-platform/controls/modalStack';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { DirectoryCard, DirectoryPager } from '@citizenchain/onstate-platform/controls/cardStyles';
-import { Alert, Button, Descriptions, Form, Input, Select, Space, Table, Tag } from 'antd';
-import { LeftOutlined, ScanOutlined } from '@ant-design/icons';
+import { Alert, Button, Descriptions, Form, Select, Space, Table, Tag } from 'antd';
+import leftArrow from '../../../assets/icons/left.svg?url';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { adminRequest } from '@citizenchain/onstate-platform/http';
 import { ScanAccountModal } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
 import { useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
-import type { GovernanceRole } from '@citizenchain/onstate-platform/institutions/governance';
+import { AppointmentPeople, type GovernanceRole } from '@citizenchain/onstate-platform/institutions/governance';
 
 const endpoint = '/api/onstate/courtyard';
 const pageSize = 20;
@@ -113,7 +113,7 @@ export function Appointments({ auth, overview = false, workbenchActions }: { aut
       ? [decision.change.familyName, decision.change.givenName].filter(Boolean).join('') : '';
     const fieldsStyle = { label:{ whiteSpace:'nowrap' as const }, content:{ overflowWrap:'anywhere' as const } };
     return <DirectoryCard title={<div style={{ display:'grid', gridTemplateColumns:'minmax(0,1fr) minmax(0,2fr) minmax(0,1fr)', alignItems:'center', gap:8 }}>
-      <div><Button type="text" icon={<LeftOutlined/>} style={{ paddingInline:0 }} onClick={() => setDetail(undefined)}>返回列表</Button></div>
+      <div><Button type="text" icon={<img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />} style={{ paddingInline:0 }} onClick={() => setDetail(undefined)}>返回列表</Button></div>
       <span style={{ textAlign:'center', whiteSpace:'normal' }}>{titles[flow]}</span>
     </div>}>
       <Descriptions bordered size="small" column={{ xs:1, sm:2 }} layout="horizontal" styles={fieldsStyle} items={[
@@ -191,7 +191,6 @@ function AppointmentForm({ auth, record, onClose, onSaved, flow }: FormProps & {
   const [selectedRole,setRole] = useState('');
   const role = options?.roles.length === 1 ? options.roles[0].roleCode
     : options?.roles.some(item => item.roleCode === selectedRole) ? selectedRole : '';
-  const [account,setAccount] = useState('');
   const [person,setPerson] = useState<Person>();
   const [scan,setScan] = useState(false);
   const [decision,setDecision] = useState<Decision | undefined>(record?.decision);
@@ -228,7 +227,7 @@ function AppointmentForm({ auth, record, onClose, onSaved, flow }: FormProps & {
   async function identify(value: string) {
     lookupRef.current?.abort();
     const controller = new AbortController(); lookupRef.current = controller;
-    setAccount(value); setPerson(undefined); invalidate();
+    setPerson(undefined); invalidate();
     try {
       const match = await lookup<Person>(flow,auth, new URLSearchParams({ account: value }), controller.signal);
       if (!controller.signal.aborted) setPerson(match);
@@ -354,19 +353,19 @@ function AppointmentForm({ auth, record, onClose, onSaved, flow }: FormProps & {
             options={options?.roles.map(item => roleOption(item.roleCode, item.roleName)) ?? []}
             onChange={value=>{setRole(value);invalidate();}}/>
         </Space.Compact></Form.Item>
-        <Form.Item label="任免人员" extra={person&& <span>{person.familyName}{person.givenName} {person.personCid}</span>}>
-          <Space.Compact style={{width:'100%'}}>
-            <Input aria-label="任免人员地址" placeholder="CC58、公钥或以太坊地址" value={account} disabled={busy}
-              onChange={event=>{lookupRef.current?.abort();setAccount(event.target.value);setPerson(undefined);invalidate();}}
-              onPressEnter={()=>void identify(account)} onBlur={()=>{if(account.trim()&&!person) void identify(account);}}/>
-            <Button aria-label="扫描任免人员账户码" icon={<ScanOutlined/>} disabled={busy} onClick={()=>setScan(true)}/>
-          </Space.Compact>
+        <Form.Item>
+          <AppointmentPeople max={1} disabled={busy}
+            people={person ? [{ personCid: person.personCid, name: (person.familyName + person.givenName).trim() || '无姓名' }] : []}
+            onPick={()=>{lookupRef.current?.abort();setScan(true);}}
+            onRemove={()=>{lookupRef.current?.abort();setPerson(undefined);invalidate();}}/>
         </Form.Item>
         <Form.Item label="签名确认">{signs}</Form.Item>
       </Form>
       {notice}
     </OperationModal>
-    <ScanAccountModal open={scan} onClose={()=>setScan(false)} onResolved={value=>{setScan(false);void identify(value);}}/>
+    {scan && <ScanAccountModal open onClose={()=>setScan(false)}
+      onResolved={value=>{setScan(false);void identify(value);}}
+      manual={{ label:'任免人员地址', placeholder:'CC58、公钥或以太坊地址', onResolved:value=>{setScan(false);void identify(value);} }}/>}
     {chainSignModal}
   </>;
 }

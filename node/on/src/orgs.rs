@@ -885,7 +885,7 @@ mod governance {
         ApiResponse, AppState,
     };
     use axum::{
-        extract::{Path, State},
+        extract::{Path, Query, State},
         http::{HeaderMap, StatusCode},
         response::IntoResponse,
         Json,
@@ -2331,6 +2331,158 @@ mod governance {
         tracing::warn!(%error,"read finalized institution roles failed");
         api_error(StatusCode::BAD_GATEWAY, 5002, "机构链状态读取失败")
     }
+
+    #[derive(Clone, Copy, Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    enum PersonPurpose {
+        Assignment,
+        Configuration,
+        Office,
+    }
+
+    #[derive(Deserialize)]
+    #[serde(rename_all = "camelCase", deny_unknown_fields)]
+    pub(crate) struct AppointmentPersonQuery {
+        purpose: PersonPurpose,
+        role_code: Option<String>,
+        action: Option<GovernmentAction>,
+        wallet: Option<String>,
+        person_cid: Option<String>,
+    }
+
+    /// 人员编辑器只读取最终块身份，不创建任免决定或签名会话。
+    pub(crate) async fn get_appointment_person(
+        State(state): State<AppState>,
+        headers: HeaderMap,
+        Path(cid): Path<String>,
+        Query(query): Query<AppointmentPersonQuery>,
+    ) -> axum::response::Response {
+        let result = async {
+            use entitybase::roles::{ROLE_CODE_ACCOUNT_ADMINISTRATOR as ACCOUNTS, ROLE_CODE_LEGAL_REPRESENTATIVE as LR,
+                ROLE_CODE_SYSTEM_ADMINISTRATOR as ADMIN};
+            let denied = || api_error(StatusCode::FORBIDDEN, 1003, "当前岗位无权查询该机构的任职人员");
+            let ctx = require_admin_any(&state, &headers)?;
+            let institution = state.db.get_institution_with_accounts(&cid)
+                .map_err(|_| api_error(StatusCode::INTERNAL_SERVER_ERROR, 5001, "机构查询失败"))?
+                .ok_or_else(denied)?.0;
+            let own = ctx.institution_cid_number == cid && ctx.institution_code == institution.institution_code;
+            if !own && !state.modules.visible_scope(&ctx).includes_institution(
+                &cid, &institution.province_name, &institution.city_name, &institution.town_name,
+            ) && !state.modules.can_review_external_governance(&ctx, &institution) {
+                return Err(denied());
+            }
+            let view = crate::chain_runtime::FinalizedChainView::connect().await.map_err(read_error)?;
+            let role_code = query.role_code.as_deref().unwrap_or_default();
+            match query.purpose {
+                PersonPurpose::Office => {
+                    use codec::DecodeAll;
+                    let action = match query.action {
+                        Some(GovernmentAction::Apply) => GovernmentOfficeAction::Apply,
+                        Some(GovernmentAction::Nominate) => GovernmentOfficeAction::Nominate,
+                        None => return Err(input_error("请选择政府职务任免操作".into())),
+                    };
+                    if role_code.is_empty() { return Err(input_error("请选择目标职务".into())); }
+                    if view.client.metadata().runtime_api_trait_by_name("InstitutionApi")
+                        .and_then(|api| api.method_by_name("government_office_can_lookup")).is_none() {
+                        return Err(api_error(StatusCode::SERVICE_UNAVAILABLE, 5002, "当前 Runtime 尚未提供政府职务人员查询授权"));
+                    }
+                    let who = crate::authentication::login::parse_account_id_bytes(&ctx.account_id).ok_or_else(denied)?;
+                    let mut allowed = false;
+                    for role in &ctx.roles {
+                        let payload = (cid.as_bytes(), ctx.institution_cid_number.as_bytes(), role.code.as_bytes(),
+                            who, role_code.as_bytes(), action).encode();
+                        let raw = view.rpc.state_call("InstitutionApi_government_office_can_lookup",
+                            Some(&payload), Some(view.block_hash)).await.map_err(|error| read_error(error.to_string()))?;
+                        if bool::decode_all(&mut raw.as_slice()).map_err(|error| read_error(error.to_string()))? {
+                            allowed = true;
+                            break;
+                        }
+                    }
+                    if !allowed { return Err(denied()); }
+                }
+                PersonPurpose::Assignment | PersonPurpose::Configuration => {
+                    if query.action.is_some() { return Err(input_error("任职查询方式无效".into())); }
+                    let snapshot = roles::registration_snapshot_at(&cid, &view).await.map_err(read_error)?;
+                    let target = snapshot.governance_state_with(&[], state.modules.specialized_roles()).map_err(read_error)?;
+                    let target_role = target.roles.iter().find(|role| role.role_code == role_code);
+                    let has_configuration_role = async {
+                        Ok::<bool, axum::response::Response>(own && roles::configuration_state_at(&cid, &view)
+                            .await.map_err(read_error)?.is_some_and(|review| review.signers.iter().any(|signer|
+                                signer.person == ctx.person_cid.as_bytes() &&
+                                    ctx.roles.iter().any(|role| role.code.as_bytes() == signer.role))))
+                    };
+                    if matches!(query.purpose, PersonPurpose::Configuration) {
+                        if !role_code.is_empty() && !target_role.is_some_and(|role| !role.fixed && role.role_code.starts_with("R_"))
+                            || !has_configuration_role.await? {
+                            return Err(denied());
+                        }
+                    } else {
+                        let role = target_role.filter(|role| role.active && !role.catalog_only).ok_or_else(denied)?;
+                        let code = role_code.as_bytes();
+                        if matches!(code, ADMIN | ACCOUNTS) {
+                            let mut permitted = false;
+                            if own {
+                                for actor in ctx.roles.iter().map(|role| role.code.as_bytes()).filter(|code| matches!(*code, LR | ADMIN)) {
+                                    for mode in [GovernanceMode::LrAdministrators, GovernanceMode::AllAdministrators] {
+                                        match system_review(&view, &ctx, cid.as_bytes(), actor, mode).await {
+                                            Ok(_) => { permitted = true; break; }
+                                            Err(error) if error.status() == StatusCode::FORBIDDEN => (),
+                                            Err(error) => return Err(error),
+                                        }
+                                    }
+                                    if permitted { break; }
+                                }
+                            } else {
+                                let change = if code == ADMIN {
+                                    InstitutionAppointment::Administrator { previous: None, person: None }
+                                } else {
+                                    InstitutionAppointment::AccountAdministrators(Vec::new())
+                                };
+                                for actor in &ctx.roles {
+                                    if appointment_review_at(&view, &ctx, cid.as_bytes(), actor.code.as_bytes(), &change)
+                                        .await?.is_some() { permitted = true; break; }
+                                }
+                            }
+                            if !permitted { return Err(denied()); }
+                        } else {
+                            if !own || role.assignment_locked { return Err(denied()); }
+                            let identity = crate::chain_runtime::identity_from_binding_parts(&ctx.institution_code, Some(&cid)).map_err(read_error)?;
+                            let active = roles::fetch_active_assignments_at(&identity, &view, Some(&ctx.account_id)).await.map_err(read_error)?;
+                            let eligible = snapshot.governance_state_with(&active, state.modules.specialized_roles()).map_err(read_error)?;
+                            if governance_role(&ctx, &eligible.proposer_roles, "").is_err() && !has_configuration_role.await? {
+                                return Err(denied());
+                            }
+                        }
+                    }
+                }
+            }
+            let storage = view.storage();
+            let person_cid = match (query.wallet, query.person_cid) {
+                (Some(wallet), None) => {
+                    let wallet = crate::authentication::login::parse_account_id_bytes(wallet.trim())
+                        .ok_or_else(|| input_error("钱包账户无效".into()))?;
+                    crate::chain_identity::read_personal_wallet_at(&storage, wallet).await.map_err(read_error)?
+                        .map(|(cid, _)| cid).ok_or_else(|| input_error("钱包没有有效的人员 CID 绑定".into()))?
+                }
+                (None, Some(person)) => {
+                    let person = crate::cid::canonical_person_search_cid(person.trim())
+                        .ok_or_else(|| input_error("请输入完整人员 CID".into()))?;
+                    if crate::chain_identity::read_cid_record(&storage, &person).await.map_err(read_error)?.is_none() {
+                        return Err(input_error("人员 CID 未登记".into()));
+                    }
+                    person
+                }
+                _ => return Err(input_error("请选择一个钱包账户或人员 CID".into())),
+            };
+            let (family_name, given_name) = crate::chain_identity::read_candidate_name_at(&storage, &person_cid).await.map_err(read_error)?;
+            Ok(serde_json::json!({"personCid":person_cid,"familyName":family_name.trim(),"givenName":given_name.trim()}))
+        }.await;
+        match result {
+            Ok(data) => Json(ApiResponse { code: 0, message: "ok".into(), data }).into_response(),
+            Err(error) => error,
+        }
+    }
+
     pub(crate) async fn get_governance_state(
         State(state): State<AppState>,
         headers: HeaderMap,
@@ -4197,7 +4349,7 @@ pub use governance::{
     PrepareInstitutionChainOutput,
 };
 pub(crate) use governance::{
-    decode_configuration_call, get_governance_state, prepare_institution_configuration, prepare_institution_governance,
+    decode_configuration_call, get_appointment_person, get_governance_state, prepare_institution_configuration, prepare_institution_governance,
     recheck_configuration, prepare_institution_appointment, PURPOSE_INSTITUTION_APPOINTMENT, PURPOSE_INSTITUTION_CONFIGURATION, PURPOSE_INSTITUTION_GOVERNANCE,
     decode_external_configuration_call,
 };

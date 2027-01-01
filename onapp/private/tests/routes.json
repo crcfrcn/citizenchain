@@ -8,6 +8,9 @@
   ["POST", "/api/node/auth/passkey/register/finish", true],
   ["POST", "/api/node/auth/passkey/assert/begin", true],
   ["POST", "/api/node/auth/passkey/assert/finish", true],
+  ["GET", "/api/node/institutions/GD001-SFGQ6-535265949-2026/appointment/person", true],
+  ["POST", "/api/node/institutions/GD001-SFGQ6-535265949-2026/appointment/person", false],
+  ["GET", "/api/node/institutions/ZS001-FRG07-249474503-2026/appointment/person", false],
   [
     "GET",
     "/api/onstate/citizenpay/receipts",

@@ -183,7 +183,7 @@ it.each([
   const table = await screen.findByRole('table');
   expect(within(table).getAllByRole('rowheader').map(row => row.textContent)).toEqual(expected);
   if (orgType === 0) {
-    expect(screen.queryByRole('button', {name:'← 返回机构列表'})).toBeNull();
+    expect(screen.queryByRole('button', {name:'返回'})).toBeNull();
     const heRow = within(table).getByRole('row', {name:/^两和基金账户/});
     expect(heRow.textContent).toContain(accountIdToCc58(heAccountId));
     expect(within(heRow).getByText('—')).toBeTruthy();
@@ -192,7 +192,7 @@ it.each([
     await act(async () => receive({payload:{cidNumber, heBalanceFen:'19581850196600'}}));
     expect(within(heRow).getByText('195,818,501,966.00')).toBeTruthy();
   } else {
-    fireEvent.click(screen.getByRole('button', {name:'← 返回机构列表'}));
+    fireEvent.click(screen.getByRole('button', {name:'返回'}));
     expect(onBack).toHaveBeenCalledOnce();
   }
   view.unmount();
@@ -576,12 +576,21 @@ it.each([{orgType:0,Section:NrcSection,label:'委员'},{orgType:1,Section:PrcSec
  try {
  if(orgType!==0)fireEvent.click(await screen.findByText('合成目录机构'));
  const entry=await screen.findByRole('button',{name:'岗位任职'});
- expect(entry.querySelector('svg:not(.institution-triangle-left)')).toBeTruthy();
+ expect(getComputedStyle(entry.querySelector('.institution-arrow[data-direction="right"]')!).maskImage).toContain('right.svg');
+ if(orgType!==0){
+   const back=screen.getByRole('button',{name:'返回'});
+   expect(back.parentElement).toBe(entry.parentElement);
+   expect(getComputedStyle(entry.parentElement!).alignItems).toBe('center');
+   expect(getComputedStyle(back.querySelector('.institution-arrow[data-direction="left"]')!).maskImage).toContain('left.svg');
+ }
  expect(screen.queryByText(/已激活.*席/)).toBeNull();
  fireEvent.click(entry);
  await screen.findByRole('heading',{name:`${label}列表`});
  expect(await screen.findAllByRole('button',{name:'激活'})).toHaveLength(1);
- const tabs=within(screen.getByRole('tablist'));
+ const tablist=screen.getByRole('tablist');
+ expect(getComputedStyle(tablist).height).toBe('36px');
+ expect(getComputedStyle(tablist).justifySelf).toBe('end');
+ const tabs=within(tablist);
  expect(tabs.getAllByRole('tab').map(button=>button.textContent)).toEqual([label,'账户管理员','系统管理员','法定代表人']);
  expect(tabs.getByRole('tab',{name:label,selected:true})).toBeTruthy();
  expect(screen.queryByText('合成只限法代')).toBeNull();
@@ -611,7 +620,7 @@ it.each([{orgType:0,Section:NrcSection,label:'委员'},{orgType:1,Section:PrcSec
  expect(view.container.querySelectorAll('.institution-assignment-card')).toHaveLength(19);
  expect(mocks.invoke.mock.calls.filter(([command])=>command==='get_institution_roles')).toHaveLength(1);
  const back=screen.getByRole('button',{name:'返回'});
- expect(back.querySelector('.institution-triangle-left')).toBeTruthy();
+ expect(getComputedStyle(back.querySelector('.institution-arrow[data-direction="left"]')!).maskImage).toContain('left.svg');
  const frame=getComputedStyle(view.container.querySelector('.app')!);
  const roster=getComputedStyle(view.container.querySelector('.institution-roster')!);
  const position=getComputedStyle(back);
@@ -731,7 +740,7 @@ it.each([{orgType:1,Section:PrcSection},{orgType:2,Section:PrbSection}])('省级
  expect(view.container.querySelectorAll('.institution-assignment-card')).toHaveLength(19);expect(view.container.querySelector('.admin-list-summary')?.textContent).toBe('共 19 席');expect(screen.getAllByText('暂无任职')).toHaveLength(19);for(const value of view.container.querySelectorAll('.institution-assignment-value'))expect(value.textContent).toBe('暂无');
  expect(screen.queryByText('岗位空缺')).toBeNull();expect(screen.queryByText(/暂无数据/)).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'返回'}));await screen.findByRole('button',{name:'岗位任职'});
- fireEvent.click(screen.getByRole('button',{name:'← 返回机构列表'}));expect((await screen.findByText('合成目录机构')).closest('.institution-card')).toBeTruthy();view.unmount();
+ fireEvent.click(screen.getByRole('button',{name:'返回'}));expect((await screen.findByText('合成目录机构')).closest('.institution-card')).toBeTruthy();view.unmount();
 });
 
 

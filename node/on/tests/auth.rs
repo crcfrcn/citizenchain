@@ -2324,8 +2324,10 @@ macro_rules! auth_tests {
                     ("/api/node/institutions/{cid_number}/funds", Funds, "accounts"),
                     ("/api/node/institutions/{cid_number}/funds/proposals", FundsProposals, "items"),
                 ];
+                let person_lookup = "/api/node/institutions/{cid_number}/appointment/person";
                 let router = endpoints.iter().fold(axum::Router::new(), |router, (path, operation, _)|
-                    router.route(path, crate::institution_operation(*operation)));
+                    router.route(path, crate::institution_operation(*operation)))
+                    .route(person_lookup, crate::institution_operation(AppointmentPerson));
                 let router = crate::application_routes(crate::institution_routes(router, state.clone()), state.clone(), crate::ApplicationAudience::Private);
                 for (path, _, field) in endpoints {
                     let uri = path.replace("{cid_number}", cid);
@@ -2347,6 +2349,13 @@ macro_rules! auth_tests {
                 }
                 let foreign = format!("/api/node/institutions/{}/governance",
                     genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID);
+                let response = router.clone().oneshot(Request::builder().uri(foreign)
+                    .header("origin", crate::PRIVATE_APPLICATION_ORIGIN)
+                    .header("authorization", format!("Bearer {access_token}"))
+                    .body(Body::empty()).unwrap()).await.unwrap();
+                assert_eq!(response.status().as_u16(), 403);
+                let foreign = person_lookup.replace("{cid_number}", genesis::cid::country::country_zf::FEDERAL_REGISTRY_CID)
+                    + "?purpose=configuration&personCid=GZ001-CTZN0-000000001-2026";
                 let response = router.oneshot(Request::builder().uri(foreign)
                     .header("origin", crate::PRIVATE_APPLICATION_ORIGIN)
                     .header("authorization", format!("Bearer {access_token}"))

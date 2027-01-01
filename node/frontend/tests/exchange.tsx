@@ -92,6 +92,12 @@ it('没有资金池时只显示真实报价错误，不生成可提交兑换',as
 });
 it('热签审阅显示零额外本币费，连续点击只提交一次',async()=>{
  let complete:(v:{txHash:string})=>void=()=>{};api.hot.mockReturnValue(new Promise(r=>{complete=r;}));const done=vi.fn();render(<SigningFlow request={request} wallet={{accountId:account,name:'测试钱包',signMode:'hot'}} chain={chain} onClose={vi.fn()} onSubmitted={done}/>);
+ const summary=screen.getByText('核对链与交易身份');
+ const details=summary.closest('details')!;
+ expect(summary.classList.contains('exchange-identity-summary')).toBe(true);
+ expect(details.open).toBe(false);
+ fireEvent.click(summary);expect(details.open).toBe(true);
+ fireEvent.click(summary);expect(details.open).toBe(false);
  expect(screen.getByText('额外本币交易费：0 AAA')).toBeTruthy();fireEvent.change(screen.getByLabelText('设备开机密码'),{target:{value:'fixture-password'}});
  const button=screen.getByRole('button',{name:'确认并提交'});fireEvent.click(button);fireEvent.click(button);expect(api.hot).toHaveBeenCalledTimes(1);
  await act(async()=>complete({txHash:'0x04'}));expect(done).toHaveBeenCalledWith({txHash:'0x04'});

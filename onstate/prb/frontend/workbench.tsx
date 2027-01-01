@@ -7,6 +7,11 @@ import {
   type AdminAuth, type GovernanceOperation, type GovernanceTransaction, type ProposalListItem, type ProposalPageResult,
   type PublicProposal,
 } from '@citizenchain/onstate-platform';
+import leftArrow from '../../../assets/icons/left.svg?url';
+import rightArrow from '../../../assets/icons/right.svg?url';
+
+const backArrow = <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />;
+
 
 export const governanceBase = '/api/onstate/prb/governance';
 const actions = {
@@ -182,13 +187,13 @@ function ProposalBrowser({ cid, revision, onVote, actions, children }: {
           </button>)}
         </div>
         {(cursor || page?.data?.nextStartId) && <div className="prb-detail-toolbar">
-          {cursor && <Button onClick={() => setCursor(undefined)}>返回首页提案</Button>}
-          {page?.data?.nextStartId && <Button onClick={() => setCursor(page.data?.nextStartId || undefined)}>下一页提案</Button>}
+          {cursor && <Button icon={backArrow} onClick={() => setCursor(undefined)}>返回首页提案</Button>}
+          {page?.data?.nextStartId && <Button icon={<img src={rightArrow} width={16} height={16} alt="" aria-hidden="true" />} iconPosition="end" onClick={() => setCursor(page.data?.nextStartId || undefined)}>下一页提案</Button>}
         </div>}
       </section>
       {selected && <section aria-label="提案详情">
         <header className="prb-detail-toolbar prb-detail-navigation">
-          <Button onClick={() => { setSelected(undefined); }}>← 返回</Button>
+          <Button icon={backArrow} onClick={() => { setSelected(undefined); }}>返回</Button>
           <span className="prb-proposal-status" data-status={result?.data?.meta.status ?? selected.status}>
             {result?.data?.meta.status === selected.status || !result?.data
               ? selected.statusLabel

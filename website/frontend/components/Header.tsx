@@ -3,6 +3,10 @@
 import { useState } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import flagEmblem from '../assets/flag-emblem.png'
+import leftArrow from '../../../assets/icons/left.svg?url'
+
+const homeArrow = <span aria-hidden="true" className="mr-1 inline-block h-4 w-4 shrink-0 bg-current align-middle"
+  style={{ mask: `url("${leftArrow}") center / contain no-repeat` }} />
 
 const navItems = [
   { path: '/', label: '首页' },
@@ -22,7 +26,8 @@ export default function Header() {
   return (
     <header className="fixed top-0 left-0 right-0 z-50 border-b border-white/10 bg-navy-950/80 backdrop-blur-xl">
       <div className="mx-auto flex max-w-7xl items-center justify-between px-6 py-4">
-        <Link to="/" className="flex items-center gap-3 no-underline">
+        <Link to="/" className="flex items-center gap-3 text-slate-300 no-underline">
+          {homeArrow}
           <img
             src={flagEmblem}
             alt="中华民族联邦共和国国徽"
@@ -45,7 +50,7 @@ export default function Header() {
                   : 'text-slate-300 hover:bg-white/5 hover:text-white'
               }`}
             >
-              {item.label}
+              {item.path === '/' && homeArrow}{item.label}
             </Link>
           ))}
         </nav>
@@ -77,7 +82,7 @@ export default function Header() {
                   : 'text-slate-300 hover:bg-white/5'
               }`}
             >
-              {item.label}
+              {item.path === '/' && homeArrow}{item.label}
             </Link>
           ))}
         </nav>

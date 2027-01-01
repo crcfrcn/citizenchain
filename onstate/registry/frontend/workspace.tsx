@@ -5,7 +5,7 @@ import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/ty
 import type { InstitutionDetail, InstitutionListRow, PrivateType } from '@citizenchain/onstate-platform/institutions/api';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import { hasRegistryCommissionerRole, loadCachedCidMeta, normalizeScopeProvinceName, TIER2_REGISTRY_CODE, useScope, type CidMetaResult } from './regions';
-import { getFederalRegistry, listOfficialInstitutions, GovDetailPage, GovView, PrivateShell, EducationView } from './orgs';
+import { getFederalRegistry, listOfficialInstitutions, GovDetailPage, GovView, PrivateShell, EducationView, useRegistryInstitutionList } from './orgs';
 import type { CapabilitySet } from '@citizenchain/onstate-platform/authentication/Context';
 import { notice } from '@citizenchain/onstate-platform/controls/notice';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
@@ -29,42 +29,40 @@ function RegistryPanel({ auth, mode }: Props) {
   const scope = useScope(auth);
   const [federal, setFederal] = useState<InstitutionDetail | null>(null);
   const [selected, setSelected] = useState<InstitutionListRow | null>(null);
-  const [rows, setRows] = useState<InstitutionListRow[]>([]);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [reloadCount, setReloadCount] = useState(0);
   const [searchInput, setSearchInput] = useState('');
   const [keyword, setKeyword] = useState('');
-  const [next, setNext] = useState<string | null>(null);
   const { frame, size } = useDirectorySize();
-  const pager = useDirectoryCursor<string>(JSON.stringify([keyword, size]));
+  const directoryKey = JSON.stringify([auth.accessToken, auth.institutionCidNumber, auth.scopeProvinceName, scope.lockedCityName, keyword, size]);
+  const pager = useDirectoryCursor<string>(directoryKey);
   const { cursor, page } = pager;
   const reload = () => setReloadCount(value => value + 1);
   const loadFederal = useCallback(() => federal ? Promise.resolve(federal) : getFederalRegistry(auth), [auth, federal]);
 
   useEffect(() => {
     if (mode !== 'federal-registry') return;
-    let cancelled = false; setLoading(true); setError(null);
+    let cancelled = false; setError(null);
     getFederalRegistry(auth).then(value => { if (!cancelled) setFederal(value); })
-      .catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
+      .catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure)); });
     return () => { cancelled = true; };
   }, [auth, mode, reloadCount]);
 
-  useEffect(() => {
-    if (mode !== 'city-registry' || selected || !scope.canWrite) return;
-    let cancelled = false; setLoading(true); setError(null); setRows([]); setNext(null);
-    // 范围与分页仍由机构目录后端核验，不以人员钱包或本地名单定位机构。 / The scope and paging are still verified by the back-end of the institutional directory, and the institution is not located by personnel wallet or local list.
-    listOfficialInstitutions(auth, { institutionCode: TIER2_REGISTRY_CODE, provinceName: normalizeScopeProvinceName(auth.scopeProvinceName) ?? undefined,
-      cityName: scope.lockedCityName ?? undefined, q: keyword, cursor, pageSize: size }).then(page => {
-      if (cancelled) return;
-      if (page.items.some(row => row.institutionCode !== TIER2_REGISTRY_CODE)) throw new Error('机构目录返回了非市注册局资料');
-      if (page.has_more && !page.next_cursor) throw new Error('机构目录分页游标缺失');
-      setRows(page.items); setNext(page.has_more ? page.next_cursor! : null);
-    }).catch(failure => { if (!cancelled) setError(failure instanceof Error ? failure.message : String(failure)); })
-      .finally(() => { if (!cancelled) setLoading(false); });
-    return () => { cancelled = true; };
-  }, [auth, mode, selected, scope.canWrite, scope.lockedCityName, keyword, cursor, size, reloadCount]);
+  const requestCity = useCallback(async () => {
+    // 范围与分页仍由机构目录后端核验。
+    const data = await listOfficialInstitutions(auth, {
+      institutionCode: TIER2_REGISTRY_CODE, provinceName: normalizeScopeProvinceName(auth.scopeProvinceName) ?? undefined,
+      cityName: scope.lockedCityName ?? undefined, q: keyword, cursor, pageSize: size,
+    });
+    if (data.items.some(row => row.institutionCode !== TIER2_REGISTRY_CODE)) throw new Error('机构目录返回了非市注册局资料');
+    if (data.has_more && !data.next_cursor) throw new Error('机构目录分页游标缺失');
+    return data;
+  }, [auth, scope.lockedCityName, keyword, cursor, size]);
+  const { rows, nextCursor, emptyText, error: cityError } = useRegistryInstitutionList(
+    JSON.stringify([directoryKey, cursor]),
+    mode === 'city-registry' && !selected && scope.canWrite ? requestCity : null,
+    reloadCount,
+  );
 
   if (mode === 'federal-registry') {
     if (error) return <Alert type="error" message="联邦注册局读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/>;
@@ -90,8 +88,8 @@ function RegistryPanel({ auth, mode }: Props) {
       value={searchInput} onChange={setSearchInput} onSearch={setKeyword} />
   }>
     <div ref={frame} style={directoryListStyle}>
-      {error ? <Alert type="error" message="市注册局读取失败" description={error} action={<Button onClick={reload}>重试</Button>}/> :
-        <Table rowKey="cidNumber" loading={loading} dataSource={rows} pagination={false}
+      {cityError && <Alert type="error" message="市注册局读取失败" description={cityError} action={<Button onClick={reload}>重试</Button>}/>}
+        <Table rowKey="cidNumber" locale={{ emptyText }} dataSource={rows} pagination={false}
           className="onstate-directory-table" tableLayout="fixed" scroll={{ x: 950 }}
           onRow={row => ({
             onClick: () => setSelected(row),
@@ -111,9 +109,9 @@ function RegistryPanel({ auth, mode }: Props) {
             { title: '法人资格', width: 90, align: 'center', render: (_, row) =>
               row.subjectProperty === 'G' || row.subjectProperty === 'S' ? '有' : row.subjectProperty === 'F' ? '无' : '—' },
             { title: '账户数', width: 80, align: 'center', render: (_, row) => row.accountCount ?? '—' },
-          ]} />}
-      <DirectoryPager page={page} busy={loading} first={pager.first} previous={pager.previous}
-        next={!error && next ? () => pager.next(next) : undefined} />
+          ]} />
+      <DirectoryPager page={page} first={pager.first} previous={pager.previous}
+        next={nextCursor ? () => pager.next(nextCursor) : undefined} />
     </div>
   </DirectoryCard>;
 }

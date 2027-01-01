@@ -15,6 +15,10 @@ import type { ColumnsType } from 'antd/es/table';
 
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { tierLabel, voteTypeLabel } from './proposals';
+import leftArrow from '../../../assets/icons/left.svg?url';
+
+const backArrow = <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />;
+
 
 export { tierLabel, voteTypeLabel } from './proposals';
 
@@ -234,8 +238,8 @@ export function LawDetailView({ auth, lawId, onBack }: Props) {
   if (error) {
     return (
       <div>
-        <Button type="link" style={{ paddingLeft: 0 }} onClick={onBack}>
-          ← 返回法律列表
+        <Button type="link" icon={backArrow} style={{ paddingLeft: 0 }} onClick={onBack}>
+          返回法律列表
         </Button>
         <Alert type="error" message={error} showIcon />
       </div>
@@ -257,8 +261,8 @@ export function LawDetailView({ auth, lawId, onBack }: Props) {
           alignItems: "center",
         }}
       >
-        <Button type="link" style={{ paddingLeft: 0 }} onClick={onBack}>
-          ← 返回法律列表
+        <Button type="link" icon={backArrow} style={{ paddingLeft: 0 }} onClick={onBack}>
+          返回法律列表
         </Button>
         {bilingual && (
           <span style={{ fontSize: 13, color: "rgba(0,0,0,0.55)" }}>

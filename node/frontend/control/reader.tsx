@@ -299,7 +299,7 @@ function TocNode({
     <div className={nodeClass} data-id={item.id}>
       {hasChildren ? (
         <button className={rowClass} data-id={item.id} type="button" onClick={() => onToggle(item.id)}>
-          <span className="toc-caret">▸</span>
+          <span className="toc-caret" aria-hidden="true" />
           <span className="toc-text">
             <span className="toc-text-main">{item.text}</span>
             {item.subtitle ? <span className="toc-text-en">{item.subtitle}</span> : null}

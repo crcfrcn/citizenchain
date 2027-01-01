@@ -278,13 +278,14 @@
   }
 
   .toc-branch > .toc-item::before {
-    content: "▸";
+    content: "";
     position: absolute;
     left: 10px;
     top: 10px;
-    color: #806c5c;
-    font-size: 11px;
-    line-height: 1;
+    width: 11px;
+    height: 11px;
+    background: #806c5c;
+    mask: url("__CONSTITUTION_TOC_ARROW__") center / contain no-repeat;
     transition: transform 120ms ease;
   }
 

@@ -5,7 +5,7 @@ import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/ty
 import { assertPasskey, PASSKEY_ASSERTION_HEADER } from '@citizenchain/onstate-platform/authentication/passkeyClient';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { adminHeaders, adminRequest, ApiError, request, RequestTimeoutError } from '@citizenchain/onstate-platform/http';
-import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
+import { cloneElement, isValidElement, useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import { Alert, Button, DatePicker, Form, Input, Select, Switch, Card, ConfigProvider, Descriptions, Space, Table, Tag, Typography, Upload } from 'antd';
 import type { Dayjs } from 'dayjs';
 import { getCidMeta, listCidCities, listCidTowns, useScope, type CidCityItem, type CidProvinceItem, type CidTownItem } from './regions';
@@ -14,13 +14,26 @@ import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import { encodeCc58 } from '@citizenchain/onstate-platform/codes/cc58';
 import type { CSSProperties } from 'react';
-import { ArrowLeftOutlined, CloudUploadOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ScanOutlined, UploadOutlined } from '@ant-design/icons';
+import { CloudUploadOutlined, DeleteOutlined, DownloadOutlined, EditOutlined, ScanOutlined, UploadOutlined } from '@ant-design/icons';
 import type { UploadFile } from 'antd/es/upload/interface';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, glassCardHeadStyle, glassCardStyle, useDirectoryCursor, useDirectorySize } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { CitizenSignatureModal } from '@citizenchain/onstate-platform/qr/CitizenSignatureModal';
 import { ScanAccountModal } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
 import type { ColumnsType } from 'antd/es/table';
 import { useAuth } from '@citizenchain/onstate-platform/authentication/useAuth';
+import type { PaginationProps } from 'antd';
+import leftArrow from '../../../assets/icons/left.svg?url';
+import rightArrow from '../../../assets/icons/right.svg?url';
+
+const backArrow = <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />;
+// 双向翻页和跳页复用原按钮，只换方向图标。
+const renderPage: PaginationProps['itemRender'] = (_page, type, button) => {
+  if (!isValidElement(button)) return button;
+  if (type === 'prev' || type === 'jump-prev') return cloneElement(button, undefined, backArrow);
+  if (type === 'next' || type === 'jump-next') return cloneElement(button, undefined, <img src={rightArrow} width={16} height={16} alt="" aria-hidden="true" />);
+  return button;
+};
+
 
 // 调用公民录入、编辑、身份查询及办理签名接口。 / Call the interface of citizen entry, editing, identity inquiry and signature processing.
 
@@ -1591,7 +1604,7 @@ function CitizenDetailContent({
       <Card
         title={
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center', minHeight: 32 }}>
-            <Button type="link" icon={<ArrowLeftOutlined />} style={{ paddingLeft: 0 }} onClick={onBack}>
+            <Button type="link" icon={backArrow} style={{ paddingLeft: 0 }} onClick={onBack}>
               返回
             </Button>
             <span style={{ position: 'absolute', left: '50%', transform: 'translateX(-50%)' }}>
@@ -1734,7 +1747,7 @@ function CitizenDetailContent({
           rowKey="id"
           loading={documentsLoading}
           dataSource={documents}
-          pagination={documents.length > 10 ? { pageSize: 10 } : false}
+          pagination={documents.length > 10 ? { pageSize: 10, itemRender: renderPage } : false}
           scroll={{ x: 860 }}
           columns={[
             { title: '文件名', dataIndex: 'fileName', ellipsis: true },

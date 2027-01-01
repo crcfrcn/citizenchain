@@ -1365,6 +1365,9 @@ fn render_rebuilds_expected_anchors() {
     let html = render_constitution_html(&scale, &[1], None).expect("应能重建");
     assert!(html.starts_with("<!DOCTYPE html>"));
     assert!(html.trim_end().ends_with("</html>"));
+    assert!(html.contains("mask: url(\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0i"));
+    assert!(!html.contains("__CONSTITUTION_TOC_ARROW__"));
+    assert!(!html.contains("content: \"▸\""));
     assert!(html.contains(
         "<span class=\"doc-version-cn\">v1</span><span class=\"doc-version-en\">v1</span>"
     ));

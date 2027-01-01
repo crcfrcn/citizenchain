@@ -36,7 +36,7 @@ export function SigningFlow({request,wallet,chain,onClose,onSubmitted}:{request:
       <div><dt>{t("LP费率")}</dt><dd>{Number(review.lpFeeParts)/10_000}{t("% · 已计入资金池报价")}</dd></div><div><dt>{t("收款地址")}</dt><dd>{t("同一签名账户")}</dd></div>
     </>:<><div><dt>{t("转出数量")}</dt><dd>{quantity(review.amount,input)}</dd></div><div><dt>{t("接收链")}</dt><dd>{destination}</dd></div><div><dt>{t("接收账户")}</dt><dd>{String(review.recipient)}</dd></div></>}</dl>}
     {!valid&&<WindowNotice>{t("链、钱包或资产资料已变化，请重新制备。")}</WindowNotice>}
-    <details><summary>{t("核对链与交易身份")}</summary><p>{t("执行链创世身份：")}{request.genesis}</p><p>{t("账户序号：")}{request.nonce}</p></details>
+    <details><summary className="exchange-identity-summary">{t("核对链与交易身份")}</summary><p>{t("执行链创世身份：")}{request.genesis}</p><p>{t("账户序号：")}{request.nonce}</p></details>
     <p>{isSwap?t("额外本币交易费"):t("转账手续费")}：{display(request.fee,native.decimals)} {native.symbol}</p>
     {wallet.signMode==='hot'&&<label>{t("设备开机密码")}<input type="password" autoComplete="current-password" value={password} disabled={busy} onChange={e=>setPassword(e.target.value)}/></label>}
     {!session&&<button type="button" disabled={!valid||busy||(wallet.signMode==='hot'&&!password.trim())} onClick={()=>void run()}>{busy?t("正在处理…"):wallet.signMode==='hot'?t("确认并提交"):t("生成冷签请求")}</button>}

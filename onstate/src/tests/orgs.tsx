@@ -195,12 +195,29 @@ describe('治理独立页面真实DOM交互', () => {
         vi.doMock('../../../node/frontend/on/auth', async original => ({ ...await original<typeof import('../../../node/frontend/on/auth')>(),
             usePasskeyRegistration: () => ({ registered: options.passkeyRegistered ?? null, busy: false, register: registerPasskey }),
         }));
-        vi.doMock('../../../node/frontend/on/signing', async original => ({ ...await original<typeof import('../../../node/frontend/on/signing')>(), useChainSign: () => ({ signChain, chainSignModal: null }), submitChainSign: submit }));
+        const scannedCid = 'CN220-CTZN2-198805201-2026';
+        vi.doMock('../../../node/frontend/on/signing', async original => ({
+            ...await original<typeof import('../../../node/frontend/on/signing')>(),
+            useChainSign: () => ({ signChain, chainSignModal: null }),
+            submitChainSign: submit,
+            ScanAccountModal: (props: { onResolved: (wallet: string) => void }) =>
+                <button onClick={() => props.onResolved(signer)}>模拟扫描人员账户码</button>,
+        }));
         vi.doMock('../../../node/frontend/on/controls', async original => ({ ...await original<typeof import('../../../node/frontend/on/controls')>(), notice: { success: vi.fn(), error: vi.fn() } }));
         let fail = options.failedRead;
         let failPhoto = options.failedPhoto;
         let failMetadata = options.failedPhotoMetadata;
         const fetcher = vi.spyOn(globalThis, 'fetch').mockImplementation(async (path, init) => {
+            const url = new URL(String(path), 'https://onstate.test');
+            if (url.pathname.endsWith('/appointment/person')) {
+                expect(url.pathname).toBe('/api/node/institutions/' + state.cidNumber + '/appointment/person');
+                expect(init?.method ?? 'GET').toBe('GET');
+                const wallet = url.searchParams.get('wallet');
+                if (wallet) expect(wallet).toBe(signer);
+                const personCid = wallet ? scannedCid : url.searchParams.get('personCid');
+                return new Response(JSON.stringify({ code: 0, data: { personCid,
+                    familyName: personCid === anchor ? '原' : '扫码', givenName: '人员' } }));
+            }
             if (String(path).endsWith('/accounts')) return new Response(JSON.stringify({code:0,data:[]}));
             if (String(path).endsWith('/funds')) return new Response(JSON.stringify({code:0,data: options.funds}));
             if (String(path).includes('/funds/proposals')) return new Response(JSON.stringify({code:0,data:{items:options.fundsProposals??[],nextCursor:null,blockHash:'0x01'}}));
@@ -595,7 +612,7 @@ describe('治理独立页面真实DOM交互', () => {
             await c.dispose();
         }
     }, 15000);
-    browserTest('任职页独立展示当前任职，取消完整集合调整不认证', async () => {
+    browserTest('通用任职弹窗共用人员行，扫码录入和取消不触发签名', async () => {
         const c = await mount({ view: 'assignments' });
         try {
             expect(document.body.textContent).toContain('任职管理');
@@ -607,9 +624,20 @@ describe('治理独立页面真实DOM交互', () => {
             expect(c.button('新增岗位')).toBeUndefined();
             await c.click('发起任职变更');
             expect(document.body.textContent).toContain('完整目标任职集合');
+            const list = document.querySelector<HTMLElement>('[role="group"][aria-label="任职人员"]')!;
+            const add = list.previousElementSibling!.querySelector<HTMLButtonElement>('button')!;
+            expect([add.textContent, add.style.height, add.style.paddingInline, add.style.gap])
+                .toEqual(['添加人员', '28px', '8px', '4px']);
+            expect(list.querySelector('input[placeholder="完整人员CID"]')).toBeNull();
+            expect(list.textContent).not.toContain('移除此任职');
+            expect(list.querySelector('svg[width="13"][height="13"]')).not.toBeNull();
+            await c.click('添加人员');
+            await c.click('模拟扫描人员账户码');
+            expect(list.textContent).toContain('扫码人员｜CN220-CTZN2-198805201-2026');
+            expect(add.disabled).toBe(true);
             await c.click('取消');
             expect(c.assertion).not.toHaveBeenCalled();
-            expect(c.fetcher.mock.calls.every(([path]) => String(path).endsWith('/governance'))).toBe(true);
+            expect(c.fetcher.mock.calls.every(([, init]) => (init?.method ?? 'GET') === 'GET')).toBe(true);
         }
         finally {
             await c.dispose();

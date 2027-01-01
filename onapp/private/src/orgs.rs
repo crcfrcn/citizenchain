@@ -39,7 +39,7 @@ pub fn allows(method: &str, path: &str) -> bool {
         return false;
     }
     match (method, &parts[1..]) {
-        ("GET", [] | ["governance"] | ["accounts"] | ["account-operations"] |
+        ("GET", [] | ["governance"] | ["appointment", "person"] | ["accounts"] | ["account-operations"] |
             ["funds"] | ["funds", "proposals"])
         | ("POST", ["account", "create"] | ["funds", "quote"] | ["funds", "prepare"] |
             ["funds", "sign", "prepare"]) => true,
@@ -54,6 +54,7 @@ pub(super) fn routes() -> axum::Router<AppState> {
     [
         ("/api/node/institutions/own", Own),
         ("/api/node/institutions/{cid_number}/governance", Governance),
+        ("/api/node/institutions/{cid_number}/appointment/person", AppointmentPerson),
         ("/api/node/institutions/governance/prepare", PrepareGovernance),
         ("/api/node/institutions/appointment/prepare", PrepareAppointment),
         ("/api/node/institutions/configuration/prepare", PrepareConfiguration),

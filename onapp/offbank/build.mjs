@@ -1,5 +1,6 @@
 // 仅构建清算行浏览器工作台，统一装配程序直接交付资源库中的静态 SVG。
 import {browserOutput} from '../../scripts/config.mjs';
+import {readBuildNodeCatalog} from '../../crates/language/src/prepare.mjs';
 import {execFileSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {readFileSync,writeFileSync,copyFileSync} from 'node:fs';
@@ -27,7 +28,11 @@ if(import.meta.main) {
       .map(find=>({find,replacement:join(deps,find)}));
   await build({configFile:false,root:front,base:'/onapp-assets/',publicDir:false,
     resolve:{alias,dedupe:['react','react-dom']},oxc:{jsx:{runtime:'automatic'}},
-    define:{__CITIZEN_QR_WASM__:JSON.stringify(wasm.toString('base64'))},
+    define:{
+      // 共享登录组件与节点桌面使用同一语言目录。
+      __LANGUAGE_CATALOG__:JSON.stringify(readBuildNodeCatalog()),
+      __CITIZEN_QR_WASM__:JSON.stringify(wasm.toString('base64')),
+    },
     build:{outDir,emptyOutDir:true,rolldownOptions:{input:join(front,'workspace.tsx'),output:{...browserOutput(),entryFileNames:'assets/workspace.js'}}}});
   copyFileSync(join(protocol,'NOTICE'),join(outDir,'NOTICE'));
   writeFileSync(join(outDir,'index.html'),'<!doctype html><html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>清算行经营工作台</title></head><body style="margin:0"><div id="root"></div><script type="module" src="/onapp-assets/assets/workspace.js"></script></body></html>');

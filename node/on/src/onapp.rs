@@ -220,7 +220,6 @@ fn ensure_worker(app: &AppHandle, root: &Path, data: &Path, epoch: u64) -> Resul
 fn install_worker(app: &AppHandle, data: &Path, version: &str, epoch: u64) -> Result<(), String> {
     let root = bundled(app)?;
     let directory = packages(data, "onapp");
-    crate::on::require_newer_module(app, "onapp", version)?;
     let candidate = nodecontrol::module::candidate(&directory, "onapp", version)?;
     let mut worker = PLATFORM_PROCESS.lock().map_err(|_| "无法获取链上应用公共宿主")?;
     let previous = active_worker(app, data)?;
@@ -647,7 +646,6 @@ pub(crate) fn install_package(app: &AppHandle, id: &str, request: &str) -> Resul
     let entry = module(&root, id)?;
     let packages = packages(&data, id);
     let version = version_dir(request)?;
-    crate::on::require_newer_module(app, id, version)?;
     let path = nodecontrol::module::candidate(&packages, id, version)?;
     verify_package(&path, &root, &entry)?;
     ensure_platform(app, &root, &data, epoch)?;

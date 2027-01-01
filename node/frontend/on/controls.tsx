@@ -7,6 +7,8 @@ import type { Root } from 'react-dom/client';
 import { IdentityCidText } from '../client/cid';
 import { formatAmount } from '../client/format';
 import constitutionFlag from '../../../assets/icons/constitution.png';
+import leftArrow from '../../../assets/icons/left.svg?url';
+import rightArrow from '../../../assets/icons/right.svg?url';
 type ArgsProps = Parameters<typeof message.open>[0];
 import type { ModalFuncProps, ModalProps, ThemeConfig } from 'antd';
 import { ApiError, AuthExpiredError } from './http';
@@ -97,7 +99,7 @@ export function OperationModal({ title, open, onCancel, onOk, okText = '确认',
       body: { maxHeight: 'calc(100dvh - 160px)', overflow: 'auto', ...styles?.body } }}
     title={<div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 2fr) minmax(0, 1fr)',
       alignItems: 'center', gap: '8px', minHeight: 32 }}>
-      <div style={{ justifySelf: 'start' }}><Button {...cancelButtonProps} autoInsertSpace={false}
+      <div style={{ justifySelf: 'start' }}><Button {...cancelButtonProps} autoInsertSpace={false} icon={discard ? <BackArrow /> : cancelButtonProps?.icon}
         disabled={locked || cancelButtonProps?.disabled} onClick={cancel}>{discard ? '继续填写' : cancelText}</Button></div>
       <div data-operation-title style={{ textAlign: 'center', overflowWrap: 'anywhere' }}>{discard ? '放弃填写？' : title}</div>
       <div style={{ justifySelf: 'end', display: 'flex', justifyContent: 'flex-end', minWidth: 0 }}>
@@ -252,13 +254,19 @@ type DirectoryPagerProps = {
   pageLimit?: number;
 };
 
+/** 返回图标取自公民链资源包，按钮或链接保留自己的可访问名称。 */
+export function BackArrow() {
+  return <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" style={{ verticalAlign: 'middle' }} />;
+}
+
 export function DirectoryPager({ page, busy, first, previous, next, header = false, pageLimit = 10 }: DirectoryPagerProps) {
   return <Space data-directory-pager wrap
     style={header ? undefined : { marginTop: 'auto', paddingTop: 24, justifyContent: 'flex-end', width: '100%' }}>
-    <Button autoInsertSpace={false} disabled={busy || page <= 1} onClick={first}>首页</Button>
-    <Button autoInsertSpace={false} disabled={busy || page <= 1} onClick={previous}>上一页</Button>
+    <Button icon={<BackArrow />} autoInsertSpace={false} disabled={busy || page <= 1} onClick={first}>首页</Button>
+    <Button icon={<BackArrow />} autoInsertSpace={false} disabled={busy || page <= 1} onClick={previous}>上一页</Button>
     <span aria-live="polite">第{page}页</span>
-    <Button autoInsertSpace={false} disabled={busy || page >= pageLimit || !next} onClick={next}>下一页</Button>
+    <Button icon={<img src={rightArrow} width={16} height={16} alt="" aria-hidden="true" />} iconPosition="end"
+      autoInsertSpace={false} disabled={busy || page >= pageLimit || !next} onClick={next}>下一页</Button>
   </Space>;
 }
 
@@ -351,7 +359,7 @@ export const workspaceContentStyle: React.CSSProperties = {
 // 个人和机构共用顶层横向导航。 / Share the top-level tab bar between personal and institution workspaces.
 export function WorkspaceTabs<Key extends string>({ label, tabs, active, onChange, children }: {
   label: string;
-  tabs: readonly { key: Key; title: string }[];
+  tabs: readonly { key: Key; title: string; icon?: React.ReactNode }[];
   active: Key;
   onChange: (key: Key) => void;
   children: (key: Key) => React.ReactNode;
@@ -397,7 +405,8 @@ export function WorkspaceTabs<Key extends string>({ label, tabs, active, onChang
               color: selected ? '#fff' : 'rgba(255,255,255,0.7)',
               boxShadow: selected ? '0 2px 8px rgba(13,148,136,0.35)' : undefined,
             }}
-          >{tab.title}</button>;
+          >{tab.icon && <span style={{ display: 'inline-flex', verticalAlign: 'middle', marginInlineEnd: 6,
+            filter: 'brightness(0) invert(1)', opacity: selected ? 1 : 0.7 }}>{tab.icon}</span>}{tab.title}</button>;
         })}
       </div>
       {tabs.map(tab => <div key={tab.key} id={id + '-panel-' + tab.key} role="tabpanel"

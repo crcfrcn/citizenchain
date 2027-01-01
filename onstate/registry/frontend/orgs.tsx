@@ -2,7 +2,7 @@ import { DirectOperationDialogs, OperationModal } from '@citizenchain/onstate-pl
 // 注册局机构工作台，负责登记、详情、治理和机构资料。
 import React from 'react';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
-import { adminHeaders, adminRequest } from '@citizenchain/onstate-platform/http';
+import { adminHeaders, adminRequest, ApiError } from '@citizenchain/onstate-platform/http';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { submitChainSign, useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
 import { claimRegistrationSeat, registrationNamePrefix, RegistrationSignerFields, RegistrationSignButton, SearchSuffix, WalletAddressInput } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
@@ -32,6 +32,19 @@ import type { UploadFile } from 'antd/es/upload/interface';
 import { hasRegistryCommissionerRole, getCidMeta, listCidTowns, loadCachedCidCities, useScope, readRegistryCache, writeRegistryCache, type CidCityItem, type CidTownItem, type CidMetaResult } from './regions';
 import { useAssignmentPage } from '@citizenchain/onstate-platform';
 import { RegistryAppointments } from './appointments';
+import type { PaginationProps } from 'antd';
+import leftArrow from '../../../assets/icons/left.svg?url';
+import rightArrow from '../../../assets/icons/right.svg?url';
+
+const backArrow = <img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />;
+// 双向翻页和跳页复用原按钮，只换方向图标。
+const renderPage: PaginationProps['itemRender'] = (_page, type, button) => {
+  if (!React.isValidElement(button)) return button;
+  if (type === 'prev' || type === 'jump-prev') return React.cloneElement(button, undefined, backArrow);
+  if (type === 'next' || type === 'jump-next') return React.cloneElement(button, undefined, <img src={rightArrow} width={16} height={16} alt="" aria-hidden="true" />);
+  return button;
+};
+
 
 // ─── 请求 DTO ───────────────────────────────────────────────── / ─── Request DTO ────────────────────────────────────────
 
@@ -2130,7 +2143,7 @@ export const OperationRecords: React.FC<OperationRecordsProps> = ({ auth, cidNum
         className="onstate-list-surface" rowKey="seq"
         loading={loading}
         dataSource={rows}
-        pagination={rows.length > 10 ? { pageSize: 10 } : false}
+        pagination={rows.length > 10 ? { pageSize: 10, itemRender: renderPage } : false}
         columns={[
           {
             title: '操作',
@@ -2617,7 +2630,7 @@ function RegistryDetailError({ error, onBack, onReload }: {
 }) {
   return <Alert type="error" showIcon message={error} action={<Space>
     <Button onClick={onReload}>重试</Button>
-    {onBack && <Button onClick={onBack}>返回列表</Button>}
+    {onBack && <Button icon={backArrow} onClick={onBack}>返回列表</Button>}
   </Space>} />;
 }
 
@@ -2680,7 +2693,7 @@ function RegistryPublicInstitution({ auth, institution, chainDetail, onBack }: {
       ...(chainDetail ? [
         { key: 'roles', label: '岗位管理', content: <Card title="岗位管理">
           <Table size="small" dataSource={chainDetail.roles} rowKey="roleCode"
-            locale={{ emptyText: '链上暂无岗位' }} columns={[
+            locale={{ emptyText: '链上暂无岗位' }} pagination={{ itemRender: renderPage }} columns={[
               { title: '岗位名称', align: 'center', dataIndex: 'roleName' },
               { title: '岗位代码', align: 'center', dataIndex: 'roleCode' },
               { title: '席位', align: 'center', dataIndex: 'seats' },
@@ -2826,6 +2839,60 @@ function statusTag(status: string | null | undefined, labels: Record<string, str
   return <Tag color={color}>{labels[status] || status}</Tag>;
 }
 
+type RegistryListPage = PageResult<InstitutionListRow>;
+
+export function useRegistryInstitutionList(
+  queryKey: string,
+  request: (() => Promise<RegistryListPage>) | null,
+  refreshKey?: number,
+) {
+  const [result, setResult] = useState<{ key: string; page?: RegistryListPage; error?: string }>();
+
+  useEffect(() => {
+    if (!request) return;
+    let disposed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const read = async () => {
+      let delay = 30_000;
+      try {
+        const page = await request();
+        if (disposed) return;
+        if (page.chain_unavailable) delay = 2_000;
+        // 目录暂不可用时保留同一查询上一份完整结果；首次仍显示本局已有记录。
+        setResult(previous => {
+          const prior = previous?.key === queryKey ? previous.page : undefined;
+          return { key: queryKey, page: page.chain_unavailable && prior && (!prior.chain_unavailable || !page.items.length) ? prior : page };
+        });
+      } catch (error) {
+        if (disposed) return;
+        if (error instanceof ApiError && (error.status === 401 || error.status === 403)) {
+          setResult({ key: queryKey, error: normalizeNoticeText(error, '机构列表读取失败') });
+          return;
+        }
+        if (error instanceof ApiError && error.status === 409 && error.code === 1005) {
+          // 公权投影尚未初始化时，保留表头并在后台重查。
+          delay = 2_000;
+        } else {
+          setResult(previous => ({ key: queryKey, page: previous?.key === queryKey ? previous.page : undefined,
+            error: normalizeNoticeText(error, '机构列表读取失败') }));
+        }
+      }
+      timer = setTimeout(read, delay);
+    };
+    void read();
+    return () => { disposed = true; clearTimeout(timer); };
+  }, [queryKey, request, refreshKey]);
+
+  const current = request && result?.key === queryKey ? result : undefined;
+  const page = current?.page;
+  return {
+    rows: page?.items ?? [],
+    nextCursor: page?.next_cursor ?? null,
+    emptyText: page && !page.chain_unavailable && !current?.error ? undefined : null,
+    error: current?.error,
+  };
+}
+
 interface GovListTableProps {
   auth: AdminAuth;
   provinceName: string;
@@ -2843,38 +2910,18 @@ export const GovListTable: React.FC<GovListTableProps> = ({
   refreshKey,
   searchQuery,
 }) => {
-  const [rows, setRows] = useState<InstitutionListRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [chainUnavailable, setChainUnavailable] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const { frame, size } = useDirectorySize();
-  const pager = useDirectoryCursor<string>(JSON.stringify([
-    auth.accessToken, provinceName, cityName, searchQuery, refreshKey, size,
-  ]));
+  const directoryKey = JSON.stringify([auth.accessToken, auth.institutionCidNumber, provinceName, cityName, searchQuery, size]);
+  const pager = useDirectoryCursor<string>(directoryKey);
   const { cursor, page } = pager;
   const institutionLabels = useInstitutionCodeLabels();
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    listOfficialInstitutions(auth, {
-      provinceName, cityName: cityName || undefined,
-      q: searchQuery?.trim() ?? '', cursor, pageSize: size,
-    }).then(data => {
-      if (cancelled) return;
-      setRows(data.items);
-      setNextCursor(data.next_cursor ?? null);
-      setChainUnavailable(data.chain_unavailable === true);
-    }).catch(error => {
-      if (cancelled) return;
-      setRows([]);
-      setNextCursor(null);
-      notice.error(error, '机构列表读取失败');
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [auth, provinceName, cityName, searchQuery, refreshKey, cursor, size]);
+  const request = useCallback(() => listOfficialInstitutions(auth, {
+    provinceName, cityName: cityName || undefined,
+    q: searchQuery?.trim() ?? '', cursor, pageSize: size,
+  }), [auth, provinceName, cityName, searchQuery, cursor, size]);
+  const { rows, nextCursor, emptyText, error } = useRegistryInstitutionList(
+    JSON.stringify([directoryKey, cursor]), request, refreshKey,
+  );
 
   const columns = useMemo<ColumnsType<InstitutionListRow>>(() => {
     return [
@@ -2914,10 +2961,10 @@ export const GovListTable: React.FC<GovListTableProps> = ({
 
   return (
     <div ref={frame} style={directoryListStyle}>
-      {chainUnavailable && <Alert type="warning" showIcon message="全国链上目录暂不可用" />}
+      {error && <Alert type="error" showIcon message={error} />}
       <Table<InstitutionListRow> className="onstate-directory-table" tableLayout="fixed"
         rowKey={(r) => r.cidNumber}
-        loading={loading}
+        locale={{ emptyText }}
         dataSource={rows}
         pagination={false}
         onRow={row => ({
@@ -2932,7 +2979,7 @@ export const GovListTable: React.FC<GovListTableProps> = ({
         })}
         columns={columns}
       />
-      <DirectoryPager page={page} first={pager.first} previous={pager.previous} busy={loading}
+      <DirectoryPager page={page} first={pager.first} previous={pager.previous}
         next={nextCursor ? () => pager.next(nextCursor) : undefined} />
     </div>
   );
@@ -3149,37 +3196,17 @@ export const EducationListTable: React.FC<EducationListTableProps> = ({
   refreshKey,
   searchQuery,
 }) => {
-  const [rows, setRows] = useState<InstitutionListRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [chainUnavailable, setChainUnavailable] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const { frame, size } = useDirectorySize();
-  const pager = useDirectoryCursor<string>(JSON.stringify([
-    auth.accessToken, provinceName, cityName, searchQuery, refreshKey, size,
-  ]));
+  const directoryKey = JSON.stringify([auth.accessToken, auth.institutionCidNumber, provinceName, cityName, searchQuery, size]);
+  const pager = useDirectoryCursor<string>(directoryKey);
   const { cursor, page } = pager;
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    listEducationInstitutions(auth, {
-      provinceName, cityName: cityName || undefined,
-      q: searchQuery?.trim() ?? '', cursor, pageSize: size,
-    }).then(data => {
-      if (cancelled) return;
-      setRows(data.items);
-      setNextCursor(data.next_cursor ?? null);
-      setChainUnavailable(data.chain_unavailable === true);
-    }).catch(error => {
-      if (cancelled) return;
-      setRows([]);
-      setNextCursor(null);
-      notice.error(error, '机构列表读取失败');
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [auth, provinceName, cityName, searchQuery, refreshKey, cursor, size]);
+  const request = useCallback(() => listEducationInstitutions(auth, {
+    provinceName, cityName: cityName || undefined,
+    q: searchQuery?.trim() ?? '', cursor, pageSize: size,
+  }), [auth, provinceName, cityName, searchQuery, cursor, size]);
+  const { rows, nextCursor, emptyText, error } = useRegistryInstitutionList(
+    JSON.stringify([directoryKey, cursor]), request, refreshKey,
+  );
 
   const columns = useMemo<ColumnsType<InstitutionListRow>>(
     () => [
@@ -3231,10 +3258,10 @@ export const EducationListTable: React.FC<EducationListTableProps> = ({
 
   return (
     <div ref={frame} style={directoryListStyle}>
-      {chainUnavailable && <Alert type="warning" showIcon message="全国链上目录暂不可用" />}
+      {error && <Alert type="error" showIcon message={error} />}
       <Table<InstitutionListRow> className="onstate-directory-table" tableLayout="fixed"
         rowKey={(r) => r.cidNumber}
-        loading={loading}
+        locale={{ emptyText }}
         dataSource={rows}
         pagination={false}
         onRow={row => ({
@@ -3249,7 +3276,7 @@ export const EducationListTable: React.FC<EducationListTableProps> = ({
         })}
         columns={columns}
       />
-      <DirectoryPager page={page} first={pager.first} previous={pager.previous} busy={loading}
+      <DirectoryPager page={page} first={pager.first} previous={pager.previous}
         next={nextCursor ? () => pager.next(nextCursor) : undefined} />
     </div>
   );
@@ -3438,38 +3465,18 @@ export const PrivateListTable: React.FC<PrivateListTableProps> = ({
   refreshKey,
   searchQuery,
 }) => {
-  const [rows, setRows] = useState<InstitutionListRow[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [chainUnavailable, setChainUnavailable] = useState(false);
-  const [nextCursor, setNextCursor] = useState<string | null>(null);
   const { frame, size } = useDirectorySize();
-  const pager = useDirectoryCursor<string>(JSON.stringify([
-    auth.accessToken, provinceName, cityName, searchQuery, refreshKey, size,
-  ]));
+  const directoryKey = JSON.stringify([auth.accessToken, auth.institutionCidNumber, provinceName, cityName, searchQuery, size, privateType]);
+  const pager = useDirectoryCursor<string>(directoryKey);
   const { cursor, page } = pager;
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    listInstitutions(auth, {
-      provinceName, cityName: cityName || undefined,
-      privateType,
-      q: searchQuery?.trim() ?? '', cursor, pageSize: size,
-    }).then(data => {
-      if (cancelled) return;
-      setRows(data.items);
-      setNextCursor(data.next_cursor ?? null);
-      setChainUnavailable(data.chain_unavailable === true);
-    }).catch(error => {
-      if (cancelled) return;
-      setRows([]);
-      setNextCursor(null);
-      notice.error(error, '机构列表读取失败');
-    }).finally(() => {
-      if (!cancelled) setLoading(false);
-    });
-    return () => { cancelled = true; };
-  }, [auth, provinceName, cityName, searchQuery, refreshKey, cursor, size, privateType, listInstitutions]);
+  const request = useCallback(() => listInstitutions(auth, {
+    provinceName, cityName: cityName || undefined,
+    privateType,
+    q: searchQuery?.trim() ?? '', cursor, pageSize: size,
+  }), [auth, provinceName, cityName, searchQuery, cursor, size, privateType, listInstitutions]);
+  const { rows, nextCursor, emptyText, error } = useRegistryInstitutionList(
+    JSON.stringify([directoryKey, cursor]), request, refreshKey,
+  );
 
   const columns = useMemo<ColumnsType<InstitutionListRow>>(
     () => [
@@ -3515,10 +3522,10 @@ export const PrivateListTable: React.FC<PrivateListTableProps> = ({
 
   return (
     <div ref={frame} style={directoryListStyle}>
-      {chainUnavailable && <Alert type="warning" showIcon message="全国链上目录暂不可用" />}
+      {error && <Alert type="error" showIcon message={error} />}
       <Table<InstitutionListRow> className="onstate-directory-table" tableLayout="fixed"
         rowKey={(r) => r.cidNumber}
-        loading={loading}
+        locale={{ emptyText }}
         dataSource={rows}
         pagination={false}
         onRow={row => ({
@@ -3533,7 +3540,7 @@ export const PrivateListTable: React.FC<PrivateListTableProps> = ({
         })}
         columns={columns}
       />
-      <DirectoryPager page={page} first={pager.first} previous={pager.previous} busy={loading}
+      <DirectoryPager page={page} first={pager.first} previous={pager.previous}
         next={nextCursor ? () => pager.next(nextCursor) : undefined} />
     </div>
   );
@@ -4268,7 +4275,7 @@ export const DocsLibrary: React.FC<DocsLibraryProps> = ({
         rowKey="id"
         loading={loading}
         dataSource={docs}
-        pagination={docs.length > 10 ? { pageSize: 10 } : false}
+        pagination={docs.length > 10 ? { pageSize: 10, itemRender: renderPage } : false}
         columns={[
           { title: '文件名', dataIndex: 'fileName', ellipsis: true },
           {

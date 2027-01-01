@@ -320,13 +320,13 @@ fn package_contract_rejects_other_modules_and_unsafe_versions() {
 
 #[test]
 fn application_host_and_all_business_packages_use_formal_versions() {
-    use crate::modules::compare_package_versions;
-    for version in ["1.9.9", "1.10.0"] {
-        assert!(!compare_package_versions(version, "1.10.0").unwrap().is_gt());
+    use crate::modules::validate_package_version;
+    for version in ["1.9.9", "1.10.0", "1.10.1"] {
+        assert!(validate_package_version(version).is_ok());
     }
-    assert!(compare_package_versions("1.10.1", "1.10.0").unwrap().is_gt());
-    assert!(compare_package_versions("1.10.0-00000000000000000000000000000000", "1.10.0").is_err());
-    assert!(compare_package_versions("01.10.0", "1.10.0").is_err());
+    assert!(validate_package_version("1.10.0-00000000000000000000000000000000").is_err());
+    assert!(validate_package_version("01.10.0").is_err());
+    assert!(validate_package_version("18446744073709551616.0.0").is_err());
 }
 
 #[test]

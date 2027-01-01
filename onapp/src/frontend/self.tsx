@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { Alert, Button, Input, Typography } from 'antd';
+import { BackArrow } from '../../../node/frontend/on/controls';
 import { CitizenSignaturePanel } from '../../../node/frontend/on/qr';
 import { claimRegistrationSeat, registrationNamePrefix, RegistrationSignerFields, RegistrationSignButton, SearchSuffix, SigningDialog, WalletAddressInput } from '../../../node/frontend/on/signing';
 
@@ -497,7 +498,7 @@ export default function SelfRegistration({ moduleId, api, kinds, provinces, mini
               <RegistrationSignButton disabled={!ready || !allApproved || busy || pending || !!signature}
                 onClick={() => prepared ? setOpenSign('representative') : void sign()} />
               {signature && <span className="registration-signed" role="status">已签名</span>}
-              {prepared && !pending && <Button onClick={editDraft}>返回修改</Button>}
+              {prepared && !pending && <Button icon={<BackArrow />} onClick={editDraft}>返回修改</Button>}
             </>}/>
         </section>
         <section className="registration-card" aria-labelledby="administrators-title">

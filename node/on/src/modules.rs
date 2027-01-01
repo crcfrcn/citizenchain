@@ -749,26 +749,22 @@ fn valid_version(value: &str) -> bool {
             .iter()
             .all(|part| !part.is_empty() && part.bytes().all(|v| v.is_ascii_digit()))
 }
-/// Compare formal module versions. Installation selection identifiers are not versions.
-pub fn compare_package_versions(left: &str, right: &str) -> Result<std::cmp::Ordering, String> {
-    fn parts(version: &str) -> Result<[u64; 3], String> {
-        let mut fields = version.split('.');
-        let mut numbers = [0; 3];
-        for number in &mut numbers {
-            let field = fields.next().ok_or("模块版本必须包含三个数字分量")?;
-            if field.is_empty() || !field.bytes().all(|byte| byte.is_ascii_digit())
-                || (field.len() > 1 && field.starts_with('0'))
-            {
-                return Err("模块版本分量无效".into());
-            }
-            *number = field.parse().map_err(|_| "模块版本分量超出范围")?;
+/// 模块版本用于核对包身份。
+pub fn validate_package_version(version: &str) -> Result<(), String> {
+    let mut fields = version.split('.');
+    for _ in 0..3 {
+        let field = fields.next().ok_or("模块版本必须包含三个数字分量")?;
+        if field.is_empty() || !field.bytes().all(|byte| byte.is_ascii_digit())
+            || (field.len() > 1 && field.starts_with('0'))
+        {
+            return Err("模块版本分量无效".into());
         }
-        if fields.next().is_some() {
-            return Err("模块版本必须包含三个数字分量".into());
-        }
-        Ok(numbers)
+        field.parse::<u64>().map_err(|_| "模块版本分量超出范围")?;
     }
-    Ok(parts(left)?.cmp(&parts(right)?))
+    if fields.next().is_some() {
+        return Err("模块版本必须包含三个数字分量".into());
+    }
+    Ok(())
 }
 
 pub fn validate_description(value: &ModuleDescription) -> Result<(), String> {

@@ -9,12 +9,14 @@ import {formatBalance} from "../client/format";
 import { IdentityCidText } from '../client/cid';
 import { sanitizeError } from "../client/tauri";
 import { roleSigners as selectedRoleSigners } from "../institution/assignments";
+import {InstitutionBackButton} from '../institution/assignments.tsx';
 import { rolesApi } from "../institution/roles";
 import { accountIdToCc58 } from "../client/cc58";
 import { CitizenSignatureModal } from "../desktop/signing";
 import type { RoleSigner } from "../institution/council";
 import type { VoteSignRequestResult } from "../client/signing";
 import { offbankApi, type HttpsStatus, waitOffbank, OffbankFailure, type ExitSnapshot, type Registration, type Approval } from "./api";
+import type { ConnectivityTestReport } from './types';
 // 注销先由机构岗位联署，再由发起钱包签署交易。
 import { useCallback, useEffect, useRef, useState } from 'react';
 
@@ -22,14 +24,29 @@ export function validOffbankPort(port: number) {
   return Number.isInteger(port) && (port === 443 || (port >= 1024 && port <= 65535));
 }
 
+const connectivityRequests = new Map<string, Promise<ConnectivityTestReport>>();
+
+function lastConnectivity(key: string): boolean | null {
+  try {
+    const saved = localStorage.getItem(key);
+    return saved === 'true' ? true : saved === 'false' ? false : null;
+  } catch {
+    return null;
+  }
+}
+
 // 文件暂存在当前页面，完整身份交给本机原生端校验并切换监听。
-export function OffbankHttpsRows({cid,domain,port,peerId,busy,onBusyChange}:{
-  cid:string;domain:string;port:number;peerId:string;busy:boolean;onBusyChange:(busy:boolean)=>void;
+export function OffbankHttpsRows({cid,domain,port,peerId,registeredAt,busy,onBusyChange}:{
+  cid:string;domain:string;port:number;peerId:string;registeredAt:number;busy:boolean;onBusyChange:(busy:boolean)=>void;
 }) {
+  // 按登记实例和端点保存实测结果，换行、重新登记或更换端点时各自核对。
+  const connectivityKey = 'offbank.connectivity:' + JSON.stringify([cid, registeredAt, peerId, domain, port]);
   const [status,setStatus]=useState<HttpsStatus>();
   const [loaded,setLoaded]=useState(false);
-  const [connectivity,setConnectivity]=useState<'未测试'|'已通过'|'未连通'>('未测试');
+  const [connectivity,setConnectivity]=useState(()=>({key:connectivityKey, passed:lastConnectivity(connectivityKey)}));
   const [feedback,setFeedback]=useState('');
+  const [probeFeedback,setProbeFeedback]=useState('');
+  const observing=useRef<Promise<ConnectivityTestReport>|null>(null);
   const certificateInput=useRef<HTMLInputElement>(null);
   const privateInput=useRef<HTMLInputElement>(null);
   const files=useRef<{certificate?:File;privateKey?:File}>({});
@@ -68,7 +85,6 @@ export function OffbankHttpsRows({cid,domain,port,peerId,busy,onBusyChange}:{
       });
       setStatus(next);
       files.current={};
-      setConnectivity('未测试');
     } catch(error){
       setFeedback(sanitizeError(error));
     } finally {
@@ -76,22 +92,44 @@ export function OffbankHttpsRows({cid,domain,port,peerId,busy,onBusyChange}:{
     }
   }
 
-  async function testConnectivity(){
-    if(busy)return;
-    onBusyChange(true);
-    setFeedback('');
-    try{
-      const report=await offbankApi.testOffbankEndpointConnectivity(domain,port,peerId,cid);
-      setConnectivity(report.allOk?'已通过':'未连通');
-      if(!report.allOk)setFeedback(report.checks.filter(check=>!check.ok).map(check=>check.detail||check.label).join('；'));
+  const observeConnectivity=useCallback(async (request:Promise<ConnectivityTestReport>)=>{
+    if(observing.current===request)return;
+    observing.current=request;
+    setProbeFeedback('');
+    try {
+      const report=await request;
+      if(observing.current!==request)return;
+      setConnectivity({key:connectivityKey,passed:report.allOk});
+      if(!report.allOk)setProbeFeedback(report.checks.filter(check=>!check.ok).map(check=>check.detail||check.label).join('；'));
     } catch(error){
-      setConnectivity('未连通');
-      setFeedback(sanitizeError(error));
+      // 调用中断没有生成探测报告，继续显示最后一次实测结果。
+      if(observing.current===request)setProbeFeedback(sanitizeError(error));
     } finally {
-      onBusyChange(false);
+      if(observing.current===request)observing.current=null;
     }
+  },[connectivityKey]);
+
+  useEffect(()=>{
+    const request=connectivityRequests.get(connectivityKey);
+    if(request)void observeConnectivity(request);
+    return ()=>{observing.current=null;};
+  },[connectivityKey,observeConnectivity]);
+
+  function testConnectivity(){
+    let request=connectivityRequests.get(connectivityKey);
+    if(!request){
+      request=offbankApi.testOffbankEndpointConnectivity(domain,port,peerId,cid).then(report=>{
+        try {localStorage.setItem(connectivityKey,String(report.allOk));}
+        catch { /* 本机存储不可用时仍展示当前探测报告。 */ }
+        return report;
+      }).finally(()=>{connectivityRequests.delete(connectivityKey);});
+      connectivityRequests.set(connectivityKey,request);
+    }
+    void observeConnectivity(request);
   }
 
+  const passed=connectivity.key===connectivityKey?connectivity.passed:lastConnectivity(connectivityKey);
+  const notice=[feedback,probeFeedback].filter(Boolean).join('；');
   return <>
     <tr><th scope="row">HTTPS 源站证书</th>
       <td>{!loaded?'读取中…':!status?'读取失败':status.certificatePresent?'已上传':'未上传'}</td>
@@ -103,9 +141,9 @@ export function OffbankHttpsRows({cid,domain,port,peerId,busy,onBusyChange}:{
       <td><button type="button" disabled={busy||!loaded} onClick={()=>privateInput.current?.click()}>上传私钥</button>
         <input hidden ref={privateInput} type="file" accept=".pem,.key" aria-label="选择私钥文件"
           onChange={event=>{void upload(event.target.files?.[0],'privateKey');event.target.value='';}}/></td></tr>
-    <tr><th scope="row">HTTPS 连通状态</th><td role="status">{connectivity}</td>
-      <td><button type="button" disabled={busy} onClick={()=>void testConnectivity()}>连通测试</button></td></tr>
-    {feedback&&<tr><td colSpan={3}><WindowNotice>{feedback}</WindowNotice></td></tr>}
+    <tr><th scope="row">HTTPS 连通状态</th><td role="status">{passed===null?'未测试':passed?'已测试':'未连通'}</td>
+      <td><button type="button" onClick={testConnectivity}>连通测试</button></td></tr>
+    {notice&&<tr><td colSpan={3}><WindowNotice>{notice}</WindowNotice></td></tr>}
   </>;
 }
 
@@ -259,7 +297,7 @@ export function OffbankUnregisterPage({ cidNumber, fullName, onBack, onSuccess, 
 
   return (
     <>
-      <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
+      <InstitutionBackButton inset={false} onBack={onBack}/>
       <div className="institution-list-header">
         <h2>{t("reviewDeregisterOffbank")}</h2>
         <span className="institution-list-summary">{fullName} (<IdentityCidText value={cidNumber} />)</span>

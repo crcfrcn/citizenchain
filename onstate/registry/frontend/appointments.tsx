@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState } from 'react';
 import { Alert, Button, Descriptions, Form, Input, Popover, Select, Space, Table } from 'antd';
-import { CloseOutlined, LeftOutlined, ScanOutlined } from '@ant-design/icons';
+import leftArrow from '../../../assets/icons/left.svg?url';
 import type { AdminAuth } from '@citizenchain/onstate-platform/authentication/types';
 import { passkeySubmitHeaders } from '@citizenchain/onstate-platform/authentication/security';
 import { IdentityCidText } from '@citizenchain/onstate-platform/codes/identityCid';
 import { DirectoryCard, DirectoryPager } from '@citizenchain/onstate-platform/controls/cardStyles';
 import { DirectOperationDialogs, OperationModal } from '@citizenchain/onstate-platform/controls/modalStack';
-import { configurationCanSubmit, dateFromDay, dayFromDate, type GovernanceDraft, type GovernanceRole } from '@citizenchain/onstate-platform/institutions/governance';
+import { AppointmentPeople, configurationCanSubmit, dateFromDay, dayFromDate, type GovernanceDraft, type GovernanceRole } from '@citizenchain/onstate-platform/institutions/governance';
 import { adminRequest } from '@citizenchain/onstate-platform/http';
 import { useChainSign } from '@citizenchain/onstate-platform/qr/useChainSign';
 import { ScanAccountModal } from '@citizenchain/onstate-platform/qr/ScanAccountModal';
@@ -111,7 +111,7 @@ function RegistryAppointmentList({ auth, cidNumber, shortName }: { auth: AdminAu
   const open = (id: string) => { setLoading(true); setError(''); select(id); };
   return <DirectOperationDialogs.Provider value>
     {selected ? <DirectoryCard title="任职详情">
-      <Button icon={<LeftOutlined />} onClick={() => { select(undefined); setRecord(undefined); setError(''); }}>返回列表</Button>
+      <Button icon={<img src={leftArrow} width={16} height={16} alt="" aria-hidden="true" />} onClick={() => { select(undefined); setRecord(undefined); setError(''); }}>返回列表</Button>
       {failure || (current && change && <>
         <Descriptions bordered size="small" column={1} style={{ marginTop: 16 }} items={[
           { key: 'cid', label: '机构 CID', children: <IdentityCidText value={cidNumber} /> },
@@ -166,6 +166,7 @@ function AppointmentForm({ auth, cidNumber, shortName, record, actors, close, sa
   const [names, setNames] = useState<Record<string, PersonName | null>>({});
   const [scan, setScan] = useState<number | 'add'>();
   const lookup = useRef<AbortController | null>(null);
+  const [identification, setIdentification] = useState<'pending' | 'failed'>();
   const [review, setReview] = useState<Review>();
   const [decision, setDecision] = useState(record?.decision);
   const [signed, setSigned] = useState<Signed>();
@@ -233,10 +234,16 @@ function AppointmentForm({ auth, cidNumber, shortName, record, actors, close, sa
     return () => controller.abort();
   }, [role, endpoint, auth]);
 
-  function selectRole(code: string) {
+  function cancelIdentification() {
     lookup.current?.abort();
-    setRoleCode(code);
+    lookup.current = null;
+    setIdentification(undefined);
     setError('');
+  }
+
+  function selectRole(code: string) {
+    cancelIdentification();
+    setRoleCode(code);
     setMembers((options?.roles.find(item => item.roleCode === code)?.assignments ?? []).filter(item => item.active)
       .map(item => ({ personCid: item.personCid, start: dateFromDay(item.termStart), end: dateFromDay(item.termEnd) })));
   }
@@ -246,6 +253,7 @@ function AppointmentForm({ auth, cidNumber, shortName, record, actors, close, sa
     const controller = new AbortController();
     lookup.current = controller;
     setScan(undefined);
+    setIdentification('pending');
     setError('');
     try {
       const person = await adminRequest<Person>(endpoint + '/person?' + new URLSearchParams({ wallet }),
@@ -258,8 +266,14 @@ function AppointmentForm({ auth, cidNumber, shortName, record, actors, close, sa
       setNames(current => ({ ...current, [person.personCid]: person }));
       setMembers(current => slot === 'add' ? [...current, row]
         : current.map((item, index) => index === slot && item.personCid !== person.personCid ? row : item));
+      setIdentification(undefined);
     } catch (failure) {
-      if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : '人员识别失败');
+      if (!controller.signal.aborted) {
+        setIdentification('failed');
+        setError(failure instanceof Error ? failure.message : '人员识别失败');
+      }
+    } finally {
+      if (lookup.current === controller) lookup.current = null;
     }
   }
 
@@ -310,6 +324,7 @@ function AppointmentForm({ auth, cidNumber, shortName, record, actors, close, sa
   }
 
   async function reviewDecision(signal: AbortSignal) {
+    if (lookup.current || identification) return;
     const draft = decision ?? { cidNumber, change: buildChange(), mode: selectedMode };
     const checked = await sign<Review>(draft, { phase: 'review' }, signal);
     signal.throwIfAborted();
@@ -349,8 +364,11 @@ function AppointmentForm({ auth, cidNumber, shortName, record, actors, close, sa
     <OperationModal open title={record ? '继续签署' : '发起任职'} onCancel={close} cancelText="关闭"
       okText={!review ? '审阅任免' : quorum ? '签名提交任职' : '扫码签署并保存'}
       onOk={() => void run(work)} confirmLoading={busy}
-      okButtonProps={{ disabled: !actorRole || (!review ? !record && !role : !quorum && !candidate) }}>
-      {error && <Alert type="error" message={error} />}
+      okButtonProps={{ disabled: !actorRole || (!review ? !!identification || (!record && !role) : !quorum && !candidate) }}>
+      {identification === 'pending' && <Alert type="info" message="正在识别人员"
+        action={<Button size="small" onClick={cancelIdentification}>取消本次识别</Button>} />}
+      {error && <Alert type="error" message={error} action={identification === 'failed'
+        ? <Button size="small" onClick={cancelIdentification}>取消本次识别</Button> : undefined} />}
       <Form layout="vertical">
         <Form.Item label="目标机构">
           <div style={{ border: '1px solid #d9d9d9', borderRadius: 6, padding: '6px 10px', overflowWrap: 'anywhere' }}>
@@ -375,32 +393,23 @@ function AppointmentForm({ auth, cidNumber, shortName, record, actors, close, sa
         {!record && !review && <>
           <Form.Item label="任职岗位"><Select aria-label="任职岗位" value={roleCode} loading={!options && !error}
             onChange={selectRole} options={options?.roles.map(item => ({ value: item.roleCode, label: item.roleName }))} /></Form.Item>
-          {role && <Form.Item label="任职人员">
-            <Space direction="vertical" style={{ width: '100%' }}>
-              {members.map((member, index) => {
-                const name = names[member.personCid];
-                const update = (patch: Partial<Term>) => setMembers(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
-                return <div key={member.personCid} style={{ border: '1px solid #d9d9d9', borderRadius: 6, padding: '4px 8px' }}>
-                  <Space wrap size={4}>
-                    <Button danger shape="circle" size="small" aria-label={'移除 ' + member.personCid} icon={<CloseOutlined />}
-                      onClick={() => {
-                        lookup.current?.abort();
-                        setMembers(rows => rows.filter((_, i) => i !== index));
-                      }} />
-                    <span>{name === undefined ? '读取姓名中' : name === null ? '姓名读取失败' : name.familyName + name.givenName || '无姓名'}</span>
-                    <span aria-hidden="true">｜</span><IdentityCidText value={member.personCid} />
-                    <span aria-hidden="true">｜</span>
-                    <Button type="text" size="small" icon={<ScanOutlined />} aria-label={'替换任职人员 ' + member.personCid} onClick={() => setScan(index)} />
-                  </Space>
-                  {role.termRequired && <Space wrap>
-                    <Input aria-label="任期开始" type="date" value={member.start} onChange={event => update({ start: event.target.value })} />
-                    <Input aria-label="任期结束" type="date" value={member.end} onChange={event => update({ end: event.target.value })} />
-                  </Space>}
-                </div>;
-              })}
-              <Button icon={<ScanOutlined />} disabled={members.length >= role.maxAssignments}
-                onClick={() => setScan('add')}>添加任职人员</Button>
-            </Space>
+          {role && <Form.Item>
+            <AppointmentPeople people={members.map(member => {
+              const person = names[member.personCid];
+              const name = person === undefined ? '读取姓名中' : person === null ? '姓名读取失败' : person.familyName + person.givenName || '无姓名';
+              return { personCid: member.personCid, name };
+            })} max={role.maxAssignments} disabled={identification === 'pending'} onPick={setScan} onRemove={index => {
+              if (lookup.current) return;
+              setMembers(rows => rows.filter((_, i) => i !== index));
+            }} details={index => {
+              if (!role.termRequired) return null;
+              const member = members[index];
+              const update = (patch: Partial<Term>) => setMembers(rows => rows.map((row, i) => i === index ? { ...row, ...patch } : row));
+              return <Space wrap>
+                <Input aria-label="任期开始" type="date" value={member.start} onChange={event => update({ start: event.target.value })} />
+                <Input aria-label="任期结束" type="date" value={member.end} onChange={event => update({ end: event.target.value })} />
+              </Space>;
+            }} />
           </Form.Item>}
         </>}
         {decision && review && <>
@@ -412,11 +421,7 @@ function AppointmentForm({ auth, cidNumber, shortName, record, actors, close, sa
         </>}
       </Form>
     </OperationModal>
-    {scan !== undefined && <ScanAccountModal open onClose={() => setScan(undefined)} onResolved={wallet => {
-      const slot = scan;
-      setScan(undefined);
-      void identify(wallet, slot);
-    }} />}
+    {scan !== undefined && <ScanAccountModal open onClose={() => setScan(undefined)} onResolved={wallet => void identify(wallet, scan)} />}
     {chainSignModal}
   </>;
 }

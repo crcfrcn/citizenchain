@@ -5,10 +5,10 @@ import assert from 'node:assert/strict';
 import {readFileSync,readdirSync,existsSync,statSync,realpathSync,mkdirSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {resolve,dirname,join,relative,isAbsolute,sep} from 'node:path';
-import {execFileSync} from 'node:child_process';
+import {execFileSync,spawnSync} from 'node:child_process';
 import {createRequire} from 'node:module';
 import {requireDesktopApplications,validateModuleArtifact} from '../../../scripts/build.mjs';
-import {moduleBuildVersion,compareModuleVersions,describeAction,moduleIds,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
+import {moduleBuildVersion,describeAction,moduleIds,moduleRelease,moduleVersionCommand,moduleVersionParts,moduleVersionStore,
  moduleVersionTransition,publishWasmRelease,runtimeUpgrade,verifyModuleReleaseReceipt,wasmReleaseDecision,wasmReplacementIdentity} from '../../../scripts/config.mjs';
 
 const root=resolve(import.meta.dirname,'../../..');
@@ -25,11 +25,16 @@ test('模块版本只随源码和原锁变化，重复构建和恢复相同源�
   const version=()=>moduleBuildVersion('registry',{root:checkout,verify:true});
   const first=version();assert.equal(version(),first);
   writeFileSync(join(checkout,'README.md'),'unrelated');commit();assert.equal(version(),first);
-  writeFileSync(source,'changed');assert.throws(version,/尚未提交/);commit();
-  const next=version();assert.ok(compareModuleVersions(next,first)>0);
-  writeFileSync(source,'first');commit();assert.equal(version(),first);
-  writeFileSync(join(checkout,'Cargo.lock'),'different');commit();
-  assert.ok(compareModuleVersions(version(),next)>0);
+  writeFileSync(source,'changed');
+  const next=version();assert.notEqual(next,first);assert.equal(version(),next);
+  commit();assert.equal(version(),next);
+  writeFileSync(source,'first');assert.equal(version(),first);
+  const added=join(checkout,'onstate/registry/new source.rs');
+  writeFileSync(added,'new');assert.notEqual(version(),first);
+  rmSync(added);assert.equal(version(),first);
+  rmSync(source);assert.notEqual(version(),first);
+  writeFileSync(source,'first');assert.equal(version(),first);
+  writeFileSync(join(checkout,'Cargo.lock'),'different');assert.notEqual(version(),first);
   assert.throws(()=>moduleVersionParts('1.0.100'));
  } finally {rmSync(checkout,{recursive:true,force:true});}
 });
@@ -37,19 +42,54 @@ test('模块版本只随源码和原锁变化，重复构建和恢复相同源�
 test('模块发布重试沿用源码版本，失败和并发不分配新号',()=>{
  const id='registry', source='a'.repeat(40), a='cloud-1-1', b='cloud-2-1', version='1.1.0';
  const advance=(state,owner,operation,more={})=>moduleVersionTransition(state,{id,owner,operation,source,version,...more});
- const first=advance(undefined,a,'reserve',{baselines:['1.0.99']});
+ const first=advance(undefined,a,'reserve');
  assert.equal(first.record.version,version);
  assert.throws(()=>advance(first.state,b,'reserve'),/已有候选/);
  const handoff=advance(first.state,a,'handoff');
  assert.throws(()=>advance(handoff.state,a,'release'),/须先核对/);
  const failure=advance(handoff.state,a,'release',{provenFailure:true});
- const retry=advance(failure.state,b,'reserve',{baselines:['1.0.99']});
+ const retry=advance(failure.state,b,'reserve');
  assert.equal(retry.record.version,version);
  const success=advance(advance(retry.state,b,'handoff').state,b,'confirm');
  assert.equal(success.committed,true);
  assert.equal(success.state.confirmed.length,1);
  assert.equal(advance(success.state,b,'confirm').state,success.state);
- assert.throws(()=>advance(success.state,a,'reserve',{baselines:[version]}),/已有正式发布/);
+});
+
+test('模块发布只交付后继提交和未正式发布的源码版本',()=>{
+ const workflow=readFileSync(join(root,'.github/workflows/modules.yml'),'utf8');
+ const block=/node --input-type=module <<'JS'\n([\s\S]*?)\n +JS\n/u.exec(workflow)?.[1];
+ assert.ok(block);
+ const check=block.replace("'./scripts/config.mjs'",JSON.stringify(import.meta.resolve('../../../scripts/config.mjs')));
+ const checkout=mkdtempSync(join(tmpdir(),'citizenchain-module-publish-'));
+ const git=(...args)=>execFileSync('git',args,{cwd:checkout,encoding:'utf8',stdio:'pipe'}).trim();
+ const commit=()=>{
+  git('-c','user.name=fixture','-c','user.email=fixture@example.org','commit','-qm','fixture','--allow-empty');
+  return git('rev-parse','HEAD');
+ };
+ try {
+  git('init','-q');
+  const base=commit(), previous=commit(), next=commit();
+  git('checkout','--detach',base);
+  writeFileSync(join(checkout,'fork.txt'),'fork');git('add','fork.txt');
+  const fork=commit();
+  const apply=(source,version='1.0.0')=>{
+   const tree='b'.repeat(40), ledger='c'.repeat(40), id='registry';
+   const state={id,confirmed:[{source:previous,version:'2.0.0'}],pending:{owner:'cloud-1234-1',source,version,phase:'reserved'}};
+   const replies={
+    ['/repos/crcfrcn/citizenchain/git/ref/heads/module-versions/'+id]:{object:{sha:ledger}},
+    ['/repos/crcfrcn/citizenchain/git/commits/'+ledger]:{tree:{sha:tree},message:'CitizenChain module versions v1\n'+JSON.stringify(state)},
+   };
+   const sourceCheck='const replies='+JSON.stringify(replies)+'; globalThis.fetch=async url=> { const response=replies[new URL(url).pathname]; if(!response) throw Error("Unexpected GitHub request"); return Response.json(response); };\n'+check;
+   return spawnSync(process.execPath,['--input-type=module','-e',sourceCheck],{cwd:checkout,encoding:'utf8',env:{...process.env,
+    GITHUB_REPOSITORY:'crcfrcn/citizenchain',GH_TOKEN:'fixture',MODULE_ID:id,MODULE_VERSION:version,GITHUB_SHA:source,GITHUB_RUN_ID:'1234',GITHUB_RUN_ATTEMPT:'1'}});
+  };
+  const accepted=apply(next);assert.equal(accepted.status,0,accepted.stderr);
+  for(const invalid of [base,previous,fork]){
+   const rejected=apply(invalid);assert.notEqual(rejected.status,0);assert.match(rejected.stderr,/更新的主线源码提交/u);
+  }
+  const duplicate=apply(next,'2.0.0');assert.notEqual(duplicate.status,0);assert.match(duplicate.stderr,/已有正式发布/u);
+ } finally {rmSync(checkout,{recursive:true,force:true});}
 });
 
 test('模块版本远程记录只能快进，同模块争用不影响其他模块',async()=>{

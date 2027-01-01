@@ -60,7 +60,7 @@ it.each([0, 1])('提案类型 %i 向所有人只读展示原投票状态', async
   expect(card(rejected).getByText('反对').classList.contains('vote-no-tag')).toBe(true);
   expect(card(failed).getByText(/投票状态未知/)).toBeTruthy();
   expect(card(unvoted).getByText('未投票')).toBeTruthy();
-  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['← 返回']);
+  expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['返回']);
   expect(localStorage.getItem(pendingKey)).toBe('原待确认记录');
 });
 
@@ -143,7 +143,7 @@ it.each(['transferDetail', 'safetyFundDetail', 'runtimeUpgradeDetail', 'resoluti
     expect(title.querySelector('.proposal-detail-number')!.textContent).toBeTruthy();
     expect(screen.getAllByText('测试机构全称')).toHaveLength(1);
     expect(screen.queryByRole('heading', { name: /详情$/ })).toBeNull();
-    const back = screen.getByRole('button', { name: '← 返回' });
+    const back = screen.getByRole('button', { name: '返回' });
     const toolbar = back.closest<HTMLElement>('.proposal-detail-toolbar')!;
     expect(within(toolbar).getByText('已通过').getAttribute('data-status')).toBe('1');
     expect(toolbar.querySelector('.proposal-detail-heading')).toBeNull();

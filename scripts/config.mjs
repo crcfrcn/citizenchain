@@ -92,7 +92,6 @@ export function moduleRelease(id) {
   return {id, group, title: stateNames[id] ?? title, manifest};
 }
 
-// 共用构建输入和模块自己的目录使用原 Git 历史，避免由安装和发布各自取号。
 const moduleRoot = new URL('../', import.meta.url);
 const moduleInputs = {
   shared: ['Cargo.toml', 'Cargo.lock', 'config.toml', 'rust-toolchain.toml', 'crates', 'runtime', 'chains',
@@ -105,21 +104,27 @@ const inputExclusions = [':(glob,exclude)**/*.md', ':(glob,exclude)**/tests/**']
 export function moduleBuildVersion(id, {verify = false, root = moduleRoot} = {}) {
   const {group} = moduleRelease(id);
   const paths = [...moduleInputs.shared, ...moduleInputs[group],
-    ...(id === group ? [] : [group + '/' + id]), ...inputExclusions];
-  const git = (...args) => execFileSync('git', args, {cwd: root, encoding: 'utf8'}).trim();
-  const same = (...revisions) => {
-    const {status, error} = spawnSync('git', ['diff', '--quiet', '--no-ext-diff', ...revisions, '--', ...paths], {cwd: root});
-    if (error || ![0, 1].includes(status)) throw Error('无法核对模块源码：' + id, {cause:error});
-    return status === 0;
-  };
-  if (git('rev-parse', '--is-shallow-repository') !== 'false') throw Error('模块取号需要完整 Git 历史');
-  const head = git('rev-parse', 'HEAD');
-  if (verify && (!same(head) || git('ls-files', '--others', '--exclude-standard', '--', ...paths))) {
-    throw Error('模块构建输入尚未提交：' + id);
+    ...(id === group ? [] : [group + '/' + id]),
+    ...(group === 'onapp' && id !== group ? ['assets/icons/' + (id === 'offbank' ? 'bank.svg' : id + '.png')] : []),
+    ...inputExclusions];
+  const git = (...args) => execFileSync('git', args, {cwd: root, encoding: 'utf8'});
+  if (verify && git('ls-files', '--unmerged', '-z', '--', ...paths)) {
+    throw Error('模块构建输入存在未解决的合并冲突：' + id);
   }
-  const history = git('log', '--first-parent', '--full-history', '--format=%H', head, '--', ...paths);
-  const first = history.split('\n').reverse().find(source => source && same(source, head)) ?? head;
-  const number = BigInt(git('rev-list', '--first-parent', '--count', first));
+  const hash = (input, flag) => {
+    const {status, error, stdout, stderr} = spawnSync('git', ['hash-object', flag], {cwd: root, input, encoding: 'utf8'});
+    if (error || status !== 0) throw Error('无法读取模块构建输入：' + id + (stderr?.trim() ? '，' + stderr.trim() : ''), {cause: error});
+    return stdout.trim();
+  };
+  const deleted = new Set(git('ls-files', '--deleted', '-z', '--', ...paths).split('\0'));
+  const files = [...new Set(git('ls-files', '--cached', '--others', '--exclude-standard', '-z', '--', ...paths).split('\0'))]
+    .filter(file => !deleted.has(file)).sort();
+  if (!files.includes('Cargo.lock')) throw Error('缺少模块构建锁文件：Cargo.lock');
+  // Git 的逐行路径输入使用引号和八进制转义，保留路径里的空白与特殊字符。
+  const names = files.map(file => '"' + file.replace(/[\x00-\x1f"\\]/gu, char => '\\' + char.charCodeAt(0).toString(8).padStart(3, '0')) + '"');
+  const blobs = hash(names.join('\n') + '\n', '--stdin-paths').split('\n');
+  const content = files.map((file, index) => [file, blobs[index]]);
+  const number = BigInt('0x' + hash(JSON.stringify(content), '--stdin').slice(0, 16));
   return [1n + number / 10000n, number / 100n % 100n, number % 100n].join('.');
 }
 
@@ -172,14 +177,6 @@ export function moduleVersionParts(version) {
   return version.split('.').map(BigInt);
 }
 
-export function compareModuleVersions(left, right) {
-  const a = moduleVersionParts(left), b = moduleVersionParts(right);
-  for (let i = 0; i < 3; i++) {
-    if (a[i] !== b[i]) return a[i] > b[i] ? 1 : -1;
-  }
-  return 0;
-}
-
 const moduleLedgerPrefix = 'CitizenChain module versions v1\n';
 const sourcePattern = /^[a-f0-9]{40}$/u;
 const cloudRunPattern = /^cloud-([1-9][0-9]*)-([1-9][0-9]*)$/u;
@@ -206,9 +203,6 @@ export function moduleVersionTransition(state, request) {
     if (pending) throw Error('同一模块已有候选版本，须先核对原任务');
     if (!sourcePattern.test(source ?? '')) throw Error('缺少模块发布源码提交');
     moduleVersionParts(request.version);
-    if ((request.baselines ?? []).some(version => compareModuleVersions(request.version, version) <= 0)) {
-      throw Error('模块源码版本已有正式发布或低于当前正式版本');
-    }
     pending = {owner, version: request.version, source, phase: 'reserved'};
     return {state: {...state, pending}, record: pending};
   }
@@ -315,24 +309,6 @@ export function moduleReleaseProof(release) {
   const lines = release.body?.split('\n').filter(line => line.startsWith('<!-- automation:') && line.endsWith(' -->')) ?? [];
   if (lines.length !== 1) return null;
   try { return JSON.parse(lines[0].slice('<!-- automation:'.length, -4)); } catch { return null; }
-}
-
-async function officialModuleVersions(api, id) {
-  const versions = [];
-  for (let page = 1; ; page++) {
-    const {status, value} = await api('/releases?per_page=100&page=' + page);
-    if (status !== 200 || !Array.isArray(value)) throw Error('无法核对已有模块正式版本');
-    for (const release of value) {
-      const proof = moduleReleaseProof(release);
-      if (!release.draft && !release.prerelease && proof?.module_id === id && proof.workflow === '.github/workflows/modules.yml'
-          && proof.repository === product.repository && proof.tag === release.tag_name
-          && release.tag_name === moduleRelease(id).title + '·全平台·v' + proof.version) {
-        moduleVersionParts(proof.version);
-        versions.push(proof.version);
-      }
-    }
-    if (value.length < 100) return versions;
-  }
 }
 
 // 核对 GitHub 发布记录、Tag 与本轮构建证明。
@@ -599,7 +575,6 @@ export async function moduleVersionCommand(request, token, fetcher = fetch) {
       }
     }
     request.version = moduleBuildVersion(id, {verify:true});
-    request.baselines = await officialModuleVersions(api, id);
   }
   const {record, committed} = await store.apply(request);
   return {record, committed};

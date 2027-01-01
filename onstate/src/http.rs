@@ -1975,7 +1975,7 @@ mod modules {
 
     use nodeon::modules::{
         model::{ModuleDescription, RouteDescription},
-        compare_package_versions, route_keys, valid_id, validate_description, Frontend, ModuleCatalog,
+        route_keys, valid_id, validate_description, validate_package_version, Frontend, ModuleCatalog,
         ModuleProcess, RemoteModule,
     };
     use sha2::{Digest, Sha256};
@@ -2003,22 +2003,7 @@ mod modules {
         description: ModuleDescription,
         executable: PathBuf,
         frontend: Frontend,
-        bundled_version: Option<String>,
         bundle_id: Option<Arc<str>>,
-    }
-
-    impl PreparedModule {
-        fn require_newer(&self, version: &str) -> Result<(), String> {
-            // A developer-run host may only have an activity directory.
-            if let Some(bundled) = &self.bundled_version {
-                if compare_package_versions(version, bundled)?.is_lt() {
-                    return Err(format!("独立包版本 {version} 不得低于整包内置版本 {bundled}"));
-                }
-            } else {
-                compare_package_versions(version, version)?;
-            }
-            Ok(())
-        }
     }
 
     #[derive(Debug)]
@@ -2157,9 +2142,6 @@ mod modules {
             let module = self.installed.get().and_then(|installed| installed.get(id))
                 .ok_or_else(|| format!("module {id} is not installed"))?;
             let _starting = module.start.lock().await;
-            let software_version = version.split_once('-').filter(|_| valid_package_version(version))
-                .ok_or("模块版本标识无效")?.0;
-            module.require_newer(software_version)?;
             let directory = public_packages(id)?;
             let bundle_id = module.bundle_id.as_deref().ok_or("缺少当前整包标识")?;
             let path = package_path(&directory, id, version)?;
@@ -2169,12 +2151,6 @@ mod modules {
                 .await.map_err(|e| e.to_string())??;
             validate_update(&module.description, &candidate.description)?;
             let previous = self.selected_package(id, module)?;
-            let active_order = previous.as_ref()
-                .map(|active| compare_package_versions(software_version, &active.description.version))
-                .transpose()?;
-            if active_order.is_some_and(|order| order.is_lt()) {
-                return Err("独立包不得低于当前模块版本".into());
-            }
             let running = self.catalog.remote(id);
             if let Some(remote) = &running {
                 stop_remote(remote).await?;
@@ -2203,7 +2179,7 @@ mod modules {
 
         fn selected_package(&self, id: &str, base: &PreparedModule) -> Result<Option<Arc<PreparedModule>>, String> {
             let cached = self.selected.lock().map_err(|_| "module selection lock poisoned")?.get(id).cloned();
-            if let Some(cached) = cached.filter(|candidate| base.require_newer(&candidate.description.version).is_ok()) {
+            if let Some(cached) = cached {
                 return Ok(Some(cached));
             }
             match configured_module(base) {
@@ -2338,7 +2314,7 @@ mod modules {
         }
         let frontend = verify_frontend(&directory, &description)?;
         Ok(PreparedModule {
-            start: tokio::sync::Mutex::new(()), description, executable, frontend, bundled_version: None, bundle_id: None,
+            start: tokio::sync::Mutex::new(()), description, executable, frontend, bundle_id: None,
         })
     }
 
@@ -2352,7 +2328,7 @@ mod modules {
     fn valid_package_version(version: &str) -> bool {
         let Some((number, serial)) = version.split_once('-') else { return false; };
         version.len() <= 80 && serial.len() == 32 && serial.bytes().all(|byte| byte.is_ascii_hexdigit())
-            && compare_package_versions(number, number).is_ok()
+            && validate_package_version(number).is_ok()
     }
 
     fn package_path(directory: &Path, id: &str, version: &str) -> Result<PathBuf, String> {
@@ -2418,10 +2394,6 @@ mod modules {
         let Some((owner, selection)) = version.trim().split_once(' ') else { return Ok(None); };
         if owner != bundle_id { return Ok(None); }
         let path = package_path(directory, &base.description.id, selection)?;
-        let software_version = selection.split_once('-').ok_or("模块版本标识无效")?.0;
-        if base.require_newer(software_version).is_err() {
-            return Ok(None);
-        }
         let module = prepare_package(&path, &base.description.id, selection)?;
         validate_update(&base.description, &module.description)?;
         Ok(Some(Arc::new(module)))
@@ -2475,7 +2447,7 @@ mod modules {
         }
         let mut versions = BTreeMap::new();
         for row in catalog.modules.into_iter().filter(|row| row.group == "onstate") {
-            compare_package_versions(&row.version, &row.version)?;
+            validate_package_version(&row.version)?;
             if !valid_id(&row.id) || versions.insert(row.id, row.version).is_some() {
                 return Err("整包模块版本目录的模块标识无效".into());
             }
@@ -2513,7 +2485,6 @@ mod modules {
             } else {
                 self.installed.or(self.bundled).and_then(prepare)?
             };
-            selected.bundled_version = self.bundled_version;
             selected.bundle_id = self.bundle_id;
             Some(selected)
         }

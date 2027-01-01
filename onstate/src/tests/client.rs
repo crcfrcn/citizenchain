@@ -687,7 +687,7 @@ macro_rules! host_http_tests {
         }
 
         #[test]
-        fn installed_selection_uses_the_current_bundle_and_version_floor() {
+        fn installed_selection_uses_the_current_bundle_and_verifies_the_package() {
             let root = std::env::temp_dir().canonicalize().unwrap()
                 .join(format!("onstate-selection-{}", uuid::Uuid::new_v4()));
             std::fs::create_dir(&root).unwrap();
@@ -698,19 +698,17 @@ macro_rules! host_http_tests {
                 start: tokio::sync::Mutex::new(()), description,
                 executable: root.join("bundled"),
                 frontend: Frontend { directory: root.clone(), script_hash: String::new(), stylesheet_hash: String::new() },
-                bundled_version: Some("1.10.0".into()), bundle_id: Some(bundle.as_str().into()),
+                bundle_id: Some(bundle.as_str().into()),
             };
             let newer = "1.10.1-1234567890abcdef1234567890abcdef";
             let equal = "1.10.0-abcdef1234567890abcdef1234567890";
             let older = "1.9.9-1234567890abcdef1234567890abcdef";
-            for stale in [newer.to_owned(), format!("{} {newer}", "b".repeat(32)), format!("{bundle} {older}")] {
+            for stale in [newer.to_owned(), format!("{} {newer}", "b".repeat(32))] {
                 std::fs::write(root.join("current"), &stale).unwrap();
                 assert!(configured_package(&base, &root).unwrap().is_none());
                 assert_eq!(std::fs::read_to_string(root.join("current")).unwrap(), stale);
             }
-            assert!(base.require_newer("1.9.9").is_err());
-            for (version, candidate) in [("1.10.0", equal), ("1.10.1", newer)] {
-                assert!(base.require_newer(version).is_ok());
+            for candidate in [older, equal, newer] {
                 std::fs::write(root.join("current"), format!("{bundle} {candidate}")).unwrap();
                 assert!(configured_package(&base, &root).is_err(), "candidate still needs a valid package");
             }

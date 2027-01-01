@@ -125,12 +125,23 @@
 }
 
 .institution-overview .institution-overview-heading,
+.institution-overview .institution-overview-navigation,
 .institution-overview .institution-overview-proposal-toolbar {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px 16px;
+}
+
+.institution-overview .institution-overview-navigation {
+  flex-wrap: nowrap;
+  margin-bottom: 16px;
+}
+
+.institution-pages .institution-overview-navigation .institution-back {
+  min-height: 36px;
+  margin: 0;
 }
 
 .institution-overview .institution-overview-heading h2 {
@@ -191,10 +202,8 @@
   border-color: var(--primary);
 }
 
-.institution-overview .institution-overview-role-button span {
+.institution-overview .institution-overview-role-button .institution-arrow {
   color: var(--institution-overview-secondary);
-  font-size: 18px;
-  line-height: 1;
 }
 
 .institution-overview .institution-overview-accounts {
@@ -447,13 +456,25 @@
   margin: 0 0 16px;
 }
 
-.institution-triangle {
-  flex: none;
+.institution-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
 
-.institution-triangle-left {
-  transform: rotate(180deg);
+.institution-arrow {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  flex: none;
+  background: currentColor;
+  mask-position: center;
+  mask-size: contain;
+  mask-repeat: no-repeat;
 }
+
+.institution-arrow[data-direction="left"] { mask-image: url('../../../assets/icons/left.svg'); }
+.institution-arrow[data-direction="right"] { mask-image: url('../../../assets/icons/right.svg'); }
 
 /* 三个储备机构任职页及清算行人员、设置页的返回按钮距底框内沿各 15px。 */
 .institution-pages .institution-return {
@@ -461,7 +482,6 @@
   top: -9px;
   left: -13px;
   direction: ltr;
-  gap: 6px;
   width: max-content;
   min-height: 32px;
   margin-bottom: 8px;
@@ -473,12 +493,13 @@
   left: -17px;
 }
 
-/* 页签居中，返回按钮独立定位。 */
+/* 返回在左，岗位页签在内容区右缘。窄窗内页签保持单行滚动。 */
 .institution-roster-toolbar {
   display: grid;
   direction: ltr;
-  grid-template-columns: minmax(64px, 1fr) minmax(0, max-content) minmax(64px, 1fr);
-  align-items: start;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
   margin-bottom: 8px;
 }
 
@@ -491,9 +512,11 @@
   top: -9px;
   display: flex;
   grid-column: 2;
-  flex-wrap: wrap;
-  justify-content: center;
-  min-height: 32px;
+  justify-self: end;
+  max-width: 100%;
+  height: 36px;
+  overflow-x: auto;
+  overflow-y: hidden;
   gap: 4px;
   padding: 3px 6px;
   border: 1px solid var(--border);
@@ -502,6 +525,8 @@
 }
 
 .institution-roster-tabs button {
+  flex: none;
+  white-space: nowrap;
   padding: 4px 10px;
   border: 0;
   border-radius: 5px;
@@ -517,7 +542,7 @@
   color: var(--text-primary);
 }
 
-.institution-pages .institution-overview:has(> .back-button) {
+.institution-pages .institution-overview:has(> .institution-overview-navigation) {
   margin-top: 0;
 }
 

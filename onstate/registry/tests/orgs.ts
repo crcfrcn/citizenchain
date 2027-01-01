@@ -873,7 +873,9 @@ describe('注册局机构浏览与读取失败', () => {
           roles: empty ? [] : [{
             roleCode: 'LR', roleName: '法定代表人岗位', termRequired: true, seats: 1, active: true,
             assignments: [{ personCid, termStart: 20500, termEnd: 20865, active: true, effective: true, sourceLabel: '初始登记' }],
-          }],
+          }, ...(institution === company ? Array.from({ length: 10 }, (_, index) => ({
+            roleCode: 'FIXTURE_' + (index + 1), roleName: '分页测试岗位 ' + (index + 1), seats: 1, active: true, assignments: [],
+          })) : [])],
           accounts: empty ? [] : [{
             cidNumber: institution.cidNumber, accountName: '主账户', accountId: regAccount(9),
             accountKind: 'main', balanceFen: '1200', canClose: false, canDelete: false, chainStatus: 'ACTIVE_ON_CHAIN',
@@ -941,6 +943,16 @@ describe('注册局机构浏览与读取失败', () => {
       expect(c.document.body.textContent).toContain(company.fullName);
       expect([...c.document.querySelectorAll('button')].some(item => item.textContent?.trim() === '法定代表人')).toBe(false);
       expect(c.document.body.textContent).toContain('张代表');
+      await tab('岗位管理');
+      const prev = c.document.querySelector<HTMLButtonElement>('.ant-pagination-prev button')!;
+      const next = c.document.querySelector<HTMLButtonElement>('.ant-pagination-next button')!;
+      expect(prev.disabled).toBe(true);
+      expect(prev.querySelector('img[alt=""]')?.getAttribute('src')).toMatch(/left\.svg|^data:image\/svg\+xml/);
+      expect(next.querySelector('img[alt=""]')?.getAttribute('src')).toMatch(/right\.svg|^data:image\/svg\+xml/);
+      await c.act(() => next.click());
+      expect(c.document.body.textContent).toContain('分页测试岗位 10');
+      await c.act(() => prev.click());
+      expect(c.document.body.textContent).toContain('法定代表人岗位');
 
       await render(c.React.createElement(GovDetailPage, {
         auth: c.auth, cidNumber: government.cidNumber, chainOnly: true, canWrite: false,
@@ -1041,6 +1053,104 @@ describe('注册局机构浏览与读取失败', () => {
     }
   });
 
+  browserTest('机构列表直接显示表头和已有记录，目录就绪后在原页补齐', async () => {
+    const c = await browser();
+    const { GovListTable, EducationListTable, CorporationPage } = await import('../frontend/orgs');
+    const props = { auth: c.auth, provinceName: '贵州省', cityName: '贵阳市' };
+    const views = [
+      c.React.createElement(GovListTable, props),
+      c.React.createElement(EducationListTable, props),
+      c.React.createElement(CorporationPage, { ...props, canWrite: true, onSelectInstitution: vi.fn() }),
+      c.React.createElement(c.RegistryView, { auth: c.auth, mode: 'city-registry' }),
+    ];
+    const row = (cidNumber: string, fullName: string) => ({
+      cidNumber, fullName, institutionCode: 'CREG', provinceName: '贵州省', cityName: '贵阳市',
+    });
+    const response = (ready: boolean) => new Response(JSON.stringify({ code: 0, data: {
+      items: [row(regCid, '合成本局已有机构'), ...(ready ? [row('synced-cid', '合成同步完成机构')] : [])],
+      page_size: 20, has_more: false, chain_unavailable: !ready,
+    } }));
+    const fetcher = c.mockFetch();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      for (const view of views) {
+        let finish!: (value: Response) => void;
+        const first = new Promise<Response>(resolve => { finish = resolve; });
+        fetcher.mockReset().mockImplementationOnce(() => first).mockImplementation(async () => response(true));
+        await c.act(() => c.root.render(view));
+        const table = c.document.querySelector('.onstate-directory-table');
+        expect(table?.querySelector('thead')?.textContent).toContain('机构全称');
+        expect(table?.textContent).not.toContain('暂无数据');
+        expect(c.document.querySelector('.ant-spin-spinning')).toBeNull();
+        await c.act(() => finish(response(false)));
+        expect(table?.textContent).toContain('合成本局已有机构');
+        expect(table?.textContent).not.toContain('合成同步完成机构');
+        expect(c.document.body.textContent).not.toContain('全国链上目录暂不可用');
+        await c.act(() => vi.advanceTimersByTimeAsync(2_000));
+        expect(c.document.querySelector('.onstate-directory-table')).toBe(table);
+        expect(table?.textContent).toContain('合成本局已有机构');
+        expect(table?.textContent).toContain('合成同步完成机构');
+        expect(c.document.querySelector('.ant-spin-spinning')).toBeNull();
+        expect(fetcher.mock.calls.map(([path]) => path)).toEqual([fetcher.mock.calls[0][0], fetcher.mock.calls[0][0]]);
+        await c.act(() => c.root.render(null));
+        await c.act(() => vi.advanceTimersByTimeAsync(30_000));
+        expect(fetcher).toHaveBeenCalledTimes(2);
+      }
+    } finally {
+      await c.dispose();
+      vi.useRealTimers();
+    }
+  });
+
+  browserTest('后台刷新沿用搜索、辖区和第二页游标，读取失败保留已有记录', async () => {
+    const c = await browser();
+    const { CorporationPage } = await import('../frontend/orgs');
+    const urls: URL[] = [];
+    let fail = false;
+    const fetcher = c.mockFetch().mockImplementation(async input => {
+      const url = new URL(String(input), c.document.location.origin);
+      urls.push(url);
+      if (fail) return new Response('unavailable', { status: 503 });
+      const pageTwo = url.searchParams.has('cursor');
+      return new Response(JSON.stringify({ code: 0, data: {
+        items: [{ cidNumber: regCid, institutionCode: 'SFGF', fullName: pageTwo ? '第二页股份公司' : '第一页股份公司' }],
+        page_size: 20, has_more: !pageTwo, next_cursor: pageTwo ? null : 'corporation-page-2',
+      } }));
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      await c.act(() => c.root.render(c.React.createElement(CorporationPage, {
+        auth: c.auth, provinceName: '贵州省', cityName: '绥阳市', canWrite: true, onSelectInstitution: vi.fn(),
+      })));
+      const input = c.document.querySelector<HTMLInputElement>('input[placeholder="请输入机构名称或身份CID号查询"]')!;
+      await c.act(() => {
+        Object.getOwnPropertyDescriptor(Object.getPrototypeOf(input), 'value')!.set!.call(input, '合成股份');
+        input.dispatchEvent(new c.window.Event('input', { bubbles: true }));
+      });
+      await c.act(() => input.closest('.ant-input-search')!.querySelector<HTMLButtonElement>('.ant-input-search-button')!.click());
+      const next = [...c.document.querySelectorAll('button')].find(button => button.textContent?.trim() === '下一页')!;
+      await c.act(() => next.click());
+      expect(c.document.body.textContent).toContain('第二页股份公司');
+      const current = urls.at(-1)!;
+      expect(Object.fromEntries(current.searchParams)).toMatchObject({
+        q: '合成股份', provinceName: '贵州省', cityName: '绥阳市', cursor: 'corporation-page-2', privateType: 'CORPORATION',
+      });
+      fail = true;
+      await c.act(() => vi.advanceTimersByTimeAsync(30_000));
+      expect(urls.at(-1)?.toString()).toBe(current.toString());
+      expect(c.document.body.textContent).toContain('第二页股份公司');
+      expect(c.document.body.textContent).toContain('第2页');
+      expect(c.document.querySelector('.ant-spin-spinning')).toBeNull();
+      await c.act(() => c.root.render(null));
+      const count = fetcher.mock.calls.length;
+      await c.act(() => vi.advanceTimersByTimeAsync(60_000));
+      expect(fetcher).toHaveBeenCalledTimes(count);
+    } finally {
+      await c.dispose();
+      vi.useRealTimers();
+    }
+  });
+
   browserTest('目录失败明确重试，按游标分页，准确CID进入详情，不读人员名单', async () => {
     const c = await browser(); let failed = true;
     const requests: string[] = [];
@@ -1056,6 +1166,12 @@ describe('注册局机构浏览与读取失败', () => {
       expect(c.document.body.textContent).toContain('市注册局读取失败'); expect(c.document.body.textContent).not.toContain('暂无数据');
       failed = false; await c.click('重试'); expect(c.document.body.textContent).toContain('第一注册局');
       await c.click('下一页'); expect(c.document.body.textContent).toContain('第二注册局');
+      const pager = c.document.querySelector('[data-directory-pager]')!;
+      for (const label of ['首页', '上一页']) {
+        const back = [...pager.querySelectorAll('button')].find(button => button.textContent?.trim() === label);
+        expect(back?.querySelector('img[alt=""]')?.getAttribute('src')).toMatch(/left\.svg|^data:image\/svg\+xml/);
+        expect(back?.disabled).toBe(false);
+      }
       expect(([...c.document.querySelectorAll('button')].find(button => button.textContent?.replace(/\s/g, '') === '下一页') as HTMLButtonElement).disabled).toBe(true);
       await c.act(async () => (c.document.querySelector('tbody tr[data-row-key]') as HTMLElement).click()); await c.flush();
       expect(c.document.querySelector('[data-cid]')?.getAttribute('data-cid')).toBe('second-registry');
@@ -1314,6 +1430,7 @@ describe('注册局机构浏览与读取失败', () => {
     const expectedStateHash = '0x' + '12'.repeat(32);
     const approvals: Array<{ roleCode: string; personCid: string; currentWallet: boolean }> = [];
     let entry: { id: string; decision: unknown; approvals: typeof approvals; txHash?: string; blockNumber?: number } | undefined;
+    let finishIdentification: ((success: boolean) => void) | undefined;
     const fetcher = c.mockFetch().mockImplementation(async (input, init) => {
       const url = new URL(String(input), c.document.location.origin);
       expect(url.pathname.startsWith(base)).toBe(true);
@@ -1322,14 +1439,18 @@ describe('注册局机构浏览与读取失败', () => {
         items: entry ? [entry] : [], hasMore: !entry && url.searchParams.get('page') === '0', actorRoles: [commissioner],
       };
       else if (url.pathname === base + '/options') data = { own: false, actorRoles: [commissioner], roles: [
-        { ...registrationState().roles[1], roleCode: administrator, roleName: '系统管理员', assignments: registrationState().roles[1].assignments.slice(0, 1) },
+        { ...registrationState().roles[1], roleCode: administrator, roleName: '系统管理员', seats: 1, maxAssignments: 1,
+          assignments: registrationState().roles[1].assignments.slice(0, 1) },
       ] };
       else if (url.pathname === base + '/person') {
         const wallet = url.searchParams.get('wallet');
-        if (wallet) expect(wallet).toBe(regAccount(2));
-        else expect(url.searchParams.get('personCid')).toBe(regPerson(1));
+        if (wallet) {
+          expect(wallet).toBe(regAccount(2));
+          const success = await new Promise<boolean>(resolve => { finishIdentification = resolve; });
+          if (!success) return new Response(JSON.stringify({ code: 1, message: '钱包没有有效的人员 CID 绑定' }), { status: 400 });
+        } else expect(url.searchParams.get('personCid')).toBe(regPerson(1));
         data = wallet
-          ? { personCid: regPerson(2), familyName: '扫码', givenName: '姓名' }
+          ? { personCid: regPerson(2), familyName: '扫码', givenName: '示例人员姓名' }
           : { personCid: regPerson(1), familyName: '', givenName: '' };
       }
       else if (url.pathname === base + '/sign') {
@@ -1394,11 +1515,60 @@ describe('注册局机构浏览与读取失败', () => {
       expect(c.document.body.textContent).toContain('测试注册局｜' + cid);
       await select('任职岗位', '系统管理员');
       await c.wait(() => expect(c.document.body.textContent).toContain('无姓名'));
-      const remove = c.document.querySelector<HTMLButtonElement>('[aria-label="移除 ' + regPerson(1) + '"]')!;
+      const list = c.document.querySelector<HTMLElement>('[role="group"][aria-label="任职人员"]')!;
+      const heading = list.previousElementSibling as HTMLElement;
+      const add = heading.querySelector<HTMLButtonElement>('button')!;
+      expect(heading.firstElementChild?.textContent).toBe('任职人员');
+      expect(heading.style.justifyContent).toBe('space-between');
+      expect(add.textContent).toBe('添加人员');
+      expect(add.style.height).toBe('28px');
+      expect(add.style.paddingInline).toBe('8px');
+      expect(add.style.gap).toBe('4px');
+      expect(list.textContent).not.toContain('移除此任职');
+      expect(c.document.body.textContent).not.toContain('添加任职人员');
+      const checkPerson = (personCid: string, name: string) => {
+        const remove = list.querySelector<HTMLButtonElement>('[aria-label="移除 ' + personCid + '"]')!;
+        const icon = remove.querySelector('svg')!;
+        expect([icon.getAttribute('width'), icon.getAttribute('height'), icon.getAttribute('stroke-width')]).toEqual(['13', '13', '1']);
+        expect(Array.from(icon.querySelectorAll('path'), path => path.getAttribute('d'))).toEqual(['M3 6.5h7', 'M3 6.5h7']);
+        const row = remove.parentElement!.parentElement!;
+        const [nameCell, cidCell, scanCell] = Array.from(row.children) as HTMLElement[];
+        expect(nameCell.textContent).toBe(name + '｜');
+        expect(cidCell.style.textAlign).toBe('center');
+        expect(cidCell.querySelector('[data-identity-cid]')?.textContent).toBe(personCid);
+        expect(scanCell.style.justifySelf).toBe('end');
+        expect(scanCell.firstElementChild?.textContent).toBe('｜');
+        expect(scanCell.querySelector('button')?.getAttribute('aria-label')).toBe('替换任职人员 ' + personCid);
+        return remove;
+      };
+      const remove = checkPerson(regPerson(1), '无姓名');
+      expect(add.disabled).toBe(true);
       await c.act(() => remove.click());
-      await c.click('添加任职人员');
-      await c.click('模拟账户扫码');
-      await c.wait(() => expect(c.document.body.textContent).toContain('扫码姓名｜' + regPerson(2)));
+      expect(add.disabled).toBe(false);
+      const reviewButton = [...c.document.querySelectorAll('button')].find(button => button.textContent === '审阅任免')!;
+      const startIdentification = async () => {
+        finishIdentification = undefined;
+        await c.click('添加人员');
+        await c.click('模拟账户扫码');
+        await c.wait(() => expect(finishIdentification).toBeDefined());
+        expect(reviewButton.disabled).toBe(true);
+        return finishIdentification!;
+      };
+      const cancelled = await startIdentification();
+      await c.click('取消本次识别');
+      await c.act(() => cancelled(true));
+      expect(list.querySelector('[data-identity-cid]')).toBeNull();
+      const rejected = await startIdentification();
+      await c.act(() => rejected(false));
+      await c.wait(() => expect(c.document.body.textContent).toContain('钱包没有有效的人员 CID 绑定'));
+      expect(reviewButton.disabled).toBe(true);
+      const succeed = await startIdentification();
+      await c.act(() => reviewButton.click());
+      expect(fetcher.mock.calls.every(([, init]) => init?.method !== 'POST')).toBe(true);
+      await c.act(() => succeed(true));
+      await c.wait(() => checkPerson(regPerson(2), '扫码示例人员姓名'));
+      expect(add.disabled).toBe(true);
+      expect(reviewButton.disabled).toBe(false);
       expect(signChain).not.toHaveBeenCalled();
       await c.click('审阅任免');
       await select('签署岗位和人员', '联邦注册局专员');

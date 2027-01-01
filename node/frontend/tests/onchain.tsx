@@ -896,6 +896,9 @@ it('历史记录按可用高度分页，翻页不查链，刷新回首页且底�
   await screen.findByText('+1.00 元');expect(screen.getByText('第1页 / 全部5页')).toBeTruthy();
   const region=screen.getByRole('region',{name:'交易记录'}),rows=()=>region.querySelectorAll('tbody tr');expect(rows()).toHaveLength(5);
   const reads=mocks.invoke.mock.calls.filter(([c])=>c==='get_transaction_history').length;
+  for(const [name,direction] of [['首页','left'],['上一页','left'],['下一页','right']]){
+   expect(screen.getByRole('button',{name}).querySelector('.institution-arrow')?.getAttribute('data-direction')).toBe(direction);
+  }
   fireEvent.click(screen.getByRole('button',{name:'下一页'}));expect(screen.getByText('+6.00 元')).toBeTruthy();expect(screen.queryByText('+1.00 元')).toBeNull();
   fireEvent.click(screen.getByRole('button',{name:'下一页'}));expect(screen.getByText('+11.00 元')).toBeTruthy();
   fireEvent.click(screen.getByRole('button',{name:'上一页'}));expect(screen.getByText('+6.00 元')).toBeTruthy();

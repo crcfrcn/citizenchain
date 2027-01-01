@@ -13,7 +13,7 @@ import { passkeySubmitHeaders, type AdminAuth } from '../../../node/frontend/on/
 import { decodeCc58, encodeCc58 } from '../../../node/frontend/on/codes';
 import { useChainSign, SigningQr, WalletAddressInput } from '../../../node/frontend/on/signing';
 import { DirectoryCard, DirectoryPager, DirectorySearch, directoryListStyle, useDirectoryCursor, useDirectorySize, directoryStyles, workspaceLayout } from './cards';
-import { AmountInput, OperationAction, OperationModal, RoleSelect, roleOption, WorkbenchLayout } from '../../../node/frontend/on/controls';
+import { AmountInput, BackArrow, OperationAction, OperationModal, RoleSelect, roleOption, WorkbenchLayout } from '../../../node/frontend/on/controls';
 import { TuyuWorkManagement, type TuyuWorkLabels } from './tuyuwork';
 
 declare const __ONAPP_PRIVATE__: boolean;
@@ -145,7 +145,7 @@ function Screen() {
       : <a href="/login?next=tuyuwork">登录机构主机</a>)}
     {boot && signingUp && <>
       <header className="registration-header">
-        <a href={login()}>← 返回登录</a>
+        <a href={login()}><BackArrow /> 返回登录</a>
         <h1 id="registration-title">自主注册机构</h1>
         <span>私权机构</span>
       </header>

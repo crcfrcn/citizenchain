@@ -126,8 +126,11 @@ export function ScanAccountModal(props: {
   open: boolean;
   onClose: () => void;
   onResolved: (accountId: string) => void;
+  manual?: { label: string; placeholder?: string; onResolved: (value: string) => void };
 }) {
   const [error, setError] = useState<string | null>(null);
+  const [manualValue, setManualValue] = useState('');
+  const resolved = useRef(false);
   const [scanAttempt, setScanAttempt] = useState(0);
   const [progress,setProgress]=useState(0);
   const assembler=useRef<ReturnType<typeof createQrAssembler>|null>(null);
@@ -139,10 +142,19 @@ export function ScanAccountModal(props: {
 
 
   useEffect(() => {
+    resolved.current = false;
     if (!props.open) {
       setError(null);
+      setManualValue('');
     }
   }, [props.open]);
+
+  const acceptManual = () => {
+    const value = manualValue.trim();
+    if (!props.manual || !value || resolved.current) return;
+    resolved.current = true;
+    props.manual.onResolved(value);
+  };
 
   const handleRawValue = async (raw: string):Promise<void|false> => {
     try {
@@ -155,7 +167,10 @@ export function ScanAccountModal(props: {
         return;
       }
       const accountId = (env.body as AccountIdCodeBody).account_id;
-      props.onResolved(accountId);
+      if (!resolved.current) {
+        resolved.current = true;
+        props.onResolved(accountId);
+      }
     } catch (e) {
       if (e instanceof QrParseError) {
         setError(e.message);
@@ -176,7 +191,13 @@ export function ScanAccountModal(props: {
       destroyOnHidden
       width={420}
       zIndex={CID_MODAL_Z_INDEX.accountScan}
+      onOk={props.manual ? acceptManual : undefined}
+      okText="识别"
+      okButtonProps={props.manual ? { disabled: !manualValue.trim() } : undefined}
     >
+      {props.manual && <Input aria-label={props.manual.label} placeholder={props.manual.placeholder}
+        value={manualValue} onChange={event => setManualValue(event.target.value)} onPressEnter={acceptManual}
+        style={{ marginBottom: 12 }} />}
       <div
         style={{
           width: '100%',

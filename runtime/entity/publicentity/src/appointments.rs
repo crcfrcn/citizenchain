@@ -334,6 +334,36 @@ enum Procedure {
     },
 }
 
+enum OfficeAppointer {
+    Institution(Authority),
+    House(Legislature),
+}
+
+fn office_appointer(
+    rule: Procedure,
+    action: GovernmentOfficeAction,
+    state: &OfficeCase,
+    matches_pending: bool,
+) -> Option<OfficeAppointer> {
+    if state.vote.is_some() {
+        return None;
+    }
+    let authority = match (rule, action) {
+        (Procedure::Direct(authority), GovernmentOfficeAction::Apply) => authority,
+        (Procedure::Nomination { nominator, .. }, GovernmentOfficeAction::Nominate) => nominator,
+        (Procedure::Nomination { appoints, .. }, GovernmentOfficeAction::Apply)
+            if matches_pending => appoints,
+        (Procedure::Legislature { authority, .. }, GovernmentOfficeAction::Nominate)
+            if state.regular_rejections < 3 => authority,
+        (Procedure::Legislature { body, .. }, GovernmentOfficeAction::Nominate)
+            if state.major_rejections < 3 => return Some(OfficeAppointer::House(body)),
+        (Procedure::Legislature { authority, .. }, GovernmentOfficeAction::Apply)
+            if state.regular_rejections == 3 && state.major_rejections == 3 => authority,
+        _ => return None,
+    };
+    Some(OfficeAppointer::Institution(authority))
+}
+
 const NATIONAL_MINISTRIES: &[&[u8; 4]] = &[
     b"MFA\0", b"MDF\0", b"MHS\0", b"MCW\0", b"MHU\0", b"MAG\0", b"MCM\0", b"MFT\0", b"MEN\0",
     b"MTR\0",
@@ -570,55 +600,63 @@ impl<T: Config> Pallet<T> {
         change: &GovernmentOfficeChange,
         action: GovernmentOfficeAction,
     ) -> Option<Vec<ConfigurationSigner>> {
+        let (province, rule) = Self::office_rule(cid, &change.role)?;
+        let role = RoleCodeOf::try_from(change.role.clone()).ok()?;
+        Self::validate_office_change(cid, province, &role, change, rule, false).ok()?;
+        let state = GovernmentOfficeCases::<T>::get(cid, &role).unwrap_or_default();
+        if (state.pending.is_some() || state.regular_rejections != 0 || state.major_rejections != 0)
+            && state.previous != change.previous
+        {
+            return None;
+        }
+        let appointer = office_appointer(rule, action, &state, state.pending.as_ref() == Some(change))?;
+        Self::office_appointer_signers(who, cid, actor, actor_role, province, appointer)
+    }
+
+    /// 人员查询仅核对当前阶段的任免机关和在任身份。
+    pub fn government_office_can_lookup(
+        who: &T::AccountId,
+        cid: &CidNumberOf<T>,
+        actor: &CidNumberOf<T>,
+        actor_role: &RoleCodeOf,
+        role: &RoleCodeOf,
+        action: GovernmentOfficeAction,
+    ) -> bool {
+        let Some((province, rule)) = Self::office_rule(cid, role.as_slice()) else { return false };
+        let state = GovernmentOfficeCases::<T>::get(cid, role).unwrap_or_default();
+        // 提名已有待执行人员时，执行入口使用原人选，不开放新的人员查询。
+        office_appointer(rule, action, &state, false).is_some_and(|appointer|
+            Self::office_appointer_signers(who, cid, actor, actor_role, province, appointer).is_some())
+    }
+
+    fn office_rule(cid: &CidNumberOf<T>, role: &[u8]) -> Option<([u8; 2], Procedure)> {
         let code = Institutions::<T>::get(cid)?.institution_code;
         if !Self::government_office_target(cid, code) {
             return None;
         }
         let province = cid_scope_codes(cid).ok()?.0;
-        let rule = procedure(code, &change.role, province)?;
-        let role = RoleCodeOf::try_from(change.role.clone()).ok()?;
-        Self::validate_office_change(cid, province, &role, change, rule, false).ok()?;
-        let state = GovernmentOfficeCases::<T>::get(cid, &role).unwrap_or_default();
-        if state.vote.is_some()
-            || ((state.pending.is_some()
-                || state.regular_rejections != 0
-                || state.major_rejections != 0)
-                && state.previous != change.previous)
-        {
-            return None;
-        }
-        let authority = match (rule, action) {
-            (Procedure::Direct(authority), GovernmentOfficeAction::Apply) => authority,
-            (Procedure::Nomination { nominator, .. }, GovernmentOfficeAction::Nominate) => {
-                nominator
-            }
-            (Procedure::Nomination { appoints, .. }, GovernmentOfficeAction::Apply)
-                if state.pending.as_ref() == Some(change) =>
-            {
-                appoints
-            }
-            (Procedure::Legislature { authority, .. }, GovernmentOfficeAction::Nominate)
-                if state.regular_rejections < 3 =>
-            {
-                authority
-            }
-            (Procedure::Legislature { body, .. }, GovernmentOfficeAction::Nominate)
-                if state.major_rejections < 3 =>
-            {
+        Some((province, procedure(code, role, province)?))
+    }
+
+    fn office_appointer_signers(
+        who: &T::AccountId,
+        cid: &CidNumberOf<T>,
+        actor: &CidNumberOf<T>,
+        actor_role: &RoleCodeOf,
+        province: [u8; 2],
+        appointer: OfficeAppointer,
+    ) -> Option<Vec<ConfigurationSigner>> {
+        match appointer {
+            OfficeAppointer::Institution(authority) =>
+                Self::office_authority_signers(who, cid, actor, actor_role, province, authority),
+            OfficeAppointer::House(body) => {
                 let house = T::GovernmentAppointments::house(body)?;
-                return (actor.as_slice() == house
+                (actor.as_slice() == house
                     && actor_role.as_slice() == ROLE_CODE_REPRESENTATIVE
                     && Self::is_active_assignment(actor, who, actor_role))
-                .then(Vec::new);
+                .then(Vec::new)
             }
-            (Procedure::Legislature { authority, .. }, GovernmentOfficeAction::Apply)
-                if state.regular_rejections == 3 && state.major_rejections == 3 =>
-            {
-                authority
-            }
-            _ => return None,
-        };
-        Self::office_authority_signers(who, cid, actor, actor_role, province, authority)
+        }
     }
 
     fn office_authority_signers(

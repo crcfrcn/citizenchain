@@ -865,6 +865,13 @@ mod appointments {
             assert!(PublicEntity::presidential_configuration_review(&wallet, &bureau, &prs, &lr).is_some());
             assert!(PublicEntity::appointment_signers(&wallet, &minister, &prs, &lr, &office(b"SECRETARY")).is_none());
             assert!(PublicEntity::appointment_signers(&wallet, &bureau, &prs, &lr, &office(b"ACCOUNT_ADMINISTRATOR")).is_none());
+            let director = publicentity::RoleCodeOf::try_from(entitybase::roles::ROLE_CODE_BUREAU_DIRECTOR.to_vec()).unwrap();
+            let secretary = publicentity::RoleCodeOf::try_from(b"SECRETARY".to_vec()).unwrap();
+            assert!(PublicEntity::government_office_can_lookup(&wallet, &bureau, &prs, &lr, &director, GovernmentOfficeAction::Apply));
+            assert!(!PublicEntity::government_office_can_lookup(&wallet, &bureau, &frg, &lr, &director, GovernmentOfficeAction::Apply));
+            assert!(!PublicEntity::government_office_can_lookup(&wallet, &bureau, &prs, &secretary, &director, GovernmentOfficeAction::Apply));
+            assert!(!PublicEntity::government_office_can_lookup(&wallet, &bureau, &prs, &lr, &director, GovernmentOfficeAction::Nominate));
+            assert!(!PublicEntity::government_office_can_lookup(&wallet, &minister, &prs, &lr, &secretary, GovernmentOfficeAction::Apply));
             let office_change = office(entitybase::roles::ROLE_CODE_BUREAU_DIRECTOR);
             let signers = PublicEntity::appointment_signers(&wallet, &bureau, &prs, &lr, &office_change).unwrap();
             let expected = appointment_review_hash(

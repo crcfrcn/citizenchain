@@ -10,6 +10,7 @@ import { formatBalance } from '../client/format';
 import { IdentityCidText } from '../client/cid';
 import { rolesApi } from '../institution/roles';
 import type { InstitutionRolesState } from '../institution/assignments';
+import {InstitutionBackButton} from '../institution/assignments.tsx';
 import { MultisigTransferProposalDetailSection } from "./transfer-detail";
 import { isAnnouncementExpired, type ProposalFullInfo } from "./types";
 import { useDesktopReads } from "../institution/council";
@@ -97,7 +98,7 @@ export function ProposalDetailPage({ proposalId, cidNumber: externalCidNumber, o
   if (expired || (error && !info)) {
     return (
       <div className="governance-section">
-        <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
+        <InstitutionBackButton inset={false} onBack={onBack}/>
         <WindowNotice>{t(expired ? "提案公告期已结束" : error ?? '')}</WindowNotice>
       </div>
     );
@@ -124,7 +125,7 @@ export function ProposalDetailPage({ proposalId, cidNumber: externalCidNumber, o
   return (
     <div className="governance-section proposal-detail-page">
       <header className="proposal-detail-toolbar">
-        <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
+        <InstitutionBackButton inset={false} onBack={onBack}/>
         <span className="proposal-detail-status" data-status={meta.status}>
           {t(statusLabel(meta.status))}
         </span>

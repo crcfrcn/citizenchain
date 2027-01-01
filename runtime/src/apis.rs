@@ -65,7 +65,7 @@ sp_api::decl_runtime_apis! {
             role: offbank::ActorRoleCode, signer: AccountId) -> Option<AccountId>;
     }
 
-    #[api_version(6)]
+    #[api_version(7)]
     pub trait InstitutionApi {
         /// 按当前区块查询已登记机构的固定系统管理员岗位。 / Query the fixed system administrator role for a registered institution at this block.
         fn system_administrator(cid: Vec<u8>) -> Option<entitybase::InstitutionRole<Vec<u8>, Vec<u8>, Vec<u8>>>;
@@ -87,6 +87,11 @@ sp_api::decl_runtime_apis! {
         /// 已登记机构的固定岗位，以及岗位当前最少和最多任职人数。
         fn fixed_role_catalog(cid: Vec<u8>) -> Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>>;
         fn government_office_status(cid: Vec<u8>) -> Vec<entitybase::institution_governance::GovernmentOfficeStatus>;
+        /// 按目标职务及程序阶段核对人员查询的任免机关。
+        fn government_office_can_lookup(
+            cid: Vec<u8>, actor: Vec<u8>, actor_role: Vec<u8>, who: crate::AccountId,
+            role: Vec<u8>, action: entitybase::institution_governance::GovernmentOfficeAction,
+        ) -> bool;
         fn can_sign_payment(cid: Vec<u8>, id: u128, who: crate::AccountId) -> bool;
         fn can_sign_org_payout(cid: Vec<u8>, id: u128, who: crate::AccountId) -> bool;
     }
@@ -197,6 +202,19 @@ pallet_revive::impl_runtime_apis_plus_revive_traits!(Runtime, Revive, Executive,
         fn government_office_status(cid: Vec<u8>) -> Vec<entitybase::institution_governance::GovernmentOfficeStatus> {
             let Ok(cid) = publicentity::CidNumberOf::<Runtime>::try_from(cid) else { return Vec::new() };
             crate::PublicEntity::government_office_status(&cid)
+        }
+
+        fn government_office_can_lookup(
+            cid: Vec<u8>, actor: Vec<u8>, actor_role: Vec<u8>, who: crate::AccountId,
+            role: Vec<u8>, action: entitybase::institution_governance::GovernmentOfficeAction,
+        ) -> bool {
+            let (Ok(cid), Ok(actor), Ok(actor_role), Ok(role)) = (
+                publicentity::CidNumberOf::<Runtime>::try_from(cid),
+                publicentity::CidNumberOf::<Runtime>::try_from(actor),
+                publicentity::RoleCodeOf::try_from(actor_role),
+                publicentity::RoleCodeOf::try_from(role),
+            ) else { return false };
+            crate::PublicEntity::government_office_can_lookup(&who, &cid, &actor, &actor_role, &role, action)
         }
 
         fn fixed_role_catalog(cid: Vec<u8>) -> Option<Vec<(Vec<u8>, Vec<u8>, u32, u32)>> {

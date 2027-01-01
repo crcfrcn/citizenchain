@@ -13,15 +13,16 @@ import {CitizenSignatureModal} from '../desktop/signing';
 import {sanitizeError} from '../client/tauri';
 import './styles.css';
 
-export function InstitutionTriangle({left=false}:{left?:boolean}){
- return <svg className={left?'institution-triangle institution-triangle-left':'institution-triangle'} width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-  <path d="M4 2.5 9 6 4 9.5Z" fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinejoin="round"/>
- </svg>;
+// 左右图标直接使用各自的资源，以当前文字颜色显示。
+export function InstitutionArrow({direction}:{direction:'left'|'right'}){
+ return <span className="institution-arrow" aria-hidden="true" data-direction={direction}/>;
 }
 
-export function InstitutionBackButton({onBack}:{onBack:()=>void}){
+export function InstitutionBackButton({onBack,inset=true}:{onBack:()=>void;inset?:boolean}){
  useTranslation();
- return <button type="button" className="back-button institution-return" onClick={onBack}><InstitutionTriangle left/>{t("返回")}</button>;
+ return <button type="button" className={inset?'back-button institution-back institution-return':'back-button institution-back'} onClick={onBack}>
+  <InstitutionArrow direction="left"/>{t("返回")}
+ </button>;
 }
 
 function formatDay(day: number): string {

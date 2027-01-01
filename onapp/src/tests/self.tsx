@@ -2,6 +2,7 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import SelfRegistration, { type Receipt, type SelfRegistrationApi } from '../frontend/self';
+import leftArrow from '../../../assets/icons/left.svg?url';
 
 // 使用真实扫码面板，只替换相机与二维码传输夹具。
 vi.mock('@citizenchain/protocol',async original=>{
@@ -262,6 +263,13 @@ describe('私权机构自主注册', () => {
       }),
       expiresAt: deadline, approvals: Array(3).fill('isolated-signature'),
     });
+    const back = screen.getByRole('button', { name: '返回修改' });
+    expect(back.querySelector('img[alt=""]')?.getAttribute('src')).toBe(leftArrow);
+    fireEvent.click(back);
+    expect(screen.getByLabelText('机构全称')).toHaveProperty('value', '测试机构合伙企业');
+    expect(screen.getByLabelText('商号').matches(':disabled')).toBe(false);
+    expect(screen.queryByRole('button', { name: '返回修改' })).toBeNull();
+    expect(api.submit).not.toHaveBeenCalled();
   }, 45_000);
 
   it('法代可以兼任，另一绑定钱包也不能占第二个系统管理员席位', async () => {

@@ -1177,12 +1177,17 @@ select option:checked {
 
 .local-doc-shell .toc-caret {
   width: 10px;
+  height: 12px;
   flex: 0 0 10px;
-  font-size: 11px;
   color: #52708d;
   transform: rotate(0deg);
   transition: transform 120ms ease;
   margin-top: 2px;
+}
+
+.local-doc-shell .toc-row.branch .toc-caret {
+  background: currentColor;
+  mask: url('../../../assets/icons/right.svg') center / contain no-repeat;
 }
 
 .local-doc-shell .toc-row.leaf .toc-caret {
@@ -1579,17 +1584,6 @@ select option:checked {
   margin: 0 0 8px;
   padding: 6px 0;
   border-bottom: 1px solid var(--border);
-}
-
-.collapse-arrow {
-  display: inline-block;
-  margin-right: 6px;
-  font-size: 11px;
-  transition: transform 0.15s;
-}
-
-.collapse-arrow.collapsed {
-  transform: rotate(-90deg);
 }
 
 .institution-grid {
@@ -2204,12 +2198,6 @@ select option:checked {
   color: var(--text-primary);
 }
 
-
-.institution-entry-arrow {
-  font-size: 18px;
-  color: #94a3b8;
-  margin-left: 8px;
-}
 
 /* ── 机构列表布局 ── / ── Institutional list layout ── */
 
@@ -3556,6 +3544,9 @@ select option:checked {
 .transaction-history-actions > .wallet-manage-btn {width:80px;}
 .transaction-history-more {background:var(--action-blue);border-color:var(--action-blue);color:#fff;}
 .transaction-history-pagination {flex:none;display:flex;align-items:center;justify-content:flex-end;gap:8px;padding-top:12px;}
+:is(.top-nav, .transaction-history-pagination) .institution-arrow {vertical-align:middle;}
+:is(.top-nav, .transaction-history-pagination) .institution-arrow[data-direction="left"] {margin-inline-end:6px;}
+.transaction-history-pagination .institution-arrow[data-direction="right"] {margin-inline-start:6px;}
 
 /* 批量输入沿用钱包管理的外壳、按钮和圆点，布局只作用于本弹窗。 / Batch input follows the shell, button and dot of wallet management, and the layout only affects this pop-up window. */
 .batch-transfer-label {display:flex;align-items:center;gap:12px;}
@@ -3618,6 +3609,14 @@ select option:checked {
 .exchange-review dl {display:grid;gap:8px;margin:0;}
 .exchange-review dt {color:var(--text-secondary);}
 .exchange-review dd {margin:4px 0 0;overflow-wrap:anywhere;}
+.exchange-identity-summary {display:flex;align-items:center;gap:6px;list-style:none;}
+.exchange-identity-summary::-webkit-details-marker {display:none;}
+/* 保留原生折叠交互，只替换目录三角。 */
+.exchange-identity-summary::before {
+  content:"";width:12px;height:12px;flex:none;background:currentColor;
+  mask:url('../../../assets/icons/right.svg') center / contain no-repeat;
+}
+details[open] > .exchange-identity-summary::before {transform:rotate(90deg);}
 .exchange-fee-row {display:flex;justify-content:space-between;gap:12px;}
 .exchange-notice {padding:10px 12px;border:1px solid var(--border);border-radius:8px;color:var(--text-secondary);background:var(--bg-card);}
 @media(max-width:900px) {.exchange-forms{grid-template-columns:1fr;}}

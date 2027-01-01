@@ -10,7 +10,7 @@ import { AccountManageSection, InstitutionCitizenPay as SharedCitizenPay, Instit
 import { moduleEntries, resolveModuleLanding, moduleLoadFailure, workspaceEntry, workspaceView, moduleDisplayName, initializeModules, loadOnstateView, isPublicGovernanceModule, publicGovernanceView } from './modules';
 import { useAuth, usePasskeyRegistration, AuthProvider, writeStoredAuth, clearStoredAuth, adminLogout, passkeySubmitHeaders, checkAdminAuth, confirmNodeBinding, registerPasskey, useAdminLoginSession } from '../../../node/frontend/on/auth';
 import { DirectoryCard, directoryActionStyle, directoryStyles, workspaceLayout } from './cards';
-import ErrorBoundary, { notice, WorkbenchHeader, WorkbenchSession, workspaceContentStyle, WorkbenchLayout, DirectOperationDialogs, OperationModal, OperationAction, RoleSelect, roleOption, type PanelFrame } from '../../../node/frontend/on/controls';
+import ErrorBoundary, { BackArrow, notice, WorkbenchHeader, WorkbenchSession, workspaceContentStyle, WorkbenchLayout, DirectOperationDialogs, OperationModal, OperationAction, RoleSelect, roleOption, type PanelFrame } from '../../../node/frontend/on/controls';
 import { IdentityCidText } from '../../../node/frontend/client/cid';
 import { tryEncodeCc58 } from '../../../node/frontend/on/codes';
 import { adminHeaders, adminRequest, request } from '../../../node/frontend/on/http';
@@ -212,7 +212,7 @@ export const InstitutionDetailNavLayout: React.FC<Props> = ({
               }}
             >
               <span style={{ width: 18, display: 'inline-flex', justifyContent: 'center' }}>
-                ↩
+                <BackArrow />
               </span>
               <span>{backAction.label}</span>
             </button>
@@ -732,7 +732,7 @@ export function GovernanceTransactionDialog({ base, module, cid, operation, tran
     {error && <Alert type="error" showIcon message={error} />}
     {children && <div hidden={proofRequested}>{children}</div>}
     {proofRequested && (!auth ? <>
-      {onBack && transaction && <Button type="link" onClick={onBack}>返回填写</Button>}
+      {onBack && transaction && <Button type="link" icon={<BackArrow />} onClick={onBack}>返回填写</Button>}
       {ballot && error.includes('Passkey') && <Button onClick={() => {
         setError('');
         setEnrollingForVote(true);

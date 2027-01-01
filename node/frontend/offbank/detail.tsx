@@ -8,6 +8,7 @@ import { accountIdToCc58 } from "../client/cc58";
 import { formatBalance } from "../client/format";
 import { sanitizeError } from "../client/tauri";
 import { institutionReadApi } from "../institution/api";
+import {InstitutionArrow,InstitutionBackButton} from '../institution';
 import type { InstitutionDetail } from "../institution/types";
 import { useDesktopReads } from '../institution/council';
 import { FIRST_PROPOSAL_CURSOR, isAnnouncementExpired, nextProposalStart, requireCompleteProposalPage, type ProposalListItem } from '../proposal/types';
@@ -109,7 +110,7 @@ export function OffbankInstitutionDetailPage({
   if (loading) {
     return (
       <>
-        <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
+        <InstitutionBackButton inset={false} onBack={onBack}/>
         <p>{t("加载中…")}</p>
       </>
     );
@@ -120,7 +121,7 @@ export function OffbankInstitutionDetailPage({
   if (error || accountError) {
     return (
       <>
-        <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
+        <InstitutionBackButton inset={false} onBack={onBack}/>
         <WindowNotice>{t(error ?? accountError ?? '')}</WindowNotice>
       </>
     );
@@ -129,7 +130,7 @@ export function OffbankInstitutionDetailPage({
   if (!detail || !clearing) {
     return (
       <>
-        <button className="back-button" onClick={onBack}>{t("← 返回")}</button>
+        <InstitutionBackButton inset={false} onBack={onBack}/>
         <p className="no-data">{t("未找到机构详情")}</p>
       </>
     );
@@ -147,8 +148,8 @@ export function OffbankInstitutionDetailPage({
         <div className="institution-overview-heading">
           <h2>{detail.fullName}</h2>
           <div className="offbank-overview-actions">
-            <button type="button" className="institution-overview-role-button" onClick={()=>onOpenAssignments(detail)}>{t("人员管理")}<span aria-hidden="true">›</span></button>
-            <button type="button" className="institution-overview-role-button" onClick={onSettings}>设置<span aria-hidden="true">›</span></button>
+            <button type="button" className="institution-overview-role-button" onClick={()=>onOpenAssignments(detail)}>{t("人员管理")}<InstitutionArrow direction="right"/></button>
+            <button type="button" className="institution-overview-role-button" onClick={onSettings}>设置<InstitutionArrow direction="right"/></button>
           </div>
         </div>
         <p className="institution-overview-cid">{t("身份CID号 ")}<code><IdentityCidText value={detail.cidNumber}/></code></p>

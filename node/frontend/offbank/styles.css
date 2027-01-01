@@ -217,10 +217,15 @@
 .offbank-settings-table th, .offbank-settings-table td {
   border-bottom: 1px solid var(--border);
   padding: 10px 12px;
-  text-align: start;
+  text-align: center;
 }
-.offbank-settings-table th:first-child { width: 24%; }
+.offbank-settings-table th:first-child { width: 24%; text-align: left; }
+.offbank-settings-table :is(th, td):nth-child(3) { text-align: right; }
+.offbank-settings-table th[scope="row"] { font-size: 13px; }
+.offbank-settings-table tbody td:nth-child(2),
+.offbank-settings-permission { color: var(--text-secondary); }
+.offbank-settings-permission { margin-top: 6px; font-size: 13px; }
 .offbank-settings-table td:last-child > button + button { margin-inline-start: 8px; }
-.offbank-settings-endpoint { display: flex; flex-wrap: wrap; gap: 8px; }
+.offbank-settings-endpoint { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
 .offbank-settings-endpoint label { display: grid; gap: 4px; }
 .offbank-settings-exit { margin-top: 16px; }

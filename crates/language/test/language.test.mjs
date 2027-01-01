@@ -35,7 +35,12 @@ test('手机与桌面保留同一语言资源，菜单共用国家排序',()=>{
  const all=readCatalog(),catalog=readNodeCatalog(),languages=languagesFor(catalog);
  assert.equal(Object.keys(all.index.locales).length,116);
  assert.deepEqual(languages.map(x=>x.code),['zh-CN','zh-TW','en','de','fr','ja','ko','hi','th','id','ar','es','it','pt','ru','tr','vi']);
- assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,813);
+ assert.equal(Object.keys(resourcesFor(catalog).en.translation).length,811);
+ const removed=['← 返回','← 返回机构列表'];
+ for(const key of removed){
+  assert.ok(!all.index.node.keys.includes(key),key);
+  for(const [code,bundle] of Object.entries(all.bundles))assert.ok(!Object.hasOwn(bundle,key),code+' '+key);
+ }
  for(const [code,pack] of Object.entries(catalog.resources)){
   for(const key of ['岗位任职','人员管理','返回','链上中国基础宿主','识别账户码','扫描身份CID号绑定的钱包账户码',
    '提案公告期已结束','公告截止区块','费率','历史钱包','历史账户'])assert.ok(pack.translation[key],code+' '+key);

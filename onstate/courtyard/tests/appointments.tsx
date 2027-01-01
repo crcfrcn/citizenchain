@@ -17,7 +17,16 @@ type Frame = React.ComponentType<{title:string;children:ReactNode}>;
 const mocks = vi.hoisted(() => ({ call:vi.fn(), scan:vi.fn() }));
 vi.mock('@citizenchain/onstate-platform/http',()=>({adminRequest:mocks.call}));
 vi.mock('@citizenchain/onstate-platform/authentication/security',()=>({passkeySubmitHeaders:async()=>({'content-type':'application/json'})}));
-vi.mock('@citizenchain/onstate-platform/qr/useChainSign',()=>({ScanAccountModal:()=>null,useChainSign:()=>({signChain:mocks.scan,chainSignModal:null})}));
+vi.mock('@citizenchain/onstate-platform/qr/useChainSign',()=>({useChainSign:()=>({signChain:mocks.scan,chainSignModal:null})}));
+vi.mock('@citizenchain/onstate-platform/qr/ScanAccountModal',()=>({
+  ScanAccountModal: ({manual,onResolved}:{manual?:{label:string;onResolved(value:string):void};onResolved(value:string):void})=>
+    <section role="dialog" aria-label="扫描账户码">
+      {manual&&<input aria-label={manual.label} onKeyDown={event=>{
+        if(event.key==='Enter')manual.onResolved(event.currentTarget.value);
+      }}/>}
+      <button onClick={()=>onResolved('fixture-account')}>模拟账户扫码</button>
+    </section>,
+}));
 vi.mock('@citizenchain/onstate-platform/institutions/governance',async original=>({
   ...await original<typeof import('@citizenchain/onstate-platform/institutions/governance')>(),
   RolesView:({frame:Frame}:{frame:Frame})=><Frame title="链上岗位"><div/></Frame>,
@@ -53,9 +62,9 @@ vi.mock('antd',async original=>{
     <input {...props} onKeyDown={event=>{if(event.key==='Enter')onPressEnter?.();}}/>,{});
   return {
     ...antd,
-    Alert:({message}:{message:string})=><div>{message}</div>, Button:({children,icon,onClick,disabled,type,'aria-label':aria}:{
-      children?:ReactNode;icon?:ReactNode;onClick?:()=>void;disabled?:boolean;type?:string;'aria-label'?:string;
-    })=><button aria-label={aria} data-button-type={type} onClick={onClick} disabled={disabled}>{icon}{children}</button>,
+    Alert:({message}:{message:string})=><div>{message}</div>, Button:({children,icon,onClick,disabled,type,style,'aria-label':aria}:{
+      children?:ReactNode;icon?:ReactNode;onClick?:()=>void;disabled?:boolean;type?:string;style?:React.CSSProperties;'aria-label'?:string;
+    })=><button aria-label={aria} data-button-type={type} onClick={onClick} disabled={disabled} style={style}>{icon}{children}</button>,
     Card:({title,extra,children,className,styles}:{title?:ReactNode;extra?:ReactNode;children?:ReactNode;className?:string;styles?:{body?:React.CSSProperties}})=>
       <section className={className}><header><h2>{title}</h2>{extra}</header><div style={styles?.body}>{children}</div></section>,
     Spin:Wrapper,
@@ -132,12 +141,21 @@ async function openExternalForm(onClose = vi.fn()){
   await act(async()=>root.render(<DecisionForm auth={auth} onClose={onClose} onSaved={async()=>{}}/>));
   await select(host.querySelector<HTMLSelectElement>('[aria-label="目标机构"]')!,target);
   await select(host.querySelector<HTMLSelectElement>('[aria-label="目标岗位"]')!,'SYSTEM_ADINISTRATOR');
+  expect(host.querySelector('[aria-label="任免人员地址"]')).toBeNull();
+  await click('添加人员');
   const input=host.querySelector<HTMLInputElement>('[aria-label="任免人员地址"]')!;
   await act(async()=>{
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(input,'fixture-account');
     input.dispatchEvent(new Event('input',{bubbles:true}));
   });
   await act(async()=>input.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
+  const people=host.querySelector<HTMLElement>('[role="group"][aria-label="任职人员"]')!;
+  const header=people.previousElementSibling as HTMLElement;
+  const add=header.querySelector('button')!;
+  expect([add.textContent,add.style.height,add.style.paddingInline,add.style.gap]).toEqual(['添加人员','28px','8px','4px']);
+  expect(add.disabled).toBe(true);
+  expect(people.querySelector('svg[width="13"][height="13"]')).not.toBeNull();
+  expect(people.querySelector<HTMLElement>('[data-identity-cid]')?.parentElement?.style.textAlign).toBe('center');
 }
 
 it('总统府自己的横向导航位于内容上方，保持产品顺序并可切换',async()=>{
@@ -228,12 +246,9 @@ it('系统设置只签本机构法代加管理员事务，全部写入走系统�
   await act(async()=>root.render(<Appointments auth={administrator}/>));
   await click('系统设置');
   await select(host.querySelector<HTMLSelectElement>('[aria-label="目标岗位"]')!,poster.code);
-  const account=host.querySelector<HTMLInputElement>('[aria-label="任免人员地址"]')!;
-  await act(async()=>{
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value')!.set!.call(account,'fixture-account');
-    account.dispatchEvent(new Event('input',{bubbles:true}));
-  });
-  await act(async()=>account.dispatchEvent(new KeyboardEvent('keydown',{key:'Enter',bubbles:true})));
+  await click('添加人员');
+  await click('模拟账户扫码');
+  expect(mocks.scan).not.toHaveBeenCalled();
   mocks.scan.mockResolvedValueOnce({accountId:'wallet-a',signature:'fixture-a'});
   await click('扫码签名',0);
   await click('扫码签名',1);
@@ -266,7 +281,7 @@ it.each([true,false])('工作台和任职管理在底框右下角分页，详情
   await click('详情');
   expect(host.querySelector('header button')?.textContent).toBe('返回列表');
   expect(host.querySelector('header button')?.getAttribute('data-button-type')).toBe('text');
-  expect(host.querySelector('header button .anticon-left')).not.toBeNull();
+  expect(host.querySelector('header button img[alt=""]')?.getAttribute('src')).toMatch(/left\.svg|^data:image\/svg\+xml/);
   expect(host.querySelector('header')?.textContent).toContain(fixture.layout.dialogTitles[0]);
   const details = [...host.querySelectorAll('[data-layout="horizontal"]')];
   expect(details[0].textContent).toContain('人员身份CID号');

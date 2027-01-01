@@ -409,6 +409,17 @@
     },
     {
       "group": "institution",
+      "path": "/api/node/institutions/{cid_number}/appointment/person",
+      "methods": [
+        "get"
+      ],
+      "handlers": [
+        "institutions::get_appointment_person"
+      ],
+      "owner": "platform"
+    },
+    {
+      "group": "institution",
       "path": "/api/node/institutions/{cid_number}/funds",
       "methods": [
         "get"
@@ -495,6 +506,10 @@
     {
       "path": "/api/node/institutions/{cid_number}/governance",
       "handler": "Governance"
+    },
+    {
+      "path": "/api/node/institutions/{cid_number}/appointment/person",
+      "handler": "AppointmentPerson"
     },
     {
       "path": "/api/node/institutions/governance/prepare",

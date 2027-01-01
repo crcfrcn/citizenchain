@@ -3,11 +3,12 @@ import { request, adminHeaders, adminRequest, adminBlobRequest } from './http';
 import type { AdminAuth } from './auth';
 import { passkeySubmitHeaders, usePasskeyRegistration } from './auth';
 import { Button, Image, Card, Descriptions, Spin, Tag, Alert, Select, Space, Typography, Checkbox, Form, Input, InputNumber, Steps, Table } from 'antd';
+import { ScanOutlined } from '@ant-design/icons';
 import { IdentityCidText } from '../client/cid';
 import { tryEncodeCc58, IdentityCidInput } from './codes';
-import { DirectoryPager, notice, CID_MODAL_Z_INDEX, OperationModal, RoleSelect, roleOption, useAssignmentPage, useWorkbenchLayout, type PanelFrame } from './controls';
-import { submitChainSign, useChainSign } from './signing';
-import type { CSSProperties } from 'react';
+import { BackArrow, DirectoryPager, notice, CID_MODAL_Z_INDEX, OperationModal, RoleSelect, roleOption, useAssignmentPage, useWorkbenchLayout, type PanelFrame } from './controls';
+import { ScanAccountModal, submitChainSign, useChainSign } from './signing';
+import type { CSSProperties, ReactNode } from 'react';
 
 // 定义共用机构数据和登记载荷构造，规范空白可选字段。 / Define the data and register load structure of the common institution, and standardize the blank optional fields.
 
@@ -1081,23 +1082,145 @@ export function assignmentRows(state: GovernanceState, role: Pick<GovernanceRole
     validateAssignments(state, role, result);
     return result;
 }
-/** 新建岗位的可选初始任职也使用同一人员/日期编辑器，不维护第二套文本解析。 / The optional initial position of the new position also uses the same person/date editor, and does not maintain the second set of text parsing. */
-export function AssignmentEditor({ state, termRequired, rows, onChange }: {
-    state: GovernanceState;
+export type AppointmentPerson = { personCid: string; familyName: string; givenName: string };
+type AppointmentSlot = number | 'add';
+
+/** 各任免弹窗共用人员区。扫码、名单和审批由各自的表单持有。 */
+export function AppointmentPeople({ people, onPick, onRemove, max, disabled, details }: {
+    people: { personCid: string; name: string }[];
+    onPick(slot: AppointmentSlot): void;
+    onRemove(index: number): void;
+    max: number;
+    disabled?: boolean;
+    details?(index: number): ReactNode;
+}) {
+    return <>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+        <span>任职人员</span>
+        <Button size="small" icon={<ScanOutlined />} style={{ height: 28, paddingInline: 8, gap: 4 }}
+          disabled={disabled || people.length >= max} onClick={() => onPick('add')}>添加人员</Button>
+      </div>
+      <div role="group" aria-label="任职人员" style={{ display: 'grid', gap: 8 }}>
+        {people.map(({ personCid, name }, index) =>
+          <div key={personCid} style={{ border: '1px solid #d9d9d9', borderRadius: 6, padding: '4px 8px' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'fit-content(32%) minmax(0, 1fr) max-content', alignItems: 'center', gap: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', minWidth: 0 }}>
+                <button type="button" aria-label={'移除 ' + personCid} disabled={disabled}
+                  style={{ display: 'grid', placeItems: 'center', width: 24, height: 24, flexShrink: 0,
+                    padding: 0, border: 0, background: 'transparent', color: '#dc2626', cursor: disabled ? 'default' : 'pointer' }}
+                  onClick={() => onRemove(index)}>
+                  <svg aria-hidden="true" width="13" height="13" viewBox="0 0 13 13" fill="none" stroke="currentColor" strokeWidth="1">
+                    <circle cx="6.5" cy="6.5" r="6" />
+                    <path d="M3 6.5h7" transform="rotate(45 6.5 6.5)" />
+                    <path d="M3 6.5h7" transform="rotate(-45 6.5 6.5)" />
+                  </svg>
+                </button>
+                <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{name}</span>
+                <span aria-hidden="true" style={{ flexShrink: 0 }}>｜</span>
+              </div>
+              <div style={{ minWidth: 0, textAlign: 'center', overflowWrap: 'anywhere' }}><IdentityCidText value={personCid} /></div>
+              <div style={{ display: 'flex', alignItems: 'center', justifySelf: 'end' }}>
+                <span aria-hidden="true">｜</span>
+                <Button type="text" size="small" icon={<ScanOutlined />} disabled={disabled}
+                  aria-label={'替换任职人员 ' + personCid} onClick={() => onPick(index)} />
+              </div>
+            </div>
+            {details?.(index)}
+          </div>)}
+      </div>
+    </>;
+}
+
+type AppointmentLookup =
+    | { purpose: 'assignment' | 'configuration'; roleCode?: string }
+    | { purpose: 'office'; roleCode: string; action: 'nominate' | 'apply' };
+
+/** 新建岗位的初始任职也使用同一人员与日期编辑器。 */
+export function AssignmentEditor({ auth, cidNumber, lookup, termRequired, max, rows, onChange }: {
+    auth: AdminAuth;
+    cidNumber: string;
+    lookup: AppointmentLookup;
     termRequired: boolean;
+    max: number;
     rows: AssignmentRow[];
     onChange: (rows: AssignmentRow[]) => void;
 }) {
+    const [slot, setSlot] = useState<AppointmentSlot>();
+    const [names, setNames] = useState<Record<string, AppointmentPerson | null>>({});
+    const [error, setError] = useState('');
+    const pending = useRef<AbortController | null>(null);
+    const latest = useRef(rows);
+    latest.current = rows;
+    const { purpose, roleCode } = lookup;
+    const action = lookup.purpose === 'office' ? lookup.action : undefined;
+    const read = useCallback((input: { wallet: string } | { personCid: string }, signal: AbortSignal) => {
+        const query = new URLSearchParams({ purpose, ...input });
+        if (roleCode) query.set('roleCode', roleCode);
+        if (action) query.set('action', action);
+        return adminRequest<AppointmentPerson>(`/api/node/institutions/${encodeURIComponent(cidNumber)}/appointment/person?${query}`, auth, { signal });
+    }, [auth, cidNumber, purpose, roleCode, action]);
+    const people = rows.map(row => row.personCid).join('|');
+    useEffect(() => () => pending.current?.abort(), [read]);
+    useEffect(() => {
+        if (!people) return;
+        const controller = new AbortController();
+        const cids = [...new Set(people.split('|'))];
+        let next = 0;
+        const worker = async () => {
+            while (!controller.signal.aborted && next < cids.length) {
+                const cid = cids[next++];
+                try {
+                    const person = await read({ personCid: cid }, controller.signal);
+                    if (!controller.signal.aborted) setNames(current => ({ ...current, [cid]: person }));
+                } catch {
+                    if (!controller.signal.aborted) setNames(current => current[cid] ? current : { ...current, [cid]: null });
+                }
+            }
+        };
+        for (let index = 0; index < Math.min(cids.length, 6); index++) void worker();
+        return () => controller.abort();
+    }, [people, read]);
+    const identify = async (target: AppointmentSlot, input: { wallet: string } | { personCid: string }) => {
+        pending.current?.abort();
+        const controller = new AbortController();
+        pending.current = controller;
+        setError('');
+        try {
+            const person = await read(input, controller.signal);
+            if (controller.signal.aborted) return;
+            const current = latest.current;
+            if (current.some((row, index) => row.personCid === person.personCid && index !== target)) {
+                throw new Error('同岗位人员CID不能重复');
+            }
+            setNames(names => ({ ...names, [person.personCid]: person }));
+            onChange(target === 'add' ? [...current, { personCid: person.personCid, start: '', end: '' }]
+                : current.map((row, index) => index === target ? { ...row, personCid: person.personCid } : row));
+        } catch (failure) {
+            if (!controller.signal.aborted) setError(failure instanceof Error ? failure.message : '人员识别失败');
+        } finally {
+            if (pending.current === controller && !controller.signal.aborted) {
+                pending.current = null;
+                setSlot(undefined);
+            }
+        }
+    };
     const update = (index: number, patch: Partial<AssignmentRow>) => onChange(rows.map((row, i) => i === index ? { ...row, ...patch } : row));
-    return <Space direction="vertical" style={{ width: '100%' }}>
-    {rows.map((row, index) => <Space key={index} wrap>
-      <IdentityCidInput aria-label={`任职人员${index + 1}`} style={{ minWidth: 320 }} value={row.personCid} placeholder="完整人员CID" onChange={e => update(index, { personCid: e.target.value })}/>
-
-      {termRequired && <><Input aria-label={`任期开始${index + 1}`} type="date" value={row.start} onChange={e => update(index, { start: e.target.value })}/><Input aria-label={`任期结束${index + 1}`} type="date" value={row.end} onChange={e => update(index, { end: e.target.value })}/></>}
-      <Button danger onClick={() => onChange(rows.filter((_, i) => i !== index))}>移除此任职</Button>
-    </Space>)}
-    <Button onClick={() => onChange([...rows, { personCid: '', start: '', end: '' }])}>添加任职人员</Button>
-  </Space>;
+    return <div style={{ width: '100%' }}>
+      {error && <Alert type="error" message={error} />}
+      <AppointmentPeople people={rows.map(row => {
+        const person = names[row.personCid];
+        const name = person === undefined ? '读取姓名中' : person === null ? '姓名读取失败' : (person.familyName + person.givenName).trim() || '无姓名';
+        return { personCid: row.personCid, name };
+      })} max={max} onPick={target => { pending.current?.abort(); setSlot(target); }}
+        onRemove={index => { pending.current?.abort(); setError(''); onChange(rows.filter((_, i) => i !== index)); }}
+        details={index => termRequired && <Space wrap>
+          <Input aria-label={`任期开始${index + 1}`} type="date" value={rows[index].start} onChange={e => update(index, { start: e.target.value })}/>
+          <Input aria-label={`任期结束${index + 1}`} type="date" value={rows[index].end} onChange={e => update(index, { end: e.target.value })}/>
+        </Space>}/>
+      {slot !== undefined && <ScanAccountModal open onClose={() => { pending.current?.abort(); setSlot(undefined); }}
+        onResolved={wallet => void identify(slot, { wallet })}
+        manual={{ label: '人员CID', placeholder: '完整人员CID', onResolved: personCid => void identify(slot, { personCid }) }}/>}
+    </div>;
 }
 type AssignmentsViewProps = GovernanceViewProps & { frame?: PanelFrame };
 
@@ -1173,7 +1296,7 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
     return <Frame title={title} actions={<Space wrap>{props.frame && positionSelect}<Button onClick={reload}>刷新</Button>{!props.officesOnly && <Button type="primary" disabled={!role?.active || !!governmentOffice || !(protectedWritable || (writable && !role.assignmentLocked))} onClick={() => { setRows(role.assignments.map(a => ({ personCid: a.personCid, start: dateFromDay(a.termStart), end: dateFromDay(a.termEnd) }))); setEdit(true); }}>发起任职变更</Button>}</Space>}>
     {!props.frame && <Space style={{ marginBottom: 16 }}><Typography.Text>岗位</Typography.Text>{positionSelect}</Space>}
     {role && governmentOffice && <GovernmentOfficePanel key={role.roleCode} office={governmentOffice}
-        role={role} auth={props.auth} canWrite={props.canWrite !== false} onDraft={setDraft}/>}
+        role={role} auth={props.auth} cidNumber={state.cidNumber} canWrite={props.canWrite !== false} onDraft={setDraft}/>}
     {role?.assignmentLocked && !governmentOffice && !protectedWritable && <Alert style={{ marginTop: 16 }} type="info" message="该岗位涉及专属治理或专属人员任免，本页只读"/>}
     <Table className={surfaceClass} rowKey="personCid" pagination={false} dataSource={assignments.slice(start, end)} columns={[
             { title: '任职人员', render: (_, a) => a.personCid },
@@ -1188,14 +1311,17 @@ function AssignmentsPanel(props: AssignmentsViewProps) {
     <DirectoryPager {...pagination} />
     <OperationModal cancelText="取消" title={`调整${role?.roleName ?? ''}任职`} open={edit} onCancel={() => setEdit(false)} onOk={confirm} okText="核对变更" width={800} zIndex={CID_MODAL_Z_INDEX.business}>
       <Alert type="info" message="提交完整目标任职集合；任职人员必须具有有效identity绑定。日期按UTC日序提交。"/>
-      {role && <AssignmentEditor state={state} termRequired={role.termRequired} rows={rows} onChange={setRows}/>}
+      {edit && role && <AssignmentEditor key={role.roleCode} auth={props.auth} cidNumber={state.cidNumber}
+        lookup={{ purpose: 'assignment', roleCode: role.roleCode }} termRequired={role.termRequired} max={role.maxAssignments}
+        rows={rows} onChange={setRows}/>}
     </OperationModal>
     <GovernanceReview auth={props.auth} state={state} draft={draft} onClose={() => setDraft(null)} onSubmitted={reload}/>
   </Frame>;
 }
 
-function GovernmentOfficePanel({ office, role, auth, canWrite, onDraft }: {
+function GovernmentOfficePanel({ office, role, auth, cidNumber, canWrite, onDraft }: {
     office: GovernmentOffice; role: GovernanceRole; auth: AdminAuth; canWrite: boolean;
+    cidNumber: string;
     onDraft: (draft: GovernanceDraft) => void;
 }) {
     const policy = useContext(InstitutionGovernancePolicyContext);
@@ -1223,7 +1349,7 @@ function GovernmentOfficePanel({ office, role, auth, canWrite, onDraft }: {
     };
     const confirm = () => {
         try {
-            if (!previous && !person.trim()) throw new Error('请选择离任人员或填写拟任人员 CID');
+            if (!previous && !person.trim()) throw new Error('请选择离任人员，或点击『添加人员』');
             const member = person.trim() ? {
                 personCid: person.trim(),
                 termStart: office.procedure === 'legislature' ? dayFromDate(start) : 0,
@@ -1255,11 +1381,14 @@ function GovernmentOfficePanel({ office, role, auth, canWrite, onDraft }: {
                 <Select aria-label="离任人员" placeholder="离任人员" allowClear value={previous} onChange={setPrevious}
                     style={{ width: '100%' }} options={role.assignments.filter(row => row.active)
                         .map(row => ({ value: row.personCid, label: row.personCid }))}/>
-                <IdentityCidInput aria-label="拟任人员CID" placeholder="拟任人员 CID" value={person} onChange={e => setPerson(e.target.value)}/>
-                {office.procedure === 'legislature' && person.trim() && <Space>
-                    <Input aria-label="任期开始" type="date" value={start} onChange={e => setStart(e.target.value)}/>
-                    <Input aria-label="任期结束" type="date" value={end} onChange={e => setEnd(e.target.value)}/>
-                </Space>}
+                {open && <AssignmentEditor auth={auth} cidNumber={cidNumber}
+                    lookup={{ purpose: 'office', roleCode: role.roleCode, action }}
+                    termRequired={office.procedure === 'legislature'} max={1}
+                    rows={person ? [{ personCid: person, start, end }] : []} onChange={([member]) => {
+                        setPerson(member?.personCid ?? '');
+                        setStart(member?.start ?? '');
+                        setEnd(member?.end ?? '');
+                    }}/>}
             </Space>
         </OperationModal>
     </Space>;
@@ -1436,13 +1565,14 @@ function RolesPanel(props: RolesViewProps) {
         if (step === 0 && !name.trim()) { notice.error(new Error('请填写岗位名称')); return; }
         setStep(step + 1);
       }}>
-      {step > 0 && <Button type="link" onClick={() => setStep(step - 1)}>上一步</Button>}
+      {step > 0 && <Button type="link" icon={<BackArrow />} onClick={() => setStep(step - 1)}>上一步</Button>}
       <Steps size="small" current={step} items={[{ title: '基本信息' }, { title: '权限与任期' }, ...(editingExternal ? [] : [{ title: '可选初始任职' }])]}/>
       {step === 0 && <Form layout="vertical"><Form.Item label="岗位名称"><Input aria-label="新岗位名称" maxLength={128} value={name} onChange={e => setName(e.target.value)}/></Form.Item><Form.Item label="席位数量"><InputNumber aria-label="新岗位席位数量" min={1} max={state.maxSeats} precision={0} value={seats} onChange={v => setSeats(v ?? undefined)}/></Form.Item></Form>}
       {step === 1 && <Space direction="vertical" style={{ width: '100%', marginTop: 16 }}><Checkbox checked={term} onChange={e => setTerm(e.target.checked)}>要求任期</Checkbox>
         <PermissionEditor permissions={permissions} onChange={setPermissions} moduleTag={state.moduleTag}/>
       </Space>}
-      {step === 2 && <AssignmentEditor state={state} termRequired={term} rows={assignments} onChange={setAssignments}/>}
+      {creating && step === 2 && <AssignmentEditor auth={props.auth} cidNumber={state.cidNumber}
+        lookup={{ purpose: 'configuration' }} termRequired={term} max={seats ?? 0} rows={assignments} onChange={setAssignments}/>}
     </OperationModal>
     <OperationModal open={!!selected} title={mode === 'view' ? '岗位详情' : '岗位改名'} onCancel={() => setSelected(null)} zIndex={CID_MODAL_Z_INDEX.business} dismissible={mode === 'view'} onOk={mode === 'view' ? undefined : () => {
             if (!selected)
@@ -1461,8 +1591,9 @@ function RolesPanel(props: RolesViewProps) {
         <Form.Item label="目标席位"><InputNumber aria-label="目标席位" min={1} max={state.maxSeats} precision={0} value={seats} onChange={value => setSeats(value ?? undefined)}/></Form.Item>
         <Checkbox checked={term} onChange={event => setTerm(event.target.checked)}>要求任期</Checkbox>
         <Checkbox checked={enabled} onChange={event => setEnabled(event.target.checked)}>启用岗位</Checkbox>
-        {!editingExternal && <>
-          <AssignmentEditor state={state} termRequired={term} rows={assignments} onChange={setAssignments}/>
+        {!editingExternal && editing && <>
+          <AssignmentEditor auth={props.auth} cidNumber={state.cidNumber} lookup={{ purpose: 'configuration', roleCode: editing.role.roleCode }}
+            termRequired={term} max={seats ?? 0} rows={assignments} onChange={setAssignments}/>
           <Button danger onClick={() => setAssignments([])}>清空本次目标任职</Button>
         </>}
       </Space>}

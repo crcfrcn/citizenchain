@@ -684,7 +684,6 @@ pub(crate) fn install_module(app: &AppHandle, id: &str, version: &str) -> Result
         return Err("公民链节点尚未就绪".into());
     }
     let root = package_root(app, id)?;
-    crate::on::require_newer_module(app, id, version)?;
     let candidate = nodecontrol::module::candidate(&root, id, version)?;
     if id == "onstate" {
         let _exclusive = INSTALL_SCOPE.write().map_err(|_| "无法锁定基础宿主更新")?;

@@ -631,7 +631,11 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           await click('查看提案 本机构提案');
           expect(container.querySelector('[aria-label="提案列表"]')?.hasAttribute('hidden')).toBe(true);
           expect(container.querySelector('[aria-label="提案详情"]')?.textContent).toContain('公开摘要');
-          await click('← 返回');
+          const back = [...container.querySelectorAll('[aria-label="提案详情"] button')].find(item => item.textContent === '返回');
+          expect(back?.querySelector('img[alt=""]')?.getAttribute('src')).toMatch(/left\.svg|^data:image\/svg\+xml/);
+          await click('返回');
+          const next = [...container.querySelectorAll('button')].find(item => item.textContent === '下一页提案');
+          expect(next?.querySelector('img[alt=""]')?.getAttribute('src')).toMatch(/right\.svg|^data:image\/svg\+xml/);
           await click('下一页提案');
           expect(container.textContent).toContain('第二页提案');
           await click('下一页提案');
@@ -796,7 +800,9 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(container.textContent).not.toContain('管理员投票状态');
           expect(panel.scrollTop).toBe(0);
           expect(buttons()).toHaveLength(0);
-          await click('← 返回');
+          const back = [...container.querySelectorAll('[aria-label="提案详情"] button')].find(item => item.textContent === '返回');
+          expect(back?.querySelector('img[alt=""]')?.getAttribute('src')).toMatch(/left\.svg|^data:image\/svg\+xml/);
+          await click('返回');
           expect(panel.scrollTop).toBe(46);
           expect(dom.window.document.activeElement).toBe(card);
           const oldButtons = ['刷新', '查看及签署付款', '确认付款'];
@@ -997,7 +1003,7 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(detail.querySelector<HTMLElement>(':scope > span')?.style.textAlign).toBe('center');
           expect(detail.querySelector(':scope > span')?.textContent).toBe(courtyard.layout.dialogTitles[0]);
           const back = button('返回列表',detail.firstElementChild!);
-          expect(back.querySelector('.anticon-left')).not.toBeNull();
+          expect(back.querySelector('img[alt=""]')?.getAttribute('src')).toMatch(/left\.svg|^data:image\/svg\+xml/);
           expect(back.classList.contains('ant-btn-text')).toBe(true);
           expect(panel().textContent).toContain('fixture-hash');
           await click('返回列表');

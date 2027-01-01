@@ -9,12 +9,13 @@ use crate::constitution::MLawVersionLabel;
 const SHELL: &str = include_str!("shell.html");
 
 const BACKGROUND: &[u8] = include_bytes!("../../../assets/icons/constitution.png");
+const TOC_ARROW: &[u8] = include_bytes!("../../../assets/icons/right.svg");
 
-// 只编码本仓固定PNG原件；不读取用户上传或网络输入。 / Only encode the fixed PNG original of this warehouse; do not read the user's upload or network input.
-fn background_data_uri() -> String {
+// 只给本仓内置资源生成数据 URI，宪法页面离线也能显示背景和目录图标。
+fn image_data_uri(content_type: &str, image: &[u8]) -> String {
     let alphabet = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-    let mut out = String::from("data:image/png;base64,");
-    for bytes in BACKGROUND.chunks(3) {
+    let mut out = format!("data:{content_type};base64,");
+    for bytes in image.chunks(3) {
         let a = bytes[0] as usize;
         let b = bytes.get(1).copied().unwrap_or(0) as usize;
         let c = bytes.get(2).copied().unwrap_or(0) as usize;
@@ -160,7 +161,8 @@ pub fn render_constitution_html(
     }
 
     Ok(SHELL
-        .replace("__CONSTITUTION_BACKGROUND__", &background_data_uri())
+        .replace("__CONSTITUTION_BACKGROUND__", &image_data_uri("image/png", BACKGROUND))
+        .replace("__CONSTITUTION_TOC_ARROW__", &image_data_uri("image/svg+xml", TOC_ARROW))
         .replace(VERSION_LABEL_MARKER, &version_label_html)
         .replace(TOC_MARKER, &toc)
         .replace(CONTENT_MARKER, &content))
