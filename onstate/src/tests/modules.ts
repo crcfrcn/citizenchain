@@ -800,8 +800,8 @@ import { SECURITY_GRANT_HEADER, PASSKEY_ASSERTION_HEADER, passkeySubmitHeaders, 
           expect(container.textContent).not.toContain('管理员投票状态');
           expect(panel.scrollTop).toBe(0);
           expect(buttons()).toHaveLength(0);
-          const back = [...container.querySelectorAll('[aria-label="提案详情"] button')].find(item => item.textContent === '返回');
-          expect(back?.querySelector('img[alt=""]')?.getAttribute('src')).toMatch(/left\.svg|^data:image\/svg\+xml/);
+          const detailBack = [...container.querySelectorAll('[aria-label="提案详情"] button')].find(item => item.textContent === '返回');
+          expect(detailBack?.querySelector('img[alt=""]')?.getAttribute('src')).toMatch(/left\.svg|^data:image\/svg\+xml/);
           await click('返回');
           expect(panel.scrollTop).toBe(46);
           expect(dom.window.document.activeElement).toBe(card);

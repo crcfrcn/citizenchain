@@ -1059,15 +1059,7 @@ test('五套自动化的主缓存键和恢复键读取迁移后的两个锁文�
  for(const platform of ['macos','windows','linuxamd','linuxarm','wasm']){
   const file=join(root,'.github','workflows',platform+'.yml');
   const workflow=readFileSync(file,'utf8');
-  const cacheKeys=workflow.split('\n').filter(line=>line.includes('hashFiles(')&&/\b(?:key|restore-keys):/u.test(line));
-  const resourceKeys=cacheKeys.filter(line=>line.includes('tuyu-desktop-'));
-  assert.equal(resourceKeys.length,platform==='wasm'?0:1,file);
-  for(const key of resourceKeys){
-   assert.match(key,/runner\.os.*runner\.arch/u,file);
-   assert.ok(key.includes('onapp/src/Cargo.toml'),file);
-   assert.ok(workflow.includes('export CITIZENCHAIN_TATAKU='),file);
-  }
-  const keys=cacheKeys.filter(line=>!line.includes('tuyu-desktop-'));
+  const keys=workflow.split('\n').filter(line=>line.includes('hashFiles(')&&/\b(?:key|restore-keys):/u.test(line));
   assert.equal(keys.length,2,file);
   for(const key of keys)for(const app of ['private','personal']){
    const lock='onapp/'+app+'/frontend/package-lock.json';

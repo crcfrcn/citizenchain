@@ -767,6 +767,7 @@
     "modules.rs",
     "self.rs",
     "session.rs",
+    "sources.lock.json",
     "tsconfig.json",
     "web.rs"
   ]
